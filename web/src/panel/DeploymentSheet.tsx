@@ -1,0 +1,244 @@
+// The deployment page (docs/18-ui-design.md "Deployment page"), P0 as a side
+// sheet: details, the actions (redeploy, rollback, abort) and the build and
+// runtime logs streamed live in the shared LogView. The diff arrives in P1.
+// The open deployment, its log tab and the log filter are in the URL
+// (?dep=…&logs=…), so a link reopens the same view.
+import { ArrowUpRight, Ban, Copy, History, RotateCw } from "lucide-react";
+import { useNavigate, useSearch } from "@tanstack/react-router";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { getAction, runAction } from "@/actions/registry";
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/api/api";
+import { qk } from "@/api/queries";
+import type { Deployment } from "@/api/types";
+import { ago, duration } from "@/lib/format";
+import { useTopic } from "@/live/LiveProvider";
+import { useLogLines, type LogEntry } from "@/live/logs";
+import { decodeFilter, encodeFilter, isActive, type LogFilter } from "@/logs/filter";
+import { LogView } from "@/logs/LogView";
+import { setLogFilter } from "@/logs/store";
+import { getSetting } from "@/settings/store";
+import { Button } from "@/ui/button";
+import { Sheet } from "@/ui/dialog";
+import { SpinnerScan } from "@/ui/spinners";
+import { StatusLine } from "@/ui/status";
+import { Tabs } from "@/ui/tabs";
+import { Tip } from "@/ui/tooltip";
+import { closeDeployment, openDeployment, useDeploymentSheet, type LogTab } from "./panel-store";
+import { StatusText } from "./DeploymentsTab";
+
+export function DeploymentSheet() {
+  const open = useDeploymentSheet();
+  // Keep the last content while the sheet animates out.
+  const [shown, setShown] = useState(open);
+  if (open && open !== shown) setShown(open);
+  const rid = shown?.resourceId ?? "";
+  useSheetUrl();
+  const d = useQuery({ queryKey: qk.deployments(rid), queryFn: () => api.deployments(rid), enabled: !!rid }).data?.find(
+    (x) => x.id === shown?.deploymentId,
+  );
+  return (
+    <Sheet
+      open={!!open}
+      onOpenChange={(o) => !o && closeDeployment()}
+      title={d?.title ?? "Deployment"}
+      description={d ? <span className="font-mono text-2xs">{d.id}</span> : undefined}
+      className="w-[min(720px,calc(100vw-16px))]"
+    >
+      {shown && d ? <Body key={`${d.id}:${shown.tab}`} d={d} initialTab={shown.tab} /> : <div className="h-40" />}
+    </Sheet>
+  );
+}
+
+const IN_PROGRESS = new Set(["queued", "waiting", "building", "deploying"]);
+
+function Body({ d, initialTab }: { d: Deployment; initialTab?: LogTab }) {
+  const subject = { resourceId: d.resourceId, deploymentId: d.id };
+  const [tab, setTab] = useState<LogTab | "diff">(initialTab ?? "build");
+  const writeUrl = useWriteUrl();
+  const built = d.buildStartedAt && d.buildFinishedAt ? Date.parse(d.buildFinishedAt) - Date.parse(d.buildStartedAt) : undefined;
+  const can = (id: string) => {
+    const a = getAction(id);
+    const r = a?.disabled?.({ selection: [], view: "canvas", targets: [], subject });
+    return r || undefined;
+  };
+  const act = (id: string) => () => runAction(id, { subject }) as Promise<unknown> | undefined;
+  return (
+    <div className="flex flex-col gap-5">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
+        <Row k="Status">
+          <span className="inline-flex items-center gap-2">
+            <StatusLine state={d.state} />
+            <span className="font-mono text-2xs text-fg-subtle">
+              <StatusText d={d} />
+            </span>
+          </span>
+        </Row>
+        <Row k="Revision">
+          <span className="font-mono text-xs">#{d.revision}</span>
+        </Row>
+        {d.commitSha && (
+          <Row k="Commit">
+            <button type="button" onClick={act("deployment.copy_sha")} className="font-mono text-xs text-fg-muted hover:text-fg">
+              {d.commitSha.slice(0, 7)}
+            </button>
+          </Row>
+        )}
+        {d.node && (
+          <Row k="Runs on">
+            <span className="font-mono text-xs">{d.node}</span>
+          </Row>
+        )}
+        {built !== undefined && (
+          <Row k="Build time">
+            <span className="font-mono text-xs tabular">{duration(built)}</span>
+          </Row>
+        )}
+        {d.imageDigest && (
+          <Row k="Image">
+            <span className="truncate font-mono text-xs text-fg-muted" title={d.imageDigest}>
+              {d.imageDigest.slice(0, 19)}…
+            </span>
+          </Row>
+        )}
+        <Row k="Created">
+          <span title={new Date(d.createdAt).toLocaleString()}>
+            {ago(d.createdAt)}
+            {d.triggeredBy && <span className="text-fg-subtle"> by {d.triggeredBy}</span>}
+          </span>
+        </Row>
+        {d.message && (
+          <Row k="Message">
+            <span className="text-fg-muted">{d.message}</span>
+          </Row>
+        )}
+      </dl>
+
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" icon={RotateCw} onClick={act("deployment.redeploy")}>
+          Redeploy
+        </Button>
+        <Tip content={can("deployment.rollback")}>
+          <span>
+            <Button size="sm" icon={History} disabled={!!can("deployment.rollback")} onClick={act("deployment.rollback")}>
+              Rollback to this
+            </Button>
+          </span>
+        </Tip>
+        {IN_PROGRESS.has(d.state) && (
+          <Button size="sm" variant="danger" icon={Ban} onClick={act("deployment.abort")}>
+            Abort
+          </Button>
+        )}
+        <span className="flex-1" />
+        {d.commitSha && (
+          <Button size="sm" variant="ghost" icon={Copy} onClick={act("deployment.copy_sha")}>
+            Copy SHA
+          </Button>
+        )}
+        <Tip content={can("deployment.open_commit")}>
+          <span>
+            <Button size="sm" variant="ghost" iconRight={ArrowUpRight} disabled={!!can("deployment.open_commit")} onClick={act("deployment.open_commit")}>
+              Commit
+            </Button>
+          </span>
+        </Tip>
+      </div>
+
+      <div className="flex flex-col gap-2">
+        <Tabs
+          aria-label="Deployment logs"
+          value={tab}
+          onChange={setTab}
+          items={[
+            { value: "build", label: "Build logs" },
+            { value: "runtime", label: "Runtime logs" },
+            { value: "diff", label: "Diff", disabled: "Arrives in P1" },
+          ]}
+        />
+        <DeploymentLogs d={d} tab={tab === "diff" ? "build" : tab} onFilter={(f) => writeUrl(d.id, tab === "diff" ? "build" : tab, f)} />
+      </div>
+    </div>
+  );
+}
+
+function Row({ k, children }: { k: string; children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-fg-subtle">{k}</dt>
+      <dd className="min-w-0">{children}</dd>
+    </>
+  );
+}
+
+/** Lines of one log tab: build output up to the end of the build, runtime output after it. */
+function splitLines(all: readonly LogEntry[], d: Deployment, tab: LogTab): LogEntry[] {
+  const end = d.buildFinishedAt ? Date.parse(d.buildFinishedAt) : Infinity;
+  return all.filter((l) => l.deploymentId === d.id && (tab === "build" ? l.timeMs <= end : l.timeMs > end));
+}
+
+function DeploymentLogs({ d, tab, onFilter }: { d: Deployment; tab: LogTab; onFilter: (f: LogFilter) => void }) {
+  useTopic(`resource.${d.resourceId}.logs`);
+  const { ring, version } = useLogLines(d.resourceId);
+  // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- the ring is mutable; version changes on every append
+  const lines = useMemo(() => splitLines(ring.toArray(), d, tab), [ring, version, d, tab]);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setWaited(true), getSetting("ui.live.pill_delay"));
+    return () => clearTimeout(t);
+  }, []);
+  const live = IN_PROGRESS.has(d.state);
+  const what = tab === "build" ? "build" : "runtime";
+  return (
+    <LogView
+      key={`${d.id}:${tab}`}
+      viewKey={`${d.id}:${tab}`}
+      lines={lines}
+      resourceId={d.resourceId}
+      deploymentStart={Date.parse(d.createdAt)}
+      name={`${d.title || d.resourceId} ${what} #${d.revision}`}
+      onFilterChange={onFilter}
+      loadOlder={async (beforeSeq, q) => splitLines(await api.logs(d.resourceId, { ...q, beforeSeq, deploymentId: d.id }), d, tab)}
+      empty={
+        <div className="flex flex-col items-center gap-2 text-xs text-fg-subtle">
+          {live || !waited ? <SpinnerScan size={20} className="text-fg-muted" /> : null}
+          {live ? `Waiting for ${what} output…` : waited ? `No ${what} output kept for this deployment.` : "Fetching logs…"}
+        </div>
+      }
+    />
+  );
+}
+
+// ---- URL: ?dep=<deployment>[:runtime]&logs=<filter> ----
+
+function useWriteUrl() {
+  const navigate = useNavigate();
+  return (depId: string, tab: LogTab, f: LogFilter) => {
+    const dep = tab === "runtime" ? `${depId}:runtime` : depId;
+    const logs = isActive(f) || f.only || f.regex || f.caseSensitive ? encodeFilter(f) : undefined;
+    const cur = new URLSearchParams(window.location.search);
+    if (cur.get("dep") === dep && (cur.get("logs") ?? undefined) === logs) return;
+    void navigate({ to: ".", search: (s: Record<string, unknown>) => ({ ...s, dep, logs }), replace: true });
+  };
+}
+
+/** Opens the sheet from the URL on load and clears the URL when it closes. */
+function useSheetUrl() {
+  const search = useSearch({ strict: false }) as { sel?: string; dep?: string; logs?: string };
+  const navigate = useNavigate();
+  const open = useDeploymentSheet();
+  const restored = useRef(false);
+  useEffect(() => {
+    if (restored.current) {
+      if (!open && search.dep) void navigate({ to: ".", search: (s: Record<string, unknown>) => ({ ...s, dep: undefined, logs: undefined }), replace: true });
+      return;
+    }
+    restored.current = true;
+    const rid = search.sel?.split(",")[0];
+    if (!search.dep || !rid || open) return;
+    const [depId, t] = search.dep.split(":");
+    const tab: LogTab = t === "runtime" ? "runtime" : "build";
+    if (search.logs) setLogFilter(`${depId}:${tab}`, decodeFilter(search.logs));
+    openDeployment(rid, depId!, tab);
+  }, [open, search.dep, search.logs, search.sel, navigate]);
+}

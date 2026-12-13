@@ -1,0 +1,263 @@
+// Deployments tab (docs/18-ui-design.md "Deployments tab", docs/ui/canvas.png):
+// one card per deployment, border in the state colour with a soft inner glow,
+// a divider between active deployments and the collapsible history.
+import { ArrowRight, ChevronRight, GalleryVerticalEnd, RotateCw, Server } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { actionItem } from "@/actions/registry";
+import { api } from "@/api/api";
+import { useDeployments } from "@/api/queries";
+import type { Deployment, Resource } from "@/api/types";
+import { cn } from "@/lib/cn";
+import { ago, duration } from "@/lib/format";
+import { useReduce, useSpring } from "@/lib/motion";
+import { writeSetting } from "@/settings/screen-write";
+import { useSetting } from "@/settings/store";
+import { Button, IconButton } from "@/ui/button";
+import { useContextMenu } from "@/ui/context-menu";
+import { EmptyState } from "@/ui/empty-state";
+import { Skeleton } from "@/ui/skeleton";
+import { stateLabel, stateTone, toneText, type StateTone } from "@/ui/status";
+import { errorText } from "./ops";
+import { openDeployment } from "./panel-store";
+
+const ACTIVE = new Set(["active", "sleeping", "queued", "waiting", "building", "deploying", "draining"]);
+const IN_PROGRESS = new Set(["queued", "waiting", "building", "deploying"]);
+
+const toneVar: Record<StateTone, string> = {
+  live: "var(--color-live)",
+  building: "var(--color-building)",
+  restarting: "var(--color-restarting)",
+  queued: "var(--color-queued)",
+  crashed: "var(--color-crashed)",
+  old: "var(--color-old)",
+};
+
+export function DeploymentsTab({ envId, resource }: { envId: string; resource: Resource }) {
+  // A service with no status was never deployed (often only staged): nothing to fetch yet.
+  // The first deployment's events give it a status, which enables the query.
+  const deployed = !!resource.status;
+  const { data, isPending, error, refetch } = useDeployments(resource.id, deployed);
+  const historyOpen = useSetting("ui.panel.history_open");
+  const limit = useSetting("ui.panel.history_limit");
+  const [showAll, setShowAll] = useState(false);
+  const spring = useSpring("gentle");
+
+  if (!deployed)
+    return (
+      <EmptyState
+        icon={GalleryVerticalEnd}
+        title="Not deployed yet"
+        body="It builds and runs when you deploy your staged changes. Every deployment appears here."
+      />
+    );
+  if (isPending)
+    return (
+      <div className="flex flex-col gap-3">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-[62px] rounded-[14px]" />
+        ))}
+      </div>
+    );
+  if (error)
+    return (
+      <EmptyState
+        icon={GalleryVerticalEnd}
+        title="Couldn't load deployments"
+        body={errorText(error)}
+        action={<Button size="sm" icon={RotateCw} onClick={() => refetch()}>Try again</Button>}
+      />
+    );
+
+  const list = data.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+  const active = list.filter((d) => ACTIVE.has(d.state));
+  const history = list.filter((d) => !ACTIVE.has(d.state));
+  const shown = showAll ? history : history.slice(0, limit);
+
+  if (!list.length)
+    return (
+      <EmptyState
+        icon={GalleryVerticalEnd}
+        title="No deployments yet"
+        body="Deploy this service to build and run it. Every deployment appears here."
+        action={
+          <Button
+            size="sm"
+            variant="primary"
+            icon={RotateCw}
+            onClick={() => api.redeploy(resource.id).catch(() => {})}
+          >
+            Deploy now
+          </Button>
+        }
+      />
+    );
+
+  return (
+    <div className="flex flex-col">
+      <ul className="flex flex-col gap-3">
+        <AnimatePresence initial={false}>
+          {active.map((d) => (
+            <Card key={d.id} d={d} envId={envId} />
+          ))}
+        </AnimatePresence>
+      </ul>
+      {history.length > 0 && (
+        <>
+          <div className="relative -mx-4 my-3.5 flex items-center">
+            <span className="h-px flex-1 bg-line-strong" />
+            <button
+              type="button"
+              aria-expanded={historyOpen}
+              onClick={() => void writeSetting("ui.panel.history_open", !historyOpen)}
+              className="mx-2 inline-flex h-6 items-center gap-1 rounded-full px-2 text-2xs font-medium text-fg-subtle transition-[color,background-color,scale] duration-150 ease-out hover:bg-white/[0.05] hover:text-fg-muted active:scale-[0.96]"
+            >
+              <ChevronRight size={12} className={cn("transition-transform duration-200 ease-out", historyOpen && "rotate-90")} />
+              History
+              <span className="tabular">{history.length}</span>
+            </button>
+            <span className="h-px w-4 bg-line-strong" />
+          </div>
+          <AnimatePresence initial={false}>
+            {historyOpen && (
+              <motion.div
+                key="history"
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: "auto", opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={spring}
+                className="-mx-1 overflow-hidden px-1"
+              >
+                <ul className="flex flex-col gap-3 pt-0.5 pb-1">
+                  <AnimatePresence initial={false}>
+                    {shown.map((d) => (
+                      <Card key={d.id} d={d} envId={envId} />
+                    ))}
+                  </AnimatePresence>
+                </ul>
+                {history.length > shown.length && (
+                  <Button size="sm" variant="ghost" className="mt-2 w-full" onClick={() => setShowAll(true)}>
+                    Show {history.length - shown.length} more
+                  </Button>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Card({ d, envId }: { d: Deployment; envId: string }) {
+  const tone = stateTone(d.state);
+  const spring = useSpring("bouncy");
+  const reduce = useReduce();
+  const subject = { resourceId: d.resourceId, deploymentId: d.id, envId };
+  const menu = useContextMenu(() => [
+    actionItem("deployment.open", { subject }),
+    actionItem("deployment.build_logs", { subject }),
+    actionItem("deployment.runtime_logs", { subject }),
+    { kind: "separator" },
+    actionItem("deployment.redeploy", { subject }),
+    actionItem("deployment.rollback", { subject }),
+    actionItem("deployment.abort", { subject }),
+    { kind: "separator" },
+    actionItem("deployment.copy_sha", { subject }),
+    actionItem("deployment.open_commit", { subject }),
+    actionItem("deployment.diff", { subject }),
+  ]);
+  const open = () => openDeployment(d.resourceId, d.id);
+  return (
+    <motion.li
+      layout="position"
+      initial={{ opacity: 0, y: reduce ? 0 : -10, scale: reduce ? 1 : 0.97 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.15 } }}
+      transition={spring}
+      onContextMenu={menu}
+      onClick={(e) => !(e.target as HTMLElement).closest("button") && open()}
+      onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open()}
+      tabIndex={0}
+      aria-label={`${d.title}, ${stateLabel(d.state)}`}
+      style={{ "--tone": toneVar[tone] } as CSSProperties}
+      className={cn(
+        "group relative flex min-h-[62px] cursor-default items-center gap-3 rounded-[14px] px-4 py-2.5 outline-none",
+        "border-2 border-[color-mix(in_oklab,var(--tone)_72%,transparent)] bg-[color-mix(in_oklab,var(--color-bg),var(--color-canvas)_50%)]",
+        "shadow-[inset_0_-14px_22px_-16px_color-mix(in_oklab,var(--tone)_60%,transparent),inset_0_1px_0_#ffffff08]",
+        "transition-[border-color,box-shadow,background-color] duration-[calc(300ms*var(--k-dur,1))] ease-out",
+        "hover:bg-canvas focus-visible:ring-2 focus-visible:ring-accent/60",
+        tone === "old" && "border-[color-mix(in_oklab,var(--tone)_45%,transparent)] shadow-[inset_0_1px_0_#ffffff08]",
+      )}
+    >
+      <div className="min-w-0 flex-1">
+        <div className="truncate text-[14px] leading-5 text-fg">{d.title || `Deployment #${d.revision}`}</div>
+        <div className={cn("mt-0.5 truncate font-mono text-[11px] leading-4 tabular", toneText[tone], tone === "old" && "text-fg-subtle")}>
+          <StatusText d={d} />
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        {d.node && tone !== "old" && (
+          <span className="inline-flex h-6 items-center gap-1 rounded-full bg-white/[0.05] px-2 font-mono text-[10px] text-fg-muted">
+            <Server size={11} strokeWidth={1.8} aria-hidden />
+            {d.node}
+          </span>
+        )}
+        <IconButton
+          label="Open deployment"
+          icon={ArrowRight}
+          size="icon-sm"
+          className={cn("h-6 w-9 rounded-full bg-white/[0.05]", toneText[tone], tone === "old" && "text-fg-muted")}
+          onClick={open}
+        />
+      </div>
+    </motion.li>
+  );
+}
+
+/** One interval per mounted card that needs it; stops when the build ends. */
+function useNow(active: boolean): number {
+  const tick = useSetting("ui.panel.elapsed_tick");
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => setNow(Date.now()), tick);
+    return () => clearInterval(t);
+  }, [active, tick]);
+  return now;
+}
+
+export function StatusText({ d }: { d: Deployment }) {
+  const now = useNow(IN_PROGRESS.has(d.state));
+  return <>{statusText(d, now)}</>;
+}
+
+const span = (a?: string, b?: string) => (a && b ? Date.parse(b) - Date.parse(a) : undefined);
+
+export function statusText(d: Deployment, now: number): string {
+  const built = span(d.buildStartedAt, d.buildFinishedAt);
+  switch (d.state) {
+    case "building":
+      return `(${duration(now - Date.parse(d.buildStartedAt ?? d.createdAt))}) Building...`;
+    case "deploying":
+      return `(${duration(now - Date.parse(d.buildFinishedAt ?? d.updatedAt))}) Deploying...`;
+    case "queued":
+      return "Queued";
+    case "waiting":
+      return "Waiting for checks...";
+    case "failed":
+      return built !== undefined ? `Build crashed in ${duration(built)}` : `Failed${d.message ? `: ${d.message}` : ""}`;
+    case "crashed":
+      return `Crashed ${ago(d.finishedAt ?? d.updatedAt, now)}${d.message ? ` · ${d.message}` : ""}`;
+    case "cancelled":
+      return `Aborted ${ago(d.finishedAt ?? d.updatedAt, now)}`;
+    case "skipped":
+      return "Skipped";
+    case "draining":
+      return "Draining...";
+    case "sleeping":
+      return "Sleeping";
+    default:
+      return built !== undefined ? `Built in ${duration(built)}` : `Deployed ${ago(d.finishedAt ?? d.updatedAt, now)}`;
+  }
+}

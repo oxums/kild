@@ -1,0 +1,26 @@
+# Normalise every text file to LF in the repository and in checkouts, on every OS
+# (overrides core.autocrlf, so generated code and drift checks match on Windows and Linux).
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.ico binary
+*.gif binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.db binary
+
+# Generated code: collapsed in GitHub diffs, left out of language stats
+gen/** linguist-generated=true
+web/src/gen/** linguist-generated=true
+*.gen.ts linguist-generated=true
+*.pb.go linguist-generated=true
+go.sum linguist-generated=true
+web/bun.lock linguist-generated=true

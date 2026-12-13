@@ -1,0 +1,139 @@
+# CI for Kild. Every step calls a `just` recipe, so CI runs exactly what `just check`
+# runs on a laptop, with the tool versions pinned in mise.toml.
+#
+# Repository variables (Settings → Secrets and variables → Actions → Variables):
+#   KILD_BUF_BREAKING_ENFORCE  "true" makes `buf breaking` fail the build. Unset while
+#                              contracts are unstable (P0): breaking changes only warn.
+name: ci
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: "1"
+  GOTOOLCHAIN: local # use the Go mise installed; never download another toolchain mid-build
+
+defaults:
+  run:
+    shell: bash # Git Bash on Windows, same as the justfile's shell
+
+jobs:
+  go:
+    name: go (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+          key: go-${{ runner.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-${{ runner.os }}-
+      - name: Build
+        run: just build-go
+      - name: Test (race detector)
+        if: runner.os == 'Linux'
+        run: just test-race
+      - name: Test
+        if: runner.os != 'Linux' # the race detector needs cgo, which Windows runners lack a compiler for
+        run: just test-go
+      - name: Lint
+        if: runner.os == 'Linux' # lint results do not depend on the OS; vet still compiles Windows code above
+        run: just lint-go
+
+  proto:
+    name: contracts and codegen
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # buf breaking needs the base commit
+      - uses: jdx/mise-action@v5
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/.bun/install/cache
+          key: codegen-${{ hashFiles('go.sum', 'web/bun.lock') }}
+          restore-keys: codegen-
+      - name: Install web dependencies (buf's TS plugin lives there)
+        if: hashFiles('web/package.json') != ''
+        run: just web-install --frozen-lockfile
+      - name: buf lint and format
+        run: just lint-proto
+      - name: buf breaking
+        if: github.event_name != 'workflow_dispatch'
+        continue-on-error: ${{ vars.KILD_BUF_BREAKING_ENFORCE != 'true' }}
+        run: just breaking "${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}"
+      - name: Generated code is up to date
+        run: just check-drift
+
+  web:
+    name: web (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    # Every step checks for web/package.json, so this job passes before the web app exists.
+    # (A job-level `if` cannot see the repository, so the guard is per step.)
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        if: hashFiles('web/package.json') != ''
+      - uses: actions/cache@v6
+        if: hashFiles('web/package.json') != ''
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('web/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-
+      - name: Install
+        if: hashFiles('web/package.json') != ''
+        run: just web-install --frozen-lockfile
+      - name: Lint and typecheck
+        if: hashFiles('web/package.json') != ''
+        run: just lint-web
+      - name: Test
+        if: hashFiles('web/package.json') != ''
+        run: just test-web
+      - name: Build
+        if: hashFiles('web/package.json') != ''
+        run: just web-build
+
+  # The end-to-end job (Playwright against `kild dev`) is added with test/e2e at the end of P0;
+  # `just e2e` is the entry point it will call.
+
+  # One stable check to require in branch protection, whatever the matrix becomes.
+  ok:
+    name: ci ok
+    if: always()
+    needs: [go, proto, web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: All jobs passed
+        run: |
+          echo '${{ toJSON(needs) }}'
+          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "false" ]

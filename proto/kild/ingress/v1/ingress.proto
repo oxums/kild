@@ -1,0 +1,177 @@
+// UNSTABLE: may change without notice until Phase 1 freezes it.
+//
+// kild.ingress.v1: routers and exposures (docs/06-networking.md). The core pushes a
+// full, versioned snapshot of desired routes; the component replies with the
+// generation it applied and per-route status, and streams access logs in one
+// fixed schema. Exposures implement the same service and report public URLs.
+syntax = "proto3";
+
+package kild.ingress.v1;
+
+import "kild/component/v1/component.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/ingress/v1;ingressv1";
+
+service IngressService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  // Replace the whole route table. Older generations are ignored.
+  rpc ApplyRoutes(ApplyRoutesRequest) returns (ApplyRoutesResponse);
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  rpc AccessLogs(AccessLogsRequest) returns (stream AccessLogsResponse);
+}
+
+enum Role {
+  ROLE_UNSPECIFIED = 0;
+  ROLE_ROUTER = 1;
+  ROLE_EXPOSURE = 2;
+}
+
+enum TlsMode {
+  TLS_MODE_UNSPECIFIED = 0;
+  TLS_MODE_AUTO = 1;
+  TLS_MODE_DNS01 = 2;
+  TLS_MODE_ON_DEMAND = 3;
+  TLS_MODE_PROVIDED = 4;
+  TLS_MODE_OFF = 5;
+}
+
+message Capabilities {
+  Role role = 1;
+  repeated TlsMode tls_modes = 2;
+  bool wildcard_hosts = 3;
+  bool websockets = 4;
+  bool sticky_sessions = 5;
+  bool l4_tcp = 6;
+  bool l4_udp = 7;
+  bool tls_passthrough = 8;
+  bool access_logs = 9;
+  bool rate_limits = 10;
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+enum EndpointState {
+  ENDPOINT_STATE_UNSPECIFIED = 0;
+  ENDPOINT_STATE_ACTIVE = 1;
+  ENDPOINT_STATE_DRAINING = 2;
+  ENDPOINT_STATE_ACTIVATOR = 3; // the core's wake-on-request activator
+}
+
+message Endpoint {
+  string address = 1; // "10.0.3.7:8080"
+  EndpointState state = 2;
+  int64 drain_deadline_ms = 3;
+  uint32 weight = 4;
+  string deployment_id = 5;
+  string replica = 6;
+}
+
+message TlsPolicy {
+  TlsMode mode = 1;
+  string dns_provider = 2; // for DNS01
+  string certificate_ref = 3; // for PROVIDED
+}
+
+message HttpRoute {
+  string id = 1;
+  repeated string hosts = 2; // "app.example.com", "*.example.com"
+  string path_prefix = 3;
+  repeated Endpoint endpoints = 4;
+  TlsPolicy tls = 5;
+  bool websockets = 6;
+  bool sticky = 7;
+  map<string, string> request_headers = 8;
+  map<string, string> response_headers = 9;
+  uint32 timeout_ms = 10;
+  string redirect_to = 11; // permanent redirect instead of proxying
+  uint32 rate_limit_rps = 12;
+  string resource_id = 13;
+}
+
+message L4Route {
+  string id = 1;
+  string protocol = 2; // "tcp" | "udp"
+  uint32 port = 3;
+  string server_name = 4; // TLS passthrough by SNI
+  repeated Endpoint endpoints = 5;
+  string resource_id = 6;
+}
+
+message RouteSnapshot {
+  uint64 generation = 1;
+  repeated HttpRoute http_routes = 2;
+  repeated L4Route l4_routes = 3;
+}
+
+enum RouteState {
+  ROUTE_STATE_UNSPECIFIED = 0;
+  ROUTE_STATE_PENDING = 1;
+  ROUTE_STATE_READY = 2;
+  ROUTE_STATE_ERROR = 3;
+}
+
+message RouteStatus {
+  string route_id = 1;
+  RouteState state = 2;
+  bool certificate_ready = 3;
+  bool upstream_healthy = 4;
+  repeated string public_urls = 5;
+  string message = 6;
+}
+
+message ValidateRequest {
+  RouteSnapshot snapshot = 1;
+}
+
+message ValidateResponse {
+  kild.component.v1.Diagnostics diagnostics = 1;
+}
+
+message ApplyRoutesRequest {
+  RouteSnapshot snapshot = 1;
+}
+
+message ApplyRoutesResponse {
+  uint64 applied_generation = 1;
+  repeated RouteStatus statuses = 2;
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  uint64 applied_generation = 1;
+  repeated RouteStatus statuses = 2;
+}
+
+message AccessLogsRequest {
+  bool follow = 1;
+  repeated string route_ids = 2; // empty: all
+}
+
+// The fixed access-log schema (docs/09-observability.md).
+message AccessLogEntry {
+  int64 time_ms = 1;
+  string route_id = 2;
+  string deployment_id = 3;
+  string replica = 4;
+  string method = 5;
+  string host = 6;
+  string path = 7;
+  uint32 status = 8;
+  uint64 bytes_in = 9;
+  uint64 bytes_out = 10;
+  uint32 duration_ms = 11;
+  uint32 upstream_ms = 12;
+  string trace_id = 13;
+  string remote_addr = 14;
+  string user_agent = 15;
+}
+
+message AccessLogsResponse {
+  repeated AccessLogEntry entries = 1;
+}

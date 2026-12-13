@@ -1,0 +1,72 @@
+package config
+
+import (
+	"testing"
+	"time"
+)
+
+var (
+	tStiff = NewFloat("test.wire.stiffness", 180, Range(1, 1000), In(ScopeProject, ScopeUser), ClientVisible())
+	tPoll  = NewDuration("test.poll.interval", 2*time.Second, Range(100, 60000))
+	tMode  = NewEnum("test.mode", "auto", []string{"auto", "off"})
+	tTok   = NewString("test.token", "", IsSecret())
+)
+
+func TestLayers(t *testing.T) {
+	s := NewMemStore()
+	r := NewResolver(s, Flatten(map[string]any{"test": map[string]any{"mode": "off"}}))
+	r.getenv = func(string) string { return "" }
+	proj, user := Ref{ScopeProject, "p1"}, Ref{ScopeUser, "u1"}
+	chain := Chain{user, {Scope: ScopeInstance}, proj}
+
+	if got := tStiff.Get(r, chain); got != 180 {
+		t.Fatalf("default: %v", got)
+	}
+	if got := tMode.Get(r, Instance); got != "off" {
+		t.Fatalf("file: %v", got)
+	}
+	if err := r.Set(Ref{Scope: ScopeInstance}, "test.mode", "auto", "x"); err == nil {
+		t.Fatal("file value should lock the instance override")
+	}
+	must(t, r.Set(proj, tStiff.Key, 200, "x"))
+	must(t, r.Set(user, tStiff.Key, 250.5, "x"))
+	res := r.Resolve(tStiff.Key, chain)
+	if res.Value != 250.5 || res.Ref.Scope != ScopeUser {
+		t.Fatalf("user should win: %+v", res)
+	}
+	must(t, r.Reset(user, tStiff.Key))
+	if got := tStiff.Get(r, chain); got != 200 {
+		t.Fatalf("after reset, project: %v", got)
+	}
+	if err := r.Set(Ref{ScopeEnvironment, "e"}, tStiff.Key, 3, "x"); err == nil {
+		t.Fatal("environment scope not allowed")
+	}
+	if err := r.Set(proj, tStiff.Key, 5000, "x"); err == nil {
+		t.Fatal("range not enforced")
+	}
+	must(t, r.Set(Ref{Scope: ScopeInstance}, tPoll.Key, "500ms", "x"))
+	if got := tPoll.Get(r, Instance); got != 500*time.Millisecond {
+		t.Fatalf("duration: %v", got)
+	}
+	r.getenv = func(k string) string {
+		if k == "KILD_TEST_POLL_INTERVAL" {
+			return "1s"
+		}
+		return ""
+	}
+	r.Invalidate(Ref{Scope: ScopeInstance}, "")
+	if res := r.Resolve(tPoll.Key, Instance); res.Value != 1000.0 || res.Locked != "KILD_TEST_POLL_INTERVAL" {
+		t.Fatalf("env should lock: %+v", res)
+	}
+	must(t, r.Set(Ref{Scope: ScopeInstance}, tTok.Key, "hunter2", "x"))
+	if res := r.Resolve(tTok.Key, Instance); res.Value != nil || !res.IsSet {
+		t.Fatalf("secret leaked: %+v", res)
+	}
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -29,7 +29,6 @@ The owner reviewed the full list on 2026-12-09. Everything adopted moved to [17-
 |---|---|---|---|
 | Request inspector and replay | Browse recent requests to a service and resend one, built on the HTTP logs. The adopted webhook inspector covers chosen paths only | M | P3 |
 | Service-to-service mutual TLS | An internal certificate authority for workloads that want it | M | P4 |
-| Live traffic on the canvas | Animate edges with requests per second and highlight erroring links | M | P3 |
 
 ## Observability and operations
 
@@ -50,7 +49,6 @@ The owner reviewed the full list on 2026-12-09. Everything adopted moved to [17-
 | Idea | Notes | Size | Phase |
 |---|---|---|---|
 | Mail catcher per environment | Capture outgoing mail in non-production environments, with a viewer | S | P2 |
-| Mobile app shell with push notifications | The triage views as an installable web app | M | P3 |
 | Read-only share links | Share a project view or a log query with someone who has no account | S | P3 |
 
 ## Workloads

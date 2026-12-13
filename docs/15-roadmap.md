@@ -21,7 +21,7 @@ The parts everything else is tested against.
 | Store | The store interface and its test suite; SQLite; migrations; the environment-document revision chain; the event log; the job table and Kild's own job runner |
 | Auth and permissions | Local accounts, sessions, the setup token, workspaces, project roles, `can()` |
 | API | Huma skeleton, OpenAPI output, generated TypeScript client, the event stream |
-| UI shell | Routing, layout, command palette, the schema-driven form renderer, a canvas driven by fake components, deep links |
+| UI shell | Design tokens and fonts, top bar, routing, command palette, context-menu system, the schema-driven form renderer, deep links; a canvas driven by fake components with sparklines, wire physics and hover bubble, volume tabs and the floating bar ([18-ui-design.md](18-ui-design.md)) |
 | Dev mode | `kild dev` |
 
 **Exit criteria**
@@ -45,8 +45,8 @@ One stack that works end to end with zero configuration.
 | Sources | `g/github` with the manifest flow, webhooks and polling; `g/upload`; deploy from an image |
 | Deploy engine | The state machine, health-gated cutover, overlap and drain, restart policy, rollback, resource limits, custom start command, healthchecks |
 | Platform | Variables engine with references, shared, sealed and suggested variables; staged changes; activity feed |
-| Observability | Log capture and live tail, cgroup metrics, HTTP logs; `o/victoria` for logs and metrics |
-| UI | Canvas, deploy-from-anything, variable editor, deployment pages with diff, log explorer (basic), setup wizard, doctor page |
+| Observability | Log capture and live tail, cgroup metrics, HTTP logs; `o/victoria` for logs and metrics; per-wire traffic counters in `net/bridge` for the hover bubble |
+| UI | Canvas with live data, service panel (deployments, variables, metrics, settings), deployment pages with logs and diff, metrics page with the basic log explorer, icon picker, deploy-from-anything, setup wizard, doctor page |
 | CLI | `login`, `link`, `up`, `logs`, `run`, `variables`, `status`, `doctor` |
 | Install | Install script, systemd units, on-demand helper downloads |
 
@@ -71,7 +71,7 @@ One stack that works end to end with zero configuration.
 | Storage | The S3 gateway; `s/local`, `s/s3`, `s/r2`; `v/btrfs`, `v/zfs` with snapshots |
 | Backups | Volume and database backups, schedules, staged restore, restore tests; instance export, import and disaster recovery |
 | Runtime features | File mounts for config files; serverless mode with the activator; cron jobs; pre-deploy command; replicas on one node with internal load balancing; TCP and UDP ports |
-| Access | Web terminal; file browser for services and volumes; SSH gateway with port forwarding and file copy |
+| Access | Web terminal (enables the Shell tab); file browser for services and volumes; SSH gateway with port forwarding and file copy |
 | Build | `b/gh`; `bc/registry`, `bc/s3`; cache usage screen; pull-through registry cache; image auto-update |
 | API surface | Token types including federation; signed webhooks; notifications; infrastructure as code with plan, apply and pull |
 | Observability | Traces; the OTLP receiver and injected variables; exporters; dashboards; monitors and alerts |
@@ -98,6 +98,7 @@ One stack that works end to end with zero configuration.
 | Networking | Router rules (block, redirect, respond, rewrite, headers, caching, route); bring your own certificate; custom error and maintenance pages |
 | Operations | Cron monitoring; memory pressure policy |
 | Canvas | Architecture export; notes |
+| UI | Light and high-contrast themes |
 
 ## Phase 3: Breadth, functions and AI
 
@@ -111,7 +112,7 @@ One stack that works end to end with zero configuration.
 | Sandboxes | The sandbox API on `c/gvisor`; generated clients |
 | AI | `ai/anthropic`, `ai/openai-compat`; the MCP server; the assistant; coding workspaces and headless tasks |
 | Components | Drop-in packages; the native-library shim host; the TypeScript SDK; published support tiers |
-| Other | Platform feature flags; mobile triage views; imports from Railway, then Heroku and CapRover; an instance status page |
+| Other | Platform feature flags; the Sandboxes tab enabled; imports from Railway, then Heroku and CapRover; an instance status page |
 
 **Exit criteria**
 

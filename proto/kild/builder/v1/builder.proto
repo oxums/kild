@@ -1,0 +1,165 @@
+// UNSTABLE: may change without notice until Phase 1 freezes it.
+//
+// kild.builder.v1 (docs/07-build-and-source.md): Detect proposes a plan the user
+// can edit, Build streams structured step events and ends with a result.
+syntax = "proto3";
+
+package kild.builder.v1;
+
+import "kild/buildcache/v1/buildcache.proto";
+import "kild/component/v1/component.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/builder/v1;builderv1";
+
+service BuilderService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  rpc Detect(DetectRequest) returns (DetectResponse);
+  // Step events and log lines, then exactly one result (or an error).
+  rpc Build(BuildRequest) returns (stream BuildResponse);
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+}
+
+message Capabilities {
+  repeated string languages = 1;
+  repeated string platforms = 2; // "linux/amd64"
+  bool cache_import = 3;
+  bool cache_export = 4;
+  bool secrets = 5;
+  bool sbom = 6;
+  bool provenance = 7;
+  bool detect = 8;
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message GitSource {
+  string url = 1;
+  string ref = 2;
+  string commit = 3;
+  string username = 4; // short-lived clone credentials from the source provider
+  string password = 5;
+}
+
+message ArchiveSource {
+  string url = 1;
+  string digest = 2;
+}
+
+message Source {
+  oneof kind {
+    GitSource git = 1;
+    ArchiveSource archive = 2;
+  }
+  string root_dir = 3;
+  string config_path = 4; // Dockerfile, railpack.json…
+}
+
+message Step {
+  string id = 1;
+  string name = 2;
+  string command = 3;
+}
+
+message Plan {
+  string builder = 1; // "b/dockerfile"
+  string language = 2;
+  string language_version = 3;
+  string start_command = 4;
+  repeated uint32 ports = 5;
+  repeated Step steps = 6;
+  repeated string warnings = 7;
+}
+
+message SecretMount {
+  string id = 1;
+  string ref = 2;
+}
+
+message BuildResources {
+  uint32 cpu_millis = 1;
+  uint64 memory_bytes = 2;
+  uint32 timeout_ms = 3;
+}
+
+message ValidateRequest {
+  BuildRequest request = 1;
+}
+
+message ValidateResponse {
+  kild.component.v1.Diagnostics diagnostics = 1;
+}
+
+message DetectRequest {
+  Source source = 1;
+}
+
+message DetectResponse {
+  bool matched = 1; // false: this builder does not fit
+  Plan plan = 2;
+}
+
+message BuildRequest {
+  string build_id = 1;
+  Source source = 2;
+  Plan plan = 3; // the (possibly edited) plan; empty: detect
+  map<string, string> build_args = 4;
+  repeated SecretMount secrets = 5; // always secret mounts, never build args
+  kild.buildcache.v1.CacheDescriptors cache = 6;
+  repeated string platforms = 7;
+  BuildResources resources = 8;
+  string image_ref = 9; // where to push: "registry.local/p/s:build-id"
+}
+
+message StepStarted {
+  string step_id = 1;
+  string name = 2;
+}
+
+message StepFinished {
+  string step_id = 1;
+  bool cached = 2;
+  int64 duration_ms = 3;
+  string error = 4;
+}
+
+message BuildLog {
+  string step_id = 1;
+  string text = 2;
+  string stream = 3; // "stdout" | "stderr"
+}
+
+message BuildResult {
+  string image_ref = 1;
+  string digest = 2;
+  repeated string platforms = 3;
+  uint64 size_bytes = 4;
+  string start_command = 5;
+  repeated uint32 ports = 6;
+  string user = 7;
+  Plan plan = 8;
+  bytes sbom = 9;
+  bytes provenance = 10;
+}
+
+message BuildResponse {
+  int64 time_ms = 1;
+  oneof event {
+    StepStarted step_started = 2;
+    BuildLog log = 3;
+    StepFinished step_finished = 4;
+    BuildResult result = 5;
+  }
+}
+
+message CancelRequest {
+  string build_id = 1;
+}
+
+message CancelResponse {
+  bool cancelled = 1; // false: nothing was running
+}

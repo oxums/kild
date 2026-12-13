@@ -1,0 +1,25 @@
+// Open state of the shell's global overlays, reachable from actions.
+import { useSyncExternalStore } from "react";
+
+type Overlay = "palette" | "shortcuts" | null;
+let open: Overlay = null;
+const subs = new Set<() => void>();
+
+export function setOverlay(o: Overlay) {
+  open = o;
+  subs.forEach((f) => f());
+}
+
+export function toggleOverlay(o: Exclude<Overlay, null>) {
+  setOverlay(open === o ? null : o);
+}
+
+export function useOverlay(): Overlay {
+  return useSyncExternalStore(
+    (f) => {
+      subs.add(f);
+      return () => subs.delete(f);
+    },
+    () => open,
+  );
+}

@@ -7,8 +7,9 @@ This folder is the plan. Nothing here is built yet.
 ## Status
 
 - Research: done on 2026-12-09 (24 parallel research passes, one per subsystem).
-- Decisions: D1 to D23 settled with the owner on 2026-12-09. Four small questions remain open. See [01-decisions.md](01-decisions.md).
+- Decisions: D1 to D28 settled with the owner on 2026-12-09, D29 to D34 (UI) on 2026-12-12. Four small questions remain open. See [01-decisions.md](01-decisions.md).
 - Code: none.
+- Tracking: milestones and issues in the Linear project Kild (team OXU).
 
 ## How to read this
 
@@ -32,6 +33,9 @@ This folder is the plan. Nothing here is built yet.
 | [15-roadmap.md](15-roadmap.md) | Phases, deliverables, exit criteria, risks |
 | [16-feature-ideas.md](16-feature-ideas.md) | Brainstormed features that are not committed to a phase |
 | [17-adopted-features.md](17-adopted-features.md) | Features the owner adopted from the ideas list: what each does, its settings and its phase |
+| [19-p0-build.md](19-p0-build.md) | How the P0 build is split between agents, and the interfaces fixed first |
+| [20-service-settings.md](20-service-settings.md) | Every field of a service's Settings tab, its schema hints, and what enforces it |
+| [18-ui-design.md](18-ui-design.md) | The owner's dashboard design: top bar, canvas, nodes, wires, context menus, service panel, icon picker |
 
 ## Conventions
 

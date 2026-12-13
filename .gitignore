@@ -1,0 +1,42 @@
+# Build output
+/bin/
+/dist/
+web/dist/
+*.exe
+*.test
+*.out
+coverage.*
+
+# Dependencies and caches
+node_modules/
+*.tsbuildinfo
+.vite/
+.cache/
+
+# Local dev instance and data
+.kild-dev/
+.kild-dev-*/
+/data/
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Local overrides (just loads .env)
+.env
+.env.*
+!.env.example
+
+# Playwright
+test/e2e/test-results/
+test/e2e/playwright-report/
+test/e2e/blob-report/
+
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+.DS_Store
+Thumbs.db

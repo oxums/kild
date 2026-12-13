@@ -27,6 +27,7 @@ Kild adds these to every service, function, cron job and sandbox, with no setup.
 | `KILD_ENVIRONMENT_NAME`, `KILD_ENVIRONMENT_ID` | `RAILWAY_ENVIRONMENT_NAME`, `RAILWAY_ENVIRONMENT_ID` | The environment of this service instance |
 | `KILD_SERVICE_NAME`, `KILD_SERVICE_ID` | `RAILWAY_SERVICE_NAME`, `RAILWAY_SERVICE_ID` | The service |
 | `KILD_ARCHITECTURE` | | `amd64`, `arm64` or `riscv64` |
+| `KILD_VERSION` | | The Kild version running the instance |
 
 **Networking** (build and run time)
 
@@ -77,10 +78,12 @@ Rules:
 
 A preview endpoint returns resolved values with sealed ones masked. The same graph powers autocomplete in the editor.
 
+Catalog: `GET /v1/environments/{id}/variables/catalog` lists everything a value can reference (resources' variables, exports and platform values, shared variables, functions), for editors' autocomplete.
+
 ### Autofill
 
 - **Suggested variables**: scan `.env.example`, other `.env.*` files, Compose files and common framework defaults in the repository, and offer one-click import.
-- **Wiring**: a database template exports variables such as `DATABASE_URL`. When a service appears to need one, Kild offers to connect it.
+- **Wiring**: a database template exports variables such as `DATABASE_URL`. When a service appears to need one, Kild offers to connect it. Until templates declare their exports, a temporary table keyed by image name (postgres, mysql/mariadb, redis/valkey, mongo) provides them.
 - **Canvas edges** are a view of references. Drawing an edge opens the wiring dialog and writes the references; removing the last reference removes the edge.
 - **Editors**: a table view and a raw `.env` or JSON editor, bulk paste, diff, reveal with confirmation.
 

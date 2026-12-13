@@ -1,0 +1,35 @@
+/* Sign-in / setup backdrop. Durations scale with --k-dur (ui.motion.speed). */
+.k-auth-dots {
+  background-image: radial-gradient(circle, var(--color-grid-dot) 1.2px, transparent 1.6px);
+  background-size: 24px 24px;
+  background-position: center;
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 45%, black 20%, transparent 80%);
+}
+.k-auth-dots-lit {
+  background-image: radial-gradient(circle, color-mix(in oklab, var(--color-fg) 45%, transparent) 1.2px, transparent 1.6px);
+  mask-image: radial-gradient(240px circle at -999px -999px, black, transparent 70%);
+}
+.k-auth-in {
+  animation: k-auth-in calc(520ms * var(--k-dur, 1)) cubic-bezier(0.34, 1.2, 0.64, 1) both;
+}
+@keyframes k-auth-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.985); }
+}
+/* A short horizontal shake when sign-in fails (feedback, then still). */
+.k-shake {
+  animation: k-shake calc(380ms * var(--k-dur, 1)) cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+@keyframes k-shake {
+  20%, 60% { transform: translateX(-5px); }
+  40%, 80% { transform: translateX(5px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .k-shake { animation: none; }
+  :root:not([data-motion="full"]) .k-auth-in { animation-name: k-fade; }
+}
+:root[data-motion="reduce"] .k-shake { animation: none; }
+:root[data-motion="reduce"] .k-auth-in { animation-name: k-fade; }
+@keyframes k-fade {
+  from { opacity: 0; }
+}

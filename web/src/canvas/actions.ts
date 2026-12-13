@@ -1,0 +1,402 @@
+// Canvas actions (canvas.*, service.*, wire.*, volume.*). Registered once at
+// import; the palette lists them, shortcuts run them (shell/hotkeys.ts) and
+// the canvas context menus render them through actionItem, so every surface
+// does the same thing. Unshipped features stay listed, disabled with the phase.
+import {
+  AppWindow,
+  ArrowUpRight,
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
+  Expand,
+  FileStack,
+  Focus,
+  Group,
+  HardDrive,
+  History,
+  Keyboard,
+  LayoutGrid,
+  Link2,
+  Map as MapIcon,
+  Maximize,
+  Pencil,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Rocket,
+  Scan,
+  Server,
+  Settings,
+  Smile,
+  SquareTerminal,
+  StickyNote,
+  Trash2,
+  Unlink,
+  Variable,
+  FileCode,
+  FolderInput,
+  Fingerprint,
+  Activity,
+  ZoomIn,
+  ZoomOut,
+  Database,
+  Share2,
+  Camera,
+  FolderOpen,
+  Scaling,
+  PackageOpen,
+} from "lucide-react";
+import { registerActions, type Action, type ActionCtx } from "@/actions/registry";
+import { bindingOf } from "@/lib/binding";
+import { getSetting } from "@/settings/store";
+import { writeSetting } from "@/settings/screen-write";
+import { canvasHandle, getCopied, setCopied, startRename } from "./handle";
+import { requestIconPicker, requestVariableFilter, signal } from "@/panel/panel-store";
+import * as ops from "./ops";
+
+const P2 = "Arrives in P2";
+const P2b = "Arrives in P2b";
+
+const env = (c: ActionCtx) => c.envId ?? canvasHandle.get()?.envId ?? "";
+const canvas = () => canvasHandle.get();
+
+const needCanvas = (c: ActionCtx) => (c.view !== "canvas" || !canvas() ? "Open the canvas first" : false);
+const needSome = (c: ActionCtx) => needCanvas(c) || (c.targets.length ? false : "Select a service first");
+const needOne = (c: ActionCtx) => needCanvas(c) || (c.targets.length === 1 ? false : c.targets.length ? "Select a single service" : "Select a service first");
+const res = (c: ActionCtx) => (c.targets[0] ? ops.resourceOf(env(c), c.targets[0]) : undefined);
+/** The targeted volume: an attached volume's tab or a standalone volume card. */
+const vol = (c: ActionCtx) => (c.targets.length === 1 ? ops.volumeOf(env(c), c.targets[0]!) : undefined);
+const needVolume = (c: ActionCtx) => needCanvas(c) || (vol(c) ? false : "Select a volume first");
+const plural = (c: ActionCtx, one: string, many: string) => (c.targets.length > 1 ? many.replace("#", String(c.targets.length)) : one);
+
+/** Editing text or with text selected: leave ⌘C, ⌘V, ⌘A to the browser. */
+function textBusy(): string | false {
+  const el = document.activeElement as HTMLElement | null;
+  if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return "Editing text";
+  const sel = window.getSelection();
+  return sel && !sel.isCollapsed && sel.toString().trim() ? "Text is selected" : false;
+}
+
+const dialogOpen = () => !!document.querySelector('[role="dialog"], [role="alertdialog"]');
+
+function tab(id: string, title: string, t: string, icon: Action["icon"], shortcut?: string[]): Action {
+  return {
+    id,
+    title,
+    group: "Service",
+    icon,
+    shortcut,
+    disabled: needOne,
+    run: (c) => canvas()?.openResource(c.targets[0]!, t),
+  };
+}
+
+const actions: Action[] = [
+  // ---------------------------------------------------------------- canvas
+  { id: "canvas.add", title: "Add service…", group: "Canvas", icon: Plus, shortcut: ["a"], keywords: ["new", "deploy", "create", "repo", "image", "compose", "template"], disabled: needCanvas, run: () => canvas()?.openAdd("any") },
+  { id: "canvas.addDatabase", title: "Add database…", group: "Canvas", icon: Database, keywords: ["postgres", "redis", "mysql"], disabled: needCanvas, run: () => canvas()?.openAdd("database") },
+  { id: "canvas.addVolume", title: "Add volume…", group: "Canvas", icon: HardDrive, keywords: ["disk", "storage", "persist"], disabled: needCanvas, run: () => canvas()?.openAdd("volume") },
+  { id: "canvas.fromTemplate", title: "From template…", group: "Canvas", icon: FileStack, disabled: needCanvas, run: () => canvas()?.openAdd("template") },
+  {
+    id: "canvas.paste",
+    title: () => (getCopied().length > 1 ? `Paste ${getCopied().length} services` : "Paste"),
+    group: "Canvas",
+    icon: ClipboardPaste,
+    shortcut: ["mod", "v"],
+    disabled: (c) => needCanvas(c) || textBusy() || (getCopied().length ? false : "Nothing copied yet"),
+    run: async (c) => {
+      const ids = await ops.duplicate(env(c), getCopied());
+      if (ids.length) canvas()?.select(ids);
+    },
+  },
+  { id: "canvas.selectAll", title: "Select all", group: "Canvas", icon: Scan, shortcut: ["mod", "a"], disabled: (c) => needCanvas(c) || textBusy(), run: () => canvas()?.selectAll() },
+  {
+    id: "canvas.clearSelection",
+    title: "Clear selection",
+    group: "Canvas",
+    shortcut: ["escape"],
+    when: () => false,
+    disabled: (c) => needCanvas(c) || (dialogOpen() ? "A dialog is open" : false) || (c.selection.length ? false : "Nothing selected"),
+    run: () => canvas()?.select([]),
+  },
+  { id: "canvas.autoLayout", title: "Auto-layout", group: "Canvas", icon: LayoutGrid, shortcut: ["shift", "l"], keywords: ["tidy", "arrange"], disabled: needCanvas, run: () => canvas()?.autoLayout() },
+  { id: "canvas.fit", title: "Zoom to fit", group: "Canvas", icon: Maximize, shortcut: ["shift", "1"], disabled: needCanvas, run: () => canvas()?.fit() },
+  {
+    id: "canvas.fitSelection",
+    title: "Zoom to selection",
+    group: "Canvas",
+    icon: Focus,
+    shortcut: ["shift", "2"],
+    disabled: needSome,
+    run: (c) => canvas()?.fit(c.targets),
+  },
+  { id: "canvas.resetZoom", title: "Reset view", group: "Canvas", icon: Expand, shortcut: ["mod", "0"], keywords: ["100%", "actual size"], disabled: needCanvas, run: () => canvas()?.resetZoom() },
+  { id: "canvas.zoomIn", title: "Zoom in", group: "Canvas", icon: ZoomIn, shortcut: ["mod", "="], disabled: needCanvas, run: () => canvas()?.zoomIn() },
+  { id: "canvas.zoomOut", title: "Zoom out", group: "Canvas", icon: ZoomOut, shortcut: ["mod", "-"], disabled: needCanvas, run: () => canvas()?.zoomOut() },
+  {
+    id: "canvas.toggleMinimap",
+    title: () => (getSetting("ui.canvas.minimap") ? "Hide minimap" : "Show minimap"),
+    group: "Canvas",
+    icon: MapIcon,
+    shortcut: ["shift", "m"],
+    run: () => void writeSetting("ui.canvas.minimap", !getSetting("ui.canvas.minimap")),
+  },
+  {
+    id: "canvas.toggleSnap",
+    title: () => (getSetting("ui.canvas.snap") ? "Turn off snap to grid" : "Snap to grid"),
+    group: "Canvas",
+    icon: LayoutGrid,
+    keywords: ["grid"],
+    run: () => void writeSetting("ui.canvas.snap", !getSetting("ui.canvas.snap")),
+  },
+  { id: "canvas.addNote", title: "Add note", group: "Canvas", icon: StickyNote, disabled: () => P2b, run: () => {} },
+  { id: "canvas.export", title: "Export architecture", group: "Canvas", icon: Share2, disabled: () => P2b, run: () => {} },
+  {
+    id: "canvas.review",
+    title: "Review staged changes",
+    group: "Canvas",
+    icon: FileStack,
+    disabled: (c) => needCanvas(c) || (ops.view(env(c))?.changeset?.changes.length ? false : "No staged changes"),
+    run: () => canvas()?.openReview(),
+  },
+  {
+    id: "canvas.deploy",
+    title: "Deploy staged changes",
+    group: "Canvas",
+    icon: Rocket,
+    disabled: (c) => (env(c) ? false : "Open an environment first") || (ops.view(env(c))?.changeset?.changes.length ? false : "No staged changes"),
+    run: (c) => ops.deploy(env(c)),
+  },
+
+  // ---------------------------------------------------------------- service
+  tab("service.open", "Open", "deployments", AppWindow),
+  {
+    id: "service.rename",
+    title: "Rename",
+    group: "Service",
+    icon: Pencil,
+    shortcut: ["f2"],
+    disabled: needOne,
+    run: (c) => startRename(c.targets[0]!),
+  },
+  {
+    id: "service.changeIcon",
+    title: "Change icon…",
+    group: "Service",
+    icon: Smile,
+    keywords: ["emoji", "logo", "colour", "color"],
+    disabled: needOne,
+    run: (c) => {
+      requestIconPicker(c.targets[0]!);
+      canvas()?.openResource(c.targets[0]!);
+    },
+  },
+  { id: "service.copyUrl", title: "Copy URL", group: "Service", icon: Link2, disabled: (c) => needOne(c) || (res(c)?.url ? false : "No public URL"), run: (c) => ops.copyText(res(c)!.url!, "URL") },
+  { id: "service.copyHost", title: "Copy internal hostname", group: "Service", icon: Server, disabled: needOne, run: (c) => ops.copyText(res(c)!.internalHost, "hostname") },
+  { id: "service.copyId", title: "Copy id", group: "Service", icon: Copy, disabled: needOne, run: (c) => ops.copyText(c.targets[0]!, "id") },
+  {
+    id: "service.openUrl",
+    title: "Open URL",
+    group: "Service",
+    icon: ArrowUpRight,
+    shortcut: ["o"],
+    disabled: (c) => needOne(c) || (res(c)?.url ? false : "No public URL"),
+    run: (c) => void window.open(res(c)!.url!, "_blank", "noopener"),
+  },
+  {
+    id: "service.redeploy",
+    title: (c) => plural(c, "Redeploy", "Redeploy all #"),
+    group: "Service",
+    icon: RefreshCw,
+    shortcut: ["r"],
+    disabled: needSome,
+    run: (c) => ops.redeploy(env(c), c.targets),
+  },
+  {
+    id: "service.restart",
+    title: (c) => plural(c, "Restart", "Restart all #"),
+    group: "Service",
+    icon: RotateCcw,
+    shortcut: ["shift", "r"],
+    disabled: needSome,
+    run: (c) => ops.restart(env(c), c.targets),
+  },
+  {
+    id: "service.rollback",
+    title: "Roll back",
+    group: "Service",
+    icon: History,
+    disabled: (c) => needOne(c) || (res(c)?.status ? false : "Never deployed"),
+    run: (c) => ops.rollback(env(c), c.targets[0]!),
+  },
+  tab("service.deployments", "Deployments", "deployments", Rocket),
+  tab("service.variables", "Variables", "variables", Variable),
+  tab("service.metrics", "Metrics", "metrics", Activity),
+  tab("service.settings", "Settings", "settings", Settings),
+  { id: "service.shell", title: "Shell", group: "Service", icon: SquareTerminal, disabled: () => P2, run: () => {} },
+  {
+    id: "service.duplicate",
+    title: (c) => plural(c, "Duplicate", "Duplicate #"),
+    group: "Service",
+    icon: CopyPlus,
+    shortcut: ["mod", "d"],
+    disabled: needSome,
+    run: async (c) => {
+      const ids = await ops.duplicate(env(c), c.targets);
+      if (ids.length) canvas()?.select(ids);
+    },
+  },
+  {
+    id: "service.copy",
+    title: (c) => plural(c, "Copy", "Copy #"),
+    group: "Service",
+    icon: Copy,
+    shortcut: ["mod", "c"],
+    disabled: (c) => needSome(c) || textBusy(),
+    run: (c) => setCopied(c.targets),
+  },
+  { id: "service.copyToEnv", title: "Copy to environment…", group: "Service", icon: PackageOpen, disabled: () => P2, run: () => {} },
+  { id: "service.group", title: "Group", group: "Service", icon: Group, disabled: () => P2b, run: () => {} },
+  {
+    id: "service.attachVolume",
+    title: "Attach volume…",
+    group: "Service",
+    icon: HardDrive,
+    keywords: ["disk", "storage", "mount"],
+    disabled: (c) => needOne(c) || ops.cannotAttach(env(c), c.targets[0]!),
+    run: (c) => canvas()?.openAdd("volume", { attachTo: c.targets[0]! }),
+  },
+  { id: "service.mountFile", title: "Mount file…", group: "Service", icon: FileCode, disabled: () => P2, run: () => {} },
+  {
+    id: "service.delete",
+    title: (c) => plural(c, "Delete", "Delete #"),
+    group: "Service",
+    icon: Trash2,
+    shortcut: ["backspace"],
+    danger: true,
+    disabled: needSome,
+    run: (c) => ops.remove(env(c), c.targets),
+  },
+  // Same as Delete, on the Delete key; hidden from the palette.
+  { id: "service.delete.key", title: "Delete", group: "Service", shortcut: ["delete"], when: () => false, disabled: needSome, run: (c) => ops.remove(env(c), c.targets) },
+
+  // ---------------------------------------------------------------- wire
+  {
+    id: "wire.showTraffic",
+    title: "Show traffic",
+    group: "Wire",
+    icon: Activity,
+    when: (c) => !!c.subject?.a,
+    disabled: (c) => (c.subject?.a ? false : "Right-click a wire"),
+    run: (c) => canvas()?.openResource(c.subject!.a!, "metrics"),
+  },
+  // Wires are derived (D42): the references that make one are edited where they live, in Variables.
+  {
+    id: "wire.showReferences",
+    title: "Show references",
+    group: "Wire",
+    icon: Variable,
+    when: (c) => !!c.subject?.a,
+    disabled: (c) => (!c.subject?.a ? "Right-click a wire" : c.subject.refFrom ? false : "Traffic only: no variable references"),
+    run: (c) => {
+      const from = c.subject!.refFrom!;
+      requestVariableFilter(from, c.subject!.refKey ?? "");
+      canvas()?.openResource(from, "variables");
+    },
+  },
+
+  // ---------------------------------------------------------------- volume (targets: a volume id: its tab or its card)
+  { id: "volume.open", title: "Open", group: "Volume", icon: AppWindow, when: () => false, disabled: needVolume, run: (c) => canvas()?.openResource(c.targets[0]!) },
+  { id: "volume.browse", title: "Browse files", group: "Volume", icon: FolderOpen, disabled: () => P2, run: () => {} },
+  { id: "volume.snapshot", title: "Snapshot", group: "Volume", icon: Camera, disabled: () => P2, run: () => {} },
+  {
+    id: "volume.resize",
+    title: "Resize…",
+    group: "Volume",
+    icon: Scaling,
+    keywords: ["grow", "size", "disk"],
+    disabled: needVolume,
+    run: (c) => {
+      canvas()?.openResource(c.targets[0]!);
+      signal("volume.resize");
+    },
+  },
+  {
+    id: "volume.mountPath",
+    title: "Change mount path…",
+    group: "Volume",
+    icon: FolderInput,
+    disabled: (c) => needVolume(c) || (vol(c)?.owner ? false : "Not attached to a service"),
+    run: (c) => {
+      canvas()?.openResource(c.targets[0]!);
+      signal("volume.mount");
+    },
+  },
+  {
+    id: "volume.detach",
+    title: "Detach",
+    group: "Volume",
+    icon: Unlink,
+    disabled: (c) => needVolume(c) || (vol(c)?.owner ? false : "Not attached to a service"),
+    run: (c) => ops.detachVolume(env(c), c.targets[0]!),
+  },
+  { id: "volume.delete", title: "Delete volume", group: "Volume", icon: Trash2, danger: true, disabled: needVolume, run: (c) => ops.deleteVolume(env(c), c.targets[0]!) },
+  {
+    id: "volume.copyName",
+    title: "Copy volume name",
+    group: "Volume",
+    icon: Copy,
+    when: () => false,
+    disabled: needVolume,
+    run: (c) => ops.copyText(vol(c)!.volume.name, "volume name"),
+  },
+  {
+    id: "volume.copyMount",
+    title: "Copy mount path",
+    group: "Volume",
+    icon: Copy,
+    when: () => false,
+    disabled: (c) => needVolume(c) || (vol(c)?.volume.mountPath ? false : "Not attached to a service"),
+    run: (c) => ops.copyText(vol(c)!.volume.mountPath, "mount path"),
+  },
+  { id: "volume.copyId", title: "Copy volume id", group: "Volume", icon: Fingerprint, when: () => false, disabled: needVolume, run: (c) => ops.copyText(c.targets[0]!, "id") },
+];
+
+// Arrow keys nudge the selection (Shift: ten times as far), like Figma.
+const nudges: [string, string, number, number][] = [
+  ["up", "arrowup", 0, -1],
+  ["down", "arrowdown", 0, 1],
+  ["left", "arrowleft", -1, 0],
+  ["right", "arrowright", 1, 0],
+];
+for (const [name, key, dx, dy] of nudges)
+  for (const big of [false, true])
+    actions.push({
+      id: `canvas.nudge.${name}${big ? ".far" : ""}`,
+      title: `Nudge ${name}`,
+      group: "Canvas",
+      icon: Keyboard,
+      shortcut: big ? ["shift", key] : [key],
+      when: () => false,
+      disabled: (c) => needSome(c) || (dialogOpen() ? "A dialog is open" : false),
+      run: () => {
+        const s = getSetting("ui.canvas.nudge") * (big ? 10 : 1);
+        canvas()?.nudge(dx * s, dy * s);
+      },
+    });
+
+// Alt+arrows (configurable) move focus and selection between services spatially.
+for (const dir of ["left", "right", "up", "down"] as const)
+  actions.push({
+    id: `canvas.focus.${dir}`,
+    title: `Focus the service ${dir === "up" ? "above" : dir === "down" ? "below" : `to the ${dir}`}`,
+    group: "Canvas",
+    icon: Focus,
+    get shortcut() {
+      return bindingOf(`ui.canvas.keys.focus_${dir}`);
+    },
+    disabled: (c) => needCanvas(c) || (dialogOpen() ? "A dialog is open" : false),
+    run: () => canvas()?.focusDir(dir),
+  });
+
+registerActions(actions);

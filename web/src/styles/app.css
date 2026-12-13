@@ -1,0 +1,160 @@
+/* Layer order: Tailwind components and utilities above the base. */
+@layer theme, base, components, utilities;
+@import "tailwindcss";
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/jetbrains-mono";
+
+@font-face {
+  font-family: "Cal Sans";
+  src: url("/fonts/CalSans-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Cal Sans";
+  src: url("/fonts/CalSans-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+/* Metric-matched fallback so Cal Sans swapping in does not shift titles. */
+@font-face {
+  font-family: "Cal Sans Fallback";
+  src: local("Arial");
+  size-adjust: 103%;
+  ascent-override: 92%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
+
+/*
+ * Design tokens. Every colour in components comes from here. The values that
+ * users can change (metric, state and accent colours, scale, radius) are
+ * written onto :root at runtime by src/settings/apply.ts from ui.* settings;
+ * the defaults below match core/config/ui.go so first paint is correct.
+ */
+@theme {
+  --font-display: "Cal Sans", "Cal Sans Fallback", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Surfaces, darkest to lightest. */
+  --color-bg: #0f0f10;
+  --color-canvas: #171718;
+  --color-surface: #1f1f21;
+  --color-surface-2: #262628;
+  --color-surface-3: #2e2e31;
+  --color-overlay: #222224f2;
+  --color-line: #ffffff14;
+  --color-line-strong: #ffffff24;
+  --color-grid-dot: #ffffff1f;
+
+  /* Text. */
+  --color-fg: #f4f4f5;
+  --color-fg-muted: #a1a1a8;
+  --color-fg-subtle: #6b6b73;
+  --color-fg-faint: #4a4a50;
+
+  /* Metric colours (settings: ui.color.*). */
+  --color-net-in: var(--k-net-in, #b5e461);
+  --color-net-out: var(--k-net-out, #f2a65a);
+  --color-ram: var(--k-ram, #a372f6);
+  --color-cpu: var(--k-cpu, #4d94f5);
+
+  /* State colours. */
+  --color-live: var(--k-live, #5ed37f);
+  --color-building: var(--k-building, #8f86f7);
+  --color-crashed: var(--k-crashed, #f26b6b);
+  --color-restarting: var(--k-restarting, #f5c451);
+  --color-queued: var(--k-queued, #ededed);
+  --color-old: var(--k-old, #8b8b90);
+  --color-selected: var(--k-selected, #ffffff);
+  --color-staged: var(--k-staged, #f5c451);
+  --color-accent: var(--k-accent, #4d94f5);
+  --color-danger: var(--k-crashed, #f26b6b);
+  --color-warning: #f5c451;
+
+  /* Radii scale with ui.layout.radius (--k-radius). */
+  --radius-xs: calc(6px * var(--k-radius, 1));
+  --radius-sm: calc(8px * var(--k-radius, 1));
+  --radius-md: calc(12px * var(--k-radius, 1));
+  --radius-lg: calc(16px * var(--k-radius, 1));
+  --radius-xl: calc(22px * var(--k-radius, 1));
+  --radius-2xl: calc(28px * var(--k-radius, 1));
+
+  /* Shadows: layered, soft, Apple-like. */
+  --shadow-pop: 0 0 0 1px #ffffff10, 0 8px 24px -6px #0009, 0 2px 6px -2px #0006;
+  --shadow-float: 0 0 0 1px #ffffff12, 0 16px 40px -12px #000c, 0 4px 12px -4px #0008;
+  --shadow-node: 0 1px 0 #ffffff0a inset, 0 10px 30px -12px #000a;
+
+  /* Easing (Emil Kowalski's curves). */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* Spacing base stays Tailwind's 4px. Text scale is compact. */
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+}
+
+:root {
+  /* ui.motion.speed divides CSS durations: calc(200ms * var(--k-dur)). */
+  --k-dur: 1;
+  font-size: calc(16px * var(--k-scale, 1));
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+html {
+  scrollbar-gutter: stable;
+}
+body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+  font-feature-settings: "cv11", "ss01";
+}
+::selection {
+  background: color-mix(in oklab, var(--color-accent) 40%, transparent);
+}
+
+/* Focus ring: visible only for keyboard users. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--color-accent) 80%, white);
+    outline-offset: 2px;
+  }
+  :focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
+.font-display {
+  letter-spacing: -0.01em;
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Scrollbars: thin and quiet. */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #ffffff1f transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) {
+    --k-reduce: 1;
+  }
+}
+:root[data-motion="reduce"] {
+  --k-reduce: 1;
+}

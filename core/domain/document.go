@@ -1,0 +1,787 @@
+package domain
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"sort"
+	"strings"
+)
+
+// DocumentSchemaVersion is the version this binary writes. ParseDocument
+// upgrades older documents to it.
+const DocumentSchemaVersion = 1
+
+type ResourceKind string
+
+const (
+	KindService  ResourceKind = "service"
+	KindFunction ResourceKind = "function"
+	KindDatabase ResourceKind = "database"
+	KindBucket   ResourceKind = "bucket"
+	KindVolume   ResourceKind = "volume"
+	KindSandbox  ResourceKind = "sandbox"
+	KindCron     ResourceKind = "cron"
+)
+
+var ResourceKinds = []ResourceKind{KindService, KindFunction, KindDatabase, KindBucket, KindVolume, KindSandbox, KindCron}
+
+type IconKind string
+
+const (
+	IconEmoji  IconKind = "emoji"
+	IconLucide IconKind = "lucide"
+	IconSvgl   IconKind = "svgl"
+	IconUpload IconKind = "upload" // Value is an uploaded asset id
+)
+
+type Icon struct {
+	Kind  IconKind `json:"kind,omitempty"`
+	Value string   `json:"value,omitempty"`
+	// Color tints a Lucide glyph and overrides the brand colour of any icon
+	// (wires use it): "#rrggbb", or empty for the icon's own colour.
+	Color string `json:"color,omitempty" pattern:"^#[0-9a-fA-F]{6}$"`
+}
+
+// IsHexColor reports whether s is "#rrggbb".
+func IsHexColor(s string) bool {
+	if len(s) != 7 || s[0] != '#' {
+		return false
+	}
+	for i := 1; i < 7; i++ {
+		c := s[i]
+		if hex := c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F'; !hex {
+			return false
+		}
+	}
+	return true
+}
+
+func (i Icon) valid() bool {
+	if i.Color != "" && !IsHexColor(i.Color) {
+		return false
+	}
+	switch i.Kind {
+	case "":
+		return i.Value == "" && i.Color == ""
+	case IconEmoji, IconLucide, IconSvgl, IconUpload:
+		return i.Value != ""
+	}
+	return false
+}
+
+// BindingAspects are the keys a binding map may use (docs/03-architecture.md).
+var BindingAspects = []string{"backend", "builder", "buildCache", "ingress", "egress", "runner", "storage", "volumeDriver", "source", "architecture"}
+
+type VariableScope string
+
+const (
+	VarBoth  VariableScope = "" // default: build and run time
+	VarBuild VariableScope = "build"
+	VarRun   VariableScope = "run"
+)
+
+// Variable is a value with optional ${{ }} references. Secret values are never
+// in the document: SecretRef points into the secret store.
+type Variable struct {
+	Value     string        `json:"value,omitempty"`
+	SecretRef string        `json:"secretRef,omitempty"`
+	Sealed    bool          `json:"sealed,omitempty"`
+	Scope     VariableScope `json:"scope,omitempty"`
+}
+
+type VolumeAttachment struct {
+	Volume    string `json:"volume"` // resource id of a volume resource
+	MountPath string `json:"mountPath"`
+	ReadOnly  bool   `json:"readOnly,omitempty"`
+}
+
+// Resource is one entry of an environment document, keyed by its stable id.
+// Canvas positions are not here: they live in the project layout.
+type Resource struct {
+	Kind            ResourceKind        `json:"kind"`
+	Name            string              `json:"name"`               // display name, e.g. "Web app"
+	Hostname        string              `json:"hostname,omitempty"` // DNS label, unique per environment: <hostname>.internal (see HostnameFor)
+	Icon            Icon                `json:"icon,omitzero"`
+	Group           string              `json:"group,omitempty"`    // canvas label; no behaviour
+	Bindings        map[string]string   `json:"bindings,omitempty"` // aspect → component instance id; unset = inherited
+	Variables       map[string]Variable `json:"variables,omitempty"`
+	SharedVariables []string            `json:"sharedVariables,omitempty"` // keys of attached shared variables
+	Volumes         []VolumeAttachment  `json:"volumes,omitempty"`
+	Spec            json.RawMessage     `json:"spec,omitempty"` // kind-specific (source, start command, limits…)
+}
+
+// Document is an environment's desired state.
+type Document struct {
+	SchemaVersion   int                  `json:"schemaVersion"`
+	Resources       map[string]*Resource `json:"resources"`
+	SharedVariables map[string]Variable  `json:"sharedVariables,omitempty"`
+	Bindings        map[string]string    `json:"bindings,omitempty"` // environment-level bindings
+}
+
+func NewDocument() *Document {
+	return &Document{SchemaVersion: DocumentSchemaVersion, Resources: map[string]*Resource{}}
+}
+
+// ParseDocument decodes a stored document and upgrades it to DocumentSchemaVersion.
+func ParseDocument(raw []byte) (*Document, error) {
+	var probe struct {
+		SchemaVersion int `json:"schemaVersion"`
+	}
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, fmt.Errorf("document: %w", err)
+	}
+	if probe.SchemaVersion > DocumentSchemaVersion {
+		return nil, fmt.Errorf("document: schema version %d is newer than this binary (%d)", probe.SchemaVersion, DocumentSchemaVersion)
+	}
+	// Upgrades go here, one step per version: if v == 1 { raw = upgrade1to2(raw) } …
+	d := NewDocument()
+	if err := json.Unmarshal(raw, d); err != nil {
+		return nil, fmt.Errorf("document: %w", err)
+	}
+	d.SchemaVersion = DocumentSchemaVersion
+	if d.Resources == nil {
+		d.Resources = map[string]*Resource{}
+	}
+	return d, nil
+}
+
+// Clone returns a deep copy.
+func (d *Document) Clone() *Document {
+	raw, _ := json.Marshal(d)
+	c, err := ParseDocument(raw)
+	if err != nil {
+		panic(err) // a document that marshals always parses
+	}
+	return c
+}
+
+// Validate checks what every revision must satisfy.
+func (d *Document) Validate() error {
+	var errs []error
+	names := map[string]string{}
+	hostnames := map[string]string{}
+	attachedTo := map[string]string{} // volume → the resource it is attached to (single writer)
+	for id, r := range d.Resources {
+		bad := func(format string, a ...any) {
+			errs = append(errs, fmt.Errorf("resource %s: "+format, append([]any{id}, a...)...))
+		}
+		if r == nil {
+			bad("is null")
+			continue
+		}
+		if !strings.HasPrefix(id, PrefixResource+"_") {
+			bad("id must start with %s_", PrefixResource)
+		}
+		if !slices.Contains(ResourceKinds, r.Kind) {
+			bad("unknown kind %q", r.Kind)
+		}
+		if strings.TrimSpace(r.Name) == "" {
+			bad("name is empty")
+		} else if other, dup := names[strings.ToLower(r.Name)]; dup {
+			bad("name %q is also used by %s", r.Name, other)
+		} else {
+			names[strings.ToLower(r.Name)] = id
+		}
+		if !r.Icon.valid() {
+			bad("invalid icon (kind emoji, lucide, svgl or upload with a value; color \"#rrggbb\")")
+		}
+		if r.Hostname != "" {
+			if !IsDNSLabel(r.Hostname) {
+				bad("hostname %q must be a DNS label: 1-63 lowercase letters, digits or '-', not starting or ending with '-'", r.Hostname)
+			} else if other, dup := hostnames[r.Hostname]; dup {
+				bad("hostname %q is also used by %s", r.Hostname, other)
+			} else {
+				hostnames[r.Hostname] = id
+			}
+		}
+		for aspect := range r.Bindings {
+			if !slices.Contains(BindingAspects, aspect) {
+				bad("unknown binding aspect %q", aspect)
+			}
+		}
+		for k, v := range r.Variables {
+			if strings.HasPrefix(k, "KILD_") {
+				bad("variable %s: the KILD_ prefix is reserved", k)
+			}
+			if v.Scope != VarBoth && v.Scope != VarBuild && v.Scope != VarRun {
+				bad("variable %s: unknown scope %q", k, v.Scope)
+			}
+		}
+		for _, key := range r.SharedVariables {
+			if _, ok := d.SharedVariables[key]; !ok {
+				bad("shared variable %s does not exist", key)
+			}
+		}
+		mounts := map[string]bool{}
+		for _, va := range r.Volumes {
+			if v, ok := d.Resources[va.Volume]; !ok || v == nil || v.Kind != KindVolume {
+				bad("volume %s is not a volume resource", va.Volume)
+			}
+			if !strings.HasPrefix(va.MountPath, "/") {
+				bad("volume %s: mount path must be absolute", va.Volume)
+			}
+			if mounts[va.MountPath] {
+				bad("mount path %s is used twice", va.MountPath)
+			}
+			mounts[va.MountPath] = true
+			if other, dup := attachedTo[va.Volume]; dup && other != id {
+				bad("volume %s is also attached to %s", va.Volume, other)
+			} else if dup {
+				bad("volume %s is attached twice", va.Volume)
+			}
+			attachedTo[va.Volume] = id
+		}
+	}
+	for aspect := range d.Bindings {
+		if !slices.Contains(BindingAspects, aspect) {
+			errs = append(errs, fmt.Errorf("unknown binding aspect %q", aspect))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// ---- patches ----
+
+type PatchOp string
+
+const (
+	PatchPut    PatchOp = "put"    // Value is the whole resource; creates or replaces
+	PatchUpdate PatchOp = "update" // Value is an RFC 7386 merge patch
+	PatchDelete PatchOp = "delete"
+)
+
+// Patch changes one resource, or the document-level fields when ResourceID is
+// empty (only PatchUpdate is valid there).
+type Patch struct {
+	ResourceID string          `json:"resourceId,omitempty"`
+	Op         PatchOp         `json:"op"`
+	Value      json.RawMessage `json:"value,omitempty"`
+}
+
+// Conflict is one place where a patch and a newer revision disagree.
+type Conflict struct {
+	ResourceID string `json:"resourceId,omitempty"`
+	Path       string `json:"path"` // JSON Pointer inside the resource; "" = the whole resource
+	Base       any    `json:"base"` // value at the changeset's base revision
+	Head       any    `json:"head"` // value at the current head
+	Mine       any    `json:"mine"` // value the changeset wants
+}
+
+// ConflictError is returned when a changeset cannot be replayed onto a newer head.
+type ConflictError struct {
+	Head      int64      `json:"head"`
+	Conflicts []Conflict `json:"conflicts"`
+}
+
+func (e *ConflictError) Error() string {
+	return fmt.Sprintf("changeset conflicts with revision %d in %d place(s)", e.Head, len(e.Conflicts))
+}
+
+// ApplyPatches returns a copy of doc with patches applied in order.
+func ApplyPatches(doc *Document, patches []Patch) (*Document, error) {
+	out := doc.Clone()
+	for _, p := range patches {
+		if err := applyOne(out, p); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func applyOne(doc *Document, p Patch) error {
+	if p.ResourceID == "" {
+		if p.Op != PatchUpdate {
+			return fmt.Errorf("patch: document-level patches must be updates")
+		}
+		m := docFields(doc)
+		var patch any
+		if err := json.Unmarshal(p.Value, &patch); err != nil {
+			return fmt.Errorf("patch: %w", err)
+		}
+		nd, err := fromJSONValue[Document](MergePatch(m, patch))
+		if err != nil {
+			return fmt.Errorf("patch: document fields: %w", err)
+		}
+		doc.SharedVariables, doc.Bindings = nd.SharedVariables, nd.Bindings
+		return nil
+	}
+	cur := doc.Resources[p.ResourceID]
+	switch p.Op {
+	case PatchPut:
+		r, err := decodeStrict[Resource](p.Value)
+		if err != nil {
+			return fmt.Errorf("patch %s: %w", p.ResourceID, err)
+		}
+		doc.Resources[p.ResourceID] = r
+	case PatchUpdate:
+		if cur == nil {
+			return fmt.Errorf("patch %s: resource does not exist", p.ResourceID)
+		}
+		var patch any
+		if err := json.Unmarshal(p.Value, &patch); err != nil {
+			return fmt.Errorf("patch %s: %w", p.ResourceID, err)
+		}
+		r, err := fromJSONValue[Resource](MergePatch(toJSONValue(cur), patch))
+		if err != nil {
+			return fmt.Errorf("patch %s: %w", p.ResourceID, err)
+		}
+		doc.Resources[p.ResourceID] = r
+	case PatchDelete:
+		if cur == nil {
+			return fmt.Errorf("patch %s: resource does not exist", p.ResourceID)
+		}
+		delete(doc.Resources, p.ResourceID)
+	default:
+		return fmt.Errorf("patch %s: unknown op %q", p.ResourceID, p.Op)
+	}
+	return nil
+}
+
+// Rebase replays patches written against base onto head. A patch conflicts
+// when it touches a value that changed between base and head to something
+// other than what the patch wants; otherwise the newer head wins for every
+// value the patch does not touch. head is the revision number for the error.
+func Rebase(base, head *Document, headNumber int64, patches []Patch) (*Document, error) {
+	var conflicts []Conflict
+	for _, p := range patches {
+		conflicts = append(conflicts, patchConflicts(base, head, p)...)
+	}
+	if len(conflicts) > 0 {
+		return nil, &ConflictError{Head: headNumber, Conflicts: conflicts}
+	}
+	out := head.Clone()
+	for _, p := range patches {
+		if p.Op == PatchDelete && out.Resources[p.ResourceID] == nil {
+			continue // someone else deleted it too
+		}
+		if err := applyOne(out, p); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func patchConflicts(base, head *Document, p Patch) []Conflict {
+	var b, h any
+	if p.ResourceID == "" {
+		b, h = docFields(base), docFields(head)
+	} else {
+		if r := base.Resources[p.ResourceID]; r != nil {
+			b = toJSONValue(r)
+		}
+		if r := head.Resources[p.ResourceID]; r != nil {
+			h = toJSONValue(r)
+		}
+	}
+	whole := func(mine any) []Conflict {
+		return []Conflict{{ResourceID: p.ResourceID, Base: b, Head: h, Mine: mine}}
+	}
+	var mine any
+	_ = json.Unmarshal(p.Value, &mine)
+	switch p.Op {
+	case PatchPut:
+		if !reflect.DeepEqual(b, h) && !reflect.DeepEqual(h, mine) {
+			return whole(mine)
+		}
+	case PatchDelete:
+		if h != nil && !reflect.DeepEqual(b, h) {
+			return whole(nil)
+		}
+	case PatchUpdate:
+		if h == nil {
+			return whole(mine) // deleted since the base
+		}
+		var out []Conflict
+		walkLeaves(mine, nil, func(path []string, want any) {
+			bv, _ := getPath(b, path)
+			hv, _ := getPath(h, path)
+			if !reflect.DeepEqual(bv, hv) && !reflect.DeepEqual(hv, want) {
+				out = append(out, Conflict{ResourceID: p.ResourceID, Path: pointer(path), Base: bv, Head: hv, Mine: want})
+			}
+		})
+		return out
+	}
+	return nil
+}
+
+// ComposePatch adds p to a changeset's patches and returns the new list, with
+// at most one canonical patch per resource relative to base: a resource that
+// is new becomes a put, a change becomes a minimal merge patch, a change that
+// was undone disappears. This keeps review lists and conflict checks precise.
+func ComposePatch(base *Document, patches []Patch, p Patch) ([]Patch, error) {
+	draft, err := ApplyPatches(base, patches)
+	if err != nil {
+		return nil, err
+	}
+	if err := applyOne(draft, p); err != nil {
+		return nil, err
+	}
+	out := slices.DeleteFunc(slices.Clone(patches), func(q Patch) bool { return q.ResourceID == p.ResourceID })
+	if c, ok := canonicalPatch(base, draft, p.ResourceID); ok {
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// DiscardPatch removes the patch for resourceID ("" = document fields).
+func DiscardPatch(patches []Patch, resourceID string) []Patch {
+	return slices.DeleteFunc(slices.Clone(patches), func(q Patch) bool { return q.ResourceID == resourceID })
+}
+
+// PatchesBetween returns the canonical patches that turn a into b: what
+// "sync two environments" and "stage this import" need.
+func PatchesBetween(a, b *Document) []Patch {
+	ids := map[string]bool{}
+	for id := range a.Resources {
+		ids[id] = true
+	}
+	for id := range b.Resources {
+		ids[id] = true
+	}
+	keys := make([]string, 0, len(ids)+1)
+	keys = append(keys, "")
+	for id := range ids {
+		keys = append(keys, id)
+	}
+	sort.Strings(keys)
+	var out []Patch
+	for _, id := range keys {
+		if p, ok := canonicalPatch(a, b, id); ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func canonicalPatch(base, draft *Document, id string) (Patch, bool) {
+	if id == "" {
+		mp := CreateMergePatch(docFields(base), docFields(draft))
+		if m, ok := mp.(map[string]any); ok && len(m) == 0 {
+			return Patch{}, false
+		}
+		raw, _ := json.Marshal(mp)
+		return Patch{Op: PatchUpdate, Value: raw}, true
+	}
+	b, d := base.Resources[id], draft.Resources[id]
+	switch {
+	case b == nil && d == nil:
+		return Patch{}, false
+	case b == nil:
+		raw, _ := json.Marshal(d)
+		return Patch{ResourceID: id, Op: PatchPut, Value: raw}, true
+	case d == nil:
+		return Patch{ResourceID: id, Op: PatchDelete}, true
+	}
+	mp := CreateMergePatch(toJSONValue(b), toJSONValue(d))
+	if m, ok := mp.(map[string]any); ok && len(m) == 0 {
+		return Patch{}, false
+	}
+	raw, _ := json.Marshal(mp)
+	return Patch{ResourceID: id, Op: PatchUpdate, Value: raw}, true
+}
+
+// ---- diff ----
+
+type FieldChange struct {
+	Path   string `json:"path"` // JSON Pointer
+	Before any    `json:"before"`
+	After  any    `json:"after"`
+}
+
+type ResourceChange string
+
+const (
+	ResourceAdded   ResourceChange = "added"
+	ResourceRemoved ResourceChange = "removed"
+	ResourceChanged ResourceChange = "changed"
+)
+
+type ResourceDiff struct {
+	ID     string         `json:"id"`
+	Name   string         `json:"name"`
+	Kind   ResourceKind   `json:"kind"`
+	Change ResourceChange `json:"change"`
+	Fields []FieldChange  `json:"fields,omitempty"` // for changed resources
+}
+
+// DocumentDiff is what review screens, history and `kild plan` show.
+type DocumentDiff struct {
+	Resources []ResourceDiff `json:"resources"`
+	Fields    []FieldChange  `json:"fields,omitempty"` // document-level (shared variables, bindings)
+}
+
+func (d DocumentDiff) Empty() bool { return len(d.Resources) == 0 && len(d.Fields) == 0 }
+
+// Diff compares two documents resource by resource, then field by field.
+func Diff(a, b *Document) DocumentDiff {
+	out := DocumentDiff{Resources: []ResourceDiff{}}
+	diffValues(nil, docFields(a), docFields(b), &out.Fields)
+	for _, p := range PatchesBetween(a, b) {
+		if p.ResourceID == "" {
+			continue
+		}
+		ra, rb := a.Resources[p.ResourceID], b.Resources[p.ResourceID]
+		rd := ResourceDiff{ID: p.ResourceID}
+		switch {
+		case ra == nil:
+			rd.Change, rd.Name, rd.Kind = ResourceAdded, rb.Name, rb.Kind
+		case rb == nil:
+			rd.Change, rd.Name, rd.Kind = ResourceRemoved, ra.Name, ra.Kind
+		default:
+			rd.Change, rd.Name, rd.Kind = ResourceChanged, rb.Name, rb.Kind
+			diffValues(nil, toJSONValue(ra), toJSONValue(rb), &rd.Fields)
+		}
+		out.Resources = append(out.Resources, rd)
+	}
+	return out
+}
+
+func diffValues(path []string, a, b any, out *[]FieldChange) {
+	ma, okA := a.(map[string]any)
+	mb, okB := b.(map[string]any)
+	if okA && okB {
+		keys := map[string]bool{}
+		for k := range ma {
+			keys[k] = true
+		}
+		for k := range mb {
+			keys[k] = true
+		}
+		sorted := make([]string, 0, len(keys))
+		for k := range keys {
+			sorted = append(sorted, k)
+		}
+		sort.Strings(sorted)
+		for _, k := range sorted {
+			diffValues(append(slices.Clone(path), k), ma[k], mb[k], out)
+		}
+		return
+	}
+	if !reflect.DeepEqual(a, b) {
+		*out = append(*out, FieldChange{Path: pointer(path), Before: a, After: b})
+	}
+}
+
+// ---- RFC 7386 JSON merge patch on decoded JSON values ----
+
+// MergePatch applies patch to target (both decoded with encoding/json into any).
+func MergePatch(target, patch any) any {
+	pm, ok := patch.(map[string]any)
+	if !ok {
+		return patch
+	}
+	tm, ok := target.(map[string]any)
+	if !ok {
+		tm = map[string]any{}
+	} else {
+		tm = maps(tm)
+	}
+	for k, v := range pm {
+		if v == nil {
+			delete(tm, k)
+		} else {
+			tm[k] = MergePatch(tm[k], v)
+		}
+	}
+	return tm
+}
+
+// CreateMergePatch returns the minimal merge patch turning a into b. An empty
+// map means no change.
+func CreateMergePatch(a, b any) any {
+	ma, okA := a.(map[string]any)
+	mb, okB := b.(map[string]any)
+	if !okA || !okB {
+		return b
+	}
+	out := map[string]any{}
+	for k := range ma {
+		if _, ok := mb[k]; !ok {
+			out[k] = nil
+		}
+	}
+	for k, vb := range mb {
+		va, ok := ma[k]
+		if !ok {
+			out[k] = vb
+			continue
+		}
+		_, aObj := va.(map[string]any)
+		_, bObj := vb.(map[string]any)
+		if aObj && bObj {
+			if sub := CreateMergePatch(va, vb).(map[string]any); len(sub) > 0 {
+				out[k] = sub
+			}
+		} else if !reflect.DeepEqual(va, vb) {
+			out[k] = vb
+		}
+	}
+	return out
+}
+
+// ---- helpers ----
+
+func maps(m map[string]any) map[string]any {
+	c := make(map[string]any, len(m))
+	for k, v := range m {
+		c[k] = v
+	}
+	return c
+}
+
+// docFields is the document without resources and schemaVersion: what a
+// document-level patch may change.
+func docFields(d *Document) any {
+	m, _ := toJSONValue(d).(map[string]any)
+	delete(m, "resources")
+	delete(m, "schemaVersion")
+	return m
+}
+
+func toJSONValue(v any) any {
+	raw, _ := json.Marshal(v)
+	var out any
+	_ = json.Unmarshal(raw, &out)
+	return out
+}
+
+func fromJSONValue[T any](v any) (*T, error) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	return decodeStrict[T](raw)
+}
+
+// decodeStrict rejects unknown fields, so a typo in a patch fails loudly.
+func decodeStrict[T any](raw []byte) (*T, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var out T
+	if err := dec.Decode(&out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+func walkLeaves(v any, path []string, f func([]string, any)) {
+	if m, ok := v.(map[string]any); ok && len(m) > 0 {
+		for k, c := range m {
+			walkLeaves(c, append(slices.Clone(path), k), f)
+		}
+		return
+	}
+	f(path, v)
+}
+
+func getPath(v any, path []string) (any, bool) {
+	for _, k := range path {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		if v, ok = m[k]; !ok {
+			return nil, false
+		}
+	}
+	return v, true
+}
+
+func pointer(path []string) string {
+	if len(path) == 0 {
+		return ""
+	}
+	esc := strings.NewReplacer("~", "~0", "/", "~1")
+	var b strings.Builder
+	for _, p := range path {
+		b.WriteString("/" + esc.Replace(p))
+	}
+	return b.String()
+}
+
+// ---- hostnames ----
+
+// IsDNSLabel reports whether s is an RFC 1123 label: 1-63 of [a-z0-9-], not
+// starting or ending with '-'.
+func IsDNSLabel(s string) bool {
+	if len(s) == 0 || len(s) > 63 || s[0] == '-' || s[len(s)-1] == '-' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if ok := c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-'; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// EffectiveHostnames returns every resource's hostname: its own when set, else
+// one derived from its name (an empty hostname means "auto": it follows the
+// name). Set hostnames are reserved first; derived ones take -2, -3… on a
+// clash, in id order (ids sort by creation, so an older resource keeps its name).
+func EffectiveHostnames(doc *Document) map[string]string {
+	out := map[string]string{}
+	if doc == nil {
+		return out
+	}
+	used := map[string]bool{}
+	var auto []string
+	for id, r := range doc.Resources {
+		if r == nil {
+			continue
+		}
+		if r.Hostname != "" {
+			out[id], used[r.Hostname] = r.Hostname, true
+		} else {
+			auto = append(auto, id)
+		}
+	}
+	sort.Strings(auto)
+	for _, id := range auto {
+		base := hostnameBase(doc.Resources[id].Name)
+		h := base
+		for i := 2; used[h]; i++ {
+			h = fmt.Sprintf("%s-%d", base, i)
+		}
+		out[id], used[h] = h, true
+	}
+	return out
+}
+
+// hostnameBase is the DNS label derived from a display name ("Web app" → "web-app").
+func hostnameBase(name string) string {
+	base := Slugify(name)
+	if len(base) > 59 {
+		base = strings.TrimRight(base[:59], "-")
+	}
+	if base == "" || base[0] < 'a' || base[0] > 'z' {
+		base = "svc" + strings.TrimPrefix("-"+base, "-")
+		base = strings.TrimSuffix(base, "-")
+	}
+	return base
+}
+
+// HostnameFor derives a hostname from a display name ("Web app" → "web-app"),
+// unique within doc (adding -2, -3… on a clash). selfID is the resource being
+// named, so its own current hostname does not count as a clash.
+func HostnameFor(doc *Document, name, selfID string) string {
+	base := hostnameBase(name)
+	used := map[string]bool{}
+	if doc != nil {
+		for id, r := range doc.Resources {
+			if r != nil && id != selfID {
+				used[r.Hostname] = true
+			}
+		}
+	}
+	h := base
+	for i := 2; used[h]; i++ {
+		h = fmt.Sprintf("%s-%d", base, i)
+	}
+	return h
+}

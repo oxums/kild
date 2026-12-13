@@ -1,0 +1,369 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+)
+
+// resourceIn names a resource; its environment is found through the index.
+type resourceIn struct {
+	ID string `path:"id" doc:"Resource id."`
+}
+
+// resource loads a resource's environment, checks act, and returns the head resource.
+func (s *Server) resource(ctx context.Context, p *auth.Principal, act authz.Action, id string) (*domain.Environment, *domain.Project, *domain.Revision, *domain.Resource, error) {
+	envID, err := s.index.env(ctx, id)
+	if err != nil {
+		return nil, nil, nil, nil, fmt.Errorf("resource %s: %w", id, store.ErrNotFound)
+	}
+	e, pr, err := s.Authz.Env(ctx, p, act, envID)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	head, err := s.st.GetRevision(ctx, envID, 0)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	r := head.Document.Resources[id]
+	if r == nil {
+		return nil, nil, nil, nil, fmt.Errorf("resource %s: %w", id, store.ErrNotFound)
+	}
+	return e, pr, head, r, nil
+}
+
+func (s *Server) registerDeploy() {
+	tags := []string{"Deployments"}
+
+	type depsIn struct {
+		ID string `path:"id"`
+		pageQuery
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "list-resource-deployments", Method: http.MethodGet, Path: "/v1/resources/{id}/deployments", Tags: tags,
+		Summary: "A resource's deployments, newest first"},
+		func(ctx context.Context, in *depsIn) (*struct{ Body []DeploymentView }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			envID, err := s.index.env(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(fmt.Errorf("resource %s: %w", in.ID, store.ErrNotFound))
+			}
+			if _, _, err := s.Authz.Env(ctx, p, authz.Read, envID); err != nil {
+				return nil, s.fail(err)
+			}
+			list, err := s.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, ResourceID: in.ID}, in.page())
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out := make([]DeploymentView, len(list.Items))
+			for i, d := range list.Items {
+				out[i] = deploymentView(d)
+			}
+			return &struct{ Body []DeploymentView }{out}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "list-environment-deployments", Method: http.MethodGet, Path: "/v1/environments/{id}/deployments", Tags: tags,
+		Summary: "An environment's deployments, newest first"},
+		func(ctx context.Context, in *depsIn) (*struct {
+			Body store.List[DeploymentView]
+		}, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, err := s.Authz.Env(ctx, p, authz.Read, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			list, err := s.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: in.ID}, in.page())
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out := store.List[DeploymentView]{Items: make([]DeploymentView, len(list.Items)), Next: list.Next}
+			for i, d := range list.Items {
+				out.Items[i] = deploymentView(d)
+			}
+			return &struct{ Body store.List[DeploymentView] }{out}, nil
+		})
+
+	type depDetail struct {
+		Body struct {
+			Deployment  DeploymentView                 `json:"deployment"`
+			Transitions []*domain.DeploymentTransition `json:"transitions"`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "get-deployment", Method: http.MethodGet, Path: "/v1/deployments/{id}", Tags: tags,
+		Summary: "One deployment with its state history"},
+		func(ctx context.Context, in *idPath) (*depDetail, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			d, err := s.deployment(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			ts, err := s.st.ListDeploymentTransitions(ctx, d.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if ts == nil {
+				ts = []*domain.DeploymentTransition{}
+			}
+			out := &depDetail{}
+			out.Body.Deployment, out.Body.Transitions = deploymentView(d), ts
+			return out, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "redeploy-resource", Method: http.MethodPost, Path: "/v1/resources/{id}/redeploy", Tags: tags,
+		Summary: "Deploy the current revision of a resource again", DefaultStatus: http.StatusCreated},
+		func(ctx context.Context, in *resourceIn) (*struct{ Body DeploymentView }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, head, r, err := s.resource(ctx, p, authz.Deploy, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if !deployable(r.Kind) {
+				return nil, s.fail(fmt.Errorf("%w: a %s is not deployed", store.ErrInvalid, r.Kind))
+			}
+			var d *domain.Deployment
+			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				d, err = s.createDeployment(ctx, tx, e.ID, in.ID, head.Number, r, deploymentMeta{Title: "Redeploy"}, "")
+				return err
+			})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body DeploymentView }{deploymentView(d)}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "restart-resource", Method: http.MethodPost, Path: "/v1/resources/{id}/restart", Tags: tags,
+		Summary: "Restart a resource's running deployment", Description: "Same deployment, fresh process.", DefaultStatus: http.StatusAccepted},
+		func(ctx context.Context, in *resourceIn) (*empty, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, _, _, err := s.resource(ctx, p, authz.Deploy, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			serving, err := s.st.ServingDeployments(ctx, e.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			d := serving[in.ID]
+			if d == nil || d.State != domain.DeployActive {
+				return nil, problem(http.StatusConflict, "not_running", "Not running", "Only a running deployment can be restarted. Redeploy instead.")
+			}
+			if s.restarts.has(in.ID) {
+				return nil, problem(http.StatusConflict, "restarting", "Already restarting", "This service is restarting now.")
+			}
+			return nil, s.fail(s.restart(ctx, e.ID, in.ID, d, p.User.Name))
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "rollback-deployment", Method: http.MethodPost, Path: "/v1/deployments/{id}/rollback", Tags: tags,
+		Summary: "Deploy an earlier deployment's snapshot again", Description: "Reuses its frozen spec and image: no rebuild.", DefaultStatus: http.StatusCreated},
+		func(ctx context.Context, in *idPath) (*struct{ Body DeploymentView }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			target, err := s.deployment(ctx, p, authz.Deploy, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			meta := deploymentView(target)
+			var snap deploymentMeta
+			_ = json.Unmarshal(target.Snapshot, &snap)
+			if snap.Resource == nil {
+				return nil, s.fail(fmt.Errorf("%w: this deployment has no snapshot to roll back to", store.ErrInvalid))
+			}
+			var d *domain.Deployment
+			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				d, err = s.createDeployment(ctx, tx, target.EnvironmentID, target.ResourceID, target.Revision, snap.Resource,
+					deploymentMeta{Title: "Rollback to " + meta.Title, CommitSha: snap.CommitSha}, target.ID)
+				return err
+			})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body DeploymentView }{deploymentView(d)}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "abort-deployment", Method: http.MethodPost, Path: "/v1/deployments/{id}/abort", Tags: tags,
+		Summary: "Cancel a deployment that has not finished", DefaultStatus: http.StatusAccepted},
+		func(ctx context.Context, in *idPath) (*struct{ Body DeploymentView }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			d, err := s.deployment(ctx, p, authz.Deploy, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if d.State.Terminal() || d.State == domain.DeployActive || d.State == domain.DeploySleeping || d.State == domain.DeployDraining {
+				return nil, problem(http.StatusConflict, "finished", "Already finished", fmt.Sprintf("The deployment is %s.", d.State))
+			}
+			d, err = s.transition(ctx, d, domain.DeployCancelled, d.Step, "Cancelled by "+p.User.Name)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			s.logs.append(d.ResourceID, d.ID, "system", "Deployment cancelled")
+			return &struct{ Body DeploymentView }{deploymentView(d)}, nil
+		})
+
+	// ---- logs, metrics, variables ----
+
+	type logsIn struct {
+		ID        string `path:"id"`
+		FromSeq   uint64 `query:"fromSeq" doc:"Only lines after this log seq."`
+		BeforeSeq uint64 `query:"beforeSeq" doc:"Only lines before this log seq (to page back through older lines)."`
+		Limit     int    `query:"limit" minimum:"0" maximum:"100000" doc:"At most this many (newest kept). 0 = all kept."`
+		LogFilterQuery
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "resource-logs", Method: http.MethodGet, Path: "/v1/resources/{id}/logs", Tags: []string{"Observability"},
+		Summary: "Recent log lines of a resource", Description: "Oldest first. The filters (q, regex, case, levels, since, until, deploymentId, streams) combine with AND. " +
+			"Live lines arrive on the resource.<id>.logs topic (WebSocket or /v1/live/stream), or filtered on /v1/resources/{id}/logs/stream."},
+		func(ctx context.Context, in *logsIn) (*struct{ Body []*livev1.LogLine }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			envID, err := s.index.env(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(fmt.Errorf("resource %s: %w", in.ID, store.ErrNotFound))
+			}
+			if _, _, err := s.Authz.Env(ctx, p, authz.Read, envID); err != nil {
+				return nil, s.fail(err)
+			}
+			f, err := in.filter(s.cfg)
+			if err != nil {
+				return nil, err
+			}
+			f.beforeSeq = in.BeforeSeq
+			return &struct{ Body []*livev1.LogLine }{s.logs.lines(in.ID, in.FromSeq, in.Limit, f)}, nil
+		})
+
+	type metricsIn struct {
+		ID    string `path:"id"`
+		Range string `query:"range" default:"1h" enum:"5m,15m,1h,6h,24h,7d" doc:"How far back."`
+	}
+	type series struct {
+		T   []int64   `json:"t" doc:"Sample times, ms since epoch."`
+		CPU []float64 `json:"cpu"`
+		Mem []uint64  `json:"mem"`
+		Rx  []uint64  `json:"rx"`
+		Tx  []uint64  `json:"tx"`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "resource-metrics", Method: http.MethodGet, Path: "/v1/resources/{id}/metrics", Tags: []string{"Observability"},
+		Summary: "Metric history of a resource", Description: "120 points over the range. Live samples arrive on env.<id>.metrics."},
+		func(ctx context.Context, in *metricsIn) (*struct{ Body series }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, _, r, err := s.resource(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			span, err := time.ParseDuration(strings.Replace(in.Range, "d", "h", 1))
+			if err != nil {
+				span = time.Hour
+			}
+			if strings.HasSuffix(in.Range, "d") {
+				span *= 24
+			}
+			latest, err := s.st.LatestDeployments(ctx, e.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			d := latest[in.ID]
+			var since time.Time
+			if d != nil {
+				since = d.CreatedAt
+			}
+			const points = 120
+			now := time.Now()
+			out := series{}
+			for i := points - 1; i >= 0; i-- {
+				t := now.Add(-span * time.Duration(i) / points)
+				m := metricsAt(in.ID, r, t, running(d) && t.After(since))
+				out.T = append(out.T, t.UnixMilli())
+				out.CPU, out.Mem, out.Rx, out.Tx = append(out.CPU, m.CPU), append(out.Mem, m.Mem), append(out.Rx, m.Rx), append(out.Tx, m.Tx)
+			}
+			return &struct{ Body series }{out}, nil
+		})
+
+	type VariableView struct {
+		Name     string `json:"name"`
+		Value    string `json:"value,omitempty" doc:"Absent for sealed variables."`
+		Sealed   bool   `json:"sealed"`
+		Shared   bool   `json:"shared,omitempty"`
+		Platform bool   `json:"platform,omitempty" doc:"Provided by Kild (KILD_*); read-only."`
+		Scope    string `json:"scope" enum:"build,run,both"`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "resource-variables", Method: http.MethodGet, Path: "/v1/resources/{id}/variables", Tags: []string{"Variables"},
+		Summary: "A resource's variables, including the ones Kild provides", Description: "Shows your staged edits when you have a draft. Sealed values are never returned."},
+		func(ctx context.Context, in *resourceIn) (*struct{ Body []VariableView }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, pr, head, r, err := s.resource(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			doc := head.Document
+			if cs, err := myDraft(ctx, s.st, p, e.ID); err == nil && cs != nil {
+				if draft, _, err := s.st.DraftDocument(ctx, cs.ID); err == nil && draft.Resources[in.ID] != nil {
+					r, doc = draft.Resources[in.ID], draft
+				}
+			}
+			out := []VariableView{}
+			for name, v := range r.Variables {
+				x := VariableView{Name: name, Sealed: v.Sealed || v.SecretRef != "", Scope: string(v.Scope)}
+				if x.Scope == "" {
+					x.Scope = "both"
+				}
+				if !x.Sealed {
+					x.Value = v.Value
+				}
+				out = append(out, x)
+			}
+			sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+			host := domain.EffectiveHostnames(doc)[in.ID]
+			for _, pv := range platformVars(pr, e, in.ID, r, host, s.version) {
+				out = append(out, VariableView{Name: pv.Name, Value: pv.Value, Platform: true, Scope: "both"})
+			}
+			return &struct{ Body []VariableView }{out}, nil
+		})
+}
+
+// deployment loads a deployment and checks act on its environment.
+func (s *Server) deployment(ctx context.Context, p *auth.Principal, act authz.Action, id string) (*domain.Deployment, error) {
+	d, err := s.st.GetDeployment(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := s.Authz.Env(ctx, p, act, d.EnvironmentID); err != nil {
+		return nil, err
+	}
+	return d, nil
+}

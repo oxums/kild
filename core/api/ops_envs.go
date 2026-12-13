@@ -1,0 +1,696 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+)
+
+// NewServiceInput adds a resource to the draft.
+type NewServiceInput struct {
+	EnvironmentID string              `json:"environmentId,omitempty" doc:"Ignored: the path names the environment."`
+	Name          string              `json:"name" minLength:"1" maxLength:"100"`
+	Hostname      string              `json:"hostname,omitempty" doc:"DNS label; empty: derived from the name, and kept in step with it."`
+	Kind          domain.ResourceKind `json:"kind" enum:"service,function,database,bucket,volume,sandbox,cron"`
+	Icon          *domain.Icon        `json:"icon,omitempty"`
+	Source        *SourceView         `json:"source,omitempty"`
+	Config        map[string]any      `json:"config,omitempty" doc:"Default: the kind's schema defaults."`
+	Position      *Position           `json:"position,omitempty"`
+}
+
+// ResourcePatch edits a resource in the draft. Nil fields are left alone.
+type ResourcePatch struct {
+	Name      *string            `json:"name,omitempty" minLength:"1" maxLength:"100"`
+	Hostname  *string            `json:"hostname,omitempty" doc:"DNS label; \"\" returns to auto (derived from the name)."`
+	Icon      *domain.Icon       `json:"icon,omitempty"`
+	Source    *SourceView        `json:"source,omitempty"`
+	Config    map[string]any     `json:"config,omitempty" doc:"Merged into the config; a null value resets that key."`
+	Variables map[string]*string `json:"variables,omitempty" doc:"Variable edits: null removes the variable."`
+	Volumes   []VolumeMount      `json:"volumes,omitempty" doc:"Replaces the attached volumes, in mount order ([] detaches all). At most limits.service.volumes; mount paths unique per service."`
+}
+
+type changeIn struct {
+	ID   string `path:"id"`
+	Body struct {
+		Op         string           `json:"op" enum:"create,update,delete"`
+		Input      *NewServiceInput `json:"input,omitempty" doc:"For create."`
+		ResourceID string           `json:"resourceId,omitempty" doc:"For update and delete."`
+		Patch      *ResourcePatch   `json:"patch,omitempty" doc:"For update."`
+	}
+}
+
+type changesetOut struct {
+	Status int
+	Body   *ChangesetView
+}
+
+func (s *Server) registerEnvs() {
+	type viewOut struct {
+		ETag string `header:"ETag"`
+		Body *EnvironmentView
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "get-environment-view", Method: http.MethodGet, Path: "/v1/environments/{id}/view", Tags: []string{"Canvas"},
+		Summary: "Everything the canvas shows", Description: "Resources with layout and status, wires, your draft changeset, and the event seq to subscribe from. One read snapshot, a handful of queries."},
+		func(ctx context.Context, in *idPath) (*viewOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			v, _, err := s.loadView(ctx, p, e)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &viewOut{ETag: etag(fmt.Sprintf("r%d", v.Environment.HeadRevision)), Body: v}, nil
+		})
+
+	type posIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			Positions map[string]Position `json:"positions"`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "save-positions", Method: http.MethodPut, Path: "/v1/environments/{id}/positions", Tags: []string{"Canvas"},
+		Summary: "Move nodes on the canvas", Description: "Positions are per project and never create a revision.", DefaultStatus: http.StatusNoContent},
+		func(ctx context.Context, in *posIn) (*empty, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			pos := make(map[string]domain.Position, len(in.Body.Positions))
+			for id, xy := range in.Body.Positions {
+				if !strings.HasPrefix(id, domain.PrefixResource+"_") {
+					return nil, s.fail(fmt.Errorf("%w: %q is not a resource id", store.ErrInvalid, id))
+				}
+				pos[id] = domain.Position{X: xy.X, Y: xy.Y}
+			}
+			return nil, s.fail(s.st.SetPositions(ctx, e.ProjectID, pos))
+		})
+
+	// ---- document (infrastructure as code) ----
+
+	type docIn struct {
+		ID       string `path:"id"`
+		Revision int64  `query:"revision" doc:"Revision number; 0 = head."`
+	}
+	type docOut struct {
+		ETag string `header:"ETag"`
+		Body *domain.Revision
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "get-document", Method: http.MethodGet, Path: "/v1/environments/{id}/document", Tags: []string{"Environments"},
+		Summary: "The environment document", Description: "The desired state as JSON. The ETag is the revision; send it as If-Match to PUT."},
+		func(ctx context.Context, in *docIn) (*docOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, err := s.Authz.Env(ctx, p, authz.Read, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			rev, err := s.st.GetRevision(ctx, in.ID, in.Revision)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &docOut{ETag: etag(fmt.Sprintf("r%d", rev.Number)), Body: rev}, nil
+		})
+
+	type putDocIn struct {
+		ID      string `path:"id"`
+		IfMatch string `header:"If-Match" required:"true" doc:"The ETag of the revision this document was based on (\"r<number>\")."`
+		Body    struct {
+			Document           *domain.Document `json:"document"`
+			Message            string           `json:"message,omitempty"`
+			ConfirmDestructive bool             `json:"confirmDestructive,omitempty" doc:"Required when the document removes resources."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "put-document", Method: http.MethodPut, Path: "/v1/environments/{id}/document", Tags: []string{"Environments"},
+		Summary: "Replace the environment document", Description: "Compare-and-swap on the head revision (If-Match), for imports and `kild apply`. Does not deploy."},
+		func(ctx context.Context, in *putDocIn) (*docOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			var expect int64
+			if _, err := fmt.Sscanf(strings.Trim(strings.TrimPrefix(in.IfMatch, "W/"), `"`), "r%d", &expect); err != nil {
+				return nil, problem(http.StatusBadRequest, "bad_if_match", "If-Match not understood", `Send the document's ETag, e.g. If-Match: "r12".`)
+			}
+			if in.Body.Document == nil {
+				return nil, s.fail(fmt.Errorf("%w: document is required", store.ErrInvalid))
+			}
+			doc := in.Body.Document
+			if doc.Resources == nil {
+				doc.Resources = map[string]*domain.Resource{}
+			}
+			var rev *domain.Revision
+			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				head, err := tx.GetRevision(ctx, e.ID, 0)
+				if err != nil {
+					return err
+				}
+				if head.Number != expect {
+					return ifMatch(in.IfMatch, fmt.Sprintf("r%d", head.Number))
+				}
+				diff := domain.Diff(head.Document, doc)
+				if removes(diff) && !in.Body.ConfirmDestructive {
+					return confirmRequired("Removing resources", `"confirmDestructive": true`)
+				}
+				rev, err = tx.AppendRevision(ctx, e.ID, expect, doc, in.Body.Message)
+				if err != nil {
+					return err
+				}
+				return s.emitRevision(ctx, tx, p, e, head.Document, rev)
+			})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			s.index.put(e.ID, rev.Document)
+			return &docOut{ETag: etag(fmt.Sprintf("r%d", rev.Number)), Body: rev}, nil
+		})
+
+	type revsIn struct {
+		ID string `path:"id"`
+		pageQuery
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "list-revisions", Method: http.MethodGet, Path: "/v1/environments/{id}/revisions", Tags: []string{"Environments"},
+		Summary: "Revision history, newest first"},
+		func(ctx context.Context, in *revsIn) (*struct {
+			Body store.List[*domain.Revision]
+		}, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, err := s.Authz.Env(ctx, p, authz.Read, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			list, err := s.st.ListRevisions(ctx, in.ID, in.page())
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body store.List[*domain.Revision] }{list}, nil
+		})
+
+	// ---- staged changes ----
+
+	huma.Register(s.api, huma.Operation{OperationID: "get-changeset", Method: http.MethodGet, Path: "/v1/environments/{id}/changeset", Tags: []string{"Changes"},
+		Summary: "Your staged changes", Description: "204 when nothing is staged."},
+		func(ctx context.Context, in *idPath) (*changesetOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			v, _, err := s.loadView(ctx, p, e)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return csOut(v.Changeset), nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "stage-change", Method: http.MethodPost, Path: "/v1/environments/{id}/changeset/changes", Tags: []string{"Changes"},
+		Summary: "Stage a change", Description: "Adds, edits or deletes a resource in your draft. Nothing runs until you apply. Returns the draft (204 when it became empty)."},
+		func(ctx context.Context, in *changeIn) (*changesetOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			v, err := s.stage(ctx, p, e, in)
+			return csOut(v), s.fail(err)
+		})
+
+	type discardIn struct {
+		ID       string `path:"id"`
+		ChangeID string `path:"changeId" doc:"A change id from the draft: a resource id, or <resource id>:<pointer> for one field."`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "discard-change", Method: http.MethodDelete, Path: "/v1/environments/{id}/changeset/changes/{changeId}", Tags: []string{"Changes"},
+		Summary: "Discard one staged change", Description: "Returns the draft, or 204 when it became empty."},
+		func(ctx context.Context, in *discardIn) (*changesetOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			v, err := s.discard(ctx, p, e, in.ChangeID)
+			return csOut(v), s.fail(err)
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "discard-changeset", Method: http.MethodDelete, Path: "/v1/environments/{id}/changeset", Tags: []string{"Changes"},
+		Summary: "Discard all staged changes", DefaultStatus: http.StatusNoContent},
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return nil, s.fail(s.st.Tx(ctx, func(tx store.Tx) error {
+				cs, err := myDraft(ctx, tx, p, e.ID)
+				if err != nil || cs == nil {
+					return err
+				}
+				if err := tx.DiscardChangeset(ctx, cs.ID); err != nil {
+					return err
+				}
+				return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(e.ID), "changeset.updated", cs.ID, (*ChangesetView)(nil)))
+			}))
+		})
+
+	type applyIn struct {
+		ID      string `path:"id"`
+		IfMatch string `header:"If-Match" doc:"Optional \"r<number>\": refuse (412) if the head moved, instead of replaying your changes onto it."`
+		Body    struct {
+			Message            string `json:"message,omitempty" maxLength:"2000"`
+			Deploy             bool   `json:"deploy" doc:"Deploy what changed. false: apply without redeploying."`
+			ConfirmDestructive bool   `json:"confirmDestructive,omitempty" doc:"Required when the changes delete resources."`
+		}
+	}
+	type applyOut struct {
+		Body struct {
+			Revision    int64            `json:"revision"`
+			Deployments []DeploymentView `json:"deployments"`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "apply-changeset", Method: http.MethodPost, Path: "/v1/environments/{id}/changeset/apply", Tags: []string{"Changes"},
+		Summary: "Apply staged changes", Description: "Appends a revision (compare-and-swap on the head; if it moved, your patches are replayed and clashes answer 409 with each conflict). With deploy, starts a deployment per changed resource."},
+		func(ctx context.Context, in *applyIn) (*applyOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			act := authz.Edit
+			if in.Body.Deploy {
+				act = authz.Deploy
+			}
+			e, _, err := s.Authz.Env(ctx, p, act, in.ID)
+			if err == nil && in.Body.Deploy {
+				_, _, err = s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			}
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			rev, deps, err := s.apply(ctx, p, e, in.IfMatch, in.Body.Message, in.Body.Deploy, in.Body.ConfirmDestructive)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out := &applyOut{}
+			out.Body.Revision, out.Body.Deployments = rev.Number, deps
+			return out, nil
+		})
+}
+
+func csOut(v *ChangesetView) *changesetOut {
+	if v == nil {
+		return &changesetOut{Status: http.StatusNoContent}
+	}
+	return &changesetOut{Status: http.StatusOK, Body: v}
+}
+
+func removes(d domain.DocumentDiff) bool {
+	for _, r := range d.Resources {
+		if r.Change == domain.ResourceRemoved {
+			return true
+		}
+	}
+	return false
+}
+
+func myDraft(ctx context.Context, ops store.Ops, p *auth.Principal, envID string) (*domain.Changeset, error) {
+	drafts, err := ops.ListChangesets(ctx, envID, domain.ChangesetDraft)
+	if err != nil {
+		return nil, err
+	}
+	for _, cs := range drafts {
+		if cs.AuthorID == p.User.ID {
+			return cs, nil
+		}
+	}
+	return nil, nil
+}
+
+// viewCtxTx reads what resource views need inside a transaction.
+func (s *Server) viewCtxTx(ctx context.Context, ops store.Ops, e *domain.Environment) (*viewCtx, error) {
+	head, err := ops.GetRevision(ctx, e.ID, 0)
+	if err != nil {
+		return nil, err
+	}
+	layout, err := ops.Layout(ctx, e.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	latest, err := ops.LatestDeployments(ctx, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	serving, err := ops.ServingDeployments(ctx, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	return &viewCtx{envID: e.ID, head: head.Number, doc: head.Document, layout: layout, latest: latest, serving: serving, restart: s.restarts.has}, nil
+}
+
+// stage applies one change to the caller's draft and publishes the new draft.
+func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environment, in *changeIn) (*ChangesetView, error) {
+	var out *ChangesetView
+	err := s.st.Tx(ctx, func(tx store.Tx) error {
+		cs, err := tx.OpenChangeset(ctx, e.ID, p.User.ID)
+		if err != nil {
+			return err
+		}
+		draft, _, err := tx.DraftDocument(ctx, cs.ID)
+		if err != nil {
+			return err
+		}
+		var patch domain.Patch
+		switch in.Body.Op {
+		case "create":
+			ni := in.Body.Input
+			if ni == nil {
+				return fmt.Errorf("%w: create needs input", store.ErrInvalid)
+			}
+			id := domain.NewID(domain.PrefixResource)
+			r := &domain.Resource{Kind: ni.Kind, Name: strings.TrimSpace(ni.Name), Hostname: ni.Hostname}
+			if err := uniqueName(draft, r.Name, ""); err != nil {
+				return err
+			}
+			if ni.Icon != nil {
+				r.Icon = *ni.Icon
+			}
+			cfg := ni.Config
+			if cfg == nil {
+				cfg = defaultConfig(ni.Kind)
+			}
+			r.Spec = mustJSON(resourceSpec{Source: ni.Source, Config: cfg})
+			patch = domain.Patch{ResourceID: id, Op: domain.PatchPut, Value: mustJSON(r)}
+			if ni.Position != nil {
+				if err := tx.SetPositions(ctx, e.ProjectID, map[string]domain.Position{id: {X: ni.Position.X, Y: ni.Position.Y}}); err != nil {
+					return err
+				}
+			}
+		case "update":
+			cur := draft.Resources[in.Body.ResourceID]
+			if cur == nil {
+				return fmt.Errorf("resource %s: %w", in.Body.ResourceID, store.ErrNotFound)
+			}
+			if in.Body.Patch == nil {
+				return fmt.Errorf("%w: update needs a patch", store.ErrInvalid)
+			}
+			mp, err := mergePatchOf(draft, in.Body.ResourceID, cur, in.Body.Patch, s.serviceVolumeLimit(e))
+			if err != nil {
+				return err
+			}
+			if err := checkVariableCycles(draft, in.Body.ResourceID, in.Body.Patch.Variables); err != nil {
+				return err
+			}
+			patch = domain.Patch{ResourceID: in.Body.ResourceID, Op: domain.PatchUpdate, Value: mustJSON(mp)}
+		case "delete":
+			if draft.Resources[in.Body.ResourceID] == nil {
+				return fmt.Errorf("resource %s: %w", in.Body.ResourceID, store.ErrNotFound)
+			}
+			patch = domain.Patch{ResourceID: in.Body.ResourceID, Op: domain.PatchDelete}
+			// A deleted volume is detached from its service in the same draft.
+			for _, p := range detachPatches(draft, in.Body.ResourceID) {
+				if cs, err = tx.AddPatch(ctx, cs.ID, p); err != nil {
+					return err
+				}
+			}
+		default:
+			return fmt.Errorf("%w: op must be create, update or delete", store.ErrInvalid)
+		}
+		if cs, err = tx.AddPatch(ctx, cs.ID, patch); err != nil {
+			return err
+		}
+		out, err = s.publishDraft(ctx, tx, e, cs)
+		return err
+	})
+	return out, err
+}
+
+// publishDraft builds the draft view and emits changeset.updated on the env topic.
+func (s *Server) publishDraft(ctx context.Context, tx store.Tx, e *domain.Environment, cs *domain.Changeset) (*ChangesetView, error) {
+	vc, err := s.viewCtxTx(ctx, tx, e)
+	if err != nil {
+		return nil, err
+	}
+	v, err := s.changesetViewOf(ctx, tx, cs, vc)
+	if err != nil {
+		return nil, err
+	}
+	return v, tx.Emit(store.NewEvent(ctx, domain.TopicEnv(e.ID), "changeset.updated", cs.ID, v))
+}
+
+func uniqueName(doc *domain.Document, name, selfID string) error {
+	for id, r := range doc.Resources {
+		if id != selfID && r != nil && strings.EqualFold(r.Name, name) {
+			return problem(http.StatusConflict, "name_taken", "That name is taken", fmt.Sprintf("“%s” already exists in this environment.", r.Name))
+		}
+	}
+	return nil
+}
+
+// mergePatchOf turns a dashboard ResourcePatch into an RFC 7386 merge patch on the resource.
+func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *ResourcePatch, volumeLimit int) (map[string]any, error) {
+	mp := map[string]any{}
+	spec := map[string]any{}
+	if rp.Name != nil {
+		name := strings.TrimSpace(*rp.Name)
+		if err := uniqueName(draft, name, id); err != nil {
+			return nil, err
+		}
+		mp["name"] = name
+	}
+	if rp.Hostname != nil {
+		h := strings.TrimSpace(*rp.Hostname)
+		if h == "" {
+			mp["hostname"] = nil // auto: derived from the name again
+		} else {
+			if !domain.IsDNSLabel(h) {
+				return nil, fmt.Errorf("%w: hostname %q must be a DNS label (lowercase letters, digits, '-')", store.ErrInvalid, h)
+			}
+			for oid, oh := range domain.EffectiveHostnames(draft) {
+				if r := draft.Resources[oid]; oid != id && oh == h && r != nil && r.Hostname != "" {
+					return nil, problem(http.StatusConflict, "hostname_taken", "Hostname taken", fmt.Sprintf("%s.internal is used by “%s”.", h, r.Name))
+				}
+			}
+			mp["hostname"] = h
+		}
+	}
+	if rp.Icon != nil {
+		// Replace the whole icon: a merge patch would keep an old colour the new icon leaves out.
+		ic := map[string]any{"kind": rp.Icon.Kind, "value": rp.Icon.Value, "color": nil}
+		if rp.Icon.Color != "" {
+			ic["color"] = strings.ToLower(rp.Icon.Color)
+		}
+		mp["icon"] = ic
+	}
+	if rp.Source != nil {
+		spec["source"] = rp.Source
+	}
+	if rp.Config != nil {
+		if err := checkResize(cur, rp.Config); err != nil {
+			return nil, err
+		}
+		spec["config"] = rp.Config
+	}
+	if rp.Volumes != nil {
+		vols, err := checkVolumes(draft, id, cur, rp.Volumes, volumeLimit)
+		if err != nil {
+			return nil, err
+		}
+		if len(vols) == 0 {
+			mp["volumes"] = nil
+		} else {
+			mp["volumes"] = vols
+		}
+	}
+	if len(spec) > 0 {
+		mp["spec"] = spec
+	}
+	if rp.Variables != nil {
+		vars := map[string]any{}
+		for k, v := range rp.Variables {
+			if v == nil {
+				vars[k] = nil
+			} else {
+				vars[k] = map[string]any{"value": *v}
+			}
+		}
+		mp["variables"] = vars
+	}
+	return mp, nil
+}
+
+// discard drops one change (a whole resource, or one field restored to its base value).
+func (s *Server) discard(ctx context.Context, p *auth.Principal, e *domain.Environment, changeID string) (*ChangesetView, error) {
+	var out *ChangesetView
+	err := s.st.Tx(ctx, func(tx store.Tx) error {
+		cs, err := myDraft(ctx, tx, p, e.ID)
+		if err != nil {
+			return err
+		}
+		if cs == nil {
+			return fmt.Errorf("staged change %s: %w", changeID, store.ErrNotFound)
+		}
+		resID, ptr, field := strings.Cut(changeID, ":")
+		base, err := tx.GetRevision(ctx, e.ID, cs.BaseRevision)
+		if err != nil {
+			return err
+		}
+		baseRes := base.Document.Resources[resID]
+		if !field || baseRes == nil {
+			cs, err = tx.DiscardPatch(ctx, cs.ID, resID)
+		} else {
+			cs, err = tx.AddPatch(ctx, cs.ID, domain.Patch{ResourceID: resID, Op: domain.PatchUpdate, Value: mustJSON(restorePatch(jsonValue(baseRes), ptr))})
+		}
+		if err != nil {
+			return err
+		}
+		out, err = s.publishDraft(ctx, tx, e, cs)
+		return err
+	})
+	return out, err
+}
+
+// apply appends the caller's draft as a revision and, with deploy, starts deployments.
+func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environment, ifMatchHdr, message string, deploy, confirm bool) (*domain.Revision, []DeploymentView, error) {
+	var rev *domain.Revision
+	deps := []DeploymentView{}
+	err := s.st.Tx(ctx, func(tx store.Tx) error {
+		cs, err := myDraft(ctx, tx, p, e.ID)
+		if err != nil {
+			return err
+		}
+		if cs == nil || len(cs.Patches) == 0 {
+			return problem(http.StatusUnprocessableEntity, "nothing_staged", "Nothing to apply", "Stage a change first.")
+		}
+		head, err := tx.GetRevision(ctx, e.ID, 0)
+		if err != nil {
+			return err
+		}
+		if err := ifMatch(ifMatchHdr, fmt.Sprintf("r%d", head.Number)); err != nil {
+			return err
+		}
+		_, diff, err := tx.DraftDocument(ctx, cs.ID)
+		if err != nil {
+			return err
+		}
+		if removes(diff) && !confirm {
+			return confirmRequired("Deleting resources", `"confirmDestructive": true`)
+		}
+		if message != "" {
+			if err := tx.SetChangesetMessage(ctx, cs.ID, message); err != nil {
+				return err
+			}
+		}
+		if rev, err = tx.ApplyChangeset(ctx, cs.ID); err != nil {
+			return err
+		}
+		if err := tx.Emit(store.NewEvent(ctx, domain.TopicEnv(e.ID), "changeset.updated", cs.ID, (*ChangesetView)(nil))); err != nil {
+			return err
+		}
+		if err := s.emitRevision(ctx, tx, p, e, head.Document, rev); err != nil {
+			return err
+		}
+		if !deploy {
+			return nil
+		}
+		changed := domain.Diff(head.Document, rev.Document)
+		for _, rd := range changed.Resources {
+			r := rev.Document.Resources[rd.ID]
+			switch {
+			case rd.Change == domain.ResourceRemoved:
+				if err := s.teardown(ctx, tx, e.ID, rd.ID); err != nil {
+					return err
+				}
+			case r != nil && deployable(r.Kind):
+				title := message
+				if title == "" {
+					title = fmt.Sprintf("Revision %d", rev.Number)
+				}
+				d, err := s.createDeployment(ctx, tx, e.ID, rd.ID, rev.Number, r, deploymentMeta{Title: title}, "")
+				if err != nil {
+					return err
+				}
+				deps = append(deps, deploymentView(d))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	s.index.put(e.ID, rev.Document)
+	return rev, deps, nil
+}
+
+// emitRevision publishes the canvas-facing events of a new revision: each
+// added, changed or removed resource, the wires, and the environment's head.
+func (s *Server) emitRevision(ctx context.Context, tx store.Tx, p *auth.Principal, e *domain.Environment, before *domain.Document, rev *domain.Revision) error {
+	vc, err := s.viewCtxTx(ctx, tx, e)
+	if err != nil {
+		return err
+	}
+	vc.doc = rev.Document
+	topic := domain.TopicEnv(e.ID)
+	var evs []domain.Event
+	for _, rd := range domain.Diff(before, rev.Document).Resources {
+		switch rd.Change {
+		case domain.ResourceRemoved:
+			evs = append(evs, store.NewEvent(ctx, topic, "resource.deleted", rd.ID, map[string]string{"id": rd.ID}))
+		case domain.ResourceAdded:
+			evs = append(evs, store.NewEvent(ctx, topic, "resource.created", rd.ID, vc.resource(rd.ID, rev.Document.Resources[rd.ID])))
+		default:
+			evs = append(evs, store.NewEvent(ctx, topic, "resource.updated", rd.ID, vc.resource(rd.ID, rev.Document.Resources[rd.ID])))
+		}
+	}
+	if !equalJSON(varWires(before), varWires(rev.Document)) {
+		traffic, err := s.trafficRows(ctx, tx, e.ID, time.Now())
+		if err != nil {
+			return err
+		}
+		evs = append(evs, store.NewEvent(ctx, topic, "wires.updated", e.ID, wireViews(rev.Document, traffic)))
+	}
+	evs = append(evs, store.NewEvent(ctx, topic, "environment.updated", e.ID, map[string]any{"headRevision": rev.Number}))
+	if len(evs) == 0 {
+		return nil
+	}
+	return tx.Emit(evs...)
+}
+
+func equalJSON(a, b any) bool {
+	ja, _ := json.Marshal(a)
+	jb, _ := json.Marshal(b)
+	return string(ja) == string(jb)
+}

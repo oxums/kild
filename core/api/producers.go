@@ -1,0 +1,135 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"strings"
+	"time"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+)
+
+// Ephemeral live producers. The hub runs each only while someone is
+// subscribed to the topic, so an unwatched environment costs nothing.
+
+func running(d *domain.Deployment) bool {
+	return d != nil && (d.State == domain.DeployActive || d.State == domain.DeployDraining)
+}
+
+// envState is what samples are computed from: cached per environment and
+// dropped on its next revision or deployment event (resourceIndex.state), so a
+// tick on an unchanged environment reads no database.
+func (s *Server) envState(ctx context.Context, envID string) (*domain.Document, map[string]*domain.Deployment, error) {
+	return s.index.state(ctx, envID)
+}
+
+type metricsProducer struct{ s *Server }
+
+func (p *metricsProducer) Match(topic string) bool {
+	return strings.HasPrefix(topic, "env.") && strings.HasSuffix(topic, ".metrics")
+}
+func (p *metricsProducer) Interval() time.Duration {
+	return setMetricsEvery.Get(p.s.cfg, config.Instance)
+}
+
+func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Event, error) {
+	envID := strings.TrimSuffix(strings.TrimPrefix(topic, "env."), ".metrics")
+	doc, latest, err := p.s.envState(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	out := &livev1.MetricsSample{}
+	for id, r := range doc.Resources {
+		if r == nil || !deployable(r.Kind) {
+			continue
+		}
+		m := metricsAt(id, r, now, running(latest[id]))
+		rm := &livev1.ResourceMetrics{ResourceId: id, Cpu: float32(m.CPU), MemoryBytes: m.Mem, MemoryLimitBytes: m.MemLimit, NetRxBps: m.Rx, NetTxBps: m.Tx}
+		for _, va := range r.Volumes {
+			if v := doc.Resources[va.Volume]; v != nil {
+				size := volumeSize(v)
+				rm.DiskLimitBytes += uint64(size)
+				rm.DiskUsedBytes += uint64(volumeUsed(va.Volume, size, now))
+			}
+		}
+		out.Resources = append(out.Resources, rm)
+	}
+	return &domain.Event{Topic: topic, Kind: "metrics", SubjectID: envID, Time: now, Data: out}, nil
+}
+
+type wiresProducer struct{ s *Server }
+
+func (p *wiresProducer) Match(topic string) bool {
+	return strings.HasPrefix(topic, "env.") && strings.HasSuffix(topic, ".wires")
+}
+func (p *wiresProducer) Interval() time.Duration { return setWiresEvery.Get(p.s.cfg, config.Instance) }
+
+func (p *wiresProducer) Sample(ctx context.Context, topic string) (*domain.Event, error) {
+	envID := strings.TrimSuffix(strings.TrimPrefix(topic, "env."), ".wires")
+	doc, latest, err := p.s.envState(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now()
+	pairs, err := p.s.traffic.pairs(ctx, envID, now.Add(-setTrafficTTL.Get(p.s.cfg, config.Instance)))
+	if err != nil {
+		return nil, err
+	}
+	out := &livev1.WireTraffic{}
+	wires := varWires(doc)
+	for _, w := range wires {
+		delete(pairs, [2]string{w.A, w.B})
+	}
+	for k := range pairs {
+		if doc.Resources[k[0]] != nil && doc.Resources[k[1]] != nil {
+			wires = append(wires, WireRef{A: k[0], B: k[1]})
+		}
+	}
+	for _, w := range wires {
+		wire := &livev1.Wire{A: w.A, B: w.B}
+		if running(latest[w.A]) && running(latest[w.B]) {
+			wire.AToBBps, wire.BToABps = wireAt(w.A, w.B, now)
+		}
+		out.Wires = append(out.Wires, wire)
+	}
+	return &domain.Event{Topic: topic, Kind: "wires", SubjectID: envID, Time: now, Data: out}, nil
+}
+
+// runtimeLogProducer writes request log lines for a running fake service while its logs are watched.
+type runtimeLogProducer struct{ s *Server }
+
+func (p *runtimeLogProducer) Match(topic string) bool {
+	return strings.HasPrefix(topic, "resource.") && strings.HasSuffix(topic, ".logs")
+}
+func (p *runtimeLogProducer) Interval() time.Duration {
+	return setFakeLogEvery.Get(p.s.cfg, config.Instance)
+}
+
+var fakePaths = []string{"/", "/api/items", "/api/session", "/health", "/assets/app.js", "/api/search?q=kild"}
+
+func (p *runtimeLogProducer) Sample(ctx context.Context, topic string) (*domain.Event, error) {
+	resID := strings.TrimSuffix(strings.TrimPrefix(topic, "resource."), ".logs")
+	envID, err := p.s.index.env(ctx, resID)
+	if err != nil {
+		return nil, nil
+	}
+	_, latest, err := p.s.envState(ctx, envID)
+	if err != nil {
+		return nil, err
+	}
+	d := latest[resID]
+	if d == nil || d.State != domain.DeployActive {
+		return nil, nil
+	}
+	status := 200
+	if rand.IntN(20) == 0 {
+		status = 404
+	}
+	line := fmt.Sprintf(`%s "GET %s" %d %dms`, time.Now().UTC().Format(time.RFC3339), fakePaths[rand.IntN(len(fakePaths))], status, 2+rand.IntN(80))
+	p.s.logs.append(resID, d.ID, "stdout", line) // publishes on the topic itself
+	return nil, nil
+}

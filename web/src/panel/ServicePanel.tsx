@@ -1,0 +1,282 @@
+// The service panel (docs/18-ui-design.md "Service panel", docs/ui/canvas.png):
+// icon and name (click either to edit), icon tabs on the right, and the tab
+// content crossfading in place. The lead's CanvasPage animates the panel in and
+// out and sets its width (ui.layout.panel_width).
+import { Asterisk, ChartSpline, GalleryVerticalEnd, Settings, SquareTerminal, X } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { actionItem } from "@/actions/registry";
+import { api } from "@/api/api";
+import { useQuery } from "@tanstack/react-query";
+import { envQuery, qk, useResource, useStagedIds } from "@/api/queries";
+import type { Icon, Resource } from "@/api/types";
+import { queryClient } from "@/app/queryClient";
+import { cn } from "@/lib/cn";
+import { useReduce, useSpring } from "@/lib/motion";
+import { IconButton } from "@/ui/button";
+import { useContextMenu } from "@/ui/context-menu";
+import { EmptyState } from "@/ui/empty-state";
+import { Skeleton } from "@/ui/skeleton";
+import { IconTabs } from "@/ui/tabs";
+import { Tip } from "@/ui/tooltip";
+import { panelTabShortcut } from "./actions";
+import { DeploymentSheet } from "./DeploymentSheet";
+import { DeploymentsTab } from "./DeploymentsTab";
+import { IconPicker } from "./IconPicker";
+import { MetricsTab } from "./MetricsTab";
+import { stage } from "./ops";
+import { clearIconRequest, iconRequested, setPanel, useOnSignal } from "./panel-store";
+import { ResourceIcon } from "./ResourceIcon";
+import { SettingsTab } from "./SettingsTab";
+import { VariablesTab } from "./VariablesTab";
+
+type Tab = "deployments" | "variables" | "metrics" | "shell" | "settings";
+
+const tabs = [
+  { value: "deployments" as const, label: "Deployments", icon: GalleryVerticalEnd },
+  { value: "variables" as const, label: "Variables", icon: Asterisk },
+  { value: "metrics" as const, label: "Metrics", icon: ChartSpline },
+  { value: "shell" as const, label: "Shell", icon: SquareTerminal, disabled: "Arrives in P2" },
+  { value: "settings" as const, label: "Settings", icon: Settings },
+];
+
+const loaded = () => true;
+
+/** Starts the tab queries before the tab is shown, so switching is instant. */
+function prefetch(resourceId: string, t: Tab) {
+  if (t === "deployments") void queryClient.prefetchQuery({ queryKey: qk.deployments(resourceId), queryFn: () => api.deployments(resourceId) });
+  if (t === "variables") void queryClient.prefetchQuery({ queryKey: qk.variables(resourceId), queryFn: () => api.variables(resourceId) });
+}
+
+export function ServicePanel({
+  envId,
+  resourceId,
+  tab,
+  onTabChange,
+  onClose,
+}: {
+  envId: string;
+  resourceId: string;
+  tab: string;
+  onTabChange(tab: string): void;
+  onClose(): void;
+}) {
+  const r = useResource(envId, resourceId);
+  const isPending = useQuery({ ...envQuery(envId), select: loaded }).isPending;
+  const current: Tab = tabs.some((t) => t.value === tab && !t.disabled) ? (tab as Tab) : "deployments";
+  const reduce = useReduce();
+  const fade = useSpring("snappy");
+
+  // Expose the panel to actions (palette, menus, shortcuts).
+  const handle = useRef({ setTab: onTabChange, close: onClose });
+  useEffect(() => {
+    handle.current = { setTab: onTabChange, close: onClose };
+  });
+  useEffect(() => {
+    setPanel({
+      envId,
+      resourceId,
+      setTab: (t) => handle.current.setTab(t),
+      close: () => handle.current.close(),
+    });
+    return () => setPanel(null);
+  }, [envId, resourceId]);
+
+  // Both list queries start together, before their tab is opened (no waterfall).
+  useEffect(() => {
+    prefetch(resourceId, "deployments");
+    prefetch(resourceId, "variables");
+  }, [resourceId]);
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    const t = e.target as HTMLElement;
+    if (t.closest("input, textarea, [contenteditable], [role=dialog]")) return;
+    e.preventDefault();
+    onClose();
+  };
+
+  if (!r)
+    return (
+      <div className="flex h-full flex-col pt-4">
+        {isPending ? (
+          <div className="flex items-center gap-3">
+            <Skeleton className="size-10 rounded-md" />
+            <Skeleton className="h-8 w-40" />
+          </div>
+        ) : (
+          <EmptyState
+            icon={X}
+            title="This service is gone"
+            body="It was deleted or moved to another environment."
+            action={<IconButton label="Close panel" icon={X} variant="outline" onClick={onClose} />}
+          />
+        )}
+      </div>
+    );
+
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
+    <section aria-label={`${r.name} panel`} className="flex h-full flex-col gap-4 pt-4" onKeyDown={onKeyDown}>
+      <Header envId={envId} r={r} tab={current} onTabChange={onTabChange} />
+      <div className="relative min-h-0 flex-1">
+        <AnimatePresence initial={false}>
+          <motion.div
+            key={current}
+            initial={{ opacity: 0, y: reduce ? 0 : 4, filter: "blur(2px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{ opacity: 0, filter: "blur(2px)", transition: { duration: 0.1 } }}
+            transition={fade}
+            // 4px breathing room, offset back out, so focus rings (3px, drawn outside fields) are never clipped by the scroller.
+            className="absolute -inset-x-1 -top-1 bottom-0 overflow-x-hidden overflow-y-auto px-1 pt-1 pb-6 [scrollbar-width:thin]"
+            style={{ scrollbarGutter: "stable" }}
+          >
+            {current === "deployments" && <DeploymentsTab envId={envId} resource={r} />}
+            {current === "variables" && <VariablesTab envId={envId} resource={r} />}
+            {current === "metrics" && <MetricsTab resourceId={r.id} />}
+            {current === "settings" && <SettingsTab envId={envId} resource={r} />}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+      <DeploymentSheet />
+    </section>
+  );
+}
+
+function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; tab: Tab; onTabChange(t: string): void }) {
+  const [renaming, setRenaming] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const staged = useStagedIds(envId).has(r.id);
+  useOnSignal("panel.rename", () => setRenaming(true));
+  useOnSignal("panel.icon", () => setPicking(true));
+  // A "Change icon" from the canvas that arrived before this resource was shown.
+  const [served, setServed] = useState<string | null>(null);
+  if (served !== r.id && iconRequested(r.id)) {
+    setServed(r.id);
+    setPicking(true);
+  }
+  useEffect(() => {
+    if (served) clearIconRequest(served);
+  }, [served]);
+
+  const menu = useContextMenu(() => [
+    actionItem("panel.rename"),
+    actionItem("panel.icon"),
+    { kind: "separator" },
+    actionItem("panel.copy_id"),
+    actionItem("panel.copy_host"),
+    actionItem("panel.copy_url"),
+    actionItem("panel.open_url"),
+    { kind: "separator" },
+    actionItem("panel.close"),
+  ]);
+
+  const setIcon = (icon: Icon | null) => void stage(envId, r.id, { icon: icon ?? { kind: "emoji", value: "" } }, "icon");
+
+  return (
+    <header className="flex items-center gap-3" onContextMenu={menu}>
+      <IconPicker value={r.icon} onChange={setIcon} open={picking} onOpenChange={setPicking}>
+        <button
+          type="button"
+          aria-label="Change icon"
+          className="grid size-11 shrink-0 place-items-center rounded-md transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out hover:bg-white/[0.05] active:scale-[0.94] data-popup-open:bg-white/[0.07]"
+        >
+          <ResourceIcon icon={r.icon} size={34} />
+        </button>
+      </IconPicker>
+      <div className="relative flex min-w-0 flex-1 items-center gap-2">
+        <NameField name={r.name} editing={renaming} onEditingChange={setRenaming} onSave={(name) => void stage(envId, r.id, { name }, "name")} />
+        {staged && (
+          <Tip content="Has staged changes">
+            <span className="size-1.5 shrink-0 rounded-full bg-staged" />
+          </Tip>
+        )}
+      </div>
+      <div className="shrink-0 rounded-[14px] bg-surface p-1 shadow-[0_0_0_1px_var(--color-line)]">
+        <IconTabs<Tab>
+          aria-label="Service sections"
+          value={tab}
+          onChange={(t) => onTabChange(t)}
+          items={tabs.map((t) => ({ ...t, shortcut: panelTabShortcut(t.value) }))}
+        />
+      </div>
+    </header>
+  );
+}
+
+const selectOnMount = (el: HTMLInputElement | null) => el?.select();
+
+/** The service name in Cal Sans; click to rename in place (Enter saves, Escape cancels). */
+function NameField({
+  name,
+  editing,
+  onEditingChange,
+  onSave,
+}: {
+  name: string;
+  editing: boolean;
+  onEditingChange(v: boolean): void;
+  onSave(name: string): void;
+}) {
+  const [draft, setDraft] = useState(name);
+  const [wasEditing, setWasEditing] = useState(editing);
+  const spring = useSpring("bouncy");
+  const text = "font-display text-[26px] leading-9 font-semibold tracking-[-0.01em]";
+  // Each edit starts from the current name.
+  if (editing !== wasEditing) {
+    setWasEditing(editing);
+    if (editing) setDraft(name);
+  }
+
+  const commit = () => {
+    const n = draft.trim();
+    onEditingChange(false);
+    if (n && n !== name) onSave(n);
+  };
+
+  return (
+    <div className="relative min-w-0">
+      <AnimatePresence>
+        {editing && (
+          <motion.span
+            aria-hidden
+            initial={{ opacity: 0, scale: 0.94 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.97 }}
+            transition={spring}
+            className="absolute -inset-x-2 -inset-y-0.5 rounded-md bg-surface-2 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-accent)_60%,transparent),0_0_0_4px_color-mix(in_oklab,var(--color-accent)_18%,transparent)]"
+          />
+        )}
+      </AnimatePresence>
+      {editing ? (
+        <input
+          ref={selectOnMount}
+          aria-label="Service name"
+          value={draft}
+          maxLength={64}
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") commit();
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              onEditingChange(false);
+            }
+          }}
+          className={cn(text, "relative block max-w-full min-w-[4ch] bg-transparent text-fg outline-none [field-sizing:content]")}
+        />
+      ) : (
+        <button
+          type="button"
+          title="Rename"
+          onClick={() => onEditingChange(true)}
+          className={cn(text, "relative block max-w-full truncate text-left text-fg outline-none")}
+        >
+          {name}
+        </button>
+      )}
+    </div>
+  );
+}

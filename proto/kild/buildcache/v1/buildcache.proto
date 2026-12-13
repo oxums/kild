@@ -1,0 +1,104 @@
+// UNSTABLE: may change without notice until Phase 1 freezes it.
+//
+// kild.buildcache.v1 (docs/07-build-and-source.md): where build caches live, how
+// they are scoped, measured and cleaned. Scope keys form a fallback chain:
+// workspace / project / service / branch, then the default branch, then the project.
+// Caches are never shared across workspaces.
+syntax = "proto3";
+
+package kild.buildcache.v1;
+
+import "kild/component/v1/component.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/buildcache/v1;buildcachev1";
+
+service BuildCacheService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  // Import/export settings for the builder, plus a namespace for cache mounts.
+  rpc Resolve(ResolveRequest) returns (ResolveResponse);
+  rpc Usage(UsageRequest) returns (UsageResponse);
+  // Enforce size and age limits.
+  rpc Prune(PruneRequest) returns (PruneResponse);
+  // "Clear cache and rebuild".
+  rpc Purge(PurgeRequest) returns (PurgeResponse);
+}
+
+message Capabilities {
+  bool shared = 1; // usable from several build nodes
+  bool remote = 2;
+  bool size_limits = 3;
+  bool tool_caches = 4; // blob Get/Put/Stat (P3b)
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message Scope {
+  string workspace_id = 1;
+  string project_id = 2;
+  string service_id = 3;
+  string branch = 4;
+  string default_branch = 5;
+  string architecture = 6; // caches never mix architectures
+}
+
+// One BuildKit-style cache import or export.
+message CacheRef {
+  string type = 1; // "local", "registry", "s3"
+  map<string, string> attrs = 2;
+}
+
+message CacheDescriptors {
+  repeated CacheRef imports = 1; // in fallback order
+  repeated CacheRef exports = 2;
+  string mount_namespace = 3; // for package-manager cache mounts
+}
+
+message ValidateRequest {
+  Scope scope = 1;
+}
+
+message ValidateResponse {
+  kild.component.v1.Diagnostics diagnostics = 1;
+}
+
+message ResolveRequest {
+  Scope scope = 1;
+}
+
+message ResolveResponse {
+  CacheDescriptors descriptors = 1;
+}
+
+message UsageRequest {
+  Scope scope = 1; // empty fields widen the scope
+}
+
+message UsageResponse {
+  uint64 bytes = 1;
+  uint64 entries = 2;
+  int64 last_hit_ms = 3;
+}
+
+message PruneRequest {
+  Scope scope = 1;
+  uint64 max_bytes = 2; // 0: no size limit
+  int64 max_age_ms = 3; // 0: no age limit
+}
+
+message PruneResponse {
+  uint64 freed_bytes = 1;
+  uint64 removed_entries = 2;
+}
+
+message PurgeRequest {
+  Scope scope = 1;
+}
+
+message PurgeResponse {
+  uint64 freed_bytes = 1;
+}

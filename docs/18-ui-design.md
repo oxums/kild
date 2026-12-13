@@ -1,0 +1,149 @@
+# UI design
+
+The owner's design for the dashboard, settled on 2026-12-12. [12-ui-ux.md](12-ui-ux.md) covers behaviour (staged changes, realtime model, catalogue); this file covers what the screens look like and what each control does. Where the two disagree, this file wins.
+
+![Canvas](ui/canvas.png)
+
+## Foundations
+
+| Concern | Choice |
+|---|---|
+| Fonts | **Cal Sans** for the wordmark, the service name in the panel and node titles. **Inter** for body text, buttons and URLs. **JetBrains Mono** for machine text: build status lines, sizes, server chips, ids |
+| Theme | Dark only until P2b (D29). Every colour is a token, so light and high-contrast themes are added later without touching components |
+| Screens | Desktop only (D30). No mobile layout, no list-view fallback for phones |
+| Metric colours | Network in: green. Network out: orange. RAM: purple. CPU: blue. Used the same way in sparklines, the wire bubble, the metrics tab and the metrics page |
+| State colours | Live or built: green. Building: purple. Crashed or failed: red. Old or inactive: grey. Selected: white |
+| Unshipped features | Shown, disabled, with a tooltip naming the phase that brings them (D31) |
+
+## Top bar
+
+- **Kild** wordmark on the left.
+- A segmented pill with four entries: **Canvas** (icon and label when active), **Metrics**, **Sandboxes**, **Settings**. Sandboxes is disabled until P3.
+- A combined selector on the right: **project** and **environment**, each a dropdown.
+
+## Canvas
+
+A rounded panel with a dotted grid, on Kild's own canvas engine (`web/src/canvas/engine`, D39). Input is Figma-style: wheel and two-finger scroll pan, Ctrl/⌘ + wheel and pinch zoom at the cursor, Space + drag and middle drag pan, drag on empty canvas draws a selection box; every binding is a `ui.canvas.input.*` setting.
+
+### Service node
+
+- Icon and name (Cal Sans) at the top left. Below it the public URL, if there is one.
+- A status line at the bottom left: a green dot and "Running", a purple spinner and "Building…", and so on.
+- Four **sparklines** stacked on the right edge: the last **5 minutes** of network in, network out, RAM and CPU, top to bottom, in the metric colours. No axes, no labels.
+- **Selected** nodes get a thick white border.
+
+### Volume attachment
+
+A volume attached to a service is drawn as a footer tab under the node, not as a separate node: the volume name on the left and `used/size` on the right in JetBrains Mono (`228mb/3gb`, the size dimmed).
+
+- **Up to 3 volumes per service** (`limits.service.volumes`, default 3; D46). Each attached volume is its own footer tab, stacked under the card in mount order, one row each (no side-by-side split: the name and `used/size` would not fit). The card grows by one row per tab, so the layout never shifts later: the height comes from the attachment list, not from loaded data.
+- **Single-file attach** (file mounts, see "File mounts" in 17-adopted-features.md). A mounted file is a footer tab too: a file icon, the file name (`nginx.conf`) on the left, its size on the right, and a small `↻` mark when it has live reload. Files share the tab stack with volumes, volumes first. Past `ui.canvas.attach.max_tabs` rows (default 4) the rest collapse into one `+2 files` tab that opens the Config files tab.
+- **Each tab is selectable on its own** (its own ring; the service ring excludes it) and opens its own panel: a volume opens the volume panel, a file opens the file editor with variable completion and the rendered preview.
+- **Attaching**: drop a volume card onto a service (the service rings and lifts while it accepts the drop), the node's context menu (Attach volume…: an unattached volume or a new one; Mount file… arrives in P2), or the Volume entry of the add picker with "Attach to". A service at the limit shows the action disabled with the reason. Detach and delete always confirm; delete asks to type the name when the volume holds data.
+- **Volume panel**: name, editable mount path (Enter saves, Esc cancels), a usage bar, grow-only resize (sizes from `ui.add.volume_sizes`), Detach and Delete. Browse files and Snapshot show disabled until P2.
+- **Rules**: each mount path is unique in the service, and a file cannot sit inside a volume's mount path unless it uses the volume's `subPath`. Several volumes still mean single replica (D46 does not change the single-writer rule). `KILD_VOLUMES` lists all of them.
+
+### Wires
+
+- **Wires are derived, never drawn by hand (D42).** A wire appears when one service references another in a variable (`${{ Redis.REDIS_URL }}`), and when the two are seen talking on the network. A traffic-only wire is dashed and disappears after `net.wires.traffic_ttl` (default 4 h) without traffic. There are no connection handles and no drag-to-connect.
+- New wires drop in with the rope physics; a wire whose last source went fades out (`ui.canvas.wire.fade`) instead of vanishing. Its colour fades from one end to the other.
+- **Bouncy physics**: wires behave like slack ropes on a spring simulation. They sag, swing when a node is dragged and settle.
+- **Colour**: each end takes its service's brand colour (from the icon: dominant emoji colour, a curated logo table, or the user's override), fading into the other's. `ui.canvas.wire.colour_mode` = `neutral` makes every wire calm grey.
+- **Hover**: the cursor is replaced by a bubble showing live network values, refreshed every second: `← 5mb/s  2mb/s ↗`. The values are relative to the **endpoint nearest the cursor**: orange is traffic out of that service, green traffic into it, and each arrow points at the service receiving that flow. The bubble follows the cursor along the wire with smoothed, animated movement, not a jump per mouse event, and switches ends just past the middle (with hysteresis). A caption under the values says why the wire exists: "References REDIS_URL", "Traffic, last 2 min ago", or both.
+
+![Wire hover bubble](ui/wire-hover.png)
+
+The bubble needs per-pair traffic counters (bytes from A to B), not per-service totals. `net/bridge` keeps a counter per wire; see the P1 observability work in [15-roadmap.md](15-roadmap.md).
+
+### Floating canvas bar
+
+A pill at the bottom centre of the canvas holds, left to right:
+
+- **+ Add**: opens the deploy-from-anything box (repo URL, image, Compose, `docker run`, dropped folder), templates and databases.
+- **Zoom out, zoom in, reset view** (fit everything).
+- **Staged changes**, only when there are some: `N changes · Review · Deploy`.
+
+### Context menus
+
+Every surface has a **custom, compact context menu** (D32). The browser's menu is never shown, text fields included (they get cut, copy, paste, select all). Menus are dense: small rows, a shortcut hint on the right, separators between groups, submenus for long lists. An entry for an unavailable action is disabled with the reason, never hidden. Each entry calls the same typed operation as the command palette.
+
+| Surface | Entries (at least) |
+|---|---|
+| Empty canvas | Add service, Add database, Add volume, From template, Paste, Select all, Auto-layout, Zoom to fit, Reset view, Add note (P2b), Export architecture (P2b) |
+| Service node | Open, Rename, Change icon, Copy (URL, internal hostname, id), Open URL, Redeploy, Restart, Rollback, Deployments, Variables, Metrics, Shell (P2), Duplicate, Copy to environment, Attach volume…, Mount file… (P2), Settings, Delete |
+| Several nodes | Redeploy all, Restart all, Group, Copy, Copy to environment, Delete |
+| Wire | Show references (opens the Variables tab filtered to them), Show traffic |
+| Volume tab | Open, Browse files (P2), Snapshot (P2), Resize, Change mount path, Copy (name, mount path, id), Detach, Delete |
+| File tab | Edit, Change path, Copy content, Download, Detach, Delete |
+| Deployment card | Open, Build logs, Runtime logs, Redeploy, Rollback to this, Abort, Copy commit SHA, Open commit on GitHub, Diff with live |
+| Variable row | Copy name, Copy value, Reveal, Reference, Seal, Delete |
+| Panel header | Rename, Change icon, Copy id, Open URL |
+| Log line | Copy line, Copy timestamp, Only this level, Show from here, Show until here, Search for selection, Wrap long lines, Timestamps, Line numbers, Copy as text, Download .log, Copy link to this view, Upload to a paste service |
+
+## Service panel
+
+Opens on the right when a node is selected.
+
+- **Header**: the service icon and name. **Click either to edit**: the name becomes an input, the icon opens the icon picker.
+- **Tabs** (icons, in this order): **Deployments**, **Variables** (✱), **Metrics**, **Shell**, **Settings**. Shell is a web terminal (wterm, D45) into the running container and is disabled until P2 (D34).
+
+### Deployments tab
+
+- One card per deployment: the commit or PR title, a status line in JetBrains Mono (`Built in 45s`, `(15s) Building...`, `Build crashed in 30s`), a chip naming the node it runs on (`server-1`), and an arrow that opens the deployment page.
+- The card's border follows the state colours: green live, purple building, red crashed, grey old.
+- A **divider** splits active deployments (live and in progress, above) from history (failed and old, below). History is collapsible.
+
+### Deployment page
+
+Opened by a card's arrow. Build logs, runtime logs, and the diff against the previous deployment (commits, config, variables, image digest, components used). **Runtime logs live here**, not in the panel. Rollback, redeploy, restart and abort are on the page.
+
+### Log views
+
+Every log (build and runtime logs today, the log explorer later) is the one shared `LogView` (`web/src/logs`), so they all behave the same:
+
+- **One toolbar row**: a search field with VS Code's toggles (Aa match case, `.*` regex, a funnel for "only matching lines" instead of highlighting in place), the match count `3 / 41` (an invalid regex says so there, never throws), previous/next, then icon buttons for **levels**, **time** and **share**. ⌘F / Ctrl+F focuses the search while the view has focus, Enter / Shift+Enter (or ⌘G / ⇧⌘G) move between matches, Esc clears, Alt+C and Alt+R flip the toggles.
+- **Levels**: error, warn, info, debug, as chips with counts, plus "Errors only" and "Errors and warnings". A line's level comes from a JSON or logfmt level field, else an exception or a level word (`ERROR`, `[warn]`, `info:`), else plain stderr counts as `ui.logs.stderr_level` (error) and the rest as info. The server uses the same rules.
+- **Time**: presets (`ui.logs.time_presets`: last 5m, 15m, 1h, 24h), This deployment, or a custom from/to. Clicking a line's time shows from there.
+- **Active filters** show as removable chips under the toolbar. Filters are per view, survive tab switches, and are in the URL (`?dep=…&logs=…`), so a copied link reopens the same view.
+- **Share**: Copy as text, Download .log, Copy link to this view, and Upload to paste.rs, Pastebin or shockbin. Uploads go through the server (`POST /v1/resources/{id}/logs/share`), always after a confirmation that shows the line count, size, service and expiry, with **Redact secrets** on by default (the environment's secret variable values and common token patterns). The link is copied and shown with an Open button. Services, addresses, size limits, Pastebin's key, expiry and visibility, and the upload rate limit are `logs.share.*` settings.
+- **Long logs** stay fast: the list is virtualised, filtering is debounced (`ui.logs.search_debounce`) and deferred so typing never waits, and scrolling to the top asks the server for older matching lines. The same filters are on the API: `GET /v1/resources/{id}/logs` and the filtered stream `GET /v1/resources/{id}/logs/stream` take `q`, `regex`, `case`, `levels`, `since`, `until`, `deploymentId` and `streams`.
+
+### Variables tab
+
+The variable editor from [11-platform-core.md](11-platform-core.md): table and raw views, reference autocomplete, shared, sealed and suggested variables, the platform `KILD_` variables with a Reference button.
+
+### Metrics tab
+
+The service's CPU, RAM, network in and out and disk over a chosen range, in uPlot, in the metric colours.
+
+## Metrics page
+
+The top-bar **Metrics** entry: project-wide charts for the selected environment and the log explorer across all services.
+
+## Icon picker
+
+A Notion-style popover, opened from a service's icon.
+
+![Reference: the picker the owner built for kalm](ui/icon-picker-reference.png)
+
+- **Tabs**: Emoji, Icons, Logos, Upload, and Remove on the right.
+- A filter box, a random button, a skin-tone button, a Recent row, grouped results, and a category bar along the bottom.
+- **Sources**:
+  - **Emoji**: Twemoji.
+  - **Icons**: Lucide.
+  - **Logos**: SVGL. A new service gets a logo detected from its image or framework (Redis, Postgres, Next.js…), which the user can change.
+  - **Upload**: an image file, stored by Kild.
+- **Packing**: Twemoji is shipped the way the owner's kalm project does it: one gzipped binary pack per emoji group (`KTW1` format, varint path data, a shared colour table), fetched the first time an emoji from that group is shown and preloaded in the background one at a time, unzipped with `DecompressionStream("gzip")` and expanded to SVG blob URLs on first draw. The emoji list ships as a `KEL1` pack. Lucide and SVGL are packed the same way as kalm's `icons.bin`. All packs are built at release time and embedded in the binary, so the picker works with no internet access.
+  - Reference implementation: `kalm/interfaces/shared/tools/pack_twemoji.mjs`, `TWEMOJI_PACK.md`, `ICON_PACK.md`, and the reader in `kalm/interfaces/web/app/lib/eventLook.ts` (`parseTwemojiPack`, `expandTwemoji`, `parseIconPack`), with its round-trip test `twemoji.test.ts`.
+  - Built (emoji): `web/tools/twemoji/pack.ts` (`bun run gen:twemoji`), format and Kild's changes to it (keywords in `KEL1`, `defs`/`clipPath` shapes) in `web/tools/twemoji/PACKS.md`; packs in `web/src/assets/twemoji/`, reader `web/src/panel/emoji.ts`, drawn by `web/src/panel/Twemoji.tsx` everywhere an emoji shows. Settings `ui.emoji.preload`, `ui.emoji.preload_delay`, `ui.emoji.fade_in`.
+- The icon is stored on the resource as `{kind: emoji|lucide|svgl|upload, value}`.
+
+## Phasing
+
+| Phase | UI work |
+|---|---|
+| P0 | Tokens and fonts; top bar; canvas with fake components; service node with sparklines from fake telemetry; volume tab; wire physics and hover bubble; floating bar; context-menu system; service panel skeleton; command palette |
+| P1 | Real data in every node and wire; Deployments, Variables, Metrics and Settings tabs; deployment page; Metrics page with the basic log explorer; icon picker; deploy-from-anything box; setup wizard; doctor page |
+| P2 | Shell tab enabled; volume file browser and snapshots in the volume menu |
+| P2b | Light and high-contrast themes; canvas notes; architecture export |
+| P3 | Sandboxes tab enabled |

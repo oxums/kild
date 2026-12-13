@@ -1,0 +1,172 @@
+// Live data: one WebSocket at GET /v1/live, binary frames, one protobuf message per frame.
+// The same events are available as HTTP streams (see docs/18-ui-design.md and the API docs):
+//   GET /v1/live/stream?topic=…&fromSeq=…   Accept: application/x-protobuf (length-prefixed frames)
+//                                           or text/event-stream (JSON, for curl and scripts)
+//
+// Topics (a client only receives topics it subscribed to and may read; checked with can()):
+//   instance                    instance-wide: components, config at instance scope
+//   workspace.<id>              projects, members
+//   project.<id>                environments, project config
+//   env.<id>                    resources, revisions, changesets, deployments, status   (logged, resumable)
+//   env.<id>.metrics            1 s metric samples for every resource in the environment (ephemeral)
+//   env.<id>.wires              1 s per-wire traffic for every wire in the environment   (ephemeral)
+//   resource.<id>.logs          log lines                                               (resumable by log seq)
+//   component.<instanceId>      component lifecycle and health
+//   config.<scope>[.<id>]       setting changes at that scope
+//   user                        the signed-in user's own notifications and sessions
+//
+// Logged events carry a global seq > 0 from the event table and can be resumed with from_seq.
+// Ephemeral events carry seq = 0 and are never replayed.
+syntax = "proto3";
+
+package kild.live.v1;
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/live/v1;livev1";
+
+// ---- client → server ----
+
+message ClientFrame {
+  // Client-chosen id, echoed in the Ack for this frame. 0 = no ack wanted.
+  uint32 ref = 1;
+  oneof msg {
+    Subscribe subscribe = 2;
+    Unsubscribe unsubscribe = 3;
+    Ping ping = 4;
+  }
+}
+
+message Subscribe {
+  repeated string topics = 1;
+  // Resume logged topics after this seq. 0 = only new events.
+  // If the gap is older than the server keeps, it answers with Resync.
+  uint64 from_seq = 2;
+}
+
+message Unsubscribe {
+  repeated string topics = 1;
+}
+
+message Ping {
+  int64 client_time_ms = 1;
+}
+
+// ---- server → client ----
+
+message ServerFrame {
+  oneof msg {
+    Hello hello = 1;
+    Ack ack = 2;
+    Batch batch = 3;
+    Pong pong = 4;
+    Resync resync = 5;
+    Goodbye goodbye = 6;
+  }
+}
+
+message Hello {
+  string server_version = 1;
+  string connection_id = 2;
+  uint64 head_seq = 3; // newest logged seq at connect time
+  uint32 heartbeat_ms = 4; // client pings at this interval; server closes after 3 missed
+}
+
+message Ack {
+  uint32 ref = 1;
+  bool ok = 2;
+  string error = 3; // RFC 9457-style human message when !ok
+  repeated string denied = 4; // topics refused by permissions
+}
+
+// Events are batched per flush tick (configurable) to cut frame overhead.
+message Batch {
+  repeated Event events = 1;
+}
+
+message Pong {
+  int64 client_time_ms = 1;
+  int64 server_time_ms = 2;
+}
+
+// The client must refetch the topic's state over REST, then resubscribe from head_seq.
+message Resync {
+  repeated string topics = 1;
+  uint64 head_seq = 2;
+  string reason = 3;
+}
+
+message Goodbye {
+  string reason = 1; // "shutdown", "auth_expired", "slow_consumer"
+  uint32 retry_after_ms = 2;
+}
+
+message Event {
+  uint64 seq = 1; // 0 for ephemeral events
+  string topic = 2;
+  string kind = 3; // dotted: "resource.updated", "deployment.state", "config.changed"
+  string id = 4; // subject id (resource, deployment, setting key…)
+  int64 time_ms = 5;
+  oneof payload {
+    // Logged domain events: the changed object or an RFC 7386 merge patch, as JSON.
+    bytes json = 10;
+    JsonMergePatch patch = 11;
+    // Hot, high-frequency payloads are typed to keep frames small.
+    MetricsSample metrics = 12;
+    WireTraffic wires = 13;
+    LogLines logs = 14;
+    StatusChange status = 15;
+  }
+}
+
+message JsonMergePatch {
+  bytes patch = 1; // RFC 7386 merge patch over the object at the cached path
+}
+
+message ResourceMetrics {
+  string resource_id = 1;
+  float cpu = 2; // cores in use (1.0 = one full core)
+  uint64 memory_bytes = 3;
+  uint64 memory_limit_bytes = 4;
+  uint64 net_rx_bps = 5; // bytes per second received
+  uint64 net_tx_bps = 6; // bytes per second sent
+  uint64 disk_used_bytes = 7; // attached volume, if any
+  uint64 disk_limit_bytes = 8;
+}
+
+// One sample per resource per tick for a whole environment.
+message MetricsSample {
+  repeated ResourceMetrics resources = 1;
+}
+
+message Wire {
+  string a = 1; // resource ids; a < b lexically, so each wire appears once
+  string b = 2;
+  uint64 a_to_b_bps = 3;
+  uint64 b_to_a_bps = 4;
+}
+
+message WireTraffic {
+  repeated Wire wires = 1;
+}
+
+message LogLine {
+  uint64 seq = 1;
+  int64 time_ms = 2;
+  string stream = 3; // "stdout" | "stderr" | "build" | "system"
+  string text = 4;
+  string deployment_id = 5;
+}
+
+message LogLines {
+  string resource_id = 1;
+  repeated LogLine lines = 2;
+}
+
+message StatusChange {
+  string resource_id = 1;
+  string deployment_id = 2;
+  string state = 3; // see the deployment state machine in docs/03-architecture.md
+  string message = 4;
+  bool last_deploy_failed = 5; // the newest deployment failed while deployment_id (older) keeps serving
+  string failed_deployment_id = 6;
+  bool restarting = 7; // deployment_id's process is restarting (same deployment)
+}

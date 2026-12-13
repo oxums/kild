@@ -1,0 +1,251 @@
+// KildApi against the Go server, over the OpenAPI-generated client
+// (src/gen/api, regenerate with `bun run gen:api`). Cookie session
+// (credentials: "include"), an Idempotency-Key on every POST, RFC 9457
+// problems → ApiError. The generated types are mapped onto ./types.ts where
+// they differ: nullable lists become [], string enums narrow to unions, and an
+// empty draft (204) becomes null.
+import { createClient, createConfig } from "@/gen/api/client";
+import * as sdk from "@/gen/api/sdk.gen";
+import type { CatalogKey as CatalogKeyView, ChangesetView, ComponentTransition as ComponentTransitionView, ComponentView, DeploymentView, Problem, ResourceView } from "@/gen/api/types.gen";
+import type { ResolvedSetting, SettingDef } from "@/settings/types";
+import { ApiError, type KildApi } from "./api";
+import type {
+  CatalogKey,
+  Changeset,
+  ComponentInstance,
+  ComponentTransition,
+  Deployment,
+  Environment,
+  EnvironmentView,
+  Icon,
+  JsonSchema,
+  Project,
+  Resource,
+  Session,
+  WireRef,
+} from "./types";
+
+// ---- server shapes → UI shapes ----
+
+const toCatalogKey = (k: CatalogKeyView): CatalogKey => ({ ...k, kind: k.kind as CatalogKey["kind"] });
+
+export function toResource(r: ResourceView): Resource {
+  return {
+    ...r,
+    kind: r.kind as Resource["kind"],
+    icon: r.icon as Icon,
+    references: r.references ?? [],
+    volumes: r.volumes ?? [],
+    configSchema: r.configSchema as JsonSchema | undefined,
+    status: r.status as Resource["status"],
+  };
+}
+
+/** The draft, or null when there is none (204 → `{}`), it is empty, or it is no longer a draft. */
+export function toChangeset(cs: ChangesetView | null | undefined): Changeset | null {
+  if (!cs?.id || cs.state !== "draft" || !cs.changes?.length) return null;
+  return { ...cs, state: "draft", changes: cs.changes };
+}
+
+const toDeployment = (d: DeploymentView): Deployment => ({ ...d, state: d.state as Deployment["state"] });
+
+export function toComponent(c: ComponentView): ComponentInstance {
+  return {
+    ...c,
+    state: c.state as ComponentInstance["state"],
+    config: (c.config ?? {}) as Record<string, unknown>,
+    configSchema: (c.configSchema ?? {}) as JsonSchema,
+    // Negotiated contracts are what the instance can do: shown as capability chips.
+    capabilities: c.contracts?.length ? Object.fromEntries(c.contracts.map((x) => [x.name, x.version])) : undefined,
+  };
+}
+
+const toTransition = (t: ComponentTransitionView): ComponentTransition => ({
+  ...t,
+  from: t.from as ComponentTransition["from"],
+  to: t.to as ComponentTransition["to"],
+});
+
+const toSession = (s: { user: Session["user"]; setupComplete: boolean; recoveryKeyPending?: boolean }): Session => ({
+  user: s.user,
+  setupComplete: s.setupComplete,
+  recoveryKeyPending: s.recoveryKeyPending,
+});
+
+/** RFC 9457 problem (or whatever came back) → ApiError. Field errors (422) are folded into the detail. */
+export function toApiError(err: unknown, res: Response | undefined): unknown {
+  if (err instanceof ApiError) return err;
+  if (!res) {
+    if (err instanceof Error && err.name === "AbortError") return err;
+    return new ApiError(0, "Can't reach the server", "Check your connection and try again.");
+  }
+  const p: Problem = typeof err === "object" && err !== null ? (err as Problem) : {};
+  let detail = p.detail ?? (typeof err === "string" && err.trim() && err.length < 300 ? err.trim() : undefined);
+  const fields = (p.errors ?? []).map((e) => e.message).filter(Boolean);
+  if (fields.length) detail = [detail, ...fields].filter(Boolean).join(" · ");
+  const retry = p.retryAfterSeconds ?? (Number(res.headers.get("Retry-After")) || undefined);
+  return new ApiError(p.status ?? res.status, p.title ?? (res.statusText || `Request failed (${res.status})`), detail, p.code, retry);
+}
+
+// ---- the client ----
+
+export function createHttpApi(base = ""): KildApi {
+  const client = createClient(createConfig({ baseUrl: base, credentials: "include", throwOnError: true }));
+  client.interceptors.request.use((req) => {
+    req.headers.set("Accept", "application/json, application/problem+json");
+    if (req.method === "POST" && !req.headers.has("Idempotency-Key")) req.headers.set("Idempotency-Key", crypto.randomUUID());
+    return req;
+  });
+  client.interceptors.error.use((err, res) => toApiError(err, res));
+
+  const o = { client, throwOnError: true } as const;
+  const id = (v: string) => ({ ...o, path: { id: v } });
+
+  return {
+    // ---- auth ----
+    async session() {
+      try {
+        return toSession((await sdk.getSession(o)).data);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) return null;
+        throw err;
+      }
+    },
+    signIn: async (email, password) => toSession((await sdk.signIn({ ...o, body: { email, password } })).data),
+    signOut: async () => void (await sdk.signOut(o)),
+    setup: async (input) => toSession((await sdk.setup({ ...o, body: input })).data),
+    setupStatus: async () => (await sdk.getSetup(o)).data,
+    async checkSetupToken(token) {
+      try {
+        return (await sdk.checkSetupToken({ ...o, body: { token } })).data.valid;
+      } catch (err) {
+        // offline or a server error: unknown, the submit still verifies the token (429 is thrown: the screen shows when to retry)
+        if (err instanceof ApiError && (err.status === 0 || err.status >= 500)) return null;
+        throw err;
+      }
+    },
+    users: async () => (await sdk.listUsers(o)).data.items ?? [],
+
+    // ---- master key recovery ----
+    setupRecoveryKey: async () => (await sdk.getSetupRecoveryKey(o)).data,
+    confirmRecoveryKeySaved: async () => void (await sdk.confirmRecoveryKeySaved(o)),
+    revealRecoveryKey: async (password) => (await sdk.revealRecoveryKey({ ...o, body: { password } })).data,
+    rotateMasterKey: async (password) => (await sdk.rotateMasterKey({ ...o, body: { password, confirm: true } })).data,
+
+    // ---- projects ----
+    async projects() {
+      const { data } = await sdk.listProjects({ ...o, query: { include: "environments" } });
+      return { projects: (data.projects ?? []) as Project[], environments: (data.environments ?? []) as Environment[] };
+    },
+    async createProject(input) {
+      const { data } = await sdk.createProject({ ...o, body: input });
+      return { project: data.project as Project, environment: data.environment };
+    },
+    updateProject: async (pid, patch) => (await sdk.updateProject({ ...id(pid), body: patch })).data as Project,
+    deleteProject: async (pid, confirmName) => void (await sdk.deleteProject({ ...id(pid), query: { confirm: confirmName } })),
+
+    // ---- canvas ----
+    async environmentView(envId) {
+      const { data } = await sdk.getEnvironmentView(id(envId));
+      return {
+        environment: data.environment,
+        resources: (data.resources ?? []).map(toResource),
+        wires: (data.wires ?? []).map((w) => ({ ...w, sources: (w.sources ?? []) as WireRef["sources"], refs: w.refs ?? undefined, lastSeen: w.lastSeen ?? undefined })),
+        limits: data.limits,
+        changeset: toChangeset(data.changeset),
+        seq: data.seq,
+      } satisfies EnvironmentView;
+    },
+    savePositions: async (envId, positions) => void (await sdk.savePositions({ ...id(envId), body: { positions } })),
+
+    // ---- staged changes ----
+    async stageCreate(input) {
+      const { data } = await sdk.stageChange({ ...id(input.environmentId), body: { op: "create", input } });
+      return toChangeset(data) ?? empty(input.environmentId);
+    },
+    async stageUpdate(envId, resourceId, patch) {
+      const { data } = await sdk.stageChange({ ...id(envId), body: { op: "update", resourceId, patch } });
+      return toChangeset(data) ?? empty(envId);
+    },
+    async stageDelete(envId, resourceId) {
+      const { data } = await sdk.stageChange({ ...id(envId), body: { op: "delete", resourceId } });
+      return toChangeset(data) ?? empty(envId);
+    },
+    discardChange: async (envId, changeId) => toChangeset((await sdk.discardChange({ ...o, path: { id: envId, changeId } })).data),
+    discardAll: async (envId) => void (await sdk.discardChangeset(id(envId))),
+    async applyChangeset(envId, input) {
+      const { data } = await sdk.applyChangeset({ ...id(envId), body: input });
+      return { revision: data.revision, deployments: (data.deployments ?? []).map(toDeployment) };
+    },
+
+    // ---- resources ----
+    deployments: async (rid) => ((await sdk.listResourceDeployments(id(rid))).data ?? []).map(toDeployment),
+    variables: async (rid) => (await sdk.resourceVariables(id(rid))).data ?? [],
+    async variableCatalog(envId) {
+      const { data } = await sdk.variableCatalog(id(envId));
+      return {
+        environmentId: data.environmentId,
+        resources: (data.resources ?? []).map((r) => ({ ...r, icon: r.icon as Icon, keys: (r.keys ?? []).map(toCatalogKey) })),
+        shared: (data.shared ?? []).map(toCatalogKey),
+        functions: (data.functions ?? []).map((f) => ({ ...f, params: f.params ?? [] })),
+      };
+    },
+    redeploy: async (rid) => toDeployment((await sdk.redeployResource(id(rid))).data),
+    restart: async (rid) => void (await sdk.restartResource(id(rid))),
+    rollback: async (depId) => toDeployment((await sdk.rollbackDeployment(id(depId))).data),
+    abort: async (depId) => void (await sdk.abortDeployment(id(depId))),
+    async metrics(rid, range) {
+      const { data } = await sdk.resourceMetrics({ ...id(rid), query: { range: range as never } });
+      return { t: data.t ?? [], cpu: data.cpu ?? [], mem: data.mem ?? [], rx: data.rx ?? [], tx: data.tx ?? [] };
+    },
+    async logs(rid, q) {
+      const { data } = await sdk.resourceLogs({
+        ...id(rid),
+        query: { ...q, levels: q.levels?.length ? q.levels : undefined, since: q.since?.toString(), until: q.until?.toString() },
+      });
+      return (data ?? []).map((l) => ({ seq: l.seq ?? 0, timeMs: l.time_ms ?? 0, stream: l.stream ?? "", text: l.text ?? "", deploymentId: l.deployment_id ?? "" }));
+    },
+    shareProviders: async () => (await sdk.logShareProviders(o)).data ?? [],
+    shareLogs: async (rid, body) => (await sdk.shareResourceLogs({ ...id(rid), body })).data,
+
+    // ---- components ----
+    components: async () => ((await sdk.listComponents(o)).data ?? []).map(toComponent),
+    async component(cid) {
+      const { data } = await sdk.getComponent(id(cid));
+      return { instance: toComponent(data.instance), transitions: (data.transitions ?? []).map(toTransition) };
+    },
+    configureComponent: async (cid, config) => toComponent((await sdk.configureComponent({ ...id(cid), body: { config } })).data),
+    testComponent: async (cid, config) => (await sdk.testComponent({ ...id(cid), body: { config } })).data,
+    setComponentEnabled: async (cid, enabled, opts) =>
+      toComponent(
+        (
+          await sdk.controlComponent({
+            ...o,
+            path: { id: cid, action: enabled ? "enable" : "disable" },
+            query: opts?.newDefault ? { newDefault: opts.newDefault } : undefined,
+          })
+        ).data.instance,
+      ),
+    async componentUsage(cid) {
+      const { data } = await sdk.componentUsage(id(cid));
+      return { count: data.count, resources: data.resources ?? [] };
+    },
+    controlComponent: async (cid, action) =>
+      toComponent(
+        action === "crash"
+          ? (await sdk.crashComponent({ ...o, path: { id: cid }, query: { confirm: true } })).data.instance
+          : (await sdk.controlComponent({ ...o, path: { id: cid, action } })).data.instance,
+      ),
+
+    // ---- settings ----
+    async settings() {
+      const { data } = await sdk.listSettings({ ...o, query: { client: true } });
+      return { defs: (data.defs ?? []) as SettingDef[], values: (data.values ?? []) as ResolvedSetting[] };
+    },
+    setSetting: async (key, value) => (await sdk.setSetting({ ...o, path: { scope: "user", key }, body: { value } })).data as ResolvedSetting,
+    resetSetting: async (key) => (await sdk.resetSetting({ ...o, path: { scope: "user", key } })).data as ResolvedSetting,
+  };
+}
+
+/** What a stage call returns when the edit emptied the draft (the server answers 204). */
+const empty = (environmentId: string): Changeset => ({ id: "", environmentId, baseRevision: 0, state: "draft", changes: [] });

@@ -1,0 +1,42 @@
+// Dropdown menu: the same compact MenuList as context menus, anchored to a
+// trigger. Press-drag-release selects (macOS); ArrowDown/Up/Enter/Space open
+// it from the keyboard with the first (or last) row focused.
+import { AnimatePresence } from "motion/react";
+import type { ReactElement } from "react";
+import { createPortal } from "react-dom";
+import { MenuPopup, useMenuTrigger } from "./context-menu";
+import type { MenuEntry } from "./menu-types";
+
+export function DropdownMenu({
+  trigger,
+  entries,
+  align = "start",
+  side = "bottom",
+}: {
+  trigger: ReactElement;
+  entries: MenuEntry[];
+  align?: "start" | "center" | "end";
+  side?: "top" | "bottom" | "left" | "right";
+}) {
+  const { el, open, close, triggerRef } = useMenuTrigger(trigger, side, align);
+  return (
+    <>
+      {el}
+      {createPortal(
+        <AnimatePresence>
+          {open && (
+            <MenuPopup
+              anchor={open.anchor}
+              entries={entries}
+              keyboard={open.keyboard}
+              focusLast={open.last}
+              onClose={close}
+              ignoreRef={triggerRef}
+            />
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
+    </>
+  );
+}

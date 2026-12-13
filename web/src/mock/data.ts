@@ -1,0 +1,394 @@
+// Seed data for the in-browser mock, matching docs/ui/canvas.png: an
+// example-project whose production has Redis (running, with a volume) and a
+// Web app that is building, a staging environment with more services and
+// wires, and deployments in every state.
+import type {
+  Author,
+  Changeset,
+  ComponentInstance,
+  ComponentTransition,
+  Deployment,
+  Environment,
+  JsonSchema,
+  Project,
+  Resource,
+  User,
+  Variable,
+} from "@/api/types";
+import { slugLabel } from "@/lib/dns";
+import mirrored from "./schemas.gen.json";
+
+const AUTHOR_COLORS = ["#4ADE80", "#FF9F43", "#A78BFA", "#4CC2FF", "#F472B6", "#2DD4BF", "#FFC94D", "#FF6B6B"];
+
+/** A user as a draft's author, like core/api: initials and a colour stable per user id. */
+export function authorOf(u: User): Author {
+  let h = 0;
+  for (let i = 0; i < u.id.length; i++) h = (h * 31 + u.id.charCodeAt(i)) | 0;
+  const initials = u.name.split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
+  return { id: u.id, name: u.name, initials, color: AUTHOR_COLORS[Math.abs(h) % AUTHOR_COLORS.length]!, ...(u.avatarUrl && { avatarUrl: u.avatarUrl }) };
+}
+
+export interface MockState {
+  version: 3;
+  signedIn: boolean;
+  setupComplete: boolean;
+  user: User;
+  /** Everyone else on the instance (for presence: their drafts). */
+  teammates: User[];
+  workspaceId: string;
+  projects: Project[];
+  environments: Environment[];
+  /** Applied (head) resources per environment, with live status. */
+  resources: Record<string, Resource[]>;
+  /** Applied variables per resource. */
+  variables: Record<string, Variable[]>;
+  /** Shared variables per environment (optional: older saved sessions lack it). */
+  shared?: Record<string, Variable[]>;
+  changesets: Record<string, Changeset | null>;
+  /** Teammates' drafts per environment (the server sends these as live changeset.updated events). */
+  otherDrafts: Record<string, Changeset[]>;
+  deployments: Deployment[];
+  components: ComponentInstance[];
+  /** Newest first. */
+  transitions: Record<string, ComponentTransition[]>;
+  /** Secret component fields, kept out of `config`. */
+  secrets: Record<string, Record<string, string>>;
+  /** User setting overrides. */
+  settings: Record<string, unknown>;
+  /** The master key as a recovery code (13×4 base32), made at setup; rotation replaces it. */
+  recoveryCode?: string;
+  /** The owner hasn't confirmed saving the recovery key yet (the setup step shows until then). */
+  recoveryKeyPending?: boolean;
+  /** Observed traffic per environment (D42): "a|b" (a < b) → last seen, ms. Pairs older than ui.mock.traffic_ttl drop out. */
+  traffic?: Record<string, Record<string, number>>;
+  seq: number;
+  nextId: number;
+}
+
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
+const min = 60_000;
+const hour = 60 * min;
+const day = 24 * hour;
+
+export function seed(now = Date.now()): MockState {
+  const iso = (ago: number) => new Date(now - ago).toISOString();
+  const user: User = { id: "usr_ada", email: "ada@example.com", name: "Ada Lovelace", role: "owner" };
+
+  const projects: Project[] = [
+    { id: "prj_example", workspaceId: "wsp_personal", name: "example-project", icon: { kind: "emoji", value: "🚀" }, createdAt: iso(30 * day), description: "The demo app from the screenshots." },
+    { id: "prj_sidequest", workspaceId: "wsp_personal", name: "side-quest", icon: { kind: "emoji", value: "🗺️" }, createdAt: iso(9 * day) },
+  ];
+  const environments: Environment[] = [
+    { id: "env_prod", projectId: "prj_example", name: "production", protected: true, headRevision: 12 },
+    { id: "env_staging", projectId: "prj_example", name: "staging", protected: false, headRevision: 7 },
+    { id: "env_sq", projectId: "prj_sidequest", name: "production", protected: false, headRevision: 3 },
+  ];
+
+  const svc = (r: Partial<Resource> & Pick<Resource, "id" | "environmentId" | "kind" | "name" | "icon" | "internalHost" | "position">): Resource => ({
+    // "" = automatic (derived from the name), like the server; seeds named like their host are automatic.
+    hostname: r.internalHost.replace(/\.internal$/, "") === slugLabel(r.name) ? "" : r.internalHost.replace(/\.internal$/, ""),
+    references: [],
+    volumes: [],
+    configSchema: r.kind === "database" ? databaseSchema : r.kind === "volume" ? volumeSchema : serviceSchema,
+    config:
+      r.kind === "volume"
+        ? { sizeBytes: r.sizeBytes ?? 5 * GB }
+        : r.kind === "database"
+        ? { ...defaultsOf(databaseSchema), memoryLimit: 512 * MB }
+        : {
+            ...defaultsOf(serviceSchema),
+            ...(r.source?.repo ? { repo: r.source.repo, branch: r.source.branch ?? "main" } : {}),
+            ...(r.url ? { domains: [{ kind: "custom", host: new URL(r.url).host, port: 8080 }] } : {}),
+          },
+    ...r,
+  });
+
+  const vol = (id: string, environmentId: string, name: string, usedBytes: number, sizeBytes: number, position: { x: number; y: number }): Resource =>
+    svc({ id, environmentId, kind: "volume", name, icon: { kind: "lucide", value: "hard-drive" }, internalHost: "", position, usedBytes, sizeBytes });
+
+  const resources: Record<string, Resource[]> = {
+    env_prod: [
+      svc({
+        id: "res_redis", environmentId: "env_prod", kind: "database", name: "Redis", icon: { kind: "svgl", value: "redis" },
+        source: { image: "redis:7.4-alpine" }, internalHost: "redis.internal", position: { x: -420, y: 40 },
+        volumes: [{ id: "vol_redis", name: "redis-data", usedBytes: 228 * MB, sizeBytes: 3 * GB, mountPath: "/data" }],
+        status: { state: "active", deploymentId: "dep_redis_2", since: iso(6 * day) },
+      }),
+      svc({
+        id: "res_web", environmentId: "env_prod", kind: "service", name: "Web app", icon: { kind: "svgl", value: "safari" },
+        source: { repo: "github.com/example/web-app", branch: "main" }, url: "https://example.com", internalHost: "web-app.internal",
+        position: { x: 40, y: -80 },
+        status: { state: "building", deploymentId: "dep_web_6", since: iso(15_000) },
+      }),
+      vol("vol_redis", "env_prod", "redis-data", 228 * MB, 3 * GB, { x: -420, y: 260 }),
+    ],
+    env_staging: [
+      svc({
+        id: "res_pg", environmentId: "env_staging", kind: "database", name: "Postgres", icon: { kind: "svgl", value: "postgresql" },
+        source: { image: "postgres:17" }, internalHost: "postgres.internal", position: { x: -420, y: 60 },
+        volumes: [{ id: "vol_pg", name: "pg-data", usedBytes: 1.4 * GB, sizeBytes: 10 * GB, mountPath: "/var/lib/postgresql/data" }],
+        status: { state: "active", deploymentId: "dep_pg_1", since: iso(12 * day) },
+      }),
+      svc({
+        id: "res_api", environmentId: "env_staging", kind: "service", name: "API", icon: { kind: "svgl", value: "bun" },
+        source: { repo: "github.com/example/api", branch: "staging" }, url: "https://api.staging.example.com", internalHost: "api.internal",
+        position: { x: 20, y: -120 },
+        status: { state: "waiting", deploymentId: "dep_api_3", message: "Waiting for approval", since: iso(40 * min) },
+      }),
+      svc({
+        id: "res_worker", environmentId: "env_staging", kind: "service", name: "Worker", icon: { kind: "lucide", value: "cog" },
+        source: { repo: "github.com/example/api", branch: "staging" }, internalHost: "worker.internal",
+        position: { x: 40, y: 200 },
+        status: { state: "crashed", deploymentId: "dep_worker_2", message: "Exited with code 137 (out of memory)", since: iso(25 * min) },
+      }),
+      vol("vol_pg", "env_staging", "pg-data", 1.4 * GB, 10 * GB, { x: -420, y: 280 }),
+      // Not attached yet: drop it onto a service (D46).
+      vol("vol_uploads", "env_staging", "uploads", 0, 5 * GB, { x: 420, y: 60 }),
+    ],
+    env_sq: [
+      svc({
+        id: "res_bot", environmentId: "env_sq", kind: "service", name: "Bot", icon: { kind: "emoji", value: "🤖" },
+        source: { repo: "github.com/example/side-quest-bot", branch: "main" }, internalHost: "bot.internal", position: { x: 0, y: 0 },
+        status: { state: "active", deploymentId: "dep_bot_1", since: iso(2 * day) },
+      }),
+    ],
+  };
+
+  let n = 0;
+  const dep = (d: Partial<Deployment> & Pick<Deployment, "id" | "environmentId" | "resourceId" | "state" | "title">, ago: number, buildSecs?: number): Deployment => {
+    const createdAt = iso(ago);
+    const started = now - ago + 2_000;
+    return {
+      revision: 12 - n++,
+      attempt: 1,
+      triggeredBy: "Ada Lovelace",
+      commitSha: Math.abs(hash(d.id)).toString(16).padEnd(7, "0").slice(0, 7),
+      createdAt,
+      updatedAt: createdAt,
+      node: "server-1",
+      ...(buildSecs !== undefined
+        ? { buildStartedAt: new Date(started).toISOString(), buildFinishedAt: new Date(started + buildSecs * 1000).toISOString() }
+        : {}),
+      ...d,
+    };
+  };
+
+  const deployments: Deployment[] = [
+    // Web app, exactly the panel in canvas.png (plus older history).
+    dep({ id: "dep_web_6", environmentId: "env_prod", resourceId: "res_web", state: "building", step: "build", title: "feat: Add copy button", repoUrl: "https://github.com/example/web-app", buildStartedAt: iso(15_000) }, 17_000),
+    dep({ id: "dep_web_5", environmentId: "env_prod", resourceId: "res_web", state: "active", title: "Merge #2: Fix build crashing", repoUrl: "https://github.com/example/web-app", finishedAt: iso(2 * hour) }, 2 * hour + min, 45),
+    dep({ id: "dep_web_4", environmentId: "env_prod", resourceId: "res_web", state: "failed", message: "Build crashed in 30s", title: "feat: Add broken feature", finishedAt: iso(day) }, day + 30_000, 30),
+    dep({ id: "dep_web_3", environmentId: "env_prod", resourceId: "res_web", state: "removed", title: "feat: Old deployment", node: undefined, finishedAt: iso(3 * day) }, 3 * day, 40),
+    dep({ id: "dep_web_2", environmentId: "env_prod", resourceId: "res_web", state: "cancelled", message: "Cancelled by Ada Lovelace", title: "chore: Bump dependencies", finishedAt: iso(4 * day) }, 4 * day),
+    dep({ id: "dep_web_1", environmentId: "env_prod", resourceId: "res_web", state: "skipped", message: "No changes since the active deployment", title: "docs: Update README", finishedAt: iso(5 * day) }, 5 * day),
+    // Redis.
+    dep({ id: "dep_redis_2", environmentId: "env_prod", resourceId: "res_redis", state: "active", title: "Deploy redis:7.4-alpine", imageDigest: "sha256:5e1c…a91f", finishedAt: iso(6 * day) }, 6 * day),
+    dep({ id: "dep_redis_1", environmentId: "env_prod", resourceId: "res_redis", state: "removed", title: "Deploy redis:7.2-alpine", finishedAt: iso(20 * day) }, 20 * day),
+    // Staging.
+    dep({ id: "dep_pg_1", environmentId: "env_staging", resourceId: "res_pg", state: "active", title: "Deploy postgres:17", finishedAt: iso(12 * day) }, 12 * day),
+    dep({ id: "dep_api_3", environmentId: "env_staging", resourceId: "res_api", state: "waiting", step: "approval", message: "Waiting for approval", title: "fix: Retry webhook delivery" }, 40 * min),
+    dep({ id: "dep_api_2", environmentId: "env_staging", resourceId: "res_api", state: "sleeping", message: "Asleep after 15 min without traffic", title: "feat: Add rate limiting", finishedAt: iso(3 * hour) }, 3 * hour, 52),
+    dep({ id: "dep_api_1", environmentId: "env_staging", resourceId: "res_api", state: "removed", title: "feat: First endpoint", finishedAt: iso(2 * day) }, 2 * day, 61),
+    dep({ id: "dep_worker_2", environmentId: "env_staging", resourceId: "res_worker", state: "crashed", message: "Exited with code 137 (out of memory)", title: "feat: Parallel jobs", finishedAt: iso(25 * min) }, 31 * min, 38),
+    dep({ id: "dep_worker_1", environmentId: "env_staging", resourceId: "res_worker", state: "removed", title: "feat: Queue consumer", finishedAt: iso(31 * min) }, 2 * day, 35),
+    dep({ id: "dep_bot_1", environmentId: "env_sq", resourceId: "res_bot", state: "active", title: "Initial commit", finishedAt: iso(2 * day) }, 2 * day, 22),
+  ];
+
+  const platform = (r: Resource, extra: Record<string, string> = {}): Variable[] =>
+    Object.entries({
+      KILD_ENVIRONMENT_NAME: environments.find((e) => e.id === r.environmentId)!.name,
+      KILD_SERVICE_NAME: r.name,
+      KILD_PRIVATE_DOMAIN: r.internalHost,
+      ...(r.url ? { KILD_PUBLIC_DOMAIN: r.url.replace(/^\w+:\/\//, "") } : {}),
+      ...extra,
+    }).map(([name, value]) => ({ name, value, sealed: false, platform: true, scope: "both" as const }));
+  const v = (name: string, value: string | undefined, o: Partial<Variable> = {}): Variable => ({ name, value, sealed: false, scope: "both", ...o });
+  const [redis, web] = resources.env_prod!;
+  const [pg, api, worker] = resources.env_staging!;
+
+  const variables: Record<string, Variable[]> = {
+    res_web: [
+      v("NODE_ENV", "production"),
+      v("PORT", "3000", { scope: "run" }),
+      v("REDIS_URL", "redis://default:${{ Redis.REDIS_PASSWORD }}@${{ Redis.KILD_PRIVATE_DOMAIN }}:6379"),
+      v("SESSION_SECRET", undefined, { sealed: true, scope: "run" }),
+      v("STRIPE_SECRET_KEY", undefined, { sealed: true, scope: "run" }),
+      v("SENTRY_DSN", "${{ shared.SENTRY_DSN }}"),
+      v("NEXT_PUBLIC_SITE_NAME", "Example", { scope: "build" }),
+      ...platform(web!, { KILD_GIT_COMMIT_SHA: "9f3ab21", KILD_DEPLOYMENT_ID: "dep_web_6" }),
+    ],
+    res_redis: [v("REDIS_PASSWORD", undefined, { sealed: true }), v("REDIS_ARGS", "--appendonly yes --maxmemory 256mb"), ...platform(redis!, { KILD_VOLUME_MOUNT_PATH: "/data" })],
+    res_pg: [v("POSTGRES_USER", "kild"), v("POSTGRES_PASSWORD", undefined, { sealed: true }), v("POSTGRES_DB", "app"), ...platform(pg!, { KILD_VOLUME_MOUNT_PATH: "/var/lib/postgresql/data" })],
+    res_api: [v("DATABASE_URL", "postgres://kild:${{ Postgres.POSTGRES_PASSWORD }}@${{ Postgres.KILD_PRIVATE_DOMAIN }}:5432/app"), v("JWT_SECRET", undefined, { sealed: true }), v("LOG_LEVEL", "debug"), ...platform(api!)],
+    res_worker: [v("DATABASE_URL", "postgres://kild:${{ Postgres.POSTGRES_PASSWORD }}@${{ Postgres.KILD_PRIVATE_DOMAIN }}:5432/app"), v("API_URL", "http://api.internal:8080"), v("CONCURRENCY", "32"), ...platform(worker!)],
+    res_bot: [v("DISCORD_TOKEN", undefined, { sealed: true }), ...platform(resources.env_sq![0]!)],
+  };
+
+  const comp = (c: Omit<ComponentInstance, "restarts" | "updatedAt" | "state" | "enabled"> & Partial<ComponentInstance>): ComponentInstance => ({
+    restarts: 0,
+    enabled: true,
+    state: "created",
+    updatedAt: iso(0),
+    ...c,
+  });
+  const components: ComponentInstance[] = [
+    comp({ id: "cmp_docker", kind: "c", component: "c/container", version: "0.1.0", name: "Docker", isDefault: true, config: { socket: "unix:///var/run/docker.sock", network: "kild", pullPolicy: "if-not-present", logMaxSize: 10 * MB, stopTimeout: 10_000 }, configSchema: dockerSchema, capabilities: { gpu: false, sleep: true, exec: true } }),
+    comp({ id: "cmp_buildkit", kind: "b", component: "b/buildkit", version: "0.1.0", name: "BuildKit", isDefault: true, config: { address: "unix:///run/buildkit/buildkitd.sock", parallelism: 4, cacheSize: 20 * GB, frontend: "dockerfile" }, configSchema: buildkitSchema }),
+    comp({ id: "cmp_bridge", kind: "net", component: "net/bridge", version: "0.1.0", name: "Bridge network", isDefault: true, config: { subnet: "10.42.0.0/16", mtu: 1500, isolate: true }, configSchema: bridgeSchema }),
+    comp({ id: "cmp_caddy", kind: "ingress", component: "ingress/caddy", version: "0.1.0", name: "Caddy", isDefault: true, config: { acmeEmail: "ada@example.com", httpPort: 80, httpsPort: 443, onDemandTls: false, challenge: "http-01" }, configSchema: caddySchema }),
+    comp({ id: "cmp_sqlite", kind: "s", component: "s/sqlite", version: "0.1.0", name: "SQLite", isDefault: true, config: { path: "/var/lib/kild/kild.db", wal: true, busyTimeout: 5000, backups: "daily" }, configSchema: sqliteSchema }),
+    comp({ id: "cmp_github", kind: "src", component: "src/github", version: "0.1.0", name: "GitHub", isDefault: true, config: { appId: "912345", installationUrl: "https://github.com/apps/kild-example" }, configSchema: githubSchema }),
+    // A second container backend, kept disabled: disabling Docker offers it as the new default.
+    comp({ id: "cmp_podman", kind: "c", component: "c/container", version: "0.1.0", name: "Podman", isDefault: false, enabled: false, state: "stopped", config: { socket: "unix:///run/podman/podman.sock", network: "kild", pullPolicy: "if-not-present", logMaxSize: 10 * MB, stopTimeout: 10_000 }, configSchema: dockerSchema }),
+  ];
+
+  const grace: User = { id: "usr_grace", email: "grace@example.com", name: "Grace Hopper", role: "admin" };
+  const graceDraft: Changeset = {
+    id: "cs_grace",
+    environmentId: "env_prod",
+    authorId: grace.id,
+    author: authorOf(grace),
+    baseRevision: 12,
+    state: "draft",
+    changes: [
+      { id: "res_web:/variables/LOG_LEVEL", resourceId: "res_web", resourceName: "web-app", op: "update", path: "variables.LOG_LEVEL", before: "info", after: "debug", summary: "Change variable LOG_LEVEL" },
+      { id: "res_web:/spec/config/replicas", resourceId: "res_web", resourceName: "web-app", op: "update", path: "config.replicas", before: 1, after: 2, summary: "Set replicas to 2" },
+      { id: "res_redis:/name", resourceId: "res_redis", resourceName: "Redis", op: "update", path: "name", before: "Redis", after: "Cache", summary: "Rename to “Cache”" },
+    ],
+  };
+
+  return {
+    version: 3,
+    signedIn: true,
+    setupComplete: true,
+    user,
+    teammates: [grace],
+    workspaceId: "wsp_personal",
+    projects,
+    environments,
+    resources,
+    variables,
+    shared: {
+      env_prod: [v("SENTRY_DSN", "https://4f1c@o12.ingest.sentry.io/77"), v("LOG_FORMAT", "json"), v("STRIPE_WEBHOOK_SECRET", undefined, { sealed: true })],
+      env_staging: [v("SENTRY_DSN", "https://4f1c@o12.ingest.sentry.io/78"), v("FEATURE_FLAGS", "beta,new-billing")],
+    },
+    changesets: { env_prod: null, env_staging: null, env_sq: null },
+    otherDrafts: { env_prod: [graceDraft] },
+    deployments,
+    components,
+    transitions: Object.fromEntries(components.map((c) => [c.id, []])),
+    secrets: { cmp_docker: { registryPassword: "hunter22" }, cmp_github: { privateKey: "-----BEGIN RSA PRIVATE KEY-----", webhookSecret: "whsec" } },
+    settings: {},
+    // Seen recently, so the traffic wires show before the first observation tick.
+    traffic: { env_prod: { "res_redis|res_web": now - 30_000 }, env_staging: { "res_api|res_worker": now - 2 * min } },
+    seq: 1000,
+    nextId: 100,
+  };
+}
+
+function defaultsOf(schema: JsonSchema): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(schema.properties ?? {}).flatMap(([k, p]) => (p.default === undefined ? [] : [[k, p.default]])));
+}
+
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h | 0;
+}
+
+// ---- schemas (x-ui hints, x-secret, x-test) ----
+
+// The resource config schemas are core/api/schemas.go's, mirrored by
+// TestMockSchemaMirror, minus the fake-pipeline switches this backend doesn't
+// read, plus a node picker the Go backend doesn't have yet.
+const noSim = (s: JsonSchema): JsonSchema => ({
+  ...s,
+  properties: Object.fromEntries(Object.entries(s.properties ?? {}).filter(([k]) => !k.startsWith("simulate"))),
+});
+const serviceBase = noSim(mirrored.service as JsonSchema);
+const serviceSchema: JsonSchema = {
+  ...serviceBase,
+  properties: {
+    ...serviceBase.properties,
+    region: { type: "string", title: "Node", enum: ["server-1", "server-2"], default: "server-1", "x-ui": { widget: "select", group: "Resources", order: 5 } },
+  },
+};
+const databaseSchema: JsonSchema = noSim(mirrored.database as JsonSchema);
+const volumeSchema: JsonSchema = mirrored.volume as JsonSchema;
+
+const dockerSchema: JsonSchema = {
+  type: "object",
+  title: "Docker",
+  "x-test": true,
+  required: ["socket"],
+  properties: {
+    socket: { type: "string", title: "Docker socket", default: "unix:///var/run/docker.sock", "x-ui": { placeholder: "unix:///var/run/docker.sock", group: "Connection", order: 1 } },
+    network: { type: "string", title: "Network name", default: "kild", "x-ui": { group: "Connection", order: 2 } },
+    pullPolicy: { type: "string", title: "Pull images", enum: ["always", "if-not-present", "never"], default: "if-not-present", "x-ui": { widget: "segmented", group: "Images" } },
+    registryUser: { type: "string", title: "Registry user", "x-ui": { group: "Images", advanced: true } },
+    registryPassword: { type: "string", title: "Registry password", "x-secret": true, "x-ui": { widget: "password", group: "Images", advanced: true } },
+    logMaxSize: { type: "integer", title: "Log file size", default: 10 * MB, minimum: MB, maximum: GB, "x-ui": { widget: "bytes", group: "Logs" } },
+    stopTimeout: { type: "integer", title: "Stop timeout", default: 10_000, minimum: 0, maximum: 300_000, "x-ui": { widget: "duration", unit: "ms", group: "Lifecycle" } },
+  },
+};
+
+const buildkitSchema: JsonSchema = {
+  type: "object",
+  title: "BuildKit",
+  "x-test": true,
+  properties: {
+    address: { type: "string", title: "buildkitd address", default: "unix:///run/buildkit/buildkitd.sock", "x-ui": { order: 1 } },
+    parallelism: { type: "integer", title: "Parallel builds", minimum: 1, maximum: 16, default: 4, "x-ui": { widget: "slider" } },
+    cacheSize: { type: "integer", title: "Cache size", minimum: GB, maximum: 500 * GB, default: 20 * GB, "x-ui": { widget: "bytes" } },
+    frontend: { type: "string", title: "Default builder", enum: ["dockerfile", "railpack", "nixpacks"], default: "dockerfile", "x-ui": { widget: "select" } },
+  },
+};
+
+const bridgeSchema: JsonSchema = {
+  type: "object",
+  title: "Bridge network",
+  properties: {
+    subnet: { type: "string", title: "Subnet", default: "10.42.0.0/16", pattern: "^\\d+\\.\\d+\\.\\d+\\.\\d+/\\d+$" },
+    mtu: { type: "integer", title: "MTU", minimum: 576, maximum: 9000, default: 1500, "x-ui": { advanced: true } },
+    isolate: { type: "boolean", title: "Isolate environments", description: "Services only reach services in their own environment.", default: true },
+  },
+};
+
+const caddySchema: JsonSchema = {
+  type: "object",
+  title: "Caddy",
+  "x-test": true,
+  properties: {
+    acmeEmail: { type: "string", title: "ACME email", format: "email", "x-ui": { placeholder: "you@example.com", group: "Certificates" } },
+    challenge: { type: "string", title: "Challenge", enum: ["http-01", "tls-alpn-01", "dns-01"], default: "http-01", "x-ui": { widget: "segmented", group: "Certificates" } },
+    cloudflareToken: { type: "string", title: "Cloudflare API token", description: "Needed for dns-01.", "x-secret": true, "x-ui": { widget: "password", group: "Certificates" } },
+    onDemandTls: { type: "boolean", title: "On-demand TLS", default: false, "x-ui": { group: "Certificates", advanced: true } },
+    httpPort: { type: "integer", title: "HTTP port", minimum: 1, maximum: 65535, default: 80, "x-ui": { group: "Ports" } },
+    httpsPort: { type: "integer", title: "HTTPS port", minimum: 1, maximum: 65535, default: 443, "x-ui": { group: "Ports" } },
+  },
+};
+
+const sqliteSchema: JsonSchema = {
+  type: "object",
+  title: "SQLite",
+  properties: {
+    path: { type: "string", title: "Database file", default: "/var/lib/kild/kild.db" },
+    wal: { type: "boolean", title: "Write-ahead log", default: true },
+    busyTimeout: { type: "integer", title: "Busy timeout", minimum: 0, maximum: 60_000, default: 5000, "x-ui": { widget: "duration", unit: "ms" } },
+    backups: { type: "string", title: "Backups", enum: ["off", "daily", "hourly"], default: "daily", "x-ui": { widget: "segmented" } },
+  },
+};
+
+const githubSchema: JsonSchema = {
+  type: "object",
+  title: "GitHub App",
+  "x-test": true,
+  required: ["appId"],
+  properties: {
+    appId: { type: "string", title: "App ID", pattern: "^\\d+$" },
+    installationUrl: { type: "string", title: "Install link", format: "uri" },
+    privateKey: { type: "string", title: "Private key", "x-secret": true, "x-ui": { widget: "textarea", help: "The .pem file GitHub gave you when creating the app." } },
+    webhookSecret: { type: "string", title: "Webhook secret", "x-secret": true, "x-ui": { widget: "password" } },
+  },
+};

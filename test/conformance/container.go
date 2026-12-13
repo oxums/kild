@@ -1,0 +1,232 @@
+package conformance
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+)
+
+func containerClient(t *T) containerv1connect.ContainerServiceClient {
+	c := t.Conn()
+	return containerv1connect.NewContainerServiceClient(c.HTTPClient, c.BaseURL)
+}
+
+func randID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// spec is a small, valid workload every backend should run.
+func spec(name string) *containerv1.WorkloadSpec {
+	return &containerv1.WorkloadSpec{
+		WorkloadId: "conf-" + name + "-" + randID(),
+		Image:      &containerv1.Image{Ref: "docker.io/library/nginx:1.27-alpine"},
+		Process:    &containerv1.Process{Command: []string{"nginx", "-g", "daemon off;"}},
+		Env:        map[string]string{"KILD_CONFORMANCE": "1"},
+		Resources:  &containerv1.Resources{CpuMillis: 500, MemoryBytes: 128 << 20, Pids: 256},
+		Ports:      []*containerv1.Port{{Name: "http", Port: 80, Protocol: containerv1.Protocol_PROTOCOL_TCP}},
+		Stop:       &containerv1.StopPolicy{Signal: "SIGTERM", GracePeriodMs: 5000},
+		Labels:     map[string]string{"kild/conformance": name},
+	}
+}
+
+// apply runs a workload and deletes it after the scenario.
+func apply(t *T, s *containerv1.WorkloadSpec) *containerv1.Workload {
+	c := containerClient(t)
+	res, err := c.Apply(t.Context(), connect.NewRequest(&containerv1.ApplyRequest{Spec: s}))
+	t.Must(err, "Apply")
+	w := res.Msg.Workload
+	if w.GetHandle() == "" {
+		t.Fatalf("Apply returned no handle")
+	}
+	t.Cleanup(func() {
+		_, _ = c.Stop(t.Context(), connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle}))
+		_, _ = c.Delete(t.Context(), connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle}))
+	})
+	return w
+}
+
+func find(t *T, handle string) *containerv1.Workload {
+	res, err := containerClient(t).List(t.Context(), connect.NewRequest(&containerv1.ListRequest{}))
+	t.Must(err, "List")
+	for _, w := range res.Msg.Workloads {
+		if w.Handle == handle {
+			return w
+		}
+	}
+	return nil
+}
+
+func waitState(t *T, handle string, want containerv1.WorkloadState) *containerv1.Workload {
+	var last *containerv1.Workload
+	t.Eventually(30*time.Second, "workload "+handle+" never reached "+want.String(), func() bool {
+		last = find(t, handle)
+		return last != nil && last.State == want
+	})
+	return last
+}
+
+func init() {
+	Register("container",
+		Scenario{Name: "capabilities", Description: "capabilities name at least one native architecture and an isolation level", Run: func(t *T) {
+			res, err := containerClient(t).GetCapabilities(t.Context(), connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			c := res.Msg.Capabilities
+			if c == nil || len(c.NativeArchitectures) == 0 || c.Isolation == containerv1.Isolation_ISOLATION_UNSPECIFIED {
+				t.Errorf("incomplete capabilities: %v", c)
+			}
+		}},
+		Scenario{Name: "fingerprint", Description: "Fingerprint reports CPU, memory and architecture", Run: func(t *T) {
+			res, err := containerClient(t).Fingerprint(t.Context(), connect.NewRequest(&containerv1.FingerprintRequest{}))
+			t.Must(err, "Fingerprint")
+			if res.Msg.CpuCores == 0 || res.Msg.MemoryBytes == 0 || res.Msg.Architecture == containerv1.Architecture_ARCHITECTURE_UNSPECIFIED {
+				t.Errorf("incomplete fingerprint: %v", res.Msg)
+			}
+		}},
+		Scenario{Name: "validate", Description: "Validate accepts a good spec and rejects one without an image, by JSON pointer", Run: func(t *T) {
+			c := containerClient(t)
+			res, err := c.Validate(t.Context(), connect.NewRequest(&containerv1.ValidateRequest{Spec: spec("validate")}))
+			t.Must(err, "Validate")
+			for _, e := range res.Msg.Diagnostics.GetErrors() {
+				t.Errorf("valid spec rejected at %q: %s", e.Path, e.Message)
+			}
+			bad := spec("validate")
+			bad.Image = nil
+			res, err = c.Validate(t.Context(), connect.NewRequest(&containerv1.ValidateRequest{Spec: bad}))
+			t.Must(err, "Validate")
+			errs := res.Msg.Diagnostics.GetErrors()
+			if len(errs) == 0 {
+				t.Fatalf("a spec without an image was accepted")
+			}
+			if !strings.HasPrefix(errs[0].Path, "/image") {
+				t.Errorf("error path %q should point at /image", errs[0].Path)
+			}
+		}},
+		Scenario{Name: "lifecycle", Description: "Apply → running → logs and stats → Stop → exited → Delete → gone", Run: func(t *T) {
+			c := containerClient(t)
+			w := apply(t, spec("lifecycle"))
+			waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
+
+			stats, err := c.Stats(t.Context(), connect.NewRequest(&containerv1.StatsRequest{Handles: []string{w.Handle}}))
+			t.Must(err, "Stats")
+			got := false
+			for stats.Receive() {
+				for _, s := range stats.Msg().Stats {
+					got = got || s.Handle == w.Handle && s.MemoryBytes > 0
+				}
+			}
+			t.Must(stats.Err(), "Stats stream")
+			if !got {
+				t.Errorf("Stats has no sample with memory for the running workload")
+			}
+
+			t.Eventually(10*time.Second, "Logs returned nothing for a running workload", func() bool {
+				logs, err := c.Logs(t.Context(), connect.NewRequest(&containerv1.LogsRequest{Handle: w.Handle, TailLines: 50}))
+				t.Must(err, "Logs")
+				n := 0
+				for logs.Receive() {
+					n += len(logs.Msg().Entries)
+				}
+				t.Must(logs.Err(), "Logs stream")
+				return n > 0
+			})
+
+			_, err = c.Stop(t.Context(), connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle}))
+			t.Must(err, "Stop")
+			waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_EXITED)
+			_, err = c.Delete(t.Context(), connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle}))
+			t.Must(err, "Delete")
+			if find(t, w.Handle) != nil {
+				t.Errorf("workload still listed after Delete")
+			}
+		}},
+		Scenario{Name: "apply-idempotent", Description: "applying the same spec twice returns the same workload", Run: func(t *T) {
+			s := spec("idempotent")
+			a := apply(t, s)
+			b := apply(t, s)
+			if a.Handle != b.Handle {
+				t.Errorf("second Apply created %s, want %s", b.Handle, a.Handle)
+			}
+		}},
+		Scenario{Name: "watch", Description: "Watch reports the current state and later transitions", Run: func(t *T) {
+			c := containerClient(t)
+			w := apply(t, spec("watch"))
+			stream, err := c.Watch(t.Context(), connect.NewRequest(&containerv1.WatchRequest{Handles: []string{w.Handle}, IncludeCurrent: true}))
+			t.Must(err, "Watch")
+			defer func() { _ = stream.Close() }()
+			sawCurrent := false
+			for stream.Receive() {
+				ev := stream.Msg()
+				if ev.Workload.GetHandle() != w.Handle {
+					t.Fatalf("Watch filtered by %s sent an event for %s", w.Handle, ev.Workload.GetHandle())
+				}
+				sawCurrent = true
+				if ev.Workload.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
+					return
+				}
+			}
+			if !sawCurrent {
+				t.Errorf("Watch with include_current sent nothing")
+			}
+			t.Errorf("Watch ended before the workload ran: %v", stream.Err())
+		}},
+		Scenario{Name: "survive-restart", Description: "a restarted backend reattaches to running workloads through Recover and List; killing them is a failure", Run: func(t *T) {
+			w := apply(t, spec("restart"))
+			before := waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
+			t.Restart()
+			res, err := containerClient(t).Recover(t.Context(), connect.NewRequest(&containerv1.RecoverRequest{}))
+			t.Must(err, "Recover")
+			var got *containerv1.Workload
+			for _, x := range res.Msg.Workloads {
+				if x.Handle == w.Handle {
+					got = x
+				}
+			}
+			switch {
+			case got == nil:
+				t.Fatalf("Recover lost workload %s", w.Handle)
+			case got.State != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
+				t.Errorf("workload is %s after the restart, want RUNNING", got.State)
+			case got.StartedAtMs != before.StartedAtMs:
+				t.Errorf("workload was restarted (started %d, before %d): backends must not touch workloads on restart", got.StartedAtMs, before.StartedAtMs)
+			}
+			if find(t, w.Handle) == nil {
+				t.Errorf("List lost workload %s after the restart", w.Handle)
+			}
+		}},
+		Scenario{Name: "exec", Description: "Exec runs a command and returns its output and exit code", Run: func(t *T) {
+			c := containerClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			w := apply(t, spec("exec"))
+			waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
+			stream := c.Exec(t.Context())
+			t.Must(stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{
+				Handle: w.Handle, Command: []string{"echo", "kild"}, Tty: caps.Msg.Capabilities.GetExecTty()}}}), "Exec start")
+			var out strings.Builder
+			code := int32(-1)
+			for code < 0 {
+				res, err := stream.Receive()
+				if err != nil {
+					t.Fatalf("Exec ended without an exit code: %v (output %q)", err, out.String())
+				}
+				out.Write(res.GetStdout())
+				if x, ok := res.Msg.(*containerv1.ExecResponse_ExitCode); ok {
+					code = x.ExitCode
+				}
+			}
+			_ = stream.CloseRequest()
+			_ = stream.CloseResponse()
+			if code != 0 || !strings.Contains(out.String(), "kild") {
+				t.Errorf("echo kild returned code %d, output %q", code, out.String())
+			}
+		}},
+	)
+}

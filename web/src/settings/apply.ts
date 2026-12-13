@@ -1,0 +1,39 @@
+// Writes appearance settings onto :root as CSS variables, and keeps derived
+// non-React consumers (metrics window size) in step.
+import { metricsStore } from "@/live/stores";
+import { getSetting, subscribeAll } from "./store";
+
+const colorVars: [string, Parameters<typeof getSetting>[0]][] = [
+  ["--k-net-in", "ui.color.net_in"],
+  ["--k-net-out", "ui.color.net_out"],
+  ["--k-ram", "ui.color.ram"],
+  ["--k-cpu", "ui.color.cpu"],
+  ["--k-live", "ui.color.live"],
+  ["--k-building", "ui.color.building"],
+  ["--k-crashed", "ui.color.crashed"],
+  ["--k-restarting", "ui.color.restarting"],
+  ["--k-queued", "ui.color.queued"],
+  ["--k-old", "ui.color.old"],
+  ["--k-selected", "ui.color.selected"],
+  ["--k-staged", "ui.color.staged"],
+  ["--k-accent", "ui.color.accent"],
+];
+
+function apply() {
+  const root = document.documentElement;
+  for (const [v, key] of colorVars) root.style.setProperty(v, String(getSetting(key)));
+  root.style.setProperty("--k-scale", String(getSetting("ui.layout.scale")));
+  root.style.setProperty("--k-radius", String(getSetting("ui.layout.radius")));
+  root.style.setProperty("--k-dur", String(1 / getSetting("ui.motion.speed")));
+  root.style.setProperty("--k-status-ring", `${getSetting("ui.canvas.node.status_ring")}px`);
+  root.style.setProperty("--k-panel-w", `${getSetting("ui.layout.panel_width")}px`);
+  const reduce = getSetting("ui.motion.reduce");
+  if (reduce === "system") root.removeAttribute("data-motion");
+  else root.setAttribute("data-motion", reduce === "always" ? "reduce" : "full");
+  metricsStore.capacity = Math.max(10, Math.round(getSetting("ui.canvas.sparkline_window") / 1000));
+}
+
+export function startApplyingSettings() {
+  apply();
+  return subscribeAll(apply);
+}

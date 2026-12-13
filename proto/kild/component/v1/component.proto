@@ -1,0 +1,153 @@
+// UNSTABLE: contracts in kild.*.v1 may change without notice until Phase 1 freezes them.
+//
+// kild.component.v1 is the service every component implements, whatever its kind.
+// Components also serve the standard gRPC health service (grpc.health.v1.Health);
+// the host reports SERVING only after Configure succeeded.
+//
+// Config travels as JSON bytes (an object), validated against the JSON Schema the
+// component publishes in GetInfo. Errors are addressed by JSON pointer (RFC 6901).
+syntax = "proto3";
+
+package kild.component.v1;
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/component/v1;componentv1";
+
+service ComponentService {
+  // Identity, supported contract versions, capability tags and both config schemas.
+  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+  // Authoritative config validation. The host runs schema validation first.
+  rpc ValidateConfig(ValidateConfigRequest) returns (ValidateConfigResponse);
+  // Applies the instance config, with secrets resolved. Atomic: on error the
+  // component keeps the previous config.
+  rpc Configure(ConfigureRequest) returns (ConfigureResponse);
+  // The "Test connection" button. Must not change state.
+  rpc TestConfig(TestConfigRequest) returns (TestConfigResponse);
+  // Dynamic dropdown contents for fields carrying x-options.
+  rpc ResolveOptions(ResolveOptionsRequest) returns (ResolveOptionsResponse);
+  // Upgrades a stored config from an older config_version.
+  rpc MigrateConfig(MigrateConfigRequest) returns (MigrateConfigResponse);
+  // Called after every start. The database is the source of truth.
+  rpc Reconcile(ReconcileRequest) returns (ReconcileResponse);
+}
+
+// A contract and the versions ("major.minor") a party speaks.
+message ContractVersion {
+  string name = 1; // "component", "container", "network"…
+  repeated string versions = 2; // "1.0", "1.1"
+}
+
+// One problem, addressed by JSON pointer into the validated document.
+message FieldError {
+  string path = 1; // "/token", "" for the whole document
+  string message = 2; // human sentence
+  string code = 3; // machine code: "required", "type", "pattern", "unreachable"…
+}
+
+// Shared result of every Validate call in every contract.
+message Diagnostics {
+  repeated FieldError errors = 1; // block the change
+  repeated FieldError warnings = 2; // shown, do not block
+  repeated string ignored = 3; // JSON pointers of fields the component will ignore
+}
+
+enum ConfigReload {
+  CONFIG_RELOAD_UNSPECIFIED = 0;
+  CONFIG_RELOAD_LIVE = 1; // Configure may be called on a running instance
+  CONFIG_RELOAD_RESTART = 2; // the host restarts the process to apply a new config
+}
+
+message GetInfoRequest {
+  // Contracts the host speaks, so the component may adapt. Informational.
+  repeated ContractVersion host_contracts = 1;
+}
+
+message GetInfoResponse {
+  string id = 1; // "c/fake"
+  string kind = 2; // "container"
+  string role = 3; // ingress only: "router" | "exposure"
+  string version = 4; // semver of the component
+  string display_name = 5;
+  string description = 6;
+  string icon = 7; // generic icon name for the UI
+  string docs_url = 8;
+  repeated ContractVersion contracts = 9; // must include "component" and the kind
+  bytes instance_schema = 10; // JSON Schema 2020-12 subset with x-ui/x-secret hints
+  bytes binding_schema = 11; // same; may be empty
+  uint32 config_version = 12; // current instance config version
+  ConfigReload config_reload = 13;
+  repeated string provides = 14; // capability tags matched against other manifests' requires
+}
+
+message ValidateConfigRequest {
+  bytes config = 1;
+  uint32 config_version = 2;
+  bool binding = 3; // validate a binding config instead of an instance config
+}
+
+message ValidateConfigResponse {
+  Diagnostics diagnostics = 1;
+}
+
+message ConfigureRequest {
+  bytes config = 1;
+  uint32 config_version = 2;
+  string instance_id = 3;
+}
+
+message ConfigureResponse {}
+
+message TestConfigRequest {
+  bytes config = 1;
+}
+
+message TestStep {
+  string name = 1;
+  bool ok = 2;
+  string message = 3;
+  int64 duration_ms = 4;
+}
+
+message TestConfigResponse {
+  bool ok = 1;
+  string message = 2;
+  repeated TestStep steps = 3;
+}
+
+message ResolveOptionsRequest {
+  string path = 1; // JSON pointer of the field carrying x-options
+  string rpc = 2; // the x-options.rpc name
+  bytes config = 3; // the form's current (unsaved) values
+  string query = 4; // typeahead text, may be empty
+}
+
+message Option {
+  string value = 1;
+  string label = 2;
+  string description = 3;
+  string group = 4;
+  bool disabled = 5;
+  string disabled_reason = 6;
+}
+
+message ResolveOptionsResponse {
+  repeated Option options = 1;
+}
+
+message MigrateConfigRequest {
+  bytes config = 1;
+  uint32 from_version = 2;
+}
+
+message MigrateConfigResponse {
+  bytes config = 1;
+  uint32 config_version = 2;
+  repeated string notes = 3; // shown to the admin
+}
+
+message ReconcileRequest {
+  bytes desired = 1; // kind-specific desired state as JSON; empty when the core has none yet
+}
+
+message ReconcileResponse {
+  repeated string actions = 1; // what the component changed, for the activity feed
+}

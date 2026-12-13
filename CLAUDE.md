@@ -1,0 +1,46 @@
+# Kild: rules for all development
+
+The plan is in `docs/` (start at `docs/README.md`; UI look is `docs/18-ui-design.md`). Tracking is the Linear project Kild (team OXU, milestones P0–P4b). These rules are the owner's and apply to every agent, subagent and delegate: pass them on in full.
+
+## Product feel
+- When you see a chance to build something nice, build it. Add as much quality of life as possible.
+- The UI feels made by Apple: playful but compact and professional; magical and addicting to use.
+- Every microinteraction is animated. Use spring/bouncy animations. No layout shift.
+- Context menus carry the primary and fastest actions on every surface. Everything is also reachable without them.
+- Dangerous actions require confirmation.
+- Easy to use AND very configurable: whenever you are about to hard-code a value (timeout, limit, colour, interval, size, default), make it a config entry in the config system instead.
+
+## Research before designing
+Before designing anything, look online for proven, studied methods for that thing (for a context menu: compact context-menu references, QoL improvements, research, the submenu "safe triangle" and why it works…). Cite what you used in the PR or commit message.
+
+## Skills to follow
+Local copies are in `.claude/skills/<name>/` (SKILL.md plus its reference files). Read the relevant ones before UI or React work. Sources:
+- https://www.skills.sh/emilkowalski/skills/emil-design-eng
+- https://www.skills.sh/emilkowalski/skills/animate
+- https://www.skills.sh/emilkowalski/skills/animation-performance
+- https://www.skills.sh/emilkowalski/skills/fix-layout-shift
+- https://www.skills.sh/mattpocock/skills/prototype
+- https://www.skills.sh/anthropics/skills/frontend-design
+- https://www.skills.sh/vercel-labs/agent-skills/vercel-react-best-practices
+
+## Loading indicators (from loading.dev)
+| Situation | Spinner |
+|---|---|
+| Building | https://loading.dev/spinners/classic |
+| Waiting on network (on a button, only once the request takes over 300 ms) | https://loading.dev/spinners/fill |
+| Fetching logs | https://loading.dev/spinners/scan |
+| Reconnecting to the socket | https://loading.dev/spinners/atom |
+| Booting a sandbox | https://loading.dev/spinners/trace |
+
+## Server
+- Stability first, then modularity, then performance.
+- One WebSocket endpoint carries all live data, encoded in a binary format (protobuf), with publish/subscribe so a client only receives the events it subscribed to.
+- Every feature is reachable through a documented API with auth tokens, so apps can use it too. Most live data is also available as HTTP streams.
+- Data fetching is optimised: few database queries per request, no N+1.
+
+## UI
+- Built for speed, ease of use, QoL and stability.
+
+## Process
+- Work in parallel with subagents where the work is independent. Avoid branches and worktrees unless needed.
+- Don't be afraid to ask the owner.

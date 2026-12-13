@@ -1,0 +1,181 @@
+package conformance
+
+import (
+	"context"
+	"net/netip"
+	"time"
+
+	"connectrpc.com/connect"
+
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
+)
+
+func networkClient(t *T) networkv1connect.NetworkServiceClient {
+	c := t.Conn()
+	return networkv1connect.NewNetworkServiceClient(c.HTTPClient, c.BaseURL)
+}
+
+func netSpec(name string) *networkv1.NetworkSpec {
+	id := randID()
+	return &networkv1.NetworkSpec{Id: "conf-" + name + "-" + id, ProjectId: "conf-project", EnvironmentId: "conf-env-" + id, Ipv4: true}
+}
+
+// netEnsure creates a network and removes it (and its attachments) after the scenario.
+func netEnsure(t *T, s *networkv1.NetworkSpec) *networkv1.Network {
+	c := networkClient(t)
+	res, err := c.EnsureNetwork(t.Context(), connect.NewRequest(&networkv1.EnsureNetworkRequest{Spec: s}))
+	t.Must(err, "EnsureNetwork")
+	t.Cleanup(func() {
+		if res, err := c.ListAttachments(t.Context(), connect.NewRequest(&networkv1.ListAttachmentsRequest{NetworkId: s.Id})); err == nil {
+			for _, a := range res.Msg.Attachments {
+				_, _ = c.Detach(t.Context(), connect.NewRequest(&networkv1.DetachRequest{AttachmentId: a.Id}))
+			}
+		}
+		_, _ = c.DeleteNetwork(t.Context(), connect.NewRequest(&networkv1.DeleteNetworkRequest{Id: s.Id}))
+	})
+	return res.Msg.Network
+}
+
+func netAttach(t *T, networkID, workloadID string) *networkv1.Attachment {
+	res, err := networkClient(t).Attach(t.Context(), connect.NewRequest(&networkv1.AttachRequest{NetworkId: networkID, WorkloadId: workloadID, Aliases: []string{workloadID}}))
+	t.Must(err, "Attach")
+	return res.Msg.Attachment
+}
+
+func netAttachments(t *T, networkID string) []*networkv1.Attachment {
+	res, err := networkClient(t).ListAttachments(t.Context(), connect.NewRequest(&networkv1.ListAttachmentsRequest{NetworkId: networkID}))
+	t.Must(err, "ListAttachments")
+	return res.Msg.Attachments
+}
+
+func init() {
+	Register("network",
+		Scenario{Name: "capabilities", Description: "capabilities name an address family and at least one attachment kind", Run: func(t *T) {
+			res, err := networkClient(t).GetCapabilities(t.Context(), connect.NewRequest(&networkv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			c := res.Msg.Capabilities
+			if c == nil || !c.Ipv4 && !c.Ipv6 || len(c.AttachmentKinds) == 0 {
+				t.Errorf("incomplete capabilities: %v", c)
+			}
+		}},
+		Scenario{Name: "validate", Description: "Validate accepts a good spec and rejects one without an id, by JSON pointer", Run: func(t *T) {
+			c := networkClient(t)
+			res, err := c.Validate(t.Context(), connect.NewRequest(&networkv1.ValidateRequest{Spec: netSpec("validate")}))
+			t.Must(err, "Validate")
+			for _, e := range res.Msg.Diagnostics.GetErrors() {
+				t.Errorf("valid spec rejected at %q: %s", e.Path, e.Message)
+			}
+			bad := netSpec("validate")
+			bad.Id = ""
+			res, err = c.Validate(t.Context(), connect.NewRequest(&networkv1.ValidateRequest{Spec: bad}))
+			t.Must(err, "Validate")
+			errs := res.Msg.Diagnostics.GetErrors()
+			if len(errs) == 0 || errs[0].Path != "/id" {
+				t.Errorf("a spec without an id should fail at /id, got %v", errs)
+			}
+		}},
+		Scenario{Name: "ensure-idempotent", Description: "EnsureNetwork twice returns the same addresses", Run: func(t *T) {
+			s := netSpec("ensure")
+			a := netEnsure(t, s)
+			b := netEnsure(t, s)
+			if a.Ipv4Cidr == "" || a.Ipv4Cidr != b.Ipv4Cidr || a.GatewayIpv4 != b.GatewayIpv4 {
+				t.Errorf("second EnsureNetwork changed the network: %v then %v", a, b)
+			}
+		}},
+		Scenario{Name: "attach-detach", Description: "attachments get distinct addresses inside the network, Attach is idempotent, a network with attachments is not deleted", Run: func(t *T) {
+			c := networkClient(t)
+			s := netSpec("attach")
+			nw := netEnsure(t, s)
+			cidr, err := netip.ParsePrefix(nw.Ipv4Cidr)
+			t.Must(err, "parse network cidr")
+			a := netAttach(t, s.Id, "wl-a")
+			b := netAttach(t, s.Id, "wl-b")
+			again := netAttach(t, s.Id, "wl-a")
+			for _, x := range []*networkv1.Attachment{a, b} {
+				ip, err := netip.ParseAddr(x.Ipv4)
+				if err != nil || !cidr.Contains(ip) {
+					t.Errorf("attachment %s got %q, outside %s", x.WorkloadId, x.Ipv4, cidr)
+				}
+			}
+			if a.Ipv4 == b.Ipv4 {
+				t.Errorf("two workloads share %s", a.Ipv4)
+			}
+			if again.Id != a.Id || again.Ipv4 != a.Ipv4 {
+				t.Errorf("second Attach changed the attachment: %v then %v", a, again)
+			}
+			if n := len(netAttachments(t, s.Id)); n != 2 {
+				t.Errorf("ListAttachments has %d entries, want 2", n)
+			}
+			_, err = c.DeleteNetwork(t.Context(), connect.NewRequest(&networkv1.DeleteNetworkRequest{Id: s.Id}))
+			if connect.CodeOf(err) != connect.CodeFailedPrecondition {
+				t.Errorf("deleting a network with attachments: got %v, want FailedPrecondition", err)
+			}
+			for _, x := range []*networkv1.Attachment{a, b} {
+				_, err := c.Detach(t.Context(), connect.NewRequest(&networkv1.DetachRequest{AttachmentId: x.Id}))
+				t.Must(err, "Detach")
+			}
+			_, err = c.DeleteNetwork(t.Context(), connect.NewRequest(&networkv1.DeleteNetworkRequest{Id: s.Id}))
+			t.Must(err, "DeleteNetwork")
+			res, err := c.ListNetworks(t.Context(), connect.NewRequest(&networkv1.ListNetworksRequest{}))
+			t.Must(err, "ListNetworks")
+			for _, x := range res.Msg.Networks {
+				if x.Spec.GetId() == s.Id {
+					t.Errorf("network still listed after DeleteNetwork")
+				}
+			}
+		}},
+		Scenario{Name: "watch-traffic", Description: "WatchTraffic samples every wire once, with a < b", Run: func(t *T) {
+			c := networkClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&networkv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetTrafficCounters() {
+				t.Skipf("no traffic counters")
+			}
+			s := netSpec("traffic")
+			netEnsure(t, s)
+			netAttach(t, s.Id, "wl-z")
+			netAttach(t, s.Id, "wl-y")
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			stream, err := c.WatchTraffic(ctx, connect.NewRequest(&networkv1.WatchTrafficRequest{NetworkId: s.Id, IntervalMs: 50}))
+			t.Must(err, "WatchTraffic")
+			defer func() { _ = stream.Close() }()
+			samples := 0
+			for samples < 2 && stream.Receive() {
+				samples++
+				w := stream.Msg().Wires
+				if len(w) != 1 || w[0].A != "wl-y" || w[0].B != "wl-z" {
+					t.Fatalf("want one wire wl-y→wl-z, got %v", w)
+				}
+			}
+			if samples < 2 {
+				t.Errorf("got %d samples, want a stream: %v", samples, stream.Err())
+			}
+		}},
+		Scenario{Name: "survive-restart", Description: "networks and addresses survive a component restart", Run: func(t *T) {
+			s := netSpec("restart")
+			nw := netEnsure(t, s)
+			a := netAttach(t, s.Id, "wl-r")
+			t.Restart()
+			res, err := networkClient(t).ListNetworks(t.Context(), connect.NewRequest(&networkv1.ListNetworksRequest{}))
+			t.Must(err, "ListNetworks")
+			found := false
+			for _, x := range res.Msg.Networks {
+				if x.Spec.GetId() == s.Id {
+					found = true
+					if x.Ipv4Cidr != nw.Ipv4Cidr {
+						t.Errorf("network moved from %s to %s across the restart", nw.Ipv4Cidr, x.Ipv4Cidr)
+					}
+				}
+			}
+			if !found {
+				t.Fatalf("network %s lost across the restart", s.Id)
+			}
+			att := netAttachments(t, s.Id)
+			if len(att) != 1 || att[0].Ipv4 != a.Ipv4 {
+				t.Errorf("attachment lost or renumbered across the restart: had %v, now %v", a, att)
+			}
+		}},
+	)
+}

@@ -1,0 +1,199 @@
+// ⌘K palette: every registered action, every resource in the environment,
+// every project/environment and every setting. No open/close animation: it is
+// opened many times a day (Emil Kowalski; Raycast does the same).
+import { useQueryClient } from "@tanstack/react-query";
+import { Command } from "cmdk";
+import { Box, FolderClosed, Search, SlidersHorizontal } from "lucide-react";
+import { useState } from "react";
+import { actionCtx, actionTitle, allActions, runAction, type Action } from "@/actions/registry";
+import { router } from "@/app/router";
+import { useAppContext } from "@/app/context";
+import { qk } from "@/api/queries";
+import type { EnvironmentView, Environment, Project } from "@/api/types";
+import { allDefs, getSetting } from "@/settings/store";
+import { Kbd } from "@/ui/kbd";
+import { setOverlay, useOverlay } from "./overlays";
+import { ResourceIcon } from "@/panel/ResourceIcon";
+
+const RECENT_KEY = "kild.palette.recent";
+
+function recent(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+
+function pushRecent(id: string) {
+  const next = [id, ...recent().filter((r) => r !== id)].slice(0, 20);
+  localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+}
+
+const itemCls =
+  "group flex h-9 cursor-default select-none items-center gap-2.5 rounded-md px-2.5 text-[13px] text-fg-muted data-[selected=true]:bg-surface-3 data-[selected=true]:text-fg data-[disabled=true]:opacity-45";
+
+function ActionRow({ a, onRun }: { a: Action; onRun(): void }) {
+  const c = actionCtx();
+  const reason = a.disabled?.(c) || "";
+  const Icon = a.icon;
+  return (
+    <Command.Item
+      value={`${a.id} ${actionTitle(a, c)}`}
+      keywords={a.keywords}
+      disabled={!!reason}
+      onSelect={() => {
+        pushRecent(a.id);
+        onRun();
+        void runAction(a.id);
+      }}
+      className={itemCls}
+    >
+      <span className="grid size-5 place-items-center text-fg-subtle group-data-[selected=true]:text-fg">
+        {Icon ? <Icon size={15} aria-hidden /> : null}
+      </span>
+      <span className="min-w-0 flex-1 truncate">{actionTitle(a, c)}</span>
+      {reason ? <span className="truncate text-2xs text-fg-subtle">{reason}</span> : null}
+      {a.shortcut ? <Kbd keys={a.shortcut} /> : null}
+    </Command.Item>
+  );
+}
+
+export function CommandPalette() {
+  // Mounting on open resets the query; no animation (opened many times a day).
+  return useOverlay() === "palette" ? <Palette /> : null;
+}
+
+function Palette() {
+  const [query, setQuery] = useState("");
+  const ctx = useAppContext();
+  const qc = useQueryClient();
+  const close = () => setOverlay(null);
+
+  const c = actionCtx();
+  const actions = allActions().filter((a) => !a.when || a.when(c));
+  const byGroup = new Map<string, Action[]>();
+  for (const a of actions) byGroup.set(a.group, [...(byGroup.get(a.group) ?? []), a]);
+  const recentActions = recent()
+    .map((id) => actions.find((a) => a.id === id))
+    .filter((a): a is Action => !!a)
+    .slice(0, getSetting("ui.palette.recent"));
+
+  const view = ctx.envId ? qc.getQueryData<EnvironmentView>(qk.env(ctx.envId)) : undefined;
+  const projects = qc.getQueryData<{ projects: Project[]; environments: Environment[] }>(qk.projects);
+
+  const go = (fn: () => void) => () => {
+    close();
+    fn();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50" role="presentation">
+      <button type="button" tabIndex={-1} aria-label="Close command palette" className="absolute inset-0 cursor-default bg-black/40 backdrop-blur-[2px]" onClick={close} />
+      <Command
+        label="Command palette"
+        loop
+        className="absolute left-1/2 top-[14vh] w-[640px] max-w-[calc(100vw-32px)] -translate-x-1/2 overflow-hidden rounded-xl bg-overlay shadow-float backdrop-blur-xl"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            close();
+          }
+        }}
+      >
+        <div className="flex h-12 items-center gap-2.5 border-b border-line px-4">
+          <Search size={16} className="text-fg-subtle" aria-hidden />
+          <Command.Input
+            autoFocus
+            value={query}
+            onValueChange={setQuery}
+            placeholder="Type a command, a service, a setting…"
+            className="h-full flex-1 bg-transparent text-[14px] text-fg outline-none placeholder:text-fg-subtle"
+          />
+          <Kbd keys={["escape"]} />
+        </div>
+        <Command.List className="max-h-[min(440px,60vh)] overflow-y-auto overscroll-contain p-1.5 [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-2xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-fg-subtle">
+          <Command.Empty className="px-3 py-8 text-center text-fg-subtle">No match. Try a service name, an action or a setting.</Command.Empty>
+          {!query && recentActions.length > 0 && (
+            <Command.Group heading="Recent">
+              {recentActions.map((a) => (
+                <ActionRow key={`r-${a.id}`} a={a} onRun={close} />
+              ))}
+            </Command.Group>
+          )}
+          {view && view.resources.length > 0 && (
+            <Command.Group heading="Resources">
+              {view.resources.map((r) => (
+                <Command.Item
+                  key={r.id}
+                  value={`open ${r.name} ${r.id}`}
+                  onSelect={go(() =>
+                    void router.navigate({
+                      to: "/p/$projectId/e/$envId",
+                      params: { projectId: ctx.projectId!, envId: ctx.envId! },
+                      search: (s) => ({ ...s, sel: r.id }),
+                    }),
+                  )}
+                  className={itemCls}
+                >
+                  <span className="grid size-5 place-items-center">
+                    <ResourceIcon icon={r.icon} name={r.name} size={15} />
+                  </span>
+                  <span className="flex-1 truncate">{r.name}</span>
+                  <span className="font-mono text-2xs text-fg-subtle">{r.kind}</span>
+                </Command.Item>
+              ))}
+            </Command.Group>
+          )}
+          {[...byGroup].map(([group, list]) => (
+            <Command.Group key={group} heading={group}>
+              {list.map((a) => (
+                <ActionRow key={a.id} a={a} onRun={close} />
+              ))}
+            </Command.Group>
+          ))}
+          {projects && (
+            <Command.Group heading="Projects">
+              {projects.environments.map((e) => {
+                const p = projects.projects.find((x) => x.id === e.projectId);
+                return (
+                  <Command.Item
+                    key={e.id}
+                    value={`switch ${p?.name} ${e.name}`}
+                    onSelect={go(() => void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: e.projectId, envId: e.id } }))}
+                    className={itemCls}
+                  >
+                    <FolderClosed size={15} className="text-fg-subtle" aria-hidden />
+                    <span className="flex-1 truncate">
+                      {p?.name} <span className="text-fg-subtle">/</span> {e.name}
+                    </span>
+                  </Command.Item>
+                );
+              })}
+            </Command.Group>
+          )}
+          {query.length > 1 && (
+            <Command.Group heading="Settings">
+              {allDefs().map((d) => (
+                <Command.Item
+                  key={d.key}
+                  value={`setting ${d.title} ${d.key} ${d.description ?? ""}`}
+                  onSelect={go(() => void router.navigate({ to: "/settings", search: { q: d.key } }))}
+                  className={itemCls}
+                >
+                  <SlidersHorizontal size={15} className="text-fg-subtle" aria-hidden />
+                  <span className="flex-1 truncate">{d.title}</span>
+                  <span className="truncate font-mono text-2xs text-fg-subtle">{d.key}</span>
+                </Command.Item>
+              ))}
+            </Command.Group>
+          )}
+          <Command.Item value="components admin" onSelect={go(() => void router.navigate({ to: "/components" }))} className={itemCls}>
+            <Box size={15} className="text-fg-subtle" aria-hidden />
+            <span className="flex-1">Components</span>
+          </Command.Item>
+        </Command.List>
+      </Command>
+    </div>
+  );
+}

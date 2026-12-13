@@ -1,0 +1,211 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/lu2000luk/kild/core/component"
+	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/test/conformance"
+
+	// Built-in fakes: registered with sdk.Register, so `kild conformance c/fake`
+	// and dev mode (same package) can run them in-process.
+	_ "github.com/lu2000luk/kild/plugins/buildcache/fake"
+	_ "github.com/lu2000luk/kild/plugins/builder/fake"
+	_ "github.com/lu2000luk/kild/plugins/container/fake"
+	_ "github.com/lu2000luk/kild/plugins/ingress/fake"
+	_ "github.com/lu2000luk/kild/plugins/network/fake"
+	_ "github.com/lu2000luk/kild/plugins/source/fake"
+	_ "github.com/lu2000luk/kild/plugins/telemetry/fake"
+)
+
+func init() {
+	var (
+		kind, cfgArg, filter string
+		asJSON, list         bool
+	)
+	cmd := &cobra.Command{
+		Use:   "conformance [--kind <kind>] <component>",
+		Short: "Run a component's conformance suite",
+		Long: `Runs the golden scenarios for a component kind against a component.
+
+<component> is a path to a component binary (run in process mode, through the
+real handshake) or the id of a built-in component such as c/fake (run in-process).
+--kind defaults to the component's own kind.
+
+Examples:
+  kild conformance c/fake
+  kild conformance --kind container ./bin/c-mybackend
+  kild conformance --config '{"pullSeconds":0.1}' --run 'restart' c/fake
+  kild conformance --list`,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if list {
+				return nil
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			out := cmd.OutOrStdout()
+			if list {
+				return listSuites(out, kind)
+			}
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
+			defer stop()
+
+			def, err := resolveComponent(ctx, args[0])
+			if err != nil {
+				return err
+			}
+			cfg, err := readConfig(cfgArg)
+			if err != nil {
+				return err
+			}
+			p := newPrinter(out, asJSON)
+			start := time.Now()
+			results, err := conformance.Run(ctx, conformance.Options{Kind: kind, Definition: def, Config: cfg, Filter: filter, Report: p.result})
+			if err != nil {
+				return err
+			}
+			passed, failed, skipped := conformance.Summary(results)
+			if asJSON {
+				enc := json.NewEncoder(out)
+				enc.SetIndent("", "  ")
+				_ = enc.Encode(map[string]any{"component": def.ID, "results": results, "passed": passed, "failed": failed, "skipped": skipped})
+			} else {
+				// The exit status carries the result; the summary line is cosmetic.
+				_, _ = fmt.Fprintf(out, "\n%s  %d passed, %d failed, %d skipped in %s\n",
+					p.paint(failed == 0, "PASS", "FAIL"), passed, failed, skipped, time.Since(start).Round(time.Millisecond))
+			}
+			if failed > 0 {
+				cmd.SilenceErrors = true
+				return conformance.ErrFailed
+			}
+			return nil
+		},
+	}
+	cmd.Flags().StringVar(&kind, "kind", "", "contract to test (default: the component's kind)")
+	cmd.Flags().StringVar(&cfgArg, "config", "", "instance config merged over the schema defaults: inline JSON or @file.json")
+	cmd.Flags().StringVar(&filter, "run", "", "only scenarios whose kind/name matches this regexp")
+	cmd.Flags().BoolVar(&asJSON, "json", false, "print results as JSON")
+	cmd.Flags().BoolVar(&list, "list", false, "list kinds, scenarios and built-in components")
+	root.AddCommand(cmd)
+}
+
+// resolveComponent turns the argument into a Definition: a file path runs in
+// process mode, a built-in id in-process.
+func resolveComponent(ctx context.Context, arg string) (component.Definition, error) {
+	if st, err := os.Stat(arg); err == nil && !st.IsDir() {
+		abs, _ := filepath.Abs(arg)
+		def := component.Definition{Mode: component.ModeProcess, Binary: abs}
+		info, err := conformance.Discover(ctx, def, nil)
+		if err != nil {
+			return def, fmt.Errorf("%s did not start as a Kild component: %w", arg, err)
+		}
+		def.ID = info.ID
+		return def, nil
+	}
+	if f, ok := sdk.Builtin(arg); ok {
+		return component.Definition{ID: arg, Mode: component.ModeInProc, Factory: f}, nil
+	}
+	return component.Definition{}, fmt.Errorf("%q is neither a file nor a built-in component (built-ins: %s)", arg, strings.Join(sdk.Builtins(), ", "))
+}
+
+func readConfig(arg string) (json.RawMessage, error) {
+	if arg == "" {
+		return nil, nil
+	}
+	data := []byte(arg)
+	if strings.HasPrefix(arg, "@") {
+		var err error
+		if data, err = os.ReadFile(arg[1:]); err != nil {
+			return nil, err
+		}
+	}
+	if !json.Valid(data) {
+		return nil, fmt.Errorf("--config is not valid JSON")
+	}
+	return data, nil
+}
+
+func listSuites(out io.Writer, only string) error {
+	var b strings.Builder
+	kinds := conformance.Kinds()
+	if only != "" {
+		kinds = []string{only}
+	}
+	for _, k := range append([]string{"component"}, kinds...) {
+		fmt.Fprintf(&b, "%s\n", k)
+		for _, s := range conformance.Scenarios(k) {
+			if k != "component" && isComponentScenario(s.Name) {
+				continue
+			}
+			fmt.Fprintf(&b, "  %-20s %s\n", s.Name, s.Description)
+		}
+		if k == "component" {
+			b.WriteString("  (run for every kind)\n")
+		}
+	}
+	fmt.Fprintf(&b, "\nbuilt-in components: %s\n", strings.Join(sdk.Builtins(), ", "))
+	_, err := io.WriteString(out, b.String())
+	return err
+}
+
+func isComponentScenario(name string) bool {
+	for _, s := range conformance.Scenarios("component") {
+		if s.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+type printer struct {
+	out   io.Writer
+	json  bool
+	color bool
+}
+
+func newPrinter(out io.Writer, asJSON bool) *printer {
+	color := false
+	if f, ok := out.(*os.File); ok && os.Getenv("NO_COLOR") == "" {
+		if st, err := f.Stat(); err == nil && st.Mode()&os.ModeCharDevice != 0 {
+			color = true
+		}
+	}
+	return &printer{out: out, json: asJSON, color: color}
+}
+
+func (p *printer) paint(ok bool, yes, no string) string {
+	s, code := no, "31"
+	if ok {
+		s, code = yes, "32"
+	}
+	if !p.color {
+		return s
+	}
+	return "\x1b[" + code + "m" + s + "\x1b[0m"
+}
+
+func (p *printer) result(r conformance.Result) {
+	if p.json {
+		return
+	}
+	mark := p.paint(r.Passed, "✓", "✗")
+	if r.Skipped {
+		mark = "○"
+	}
+	// Progress output: a failed terminal write must not abort the run.
+	_, _ = fmt.Fprintf(p.out, "%s %-10s %-20s %6s\n", mark, r.Kind, r.Scenario, r.Duration.Round(time.Millisecond))
+	for _, m := range r.Messages {
+		_, _ = fmt.Fprintf(p.out, "      %s\n", m)
+	}
+}

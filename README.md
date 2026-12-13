@@ -2,4 +2,54 @@
 
 # Kild
 
-Created in [T3 Code](https://t3.codes).
+Kild is a modular, self-hosted deployment platform in the style of Railway. Every subsystem (runtime, network, ingress, builds, storage, telemetry) is a swappable component behind a published contract, and several components of the same kind can run at once. It ships as one static Go binary with the web UI embedded, and runs on Linux.
+
+Status: Phase 0 (foundations). The plan is in [docs/](docs/README.md).
+
+## Quickstart (development)
+
+You need [mise](https://mise.jdx.dev) and Git. On Windows, Git for Windows provides the `sh` that `just` uses.
+
+```sh
+mise install    # Go, Node, Bun, buf, just, golangci-lint, GoReleaser, codegen plugins (versions in mise.toml)
+just setup      # web dependencies
+just dev        # server with fake components + the Vite dev server; Ctrl+C stops both
+```
+
+`just` on its own lists every recipe. The ones you will use most:
+
+| Recipe | What it does |
+|---|---|
+| `just dev` | Run `kild dev` and the web dev server together |
+| `just gen` | Regenerate Go and TypeScript code from `proto/` and the web generators |
+| `just test` | Go and web tests (`just test -run TestX ./core/...` passes Go flags through) |
+| `just lint` / `just fmt` | Lint or format Go, protobuf and web |
+| `just build` | Build `bin/kild` with the web bundle; `just build-linux arm64` cross-compiles |
+| `just check` | Everything CI runs: lint, test, build, generated-code drift |
+| `just release-snapshot` | Every release artifact into `dist/`, nothing published |
+
+Linux-only parts (real containers, networking, microVMs) run in WSL2 or on a Linux box; see [docs/14-dev-release.md](docs/14-dev-release.md).
+
+## Repository layout
+
+| Path | What lives there |
+|---|---|
+| `cmd/kild/` | The single binary; each role (`server`, `agent`, `dev`, CLI) is a subcommand |
+| `core/` | Server internals: config, domain, store, events, jobs, auth, API, live hub |
+| `proto/kild/<kind>/v1/` | Protobuf contracts: live protocol and one package per component kind |
+| `gen/` | Go code generated from `proto/` (do not edit; `just gen`) |
+| `web/` | The UI: React, Vite, Bun. `web/src/gen/` is generated |
+| `plugins/<kind>/<name>/` | First-party components, starting with fakes for every kind |
+| `sdk/` | Component SDKs (Go first) |
+| `test/` | Conformance kit and end-to-end tests |
+| `scripts/` | Helpers behind the `just` recipes |
+| `docs/` | The plan: decisions, architecture, roadmap |
+
+## Documentation
+
+- [Plan overview](docs/README.md)
+- [Tech stack and toolchain](docs/02-tech-stack.md)
+- [Architecture](docs/03-architecture.md)
+- [Development, testing and release](docs/14-dev-release.md)
+- [Roadmap](docs/15-roadmap.md)
+- [UI design](docs/18-ui-design.md)

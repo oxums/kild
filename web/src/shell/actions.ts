@@ -1,0 +1,235 @@
+// Global actions: navigation, the shell's own overlays and undo / redo.
+import { Box, ChartSpline, Command, Grip, KeyRound, Keyboard, Link2, LogOut, Pencil, Plus, Smile, Redo2, RefreshCw, Settings, ArrowLeftRight, Trash2, Undo2 } from "lucide-react";
+import { registerActions, type ActionCtx } from "@/actions/registry";
+import { api } from "@/api/api";
+import { qk } from "@/api/queries";
+import type { Environment, Icon, Project, Session } from "@/api/types";
+import { queryClient } from "@/app/queryClient";
+import { router } from "@/app/router";
+import { bindingOf } from "@/lib/binding";
+import { signal } from "@/panel/panel-store";
+import { canRedo, canUndo, peekRedo, peekUndo, redo, undo } from "@/lib/undo";
+import { openRecoveryKey, rotateMasterKey } from "@/settings/security";
+import { getSetting } from "@/settings/store";
+import { confirm } from "@/ui/confirm";
+import { toast } from "@/ui/toast";
+import { isMac, typingNow } from "./hotkeys";
+import { setOverlay, toggleOverlay } from "./overlays";
+
+const needEnv = (c: ActionCtx) => (c.projectId && c.envId ? false : "Open a project first");
+
+function cycleEnv(c: ActionCtx, dir: 1 | -1) {
+  const data = queryClient.getQueryData<{ projects: Project[]; environments: Environment[] }>(qk.projects);
+  const envs = data?.environments.filter((e) => e.projectId === c.projectId) ?? [];
+  const i = envs.findIndex((e) => e.id === c.envId);
+  const next = envs[(i + dir + envs.length) % envs.length];
+  if (next && next.id !== c.envId)
+    void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: next.projectId, envId: next.id } });
+}
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+type ProjectList = { projects: Project[]; environments: Environment[] };
+const projectOf = (id?: string) => queryClient.getQueryData<ProjectList>(qk.projects)?.projects.find((p) => p.id === id);
+const ownerReason = () => (queryClient.getQueryData<Session | null>(qk.session)?.user.role === "owner" ? false : "Only the instance owner can do this");
+
+/**
+ * Deletes a project after a typed-name confirmation (GitHub's "type the repository
+ * name" pattern). Its data key goes too (crypto-shred), so the copy says that
+ * secrets in backups can never be read again.
+ */
+async function deleteProject(id: string) {
+  const data = queryClient.getQueryData<ProjectList>(qk.projects);
+  const project = data?.projects.find((p) => p.id === id);
+  if (!project) return;
+  const envs = data!.environments.filter((e) => e.projectId === id);
+  const ok = await confirm({
+    title: `Delete “${project.name}”?`,
+    body: `This deletes ${envs.length === 1 ? "its environment" : `its ${envs.length} environments`} with every service, volume, variable and deployment in them, and the project's data key. Without that key its stored secrets can never be decrypted again, not even from backups. This can't be undone.`,
+    confirmLabel: "Delete project",
+    danger: true,
+    typeToConfirm: project.name,
+  });
+  if (!ok) return;
+  try {
+    await api.deleteProject(id, project.name);
+  } catch (err) {
+    toast({ title: `Couldn't delete “${project.name}”`, description: errText(err), tone: "danger" });
+    return;
+  }
+  queryClient.setQueryData<ProjectList>(qk.projects, (d) => d && { projects: d.projects.filter((p) => p.id !== id), environments: d.environments.filter((e) => e.projectId !== id) });
+  // Leave the deleted project before its queries go, so nothing refetches a 404.
+  if (router.state.location.pathname.startsWith(`/p/${id}/`)) await router.navigate({ to: "/" });
+  for (const e of envs) queryClient.removeQueries({ queryKey: qk.env(e.id) });
+  void queryClient.invalidateQueries({ queryKey: qk.projects });
+  toast({ title: `Deleted “${project.name}”`, description: "Its data key is gone with it.", tone: "success" });
+}
+
+/** Renames or restyles a project; the list updates at once and rolls back if the server refuses. */
+export async function patchProject(id: string, patch: { name?: string; icon?: Icon }): Promise<boolean> {
+  const before = queryClient.getQueryData<ProjectList>(qk.projects);
+  const set = (p: Partial<Project>) => queryClient.setQueryData<ProjectList>(qk.projects, (d) => d && { ...d, projects: d.projects.map((x) => (x.id === id ? { ...x, ...p } : x)) });
+  set(patch);
+  try {
+    set(await api.updateProject(id, patch));
+    return true;
+  } catch (err) {
+    if (before) queryClient.setQueryData(qk.projects, before);
+    toast({ title: patch.name ? "Couldn't rename the project" : "Couldn't change the icon", description: errText(err), tone: "danger" });
+    return false;
+  }
+}
+
+/** Runs undo or redo and says what happened in one small toast, updated in place on repeat presses. */
+async function step(kind: "undo" | "redo") {
+  const label = (kind === "undo" ? peekUndo() : peekRedo())?.label ?? "";
+  try {
+    const e = await (kind === "undo" ? undo() : redo());
+    if (!e) return;
+    const again = kind === "undo" ? e.redo && { label: "Redo", onClick: () => void step("redo") } : { label: "Undo", onClick: () => void step("undo") };
+    toast({ id: "undo-feedback", title: `${kind === "undo" ? "Undid" : "Redid"} “${e.label}”`, action: again || undefined, duration: getSetting("ui.undo.toast_duration") });
+  } catch (err) {
+    toast({ id: "undo-feedback", tone: "danger", title: `Couldn't ${kind} “${label}”`, description: errText(err) });
+  }
+}
+
+// ⌘Z inside a text field is the field's own undo: the disabled reason makes hotkeys let the key through.
+const undoReason = () => (typingNow() ? "Editing text" : canUndo() ? false : "Nothing to undo");
+const redoReason = () => (typingNow() ? "Editing text" : canRedo() ? false : "Nothing to redo");
+const redoTitle = () => (peekRedo() ? `Redo “${peekRedo()!.label}”` : "Redo");
+
+registerActions([
+  {
+    id: "edit.undo",
+    title: () => (peekUndo() ? `Undo “${peekUndo()!.label}”` : "Undo"),
+    group: "Edit",
+    icon: Undo2,
+    get shortcut() {
+      return bindingOf("ui.shortcuts.undo");
+    },
+    disabled: undoReason,
+    run: () => step("undo"),
+  },
+  {
+    id: "edit.redo",
+    title: redoTitle,
+    group: "Edit",
+    icon: Redo2,
+    get shortcut() {
+      return bindingOf("ui.shortcuts.redo");
+    },
+    disabled: redoReason,
+    run: () => step("redo"),
+  },
+  {
+    // Ctrl+Y, the classic Windows redo; listed in the shortcut sheet, hidden from the palette.
+    id: "edit.redo.alt",
+    title: redoTitle,
+    group: "Edit",
+    icon: Redo2,
+    get shortcut() {
+      return isMac ? undefined : bindingOf("ui.shortcuts.redo_alt");
+    },
+    when: () => false,
+    disabled: redoReason,
+    run: () => step("redo"),
+  },
+  { id: "view.palette", title: "Command palette", group: "View", icon: Command, shortcut: ["mod", "k"], run: () => toggleOverlay("palette") },
+  { id: "view.shortcuts", title: "Keyboard shortcuts", group: "View", icon: Keyboard, shortcut: ["?"], run: () => toggleOverlay("shortcuts") },
+  {
+    id: "nav.canvas",
+    title: "Go to canvas",
+    group: "Navigate",
+    icon: Grip,
+    shortcut: ["g", "c"],
+    disabled: needEnv,
+    run: (c) => void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: c.projectId!, envId: c.envId! } }),
+  },
+  {
+    id: "nav.metrics",
+    title: "Go to metrics",
+    group: "Navigate",
+    icon: ChartSpline,
+    shortcut: ["g", "m"],
+    disabled: needEnv,
+    run: (c) => void router.navigate({ to: "/p/$projectId/e/$envId/metrics", params: { projectId: c.projectId!, envId: c.envId! } }),
+  },
+  { id: "nav.settings", title: "Open settings", group: "Navigate", icon: Settings, shortcut: ["mod", ","], run: () => void router.navigate({ to: "/settings" }) },
+  { id: "nav.settings.g", title: "Go to settings", group: "Navigate", icon: Settings, shortcut: ["g", "s"], when: () => false, run: () => void router.navigate({ to: "/settings" }) },
+  { id: "nav.components", title: "Go to components", group: "Navigate", icon: Box, shortcut: ["g", "o"], run: () => void router.navigate({ to: "/components" }) },
+  { id: "nav.sandboxes", title: "Go to sandboxes", group: "Navigate", disabled: () => "Arrives in P3", run: () => {} },
+  { id: "project.new", title: "New project", group: "Project", icon: Plus, keywords: ["create"], run: () => void router.navigate({ to: "/new" }) },
+  {
+    id: "project.rename",
+    title: "Rename project…",
+    group: "Project",
+    icon: Pencil,
+    keywords: ["name"],
+    disabled: (c) => (projectOf(c.projectId) ? false : "Open a project first"),
+    run: () => signal("project.rename"),
+  },
+  {
+    id: "project.icon",
+    title: "Edit project icon…",
+    group: "Project",
+    icon: Smile,
+    keywords: ["emoji", "logo", "colour", "color"],
+    disabled: (c) => (projectOf(c.projectId) ? false : "Open a project first"),
+    run: () => signal("project.icon"),
+  },
+  {
+    id: "project.delete",
+    title: (c) => (projectOf(c.projectId) ? `Delete project “${projectOf(c.projectId)!.name}”…` : "Delete project…"),
+    group: "Project",
+    icon: Trash2,
+    danger: true,
+    keywords: ["remove", "destroy"],
+    disabled: (c) => (projectOf(c.projectId) ? false : "Open a project first"),
+    run: (c) => deleteProject(c.projectId!),
+  },
+  {
+    id: "security.recoveryKey",
+    title: "Download recovery key again…",
+    group: "Security",
+    icon: KeyRound,
+    keywords: ["master key", "backup", "secrets", "encryption"],
+    disabled: ownerReason,
+    run: () => openRecoveryKey(),
+  },
+  {
+    id: "security.rotateMasterKey",
+    title: "Rotate master key…",
+    group: "Security",
+    icon: RefreshCw,
+    danger: true,
+    keywords: ["recovery key", "secrets", "encryption", "rekey"],
+    disabled: ownerReason,
+    run: () => rotateMasterKey(),
+  },
+  { id: "env.next", title: "Next environment", group: "Project", icon: ArrowLeftRight, shortcut: ["alt", "]"], disabled: needEnv, run: (c) => cycleEnv(c, 1) },
+  { id: "env.prev", title: "Previous environment", group: "Project", icon: ArrowLeftRight, shortcut: ["alt", "["], disabled: needEnv, run: (c) => cycleEnv(c, -1) },
+  {
+    id: "view.copyLink",
+    title: "Copy link to this view",
+    group: "View",
+    icon: Link2,
+    shortcut: ["mod", "shift", "c"],
+    run: async () => {
+      await navigator.clipboard.writeText(location.href);
+      toast({ title: "Link copied", description: "It opens this exact view, selection and zoom included.", tone: "success" });
+    },
+  },
+  {
+    id: "session.signOut",
+    title: "Sign out",
+    group: "Account",
+    icon: LogOut,
+    run: async () => {
+      if (!(await confirm({ title: "Sign out?", body: "Staged changes stay saved on the server.", confirmLabel: "Sign out" }))) return;
+      setOverlay(null);
+      await api.signOut();
+      queryClient.clear();
+      void router.navigate({ to: "/signin" });
+    },
+  },
+]);

@@ -1,0 +1,171 @@
+// UNSTABLE: may change without notice until Phase 1 freezes it.
+//
+// kild.telemetry.v1 (docs/09-observability.md): the UI only ever calls these.
+// Queries use the Kild filter syntax, translated by each component:
+//   service=api level=error @user_id=42 "connection refused"
+syntax = "proto3";
+
+package kild.telemetry.v1;
+
+import "kild/component/v1/component.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/telemetry/v1;telemetryv1";
+
+service TelemetryService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  // Validates a filter query, with errors addressed by character offset ("/12").
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  rpc Ingest(IngestRequest) returns (IngestResponse);
+  rpc QueryMetrics(QueryMetricsRequest) returns (QueryMetricsResponse);
+  rpc SearchLogs(SearchLogsRequest) returns (SearchLogsResponse);
+  rpc TailLogs(TailLogsRequest) returns (stream TailLogsResponse);
+  rpc GetTrace(GetTraceRequest) returns (GetTraceResponse);
+  rpc SearchTraces(SearchTracesRequest) returns (SearchTracesResponse);
+  rpc Usage(UsageRequest) returns (UsageResponse);
+}
+
+message Capabilities {
+  bool logs = 1;
+  bool metrics = 2;
+  bool traces = 3;
+  bool otlp = 4; // Ingest accepts raw OTLP
+  int64 max_retention_ms = 5;
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message ValidateRequest {
+  string query = 1;
+}
+
+message ValidateResponse {
+  kild.component.v1.Diagnostics diagnostics = 1;
+}
+
+message LogRecord {
+  int64 time_ms = 1;
+  string level = 2; // "debug" | "info" | "warn" | "error"
+  string body = 3;
+  map<string, string> labels = 4; // project, environment, service, replica, deployment
+  map<string, string> attributes = 5; // queried with @name
+  string trace_id = 6;
+}
+
+message MetricPoint {
+  string name = 1;
+  map<string, string> labels = 2;
+  int64 time_ms = 3;
+  double value = 4;
+}
+
+message IngestRequest {
+  repeated LogRecord logs = 1;
+  repeated MetricPoint metrics = 2;
+  bytes otlp = 3; // raw OTLP protobuf (ExportLogsServiceRequest…) when capabilities.otlp
+}
+
+message IngestResponse {
+  uint64 accepted = 1;
+  uint64 rejected = 2;
+}
+
+message QueryMetricsRequest {
+  string query = 1; // metric name plus label filters: "cpu service=api"
+  int64 start_ms = 2;
+  int64 end_ms = 3;
+  int64 step_ms = 4;
+}
+
+message Point {
+  int64 time_ms = 1;
+  double value = 2;
+}
+
+message Series {
+  string name = 1;
+  map<string, string> labels = 2;
+  repeated Point points = 3;
+}
+
+message QueryMetricsResponse {
+  repeated Series series = 1;
+}
+
+message SearchLogsRequest {
+  string query = 1;
+  int64 start_ms = 2;
+  int64 end_ms = 3; // 0: now
+  uint32 limit = 4;
+  string cursor = 5;
+  bool ascending = 6; // default newest first
+}
+
+message SearchLogsResponse {
+  repeated LogRecord records = 1;
+  string next_cursor = 2; // empty: no more
+}
+
+message TailLogsRequest {
+  string query = 1;
+  uint32 backfill = 2; // recent matching records sent first
+}
+
+message TailLogsResponse {
+  repeated LogRecord records = 1;
+}
+
+message Span {
+  string trace_id = 1;
+  string span_id = 2;
+  string parent_span_id = 3;
+  string name = 4;
+  string service = 5;
+  int64 start_ms = 6;
+  int64 duration_us = 7;
+  bool error = 8;
+  map<string, string> attributes = 9;
+}
+
+message GetTraceRequest {
+  string trace_id = 1;
+}
+
+message GetTraceResponse {
+  repeated Span spans = 1;
+}
+
+message SearchTracesRequest {
+  string service = 1;
+  int64 min_duration_us = 2;
+  bool errors_only = 3;
+  int64 start_ms = 4;
+  int64 end_ms = 5;
+  uint32 limit = 6;
+}
+
+message TraceSummary {
+  string trace_id = 1;
+  string root_name = 2;
+  string service = 3;
+  int64 start_ms = 4;
+  int64 duration_us = 5;
+  uint32 spans = 6;
+  bool error = 7;
+}
+
+message SearchTracesResponse {
+  repeated TraceSummary traces = 1;
+}
+
+message UsageRequest {}
+
+message UsageResponse {
+  uint64 bytes_used = 1;
+  int64 oldest_record_ms = 2;
+  int64 retention_ms = 3;
+  uint64 records = 4;
+}

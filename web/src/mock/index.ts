@@ -1,0 +1,65 @@
+// The in-browser backend: `?mock=1` or an unreachable server in dev.
+// Dev hooks on window.__kildMock: drop(), resync(), goodbye(reason), crash(id?),
+// reset(), server.
+import type { KildApi } from "@/api/api";
+import type { LiveSocket } from "@/live/socket";
+import { getSetting } from "@/settings/store";
+import { createMockApi } from "./api";
+import { MockServer, STORAGE_KEY } from "./server";
+import { MockSocket } from "./socket";
+
+export interface MockHooks {
+  server: MockServer;
+  /** Drop every live connection (the client reconnects). */
+  drop(): void;
+  /** Forget the event log and drop: the client's resume turns into a Resync. */
+  resync(): void;
+  /** Send Goodbye; "auth_expired" signs the socket out. */
+  goodbye(reason?: string, retryAfterMs?: number): void;
+  /** Crash a component (a random serving one without id). */
+  crash(id?: string): void;
+  /** Back to the seed data (reloads the page). */
+  reset(): void;
+}
+
+declare global {
+  interface Window {
+    __kildMock?: MockHooks;
+  }
+}
+
+let running: { api: KildApi; socketFactory: () => LiveSocket; server: MockServer } | null = null;
+
+export function startMock(): { api: KildApi; socketFactory: () => LiveSocket } {
+  if (running) return running;
+  const server = new MockServer();
+  const api = createMockApi(server, {
+    latency: () => [getSetting("ui.mock.latency_min"), getSetting("ui.mock.latency_max")],
+    failureRate: () => getSetting("ui.mock.api_failure_rate"),
+  });
+  server.start();
+  running = { api, socketFactory: () => new MockSocket(server), server };
+  if (typeof window !== "undefined") {
+    // oxlint-disable-next-line no-underscore-dangle -- the documented dev hook name
+    window.__kildMock = {
+      server,
+      drop: () => server.dropAll(),
+      resync: () => server.resync(),
+      goodbye: (reason = "shutdown", retryAfterMs = 1000) => server.goodbye(reason, retryAfterMs),
+      crash: (id) => server.crash(id),
+      reset: () => {
+        server.dispose();
+        sessionStorage.removeItem(STORAGE_KEY);
+        location.reload();
+      },
+    };
+    window.addEventListener("pagehide", () => server.persistNow());
+  }
+  return running;
+}
+
+/** For tests: stop timers and forget the instance. */
+export function stopMock(): void {
+  running?.server.dispose();
+  running = null;
+}

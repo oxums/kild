@@ -1,0 +1,188 @@
+// Component health shared by the Components list and a component's page.
+// States are core/component's (docs/04-component-system.md "Lifecycle"):
+// created → starting → handshake → negotiating → configuring → healthy → serving ⇄ reconfiguring,
+// serving → draining → stopped, any failure → backoff → (restart) … crash loop → degraded.
+import type { QueryClient } from "@tanstack/react-query";
+import { api } from "@/api/api";
+import { qk } from "@/api/queries";
+import type { ComponentInstance, ComponentState, ComponentTransition } from "@/api/types";
+import { cn } from "@/lib/cn";
+import { errorText } from "@/panel/ops";
+import { confirm } from "@/ui/confirm";
+import { toast } from "@/ui/toast";
+import { SpinnerClassic } from "@/ui/spinners";
+import { explainInUse, pickNewDefault } from "./component-disable";
+import type { StateTone } from "@/ui/status";
+
+export function componentTone(s: ComponentState): StateTone {
+  switch (s) {
+    case "healthy":
+    case "serving":
+      return "live";
+    case "starting":
+    case "handshake":
+    case "negotiating":
+    case "configuring":
+    case "reconfiguring":
+    case "draining":
+      return "building";
+    case "backoff":
+    case "degraded":
+      return "crashed";
+    default:
+      return "old";
+  }
+}
+
+export const componentLabel: Record<ComponentState, string> = {
+  created: "Created",
+  starting: "Starting",
+  handshake: "Handshake",
+  negotiating: "Negotiating",
+  configuring: "Configuring",
+  healthy: "Healthy",
+  serving: "Serving",
+  reconfiguring: "Reconfiguring",
+  draining: "Draining",
+  stopped: "Stopped",
+  backoff: "Backing off",
+  degraded: "Degraded",
+};
+
+/** The label, saying "Disabled" for an instance kept stopped on purpose. */
+export function componentStateLabel(state: ComponentState, enabled = true): string {
+  return !enabled && (state === "stopped" || state === "created") ? "Disabled" : componentLabel[state];
+}
+
+/** Kind prefixes from docs/04-component-system.md "Component kinds". */
+export const kindLabel: Record<string, string> = {
+  c: "Container backends",
+  net: "Networks",
+  n: "Ingress",
+  ingress: "Ingress",
+  e: "Egress",
+  b: "Builders",
+  bc: "Build caches",
+  f: "Function runners",
+  s: "Storage",
+  v: "Volume drivers",
+  g: "Source providers",
+  src: "Source providers",
+  o: "Telemetry",
+  ai: "Model providers",
+  dns: "DNS providers",
+  chat: "Chat",
+  q: "Queues",
+  kv: "Key-value stores",
+};
+
+const tones: Record<StateTone, string> = {
+  live: "bg-live/12 text-live",
+  building: "bg-building/12 text-building",
+  restarting: "bg-restarting/12 text-restarting",
+  queued: "bg-white/[0.06] text-queued",
+  crashed: "bg-crashed/12 text-crashed",
+  old: "bg-white/[0.06] text-fg-muted",
+};
+
+export function HealthBadge({ state, enabled, className }: { state: ComponentState; enabled?: boolean; className?: string }) {
+  const tone = componentTone(state);
+  return (
+    <span className={cn("inline-flex h-5 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium transition-colors duration-300", tones[tone], className)}>
+      {tone === "building" ? <SpinnerClassic size={10} /> : <span className="size-1.5 rounded-full bg-current" />}
+      {componentStateLabel(state, enabled)}
+    </span>
+  );
+}
+
+type Detail = { instance: ComponentInstance; transitions: ComponentTransition[] };
+
+/** Restart, or crash on purpose to watch the supervisor recover (confirmed: its workloads lose their backend meanwhile). */
+export async function controlComponent(c: ComponentInstance, action: "restart" | "crash"): Promise<void> {
+  if (
+    action === "crash" &&
+    !(await confirm({
+      title: `Crash ${c.name}?`,
+      body: `Kills its process as a real crash would. The supervisor restarts it with backoff; anything that needs ${c.name} fails until it is healthy again.`,
+      confirmLabel: "Crash it",
+      danger: true,
+    }))
+  )
+    return;
+  try {
+    await api.controlComponent(c.id, action);
+    toast({ title: action === "crash" ? `${c.name} crashed` : `Restarting ${c.name}`, description: action === "crash" ? "Watch it back off and recover." : undefined, tone: "info" });
+  } catch (e) {
+    toast({ title: action === "crash" ? `Couldn't crash ${c.name}` : `Couldn't restart ${c.name}`, description: errorText(e), tone: "danger" });
+  }
+}
+
+/**
+ * What disabling needs first: nothing (enable), a plain confirmation, a new
+ * default picked in the same dialog (the kind's default, with siblings), or a
+ * refusal with the reason (the only instance, in use). null: cancelled or refused.
+ */
+async function askDisable(qc: QueryClient, c: ComponentInstance): Promise<{ newDefault?: string } | null> {
+  if (c.isDefault) {
+    try {
+      const all = await qc.ensureQueryData({ queryKey: qk.components, queryFn: () => api.components() });
+      const others = all.filter((x) => x.kind === c.kind && x.id !== c.id);
+      if (others.length) {
+        const id = await pickNewDefault(c, others);
+        return id ? { newDefault: id } : null;
+      }
+      const usage = await api.componentUsage(c.id);
+      if (usage.count > 0) return explainInUse(c, usage);
+    } catch (e) {
+      toast({ title: `Couldn't check what uses ${c.name}`, description: errorText(e), tone: "danger" });
+      return null;
+    }
+  }
+  const ok = await confirm({
+    title: `Disable ${c.name}?`,
+    body: c.isDefault
+      ? `${c.name} is the default for its kind and nothing uses it now. It stops and stays stopped, also after a server restart, until you enable it again.`
+      : `${c.name} stops now and stays stopped, also after a server restart, until you enable it again.`,
+    confirmLabel: "Disable",
+    danger: true,
+  });
+  return ok ? {} : null;
+}
+
+/**
+ * Enable or disable an instance, optimistically (the switch flips at once and
+ * rolls back on error). Disabling stops it and keeps it stopped, so it asks
+ * first (and, for a kind's default, which instance takes over); the toast offers Undo.
+ */
+export async function setComponentEnabled(qc: QueryClient, c: ComponentInstance, enabled: boolean): Promise<void> {
+  const opts = enabled ? {} : await askDisable(qc, c);
+  if (!opts) return;
+  const heir = opts.newDefault;
+  const ids = heir ? [c.id, heir] : [c.id];
+  const edit = (f: (x: ComponentInstance) => ComponentInstance) => {
+    qc.setQueryData<ComponentInstance[]>(qk.components, (l) => l?.map(f));
+    for (const id of ids) qc.setQueryData<Detail>(qk.component(id), (v) => (v ? { ...v, instance: f(v.instance) } : v));
+  };
+  // A list refetch landing mid-request would undo the optimistic flip.
+  await qc.cancelQueries({ queryKey: qk.components });
+  const before = { list: qc.getQueryData<ComponentInstance[]>(qk.components), details: ids.map((id) => [id, qc.getQueryData<Detail>(qk.component(id))] as const) };
+  // The heir becomes the default and is started by the server.
+  edit((x) => (x.id === c.id ? { ...x, enabled, isDefault: heir ? false : x.isDefault } : x.id === heir ? { ...x, isDefault: true, enabled: true } : x));
+  try {
+    // Only `enabled` is taken from the answer: live component.state events own the state.
+    const res = await api.setComponentEnabled(c.id, enabled, heir ? { newDefault: heir } : undefined);
+    edit((x) => (x.id === c.id ? { ...x, enabled: res.enabled } : x));
+    const heirName = heir && qc.getQueryData<ComponentInstance[]>(qk.components)?.find((x) => x.id === heir)?.name;
+    toast({
+      title: enabled ? `${c.name} enabled` : `${c.name} disabled`,
+      description: enabled ? "Starting it now." : heirName ? `${heirName} is the default now.` : "Stopped, and it stays stopped.",
+      tone: "success",
+      undo: () => setComponentEnabled(qc, { ...c, enabled, isDefault: heir ? false : c.isDefault }, !enabled),
+    });
+    if (heir) void qc.invalidateQueries({ queryKey: qk.components });
+  } catch (e) {
+    qc.setQueryData(qk.components, before.list);
+    for (const [id, d] of before.details) qc.setQueryData(qk.component(id), d);
+    toast({ title: enabled ? `Couldn't enable ${c.name}` : `Couldn't disable ${c.name}`, description: errorText(e), tone: "danger" });
+  }
+}

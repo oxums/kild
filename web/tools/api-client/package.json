@@ -1,0 +1,13 @@
+{
+  "name": "@kild/api-client-gen",
+  "private": true,
+  "type": "module",
+  "description": "Generates web/src/gen/api from the server's OpenAPI spec. Separate package: hey-api needs TypeScript's JS API, which TypeScript 7 (used by the app) no longer ships.",
+  "scripts": {
+    "gen": "openapi-ts"
+  },
+  "devDependencies": {
+    "@hey-api/openapi-ts": "0.99.0",
+    "typescript": "^6"
+  }
+}

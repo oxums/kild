@@ -1,0 +1,562 @@
+// Variables tab (docs/11-platform-core.md "Variables"): a table with masked
+// values, inline editing and a raw .env editor. Every edit is staged (yellow,
+// with Undo) until the changeset is applied, like Railway's staged variables
+// (https://docs.railway.com/guides/variables). Sealed values are never shown;
+// Kild's KILD_ variables sit in their own collapsible group with Reference.
+import { Asterisk, ChevronRight, Copy, Eye, EyeOff, Lock, Plus, Trash2, Undo2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { actionItem } from "@/actions/registry";
+import { useChangeset, useVariables } from "@/api/queries";
+import type { Resource, StagedChange, Variable, VariableCatalog } from "@/api/types";
+import { cn } from "@/lib/cn";
+import { useReduce, useSpring } from "@/lib/motion";
+import { useSetting } from "@/settings/store";
+import { Button, IconButton } from "@/ui/button";
+import { useContextMenu } from "@/ui/context-menu";
+import { EmptyState } from "@/ui/empty-state";
+import { Input, SearchInput } from "@/ui/input";
+import { Kbd } from "@/ui/kbd";
+import { Segmented } from "@/ui/segmented";
+import { Skeleton } from "@/ui/skeleton";
+import { Tip } from "@/ui/tooltip";
+import { diffVars, nameProblem, parseDotenv, toDotenv } from "./dotenv";
+import { copy, discard, errorText, focusOnMount, stage } from "./ops";
+import { clearVariableFilter, useOnSignal, variableFilter } from "./panel-store";
+import { useVarCatalog } from "./vars/catalog";
+import { platformHelp } from "./vars/platform";
+import { RefField } from "./vars/RefField";
+import { RefProblems, RefText } from "./vars/RefText";
+import { analyze, indexCatalog, referencedIds, withOwnVars, type Analyzed, type CatalogIndex } from "./vars/refs";
+import { syncReferenceWires } from "./vars/wires";
+
+interface Row {
+  name: string;
+  /** Value as it will be after the changeset applies. */
+  value?: string;
+  sealed: boolean;
+  change?: StagedChange;
+}
+
+const MASK = "••••••••••••";
+const SEARCH_FROM = 8;
+
+export function VariablesTab({ envId, resource }: { envId: string; resource: Resource }) {
+  const { data, isPending, error } = useVariables(resource.id);
+  const changeset = useChangeset(envId);
+  const catalogQuery = useVarCatalog(envId);
+  const [mode, setMode] = useState<"table" | "raw">("table");
+  const [adding, setAdding] = useState(false);
+  const [q, setQ] = useState(() => variableFilter(resource.id));
+  // A wire's "Show references" asks for a filter; take it once.
+  useOnSignal("variable.filter", () => {
+    const f = variableFilter(resource.id);
+    if (f) setQ(f);
+    clearVariableFilter(resource.id);
+  });
+  useEffect(() => clearVariableFilter(resource.id), [resource.id]);
+  useOnSignal("variable.add", () => {
+    setMode("table");
+    setAdding(true);
+  });
+
+  if (isPending)
+    return (
+      <div className="flex flex-col gap-1.5 pt-11">
+        {[0, 1, 2, 3].map((i) => (
+          <Skeleton key={i} className="h-9 rounded-sm" />
+        ))}
+      </div>
+    );
+  if (error) return <EmptyState icon={Asterisk} title="Couldn't load variables" body={errorText(error)} />;
+
+  const changes = new Map(
+    (changeset?.changes ?? [])
+      .filter((c) => c.resourceId === resource.id && c.path.startsWith("variables."))
+      .map((c) => [c.path.slice("variables.".length), c]),
+  );
+  const own = data.filter((v) => !v.platform);
+  const platform = data.filter((v) => v.platform);
+  const rows: Row[] = own.map((v) => {
+    const c = changes.get(v.name);
+    return { name: v.name, sealed: v.sealed, change: c, value: c && c.op !== "delete" ? String(c.after ?? "") : v.value };
+  });
+  for (const [name, c] of changes)
+    if (!own.some((v) => v.name === name)) rows.push({ name, sealed: false, change: c, value: String(c.after ?? "") });
+  rows.sort((a, b) => a.name.localeCompare(b.name));
+  const taken = new Set(rows.map((r) => r.name));
+  const needle = q.trim().toLowerCase();
+  const visible = needle ? rows.filter((r) => r.name.toLowerCase().includes(needle)) : rows;
+
+  // The catalog with this service's rows as they will be (local edits count for previews and cycles).
+  const ownVars = Object.fromEntries(rows.filter((r) => r.change?.op !== "delete").map((r) => [r.name, r.sealed ? undefined : (r.value ?? "")]));
+  const catalog = catalogQuery.data ? withOwnVars(catalogQuery.data, resource.id, ownVars) : undefined;
+  const idx = catalog ? indexCatalog(catalog) : null;
+
+  const put = async (vars: Record<string, string | null>) => {
+    const cs = await stage(envId, resource.id, { variables: vars }, Object.keys(vars).length > 1 ? "variables" : "variable");
+    // A reference to another service draws its wire on the canvas right away (D42).
+    if (cs && idx) {
+      const next = { ...ownVars };
+      for (const [k, v] of Object.entries(vars)) if (v === null) delete next[k];
+      else next[k] = v;
+      syncReferenceWires(envId, resource.id, referencedIds(idx, resource.id, Object.values(ownVars)), referencedIds(idx, resource.id, Object.values(next)));
+    }
+    return cs;
+  };
+  const refs = { catalog, idx, selfId: resource.id };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <div className="flex h-8 items-center gap-2">
+        <Segmented
+          size="sm"
+          aria-label="Editor"
+          value={mode}
+          onChange={setMode}
+          items={[
+            { value: "table", label: "Table" },
+            { value: "raw", label: "Raw editor" },
+          ]}
+        />
+        <span className="flex-1" />
+        {mode === "table" && (rows.length >= SEARCH_FROM || q) && <SearchInput value={q} onChange={setQ} placeholder="Filter" className="w-36" />}
+        {mode === "table" && (
+          <Button size="sm" variant="secondary" icon={Plus} onClick={() => setAdding(true)} disabled={adding}>
+            New variable
+          </Button>
+        )}
+      </div>
+
+      {mode === "raw" ? (
+        <RawEditor rows={rows} refs={refs} onStage={put} onDone={() => setMode("table")} />
+      ) : (
+        <>
+          <ul className="flex flex-col">
+            <AnimatePresence initial={false}>
+              {adding && <AddRow key="__add" taken={taken} refs={refs} onCancel={() => setAdding(false)} onAdd={(vars) => (setAdding(false), put(vars))} />}
+              {visible.map((r) => (
+                <VarRow key={r.name} row={r} envId={envId} resourceId={resource.id} refs={refs} onStage={put} />
+              ))}
+            </AnimatePresence>
+          </ul>
+          {rows.length === 0 && !adding && (
+            <EmptyState
+              icon={Asterisk}
+              title="No variables yet"
+              body={
+                <>
+                  Add the values this service reads at build or run time. Paste a whole <span className="font-mono">.env</span> into the name field to add many at once.
+                </>
+              }
+              action={
+                <Button size="sm" variant="primary" icon={Plus} onClick={() => setAdding(true)}>
+                  New variable
+                </Button>
+              }
+            />
+          )}
+          {needle && visible.length === 0 && rows.length > 0 && <p className="py-6 text-center text-xs text-fg-subtle">No variables match “{q}”</p>}
+        </>
+      )}
+
+      {platform.length > 0 && <PlatformGroup vars={platform} />}
+    </div>
+  );
+}
+
+interface Refs {
+  catalog: VariableCatalog | undefined;
+  idx: CatalogIndex | null;
+  selfId: string;
+}
+
+function StagedBadge({ change }: { change: StagedChange }) {
+  const label = change.op === "create" ? "new" : change.op === "delete" ? "removing" : "edited";
+  return <span className="shrink-0 rounded-full bg-staged/15 px-1.5 text-[10px] leading-4 font-medium text-staged">{label}</span>;
+}
+
+function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: string; resourceId: string; refs: Refs; onStage: (v: Record<string, string | null>) => Promise<unknown> }) {
+  const hover = useSetting("ui.variables.reveal_on_hover");
+  const [pinned, setPinned] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const spring = useSpring("snappy");
+  const reduce = useReduce();
+  useOnSignal(`variable.reveal.${row.name}`, () => setPinned(true));
+  const subject = { envId, resourceId, name: row.name, value: row.value ?? "" };
+  const menu = useContextMenu(() => [
+    actionItem("variable.copy_name", { subject }),
+    actionItem("variable.copy_value", { subject }),
+    actionItem("variable.reveal", { subject }),
+    actionItem("variable.reference", { subject }),
+    actionItem("variable.seal", { subject }),
+    { kind: "separator" },
+    actionItem("variable.delete", { subject }),
+  ]);
+  const deleting = row.change?.op === "delete";
+  const canReveal = !row.sealed && !deleting;
+
+  return (
+    <motion.li
+      layout="position"
+      initial={{ opacity: 0, y: reduce ? 0 : -6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, transition: { duration: 0.12 } }}
+      transition={spring}
+      onContextMenu={menu}
+      className={cn(
+        "group/row relative flex h-9 items-center gap-3 rounded-sm px-2.5 transition-colors duration-150",
+        row.change ? "bg-staged/[0.07] hover:bg-staged/[0.1]" : "hover:bg-white/[0.04]",
+      )}
+    >
+      {row.change && <span aria-hidden className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full bg-staged" />}
+      <span className={cn("w-[38%] min-w-0 truncate font-mono text-xs text-fg", deleting && "text-fg-subtle line-through")} title={row.name}>
+        {row.name}
+      </span>
+      {editing ? (
+        <ValueEditor
+          initial={row.sealed ? "" : (row.value ?? "")}
+          sealed={row.sealed}
+          name={row.name}
+          refs={refs}
+          onCancel={() => setEditing(false)}
+          onSave={(v) => {
+            setEditing(false);
+            if (row.sealed || v !== row.value) void onStage({ [row.name]: v });
+          }}
+        />
+      ) : (
+        <button
+          type="button"
+          disabled={deleting}
+          onClick={() => setEditing(true)}
+          title={deleting ? undefined : "Click to edit"}
+          className="group/val grid min-w-0 flex-1 cursor-text text-left font-mono text-xs outline-none disabled:cursor-default"
+        >
+          {row.sealed ? (
+            <span className="inline-flex items-center gap-1.5 text-fg-subtle">
+              •••
+              <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-1.5 text-[10px] leading-4">
+                <Lock size={9} /> sealed
+              </span>
+            </span>
+          ) : (
+            <>
+              <span
+                className={cn(
+                  "col-start-1 row-start-1 truncate tracking-[0.1em] text-fg-subtle transition-opacity duration-150",
+                  (pinned || (hover && canReveal)) && "group-hover/row:opacity-0",
+                  pinned && "opacity-0",
+                )}
+              >
+                {MASK}
+              </span>
+              <span
+                className={cn(
+                  "col-start-1 row-start-1 truncate text-fg-muted opacity-0 transition-opacity duration-150",
+                  hover && canReveal && "group-hover/row:opacity-100",
+                  pinned && "opacity-100",
+                )}
+              >
+                {row.value ? <RefText value={row.value} idx={refs.idx} selfId={refs.selfId} selfKey={row.name} /> : <span className="text-fg-faint italic">empty</span>}
+              </span>
+            </>
+          )}
+        </button>
+      )}
+      {!editing && (
+        <div className="flex shrink-0 items-center gap-0.5">
+          {!row.sealed && !deleting && <RefProblems value={row.value} idx={refs.idx} selfId={refs.selfId} selfKey={row.name} />}
+          {row.change && <StagedBadge change={row.change} />}
+          <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
+            {canReveal && (
+              <IconButton label={pinned ? "Hide" : "Reveal"} icon={pinned ? EyeOff : Eye} size="icon-sm" onClick={() => setPinned((p) => !p)} />
+            )}
+            {!row.sealed && <IconButton label="Copy value" icon={Copy} size="icon-sm" onClick={() => copy(row.value ?? "", "value")} />}
+            {!deleting && <IconButton label="Delete" icon={Trash2} size="icon-sm" onClick={() => onStage({ [row.name]: null })} />}
+          </div>
+          {row.change && <IconButton label="Undo staged change" icon={Undo2} size="icon-sm" onClick={() => discard(envId, row.change!)} />}
+        </div>
+      )}
+    </motion.li>
+  );
+}
+
+function ValueEditor({ initial, sealed, name, refs, onSave, onCancel }: { initial: string; sealed: boolean; name: string; refs: Refs; onSave(v: string): void; onCancel(): void }) {
+  const [v, setV] = useState(initial);
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1.5">
+      <RefField
+        fieldRef={focusOnMount}
+        className="h-7"
+        value={v}
+        catalog={refs.catalog}
+        selfId={refs.selfId}
+        selfKey={name}
+        type={sealed ? "password" : "text"}
+        placeholder={sealed ? "New sealed value" : "Value, or ${{ to reference"}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={setV}
+        onBlur={() => (v === initial ? onCancel() : onSave(v))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") onSave(v);
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            onCancel();
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+/** New variable. Pasting "NAME=value" or a whole .env into the name field fills or adds them all. */
+function AddRow({ taken, refs, onAdd, onCancel }: { taken: Set<string>; refs: Refs; onAdd(v: Record<string, string>): void; onCancel(): void }) {
+  const [name, setName] = useState("");
+  const [value, setValue] = useState("");
+  const [tried, setTried] = useState(false);
+  const valueRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+  const [atCaret, setAtCaret] = useState<Analyzed | null>(null);
+  const spring = useSpring("bouncy");
+  const cycle = refs.idx && name ? analyze(refs.idx, refs.selfId, value, name).find((a) => a.problem?.startsWith("Cycle"))?.problem : undefined;
+  const problem = nameProblem(name, taken) ?? cycle;
+  const submit = () => {
+    setTried(true);
+    if (!problem) onAdd({ [name]: value });
+  };
+  const onPaste = (e: ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData("text");
+    if (!text.includes("=")) return;
+    const { vars, errors } = parseDotenv(text);
+    const keys = Object.keys(vars);
+    if (!keys.length || errors.length) return;
+    e.preventDefault();
+    if (keys.length === 1) {
+      setName(keys[0]!);
+      setValue(vars[keys[0]!]!);
+      valueRef.current?.focus();
+    } else onAdd(vars);
+  };
+  const esc = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onCancel();
+    }
+    if (e.key === "Enter") submit();
+  };
+  return (
+    <motion.li
+      initial={{ opacity: 0, scale: 0.98, y: -4 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12 } }}
+      transition={spring}
+      className="mb-1 flex flex-col gap-1 rounded-md bg-surface p-2 shadow-[0_0_0_1px_var(--color-line)]"
+    >
+      <div className="flex items-center gap-2">
+        <Input
+          ref={focusOnMount}
+          mono
+          className="h-7 w-[38%]"
+          placeholder="NAME"
+          value={name}
+          aria-invalid={(tried && !!problem) || undefined}
+          spellCheck={false}
+          onPaste={onPaste}
+          onChange={(e) => setName(e.target.value.replace(/[\s-]/g, "_"))}
+          onKeyDown={esc}
+        />
+        <RefField
+          fieldRef={(el) => {
+            valueRef.current = el;
+          }}
+          className="h-7"
+          placeholder="value, or type ${{ to reference"
+          value={value}
+          catalog={refs.catalog}
+          selfId={refs.selfId}
+          selfKey={name || undefined}
+          onChange={setValue}
+          onCaretRef={setAtCaret}
+          onKeyDown={esc}
+        />
+        <Button size="sm" variant="primary" onClick={submit}>
+          Add
+        </Button>
+      </div>
+      <div className="flex h-4 items-center justify-between px-0.5 text-2xs">
+        <span className="relative min-w-0 flex-1">
+          <span className={cn("absolute inset-0 truncate text-danger transition-opacity duration-150", !(tried && problem) && "opacity-0")}>{problem}</span>
+          <CaretPreview a={tried && problem ? null : atCaret} />
+        </span>
+        <span className="flex items-center gap-1 text-fg-subtle">
+          <Kbd keys={["enter"]} /> add <Kbd keys={["esc"]} /> cancel
+        </span>
+      </div>
+    </motion.li>
+  );
+}
+
+/** What the reference under the caret resolves to, in the reserved hint line. */
+function CaretPreview({ a }: { a: Analyzed | null }) {
+  return (
+    <AnimatePresence initial={false}>
+      {a && (
+        <motion.span
+          key={a.token.start}
+          initial={{ opacity: 0, y: 2 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, transition: { duration: 0.08 } }}
+          className={cn("absolute inset-0 truncate font-mono", a.problem ? "text-danger" : "text-fg-subtle")}
+        >
+          {a.problem ?? (
+            <>
+              <span className="text-fg-muted">{a.target?.label ?? (a.token.kind === "fn" ? a.token.name : "")}</span> → {a.preview || "empty"}
+            </>
+          )}
+        </motion.span>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function RawEditor({ rows, refs, onStage, onDone }: { rows: Row[]; refs: Refs; onStage: (v: Record<string, string | null>) => Promise<unknown>; onDone(): void }) {
+  const editable = Object.fromEntries(rows.filter((r) => !r.sealed && r.change?.op !== "delete").map((r) => [r.name, r.value ?? ""]));
+  const sealed = rows.filter((r) => r.sealed);
+  const [text, setText] = useState(() => toDotenv(editable));
+  const { vars, errors } = parseDotenv(text);
+  // Removing a sealed name from the text must not delete it: sealed values aren't in the text at all.
+  const patch = diffVars(editable, vars);
+  for (const r of sealed) if (r.name in vars) patch[r.name] = vars[r.name]!;
+  const count = Object.keys(patch).length;
+  // Check references against the text as it stands (this service's variables replaced by the editor's).
+  const idx = refs.catalog ? indexCatalog(withOwnVars(refs.catalog, refs.selfId, { ...Object.fromEntries(sealed.map((r) => [r.name, undefined])), ...vars })) : null;
+  const refProblems = idx
+    ? Object.entries(vars).flatMap(([k, v]) => (v.includes("${{") ? analyze(idx, refs.selfId, v, k).flatMap((a) => (a.problem ? [{ key: k, message: a.problem, cycle: a.problem.startsWith("Cycle") }] : [])) : []))
+    : [];
+  const cycles = refProblems.filter((p) => p.cycle).length;
+  const blocked =
+    errors.length > 0
+      ? `Fix ${errors.length === 1 ? "the error" : `${errors.length} errors`} first`
+      : cycles
+        ? "Break the reference cycle first"
+        : count === 0
+          ? "No changes"
+          : undefined;
+  const apply = async () => {
+    if (blocked) return;
+    await onStage(patch);
+    onDone();
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      <RefField
+        multiline
+        fieldRef={focusOnMount}
+        aria-label="Variables as .env"
+        className="min-h-56 leading-5"
+        value={text}
+        catalog={refs.catalog}
+        selfId={refs.selfId}
+        placeholder={"DATABASE_URL=${{ Postgres.DATABASE_URL }}\nPORT=3000"}
+        onChange={setText}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+            e.preventDefault();
+            void apply();
+          }
+        }}
+      />
+      <ul className="flex min-h-4 flex-col gap-0.5 text-2xs text-danger">
+        {errors.slice(0, 6).map((er) => (
+          <li key={er.line}>
+            <span className="font-mono text-fg-subtle">line {er.line}</span> {er.message}
+          </li>
+        ))}
+        {refProblems.slice(0, Math.max(0, 6 - errors.length)).map((p) => (
+          <li key={`${p.key}:${p.message}`} className={p.cycle ? undefined : "text-warning"}>
+            <span className="font-mono text-fg-subtle">{p.key}</span> {p.message}
+          </li>
+        ))}
+      </ul>
+      <div className="flex items-center gap-2">
+        {sealed.length > 0 && (
+          <span className="text-2xs text-fg-subtle">
+            {sealed.length} sealed {sealed.length === 1 ? "variable isn't" : "variables aren't"} shown and stay as they are.
+          </span>
+        )}
+        <span className="flex-1" />
+        <Button size="sm" variant="ghost" onClick={onDone}>
+          Cancel
+        </Button>
+        <Tip content={blocked} shortcut={blocked ? undefined : ["mod", "enter"]}>
+          <span>
+            <Button size="sm" variant="primary" disabled={!!blocked} onClick={apply}>
+              Stage {count || ""} {count === 1 ? "change" : "changes"}
+            </Button>
+          </span>
+        </Tip>
+      </div>
+    </div>
+  );
+}
+
+function PlatformGroup({ vars }: { vars: Variable[] }) {
+  const initial = useSetting("ui.variables.platform_open");
+  const [open, setOpen] = useState(initial);
+  const spring = useSpring("gentle");
+  return (
+    <div className="mt-2 flex flex-col">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex h-8 items-center gap-1.5 rounded-sm px-1 text-xs text-fg-muted transition-colors duration-150 hover:text-fg"
+      >
+        <ChevronRight size={14} className={cn("transition-transform duration-200 ease-out", open && "rotate-90")} />
+        <span className="tabular">{vars.length}</span> variables added by Kild
+      </button>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.ul
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={spring}
+            className="overflow-hidden"
+          >
+            {vars.map((v) => (
+              <PlatformRow key={v.name} v={v} />
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function PlatformRow({ v }: { v: Variable }) {
+  const menu = useContextMenu(() => [
+    { kind: "item", label: "Copy name", icon: Copy, onSelect: () => void copy(v.name, "name") },
+    { kind: "item", label: "Copy value", icon: Copy, onSelect: () => void copy(v.value ?? "", "value") },
+    { kind: "item", label: "Copy reference", icon: Asterisk, onSelect: () => void copy(`\${{ ${v.name} }}`, "reference") },
+    { kind: "separator" },
+    { kind: "item", label: "Delete", icon: Trash2, disabled: "Added by Kild", onSelect: () => {} },
+  ]);
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; Reference is a button
+    <li onContextMenu={menu} className="group/row flex min-h-10 items-center gap-3 rounded-sm px-2.5 py-1 hover:bg-white/[0.04]">
+      <div className="w-[38%] min-w-0">
+        <div className="truncate font-mono text-xs text-fg-muted">{v.name}</div>
+        {platformHelp[v.name] && <div className="truncate text-[10px] leading-3.5 text-fg-subtle">{platformHelp[v.name]}</div>}
+      </div>
+      <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg-subtle" title={v.value}>
+        {v.value}
+      </span>
+      <Button size="xs" variant="ghost" icon={Asterisk} onClick={() => copy(`\${{ ${v.name} }}`, "reference")}>
+        Reference
+      </Button>
+    </li>
+  );
+}

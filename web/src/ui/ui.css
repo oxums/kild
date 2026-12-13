@@ -1,0 +1,229 @@
+/*
+ * Design-system CSS that Tailwind utilities cannot express (keyframes,
+ * spinner geometry). Imported by the ui/ modules that use it. Durations are
+ * multiplied by --k-dur (1 / ui.motion.speed, set by settings/apply.ts).
+ */
+
+/* ---------- Spinners: recreated from loading.dev (classic, fill, scan, atom, trace) ---------- */
+.ld-classic,
+.ld-fill,
+.ld-scan,
+.ld-atom,
+.ld-trace {
+  width: var(--ld-size, 20px);
+  height: var(--ld-size, 20px);
+  flex-shrink: 0;
+}
+
+.ld-classic-inner {
+  position: relative;
+  top: 50%;
+  left: 50%;
+  width: var(--ld-size, 20px);
+  height: var(--ld-size, 20px);
+}
+.ld-classic-bar {
+  position: absolute;
+  top: -3.9%;
+  left: -10%;
+  width: 24%;
+  height: 8%;
+  background: currentColor;
+  border-radius: 6px;
+  transform: rotate(calc(var(--ld-step) * 30deg)) translate(146%);
+  animation: ld-classic-fade calc(1200ms * var(--k-dur, 1)) linear infinite;
+  animation-delay: calc(1200ms * var(--k-dur, 1) * (var(--ld-step) - 12) / 12);
+}
+@keyframes ld-classic-fade {
+  from { opacity: 1; }
+  to { opacity: 0.15; }
+}
+
+.ld-fill-pie {
+  animation: ld-fill-sweep calc(1600ms * var(--k-dur, 1)) cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes ld-fill-sweep {
+  0% { stroke-dasharray: 0 100; stroke-dashoffset: 0; }
+  50% { stroke-dasharray: 100 100; stroke-dashoffset: 0; }
+  100% { stroke-dasharray: 100 100; stroke-dashoffset: -100; }
+}
+
+.ld-scan-line {
+  animation: ld-scan-sweep calc(1800ms * var(--k-dur, 1)) cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes ld-scan-sweep {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(11px); }
+}
+
+.ld-atom { position: relative; }
+.ld-atom-shell {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: calc(var(--ld-size, 20px) * 0.055) solid currentColor;
+  border-radius: 9999px;
+}
+.ld-atom-orbit {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform: rotate(var(--ld-atom-tilt)) rotateX(90deg);
+}
+.ld-atom-ring {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: calc(var(--ld-size, 20px) * 0.045) solid currentColor;
+  border-radius: 9999px;
+  transform: rotateX(90deg);
+}
+.ld-atom-spin {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  transform-origin: center;
+  animation: ld-atom-rotate calc(1000ms * var(--k-dur, 1)) linear infinite;
+  animation-delay: calc(1000ms * var(--k-dur, 1) * (var(--ld-step) - 3) / 3);
+}
+@keyframes ld-atom-rotate {
+  to { transform: rotate(360deg); }
+}
+
+.ld-trace-spin {
+  transform-origin: center;
+  animation: ld-trace-rotate calc(1200ms * var(--k-dur, 1)) linear infinite;
+}
+@keyframes ld-trace-rotate {
+  to { stroke-dashoffset: -63.132741228718345; }
+}
+
+/* Reduced motion: loading.dev's static frames. Honours the OS and ui.motion.reduce. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .ld-classic-bar { opacity: 0.5; }
+  :root:not([data-motion="full"]) .ld-fill-pie { stroke-dasharray: 25 100; }
+  :root:not([data-motion="full"]) .ld-scan-line { transform: translateY(5.5px); }
+  :root:not([data-motion="full"]) .ld-atom-spin { transform: rotate(60deg); }
+  :root:not([data-motion="full"]) :is(.ld-classic, .ld-fill, .ld-scan, .ld-atom, .ld-trace) * { animation: none; }
+}
+:root[data-motion="reduce"] .ld-classic-bar { opacity: 0.5; }
+:root[data-motion="reduce"] .ld-fill-pie { stroke-dasharray: 25 100; }
+:root[data-motion="reduce"] .ld-scan-line { transform: translateY(5.5px); }
+:root[data-motion="reduce"] .ld-atom-spin { transform: rotate(60deg); }
+:root[data-motion="reduce"] :is(.ld-classic, .ld-fill, .ld-scan, .ld-atom, .ld-trace) * { animation: none; }
+
+/* ---------- Skeleton shimmer ---------- */
+.k-skeleton {
+  background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in oklab, var(--color-fg) 6%, transparent) 50%,
+      transparent 100%
+    )
+    0 0 / 200% 100% no-repeat,
+    var(--color-surface-2);
+  animation: k-shimmer calc(1400ms * var(--k-dur, 1)) var(--ease-in-out) infinite;
+}
+@keyframes k-shimmer {
+  from { background-position: 150% 0, 0 0; }
+  to { background-position: -50% 0, 0 0; }
+}
+
+/* ---------- Entrance used by empty states ---------- */
+.k-rise {
+  animation: k-rise calc(320ms * var(--k-dur, 1)) var(--ease-out) both;
+}
+@keyframes k-rise {
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) :is(.k-skeleton, .k-rise) { animation: none; }
+}
+:root[data-motion="reduce"] :is(.k-skeleton, .k-rise) { animation: none; }
+
+/* ---------- Menus ---------- */
+/* macOS blinks the chosen item once before the menu closes. */
+.k-menu-flash {
+  animation: k-menu-flash calc(140ms * var(--k-dur, 1)) steps(1, end) both;
+}
+@keyframes k-menu-flash {
+  0% { background-color: transparent; }
+  50% { background-color: color-mix(in oklab, var(--color-fg) 10%, transparent); }
+}
+.k-reason {
+  animation: k-reason calc(180ms * var(--k-dur, 1)) var(--ease-out) both;
+}
+@keyframes k-reason {
+  from { opacity: 0; scale: 0.94; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .k-reason { animation-name: k-fade; }
+}
+:root[data-motion="reduce"] .k-reason { animation-name: k-fade; }
+@keyframes k-fade {
+  from { opacity: 0; }
+}
+
+/* ---------- Toasts ---------- */
+.k-countdown {
+  animation-name: k-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+@keyframes k-countdown {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: var(--c); }
+}
+
+/* ---------- Hold to confirm ---------- */
+.k-shake {
+  animation: k-shake calc(320ms * var(--k-dur, 1)) var(--ease-out);
+}
+@keyframes k-shake {
+  20% { translate: -4px 0; }
+  40% { translate: 3px 0; }
+  60% { translate: -2px 0; }
+  80% { translate: 1px 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .k-shake { animation: none; }
+}
+:root[data-motion="reduce"] .k-shake { animation: none; }
+
+/* ---------- Focus rings ----------
+ * styles/app.css draws one global :focus-visible outline (unlayered, so it beats
+ * Tailwind utilities). .k-ring keeps that outline but the element's own radius;
+ * .k-no-ring is for elements that show focus their own way (fields, menus). */
+.k-ring:focus-visible {
+  border-radius: revert-layer;
+}
+.k-no-ring:focus-visible,
+.k-no-ring:focus {
+  outline: none;
+}
+
+/* Number fields: no native spinner arrows (they eat the field's width on focus and clip the value);
+   arrow keys and the paired slider still step the value. */
+input[type="number"] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* ---------- Twemoji arriving (panel/Twemoji.tsx): fade + slight grow, no scale(0); reduced motion fades only ---------- */
+.k-emoji-in {
+  animation-name: k-emoji-in;
+  animation-timing-function: var(--ease-out);
+  animation-fill-mode: backwards;
+}
+@keyframes k-emoji-in {
+  from {
+    opacity: 0;
+    scale: calc(0.92 + 0.08 * var(--k-reduce, 0));
+  }
+}

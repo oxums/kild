@@ -1,0 +1,202 @@
+# Kild task runner. Run `just` to list recipes, `just <recipe>` to run one.
+#
+# Shell: every recipe is POSIX shell. On Linux that is bash; on Windows it is the
+# `sh` that ships with Git for Windows (always installed with Git, also on GitHub's
+# Windows runners). We call `sh`, not `bash`, on Windows because `bash` on PATH can
+# be WSL's bash.exe, which runs in a different OS. One recipe body for both systems.
+#
+# Variables: override any of them per call (`just bin_dir=out build`) or with the
+# environment variable named next to it, or put them in a `.env` file (git-ignored).
+
+set shell := ["bash", "-euo", "pipefail", "-c"]
+set windows-shell := ["sh", "-euo", "pipefail", "-c"]
+set dotenv-load
+
+# Where binaries go (env KILD_BIN_DIR)
+bin_dir := env("KILD_BIN_DIR", "bin")
+
+# The web app (Vite + Bun), built by agent U
+web_dir := "web"
+
+# Generated files and directories (checked by check-drift; add new generator outputs here)
+gen_paths := "gen " + web_dir / "src/gen " + web_dir / "src/settings/defs.gen.ts"
+
+# Branch that contract changes are compared against (env KILD_BASE_REF)
+base_ref := env("KILD_BASE_REF", "origin/master")
+
+exe := if os_family() == "windows" { ".exe" } else { "" }
+
+# The core is one static binary: no cgo anywhere (test-race turns it on for itself).
+export CGO_ENABLED := env("CGO_ENABLED", "0")
+
+[private]
+default:
+    @just --list --unsorted
+
+# ─── setup ────────────────────────────────────────────────────────────────────
+
+# Install the pinned tools from mise.toml, then web dependencies
+[group('setup')]
+setup: && web-install
+    mise install
+    @echo "✓ tools installed. Next: just dev"
+
+# Show which tool versions are active and whether any are missing
+[group('setup')]
+doctor:
+    mise ls --current
+    @command -v sh >/dev/null && echo "✓ sh: $(command -v sh)"
+
+# ─── develop ──────────────────────────────────────────────────────────────────
+
+# Run `kild dev` (fake components) and the Vite dev server together; Ctrl+C stops both
+[group('develop')]
+dev *args:
+    sh scripts/dev.sh "{{ bin_dir }}" {{ args }}
+
+# Run only the Vite dev server
+[group('develop')]
+web: _web-deps (_web "run" "dev")
+
+# ─── codegen ──────────────────────────────────────────────────────────────────
+
+# Regenerate all code: Go and TS from proto/, then the web app's own generators
+[group('codegen')]
+gen: gen-proto gen-web
+
+# Generate Go and TS from proto/ with buf (buf.gen.yaml; the TS plugin lives in web/node_modules)
+[group('codegen')]
+gen-proto: _web-deps
+    buf generate
+
+# HOOK for TS generators (settings defs, and the API client agent C adds): chain them into
+# the `gen` script of web/package.json. This recipe runs that script, so nothing here changes.
+# Run the web app's generators (web/package.json script `gen`)
+[group('codegen')]
+gen-web: _web-deps (_web "run" "--if-present" "gen")
+
+# Regenerate and fail if any generated file changed (contracts edited without `just gen`)
+[group('codegen')]
+check-drift:
+    sh scripts/check-drift.sh {{ gen_paths }}
+
+# ─── build ────────────────────────────────────────────────────────────────────
+
+# Build kild for this machine into bin/ (web bundle first, when web/ exists)
+[group('build')]
+build: web-build build-go
+
+# Compile every Go package and build bin/kild, without touching the web bundle
+[group('build')]
+build-go:
+    go build ./...
+    go build -trimpath -o "{{ bin_dir }}/kild{{ exe }}" ./cmd/kild
+    @echo "✓ built {{ bin_dir }}/kild{{ exe }}"
+
+# Cross-compile a static Linux binary: `just build-linux` or `just build-linux arm64`
+[group('build')]
+build-linux arch="amd64": web-build
+    GOOS=linux GOARCH={{ arch }} go build -trimpath -o "{{ bin_dir }}/kild-linux-{{ arch }}" ./cmd/kild
+    @echo "✓ built {{ bin_dir }}/kild-linux-{{ arch }}"
+
+# Build the web bundle (web/ `build` script); the Go embed package serves it
+[group('build')]
+web-build: _web-deps (_web "run" "--if-present" "build")
+
+# Build every release artifact locally into dist/ (unsigned, nothing published)
+[group('build')]
+release-snapshot:
+    goreleaser release --snapshot --clean --skip=sign
+
+# Remove build output (bin/, dist/, web/dist/). Keeps dev data; see clean-dev-data
+[group('build')]
+clean:
+    rm -rf "{{ bin_dir }}" dist "{{ web_dir }}/dist"
+    @echo "✓ cleaned"
+
+# Delete the local dev instance's data (.kild-dev/): database, logs, everything
+[group('build')]
+[confirm("Delete .kild-dev/ (all local dev data)? [y/N]")]
+clean-dev-data:
+    rm -rf .kild-dev
+    @echo "✓ dev data deleted"
+
+# ─── test ─────────────────────────────────────────────────────────────────────
+
+# Run Go and web tests. Go args pass through: `just test -run TestX ./core/...`
+[group('test')]
+test *args="./...": (test-go args) test-web
+
+# Run Go tests only
+[group('test')]
+test-go *args="./...":
+    go test {{ args }}
+
+# Run Go tests with the race detector (needs cgo: a C compiler; CI runs it on Linux)
+[group('test')]
+test-race *args="./...":
+    CGO_ENABLED=1 go test -race {{ args }}
+
+# Run web unit tests (web/ `test` script)
+[group('test')]
+test-web: _web-deps (_web "run" "--if-present" "test")
+
+# Run the Playwright suite in test/e2e against a fresh `kild dev --reset` (own ports: KILD_E2E_PORT, KILD_E2E_WEB_PORT)
+[group('test')]
+e2e *args: _web-deps
+    cd test/e2e && bun install && bunx playwright install chromium && bunx playwright test {{ args }}
+
+# Everything CI checks, in CI's order: lint, test, build, drift
+[group('test')]
+check: lint test build check-drift
+    @echo "✓ all checks passed"
+
+# ─── lint and format ──────────────────────────────────────────────────────────
+
+# Lint Go, protobuf and web
+[group('lint')]
+lint: lint-go lint-proto lint-web
+
+# go vet, then golangci-lint (standard linter set)
+[group('lint')]
+lint-go:
+    go vet ./...
+    golangci-lint run ./...
+
+# buf lint and buf format check
+[group('lint')]
+lint-proto:
+    buf lint
+    buf format --diff --exit-code
+
+# Check contracts for breaking changes against a git ref (default: base_ref)
+[group('lint')]
+breaking ref=base_ref:
+    sh scripts/buf-breaking.sh "{{ ref }}"
+
+# Web lint and typecheck (web/ `lint` and `typecheck` scripts)
+[group('lint')]
+lint-web: _web-deps (_web "run" "--if-present" "lint") (_web "run" "--if-present" "typecheck")
+
+# Format Go, protobuf and web sources in place
+[group('lint')]
+fmt: _web-deps && (_web "run" "--if-present" "fmt")
+    go fmt ./...
+    buf format -w
+
+# ─── web helpers ──────────────────────────────────────────────────────────────
+
+# Install web dependencies (pass --frozen-lockfile in CI)
+[group('setup')]
+web-install *flags: (_web "install" flags)
+
+# Install web dependencies once, if web/ exists and they are missing
+[private]
+_web-deps:
+    @if [ -f "{{ web_dir }}/package.json" ] && [ ! -d "{{ web_dir }}/node_modules" ]; then echo "▸ installing web dependencies"; cd "{{ web_dir }}" && bun install; fi
+
+# Run bun in web/, or say it was skipped while web/ does not exist yet
+[private]
+_web +args:
+    @if [ -f "{{ web_dir }}/package.json" ]; then cd "{{ web_dir }}" && bun {{ args }}; \
+    else echo "· skipped 'bun {{ args }}': {{ web_dir }}/package.json does not exist yet"; fi

@@ -1,0 +1,12 @@
+import { QueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/api/api";
+
+export const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      // Live events keep caches fresh, so refetch-on-focus would only add load.
+      refetchOnWindowFocus: false,
+      retry: (n, err) => !(err instanceof ApiError && err.status >= 400 && err.status < 500) && n < 2,
+    },
+  },
+});

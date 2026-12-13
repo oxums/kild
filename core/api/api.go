@@ -1,0 +1,548 @@
+// Package api is Kild's HTTP API: REST operations registered with Huma v2 on
+// net/http (OpenAPI 3.1 at /v1/openapi.json, docs at /v1/docs), the live hub
+// at /v1/live and /v1/live/stream, and the embedded web app.
+//
+// Conventions (docs/11-platform-core.md "API"):
+//   - Errors are RFC 9457 problem documents (application/problem+json) with a
+//     stable machine-readable `code` next to the human `title` and `detail`.
+//   - Lists take `after` and `limit` and return `next` (cursor pagination).
+//   - Every POST honours an `Idempotency-Key` header (retries replay the first answer).
+//   - Versioned objects carry an `ETag`; writes accept `If-Match` (412 when stale).
+//   - Destructive operations need an explicit confirmation (`confirm` query or body
+//     field); without it they answer 428 with code `confirmation_required`.
+//
+// Huma's operation registry (api.OpenAPI()) is the one list of operations:
+// the TypeScript client is generated from it, and the CLI and MCP tools will be.
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"path"
+	"reflect"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/danielgtaylor/huma/v2/adapters/humago"
+
+	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/events"
+	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/live"
+	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/lu2000luk/kild/core/store"
+)
+
+var (
+	setMaxBody = config.NewInt("api.request.max_body", 4<<20,
+		config.Desc("Maximum request body", "Larger request bodies are refused with 413."),
+		config.UnitOf("bytes"), config.Range(1<<10, 1<<30), config.IsAdvanced())
+	setTrustedOrigins = config.NewString("server.http.trusted_origins", "",
+		config.Desc("Trusted browser origins", "Comma-separated origins also allowed to call the API with the session cookie and open the live socket, e.g. http://localhost:5173. The server's own origin is always allowed."),
+		config.NeedsRestart())
+	setTrustForwarded = config.NewBool("server.http.trust_forwarded", false,
+		config.Desc("Trust X-Forwarded-For", "Read the client address from X-Forwarded-For / X-Real-IP. Turn on only behind a reverse proxy that sets them."))
+	setDocsRenderer = config.NewEnum("api.docs.renderer", huma.DocsRendererScalar,
+		[]string{huma.DocsRendererScalar, huma.DocsRendererStoplightElements, huma.DocsRendererSwaggerUI},
+		config.Desc("API docs viewer", "The interactive viewer served at /v1/docs."), config.NeedsRestart())
+)
+
+// Options wire a Server.
+type Options struct {
+	Store   store.Store
+	Config  *config.Resolver
+	Bus     *events.Bus
+	Jobs    *jobs.Runner    // the fake deploy pipeline registers its handler here; nil: deployments stay queued
+	Host    *component.Host // nil: component operations answer 503
+	Version string
+	Logger  *slog.Logger
+	Web     fs.FS // the built web app (index.html at the root); nil: API only
+	// ExtraOrigins are trusted on top of server.http.trusted_origins (kild dev adds Vite's).
+	ExtraOrigins []string
+	// Keys is the master keyring (recovery key, rotation); nil: those operations answer 503.
+	Keys *secrets.Keyring
+	// DataDir holds keys/master.key, for rotation.
+	DataDir string
+}
+
+// Server is the API. Build with New, mount Handler, call Start and Shutdown.
+type Server struct {
+	st      store.Store
+	cfg     *config.Resolver
+	bus     *events.Bus
+	jobs    *jobs.Runner
+	host    *component.Host
+	version string
+	log     *slog.Logger
+	web     fs.FS
+	origins []string
+	keys    *secrets.Keyring
+	dataDir string
+	keyMu   sync.Mutex // one rotation at a time
+
+	restarts restartSet
+
+	Auth  *auth.Service
+	Authz *authz.Authorizer
+	Hub   *live.Hub
+
+	api     huma.API
+	mux     *http.ServeMux
+	idem    *idempotency
+	index   *resourceIndex
+	logs    *logBuffer
+	comps   *componentHistory
+	traffic *trafficRecorder
+
+	stop    context.CancelFunc
+	wg      sync.WaitGroup
+	compEvs chan component.Event
+}
+
+// New builds the server and registers every operation.
+func New(o Options) (*Server, error) {
+	if o.Store == nil || o.Bus == nil {
+		return nil, errors.New("api: Store and Bus are required")
+	}
+	if o.Config == nil {
+		o.Config = config.NewResolver(nil, nil)
+	}
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	s := &Server{st: o.Store, cfg: o.Config, bus: o.Bus, jobs: o.Jobs, host: o.Host, version: o.Version,
+		log: o.Logger.With("area", "api"), web: o.Web, compEvs: make(chan component.Event, 1024), keys: o.Keys, dataDir: o.DataDir}
+	for _, v := range strings.Split(setTrustedOrigins.Get(s.cfg, config.Instance), ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			s.origins = append(s.origins, v)
+		}
+	}
+	s.origins = append(s.origins, o.ExtraOrigins...)
+	s.Auth = auth.New(auth.Options{Store: s.st, Config: s.cfg, ClientIP: s.clientIP})
+	s.Authz = authz.New(s.st)
+	s.index = newResourceIndex(s.st)
+	s.Authz.ResourceEnv = s.index.env
+	s.logs = newLogBuffer(s.cfg, s.bus)
+	s.comps = newComponentHistory(s.cfg)
+	s.traffic = newTrafficRecorder(s.st)
+	s.idem = newIdempotency(s.st, s.cfg, s.log)
+	s.Hub = live.New(live.Options{
+		Bus:     s.bus,
+		Config:  s.cfg,
+		Version: s.version,
+		Logger:  o.Logger,
+		Authenticate: func(r *http.Request) (live.Caller, error) {
+			if p := principalFrom(r.Context()); p != nil {
+				return p, nil
+			}
+			return nil, auth.ErrUnauthenticated
+		},
+		Revalidate: func(ctx context.Context, c live.Caller) error { return s.Auth.Revalidate(ctx, c.(*auth.Principal)) },
+		Authorize: func(ctx context.Context, c live.Caller, topic string) bool {
+			return s.Authz.Topic(ctx, c.(*auth.Principal), topic)
+		},
+		Visible: func(ctx context.Context, c live.Caller, ev *domain.Event) bool {
+			return s.Authz.Event(ctx, c.(*auth.Principal), ev)
+		},
+		OriginPatterns: func() []string { return originHosts(s.origins) },
+		Producers:      []live.Producer{&metricsProducer{s}, &wiresProducer{s}, &runtimeLogProducer{s}},
+		Backfill: func(ctx context.Context, _ live.Caller, topic string, fromSeq uint64) []domain.Event {
+			return s.logs.backfill(topic, fromSeq)
+		},
+	})
+	if s.jobs != nil {
+		s.jobs.Handle(jobDeploy, s.runDeployment)
+		s.jobs.Handle(jobIdemPrune, s.idem.prune)
+	}
+	s.mux = http.NewServeMux()
+	s.api = s.newHuma()
+	s.register()
+	return s, nil
+}
+
+// OpenAPI returns the spec as JSON (for `kild openapi` and client generation).
+func (s *Server) OpenAPI() ([]byte, error) { return s.api.OpenAPI().MarshalJSON() }
+
+// Start runs background work: the component event bridge, the resource
+// index (warmed now; kept current by the store's commit hook, registered in
+// New because hooks cannot be removed) with its safety-net rebuild, and the
+// Idempotency-Key cleanup.
+func (s *Server) Start(ctx context.Context) {
+	ctx, s.stop = context.WithCancel(ctx)
+	if err := s.index.refresh(ctx); err != nil {
+		s.log.Warn("resource index", "err", err)
+	}
+	s.wg.Add(3)
+	go func() { defer s.wg.Done(); s.index.rebuildLoop(ctx, s.cfg) }()
+	go func() { defer s.wg.Done(); s.trafficLoop(ctx) }()
+	go func() { defer s.wg.Done(); s.idem.pruneLoop(ctx, s.jobs) }()
+	if s.host != nil {
+		cancel := s.host.OnEvent(func(e component.Event) {
+			select {
+			case s.compEvs <- e:
+			default: // never block the supervisor; the next state event carries the full snapshot
+			}
+		})
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			defer cancel()
+			s.bridgeComponents(ctx)
+		}()
+	}
+}
+
+// Shutdown says goodbye to live clients and stops background work.
+func (s *Server) Shutdown(ctx context.Context) error {
+	err := s.Hub.Shutdown(ctx)
+	if s.stop != nil {
+		s.stop()
+	}
+	s.wg.Wait()
+	return err
+}
+
+// ---- HTTP plumbing ----
+
+// Handler is the root handler: middleware, API, live hub and web app.
+func (s *Server) Handler() http.Handler {
+	h := http.Handler(s.mux)
+	h = s.idem.middleware(h)
+	h = s.authenticate(h)
+	cop := http.NewCrossOriginProtection() // Sec-Fetch-Site / Origin check against CSRF (Go 1.25)
+	for _, o := range s.origins {
+		if err := cop.AddTrustedOrigin(o); err != nil {
+			s.log.Warn("ignoring trusted origin", "origin", o, "err", err)
+		}
+	}
+	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeProblem(w, http.StatusForbidden, "cross_origin", "Cross-origin request refused",
+			"This request came from another site. Add its origin to server.http.trusted_origins if it is yours.")
+	}))
+	h = cop.Handler(h)
+	h = s.limitBody(h)
+	return s.recover(h)
+}
+
+func (s *Server) recover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				if v == http.ErrAbortHandler {
+					panic(v)
+				}
+				s.log.Error("panic in handler", "path", r.URL.Path, "panic", v, "stack", string(debug.Stack()))
+				writeProblem(w, http.StatusInternalServerError, "internal", "Internal error", "The server hit a bug. It has been logged.")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) limitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil && r.Body != http.NoBody {
+			r.Body = http.MaxBytesReader(w, r.Body, int64(setMaxBody.Get(s.cfg, config.Instance)))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+type (
+	principalKey struct{}
+	reqKey       struct{}
+)
+
+// requestFrom returns the HTTP request behind an operation (headers, TLS, address).
+func requestFrom(ctx context.Context) *http.Request {
+	r, _ := ctx.Value(reqKey{}).(*http.Request)
+	if r == nil {
+		r, _ = http.NewRequest(http.MethodGet, "/", nil)
+	}
+	return r
+}
+
+// authenticate resolves the caller once per request; anonymous requests pass
+// through and operations that need a caller answer 401.
+func (s *Server) authenticate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/v1/") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), reqKey{}, r))
+		p, err := s.Auth.Authenticate(r)
+		switch {
+		case err == nil:
+			ctx := context.WithValue(r.Context(), principalKey{}, p)
+			ctx = store.WithActor(ctx, p.User.ID)
+			r = r.WithContext(ctx)
+		case errors.Is(err, auth.ErrUnauthenticated), errors.Is(err, auth.ErrDisabled):
+			if r.Header.Get("Authorization") != "" { // a bad token is an error, not anonymity
+				w.Header().Set("WWW-Authenticate", `Bearer realm="kild"`)
+				writeProblem(w, http.StatusUnauthorized, "unauthenticated", "Not signed in", err.Error())
+				return
+			}
+		default:
+			s.log.Error("authenticate", "err", err)
+			writeProblem(w, http.StatusServiceUnavailable, "unavailable", "Sign-in check failed", "Try again in a moment.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func principalFrom(ctx context.Context) *auth.Principal {
+	p, _ := ctx.Value(principalKey{}).(*auth.Principal)
+	return p
+}
+
+// me returns the caller or a 401 problem.
+func me(ctx context.Context) (*auth.Principal, error) {
+	if p := principalFrom(ctx); p != nil {
+		return p, nil
+	}
+	return nil, auth.ErrUnauthenticated
+}
+
+func (s *Server) clientIP(r *http.Request) string {
+	if setTrustForwarded.Get(s.cfg, config.Instance) {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			first, _, _ := strings.Cut(xff, ",")
+			if ip := strings.TrimSpace(first); net.ParseIP(ip) != nil {
+				return ip
+			}
+		}
+		if ip := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(ip) != nil {
+			return ip
+		}
+	}
+	return auth.RemoteIP(r)
+}
+
+// originHosts turns "http://localhost:5173" into "localhost:5173" for websocket.AcceptOptions.
+func originHosts(origins []string) []string {
+	out := make([]string, 0, len(origins))
+	for _, o := range origins {
+		if _, rest, ok := strings.Cut(o, "://"); ok {
+			out = append(out, rest)
+		} else {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func (s *Server) newHuma() huma.API {
+	cfg := huma.DefaultConfig("Kild API", s.version)
+	cfg.CreateHooks = nil // no $schema links in bodies: clients get plain objects
+	cfg.Components.Schemas = huma.NewMapRegistry("#/components/schemas/", schemaNamer)
+	cfg.OpenAPIPath = "/v1/openapi"
+	cfg.DocsPath = "/v1/docs"
+	cfg.SchemasPath = "/v1/schemas"
+	cfg.DocsRenderer = setDocsRenderer.Get(s.cfg, config.Instance)
+	cfg.Info.Description = "Everything the Kild dashboard does goes through this API. Authenticate with the session cookie " +
+		"(browser) or `Authorization: Bearer kild_pat_…` (personal or project token). Errors are RFC 9457 problem documents with a " +
+		"stable `code`. Live data: one WebSocket at `/v1/live` (binary protobuf, kild.live.v1) or HTTP streams at `/v1/live/stream`."
+	cfg.Components.SecuritySchemes = map[string]*huma.SecurityScheme{
+		"bearer":  {Type: "http", Scheme: "bearer", Description: "A personal or project token: kild_pat_… / kild_prj_…"},
+		"session": {Type: "apiKey", In: "cookie", Name: auth.CookieName, Description: "The browser session cookie (named __Host-kild_session over HTTPS)."},
+	}
+	cfg.Security = []map[string][]string{{"bearer": {}}, {"session": {}}}
+	huma.NewError = newProblem
+	return humago.New(s.mux, cfg)
+}
+
+// schemaNamer names schemas like Huma does, prefixing types from packages
+// whose names collide (livev1.LogLine and component.LogLine both exist).
+func schemaNamer(t reflect.Type, hint string) string {
+	name := huma.DefaultSchemaNamer(t, hint)
+	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
+		t = t.Elem()
+	}
+	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema"}[path.Base(t.PkgPath())]
+	if prefix != "" && !strings.HasPrefix(name, prefix) {
+		name = prefix + name
+	}
+	return name
+}
+
+// ---- problems (RFC 9457) ----
+
+// Problem is an RFC 9457 problem document with Kild's extension members.
+type Problem struct {
+	huma.ErrorModel
+	Code       string            `json:"code,omitempty" doc:"Stable machine-readable error code, e.g. not_found, conflict, confirmation_required."`
+	Conflicts  []domain.Conflict `json:"conflicts,omitempty" doc:"For changeset conflicts: each clashing JSON Pointer with base, head and mine values."`
+	RetryAfter int               `json:"retryAfterSeconds,omitempty" doc:"When to retry (also sent as Retry-After)."`
+}
+
+func newProblem(status int, msg string, errs ...error) huma.StatusError {
+	p := &Problem{ErrorModel: huma.ErrorModel{Status: status, Title: http.StatusText(status), Detail: msg}, Code: codeFor(status)}
+	for _, e := range errs {
+		if e == nil {
+			continue
+		}
+		var d *huma.ErrorDetail
+		if errors.As(e, &d) {
+			p.Errors = append(p.Errors, d)
+		} else {
+			p.Errors = append(p.Errors, &huma.ErrorDetail{Message: e.Error()})
+		}
+	}
+	if status == http.StatusUnprocessableEntity && p.Code == "invalid" && len(p.Errors) > 0 {
+		p.Code = "validation_failed"
+	}
+	p.Type = "urn:kild:problem:" + p.Code
+	return p
+}
+
+func codeFor(status int) string {
+	switch status {
+	case 400:
+		return "bad_request"
+	case 401:
+		return "unauthenticated"
+	case 403:
+		return "forbidden"
+	case 404:
+		return "not_found"
+	case 409:
+		return "conflict"
+	case 412:
+		return "precondition_failed"
+	case 413:
+		return "too_large"
+	case 422:
+		return "invalid"
+	case 428:
+		return "confirmation_required"
+	case 429:
+		return "rate_limited"
+	case 503:
+		return "unavailable"
+	}
+	if status >= 500 {
+		return "internal"
+	}
+	return "error"
+}
+
+func problem(status int, code, title, detail string) *Problem {
+	p := newProblem(status, detail).(*Problem)
+	p.Code, p.Title, p.Type = code, title, "urn:kild:problem:"+code
+	return p
+}
+
+// fail maps domain and store errors to problems. Unknown errors are logged
+// and become a 500 without internals.
+func (s *Server) fail(err error) error {
+	if err == nil {
+		return nil
+	}
+	var hp huma.StatusError
+	if errors.As(err, &hp) {
+		return err
+	}
+	var ce *domain.ConflictError
+	var rl *auth.RateLimitError
+	var mbe *http.MaxBytesError
+	var ice *component.InvalidConfigError
+	switch {
+	case errors.As(err, &ce):
+		p := problem(409, "changeset_conflict", "Changes clash with a newer revision",
+			ce.Error()+". Review the clashing values, then edit or discard them and apply again.")
+		p.Conflicts = ce.Conflicts
+		return p
+	case errors.As(err, &rl):
+		p := problem(429, "rate_limited", "Too many attempts", rl.Error())
+		p.RetryAfter = int(rl.RetryAfter.Seconds()) + 1
+		return huma.ErrorWithHeaders(p, http.Header{"Retry-After": {fmt.Sprint(p.RetryAfter)}})
+	case errors.As(err, &mbe):
+		return problem(413, "too_large", "Request too large", err.Error())
+	case errors.As(err, &ice):
+		p := problem(422, "invalid_config", "Configuration not valid", ice.Error())
+		if ice.Diagnostics != nil {
+			for _, d := range ice.Diagnostics.Errors {
+				p.Errors = append(p.Errors, &huma.ErrorDetail{Message: d.GetMessage(), Location: d.GetPath()})
+			}
+		}
+		return p
+	case errors.Is(err, auth.ErrUnauthenticated):
+		return problem(401, "unauthenticated", "Not signed in", "Sign in, or send a token as Authorization: Bearer kild_pat_….")
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		return problem(401, "invalid_credentials", "Wrong email or password", "Check both and try again.")
+	case errors.Is(err, auth.ErrWrongPassword):
+		return problem(403, "wrong_password", "Wrong password", "Enter your current password to confirm.")
+	case errors.Is(err, auth.ErrDisabled):
+		return problem(403, "account_disabled", "Account disabled", "Ask an admin to re-enable your account.")
+	case errors.Is(err, auth.ErrSetupDone):
+		return problem(409, "setup_done", "Setup is already complete", "Sign in with the owner account instead.")
+	case errors.Is(err, auth.ErrBadSetupToken):
+		return problem(403, "bad_setup_token", "Setup link not valid", err.Error())
+	case errors.Is(err, auth.ErrWeakPassword), errors.Is(err, auth.ErrBadExpiry):
+		return problem(422, "invalid", "Not accepted", err.Error())
+	case errors.Is(err, authz.ErrForbidden):
+		return problem(403, "forbidden", "Not allowed", err.Error())
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, component.ErrNotFound):
+		return problem(404, "not_found", "Not found", err.Error())
+	case errors.Is(err, store.ErrConflict):
+		return problem(409, "conflict", "Conflict", err.Error())
+	case errors.Is(err, store.ErrInvalid):
+		return problem(422, "invalid", "Not valid", err.Error())
+	case errors.Is(err, context.Canceled):
+		return problem(499, "cancelled", "Request cancelled", "The client went away.")
+	case errors.Is(err, context.DeadlineExceeded):
+		return problem(504, "timeout", "Timed out", "The operation took too long. Try again.")
+	}
+	s.log.Error("request failed", "err", err)
+	return problem(500, "internal", "Internal error", "Something went wrong on the server. It has been logged.")
+}
+
+// confirmRequired answers 428 with instructions an agent or script can follow.
+func confirmRequired(what, how string) error {
+	return problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required",
+		what+" cannot be undone. Repeat the request with "+how+" to confirm.")
+}
+
+// writeProblem writes a problem outside Huma (middleware).
+func writeProblem(w http.ResponseWriter, status int, code, title, detail string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(status)
+	// Headers are sent; a failed body write has nowhere to go.
+	_, _ = fmt.Fprintf(w, `{"type":%q,"title":%q,"status":%d,"detail":%q,"code":%q}`, "urn:kild:problem:"+code, title, status, detail, code)
+}
+
+// ---- ETags ----
+
+func etag(v string) string { return `"` + v + `"` }
+
+// ifMatch checks an If-Match header against the current ETag value.
+func ifMatch(header, current string) error {
+	if header == "" || header == "*" {
+		return nil
+	}
+	for _, part := range strings.Split(header, ",") {
+		v := strings.TrimSpace(part)
+		v = strings.TrimPrefix(v, "W/")
+		if strings.Trim(v, `"`) == current {
+			return nil
+		}
+	}
+	return problem(http.StatusPreconditionFailed, "precondition_failed", "Changed since you loaded it",
+		fmt.Sprintf("The current version is %s. Reload, reapply your change and send If-Match: %s.", etag(current), etag(current)))
+}
+
+func versionTag(t time.Time) string { return fmt.Sprintf("t%d", t.UnixMilli()) }

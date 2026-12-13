@@ -1,0 +1,174 @@
+package api
+
+import (
+	"encoding/json"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+)
+
+// The web log view runs the same cases (web/src/logs/filter.test.ts).
+func TestDetectLevelFixture(t *testing.T) {
+	raw, err := os.ReadFile("testdata/log-levels.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cases []struct{ Stream, Text, Level string }
+	if err := json.Unmarshal(raw, &cases); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if got := detectLevel(c.Stream, c.Text, "error"); got != c.Level {
+			t.Errorf("%s %q: got %s, want %s", c.Stream, c.Text, got, c.Level)
+		}
+	}
+	if got := detectLevel("stderr", "npm notice", "warn"); got != "warn" {
+		t.Errorf("stderr level setting ignored: %s", got)
+	}
+}
+
+func TestLogFilter(t *testing.T) {
+	cfg := config.NewResolver(nil, nil)
+	t0 := time.Date(2026, 12, 13, 10, 0, 0, 0, time.UTC)
+	lines := []*livev1.LogLine{
+		{Seq: 1, TimeMs: t0.UnixMilli(), Stream: "stdout", Text: "GET /api/items 200", DeploymentId: "d1"},
+		{Seq: 2, TimeMs: t0.Add(time.Minute).UnixMilli(), Stream: "stderr", Text: "Error: boom", DeploymentId: "d1"},
+		{Seq: 3, TimeMs: t0.Add(2 * time.Minute).UnixMilli(), Stream: "stdout", Text: "WARN slow query 900ms", DeploymentId: "d2"},
+	}
+	run := func(in LogFilterQuery, before uint64) []uint64 {
+		t.Helper()
+		f, err := in.filter(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.beforeSeq = before
+		var out []uint64
+		for _, l := range lines {
+			if f.match(l) {
+				out = append(out, l.Seq)
+			}
+		}
+		return out
+	}
+	eq := func(name string, got []uint64, want ...uint64) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s: got %v want %v", name, got, want)
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Fatalf("%s: got %v want %v", name, got, want)
+			}
+		}
+	}
+	eq("all", run(LogFilterQuery{}, 0), 1, 2, 3)
+	eq("text, case-insensitive", run(LogFilterQuery{Q: "error"}, 0), 2)
+	eq("text, case-sensitive", run(LogFilterQuery{Q: "error", Case: true}, 0))
+	eq("literal dot", run(LogFilterQuery{Q: "."}, 0))
+	eq("regex", run(LogFilterQuery{Q: `\d{3}ms$`, Regex: true}, 0), 3)
+	eq("levels", run(LogFilterQuery{Levels: []string{"error,warn"}}, 0), 2, 3)
+	eq("since/until", run(LogFilterQuery{Since: t0.Add(30 * time.Second).Format(time.RFC3339), Until: strconv.FormatInt(t0.Add(90*time.Second).UnixMilli(), 10)}, 0), 2)
+	eq("deployment", run(LogFilterQuery{DeploymentID: "d2"}, 0), 3)
+	eq("streams", run(LogFilterQuery{Streams: []string{"stdout"}}, 0), 1, 3)
+	eq("before", run(LogFilterQuery{}, 3), 1, 2)
+
+	for _, bad := range []LogFilterQuery{{Q: "(", Regex: true}, {Levels: []string{"loud"}}, {Since: "yesterday"}} {
+		if _, err := bad.filter(cfg); err == nil {
+			t.Errorf("%+v: no error", bad)
+		} else if _, ok := err.(*Problem); !ok {
+			t.Errorf("%+v: %T is not a problem", bad, err)
+		}
+	}
+}
+
+func TestRedaction(t *testing.T) {
+	s := &Server{cfg: config.NewResolver(nil, nil)}
+	doc := &domain.Document{Resources: map[string]*domain.Resource{
+		"r1": {Variables: map[string]domain.Variable{
+			"DB_PASSWORD": {Value: "hunter2hunter2"},          // secret by name
+			"SIGNING":     {Value: "abcd-efgh", Sealed: true}, // sealed
+			"PORT":        {Value: "3000"},                    // neither: kept
+			"SHORT_TOKEN": {Value: "ab"},                      // too short to mask
+		}},
+	}, SharedVariables: map[string]domain.Variable{"STRIPE_KEY": {Value: "shared-secret-value"}}}
+	r, err := s.newRedactor(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := strings.Join([]string{
+		"connecting with hunter2hunter2 on port 3000",
+		"key abcd-efgh and shared-secret-value",
+		"Authorization: Bearer abcdefghijklmnop",
+		"api_key=zzzzzzzzzz&x=1",
+		"jwt eyJhbGciOi.eyJzdWIiOiIx.c2lnbmF0dXJl",
+		"token ghp_abcdefghijklmnopqrstuvwxyz0123",
+		"postgres://app:s3cretpw@db:5432/app",
+		"aws AKIAABCDEFGHIJKLMNOP done",
+		"nothing here, ab",
+	}, "\n")
+	out, n := r.redact(in)
+	for _, leak := range []string{"hunter2hunter2", "abcd-efgh", "shared-secret-value", "abcdefghijklmnop", "zzzzzzzzzz", "eyJhbGciOi", "ghp_", "s3cretpw", "AKIA"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("%q not masked:\n%s", leak, out)
+		}
+	}
+	for _, keep := range []string{"port 3000", "Authorization: Bearer [REDACTED]", "api_key=[REDACTED]&x=1", "postgres://app:[REDACTED]@db:5432/app", "nothing here, ab"} {
+		if !strings.Contains(out, keep) {
+			t.Errorf("want %q in:\n%s", keep, out)
+		}
+	}
+	if n != 9 {
+		t.Errorf("redactions = %d, want 9:\n%s", n, out)
+	}
+
+	cfg := config.NewResolver(config.NewMemStore(), nil)
+	if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, "logs.share.redact.patterns", "order-\\d+", ""); err != nil {
+		t.Fatal(err)
+	}
+	r, err = (&Server{cfg: cfg}).newRedactor(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, n := r.redact("paid order-42"); out != "paid [REDACTED]" || n != 1 {
+		t.Errorf("extra pattern: %q %d", out, n)
+	}
+}
+
+func TestFirstURLAndLimiter(t *testing.T) {
+	for body, want := range map[string]string{
+		"https://paste.rs/abc\n":                   "https://paste.rs/abc",
+		"https://x.in/delete/k1\nhttps://x.in/abc": "https://x.in/abc",
+		"abc123": "https://shockbin.example/abc123",
+		`{"url":"https://shockbin.example/q1","delete":"https://shockbin.example/q1/delete/k"}`: "https://shockbin.example/q1",
+	} {
+		if got, err := firstURL([]byte(body), "https://shockbin.example/"); err != nil || got != want {
+			t.Errorf("%q: got %q %v, want %q", body, got, err, want)
+		}
+	}
+	if _, err := firstURL([]byte("<html>error page</html>"), "https://x/"); err == nil {
+		t.Error("html answer accepted as a link")
+	}
+
+	var l shareLimiter
+	now := time.Now()
+	for i := range 2 {
+		if l.take("u", 2, time.Minute, now) != 0 {
+			t.Fatalf("take %d refused", i+1)
+		}
+	}
+	if l.take("u", 2, time.Minute, now) == 0 {
+		t.Fatal("third allowed")
+	}
+	if l.take("v", 2, time.Minute, now) != 0 {
+		t.Fatal("other user limited")
+	}
+	if l.take("u", 2, time.Minute, now.Add(time.Minute)) != 0 {
+		t.Fatal("window did not slide")
+	}
+}

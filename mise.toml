@@ -1,0 +1,18 @@
+# Tool versions for Kild. `mise install` gives you everything `just` and CI use.
+# CI installs from this same file (jdx/mise-action), so a bump here is a bump everywhere.
+# Bump a tool: edit the version, run `mise install`, then `just check`.
+
+[tools]
+go = "1.26.12"                # go.mod states the minimum (1.26.4); this is the toolchain we build with
+node = "26.15.0"              # runs Vite and Playwright
+bun = "1.4.4"                 # package installs and scripts in web/
+buf = "1.76.0"                # protobuf lint, breaking checks, codegen
+just = "1.48.1"               # task runner (see justfile)
+golangci-lint = "2.16.0"      # Go lint (default "standard" linter set; add .golangci.yml to tune)
+goreleaser = "2.20.6"         # `just release-snapshot`
+
+# Codegen plugins: keep these equal to the runtime versions in go.mod,
+# or generated code and its runtime library drift apart.
+"go:google.golang.org/protobuf/cmd/protoc-gen-go" = "1.36.12"
+"go:connectrpc.com/connect/cmd/protoc-gen-connect-go" = "1.21.1"
+

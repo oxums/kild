@@ -1,0 +1,171 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"path"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/live"
+	"github.com/lu2000luk/kild/core/store"
+)
+
+func (s *Server) register() {
+	s.registerAuth()
+	s.registerSecrets()
+	s.registerProjects()
+	s.registerEnvs()
+	s.registerVarCatalog()
+	s.registerDeploy()
+	s.registerLogs()
+	s.registerConfig()
+	s.registerComponents()
+	s.registerEvents()
+	s.registerLive()
+	s.registerWeb()
+}
+
+func (s *Server) registerEvents() {
+	type eventsIn struct {
+		Topic []string `query:"topic" required:"true" doc:"Topics to read (repeat or comma-separate). \"user\" is your own topic."`
+		After uint64   `query:"after" doc:"Only events with seq greater than this."`
+		Limit int      `query:"limit" minimum:"0" maximum:"100000"`
+	}
+	type eventsOut struct {
+		Body struct {
+			Items  []domain.Event `json:"items" doc:"Oldest first."`
+			Next   uint64         `json:"next,omitempty" doc:"Pass as after for the next page; absent on the last page."`
+			Denied []string       `json:"denied,omitempty" doc:"Topics you may not read."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "list-events", Method: http.MethodGet, Path: "/v1/events", Tags: []string{"Live"},
+		Summary: "Event history", Description: "Logged events of the given topics, oldest first (the same events the live socket delivers). Retention: events.retention.*."},
+		func(ctx context.Context, in *eventsIn) (*eventsOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out := &eventsOut{}
+			var topics []string
+			for _, t := range splitList(in.Topic) {
+				mapped := t
+				if t == "user" {
+					mapped = domain.TopicUser(p.User.ID)
+				}
+				if s.Authz.Topic(ctx, p, mapped) {
+					topics = append(topics, mapped)
+				} else {
+					out.Body.Denied = append(out.Body.Denied, t)
+				}
+			}
+			out.Body.Items = []domain.Event{}
+			if len(topics) == 0 {
+				return out, nil
+			}
+			limit := store.Limit(s.cfg, store.Page{Limit: in.Limit})
+			evs, err := s.st.EventsAfter(ctx, in.After, topics, limit+1)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if len(evs) > limit {
+				evs = evs[:limit]
+				out.Body.Next = evs[len(evs)-1].Seq
+			}
+			for i := range evs {
+				if s.Authz.Event(ctx, p, &evs[i]) {
+					out.Body.Items = append(out.Body.Items, evs[i])
+				}
+			}
+			return out, nil
+		})
+}
+
+func splitList(in []string) []string {
+	var out []string
+	for _, v := range in {
+		for _, t := range strings.Split(v, ",") {
+			if t = strings.TrimSpace(t); t != "" {
+				out = append(out, t)
+			}
+		}
+	}
+	return out
+}
+
+// registerLive mounts the hub and documents its endpoints in the OpenAPI spec.
+func (s *Server) registerLive() {
+	s.mux.HandleFunc("GET /v1/live", s.Hub.ServeWS)
+	s.mux.HandleFunc("GET /v1/live/stream", s.Hub.ServeStream)
+	oapi := s.api.OpenAPI()
+	oapi.AddOperation(&huma.Operation{OperationID: "live-socket", Method: http.MethodGet, Path: "/v1/live", Tags: []string{"Live"},
+		Summary: "Live data WebSocket",
+		Description: "Upgrade to a WebSocket carrying binary protobuf frames (kild.live.v1 ClientFrame / ServerFrame, see proto/kild/live/v1/live.proto). " +
+			"The server sends Hello; the client sends Subscribe{topics, from_seq} and gets an Ack (denied topics listed), then Batch frames per flush tick. " +
+			"Ping every Hello.heartbeat_ms. Resync means refetch over REST and resubscribe from head_seq; Goodbye carries the reason and retry_after_ms.",
+		Responses: map[string]*huma.Response{"101": {Description: "Switching protocols"}, "401": {Description: "Not signed in"}}})
+	oapi.AddOperation(&huma.Operation{OperationID: "live-stream", Method: http.MethodGet, Path: "/v1/live/stream", Tags: []string{"Live"},
+		Summary: "Live data as an HTTP stream",
+		Description: "The same events as the WebSocket for the given topics. `Accept: application/x-protobuf`: ServerFrame messages, each prefixed by a 4-byte big-endian length. " +
+			"`Accept: text/event-stream` (default): server-sent events with protojson bodies (an event's JSON payload is embedded as the object `payload`, not base64); resume with Last-Event-ID.",
+		Parameters: []*huma.Param{
+			{Name: "topic", In: "query", Required: true, Description: "Topics (repeat or comma-separate).", Schema: &huma.Schema{Type: "array", Items: &huma.Schema{Type: "string"}}},
+			{Name: "fromSeq", In: "query", Description: "Resume logged topics after this seq.", Schema: &huma.Schema{Type: "integer"}},
+		},
+		Responses: map[string]*huma.Response{"200": {Description: "A stream", Content: map[string]*huma.MediaType{
+			"text/event-stream": {Schema: &huma.Schema{Type: "string"}}, "application/x-protobuf": {Schema: &huma.Schema{Type: "string", Format: "binary"}}}}}})
+
+	huma.Register(s.api, huma.Operation{OperationID: "live-stats", Method: http.MethodGet, Path: "/v1/admin/live", Tags: []string{"Admin"},
+		Summary: "Live hub statistics (admins)", Description: "Open sockets and streams, subscribers per topic, running samplers, slow consumers dropped."},
+		func(ctx context.Context, _ *empty) (*struct{ Body live.HubStats }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if err := s.Authz.Check(ctx, p, authz.Manage, authz.Resource{Kind: authz.KindInstance}); err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body live.HubStats }{s.Hub.Stats()}, nil
+		})
+}
+
+// registerWeb serves the built dashboard: files as they are, every other
+// non-API path as index.html (client-side routes). Without a bundle it
+// explains how to get one.
+func (s *Server) registerWeb() {
+	s.mux.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
+		writeProblem(w, http.StatusNotFound, "not_found", "No such endpoint", fmt.Sprintf("%s %s is not part of the API. See /v1/docs.", r.Method, r.URL.Path))
+	})
+	if s.web == nil {
+		s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = fmt.Fprint(w, `<!doctype html><meta charset="utf-8"><title>Kild</title><body style="font:15px system-ui;max-width:36rem;margin:15vh auto;line-height:1.5">`+
+				`<h1>Kild is running</h1><p>This build has no dashboard bundle. In development, run <code>just dev</code> and open the Vite server (http://localhost:5173). `+
+				`For a single binary, build the web app (<code>cd web && bun run build</code>) and rebuild with <code>-tags webembed</code>.</p><p>API docs: <a href="/v1/docs">/v1/docs</a></p>`)
+		})
+		return
+	}
+	files := http.FileServerFS(s.web)
+	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if name == "" {
+			name = "index.html"
+		}
+		if st, err := fs.Stat(s.web, name); err != nil || st.IsDir() {
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/"
+			w.Header().Set("Cache-Control", "no-cache")
+			files.ServeHTTP(w, r2)
+			return
+		}
+		if strings.HasPrefix(name, "assets/") { // Vite's content-hashed files
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		files.ServeHTTP(w, r)
+	})
+}

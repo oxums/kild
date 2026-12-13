@@ -1,0 +1,398 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/spf13/cobra"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/lu2000luk/kild/core/api"
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/events"
+	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/lu2000luk/kild/web"
+)
+
+var (
+	setListen = config.NewString("server.http.listen", ":7680",
+		config.Desc("Listen address", "Host and port the server listens on. KILD_PORT also sets the port (the web dev server uses it too)."),
+		config.NeedsRestart())
+	setPublicURL = config.NewString("server.public_url", "",
+		config.Desc("Public URL", "The address people open, used in printed links (setup). Default: http://localhost:<port>."))
+	setReadHeaderTimeout = config.NewDuration("server.http.read_header_timeout", 10*time.Second,
+		config.Desc("Request header timeout", "How long a client may take to send request headers (slowloris protection)."),
+		config.UnitOf("ms"), config.Range(100, 600_000), config.NeedsRestart(), config.IsAdvanced())
+	setIdleTimeout = config.NewDuration("server.http.idle_timeout", 2*time.Minute,
+		config.Desc("Keep-alive idle timeout", "How long an idle keep-alive connection stays open."),
+		config.UnitOf("ms"), config.Range(1000, 3_600_000), config.NeedsRestart(), config.IsAdvanced())
+	setShutdownTimeout = config.NewDuration("server.shutdown.timeout", 15*time.Second,
+		config.Desc("Shutdown grace period", "How long a stopping server waits for requests, live clients and jobs to finish."),
+		config.UnitOf("ms"), config.Range(0, 600_000))
+	setWebDir = config.NewString("server.web.dir", "",
+		config.Desc("Dashboard directory", "Serve the dashboard from this directory (e.g. web/dist) instead of the bundle built into the binary."),
+		config.NeedsRestart(), config.IsAdvanced())
+)
+
+// serverConfig is how `kild server` and `kild dev` start the same stack.
+type serverConfig struct {
+	DataDir      string
+	ConfigFile   string
+	Listen       string   // flag override
+	ExtraOrigins []string // trusted browser origins (dev: Vite)
+	SetupURL     func(base, token string) string
+	Logger       *slog.Logger
+	OnReady      func(ctx context.Context, a *app) error // dev: seed
+}
+
+// app is the running server stack.
+type app struct {
+	st     store.Store
+	cfg    *config.Resolver
+	bus    *events.Bus
+	runner *jobs.Runner
+	host   *component.Host
+	srv    *api.Server
+	http   *http.Server
+	ln     net.Listener
+	log    *slog.Logger
+	base   string
+}
+
+func defaultDataDir() string {
+	if runtime.GOOS == "linux" {
+		return "/var/lib/kild"
+	}
+	if d, err := os.UserConfigDir(); err == nil {
+		return filepath.Join(d, "Kild")
+	}
+	return "kild-data"
+}
+
+// loadFile reads instance.yaml into dotted keys. A missing file is fine.
+func loadFile(path string) (map[string]any, error) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var m map[string]any
+	if err := yaml.Unmarshal(raw, &m); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return config.Flatten(m), nil
+}
+
+// startApp opens the store and starts every part, in dependency order.
+func startApp(ctx context.Context, sc serverConfig) (*app, error) {
+	log := sc.Logger
+	if err := os.MkdirAll(sc.DataDir, 0o750); err != nil {
+		return nil, err
+	}
+	cfgPath := sc.ConfigFile
+	if cfgPath == "" {
+		cfgPath = filepath.Join(sc.DataDir, "instance.yaml")
+	}
+	file, err := loadFile(cfgPath)
+	if err != nil {
+		return nil, err
+	}
+	// Bootstrap settings come from instance.yaml/env only: overrides live in the database being opened.
+	boot := config.NewResolver(nil, file)
+	master, source, generated, err := secrets.LoadMasterKey(sc.DataDir, nil)
+	if err != nil {
+		return nil, err
+	}
+	prev, err := secrets.LoadPreviousKeys(sc.DataDir)
+	if err != nil {
+		return nil, err
+	}
+	keys, err := secrets.New(master, prev...)
+	if err != nil {
+		return nil, err
+	}
+	log.Info("master key loaded", "source", source, "id", keys.PrimaryID())
+	if generated {
+		log.Warn("a new master key was generated: back it up; losing it loses every stored secret", "file", filepath.Join(sc.DataDir, secrets.KeyFile))
+	}
+	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(sc.DataDir, "kild.db"), Config: boot, Secrets: keys})
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if err := keys.Verify(ctx, st); err != nil {
+		_ = st.Close() // the error below is the one to report
+		if generated {
+			return nil, fmt.Errorf("%w: the master key file was just generated because none was found; restore the original %s or set %s", err, secrets.KeyFile, secrets.EnvMasterKey)
+		}
+		return nil, fmt.Errorf("%w: wrong master key? check %s, $CREDENTIALS_DIRECTORY/%s and %s", err, secrets.EnvMasterKey, secrets.CredentialName, secrets.KeyFile)
+	}
+	if err := finishKeyRotation(ctx, sc.DataDir, st, keys, log); err != nil {
+		_ = st.Close() // the error below is the one to report
+		return nil, err
+	}
+	if n, err := st.SealPlaintextSettings(ctx); err != nil {
+		_ = st.Close() // the error below is the one to report
+		return nil, fmt.Errorf("encrypt stored secret settings: %w", err)
+	} else if n > 0 {
+		log.Info("encrypted plaintext secret settings", "rows", n)
+	}
+	a := &app{st: st, log: log}
+	ok := false
+	defer func() {
+		if !ok {
+			a.close(context.Background())
+		}
+	}()
+	a.cfg = config.NewResolver(st.ConfigStore(), file)
+	if a.bus, err = events.New(ctx, st, a.cfg); err != nil {
+		return nil, err
+	}
+	go a.bus.Run(ctx)
+	a.runner = jobs.New(st, a.cfg)
+	a.host = component.New(component.Options{Store: api.ComponentStore{St: st}, Config: a.cfg, Logger: log,
+		StateDir: filepath.Join(sc.DataDir, "components")})
+	a.host.RegisterBuiltins()
+
+	bundle := web.Bundle()
+	if dir := setWebDir.Get(a.cfg, config.Instance); dir != "" {
+		bundle = os.DirFS(dir)
+	}
+	a.srv, err = api.New(api.Options{Store: st, Config: a.cfg, Bus: a.bus, Jobs: a.runner, Host: a.host,
+		Version: versionString(), Logger: log, Web: bundle, ExtraOrigins: sc.ExtraOrigins, Keys: keys, DataDir: sc.DataDir})
+	if err != nil {
+		return nil, err
+	}
+	a.runner.Start(ctx)
+	if err := a.host.Start(ctx); err != nil {
+		return nil, err
+	}
+	describe := func(ctx context.Context, comp string) ([]string, error) {
+		info, err := a.host.Describe(ctx, comp)
+		if err != nil {
+			return nil, err
+		}
+		return info.SecretPaths, nil
+	}
+	if n, err := (api.ComponentStore{St: st}).SealPlaintextSecrets(ctx, describe); err != nil {
+		return nil, fmt.Errorf("encrypt stored component secrets: %w", err)
+	} else if n > 0 {
+		log.Info("encrypted plaintext component secrets", "instances", n)
+	}
+	a.srv.Start(ctx)
+
+	listen := sc.Listen
+	if listen == "" {
+		listen = setListen.Get(a.cfg, config.Instance)
+		if p := os.Getenv("KILD_PORT"); p != "" && setListen.Get(a.cfg, config.Instance) == ":7680" {
+			listen = ":" + p
+		}
+	}
+	if a.ln, err = net.Listen("tcp", listen); err != nil {
+		return nil, fmt.Errorf("listen on %s: %w (another kild running? set --listen or KILD_PORT)", listen, err)
+	}
+	_, port, _ := net.SplitHostPort(a.ln.Addr().String())
+	a.base = strings.TrimSuffix(setPublicURL.Get(a.cfg, config.Instance), "/")
+	if a.base == "" {
+		a.base = "http://localhost:" + port
+	}
+	a.http = &http.Server{Handler: a.srv.Handler(), ReadHeaderTimeout: setReadHeaderTimeout.Get(a.cfg, config.Instance),
+		IdleTimeout: setIdleTimeout.Get(a.cfg, config.Instance), ErrorLog: slog.NewLogLogger(log.Handler(), slog.LevelWarn)}
+	go func() {
+		if err := a.http.Serve(a.ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("http server", "err", err)
+		}
+	}()
+	if sc.OnReady != nil {
+		if err := sc.OnReady(ctx, a); err != nil {
+			return nil, err
+		}
+	}
+	token, err := a.srv.Auth.EnsureSetupToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	log.Info("kild is running", "url", a.base, "api", a.base+"/v1/docs", "data", sc.DataDir, "version", versionString())
+	if token != "" {
+		url := a.base + "/setup?token=" + token
+		if sc.SetupURL != nil {
+			url = sc.SetupURL(a.base, token)
+		}
+		fmt.Fprintf(os.Stderr, "\n  ✦ First run: open this link to create the owner account (it works once):\n\n      %s\n\n", url)
+	}
+	ok = true
+	return a, nil
+}
+
+// finishKeyRotation completes a master key rotation interrupted by a crash
+// and rewraps any data key not under the primary master key (a no-op normally;
+// after a rotation done by the CLI while a server ran, it catches keys that
+// server made with the old key).
+func finishKeyRotation(ctx context.Context, dataDir string, st *sqlite.Store, keys *secrets.Keyring, log *slog.Logger) error {
+	k, err := secrets.FinishRotation(ctx, dataDir, st)
+	if err != nil {
+		return fmt.Errorf("finish master key rotation: %w", err)
+	}
+	if k != nil {
+		if _, err := keys.SetPrimary(k); err != nil {
+			return err
+		}
+		log.Warn("finished an interrupted master key rotation", "id", keys.PrimaryID())
+	}
+	var n int
+	if err := st.Tx(ctx, func(tx store.Tx) error {
+		n, err = keys.Rewrap(ctx, tx)
+		return err
+	}); err != nil {
+		return fmt.Errorf("rewrap data keys: %w", err)
+	}
+	if n > 0 {
+		log.Info("rewrapped data keys under the current master key", "keys", n)
+	}
+	return nil
+}
+
+// close stops everything in reverse order within the shutdown grace period.
+func (a *app) close(ctx context.Context) {
+	grace := 15 * time.Second
+	if a.cfg != nil {
+		grace = setShutdownTimeout.Get(a.cfg, config.Instance)
+	}
+	ctx, cancel := context.WithTimeout(ctx, grace)
+	defer cancel()
+	if a.srv != nil {
+		_ = a.srv.Shutdown(ctx) // live clients get Goodbye first
+	}
+	if a.http != nil {
+		_ = a.http.Shutdown(ctx)
+	}
+	if a.runner != nil {
+		_ = a.runner.Stop(ctx)
+	}
+	if a.host != nil {
+		_ = a.host.Close(ctx)
+	}
+	if a.bus != nil {
+		a.bus.Close()
+	}
+	if a.st != nil {
+		_ = a.st.Close()
+	}
+}
+
+// runUntilSignal starts the stack and stops it on Ctrl+C or SIGTERM.
+func runUntilSignal(sc serverConfig) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	a, err := startApp(ctx, sc)
+	if err != nil {
+		return err
+	}
+	<-ctx.Done()
+	stop()
+	a.log.Info("shutting down")
+	a.close(context.Background())
+	return nil
+}
+
+func newLogger(level string) *slog.Logger {
+	var l slog.Level
+	_ = l.UnmarshalText([]byte(level))
+	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: l}))
+}
+
+func init() {
+	var dataDir, cfgFile, listen, logLevel string
+	cmd := &cobra.Command{
+		Use:   "server",
+		Short: "Run the Kild server (API, live hub, dashboard, components)",
+		Long: `Runs the Kild control plane: the API at /v1 (docs at /v1/docs), the live socket at /v1/live,
+the dashboard, the job runner and the component host.
+
+On first start it prints a one-time setup link: whoever opens it first becomes the owner.
+Settings come from defaults, <data>/instance.yaml, KILD_* environment variables and the
+Settings screen, in that order.`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runUntilSignal(serverConfig{DataDir: dataDir, ConfigFile: cfgFile, Listen: listen, Logger: newLogger(logLevel)})
+		},
+	}
+	cmd.Flags().StringVar(&dataDir, "data", envOr("KILD_DATA_DIR", defaultDataDir()), "data directory (database, component state); env KILD_DATA_DIR")
+	cmd.Flags().StringVar(&cfgFile, "config", "", "instance.yaml path (default <data>/instance.yaml)")
+	cmd.Flags().StringVar(&listen, "listen", "", "listen address, overrides server.http.listen (e.g. :7680)")
+	cmd.Flags().StringVar(&logLevel, "log-level", "info", "debug, info, warn or error")
+	root.AddCommand(cmd)
+
+	var out string
+	openapi := &cobra.Command{
+		Use:   "openapi",
+		Short: "Print the API's OpenAPI 3.1 document",
+		Long:  "Prints the OpenAPI document the server serves at /v1/openapi.json, without starting anything. Used to generate the TypeScript client.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			doc, err := openAPIDoc(cmd.Context())
+			if err != nil {
+				return err
+			}
+			if out == "" {
+				_, err = os.Stdout.Write(append(doc, '\n'))
+				return err
+			}
+			if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil { // buf generate's clean removes gen/openapi
+				return err
+			}
+			return os.WriteFile(out, append(doc, '\n'), 0o644)
+		},
+	}
+	openapi.Flags().StringVarP(&out, "out", "o", "", "write to this file instead of stdout")
+	root.AddCommand(openapi)
+}
+
+// openAPIDoc builds the API against a throwaway in-memory database to print its spec.
+func openAPIDoc(ctx context.Context) ([]byte, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	dir, err := os.MkdirTemp("", "kild-openapi-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }() // best-effort temp cleanup
+	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(dir, "k.db")})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = st.Close() }()
+	bus, err := events.New(ctx, st, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer bus.Close()
+	srv, err := api.New(api.Options{Store: st, Bus: bus, Version: versionString(), Logger: slog.New(slog.DiscardHandler)})
+	if err != nil {
+		return nil, err
+	}
+	return srv.OpenAPI()
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}

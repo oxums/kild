@@ -1,0 +1,278 @@
+/*
+ * Canvas look (docs/18-ui-design.md, docs/ui/canvas.png) and the engine's
+ * layers (engine/Surface.tsx). Colours come from tokens only. Durations
+ * scale with --k-dur (ui.motion.speed).
+ */
+
+.k-canvas {
+  background: var(--color-canvas);
+  border-radius: var(--radius-2xl);
+  overflow: hidden;
+  isolation: isolate;
+  contain: strict;
+}
+
+/* ---------- engine layers ---------- */
+
+.k-surface {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  outline: none;
+  /* We handle every gesture; no browser panning, zooming or text selection while dragging. */
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+.k-surface[data-space] {
+  cursor: grab;
+}
+.k-surface[data-panning] {
+  cursor: grabbing;
+}
+.k-surface[data-space] .k-wire-hit,
+.k-surface[data-panning] .k-wire-hit,
+.k-surface[data-space] .k-node-shell {
+  pointer-events: none;
+}
+.k-grid {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.k-world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+.k-wires,
+.k-guides {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+}
+.k-guides path {
+  stroke: color-mix(in oklab, var(--color-accent) 85%, white);
+}
+.k-nodes {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.k-node-shell {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: var(--radius-lg);
+  outline: none;
+}
+.k-node-shell[data-selected],
+.k-node-shell[data-dragging] {
+  z-index: 1;
+}
+.k-node-shell[data-dragging] {
+  z-index: 2;
+  cursor: grabbing;
+}
+.k-node-shell:focus-visible .k-node {
+  --k-node-ring: 0 0 0 2px color-mix(in oklab, var(--color-accent) 80%, white);
+}
+/* The card a new wire will attach to. */
+.k-node-shell[data-target] .k-node {
+  --k-node-ring: 0 0 0 2.5px var(--color-accent), 0 0 28px -6px color-mix(in oklab, var(--color-accent) 60%, transparent);
+  transform: scale(1.02);
+}
+.k-marquee {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--color-accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-accent) 55%, transparent);
+  transition: opacity calc(120ms * var(--k-dur, 1)) ease;
+}
+.k-minimap {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 10;
+  border-radius: var(--radius-md);
+  background: var(--color-overlay);
+  box-shadow: var(--shadow-pop);
+  backdrop-filter: blur(16px);
+  cursor: pointer;
+  --mm-node: var(--color-surface-3);
+  --mm-view: color-mix(in oklab, var(--color-fg) 70%, transparent);
+}
+
+/* ---------- service card ---------- */
+
+.k-node {
+  --k-node-ring: 0 0 0 1px var(--color-line);
+  position: relative;
+  border-radius: var(--radius-lg);
+  /* The attachment tabs' colour; the card sits on top of it. */
+  background: color-mix(in oklab, var(--color-surface) 40%, var(--color-canvas));
+  box-shadow: var(--k-node-ring), var(--shadow-node);
+  transition:
+    box-shadow calc(160ms * var(--k-dur, 1)) ease,
+    transform calc(220ms * var(--k-dur, 1)) var(--ease-out);
+}
+/* Status border: width from ui.canvas.node.status_ring. */
+.k-node[data-tone="building"] {
+  --k-node-ring: 0 0 0 var(--k-status-ring, 2px) color-mix(in oklab, var(--color-building) 45%, transparent);
+}
+.k-node[data-tone="restarting"] {
+  --k-node-ring: 0 0 0 var(--k-status-ring, 2px) color-mix(in oklab, var(--color-restarting) 50%, transparent);
+}
+.k-node[data-tone="queued"] {
+  --k-node-ring: 0 0 0 var(--k-status-ring, 2px) color-mix(in oklab, var(--color-queued) 35%, transparent);
+}
+.k-node[data-tone="crashed"] {
+  --k-node-ring: 0 0 0 var(--k-status-ring, 2px) color-mix(in oklab, var(--color-crashed) 45%, transparent), 0 0 24px -8px color-mix(in oklab, var(--color-crashed) 45%, transparent);
+}
+.k-node[data-staged] {
+  --k-node-ring: 0 0 0 1.5px color-mix(in oklab, var(--color-staged) 65%, transparent), 0 0 26px -6px color-mix(in oklab, var(--color-staged) 40%, transparent);
+}
+/* Selected: thick white border around the service card only, drawn as a ring so nothing moves.
+   Each attachment tab below is its own thing and gets its own ring when it is selected. */
+.k-node-shell[data-selected] .k-card {
+  box-shadow:
+    0 1px 0 #ffffff0a inset,
+    0 0 0 3.5px color-mix(in oklab, var(--color-selected) 82%, transparent);
+}
+.k-card {
+  z-index: 1; /* above the tabs, so the ring's lower edge is not painted over */
+  transition: box-shadow calc(160ms * var(--k-dur, 1)) ease;
+}
+.k-node-shell[data-dragging] .k-node {
+  transform: scale(1.015);
+  box-shadow: var(--k-node-ring), 0 24px 48px -16px #000c, 0 6px 16px -6px #0009;
+}
+/* Reduced motion keeps the colour and shadow fades, drops the movement. */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .k-node {
+    transform: none !important;
+  }
+}
+:root[data-motion="reduce"] .k-node {
+  transform: none !important;
+}
+
+.k-card {
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  padding: 13px 14px;
+  box-shadow: 0 1px 0 #ffffff0a inset;
+}
+.k-node-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 22px;
+  height: 22px;
+  letter-spacing: -0.01em;
+  color: var(--color-fg);
+}
+
+/* ---------- attachment tabs (D46): one row per volume, each selectable on its own ---------- */
+
+.k-tab-row {
+  overflow: hidden; /* the row grows in from 0 height on attach */
+}
+.k-tab {
+  position: relative;
+  cursor: default;
+  outline: none;
+  border-radius: 6px;
+  transition:
+    box-shadow calc(160ms * var(--k-dur, 1)) ease,
+    background-color calc(140ms * var(--k-dur, 1)) ease;
+}
+/* A hairline between stacked tabs; the first sits right under the card. */
+.k-tab-row + .k-tab-row .k-tab::before {
+  content: "";
+  position: absolute;
+  inset: 0 12px auto;
+  height: 1px;
+  background: var(--color-line);
+  opacity: 0.6;
+}
+.k-tab[data-last] {
+  border-bottom-left-radius: var(--radius-lg);
+  border-bottom-right-radius: var(--radius-lg);
+}
+.k-tab:hover {
+  background: color-mix(in oklab, var(--color-fg) 4%, transparent);
+}
+.k-tab:focus-visible,
+.k-tab[data-selected] {
+  z-index: 2;
+  box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--color-selected) 82%, transparent);
+}
+.k-tab[data-selected]::before {
+  opacity: 0;
+}
+
+/* Drop target: a volume dragged over a service that can take it. */
+.k-node-shell[data-target] .k-card {
+  box-shadow:
+    0 1px 0 #ffffff0a inset,
+    0 0 0 2.5px color-mix(in oklab, var(--color-accent) 85%, transparent),
+    0 0 28px -6px color-mix(in oklab, var(--color-accent) 55%, transparent);
+}
+.k-node-shell[data-target] .k-node {
+  transform: scale(1.02);
+}
+
+.k-staged-dot {
+  background: var(--color-staged);
+  box-shadow: 0 0 0 2.5px var(--color-canvas), 0 0 10px 0 color-mix(in oklab, var(--color-staged) 60%, transparent);
+}
+
+/* ---------- wires ---------- */
+
+.k-wire stop {
+  /* Brand colours arrive after extraction: fade, don't snap. */
+  transition: stop-color calc(320ms * var(--k-dur, 1)) ease;
+}
+.k-wire-line {
+  opacity: 0.92;
+  transition: opacity calc(160ms * var(--k-dur, 1)) ease;
+}
+.k-wire:hover .k-wire-line {
+  opacity: 1;
+}
+.k-wire-hit {
+  pointer-events: stroke;
+  stroke-width: var(--k-hit, 32px);
+  /* The traffic bubble replaces the cursor on a wire. */
+  cursor: none;
+}
+/* Observed traffic only, no variable reference: dashed, like an inferred edge in an architecture diagram. */
+.k-wire[data-traffic-only] .k-wire-line {
+  stroke-dasharray: 2 9;
+  opacity: 0.8;
+}
+
+.k-bubble {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+  z-index: 1000;
+  will-change: transform;
+}

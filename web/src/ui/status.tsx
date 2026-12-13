@@ -1,0 +1,182 @@
+import { AnimatePresence, motion } from "motion/react";
+import type { DeploymentState, Resource } from "@/api/types";
+import { ago } from "@/lib/format";
+import { cn } from "@/lib/cn";
+import { useReduce, useSpring } from "@/lib/motion";
+import { SpinnerClassic } from "./spinners";
+import { Tip } from "./tooltip";
+
+export type StateTone = "live" | "building" | "restarting" | "queued" | "crashed" | "old";
+type S = DeploymentState | "unknown";
+
+export function stateTone(state: S): StateTone {
+  switch (state) {
+    case "active":
+    case "sleeping":
+      return "live";
+    case "queued":
+    case "waiting":
+      return "queued";
+    case "building":
+    case "deploying":
+      return "building";
+    case "failed":
+    case "crashed":
+      return "crashed";
+    default:
+      return "old";
+  }
+}
+
+const labels: Record<S, string> = {
+  active: "Running",
+  sleeping: "Sleeping",
+  queued: "Queued…",
+  waiting: "Waiting…",
+  building: "Building…",
+  deploying: "Deploying…",
+  failed: "Failed",
+  crashed: "Crashed",
+  draining: "Draining…",
+  removed: "Removed",
+  skipped: "Skipped",
+  cancelled: "Cancelled",
+  unknown: "Unknown",
+};
+
+export function stateLabel(state: S): string {
+  return labels[state] ?? state;
+}
+
+export const toneText: Record<StateTone, string> = {
+  live: "text-live",
+  building: "text-building",
+  restarting: "text-restarting",
+  queued: "text-queued",
+  crashed: "text-crashed",
+  old: "text-old",
+};
+const toneBg: Record<StateTone, string> = {
+  live: "bg-live",
+  building: "bg-building",
+  restarting: "bg-restarting",
+  queued: "bg-queued",
+  crashed: "bg-crashed",
+  old: "bg-old",
+};
+
+export function StatusDot({ state, className }: { state: S; className?: string }) {
+  const tone = stateTone(state);
+  return (
+    <span
+      aria-hidden
+      className={cn(
+        "relative inline-block size-1.5 shrink-0 rounded-full transition-colors duration-[calc(300ms*var(--k-dur,1))]",
+        toneBg[tone],
+        state === "sleeping" && "opacity-60",
+        className,
+      )}
+    />
+  );
+}
+
+/** A dot (or the classic spinner while building) and the state label in the state colour. */
+export function StatusLine({
+  state,
+  label,
+  since,
+  tone: toneOverride,
+  className,
+}: {
+  state: S;
+  label?: string;
+  since?: string | number;
+  /** Overrides the state's tone (a restart keeps state "active" but reads as building). */
+  tone?: StateTone;
+  className?: string;
+}) {
+  const tone = toneOverride ?? stateTone(state);
+  return (
+    <span className={cn("inline-flex min-w-0 items-center gap-1.5 font-mono text-2xs", toneText[tone], className)}>
+      <span className="grid size-3 shrink-0 place-items-center">
+        {tone === "building" || tone === "restarting" || tone === "queued" ? <SpinnerClassic size={12} /> : <StatusDot state={state} />}
+      </span>
+      <span className="truncate">{label ?? stateLabel(state)}</span>
+      {since != null && <span className="shrink-0 text-fg-subtle">{ago(since)}</span>}
+    </span>
+  );
+}
+
+// ---------------------------------------------------------------- service status
+
+export interface ServiceStatusInfo {
+  state: S;
+  label: string;
+  tone: StateTone;
+  /** The newest deployment failed while an older one keeps serving. */
+  lastDeployFailed: boolean;
+  /** The serving deployment is being restarted (not a new deploy). */
+  restarting: boolean;
+}
+
+/**
+ * What a service card shows for its live status, from the server's flags. The
+ * status is the serving deployment's when one serves (a failed newer deploy is
+ * a flag, not "Crashed"), and a restart keeps state "active" but reads
+ * "Restarting…" in the restarting tone (yellow).
+ */
+export function serviceStatus(status: Resource["status"] | undefined, notDeployedLabel = "Not deployed"): ServiceStatusInfo {
+  if (!status) return { state: "unknown", label: notDeployedLabel, tone: "old", lastDeployFailed: false, restarting: false };
+  const restarting = !!status.restarting;
+  return {
+    state: status.state,
+    label: restarting ? "Restarting…" : stateLabel(status.state),
+    tone: restarting ? "restarting" : stateTone(status.state),
+    lastDeployFailed: !!status.lastDeployFailed,
+    restarting,
+  };
+}
+
+/**
+ * The status line of a service plus, when its newest deploy failed while an
+ * older one serves, a small red "Last deploy failed" pill floating just above
+ * the line (absolutely placed: it never moves the line or the card; leave ~18px
+ * free above). Hover the pill for the server's message.
+ */
+export function ServiceStatus({
+  status,
+  className,
+  notDeployedLabel,
+}: {
+  status: Resource["status"] | undefined;
+  className?: string;
+  notDeployedLabel?: string;
+}) {
+  const s = serviceStatus(status, notDeployedLabel);
+  const spring = useSpring("bouncy");
+  const reduce = useReduce();
+  return (
+    <span className="relative inline-flex max-w-full min-w-0">
+      <AnimatePresence initial={false}>
+        {s.lastDeployFailed && (
+          <motion.span
+            key="failed"
+            initial={{ opacity: 0, scale: reduce ? 1 : 0.6, y: reduce ? 0 : 4 }}
+            animate={{ opacity: 1, scale: 1, y: 0, transition: spring }}
+            exit={{ opacity: 0, scale: reduce ? 1 : 0.8, transition: { duration: 0.12 } }}
+            style={{ transformOrigin: "left bottom" }}
+            className="absolute bottom-full left-0 mb-1 flex w-max"
+          >
+            <Tip content={status?.message || "The newest deployment failed; the previous one is still serving."}>
+              <span className="inline-flex h-4 max-w-full items-center gap-1 truncate rounded-full bg-crashed/12 pr-1.5 pl-1 font-sans text-2xs leading-4 font-medium whitespace-nowrap text-crashed shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-crashed)_25%,transparent)]">
+                <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-crashed" />
+                Last deploy failed
+              </span>
+            </Tip>
+          </motion.span>
+        )}
+      </AnimatePresence>
+      <StatusLine state={s.state} label={s.label} tone={s.tone} className={className} />
+    </span>
+  );
+}

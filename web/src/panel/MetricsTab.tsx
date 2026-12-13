@@ -1,0 +1,124 @@
+// Metrics tab: CPU, memory and network in uPlot, in the metric colours, over a
+// chosen range. History comes from api.metrics; new 1 s samples from the live
+// metrics store are appended as they arrive (ui.metrics.live_tail).
+import { useQuery } from "@tanstack/react-query";
+import { ChartSpline, RotateCw } from "lucide-react";
+import { useEffect, useState } from "react";
+import type uPlot from "uplot";
+import { api } from "@/api/api";
+import { qk } from "@/api/queries";
+import { bytes, cores, rate } from "@/lib/format";
+import { metricsStore } from "@/live/stores";
+import type { SettingValues } from "@/settings/defs.gen";
+import { useSetting } from "@/settings/store";
+import { Button } from "@/ui/button";
+import { EmptyState } from "@/ui/empty-state";
+import { Segmented } from "@/ui/segmented";
+import { Skeleton } from "@/ui/skeleton";
+import { errorText } from "./ops";
+import { TimeChart, type ChartSeries } from "./TimeChart";
+
+export type Range = SettingValues["ui.metrics.default_range"];
+export const RANGES: Range[] = ["15m", "1h", "6h", "24h", "7d"];
+export const rangeMs: Record<Range, number> = { "15m": 9e5, "1h": 36e5, "6h": 216e5, "24h": 864e5, "7d": 6048e5 };
+
+export interface Series {
+  t: number[];
+  cpu: number[];
+  mem: number[];
+  rx: number[];
+  tx: number[];
+}
+
+export const cpuSeries: ChartSeries[] = [{ label: "CPU", color: "ui.color.cpu", fmt: cores }];
+export const memSeries: ChartSeries[] = [{ label: "RAM", color: "ui.color.ram", fmt: (v) => bytes(v) }];
+export const netSeries: ChartSeries[] = [
+  { label: "In", color: "ui.color.net_in", fmt: rate },
+  { label: "Out", color: "ui.color.net_out", fmt: rate },
+];
+
+const empty: Series & { of?: unknown } = { t: [], cpu: [], mem: [], rx: [], tx: [] };
+
+/** History for a range plus the live tail, trimmed to the range window. */
+export function useMetricSeries(resourceId: string, range: Range) {
+  const query = useQuery({ queryKey: qk.metrics(resourceId, range), queryFn: () => api.metrics(resourceId, range) });
+  const liveTail = useSetting("ui.metrics.live_tail");
+  const base = query.data;
+  // The tail belongs to one fetched history; a new history starts a new tail.
+  const [tailState, setTail] = useState<Series & { of?: unknown }>(empty);
+  const tail = tailState.of === base ? tailState : empty;
+
+  useEffect(() => {
+    if (!liveTail || !base) return;
+    return metricsStore.subscribe(resourceId, () => {
+      const w = metricsStore.get(resourceId);
+      const i = w.latest();
+      if (i < 0) return;
+      const t = w.t[i]!;
+      setTail((prev) => {
+        const s = prev.of === base ? prev : empty;
+        const last = s.t.at(-1) ?? base.t.at(-1) ?? 0;
+        if (t <= last) return prev;
+        return {
+          of: base,
+          t: [...s.t, t],
+          cpu: [...s.cpu, w.cpu[i]!],
+          mem: [...s.mem, w.mem[i]!],
+          rx: [...s.rx, w.netIn[i]!],
+          tx: [...s.tx, w.netOut[i]!],
+        };
+      });
+    });
+  }, [resourceId, base, liveTail]);
+
+  let series: Series | undefined;
+  if (base) {
+    const all = { t: [...base.t, ...tail.t], cpu: [...base.cpu, ...tail.cpu], mem: [...base.mem, ...tail.mem], rx: [...base.rx, ...tail.rx], tx: [...base.tx, ...tail.tx] };
+    const from = (all.t.at(-1) ?? 0) - rangeMs[range];
+    const k = all.t.findIndex((t) => t >= from);
+    series = k > 0 ? { t: all.t.slice(k), cpu: all.cpu.slice(k), mem: all.mem.slice(k), rx: all.rx.slice(k), tx: all.tx.slice(k) } : all;
+  }
+  return { query, series };
+}
+
+export function MetricsTab({ resourceId }: { resourceId: string }) {
+  const initial = useSetting("ui.metrics.default_range");
+  const [range, setRange] = useState<Range>(initial);
+  const height = useSetting("ui.metrics.chart_height");
+  const { query, series } = useMetricSeries(resourceId, range);
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-fg-subtle">Last {range}</span>
+        <Segmented
+          size="sm"
+          aria-label="Range"
+          value={range}
+          onChange={setRange}
+          items={RANGES.map((r) => ({ value: r, label: r }))}
+        />
+      </div>
+      {query.error ? (
+        <EmptyState
+          icon={ChartSpline}
+          title="Couldn't load metrics"
+          body={errorText(query.error)}
+          action={<Button size="sm" icon={RotateCw} onClick={() => query.refetch()}>Try again</Button>}
+        />
+      ) : !series ? (
+        [0, 1, 2].map((i) => (
+          <div key={i} style={{ height: height + 24 }}>
+            <Skeleton className="h-full rounded-md" />
+          </div>
+        ))
+      ) : (
+        <>
+          <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={`m-${resourceId}`} />
+          <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={`m-${resourceId}`} />
+          <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={`m-${resourceId}`} />
+        </>
+      )}
+    </div>
+  );
+}

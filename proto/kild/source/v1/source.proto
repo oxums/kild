@@ -1,0 +1,170 @@
+// UNSTABLE: may change without notice until Phase 1 freezes it.
+//
+// kild.source.v1 (docs/07-build-and-source.md): turns forge webhooks into common
+// events, lists changed files, issues short-lived clone credentials, reports CI
+// state and reports back to the forge. Cloning, path matching and deploy
+// triggering are core code.
+syntax = "proto3";
+
+package kild.source.v1;
+
+import "kild/component/v1/component.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/source/v1;sourcev1";
+
+service SourceService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  // Repository picker contents.
+  rpc ListRepositories(ListRepositoriesRequest) returns (ListRepositoriesResponse);
+  // Verifies the signature and returns zero or more common events.
+  rpc ParseWebhook(ParseWebhookRequest) returns (ParseWebhookResponse);
+  rpc ListChangedFiles(ListChangedFilesRequest) returns (ListChangedFilesResponse);
+  rpc IssueCloneCredentials(IssueCloneCredentialsRequest) returns (IssueCloneCredentialsResponse);
+  rpc GetCIState(GetCIStateRequest) returns (GetCIStateResponse);
+  rpc ReportStatus(ReportStatusRequest) returns (ReportStatusResponse);
+}
+
+message Capabilities {
+  bool webhooks = 1;
+  bool polling = 2;
+  bool ci_state = 3;
+  bool commit_status = 4;
+  bool deployments = 5;
+  bool pr_comments = 6;
+  bool sign_in = 7;
+  bool pull_requests = 8;
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message Repository {
+  string id = 1; // provider id
+  string full_name = 2; // "owner/name"
+  string clone_url = 3;
+  string default_branch = 4;
+  bool private = 5;
+  string web_url = 6;
+}
+
+message ValidateRequest {
+  string repository = 1; // full name or URL
+  string ref = 2;
+}
+
+message ValidateResponse {
+  kild.component.v1.Diagnostics diagnostics = 1;
+}
+
+message ListRepositoriesRequest {
+  string query = 1;
+  uint32 limit = 2;
+}
+
+message ListRepositoriesResponse {
+  repeated Repository repositories = 1;
+}
+
+message ParseWebhookRequest {
+  map<string, string> headers = 1; // lowercased names
+  bytes body = 2;
+}
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_PUSH = 1;
+  EVENT_TYPE_PR_OPENED = 2;
+  EVENT_TYPE_PR_UPDATED = 3;
+  EVENT_TYPE_PR_CLOSED = 4;
+  EVENT_TYPE_CI_FINISHED = 5;
+}
+
+message SourceEvent {
+  EventType type = 1;
+  string repository = 2;
+  string ref = 3;
+  string commit = 4;
+  string before = 5;
+  uint32 pr_number = 6;
+  bool pr_from_fork = 7;
+  string author = 8;
+  string message = 9;
+  CIState ci_state = 10;
+}
+
+message ParseWebhookResponse {
+  repeated SourceEvent events = 1;
+}
+
+message ListChangedFilesRequest {
+  string repository = 1;
+  string base = 2;
+  string head = 3;
+}
+
+message ListChangedFilesResponse {
+  repeated string paths = 1;
+  bool truncated = 2; // the forge capped the list: treat as "everything changed"
+}
+
+message IssueCloneCredentialsRequest {
+  string repository = 1;
+}
+
+message IssueCloneCredentialsResponse {
+  string clone_url = 1;
+  string username = 2;
+  string password = 3;
+  int64 expires_at_ms = 4;
+}
+
+enum CIState {
+  CI_STATE_UNSPECIFIED = 0;
+  CI_STATE_NONE = 1;
+  CI_STATE_PENDING = 2;
+  CI_STATE_SUCCESS = 3;
+  CI_STATE_FAILURE = 4;
+}
+
+message Check {
+  string name = 1;
+  CIState state = 2;
+  string url = 3;
+}
+
+message GetCIStateRequest {
+  string repository = 1;
+  string commit = 2;
+}
+
+message GetCIStateResponse {
+  CIState state = 1;
+  repeated Check checks = 2;
+}
+
+enum ReportKind {
+  REPORT_KIND_UNSPECIFIED = 0;
+  REPORT_KIND_COMMIT_STATUS = 1;
+  REPORT_KIND_DEPLOYMENT = 2;
+  REPORT_KIND_PR_COMMENT = 3;
+}
+
+message ReportStatusRequest {
+  string repository = 1;
+  string commit = 2;
+  ReportKind kind = 3;
+  string state = 4; // "pending" | "success" | "failure"
+  string url = 5;
+  string description = 6;
+  uint32 pr_number = 7;
+  string body = 8; // PR comment markdown
+  string environment = 9;
+}
+
+message ReportStatusResponse {
+  string id = 1; // provider id of the status/comment, for later updates
+}

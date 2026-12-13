@@ -1,0 +1,97 @@
+package domain
+
+import (
+	"encoding/json"
+	"slices"
+	"time"
+)
+
+// DeploymentState follows the state machine in docs/03-architecture.md.
+type DeploymentState string
+
+const (
+	DeployQueued    DeploymentState = "queued"
+	DeployWaiting   DeploymentState = "waiting"
+	DeployBuilding  DeploymentState = "building"
+	DeployDeploying DeploymentState = "deploying"
+	DeployActive    DeploymentState = "active"
+	DeploySleeping  DeploymentState = "sleeping"
+	DeployDraining  DeploymentState = "draining"
+	DeployRemoved   DeploymentState = "removed"
+	DeployFailed    DeploymentState = "failed"
+	DeployCrashed   DeploymentState = "crashed"
+	DeploySkipped   DeploymentState = "skipped"
+	DeployCancelled DeploymentState = "cancelled"
+)
+
+// Terminal reports whether no transition leaves s.
+func (s DeploymentState) Terminal() bool {
+	switch s {
+	case DeployRemoved, DeployFailed, DeployCrashed, DeploySkipped, DeployCancelled:
+		return true
+	}
+	return false
+}
+
+var (
+	pipeline = []DeploymentState{DeployQueued, DeployWaiting, DeployBuilding, DeployDeploying, DeployActive}
+	abort    = []DeploymentState{DeployFailed, DeployCrashed, DeploySkipped, DeployCancelled}
+)
+
+// CanTransition reports whether from → to is allowed. The pipeline
+// Queued → Waiting → Building → Deploying → Active may skip steps forward (an
+// image deploy has no build, most deploys have no gate); any non-terminal
+// state before Draining may end in Failed, Crashed, Skipped or Cancelled.
+func CanTransition(from, to DeploymentState) bool {
+	if from.Terminal() || from == to {
+		return false
+	}
+	fi, ti := slices.Index(pipeline, from), slices.Index(pipeline, to)
+	switch {
+	case fi >= 0 && ti > fi:
+		return true
+	case slices.Contains(abort, to):
+		return from != DeployDraining || to == DeployFailed
+	case from == DeployActive:
+		return to == DeploySleeping || to == DeployDraining
+	case from == DeploySleeping:
+		return to == DeployActive || to == DeployDraining || to == DeployRemoved
+	case from == DeployDraining:
+		return to == DeployRemoved
+	}
+	return false
+}
+
+// Deployment is an immutable snapshot of what to run plus mutable progress
+// fields (state, step, attempt, lease) that make the pipeline resumable after
+// a restart.
+type Deployment struct {
+	ID            string          `json:"id"`
+	EnvironmentID string          `json:"environmentId"`
+	ResourceID    string          `json:"resourceId"`
+	Revision      int64           `json:"revision"` // the document revision it came from
+	State         DeploymentState `json:"state"`
+	Step          string          `json:"step,omitempty"` // current idempotent step within the state
+	Attempt       int             `json:"attempt"`
+	LeaseOwner    string          `json:"leaseOwner,omitempty"`
+	LeaseUntil    *time.Time      `json:"leaseUntil,omitempty"`
+	Snapshot      json.RawMessage `json:"snapshot,omitempty"` // resolved spec, variables by reference, bindings
+	ImageDigest   string          `json:"imageDigest,omitempty"`
+	Message       string          `json:"message,omitempty"` // latest human-readable status
+	TriggeredBy   string          `json:"triggeredBy,omitempty"`
+	RollbackOf    string          `json:"rollbackOf,omitempty"` // the deployment whose snapshot this reuses
+	CreatedAt     time.Time       `json:"createdAt"`
+	UpdatedAt     time.Time       `json:"updatedAt"`
+	FinishedAt    *time.Time      `json:"finishedAt,omitempty"`
+}
+
+// DeploymentTransition is one stored state change, for the deployment page.
+type DeploymentTransition struct {
+	DeploymentID string          `json:"deploymentId"`
+	From         DeploymentState `json:"from"`
+	To           DeploymentState `json:"to"`
+	Step         string          `json:"step,omitempty"`
+	Message      string          `json:"message,omitempty"`
+	ActorID      string          `json:"actorId,omitempty"`
+	At           time.Time       `json:"at"`
+}

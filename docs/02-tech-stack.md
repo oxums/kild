@@ -82,9 +82,9 @@ Do not depend on MinIO (its repository is archived) or on any library that needs
 | Build | Vite 8 |
 | Routing | TanStack Router, as a plain single-page app |
 | Server state | TanStack Query, patched by the event stream |
-| Canvas | `@xyflow/react` (React Flow) |
+| Canvas | Kild's own engine (D39): one transformed DOM layer for nodes, one SVG layer for rope-physics wires |
 | Components | shadcn/ui on Base UI, Tailwind 4 |
-| Terminal | xterm.js |
+| Terminal | wterm (`@wterm/react`, DOM renderer, WASM VT core; D45) |
 | Logs | TanStack Virtual over a fixed-size ring buffer |
 | Charts | uPlot |
 | Editor | CodeMirror 6 |

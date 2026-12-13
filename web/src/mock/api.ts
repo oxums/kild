@@ -1,0 +1,562 @@
+// KildApi in the browser, over MockServer. Every call waits a realistic
+// latency (ui.mock.latency_min..max), can fail on purpose
+// (ui.mock.api_failure_rate), checks the session like the server, and returns
+// copies so callers can never mutate mock state.
+import { ApiError, type KildApi, type ResourcePatch } from "@/api/api";
+import type { ComponentInstance, Icon, JsonSchema, Project, Resource, StagedChange, Volume } from "@/api/types";
+import { dnsLabelError } from "@/lib/dns";
+import { compileQuery, inRange, levelOf, testLine, type Level } from "@/logs/filter";
+import { getSetting, settingDef } from "@/settings/store";
+import type { ResolvedSetting } from "@/settings/types";
+import { componentUsageOf, handOverDefault, mockRecoveryKey, newRecoveryCode } from "./security";
+import { buildCatalog } from "./catalog";
+import { platformVars, VOLUME_LIMIT, volumeSize, type MockServer } from "./server";
+
+const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+export function createMockApi(server: MockServer, settings: { latency: () => [number, number]; failureRate: () => number }): KildApi {
+  const s = () => server.state;
+
+  async function call<T>(fn: () => T, o: { auth?: boolean; extra?: number } = { auth: true }): Promise<T> {
+    const [lo, hi] = settings.latency();
+    await sleep(lo + Math.random() * Math.max(0, hi - lo) + (o.extra ?? 0));
+    if (Math.random() < settings.failureRate()) throw new ApiError(503, "The server is busy", "Simulated failure (ui.mock.api_failure_rate). Try again.");
+    if (o.auth !== false && !(s().signedIn && s().setupComplete)) throw new ApiError(401, "Not signed in", "Your session has ended. Sign in again.");
+    return clone(fn());
+  }
+
+  const session = () =>
+    s().signedIn && s().setupComplete ? { user: s().user, setupComplete: true, recoveryKeyPending: s().user.role === "owner" && !!s().recoveryKeyPending } : null;
+  const ownerOnly = () => {
+    if (s().user.role !== "owner") throw new ApiError(403, "Only the owner can do this", "The master key belongs to the instance owner.", "owner_only");
+  };
+  // shortcut: like signIn, any password of 4+ characters is right; one containing "wrong" fails, to try that path.
+  const checkPassword = (password: string) => {
+    if (password.length < 4 || /wrong/i.test(password))
+      throw new ApiError(403, "Wrong password", "In demo mode any password of 4 or more characters works, except one containing “wrong”.", "wrong_password");
+  };
+  const recoveryKey = () => mockRecoveryKey((s().recoveryCode ??= newRecoveryCode()));
+  const publicInstance = (c: ComponentInstance): ComponentInstance => c; // secrets never live in `config`
+
+  /** path.Clean for mount paths: no empty, "." or trailing segments; ".." climbs. */
+  const cleanPath = (p: string) => {
+    const out: string[] = [];
+    for (const seg of p.trim().split("/")) {
+      if (seg === "" || seg === ".") continue;
+      if (seg === "..") out.pop();
+      else out.push(seg);
+    }
+    return p.trim().startsWith("/") ? `/${out.join("/")}` : out.join("/");
+  };
+
+  /** Like core/api checkVolumes (D46): the mounts a service may have, as the tabs it shows. */
+  function checkVolumes(envId: string, target: Resource, mounts: { volume: string; mountPath: string }[]): Volume[] {
+    if (target.kind === "volume" || target.kind === "bucket") throw new ApiError(422, `A ${target.kind} can't have volumes`, undefined, "volumes_unsupported");
+    if (mounts.length > VOLUME_LIMIT)
+      throw new ApiError(422, "Too many volumes", `A service can have at most ${VOLUME_LIMIT} volumes (limits.service.volumes).`, "volume_limit");
+    const draft = server.draftResources(envId);
+    const paths = new Set<string>();
+    return mounts.map((m, i) => {
+      const v = draft.find((r) => r.id === m.volume);
+      if (!v || v.kind !== "volume") throw new ApiError(422, "Not a volume", `${m.volume} is not a volume in this environment.`);
+      if (mounts.findIndex((x) => x.volume === m.volume) !== i) throw new ApiError(422, "Volume listed twice", `${v.name} is attached once.`);
+      const owner = draft.find((r) => r.id !== target.id && r.volumes.some((x) => x.id === v.id));
+      if (owner) throw new ApiError(409, "Volume in use", `${v.name} is attached to “${owner.name}”. Detach it there first.`, "volume_attached");
+      const p = cleanPath(m.mountPath);
+      if (!p.startsWith("/")) throw new ApiError(422, "Use an absolute mount path", `“${m.mountPath}” must start with /.`);
+      if (p === "/") throw new ApiError(422, "A volume can't be mounted at /");
+      if (paths.has(p)) throw new ApiError(409, "Mount path taken", `${target.name} already mounts a volume at ${p}.`, "mount_path_taken");
+      paths.add(p);
+      return { id: v.id, name: v.name, usedBytes: v.usedBytes ?? 0, sizeBytes: volumeSize(v), mountPath: p };
+    });
+  }
+
+  function updateChanges(envId: string, rid: string, patch: ResourcePatch) {
+    const created = server.stagedCreate(envId, rid);
+    const { resource } = server.findResource(rid);
+    const head = server.state.resources[envId]?.find((r) => r.id === rid);
+    const name = resource.name;
+
+    let hostname: string | undefined;
+    if (patch.hostname !== undefined) {
+      hostname = patch.hostname.trim(); // "" = automatic again: derived from the name (server.deriveHostnames)
+      if (hostname) {
+        const bad = dnsLabelError(hostname);
+        if (bad) throw new ApiError(422, "Invalid hostname", `${bad}.`);
+        // Like the server, only an explicit hostname clashes; automatic ones step aside (-2, -3…).
+        const clash = server.draftResources(envId).find((r) => r.id !== rid && r.hostname === hostname && !r.hostnameAuto);
+        if (clash) throw new ApiError(409, "Hostname taken", `${hostname}.internal is used by “${clash.name}”.`, "hostname_taken");
+      }
+    }
+
+    const volumes = patch.volumes && checkVolumes(envId, resource, patch.volumes);
+    if (patch.config?.sizeBytes !== undefined && resource.kind === "volume" && Number(patch.config.sizeBytes) < volumeSize(resource))
+      throw new ApiError(422, "Volumes only grow", "Shrinking a volume could lose data. Pick a size at least as big as it is now.", "volume_shrink");
+
+    if (created) {
+      // Edits to a staged new service fold into its create.
+      const after = created.after as Resource;
+      if (hostname !== undefined) Object.assign(after, { hostname, internalHost: hostname ? `${hostname}.internal` : "" });
+      if (patch.name !== undefined) after.name = patch.name;
+      if (patch.icon !== undefined) after.icon = patch.icon;
+      if (volumes) after.volumes = volumes;
+      if (patch.config) after.config = { ...after.config, ...patch.config };
+      created.resourceName = after.name;
+      created.summary = `Add ${after.kind} “${after.name}”`;
+    } else {
+      if (!head) throw new ApiError(404, "Service not found");
+      const up = (path: string, before: unknown, after: unknown, summary: string) =>
+        server.stage(envId, { resourceId: rid, resourceName: name, op: "update", path, before, after, summary });
+      if (patch.name !== undefined) up("name", head.name, patch.name, `Rename “${head.name}” to “${patch.name}”`);
+      if (hostname !== undefined) up("hostname", head.hostname, hostname, hostname ? `Change hostname to ${hostname}` : `Derive the hostname of ${name} from its name`);
+      if (patch.icon !== undefined) up("icon", head.icon, patch.icon, `Change the icon of ${name}`);
+      if (volumes) {
+        const ids = (vs: Volume[]) => vs.map((v) => v.id);
+        const added = volumes.filter((v) => !ids(head.volumes).includes(v.id));
+        const removed = head.volumes.filter((v) => !ids(volumes).includes(v.id));
+        const names = (vs: Volume[]) => vs.map((v) => v.name).join(", ");
+        const summary =
+          added.length && !removed.length
+            ? `Attach ${names(added)} to ${name}`
+            : removed.length && !added.length
+              ? `Detach ${names(removed)} from ${name}`
+              : `Change attached volumes of ${name}`;
+        up("volumes", head.volumes, volumes, summary);
+      }
+      for (const [k, v] of Object.entries(patch.config ?? {})) {
+        const title = head.configSchema?.properties?.[k]?.title ?? k;
+        up(`config.${k}`, head.config?.[k], v, `Set ${title} to ${fmt(v)} on ${name}`);
+      }
+    }
+    const vars = server.state.variables[rid] ?? [];
+    for (const [k, v] of Object.entries(patch.variables ?? {})) {
+      const before = vars.find((x) => x.name === k);
+      if (before?.platform) throw new ApiError(422, `${k} is set by Kild`, "Variables starting with KILD_ are provided by the platform and are read-only.");
+      if (k.startsWith("KILD_")) throw new ApiError(422, "Reserved name", "Names starting with KILD_ are reserved for platform variables.");
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new ApiError(422, "Invalid variable name", "Use letters, digits and underscores, not starting with a digit.");
+      const summary = v === null ? `Remove ${k} from ${name}` : before ? `Change ${k} on ${name}` : `Add ${k} to ${name}`;
+      server.stage(envId, {
+        resourceId: rid,
+        resourceName: name,
+        op: "update",
+        path: `variables.${k}`,
+        // Sealed values never leave the server, not even in the diff.
+        before: before ? (before.sealed ? "(sealed)" : before.value) : undefined,
+        after: v === null ? undefined : before?.sealed ? "(new sealed value)" : v,
+        summary,
+      });
+    }
+  }
+
+
+  return {
+    // ---- auth ----
+    session: () => call(session, { auth: false }),
+    signIn: (email, password) =>
+      call(
+        () => {
+          if (!s().setupComplete) throw new ApiError(409, "Finish setup first", "This instance has no owner yet. Open the setup link.");
+          if (!/^\S+@\S+\.\S+$/.test(email)) throw new ApiError(422, "Check the email address", `“${email}” doesn't look like an email address.`);
+          if (password.length < 4) throw new ApiError(401, "Wrong email or password", "In demo mode any password of 4 or more characters works.");
+          s().signedIn = true;
+          s().user = { ...s().user, email };
+          server.persist();
+          return session()!;
+        },
+        { auth: false },
+      ),
+    signOut: () =>
+      call(() => {
+        s().signedIn = false;
+        server.persist();
+        server.goodbye("auth_expired", 0);
+      }),
+    setup: (input) =>
+      call(
+        () => {
+          if (s().setupComplete) throw new ApiError(409, "Already set up", "This instance already has an owner. Sign in instead.");
+          if (input.token.trim() !== "kild-setup-demo")
+            throw new ApiError(403, "That setup token isn't valid", "Use the link `kild serve` printed when it first started. In demo mode the token is kild-setup-demo.");
+          if (!input.name.trim()) throw new ApiError(422, "Add your name");
+          if (!/^\S+@\S+\.\S+$/.test(input.email)) throw new ApiError(422, "Check the email address");
+          if (input.password.length < 4) throw new ApiError(422, "Choose a longer password", "Use at least 4 characters (the real server asks for more).");
+          Object.assign(s(), {
+            setupComplete: true,
+            signedIn: true,
+            user: { ...s().user, name: input.name.trim(), email: input.email, role: "owner" },
+            recoveryCode: newRecoveryCode(),
+            recoveryKeyPending: true,
+          });
+          server.persist();
+          return session()!;
+        },
+        { auth: false },
+      ),
+    setupStatus: () => call(() => ({ setupComplete: s().setupComplete }), { auth: false }),
+    checkSetupToken: (token) => call(() => !s().setupComplete && token.trim() === "kild-setup-demo", { auth: false }),
+    users: () => call(() => [s().user, ...s().teammates]),
+
+    // ---- master key recovery ----
+    setupRecoveryKey: () =>
+      call(() => {
+        ownerOnly();
+        if (!s().recoveryKeyPending) throw new ApiError(409, "Already saved", "Download it again from Settings › Security with your password.", "recovery_key_saved");
+        return recoveryKey();
+      }),
+    confirmRecoveryKeySaved: () =>
+      call(() => {
+        ownerOnly();
+        s().recoveryKeyPending = false;
+        server.persist();
+      }),
+    revealRecoveryKey: (password) =>
+      call(() => {
+        ownerOnly();
+        checkPassword(password);
+        return recoveryKey();
+      }),
+    rotateMasterKey: (password) =>
+      call(
+        () => {
+          ownerOnly();
+          checkPassword(password);
+          const old = recoveryKey();
+          s().recoveryCode = newRecoveryCode();
+          server.persist();
+          return { ...recoveryKey(), oldKeyId: old.keyId, rewrapped: s().projects.length };
+        },
+        { extra: 600 },
+      ),
+
+    // ---- projects ----
+    projects: () => call(() => ({ projects: s().projects, environments: s().environments })),
+    createProject: (input) =>
+      call(() => {
+        const name = input.name.trim();
+        if (!name) throw new ApiError(422, "Name the project");
+        if (s().projects.some((p) => p.name.toLowerCase() === name.toLowerCase()))
+          throw new ApiError(409, "That name is taken", `A project named “${name}” already exists.`);
+        const project: Project = {
+          id: server.newId("prj"),
+          workspaceId: s().workspaceId,
+          name,
+          icon: input.icon ?? ({ kind: "emoji", value: "✨" } satisfies Icon),
+          createdAt: new Date().toISOString(),
+        };
+        const environment = { id: server.newId("env"), projectId: project.id, name: "production", protected: false, headRevision: 0 };
+        s().projects.push(project);
+        s().environments.push(environment);
+        s().resources[environment.id] = [];
+        s().changesets[environment.id] = null;
+        server.persist();
+        server.publish(`workspace.${s().workspaceId}`, "project.created", project.id, { case: "json", value: new TextEncoder().encode(JSON.stringify(project)) });
+        return { project, environment };
+      }),
+    updateProject: (id, patch) =>
+      call(() => {
+        const project = s().projects.find((p) => p.id === id);
+        if (!project) throw new ApiError(404, "Project not found");
+        if (patch.name !== undefined) {
+          const name = patch.name.trim();
+          if (!name) throw new ApiError(422, "Name required", "A project needs a name.");
+          if (s().projects.some((p) => p.id !== id && p.name.toLowerCase() === name.toLowerCase()))
+            throw new ApiError(409, "That name is taken", `A project named “${name}” already exists.`);
+          project.name = name;
+        }
+        if (patch.icon) project.icon = patch.icon;
+        server.persist();
+        return { ...project };
+      }),
+    deleteProject: (id, confirmName) =>
+      call(() => {
+        const project = s().projects.find((p) => p.id === id);
+        if (!project) throw new ApiError(404, "Project not found");
+        if (confirmName !== project.name)
+          throw new ApiError(428, "Confirmation required", `Type the project name, “${project.name}”, to delete it and everything inside.`, "confirmation_required");
+        const envs = s().environments.filter((e) => e.projectId === id).map((e) => e.id);
+        const rids = new Set(envs.flatMap((e) => (s().resources[e] ?? []).map((r) => r.id)));
+        for (const e of envs) {
+          delete s().resources[e];
+          delete s().changesets[e];
+          delete s().otherDrafts[e];
+        }
+        for (const r of rids) delete s().variables[r];
+        s().deployments = s().deployments.filter((d) => !rids.has(d.resourceId));
+        s().environments = s().environments.filter((e) => e.projectId !== id);
+        s().projects = s().projects.filter((p) => p.id !== id);
+        server.persist();
+        server.publish(`workspace.${s().workspaceId}`, "project.deleted", id, { case: "json", value: new TextEncoder().encode("null") });
+      }),
+
+    // ---- canvas ----
+    environmentView: (envId) => call(() => server.view(envId)),
+    savePositions: (envId, positions) =>
+      call(() =>
+        server.mutateEnv(envId, () => {
+          for (const [id, pos] of Object.entries(positions)) {
+            const head = s().resources[envId]?.find((r) => r.id === id);
+            if (head) head.position = { x: Math.round(pos.x), y: Math.round(pos.y) };
+            const created = server.stagedCreate(envId, id);
+            if (created) (created.after as Resource).position = { x: Math.round(pos.x), y: Math.round(pos.y) };
+          }
+        }),
+      ),
+
+    // ---- staged changes ----
+    stageCreate: (input) =>
+      call(() => {
+        const envId = input.environmentId;
+        const name = input.name.trim();
+        if (!name) throw new ApiError(422, "Name the service");
+        if (server.draftResources(envId).some((r) => r.name.toLowerCase() === name.toLowerCase()))
+          throw new ApiError(409, "That name is taken", `“${name}” already exists in this environment.`);
+        const id = server.newId("res");
+        const hostname = input.hostname?.trim() ?? ""; // "" = automatic (derived in the view)
+        const schema = server.state.resources.env_prod?.find((r) => r.kind === input.kind)?.configSchema ?? genericSchema;
+        const resource: Resource = {
+          id,
+          environmentId: envId,
+          kind: input.kind,
+          name,
+          icon: input.icon,
+          source: input.source,
+          hostname,
+          internalHost: hostname ? `${hostname}.internal` : "",
+          position: input.position,
+          references: [],
+          volumes: [],
+          configSchema: schema,
+          config: {
+            ...Object.fromEntries(Object.entries(schema.properties ?? {}).filter(([, p]) => p.default !== undefined).map(([k, p]) => [k, p.default])),
+            ...(input.source?.repo && schema.properties?.repo ? { repo: input.source.repo, branch: input.source.branch ?? "main" } : {}),
+            ...input.config,
+          },
+        };
+        if (input.kind === "volume") Object.assign(resource, { usedBytes: 0, sizeBytes: volumeSize(resource) });
+        return server.mutateEnv(envId, () => {
+          server.stage(envId, { resourceId: id, resourceName: name, op: "create", path: "", after: resource, summary: `Add ${input.kind} “${name}”` });
+          return server.finish(envId)!;
+        });
+      }),
+    stageUpdate: (envId, rid, patch) =>
+      call(() =>
+        server.mutateEnv(envId, () => {
+          updateChanges(envId, rid, patch);
+          return server.finish(envId) ?? emptyChangeset(envId, server);
+        }),
+      ),
+    stageDelete: (envId, rid) =>
+      call(() =>
+        server.mutateEnv(envId, () => {
+          // Deleting a volume detaches it, in the same draft (like core/api detachPatches).
+          const owner = server.draftResources(envId).find((r) => r.volumes.some((v) => v.id === rid));
+          if (owner) updateChanges(envId, owner.id, { volumes: owner.volumes.filter((v) => v.id !== rid).map((v) => ({ volume: v.id, mountPath: v.mountPath })) });
+          const created = server.stagedCreate(envId, rid);
+          if (created) {
+            server.discard(envId, created.id);
+            return server.finish(envId) ?? emptyChangeset(envId, server);
+          }
+          const head = s().resources[envId]?.find((r) => r.id === rid);
+          if (!head) throw new ApiError(404, "Service not found");
+          const cs = s().changesets[envId];
+          if (cs) cs.changes = cs.changes.filter((c: StagedChange) => c.resourceId !== rid);
+          server.stage(envId, { resourceId: rid, resourceName: head.name, op: "delete", path: "", before: head, summary: `Delete “${head.name}”` });
+          return server.finish(envId)!;
+        }),
+      ),
+    discardChange: (envId, changeId) => call(() => server.mutateEnv(envId, () => server.discard(envId, changeId))),
+    discardAll: (envId) => call(() => server.mutateEnv(envId, () => server.discardAll(envId))),
+    applyChangeset: (envId, input) =>
+      call(
+        () => {
+          if (!input.confirmDestructive && s().changesets[envId]?.changes.some((c) => c.op === "delete"))
+            throw new ApiError(428, "Confirmation required", 'Deleting resources cannot be undone. Repeat the request with "confirmDestructive": true to confirm.', "confirmation_required");
+          return server.apply(envId, input.message, input.deploy);
+        },
+        { extra: 300 },
+      ),
+
+    // ---- resources ----
+    deployments: (rid) =>
+      call(() => {
+        server.findResource(rid);
+        return s().deployments.filter((d) => d.resourceId === rid);
+      }),
+    variables: (rid) =>
+      call(() => {
+        const { envId, resource } = server.findResource(rid);
+        const vars = server.draftVariables(rid);
+        const env = server.env(envId);
+        if (!vars.some((v) => v.platform)) vars.push(...platformVars(resource, env, s().projects.find((p) => p.id === env.projectId)?.name ?? ""));
+        return vars;
+      }),
+    variableCatalog: (envId) =>
+      call(() => {
+        const env = server.env(envId);
+        const project = s().projects.find((p) => p.id === env.projectId);
+        return buildCatalog(envId, server.draftResources(envId), (rid) => server.draftVariables(rid), s().shared?.[envId] ?? [], {
+          env: env.name,
+          project: project?.name ?? "",
+          projectId: env.projectId,
+        });
+      }),
+    redeploy: (rid) =>
+      call(() => {
+        const latest = s().deployments.find((d) => d.resourceId === rid && (d.state === "active" || d.state === "sleeping")) ?? s().deployments.find((d) => d.resourceId === rid);
+        return server.createDeployment(rid, { title: latest?.title ?? "Redeploy", commitSha: latest?.commitSha });
+      }),
+    restart: (rid) => call(() => server.restart(rid)),
+    rollback: (depId) =>
+      call(() => {
+        const target = s().deployments.find((d) => d.id === depId);
+        if (!target) throw new ApiError(404, "Deployment not found");
+        return server.createDeployment(target.resourceId, { title: target.title, rollbackOf: target.id, skipBuild: true, commitSha: target.commitSha });
+      }),
+    abort: (depId) => call(() => server.abort(depId)),
+    metrics: (rid, range) => call(() => server.metrics(rid, range)),
+    logs: (rid, q) =>
+      call(() => {
+        const query = compileQuery(q.q ?? "", !!q.regex, !!q.case);
+        if (query.error) throw new ApiError(422, "Invalid regular expression", query.error, "invalid_regex");
+        const levels = (q.levels ?? []) as Level[];
+        const out = server.logLines(rid).filter(
+          (l) =>
+            (!q.deploymentId || l.deploymentId === q.deploymentId) &&
+            (!q.beforeSeq || l.seq < q.beforeSeq) &&
+            inRange(l.timeMs, { from: q.since, until: q.until }) &&
+            (!levels.length || levels.includes(levelOf(l, getSetting("ui.logs.stderr_level")))) &&
+            (!query.re || testLine(query.re, l.text)),
+        );
+        return q.limit ? out.slice(-q.limit) : out;
+      }),
+    shareProviders: () =>
+      call(() => [
+        { id: "paste.rs", name: "paste.rs", enabled: true, expiry: "Kept until deleted (paste.rs has no expiry)", maxBytes: 1_000_000 },
+        { id: "pastebin", name: "Pastebin", enabled: false, reason: "Needs a Pastebin developer key (setting logs.share.pastebin.dev_key).", expiry: "1 week", maxBytes: 512_000 },
+        { id: "shockbin", name: "shockbin", enabled: true, expiry: "Kept until deleted (shockbin has no expiry)", maxBytes: 1_000_000 },
+      ]),
+    shareLogs: (_rid, input) =>
+      call(() => {
+        const result = { provider: input.provider, lines: input.text ? input.text.replace(/\n$/, "").split("\n").length : 0, bytes: new TextEncoder().encode(input.text).length, redactions: 0, expiry: "" };
+        if (input.dryRun) return result;
+        throw new ApiError(503, "Uploads need a Kild server", "The in-browser demo data can't publish to paste services. Copy or download the log instead.", "unavailable");
+      }),
+
+    // ---- components ----
+    components: () => call(() => s().components.map(publicInstance)),
+    component: (id) =>
+      call(() => {
+        const instance = s().components.find((c) => c.id === id);
+        if (!instance) throw new ApiError(404, "Component not found");
+        return { instance: publicInstance(instance), transitions: s().transitions[id] ?? [] };
+      }),
+    configureComponent: (id, config) =>
+      call(() => {
+        const c = s().components.find((x) => x.id === id);
+        if (!c) throw new ApiError(404, "Component not found");
+        const { plain, secrets } = splitSecrets(c.configSchema, config);
+        const missing = (c.configSchema.required ?? []).filter((k) => plain[k] === undefined || plain[k] === "");
+        if (missing.length) throw new ApiError(422, "Some fields are required", `Fill in ${missing.join(", ")}.`);
+        s().secrets[id] = { ...s().secrets[id], ...secrets };
+        if (!same(c.config, plain)) {
+          c.config = plain;
+          server.reconfigure(id);
+        }
+        server.persist();
+        return publicInstance(c);
+      }),
+    testComponent: (id, config) =>
+      call(
+        () => {
+          const c = s().components.find((x) => x.id === id);
+          if (!c) throw new ApiError(404, "Component not found");
+          const bad = Object.entries(config).find(([, v]) => typeof v === "string" && /fail|bad|nope/i.test(v));
+          if (bad) return { ok: false, message: `Connection refused: dial ${String(bad[1])}: no such file or directory` };
+          const ok: Record<string, string> = {
+            "c/container": "Connected to Docker Engine 27.3.1 (API 1.47), 12 containers running.",
+            "b/buildkit": "Connected to buildkitd v0.17.2, 4 workers, 18.2 GB cache.",
+            "ingress/caddy": "Caddy v2.9.1 admin API reachable. ACME account ok.",
+            "src/github": "Authenticated as the GitHub App “kild-example”, installed on 3 repositories.",
+          };
+          return { ok: true, message: ok[c.component] ?? "Connection ok." };
+        },
+        { auth: true, extra: 500 + Math.random() * 700 },
+      ),
+
+    setComponentEnabled: (id, enabled, opts) =>
+      call(() => {
+        if (!enabled) handOverDefault(server, id, opts?.newDefault);
+        server.setEnabled(id, enabled);
+        return publicInstance(s().components.find((x) => x.id === id)!);
+      }),
+    componentUsage: (id) =>
+      call(() => {
+        const c = s().components.find((x) => x.id === id);
+        if (!c) throw new ApiError(404, "Component not found");
+        return componentUsageOf(server, c);
+      }),
+    controlComponent: (id, action) =>
+      call(() => {
+        const c = s().components.find((x) => x.id === id);
+        if (!c) throw new ApiError(404, "Component not found");
+        if (action === "crash") server.crash(id);
+        else server.restartComponent(id);
+        return publicInstance(c);
+      }),
+
+    // ---- settings ----
+    settings: () =>
+      call(
+        () => ({
+          defs: [],
+          values: s().signedIn ? Object.entries(s().settings).map(([key, value]): ResolvedSetting => ({ key, value, source: "override", ref: { scope: "user" } })) : [],
+        }),
+        { auth: false },
+      ),
+    setSetting: (key, value) =>
+      call(() => {
+        const def = settingDef(key);
+        if (!def) throw new ApiError(404, "Unknown setting", key);
+        if (typeof value === "number" && ((def.min !== undefined && value < def.min) || (def.max !== undefined && value > def.max)))
+          throw new ApiError(422, "Out of range", `${def.title} must be between ${def.min} and ${def.max}.`);
+        s().settings[key] = value;
+        server.persist();
+        const r: ResolvedSetting = { key, value, source: "override", ref: { scope: "user" } };
+        server.publish("config.user", "config.changed", key, { case: "json", value: new TextEncoder().encode(JSON.stringify(r)) });
+        return r;
+      }),
+    resetSetting: (key) =>
+      call(() => {
+        delete s().settings[key];
+        server.persist();
+        const r: ResolvedSetting = { key, value: settingDef(key)?.default, source: "default" };
+        server.publish("config.user", "config.changed", key, { case: "json", value: new TextEncoder().encode(JSON.stringify(r)) });
+        return r;
+      }),
+  };
+}
+
+function emptyChangeset(envId: string, server: MockServer) {
+  return { id: "", environmentId: envId, baseRevision: server.env(envId).headRevision, state: "draft" as const, changes: [] };
+}
+
+function splitSecrets(schema: JsonSchema, config: Record<string, unknown>) {
+  const plain: Record<string, unknown> = {};
+  const secrets: Record<string, string> = {};
+  for (const [k, v] of Object.entries(config)) {
+    if (schema.properties?.[k]?.["x-secret"]) {
+      if (typeof v === "string" && v) secrets[k] = v; // empty = keep the stored value
+    } else plain[k] = v;
+  }
+  return { plain, secrets };
+}
+
+function fmt(v: unknown): string {
+  if (typeof v === "boolean") return v ? "on" : "off";
+  if (typeof v === "string") return `“${v}”`;
+  return JSON.stringify(v);
+}
+
+const genericSchema: JsonSchema = { type: "object", properties: {} };

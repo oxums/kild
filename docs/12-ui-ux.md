@@ -11,7 +11,7 @@ The stack is listed in [02-tech-stack.md](02-tech-stack.md). This file covers ho
 5. **Every view has a URL**, including filters, queries and time ranges.
 6. **Optimistic and live.** Edits apply instantly and roll back on failure; status streams in. No full page reloads.
 7. **Capability-aware.** If the chosen component cannot do something, the control is disabled with the reason.
-8. **Keyboard first**, fully navigable, with visible focus, dark and light themes following the system, and high-contrast tokens.
+8. **Keyboard first**, fully navigable, with visible focus, a dark theme built on tokens (light and high-contrast in P2b, D29). Desktop only (D30). Look and layout are in [18-ui-design.md](18-ui-design.md).
 
 ## Realtime model
 
@@ -29,10 +29,11 @@ Rules that keep it fast:
 ## Canvas
 
 - Resources as nodes, with status, replica count, domain and a staged-change highlight.
-- Edges derived from variable references and network policy. Drag from one node to another to wire them.
+- Edges are derived only (D42): from variable references (`${{ Service.VAR }}`) and from observed traffic, which expires after `net.wires.traffic_ttl` (4 h) without exchange. Nothing is wired by hand: to connect two services, reference one from the other in a variable.
 - Groups that collapse. Multi-select. Copy and paste within and across environments. Minimap. Auto-layout.
 - An environment switcher, with a diff overlay between two environments.
-- A list view as an equal alternative, for mobile and for projects with many services.
+- A list view as an equal alternative for projects with many services.
+- Wires with spring physics and a live traffic bubble on hover, a floating bar with add, zoom and staged changes, and a custom context menu everywhere. See [18-ui-design.md](18-ui-design.md).
 
 ## Quality-of-life catalogue
 
@@ -64,7 +65,7 @@ Ranked by impact for the effort. S, M, L are rough sizes.
 | 22 | Export everything: a project to a file, the instance to a backup | M | P2 |
 | 23 | Port-forward and database connect from the CLI | M | P2 |
 | 24 | Sleeping and cold-start indicators on serverless services | S | P2 |
-| 25 | Mobile triage views: logs, restart, rollback | M | P3 |
+| 25 | ~~Mobile triage views~~ dropped (D30) | | |
 | 26 | Import from Railway, then Heroku and CapRover (D20) | L each | P3 |
 | 27 | Template update notifications | S | P3 |
 | 28 | A status page for the instance | M | P3 |

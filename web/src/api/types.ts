@@ -1,0 +1,421 @@
+// Domain types as the web app sees them. JSON names follow core/api's views
+// (gen/openapi/kild.json); api/http.ts maps the generated types onto these
+// where they differ (nullable lists, string enums narrowed to unions).
+import type { DocumentDiff } from "@/gen/api/types.gen";
+
+export type ID = string;
+export type ISODate = string;
+
+export interface Icon {
+  kind: "emoji" | "lucide" | "svgl" | "upload";
+  value: string;
+  /** "#rrggbb": tints a Lucide glyph and is the service's brand colour (wire ends) for any kind. Absent: the icon's own colour. */
+  color?: string;
+}
+
+export interface User {
+  id: ID;
+  email: string;
+  name: string;
+  avatarUrl?: string;
+  role: "owner" | "admin" | "user";
+}
+
+export interface Session {
+  user: User;
+  /** Instance setup is done; when false the UI shows the setup-token screen. */
+  setupComplete: boolean;
+  /** Owner only: the master key's recovery copy is not confirmed saved yet; the app shows that step before anything else. */
+  recoveryKeyPending?: boolean;
+}
+
+/** The master key as a recovery code (core/api RecoveryKeyView). */
+export interface RecoveryKey {
+  /** 13 groups of 4 base32 characters. */
+  code: string;
+  keyId: string;
+  /** Suggested download name. */
+  fileName: string;
+  /** The downloadable .txt: the code with instructions. */
+  text: string;
+  at: ISODate;
+}
+
+/** Who made something, readable by every project member. */
+export interface Author {
+  id: ID;
+  name: string;
+  initials: string;
+  /** "#rrggbb", stable per user. */
+  color: string;
+  avatarUrl?: string;
+}
+
+export interface Project {
+  id: ID;
+  workspaceId: ID;
+  name: string;
+  description?: string;
+  icon: Icon;
+  createdAt: ISODate;
+}
+
+export interface Environment {
+  id: ID;
+  projectId: ID;
+  name: string;
+  protected: boolean;
+  headRevision: number;
+}
+
+export type DeploymentState =
+  | "queued"
+  | "waiting"
+  | "building"
+  | "deploying"
+  | "active"
+  | "sleeping"
+  | "draining"
+  | "removed"
+  | "failed"
+  | "crashed"
+  | "skipped"
+  | "cancelled";
+
+export interface Deployment {
+  id: ID;
+  environmentId: ID;
+  resourceId: ID;
+  revision: number;
+  state: DeploymentState;
+  step?: string;
+  attempt: number;
+  message?: string;
+  imageDigest?: string;
+  triggeredBy?: string;
+  rollbackOf?: string;
+  createdAt: ISODate;
+  updatedAt: ISODate;
+  finishedAt?: ISODate;
+  // UI proposal (not yet in core/domain): source metadata and placement.
+  title: string; // commit or PR title
+  commitSha?: string;
+  repoUrl?: string;
+  node?: string; // "server-1"
+  buildStartedAt?: ISODate;
+  buildFinishedAt?: ISODate;
+}
+
+export type ResourceKind = "service" | "function" | "database" | "bucket" | "volume" | "sandbox" | "cron";
+
+/** A volume attached to a service (D46): one footer tab per volume, in mount order. */
+export interface Volume {
+  id: ID;
+  name: string;
+  usedBytes: number;
+  sizeBytes: number;
+  mountPath: string;
+}
+
+/** A resource on the canvas: the spec from the environment document joined with its live status. */
+export interface Resource {
+  id: ID;
+  environmentId: ID;
+  kind: ResourceKind;
+  name: string;
+  /** DNS label (RFC 1123), unique in the environment; derived from the name unless set. */
+  hostname: string;
+  /** No hostname was set: `hostname` is derived from the name and follows renames. */
+  hostnameAuto?: boolean;
+  icon: Icon;
+  source?: { image?: string; repo?: string; branch?: string };
+  /** Public URL, if any. */
+  url?: string;
+  /** Private address inside the environment network: `<hostname>.internal`. */
+  internalHost: string;
+  position: { x: number; y: number };
+  /** Attached volumes in mount order, at most `limits.serviceVolumes`. Each draws one tab under the card. */
+  volumes: Volume[];
+  /** Volumes only: space used and size. */
+  usedBytes?: number;
+  sizeBytes?: number;
+  /** Resource ids this one references through its variables (derived by the server, read-only). */
+  references: ID[];
+  /** What the node shows, or undefined if never deployed. */
+  status?: ResourceStatus;
+  /** JSON Schema of this resource's binding/config, for the Settings tab. */
+  configSchema?: JsonSchema;
+  config?: Record<string, unknown>;
+}
+
+/**
+ * A resource's status: the newest deployment, unless it failed while an older
+ * one serves (then the serving one, with lastDeployFailed). Computed by the server.
+ */
+export interface ResourceStatus {
+  state: DeploymentState;
+  deploymentId: ID;
+  message?: string;
+  since: ISODate;
+  /** The newest deployment failed or crashed; `deploymentId` (older) still serves. */
+  lastDeployFailed?: boolean;
+  failedDeploymentId?: ID;
+  /** The serving deployment's process is restarting (same deployment). */
+  restarting?: boolean;
+}
+
+/** Why a wire exists (D42: wires are derived, never drawn). */
+export type WireSource = "vars" | "traffic";
+
+/** A wire between two resources. a < b lexically, like live.proto's Wire. */
+export interface WireRef {
+  a: ID;
+  b: ID;
+  /** Variable references, observed traffic, or both. */
+  sources: WireSource[];
+  /** The variables that reference the other end. */
+  refs?: { from: ID; key: string }[];
+  /** Last traffic between the two; a traffic-only wire goes away `net.wires.traffic_ttl` after it. */
+  lastSeen?: ISODate;
+}
+
+/** One live traffic pair, as sent in `wires.traffic` events: the env's whole set each time. */
+export interface TrafficPair {
+  a: ID;
+  b: ID;
+  lastSeen: ISODate;
+}
+
+export interface Variable {
+  name: string;
+  /** Undefined for sealed variables. */
+  value?: string;
+  sealed: boolean;
+  shared?: boolean;
+  /** Platform-provided (KILD_*); read-only. */
+  platform?: boolean;
+  scope: "build" | "run" | "both";
+}
+
+export type ChangeOp = "create" | "update" | "delete";
+
+/** One staged change, shown in the review sheet. */
+export interface StagedChange {
+  /** The resource id for creates and deletes, `<resourceId>:<JSON Pointer>` for one edited field. */
+  id: ID;
+  resourceId: ID;
+  resourceName: string;
+  op: ChangeOp;
+  /** Dotted path inside the resource ("variables.PORT", "name", "icon"). */
+  path: string;
+  before?: unknown;
+  after?: unknown;
+  summary: string;
+}
+
+/** The raw document diff (what `kild plan` shows), exactly as the server sends it. */
+export type { DocumentDiff, FieldChange } from "@/gen/api/types.gen";
+
+export interface Changeset {
+  id: ID;
+  environmentId: ID;
+  /** Whose draft this is. Every user has their own draft per environment. */
+  authorId?: ID;
+  /** The author's name and avatar (every member sees it; no users list needed). */
+  author?: Author;
+  updatedAt?: ISODate;
+  baseRevision: number;
+  state: "draft" | "applied" | "discarded";
+  message?: string;
+  changes: StagedChange[];
+  diff?: DocumentDiff;
+}
+
+/** Everything the canvas needs for one environment, in one request (no N+1). */
+export interface EnvironmentView {
+  environment: Environment;
+  resources: Resource[];
+  wires: WireRef[];
+  /** Limits the canvas checks before the server would refuse. */
+  limits?: { serviceVolumes: number };
+  /** Your draft. */
+  changeset: Changeset | null;
+  /** Other members' drafts in this environment: in the snapshot, then kept current by live `changeset.updated` events. */
+  otherDrafts?: Changeset[];
+  /** Head seq of the env topic when this snapshot was taken; subscribe from here. */
+  seq: number;
+}
+
+/** core/component State (docs/04-component-system.md "Lifecycle"). */
+export type ComponentState =
+  | "created"
+  | "starting"
+  | "handshake"
+  | "negotiating"
+  | "configuring"
+  | "healthy"
+  | "serving"
+  | "reconfiguring"
+  | "draining"
+  | "stopped"
+  | "backoff"
+  | "degraded";
+
+export interface ComponentInstance {
+  id: ID;
+  kind: string; // "c", "b", "net"…
+  component: string; // "c/container"
+  version?: string;
+  name: string;
+  isDefault: boolean;
+  /** false: kept stopped, also across server restarts. */
+  enabled: boolean;
+  state: ComponentState;
+  stateMessage?: string;
+  lastError?: string;
+  /** When the next restart is due while backing off. */
+  nextRetryAt?: ISODate;
+  restarts: number;
+  config: Record<string, unknown>;
+  configSchema: JsonSchema;
+  capabilities?: Record<string, unknown>;
+  updatedAt: ISODate;
+}
+
+export interface ComponentTransition {
+  from: ComponentState;
+  to: ComponentState;
+  at: ISODate;
+  message?: string;
+}
+
+/** A JSON Schema with Kild's UI extensions (x-ui, x-secret, x-test). */
+export interface JsonSchema {
+  type?: "object" | "string" | "number" | "integer" | "boolean" | "array";
+  title?: string;
+  description?: string;
+  default?: unknown;
+  enum?: unknown[];
+  properties?: Record<string, JsonSchema>;
+  required?: string[];
+  items?: JsonSchema;
+  minimum?: number;
+  maximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  pattern?: string;
+  format?: string;
+  multipleOf?: number;
+  /** UI hints for SchemaForm (web/src/forms). */
+  "x-ui"?: {
+    /**
+     * "text" | "password" | "textarea" | "code" | "number" | "slider" | "segmented" | "select" | "duration" | "bytes"
+     * | "richselect" (enum with x-ui.options) | "stringlist" | "cron" | "rate" (bytes/s, 0 = unlimited)
+     * | "connection" (a linked value with Edit and Disconnect) | "domains" (public domains and TCP proxies).
+     */
+    widget?: string;
+    group?: string;
+    order?: number;
+    placeholder?: string;
+    help?: string;
+    advanced?: boolean;
+    unit?: string;
+    /** Slider snapping (multipleOf wins). */
+    snap?: number;
+    /** Show the field only while other fields match: `true`/`false` test truthiness, an array is "any of", else equality. Hidden fields keep their value and are not validated. */
+    showIf?: Record<string, unknown>;
+    /** A "Learn more" link: absolute, or a path under the ui.docs.base_url setting. */
+    docs?: string;
+    /** Lucide icon name (PascalCase) for connection widgets. */
+    icon?: string;
+    /** While the value is empty, show only a link with this label (progressive disclosure, e.g. "Add root directory"). */
+    addLabel?: string;
+    /** Per-option metadata for richselect. */
+    options?: SchemaOption[];
+    /** On an object schema: metadata of its x-ui.group sections. */
+    groups?: Record<string, SchemaGroupMeta>;
+  };
+  /** Stored encrypted, shown as "set/unset", never returned. */
+  "x-secret"?: boolean;
+  /** This object has a "Test connection" button that calls the component's test op. */
+  "x-test"?: boolean;
+}
+
+export interface SchemaOption {
+  value: string;
+  label?: string;
+  description?: string;
+  badge?: string;
+  badgeTone?: "accent" | "warn" | "neutral";
+  docs?: string;
+}
+
+export interface SchemaGroupMeta {
+  /** Lucide icon name (PascalCase). */
+  icon?: string;
+  description?: string;
+  docs?: string;
+  /** Lower comes first; groups without one keep first-seen order after those with one. */
+  order?: number;
+  /** Starts folded. */
+  collapsed?: boolean;
+}
+
+/** One public endpoint of a service (the "domains" widget's items). */
+export interface PublicDomain {
+  kind: "generated" | "custom" | "tcp";
+  /** Hostname; for tcp the public proxy host. */
+  host: string;
+  /** Internal port traffic goes to. */
+  port: number;
+  /** tcp only: the public port on the proxy host. */
+  publicPort?: number;
+}
+
+export interface ApiProblem {
+  type?: string;
+  title: string;
+  status: number;
+  detail?: string;
+}
+
+// ---- variable reference catalog (GET /v1/environments/{id}/variables/catalog) ----
+
+export type CatalogKeyKind = "user" | "export" | "platform" | "shared";
+
+/** One value a reference can point at. `value` is raw (may hold ${{ }}) and absent when sealed. */
+export interface CatalogKey {
+  name: string;
+  kind: CatalogKeyKind;
+  description?: string;
+  value?: string;
+  sealed: boolean;
+  /** Railway name of a platform value (RAILWAY_…), accepted in references too. */
+  alias?: string;
+}
+
+export interface CatalogResource {
+  id: ID;
+  name: string;
+  /** What to write in `${{ ref.KEY }}`: the name when it is a plain token, else the hostname. */
+  ref: string;
+  kind: string;
+  icon: Icon;
+  hostname: string;
+  keys: CatalogKey[];
+}
+
+export interface CatalogFunction {
+  name: string;
+  signature: string;
+  description: string;
+  params: { name: string; description: string; optional?: boolean; default?: string }[];
+}
+
+/** Everything a variable value in an environment can reference (your draft included). */
+export interface VariableCatalog {
+  environmentId: ID;
+  resources: CatalogResource[];
+  shared: CatalogKey[];
+  functions: CatalogFunction[];
+}

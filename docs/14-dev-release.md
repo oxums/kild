@@ -82,3 +82,4 @@ CI builds amd64 and arm64, runs the full test matrix, generates the API client a
 - Register the name as a trademark early and publish a short trademark policy.
 - crun is GPL and is always executed as a separate program, never linked. Components that wrap AGPL or source-available software (some storage and telemetry servers) run them as attached containers, never linked into the core.
 - Licence decisions are stated once and kept. Changing terms later is what damaged trust in comparable projects.
+- Bundled third-party assets: **Twemoji** graphics (jdecked/twemoji, CC-BY 4.0; code MIT) and **Emojibase** data (MIT), packed into the web app's emoji packs. Attribution: `web/src/assets/twemoji/NOTICE.md`.

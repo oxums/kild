@@ -1,0 +1,55 @@
+package conformance_test
+
+import (
+	"context"
+	"encoding/json"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/test/conformance"
+)
+
+// TestFakesAsProcesses builds every fake as a real binary and runs it through
+// the process-mode handshake, socket and token. c/fake runs its whole suite;
+// the others run the component suite and their restart scenario (their full
+// suites run in-process next to each fake, in plugins/<kind>/fake).
+func TestFakesAsProcesses(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds binaries")
+	}
+	fakes := []struct {
+		kind, id, cmd, filter string
+		config                json.RawMessage
+	}{
+		{"container", "c/fake", "plugins/container/fake/cmd/c-fake", "", json.RawMessage(`{"pullSeconds":0.05,"startSeconds":0.05,"stopSeconds":0.05,"healthSeconds":0.05,"tickMillis":20}`)},
+		{"network", "net/fake", "plugins/network/fake/cmd/net-fake", "^component/|restart", nil},
+		{"ingress", "n/fake", "plugins/ingress/fake/cmd/n-fake", "^component/|restart", nil},
+		{"telemetry", "o/fake", "plugins/telemetry/fake/cmd/o-fake", "^component/|restart", nil},
+		{"builder", "b/fake", "plugins/builder/fake/cmd/b-fake", "^component/|restart", nil},
+		{"buildcache", "bc/fake", "plugins/buildcache/fake/cmd/bc-fake", "^component/|restart", nil},
+		{"source", "g/fake", "plugins/source/fake/cmd/g-fake", "^component/|restart", nil},
+	}
+	dir := t.TempDir()
+	for _, f := range fakes {
+		t.Run(f.kind, func(t *testing.T) {
+			t.Parallel()
+			bin := filepath.Join(dir, filepath.Base(f.cmd))
+			if runtime.GOOS == "windows" {
+				bin += ".exe"
+			}
+			out, err := exec.Command("go", "build", "-o", bin, "github.com/lu2000luk/kild/"+f.cmd).CombinedOutput()
+			if err != nil {
+				t.Fatalf("build: %v\n%s", err, out)
+			}
+			results, err := conformance.Run(context.Background(), conformance.Options{Kind: f.kind, Filter: f.filter,
+				Definition: component.Definition{ID: f.id, Mode: component.ModeProcess, Binary: bin}, Config: f.config})
+			if err != nil {
+				t.Fatal(err)
+			}
+			conformance.Report(t, results)
+		})
+	}
+}

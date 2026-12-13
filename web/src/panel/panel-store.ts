@@ -1,0 +1,89 @@
+// State shared between the service panel, its tabs and the actions registered
+// for the palette and context menus (kept outside React so actions can reach it).
+import { useEffect, useRef, useSyncExternalStore } from "react";
+
+export interface PanelHandle {
+  envId: string;
+  resourceId: string;
+  setTab(tab: string): void;
+  close(): void;
+}
+
+type Listener = () => void;
+const listeners = new Set<Listener>();
+const emit = () => listeners.forEach((f) => f());
+const sub = (f: Listener) => {
+  listeners.add(f);
+  return () => listeners.delete(f);
+};
+
+let panel: PanelHandle | null = null;
+export type LogTab = "build" | "runtime";
+let sheet: { resourceId: string; deploymentId: string; tab?: LogTab } | null = null;
+
+export function setPanel(h: PanelHandle | null) {
+  panel = h;
+  emit();
+}
+export function getPanel() {
+  return panel;
+}
+
+export function openDeployment(resourceId: string, deploymentId: string, tab?: LogTab) {
+  sheet = { resourceId, deploymentId, tab };
+  emit();
+}
+export function closeDeployment() {
+  sheet = null;
+  emit();
+}
+export function useDeploymentSheet() {
+  return useSyncExternalStore(sub, () => sheet);
+}
+
+// One-shot requests ("start renaming", "open the icon picker", "add a variable")
+// from actions to whichever component is mounted. A counter per name: a
+// component reacts when its count changes.
+const signals = new Map<string, number>();
+export function signal(name: string) {
+  signals.set(name, (signals.get(name) ?? 0) + 1);
+  emit();
+}
+// "Change icon" from the canvas: the panel may not be showing that resource
+// yet, so the request waits until its header renders it.
+let iconFor: string | null = null;
+export function requestIconPicker(resourceId: string) {
+  if (panel?.resourceId === resourceId) return signal("panel.icon");
+  iconFor = resourceId;
+}
+export const iconRequested = (resourceId: string) => iconFor === resourceId;
+export function clearIconRequest(resourceId: string) {
+  if (iconFor === resourceId) iconFor = null;
+}
+
+// "Show references" on a wire: open the Variables tab filtered to the referencing key.
+// Read when the tab mounts (or on the signal if it is already open), cleared after.
+let filterFor: { resourceId: string; q: string } | null = null;
+export function requestVariableFilter(resourceId: string, q: string) {
+  filterFor = { resourceId, q };
+  signal("variable.filter");
+}
+export const variableFilter = (resourceId: string) => (filterFor?.resourceId === resourceId ? filterFor.q : "");
+export function clearVariableFilter(resourceId: string) {
+  if (filterFor?.resourceId === resourceId) filterFor = null;
+}
+
+export function useSignal(name: string): number {
+  return useSyncExternalStore(sub, () => signals.get(name) ?? 0);
+}
+
+/** Runs fn after mount each time `name` is signalled (never for signals sent before mounting). */
+export function useOnSignal(name: string, fn: () => void) {
+  const n = useSignal(name);
+  const seen = useRef(n);
+  useEffect(() => {
+    if (n === seen.current) return;
+    seen.current = n;
+    fn();
+  });
+}

@@ -1,0 +1,401 @@
+// One component instance: its live lifecycle (docs/04-component-system.md
+// "Lifecycle") as a track Starting → Handshake → Healthy → Serving with the
+// Backing off → Degraded branch, the transitions timeline, capabilities, the
+// enable switch, and Configure (schema form + Test connection).
+import type { StateTone } from "@/ui/status";
+import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { ArrowLeft, Boxes, Ellipsis, Power, PowerOff, RotateCcw, Settings2, Star, Zap } from "lucide-react";
+import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { useState } from "react";
+import { api } from "@/api/api";
+import { qk } from "@/api/queries";
+import type { ComponentInstance, ComponentState, ComponentTransition, JsonSchema } from "@/api/types";
+import { SchemaForm } from "@/forms/SchemaForm";
+import { secretIsSet, validateAll, widgetFor, formatBytes, formatDuration } from "@/forms/validate";
+import { cn } from "@/lib/cn";
+import { ago } from "@/lib/format";
+import { useReduce, useSpring } from "@/lib/motion";
+import { useTopic } from "@/live/LiveProvider";
+import { copy, errorText } from "@/panel/ops";
+import { Button, IconButton } from "@/ui/button";
+import { useContextMenu } from "@/ui/context-menu";
+import { DropdownMenu } from "@/ui/dropdown";
+import type { MenuEntry } from "@/ui/menu-types";
+import { confirm } from "@/ui/confirm";
+import { Sheet } from "@/ui/dialog";
+import { EmptyState } from "@/ui/empty-state";
+import { Skeleton } from "@/ui/skeleton";
+import { Switch } from "@/ui/switch";
+import { toast } from "@/ui/toast";
+import { Tip } from "@/ui/tooltip";
+import { componentLabel, componentTone, controlComponent, HealthBadge, setComponentEnabled } from "./component-state";
+
+export function ComponentPage({ id }: { id: string }) {
+  useTopic(`component.${id}`);
+  const { data, isPending, error } = useQuery({ queryKey: qk.component(id), queryFn: () => api.component(id) });
+  const [configuring, setConfiguring] = useState(() => typeof location !== "undefined" && location.hash === "#configure");
+
+  return (
+    <div className="mx-auto flex h-full max-w-4xl flex-col gap-6 overflow-y-auto px-2 pt-6 pb-16">
+      <Link to="/components" className="inline-flex items-center gap-1.5 self-start text-xs text-fg-subtle transition-colors hover:text-fg">
+        <ArrowLeft size={13} /> Components
+      </Link>
+      {isPending ? (
+        <div className="flex flex-col gap-4">
+          <Skeleton className="h-8 w-64" />
+          <Skeleton className="h-32 rounded-lg" />
+        </div>
+      ) : error ? (
+        <EmptyState icon={Boxes} title="Couldn't load this component" body={errorText(error)} />
+      ) : (
+        <>
+          <Header c={data.instance} onConfigure={() => setConfiguring(true)} />
+          <Lifecycle state={data.instance.state} enabled={data.instance.enabled} message={data.instance.stateMessage} />
+          <div className="grid grid-cols-[1fr_280px] gap-6">
+            <Timeline transitions={data.transitions} />
+            <aside className="flex flex-col gap-5">
+              <Capabilities caps={data.instance.capabilities} />
+              <ConfigSummary c={data.instance} />
+            </aside>
+          </div>
+          <Configure c={data.instance} open={configuring} onOpenChange={setConfiguring} />
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Shared by the header's More menu and the page's context menu. */
+function componentActions(c: ComponentInstance, qc: QueryClient, onConfigure: () => void): MenuEntry[] {
+  return [
+    { kind: "item", label: "Configure…", icon: Settings2, onSelect: onConfigure },
+    { kind: "item", label: "Restart", icon: RotateCcw, disabled: !c.enabled && "Disabled: enable it first", onSelect: () => void controlComponent(c, "restart") },
+    c.enabled
+      ? { kind: "item", label: "Disable…", icon: PowerOff, danger: true, onSelect: () => void setComponentEnabled(qc, c, false) }
+      : { kind: "item", label: "Enable", icon: Power, onSelect: () => void setComponentEnabled(qc, c, true) },
+    { kind: "separator" },
+    { kind: "item", label: "Crash to test recovery…", icon: Zap, danger: true, disabled: !c.enabled && "Disabled: nothing to crash", onSelect: () => void controlComponent(c, "crash") },
+  ];
+}
+
+function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void }) {
+  const qc = useQueryClient();
+  const menu = useContextMenu(() => componentActions(c, qc, onConfigure));
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- every entry is also in the More menu
+    <header className="flex items-start gap-4" onContextMenu={menu}>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2.5">
+          <h1 className="truncate font-display text-[28px] leading-9 font-semibold">{c.name}</h1>
+          {c.isDefault && (
+            <Tip content="Default for its kind">
+              <Star size={15} className="fill-warning text-warning" aria-label="Default" />
+            </Tip>
+          )}
+          <HealthBadge state={c.state} enabled={c.enabled} />
+        </div>
+        <div className="mt-1 flex items-center gap-2 font-mono text-xs text-fg-subtle">
+          <button type="button" onClick={() => copy(c.component, "component")} className="hover:text-fg">
+            {c.component}
+          </button>
+          {c.version && <span>v{c.version}</span>}
+          <span>·</span>
+          <span className={cn(c.restarts > 0 && "text-warning")}>
+            {c.restarts} {c.restarts === 1 ? "restart" : "restarts"}
+          </span>
+          <span>·</span>
+          <span>updated {ago(c.updatedAt)}</span>
+        </div>
+      </div>
+      <div className="flex h-8 items-center gap-2 px-2 text-[13px] text-fg-muted">
+        Enabled
+        <Switch aria-label={`${c.name} enabled`} checked={c.enabled} onCheckedChange={(v) => void setComponentEnabled(qc, c, v)} />
+      </div>
+      <DropdownMenu
+        align="end"
+        trigger={<IconButton label="More actions" icon={Ellipsis} variant="secondary" />}
+        entries={componentActions(c, qc, onConfigure)}
+      />
+      <Button variant="primary" icon={Settings2} onClick={onConfigure}>
+        Configure
+      </Button>
+    </header>
+  );
+}
+
+const MAIN: ComponentState[] = ["starting", "handshake", "healthy", "serving"];
+const BRANCH: ComponentState[] = ["backoff", "degraded"];
+
+/** Where a state sits on the drawing. */
+function place(s: ComponentState): { row: "main" | "branch" | "none"; i: number } {
+  switch (s) {
+    case "starting":
+      return { row: "main", i: 0 };
+    case "handshake":
+    case "negotiating":
+    case "configuring":
+      return { row: "main", i: 1 };
+    case "healthy":
+      return { row: "main", i: 2 };
+    case "serving":
+    case "reconfiguring":
+    case "draining":
+      return { row: "main", i: 3 };
+    case "backoff":
+      return { row: "branch", i: 0 };
+    case "degraded":
+      return { row: "branch", i: 1 };
+    default:
+      return { row: "none", i: -1 };
+  }
+}
+
+const toneColor: Record<StateTone, string> = {
+  live: "var(--color-live)",
+  building: "var(--color-building)",
+  restarting: "var(--color-restarting)",
+  queued: "var(--color-queued)",
+  crashed: "var(--color-crashed)",
+  old: "var(--color-old)",
+};
+
+function Lifecycle({ state, enabled, message }: { state: ComponentState; enabled: boolean; message?: string }) {
+  const at = place(state);
+  const tone = componentTone(state);
+  const spring = useSpring("bouncy");
+  const reduce = useReduce();
+  const color = toneColor[tone];
+
+  const node = (s: ComponentState, row: "main" | "branch", i: number) => {
+    const current = at.row === row && at.i === i;
+    const past = row === "main" && at.row === "main" && i < at.i;
+    const label = current ? componentLabel[state] : componentLabel[s];
+    return (
+      <div key={s} className="relative flex flex-col items-center gap-2">
+        <div className="relative grid size-9 place-items-center">
+          {current && (
+            <motion.span
+              layoutId="lc-current"
+              transition={spring}
+              className="absolute inset-0 rounded-full"
+              style={{ background: `color-mix(in oklab, ${color} 22%, transparent)`, boxShadow: `0 0 0 1.5px ${color}, 0 0 24px -4px ${color}` }}
+            />
+          )}
+          {current && !reduce && tone === "building" && (
+            <span className="absolute inset-0 animate-ping rounded-full opacity-30" style={{ boxShadow: `0 0 0 2px ${color}` }} />
+          )}
+          <span
+            className="relative size-2.5 rounded-full transition-colors duration-300"
+            style={{ background: current ? color : past ? "var(--color-live)" : "var(--color-surface-3)" }}
+          />
+        </div>
+        <span className={cn("text-xs transition-colors duration-300", current ? "font-medium text-fg" : past ? "text-fg-muted" : "text-fg-subtle")}>{label}</span>
+      </div>
+    );
+  };
+
+  const filled = at.row === "main" ? at.i : at.row === "branch" ? 0 : -1;
+  return (
+    <section className="rounded-xl bg-surface px-8 pt-6 pb-5 shadow-[0_0_0_1px_var(--color-line)]">
+      <LayoutGroup>
+        <div className="relative grid grid-cols-4">
+          {/* connectors between main nodes, filling up to the current one */}
+          {[0, 1, 2].map((i) => (
+            <span key={i} aria-hidden className="absolute top-[18px] h-0.5 overflow-hidden rounded-full bg-surface-3" style={{ left: `${12.5 + i * 25 + 4}%`, width: "17%" }}>
+              <motion.span
+                className="block h-full origin-left rounded-full bg-live"
+                initial={false}
+                animate={{ scaleX: i < filled ? 1 : 0 }}
+                transition={spring}
+              />
+            </span>
+          ))}
+          {MAIN.map((s, i) => node(s, "main", i))}
+        </div>
+        <div className="relative mt-4 grid grid-cols-4">
+          <span aria-hidden className="col-start-1 flex items-center justify-end pr-3 text-2xs text-fg-subtle">
+            <RotateCcw size={11} className="mr-1" /> restarts
+          </span>
+          <span aria-hidden className="absolute top-[18px] h-px border-t border-dashed border-crashed/50" style={{ left: "41.5%", width: "17%" }} />
+          <div className="col-start-2">{node(BRANCH[0]!, "branch", 0)}</div>
+          <div className="col-start-3">{node(BRANCH[1]!, "branch", 1)}</div>
+        </div>
+      </LayoutGroup>
+      <AnimatePresence mode="popLayout" initial={false}>
+        <motion.p
+          key={`${state}${message ?? ""}`}
+          initial={{ opacity: 0, y: 4 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0 }}
+          transition={spring}
+          className="mt-4 min-h-5 text-center text-xs text-fg-muted"
+        >
+          {message ?? (at.row === "none" ? (enabled ? `${componentLabel[state]}: not running` : "Disabled: kept stopped until you enable it") : "")}
+        </motion.p>
+      </AnimatePresence>
+    </section>
+  );
+}
+
+function Timeline({ transitions }: { transitions: ComponentTransition[] }) {
+  const spring = useSpring("snappy");
+  // The fetched history and live events can carry the same transition: show it once.
+  const seen = new Set<string>();
+  const list = transitions
+    .filter((t) => {
+      const k = `${t.at}${t.from}${t.to}`;
+      return !seen.has(k) && seen.add(k);
+    })
+    .toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-xs font-medium text-fg-subtle">Transitions</h2>
+      {list.length === 0 ? (
+        <p className="text-xs text-fg-subtle">No transitions recorded yet.</p>
+      ) : (
+        <ol className="relative flex flex-col">
+          <span aria-hidden className="absolute top-2 bottom-2 left-[5px] w-px bg-line" />
+          <AnimatePresence initial={false}>
+            {list.map((t) => (
+              <motion.li
+                key={`${t.at}${t.from}${t.to}`}
+                layout="position"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={spring}
+                className="relative flex items-start gap-3 py-1.5 pl-5"
+              >
+                <span aria-hidden className="absolute top-[11px] left-0.5 size-[7px] rounded-full ring-2 ring-bg" style={{ background: toneColor[componentTone(t.to)] }} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13px] text-fg">
+                    <span className="text-fg-subtle">{componentLabel[t.from]}</span> → {componentLabel[t.to]}
+                  </div>
+                  {t.message && <div className="truncate text-2xs text-fg-muted">{t.message}</div>}
+                </div>
+                <time dateTime={t.at} title={new Date(t.at).toLocaleString()} className="shrink-0 font-mono text-2xs text-fg-subtle">
+                  {ago(t.at)}
+                </time>
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function Capabilities({ caps }: { caps?: Record<string, unknown> }) {
+  const entries = Object.entries(caps ?? {});
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-xs font-medium text-fg-subtle">Capabilities</h2>
+      {entries.length === 0 ? (
+        <p className="text-xs text-fg-subtle">None declared.</p>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {entries.map(([k, v]) => (
+            <span
+              key={k}
+              className={cn(
+                "inline-flex h-6 items-center gap-1 rounded-full px-2 font-mono text-[11px]",
+                v === false ? "bg-white/[0.03] text-fg-faint line-through" : "bg-white/[0.06] text-fg-muted",
+              )}
+            >
+              {k}
+              {typeof v !== "boolean" && <span className="text-fg-subtle">{String(v)}</span>}
+            </span>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function display(s: JsonSchema, v: unknown): string {
+  if (s["x-secret"]) return secretIsSet(v) ? "set" : "not set";
+  if (v === undefined || v === null || v === "") return "—";
+  const w = widgetFor(s);
+  if (typeof v === "number" && w === "duration") return formatDuration(v);
+  if (typeof v === "number" && w === "bytes") return formatBytes(v);
+  if (typeof v === "boolean") return v ? "on" : "off";
+  return typeof v === "object" ? JSON.stringify(v) : String(v);
+}
+
+function ConfigSummary({ c }: { c: ComponentInstance }) {
+  const props = Object.entries(c.configSchema.properties ?? {}).filter(([, s]) => !s["x-ui"]?.advanced);
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-xs font-medium text-fg-subtle">Configuration</h2>
+      <dl className="flex flex-col gap-1.5 text-xs">
+        {props.map(([k, s]) => (
+          <div key={k} className="flex items-baseline gap-2">
+            <dt className="shrink-0 text-fg-subtle">{s.title ?? k}</dt>
+            <dd className="min-w-0 flex-1 truncate text-right font-mono text-[11px] text-fg-muted" title={display(s, c.config[k])}>
+              {display(s, c.config[k])}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function Configure({ c, open, onOpenChange }: { c: ComponentInstance; open: boolean; onOpenChange(o: boolean): void }) {
+  const qc = useQueryClient();
+  const [draft, setDraft] = useState(c.config);
+  const [tried, setTried] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+  // Each opening starts from the current configuration.
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setDraft(c.config);
+      setTried(false);
+    }
+  }
+  const save = async () => {
+    setTried(true);
+    if (Object.keys(validateAll(c.configSchema, draft)).length) return;
+    const inUse = c.isDefault || c.state === "serving";
+    if (
+      inUse &&
+      !(await confirm({
+        title: `Reconfigure ${c.name}?`,
+        body: `${c.name} is in use${c.isDefault ? " as the default for its kind" : ""}. Kild applies the new configuration live; if it is wrong, work that depends on it fails until you fix it. Test the connection first if you can.`,
+        confirmLabel: "Apply configuration",
+        danger: true,
+      }))
+    )
+      return;
+    try {
+      const instance = await api.configureComponent(c.id, draft);
+      qc.setQueryData<{ instance: ComponentInstance; transitions: ComponentTransition[] }>(qk.component(c.id), (v) => (v ? { ...v, instance } : v));
+      void qc.invalidateQueries({ queryKey: qk.components });
+      toast({ title: `${c.name} reconfigured`, tone: "success" });
+      onOpenChange(false);
+    } catch (e) {
+      toast({ title: "Couldn't save the configuration", description: errorText(e), tone: "danger" });
+    }
+  };
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      title={`Configure ${c.name}`}
+      description={<span className="font-mono text-2xs">{c.component}</span>}
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={save}>
+            Save
+          </Button>
+        </>
+      }
+    >
+      <SchemaForm schema={c.configSchema} value={draft} onChange={setDraft} showErrors={tried} onTest={(v) => api.testComponent(c.id, v)} />
+    </Sheet>
+  );
+}

@@ -1,0 +1,75 @@
+# Releases with GoReleaser (.goreleaser.yaml).
+#   pull request → snapshot build of every artifact, uploaded to the run (nothing published, unsigned)
+#   tag v*       → real release: binaries, .deb/.rpm, checksums, SBOMs (syft), keyless signature (cosign)
+#
+# Versioning and the changelog move to release-please later (docs/14-dev-release.md); it will
+# create the v* tags this workflow reacts to.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .goreleaser.yaml
+      - .github/workflows/release.yml
+      - cmd/**
+      - go.mod
+      - go.sum
+      - web/package.json
+      - web/bun.lock
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  goreleaser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the GitHub release
+      id-token: write # cosign keyless signing through GitHub's OIDC token
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # GoReleaser reads tags and history
+      - uses: jdx/mise-action@v5 # go, bun, node, just and goreleaser at the pinned versions
+      - name: Install web dependencies
+        if: hashFiles('web/package.json') != ''
+        run: just web-install --frozen-lockfile
+      - uses: anchore/sbom-action/download-syft@v0 # SBOMs (`sboms` in .goreleaser.yaml)
+      - uses: sigstore/cosign-installer@v4 # signatures (`signs` in .goreleaser.yaml)
+
+      - name: Snapshot
+        if: github.ref_type != 'tag'
+        run: just release-snapshot
+      - name: Release
+        if: github.ref_type == 'tag'
+        run: goreleaser release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.deb
+            dist/*.rpm
+            dist/*.sbom.json
+            dist/checksums.txt*
+          retention-days: 7

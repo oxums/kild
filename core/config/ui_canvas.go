@@ -1,0 +1,71 @@
+package config
+
+import "time"
+
+// Canvas settings (agent CV). The base ui.canvas.* keys (grid, zoom, wire
+// physics, sparklines, bubble) live in ui.go. After changing this file run
+// `bun run gen:settings` in web/.
+
+var (
+	UICanvasNodeWidth    = NewInt("ui.canvas.node.width", 216, ui(Desc("Node width", "Width of a service card on the canvas."), Range(160, 400), UnitOf("px"))...)
+	UICanvasNodeHeight   = NewInt("ui.canvas.node.height", 108, ui(Desc("Node height", "Height of a service card, without its volume tab."), Range(80, 240), UnitOf("px"))...)
+	UICanvasVolumeHeight = NewInt("ui.canvas.node.volume_height", 26, ui(Desc("Volume tab height", "Height of each volume tab under a service card. A card grows by one tab per attached volume."), Range(18, 48), UnitOf("px"), IsAdvanced())...)
+	UICanvasSparkPoints  = NewInt("ui.canvas.sparkline_points", 28, ui(Desc("Sparkline detail", "Points per sparkline. Fewer points draw calmer curves."), Range(6, 200), IsAdvanced())...)
+	UICanvasSaveDelay    = NewDuration("ui.canvas.save_delay", 400*time.Millisecond, ui(Desc("Position save delay", "Wait after a drag ends before node positions are saved."), Range(0, 5000), StepOf(50), UnitOf("ms"), IsAdvanced())...)
+	UICanvasViewDelay    = NewDuration("ui.canvas.viewport_delay", 250*time.Millisecond, ui(Desc("View link delay", "Wait after panning or zooming before the address bar is updated."), Range(0, 5000), StepOf(50), UnitOf("ms"), IsAdvanced())...)
+	UICanvasZoomDuration = NewDuration("ui.canvas.zoom_duration", 260*time.Millisecond, ui(Desc("Zoom animation", "Duration of zoom and fit animations from the buttons. 0 jumps."), Range(0, 2000), StepOf(10), UnitOf("ms"), IsAdvanced())...)
+	UICanvasAttachMax    = NewInt("ui.canvas.attach.max_tabs", 4, ui(Desc("Attachment tabs shown", "Volumes and mounted files under a card, one row each. Past this many rows the rest collapse into one +N row."), Range(1, 12), IsAdvanced())...)
+	UICanvasMountPath    = NewString("ui.canvas.attach.mount_path", "/data", ui(Desc("Default mount path", "Where a newly attached volume is mounted. A number is added when the service already uses it."), IsAdvanced())...)
+	UICanvasWireFade     = NewDuration("ui.canvas.wire.fade", 900*time.Millisecond, ui(Desc("Expired wire fade", "How long a traffic wire takes to fade out when the services stop talking."), Range(0, 5000), StepOf(50), UnitOf("ms"), IsAdvanced())...)
+	UICanvasLayoutGapX   = NewInt("ui.canvas.layout.gap_x", 140, ui(Desc("Auto-layout column gap", "Horizontal space between columns when tidying the canvas."), Range(20, 600), UnitOf("px"), IsAdvanced())...)
+	UICanvasLayoutGapY   = NewInt("ui.canvas.layout.gap_y", 72, ui(Desc("Auto-layout row gap", "Vertical space between services in a column."), Range(10, 400), UnitOf("px"), IsAdvanced())...)
+	UICanvasNudge        = NewInt("ui.canvas.nudge", 8, ui(Desc("Arrow-key nudge", "How far the arrow keys move selected services. Shift moves ten times as far."), Range(1, 100), UnitOf("px"), IsAdvanced())...)
+	UICanvasDupOffset    = NewInt("ui.canvas.duplicate_offset", 32, ui(Desc("Duplicate offset", "Where a duplicated or pasted service lands relative to the original."), Range(0, 400), UnitOf("px"), IsAdvanced())...)
+
+	UINodeStatusRing = NewFloat("ui.canvas.node.status_ring", 2, ui(Desc("Status border width", "Width of the coloured border a card gets while building, restarting, queued or crashed."), Range(0, 6), StepOf(0.5), UnitOf("px"))...)
+	UIWireHitWidth   = NewFloat("ui.canvas.wire.hit_width", 32, ui(Desc("Wire hover width", "Width of the invisible area around a wire that shows its traffic bubble."), Range(4, 60), StepOf(1), UnitOf("px"), IsAdvanced())...)
+	UIWireTint       = NewFloat("ui.canvas.wire.tint", 0.5, ui(Desc("Wire colour strength", "How much of each service's colour a wire takes. 0 is grey, 1 is full colour."), Range(0, 1), StepOf(0.05))...)
+	UIWireSleepFrame = NewInt("ui.canvas.wire.sleep_frames", 20, ui(Desc("Wire settle frames", "Frames a wire must stay still before it stops simulating."), Range(1, 240), IsAdvanced())...)
+	UIWireMinLength  = NewFloat("ui.canvas.wire.min_length", 60, ui(Desc("Wire minimum length", "Rope length used when two services sit very close together."), Range(0, 400), StepOf(5), UnitOf("px"), IsAdvanced())...)
+	UIWireSnapKick   = NewFloat("ui.canvas.wire.snap_kick", 260, ui(Desc("New wire bounce", "Downward kick given to a wire that just appeared, so it drops and swings into place."), Range(0, 2000), StepOf(10), UnitOf("px/s"), IsAdvanced())...)
+
+	// ---- engine: input (Figma-style by default: wheel pans, Ctrl/⌘+wheel and pinch zoom) ----
+	UICanvasWheel       = NewEnum("ui.canvas.input.wheel", "pan", []string{"pan", "zoom"}, ui(Desc("Scroll wheel", "What the wheel and two-finger scroll do. The other one is on Ctrl/⌘ + wheel. Pinch always zooms."))...)
+	UICanvasLeftDrag    = NewEnum("ui.canvas.input.left_drag", "pan", []string{"pan", "select"}, ui(Desc("Drag on empty canvas", "Move the view (hold Shift to draw a selection box instead), or draw a selection box (hold Space to move the view)."))...)
+	UICanvasSpacePan    = NewBool("ui.canvas.input.space_pan", true, ui(Desc("Space + drag pans", "Hold Space and drag to move the view."))...)
+	UICanvasMiddlePan   = NewBool("ui.canvas.input.middle_pan", true, ui(Desc("Middle-button drag pans", ""))...)
+	UICanvasPinchSpeed  = NewFloat("ui.canvas.input.pinch_speed", 0.01, ui(Desc("Pinch zoom speed", "How fast trackpad pinch and smooth Ctrl+scroll zoom."), Range(0.001, 0.05), StepOf(0.001), IsAdvanced())...)
+	UICanvasSmoothWheel = NewBool("ui.canvas.input.smooth_wheel", true, ui(Desc("Smooth mouse wheel", "Glide between mouse-wheel notches instead of jumping."))...)
+	UICanvasSmoothK     = NewFloat("ui.canvas.input.smooth_follow", 0.28, ui(Desc("Wheel glide speed", "How quickly the view catches up with mouse-wheel notches. 1 is instant."), Range(0.05, 1), StepOf(0.01), IsAdvanced())...)
+	UICanvasInertia     = NewBool("ui.canvas.pan.inertia", true, ui(Desc("Pan momentum", "The view keeps gliding after a fast drag. Off with reduced motion."))...)
+	UICanvasFriction    = NewFloat("ui.canvas.pan.friction", 0.92, ui(Desc("Momentum friction", "Speed kept per frame while gliding. Higher glides further."), Range(0.5, 0.99), StepOf(0.01), IsAdvanced())...)
+	UICanvasInertiaMin  = NewFloat("ui.canvas.pan.inertia_min", 0.25, ui(Desc("Momentum start speed", "A drag must end faster than this to glide."), Range(0, 5), StepOf(0.05), UnitOf("px/ms"), IsAdvanced())...)
+
+	// ---- engine: nodes ----
+	UICanvasDragThreshold = NewInt("ui.canvas.drag.threshold", 3, ui(Desc("Drag threshold", "How far the pointer must move before a click becomes a drag."), Range(0, 20), UnitOf("px"), IsAdvanced())...)
+	UICanvasDragStiff     = NewFloat("ui.canvas.drag.stiffness", 900, ui(Desc("Drop spring stiffness", "Spring that settles dragged services onto guides, the grid and their drop spot."), Range(50, 4000), StepOf(50), IsAdvanced())...)
+	UICanvasDragDamp      = NewFloat("ui.canvas.drag.damping", 0.62, ui(Desc("Drop spring damping", "1 settles without overshoot; lower bounces more."), Range(0.1, 1.5), StepOf(0.01), IsAdvanced())...)
+	UICanvasGuides        = NewBool("ui.canvas.guides", true, ui(Desc("Smart guides", "Dragged services snap to the edges and centres of others, with a guide line."))...)
+	UICanvasGuideDist     = NewInt("ui.canvas.guides.threshold", 6, ui(Desc("Guide snap distance", "How close an edge must come to snap to a guide."), Range(1, 30), UnitOf("px"), IsAdvanced())...)
+	UICanvasMarquee       = NewEnum("ui.canvas.marquee.mode", "touch", []string{"touch", "enclose"}, ui(Desc("Selection box picks", "Services the box touches, or only those wholly inside it."))...)
+	UICanvasCullMargin    = NewInt("ui.canvas.cull_margin", 240, ui(Desc("Off-screen render margin", "Services this far outside the view stay rendered, so panning never shows a blank card."), Range(0, 2000), UnitOf("px"), IsAdvanced())...)
+	UICanvasGridMin       = NewInt("ui.canvas.grid_min_px", 12, ui(Desc("Grid density limit", "Zoomed out, grid dots closer than this merge into a coarser grid."), Range(4, 64), UnitOf("px"), IsAdvanced())...)
+	UICanvasFitMax        = NewFloat("ui.canvas.fit_max_zoom", 1, ui(Desc("Fit zoom limit", "Zoom to fit never zooms in past this."), Range(0.25, 4), StepOf(0.05), UnitOf("×"), IsAdvanced())...)
+	UICanvasFitSelMax     = NewFloat("ui.canvas.fit_selection_max_zoom", 1.25, ui(Desc("Zoom to selection limit", ""), Range(0.25, 8), StepOf(0.05), UnitOf("×"), IsAdvanced())...)
+	UICanvasMinimapW      = NewInt("ui.canvas.minimap.width", 200, ui(Desc("Minimap width", ""), Range(100, 480), UnitOf("px"), IsAdvanced())...)
+	UICanvasMinimapH      = NewInt("ui.canvas.minimap.height", 136, ui(Desc("Minimap height", ""), Range(60, 360), UnitOf("px"), IsAdvanced())...)
+
+	// ---- engine: keys (bindings like "alt+arrowleft"; empty turns one off) ----
+	UICanvasKeyLeft  = NewString("ui.canvas.keys.focus_left", "alt+arrowleft", ui(Desc("Focus service to the left", "Moves focus and selection to the nearest service in that direction."), IsAdvanced())...)
+	UICanvasKeyRight = NewString("ui.canvas.keys.focus_right", "alt+arrowright", ui(Desc("Focus service to the right", ""), IsAdvanced())...)
+	UICanvasKeyUp    = NewString("ui.canvas.keys.focus_up", "alt+arrowup", ui(Desc("Focus service above", ""), IsAdvanced())...)
+	UICanvasKeyDown  = NewString("ui.canvas.keys.focus_down", "alt+arrowdown", ui(Desc("Focus service below", ""), IsAdvanced())...)
+
+	// ---- engine: wires ----
+	UIWireSettleBudget   = NewFloat("ui.canvas.wire.settle_budget", 8, ui(Desc("Wire pre-settle budget", "Time per frame spent laying out new wires at rest. Wires beyond it settle on screen instead."), Range(0, 100), StepOf(1), UnitOf("ms"), IsAdvanced())...)
+	UIBubbleSideDeadzone = NewFloat("ui.canvas.bubble.side_deadzone", 12, ui(Desc("Bubble side switch margin", "Each value sits on the side of the bubble facing the service it flows to. On a near-vertical wire the sides swap only after the services are this far apart horizontally."), Range(0, 200), StepOf(1), UnitOf("px"), IsAdvanced())...)
+	UIWireEndHysteresis  = NewFloat("ui.canvas.bubble.end_hysteresis", 0.08, ui(Desc("Bubble end switch margin", "The bubble reports traffic relative to the nearer service; it switches only this far past the middle, so it doesn't flicker."), Range(0, 0.4), StepOf(0.01), IsAdvanced())...)
+	UICanvasAutopan      = NewBool("ui.canvas.autopan", true, ui(Desc("Pan at the edges", "Dragging a service or a selection box near the canvas edge moves the view."))...)
+	UICanvasAutopanEdge  = NewInt("ui.canvas.autopan.edge", 40, ui(Desc("Edge pan zone", "How close to the edge the pointer must be to start panning."), Range(8, 160), UnitOf("px"), IsAdvanced())...)
+	UICanvasAutopanSpeed = NewFloat("ui.canvas.autopan.speed", 14, ui(Desc("Edge pan speed", "Fastest edge pan, at the very edge."), Range(1, 60), StepOf(1), UnitOf("px/frame"), IsAdvanced())...)
+)

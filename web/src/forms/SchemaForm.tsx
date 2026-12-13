@@ -1,0 +1,586 @@
+// Schema-driven form for component and resource configuration
+// (docs/04-component-system.md "Two config schemas"). A custom renderer, not
+// rjsf: rjsf's theme layer would fight the design system, ships ~100 kB for
+// features the schema linter forbids anyway (deep oneOf, if/then), and our
+// hints (x-ui.group/order/advanced, x-secret, x-test) map one-to-one onto a few
+// hundred lines. Layout follows rjsf's ui:order/ui:widget and JSON Forms'
+// Group/Categorization ideas, expressed as x-ui hints on the schema itself.
+import { ChevronRight, Eye, EyeOff, KeyRound, Plus, PlugZap, RotateCcw } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useId, useState, type ReactNode } from "react";
+import type { JsonSchema, SchemaGroupMeta } from "@/api/types";
+import { cn } from "@/lib/cn";
+import { useSpring } from "@/lib/motion";
+import { Button, IconButton } from "@/ui/button";
+import { Field, Input, Textarea } from "@/ui/input";
+import { Segmented } from "@/ui/segmented";
+import { Select } from "@/ui/select";
+import { Slider } from "@/ui/slider";
+import { Switch } from "@/ui/switch";
+import { explainCron } from "./cron";
+import {
+  isVisible,
+  sections,
+  secretIsSet,
+  shallowDefaults,
+  snapTo,
+  stepOf,
+  summarize,
+  validateAll,
+  type FieldSpec,
+  type FormSection,
+} from "./validate";
+import { DocsLink, Reveal, Section } from "./widgets/common";
+import { Connection } from "./widgets/Connection";
+import { CronField } from "./widgets/CronField";
+import { Domains } from "./widgets/Domains";
+import { StringList } from "./widgets/StringList";
+import { BytesSlider, RateSlider, Unit, UnitText, type Common } from "./widgets/units";
+
+type Value = Record<string, unknown>;
+export interface TestResult {
+  ok: boolean;
+  message: string;
+}
+
+export interface SchemaFormProps {
+  schema: JsonSchema;
+  value: Value | undefined;
+  onChange: (v: Value) => void;
+  /** Shown as "Test connection" when the schema has x-test. */
+  onTest?: (v: Value) => Promise<TestResult>;
+  readOnly?: boolean;
+  /** Show every error now (after a save attempt), not only on touched fields. */
+  showErrors?: boolean;
+  className?: string;
+  /** Facts widgets need about the thing being configured (the domains widget names generated domains after it). */
+  context?: FormContext;
+  /** Extra content at the top of a section, by x-ui.group name; a group with no fields gets a section of its own. */
+  slots?: Record<string, { meta?: SchemaGroupMeta; node: ReactNode; summary?: string }>;
+}
+
+export interface FormContext {
+  name?: string;
+}
+
+export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErrors, className, context, slots }: SchemaFormProps) {
+  const v = value ?? {};
+  const list = sections(schema);
+  for (const [name, slot] of Object.entries(slots ?? {}))
+    if (!list.some((g) => g.name === name)) list.push({ name, meta: slot.meta ?? schema["x-ui"]?.groups?.[name], basic: [], advanced: [] });
+  list.sort((a, b) => (a.name === "" ? -1 : b.name === "" ? 1 : (a.meta?.order ?? Number.MAX_SAFE_INTEGER) - (b.meta?.order ?? Number.MAX_SAFE_INTEGER)));
+  const errors = validateAll(schema, v);
+  const seen = shallowDefaults(schema, v);
+  const [touched, setTouched] = useState<Set<string>>(() => new Set());
+
+  const set = (key: string, next: unknown) => onChange({ ...v, [key]: next });
+  const touch = (key: string) => setTouched((t) => (t.has(key) ? t : new Set(t).add(key)));
+  const errorOf = (key: string) => ((showErrors || touched.has(key)) && errors[key]) || undefined;
+  const failing = (fs: FieldSpec[]) => fs.some((f) => errors[f.key] && (showErrors || touched.has(f.key)));
+
+  const fields = (specs: FieldSpec[]) =>
+    specs.map((f) => {
+      const el = (
+        <SchemaField
+          key={f.key}
+          spec={f}
+          value={v[f.key]}
+          error={errorOf(f.key)}
+          readOnly={readOnly}
+          onChange={(x) => set(f.key, x)}
+          onBlur={() => touch(f.key)}
+          showErrors={showErrors}
+          context={context}
+        />
+      );
+      return f.schema["x-ui"]?.showIf ? (
+        <Reveal key={f.key} show={isVisible(f.schema, seen)}>
+          {el}
+        </Reveal>
+      ) : (
+        el
+      );
+    });
+  // A named group whose fields are all advanced (Simulation) shows them directly: folding the section already hides them.
+  const body = (g: FormSection) => {
+    const direct = g.name !== "" && !g.basic.length;
+    return (
+      <>
+        {slots?.[g.name]?.node}
+        {fields(direct ? g.advanced : g.basic)}
+        {!direct && g.advanced.length > 0 && (
+          <AdvancedToggle count={g.advanced.length} hasErrors={failing(g.advanced)}>
+            {fields(g.advanced)}
+          </AdvancedToggle>
+        )}
+      </>
+    );
+  };
+
+  return (
+    <div className={cn("flex flex-col gap-5", className)}>
+      {list.map((g) =>
+        g.name === "" ? (
+          <div key="_" className="flex flex-col gap-1">
+            {body(g)}
+          </div>
+        ) : (
+          <Section
+            key={g.name}
+            name={g.name}
+            meta={g.meta ?? {}}
+            summary={slots?.[g.name]?.summary ?? summarize([...g.basic, ...g.advanced], seen)}
+            hasErrors={failing([...g.basic, ...g.advanced])}
+          >
+            {body(g)}
+          </Section>
+        ),
+      )}
+      {schema["x-test"] && onTest && <TestConnection value={v} onTest={onTest} invalid={Object.keys(errors).length > 0} />}
+    </div>
+  );
+}
+
+/** A section's (or the form's) x-ui.advanced fields, folded behind one row. Opens by itself when one has an error. */
+function AdvancedToggle({ count, hasErrors, children }: { count: number; hasErrors: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const spring = useSpring("snappy");
+  const shown = open || hasErrors;
+  return (
+    <div className="flex flex-col">
+      <button
+        type="button"
+        aria-expanded={shown}
+        onClick={() => setOpen((s) => !s)}
+        className="group -mx-1 flex h-7 items-center gap-1.5 self-start rounded-xs px-1 text-xs font-medium text-fg-muted transition-[color,scale] duration-150 ease-out hover:text-fg active:scale-[0.97] k-ring"
+      >
+        <ChevronRight size={14} className={cn("transition-[rotate] duration-[calc(220ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.4,0.64,1)]", shown && "rotate-90")} />
+        Advanced
+        <span className="text-fg-subtle tabular">{count}</span>
+        {hasErrors && <span className="size-1.5 rounded-full bg-danger" aria-label="Has errors" />}
+      </button>
+      <AnimatePresence initial={false}>
+        {shown && (
+          <motion.div
+            key="adv"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={spring}
+            className="overflow-hidden"
+          >
+            <div className="flex flex-col gap-1 pt-2">{children}</div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+function humanize(key: string) {
+  const s = key.replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+}
+
+function SchemaField({
+  spec,
+  value,
+  error,
+  readOnly,
+  onChange,
+  onBlur,
+  showErrors,
+  context,
+}: {
+  spec: FieldSpec;
+  value: unknown;
+  error?: string;
+  readOnly?: boolean;
+  onChange: (v: unknown) => void;
+  onBlur: () => void;
+  showErrors?: boolean;
+  context?: FormContext;
+}) {
+  const id = useId();
+  const s = spec.schema;
+  const ui = s["x-ui"];
+  const empty = value === undefined || value === "" || (Array.isArray(value) && !value.length);
+  const [adding, setAdding] = useState(false);
+  const label: ReactNode = (
+    <>
+      {s.title ?? humanize(spec.key)}
+      {spec.required && (
+        <span aria-label="required" className="ml-0.5 text-fg-subtle">
+          *
+        </span>
+      )}
+    </>
+  );
+  const text = ui?.help ?? s.description;
+  const cron = spec.widget === "cron" && typeof value === "string" && value ? explainCron(value) : null;
+  const hint: ReactNode =
+    cron?.ok ? (
+      <span className="text-fg-muted">{cron.text}</span>
+    ) : ui?.docs ? (
+      <>
+        {text} <DocsLink href={ui.docs}>Learn more</DocsLink>
+      </>
+    ) : (
+      text
+    );
+
+  if (ui?.addLabel && empty && !adding)
+    return (
+      <div className="pb-2">
+        <button
+          type="button"
+          disabled={readOnly}
+          onClick={() => setAdding(true)}
+          className="-mx-1 inline-flex h-6 items-center gap-1 rounded-xs px-1 text-xs text-fg-muted transition-[color,scale] duration-150 ease-out hover:text-fg active:scale-[0.97] k-ring"
+        >
+          <Plus size={12} aria-hidden />
+          {ui.addLabel}
+        </button>
+        {text && <span className="ml-1 text-2xs text-fg-subtle">{text}</span>}
+      </div>
+    );
+
+  if (spec.widget === "switch") {
+    // Apple's settings rows: the switch leads, title and one line of explanation follow (HIG, "Toggles").
+    return (
+      <div className="flex min-h-10 items-start gap-3 py-1.5">
+        <Switch id={id} checked={!!(value ?? s.default)} disabled={readOnly} onCheckedChange={(c) => onChange(c)} className="mt-px" />
+        <div className="min-w-0">
+          <label htmlFor={id} className="block text-[13px] leading-[18px] text-fg">
+            {label}
+          </label>
+          {(text || ui?.docs) && <div className="text-2xs leading-4 text-fg-subtle">{hint}</div>}
+        </div>
+      </div>
+    );
+  }
+
+  if (spec.widget === "domains")
+    return (
+      <div className="flex flex-col gap-1.5 pb-3">
+        <span className="text-xs font-medium text-fg-muted">{label}</span>
+        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} disabled={readOnly} />
+      </div>
+    );
+
+  if (spec.widget === "object" && s.properties) {
+    return (
+      <fieldset className="my-1 rounded-md border border-line p-3">
+        <legend className="px-1 text-xs font-medium text-fg-muted">{label}</legend>
+        <SchemaForm
+          schema={s}
+          value={(value as Value) ?? {}}
+          onChange={(x) => onChange(x)}
+          readOnly={readOnly}
+          showErrors={showErrors}
+        />
+      </fieldset>
+    );
+  }
+
+  return (
+    <Field label={label} hint={hint} error={error} htmlFor={id}>
+      <Widget id={id} spec={spec} value={value} readOnly={readOnly} invalid={!!error} onChange={onChange} onBlur={onBlur} autoFocus={adding} />
+    </Field>
+  );
+}
+
+function Widget({
+  id,
+  spec,
+  value,
+  readOnly,
+  invalid,
+  onChange,
+  onBlur,
+  autoFocus,
+}: {
+  id: string;
+  spec: FieldSpec;
+  value: unknown;
+  readOnly?: boolean;
+  invalid: boolean;
+  onChange: (v: unknown) => void;
+  onBlur: () => void;
+  autoFocus?: boolean;
+}) {
+  const s = spec.schema;
+  const ui = s["x-ui"];
+  const ph = ui?.placeholder ?? (s.default !== undefined && s.default !== "" ? String(s.default) : undefined);
+  const common = { id, disabled: readOnly, onBlur, "aria-invalid": invalid || undefined, placeholder: ph };
+  const unit = s["x-ui"]?.unit;
+  const isNum = s.type === "number" || s.type === "integer";
+
+  switch (spec.widget) {
+    case "textarea":
+    case "code":
+      return (
+        <Textarea
+          {...common}
+          mono={spec.widget === "code"}
+          spellCheck={spec.widget !== "code"}
+          // Code starts one line tall like an input; it grows with its lines and the corner handle drags it taller.
+          rows={spec.widget === "code" ? 1 : undefined}
+          className={spec.widget === "code" ? "min-h-8" : undefined}
+          value={(value as string) ?? ""}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      );
+    case "password":
+      return <PasswordInput {...common} value={(value as string) ?? ""} onChange={onChange} />;
+    case "secret":
+      return <SecretInput {...common} value={value} onChange={onChange} />;
+    case "number":
+      return (
+        <div className="relative">
+          <Input
+            {...common}
+            type="number"
+            inputMode="decimal"
+            min={s.minimum}
+            max={s.maximum}
+            step={s.type === "integer" ? 1 : "any"}
+            className={cn("tabular", unit && "pr-12")}
+            value={value === undefined || value === null ? "" : String(value)}
+            onChange={(e) => onChange(e.target.value === "" ? undefined : Number(e.target.value))}
+          />
+          {unit && <Unit>{unit}</Unit>}
+        </div>
+      );
+    case "slider": {
+      if (s.minimum === undefined || s.maximum === undefined) break;
+      const step = stepOf(s);
+      const lo = s.minimum;
+      const hi = s.maximum;
+      return (
+        <Slider
+          aria-label={s.title ?? spec.key}
+          // The thumb overhangs the track ends by half its width; keep it inside clipped panels.
+          className="pl-[7px]"
+          value={typeof value === "number" ? value : ((s.default as number) ?? lo)}
+          min={lo}
+          max={hi}
+          step={step}
+          unit={unit}
+          onChange={(x) => !readOnly && onChange(snapTo(x, step, lo, hi))}
+        />
+      );
+    }
+    case "rate":
+      return <RateSlider {...common} title={s.title ?? spec.key} max={s.maximum} value={value} readOnly={readOnly} onChange={onChange} />;
+    case "richselect": {
+      const meta = new Map((ui?.options ?? []).map((o) => [o.value, o]));
+      return (
+        <Select
+          aria-label={s.title ?? spec.key}
+          disabled={readOnly}
+          value={value === undefined ? (s.default === undefined ? "" : String(s.default)) : String(value)}
+          onChange={(x) => onChange(isNum ? Number(x) : x)}
+          placeholder={ph ?? "Choose…"}
+          className="w-full"
+          items={(s.enum ?? []).map((o) => {
+            const m = meta.get(String(o));
+            return {
+              value: String(o),
+              label: m?.label ?? String(o),
+              description: m?.description,
+              badge: m?.badge,
+              badgeTone: m?.badgeTone,
+              extra: m?.docs ? <DocsLink href={m.docs} /> : undefined,
+            };
+          })}
+        />
+      );
+    }
+    case "stringlist":
+      return <StringList id={id} value={value} disabled={readOnly} invalid={invalid} placeholder={ph} onChange={onChange} />;
+    case "cron":
+      return <CronField id={id} value={value} disabled={readOnly} invalid={invalid} placeholder={ph} onBlur={onBlur} onChange={onChange} />;
+    case "connection":
+      return (
+        <Connection
+          id={id}
+          title={s.title ?? spec.key}
+          icon={ui?.icon}
+          value={value}
+          disabled={readOnly}
+          invalid={invalid}
+          placeholder={ph}
+          onBlur={onBlur}
+          onChange={onChange}
+        />
+      );
+    case "segmented":
+      return (
+        <Segmented
+          size="sm"
+          aria-label={s.title ?? spec.key}
+          value={value === undefined ? "" : String(value)}
+          onChange={(x) => !readOnly && onChange(isNum ? Number(x) : x)}
+          items={(s.enum ?? []).map((o) => ({ value: String(o), label: String(o), disabled: readOnly ? "Read only" : undefined }))}
+          className="self-start"
+        />
+      );
+    case "select":
+      return (
+        <Select
+          value={value === undefined ? "" : String(value)}
+          onChange={(x) => onChange(isNum ? Number(x) : x)}
+          placeholder={ph ?? "Choose…"}
+          items={(s.enum ?? []).map((o) => ({ value: String(o), label: String(o) }))}
+        />
+      );
+    case "bytes":
+      if (isNum && s.minimum !== undefined && s.maximum !== undefined)
+        return <BytesSlider {...common} title={s.title ?? spec.key} min={s.minimum} max={s.maximum} value={value} readOnly={readOnly} onChange={onChange} />;
+      return <UnitText {...common} kind="bytes" numeric={isNum} value={value} onChange={onChange} />;
+    case "duration":
+      return <UnitText {...common} kind={spec.widget} numeric={isNum} value={value} onChange={onChange} />;
+    case "list":
+      return (
+        <Textarea
+          {...common}
+          mono
+          placeholder={ph ?? "One per line"}
+          value={Array.isArray(value) ? value.join("\n") : ""}
+          onChange={(e) => onChange(e.target.value.split("\n").filter((l, i, a) => l !== "" || i < a.length - 1))}
+        />
+      );
+  }
+  return (
+    <div className="relative">
+      <Input
+        {...common}
+        autoFocus={autoFocus}
+        mono={s.format === "uri" || s.format === "hostname"}
+        spellCheck={false}
+        type={s.format === "email" ? "email" : s.format === "uri" ? "url" : "text"}
+        className={unit ? "pr-12" : undefined}
+        value={(value as string) ?? ""}
+        onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
+      />
+      {unit && <Unit>{unit}</Unit>}
+    </div>
+  );
+}
+
+function PasswordInput({ value, onChange, ...common }: Common & { value: string; onChange: (v: unknown) => void }) {
+  const [shown, setShown] = useState(false);
+  return (
+    <div className="relative">
+      <Input
+        {...common}
+        type={shown ? "text" : "password"}
+        autoComplete="off"
+        spellCheck={false}
+        className="pr-9"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <IconButton
+        label={shown ? "Hide" : "Show"}
+        icon={shown ? EyeOff : Eye}
+        size="icon-sm"
+        className="absolute top-0.5 right-0.5 size-7"
+        onClick={() => setShown((x) => !x)}
+      />
+    </div>
+  );
+}
+
+/** x-secret: never shows the stored value. "Set" or "Not set", and Replace to type a new one. */
+function SecretInput({ value, onChange, ...common }: Common & { value: unknown; onChange: (v: unknown) => void }) {
+  const [original] = useState(value);
+  const [replacing, setReplacing] = useState(false);
+  const set = secretIsSet(original);
+  if (!replacing && set)
+    return (
+      <div className="flex h-8 items-center gap-2 rounded-sm bg-surface-2 px-2.5 shadow-[0_0_0_1px_var(--color-line)]">
+        <KeyRound size={13} className="text-live" />
+        <span className="flex-1 font-mono text-xs text-fg-muted">Set · hidden</span>
+        <Button
+          size="xs"
+          variant="ghost"
+          disabled={common.disabled}
+          onClick={() => {
+            setReplacing(true);
+            onChange("");
+          }}
+        >
+          Replace
+        </Button>
+      </div>
+    );
+  return (
+    <div className="flex items-center gap-1.5">
+      <div className="flex-1">
+        <PasswordInput
+          {...common}
+          placeholder={set ? "New value" : "Not set"}
+          value={typeof value === "string" ? value : ""}
+          onChange={onChange}
+        />
+      </div>
+      {set && (
+        <IconButton
+          label="Keep the current value"
+          icon={RotateCcw}
+          size="icon-sm"
+          onClick={() => {
+            setReplacing(false);
+            onChange(original);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function TestConnection({ value, onTest, invalid }: { value: Value; onTest: (v: Value) => Promise<TestResult>; invalid: boolean }) {
+  const [result, setResult] = useState<(TestResult & { for: string }) | null>(null);
+  const spring = useSpring("bouncy");
+  const key = JSON.stringify(value);
+  const stale = result && result.for !== key;
+  return (
+    <div className="flex min-h-8 items-center gap-3">
+      <Button
+        variant="outline"
+        size="sm"
+        icon={PlugZap}
+        disabled={invalid}
+        title={invalid ? "Fix the errors above first" : undefined}
+        onClick={async () => {
+          try {
+            const r = await onTest(value);
+            setResult({ ...r, for: key });
+          } catch (e) {
+            setResult({ ok: false, message: e instanceof Error ? e.message : String(e), for: key });
+          }
+        }}
+      >
+        Test connection
+      </Button>
+      <AnimatePresence mode="popLayout" initial={false}>
+        {result && (
+          <motion.output
+            key={`${result.ok}${result.message}`}
+            initial={{ opacity: 0, scale: 0.96, x: -4 }}
+            animate={{ opacity: stale ? 0.5 : 1, scale: 1, x: 0 }}
+            exit={{ opacity: 0, scale: 0.98 }}
+            transition={spring}
+            className={cn("flex min-w-0 items-center gap-1.5 text-xs", result.ok ? "text-live" : "text-danger")}
+          >
+            <span className={cn("size-1.5 shrink-0 rounded-full", result.ok ? "bg-live" : "bg-danger")} />
+            <span className="truncate">{result.message || (result.ok ? "Connected" : "Failed")}</span>
+            {stale && <span className="shrink-0 text-fg-subtle">· changed since</span>}
+          </motion.output>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

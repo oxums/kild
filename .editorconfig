@@ -1,0 +1,30 @@
+# https://editorconfig.org
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# gofmt decides Go formatting: tabs
+[{*.go,go.mod,go.sum,go.work}]
+indent_style = tab
+indent_size = 4
+
+# recipes in the justfile are indented with 4 spaces
+[justfile]
+indent_size = 4
+
+[*.sh]
+indent_style = tab
+indent_size = 4
+
+[*.md]
+# trailing double space is a line break in Markdown
+trim_trailing_whitespace = false
+
+[*.{cmd,bat,ps1}]
+end_of_line = crlf

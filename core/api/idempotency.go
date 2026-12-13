@@ -1,0 +1,197 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/store"
+)
+
+// Idempotency-Key handling (IETF draft-ietf-httpapi-idempotency-key-header,
+// modelled on Stripe's): the first POST with a key runs; a retry with the same
+// key and body replays the stored answer; the same key with a different body
+// is 422; a retry while the first is still running is 409. 5xx and oversized
+// answers are not stored, so the request may be retried. Keys are per user
+// and live in the database (one upsert per POST to claim the key, one update
+// to store the answer), so they survive a restart. Anonymous POSTs are not
+// covered: the only anonymous POSTs (sign-in, setup) are skipped anyway, and
+// unauthenticated callers must not be able to fill the table.
+
+var (
+	setIdemTTL = config.NewDuration("api.idempotency.ttl", 24*time.Hour,
+		config.Desc("Idempotency key lifetime", "How long a POST's answer is kept for retries with the same Idempotency-Key."),
+		config.UnitOf("ms"), config.Range(1000, float64(7*24*time.Hour/time.Millisecond)), config.IsAdvanced())
+	setIdemLease = config.NewDuration("api.idempotency.lease", 5*time.Minute,
+		config.Desc("Idempotency run lease", "A request still marked running after this long is treated as abandoned (the server stopped mid-request), and a retry with its key runs again. Keep it above the slowest POST."),
+		config.UnitOf("ms"), config.Range(1000, float64(24*time.Hour/time.Millisecond)), config.IsAdvanced())
+	setIdemMaxBody = config.NewInt("api.idempotency.max_response", 256<<10,
+		config.Desc("Largest replayable answer", "Answers larger than this are not stored for replay."),
+		config.UnitOf("bytes"), config.Range(0, 64<<20), config.IsAdvanced())
+	setIdemPruneEvery = config.NewDuration("api.idempotency.prune_interval", time.Hour,
+		config.Desc("Idempotency key cleanup interval", "How often expired Idempotency-Key answers are deleted (a job on the job runner)."),
+		config.UnitOf("ms"), config.Range(10_000, float64(7*24*time.Hour/time.Millisecond)), config.IsAdvanced())
+)
+
+const jobIdemPrune = "idempotency.prune"
+
+// paths whose answers carry a fresh session cookie are never replayed.
+var idemSkip = []string{"/v1/session", "/v1/setup", "/v1/live"}
+
+type idempotency struct {
+	st  store.Store
+	cfg *config.Resolver
+	log *slog.Logger
+}
+
+func newIdempotency(st store.Store, cfg *config.Resolver, log *slog.Logger) *idempotency {
+	return &idempotency{st: st, cfg: cfg, log: log}
+}
+
+func (m *idempotency) middleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key := r.Header.Get("Idempotency-Key")
+		p := principalFrom(r.Context())
+		if r.Method != http.MethodPost || key == "" || p == nil || skipIdem(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if len(key) > 255 {
+			writeProblem(w, http.StatusBadRequest, "bad_idempotency_key", "Idempotency-Key too long", "Use at most 255 characters, e.g. a UUID.")
+			return
+		}
+		body, err := io.ReadAll(r.Body)
+		if err != nil {
+			writeProblem(w, http.StatusRequestEntityTooLarge, "too_large", "Request too large", err.Error())
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		sum := sha256.Sum256(append([]byte(r.Method+" "+r.URL.RequestURI()+"\n"), body...))
+		now := time.Now()
+		claim := &store.IdempotencyKey{Owner: p.User.ID, Key: key, Fingerprint: hex.EncodeToString(sum[:]),
+			CreatedAt: now, ExpiresAt: now.Add(setIdemLease.Get(m.cfg, config.Instance))}
+
+		e, claimed, err := m.st.ClaimIdempotencyKey(r.Context(), claim)
+		switch {
+		case err != nil:
+			m.log.Error("idempotency claim", "err", err)
+			writeProblem(w, http.StatusServiceUnavailable, "unavailable", "Idempotency check failed", "Try again in a moment.")
+			return
+		case claimed:
+		case e.Fingerprint != claim.Fingerprint:
+			writeProblem(w, http.StatusUnprocessableEntity, "idempotency_key_reused", "Idempotency-Key already used",
+				"This key was used for a different request. Use a new key for a new request.")
+			return
+		case !e.Done:
+			writeProblem(w, http.StatusConflict, "idempotency_in_progress", "Request still running",
+				"The first request with this Idempotency-Key has not finished. Retry shortly.")
+			return
+		default:
+			for h, v := range e.Header {
+				w.Header()[h] = v
+			}
+			w.Header().Set("Idempotent-Replayed", "true")
+			w.WriteHeader(e.Status)
+			_, _ = w.Write(e.Body)
+			return
+		}
+
+		rec := &recorder{ResponseWriter: w, status: http.StatusOK, limit: setIdemMaxBody.Get(m.cfg, config.Instance)}
+		defer func() {
+			ctx := context.WithoutCancel(r.Context()) // record the answer even if the client went away
+			panicked := recover()
+			var err error
+			if panicked == nil && rec.status < 500 && !rec.overflow {
+				claim.Done, claim.Status, claim.Header, claim.Body = true, rec.status, w.Header().Clone(), rec.buf.Bytes()
+				claim.ExpiresAt = time.Now().Add(setIdemTTL.Get(m.cfg, config.Instance))
+				err = m.st.FinishIdempotencyKey(ctx, claim)
+			} else {
+				err = m.st.ReleaseIdempotencyKey(ctx, claim)
+			}
+			if err != nil {
+				m.log.Warn("idempotency record", "key", key, "err", err)
+			}
+			if panicked != nil {
+				panic(panicked) // the recover middleware answers 500
+			}
+		}()
+		next.ServeHTTP(rec, r)
+	})
+}
+
+func skipIdem(path string) bool {
+	for _, p := range idemSkip {
+		if path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// pruneLoop deletes expired keys every api.idempotency.prune_interval: as a
+// job when there is a runner (durable, retried, on the jobs page; the unique
+// key keeps one in flight), inline otherwise.
+func (m *idempotency) pruneLoop(ctx context.Context, runner *jobs.Runner) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(setIdemPruneEvery.Get(m.cfg, config.Instance)):
+		}
+		var err error
+		if runner != nil {
+			_, err = jobs.Enqueue(ctx, m.st, m.cfg, jobIdemPrune, nil, jobs.UniqueKey(jobIdemPrune), jobs.MaxAttempts(3))
+		} else {
+			_, err = m.st.PruneIdempotencyKeys(ctx, time.Now())
+		}
+		if err != nil && ctx.Err() == nil {
+			m.log.Warn("idempotency prune", "err", err)
+		}
+	}
+}
+
+func (m *idempotency) prune(ctx context.Context, _ *domain.Job) error {
+	_, err := m.st.PruneIdempotencyKeys(ctx, time.Now())
+	return err
+}
+
+// recorder tees a response so it can be replayed.
+type recorder struct {
+	http.ResponseWriter
+	status   int
+	wrote    bool
+	buf      bytes.Buffer
+	limit    int
+	overflow bool
+}
+
+func (r *recorder) WriteHeader(code int) {
+	if !r.wrote {
+		r.status, r.wrote = code, true
+	}
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	r.wrote = true
+	if !r.overflow {
+		if r.buf.Len()+len(b) > r.limit {
+			r.overflow = true
+			r.buf.Reset()
+		} else {
+			r.buf.Write(b)
+		}
+	}
+	return r.ResponseWriter.Write(b)
+}
+
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }

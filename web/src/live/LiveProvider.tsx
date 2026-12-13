@@ -1,0 +1,94 @@
+// React bindings for the LiveClient that app/boot.ts created.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, use, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { envQuery, qk } from "@/api/queries";
+import type { EnvironmentView, ID } from "@/api/types";
+import type { Event } from "@/gen/kild/live/v1/live_pb";
+import { liveClient, type LiveClient, type LiveStatus } from "./client";
+import { connectLiveToQueries } from "./sync";
+
+const LiveContext = createContext<LiveClient | null>(null);
+
+/** Always-on topics: setting changes for this user and the instance. */
+const GLOBAL_TOPICS = ["config.user", "config.instance"];
+
+export function LiveProvider({ children, client }: { children: ReactNode; client?: LiveClient }) {
+  const c = client ?? liveClient();
+  const qc = useQueryClient();
+
+  useEffect(() => {
+    if (!c) return;
+    const offSync = connectLiveToQueries(c, qc);
+    const offTopics = c.subscribe(GLOBAL_TOPICS);
+    // Session expired on the socket: drop the cached session so the router
+    // sends the user to sign in; once a session is back, reconnect.
+    const offAuth = c.onAuthExpired(() => qc.setQueryData(qk.session, null));
+    const offCache = qc.getQueryCache().subscribe((e) => {
+      if (e.type === "updated" && e.query.queryKey[0] === "session" && e.query.state.data && !c.connected) c.retry();
+    });
+    // Signed out (setup, sign-in): no socket, the server would refuse it. The
+    // session watcher above starts it as soon as someone signs in.
+    if (qc.getQueryData(qk.session)) c.start();
+    return () => {
+      offSync();
+      offTopics();
+      offAuth();
+      offCache();
+    };
+  }, [c, qc]);
+
+  return <LiveContext value={c}>{children}</LiveContext>;
+}
+
+/** The app's LiveClient (null before boot, e.g. in isolated tests). */
+export function useLiveClient(): LiveClient | null {
+  return use(LiveContext) ?? liveClient();
+}
+
+const noop = () => () => {};
+
+export function useLiveStatus(): LiveStatus {
+  const c = useLiveClient();
+  return useSyncExternalStore(c ? c.subscribeStatus : noop, () => c?.status ?? "connecting");
+}
+
+/**
+ * Subscribes to a topic while mounted. With `onEvent`, also receives its
+ * events (the latest callback is used; no need to memoise it).
+ */
+export function useTopic(topic: string | null | undefined, onEvent?: (ev: Event) => void, fromSeq?: number): void {
+  const c = useLiveClient();
+  const cb = useRef(onEvent);
+  useEffect(() => {
+    cb.current = onEvent;
+  });
+  const wantsEvents = !!onEvent;
+  useEffect(() => {
+    if (!c || !topic) return;
+    const unsub = c.subscribe(topic, fromSeq);
+    const off = wantsEvents ? c.on(topic, (ev) => ev.topic === topic && cb.current?.(ev)) : undefined;
+    return () => {
+      off?.();
+      unsub();
+    };
+  }, [c, topic, wantsEvents, fromSeq]);
+}
+
+/** Live data for one environment: its events (resumed from the cached view's seq), metrics and wire traffic. */
+export function useEnvLive(envId: ID | null | undefined): void {
+  const c = useLiveClient();
+  const qc = useQueryClient();
+  // The env topic waits for the snapshot so it can resume from its seq: no gap
+  // between the snapshot and the first live event. Metrics start at once.
+  const loaded = !!useQuery({ ...envQuery(envId ?? ""), enabled: !!envId, select: selectTrue }).data;
+  useEffect(() => {
+    if (!c || !envId) return;
+    return c.subscribe([`env.${envId}.metrics`, `env.${envId}.wires`]);
+  }, [c, envId]);
+  useEffect(() => {
+    if (!c || !envId || !loaded) return;
+    return c.subscribe(`env.${envId}`, qc.getQueryData<EnvironmentView>(qk.env(envId))?.seq);
+  }, [c, qc, envId, loaded]);
+}
+
+const selectTrue = () => true;

@@ -1,0 +1,165 @@
+// UNSTABLE: may change without notice until Phase 1 freezes it.
+//
+// kild.network.v1: the platform owns the network (docs/06-networking.md). One
+// active network component per node allocates addresses, builds one network per
+// environment and attaches workloads to it. Backends only place workloads into
+// what they are handed.
+syntax = "proto3";
+
+package kild.network.v1;
+
+import "kild/component/v1/component.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/network/v1;networkv1";
+
+service NetworkService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  // Create or update an environment network. Idempotent on spec.id.
+  rpc EnsureNetwork(EnsureNetworkRequest) returns (EnsureNetworkResponse);
+  rpc DeleteNetwork(DeleteNetworkRequest) returns (DeleteNetworkResponse);
+  rpc ListNetworks(ListNetworksRequest) returns (ListNetworksResponse);
+  // Prepare a namespace (or tap, or foreign attachment) for a workload. Idempotent.
+  rpc Attach(AttachRequest) returns (AttachResponse);
+  rpc Detach(DetachRequest) returns (DetachResponse);
+  rpc ListAttachments(ListAttachmentsRequest) returns (ListAttachmentsResponse);
+  // Per-wire traffic samples, for the canvas hover bubble.
+  rpc WatchTraffic(WatchTrafficRequest) returns (stream WatchTrafficResponse);
+}
+
+enum AttachmentKind {
+  ATTACHMENT_KIND_UNSPECIFIED = 0;
+  ATTACHMENT_KIND_NETNS = 1;
+  ATTACHMENT_KIND_TAP = 2;
+  ATTACHMENT_KIND_FOREIGN = 3;
+}
+
+message Capabilities {
+  bool ipv4 = 1;
+  bool ipv6 = 2;
+  repeated AttachmentKind attachment_kinds = 3;
+  bool host_ports = 4;
+  bool dns = 5;
+  bool mesh = 6; // multi-node
+  bool traffic_counters = 7;
+  bool cross_environment = 8; // "reachable from other environments"
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message NetworkSpec {
+  string id = 1; // the core's id
+  string project_id = 2;
+  string environment_id = 3;
+  bool ipv4 = 4;
+  bool ipv6 = 5;
+  repeated string reachable_from = 6; // sibling network ids allowed to forward in
+}
+
+message Network {
+  NetworkSpec spec = 1;
+  string ipv4_cidr = 2;
+  string ipv6_cidr = 3;
+  string gateway_ipv4 = 4;
+  string gateway_ipv6 = 5;
+  string dns = 6; // resolver address
+}
+
+message ValidateRequest {
+  NetworkSpec spec = 1;
+}
+
+message ValidateResponse {
+  kild.component.v1.Diagnostics diagnostics = 1;
+}
+
+message EnsureNetworkRequest {
+  NetworkSpec spec = 1;
+}
+
+message EnsureNetworkResponse {
+  Network network = 1;
+}
+
+message DeleteNetworkRequest {
+  string id = 1;
+}
+
+message DeleteNetworkResponse {}
+
+message ListNetworksRequest {}
+
+message ListNetworksResponse {
+  repeated Network networks = 1;
+}
+
+message HostPort {
+  uint32 host_port = 1;
+  uint32 container_port = 2;
+  string protocol = 3; // "tcp" | "udp"
+}
+
+message AttachRequest {
+  string network_id = 1;
+  string workload_id = 2;
+  repeated string aliases = 3; // DNS names: "api", "1.api"
+  repeated HostPort host_ports = 4;
+  AttachmentKind kind = 5; // what the backend can take
+}
+
+message Attachment {
+  string id = 1;
+  string network_id = 2;
+  string workload_id = 3;
+  AttachmentKind kind = 4;
+  string ipv4 = 5;
+  string ipv6 = 6;
+  string netns_path = 7;
+  string tap_device = 8;
+  repeated string aliases = 9;
+}
+
+message AttachResponse {
+  Attachment attachment = 1;
+}
+
+message DetachRequest {
+  string attachment_id = 1;
+}
+
+message DetachResponse {}
+
+message ListAttachmentsRequest {
+  string network_id = 1; // empty: all
+}
+
+message ListAttachmentsResponse {
+  repeated Attachment attachments = 1;
+}
+
+message WireRef {
+  string a = 1; // workload ids
+  string b = 2;
+}
+
+message WatchTrafficRequest {
+  string network_id = 1;
+  repeated WireRef wires = 2; // empty: every pair of attachments in the network
+  uint32 interval_ms = 3; // 0: one sample and close
+}
+
+message WireSample {
+  string a = 1; // a < b lexically, so each wire appears once
+  string b = 2;
+  uint64 a_to_b_bps = 3;
+  uint64 b_to_a_bps = 4;
+}
+
+message WatchTrafficResponse {
+  int64 time_ms = 1;
+  repeated WireSample wires = 2;
+}

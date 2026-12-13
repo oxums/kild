@@ -1,0 +1,380 @@
+// UNSTABLE: may change without notice until Phase 1 freezes it.
+//
+// kild.container.v1 is the container backend contract (docs/05-runtime-backends.md):
+// declarative Apply/Watch on top, streams underneath. Backends must reattach to
+// running workloads after a restart through Recover and List.
+//
+// Not yet in this version: Attach, Files, PortForward, NetworkAttach,
+// VolumeAttach/Detach, Checkpoint/Restore. They arrive with Phase 1.
+syntax = "proto3";
+
+package kild.container.v1;
+
+import "kild/component/v1/component.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/container/v1;containerv1";
+
+service ContainerService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  rpc Fingerprint(FingerprintRequest) returns (FingerprintResponse);
+  // Errors, warnings and ignored fields for a spec. Runs before deploy.
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  // Make this workload exist and run. Idempotent per workload_id.
+  rpc Apply(ApplyRequest) returns (ApplyResponse);
+  // State changes. Sends the current state of every matching workload first
+  // when include_current is set.
+  rpc Watch(WatchRequest) returns (stream WatchResponse);
+  rpc Stop(StopRequest) returns (StopResponse);
+  rpc Signal(SignalRequest) returns (SignalResponse);
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  // Live limit changes where supported (capabilities.live_update).
+  rpc Update(UpdateRequest) returns (UpdateResponse);
+  rpc List(ListRequest) returns (ListResponse);
+  // Reattach after a restart: rebuilds the backend's view from the runtime.
+  rpc Recover(RecoverRequest) returns (RecoverResponse);
+  // Bidirectional terminal: first message carries the start, then stdin and resizes.
+  rpc Exec(stream ExecRequest) returns (stream ExecResponse);
+  rpc Logs(LogsRequest) returns (stream LogsResponse);
+  rpc Stats(StatsRequest) returns (stream StatsResponse);
+}
+
+enum Isolation {
+  ISOLATION_UNSPECIFIED = 0;
+  ISOLATION_PROCESS = 1;
+  ISOLATION_SANDBOX = 2;
+  ISOLATION_VM = 3;
+}
+
+enum Checkpoint {
+  CHECKPOINT_UNSPECIFIED = 0;
+  CHECKPOINT_NONE = 1;
+  CHECKPOINT_FS = 2;
+  CHECKPOINT_MEMORY = 3;
+}
+
+enum NetworkAttachment {
+  NETWORK_ATTACHMENT_UNSPECIFIED = 0;
+  NETWORK_ATTACHMENT_NETNS = 1;
+  NETWORK_ATTACHMENT_TAP = 2;
+  NETWORK_ATTACHMENT_FOREIGN = 3;
+}
+
+enum Architecture {
+  ARCHITECTURE_UNSPECIFIED = 0;
+  ARCHITECTURE_AMD64 = 1;
+  ARCHITECTURE_ARM64 = 2;
+  ARCHITECTURE_RISCV64 = 3;
+}
+
+message Capabilities {
+  Isolation isolation = 1;
+  bool exec_tty = 2;
+  Checkpoint checkpoint = 3;
+  bool live_update = 4;
+  repeated string volume_kinds = 5; // "dir", "block", "claim"
+  NetworkAttachment network = 6;
+  bool host_ports = 7;
+  bool gpu = 8;
+  repeated Architecture native_architectures = 9;
+  repeated Architecture emulated_architectures = 10;
+  bool restart_survival = 11; // workloads keep running while the backend restarts
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message FingerprintRequest {}
+
+message FingerprintResponse {
+  string os = 1;
+  string kernel = 2;
+  Architecture architecture = 3;
+  uint32 cpu_cores = 4;
+  uint64 memory_bytes = 5;
+  repeated string runtimes = 6;
+  map<string, string> attributes = 7;
+}
+
+// ---- workload spec (docs/05-runtime-backends.md): an allowlist ----
+
+message Image {
+  string ref = 1;
+  string digest = 2;
+}
+
+message Process {
+  repeated string command = 1;
+  repeated string entrypoint = 2;
+  string user = 3;
+  string workdir = 4;
+  bool tty = 5;
+}
+
+message SecretRef {
+  string name = 1; // env var name
+  string ref = 2; // resolved by the agent at the last hop
+}
+
+message FileMount {
+  string path = 1;
+  bytes content = 2;
+  uint32 mode = 3;
+  uint32 uid = 4;
+  uint32 gid = 5;
+}
+
+message Resources {
+  uint32 cpu_millis = 1; // 1000 = one core
+  uint64 memory_bytes = 2;
+  uint32 pids = 3;
+  uint32 io_weight = 4;
+  uint32 gpus = 5;
+}
+
+message Mount {
+  string volume_id = 1; // volume references only; never a host path
+  string path = 2;
+  bool read_only = 3;
+}
+
+enum Protocol {
+  PROTOCOL_UNSPECIFIED = 0;
+  PROTOCOL_TCP = 1;
+  PROTOCOL_UDP = 2;
+}
+
+message Port {
+  string name = 1;
+  uint32 port = 2;
+  Protocol protocol = 3;
+}
+
+message HttpProbe {
+  string path = 1;
+  uint32 port = 2;
+}
+
+message HealthCheck {
+  oneof probe {
+    string exec = 1; // shell command
+    HttpProbe http = 2;
+  }
+  uint32 interval_ms = 3;
+  uint32 timeout_ms = 4;
+  uint32 retries = 5;
+  uint32 start_period_ms = 6;
+  bool continuous = 7; // false: deploy-time only
+}
+
+message StopPolicy {
+  string signal = 1; // "SIGTERM"
+  uint32 grace_period_ms = 2;
+}
+
+message WorkloadSpec {
+  string workload_id = 1; // the core's stable id; Apply is idempotent on it
+  Image image = 2;
+  Architecture architecture = 3;
+  Process process = 4;
+  map<string, string> env = 5;
+  repeated SecretRef secrets = 6;
+  repeated FileMount files = 7;
+  Resources resources = 8;
+  repeated Mount mounts = 9;
+  repeated Port ports = 10;
+  HealthCheck health = 11;
+  StopPolicy stop = 12;
+  map<string, string> runtime_hints = 13; // namespaced keys: "gvisor/platform"
+  map<string, string> labels = 14; // deployment, resource, environment ids
+}
+
+enum WorkloadState {
+  WORKLOAD_STATE_UNSPECIFIED = 0;
+  WORKLOAD_STATE_PENDING = 1;
+  WORKLOAD_STATE_CREATING = 2; // pulling, unpacking
+  WORKLOAD_STATE_STARTING = 3;
+  WORKLOAD_STATE_RUNNING = 4;
+  WORKLOAD_STATE_STOPPING = 5;
+  WORKLOAD_STATE_EXITED = 6;
+  WORKLOAD_STATE_FAILED = 7;
+}
+
+enum Health {
+  HEALTH_UNSPECIFIED = 0; // no probe
+  HEALTH_STARTING = 1;
+  HEALTH_HEALTHY = 2;
+  HEALTH_UNHEALTHY = 3;
+}
+
+message Workload {
+  string handle = 1; // backend-assigned, stable across backend restarts
+  string workload_id = 2;
+  WorkloadState state = 3;
+  Health health = 4;
+  int32 exit_code = 5;
+  bool oom_killed = 6;
+  string message = 7;
+  int64 created_at_ms = 8;
+  int64 started_at_ms = 9;
+  int64 finished_at_ms = 10;
+  WorkloadSpec spec = 11;
+}
+
+message ValidateRequest {
+  WorkloadSpec spec = 1;
+}
+
+message ValidateResponse {
+  kild.component.v1.Diagnostics diagnostics = 1;
+}
+
+message ApplyRequest {
+  WorkloadSpec spec = 1;
+}
+
+message ApplyResponse {
+  Workload workload = 1;
+}
+
+message WatchRequest {
+  repeated string handles = 1; // empty: all
+  bool include_current = 2;
+}
+
+enum EventType {
+  EVENT_TYPE_UNSPECIFIED = 0;
+  EVENT_TYPE_STATE = 1;
+  EVENT_TYPE_EXITED = 2;
+  EVENT_TYPE_OOM = 3;
+  EVENT_TYPE_HEALTH = 4;
+  EVENT_TYPE_DELETED = 5;
+}
+
+message WatchResponse {
+  EventType type = 1;
+  Workload workload = 2;
+  int64 time_ms = 3;
+}
+
+message StopRequest {
+  string handle = 1;
+  uint32 grace_period_ms = 2; // 0: the spec's policy
+}
+
+message StopResponse {
+  Workload workload = 1;
+}
+
+message SignalRequest {
+  string handle = 1;
+  string signal = 2;
+}
+
+message SignalResponse {}
+
+message DeleteRequest {
+  string handle = 1;
+}
+
+message DeleteResponse {}
+
+message UpdateRequest {
+  string handle = 1;
+  Resources resources = 2;
+}
+
+message UpdateResponse {
+  Workload workload = 1;
+}
+
+message ListRequest {
+  map<string, string> labels = 1; // all must match
+}
+
+message ListResponse {
+  repeated Workload workloads = 1;
+}
+
+message RecoverRequest {}
+
+message RecoverResponse {
+  repeated Workload workloads = 1;
+}
+
+message ExecStart {
+  string handle = 1;
+  repeated string command = 2;
+  bool tty = 3;
+  uint32 cols = 4;
+  uint32 rows = 5;
+  map<string, string> env = 6;
+}
+
+message Resize {
+  uint32 cols = 1;
+  uint32 rows = 2;
+}
+
+message ExecRequest {
+  oneof msg {
+    ExecStart start = 1;
+    bytes stdin = 2;
+    Resize resize = 3;
+    bool close_stdin = 4;
+  }
+}
+
+message ExecResponse {
+  oneof msg {
+    bytes stdout = 1;
+    bytes stderr = 2;
+    int32 exit_code = 3; // last message
+  }
+}
+
+enum LogStream {
+  LOG_STREAM_UNSPECIFIED = 0;
+  LOG_STREAM_STDOUT = 1;
+  LOG_STREAM_STDERR = 2;
+  LOG_STREAM_SYSTEM = 3; // backend messages: pulled, started, exited
+}
+
+message LogEntry {
+  int64 time_ms = 1;
+  LogStream stream = 2;
+  string text = 3;
+}
+
+message LogsRequest {
+  string handle = 1;
+  bool follow = 2;
+  uint32 tail_lines = 3; // 0: everything kept
+  int64 since_ms = 4;
+}
+
+message LogsResponse {
+  repeated LogEntry entries = 1;
+}
+
+message StatsRequest {
+  repeated string handles = 1; // empty: all running
+  uint32 interval_ms = 2; // 0: one sample and close
+}
+
+message WorkloadStats {
+  string handle = 1;
+  double cpu = 2; // cores in use
+  uint64 memory_bytes = 3;
+  uint64 memory_limit_bytes = 4;
+  uint64 net_rx_bps = 5;
+  uint64 net_tx_bps = 6;
+  uint32 pids = 7;
+}
+
+message StatsResponse {
+  int64 time_ms = 1;
+  repeated WorkloadStats stats = 2;
+}

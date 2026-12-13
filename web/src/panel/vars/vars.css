@@ -1,0 +1,41 @@
+/* Reference fields: the field's own text is transparent and a backdrop behind it
+   draws the same text with coloured references (RefField.tsx). */
+.k-ref-field,
+.k-ref-field:focus-visible,
+.k-ref-field:hover {
+  position: relative;
+  background-color: transparent !important;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--color-fg);
+}
+.k-ref-field::placeholder {
+  color: var(--color-fg-subtle);
+  -webkit-text-fill-color: var(--color-fg-subtle);
+}
+.k-ref-field::selection {
+  background: color-mix(in oklab, var(--color-accent) 38%, transparent);
+}
+.k-ref-back {
+  background: var(--color-surface-2);
+  transition: background-color calc(140ms * var(--k-dur, 1)) ease-out;
+}
+.k-ref-wrap:has(.k-ref-field:focus-visible) .k-ref-back {
+  background: var(--color-surface-3);
+}
+
+/* Problem marker: a small springy pop when it appears. */
+.k-ref-pop {
+  animation: k-ref-pop calc(320ms * var(--k-dur, 1)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes k-ref-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k-ref-pop {
+    animation: none;
+  }
+}

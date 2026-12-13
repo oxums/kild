@@ -98,6 +98,7 @@ Mount a single file into a service at any path, for config files such as `nginx.
 - **How it is mounted**: the agent renders the files for each deployment and mounts each one read-only. Files that contain secrets are rendered to memory, never to disk. Per backend: a bind mount on `c/container` and `c/gvisor`, written by the guest agent on `c/microvm`, a ConfigMap or Secret with a sub-path on `c/kubernetes`.
 - **Limits**: 1 MiB per file and 64 files per service by default, both admin settings. The path cannot be under `/proc`, `/sys` or `/dev`.
 - **Live reload hazard**: a single-file mount keeps pointing at the old file if the file is replaced by renaming, so live reload rewrites in place and is offered only on backends that declare it. `redeploy` works everywhere.
+- **On the canvas**: each mounted file is a footer tab under the service, like a volume (D46; layout in 18-ui-design.md, "Volume attachment").
 - **Volumes too**: a volume mount accepts a `subPath`, which may be one file or one directory of the volume, for files the app itself writes.
 - **Compose import**: top-level `configs` and `secrets` map to file mounts. A bind mount of a single file from the repository (`./nginx.conf:/etc/nginx/nginx.conf`) is imported as a file mount with that file's content instead of being dropped.
 - **Everywhere else**: a "Config files" tab on the service with an editor, variable completion and a preview of the rendered result; `files:` in the IaC file, inline or as `file: ./path`; `x-kild` files in templates; `kild mounts ls|get|set`. (The "Files" tab and `kild files` are the file browser, below.)
@@ -296,8 +297,37 @@ A component kind. Contract: `ListZones`, `UpsertRecords`, `DeleteRecords`, `Capa
 Per web service, built on the HTTP logs with no script in the page.
 
 - Requests, visitors (estimated from a hash of address and user agent with a salt that changes daily; no cookies), top paths, referrers, status codes, latency percentiles, countries when a GeoIP database is supplied.
-- Known bots are separated out.
+- Known bots are separated out, by the counting filters below.
 - Hourly rollups are kept for 13 months by default, separately from raw log retention.
+
+#### Counting filters: allowlist and blocklist (D38)
+
+Per service, which requests count in analytics. Filtered requests are still served and still in the HTTP logs; they are only kept out of the counts.
+
+- **Two lists.** *Exclude* (blocklist): matching requests are not counted. *Always count* (allowlist): matching requests are counted even if an exclude rule matches. A per-service mode `count: all-except-excluded | only-allowlisted` covers the strict case.
+- **Rule kinds**: user-agent (substring, exact, or regex), IP address, CIDR range (IPv4 and IPv6), and ASN when a GeoIP ASN database is supplied. The input box recognises an address or range and picks the kind itself.
+- **Presets, added with one click**, each a named, versioned bundle shipped with Kild and updated with releases (the service records which version it uses and shows "preset updated" with a diff):
+
+| Preset | Matches | On by default |
+|---|---|---|
+| Search engines | Googlebot, Bingbot, DuckDuckBot, YandexBot, Baiduspider, Applebot, Sogou, Seznam, Naver Yeti, Qwant; plus the IP ranges Google, Bing and Apple publish, with optional reverse-DNS verification to catch fakes | Yes |
+| AI crawlers | GPTBot, ChatGPT-User, OAI-SearchBot, ClaudeBot, Claude-User, Claude-SearchBot, PerplexityBot, Perplexity-User, CCBot, Bytespider, Amazonbot, meta-externalagent, cohere-ai, Diffbot, MistralAI-User | Yes |
+| Social media embeds | Link-preview fetchers: facebookexternalhit, Twitterbot, LinkedInBot, Slackbot-LinkExpanding, Discordbot, TelegramBot, WhatsApp, Pinterestbot, redditbot, Mastodon, Embedly, Iframely | Yes |
+| SEO tools | AhrefsBot, SemrushBot, MJ12bot, DotBot, rogerbot, Screaming Frog | Yes |
+| Uptime monitors | UptimeRobot, Pingdom, StatusCake, Better Stack, and Kild's own uptime checks and healthchecks | Yes |
+| Kild internal | The instance's own addresses, preview screenshots, the activator's wake probes | Yes |
+| Non-browser user agents | curl, Wget, python-requests, urllib, aiohttp, httpx, Go-http-client, Java, okhttp, axios, node-fetch, undici, PostmanRuntime, Insomnia, HTTPie, libwww-perl, an empty user agent | No (APIs get this traffic legitimately) |
+| Headless browsers | HeadlessChrome, PhantomJS, default Puppeteer and Playwright agents | No |
+| Feed readers | Feedly, Inoreader, NewsBlur, generic RSS fetchers | No |
+| Private networks | Loopback, RFC 1918, CGNAT and Tailscale `100.64.0.0/10`, the environment's own network | No |
+| My visits | The viewer's current address, added as one rule ("Exclude my visits") | No |
+
+- **Defaults** are a setting (`analytics.filters.default_presets`) at instance, workspace and project scope, so a new service starts with the team's choice. Filters can be copied to other services or set as the project default from the context menu.
+- **Shows its work.** The analytics page reports filtered traffic as its own figure with a breakdown by preset or rule ("1,204 filtered: AI crawlers 900, search engines 304"). A **test box** takes a user agent or address and shows which rule matches. Before saving, a **preview** says what share of the last 7 days the change would have filtered.
+- **Retroactive.** A change applies to new traffic; "Recount" rebuilds the rollups for as far back as the raw HTTP logs still go.
+- **Context menus** on the top user agents, top addresses and referrers tables: Exclude this user agent, Exclude this address, Exclude this /24 (or /48), Always count.
+- **Where it runs.** Rules are compiled once (Aho-Corasick for substrings, a prefix trie for ranges) and applied in the analytics ingest pipeline, never in the router's request path. Matching uses the raw address before it is hashed for visitor counts; raw addresses are not stored in rollups.
+- **Stored in the environment document**, so filter changes are staged, diffed and synced between environments like any other setting, and are available through the API (`GET /v1/analytics/presets` lists the bundles). The number of rules per service is capped by a setting.
 
 ### Right-sizing suggestions (P3b)
 

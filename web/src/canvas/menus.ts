@@ -1,0 +1,173 @@
+// Context menus for every canvas surface (docs/18-ui-design.md table). Built
+// lazily at open time from the registered actions, so menus, palette and
+// shortcuts share one behaviour; only the quick pickers (Attach volume…, icon
+// presets) are menu-only conveniences over the same operations. Wires are
+// derived (D42), so there is no Connect or Disconnect anywhere.
+import { Copy, HardDrive, Plus, Smile } from "lucide-react";
+import { actionItem } from "@/actions/registry";
+import type { Icon, WireRef } from "@/api/types";
+import { bytes } from "@/lib/format";
+import { emojiIcon } from "@/panel/Twemoji";
+import type { MenuEntry } from "@/ui/menu-types";
+import { colourMenu } from "./brand";
+import { canvasHandle } from "./handle";
+import { brands } from "./NodeIcon";
+import * as ops from "./ops";
+
+const sep: MenuEntry = { kind: "separator" };
+
+export function paneMenu(): MenuEntry[] {
+  return [
+    actionItem("canvas.add", undefined, "Add service…"),
+    actionItem("canvas.addDatabase"),
+    actionItem("canvas.addVolume"),
+    actionItem("canvas.fromTemplate"),
+    sep,
+    actionItem("canvas.paste"),
+    actionItem("canvas.selectAll"),
+    sep,
+    actionItem("canvas.autoLayout"),
+    actionItem("canvas.fit"),
+    actionItem("canvas.resetZoom"),
+    actionItem("canvas.toggleMinimap"),
+    actionItem("canvas.toggleSnap"),
+    sep,
+    actionItem("canvas.addNote"),
+    actionItem("canvas.export"),
+  ];
+}
+
+const presets: { label: string; icon: Icon }[] = [
+  { label: "Globe", icon: { kind: "emoji", value: "🌐" } },
+  { label: "Rocket", icon: { kind: "emoji", value: "🚀" } },
+  { label: "Gear", icon: { kind: "emoji", value: "⚙️" } },
+  { label: "Lightning", icon: { kind: "emoji", value: "⚡" } },
+  { label: "Package", icon: { kind: "emoji", value: "📦" } },
+  { label: "Robot", icon: { kind: "emoji", value: "🤖" } },
+  { label: "Mail", icon: { kind: "emoji", value: "✉️" } },
+  { label: "Clock", icon: { kind: "emoji", value: "⏰" } },
+];
+const brandPresets = ["redis", "postgresql", "mysql", "mongodb", "nodejs", "nextjs", "python", "go", "nginx", "docker"];
+
+function iconMenu(envId: string, id: string): MenuEntry {
+  // A new icon keeps a colour the user picked.
+  const color = ops.resourceOf(envId, id)?.icon.color;
+  const pick = (icon: Icon) => void ops.setIcon(envId, id, color ? { ...icon, color } : icon);
+  return {
+    kind: "submenu",
+    label: "Change icon",
+    icon: Smile,
+    items: [
+      { kind: "label", label: "Emoji" },
+      ...presets.map((p): MenuEntry => ({ kind: "item", label: p.label, icon: emojiIcon(p.icon.value), onSelect: () => pick(p.icon) })),
+      sep,
+      { kind: "label", label: "Logos" },
+      ...brandPresets.map((b): MenuEntry => ({ kind: "item", label: brands[b]!.name, onSelect: () => pick({ kind: "svgl", value: b }) })),
+      sep,
+      actionItem("service.changeIcon", { targets: [id] }, "More icons…"),
+    ],
+  };
+}
+
+/** Attach an unattached volume of the environment, or a new one; disabled with the reason at the limit. */
+function attachMenu(envId: string, id: string): MenuEntry {
+  const free = ops.freeVolumes(envId).sort((a, b) => a.name.localeCompare(b.name));
+  return {
+    kind: "submenu",
+    label: "Attach volume",
+    icon: HardDrive,
+    disabled: ops.cannotAttach(envId, id),
+    items: [
+      ...(free.length ? [{ kind: "label", label: "Unattached" } as MenuEntry] : []),
+      ...free.map((v): MenuEntry => ({
+        kind: "item",
+        label: v.sizeBytes ? `${v.name} · ${bytes(v.sizeBytes)}` : v.name,
+        onSelect: () => void ops.attachVolume(envId, id, v.id),
+      })),
+      ...(free.length ? [sep] : []),
+      { kind: "item", label: "New volume…", icon: Plus, onSelect: () => canvasHandle.get()?.openAdd("volume", { attachTo: id }) },
+    ],
+  };
+}
+
+export function nodeMenu(envId: string, id: string): MenuEntry[] {
+  const t = { targets: [id] };
+  return [
+    actionItem("service.open", t),
+    actionItem("service.rename", t),
+    iconMenu(envId, id),
+    colourMenu(envId, id),
+    {
+      kind: "submenu",
+      label: "Copy",
+      icon: Copy,
+      items: [actionItem("service.copyUrl", t, "URL"), actionItem("service.copyHost", t, "Internal hostname"), actionItem("service.copyId", t, "Id"), { kind: "separator" }, actionItem("service.copy", t, "Service (to paste)")],
+    },
+    actionItem("service.openUrl", t),
+    sep,
+    actionItem("service.redeploy", t),
+    actionItem("service.restart", t),
+    actionItem("service.rollback", t),
+    sep,
+    actionItem("service.deployments", t),
+    actionItem("service.variables", t),
+    actionItem("service.metrics", t),
+    actionItem("service.shell", t),
+    actionItem("service.settings", t),
+    sep,
+    actionItem("service.duplicate", t),
+    actionItem("service.copyToEnv", t),
+    attachMenu(envId, id),
+    actionItem("service.mountFile", t),
+    sep,
+    actionItem("service.delete", t),
+  ];
+}
+
+export function multiMenu(ids: string[]): MenuEntry[] {
+  const t = { targets: ids };
+  return [
+    { kind: "label", label: `${ids.length} services` },
+    actionItem("service.redeploy", t),
+    actionItem("service.restart", t),
+    sep,
+    actionItem("service.group", t),
+    actionItem("service.copy", t),
+    actionItem("service.duplicate", t),
+    actionItem("service.copyToEnv", t),
+    actionItem("canvas.fitSelection", t),
+    sep,
+    actionItem("service.delete", t),
+  ];
+}
+
+/** A wire: `source` holds the reference (or is the first end of a traffic-only wire). */
+export function wireMenu(source: string, target: string, w: WireRef): MenuEntry[] {
+  const ref = w.refs?.[0];
+  const subject: Record<string, string> = { a: source, b: target, sources: w.sources.join(" ") };
+  if (ref) Object.assign(subject, { refFrom: ref.from, refKey: w.refs!.every((r) => r.key === ref.key && r.from === ref.from) ? ref.key : "" });
+  const t = { targets: [source], subject };
+  return [actionItem("wire.showReferences", t), actionItem("wire.showTraffic", t)];
+}
+
+/** A volume tab under a service, or a standalone volume card (docs/18-ui-design.md table). */
+export function volumeMenu(id: string): MenuEntry[] {
+  const t = { targets: [id] };
+  return [
+    actionItem("volume.open", t),
+    actionItem("volume.browse", t),
+    actionItem("volume.snapshot", t),
+    sep,
+    actionItem("volume.resize", t),
+    actionItem("volume.mountPath", t),
+    {
+      kind: "submenu",
+      label: "Copy",
+      icon: Copy,
+      items: [actionItem("volume.copyName", t, "Name"), actionItem("volume.copyMount", t, "Mount path"), actionItem("volume.copyId", t, "Id")],
+    },
+    sep,
+    actionItem("volume.detach", t),
+    actionItem("volume.delete", t),
+  ];
+}

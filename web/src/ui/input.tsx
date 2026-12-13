@@ -1,0 +1,137 @@
+import { Search, X } from "lucide-react";
+import { useRef, type InputHTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from "react";
+import { cn } from "@/lib/cn";
+import { Kbd } from "./kbd";
+import "./ui.css";
+
+const field =
+  "k-no-ring w-full min-w-0 rounded-sm bg-surface-2 text-[13px] text-fg shadow-[0_0_0_1px_var(--color-line)] outline-none placeholder:text-fg-subtle " +
+  "transition-[box-shadow,background-color] duration-[calc(140ms*var(--k-dur,1))] ease-out " +
+  "hover:not-disabled:shadow-[0_0_0_1px_var(--color-line-strong)] " +
+  "focus-visible:bg-surface-3 focus-visible:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-accent)_70%,transparent),0_0_0_3px_color-mix(in_oklab,var(--color-accent)_22%,transparent)] focus-visible:outline-none " +
+  "aria-invalid:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-danger)_70%,transparent)] disabled:opacity-50";
+
+export type InputProps = InputHTMLAttributes<HTMLInputElement> & { ref?: Ref<HTMLInputElement>; mono?: boolean };
+
+export function Input({ className, mono, ...rest }: InputProps) {
+  return <input {...rest} className={cn(field, "h-8 px-2.5", mono && "font-mono text-xs", className)} />;
+}
+
+export function Textarea({
+  className,
+  mono,
+  ...rest
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { ref?: Ref<HTMLTextAreaElement>; mono?: boolean }) {
+  return (
+    <textarea
+      {...rest}
+      className={cn(field, "field-sizing-content min-h-16 resize-y px-2.5 py-1.5 leading-5", mono && "font-mono text-xs", className)}
+    />
+  );
+}
+
+/** Label + control + hint/error. The message line is always reserved so an error never shifts the layout. */
+export function Field({
+  label,
+  hint,
+  error,
+  children,
+  htmlFor,
+  className,
+}: {
+  /** Omit only when the control has its own aria-label. */
+  label?: ReactNode;
+  hint?: ReactNode;
+  error?: ReactNode;
+  children: ReactNode;
+  htmlFor?: string;
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex flex-col gap-1.5", className)}>
+      {label && (
+        <label htmlFor={htmlFor} className="text-xs font-medium text-fg-muted">
+          {label}
+        </label>
+      )}
+      {children}
+      <div className="relative h-4 text-2xs">
+        <span
+          className={cn(
+            "absolute inset-0 truncate text-fg-subtle transition-[opacity,translate] duration-[calc(160ms*var(--k-dur,1))] ease-out",
+            error && "-translate-y-0.5 opacity-0",
+          )}
+        >
+          {hint}
+        </span>
+        <span
+          role={error ? "alert" : undefined}
+          className={cn(
+            "absolute inset-0 truncate text-danger transition-[opacity,translate] duration-[calc(160ms*var(--k-dur,1))] ease-out",
+            !error && "translate-y-0.5 opacity-0",
+          )}
+        >
+          {error}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** A search field with a magnifier, a clear button and an optional shortcut hint. Escape clears. */
+export function SearchInput({
+  value,
+  onChange,
+  shortcut,
+  className,
+  ...rest
+}: Omit<InputProps, "value" | "onChange"> & {
+  value: string;
+  onChange: (v: string) => void;
+  shortcut?: string[];
+}) {
+  const ref = useRef<HTMLInputElement>(null);
+  return (
+    <div className={cn("group/search relative", className)}>
+      <Search aria-hidden size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-fg-subtle" />
+      <Input
+        ref={ref}
+        type="search"
+        {...rest}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && value) {
+            e.stopPropagation();
+            onChange("");
+          }
+          rest.onKeyDown?.(e);
+        }}
+        className="pr-14 pl-8 [&::-webkit-search-cancel-button]:hidden"
+      />
+      <div className="absolute top-1/2 right-1.5 flex -translate-y-1/2 items-center">
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Clear"
+          onClick={() => {
+            onChange("");
+            ref.current?.focus();
+          }}
+          className={cn(
+            "grid size-5 place-items-center rounded-full text-fg-subtle transition-[opacity,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-white/10 hover:text-fg active:scale-90",
+            value ? "scale-100 opacity-100" : "pointer-events-none scale-75 opacity-0",
+          )}
+        >
+          <X size={12} />
+        </button>
+        {shortcut && (
+          <Kbd
+            keys={shortcut}
+            className={cn("absolute right-0 transition-opacity duration-[calc(140ms*var(--k-dur,1))]", value && "opacity-0")}
+          />
+        )}
+      </div>
+    </div>
+  );
+}

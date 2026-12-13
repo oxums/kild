@@ -1,0 +1,206 @@
+// THE REST SEAM. Every REST call the UI makes goes through `KildApi`.
+// `http.ts` implements it against the Go server with the OpenAPI-generated
+// client (src/gen/api); `mock/api.ts` implements it in the browser.
+import type { LogEntry } from "@/live/logs";
+import type { ResolvedSetting, SettingDef } from "@/settings/types";
+import type {
+  Changeset,
+  ComponentInstance,
+  ComponentTransition,
+  Deployment,
+  Environment,
+  EnvironmentView,
+  ID,
+  Icon,
+  Project,
+  RecoveryKey,
+  Resource,
+  Session,
+  User,
+  Variable,
+  VariableCatalog,
+} from "./types";
+
+export interface NewServiceInput {
+  environmentId: ID;
+  name: string;
+  kind: Resource["kind"];
+  /** DNS label; derived from the name when empty. */
+  hostname?: string;
+  icon: Icon;
+  source?: Resource["source"];
+  /** Default: the kind's schema defaults. */
+  config?: Record<string, unknown>;
+  position: { x: number; y: number };
+}
+
+export interface ResourcePatch {
+  name?: string;
+  /** DNS label; empty derives it from the name again. */
+  hostname?: string;
+  icon?: Icon;
+  config?: Record<string, unknown>;
+  /** Variable edits: value null removes the variable. */
+  variables?: Record<string, string | null>;
+  /** Replaces the attached volumes, in mount order ([] detaches all). */
+  volumes?: { volume: ID; mountPath: string }[];
+}
+
+export interface LogQuery {
+  q?: string;
+  regex?: boolean;
+  case?: boolean;
+  levels?: string[];
+  /** ms since the epoch */
+  since?: number;
+  until?: number;
+  deploymentId?: string;
+  beforeSeq?: number;
+  limit?: number;
+}
+
+export interface ShareProvider {
+  id: string;
+  name: string;
+  enabled: boolean;
+  reason?: string;
+  expiry: string;
+  maxBytes: number;
+}
+
+export interface ShareResult {
+  url?: string;
+  provider: string;
+  lines: number;
+  bytes: number;
+  redactions: number;
+  expiry: string;
+  truncated?: boolean;
+}
+
+export interface KildApi {
+  // auth
+  session(): Promise<Session | null>;
+  signIn(email: string, password: string): Promise<Session>;
+  signOut(): Promise<void>;
+  /** First run: exchange the one-time setup token for the owner account. */
+  setup(input: { token: string; name: string; email: string; password: string }): Promise<Session>;
+  setupStatus(): Promise<{ setupComplete: boolean }>;
+  /**
+   * Checks a setup token without redeeming it. null: the server can't check tokens (the UI just doesn't show a verdict).
+   * Too many checks from one address: throws ApiError 429 (code rate_limited, `retryAfter` seconds).
+   */
+  checkSetupToken(token: string): Promise<boolean | null>;
+  /** Everyone on the instance (admins only; others get 403). */
+  users(): Promise<User[]>;
+
+  // master key recovery (owner only)
+  /** During setup, until confirmed saved (then 409 recovery_key_saved). */
+  setupRecoveryKey(): Promise<RecoveryKey>;
+  /** Ends the setup step: the owner saved the recovery key. */
+  confirmRecoveryKeySaved(): Promise<void>;
+  /** Download again later; needs the password (403 wrong_password). Audited. */
+  revealRecoveryKey(password: string): Promise<RecoveryKey>;
+  /** New master key, data keys rewrapped; returns the new recovery key (the old one stops working). */
+  rotateMasterKey(password: string): Promise<RecoveryKey & { oldKeyId: string; rewrapped: number }>;
+
+  // projects and environments (one call returns both, no waterfall)
+  projects(): Promise<{ projects: Project[]; environments: Environment[] }>;
+  createProject(input: { name: string; icon?: Icon }): Promise<{ project: Project; environment: Environment }>;
+  /** Renames or restyles a project (not staged: projects have no draft). */
+  updateProject(id: ID, patch: { name?: string; icon?: Icon }): Promise<Project>;
+  /** Deletes the project, its environments and its data key (crypto-shred). `confirmName` must equal the project name. */
+  deleteProject(id: ID, confirmName: string): Promise<void>;
+
+  // canvas: one request for the whole environment
+  environmentView(environmentId: ID): Promise<EnvironmentView>;
+  /** Positions are not staged (dragging never creates a revision). */
+  savePositions(environmentId: ID, positions: Record<ID, { x: number; y: number }>): Promise<void>;
+
+  // staged changes: every edit lands in the draft changeset
+  stageCreate(input: NewServiceInput): Promise<Changeset>;
+  stageUpdate(environmentId: ID, resourceId: ID, patch: ResourcePatch): Promise<Changeset>;
+  stageDelete(environmentId: ID, resourceId: ID): Promise<Changeset>;
+  discardChange(environmentId: ID, changeId: ID): Promise<Changeset | null>;
+  discardAll(environmentId: ID): Promise<void>;
+  /**
+   * Apply the draft and deploy what changed. A draft that deletes resources
+   * needs `confirmDestructive` (otherwise 428 with code "confirmation_required").
+   */
+  applyChangeset(
+    environmentId: ID,
+    input: { message?: string; deploy: boolean; confirmDestructive?: boolean },
+  ): Promise<{ revision: number; deployments: Deployment[] }>;
+
+  // resources
+  deployments(resourceId: ID): Promise<Deployment[]>;
+  variables(resourceId: ID): Promise<Variable[]>;
+  /** Everything a variable value in the environment can reference (autocomplete, previews, cycle checks). */
+  variableCatalog(environmentId: ID): Promise<VariableCatalog>;
+  redeploy(resourceId: ID): Promise<Deployment>;
+  restart(resourceId: ID): Promise<void>;
+  rollback(deploymentId: ID): Promise<Deployment>;
+  abort(deploymentId: ID): Promise<void>;
+  /** Series for the Metrics tab: [timesMs, cpu, memBytes, rxBps, txBps]. */
+  metrics(resourceId: ID, range: string): Promise<{ t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[] }>;
+  /** Kept log lines, oldest first, filtered on the server (older lines for scrolling back: beforeSeq). */
+  logs(resourceId: ID, query: LogQuery): Promise<LogEntry[]>;
+  /** Paste services logs can be uploaded to, in menu order. */
+  shareProviders(): Promise<ShareProvider[]>;
+  /** Uploads log text to a paste service through the server (dryRun: only counts what would be sent). */
+  shareLogs(resourceId: ID, input: { provider: string; text: string; title?: string; redact: boolean; dryRun?: boolean }): Promise<ShareResult>;
+
+  // components (admin)
+  components(): Promise<ComponentInstance[]>;
+  component(id: ID): Promise<{ instance: ComponentInstance; transitions: ComponentTransition[] }>;
+  configureComponent(id: ID, config: Record<string, unknown>): Promise<ComponentInstance>;
+  testComponent(id: ID, config: Record<string, unknown>): Promise<{ ok: boolean; message: string }>;
+  /**
+   * Enable (start and keep running) or disable (stop and keep stopped). Disabling the default of a kind
+   * needs `newDefault` when the kind has other instances (409 default_needs_replacement), and is refused
+   * when it is the only instance and resources use it (409 component_in_use).
+   */
+  setComponentEnabled(id: ID, enabled: boolean, opts?: { newDefault?: ID }): Promise<ComponentInstance>;
+  /** Resources that bind this instance or inherit it as the default of its kind. */
+  componentUsage(id: ID): Promise<{ count: number; resources: { id: ID; name: string; environmentId: ID; inherited: boolean }[] }>;
+  /** Restart (resets the crash backoff) or crash on purpose (kills the process to test recovery; confirmed by the caller). */
+  controlComponent(id: ID, action: "restart" | "crash"): Promise<ComponentInstance>;
+
+  // settings (core/config over REST)
+  settings(): Promise<{ defs: SettingDef[]; values: ResolvedSetting[] }>;
+  setSetting(key: string, value: unknown): Promise<ResolvedSetting>;
+  resetSetting(key: string): Promise<ResolvedSetting>;
+}
+
+/** Thrown by KildApi implementations; carries an RFC 9457 problem. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly detail?: string;
+  /** Stable machine-readable code, e.g. not_found, confirmation_required, hostname_taken. */
+  readonly code?: string;
+  /** Seconds until a rate-limited request may be retried (429: problem retryAfterSeconds or Retry-After). */
+  readonly retryAfter?: number;
+  constructor(status: number, title: string, detail?: string, code?: string, retryAfter?: number) {
+    super(title);
+    this.status = status;
+    this.detail = detail;
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
+}
+
+let impl: KildApi | null = null;
+
+/** Called once at boot by src/app/boot.ts with the http or mock implementation. */
+export function setApi(a: KildApi) {
+  impl = a;
+}
+
+/** The active API. Import this, never http.ts or mock/api.ts directly. */
+export const api: KildApi = new Proxy({} as KildApi, {
+  get(_t, prop: keyof KildApi) {
+    if (!impl) throw new Error("api used before boot");
+    const v = impl[prop];
+    return typeof v === "function" ? v.bind(impl) : v;
+  },
+});

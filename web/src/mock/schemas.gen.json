@@ -1,0 +1,775 @@
+{
+  "database": {
+    "properties": {
+      "backups": {
+        "default": "daily",
+        "enum": [
+          "off",
+          "daily",
+          "hourly"
+        ],
+        "title": "Backups",
+        "type": "string",
+        "x-ui": {
+          "group": "Backups",
+          "widget": "segmented"
+        }
+      },
+      "cpuLimit": {
+        "default": 1,
+        "maximum": 32,
+        "minimum": 0.25,
+        "multipleOf": 0.25,
+        "title": "CPU limit",
+        "type": "number",
+        "x-ui": {
+          "group": "Resources",
+          "order": 2,
+          "unit": "vCPU",
+          "widget": "slider"
+        }
+      },
+      "maxConnections": {
+        "default": 100,
+        "maximum": 1000,
+        "minimum": 10,
+        "title": "Max connections",
+        "type": "integer",
+        "x-ui": {
+          "advanced": true,
+          "group": "Resources",
+          "order": 3,
+          "widget": "slider"
+        }
+      },
+      "memoryLimit": {
+        "default": 536870912,
+        "maximum": 17179869184,
+        "minimum": 67108864,
+        "title": "Memory limit",
+        "type": "integer",
+        "x-ui": {
+          "group": "Resources",
+          "order": 1,
+          "widget": "bytes"
+        }
+      },
+      "simulateBuildFailure": {
+        "default": false,
+        "description": "Fake backend only: deployments fail during the image pull; the running one keeps serving.",
+        "title": "Simulate a failed deploy",
+        "type": "boolean",
+        "x-ui": {
+          "advanced": true,
+          "group": "Simulation"
+        }
+      },
+      "simulateCrash": {
+        "default": false,
+        "description": "Fake backend only: the next deployment crashes after starting.",
+        "title": "Simulate a crash",
+        "type": "boolean",
+        "x-ui": {
+          "advanced": true,
+          "group": "Simulation"
+        }
+      }
+    },
+    "type": "object",
+    "x-ui": {
+      "groups": {
+        "Backups": {
+          "description": "Automatic snapshots of the data.",
+          "docs": "20-service-settings.md#backups",
+          "icon": "archive",
+          "order": 2
+        },
+        "Resources": {
+          "description": "CPU, memory and connections.",
+          "docs": "20-service-settings.md#resources",
+          "icon": "cpu",
+          "order": 1
+        },
+        "Simulation": {
+          "description": "Fake backend only: force failures to see how Kild reacts.",
+          "icon": "flask-conical",
+          "order": 99
+        }
+      }
+    }
+  },
+  "service": {
+    "properties": {
+      "autoDeploy": {
+        "default": true,
+        "description": "Deploy automatically when the branch gets a push.",
+        "title": "Deploy on push",
+        "type": "boolean",
+        "x-ui": {
+          "group": "Source",
+          "order": 4,
+          "showIf": {
+            "branch": true,
+            "repo": true
+          }
+        }
+      },
+      "branch": {
+        "description": "Pushes to this branch deploy to this environment.",
+        "title": "Branch",
+        "type": "string",
+        "x-ui": {
+          "group": "Source",
+          "icon": "git-branch",
+          "order": 3,
+          "placeholder": "main",
+          "showIf": {
+            "repo": true
+          },
+          "widget": "connection"
+        }
+      },
+      "builder": {
+        "default": "auto",
+        "enum": [
+          "auto",
+          "dockerfile",
+          "buildpacks",
+          "static"
+        ],
+        "title": "Builder",
+        "type": "string",
+        "x-ui": {
+          "group": "Build",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Uses the Dockerfile if there is one, else buildpacks.",
+              "docs": "20-service-settings.md#builders",
+              "label": "Auto-detect",
+              "value": "auto"
+            },
+            {
+              "description": "Builds your Dockerfile with BuildKit.",
+              "docs": "20-service-settings.md#builders",
+              "label": "Dockerfile",
+              "value": "dockerfile"
+            },
+            {
+              "description": "Detects the language and builds without a Dockerfile.",
+              "docs": "20-service-settings.md#builders",
+              "label": "Buildpacks",
+              "value": "buildpacks"
+            },
+            {
+              "description": "Serves a folder of files with a small web server.",
+              "docs": "20-service-settings.md#builders",
+              "label": "Static site",
+              "value": "static"
+            }
+          ],
+          "order": 1,
+          "widget": "richselect"
+        }
+      },
+      "cpuLimit": {
+        "default": 2,
+        "maximum": 32,
+        "minimum": 0.25,
+        "multipleOf": 0.25,
+        "title": "CPU limit",
+        "type": "number",
+        "x-ui": {
+          "group": "Resources",
+          "order": 2,
+          "unit": "vCPU",
+          "widget": "slider"
+        }
+      },
+      "cronSchedule": {
+        "description": "Empty keeps it always on. Times are UTC.",
+        "title": "Cron schedule",
+        "type": "string",
+        "x-ui": {
+          "docs": "20-service-settings.md#schedule",
+          "group": "Schedule",
+          "order": 1,
+          "placeholder": "0 3 * * *",
+          "widget": "cron"
+        }
+      },
+      "dockerfilePath": {
+        "default": "Dockerfile",
+        "description": "Relative to the root directory.",
+        "title": "Dockerfile path",
+        "type": "string",
+        "x-ui": {
+          "group": "Build",
+          "order": 2,
+          "placeholder": "Dockerfile",
+          "showIf": {
+            "builder": "dockerfile"
+          }
+        }
+      },
+      "domains": {
+        "items": {
+          "properties": {
+            "host": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "generated",
+                "custom",
+                "tcp"
+              ],
+              "type": "string"
+            },
+            "port": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "publicPort": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "title": "Public domains",
+        "type": "array",
+        "x-ui": {
+          "group": "Networking",
+          "order": 1,
+          "widget": "domains"
+        }
+      },
+      "drainingSeconds": {
+        "default": 10,
+        "maximum": 3600,
+        "minimum": 0,
+        "title": "Draining",
+        "type": "integer",
+        "x-ui": {
+          "group": "Teardown",
+          "help": "Old and new serve together this long.",
+          "order": 2,
+          "showIf": {
+            "teardownEnabled": true
+          },
+          "unit": "s"
+        }
+      },
+      "egressLimit": {
+        "default": 0,
+        "maximum": 1250000000,
+        "minimum": 0,
+        "title": "Outbound speed",
+        "type": "integer",
+        "x-ui": {
+          "group": "Bandwidth",
+          "help": "Per second. Empty or 0 is unlimited.",
+          "order": 2,
+          "widget": "rate"
+        }
+      },
+      "healthcheckPath": {
+        "default": "/health",
+        "pattern": "^/",
+        "title": "Health check path",
+        "type": "string",
+        "x-ui": {
+          "group": "Deploy",
+          "help": "A new deployment takes traffic once this answers 200.",
+          "order": 2,
+          "placeholder": "/health"
+        }
+      },
+      "healthcheckTimeout": {
+        "default": 300,
+        "maximum": 3600,
+        "minimum": 1,
+        "title": "Health check timeout",
+        "type": "integer",
+        "x-ui": {
+          "group": "Deploy",
+          "help": "Give up on a deployment that isn't healthy by then.",
+          "order": 3,
+          "unit": "s"
+        }
+      },
+      "ingressLimit": {
+        "default": 0,
+        "maximum": 1250000000,
+        "minimum": 0,
+        "title": "Inbound speed",
+        "type": "integer",
+        "x-ui": {
+          "group": "Bandwidth",
+          "help": "Per second. Empty or 0 is unlimited.",
+          "order": 1,
+          "widget": "rate"
+        }
+      },
+      "livenessChecks": {
+        "default": false,
+        "description": "Keep calling the health check while it runs, and restart it when it stops answering.",
+        "title": "Liveness checks",
+        "type": "boolean",
+        "x-ui": {
+          "docs": "20-service-settings.md#liveness-checks",
+          "group": "Deploy",
+          "order": 4
+        }
+      },
+      "livenessInterval": {
+        "default": 30,
+        "maximum": 3600,
+        "minimum": 5,
+        "title": "Check every",
+        "type": "integer",
+        "x-ui": {
+          "group": "Deploy",
+          "order": 5,
+          "showIf": {
+            "livenessChecks": true
+          },
+          "unit": "s"
+        }
+      },
+      "livenessThreshold": {
+        "default": 3,
+        "maximum": 10,
+        "minimum": 1,
+        "title": "Failures before a restart",
+        "type": "integer",
+        "x-ui": {
+          "group": "Deploy",
+          "order": 6,
+          "showIf": {
+            "livenessChecks": true
+          },
+          "widget": "slider"
+        }
+      },
+      "memoryLimit": {
+        "default": 1073741824,
+        "maximum": 17179869184,
+        "minimum": 67108864,
+        "title": "Memory limit",
+        "type": "integer",
+        "x-ui": {
+          "group": "Resources",
+          "order": 3,
+          "widget": "bytes"
+        }
+      },
+      "quotaAction": {
+        "default": "notify",
+        "enum": [
+          "throttle",
+          "block",
+          "notify"
+        ],
+        "title": "When it runs out",
+        "type": "string",
+        "x-ui": {
+          "group": "Bandwidth",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Keep serving and tell the project's members.",
+              "label": "Notify only",
+              "value": "notify"
+            },
+            {
+              "description": "Slow traffic down until the period ends.",
+              "label": "Throttle",
+              "value": "throttle"
+            },
+            {
+              "badge": "Strict",
+              "badgeTone": "warn",
+              "description": "Refuse traffic until the period ends.",
+              "label": "Block",
+              "value": "block"
+            }
+          ],
+          "order": 6,
+          "showIf": {
+            "quotaPeriod": [
+              "hourly",
+              "daily",
+              "weekly",
+              "monthly"
+            ]
+          },
+          "widget": "richselect"
+        }
+      },
+      "quotaInbound": {
+        "default": 100000000000,
+        "maximum": 10000000000000,
+        "minimum": 0,
+        "title": "Inbound allowance",
+        "type": "integer",
+        "x-ui": {
+          "group": "Bandwidth",
+          "help": "0 means no limit this way.",
+          "order": 4,
+          "showIf": {
+            "quotaPeriod": [
+              "hourly",
+              "daily",
+              "weekly",
+              "monthly"
+            ]
+          },
+          "widget": "bytes"
+        }
+      },
+      "quotaOutbound": {
+        "default": 100000000000,
+        "maximum": 10000000000000,
+        "minimum": 0,
+        "title": "Outbound allowance",
+        "type": "integer",
+        "x-ui": {
+          "group": "Bandwidth",
+          "help": "0 means no limit this way.",
+          "order": 5,
+          "showIf": {
+            "quotaPeriod": [
+              "hourly",
+              "daily",
+              "weekly",
+              "monthly"
+            ]
+          },
+          "widget": "bytes"
+        }
+      },
+      "quotaPeriod": {
+        "default": "off",
+        "enum": [
+          "off",
+          "hourly",
+          "daily",
+          "weekly",
+          "monthly"
+        ],
+        "title": "Traffic quota",
+        "type": "string",
+        "x-ui": {
+          "group": "Bandwidth",
+          "options": [
+            {
+              "label": "No quota",
+              "value": "off"
+            },
+            {
+              "label": "Per hour",
+              "value": "hourly"
+            },
+            {
+              "label": "Per day",
+              "value": "daily"
+            },
+            {
+              "label": "Per week",
+              "value": "weekly"
+            },
+            {
+              "label": "Per month",
+              "value": "monthly"
+            }
+          ],
+          "order": 3,
+          "widget": "richselect"
+        }
+      },
+      "replicas": {
+        "default": 1,
+        "maximum": 10,
+        "minimum": 1,
+        "title": "Replicas",
+        "type": "integer",
+        "x-ui": {
+          "group": "Resources",
+          "order": 1,
+          "widget": "slider"
+        }
+      },
+      "repo": {
+        "title": "Repository",
+        "type": "string",
+        "x-ui": {
+          "group": "Source",
+          "icon": "svgl:github",
+          "order": 1,
+          "placeholder": "github.com/owner/repo",
+          "widget": "connection"
+        }
+      },
+      "restartMaxRetries": {
+        "default": 10,
+        "maximum": 50,
+        "minimum": 1,
+        "title": "Max restarts",
+        "type": "integer",
+        "x-ui": {
+          "group": "Deploy",
+          "order": 8,
+          "showIf": {
+            "restartPolicy": "on-failure"
+          },
+          "widget": "slider"
+        }
+      },
+      "restartPolicy": {
+        "default": "on-failure",
+        "enum": [
+          "never",
+          "on-failure",
+          "always"
+        ],
+        "title": "Restart policy",
+        "type": "string",
+        "x-ui": {
+          "group": "Deploy",
+          "options": [
+            {
+              "description": "Leave it stopped when it exits.",
+              "label": "Never",
+              "value": "never"
+            },
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Restart when it exits with an error.",
+              "label": "On failure",
+              "value": "on-failure"
+            },
+            {
+              "description": "Restart whenever it exits.",
+              "label": "Always",
+              "value": "always"
+            }
+          ],
+          "order": 7,
+          "widget": "richselect"
+        }
+      },
+      "rootDirectory": {
+        "description": "Used for build and deploy steps.",
+        "title": "Root directory",
+        "type": "string",
+        "x-ui": {
+          "addLabel": "Add root directory",
+          "group": "Source",
+          "order": 2,
+          "placeholder": "/apps/web",
+          "showIf": {
+            "repo": true
+          }
+        }
+      },
+      "simulateBuildFailure": {
+        "default": false,
+        "description": "Fake backend only: deployments fail during the build (or the image pull); the running one keeps serving.",
+        "title": "Simulate a failed deploy",
+        "type": "boolean",
+        "x-ui": {
+          "advanced": true,
+          "group": "Simulation"
+        }
+      },
+      "simulateCrash": {
+        "default": false,
+        "description": "Fake backend only: the next deployment crashes after starting.",
+        "title": "Simulate a crash",
+        "type": "boolean",
+        "x-ui": {
+          "advanced": true,
+          "group": "Simulation"
+        }
+      },
+      "skipBuilds": {
+        "default": false,
+        "description": "Reuse the image when the same source was already built.",
+        "title": "Skip unchanged builds",
+        "type": "boolean",
+        "x-ui": {
+          "docs": "20-service-settings.md#skipped-builds",
+          "group": "Build",
+          "order": 4
+        }
+      },
+      "sleepWhenIdle": {
+        "default": false,
+        "description": "Stop after a while without traffic; wake on the next request.",
+        "title": "Sleep when idle",
+        "type": "boolean",
+        "x-ui": {
+          "group": "Resources",
+          "order": 4
+        }
+      },
+      "startCommand": {
+        "default": "",
+        "title": "Start command",
+        "type": "string",
+        "x-ui": {
+          "group": "Deploy",
+          "help": "Leave empty to use the image's command.",
+          "order": 1,
+          "placeholder": "bun run start",
+          "widget": "code"
+        }
+      },
+      "staticDir": {
+        "default": "dist",
+        "description": "The folder to serve, after the build.",
+        "title": "Output directory",
+        "type": "string",
+        "x-ui": {
+          "group": "Build",
+          "order": 2,
+          "placeholder": "dist",
+          "showIf": {
+            "builder": "static"
+          }
+        }
+      },
+      "teardownEnabled": {
+        "default": false,
+        "description": "Keep the old deployment serving for a while after the new one is healthy, then stop it.",
+        "title": "Drain the old deployment",
+        "type": "boolean",
+        "x-ui": {
+          "group": "Teardown",
+          "order": 1
+        }
+      },
+      "waitForCi": {
+        "default": false,
+        "description": "Deploy a push only after its checks (GitHub Actions and others) pass.",
+        "title": "Wait for CI",
+        "type": "boolean",
+        "x-ui": {
+          "group": "Source",
+          "order": 5,
+          "showIf": {
+            "autoDeploy": true,
+            "branch": true,
+            "repo": true
+          }
+        }
+      },
+      "watchPaths": {
+        "description": "Gitignore-style patterns: a push deploys only when it changes a matching file. Empty deploys every push.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Watch paths",
+        "type": "array",
+        "x-ui": {
+          "docs": "20-service-settings.md#watch-paths",
+          "group": "Build",
+          "order": 3,
+          "placeholder": "Add pattern, e.g. /src/**",
+          "widget": "stringlist"
+        }
+      }
+    },
+    "type": "object",
+    "x-ui": {
+      "groups": {
+        "Bandwidth": {
+          "description": "Speed limits and a traffic quota.",
+          "docs": "20-service-settings.md#bandwidth",
+          "icon": "arrow-down-up",
+          "order": 6
+        },
+        "Build": {
+          "description": "How the image is built.",
+          "docs": "20-service-settings.md#build",
+          "icon": "hammer",
+          "order": 2
+        },
+        "Deploy": {
+          "description": "How it starts, and how Kild knows it is healthy.",
+          "docs": "20-service-settings.md#deploy",
+          "icon": "rocket",
+          "order": 3
+        },
+        "Networking": {
+          "description": "Private hostname, public domains and TCP proxies.",
+          "docs": "20-service-settings.md#networking",
+          "icon": "globe",
+          "order": 7
+        },
+        "Resources": {
+          "description": "Replicas, CPU and memory.",
+          "docs": "20-service-settings.md#resources",
+          "icon": "cpu",
+          "order": 5
+        },
+        "Schedule": {
+          "description": "Run on a schedule instead of always on.",
+          "docs": "20-service-settings.md#schedule",
+          "icon": "calendar-clock",
+          "order": 4
+        },
+        "Simulation": {
+          "description": "Fake backend only: force failures to see how Kild reacts.",
+          "icon": "flask-conical",
+          "order": 99
+        },
+        "Source": {
+          "description": "Where the code comes from and when it deploys.",
+          "docs": "20-service-settings.md#source",
+          "icon": "code-xml",
+          "order": 1
+        },
+        "Teardown": {
+          "description": "What happens to the old deployment when a new one starts.",
+          "docs": "20-service-settings.md#teardown",
+          "icon": "power",
+          "order": 8
+        }
+      }
+    }
+  },
+  "volume": {
+    "properties": {
+      "sizeBytes": {
+        "default": 5368709120,
+        "maximum": 2199023255552,
+        "minimum": 268435456,
+        "title": "Size",
+        "type": "integer",
+        "x-ui": {
+          "group": "Storage",
+          "widget": "bytes"
+        }
+      }
+    },
+    "type": "object",
+    "x-ui": {
+      "groups": {
+        "Storage": {
+          "description": "How much the volume can hold.",
+          "docs": "20-service-settings.md#storage",
+          "icon": "hard-drive",
+          "order": 1
+        }
+      }
+    }
+  }
+}

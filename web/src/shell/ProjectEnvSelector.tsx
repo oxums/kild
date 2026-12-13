@@ -1,0 +1,150 @@
+import { useNavigate } from "@tanstack/react-router";
+import { Copy, Lock, Plus } from "lucide-react";
+import { useState } from "react";
+import { actionItem } from "@/actions/registry";
+import { useAppContext } from "@/app/context";
+import { lastLocation } from "@/app/last";
+import { useProjects } from "@/api/queries";
+import { IconPicker } from "@/panel/IconPicker";
+import { copy } from "@/panel/ops";
+import { useOnSignal } from "@/panel/panel-store";
+import { ResourceIcon } from "@/panel/ResourceIcon";
+import { useContextMenu } from "@/ui/context-menu";
+import { Select } from "@/ui/select";
+import { patchProject } from "./actions";
+
+/** Project and environment, two dropdowns in one pill (docs/18-ui-design.md "Top bar"). */
+export function ProjectEnvSelector() {
+  const { data } = useProjects();
+  const ctx = useAppContext();
+  const navigate = useNavigate();
+  const projects = data?.projects ?? [];
+  const envs = (data?.environments ?? []).filter(
+    (e) => e.projectId === ctx.projectId,
+  );
+  const project = projects.find((p) => p.id === ctx.projectId);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  useOnSignal("project.rename", () => project && setRenaming(project.name));
+  useOnSignal("project.icon", () => project && setPicking(true));
+
+  const commitRename = () => {
+    const name = renaming?.trim();
+    setRenaming(null);
+    if (project && name && name !== project.name)
+      void patchProject(project.id, { name });
+  };
+
+  const openProject = (projectId: string) => {
+    if (projectId === "__new") return void navigate({ to: "/new" });
+    const all = (data?.environments ?? []).filter(
+      (e) => e.projectId === projectId,
+    );
+    const env =
+      all.find((e) => e.id === lastLocation().envByProject[projectId]) ??
+      all[0];
+    if (env)
+      void navigate({
+        to: "/p/$projectId/e/$envId",
+        params: { projectId, envId: env.id },
+      });
+  };
+
+  // The fast path for project-level actions; each is also in the command palette.
+  const menu = useContextMenu(() => [
+    actionItem("project.new"),
+    {
+      kind: "item",
+      label: "Copy project id",
+      icon: Copy,
+      disabled: ctx.projectId ? false : "Open a project first",
+      onSelect: () => void copy(ctx.projectId!, "project id"),
+    },
+    actionItem("project.rename"),
+    actionItem("project.icon"),
+    { kind: "separator" },
+    actionItem("env.next"),
+    actionItem("env.prev"),
+    { kind: "separator" },
+    actionItem("project.delete"),
+  ]);
+
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is in the palette
+    <div
+      onContextMenu={menu}
+      className="relative flex h-9 w-[400px] items-center rounded-xl bg-surface p-[3px] shadow-[0_0_0_1px_var(--color-line)]"
+    >
+      <IconPicker
+        value={project?.icon}
+        open={picking}
+        onOpenChange={setPicking}
+        onChange={(icon) =>
+          project && icon && void patchProject(project.id, { icon })
+        }
+      >
+        {/* The picker hangs from the project's icon; it opens from the menu or the palette. */}
+        <span
+          aria-hidden
+          className="pointer-events-none absolute top-full left-3 size-0"
+        />
+      </IconPicker>
+      {renaming !== null ? (
+        <input
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- opened on purpose by "Rename project"
+          autoFocus
+          aria-label="Project name"
+          value={renaming}
+          maxLength={100}
+          spellCheck={false}
+          onFocus={(e) => e.currentTarget.select()}
+          onChange={(e) => setRenaming(e.target.value)}
+          onBlur={commitRename}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Escape") setRenaming(null);
+          }}
+          className="k-ring h-full min-w-0 flex-1 rounded-lg bg-surface-2 px-3 text-sm text-fg outline-none"
+        />
+      ) : (
+        <Select
+          variant="bare"
+          className="min-w-0 flex-1"
+          value={ctx.projectId ?? ""}
+          onChange={openProject}
+          placeholder="Choose a project"
+          items={[
+            ...projects.map((p) => ({
+              value: p.id,
+              label: p.name,
+              icon: <ResourceIcon icon={p.icon} name={p.name} />,
+            })),
+            { value: "__new", label: "New project…", icon: <Plus size={14} /> },
+          ]}
+        />
+      )}
+      <span className="mx-1 h-5 w-px shrink-0 bg-line-strong" aria-hidden />
+      <Select
+        variant="bare"
+        className="min-w-0 flex-1"
+        value={ctx.envId ?? ""}
+        onChange={(envId: string) =>
+          ctx.projectId &&
+          void navigate({
+            to: "/p/$projectId/e/$envId",
+            params: { projectId: ctx.projectId, envId },
+          })
+        }
+        placeholder="Environment"
+        items={envs.map((e) => ({
+          value: e.id,
+          label: e.name,
+          icon: e.protected ? (
+            <Lock size={12} className="text-fg-subtle" />
+          ) : undefined,
+          hint: e.protected ? "Protected" : undefined,
+        }))}
+      />
+    </div>
+  );
+}

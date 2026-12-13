@@ -11,6 +11,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/vars"
 )
 
 // Wires are derived, never drawn (D42). A wire exists between two resources
@@ -234,9 +235,9 @@ func wireViews(doc *domain.Document, traffic []domain.WireTraffic) []WireRef {
 		}
 		return w
 	}
-	vres := newVarResolver(doc)
+	vres := vars.NewResolver(doc)
 	for _, id := range sortedKeys(doc.Resources) {
-		vres.resourceEdges(id, func(from, to string) {
+		vres.Edges(id, func(from, to string) {
 			rid, _, _ := strings.Cut(to, "/")
 			if rid == id || rid == "shared" || doc.Resources[rid] == nil {
 				return
@@ -339,8 +340,8 @@ func (s *Server) observeFake(ctx context.Context, from, to time.Time) {
 			continue
 		}
 		for _, p := range contactPairs(doc) {
-			if !running(latest[p[0]]) || !running(latest[p[1]]) {
-				continue
+			if !running(latest[p[0]]) || !running(latest[p[1]]) || s.realLogs(p[0]) || s.realLogs(p[1]) {
+				continue // real workloads: net/* reports their traffic (collectedTraffic)
 			}
 			out, back := wireAt(p[0], p[1], to)
 			s.traffic.observe(envID, p[0], p[1], uint64(float64(out)*secs), to)
@@ -359,21 +360,21 @@ func contactPairs(doc *domain.Document) [][2]string {
 			out = append(out, [2]string{a, b})
 		}
 	}
-	vres := newVarResolver(doc)
+	vres := vars.NewResolver(doc)
 	hosts := domain.EffectiveHostnames(doc)
 	for _, id := range sortedKeys(doc.Resources) {
 		r := doc.Resources[id]
 		if r == nil || !deployable(r.Kind) {
 			continue
 		}
-		for _, ref := range vres.references(id) {
+		for _, ref := range vres.References(id) {
 			if rr := doc.Resources[ref]; rr != nil && deployable(rr.Kind) {
 				add(id, ref)
 			}
 		}
 		for _, k := range sortedKeys(r.Variables) {
 			v := r.Variables[k]
-			if sealed(v) {
+			if vars.IsSealed(v) {
 				continue
 			}
 			for _, other := range sortedKeys(hosts) {

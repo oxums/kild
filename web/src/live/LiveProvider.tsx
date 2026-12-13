@@ -6,6 +6,9 @@ import type { EnvironmentView, ID } from "@/api/types";
 import type { Event } from "@/gen/kild/live/v1/live_pb";
 import { liveClient, type LiveClient, type LiveStatus } from "./client";
 import { connectLiveToQueries } from "./sync";
+import { api } from "@/api/api";
+import { getSetting } from "@/settings/store";
+import { metricsStore } from "./stores";
 
 const LiveContext = createContext<LiveClient | null>(null);
 
@@ -89,6 +92,35 @@ export function useEnvLive(envId: ID | null | undefined): void {
     if (!c || !envId || !loaded) return;
     return c.subscribe(`env.${envId}`, qc.getQueryData<EnvironmentView>(qk.env(envId))?.seq);
   }, [c, qc, envId, loaded]);
+  // Sparkline history: on first view and after every reconnect, fill what the
+  // socket didn't deliver (the window before we arrived, the gap while offline).
+  const status = useLiveStatus();
+  useEffect(() => {
+    if (!envId || !loaded || status !== "open") return;
+    const ids = (qc.getQueryData<EnvironmentView>(qk.env(envId))?.resources ?? []).filter((r) => r.kind !== "volume" && r.status).map((r) => r.id);
+    let live = true;
+    const t = setTimeout(() => void backfillMetrics(ids, () => live), getSetting("ui.live.backfill_delay"));
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [qc, envId, loaded, status]);
+}
+
+/** Smallest server range that covers the sparkline window. */
+const backfillRange = (windowMs: number) => (windowMs <= 5 * 60_000 ? "5m" : windowMs <= 15 * 60_000 ? "15m" : "1h");
+
+async function backfillMetrics(ids: ID[], live: () => boolean) {
+  const range = backfillRange(getSetting("ui.canvas.sparkline_window"));
+  await Promise.all(
+    ids.map(async (id) => {
+      const s = await api.metrics(id, range).catch(() => null);
+      if (!s?.t.length || !live()) return;
+      // Spacing of the history points: a live sample closer than that already covers one.
+      const tol = s.t.length > 1 ? (s.t.at(-1)! - s.t[0]!) / (s.t.length - 1) : 1000;
+      metricsStore.fill(id, { t: s.t, netIn: s.rx, netOut: s.tx, mem: s.mem, cpu: s.cpu }, tol);
+    }),
+  );
 }
 
 const selectTrue = () => true;

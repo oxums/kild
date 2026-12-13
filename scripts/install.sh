@@ -1,0 +1,2008 @@
+#!/bin/sh
+# shellcheck shell=sh
+#
+# Kild installer.  curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh
+#                  curl -fsSL … | sh -s -- --version 0.2.0 --port 8080
+#                  sh install.sh --help
+#
+# Installs the single static `kild` binary, a service user, the data directory
+# and two systemd units (server + agent), starts them, waits for /v1/health and
+# prints the one-time setup link. Reruns are safe: it finishes a half-done run,
+# upgrades (snapshot + automatic rollback) or only repairs what is missing.
+# Plan: docs/14-dev-release.md (Install, Upgrades), look: docs/22-terminal-ui.md.
+#
+# ---- Release layout this script expects (GoReleaser; release agent: match it) --
+#   <base>/v<version>/kild_<version>_linux_<arch>.tar.gz   holds `kild` at its root
+#   <base>/v<version>/SHA256SUMS                           "<sha256>  <file>" lines
+#   <base>/v<version>/SHA256SUMS.sigstore.json             cosign sign-blob --bundle (keyless)
+#     (older cosign: SHA256SUMS.sig + SHA256SUMS.pem; both forms are verified)
+#   arch: amd64 | arm64 | riscv64 (experimental)
+#   default <base>: https://github.com/lu2000luk/kild/releases/download
+#   "latest": stable  = the tag github.com/lu2000luk/kild/releases/latest redirects
+#                       to (no API call, so no 60/hour rate limit)
+#             beta    = newest tag with -beta or -rc     (GitHub API, rate limited)
+#             nightly = newest tag with -nightly         (GitHub API, rate limited)
+#   any other <base> (mirror, file:// for offline/tests): <base>/<channel>.txt
+#   holds the version (e.g. "0.2.0").
+#   GoReleaser config: archives.name_template "{{.ProjectName}}_{{.Version}}_{{.Os}}_{{.Arch}}",
+#   checksum.name_template "SHA256SUMS", signs: artifacts: checksum,
+#   cmd: cosign, args: [sign-blob, --bundle=${artifact}.sigstore.json, ${artifact}, --yes].
+#
+# ---- Options: every flag has an environment twin; flags win -------------------
+#   Run `sh install.sh --help` for the list. Tunables without a flag:
+#   KILD_HEALTH_TIMEOUT=60      seconds to wait for /v1/health after (re)start
+#   KILD_NET_TIMEOUT=5          connect timeout (s) for downloads and the probe
+#   KILD_INSTALL_MIN_DISK_MB=1024  KILD_INSTALL_REC_DISK_MB=10240  (fail / warn)
+#   KILD_INSTALL_MIN_MEM_MB=512    KILD_INSTALL_REC_MEM_MB=2048    (fail / warn)
+#   KILD_INSTALL_WARN_PORTS="80 443"  ports the router wants; busy ones get a warning
+#   KILD_UNIT_DIR=/etc/systemd/system   KILD_SCRIPT_URL (printed in hints)
+#   KILD_SUBID_COUNT=65536  size of the service user's /etc/subuid + /etc/subgid range
+#   KILD_IPTABLES=iptables  KILD_DOCKER_CHAIN=DOCKER-USER  KILD_BRIDGE_MATCH=kild-b+
+#     (the Docker FORWARD fix; the match must follow net/bridge's namePrefix)
+#   KILD_COSIGN_IDENTITY (regexp) KILD_COSIGN_ISSUER  GITHUB_TOKEN (API rate limit)
+#   NO_COLOR, CLICOLOR_FORCE, FORCE_COLOR, KILD_ASCII=1, COLUMNS
+#
+# ---- Test-only knobs (scripts/test-install.sh; never needed by people) --------
+#   KILD_INSTALL_UNAME_S / _UNAME_M   pretend to be another OS / CPU
+#   KILD_INSTALL_OS_RELEASE=PATH      read this instead of /etc/os-release
+#   KILD_INSTALL_NO_SYSTEMD=1         pretend systemd is not running
+#   KILD_INSTALL_WSL / _CONTAINER     1 or 0: pretend to be (or not be) in WSL / a container
+#   KILD_INSTALL_CGROUP=v1            pretend cgroup v2 is missing
+#   KILD_INSTALL_USERNS_RESTRICT=1    pretend AppArmor blocks unprivileged user namespaces
+#   KILD_INSTALL_FAIL_AT=<step>       stop as if killed when <step> starts; steps:
+#                                     user dirs snapshot binary units start health
+#   KILD_INSTALL_NO_TTY=1             never prompt, as if there is no terminal
+#   KILD_INSTALL_DEMO=1               print fixed sample output (golden test)
+#
+# ---- Exit codes: 0 ok, 1 failed (message says why), 2 bad usage, 130 interrupted
+#
+# ---- Sources this design follows (owner rule: research proven methods first) ---
+#   rustup-init.sh  github.com/rust-lang/rustup/blob/master/rustup-init.sh
+#     need_cmd/ensure helpers, curl-or-wget downloader, uname -m mapping, reading
+#     answers from /dev/tty when the script itself arrives on stdin.
+#   k3s install.sh  github.com/k3s-io/k3s/blob/master/install.sh (get.k3s.io)
+#     $SUDO prefix instead of re-exec (works when piped), INSTALL_* env twins,
+#     sha256 of the download checked against the release hash file, "skip
+#     download" local-binary path, systemd vs other init detection, uninstall.
+#   tailscale       github.com/tailscale/tailscale/blob/main/scripts/installer.sh
+#     /etc/os-release ID / ID_LIKE / VERSION_ID detection, per-distro package
+#     manager commands, sudo/doas detection, and everything wrapped in functions
+#     with main called on the last line so a truncated download runs nothing.
+#   coolify         github.com/coollabsio/coolify/blob/main/scripts/install.sh
+#     disk-space floor before installing, OS allow-list with a clear refusal,
+#     reruns upgrade in place.
+#   create astro    github.com/withastro/astro/tree/main/packages/create-astro and
+#   @clack/prompts  github.com/bombshell-dev/clack (packages/prompts): gutter label
+#     per step, ◆/◇ active/answered prompt, ▲ warn, ✔ done, a Unicode set with an
+#     ASCII fallback chosen from the locale, a closing "next steps" block.
+#   Codex CLI TUI   github.com/openai/codex/tree/main/codex-rs/tui: rounded
+#     bordered panel, dim secondary text, colour only for state.
+#   no-color.org, bixense.com/clicolors (CLICOLOR_FORCE), clig.dev (no colour or
+#     animation when not a TTY; every prompt has a flag).
+#   cosign verify-blob --bundle (github.com/sigstore/cosign/blob/main/doc/cosign_verify-blob.md)
+#     and GoReleaser signing (goreleaser.com/customization/sign); GitHub docs on
+#     REST rate limits (60/h unauthenticated, 403/429) and /releases/latest links.
+#   systemd.exec(5) / systemd.resource-control(5): LoadCredential (v247+),
+#     ProtectSystem=strict + ReadWritePaths, Delegate=, KillMode=process.
+
+set -u
+
+# ---------------------------------------------------------------- constants --
+REPO=lu2000luk/kild
+DEFAULT_BASE_URL="https://github.com/$REPO/releases/download"
+SCRIPT_URL=${KILD_SCRIPT_URL:-https://raw.githubusercontent.com/$REPO/master/scripts/install.sh}
+API_URL=${KILD_API_URL:-https://api.github.com/repos/$REPO/releases}
+COSIGN_IDENTITY=${KILD_COSIGN_IDENTITY:-^https://github.com/$REPO/\.github/workflows/release\.ya?ml@refs/tags/v.*\$}
+COSIGN_ISSUER=${KILD_COSIGN_ISSUER:-https://token.actions.githubusercontent.com}
+HEALTH_TIMEOUT=${KILD_HEALTH_TIMEOUT:-60}
+NET_TIMEOUT=${KILD_NET_TIMEOUT:-5}
+MIN_DISK_MB=${KILD_INSTALL_MIN_DISK_MB:-1024}
+REC_DISK_MB=${KILD_INSTALL_REC_DISK_MB:-10240}
+MIN_MEM_MB=${KILD_INSTALL_MIN_MEM_MB:-512}
+REC_MEM_MB=${KILD_INSTALL_REC_MEM_MB:-2048}
+WARN_PORTS=${KILD_INSTALL_WARN_PORTS:-80 443}
+IPT=${KILD_IPTABLES:-iptables}
+SUBID_COUNT=${KILD_SUBID_COUNT:-65536}
+FWD_CHAIN=${KILD_DOCKER_CHAIN:-DOCKER-USER}
+FWD_MATCH=${KILD_BRIDGE_MATCH:-kild-b+}
+
+truthy() { case ${1:-} in 1 | [yY] | [yY][eE][sS] | [tT][rR][uU][eE] | [oO][nN]) return 0 ;; esac; return 1; }
+flag_env() { if truthy "${1:-}"; then printf 1; else printf 0; fi; }
+
+# Defaults from the environment twins; parse_args overrides them.
+VERSION=${KILD_VERSION:-latest}
+CHANNEL=${KILD_CHANNEL:-stable}
+BASE_URL=${KILD_BASE_URL:-$DEFAULT_BASE_URL}
+BINARY=${KILD_BINARY:-}
+SHA256=${KILD_SHA256:-}
+PREFIX=${KILD_PREFIX:-}
+NAME=${KILD_NAME:-kild}
+SVC_USER=${KILD_USER:-kild}
+DATA_DIR=${KILD_DATA_DIR:-}
+PORT=${KILD_PORT:-7680}
+MASTER_KEY_FILE=${KILD_MASTER_KEY_FILE:-}
+NO_START=$(flag_env "${KILD_NO_START:-}")
+NO_AGENT=$(flag_env "${KILD_NO_AGENT:-}")
+NO_SYSTEMD=$(flag_env "${KILD_NO_SYSTEMD:-}")
+DRY=$(flag_env "${KILD_DRY_RUN:-}")
+YES=$(flag_env "${KILD_YES:-}")
+FORCE=$(flag_env "${KILD_FORCE:-}")
+UNINSTALL=$(flag_env "${KILD_UNINSTALL:-}")
+PURGE=$(flag_env "${KILD_PURGE:-}")
+REQUIRE_SIG=$(flag_env "${KILD_REQUIRE_SIGNATURE:-}")
+PRINT_UNIT=
+DOCKER_FWD=''
+[ -n "${KILD_DOCKER_FORWARD:-}" ] && DOCKER_FWD=$(flag_env "$KILD_DOCKER_FORWARD")
+HELP=0
+PORT_FROM_USER=0
+[ -n "${KILD_PORT:-}" ] && PORT_FROM_USER=1
+
+STAGE=
+SPIN_PID=
+SUDO=
+CUR=host
+
+# ---------------------------------------------------------------------- UI ---
+ui_init() {
+	ESC=$(printf '\033')
+	COLOR=0
+	# no-color.org + bixense.com/clicolors: NO_COLOR wins, then the force switches, then a TTY.
+	if [ -n "${NO_COLOR:-}" ]; then
+		COLOR=0
+	elif [ "${CLICOLOR_FORCE:-0}" != 0 ] || [ "${FORCE_COLOR:-0}" != 0 ]; then
+		COLOR=1
+	elif [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then
+		COLOR=1
+	fi
+	TTY=0
+	if [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then TTY=1; fi
+	RST='' BOLD='' DIM='' GRN='' YEL='' RED='' ACC='' CHIP=''
+	if [ "$COLOR" = 1 ]; then
+		RST="${ESC}[0m" BOLD="${ESC}[1m" DIM="${ESC}[2m" GRN="${ESC}[32m" YEL="${ESC}[33m" RED="${ESC}[31m"
+		case "${COLORTERM:-}" in
+		truecolor | 24bit) ACC="${ESC}[38;2;77;148;245m" CHIP="${ESC}[1;97;48;2;77;148;245m" ;;
+		*) case "${TERM:-}" in
+			*256color*) ACC="${ESC}[38;5;75m" CHIP="${ESC}[1;97;48;5;75m" ;;
+			*) ACC="${ESC}[34m" CHIP="${ESC}[1;97;44m" ;;
+			esac ;;
+		esac
+	fi
+	_u_loc=${LC_ALL:-${LC_CTYPE:-${LANG:-}}}
+	UNI=0
+	case "$_u_loc" in *[Uu][Tt][Ff]-8* | *[Uu][Tt][Ff]8*) UNI=1 ;; esac
+	if [ "${TERM:-}" = linux ] || truthy "${KILD_ASCII:-}"; then UNI=0; fi
+	if [ "$UNI" = 1 ]; then
+		G_OK='✔' G_WARN='▲' G_ERR='✖' G_INFO='●' G_ASK='◆' G_DONE='◇' G_BAR='│'
+		S1='◐' S2='◓' S3='◑' S4='◒' B_TL='╭' B_TR='╮' B_BL='╰' B_BR='╯' B_H='─' B_V='│' DOT='·'
+	else
+		G_OK='+' G_WARN='!' G_ERR='x' G_INFO='*' G_ASK='>' G_DONE='o' G_BAR='|'
+		S1='|' S2='/' S3='-' S4="\\" B_TL='+' B_TR='+' B_BL='+' B_BR='+' B_H='-' B_V='|' DOT='-'
+	fi
+	W=${COLUMNS:-}
+	if [ -z "$W" ] && [ "$TTY" = 1 ]; then
+		W=$(stty size </dev/tty 2>/dev/null | cut -d' ' -f2)
+	fi
+	case "$W" in '' | 0 | *[!0-9]*) W=80 ;; esac
+	[ "$W" -lt 40 ] && W=40
+	[ "$W" -gt 100 ] && W=100
+}
+
+# wrap WIDTH: word-wrap stdin. Never splits a word, so a long path or URL stays
+# copyable in one piece (it overflows instead).
+wrap() {
+	awk -v w="$1" '{ n = split($0, a, " "); l = ""
+		for (i = 1; i <= n; i++) {
+			if (l == "") l = a[i]
+			else if (length(l) + 1 + length(a[i]) > w) { print l; l = a[i] }
+			else l = l " " a[i]
+		}
+		print l }'
+}
+
+# One step row: right-aligned 6-column gutter label, glyph, text.
+_row() {
+	printf '%s\n' "$4" | wrap $((W - 9)) | {
+		IFS= read -r _r_first
+		printf '%s%6s%s %s%s%s %s\n' "$DIM" "$1" "$RST" "$2" "$3" "$RST" "$_r_first"
+		while IFS= read -r _r_l; do printf '         %s\n' "$_r_l"; done
+	}
+}
+ok() { _row "$1" "$GRN" "$G_OK" "$2"; }
+warn() { _row "$1" "$YEL" "$G_WARN" "$2"; }
+info() { _row "$1" "$DIM" "$G_INFO" "$2"; }
+rail() { printf '       %s%s%s\n' "$DIM" "$G_BAR" "$RST"; }
+# Indented secondary text, wrapped to the terminal width.
+detail() { printf '%s\n' "$1" | wrap $((W - 9)) | while IFS= read -r _d_l; do printf '         %s%s%s\n' "$DIM" "$_d_l" "$RST"; done; }
+# A copyable command on its own line, in the accent colour.
+cmdl() { printf '           %s%s%s\n' "$ACC" "$1" "$RST"; }
+# "why  …" / "fix  …" rows with a hanging indent.
+_kv() {
+	printf '%s\n' "$2" | wrap $((W - 14)) | {
+		IFS= read -r _k_first
+		printf '         %s%s%s  %s\n' "$DIM" "$1" "$RST" "$_k_first"
+		while IFS= read -r _k_l; do printf '              %s\n' "$_k_l"; done
+	}
+}
+
+# print_error LABEL ID WHAT WHY FIX [COMMAND...]: the three-part error layout.
+print_error() {
+	_e_label=$1 _e_id=$2 _e_what=$3 _e_why=$4 _e_fix=$5
+	shift 5
+	_row "$_e_label" "$RED" "$G_ERR" "$BOLD$_e_what$RST $DIM($_e_id)$RST"
+	_kv why "$_e_why"
+	_kv fix "$_e_fix"
+	for _e_c in "$@"; do printf '              %s%s%s\n' "$ACC" "$_e_c" "$RST"; done
+}
+# fail …same arguments…: print the error and exit 1.
+fail() {
+	stop_spinner
+	print_error "$@"
+	exit 1
+}
+usage_error() {
+	ui_init
+	print_error args bad-usage "$1" "$2" "See every option and its environment variable:" "sh install.sh --help"
+	exit 2
+}
+
+stop_spinner() {
+	if [ -n "$SPIN_PID" ]; then
+		kill "$SPIN_PID" 2>/dev/null
+		wait "$SPIN_PID" 2>/dev/null
+		SPIN_PID=
+		printf '\r%s[K%s[?25h' "$ESC" "$ESC"
+	fi
+}
+
+# spin LABEL TEXT CMD…: run CMD; on a TTY animate a spinner meanwhile. Returns CMD's status.
+spin() {
+	_s_label=$1
+	# One line only: a wrapped spinner line cannot be redrawn with \r.
+	_s_text=$(printf '%s' "$2" | cut -c1-$((W - 9)))
+	shift 2
+	if [ "$TTY" = 0 ]; then
+		"$@"
+		return $?
+	fi
+	"$@" &
+	SPIN_PID=$!
+	_s_i=0
+	printf '%s[?25l' "$ESC"
+	while kill -0 "$SPIN_PID" 2>/dev/null; do
+		case $((_s_i % 4)) in 0) _s_f=$S1 ;; 1) _s_f=$S2 ;; 2) _s_f=$S3 ;; *) _s_f=$S4 ;; esac
+		printf '\r%s%6s%s %s%s%s %s' "$DIM" "$_s_label" "$RST" "$ACC" "$_s_f" "$RST" "$_s_text"
+		_s_i=$((_s_i + 1))
+		sleep 0.12 2>/dev/null || sleep 1
+	done
+	wait "$SPIN_PID"
+	_s_rc=$?
+	SPIN_PID=
+	printf '\r%s[K%s[?25h' "$ESC" "$ESC"
+	return $_s_rc
+}
+
+# panel TITLE <<lines: rounded box. A line starting with ">" is a command/link
+# (accent colour, never wrapped). Content is ASCII so ${#} counts columns.
+panel() {
+	_p_title=$1
+	_p_body=$(cat)
+	_p_in=$(printf '%s\n' "$_p_body" | awk -v m=$((${#_p_title} + 4)) '{ sub(/^>/, ""); if (length($0) > m) m = length($0) } END { print m }')
+	# Grow to a comfortable width when the terminal allows; never cut a line.
+	_p_want=$((W - 10 < 56 ? W - 10 : 56))
+	[ "$_p_in" -lt "$_p_want" ] && _p_in=$_p_want
+	_p_rule=$(printf "%$((_p_in + 4))s" '' | sed "s/ /$B_H/g")
+	_p_top=$(printf "%$((_p_in + 4 - ${#_p_title} - 3))s" '' | sed "s/ /$B_H/g")
+	printf '  %s%s%s%s %s%s%s %s%s%s%s\n' "$DIM" "$B_TL" "$B_H" "$RST" "$BOLD" "$_p_title" "$RST" "$DIM" "$_p_top" "$B_TR" "$RST"
+	printf '\n%s\n' "$_p_body" | while IFS= read -r _p_l; do
+		_p_c=''
+		case $_p_l in '>'*) _p_l=${_p_l#>} _p_c=$ACC ;; esac
+		printf '  %s%s%s  %s%s%s%*s  %s%s%s\n' "$DIM" "$B_V" "$RST" "$_p_c" "$_p_l" "$RST" $((_p_in - ${#_p_l})) '' "$DIM" "$B_V" "$RST"
+	done
+	printf '  %s%s%s%s%s\n' "$DIM" "$B_BL" "$_p_rule" "$B_BR" "$RST"
+}
+
+banner() {
+	if [ "$COLOR" = 1 ]; then _b_chip="$CHIP kild $RST"; else _b_chip='[kild]'; fi
+	printf '\n %s %s%s%s\n\n' "$_b_chip" "$DIM" "$1" "$RST"
+}
+
+can_prompt() {
+	[ "$YES" != 1 ] && ! truthy "${KILD_INSTALL_NO_TTY:-}" && { : </dev/tty; } 2>/dev/null
+}
+
+# confirm LABEL QUESTION DEFAULT(y|n): asks on /dev/tty; without a terminal (or
+# with --yes) returns the default. The answered prompt is redrawn as ◇.
+confirm() {
+	if ! can_prompt; then
+		[ "$YES" = 1 ] && return 0
+		[ "$3" = y ]
+		return
+	fi
+	_c_hint='(Y/n)'
+	[ "$3" = n ] && _c_hint='(y/N)'
+	printf '%6s %s%s%s %s %s%s%s ' "" "$ACC" "$G_ASK" "$RST" "$2" "$DIM" "$_c_hint" "$RST"
+	IFS= read -r _c_ans </dev/tty || _c_ans=
+	case $_c_ans in '') _c_yes=$3 ;; [yY]*) _c_yes=y ;; *) _c_yes=n ;; esac
+	[ "$TTY" = 1 ] && printf '%s[1A\r%s[K' "$ESC" "$ESC"
+	_c_word=no
+	[ "$_c_yes" = y ] && _c_word=yes
+	printf '%s%6s%s %s%s%s %s %s%s%s\n' "$DIM" "$1" "$RST" "$DIM" "$G_DONE" "$RST" "$2" "$DIM" "$_c_word" "$RST"
+	[ "$_c_yes" = y ]
+}
+
+# ask_typed LABEL PROMPT EXPECTED: the person must type EXPECTED exactly.
+ask_typed() {
+	printf '%6s %s%s%s %s\n' "" "$ACC" "$G_ASK" "$RST" "$2"
+	printf '%6s %s%s%s ' "" "$DIM" "$G_BAR" "$RST"
+	IFS= read -r _t_ans </dev/tty || _t_ans=
+	[ "$_t_ans" = "$3" ]
+}
+
+# ---------------------------------------------------------------- helpers ----
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# run CMD…: a privileged change. Printed, not run, with --dry-run.
+run() {
+	if [ "$DRY" = 1 ]; then
+		printf '%s%6s%s %s%s would run%s %s\n' "$DIM" "$CUR" "$RST" "$DIM" "$G_INFO" "$RST" "$*"
+		return 0
+	fi
+	$SUDO "$@"
+}
+# put DEST MODE [OWNER] <content: write a file atomically (temp + mv in DEST's dir).
+put() {
+	cat >"$STAGE/put"
+	if [ "$DRY" = 1 ]; then
+		printf '%s%6s%s %s%s would write%s %s (mode %s)\n' "$DIM" "$CUR" "$RST" "$DIM" "$G_INFO" "$RST" "$1" "$2"
+		return 0
+	fi
+	$SUDO cp "$STAGE/put" "$1.kild-tmp" && $SUDO chmod "$2" "$1.kild-tmp" &&
+		$SUDO chown "${3:-0:0}" "$1.kild-tmp" && $SUDO mv -f "$1.kild-tmp" "$1"
+}
+
+sha256_of() {
+	if have sha256sum; then
+		sha256sum "$1" | awk '{print $1}'
+	else
+		shasum -a 256 "$1" | awk '{print $1}'
+	fi
+}
+
+# version_of BINARY: "kild 0.2.0+abc (date)" -> 0.2.0
+version_of() { "$1" version 2>/dev/null | awk 'NR==1{print $2}' | sed 's/+.*//'; }
+
+human_mb() { if [ "$1" -ge 10240 ]; then printf '%s GB' $(($1 / 1024)); else printf '%s MB' "$1"; fi; }
+
+# The flags someone must repeat to address this same install (hints, panel).
+same_flags() {
+	_sf=''
+	[ "$NAME" != kild ] && _sf="$_sf --name $NAME"
+	[ -n "$PREFIX" ] && _sf="$_sf --prefix $PREFIX"
+	[ "$DATA_DIR" != "$PREFIX/var/lib/$NAME" ] && _sf="$_sf --data-dir $DATA_DIR"
+	printf '%s' "$_sf"
+}
+
+# ------------------------------------------------------------------ args -----
+print_help() {
+	cat <<EOF
+Install, upgrade or remove Kild on a Linux host.
+
+Usage: curl -fsSL $SCRIPT_URL | sh -s -- [options]
+       sh install.sh [options]
+
+Options (environment twin in brackets; flags win):
+  --version VER       kild version to install, or "latest"   [KILD_VERSION, latest]
+  --channel CH        stable, beta or nightly for "latest"     [KILD_CHANNEL, stable]
+  --base-url URL      release download base; file:// works     [KILD_BASE_URL]
+                      default $DEFAULT_BASE_URL
+  --binary PATH       install this kild binary or release .tar.gz instead of
+                      downloading (offline); verified when a SHA256SUMS sits
+                      next to it or --sha256 is given           [KILD_BINARY]
+  --sha256 HEX        expected sha256 of --binary              [KILD_SHA256]
+  --prefix DIR        root for every installed path (bin, etc, data) [KILD_PREFIX]
+  --name NAME         unit/service name                        [KILD_NAME, kild]
+  --user NAME         service user (created if missing)        [KILD_USER, kild]
+  --data-dir DIR      data directory                           [KILD_DATA_DIR, /var/lib/<name>]
+  --port PORT         dashboard and API port                   [KILD_PORT, 7680]
+  --master-key-file F master key outside the data dir, passed with systemd
+                      LoadCredential when the file exists      [KILD_MASTER_KEY_FILE, /etc/<name>/master.key]
+  --no-start          install and enable, do not start         [KILD_NO_START]
+  --no-agent          skip the agent unit                      [KILD_NO_AGENT]
+  --no-systemd        binary and data dir only, no units       [KILD_NO_SYSTEMD]
+  --docker-forward    on a Docker host whose FORWARD policy is DROP, let Kild's
+                      bridges through (DOCKER-USER rules, kept by a unit) [KILD_DOCKER_FORWARD=1]
+  --no-docker-forward never add them (asked otherwise; --yes adds) [KILD_DOCKER_FORWARD=0]
+  --require-signature fail when the cosign signature cannot be checked [KILD_REQUIRE_SIGNATURE]
+  --dry-run           print every action, change nothing       [KILD_DRY_RUN]
+  -y, --yes           never ask; take the safe default         [KILD_YES]
+  --force             reinstall even if this version is there  [KILD_FORCE]
+  --uninstall         remove units and binary, keep data       [KILD_UNINSTALL]
+  --purge             with --uninstall: also delete the data   [KILD_PURGE]
+  --print-unit KIND   print the server, agent or docker-forward unit and exit
+  -h, --help          this help
+
+Tunables, test knobs and the release layout are documented at the top of the script.
+EOF
+}
+
+parse_args() {
+	while [ $# -gt 0 ]; do
+		_a_opt=$1 _a_val='' _a_has=0
+		case $_a_opt in --*=*) _a_val=${_a_opt#*=} _a_opt=${_a_opt%%=*} _a_has=1 ;; esac
+		case $_a_opt in
+		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file)
+			if [ "$_a_has" = 0 ]; then
+				[ $# -ge 2 ] || usage_error "$_a_opt needs a value" "It was the last word on the command line."
+				_a_val=$2
+				shift
+			fi
+			case $_a_opt in
+			--version) VERSION=$_a_val ;;
+			--channel) CHANNEL=$_a_val ;;
+			--base-url) BASE_URL=$_a_val ;;
+			--binary) BINARY=$_a_val ;;
+			--sha256) SHA256=$_a_val ;;
+			--prefix) PREFIX=$_a_val ;;
+			--name) NAME=$_a_val ;;
+			--user) SVC_USER=$_a_val ;;
+			--data-dir) DATA_DIR=$_a_val ;;
+			--port) PORT=$_a_val PORT_FROM_USER=1 ;;
+			--print-unit) PRINT_UNIT=$_a_val ;;
+			--master-key-file) MASTER_KEY_FILE=$_a_val ;;
+			esac
+			;;
+		--no-start) NO_START=1 ;;
+		--no-agent) NO_AGENT=1 ;;
+		--no-systemd) NO_SYSTEMD=1 ;;
+		--docker-forward) DOCKER_FWD=1 ;;
+		--no-docker-forward) DOCKER_FWD=0 ;;
+		--require-signature) REQUIRE_SIG=1 ;;
+		--dry-run) DRY=1 ;;
+		-y | --yes) YES=1 ;;
+		--force) FORCE=1 ;;
+		--uninstall) UNINSTALL=1 ;;
+		--purge) PURGE=1 ;;
+		-h | --help) HELP=1 ;;
+		*) usage_error "Unknown option: $_a_opt" "The installer does not know this flag." ;;
+		esac
+		shift
+	done
+
+	case $CHANNEL in stable | beta | nightly) ;; *) usage_error "Unknown channel: $CHANNEL" "Channels are stable, beta and nightly." ;; esac
+	case $SUBID_COUNT in '' | 0 | *[!0-9]*) usage_error "KILD_SUBID_COUNT must be a positive number: $SUBID_COUNT" "It is how many subordinate UIDs/GIDs the service user gets (rootless builds need 65536)." ;; esac
+	case $PORT in '' | *[!0-9]*) usage_error "Port must be a number: $PORT" "--port takes a TCP port between 1 and 65535." ;; esac
+	{ [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ]; } || usage_error "Port out of range: $PORT" "--port takes a TCP port between 1 and 65535."
+	case $NAME in '' | *[!A-Za-z0-9_.@-]*) usage_error "Bad --name: $NAME" "A unit name may use letters, digits and _ . @ - only." ;; esac
+	case $SVC_USER in '' | -* | *[!a-z0-9_-]*) usage_error "Bad --user: $SVC_USER" "A user name may use lowercase letters, digits, _ and - and cannot start with -." ;; esac
+	case $VERSION in v[0-9]*) VERSION=${VERSION#v} ;; esac
+	case $SHA256 in '' | ????????????????????????????????????????????????????????????????) ;; *) usage_error "--sha256 must be 64 hex characters" "It is the sha256 of the file given with --binary." ;; esac
+	[ "$PURGE" = 1 ] && [ "$UNINSTALL" = 0 ] && usage_error "--purge only works with --uninstall" "Purge deletes the data of an install you are removing." "sh install.sh --uninstall --purge"
+	case $PRINT_UNIT in '' | server | agent | docker-forward) ;; *) usage_error "Unknown unit: $PRINT_UNIT" "--print-unit takes server, agent or docker-forward." ;; esac
+	for _a_p in "$PREFIX" "$DATA_DIR" "$MASTER_KEY_FILE"; do
+		case $_a_p in '' | /*) ;; *) usage_error "Path must be absolute: $_a_p" "--prefix, --data-dir and --master-key-file need a path starting with /." ;; esac
+	done
+	PREFIX=${PREFIX%/}
+	[ -n "$BINARY" ] && case $BINARY in /*) ;; *) BINARY="$(pwd)/$BINARY" ;; esac
+	BASE_URL=${BASE_URL%/}
+
+	BIN_DIR=$PREFIX/usr/local/bin
+	BIN=$BIN_DIR/kild
+	ETC_DIR=$PREFIX/etc/$NAME
+	[ -z "$DATA_DIR" ] && DATA_DIR=$PREFIX/var/lib/$NAME
+	DATA_DIR=${DATA_DIR%/}
+	[ -z "$MASTER_KEY_FILE" ] && MASTER_KEY_FILE=$ETC_DIR/master.key
+	UNIT_DIR=${KILD_UNIT_DIR:-/etc/systemd/system}
+	STATE=$DATA_DIR/.install-state
+	AGENT=$NAME-agent
+	AGENT_DIR=$PREFIX/var/lib/$NAME-agent
+	FWD=$NAME-docker-forward
+}
+
+# ----------------------------------------------------------------- units -----
+# Both units are rendered here so the installer and deploy/systemd/*.service
+# never drift: scripts/check-units.sh diffs `--print-unit` against those files.
+# agent_env server|agent: settings both units must agree on when the paths are
+# not the defaults (core/agent: agent.socket.path, .socket.group, .token.file,
+# .state.dir, .cgroup.parent, .containerd.namespace). With default paths
+# nothing is set, so instance.yaml and agent.yaml stay in charge (KILD_*
+# variables would override them). A second install on the host (--name) gets
+# its own socket, token, state, cgroup and containerd namespace; its bridge
+# prefix (agent.network.prefix) goes in its agent.yaml. Each line starts with
+# a newline so an empty list leaves no blank line in the unit.
+agent_env() {
+	if [ "$NAME" != kild ]; then
+		printf '\nEnvironment=KILD_AGENT_SOCKET_PATH=/run/%s/agent.sock' "$NAME"
+		printf '\nEnvironment=KILD_AGENT_TOKEN_FILE=%s/agent.token' "$ETC_DIR"
+		[ "$1" = agent ] && printf '\nEnvironment=KILD_AGENT_CGROUP_PARENT=/%s\nEnvironment=KILD_AGENT_CONTAINERD_NAMESPACE=%s' "$NAME" "$NAME"
+	elif [ "$ETC_DIR" != /etc/kild ]; then
+		printf '\nEnvironment=KILD_AGENT_TOKEN_FILE=%s/agent.token' "$ETC_DIR"
+	fi
+	[ "$1" = agent ] && [ "$SVC_USER" != kild ] && printf '\nEnvironment=KILD_AGENT_SOCKET_GROUP=%s' "$SVC_USER"
+	# Root-owned, outside the service user's data dir (D51); the server's doctor checks it.
+	[ "$AGENT_DIR" != /var/lib/kild-agent ] && printf '\nEnvironment=KILD_AGENT_STATE_DIR=%s' "$AGENT_DIR"
+	return 0
+}
+
+render_server_unit() {
+	cat <<EOF
+# Kild server: dashboard, API, deploy engine. Unprivileged; root work goes
+# through the agent's unix socket. Written by scripts/install.sh; the copy for
+# default paths is deploy/systemd/kild.service. Local changes: use
+# \`systemctl edit $NAME\` (a drop-in survives reinstalls; this file does not).
+[Unit]
+Description=Kild server (dashboard, API, deploy engine)
+Documentation=https://github.com/$REPO
+Wants=network-online.target
+After=network-online.target $AGENT.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=$SVC_USER
+Group=$SVC_USER
+ExecStart=$BIN server --data $DATA_DIR
+Environment=KILD_PORT=$PORT$(agent_env server)
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0027
+LimitNOFILE=65536
+# Private runtime dir, removed on stop: rootless BuildKit keeps its sockets in
+# \$XDG_RUNTIME_DIR, else in /run/buildkit, which ProtectSystem=strict makes
+# read-only. Not /run/$NAME: the agent's socket may live there.
+RuntimeDirectory=$NAME-server
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/$NAME-server
+
+# Master key. By default the server generates $DATA_DIR/keys/master.key on
+# first start (zero setup). A key file kept outside the data dir is safer: a
+# copy of the data dir alone then cannot decrypt secrets, and the service user
+# cannot read the file itself, only systemd's private copy under
+# \$CREDENTIALS_DIRECTORY (LoadCredential, systemd 247+). The installer adds
+# the line below only when $MASTER_KEY_FILE exists; it must be the key the
+# instance was created with (move it: mv $DATA_DIR/keys/master.key $MASTER_KEY_FILE).
+EOF
+	[ -f "$MASTER_KEY_FILE" ] && printf 'LoadCredential=kild-master-key:%s\n' "$MASTER_KEY_FILE"
+	cat <<EOF
+
+# Hardening (systemd.exec(5); check with: systemd-analyze security $NAME).
+ProtectSystem=strict
+ReadWritePaths=$DATA_DIR
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Ports 80/443: the only capability the server process itself holds.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+#
+# Relaxed so builds work. The server starts rootless BuildKit (rootlesskit +
+# buildkitd --rootless) as a child, and every option here is inherited by it
+# and by each build step. Each one below was shown to break that on a real
+# host (scripts/test-install.sh, case rootless):
+#   NoNewPrivileges=no  newuidmap/newgidmap are setuid root (or carry file
+#       caps); with NoNewPrivileges they cannot map the /etc/subuid range.
+#   no CapabilityBoundingSet  the bound also limits what newuidmap gains and
+#       what buildkitd gets as root inside its user namespace (mount, chown,
+#       setuid). The server itself still holds only CAP_NET_BIND_SERVICE.
+#   no RestrictNamespaces  rootlesskit and runc create user, mount, pid, ipc,
+#       uts, net and cgroup namespaces.
+#   no RestrictSUIDSGID  its seccomp filter refuses chmod u+s, so layers with
+#       setuid files (sudo, ping in base images) could not be unpacked.
+#   no MemoryDenyWriteExecute  build steps run JITs (node, java) that need
+#       writable and executable memory.
+#   no ProtectHostname  its seccomp filter refuses sethostname, so runc cannot
+#       start any build container (the frontend, every RUN): "sethostname:
+#       operation not permitted", reported by buildctl only as "exit code: 1".
+# Kept on purpose: ProtectKernelTunables/Logs (a fresh /proc in a user
+# namespace still mounts), PrivateDevices (rootlesskit runs with --net=host and
+# native overlayfs, so no /dev/net/tun or /dev/fuse), SystemCallArchitectures=
+# native and LockPersonality (builds are for the host's own architecture).
+# A host that never builds can tighten these again with \`systemctl edit $NAME\`.
+NoNewPrivileges=no
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+render_agent_unit() {
+	cat <<EOF
+# Kild agent: runs as root because it manages containers, network namespaces,
+# nftables, cgroups and volumes on this node. Written by scripts/install.sh; the
+# copy for default paths is deploy/systemd/kild-agent.service.
+#
+# Hardening it can NOT use, and why:
+#   NoNewPrivileges, RestrictSUIDSGID  container runtimes (crun/runc) and images use setuid
+#   ProtectSystem, ProtectHome, PrivateTmp  bind mounts for volumes and rootfs anywhere on the host
+#   PrivateNetwork, RestrictAddressFamilies, IPAddressDeny  it builds bridges, veths and netns
+#   ProtectKernelModules/Tunables, ProtectControlGroups  modprobe nft/bridge, sysctls, cgroup writes
+#   CapabilityBoundingSet  needs most of root's capabilities
+# What it uses: Delegate=yes (it owns its cgroup subtree, systemd stays out),
+# KillMode=process (stopping/restarting the agent leaves workloads running,
+# docs/14 "Workloads keep running"; systemd.kill(5) calls it "not recommended"
+# because leftovers escape the unit, which is exactly the point here, as in
+# k3s and containerd; the agent re-adopts its workloads when it starts),
+# LockPersonality, ProtectClock,
+# SystemCallArchitectures=native, and a low OOM score so the kernel kills a
+# workload before the agent.
+[Unit]
+Description=Kild agent (containers, networks, volumes on this node)
+Documentation=https://github.com/$REPO
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=$BIN agent --config $ETC_DIR/agent.yaml$(agent_env agent)
+Restart=always
+RestartSec=2s
+Delegate=yes
+KillMode=process
+TasksMax=infinity
+LimitNOFILE=1048576
+OOMScoreAdjust=-500
+LockPersonality=yes
+ProtectClock=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+render_fwd_unit() {
+	_fw1="$FWD_CHAIN -i $FWD_MATCH -j ACCEPT"
+	_fw2="$FWD_CHAIN -o $FWD_MATCH -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+	cat <<EOF
+# Docker Engine sets the iptables FORWARD policy to DROP, which also drops the
+# traffic of Kild's bridges ($FWD_MATCH); Kild's nft table cannot override
+# another base chain's drop, so two rules in Docker's $FWD_CHAIN chain let it
+# through. Tied to docker.service: applied whenever Docker (re)starts, removed
+# when it stops or Kild is uninstalled. Idempotent (-C before -I). Written by
+# scripts/install.sh; the copy for default paths is deploy/systemd/kild-docker-forward.service.
+[Unit]
+Description=Kild: let Kild bridges through Docker's FORWARD DROP
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c '$IPT -C $_fw1 2>/dev/null || $IPT -I $_fw1; $IPT -C $_fw2 2>/dev/null || $IPT -I $_fw2'
+ExecStop=/bin/sh -c '$IPT -D $_fw1 2>/dev/null; $IPT -D $_fw2 2>/dev/null; true'
+
+[Install]
+WantedBy=docker.service
+EOF
+}
+
+# ----------------------------------------------------------------- state -----
+# <data>/.install-state: key=value lines. Parsed with sed, never sourced (the
+# data dir belongs to the service user).
+state_get() { $SUDO sed -n "s/^$1=//p" "$STATE" 2>/dev/null | head -n 1; }
+state_write() {
+	[ "$DRY" = 1 ] && return 0
+	$SUDO test -d "$DATA_DIR" || return 0
+	printf 'step=%s\nversion=%s\nprevious_version=%s\nbinary_sha256=%s\nuser=%s\nuser_created=%s\nsubuid_range=%s\nsubgid_range=%s\nport=%s\nupdated=%s\n' \
+		"$1" "${NEW_VER:-}" "${OLD_VER:-}" "${NEW_SHA:-${OLD_SHA:-}}" "$SVC_USER" "${USER_CREATED:-0}" "${SUBUID_RANGE:-}" "${SUBGID_RANGE:-}" "$PORT" \
+		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$STAGE/state"
+	# shortcut: rm+cp in a dir the service user owns has a tiny symlink race; fine
+	# while the installer runs as root only on install/upgrade, revisit for a daemon.
+	$SUDO rm -f "$STATE" && $SUDO cp "$STAGE/state" "$STATE" && $SUDO chmod 0644 "$STATE"
+}
+# step NAME: record progress, honour the test interruption knob.
+step() {
+	CUR=$1
+	state_write "$1"
+	if [ "${KILD_INSTALL_FAIL_AT:-}" = "$1" ]; then
+		warn "$1" "Simulated interruption at step '$1' (KILD_INSTALL_FAIL_AT)"
+		exit 130
+	fi
+}
+
+# -------------------------------------------------------------- network ------
+# download URL DEST: curl, wget or a file:// copy. Leaves the HTTP status in
+# $STAGE/dl.code and the tool's message in $STAGE/dl.err.
+download() {
+	: >"$STAGE/dl.code"
+	case $1 in
+	file://*)
+		if [ -f "${1#file://}" ]; then
+			cp "${1#file://}" "$2" 2>"$STAGE/dl.err"
+		else
+			printf 'no such file: %s\n' "${1#file://}" >"$STAGE/dl.err"
+			printf 404 >"$STAGE/dl.code"
+			return 22
+		fi
+		;;
+	*)
+		if [ "$DL" = curl ]; then
+			if [ -n "${GITHUB_TOKEN:-}" ] && case $1 in https://api.github.com/*) true ;; *) false ;; esac then
+				curl -fsSL --connect-timeout "$NET_TIMEOUT" --retry 2 --retry-delay 1 -H "Authorization: Bearer $GITHUB_TOKEN" \
+					-o "$2" -w '%{http_code}' "$1" >"$STAGE/dl.code" 2>"$STAGE/dl.err"
+			else
+				curl -fsSL --connect-timeout "$NET_TIMEOUT" --retry 2 --retry-delay 1 \
+					-o "$2" -w '%{http_code}' "$1" >"$STAGE/dl.code" 2>"$STAGE/dl.err"
+			fi
+		else
+			wget -q -T "$NET_TIMEOUT" -t 2 -O "$2" "$1" 2>"$STAGE/dl.err"
+		fi
+		;;
+	esac
+}
+
+proxy_note() {
+	_pn=${HTTPS_PROXY:-${https_proxy:-${ALL_PROXY:-${all_proxy:-}}}}
+	[ -n "$_pn" ] && printf ' (through the proxy %s)' "$_pn"
+}
+
+# net_fail LABEL WHAT URL RC: explain a failed download and exit.
+net_fail() {
+	_n_code=$(cat "$STAGE/dl.code" 2>/dev/null)
+	_n_err=$(head -c 300 "$STAGE/dl.err" 2>/dev/null | tr '\n' ' ')
+	_n_host=$(printf '%s' "$3" | sed 's#^[a-z]*://##; s#/.*##')
+	case $3 in file://*)
+		fail "$1" release-file-missing "$2" "There is no file at ${3#file://}. A file:// base must use the release layout <base>/v<version>/kild_<version>_linux_<arch>.tar.gz plus SHA256SUMS." \
+			"Point --base-url at the directory holding v<version>/, or install one binary directly:" "sh install.sh --binary /path/to/kild"
+		;;
+	esac
+	case "$DL:$4:$_n_code" in
+	*:22:404 | wget:8:*)
+		fail "$1" release-not-found "$2" "$3 answered 404 Not Found. Either the version '$VERSION' was never released for linux/$ARCH or the base URL is wrong." \
+			"Pick a version listed at https://github.com/$REPO/releases and pass it:" "sh install.sh --version <version>"
+		;;
+	*:22:403 | *:22:429)
+		fail "$1" download-refused "$2" "$_n_host refused the request (HTTP $_n_code)$(proxy_note). A proxy or firewall may block it, or a rate limit applies." \
+			"Retry in a few minutes, check the proxy, or download the release elsewhere and install it offline:" "sh install.sh --binary ./kild_<version>_linux_$ARCH.tar.gz"
+		;;
+	curl:6:* | wget:4:*)
+		_n_why="The name $_n_host could not be resolved$(proxy_note): no DNS, no internet, or a typo in --base-url."
+		;;
+	curl:7:*) _n_why="The connection to $_n_host was refused$(proxy_note): a firewall or a wrong --base-url." ;;
+	curl:28:*) _n_why="The connection to $_n_host timed out after ${NET_TIMEOUT}s$(proxy_note): no internet route, or a firewall drops the traffic." ;;
+	curl:35:* | curl:60:* | curl:51:* | curl:58:* | wget:5:*)
+		_n_why="The TLS handshake with $_n_host failed$(proxy_note): an intercepting proxy, missing CA certificates, or a wrong clock (now: $(date -u +%Y-%m-%dT%H:%MZ))."
+		;;
+	*) _n_why="The download from $_n_host failed ($DL exit $4${_n_code:+, HTTP $_n_code})$(proxy_note): $_n_err" ;;
+	esac
+	fail "$1" network-unreachable "$2" "$_n_why" \
+		"Behind a proxy, export it and rerun (curl and wget read it); with a firewall, allow $_n_host:443; offline, copy the release over and use --binary:" \
+		"export HTTPS_PROXY=http://proxy.example:3128" "sh install.sh --binary ./kild_<version>_linux_$ARCH.tar.gz"
+}
+
+# ------------------------------------------------------------- preflight -----
+detect_os_arch() {
+	CUR=host
+	OS=${KILD_INSTALL_UNAME_S:-$(uname -s)}
+	_m=${KILD_INSTALL_UNAME_M:-$(uname -m)}
+	case $OS in
+	Linux) ;;
+	Darwin) fail host os-unsupported "Kild's server needs Linux; this is macOS" "It manages Linux containers, cgroups and nftables, which macOS does not have." \
+		"Run it in a Linux VM (Lima: limactl start template://ubuntu), then run this installer inside it:" "limactl shell default -- sh -c \"curl -fsSL $SCRIPT_URL | sh\"" ;;
+	MINGW* | MSYS* | CYGWIN* | Windows*) fail host os-unsupported "Kild's server needs Linux; this is Windows" "It manages Linux containers, cgroups and nftables. Windows runs it inside WSL2." \
+		"Install Ubuntu in WSL2 (PowerShell), enable systemd in it, then run the installer there:" "wsl --install -d Ubuntu" ;;
+	*BSD | DragonFly | SunOS) fail host os-unsupported "Kild's server needs Linux; this is $OS" "It relies on Linux cgroups v2, namespaces and nftables." \
+		"Use a Linux VM (bhyve, or any cloud VM with Ubuntu/Debian) and run the installer there:" "curl -fsSL $SCRIPT_URL | sh" ;;
+	*) fail host os-unsupported "Kild's server needs Linux; uname says '$OS'" "It relies on Linux cgroups v2, namespaces and nftables." \
+		"Run the installer on a 64-bit Linux host (Ubuntu, Debian, Fedora, ...):" "curl -fsSL $SCRIPT_URL | sh" ;;
+	esac
+	case $_m in
+	x86_64 | amd64) ARCH=amd64 ;;
+	aarch64 | arm64 | armv8*) ARCH=arm64 ;;
+	riscv64) ARCH=riscv64 ;;
+	i?86 | x86 | armv7* | armv6* | arm | armhf) fail host arch-unsupported "32-bit CPUs are not supported ($_m)" "Kild ships 64-bit builds only: amd64 and arm64 (riscv64 is experimental)." \
+		"Use a 64-bit OS on this machine if the CPU allows it (check: grep -o -w lm /proc/cpuinfo | head -1), or another host." ;;
+	*) fail host arch-unsupported "Unsupported CPU architecture: $_m" "Kild ships builds for amd64 and arm64 (riscv64 experimental) only." \
+		"Run it on an amd64 or arm64 host, or build from source: GOOS=linux GOARCH=<arch> CGO_ENABLED=0 go build ./cmd/kild" ;;
+	esac
+}
+
+detect_distro() {
+	_osr=${KILD_INSTALL_OS_RELEASE:-/etc/os-release}
+	[ -f "$_osr" ] || _osr=/usr/lib/os-release
+	D_ID='' D_LIKE='' D_NAME=''
+	if [ -f "$_osr" ]; then
+		D_ID=$(sed -n 's/^ID=//p' "$_osr" | tr -d '"' | head -n 1)
+		D_LIKE=$(sed -n 's/^ID_LIKE=//p' "$_osr" | tr -d '"' | head -n 1)
+		D_NAME=$(sed -n 's/^PRETTY_NAME=//p' "$_osr" | tr -d '"' | head -n 1)
+	fi
+	PKG=''
+	KNOWN_DISTRO=0
+	for _d in $D_ID $D_LIKE; do
+		case $_d in
+		debian | ubuntu | raspbian | linuxmint | pop) PKG=apt ;;
+		fedora | rhel | centos | rocky | almalinux | amzn | ol) if have dnf || ! have yum; then PKG=dnf; else PKG=yum; fi ;;
+		opensuse* | sles | suse) PKG=zypper ;;
+		alpine) PKG=apk ;;
+		arch | manjaro | endeavouros) PKG=pacman ;;
+		esac
+		[ -n "$PKG" ] && KNOWN_DISTRO=1 && break
+	done
+	if [ -z "$PKG" ]; then
+		for _p in apt-get:apt dnf:dnf yum:yum zypper:zypper apk:apk pacman:pacman; do
+			if have "${_p%%:*}"; then PKG=${_p#*:} && break; fi
+		done
+	fi
+	[ -z "$D_NAME" ] && D_NAME=${D_ID:-unknown Linux}
+}
+
+# pkg_cmd CMD…: the per-distro command that installs the packages for CMDs.
+pkg_cmd() {
+	_pk=''
+	for _c in "$@"; do
+		case "$PKG:$_c" in
+		*:sha256sum | *:shasum) _c=coreutils ;;
+		apt:useradd) _c=passwd ;;
+		dnf:useradd | yum:useradd) _c=shadow-utils ;;
+		*:useradd) _c=shadow ;;
+		dnf:ss | yum:ss | dnf:ip | yum:ip) _c=iproute ;;
+		*:ss | *:ip) _c=iproute2 ;;
+		*:nft) _c=nftables ;;
+		apt:newuidmap | apt:newgidmap) _c=uidmap ;;
+		dnf:newuidmap | dnf:newgidmap | yum:newuidmap | yum:newgidmap) _c=shadow-utils ;;
+		apk:newuidmap | apk:newgidmap) _c=shadow-uidmap ;;
+		*:newuidmap | *:newgidmap) _c=shadow ;;
+		*:awk) _c=gawk ;;
+		esac
+		case " $_pk " in *" $_c "*) ;; *) _pk="$_pk $_c" ;; esac
+	done
+	_pk=${_pk# }
+	case $PKG in
+	apt) printf 'sudo apt-get update && sudo apt-get install -y %s' "$_pk" ;;
+	dnf) printf 'sudo dnf install -y %s' "$_pk" ;;
+	yum) printf 'sudo yum install -y %s' "$_pk" ;;
+	zypper) printf 'sudo zypper install -y %s' "$_pk" ;;
+	apk) printf 'sudo apk add %s' "$_pk" ;;
+	pacman) printf 'sudo pacman -S --needed %s' "$_pk" ;;
+	*) printf 'install with your package manager: %s' "$_pk" ;;
+	esac
+}
+
+# The test knobs force the answer both ways: 1 = yes, 0 = no, unset = detect.
+is_wsl() {
+	case ${KILD_INSTALL_WSL:-} in 1) return 0 ;; 0) return 1 ;; esac
+	grep -qi microsoft /proc/sys/kernel/osrelease 2>/dev/null
+}
+is_container() {
+	case ${KILD_INSTALL_CONTAINER:-} in 1) return 0 ;; 0) return 1 ;; esac
+	[ -f /.dockerenv ] || [ -f /run/.containerenv ] && return 0
+	have systemd-detect-virt && systemd-detect-virt -cq 2>/dev/null
+}
+has_systemd() { ! truthy "${KILD_INSTALL_NO_SYSTEMD:-}" && [ -d /run/systemd/system ] && have systemctl; }
+
+check_host() {
+	detect_distro
+	SYSTEMD_V=''
+	has_systemd && SYSTEMD_V=$(systemctl --version 2>/dev/null | awk 'NR==1{print $2}')
+	CG=v2
+	if [ "${KILD_INSTALL_CGROUP:-}" = v1 ] || [ ! -f /sys/fs/cgroup/cgroup.controllers ]; then CG=v1; fi
+	_h="Linux $ARCH $DOT $D_NAME"
+	[ -n "$SYSTEMD_V" ] && _h="$_h $DOT systemd $SYSTEMD_V"
+	[ "$CG" = v2 ] && _h="$_h $DOT cgroup v2"
+	is_wsl && _h="$_h $DOT WSL"
+	ok host "$_h"
+	if [ "$ARCH" = riscv64 ]; then
+		warn host "riscv64 is experimental: expect missing components and rough edges"
+	fi
+	if [ "$KNOWN_DISTRO" = 0 ]; then
+		warn host "Unknown distribution (${D_ID:-no /etc/os-release}): continuing, but package hints may be wrong"
+	fi
+	if [ "$NO_SYSTEMD" = 0 ] && [ -z "$SYSTEMD_V" ]; then
+		if is_wsl; then
+			fail host systemd-missing "systemd is not running in this WSL distro" \
+				"Kild runs as two systemd services, and WSL starts systemd only when /etc/wsl.conf asks for it." \
+				"Enable it, restart WSL from Windows (PowerShell), then rerun the installer:" \
+				"printf '[boot]\\nsystemd=true\\n' | sudo tee -a /etc/wsl.conf" "wsl --shutdown"
+		elif is_container; then
+			fail host systemd-missing "systemd is not running (this looks like a container)" \
+				"Kild installs systemd services; containers usually have no init system." \
+				"Install only the binary and data dir, then run the server in the foreground:" "sh install.sh --no-systemd"
+		else
+			fail host systemd-missing "systemd is not running on this host" \
+				"Kild installs two systemd services (server and agent); /run/systemd/system is missing, so another init (OpenRC, runit, s6) is in charge." \
+				"Install the binary only and supervise 'kild server' with your init system:" "sh install.sh --no-systemd"
+		fi
+	fi
+	if [ "$CG" = v1 ]; then
+		warn host "cgroup v2 is not mounted: container limits and metrics will not work"
+		if is_container; then
+			detail "Inside a container the host decides this. Run Kild on the host or a VM with cgroup v2."
+		else
+			detail "Enable the unified hierarchy: add systemd.unified_cgroup_hierarchy=1 to GRUB_CMDLINE_LINUX in /etc/default/grub, then regenerate the config and reboot:"
+			cmdl "sudo update-grub   # Fedora/RHEL: sudo grub2-mkconfig -o /boot/grub2/grub.cfg"
+		fi
+	fi
+}
+
+need_root() {
+	CUR=root
+	_r_uid=$(id -u)
+	if [ "$_r_uid" = 0 ]; then
+		SUDO=''
+		return
+	fi
+	if [ "$DRY" = 1 ]; then
+		warn root "Not root: the dry run only reads; the real run needs root or sudo"
+		SUDO=''
+		return
+	fi
+	_r_again="curl -fsSL $SCRIPT_URL | sudo sh -s --$(same_flags)"
+	if have sudo; then
+		if sudo -n true 2>/dev/null; then
+			SUDO=sudo
+			ok root "Using sudo for changes (installs under /usr/local, /etc and $DATA_DIR)"
+			return
+		fi
+		if { : </dev/tty; } 2>/dev/null && ! truthy "${KILD_INSTALL_NO_TTY:-}"; then
+			info root "Root is needed to install the services; sudo will ask for your password"
+			if sudo -v; then
+				SUDO=sudo
+				ok root "sudo works"
+				return
+			fi
+			fail root sudo-denied "sudo did not grant root" "The password was wrong or $(id -un) is not allowed to use sudo." \
+				"Rerun as root, or ask an admin to add you to the sudo group:" "su -c 'sh install.sh$(same_flags)'" "$_r_again"
+		fi
+		fail root sudo-needs-terminal "Not running as root, and sudo needs a password but there is no terminal to ask on" \
+			"The installer must create a user, write /etc/systemd/system and start services. sudo -n failed and stdin/tty are not interactive." \
+			"Run it as root (or with a passwordless sudo rule) from an interactive shell:" "$_r_again"
+	fi
+	if have doas && doas -n true 2>/dev/null; then
+		SUDO=doas
+		ok root "Using doas for changes"
+		return
+	fi
+	fail root not-root "Not running as root and sudo is not installed" \
+		"The installer must create a user, write /etc/systemd/system and start services, which needs root." \
+		"Rerun as root (su asks for the root password):" "su -c 'sh install.sh$(same_flags)'" "curl -fsSL $SCRIPT_URL | su -c sh"
+}
+
+check_deps() {
+	CUR=deps
+	_missing=''
+	DL=''
+	if have curl; then DL=curl; elif have wget; then DL=wget; else _missing="curl"; fi
+	have sha256sum || have shasum || _missing="$_missing sha256sum"
+	_tar=0
+	if [ -z "$BINARY" ]; then _tar=1; else case $BINARY in *.tar.gz | *.tgz) _tar=1 ;; esac; fi
+	if [ "$_tar" = 1 ]; then
+		have tar || _missing="$_missing tar"
+		have gzip || _missing="$_missing gzip"
+	fi
+	for _c in awk sed grep mktemp df; do have "$_c" || _missing="$_missing $_c"; done
+	if [ "$NO_SYSTEMD" = 0 ] && [ "$UNINSTALL" = 0 ] && ! id "$SVC_USER" >/dev/null 2>&1; then
+		have useradd || _missing="$_missing useradd"
+	fi
+	_missing=${_missing# }
+	if [ -n "$_missing" ]; then
+		# shellcheck disable=SC2086 # word splitting of the command list is intended
+		fail deps missing-deps "Missing commands: $_missing" \
+			"The installer needs curl (or wget) to download and health-check, sha256sum to verify, tar and gzip to unpack, and useradd to create the service user." \
+			"Install them, then rerun:" "$(pkg_cmd $_missing)"
+	fi
+	_d="$DL $DOT $(if have sha256sum; then printf sha256sum; else printf shasum; fi)"
+	[ "$_tar" = 1 ] && _d="$_d $DOT tar $DOT gzip"
+	if have cosign; then _d="$_d $DOT cosign"; fi
+	ok deps "$_d"
+	# net/bridge needs these; the server itself does not, so only warn.
+	_netmiss=''
+	for _c in ip nft; do have "$_c" || _netmiss="$_netmiss $_c"; done
+	if [ -n "$_netmiss" ]; then
+		warn deps "Missing${_netmiss}: Kild installs, but the network bridge component (container networking) will not start"
+		detail "Install them (now or later, then restart $NAME):"
+		# shellcheck disable=SC2086 # word list
+		cmdl "$(pkg_cmd $_netmiss)"
+	fi
+	# Rootless BuildKit (builds) needs these; again only a warning.
+	_bmiss=''
+	for _c in newuidmap newgidmap; do have "$_c" || _bmiss="$_bmiss $_c"; done
+	if [ -n "$_bmiss" ]; then
+		warn deps "Missing${_bmiss}: Kild installs, but builds (rootless BuildKit) will fail"
+		detail "Install them (now or later):"
+		# shellcheck disable=SC2086 # word list
+		cmdl "$(pkg_cmd $_bmiss)"
+	fi
+	_aa=${KILD_INSTALL_USERNS_RESTRICT:-$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)}
+	if [ "$_aa" = 1 ]; then
+		warn deps "AppArmor blocks unprivileged user namespaces (Ubuntu 23.10+ default): builds (rootless BuildKit) will fail"
+		detail "Allow them (moby/buildkit docs/rootless.md), now and after reboots:"
+		cmdl "echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-kild-userns.conf && sudo sysctl --system"
+	fi
+}
+
+check_resources() {
+	CUR=disk
+	_dir=$DATA_DIR
+	while [ ! -d "$_dir" ]; do _dir=$(dirname "$_dir"); done
+	_free=$(df -Pk "$_dir" 2>/dev/null | awk 'NR==2{print int($4/1024)}')
+	if [ -n "$_free" ]; then
+		if [ "$_free" -lt "$MIN_DISK_MB" ]; then
+			fail disk low-disk "Only $(human_mb "$_free") free on $_dir; Kild needs at least $(human_mb "$MIN_DISK_MB")" \
+				"The binary, database, build cache and images live under $DATA_DIR." \
+				"Free space (see what is big: du -xh $_dir | sort -h | tail), pick a bigger disk with --data-dir, or lower the floor:" \
+				"sudo journalctl --vacuum-size=200M; sudo apt-get clean" "KILD_INSTALL_MIN_DISK_MB=512 sh install.sh"
+		elif [ "$_free" -lt "$REC_DISK_MB" ]; then
+			warn disk "$(human_mb "$_free") free on $_dir; $(human_mb "$REC_DISK_MB")+ is recommended for builds and images"
+		else
+			ok disk "$(human_mb "$_free") free on $_dir"
+		fi
+	fi
+	CUR=mem
+	_mem=$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo 2>/dev/null)
+	_swap=$(awk '/^SwapTotal:/{print int($2/1024)}' /proc/meminfo 2>/dev/null)
+	if [ -n "$_mem" ]; then
+		_swapfix="sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile && echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab"
+		if [ "$_mem" -lt "$MIN_MEM_MB" ]; then
+			fail mem low-memory "Only $(human_mb "$_mem") of RAM; Kild needs at least $(human_mb "$MIN_MEM_MB")" \
+				"The server, the agent and one build need that much to run without being killed by the kernel." \
+				"Use a bigger machine, or add swap (it helps builds, not speed) and lower the floor:" "$_swapfix" "KILD_INSTALL_MIN_MEM_MB=256 sh install.sh"
+		elif [ "$_mem" -lt "$REC_MEM_MB" ]; then
+			warn mem "$(human_mb "$_mem") RAM, ${_swap:-0} MB swap; $(human_mb "$REC_MEM_MB")+ is recommended"
+			[ "${_swap:-0}" = 0 ] && detail "No swap: builds may be killed when memory runs out. Add 2 GB of swap:" && cmdl "$_swapfix"
+		else
+			ok mem "$(human_mb "$_mem") RAM $DOT ${_swap:-0} MB swap"
+		fi
+	fi
+}
+
+# port_user PORT: "name pid" of the listener, "? ?" when unknown, empty when free.
+port_user() {
+	_pu=$($SUDO ss -ltnpH "( sport = :$1 )" 2>/dev/null | head -n 1)
+	[ -z "$_pu" ] && return 0
+	_pu_n=$(printf '%s' "$_pu" | sed -n 's/.*users:(("\([^"]*\)",pid=\([0-9]*\).*/\1 \2/p')
+	printf '%s' "${_pu_n:-? ?}"
+}
+
+check_ports() {
+	CUR=ports
+	if ! have ss; then
+		warn ports "Cannot check ports (ss from iproute2 is missing): $(pkg_cmd ss)"
+		return
+	fi
+	_pt=$(port_user "$PORT")
+	if [ -n "$_pt" ]; then
+		_pt_name=${_pt% *} _pt_pid=${_pt#* }
+		# Our own running server holds it on a rerun or upgrade: fine.
+		if [ "$_pt_name" = kild ] && has_systemd && systemctl is-active --quiet "$NAME" 2>/dev/null; then
+			ok ports "$PORT is served by the running $NAME"
+		else
+			_pt_free=$PORT
+			_pt_i=0
+			while [ $_pt_i -lt 50 ]; do
+				_pt_free=$((_pt_free + 1)) _pt_i=$((_pt_i + 1))
+				[ -z "$(port_user $_pt_free)" ] && break
+			done
+			_pt_who="another program"
+			[ "$_pt_name" != '?' ] && _pt_who="$_pt_name (pid $_pt_pid)"
+			if [ "$PORT_FROM_USER" = 0 ] && can_prompt && confirm ports "Port $PORT is used by $_pt_who. Use $_pt_free instead?" n; then
+				PORT=$_pt_free
+				ok ports "Using port $PORT"
+			else
+				fail ports port-in-use "Port $PORT is already used by $_pt_who" \
+					"Kild's dashboard and API listen on one TCP port, and two programs cannot share it." \
+					"Pick a free port (the next free one is $_pt_free), or stop the other program:" "sh install.sh --port $_pt_free$(same_flags)"
+			fi
+		fi
+	else
+		ok ports "$PORT is free"
+	fi
+	for _pp in $WARN_PORTS; do
+		_pw=$(port_user "$_pp")
+		[ -z "$_pw" ] && continue
+		_pw_name=${_pw% *} _pw_pid=${_pw#* }
+		[ "$_pw_name" = kild ] && continue
+		_pw_unit=''
+		[ "$_pw_pid" != '?' ] && _pw_unit=$(ps -o unit= -p "$_pw_pid" 2>/dev/null | sed 's/ //g; s/\.service$//')
+		case $_pw_unit in '' | *.scope | -*) _pw_unit=$_pw_name ;; esac
+		warn ports "Port $_pp is used by $_pw_name${_pw_pid:+ (pid $_pw_pid)}: Kild's router cannot serve HTTPS until it is free"
+		detail "Kild works without it (dashboard on :$PORT). To let Kild route your apps, stop the other web server:"
+		cmdl "sudo systemctl disable --now $_pw_unit"
+	done
+}
+
+check_net() {
+	CUR=net
+	case $BASE_URL in file://*) return 0 ;; esac
+	_np_out=''
+	if [ "$DL" = curl ]; then
+		_np_out=$(curl -sS -o /dev/null -I --connect-timeout "$NET_TIMEOUT" --max-time $((NET_TIMEOUT * 2)) -w '%{http_code} %{time_total}' "$BASE_URL/" 2>"$STAGE/dl.err")
+		_np_rc=$?
+		_np_code=${_np_out% *}
+		if [ "$_np_code" = 000 ] || [ -z "$_np_code" ]; then
+			printf '' >"$STAGE/dl.code"
+			net_fail net "Cannot reach the release server" "$BASE_URL" "$_np_rc"
+		fi
+		_np_ms=$(printf '%s' "${_np_out#* }" | awk '{printf "%d", $1*1000}')
+		ok net "$(printf '%s' "$BASE_URL" | sed 's#^[a-z]*://##; s#/.*##') reachable ($_np_ms ms)$(proxy_note)"
+	else
+		wget -q --spider -T "$NET_TIMEOUT" -t 1 "$BASE_URL/" 2>"$STAGE/dl.err"
+		_np_rc=$?
+		# 8 = the server answered with an error status: it is reachable.
+		if [ "$_np_rc" != 0 ] && [ "$_np_rc" != 8 ]; then
+			net_fail net "Cannot reach the release server" "$BASE_URL" "$_np_rc"
+		fi
+		ok net "$(printf '%s' "$BASE_URL" | sed 's#^[a-z]*://##; s#/.*##') reachable$(proxy_note)"
+	fi
+}
+
+# ---------------------------------------------------------- fetch/verify -----
+resolve_version() {
+	CUR=fetch
+	[ "$VERSION" != latest ] && return 0
+	if [ "$BASE_URL" = "$DEFAULT_BASE_URL" ] && [ "$CHANNEL" = stable ]; then
+		# The /releases/latest page redirects to /releases/tag/v<version>: no API, no rate limit.
+		_rv_url=https://github.com/$REPO/releases/latest
+		: >"$STAGE/dl.code"
+		if [ "$DL" = curl ]; then
+			_rv_loc=$(curl -fsSIL -o /dev/null --connect-timeout "$NET_TIMEOUT" -w '%{url_effective}' "$_rv_url" 2>"$STAGE/dl.err") ||
+				net_fail fetch "Cannot find the latest kild release" "$_rv_url" $?
+		else
+			_rv_loc=$(wget -S --spider -T "$NET_TIMEOUT" -t 2 "$_rv_url" 2>&1 | sed -n 's/^ *[Ll]ocation: *//p' | tail -n 1)
+			[ -n "$_rv_loc" ] || { wget -q --spider -T "$NET_TIMEOUT" "$_rv_url" 2>"$STAGE/dl.err"; net_fail fetch "Cannot find the latest kild release" "$_rv_url" 4; }
+		fi
+		case $_rv_loc in */tag/*) VERSION=${_rv_loc##*/tag/} ;; *) VERSION='' ;; esac
+	elif [ "$BASE_URL" = "$DEFAULT_BASE_URL" ]; then
+		_rv_url="$API_URL?per_page=30"
+		if ! download "$_rv_url" "$STAGE/latest.json"; then
+			_rv_rc=$?
+			case "$(cat "$STAGE/dl.code" 2>/dev/null)" in
+			403 | 429)
+				fail fetch github-rate-limited "GitHub refused to say which version is latest (rate limit)" \
+					"Anonymous GitHub API calls are limited to 60 per hour per IP address, and this address used them up (shared NAT, CI)." \
+					"Name the version (see https://github.com/$REPO/releases), or use a token:" "sh install.sh --version <version>" "GITHUB_TOKEN=<token> sh install.sh"
+				;;
+			esac
+			net_fail fetch "Cannot find the latest kild release" "$_rv_url" "$_rv_rc"
+		fi
+		_rv_pat='-nightly'
+		[ "$CHANNEL" = beta ] && _rv_pat='-beta\|-rc'
+		VERSION=$(sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' "$STAGE/latest.json" | grep -e "$_rv_pat" | head -n 1)
+	else
+		download "$BASE_URL/$CHANNEL.txt" "$STAGE/latest.txt" || net_fail fetch "Cannot find the latest kild release" "$BASE_URL/$CHANNEL.txt" $?
+		VERSION=$(head -n 1 "$STAGE/latest.txt" | tr -d ' \r')
+	fi
+	VERSION=${VERSION#v}
+	if [ -z "$VERSION" ]; then
+		fail fetch no-release "No $CHANNEL release of kild was found" "The release list had no tag for the $CHANNEL channel." \
+			"Pick a version from https://github.com/$REPO/releases:" "sh install.sh --version <version>"
+	fi
+}
+
+# verify_sums FILE NAME SUMS: check FILE (published as NAME) against SUMS.
+verify_sums() {
+	_vs_want=$(awk -v f="$2" '$2==f || $2=="*"f {print $1; exit}' "$3")
+	if [ -z "$_vs_want" ]; then
+		fail verify checksum-missing "$(basename "$3") has no line for $2" \
+			"The checksum list does not belong to this file (wrong version or a renamed file)." \
+			"Use the SHA256SUMS published with the same release, or pass the hash:" "sh install.sh --binary $BINARY --sha256 <sha256>"
+	fi
+	verify_hash "$1" "$_vs_want" "$2"
+}
+
+# verify_hash FILE WANT NAME
+verify_hash() {
+	_vh_got=$(sha256_of "$1")
+	if [ "$_vh_got" != "$2" ]; then
+		[ -z "$BINARY" ] && rm -f "$1"
+		fail verify checksum-mismatch "Checksum mismatch for $3: the file is not what was published" \
+			"Expected sha256 $2, got $_vh_got. A truncated or corrupted download, a proxy rewriting traffic, or tampering. The download was deleted." \
+			"Rerun the installer. If it fails again, verify by hand and report it:" \
+			"curl -fsSLO $BASE_URL/v$VERSION/$3 && curl -fsSLO $BASE_URL/v$VERSION/SHA256SUMS && sha256sum --ignore-missing -c SHA256SUMS"
+	fi
+	VERIFIED=$_vh_got
+}
+
+# verify_sig DIR: cosign keyless check of DIR/SHA256SUMS.
+verify_sig() {
+	CUR=sign
+	_vg=$1
+	if [ -f "$_vg/SHA256SUMS.sigstore.json" ]; then
+		set -- --bundle "$_vg/SHA256SUMS.sigstore.json"
+	elif [ -f "$_vg/SHA256SUMS.sig" ] && [ -f "$_vg/SHA256SUMS.pem" ]; then
+		set -- --certificate "$_vg/SHA256SUMS.pem" --signature "$_vg/SHA256SUMS.sig"
+	else
+		set --
+	fi
+	if [ $# = 0 ]; then
+		if [ "$REQUIRE_SIG" = 1 ]; then
+			fail sign signature-missing "No signature published next to SHA256SUMS" "--require-signature needs SHA256SUMS.sigstore.json (or .sig + .pem) from the release." \
+				"Use an official release, or drop the requirement:" "sh install.sh --version <signed version>"
+		fi
+		warn sign "Not signed: no SHA256SUMS.sigstore.json next to the checksums (checksum still verified)"
+		return 0
+	fi
+	if ! have cosign; then
+		if [ "$REQUIRE_SIG" = 1 ]; then
+			fail sign cosign-missing "cosign is not installed, so the signature cannot be checked" "--require-signature (or KILD_REQUIRE_SIGNATURE=1) asks for a verified cosign signature." \
+				"Install cosign, then rerun:" "https://docs.sigstore.dev/cosign/system_config/installation/"
+		fi
+		warn sign "Signature not checked: cosign is not installed (checksum verified; add --require-signature to insist)"
+		return 0
+	fi
+	if cosign verify-blob "$@" \
+		--certificate-identity-regexp "$COSIGN_IDENTITY" --certificate-oidc-issuer "$COSIGN_ISSUER" \
+		"$_vg/SHA256SUMS" >"$STAGE/cosign.log" 2>&1; then
+		ok sign "Signature verified (cosign, GitHub Actions release workflow)"
+	else
+		fail sign signature-invalid "The cosign signature of SHA256SUMS does not verify" \
+			"$(tail -n 1 "$STAGE/cosign.log") The checksums were not signed by Kild's release workflow, or they were changed after signing." \
+			"Do not install this file. Download the release again from https://github.com/$REPO/releases and rerun; report it if it repeats."
+	fi
+}
+
+# fetch_release: download + verify into $STAGE/x/kild.
+fetch_release() {
+	CUR=fetch
+	_fr_dir=$BASE_URL/v$VERSION
+	_fr_tar=kild_${VERSION}_linux_$ARCH.tar.gz
+	if [ "$DRY" = 1 ]; then
+		info fetch "would download $_fr_dir/$_fr_tar and SHA256SUMS, verify, unpack"
+		return 0
+	fi
+	mkdir -p "$STAGE/rel" "$STAGE/x"
+	spin fetch "Downloading $_fr_tar" download "$_fr_dir/$_fr_tar" "$STAGE/rel/$_fr_tar" ||
+		net_fail fetch "Could not download kild $VERSION" "$_fr_dir/$_fr_tar" $?
+	download "$_fr_dir/SHA256SUMS" "$STAGE/rel/SHA256SUMS" || net_fail fetch "Could not download SHA256SUMS" "$_fr_dir/SHA256SUMS" $?
+	for _fr_s in sigstore.json sig pem; do
+		download "$_fr_dir/SHA256SUMS.$_fr_s" "$STAGE/rel/SHA256SUMS.$_fr_s" || rm -f "$STAGE/rel/SHA256SUMS.$_fr_s"
+	done
+	_fr_size=$(wc -c <"$STAGE/rel/$_fr_tar" | awk '{printf "%.1f MB", $1/1048576}')
+	ok fetch "$_fr_tar ($_fr_size)"
+	CUR=verify
+	verify_sums "$STAGE/rel/$_fr_tar" "$_fr_tar" "$STAGE/rel/SHA256SUMS"
+	ok verify "sha256 $(printf '%s' "$VERIFIED" | cut -c1-16)... matches SHA256SUMS"
+	verify_sig "$STAGE/rel"
+	unpack "$STAGE/rel/$_fr_tar"
+}
+
+unpack() {
+	if ! tar -xzf "$1" -C "$STAGE/x" 2>"$STAGE/tar.err"; then
+		fail fetch unpack-failed "Could not unpack $(basename "$1")" "$(head -n 1 "$STAGE/tar.err") The archive is damaged or not a .tar.gz." \
+			"Download it again; if you passed --binary, check that the file is the release archive."
+	fi
+	NEW_FILE=$STAGE/x/kild
+	[ -f "$NEW_FILE" ] || NEW_FILE=$(find "$STAGE/x" -type f -name kild | head -n 1)
+	if [ -z "$NEW_FILE" ] || [ ! -f "$NEW_FILE" ]; then
+		fail fetch unpack-failed "$(basename "$1") has no kild binary inside" "The archive layout is not the release layout (kild at the root of the archive)." \
+			"Use the kild_<version>_linux_<arch>.tar.gz file from the release."
+	fi
+}
+
+# use_local_binary: --binary PATH (a kild binary or a release tarball).
+use_local_binary() {
+	CUR=fetch
+	if [ ! -f "$BINARY" ]; then
+		fail fetch binary-missing "No file at $BINARY" "--binary must point to a kild binary or a kild_<version>_linux_<arch>.tar.gz." \
+			"Check the path (it is resolved from the current directory):" "ls -l $BINARY"
+	fi
+	CUR=verify
+	_lb_sums=$(dirname "$BINARY")/SHA256SUMS
+	if [ -n "$SHA256" ]; then
+		verify_hash "$BINARY" "$SHA256" "$(basename "$BINARY")"
+		ok verify "sha256 matches --sha256"
+	elif [ -f "$_lb_sums" ]; then
+		verify_sums "$BINARY" "$(basename "$BINARY")" "$_lb_sums"
+		ok verify "sha256 matches $(basename "$_lb_sums") next to it"
+		verify_sig "$(dirname "$BINARY")"
+	else
+		[ "$REQUIRE_SIG" = 1 ] && fail verify signature-missing "Cannot verify $BINARY" "--require-signature needs a SHA256SUMS (+ .sig/.pem) next to the file." \
+			"Put the release's SHA256SUMS and SHA256SUMS.sigstore.json next to it, or pass --sha256."
+		warn verify "Not verified: no SHA256SUMS next to $(basename "$BINARY") and no --sha256 (you vouch for this file)"
+	fi
+	case $BINARY in
+	*.tar.gz | *.tgz) mkdir -p "$STAGE/x" && unpack "$BINARY" ;;
+	*) NEW_FILE=$BINARY ;;
+	esac
+	ok fetch "Using local file $BINARY"
+}
+
+# check_runs FILE: the binary starts on this machine and reports its version.
+check_runs() {
+	_cr_out=$("$1" version 2>&1)
+	_cr_rc=$?
+	if [ $_cr_rc != 0 ]; then
+		case $_cr_out in
+		*"Exec format"* | *"exec format"* | *"cannot execute binary"* | *"Syntax error"*)
+			_cr_why="It is built for another CPU or OS (this host is linux/$ARCH): $(printf '%s' "$_cr_out" | head -n 1)"
+			;;
+		*"ermission denied"*) _cr_why="It cannot be executed here, likely because $(dirname "$1") is mounted noexec: $_cr_out" ;;
+		*) _cr_why="'kild version' exited with $_cr_rc: $(printf '%s' "$_cr_out" | head -n 2 | tr '\n' ' ')" ;;
+		esac
+		fail binary binary-broken "The new kild binary does not run" "$_cr_why" \
+			"Use the build for linux/$ARCH (kild_<version>_linux_$ARCH.tar.gz). With noexec /tmp, set TMPDIR to a dir that allows exec:" "TMPDIR=/var/tmp sh install.sh"
+	fi
+}
+
+# ---------------------------------------------------------------- health -----
+http_get() {
+	if [ "$DL" = curl ]; then curl -fsS --max-time 2 -o "$2" "$1" 2>/dev/null; else wget -q -T 2 -t 1 -O "$2" "$1" 2>/dev/null; fi
+}
+# wait_health: 0 healthy, 1 timeout, 2 the unit failed/keeps restarting.
+wait_health() {
+	_wh_end=$(($(date +%s) + HEALTH_TIMEOUT))
+	while :; do
+		if http_get "http://127.0.0.1:$PORT/v1/health" "$STAGE/health.json" && grep -q '"status": *"ok"' "$STAGE/health.json"; then
+			return 0
+		fi
+		if [ "$NO_SYSTEMD" = 0 ]; then
+			[ "$(systemctl is-active "$NAME" 2>/dev/null)" = failed ] && return 2
+			_wh_n=$(systemctl show -p NRestarts --value "$NAME" 2>/dev/null)
+			[ "${_wh_n:-0}" -ge 2 ] 2>/dev/null && return 2
+		fi
+		[ "$(date +%s)" -ge "$_wh_end" ] && return 1
+		sleep 1
+	done
+}
+health_version() { sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' "$STAGE/health.json" | sed 's/+.*//'; }
+
+show_journal() {
+	detail "Last log lines of $NAME:"
+	$SUDO journalctl -u "$NAME" -n 12 --no-pager -o cat 2>/dev/null | while IFS= read -r _sj; do
+		printf '           %s%s%s\n' "$DIM" "$(printf '%s' "$_sj" | cut -c1-$((W - 12)))" "$RST"
+	done
+}
+
+# ----------------------------------------------------------------- subids ---
+# Rootless BuildKit maps a build's users into the service user's subordinate
+# ID range (/etc/subuid, /etc/subgid; read by newuidmap/newgidmap).
+
+# subid_has FILE USER: USER (by name or uid) already has a range in FILE.
+subid_has() {
+	_sh_uid=$(id -u "$2" 2>/dev/null)
+	awk -F: -v u="$2" -v id="${_sh_uid:--1}" '$1 == u || $1 == id { f = 1 } END { exit !f }' "$1" 2>/dev/null
+}
+# subid_next: the first ID >= 100000 past every range in both files, so the
+# new range overlaps none of them.
+subid_next() {
+	cat /etc/subuid /etc/subgid 2>/dev/null | awk -F: 'BEGIN { m = 100000 }
+		NF >= 3 && $2 ~ /^[0-9]+$/ && $3 ~ /^[0-9]+$/ { e = $2 + $3; if (e > m) m = e }
+		END { printf "%.0f\n", m }'
+}
+usermod_subids() { usermod --help 2>&1 | grep -q -- --add-subuids; }
+# subid_edit add|del FILE LINE: for usermod without --add/--del-subuids (old
+# shadow-utils, busybox). In place, so the file keeps its owner and mode.
+# shortcut: serialised by our own flock only, not shadow's /etc/subuid.lock;
+# fine for an installer run, upgrade if something else edits these files concurrently.
+subid_edit() {
+	if [ "$DRY" = 1 ]; then
+		printf '%s%6s%s %s%s would %s%s "%s" in %s\n' "$DIM" "$CUR" "$RST" "$DIM" "$G_INFO" "$1" "$RST" "$3" "$2"
+		return 0
+	fi
+	# shellcheck disable=SC2016 # the script is for sh -c, its $1..$3 are its own
+	_ed='if [ "$1" = add ]; then printf "%s\n" "$3" >>"$2"; else { grep -vxF -- "$3" "$2" || [ $? = 1 ]; } >"$2.kild-tmp" && cat "$2.kild-tmp" >"$2" && rm -f "$2.kild-tmp"; fi'
+	_ed_lock=/run/lock
+	[ -d "$_ed_lock" ] || _ed_lock=/tmp
+	if have flock; then
+		$SUDO flock "$_ed_lock/kild-subid.lock" sh -c "$_ed" sh "$@"
+	else
+		$SUDO sh -c "$_ed" sh "$@"
+	fi
+}
+
+# subid_ensure: give the service user a range in each file that lacks one.
+subid_ensure() {
+	CUR=subid
+	_se_u=0 _se_g=0
+	subid_has /etc/subuid "$SVC_USER" || _se_u=1
+	subid_has /etc/subgid "$SVC_USER" || _se_g=1
+	if [ "$_se_u$_se_g" = 00 ]; then
+		ok subid "$SVC_USER has subordinate UID/GID ranges (rootless builds)"
+		return 0
+	fi
+	_se_s=$(subid_next)
+	_se_r=$_se_s-$(awk -v s="$_se_s" -v c="$SUBID_COUNT" 'BEGIN { printf "%.0f", s + c - 1 }')
+	: >"$STAGE/subid.err"
+	if usermod_subids; then
+		set --
+		[ "$_se_u" = 1 ] && set -- "$@" --add-subuids "$_se_r"
+		[ "$_se_g" = 1 ] && set -- "$@" --add-subgids "$_se_r"
+		run usermod "$@" "$SVC_USER" 2>"$STAGE/subid.err"
+		_se_rc=$?
+	else
+		_se_rc=0
+		[ "$_se_u" = 1 ] && { subid_edit add /etc/subuid "$SVC_USER:$_se_s:$SUBID_COUNT" 2>>"$STAGE/subid.err" || _se_rc=1; }
+		[ "$_se_g" = 1 ] && { subid_edit add /etc/subgid "$SVC_USER:$_se_s:$SUBID_COUNT" 2>>"$STAGE/subid.err" || _se_rc=1; }
+	fi
+	if [ "$_se_rc" != 0 ]; then
+		print_error subid subid-failed "Could not give $SVC_USER a subordinate UID/GID range" \
+			"$(head -c 300 "$STAGE/subid.err" | tr '\n' ' ')Rootless BuildKit maps each build's users into this range; without it every build fails (the dashboard and deploys of ready images still work)." \
+			"Add it by hand (any free $SUBID_COUNT-wide range), then restart $NAME:" "sudo usermod --add-subuids $_se_r --add-subgids $_se_r $SVC_USER"
+		return 0
+	fi
+	[ "$_se_u" = 1 ] && SUBUID_RANGE=$_se_r
+	[ "$_se_g" = 1 ] && SUBGID_RANGE=$_se_r
+	ok subid "Gave $SVC_USER subordinate IDs $_se_r ($SUBID_COUNT, for rootless builds)"
+}
+
+# subid_remove: undo only the ranges this installer recorded in .install-state.
+subid_remove() {
+	for _sr in "uid:${SUBUID_RANGE:-}" "gid:${SUBGID_RANGE:-}"; do
+		_sr_k=${_sr%%:*} _sr_r=${_sr#*:}
+		[ -z "$_sr_r" ] && continue
+		_sr_s=${_sr_r%-*}
+		_sr_line="$SVC_USER:$_sr_s:$((${_sr_r#*-} - _sr_s + 1))"
+		grep -qxF -- "$_sr_line" "/etc/sub$_sr_k" 2>/dev/null || continue
+		if usermod_subids; then
+			run usermod "--del-sub${_sr_k}s" "$_sr_r" "$SVC_USER"
+		else
+			subid_edit del "/etc/sub$_sr_k" "$_sr_line"
+		fi
+		ok remove "Removed the sub${_sr_k} range $_sr_r of $SVC_USER (added by the installer)"
+	done
+	SUBUID_RANGE='' SUBGID_RANGE=''
+}
+
+# ---------------------------------------------------------- docker forward ---
+has_docker() { have docker || [ -S /var/run/docker.sock ] || systemctl cat docker.service >/dev/null 2>&1; }
+forward_drops() { $SUDO "$IPT" -S FORWARD 2>/dev/null | grep -q -- '^-P FORWARD DROP'; }
+
+# docker_forward: on a Docker host with FORWARD DROP, install $FWD (asks first).
+docker_forward() {
+	CUR=docker
+	_df_unit=$UNIT_DIR/$FWD.service
+	_df_want=0
+	_df_have=0
+	$SUDO test -f "$_df_unit" && _df_have=1
+	if [ "$_df_have" = 1 ] && [ "$DOCKER_FWD" != 0 ]; then
+		_df_want=1
+	elif has_docker && have "$IPT" && forward_drops; then
+		case $DOCKER_FWD in
+		1) _df_want=1 ;;
+		0) [ "$_df_have" = 0 ] && info docker "Docker's FORWARD policy is DROP; not adding the Kild rules (--no-docker-forward): container egress will be dropped" ;;
+		*)
+			if [ "$YES" = 1 ]; then
+				_df_want=1
+			elif can_prompt; then
+				info docker "Docker sets the firewall's FORWARD policy to DROP, which also drops your Kild containers' internet traffic."
+				confirm docker "Add two rules to $FWD_CHAIN so Kild's bridges get through?" y && _df_want=1
+			else
+				warn docker "Docker's FORWARD policy is DROP: Kild containers will have no internet until Kild's bridges are allowed through"
+				detail "Rerun with the fix (two $FWD_CHAIN rules, kept by $FWD.service), or keep it off with --no-docker-forward:"
+				cmdl "sh install.sh --docker-forward$(same_flags)"
+			fi
+			;;
+		esac
+	fi
+	if [ "$_df_want" = 0 ]; then
+		if [ "$_df_have" = 1 ]; then
+			run systemctl disable --now --quiet "$FWD"
+			run rm -f "$_df_unit"
+			run systemctl daemon-reload
+			ok docker "Removed $FWD.service and its $FWD_CHAIN rules (--no-docker-forward)"
+		fi
+		return 0
+	fi
+	render_fwd_unit >"$STAGE/fwd.unit"
+	_df_changed=0
+	if ! $SUDO cmp -s "$STAGE/fwd.unit" "$_df_unit" 2>/dev/null; then
+		put "$_df_unit" 0644 <"$STAGE/fwd.unit"
+		run systemctl daemon-reload
+		_df_changed=1
+	fi
+	systemctl is-enabled --quiet "$FWD" 2>/dev/null || run systemctl enable --quiet "$FWD"
+	if [ "$_df_changed" = 1 ] && [ "$_df_have" = 1 ]; then
+		# Old rules out (ExecStop of the previous unit), new ones in.
+		run systemctl restart "$FWD"
+	else
+		run systemctl start "$FWD"
+	fi
+	_df_rc=$?
+	if [ "$_df_rc" != 0 ]; then
+		warn docker "$FWD.service could not apply the $FWD_CHAIN rules (is Docker running?): container egress may be dropped"
+		cmdl "journalctl -u $FWD -n 20 --no-pager"
+		return 0
+	fi
+	ok docker "Kild's bridges ($FWD_MATCH) pass Docker's FORWARD DROP ($FWD.service)"
+}
+
+# ----------------------------------------------------------------- install ---
+install_flow() {
+	OLD_VER='' OLD_SHA='' NEW_VER='' NEW_SHA='' NEW_FILE='' USER_CREATED=0
+	SUBUID_RANGE=$(state_get subuid_range)
+	SUBGID_RANGE=$(state_get subgid_range)
+	if [ -x "$BIN" ]; then
+		OLD_VER=$(version_of "$BIN")
+		OLD_SHA=$(sha256_of "$BIN")
+	fi
+	_st_step=$(state_get step)
+	_st_sha=$(state_get binary_sha256)
+	USER_CREATED=$(state_get user_created)
+	USER_CREATED=${USER_CREATED:-0}
+	CUR=state
+	case $_st_step in
+	'' | done) ;;
+	uninstalled) info state "Reusing the data kept by an earlier --uninstall in $DATA_DIR" ;;
+	*) warn state "A previous run stopped during '$_st_step' ($(state_get updated), version $(state_get version)): finishing it now" ;;
+	esac
+
+	# Same version, binary intact, nothing forced: skip the download entirely.
+	_skip_fetch=0
+	if [ -z "$BINARY" ] && [ "$FORCE" = 0 ] && [ -n "$OLD_VER" ] && [ "$VERSION" = "$OLD_VER" ] && [ "$_st_sha" = "$OLD_SHA" ]; then
+		_skip_fetch=1
+	fi
+	if [ -n "$_st_sha" ] && [ -n "$OLD_SHA" ] && [ "$_st_sha" != "$OLD_SHA" ]; then
+		warn state "$BIN changed since it was installed (sha256 differs): reinstalling it"
+	fi
+
+	if [ "$_skip_fetch" = 1 ]; then
+		NEW_VER=$OLD_VER NEW_SHA=$OLD_SHA
+		ok fetch "kild $OLD_VER is installed and its binary matches the recorded sha256: no download"
+	elif [ -n "$BINARY" ]; then
+		use_local_binary
+	else
+		check_net
+		resolve_version
+		if [ "$FORCE" = 0 ] && [ "$VERSION" = "$OLD_VER" ] && [ "$_st_sha" = "$OLD_SHA" ] && [ -n "$OLD_SHA" ]; then
+			_skip_fetch=1
+			NEW_VER=$OLD_VER NEW_SHA=$OLD_SHA
+			ok fetch "kild $OLD_VER (latest $CHANNEL) is installed and its binary matches: no download"
+		else
+			fetch_release
+		fi
+	fi
+	if [ "$_skip_fetch" = 0 ] && [ "$DRY" = 0 ]; then
+		CUR=binary
+		check_runs "$NEW_FILE"
+		NEW_VER=$(version_of "$NEW_FILE")
+		NEW_SHA=$(sha256_of "$NEW_FILE")
+		if [ -z "$BINARY" ] && [ "$NEW_VER" != "$VERSION" ]; then
+			warn binary "The release says $VERSION but the binary reports $NEW_VER"
+		fi
+	fi
+	[ "$DRY" = 1 ] && [ -z "$NEW_VER" ] && NEW_VER=$VERSION
+
+	_changed_bin=0
+	[ "$NEW_SHA" != "$OLD_SHA" ] || [ "$FORCE" = 1 ] && [ "$_skip_fetch" = 0 ] && _changed_bin=1
+	[ "$DRY" = 1 ] && [ "$_skip_fetch" = 0 ] && _changed_bin=1
+	_upgrade=0
+	[ "$_changed_bin" = 1 ] && [ -n "$OLD_VER" ] && _upgrade=1
+
+	# Plan, and one confirmation when someone is at the terminal.
+	rail
+	CUR=plan
+	if [ "$_upgrade" = 1 ] && [ "$OLD_VER" != "$NEW_VER" ]; then
+		info plan "Upgrade kild $OLD_VER -> $NEW_VER (database snapshot first, automatic rollback)"
+		if have sort && [ "$(printf '%s\n%s\n' "$OLD_VER" "$NEW_VER" | sort -V 2>/dev/null | head -n 1)" = "$NEW_VER" ]; then
+			warn plan "This is a downgrade: an older kild may not read a newer database (a snapshot is taken first)"
+		fi
+	elif [ "$_changed_bin" = 1 ] && [ -n "$OLD_VER" ]; then
+		info plan "Reinstall kild $NEW_VER"
+	elif [ "$_changed_bin" = 1 ]; then
+		info plan "Install kild $NEW_VER to $BIN"
+	else
+		info plan "kild $NEW_VER is installed: check the files, units and service, fix what is off"
+	fi
+	if [ "$NO_SYSTEMD" = 0 ]; then
+		info plan "data $DATA_DIR $DOT port $PORT $DOT user $SVC_USER $DOT unit $NAME"
+	else
+		info plan "data $DATA_DIR $DOT no systemd units"
+	fi
+	if [ "$DRY" = 0 ] && can_prompt; then
+		confirm plan "Continue?" y || { info plan "Cancelled; nothing was changed"; exit 0; }
+	fi
+	rail
+
+	# user -------------------------------------------------------------------
+	step user
+	if [ "$NO_SYSTEMD" = 0 ]; then
+		if id "$SVC_USER" >/dev/null 2>&1; then
+			ok user "$SVC_USER exists"
+		else
+			_nl=/usr/sbin/nologin
+			[ -x "$_nl" ] || _nl=/sbin/nologin
+			[ -x "$_nl" ] || _nl=/bin/false
+			if ! run useradd --system --user-group --home-dir "$DATA_DIR" --no-create-home --shell "$_nl" "$SVC_USER" 2>"$STAGE/useradd.err"; then
+				fail user useradd-failed "Could not create the service user $SVC_USER" "$(cat "$STAGE/useradd.err")" \
+					"Create it yourself, or pass an existing user:" "sudo useradd --system --user-group --no-create-home --shell $_nl $SVC_USER" "sh install.sh --user <existing user>"
+			fi
+			USER_CREATED=1
+			ok user "Created system user $SVC_USER (no login, no home)"
+		fi
+		subid_ensure
+	fi
+
+	# files ------------------------------------------------------------------
+	step dirs
+	CUR=files
+	_owner=root:root
+	[ "$NO_SYSTEMD" = 0 ] && _owner=$SVC_USER:$SVC_USER
+	_mk=''
+	for _dd in "$BIN_DIR" "$DATA_DIR"; do $SUDO test -d "$_dd" || _mk="$_mk $_dd"; done
+	# shellcheck disable=SC2086 # list of directories
+	[ -n "$_mk" ] && run mkdir -p $_mk
+	_cur_owner=$($SUDO stat -c %U:%G "$DATA_DIR" 2>/dev/null)
+	if [ "$_cur_owner" != "$_owner" ]; then
+		if [ -n "$_cur_owner" ] && [ -n "$($SUDO find "$DATA_DIR" -mindepth 1 -maxdepth 1 2>/dev/null | head -n 1)" ]; then
+			run chown -R "$_owner" "$DATA_DIR"
+		else
+			run chown "$_owner" "$DATA_DIR"
+		fi
+	fi
+	run chmod 0750 "$DATA_DIR"
+	ok files "$DATA_DIR ($_owner, 0750)"
+	state_write dirs
+
+	# snapshot + stop (upgrade) ---------------------------------------------
+	_was_active=0
+	if [ "$NO_SYSTEMD" = 0 ] && systemctl is-active --quiet "$NAME" 2>/dev/null; then _was_active=1; fi
+	SNAP=''
+	if [ "$_upgrade" = 1 ]; then
+		step snapshot
+		CUR=backup
+		if [ "$_was_active" = 1 ]; then
+			run systemctl stop "$NAME"
+			ok backup "Stopped $NAME so the database copy is consistent"
+		fi
+		if $SUDO test -f "$DATA_DIR/kild.db"; then
+			SNAP=$DATA_DIR/backups/kild-${OLD_VER:-unknown}-$(date -u +%Y%m%dT%H%M%SZ).db
+			run mkdir -p "$DATA_DIR/backups"
+			run chmod 0700 "$DATA_DIR/backups"
+			run cp -p "$DATA_DIR/kild.db" "$SNAP"
+			for _w in wal shm; do
+				if $SUDO test -f "$DATA_DIR/kild.db-$_w"; then run cp -p "$DATA_DIR/kild.db-$_w" "$SNAP-$_w"; fi
+			done
+			ok backup "Database snapshot: $SNAP"
+		else
+			info backup "No database yet: nothing to snapshot"
+		fi
+	fi
+
+	# binary -----------------------------------------------------------------
+	step binary
+	if [ "$_changed_bin" = 1 ]; then
+		if [ "$DRY" = 1 ]; then
+			run install -m 0755 "kild-$NEW_VER" "$BIN"
+		else
+			if ! { run cp "$NEW_FILE" "$BIN_DIR/.kild.new" && run chmod 0755 "$BIN_DIR/.kild.new" && run chown 0:0 "$BIN_DIR/.kild.new"; }; then
+				fail binary install-failed "Could not write the new binary to $BIN_DIR" "Copying it failed: a read-only filesystem or a full disk." \
+					"Check free space and that the directory is writable, then rerun:" "df -h $BIN_DIR && sudo touch $BIN_DIR/.kild-test && sudo rm $BIN_DIR/.kild-test"
+			fi
+			check_runs "$BIN_DIR/.kild.new"
+			if [ -n "$OLD_VER" ]; then
+				run cp -p "$BIN" "$BIN_DIR/.kild.previous.new" && run mv -f "$BIN_DIR/.kild.previous.new" "$BIN_DIR/kild.previous"
+			fi
+			run mv -f "$BIN_DIR/.kild.new" "$BIN"
+		fi
+		if [ -n "$OLD_VER" ]; then
+			ok binary "$BIN is kild $NEW_VER (previous kept as kild.previous)"
+		else
+			ok binary "$BIN is kild $NEW_VER"
+		fi
+	else
+		ok binary "$BIN is kild $NEW_VER (unchanged)"
+	fi
+
+	if [ "$NO_SYSTEMD" = 1 ]; then
+		NEW_SHA=${NEW_SHA:-$OLD_SHA}
+		step 'done'
+		rail
+		_ns_run="$BIN server --data $DATA_DIR --listen :$PORT"
+		panel "kild $NEW_VER is installed" <<EOF
+No systemd units were written (--no-systemd).
+Start the server in the foreground (as an unprivileged user):
+>$_ns_run
+It prints the one-time setup link, then answers on
+>http://localhost:$PORT
+Supervise that command with your init system to keep it running.
+Uninstall: sh install.sh --uninstall --no-systemd$(same_flags)
+EOF
+		return 0
+	fi
+
+	# units ------------------------------------------------------------------
+	step units
+	_agent=0
+	if [ "$NO_AGENT" = 0 ]; then
+		if [ "$DRY" = 1 ] || "$BIN" agent --help 2>/dev/null | grep -q 'kild agent'; then _agent=1; fi
+	fi
+	_units_changed=0
+	render_server_unit >"$STAGE/server.unit"
+	if ! $SUDO cmp -s "$STAGE/server.unit" "$UNIT_DIR/$NAME.service" 2>/dev/null; then
+		put "$UNIT_DIR/$NAME.service" 0644 <"$STAGE/server.unit"
+		_units_changed=1
+	fi
+	if [ "$_agent" = 1 ]; then
+		render_agent_unit >"$STAGE/agent.unit"
+		if ! $SUDO cmp -s "$STAGE/agent.unit" "$UNIT_DIR/$AGENT.service" 2>/dev/null; then
+			put "$UNIT_DIR/$AGENT.service" 0644 <"$STAGE/agent.unit"
+			_units_changed=1
+		fi
+	fi
+	[ "$_units_changed" = 1 ] && run systemctl daemon-reload
+	_ul="$NAME.service"
+	[ "$_agent" = 1 ] && _ul="$_ul, $AGENT.service"
+	if [ "$_units_changed" = 1 ]; then ok units "Wrote $_ul in $UNIT_DIR"; else ok units "$_ul unchanged"; fi
+	if [ "$_agent" = 0 ] && [ "$NO_AGENT" = 0 ]; then
+		warn units "Agent unit skipped: this kild has no 'agent' command yet (containers need it)"
+		detail "Once a kild with the agent is installed, rerun the installer (or --force) and it adds $AGENT.service."
+	fi
+	[ -f "$MASTER_KEY_FILE" ] && info units "Master key comes from $MASTER_KEY_FILE (LoadCredential)"
+	docker_forward
+
+	# start ------------------------------------------------------------------
+	step start
+	_en=$NAME
+	[ "$_agent" = 1 ] && _en="$AGENT $NAME"
+	# shellcheck disable=SC2086 # unit list
+	systemctl is-enabled --quiet $_en 2>/dev/null || run systemctl enable --quiet $_en
+	if [ "$NO_START" = 1 ]; then
+		NEW_SHA=${NEW_SHA:-$OLD_SHA}
+		step 'done'
+		ok start "Enabled $_en; not started (--no-start)"
+		rail
+		panel "kild $NEW_VER is installed" <<EOF
+Start it when you are ready:
+>sudo systemctl start $NAME
+Then this installer (rerun) or 'sudo cat $DATA_DIR/setup-link'
+shows the one-time setup link.
+EOF
+		return 0
+	fi
+	if [ "$_agent" = 1 ]; then
+		if [ "$_changed_bin" = 1 ] || [ "$_units_changed" = 1 ]; then run systemctl restart "$AGENT"; else run systemctl start "$AGENT"; fi
+	fi
+	if [ "$_changed_bin" = 1 ] || [ "$_units_changed" = 1 ] || [ "$_was_active" = 0 ]; then
+		run systemctl reset-failed "$NAME" 2>/dev/null
+		run systemctl restart "$NAME"
+		ok start "Started $_en"
+	else
+		ok start "$NAME is running (unchanged)"
+	fi
+	if [ "$DRY" = 1 ]; then
+		info health "would wait up to ${HEALTH_TIMEOUT}s for http://127.0.0.1:$PORT/v1/health and print the setup link"
+		rail
+		ok 'done' "Dry run complete: nothing was changed"
+		return 0
+	fi
+
+	# health -----------------------------------------------------------------
+	step health
+	spin health "Waiting for http://127.0.0.1:$PORT/v1/health" wait_health
+	_hr=$?
+	if [ $_hr != 0 ]; then
+		if [ "$_upgrade" = 1 ] && $SUDO test -f "$BIN_DIR/kild.previous"; then
+			_why="kild $NEW_VER did not become healthy within ${HEALTH_TIMEOUT}s"
+			[ $_hr = 2 ] && _why="kild $NEW_VER crashed on start (the unit failed or keeps restarting)"
+			warn health "$_why: rolling back to $OLD_VER"
+			show_journal
+			run systemctl stop "$NAME"
+			run cp -p "$BIN_DIR/kild.previous" "$BIN_DIR/.kild.rollback" && run mv -f "$BIN_DIR/.kild.rollback" "$BIN"
+			run systemctl reset-failed "$NAME" 2>/dev/null
+			run systemctl start "$NAME"
+			NEW_VER=$OLD_VER NEW_SHA=$OLD_SHA
+			if spin health "Waiting for kild $OLD_VER" wait_health; then
+				state_write 'done'
+				fail health upgrade-rolled-back "Upgrade to ${VERSION} failed; kild $OLD_VER is back and healthy" \
+					"$_why. Your data is untouched${SNAP:+; the pre-upgrade database copy is $SNAP}." \
+					"Read the new version's logs above or in full, and report them; retry later with --version:" "journalctl -u $NAME -n 50 --no-pager"
+			fi
+			fail health rollback-failed "Upgrade failed and the previous version does not start either" \
+				"Both kild ${VERSION} and $OLD_VER failed the health check: the problem is likely the host or the data, not the binary." \
+				"Read the logs; to restore the pre-upgrade database, stop the service and copy the snapshot back:" \
+				"journalctl -u $NAME -n 50 --no-pager" "sudo systemctl stop $NAME && sudo cp -p ${SNAP:-<snapshot>} $DATA_DIR/kild.db && sudo systemctl start $NAME"
+		fi
+		show_journal
+		_why="The service did not answer on http://127.0.0.1:$PORT/v1/health within ${HEALTH_TIMEOUT}s."
+		[ $_hr = 2 ] && _why="The service crashed on start (the unit failed or keeps restarting)."
+		fail health health-failed "kild $NEW_VER is installed but not healthy" "$_why See the log lines above." \
+			"Read the full log, fix the cause, then rerun this installer (it resumes); a slow host can wait longer:" \
+			"journalctl -u $NAME -n 50 --no-pager" "KILD_HEALTH_TIMEOUT=180 sh install.sh$(same_flags)"
+	fi
+	_hv=$(health_version)
+	ok health "Healthy $DOT kild ${_hv:-$NEW_VER} answers on :$PORT"
+	[ -n "$_hv" ] && [ "$_hv" != "$NEW_VER" ] && warn health "It reports version $_hv, expected $NEW_VER"
+	if [ "$_agent" = 1 ]; then
+		if systemctl is-active --quiet "$AGENT"; then
+			ok health "$AGENT is running"
+		else
+			warn health "$AGENT is not running: the dashboard works, deploying containers does not"
+			detail "See why (containerd missing is the usual cause), fix it, then: sudo systemctl restart $AGENT"
+			cmdl "journalctl -u $AGENT -n 50 --no-pager"
+		fi
+	fi
+	step 'done'
+	finish_panel
+}
+
+local_ip() {
+	have ip || return 0
+	ip -4 route get 1.1.1.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src"){print $(i+1); exit}}'
+}
+
+finish_panel() {
+	_link=''
+	_i=0
+	while [ $_i -lt 10 ]; do
+		_link=$($SUDO cat "$DATA_DIR/setup-link" 2>/dev/null | head -n 1)
+		[ -n "$_link" ] && break
+		_i=$((_i + 1))
+		sleep 0.3 2>/dev/null || sleep 1
+	done
+	_kd=kild
+	case ":$PATH:" in *":$BIN_DIR:"*) ;; *) _kd=$BIN ;; esac
+	_ip=$(local_ip)
+	rail
+	{
+		if [ -n "$_link" ]; then
+			printf '%s\n' "Open this link to create the owner account (works once):" ">$_link"
+			case $_link in *//localhost:*)
+				[ -n "$_ip" ] && printf '%s\n' ">$(printf '%s' "$_link" | sed "s#//localhost:#//$_ip:#")"
+				;;
+			esac
+		else
+			printf '%s\n' "Setup is already done. Open the dashboard:" ">http://localhost:$PORT"
+			[ -n "$_ip" ] && printf '%s\n' ">http://$_ip:$PORT"
+		fi
+		printf '%s\n' ''
+		printf '%-12s%s\n' 'Check host' "$_kd doctor"
+		printf '%-12s%s\n' 'Status' "systemctl status $NAME"
+		printf '%-12s%s\n' 'Logs' "journalctl -u $NAME -f"
+		printf '%-12s%s\n' 'Uninstall' "sh install.sh --uninstall$(same_flags)"
+	} | panel "kild $NEW_VER is running"
+	printf '\n'
+}
+
+# --------------------------------------------------------------- uninstall ---
+uninstall_flow() {
+	CUR=remove
+	if [ "$PURGE" = 1 ]; then
+		# Never rm -rf something that is not plainly a Kild data dir.
+		case $DATA_DIR in
+		/ | /bin | /boot | /dev | /etc | /home | /lib* | /opt | /proc | /root | /run | /sbin | /srv | /sys | /tmp | /usr | /usr/* | /var | /var/lib | /var/lib/ | "${HOME:-/root}")
+			fail remove unsafe-purge "Refusing to delete $DATA_DIR" "It is a system directory, not a Kild data directory." \
+				"Delete the Kild files inside it by hand, or pass the real data dir:" "sh install.sh --uninstall --purge --data-dir /var/lib/kild"
+			;;
+		esac
+		if [ "$YES" = 0 ]; then
+			if ! can_prompt; then
+				fail remove confirmation-needed "Purge needs a typed confirmation, and there is no terminal" \
+					"--purge deletes $DATA_DIR (database, secrets, build cache) for good." \
+					"Rerun from a terminal, or confirm on the command line:" "sh install.sh --uninstall --purge --yes$(same_flags)"
+			fi
+			warn remove "This deletes $DATA_DIR: the database, secrets and every build. It cannot be undone."
+			ask_typed remove "Type 'delete $DATA_DIR' to confirm:" "delete $DATA_DIR" ||
+				{ info remove "Not confirmed; nothing was changed"; exit 1; }
+		fi
+	elif [ "$YES" = 0 ]; then
+		if ! can_prompt; then
+			fail remove confirmation-needed "Uninstall needs a confirmation, and there is no terminal" \
+				"It stops Kild's dashboard and API (your data stays in $DATA_DIR)." \
+				"Rerun from a terminal, or confirm on the command line:" "sh install.sh --uninstall --yes$(same_flags)"
+		fi
+		confirm remove "Stop and remove Kild? Data in $DATA_DIR stays" n || { info remove "Cancelled; nothing was changed"; exit 0; }
+	fi
+	_ucreated=$(state_get user_created)
+	_su=$(state_get user)
+	[ -n "$_su" ] && SVC_USER=$_su
+	SUBUID_RANGE=$(state_get subuid_range)
+	SUBGID_RANGE=$(state_get subgid_range)
+	_found=0
+	if has_systemd; then
+		for _u in "$NAME" "$AGENT" "$FWD"; do
+			if [ -f "$UNIT_DIR/$_u.service" ]; then
+				_found=1
+				run systemctl disable --now --quiet "$_u" 2>/dev/null
+				run rm -f "$UNIT_DIR/$_u.service"
+				ok remove "Stopped and removed $_u.service"
+				[ "$_u" = "$AGENT" ] && detail "Workloads started by the agent keep running (KillMode=process); remove them in the dashboard first if you want them gone."
+			fi
+		done
+		if [ "$_found" = 1 ]; then
+			run systemctl daemon-reload
+			run systemctl reset-failed "$NAME" "$AGENT" 2>/dev/null
+		fi
+	fi
+	if [ -e "$BIN" ] || [ -e "$BIN_DIR/kild.previous" ]; then
+		_found=1
+		run rm -f "$BIN" "$BIN_DIR/kild.previous" "$BIN_DIR/.kild.new"
+		ok remove "Removed $BIN"
+	fi
+	if [ -n "$SUBUID_RANGE$SUBGID_RANGE" ]; then
+		_found=1
+		subid_remove
+	fi
+	if [ "$_found" = 0 ] && [ "$PURGE" = 0 ]; then
+		info remove "Nothing to remove: no $NAME units in $UNIT_DIR and no $BIN$( [ -n "$(same_flags)" ] || printf ' (installed with --name/--prefix? pass the same flags)')"
+		exit 0
+	fi
+	if [ "$PURGE" = 1 ]; then
+		run rm -rf "$DATA_DIR" "$ETC_DIR" "$AGENT_DIR"
+		ok remove "Deleted $DATA_DIR, $AGENT_DIR and $ETC_DIR"
+		if [ "$_ucreated" = 1 ] && id "$SVC_USER" >/dev/null 2>&1; then
+			run userdel "$SVC_USER" && ok remove "Removed the service user $SVC_USER"
+		fi
+	else
+		NEW_VER=$(state_get version) OLD_VER='' NEW_SHA='' USER_CREATED=${_ucreated:-0}
+		state_write uninstalled
+		info remove "Kept $DATA_DIR (delete it with: sh install.sh --uninstall --purge$(same_flags))"
+	fi
+	rail
+	ok 'done' "Kild is uninstalled$([ "$DRY" = 1 ] && printf ' (dry run: nothing was changed)')"
+}
+
+# ------------------------------------------------------------------- demo ----
+demo() {
+	banner "installer $DOT demo"
+	ok host "Linux amd64 $DOT Ubuntu 24.04 LTS $DOT systemd 255 $DOT cgroup v2"
+	warn ports "Port 80 is used by nginx (pid 812): Kild's router cannot serve HTTPS until it is free"
+	detail "Kild works without it (dashboard on :7680). To let Kild route your apps, stop the other web server:"
+	cmdl "sudo systemctl disable --now nginx"
+	rail
+	print_error fetch network-unreachable "Cannot reach the release server" \
+		"The connection to github.com timed out after 5s: no internet route, or a firewall drops the traffic." \
+		"Behind a proxy, export it and rerun:" "export HTTPS_PROXY=http://proxy.example:3128"
+	rail
+	panel "kild 0.1.0 is running" <<EOF
+Open this link to create the owner account (works once):
+>http://localhost:7680/setup?token=demo-token
+
+Check host  kild doctor
+Logs        journalctl -u kild -f
+EOF
+}
+
+# ------------------------------------------------------------------- main ----
+cleanup() {
+	_rc=$?
+	stop_spinner
+	[ -n "$STAGE" ] && [ -d "$STAGE" ] && rm -rf "$STAGE"
+	if [ "$_rc" = 130 ] && [ -z "${KILD_INSTALL_FAIL_AT:-}" ]; then
+		printf '\n'
+		warn stop "Interrupted. Rerun the same command: it picks up where this run stopped."
+	fi
+}
+
+main() {
+	parse_args "$@"
+	ui_init
+	if [ "$HELP" = 1 ]; then
+		print_help
+		exit 0
+	fi
+	if truthy "${KILD_INSTALL_DEMO:-}"; then
+		demo
+		exit 0
+	fi
+	if [ -n "$PRINT_UNIT" ]; then
+		case $PRINT_UNIT in server) render_server_unit ;; agent) render_agent_unit ;; *) render_fwd_unit ;; esac
+		exit 0
+	fi
+	trap cleanup EXIT
+	trap 'exit 130' INT TERM HUP
+	STAGE=$(mktemp -d "${TMPDIR:-/tmp}/kild-install.XXXXXX") || {
+		ui_init
+		fail host no-temp "Cannot create a temporary directory in ${TMPDIR:-/tmp}" "It is full, read-only or missing." "Point TMPDIR at a writable directory:" "TMPDIR=/var/tmp sh install.sh"
+	}
+
+	_mode=install
+	[ "$UNINSTALL" = 1 ] && _mode=uninstall
+	[ "$UNINSTALL" = 1 ] && [ "$PURGE" = 1 ] && _mode="uninstall + purge"
+	[ "$DRY" = 1 ] && _mode="$_mode $DOT dry run"
+	banner "installer $DOT $_mode"
+
+	detect_os_arch
+	if [ "$UNINSTALL" = 1 ]; then
+		need_root
+		uninstall_flow
+		exit 0
+	fi
+	check_host
+	need_root
+	check_deps
+	check_resources
+	if [ "$NO_SYSTEMD" = 0 ]; then check_ports; fi
+	install_flow
+}
+
+main "$@"

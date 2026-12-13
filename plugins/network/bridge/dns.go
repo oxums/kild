@@ -1,0 +1,306 @@
+package bridge
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"io"
+	"log/slog"
+	"math/rand/v2"
+	"net"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
+)
+
+// The resolver follows the design Podman's aardvark-dns uses: one listener on
+// each network's gateway address, so the network (and with it the
+// environment) is known from the address a query arrived on, and the same name
+// answers differently per environment. `<alias>.internal` is answered from the
+// network's attachments (A and AAAA, shuffled, short TTL); every other name is
+// forwarded upstream unchanged. No search domains are set in workloads, which
+// keeps musl-based images happy (docs/06-networking.md, "DNS").
+
+// lookupFunc returns the addresses of an alias in one network, and whether
+// any attachment carries it.
+type lookupFunc func(alias string) (v4, v6 []netip.Addr, found bool)
+
+type resolver struct {
+	lookup    lookupFunc
+	upstreams func() []string
+	ttl       uint32
+	timeout   time.Duration
+	log       *slog.Logger
+
+	udp       net.PacketConn
+	tcp       net.Listener
+	wg        sync.WaitGroup
+	done      chan struct{}
+	closeOnce sync.Once
+}
+
+// startResolver listens on addr ("10.89.0.1:53") over UDP and TCP.
+func startResolver(addr string, lookup lookupFunc, upstreams func() []string, ttl uint32, timeout time.Duration, log *slog.Logger) (*resolver, error) {
+	// An instance restarted in-process after a crash finds its predecessor's
+	// resolver still bound (a crash runs no Close): take the address over.
+	running.Lock()
+	defer running.Unlock()
+	if old := running.byAddr[addr]; old != nil {
+		old.closeOnce.Do(old.shutdown) // not close(): it takes the lock we hold
+		delete(running.byAddr, addr)
+	}
+	udp, tcp, err := listenBoth(addr)
+	if err != nil {
+		return nil, err
+	}
+	r := &resolver{lookup: lookup, upstreams: upstreams, ttl: ttl, timeout: timeout, log: log, udp: udp, tcp: tcp, done: make(chan struct{})}
+	r.wg.Add(2)
+	go r.serveUDP()
+	go r.serveTCP()
+	if !strings.HasSuffix(addr, ":0") {
+		running.byAddr[addr] = r
+	}
+	return r, nil
+}
+
+// running holds this process's resolvers by listen address.
+var running = struct {
+	sync.Mutex
+	byAddr map[string]*resolver
+}{byAddr: map[string]*resolver{}}
+
+// listenBoth opens UDP and TCP on one port. With port 0 (tests) the TCP side
+// may find the port taken or reserved, so a few fresh ports are tried.
+func listenBoth(addr string) (net.PacketConn, net.Listener, error) {
+	for try := 0; ; try++ {
+		udp, err := net.ListenPacket("udp", addr)
+		if err != nil {
+			return nil, nil, err
+		}
+		tcp, err := net.Listen("tcp", udp.LocalAddr().String())
+		if err == nil {
+			return udp, tcp, nil
+		}
+		_ = udp.Close()
+		if !strings.HasSuffix(addr, ":0") || try == 20 {
+			return nil, nil, err
+		}
+	}
+}
+
+func (r *resolver) addr() string { return r.udp.LocalAddr().String() }
+
+func (r *resolver) close() {
+	r.closeOnce.Do(r.shutdown)
+	running.Lock()
+	for k, v := range running.byAddr {
+		if v == r {
+			delete(running.byAddr, k)
+		}
+	}
+	running.Unlock()
+}
+
+func (r *resolver) shutdown() {
+	close(r.done)
+	_ = r.udp.Close()
+	_ = r.tcp.Close()
+	r.wg.Wait()
+}
+
+func (r *resolver) serveUDP() {
+	defer r.wg.Done()
+	buf := make([]byte, 65535)
+	for {
+		n, from, err := r.udp.ReadFrom(buf)
+		if err != nil {
+			select {
+			case <-r.done:
+				return
+			default:
+			}
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			continue
+		}
+		q := append([]byte(nil), buf[:n]...)
+		go func() {
+			if resp := r.handle(q, "udp"); resp != nil {
+				_, _ = r.udp.WriteTo(resp, from)
+			}
+		}()
+	}
+}
+
+func (r *resolver) serveTCP() {
+	defer r.wg.Done()
+	for {
+		c, err := r.tcp.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer func() { _ = c.Close() }()
+			for {
+				_ = c.SetDeadline(time.Now().Add(r.timeout * 4))
+				q, err := readFrame(c)
+				if err != nil {
+					return
+				}
+				resp := r.handle(q, "tcp")
+				if resp == nil {
+					return
+				}
+				if err := writeFrame(c, resp); err != nil {
+					return
+				}
+			}
+		}()
+	}
+}
+
+func readFrame(c io.Reader) ([]byte, error) {
+	var l [2]byte
+	if _, err := io.ReadFull(c, l[:]); err != nil {
+		return nil, err
+	}
+	b := make([]byte, binary.BigEndian.Uint16(l[:]))
+	_, err := io.ReadFull(c, b)
+	return b, err
+}
+
+func writeFrame(c io.Writer, b []byte) error {
+	out := make([]byte, 2+len(b))
+	binary.BigEndian.PutUint16(out, uint16(len(b)))
+	copy(out[2:], b)
+	_, err := c.Write(out)
+	return err
+}
+
+// handle answers .internal names and forwards the rest. nil means no answer.
+func (r *resolver) handle(q []byte, proto string) []byte {
+	var p dnsmessage.Parser
+	h, err := p.Start(q)
+	if err != nil || h.Response {
+		return nil
+	}
+	question, err := p.Question()
+	if err != nil {
+		return nil
+	}
+	name := strings.ToLower(question.Name.String())
+	if name == "internal." || strings.HasSuffix(name, ".internal.") {
+		return r.answer(h, question, strings.TrimSuffix(strings.TrimSuffix(name, "internal."), "."))
+	}
+	return r.forward(q, proto)
+}
+
+func (r *resolver) answer(h dnsmessage.Header, q dnsmessage.Question, alias string) []byte {
+	v4, v6, found := r.lookup(alias)
+	rh := dnsmessage.Header{ID: h.ID, Response: true, Authoritative: true, RecursionDesired: h.RecursionDesired, RecursionAvailable: true}
+	if !found {
+		rh.RCode = dnsmessage.RCodeNameError
+	}
+	b := dnsmessage.NewBuilder(make([]byte, 0, 512), rh)
+	b.EnableCompression()
+	_ = b.StartQuestions()
+	_ = b.Question(q)
+	_ = b.StartAnswers()
+	res := dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: r.ttl}
+	switch q.Type {
+	case dnsmessage.TypeA:
+		rand.Shuffle(len(v4), func(i, j int) { v4[i], v4[j] = v4[j], v4[i] })
+		for _, a := range v4 {
+			_ = b.AResource(res, dnsmessage.AResource{A: a.As4()})
+		}
+	case dnsmessage.TypeAAAA:
+		rand.Shuffle(len(v6), func(i, j int) { v6[i], v6[j] = v6[j], v6[i] })
+		for _, a := range v6 {
+			_ = b.AAAAResource(res, dnsmessage.AAAAResource{AAAA: a.As16()})
+		}
+	}
+	// shortcut: no SRV records for ports yet (docs/06 lists them); add when the core passes ports in Attach.
+	out, err := b.Finish()
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// forward relays the raw query to the first upstream that answers.
+func (r *resolver) forward(q []byte, proto string) []byte {
+	for _, up := range r.upstreams() {
+		ctx, cancel := context.WithTimeout(context.Background(), r.timeout)
+		resp, err := exchange(ctx, proto, up, q)
+		cancel()
+		if err == nil {
+			return resp
+		}
+		r.log.Debug("upstream DNS failed", "upstream", up, "err", err)
+	}
+	return servfail(q)
+}
+
+func exchange(ctx context.Context, proto, addr string, q []byte) ([]byte, error) {
+	var d net.Dialer
+	c, err := d.DialContext(ctx, proto, addr)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = c.Close() }()
+	if dl, ok := ctx.Deadline(); ok {
+		_ = c.SetDeadline(dl)
+	}
+	if proto == "tcp" {
+		if err := writeFrame(c, q); err != nil {
+			return nil, err
+		}
+		return readFrame(c)
+	}
+	if _, err := c.Write(q); err != nil {
+		return nil, err
+	}
+	buf := make([]byte, 65535)
+	n, err := c.Read(buf)
+	if err != nil {
+		return nil, err
+	}
+	return buf[:n], nil
+}
+
+// servfail turns a query into a SERVFAIL answer, so clients fail at once
+// instead of waiting for their own timeout.
+func servfail(q []byte) []byte {
+	var p dnsmessage.Parser
+	h, err := p.Start(q)
+	if err != nil {
+		return nil
+	}
+	question, err := p.Question()
+	if err != nil {
+		return nil
+	}
+	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: h.ID, Response: true, RecursionDesired: h.RecursionDesired, RecursionAvailable: true, RCode: dnsmessage.RCodeServerFailure})
+	_ = b.StartQuestions()
+	_ = b.Question(question)
+	out, _ := b.Finish()
+	return out
+}
+
+// systemUpstreams reads the nameservers of a resolv.conf, as host:port.
+func systemUpstreams(data string) []string {
+	var out []string
+	for _, line := range strings.Split(data, "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 2 && f[0] == "nameserver" {
+			if a, err := netip.ParseAddr(f[1]); err == nil {
+				out = append(out, netip.AddrPortFrom(a.WithZone(""), 53).String())
+			}
+		}
+	}
+	return out
+}

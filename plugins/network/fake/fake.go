@@ -65,7 +65,7 @@ var instanceSchema = sim.WithChaos(`{
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	n := &network{env: env, chaos: sim.NewChaotic(env), networks: map[string]*networkv1.Network{},
-		attachments: map[string]*networkv1.Attachment{}, stop: make(chan struct{})}
+		attachments: map[string]*networkv1.Attachment{}, totals: map[string]*pairTotal{}, stop: make(chan struct{})}
 	if err := n.load(); err != nil {
 		return nil, err
 	}
@@ -96,6 +96,7 @@ type network struct {
 	mu          sync.Mutex
 	networks    map[string]*networkv1.Network    // by spec id
 	attachments map[string]*networkv1.Attachment // by id
+	totals      map[string]*pairTotal            // "a|b" → bytes so far
 	stop        chan struct{}
 	stopOnce    sync.Once
 }
@@ -298,7 +299,7 @@ func validateSpec(s *networkv1.NetworkSpec) *componentv1.Diagnostics {
 
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
-		Ipv4: true, Ipv6: true, HostPorts: true, Dns: true, TrafficCounters: true, CrossEnvironment: true,
+		Ipv4: true, Ipv6: true, HostPorts: true, Dns: true, TrafficCounters: true, CrossEnvironment: true, Limits: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS, networkv1.AttachmentKind_ATTACHMENT_KIND_TAP},
 	}}), nil
 }
@@ -347,7 +348,12 @@ func (n *network) DeleteNetwork(_ context.Context, req *connect.Request[networkv
 		return connect.NewResponse(&networkv1.DeleteNetworkResponse{}), nil // already gone: idempotent
 	}
 	if att := n.sortedAttachments(req.Msg.Id); len(att) > 0 {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("network %s still has %d attachments; detach them first", req.Msg.Id, len(att)))
+		if !req.Msg.Force {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("network %s still has %d attachments; detach them first or delete with force", req.Msg.Id, len(att)))
+		}
+		for _, a := range att {
+			delete(n.attachments, a.Id)
+		}
 	}
 	delete(n.networks, req.Msg.Id)
 	if err := n.save(); err != nil {
@@ -411,7 +417,7 @@ func (n *network) Attach(_ context.Context, req *connect.Request[networkv1.Attac
 		}
 		n.attachments[a.Id] = a
 	}
-	a.Kind, a.Aliases = kind, append([]string(nil), r.Aliases...)
+	a.Kind, a.Aliases, a.Limits = kind, append([]string(nil), r.Aliases...), clone(r.GetLimits())
 	a.NetnsPath, a.TapDevice = "/run/kild/netns/"+a.Id, ""
 	if kind == networkv1.AttachmentKind_ATTACHMENT_KIND_TAP {
 		a.TapDevice = "tap" + a.Id[len(a.Id)-8:]
@@ -472,12 +478,36 @@ func (n *network) sample(networkID string, wires []*networkv1.WireRef, t time.Ti
 		seen[a+"|"+b] = true
 		s := sim.Seed(a + "|" + b)
 		scale := c.TrafficKBps * 1000 * (0.2 + 1.6*sim.Value1D(s^0x5a, 0)) // each wire has its own typical level
-		out.Wires = append(out.Wires, &networkv1.WireSample{A: a, B: b,
+		w := &networkv1.WireSample{A: a, B: b,
 			AToBBps: uint64(scale * (0.05 + sim.Bursty(s, t, period))),
 			BToABps: uint64(scale * (0.03 + 0.6*sim.Bursty(s^0xb2, t, period))),
-		})
+		}
+		w.AToBBytes, w.BToABytes = n.accumulate(a+"|"+b, w.AToBBps, w.BToABps, t)
+		out.Wires = append(out.Wires, w)
 	}
 	return out
+}
+
+// accumulate integrates the pretend rates into monotonic byte totals per pair.
+func (n *network) accumulate(key string, ab, ba uint64, t time.Time) (uint64, uint64) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	c := n.totals[key]
+	if c == nil {
+		c = &pairTotal{last: t}
+		n.totals[key] = c
+	}
+	if dt := t.Sub(c.last).Seconds(); dt > 0 {
+		c.ab += uint64(float64(ab) * dt)
+		c.ba += uint64(float64(ba) * dt)
+		c.last = t
+	}
+	return c.ab, c.ba
+}
+
+type pairTotal struct {
+	ab, ba uint64
+	last   time.Time
 }
 
 func (n *network) WatchTraffic(ctx context.Context, req *connect.Request[networkv1.WatchTrafficRequest], stream *connect.ServerStream[networkv1.WatchTrafficResponse]) error {

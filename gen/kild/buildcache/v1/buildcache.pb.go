@@ -30,11 +30,14 @@ const (
 )
 
 type Capabilities struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Shared        bool                   `protobuf:"varint,1,opt,name=shared,proto3" json:"shared,omitempty"` // usable from several build nodes
-	Remote        bool                   `protobuf:"varint,2,opt,name=remote,proto3" json:"remote,omitempty"`
-	SizeLimits    bool                   `protobuf:"varint,3,opt,name=size_limits,json=sizeLimits,proto3" json:"size_limits,omitempty"`
-	ToolCaches    bool                   `protobuf:"varint,4,opt,name=tool_caches,json=toolCaches,proto3" json:"tool_caches,omitempty"` // blob Get/Put/Stat (P3b)
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Shared     bool                   `protobuf:"varint,1,opt,name=shared,proto3" json:"shared,omitempty"` // usable from several build nodes
+	Remote     bool                   `protobuf:"varint,2,opt,name=remote,proto3" json:"remote,omitempty"`
+	SizeLimits bool                   `protobuf:"varint,3,opt,name=size_limits,json=sizeLimits,proto3" json:"size_limits,omitempty"`
+	ToolCaches bool                   `protobuf:"varint,4,opt,name=tool_caches,json=toolCaches,proto3" json:"tool_caches,omitempty"` // blob Get/Put/Stat (P3b)
+	// Stores nothing (bc/none): Resolve returns disabled descriptors without
+	// imports or exports, and Usage is always zero.
+	None          bool `protobuf:"varint,5,opt,name=none,proto3" json:"none,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -93,6 +96,13 @@ func (x *Capabilities) GetSizeLimits() bool {
 func (x *Capabilities) GetToolCaches() bool {
 	if x != nil {
 		return x.ToolCaches
+	}
+	return false
+}
+
+func (x *Capabilities) GetNone() bool {
+	if x != nil {
+		return x.None
 	}
 	return false
 }
@@ -185,8 +195,11 @@ type Scope struct {
 	Branch        string                 `protobuf:"bytes,4,opt,name=branch,proto3" json:"branch,omitempty"`
 	DefaultBranch string                 `protobuf:"bytes,5,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
 	Architecture  string                 `protobuf:"bytes,6,opt,name=architecture,proto3" json:"architecture,omitempty"` // caches never mix architectures
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Branches tried after branch and before default_branch, in order (a pull
+	// request's base branch, for example). Empty: none.
+	FallbackBranches []string `protobuf:"bytes,7,rep,name=fallback_branches,json=fallbackBranches,proto3" json:"fallback_branches,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Scope) Reset() {
@@ -261,6 +274,13 @@ func (x *Scope) GetArchitecture() string {
 	return ""
 }
 
+func (x *Scope) GetFallbackBranches() []string {
+	if x != nil {
+		return x.FallbackBranches
+	}
+	return nil
+}
+
 // One BuildKit-style cache import or export.
 type CacheRef struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -319,8 +339,11 @@ type CacheDescriptors struct {
 	Imports        []*CacheRef            `protobuf:"bytes,1,rep,name=imports,proto3" json:"imports,omitempty"` // in fallback order
 	Exports        []*CacheRef            `protobuf:"bytes,2,rep,name=exports,proto3" json:"exports,omitempty"`
 	MountNamespace string                 `protobuf:"bytes,3,opt,name=mount_namespace,json=mountNamespace,proto3" json:"mount_namespace,omitempty"` // for package-manager cache mounts
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Build without any cache, not even the build daemon's own (a reproducibility
+	// check or an untrusted build). Set by bc/none.
+	Disabled      bool `protobuf:"varint,4,opt,name=disabled,proto3" json:"disabled,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CacheDescriptors) Reset() {
@@ -372,6 +395,13 @@ func (x *CacheDescriptors) GetMountNamespace() string {
 		return x.MountNamespace
 	}
 	return ""
+}
+
+func (x *CacheDescriptors) GetDisabled() bool {
+	if x != nil {
+		return x.Disabled
+	}
+	return false
 }
 
 type ValidateRequest struct {
@@ -858,17 +888,18 @@ var File_kild_buildcache_v1_buildcache_proto protoreflect.FileDescriptor
 
 const file_kild_buildcache_v1_buildcache_proto_rawDesc = "" +
 	"\n" +
-	"#kild/buildcache/v1/buildcache.proto\x12\x12kild.buildcache.v1\x1a!kild/component/v1/component.proto\"\x80\x01\n" +
+	"#kild/buildcache/v1/buildcache.proto\x12\x12kild.buildcache.v1\x1a!kild/component/v1/component.proto\"\x94\x01\n" +
 	"\fCapabilities\x12\x16\n" +
 	"\x06shared\x18\x01 \x01(\bR\x06shared\x12\x16\n" +
 	"\x06remote\x18\x02 \x01(\bR\x06remote\x12\x1f\n" +
 	"\vsize_limits\x18\x03 \x01(\bR\n" +
 	"sizeLimits\x12\x1f\n" +
 	"\vtool_caches\x18\x04 \x01(\bR\n" +
-	"toolCaches\"\x18\n" +
+	"toolCaches\x12\x12\n" +
+	"\x04none\x18\x05 \x01(\bR\x04none\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"_\n" +
 	"\x17GetCapabilitiesResponse\x12D\n" +
-	"\fcapabilities\x18\x01 \x01(\v2 .kild.buildcache.v1.CapabilitiesR\fcapabilities\"\xcb\x01\n" +
+	"\fcapabilities\x18\x01 \x01(\v2 .kild.buildcache.v1.CapabilitiesR\fcapabilities\"\xf8\x01\n" +
 	"\x05Scope\x12!\n" +
 	"\fworkspace_id\x18\x01 \x01(\tR\vworkspaceId\x12\x1d\n" +
 	"\n" +
@@ -877,18 +908,20 @@ const file_kild_buildcache_v1_buildcache_proto_rawDesc = "" +
 	"service_id\x18\x03 \x01(\tR\tserviceId\x12\x16\n" +
 	"\x06branch\x18\x04 \x01(\tR\x06branch\x12%\n" +
 	"\x0edefault_branch\x18\x05 \x01(\tR\rdefaultBranch\x12\"\n" +
-	"\farchitecture\x18\x06 \x01(\tR\farchitecture\"\x97\x01\n" +
+	"\farchitecture\x18\x06 \x01(\tR\farchitecture\x12+\n" +
+	"\x11fallback_branches\x18\a \x03(\tR\x10fallbackBranches\"\x97\x01\n" +
 	"\bCacheRef\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12=\n" +
 	"\x05attrs\x18\x02 \x03(\v2'.kild.buildcache.v1.CacheRef.AttrsEntryR\x05attrs\x1a8\n" +
 	"\n" +
 	"AttrsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xab\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc7\x01\n" +
 	"\x10CacheDescriptors\x126\n" +
 	"\aimports\x18\x01 \x03(\v2\x1c.kild.buildcache.v1.CacheRefR\aimports\x126\n" +
 	"\aexports\x18\x02 \x03(\v2\x1c.kild.buildcache.v1.CacheRefR\aexports\x12'\n" +
-	"\x0fmount_namespace\x18\x03 \x01(\tR\x0emountNamespace\"B\n" +
+	"\x0fmount_namespace\x18\x03 \x01(\tR\x0emountNamespace\x12\x1a\n" +
+	"\bdisabled\x18\x04 \x01(\bR\bdisabled\"B\n" +
 	"\x0fValidateRequest\x12/\n" +
 	"\x05scope\x18\x01 \x01(\v2\x19.kild.buildcache.v1.ScopeR\x05scope\"T\n" +
 	"\x10ValidateResponse\x12@\n" +

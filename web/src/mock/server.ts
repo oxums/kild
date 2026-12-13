@@ -3,14 +3,16 @@
 // (deployment pipeline with build logs, component lifecycle, metrics).
 // It is also the reference for what the real server publishes on each topic.
 import { create, type MessageInitShape } from "@bufbuild/protobuf";
-import { ApiError } from "@/api/api";
+import { ApiError, type DeploymentSpec } from "@/api/api";
 import type {
+  ActivityItem,
   Changeset,
   ComponentState,
   Deployment,
   DeploymentState,
   EnvironmentView,
   Resource,
+  SizeGroup,
   StagedChange,
   Variable,
   TrafficPair,
@@ -21,7 +23,7 @@ import { slugLabel } from "@/lib/dns";
 import { jsonBytes } from "@/live/frames";
 import { getSetting } from "@/settings/store";
 import { platformValues, variableRefKeys } from "./catalog";
-import { authorOf, seed, type MockState } from "./data";
+import { authorOf, schemaOf, seed, type MockState } from "./data";
 import { newGen, step, type GenState, type Sample } from "./metrics";
 import type { MockHub, MockSocket } from "./socket";
 
@@ -41,6 +43,8 @@ const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(
 
 export class MockServer implements MockHub {
   state: MockState;
+  /** What each deployment ran (in memory only: a reload forgets them, and their diff says so). */
+  readonly snapshots = new Map<string, DeploymentSpec>();
   private conns = new Set<MockSocket>();
   private log: Event[] = [];
   private gens = new Map<string, GenState>();
@@ -319,8 +323,68 @@ export class MockServer implements MockHub {
       changeset: cs?.changes.length ? { ...clone(cs), author: authorOf(this.state.user) } : null,
       otherDrafts: clone(this.state.otherDrafts[envId] ?? []),
       seq: this.state.seq,
-      limits: { serviceVolumes: VOLUME_LIMIT },
+      limits: { serviceVolumes: VOLUME_LIMIT, sharedQuota: SHARED_QUOTA },
+      sizeGroups: this.sizeGroups(envId, all),
     };
+  }
+
+  // ---- size groups (D48) ----
+
+  /** The env's size groups with their members and usage, from the draft (`all`, when the caller has it). */
+  sizeGroups(envId: string, all = this.draftResources(envId)): SizeGroup[] {
+    return (this.state.sizeGroups?.[envId] ?? []).map((g) => {
+      const members = all.filter((r) => r.kind === "volume" && r.sizeGroup === g.id);
+      return { ...g, volumes: members.map((r) => r.id), usedBytes: members.reduce((n, r) => n + (r.usedBytes ?? 0), 0) };
+    });
+  }
+
+  private groupList(envId: string) {
+    this.env(envId);
+    this.state.sizeGroups ??= {};
+    return (this.state.sizeGroups[envId] ??= []);
+  }
+
+  private checkGroup(envId: string, id: string | undefined, name: string, maxBytes: number) {
+    const n = name.trim();
+    if (!n) throw new ApiError(422, "Name the group", "A size group needs a name, e.g. media.");
+    if (n.length > 63) throw new ApiError(422, "Name too long", "Keep a size group's name to 63 characters.");
+    if (this.groupList(envId).some((g) => g.id !== id && g.name.toLowerCase() === n.toLowerCase()))
+      throw new ApiError(409, "Name taken", `This environment already has a size group called “${n}”. Pick another name, or join that one.`, "group_name_taken");
+    if (!Number.isFinite(maxBytes) || maxBytes <= 0) throw new ApiError(422, "Set a max size", "A size group's max must be above 0, e.g. 50gib.");
+    return n;
+  }
+
+  createSizeGroup(envId: string, input: { name: string; maxBytes: number }): SizeGroup {
+    const name = this.checkGroup(envId, undefined, input.name, input.maxBytes);
+    const g = { id: this.newId("grp"), name, maxBytes: Math.round(input.maxBytes) };
+    this.groupList(envId).push(g);
+    return this.sizeGroups(envId).find((x) => x.id === g.id)!;
+  }
+
+  updateSizeGroup(envId: string, id: string, patch: { name?: string; maxBytes?: number }): SizeGroup {
+    const g = this.groupList(envId).find((x) => x.id === id);
+    if (!g) throw new ApiError(404, "Size group not found", "It was deleted. Reload to see the current groups.");
+    const name = this.checkGroup(envId, id, patch.name ?? g.name, patch.maxBytes ?? g.maxBytes);
+    const used = this.sizeGroups(envId).find((x) => x.id === id)!.usedBytes;
+    if (patch.maxBytes !== undefined && patch.maxBytes < used)
+      throw new ApiError(
+        422,
+        "Below what it uses",
+        `${g.name}'s volumes already use ${gib(used)}, so its max can't go below that: writes would fail. Set at least ${gib(used)}, or free space in its volumes first.`,
+        "group_too_small",
+      );
+    Object.assign(g, { name, maxBytes: Math.round(patch.maxBytes ?? g.maxBytes) });
+    return this.sizeGroups(envId).find((x) => x.id === id)!;
+  }
+
+  /** Deleting a group with volumes is refused: they would have no size. Move them out first (the UI does, after asking). */
+  deleteSizeGroup(envId: string, id: string): void {
+    const list = this.groupList(envId);
+    const g = this.sizeGroups(envId).find((x) => x.id === id);
+    if (!g) return;
+    if (g.volumes.length)
+      throw new ApiError(409, "Group in use", `${g.volumes.length} volume${g.volumes.length === 1 ? " is" : "s are"} still in ${g.name}. Give each a size of its own first.`, "group_has_volumes");
+    list.splice(list.indexOf(list.find((x) => x.id === id)!), 1);
   }
 
   /**
@@ -480,6 +544,7 @@ export class MockServer implements MockHub {
         if (d.resourceId === rid && !isTerminal(d.state)) this.setDeployment(d, "removed", "Service deleted");
     for (const rid of varsChanged) this.publish(`env.${envId}`, "variables.changed", rid, { case: undefined });
     const title = message?.trim() || summarize(cs.changes);
+    this.recordActivity(envId, { kind: "changes.applied", text: `Applied ${cs.changes.length} change${cs.changes.length === 1 ? "" : "s"} (revision ${env.headRevision})`, actorId: this.state.user.name, revision: env.headRevision, message: title });
     const deployments = deploy ? [...touched].map((rid) => this.createDeployment(rid, { title })) : [];
     return { revision: env.headRevision, deployments: clone(deployments) };
   }
@@ -491,6 +556,42 @@ export class MockServer implements MockHub {
     return vars.map((v) => (v.sealed ? { ...v, value: undefined } : v));
   }
 
+  // ---- activity (project.<id> "activity" events) ----
+
+  private activityLog: ActivityItem[] = [];
+
+  private recordActivity(envId: string, item: Omit<ActivityItem, "seq" | "time" | "environmentId">): void {
+    const env = this.state.environments.find((e) => e.id === envId);
+    if (!env) return;
+    const a: ActivityItem = { ...item, seq: Date.now(), time: new Date().toISOString(), environmentId: envId };
+    this.activityLog.unshift(a);
+    this.json(`project.${env.projectId}`, "activity", String(a.seq), a);
+  }
+
+  /** Newest first: what happened live this session, then history derived from the deployments. */
+  activity(projectId: string, before = Infinity, limit = 30): ActivityItem[] {
+    const envs = new Set(this.state.environments.filter((e) => e.projectId === projectId).map((e) => e.id));
+    const live = new Set(this.activityLog.map((a) => a.deploymentId));
+    const name = (rid: string) => this.headResource(rid)?.name ?? "a service";
+    const derived = this.state.deployments
+      .filter((d) => envs.has(d.environmentId) && !live.has(d.id) && d.state !== "skipped")
+      .map((d): ActivityItem => {
+        const n = name(d.resourceId);
+        const [kind, text] =
+          d.state === "failed" ? ["deploy.failed", `${n} failed to deploy`]
+          : d.state === "crashed" ? ["deploy.crashed", `${n} crashed`]
+          : d.state === "cancelled" ? ["deploy.cancelled", `Cancelled the deployment of ${n}`]
+          : d.state === "active" || d.state === "removed" || d.state === "sleeping" || d.state === "draining" ? ["deploy.succeeded", d.revision > 0 ? `Deployed ${n} (revision ${d.revision})` : `Deployed ${n}`]
+          : ["deploy.started", `Started deploying ${n}`];
+        const time = d.finishedAt ?? d.createdAt;
+        return { seq: Date.parse(time), kind, text, time, actorId: d.triggeredBy, environmentId: d.environmentId, resourceId: d.resourceId, deploymentId: d.id, revision: d.revision, message: d.message ?? d.title };
+      });
+    return [...this.activityLog.filter((a) => a.environmentId && envs.has(a.environmentId)), ...derived]
+      .filter((a) => a.seq < before)
+      .toSorted((a, b) => b.seq - a.seq)
+      .slice(0, limit);
+  }
+
   findResource(rid: string): { envId: string; resource: Resource } {
     for (const e of this.state.environments) {
       const r = this.draftResources(e.id).find((x) => x.id === rid);
@@ -499,7 +600,7 @@ export class MockServer implements MockHub {
     throw new ApiError(404, "Service not found", `No service with id ${rid}.`);
   }
 
-  private headResource(rid: string): Resource | undefined {
+  headResource(rid: string): Resource | undefined {
     for (const list of Object.values(this.state.resources)) {
       const r = list.find((x) => x.id === rid);
       if (r) return r;
@@ -535,6 +636,15 @@ export class MockServer implements MockHub {
     for (const old of this.state.deployments)
       if (old.resourceId === rid && INFLIGHT.includes(old.state)) this.setDeployment(old, "skipped", "Superseded by a newer deployment");
     this.state.deployments.unshift(d);
+    this.snapshots.set(d.id, {
+      name: r.name,
+      kind: r.kind,
+      hostname: r.hostname,
+      source: clone(r.source),
+      config: clone(r.config),
+      variables: Object.fromEntries((this.state.variables[rid] ?? []).filter((v) => !v.platform).map((v) => [v.name, { value: v.sealed ? undefined : v.value, sealed: !!v.sealed }])),
+      bindings: {},
+    });
     this.json(`env.${d.environmentId}`, "deployment.created", d.id, d);
     this.updateStatus(rid);
     this.pushLogs(rid, [{ stream: "system", text: `Deployment queued: ${d.title}`, deploymentId: d.id }]);
@@ -552,6 +662,15 @@ export class MockServer implements MockHub {
     d.updatedAt = new Date().toISOString();
     if (isTerminal(state) || state === "active") d.finishedAt = d.updatedAt;
     this.json(`env.${d.environmentId}`, "deployment.updated", d.id, d);
+    const n = this.headResource(d.resourceId)?.name ?? "a service";
+    const done: Partial<Record<DeploymentState, [string, string]>> = {
+      active: ["deploy.succeeded", d.revision > 0 ? `Deployed ${n} (revision ${d.revision})` : `Deployed ${n}`],
+      failed: ["deploy.failed", `${n} failed to deploy`],
+      crashed: ["deploy.crashed", `${n} crashed`],
+      cancelled: ["deploy.cancelled", `Cancelled the deployment of ${n}`],
+    };
+    const a = done[state];
+    if (a) this.recordActivity(d.environmentId, { kind: a[0], text: a[1], actorId: d.triggeredBy, resourceId: d.resourceId, deploymentId: d.id, revision: d.revision, message: message ?? d.title });
     this.updateStatus(d.resourceId);
   }
 
@@ -962,7 +1081,11 @@ function load(): MockState {
     const raw = typeof sessionStorage !== "undefined" ? sessionStorage.getItem(STORAGE_KEY) : null;
     if (raw) {
       const s = JSON.parse(raw) as MockState;
-      if (s.version === 3) return s;
+      if (s.version === 3) {
+        // Schemas follow the code, not the saved session (they change while developing).
+        for (const list of Object.values(s.resources)) for (const r of list) r.configSchema = schemaOf(r.kind);
+        return s;
+      }
     }
   } catch {
     // corrupt: start over
@@ -1020,10 +1143,12 @@ export function pointerOf(path: string): string {
 
 function applyVar(vars: Variable[], name: string, value: unknown): void {
   const i = vars.findIndex((v) => v.name === name);
+  const sealed = !!value && typeof value === "object" && !!(value as { sealed?: unknown }).sealed;
+  const text = sealed ? String((value as { value?: unknown }).value) : String(value);
   if (value === null || value === undefined) {
     if (i >= 0) vars.splice(i, 1);
-  } else if (i >= 0) vars[i] = { ...vars[i]!, value: String(value) };
-  else vars.push({ name, value: String(value), sealed: false, scope: "both" });
+  } else if (i >= 0) vars[i] = { ...vars[i]!, value: text, sealed };
+  else vars.push({ name, value: text, sealed, scope: "both" });
 }
 
 /** Wires from variable references and observed traffic (D42), like core/api wireViews. */
@@ -1054,17 +1179,32 @@ export function wiresOf(resources: Resource[], refs: { from: string; to: string;
 /** limits.service.volumes at its default (the mock reads no instance config). */
 export const VOLUME_LIMIT = 3;
 
-/** A volume's size: its config, else what it was made with. */
-export const volumeSize = (r: Resource) => (typeof r.config?.sizeBytes === "number" ? r.config.sizeBytes : (r.sizeBytes ?? 0));
+/** Whether the mock's volume driver enforces size groups (D48); the real one may only track usage. */
+export const SHARED_QUOTA = true;
+
+const gib = (n: number) => `${+(n / 2 ** 30).toFixed(2)} GiB`;
+
+/** A volume's size group id from its config, if any. */
+export const volumeGroup = (r: Resource) => (typeof r.config?.sizeGroup === "string" && r.config.sizeGroup ? r.config.sizeGroup : undefined);
+
+/** A volume's size: its config, else what it was made with; 0 in a size group (the group's max is its limit). */
+export const volumeSize = (r: Resource) => (volumeGroup(r) ? 0 : typeof r.config?.sizeBytes === "number" ? r.config.sizeBytes : (r.sizeBytes ?? 0));
 
 /** Attached volumes show their volume's current name, size and usage (the service only stores id + mount path). */
 function joinVolumes(list: Resource[]): void {
   const vols = new Map(list.filter((r) => r.kind === "volume").map((r) => [r.id, r]));
   for (const r of list) {
-    if (r.kind === "volume") r.sizeBytes = volumeSize(r);
+    if (r.kind === "volume") {
+      r.sizeBytes = volumeSize(r);
+      const g = volumeGroup(r);
+      if (g) r.sizeGroup = g;
+      else delete r.sizeGroup;
+    }
     r.volumes = (r.volumes ?? []).flatMap((v) => {
       const x = vols.get(v.id);
-      return x ? [{ ...v, name: x.name, usedBytes: x.usedBytes ?? 0, sizeBytes: volumeSize(x) }] : [];
+      if (!x) return [];
+      const g = volumeGroup(x);
+      return [{ id: v.id, mountPath: v.mountPath, name: x.name, usedBytes: x.usedBytes ?? 0, sizeBytes: volumeSize(x), ...(g ? { sizeGroup: g } : {}) }];
     });
   }
 }

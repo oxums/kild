@@ -128,6 +128,12 @@ export const componentRoute = createRoute({
   component: lazyRouteComponent(() => import("@/shell/routePages"), "ComponentRoute"),
 });
 
+const doctorRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/doctor",
+  component: lazyRouteComponent(() => import("@/screens/Doctor"), "DoctorPage"),
+});
+
 const galleryRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/dev/ui",
@@ -138,7 +144,7 @@ const routeTree = rootRoute.addChildren([
   signInRoute,
   setupRoute,
   galleryRoute,
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, settingsRoute, componentsRoute, componentRoute]),
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute]),
 ]);
 
 export const router = createRouter({

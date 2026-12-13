@@ -55,7 +55,7 @@ func (s *Server) SeedDemo(ctx context.Context) (bool, error) {
 			return err
 		}
 		for _, id := range []string{redis, webApp} {
-			if _, err := s.createDeployment(ctx, tx, env.ID, id, rev.Number, doc.Resources[id], deploymentMeta{Title: "Initial deploy"}, ""); err != nil {
+			if _, err := s.createDeployment(ctx, tx, env, rev.Number, rev.Document, id, "Initial deploy"); err != nil {
 				return err
 			}
 		}

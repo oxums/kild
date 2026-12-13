@@ -16,6 +16,16 @@ describe("plan", () => {
     expect(plan("repo", d({ repo: "not a url" }), o).error).toBeTruthy();
   });
 
+  it("Folder: named after the folder, icon from its marker files, no source until it uploads", () => {
+    const file = (path: string) => ({ path, file: new Blob(["x"]) });
+    expect(plan("folder", d({}), o).error).toBeTruthy();
+    const p = plan("folder", d({ folder: { name: "shop", files: [file("Cargo.toml"), file("src/main.rs")] } }), o);
+    expect(p.items).toEqual([{ name: "shop", kind: "service", icon: { kind: "svgl", value: "rust" } }]);
+    const docker = plan("folder", d({ name: "web", folder: { name: "x", files: [file("Dockerfile"), file("package.json")] } }), o);
+    expect(docker.items[0]).toMatchObject({ name: "web", icon: { value: "nodejs" } });
+    expect(docker.lines.join(" ")).toContain("Dockerfile");
+  });
+
   it("Git: any host, flags that private access comes later", () => {
     const p = plan("git", d({ repo: "https://git.acme.dev/team/api.git", branch: "prod" }), o);
     expect(p.items[0]).toMatchObject({ name: "api", source: { repo: "https://git.acme.dev/team/api.git", branch: "prod" } });
@@ -106,5 +116,30 @@ describe("volume plan", () => {
     expect(plan("volume", d({ attachTo: "s1", size: 1e9 }), vo).items[0]).toMatchObject({ name: "redis-cache-data", attachTo: "s1", config: { sizeBytes: 1e9 } });
     expect(plan("volume", d({ attachTo: "full" }), vo).error).toMatch(/limit/);
     expect(plan("volume", d({ attachTo: "gone" }), vo).error).toBeTruthy();
+  });
+  const G = 2 ** 30;
+  const vg = {
+    ...vo,
+    service: (id: string) => (id === "s1" ? { name: "web", cannot: false as const, mounts: ["/data"], freePath: "/data-2" } : undefined),
+    group: (id: string) => (id === "g1" ? { name: "media", maxBytes: 50 * G, usedBytes: 12 * G, volumes: 3 } : undefined),
+    groupMax: 20 * G,
+  };
+  it("mounts at the first free path unless one is typed, and checks the typed one", () => {
+    expect(plan("volume", d({ attachTo: "s1" }), vg).items[0]?.mountPath).toBe("/data-2");
+    expect(plan("volume", d({ attachTo: "s1", mountPath: "/srv/media/" }), vg).items[0]?.mountPath).toBe("/srv/media");
+    expect(plan("volume", d({ attachTo: "s1", mountPath: "/data" }), vg).error).toMatch(/already mounts/);
+    expect(plan("volume", d({ attachTo: "s1", mountPath: "/a/../b" }), vg).error).toMatch(/\.\./);
+    expect(plan("volume", d({ attachTo: "s1" }), { ...vg, names: ["web", "web-data", "web-data-2"] }).items[0]?.name).toBe("web-data-3");
+  });
+  it("joins a size group with no size of its own, or makes a new one", () => {
+    const join = plan("volume", d({ sizeMode: "group", group: "g1" }), vg);
+    expect(join.items[0]?.group).toBe("g1");
+    expect(join.items[0]?.config).toBeUndefined();
+    expect(join.lines[0]).toMatch(/media's 50 GiB with 3 other volumes \(12 GiB used\)/);
+    expect(plan("volume", d({ sizeMode: "group", group: "new", groupName: " photos " }), vg).items[0]?.newGroup).toEqual({ name: "photos", maxBytes: 20 * G });
+    expect(plan("volume", d({ sizeMode: "group", group: "new" }), vg).error).toMatch(/Name the new size group/);
+    expect(plan("volume", d({ sizeMode: "group", group: "new", groupName: "Media" }), { ...vg, groupNames: ["media"] }).error).toMatch(/already a size group/);
+    expect(plan("volume", d({ sizeMode: "group" }), vg).error).toMatch(/Pick a size group/);
+    expect(plan("volume", d({ sizeProblem: "At least 0.25 GiB" }), vg).error).toBe("At least 0.25 GiB");
   });
 });

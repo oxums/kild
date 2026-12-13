@@ -43,6 +43,21 @@ func (c *conn) EventsAfter(ctx context.Context, after uint64, topics []string, l
 	return evs, err
 }
 
+func (c *conn) EventsBefore(ctx context.Context, before uint64, topics []string, kind string, limit int) ([]domain.Event, error) {
+	limit = c.limit(store.Page{Limit: limit})
+	q := `SELECT seq, topic, kind, subject_id, actor_id, time, payload FROM events WHERE (? = 0 OR seq < ?) AND kind = ?`
+	args := []any{before, before, kind}
+	if len(topics) > 0 {
+		q += ` AND topic IN (` + placeholders(len(topics)) + `)`
+		args = append(args, anys(topics)...)
+	}
+	evs, err := queryAll(ctx, c.db, scanEvent, q+` ORDER BY seq DESC LIMIT ?`, append(args, limit)...)
+	if evs == nil {
+		evs = []domain.Event{}
+	}
+	return evs, err
+}
+
 func (c *conn) HeadSeq(ctx context.Context) (uint64, error) {
 	// sqlite_sequence keeps the last seq even after every row is pruned.
 	var seq uint64

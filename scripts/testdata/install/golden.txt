@@ -1,0 +1,48 @@
+
+ [kild] installer · demo
+
+  host ✔ Linux amd64 · Ubuntu 24.04 LTS · systemd 255 · cgroup v2
+ ports ▲ Port 80 is used by nginx (pid 812): Kild's router cannot serve
+         HTTPS until it is free
+         Kild works without it (dashboard on :7680). To let Kild route
+         your apps, stop the other web server:
+           sudo systemctl disable --now nginx
+       │
+ fetch ✖ Cannot reach the release server (network-unreachable)
+         why  The connection to github.com timed out after 5s: no
+              internet route, or a firewall drops the traffic.
+         fix  Behind a proxy, export it and rerun:
+              export HTTPS_PROXY=http://proxy.example:3128
+       │
+  ╭─ kild 0.1.0 is running ────────────────────────────────────╮
+  │                                                            │
+  │  Open this link to create the owner account (works once):  │
+  │  http://localhost:7680/setup?token=demo-token              │
+  │                                                            │
+  │  Check host  kild doctor                                   │
+  │  Logs        journalctl -u kild -f                         │
+  ╰────────────────────────────────────────────────────────────╯
+
+ [kild] installer - demo
+
+  host + Linux amd64 - Ubuntu 24.04 LTS - systemd 255 - cgroup v2
+ ports ! Port 80 is used by nginx (pid 812): Kild's router cannot serve
+         HTTPS until it is free
+         Kild works without it (dashboard on :7680). To let Kild route
+         your apps, stop the other web server:
+           sudo systemctl disable --now nginx
+       |
+ fetch x Cannot reach the release server (network-unreachable)
+         why  The connection to github.com timed out after 5s: no
+              internet route, or a firewall drops the traffic.
+         fix  Behind a proxy, export it and rerun:
+              export HTTPS_PROXY=http://proxy.example:3128
+       |
+  +- kild 0.1.0 is running ------------------------------------+
+  |                                                            |
+  |  Open this link to create the owner account (works once):  |
+  |  http://localhost:7680/setup?token=demo-token              |
+  |                                                            |
+  |  Check host  kild doctor                                   |
+  |  Logs        journalctl -u kild -f                         |
+  +------------------------------------------------------------+

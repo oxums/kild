@@ -23,6 +23,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/vars"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 )
 
@@ -278,7 +279,7 @@ func (s *Server) newRedactor(doc *domain.Document) (*redactor, error) {
 	minLen := setRedactMinLen.Get(s.cfg, config.Instance)
 	seen := map[string]bool{}
 	add := func(name string, v domain.Variable) {
-		if (sealed(v) || reSecretName.MatchString(name)) && len(v.Value) >= minLen && !seen[v.Value] {
+		if (vars.IsSealed(v) || reSecretName.MatchString(name)) && len(v.Value) >= minLen && !seen[v.Value] {
 			seen[v.Value] = true
 			r.values = append(r.values, v.Value)
 		}
@@ -445,7 +446,7 @@ func (s *Server) registerLogs() {
 			text := in.Body.Text
 			out := LogShareResult{Provider: prov.ID, Expiry: prov.expiry(s.cfg)}
 			if in.Body.Redact == nil || *in.Body.Redact {
-				r, err := s.newRedactor(head.Document)
+				r, err := s.newRedactor(vars.OpenDocument(ctx, vars.NewOpener(s.st.Sealer(), s.st, head.EnvironmentID), head.Document)) // sealed values are stored encrypted
 				if err != nil {
 					return nil, s.fail(err)
 				}
@@ -559,7 +560,7 @@ func (s *Server) serveLogStream(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			last = l.Seq
-			j, _ := json.Marshal(logLineJSON{l.Seq, l.TimeMs, l.Stream, l.Text, l.DeploymentId, detectLevel(l.Stream, l.Text, f.stderrLevel)})
+			j, _ := json.Marshal(logLineJSON{l.Seq, l.TimeMs, l.Stream, l.Text, l.DeploymentId, lineLevel(l, f.stderrLevel)})
 			if ndjson {
 				buf.Write(j)
 				buf.WriteByte('\n')
@@ -570,11 +571,11 @@ func (s *Server) serveLogStream(w http.ResponseWriter, r *http.Request) {
 		return flushTo(w, rc, &buf, setStreamWrite.Get(s.cfg, config.Instance))
 	}
 	if limit > 0 {
-		if err := write(s.logs.lines(id, fromSeq, limit, f)); err != nil {
+		if err := write(s.logs.lines(r.Context(), id, fromSeq, limit, f)); err != nil {
 			return
 		}
 	} else if fromSeq == 0 {
-		if ls := s.logs.lines(id, 0, 1, nil); len(ls) > 0 {
+		if ls := s.logs.lines(r.Context(), id, 0, 1, nil); len(ls) > 0 {
 			last = ls[0].Seq // only new lines
 		}
 	}

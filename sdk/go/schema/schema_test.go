@@ -29,18 +29,19 @@ func TestLintAcceptsRenderable(t *testing.T) {
 
 func TestLintRejects(t *testing.T) {
 	cases := map[string]string{
-		"if/then":       `{"type":"object","properties":{"a":{"type":"string","if":{"const":"x"},"then":{"minLength":2}}}}`,
-		"deep oneOf":    `{"type":"object","properties":{"m":{"oneOf":[{"type":"object","properties":{"k":{"const":"a"},"n":{"oneOf":[{"type":"object","properties":{"k":{"const":"x"}}},{"type":"object","properties":{"k":{"const":"y"}}}]}}},{"type":"object","properties":{"k":{"const":"b"}}}]}}}`,
-		"no discrim":    `{"type":"object","properties":{"m":{"oneOf":[{"type":"object","properties":{"a":{"type":"string"}}},{"type":"object","properties":{"b":{"type":"string"}}}]}}}`,
-		"anyOf":         `{"type":"object","properties":{"a":{"anyOf":[{"type":"string"},{"type":"number"}]}}}`,
-		"secret no wo":  `{"type":"object","properties":{"a":{"type":"string","x-secret":true}}}`,
-		"bad widget":    `{"type":"object","properties":{"a":{"type":"string","x-ui":{"widget":"carousel"}}}}`,
-		"typo hint":     `{"type":"object","properties":{"a":{"type":"string","x-uii":{}}}}`,
-		"map":           `{"type":"object","additionalProperties":{"type":"string"}}`,
-		"root array":    `{"type":"array","items":{"type":"string"}}`,
-		"type list":     `{"type":"object","properties":{"a":{"type":["string","null"]}}}`,
-		"bad dependsOn": `{"type":"object","properties":{"a":{"type":"string","x-options":{"rpc":"r","dependsOn":["nope"]}}}}`,
-		"too deep":      `{"type":"object","properties":{"a":{"type":"object","properties":{"b":{"type":"object","properties":{"c":{"type":"object","properties":{"d":{"type":"object","properties":{"e":{"type":"object"}}}}}}}}}}}`,
+		"if/then":        `{"type":"object","properties":{"a":{"type":"string","if":{"const":"x"},"then":{"minLength":2}}}}`,
+		"deep oneOf":     `{"type":"object","properties":{"m":{"oneOf":[{"type":"object","properties":{"k":{"const":"a"},"n":{"oneOf":[{"type":"object","properties":{"k":{"const":"x"}}},{"type":"object","properties":{"k":{"const":"y"}}}]}}},{"type":"object","properties":{"k":{"const":"b"}}}]}}}`,
+		"no discrim":     `{"type":"object","properties":{"m":{"oneOf":[{"type":"object","properties":{"a":{"type":"string"}}},{"type":"object","properties":{"b":{"type":"string"}}}]}}}`,
+		"anyOf":          `{"type":"object","properties":{"a":{"anyOf":[{"type":"string"},{"type":"number"}]}}}`,
+		"secret no wo":   `{"type":"object","properties":{"a":{"type":"string","x-secret":true}}}`,
+		"secret in list": `{"type":"object","properties":{"l":{"type":"array","items":{"type":"object","properties":{"p":{"type":"string","writeOnly":true,"x-secret":true}}}}}}`,
+		"bad widget":     `{"type":"object","properties":{"a":{"type":"string","x-ui":{"widget":"carousel"}}}}`,
+		"typo hint":      `{"type":"object","properties":{"a":{"type":"string","x-uii":{}}}}`,
+		"map":            `{"type":"object","additionalProperties":{"type":"string"}}`,
+		"root array":     `{"type":"array","items":{"type":"string"}}`,
+		"type list":      `{"type":"object","properties":{"a":{"type":["string","null"]}}}`,
+		"bad dependsOn":  `{"type":"object","properties":{"a":{"type":"string","x-options":{"rpc":"r","dependsOn":["nope"]}}}}`,
+		"too deep":       `{"type":"object","properties":{"a":{"type":"object","properties":{"b":{"type":"object","properties":{"c":{"type":"object","properties":{"d":{"type":"object","properties":{"e":{"type":"object"}}}}}}}}}}}`,
 	}
 	for name, raw := range cases {
 		if issues := Lint([]byte(raw), DefaultLimits); len(issues) == 0 {

@@ -30,7 +30,15 @@ import (
 	"github.com/lu2000luk/kild/core/store/sqlite"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	_ "github.com/lu2000luk/kild/plugins/buildcache/fake"
+	_ "github.com/lu2000luk/kild/plugins/builder/fake"
 	_ "github.com/lu2000luk/kild/plugins/container/fake" // c/fake for the component tests
+	_ "github.com/lu2000luk/kild/plugins/ingress/fake"
+	_ "github.com/lu2000luk/kild/plugins/network/fake"
+	_ "github.com/lu2000luk/kild/plugins/source/fake"
+	_ "github.com/lu2000luk/kild/plugins/volume/fake"
 )
 
 type harness struct {
@@ -38,6 +46,8 @@ type harness struct {
 	srv  *httptest.Server
 	api  *api.Server
 	cfg  *config.Resolver
+	host *component.Host
+	st   *sqlite.Store
 	dir  string
 	keys *secrets.Keyring
 }
@@ -62,7 +72,7 @@ func newHarness(t *testing.T) *harness {
 	inst := config.Ref{Scope: config.ScopeInstance}
 	for k, v := range map[string]any{
 		"auth.argon2.memory": 8 * 1024, "auth.argon2.time": 1,
-		"deploy.fake.queue_time": 10, "deploy.fake.build_time": 50, "deploy.fake.deploy_time": 30,
+		"deploy.health.poll_interval": 50, "deploy.cutover.settle": 0, "deploy.stop.grace": 100, "deploy.supervise.interval": 100,
 		"live.flush.interval": 5, "jobs.poll.interval": 50,
 		"component.supervisor.backoff.base": 20, "component.supervisor.backoff.max": 200,
 	} {
@@ -100,7 +110,32 @@ func newHarness(t *testing.T) *harness {
 		bus.Close()
 		_ = st.Close()
 	})
-	return &harness{t: t, srv: hs, api: srv, cfg: cfg, dir: dir, keys: keys}
+	return &harness{t: t, srv: hs, api: srv, cfg: cfg, host: host, st: st, dir: dir, keys: keys}
+}
+
+// fakes starts a quick fake component of every kind a deployment needs, each
+// the default of its kind, as kild dev does. Tests that deploy call it.
+func (h *harness) fakes() {
+	h.t.Helper()
+	ctx := store.WithActor(context.Background(), "system")
+	for _, f := range []struct{ id, cfg string }{
+		{"c/fake", `{"pullSeconds":0.01,"startSeconds":0.05,"stopSeconds":0.01,"healthSeconds":0.2,"logLinesPerMinute":0,"tickMillis":20}`},
+		{"b/fake", `{"stepSeconds":0.01,"linesPerStep":1}`},
+		{"bc/fake", ``}, {"net/fake", ``}, {"n/fake", `{"certSeconds":0,"accessLogsPerMinute":0}`}, {"g/fake", ``}, {"v/fake", ``},
+	} {
+		var raw json.RawMessage
+		if f.cfg != "" {
+			raw = json.RawMessage(f.cfg)
+		}
+		snap, err := h.host.Create(ctx, component.CreateRequest{ID: domain.NewID(domain.PrefixComponent), Component: f.id, Name: f.id, Config: raw})
+		if err != nil {
+			h.t.Fatal(f.id, err)
+		}
+		kind, _, _ := strings.Cut(f.id, "/")
+		if err := h.st.SetDefaultComponentInstance(ctx, kind, snap.ID); err != nil {
+			h.t.Fatal(f.id, err)
+		}
+	}
 }
 
 // client is one browser: a cookie jar against the test server.
@@ -251,7 +286,7 @@ type changeset struct {
 func (c *client) stageService(envID, name string) (string, changeset) {
 	var cs changeset
 	c.ok("POST", "/v1/environments/"+envID+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{
-		"name": name, "kind": "service", "source": map[string]string{"image": "nginx:1"}, "position": map[string]float64{"x": 10, "y": 20}}}, &cs)
+		"name": name, "kind": "service", "source": map[string]string{"image": "nginx:1"}, "config": map[string]any{"healthcheckPath": "/health"}, "position": map[string]float64{"x": 10, "y": 20}}}, &cs)
 	for _, ch := range cs.Changes {
 		if ch.Op == "create" && strings.Contains(ch.Summary, name) {
 			return ch.ResourceID, cs
@@ -328,6 +363,7 @@ func (s *socket) subscribe(topics ...string) *livev1.Ack {
 // → apply → deployment reaches Active → status events arrive over the socket.
 func TestP0ExitFlow(t *testing.T) {
 	h := newHarness(t)
+	h.fakes()
 	owner := h.setupOwner()
 	p := owner.project("shop")
 
@@ -397,6 +433,7 @@ func TestP0ExitFlow(t *testing.T) {
 
 func TestApplyConflictAndPreconditions(t *testing.T) {
 	h := newHarness(t)
+	h.fakes()
 	owner := h.setupOwner()
 	other := h.user(owner, "bob@example.com", "admin")
 	p := owner.project("conflicts")

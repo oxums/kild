@@ -19,7 +19,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/network/v1/network.proto.
  */
 export const file_kild_network_v1_network: GenFile = /*@__PURE__*/
-  fileDesc("Ch1raWxkL25ldHdvcmsvdjEvbmV0d29yay5wcm90bxIPa2lsZC5uZXR3b3JrLnYxIskBCgxDYXBhYmlsaXRpZXMSDAoEaXB2NBgBIAEoCBIMCgRpcHY2GAIgASgIEjkKEGF0dGFjaG1lbnRfa2luZHMYAyADKA4yHy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudEtpbmQSEgoKaG9zdF9wb3J0cxgEIAEoCBILCgNkbnMYBSABKAgSDAoEbWVzaBgGIAEoCBIYChB0cmFmZmljX2NvdW50ZXJzGAcgASgIEhkKEWNyb3NzX2Vudmlyb25tZW50GAggASgIIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTgoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USMwoMY2FwYWJpbGl0aWVzGAEgASgLMh0ua2lsZC5uZXR3b3JrLnYxLkNhcGFiaWxpdGllcyJ5CgtOZXR3b3JrU3BlYxIKCgJpZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEhYKDmVudmlyb25tZW50X2lkGAMgASgJEgwKBGlwdjQYBCABKAgSDAoEaXB2NhgFIAEoCBIWCg5yZWFjaGFibGVfZnJvbRgGIAMoCSKUAQoHTmV0d29yaxIqCgRzcGVjGAEgASgLMhwua2lsZC5uZXR3b3JrLnYxLk5ldHdvcmtTcGVjEhEKCWlwdjRfY2lkchgCIAEoCRIRCglpcHY2X2NpZHIYAyABKAkSFAoMZ2F0ZXdheV9pcHY0GAQgASgJEhQKDGdhdGV3YXlfaXB2NhgFIAEoCRILCgNkbnMYBiABKAkiPQoPVmFsaWRhdGVSZXF1ZXN0EioKBHNwZWMYASABKAsyHC5raWxkLm5ldHdvcmsudjEuTmV0d29ya1NwZWMiRwoQVmFsaWRhdGVSZXNwb25zZRIzCgtkaWFnbm9zdGljcxgBIAEoCzIeLmtpbGQuY29tcG9uZW50LnYxLkRpYWdub3N0aWNzIkIKFEVuc3VyZU5ldHdvcmtSZXF1ZXN0EioKBHNwZWMYASABKAsyHC5raWxkLm5ldHdvcmsudjEuTmV0d29ya1NwZWMiQgoVRW5zdXJlTmV0d29ya1Jlc3BvbnNlEikKB25ldHdvcmsYASABKAsyGC5raWxkLm5ldHdvcmsudjEuTmV0d29yayIiChREZWxldGVOZXR3b3JrUmVxdWVzdBIKCgJpZBgBIAEoCSIXChVEZWxldGVOZXR3b3JrUmVzcG9uc2UiFQoTTGlzdE5ldHdvcmtzUmVxdWVzdCJCChRMaXN0TmV0d29ya3NSZXNwb25zZRIqCghuZXR3b3JrcxgBIAMoCzIYLmtpbGQubmV0d29yay52MS5OZXR3b3JrIkcKCEhvc3RQb3J0EhEKCWhvc3RfcG9ydBgBIAEoDRIWCg5jb250YWluZXJfcG9ydBgCIAEoDRIQCghwcm90b2NvbBgDIAEoCSKnAQoNQXR0YWNoUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJEhMKC3dvcmtsb2FkX2lkGAIgASgJEg8KB2FsaWFzZXMYAyADKAkSLQoKaG9zdF9wb3J0cxgEIAMoCzIZLmtpbGQubmV0d29yay52MS5Ib3N0UG9ydBItCgRraW5kGAUgASgOMh8ua2lsZC5uZXR3b3JrLnYxLkF0dGFjaG1lbnRLaW5kIsUBCgpBdHRhY2htZW50EgoKAmlkGAEgASgJEhIKCm5ldHdvcmtfaWQYAiABKAkSEwoLd29ya2xvYWRfaWQYAyABKAkSLQoEa2luZBgEIAEoDjIfLmtpbGQubmV0d29yay52MS5BdHRhY2htZW50S2luZBIMCgRpcHY0GAUgASgJEgwKBGlwdjYYBiABKAkSEgoKbmV0bnNfcGF0aBgHIAEoCRISCgp0YXBfZGV2aWNlGAggASgJEg8KB2FsaWFzZXMYCSADKAkiQQoOQXR0YWNoUmVzcG9uc2USLwoKYXR0YWNobWVudBgBIAEoCzIbLmtpbGQubmV0d29yay52MS5BdHRhY2htZW50IiYKDURldGFjaFJlcXVlc3QSFQoNYXR0YWNobWVudF9pZBgBIAEoCSIQCg5EZXRhY2hSZXNwb25zZSIsChZMaXN0QXR0YWNobWVudHNSZXF1ZXN0EhIKCm5ldHdvcmtfaWQYASABKAkiSwoXTGlzdEF0dGFjaG1lbnRzUmVzcG9uc2USMAoLYXR0YWNobWVudHMYASADKAsyGy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudCIfCgdXaXJlUmVmEgkKAWEYASABKAkSCQoBYhgCIAEoCSJnChNXYXRjaFRyYWZmaWNSZXF1ZXN0EhIKCm5ldHdvcmtfaWQYASABKAkSJwoFd2lyZXMYAiADKAsyGC5raWxkLm5ldHdvcmsudjEuV2lyZVJlZhITCgtpbnRlcnZhbF9tcxgDIAEoDSJKCgpXaXJlU2FtcGxlEgkKAWEYASABKAkSCQoBYhgCIAEoCRISCgphX3RvX2JfYnBzGAMgASgEEhIKCmJfdG9fYV9icHMYBCABKAQiUwoUV2F0Y2hUcmFmZmljUmVzcG9uc2USDwoHdGltZV9tcxgBIAEoAxIqCgV3aXJlcxgCIAMoCzIbLmtpbGQubmV0d29yay52MS5XaXJlU2FtcGxlKoIBCg5BdHRhY2htZW50S2luZBIfChtBVFRBQ0hNRU5UX0tJTkRfVU5TUEVDSUZJRUQQABIZChVBVFRBQ0hNRU5UX0tJTkRfTkVUTlMQARIXChNBVFRBQ0hNRU5UX0tJTkRfVEFQEAISGwoXQVRUQUNITUVOVF9LSU5EX0ZPUkVJR04QAzK/BgoOTmV0d29ya1NlcnZpY2USZAoPR2V0Q2FwYWJpbGl0aWVzEicua2lsZC5uZXR3b3JrLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaKC5raWxkLm5ldHdvcmsudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USTwoIVmFsaWRhdGUSIC5raWxkLm5ldHdvcmsudjEuVmFsaWRhdGVSZXF1ZXN0GiEua2lsZC5uZXR3b3JrLnYxLlZhbGlkYXRlUmVzcG9uc2USXgoNRW5zdXJlTmV0d29yaxIlLmtpbGQubmV0d29yay52MS5FbnN1cmVOZXR3b3JrUmVxdWVzdBomLmtpbGQubmV0d29yay52MS5FbnN1cmVOZXR3b3JrUmVzcG9uc2USXgoNRGVsZXRlTmV0d29yaxIlLmtpbGQubmV0d29yay52MS5EZWxldGVOZXR3b3JrUmVxdWVzdBomLmtpbGQubmV0d29yay52MS5EZWxldGVOZXR3b3JrUmVzcG9uc2USWwoMTGlzdE5ldHdvcmtzEiQua2lsZC5uZXR3b3JrLnYxLkxpc3ROZXR3b3Jrc1JlcXVlc3QaJS5raWxkLm5ldHdvcmsudjEuTGlzdE5ldHdvcmtzUmVzcG9uc2USSQoGQXR0YWNoEh4ua2lsZC5uZXR3b3JrLnYxLkF0dGFjaFJlcXVlc3QaHy5raWxkLm5ldHdvcmsudjEuQXR0YWNoUmVzcG9uc2USSQoGRGV0YWNoEh4ua2lsZC5uZXR3b3JrLnYxLkRldGFjaFJlcXVlc3QaHy5raWxkLm5ldHdvcmsudjEuRGV0YWNoUmVzcG9uc2USZAoPTGlzdEF0dGFjaG1lbnRzEicua2lsZC5uZXR3b3JrLnYxLkxpc3RBdHRhY2htZW50c1JlcXVlc3QaKC5raWxkLm5ldHdvcmsudjEuTGlzdEF0dGFjaG1lbnRzUmVzcG9uc2USXQoMV2F0Y2hUcmFmZmljEiQua2lsZC5uZXR3b3JrLnYxLldhdGNoVHJhZmZpY1JlcXVlc3QaJS5raWxkLm5ldHdvcmsudjEuV2F0Y2hUcmFmZmljUmVzcG9uc2UwAUI5WjdnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL25ldHdvcmsvdjE7bmV0d29ya3YxYgZwcm90bzM", [file_kild_component_v1_component]);
+  fileDesc("Ch1raWxkL25ldHdvcmsvdjEvbmV0d29yay5wcm90bxIPa2lsZC5uZXR3b3JrLnYxItkBCgxDYXBhYmlsaXRpZXMSDAoEaXB2NBgBIAEoCBIMCgRpcHY2GAIgASgIEjkKEGF0dGFjaG1lbnRfa2luZHMYAyADKA4yHy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudEtpbmQSEgoKaG9zdF9wb3J0cxgEIAEoCBILCgNkbnMYBSABKAgSDAoEbWVzaBgGIAEoCBIYChB0cmFmZmljX2NvdW50ZXJzGAcgASgIEhkKEWNyb3NzX2Vudmlyb25tZW50GAggASgIEg4KBmxpbWl0cxgJIAEoCCIYChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Ik4KF0dldENhcGFiaWxpdGllc1Jlc3BvbnNlEjMKDGNhcGFiaWxpdGllcxgBIAEoCzIdLmtpbGQubmV0d29yay52MS5DYXBhYmlsaXRpZXMieQoLTmV0d29ya1NwZWMSCgoCaWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRIWCg5lbnZpcm9ubWVudF9pZBgDIAEoCRIMCgRpcHY0GAQgASgIEgwKBGlwdjYYBSABKAgSFgoOcmVhY2hhYmxlX2Zyb20YBiADKAkilAEKB05ldHdvcmsSKgoEc3BlYxgBIAEoCzIcLmtpbGQubmV0d29yay52MS5OZXR3b3JrU3BlYxIRCglpcHY0X2NpZHIYAiABKAkSEQoJaXB2Nl9jaWRyGAMgASgJEhQKDGdhdGV3YXlfaXB2NBgEIAEoCRIUCgxnYXRld2F5X2lwdjYYBSABKAkSCwoDZG5zGAYgASgJIj0KD1ZhbGlkYXRlUmVxdWVzdBIqCgRzcGVjGAEgASgLMhwua2lsZC5uZXR3b3JrLnYxLk5ldHdvcmtTcGVjIkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyJCChRFbnN1cmVOZXR3b3JrUmVxdWVzdBIqCgRzcGVjGAEgASgLMhwua2lsZC5uZXR3b3JrLnYxLk5ldHdvcmtTcGVjIkIKFUVuc3VyZU5ldHdvcmtSZXNwb25zZRIpCgduZXR3b3JrGAEgASgLMhgua2lsZC5uZXR3b3JrLnYxLk5ldHdvcmsiMQoURGVsZXRlTmV0d29ya1JlcXVlc3QSCgoCaWQYASABKAkSDQoFZm9yY2UYAiABKAgiFwoVRGVsZXRlTmV0d29ya1Jlc3BvbnNlIhUKE0xpc3ROZXR3b3Jrc1JlcXVlc3QiQgoUTGlzdE5ldHdvcmtzUmVzcG9uc2USKgoIbmV0d29ya3MYASADKAsyGC5raWxkLm5ldHdvcmsudjEuTmV0d29yayJHCghIb3N0UG9ydBIRCglob3N0X3BvcnQYASABKA0SFgoOY29udGFpbmVyX3BvcnQYAiABKA0SEAoIcHJvdG9jb2wYAyABKAki0AEKDUF0dGFjaFJlcXVlc3QSEgoKbmV0d29ya19pZBgBIAEoCRITCgt3b3JrbG9hZF9pZBgCIAEoCRIPCgdhbGlhc2VzGAMgAygJEi0KCmhvc3RfcG9ydHMYBCADKAsyGS5raWxkLm5ldHdvcmsudjEuSG9zdFBvcnQSLQoEa2luZBgFIAEoDjIfLmtpbGQubmV0d29yay52MS5BdHRhY2htZW50S2luZBInCgZsaW1pdHMYBiABKAsyFy5raWxkLm5ldHdvcmsudjEuTGltaXRzIkIKBkxpbWl0cxITCgtpbmdyZXNzX2JwcxgBIAEoBBISCgplZ3Jlc3NfYnBzGAIgASgEEg8KB2Jsb2NrZWQYAyABKAgikgIKCkF0dGFjaG1lbnQSCgoCaWQYASABKAkSEgoKbmV0d29ya19pZBgCIAEoCRITCgt3b3JrbG9hZF9pZBgDIAEoCRItCgRraW5kGAQgASgOMh8ua2lsZC5uZXR3b3JrLnYxLkF0dGFjaG1lbnRLaW5kEgwKBGlwdjQYBSABKAkSDAoEaXB2NhgGIAEoCRISCgpuZXRuc19wYXRoGAcgASgJEhIKCnRhcF9kZXZpY2UYCCABKAkSDwoHYWxpYXNlcxgJIAMoCRInCgZsaW1pdHMYCiABKAsyFy5raWxkLm5ldHdvcmsudjEuTGltaXRzEhAKCHJ4X2J5dGVzGAsgASgEEhAKCHR4X2J5dGVzGAwgASgEIkEKDkF0dGFjaFJlc3BvbnNlEi8KCmF0dGFjaG1lbnQYASABKAsyGy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudCImCg1EZXRhY2hSZXF1ZXN0EhUKDWF0dGFjaG1lbnRfaWQYASABKAkiEAoORGV0YWNoUmVzcG9uc2UiLAoWTGlzdEF0dGFjaG1lbnRzUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJIksKF0xpc3RBdHRhY2htZW50c1Jlc3BvbnNlEjAKC2F0dGFjaG1lbnRzGAEgAygLMhsua2lsZC5uZXR3b3JrLnYxLkF0dGFjaG1lbnQiHwoHV2lyZVJlZhIJCgFhGAEgASgJEgkKAWIYAiABKAkiZwoTV2F0Y2hUcmFmZmljUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJEicKBXdpcmVzGAIgAygLMhgua2lsZC5uZXR3b3JrLnYxLldpcmVSZWYSEwoLaW50ZXJ2YWxfbXMYAyABKA0idgoKV2lyZVNhbXBsZRIJCgFhGAEgASgJEgkKAWIYAiABKAkSEgoKYV90b19iX2JwcxgDIAEoBBISCgpiX3RvX2FfYnBzGAQgASgEEhQKDGFfdG9fYl9ieXRlcxgFIAEoBBIUCgxiX3RvX2FfYnl0ZXMYBiABKAQiUwoUV2F0Y2hUcmFmZmljUmVzcG9uc2USDwoHdGltZV9tcxgBIAEoAxIqCgV3aXJlcxgCIAMoCzIbLmtpbGQubmV0d29yay52MS5XaXJlU2FtcGxlKoIBCg5BdHRhY2htZW50S2luZBIfChtBVFRBQ0hNRU5UX0tJTkRfVU5TUEVDSUZJRUQQABIZChVBVFRBQ0hNRU5UX0tJTkRfTkVUTlMQARIXChNBVFRBQ0hNRU5UX0tJTkRfVEFQEAISGwoXQVRUQUNITUVOVF9LSU5EX0ZPUkVJR04QAzK/BgoOTmV0d29ya1NlcnZpY2USZAoPR2V0Q2FwYWJpbGl0aWVzEicua2lsZC5uZXR3b3JrLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaKC5raWxkLm5ldHdvcmsudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USTwoIVmFsaWRhdGUSIC5raWxkLm5ldHdvcmsudjEuVmFsaWRhdGVSZXF1ZXN0GiEua2lsZC5uZXR3b3JrLnYxLlZhbGlkYXRlUmVzcG9uc2USXgoNRW5zdXJlTmV0d29yaxIlLmtpbGQubmV0d29yay52MS5FbnN1cmVOZXR3b3JrUmVxdWVzdBomLmtpbGQubmV0d29yay52MS5FbnN1cmVOZXR3b3JrUmVzcG9uc2USXgoNRGVsZXRlTmV0d29yaxIlLmtpbGQubmV0d29yay52MS5EZWxldGVOZXR3b3JrUmVxdWVzdBomLmtpbGQubmV0d29yay52MS5EZWxldGVOZXR3b3JrUmVzcG9uc2USWwoMTGlzdE5ldHdvcmtzEiQua2lsZC5uZXR3b3JrLnYxLkxpc3ROZXR3b3Jrc1JlcXVlc3QaJS5raWxkLm5ldHdvcmsudjEuTGlzdE5ldHdvcmtzUmVzcG9uc2USSQoGQXR0YWNoEh4ua2lsZC5uZXR3b3JrLnYxLkF0dGFjaFJlcXVlc3QaHy5raWxkLm5ldHdvcmsudjEuQXR0YWNoUmVzcG9uc2USSQoGRGV0YWNoEh4ua2lsZC5uZXR3b3JrLnYxLkRldGFjaFJlcXVlc3QaHy5raWxkLm5ldHdvcmsudjEuRGV0YWNoUmVzcG9uc2USZAoPTGlzdEF0dGFjaG1lbnRzEicua2lsZC5uZXR3b3JrLnYxLkxpc3RBdHRhY2htZW50c1JlcXVlc3QaKC5raWxkLm5ldHdvcmsudjEuTGlzdEF0dGFjaG1lbnRzUmVzcG9uc2USXQoMV2F0Y2hUcmFmZmljEiQua2lsZC5uZXR3b3JrLnYxLldhdGNoVHJhZmZpY1JlcXVlc3QaJS5raWxkLm5ldHdvcmsudjEuV2F0Y2hUcmFmZmljUmVzcG9uc2UwAUI5WjdnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL25ldHdvcmsvdjE7bmV0d29ya3YxYgZwcm90bzM", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.network.v1.Capabilities
@@ -68,6 +68,13 @@ export type Capabilities = Message<"kild.network.v1.Capabilities"> & {
    * @generated from field: bool cross_environment = 8;
    */
   crossEnvironment: boolean;
+
+  /**
+   * honours Attach limits (rates, block) and reports per-attachment byte counters
+   *
+   * @generated from field: bool limits = 9;
+   */
+  limits: boolean;
 };
 
 /**
@@ -273,6 +280,14 @@ export type DeleteNetworkRequest = Message<"kild.network.v1.DeleteNetworkRequest
    * @generated from field: string id = 1;
    */
   id: string;
+
+  /**
+   * Detach every live attachment first. Without it, deleting a network that
+   * still has attachments fails with FAILED_PRECONDITION and changes nothing.
+   *
+   * @generated from field: bool force = 2;
+   */
+  force: boolean;
 };
 
 /**
@@ -386,6 +401,14 @@ export type AttachRequest = Message<"kild.network.v1.AttachRequest"> & {
    * @generated from field: kild.network.v1.AttachmentKind kind = 5;
    */
   kind: AttachmentKind;
+
+  /**
+   * Bandwidth limits (D47). Attach again with new limits to change them in
+   * place; the address and namespace stay.
+   *
+   * @generated from field: kild.network.v1.Limits limits = 6;
+   */
+  limits?: Limits | undefined;
 };
 
 /**
@@ -394,6 +417,41 @@ export type AttachRequest = Message<"kild.network.v1.AttachRequest"> & {
  */
 export const AttachRequestSchema: GenMessage<AttachRequest> = /*@__PURE__*/
   messageDesc(file_kild_network_v1_network, 14);
+
+/**
+ * Limits apply to one attachment. Zero means unlimited.
+ *
+ * @generated from message kild.network.v1.Limits
+ */
+export type Limits = Message<"kild.network.v1.Limits"> & {
+  /**
+   * bytes per second into the workload
+   *
+   * @generated from field: uint64 ingress_bps = 1;
+   */
+  ingressBps: bigint;
+
+  /**
+   * bytes per second out of the workload
+   *
+   * @generated from field: uint64 egress_bps = 2;
+   */
+  egressBps: bigint;
+
+  /**
+   * drop all traffic except DNS (a used-up quota with action "block")
+   *
+   * @generated from field: bool blocked = 3;
+   */
+  blocked: boolean;
+};
+
+/**
+ * Describes the message kild.network.v1.Limits.
+ * Use `create(LimitsSchema)` to create a new message.
+ */
+export const LimitsSchema: GenMessage<Limits> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 15);
 
 /**
  * @generated from message kild.network.v1.Attachment
@@ -443,6 +501,25 @@ export type Attachment = Message<"kild.network.v1.Attachment"> & {
    * @generated from field: repeated string aliases = 9;
    */
   aliases: string[];
+
+  /**
+   * @generated from field: kild.network.v1.Limits limits = 10;
+   */
+  limits?: Limits | undefined;
+
+  /**
+   * Bytes into (rx) and out of (tx) the workload since it was attached, through
+   * every path (other workloads, the host, egress). The core diffs these for
+   * quotas; a value lower than the last one means the counter was reset.
+   *
+   * @generated from field: uint64 rx_bytes = 11;
+   */
+  rxBytes: bigint;
+
+  /**
+   * @generated from field: uint64 tx_bytes = 12;
+   */
+  txBytes: bigint;
 };
 
 /**
@@ -450,7 +527,7 @@ export type Attachment = Message<"kild.network.v1.Attachment"> & {
  * Use `create(AttachmentSchema)` to create a new message.
  */
 export const AttachmentSchema: GenMessage<Attachment> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 15);
+  messageDesc(file_kild_network_v1_network, 16);
 
 /**
  * @generated from message kild.network.v1.AttachResponse
@@ -467,7 +544,7 @@ export type AttachResponse = Message<"kild.network.v1.AttachResponse"> & {
  * Use `create(AttachResponseSchema)` to create a new message.
  */
 export const AttachResponseSchema: GenMessage<AttachResponse> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 16);
+  messageDesc(file_kild_network_v1_network, 17);
 
 /**
  * @generated from message kild.network.v1.DetachRequest
@@ -484,7 +561,7 @@ export type DetachRequest = Message<"kild.network.v1.DetachRequest"> & {
  * Use `create(DetachRequestSchema)` to create a new message.
  */
 export const DetachRequestSchema: GenMessage<DetachRequest> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 17);
+  messageDesc(file_kild_network_v1_network, 18);
 
 /**
  * @generated from message kild.network.v1.DetachResponse
@@ -497,7 +574,7 @@ export type DetachResponse = Message<"kild.network.v1.DetachResponse"> & {
  * Use `create(DetachResponseSchema)` to create a new message.
  */
 export const DetachResponseSchema: GenMessage<DetachResponse> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 18);
+  messageDesc(file_kild_network_v1_network, 19);
 
 /**
  * @generated from message kild.network.v1.ListAttachmentsRequest
@@ -516,7 +593,7 @@ export type ListAttachmentsRequest = Message<"kild.network.v1.ListAttachmentsReq
  * Use `create(ListAttachmentsRequestSchema)` to create a new message.
  */
 export const ListAttachmentsRequestSchema: GenMessage<ListAttachmentsRequest> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 19);
+  messageDesc(file_kild_network_v1_network, 20);
 
 /**
  * @generated from message kild.network.v1.ListAttachmentsResponse
@@ -533,7 +610,7 @@ export type ListAttachmentsResponse = Message<"kild.network.v1.ListAttachmentsRe
  * Use `create(ListAttachmentsResponseSchema)` to create a new message.
  */
 export const ListAttachmentsResponseSchema: GenMessage<ListAttachmentsResponse> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 20);
+  messageDesc(file_kild_network_v1_network, 21);
 
 /**
  * @generated from message kild.network.v1.WireRef
@@ -557,7 +634,7 @@ export type WireRef = Message<"kild.network.v1.WireRef"> & {
  * Use `create(WireRefSchema)` to create a new message.
  */
 export const WireRefSchema: GenMessage<WireRef> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 21);
+  messageDesc(file_kild_network_v1_network, 22);
 
 /**
  * @generated from message kild.network.v1.WatchTrafficRequest
@@ -588,7 +665,7 @@ export type WatchTrafficRequest = Message<"kild.network.v1.WatchTrafficRequest">
  * Use `create(WatchTrafficRequestSchema)` to create a new message.
  */
 export const WatchTrafficRequestSchema: GenMessage<WatchTrafficRequest> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 22);
+  messageDesc(file_kild_network_v1_network, 23);
 
 /**
  * @generated from message kild.network.v1.WireSample
@@ -615,6 +692,19 @@ export type WireSample = Message<"kild.network.v1.WireSample"> & {
    * @generated from field: uint64 b_to_a_bps = 4;
    */
   bToABps: bigint;
+
+  /**
+   * Total bytes each way since the pair was first seen, for D42's traffic
+   * wires and table. Monotonic until the component restarts (then lower).
+   *
+   * @generated from field: uint64 a_to_b_bytes = 5;
+   */
+  aToBBytes: bigint;
+
+  /**
+   * @generated from field: uint64 b_to_a_bytes = 6;
+   */
+  bToABytes: bigint;
 };
 
 /**
@@ -622,7 +712,7 @@ export type WireSample = Message<"kild.network.v1.WireSample"> & {
  * Use `create(WireSampleSchema)` to create a new message.
  */
 export const WireSampleSchema: GenMessage<WireSample> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 23);
+  messageDesc(file_kild_network_v1_network, 24);
 
 /**
  * @generated from message kild.network.v1.WatchTrafficResponse
@@ -644,7 +734,7 @@ export type WatchTrafficResponse = Message<"kild.network.v1.WatchTrafficResponse
  * Use `create(WatchTrafficResponseSchema)` to create a new message.
  */
 export const WatchTrafficResponseSchema: GenMessage<WatchTrafficResponse> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 24);
+  messageDesc(file_kild_network_v1_network, 25);
 
 /**
  * @generated from enum kild.network.v1.AttachmentKind

@@ -31,6 +31,7 @@ const (
 	PrefixComponent   = "cmp"
 	PrefixJob         = "job"
 	PrefixInstance    = "ins"
+	PrefixVolumeGroup = "vgr"
 )
 
 var (

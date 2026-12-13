@@ -91,6 +91,7 @@ type Capabilities struct {
 	Mesh             bool                   `protobuf:"varint,6,opt,name=mesh,proto3" json:"mesh,omitempty"` // multi-node
 	TrafficCounters  bool                   `protobuf:"varint,7,opt,name=traffic_counters,json=trafficCounters,proto3" json:"traffic_counters,omitempty"`
 	CrossEnvironment bool                   `protobuf:"varint,8,opt,name=cross_environment,json=crossEnvironment,proto3" json:"cross_environment,omitempty"` // "reachable from other environments"
+	Limits           bool                   `protobuf:"varint,9,opt,name=limits,proto3" json:"limits,omitempty"`                                             // honours Attach limits (rates, block) and reports per-attachment byte counters
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -177,6 +178,13 @@ func (x *Capabilities) GetTrafficCounters() bool {
 func (x *Capabilities) GetCrossEnvironment() bool {
 	if x != nil {
 		return x.CrossEnvironment
+	}
+	return false
+}
+
+func (x *Capabilities) GetLimits() bool {
+	if x != nil {
+		return x.Limits
 	}
 	return false
 }
@@ -606,8 +614,11 @@ func (x *EnsureNetworkResponse) GetNetwork() *Network {
 }
 
 type DeleteNetworkRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// Detach every live attachment first. Without it, deleting a network that
+	// still has attachments fails with FAILED_PRECONDITION and changes nothing.
+	Force         bool `protobuf:"varint,2,opt,name=force,proto3" json:"force,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -647,6 +658,13 @@ func (x *DeleteNetworkRequest) GetId() string {
 		return x.Id
 	}
 	return ""
+}
+
+func (x *DeleteNetworkRequest) GetForce() bool {
+	if x != nil {
+		return x.Force
+	}
+	return false
 }
 
 type DeleteNetworkResponse struct {
@@ -826,12 +844,15 @@ func (x *HostPort) GetProtocol() string {
 }
 
 type AttachRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	NetworkId     string                 `protobuf:"bytes,1,opt,name=network_id,json=networkId,proto3" json:"network_id,omitempty"`
-	WorkloadId    string                 `protobuf:"bytes,2,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
-	Aliases       []string               `protobuf:"bytes,3,rep,name=aliases,proto3" json:"aliases,omitempty"` // DNS names: "api", "1.api"
-	HostPorts     []*HostPort            `protobuf:"bytes,4,rep,name=host_ports,json=hostPorts,proto3" json:"host_ports,omitempty"`
-	Kind          AttachmentKind         `protobuf:"varint,5,opt,name=kind,proto3,enum=kild.network.v1.AttachmentKind" json:"kind,omitempty"` // what the backend can take
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	NetworkId  string                 `protobuf:"bytes,1,opt,name=network_id,json=networkId,proto3" json:"network_id,omitempty"`
+	WorkloadId string                 `protobuf:"bytes,2,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
+	Aliases    []string               `protobuf:"bytes,3,rep,name=aliases,proto3" json:"aliases,omitempty"` // DNS names: "api", "1.api"
+	HostPorts  []*HostPort            `protobuf:"bytes,4,rep,name=host_ports,json=hostPorts,proto3" json:"host_ports,omitempty"`
+	Kind       AttachmentKind         `protobuf:"varint,5,opt,name=kind,proto3,enum=kild.network.v1.AttachmentKind" json:"kind,omitempty"` // what the backend can take
+	// Bandwidth limits (D47). Attach again with new limits to change them in
+	// place; the address and namespace stay.
+	Limits        *Limits `protobuf:"bytes,6,opt,name=limits,proto3" json:"limits,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -901,24 +922,98 @@ func (x *AttachRequest) GetKind() AttachmentKind {
 	return AttachmentKind_ATTACHMENT_KIND_UNSPECIFIED
 }
 
-type Attachment struct {
+func (x *AttachRequest) GetLimits() *Limits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+// Limits apply to one attachment. Zero means unlimited.
+type Limits struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	NetworkId     string                 `protobuf:"bytes,2,opt,name=network_id,json=networkId,proto3" json:"network_id,omitempty"`
-	WorkloadId    string                 `protobuf:"bytes,3,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
-	Kind          AttachmentKind         `protobuf:"varint,4,opt,name=kind,proto3,enum=kild.network.v1.AttachmentKind" json:"kind,omitempty"`
-	Ipv4          string                 `protobuf:"bytes,5,opt,name=ipv4,proto3" json:"ipv4,omitempty"`
-	Ipv6          string                 `protobuf:"bytes,6,opt,name=ipv6,proto3" json:"ipv6,omitempty"`
-	NetnsPath     string                 `protobuf:"bytes,7,opt,name=netns_path,json=netnsPath,proto3" json:"netns_path,omitempty"`
-	TapDevice     string                 `protobuf:"bytes,8,opt,name=tap_device,json=tapDevice,proto3" json:"tap_device,omitempty"`
-	Aliases       []string               `protobuf:"bytes,9,rep,name=aliases,proto3" json:"aliases,omitempty"`
+	IngressBps    uint64                 `protobuf:"varint,1,opt,name=ingress_bps,json=ingressBps,proto3" json:"ingress_bps,omitempty"` // bytes per second into the workload
+	EgressBps     uint64                 `protobuf:"varint,2,opt,name=egress_bps,json=egressBps,proto3" json:"egress_bps,omitempty"`    // bytes per second out of the workload
+	Blocked       bool                   `protobuf:"varint,3,opt,name=blocked,proto3" json:"blocked,omitempty"`                         // drop all traffic except DNS (a used-up quota with action "block")
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Limits) Reset() {
+	*x = Limits{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Limits) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Limits) ProtoMessage() {}
+
+func (x *Limits) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Limits.ProtoReflect.Descriptor instead.
+func (*Limits) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *Limits) GetIngressBps() uint64 {
+	if x != nil {
+		return x.IngressBps
+	}
+	return 0
+}
+
+func (x *Limits) GetEgressBps() uint64 {
+	if x != nil {
+		return x.EgressBps
+	}
+	return 0
+}
+
+func (x *Limits) GetBlocked() bool {
+	if x != nil {
+		return x.Blocked
+	}
+	return false
+}
+
+type Attachment struct {
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	NetworkId  string                 `protobuf:"bytes,2,opt,name=network_id,json=networkId,proto3" json:"network_id,omitempty"`
+	WorkloadId string                 `protobuf:"bytes,3,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
+	Kind       AttachmentKind         `protobuf:"varint,4,opt,name=kind,proto3,enum=kild.network.v1.AttachmentKind" json:"kind,omitempty"`
+	Ipv4       string                 `protobuf:"bytes,5,opt,name=ipv4,proto3" json:"ipv4,omitempty"`
+	Ipv6       string                 `protobuf:"bytes,6,opt,name=ipv6,proto3" json:"ipv6,omitempty"`
+	NetnsPath  string                 `protobuf:"bytes,7,opt,name=netns_path,json=netnsPath,proto3" json:"netns_path,omitempty"`
+	TapDevice  string                 `protobuf:"bytes,8,opt,name=tap_device,json=tapDevice,proto3" json:"tap_device,omitempty"`
+	Aliases    []string               `protobuf:"bytes,9,rep,name=aliases,proto3" json:"aliases,omitempty"`
+	Limits     *Limits                `protobuf:"bytes,10,opt,name=limits,proto3" json:"limits,omitempty"`
+	// Bytes into (rx) and out of (tx) the workload since it was attached, through
+	// every path (other workloads, the host, egress). The core diffs these for
+	// quotas; a value lower than the last one means the counter was reset.
+	RxBytes       uint64 `protobuf:"varint,11,opt,name=rx_bytes,json=rxBytes,proto3" json:"rx_bytes,omitempty"`
+	TxBytes       uint64 `protobuf:"varint,12,opt,name=tx_bytes,json=txBytes,proto3" json:"tx_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Attachment) Reset() {
 	*x = Attachment{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[15]
+	mi := &file_kild_network_v1_network_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -930,7 +1025,7 @@ func (x *Attachment) String() string {
 func (*Attachment) ProtoMessage() {}
 
 func (x *Attachment) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[15]
+	mi := &file_kild_network_v1_network_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -943,7 +1038,7 @@ func (x *Attachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attachment.ProtoReflect.Descriptor instead.
 func (*Attachment) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{15}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Attachment) GetId() string {
@@ -1009,6 +1104,27 @@ func (x *Attachment) GetAliases() []string {
 	return nil
 }
 
+func (x *Attachment) GetLimits() *Limits {
+	if x != nil {
+		return x.Limits
+	}
+	return nil
+}
+
+func (x *Attachment) GetRxBytes() uint64 {
+	if x != nil {
+		return x.RxBytes
+	}
+	return 0
+}
+
+func (x *Attachment) GetTxBytes() uint64 {
+	if x != nil {
+		return x.TxBytes
+	}
+	return 0
+}
+
 type AttachResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Attachment    *Attachment            `protobuf:"bytes,1,opt,name=attachment,proto3" json:"attachment,omitempty"`
@@ -1018,7 +1134,7 @@ type AttachResponse struct {
 
 func (x *AttachResponse) Reset() {
 	*x = AttachResponse{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[16]
+	mi := &file_kild_network_v1_network_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1030,7 +1146,7 @@ func (x *AttachResponse) String() string {
 func (*AttachResponse) ProtoMessage() {}
 
 func (x *AttachResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[16]
+	mi := &file_kild_network_v1_network_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1043,7 +1159,7 @@ func (x *AttachResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachResponse.ProtoReflect.Descriptor instead.
 func (*AttachResponse) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{16}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *AttachResponse) GetAttachment() *Attachment {
@@ -1062,7 +1178,7 @@ type DetachRequest struct {
 
 func (x *DetachRequest) Reset() {
 	*x = DetachRequest{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[17]
+	mi := &file_kild_network_v1_network_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1074,7 +1190,7 @@ func (x *DetachRequest) String() string {
 func (*DetachRequest) ProtoMessage() {}
 
 func (x *DetachRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[17]
+	mi := &file_kild_network_v1_network_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1087,7 +1203,7 @@ func (x *DetachRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetachRequest.ProtoReflect.Descriptor instead.
 func (*DetachRequest) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{17}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *DetachRequest) GetAttachmentId() string {
@@ -1105,7 +1221,7 @@ type DetachResponse struct {
 
 func (x *DetachResponse) Reset() {
 	*x = DetachResponse{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[18]
+	mi := &file_kild_network_v1_network_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1117,7 +1233,7 @@ func (x *DetachResponse) String() string {
 func (*DetachResponse) ProtoMessage() {}
 
 func (x *DetachResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[18]
+	mi := &file_kild_network_v1_network_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1130,7 +1246,7 @@ func (x *DetachResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetachResponse.ProtoReflect.Descriptor instead.
 func (*DetachResponse) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{18}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{19}
 }
 
 type ListAttachmentsRequest struct {
@@ -1142,7 +1258,7 @@ type ListAttachmentsRequest struct {
 
 func (x *ListAttachmentsRequest) Reset() {
 	*x = ListAttachmentsRequest{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[19]
+	mi := &file_kild_network_v1_network_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1154,7 +1270,7 @@ func (x *ListAttachmentsRequest) String() string {
 func (*ListAttachmentsRequest) ProtoMessage() {}
 
 func (x *ListAttachmentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[19]
+	mi := &file_kild_network_v1_network_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1167,7 +1283,7 @@ func (x *ListAttachmentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAttachmentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAttachmentsRequest) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{19}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ListAttachmentsRequest) GetNetworkId() string {
@@ -1186,7 +1302,7 @@ type ListAttachmentsResponse struct {
 
 func (x *ListAttachmentsResponse) Reset() {
 	*x = ListAttachmentsResponse{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[20]
+	mi := &file_kild_network_v1_network_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1198,7 +1314,7 @@ func (x *ListAttachmentsResponse) String() string {
 func (*ListAttachmentsResponse) ProtoMessage() {}
 
 func (x *ListAttachmentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[20]
+	mi := &file_kild_network_v1_network_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1211,7 +1327,7 @@ func (x *ListAttachmentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAttachmentsResponse.ProtoReflect.Descriptor instead.
 func (*ListAttachmentsResponse) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{20}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ListAttachmentsResponse) GetAttachments() []*Attachment {
@@ -1231,7 +1347,7 @@ type WireRef struct {
 
 func (x *WireRef) Reset() {
 	*x = WireRef{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[21]
+	mi := &file_kild_network_v1_network_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1243,7 +1359,7 @@ func (x *WireRef) String() string {
 func (*WireRef) ProtoMessage() {}
 
 func (x *WireRef) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[21]
+	mi := &file_kild_network_v1_network_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1256,7 +1372,7 @@ func (x *WireRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WireRef.ProtoReflect.Descriptor instead.
 func (*WireRef) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{21}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *WireRef) GetA() string {
@@ -1284,7 +1400,7 @@ type WatchTrafficRequest struct {
 
 func (x *WatchTrafficRequest) Reset() {
 	*x = WatchTrafficRequest{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[22]
+	mi := &file_kild_network_v1_network_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1296,7 +1412,7 @@ func (x *WatchTrafficRequest) String() string {
 func (*WatchTrafficRequest) ProtoMessage() {}
 
 func (x *WatchTrafficRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[22]
+	mi := &file_kild_network_v1_network_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1309,7 +1425,7 @@ func (x *WatchTrafficRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchTrafficRequest.ProtoReflect.Descriptor instead.
 func (*WatchTrafficRequest) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{22}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *WatchTrafficRequest) GetNetworkId() string {
@@ -1334,18 +1450,22 @@ func (x *WatchTrafficRequest) GetIntervalMs() uint32 {
 }
 
 type WireSample struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	A             string                 `protobuf:"bytes,1,opt,name=a,proto3" json:"a,omitempty"` // a < b lexically, so each wire appears once
-	B             string                 `protobuf:"bytes,2,opt,name=b,proto3" json:"b,omitempty"`
-	AToBBps       uint64                 `protobuf:"varint,3,opt,name=a_to_b_bps,json=aToBBps,proto3" json:"a_to_b_bps,omitempty"`
-	BToABps       uint64                 `protobuf:"varint,4,opt,name=b_to_a_bps,json=bToABps,proto3" json:"b_to_a_bps,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	A       string                 `protobuf:"bytes,1,opt,name=a,proto3" json:"a,omitempty"` // a < b lexically, so each wire appears once
+	B       string                 `protobuf:"bytes,2,opt,name=b,proto3" json:"b,omitempty"`
+	AToBBps uint64                 `protobuf:"varint,3,opt,name=a_to_b_bps,json=aToBBps,proto3" json:"a_to_b_bps,omitempty"`
+	BToABps uint64                 `protobuf:"varint,4,opt,name=b_to_a_bps,json=bToABps,proto3" json:"b_to_a_bps,omitempty"`
+	// Total bytes each way since the pair was first seen, for D42's traffic
+	// wires and table. Monotonic until the component restarts (then lower).
+	AToBBytes     uint64 `protobuf:"varint,5,opt,name=a_to_b_bytes,json=aToBBytes,proto3" json:"a_to_b_bytes,omitempty"`
+	BToABytes     uint64 `protobuf:"varint,6,opt,name=b_to_a_bytes,json=bToABytes,proto3" json:"b_to_a_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WireSample) Reset() {
 	*x = WireSample{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[23]
+	mi := &file_kild_network_v1_network_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1357,7 +1477,7 @@ func (x *WireSample) String() string {
 func (*WireSample) ProtoMessage() {}
 
 func (x *WireSample) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[23]
+	mi := &file_kild_network_v1_network_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1370,7 +1490,7 @@ func (x *WireSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WireSample.ProtoReflect.Descriptor instead.
 func (*WireSample) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{23}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *WireSample) GetA() string {
@@ -1401,6 +1521,20 @@ func (x *WireSample) GetBToABps() uint64 {
 	return 0
 }
 
+func (x *WireSample) GetAToBBytes() uint64 {
+	if x != nil {
+		return x.AToBBytes
+	}
+	return 0
+}
+
+func (x *WireSample) GetBToABytes() uint64 {
+	if x != nil {
+		return x.BToABytes
+	}
+	return 0
+}
+
 type WatchTrafficResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TimeMs        int64                  `protobuf:"varint,1,opt,name=time_ms,json=timeMs,proto3" json:"time_ms,omitempty"`
@@ -1411,7 +1545,7 @@ type WatchTrafficResponse struct {
 
 func (x *WatchTrafficResponse) Reset() {
 	*x = WatchTrafficResponse{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[24]
+	mi := &file_kild_network_v1_network_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1423,7 +1557,7 @@ func (x *WatchTrafficResponse) String() string {
 func (*WatchTrafficResponse) ProtoMessage() {}
 
 func (x *WatchTrafficResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[24]
+	mi := &file_kild_network_v1_network_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1436,7 +1570,7 @@ func (x *WatchTrafficResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchTrafficResponse.ProtoReflect.Descriptor instead.
 func (*WatchTrafficResponse) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{24}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *WatchTrafficResponse) GetTimeMs() int64 {
@@ -1457,7 +1591,7 @@ var File_kild_network_v1_network_proto protoreflect.FileDescriptor
 
 const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/network/v1/network.proto\x12\x0fkild.network.v1\x1a!kild/component/v1/component.proto\"\x9f\x02\n" +
+	"\x1dkild/network/v1/network.proto\x12\x0fkild.network.v1\x1a!kild/component/v1/component.proto\"\xb7\x02\n" +
 	"\fCapabilities\x12\x12\n" +
 	"\x04ipv4\x18\x01 \x01(\bR\x04ipv4\x12\x12\n" +
 	"\x04ipv6\x18\x02 \x01(\bR\x04ipv6\x12J\n" +
@@ -1467,7 +1601,8 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x03dns\x18\x05 \x01(\bR\x03dns\x12\x12\n" +
 	"\x04mesh\x18\x06 \x01(\bR\x04mesh\x12)\n" +
 	"\x10traffic_counters\x18\a \x01(\bR\x0ftrafficCounters\x12+\n" +
-	"\x11cross_environment\x18\b \x01(\bR\x10crossEnvironment\"\x18\n" +
+	"\x11cross_environment\x18\b \x01(\bR\x10crossEnvironment\x12\x16\n" +
+	"\x06limits\x18\t \x01(\bR\x06limits\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.network.v1.CapabilitiesR\fcapabilities\"\xb2\x01\n" +
@@ -1493,9 +1628,10 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x14EnsureNetworkRequest\x120\n" +
 	"\x04spec\x18\x01 \x01(\v2\x1c.kild.network.v1.NetworkSpecR\x04spec\"K\n" +
 	"\x15EnsureNetworkResponse\x122\n" +
-	"\anetwork\x18\x01 \x01(\v2\x18.kild.network.v1.NetworkR\anetwork\"&\n" +
+	"\anetwork\x18\x01 \x01(\v2\x18.kild.network.v1.NetworkR\anetwork\"<\n" +
 	"\x14DeleteNetworkRequest\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\x17\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05force\x18\x02 \x01(\bR\x05force\"\x17\n" +
 	"\x15DeleteNetworkResponse\"\x15\n" +
 	"\x13ListNetworksRequest\"L\n" +
 	"\x14ListNetworksResponse\x124\n" +
@@ -1503,7 +1639,7 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\bHostPort\x12\x1b\n" +
 	"\thost_port\x18\x01 \x01(\rR\bhostPort\x12%\n" +
 	"\x0econtainer_port\x18\x02 \x01(\rR\rcontainerPort\x12\x1a\n" +
-	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\xd8\x01\n" +
+	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\x89\x02\n" +
 	"\rAttachRequest\x12\x1d\n" +
 	"\n" +
 	"network_id\x18\x01 \x01(\tR\tnetworkId\x12\x1f\n" +
@@ -1512,7 +1648,14 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\aaliases\x18\x03 \x03(\tR\aaliases\x128\n" +
 	"\n" +
 	"host_ports\x18\x04 \x03(\v2\x19.kild.network.v1.HostPortR\thostPorts\x123\n" +
-	"\x04kind\x18\x05 \x01(\x0e2\x1f.kild.network.v1.AttachmentKindR\x04kind\"\x91\x02\n" +
+	"\x04kind\x18\x05 \x01(\x0e2\x1f.kild.network.v1.AttachmentKindR\x04kind\x12/\n" +
+	"\x06limits\x18\x06 \x01(\v2\x17.kild.network.v1.LimitsR\x06limits\"b\n" +
+	"\x06Limits\x12\x1f\n" +
+	"\vingress_bps\x18\x01 \x01(\x04R\n" +
+	"ingressBps\x12\x1d\n" +
+	"\n" +
+	"egress_bps\x18\x02 \x01(\x04R\tegressBps\x12\x18\n" +
+	"\ablocked\x18\x03 \x01(\bR\ablocked\"\xf8\x02\n" +
 	"\n" +
 	"Attachment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -1527,7 +1670,11 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"netns_path\x18\a \x01(\tR\tnetnsPath\x12\x1d\n" +
 	"\n" +
 	"tap_device\x18\b \x01(\tR\ttapDevice\x12\x18\n" +
-	"\aaliases\x18\t \x03(\tR\aaliases\"M\n" +
+	"\aaliases\x18\t \x03(\tR\aaliases\x12/\n" +
+	"\x06limits\x18\n" +
+	" \x01(\v2\x17.kild.network.v1.LimitsR\x06limits\x12\x19\n" +
+	"\brx_bytes\x18\v \x01(\x04R\arxBytes\x12\x19\n" +
+	"\btx_bytes\x18\f \x01(\x04R\atxBytes\"M\n" +
 	"\x0eAttachResponse\x12;\n" +
 	"\n" +
 	"attachment\x18\x01 \x01(\v2\x1b.kild.network.v1.AttachmentR\n" +
@@ -1548,7 +1695,7 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"network_id\x18\x01 \x01(\tR\tnetworkId\x12.\n" +
 	"\x05wires\x18\x02 \x03(\v2\x18.kild.network.v1.WireRefR\x05wires\x12\x1f\n" +
 	"\vinterval_ms\x18\x03 \x01(\rR\n" +
-	"intervalMs\"b\n" +
+	"intervalMs\"\xa4\x01\n" +
 	"\n" +
 	"WireSample\x12\f\n" +
 	"\x01a\x18\x01 \x01(\tR\x01a\x12\f\n" +
@@ -1556,7 +1703,9 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\n" +
 	"a_to_b_bps\x18\x03 \x01(\x04R\aaToBBps\x12\x1b\n" +
 	"\n" +
-	"b_to_a_bps\x18\x04 \x01(\x04R\abToABps\"b\n" +
+	"b_to_a_bps\x18\x04 \x01(\x04R\abToABps\x12\x1f\n" +
+	"\fa_to_b_bytes\x18\x05 \x01(\x04R\taToBBytes\x12\x1f\n" +
+	"\fb_to_a_bytes\x18\x06 \x01(\x04R\tbToABytes\"b\n" +
 	"\x14WatchTrafficResponse\x12\x17\n" +
 	"\atime_ms\x18\x01 \x01(\x03R\x06timeMs\x121\n" +
 	"\x05wires\x18\x02 \x03(\v2\x1b.kild.network.v1.WireSampleR\x05wires*\x82\x01\n" +
@@ -1589,7 +1738,7 @@ func file_kild_network_v1_network_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_network_v1_network_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_kild_network_v1_network_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_kild_network_v1_network_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_kild_network_v1_network_proto_goTypes = []any{
 	(AttachmentKind)(0),             // 0: kild.network.v1.AttachmentKind
 	(*Capabilities)(nil),            // 1: kild.network.v1.Capabilities
@@ -1607,57 +1756,60 @@ var file_kild_network_v1_network_proto_goTypes = []any{
 	(*ListNetworksResponse)(nil),    // 13: kild.network.v1.ListNetworksResponse
 	(*HostPort)(nil),                // 14: kild.network.v1.HostPort
 	(*AttachRequest)(nil),           // 15: kild.network.v1.AttachRequest
-	(*Attachment)(nil),              // 16: kild.network.v1.Attachment
-	(*AttachResponse)(nil),          // 17: kild.network.v1.AttachResponse
-	(*DetachRequest)(nil),           // 18: kild.network.v1.DetachRequest
-	(*DetachResponse)(nil),          // 19: kild.network.v1.DetachResponse
-	(*ListAttachmentsRequest)(nil),  // 20: kild.network.v1.ListAttachmentsRequest
-	(*ListAttachmentsResponse)(nil), // 21: kild.network.v1.ListAttachmentsResponse
-	(*WireRef)(nil),                 // 22: kild.network.v1.WireRef
-	(*WatchTrafficRequest)(nil),     // 23: kild.network.v1.WatchTrafficRequest
-	(*WireSample)(nil),              // 24: kild.network.v1.WireSample
-	(*WatchTrafficResponse)(nil),    // 25: kild.network.v1.WatchTrafficResponse
-	(*v1.Diagnostics)(nil),          // 26: kild.component.v1.Diagnostics
+	(*Limits)(nil),                  // 16: kild.network.v1.Limits
+	(*Attachment)(nil),              // 17: kild.network.v1.Attachment
+	(*AttachResponse)(nil),          // 18: kild.network.v1.AttachResponse
+	(*DetachRequest)(nil),           // 19: kild.network.v1.DetachRequest
+	(*DetachResponse)(nil),          // 20: kild.network.v1.DetachResponse
+	(*ListAttachmentsRequest)(nil),  // 21: kild.network.v1.ListAttachmentsRequest
+	(*ListAttachmentsResponse)(nil), // 22: kild.network.v1.ListAttachmentsResponse
+	(*WireRef)(nil),                 // 23: kild.network.v1.WireRef
+	(*WatchTrafficRequest)(nil),     // 24: kild.network.v1.WatchTrafficRequest
+	(*WireSample)(nil),              // 25: kild.network.v1.WireSample
+	(*WatchTrafficResponse)(nil),    // 26: kild.network.v1.WatchTrafficResponse
+	(*v1.Diagnostics)(nil),          // 27: kild.component.v1.Diagnostics
 }
 var file_kild_network_v1_network_proto_depIdxs = []int32{
 	0,  // 0: kild.network.v1.Capabilities.attachment_kinds:type_name -> kild.network.v1.AttachmentKind
 	1,  // 1: kild.network.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.network.v1.Capabilities
 	4,  // 2: kild.network.v1.Network.spec:type_name -> kild.network.v1.NetworkSpec
 	4,  // 3: kild.network.v1.ValidateRequest.spec:type_name -> kild.network.v1.NetworkSpec
-	26, // 4: kild.network.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	27, // 4: kild.network.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
 	4,  // 5: kild.network.v1.EnsureNetworkRequest.spec:type_name -> kild.network.v1.NetworkSpec
 	5,  // 6: kild.network.v1.EnsureNetworkResponse.network:type_name -> kild.network.v1.Network
 	5,  // 7: kild.network.v1.ListNetworksResponse.networks:type_name -> kild.network.v1.Network
 	14, // 8: kild.network.v1.AttachRequest.host_ports:type_name -> kild.network.v1.HostPort
 	0,  // 9: kild.network.v1.AttachRequest.kind:type_name -> kild.network.v1.AttachmentKind
-	0,  // 10: kild.network.v1.Attachment.kind:type_name -> kild.network.v1.AttachmentKind
-	16, // 11: kild.network.v1.AttachResponse.attachment:type_name -> kild.network.v1.Attachment
-	16, // 12: kild.network.v1.ListAttachmentsResponse.attachments:type_name -> kild.network.v1.Attachment
-	22, // 13: kild.network.v1.WatchTrafficRequest.wires:type_name -> kild.network.v1.WireRef
-	24, // 14: kild.network.v1.WatchTrafficResponse.wires:type_name -> kild.network.v1.WireSample
-	2,  // 15: kild.network.v1.NetworkService.GetCapabilities:input_type -> kild.network.v1.GetCapabilitiesRequest
-	6,  // 16: kild.network.v1.NetworkService.Validate:input_type -> kild.network.v1.ValidateRequest
-	8,  // 17: kild.network.v1.NetworkService.EnsureNetwork:input_type -> kild.network.v1.EnsureNetworkRequest
-	10, // 18: kild.network.v1.NetworkService.DeleteNetwork:input_type -> kild.network.v1.DeleteNetworkRequest
-	12, // 19: kild.network.v1.NetworkService.ListNetworks:input_type -> kild.network.v1.ListNetworksRequest
-	15, // 20: kild.network.v1.NetworkService.Attach:input_type -> kild.network.v1.AttachRequest
-	18, // 21: kild.network.v1.NetworkService.Detach:input_type -> kild.network.v1.DetachRequest
-	20, // 22: kild.network.v1.NetworkService.ListAttachments:input_type -> kild.network.v1.ListAttachmentsRequest
-	23, // 23: kild.network.v1.NetworkService.WatchTraffic:input_type -> kild.network.v1.WatchTrafficRequest
-	3,  // 24: kild.network.v1.NetworkService.GetCapabilities:output_type -> kild.network.v1.GetCapabilitiesResponse
-	7,  // 25: kild.network.v1.NetworkService.Validate:output_type -> kild.network.v1.ValidateResponse
-	9,  // 26: kild.network.v1.NetworkService.EnsureNetwork:output_type -> kild.network.v1.EnsureNetworkResponse
-	11, // 27: kild.network.v1.NetworkService.DeleteNetwork:output_type -> kild.network.v1.DeleteNetworkResponse
-	13, // 28: kild.network.v1.NetworkService.ListNetworks:output_type -> kild.network.v1.ListNetworksResponse
-	17, // 29: kild.network.v1.NetworkService.Attach:output_type -> kild.network.v1.AttachResponse
-	19, // 30: kild.network.v1.NetworkService.Detach:output_type -> kild.network.v1.DetachResponse
-	21, // 31: kild.network.v1.NetworkService.ListAttachments:output_type -> kild.network.v1.ListAttachmentsResponse
-	25, // 32: kild.network.v1.NetworkService.WatchTraffic:output_type -> kild.network.v1.WatchTrafficResponse
-	24, // [24:33] is the sub-list for method output_type
-	15, // [15:24] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	16, // 10: kild.network.v1.AttachRequest.limits:type_name -> kild.network.v1.Limits
+	0,  // 11: kild.network.v1.Attachment.kind:type_name -> kild.network.v1.AttachmentKind
+	16, // 12: kild.network.v1.Attachment.limits:type_name -> kild.network.v1.Limits
+	17, // 13: kild.network.v1.AttachResponse.attachment:type_name -> kild.network.v1.Attachment
+	17, // 14: kild.network.v1.ListAttachmentsResponse.attachments:type_name -> kild.network.v1.Attachment
+	23, // 15: kild.network.v1.WatchTrafficRequest.wires:type_name -> kild.network.v1.WireRef
+	25, // 16: kild.network.v1.WatchTrafficResponse.wires:type_name -> kild.network.v1.WireSample
+	2,  // 17: kild.network.v1.NetworkService.GetCapabilities:input_type -> kild.network.v1.GetCapabilitiesRequest
+	6,  // 18: kild.network.v1.NetworkService.Validate:input_type -> kild.network.v1.ValidateRequest
+	8,  // 19: kild.network.v1.NetworkService.EnsureNetwork:input_type -> kild.network.v1.EnsureNetworkRequest
+	10, // 20: kild.network.v1.NetworkService.DeleteNetwork:input_type -> kild.network.v1.DeleteNetworkRequest
+	12, // 21: kild.network.v1.NetworkService.ListNetworks:input_type -> kild.network.v1.ListNetworksRequest
+	15, // 22: kild.network.v1.NetworkService.Attach:input_type -> kild.network.v1.AttachRequest
+	19, // 23: kild.network.v1.NetworkService.Detach:input_type -> kild.network.v1.DetachRequest
+	21, // 24: kild.network.v1.NetworkService.ListAttachments:input_type -> kild.network.v1.ListAttachmentsRequest
+	24, // 25: kild.network.v1.NetworkService.WatchTraffic:input_type -> kild.network.v1.WatchTrafficRequest
+	3,  // 26: kild.network.v1.NetworkService.GetCapabilities:output_type -> kild.network.v1.GetCapabilitiesResponse
+	7,  // 27: kild.network.v1.NetworkService.Validate:output_type -> kild.network.v1.ValidateResponse
+	9,  // 28: kild.network.v1.NetworkService.EnsureNetwork:output_type -> kild.network.v1.EnsureNetworkResponse
+	11, // 29: kild.network.v1.NetworkService.DeleteNetwork:output_type -> kild.network.v1.DeleteNetworkResponse
+	13, // 30: kild.network.v1.NetworkService.ListNetworks:output_type -> kild.network.v1.ListNetworksResponse
+	18, // 31: kild.network.v1.NetworkService.Attach:output_type -> kild.network.v1.AttachResponse
+	20, // 32: kild.network.v1.NetworkService.Detach:output_type -> kild.network.v1.DetachResponse
+	22, // 33: kild.network.v1.NetworkService.ListAttachments:output_type -> kild.network.v1.ListAttachmentsResponse
+	26, // 34: kild.network.v1.NetworkService.WatchTraffic:output_type -> kild.network.v1.WatchTrafficResponse
+	26, // [26:35] is the sub-list for method output_type
+	17, // [17:26] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_kild_network_v1_network_proto_init() }
@@ -1671,7 +1823,7 @@ func file_kild_network_v1_network_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_network_v1_network_proto_rawDesc), len(file_kild_network_v1_network_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   25,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

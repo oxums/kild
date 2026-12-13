@@ -29,6 +29,9 @@ message Capabilities {
   bool remote = 2;
   bool size_limits = 3;
   bool tool_caches = 4; // blob Get/Put/Stat (P3b)
+  // Stores nothing (bc/none): Resolve returns disabled descriptors without
+  // imports or exports, and Usage is always zero.
+  bool none = 5;
 }
 
 message GetCapabilitiesRequest {}
@@ -44,6 +47,9 @@ message Scope {
   string branch = 4;
   string default_branch = 5;
   string architecture = 6; // caches never mix architectures
+  // Branches tried after branch and before default_branch, in order (a pull
+  // request's base branch, for example). Empty: none.
+  repeated string fallback_branches = 7;
 }
 
 // One BuildKit-style cache import or export.
@@ -56,6 +62,9 @@ message CacheDescriptors {
   repeated CacheRef imports = 1; // in fallback order
   repeated CacheRef exports = 2;
   string mount_namespace = 3; // for package-manager cache mounts
+  // Build without any cache, not even the build daemon's own (a reproducibility
+  // check or an untrusted build). Set by bc/none.
+  bool disabled = 4;
 }
 
 message ValidateRequest {

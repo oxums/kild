@@ -1,0 +1,549 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/telemetry"
+	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
+	"github.com/lu2000luk/kild/gen/kild/telemetry/v1/telemetryv1connect"
+)
+
+// The core side of observability (docs/09): every log line the server keeps
+// goes to the active telemetry store, workloads' logs and stats and routers'
+// access logs are collected (core/telemetry), and the canvas shows real stats
+// where a workload reports them and the simulation where none ever did.
+
+var (
+	setTelemetryInstance = config.NewString("telemetry.instance", "",
+		config.Desc("Telemetry store", "Component instance id of the telemetry store (o/*) logs and metrics are written to and read from. Empty: the first one that is running."))
+	setLiveMaxAge = config.NewDuration("telemetry.live.max_age", 5*time.Second,
+		config.Desc("Live stats freshness", "A workload's stats older than this no longer count on the canvas (it is treated as stopped)."),
+		config.UnitOf("ms"), config.Range(500, 600_000), config.IsAdvanced())
+	setStoreEvery = config.NewDuration("telemetry.metrics.store_interval", 10*time.Second,
+		config.Desc("Stored metrics resolution", "How often a workload's CPU, memory and network are written to the telemetry store (live views update every telemetry.collect.stats_interval)."),
+		config.UnitOf("ms"), config.Range(1000, 3_600_000))
+	setFakeMetrics = config.NewBool("telemetry.fake.enabled", false,
+		config.Desc("Simulated metrics and logs", "Show simulated CPU, memory, traffic and request logs for running resources whose workloads never reported real ones. Off on real installs; kild dev turns it on unless KILD_TELEMETRY_FAKE_ENABLED is set."))
+	setHistoryTimeout = config.NewDuration("logs.history.timeout", 5*time.Second,
+		config.Desc("Log history timeout", "How long reading older log lines from the telemetry store may take before only the in-memory lines are returned."),
+		config.UnitOf("ms"), config.Range(100, 120_000), config.IsAdvanced())
+	setHistoryScan = config.NewInt("logs.history.scan_max", 20_000,
+		config.Desc("Log history scan limit", "Most stored lines read to answer one filtered history request (filters such as regex are applied after reading)."),
+		config.Range(100, 10_000_000), config.IsAdvanced())
+	setHistoryLines = config.NewInt("logs.history.max_lines", 2000,
+		config.Desc("Log history lines", "Most stored lines returned when a request asks for all lines (limit 0)."),
+		config.Range(1, 1_000_000), config.IsAdvanced())
+	setHistoryPage = config.NewInt("logs.history.page", 1000,
+		config.Desc("Log history page size", "Lines asked of the telemetry store per page while reading history."),
+		config.Range(10, 100_000), config.IsAdvanced())
+)
+
+type obs struct {
+	pipe *telemetry.Pipeline
+	coll *telemetry.Collector
+	live *telemetry.Live
+
+	mu       sync.Mutex
+	clients  map[string]telemetryv1connect.TelemetryServiceClient
+	stored   map[string]time.Time // resource/replica → last metrics write
+	projects map[string]string    // environment → project
+	redact   map[string]*envRedactor
+	deps     map[string]map[string]string      // deployment → workload labels (deployments never change)
+	wires    map[string]map[[2]string]wireRate // environment → resource pair (a < b) → latest rates
+	wireLast map[string][2]uint64              // network/a/b workload pair → last cumulative bytes
+}
+
+// wireRate is the traffic between two resources: bytes/s a→b and b→a.
+type wireRate struct {
+	ab, ba uint64
+	t      time.Time
+}
+
+type envRedactor struct {
+	doc *domain.Document // the head it was built from
+	r   *redactor
+}
+
+func (s *Server) initTelemetry() {
+	s.obs = &obs{live: telemetry.NewLive(), clients: map[string]telemetryv1connect.TelemetryServiceClient{},
+		stored: map[string]time.Time{}, projects: map[string]string{}, redact: map[string]*envRedactor{},
+		deps: map[string]map[string]string{}, wires: map[string]map[[2]string]wireRate{}, wireLast: map[string][2]uint64{}}
+	s.obs.pipe = telemetry.NewPipeline(s.cfg, s.log, s.telemetryClient)
+	s.logs.redact = s.redactLine
+	s.logs.ship = s.shipLine
+	s.logs.history = s.logHistory
+	if s.host != nil {
+		s.obs.coll = &telemetry.Collector{Host: collectorHost{&deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent}}, Config: s.cfg, Log: s.log.With("area", "telemetry"),
+			OnLog: s.collectedLine, OnStats: s.collectedStats, Since: s.collectedSince, Deployment: s.deploymentLabels,
+			Networks: s.index.envIDs, OnTraffic: s.collectedTraffic}
+	}
+}
+
+// collectorHost is the component host plus, with an agent, its container
+// backend and network: workloads the agent runs have logs and stats too.
+type collectorHost struct{ *deploy.HostComponents }
+
+func (h collectorHost) List() []component.Snapshot {
+	out := h.HostComponents.List()
+	if h.Agent == nil {
+		return out
+	}
+	for _, k := range [][3]string{{deploy.KindContainer, "container", "c/container"}, {deploy.KindNetwork, "network", "net/bridge"}} {
+		if id, ok := deploy.AgentInstance(k[0]); ok {
+			// Assumed serving: when the agent is down the collector's calls fail and it retries.
+			out = append(out, component.Snapshot{ID: id, Kind: k[1], Component: k[2], Name: strings.TrimPrefix(id, deploy.AgentPrefix), State: component.StateServing})
+		}
+	}
+	return out
+}
+
+// startTelemetry runs the pipeline and the collector until ctx ends.
+func (s *Server) startTelemetry(ctx context.Context) {
+	s.wg.Add(1)
+	go func() { defer s.wg.Done(); s.obs.pipe.Run(ctx) }()
+	if s.obs.coll != nil {
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); s.obs.coll.Run(ctx) }()
+	}
+}
+
+// telemetryClient is the active store: telemetry.instance, or the first serving one.
+func (s *Server) telemetryClient() (telemetryv1connect.TelemetryServiceClient, bool) {
+	if s.host == nil {
+		return nil, false
+	}
+	want := setTelemetryInstance.Get(s.cfg, config.Instance)
+	for _, sn := range s.host.List() {
+		if sn.Kind != "telemetry" || (want != "" && sn.ID != want) {
+			continue
+		}
+		if sn.State != component.StateServing && sn.State != component.StateHealthy && sn.State != component.StateReconfiguring {
+			continue
+		}
+		s.obs.mu.Lock()
+		c := s.obs.clients[sn.ID]
+		if c == nil {
+			conn, err := s.host.Conn(sn.ID)
+			if err != nil {
+				s.obs.mu.Unlock()
+				continue
+			}
+			c = telemetryv1connect.NewTelemetryServiceClient(conn.HTTPClient, conn.BaseURL)
+			s.obs.clients[sn.ID] = c
+		}
+		s.obs.mu.Unlock()
+		return c, true
+	}
+	return nil, false
+}
+
+// redactLine masks the environment's secret values and token patterns. The
+// redactor is rebuilt when the environment's head document changes.
+func (s *Server) redactLine(resourceID, text string) string {
+	ctx := context.Background()
+	envID, err := s.index.env(ctx, resourceID)
+	if err != nil {
+		return text
+	}
+	doc, _, err := s.envState(ctx, envID)
+	if err != nil {
+		return text
+	}
+	s.obs.mu.Lock()
+	er := s.obs.redact[envID]
+	s.obs.mu.Unlock()
+	if er == nil || er.doc != doc {
+		r, err := s.newRedactor(doc)
+		if err != nil {
+			s.log.Warn("log redaction off for an environment: fix logs.share.redact.patterns", "err", err)
+			return text
+		}
+		er = &envRedactor{doc: doc, r: r}
+		s.obs.mu.Lock()
+		s.obs.redact[envID] = er
+		s.obs.mu.Unlock()
+	}
+	out, _ := er.r.redact(text)
+	return out
+}
+
+// projectOf is the environment's project, cached (it never changes).
+func (s *Server) projectOf(ctx context.Context, envID string) string {
+	s.obs.mu.Lock()
+	p, ok := s.obs.projects[envID]
+	s.obs.mu.Unlock()
+	if ok {
+		return p
+	}
+	e, err := s.st.GetEnvironment(ctx, envID)
+	if err != nil {
+		return ""
+	}
+	s.obs.mu.Lock()
+	s.obs.projects[envID] = e.ProjectID
+	s.obs.mu.Unlock()
+	return e.ProjectID
+}
+
+// shipLine sends a kept line to the store, tagged with its resource's place.
+func (s *Server) shipLine(resourceID string, l *livev1.LogLine, m logMeta) {
+	labels := map[string]string{telemetry.KeyService: resourceID, telemetry.KeyStream: l.Stream}
+	if l.DeploymentId != "" {
+		labels[telemetry.KeyDeployment] = l.DeploymentId
+	}
+	if envID, err := s.index.env(context.Background(), resourceID); err == nil {
+		labels[telemetry.KeyEnvironment] = envID
+		if p := s.projectOf(context.Background(), envID); p != "" {
+			labels[telemetry.KeyProject] = p
+		}
+	}
+	for k, v := range m.labels {
+		labels[k] = v
+	}
+	level := lineLevel(l, config.UILogsStderrLevel.Get(s.cfg, config.Instance))
+	attrs := map[string]string{telemetry.AttrSeq: strconv.FormatUint(l.Seq, 10)}
+	for k, v := range m.attrs {
+		attrs[k] = v
+	}
+	s.obs.pipe.Log(&telemetryv1.LogRecord{TimeMs: l.TimeMs, Level: level, Body: l.Text, Labels: labels, Attributes: attrs})
+}
+
+// recordLine turns a stored record back into a LogLine.
+func recordLine(r *telemetryv1.LogRecord) *livev1.LogLine {
+	seq, _ := strconv.ParseUint(r.Attributes[telemetry.AttrSeq], 10, 64)
+	if seq == 0 {
+		seq = uint64(r.TimeMs) * 1000 // a record from another source: its time is its seq
+	}
+	return &livev1.LogLine{Seq: seq, TimeMs: r.TimeMs, Stream: r.Labels[telemetry.KeyStream], Text: r.Body, DeploymentId: r.Labels[telemetry.KeyDeployment], Level: normLevel(r.Level)}
+}
+
+// storeQuery is a Kild filter selecting a resource's lines; deployment and a
+// single stream narrow it in the store, the rest of f is applied after reading.
+func storeQuery(resourceID string, f *logFilter) string {
+	q := telemetry.KeyService + "=" + resourceID
+	if f != nil && f.deploymentID != "" {
+		q += " " + telemetry.KeyDeployment + "=" + strconv.Quote(f.deploymentID)
+	}
+	if f != nil && len(f.streams) == 1 {
+		for st := range f.streams {
+			q += " " + telemetry.KeyStream + "=" + strconv.Quote(st)
+		}
+	}
+	return q
+}
+
+// logHistory reads stored lines with after < seq < before that f matches,
+// newest first, until limit matched or logs.history.scan_max were read.
+func (s *Server) logHistory(ctx context.Context, resourceID string, after, before uint64, limit int, f *logFilter) []*livev1.LogLine {
+	c, ok := s.telemetryClient()
+	if !ok {
+		return nil
+	}
+	if limit <= 0 {
+		limit = setHistoryLines.Get(s.cfg, config.Instance)
+	}
+	ctx, cancel := context.WithTimeout(ctx, setHistoryTimeout.Get(s.cfg, config.Instance))
+	defer cancel()
+	start := int64(after / 1000) // seq is µs, LogRecord time ms; seq ≥ time, so this bound is safe
+	end := int64(0)
+	if before != 0 && before < uint64(1)<<62 {
+		end = int64(before/1000) + 1
+	}
+	if f != nil && !f.since.IsZero() {
+		start = max(start, f.since.UnixMilli())
+	}
+	if f != nil && !f.until.IsZero() && (end == 0 || f.until.UnixMilli() < end) {
+		end = f.until.UnixMilli()
+	}
+	scanMax := setHistoryScan.Get(s.cfg, config.Instance)
+	q := storeQuery(resourceID, f)
+	var out []*livev1.LogLine
+	cursor, scanned := "", 0
+	for len(out) < limit && scanned < scanMax {
+		res, err := c.SearchLogs(ctx, connect.NewRequest(&telemetryv1.SearchLogsRequest{Query: q, StartMs: start, EndMs: end,
+			Limit: uint32(setHistoryPage.Get(s.cfg, config.Instance)), Cursor: cursor}))
+		if err != nil {
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				s.log.Warn("reading log history from the telemetry store failed; answering with the lines in memory", "resource", resourceID, "err", err)
+			}
+			break
+		}
+		for _, r := range res.Msg.Records {
+			scanned++
+			l := recordLine(r)
+			if l.Seq <= after || (before != 0 && l.Seq >= before) || !f.match(l) {
+				continue
+			}
+			if out = append(out, l); len(out) == limit {
+				break
+			}
+		}
+		if cursor = res.Msg.NextCursor; cursor == "" {
+			break
+		}
+	}
+	slices.Reverse(out)
+	return out
+}
+
+// ---- collector callbacks ----
+
+func (s *Server) collectedLine(lb map[string]string, l telemetry.Line) {
+	m := logMeta{level: l.Level, attrs: l.Attrs}
+	if r := lb[telemetry.LabelReplica]; r != "" {
+		m.labels = map[string]string{telemetry.KeyReplica: r}
+	}
+	s.logs.appendAt(lb[telemetry.LabelResource], lb[telemetry.LabelDeployment], l.Stream, l.Time, m, l.Text)
+}
+
+func (s *Server) collectedSince(ctx context.Context, lb map[string]string, stream string) time.Time {
+	res, dep := lb[telemetry.LabelResource], lb[telemetry.LabelDeployment]
+	if t := s.logs.newest(res, dep, stream); !t.IsZero() {
+		return t
+	}
+	c, ok := s.telemetryClient()
+	if !ok {
+		return time.Time{}
+	}
+	ctx, cancel := context.WithTimeout(ctx, setHistoryTimeout.Get(s.cfg, config.Instance))
+	defer cancel()
+	r, err := c.SearchLogs(ctx, connect.NewRequest(&telemetryv1.SearchLogsRequest{Query: storeQuery(res, &logFilter{deploymentID: dep, streams: map[string]bool{stream: true}}), Limit: 1}))
+	if err != nil || len(r.Msg.Records) == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(r.Msg.Records[0].TimeMs)
+}
+
+func (s *Server) collectedStats(lb map[string]string, st telemetry.Stats) {
+	res, rep := lb[telemetry.LabelResource], lb[telemetry.LabelReplica]
+	s.obs.live.Record(res, rep, st)
+	key := res + "/" + rep
+	s.obs.mu.Lock()
+	due := st.Time.Sub(s.obs.stored[key]) >= setStoreEvery.Get(s.cfg, config.Instance)
+	if due {
+		s.obs.stored[key] = st.Time
+	}
+	s.obs.mu.Unlock()
+	if !due {
+		return
+	}
+	labels := map[string]string{telemetry.KeyService: res, telemetry.KeyReplica: rep, telemetry.KeyDeployment: lb[telemetry.LabelDeployment],
+		telemetry.KeyEnvironment: lb[telemetry.LabelEnvironment], telemetry.KeyProject: lb[telemetry.LabelProject]}
+	ms := st.Time.UnixMilli()
+	pt := func(name string, v float64) *telemetryv1.MetricPoint {
+		return &telemetryv1.MetricPoint{Name: name, Labels: labels, TimeMs: ms, Value: v}
+	}
+	s.obs.pipe.Metrics(pt("cpu", st.CPU), pt("memory", float64(st.MemoryBytes)), pt("memory_limit", float64(st.MemoryLimitBytes)),
+		pt("net_rx_bps", float64(st.NetRxBps)), pt("net_tx_bps", float64(st.NetTxBps)), pt("pids", float64(st.Pids)),
+		pt("io_read_bps", float64(st.IOReadBps)), pt("io_write_bps", float64(st.IOWriteBps)), pt("oom_kills", float64(st.OOMKills)),
+		pt("cpu_throttled_us", float64(st.CPUThrottledUs)))
+}
+
+func (s *Server) deploymentLabels(ctx context.Context, id string) (map[string]string, bool) {
+	s.obs.mu.Lock()
+	lb, ok := s.obs.deps[id]
+	s.obs.mu.Unlock()
+	if ok {
+		return lb, true
+	}
+	d, err := s.st.GetDeployment(ctx, id)
+	if err != nil {
+		return nil, false
+	}
+	lb = map[string]string{telemetry.LabelResource: d.ResourceID, telemetry.LabelDeployment: d.ID, telemetry.LabelEnvironment: d.EnvironmentID}
+	s.obs.mu.Lock()
+	s.obs.deps[id] = lb
+	s.obs.mu.Unlock()
+	return lb, true
+}
+
+// workloadResource maps a network workload id (the deploy engine's
+// "<deployment>-<replica>") to its resource.
+func (s *Server) workloadResource(ctx context.Context, workloadID string) string {
+	dep := workloadID
+	if i := strings.LastIndexByte(workloadID, '-'); i > 0 {
+		dep = workloadID[:i]
+	}
+	if lb, ok := s.deploymentLabels(ctx, dep); ok {
+		return lb[telemetry.LabelResource]
+	}
+	return ""
+}
+
+// collectedTraffic turns a network's per-workload-pair sample into resource
+// pairs: rates for the wire bubble, byte deltas for traffic wires (D42).
+func (s *Server) collectedTraffic(network string, t time.Time, wires []*networkv1.WireSample) {
+	ctx := context.Background()
+	rates := map[[2]string]wireRate{}
+	type delta struct {
+		a, b   string
+		ab, ba uint64
+	}
+	var deltas []delta
+	for _, w := range wires {
+		ra, rb := s.workloadResource(ctx, w.A), s.workloadResource(ctx, w.B)
+		if ra == "" || rb == "" || ra == rb {
+			continue
+		}
+		ab, ba, abBytes, baBytes := w.AToBBps, w.BToABps, w.AToBBytes, w.BToABytes
+		if rb < ra {
+			ra, rb, ab, ba, abBytes, baBytes = rb, ra, ba, ab, baBytes, abBytes
+		}
+		k := [2]string{ra, rb}
+		r := rates[k]
+		r.ab, r.ba, r.t = r.ab+ab, r.ba+ba, t
+		rates[k] = r
+		key := network + "/" + w.A + "/" + w.B
+		s.obs.mu.Lock()
+		last, seen := s.obs.wireLast[key]
+		s.obs.wireLast[key] = [2]uint64{abBytes, baBytes}
+		s.obs.mu.Unlock()
+		d := delta{a: ra, b: rb, ab: abBytes, ba: baBytes}
+		if seen { // a lower count means the network component restarted: count from zero
+			if abBytes >= last[0] {
+				d.ab = abBytes - last[0]
+			}
+			if baBytes >= last[1] {
+				d.ba = baBytes - last[1]
+			}
+		}
+		deltas = append(deltas, d)
+	}
+	s.obs.mu.Lock()
+	s.obs.wires[network] = rates // network ids are environment ids
+	s.obs.mu.Unlock()
+	for _, d := range deltas {
+		if d.ab > 0 {
+			s.traffic.observe(network, d.a, d.b, d.ab, t)
+		}
+		if d.ba > 0 {
+			s.traffic.observe(network, d.b, d.a, d.ba, t)
+		}
+	}
+}
+
+// wireSample is the real traffic a→b and b→a, when the network reported it lately.
+func (s *Server) wireSample(envID, a, b string, now time.Time) (ab, ba uint64, ok bool) {
+	k, swap := [2]string{a, b}, false
+	if b < a {
+		k, swap = [2]string{b, a}, true
+	}
+	s.obs.mu.Lock()
+	r, found := s.obs.wires[envID][k]
+	s.obs.mu.Unlock()
+	if !found || now.Sub(r.t) > setLiveMaxAge.Get(s.cfg, config.Instance) {
+		return 0, 0, false
+	}
+	if swap {
+		return r.ba, r.ab, true
+	}
+	return r.ab, r.ba, true
+}
+
+// ---- live and history samples ----
+
+// liveSample is a resource's newest real stats; real is false when its
+// workloads never reported (show the simulation, if on), and running is false
+// when they reported but not lately.
+func (s *Server) liveSample(resourceID string, now time.Time) (m sample, real, running bool) {
+	st, ok, seen := s.obs.live.Resource(resourceID, setLiveMaxAge.Get(s.cfg, config.Instance), now)
+	if !seen {
+		return sample{}, false, false
+	}
+	return sample{CPU: st.CPU, Mem: st.MemoryBytes, MemLimit: st.MemoryLimitBytes, Rx: st.NetRxBps, Tx: st.NetTxBps}, true, ok
+}
+
+// sampleAt is a resource's sample for the live topic: real stats when its
+// workloads report them, else the simulation (when telemetry.fake.enabled).
+func (s *Server) sampleAt(resID string, r *domain.Resource, t time.Time, running bool) sample {
+	if m, real, _ := s.liveSample(resID, t); real {
+		return m
+	}
+	if !setFakeMetrics.Get(s.cfg, config.Instance) {
+		return metricsAt(resID, r, t, false)
+	}
+	return metricsAt(resID, r, t, running)
+}
+
+// metricHistory has the shape of the resource-metrics answer.
+type metricHistory struct {
+	T   []int64   `json:"t" doc:"Sample times, ms since epoch."`
+	CPU []float64 `json:"cpu"`
+	Mem []uint64  `json:"mem"`
+	Rx  []uint64  `json:"rx"`
+	Tx  []uint64  `json:"tx"`
+}
+
+// storedMetrics reads a resource's history from the telemetry store, replicas
+// summed, in points steps ending now. ok is false when the resource never had
+// real stats or the store cannot answer (callers fall back to the simulation).
+func (s *Server) storedMetrics(ctx context.Context, resourceID string, span time.Duration, points int) (metricHistory, bool) {
+	var h metricHistory
+	if _, real, _ := s.liveSample(resourceID, time.Now()); !real {
+		return h, false
+	}
+	c, ok := s.telemetryClient()
+	if !ok {
+		return h, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, setHistoryTimeout.Get(s.cfg, config.Instance))
+	defer cancel()
+	end := time.Now().UnixMilli()
+	step := max(span.Milliseconds()/int64(points), 1)
+	start := end - step*int64(points-1)
+	sum := func(name string) ([]float64, error) {
+		res, err := c.QueryMetrics(ctx, connect.NewRequest(&telemetryv1.QueryMetricsRequest{
+			Query: name + " " + telemetry.KeyService + "=" + resourceID, StartMs: start, EndMs: end, StepMs: step}))
+		if err != nil {
+			return nil, err
+		}
+		out := make([]float64, points)
+		for _, sr := range res.Msg.Series {
+			for _, p := range sr.Points {
+				// Points snap to the nearest step slot; a missing slot stays 0 (not running).
+				if i := int((p.TimeMs - start + step/2) / step); i >= 0 && i < points {
+					out[i] += p.Value
+				}
+			}
+		}
+		return out, nil
+	}
+	vals := map[string][]float64{}
+	for _, name := range []string{"cpu", "memory", "net_rx_bps", "net_tx_bps"} {
+		v, err := sum(name)
+		if err != nil {
+			s.log.Warn("reading metric history from the telemetry store failed; showing the simulation", "resource", resourceID, "err", err)
+			return h, false
+		}
+		vals[name] = v
+	}
+	for i := range points {
+		h.T = append(h.T, start+int64(i)*step)
+		h.CPU = append(h.CPU, vals["cpu"][i])
+		h.Mem = append(h.Mem, uint64(vals["memory"][i]))
+		h.Rx = append(h.Rx, uint64(vals["net_rx_bps"][i]))
+		h.Tx = append(h.Tx, uint64(vals["net_tx_bps"][i]))
+	}
+	return h, true
+}
+
+// realLogs reports whether a resource's workloads report real data, so the
+// fake runtime log producer stays quiet for it.
+func (s *Server) realLogs(resourceID string) bool {
+	_, real, _ := s.liveSample(resourceID, time.Now())
+	return real || !setFakeMetrics.Get(s.cfg, config.Instance)
+}

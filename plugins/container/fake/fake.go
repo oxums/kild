@@ -49,6 +49,7 @@ type Config struct {
 	LogLinesPerMinute float64   `json:"logLinesPerMinute"`
 	LogHistory        int       `json:"logHistory"`
 	TickMillis        int       `json:"tickMillis"`
+	MaxMounts         int       `json:"maxMounts"`
 	APIToken          string    `json:"apiToken"`
 	Chaos             sim.Chaos `json:"chaos"`
 }
@@ -72,6 +73,7 @@ var instanceSchema = sim.WithChaos(`{
     "healthSeconds": {"type": "number", "default": 2, "minimum": 0, "maximum": 600, "title": "Time to healthy", "x-ui": {"group": "Timing", "unit": "s", "order": 13}},
     "logLinesPerMinute": {"type": "number", "default": 40, "minimum": 0, "maximum": 6000, "title": "Log lines per minute", "x-ui": {"group": "Simulation", "order": 20}},
     "logHistory": {"type": "integer", "default": 1000, "minimum": 0, "maximum": 100000, "title": "Log lines kept", "x-ui": {"group": "Simulation", "order": 21, "advanced": true}},
+    "maxMounts": {"type": "integer", "default": 3, "minimum": 1, "maximum": 16, "title": "Volumes per workload", "x-ui": {"group": "Node", "order": 6, "advanced": true}},
     "tickMillis": {"type": "integer", "default": 250, "minimum": 20, "maximum": 10000, "title": "Simulation tick", "x-ui": {"group": "Simulation", "order": 22, "unit": "ms", "advanced": true}}
   }
 }`)

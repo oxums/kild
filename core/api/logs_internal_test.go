@@ -11,6 +11,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
+	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
 // The web log view runs the same cases (web/src/logs/filter.test.ts).
@@ -84,6 +85,26 @@ func TestLogFilter(t *testing.T) {
 		} else if _, ok := err.(*Problem); !ok {
 			t.Errorf("%+v: %T is not a problem", bad, err)
 		}
+	}
+}
+
+// A line keeps the level its source or the store gave; detection is the fallback.
+func TestLineLevel(t *testing.T) {
+	stored := recordLine(&telemetryv1.LogRecord{TimeMs: 1, Level: "warn", Body: "ERROR looks bad but the source said warn"})
+	if stored.Level != "warn" || lineLevel(stored, "error") != "warn" {
+		t.Errorf("stored level lost: %+v", stored)
+	}
+	bare := recordLine(&telemetryv1.LogRecord{TimeMs: 1, Body: "ERROR boom"})
+	if bare.Level != "" || lineLevel(bare, "error") != "error" {
+		t.Errorf("no stored level: want empty, detected error; got %+v", bare)
+	}
+	q := LogFilterQuery{Levels: []string{"warn"}}
+	f, err := q.filter(config.NewResolver(nil, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.match(stored) || f.match(bare) {
+		t.Error("levels filter ignores the carried level")
 	}
 }
 

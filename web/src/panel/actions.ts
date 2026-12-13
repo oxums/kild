@@ -19,6 +19,7 @@ import {
   PanelRightClose,
   Pencil,
   Plus,
+  RotateCcw,
   RotateCw,
   ScrollText,
   Settings,
@@ -38,7 +39,6 @@ import { toast } from "@/ui/toast";
 import { copy, errorText, stage } from "./ops";
 import { getPanel, openDeployment, signal } from "./panel-store";
 
-const P1 = "Arrives in P1";
 const noPanel = () => (getPanel() ? false : "Open a service first");
 
 function resource(c?: ActionCtx) {
@@ -54,6 +54,12 @@ function deployment(c: ActionCtx): Deployment | undefined {
   const did = c.subject?.deploymentId;
   if (!rid || !did) return undefined;
   return queryClient.getQueryData<Deployment[]>(qk.deployments(rid))?.find((d) => d.id === did);
+}
+
+/** The service's live deployment, other than the subject. */
+function liveOf(c: ActionCtx): Deployment | undefined {
+  const rid = c.subject?.resourceId;
+  return rid ? queryClient.getQueryData<Deployment[]>(qk.deployments(rid))?.find((d) => d.id !== c.subject?.deploymentId && d.state === "active") : undefined;
 }
 
 function variable(c: ActionCtx): Variable | undefined {
@@ -288,9 +294,30 @@ registerActions([
     title: "Diff with live",
     group: "Deployment",
     icon: GitCompare,
-    when: () => false,
-    disabled: () => P1,
-    run: () => {},
+    when: (c) => !!c.subject?.deploymentId,
+    disabled: (c) => {
+      const d = deployment(c);
+      if (!d) return "Not found";
+      if (d.state === "active") return "This deployment is live";
+      return liveOf(c) ? false : "Nothing is live for this service";
+    },
+    run: (c) => openDeployment(c.subject!.resourceId!, c.subject!.deploymentId!, "diff-live"),
+  },
+  {
+    id: "deployment.restart",
+    title: "Restart",
+    group: "Deployment",
+    icon: RotateCcw,
+    when: (c) => !!c.subject?.deploymentId,
+    disabled: (c) => (deployment(c)?.state === "active" ? false : "Only the live deployment can be restarted"),
+    run: async (c) => {
+      try {
+        await api.restart(c.subject!.resourceId!);
+        toast({ title: "Restarting", description: "The same image and config start again; no rebuild.", tone: "success" });
+      } catch (e) {
+        toast({ title: "Couldn't restart", description: errorText(e), tone: "danger" });
+      }
+    },
   },
 
   // ---- variables (subject: envId, resourceId, name) ----
@@ -342,12 +369,23 @@ registerActions([
   },
   {
     id: "variable.seal",
-    title: "Seal",
+    title: "Seal…",
     group: "Variable",
     icon: Lock,
-    when: () => false,
-    disabled: () => P1,
-    run: () => {},
+    when: (c) => !!c.subject?.name,
+    disabled: (c) => {
+      const v = variable(c);
+      return v?.sealed ? "Already sealed" : v?.platform ? "Added by Kild" : v?.shared ? "Seal it in the environment's shared variables" : false;
+    },
+    run: async (c) => {
+      const { envId, resourceId, name, value } = c.subject!;
+      const ok = await confirm({
+        title: `Seal ${name}?`,
+        body: "Its value is encrypted and never shown again, not to you, not in the API, not in logs. The service still gets it. To change it later, type a new value. Staged, so you can undo it in Review.",
+        confirmLabel: "Seal",
+      });
+      if (ok) await stage(envId!, resourceId!, { sealedVariables: { [name!]: value ?? variable(c)?.value ?? "" } }, "variable");
+    },
   },
   {
     id: "variable.delete",

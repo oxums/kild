@@ -7,6 +7,10 @@
 // it" is ticked, and the app routes here on every load while the session says
 // recoveryKeyPending (the owner reloaded mid-step).
 //
+// After the key: Your host → Reachability → Storage & database → Summary →
+// First project (SetupSteps.tsx). Those steps are skippable and resume after a
+// reload from sessionStorage (setup-wizard.ts).
+//
 // The token is checked as you type, once you pause for ui.setup.token_check_delay
 // (debounced inline validation: Wroblewski, "Inline Validation in Web Forms",
 // A List Apart 2009). The verdict sits in a fixed slot inside the field and the
@@ -14,9 +18,9 @@
 // endpoint just shows no verdict; the token is still verified on submit.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, Check, KeyRound, ShieldCheck, X } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, KeyRound, LayoutDashboard, Server, ShieldCheck, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { api, ApiError } from "@/api/api";
 import { qk, sessionQuery } from "@/api/queries";
 import type { Session } from "@/api/types";
@@ -28,17 +32,26 @@ import { Button } from "@/ui/button";
 import { Field, Input } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
 import { Spinner } from "@/ui/spinners";
+import { toast } from "@/ui/toast";
 import { AuthCard, AuthLayout } from "./AuthLayout";
 import { FormError, PasswordField, problemOf } from "./fields";
 import { MIN_PASSWORD, passwordStrength } from "./password";
 import { RecoveryCode, SavedCheck } from "./recovery-key";
+import { FirstStep, HostStep, ReachStep, StorageStep, SummaryStep, type StepProps } from "./SetupSteps";
+import { clearWizard, initialWizard, loadWizard, POST_STEPS, saveWizard, type PostStep, type WizardState } from "./setup-wizard";
 
-type Step = "token" | "owner" | "recovery";
+type Step = "token" | "owner" | "recovery" | PostStep;
 const STEPS: { id: Step; label: string }[] = [
   { id: "token", label: "Setup token" },
   { id: "owner", label: "Owner account" },
   { id: "recovery", label: "Recovery key" },
+  { id: "host", label: "Your host" },
+  { id: "reach", label: "Reachability" },
+  { id: "storage", label: "Storage & database" },
+  { id: "summary", label: "Summary" },
+  { id: "first", label: "First project" },
 ];
+const isPost = (s: Step): s is PostStep => (POST_STEPS as readonly string[]).includes(s);
 
 export function SetupScreen({ token: initialToken }: { token?: string }) {
   const qc = useQueryClient();
@@ -46,7 +59,9 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
   const status = useQuery({ queryKey: ["setup-status"], queryFn: () => api.setupStatus() });
   const sessionQ = useQuery(sessionQuery);
   const session = sessionQ.data;
-  const [step, setStep] = useState<Step>(session?.recoveryKeyPending ? "recovery" : initialToken ? "owner" : "token");
+  const [wiz, setWizState] = useState<WizardState>(() => loadWizard() ?? initialWizard());
+  const setWiz = useCallback((f: (w: WizardState) => WizardState) => setWizState(f), []);
+  const [step, setStep] = useState<Step>(session?.recoveryKeyPending ? "recovery" : loadWizard()?.step ?? (initialToken ? "owner" : "token"));
   const [dir, setDir] = useState(1);
   const [token, setToken] = useState(initialToken ?? "");
   const [name, setName] = useState("");
@@ -72,6 +87,16 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
     setStep("recovery");
     setDir(1);
   }
+  // A remembered post-key step but nobody signed in (the session ended): start over.
+  if (session === null && isPost(step)) {
+    clearWizard();
+    setStep(initialToken ? "owner" : "token");
+  }
+
+  // The steps after the key survive a reload (this tab only).
+  useEffect(() => {
+    if (isPost(step)) saveWizard({ ...wiz, step });
+  }, [step, wiz]);
 
   const go = (s: Step) => {
     setDir(STEPS.findIndex((x) => x.id === s) >= STEPS.findIndex((x) => x.id === step) ? 1 : -1);
@@ -100,8 +125,7 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
       const created = await api.setup({ token: token.trim(), name: name.trim(), email: email.trim(), password });
       qc.setQueryData(qk.session, created);
       void qc.invalidateQueries({ queryKey: ["setup-status"] });
-      if (created.recoveryKeyPending) go("recovery");
-      else await finish(created);
+      go(created.recoveryKeyPending ? "recovery" : "host");
     } catch (err) {
       const p = problemOf(err);
       if (err instanceof ApiError && err.status === 403) {
@@ -112,9 +136,13 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
     }
   };
 
-  const finish = async (s: Session) => {
-    if (getSetting("ui.auth.welcome")) setWelcome(s.user.name.trim().split(/\s+/)[0] ?? "");
-    else await navigate({ to: "/" });
+  /** Leaves the wizard: the dashboard (with the one-time welcome) or the new-project screen. */
+  const finish = (to: "/" | "/new", skipped = false) => {
+    clearWizard();
+    if (skipped) toast({ title: "Setup can wait", description: "Run the same checks any time on the doctor page: ⌘K › Open doctor." });
+    const s = qc.getQueryData<Session>(qk.session) ?? session;
+    if (to === "/" && s && getSetting("ui.auth.welcome")) setWelcome(s.user.name.trim().split(/\s+/)[0] ?? "");
+    else void navigate({ to });
   };
 
   // Until the session is known, which step this is isn't (a reload mid-recovery must not flash another step).
@@ -122,7 +150,25 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
 
   if (welcome !== null) return <Welcome name={welcome} onDone={() => void navigate({ to: "/" })} />;
 
-  if (status.data?.setupComplete && step !== "recovery")
+  if (status.data?.setupComplete && (step === "token" || step === "owner") && session)
+    return (
+      <AuthLayout>
+        <AuthCard className="text-center">
+          <h2 className="mb-1 text-base font-medium">This instance is already set up</h2>
+          <p className="mb-5 text-[13px] text-fg-muted">You're signed in. Open the dashboard, or walk through the host, reachability and storage steps again.</p>
+          <div className="flex flex-col gap-2">
+            <Button variant="primary" size="lg" className="w-full" icon={LayoutDashboard} onClick={() => navigate({ to: "/" })}>
+              Open the dashboard
+            </Button>
+            <Button variant="secondary" size="lg" className="w-full" icon={Server} onClick={() => go("host")}>
+              Check this host
+            </Button>
+          </div>
+        </AuthCard>
+      </AuthLayout>
+    );
+
+  if (status.data?.setupComplete && (step === "token" || step === "owner"))
     return (
       <AuthLayout>
         <AuthCard className="text-center">
@@ -144,27 +190,7 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
   return (
     <AuthLayout wide footer="Kild keeps everything on this machine. Nothing is sent anywhere.">
       <AuthCard className="overflow-hidden">
-        <div className="mb-4 flex items-center gap-2 text-2xs text-fg-subtle">
-          {STEPS.map((s, i) => {
-            const past = i < STEPS.findIndex((x) => x.id === step);
-            return (
-              <span key={s.id} className="flex items-center gap-2">
-                {i > 0 && <span className="h-px w-4 bg-line-strong" />}
-                <span className={cn("inline-flex items-center gap-1.5 transition-colors duration-200", step === s.id && "text-fg")}>
-                  <span
-                    className={cn(
-                      "grid size-4 place-items-center rounded-full font-mono text-[9px] transition-colors duration-200",
-                      step === s.id ? "bg-fg text-bg" : past ? "bg-live/20 text-live" : "bg-surface-3",
-                    )}
-                  >
-                    {past ? <Check size={9} strokeWidth={3.5} aria-label="Done" /> : i + 1}
-                  </span>
-                  {s.label}
-                </span>
-              </span>
-            );
-          })}
-        </div>
+        <StepDots step={step} onJump={(s) => go(s)} />
         <FormError error={error} attempt={attempt} />
         <AnimatePresence mode="popLayout" initial={false} custom={dir}>
           <motion.form
@@ -219,7 +245,9 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
                 </Button>
               </>
             ) : step === "recovery" ? (
-              <RecoveryStep onDone={() => finish(qc.getQueryData<Session>(qk.session) ?? session!)} onError={(t, d) => fail(t, d)} />
+              <RecoveryStep onDone={async () => go("host")} onError={(t, d) => fail(t, d)} />
+            ) : isPost(step) ? (
+              <PostStepView step={step} props={{ wiz, setWiz, go, finish, onError: fail }} />
             ) : (
               <>
                 <h2 className="mb-1 text-base font-medium">Create the owner account</h2>
@@ -262,6 +290,81 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
         </AnimatePresence>
       </AuthCard>
     </AuthLayout>
+  );
+}
+
+function PostStepView({ step, props }: { step: PostStep; props: StepProps }) {
+  switch (step) {
+    case "host":
+      return <HostStep {...props} />;
+    case "reach":
+      return <ReachStep {...props} />;
+    case "storage":
+      return <StorageStep {...props} />;
+    case "summary":
+      return <SummaryStep {...props} />;
+    case "first":
+      return <FirstStep {...props} />;
+  }
+}
+
+/**
+ * Where you are: one dot per step (done ones turn into checks) and the current
+ * step's name in a fixed slot on the right, so eight steps fit and nothing moves.
+ * Done steps after the recovery key are buttons: jump back without losing input.
+ */
+function StepDots({ step, onJump }: { step: Step; onJump(s: Step): void }) {
+  const spring = useSpring("bouncy");
+  const reduce = useReduce();
+  const at = STEPS.findIndex((x) => x.id === step);
+  return (
+    <div className="mb-4 flex items-center gap-3 text-2xs text-fg-subtle">
+      <ol className="flex items-center gap-1" aria-label={`Step ${at + 1} of ${STEPS.length}`}>
+        {STEPS.map((s, i) => {
+          const past = i < at;
+          const jump = past && isPost(s.id) && isPost(step);
+          const dot = (
+            <span
+              className={cn(
+                "grid size-4 place-items-center rounded-full font-mono text-[9px] transition-[background-color,color,scale] duration-200 ease-out",
+                step === s.id ? "bg-fg text-bg" : past ? "bg-live/20 text-live" : "bg-surface-3",
+                jump && "group-hover/dot:scale-110 group-active/dot:scale-95",
+              )}
+            >
+              {past ? <Check size={9} strokeWidth={3.5} aria-hidden /> : i + 1}
+            </span>
+          );
+          return (
+            <li key={s.id} className="flex items-center gap-1" aria-current={step === s.id ? "step" : undefined}>
+              {i > 0 && <span className={cn("h-px w-2.5 transition-colors duration-200", past || step === s.id ? "bg-live/40" : "bg-line-strong")} />}
+              {jump ? (
+                <button type="button" title={s.label} aria-label={`Back to ${s.label}`} onClick={() => onJump(s.id)} className="group/dot k-ring cursor-default rounded-full">
+                  {dot}
+                </button>
+              ) : (
+                <span title={s.label} aria-label={`${s.label}${past ? ", done" : ""}`}>
+                  {dot}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      <span className="relative ml-auto grid h-4 min-w-0 flex-1 justify-items-end overflow-hidden">
+        <AnimatePresence initial={false} mode="popLayout">
+          <motion.span
+            key={step}
+            initial={{ opacity: 0, y: reduce ? 0 : 8, filter: reduce ? "none" : "blur(2px)" }}
+            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            exit={{ opacity: 0, y: reduce ? 0 : -8, filter: reduce ? "none" : "blur(2px)" }}
+            transition={spring}
+            className="truncate text-fg"
+          >
+            {STEPS[at]?.label}
+          </motion.span>
+        </AnimatePresence>
+      </span>
+    </div>
   );
 }
 

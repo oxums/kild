@@ -217,6 +217,9 @@ type Ops interface {
 	// EventsAfter returns logged events with seq > after, oldest first,
 	// optionally limited to topics. limit 0 = store.page.max_limit.
 	EventsAfter(ctx context.Context, after uint64, topics []string, limit int) ([]domain.Event, error)
+	// EventsBefore returns logged events of one kind on topics with seq < before
+	// (0 = from the newest), newest first: the activity feed reads it.
+	EventsBefore(ctx context.Context, before uint64, topics []string, kind string, limit int) ([]domain.Event, error)
 	HeadSeq(ctx context.Context) (uint64, error)   // newest seq, 0 if none
 	OldestSeq(ctx context.Context) (uint64, error) // oldest kept seq, 0 if none
 	// PruneEvents deletes events older than before, but always keeps the newest keep events.

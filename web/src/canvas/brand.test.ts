@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("./ops", () => ({ resourceOf: () => undefined, setIcon: () => undefined }));
 const { NEUTRAL, brandColor, clampLch, dominantColor, parseColor, parsePresets, svgColor } = await import("./brand");
-const { lucideName } = await import("./NodeIcon");
 
 /** RGBA pixels: [r, g, b, a, count] runs. */
 const px = (...runs: [number, number, number, number, number][]) => runs.flatMap(([r, g, b, a, n]) => Array.from({ length: n }, () => [r, g, b, a]).flat());
@@ -91,10 +90,4 @@ describe("brandColor", () => {
   });
 });
 
-describe("lucideName", () => {
-  it("maps the picker's export names to DynamicIcon names", () => {
-    expect(lucideName("ChartLine")).toBe("chart-line");
-    expect(lucideName("Gamepad2")).toBe("gamepad-2");
-    expect(lucideName("cog")).toBe("cog");
-  });
-});
+

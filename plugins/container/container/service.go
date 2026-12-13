@@ -1,0 +1,351 @@
+package container
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"runtime"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+
+	"connectrpc.com/connect"
+	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/core/containers"
+	"github.com/containerd/errdefs"
+	specs "github.com/opencontainers/runtime-spec/specs-go"
+	"google.golang.org/protobuf/proto"
+
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.GetCapabilitiesRequest]) (*connect.Response[containerv1.GetCapabilitiesResponse], error) {
+	return connect.NewResponse(&containerv1.GetCapabilitiesResponse{Capabilities: &containerv1.Capabilities{
+		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_NONE,
+		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
+		NativeArchitectures: []containerv1.Architecture{hostArch()}, RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), //nolint:gosec // bounded by the schema
+	}}), nil
+}
+
+func (b *backend) Fingerprint(ctx context.Context, _ *connect.Request[containerv1.FingerprintRequest]) (*connect.Response[containerv1.FingerprintResponse], error) {
+	f := hostFacts()
+	res := &containerv1.FingerprintResponse{Os: runtime.GOOS, Kernel: f.kernel, Architecture: hostArch(), CpuCores: uint32(runtime.NumCPU()), //nolint:gosec // core counts fit
+		MemoryBytes: f.memory, Attributes: map[string]string{}}
+	b.mu.Lock()
+	rt, cl := b.runtime, b.client
+	b.mu.Unlock()
+	if rt != "" {
+		res.Runtimes = append(res.Runtimes, rt)
+	}
+	for _, n := range b.cfg.Get().AllowedRuntimes {
+		if p, err := resolveRuntime(n); err == nil && p != rt {
+			res.Runtimes = append(res.Runtimes, p)
+		}
+	}
+	if cl != nil {
+		if v, err := cl.Version(ctx); err == nil {
+			res.Attributes["containerd"] = v.Version
+		}
+	}
+	res.Attributes["namespace"] = b.cfg.Get().Namespace
+	if h, err := os.Hostname(); err == nil {
+		res.Attributes["hostname"] = h
+	}
+	return connect.NewResponse(res), nil
+}
+
+func (b *backend) Validate(_ context.Context, req *connect.Request[containerv1.ValidateRequest]) (*connect.Response[containerv1.ValidateResponse], error) {
+	return connect.NewResponse(&containerv1.ValidateResponse{Diagnostics: validate(req.Msg.Spec, *b.cfg.Get())}), nil
+}
+
+func (b *backend) Watch(ctx context.Context, req *connect.Request[containerv1.WatchRequest], stream *connect.ServerStream[containerv1.WatchResponse]) error {
+	f := watchFilter{}
+	for _, h := range req.Msg.Handles {
+		f[h] = true
+	}
+	ch := make(chan *containerv1.WatchResponse, 256)
+	b.mu.Lock()
+	b.watchers[ch] = f // subscribe before reading the current state: nothing falls in between
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		if _, ok := b.watchers[ch]; ok {
+			delete(b.watchers, ch)
+			close(ch)
+		}
+		b.mu.Unlock()
+	}()
+	if req.Msg.IncludeCurrent {
+		now := time.Now().UnixMilli()
+		for _, w := range b.listAll(ctx, nil) {
+			if len(f) == 0 || f[w.Handle] {
+				if err := stream.Send(&containerv1.WatchResponse{Type: containerv1.EventType_EVENT_TYPE_STATE, Workload: w, TimeMs: now}); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-b.ctx.Done():
+			return nil
+		case ev, ok := <-ch:
+			if !ok {
+				return connect.NewError(connect.CodeResourceExhausted, errors.New("watcher too slow; reconnect with include_current"))
+			}
+			if err := stream.Send(ev); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// task returns a managed workload's task.
+func (b *backend) task(ctx context.Context, handle string) (containerd.Container, containerd.Task, error) {
+	cl, err := b.conn()
+	if err != nil {
+		return nil, nil, err
+	}
+	ctr, err := b.load(ctx, cl, handle)
+	if errdefs.IsNotFound(err) {
+		return nil, nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no workload %q", handle))
+	}
+	if err != nil {
+		return nil, nil, connect.NewError(connect.CodeInternal, err)
+	}
+	t, err := ctr.Task(ctx, nil)
+	if errdefs.IsNotFound(err) {
+		return ctr, nil, nil
+	}
+	if err != nil {
+		return nil, nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return ctr, t, nil
+}
+
+func (b *backend) Stop(ctx context.Context, req *connect.Request[containerv1.StopRequest]) (*connect.Response[containerv1.StopResponse], error) {
+	if w := b.opWorkload(req.Msg.Handle); w != nil { // still pulling or failed: cancel the apply
+		b.cancelOp(req.Msg.Handle)
+		w.State = containerv1.WorkloadState_WORKLOAD_STATE_EXITED
+		return connect.NewResponse(&containerv1.StopResponse{Workload: w}), nil
+	}
+	ctr, t, err := b.task(ctx, req.Msg.Handle)
+	if err != nil {
+		return nil, err
+	}
+	if t != nil {
+		if st, err := t.Status(ctx); err == nil && st.Status != containerd.Stopped {
+			w, _ := b.describe(ctx, ctr)
+			spec := w.GetSpec()
+			sig, ok := parseSignal(spec.GetStop().GetSignal())
+			if !ok {
+				sig = syscall.SIGTERM
+			}
+			grace := time.Duration(req.Msg.GracePeriodMs) * time.Millisecond
+			if grace == 0 {
+				grace = time.Duration(spec.GetStop().GetGracePeriodMs()) * time.Millisecond
+			}
+			if grace == 0 {
+				grace = time.Duration(b.cfg.Get().StopGraceMs) * time.Millisecond
+			}
+			b.mu.Lock()
+			b.stopping[ctr.ID()] = true
+			b.mu.Unlock()
+			b.sysLog(ctr.ID(), fmt.Sprintf("stopping: sent %s, killing after %s", sigName(sig), grace))
+			if err := t.Kill(ctx, sig); err != nil && !errdefs.IsNotFound(err) {
+				return nil, connect.NewError(connect.CodeInternal, err)
+			}
+			go b.killAfter(t, grace)
+			b.publish(ctx, ctr.ID(), containerv1.EventType_EVENT_TYPE_STATE)
+		}
+	}
+	w, err := b.describe(ctx, ctr)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&containerv1.StopResponse{Workload: w}), nil
+}
+
+// killAfter sends SIGKILL when the task outlives its grace period.
+func (b *backend) killAfter(t containerd.Task, grace time.Duration) {
+	ch, err := t.Wait(b.ctx)
+	if err != nil {
+		return
+	}
+	select {
+	case <-ch:
+	case <-b.ctx.Done():
+	case <-time.After(grace):
+		b.sysLog(t.ID(), "grace period over: killing")
+		_ = t.Kill(context.WithoutCancel(b.ctx), syscall.SIGKILL, containerd.WithKillAll)
+	}
+}
+
+func sigName(s syscall.Signal) string {
+	for n, v := range linuxSignals {
+		if syscall.Signal(v) == s {
+			return "SIG" + n
+		}
+	}
+	return fmt.Sprint(int(s))
+}
+
+func (b *backend) Signal(ctx context.Context, req *connect.Request[containerv1.SignalRequest]) (*connect.Response[containerv1.SignalResponse], error) {
+	sig, ok := parseSignal(req.Msg.Signal)
+	if !ok {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("unknown signal %q", req.Msg.Signal))
+	}
+	_, t, err := b.task(ctx, req.Msg.Handle)
+	if err != nil {
+		return nil, err
+	}
+	if t == nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the workload is not running"))
+	}
+	if err := t.Kill(ctx, sig); err != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	return connect.NewResponse(&containerv1.SignalResponse{}), nil
+}
+
+func (b *backend) opWorkload(handle string) *containerv1.Workload {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if o := b.ops[handle]; o != nil {
+		return o.workload()
+	}
+	return nil
+}
+
+func (b *backend) cancelOp(handle string) {
+	b.mu.Lock()
+	o := b.ops[handle]
+	delete(b.ops, handle)
+	b.mu.Unlock()
+	if o != nil {
+		o.cancel()
+		<-o.done
+		_ = os.Remove(b.opPath(handle))
+	}
+}
+
+func (b *backend) Delete(ctx context.Context, req *connect.Request[containerv1.DeleteRequest]) (*connect.Response[containerv1.DeleteResponse], error) {
+	h := req.Msg.Handle
+	last := b.opWorkload(h)
+	b.cancelOp(h)
+	cl, err := b.conn()
+	if err != nil {
+		return nil, err
+	}
+	if ctr, err := b.load(ctx, cl, h); err == nil {
+		last, _ = b.describe(ctx, ctr)
+	}
+	if last == nil {
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no workload %q", h))
+	}
+	if err := b.remove(ctx, h, true); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	b.broadcast(containerv1.EventType_EVENT_TYPE_DELETED, last)
+	return connect.NewResponse(&containerv1.DeleteResponse{}), nil
+}
+
+func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.UpdateRequest]) (*connect.Response[containerv1.UpdateResponse], error) {
+	r := req.Msg.Resources
+	if r.GetGpus() > 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("c/container has no GPU support yet"))
+	}
+	if m := r.GetMemoryBytes(); m != 0 && m < 6<<20 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("the smallest memory limit is 6 MiB"))
+	}
+	ctr, t, err := b.task(ctx, req.Msg.Handle)
+	if err != nil {
+		return nil, err
+	}
+	if t != nil {
+		s := &specs.Spec{Linux: &specs.Linux{}}
+		if err := withResources(r, b.cfg.Get().DefaultPids)(ctx, nil, nil, s); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		if err := t.Update(ctx, containerd.WithResources(s.Linux.Resources)); err != nil {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("live limit change refused: %w. Redeploy to apply it", err))
+		}
+	}
+	// Keep the stored spec in step (the spec hash stays: it names what was applied).
+	err = ctr.Update(ctx, func(_ context.Context, _ *containerd.Client, c *containers.Container) error {
+		spec := specOf(*c)
+		spec.Resources = proto.Clone(r).(*containerv1.Resources)
+		return setSpecExtension(c, spec)
+	})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	w, err := b.describe(ctx, ctr)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	return connect.NewResponse(&containerv1.UpdateResponse{Workload: w}), nil
+}
+
+// listAll returns managed workloads and applies not yet backed by a
+// container, filtered by spec labels, oldest first.
+func (b *backend) listAll(ctx context.Context, labels map[string]string) []*containerv1.Workload {
+	cl, err := b.conn()
+	if err != nil {
+		return nil
+	}
+	byHandle := map[string]*containerv1.Workload{}
+	cs, err := cl.Containers(ctx, managedFilter)
+	if err != nil {
+		b.env.Logger.Warn("listing containers", "err", err)
+	}
+	for _, c := range cs {
+		if w, err := b.describe(ctx, c); err == nil {
+			byHandle[w.Handle] = w
+		}
+	}
+	b.mu.Lock()
+	for h, o := range b.ops { // an apply in flight is the truth for its handle
+		byHandle[h] = o.workload()
+	}
+	b.mu.Unlock()
+	var out []*containerv1.Workload
+	for _, w := range byHandle {
+		match := true
+		for k, v := range labels {
+			if w.GetSpec().GetLabels()[k] != v {
+				match = false
+			}
+		}
+		if match {
+			out = append(out, w)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAtMs < out[j].CreatedAtMs || out[i].CreatedAtMs == out[j].CreatedAtMs && out[i].Handle < out[j].Handle
+	})
+	return out
+}
+
+func (b *backend) List(ctx context.Context, req *connect.Request[containerv1.ListRequest]) (*connect.Response[containerv1.ListResponse], error) {
+	if _, err := b.conn(); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&containerv1.ListResponse{Workloads: b.listAll(ctx, req.Msg.Labels)}), nil
+}
+
+func (b *backend) Recover(ctx context.Context, _ *connect.Request[containerv1.RecoverRequest]) (*connect.Response[containerv1.RecoverResponse], error) {
+	if _, err := b.conn(); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&containerv1.RecoverResponse{Workloads: b.listAll(ctx, nil)}), nil
+}
+
+// errNotRunning explains why a stream needs a running workload.
+func errNotRunning(handle string) error {
+	return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload %s is not running", strings.TrimSpace(handle)))
+}

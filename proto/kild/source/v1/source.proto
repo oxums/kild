@@ -23,6 +23,13 @@ service SourceService {
   rpc IssueCloneCredentials(IssueCloneCredentialsRequest) returns (IssueCloneCredentialsResponse);
   rpc GetCIState(GetCIStateRequest) returns (GetCIStateResponse);
   rpc ReportStatus(ReportStatusRequest) returns (ReportStatusResponse);
+  // The polling fallback for instances without a public webhook URL, and the
+  // safety net for lost deliveries. The core calls it on an interval with the
+  // cursor the previous call returned (empty the first time); the provider
+  // compares the refs' heads with the cursor, using conditional requests where
+  // the forge supports them, and returns the events a webhook would have sent
+  // (push, ref deleted). The first call only records the heads: no events.
+  rpc Poll(PollRequest) returns (PollResponse);
 }
 
 message Capabilities {
@@ -34,6 +41,11 @@ message Capabilities {
   bool pr_comments = 6;
   bool sign_in = 7;
   bool pull_requests = 8;
+  // Accepts archive uploads (g/upload). Such a provider serves
+  // `PUT /upload/{name}` on its component socket: the body is a .tar.gz of the
+  // source tree, the response is the SourceEvent (JSON) of the new upload, and
+  // `name` becomes the repository full name. The core proxies uploads to it.
+  bool uploads = 9;
 }
 
 message GetCapabilitiesRequest {}
@@ -81,6 +93,8 @@ enum EventType {
   EVENT_TYPE_PR_UPDATED = 3;
   EVENT_TYPE_PR_CLOSED = 4;
   EVENT_TYPE_CI_FINISHED = 5;
+  // A branch or tag was deleted (ref names it). commit is empty.
+  EVENT_TYPE_REF_DELETED = 6;
 }
 
 message SourceEvent {
@@ -94,6 +108,9 @@ message SourceEvent {
   string author = 8;
   string message = 9;
   CIState ci_state = 10;
+  string delivery_id = 11; // the forge's delivery id, for deduplication; empty for polled events
+  bool forced = 12; // a force push: the changed-file list cannot be trusted
+  bool created = 13; // the ref is new
 }
 
 message ParseWebhookResponse {
@@ -139,6 +156,9 @@ message Check {
 message GetCIStateRequest {
   string repository = 1;
   string commit = 2;
+  // Narrow which checks count (D17). Empty and false: every check and status.
+  repeated string only_checks = 3; // check or status names
+  bool actions_only = 4; // only GitHub Actions (or the forge's own CI)
 }
 
 message GetCIStateResponse {
@@ -167,4 +187,15 @@ message ReportStatusRequest {
 
 message ReportStatusResponse {
   string id = 1; // provider id of the status/comment, for later updates
+}
+
+message PollRequest {
+  string repository = 1;
+  repeated string refs = 2; // "refs/heads/main"; empty: the default branch
+  bytes cursor = 3; // opaque; from the previous PollResponse
+}
+
+message PollResponse {
+  repeated SourceEvent events = 1;
+  bytes cursor = 2; // pass back on the next call
 }

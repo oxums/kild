@@ -11,6 +11,7 @@
     "test": "vitest run",
     "gen": "bun run gen:settings && bun run gen:api",
     "gen:twemoji": "bun tools/twemoji/pack.ts",
+    "gen:icons": "bun tools/icons/pack.ts",
     "gen:settings": "cd .. && go run ./web/tools/gensettings.go web/src/settings/defs.gen.ts",
     "gen:api": "cd .. && go run ./cmd/kild openapi -o gen/openapi/kild.json && cd web/tools/api-client && bun install --frozen-lockfile && bun run gen"
   },

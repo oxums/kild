@@ -4,8 +4,15 @@
 // declarative Apply/Watch on top, streams underneath. Backends must reattach to
 // running workloads after a restart through Recover and List.
 //
-// Not yet in this version: Attach, Files, PortForward, NetworkAttach,
-// VolumeAttach/Detach, Checkpoint/Restore. They arrive with Phase 1.
+// Phase 1 additions (backwards compatible): WorkloadSpec.network (join a
+// network namespace prepared by net/*; that is NetworkAttach, done at start),
+// Mount.name and Mount.lease_generation (volumes are leased through
+// kild.volume.v1 Attach before Apply; mounted at start only, so there is no
+// separate VolumeAttach call), Capabilities.max_mounts, and IO/OOM/throttle
+// counters in WorkloadStats.
+//
+// Not yet in this version: Attach, Files, PortForward (Phase 2: web terminal,
+// file browser, SSH gateway), Checkpoint/Restore (c/gvisor, Phase 3).
 syntax = "proto3";
 
 package kild.container.v1;
@@ -78,6 +85,7 @@ message Capabilities {
   repeated Architecture native_architectures = 9;
   repeated Architecture emulated_architectures = 10;
   bool restart_survival = 11; // workloads keep running while the backend restarts
+  uint32 max_mounts = 12; // volumes one workload may mount; 0: no limit stated
 }
 
 message GetCapabilitiesRequest {}
@@ -136,8 +144,23 @@ message Resources {
 
 message Mount {
   string volume_id = 1; // volume references only; never a host path
-  string path = 2;
+  string path = 2; // absolute, unique per workload, never "/"
   bool read_only = 3;
+  string name = 4; // the volume's display name, for KILD_VOLUME_NAME and KILD_VOLUMES
+  // The generation of the kild.volume.v1 lease taken for this workload. A
+  // backend that enforces leases refuses a mount whose lease is held by
+  // another workload or has a different generation (single writer).
+  uint64 lease_generation = 5;
+}
+
+// NetworkJoin puts the workload into a network namespace a net/* component
+// prepared (kild.network.v1 Attachment.netns_path). Without it the workload
+// gets its own namespace with loopback only.
+message NetworkJoin {
+  string netns_path = 1; // backends accept only paths under their configured netns roots
+  repeated string dns_servers = 2; // written to /etc/resolv.conf
+  repeated string dns_search = 3;
+  string hostname = 4; // default: derived from the workload id
 }
 
 enum Protocol {
@@ -189,6 +212,7 @@ message WorkloadSpec {
   StopPolicy stop = 12;
   map<string, string> runtime_hints = 13; // namespaced keys: "gvisor/platform"
   map<string, string> labels = 14; // deployment, resource, environment ids
+  NetworkJoin network = 15;
 }
 
 enum WorkloadState {
@@ -372,6 +396,10 @@ message WorkloadStats {
   uint64 net_rx_bps = 5;
   uint64 net_tx_bps = 6;
   uint32 pids = 7;
+  uint64 io_read_bps = 8;
+  uint64 io_write_bps = 9;
+  uint64 oom_kills = 10; // cumulative, from memory.events
+  uint64 cpu_throttled_us = 11; // cumulative, from cpu.stat
 }
 
 message StatsResponse {

@@ -6,8 +6,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"path"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -23,7 +25,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_NONE,
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		HostPorts: true, NativeArchitectures: []containerv1.Architecture{containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64},
-		RestartSurvival: true,
+		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)),
 	}}), nil
 }
 
@@ -40,7 +42,7 @@ func (b *backend) Fingerprint(context.Context, *connect.Request[containerv1.Fing
 	}), nil
 }
 
-func validate(spec *containerv1.WorkloadSpec) *componentv1.Diagnostics {
+func validate(spec *containerv1.WorkloadSpec, maxMounts int) *componentv1.Diagnostics {
 	d := &componentv1.Diagnostics{}
 	bad := func(path, code, msg string) {
 		d.Errors = append(d.Errors, &componentv1.FieldError{Path: path, Code: code, Message: msg})
@@ -76,6 +78,10 @@ func validate(spec *containerv1.WorkloadSpec) *componentv1.Diagnostics {
 		}
 		names[p.Name] = true
 	}
+	validateMounts(spec, max(1, maxMounts), bad)
+	if n := spec.GetNetwork(); n != nil && n.NetnsPath != "" && !strings.HasPrefix(n.NetnsPath, "/") {
+		bad("/network/netnsPath", "pattern", "the network namespace path must be absolute")
+	}
 	keys := make([]string, 0, len(spec.RuntimeHints))
 	for k := range spec.RuntimeHints {
 		keys = append(keys, k)
@@ -89,13 +95,42 @@ func validate(spec *containerv1.WorkloadSpec) *componentv1.Diagnostics {
 	return d
 }
 
+// validateMounts applies the volume rules every backend shares (D46): at most
+// maxMounts volumes, absolute mount paths that are unique and not "/", each
+// volume once.
+func validateMounts(spec *containerv1.WorkloadSpec, maxMounts int, bad func(path, code, msg string)) {
+	if len(spec.Mounts) > maxMounts {
+		bad("/mounts", "limit", fmt.Sprintf("%d volumes requested; a workload can mount %d (raise limits.service.volumes and the backend's maxMounts)", len(spec.Mounts), maxMounts))
+	}
+	paths, vols := map[string]bool{}, map[string]bool{}
+	for i, m := range spec.Mounts {
+		at := fmt.Sprintf("/mounts/%d", i)
+		if m.VolumeId == "" {
+			bad(at+"/volumeId", "required", "a mount needs a volume id")
+		} else if vols[m.VolumeId] {
+			bad(at+"/volumeId", "duplicate", "volume "+m.VolumeId+" is mounted twice")
+		}
+		vols[m.VolumeId] = true
+		p := path.Clean(m.Path)
+		switch {
+		case !strings.HasPrefix(m.Path, "/"):
+			bad(at+"/path", "pattern", "mount path "+strconv.Quote(m.Path)+" must be absolute (start with /)")
+		case p == "/":
+			bad(at+"/path", "pattern", "a volume can't be mounted at /")
+		case paths[p]:
+			bad(at+"/path", "duplicate", "mount path "+p+" is used twice")
+		}
+		paths[p] = true
+	}
+}
+
 func (b *backend) Validate(_ context.Context, req *connect.Request[containerv1.ValidateRequest]) (*connect.Response[containerv1.ValidateResponse], error) {
-	return connect.NewResponse(&containerv1.ValidateResponse{Diagnostics: validate(req.Msg.Spec)}), nil
+	return connect.NewResponse(&containerv1.ValidateResponse{Diagnostics: validate(req.Msg.Spec, b.cfg.Get().MaxMounts)}), nil
 }
 
 func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.ApplyRequest]) (*connect.Response[containerv1.ApplyResponse], error) {
 	spec := req.Msg.Spec
-	if d := validate(spec); len(d.Errors) > 0 {
+	if d := validate(spec, b.cfg.Get().MaxMounts); len(d.Errors) > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(d.Errors[0].Path+": "+d.Errors[0].Message))
 	}
 	c := b.cfg.Get()

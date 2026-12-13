@@ -27,7 +27,7 @@ export function volumeIn(v: EnvironmentView | undefined, id: string): { volume: 
   }
   const r = v?.resources.find((x) => x.id === id);
   if (r?.kind !== "volume") return undefined;
-  return { volume: { id: r.id, name: r.name, usedBytes: r.usedBytes ?? 0, sizeBytes: r.sizeBytes ?? 0, mountPath: "" } };
+  return { volume: { id: r.id, name: r.name, usedBytes: r.usedBytes ?? 0, sizeBytes: r.sizeBytes ?? 0, mountPath: "", ...(r.sizeGroup && { sizeGroup: r.sizeGroup }) } };
 }
 
 /** A mount path not used yet in the service: the default, then default-2, default-3… */
@@ -35,4 +35,17 @@ export function freeMountPath(taken: readonly string[], base: string): string {
   const used = new Set(taken);
   if (!used.has(base)) return base;
   for (let i = 2; ; i++) if (!used.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+/** "/data/" → "/data": how a typed mount path is stored. */
+export const cleanMountPath = (p: string) => p.trim().replace(/\/+$/, "") || "/";
+
+/** Why a mount path can't be used in a service (`taken`: its other mounts), or undefined. */
+export function mountPathError(path: string, taken: readonly string[], service: string): string | undefined {
+  const p = cleanMountPath(path);
+  if (!p.startsWith("/")) return "Start the path with /, e.g. /data";
+  if (p === "/") return "A volume can't be mounted at /: it would hide the whole filesystem";
+  if (p.split("/").includes("..")) return "Use a path without “..”";
+  if (/\s/.test(p)) return "Use a path without spaces";
+  if (taken.includes(p)) return `${service} already mounts a volume at ${p}`;
 }

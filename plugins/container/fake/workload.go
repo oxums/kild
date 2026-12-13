@@ -157,6 +157,9 @@ func (w *workload) stats(t time.Time) *containerv1.WorkloadStats {
 		NetRxBps:         uint64(rx),
 		NetTxBps:         uint64(rx * (0.3 + 0.6*sim.Smooth(s^0x33, t, 30*time.Second))),
 		Pids:             uint32(4 + 30*sim.Smooth(s^0x11, t, 120*time.Second)),
+		IoReadBps:        uint64(scale * 0.5 * load),
+		IoWriteBps:       uint64(scale * (0.05 + 0.4*sim.Smooth(s^0x44, t, 60*time.Second))),
+		CpuThrottledUs:   uint64(max(0, load-0.6) * float64(t.Sub(time.UnixMilli(w.CreatedMs)).Microseconds()) * 0.1),
 	}
 }
 

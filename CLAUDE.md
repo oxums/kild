@@ -8,6 +8,7 @@ The plan is in `docs/` (start at `docs/README.md`; UI look is `docs/18-ui-design
 - Every microinteraction is animated. Use spring/bouncy animations. No layout shift.
 - Context menus carry the primary and fastest actions on every surface. Everything is also reachable without them.
 - Dangerous actions require confirmation.
+- Every error message explains what happened, why, and how to fix it (the exact command or setting). Think through edge cases up front, installers and setup above all: missing dependencies, wrong OS or architecture, no root, ports in use, no internet, low disk or memory, reruns and half-finished runs.
 - Easy to use AND very configurable: whenever you are about to hard-code a value (timeout, limit, colour, interval, size, default), make it a config entry in the config system instead.
 
 ## Research before designing

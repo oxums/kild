@@ -166,7 +166,7 @@ describe("mock backend", () => {
     expect(wire("res_api", "res_pg")).toMatchObject({ sources: ["vars"], refs: [{ from: "res_api", key: "DATABASE_URL" }] });
     // The worker reaches the API by its literal address: a traffic-only wire.
     expect(wire("res_api", "res_worker")).toMatchObject({ sources: ["traffic"] });
-    expect(v.limits).toEqual({ serviceVolumes: 3 });
+    expect(v.limits).toEqual({ serviceVolumes: 3, sharedQuota: true });
     // Attached volumes are tabs, not cards; the free one is a card.
     expect(v.resources.some((r) => r.id === "vol_pg")).toBe(false);
     expect(v.resources.find((r) => r.id === "vol_uploads")?.sizeBytes).toBe(5 * 1024 ** 3);
@@ -188,5 +188,41 @@ describe("mock backend", () => {
     await run(api.stageDelete("env_staging", "vol_uploads"));
     v = await run(api.environmentView("env_staging"));
     expect(v.resources.find((r) => r.id === "res_api")?.volumes).toEqual([]);
+  });
+
+  it("shares a size group's max between volumes and guards it (D48)", async () => {
+    const { api } = startMock();
+    const run = async <T,>(p: Promise<T>) => {
+      const r = p.then((v) => v, (e: unknown) => Promise.reject(e));
+      await vi.advanceTimersByTimeAsync(10);
+      return r;
+    };
+    const fails = async (p: Promise<unknown>) => {
+      const r = p.then(() => undefined, (e: { code?: string; title?: string }) => e.code ?? e.title);
+      await vi.advanceTimersByTimeAsync(10);
+      return r;
+    };
+    const G = 1024 ** 3;
+    // vol_pg (attached to Postgres) uses 1.4 GB.
+    await run(api.stageGroup("env_staging", { name: "tiny", maxBytes: G }));
+    expect(await fails(api.stageGroup("env_staging", { name: "TINY", maxBytes: G }))).toBe("group_name_taken");
+    const tiny = (await run(api.environmentView("env_staging"))).sizeGroups!.find((g) => g.name === "tiny")!;
+    expect(await fails(api.stageUpdate("env_staging", "vol_pg", { volumeGroup: tiny.id }))).toBe("group_full");
+    await run(api.stageGroup("env_staging", { id: tiny.id, maxBytes: 20 * G }));
+    await run(api.stageUpdate("env_staging", "vol_pg", { volumeGroup: tiny.id }));
+    let v = await run(api.environmentView("env_staging"));
+    const pg = v.resources.flatMap((r) => r.volumes).find((x) => x.id === "vol_pg");
+    expect(pg).toMatchObject({ sizeGroup: tiny.id, sizeBytes: 0 });
+    expect(v.sizeGroups?.find((g) => g.id === tiny.id)).toMatchObject({ volumes: ["vol_pg"], usedBytes: pg!.usedBytes });
+    // Its max can't go below what its volumes use; deleting it while it has volumes needs confirm.
+    expect(await fails(api.stageGroup("env_staging", { id: tiny.id, maxBytes: G }))).toBe("group_too_small");
+    expect(await fails(api.stageGroup("env_staging", { id: tiny.id, delete: true }))).toBe("group_has_volumes");
+    // Leaving with a size: it must hold the data; without one it keeps the group's max.
+    expect(await fails(api.stageUpdate("env_staging", "vol_pg", { volumeGroup: "", config: { sizeBytes: 1 } }))).toBe("volume_too_small");
+    await run(api.stageUpdate("env_staging", "vol_pg", { volumeGroup: "", config: { sizeBytes: 5 * G } }));
+    await run(api.stageGroup("env_staging", { id: tiny.id, delete: true }));
+    v = await run(api.environmentView("env_staging"));
+    expect(v.sizeGroups).toEqual([]);
+    expect(v.resources.flatMap((r) => r.volumes).find((x) => x.id === "vol_pg")).toMatchObject({ sizeBytes: 5 * G });
   });
 });

@@ -26,7 +26,7 @@ import { Input } from "@/ui/input";
 import { Kbd } from "@/ui/kbd";
 import { toast } from "@/ui/toast";
 import type { MenuEntry } from "@/ui/menu-types";
-import { changeDocs, lineDiff, rawValue, type DocOptions } from "./diff";
+import { changeDocs, isSealed, lineDiff, rawValue, type DocOptions } from "./diff";
 import type { DiffViewProps } from "./DiffView";
 
 // If the chunk fails to load (offline, a deploy replaced it), the plain placeholder stays.
@@ -238,7 +238,7 @@ function ChangeRow({ c, schema, doc, onDiscard, onToggleReveal, onDiscardGroup, 
       kind: "item",
       label: c.op === "delete" ? "Copy removed value" : "Copy new value",
       icon: ClipboardCopy,
-      disabled: rawValue(c) ? false : "The value is unset",
+      disabled: isSealed(c.op === "delete" ? c.before : c.after) ? "Sealed values can't be read" : rawValue(c) ? false : "The value is unset",
       onSelect: () => void copy(rawValue(c), "value"),
     },
     { kind: "item", label: "Copy as YAML", icon: Braces, disabled: yaml() ? false : "Nothing to copy", onSelect: () => void copy(yaml(), "YAML") },
@@ -305,7 +305,7 @@ const rowTone = {
  * The lazy diff, over a plain-text placeholder of the same lines at the same metrics, so the
  * row has its final height before the library arrives (no layout shift); the swap is instant.
  */
-function ChangeDiff({ before, after, name }: { before: string | null; after: string | null; name: string }) {
+export function ChangeDiff({ before, after, name }: { before: string | null; after: string | null; name: string }) {
   const [ready, setReady] = useState(false);
   const fontSize = useSetting("ui.diff.font_size");
   const lineHeight = useSetting("ui.diff.line_height");

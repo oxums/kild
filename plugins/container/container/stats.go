@@ -1,0 +1,127 @@
+package container
+
+import (
+	"context"
+	"path"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	containerd "github.com/containerd/containerd/v2/client"
+
+	"github.com/lu2000luk/kild/core/telemetry/cgroup"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+type statSample struct {
+	cg  cgroup.Sample
+	net cgroup.NetCounters
+}
+
+// sampleOne reads a running workload's cgroup and network counters.
+func (b *backend) sampleOne(ctx context.Context, c containerd.Container) (*containerv1.WorkloadStats, statSample, bool) {
+	t, err := c.Task(ctx, nil)
+	if err != nil {
+		return nil, statSample{}, false
+	}
+	if st, err := t.Status(ctx); err != nil || st.Status != containerd.Running {
+		return nil, statSample{}, false
+	}
+	spec, err := c.Spec(ctx)
+	if err != nil || spec.Linux == nil {
+		return nil, statSample{}, false
+	}
+	cg, err := cgroup.Read(spec.Linux.CgroupsPath)
+	if err != nil {
+		return nil, statSample{}, false
+	}
+	net, _ := cgroup.NetDev(int(t.Pid()))
+	return &containerv1.WorkloadStats{Handle: c.ID(), MemoryBytes: cg.MemoryBytes, MemoryLimitBytes: cg.MemoryLimitBytes,
+		Pids: uint32(cg.Pids), OomKills: cg.OOMKills, CpuThrottledUs: cg.CPUThrottledUsec}, statSample{cg: cg, net: net}, true //nolint:gosec // pid counts fit
+}
+
+func (b *backend) Stats(ctx context.Context, req *connect.Request[containerv1.StatsRequest], stream *connect.ServerStream[containerv1.StatsResponse]) error {
+	cl, err := b.conn()
+	if err != nil {
+		return err
+	}
+	want := map[string]bool{}
+	for _, h := range req.Msg.Handles {
+		want[h] = true
+	}
+	prev := map[string]statSample{} // per stream, so two streams never skew each other's rates
+	sample := func() *containerv1.StatsResponse {
+		out := &containerv1.StatsResponse{TimeMs: time.Now().UnixMilli()}
+		cs, err := cl.Containers(ctx, managedFilter)
+		if err != nil {
+			return out
+		}
+		seen := map[string]bool{}
+		for _, c := range cs {
+			if len(want) > 0 && !want[c.ID()] {
+				continue
+			}
+			s, cur, ok := b.sampleOne(ctx, c)
+			if !ok {
+				continue
+			}
+			seen[c.ID()] = true
+			if p, had := prev[c.ID()]; had {
+				r := cgroup.Rates(p.cg, cur.cg)
+				s.Cpu, s.IoReadBps, s.IoWriteBps = r.CPU, r.IOReadBps, r.IOWriteBps
+				if dt := cur.cg.Time.Sub(p.cg.Time).Seconds(); dt > 0 {
+					s.NetRxBps = rate(p.net.RxBytes, cur.net.RxBytes, dt)
+					s.NetTxBps = rate(p.net.TxBytes, cur.net.TxBytes, dt)
+				}
+			}
+			prev[c.ID()] = cur
+			out.Stats = append(out.Stats, s)
+		}
+		for h := range prev {
+			if !seen[h] {
+				delete(prev, h)
+			}
+		}
+		return out
+	}
+	if req.Msg.IntervalMs == 0 {
+		// One sample: measure twice a short moment apart so CPU and IO rates are real.
+		sample()
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(time.Duration(max(50, b.cfg.Get().MinStatsMs)) * time.Millisecond):
+		}
+		return stream.Send(sample())
+	}
+	interval := time.Duration(max(int(req.Msg.IntervalMs), b.cfg.Get().MinStatsMs)) * time.Millisecond
+	if err := stream.Send(sample()); err != nil {
+		return err
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-b.ctx.Done():
+			return nil
+		case <-t.C:
+			if err := stream.Send(sample()); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+func rate(a, b uint64, dt float64) uint64 {
+	if b < a {
+		return 0
+	}
+	return uint64(float64(b-a) / dt)
+}
+
+// cgroupPathFor is where a workload's cgroup lives under the configured parent.
+func cgroupPathFor(parent, handle string) string {
+	return path.Join("/", strings.Trim(parent, "/"), handle)
+}

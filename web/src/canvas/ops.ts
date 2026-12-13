@@ -6,11 +6,13 @@ import { api, type NewServiceInput, type ResourcePatch } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { Changeset, EnvironmentView, ID, Icon, Resource, Volume } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
-import { applyStaged } from "@/panel/ops";
+import { applyStaged, errorText } from "@/panel/ops";
+import { bytes } from "@/lib/format";
 import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
-import { freeMountPath, volumeIn } from "./attach";
+import { cleanMountPath, freeMountPath, mountPathError, volumeIn } from "./attach";
+import { sizeChoices } from "./volume-sizes";
 
 export const view = (envId: ID) => queryClient.getQueryData<EnvironmentView>(qk.env(envId));
 export const resourceOf = (envId: ID, id: ID) => view(envId)?.resources.find((r) => r.id === id);
@@ -23,7 +25,7 @@ function patch(envId: ID, f: (v: EnvironmentView) => EnvironmentView) {
 const setChangeset = (envId: ID, cs: Changeset | null) => patch(envId, (v) => ({ ...v, changeset: cs }));
 
 function fail(title: string, e: unknown) {
-  toast({ title, description: e instanceof Error ? e.message : String(e), tone: "danger" });
+  toast({ title, description: errorText(e), tone: "danger" });
 }
 
 /** Stage an edit with an optimistic cache patch; rolls back on failure. */
@@ -92,17 +94,19 @@ export function cannotAttach(envId: ID, serviceId: ID): string | false {
 export const freeVolumes = (envId: ID) => (view(envId)?.resources ?? []).filter((r) => r.kind === "volume");
 
 /** Attach a standalone volume to a service at the first free default mount path. Offers Undo. */
-export async function attachVolume(envId: ID, serviceId: ID, volumeId: ID) {
+export async function attachVolume(envId: ID, serviceId: ID, volumeId: ID, at?: string) {
   const r = resourceOf(envId, serviceId);
   const v = resourceOf(envId, volumeId);
   if (!r || v?.kind !== "volume") return;
   const no = cannotAttach(envId, serviceId);
   if (no) return void toast({ title: `Can't attach ${v.name}`, description: no, tone: "danger" });
-  const mountPath = freeMountPath(
-    r.volumes.map((x) => x.mountPath),
-    getSetting("ui.canvas.attach.mount_path"),
-  );
-  const tab: Volume = { id: v.id, name: v.name, usedBytes: v.usedBytes ?? 0, sizeBytes: v.sizeBytes ?? 0, mountPath };
+  const mountPath =
+    at ||
+    freeMountPath(
+      r.volumes.map((x) => x.mountPath),
+      getSetting("ui.canvas.attach.mount_path"),
+    );
+  const tab: Volume = { id: v.id, name: v.name, usedBytes: v.usedBytes ?? 0, sizeBytes: v.sizeBytes ?? 0, mountPath, ...(v.sizeGroup && { sizeGroup: v.sizeGroup }) };
   const next = [...r.volumes, tab];
   try {
     await staged(envId, `Couldn't attach ${v.name}`, () => api.stageUpdate(envId, serviceId, { volumes: mounts(next) }), (cur) => ({
@@ -145,16 +149,15 @@ export async function detachVolume(envId: ID, volumeId: ID, o: { confirmFirst?: 
 export async function setMountPath(envId: ID, volumeId: ID, path: string): Promise<string | undefined> {
   const a = attachedVolume(envId, volumeId);
   if (!a) return;
-  const p = path.trim().replace(/\/+$/, "") || "/";
-  if (!p.startsWith("/")) return "Start the path with /";
-  if (p === "/") return "A volume can't be mounted at /";
-  if (a.owner.volumes.some((v) => v.id !== volumeId && v.mountPath === p)) return `${a.owner.name} already uses ${p}`;
+  const p = cleanMountPath(path);
+  const bad = mountPathError(p, a.owner.volumes.filter((v) => v.id !== volumeId).map((v) => v.mountPath), a.owner.name);
+  if (bad) return bad;
   if (p === a.volume.mountPath) return;
   const next = a.owner.volumes.map((v) => (v.id === volumeId ? { ...v, mountPath: p } : v));
   try {
     await staged(envId, "Couldn't change the mount path", () => api.stageUpdate(envId, a.owner.id, { volumes: mounts(next) }), (cur) => mapRes(cur, a.owner.id, (x) => ({ ...x, volumes: next })));
   } catch (e) {
-    return e instanceof Error ? e.message : String(e);
+    return errorText(e);
   }
 }
 
@@ -168,6 +171,89 @@ export async function resizeVolume(envId: ID, volumeId: ID, sizeBytes: number) {
       r.id === volumeId ? { ...r, sizeBytes } : r.volumes.some((x) => x.id === volumeId) ? { ...r, volumes: r.volumes.map((x) => (x.id === volumeId ? { ...x, sizeBytes } : x)) } : r,
     ),
   })).catch(() => {});
+}
+
+// ---- size groups (D48): a shared quota; a member has no size of its own ----
+
+/** The env's size groups, or undefined when the server has none (older server). */
+export const sizeGroups = (envId: ID) => view(envId)?.sizeGroups;
+
+const setVolume = (v: EnvironmentView, volumeId: ID, f: (x: { sizeBytes?: number; sizeGroup?: ID }) => { sizeBytes?: number; sizeGroup?: ID }): EnvironmentView => ({
+  ...v,
+  resources: v.resources.map((r) =>
+    r.id === volumeId ? { ...r, ...f(r) } : r.volumes.some((x) => x.id === volumeId) ? { ...r, volumes: r.volumes.map((x) => (x.id === volumeId ? { ...x, ...f(x), sizeBytes: f(x).sizeBytes ?? 0 } : x)) } : r,
+  ),
+});
+
+const refreshEnv = (envId: ID) => queryClient.invalidateQueries({ queryKey: qk.env(envId) });
+
+/** Stage a new size group; resolves to its id (from the refreshed view), or to an error message (shown inline by the caller). */
+export async function createSizeGroup(envId: ID, name: string, maxBytes: number): Promise<{ id: ID } | { error: string }> {
+  try {
+    await api.stageGroup(envId, { name, maxBytes });
+    await refreshEnv(envId);
+    const g = sizeGroups(envId)?.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    return g ? { id: g.id } : { error: `${name} was staged, but the server didn't list it. Reload the page, then pick it in the list.` };
+  } catch (e) {
+    return { error: errorText(e) };
+  }
+}
+
+/** Move a volume into a size group (staged). */
+export async function joinSizeGroup(envId: ID, volumeId: ID, groupId: ID) {
+  const g = sizeGroups(envId)?.find((x) => x.id === groupId);
+  await staged(envId, `Couldn't move it into ${g?.name ?? "the group"}`, () => api.stageUpdate(envId, volumeId, { volumeGroup: groupId }), (v) =>
+    setVolume(v, volumeId, () => ({ sizeGroup: groupId, sizeBytes: 0 })),
+  ).catch(() => {});
+  void refreshEnv(envId);
+}
+
+/** Take a volume out of its group with a size of its own (staged). */
+export async function leaveSizeGroup(envId: ID, volumeId: ID, sizeBytes: number) {
+  await staged(envId, "Couldn't take it out of its group", () => api.stageUpdate(envId, volumeId, { volumeGroup: "", config: { sizeBytes } }), (v) =>
+    setVolume(v, volumeId, () => ({ sizeGroup: undefined, sizeBytes })),
+  ).catch(() => {});
+  void refreshEnv(envId);
+}
+
+/** The smallest offered size (ui.add.volume_sizes) that holds `used`, else `used` rounded up to a GiB. */
+export function sizeToHold(used: number): number {
+  const fit = sizeChoices(getSetting("ui.add.volume_sizes")).find((b) => b >= used);
+  return fit ?? Math.max(2 ** 30, Math.ceil(used / 2 ** 30) * 2 ** 30);
+}
+
+/** Change a group's max (staged); resolves to an error message (e.g. below what it uses), or undefined. */
+export async function setSizeGroupMax(envId: ID, groupId: ID, maxBytes: number): Promise<string | undefined> {
+  try {
+    const cs = await api.stageGroup(envId, { id: groupId, maxBytes });
+    patch(envId, (v) => ({ ...v, changeset: cs, sizeGroups: v.sizeGroups?.map((x) => (x.id === groupId ? { ...x, maxBytes } : x)) }));
+    void refreshEnv(envId);
+  } catch (e) {
+    return errorText(e);
+  }
+}
+
+/** Delete a size group (staged). With volumes in it, asks first: each keeps the group's max as its own size. */
+export async function deleteSizeGroup(envId: ID, groupId: ID) {
+  const g = sizeGroups(envId)?.find((x) => x.id === groupId);
+  if (!g) return;
+  const n = g.volumes.length;
+  if (n) {
+    const ok = await confirm({
+      title: `Delete size group ${g.name}?`,
+      body: `${n === 1 ? "Its volume keeps" : `Its ${n} volumes each keep`} ${bytes(g.maxBytes)}, the group's max, as ${n === 1 ? "its" : "their"} own size. Their data stays. Staged, so you can discard it in Review.`,
+      confirmLabel: "Delete group",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  try {
+    const cs = await api.stageGroup(envId, { id: groupId, delete: true, confirm: n > 0 });
+    patch(envId, (v) => ({ ...v, changeset: cs, sizeGroups: v.sizeGroups?.filter((x) => x.id !== groupId) }));
+  } catch (e) {
+    fail(`Couldn't delete ${g.name}`, e);
+  }
+  void refreshEnv(envId);
 }
 
 /** Delete a volume (staged); typed confirmation when it holds data. Detaches it first, in the same draft. */

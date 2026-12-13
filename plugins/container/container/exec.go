@@ -1,0 +1,146 @@
+package container
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/pkg/cio"
+
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+// streamWriter sends what a process writes as Exec output messages.
+type streamWriter struct {
+	mu     *sync.Mutex
+	stream *connect.BidiStream[containerv1.ExecRequest, containerv1.ExecResponse]
+	stderr bool
+}
+
+func (w streamWriter) Write(p []byte) (int, error) {
+	buf := append([]byte(nil), p...)
+	msg := &containerv1.ExecResponse{Msg: &containerv1.ExecResponse_Stdout{Stdout: buf}}
+	if w.stderr {
+		msg = &containerv1.ExecResponse{Msg: &containerv1.ExecResponse_Stderr{Stderr: buf}}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if err := w.stream.Send(msg); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[containerv1.ExecRequest, containerv1.ExecResponse]) error {
+	first, err := stream.Receive()
+	if err != nil {
+		return err
+	}
+	start := first.GetStart()
+	if start == nil || len(start.Command) == 0 {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("the first Exec message must be a start with a command"))
+	}
+	ctr, t, err := b.task(ctx, start.Handle)
+	if err != nil {
+		return err
+	}
+	if t == nil {
+		return errNotRunning(start.Handle)
+	}
+	var mu sync.Mutex
+	stdinR, stdinW := io.Pipe()
+	defer func() { _ = stdinW.Close() }()
+	code, err := b.runProcess(ctx, ctr, t, start.Command, start.Env, start.Tty, start.Cols, start.Rows,
+		stdinR, streamWriter{&mu, stream, false}, streamWriter{&mu, stream, true},
+		func(p containerd.Process) {
+			go func() { // stdin, resizes and close from the client
+				for {
+					req, err := stream.Receive()
+					if err != nil {
+						_ = stdinW.Close()
+						return
+					}
+					switch m := req.Msg.(type) {
+					case *containerv1.ExecRequest_Stdin:
+						if _, err := stdinW.Write(m.Stdin); err != nil {
+							return
+						}
+					case *containerv1.ExecRequest_Resize:
+						_ = p.Resize(ctx, m.Resize.Cols, m.Resize.Rows)
+					case *containerv1.ExecRequest_CloseStdin:
+						_ = stdinW.Close()
+					}
+				}
+			}()
+		})
+	if err != nil {
+		return err
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	return stream.Send(&containerv1.ExecResponse{Msg: &containerv1.ExecResponse_ExitCode{ExitCode: code}})
+}
+
+var execSeq struct {
+	sync.Mutex
+	n uint64
+}
+
+// runProcess runs a command inside a workload with the workload's own user,
+// environment and limits, and returns its exit code.
+func (b *backend) runProcess(ctx context.Context, ctr containerd.Container, t containerd.Task, cmd []string, env map[string]string,
+	tty bool, cols, rows uint32, stdin io.Reader, stdout, stderr io.Writer, started func(containerd.Process)) (int32, error) {
+	spec, err := ctr.Spec(ctx)
+	if err != nil {
+		return -1, connect.NewError(connect.CodeInternal, err)
+	}
+	ps := *spec.Process
+	ps.Args, ps.Terminal = cmd, tty
+	ps.Env = append([]string(nil), spec.Process.Env...)
+	for k, v := range env {
+		if k == "" || strings.ContainsAny(k, "=\x00") {
+			return -1, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("bad variable name %q", k))
+		}
+		ps.Env = append(ps.Env, k+"="+v)
+	}
+	execSeq.Lock()
+	execSeq.n++
+	id := fmt.Sprintf("exec-%d-%d", time.Now().UnixNano(), execSeq.n)
+	execSeq.Unlock()
+	opts := []cio.Opt{cio.WithStreams(stdin, stdout, stderr)}
+	if tty {
+		opts = append(opts, cio.WithTerminal)
+	}
+	p, err := t.Exec(ctx, id, &ps, cio.NewCreator(opts...))
+	if err != nil {
+		return -1, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("exec in %s: %w", ctr.ID(), err))
+	}
+	defer func() { _, _ = p.Delete(context.WithoutCancel(ctx), containerd.WithProcessKill) }()
+	wait, err := p.Wait(ctx)
+	if err != nil {
+		return -1, connect.NewError(connect.CodeInternal, err)
+	}
+	if err := p.Start(ctx); err != nil {
+		return -1, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("start %q: %w (is it installed in the image?)", strings.Join(cmd, " "), err))
+	}
+	if tty && cols > 0 && rows > 0 {
+		_ = p.Resize(ctx, cols, rows)
+	}
+	if started != nil {
+		started(p)
+	}
+	select {
+	case st := <-wait:
+		p.IO().Wait() // flush the last output
+		code, _, _ := st.Result()
+		return int32(code), nil //nolint:gosec // exit codes fit
+	case <-ctx.Done():
+		return -1, ctx.Err()
+	}
+}

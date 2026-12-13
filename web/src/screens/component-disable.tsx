@@ -69,10 +69,18 @@ export function ComponentDialogHost() {
   );
 }
 
+/** The heir Kild recommends, and why in one line (docs/12-ui-ux.md #20). */
+export function recommendHeir(others: ComponentInstance[]): { id: string; why: string } {
+  const running = others.find((o) => o.enabled && (o.state === "serving" || o.state === "healthy"));
+  if (running) return { id: running.id, why: `${running.name} is already running, so nothing waits for it to start.` };
+  const first = others.find((o) => o.enabled) ?? others[0]!;
+  return { id: first.id, why: `None is running now; ${first.name} starts as soon as you switch.` };
+}
+
 function PickDialog({ req, open, done }: { req: Extract<Req, { kind: "pick" }>; open: boolean; done(v: string | null): void }) {
   const { c, others } = req;
-  // The likeliest choice first: an instance that is already running.
-  const [pick, setPick] = useState(() => (others.find((o) => o.enabled && (o.state === "serving" || o.state === "healthy")) ?? others[0]!).id);
+  const rec = recommendHeir(others);
+  const [pick, setPick] = useState(rec.id);
   const spring = useSpring("bouncy");
   return (
     <Dialog
@@ -115,13 +123,17 @@ function PickDialog({ req, open, done }: { req: Extract<Req, { kind: "pick" }>; 
                 <motion.span initial={false} animate={{ scale: on ? 1 : 0, opacity: on ? 1 : 0 }} transition={spring} className="size-2 rounded-full bg-fg" />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] text-fg">{o.name}</span>
+                <span className="flex items-center gap-1.5 truncate text-[13px] text-fg">
+                  {o.name}
+                  {o.id === rec.id && <span className="rounded-xs bg-accent/14 px-1 text-2xs font-medium text-accent">Recommended</span>}
+                </span>
                 <span className="block truncate font-mono text-2xs text-fg-subtle">{o.component}</span>
               </span>
               <HealthBadge state={o.state} enabled={o.enabled} />
             </label>
           );
         })}
+        <p className="mt-1 px-1 text-2xs text-fg-subtle">{rec.why}</p>
       </fieldset>
     </Dialog>
   );

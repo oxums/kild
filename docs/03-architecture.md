@@ -123,12 +123,17 @@ In-process pub/sub wakes consumers on SQLite. On Postgres, `LISTEN/NOTIFY` does 
 
 ```
 /etc/kild/config.toml        bootstrap only: database location, listen address, data directory, release channel
-/var/lib/kild/
+/etc/kild/agent.yaml         the agent's settings (optional)
+/etc/kild/agent.token        agent socket token (root:kild 0640; D51)
+/var/lib/kild-agent/         the root agent's state (root 0700, outside the kild user's tree; D51)
+  components.json            host-side component instances (c/container, v/dir, net/bridge)
+  components/<id>/           their state
+  volumes/                   v/dir volumes
+/var/lib/kild/               owned by the unprivileged kild user
   db/                        SQLite database and its backups
   keys/                      instance master key (0600, never inside the database)
   components/<id>@<version>/ installed components
   components/drop-in/        watched folder for drop-in packages
-  volumes/                   v/dir volumes
   registry/                  image blobs
   buildcache/                bc/local
   telemetry/                 default telemetry store data

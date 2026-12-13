@@ -1,0 +1,483 @@
+package telemetry
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/config"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
+)
+
+var (
+	setDiscoverEvery = config.NewDuration("telemetry.collect.discover_interval", 5*time.Second,
+		config.Desc("Workload discovery interval", "How often Kild lists running workloads and routers to start or stop following their logs and stats."),
+		config.UnitOf("ms"), config.Range(500, 600_000), config.IsAdvanced())
+	setStatsEvery = config.NewDuration("telemetry.collect.stats_interval", time.Second,
+		config.Desc("Workload stats interval", "How often container backends report CPU, memory and network per workload (the canvas sparklines and live metrics)."),
+		config.UnitOf("ms"), config.Range(200, 600_000))
+	setCallTimeout = config.NewDuration("telemetry.collect.call_timeout", 10*time.Second,
+		config.Desc("Collector call timeout", "How long a List call to a container backend may take."),
+		config.UnitOf("ms"), config.Range(100, 300_000), config.IsAdvanced())
+	setRetryMax = config.NewDuration("telemetry.collect.retry_max", 30*time.Second,
+		config.Desc("Collector reconnect backoff cap", "Longest wait between attempts to reopen a broken stats or access-log stream (doubling from 1 s)."),
+		config.UnitOf("ms"), config.Range(1000, 3_600_000), config.IsAdvanced())
+)
+
+// Host is the part of the component host the collector uses.
+type Host interface {
+	List() []component.Snapshot
+	Conn(id string) (component.Conn, error)
+}
+
+// Line is one collected log line.
+type Line struct {
+	Time   time.Time
+	Stream string // stdout, stderr, system, http
+	Text   string
+	Level  string            // "" lets the receiver detect it
+	Attrs  map[string]string // structured fields (access logs)
+}
+
+// Collector follows every running workload's logs and stats and every
+// router's access logs. Discovery is level-triggered: each pass compares what
+// backends report with what is followed.
+type Collector struct {
+	Host   Host
+	Config *config.Resolver
+	Log    *slog.Logger
+	// OnLog receives every line with its workload's kild.* labels.
+	OnLog func(labels map[string]string, l Line)
+	// OnStats receives every workload reading with its kild.* labels.
+	OnStats func(labels map[string]string, s Stats)
+	// Since says where a workload's stream was last collected up to (zero:
+	// from the start), so a restarted server neither repeats nor loses lines.
+	Since func(ctx context.Context, labels map[string]string, stream string) time.Time
+	// Deployment turns an access log's deployment id into workload labels.
+	Deployment func(ctx context.Context, id string) (map[string]string, bool)
+	// Networks lists the network ids to watch traffic on (one per environment).
+	Networks func(ctx context.Context) []string
+	// OnTraffic receives each traffic sample of a network: per pair of
+	// workload ids (a < b), rates over the last interval and cumulative bytes.
+	OnTraffic func(network string, t time.Time, wires []*networkv1.WireSample)
+
+	mu      sync.Mutex
+	tasks   map[string]context.CancelFunc
+	labels  map[string]map[string]string // instance/handle → labels
+	marks   map[string]map[string]*mark  // instance/handle → stream → watermark
+	started time.Time
+}
+
+// mark is a stream's resume point: lines before ms are old; at ms, n were seen.
+type mark struct {
+	ms int64
+	n  int
+}
+
+// keep reports whether a line at ms is new, advancing the mark.
+func (m *mark) keep(ms int64, seenAtMs *int) bool {
+	switch {
+	case ms < m.ms:
+		return false
+	case ms == m.ms:
+		*seenAtMs++
+		if *seenAtMs <= m.n {
+			return false
+		}
+		m.n++
+		return true
+	}
+	m.ms, m.n, *seenAtMs = ms, 1, 1
+	return true
+}
+
+func serving(s component.State) bool {
+	return s == component.StateHealthy || s == component.StateServing || s == component.StateReconfiguring
+}
+
+// Run discovers and follows until ctx ends.
+func (c *Collector) Run(ctx context.Context) {
+	c.mu.Lock()
+	c.tasks, c.labels, c.marks, c.started = map[string]context.CancelFunc{}, map[string]map[string]string{}, map[string]map[string]*mark{}, time.Now()
+	c.mu.Unlock()
+	for {
+		c.discover(ctx)
+		select {
+		case <-ctx.Done():
+			c.mu.Lock()
+			for _, cancel := range c.tasks {
+				cancel()
+			}
+			c.mu.Unlock()
+			return
+		case <-time.After(setDiscoverEvery.Get(c.Config, config.Instance)):
+		}
+	}
+}
+
+// start runs f as task key unless it is already running. The task removes
+// itself when f returns.
+func (c *Collector) start(ctx context.Context, key string, f func(ctx context.Context)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, ok := c.tasks[key]; ok {
+		return
+	}
+	tctx, cancel := context.WithCancel(ctx)
+	c.tasks[key] = cancel
+	go func() {
+		defer func() {
+			c.mu.Lock()
+			delete(c.tasks, key)
+			c.mu.Unlock()
+			cancel()
+		}()
+		f(tctx)
+	}()
+}
+
+func (c *Collector) discover(ctx context.Context) {
+	want := map[string]bool{}
+	for _, s := range c.Host.List() {
+		if !serving(s.State) {
+			continue
+		}
+		conn, err := c.Host.Conn(s.ID)
+		if err != nil {
+			continue
+		}
+		switch s.Kind {
+		case "container":
+			cl := containerv1connect.NewContainerServiceClient(conn.HTTPClient, conn.BaseURL)
+			key := "stats/" + s.ID
+			want[key] = true
+			c.start(ctx, key, func(ctx context.Context) { c.stats(ctx, s.ID, cl) })
+			lctx, cancel := context.WithTimeout(ctx, setCallTimeout.Get(c.Config, config.Instance))
+			res, err := cl.List(lctx, connect.NewRequest(&containerv1.ListRequest{}))
+			cancel()
+			if err != nil {
+				c.Log.Debug("listing workloads", "instance", s.ID, "err", err)
+				c.keepPrefix(want, "logs/"+s.ID+"/") // a failed List must not stop followers
+				continue
+			}
+			for _, w := range res.Msg.Workloads {
+				lb := w.GetSpec().GetLabels()
+				if lb[LabelResource] == "" {
+					continue // not a Kild workload
+				}
+				hk := s.ID + "/" + w.Handle
+				c.mu.Lock()
+				c.labels[hk] = lb
+				c.mu.Unlock()
+				key := "logs/" + hk
+				want[key] = true // listed in any state: let a follower drain to the end
+				if st := w.State; st == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || st == containerv1.WorkloadState_WORKLOAD_STATE_STARTING {
+					handle := w.Handle
+					c.start(ctx, key, func(ctx context.Context) { c.follow(ctx, hk, handle, lb, cl) })
+				}
+			}
+		case "network":
+			if c.Networks == nil || c.OnTraffic == nil {
+				continue
+			}
+			cl := networkv1connect.NewNetworkServiceClient(conn.HTTPClient, conn.BaseURL)
+			for _, n := range c.Networks(ctx) {
+				key := "traffic/" + s.ID + "/" + n
+				want[key] = true
+				c.start(ctx, key, func(ctx context.Context) { c.traffic(ctx, n, cl) })
+			}
+		case "ingress":
+			key := "access/" + s.ID
+			want[key] = true
+			cl := ingressv1connect.NewIngressServiceClient(conn.HTTPClient, conn.BaseURL)
+			c.start(ctx, key, func(ctx context.Context) { c.access(ctx, s.ID, cl) })
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key, cancel := range c.tasks {
+		if !want[key] {
+			cancel() // instance stopped, or workload deleted
+		}
+	}
+	for hk := range c.labels {
+		if !want["logs/"+hk] {
+			delete(c.labels, hk)
+			delete(c.marks, hk)
+		}
+	}
+}
+
+// keepPrefix marks every running task under prefix as wanted.
+func (c *Collector) keepPrefix(want map[string]bool, prefix string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key := range c.tasks {
+		if len(key) >= len(prefix) && key[:len(prefix)] == prefix {
+			want[key] = true
+		}
+	}
+}
+
+var streamName = map[containerv1.LogStream]string{
+	containerv1.LogStream_LOG_STREAM_STDOUT: "stdout",
+	containerv1.LogStream_LOG_STREAM_STDERR: "stderr",
+	containerv1.LogStream_LOG_STREAM_SYSTEM: "system",
+}
+
+// follow streams one workload's logs from its resume point until the stream
+// ends (the workload exited or was deleted) or fails; the next discovery pass
+// resumes a workload that is still running.
+func (c *Collector) follow(ctx context.Context, hk, handle string, lb map[string]string, cl containerv1connect.ContainerServiceClient) {
+	c.mu.Lock()
+	marks := c.marks[hk]
+	fresh := marks == nil
+	if fresh {
+		marks = map[string]*mark{}
+		c.marks[hk] = marks
+	}
+	c.mu.Unlock()
+	if fresh && c.Since != nil {
+		for _, st := range []string{"stdout", "stderr", "system"} {
+			if t := c.Since(ctx, lb, st); !t.IsZero() {
+				marks[st] = &mark{ms: t.UnixMilli(), n: 1 << 30} // unknown count at that ms: drop ties
+			}
+		}
+	}
+	// Resume from the older of the two output streams; the marks drop what repeats.
+	since := int64(-1)
+	for _, st := range []string{"stdout", "stderr"} {
+		if m := marks[st]; m != nil && (since < 0 || m.ms < since) {
+			since = m.ms
+		}
+	}
+	since = max(since, 0)
+	stream, err := cl.Logs(ctx, connect.NewRequest(&containerv1.LogsRequest{Handle: handle, Follow: true, SinceMs: since}))
+	if err != nil {
+		c.Log.Debug("following logs", "handle", handle, "err", err)
+		return
+	}
+	defer func() { _ = stream.Close() }() // read side: nothing to report on close
+	seen := map[string]*int{}
+	for stream.Receive() {
+		for _, e := range stream.Msg().Entries {
+			name := streamName[e.Stream]
+			if name == "" {
+				name = "stdout"
+			}
+			m := marks[name]
+			if m == nil {
+				m = &mark{ms: -1}
+				marks[name] = m
+			}
+			if seen[name] == nil {
+				seen[name] = new(int)
+			}
+			if !m.keep(e.TimeMs, seen[name]) {
+				continue
+			}
+			c.OnLog(lb, Line{Time: time.UnixMilli(e.TimeMs), Stream: name, Text: e.Text})
+		}
+	}
+	if err := stream.Err(); err != nil && ctx.Err() == nil {
+		c.Log.Debug("log stream ended", "handle", handle, "err", err)
+	}
+}
+
+// retry runs f until ctx ends, waiting with doubling backoff after failures.
+// f returns true when it made progress (the backoff resets).
+func (c *Collector) retry(ctx context.Context, what string, f func() (progress bool, err error)) {
+	wait := time.Second
+	for {
+		progress, err := f()
+		if ctx.Err() != nil {
+			return
+		}
+		if connect.CodeOf(err) == connect.CodeUnimplemented {
+			c.Log.Debug(what+" not offered by this component", "err", err)
+			<-ctx.Done() // e.g. an exposure ingress has no access logs
+			return
+		}
+		if progress {
+			wait = time.Second
+		}
+		if err != nil {
+			c.Log.Debug(what+" stream failed; reconnecting", "err", err, "in", wait)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = min(wait*2, setRetryMax.Get(c.Config, config.Instance))
+	}
+}
+
+func (c *Collector) stats(ctx context.Context, inst string, cl containerv1connect.ContainerServiceClient) {
+	c.retry(ctx, "stats", func() (bool, error) {
+		stream, err := cl.Stats(ctx, connect.NewRequest(&containerv1.StatsRequest{IntervalMs: uint32(setStatsEvery.Get(c.Config, config.Instance).Milliseconds())}))
+		if err != nil {
+			return false, err
+		}
+		defer func() { _ = stream.Close() }() // read side
+		got := false
+		for stream.Receive() {
+			got = true
+			msg := stream.Msg()
+			t := time.UnixMilli(msg.TimeMs)
+			if msg.TimeMs == 0 {
+				t = time.Now()
+			}
+			for _, w := range msg.Stats {
+				c.mu.Lock()
+				lb := c.labels[inst+"/"+w.Handle]
+				c.mu.Unlock()
+				if lb == nil {
+					continue // not discovered yet, or not a Kild workload
+				}
+				c.OnStats(lb, Stats{Time: t, CPU: w.Cpu, MemoryBytes: w.MemoryBytes, MemoryLimitBytes: w.MemoryLimitBytes,
+					NetRxBps: w.NetRxBps, NetTxBps: w.NetTxBps, Pids: w.Pids,
+					IOReadBps: w.IoReadBps, IOWriteBps: w.IoWriteBps, OOMKills: w.OomKills, CPUThrottledUs: w.CpuThrottledUs})
+			}
+		}
+		err = stream.Err()
+		if err == nil {
+			err = errors.New("stats stream ended")
+		}
+		return got, err
+	})
+}
+
+// traffic follows one network's per-pair traffic (the canvas wire bubble and D42's traffic wires).
+func (c *Collector) traffic(ctx context.Context, network string, cl networkv1connect.NetworkServiceClient) {
+	c.retry(ctx, "traffic", func() (bool, error) {
+		stream, err := cl.WatchTraffic(ctx, connect.NewRequest(&networkv1.WatchTrafficRequest{NetworkId: network,
+			IntervalMs: uint32(setStatsEvery.Get(c.Config, config.Instance).Milliseconds())}))
+		if err != nil {
+			return false, err
+		}
+		defer func() { _ = stream.Close() }() // read side
+		got := false
+		for stream.Receive() {
+			got = true
+			msg := stream.Msg()
+			t := time.UnixMilli(msg.TimeMs)
+			if msg.TimeMs == 0 {
+				t = time.Now()
+			}
+			c.OnTraffic(network, t, msg.Wires)
+		}
+		err = stream.Err()
+		if err == nil {
+			err = errors.New("traffic stream ended")
+		}
+		return got, err
+	})
+}
+
+// accessKey identifies an entry for deduplication across reconnects
+// (routers replay their backlog with the original times).
+type accessKey struct {
+	route, remote, path string
+	ms                  int64
+}
+
+func (c *Collector) access(ctx context.Context, inst string, cl ingressv1connect.IngressServiceClient) {
+	// shortcut: entries older than the server's start are skipped on the first
+	// connection (they may already be stored), so lines a router logged while
+	// the server was down are lost; resume from the store's newest http line per router when that matters.
+	lastMs := c.started.UnixMilli()
+	atLast := map[accessKey]bool{}
+	c.retry(ctx, "access log", func() (bool, error) {
+		stream, err := cl.AccessLogs(ctx, connect.NewRequest(&ingressv1.AccessLogsRequest{Follow: true}))
+		if err != nil {
+			return false, err
+		}
+		defer func() { _ = stream.Close() }() // read side
+		got := false
+		for stream.Receive() {
+			got = true
+			for _, e := range stream.Msg().Entries {
+				k := accessKey{e.RouteId, e.RemoteAddr, e.Path, e.TimeMs}
+				switch {
+				case e.TimeMs < lastMs || atLast[k]:
+					continue
+				case e.TimeMs > lastMs:
+					lastMs = e.TimeMs
+					clear(atLast)
+				}
+				atLast[k] = true
+				if e.DeploymentId == "" || c.Deployment == nil {
+					continue
+				}
+				lb, ok := c.Deployment(ctx, e.DeploymentId)
+				if !ok {
+					continue
+				}
+				if e.Replica != "" {
+					lb = withLabel(lb, LabelReplica, e.Replica)
+				}
+				c.OnLog(lb, accessLine(e))
+			}
+		}
+		err = stream.Err()
+		if err == nil {
+			err = errors.New("access log stream ended")
+		}
+		return got, err
+	})
+}
+
+func withLabel(lb map[string]string, k, v string) map[string]string {
+	out := make(map[string]string, len(lb)+1)
+	for a, b := range lb {
+		out[a] = b
+	}
+	out[k] = v
+	return out
+}
+
+// accessLine renders an access log entry: `GET example.com/path 200 12ms 1.2 kB`.
+func accessLine(e *ingressv1.AccessLogEntry) Line {
+	level := "info"
+	switch {
+	case e.Status >= 500:
+		level = "error"
+	case e.Status >= 400:
+		level = "warn"
+	}
+	u := func(n uint64) string { return strconv.FormatUint(n, 10) }
+	attrs := map[string]string{
+		"method": e.Method, "host": e.Host, "path": e.Path, "status": u(uint64(e.Status)), "duration_ms": u(uint64(e.DurationMs)),
+		"upstream_ms": u(uint64(e.UpstreamMs)), "bytes_in": u(e.BytesIn), "bytes_out": u(e.BytesOut), "route_id": e.RouteId,
+	}
+	for k, v := range map[string]string{"remote_addr": e.RemoteAddr, "user_agent": e.UserAgent, "trace_id": e.TraceId} {
+		if v != "" {
+			attrs[k] = v
+		}
+	}
+	return Line{Time: time.UnixMilli(e.TimeMs), Stream: "http", Level: level, Attrs: attrs,
+		Text: fmt.Sprintf("%s %s%s %d %dms %s", e.Method, e.Host, e.Path, e.Status, e.DurationMs, humanBytes(e.BytesOut))}
+}
+
+func humanBytes(n uint64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f kB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%d B", n)
+}

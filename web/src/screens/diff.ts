@@ -112,6 +112,9 @@ function item(v: unknown, s: JsonSchema | undefined, indent: string, o: DocOptio
   return [`${indent}- ${v === null ? "null" : scalar(v, s, o)}`];
 }
 
+/** A sealed variable as staged: its value is ciphertext and is never shown or copied. */
+export const isSealed = (v: unknown) => !!v && typeof v === "object" && !!(v as { sealed?: unknown }).sealed;
+
 /** A variable's value as the API sends it: a string, or `{ value, sealed }`. */
 function varValue(v: unknown): { value?: string; sealed: boolean } {
   if (v && typeof v === "object") {
@@ -179,7 +182,7 @@ export function changeDocs(c: StagedChange, schema: JsonSchema | undefined, o: D
 /** The raw value a change sets (or removes, for a delete), for the clipboard: strings as-is, the rest as JSON. */
 export function rawValue(c: StagedChange): string {
   const v = c.op === "delete" ? c.before : c.after;
-  if (v === undefined || v === null) return "";
+  if (v === undefined || v === null || isSealed(v)) return "";
   return typeof v === "string" ? v : JSON.stringify(v, null, 2);
 }
 

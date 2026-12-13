@@ -12,6 +12,7 @@ import { useSpring } from "@/lib/motion";
 import { DraftPresence } from "@/screens/DraftPresence";
 import { Button, IconButton } from "@/ui/button";
 import { Tip } from "@/ui/tooltip";
+import { ActivityButton } from "./Activity";
 import { deploy } from "./ops";
 
 const Divider = () => <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-line-strong" />;
@@ -37,6 +38,7 @@ export function CanvasBar({ envId, onAdd, onReview, zoom }: { envId: string; onA
         {zoom}
         <IconButton label="Zoom in" shortcut={["mod", "="]} icon={Plus} size="icon-sm" className="rounded-full" onClick={() => void runAction("canvas.zoomIn")} />
         <IconButton label="Fit everything" shortcut={["shift", "1"]} icon={Maximize} size="icon-sm" className="rounded-full" onClick={() => void runAction("canvas.fit")} />
+        <ActivityButton envId={envId} />
         <DraftPresence envId={envId} />
         <AnimatePresence initial={false}>
           {count > 0 && (

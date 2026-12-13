@@ -1,0 +1,365 @@
+//go:build linux
+
+package bridge
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/netip"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync/atomic"
+	"time"
+)
+
+const netnsDir = "/run/netns" // where `ip netns` keeps named namespaces
+
+type linux struct {
+	timeout atomic.Int64 // per command, ns
+	bridged atomic.Bool  // br_netfilter passes bridged traffic to nftables
+}
+
+func newDataplane() dataplane {
+	l := &linux{}
+	l.timeout.Store(int64(15 * time.Second))
+	return l
+}
+
+// run executes one host command. Its error names the command, quotes the
+// tool's own message and, when known, the fix.
+func (l *linux) run(ctx context.Context, stdin string, name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(l.timeout.Load()))
+	defer cancel()
+	cmd := exec.CommandContext(ctx, name, args...)
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(errb.String())
+		if ctx.Err() == context.DeadlineExceeded {
+			msg = fmt.Sprintf("timed out after %s (raise commandTimeoutMillis if the host is very slow)", time.Duration(l.timeout.Load()))
+		}
+		return out.String(), &cmdError{cmd: name + " " + strings.Join(args, " "), msg: msg, err: err}
+	}
+	return out.String(), nil
+}
+
+type cmdError struct {
+	cmd, msg string
+	err      error
+}
+
+func (e *cmdError) Error() string {
+	s := fmt.Sprintf("`%s` failed: %s", e.cmd, firstLines(e.msg, 6))
+	if strings.Contains(e.msg, "Operation not permitted") {
+		s += ". Kild needs root (CAP_NET_ADMIN) for this: run it as root, as the systemd unit does"
+	}
+	return s
+}
+
+func (e *cmdError) Unwrap() error { return e.err }
+
+func firstLines(s string, n int) string {
+	lines := strings.Split(s, "\n")
+	if len(lines) > n {
+		lines = append(lines[:n], fmt.Sprintf("… (%d more lines)", len(lines)-n))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func notFound(err error) bool {
+	var ce *cmdError
+	return errors.As(err, &ce) && (strings.Contains(ce.msg, "Cannot find device") || strings.Contains(ce.msg, "No such file") ||
+		strings.Contains(ce.msg, "does not exist"))
+}
+
+func (l *linux) preflight(ctx context.Context, c *Config) error {
+	if c.CommandTimeoutMs > 0 {
+		l.timeout.Store(int64(time.Duration(c.CommandTimeoutMs) * time.Millisecond))
+	}
+	if os.Geteuid() != 0 {
+		return errors.New("net/bridge needs root to create bridges, namespaces and firewall rules, and Kild runs as an ordinary user: run Kild as root (the systemd unit from scripts/install.sh does), or start this component on a host where it can")
+	}
+	for _, tool := range []string{"ip", "nft"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			return fmt.Errorf("net/bridge needs the %q command, which is not installed: on Debian or Ubuntu run `apt-get install -y iproute2 nftables`, on Fedora or RHEL `dnf install -y iproute nftables`", tool)
+		}
+	}
+	if _, err := l.run(ctx, "", "nft", "list", "tables"); err != nil {
+		return fmt.Errorf("nftables does not work on this host (%w). The kernel needs CONFIG_NF_TABLES and CONFIG_NF_TABLES_INET; on a container host, give Kild CAP_NET_ADMIN", err)
+	}
+	if c.Egress {
+		if v, _ := os.ReadFile("/proc/sys/net/ipv4/ip_forward"); strings.TrimSpace(string(v)) != "1" {
+			if !c.ManageSysctls {
+				return errors.New("IPv4 forwarding is off, so workloads cannot reach the internet: run `sysctl -w net.ipv4.ip_forward=1` (and add it to /etc/sysctl.d/), or turn on \"Turn on IP forwarding\" in the net/bridge settings")
+			}
+			if err := os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0o644); err != nil {
+				return fmt.Errorf("turn on IPv4 forwarding: %w. Run `sysctl -w net.ipv4.ip_forward=1` by hand", err)
+			}
+		}
+	}
+	v, _ := os.ReadFile("/proc/sys/net/bridge/bridge-nf-call-iptables")
+	l.bridged.Store(strings.TrimSpace(string(v)) == "1")
+	return nil
+}
+
+func (l *linux) countsBridgedTraffic() bool { return l.bridged.Load() }
+
+func (l *linux) resolverAddr(gw netip.Addr) string { return netip.AddrPortFrom(gw, 53).String() }
+
+func (l *linux) hostPrefixes(ctx context.Context, prefix string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	addrs, err := l.run(ctx, "", "ip", "-j", "addr", "show")
+	if err != nil {
+		return nil, err
+	}
+	var ifs []struct {
+		Name string `json:"ifname"`
+		Addr []struct {
+			Local     string `json:"local"`
+			PrefixLen int    `json:"prefixlen"`
+		} `json:"addr_info"`
+	}
+	if err := json.Unmarshal([]byte(addrs), &ifs); err != nil {
+		return nil, fmt.Errorf("read `ip -j addr show`: %w", err)
+	}
+	for _, i := range ifs {
+		if i.Name == "lo" || strings.HasPrefix(i.Name, prefix) {
+			continue
+		}
+		for _, a := range i.Addr {
+			if ip, err := netip.ParseAddr(a.Local); err == nil && !ip.IsLinkLocalUnicast() {
+				out = append(out, netip.PrefixFrom(ip, a.PrefixLen).Masked())
+			}
+		}
+	}
+	for _, fam := range []string{"-4", "-6"} {
+		routes, err := l.run(ctx, "", "ip", "-j", fam, "route", "show")
+		if err != nil {
+			return nil, err
+		}
+		var rs []struct {
+			Dst string `json:"dst"`
+			Dev string `json:"dev"`
+		}
+		if err := json.Unmarshal([]byte(routes), &rs); err != nil {
+			return nil, fmt.Errorf("read `ip -j route show`: %w", err)
+		}
+		for _, r := range rs {
+			if r.Dst == "default" || strings.HasPrefix(r.Dev, prefix) {
+				continue
+			}
+			if p, err := netip.ParsePrefix(r.Dst); err == nil {
+				out = append(out, p.Masked())
+			} else if a, err := netip.ParseAddr(r.Dst); err == nil && !a.IsLinkLocalUnicast() {
+				out = append(out, netip.PrefixFrom(a, a.BitLen()))
+			}
+		}
+	}
+	return out, nil
+}
+
+func (l *linux) linkExists(ctx context.Context, name string) bool {
+	_, err := l.run(ctx, "", "ip", "link", "show", "dev", name)
+	return err == nil
+}
+
+func (l *linux) ensureBridge(ctx context.Context, name string, gw4, gw6 netip.Prefix, mtu int) error {
+	if !l.linkExists(ctx, name) {
+		if _, err := l.run(ctx, "", "ip", "link", "add", name, "type", "bridge"); err != nil {
+			return err
+		}
+	}
+	steps := [][]string{{"link", "set", "dev", name, "mtu", fmt.Sprint(mtu), "up"}}
+	if gw4.IsValid() {
+		steps = append(steps, []string{"addr", "replace", gw4.String(), "dev", name})
+	}
+	if gw6.IsValid() {
+		steps = append(steps, []string{"-6", "addr", "replace", gw6.String(), "dev", name, "nodad"})
+	}
+	for _, s := range steps {
+		if _, err := l.run(ctx, "", "ip", s...); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (l *linux) deleteLink(ctx context.Context, name string) error {
+	if _, err := l.run(ctx, "", "ip", "link", "del", name); err != nil && !notFound(err) {
+		return err
+	}
+	return nil
+}
+
+func (l *linux) ensureWorkload(ctx context.Context, w workloadSpec) (string, error) {
+	path := filepath.Join(netnsDir, w.NS)
+	if _, err := os.Stat(path); err != nil {
+		if _, err := l.run(ctx, "", "ip", "netns", "add", w.NS); err != nil {
+			return "", err
+		}
+	}
+	mtu := fmt.Sprint(w.MTU)
+	if !l.linkExists(ctx, w.Veth) {
+		if _, err := l.run(ctx, "", "ip", "link", "add", w.Veth, "mtu", mtu, "type", "veth", "peer", "name", "eth0", "mtu", mtu, "netns", w.NS); err != nil {
+			return "", err
+		}
+	}
+	steps := [][]string{
+		{"link", "set", "dev", w.Veth, "master", w.Bridge, "up"},
+		{"-n", w.NS, "link", "set", "lo", "up"},
+		{"-n", w.NS, "link", "set", "eth0", "up"},
+	}
+	if w.IP4.IsValid() {
+		steps = append(steps, []string{"-n", w.NS, "addr", "replace", w.IP4.String(), "dev", "eth0"},
+			[]string{"-n", w.NS, "route", "replace", "default", "via", w.GW4.String()})
+	}
+	if w.IP6.IsValid() {
+		steps = append(steps, []string{"-n", w.NS, "-6", "addr", "replace", w.IP6.String(), "dev", "eth0", "nodad"},
+			[]string{"-n", w.NS, "-6", "route", "replace", "default", "via", w.GW6.String()})
+	}
+	for _, s := range steps {
+		if _, err := l.run(ctx, "", "ip", s...); err != nil {
+			return "", err
+		}
+	}
+	// `ip netns exec` and runtimes that honour /etc/netns mount this over /etc/resolv.conf.
+	var rc strings.Builder
+	for _, gw := range []netip.Addr{w.GW4, w.GW6} {
+		if gw.IsValid() {
+			fmt.Fprintf(&rc, "nameserver %s\n", gw)
+		}
+	}
+	dir := filepath.Join("/etc/netns", w.NS)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("write the workload's resolv.conf: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "resolv.conf"), []byte(rc.String()), 0o644); err != nil {
+		return "", fmt.Errorf("write the workload's resolv.conf: %w", err)
+	}
+	return path, nil
+}
+
+func (l *linux) deleteWorkload(ctx context.Context, ns, veth string) error {
+	if err := l.deleteLink(ctx, veth); err != nil {
+		return err
+	}
+	if _, err := l.run(ctx, "", "ip", "netns", "del", ns); err != nil && !notFound(err) {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join("/etc/netns", ns)); err != nil {
+		return fmt.Errorf("remove /etc/netns/%s: %w", ns, err)
+	}
+	return nil
+}
+
+func (l *linux) applyRules(ctx context.Context, table, script string) error {
+	_, err := l.run(ctx, script, "nft", "-f", "-")
+	if err != nil && strings.Contains(err.Error(), "exists") {
+		// A counter set changed shape (counterSetSize): rebuild the table, which resets the counters.
+		if _, derr := l.run(ctx, "", "nft", "delete", "table", "inet", table); derr == nil {
+			_, err = l.run(ctx, script, "nft", "-f", "-")
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("load the firewall rules into nftables table inet %s: %w", table, err)
+	}
+	return nil
+}
+
+func (l *linux) readCounters(ctx context.Context, table string) (counters, error) {
+	out, err := l.run(ctx, "", "nft", "-j", "list", "table", "inet", table)
+	if err != nil {
+		if notFound(err) {
+			return counters{}, nil
+		}
+		return counters{}, err
+	}
+	return parseCounters([]byte(out))
+}
+
+func (l *linux) forgetCounters(ctx context.Context, table string, addrs []netip.Addr) error {
+	if len(addrs) == 0 {
+		return nil
+	}
+	got, err := l.readCounters(ctx, table)
+	if err != nil {
+		return err
+	}
+	drop := map[netip.Addr]bool{}
+	for _, a := range addrs {
+		drop[a] = true
+	}
+	fam := func(a netip.Addr) string {
+		if a.Is4() {
+			return "4"
+		}
+		return "6"
+	}
+	var b strings.Builder
+	for k := range got.flows {
+		if drop[k[0]] || drop[k[1]] {
+			fmt.Fprintf(&b, "delete element inet %s flows%s { %s . %s }\n", table, fam(k[0]), k[0], k[1])
+		}
+	}
+	for _, set := range []struct {
+		name string
+		m    map[netip.Addr]uint64
+	}{{"tx", got.tx}, {"rx", got.rx}} {
+		for a := range set.m {
+			if drop[a] {
+				fmt.Fprintf(&b, "delete element inet %s %s%s { %s }\n", table, set.name, fam(a), a)
+			}
+		}
+	}
+	if b.Len() == 0 {
+		return nil
+	}
+	_, err = l.run(ctx, b.String(), "nft", "-f", "-")
+	return err
+}
+
+func (l *linux) sweep(ctx context.Context, prefix string, keepLinks, keepNS map[string]bool) error {
+	mine := regexp.MustCompile(`^` + regexp.QuoteMeta(prefix) + `[bvw][0-9a-z]+$`)
+	out, err := l.run(ctx, "", "ip", "-j", "link", "show")
+	if err != nil {
+		return err
+	}
+	var links []struct {
+		Name string `json:"ifname"`
+	}
+	if err := json.Unmarshal([]byte(out), &links); err != nil {
+		return fmt.Errorf("read `ip -j link show`: %w", err)
+	}
+	for _, k := range links {
+		if mine.MatchString(k.Name) && !keepLinks[k.Name] {
+			if err := l.deleteLink(ctx, k.Name); err != nil {
+				return fmt.Errorf("remove the stale interface %s: %w", k.Name, err)
+			}
+		}
+	}
+	for _, dir := range []string{netnsDir, "/etc/netns"} {
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if !mine.MatchString(e.Name()) || keepNS[e.Name()] {
+				continue
+			}
+			if dir == netnsDir {
+				if _, err := l.run(ctx, "", "ip", "netns", "del", e.Name()); err != nil && !notFound(err) {
+					return fmt.Errorf("remove the stale namespace %s: %w", e.Name(), err)
+				}
+			} else if err := os.RemoveAll(filepath.Join(dir, e.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}

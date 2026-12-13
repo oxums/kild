@@ -3,16 +3,18 @@
 // shortcuts share one behaviour; only the quick pickers (Attach volume…, icon
 // presets) are menu-only conveniences over the same operations. Wires are
 // derived (D42), so there is no Connect or Disconnect anywhere.
-import { Copy, HardDrive, Plus, Smile } from "lucide-react";
+import { Boxes, Copy, HardDrive, LogOut, Plus, Scaling, Smile, Trash2 } from "lucide-react";
 import { actionItem } from "@/actions/registry";
 import type { Icon, WireRef } from "@/api/types";
 import { bytes } from "@/lib/format";
+import { signal } from "@/panel/panel-store";
 import { emojiIcon } from "@/panel/Twemoji";
 import type { MenuEntry } from "@/ui/menu-types";
 import { colourMenu } from "./brand";
 import { canvasHandle } from "./handle";
 import { brands } from "./NodeIcon";
 import * as ops from "./ops";
+import { groupLabel } from "./VolumeSize";
 
 const sep: MenuEntry = { kind: "separator" };
 
@@ -20,6 +22,7 @@ export function paneMenu(): MenuEntry[] {
   return [
     actionItem("canvas.add", undefined, "Add service…"),
     actionItem("canvas.addDatabase"),
+    actionItem("canvas.addFolder"),
     actionItem("canvas.addVolume"),
     actionItem("canvas.fromTemplate"),
     sep,
@@ -108,6 +111,7 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     actionItem("service.redeploy", t),
     actionItem("service.restart", t),
     actionItem("service.rollback", t),
+    actionItem("service.upload", t),
     sep,
     actionItem("service.deployments", t),
     actionItem("service.variables", t),
@@ -159,6 +163,7 @@ export function volumeMenu(id: string): MenuEntry[] {
     actionItem("volume.snapshot", t),
     sep,
     actionItem("volume.resize", t),
+    sizeGroupMenu(id),
     actionItem("volume.mountPath", t),
     {
       kind: "submenu",
@@ -170,4 +175,39 @@ export function volumeMenu(id: string): MenuEntry[] {
     actionItem("volume.detach", t),
     actionItem("volume.delete", t),
   ];
+}
+
+/** A volume's size group (D48): move it into one, make one, leave, edit the max, delete the group. */
+function sizeGroupMenu(volumeId: string): MenuEntry {
+  const envId = canvasHandle.get()?.envId ?? "";
+  const groups = ops.sizeGroups(envId);
+  const cur = ops.volumeOf(envId, volumeId)?.volume;
+  const g = groups?.find((x) => x.id === cur?.sizeGroup);
+  const open = (name: string) => {
+    canvasHandle.get()?.openResource(volumeId);
+    signal(name);
+  };
+  return {
+    kind: "submenu",
+    label: "Size group",
+    icon: Boxes,
+    disabled: groups ? false : "This server doesn't support size groups yet (D48)",
+    items: [
+      ...(groups?.length ? [{ kind: "label", label: "Share a group's max" } as MenuEntry] : []),
+      ...(groups ?? []).map(
+        (x): MenuEntry => ({ kind: "item", label: groupLabel(x), checked: x.id === g?.id, onSelect: () => x.id !== g?.id && void ops.joinSizeGroup(envId, volumeId, x.id) }),
+      ),
+      { kind: "item", label: "New group…", icon: Plus, onSelect: () => open("volume.group") },
+      sep,
+      {
+        kind: "item",
+        label: "Leave group",
+        icon: LogOut,
+        disabled: g ? false : "Not in a size group",
+        onSelect: () => cur && void ops.leaveSizeGroup(envId, volumeId, ops.sizeToHold(cur.usedBytes)),
+      },
+      { kind: "item", label: g ? `Edit ${g.name}'s max…` : "Edit group max…", icon: Scaling, disabled: g ? false : "Not in a size group", onSelect: () => open("volume.groupMax") },
+      { kind: "item", label: g ? `Delete ${g.name}…` : "Delete group…", icon: Trash2, danger: true, disabled: g ? false : "Not in a size group", onSelect: () => g && void ops.deleteSizeGroup(envId, g.id) },
+    ],
+  };
 }

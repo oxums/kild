@@ -100,3 +100,12 @@ export function diffVars(from: Record<string, string>, to: Record<string, string
   for (const k of Object.keys(from)) if (!(k in to)) out[k] = null;
   return out;
 }
+
+/** A staged variable value: a string, or the stored shape {value, sealed}. A sealed one's value is ciphertext: never shown. */
+export function stagedValue(after: unknown): { value?: string; sealed: boolean } {
+  if (after && typeof after === "object") {
+    const o = after as { value?: unknown; sealed?: unknown };
+    return o.sealed ? { sealed: true } : { value: o.value == null ? "" : String(o.value), sealed: false };
+  }
+  return { value: after == null ? "" : String(after), sealed: false };
+}

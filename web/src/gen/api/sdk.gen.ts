@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AbortDeploymentData, AbortDeploymentErrors, AbortDeploymentResponses, ApplyChangesetData, ApplyChangesetErrors, ApplyChangesetResponses, CheckSetupTokenData, CheckSetupTokenErrors, CheckSetupTokenResponses, ComponentLogsData, ComponentLogsErrors, ComponentLogsResponses, ComponentUsageData, ComponentUsageErrors, ComponentUsageResponses, ConfigureComponentData, ConfigureComponentErrors, ConfigureComponentResponses, ConfirmRecoveryKeySavedData, ConfirmRecoveryKeySavedErrors, ConfirmRecoveryKeySavedResponses, ControlComponentData, ControlComponentErrors, ControlComponentResponses, CrashComponentData, CrashComponentErrors, CrashComponentResponses, CreateComponentData, CreateComponentErrors, CreateComponentResponses, CreateEnvironmentData, CreateEnvironmentErrors, CreateEnvironmentResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateUserData, CreateUserErrors, CreateUserResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteComponentData, DeleteComponentErrors, DeleteComponentResponses, DeleteEnvironmentData, DeleteEnvironmentErrors, DeleteEnvironmentResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DiscardChangeData, DiscardChangeErrors, DiscardChangeResponses, DiscardChangesetData, DiscardChangesetErrors, DiscardChangesetResponses, GetChangesetData, GetChangesetErrors, GetChangesetResponses, GetComponentData, GetComponentErrors, GetComponentResponses, GetDeploymentData, GetDeploymentErrors, GetDeploymentResponses, GetDocumentData, GetDocumentErrors, GetDocumentResponses, GetEnvironmentData, GetEnvironmentErrors, GetEnvironmentResponses, GetEnvironmentViewData, GetEnvironmentViewErrors, GetEnvironmentViewResponses, GetMeData, GetMeErrors, GetMeResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSetupData, GetSetupErrors, GetSetupRecoveryKeyData, GetSetupRecoveryKeyErrors, GetSetupRecoveryKeyResponses, GetSetupResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceResponses, HealthData, HealthErrors, HealthResponses, ListComponentCatalogData, ListComponentCatalogErrors, ListComponentCatalogResponses, ListComponentsData, ListComponentsErrors, ListComponentsResponses, ListEnvironmentDeploymentsData, ListEnvironmentDeploymentsErrors, ListEnvironmentDeploymentsResponses, ListEnvironmentsData, ListEnvironmentsErrors, ListEnvironmentsResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListResourceDeploymentsData, ListResourceDeploymentsErrors, ListResourceDeploymentsResponses, ListRevisionsData, ListRevisionsErrors, ListRevisionsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListSettingsData, ListSettingsErrors, ListSettingsResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListUsersData, ListUsersErrors, ListUsersResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, LiveSocketData, LiveSocketErrors, LiveStatsData, LiveStatsErrors, LiveStatsResponses, LiveStreamData, LiveStreamResponses, LogShareProvidersData, LogShareProvidersErrors, LogShareProvidersResponses, PutDocumentData, PutDocumentErrors, PutDocumentResponses, RedeployResourceData, RedeployResourceErrors, RedeployResourceResponses, RenameComponentData, RenameComponentErrors, RenameComponentResponses, ResetSettingData, ResetSettingErrors, ResetSettingResponses, ResourceLogsData, ResourceLogsErrors, ResourceLogsResponses, ResourceLogsStreamData, ResourceLogsStreamErrors, ResourceLogsStreamResponses, ResourceMetricsData, ResourceMetricsErrors, ResourceMetricsResponses, ResourceVariablesData, ResourceVariablesErrors, ResourceVariablesResponses, RestartResourceData, RestartResourceErrors, RestartResourceResponses, RevealRecoveryKeyData, RevealRecoveryKeyErrors, RevealRecoveryKeyResponses, RevokeOtherSessionsData, RevokeOtherSessionsErrors, RevokeOtherSessionsResponses, RevokeSessionData, RevokeSessionErrors, RevokeSessionResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RollbackDeploymentData, RollbackDeploymentErrors, RollbackDeploymentResponses, RotateMasterKeyData, RotateMasterKeyErrors, RotateMasterKeyResponses, SavePositionsData, SavePositionsErrors, SavePositionsResponses, SetDefaultComponentData, SetDefaultComponentErrors, SetDefaultComponentResponses, SetSettingData, SetSettingErrors, SetSettingResponses, SettingsSchemaData, SettingsSchemaErrors, SettingsSchemaResponses, SetupData, SetupErrors, SetupResponses, ShareResourceLogsData, ShareResourceLogsErrors, ShareResourceLogsResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, StageChangeData, StageChangeErrors, StageChangeResponses, TestComponentData, TestComponentErrors, TestComponentResponses, UpdateEnvironmentData, UpdateEnvironmentErrors, UpdateEnvironmentResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, VariableCatalogData, VariableCatalogErrors, VariableCatalogResponses } from './types.gen';
+import type { AbortDeploymentData, AbortDeploymentErrors, AbortDeploymentResponses, ApplyChangesetData, ApplyChangesetErrors, ApplyChangesetResponses, CheckDomainDnsData, CheckDomainDnsErrors, CheckDomainDnsResponses, CheckSetupTokenData, CheckSetupTokenErrors, CheckSetupTokenResponses, ComponentLogsData, ComponentLogsErrors, ComponentLogsResponses, ComponentUsageData, ComponentUsageErrors, ComponentUsageResponses, ConfigureComponentData, ConfigureComponentErrors, ConfigureComponentResponses, ConfirmRecoveryKeySavedData, ConfirmRecoveryKeySavedErrors, ConfirmRecoveryKeySavedResponses, ControlComponentData, ControlComponentErrors, ControlComponentResponses, CrashComponentData, CrashComponentErrors, CrashComponentResponses, CreateComponentData, CreateComponentErrors, CreateComponentResponses, CreateEnvironmentData, CreateEnvironmentErrors, CreateEnvironmentResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateUserData, CreateUserErrors, CreateUserResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteComponentData, DeleteComponentErrors, DeleteComponentResponses, DeleteEnvironmentData, DeleteEnvironmentErrors, DeleteEnvironmentResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DetectBuildPlanData, DetectBuildPlanErrors, DetectBuildPlanResponses, DiscardChangeData, DiscardChangeErrors, DiscardChangeResponses, DiscardChangesetData, DiscardChangesetErrors, DiscardChangesetResponses, DoctorBundleData, DoctorBundleErrors, DoctorBundleResponses, GetChangesetData, GetChangesetErrors, GetChangesetResponses, GetComponentData, GetComponentErrors, GetComponentResponses, GetDeploymentData, GetDeploymentErrors, GetDeploymentResponses, GetDocumentData, GetDocumentErrors, GetDocumentResponses, GetEnvironmentData, GetEnvironmentErrors, GetEnvironmentResponses, GetEnvironmentViewData, GetEnvironmentViewErrors, GetEnvironmentViewResponses, GetMeData, GetMeErrors, GetMeResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSetupData, GetSetupErrors, GetSetupRecoveryKeyData, GetSetupRecoveryKeyErrors, GetSetupRecoveryKeyResponses, GetSetupResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceResponses, GithubAppCallbackData, GithubAppCallbackErrors, GithubAppManifestData, GithubAppManifestErrors, GithubAppManifestResponses, HealthData, HealthErrors, HealthResponses, ListComponentCatalogData, ListComponentCatalogErrors, ListComponentCatalogResponses, ListComponentsData, ListComponentsErrors, ListComponentsResponses, ListEnvironmentDeploymentsData, ListEnvironmentDeploymentsErrors, ListEnvironmentDeploymentsResponses, ListEnvironmentsData, ListEnvironmentsErrors, ListEnvironmentsResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListProjectActivityData, ListProjectActivityErrors, ListProjectActivityResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListResourceDeploymentsData, ListResourceDeploymentsErrors, ListResourceDeploymentsResponses, ListRevisionsData, ListRevisionsErrors, ListRevisionsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListSettingsData, ListSettingsErrors, ListSettingsResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListUsersData, ListUsersErrors, ListUsersResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, LiveSocketData, LiveSocketErrors, LiveStatsData, LiveStatsErrors, LiveStatsResponses, LiveStreamData, LiveStreamResponses, LogShareProvidersData, LogShareProvidersErrors, LogShareProvidersResponses, PutDocumentData, PutDocumentErrors, PutDocumentResponses, RedeployResourceData, RedeployResourceErrors, RedeployResourceResponses, RenameComponentData, RenameComponentErrors, RenameComponentResponses, ResetSettingData, ResetSettingErrors, ResetSettingResponses, ResolveResourceVariablesData, ResolveResourceVariablesErrors, ResolveResourceVariablesResponses, ResourceLogsData, ResourceLogsErrors, ResourceLogsResponses, ResourceLogsStreamData, ResourceLogsStreamErrors, ResourceLogsStreamResponses, ResourceMetricsData, ResourceMetricsErrors, ResourceMetricsResponses, ResourceVariablesData, ResourceVariablesErrors, ResourceVariablesResponses, RestartResourceData, RestartResourceErrors, RestartResourceResponses, RevealRecoveryKeyData, RevealRecoveryKeyErrors, RevealRecoveryKeyResponses, RevokeOtherSessionsData, RevokeOtherSessionsErrors, RevokeOtherSessionsResponses, RevokeSessionData, RevokeSessionErrors, RevokeSessionResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RollbackDeploymentData, RollbackDeploymentErrors, RollbackDeploymentResponses, RotateMasterKeyData, RotateMasterKeyErrors, RotateMasterKeyResponses, RunDoctorData, RunDoctorErrors, RunDoctorResponses, SavePositionsData, SavePositionsErrors, SavePositionsResponses, SetDefaultComponentData, SetDefaultComponentErrors, SetDefaultComponentResponses, SetSettingData, SetSettingErrors, SetSettingResponses, SettingsSchemaData, SettingsSchemaErrors, SettingsSchemaResponses, SetupApplyComponentsData, SetupApplyComponentsErrors, SetupApplyComponentsResponses, SetupComponentProposalsData, SetupComponentProposalsErrors, SetupComponentProposalsResponses, SetupData, SetupErrors, SetupResponses, ShareResourceLogsData, ShareResourceLogsErrors, ShareResourceLogsResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, SourceWebhookData, SourceWebhookErrors, SourceWebhookResponses, StageChangeData, StageChangeErrors, StageChangeResponses, SuggestResourceVariablesData, SuggestResourceVariablesErrors, SuggestResourceVariablesResponses, TestComponentData, TestComponentErrors, TestComponentResponses, UpdateEnvironmentData, UpdateEnvironmentErrors, UpdateEnvironmentResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UploadSourceData, UploadSourceErrors, UploadSourceResponses, VariableCatalogData, VariableCatalogErrors, VariableCatalogResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -17,6 +17,36 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
      */
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
+
+/**
+ * Check the host and components (admins)
+ *
+ * Runs the doctor: host facts (OS, architecture, CPU, memory, disk, cgroup v2, KVM, systemd, firewall), ingress ports, the public address, optionally a domain's DNS, and each component's health. Every check that isn't ok carries a `detail` (what and why) and a `fix` (how, as prose); when a shell command fixes it, `command` holds only that command, ready to copy. The setup wizard's host and reachability steps use it too. Thresholds: doctor.* settings.
+ */
+export const runDoctor = <ThrowOnError extends boolean = false>(options?: Options<RunDoctorData, ThrowOnError>): RequestResult<RunDoctorResponses, RunDoctorErrors, ThrowOnError> => (options?.client ?? client).get<RunDoctorResponses, RunDoctorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/doctor',
+    ...options
+});
+
+/**
+ * Download a diagnostic bundle (admins)
+ *
+ * One plain-text file for support: every doctor check, host facts, settings that differ from their defaults, component states and their recent logs. Secrets, tokens, passwords, keys and recovery codes are redacted; secret settings are left out entirely. Read it before sharing.
+ */
+export const doctorBundle = <ThrowOnError extends boolean = false>(options?: Options<DoctorBundleData, ThrowOnError>): RequestResult<DoctorBundleResponses, DoctorBundleErrors, ThrowOnError> => (options?.client ?? client).get<DoctorBundleResponses, DoctorBundleErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/doctor/bundle',
+    ...options
+});
 
 /**
  * Live hub statistics (admins)
@@ -64,6 +94,25 @@ export const rotateMasterKey = <ThrowOnError extends boolean = false>(options: O
             type: 'apiKey'
         }],
     url: '/v1/admin/secrets/rotate',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Detect a repository's build plan
+ *
+ * Clones the repository (with the source provider's credentials when one knows it) and asks the builders, in order, which fits: a Dockerfile builds with b/dockerfile, anything else with b/railpack (the service's builder setting can force one). Returns the detected language, framework, commands, start command, ports and warnings, shown before the first build.
+ */
+export const detectBuildPlan = <ThrowOnError extends boolean = false>(options: Options<DetectBuildPlanData, ThrowOnError>): RequestResult<DetectBuildPlanResponses, DetectBuildPlanErrors, ThrowOnError> => (options.client ?? client).post<DetectBuildPlanResponses, DetectBuildPlanErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/build/detect',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -374,6 +423,21 @@ export const rollbackDeployment = <ThrowOnError extends boolean = false>(options
             type: 'apiKey'
         }],
     url: '/v1/deployments/{id}/rollback',
+    ...options
+});
+
+/**
+ * Check a custom domain's DNS record
+ *
+ * Whether host points at target: a CNAME to it, or (at a zone apex) ALIAS/ANAME or A/AAAA records with the same addresses. When not, message names the record to create. The router runs the same check and reports it per host in its route status.
+ */
+export const checkDomainDns = <ThrowOnError extends boolean = false>(options: Options<CheckDomainDnsData, ThrowOnError>): RequestResult<CheckDomainDnsResponses, CheckDomainDnsErrors, ThrowOnError> => (options.client ?? client).get<CheckDomainDnsResponses, CheckDomainDnsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/domains/check',
     ...options
 });
 
@@ -858,6 +922,21 @@ export const updateProject = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
+ * Who did what in a project, newest first
+ *
+ * Applied changes, deployments started, live, failed, crashed, cancelled, restarts and cron runs. Live entries arrive as "activity" events on the project.<id> topic (WebSocket /v1/live or /v1/live/stream).
+ */
+export const listProjectActivity = <ThrowOnError extends boolean = false>(options: Options<ListProjectActivityData, ThrowOnError>): RequestResult<ListProjectActivityResponses, ListProjectActivityErrors, ThrowOnError> => (options.client ?? client).get<ListProjectActivityResponses, ListProjectActivityErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/activity',
+    ...options
+});
+
+/**
  * A project's environments
  */
 export const listEnvironments = <ThrowOnError extends boolean = false>(options: Options<ListEnvironmentsData, ThrowOnError>): RequestResult<ListEnvironmentsResponses, ListEnvironmentsErrors, ThrowOnError> => (options.client ?? client).get<ListEnvironmentsResponses, ListEnvironmentsErrors, ThrowOnError>({
@@ -903,7 +982,7 @@ export const listResourceDeployments = <ThrowOnError extends boolean = false>(op
 /**
  * Recent log lines of a resource
  *
- * Oldest first. The filters (q, regex, case, levels, since, until, deploymentId, streams) combine with AND. Live lines arrive on the resource.<id>.logs topic (WebSocket or /v1/live/stream), or filtered on /v1/resources/{id}/logs/stream.
+ * Oldest first. The filters (q, regex, case, levels, since, until, deploymentId, streams) combine with AND. Each line has a level (error, warn, info, debug): the one its source gave, else detected as the levels filter describes; absent when unknown. Live lines arrive on the resource.<id>.logs topic (WebSocket or /v1/live/stream), or filtered on /v1/resources/{id}/logs/stream.
  */
 export const resourceLogs = <ThrowOnError extends boolean = false>(options: Options<ResourceLogsData, ThrowOnError>): RequestResult<ResourceLogsResponses, ResourceLogsErrors, ThrowOnError> => (options.client ?? client).get<ResourceLogsResponses, ResourceLogsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -993,6 +1072,21 @@ export const restartResource = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
+ * Deploy a source archive (kild up)
+ *
+ * The body is a .tar.gz of the source tree (Content-Type application/gzip). The g/upload component stores it as repository <resource id, underscores as dashes>, and a deployment of the resource starts from it. Needs deploy rights on the resource.
+ */
+export const uploadSource = <ThrowOnError extends boolean = false>(options: Options<UploadSourceData, ThrowOnError>): RequestResult<UploadSourceResponses, UploadSourceErrors, ThrowOnError> => (options.client ?? client).post<UploadSourceResponses, UploadSourceErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/upload',
+    ...options
+});
+
+/**
  * A resource's variables, including the ones Kild provides
  *
  * Shows your staged edits when you have a draft. Sealed values are never returned.
@@ -1005,6 +1099,40 @@ export const resourceVariables = <ThrowOnError extends boolean = false>(options:
         }],
     url: '/v1/resources/{id}/variables',
     ...options
+});
+
+/**
+ * What a deployment of this resource would get now
+ *
+ * Every reference expanded, the attached shared variables and the platform values, as frozen when a deployment is created. Sealed values, and values built from them, are masked. Uses your draft when you have one. A reference cycle answers 422 with the cycle.
+ */
+export const resolveResourceVariables = <ThrowOnError extends boolean = false>(options: Options<ResolveResourceVariablesData, ThrowOnError>): RequestResult<ResolveResourceVariablesResponses, ResolveResourceVariablesErrors, ThrowOnError> => (options.client ?? client).get<ResolveResourceVariablesResponses, ResolveResourceVariablesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/variables/resolved',
+    ...options
+});
+
+/**
+ * Variables the repository's files name that the resource does not set yet
+ *
+ * Reads dotenv example files and Compose environment sections. Names that look secret are flagged to import as sealed. Nothing is stored: stage the ones you want with POST /v1/environments/{id}/changeset/changes.
+ */
+export const suggestResourceVariables = <ThrowOnError extends boolean = false>(options: Options<SuggestResourceVariablesData, ThrowOnError>): RequestResult<SuggestResourceVariablesResponses, SuggestResourceVariablesErrors, ThrowOnError> => (options.client ?? client).post<SuggestResourceVariablesResponses, SuggestResourceVariablesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/variables/suggest',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -1075,6 +1203,40 @@ export const checkSetupToken = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
+ * Recommended components for this host (admins)
+ *
+ * One proposal per kind, checked against this host (Linux, cgroup v2) and the components this build includes. `existing` names the kind's current default instance.
+ */
+export const setupComponentProposals = <ThrowOnError extends boolean = false>(options?: Options<SetupComponentProposalsData, ThrowOnError>): RequestResult<SetupComponentProposalsResponses, SetupComponentProposalsErrors, ThrowOnError> => (options?.client ?? client).get<SetupComponentProposalsResponses, SetupComponentProposalsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/setup/components',
+    ...options
+});
+
+/**
+ * Create the chosen components (admins)
+ *
+ * Creates one instance per component with its default configuration and makes it the default of its kind. Kinds that already have a default are left alone (status existing). One failure doesn't stop the others; each failed item says why and how to fix it.
+ */
+export const setupApplyComponents = <ThrowOnError extends boolean = false>(options: Options<SetupApplyComponentsData, ThrowOnError>): RequestResult<SetupApplyComponentsResponses, SetupApplyComponentsErrors, ThrowOnError> => (options.client ?? client).post<SetupApplyComponentsResponses, SetupApplyComponentsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/setup/components',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * The recovery key, during setup (owner)
  *
  * Shown by the setup wizard right after the owner account is made, until the owner confirms saving it (POST /v1/setup/recovery-key/saved). After that, use POST /v1/admin/secrets/recovery-key with the password. Each read is recorded in the event log (secrets.recovery_key.viewed).
@@ -1101,6 +1263,36 @@ export const confirmRecoveryKeySaved = <ThrowOnError extends boolean = false>(op
             type: 'apiKey'
         }],
     url: '/v1/setup/recovery-key/saved',
+    ...options
+});
+
+/**
+ * GitHub App setup: GitHub's redirect
+ *
+ * Exchanges GitHub's one-time code for the app's credentials, creates (or updates) the g/github component instance and redirects to build.github.return_path.
+ */
+export const githubAppCallback = <ThrowOnError extends boolean = false>(options: Options<GithubAppCallbackData, ThrowOnError>): RequestResult<unknown, GithubAppCallbackErrors, ThrowOnError> => (options.client ?? client).get<unknown, GithubAppCallbackErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/sources/github/callback',
+    ...options
+});
+
+/**
+ * Start the one-click GitHub App setup (admins)
+ *
+ * Returns GitHub's app manifest flow form (docs.github.com: Registering a GitHub App from a manifest). After the user confirms on GitHub, GitHub redirects to /v1/sources/github/callback, which creates the g/github instance.
+ */
+export const githubAppManifest = <ThrowOnError extends boolean = false>(options?: Options<GithubAppManifestData, ThrowOnError>): RequestResult<GithubAppManifestResponses, GithubAppManifestErrors, ThrowOnError> => (options?.client ?? client).get<GithubAppManifestResponses, GithubAppManifestErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/sources/github/manifest',
     ...options
 });
 
@@ -1178,5 +1370,20 @@ export const getWorkspace = <ThrowOnError extends boolean = false>(options: Opti
             type: 'apiKey'
         }],
     url: '/v1/workspaces/{id}',
+    ...options
+});
+
+/**
+ * Forge webhook receiver
+ *
+ * source is a source provider instance id, or its component name without the prefix (github) when there is one instance of it. The provider verifies the signature (constant time); events are deduplicated on the delivery id and handled in a job, so the answer is immediate. This is the only path that needs to be public (docs/07, Webhooks without a public URL).
+ */
+export const sourceWebhook = <ThrowOnError extends boolean = false>(options: Options<SourceWebhookData, ThrowOnError>): RequestResult<SourceWebhookResponses, SourceWebhookErrors, ThrowOnError> => (options.client ?? client).post<SourceWebhookResponses, SourceWebhookErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/webhooks/{source}',
     ...options
 });

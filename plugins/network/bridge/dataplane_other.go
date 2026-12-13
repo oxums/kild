@@ -1,0 +1,41 @@
+//go:build !linux
+
+package bridge
+
+import (
+	"context"
+	"errors"
+	"net/netip"
+	"runtime"
+)
+
+// errNotLinux explains why the component cannot run here.
+var errNotLinux = errors.New("net/bridge needs Linux (bridges, network namespaces and nftables), and this is " + runtime.GOOS +
+	": run Kild on a Linux host or in WSL2, or use net/fake for development on this machine")
+
+type unsupported struct{}
+
+func newDataplane() dataplane { return unsupported{} }
+
+func (unsupported) preflight(context.Context, *Config) error { return errNotLinux }
+func (unsupported) hostPrefixes(context.Context, string) ([]netip.Prefix, error) {
+	return nil, errNotLinux
+}
+func (unsupported) ensureBridge(context.Context, string, netip.Prefix, netip.Prefix, int) error {
+	return errNotLinux
+}
+func (unsupported) deleteLink(context.Context, string) error { return errNotLinux }
+func (unsupported) ensureWorkload(context.Context, workloadSpec) (string, error) {
+	return "", errNotLinux
+}
+func (unsupported) deleteWorkload(context.Context, string, string) error { return errNotLinux }
+func (unsupported) applyRules(context.Context, string, string) error     { return errNotLinux }
+func (unsupported) readCounters(context.Context, string) (counters, error) {
+	return counters{}, errNotLinux
+}
+func (unsupported) forgetCounters(context.Context, string, []netip.Addr) error { return errNotLinux }
+func (unsupported) sweep(context.Context, string, map[string]bool, map[string]bool) error {
+	return errNotLinux
+}
+func (unsupported) resolverAddr(netip.Addr) string { return "" }
+func (unsupported) countsBridgedTraffic() bool     { return false }

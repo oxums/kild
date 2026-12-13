@@ -1,17 +1,17 @@
 // Machine text formats used across the UI: "228mb", "5mb/s", "45s".
 const UNITS = ["b", "kb", "mb", "gb", "tb"] as const;
 
-/** 228_000_000 → "228mb". Lowercase, no space, like the design. */
-export function bytes(n: number, digits = 0): string {
+/** 50 * 2**30 → "50gb". Lowercase, no space, like the design. Sizes use binary steps labelled gb/mb (as Railway does); pass base 1000 for rates. */
+export function bytes(n: number, digits = 0, base = 1024): string {
   if (!Number.isFinite(n) || n <= 0) return "0b";
-  const i = Math.min(UNITS.length - 1, Math.floor(Math.log(n) / Math.log(1000)));
-  const v = n / 1000 ** i;
+  const i = Math.min(UNITS.length - 1, Math.floor(Math.log(n) / Math.log(base)));
+  const v = n / base ** i;
   return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(v < 10 ? Math.max(digits, 1) : digits)}${UNITS[i]}`;
 }
 
 /** Bytes per second → "5mb/s". */
 export function rate(bps: number): string {
-  return `${bytes(bps)}/s`;
+  return `${bytes(bps, 0, 1000)}/s`;
 }
 
 /** Milliseconds → "45s", "2m 05s", "1h 02m". */

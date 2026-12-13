@@ -1,0 +1,20 @@
+# Everything else Compose can say that a workload must not: hosts, DNS of the host,
+# isolation knobs, runtime selection, init, kernel memory, links into other projects.
+services:
+  misc:
+    image: alpine:3.20
+    command: ["sleep", "infinity"]
+    runtime: runc-privileged
+    isolation: process
+    init: true
+    extra_hosts: ["metadata.google.internal:169.254.169.254"]
+    dns: ["169.254.169.254"]
+    mac_address: "02:42:ac:11:00:02"
+    group_add: ["docker", "0", "disk"]
+    tmpfs: ["/run:exec,suid,dev"]
+    storage_opt: {size: 1T}
+    external_links: ["other_project_db_1:db"]
+    environment:
+      LD_PRELOAD: /data/evil.so
+    labels:
+      kild.managed-by: c/container

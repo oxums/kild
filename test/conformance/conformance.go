@@ -31,6 +31,8 @@ import (
 var (
 	setScenarioTimeout = config.NewDuration("conformance.scenario.timeout", 60*time.Second, config.UnitOf("ms"), config.Range(1000, 3_600_000),
 		config.Desc("Conformance: scenario timeout", "Longest a single conformance scenario may run."))
+	setBuilderTimeout = config.NewDuration("conformance.scenario.builder_timeout", 20*time.Minute, config.UnitOf("ms"), config.Range(1000, 3_600_000),
+		config.Desc("Conformance: builder scenario timeout", "Longest a builder scenario may run. A first build on a cold cache downloads BuildKit and base images, so it is far longer than the other kinds'."))
 	setStartTimeout = config.NewDuration("conformance.start.timeout", 60*time.Second, config.UnitOf("ms"), config.Range(1000, 3_600_000),
 		config.Desc("Conformance: start timeout", "How long the component under test may take to reach Serving, including after a restart."))
 	setPollInterval = config.NewDuration("conformance.poll.interval", 50*time.Millisecond, config.UnitOf("ms"), config.Range(5, 10_000),
@@ -276,8 +278,18 @@ func (tg *target) waitServing(ctx context.Context, minRestarts int) error {
 	}
 }
 
+// timeout is the scenario budget for kind, and how to raise it.
+func (tg *target) timeout(kind string) (time.Duration, string) {
+	if kind == "builder" {
+		return setBuilderTimeout.Get(tg.settings, config.Instance), "conformance.scenario.builder_timeout: a cold first build downloads BuildKit and base images; " +
+			"rerun with --timeout 30m or KILD_CONFORMANCE_SCENARIO_BUILDER_TIMEOUT=30m"
+	}
+	return setScenarioTimeout.Get(tg.settings, config.Instance), "conformance.scenario.timeout: rerun with --timeout 5m or KILD_CONFORMANCE_SCENARIO_TIMEOUT=5m"
+}
+
 func (tg *target) run(ctx context.Context, kind string, s Scenario) Result {
-	ctx, cancel := context.WithTimeout(ctx, setScenarioTimeout.Get(tg.settings, config.Instance))
+	limit, raise := tg.timeout(kind)
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	t := &T{ctx: ctx, tg: tg}
 	start := time.Now()
@@ -297,7 +309,7 @@ func (tg *target) run(ctx context.Context, kind string, s Scenario) Result {
 	select {
 	case <-done:
 	case <-ctx.Done():
-		t.fail("timed out after " + setScenarioTimeout.Get(tg.settings, config.Instance).String())
+		t.fail("timed out after " + limit.String() + " (" + raise + ")")
 		<-done
 	}
 	t.mu.Lock()

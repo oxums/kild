@@ -1,0 +1,40 @@
+[1;38;5;231;48;5;75m kild [m [1mSign in[m
+
+[2mserver[m [38;5;42m✔[m Kild 0.3.0[2m · https://kild.example.com[m
+[2m login[m [2m◇[m Email[2m · ada@example.com[m
+[2m  auth[m [38;5;42m✔[m Signed in as Ada Lovelace <ada@example.com>[2m · owner[m
+[2m token[m [38;5;220m▲[m A long warning that has to wrap onto a second line
+         because the terminal is only sixty columns wide.
+[2mdeploy[m [38;5;42m✔[m Live
+[2m      [m [38;5;75m◆[m Choose a service
+[2m      [m [2m●[m Info
+
+[2m login[m [38;5;203m✖[m [1mNothing is listening at kild.example.com:7680[m
+[2m   why[m   The connection was refused: Kild is not running
+         there, or it listens on another port (the default
+         is 7680).
+[2m   fix[m   Start the server, or use the right port, e.g.:
+[2m      [m   [38;5;75mkild login http://kild.example.com:7680[m
+
+[2m╭─[m [1mNext steps[m [2m──────────────────────────────────────╮[m
+[2m│[m [38;5;75mkild link[m      [2mattach this directory to a service[m [2m│[m
+[2m│[m [38;5;75mkild logs -f[m   [2mfollow the logs[m                    [2m│[m
+[2m╰───────────────────────────────────────────────────╯[m
+
+[1mThis computer[m
+[2m  host[m [38;5;42m✔[m Operating system  [2mUbuntu 24.04[m
+[2m  host[m [38;5;220m▲[m Memory            [2m1.8 GB[m
+[2m   why[m   Less than 2 GB: builds may run out of memory.
+[2m   fix[m   Add a 2 GB swap file with the command.
+[2m      [m   [38;5;75msudo fallocate -l 2G /swapfile[m
+[2m   net[m [38;5;203m✖[m Port 443          [2min use by nginx[m
+[2m   why[m   The ingress needs it.
+[2m   fix[m   Stop and disable nginx with the command, or move it
+         to another port.
+[2m      [m   [38;5;75msudo systemctl disable --now nginx[m
+[2m   net[m [2m●[m Public address    [2mskipped[m
+[2m      [m [38;5;203m✖[m [1m1 ok · 1 warning · 1 failed · 1 skipped[m
+[2m      [m [2m●[m DATABASE_URL       ••••••••
+[2m      [m [2m◇[m API_KEY            [2msealed[m
+[2m      [m [2m●[m KILD_SERVICE_NAME  web[2m  kild[m
+[2m      [m   [2mValues are masked: --reveal shows them.[m

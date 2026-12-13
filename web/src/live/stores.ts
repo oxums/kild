@@ -82,6 +82,9 @@ class MetricsStore {
   push(timeMs: number, samples: MetricInput[]) {
     for (const s of samples) {
       const w = this.get(s.resourceId);
+      const last = w.latest();
+      // Older than what we hold: a backfill arriving after a REST fill already covered it.
+      if (last >= 0 && timeMs <= w.t[last]!) continue;
       w.push(timeMs, s.netRxBps, s.netTxBps, s.memoryBytes, s.cpu);
       w.memLimit = s.memoryLimitBytes;
       w.diskUsed = s.diskUsedBytes;
@@ -89,6 +92,37 @@ class MetricsStore {
     }
     if (this.depth > 0) for (const s of samples) this.dirty.add(s.resourceId);
     else for (const s of samples) this.listeners.get(s.resourceId)?.forEach((f) => f());
+  }
+
+  /**
+   * Fills in history the live stream doesn't hold (REST backfill): points before the
+   * first sample, and inside gaps (a reconnect). A point is kept only when no live
+   * sample lies within `tol` ms of it, so covered stretches keep their live samples.
+   */
+  fill(resourceId: string, pts: { t: number[]; netIn: number[]; netOut: number[]; mem: number[]; cpu: number[] }, tol: number) {
+    const w = this.get(resourceId);
+    const have = Array.from({ length: w.count }, (_, k) => w.at(k));
+    const rows: [number, number, number, number, number][] = have.map((i) => [w.t[i]!, w.netIn[i]!, w.netOut[i]!, w.mem[i]!, w.cpu[i]!]);
+    let j = 0;
+    let added = 0;
+    for (let p = 0; p < pts.t.length; p++) {
+      const t = pts.t[p]!;
+      while (j < have.length && w.t[have[j]!]! < t) j++;
+      const near = Math.min(j < have.length ? w.t[have[j]!]! - t : Infinity, j > 0 ? t - w.t[have[j - 1]!]! : Infinity);
+      if (near <= tol) continue;
+      rows.push([t, pts.netIn[p] ?? 0, pts.netOut[p] ?? 0, pts.mem[p] ?? 0, pts.cpu[p] ?? 0]);
+      added++;
+    }
+    if (!added) return;
+    rows.sort((a, b) => a[0] - b[0]);
+    const next = new MetricWindow(this.capacity);
+    next.memLimit = w.memLimit;
+    next.diskUsed = w.diskUsed;
+    next.diskLimit = w.diskLimit;
+    for (const r of rows.slice(-this.capacity)) next.push(...r);
+    this.windows.set(resourceId, next);
+    if (this.depth > 0) this.dirty.add(resourceId);
+    else this.listeners.get(resourceId)?.forEach((f) => f());
   }
 
   private depth = 0;

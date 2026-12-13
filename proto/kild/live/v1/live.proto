@@ -154,6 +154,7 @@ message LogLine {
   string stream = 3; // "stdout" | "stderr" | "build" | "system"
   string text = 4;
   string deployment_id = 5;
+  string level = 6; // "error" | "warn" | "info" | "debug" (the telemetry store's levels); empty when unknown
 }
 
 message LogLines {

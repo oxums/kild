@@ -1,0 +1,133 @@
+// UNSTABLE: may change without notice until Phase 1 freezes it.
+//
+// kild.agent.v1 is the protocol between `kild server` (unprivileged) and
+// `kild agent` (root), docs/03-architecture.md. On one machine it runs over a
+// unix socket readable only by root and the kild group, with a bearer token on
+// every call. The agent does the root-only work: the host image service and
+// the host-side components (c/*, v/*, net/*) it supervises.
+//
+// Host-side component instances are reached through the agent: their kind
+// services are served under /components/<instance name>/ on the same socket,
+// so `containerv1connect.NewContainerServiceClient(client, base+"/components/container")`
+// speaks kild.container.v1 to the agent's c/container. core/agent.Client.Conn
+// builds that for you.
+syntax = "proto3";
+
+package kild.agent.v1;
+
+import "kild/container/v1/container.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/agent/v1;agentv1";
+
+service AgentService {
+  // Version, host facts and what is ready (containerd, runtimes, cgroup v2).
+  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+
+  // ---- host image service ----
+  // Pull (or confirm) an image for one architecture; progress, then the image.
+  rpc PullImage(PullImageRequest) returns (stream PullImageResponse);
+  rpc ListImages(ListImagesRequest) returns (ListImagesResponse);
+  // Refuses an image a workload uses (FailedPrecondition).
+  rpc RemoveImage(RemoveImageRequest) returns (RemoveImageResponse);
+  // Deletes images no workload uses, not listed in keep, older than min_age.
+  rpc PruneImages(PruneImagesRequest) returns (PruneImagesResponse);
+
+  // ---- host-side components ----
+  rpc ListComponents(ListComponentsRequest) returns (ListComponentsResponse);
+  // Create or reconfigure a host-side component instance by name.
+  rpc PutComponent(PutComponentRequest) returns (PutComponentResponse);
+}
+
+message Check {
+  string name = 1; // "containerd", "cgroup v2", "crun"
+  bool ok = 2;
+  string detail = 3; // version or path when ok
+  string fix = 4; // what happened, why and the exact fix, when not ok
+}
+
+message GetInfoRequest {}
+
+message GetInfoResponse {
+  string version = 1;
+  string os = 2;
+  string kernel = 3;
+  kild.container.v1.Architecture architecture = 4;
+  string hostname = 5;
+  repeated Check checks = 6;
+  string image_namespace = 7; // the containerd namespace images live in
+}
+
+message RegistryAuth {
+  string username = 1;
+  string password = 2; // or a token
+}
+
+message PullImageRequest {
+  string ref = 1; // "nginx:alpine", "registry.local:5000/app@sha256:…"
+  kild.container.v1.Architecture architecture = 2; // unspecified: the host's
+  RegistryAuth auth = 3; // overrides configured credentials for this pull
+}
+
+message Image {
+  string ref = 1; // normalised: docker.io/library/nginx:alpine
+  string digest = 2; // manifest or index digest
+  uint64 size_bytes = 3; // unpacked content for the chosen platform
+  int64 created_at_ms = 4;
+  repeated kild.container.v1.Architecture architectures = 5; // what the image offers
+  bool in_use = 6; // a workload references it
+}
+
+message PullImageResponse {
+  string status = 1; // "resolving", "downloading", "unpacking", "done"
+  uint64 done_bytes = 2;
+  uint64 total_bytes = 3;
+  Image image = 4; // set on the last message
+}
+
+message ListImagesRequest {}
+
+message ListImagesResponse {
+  repeated Image images = 1;
+}
+
+message RemoveImageRequest {
+  string ref = 1;
+}
+
+message RemoveImageResponse {}
+
+message PruneImagesRequest {
+  repeated string keep = 1; // refs to keep regardless (the last N deployments)
+  int64 min_age_ms = 2; // 0: the agent's image.gc.min-age setting
+  bool dry_run = 3;
+}
+
+message PruneImagesResponse {
+  repeated string removed = 1;
+  uint64 reclaimed_bytes = 2; // estimate: content sizes of removed images
+}
+
+message ComponentInstance {
+  string name = 1; // "container"; the path under /components/
+  string component = 2; // "c/container"
+  string state = 3; // core/component State: "serving", "backoff"…
+  string reason = 4;
+  bool healthy = 5;
+  string kind = 6;
+}
+
+message ListComponentsRequest {}
+
+message ListComponentsResponse {
+  repeated ComponentInstance components = 1;
+}
+
+message PutComponentRequest {
+  string name = 1;
+  string component = 2; // must be a host-side component the agent knows
+  bytes config = 3; // JSON instance config; merged over the schema defaults
+}
+
+message PutComponentResponse {
+  ComponentInstance component = 1;
+}

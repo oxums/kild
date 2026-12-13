@@ -11,6 +11,7 @@ import { useId, useState, type ReactNode } from "react";
 import type { JsonSchema, SchemaGroupMeta } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
+import { AutocompleteInput } from "@/ui/autocomplete";
 import { Button, IconButton } from "@/ui/button";
 import { Field, Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
@@ -25,6 +26,7 @@ import {
   shallowDefaults,
   snapTo,
   stepOf,
+  suggestionsOf,
   summarize,
   validateAll,
   type FieldSpec,
@@ -452,6 +454,18 @@ function Widget({
         />
       );
   }
+  const examples = suggestionsOf(s);
+  if (examples.length && !unit)
+    return (
+      <AutocompleteInput
+        {...common}
+        autoFocus={autoFocus}
+        mono
+        items={examples}
+        value={(value as string) ?? ""}
+        onChange={(v) => onChange(v === "" ? undefined : v)}
+      />
+    );
   return (
     <div className="relative">
       <Input

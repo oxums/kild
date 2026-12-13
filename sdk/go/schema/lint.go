@@ -154,6 +154,9 @@ func (l *linter) node(n map[string]any, path string, depth int, inOneOf bool) {
 				l.add(path+"/items", "arrays of arrays cannot be rendered")
 			}
 			l.node(items, path+"/items", depth+1, inOneOf)
+			if hasSecret(items) {
+				l.add(path+"/items", "x-secret inside array items can't be sealed or kept when the list is edited; use one x-secret string field outside the array (for example a JSON or config-file textarea)")
+			}
 		}
 	}
 	if branches, ok := n["oneOf"].([]any); ok {
@@ -289,4 +292,17 @@ func or(a, b string) string {
 		return b
 	}
 	return a
+}
+
+func hasSecret(n map[string]any) bool {
+	if n["x-secret"] == true {
+		return true
+	}
+	props, _ := n["properties"].(map[string]any)
+	for _, p := range props {
+		if pm, ok := p.(map[string]any); ok && hasSecret(pm) {
+			return true
+		}
+	}
+	return false
 }

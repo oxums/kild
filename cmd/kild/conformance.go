@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/config"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/test/conformance"
 
@@ -26,12 +27,14 @@ import (
 	_ "github.com/lu2000luk/kild/plugins/network/fake"
 	_ "github.com/lu2000luk/kild/plugins/source/fake"
 	_ "github.com/lu2000luk/kild/plugins/telemetry/fake"
+	_ "github.com/lu2000luk/kild/plugins/volume/fake"
 )
 
 func init() {
 	var (
 		kind, cfgArg, filter string
 		asJSON, list         bool
+		timeout              time.Duration
 	)
 	cmd := &cobra.Command{
 		Use:   "conformance [--kind <kind>] <component>",
@@ -71,7 +74,11 @@ Examples:
 			}
 			p := newPrinter(out, asJSON)
 			start := time.Now()
-			results, err := conformance.Run(ctx, conformance.Options{Kind: kind, Definition: def, Config: cfg, Filter: filter, Report: p.result})
+			var settings *config.Resolver // nil: defaults and KILD_* env
+			if timeout > 0 {
+				settings = config.NewResolver(nil, map[string]any{"conformance.scenario.timeout": timeout.Milliseconds(), "conformance.scenario.builder_timeout": timeout.Milliseconds()})
+			}
+			results, err := conformance.Run(ctx, conformance.Options{Kind: kind, Definition: def, Config: cfg, Filter: filter, Report: p.result, Settings: settings})
 			if err != nil {
 				return err
 			}
@@ -97,6 +104,7 @@ Examples:
 	cmd.Flags().StringVar(&filter, "run", "", "only scenarios whose kind/name matches this regexp")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print results as JSON")
 	cmd.Flags().BoolVar(&list, "list", false, "list kinds, scenarios and built-in components")
+	cmd.Flags().DurationVar(&timeout, "timeout", 0, "per-scenario limit, e.g. 30m (default: conformance.scenario.timeout, or .builder_timeout for builders)")
 	root.AddCommand(cmd)
 }
 

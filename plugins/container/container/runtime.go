@@ -1,0 +1,272 @@
+package container
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	apievents "github.com/containerd/containerd/api/events"
+	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/errdefs"
+	"github.com/containerd/typeurl/v2"
+
+	"github.com/lu2000luk/kild/core/image"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
+	c, err := b.cfg.Set(raw)
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	started := b.started
+	b.mu.Unlock()
+	if started {
+		return nil // settings apply on the next start (LiveReload is off)
+	}
+	if err := hostSupported(); err != nil {
+		return err
+	}
+	if b.env.StateDir == "" {
+		return errors.New("c/container needs a state directory for logs and file mounts; the host gave none")
+	}
+	rt, err := resolveRuntime(c.Runtime)
+	if err != nil {
+		return err
+	}
+	if _, err := exec.LookPath("containerd-shim-runc-v2"); err != nil {
+		return errors.New("containerd-shim-runc-v2 is not on PATH, so containerd cannot start workloads. It ships with containerd: " +
+			"apt-get install -y containerd (Debian/Ubuntu) or dnf install -y containerd")
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cl, err := containerd.New(c.ContainerdAddress, containerd.WithDefaultNamespace(c.Namespace), containerd.WithTimeout(5*time.Second))
+	if err == nil {
+		_, err = cl.Version(cctx)
+	}
+	if err != nil {
+		if cl != nil {
+			_ = cl.Close()
+		}
+		return explainConnect(c.ContainerdAddress, err)
+	}
+	ids, err := loadIDs(filepath.Join(b.env.StateDir, "idmap.json"), c.IDBase, c.IDRanges)
+	if err != nil {
+		_ = cl.Close()
+		return err
+	}
+	for _, d := range []string{"logs", "files", "applies"} {
+		if err := os.MkdirAll(filepath.Join(b.env.StateDir, d), 0o700); err != nil {
+			_ = cl.Close()
+			return err
+		}
+	}
+	regs, err := image.WithDockerConfig(c.Registries, c.RegistryAuth)
+	if err != nil {
+		_ = cl.Close()
+		return err
+	}
+	b.mu.Lock()
+	b.client, b.runtime, b.ids, b.started = cl, rt, ids, true
+	b.images = image.New(image.Options{Client: cl, Snapshotter: c.Snapshotter, Registries: regs, CertsDir: c.CertsDir,
+		MaxConcurrentDownloads: c.PullConcurrency, MinFreeBytes: uint64(c.PullMinFreeGiB * (1 << 30)),
+		ProgressInterval: time.Duration(c.PullProgressMs) * time.Millisecond})
+	b.mu.Unlock()
+	b.env.Logger.Info("connected to containerd", "address", c.ContainerdAddress, "namespace", c.Namespace, "runtime", rt)
+	go b.watchEvents()
+	b.adopt(b.ctx)
+	return nil
+}
+
+func (b *backend) health(ctx context.Context) error {
+	cl, err := b.conn()
+	if err != nil {
+		return nil // not configured yet: nothing to check
+	}
+	if _, err := cl.Version(ctx); err != nil {
+		return explainConnect(b.cfg.Get().ContainerdAddress, err)
+	}
+	return nil
+}
+
+// resolveRuntime finds the OCI runtime binary: crun first, runc as fallback.
+func resolveRuntime(want string) (string, error) {
+	try := []string{want}
+	if want == "auto" || want == "" {
+		try = []string{"crun", "runc"}
+	}
+	for _, n := range try {
+		if p, err := exec.LookPath(n); err == nil {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("no OCI runtime found (looked for %s on PATH). Install crun (preferred) or runc: apt-get install -y crun", strings.Join(try, ", "))
+}
+
+func explainConnect(addr string, err error) error {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "no such file") || strings.Contains(msg, "connection refused"):
+		return fmt.Errorf("containerd is not running at %s: %w. Install and start it: apt-get install -y containerd && systemctl enable --now containerd (or set containerdAddress)", addr, err)
+	case strings.Contains(msg, "permission denied"):
+		return fmt.Errorf("no permission to use containerd at %s: %w. c/container must run under the root `kild agent`, not the unprivileged server", addr, err)
+	case strings.Contains(msg, "deadline exceeded"):
+		return fmt.Errorf("containerd at %s did not answer within 10s: %w. Check `systemctl status containerd` and `journalctl -u containerd`", addr, err)
+	}
+	return fmt.Errorf("cannot reach containerd at %s: %w", addr, err)
+}
+
+// adopt rebuilds the backend's view after a (re)start: health probes for
+// running workloads, and applies that were in flight when we stopped.
+func (b *backend) adopt(ctx context.Context) {
+	cl, err := b.conn()
+	if err != nil {
+		return
+	}
+	cs, err := cl.Containers(ctx, managedFilter)
+	if err != nil {
+		b.env.Logger.Warn("listing workloads to re-adopt", "err", err)
+	}
+	for _, c := range cs {
+		w, err := b.describe(ctx, c)
+		if err == nil && w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
+			b.startProbe(c.ID(), w.Spec)
+		}
+	}
+	b.env.Logger.Info("re-adopted workloads", "count", len(cs))
+	b.resumeApplies(ctx)
+}
+
+// watchEvents turns containerd task events into Watch events. It reconnects
+// after errors and resends every workload's state after a reconnect, so
+// watchers never miss a transition that happened while the stream was down.
+func (b *backend) watchEvents() {
+	first := true
+	for b.ctx.Err() == nil {
+		cl, err := b.conn()
+		if err != nil {
+			return
+		}
+		ns := b.cfg.Get().Namespace
+		ch, errs := cl.Subscribe(b.ctx, `namespace=="`+ns+`",topic~="^/tasks/"`)
+		if !first {
+			b.resync(b.ctx)
+		}
+		first = false
+	loop:
+		for {
+			select {
+			case <-b.ctx.Done():
+				return
+			case err := <-errs:
+				if err != nil && b.ctx.Err() == nil {
+					b.env.Logger.Warn("containerd event stream broke; reconnecting", "err", err)
+				}
+				break loop
+			case env := <-ch:
+				if env == nil || env.Event == nil {
+					continue
+				}
+				v, err := typeurl.UnmarshalAny(env.Event)
+				if err != nil {
+					continue
+				}
+				b.onEvent(v)
+			}
+		}
+		select {
+		case <-b.ctx.Done():
+			return
+		case <-time.After(time.Duration(max(50, b.cfg.Get().EventRetryMs)) * time.Millisecond):
+		}
+	}
+}
+
+func (b *backend) onEvent(v any) {
+	var id string
+	typ := containerv1.EventType_EVENT_TYPE_STATE
+	switch e := v.(type) {
+	case *apievents.TaskStart:
+		id = e.ContainerID
+	case *apievents.TaskExit:
+		if e.ID != e.ContainerID {
+			return // an exec process, not the workload
+		}
+		id, typ = e.ContainerID, containerv1.EventType_EVENT_TYPE_EXITED
+		b.mu.Lock()
+		delete(b.stopping, id)
+		if p := b.probes[id]; p != nil {
+			p.stop()
+			delete(b.probes, id)
+		}
+		b.mu.Unlock()
+	case *apievents.TaskOOM:
+		id, typ = e.ContainerID, containerv1.EventType_EVENT_TYPE_OOM
+		b.markOOM(id)
+	default:
+		return
+	}
+	b.publish(b.ctx, id, typ)
+}
+
+func (b *backend) markOOM(id string) {
+	cl, err := b.conn()
+	if err != nil {
+		return
+	}
+	if c, err := b.load(b.ctx, cl, id); err == nil {
+		_, _ = c.SetLabels(b.ctx, map[string]string{labelOOM: "1"})
+	}
+}
+
+// publish describes a workload and sends the event to matching watchers.
+func (b *backend) publish(ctx context.Context, handle string, typ containerv1.EventType) {
+	cl, err := b.conn()
+	if err != nil {
+		return
+	}
+	c, err := b.load(ctx, cl, handle)
+	if errdefs.IsNotFound(err) {
+		return
+	}
+	if err != nil {
+		return
+	}
+	w, err := b.describe(ctx, c)
+	if err != nil {
+		return
+	}
+	b.broadcast(typ, w)
+}
+
+func (b *backend) resync(ctx context.Context) {
+	for _, w := range b.listAll(ctx, nil) {
+		b.broadcast(containerv1.EventType_EVENT_TYPE_STATE, w)
+	}
+}
+
+// broadcast sends to every matching watcher. A watcher that cannot keep up is
+// dropped (its stream ends with ResourceExhausted), never allowed to block.
+func (b *backend) broadcast(typ containerv1.EventType, w *containerv1.Workload) {
+	ev := &containerv1.WatchResponse{Type: typ, Workload: w, TimeMs: time.Now().UnixMilli()}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for ch, f := range b.watchers {
+		if len(f) > 0 && !f[w.Handle] {
+			continue
+		}
+		select {
+		case ch <- ev:
+		default:
+			delete(b.watchers, ch)
+			close(ch)
+		}
+	}
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diffVars, nameProblem, parseDotenv, toDotenv } from "./dotenv";
+import { diffVars, nameProblem, parseDotenv, stagedValue, toDotenv } from "./dotenv";
 
 describe("dotenv", () => {
   it("parses comments, exports, quotes and inline comments", () => {
@@ -30,5 +30,14 @@ describe("dotenv", () => {
     expect(nameProblem("DATABASE_URL")).toBeNull();
     expect(nameProblem("kild_thing")).toMatch(/reserved/);
     expect(nameProblem("A", new Set(["A"]))).toMatch(/exists/);
+  });
+});
+
+describe("stagedValue", () => {
+  it("reads plain values and never exposes a sealed one's ciphertext", () => {
+    expect(stagedValue("x")).toEqual({ value: "x", sealed: false });
+    expect(stagedValue({ value: "y", sealed: null })).toEqual({ value: "y", sealed: false });
+    expect(stagedValue({ value: "kild:v1:abc", sealed: true })).toEqual({ sealed: true });
+    expect(stagedValue(undefined)).toEqual({ value: "", sealed: false });
   });
 });

@@ -14,19 +14,40 @@
 import { Popover } from "@base-ui/react/popover";
 import {
   Apple,
+  AppWindow,
+  Bitcoin,
+  Bot,
+  ChartLine,
+  Clapperboard,
   Clock,
+  Cloud,
+  Code,
+  CreditCard,
+  Cpu,
+  Database,
+  FileText,
   Flag,
+  Globe,
   Hand,
+  KeyRound,
+  Layers,
   Leaf,
+  Library,
   Lightbulb,
+  MessageSquare,
+  Music,
+  Palette,
   Plane,
   Shapes,
   Shuffle,
   Smile,
   Sparkles,
+  Users,
   Volleyball,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import { motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import type { Icon } from "@/api/types";
@@ -41,8 +62,9 @@ import { Skeleton } from "@/ui/skeleton";
 import { rovingKeys } from "@/ui/roving";
 import { Tabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
-import { loadedEmojiList, loadEmojiList, preloadTwemoji, SKIN_TONES, TONE_KEY, withTone, type EmojiGroup } from "./emoji";
-import { useLucideMap } from "./lucide";
+import { loadedEmojiList, loadEmojiList, preloadTwemoji, SKIN_TONES, TONE_KEY, twemojiSrc, withTone, type EmojiGroup } from "./emoji";
+import { LucideGlyph, useSvglLogo } from "@/canvas/NodeIcon";
+import { loadLucidePack, loadSvglList, lucideSvg, preloadSvgl, useLucidePack, useSvglList } from "./icons";
 import { focusOnMount } from "./ops";
 import { emojiIcon, Twemoji } from "./Twemoji";
 
@@ -56,6 +78,7 @@ export function IconPicker({
   onOpenChange,
   side = "bottom",
   align = "start",
+  nativeButton = true,
 }: {
   value?: Icon;
   /** null = Remove. */
@@ -66,6 +89,8 @@ export function IconPicker({
   onOpenChange?: (open: boolean) => void;
   side?: "top" | "bottom" | "left" | "right";
   align?: "start" | "center" | "end";
+  /** false when the trigger isn't a <button> (an anchor the picker only hangs from). */
+  nativeButton?: boolean;
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
   const isOpen = open ?? innerOpen;
@@ -75,10 +100,7 @@ export function IconPicker({
   };
   return (
     <Popover.Root open={isOpen} onOpenChange={(o) => setOpen(o)}>
-      <Popover.Trigger render={children} onMouseEnter={() => {
-          loadEmojiList().catch(() => {});
-          preloadTwemoji();
-        }} />
+      <Popover.Trigger render={children} nativeButton={nativeButton} onMouseEnter={prewarm} onFocus={prewarm} />
       <Popover.Portal>
         <Popover.Positioner side={side} align={align} sideOffset={8} collisionPadding={12} className="z-50">
           <Popover.Popup
@@ -101,6 +123,25 @@ export function IconPicker({
       </Popover.Portal>
     </Popover.Root>
   );
+}
+
+/**
+ * Hover or focus on the trigger: fetch the lists and packs, and expand the emoji the
+ * first screen shows (Recent + the first group's first rows) while the browser is
+ * idle, so the picker opens filled.
+ */
+function prewarm() {
+  void loadLucidePack().catch(() => {});
+  void loadSvglList().catch(() => {});
+  preloadTwemoji();
+  void loadEmojiList()
+    .then((groups) => {
+      const first = [...readRecent().filter((r) => r.kind === "emoji").map((r) => r.value), ...(groups[0]?.items.slice(0, COLS * 8).map((it) => it.e) ?? [])];
+      const run = () => first.forEach((e) => void twemojiSrc(e));
+      if (typeof requestIdleCallback === "function") requestIdleCallback(run, { timeout: 300 });
+      else setTimeout(run, 0);
+    })
+    .catch(() => {});
 }
 
 // ---------------------------------------------------------------- recent
@@ -134,7 +175,7 @@ function withColor(icon: Icon, c: string | undefined): Icon {
 }
 
 function PickerBody({ value, onPick }: { value?: Icon; onPick: (icon: Icon | null, keepOpen?: boolean) => void }) {
-  const [tab, setTab] = useState<Tab>(value?.kind === "lucide" ? "lucide" : "emoji");
+  const [tab, setTab] = useState<Tab>(value?.kind === "lucide" || value?.kind === "svgl" ? value.kind : "emoji");
   const [color, setColor] = useState(value?.color);
   const pick = (icon: Icon | null) => onPick(icon && withColor(icon, color));
   const recolor = (c: string | undefined, commit: boolean) => {
@@ -160,7 +201,7 @@ function PickerBody({ value, onPick }: { value?: Icon; onPick: (icon: Icon | nul
           items={[
             { value: "emoji", label: "Emoji" },
             { value: "lucide", label: "Icons" },
-            { value: "svgl", label: "Logos", disabled: "Arrives in P1" },
+            { value: "svgl", label: "Logos" },
             { value: "upload", label: "Upload", disabled: "Arrives in P1" },
           ]}
         />
@@ -222,6 +263,8 @@ function PickerBody({ value, onPick }: { value?: Icon; onPick: (icon: Icon | nul
       />
       {tab === "emoji" ? (
         <EmojiGrid q={q} tone={tone} value={value} onPick={pick} randomRef={randomRef} pickFirstRef={pickFirstRef} />
+      ) : tab === "svgl" ? (
+        <LogoGrid q={q} value={value} onPick={pick} randomRef={randomRef} pickFirstRef={pickFirstRef} />
       ) : (
         <LucideGrid q={q} value={value} color={color} onPick={pick} randomRef={randomRef} pickFirstRef={pickFirstRef} />
       )}
@@ -244,29 +287,18 @@ interface Section {
   items: { key: string; title: string; icon: Icon }[];
 }
 
-function useScrollSpy(sections: Section[]) {
-  const scroller = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState(sections[0]?.id ?? "");
-  const onScroll = () => {
-    const el = scroller.current;
-    if (!el) return;
-    const top = el.scrollTop + 8;
-    let cur = sections[0]?.id ?? "";
-    for (const s of sections) {
-      const h = el.querySelector<HTMLElement>(`[data-section="${s.id}"]`);
-      if (h && h.offsetTop - el.offsetTop <= top) cur = s.id;
-    }
-    setActive(cur);
-  };
-  const jump = (id: string) => {
-    const el = scroller.current;
-    const h = el?.querySelector<HTMLElement>(`[data-section="${id}"]`);
-    if (el && h) el.scrollTo({ top: h.offsetTop - el.offsetTop, behavior: "smooth" });
-    setActive(id);
-  };
-  return { scroller, active, onScroll, jump };
-}
+const COLS = 9;
+const ROW_H = 34; // a 32px cell + the 2px gap
+const HEAD_H = 26;
 
+type Row = { kind: "head"; section: number } | { kind: "items"; section: number; from: number };
+
+/**
+ * The picker grid, virtualised by row (@tanstack/react-virtual, as the log view): only the
+ * rows on screen exist, so an emoji is expanded and a logo decoded only when it scrolls in.
+ * Every row has a fixed height, so nothing shifts; the current section's title stays pinned
+ * above the rows like a sticky header, and the category bar jumps to a section.
+ */
 function Grid({
   sections,
   value,
@@ -274,7 +306,6 @@ function Grid({
   render,
   empty,
   loading,
-  footer,
 }: {
   sections: Section[];
   value?: Icon;
@@ -282,47 +313,82 @@ function Grid({
   render: (icon: Icon) => ReactElement;
   empty: string;
   loading?: boolean;
-  footer?: ReactElement;
 }) {
-  const { scroller, active, onScroll, jump } = useScrollSpy(sections);
-  const visible = sections.filter((s) => s.items.length);
+  "use no memo"; // @tanstack/react-virtual returns a mutable instance the React Compiler must not memoise
+  const scroller = useRef<HTMLDivElement>(null);
+  const rows: Row[] = [];
+  const headAt: Record<string, number> = {};
+  sections.forEach((s, si) => {
+    if (!s.items.length) return;
+    headAt[s.id] = rows.length;
+    rows.push({ kind: "head", section: si });
+    for (let i = 0; i < s.items.length; i += COLS) rows.push({ kind: "items", section: si, from: i });
+  });
+  // oxlint-disable-next-line react/incompatible-library -- the component opts out of the compiler ("use no memo" above)
+  const v = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: (i) => (rows[i]!.kind === "head" ? HEAD_H : ROW_H),
+    overscan: 4,
+  });
+  const first = v.getVirtualItems().find((it) => it.end > (scroller.current?.scrollTop ?? 0) + 1);
+  const current = first ? rows[first.index] : rows[0];
+  const active = current ? sections[current.section]!.id : sections[0]?.id;
+  // A section changed shape (a filter): back to the top, the old offset means nothing now.
+  const shape = sections.map((s) => `${s.id}:${s.items.length}`).join(",");
+  useEffect(() => {
+    scroller.current?.scrollTo({ top: 0 });
+  }, [shape]);
   return (
     <>
-      <div ref={scroller} onScroll={onScroll} className="relative h-[264px] overflow-y-auto px-2.5 pb-2" style={{ scrollbarGutter: "stable" }}>
-        {loading ? (
-          <div className="grid grid-cols-9 gap-0.5 pt-6">
-            {Array.from({ length: 54 }, (_, i) => (
-              <Skeleton key={i} className="m-1 size-6 rounded-sm" />
-            ))}
-          </div>
-        ) : visible.length === 0 ? (
-          <div className="grid h-full place-items-center text-xs text-fg-subtle">{empty}</div>
-        ) : (
-          visible.map((s) => (
-            <section key={s.id} data-section={s.id}>
-              <h5 className="sticky top-0 z-10 bg-overlay px-0.5 pt-2 pb-1 text-2xs font-medium text-fg-subtle backdrop-blur-md">
-                {s.label}
-              </h5>
-              <div className="grid grid-cols-9 gap-0.5">
-                {s.items.map((it) => (
-                  <button
-                    key={it.key}
-                    type="button"
-                    title={it.title}
-                    aria-label={it.title}
-                    onClick={() => onPick(it.icon)}
-                    className={cn(cell, value?.kind === it.icon.kind && value.value === it.icon.value && "bg-white/[0.1]")}
-                  >
-                    {render(it.icon)}
-                  </button>
-                ))}
-              </div>
-            </section>
-          ))
+      <div className="relative h-[264px]">
+        <div ref={scroller} className="h-full overflow-y-auto px-2.5 pb-2" style={{ scrollbarGutter: "stable" }}>
+          {loading ? (
+            <div className="grid grid-cols-9 gap-0.5 pt-6">
+              {Array.from({ length: 54 }, (_, i) => (
+                <Skeleton key={i} className="m-1 size-6 rounded-sm" />
+              ))}
+            </div>
+          ) : rows.length === 0 ? (
+            <div className="grid h-full place-items-center text-xs text-fg-subtle">{empty}</div>
+          ) : (
+            <div className="relative w-full" style={{ height: v.getTotalSize() }}>
+              {v.getVirtualItems().map((vi) => {
+                const row = rows[vi.index]!;
+                const s = sections[row.section]!;
+                return (
+                  <div key={vi.key} className="absolute inset-x-0" style={{ top: vi.start, height: vi.size }}>
+                    {row.kind === "head" ? (
+                      <h5 className="px-0.5 pt-2 pb-1 text-2xs font-medium text-fg-subtle">{s.label}</h5>
+                    ) : (
+                      <div className="grid grid-cols-9 gap-0.5">
+                        {s.items.slice(row.from, row.from + COLS).map((it) => (
+                          <button
+                            key={it.key}
+                            type="button"
+                            title={it.title}
+                            aria-label={it.title}
+                            onClick={() => onPick(it.icon)}
+                            className={cn(cell, value?.kind === it.icon.kind && value.value.toLowerCase() === it.icon.value.toLowerCase() && "bg-white/[0.1]")}
+                          >
+                            {render(it.icon)}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        {!loading && current && first && first.start < (scroller.current?.scrollTop ?? 0) - 1 && (
+          <h5 aria-hidden className="pointer-events-none absolute inset-x-2.5 top-0 z-10 bg-overlay px-0.5 pt-2 pb-1 text-2xs font-medium text-fg-subtle backdrop-blur-md">
+            {sections[current.section]!.label}
+          </h5>
         )}
-        {footer}
       </div>
-      <nav aria-label="Categories" className="flex items-center justify-start gap-0.5 border-t border-line px-2 py-1.5">
+      <nav aria-label="Categories" className="flex items-center justify-start gap-0.5 overflow-x-auto border-t border-line px-2 py-1.5 [scrollbar-width:none]">
         {sections.map((s) => (
           <IconButton
             key={s.id}
@@ -330,8 +396,10 @@ function Grid({
             icon={s.icon}
             size="icon-sm"
             disabled={!s.items.length}
-            onClick={() => jump(s.id)}
-            className={cn(active === s.id && "bg-white/[0.08] text-fg")}
+            onClick={() => {
+              if (headAt[s.id] !== undefined) v.scrollToIndex(headAt[s.id]!, { align: "start", behavior: "smooth" });
+            }}
+            className={cn("shrink-0", active === s.id && "bg-white/[0.08] text-fg")}
           />
         ))}
       </nav>
@@ -409,43 +477,29 @@ function EmojiGrid({ q, tone, value, onPick, randomRef, pickFirstRef }: { q: str
   );
 }
 
-// Icons a deployment platform needs most, shown first.
+// Icons a deployment platform needs most, shown first (Lucide names).
 const SUGGESTED = [
-  "Server", "Database", "Globe", "Cloud", "Box", "Boxes", "Container", "Cpu", "HardDrive", "Network", "Router", "Workflow",
-  "Zap", "Rocket", "Bot", "Brain", "Code", "Terminal", "Braces", "FileCode", "GitBranch", "Github", "Webhook", "Plug",
-  "Mail", "MessageSquare", "Bell", "Calendar", "Clock", "Timer", "Lock", "Key", "Shield", "ShieldCheck", "User", "Users",
-  "ShoppingCart", "CreditCard", "Wallet", "ChartLine", "ChartBar", "Activity", "Gauge", "Search", "Image", "Video", "Music", "Camera",
-  "Layers", "Layout", "LayoutDashboard", "Monitor", "Smartphone", "Gamepad2", "Sparkles", "Star", "Heart", "Flame", "Leaf", "Coffee",
+  "server", "database", "globe", "cloud", "box", "boxes", "container", "cpu", "hard-drive", "network", "router", "workflow",
+  "zap", "rocket", "bot", "brain", "code", "terminal", "braces", "file-code", "git-branch", "github", "webhook", "plug",
+  "mail", "message-square", "bell", "calendar", "clock", "timer", "lock", "key", "shield", "shield-check", "user", "users",
+  "shopping-cart", "credit-card", "wallet", "chart-line", "chart-bar", "activity", "gauge", "search", "image", "video", "music", "camera",
+  "layers", "layout", "layout-dashboard", "monitor", "smartphone", "gamepad-2", "sparkles", "star", "heart", "flame", "leaf", "coffee",
 ];
 
-function words(name: string) {
-  return name.replace(/([a-z])([A-Z0-9])/g, "$1 $2").toLowerCase();
-}
+const words = (name: string) => name.replace(/-/g, " ");
 
 function LucideGrid({ q, value, color, onPick, randomRef, pickFirstRef }: { q: string; value?: Icon; color?: string; onPick: (i: Icon) => void } & Refs) {
-  const map = useLucideMap();
-  const page = useSetting("ui.icons.page");
-  const [limit, setLimit] = useState(page);
-  const sentinel = useRef<HTMLDivElement>(null);
+  const pack = useLucidePack();
   const needle = q.trim().toLowerCase();
-  const names = map ? Object.keys(map) : [];
-  const matches = needle ? names.filter((n) => words(n).includes(needle) || n.toLowerCase().includes(needle.replace(/\s+/g, ""))) : names;
-  const recent = readRecent().filter((r) => r.kind === "lucide" && map?.[r.value]);
+  const names = pack?.names ?? [];
+  const matches = needle && pack ? names.filter((_, i) => pack.words[i]!.includes(needle)) : names;
+  const recent = pack ? readRecent().filter((r) => r.kind === "lucide" && lucideSvg(r.value)) : [];
   const toItem = (n: string) => ({ key: n, title: words(n), icon: { kind: "lucide" as const, value: n } });
   const sections: Section[] = [
-    { id: "recent", label: "Recent", icon: Clock, items: needle ? [] : recent.map((r) => toItem(r.value)) },
-    { id: "suggested", label: "Suggested", icon: Sparkles, items: needle ? [] : SUGGESTED.filter((n) => map?.[n]).map(toItem) },
-    { id: "all", label: needle ? `${matches.length} matches` : "All icons", icon: Shapes, items: matches.slice(0, limit).map(toItem) },
+    { id: "recent", label: "Recent", icon: Clock, items: needle ? [] : recent.map((r) => ({ ...toItem(r.value), key: `r${r.value}` })) },
+    { id: "suggested", label: "Suggested", icon: Sparkles, items: needle || !pack ? [] : SUGGESTED.filter((n) => lucideSvg(n)).map(toItem) },
+    { id: "all", label: needle ? `${matches.length} matches` : "All icons", icon: Shapes, items: matches.map(toItem) },
   ];
-
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!el) return;
-    const io = new IntersectionObserver((es) => es.some((e) => e.isIntersecting) && setLimit((l) => l + page), { rootMargin: "200px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [page, map]);
-
   useEffect(() => {
     randomRef.current = () => {
       const n = matches[Math.floor(Math.random() * matches.length)];
@@ -460,17 +514,83 @@ function LucideGrid({ q, value, color, onPick, randomRef, pickFirstRef }: { q: s
       sections={sections}
       value={value}
       onPick={onPick}
-      loading={!map}
+      loading={!pack}
       empty={`No icons match “${q}”`}
-      render={(i) => {
-        const C = map?.[i.value];
-        return C ? (
-          <C size={18} strokeWidth={1.8} className="text-fg-muted transition-[color] duration-[calc(160ms*var(--k-dur,1))] ease-out" style={color ? { color } : undefined} />
-        ) : (
-          <span />
-        );
-      }}
-      footer={matches.length > limit ? <div ref={sentinel} className="h-8" /> : undefined}
+      render={(i) => <LucideGlyph name={i.value} size={18} strokeWidth={1.8} className="text-fg-muted transition-[color] duration-[calc(160ms*var(--k-dur,1))] ease-out" style={color ? { color } : undefined} />}
+    />
+  );
+}
+
+// Category bar icons for SVGL's categories (others get Shapes).
+const logoIcons: Record<string, LucideIcon> = {
+  AI: Bot,
+  Database: Database,
+  Framework: Layers,
+  Hosting: Cloud,
+  Devtool: Wrench,
+  Language: Code,
+  Library: Library,
+  Software: AppWindow,
+  Social: Users,
+  Payment: CreditCard,
+  Analytics: ChartLine,
+  Authentication: KeyRound,
+  Design: Palette,
+  Browser: Globe,
+  CMS: FileText,
+  Crypto: Bitcoin,
+  Hardware: Cpu,
+  Music: Music,
+  Entertainment: Clapperboard,
+  Communications: MessageSquare,
+};
+
+function LogoCell({ slug, title }: { slug: string; title: string }) {
+  const src = useSvglLogo(slug);
+  return (
+    <span className="grid size-[22px] place-items-center">
+      {src ? <img src={src} alt="" width={20} height={20} draggable={false} decoding="async" className="k-emoji-in max-h-full max-w-full object-contain" /> : src === null ? <span className="text-2xs text-fg-subtle">{title[0]}</span> : <span className="size-4 rounded-full bg-fg/[0.08]" />}
+    </span>
+  );
+}
+
+function LogoGrid({ q, value, onPick, randomRef, pickFirstRef }: { q: string; value?: Icon; onPick: (i: Icon) => void } & Refs) {
+  const list = useSvglList();
+  useEffect(() => {
+    preloadSvgl().catch(() => {});
+  }, []);
+  const needle = q.trim().toLowerCase();
+  const logos = list?.logos.filter((l) => !needle || l.title.toLowerCase().includes(needle) || l.slug.includes(needle) || l.categories.some((c) => c.toLowerCase().includes(needle))) ?? [];
+  const toItem = (l: { slug: string; title: string }) => ({ key: l.slug, title: l.title, icon: { kind: "svgl" as const, value: l.slug } });
+  const recent = list ? readRecent().filter((r) => r.kind === "svgl" && list.bySlug.has(r.value.toLowerCase())) : [];
+  // Each logo once, under its first category, categories in SVGL's order of size.
+  const byCat = new Map<string, typeof logos>();
+  for (const l of logos) {
+    const c = l.categories[0] ?? "Other";
+    byCat.set(c, [...(byCat.get(c) ?? []), l]);
+  }
+  const cats = [...byCat.keys()].toSorted((a, b) => byCat.get(b)!.length - byCat.get(a)!.length);
+  const sections: Section[] = [
+    { id: "recent", label: "Recent", icon: Clock, items: needle ? [] : recent.map((r) => ({ ...toItem({ slug: r.value, title: list?.bySlug.get(r.value.toLowerCase())?.title ?? r.value }), key: `r${r.value}` })) },
+    ...cats.map((c) => ({ id: `c-${c}`, label: c, icon: logoIcons[c] ?? Shapes, items: byCat.get(c)!.map(toItem) })),
+  ];
+  useEffect(() => {
+    randomRef.current = () => {
+      const l = logos[Math.floor(Math.random() * logos.length)];
+      if (l) onPick({ kind: "svgl", value: l.slug });
+    };
+    pickFirstRef.current = () => {
+      if (logos[0] && needle) onPick({ kind: "svgl", value: logos[0].slug });
+    };
+  });
+  return (
+    <Grid
+      sections={sections}
+      value={value}
+      onPick={onPick}
+      loading={!list}
+      empty={`No logos match “${q}”`}
+      render={(i) => <LogoCell slug={i.value} title={list?.bySlug.get(i.value.toLowerCase())?.title ?? i.value} />}
     />
   );
 }
@@ -511,7 +631,7 @@ function ColourRow({
         layoutId={`colour-ring-${id}`}
         transition={spring}
         aria-hidden
-        className="pointer-events-none absolute -inset-[3px] rounded-full shadow-[0_0_0_1.5px_var(--color-fg)]"
+        className="pointer-events-none absolute inset-0 rounded-full shadow-[0_0_0_2px_var(--color-fg),inset_0_0_0_1px_rgb(0_0_0/0.45)]"
       />
     );
   return (

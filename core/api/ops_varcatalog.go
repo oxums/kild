@@ -11,6 +11,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/vars"
 )
 
 type CatalogKey struct {
@@ -33,10 +34,10 @@ type CatalogResource struct {
 }
 
 type VariableCatalog struct {
-	EnvironmentID string            `json:"environmentId"`
-	Resources     []CatalogResource `json:"resources" doc:"Sorted by name."`
-	Shared        []CatalogKey      `json:"shared"`
-	Functions     []CatalogFunction `json:"functions"`
+	EnvironmentID string                 `json:"environmentId"`
+	Resources     []CatalogResource      `json:"resources" doc:"Sorted by name."`
+	Shared        []CatalogKey           `json:"shared"`
+	Functions     []vars.CatalogFunction `json:"functions"`
 }
 
 var plainRef = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
@@ -72,7 +73,7 @@ func (s *Server) registerVarCatalog() {
 
 func variableCatalog(pr *domain.Project, e *domain.Environment, doc *domain.Document, version string) VariableCatalog {
 	hosts := domain.EffectiveHostnames(doc)
-	out := VariableCatalog{EnvironmentID: e.ID, Resources: []CatalogResource{}, Shared: []CatalogKey{}, Functions: templateFunctions}
+	out := VariableCatalog{EnvironmentID: e.ID, Resources: []CatalogResource{}, Shared: []CatalogKey{}, Functions: vars.Functions}
 	for id, r := range doc.Resources {
 		if r == nil {
 			continue
@@ -87,11 +88,11 @@ func variableCatalog(pr *domain.Project, e *domain.Environment, doc *domain.Docu
 		for _, k := range sortedKeys(r.Variables) {
 			cr.Keys = append(cr.Keys, catalogKey(k, "user", r.Variables[k]))
 		}
-		ex := exportsOf(r)
+		ex := vars.Exports(r)
 		for _, k := range sortedKeys(ex) {
 			cr.Keys = append(cr.Keys, CatalogKey{Name: k, Kind: "export", Description: ex[k].Description, Value: ex[k].Template})
 		}
-		for _, pv := range platformVars(pr, e, id, r, hosts[id], version) {
+		for _, pv := range vars.PlatformVars(vars.Platform{Project: pr, Env: e, ResourceID: id, Resource: r, Host: hosts[id], Version: version}) {
 			cr.Keys = append(cr.Keys, CatalogKey{Name: pv.Name, Kind: "platform", Description: pv.Description, Value: pv.Value, Alias: pv.Alias})
 		}
 		out.Resources = append(out.Resources, cr)
@@ -106,7 +107,7 @@ func variableCatalog(pr *domain.Project, e *domain.Environment, doc *domain.Docu
 }
 
 func catalogKey(name, kind string, v domain.Variable) CatalogKey {
-	k := CatalogKey{Name: name, Kind: kind, Sealed: sealed(v)}
+	k := CatalogKey{Name: name, Kind: kind, Sealed: vars.IsSealed(v)}
 	if !k.Sealed {
 		k.Value = v.Value
 	}

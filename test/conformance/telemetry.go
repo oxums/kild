@@ -2,6 +2,7 @@ package conformance
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -72,6 +73,58 @@ func init() {
 			t.Must(err, "SearchLogs")
 			if len(res.Msg.Records) != 0 {
 				t.Errorf("level>=fatal matched an error record")
+			}
+		}},
+		Scenario{Name: "search-pages", Description: "SearchLogs cursors page without repeats or gaps, both directions, and newer records do not shift pages", Run: func(t *T) {
+			if !telemetryCaps(t).GetLogs() {
+				t.Skipf("no logs")
+			}
+			c := telemetryClient(t)
+			svc := "conf-pages-" + randID()
+			base := time.Now().Add(-time.Minute).UnixMilli()
+			var recs []*telemetryv1.LogRecord
+			for i, ms := range []int64{0, 1000, 2000, 2000, 3000, 4000, 5000} { // a tie at 2000
+				recs = append(recs, &telemetryv1.LogRecord{TimeMs: base + ms, Level: "info", Body: fmt.Sprintf("page %d", i), Labels: map[string]string{"service": svc}})
+			}
+			_, err := c.Ingest(t.Context(), connect.NewRequest(&telemetryv1.IngestRequest{Logs: recs}))
+			t.Must(err, "Ingest")
+			for _, asc := range []bool{false, true} {
+				seen := map[string]bool{}
+				var order []int64
+				cursor, end := "", int64(0) // newest first: open-ended, so the newer record is in range
+				if asc {
+					end = base + 6000
+				}
+				for page := 0; page < 10; page++ {
+					res, err := c.SearchLogs(t.Context(), connect.NewRequest(&telemetryv1.SearchLogsRequest{Query: "service=" + svc, StartMs: base - 1000, EndMs: end, Limit: 2, Cursor: cursor, Ascending: asc}))
+					t.Must(err, "SearchLogs page")
+					for _, r := range res.Msg.Records {
+						if seen[r.Body] {
+							t.Fatalf("ascending=%v: %q returned twice", asc, r.Body)
+						}
+						seen[r.Body] = true
+						order = append(order, r.TimeMs)
+					}
+					if page == 0 && !asc { // a newer record must not shift the next pages
+						telemetryLog(t, svc, "newer")
+					}
+					if cursor = res.Msg.NextCursor; cursor == "" {
+						break
+					}
+				}
+				if len(seen) != len(recs) || seen["newer"] {
+					t.Errorf("ascending=%v: paged %d records %v, want the %d ingested first", asc, len(seen), seen, len(recs))
+				}
+				for i := 1; i < len(order); i++ {
+					if (asc && order[i] < order[i-1]) || (!asc && order[i] > order[i-1]) {
+						t.Errorf("ascending=%v: out of order: %v", asc, order)
+						break
+					}
+				}
+			}
+			_, err = c.SearchLogs(t.Context(), connect.NewRequest(&telemetryv1.SearchLogsRequest{Query: "service=" + svc, Cursor: "not-a-cursor"}))
+			if connect.CodeOf(err) != connect.CodeInvalidArgument {
+				t.Errorf("a garbled cursor should answer InvalidArgument, got %v", err)
 			}
 		}},
 		Scenario{Name: "metrics", Description: "ingested points come back as a series from QueryMetrics", Run: func(t *T) {

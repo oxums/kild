@@ -275,6 +275,12 @@ func (r *router) statuses(now time.Time) []*ingressv1.RouteStatus {
 		}
 		for _, h := range rt.Hosts {
 			st.PublicUrls = append(st.PublicUrls, scheme+h+rt.PathPrefix)
+			// Pretend DNS for a custom host appears along with its certificate.
+			hs := &ingressv1.HostStatus{Host: h, DnsReady: rt.DnsTarget == "" || h == rt.DnsTarget || st.CertificateReady, CertificateReady: st.CertificateReady}
+			if !hs.DnsReady {
+				hs.Message = "waiting for DNS: add a CNAME record " + h + " → " + rt.DnsTarget
+			}
+			st.Hosts = append(st.Hosts, hs)
 		}
 		if !st.UpstreamHealthy && st.Message == "" {
 			st.Message = "no active endpoints"
@@ -345,6 +351,28 @@ func (r *router) GetStatus(context.Context, *connect.Request[ingressv1.GetStatus
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return connect.NewResponse(&ingressv1.GetStatusResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses(time.Now())}), nil
+}
+
+func (r *router) WatchStatus(ctx context.Context, _ *connect.Request[ingressv1.WatchStatusRequest], stream *connect.ServerStream[ingressv1.WatchStatusResponse]) error {
+	var last *ingressv1.WatchStatusResponse
+	for {
+		r.mu.Lock()
+		cur := &ingressv1.WatchStatusResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses(time.Now())}
+		r.mu.Unlock()
+		if last == nil || !proto.Equal(cur, last) {
+			if err := stream.Send(cur); err != nil {
+				return err
+			}
+			last = cur
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-r.stop:
+			return nil
+		case <-time.After(time.Duration(max(10, r.cfg.Get().TickMillis)) * time.Millisecond):
+		}
+	}
 }
 
 // ---- access logs ----

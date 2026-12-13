@@ -43,7 +43,7 @@ describe("resourceDoc", () => {
         "  # Health",
         "  healthcheckPath: /health",
         "  # Resources",
-        "  memoryLimit: 1gib",
+        "  memoryLimit: 1gb",
         "  replicas: 1",
         "  simulateCrash: false",
       ].join("\n"),
@@ -69,7 +69,7 @@ describe("fieldDoc", () => {
   it("formats units from the schema", () => {
     expect(fieldDoc("config.timeout", 90_000, schema, o)).toBe("timeout: 1m30s");
     expect(fieldDoc("config.cpu", 0.5, schema, o)).toBe("cpu: 0.5 cores");
-    expect(fieldDoc("config.memoryLimit", 512_000_000, schema, o)).toBe("memoryLimit: 512mb");
+    expect(fieldDoc("config.memoryLimit", 512 * 2 ** 20, schema, o)).toBe("memoryLimit: 512mb");
   });
 
   it("indents nested objects in schema order and lists", () => {
@@ -102,8 +102,8 @@ describe("changeDocs", () => {
 
   it("update shows just the field", () => {
     expect(changeDocs(change({ path: "config.memoryLimit", before: 1073741824, after: 2147483648 }), schema, o)).toEqual({
-      before: "memoryLimit: 1gib",
-      after: "memoryLimit: 2gib",
+      before: "memoryLimit: 1gb",
+      after: "memoryLimit: 2gb",
     });
   });
 
@@ -124,6 +124,8 @@ describe("rawValue", () => {
     expect(rawValue(change({ after: "debug" }))).toBe("debug");
     expect(rawValue(change({ after: 2 }))).toBe("2");
     expect(rawValue(change({ op: "delete", before: { a: 1 } }))).toBe('{\n  "a": 1\n}');
+    expect(rawValue(change({ after: { value: "kild:sealed:v1:abc", sealed: true } }))).toBe("");
+    expect(fieldDoc("variables.S", { value: "kild:sealed:v1:abc", sealed: true }, undefined, { reveal: true, human: false })).not.toContain("kild:sealed");
   });
 });
 

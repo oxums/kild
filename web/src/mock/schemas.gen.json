@@ -278,13 +278,24 @@
         }
       },
       "healthcheckPath": {
-        "default": "/health",
-        "pattern": "^/",
+        "default": "",
+        "examples": [
+          "/health",
+          "/healthz",
+          "/api/health",
+          "/ready",
+          "/readyz",
+          "/livez",
+          "/status",
+          "/ping",
+          "/"
+        ],
+        "pattern": "^(/.*)?$",
         "title": "Health check path",
         "type": "string",
         "x-ui": {
           "group": "Deploy",
-          "help": "A new deployment takes traffic once this answers 200.",
+          "help": "A new deployment takes traffic once this answers 200. Leave empty to take traffic as soon as the container is running.",
           "order": 2,
           "placeholder": "/health"
         }

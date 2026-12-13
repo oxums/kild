@@ -1,0 +1,249 @@
+// UNSTABLE: may change without notice until Phase 1 freezes it.
+//
+// kild.volume.v1 is the volume driver contract (v/*, docs/05-runtime-backends.md
+// "Volumes"): create, resize (grow only), attach, detach, snapshot, clone,
+// restore, usage.
+//
+// Single writer: a volume is attached to one workload at a time, enforced with
+// a lease and a generation number. Attach hands out the lease; the container
+// backend is given the generation in Mount.lease_generation and refuses a
+// mount whose lease does not match. Volumes are mounted at start only.
+//
+// Size groups (D48, capabilities.shared_quota): a named quota shared by the
+// volumes that join it. Members have no size of their own; together they use
+// up to the group's max_bytes. A driver enforces it when the host can
+// (Group.enforced) and otherwise reports usage without blocking writes.
+syntax = "proto3";
+
+package kild.volume.v1;
+
+import "kild/component/v1/component.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/volume/v1;volumev1";
+
+service VolumeService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  // Errors, warnings and ignored fields for a spec. Runs before Create.
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  // Make the volume exist. Idempotent per volume_id: a second Create with the
+  // same id returns the existing volume (and grows it if size_bytes is larger).
+  rpc Create(CreateRequest) returns (CreateResponse);
+  rpc Get(GetRequest) returns (GetResponse);
+  rpc List(ListRequest) returns (ListResponse);
+  // Grow only: a smaller size is InvalidArgument.
+  rpc Resize(ResizeRequest) returns (ResizeResponse);
+  // Refuses an attached volume (FailedPrecondition). Deleting destroys data:
+  // callers confirm with the user first.
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  // Lease the volume to one workload. Idempotent for the workload that holds
+  // it. Held by another workload: FailedPrecondition, unless take_over is set
+  // (the caller has stopped the previous holder: stop-before-start).
+  rpc Attach(AttachRequest) returns (AttachResponse);
+  // Release the lease. A detach with a stale generation is a no-op.
+  rpc Detach(DetachRequest) returns (DetachResponse);
+  rpc Usage(UsageRequest) returns (UsageResponse);
+  // Optional (capabilities.snapshots); Unimplemented otherwise.
+  rpc Snapshot(SnapshotRequest) returns (SnapshotResponse);
+  rpc Clone(CloneRequest) returns (CloneResponse);
+  rpc Restore(RestoreRequest) returns (RestoreResponse);
+  // Size groups; Unimplemented without capabilities.shared_quota.
+  // PutGroup creates a group or changes its max (never below what its
+  // volumes use: InvalidArgument). Idempotent.
+  rpc PutGroup(PutGroupRequest) returns (PutGroupResponse);
+  rpc GetGroup(GetGroupRequest) returns (GetGroupResponse);
+  // Refuses a group that still has volumes (FailedPrecondition).
+  rpc DeleteGroup(DeleteGroupRequest) returns (DeleteGroupResponse);
+  // Moves a volume into a group, or out of one (group_id ""; it then gets
+  // size_bytes, or the driver default, as its own size).
+  rpc SetVolumeGroup(SetVolumeGroupRequest) returns (SetVolumeGroupResponse);
+}
+
+message Capabilities {
+  string kind = 1; // what backends mount: "dir", "block", "claim"
+  bool snapshots = 2; // Snapshot, Clone and Restore work
+  bool quota = 3; // size_bytes is enforced; false: advisory, reported by Usage
+  bool resize = 4;
+  bool shared_quota = 5; // size groups (PutGroup, GetGroup, DeleteGroup, SetVolumeGroup)
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message VolumeSpec {
+  string volume_id = 1; // the core's stable id: [a-z0-9][a-z0-9._-]{0,62}
+  uint64 size_bytes = 2; // 0: driver default
+  map<string, string> labels = 3; // project, environment, resource ids
+  string group_id = 4; // join this size group (PutGroup first); size_bytes is then ignored
+}
+
+message Lease {
+  string workload_id = 1;
+  uint64 generation = 2; // increases on every new holder
+  int64 acquired_at_ms = 3;
+}
+
+message Volume {
+  string volume_id = 1;
+  string kind = 2;
+  uint64 size_bytes = 3;
+  int64 created_at_ms = 4;
+  map<string, string> labels = 5;
+  Lease lease = 6; // unset: not attached
+  uint64 generation = 7; // last generation handed out
+  string group_id = 8; // the size group it shares; size_bytes is then the group's max
+}
+
+message ValidateRequest {
+  VolumeSpec spec = 1;
+}
+
+message ValidateResponse {
+  kild.component.v1.Diagnostics diagnostics = 1;
+}
+
+message CreateRequest {
+  VolumeSpec spec = 1;
+}
+
+message CreateResponse {
+  Volume volume = 1;
+}
+
+message GetRequest {
+  string volume_id = 1;
+}
+
+message GetResponse {
+  Volume volume = 1;
+}
+
+message ListRequest {
+  map<string, string> labels = 1; // all must match
+}
+
+message ListResponse {
+  repeated Volume volumes = 1;
+}
+
+message ResizeRequest {
+  string volume_id = 1;
+  uint64 size_bytes = 2;
+}
+
+message ResizeResponse {
+  Volume volume = 1;
+}
+
+message DeleteRequest {
+  string volume_id = 1;
+}
+
+message DeleteResponse {}
+
+message AttachRequest {
+  string volume_id = 1;
+  string workload_id = 2;
+  bool take_over = 3;
+}
+
+message AttachResponse {
+  Lease lease = 1;
+  Volume volume = 2;
+}
+
+message DetachRequest {
+  string volume_id = 1;
+  string workload_id = 2;
+  uint64 generation = 3; // 0: whatever the workload holds
+}
+
+message DetachResponse {}
+
+message UsageRequest {
+  string volume_id = 1;
+}
+
+message UsageResponse {
+  uint64 used_bytes = 1;
+  uint64 size_bytes = 2;
+  uint64 free_bytes = 3; // left on the backing filesystem
+  uint64 files = 4;
+  int64 measured_at_ms = 5; // usage may be cached
+}
+
+message SnapshotRequest {
+  string volume_id = 1;
+  string snapshot_id = 2;
+}
+
+message SnapshotResponse {
+  string snapshot_id = 1;
+  int64 created_at_ms = 2;
+}
+
+message CloneRequest {
+  string snapshot_id = 1;
+  VolumeSpec spec = 2; // the new volume
+}
+
+message CloneResponse {
+  Volume volume = 1;
+}
+
+message RestoreRequest {
+  string snapshot_id = 1;
+  VolumeSpec spec = 2; // restore is staged: always a new volume
+}
+
+message RestoreResponse {
+  Volume volume = 1;
+}
+
+message Group {
+  string group_id = 1; // same rules as a volume id
+  uint64 max_bytes = 2;
+  uint64 used_bytes = 3; // all member volumes together
+  repeated string volume_ids = 4;
+  // The host blocks writes past max_bytes (filesystem project quotas). False:
+  // usage is reported and alerted on, writes are not blocked; enforcement_detail
+  // says why and how to turn enforcement on.
+  bool enforced = 5;
+  string enforcement_detail = 6;
+  int64 measured_at_ms = 7;
+}
+
+message PutGroupRequest {
+  string group_id = 1;
+  uint64 max_bytes = 2;
+}
+
+message PutGroupResponse {
+  Group group = 1;
+}
+
+message GetGroupRequest {
+  string group_id = 1;
+}
+
+message GetGroupResponse {
+  Group group = 1;
+}
+
+message DeleteGroupRequest {
+  string group_id = 1;
+}
+
+message DeleteGroupResponse {}
+
+message SetVolumeGroupRequest {
+  string volume_id = 1;
+  string group_id = 2; // "": leave the current group
+  uint64 size_bytes = 3; // own size after leaving; 0: driver default
+}
+
+message SetVolumeGroupResponse {
+  Volume volume = 1;
+}

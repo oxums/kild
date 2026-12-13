@@ -18,6 +18,9 @@ service IngressService {
   // Replace the whole route table. Older generations are ignored.
   rpc ApplyRoutes(ApplyRoutesRequest) returns (ApplyRoutesResponse);
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  // The current status, then again on every change (certificate issued, DNS
+  // record found, upstream lost), so callers need not poll.
+  rpc WatchStatus(WatchStatusRequest) returns (stream WatchStatusResponse);
   rpc AccessLogs(AccessLogsRequest) returns (stream AccessLogsResponse);
 }
 
@@ -91,6 +94,10 @@ message HttpRoute {
   string redirect_to = 11; // permanent redirect instead of proxying
   uint32 rate_limit_rps = 12;
   string resource_id = 13;
+  // Custom hosts must point here (CNAME, or ALIAS/ANAME at a zone apex): the
+  // service's generated domain. The router checks DNS for every host that is
+  // not this one and reports it per host until the record exists.
+  string dns_target = 14;
 }
 
 message L4Route {
@@ -122,6 +129,22 @@ message RouteStatus {
   bool upstream_healthy = 4;
   repeated string public_urls = 5;
   string message = 6;
+  repeated HostStatus hosts = 7;
+}
+
+// One host of an HTTP route.
+message HostStatus {
+  string host = 1;
+  bool dns_ready = 2; // points at the route's dns_target (always true for the target itself)
+  bool certificate_ready = 3;
+  string message = 4; // what is missing and how to fix it
+}
+
+message WatchStatusRequest {}
+
+message WatchStatusResponse {
+  uint64 applied_generation = 1;
+  repeated RouteStatus statuses = 2;
 }
 
 message ValidateRequest {

@@ -1,19 +1,29 @@
 // Step 2 of the Add picker: only the fields a type needs, then what Kild
 // inferred (name, icon, build plan) before anything is staged.
+import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, Check, Database, Info, Lock } from "lucide-react";
-import type { ReactNode } from "react";
+import { AlertCircle, Check, Database, FolderOpen, FolderUp, Hammer, Info, Lock, TriangleAlert } from "lucide-react";
+import { useEffect, useState, type DragEvent, type ReactNode } from "react";
+import { api, type BuildPlanResult } from "@/api/api";
+import { qk } from "@/api/queries";
+import { errorText } from "@/panel/ops";
+import { alwaysIgnored, pickFolder, prepare, type Folder } from "@/panel/upload";
+import { bytes } from "@/lib/format";
+import { fromEntry } from "@/lib/pack";
+import { SpinnerClassic, SpinnerScan } from "@/ui/spinners";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
-import { useSetting } from "@/settings/store";
+import { getSetting, useSetting } from "@/settings/store";
 import { Field, Input, Textarea } from "@/ui/input";
+import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Tip } from "@/ui/tooltip";
-import { parseCompose, registryLabel, splitImage } from "../detect";
+import { detect, parseCompose, registryLabel, splitImage } from "../detect";
 import { canvasHandle } from "../handle";
 import { NodeIcon } from "../NodeIcon";
 import * as ops from "../ops";
-import { sizeChoices } from "../volume-sizes";
+import { freeMountPath, mountPathError } from "../attach";
+import { GroupSelect, quotaNote, SizeField } from "../VolumeSize";
 import { engines, templates, versionList, type AddTypeId, type EngineId } from "./catalog";
 import type { Draft, Plan } from "./plan";
 
@@ -38,6 +48,7 @@ export function StepForm(p: FormProps) {
       {p.type === "compose" ? <ComposeForm {...p} /> : null}
       {p.type === "template" ? <TemplateForm {...p} /> : null}
       {p.type === "volume" ? <VolumeForm {...p} /> : null}
+      {p.type === "folder" ? <FolderForm {...p} /> : null}
       {p.type === "empty" ? (
         <Field label="Name" htmlFor="k-add-name" hint="Set its repository or image later, in Settings">
           <Input id="k-add-name" {...first} value={p.draft.name} placeholder="service" onChange={(e) => p.set({ name: e.target.value })} />
@@ -85,7 +96,172 @@ function RepoForm({ type, draft, set }: FormProps) {
           <Soon label="/" phase="Arrives in P2" />
         </div>
       </div>
+      <BuildPlanCard repo={draft.repo} branch={draft.branch || branch} />
     </>
+  );
+}
+
+/** The detected build plan (docs/12-ui-ux.md #7): what the first build will do, before anything is staged. */
+function BuildPlanCard({ repo, branch }: { repo: string; branch: string }) {
+  const spring = useSpring("snappy");
+  const d = detect(repo);
+  const target = d.kind === "repo" ? d.repo : "";
+  const [settled, setSettled] = useState(target);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(target), getSetting("ui.add.plan_delay"));
+    return () => clearTimeout(t);
+  }, [target]);
+  const projectId = ops.view(canvasHandle.get()?.envId ?? "")?.environment.projectId ?? "";
+  const q = useQuery({
+    queryKey: qk.buildPlan(projectId, settled, branch),
+    queryFn: () => api.detectBuildPlan({ projectId, repo: settled, branch }),
+    enabled: !!settled && !!projectId && settled === target,
+    staleTime: 60_000,
+    retry: false,
+  });
+  const show = !!target;
+  return (
+    <AnimatePresence initial={false}>
+      {show && (
+        <motion.div key="plan" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+          <motion.section layout transition={spring} aria-live="polite" className="mt-1 mb-2 rounded-md bg-white/[0.025] p-3 shadow-[0_0_0_1px_var(--color-line)]">
+            <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-fg-muted">
+              <Hammer size={13} aria-hidden />
+              Build plan
+              {q.data?.builder && <span className="ml-auto font-mono text-2xs text-fg-subtle">{q.data.builder}</span>}
+            </h3>
+            {q.error ? (
+              <p className="flex gap-1.5 text-xs text-danger">
+                <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden />
+                <span>{errorText(q.error)}</span>
+              </p>
+            ) : q.data ? (
+              <PlanRows r={q.data} />
+            ) : (
+              <p className="flex items-center gap-2 text-xs text-fg-subtle">
+                <SpinnerClassic size={13} />
+                Reading {target.replace(/^https?:\/\//, "")} to see how it builds…
+              </p>
+            )}
+          </motion.section>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function PlanRows({ r }: { r: BuildPlanResult }) {
+  if (!r.matched || !r.plan)
+    return (
+      <div className="flex flex-col gap-1 text-xs text-fg-muted">
+        <p className="text-warning">No builder fits this repository yet. You can still add it and pick a builder in Settings.</p>
+        {[...r.attempts.filter((a) => a.error).map((a) => `${a.builder}: ${a.error}`), ...r.notes].map((n) => (
+          <p key={n} className="font-mono text-2xs text-fg-subtle">
+            {n}
+          </p>
+        ))}
+      </div>
+    );
+  const p = r.plan;
+  const rows: [string, string | undefined][] = [
+    ["Language", [p.language, p.languageVersion].filter(Boolean).join(" ") || undefined],
+    ["Framework", p.framework],
+    ["Dockerfile", p.dockerfilePath],
+    ["Install", p.install],
+    ["Build", p.build],
+    ["Start", p.start],
+    ["Ports", p.ports.length ? p.ports.join(", ") : undefined],
+  ];
+  return (
+    <div className="flex flex-col gap-2">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+        {rows
+          .filter((x): x is [string, string] => !!x[1])
+          .map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-fg-subtle">{k}</dt>
+              <dd className="min-w-0 truncate font-mono text-fg" title={v}>
+                {v}
+              </dd>
+            </div>
+          ))}
+      </dl>
+      {p.warnings.map((w) => (
+        <p key={w} className="flex gap-1.5 text-2xs text-warning">
+          <TriangleAlert size={12} className="mt-px shrink-0" aria-hidden />
+          <span>{w}</span>
+        </p>
+      ))}
+      <p className="text-2xs text-fg-subtle">Change any of it in Settings after adding; the first build uses what you save.</p>
+    </div>
+  );
+}
+
+function FolderForm({ draft, set }: FormProps) {
+  const [busy, setBusy] = useState(false);
+  const [over, setOver] = useState(false);
+  const spring = useSpring("bouncy");
+  const take = async (f: Folder | null | undefined) => {
+    if (!f) return;
+    setBusy(true);
+    try {
+      const { kept, skipped } = await prepare(f);
+      set({ folder: { name: f.name, files: kept, skipped } });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const onDrop = async (e: DragEvent) => {
+    e.preventDefault();
+    setOver(false);
+    const entry = [...e.dataTransfer.items].find((i) => i.kind === "file")?.webkitGetAsEntry();
+    if (entry?.isDirectory) await take(await fromEntry(entry as FileSystemDirectoryEntry, alwaysIgnored()));
+  };
+  const f = draft.folder;
+  const size = f ? f.files.reduce((n, x) => n + x.file.size, 0) : 0;
+  return (
+    <Field label="Folder" hint="Its .gitignore and .kildignore apply, as with kild up. It uploads when you deploy.">
+      <motion.button
+        type="button"
+        {...first}
+        onClick={() => void pickFolder().then(take)}
+        onDragOver={(e) => {
+          e.preventDefault();
+          setOver(true);
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => void onDrop(e)}
+        animate={{ scale: over ? 1.015 : 1 }}
+        transition={spring}
+        className={cn(
+          "flex h-16 w-full items-center gap-3 rounded-md border border-dashed px-4 text-left text-sm transition-colors duration-150 k-ring",
+          over ? "border-accent bg-accent/[0.06]" : "border-line-strong hover:bg-white/[0.03]",
+        )}
+      >
+        {busy ? (
+          <>
+            <SpinnerScan size={16} />
+            <span className="text-fg-muted">Reading the folder…</span>
+          </>
+        ) : f ? (
+          <>
+            <FolderOpen size={18} className="shrink-0 text-accent" aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium text-fg">{f.name}</span>
+              <span className="block truncate text-2xs text-fg-subtle">
+                {f.files.length} files, {bytes(size)}
+                {f.skipped ? ` · ${f.skipped} left out` : ""} · click to pick another
+              </span>
+            </span>
+          </>
+        ) : (
+          <>
+            <FolderUp size={18} className="shrink-0 text-fg-subtle" aria-hidden />
+            <span className="text-fg-muted">Choose a folder, or drop one here</span>
+          </>
+        )}
+      </motion.button>
+    </Field>
   );
 }
 
@@ -163,12 +339,15 @@ function DatabaseForm({ draft, set }: FormProps) {
 }
 
 function VolumeForm({ draft, set }: FormProps) {
-  const sizes = useSetting("ui.add.volume_sizes");
   const fallback = useSetting("ui.add.volume_size") * 2 ** 30;
+  const groupMax = useSetting("ui.add.size_group_max") * 2 ** 30;
+  const base = useSetting("ui.canvas.attach.mount_path");
+  const spring = useSpring("snappy");
   const envId = canvasHandle.get()?.envId ?? "";
-  const services = (ops.view(envId)?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
+  const v = ops.view(envId);
+  const groups = v?.sizeGroups;
+  const services = (v?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
   const size = draft.size || fallback;
-  const sizeItems = sizeChoices(sizes, 0, size).map((b) => ({ value: String(b), label: `${+(b / 2 ** 30).toFixed(2)} GiB` }));
   const attachItems = [
     { value: "", label: "Nothing yet", description: "Drop it onto a service later" },
     ...services.map((r) => {
@@ -176,19 +355,80 @@ function VolumeForm({ draft, set }: FormProps) {
       return { value: r.id, label: r.name, icon: <NodeIcon icon={r.icon} name={r.name} size={16} />, description: no || `${r.volumes.length} attached`, badge: no ? "Full" : undefined, badgeTone: "warn" as const };
     }),
   ];
+  const to = services.find((r) => r.id === draft.attachTo);
+  const mounts = to?.volumes.map((x) => x.mountPath) ?? [];
+  const suggested = freeMountPath(mounts, base);
+  const mountError = to && draft.mountPath ? mountPathError(draft.mountPath, mounts, to.name) : undefined;
+  const grouped = draft.sizeMode === "group";
+  const reveal = { initial: { height: 0, opacity: 0 }, animate: { height: "auto", opacity: 1 }, exit: { height: 0, opacity: 0 }, transition: spring, className: "overflow-hidden" };
   return (
     <>
       <Field label="Name" htmlFor="k-add-name" hint="Shown on its tab under the service">
         <Input id="k-add-name" {...first} mono spellCheck={false} value={draft.name} placeholder="volume" onChange={(e) => set({ name: e.target.value })} />
       </Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Size" hint="Grows later, never shrinks">
-          <Select aria-label="Size" value={String(size)} items={sizeItems} onChange={(v) => set({ size: Number(v) })} className="w-full" />
-        </Field>
+        <div className="flex flex-col gap-1.5">
+          <div className="flex h-4 items-center justify-between">
+            <span className="text-xs font-medium text-fg-muted">Size</span>
+            <Segmented
+              size="sm"
+              aria-label="Size mode"
+              value={draft.sizeMode}
+              onChange={(m) => set({ sizeMode: m, sizeProblem: "", group: m === "group" && !draft.group ? (groups?.[0]?.id ?? "new") : draft.group })}
+              items={[
+                { value: "own", label: "Own" },
+                { value: "group", label: "Shared", disabled: groups ? undefined : "This server doesn't support size groups yet (D48). Update Kild." },
+              ]}
+            />
+          </div>
+          {grouped ? (
+            <Field hint={groups?.length ? "Volumes in it share its max" : "Make one; others can join it later"}>
+              <GroupSelect groups={groups ?? []} value={draft.group} onChange={(g) => set({ group: g, sizeProblem: "" })} />
+            </Field>
+          ) : (
+            <SizeField id="k-add-size" hint="Grows later, never shrinks" value={size} onChange={(b) => set({ size: b })} onProblem={(why) => set({ sizeProblem: why })} />
+          )}
+        </div>
         <Field label="Attach to" hint={`Up to ${ops.volumeLimit(envId)} volumes a service`}>
-          <Select aria-label="Attach to" value={draft.attachTo} items={attachItems} onChange={(v) => set({ attachTo: v })} className="w-full" />
+          <Select aria-label="Attach to" value={draft.attachTo} items={attachItems} onChange={(id) => set({ attachTo: id, mountPath: "" })} className="w-full" />
         </Field>
       </div>
+      <AnimatePresence initial={false}>
+        {grouped && draft.group === "new" && (
+          <motion.div key="new-group" {...reveal}>
+            <div className="grid grid-cols-2 gap-3 pt-0.5">
+              <Field label="Group name" htmlFor="k-add-group-name" hint="Other volumes join it by this name">
+                <Input id="k-add-group-name" mono spellCheck={false} autoComplete="off" value={draft.groupName} placeholder="media" onChange={(e) => set({ groupName: e.target.value })} />
+              </Field>
+              <SizeField id="k-add-group-max" label="Group max" hint="All its volumes together" value={draft.groupMax || groupMax} onChange={(b) => set({ groupMax: b })} onProblem={(why) => set({ sizeProblem: why })} />
+            </div>
+          </motion.div>
+        )}
+        {grouped && groups && quotaNote(v?.limits?.sharedQuota) && (
+          <motion.div key="soft" {...reveal}>
+            <p className="mb-3 flex items-center gap-2 text-xs text-fg-subtle">
+              <Info size={12} aria-hidden className="shrink-0" />
+              {quotaNote(v?.limits?.sharedQuota)}
+            </p>
+          </motion.div>
+        )}
+        {to && (
+          <motion.div key="mount" {...reveal}>
+            <Field label="Mount path" htmlFor="k-add-mount" error={mountError} hint={mountError ? undefined : `Where ${to.name} sees it. Empty uses ${suggested}.`}>
+              <Input
+                id="k-add-mount"
+                mono
+                spellCheck={false}
+                autoComplete="off"
+                value={draft.mountPath}
+                placeholder={suggested}
+                aria-invalid={!!mountError}
+                onChange={(e) => set({ mountPath: e.target.value })}
+              />
+            </Field>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
@@ -298,7 +538,7 @@ function PlanCard({ plan, editableName, draft, set, hideItems }: { plan: Plan; e
               <span className="truncate font-display text-[14px] text-fg">{it.name}</span>
             )}
             {it.kind === "database" && <Database size={12} className="shrink-0 text-fg-subtle" aria-label="Database" />}
-            <span className="ml-auto truncate font-mono text-2xs text-fg-subtle">{it.source?.image ?? (it.source?.repo ? it.source.repo.replace(/^https?:\/\//, "") : "no source")}</span>
+            <span className="ml-auto truncate font-mono text-2xs text-fg-subtle">{it.source?.image ?? (it.source?.repo ? it.source.repo.replace(/^https?:\/\//, "") : draft.folder ? `upload: ${draft.folder.name}/` : "no source")}</span>
             {it.dependsOn?.length ? <span className="shrink-0 text-2xs text-fg-subtle">→ {it.dependsOn.join(", ")}</span> : null}
           </div>
         ))}

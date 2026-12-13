@@ -1,0 +1,332 @@
+package bk
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
+	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	"github.com/lu2000luk/kild/plugins/builder/internal/runs"
+	sdk "github.com/lu2000luk/kild/sdk/go"
+)
+
+// Frontend is what makes b/dockerfile and b/railpack different.
+type Frontend interface {
+	Languages() []string
+	// Detect inspects a checkout. Matched false: this builder does not fit.
+	Detect(ctx context.Context, b *Builder, co *Checkout, src *builderv1.Source) (*builderv1.DetectResponse, error)
+	// Prepare returns buildctl's frontend arguments for a checkout and the plan it builds.
+	Prepare(ctx context.Context, b *Builder, j *Job) ([]string, *builderv1.Plan, error)
+}
+
+// Job is one build in progress.
+type Job struct {
+	Req      *builderv1.BuildRequest
+	Checkout *Checkout
+	Dir      string // scratch directory, removed afterwards
+	Tools    Tools
+	Log      func(text string) // into the current step
+}
+
+// Builder implements builder.v1 for a Frontend.
+type Builder struct {
+	builderv1connect.UnimplementedBuilderServiceHandler
+	ID     string
+	Env    *sdk.Env
+	FE     Frontend
+	Conf   func() *Config // the shared part of the current instance config
+	Daemon *Daemon
+	Runs   *runs.Manager
+
+	mu      sync.Mutex
+	running int
+}
+
+// NewBuilder wires a Builder; call Tune after each Configure.
+func NewBuilder(id string, env *sdk.Env, fe Frontend, conf func() *Config) *Builder {
+	dir := ""
+	if env.StateDir != "" {
+		dir = filepath.Join(env.StateDir, "builds")
+	}
+	return &Builder{ID: id, Env: env, FE: fe, Conf: conf, Daemon: &Daemon{Log: env.Logger}, Runs: runs.New(runs.Options{Dir: dir})}
+}
+
+// Tune applies the config's retention settings.
+func (b *Builder) Tune() {
+	c := b.Conf()
+	b.Runs.Tune(time.Duration(c.KeepResultsHours)*time.Hour, time.Duration(c.DetachGraceSeconds)*time.Second)
+}
+
+// Platforms the builder accepts.
+func (b *Builder) Platforms() []string {
+	if p := b.Conf().Platforms; len(p) > 0 {
+		return p
+	}
+	return []string{"linux/" + runtime.GOARCH}
+}
+
+func (b *Builder) GetCapabilities(context.Context, *connect.Request[builderv1.GetCapabilitiesRequest]) (*connect.Response[builderv1.GetCapabilitiesResponse], error) {
+	return connect.NewResponse(&builderv1.GetCapabilitiesResponse{Capabilities: &builderv1.Capabilities{
+		Languages: b.FE.Languages(), Platforms: b.Platforms(), CacheImport: true, CacheExport: true, Secrets: true, Detect: true,
+	}}), nil
+}
+
+var secretish = regexp.MustCompile(`(?i)TOKEN|SECRET|PASSWORD|PASSWD|PRIVATE|API_?KEY|CREDENTIAL`)
+
+func (b *Builder) validate(req *builderv1.BuildRequest) *componentv1.Diagnostics {
+	d := &componentv1.Diagnostics{}
+	bad := func(path, code, msg string) {
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: path, Code: code, Message: msg})
+	}
+	if req == nil {
+		bad("", "required", "a build request is required")
+		return d
+	}
+	if p, msg := ValidateSource(b.Conf(), req.GetSource()); p != "" {
+		bad(p, "invalid", msg)
+	}
+	ok := b.Platforms()
+	for i, p := range req.Platforms {
+		if !slices.Contains(ok, p) {
+			bad(fmt.Sprintf("/platforms/%d", i), "unsupported", p+" is not built here; this builder builds "+strings.Join(ok, ", ")+" (platforms setting)")
+		}
+	}
+	if req.ImageRef != "" {
+		if _, _, _, err := SplitRef(req.ImageRef); err != nil {
+			bad("/imageRef", "invalid", err.Error())
+		}
+	}
+	names := make([]string, 0, len(req.BuildArgs))
+	for k := range req.BuildArgs {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	for _, k := range names {
+		if secretish.MatchString(k) {
+			d.Warnings = append(d.Warnings, &componentv1.FieldError{Path: "/buildArgs/" + k, Code: "secret",
+				Message: "this looks like a secret: build arguments end up in the image history, so pass it as a secret mount instead"})
+		}
+	}
+	for i, s := range req.Secrets {
+		if s.GetId() == "" {
+			bad(fmt.Sprintf("/secrets/%d/id", i), "required", "a secret mount needs an id")
+		}
+	}
+	return d
+}
+
+func (b *Builder) Validate(_ context.Context, req *connect.Request[builderv1.ValidateRequest]) (*connect.Response[builderv1.ValidateResponse], error) {
+	return connect.NewResponse(&builderv1.ValidateResponse{Diagnostics: b.validate(req.Msg.Request)}), nil
+}
+
+// scratch makes a fresh directory under the work directory.
+func (b *Builder) scratch(kind string) (string, error) {
+	base := filepath.Join(b.Conf().workDir(b.Env.StateDir), kind)
+	if err := os.MkdirAll(base, 0o750); err != nil {
+		return "", fmt.Errorf("create %s: %w", base, diskHint(err))
+	}
+	return os.MkdirTemp(base, "")
+}
+
+func (b *Builder) Detect(ctx context.Context, req *connect.Request[builderv1.DetectRequest]) (*connect.Response[builderv1.DetectResponse], error) {
+	src := req.Msg.Source
+	if p, msg := ValidateSource(b.Conf(), src); p != "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s: %s", p, msg))
+	}
+	dir, err := b.scratch("detect")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	co, err := Fetch(ctx, b.Conf(), src, filepath.Join(dir, "src"), func(string) {})
+	if err != nil {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	res, err := b.FE.Detect(ctx, b, co, src)
+	if err != nil {
+		return nil, err
+	}
+	if res.Plan != nil {
+		res.Plan.Builder = b.ID
+	}
+	return connect.NewResponse(res), nil
+}
+
+func (b *Builder) Build(ctx context.Context, req *connect.Request[builderv1.BuildRequest], stream *connect.ServerStream[builderv1.BuildResponse]) error {
+	r := req.Msg
+	if r.BuildId == "" {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("build_id is required"))
+	}
+	if d := b.validate(r); len(d.Errors) > 0 {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New(d.Errors[0].Path+": "+d.Errors[0].Message))
+	}
+	return b.Runs.Build(ctx, r.BuildId, func(ctx context.Context, emit func(*builderv1.BuildResponse)) (*builderv1.BuildResult, error) {
+		return b.build(ctx, r, emit)
+	}, stream.Send)
+}
+
+func (b *Builder) Cancel(_ context.Context, req *connect.Request[builderv1.CancelRequest]) (*connect.Response[builderv1.CancelResponse], error) {
+	return connect.NewResponse(&builderv1.CancelResponse{Cancelled: b.Runs.Cancel(req.Msg.BuildId)}), nil
+}
+
+// slot waits for a free build slot (maxParallel) and returns its release.
+func (b *Builder) slot(ctx context.Context, waiting func(int)) (func(), error) {
+	told := false
+	for {
+		b.mu.Lock()
+		if b.running < max(1, b.Conf().MaxParallel) {
+			b.running++
+			b.mu.Unlock()
+			return func() { b.mu.Lock(); b.running--; b.mu.Unlock() }, nil
+		}
+		n := b.running
+		b.mu.Unlock()
+		if !told {
+			waiting(n)
+			told = true
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+// step runs f as one named step with its own StepStarted/StepFinished.
+func step(emit func(*builderv1.BuildResponse), id, name string, f func(log func(string)) error) error {
+	start := time.Now()
+	emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepStarted{StepStarted: &builderv1.StepStarted{StepId: id, Name: name}}})
+	err := f(func(text string) {
+		emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{StepId: id, Text: text, Stream: "stdout"}}})
+	})
+	fin := &builderv1.StepFinished{StepId: id, DurationMs: time.Since(start).Milliseconds()}
+	if err != nil {
+		fin.Error = err.Error()
+	}
+	emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepFinished{StepFinished: fin}})
+	return err
+}
+
+const minFreeBytes = 1 << 30
+
+func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit func(*builderv1.BuildResponse)) (*builderv1.BuildResult, error) {
+	c := b.Conf()
+	ctx, cancel := context.WithTimeout(ctx, c.buildTimeout(r.GetResources().GetTimeoutMs()))
+	defer cancel()
+	release, err := b.slot(ctx, func(n int) {
+		emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{Text: fmt.Sprintf("waiting for a build slot (%d running, maxParallel %d)", n, c.MaxParallel), Stream: "stdout"}}})
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	b.Env.Logger.Info("build started", "build", r.BuildId)
+	dir, err := b.scratch("builds")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	if free, err := freeBytes(dir); err == nil && free < minFreeBytes {
+		return nil, connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("only %s free under %s; builds need at least %s. Free space, prune build caches, or set workDir to a larger disk", size(int64(free)), dir, size(minFreeBytes))) //nolint:gosec // free fits
+	}
+	j := &Job{Req: r, Dir: dir}
+	// BuildKit first: while it can't start, a retried build never fetches the source again.
+	if err := step(emit, "buildkit", "connect to BuildKit", func(log func(string)) error {
+		t, err := b.Daemon.Ensure(ctx, c, b.Env.StateDir)
+		j.Tools = t
+		if err == nil {
+			log("BuildKit " + helperBuildKit.Version + " at " + t.Addr)
+		}
+		return err
+	}); err != nil {
+		return nil, wrap(ctx, connect.CodeUnavailable, err)
+	}
+	if err := step(emit, "source", "fetch source", func(log func(string)) error {
+		co, err := Fetch(ctx, c, r.Source, filepath.Join(dir, "src"), log)
+		j.Checkout = co
+		return err
+	}); err != nil {
+		return nil, wrap(ctx, connect.CodeFailedPrecondition, err)
+	}
+	var frontend []string
+	var plan *builderv1.Plan
+	if err := step(emit, "plan", "prepare build plan", func(log func(string)) error {
+		j.Log = log
+		var err error
+		frontend, plan, err = b.FE.Prepare(ctx, b, j)
+		return err
+	}); err != nil {
+		return nil, wrap(ctx, connect.CodeFailedPrecondition, err)
+	}
+	ref := r.ImageRef
+	if ref == "" {
+		ref = strings.TrimRight(c.Registry, "/") + "/kild/builds:" + r.BuildId
+	}
+	reg, repo, _, err := SplitRef(ref)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	solved, err := Run(ctx, j.Tools, Solve{Frontend: frontend, ImageRef: ref, Insecure: c.RegistryInsecure, Platforms: r.Platforms,
+		BuildArgs: r.BuildArgs, Secrets: r.Secrets, Cache: r.Cache, Dir: dir, StatusLines: c.StatusLines}, emit)
+	if err != nil {
+		return nil, wrap(ctx, connect.CodeAborted, err)
+	}
+	res := &builderv1.BuildResult{ImageRef: ref, Digest: solved.Digest, Plan: plan, StartCommand: plan.GetStartCommand(), Ports: plan.GetPorts(), Platforms: r.Platforms}
+	if img, err := Inspect(ctx, reg, repo, solved.Digest, c.RegistryInsecure); err != nil {
+		b.Env.Logger.Warn("could not inspect the pushed image", "build", r.BuildId, "err", err)
+	} else {
+		res.SizeBytes, res.User = img.Size, img.User
+		if len(img.Platforms) > 0 {
+			res.Platforms = img.Platforms
+		}
+		if res.StartCommand == "" {
+			res.StartCommand = img.StartCommand
+		}
+		if len(img.Ports) > 0 {
+			res.Ports = img.Ports
+		}
+	}
+	if len(res.Platforms) == 0 {
+		res.Platforms = b.Platforms()[:1]
+	}
+	b.Env.Logger.Info("build finished", "build", r.BuildId, "image", ref, "digest", solved.Digest)
+	return res, nil
+}
+
+// wrap gives an error a code unless it is a cancel or already has one.
+func wrap(ctx context.Context, code connect.Code, err error) error {
+	if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return connect.NewError(connect.CodeDeadlineExceeded, fmt.Errorf("the build ran out of time (buildTimeoutSeconds or the request's timeout): %w", err))
+		}
+		return ctx.Err()
+	}
+	var ce *connect.Error
+	if errors.As(err, &ce) {
+		return err
+	}
+	return connect.NewError(code, err)
+}
+
+// RandID is a short random hex id.
+func RandID() string {
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}

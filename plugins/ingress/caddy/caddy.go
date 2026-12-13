@@ -1,0 +1,665 @@
+// Package caddy is n/caddy, Kild's built-in router (docs/06-networking.md,
+// "Ingress"): Caddy embedded in the process. It routes HTTP(S) by host and
+// path to service endpoints, terminates TLS with automatic certificates
+// (Caddy's local CA for *.localhost and other internal names, ACME — Let's
+// Encrypt by default — for public ones), proxies TCP ports, checks that
+// custom domains point at the service, and streams access logs in the fixed
+// schema. It also plays n/regular, the exposure that binds the public ports
+// 80 and 443 and runs ACME, since only one process can own those ports.
+package caddy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"connectrpc.com/connect"
+	caddyv2 "github.com/caddyserver/caddy/v2"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
+	// The Caddy modules the generated config uses, and nothing else.
+	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp"
+	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/headers"
+	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/logging"
+	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/reverseproxy"
+	_ "github.com/caddyserver/caddy/v2/modules/caddypki"
+	"github.com/caddyserver/caddy/v2/modules/caddytls"
+	_ "github.com/caddyserver/caddy/v2/modules/filestorage"
+	_ "github.com/caddyserver/caddy/v2/modules/logging"
+
+	"github.com/lu2000luk/kild/core/certs"
+	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
+	sdk "github.com/lu2000luk/kild/sdk/go"
+)
+
+const ID = "n/caddy"
+
+func init() { sdk.Register(ID, New) }
+
+// Config is the instance config.
+type Config struct {
+	HTTPPort          int      `json:"httpPort"`
+	HTTPSPort         int      `json:"httpsPort"`
+	BindHost          string   `json:"bindHost"`
+	PublicIssuer      string   `json:"publicIssuer"`
+	ACMECA            string   `json:"acmeCA"`
+	ACMEEmail         string   `json:"acmeEmail"`
+	ACMETrustedRoots  string   `json:"acmeTrustedRoots"`
+	InternalSuffixes  []string `json:"internalSuffixes"`
+	InstallTrust      bool     `json:"installTrust"`
+	StorageDir        string   `json:"storageDir"`
+	DialTimeoutMillis int      `json:"dialTimeoutMillis"`
+	DNSCheckSeconds   int      `json:"dnsCheckSeconds"`
+	StatusMillis      int      `json:"statusIntervalMillis"`
+	Backlog           int      `json:"accessLogBacklog"`
+	BatchMillis       int      `json:"accessLogBatchMillis"`
+	LogLevel          string   `json:"logLevel"`
+}
+
+var instanceSchema = []byte(`{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "title": "Caddy router",
+  "properties": {
+    "httpPort": {"type": "integer", "default": 80, "minimum": 1, "maximum": 65535, "title": "HTTP port",
+      "description": "Plain HTTP: redirects to HTTPS and answers ACME HTTP-01 challenges. Ports below 1024 need root or CAP_NET_BIND_SERVICE.", "x-ui": {"group": "Ports", "order": 1}},
+    "httpsPort": {"type": "integer", "default": 443, "minimum": 1, "maximum": 65535, "title": "HTTPS port", "x-ui": {"group": "Ports", "order": 2}},
+    "bindHost": {"type": "string", "default": "", "title": "Listen address", "description": "Empty: every address of the host.", "x-ui": {"group": "Ports", "order": 3, "advanced": true}},
+    "publicIssuer": {"type": "string", "enum": ["acme", "internal"], "default": "acme", "title": "Certificates for public domains",
+      "description": "acme: from the ACME CA below (Let's Encrypt). internal: from Kild's local CA, for closed networks and tests.", "x-ui": {"group": "Certificates", "order": 10, "widget": "select"}},
+    "acmeCA": {"type": "string", "default": "https://acme-v02.api.letsencrypt.org/directory", "title": "ACME directory",
+      "description": "Use https://acme-staging-v02.api.letsencrypt.org/directory while testing, so mistakes do not count against Let's Encrypt's rate limits.", "x-ui": {"group": "Certificates", "order": 11, "widget": "url"}},
+    "acmeEmail": {"type": "string", "default": "", "title": "ACME account email", "description": "Let's Encrypt writes here before a certificate expires unrenewed.", "x-ui": {"group": "Certificates", "order": 12, "widget": "email"}},
+    "acmeTrustedRoots": {"type": "string", "default": "", "title": "ACME CA root (PEM file)", "description": "Only for a private ACME CA such as Pebble or step-ca.", "x-ui": {"group": "Certificates", "order": 13, "advanced": true}},
+    "internalSuffixes": {"type": "array", "items": {"type": "string"}, "default": [".localhost", ".internal", ".test", ".local", ".lan", ".home.arpa"],
+      "title": "Internal domain suffixes", "description": "Hosts ending in these get certificates from Kild's local CA, never from ACME.", "x-ui": {"group": "Certificates", "order": 14, "widget": "tags"}},
+    "installTrust": {"type": "boolean", "default": false, "title": "Trust the local CA on this host",
+      "description": "Install the local CA's root into this machine's trust store. Off: browsers warn until you trust <storage>/pki/authorities/local/root.crt yourself.", "x-ui": {"group": "Certificates", "order": 15, "advanced": true}},
+    "storageDir": {"type": "string", "default": "", "title": "Certificate storage",
+      "description": "Certificates and ACME accounts persist here, so restarts never hit rate limits. Empty: the component's state directory.", "x-ui": {"group": "Certificates", "order": 16, "advanced": true}},
+    "dialTimeoutMillis": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 120000, "title": "Upstream connect timeout", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
+    "dnsCheckSeconds": {"type": "integer", "default": 30, "minimum": 5, "maximum": 86400, "title": "Custom domain DNS check interval", "x-ui": {"group": "Proxy", "order": 21, "unit": "s"}},
+    "statusIntervalMillis": {"type": "integer", "default": 1000, "minimum": 100, "maximum": 60000, "title": "Status refresh", "description": "How often route status is recomputed for WatchStatus.", "x-ui": {"group": "Proxy", "order": 22, "unit": "ms", "advanced": true}},
+    "accessLogBacklog": {"type": "integer", "default": 500, "minimum": 0, "maximum": 100000, "title": "Access-log entries kept", "description": "Replayed to a new AccessLogs stream.", "x-ui": {"group": "Logs", "order": 30, "advanced": true}},
+    "accessLogBatchMillis": {"type": "integer", "default": 250, "minimum": 10, "maximum": 10000, "title": "Access-log batching", "x-ui": {"group": "Logs", "order": 31, "unit": "ms", "advanced": true}},
+    "logLevel": {"type": "string", "enum": ["DEBUG", "INFO", "WARN", "ERROR"], "default": "INFO", "title": "Caddy log level", "x-ui": {"group": "Logs", "order": 32, "widget": "select", "advanced": true}}
+  }
+}`)
+
+// New is the Factory.
+func New(env *sdk.Env) (*sdk.Plugin, error) {
+	r, err := newRouter(env)
+	if err != nil {
+		return nil, err
+	}
+	return r.plugin(), nil
+}
+
+func newRouter(env *sdk.Env) (*router, error) {
+	r := &router{env: env, snapshot: &ingressv1.RouteSnapshot{}, l4: newL4Set(), dns: map[string]certs.DNSStatus{},
+		followers: map[chan *ingressv1.AccessLogEntry]map[string]bool{}, stop: make(chan struct{}), resolver: net.DefaultResolver}
+	return r, r.load()
+}
+
+func (r *router) plugin() *sdk.Plugin {
+	return &sdk.Plugin{
+		Info: sdk.Info{
+			ID: ID, Kind: "ingress", Role: "router", Version: "0.1.0", DisplayName: "Caddy router", Icon: "globe",
+			Description:    "The built-in router: HTTPS with automatic certificates, TCP proxies, custom-domain checks and access logs. Also binds the public ports (n/regular).",
+			DocsURL:        "https://github.com/lu2000luk/kild/blob/master/docs/06-networking.md",
+			Contracts:      map[string][]string{"ingress": {"1.0"}},
+			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
+			Provides: []string{"tls.auto", "tls.internal", "websockets", "sticky", "l4.tcp", "access-logs", "exposure.regular"},
+		},
+		Configure: r.configure,
+		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
+			mux.Handle(ingressv1connect.NewIngressServiceHandler(r, opts...))
+		},
+		Health: r.health,
+		Close:  r.close,
+	}
+}
+
+type router struct {
+	ingressv1connect.UnimplementedIngressServiceHandler
+	env      *sdk.Env
+	cfg      sdk.Config[Config]
+	resolver certs.Resolver
+
+	mu       sync.Mutex
+	snapshot *ingressv1.RouteSnapshot
+	loadErr  error
+	loaded   bool
+	l4       *l4Set
+	dns      map[string]certs.DNSStatus // custom host → last check
+	looping  bool
+
+	// The log path never takes mu: Caddy logs from request goroutines, and a
+	// reload holding mu waits for those requests to finish.
+	endpoints atomic.Pointer[map[string]*ingressv1.Endpoint] // "route|address" → endpoint
+	logMu     sync.Mutex
+	backlog   []*ingressv1.AccessLogEntry
+	followers map[chan *ingressv1.AccessLogEntry]map[string]bool
+	stop      chan struct{}
+	stopOnce  sync.Once
+}
+
+func (r *router) storage() string {
+	if d := r.cfg.Get().StorageDir; d != "" {
+		return d
+	}
+	if r.env.StateDir != "" {
+		return filepath.Join(r.env.StateDir, "caddy")
+	}
+	return filepath.Join(os.TempDir(), "kild-caddy-"+r.env.InstanceID)
+}
+
+func (r *router) configure(_ context.Context, raw json.RawMessage) error {
+	if _, err := r.cfg.Set(raw); err != nil {
+		return err
+	}
+	if cur := active.Load(); cur != nil && cur != r {
+		if cur.env.InstanceID != r.env.InstanceID {
+			return errors.New("only one built-in Caddy router can run per Kild process, and another instance is running: disable it first, or run this one on another node")
+		}
+		cur.close() // the same instance restarted in-process after a crash: take over its ports
+	}
+	active.Store(r)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err := r.reload(); err != nil {
+		return err
+	}
+	if !r.looping {
+		r.looping = true
+		go r.dnsLoop()
+	}
+	r.env.Logger.Info("configured", "routes", len(r.snapshot.HttpRoutes), "l4", len(r.snapshot.L4Routes), "storage", r.storage())
+	return nil
+}
+
+// reload renders the snapshot and swaps Caddy's config. Callers hold r.mu.
+func (r *router) reload() error {
+	c := r.cfg.Get()
+	idx := map[string]*ingressv1.Endpoint{}
+	for _, rt := range r.snapshot.HttpRoutes {
+		for _, e := range rt.Endpoints {
+			idx[rt.Id+"|"+e.Address] = e
+		}
+	}
+	r.endpoints.Store(&idx)
+	cfg, err := c.caddyJSON(r.snapshot, r.storage())
+	if err == nil {
+		err = caddyv2.Load(cfg, true)
+	}
+	r.l4.apply(c.BindHost, r.snapshot.L4Routes, c.DialTimeoutMillis)
+	r.loadErr, r.loaded = explain(err, c), err == nil
+	return r.loadErr
+}
+
+// explain turns a Caddy load failure into what happened and how to fix it.
+func explain(err error, c *Config) error {
+	if err == nil {
+		return nil
+	}
+	s := err.Error()
+	switch {
+	case strings.Contains(s, "address already in use") || strings.Contains(s, "Only one usage of each socket address"):
+		return fmt.Errorf("the router cannot listen: another program already uses port %d or %d (nginx, Apache, another Caddy or a Docker container are typical). Find it with `ss -ltnp 'sport = :%d or sport = :%d'` and stop it, or change httpPort/httpsPort in the router's settings. Caddy said: %w",
+			c.HTTPPort, c.HTTPSPort, c.HTTPPort, c.HTTPSPort, err)
+	case strings.Contains(s, "permission denied"):
+		return fmt.Errorf("the router may not listen on ports %d and %d: ports below 1024 need root. Run Kild as root (the systemd unit does), or `setcap cap_net_bind_service=+ep $(command -v kild)`, or use ports above 1023. Caddy said: %w",
+			c.HTTPPort, c.HTTPSPort, err)
+	}
+	return fmt.Errorf("load the router config into Caddy: %w", err)
+}
+
+func (r *router) health(context.Context) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.loadErr
+}
+
+func (r *router) close() {
+	r.stopOnce.Do(func() { close(r.stop) })
+	r.l4.close()
+	if active.CompareAndSwap(r, nil) {
+		_ = caddyv2.Stop()
+	}
+}
+
+// ---- persistence ----
+
+func (r *router) statePath() string {
+	if r.env.StateDir == "" {
+		return ""
+	}
+	return filepath.Join(r.env.StateDir, "routes.json")
+}
+
+func (r *router) load() error {
+	path := r.statePath()
+	if path == "" {
+		return nil
+	}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := protojson.Unmarshal(data, r.snapshot); err != nil {
+		return fmt.Errorf("the saved route table %s is damaged (%w): delete it, and the core sends the routes again within a minute", path, err)
+	}
+	return nil
+}
+
+// save writes the route table atomically. Callers hold r.mu.
+func (r *router) save() error {
+	path := r.statePath()
+	if path == "" {
+		return nil
+	}
+	data, _ := protojson.Marshal(r.snapshot)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return fmt.Errorf("save the route table: %w (is the disk full or read-only?)", err)
+	}
+	return os.Rename(tmp, path)
+}
+
+// ---- validation ----
+
+var label = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func validHost(h string) bool {
+	h = strings.ToLower(h)
+	if h == "" || len(h) > 253 {
+		return false
+	}
+	for i, l := range strings.Split(h, ".") {
+		if l == "*" && i == 0 {
+			continue
+		}
+		if !label.MatchString(l) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
+	c := r.cfg.Get()
+	d := &componentv1.Diagnostics{}
+	bad := func(path, code, msg string) {
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: path, Code: code, Message: msg})
+	}
+	ids := map[string]bool{}
+	checkID := func(path, id string) {
+		switch {
+		case id == "":
+			bad(path, "required", "route id is required")
+		case ids[id]:
+			bad(path, "duplicate", "route id "+id+" is used twice")
+		}
+		ids[id] = true
+	}
+	for i, rt := range s.GetHttpRoutes() {
+		p := fmt.Sprintf("/httpRoutes/%d", i)
+		checkID(p+"/id", rt.Id)
+		if len(rt.Hosts) == 0 {
+			bad(p+"/hosts", "required", "a route needs at least one host")
+		}
+		for j, h := range rt.Hosts {
+			hp := fmt.Sprintf("%s/hosts/%d", p, j)
+			switch {
+			case strings.Contains(h, "*") && !strings.HasPrefix(h, "*.") || strings.Count(h, "*") > 1:
+				bad(hp, "wildcard", "a wildcard must be the whole leftmost label, like *.example.com")
+			case !validHost(h):
+				bad(hp, "hostname", fmt.Sprintf("%q is not a valid hostname", h))
+			case strings.HasPrefix(h, "*.") && !tlsOff(rt) && !c.internalHost(h):
+				bad(hp, "wildcard-tls", h+" needs a wildcard certificate, which takes ACME DNS-01 (not available yet): list the subdomains one by one, or serve it with TLS off")
+			}
+		}
+		switch rt.GetTls().GetMode() {
+		case ingressv1.TlsMode_TLS_MODE_UNSPECIFIED, ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_OFF:
+		default:
+			bad(p+"/tls/mode", "unsupported", fmt.Sprintf("n/caddy supports TLS auto and off; %s is not available yet", rt.GetTls().GetMode()))
+		}
+		if rt.PathPrefix != "" && !strings.HasPrefix(rt.PathPrefix, "/") {
+			bad(p+"/pathPrefix", "format", "a path prefix starts with /")
+		}
+	}
+	ports := map[uint32]bool{uint32(c.HTTPPort): true, uint32(c.HTTPSPort): true}
+	for i, rt := range s.GetL4Routes() {
+		p := fmt.Sprintf("/l4Routes/%d", i)
+		checkID(p+"/id", rt.Id)
+		switch {
+		case rt.Port == 0 || rt.Port > 65535:
+			bad(p+"/port", "range", "port must be 1–65535")
+		case ports[rt.Port]:
+			bad(p+"/port", "conflict", fmt.Sprintf("port %d is already used by the router or another TCP proxy: pick another", rt.Port))
+		}
+		ports[rt.Port] = true
+		if rt.Protocol != "tcp" {
+			bad(p+"/protocol", "unsupported", `n/caddy proxies "tcp" only (UDP and TLS passthrough are not available yet)`)
+		}
+	}
+	return d
+}
+
+// ---- status ----
+
+// certReady reports whether Caddy serves a certificate for host: in its
+// cache, not merely on disk, so a ready route really answers.
+func certReady(host string) bool {
+	app, err := caddyv2.ActiveContext().AppIfConfigured("tls")
+	if err != nil {
+		return false
+	}
+	t, ok := app.(*caddytls.TLS)
+	return ok && t.HasCertificateForSubject(host)
+}
+
+// certFile is where Caddy's file storage keeps a host's certificate.
+func certFile(storage, host string) []string {
+	name := strings.ReplaceAll(strings.ToLower(host), "*", "wildcard_")
+	m, _ := filepath.Glob(filepath.Join(storage, "certificates", "*", name, name+".crt"))
+	return m
+}
+
+func (r *router) publicURL(rt *ingressv1.HttpRoute, h string) string {
+	c := r.cfg.Get()
+	scheme, port, std := "https", c.HTTPSPort, 443
+	if tlsOff(rt) {
+		scheme, port, std = "http", c.HTTPPort, 80
+	}
+	u := scheme + "://" + h
+	if port != std {
+		u += ":" + strconv.Itoa(port)
+	}
+	if p := strings.TrimSuffix(rt.PathPrefix, "/"); p != "" {
+		u += p
+	}
+	return u
+}
+
+// statuses computes every route's status. Callers hold r.mu.
+func (r *router) statuses() []*ingressv1.RouteStatus {
+	var out []*ingressv1.RouteStatus
+	for _, rt := range r.snapshot.HttpRoutes {
+		st := &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, CertificateReady: !tlsOff(rt),
+			UpstreamHealthy: rt.RedirectTo != "" || len(liveEndpoints(rt.Endpoints)) > 0}
+		for _, h := range rt.Hosts {
+			hs := &ingressv1.HostStatus{Host: h, DnsReady: true}
+			if rt.DnsTarget != "" && !strings.EqualFold(h, rt.DnsTarget) {
+				d, checked := r.dns[strings.ToLower(h)]
+				hs.DnsReady = d.Ready
+				switch {
+				case !checked:
+					hs.Message = "checking DNS"
+				case !d.Ready:
+					hs.Message = "waiting for DNS: " + d.Message
+				}
+			}
+			if !tlsOff(rt) {
+				hs.CertificateReady = certReady(h)
+				if !hs.CertificateReady && hs.Message == "" {
+					hs.Message = "issuing the certificate"
+				}
+			}
+			st.CertificateReady = st.CertificateReady && hs.CertificateReady
+			if hs.Message != "" && st.Message == "" {
+				st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_PENDING, h+": "+hs.Message
+			}
+			st.Hosts = append(st.Hosts, hs)
+			st.PublicUrls = append(st.PublicUrls, r.publicURL(rt, h))
+		}
+		if !st.UpstreamHealthy && st.Message == "" {
+			st.Message = "no running deployment to send traffic to"
+		}
+		if r.loadErr != nil {
+			st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, r.loadErr.Error()
+		}
+		out = append(out, st)
+	}
+	c := r.cfg.Get()
+	for _, rt := range r.snapshot.L4Routes {
+		st := &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, UpstreamHealthy: len(liveEndpoints(rt.Endpoints)) > 0}
+		host := c.BindHost
+		if host == "" {
+			host = "0.0.0.0"
+		}
+		st.PublicUrls = []string{"tcp://" + net.JoinHostPort(host, strconv.Itoa(int(rt.Port)))}
+		if msg := r.l4.status(rt.Id); msg != "" {
+			st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, msg
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// endpoint finds the endpoint behind an upstream address of a route.
+func (r *router) endpoint(routeID, addr string) *ingressv1.Endpoint {
+	if m := r.endpoints.Load(); m != nil && addr != "" {
+		return (*m)[routeID+"|"+addr]
+	}
+	return nil
+}
+
+// ---- custom-domain DNS checks ----
+
+// customHosts lists hosts that must point at their route's dns_target. Callers hold r.mu.
+func (r *router) customHosts() map[string]string {
+	out := map[string]string{}
+	for _, rt := range r.snapshot.HttpRoutes {
+		for _, h := range rt.Hosts {
+			if rt.DnsTarget != "" && !strings.EqualFold(h, rt.DnsTarget) {
+				out[strings.ToLower(h)] = rt.DnsTarget
+			}
+		}
+	}
+	return out
+}
+
+func (r *router) checkDNS() {
+	r.mu.Lock()
+	hosts := r.customHosts()
+	r.mu.Unlock()
+	results := map[string]certs.DNSStatus{}
+	for h, target := range hosts {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		results[h] = certs.CheckDNS(ctx, r.resolver, h, target)
+		cancel()
+	}
+	r.mu.Lock()
+	r.dns = results
+	r.mu.Unlock()
+}
+
+func (r *router) dnsLoop() {
+	for {
+		r.checkDNS()
+		select {
+		case <-r.stop:
+			return
+		case <-time.After(time.Duration(max(5, r.cfg.Get().DNSCheckSeconds)) * time.Second):
+		}
+	}
+}
+
+// ---- service ----
+
+func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.GetCapabilitiesRequest]) (*connect.Response[ingressv1.GetCapabilitiesResponse], error) {
+	return connect.NewResponse(&ingressv1.GetCapabilitiesResponse{Capabilities: &ingressv1.Capabilities{
+		Role:          ingressv1.Role_ROLE_ROUTER,
+		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_OFF},
+		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, AccessLogs: true,
+	}}), nil
+}
+
+func (r *router) Validate(_ context.Context, req *connect.Request[ingressv1.ValidateRequest]) (*connect.Response[ingressv1.ValidateResponse], error) {
+	return connect.NewResponse(&ingressv1.ValidateResponse{Diagnostics: r.validate(req.Msg.Snapshot)}), nil
+}
+
+func (r *router) ApplyRoutes(_ context.Context, req *connect.Request[ingressv1.ApplyRoutesRequest]) (*connect.Response[ingressv1.ApplyRoutesResponse], error) {
+	s := req.Msg.Snapshot
+	if s == nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("snapshot is required"))
+	}
+	if d := r.validate(s); len(d.Errors) > 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(d.Errors[0].Path+": "+d.Errors[0].Message))
+	}
+	r.mu.Lock()
+	if s.Generation < r.snapshot.Generation { // stale: a newer table is already live
+		defer r.mu.Unlock()
+		return connect.NewResponse(&ingressv1.ApplyRoutesResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses()}), nil
+	}
+	old := r.snapshot
+	r.snapshot = proto.Clone(s).(*ingressv1.RouteSnapshot)
+	newHosts := len(r.customHosts()) > 0
+	if err := r.reload(); err != nil {
+		r.snapshot = old
+		_ = r.reload() // put the last good table back
+		r.mu.Unlock()
+		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	}
+	if err := r.save(); err != nil {
+		r.mu.Unlock()
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	resp := &ingressv1.ApplyRoutesResponse{AppliedGeneration: s.Generation, Statuses: r.statuses()}
+	r.mu.Unlock()
+	if newHosts {
+		go r.checkDNS() // answer new custom domains now, not at the next tick
+	}
+	r.env.Logger.Info("routes applied", "generation", s.Generation, "http", len(s.HttpRoutes), "l4", len(s.L4Routes))
+	return connect.NewResponse(resp), nil
+}
+
+func (r *router) GetStatus(context.Context, *connect.Request[ingressv1.GetStatusRequest]) (*connect.Response[ingressv1.GetStatusResponse], error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return connect.NewResponse(&ingressv1.GetStatusResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses()}), nil
+}
+
+func (r *router) WatchStatus(ctx context.Context, _ *connect.Request[ingressv1.WatchStatusRequest], stream *connect.ServerStream[ingressv1.WatchStatusResponse]) error {
+	var last *ingressv1.WatchStatusResponse
+	for {
+		r.mu.Lock()
+		cur := &ingressv1.WatchStatusResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses()}
+		r.mu.Unlock()
+		if last == nil || !proto.Equal(cur, last) {
+			if err := stream.Send(cur); err != nil {
+				return err
+			}
+			last = cur
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-r.stop:
+			return nil
+		case <-time.After(time.Duration(max(100, r.cfg.Get().StatusMillis)) * time.Millisecond):
+		}
+	}
+}
+
+// ---- access logs ----
+
+// record keeps e in the backlog and hands it to followers.
+func (r *router) record(e *ingressv1.AccessLogEntry) {
+	keep := r.cfg.Get().Backlog
+	r.logMu.Lock()
+	defer r.logMu.Unlock()
+	if keep > 0 {
+		r.backlog = append(r.backlog, e)
+		if over := len(r.backlog) - keep; over > 0 {
+			r.backlog = append(r.backlog[:0:0], r.backlog[over:]...)
+		}
+	}
+	for ch, ids := range r.followers {
+		if len(ids) > 0 && !ids[e.RouteId] {
+			continue
+		}
+		select {
+		case ch <- e:
+		default: // a follower that cannot keep up misses entries rather than slowing requests
+		}
+	}
+}
+
+func (r *router) AccessLogs(ctx context.Context, req *connect.Request[ingressv1.AccessLogsRequest], stream *connect.ServerStream[ingressv1.AccessLogsResponse]) error {
+	ids := map[string]bool{}
+	for _, id := range req.Msg.RouteIds {
+		ids[id] = true
+	}
+	ch := make(chan *ingressv1.AccessLogEntry, 1024)
+	r.logMu.Lock()
+	var first []*ingressv1.AccessLogEntry
+	for _, e := range r.backlog {
+		if len(ids) == 0 || ids[e.RouteId] {
+			first = append(first, e)
+		}
+	}
+	if req.Msg.Follow {
+		r.followers[ch] = ids
+	}
+	r.logMu.Unlock()
+	defer func() {
+		r.logMu.Lock()
+		delete(r.followers, ch)
+		r.logMu.Unlock()
+	}()
+	sort.SliceStable(first, func(i, j int) bool { return first[i].TimeMs < first[j].TimeMs })
+	if len(first) > 0 {
+		if err := stream.Send(&ingressv1.AccessLogsResponse{Entries: first}); err != nil {
+			return err
+		}
+	}
+	if !req.Msg.Follow {
+		return nil
+	}
+	batch := time.Duration(max(10, r.cfg.Get().BatchMillis)) * time.Millisecond
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-r.stop:
+			return nil
+		case e := <-ch:
+			entries := []*ingressv1.AccessLogEntry{e}
+			deadline := time.After(batch)
+		gather:
+			for {
+				select {
+				case e := <-ch:
+					entries = append(entries, e)
+				case <-deadline:
+					break gather
+				case <-ctx.Done():
+					return nil
+				}
+			}
+			if err := stream.Send(&ingressv1.AccessLogsResponse{Entries: entries}); err != nil {
+				return err
+			}
+		}
+	}
+}

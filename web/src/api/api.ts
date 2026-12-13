@@ -4,6 +4,7 @@
 import type { LogEntry } from "@/live/logs";
 import type { ResolvedSetting, SettingDef } from "@/settings/types";
 import type {
+  ActivityItem,
   Changeset,
   ComponentInstance,
   ComponentTransition,
@@ -44,6 +45,12 @@ export interface ResourcePatch {
   variables?: Record<string, string | null>;
   /** Replaces the attached volumes, in mount order ([] detaches all). */
   volumes?: { volume: ID; mountPath: string }[];
+  /** Volumes: a size group id to join, or "" to leave (keeps config.sizeBytes if given, else the group's max). */
+  volumeGroup?: ID;
+  /** Write-only variable edits: encrypted at rest, never returned (null removes one). */
+  sealedVariables?: Record<string, string | null>;
+  /** Replaces the environment's shared variables attached to this resource, by key. */
+  sharedVariables?: string[];
 }
 
 export interface LogQuery {
@@ -57,6 +64,19 @@ export interface LogQuery {
   deploymentId?: string;
   beforeSeq?: number;
   limit?: number;
+}
+
+/** What a deployment ran: its resource as of the deployment's revision, for the deployment diff. */
+export interface DeploymentSpec {
+  name: string;
+  kind: string;
+  hostname?: string;
+  source?: Resource["source"];
+  config?: Record<string, unknown>;
+  /** name → value; sealed ones carry no value. */
+  variables: Record<string, { value?: string; sealed: boolean }>;
+  /** Component kind → instance id the resource was bound to (the components used). */
+  bindings: Record<string, string>;
 }
 
 export interface ShareProvider {
@@ -78,6 +98,35 @@ export interface ShareResult {
   truncated?: boolean;
 }
 
+/** What a builder would do with a repository (POST /v1/build/detect), shown before the first build. */
+export interface BuildPlan {
+  builder?: string;
+  language?: string;
+  languageVersion?: string;
+  framework?: string;
+  dockerfilePath?: string;
+  install?: string;
+  build?: string;
+  start?: string;
+  ports: number[];
+  steps: { name: string; command?: string }[];
+  warnings: string[];
+}
+export interface BuildPlanResult {
+  /** False: no builder fits; `attempts` and `notes` say why. */
+  matched: boolean;
+  builder?: string;
+  plan?: BuildPlan;
+  notes: string[];
+  attempts: { builder: string; matched: boolean; error?: string }[];
+}
+
+export interface DnsCheck {
+  ready: boolean;
+  message?: string;
+  found?: string[];
+}
+
 export interface KildApi {
   // auth
   session(): Promise<Session | null>;
@@ -91,6 +140,8 @@ export interface KildApi {
    * Too many checks from one address: throws ApiError 429 (code rate_limited, `retryAfter` seconds).
    */
   checkSetupToken(token: string): Promise<boolean | null>;
+  /** Whether a custom domain points at `target` (the service's generated domain); message says which record to create. */
+  checkDomainDns(host: string, target: string): Promise<DnsCheck>;
   /** Everyone on the instance (admins only; others get 403). */
   users(): Promise<User[]>;
 
@@ -121,6 +172,12 @@ export interface KildApi {
   stageCreate(input: NewServiceInput): Promise<Changeset>;
   stageUpdate(environmentId: ID, resourceId: ID, patch: ResourcePatch): Promise<Changeset>;
   stageDelete(environmentId: ID, resourceId: ID): Promise<Changeset>;
+  /**
+   * Size groups (D48), staged like any change: no id creates one; `delete` with `confirm`
+   * removes one that still has volumes (each keeps the group's max as its own size).
+   * A volume joins or leaves with `ResourcePatch.volumeGroup`.
+   */
+  stageGroup(environmentId: ID, change: { id?: ID; name?: string; maxBytes?: number; delete?: boolean; confirm?: boolean }): Promise<Changeset>;
   discardChange(environmentId: ID, changeId: ID): Promise<Changeset | null>;
   discardAll(environmentId: ID): Promise<void>;
   /**
@@ -137,7 +194,15 @@ export interface KildApi {
   variables(resourceId: ID): Promise<Variable[]>;
   /** Everything a variable value in the environment can reference (autocomplete, previews, cycle checks). */
   variableCatalog(environmentId: ID): Promise<VariableCatalog>;
+  /** The resource as the deployment ran it (null: nothing kept for it, e.g. a demo deployment from before a reload). */
+  deploymentSpec(deploymentId: ID): Promise<DeploymentSpec | null>;
+  /** A project's activity, newest first; `before` (an item's seq) pages back. */
+  activity(projectId: ID, before?: number, limit?: number): Promise<ActivityItem[]>;
+  /** Clones the repository and asks the builders which fits; nothing is built or staged. */
+  detectBuildPlan(input: { projectId: ID; repo: string; branch?: string }): Promise<BuildPlanResult>;
   redeploy(resourceId: ID): Promise<Deployment>;
+  /** Deploys a source archive (.tar.gz, as `kild up`); the resource must be applied, and a g/upload component must run. */
+  uploadSource(resourceId: ID, archive: Blob, message?: string): Promise<Deployment>;
   restart(resourceId: ID): Promise<void>;
   rollback(deploymentId: ID): Promise<Deployment>;
   abort(deploymentId: ID): Promise<void>;

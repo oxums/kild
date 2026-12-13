@@ -99,6 +99,13 @@ type VolumeAttachment struct {
 	ReadOnly  bool   `json:"readOnly,omitempty"`
 }
 
+// VolumeGroup is a size group (D48): a shared quota for the volumes that join it.
+// Member volumes have no size of their own; together they use up to MaxBytes.
+type VolumeGroup struct {
+	Name     string `json:"name"`
+	MaxBytes int64  `json:"maxBytes"`
+}
+
 // Resource is one entry of an environment document, keyed by its stable id.
 // Canvas positions are not here: they live in the project layout.
 type Resource struct {
@@ -111,15 +118,17 @@ type Resource struct {
 	Variables       map[string]Variable `json:"variables,omitempty"`
 	SharedVariables []string            `json:"sharedVariables,omitempty"` // keys of attached shared variables
 	Volumes         []VolumeAttachment  `json:"volumes,omitempty"`
-	Spec            json.RawMessage     `json:"spec,omitempty"` // kind-specific (source, start command, limits…)
+	VolumeGroup     string              `json:"volumeGroup,omitempty"` // volumes: the size group it shares (D48); its own size is then ignored
+	Spec            json.RawMessage     `json:"spec,omitempty"`        // kind-specific (source, start command, limits…)
 }
 
 // Document is an environment's desired state.
 type Document struct {
-	SchemaVersion   int                  `json:"schemaVersion"`
-	Resources       map[string]*Resource `json:"resources"`
-	SharedVariables map[string]Variable  `json:"sharedVariables,omitempty"`
-	Bindings        map[string]string    `json:"bindings,omitempty"` // environment-level bindings
+	SchemaVersion   int                    `json:"schemaVersion"`
+	Resources       map[string]*Resource   `json:"resources"`
+	SharedVariables map[string]Variable    `json:"sharedVariables,omitempty"`
+	Bindings        map[string]string      `json:"bindings,omitempty"`     // environment-level bindings
+	VolumeGroups    map[string]VolumeGroup `json:"volumeGroups,omitempty"` // size groups by id (D48)
 }
 
 func NewDocument() *Document {
@@ -235,6 +244,32 @@ func (d *Document) Validate() error {
 			}
 			attachedTo[va.Volume] = id
 		}
+		if r.VolumeGroup != "" {
+			if r.Kind != KindVolume {
+				bad("only volumes can join a size group")
+			} else if _, ok := d.VolumeGroups[r.VolumeGroup]; !ok {
+				bad("size group %s does not exist (discard the change that adds this volume to it, or create the group)", r.VolumeGroup)
+			}
+		}
+	}
+	groupNames := map[string]string{}
+	for id, g := range d.VolumeGroups {
+		bad := func(format string, a ...any) {
+			errs = append(errs, fmt.Errorf("size group %s: "+format, append([]any{id}, a...)...))
+		}
+		if !strings.HasPrefix(id, PrefixVolumeGroup+"_") {
+			bad("id must start with %s_", PrefixVolumeGroup)
+		}
+		if strings.TrimSpace(g.Name) == "" {
+			bad("name is empty")
+		} else if other, dup := groupNames[strings.ToLower(g.Name)]; dup {
+			bad("name %q is also used by %s", g.Name, other)
+		} else {
+			groupNames[strings.ToLower(g.Name)] = id
+		}
+		if g.MaxBytes <= 0 {
+			bad("max size must be positive")
+		}
 	}
 	for aspect := range d.Bindings {
 		if !slices.Contains(BindingAspects, aspect) {
@@ -306,7 +341,7 @@ func applyOne(doc *Document, p Patch) error {
 		if err != nil {
 			return fmt.Errorf("patch: document fields: %w", err)
 		}
-		doc.SharedVariables, doc.Bindings = nd.SharedVariables, nd.Bindings
+		doc.SharedVariables, doc.Bindings, doc.VolumeGroups = nd.SharedVariables, nd.Bindings, nd.VolumeGroups
 		return nil
 	}
 	cur := doc.Resources[p.ResourceID]

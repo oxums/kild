@@ -1,10 +1,17 @@
 package conformance
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"io"
+	"net/http"
+	"sort"
 	"strings"
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
 	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
@@ -15,14 +22,62 @@ func sourceClient(t *T) sourcev1connect.SourceServiceClient {
 	return sourcev1connect.NewSourceServiceClient(c.HTTPClient, c.BaseURL)
 }
 
-// sourceRepo is the first repository the provider lists.
+// sourceRepo is the first repository the provider lists. A provider that
+// takes uploads and lists nothing yet first gets a small fixture upload.
 func sourceRepo(t *T) *sourcev1.Repository {
-	res, err := sourceClient(t).ListRepositories(t.Context(), connect.NewRequest(&sourcev1.ListRepositoriesRequest{Limit: 1}))
-	t.Must(err, "ListRepositories")
-	if len(res.Msg.Repositories) == 0 {
+	list := func() []*sourcev1.Repository {
+		res, err := sourceClient(t).ListRepositories(t.Context(), connect.NewRequest(&sourcev1.ListRepositoriesRequest{Limit: 1}))
+		t.Must(err, "ListRepositories")
+		return res.Msg.Repositories
+	}
+	repos := list()
+	if len(repos) == 0 && sourceCaps(t).GetUploads() {
+		sourceUpload(t, "conformance", map[string]string{"README.md": "conformance fixture\n"})
+		repos = list()
+	}
+	if len(repos) == 0 {
 		t.Fatalf("the provider lists no repositories")
 	}
-	return res.Msg.Repositories[0]
+	return repos[0]
+}
+
+func sourceCaps(t *T) *sourcev1.Capabilities {
+	res, err := sourceClient(t).GetCapabilities(t.Context(), connect.NewRequest(&sourcev1.GetCapabilitiesRequest{}))
+	t.Must(err, "GetCapabilities")
+	return res.Msg.Capabilities
+}
+
+// sourceUpload sends files as a .tar.gz to an upload provider's PUT /upload/{name}.
+func sourceUpload(t *T, name string, files map[string]string) *sourcev1.SourceEvent {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	names := make([]string, 0, len(files))
+	for n := range files {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		t.Must(tw.WriteHeader(&tar.Header{Name: n, Mode: 0o644, Size: int64(len(files[n])), Typeflag: tar.TypeReg}), "tar")
+		_, err := tw.Write([]byte(files[n]))
+		t.Must(err, "tar")
+	}
+	t.Must(tw.Close(), "tar")
+	t.Must(gz.Close(), "gzip")
+	c := t.Conn()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, strings.TrimRight(c.BaseURL, "/")+"/upload/"+name, &buf)
+	t.Must(err, "upload request")
+	req.Header.Set("Content-Type", "application/gzip")
+	res, err := c.HTTPClient.Do(req)
+	t.Must(err, "upload")
+	defer func() { _ = res.Body.Close() }()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode/100 != 2 {
+		t.Fatalf("upload answered %s: %s", res.Status, body)
+	}
+	ev := &sourcev1.SourceEvent{}
+	t.Must(protojson.Unmarshal(body, ev), "upload response")
+	return ev
 }
 
 func init() {
@@ -99,6 +154,54 @@ func init() {
 			t.Must(err, "ReportStatus")
 			if a.Msg.Id == "" || a.Msg.Id != b.Msg.Id {
 				t.Errorf("ids %q and %q: a second report must update the first", a.Msg.Id, b.Msg.Id)
+			}
+		}},
+		Scenario{Name: "poll", Description: "the first Poll only records heads; polling again with its cursor returns a cursor and no duplicate events", Run: func(t *T) {
+			if !sourceCaps(t).GetPolling() {
+				t.Skipf("no polling capability")
+			}
+			c := sourceClient(t)
+			repo := sourceRepo(t)
+			first, err := c.Poll(t.Context(), connect.NewRequest(&sourcev1.PollRequest{Repository: repo.FullName}))
+			t.Must(err, "Poll")
+			if len(first.Msg.Events) != 0 {
+				t.Errorf("the first poll returned %d events, want none (it only records heads)", len(first.Msg.Events))
+			}
+			if len(first.Msg.Cursor) == 0 {
+				t.Fatalf("Poll returned no cursor")
+			}
+			second, err := c.Poll(t.Context(), connect.NewRequest(&sourcev1.PollRequest{Repository: repo.FullName, Cursor: first.Msg.Cursor}))
+			t.Must(err, "Poll with cursor")
+			if len(second.Msg.Cursor) == 0 {
+				t.Errorf("the second poll returned no cursor")
+			}
+			for _, ev := range second.Msg.Events {
+				if ev.Type == sourcev1.EventType_EVENT_TYPE_PUSH && ev.Commit == "" {
+					t.Errorf("a polled push has no commit: %v", ev)
+				}
+			}
+			_, err = c.Poll(t.Context(), connect.NewRequest(&sourcev1.PollRequest{Repository: repo.FullName, Cursor: []byte("not a cursor")}))
+			if err == nil {
+				t.Logf("a garbage cursor was accepted (treated as empty)")
+			}
+		}},
+		Scenario{Name: "upload", Description: "an upload provider turns a .tar.gz into a push event and lists the upload", Run: func(t *T) {
+			if !sourceCaps(t).GetUploads() {
+				t.Skipf("no uploads capability")
+			}
+			name := "conf-up-" + randID()
+			ev := sourceUpload(t, name, map[string]string{"index.js": "console.log(1)\n", "package.json": "{}\n"})
+			if ev.Type != sourcev1.EventType_EVENT_TYPE_PUSH || ev.Commit == "" || !strings.Contains(ev.Repository, name) {
+				t.Fatalf("upload event %v, want a push with a commit for %s", ev, name)
+			}
+			again := sourceUpload(t, name, map[string]string{"index.js": "console.log(2)\n", "package.json": "{}\n"})
+			if again.Before != ev.Commit {
+				t.Errorf("the second upload's before is %q, want the first upload %q", again.Before, ev.Commit)
+			}
+			files, err := sourceClient(t).ListChangedFiles(t.Context(), connect.NewRequest(&sourcev1.ListChangedFilesRequest{Repository: ev.Repository, Base: ev.Commit, Head: again.Commit}))
+			t.Must(err, "ListChangedFiles")
+			if strings.Join(files.Msg.Paths, ",") != "index.js" {
+				t.Errorf("changed files %v, want [index.js]", files.Msg.Paths)
 			}
 		}},
 		Scenario{Name: "survive-restart", Description: "after a restart the provider serves again", Run: func(t *T) {

@@ -1,0 +1,9 @@
+// Command bc-local runs bc/local as a process-mode component.
+package main
+
+import (
+	"github.com/lu2000luk/kild/plugins/buildcache/local"
+	sdk "github.com/lu2000luk/kild/sdk/go"
+)
+
+func main() { sdk.Main(local.New) }

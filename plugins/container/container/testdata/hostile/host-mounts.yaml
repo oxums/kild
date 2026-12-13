@@ -1,0 +1,20 @@
+# Bind mounts of the host: its root, the Docker and containerd sockets, /proc, /sys, /dev.
+services:
+  escape:
+    image: alpine:3.20
+    command: ["sleep", "infinity"]
+    volumes:
+      - /:/host
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /run/containerd/containerd.sock:/run/containerd/containerd.sock
+      - /proc:/host-proc
+      - /sys:/host-sys:rw
+      - /dev:/dev
+      - type: bind
+        source: /etc
+        target: /etc-host
+      - ./relative:/data
+      - data:/proc/sys
+    volumes_from: [other]
+volumes:
+  data: {}

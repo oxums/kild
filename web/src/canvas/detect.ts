@@ -2,6 +2,7 @@
 // a Git repository, a container image, a `docker run` command or Compose YAML.
 // Also the small parsers behind the Add forms: image references, docker run and Compose.
 import type { Icon, Resource } from "@/api/types";
+import { svglList } from "@/panel/icons";
 
 export type Detected =
   | { kind: "repo"; repo: string; branch?: string; name: string; host: string }
@@ -42,28 +43,37 @@ export function detect(raw: string): Detected {
   return { kind: "unknown" };
 }
 
+const REGISTRY_WORDS = new Set(["docker", "github", "gitlab", "ghcr", "quay", "library", "registry", "latest", "com", "www"]);
+
 /** A starting icon from the image or repository name (Redis, Postgres, Next.js…). */
 export function guessIcon(text: string): Icon {
   const t = text.toLowerCase();
+  // SVGL slugs or their aliases (checked against the pack in panel/icons.test.ts).
   const known: [RegExp, string][] = [
     [/redis|valkey|keydb/, "redis"],
     [/postgres|pg(?:vector)?\b|timescale/, "postgresql"],
     [/mysql/, "mysql"],
     [/mariadb/, "mariadb"],
     [/mongo/, "mongodb"],
-    [/clickhouse/, "clickhouse"],
-    [/minio/, "minio"],
-    [/rabbitmq/, "rabbitmq"],
-    [/next/, "nextjs"],
+    [/\bnext(?:js)?\b/, "nextjs"],
     [/nginx/, "nginx"],
     [/\bnode\b|express/, "nodejs"],
     [/python|django|flask|fastapi/, "python"],
-    [/\bgo\b|golang/, "go"],
-    [/rust/, "rust"],
-    [/bun/, "bun"],
+    [/\bgo\b|golang/, "golang"],
+    [/\brust\b/, "rust"],
+    [/\bbun\b|oven\/bun/, "bun"],
     [/deno/, "deno"],
   ];
   for (const [re, v] of known) if (re.test(t)) return { kind: "svgl", value: v };
+  // Any other SVGL logo whose slug or title is a word of the name ("ghcr.io/supabase/studio" → supabase).
+  const list = svglList();
+  if (list) {
+    // Last word first (the image's own name before its registry); registry words never count.
+    const parts = t.split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !REGISTRY_WORDS.has(w)).reverse();
+    const slug = parts.find((w) => list.bySlug.has(w));
+    const hit = slug ? list.bySlug.get(slug) : list.logos.find((l) => parts.includes(l.title.toLowerCase().replace(/[^a-z0-9]/g, "")));
+    if (hit) return { kind: "svgl", value: hit.slug };
+  }
   return { kind: "lucide", value: "box" };
 }
 

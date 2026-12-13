@@ -95,11 +95,26 @@ message QueryMetricsResponse {
   repeated Series series = 1;
 }
 
+// Paging (keyset, not offset; see use-the-index-luke.com/no-offset):
+// - A cursor is opaque, issued by the store in next_cursor, and only valid with
+//   the same query, start_ms, end_ms and ascending. It marks a position in the
+//   sort order (record time, then the store's own tie order), not a count.
+// - The next page holds the records strictly after that position. Records
+//   ingested after the first page that sort after the position appear on later
+//   pages; records that sort before it (newer ones, when newest first) never
+//   shift a page: no record is returned twice and none is skipped, except
+//   records sharing the boundary's exact timestamp that were ingested between
+//   the two calls, which may be missed.
+// - Retention removing records does not invalidate a cursor: paging continues
+//   from the same position.
+// - A cursor the store cannot read answers INVALID_ARGUMENT.
+// - next_cursor is empty when the store knows there is nothing more; a full
+//   page may still be followed by an empty one.
 message SearchLogsRequest {
   string query = 1;
-  int64 start_ms = 2;
-  int64 end_ms = 3; // 0: now
-  uint32 limit = 4;
+  int64 start_ms = 2; // inclusive
+  int64 end_ms = 3; // exclusive; 0: now
+  uint32 limit = 4; // 0: the store's default page size
   string cursor = 5;
   bool ascending = 6; // default newest first
 }

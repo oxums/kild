@@ -65,14 +65,14 @@ describe("durations and sizes", () => {
     expect(formatDuration(250)).toBe("250ms");
   });
   it("parses and formats sizes", () => {
-    expect(parseBytes("512mb")).toBe(512e6);
-    expect(parseBytes("1.5 GB")).toBe(1.5e9);
+    expect(parseBytes("512mb")).toBe(512 * 2 ** 20);
+    expect(parseBytes("1.5 GB")).toBe(1.5 * 2 ** 30);
     expect(parseBytes("1GiB")).toBe(1024 ** 3);
     expect(parseBytes("12")).toBe(12);
     expect(parseBytes("12 bananas")).toBeNull();
-    expect(formatBytes(512e6)).toBe("512mb");
-    expect(formatBytes(1.5e9)).toBe("1.5gb");
-    expect(formatBytes(2 ** 30)).toBe("1gib");
+    expect(formatBytes(512 * 2 ** 20)).toBe("512mb");
+    expect(formatBytes(1.5 * 2 ** 30)).toBe("1.5gb");
+    expect(formatBytes(50 * 2 ** 30)).toBe("50gb");
     expect(parseBytes(formatBytes(2 ** 30))).toBe(2 ** 30);
   });
 });

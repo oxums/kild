@@ -125,6 +125,25 @@ func init() {
 				}
 			}
 		}},
+		Scenario{Name: "delete-force", Description: "DeleteNetwork with force detaches live attachments and removes the network", Run: func(t *T) {
+			c := networkClient(t)
+			s := netSpec("force")
+			netEnsure(t, s)
+			netAttach(t, s.Id, "wl-f1")
+			netAttach(t, s.Id, "wl-f2")
+			_, err := c.DeleteNetwork(t.Context(), connect.NewRequest(&networkv1.DeleteNetworkRequest{Id: s.Id, Force: true}))
+			t.Must(err, "DeleteNetwork (force)")
+			if n := len(netAttachments(t, s.Id)); n != 0 {
+				t.Errorf("%d attachments left after a forced delete", n)
+			}
+			res, err := c.ListNetworks(t.Context(), connect.NewRequest(&networkv1.ListNetworksRequest{}))
+			t.Must(err, "ListNetworks")
+			for _, x := range res.Msg.Networks {
+				if x.Spec.GetId() == s.Id {
+					t.Errorf("network still listed after a forced DeleteNetwork")
+				}
+			}
+		}},
 		Scenario{Name: "watch-traffic", Description: "WatchTraffic samples every wire once, with a < b", Run: func(t *T) {
 			c := networkClient(t)
 			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&networkv1.GetCapabilitiesRequest{}))
@@ -141,13 +160,17 @@ func init() {
 			stream, err := c.WatchTraffic(ctx, connect.NewRequest(&networkv1.WatchTrafficRequest{NetworkId: s.Id, IntervalMs: 50}))
 			t.Must(err, "WatchTraffic")
 			defer func() { _ = stream.Close() }()
-			samples := 0
+			samples, last := 0, uint64(0)
 			for samples < 2 && stream.Receive() {
 				samples++
 				w := stream.Msg().Wires
 				if len(w) != 1 || w[0].A != "wl-y" || w[0].B != "wl-z" {
 					t.Fatalf("want one wire wl-y→wl-z, got %v", w)
 				}
+				if w[0].AToBBytes < last {
+					t.Errorf("a→b byte total went down from %d to %d within one stream", last, w[0].AToBBytes)
+				}
+				last = w[0].AToBBytes
 			}
 			if samples < 2 {
 				t.Errorf("got %d samples, want a stream: %v", samples, stream.Err())

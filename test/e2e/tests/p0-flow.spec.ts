@@ -54,6 +54,20 @@ test("first run: the setup link creates the owner", async () => {
   await expect(page.getByRole("checkbox", { name: /I saved my recovery key/ })).toBeChecked();
   await expect(next).toBeEnabled();
   await next.click();
+
+  // The host steps (docs/12 "First run"). Each step's form is scoped by its heading: the
+  // previous one may still be animating out. On a dev host without root some chips are amber;
+  // every step stays passable.
+  const step = (title: string) => page.locator("form").filter({ has: page.getByRole("heading", { name: title }) });
+  await expect(step("Your host")).toBeVisible();
+  await expect(step("Your host").getByText(/\d+ cores?/)).toBeVisible({ timeout: 30_000 }); // the doctor answered
+  await step("Your host").getByRole("button", { name: "Continue" }).click();
+  await expect(step("Reachability").getByRole("radio", { name: /Public address/ })).toBeChecked();
+  await step("Reachability").getByRole("button", { name: "Continue" }).click();
+  await expect(step("Storage & database").getByRole("radio", { name: /SQLite/ })).toBeChecked();
+  await step("Storage & database").getByRole("button", { name: "Continue" }).click();
+  await step("Summary").getByRole("button", { name: "Continue" }).click(); // no domain: nothing to apply
+  await step("Your first project").getByRole("button", { name: /Open the dashboard/ }).click();
   await expect(page.getByText("Welcome, Ada")).toBeVisible();
 });
 

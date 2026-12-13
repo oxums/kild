@@ -503,6 +503,10 @@ type Plan struct {
 	Ports           []uint32               `protobuf:"varint,5,rep,packed,name=ports,proto3" json:"ports,omitempty"`
 	Steps           []*Step                `protobuf:"bytes,6,rep,name=steps,proto3" json:"steps,omitempty"`
 	Warnings        []string               `protobuf:"bytes,7,rep,name=warnings,proto3" json:"warnings,omitempty"`
+	Framework       string                 `protobuf:"bytes,8,opt,name=framework,proto3" json:"framework,omitempty"`                                 // "next", "vite", "django"… empty when none was detected
+	DockerfilePath  string                 `protobuf:"bytes,9,opt,name=dockerfile_path,json=dockerfilePath,proto3" json:"dockerfile_path,omitempty"` // non-empty: the image is built from this Dockerfile (relative to root_dir)
+	BuildCommand    string                 `protobuf:"bytes,10,opt,name=build_command,json=buildCommand,proto3" json:"build_command,omitempty"`
+	InstallCommand  string                 `protobuf:"bytes,11,opt,name=install_command,json=installCommand,proto3" json:"install_command,omitempty"`
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -586,10 +590,39 @@ func (x *Plan) GetWarnings() []string {
 	return nil
 }
 
+func (x *Plan) GetFramework() string {
+	if x != nil {
+		return x.Framework
+	}
+	return ""
+}
+
+func (x *Plan) GetDockerfilePath() string {
+	if x != nil {
+		return x.DockerfilePath
+	}
+	return ""
+}
+
+func (x *Plan) GetBuildCommand() string {
+	if x != nil {
+		return x.BuildCommand
+	}
+	return ""
+}
+
+func (x *Plan) GetInstallCommand() string {
+	if x != nil {
+		return x.InstallCommand
+	}
+	return ""
+}
+
 type SecretMount struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Ref           string                 `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`       // the id the build sees (RUN --mount=type=secret,id=…); env var name for Railpack
+	Ref           string                 `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`     // reference into the core's secret store
+	Value         string                 `protobuf:"bytes,3,opt,name=value,proto3" json:"value,omitempty"` // resolved by the core before the call; never logged, never in the image
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -634,6 +667,13 @@ func (x *SecretMount) GetId() string {
 func (x *SecretMount) GetRef() string {
 	if x != nil {
 		return x.Ref
+	}
+	return ""
+}
+
+func (x *SecretMount) GetValue() string {
+	if x != nil {
+		return x.Value
 	}
 	return ""
 }
@@ -1534,7 +1574,7 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\x04Step\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
-	"\acommand\x18\x03 \x01(\tR\acommand\"\xeb\x01\n" +
+	"\acommand\x18\x03 \x01(\tR\acommand\"\x80\x03\n" +
 	"\x04Plan\x12\x18\n" +
 	"\abuilder\x18\x01 \x01(\tR\abuilder\x12\x1a\n" +
 	"\blanguage\x18\x02 \x01(\tR\blanguage\x12)\n" +
@@ -1542,10 +1582,16 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\rstart_command\x18\x04 \x01(\tR\fstartCommand\x12\x14\n" +
 	"\x05ports\x18\x05 \x03(\rR\x05ports\x12+\n" +
 	"\x05steps\x18\x06 \x03(\v2\x15.kild.builder.v1.StepR\x05steps\x12\x1a\n" +
-	"\bwarnings\x18\a \x03(\tR\bwarnings\"/\n" +
+	"\bwarnings\x18\a \x03(\tR\bwarnings\x12\x1c\n" +
+	"\tframework\x18\b \x01(\tR\tframework\x12'\n" +
+	"\x0fdockerfile_path\x18\t \x01(\tR\x0edockerfilePath\x12#\n" +
+	"\rbuild_command\x18\n" +
+	" \x01(\tR\fbuildCommand\x12'\n" +
+	"\x0finstall_command\x18\v \x01(\tR\x0einstallCommand\"E\n" +
 	"\vSecretMount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
-	"\x03ref\x18\x02 \x01(\tR\x03ref\"q\n" +
+	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x14\n" +
+	"\x05value\x18\x03 \x01(\tR\x05value\"q\n" +
 	"\x0eBuildResources\x12\x1d\n" +
 	"\n" +
 	"cpu_millis\x18\x01 \x01(\rR\tcpuMillis\x12!\n" +

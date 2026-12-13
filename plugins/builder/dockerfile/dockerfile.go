@@ -1,0 +1,267 @@
+// Package dockerfile is b/dockerfile: builds a repository's Dockerfile with
+// BuildKit's dockerfile.v0 frontend. Detect reads the Dockerfile (base images,
+// exposed ports, start command, user) so the plan can be shown before the
+// first build.
+package dockerfile
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"connectrpc.com/connect"
+
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
+	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
+	sdk "github.com/lu2000luk/kild/sdk/go"
+)
+
+const ID = "b/dockerfile"
+
+func init() { sdk.Register(ID, New) }
+
+// Config is the instance config.
+type Config struct {
+	bk.Config
+	DockerfileNames []string `json:"dockerfileNames"`
+}
+
+var instanceSchema = bk.Schema("Dockerfile builder", `
+    "dockerfileNames": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": ["Dockerfile", "Containerfile", "dockerfile"], "minItems": 1,
+      "title": "Dockerfile names", "description": "File names Detect looks for in the root directory when the service names no Dockerfile path.",
+      "x-ui": {"group": "Source", "order": 34, "widget": "tags", "advanced": true}}`)
+
+// New is the Factory.
+func New(env *sdk.Env) (*sdk.Plugin, error) {
+	var cfg sdk.Config[Config]
+	fe := &frontend{cfg: &cfg}
+	b := bk.NewBuilder(ID, env, fe, func() *bk.Config { return &cfg.Get().Config })
+	return &sdk.Plugin{
+		Info: sdk.Info{
+			ID: ID, Kind: "builder", Version: "0.1.0", DisplayName: "Dockerfile", Icon: "svgl:docker",
+			Description:    "Builds the repository's Dockerfile with BuildKit and pushes the image to the registry.",
+			DocsURL:        "docs/07-build-and-source.md#builders-b",
+			Contracts:      map[string][]string{"builder": {"1.0"}},
+			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
+		},
+		Configure: func(_ context.Context, raw json.RawMessage) error {
+			raw, err := bk.WithDefaults(instanceSchema, raw)
+			if err != nil {
+				return err
+			}
+			if _, err := cfg.Set(raw); err != nil {
+				return err
+			}
+			b.Tune()
+			return nil
+		},
+		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
+			mux.Handle(builderv1connect.NewBuilderServiceHandler(b, opts...))
+		},
+		Close: b.Runs.Close,
+	}, nil
+}
+
+type frontend struct{ cfg *sdk.Config[Config] }
+
+func (f *frontend) Languages() []string { return []string{"dockerfile"} }
+
+// find locates the Dockerfile: the configured path, else the first known name.
+func (f *frontend) find(co *bk.Checkout, src *builderv1.Source) (string, string) {
+	if p := src.GetConfigPath(); p != "" {
+		return filepath.Join(co.Root, filepath.FromSlash(p)), p
+	}
+	for _, n := range f.cfg.Get().DockerfileNames {
+		if st, err := os.Stat(filepath.Join(co.Root, n)); err == nil && !st.IsDir() {
+			return filepath.Join(co.Root, n), n
+		}
+	}
+	return "", ""
+}
+
+func (f *frontend) Detect(_ context.Context, _ *bk.Builder, co *bk.Checkout, src *builderv1.Source) (*builderv1.DetectResponse, error) {
+	path, rel := f.find(co, src)
+	if path == "" {
+		return &builderv1.DetectResponse{Matched: false}, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		if src.GetConfigPath() != "" {
+			return &builderv1.DetectResponse{Matched: false, Plan: &builderv1.Plan{Warnings: []string{
+				fmt.Sprintf("no Dockerfile at %s (relative to the root directory): check the Dockerfile path setting", rel)}}}, nil
+		}
+		return nil, err
+	}
+	p := Parse(string(b))
+	p.DockerfilePath = rel
+	return &builderv1.DetectResponse{Matched: true, Plan: p}, nil
+}
+
+func (f *frontend) Prepare(_ context.Context, _ *bk.Builder, j *bk.Job) ([]string, *builderv1.Plan, error) {
+	path, rel := f.find(j.Checkout, j.Req.Source)
+	if path == "" {
+		return nil, nil, fmt.Errorf("no Dockerfile in the root directory (looked for %s). Add one, set the service's Dockerfile path, or use the Railpack builder", strings.Join(f.cfg.Get().DockerfileNames, ", "))
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the Dockerfile %s: %w. Check the service's Dockerfile path (relative to the root directory)", rel, err)
+	}
+	plan := j.Req.GetPlan()
+	if len(plan.GetSteps()) == 0 {
+		plan = Parse(string(b))
+	}
+	plan.Builder, plan.DockerfilePath = ID, rel
+	j.Log("Dockerfile " + rel)
+	return []string{"--frontend", "dockerfile.v0", "--local", "context=" + j.Checkout.Root,
+		"--local", "dockerfile=" + filepath.Dir(path), "--opt", "filename=" + filepath.Base(path)}, plan, nil
+}
+
+// Parse reads what a plan shows from a Dockerfile: one step per instruction,
+// the final stage's base image, exposed ports, start command and user.
+func Parse(text string) *builderv1.Plan {
+	p := &builderv1.Plan{Builder: ID, Language: "dockerfile"}
+	var base, user string
+	var ports []uint32
+	var cmd, entry string
+	n := 0
+	for _, ins := range instructions(text) {
+		kw, args, _ := strings.Cut(ins, " ")
+		kw, args = strings.ToUpper(kw), strings.TrimSpace(args)
+		n++
+		p.Steps = append(p.Steps, &builderv1.Step{Id: fmt.Sprintf("%d", n), Name: kw + " " + args, Command: map[string]string{"RUN": args}[kw]})
+		switch kw {
+		case "FROM":
+			fields := strings.Fields(args)
+			for len(fields) > 0 && strings.HasPrefix(fields[0], "--") {
+				fields = fields[1:]
+			}
+			if len(fields) > 0 {
+				base = fields[0]
+			}
+			ports, cmd, entry, user = nil, "", "", "" // a new stage starts clean
+		case "EXPOSE":
+			for _, f := range strings.Fields(args) {
+				num, _, _ := strings.Cut(f, "/")
+				if v, err := strconv.ParseUint(num, 10, 16); err == nil {
+					ports = append(ports, uint32(v))
+				}
+			}
+		case "CMD":
+			cmd = command(args)
+		case "ENTRYPOINT":
+			entry = command(args)
+		case "USER":
+			user = args
+		case "ARG", "ENV":
+			name, _, _ := strings.Cut(strings.TrimSpace(args), "=")
+			name, _, _ = strings.Cut(name, " ")
+			if secretish(name) {
+				p.Warnings = append(p.Warnings, fmt.Sprintf("%s %s looks like a secret: build arguments and ENV end up in the image; use RUN --mount=type=secret instead", kw, name))
+			}
+		}
+	}
+	p.Ports = ports
+	p.StartCommand = strings.TrimSpace(entry + " " + cmd)
+	if base != "" {
+		lang, ver := language(base)
+		if lang != "" {
+			p.Language, p.LanguageVersion = lang, ver
+		}
+		if !strings.Contains(base, "@") && (!strings.Contains(lastSegment(base), ":") || strings.HasSuffix(base, ":latest")) {
+			p.Warnings = append(p.Warnings, fmt.Sprintf("the base image %s is not pinned to a version: builds may change without a code change", base))
+		}
+	}
+	if len(ports) == 0 {
+		p.Warnings = append(p.Warnings, "the Dockerfile exposes no port: Kild uses the PORT variable or the service's port setting")
+	}
+	if user == "" || user == "root" || user == "0" {
+		p.Warnings = append(p.Warnings, "the image runs as root: add a USER instruction to run as an unprivileged user")
+	}
+	return p
+}
+
+// instructions joins continuation lines and drops comments and blank lines.
+func instructions(text string) []string {
+	var out []string
+	var cur strings.Builder
+	escape := `\`
+	for i, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		t := strings.TrimSpace(line)
+		if i < 5 && strings.HasPrefix(strings.ToLower(strings.ReplaceAll(t, " ", "")), "#escape=") {
+			if _, v, ok := strings.Cut(t, "="); ok && strings.TrimSpace(v) != "" {
+				escape = strings.TrimSpace(v)
+			}
+		}
+		if cur.Len() == 0 && (t == "" || strings.HasPrefix(t, "#")) {
+			continue
+		}
+		if cur.Len() > 0 && strings.HasPrefix(t, "#") {
+			continue // comments inside a continued instruction
+		}
+		if strings.HasSuffix(t, escape) {
+			cur.WriteString(strings.TrimSuffix(t, escape) + " ")
+			continue
+		}
+		cur.WriteString(t)
+		out = append(out, strings.Join(strings.Fields(cur.String()), " "))
+		cur.Reset()
+	}
+	if cur.Len() > 0 {
+		out = append(out, strings.TrimSpace(cur.String()))
+	}
+	return out
+}
+
+// command renders CMD/ENTRYPOINT in JSON or shell form as one line.
+func command(args string) string {
+	var list []string
+	if strings.HasPrefix(args, "[") && json.Unmarshal([]byte(args), &list) == nil {
+		return strings.Join(list, " ")
+	}
+	return args
+}
+
+func lastSegment(image string) string {
+	if i := strings.LastIndex(image, "/"); i >= 0 {
+		return image[i+1:]
+	}
+	return image
+}
+
+var langs = []struct{ prefix, lang string }{
+	{"node", "node"}, {"bun", "bun"}, {"deno", "deno"}, {"python", "python"}, {"golang", "go"}, {"rust", "rust"}, {"ruby", "ruby"},
+	{"php", "php"}, {"openjdk", "java"}, {"eclipse-temurin", "java"}, {"amazoncorretto", "java"}, {"maven", "java"}, {"gradle", "java"},
+	{"mcr.microsoft.com/dotnet", "dotnet"}, {"elixir", "elixir"}, {"nginx", "static"}, {"caddy", "static"}, {"httpd", "static"},
+}
+
+// language guesses the runtime from the final stage's base image.
+func language(image string) (string, string) {
+	name, tag, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(image, "docker.io/"), "library/"), ":")
+	tag, _, _ = strings.Cut(tag, "@")
+	for _, l := range langs {
+		if strings.HasPrefix(name, l.prefix) || lastSegment(name) == l.prefix {
+			ver, _, _ := strings.Cut(tag, "-")
+			if ver == "latest" || ver == "" || ver[0] < '0' || ver[0] > '9' {
+				ver = ""
+			}
+			return l.lang, ver
+		}
+	}
+	return "", ""
+}
+
+func secretish(name string) bool {
+	u := strings.ToUpper(name)
+	for _, s := range []string{"TOKEN", "SECRET", "PASSWORD", "PASSWD", "PRIVATE_KEY", "API_KEY", "APIKEY", "CREDENTIAL"} {
+		if strings.Contains(u, s) {
+			return true
+		}
+	}
+	return false
+}

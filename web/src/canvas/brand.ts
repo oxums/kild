@@ -11,6 +11,7 @@ import { useSyncExternalStore } from "react";
 import { actionItem } from "@/actions/registry";
 import type { ID, Icon } from "@/api/types";
 import { twemojiSrc } from "@/panel/emoji";
+import { subscribeSvgl, svglReady, svglSrc, svglText } from "@/panel/icons";
 import { getSetting, subscribeSetting } from "@/settings/store";
 import type { MenuEntry } from "@/ui/menu-types";
 import { brands } from "./NodeIcon";
@@ -263,8 +264,13 @@ function rawColor(icon: Icon | undefined, name: string): Entry | undefined {
     const v = (icon?.value ?? name).trim().toLowerCase();
     const b = brands[v];
     if (b) return parseColor(b.color) ?? null;
-    const svg = svgSources.get(v);
-    return svg ? svgColor(svg) : null;
+    const svg = svgSources.get(v) ?? svglText(v);
+    if (svg) return svgColor(svg);
+    if (icon && svglReady(v) === undefined) {
+      void svglSrc(v); // the logo's colour once its chunk arrives (subscribe() listens)
+      return undefined;
+    }
+    return null;
   }
   if (icon.kind !== "emoji" && icon.kind !== "upload") return null; // Lucide icons are monochrome
   load();
@@ -292,7 +298,7 @@ const CLAMP_KEYS = ["ui.canvas.brand.min_lightness", "ui.canvas.brand.max_lightn
 
 function subscribe(f: () => void) {
   listeners.add(f);
-  const offs = CLAMP_KEYS.map((k) => subscribeSetting(k, f));
+  const offs = [...CLAMP_KEYS.map((k) => subscribeSetting(k, f)), subscribeSvgl(f)];
   return () => {
     listeners.delete(f);
     offs.forEach((off) => off());

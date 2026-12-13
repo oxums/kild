@@ -201,6 +201,49 @@ func init() {
 				t.Errorf("List lost workload %s after the restart", w.Handle)
 			}
 		}},
+		Scenario{Name: "mount-rules", Description: "Validate enforces the volume rules (D46): absolute, unique mount paths, never /, at most max_mounts", Run: func(t *T) {
+			c := containerClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			check := func(what, wantPath string, mounts ...*containerv1.Mount) {
+				s := spec("mounts")
+				s.Mounts = mounts
+				res, err := c.Validate(t.Context(), connect.NewRequest(&containerv1.ValidateRequest{Spec: s}))
+				t.Must(err, "Validate")
+				for _, e := range res.Msg.Diagnostics.GetErrors() {
+					if strings.HasPrefix(e.Path, wantPath) {
+						return
+					}
+				}
+				t.Errorf("%s: no error at %s (errors %v)", what, wantPath, res.Msg.Diagnostics.GetErrors())
+			}
+			check("mount at /", "/mounts/0/path", &containerv1.Mount{VolumeId: "v1", Path: "/"})
+			check("relative mount path", "/mounts/0/path", &containerv1.Mount{VolumeId: "v1", Path: "data"})
+			check("duplicate mount path", "/mounts/1/path", &containerv1.Mount{VolumeId: "v1", Path: "/data"}, &containerv1.Mount{VolumeId: "v2", Path: "/data/"})
+			check("same volume twice", "/mounts/1/volumeId", &containerv1.Mount{VolumeId: "v1", Path: "/a"}, &containerv1.Mount{VolumeId: "v1", Path: "/b"})
+			if n := caps.Msg.Capabilities.GetMaxMounts(); n > 0 {
+				var many []*containerv1.Mount
+				for i := range n + 1 {
+					many = append(many, &containerv1.Mount{VolumeId: "v" + string(rune('a'+i%26)) + randID(), Path: "/m" + randID()})
+				}
+				check("more than max_mounts", "/mounts", many...)
+			}
+		}},
+		Scenario{Name: "stats-stream", Description: "Stats with an interval keeps sending samples until cancelled", Run: func(t *T) {
+			c := containerClient(t)
+			w := apply(t, spec("stats"))
+			waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
+			stream, err := c.Stats(t.Context(), connect.NewRequest(&containerv1.StatsRequest{Handles: []string{w.Handle}, IntervalMs: 200}))
+			t.Must(err, "Stats")
+			defer func() { _ = stream.Close() }()
+			n := 0
+			for n < 3 && stream.Receive() {
+				n++
+			}
+			if n < 3 {
+				t.Errorf("Stats stream ended after %d samples: %v", n, stream.Err())
+			}
+		}},
 		Scenario{Name: "exec", Description: "Exec runs a command and returns its output and exit code", Run: func(t *T) {
 			c := containerClient(t)
 			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))

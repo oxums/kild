@@ -16,9 +16,25 @@ export type ApplyInBody = {
     message?: string;
 };
 
+export type ApplyInBody1 = {
+    /**
+     * Components to create with their default configuration, e.g. ["c/container", "n/caddy"]. Each becomes the default of its kind unless the kind already has a default.
+     */
+    components: Array<string> | null;
+};
+
 export type ApplyOutBody = {
     deployments: Array<DeploymentView> | null;
     revision: number;
+};
+
+export type Attempt = {
+    /**
+     * Component id, e.g. b/dockerfile.
+     */
+    builder: string;
+    error?: string;
+    matched: boolean;
 };
 
 export type AuthorView = {
@@ -88,10 +104,14 @@ export type CatalogResource = {
 
 export type ChangeInBody = {
     /**
+     * For group: create, edit or delete a volume size group.
+     */
+    group?: VolumeGroupChange;
+    /**
      * For create.
      */
     input?: NewServiceInput;
-    op: 'create' | 'update' | 'delete';
+    op: 'create' | 'update' | 'delete' | 'shared' | 'group';
     /**
      * For update.
      */
@@ -100,6 +120,12 @@ export type ChangeInBody = {
      * For update and delete.
      */
     resourceId?: string;
+    /**
+     * For shared: the environment's shared variables to set (null removes one).
+     */
+    shared?: {
+        [key: string]: SharedVariableInput;
+    };
 };
 
 export type ChangesetView = {
@@ -118,6 +144,35 @@ export type ChangesetView = {
     updatedAt: string;
 };
 
+export type Check = {
+    /**
+     * The exact shell command that fixes it, nothing else; copy buttons copy only this.
+     */
+    command?: string;
+    /**
+     * What it means and why it matters.
+     */
+    detail?: string;
+    /**
+     * How to fix it, as prose; may name a setting. The runnable part is in command.
+     */
+    fix?: string;
+    group: 'host' | 'network' | 'components';
+    /**
+     * Stable id, e.g. host.memory.
+     */
+    id: string;
+    status: 'ok' | 'warn' | 'fail' | 'skip';
+    /**
+     * What was checked, e.g. Memory.
+     */
+    title: string;
+    /**
+     * What was found, short: 7.8 GB, 2 GB free, Ubuntu 24.04.
+     */
+    value?: string;
+};
+
 export type CheckInBody = {
     token: string;
 };
@@ -127,6 +182,19 @@ export type CheckOutBody = {
      * True when the token is the newest setup token and setup is not complete yet.
      */
     valid: boolean;
+};
+
+export type ComponentApplyResult = {
+    component: string;
+    /**
+     * What went wrong, with the fix.
+     */
+    error?: string;
+    /**
+     * The instance, created or existing.
+     */
+    id?: string;
+    status: 'created' | 'existing' | 'failed';
 };
 
 export type ComponentCatalogEntry = {
@@ -178,6 +246,38 @@ export type ComponentLogLine = {
     msg: string;
     stream: string;
     time: string;
+};
+
+export type ComponentProposal = {
+    /**
+     * False when this host can't run it; reason says why and what to do instead.
+     */
+    available: boolean;
+    /**
+     * The recommended component, e.g. c/container.
+     */
+    component: string;
+    /**
+     * The id of the kind's current default instance; creating is skipped when set.
+     */
+    existing?: string;
+    /**
+     * Contract kind: c, b, bc, net, n, o, g, v.
+     */
+    kind: string;
+    /**
+     * What the kind does, e.g. Containers.
+     */
+    kindTitle: string;
+    /**
+     * Name the instance gets when created.
+     */
+    name: string;
+    reason?: string;
+    /**
+     * One line: why this one.
+     */
+    why: string;
 };
 
 export type ComponentTransition = {
@@ -259,6 +359,21 @@ export type CreateInBody = {
     name?: string;
 };
 
+export type DnsStatus = {
+    /**
+     * What the domain resolves to now.
+     */
+    found?: Array<string> | null;
+    /**
+     * What is wrong and the record to create.
+     */
+    message?: string;
+    /**
+     * The domain points at the target.
+     */
+    ready: boolean;
+};
+
 export type Def = {
     advanced?: boolean;
     client: boolean;
@@ -328,6 +443,46 @@ export type DetailBody = {
     transitions: Array<ComponentTransition> | null;
 };
 
+export type DetectInBody = {
+    /**
+     * Empty: the default branch.
+     */
+    branch?: string;
+    /**
+     * The service's builder setting. Default auto: a Dockerfile if there is one, else Railpack.
+     */
+    builder?: 'auto' | 'dockerfile' | 'buildpacks' | 'railpack' | 'static';
+    commit?: string;
+    dockerfilePath?: string;
+    /**
+     * The project the service is in (you need edit rights on it).
+     */
+    projectId: string;
+    /**
+     * github.com/owner/name, a clone URL, or an upload name.
+     */
+    repo: string;
+    rootDirectory?: string;
+};
+
+export type DetectResult = {
+    attempts: Array<Attempt> | null;
+    /**
+     * Component id of the builder that fits.
+     */
+    builder?: string;
+    /**
+     * Its component instance.
+     */
+    instance?: string;
+    /**
+     * False: no builder fits; see attempts and notes.
+     */
+    matched: boolean;
+    notes?: Array<string> | null;
+    plan?: Plan;
+};
+
 export type Document = {
     bindings?: {
         [key: string]: string;
@@ -338,6 +493,9 @@ export type Document = {
     schemaVersion: number;
     sharedVariables?: {
         [key: string]: Variable;
+    };
+    volumeGroups?: {
+        [key: string]: VolumeGroup;
     };
 };
 
@@ -380,6 +538,10 @@ export type EnvironmentView = {
      * Head seq of the event log when the snapshot was taken: subscribe to env.<id> from here.
      */
     seq: number;
+    /**
+     * Volume size groups (D48) with what their volumes use together.
+     */
+    volumeGroups: Array<VolumeGroupView> | null;
     wires: Array<WireRef> | null;
 };
 
@@ -434,6 +596,36 @@ export type HealthResponse = {
     version: string;
 };
 
+export type Host = {
+    arch: string;
+    cgroupV2: boolean;
+    /**
+     * docker, podman, lxc or wsl when Kild runs inside one.
+     */
+    container?: string;
+    cpuModel?: string;
+    cpus: number;
+    dataDir?: string;
+    diskFree?: number;
+    diskTotal?: number;
+    distro?: string;
+    /**
+     * An existing Docker install (Kild does not need it).
+     */
+    docker: boolean;
+    /**
+     * Firewall tools found: ufw, firewalld, nft, iptables.
+     */
+    firewall?: Array<string> | null;
+    kernel?: string;
+    kvm: boolean;
+    memAvailable?: number;
+    memTotal?: number;
+    os: string;
+    publicIp?: string;
+    systemd: boolean;
+};
+
 export type HubStats = {
     connections: number;
     producers: Array<string> | null;
@@ -448,6 +640,34 @@ export type Icon = {
     color?: string;
     kind?: string;
     value?: string;
+};
+
+export type Item = {
+    /**
+     * Who caused it: a user id, or "system".
+     */
+    actorId?: string;
+    deploymentId?: string;
+    environmentId?: string;
+    /**
+     * What happened: changes.applied, deploy.started, deploy.succeeded, deploy.failed, deploy.crashed, deploy.cancelled, deploy.restarted, deploy.removed, cron.ran.
+     */
+    kind: string;
+    /**
+     * The commit or changeset message, or the failure reason.
+     */
+    message?: string;
+    resourceId?: string;
+    revision?: number;
+    /**
+     * Pass as before to get older entries.
+     */
+    seq: number;
+    /**
+     * One readable sentence, e.g. "Deployed web-app (revision 4)".
+     */
+    text: string;
+    time: string;
 };
 
 export type ListDeploymentView = {
@@ -477,6 +697,7 @@ export type ListWorkspace = {
 
 export type LogLine = {
     deployment_id?: string;
+    level?: string;
     seq?: number;
     stream?: string;
     text?: string;
@@ -513,6 +734,22 @@ export type LoginInBody = {
     password: string;
 };
 
+export type ManifestOutBody = {
+    /**
+     * The GitHub App manifest (JSON).
+     */
+    manifest: string;
+    /**
+     * POST a form with one field, manifest, to this URL (GitHub then asks the user to confirm).
+     */
+    postUrl: string;
+    state: string;
+    /**
+     * False: build.public_url is not set or is a local address, so GitHub cannot deliver webhooks and Kild polls instead.
+     */
+    webhooksReachable: boolean;
+};
+
 export type NewServiceInput = {
     /**
      * Default: the kind's schema defaults.
@@ -540,6 +777,20 @@ export type PasswordInBody = {
      * Your current password, to confirm it is you.
      */
     password: string;
+};
+
+export type Plan = {
+    build_command?: string;
+    builder?: string;
+    dockerfile_path?: string;
+    framework?: string;
+    install_command?: string;
+    language?: string;
+    language_version?: string;
+    ports?: Array<number> | null;
+    start_command?: string;
+    steps?: Array<Step> | null;
+    warnings?: Array<string> | null;
 };
 
 export type PosInBody = {
@@ -677,6 +928,12 @@ export type RenameInBody = {
     name: string;
 };
 
+export type Report = {
+    at: string;
+    checks: Array<Check> | null;
+    host: Host;
+};
+
 export type Resolved = {
     isSet?: boolean;
     key: string;
@@ -684,6 +941,34 @@ export type Resolved = {
     ref?: Ref;
     source: string;
     value?: unknown;
+};
+
+export type ResolvedVariable = {
+    /**
+     * Available at build time.
+     */
+    build: boolean;
+    name: string;
+    /**
+     * Available at run time.
+     */
+    run: boolean;
+    /**
+     * Sealed, or built from a sealed value: masked.
+     */
+    secret?: boolean;
+    /**
+     * Absent when secret.
+     */
+    value?: string;
+};
+
+export type ResolvedVariables = {
+    variables: Array<ResolvedVariable> | null;
+    /**
+     * References that match nothing, and similar problems a deploy would log.
+     */
+    warnings: Array<string> | null;
 };
 
 export type Resource = {
@@ -700,6 +985,7 @@ export type Resource = {
     variables?: {
         [key: string]: Variable;
     };
+    volumeGroup?: string;
     volumes?: Array<VolumeAttachment> | null;
 };
 
@@ -724,13 +1010,27 @@ export type ResourcePatch = {
     hostname?: string;
     icon?: Icon;
     name?: string;
+    /**
+     * Write-only variable edits: the value is encrypted at rest and never returned by any API (null removes it).
+     */
+    sealedVariables?: {
+        [key: string]: string | null;
+    };
+    /**
+     * Replaces the environment's shared variables attached to this resource, by key.
+     */
+    sharedVariables?: Array<string>;
     source?: SourceView;
     /**
-     * Variable edits: null removes the variable.
+     * Variable edits: null removes the variable. ${{ secret(n) }} and ${{ randomInt(a, b) }} are generated now and stored. Names starting with KILD_ are reserved.
      */
     variables?: {
         [key: string]: string | null;
     };
+    /**
+     * Volumes: a size group id to join (its own size goes away), or "" to leave (it keeps config.sizeBytes if given, else the group's max).
+     */
+    volumeGroup?: string;
     /**
      * Replaces the attached volumes, in mount order ([] detaches all). At most limits.service.volumes; mount paths unique per service.
      */
@@ -765,7 +1065,7 @@ export type ResourceView = {
      */
     references: Array<string> | null;
     /**
-     * Volumes: size.
+     * Volumes: size, or the size group's max (shared).
      */
     sizeBytes?: number;
     source?: SourceView;
@@ -775,6 +1075,10 @@ export type ResourceView = {
      * Volumes: space used.
      */
     usedBytes?: number;
+    /**
+     * Volumes: the size group it shares (environment view volumeGroups).
+     */
+    volumeGroup?: string;
     /**
      * Attached volumes, in mount order.
      */
@@ -932,6 +1236,21 @@ export type ShareProviderView = {
     reason?: string;
 };
 
+export type SharedVariableInput = {
+    /**
+     * When it is available (default both).
+     */
+    scope?: 'build' | 'run' | 'both';
+    /**
+     * Write-only: encrypted at rest and never returned.
+     */
+    sealed?: boolean;
+    /**
+     * The value; may reference other variables with ${{ … }}.
+     */
+    value: string;
+};
+
 export type SourceView = {
     branch?: string;
     image?: string;
@@ -960,6 +1279,37 @@ export type StatusView = {
     restarting: boolean;
     since: string;
     state: string;
+};
+
+export type Step = {
+    command?: string;
+    id?: string;
+    name?: string;
+};
+
+export type SuggestInBody = {
+    /**
+     * Repository files, path → content: .env.example, .env.sample, .env.*, docker-compose.yml. A bare .env is ignored (it holds real secrets).
+     */
+    files: {
+        [key: string]: string;
+    };
+};
+
+export type Suggestion = {
+    name: string;
+    /**
+     * The name looks secret: import it as a sealed variable.
+     */
+    sealed?: boolean;
+    /**
+     * The file it was found in.
+     */
+    source: string;
+    /**
+     * The example value; empty when the file only names it.
+     */
+    value?: string;
 };
 
 export type TestOutBody = {
@@ -1071,6 +1421,57 @@ export type VolumeAttachment = {
     volume: string;
 };
 
+export type VolumeGroup = {
+    maxBytes: number;
+    name: string;
+};
+
+export type VolumeGroupChange = {
+    /**
+     * Delete a group that still has volumes: each leaves it and gets the group's max as its own size.
+     */
+    confirm?: boolean;
+    delete?: boolean;
+    /**
+     * The group to edit or delete; empty creates one.
+     */
+    id?: string;
+    /**
+     * What the member volumes may use together; never below what they use now.
+     */
+    maxBytes?: number;
+    /**
+     * Unique in the environment.
+     */
+    name?: string;
+};
+
+export type VolumeGroupView = {
+    /**
+     * The host blocks writes past maxBytes (filesystem project quotas). False: usage is reported, writes are not blocked.
+     */
+    enforced: boolean;
+    /**
+     * Why the max is not enforced, and how to turn enforcement on.
+     */
+    enforcementDetail?: string;
+    id: string;
+    maxBytes: number;
+    /**
+     * True: usedBytes and enforced come from the volume driver. False: nothing is deployed yet or the driver did not answer, and usedBytes is an estimate.
+     */
+    measured: boolean;
+    /**
+     * Member volume ids, sorted.
+     */
+    members: Array<string> | null;
+    name: string;
+    /**
+     * What the member volumes use together.
+     */
+    usedBytes: number;
+};
+
 export type VolumeMount = {
     /**
      * Absolute path inside the service; unique per service.
@@ -1086,8 +1487,15 @@ export type VolumeView = {
     id: string;
     mountPath: string;
     name: string;
+    /**
+     * Its own size, or its size group's max (shared with the group's other volumes).
+     */
     sizeBytes: number;
     usedBytes: number;
+    /**
+     * The size group it shares, if any.
+     */
+    volumeGroup?: string;
 };
 
 export type WireRef = {
@@ -1131,6 +1539,74 @@ export type WsInBody = {
     name: string;
     slug?: string;
 };
+
+export type RunDoctorData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Check groups (repeat or comma-separate): host, network, components. Default: all three. network makes outbound requests (public address lookup, DNS) and takes up to doctor.network.timeout per check.
+         */
+        group?: Array<string> | null;
+        /**
+         * With network: also check that this domain and *.domain resolve to this host's public address.
+         */
+        domain?: string;
+    };
+    url: '/v1/admin/doctor';
+};
+
+export type RunDoctorErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RunDoctorError = RunDoctorErrors[keyof RunDoctorErrors];
+
+export type RunDoctorResponses = {
+    /**
+     * OK
+     */
+    200: Report;
+};
+
+export type RunDoctorResponse = RunDoctorResponses[keyof RunDoctorResponses];
+
+export type DoctorBundleData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Check groups (repeat or comma-separate): host, network, components. Default: all three. network makes outbound requests (public address lookup, DNS) and takes up to doctor.network.timeout per check.
+         */
+        group?: Array<string> | null;
+        /**
+         * With network: also check that this domain and *.domain resolve to this host's public address.
+         */
+        domain?: string;
+    };
+    url: '/v1/admin/doctor/bundle';
+};
+
+export type DoctorBundleErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DoctorBundleError = DoctorBundleErrors[keyof DoctorBundleErrors];
+
+export type DoctorBundleResponses = {
+    /**
+     * OK
+     */
+    200: string;
+};
+
+export type DoctorBundleResponse = DoctorBundleResponses[keyof DoctorBundleResponses];
 
 export type LiveStatsData = {
     body?: never;
@@ -1206,6 +1682,31 @@ export type RotateMasterKeyResponses = {
 };
 
 export type RotateMasterKeyResponse = RotateMasterKeyResponses[keyof RotateMasterKeyResponses];
+
+export type DetectBuildPlanData = {
+    body: DetectInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/build/detect';
+};
+
+export type DetectBuildPlanErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DetectBuildPlanError = DetectBuildPlanErrors[keyof DetectBuildPlanErrors];
+
+export type DetectBuildPlanResponses = {
+    /**
+     * OK
+     */
+    200: DetectResult;
+};
+
+export type DetectBuildPlanResponse = DetectBuildPlanResponses[keyof DetectBuildPlanResponses];
 
 export type ListComponentsData = {
     body?: never;
@@ -1789,6 +2290,40 @@ export type RollbackDeploymentResponses = {
 };
 
 export type RollbackDeploymentResponse = RollbackDeploymentResponses[keyof RollbackDeploymentResponses];
+
+export type CheckDomainDnsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The custom domain, e.g. api.example.com.
+         */
+        host: string;
+        /**
+         * What it must point at: the service's generated domain.
+         */
+        target: string;
+    };
+    url: '/v1/domains/check';
+};
+
+export type CheckDomainDnsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CheckDomainDnsError = CheckDomainDnsErrors[keyof CheckDomainDnsErrors];
+
+export type CheckDomainDnsResponses = {
+    /**
+     * OK
+     */
+    200: DnsStatus;
+};
+
+export type CheckDomainDnsResponse = CheckDomainDnsResponses[keyof CheckDomainDnsResponses];
 
 export type DeleteEnvironmentData = {
     body?: never;
@@ -2704,6 +3239,46 @@ export type UpdateProjectResponses = {
 
 export type UpdateProjectResponse = UpdateProjectResponses[keyof UpdateProjectResponses];
 
+export type ListProjectActivityData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Only this environment's entries.
+         */
+        environmentId?: string;
+        /**
+         * Only entries older than this seq (the last seq of the previous page).
+         */
+        before?: number;
+        limit?: number;
+    };
+    url: '/v1/projects/{id}/activity';
+};
+
+export type ListProjectActivityErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListProjectActivityError = ListProjectActivityErrors[keyof ListProjectActivityErrors];
+
+export type ListProjectActivityResponses = {
+    /**
+     * OK
+     */
+    200: Array<Item> | null;
+};
+
+export type ListProjectActivityResponse = ListProjectActivityResponses[keyof ListProjectActivityResponses];
+
 export type ListEnvironmentsData = {
     body?: never;
     path: {
@@ -2835,7 +3410,7 @@ export type ResourceLogsData = {
          */
         deploymentId?: string;
         /**
-         * Only these streams (repeat or comma-separate): stdout, stderr, build, system.
+         * Only these streams (repeat or comma-separate): stdout, stderr, build, system, http (router access logs).
          */
         streams?: Array<string> | null;
     };
@@ -3051,6 +3626,36 @@ export type RestartResourceResponses = {
     202: unknown;
 };
 
+export type UploadSourceData = {
+    body?: never;
+    headers?: {
+        'X-Kild-Message'?: string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/upload';
+};
+
+export type UploadSourceErrors = {
+    /**
+     * Too large
+     */
+    413: unknown;
+    /**
+     * No g/upload component runs
+     */
+    503: unknown;
+};
+
+export type UploadSourceResponses = {
+    /**
+     * The deployment (as GET /v1/deployments/{id})
+     */
+    201: unknown;
+};
+
 export type ResourceVariablesData = {
     body?: never;
     path: {
@@ -3080,6 +3685,63 @@ export type ResourceVariablesResponses = {
 };
 
 export type ResourceVariablesResponse = ResourceVariablesResponses[keyof ResourceVariablesResponses];
+
+export type ResolveResourceVariablesData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/variables/resolved';
+};
+
+export type ResolveResourceVariablesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ResolveResourceVariablesError = ResolveResourceVariablesErrors[keyof ResolveResourceVariablesErrors];
+
+export type ResolveResourceVariablesResponses = {
+    /**
+     * OK
+     */
+    200: ResolvedVariables;
+};
+
+export type ResolveResourceVariablesResponse = ResolveResourceVariablesResponses[keyof ResolveResourceVariablesResponses];
+
+export type SuggestResourceVariablesData = {
+    body: SuggestInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/variables/suggest';
+};
+
+export type SuggestResourceVariablesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SuggestResourceVariablesError = SuggestResourceVariablesErrors[keyof SuggestResourceVariablesErrors];
+
+export type SuggestResourceVariablesResponses = {
+    /**
+     * OK
+     */
+    200: Array<Suggestion> | null;
+};
+
+export type SuggestResourceVariablesResponse = SuggestResourceVariablesResponses[keyof SuggestResourceVariablesResponses];
 
 export type SignOutData = {
     body?: never;
@@ -3231,6 +3893,56 @@ export type CheckSetupTokenResponses = {
 
 export type CheckSetupTokenResponse = CheckSetupTokenResponses[keyof CheckSetupTokenResponses];
 
+export type SetupComponentProposalsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/setup/components';
+};
+
+export type SetupComponentProposalsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetupComponentProposalsError = SetupComponentProposalsErrors[keyof SetupComponentProposalsErrors];
+
+export type SetupComponentProposalsResponses = {
+    /**
+     * OK
+     */
+    200: Array<ComponentProposal> | null;
+};
+
+export type SetupComponentProposalsResponse = SetupComponentProposalsResponses[keyof SetupComponentProposalsResponses];
+
+export type SetupApplyComponentsData = {
+    body: ApplyInBody1;
+    path?: never;
+    query?: never;
+    url: '/v1/setup/components';
+};
+
+export type SetupApplyComponentsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetupApplyComponentsError = SetupApplyComponentsErrors[keyof SetupApplyComponentsErrors];
+
+export type SetupApplyComponentsResponses = {
+    /**
+     * OK
+     */
+    200: Array<ComponentApplyResult> | null;
+};
+
+export type SetupApplyComponentsResponse = SetupApplyComponentsResponses[keyof SetupApplyComponentsResponses];
+
 export type GetSetupRecoveryKeyData = {
     body?: never;
     path?: never;
@@ -3280,6 +3992,57 @@ export type ConfirmRecoveryKeySavedResponses = {
 };
 
 export type ConfirmRecoveryKeySavedResponse = ConfirmRecoveryKeySavedResponses[keyof ConfirmRecoveryKeySavedResponses];
+
+export type GithubAppCallbackData = {
+    body?: never;
+    path?: never;
+    query: {
+        code: string;
+        state: string;
+    };
+    url: '/v1/sources/github/callback';
+};
+
+export type GithubAppCallbackErrors = {
+    /**
+     * Expired or unknown setup
+     */
+    400: unknown;
+};
+
+export type GithubAppManifestData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Create the app under this organization; empty: your personal account.
+         */
+        org?: string;
+        /**
+         * GitHub Enterprise Server address; empty: https://github.com.
+         */
+        webUrl?: string;
+    };
+    url: '/v1/sources/github/manifest';
+};
+
+export type GithubAppManifestErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GithubAppManifestError = GithubAppManifestErrors[keyof GithubAppManifestErrors];
+
+export type GithubAppManifestResponses = {
+    /**
+     * OK
+     */
+    200: ManifestOutBody;
+};
+
+export type GithubAppManifestResponse = GithubAppManifestResponses[keyof GithubAppManifestResponses];
 
 export type ListUsersData = {
     body?: never;
@@ -3428,3 +4191,30 @@ export type GetWorkspaceResponses = {
 };
 
 export type GetWorkspaceResponse = GetWorkspaceResponses[keyof GetWorkspaceResponses];
+
+export type SourceWebhookData = {
+    body?: never;
+    path: {
+        source: string;
+    };
+    query?: never;
+    url: '/webhooks/{source}';
+};
+
+export type SourceWebhookErrors = {
+    /**
+     * Bad signature
+     */
+    401: unknown;
+    /**
+     * No such source
+     */
+    404: unknown;
+};
+
+export type SourceWebhookResponses = {
+    /**
+     * Accepted
+     */
+    202: unknown;
+};

@@ -355,6 +355,22 @@ export const QueryMetricsResponseSchema: GenMessage<QueryMetricsResponse> = /*@_
   messageDesc(file_kild_telemetry_v1_telemetry, 12);
 
 /**
+ * Paging (keyset, not offset; see use-the-index-luke.com/no-offset):
+ * - A cursor is opaque, issued by the store in next_cursor, and only valid with
+ *   the same query, start_ms, end_ms and ascending. It marks a position in the
+ *   sort order (record time, then the store's own tie order), not a count.
+ * - The next page holds the records strictly after that position. Records
+ *   ingested after the first page that sort after the position appear on later
+ *   pages; records that sort before it (newer ones, when newest first) never
+ *   shift a page: no record is returned twice and none is skipped, except
+ *   records sharing the boundary's exact timestamp that were ingested between
+ *   the two calls, which may be missed.
+ * - Retention removing records does not invalidate a cursor: paging continues
+ *   from the same position.
+ * - A cursor the store cannot read answers INVALID_ARGUMENT.
+ * - next_cursor is empty when the store knows there is nothing more; a full
+ *   page may still be followed by an empty one.
+ *
  * @generated from message kild.telemetry.v1.SearchLogsRequest
  */
 export type SearchLogsRequest = Message<"kild.telemetry.v1.SearchLogsRequest"> & {
@@ -364,18 +380,22 @@ export type SearchLogsRequest = Message<"kild.telemetry.v1.SearchLogsRequest"> &
   query: string;
 
   /**
+   * inclusive
+   *
    * @generated from field: int64 start_ms = 2;
    */
   startMs: bigint;
 
   /**
-   * 0: now
+   * exclusive; 0: now
    *
    * @generated from field: int64 end_ms = 3;
    */
   endMs: bigint;
 
   /**
+   * 0: the store's default page size
+   *
    * @generated from field: uint32 limit = 4;
    */
   limit: number;

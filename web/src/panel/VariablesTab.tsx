@@ -3,10 +3,11 @@
 // with Undo) until the changeset is applied, like Railway's staged variables
 // (https://docs.railway.com/guides/variables). Sealed values are never shown;
 // Kild's KILD_ variables sit in their own collapsible group with Reference.
-import { Asterisk, ChevronRight, Copy, Eye, EyeOff, Lock, Plus, Trash2, Undo2 } from "lucide-react";
+import { Asterisk, Cable, ChevronRight, Copy, Eye, EyeOff, Lock, Plus, Trash2, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { actionItem } from "@/actions/registry";
+import { ApiError } from "@/api/api";
 import { useChangeset, useVariables } from "@/api/queries";
 import type { Resource, StagedChange, Variable, VariableCatalog } from "@/api/types";
 import { cn } from "@/lib/cn";
@@ -20,10 +21,12 @@ import { Kbd } from "@/ui/kbd";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
-import { diffVars, nameProblem, parseDotenv, toDotenv } from "./dotenv";
+import { diffVars, nameProblem, parseDotenv, stagedValue, toDotenv } from "./dotenv";
 import { copy, discard, errorText, focusOnMount, stage } from "./ops";
 import { clearVariableFilter, useOnSignal, variableFilter } from "./panel-store";
 import { useVarCatalog } from "./vars/catalog";
+import { connections, type Connection } from "./vars/connect";
+import { ResourceIcon } from "./ResourceIcon";
 import { platformHelp } from "./vars/platform";
 import { RefField } from "./vars/RefField";
 import { RefProblems, RefText } from "./vars/RefText";
@@ -39,10 +42,14 @@ interface Row {
 }
 
 const MASK = "••••••••••••";
+
 const SEARCH_FROM = 8;
 
 export function VariablesTab({ envId, resource }: { envId: string; resource: Resource }) {
-  const { data, isPending, error } = useVariables(resource.id);
+  const q0 = useVariables(resource.id);
+  // A service that is only staged has nothing stored yet: some servers answer 404 for it.
+  const draftOnly = !resource.status && q0.error instanceof ApiError && q0.error.status === 404;
+  const { data, isPending, error } = draftOnly ? { data: [] as Variable[], isPending: false as const, error: null } : q0;
   const changeset = useChangeset(envId);
   const catalogQuery = useVarCatalog(envId);
   const [mode, setMode] = useState<"table" | "raw">("table");
@@ -75,14 +82,19 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
       .filter((c) => c.resourceId === resource.id && c.path.startsWith("variables."))
       .map((c) => [c.path.slice("variables.".length), c]),
   );
-  const own = data.filter((v) => !v.platform);
+  const own = data.filter((v) => !v.platform && !v.shared);
   const platform = data.filter((v) => v.platform);
+  const shared = data.filter((v) => v.shared && !v.platform);
   const rows: Row[] = own.map((v) => {
     const c = changes.get(v.name);
-    return { name: v.name, sealed: v.sealed, change: c, value: c && c.op !== "delete" ? String(c.after ?? "") : v.value };
+    return c && c.op !== "delete" ? { name: v.name, change: c, ...stagedValue(c.after) } : { name: v.name, sealed: v.sealed, change: c, value: v.value };
   });
-  for (const [name, c] of changes)
-    if (!own.some((v) => v.name === name)) rows.push({ name, sealed: false, change: c, value: String(c.after ?? "") });
+  for (const [name, c] of changes) if (!own.some((v) => v.name === name)) rows.push({ name, change: c, ...stagedValue(c.after) });
+  // A service that is only staged keeps its variables inside the create change. No per-row
+  // change: undoing one row must never discard the whole new service.
+  const created = changeset?.changes.find((c) => c.op === "create" && c.resourceId === resource.id);
+  for (const [name, v] of Object.entries((created?.after as { variables?: Record<string, unknown> } | undefined)?.variables ?? {}))
+    if (!rows.some((r) => r.name === name)) rows.push({ name, ...stagedValue(v) });
   rows.sort((a, b) => a.name.localeCompare(b.name));
   const taken = new Set(rows.map((r) => r.name));
   const needle = q.trim().toLowerCase();
@@ -93,8 +105,13 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
   const catalog = catalogQuery.data ? withOwnVars(catalogQuery.data, resource.id, ownVars) : undefined;
   const idx = catalog ? indexCatalog(catalog) : null;
 
-  const put = async (vars: Record<string, string | null>) => {
-    const cs = await stage(envId, resource.id, { variables: vars }, Object.keys(vars).length > 1 ? "variables" : "variable");
+  const put = async (all: Record<string, string | null>) => {
+    // A sealed variable's new value stays sealed (sealedVariables); the server refuses a name in both maps.
+    const sealedNow = new Set(rows.filter((r) => r.sealed).map((r) => r.name));
+    const vars = Object.fromEntries(Object.entries(all).filter(([k, v]) => !(sealedNow.has(k) && v !== null)));
+    const sealedVariables = Object.fromEntries(Object.entries(all).filter(([k, v]) => sealedNow.has(k) && v !== null));
+    const patch = { ...(Object.keys(vars).length ? { variables: vars } : {}), ...(Object.keys(sealedVariables).length ? { sealedVariables } : {}) };
+    const cs = await stage(envId, resource.id, patch, Object.keys(all).length > 1 ? "variables" : "variable");
     // A reference to another service draws its wire on the canvas right away (D42).
     if (cs && idx) {
       const next = { ...ownVars };
@@ -105,6 +122,7 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
     return cs;
   };
   const refs = { catalog, idx, selfId: resource.id };
+  const suggested = catalog && idx && mode === "table" ? connections(catalog, idx, resource.id, Object.values(ownVars), taken) : [];
 
   return (
     <div className="flex flex-col gap-3">
@@ -127,6 +145,8 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
           </Button>
         )}
       </div>
+
+      <AnimatePresence initial={false}>{suggested.length > 0 && <Suggestions key="suggest" items={suggested} onConnect={(c) => put({ [c.name]: c.value })} />}</AnimatePresence>
 
       {mode === "raw" ? (
         <RawEditor rows={rows} refs={refs} onStage={put} onDone={() => setMode("table")} />
@@ -160,8 +180,58 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
         </>
       )}
 
-      {platform.length > 0 && <PlatformGroup vars={platform} />}
+      {shared.length > 0 && <ReadOnlyGroup vars={shared} kind="shared" />}
+      {platform.length > 0 && <ReadOnlyGroup vars={platform} kind="platform" />}
     </div>
+  );
+}
+
+/** "Connect to Redis": one click stages the reference that wires this service to a database. */
+function Suggestions({ items, onConnect }: { items: Connection[]; onConnect(c: Connection): void }) {
+  const spring = useSpring("bouncy");
+  const reduce = useReduce();
+  return (
+    <motion.section
+      aria-label="Suggested variables"
+      initial={{ height: 0, opacity: 0 }}
+      animate={{ height: "auto", opacity: 1 }}
+      exit={{ height: 0, opacity: 0 }}
+      transition={spring}
+      className="-mx-1 overflow-hidden px-1"
+    >
+      <div className="flex flex-col gap-1 rounded-md bg-accent/[0.06] p-1.5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent)_18%,transparent)]">
+        <div className="flex items-center gap-1.5 px-1.5 pt-0.5 text-2xs font-medium text-fg-subtle">
+          <Cable size={11} aria-hidden /> Suggested
+        </div>
+        <ul className="flex flex-col">
+          <AnimatePresence initial={false}>
+            {items.map((c) => (
+              <motion.li
+                key={c.resource.id}
+                layout="position"
+                initial={{ opacity: 0, y: reduce ? 0 : -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, scale: reduce ? 1 : 0.96, transition: { duration: 0.12 } }}
+                transition={spring}
+              >
+                <button
+                  type="button"
+                  onClick={() => onConnect(c)}
+                  title={`Adds ${c.name} = ${c.value}`}
+                  className="group flex h-8 w-full items-center gap-2 rounded-sm px-1.5 text-left text-[13px] transition-[background-color,scale] duration-150 ease-out hover:bg-white/[0.05] active:scale-[0.98]"
+                >
+                  <ResourceIcon icon={c.resource.icon} size={16} name={c.resource.name} />
+                  <span className="text-fg">Connect to {c.resource.name}</span>
+                  <span className="truncate font-mono text-2xs text-fg-subtle">{c.name}</span>
+                  <span className="flex-1" />
+                  <Plus size={14} className="text-fg-subtle transition-colors group-hover:text-fg" aria-hidden />
+                </button>
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ul>
+      </div>
+    </motion.section>
   );
 }
 
@@ -502,8 +572,10 @@ function RawEditor({ rows, refs, onStage, onDone }: { rows: Row[]; refs: Refs; o
   );
 }
 
-function PlatformGroup({ vars }: { vars: Variable[] }) {
-  const initial = useSetting("ui.variables.platform_open");
+/** Variables this service gets but doesn't own: Kild's KILD_* ones, or the environment's shared ones attached to it. */
+function ReadOnlyGroup({ vars, kind }: { vars: Variable[]; kind: "platform" | "shared" }) {
+  const platformOpen = useSetting("ui.variables.platform_open");
+  const initial = kind === "shared" || platformOpen;
   const [open, setOpen] = useState(initial);
   const spring = useSpring("gentle");
   return (
@@ -515,7 +587,7 @@ function PlatformGroup({ vars }: { vars: Variable[] }) {
         className="flex h-8 items-center gap-1.5 rounded-sm px-1 text-xs text-fg-muted transition-colors duration-150 hover:text-fg"
       >
         <ChevronRight size={14} className={cn("transition-transform duration-200 ease-out", open && "rotate-90")} />
-        <span className="tabular">{vars.length}</span> variables added by Kild
+        <span className="tabular">{vars.length}</span> {kind === "shared" ? `shared variable${vars.length === 1 ? "" : "s"} from the environment` : "variables added by Kild"}
       </button>
       <AnimatePresence initial={false}>
         {open && (
@@ -527,7 +599,7 @@ function PlatformGroup({ vars }: { vars: Variable[] }) {
             className="overflow-hidden"
           >
             {vars.map((v) => (
-              <PlatformRow key={v.name} v={v} />
+              <ReadOnlyRow key={v.name} v={v} kind={kind} />
             ))}
           </motion.ul>
         )}
@@ -536,24 +608,38 @@ function PlatformGroup({ vars }: { vars: Variable[] }) {
   );
 }
 
-function PlatformRow({ v }: { v: Variable }) {
+function ReadOnlyRow({ v, kind }: { v: Variable; kind: "platform" | "shared" }) {
+  const why = kind === "shared" ? "Shared by the environment: edit it in the environment's shared variables" : "Added by Kild";
   const menu = useContextMenu(() => [
     { kind: "item", label: "Copy name", icon: Copy, onSelect: () => void copy(v.name, "name") },
-    { kind: "item", label: "Copy value", icon: Copy, onSelect: () => void copy(v.value ?? "", "value") },
+    { kind: "item", label: "Copy value", icon: Copy, disabled: v.sealed ? "Sealed values can't be read" : false, onSelect: () => void copy(v.value ?? "", "value") },
     { kind: "item", label: "Copy reference", icon: Asterisk, onSelect: () => void copy(`\${{ ${v.name} }}`, "reference") },
     { kind: "separator" },
-    { kind: "item", label: "Delete", icon: Trash2, disabled: "Added by Kild", onSelect: () => {} },
+    { kind: "item", label: "Delete", icon: Trash2, disabled: why, onSelect: () => {} },
   ]);
+  const help = kind === "platform" ? platformHelp[v.name] : undefined;
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; Reference is a button
     <li onContextMenu={menu} className="group/row flex min-h-10 items-center gap-3 rounded-sm px-2.5 py-1 hover:bg-white/[0.04]">
       <div className="w-[38%] min-w-0">
         <div className="truncate font-mono text-xs text-fg-muted">{v.name}</div>
-        {platformHelp[v.name] && <div className="truncate text-[10px] leading-3.5 text-fg-subtle">{platformHelp[v.name]}</div>}
+        {help && <div className="truncate text-[10px] leading-3.5 text-fg-subtle">{help}</div>}
       </div>
-      <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg-subtle" title={v.value}>
-        {v.value}
+      <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg-subtle" title={v.sealed ? undefined : v.value}>
+        {v.sealed ? (
+          <span className="inline-flex items-center gap-1.5">
+            •••
+            <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-1.5 text-[10px] leading-4">
+              <Lock size={9} /> sealed
+            </span>
+          </span>
+        ) : (
+          v.value
+        )}
       </span>
+      <Tip content={why}>
+        <span className="rounded-full bg-white/[0.06] px-1.5 text-[10px] leading-4 text-fg-subtle">{kind === "shared" ? "shared" : "Kild"}</span>
+      </Tip>
       <Button size="xs" variant="ghost" icon={Asterisk} onClick={() => copy(`\${{ ${v.name} }}`, "reference")}>
         Reference
       </Button>

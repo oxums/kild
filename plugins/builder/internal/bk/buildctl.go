@@ -1,0 +1,416 @@
+package bk
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+
+	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+)
+
+// Solve is one buildctl build.
+type Solve struct {
+	Frontend  []string // --frontend … --local … --opt … for the builder's frontend
+	ImageRef  string   // where to push
+	Insecure  bool     // plain-HTTP registry
+	Platforms []string
+	BuildArgs map[string]string
+	Secrets   []*builderv1.SecretMount
+	Cache     *buildcachev1.CacheDescriptors
+	Dir       string // scratch directory for the metadata file
+	// StatusLines logs BuildKit's finished transfers (pulls, pushes, context).
+	StatusLines bool
+}
+
+// SolveResult is what buildctl reported.
+type SolveResult struct {
+	Digest string // the pushed image's manifest digest
+}
+
+// Run runs buildctl and streams its progress as step events.
+func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildResponse)) (*SolveResult, error) {
+	meta := filepath.Join(s.Dir, "metadata.json")
+	args := []string{"--addr", t.Addr, "build", "--progress", "rawjson", "--metadata-file", meta}
+	args = append(args, s.Frontend...)
+	out := "type=image,name=" + s.ImageRef + ",push=true"
+	if s.Insecure {
+		out += ",registry.insecure=true"
+	}
+	args = append(args, "--output", out)
+	if len(s.Platforms) > 0 {
+		args = append(args, "--opt", "platform="+strings.Join(s.Platforms, ","))
+	}
+	keys := make([]string, 0, len(s.BuildArgs))
+	for k := range s.BuildArgs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		args = append(args, "--opt", "build-arg:"+k+"="+s.BuildArgs[k])
+	}
+	env := os.Environ()
+	for i, sec := range s.Secrets {
+		v := fmt.Sprintf("KILD_BUILD_SECRET_%d", i)
+		args = append(args, "--secret", "id="+sec.GetId()+",env="+v)
+		env = append(env, v+"="+sec.GetValue())
+	}
+	switch c := s.Cache; {
+	case c.GetDisabled():
+		args = append(args, "--no-cache")
+	case c != nil:
+		for _, im := range c.Imports {
+			if a := cacheAttrs(im, "src"); a != "" {
+				args = append(args, "--import-cache", a)
+			}
+		}
+		for _, ex := range c.Exports {
+			if a := cacheAttrs(ex, "dest"); a != "" {
+				args = append(args, "--export-cache", a)
+			}
+		}
+	}
+	cmd := exec.CommandContext(ctx, t.Buildctl, args...) //nolint:gosec // pinned binary; arguments built here
+	cmd.Env = env
+	group(cmd)
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	var plain strings.Builder
+	cmd.Stdout = &plain
+	logFrom := fileSize(t.Log)
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start buildctl: %w", err)
+	}
+	p := newProgress(emit)
+	p.statusLines = s.StatusLines
+	p.read(stderr, &plain)
+	werr := cmd.Wait()
+	p.finishOpen()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if werr != nil {
+		msg := strings.TrimSpace(lastLine(plain.String()))
+		if p.failed != "" {
+			msg = p.failed
+		}
+		// buildctl only says "exit code: 1" when a container BuildKit runs (the frontend, a RUN) fails
+		// to start; the reason is in the daemon's log. Show it in the build log and the error.
+		if why := daemonErrors(t.Log, logFrom); len(why) > 0 {
+			for _, l := range why {
+				p.log("buildkitd", "buildkitd: "+l, "stderr")
+			}
+			msg += " (buildkitd: " + why[len(why)-1] + ")"
+		}
+		for _, l := range strings.Split(strings.TrimSpace(plain.String()), "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				p.log("buildctl", l, "stderr")
+			}
+		}
+		return nil, connect.NewError(connect.CodeAborted, errors.New(hint(msg)))
+	}
+	var md map[string]any
+	b, err := os.ReadFile(meta)
+	if err == nil {
+		err = json.Unmarshal(b, &md)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("buildctl finished but its metadata file is unreadable: %w", err)
+	}
+	dig, _ := md["containerimage.digest"].(string)
+	if dig == "" {
+		return nil, errors.New("buildctl finished but reported no image digest; was the image pushed?")
+	}
+	return &SolveResult{Digest: dig}, nil
+}
+
+// cacheAttrs renders a cache ref for buildctl. A local import whose directory
+// holds no cache yet is skipped: BuildKit would fail the import.
+func cacheAttrs(r *buildcachev1.CacheRef, dirKey string) string {
+	if r.GetType() == "" {
+		return ""
+	}
+	if r.Type == "local" && dirKey == "src" {
+		if _, err := os.Stat(filepath.Join(r.Attrs["src"], "index.json")); err != nil {
+			return ""
+		}
+	}
+	parts := []string{"type=" + r.Type}
+	keys := make([]string, 0, len(r.Attrs))
+	for k := range r.Attrs {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		parts = append(parts, k+"="+r.Attrs[k])
+	}
+	if r.Type == "local" && dirKey == "dest" && r.Attrs["mode"] == "" {
+		parts = append(parts, "mode=max") // cache every stage, not only the final one
+	}
+	return strings.Join(parts, ",")
+}
+
+func fileSize(path string) int64 {
+	if path == "" {
+		return 0
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return st.Size()
+}
+
+// daemonErrors returns the error lines the daemon logged after offset from,
+// the runtime's own message ("runc run failed: ... sethostname: ...") last.
+func daemonErrors(path string, from int64) []string {
+	if path == "" {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = f.Close() }()
+	if _, err := f.Seek(from, io.SeekStart); err != nil {
+		return nil
+	}
+	b, _ := io.ReadAll(io.LimitReader(f, 1<<20))
+	var wrappers, causes []string
+	for _, l := range strings.Split(string(b), "\n") {
+		switch l = strings.TrimSpace(l); {
+		case strings.Contains(l, "run failed") || strings.Contains(l, "container init"):
+			causes = append(causes, l)
+		case strings.Contains(l, "level=error") || strings.Contains(l, "level=fatal"):
+			wrappers = append(wrappers, l)
+		}
+	}
+	out := append(wrappers, causes...) // the runtime's own message last: it goes into the error
+	return out[max(0, len(out)-8):]
+}
+
+// hint adds the fix to well-known BuildKit failures.
+func hint(msg string) string {
+	switch {
+	case strings.Contains(msg, "sethostname: operation not permitted"):
+		return msg + ". The build container may not set its hostname: the kild service runs with ProtectHostname=yes, which blocks it for rootless BuildKit too. " +
+			"Remove it (sudo systemctl edit kild, add [Service] ProtectHostname=no, then sudo systemctl restart kild), or rerun the installer, whose unit leaves it off"
+	case strings.Contains(msg, "failed to read dockerfile") || strings.Contains(msg, "no such file or directory") && strings.Contains(msg, "Dockerfile"):
+		return msg + ". Check the service's Dockerfile path (relative to its root directory)"
+	case strings.Contains(msg, "pull access denied") || strings.Contains(msg, "not found: manifest unknown"):
+		return msg + ". A base image does not exist or needs credentials: check the FROM lines"
+	case strings.Contains(msg, "connection refused") && strings.Contains(msg, "push"):
+		return msg + ". The registry refused the push: is the embedded registry running (registry.enabled, registry.listen)?"
+	case strings.Contains(msg, "server gave HTTP response to HTTPS client"):
+		return msg + ". The registry speaks plain HTTP: turn registryInsecure on"
+	case strings.Contains(msg, "no space left"):
+		return msg + ". The build host's disk is full: prune build caches or set workDir to a larger disk"
+	case strings.Contains(msg, "context canceled"):
+		return msg
+	}
+	return msg
+}
+
+// ---- rawjson progress → step events ----
+
+// The JSON form of BuildKit's client.SolveStatus (field names match case-insensitively).
+type solveStatus struct {
+	Vertexes []struct {
+		Digest    string
+		Name      string
+		Started   *time.Time
+		Completed *time.Time
+		Cached    bool
+		Error     string
+	}
+	Statuses []struct {
+		ID        string
+		Vertex    string
+		Name      string
+		Total     int64
+		Current   int64
+		Completed *time.Time
+	}
+	Logs []struct {
+		Vertex string
+		Stream int
+		Data   []byte
+	}
+	Warnings []struct {
+		Vertex string
+		Short  []byte
+	}
+}
+
+type vertex struct {
+	started, finished bool
+	start             time.Time
+	partial           string // log text without its newline yet
+}
+
+type progress struct {
+	emit        func(*builderv1.BuildResponse)
+	vs          map[string]*vertex
+	order       []string
+	failed      string
+	statuses    map[string]bool
+	statusLines bool
+}
+
+func newProgress(emit func(*builderv1.BuildResponse)) *progress {
+	return &progress{emit: emit, vs: map[string]*vertex{}, statuses: map[string]bool{}}
+}
+
+func stepID(digest string) string {
+	digest = strings.TrimPrefix(digest, "sha256:")
+	if len(digest) > 12 {
+		return digest[:12]
+	}
+	return digest
+}
+
+// read consumes buildctl's stderr; lines that are not progress JSON go to plain.
+func (p *progress) read(r io.Reader, plain *strings.Builder) {
+	sc := bufio.NewScanner(r)
+	sc.Buffer(make([]byte, 64<<10), 16<<20)
+	for sc.Scan() {
+		line := sc.Bytes()
+		var s solveStatus
+		if len(line) == 0 || line[0] != '{' || json.Unmarshal(line, &s) != nil {
+			plain.Write(line)
+			plain.WriteByte('\n')
+			continue
+		}
+		p.apply(&s)
+	}
+}
+
+func (p *progress) vertex(d string) *vertex {
+	v := p.vs[d]
+	if v == nil {
+		v = &vertex{}
+		p.vs[d] = v
+		p.order = append(p.order, d)
+	}
+	return v
+}
+
+func (p *progress) start(d, name string, at time.Time) {
+	v := p.vertex(d)
+	if v.started {
+		return
+	}
+	v.started, v.start = true, at
+	p.emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepStarted{StepStarted: &builderv1.StepStarted{StepId: stepID(d), Name: name}}})
+}
+
+func (p *progress) log(d, text, stream string) {
+	p.emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{StepId: stepID(d), Text: text, Stream: stream}}})
+}
+
+func (p *progress) apply(s *solveStatus) {
+	for _, vx := range s.Vertexes {
+		if vx.Started != nil || vx.Cached {
+			at := time.Now()
+			if vx.Started != nil {
+				at = *vx.Started
+			}
+			p.start(vx.Digest, vx.Name, at)
+		}
+		if vx.Error != "" && !p.vertex(vx.Digest).started {
+			p.start(vx.Digest, vx.Name, time.Now()) // failed before it started: still the failing step
+		}
+		v := p.vertex(vx.Digest)
+		if (vx.Completed != nil || vx.Error != "") && !v.finished && v.started {
+			v.finished = true
+			p.flush(vx.Digest, v)
+			end := time.Now()
+			if vx.Completed != nil {
+				end = *vx.Completed
+			}
+			if vx.Cached {
+				p.log(vx.Digest, "CACHED", "stdout")
+			}
+			fin := &builderv1.StepFinished{StepId: stepID(vx.Digest), Cached: vx.Cached, DurationMs: max(0, end.Sub(v.start).Milliseconds()), Error: vx.Error}
+			if vx.Error != "" && p.failed == "" && !strings.Contains(vx.Error, "context canceled") {
+				p.failed = vx.Name + ": " + vx.Error
+			}
+			p.emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepFinished{StepFinished: fin}})
+		}
+	}
+	for _, l := range s.Logs {
+		v := p.vertex(l.Vertex)
+		stream := "stdout"
+		if l.Stream == 2 {
+			stream = "stderr"
+		}
+		text := v.partial + string(l.Data)
+		lines := strings.Split(text, "\n")
+		v.partial = lines[len(lines)-1]
+		for _, ln := range lines[:len(lines)-1] {
+			p.log(l.Vertex, strings.TrimRight(ln, "\r"), stream)
+		}
+	}
+	for _, st := range s.Statuses {
+		if !p.statusLines || st.Completed == nil || p.statuses[st.Vertex+st.ID] {
+			continue
+		}
+		p.statuses[st.Vertex+st.ID] = true
+		line := st.ID
+		if st.Total > 0 {
+			line += fmt.Sprintf(" %s done", size(st.Total))
+		} else {
+			line += " done"
+		}
+		p.log(st.Vertex, line, "stdout")
+	}
+	for _, w := range s.Warnings {
+		p.log(w.Vertex, "WARNING: "+string(w.Short), "stderr")
+	}
+}
+
+func (p *progress) flush(d string, v *vertex) {
+	if v.partial != "" {
+		p.log(d, v.partial, "stdout")
+		v.partial = ""
+	}
+}
+
+// finishOpen closes steps BuildKit never reported as finished (a cancel or a crash),
+// so every StepStarted has its StepFinished.
+func (p *progress) finishOpen() {
+	for _, d := range p.order {
+		v := p.vs[d]
+		if v.started && !v.finished {
+			v.finished = true
+			p.flush(d, v)
+			p.emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepFinished{StepFinished: &builderv1.StepFinished{
+				StepId: stepID(d), DurationMs: time.Since(v.start).Milliseconds(), Error: "interrupted"}}})
+		}
+	}
+}
+
+func size(n int64) string {
+	switch {
+	case n >= 1<<30:
+		return fmt.Sprintf("%.2fGB", float64(n)/(1<<30))
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1fMB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1fkB", float64(n)/(1<<10))
+	}
+	return fmt.Sprintf("%dB", n)
+}

@@ -1,0 +1,223 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/build"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/registry"
+	"github.com/lu2000luk/kild/core/store"
+	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+)
+
+// build runs the builder and returns the image to run ("" when the
+// deployment failed and that is recorded). A build interrupted by a crash
+// runs again under the same build id: the builder attaches to the build
+// still running, or replays the finished one's result.
+func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot) (string, error) {
+	id := snap.Bindings[KindBuilder]
+	if id == "" {
+		_, err := e.fail(ctx, d, domain.DeployFailed, missingBinding(KindBuilder))
+		return "", err
+	}
+	b, err := e.comps.Builder(id)
+	if err != nil {
+		return "", err
+	}
+	timeout := setBuildTimeout.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	cfg := specOf(snap.Resource).Config
+	ref := ""
+	if snap.Git.Branch != "" {
+		ref = "refs/heads/" + snap.Git.Branch
+	}
+	src, notes, err := build.ResolveSource(ctx, e.comps, snap.repo(), ref, snap.CommitSha)
+	for _, n := range notes {
+		e.logs(d.ResourceID, d.ID, "build", "Note: "+n)
+	}
+	if err != nil {
+		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Nothing to build from: "+err.Error())
+		return "", ferr
+	}
+	src.RootDir = cfg.RootDirectory
+	req := &builderv1.BuildRequest{
+		BuildId:   d.ID,
+		Source:    src,
+		BuildArgs: snap.BuildArgs,
+		Resources: &builderv1.BuildResources{TimeoutMs: uint32(min(timeout.Milliseconds(), 1<<31))},
+		ImageRef:  strings.ToLower(fmt.Sprintf("%s/%s/%s:%s", e.imageRepo(snap), snap.ProjectID, d.ResourceID, d.ID)),
+	}
+	if cfg.Builder == "dockerfile" && cfg.DockerfilePath != "" {
+		req.Source.ConfigPath = cfg.DockerfilePath
+	}
+	if len(snap.BuildSecrets) > 0 {
+		open, err := e.openEnv(ctx, d, nil, snap.BuildSecrets)
+		if err != nil {
+			_, ferr := e.fail(ctx, d, domain.DeployFailed, err.Error())
+			return "", ferr
+		}
+		for k, v := range open {
+			// The plaintext goes over the local component socket only; the builder never logs it.
+			req.Secrets = append(req.Secrets, &builderv1.SecretMount{Id: k, Value: v})
+			delete(req.BuildArgs, k)
+		}
+	}
+	if cid := snap.Bindings[KindCache]; cid != "" {
+		req.Cache = e.cacheFor(ctx, cid, d, snap)
+	}
+
+	var result *builderv1.BuildResult
+	err = retryUnavailable(ctx, e.retry(snap), func() error {
+		stream, err := b.Build(ctx, connect.NewRequest(req))
+		if err != nil {
+			return err
+		}
+		defer func() { _ = stream.Close() }()
+		for stream.Receive() {
+			msg := stream.Msg()
+			switch ev := msg.Event.(type) {
+			case *builderv1.BuildResponse_Log:
+				e.logs(d.ResourceID, d.ID, "build", strings.Split(strings.TrimRight(ev.Log.Text, "\n"), "\n")...)
+			case *builderv1.BuildResponse_StepFinished:
+				if ev.StepFinished.Error != "" {
+					e.logs(d.ResourceID, d.ID, "build", "ERROR: "+ev.StepFinished.Error)
+				}
+			case *builderv1.BuildResponse_Result:
+				result = ev.Result
+			}
+		}
+		return stream.Err()
+	})
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		_, ferr := e.fail(context.WithoutCancel(ctx), d, domain.DeployFailed,
+			fmt.Sprintf("Build timed out after %s. Speed it up (a build cache, a smaller context) or raise deploy.build.timeout.", timeout))
+		return "", ferr
+	case ctx.Err() != nil:
+		return "", ctx.Err() // cancelled (abort, supersede, shutdown): the job sees the stored state
+	case err != nil:
+		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: "+connectMsg(err))
+		return "", ferr
+	case result == nil || result.ImageRef == "":
+		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: the builder finished without reporting an image. Check the build logs above.")
+		return "", ferr
+	}
+	img := result.ImageRef
+	if result.Digest != "" && !strings.Contains(img, "@") {
+		img += "@" + result.Digest
+	}
+	e.logs(d.ResourceID, d.ID, "build", "Build finished: "+img)
+	return img, nil
+}
+
+// cacheFor resolves the build cache descriptors; a cache that cannot be reached only makes the build slower.
+func (e *Engine) cacheFor(ctx context.Context, id string, d *domain.Deployment, snap *Snapshot) *buildcachev1.CacheDescriptors {
+	c, err := e.comps.Cache(id)
+	if err != nil {
+		return nil
+	}
+	p, err := e.st.GetProject(ctx, snap.ProjectID)
+	if err != nil {
+		e.logs(d.ResourceID, d.ID, "build", "Build cache skipped: cannot read the project ("+err.Error()+"); building without it")
+		return nil
+	}
+	// Single node: the builder runs on this host, so it builds for this architecture.
+	res, err := c.Resolve(ctx, connect.NewRequest(&buildcachev1.ResolveRequest{Scope: &buildcachev1.Scope{
+		WorkspaceId: p.WorkspaceID, ProjectId: snap.ProjectID, ServiceId: d.ResourceID, Branch: snap.Git.Branch,
+		DefaultBranch: firstOf(specOf(snap.Resource).Source.Branch, snap.Git.Branch), Architecture: runtime.GOARCH}}))
+	if err != nil {
+		e.logs(d.ResourceID, d.ID, "build", "Build cache unavailable ("+connectMsg(err)+"); building without it")
+		return nil
+	}
+	return res.Msg.Descriptors
+}
+
+// imageRepo is deploy.build.image_repository, or the embedded registry's.
+func (e *Engine) imageRepo(snap *Snapshot) string {
+	if r := strings.TrimSuffix(setImageRepo.Get(e.cfg, e.chain(snap.ProjectID, "")), "/"); r != "" {
+		return r
+	}
+	return registry.RefHost(e.cfg) + "/kild"
+}
+
+func (e *Engine) poll(snap *Snapshot) time.Duration {
+	return setPoll.Get(e.cfg, e.chain(snap.ProjectID, ""))
+}
+
+// retry is how unavailable components are retried for snap's environment.
+type retry struct{ every, budget time.Duration }
+
+func (e *Engine) retry(snap *Snapshot) retry {
+	c := e.chain(snap.ProjectID, "")
+	return retry{setRetryInterval.Get(e.cfg, c), setRetryBudget.Get(e.cfg, c)}
+}
+
+// retryUnavailable calls fn until it succeeds, fails for another reason, ctx
+// ends, or the budget is spent; a component that is restarting answers
+// Unavailable meanwhile. A spent budget is FailedPrecondition, so the step
+// fails the deployment with the component's last error instead of looping.
+func retryUnavailable(ctx context.Context, r retry, fn func() error) error {
+	deadline := time.Now().Add(r.budget)
+	for {
+		err := fn()
+		if err == nil || !unavailable(err) || ctx.Err() != nil {
+			return err
+		}
+		if time.Now().Add(r.every).After(deadline) {
+			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the component was still unavailable after %s of retries (deploy.component.retry_budget): %s", r.budget, connectMsg(err)))
+		}
+		if !sleep(ctx, r.every) {
+			return err
+		}
+	}
+}
+
+func sleep(ctx context.Context, d time.Duration) bool {
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+// ProtectedImages is the registry retention hook (registry.SetProtect): it
+// keeps every image a deployment that is not finished uses (queued to
+// draining, active and sleeping included). Rollback targets are covered by
+// registry.retention.keep, the newest N images of each repository.
+func ProtectedImages(st store.Store) func(context.Context) (func(repo, digest string) bool, error) {
+	return func(ctx context.Context) (func(string, string) bool, error) {
+		live := map[string]bool{}
+		p := store.Page{Limit: 1 << 30} // capped at store.page.max_limit: one query unless there are more live deployments
+		for {
+			list, err := st.ListDeployments(ctx, store.DeploymentFilter{Unfinished: true}, p)
+			if err != nil {
+				return nil, err
+			}
+			for _, d := range list.Items {
+				if _, digest, ok := strings.Cut(d.ImageDigest, "@"); ok {
+					live[digest] = true
+				}
+			}
+			if list.Next == "" {
+				return func(_, digest string) bool { return live[digest] }, nil
+			}
+			p.After = list.Next
+		}
+	}
+}

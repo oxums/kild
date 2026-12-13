@@ -3,7 +3,11 @@
 // changed files and CI runs (deterministic per commit), issues short-lived
 // clone credentials and records status reports. For dev mode, UI work and tests.
 //
-// Webhook format: header x-kild-event: push | pull_request | ci, optional
+// Polled branch heads move every pollChangeSeconds, so Poll yields a push now
+// and then.
+//
+// Webhook format: header x-kild-event: push | delete | pull_request | ci, optional
+// x-kild-delivery: <id>, optional
 // x-kild-signature: sha256=<hex HMAC-SHA256 of the body with webhookSecret>,
 // and a JSON body {"repository","ref","commit","before","author","message",
 // "pr":{"number","action","fromFork"},"state"}.
@@ -47,6 +51,7 @@ type Config struct {
 	MaxChangedFiles int       `json:"maxChangedFiles"`
 	TokenTTLSeconds int       `json:"tokenTTLSeconds"`
 	WebhookSecret   string    `json:"webhookSecret"`
+	PollChangeSecs  float64   `json:"pollChangeSeconds"`
 	Chaos           sim.Chaos `json:"chaos"`
 }
 
@@ -66,6 +71,8 @@ var instanceSchema = sim.WithChaos(`{
       "description": "How long a commit's CI stays pending after it is first asked about.", "x-ui": {"group": "Simulation", "order": 10, "unit": "s"}},
     "maxChangedFiles": {"type": "integer", "default": 300, "minimum": 1, "maximum": 100000, "title": "Changed files cap",
       "description": "Diffs longer than this come back truncated, like real forges.", "x-ui": {"group": "Simulation", "order": 11, "advanced": true}},
+    "pollChangeSeconds": {"type": "number", "default": 300, "minimum": 1, "maximum": 86400, "title": "Branch head lifetime",
+      "description": "Polled branch heads move to a new commit this often.", "x-ui": {"group": "Simulation", "order": 13, "unit": "s", "advanced": true}},
     "tokenTTLSeconds": {"type": "integer", "default": 3600, "minimum": 60, "maximum": 86400, "title": "Clone token lifetime",
       "x-ui": {"group": "Simulation", "order": 12, "unit": "s", "advanced": true}}
   }
@@ -207,13 +214,16 @@ func (s *source) ParseWebhook(_ context.Context, req *connect.Request[sourcev1.P
 	if err := json.Unmarshal(req.Msg.Body, &b); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("webhook body: %w", err))
 	}
-	ev := &sourcev1.SourceEvent{Repository: b.Repository, Ref: b.Ref, Commit: b.Commit, Before: b.Before, Author: b.Author, Message: b.Message}
+	ev := &sourcev1.SourceEvent{Repository: b.Repository, Ref: b.Ref, Commit: b.Commit, Before: b.Before, Author: b.Author, Message: b.Message,
+		DeliveryId: h["x-kild-delivery"]}
 	if name := s.repo(b.Repository); name != "" {
 		ev.Repository = s.cfg.Get().Owner + "/" + name
 	}
 	switch h["x-kild-event"] {
 	case "push":
 		ev.Type = sourcev1.EventType_EVENT_TYPE_PUSH
+	case "delete":
+		ev.Type, ev.Commit = sourcev1.EventType_EVENT_TYPE_REF_DELETED, ""
 	case "pull_request":
 		if b.PR == nil {
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("pull_request webhook without pr"))
@@ -341,4 +351,39 @@ func (s *source) ReportStatus(_ context.Context, req *connect.Request[sourcev1.R
 	s.mu.Unlock()
 	s.env.Logger.Info("status reported", "id", id, "repository", name, "kind", r.Kind.String(), "state", r.State)
 	return connect.NewResponse(&sourcev1.ReportStatusResponse{Id: id}), nil
+}
+
+// head is a branch's pretend head commit: it moves every pollChangeSeconds.
+func (s *source) head(repo, ref string) string {
+	period := max(1, int64(s.cfg.Get().PollChangeSecs))
+	return fmt.Sprintf("%040x", sim.Seed(fmt.Sprintf("%s|%s|%d", repo, ref, time.Now().Unix()/period)))[:40]
+}
+
+func (s *source) Poll(_ context.Context, req *connect.Request[sourcev1.PollRequest]) (*connect.Response[sourcev1.PollResponse], error) {
+	name, err := s.mustRepo(req.Msg.Repository)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]string{}
+	if len(req.Msg.Cursor) > 0 {
+		if err := json.Unmarshal(req.Msg.Cursor, &seen); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("cursor is not one this provider returned: %w; poll again with an empty cursor", err))
+		}
+	}
+	refs := req.Msg.Refs
+	if len(refs) == 0 {
+		refs = []string{"refs/heads/" + s.cfg.Get().DefaultBranch}
+	}
+	res := &sourcev1.PollResponse{}
+	now := map[string]string{}
+	for _, ref := range refs {
+		head := s.head(name, ref)
+		now[ref] = head
+		if before, ok := seen[ref]; ok && before != head {
+			res.Events = append(res.Events, &sourcev1.SourceEvent{Type: sourcev1.EventType_EVENT_TYPE_PUSH, Repository: s.cfg.Get().Owner + "/" + name,
+				Ref: ref, Commit: head, Before: before, Author: "fake-bot", Message: "Polled change"})
+		}
+	}
+	res.Cursor, _ = json.Marshal(now)
+	return connect.NewResponse(res), nil
 }

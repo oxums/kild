@@ -3,19 +3,24 @@
 import type { SettingDef } from "./types";
 
 export interface SettingValues {
+  "ui.activity.page_size": number;
   "ui.add.compose_max_services": number;
   "ui.add.default_branch": string;
   "ui.add.default_tag": string;
   "ui.add.height": number;
   "ui.add.open_after": boolean;
   "ui.add.paste_jump": boolean;
+  "ui.add.plan_delay": number;
   "ui.add.remember_last": boolean;
+  "ui.add.size_group_max": number;
   "ui.add.versions.mariadb": string;
   "ui.add.versions.mongo": string;
   "ui.add.versions.mysql": string;
   "ui.add.versions.postgres": string;
   "ui.add.versions.redis": string;
   "ui.add.volume_size": number;
+  "ui.add.volume_size_max": number;
+  "ui.add.volume_size_min": number;
   "ui.add.volume_sizes": string;
   "ui.add.width": number;
   "ui.auth.welcome": boolean;
@@ -127,6 +132,8 @@ export interface SettingValues {
   "ui.diff.theme": "pierre-dark" | "github-dark" | "vitesse-dark" | "min-dark";
   "ui.diff.wrap": boolean;
   "ui.docs.base_url": string;
+  "ui.doctor.clock_tick": number;
+  "ui.doctor.dns_check_delay": number;
   "ui.drafts.presence": boolean;
   "ui.emoji.fade_in": number;
   "ui.emoji.preload": boolean;
@@ -149,6 +156,7 @@ export interface SettingValues {
   "ui.forms.cron.preview_count": number;
   "ui.forms.domains.base": string;
   "ui.forms.domains.default_port": number;
+  "ui.forms.domains.dns_poll": number;
   "ui.forms.domains.max": number;
   "ui.forms.domains.max_custom": number;
   "ui.forms.domains.max_tcp": number;
@@ -165,6 +173,7 @@ export interface SettingValues {
   "ui.layout.panel_width": number;
   "ui.layout.radius": number;
   "ui.layout.scale": number;
+  "ui.live.backfill_delay": number;
   "ui.live.flush": "frame" | "100ms" | "250ms";
   "ui.live.heartbeat_misses": number;
   "ui.live.log_buffer": number;
@@ -197,6 +206,7 @@ export interface SettingValues {
   "ui.metrics.cursor_sync": boolean;
   "ui.metrics.default_range": "15m" | "1h" | "6h" | "24h" | "7d";
   "ui.metrics.live_tail": boolean;
+  "ui.metrics.log_height": number;
   "ui.metrics.page_chart_height": number;
   "ui.mock.api_failure_rate": number;
   "ui.mock.component_crash_every": number;
@@ -224,6 +234,9 @@ export interface SettingValues {
   "ui.security.code_columns": number;
   "ui.security.code_stagger": number;
   "ui.settings.debounce": number;
+  "ui.setup.chip_stagger": number;
+  "ui.setup.dns_check_delay": number;
+  "ui.setup.doctor_stale": number;
   "ui.setup.token_check_delay": number;
   "ui.shortcuts.enabled": boolean;
   "ui.shortcuts.panel_tab_1": string;
@@ -237,6 +250,7 @@ export interface SettingValues {
   "ui.shortcuts.undo": string;
   "ui.undo.depth": number;
   "ui.undo.toast_duration": number;
+  "ui.upload.always_ignore": string;
   "ui.variables.platform_open": boolean;
   "ui.variables.reveal_on_hover": boolean;
   "ui.vars.catalog_stale": number;
@@ -253,6 +267,20 @@ export interface SettingValues {
 export type SettingKey = keyof SettingValues;
 
 export const settingDefs: readonly SettingDef[] = [
+  {
+    "key": "ui.activity.page_size",
+    "kind": "int",
+    "default": 30,
+    "title": "Activity entries per page",
+    "description": "How many activity entries the feed loads at a time; scroll to the end for older ones.",
+    "group": "ui.activity",
+    "scopes": [
+      "user"
+    ],
+    "min": 5,
+    "max": 200,
+    "client": true
+  },
   {
     "key": "ui.add.compose_max_services",
     "kind": "int",
@@ -333,6 +361,23 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.add.plan_delay",
+    "kind": "duration",
+    "default": 600,
+    "title": "Build plan delay",
+    "description": "After you stop typing a repository, wait this long before detecting its build plan (it clones the repository).",
+    "group": "ui.add",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.add.remember_last",
     "kind": "bool",
     "default": true,
@@ -342,6 +387,22 @@ export const settingDefs: readonly SettingDef[] = [
     "scopes": [
       "user"
     ],
+    "client": true
+  },
+  {
+    "key": "ui.add.size_group_max",
+    "kind": "float",
+    "default": 50,
+    "title": "New size group max",
+    "description": "Max size of a new size group until you type another.",
+    "group": "ui.add",
+    "scopes": [
+      "user"
+    ],
+    "min": 0.25,
+    "max": 1048576,
+    "step": 0.25,
+    "unit": "GiB",
     "client": true
   },
   {
@@ -424,6 +485,40 @@ export const settingDefs: readonly SettingDef[] = [
     "step": 0.25,
     "unit": "GiB",
     "client": true
+  },
+  {
+    "key": "ui.add.volume_size_max",
+    "kind": "float",
+    "default": 4096,
+    "title": "Largest custom volume size",
+    "description": "The most a custom volume size or a size group's max can be.",
+    "group": "ui.add",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 1048576,
+    "step": 1,
+    "unit": "GiB",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.add.volume_size_min",
+    "kind": "float",
+    "default": 0.25,
+    "title": "Smallest custom volume size",
+    "description": "The least a custom volume size or a size group's max can be.",
+    "group": "ui.add",
+    "scopes": [
+      "user"
+    ],
+    "min": 0.01,
+    "max": 1024,
+    "step": 0.01,
+    "unit": "GiB",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.add.volume_sizes",
@@ -2052,6 +2147,40 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.doctor.clock_tick",
+    "kind": "duration",
+    "default": 15000,
+    "title": "“Checked … ago” refresh",
+    "description": "How often the doctor page refreshes the time since the last check.",
+    "group": "ui.doctor",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 300000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.doctor.dns_check_delay",
+    "kind": "duration",
+    "default": 600,
+    "title": "Doctor DNS test delay",
+    "description": "The doctor page runs the DNS checks for a domain once you pause typing for this long.",
+    "group": "ui.doctor",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.drafts.presence",
     "kind": "bool",
     "default": true,
@@ -2382,6 +2511,22 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.forms.domains.dns_poll",
+    "kind": "duration",
+    "default": 10000,
+    "title": "DNS check interval",
+    "description": "How often a custom domain that isn't pointing at its service yet is checked again, while its row is on screen.",
+    "group": "ui.forms",
+    "scopes": [
+      "user"
+    ],
+    "min": 2000,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true
+  },
+  {
     "key": "ui.forms.domains.max",
     "kind": "int",
     "default": 5,
@@ -2617,6 +2762,23 @@ export const settingDefs: readonly SettingDef[] = [
     "step": 0.05,
     "unit": "×",
     "client": true
+  },
+  {
+    "key": "ui.live.backfill_delay",
+    "kind": "duration",
+    "default": 300,
+    "title": "Sparkline history delay",
+    "description": "After opening an environment or reconnecting, the dashboard waits this long for history the server streams itself, then fetches what is still missing so sparklines never start empty or keep a gap.",
+    "group": "ui.live",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 10000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.live.flush",
@@ -3099,6 +3261,21 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.metrics.log_height",
+    "kind": "int",
+    "default": 440,
+    "title": "Log explorer height",
+    "description": "Height of the log explorer under the Metrics page's charts.",
+    "group": "ui.metrics",
+    "scopes": [
+      "user"
+    ],
+    "min": 200,
+    "max": 2000,
+    "unit": "px",
+    "client": true
+  },
+  {
     "key": "ui.metrics.page_chart_height",
     "kind": "int",
     "default": 96,
@@ -3535,6 +3712,57 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.setup.chip_stagger",
+    "kind": "duration",
+    "default": 35,
+    "title": "Host chip stagger",
+    "description": "Delay between one host chip appearing and the next in the setup wizard.",
+    "group": "ui.setup",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 300,
+    "step": 5,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.setup.dns_check_delay",
+    "kind": "duration",
+    "default": 600,
+    "title": "Setup DNS test delay",
+    "description": "The setup wizard tests a domain's DNS once you pause typing for this long.",
+    "group": "ui.setup",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.setup.doctor_stale",
+    "kind": "duration",
+    "default": 60000,
+    "title": "Reuse host checks for",
+    "description": "How long the setup wizard reuses a host or network check result when you move between steps, before running it again.",
+    "group": "ui.setup",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "step": 5000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.setup.token_check_delay",
     "kind": "duration",
     "default": 400,
@@ -3705,6 +3933,19 @@ export const settingDefs: readonly SettingDef[] = [
     "max": 10000,
     "step": 100,
     "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.upload.always_ignore",
+    "kind": "string",
+    "default": ".git, node_modules, .kild",
+    "title": "Always left out of uploads",
+    "description": "Folders never packed when you deploy a folder from the browser, at any depth, besides what .gitignore and .kildignore leave out. Comma-separated, as kild up.",
+    "group": "ui.upload",
+    "scopes": [
+      "user"
+    ],
     "client": true,
     "advanced": true
   },

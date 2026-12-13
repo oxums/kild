@@ -1,7 +1,9 @@
 // Stages a plan: one create per item, then its variables (wires follow from
 // them, D42) and, for a volume, its attachment. Nothing deploys here; the
 // canvas bar's staged changes do that.
+import { api } from "@/api/api";
 import { getSetting } from "@/settings/store";
+import { toast } from "@/ui/toast";
 import { canvasHandle } from "../handle";
 import { layered } from "../layout";
 import * as ops from "../ops";
@@ -55,12 +57,28 @@ export async function stagePlan(envId: string, items: StageItem[]): Promise<stri
   const at = place(items);
   const ids = new Map<string, string>();
   for (const it of items) {
-    const id = await ops.create({ environmentId: envId, name: it.name, kind: it.kind, icon: it.icon, source: it.source, config: it.config, position: at[it.name]! });
+    let group = it.group;
+    if (it.newGroup) {
+      const g = await ops.createSizeGroup(envId, it.newGroup.name, it.newGroup.maxBytes);
+      if ("error" in g) {
+        toast({ title: `Couldn't make size group ${it.newGroup.name}`, description: g.error, tone: "danger" });
+        throw new Error(g.error);
+      }
+      group = g.id;
+    }
+    const id = await ops
+      .create({ environmentId: envId, name: it.name, kind: it.kind, icon: it.icon, source: it.source, config: it.config, position: at[it.name]! })
+      .catch(async (e: unknown) => {
+        // The volume didn't stage: don't leave the group staged for it behind, empty.
+        if (it.newGroup && group) await api.stageGroup(envId, { id: group, delete: true }).catch(() => {});
+        throw e;
+      });
     if (!id) continue;
     ids.set(it.name, id);
+    if (group) await ops.stageUpdate(envId, id, { volumeGroup: group }, `Couldn't put ${it.name} in its size group`).catch(() => {});
     if (it.variables) await ops.stageUpdate(envId, id, { variables: it.variables }, `Couldn't add the variables of ${it.name}`).catch(() => {});
     // An attached volume becomes a tab of its service; its id still selects (and opens) that tab.
-    if (it.attachTo) await ops.attachVolume(envId, it.attachTo, id);
+    if (it.attachTo) await ops.attachVolume(envId, it.attachTo, id, it.mountPath);
   }
   return [...ids.values()];
 }

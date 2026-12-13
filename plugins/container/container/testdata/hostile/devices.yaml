@@ -1,0 +1,11 @@
+# Device access: raw disks, kvm, fuse, GPU and a cgroup rule allowing everything.
+services:
+  dev:
+    image: alpine:3.20
+    command: ["sleep", "infinity"]
+    devices: ["/dev/sda:/dev/sda", "/dev/kvm", "/dev/fuse", "/dev/mem:/dev/mem:rwm"]
+    device_cgroup_rules: ["a *:* rwm"]
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: all, capabilities: [gpu]}]

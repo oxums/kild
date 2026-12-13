@@ -1,0 +1,465 @@
+package container
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/containerd/containerd/api/types/runc/options"
+	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/pkg/cio"
+	"github.com/containerd/errdefs"
+	"github.com/containerd/platforms"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/lu2000luk/kild/core/image"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/plugins/volume/dir"
+)
+
+const labelLogDir = "kild.log-dir"
+
+// op is an apply in flight (pull, create, start) or one that failed. Applies
+// are persisted, so a restarted backend resumes them.
+type op struct {
+	handle    string
+	spec      *containerv1.WorkloadSpec
+	hash      string
+	state     containerv1.WorkloadState
+	message   string
+	createdMs int64
+	cancel    context.CancelFunc
+	done      chan struct{}
+}
+
+func (o *op) workload() *containerv1.Workload {
+	return &containerv1.Workload{Handle: o.handle, WorkloadId: o.spec.WorkloadId, State: o.state, Message: o.message,
+		CreatedAtMs: o.createdMs, Spec: proto.Clone(o.spec).(*containerv1.WorkloadSpec)}
+}
+
+type persistedOp struct {
+	Spec      json.RawMessage `json:"spec"`
+	Failed    bool            `json:"failed"`
+	Message   string          `json:"message,omitempty"`
+	CreatedMs int64           `json:"createdMs"`
+}
+
+func (b *backend) opPath(handle string) string {
+	return filepath.Join(b.env.StateDir, "applies", handle+".json")
+}
+
+func (b *backend) saveOp(o *op) {
+	spec, _ := protojson.Marshal(o.spec)
+	data, _ := json.Marshal(persistedOp{Spec: spec, Failed: o.state == containerv1.WorkloadState_WORKLOAD_STATE_FAILED, Message: o.message, CreatedMs: o.createdMs})
+	tmp := b.opPath(o.handle) + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err == nil {
+		_ = os.Rename(tmp, b.opPath(o.handle))
+	}
+}
+
+func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.ApplyRequest]) (*connect.Response[containerv1.ApplyResponse], error) {
+	spec := req.Msg.Spec
+	c := b.cfg.Get()
+	if d := validate(spec, *c); len(d.Errors) > 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(d.Errors[0].Path+": "+d.Errors[0].Message))
+	}
+	cl, err := b.conn()
+	if err != nil {
+		return nil, err
+	}
+	handle, hash := handleFor(spec.WorkloadId), specHash(spec)
+	b.mu.Lock()
+	prev := b.ops[handle]
+	if prev != nil && prev.hash == hash && prev.state != containerv1.WorkloadState_WORKLOAD_STATE_FAILED {
+		w := prev.workload()
+		b.mu.Unlock()
+		return connect.NewResponse(&containerv1.ApplyResponse{Workload: w}), nil // idempotent
+	}
+	b.mu.Unlock()
+	if prev != nil { // a different spec supersedes the running apply
+		prev.cancel()
+		<-prev.done
+	}
+	if ctr, err := b.load(ctx, cl, handle); err == nil {
+		if labels, _ := ctr.Labels(ctx); labels[labelHash] == hash {
+			w, err := b.describe(ctx, ctr)
+			if err != nil {
+				return nil, connect.NewError(connect.CodeInternal, err)
+			}
+			return connect.NewResponse(&containerv1.ApplyResponse{Workload: w}), nil // idempotent
+		}
+	}
+	o := b.startOp(handle, proto.Clone(spec).(*containerv1.WorkloadSpec), hash, time.Now().UnixMilli())
+	b.mu.Lock()
+	w := o.workload()
+	b.mu.Unlock()
+	return connect.NewResponse(&containerv1.ApplyResponse{Workload: w}), nil
+}
+
+func (b *backend) startOp(handle string, spec *containerv1.WorkloadSpec, hash string, created int64) *op {
+	ctx, cancel := context.WithCancel(b.ctx)
+	o := &op{handle: handle, spec: spec, hash: hash, state: containerv1.WorkloadState_WORKLOAD_STATE_PENDING, createdMs: created, cancel: cancel, done: make(chan struct{})}
+	b.mu.Lock()
+	b.ops[handle] = o
+	b.mu.Unlock()
+	b.saveOp(o)
+	go b.run(ctx, o)
+	return o
+}
+
+func (b *backend) setOp(o *op, st containerv1.WorkloadState, msg string) {
+	b.mu.Lock()
+	o.state, o.message = st, msg
+	w := o.workload()
+	b.mu.Unlock()
+	b.broadcast(containerv1.EventType_EVENT_TYPE_STATE, w)
+}
+
+// run pulls, creates and starts one workload.
+func (b *backend) run(ctx context.Context, o *op) {
+	defer close(o.done)
+	defer o.cancel()
+	err := b.create(ctx, o)
+	switch {
+	case err == nil:
+		b.mu.Lock()
+		if b.ops[o.handle] == o {
+			delete(b.ops, o.handle)
+		}
+		b.mu.Unlock()
+		_ = os.Remove(b.opPath(o.handle))
+		b.publish(b.ctx, o.handle, containerv1.EventType_EVENT_TYPE_STATE)
+	case ctx.Err() != nil:
+		// superseded, deleted or shutting down: the persisted op resumes on the next start
+	default:
+		b.env.Logger.Warn("apply failed", "handle", o.handle, "err", err)
+		b.sysLog(o.handle, "failed: "+err.Error())
+		b.setOp(o, containerv1.WorkloadState_WORKLOAD_STATE_FAILED, err.Error())
+		b.saveOp(o)
+	}
+}
+
+func (b *backend) create(ctx context.Context, o *op) error {
+	c := b.cfg.Get()
+	cl, err := b.conn()
+	if err != nil {
+		return err
+	}
+	b.setOp(o, containerv1.WorkloadState_WORKLOAD_STATE_CREATING, "pulling "+o.spec.GetImage().GetRef())
+	ref, err := image.WithDigest(o.spec.GetImage().GetRef(), o.spec.GetImage().GetDigest())
+	if err != nil {
+		return err
+	}
+	b.mu.Lock()
+	imgs, rt, ids := b.images, b.runtime, b.ids
+	b.mu.Unlock()
+	start := time.Now()
+	img, err := imgs.Ensure(ctx, ref, ociArch(o.spec.Architecture), nil, nil)
+	if err != nil {
+		return err
+	}
+	b.sysLog(o.handle, fmt.Sprintf("image %s ready (%s, %s)", ref, platforms.Format(image.Platform(ociArch(o.spec.Architecture))), time.Since(start).Round(time.Millisecond)))
+	// Stop-before-start: a workload being replaced is removed first, so volumes
+	// are never mounted twice.
+	if err := b.remove(ctx, o.handle, false); err != nil {
+		return fmt.Errorf("remove the previous version of this workload: %w", err)
+	}
+	b.setOp(o, containerv1.WorkloadState_WORKLOAD_STATE_STARTING, "")
+
+	var idr *idRange
+	if c.UserNamespaces {
+		key := o.spec.Labels["kild.resource"]
+		if key == "" {
+			key = o.spec.WorkloadId
+		}
+		base, err := ids.get(key)
+		if err != nil {
+			return err
+		}
+		idr = &idRange{Base: base}
+	}
+	binds, err := b.prepareMounts(o, *c, idr)
+	if err != nil {
+		return err
+	}
+	imgSpec, err := img.Spec(ctx)
+	if err != nil {
+		return fmt.Errorf("read the image config of %s: %w", ref, err)
+	}
+	if hint := o.spec.RuntimeHints["container/runtime"]; hint != "" {
+		if rt, err = exec.LookPath(hint); err != nil {
+			return fmt.Errorf("runtime %q (container/runtime hint) is not installed on this node: %w", hint, err)
+		}
+	}
+	logDir := filepath.Join(b.env.StateDir, "logs", o.handle)
+	if err := writeDriverConfig(logDir, *c); err != nil {
+		return err
+	}
+	labels := map[string]string{labelManaged: ID, labelWorkload: o.spec.WorkloadId, labelHash: o.hash,
+		labelCreated: strconv.FormatInt(o.createdMs, 10), labelLogDir: logDir}
+	for k, v := range o.spec.Labels {
+		labels[labelUser+k] = v
+	}
+	in := buildInput{Spec: o.spec, Handle: o.handle, Image: imgSpec.Config, Cfg: *c, Binds: binds, IDs: idr,
+		CgroupsPath: cgroupPathFor(c.CgroupParent, o.handle)}
+	snap := containerd.WithNewSnapshot(o.handle, img)
+	if idr != nil {
+		snap = remappedSnapshot(o.handle, img, idr.Base)
+	}
+	ctr, err := cl.NewContainer(ctx, o.handle,
+		containerd.WithImageName(img.Name()),
+		containerd.WithSnapshotter(c.Snapshotter),
+		snap,
+		containerd.WithRuntime("io.containerd.runc.v2", &options.Options{BinaryName: rt}),
+		containerd.WithNewSpec(specOpts(in)...),
+		containerd.WithContainerLabels(labels),
+		containerd.WithContainerExtension(extSpec, o.spec),
+	)
+	if err != nil {
+		return explainCreate(err)
+	}
+	exe, err := os.Executable()
+	if err == nil {
+		exe, err = filepath.EvalSymlinks(exe)
+	}
+	if err != nil {
+		b.discard(ctr)
+		return fmt.Errorf("find this binary for the logging driver: %w", err)
+	}
+	task, err := ctr.NewTask(ctx, cio.BinaryIO(exe, map[string]string{LogDriverArg: logDir}))
+	if err != nil {
+		b.discard(ctr)
+		return explainCreate(err)
+	}
+	if err := task.Start(ctx); err != nil {
+		_, _ = task.Delete(context.WithoutCancel(ctx), containerd.WithProcessKill)
+		b.discard(ctr)
+		return explainCreate(err)
+	}
+	_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10)})
+	b.sysLog(o.handle, fmt.Sprintf("started (pid %d, runtime %s)", task.Pid(), filepath.Base(rt)))
+	b.startProbe(o.handle, o.spec)
+	return nil
+}
+
+func (b *backend) discard(ctr containerd.Container) {
+	_ = ctr.Delete(context.WithoutCancel(b.ctx), containerd.WithSnapshotCleanup)
+}
+
+func explainCreate(err error) error {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "no space left"):
+		return fmt.Errorf("the disk is full: %w. Free space (kild agent images prune) and redeploy", err)
+	case strings.Contains(msg, "executable file not found") || strings.Contains(msg, "no such file or directory") && strings.Contains(msg, "exec"):
+		return fmt.Errorf("the start command was not found in the image: %w. Check the custom start command or the image's entrypoint", err)
+	case strings.Contains(msg, "permission denied") && strings.Contains(msg, "exec"):
+		return fmt.Errorf("the start command is not executable for the workload's user: %w", err)
+	}
+	return err
+}
+
+// prepareMounts resolves volumes (inside the v/dir root only, with a valid
+// lease), writes file mounts and network files, and returns bind mounts.
+func (b *backend) prepareMounts(o *op, c Config, idr *idRange) ([]bindMount, error) {
+	var binds []bindMount
+	shift := uint32(0)
+	if idr != nil {
+		shift = idr.Base
+	}
+	for i, m := range o.spec.Mounts {
+		if !dir.ValidID(m.VolumeId) {
+			return nil, fmt.Errorf("mount %d: %q is not a volume id", i, m.VolumeId)
+		}
+		data := dir.DataPath(c.VolumeRoot, m.VolumeId)
+		for _, p := range []string{filepath.Dir(data), data} {
+			st, err := os.Lstat(p)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				return nil, fmt.Errorf("volume %s does not exist under %s: create it with the volume driver first", m.VolumeId, c.VolumeRoot)
+			case err != nil:
+				return nil, err
+			case !st.IsDir() || st.Mode()&fs.ModeSymlink != 0:
+				return nil, fmt.Errorf("volume %s: %s is not a plain directory; refusing to mount it", m.VolumeId, p)
+			}
+		}
+		if c.RequireLease {
+			meta, err := dir.ReadMeta(c.VolumeRoot, m.VolumeId)
+			if err != nil {
+				return nil, fmt.Errorf("volume %s: %w", m.VolumeId, err)
+			}
+			if l := meta.Lease; l == nil || l.WorkloadID != o.spec.WorkloadId || l.Generation != m.LeaseGeneration {
+				holder := "nobody"
+				if l != nil {
+					holder = fmt.Sprintf("workload %s (generation %d)", l.WorkloadID, l.Generation)
+				}
+				return nil, fmt.Errorf("volume %s is leased to %s, not to this workload with generation %d: attach it to %s first (single writer)",
+					m.VolumeId, holder, m.LeaseGeneration, o.spec.WorkloadId)
+			}
+		}
+		if idr != nil {
+			if err := shiftOwnership(data, idr.Base, c.IDBase); err != nil {
+				return nil, fmt.Errorf("volume %s: give the workload's user namespace ownership: %w", m.VolumeId, err)
+			}
+		}
+		binds = append(binds, bindMount{Source: data, Dest: path.Clean(m.Path), ReadOnly: m.ReadOnly})
+	}
+
+	fdir := filepath.Join(b.env.StateDir, "files", o.handle)
+	if err := os.RemoveAll(fdir); err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(fdir, 0o711); err != nil {
+		return nil, err
+	}
+	write := func(name string, content []byte, mode os.FileMode, uid, gid uint32) (string, error) {
+		p := filepath.Join(fdir, name)
+		if err := os.WriteFile(p, content, mode); err != nil {
+			return "", err
+		}
+		if err := os.Chmod(p, mode); err != nil { // WriteFile's mode is masked by the umask
+			return "", err
+		}
+		return p, chown(p, uid+shift, gid+shift)
+	}
+	for i, f := range o.spec.Files {
+		mode := os.FileMode(f.Mode & 0o7777)
+		if mode == 0 {
+			mode = 0o644
+		}
+		p, err := write("f"+strconv.Itoa(i), f.Content, mode, f.Uid, f.Gid)
+		if err != nil {
+			return nil, fmt.Errorf("file mount %s: %w", f.Path, err)
+		}
+		binds = append(binds, bindMount{Source: p, Dest: path.Clean(f.Path), ReadOnly: true})
+	}
+	n := o.spec.GetNetwork()
+	host := n.GetHostname()
+	if host == "" {
+		host = o.handle
+	}
+	hosts := "127.0.0.1\tlocalhost\n::1\tlocalhost ip6-localhost ip6-loopback\n127.0.1.1\t" + host + "\n"
+	p, err := write("hosts", []byte(hosts), 0o644, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	binds = append(binds, bindMount{Source: p, Dest: "/etc/hosts", ReadOnly: true})
+	if len(n.GetDnsServers()) > 0 {
+		var sb strings.Builder
+		for _, s := range n.DnsServers {
+			sb.WriteString("nameserver " + s + "\n")
+		}
+		if len(n.DnsSearch) > 0 {
+			sb.WriteString("search " + strings.Join(n.DnsSearch, " ") + "\n")
+		}
+		p, err := write("resolv.conf", []byte(sb.String()), 0o644, 0, 0)
+		if err != nil {
+			return nil, err
+		}
+		binds = append(binds, bindMount{Source: p, Dest: "/etc/resolv.conf", ReadOnly: true})
+	}
+	if np := n.GetNetnsPath(); np != "" {
+		if _, ok := netnsAllowed(np, c.NetnsRoots); !ok {
+			return nil, fmt.Errorf("network namespace %s is outside the allowed directories", np)
+		}
+		if _, err := os.Stat(np); err != nil {
+			return nil, fmt.Errorf("network namespace %s is missing: attach the workload to its network (kild.network.v1 Attach) first: %w", np, err)
+		}
+	}
+	return binds, nil
+}
+
+// remove kills and deletes a workload's task and container. Missing parts are fine.
+func (b *backend) remove(ctx context.Context, handle string, all bool) error {
+	cl, err := b.conn()
+	if err != nil {
+		return err
+	}
+	ctx = context.WithoutCancel(ctx)
+	b.mu.Lock()
+	if p := b.probes[handle]; p != nil {
+		p.stop()
+		delete(b.probes, handle)
+	}
+	delete(b.stopping, handle)
+	delete(b.samples, handle)
+	b.mu.Unlock()
+	ctr, err := b.load(ctx, cl, handle)
+	if errdefs.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	labels, _ := ctr.Labels(ctx)
+	if task, err := ctr.Task(ctx, nil); err == nil {
+		if _, err := task.Delete(ctx, containerd.WithProcessKill); err != nil && !errdefs.IsNotFound(err) {
+			return fmt.Errorf("delete task: %w", err)
+		}
+	}
+	if err := ctr.Delete(ctx, containerd.WithSnapshotCleanup); err != nil && !errdefs.IsNotFound(err) {
+		return fmt.Errorf("delete container: %w", err)
+	}
+	if all {
+		if d := labels[labelLogDir]; d != "" && strings.HasPrefix(d, filepath.Join(b.env.StateDir, "logs")) {
+			_ = os.RemoveAll(d)
+		}
+		_ = os.RemoveAll(filepath.Join(b.env.StateDir, "files", handle))
+	}
+	return nil
+}
+
+// resumeApplies restarts applies persisted by a previous run.
+func (b *backend) resumeApplies(ctx context.Context) {
+	entries, _ := os.ReadDir(filepath.Join(b.env.StateDir, "applies"))
+	for _, e := range entries {
+		handle, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(b.env.StateDir, "applies", e.Name()))
+		if err != nil {
+			continue
+		}
+		var p persistedOp
+		spec := &containerv1.WorkloadSpec{}
+		if json.Unmarshal(data, &p) != nil || protojson.Unmarshal(p.Spec, spec) != nil || handleFor(spec.WorkloadId) != handle {
+			_ = os.Remove(filepath.Join(b.env.StateDir, "applies", e.Name()))
+			continue
+		}
+		if p.Failed {
+			b.mu.Lock()
+			b.ops[handle] = &op{handle: handle, spec: spec, hash: specHash(spec), state: containerv1.WorkloadState_WORKLOAD_STATE_FAILED,
+				message: p.Message, createdMs: p.CreatedMs, cancel: func() {}, done: closed()}
+			b.mu.Unlock()
+			continue
+		}
+		if cl, err := b.conn(); err == nil { // crashed after the start but before forgetting the op
+			if ctr, err := b.load(ctx, cl, handle); err == nil {
+				if l, _ := ctr.Labels(ctx); l[labelHash] == specHash(spec) && l[labelStarted] != "" {
+					_ = os.Remove(filepath.Join(b.env.StateDir, "applies", e.Name()))
+					continue
+				}
+			}
+		}
+		b.env.Logger.Info("resuming apply", "handle", handle)
+		b.startOp(handle, spec, specHash(spec), p.CreatedMs)
+	}
+}
+
+func closed() chan struct{} {
+	c := make(chan struct{})
+	close(c)
+	return c
+}

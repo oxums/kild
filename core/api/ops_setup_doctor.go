@@ -1,0 +1,154 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lu2000luk/kild/core/agent"
+	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/doctor"
+)
+
+// doctorProbe inspects the host; tests replace it with a fake.
+var doctorProbe = doctor.Default
+
+var setBundleLogLines = config.NewInt("doctor.bundle.log_lines", 50,
+	config.Desc("Bundle log lines", "How many recent log lines per component the diagnostic bundle includes."),
+	config.Range(0, 10_000), config.GroupOf("doctor"), config.IsAdvanced())
+
+// instanceAdmin returns the caller if they are an instance owner or admin.
+func (s *Server) instanceAdmin(ctx context.Context) (*auth.Principal, error) {
+	p, err := me(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !p.IsAdmin() {
+		return nil, problem(http.StatusForbidden, "admin_only", "Only instance admins can do this",
+			"The doctor shows host details (addresses, ports, disk). Ask an owner or admin to run it, or to make you an admin in Settings › Users.")
+	}
+	return p, nil
+}
+
+// doctorReport runs the selected check groups.
+func (s *Server) doctorReport(ctx context.Context, groups []string, domain string) doctor.Report {
+	var probeGroups []string
+	for _, g := range groups {
+		if g != doctor.GroupComponents {
+			probeGroups = append(probeGroups, g)
+		}
+	}
+	r := doctor.Report{At: time.Now().UTC(), Checks: []doctor.Check{}}
+	if len(probeGroups) > 0 {
+		r = doctorProbe().Run(ctx, doctor.Options{DataDir: s.dataDir, Groups: probeGroups, Domain: domain, Limits: doctor.LimitsFrom(s.cfg), AgentStateDir: agent.StateDir(s.cfg)})
+	} else {
+		r.Host = doctorProbe().Host(s.dataDir)
+	}
+	if slices.Contains(groups, doctor.GroupComponents) && s.host != nil {
+		r.Checks = append(r.Checks, doctor.ComponentChecks(s.host.List())...)
+	}
+	return r
+}
+
+func (s *Server) registerDoctor() {
+	tags := []string{"Doctor"}
+	type doctorIn struct {
+		Group  []string `query:"group" doc:"Check groups (repeat or comma-separate): host, network, components. Default: all three. network makes outbound requests (public address lookup, DNS) and takes up to doctor.network.timeout per check."`
+		Domain string   `query:"domain" maxLength:"253" doc:"With network: also check that this domain and *.domain resolve to this host's public address."`
+	}
+	groupsOf := func(in []string) ([]string, error) {
+		gs := splitList(in)
+		if len(gs) == 0 {
+			return []string{doctor.GroupHost, doctor.GroupNetwork, doctor.GroupComponents}, nil
+		}
+		for _, g := range gs {
+			if g != doctor.GroupHost && g != doctor.GroupNetwork && g != doctor.GroupComponents {
+				return nil, problem(http.StatusUnprocessableEntity, "invalid_group", "Unknown check group",
+					fmt.Sprintf("%q is not a check group. Use host, network or components.", g))
+			}
+		}
+		return gs, nil
+	}
+
+	huma.Register(s.api, huma.Operation{OperationID: "run-doctor", Method: http.MethodGet, Path: "/v1/admin/doctor", Tags: tags,
+		Summary: "Check the host and components (admins)",
+		Description: "Runs the doctor: host facts (OS, architecture, CPU, memory, disk, cgroup v2, KVM, systemd, firewall), ingress ports, the public address, " +
+			"optionally a domain's DNS, and each component's health. Every check that isn't ok carries a `detail` (what and why) and a `fix` (how, as prose); when a shell command fixes it, `command` holds only that command, ready to copy. " +
+			"The setup wizard's host and reachability steps use it too. Thresholds: doctor.* settings."},
+		func(ctx context.Context, in *doctorIn) (*struct{ Body doctor.Report }, error) {
+			if _, err := s.instanceAdmin(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			groups, err := groupsOf(in.Group)
+			if err != nil {
+				return nil, err
+			}
+			return &struct{ Body doctor.Report }{s.doctorReport(ctx, groups, in.Domain)}, nil
+		})
+
+	type bundleOut struct {
+		ContentType        string `header:"Content-Type"`
+		ContentDisposition string `header:"Content-Disposition"`
+		Body               []byte
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "doctor-bundle", Method: http.MethodGet, Path: "/v1/admin/doctor/bundle", Tags: tags,
+		Summary: "Download a diagnostic bundle (admins)",
+		Description: "One plain-text file for support: every doctor check, host facts, settings that differ from their defaults, component states and their recent logs. " +
+			"Secrets, tokens, passwords, keys and recovery codes are redacted; secret settings are left out entirely. Read it before sharing."},
+		func(ctx context.Context, in *doctorIn) (*bundleOut, error) {
+			if _, err := s.instanceAdmin(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			groups, err := groupsOf(in.Group)
+			if err != nil {
+				return nil, err
+			}
+			r := s.doctorReport(ctx, groups, in.Domain)
+			b := doctor.Bundle(s.version, r, s.bundleSections()...)
+			return &bundleOut{ContentType: "text/plain; charset=utf-8",
+				ContentDisposition: fmt.Sprintf(`attachment; filename="kild-diagnostics-%s.txt"`, r.At.Format("20060102-150405")), Body: b}, nil
+		})
+}
+
+// bundleSections: changed settings (never secret ones), components and their logs.
+func (s *Server) bundleSections() []doctor.Section {
+	var set strings.Builder
+	secret := map[string]bool{}
+	for _, d := range config.Defs(false) {
+		secret[d.Key] = d.Secret
+	}
+	for _, v := range s.cfg.ResolveAll(config.Instance, false) {
+		if v.Source == config.FromDefault || secret[v.Key] {
+			continue
+		}
+		val, _ := json.Marshal(v.Value)
+		fmt.Fprintf(&set, "%s = %s  (%s)\n", v.Key, val, v.Source)
+	}
+	out := []doctor.Section{{Title: "settings (changed from default)", Body: set.String()}}
+	if s.host == nil {
+		return out
+	}
+	n := setBundleLogLines.Get(s.cfg, config.Instance)
+	for _, snap := range s.host.List() {
+		j, _ := json.MarshalIndent(snap, "", "  ")
+		var b strings.Builder
+		b.Write(j)
+		if lines, err := s.host.Logs(snap.ID); err == nil && n > 0 {
+			b.WriteString("\n-- recent log --\n")
+			for _, l := range lines[max(0, len(lines)-n):] {
+				line, _ := json.Marshal(l)
+				b.Write(line)
+				b.WriteByte('\n')
+			}
+		}
+		out = append(out, doctor.Section{Title: "component " + snap.Name + " (" + snap.ID + ")", Body: b.String()})
+	}
+	return out
+}

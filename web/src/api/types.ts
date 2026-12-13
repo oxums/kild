@@ -21,6 +21,23 @@ export interface User {
   role: "owner" | "admin" | "user";
 }
 
+/** Who did what in a project (GET /v1/projects/{id}/activity; live as "activity" on project.<id>). */
+export interface ActivityItem {
+  seq: number;
+  /** changes.applied, deploy.started, deploy.succeeded, deploy.failed, deploy.crashed, deploy.cancelled, deploy.restarted, deploy.removed, cron.ran */
+  kind: string;
+  /** One readable sentence, e.g. "Deployed web-app (revision 4)". */
+  text: string;
+  time: ISODate;
+  /** A user id, or "system". */
+  actorId?: string;
+  environmentId?: ID;
+  resourceId?: ID;
+  deploymentId?: ID;
+  revision?: number;
+  message?: string;
+}
+
 export interface Session {
   user: User;
   /** Instance setup is done; when false the UI shows the setup-token screen. */
@@ -113,8 +130,28 @@ export interface Volume {
   id: ID;
   name: string;
   usedBytes: number;
+  /** 0 when it is in a size group: the group's max is its limit. */
   sizeBytes: number;
   mountPath: string;
+  /** Its size group (D48), if any. */
+  sizeGroup?: ID;
+}
+
+/** A size group (D48): a named quota its volumes share; a member has no size of its own. */
+export interface SizeGroup {
+  id: ID;
+  name: string;
+  maxBytes: number;
+  /** What its volumes use together. */
+  usedBytes: number;
+  /** Its volumes (the draft included). */
+  volumes: ID[];
+  /** True: usedBytes and enforced come from the volume driver; false: usedBytes is an estimate. */
+  measured?: boolean;
+  /** The driver blocks writes at maxBytes. */
+  enforced?: boolean;
+  /** Why the max isn't enforced, and how to turn enforcement on. */
+  enforcementDetail?: string;
 }
 
 /** A resource on the canvas: the spec from the environment document joined with its live status. */
@@ -139,6 +176,8 @@ export interface Resource {
   /** Volumes only: space used and size. */
   usedBytes?: number;
   sizeBytes?: number;
+  /** Volumes only: its size group (D48). */
+  sizeGroup?: ID;
   /** Resource ids this one references through its variables (derived by the server, read-only). */
   references: ID[];
   /** What the node shows, or undefined if never deployed. */
@@ -237,7 +276,13 @@ export interface EnvironmentView {
   resources: Resource[];
   wires: WireRef[];
   /** Limits the canvas checks before the server would refuse. */
-  limits?: { serviceVolumes: number };
+  limits?: {
+    serviceVolumes: number;
+    /** The volume driver blocks writes at a size group's max (D48); false: it only tracks usage. */
+    sharedQuota?: boolean;
+  };
+  /** Size groups (D48); absent when the server has none yet. */
+  sizeGroups?: SizeGroup[];
   /** Your draft. */
   changeset: Changeset | null;
   /** Other members' drafts in this environment: in the snapshot, then kept current by live `changeset.updated` events. */
@@ -296,6 +341,8 @@ export interface JsonSchema {
   description?: string;
   default?: unknown;
   enum?: unknown[];
+  /** Typical values: string fields offer them as autocomplete suggestions. */
+  examples?: unknown[];
   properties?: Record<string, JsonSchema>;
   required?: string[];
   items?: JsonSchema;

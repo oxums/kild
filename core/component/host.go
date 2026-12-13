@@ -488,6 +488,8 @@ func (h *Host) Create(ctx context.Context, req CreateRequest) (Snapshot, error) 
 	}
 	if len(req.Config) == 0 {
 		req.Config = info.Defaults
+	} else if merged, err := withDefaults(info.Defaults, req.Config); err == nil {
+		req.Config = merged
 	}
 	d, err := h.Validate(ctx, req.Component, "", req.Config, false)
 	if err != nil {
@@ -552,6 +554,11 @@ func (h *Host) Update(ctx context.Context, id string, req UpdateRequest) (Snapsh
 		merged, err := sch.MergeSecrets(rec.Config, req.Config)
 		if err != nil {
 			return Snapshot{}, err
+		}
+		// As Create: fields the new config leaves out take the schema defaults (a PUT of
+		// two ports left o/victoria without a version to download).
+		if full, err := withDefaults(info.Defaults, merged); err == nil {
+			merged = full
 		}
 		d, err := h.Validate(ctx, rec.Component, id, merged, false)
 		if err != nil {
@@ -893,4 +900,22 @@ func safeName(s string) string {
 		}
 		return '-'
 	}, s)
+}
+
+// withDefaults fills top-level fields the config leaves out with the schema
+// defaults, so a partial config from the API starts like the form would.
+func withDefaults(defaults, cfg json.RawMessage) (json.RawMessage, error) {
+	var d, c map[string]json.RawMessage
+	if err := json.Unmarshal(cfg, &c); err != nil || c == nil {
+		return cfg, err
+	}
+	if err := json.Unmarshal(defaults, &d); err != nil {
+		return cfg, err
+	}
+	for k, v := range d {
+		if _, ok := c[k]; !ok {
+			c[k] = v
+		}
+	}
+	return json.Marshal(c)
 }

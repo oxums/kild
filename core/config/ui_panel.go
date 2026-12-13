@@ -18,8 +18,12 @@ var (
 	// ---- metrics ----
 	UIMetricsChartHeight = NewInt("ui.metrics.chart_height", 132, ui(Desc("Chart height", "Height of each chart in the service panel's Metrics tab."), Range(60, 480), UnitOf("px"))...)
 	UIMetricsPageHeight  = NewInt("ui.metrics.page_chart_height", 96, ui(Desc("Metrics page chart height", "Height of each small chart on the Metrics page."), Range(48, 400), UnitOf("px"))...)
+	UIMetricsLogHeight   = NewInt("ui.metrics.log_height", 440, ui(Desc("Log explorer height", "Height of the log explorer under the Metrics page's charts."), Range(200, 2000), UnitOf("px"))...)
 	UIMetricsLiveTail    = NewBool("ui.metrics.live_tail", true, ui(Desc("Live charts", "Append new samples to open charts as they arrive."))...)
 	UIMetricsCursorSync  = NewBool("ui.metrics.cursor_sync", true, ui(Desc("Linked cursors", "Hovering one chart shows the same moment on the others."))...)
+
+	// ---- activity ----
+	UIActivityPage = NewInt("ui.activity.page_size", 30, ui(Desc("Activity entries per page", "How many activity entries the feed loads at a time; scroll to the end for older ones."), Range(5, 200))...)
 
 	// ---- icon picker ----
 	UIIconsRecent = NewInt("ui.icons.recent", 16, ui(Desc("Recent icons", "How many recently picked icons the picker remembers."), Range(0, 48))...)

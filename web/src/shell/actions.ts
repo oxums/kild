@@ -1,5 +1,5 @@
 // Global actions: navigation, the shell's own overlays and undo / redo.
-import { Box, ChartSpline, Command, Grip, KeyRound, Keyboard, Link2, LogOut, Pencil, Plus, Smile, Redo2, RefreshCw, Settings, ArrowLeftRight, Trash2, Undo2 } from "lucide-react";
+import { Box, ChartSpline, Command, Grip, KeyRound, Keyboard, Link2, LogOut, Pencil, Plus, Smile, Redo2, RefreshCw, Settings, ArrowLeftRight, Stethoscope, Trash2, Undo2 } from "lucide-react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
@@ -157,6 +157,7 @@ registerActions([
   { id: "nav.settings", title: "Open settings", group: "Navigate", icon: Settings, shortcut: ["mod", ","], run: () => void router.navigate({ to: "/settings" }) },
   { id: "nav.settings.g", title: "Go to settings", group: "Navigate", icon: Settings, shortcut: ["g", "s"], when: () => false, run: () => void router.navigate({ to: "/settings" }) },
   { id: "nav.components", title: "Go to components", group: "Navigate", icon: Box, shortcut: ["g", "o"], run: () => void router.navigate({ to: "/components" }) },
+  { id: "nav.doctor", title: "Open doctor", group: "Navigate", icon: Stethoscope, keywords: ["health", "diagnostics", "checks", "dns", "bundle"], run: () => void router.navigate({ to: "/doctor" }) },
   { id: "nav.sandboxes", title: "Go to sandboxes", group: "Navigate", disabled: () => "Arrives in P3", run: () => {} },
   { id: "project.new", title: "New project", group: "Project", icon: Plus, keywords: ["create"], run: () => void router.navigate({ to: "/new" }) },
   {

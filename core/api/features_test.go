@@ -134,6 +134,7 @@ func (c *client) waitStatus(envID, resID string, ok func(statusOut) bool) status
 
 func TestStatusFlags(t *testing.T) {
 	h := newHarness(t)
+	h.fakes()
 	owner := h.setupOwner()
 	p := owner.project("flags")
 	env := "/v1/environments/" + p.Environment.ID
@@ -151,10 +152,6 @@ func TestStatusFlags(t *testing.T) {
 	}
 
 	// Restart: flagged while it runs, then back.
-	inst := config.Ref{Scope: config.ScopeInstance}
-	if err := h.cfg.Set(inst, "deploy.fake.restart_time", 300, ""); err != nil {
-		t.Fatal(err)
-	}
 	owner.ok("POST", "/v1/resources/"+resID+"/restart", nil, nil)
 	owner.waitStatus(p.Environment.ID, resID, func(s statusOut) bool { return s.Restarting && s.State == "active" })
 	owner.waitStatus(p.Environment.ID, resID, func(s statusOut) bool { return !s.Restarting })

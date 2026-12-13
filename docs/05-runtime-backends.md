@@ -120,9 +120,22 @@ A whole cluster is one target. Mapping:
 
 Objects are written with server-side apply under one field manager, so edits made with kubectl show up as drift. Status comes back through informers. Restart policies other than "always" are reported as unsupported through capabilities. Networking uses the `foreign` attachment (see [06-networking.md](06-networking.md)).
 
-### `c/docker` (optional, P3)
+### `c/docker` (optional, P2; Docker and Podman, D49)
 
-For hosts where the admin wants workloads on an existing Docker daemon. Not required by anything.
+For hosts that already run Docker or Podman and want workloads there. Instead of driving crun or runc itself like `c/container`, it talks to the daemon's API over its socket. Not required by anything; `c/container` stays the default.
+
+- **One component, two engines.** It speaks the Docker Engine API (no `docker` CLI). Podman is reached through its Docker-compatible API (`podman.socket`). The engine is detected from `/version` and reported in capabilities, so differences show up as capabilities, never as surprises.
+- **Endpoints**: `unix:///var/run/docker.sock`, rootful Podman `unix:///run/podman/podman.sock`, rootless Podman `unix://$XDG_RUNTIME_DIR/podman/podman.sock`, `tcp://` with TLS client certificates, and `ssh://`. Auto-detected in that order; the admin can pin one.
+- **Same spec, same allowlist.** The platform spec is translated into a container create request; nothing outside the allowlist can be expressed, exactly as with `c/container`. Access to the socket is root-equivalent on the host: the setup screen says so, and Kild never mounts the socket into a workload.
+- **Ownership and adoption.** Every object carries `kild.*` labels (instance, resource, deployment). The daemon owns the containers, so they keep running while Kild restarts or upgrades; Kild re-adopts them by label on start. Objects without Kild's labels are never touched.
+- **Images** live in the daemon's own image store, pulled from Kild's embedded registry or the source registry with the stored credentials. The host image service is not used.
+- **Networking**: one user-defined bridge network per environment, with each service's hostname as a network alias so `<hostname>.internal` resolves through the daemon's DNS. It uses the `foreign` attachment (see [06-networking.md](06-networking.md)). Docker rewrites the host firewall on its own, which is why it is not the default (see the rejected-options table in [01-decisions.md](01-decisions.md)). Kild's isolation rules hold only between environments' networks, and the UI says so.
+- **Volumes**: daemon named volumes (`local` driver), labelled like containers. Size limits and size groups (D48) are reported as unsupported unless the daemon's storage supports quotas (XFS with `pquota`).
+- **Limits**: CPU, memory and PIDs map to the create request. Network speed limits and quotas (D47) are unsupported through capabilities.
+- **Logs, metrics, shell and files** use the daemon's logs, stats, exec (with a TTY for the Shell tab) and archive APIs.
+- **Rootless Podman**: ports below 1024 and cgroup limits need host setup (`net.ipv4.ip_unprivileged_port_start`, cgroup delegation). The component detects both and explains the fix instead of failing a deploy.
+- **Architectures**: the daemon's registered platforms; emulation only where `binfmt_misc` handlers are installed.
+- Passes the container conformance suite, with capability-gated cases skipped where the engine reports them unsupported.
 
 ## Architectures (D12)
 
@@ -173,3 +186,4 @@ Rules:
 - **Mounted at start only**, never during build or pre-deploy, matching Railway.
 - **Moving a volume between nodes** is snapshot, transfer, restore, with downtime. The UI shows this plainly.
 - **Restore is staged.** Restoring a backup creates a new volume and stages the swap; the old volume is kept unmounted until the user removes it.
+- **Size groups (D48)** are the contract's `shared_quota` capability (`PutGroup`, `GetGroup`, `DeleteGroup`, `SetVolumeGroup`). `v/dir` gives each group a filesystem project id (from `projectIdBase`), tags member data directories with it (`FS_IOC_FSSETXATTR` + `PROJINHERIT`, as `xfs_quota project -s` does) and sets the group's max as a project block limit with `quotactl(2)`. That needs the volume directory on XFS mounted with `prjquota`, or on ext4 with the `project,quota` features and a kernel built with `CONFIG_QFMT_V2` (WSL's isn't). Otherwise `Group.enforced` is false, `enforcement_detail` gives the fix, usage is measured by walking the members, and writes are not blocked. A full XFS project returns `ENOSPC`; ext4 returns `EDQUOT`.

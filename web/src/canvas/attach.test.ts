@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Volume } from "@/api/types";
-import { attachRows, freeMountPath, nodeHeight } from "./attach";
+import { attachRows, freeMountPath, mountPathError, nodeHeight } from "./attach";
 
 const vol = (id: string): Volume => ({ id, name: id, usedBytes: 0, sizeBytes: 1, mountPath: `/${id}` });
 
@@ -23,6 +23,14 @@ describe("attachment tabs", () => {
   it("picks a free mount path", () => {
     expect(freeMountPath([], "/data")).toBe("/data");
     expect(freeMountPath(["/data", "/data-2"], "/data")).toBe("/data-3");
+  });
+
+  it("validates a mount path", () => {
+    expect(mountPathError("/srv/media/", ["/data"], "web")).toBeUndefined();
+    expect(mountPathError("data", [], "web")).toMatch(/Start the path with \//);
+    expect(mountPathError("/", [], "web")).toMatch(/at \//);
+    expect(mountPathError("/a/../etc", [], "web")).toMatch(/\.\./);
+    expect(mountPathError("/data/", ["/data"], "web")).toBe("web already mounts a volume at /data");
   });
 });
 

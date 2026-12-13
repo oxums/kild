@@ -1,0 +1,553 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/activity"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+)
+
+// deploy starts the replicas, waits for them to be healthy and cuts over.
+// Re-running it after a crash is safe: Apply and Attach are idempotent per
+// workload id, so it picks up the replicas that already exist.
+func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
+	cfg := specOf(snap.Resource).Config
+	if strings.TrimSpace(cfg.CronSchedule) != "" {
+		return e.schedule(ctx, d, snap)
+	}
+	c, err := e.comps.Container(snap.Bindings[KindContainer])
+	if err != nil {
+		return err
+	}
+	image := firstOf(d.ImageDigest, snap.Image)
+	env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
+	if err != nil {
+		_, ferr := e.fail(ctx, d, domain.DeployFailed, err.Error())
+		return ferr
+	}
+	if len(snap.Volumes) > 0 {
+		// A volume cannot be mounted twice: stop the previous deployment first (docs/03 "Volumes force stop-before-start").
+		e.logs(d.ResourceID, d.ID, "system", "This service has a volume: stopping the previous deployment before starting the new one (a short gap is expected)")
+		if err := e.stopPrevious(ctx, d, snap); err != nil {
+			return err
+		}
+	}
+	n := cfg.replicas()
+	if n > 1 && len(snap.Volumes) > 0 {
+		_, err := e.fail(ctx, d, domain.DeployFailed, fmt.Sprintf("This service has %d replicas and a volume, but a volume has a single writer. "+
+			"Set replicas to 1 in the service's settings, or detach the volume, and deploy again.", n))
+		return err
+	}
+	e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Starting %d replica(s) of %s", n, image))
+	for i := range n {
+		net, _, err := e.attach(ctx, d, snap, workloadID(d.ID, i), i)
+		if err != nil {
+			return err
+		}
+		spec := e.workloadSpec(d, snap, image, env, i, net)
+		if err := e.leaseMounts(ctx, d, snap, spec); err != nil {
+			_, ferr := e.fail(ctx, d, domain.DeployFailed, err.Error()+". Check the volume driver in Settings → Components and deploy again.")
+			return ferr
+		}
+		if i == 0 {
+			if msg := e.validate(ctx, c, spec); msg != "" {
+				_, err := e.fail(ctx, d, domain.DeployFailed, msg)
+				return err
+			}
+		}
+		err = retryUnavailable(ctx, e.retry(snap), func() error {
+			_, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
+			return err
+		})
+		if connect.CodeOf(err) == connect.CodeInvalidArgument || connect.CodeOf(err) == connect.CodeFailedPrecondition {
+			_, ferr := e.fail(ctx, d, domain.DeployFailed, "The container backend refused the workload: "+connectMsg(err))
+			return ferr
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if err := e.callHook(ctx, "deploying.applied", d.ID); err != nil {
+		return err
+	}
+	if cfg.HealthcheckPath != "" && snap.Port > 0 && snap.Resource.Kind == domain.KindService {
+		e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Waiting for %s on port %d to answer 200 (up to %s)", cfg.HealthcheckPath, snap.Port, e.healthTimeout(snap)))
+	}
+	to, msg, err := e.waitReady(ctx, c, d, snap, n)
+	if err != nil {
+		return err
+	}
+	if to != domain.DeployActive {
+		e.cleanup(context.WithoutCancel(ctx), d, snap)
+		_, err := e.fail(ctx, d, to, msg)
+		return err
+	}
+	if cfg.HealthcheckPath != "" && snap.Port > 0 && snap.Resource.Kind == domain.KindService {
+		e.logs(d.ResourceID, d.ID, "system", "Health check passed")
+	}
+	e.logs(d.ResourceID, d.ID, "system", "Healthy: switching traffic to this deployment")
+	if err := e.callHook(ctx, "deploying.healthy", d.ID); err != nil {
+		return err
+	}
+	return e.cutover(ctx, d, snap, "Running")
+}
+
+func (e *Engine) callHook(ctx context.Context, step, id string) error {
+	if e.hook == nil {
+		return nil
+	}
+	return e.hook(ctx, step, id)
+}
+
+// validate asks the backend for errors before anything starts (contract Validate).
+func (e *Engine) validate(ctx context.Context, c containerv1connect.ContainerServiceClient, spec *containerv1.WorkloadSpec) string {
+	res, err := c.Validate(ctx, connect.NewRequest(&containerv1.ValidateRequest{Spec: spec}))
+	if err != nil {
+		return "" // Apply reports it
+	}
+	var msgs []string
+	for _, d := range res.Msg.GetDiagnostics().GetErrors() {
+		msgs = append(msgs, strings.TrimSpace(d.Path+": "+d.Message))
+	}
+	if len(msgs) == 0 {
+		return ""
+	}
+	return "The container backend cannot run this service: " + strings.Join(msgs, "; ") + ". Change the setting named above and deploy again."
+}
+
+// attach joins a workload to the environment's private network (replica
+// >= 0: under the service's hostname aliases; a cron run: none) and returns
+// where the backend joins it, and the attachment id.
+func (e *Engine) attach(ctx context.Context, d *domain.Deployment, snap *Snapshot, wid string, replica int) (*containerv1.NetworkJoin, string, error) {
+	id := snap.Bindings[KindNetwork]
+	if id == "" {
+		return nil, "", nil // no network component: the backend's default networking
+	}
+	n, err := e.comps.Network(id)
+	if err != nil {
+		return nil, "", err
+	}
+	cfg := specOf(snap.Resource).Config
+	var nw *networkv1.Network
+	var att *networkv1.Attachment
+	err = retryUnavailable(ctx, e.retry(snap), func() error {
+		ens, err := n.EnsureNetwork(ctx, connect.NewRequest(&networkv1.EnsureNetworkRequest{Spec: &networkv1.NetworkSpec{
+			Id: d.EnvironmentID, ProjectId: snap.ProjectID, EnvironmentId: d.EnvironmentID, Ipv4: true}}))
+		if err != nil {
+			return err
+		}
+		nw = ens.Msg.Network
+		aliases := []string{}
+		if snap.Hostname != "" && replica >= 0 {
+			aliases = append(aliases, snap.Hostname, strconv.Itoa(replica+1)+"."+snap.Hostname)
+		}
+		req := &networkv1.AttachRequest{NetworkId: d.EnvironmentID, WorkloadId: wid, Aliases: aliases, Kind: networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS}
+		if cfg.IngressLimit > 0 || cfg.EgressLimit > 0 {
+			req.Limits = &networkv1.Limits{IngressBps: uint64(max(cfg.IngressLimit, 0)), EgressBps: uint64(max(cfg.EgressLimit, 0))}
+		}
+		res, err := n.Attach(ctx, connect.NewRequest(req))
+		if err == nil {
+			att = res.Msg.Attachment
+		}
+		return err
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	if att.GetNetnsPath() == "" {
+		return nil, att.GetId(), nil // a backend that takes a tap or a foreign attachment: nothing to join here
+	}
+	// The seam between net/* and c/*: the attachment exists before the
+	// workload, which joins its namespace and resolves through the gateway.
+	join := &containerv1.NetworkJoin{NetnsPath: att.GetNetnsPath()}
+	if nw.GetDns() != "" {
+		join.DnsServers = []string{nw.GetDns()}
+	} else {
+		for _, gw := range []string{nw.GetGatewayIpv4(), nw.GetGatewayIpv6()} {
+			if gw != "" {
+				join.DnsServers = append(join.DnsServers, gw)
+			}
+		}
+	}
+	if snap.Hostname != "" {
+		join.Hostname = snap.Hostname
+	}
+	return join, att.GetId(), nil
+}
+
+// waitReady polls the replicas until all run and pass their health check,
+// one exits or fails, or the health check timeout passes.
+func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, n int) (domain.DeploymentState, string, error) {
+	timeout := e.healthTimeout(snap)
+	deadline := time.Now().Add(timeout)
+	cfg := specOf(snap.Resource).Config
+	for {
+		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
+		if err != nil && !unavailable(err) {
+			return "", "", err
+		}
+		if err == nil {
+			ready := 0
+			for _, w := range res.Msg.Workloads {
+				if w.Spec.GetLabels()[LabelCron] != "" {
+					continue
+				}
+				switch w.State {
+				case containerv1.WorkloadState_WORKLOAD_STATE_FAILED:
+					return domain.DeployFailed, "Could not start: " + firstOf(w.Message, "the backend reported a failure") + ". Check the image name and that the registry is reachable.", nil
+				case containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
+					if w.OomKilled {
+						return domain.DeployCrashed, fmt.Sprintf("Killed for running out of memory while starting (limit %s). Raise memoryLimit in Settings → Resources.", bytesStr(cfg.MemoryLimit)), nil
+					}
+					return domain.DeployCrashed, fmt.Sprintf("Exited with code %d while starting. Check the deploy logs above; a start command or missing variable is the usual cause.", w.ExitCode), nil
+				case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
+					if w.Health == containerv1.Health_HEALTH_HEALTHY || w.Health == containerv1.Health_HEALTH_UNSPECIFIED {
+						ready++
+					}
+				}
+			}
+			if ready >= n {
+				return domain.DeployActive, "", nil
+			}
+		}
+		if time.Now().After(deadline) {
+			if cfg.HealthcheckPath != "" && snap.Port > 0 {
+				return domain.DeployFailed, fmt.Sprintf("Health check failed: %s on port %d did not answer 200 within %s. Make the app listen on $PORT (%d) and answer 200 there, "+
+					"or change healthcheckPath or healthcheckTimeout in Settings → Deploy.", cfg.HealthcheckPath, snap.Port, timeout, snap.Port), nil
+			}
+			return domain.DeployFailed, fmt.Sprintf("The service did not start within %s. Raise healthcheckTimeout in Settings → Deploy if it needs longer.", timeout), nil
+		}
+		if !sleep(ctx, e.poll(snap)) {
+			return "", "", ctx.Err()
+		}
+	}
+}
+
+func bytesStr(b float64) string {
+	if b <= 0 {
+		return "none"
+	}
+	return fmt.Sprintf("%.0f MiB", b/(1<<20))
+}
+
+// cutover makes d the serving deployment: Active, and every other serving
+// deployment of the resource Draining with its stop scheduled after the
+// overlap, in one transaction; then the routes follow.
+func (e *Engine) cutover(ctx context.Context, d *domain.Deployment, snap *Snapshot, msg string) error {
+	overlap := e.overlap(snap, d.EnvironmentID)
+	err := e.st.Tx(ctx, func(tx store.Tx) error {
+		if _, err := e.transitionTx(ctx, tx, d, domain.DeployActive, "", msg); err != nil {
+			return err
+		}
+		list, err := tx.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
+			States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping}}, store.Page{Limit: 100})
+		if err != nil {
+			return err
+		}
+		for _, o := range list.Items {
+			if o.ID != d.ID {
+				if err := e.retire(ctx, tx, o, overlap, "Replaced by "+d.ID); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if err := e.syncRoutes(ctx, ""); err != nil {
+		e.log.Warn("routes after cutover (the route loop retries)", "deployment", d.ID, "err", err)
+		e.routes.request()
+	}
+	return nil
+}
+
+// stopPrevious drains the resource's serving deployments now, without
+// overlap (for services with volumes).
+func (e *Engine) stopPrevious(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
+	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
+		States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping, domain.DeployDraining}}, store.Page{Limit: 100})
+	if err != nil {
+		return err
+	}
+	for _, o := range list.Items {
+		if o.State != domain.DeployDraining {
+			if err := e.st.Tx(ctx, func(tx store.Tx) error { return e.retire(ctx, tx, o, 0, "Stopping before "+d.ID+" (volume)") }); err != nil {
+				return err
+			}
+			if o, err = e.st.GetDeployment(ctx, o.ID); err != nil {
+				return err
+			}
+		}
+		if err := e.drain(ctx, o); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// drainJob stops a replaced deployment once its overlap ended.
+func (e *Engine) drainJob(ctx context.Context, job *domain.Job) error {
+	a, err := parseArgs(job)
+	if err != nil {
+		return err
+	}
+	ctx = store.WithActor(ctx, "system")
+	d, err := e.st.GetDeployment(ctx, a.DeploymentID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return e.drain(ctx, d)
+}
+
+// drain takes d out of the routes, waits for the router to settle, stops
+// its workloads (SIGTERM, then SIGKILL after the grace period), deletes them
+// and marks it Removed. Each part is idempotent.
+func (e *Engine) drain(ctx context.Context, d *domain.Deployment) error {
+	if d.State.Terminal() {
+		return nil
+	}
+	if d.State != domain.DeployDraining {
+		var err error
+		if d, err = e.transition(ctx, d, domain.DeployDraining, stepStopping, "Stopping"); err != nil {
+			return err
+		}
+	}
+	snap := ReadSnapshot(d)
+	if err := e.callHook(ctx, "draining", d.ID); err != nil {
+		return err
+	}
+	if d.Step != stepStopping {
+		cur := *d
+		cur.Step, cur.Message = stepStopping, "Stopping"
+		if err := e.st.UpdateDeploymentProgress(ctx, &cur); err != nil {
+			return err
+		}
+		d = &cur
+		if err := e.syncRoutes(ctx, firstOf(snap.Bindings[KindIngress], "-")); err != nil {
+			// Never SIGTERM a deployment the router may still send requests to.
+			return fmt.Errorf("take %s out of the routes: %w", d.ID, err)
+		}
+		e.logs(d.ResourceID, d.ID, "system", "Out of the routes: no new requests reach this deployment")
+		if !sleep(ctx, setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))) {
+			return ctx.Err()
+		}
+	} else if err := e.syncRoutes(ctx, firstOf(snap.Bindings[KindIngress], "-")); err != nil {
+		return fmt.Errorf("take %s out of the routes: %w", d.ID, err) // resumed after a crash: make sure first
+	}
+	if err := e.callHook(ctx, "draining.unrouted", d.ID); err != nil {
+		return err
+	}
+	if err := e.stopWorkloads(ctx, d, &snap, nil); err != nil {
+		return err
+	}
+	if _, err := e.transition(ctx, d, domain.DeployRemoved, "", "Stopped"); err != nil && !errors.Is(err, store.ErrConflict) {
+		return err
+	}
+	e.logs(d.ResourceID, d.ID, "system", "Stopped")
+	return nil
+}
+
+// stopWorkloads stops and deletes a deployment's workloads (those matching
+// keep are left), then detaches them from the network.
+func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *Snapshot, keep func(*containerv1.Workload) bool) error {
+	cid := snap.Bindings[KindContainer]
+	if cid == "" {
+		return nil
+	}
+	c, err := e.comps.Container(cid)
+	if err != nil {
+		return err
+	}
+	grace := e.stopGrace(snap)
+	list := func() ([]*containerv1.Workload, error) {
+		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
+		if err != nil {
+			return nil, err
+		}
+		var out []*containerv1.Workload
+		for _, w := range res.Msg.Workloads {
+			if keep == nil || !keep(w) {
+				out = append(out, w)
+			}
+		}
+		return out, nil
+	}
+	ws, err := list()
+	if err != nil {
+		return err
+	}
+	for _, w := range ws {
+		if !stopped(w) {
+			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(grace.Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+				return err
+			}
+		}
+	}
+	// The backend sends SIGKILL after the grace period; wait a little past it.
+	deadline := time.Now().Add(grace + 4*e.poll(snap))
+	for len(ws) > 0 && time.Now().Before(deadline) {
+		running := 0
+		for _, w := range ws {
+			if !stopped(w) {
+				running++
+			}
+		}
+		if running == 0 || !sleep(ctx, e.poll(snap)) {
+			break
+		}
+		if ws, err = list(); err != nil {
+			return err
+		}
+	}
+	for _, w := range ws {
+		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			return err
+		}
+		if err := e.releaseMounts(ctx, snap, w); err != nil {
+			return err
+		}
+	}
+	return e.detach(ctx, d, snap, keep == nil)
+}
+
+func stopped(w *containerv1.Workload) bool {
+	return w.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED || w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED
+}
+
+// detach removes the deployment's network attachments (all of them, or only the cron runs').
+func (e *Engine) detach(ctx context.Context, d *domain.Deployment, snap *Snapshot, all bool) error {
+	id := snap.Bindings[KindNetwork]
+	if id == "" || !all {
+		return nil
+	}
+	n, err := e.comps.Network(id)
+	if err != nil {
+		return err
+	}
+	res, err := n.ListAttachments(ctx, connect.NewRequest(&networkv1.ListAttachmentsRequest{NetworkId: d.EnvironmentID}))
+	if connect.CodeOf(err) == connect.CodeNotFound {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, a := range res.Msg.Attachments {
+		if strings.HasPrefix(a.WorkloadId, d.ID+"-") {
+			if _, err := n.Detach(ctx, connect.NewRequest(&networkv1.DetachRequest{AttachmentId: a.Id})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// cleanup removes what a failed deployment started (best effort; the
+// supervisor deletes anything left as an orphan).
+func (e *Engine) cleanup(ctx context.Context, d *domain.Deployment, snap *Snapshot) {
+	if err := e.stopWorkloads(ctx, d, snap, nil); err != nil {
+		e.log.Warn("clean up failed deployment", "deployment", d.ID, "err", err)
+	}
+}
+
+// ---- restart ----
+
+// restartJob gives a running deployment fresh processes: each replica is
+// deleted and applied again from its spec, then must become healthy.
+func (e *Engine) restartJob(ctx context.Context, job *domain.Job) error {
+	a, err := parseArgs(job)
+	if err != nil {
+		return err
+	}
+	ctx = store.WithActor(ctx, "system")
+	d, err := e.st.GetDeployment(ctx, a.DeploymentID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() {
+		e.markRestarting(d.ResourceID, -1)
+		e.publish(context.WithoutCancel(ctx), d)
+	}()
+	if d.State != domain.DeployActive {
+		return nil
+	}
+	snap := ReadSnapshot(d)
+	e.logs(d.ResourceID, d.ID, "system", "Restart requested: stopping (SIGTERM)")
+	if err := e.restartReplicas(ctx, d, &snap, nil); err != nil {
+		return err
+	}
+	return e.st.Tx(ctx, func(tx store.Tx) error {
+		return tx.Emit(activity.Event(ctx, snap.ProjectID, activity.Entry{Kind: activity.DeployRestarted, EnvironmentID: d.EnvironmentID,
+			ResourceID: d.ResourceID, DeploymentID: d.ID, Revision: d.Revision, Text: "Restarted " + resName(&snap)}))
+	})
+}
+
+// restartReplicas deletes and re-applies replicas (all, or those in only)
+// and waits until they are ready again.
+func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap *Snapshot, only map[string]bool) error {
+	c, err := e.comps.Container(snap.Bindings[KindContainer])
+	if err != nil {
+		return err
+	}
+	res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
+	if err != nil {
+		return err
+	}
+	for _, w := range res.Msg.Workloads {
+		if w.Spec.GetLabels()[LabelCron] != "" || only != nil && !only[w.WorkloadId] {
+			continue
+		}
+		if !stopped(w) {
+			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+				return err
+			}
+		}
+		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			return err
+		}
+		if _, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: w.Spec})); err != nil {
+			return err
+		}
+	}
+	e.logs(d.ResourceID, d.ID, "system", "Starting again")
+	to, msg, err := e.waitReady(ctx, c, d, snap, specOf(snap.Resource).Config.replicas())
+	if err != nil {
+		return err
+	}
+	if to != domain.DeployActive {
+		e.logs(d.ResourceID, d.ID, "stderr", msg)
+		return nil // the supervisor applies the restart policy from here
+	}
+	e.logs(d.ResourceID, d.ID, "system", "Running again")
+	return nil
+}
+
+// detachOne removes one attachment (a finished cron run's); best effort: the
+// deployment's stop removes whatever is left.
+func (e *Engine) detachOne(ctx context.Context, snap *Snapshot, attID string) {
+	n, err := e.comps.Network(snap.Bindings[KindNetwork])
+	if err != nil {
+		return
+	}
+	if _, err := n.Detach(ctx, connect.NewRequest(&networkv1.DetachRequest{AttachmentId: attID})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+		e.log.Warn("detach a finished cron run", "attachment", attID, "err", err)
+	}
+}

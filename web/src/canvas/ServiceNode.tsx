@@ -7,7 +7,9 @@
 // their loaded usage, sets the card's height, so nothing shifts later.
 import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useRef, type KeyboardEvent } from "react";
-import type { Volume } from "@/api/types";
+import { useQuery } from "@tanstack/react-query";
+import { envQuery } from "@/api/queries";
+import type { EnvironmentView, Volume } from "@/api/types";
 import { bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { useSetting } from "@/settings/store";
@@ -52,12 +54,19 @@ function RenameInput({ envId, id, name }: { envId: string; id: string; name: str
   );
 }
 
-/** `228mb/3gb`: used bright, size dimmed (JetBrains Mono, fixed digits so updates never jiggle). */
-function Usage({ used, size }: { used: number; size: number }) {
+/** A size group's name (D48), from the env view. */
+function useGroupName(group: string | undefined) {
+  const envId = useCanvasEnv();
+  return useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => v.sizeGroups?.find((g) => g.id === group)?.name, enabled: !!group }).data;
+}
+
+/** `228mb/3gb`, or `228mb · media` in a size group: used bright, the rest dimmed (JetBrains Mono, fixed digits so updates never jiggle). */
+function Usage({ used, size, group }: { used: number; size: number; group?: string }) {
+  const name = useGroupName(group);
   return (
     <span className="shrink-0 tabular">
       <span className="text-fg-muted">{bytes(used)}</span>
-      <span className="text-fg-subtle">/{bytes(size)}</span>
+      <span className="text-fg-subtle">{group ? ` · ${name ?? "group"}` : `/${bytes(size)}`}</span>
     </span>
   );
 }
@@ -75,7 +84,7 @@ function VolumeTab({ store, volume, height, last }: { store: CanvasStore; volume
       role="button"
       tabIndex={0}
       aria-pressed={selected}
-      aria-label={`Volume ${volume.name}, ${bytes(volume.usedBytes)} of ${bytes(volume.sizeBytes)} used, mounted at ${volume.mountPath}`}
+      aria-label={`Volume ${volume.name}, ${bytes(volume.usedBytes)}${volume.sizeGroup ? " used, in a size group" : ` of ${bytes(volume.sizeBytes)} used`}, mounted at ${volume.mountPath}`}
       data-select-id={volume.id}
       data-selected={selected || undefined}
       data-last={last || undefined}
@@ -95,7 +104,7 @@ function VolumeTab({ store, volume, height, last }: { store: CanvasStore; volume
       }}
     >
       <span className="truncate text-fg-subtle">{volume.name}</span>
-      <Usage used={volume.usedBytes} size={volume.sizeBytes} />
+      <Usage used={volume.usedBytes} size={volume.sizeBytes} group={volume.sizeGroup} />
     </div>
   );
 }
@@ -162,7 +171,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
           <div id={`k-status-${id}`} className="absolute right-3.5 bottom-3 left-3.5 flex items-center justify-between gap-2 text-xs">
             <span className="truncate text-fg-subtle">Drop onto a service</span>
             <span className="font-mono text-2xs">
-              <Usage used={r.usedBytes ?? 0} size={r.sizeBytes ?? 0} />
+              <Usage used={r.usedBytes ?? 0} size={r.sizeBytes ?? 0} group={r.sizeGroup} />
             </span>
           </div>
         ) : (

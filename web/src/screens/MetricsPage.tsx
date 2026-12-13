@@ -1,17 +1,25 @@
 // Metrics page (docs/18-ui-design.md "Metrics page"): small multiples of CPU,
 // memory and network for every resource in the environment, cursors linked
-// across all of them, and the log explorer's place (P1).
+// across all of them, and a basic log explorer: one service's logs at a time in
+// the same LogView as a deployment's (search, levels, time, share).
+// shortcut: one service at a time; a merged all-services view needs a cross-resource log query API.
 import { ChartSpline, ScrollText } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type uPlot from "uplot";
+import { api } from "@/api/api";
 import { useEnvironmentView } from "@/api/queries";
+import { useTopic } from "@/live/LiveProvider";
+import { useLogLines } from "@/live/logs";
+import { LogView } from "@/logs/LogView";
+import { SpinnerScan } from "@/ui/spinners";
 import type { Resource } from "@/api/types";
 import { cpuSeries, memSeries, netSeries, RANGES, useMetricSeries, type Range } from "@/panel/MetricsTab";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { TimeChart } from "@/panel/TimeChart";
-import { useSetting } from "@/settings/store";
+import { getSetting, useSetting } from "@/settings/store";
 import { EmptyState } from "@/ui/empty-state";
 import { Segmented } from "@/ui/segmented";
+import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 
 export function MetricsPage({ envId }: { envId: string }) {
@@ -46,9 +54,7 @@ export function MetricsPage({ envId }: { envId: string }) {
           ))}
         </div>
       )}
-      <section className="mt-2 rounded-xl border border-dashed border-line-strong">
-        <EmptyState icon={ScrollText} title="Log explorer arrives in P1" body="Search every service's logs with one query language, jump to context and share a link to a line." />
-      </section>
+      <LogExplorer resources={resources} />
     </div>
   );
 }
@@ -77,5 +83,65 @@ function ResourceCharts({ r, range, envId }: { r: Resource; range: Range; envId:
         </div>
       )}
     </article>
+  );
+}
+
+function LogExplorer({ resources }: { resources: Resource[] }) {
+  const height = useSetting("ui.metrics.log_height");
+  const [picked, setPicked] = useState<string | null>(null);
+  const r = resources.find((x) => x.id === picked) ?? resources[0];
+  return (
+    <section className="flex flex-col gap-3">
+      <header className="flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-2 font-display text-[15px] font-semibold">
+          <ScrollText size={16} className="text-fg-muted" aria-hidden />
+          Logs
+        </h2>
+        {r && (
+          <Select
+            aria-label="Service"
+            className="w-56"
+            value={r.id}
+            onChange={setPicked}
+            items={resources.map((x) => ({ value: x.id, label: x.name, icon: <ResourceIcon icon={x.icon} size={14} name={x.name} /> }))}
+          />
+        )}
+      </header>
+      <div style={{ height }}>
+        {r ? (
+          <ServiceLogs key={r.id} r={r} />
+        ) : (
+          <EmptyState icon={ScrollText} title="No logs yet" body="Logs show up here once a service runs." />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ServiceLogs({ r }: { r: Resource }) {
+  useTopic(`resource.${r.id}.logs`);
+  const { ring, version } = useLogLines(r.id);
+  // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- the ring is mutable; version changes on every append
+  const lines = useMemo(() => ring.toArray(), [ring, version]);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setWaited(true), getSetting("ui.live.pill_delay"));
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <LogView
+      viewKey={`metrics:${r.id}`}
+      lines={lines}
+      resourceId={r.id}
+      name={`${r.name} logs`}
+      loadOlder={(beforeSeq, q) => api.logs(r.id, { ...q, beforeSeq })}
+      className="h-full"
+      empty={
+        <div className="flex flex-col items-center gap-2 text-xs text-fg-subtle">
+          {!waited && <SpinnerScan size={20} className="text-fg-muted" />}
+          {waited ? `No logs from ${r.name} yet. New lines show up here as it writes them.` : `Fetching ${r.name}'s logs…`}
+        </div>
+      }
+    />
   );
 }

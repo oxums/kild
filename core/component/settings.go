@@ -72,4 +72,5 @@ var Supported = map[string][]string{
 	"buildcache": {"1.0"},
 	"source":     {"1.0"},
 	"telemetry":  {"1.0"},
+	"volume":     {"1.0"},
 }

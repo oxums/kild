@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
@@ -15,6 +14,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/vars"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 )
 
@@ -144,7 +144,7 @@ func (s *Server) registerDeploy() {
 			}
 			var d *domain.Deployment
 			err = s.st.Tx(ctx, func(tx store.Tx) error {
-				d, err = s.createDeployment(ctx, tx, e.ID, in.ID, head.Number, r, deploymentMeta{Title: "Redeploy"}, "")
+				d, err = s.createDeployment(ctx, tx, e, head.Number, head.Document, in.ID, "Redeploy")
 				return err
 			})
 			if err != nil {
@@ -172,10 +172,20 @@ func (s *Server) registerDeploy() {
 			if d == nil || d.State != domain.DeployActive {
 				return nil, problem(http.StatusConflict, "not_running", "Not running", "Only a running deployment can be restarted. Redeploy instead.")
 			}
-			if s.restarts.has(in.ID) {
+			if s.deploy.Restarting(in.ID) {
 				return nil, problem(http.StatusConflict, "restarting", "Already restarting", "This service is restarting now.")
 			}
-			return nil, s.fail(s.restart(ctx, e.ID, in.ID, d, p.User.Name))
+			s.logs.append(in.ID, d.ID, "system", "Restart requested by "+p.User.Name)
+			return nil, s.fail(s.st.Tx(ctx, func(tx store.Tx) error {
+				if err := s.deploy.Restart(ctx, tx, d); err != nil {
+					return err
+				}
+				st, err := s.statusEvent(ctx, tx, e.ID, in.ID)
+				if err != nil {
+					return err
+				}
+				return tx.Emit(st)
+			}))
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "rollback-deployment", Method: http.MethodPost, Path: "/v1/deployments/{id}/rollback", Tags: tags,
@@ -189,16 +199,9 @@ func (s *Server) registerDeploy() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			meta := deploymentView(target)
-			var snap deploymentMeta
-			_ = json.Unmarshal(target.Snapshot, &snap)
-			if snap.Resource == nil {
-				return nil, s.fail(fmt.Errorf("%w: this deployment has no snapshot to roll back to", store.ErrInvalid))
-			}
 			var d *domain.Deployment
 			err = s.st.Tx(ctx, func(tx store.Tx) error {
-				d, err = s.createDeployment(ctx, tx, target.EnvironmentID, target.ResourceID, target.Revision, snap.Resource,
-					deploymentMeta{Title: "Rollback to " + meta.Title, CommitSha: snap.CommitSha}, target.ID)
+				d, err = s.deploy.Rollback(ctx, tx, target, "Rollback to "+deploymentView(target).Title)
 				return err
 			})
 			if err != nil {
@@ -221,11 +224,10 @@ func (s *Server) registerDeploy() {
 			if d.State.Terminal() || d.State == domain.DeployActive || d.State == domain.DeploySleeping || d.State == domain.DeployDraining {
 				return nil, problem(http.StatusConflict, "finished", "Already finished", fmt.Sprintf("The deployment is %s.", d.State))
 			}
-			d, err = s.transition(ctx, d, domain.DeployCancelled, d.Step, "Cancelled by "+p.User.Name)
+			d, err = s.deploy.Abort(ctx, d, p.User.Name)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			s.logs.append(d.ResourceID, d.ID, "system", "Deployment cancelled")
 			return &struct{ Body DeploymentView }{deploymentView(d)}, nil
 		})
 
@@ -240,6 +242,7 @@ func (s *Server) registerDeploy() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "resource-logs", Method: http.MethodGet, Path: "/v1/resources/{id}/logs", Tags: []string{"Observability"},
 		Summary: "Recent log lines of a resource", Description: "Oldest first. The filters (q, regex, case, levels, since, until, deploymentId, streams) combine with AND. " +
+			"Each line has a level (error, warn, info, debug): the one its source gave, else detected as the levels filter describes; absent when unknown. " +
 			"Live lines arrive on the resource.<id>.logs topic (WebSocket or /v1/live/stream), or filtered on /v1/resources/{id}/logs/stream."},
 		func(ctx context.Context, in *logsIn) (*struct{ Body []*livev1.LogLine }, error) {
 			p, err := me(ctx)
@@ -258,7 +261,7 @@ func (s *Server) registerDeploy() {
 				return nil, err
 			}
 			f.beforeSeq = in.BeforeSeq
-			return &struct{ Body []*livev1.LogLine }{s.logs.lines(in.ID, in.FromSeq, in.Limit, f)}, nil
+			return &struct{ Body []*livev1.LogLine }{s.logs.lines(ctx, in.ID, in.FromSeq, in.Limit, f)}, nil
 		})
 
 	type metricsIn struct {
@@ -300,11 +303,14 @@ func (s *Server) registerDeploy() {
 				since = d.CreatedAt
 			}
 			const points = 120
+			if h, ok := s.storedMetrics(ctx, in.ID, span, points); ok { // real workloads: from the telemetry store
+				return &struct{ Body series }{series(h)}, nil
+			}
 			now := time.Now()
 			out := series{}
 			for i := points - 1; i >= 0; i-- {
 				t := now.Add(-span * time.Duration(i) / points)
-				m := metricsAt(in.ID, r, t, running(d) && t.After(since))
+				m := s.sampleAt(in.ID, r, t, running(d) && t.After(since))
 				out.T = append(out.T, t.UnixMilli())
 				out.CPU, out.Mem, out.Rx, out.Tx = append(out.CPU, m.CPU), append(out.Mem, m.Mem), append(out.Rx, m.Rx), append(out.Tx, m.Tx)
 			}
@@ -338,7 +344,7 @@ func (s *Server) registerDeploy() {
 			}
 			out := []VariableView{}
 			for name, v := range r.Variables {
-				x := VariableView{Name: name, Sealed: v.Sealed || v.SecretRef != "", Scope: string(v.Scope)}
+				x := VariableView{Name: name, Sealed: vars.IsSealed(v), Scope: string(v.Scope)}
 				if x.Scope == "" {
 					x.Scope = "both"
 				}
@@ -347,13 +353,27 @@ func (s *Server) registerDeploy() {
 				}
 				out = append(out, x)
 			}
+			for _, k := range r.SharedVariables {
+				if v, ok := doc.SharedVariables[k]; ok {
+					x := VariableView{Name: k, Shared: true, Sealed: vars.IsSealed(v), Scope: or(string(v.Scope), "both")}
+					if !x.Sealed {
+						x.Value = v.Value
+					}
+					out = append(out, x)
+				}
+			}
 			sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-			host := domain.EffectiveHostnames(doc)[in.ID]
-			for _, pv := range platformVars(pr, e, in.ID, r, host, s.version) {
-				out = append(out, VariableView{Name: pv.Name, Value: pv.Value, Platform: true, Scope: "both"})
+			for _, pv := range vars.PlatformVars(s.platform(pr, e, doc, in.ID)) {
+				scope := "both"
+				if pv.RunOnly {
+					scope = "run"
+				}
+				out = append(out, VariableView{Name: pv.Name, Value: pv.Value, Platform: true, Scope: scope})
 			}
 			return &struct{ Body []VariableView }{out}, nil
 		})
+	s.registerVariables()
+	s.registerActivity()
 }
 
 // deployment loads a deployment and checks act on its environment.

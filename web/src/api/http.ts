@@ -9,6 +9,7 @@ import * as sdk from "@/gen/api/sdk.gen";
 import type { CatalogKey as CatalogKeyView, ChangesetView, ComponentTransition as ComponentTransitionView, ComponentView, DeploymentView, Problem, ResourceView } from "@/gen/api/types.gen";
 import type { ResolvedSetting, SettingDef } from "@/settings/types";
 import { ApiError, type KildApi } from "./api";
+
 import type {
   CatalogKey,
   Changeset,
@@ -35,7 +36,8 @@ export function toResource(r: ResourceView): Resource {
     kind: r.kind as Resource["kind"],
     icon: r.icon as Icon,
     references: r.references ?? [],
-    volumes: r.volumes ?? [],
+    volumes: (r.volumes ?? []).map(({ volumeGroup, ...v }) => ({ ...v, ...(volumeGroup ? { sizeGroup: volumeGroup } : {}) })),
+    ...(r.volumeGroup ? { sizeGroup: r.volumeGroup } : {}),
     configSchema: r.configSchema as JsonSchema | undefined,
     status: r.status as Resource["status"],
   };
@@ -111,6 +113,10 @@ export function createHttpApi(base = ""): KildApi {
         throw err;
       }
     },
+    async checkDomainDns(host, target) {
+      const { data } = await sdk.checkDomainDns({ ...o, query: { host, target } });
+      return { ready: data.ready, message: data.message, found: data.found ?? undefined };
+    },
     signIn: async (email, password) => toSession((await sdk.signIn({ ...o, body: { email, password } })).data),
     signOut: async () => void (await sdk.signOut(o)),
     setup: async (input) => toSession((await sdk.setup({ ...o, body: input })).data),
@@ -154,6 +160,7 @@ export function createHttpApi(base = ""): KildApi {
         limits: data.limits,
         changeset: toChangeset(data.changeset),
         seq: data.seq,
+        sizeGroups: (data.volumeGroups ?? []).map(({ members, ...g }) => ({ ...g, volumes: members ?? [] })),
       } satisfies EnvironmentView;
     },
     savePositions: async (envId, positions) => void (await sdk.savePositions({ ...id(envId), body: { positions } })),
@@ -169,6 +176,11 @@ export function createHttpApi(base = ""): KildApi {
     },
     async stageDelete(envId, resourceId) {
       const { data } = await sdk.stageChange({ ...id(envId), body: { op: "delete", resourceId } });
+      return toChangeset(data) ?? empty(envId);
+    },
+    // shortcut: the server has no size-group endpoints yet (D48, the runtime agent's); swap these for sdk calls when they land.
+    async stageGroup(envId, group) {
+      const { data } = await sdk.stageChange({ ...id(envId), body: { op: "group", group } });
       return toChangeset(data) ?? empty(envId);
     },
     discardChange: async (envId, changeId) => toChangeset((await sdk.discardChange({ ...o, path: { id: envId, changeId } })).data),
@@ -190,7 +202,58 @@ export function createHttpApi(base = ""): KildApi {
         functions: (data.functions ?? []).map((f) => ({ ...f, params: f.params ?? [] })),
       };
     },
+    activity: async (pid, before, limit) => (await sdk.listProjectActivity({ ...o, path: { id: pid }, query: { before, limit } })).data ?? [],
+    async detectBuildPlan(input) {
+      const { data } = await sdk.detectBuildPlan({ ...o, body: input });
+      const p = data.plan;
+      return {
+        matched: data.matched,
+        builder: data.builder,
+        notes: data.notes ?? [],
+        attempts: data.attempts ?? [],
+        plan: p && {
+          builder: p.builder,
+          language: p.language,
+          languageVersion: p.language_version,
+          framework: p.framework,
+          dockerfilePath: p.dockerfile_path,
+          install: p.install_command,
+          build: p.build_command,
+          start: p.start_command,
+          ports: p.ports ?? [],
+          steps: (p.steps ?? []).map((s) => ({ name: s.name ?? s.id ?? "", command: s.command })),
+          warnings: p.warnings ?? [],
+        },
+      };
+    },
+    async deploymentSpec(depId) {
+      const d = (await sdk.getDeployment(id(depId))).data.deployment;
+      const { data } = await sdk.getDocument({ ...id(d.environmentId), query: { revision: d.revision } });
+      const r = data.document?.resources?.[d.resourceId];
+      if (!r) return null;
+      const spec = (r.spec ?? {}) as { source?: Resource["source"]; config?: Record<string, unknown> };
+      return {
+        name: r.name,
+        kind: r.kind,
+        hostname: r.hostname,
+        source: spec.source,
+        config: spec.config,
+        variables: Object.fromEntries(Object.entries(r.variables ?? {}).map(([k, v]) => [k, { value: v.value, sealed: !!v.sealed || !!v.secretRef }])),
+        bindings: { ...data.document?.bindings, ...r.bindings },
+      };
+    },
     redeploy: async (rid) => toDeployment((await sdk.redeployResource(id(rid))).data),
+    uploadSource: async (rid, archive, message) =>
+      toDeployment(
+        (
+          await sdk.uploadSource({
+            ...id(rid),
+            body: archive as never,
+            bodySerializer: null,
+            headers: { "Content-Type": "application/gzip", ...(message ? { "X-Kild-Message": message } : {}) },
+          })
+        ).data as DeploymentView,
+      ),
     restart: async (rid) => void (await sdk.restartResource(id(rid))),
     rollback: async (depId) => toDeployment((await sdk.rollbackDeployment(id(depId))).data),
     abort: async (depId) => void (await sdk.abortDeployment(id(depId))),

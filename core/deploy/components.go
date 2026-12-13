@@ -1,0 +1,247 @@
+package deploy
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/lu2000luk/kild/core/build"
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
+	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
+	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
+	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
+	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
+)
+
+// Component kinds the engine drives, by their contract prefix (docs/04).
+const (
+	KindContainer = "c"
+	KindBuilder   = "b"
+	KindCache     = "bc"
+	KindNetwork   = "net"
+	KindIngress   = "n"
+	KindSource    = "g"
+	KindVolume    = "v"
+)
+
+// aspects maps a kind to its binding aspect in Resource.Bindings and
+// Document.Bindings (docs/03 "Binding"). The network is per node: no aspect.
+var aspects = map[string]string{KindContainer: "backend", KindBuilder: "builder", KindCache: "buildCache", KindIngress: "ingress", KindSource: "source", KindVolume: "volumeDriver"}
+
+var setInstance = map[string]config.StringSetting{}
+
+// SetAgent decides whether the server reaches host-side components through the kild agent.
+var SetAgent = config.NewEnum("deploy.agent", "auto", []string{"auto", "on", "off"}, config.NeedsRestart(),
+	config.Desc("Use the kild agent", "Reach the container backend, volume driver and network the root agent runs (agent.socket.path). "+
+		"auto: on Linux when the agent token exists; on: always (start fails loudly in the log if the token cannot be read); off: never, components run in the server."))
+
+func init() {
+	names := map[string]string{KindContainer: "container backend", KindBuilder: "builder", KindCache: "build cache", KindNetwork: "network",
+		KindIngress: "router (ingress)", KindSource: "source provider", KindVolume: "volume driver"}
+	for _, k := range []string{KindContainer, KindBuilder, KindCache, KindNetwork, KindIngress, KindSource, KindVolume} {
+		setInstance[k] = config.NewString("deploy.instance."+k, "",
+			config.Desc("Default "+names[k], "Component instance id deployments use for the "+names[k]+" when the resource and environment bind none. "+
+				"Empty: the instance marked default for its kind, or the only one."),
+			config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment), config.IsAdvanced())
+	}
+}
+
+// Components reaches component instances through their contracts. The real
+// implementation is HostComponents; tests substitute their own.
+type Components interface {
+	Container(id string) (containerv1connect.ContainerServiceClient, error)
+	Builder(id string) (builderv1connect.BuilderServiceClient, error)
+	Cache(id string) (buildcachev1connect.BuildCacheServiceClient, error)
+	Network(id string) (networkv1connect.NetworkServiceClient, error)
+	Ingress(id string) (ingressv1connect.IngressServiceClient, error)
+	Source(id string) (sourcev1connect.SourceServiceClient, error)
+	Volume(id string) (volumev1connect.VolumeServiceClient, error)
+	// Instances lists the instances of a kind (to pick defaults and to sync every router).
+	Instances(ctx context.Context, kind string) ([]*domain.ComponentInstance, error)
+	// build.Host: builds resolve their source the way plan detection does (build.ResolveSource).
+	build.Host
+}
+
+// AgentConn reaches the host-side components the kild agent runs as root
+// (*agent.Client): the container backend, the volume driver, the network.
+type AgentConn interface {
+	Conn(name string) component.Conn
+}
+
+// AgentPrefix marks an instance id that names a component the agent runs:
+// "agent:container" is the agent's instance called "container".
+const AgentPrefix = "agent:"
+
+// agentInstances are the agent's default host-side instances by kind
+// (core/agent ensureDefaults); with an agent they are the default bindings.
+var agentInstances = map[string][2]string{KindContainer: {"container", "c/container"}, KindVolume: {"dir", "v/dir"}, KindNetwork: {"bridge", "net/bridge"}}
+
+// AgentInstance is the id of the agent's default instance of kind ("agent:container"), if the agent runs that kind.
+func AgentInstance(kind string) (string, bool) {
+	a, ok := agentInstances[kind]
+	return AgentPrefix + a[0], ok
+}
+
+// HostComponents serves Components from the component host, and from the
+// agent when one is set. Clients follow instance restarts, so they are built
+// once per instance and kept.
+type HostComponents struct {
+	Host  *component.Host
+	Store store.Store
+	Agent AgentConn // nil: no agent (dev mode, Windows, macOS); everything runs in the component host
+
+	mu      sync.Mutex
+	clients map[string]any
+}
+
+func hostClient[T any](h *HostComponents, id string, mk func(component.Conn) T) (T, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c, ok := h.clients[id].(T); ok {
+		return c, nil
+	}
+	var zero T
+	conn, err := h.conn(id)
+	if err != nil {
+		return zero, err
+	}
+	if h.clients == nil {
+		h.clients = map[string]any{}
+	}
+	c := mk(conn)
+	h.clients[id] = c
+	return c, nil
+}
+
+func (h *HostComponents) Container(id string) (containerv1connect.ContainerServiceClient, error) {
+	return hostClient(h, id, func(c component.Conn) containerv1connect.ContainerServiceClient {
+		return containerv1connect.NewContainerServiceClient(c.HTTPClient, c.BaseURL)
+	})
+}
+
+func (h *HostComponents) Builder(id string) (builderv1connect.BuilderServiceClient, error) {
+	return hostClient(h, id, func(c component.Conn) builderv1connect.BuilderServiceClient {
+		return builderv1connect.NewBuilderServiceClient(c.HTTPClient, c.BaseURL)
+	})
+}
+
+func (h *HostComponents) Cache(id string) (buildcachev1connect.BuildCacheServiceClient, error) {
+	return hostClient(h, id, func(c component.Conn) buildcachev1connect.BuildCacheServiceClient {
+		return buildcachev1connect.NewBuildCacheServiceClient(c.HTTPClient, c.BaseURL)
+	})
+}
+
+func (h *HostComponents) Network(id string) (networkv1connect.NetworkServiceClient, error) {
+	return hostClient(h, id, func(c component.Conn) networkv1connect.NetworkServiceClient {
+		return networkv1connect.NewNetworkServiceClient(c.HTTPClient, c.BaseURL)
+	})
+}
+
+func (h *HostComponents) Ingress(id string) (ingressv1connect.IngressServiceClient, error) {
+	return hostClient(h, id, func(c component.Conn) ingressv1connect.IngressServiceClient {
+		return ingressv1connect.NewIngressServiceClient(c.HTTPClient, c.BaseURL)
+	})
+}
+
+func (h *HostComponents) Source(id string) (sourcev1connect.SourceServiceClient, error) {
+	return hostClient(h, id, func(c component.Conn) sourcev1connect.SourceServiceClient {
+		return sourcev1connect.NewSourceServiceClient(c.HTTPClient, c.BaseURL)
+	})
+}
+
+func (h *HostComponents) Volume(id string) (volumev1connect.VolumeServiceClient, error) {
+	return hostClient(h, id, func(c component.Conn) volumev1connect.VolumeServiceClient {
+		return volumev1connect.NewVolumeServiceClient(c.HTTPClient, c.BaseURL)
+	})
+}
+
+// List lists the running component instances (build.Host).
+func (h *HostComponents) List() []component.Snapshot {
+	if h.Host == nil {
+		return nil
+	}
+	return h.Host.List()
+}
+
+// Conn reaches an instance's socket (build.Host).
+func (h *HostComponents) Conn(id string) (component.Conn, error) { return h.conn(id) }
+
+func (h *HostComponents) conn(id string) (component.Conn, error) {
+	if name, ok := strings.CutPrefix(id, AgentPrefix); ok {
+		if h.Agent == nil {
+			return component.Conn{}, fmt.Errorf("component instance %s runs under the kild agent, but this server has no agent connection (deploy.agent is off, or the agent token was missing at start). "+
+				"Start the agent (systemctl start kild-agent) and restart kild, or bind another instance in Settings → Components", id)
+		}
+		return h.Agent.Conn(name), nil
+	}
+	if h.Host == nil {
+		return component.Conn{}, fmt.Errorf("component instance %s: no component host", id)
+	}
+	return h.Host.Conn(id)
+}
+
+// Instances lists the store's instances of a kind; with an agent, its
+// host-side instance comes first and is the default unless the store marks
+// one of its own default.
+func (h *HostComponents) Instances(ctx context.Context, kind string) ([]*domain.ComponentInstance, error) {
+	list, err := h.Store.ListComponentInstances(ctx, kind)
+	if a, ok := agentInstances[kind]; ok && h.Agent != nil && err == nil {
+		list = append([]*domain.ComponentInstance{{ID: AgentPrefix + a[0], Kind: kind, Component: a[1], Name: a[0], IsDefault: true, Enabled: true}}, list...)
+	}
+	return list, err
+}
+
+// bindings resolves the component instance of every kind for a resource:
+// the resource's binding, the environment's, deploy.instance.<kind>, the
+// default instance, or the only one (docs/03 "Binding"). Disabled instances
+// are not picked by default. Missing optional kinds are left out.
+func (e *Engine) bindings(ctx context.Context, chain config.Chain, doc *domain.Document, r *domain.Resource) (map[string]string, error) {
+	out := map[string]string{}
+	for kind := range setInstance {
+		id := ""
+		if a := aspects[kind]; a != "" {
+			if id = r.Bindings[a]; id == "" && doc != nil {
+				id = doc.Bindings[a]
+			}
+		}
+		if id == "" {
+			id = setInstance[kind].Get(e.cfg, chain)
+		}
+		if id == "" {
+			list, err := e.comps.Instances(ctx, kind)
+			if err != nil {
+				return nil, err
+			}
+			var enabled []*domain.ComponentInstance
+			for _, ci := range list {
+				if ci.IsDefault {
+					id = ci.ID
+				}
+				if ci.Enabled {
+					enabled = append(enabled, ci)
+				}
+			}
+			if id == "" && len(enabled) == 1 {
+				id = enabled[0].ID
+			}
+		}
+		if id != "" {
+			out[kind] = id
+		}
+	}
+	return out, nil
+}
+
+// missingBinding explains a kind with no instance, and how to fix it.
+func missingBinding(kind string) string {
+	what := map[string]string{KindContainer: "container backend", KindBuilder: "builder", KindNetwork: "network", KindIngress: "router", KindVolume: "volume driver"}[kind]
+	return fmt.Sprintf("No %s is set up, so this deployment cannot run. Add one in Settings → Components (kind %q) and mark it default, "+
+		"or set deploy.instance.%s to an instance id. In development, `kild dev` starts the fake components for you.", what, kind, kind)
+}

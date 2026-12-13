@@ -1,0 +1,143 @@
+package bk
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+)
+
+func TestProgress(t *testing.T) {
+	var evs []*builderv1.BuildResponse
+	p := newProgress(func(e *builderv1.BuildResponse) { evs = append(evs, e) })
+	var plain strings.Builder
+	in := `{"vertexes":[{"digest":"sha256:aaaaaaaaaaaaaaaa","name":"[1/2] FROM x","started":"2026-01-01T00:00:00Z"}]}
+not json: a buildctl message
+{"logs":[{"vertex":"sha256:aaaaaaaaaaaaaaaa","stream":1,"data":"aGVsbG8Kd29y"}]}
+{"logs":[{"vertex":"sha256:aaaaaaaaaaaaaaaa","stream":2,"data":"bGQK"}]}
+{"vertexes":[{"digest":"sha256:aaaaaaaaaaaaaaaa","name":"[1/2] FROM x","started":"2026-01-01T00:00:00Z","completed":"2026-01-01T00:00:02Z","cached":true}]}
+{"Vertexes":[{"Digest":"sha256:bbbbbbbbbbbbbbbb","Name":"[2/2] RUN false","Started":"2026-01-01T00:00:02Z","Completed":"2026-01-01T00:00:03Z","Error":"exit code: 1"}]}
+{"vertexes":[{"digest":"sha256:cccccccccccccccc","name":"export","started":"2026-01-01T00:00:03Z"}]}
+`
+	p.read(strings.NewReader(in), &plain)
+	p.finishOpen()
+	var kinds []string
+	for _, e := range evs {
+		switch x := e.Event.(type) {
+		case *builderv1.BuildResponse_StepStarted:
+			kinds = append(kinds, "start:"+x.StepStarted.StepId)
+		case *builderv1.BuildResponse_Log:
+			kinds = append(kinds, "log:"+x.Log.Text)
+		case *builderv1.BuildResponse_StepFinished:
+			kinds = append(kinds, "fin:"+x.StepFinished.Error)
+		}
+	}
+	want := "start:aaaaaaaaaaaa,log:hello,log:world,log:CACHED,fin:,start:bbbbbbbbbbbb,fin:exit code: 1,start:cccccccccccc,fin:interrupted"
+	if got := strings.Join(kinds, ","); got != want {
+		t.Errorf("events\n got %s\nwant %s", got, want)
+	}
+	if p.failed != "[2/2] RUN false: exit code: 1" || !strings.Contains(plain.String(), "a buildctl message") {
+		t.Errorf("failed %q plain %q", p.failed, plain.String())
+	}
+}
+
+func tgz(t *testing.T, hs ...tar.Header) []byte {
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	tw := tar.NewWriter(gz)
+	for _, h := range hs {
+		body := []byte("x")
+		if h.Typeflag == tar.TypeReg {
+			h.Size = 1
+		}
+		if err := tw.WriteHeader(&h); err != nil {
+			t.Fatal(err)
+		}
+		if h.Typeflag == tar.TypeReg {
+			_, _ = tw.Write(body)
+		}
+	}
+	_ = tw.Close()
+	_ = gz.Close()
+	return b.Bytes()
+}
+
+func TestUntarRefusesEscapes(t *testing.T) {
+	for name, h := range map[string]tar.Header{
+		"dotdot":   {Name: "../evil", Typeflag: tar.TypeReg, Mode: 0o644},
+		"absolute": {Name: "/etc/evil", Typeflag: tar.TypeReg, Mode: 0o644},
+		"link":     {Name: "a/l", Typeflag: tar.TypeSymlink, Linkname: "../../etc/passwd"},
+	} {
+		if err := untar(bytes.NewReader(tgz(t, h)), filepath.Join(t.TempDir(), "x"), 1<<20); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	dir := filepath.Join(t.TempDir(), "ok")
+	if err := untar(bytes.NewReader(tgz(t, tar.Header{Name: "./src/a.txt", Typeflag: tar.TypeReg, Mode: 0o644})), dir, 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "src", "a.txt")); err != nil {
+		t.Error(err)
+	}
+	if err := untar(bytes.NewReader(tgz(t, tar.Header{Name: "big", Typeflag: tar.TypeReg})), filepath.Join(t.TempDir(), "y"), 0); err == nil {
+		t.Error("size limit not enforced")
+	}
+}
+
+func TestValidateSourceAndCache(t *testing.T) {
+	c := &Config{}
+	git := func(u string) *builderv1.Source {
+		return &builderv1.Source{Kind: &builderv1.Source_Git{Git: &builderv1.GitSource{Url: u}}}
+	}
+	if p, _ := ValidateSource(c, git("file:///etc")); p != "/source/git/url" {
+		t.Errorf("file:// accepted without allowLocalSources")
+	}
+	if p, _ := ValidateSource(c, &builderv1.Source{RootDir: "../x", Kind: git("https://e.com/r.git").Kind}); p != "/source/rootDir" {
+		t.Errorf("root dir escape: %q", p)
+	}
+	if p, _ := ValidateSource(c, &builderv1.Source{Kind: &builderv1.Source_Archive{Archive: &builderv1.ArchiveSource{Url: "file:///a.tgz"}}}); p != "/source/archive/digest" {
+		t.Errorf("archive without digest: %q", p)
+	}
+	dir := t.TempDir()
+	if a := cacheAttrs(&buildcachev1.CacheRef{Type: "local", Attrs: map[string]string{"src": dir}}, "src"); a != "" {
+		t.Errorf("an empty local cache was imported: %q", a)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "index.json"), []byte("{}"), 0o644)
+	if a := cacheAttrs(&buildcachev1.CacheRef{Type: "local", Attrs: map[string]string{"src": dir}}, "src"); a != "type=local,src="+dir {
+		t.Errorf("import %q", a)
+	}
+	if a := cacheAttrs(&buildcachev1.CacheRef{Type: "local", Attrs: map[string]string{"dest": dir}}, "dest"); !strings.HasSuffix(a, ",mode=max") {
+		t.Errorf("export %q", a)
+	}
+	if r, repo, tag, err := SplitRef("127.0.0.1:5100/kild/builds:abc"); err != nil || r != "127.0.0.1:5100" || repo != "kild/builds" || tag != "abc" {
+		t.Errorf("SplitRef: %q %q %q %v", r, repo, tag, err)
+	}
+}
+
+// The real failure from the installed unit: buildctl said only "exit code: 1"; the cause was in buildkitd.log.
+func TestDaemonErrorsExplainExitCode(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "buildkitd.log")
+	old := "time=x level=error msg=\"an earlier build\"\n"
+	now := "time=y level=info msg=\"running server\"\n" +
+		"runc run failed: unable to start container process: error during container init: sethostname: operation not permitted\n" +
+		"time=z level=error msg=\"/moby.buildkit.v1.Control/Solve returned error: exit code: 1\"\n"
+	if err := os.WriteFile(log, []byte(old+now), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := daemonErrors(log, int64(len(old)))
+	if len(got) != 2 || !strings.Contains(got[1], "sethostname") || strings.Contains(strings.Join(got, "\n"), "earlier build") {
+		t.Fatalf("got %q", got)
+	}
+	if h := hint("exit code: 1 (buildkitd: " + got[1] + ")"); !strings.Contains(h, "ProtectHostname=no") {
+		t.Errorf("no fix in %q", h)
+	}
+	if daemonErrors("", 0) != nil {
+		t.Error("an external daemon has no log to read")
+	}
+}

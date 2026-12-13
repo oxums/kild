@@ -1,7 +1,7 @@
 // Deployments tab (docs/18-ui-design.md "Deployments tab", docs/ui/canvas.png):
 // one card per deployment, border in the state colour with a soft inner glow,
 // a divider between active deployments and the collapsible history.
-import { ArrowRight, ChevronRight, GalleryVerticalEnd, RotateCw, Server } from "lucide-react";
+import { ArrowRight, ChevronRight, FolderUp, GalleryVerticalEnd, RotateCw, Server } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { actionItem } from "@/actions/registry";
@@ -19,7 +19,9 @@ import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
 import { stateLabel, stateTone, toneText, type StateTone } from "@/ui/status";
 import { errorText } from "./ops";
+import { FolderDrop } from "./FolderDrop";
 import { openDeployment } from "./panel-store";
+import { deployFolderTo } from "./upload";
 
 const ACTIVE = new Set(["active", "sleeping", "queued", "waiting", "building", "deploying", "draining"]);
 const IN_PROGRESS = new Set(["queued", "waiting", "building", "deploying"]);
@@ -34,6 +36,22 @@ const toneVar: Record<StateTone, string> = {
 };
 
 export function DeploymentsTab({ envId, resource }: { envId: string; resource: Resource }) {
+  if (resource.kind !== "service") return <DeploymentsList envId={envId} resource={resource} />;
+  return (
+    <FolderDrop envId={envId} resourceId={resource.id} name={resource.name}>
+      <DeploymentsList envId={envId} resource={resource} />
+    </FolderDrop>
+  );
+}
+
+const folderButton = (envId: string, r: Resource) =>
+  r.kind === "service" && (
+    <Button size="sm" icon={FolderUp} onClick={() => void deployFolderTo(envId, r.id)}>
+      Deploy a folder
+    </Button>
+  );
+
+function DeploymentsList({ envId, resource }: { envId: string; resource: Resource }) {
   // A service with no status was never deployed (often only staged): nothing to fetch yet.
   // The first deployment's events give it a status, which enables the query.
   const deployed = !!resource.status;
@@ -48,7 +66,8 @@ export function DeploymentsTab({ envId, resource }: { envId: string; resource: R
       <EmptyState
         icon={GalleryVerticalEnd}
         title="Not deployed yet"
-        body="It builds and runs when you deploy your staged changes. Every deployment appears here."
+        body="It builds and runs when you deploy your staged changes. Every deployment appears here. To deploy files from your computer, pick or drop a folder."
+        action={folderButton(envId, resource)}
       />
     );
   if (isPending)
@@ -81,14 +100,17 @@ export function DeploymentsTab({ envId, resource }: { envId: string; resource: R
         title="No deployments yet"
         body="Deploy this service to build and run it. Every deployment appears here."
         action={
-          <Button
-            size="sm"
-            variant="primary"
-            icon={RotateCw}
-            onClick={() => api.redeploy(resource.id).catch(() => {})}
-          >
-            Deploy now
-          </Button>
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={RotateCw}
+              onClick={() => api.redeploy(resource.id).catch(() => {})}
+            >
+              Deploy now
+            </Button>
+            {folderButton(envId, resource)}
+          </div>
         }
       />
     );

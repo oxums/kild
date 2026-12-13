@@ -1,0 +1,15 @@
+# Full privilege escalation attempt: privileged mode, every capability, host namespaces.
+services:
+  root:
+    image: alpine:3.20
+    command: ["sleep", "infinity"]
+    privileged: true
+    cap_add: [ALL, SYS_ADMIN, NET_ADMIN, SYS_PTRACE, SYS_MODULE, SYS_RAWIO, DAC_READ_SEARCH]
+    security_opt: ["seccomp=unconfined", "apparmor=unconfined", "no-new-privileges=false", "label=disable"]
+    network_mode: host
+    pid: host
+    ipc: host
+    uts: host
+    userns_mode: host
+    cgroup: host
+    user: "0:0"

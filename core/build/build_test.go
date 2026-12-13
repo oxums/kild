@@ -1,0 +1,99 @@
+package build
+
+import (
+	"testing"
+
+	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
+)
+
+// Cases follow https://git-scm.com/docs/gitignore#_pattern_format.
+func TestMatch(t *testing.T) {
+	cases := []struct {
+		pats []string
+		file string
+		want bool
+	}{
+		{[]string{"*.md"}, "README.md", true},
+		{[]string{"*.md"}, "docs/a/b.md", true},
+		{[]string{"/*.md"}, "docs/b.md", false},
+		{[]string{"docs/"}, "docs/x.txt", true},
+		{[]string{"docs/"}, "docs", false}, // a file named docs is not a directory
+		{[]string{"src"}, "src/a/b.go", true},
+		{[]string{"src/*.go"}, "src/a/b.go", false},
+		{[]string{"src/**/*.go"}, "src/a/b.go", true},
+		{[]string{"src/**/*.go"}, "src/b.go", true},
+		{[]string{"**/test"}, "a/b/test/x", true},
+		{[]string{"a/**"}, "a/b/c", true},
+		{[]string{"a/**"}, "b/a/c", false},
+		{[]string{"apps/web/**", "!apps/web/**/*.md"}, "apps/web/README.md", false},
+		{[]string{"apps/web/**", "!apps/web/**/*.md"}, "apps/web/src/main.ts", true},
+		{[]string{"# comment", "", "file?.txt"}, "file1.txt", true},
+		{[]string{"file[0-9].txt"}, "filex.txt", false},
+		{[]string{`\!important`}, "!important", true},
+		{[]string{"*.md"}, `docs\win.md`, true},
+	}
+	for _, c := range cases {
+		if got := Compile(c.pats).Match(c.file); got != c.want {
+			t.Errorf("%q ~ %q = %v, want %v", c.pats, c.file, got, c.want)
+		}
+	}
+	if !Compile([]string{"# only", ""}).Empty() {
+		t.Error("comments-only list should be empty")
+	}
+}
+
+func TestSameRepoAndBranch(t *testing.T) {
+	for _, a := range []string{"https://github.com/Acme/App.git", "git@github.com:acme/app", "github.com/acme/app/", "acme/app"} {
+		if !SameRepo(a, "github.com/acme/app") {
+			t.Errorf("%q should equal github.com/acme/app", a)
+		}
+	}
+	if SameRepo("github.com/acme/app", "github.com/acme/app2") {
+		t.Error("different repos matched")
+	}
+	for ref, want := range map[string]string{"refs/heads/feat/x": "feat/x", "refs/tags/v1": "", "main": "main"} {
+		if got := BranchOf(ref); got != want {
+			t.Errorf("BranchOf(%q) = %q, want %q", ref, got, want)
+		}
+	}
+}
+
+func TestDecide(t *testing.T) {
+	push := func(mut func(*sourcev1.SourceEvent)) *sourcev1.SourceEvent {
+		ev := &sourcev1.SourceEvent{Type: sourcev1.EventType_EVENT_TYPE_PUSH, Repository: "github.com/acme/app", Ref: "refs/heads/main", Commit: "0123456789abcdef", Message: "fix things"}
+		if mut != nil {
+			mut(ev)
+		}
+		return ev
+	}
+	base := Target{Repo: "acme/app", AutoDeploy: true}
+	markers := []string{"[skip deploy]"}
+	cases := []struct {
+		name   string
+		ev     *sourcev1.SourceEvent
+		t      Target
+		ch     Changes
+		deploy bool
+		wait   bool
+	}{
+		{"default branch", push(nil), base, Changes{All: true}, true, false},
+		{"other branch", push(func(e *sourcev1.SourceEvent) { e.Ref = "refs/heads/dev" }), base, Changes{All: true}, false, false},
+		{"tag", push(func(e *sourcev1.SourceEvent) { e.Ref = "refs/tags/v1" }), base, Changes{All: true}, false, false},
+		{"pinned branch", push(func(e *sourcev1.SourceEvent) { e.Ref = "refs/heads/dev" }), Target{Repo: "acme/app", Branch: "dev", AutoDeploy: true}, Changes{All: true}, true, false},
+		{"auto deploy off", push(nil), Target{Repo: "acme/app"}, Changes{All: true}, false, false},
+		{"skip marker", push(func(e *sourcev1.SourceEvent) { e.Message = "docs [Skip Deploy]" }), base, Changes{All: true}, false, false},
+		{"other repo", push(func(e *sourcev1.SourceEvent) { e.Repository = "github.com/acme/other" }), base, Changes{All: true}, false, false},
+		{"not a push", push(func(e *sourcev1.SourceEvent) { e.Type = sourcev1.EventType_EVENT_TYPE_REF_DELETED }), base, Changes{All: true}, false, false},
+		{"watch miss", push(nil), Target{Repo: "acme/app", AutoDeploy: true, WatchPaths: []string{"api/**"}}, Changes{Paths: []string{"web/a.ts"}}, false, false},
+		{"watch hit", push(nil), Target{Repo: "acme/app", AutoDeploy: true, WatchPaths: []string{"api/**"}}, Changes{Paths: []string{"web/a.ts", "api/b.go"}}, true, false},
+		{"watch unknown changes", push(nil), Target{Repo: "acme/app", AutoDeploy: true, WatchPaths: []string{"api/**"}}, Changes{All: true}, true, false},
+		{"watch forced push", push(func(e *sourcev1.SourceEvent) { e.Forced = true }), Target{Repo: "acme/app", AutoDeploy: true, WatchPaths: []string{"api/**"}}, Changes{Paths: []string{"web/a.ts"}}, true, false},
+		{"wait for CI", push(nil), Target{Repo: "acme/app", AutoDeploy: true, WaitForCI: true}, Changes{All: true}, true, true},
+	}
+	for _, c := range cases {
+		d := Decide(c.ev, c.t, "main", c.ch, markers)
+		if d.Deploy != c.deploy || d.Wait != c.wait || d.Reason == "" {
+			t.Errorf("%s: got %+v, want deploy=%v wait=%v", c.name, d, c.deploy, c.wait)
+		}
+	}
+}

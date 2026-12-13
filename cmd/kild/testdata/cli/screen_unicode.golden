@@ -1,0 +1,40 @@
+[kild] Sign in
+
+server ✔ Kild 0.3.0 · https://kild.example.com
+ login ◇ Email · ada@example.com
+  auth ✔ Signed in as Ada Lovelace <ada@example.com> · owner
+ token ▲ A long warning that has to wrap onto a second line
+         because the terminal is only sixty columns wide.
+deploy ✔ Live
+       ◆ Choose a service
+       ● Info
+
+ login ✖ Nothing is listening at kild.example.com:7680
+   why   The connection was refused: Kild is not running
+         there, or it listens on another port (the default
+         is 7680).
+   fix   Start the server, or use the right port, e.g.:
+         kild login http://kild.example.com:7680
+
+╭─ Next steps ──────────────────────────────────────╮
+│ kild link      attach this directory to a service │
+│ kild logs -f   follow the logs                    │
+╰───────────────────────────────────────────────────╯
+
+This computer
+  host ✔ Operating system  Ubuntu 24.04
+  host ▲ Memory            1.8 GB
+   why   Less than 2 GB: builds may run out of memory.
+   fix   Add a 2 GB swap file with the command.
+         sudo fallocate -l 2G /swapfile
+   net ✖ Port 443          in use by nginx
+   why   The ingress needs it.
+   fix   Stop and disable nginx with the command, or move it
+         to another port.
+         sudo systemctl disable --now nginx
+   net ● Public address    skipped
+       ✖ 1 ok · 1 warning · 1 failed · 1 skipped
+       ● DATABASE_URL       ••••••••
+       ◇ API_KEY            sealed
+       ● KILD_SERVICE_NAME  web  kild
+         Values are masked: --reveal shows them.

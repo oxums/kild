@@ -5,12 +5,17 @@
 // defaults are ui.forms.domains.* settings; the router enforces them in P1 (D47).
 //
 // Status: generated domains and TCP proxies are served at once; a custom one
-// waits for its DNS record. The check itself is the router's (P1), so the
-// fake backend shows "Waiting for DNS" until then.
+// waits for its DNS record, checked with GET /v1/domains/check every
+// ui.forms.domains.dns_poll until it points at the service, then springs to Serving.
+// shortcut: polls REST; switch to ingress.v1 RouteStatus.hosts once the router status is relayed live.
+import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, CircleCheck, Clock3, Copy, ExternalLink, Info, Pencil, Plus, Trash2, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { api } from "@/api/api";
+import { qk } from "@/api/queries";
 import type { PublicDomain } from "@/api/types";
+import { errorText } from "@/panel/ops";
 import { CopyButton } from "@/panel/CopyButton";
 import { cn } from "@/lib/cn";
 import { slugLabel } from "@/lib/dns";
@@ -233,7 +238,21 @@ function DomainRow({
 }) {
   const [dns, setDns] = useState(false);
   const spring = useSpring("snappy");
-  const waiting = d.kind === "custom";
+  const bouncy = useSpring("bouncy");
+  const poll = useSetting("ui.forms.domains.dns_poll");
+  const check = useQuery({
+    queryKey: qk.domainDns(d.host, cname),
+    queryFn: () => api.checkDomainDns(d.host, cname),
+    enabled: d.kind === "custom" && !editing,
+    refetchInterval: (q) => (q.state.data?.ready ? false : poll),
+    retry: false,
+  });
+  const waiting = d.kind === "custom" && !check.data?.ready;
+  const status = !waiting
+    ? "Serving"
+    : check.error
+      ? `Couldn't check DNS: ${errorText(check.error)}`
+      : (check.data?.message ?? "Waiting for DNS: create the record below.");
   const apex = d.host.replace(/^\*\./, "").split(".").length === 2;
 
   if (editing)
@@ -253,9 +272,20 @@ function DomainRow({
   return (
     <div className="group/dom px-2.5 py-2">
       <div className="flex items-center gap-2">
-        <Tip content={waiting ? "Waiting for DNS: create the record below. Verified by the router (P1)." : "Serving"}>
-          <span className={cn("grid size-4 shrink-0 place-items-center", waiting ? "text-warning" : "text-live")}>
-            {waiting ? <Clock3 size={14} aria-label="Waiting for DNS" /> : <CircleCheck size={14} aria-label="Serving" />}
+        <Tip content={status}>
+          <span className={cn("grid size-4 shrink-0 place-items-center transition-[color] duration-200", waiting ? "text-warning" : "text-live")}>
+            <AnimatePresence initial={false} mode="popLayout">
+              <motion.span
+                key={waiting ? "wait" : "ok"}
+                className="grid place-items-center"
+                initial={{ scale: 0.4, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.4, opacity: 0 }}
+                transition={bouncy}
+              >
+                {waiting ? <Clock3 size={14} aria-label={status} /> : <CircleCheck size={14} aria-label="Serving" />}
+              </motion.span>
+            </AnimatePresence>
           </span>
         </Tip>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg" title={label(d)}>
@@ -303,6 +333,11 @@ function DomainRow({
               <CopyButton text={cname} what="record value" />
             </div>
             {apex && <p className="mt-1 text-2xs text-fg-subtle">A root domain can't have a CNAME: use ALIAS, ANAME or CNAME flattening at your DNS provider.</p>}
+            {check.data?.found?.length ? (
+              <p className="mt-1 text-2xs text-fg-subtle">
+                Resolves now to <span className="font-mono text-fg-muted">{check.data.found.join(", ")}</span>
+              </p>
+            ) : null}
           </motion.div>
         )}
       </AnimatePresence>

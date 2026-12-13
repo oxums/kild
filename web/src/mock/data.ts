@@ -61,6 +61,8 @@ export interface MockState {
   recoveryKeyPending?: boolean;
   /** Observed traffic per environment (D42): "a|b" (a < b) → last seen, ms. Pairs older than ui.mock.traffic_ttl drop out. */
   traffic?: Record<string, Record<string, number>>;
+  /** Size groups per environment (D48); applied at once, not staged. Optional: older saved sessions lack it. */
+  sizeGroups?: Record<string, { id: string; name: string; maxBytes: number }[]>;
   seq: number;
   nextId: number;
 }
@@ -90,7 +92,7 @@ export function seed(now = Date.now()): MockState {
     hostname: r.internalHost.replace(/\.internal$/, "") === slugLabel(r.name) ? "" : r.internalHost.replace(/\.internal$/, ""),
     references: [],
     volumes: [],
-    configSchema: r.kind === "database" ? databaseSchema : r.kind === "volume" ? volumeSchema : serviceSchema,
+    configSchema: schemaOf(r.kind),
     config:
       r.kind === "volume"
         ? { sizeBytes: r.sizeBytes ?? 5 * GB }
@@ -282,6 +284,7 @@ export function seed(now = Date.now()): MockState {
     settings: {},
     // Seen recently, so the traffic wires show before the first observation tick.
     traffic: { env_prod: { "res_redis|res_web": now - 30_000 }, env_staging: { "res_api|res_worker": now - 2 * min } },
+    sizeGroups: { env_prod: [{ id: "grp_media", name: "media", maxBytes: 50 * GB }] },
     seq: 1000,
     nextId: 100,
   };
@@ -315,6 +318,8 @@ const serviceSchema: JsonSchema = {
   },
 };
 const databaseSchema: JsonSchema = noSim(mirrored.database as JsonSchema);
+/** A resource kind's config schema as the server has it now. */
+export const schemaOf = (kind: Resource["kind"]): JsonSchema => (kind === "database" ? databaseSchema : kind === "volume" ? volumeSchema : serviceSchema);
 const volumeSchema: JsonSchema = mirrored.volume as JsonSchema;
 
 const dockerSchema: JsonSchema = {

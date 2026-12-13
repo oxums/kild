@@ -1,0 +1,42 @@
+# Kild agent: runs as root because it manages containers, network namespaces,
+# nftables, cgroups and volumes on this node. Written by scripts/install.sh; the
+# copy for default paths is deploy/systemd/kild-agent.service.
+#
+# Hardening it can NOT use, and why:
+#   NoNewPrivileges, RestrictSUIDSGID  container runtimes (crun/runc) and images use setuid
+#   ProtectSystem, ProtectHome, PrivateTmp  bind mounts for volumes and rootfs anywhere on the host
+#   PrivateNetwork, RestrictAddressFamilies, IPAddressDeny  it builds bridges, veths and netns
+#   ProtectKernelModules/Tunables, ProtectControlGroups  modprobe nft/bridge, sysctls, cgroup writes
+#   CapabilityBoundingSet  needs most of root's capabilities
+# What it uses: Delegate=yes (it owns its cgroup subtree, systemd stays out),
+# KillMode=process (stopping/restarting the agent leaves workloads running,
+# docs/14 "Workloads keep running"; systemd.kill(5) calls it "not recommended"
+# because leftovers escape the unit, which is exactly the point here, as in
+# k3s and containerd; the agent re-adopts its workloads when it starts),
+# LockPersonality, ProtectClock,
+# SystemCallArchitectures=native, and a low OOM score so the kernel kills a
+# workload before the agent.
+[Unit]
+Description=Kild agent (containers, networks, volumes on this node)
+Documentation=https://github.com/lu2000luk/kild
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/kild agent --config /etc/kild/agent.yaml
+Restart=always
+RestartSec=2s
+Delegate=yes
+KillMode=process
+TasksMax=infinity
+LimitNOFILE=1048576
+OOMScoreAdjust=-500
+LockPersonality=yes
+ProtectClock=yes
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

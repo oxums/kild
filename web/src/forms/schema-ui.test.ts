@@ -58,7 +58,7 @@ describe("slider snapping", () => {
   });
   it("puts speed limits on log-spaced stops, 0 first", () => {
     const steps = parseSteps("10mb, 1mb, nope, 1gb");
-    expect(steps).toEqual([0, 1e6, 1e7, 1e9]);
+    expect(steps).toEqual([0, 2 ** 20, 10 * 2 ** 20, 2 ** 30]);
     expect(nearestStep(steps, 0)).toBe(0);
     expect(nearestStep(steps, 3e6)).toBe(1);
     expect(nearestStep(steps, 4e6)).toBe(2);
@@ -97,7 +97,7 @@ describe("sections", () => {
       },
     };
     const f = sections(res)[0]!.basic;
-    expect(summarize(f, { replicas: 2, mem: 1024 ** 3, sleep: false, builder: "auto" })).toBe("2 replicas · 1gib · Auto-detect");
+    expect(summarize(f, { replicas: 2, mem: 1024 ** 3, sleep: false, builder: "auto" })).toBe("2 replicas · 1gb · Auto-detect");
     expect(summarize(f, { sleep: true })).toBe("Sleep when idle");
   });
   it("opens sections as left, else folds the configured ones", () => {

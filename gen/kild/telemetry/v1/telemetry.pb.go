@@ -760,12 +760,27 @@ func (x *QueryMetricsResponse) GetSeries() []*Series {
 	return nil
 }
 
+// Paging (keyset, not offset; see use-the-index-luke.com/no-offset):
+//   - A cursor is opaque, issued by the store in next_cursor, and only valid with
+//     the same query, start_ms, end_ms and ascending. It marks a position in the
+//     sort order (record time, then the store's own tie order), not a count.
+//   - The next page holds the records strictly after that position. Records
+//     ingested after the first page that sort after the position appear on later
+//     pages; records that sort before it (newer ones, when newest first) never
+//     shift a page: no record is returned twice and none is skipped, except
+//     records sharing the boundary's exact timestamp that were ingested between
+//     the two calls, which may be missed.
+//   - Retention removing records does not invalidate a cursor: paging continues
+//     from the same position.
+//   - A cursor the store cannot read answers INVALID_ARGUMENT.
+//   - next_cursor is empty when the store knows there is nothing more; a full
+//     page may still be followed by an empty one.
 type SearchLogsRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Query         string                 `protobuf:"bytes,1,opt,name=query,proto3" json:"query,omitempty"`
-	StartMs       int64                  `protobuf:"varint,2,opt,name=start_ms,json=startMs,proto3" json:"start_ms,omitempty"`
-	EndMs         int64                  `protobuf:"varint,3,opt,name=end_ms,json=endMs,proto3" json:"end_ms,omitempty"` // 0: now
-	Limit         uint32                 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`
+	StartMs       int64                  `protobuf:"varint,2,opt,name=start_ms,json=startMs,proto3" json:"start_ms,omitempty"` // inclusive
+	EndMs         int64                  `protobuf:"varint,3,opt,name=end_ms,json=endMs,proto3" json:"end_ms,omitempty"`       // exclusive; 0: now
+	Limit         uint32                 `protobuf:"varint,4,opt,name=limit,proto3" json:"limit,omitempty"`                    // 0: the store's default page size
 	Cursor        string                 `protobuf:"bytes,5,opt,name=cursor,proto3" json:"cursor,omitempty"`
 	Ascending     bool                   `protobuf:"varint,6,opt,name=ascending,proto3" json:"ascending,omitempty"` // default newest first
 	unknownFields protoimpl.UnknownFields

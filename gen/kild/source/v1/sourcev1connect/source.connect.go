@@ -63,6 +63,8 @@ const (
 	// SourceServiceReportStatusProcedure is the fully-qualified name of the SourceService's
 	// ReportStatus RPC.
 	SourceServiceReportStatusProcedure = "/kild.source.v1.SourceService/ReportStatus"
+	// SourceServicePollProcedure is the fully-qualified name of the SourceService's Poll RPC.
+	SourceServicePollProcedure = "/kild.source.v1.SourceService/Poll"
 )
 
 // SourceServiceClient is a client for the kild.source.v1.SourceService service.
@@ -77,6 +79,13 @@ type SourceServiceClient interface {
 	IssueCloneCredentials(context.Context, *connect.Request[v1.IssueCloneCredentialsRequest]) (*connect.Response[v1.IssueCloneCredentialsResponse], error)
 	GetCIState(context.Context, *connect.Request[v1.GetCIStateRequest]) (*connect.Response[v1.GetCIStateResponse], error)
 	ReportStatus(context.Context, *connect.Request[v1.ReportStatusRequest]) (*connect.Response[v1.ReportStatusResponse], error)
+	// The polling fallback for instances without a public webhook URL, and the
+	// safety net for lost deliveries. The core calls it on an interval with the
+	// cursor the previous call returned (empty the first time); the provider
+	// compares the refs' heads with the cursor, using conditional requests where
+	// the forge supports them, and returns the events a webhook would have sent
+	// (push, ref deleted). The first call only records the heads: no events.
+	Poll(context.Context, *connect.Request[v1.PollRequest]) (*connect.Response[v1.PollResponse], error)
 }
 
 // NewSourceServiceClient constructs a client for the kild.source.v1.SourceService service. By
@@ -138,6 +147,12 @@ func NewSourceServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(sourceServiceMethods.ByName("ReportStatus")),
 			connect.WithClientOptions(opts...),
 		),
+		poll: connect.NewClient[v1.PollRequest, v1.PollResponse](
+			httpClient,
+			baseURL+SourceServicePollProcedure,
+			connect.WithSchema(sourceServiceMethods.ByName("Poll")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -151,6 +166,7 @@ type sourceServiceClient struct {
 	issueCloneCredentials *connect.Client[v1.IssueCloneCredentialsRequest, v1.IssueCloneCredentialsResponse]
 	getCIState            *connect.Client[v1.GetCIStateRequest, v1.GetCIStateResponse]
 	reportStatus          *connect.Client[v1.ReportStatusRequest, v1.ReportStatusResponse]
+	poll                  *connect.Client[v1.PollRequest, v1.PollResponse]
 }
 
 // GetCapabilities calls kild.source.v1.SourceService.GetCapabilities.
@@ -193,6 +209,11 @@ func (c *sourceServiceClient) ReportStatus(ctx context.Context, req *connect.Req
 	return c.reportStatus.CallUnary(ctx, req)
 }
 
+// Poll calls kild.source.v1.SourceService.Poll.
+func (c *sourceServiceClient) Poll(ctx context.Context, req *connect.Request[v1.PollRequest]) (*connect.Response[v1.PollResponse], error) {
+	return c.poll.CallUnary(ctx, req)
+}
+
 // SourceServiceHandler is an implementation of the kild.source.v1.SourceService service.
 type SourceServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -205,6 +226,13 @@ type SourceServiceHandler interface {
 	IssueCloneCredentials(context.Context, *connect.Request[v1.IssueCloneCredentialsRequest]) (*connect.Response[v1.IssueCloneCredentialsResponse], error)
 	GetCIState(context.Context, *connect.Request[v1.GetCIStateRequest]) (*connect.Response[v1.GetCIStateResponse], error)
 	ReportStatus(context.Context, *connect.Request[v1.ReportStatusRequest]) (*connect.Response[v1.ReportStatusResponse], error)
+	// The polling fallback for instances without a public webhook URL, and the
+	// safety net for lost deliveries. The core calls it on an interval with the
+	// cursor the previous call returned (empty the first time); the provider
+	// compares the refs' heads with the cursor, using conditional requests where
+	// the forge supports them, and returns the events a webhook would have sent
+	// (push, ref deleted). The first call only records the heads: no events.
+	Poll(context.Context, *connect.Request[v1.PollRequest]) (*connect.Response[v1.PollResponse], error)
 }
 
 // NewSourceServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -262,6 +290,12 @@ func NewSourceServiceHandler(svc SourceServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(sourceServiceMethods.ByName("ReportStatus")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sourceServicePollHandler := connect.NewUnaryHandler(
+		SourceServicePollProcedure,
+		svc.Poll,
+		connect.WithSchema(sourceServiceMethods.ByName("Poll")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.source.v1.SourceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SourceServiceGetCapabilitiesProcedure:
@@ -280,6 +314,8 @@ func NewSourceServiceHandler(svc SourceServiceHandler, opts ...connect.HandlerOp
 			sourceServiceGetCIStateHandler.ServeHTTP(w, r)
 		case SourceServiceReportStatusProcedure:
 			sourceServiceReportStatusHandler.ServeHTTP(w, r)
+		case SourceServicePollProcedure:
+			sourceServicePollHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -319,4 +355,8 @@ func (UnimplementedSourceServiceHandler) GetCIState(context.Context, *connect.Re
 
 func (UnimplementedSourceServiceHandler) ReportStatus(context.Context, *connect.Request[v1.ReportStatusRequest]) (*connect.Response[v1.ReportStatusResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.source.v1.SourceService.ReportStatus is not implemented"))
+}
+
+func (UnimplementedSourceServiceHandler) Poll(context.Context, *connect.Request[v1.PollRequest]) (*connect.Response[v1.PollResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.source.v1.SourceService.Poll is not implemented"))
 }

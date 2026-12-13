@@ -47,13 +47,12 @@ func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Eve
 		if r == nil || !deployable(r.Kind) {
 			continue
 		}
-		m := metricsAt(id, r, now, running(latest[id]))
+		m := p.s.sampleAt(id, r, now, running(latest[id]))
 		rm := &livev1.ResourceMetrics{ResourceId: id, Cpu: float32(m.CPU), MemoryBytes: m.Mem, MemoryLimitBytes: m.MemLimit, NetRxBps: m.Rx, NetTxBps: m.Tx}
 		for _, va := range r.Volumes {
 			if v := doc.Resources[va.Volume]; v != nil {
-				size := volumeSize(v)
-				rm.DiskLimitBytes += uint64(size)
-				rm.DiskUsedBytes += uint64(volumeUsed(va.Volume, size, now))
+				rm.DiskLimitBytes += uint64(volumeCapacity(doc, v))             //nolint:gosec // sizes are positive
+				rm.DiskUsedBytes += uint64(volumeUsage(doc, va.Volume, v, now)) //nolint:gosec // sizes are positive
 			}
 		}
 		out.Resources = append(out.Resources, rm)
@@ -91,8 +90,10 @@ func (p *wiresProducer) Sample(ctx context.Context, topic string) (*domain.Event
 	}
 	for _, w := range wires {
 		wire := &livev1.Wire{A: w.A, B: w.B}
-		if running(latest[w.A]) && running(latest[w.B]) {
-			wire.AToBBps, wire.BToABps = wireAt(w.A, w.B, now)
+		if ab, ba, ok := p.s.wireSample(envID, w.A, w.B, now); ok {
+			wire.AToBBps, wire.BToABps = ab, ba // measured by the network component
+		} else if running(latest[w.A]) && running(latest[w.B]) && !p.s.realLogs(w.A) && !p.s.realLogs(w.B) {
+			wire.AToBBps, wire.BToABps = wireAt(w.A, w.B, now) // the simulation, for the fake pipeline
 		}
 		out.Wires = append(out.Wires, wire)
 	}
@@ -122,8 +123,8 @@ func (p *runtimeLogProducer) Sample(ctx context.Context, topic string) (*domain.
 		return nil, err
 	}
 	d := latest[resID]
-	if d == nil || d.State != domain.DeployActive {
-		return nil, nil
+	if d == nil || d.State != domain.DeployActive || p.s.realLogs(resID) {
+		return nil, nil // real workloads write their own lines
 	}
 	status := 200
 	if rand.IntN(20) == 0 {

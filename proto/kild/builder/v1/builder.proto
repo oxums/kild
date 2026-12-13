@@ -16,6 +16,17 @@ service BuilderService {
   rpc Validate(ValidateRequest) returns (ValidateResponse);
   rpc Detect(DetectRequest) returns (DetectResponse);
   // Step events and log lines, then exactly one result (or an error).
+  //
+  // Build is idempotent by build_id. Calling it with the id of a build that is
+  // still running attaches to it: the stream replays that build's events from
+  // the start and follows it. Calling it with the id of a build that finished
+  // (kept for a component-defined time, across restarts where the component
+  // can) returns its stored result, or its error, without building again. This
+  // is how a caller reattaches after it or the component restarted.
+  //
+  // A build ended by Cancel, or whose caller went away, ends its stream with
+  // CodeCanceled. A build that failed on a step ends with CodeAborted after the
+  // failing StepFinished (its error field set).
   rpc Build(BuildRequest) returns (stream BuildResponse);
   rpc Cancel(CancelRequest) returns (CancelResponse);
 }
@@ -73,11 +84,16 @@ message Plan {
   repeated uint32 ports = 5;
   repeated Step steps = 6;
   repeated string warnings = 7;
+  string framework = 8; // "next", "vite", "django"… empty when none was detected
+  string dockerfile_path = 9; // non-empty: the image is built from this Dockerfile (relative to root_dir)
+  string build_command = 10;
+  string install_command = 11;
 }
 
 message SecretMount {
-  string id = 1;
-  string ref = 2;
+  string id = 1; // the id the build sees (RUN --mount=type=secret,id=…); env var name for Railpack
+  string ref = 2; // reference into the core's secret store
+  string value = 3; // resolved by the core before the call; never logged, never in the image
 }
 
 message BuildResources {

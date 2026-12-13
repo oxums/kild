@@ -241,7 +241,8 @@ func TestSecretsAreRedactedAndKept(t *testing.T) {
 }
 
 func TestReconfigureLive(t *testing.T) {
-	h, rec := newHost(t, nil, fastSettings(t, nil), "")
+	st := component.NewMemStore()
+	h, rec := newHost(t, st, fastSettings(t, nil), "")
 	s := create(t, h, cfg(""))
 	name := "Edge"
 	s2, err := h.Update(context.Background(), s.ID, component.UpdateRequest{Name: &name, Config: cfg(`"nodeName":"edge-1"`)})
@@ -253,6 +254,10 @@ func TestReconfigureLive(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(toStrings(rec.states(s.ID)), ","), "serving,reconfiguring,serving") {
 		t.Errorf("states %v", rec.states(s.ID))
+	}
+	// Fields a new config leaves out take the schema defaults, as on Create.
+	if recs, _ := st.ListInstances(context.Background()); len(recs) != 1 || !strings.Contains(string(recs[0].Config), `"cpuCores":8`) {
+		t.Errorf("partial update lost the defaults: %+v", recs)
 	}
 	// A config the component rejects at Configure keeps the old one.
 	_, err = h.Update(context.Background(), s.ID, component.UpdateRequest{Config: json.RawMessage(`{"cpuCores":0}`)})

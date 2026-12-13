@@ -1,0 +1,19 @@
+# Kernel tuning and resource abuse: sysctls, unlimited ulimits, OOM immunity, huge shm.
+services:
+  tune:
+    image: alpine:3.20
+    command: ["sleep", "infinity"]
+    sysctls:
+      kernel.core_pattern: "|/tmp/pwn"
+      net.ipv4.ip_forward: "1"
+      kernel.panic: "1"
+    ulimits:
+      nproc: -1
+      nofile: {soft: 99999999, hard: 99999999}
+      memlock: -1
+    oom_kill_disable: true
+    oom_score_adj: -1000
+    shm_size: 64g
+    pids_limit: -1
+    cpu_rt_runtime: 950000
+    cgroup_parent: /

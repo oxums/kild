@@ -1,0 +1,263 @@
+package deploy
+
+import (
+	"encoding/json"
+	"maps"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/vars"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+// Labels set on every workload (also read by the telemetry collector).
+const (
+	LabelManaged     = "kild.managed" // "1": the engine owns it and may delete it as an orphan
+	LabelProject     = "kild.project"
+	LabelEnvironment = "kild.environment"
+	LabelResource    = "kild.resource"
+	LabelDeployment  = "kild.deployment"
+	LabelReplica     = "kild.replica" // 0-based index
+	LabelCron        = "kild.cron"    // "1" on a scheduled run
+)
+
+// Snapshot is a deployment's frozen spec (Deployment.Snapshot): everything
+// needed to run it again, so a rollback reproduces it exactly without a
+// rebuild. The JSON keys of the display fields match the API's view.
+type Snapshot struct {
+	Resource  *domain.Resource `json:"resource,omitempty"`
+	Title     string           `json:"title,omitempty"`
+	CommitSha string           `json:"commitSha,omitempty"`
+	RepoURL   string           `json:"repoUrl,omitempty"` // git repositories only (a link people can open)
+	Repo      string           `json:"repo,omitempty"`    // as source providers name it: github.com/o/n, or an upload's name
+	Node      string           `json:"node,omitempty"`
+
+	ProjectID string            `json:"projectId,omitempty"`
+	Hostname  string            `json:"hostname,omitempty"` // effective hostname (DNS alias on the private network)
+	Image     string            `json:"image,omitempty"`    // what to run when known up front (image source, rollback)
+	Bindings  map[string]string `json:"bindings,omitempty"` // kind → component instance id
+	Git       vars.Git          `json:"git,omitempty"`
+	Volumes   []Mount           `json:"volumes,omitempty"`
+	Port      int               `json:"port,omitempty"` // HTTP port, 0 = none
+
+	// Resolved variables. Values built from sealed ones are stored sealed
+	// (SecretEnv, bound to the environment and resource) and opened at Apply.
+	Env          map[string]string `json:"env,omitempty"`
+	SecretEnv    map[string]string `json:"secretEnv,omitempty"`
+	BuildArgs    map[string]string `json:"buildArgs,omitempty"`
+	BuildSecrets map[string]string `json:"buildSecrets,omitempty"`
+	Warnings     []string          `json:"warnings,omitempty"`
+	// Error, when set, fails the deployment at its first step with this
+	// explanation (variables that could not be resolved, a missing backend).
+	Error string `json:"error,omitempty"`
+}
+
+// Mount is one attached volume.
+type Mount struct {
+	VolumeID  string `json:"volumeId"` // the volume resource's id
+	Name      string `json:"name"`
+	MountPath string `json:"mountPath"`
+	ReadOnly  bool   `json:"readOnly,omitempty"`
+	SizeBytes int64  `json:"sizeBytes,omitempty"` // the volume's config.sizeBytes; 0: driver default
+	// The size group (D48) it shares, by its document id, and the group's max.
+	GroupID       string `json:"groupId,omitempty"`
+	GroupMaxBytes int64  `json:"groupMaxBytes,omitempty"`
+}
+
+// ReadSnapshot decodes a deployment's snapshot (empty on malformed data).
+func ReadSnapshot(d *domain.Deployment) Snapshot {
+	var s Snapshot
+	_ = json.Unmarshal(d.Snapshot, &s) // malformed snapshots read as empty; the step reports what is missing
+	return s
+}
+
+// settings is the part of a resource's config the engine enforces (docs/20).
+type settings struct {
+	StartCommand       string  `json:"startCommand"`
+	SizeBytes          int64   `json:"sizeBytes"` // volumes
+	HealthcheckPath    string  `json:"healthcheckPath"`
+	HealthcheckTimeout float64 `json:"healthcheckTimeout"` // seconds
+	LivenessChecks     bool    `json:"livenessChecks"`
+	LivenessInterval   float64 `json:"livenessInterval"` // seconds
+	LivenessThreshold  float64 `json:"livenessThreshold"`
+	RestartPolicy      string  `json:"restartPolicy"` // never | on-failure | always
+	RestartMaxRetries  float64 `json:"restartMaxRetries"`
+	CronSchedule       string  `json:"cronSchedule"`
+	Replicas           float64 `json:"replicas"`
+	CPULimit           float64 `json:"cpuLimit"`     // vCPU
+	MemoryLimit        float64 `json:"memoryLimit"`  // bytes
+	IngressLimit       float64 `json:"ingressLimit"` // bytes per second into the workload, 0 = unlimited (D47)
+	EgressLimit        float64 `json:"egressLimit"`  // bytes per second out of it
+	TeardownEnabled    bool    `json:"teardownEnabled"`
+	DrainingSeconds    float64 `json:"drainingSeconds"`
+	SkipBuilds         bool    `json:"skipBuilds"`
+	Builder            string  `json:"builder"`
+	DockerfilePath     string  `json:"dockerfilePath"`
+	RootDirectory      string  `json:"rootDirectory"`
+	Domains            []struct {
+		Kind       string `json:"kind"`
+		Host       string `json:"host"`
+		Port       int    `json:"port"`
+		PublicPort int    `json:"publicPort"`
+	} `json:"domains"`
+	SimulateCrash        bool `json:"simulateCrash"`
+	SimulateBuildFailure bool `json:"simulateBuildFailure"`
+}
+
+type source struct {
+	Repo   string `json:"repo,omitempty"`
+	Branch string `json:"branch,omitempty"`
+	Image  string `json:"image,omitempty"`
+}
+
+type resourceSpec struct {
+	Source *source  `json:"source,omitempty"`
+	Config settings `json:"config"`
+	URL    string   `json:"url,omitempty"`
+}
+
+func specOf(r *domain.Resource) resourceSpec {
+	var s resourceSpec
+	if r != nil && len(r.Spec) > 0 {
+		_ = json.Unmarshal(r.Spec, &s) // as everywhere: a malformed spec reads as defaults
+	}
+	if s.Source == nil {
+		s.Source = &source{}
+	}
+	return s
+}
+
+func (s settings) replicas() int {
+	if n := int(s.Replicas); n > 0 {
+		return n
+	}
+	return 1
+}
+
+func (s settings) restartPolicy() string {
+	switch s.RestartPolicy {
+	case "never", "always":
+		return s.RestartPolicy
+	}
+	return "on-failure"
+}
+
+func (s settings) maxRestarts() int {
+	if n := int(s.RestartMaxRetries); n > 0 {
+		return n
+	}
+	return 10
+}
+
+func seconds(f float64) time.Duration { return time.Duration(f * float64(time.Second)) }
+
+// workloadID is a replica's stable id: Apply is idempotent on it.
+func workloadID(depID string, replica int) string { return depID + "-" + strconv.Itoa(replica) }
+
+// workloadSpec builds what the backend runs for one replica (docs/05: an
+// allowlist; volume references only, never host paths).
+func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string, env map[string]string, replica int, net *containerv1.NetworkJoin) *containerv1.WorkloadSpec {
+	r := snap.Resource
+	cfg := specOf(r).Config
+	env = maps.Clone(env)
+	env["KILD_REPLICA_ID"] = workloadID(d.ID, replica)
+	env["KILD_REPLICA_INDEX"] = strconv.Itoa(replica + 1)
+	if _, ok := env["RAILWAY_DEPLOYMENT_ID"]; ok {
+		env["RAILWAY_REPLICA_ID"] = env["KILD_REPLICA_ID"]
+	}
+	spec := &containerv1.WorkloadSpec{
+		WorkloadId: workloadID(d.ID, replica),
+		Image:      imageOf(image),
+		Env:        env,
+		Labels: map[string]string{
+			LabelManaged: "1", LabelProject: snap.ProjectID, LabelEnvironment: d.EnvironmentID,
+			LabelResource: d.ResourceID, LabelDeployment: d.ID, LabelReplica: strconv.Itoa(replica),
+		},
+		Stop:         &containerv1.StopPolicy{Signal: "SIGTERM", GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())},
+		RuntimeHints: map[string]string{},
+		Network:      net,
+	}
+	if cmd := strings.TrimSpace(cfg.StartCommand); cmd != "" {
+		// A custom start command replaces the image's command and runs through a shell, as on Railway.
+		spec.Process = &containerv1.Process{Command: []string{"/bin/sh", "-c", cmd}}
+	}
+	res := &containerv1.Resources{}
+	if cfg.CPULimit > 0 {
+		res.CpuMillis = uint32(cfg.CPULimit * 1000)
+	}
+	if cfg.MemoryLimit > 0 {
+		res.MemoryBytes = uint64(cfg.MemoryLimit)
+	}
+	spec.Resources = res
+	if snap.Port > 0 {
+		spec.Ports = []*containerv1.Port{{Name: "http", Port: uint32(snap.Port), Protocol: containerv1.Protocol_PROTOCOL_TCP}}
+	}
+	for _, dm := range cfg.Domains {
+		if dm.Kind == "tcp" && dm.Port > 0 {
+			spec.Ports = append(spec.Ports, &containerv1.Port{Name: "tcp-" + strconv.Itoa(dm.Port), Port: uint32(dm.Port), Protocol: containerv1.Protocol_PROTOCOL_TCP})
+		}
+	}
+	for _, m := range snap.Volumes {
+		spec.Mounts = append(spec.Mounts, &containerv1.Mount{VolumeId: volumeKey(d.EnvironmentID, m.VolumeID), Path: m.MountPath, ReadOnly: m.ReadOnly, Name: m.Name})
+	}
+	if h := e.healthCheck(r, snap, cfg); h != nil {
+		spec.Health = h
+	}
+	// Dev/test switches for the fake backend (namespaced: real backends ignore fake/*).
+	if cfg.SimulateCrash {
+		spec.RuntimeHints["fake/exitAfter"], spec.RuntimeHints["fake/exitCode"] = "1ms", "1"
+	}
+	if cfg.SimulateBuildFailure && d.RollbackOf == "" {
+		spec.RuntimeHints["fake/failPull"] = "true"
+	}
+	return spec
+}
+
+// healthCheck is the deploy-time probe (healthcheckPath on the HTTP port,
+// healthcheckTimeout), kept running as a liveness check when livenessChecks
+// is on (livenessInterval, livenessThreshold failures in a row).
+func (e *Engine) healthCheck(r *domain.Resource, snap *Snapshot, cfg settings) *containerv1.HealthCheck {
+	path := strings.TrimSpace(cfg.HealthcheckPath)
+	if path == "" || snap.Port == 0 || r.Kind != domain.KindService {
+		return nil
+	}
+	h := &containerv1.HealthCheck{
+		Probe:         &containerv1.HealthCheck_Http{Http: &containerv1.HttpProbe{Path: path, Port: uint32(snap.Port)}},
+		IntervalMs:    uint32(setProbeInterval.Get(e.cfg, e.chain(snap.ProjectID, "")).Milliseconds()),
+		TimeoutMs:     uint32(setProbeTimeout.Get(e.cfg, e.chain(snap.ProjectID, "")).Milliseconds()),
+		StartPeriodMs: uint32(e.healthTimeout(snap).Milliseconds()),
+		Retries:       1,
+	}
+	if cfg.LivenessChecks {
+		h.Continuous = true
+		if cfg.LivenessInterval > 0 {
+			h.IntervalMs = uint32(seconds(cfg.LivenessInterval).Milliseconds())
+		}
+		h.Retries = uint32(max(1, int(cfg.LivenessThreshold)))
+	}
+	return h
+}
+
+func imageOf(ref string) *containerv1.Image {
+	img := &containerv1.Image{Ref: ref}
+	if _, digest, ok := strings.Cut(ref, "@"); ok {
+		img.Digest = digest
+	}
+	return img
+}
+
+// repo is what to build from; snapshots older than Repo only have RepoURL.
+func (s *Snapshot) repo() string {
+	return firstOf(s.Repo, strings.TrimPrefix(s.RepoURL, "https://"))
+}
+
+// gitOf splits a repository "github.com/owner/name" into owner and name.
+func gitOf(repo string) (owner, name string) {
+	parts := strings.Split(strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(repo, "https://"), "http://"), ".git"), "/")
+	if len(parts) >= 3 {
+		return parts[len(parts)-2], parts[len(parts)-1]
+	}
+	return "", ""
+}

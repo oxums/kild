@@ -51,6 +51,9 @@ const (
 	// IngressServiceGetStatusProcedure is the fully-qualified name of the IngressService's GetStatus
 	// RPC.
 	IngressServiceGetStatusProcedure = "/kild.ingress.v1.IngressService/GetStatus"
+	// IngressServiceWatchStatusProcedure is the fully-qualified name of the IngressService's
+	// WatchStatus RPC.
+	IngressServiceWatchStatusProcedure = "/kild.ingress.v1.IngressService/WatchStatus"
 	// IngressServiceAccessLogsProcedure is the fully-qualified name of the IngressService's AccessLogs
 	// RPC.
 	IngressServiceAccessLogsProcedure = "/kild.ingress.v1.IngressService/AccessLogs"
@@ -63,6 +66,9 @@ type IngressServiceClient interface {
 	// Replace the whole route table. Older generations are ignored.
 	ApplyRoutes(context.Context, *connect.Request[v1.ApplyRoutesRequest]) (*connect.Response[v1.ApplyRoutesResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
+	// The current status, then again on every change (certificate issued, DNS
+	// record found, upstream lost), so callers need not poll.
+	WatchStatus(context.Context, *connect.Request[v1.WatchStatusRequest]) (*connect.ServerStreamForClient[v1.WatchStatusResponse], error)
 	AccessLogs(context.Context, *connect.Request[v1.AccessLogsRequest]) (*connect.ServerStreamForClient[v1.AccessLogsResponse], error)
 }
 
@@ -101,6 +107,12 @@ func NewIngressServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(ingressServiceMethods.ByName("GetStatus")),
 			connect.WithClientOptions(opts...),
 		),
+		watchStatus: connect.NewClient[v1.WatchStatusRequest, v1.WatchStatusResponse](
+			httpClient,
+			baseURL+IngressServiceWatchStatusProcedure,
+			connect.WithSchema(ingressServiceMethods.ByName("WatchStatus")),
+			connect.WithClientOptions(opts...),
+		),
 		accessLogs: connect.NewClient[v1.AccessLogsRequest, v1.AccessLogsResponse](
 			httpClient,
 			baseURL+IngressServiceAccessLogsProcedure,
@@ -116,6 +128,7 @@ type ingressServiceClient struct {
 	validate        *connect.Client[v1.ValidateRequest, v1.ValidateResponse]
 	applyRoutes     *connect.Client[v1.ApplyRoutesRequest, v1.ApplyRoutesResponse]
 	getStatus       *connect.Client[v1.GetStatusRequest, v1.GetStatusResponse]
+	watchStatus     *connect.Client[v1.WatchStatusRequest, v1.WatchStatusResponse]
 	accessLogs      *connect.Client[v1.AccessLogsRequest, v1.AccessLogsResponse]
 }
 
@@ -139,6 +152,11 @@ func (c *ingressServiceClient) GetStatus(ctx context.Context, req *connect.Reque
 	return c.getStatus.CallUnary(ctx, req)
 }
 
+// WatchStatus calls kild.ingress.v1.IngressService.WatchStatus.
+func (c *ingressServiceClient) WatchStatus(ctx context.Context, req *connect.Request[v1.WatchStatusRequest]) (*connect.ServerStreamForClient[v1.WatchStatusResponse], error) {
+	return c.watchStatus.CallServerStream(ctx, req)
+}
+
 // AccessLogs calls kild.ingress.v1.IngressService.AccessLogs.
 func (c *ingressServiceClient) AccessLogs(ctx context.Context, req *connect.Request[v1.AccessLogsRequest]) (*connect.ServerStreamForClient[v1.AccessLogsResponse], error) {
 	return c.accessLogs.CallServerStream(ctx, req)
@@ -151,6 +169,9 @@ type IngressServiceHandler interface {
 	// Replace the whole route table. Older generations are ignored.
 	ApplyRoutes(context.Context, *connect.Request[v1.ApplyRoutesRequest]) (*connect.Response[v1.ApplyRoutesResponse], error)
 	GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error)
+	// The current status, then again on every change (certificate issued, DNS
+	// record found, upstream lost), so callers need not poll.
+	WatchStatus(context.Context, *connect.Request[v1.WatchStatusRequest], *connect.ServerStream[v1.WatchStatusResponse]) error
 	AccessLogs(context.Context, *connect.Request[v1.AccessLogsRequest], *connect.ServerStream[v1.AccessLogsResponse]) error
 }
 
@@ -185,6 +206,12 @@ func NewIngressServiceHandler(svc IngressServiceHandler, opts ...connect.Handler
 		connect.WithSchema(ingressServiceMethods.ByName("GetStatus")),
 		connect.WithHandlerOptions(opts...),
 	)
+	ingressServiceWatchStatusHandler := connect.NewServerStreamHandler(
+		IngressServiceWatchStatusProcedure,
+		svc.WatchStatus,
+		connect.WithSchema(ingressServiceMethods.ByName("WatchStatus")),
+		connect.WithHandlerOptions(opts...),
+	)
 	ingressServiceAccessLogsHandler := connect.NewServerStreamHandler(
 		IngressServiceAccessLogsProcedure,
 		svc.AccessLogs,
@@ -201,6 +228,8 @@ func NewIngressServiceHandler(svc IngressServiceHandler, opts ...connect.Handler
 			ingressServiceApplyRoutesHandler.ServeHTTP(w, r)
 		case IngressServiceGetStatusProcedure:
 			ingressServiceGetStatusHandler.ServeHTTP(w, r)
+		case IngressServiceWatchStatusProcedure:
+			ingressServiceWatchStatusHandler.ServeHTTP(w, r)
 		case IngressServiceAccessLogsProcedure:
 			ingressServiceAccessLogsHandler.ServeHTTP(w, r)
 		default:
@@ -226,6 +255,10 @@ func (UnimplementedIngressServiceHandler) ApplyRoutes(context.Context, *connect.
 
 func (UnimplementedIngressServiceHandler) GetStatus(context.Context, *connect.Request[v1.GetStatusRequest]) (*connect.Response[v1.GetStatusResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.ingress.v1.IngressService.GetStatus is not implemented"))
+}
+
+func (UnimplementedIngressServiceHandler) WatchStatus(context.Context, *connect.Request[v1.WatchStatusRequest], *connect.ServerStream[v1.WatchStatusResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.ingress.v1.IngressService.WatchStatus is not implemented"))
 }
 
 func (UnimplementedIngressServiceHandler) AccessLogs(context.Context, *connect.Request[v1.AccessLogsRequest], *connect.ServerStream[v1.AccessLogsResponse]) error {

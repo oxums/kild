@@ -1,9 +1,9 @@
-// The deployment page (docs/18-ui-design.md "Deployment page"), P0 as a side
-// sheet: details, the actions (redeploy, rollback, abort) and the build and
-// runtime logs streamed live in the shared LogView. The diff arrives in P1.
-// The open deployment, its log tab and the log filter are in the URL
-// (?dep=…&logs=…), so a link reopens the same view.
-import { ArrowUpRight, Ban, Copy, History, RotateCw } from "lucide-react";
+// The deployment page (docs/18-ui-design.md "Deployment page") as a side
+// sheet: details, the actions (redeploy, restart, rollback, abort), the build
+// and runtime logs streamed live in the shared LogView, and the diff against
+// the previous (or live) deployment. The open deployment, its tab and the log
+// filter are in the URL (?dep=…&logs=…), so a link reopens the same view.
+import { ArrowUpRight, Ban, Copy, History, RotateCcw, RotateCw } from "lucide-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getAction, runAction } from "@/actions/registry";
@@ -24,7 +24,8 @@ import { SpinnerScan } from "@/ui/spinners";
 import { StatusLine } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
-import { closeDeployment, openDeployment, useDeploymentSheet, type LogTab } from "./panel-store";
+import { closeDeployment, openDeployment, useDeploymentSheet, type LogTab, type SheetTab } from "./panel-store";
+import { DeploymentDiff } from "./DeploymentDiff";
 import { StatusText } from "./DeploymentsTab";
 
 export function DeploymentSheet() {
@@ -34,9 +35,8 @@ export function DeploymentSheet() {
   if (open && open !== shown) setShown(open);
   const rid = shown?.resourceId ?? "";
   useSheetUrl();
-  const d = useQuery({ queryKey: qk.deployments(rid), queryFn: () => api.deployments(rid), enabled: !!rid }).data?.find(
-    (x) => x.id === shown?.deploymentId,
-  );
+  const all = useQuery({ queryKey: qk.deployments(rid), queryFn: () => api.deployments(rid), enabled: !!rid }).data;
+  const d = all?.find((x) => x.id === shown?.deploymentId);
   return (
     <Sheet
       open={!!open}
@@ -45,16 +45,16 @@ export function DeploymentSheet() {
       description={d ? <span className="font-mono text-2xs">{d.id}</span> : undefined}
       className="w-[min(720px,calc(100vw-16px))]"
     >
-      {shown && d ? <Body key={`${d.id}:${shown.tab}`} d={d} initialTab={shown.tab} /> : <div className="h-40" />}
+      {shown && d && all ? <Body key={`${d.id}:${shown.tab}`} d={d} all={all} initialTab={shown.tab} /> : <div className="h-40" />}
     </Sheet>
   );
 }
 
 const IN_PROGRESS = new Set(["queued", "waiting", "building", "deploying"]);
 
-function Body({ d, initialTab }: { d: Deployment; initialTab?: LogTab }) {
+function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initialTab?: SheetTab }) {
   const subject = { resourceId: d.resourceId, deploymentId: d.id };
-  const [tab, setTab] = useState<LogTab | "diff">(initialTab ?? "build");
+  const [tab, setTab] = useState<LogTab | "diff">(initialTab === "diff-live" ? "diff" : (initialTab ?? "build"));
   const writeUrl = useWriteUrl();
   const built = d.buildStartedAt && d.buildFinishedAt ? Date.parse(d.buildFinishedAt) - Date.parse(d.buildStartedAt) : undefined;
   const can = (id: string) => {
@@ -118,6 +118,13 @@ function Body({ d, initialTab }: { d: Deployment; initialTab?: LogTab }) {
         <Button size="sm" icon={RotateCw} onClick={act("deployment.redeploy")}>
           Redeploy
         </Button>
+        <Tip content={can("deployment.restart")}>
+          <span>
+            <Button size="sm" icon={RotateCcw} disabled={!!can("deployment.restart")} onClick={act("deployment.restart")}>
+              Restart
+            </Button>
+          </span>
+        </Tip>
         <Tip content={can("deployment.rollback")}>
           <span>
             <Button size="sm" icon={History} disabled={!!can("deployment.rollback")} onClick={act("deployment.rollback")}>
@@ -153,10 +160,14 @@ function Body({ d, initialTab }: { d: Deployment; initialTab?: LogTab }) {
           items={[
             { value: "build", label: "Build logs" },
             { value: "runtime", label: "Runtime logs" },
-            { value: "diff", label: "Diff", disabled: "Arrives in P1" },
+            { value: "diff", label: "Diff" },
           ]}
         />
-        <DeploymentLogs d={d} tab={tab === "diff" ? "build" : tab} onFilter={(f) => writeUrl(d.id, tab === "diff" ? "build" : tab, f)} />
+        {tab === "diff" ? (
+          <DeploymentDiff d={d} all={all} initialBase={initialTab === "diff-live" ? "live" : "previous"} />
+        ) : (
+          <DeploymentLogs d={d} tab={tab} onFilter={(f) => writeUrl(d.id, tab, f)} />
+        )}
       </div>
     </div>
   );

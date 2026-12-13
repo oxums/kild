@@ -1,0 +1,170 @@
+package container
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/core/containers"
+	"github.com/containerd/errdefs"
+	"github.com/containerd/typeurl/v2"
+	"google.golang.org/protobuf/proto"
+
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+// containerd labels and extensions c/container keeps on each container. They
+// are the durable state: everything is re-read from containerd after a restart.
+const (
+	labelWorkload = "kild.workload-id"
+	labelHash     = "kild.spec-hash"
+	labelCreated  = "kild.created-ms"
+	labelStarted  = "kild.started-ms"
+	labelOOM      = "kild.oom"
+	labelManaged  = "kild.managed-by" // = ID; List only shows these
+	labelUser     = "kild.label."     // + the spec's own label keys
+	extSpec       = "kild.spec"
+)
+
+// managedFilter selects c/container's containers (keys with '-' and values with '/' must be quoted).
+const managedFilter = `labels."` + labelManaged + `"=="` + ID + `"`
+
+// containerd's container id grammar.
+var idGrammar = regexp.MustCompile(`^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$`)
+
+// handleFor is the stable container id for a workload: readable when the
+// workload id fits containerd's grammar, a hash otherwise.
+func handleFor(workloadID string) string {
+	if len(workloadID) <= 58 && idGrammar.MatchString(workloadID) {
+		return "k-" + workloadID
+	}
+	sum := sha256.Sum256([]byte(workloadID))
+	return "k-" + hex.EncodeToString(sum[:10])
+}
+
+func specHash(s *containerv1.WorkloadSpec) string {
+	b, _ := proto.MarshalOptions{Deterministic: true}.Marshal(s)
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:12])
+}
+
+func ms(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixMilli()
+}
+
+func labelMs(labels map[string]string, k string) int64 {
+	n, _ := strconv.ParseInt(labels[k], 10, 64)
+	return n
+}
+
+// specOf reads the spec stored on a container.
+func specOf(info containers.Container) *containerv1.WorkloadSpec {
+	s := &containerv1.WorkloadSpec{}
+	if ext, ok := info.Extensions[extSpec]; ok && ext != nil {
+		_ = proto.Unmarshal(ext.GetValue(), s)
+	}
+	if s.WorkloadId == "" {
+		s.WorkloadId = info.Labels[labelWorkload]
+	}
+	if s.Labels == nil {
+		for k, v := range info.Labels {
+			if rest, ok := strings.CutPrefix(k, labelUser); ok {
+				if s.Labels == nil {
+					s.Labels = map[string]string{}
+				}
+				s.Labels[rest] = v
+			}
+		}
+	}
+	return s
+}
+
+// setSpecExtension stores spec on a container record.
+func setSpecExtension(c *containers.Container, spec *containerv1.WorkloadSpec) error {
+	a, err := typeurl.MarshalAny(spec)
+	if err != nil {
+		return err
+	}
+	if c.Extensions == nil {
+		c.Extensions = map[string]typeurl.Any{}
+	}
+	c.Extensions[extSpec] = a
+	return nil
+}
+
+// describe builds the contract's view of a container from containerd.
+func (b *backend) describe(ctx context.Context, c containerd.Container) (*containerv1.Workload, error) {
+	info, err := c.Info(ctx, containerd.WithoutRefreshedMetadata)
+	if err != nil {
+		return nil, err
+	}
+	spec := specOf(info)
+	w := &containerv1.Workload{
+		Handle: c.ID(), WorkloadId: spec.WorkloadId, Spec: spec,
+		CreatedAtMs: labelMs(info.Labels, labelCreated), StartedAtMs: labelMs(info.Labels, labelStarted),
+		OomKilled: info.Labels[labelOOM] == "1", State: containerv1.WorkloadState_WORKLOAD_STATE_PENDING,
+	}
+	if w.CreatedAtMs == 0 {
+		w.CreatedAtMs = ms(info.CreatedAt)
+	}
+	task, err := c.Task(ctx, nil)
+	switch {
+	case errdefs.IsNotFound(err):
+		if w.StartedAtMs != 0 {
+			w.State, w.Message = containerv1.WorkloadState_WORKLOAD_STATE_EXITED, "the workload's process is gone (the node rebooted or it was removed outside Kild)"
+		}
+	case err != nil:
+		return nil, err
+	default:
+		st, err := task.Status(ctx)
+		if err != nil {
+			return nil, err
+		}
+		switch st.Status {
+		case containerd.Running, containerd.Paused, containerd.Pausing:
+			w.State = containerv1.WorkloadState_WORKLOAD_STATE_RUNNING
+		case containerd.Created:
+			w.State = containerv1.WorkloadState_WORKLOAD_STATE_STARTING
+		case containerd.Stopped:
+			w.State, w.ExitCode, w.FinishedAtMs = containerv1.WorkloadState_WORKLOAD_STATE_EXITED, int32(st.ExitStatus), ms(st.ExitTime) //nolint:gosec // exit codes fit
+			if w.OomKilled {
+				w.Message = "killed: out of memory (raise the memory limit)"
+			}
+		default:
+			w.State, w.Message = containerv1.WorkloadState_WORKLOAD_STATE_FAILED, "containerd reports the task in state "+string(st.Status)
+		}
+	}
+	b.mu.Lock()
+	if b.stopping[c.ID()] && w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
+		w.State = containerv1.WorkloadState_WORKLOAD_STATE_STOPPING
+	}
+	if p := b.probes[c.ID()]; p != nil && w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
+		w.Health = p.current()
+	}
+	b.mu.Unlock()
+	return w, nil
+}
+
+// load finds a managed container by handle.
+func (b *backend) load(ctx context.Context, cl *containerd.Client, handle string) (containerd.Container, error) {
+	c, err := cl.LoadContainer(ctx, handle)
+	if err != nil {
+		return nil, err
+	}
+	labels, err := c.Labels(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if labels[labelManaged] != ID {
+		return nil, errdefs.ErrNotFound // someone else's container in our namespace: never touch it
+	}
+	return c, nil
+}

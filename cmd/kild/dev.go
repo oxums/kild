@@ -28,6 +28,7 @@ var devFakes = []struct {
 	{"n/fake", "Fake ingress", nil},
 	{"o/fake", "Fake telemetry", nil},
 	{"g/fake", "Fake source", nil},
+	{"v/fake", "Fake volumes", nil},
 }
 
 func init() {
@@ -58,6 +59,9 @@ Vite dev server, which proxies /v1 here (run both with: just dev).
 			}
 			web := strings.TrimSuffix(webURL, "/")
 			log := newLogger(logLevel)
+			if _, set := os.LookupEnv("KILD_TELEMETRY_FAKE_ENABLED"); !set {
+				_ = os.Setenv("KILD_TELEMETRY_FAKE_ENABLED", "true") // dev's fake components report no real metrics
+			}
 			return runUntilSignal(serverConfig{
 				DataDir: abs, Listen: listen, Logger: log,
 				ExtraOrigins: devOrigins(web),

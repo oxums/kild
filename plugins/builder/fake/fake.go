@@ -13,11 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -26,6 +26,7 @@ import (
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	"github.com/lu2000luk/kild/plugins/builder/internal/runs"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
@@ -65,7 +66,7 @@ var instanceSchema = sim.WithChaos(`{
 
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
-	b := &builder{env: env, chaos: sim.NewChaotic(env), running: map[string]context.CancelFunc{}}
+	b := &builder{env: env, chaos: sim.NewChaotic(env), runs: runs.New(runs.Options{Dir: stateSub(env, "builds")})}
 	return &sdk.Plugin{
 		Info: sdk.Info{
 			ID: ID, Kind: "builder", Version: "0.1.0", DisplayName: "Fake builder", Icon: "hammer",
@@ -95,17 +96,19 @@ type builder struct {
 	cfg   sdk.Config[Config]
 	chaos *sim.Chaotic
 
-	mu      sync.Mutex
-	running map[string]context.CancelFunc // by build id
+	runs *runs.Manager
 }
 
 func (b *builder) close() {
 	b.chaos.Stop()
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	for _, cancel := range b.running {
-		cancel()
+	b.runs.Close()
+}
+
+func stateSub(env *sdk.Env, name string) string {
+	if env.StateDir == "" {
+		return ""
 	}
+	return filepath.Join(env.StateDir, name)
 }
 
 func (b *builder) GetCapabilities(context.Context, *connect.Request[builderv1.GetCapabilitiesRequest]) (*connect.Response[builderv1.GetCapabilitiesResponse], error) {
@@ -221,32 +224,16 @@ func (b *builder) Build(ctx context.Context, req *connect.Request[builderv1.Buil
 	if r.BuildId == "" {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("build_id is required"))
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	b.mu.Lock()
-	if _, dup := b.running[r.BuildId]; dup {
-		b.mu.Unlock()
-		return connect.NewError(connect.CodeAlreadyExists, fmt.Errorf("build %s is already running", r.BuildId))
-	}
-	b.running[r.BuildId] = cancel
-	b.mu.Unlock()
-	defer func() {
-		b.mu.Lock()
-		delete(b.running, r.BuildId)
-		b.mu.Unlock()
-	}()
+	return b.runs.Build(ctx, r.BuildId, func(ctx context.Context, emit func(*builderv1.BuildResponse)) (*builderv1.BuildResult, error) {
+		return b.build(ctx, r, emit)
+	}, stream.Send)
+}
 
+func (b *builder) build(ctx context.Context, r *builderv1.BuildRequest, emit func(*builderv1.BuildResponse)) (*builderv1.BuildResult, error) {
 	c := b.cfg.Get()
 	plan := r.Plan
 	if len(plan.GetSteps()) == 0 {
 		plan = detect(r.Source)
-	}
-	send := func(ev *builderv1.BuildResponse) error {
-		ev.TimeMs = time.Now().UnixMilli()
-		return stream.Send(ev)
-	}
-	canceled := func() error {
-		return connect.NewError(connect.CodeCanceled, fmt.Errorf("build %s cancelled", r.BuildId))
 	}
 	failLast := c.FailRate > 0 && float64(hash(r.BuildId)%10000)/10000 < c.FailRate
 	cache := len(r.GetCache().GetImports()) > 0
@@ -256,47 +243,37 @@ func (b *builder) Build(ctx context.Context, req *connect.Request[builderv1.Buil
 	n := len(plan.Steps)
 	for i, s := range plan.Steps {
 		started := time.Now()
-		if err := send(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepStarted{StepStarted: &builderv1.StepStarted{StepId: s.Id, Name: s.Name}}}); err != nil {
-			return err
-		}
-		logf := func(text string) error {
-			return send(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{StepId: s.Id, Text: text, Stream: "stdout"}}})
+		emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepStarted{StepStarted: &builderv1.StepStarted{StepId: s.Id, Name: s.Name}}})
+		logf := func(text string) {
+			emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{StepId: s.Id, Text: text, Stream: "stdout"}}})
 		}
 		// Steps before the source copy only depend on the base and the lockfile: cached when a cache is imported.
 		cached := cache && i < n-1 && (s.Id == "base" || s.Id == "deps" || s.Id == "load")
-		if err := logf(fmt.Sprintf("#%d [%d/%d] %s", i+1, i+1, n, s.Name)); err != nil {
-			return err
-		}
+		logf(fmt.Sprintf("#%d [%d/%d] %s", i+1, i+1, n, s.Name))
 		if cached {
-			if err := logf(fmt.Sprintf("#%d CACHED", i+1)); err != nil {
-				return err
-			}
+			logf(fmt.Sprintf("#%d CACHED", i+1))
 		} else {
 			for j := 0; j < lines; j++ {
 				select {
 				case <-ctx.Done():
-					return canceled()
+					return nil, ctx.Err()
 				case <-time.After(pace):
 				}
-				if err := logf(fmt.Sprintf("#%d %s", i+1, line(s, r.BuildId, j))); err != nil {
-					return err
-				}
+				logf(fmt.Sprintf("#%d %s", i+1, line(s, r.BuildId, j)))
 			}
 		}
 		if ctx.Err() != nil {
-			return canceled()
+			return nil, ctx.Err()
 		}
 		failed := s.Id == c.FailOnStep || failLast && i == n-1
 		fin := &builderv1.StepFinished{StepId: s.Id, Cached: cached, DurationMs: time.Since(started).Milliseconds()}
 		if failed {
 			fin.Error = fmt.Sprintf("process %q did not complete successfully: exit code: 1", or(s.Command, s.Name))
 		}
-		if err := send(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepFinished{StepFinished: fin}}); err != nil {
-			return err
-		}
+		emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepFinished{StepFinished: fin}})
 		if failed {
 			b.env.Logger.Warn("build failed", "build", r.BuildId, "step", s.Id)
-			return connect.NewError(connect.CodeAborted, fmt.Errorf("step %s failed: %s", s.Id, fin.Error))
+			return nil, connect.NewError(connect.CodeAborted, fmt.Errorf("step %s failed: %s", s.Id, fin.Error))
 		}
 	}
 	sum, _ := proto.MarshalOptions{Deterministic: true}.Marshal(r)
@@ -310,21 +287,15 @@ func (b *builder) Build(ctx context.Context, req *connect.Request[builderv1.Buil
 		platforms = c.Platforms[:1]
 	}
 	b.env.Logger.Info("build finished", "build", r.BuildId, "image", ref)
-	return send(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Result{Result: &builderv1.BuildResult{
+	return &builderv1.BuildResult{
 		ImageRef: ref, Digest: "sha256:" + hex.EncodeToString(digest[:]), Platforms: platforms,
 		SizeBytes: 20<<20 + binary.BigEndian.Uint64(digest[:8])%(300<<20), StartCommand: plan.StartCommand,
 		Ports: plan.Ports, User: "app", Plan: plan,
-	}}})
+	}, nil
 }
 
 func (b *builder) Cancel(_ context.Context, req *connect.Request[builderv1.CancelRequest]) (*connect.Response[builderv1.CancelResponse], error) {
-	b.mu.Lock()
-	cancel, ok := b.running[req.Msg.BuildId]
-	b.mu.Unlock()
-	if ok {
-		cancel()
-	}
-	return connect.NewResponse(&builderv1.CancelResponse{Cancelled: ok}), nil
+	return connect.NewResponse(&builderv1.CancelResponse{Cancelled: b.runs.Cancel(req.Msg.BuildId)}), nil
 }
 
 var stepLines = map[string][]string{

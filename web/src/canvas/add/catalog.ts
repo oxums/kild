@@ -1,12 +1,12 @@
 // What the Add picker offers: the service types (step 1), database engines and
 // starter templates. Order follows Railway's "New" menu (repo, database,
 // template, image, function, volume, empty), with Kild's extra sources beside them.
-import { Box, Container, Database, FileCode2, GitBranch, GitFork, HardDrive, LayoutTemplate, SquareFunction, type LucideIcon } from "lucide-react";
+import { Box, Container, Database, FileCode2, FolderUp, GitBranch, GitFork, HardDrive, LayoutTemplate, SquareFunction, type LucideIcon } from "lucide-react";
 import type { Icon, Resource } from "@/api/types";
 import type { SettingKey } from "@/settings/defs.gen";
 import { getSetting } from "@/settings/store";
 
-export type AddTypeId = "repo" | "git" | "image" | "database" | "compose" | "template" | "function" | "empty" | "volume";
+export type AddTypeId = "repo" | "git" | "folder" | "image" | "database" | "compose" | "template" | "function" | "empty" | "volume";
 
 export interface AddType {
   id: AddTypeId;
@@ -26,6 +26,7 @@ export const addTypes: AddType[] = [
   { id: "template", label: "Template", hint: "A ready-made stack of services", glyph: LayoutTemplate, keywords: ["starter", "stack", "one-click", "app"] },
   { id: "image", label: "Docker image", hint: "Docker Hub, GHCR or any registry", glyph: Container, brand: "docker", keywords: ["docker", "image", "container", "registry", "ghcr", "hub", "oci"] },
   { id: "git", label: "Git repository", hint: "GitLab, Gitea, Forgejo or any Git URL", glyph: GitFork, keywords: ["gitlab", "gitea", "forgejo", "bitbucket", "codeberg", "git", "url", "ssh"] },
+  { id: "folder", label: "Folder", hint: "Upload a project from your computer", glyph: FolderUp, keywords: ["upload", "folder", "local", "files", "kild up", "directory", "drop"] },
   { id: "compose", label: "Compose or docker run", hint: "Paste a docker-compose.yml or a docker run command", glyph: FileCode2, keywords: ["compose", "docker-compose", "yaml", "docker run", "import", "stack"] },
   { id: "function", label: "Function", hint: "Code that runs on a request, a schedule or a queue", glyph: SquareFunction, keywords: ["function", "serverless", "lambda", "worker", "cron"], disabled: "Arrives in P3" },
   { id: "volume", label: "Volume", hint: "Persistent disk attached to a service", glyph: HardDrive, keywords: ["volume", "disk", "storage", "persist", "mount"] },

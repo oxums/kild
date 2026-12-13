@@ -45,6 +45,7 @@ import {
   FolderOpen,
   Scaling,
   PackageOpen,
+  FolderUp,
 } from "lucide-react";
 import { registerActions, type Action, type ActionCtx } from "@/actions/registry";
 import { bindingOf } from "@/lib/binding";
@@ -52,6 +53,7 @@ import { getSetting } from "@/settings/store";
 import { writeSetting } from "@/settings/screen-write";
 import { canvasHandle, getCopied, setCopied, startRename } from "./handle";
 import { requestIconPicker, requestVariableFilter, signal } from "@/panel/panel-store";
+import { deployFolderTo } from "@/panel/upload";
 import * as ops from "./ops";
 
 const P2 = "Arrives in P2";
@@ -96,6 +98,7 @@ const actions: Action[] = [
   { id: "canvas.add", title: "Add service…", group: "Canvas", icon: Plus, shortcut: ["a"], keywords: ["new", "deploy", "create", "repo", "image", "compose", "template"], disabled: needCanvas, run: () => canvas()?.openAdd("any") },
   { id: "canvas.addDatabase", title: "Add database…", group: "Canvas", icon: Database, keywords: ["postgres", "redis", "mysql"], disabled: needCanvas, run: () => canvas()?.openAdd("database") },
   { id: "canvas.addVolume", title: "Add volume…", group: "Canvas", icon: HardDrive, keywords: ["disk", "storage", "persist"], disabled: needCanvas, run: () => canvas()?.openAdd("volume") },
+  { id: "canvas.addFolder", title: "Add from a folder…", group: "Canvas", icon: FolderUp, keywords: ["upload", "local", "files", "kild up"], disabled: needCanvas, run: () => canvas()?.openAdd("folder") },
   { id: "canvas.fromTemplate", title: "From template…", group: "Canvas", icon: FileStack, disabled: needCanvas, run: () => canvas()?.openAdd("template") },
   {
     id: "canvas.paste",
@@ -211,6 +214,15 @@ const actions: Action[] = [
     shortcut: ["r"],
     disabled: needSome,
     run: (c) => ops.redeploy(env(c), c.targets),
+  },
+  {
+    id: "service.upload",
+    title: "Deploy a folder…",
+    keywords: ["upload", "kild up", "folder", "files", "local"],
+    group: "Service",
+    icon: FolderUp,
+    disabled: (c) => needOne(c) || (res(c)?.kind === "service" ? false : "Only services build from source"),
+    run: (c) => deployFolderTo(env(c), c.targets[0]!),
   },
   {
     id: "service.restart",

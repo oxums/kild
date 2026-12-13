@@ -17,14 +17,14 @@ func TestFilter(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", q, err)
 		}
-		if got := f.matchLog(r); got != want {
+		if got := f.MatchLog(r); got != want {
 			t.Errorf("%q matched %v, want %v", q, got, want)
 		}
 	}
 	for q, off := range map[string]int{`service=api "open`: 12, `=x`: 0, `a=1 @user`: 4, `service>=x`: 0, `level>=loud`: 7, `a="b`: 2} {
 		_, err := parseFilter(q)
 		se, ok := err.(*syntaxError)
-		if !ok || se.offset != off {
+		if !ok || se.Offset != off {
 			t.Errorf("%q: got %v, want a syntax error at %d", q, err, off)
 		}
 	}

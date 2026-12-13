@@ -11,7 +11,9 @@ import (
 
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/helpers"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/vars"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
 
@@ -61,11 +63,12 @@ type SourceView struct {
 }
 
 type VolumeView struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	UsedBytes int64  `json:"usedBytes"`
-	SizeBytes int64  `json:"sizeBytes"`
-	MountPath string `json:"mountPath"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	UsedBytes   int64  `json:"usedBytes"`
+	SizeBytes   int64  `json:"sizeBytes" doc:"Its own size, or its size group's max (shared with the group's other volumes)."`
+	MountPath   string `json:"mountPath"`
+	VolumeGroup string `json:"volumeGroup,omitempty" doc:"The size group it shares, if any."`
 }
 
 type StatusView struct {
@@ -118,7 +121,8 @@ type ResourceView struct {
 	Position      Position            `json:"position"`
 	Volumes       []VolumeView        `json:"volumes" doc:"Attached volumes, in mount order."`
 	UsedBytes     int64               `json:"usedBytes,omitempty" doc:"Volumes: space used."`
-	SizeBytes     int64               `json:"sizeBytes,omitempty" doc:"Volumes: size."`
+	SizeBytes     int64               `json:"sizeBytes,omitempty" doc:"Volumes: size, or the size group's max (shared)."`
+	VolumeGroup   string              `json:"volumeGroup,omitempty" doc:"Volumes: the size group it shares (environment view volumeGroups)."`
 	References    []string            `json:"references" doc:"Resources this one references through its variables (derived, read-only)."`
 	Status        *StatusView         `json:"status,omitempty"`
 	ConfigSchema  json.RawMessage     `json:"configSchema,omitempty"`
@@ -195,13 +199,14 @@ type ChangesetView struct {
 }
 
 type EnvironmentView struct {
-	Environment *domain.Environment `json:"environment"`
-	Resources   []ResourceView      `json:"resources"`
-	Wires       []WireRef           `json:"wires"`
-	Limits      ViewLimits          `json:"limits"`
-	Changeset   *ChangesetView      `json:"changeset"`
-	OtherDrafts []ChangesetView     `json:"otherDrafts" doc:"Other members' staged drafts in this environment (presence: who may soon deploy what)."`
-	Seq         uint64              `json:"seq" doc:"Head seq of the event log when the snapshot was taken: subscribe to env.<id> from here."`
+	Environment  *domain.Environment `json:"environment"`
+	Resources    []ResourceView      `json:"resources"`
+	Wires        []WireRef           `json:"wires"`
+	Limits       ViewLimits          `json:"limits"`
+	VolumeGroups []VolumeGroupView   `json:"volumeGroups" doc:"Volume size groups (D48) with what their volumes use together."`
+	Changeset    *ChangesetView      `json:"changeset"`
+	OtherDrafts  []ChangesetView     `json:"otherDrafts" doc:"Other members' staged drafts in this environment (presence: who may soon deploy what)."`
+	Seq          uint64              `json:"seq" doc:"Head seq of the event log when the snapshot was taken: subscribe to env.<id> from here."`
 }
 
 // ViewLimits are the limits the canvas enforces before the server would refuse.
@@ -275,7 +280,7 @@ type viewCtx struct {
 
 	hostDoc *domain.Document // doc that hosts was computed for
 	hosts   map[string]string
-	vres    *varResolver // for v.doc, built on first need
+	vres    *vars.Resolver // for v.doc, built on first need
 }
 
 // hostname is a resource's effective hostname in v.doc (computed once per doc).
@@ -288,10 +293,10 @@ func (v *viewCtx) hostname(id string) string {
 
 // varRefs is the resources id references through its variables (D42: wires come from variable references).
 func (v *viewCtx) varRefs(id string) []string {
-	if v.vres == nil || v.vres.d != v.doc {
-		v.vres = newVarResolver(v.doc)
+	if v.vres == nil || v.vres.Doc() != v.doc {
+		v.vres = vars.NewResolver(v.doc)
 	}
-	return v.vres.references(id)
+	return v.vres.References(id)
 }
 
 func (v *viewCtx) resource(id string, r *domain.Resource) ResourceView {
@@ -318,14 +323,12 @@ func (v *viewCtx) resource(id string, r *domain.Resource) ResourceView {
 	out.Volumes = make([]VolumeView, 0, len(r.Volumes))
 	for _, va := range r.Volumes {
 		if vr := v.doc.Resources[va.Volume]; vr != nil {
-			size := volumeSize(vr)
-			out.Volumes = append(out.Volumes, VolumeView{ID: va.Volume, Name: vr.Name, SizeBytes: size, MountPath: va.MountPath,
-				UsedBytes: volumeUsed(va.Volume, size, now)})
+			out.Volumes = append(out.Volumes, VolumeView{ID: va.Volume, Name: vr.Name, SizeBytes: volumeCapacity(v.doc, vr), MountPath: va.MountPath,
+				UsedBytes: volumeUsage(v.doc, va.Volume, vr, now), VolumeGroup: vr.VolumeGroup})
 		}
 	}
 	if r.Kind == domain.KindVolume {
-		out.SizeBytes = volumeSize(r)
-		out.UsedBytes = volumeUsed(id, out.SizeBytes, now)
+		out.SizeBytes, out.UsedBytes, out.VolumeGroup = volumeCapacity(v.doc, r), volumeUsage(v.doc, id, r, now), r.VolumeGroup
 	}
 	out.Status = resourceStatus(v.latest[id], v.serving[id], v.restart != nil && v.restart(id))
 	return out
@@ -411,6 +414,45 @@ func changesetView(cs *domain.Changeset, base, draft *domain.Document, diff doma
 			}
 		}
 	}
+	out.Changes = append(out.Changes, groupChanges(base, draft)...)
+	return out
+}
+
+// groupChanges are review rows for size groups, one per group; discard id ":/volumeGroups/<id>".
+func groupChanges(base, draft *domain.Document) []StagedChange {
+	var out []StagedChange
+	ids := map[string]bool{}
+	for id := range base.VolumeGroups {
+		ids[id] = true
+	}
+	for id := range draft.VolumeGroups {
+		ids[id] = true
+	}
+	for _, id := range sortedKeys(ids) {
+		b, inBase := base.VolumeGroups[id]
+		d, inDraft := draft.VolumeGroups[id]
+		row := StagedChange{ID: ":/volumeGroups/" + id, Path: "volumeGroups." + id}
+		switch {
+		case inBase && inDraft && b == d:
+			continue
+		case !inBase:
+			row.Op, row.After, row.ResourceName = "create", d, d.Name
+			row.Summary = fmt.Sprintf("Add size group “%s” (%s)", d.Name, helpers.HumanBytes(d.MaxBytes))
+		case !inDraft:
+			row.Op, row.Before, row.ResourceName = "delete", b, b.Name
+			row.Summary = fmt.Sprintf("Delete size group “%s”", b.Name)
+		default:
+			row.Op, row.Before, row.After, row.ResourceName = "update", b, d, d.Name
+			row.Summary = fmt.Sprintf("Change size group “%s”", d.Name)
+			if b.Name != d.Name {
+				row.Summary = fmt.Sprintf("Rename size group “%s” to “%s”", b.Name, d.Name)
+			}
+			if b.MaxBytes != d.MaxBytes {
+				row.Summary += fmt.Sprintf(" · max %s → %s", helpers.HumanBytes(b.MaxBytes), helpers.HumanBytes(d.MaxBytes))
+			}
+		}
+		out = append(out, row)
+	}
 	return out
 }
 
@@ -455,6 +497,10 @@ func summarize(path string, before, after any) string {
 		return "Change source"
 	case path == "volumes":
 		return "Change attached volumes"
+	case path == "volumeGroup" && after == nil:
+		return "Leave its size group"
+	case path == "volumeGroup":
+		return "Join a size group"
 	case strings.HasPrefix(path, "variables."):
 		k := strings.TrimPrefix(path, "variables.")
 		switch {
@@ -566,7 +612,7 @@ func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.En
 		}
 		e := *env
 		e.HeadRevision = head.Number
-		vc = &viewCtx{envID: env.ID, head: head.Number, doc: head.Document, layout: layout, latest: latest, serving: serving, restart: s.restarts.has}
+		vc = &viewCtx{envID: env.ID, head: head.Number, doc: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting}
 		out = &EnvironmentView{Environment: &e, Seq: seq}
 		var draft *domain.Document
 		if out.Changeset, out.OtherDrafts, draft, err = s.draftViews(ctx, ops, p, env.ID, vc); err != nil {
@@ -586,8 +632,12 @@ func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.En
 		}
 		out.Resources, out.Wires = sc.resources(), wireViews(shown, traffic)
 		out.Limits = ViewLimits{ServiceVolumes: s.serviceVolumeLimit(env)}
+		out.VolumeGroups = volumeGroupViews(shown, time.Now())
 		return nil
 	})
+	if err == nil {
+		s.measureGroups(ctx, env, vc.doc, out.VolumeGroups) // after the read: never call a component inside a store read
+	}
 	return out, vc, err
 }
 

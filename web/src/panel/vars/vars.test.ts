@@ -5,6 +5,7 @@ import { fuzzy, highlightRuns } from "./fuzzy";
 import { analyze, findCycle, indexCatalog, problemsOf, referencedIds, resolveNode, resolveRef, tokenize, withOwnVars } from "./refs";
 import { groupForNs, groupItems, rootItems, SELF, SHARED } from "./suggest";
 import { FUNCTIONS } from "./platform";
+import { connections } from "./connect";
 
 const res = (id: string, name: string, keys: CatalogResource["keys"], hostname = name.toLowerCase()): CatalogResource => ({
   id,
@@ -193,5 +194,25 @@ describe("wires from references (D42)", () => {
     syncReferenceWires("e", "a", new Set(["b"]), new Set());
     // c still references a, so that wire stays.
     expect(queryClient.getQueryData<typeof view>(qk.env("e"))!.wires).toEqual([{ a: "a", b: "c", sources: ["vars"] }]);
+  });
+});
+
+describe("connections (one-click database wiring)", () => {
+  const db = (id: string, name: string, key: string): CatalogResource => ({ ...res(id, name, [{ name: key, kind: "export", value: "x", sealed: false }]), kind: "database" });
+  const cat: VariableCatalog = { ...catalog, resources: [...catalog.resources.map((r) => (r.id === "res_pg" ? { ...r, kind: "database" } : r)), db("res_redis", "Redis", "REDIS_URL"), db("res_pg2", "Analytics DB", "DATABASE_URL")] };
+  const ix = indexCatalog(cat);
+
+  it("suggests every database the service doesn't reference yet, by its URL export", () => {
+    const got = connections(cat, ix, "res_web", ["3000"], new Set(["PORT"]));
+    expect(got.map((c) => [c.name, c.value])).toEqual([
+      ["DATABASE_URL", "${{ Postgres.DATABASE_URL }}"],
+      ["REDIS_URL", "${{ Redis.REDIS_URL }}"],
+      ["ANALYTICS_DB_DATABASE_URL", "${{ analytics db.DATABASE_URL }}"],
+    ]);
+  });
+
+  it("skips databases already referenced and never suggests a taken name twice", () => {
+    const got = connections(cat, ix, "res_api", ["${{ Postgres.DATABASE_URL }}"], new Set(["DATABASE_URL", "JWT"]));
+    expect(got.map((c) => c.name)).toEqual(["REDIS_URL", "ANALYTICS_DB_DATABASE_URL"]);
   });
 });

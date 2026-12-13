@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -15,15 +17,18 @@ import (
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 )
 
-// Deployment and runtime log lines per resource, kept in a ring in memory and
-// sent live on resource.<id>.logs (ephemeral; each line has its own per-resource seq).
+// Deployment, build, runtime and HTTP log lines per resource. The newest are
+// kept in a ring in memory and sent live on resource.<id>.logs (ephemeral);
+// every line is also shipped to the telemetry store (o/*), which answers for
+// lines older than the ring (after a restart, or past logs.buffer.lines).
 //
-// shortcut: P0 logs come from the fake pipeline and live only in memory; the
-// telemetry component's log store replaces this ring in P1.
+// A line's seq is the time it arrived in microseconds since the epoch, kept
+// strictly increasing per resource, so seqs survive restarts and history read
+// back from the store keeps them (stored as the kild.seq attribute).
 
 var (
 	setLogLines = config.NewInt("logs.buffer.lines", 2000,
-		config.Desc("Log lines kept per resource", "Recent deploy and runtime log lines held in memory for each resource."),
+		config.Desc("Log lines kept per resource", "Recent deploy and runtime log lines held in memory for each resource. Older lines are read from the telemetry store."),
 		config.Range(0, 1_000_000), config.IsAdvanced())
 	setLogBackfill = config.NewInt("logs.backfill.lines", 500,
 		config.Desc("Log lines sent on subscribe", "How many recent lines a client gets when it opens a resource's logs."),
@@ -35,63 +40,121 @@ type logRing struct {
 	next  uint64
 }
 
+// logMeta is what a line carries besides its text, for the store.
+type logMeta struct {
+	level  string            // "" = detect
+	attrs  map[string]string // structured fields
+	labels map[string]string // extra record labels (project, replica)
+}
+
 type logBuffer struct {
 	cfg *config.Resolver
 	bus *events.Bus
+	now func() time.Time
+
+	// redact masks secrets before a line is kept, shown or stored (nil: none).
+	redact func(resourceID, text string) string
+	// ship sends a kept line to the telemetry store (nil: memory only).
+	ship func(resourceID string, l *livev1.LogLine, m logMeta)
+	// history reads stored lines with after < seq < before, newest kept, oldest first (nil: none).
+	history func(ctx context.Context, resourceID string, after, before uint64, limit int, f *logFilter) []*livev1.LogLine
 
 	mu  sync.Mutex
 	res map[string]*logRing
 }
 
 func newLogBuffer(cfg *config.Resolver, bus *events.Bus) *logBuffer {
-	return &logBuffer{cfg: cfg, bus: bus, res: map[string]*logRing{}}
+	return &logBuffer{cfg: cfg, bus: bus, now: time.Now, res: map[string]*logRing{}}
 }
 
 // append stores lines for a resource and publishes them live.
 func (b *logBuffer) append(resourceID, deploymentID, stream string, texts ...string) {
+	b.appendAt(resourceID, deploymentID, stream, time.Time{}, logMeta{}, texts...)
+}
+
+// appendAt is append with the time the source gave (zero: now) and store metadata.
+func (b *logBuffer) appendAt(resourceID, deploymentID, stream string, at time.Time, m logMeta, texts ...string) {
 	if len(texts) == 0 {
 		return
 	}
-	now := time.Now()
-	max := setLogLines.Get(b.cfg, config.Instance)
+	now := b.now()
+	if at.IsZero() {
+		at = now
+	}
+	if b.redact != nil {
+		for i, t := range texts {
+			texts[i] = b.redact(resourceID, t)
+		}
+	}
+	keep := setLogLines.Get(b.cfg, config.Instance)
 	b.mu.Lock()
 	r := b.res[resourceID]
 	if r == nil {
 		r = &logRing{}
 		b.res[resourceID] = r
 	}
+	level, stderrLevel := normLevel(m.level), ""
+	if level == "" {
+		stderrLevel = config.UILogsStderrLevel.Get(b.cfg, config.Instance)
+	}
 	out := make([]*livev1.LogLine, 0, len(texts))
 	for _, t := range texts {
-		r.next++
-		l := &livev1.LogLine{Seq: r.next, TimeMs: now.UnixMilli(), Stream: stream, Text: t, DeploymentId: deploymentID}
+		r.next = max(uint64(now.UnixMicro()), r.next+1)
+		l := &livev1.LogLine{Seq: r.next, TimeMs: at.UnixMilli(), Stream: stream, Text: t, DeploymentId: deploymentID, Level: level}
+		if level == "" {
+			l.Level = detectLevel(stream, t, stderrLevel)
+		}
 		r.lines = append(r.lines, l)
 		out = append(out, l)
 	}
-	if over := len(r.lines) - max; over > 0 {
+	if over := len(r.lines) - keep; over > 0 {
 		r.lines = append(r.lines[:0:0], r.lines[over:]...)
 	}
 	b.mu.Unlock()
+	if b.ship != nil {
+		for _, l := range out {
+			b.ship(resourceID, l, m)
+		}
+	}
 	b.bus.PublishEphemeral(domain.Event{Topic: domain.TopicResourceLogs(resourceID), Kind: "logs", SubjectID: resourceID, Time: now,
 		Data: &livev1.LogLines{ResourceId: resourceID, Lines: out}})
 }
 
 // lines returns lines with seq > after that f matches (nil: all), at most
-// limit (newest kept), oldest first.
-func (b *logBuffer) lines(resourceID string, after uint64, limit int, f *logFilter) []*livev1.LogLine {
+// limit (newest kept; 0: all kept), oldest first. Lines older than the ring
+// come from the telemetry store when the ring alone has fewer than limit.
+func (b *logBuffer) lines(ctx context.Context, resourceID string, after uint64, limit int, f *logFilter) []*livev1.LogLine {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	r := b.res[resourceID]
-	if r == nil {
-		return []*livev1.LogLine{}
-	}
 	var out []*livev1.LogLine
-	for _, l := range r.lines {
-		if l.Seq > after && f.match(l) {
-			out = append(out, l)
+	oldest := uint64(math.MaxUint64)
+	if r := b.res[resourceID]; r != nil {
+		if len(r.lines) > 0 {
+			oldest = r.lines[0].Seq
+		}
+		for _, l := range r.lines {
+			if l.Seq > after && f.match(l) {
+				out = append(out, l)
+			}
 		}
 	}
+	b.mu.Unlock()
 	if limit > 0 && len(out) > limit {
 		out = out[len(out)-limit:]
+	}
+	if b.history != nil && (limit <= 0 || len(out) < limit) {
+		before := oldest
+		if f != nil && f.beforeSeq > 0 {
+			before = min(before, f.beforeSeq)
+		}
+		if before > after+1 {
+			want := 0
+			if limit > 0 {
+				want = limit - len(out)
+			}
+			if older := b.history(ctx, resourceID, after, before, want, f); len(older) > 0 {
+				out = append(older, out...)
+			}
+		}
 	}
 	if out == nil {
 		out = []*livev1.LogLine{}
@@ -99,8 +162,22 @@ func (b *logBuffer) lines(resourceID string, after uint64, limit int, f *logFilt
 	return out
 }
 
+// newest is the time of the newest kept line of a deployment's stream (zero: none in memory).
+func (b *logBuffer) newest(resourceID, deploymentID, stream string) time.Time {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if r := b.res[resourceID]; r != nil {
+		for i := len(r.lines) - 1; i >= 0; i-- {
+			if l := r.lines[i]; l.DeploymentId == deploymentID && l.Stream == stream {
+				return time.UnixMilli(l.TimeMs)
+			}
+		}
+	}
+	return time.Time{}
+}
+
 // backfill answers the live hub's Backfill hook for resource.<id>.logs topics.
-func (b *logBuffer) backfill(topic string, fromSeq uint64) []domain.Event {
+func (b *logBuffer) backfill(ctx context.Context, topic string, fromSeq uint64) []domain.Event {
 	id, ok := strings.CutPrefix(topic, "resource.")
 	if !ok {
 		return nil
@@ -109,7 +186,7 @@ func (b *logBuffer) backfill(topic string, fromSeq uint64) []domain.Event {
 	if !ok {
 		return nil
 	}
-	ls := b.lines(id, fromSeq, setLogBackfill.Get(b.cfg, config.Instance), nil)
+	ls := b.lines(ctx, id, fromSeq, setLogBackfill.Get(b.cfg, config.Instance), nil)
 	if len(ls) == 0 {
 		return nil
 	}
@@ -145,6 +222,15 @@ func normLevel(w string) string {
 		return "debug"
 	}
 	return ""
+}
+
+// lineLevel is the level the line carries (the source's, or detected when kept),
+// else detected now: lines from a store that records none.
+func lineLevel(l *livev1.LogLine, stderrLevel string) string {
+	if l.Level != "" {
+		return l.Level
+	}
+	return detectLevel(l.Stream, l.Text, stderrLevel)
 }
 
 // detectLevel finds a line's level: a JSON or logfmt level field, then an
@@ -212,7 +298,7 @@ type LogFilterQuery struct {
 	Since        string   `query:"since" doc:"Only lines at or after this time: RFC 3339, or milliseconds since the epoch."`
 	Until        string   `query:"until" doc:"Only lines before this time: RFC 3339, or milliseconds since the epoch."`
 	DeploymentID string   `query:"deploymentId" doc:"Only lines of this deployment."`
-	Streams      []string `query:"streams" doc:"Only these streams (repeat or comma-separate): stdout, stderr, build, system."`
+	Streams      []string `query:"streams" doc:"Only these streams (repeat or comma-separate): stdout, stderr, build, system, http (router access logs)."`
 }
 
 // parseLogTime reads RFC 3339 or epoch milliseconds; "" is the zero time.
@@ -292,7 +378,7 @@ func (f *logFilter) match(l *livev1.LogLine) bool {
 	if !f.until.IsZero() && l.TimeMs >= f.until.UnixMilli() {
 		return false
 	}
-	if f.levels != nil && !f.levels[detectLevel(l.Stream, l.Text, f.stderrLevel)] {
+	if f.levels != nil && !f.levels[lineLevel(l, f.stderrLevel)] {
 		return false
 	}
 	return f.re == nil || f.re.MatchString(l.Text)

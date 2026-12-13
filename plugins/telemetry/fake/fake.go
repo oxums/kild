@@ -21,6 +21,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/telemetry/query"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 	"github.com/lu2000luk/kild/gen/kild/telemetry/v1/telemetryv1connect"
@@ -134,7 +135,7 @@ func (s *store) addLogs(recs []*telemetryv1.LogRecord) {
 	s.logs = trim(append(s.logs, recs...), s.cfg.Get().MaxLogs)
 	for _, r := range recs {
 		for ch, f := range s.tails {
-			if f.matchLog(r) {
+			if f.MatchLog(r) {
 				select {
 				case ch <- r:
 				default: // a slow tail misses lines rather than blocking ingestion
@@ -235,7 +236,7 @@ func (s *store) Validate(_ context.Context, req *connect.Request[telemetryv1.Val
 	if _, err := parseFilter(req.Msg.Query); err != nil {
 		var se *syntaxError
 		errors.As(err, &se)
-		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/" + strconv.Itoa(se.offset), Code: "syntax", Message: se.msg})
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/" + strconv.Itoa(se.Offset), Code: "syntax", Message: se.Msg})
 	}
 	return connect.NewResponse(&telemetryv1.ValidateResponse{Diagnostics: d}), nil
 }
@@ -304,12 +305,14 @@ func (s *store) SearchLogs(_ context.Context, req *connect.Request[telemetryv1.S
 	if limit == 0 {
 		limit = s.cfg.Get().DefaultLimit
 	}
-	// shortcut: the cursor is an offset into the match list, so new records shift pages; use a (time, seq) cursor for a real store.
-	offset, _ := strconv.Atoi(req.Msg.Cursor)
+	cur, err := query.ParseCursor(req.Msg.Cursor)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
 	s.mu.Lock()
 	var matched []*telemetryv1.LogRecord
 	for _, r := range s.logs {
-		if r.TimeMs >= req.Msg.StartMs && r.TimeMs < end && f.matchLog(r) {
+		if r.TimeMs >= req.Msg.StartMs && r.TimeMs < end && f.MatchLog(r) {
 			matched = append(matched, r)
 		}
 	}
@@ -319,14 +322,18 @@ func (s *store) SearchLogs(_ context.Context, req *connect.Request[telemetryv1.S
 			matched[i], matched[j] = matched[j], matched[i]
 		}
 	}
+	timeNs := func(r *telemetryv1.LogRecord) int64 { return r.TimeMs * 1e6 }
+	page := query.After(matched, cur, req.Msg.Ascending, timeNs)
 	out := &telemetryv1.SearchLogsResponse{}
-	if offset < len(matched) {
-		page := matched[offset:]
-		if len(page) > limit {
-			page, out.NextCursor = page[:limit], strconv.Itoa(offset+limit)
+	if len(page) > limit {
+		page = page[:limit]
+		times := make([]int64, len(page))
+		for i, r := range page {
+			times[i] = timeNs(r)
 		}
-		out.Records = page
+		out.NextCursor = cur.Next(times).String()
 	}
+	out.Records = page
 	return connect.NewResponse(out), nil
 }
 
@@ -339,7 +346,7 @@ func (s *store) TailLogs(ctx context.Context, req *connect.Request[telemetryv1.T
 	s.mu.Lock()
 	var back []*telemetryv1.LogRecord
 	for i := len(s.logs) - 1; i >= 0 && len(back) < int(req.Msg.Backfill); i-- {
-		if f.matchLog(s.logs[i]) {
+		if f.MatchLog(s.logs[i]) {
 			back = append(back, s.logs[i])
 		}
 	}
@@ -381,7 +388,7 @@ func (s *store) QueryMetrics(_ context.Context, req *connect.Request[telemetryv1
 	if err != nil {
 		return nil, badQuery(err)
 	}
-	name, terms := f.metric()
+	name, terms := f.Metric()
 	if name == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("query needs a metric name first, like: cpu service=api"))
 	}
@@ -405,7 +412,7 @@ func (s *store) QueryMetrics(_ context.Context, req *connect.Request[telemetryv1
 	buckets := map[string]map[int64]*bucket{}
 	s.mu.Lock()
 	for _, p := range s.points {
-		if !strings.EqualFold(p.Name, name) || p.TimeMs < start || p.TimeMs > end || !matchLabels(terms, p.Labels) {
+		if !strings.EqualFold(p.Name, name) || p.TimeMs < start || p.TimeMs > end || !query.MatchLabels(terms, p.Labels) {
 			continue
 		}
 		key := labelKey(p.Labels)
@@ -435,7 +442,7 @@ func (s *store) QueryMetrics(_ context.Context, req *connect.Request[telemetryv1
 		sort.Slice(sr.Points, func(i, j int) bool { return sr.Points[i].TimeMs < sr.Points[j].TimeMs })
 		out.Series = append(out.Series, sr)
 	}
-	if svc := labelValue(terms, "service"); len(out.Series) == 0 && svc != "" {
+	if svc := query.LabelValue(terms, "service"); len(out.Series) == 0 && svc != "" {
 		if _, known := syntheticValue(name, svc, time.Now()); known {
 			sr := &telemetryv1.Series{Name: name, Labels: map[string]string{"service": svc}}
 			for t := start; t <= end; t += step {

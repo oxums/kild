@@ -1,0 +1,246 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/spf13/cobra"
+
+	"github.com/lu2000luk/kild/core/agent"
+	"github.com/lu2000luk/kild/core/config"
+	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/plugins/container/container"
+	sdk "github.com/lu2000luk/kild/sdk/go"
+
+	// Host-side components the agent runs (agent.HostSide).
+	_ "github.com/lu2000luk/kild/plugins/volume/dir"
+)
+
+// agentConfig is /etc/kild/agent.yaml (optional) plus KILD_* env.
+func agentConfig(path string) (*config.Resolver, error) {
+	file, err := loadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	return config.NewResolver(nil, file), nil
+}
+
+func init() {
+	var cfgPath, logLevel string
+	cmd := &cobra.Command{
+		Use:   "agent",
+		Short: "Run the privileged node agent (root): images, containers, volumes",
+		Long: `Runs the agent: the only root process. It serves kild.agent.v1 on a unix
+socket (agent.socket.path, default /run/kild/agent.sock) for the server, owns the
+image store, and supervises the host-side components (c/container, v/dir).
+
+Workloads are never its children: stopping, restarting or upgrading the agent
+leaves them running, and they are re-adopted on the next start.
+
+Settings come from /etc/kild/agent.yaml and KILD_* variables
+(e.g. KILD_AGENT_SOCKET_PATH, KILD_AGENT_STATE_DIR).`,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := agentConfig(cfgPath)
+			if err != nil {
+				return err
+			}
+			exe, err := os.Executable()
+			if err == nil {
+				exe, err = filepath.EvalSymlinks(exe)
+			}
+			if err != nil {
+				return fmt.Errorf("find the kild binary to start components: %w", err)
+			}
+			agent.Version = versionString()
+			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return agent.Run(ctx, agent.Options{Config: cfg, Logger: newLogger(logLevel), Exe: exe, Args: []string{"agent", "component"}})
+		},
+	}
+	cmd.PersistentFlags().StringVar(&cfgPath, "config", "/etc/kild/agent.yaml", "agent settings file (missing is fine)")
+	cmd.Flags().StringVar(&logLevel, "log-level", "info", "debug, info, warn or error")
+
+	cmd.AddCommand(&cobra.Command{
+		Use:    "component <id>",
+		Short:  "Run a host-side component in process mode (started by the agent)",
+		Hidden: true,
+		Args:   cobra.ExactArgs(1),
+		Run: func(_ *cobra.Command, args []string) {
+			f, ok := sdk.Builtin(args[0])
+			if !ok {
+				fmt.Fprintf(os.Stderr, "unknown component %q (built-ins: %s)\n", args[0], strings.Join(sdk.Builtins(), ", "))
+				os.Exit(1)
+			}
+			sdk.Main(f)
+		},
+	})
+	cmd.AddCommand(agentStatusCmd(&cfgPath), agentImagesCmd(&cfgPath))
+	root.AddCommand(cmd)
+
+	// A containerd shim runs `kild log-driver <dir>` as a workload's logging driver.
+	root.AddCommand(&cobra.Command{
+		Use: container.LogDriverArg + " <dir>", Hidden: true, Args: cobra.ExactArgs(1),
+		Short: "Logging driver for workloads (started by containerd shims)",
+		Run:   func(_ *cobra.Command, args []string) { container.RunLogDriver(args[0]) },
+	})
+}
+
+func dialAgent(cfgPath string) (*agent.Client, error) {
+	cfg, err := agentConfig(cfgPath)
+	if err != nil {
+		return nil, err
+	}
+	return agent.Dial(agent.SetSocket.Get(cfg, config.Instance), agent.TokenPath(cfg))
+}
+
+func agentStatusCmd(cfgPath *string) *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Show the agent's checks and host components",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cl, err := dialAgent(*cfgPath)
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			info, err := cl.Agent.GetInfo(ctx, connect.NewRequest(&agentv1.GetInfoRequest{}))
+			if err != nil {
+				return err
+			}
+			out := cmd.OutOrStdout()
+			i := info.Msg
+			_, _ = fmt.Fprintf(out, "agent %s on %s (%s, kernel %s, %s)\n\n", i.Version, i.Hostname, i.Os, i.Kernel, strings.ToLower(strings.TrimPrefix(i.Architecture.String(), "ARCHITECTURE_")))
+			for _, c := range i.Checks {
+				mark, text := "✓", c.Detail
+				if !c.Ok {
+					mark, text = "✗", c.Fix
+				}
+				_, _ = fmt.Fprintf(out, "  %s %-16s %s\n", mark, c.Name, text)
+			}
+			comps, err := cl.Agent.ListComponents(ctx, connect.NewRequest(&agentv1.ListComponentsRequest{}))
+			if err != nil {
+				return err
+			}
+			_, _ = fmt.Fprintln(out, "\ncomponents:")
+			for _, c := range comps.Msg.Components {
+				_, _ = fmt.Fprintf(out, "  %-12s %-14s %s %s\n", c.Name, c.Component, c.State, c.Reason)
+			}
+			return nil
+		},
+	}
+}
+
+func agentImagesCmd(cfgPath *string) *cobra.Command {
+	cmd := &cobra.Command{Use: "images", Short: "List, pull, remove and prune the node's images"}
+	var asJSON bool
+	ls := &cobra.Command{
+		Use: "ls", Short: "List images",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cl, err := dialAgent(*cfgPath)
+			if err != nil {
+				return err
+			}
+			res, err := cl.Agent.ListImages(cmd.Context(), connect.NewRequest(&agentv1.ListImagesRequest{}))
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return json.NewEncoder(cmd.OutOrStdout()).Encode(res.Msg.Images)
+			}
+			w := tabwriter.NewWriter(cmd.OutOrStdout(), 2, 4, 2, ' ', 0)
+			_, _ = fmt.Fprintln(w, "IMAGE\tSIZE\tCREATED\tIN USE")
+			for _, im := range res.Msg.Images {
+				_, _ = fmt.Fprintf(w, "%s\t%.1f MB\t%s\t%v\n", im.Ref, float64(im.SizeBytes)/1e6, time.UnixMilli(im.CreatedAtMs).Format(time.DateTime), im.InUse)
+			}
+			return w.Flush()
+		},
+	}
+	ls.Flags().BoolVar(&asJSON, "json", false, "print JSON")
+	var arch string
+	pull := &cobra.Command{
+		Use: "pull <ref>", Short: "Pull an image for this node (or --arch)", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cl, err := dialAgent(*cfgPath)
+			if err != nil {
+				return err
+			}
+			a := containerv1.Architecture(containerv1.Architecture_value["ARCHITECTURE_"+strings.ToUpper(arch)])
+			stream, err := cl.Agent.PullImage(cmd.Context(), connect.NewRequest(&agentv1.PullImageRequest{Ref: args[0], Architecture: a}))
+			if err != nil {
+				return err
+			}
+			return printPull(cmd.OutOrStdout(), stream)
+		},
+	}
+	pull.Flags().StringVar(&arch, "arch", "", "amd64, arm64 or riscv64 (default: this node's)")
+	rm := &cobra.Command{
+		Use: "rm <ref>", Short: "Remove an image no workload uses", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cl, err := dialAgent(*cfgPath)
+			if err != nil {
+				return err
+			}
+			_, err = cl.Agent.RemoveImage(cmd.Context(), connect.NewRequest(&agentv1.RemoveImageRequest{Ref: args[0]}))
+			return err
+		},
+	}
+	var dry bool
+	var keep []string
+	var minAge time.Duration
+	prune := &cobra.Command{
+		Use: "prune", Short: "Remove images no workload uses (older than image.gc.min_age)",
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cl, err := dialAgent(*cfgPath)
+			if err != nil {
+				return err
+			}
+			res, err := cl.Agent.PruneImages(cmd.Context(), connect.NewRequest(&agentv1.PruneImagesRequest{Keep: keep, DryRun: dry, MinAgeMs: minAge.Milliseconds()}))
+			if err != nil {
+				return err
+			}
+			verb := "removed"
+			if dry {
+				verb = "would remove"
+			}
+			for _, r := range res.Msg.Removed {
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", verb, r)
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %d images, about %.1f MB\n", verb, len(res.Msg.Removed), float64(res.Msg.ReclaimedBytes)/1e6)
+			return nil
+		},
+	}
+	prune.Flags().BoolVar(&dry, "dry-run", false, "only list what would be removed")
+	prune.Flags().StringSliceVar(&keep, "keep", nil, "images to keep regardless")
+	prune.Flags().DurationVar(&minAge, "min-age", 0, "override image.gc.min_age (e.g. 1h)")
+	cmd.AddCommand(ls, pull, rm, prune)
+	return cmd
+}
+
+func printPull(out io.Writer, stream *connect.ServerStreamForClient[agentv1.PullImageResponse]) error {
+	last := ""
+	for stream.Receive() {
+		m := stream.Msg()
+		line := m.Status
+		if m.TotalBytes > 0 {
+			line = fmt.Sprintf("%s %.1f/%.1f MB", m.Status, float64(m.DoneBytes)/1e6, float64(m.TotalBytes)/1e6)
+		}
+		if line != last {
+			_, _ = fmt.Fprintln(out, line)
+			last = line
+		}
+		if m.Image != nil {
+			_, _ = fmt.Fprintf(out, "%s %s\n", m.Image.Ref, m.Image.Digest)
+		}
+	}
+	return stream.Err()
+}

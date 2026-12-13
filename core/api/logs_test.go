@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 // deployedService applies a staged service and waits until its deployment is active.
 func deployedService(t *testing.T, owner *client, envID string) string {
 	t.Helper()
+	owner.h.fakes()
 	resID, _ := owner.stageService(envID, "Web app")
 	owner.ok("POST", "/v1/environments/"+envID+"/changeset/apply", map[string]any{"message": "Add web", "deploy": true}, nil)
 	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
@@ -50,6 +52,21 @@ func TestLogFiltersThroughAPI(t *testing.T) {
 	if len(all) < 3 {
 		t.Fatalf("too few lines: %+v", all)
 	}
+	for _, l := range all {
+		if l.Level != "error" && l.Level != "warn" && l.Level != "info" && l.Level != "debug" {
+			t.Fatalf("line without a level: %+v", l)
+		}
+	}
+	var infos []logLine
+	owner.ok("GET", base+"?levels=info", nil, &infos)
+	if len(infos) == 0 {
+		t.Fatal("levels=info: no lines")
+	}
+	for _, l := range infos {
+		if l.Level != "info" {
+			t.Fatalf("levels=info let through %+v", l)
+		}
+	}
 	owner.ok("GET", base+"?streams=system,stderr", nil, &sys)
 	if len(sys) == 0 {
 		t.Fatal("streams filter: no system lines")
@@ -75,8 +92,8 @@ func TestLogFiltersThroughAPI(t *testing.T) {
 	if len(none) != 0 {
 		t.Fatalf("no debug lines expected: %+v", none)
 	}
-	owner.ok("GET", base+"?beforeSeq=3&limit=1", nil, &older)
-	if len(older) != 1 || older[0].Seq != 2 {
+	owner.ok("GET", base+"?beforeSeq="+strconv.FormatUint(all[2].Seq, 10)+"&limit=1", nil, &older)
+	if len(older) != 1 || older[0].Seq != all[1].Seq {
 		t.Fatalf("beforeSeq: %+v", older)
 	}
 	owner.fails(422, "invalid_regex", "GET", base+"?q=(&regex=true", nil)
@@ -84,7 +101,7 @@ func TestLogFiltersThroughAPI(t *testing.T) {
 
 	// The filtered stream: matching kept lines first, each with its level.
 	u, _ := url.Parse(h.srv.URL)
-	req, _ := http.NewRequest("GET", h.srv.URL+base+"/stream?streams=system&q=health", nil)
+	req, _ := http.NewRequest("GET", h.srv.URL+base+"/stream?streams=system&q=check+passed", nil)
 	req.Header.Set("Accept", "application/x-ndjson")
 	for _, ck := range owner.hc.Jar.Cookies(u) {
 		req.AddCookie(ck)

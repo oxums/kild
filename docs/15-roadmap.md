@@ -70,7 +70,7 @@ One stack that works end to end with zero configuration.
 | Data | Database templates for the first-class engines with quick add; explorer; pooling toggle; extensions panel; template format, gallery and Compose import |
 | Storage | The S3 gateway; `s/local`, `s/s3`, `s/r2`; `v/btrfs`, `v/zfs` with snapshots |
 | Backups | Volume and database backups, schedules, staged restore, restore tests; instance export, import and disaster recovery |
-| Runtime features | File mounts for config files; serverless mode with the activator; cron jobs; pre-deploy command; replicas on one node with internal load balancing; TCP and UDP ports |
+| Runtime features | File mounts for config files; serverless mode with the activator; cron jobs; pre-deploy command; replicas on one node with internal load balancing; TCP and UDP ports; `c/docker` for existing Docker or Podman daemons (D49) |
 | Access | Web terminal (enables the Shell tab); file browser for services and volumes; SSH gateway with port forwarding and file copy |
 | Build | `b/gh`; `bc/registry`, `bc/s3`; cache usage screen; pull-through registry cache; image auto-update |
 | API surface | Token types including federation; signed webhooks; notifications; infrastructure as code with plan, apply and pull |
@@ -96,7 +96,7 @@ One stack that works end to end with zero configuration.
 | Deploying | Approvals and freeze windows; approve from GitHub with the single PR comment; scheduled deploys; service dependencies; the update engine for image tags and templates; shared files and live reload for file mounts |
 | Environments | Database branching; environment history (view and restore configuration); lifetimes; sleep schedules |
 | Networking | Router rules (block, redirect, respond, rewrite, headers, caching, route); bring your own certificate; custom error and maintenance pages |
-| Operations | Cron monitoring; memory pressure policy |
+| Operations | Cron monitoring; memory pressure policy; OOM kill threshold (soft memory limit with a separate kill line) |
 | Canvas | Architecture export; notes |
 | UI | Light and high-contrast themes |
 
@@ -106,7 +106,7 @@ One stack that works end to end with zero configuration.
 |---|---|
 | Ingress | `n/cf`, `n/ts`; router templates `n/nginx`, `n/traefik`, `n/envoy` |
 | Egress | Allow-lists and accounting in the core; `e/gateway`; `e/ts` |
-| Runtime | `c/gvisor` with checkpoint and restore; `c/docker` (optional); `v/nfs`; architecture choice with emulation on `c/container` and in builds |
+| Runtime | `c/gvisor` with checkpoint and restore; `v/nfs`; architecture choice with emulation on `c/container` and in builds |
 | Sources and storage | `g/gitlab`, `g/gitea`, `g/git`; `s/hf`; `b/nixpacks` |
 | Functions | `f/oci`; `f/source` with Node, Bun and Python presets; both isolate runners, `f/workerd` and `f/deno`; the scheduler and queue; the in-dashboard editor |
 | Sandboxes | The sandbox API on `c/gvisor`; generated clients |

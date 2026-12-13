@@ -1,5 +1,7 @@
 package config
 
+import "time"
+
 // The "Add" picker on the canvas (web/src/canvas/AddServiceDialog.tsx and
 // web/src/canvas/add/). After changing this file run `bun run gen:settings` in web/.
 
@@ -10,7 +12,9 @@ var (
 	UIAddRemember   = NewBool("ui.add.remember_last", true, ui(Desc("Remember the last type", "The Add picker starts on the type you used last."))...)
 	UIAddOpenAfter  = NewBool("ui.add.open_after", false, ui(Desc("Open after adding", "Open the service panel of a service you just added."))...)
 	UIAddBranch     = NewString("ui.add.default_branch", "main", ui(Desc("Default branch", "Branch filled in for a repository when its URL doesn't name one."))...)
+	UIAddPlanDelay  = NewDuration("ui.add.plan_delay", 600*time.Millisecond, ui(Desc("Build plan delay", "After you stop typing a repository, wait this long before detecting its build plan (it clones the repository)."), Range(0, 5000), StepOf(50), UnitOf("ms"), IsAdvanced())...)
 	UIAddTag        = NewString("ui.add.default_tag", "latest", ui(Desc("Default image tag", "Tag used for an image when none is given."))...)
+	UIUploadIgnore  = NewString("ui.upload.always_ignore", ".git, node_modules, .kild", ui(Desc("Always left out of uploads", "Folders never packed when you deploy a folder from the browser, at any depth, besides what .gitignore and .kildignore leave out. Comma-separated, as kild up."), IsAdvanced())...)
 	UIAddMaxCompose = NewInt("ui.add.compose_max_services", 40, ui(Desc("Compose import limit", "Most services one Compose import may add at once."), Range(1, 200), IsAdvanced())...)
 
 	UIAddPostgres = NewString("ui.add.versions.postgres", "17, 16, 15, 14", ui(Desc("PostgreSQL versions", "Versions offered when adding PostgreSQL, newest first; the first is the default."), IsAdvanced())...)
@@ -19,5 +23,8 @@ var (
 	UIAddMariaDB  = NewString("ui.add.versions.mariadb", "11.8, 11.4, 10.11", ui(Desc("MariaDB versions", "Versions offered when adding MariaDB, newest first; the first is the default."), IsAdvanced())...)
 	UIAddVolSizes = NewString("ui.add.volume_sizes", "1, 5, 10, 25, 50, 100", ui(Desc("Volume sizes", "Sizes offered when adding or growing a volume, in GiB."), IsAdvanced())...)
 	UIAddVolSize  = NewFloat("ui.add.volume_size", 5, ui(Desc("New volume size", "Size of a new volume until you pick another."), Range(0.25, 2048), StepOf(0.25), UnitOf("GiB"))...)
+	UIAddGroupMax = NewFloat("ui.add.size_group_max", 50, ui(Desc("New size group max", "Max size of a new size group until you type another."), Range(0.25, 1<<20), StepOf(0.25), UnitOf("GiB"))...)
+	UIAddVolMin   = NewFloat("ui.add.volume_size_min", 0.25, ui(Desc("Smallest custom volume size", "The least a custom volume size or a size group's max can be."), Range(0.01, 1024), StepOf(0.01), UnitOf("GiB"), IsAdvanced())...)
+	UIAddVolMax   = NewFloat("ui.add.volume_size_max", 4096, ui(Desc("Largest custom volume size", "The most a custom volume size or a size group's max can be."), Range(1, 1<<20), StepOf(1), UnitOf("GiB"), IsAdvanced())...)
 	UIAddMongo    = NewString("ui.add.versions.mongo", "8.0, 7.0, 6.0", ui(Desc("MongoDB versions", "Versions offered when adding MongoDB, newest first; the first is the default."), IsAdvanced())...)
 )

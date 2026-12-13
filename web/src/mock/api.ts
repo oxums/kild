@@ -12,9 +12,13 @@ import { componentUsageOf, handOverDefault, mockRecoveryKey, newRecoveryCode } f
 import { buildCatalog } from "./catalog";
 import { platformVars, VOLUME_LIMIT, volumeSize, type MockServer } from "./server";
 
+const gibs = (n: number) => `${+(n / 2 ** 30).toFixed(2)} GiB`;
+
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+const dnsSeen = new Map<string, number>();
 
 export function createMockApi(server: MockServer, settings: { latency: () => [number, number]; failureRate: () => number }): KildApi {
   const s = () => server.state;
@@ -73,7 +77,36 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
     });
   }
 
-  function updateChanges(envId: string, rid: string, patch: ResourcePatch) {
+  /** Joining or leaving a size group (D48): the group exists and has room; leaving needs a size that holds the data. */
+  function checkGroupMove(envId: string, rid: string, config: Record<string, unknown>) {
+    const v = server.draftResources(envId).find((r) => r.id === rid);
+    if (!v) return;
+    const used = v.usedBytes ?? 0;
+    const to = config.sizeGroup;
+    if (typeof to === "string" && to) {
+      const g = server.sizeGroups(envId).find((x) => x.id === to);
+      if (!g) throw new ApiError(404, "No such size group", "It was deleted. Pick another group, or make a new one.", "not_found");
+      const others = g.usedBytes - (g.volumes.includes(rid) ? used : 0);
+      if (others + used > g.maxBytes)
+        throw new ApiError(
+          422,
+          `${g.name} is too small`,
+          `${v.name} uses ${gibs(used)} and ${g.name} has ${gibs(Math.max(0, g.maxBytes - others))} free. Raise ${g.name}'s max to at least ${gibs(others + used)} first.`,
+          "group_full",
+        );
+    } else if (typeof config.sizeBytes !== "number" || config.sizeBytes < used) {
+      throw new ApiError(422, "Give it a size", `Out of a group, ${v.name} needs a size of its own of at least ${gibs(used)} (what it uses now).`, "volume_too_small");
+    }
+  }
+
+  function updateChanges(envId: string, rid: string, input: ResourcePatch) {
+    // The server's patch.volumeGroup is kept as config.sizeGroup here; leaving without a size keeps the group's max.
+    const { volumeGroup, ...patch } = input;
+    if (volumeGroup !== undefined) {
+      const from = server.sizeGroups(envId).find((g) => g.volumes.includes(rid));
+      patch.config = { ...patch.config, sizeGroup: volumeGroup || null };
+      if (!volumeGroup && patch.config.sizeBytes === undefined && from) patch.config.sizeBytes = from.maxBytes;
+    }
     const created = server.stagedCreate(envId, rid);
     const { resource } = server.findResource(rid);
     const head = server.state.resources[envId]?.find((r) => r.id === rid);
@@ -94,6 +127,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
     const volumes = patch.volumes && checkVolumes(envId, resource, patch.volumes);
     if (patch.config?.sizeBytes !== undefined && resource.kind === "volume" && Number(patch.config.sizeBytes) < volumeSize(resource))
       throw new ApiError(422, "Volumes only grow", "Shrinking a volume could lose data. Pick a size at least as big as it is now.", "volume_shrink");
+    if (resource.kind === "volume" && patch.config && "sizeGroup" in patch.config) checkGroupMove(envId, rid, patch.config);
 
     if (created) {
       // Edits to a staged new service fold into its create.
@@ -126,25 +160,36 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         up("volumes", head.volumes, volumes, summary);
       }
       for (const [k, v] of Object.entries(patch.config ?? {})) {
+        if (k === "sizeGroup") {
+          const g = typeof v === "string" ? server.sizeGroups(envId).find((x) => x.id === v) : undefined;
+          up("config.sizeGroup", head.config?.sizeGroup, v, g ? `Move ${name} into size group “${g.name}”` : `Give ${name} a size of its own`);
+          continue;
+        }
         const title = head.configSchema?.properties?.[k]?.title ?? k;
         up(`config.${k}`, head.config?.[k], v, `Set ${title} to ${fmt(v)} on ${name}`);
       }
     }
     const vars = server.state.variables[rid] ?? [];
-    for (const [k, v] of Object.entries(patch.variables ?? {})) {
+    for (const k of Object.keys(patch.sealedVariables ?? {}))
+      if (patch.variables && k in patch.variables) throw new ApiError(422, `${k} is in both variables and sealedVariables`, "Send it in one of them.");
+    const edits: [string, string | null, boolean][] = [
+      ...Object.entries(patch.variables ?? {}).map(([k, v]): [string, string | null, boolean] => [k, v, false]),
+      ...Object.entries(patch.sealedVariables ?? {}).map(([k, v]): [string, string | null, boolean] => [k, v, true]),
+    ];
+    for (const [k, v, seal] of edits) {
       const before = vars.find((x) => x.name === k);
       if (before?.platform) throw new ApiError(422, `${k} is set by Kild`, "Variables starting with KILD_ are provided by the platform and are read-only.");
       if (k.startsWith("KILD_")) throw new ApiError(422, "Reserved name", "Names starting with KILD_ are reserved for platform variables.");
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(k)) throw new ApiError(422, "Invalid variable name", "Use letters, digits and underscores, not starting with a digit.");
-      const summary = v === null ? `Remove ${k} from ${name}` : before ? `Change ${k} on ${name}` : `Add ${k} to ${name}`;
+      const summary = v === null ? `Remove ${k} from ${name}` : seal ? `${before ? "Seal" : "Add sealed"} ${k} on ${name}` : before ? `Change ${k} on ${name}` : `Add ${k} to ${name}`;
       server.stage(envId, {
         resourceId: rid,
         resourceName: name,
         op: "update",
         path: `variables.${k}`,
-        // Sealed values never leave the server, not even in the diff.
-        before: before ? (before.sealed ? "(sealed)" : before.value) : undefined,
-        after: v === null ? undefined : before?.sealed ? "(new sealed value)" : v,
+        // Like the server: a sealed value is stored (and staged) as ciphertext; a plain edit unseals.
+        before: before ? (before.sealed ? { value: "kild:sealed:v1:3q2+7w==", sealed: true } : before.value) : undefined,
+        after: v === null ? undefined : seal ? { value: `kild:sealed:v1:${btoa(v).slice(0, 12)}`, sealed: true } : v,
         summary,
       });
     }
@@ -197,6 +242,18 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
     setupStatus: () => call(() => ({ setupComplete: s().setupComplete }), { auth: false }),
     checkSetupToken: (token) => call(() => !s().setupComplete && token.trim() === "kild-setup-demo", { auth: false }),
     users: () => call(() => [s().user, ...s().teammates]),
+    // A custom domain "propagates" 20 s after its first check, so the row can be seen turning to Serving.
+    checkDomainDns: (host, target) =>
+      call(() => {
+        const first = dnsSeen.get(host) ?? Date.now();
+        dnsSeen.set(host, first);
+        if (Date.now() - first > 20_000) return { ready: true, found: [target] };
+        const apex = host.replace(/^\*\./, "").split(".").length === 2;
+        return {
+          ready: false,
+          message: `${host} has no DNS record yet: add a CNAME record ${host} → ${target}${apex ? " (at a zone apex, use ALIAS or ANAME, or CNAME flattening)" : ""}. It can take a few minutes to spread.`,
+        };
+      }),
 
     // ---- master key recovery ----
     setupRecoveryKey: () =>
@@ -347,6 +404,20 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
           return server.finish(envId) ?? emptyChangeset(envId, server);
         }),
       ),
+    // shortcut: the mock applies group changes to its state at once; the server stages them like any change.
+    stageGroup: (envId, g) =>
+      call(() =>
+        server.mutateEnv(envId, () => {
+          if (!g.id) server.createSizeGroup(envId, { name: g.name ?? "", maxBytes: g.maxBytes ?? 0 });
+          else if (g.delete) {
+            const cur = server.sizeGroups(envId).find((x) => x.id === g.id);
+            if (cur?.volumes.length && !g.confirm) throw new ApiError(409, `${cur.name} still has volumes`, "Confirm to give each its group's max as its own size.", "group_has_volumes");
+            for (const m of cur?.volumes ?? []) updateChanges(envId, m, { volumeGroup: "" });
+            server.deleteSizeGroup(envId, g.id);
+          } else server.updateSizeGroup(envId, g.id, { name: g.name, maxBytes: g.maxBytes });
+          return server.finish(envId) ?? emptyChangeset(envId, server);
+        }),
+      ),
     stageDelete: (envId, rid) =>
       call(() =>
         server.mutateEnv(envId, () => {
@@ -384,6 +455,40 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         server.findResource(rid);
         return s().deployments.filter((d) => d.resourceId === rid);
       }),
+    // A plan guessed from the repository's name: Dockerfile-ish names build with b/dockerfile, the rest with Railpack.
+    detectBuildPlan: ({ repo }) =>
+      call(() => {
+        const n = repo.toLowerCase();
+        if (/does-?not-?exist|missing/.test(n)) throw new ApiError(422, "Couldn't clone the repository", `${repo} doesn't exist or this server can't read it. Check the URL, or connect GitHub in Settings → Sources for private repositories.`, "source_unreachable");
+        if (/docker/.test(n))
+          return { matched: true, builder: "b/dockerfile", notes: [], attempts: [{ builder: "b/dockerfile", matched: true }], plan: { builder: "b/dockerfile", dockerfilePath: "Dockerfile", ports: [8080], steps: [], warnings: [] } };
+        const py = /py|django|flask|fastapi/.test(n);
+        return {
+          matched: true,
+          builder: "b/railpack",
+          notes: [],
+          attempts: [
+            { builder: "b/dockerfile", matched: false, error: "No Dockerfile at the root" },
+            { builder: "b/railpack", matched: true },
+          ],
+          plan: py
+            ? { builder: "b/railpack", language: "Python", languageVersion: "3.13", framework: "fastapi", install: "pip install -r requirements.txt", start: "uvicorn main:app --host 0.0.0.0 --port $PORT", ports: [8000], steps: [], warnings: [] }
+            : {
+                builder: "b/railpack",
+                language: "Node.js",
+                languageVersion: "22",
+                framework: "next",
+                install: "npm ci",
+                build: "npm run build",
+                start: "npm run start",
+                ports: [3000],
+                steps: [],
+                warnings: ["No \"engines.node\" in package.json: building with Node.js 22. Set it to pin a version."],
+              },
+        };
+      }),
+    activity: (pid, before, limit) => call(() => server.activity(pid, before, limit)),
+    deploymentSpec: (depId) => call(() => structuredClone(server.snapshots.get(depId) ?? null)),
     variables: (rid) =>
       call(() => {
         const { envId, resource } = server.findResource(rid);
@@ -406,6 +511,12 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       call(() => {
         const latest = s().deployments.find((d) => d.resourceId === rid && (d.state === "active" || d.state === "sleeping")) ?? s().deployments.find((d) => d.resourceId === rid);
         return server.createDeployment(rid, { title: latest?.title ?? "Redeploy", commitSha: latest?.commitSha });
+      }),
+    uploadSource: (rid, archive, message) =>
+      call(() => {
+        if (!server.headResource(rid)) throw new ApiError(404, "Service not found", "Deploy the staged changes first: a folder uploads to a service that exists.", "not_found");
+        if (!archive.size) throw new ApiError(422, "The archive is empty", "Every file in the folder is ignored (.gitignore, .kildignore, .git, node_modules).", "invalid");
+        return server.createDeployment(rid, { title: message || "Uploaded folder", commitSha: crypto.randomUUID().replace(/-/g, "").slice(0, 40) });
       }),
     restart: (rid) => call(() => server.restart(rid)),
     rollback: (depId) =>

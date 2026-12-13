@@ -37,6 +37,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/events"
 	"github.com/lu2000luk/kild/core/jobs"
@@ -61,11 +62,13 @@ var (
 
 // Options wire a Server.
 type Options struct {
-	Store   store.Store
-	Config  *config.Resolver
-	Bus     *events.Bus
-	Jobs    *jobs.Runner    // the fake deploy pipeline registers its handler here; nil: deployments stay queued
-	Host    *component.Host // nil: component operations answer 503
+	Store  store.Store
+	Config *config.Resolver
+	Bus    *events.Bus
+	Jobs   *jobs.Runner    // the deploy engine registers its handlers here; nil: deployments stay queued
+	Host   *component.Host // nil: component operations answer 503
+	// Agent reaches the host-side components the kild agent runs (container, volumes, network); nil: none.
+	Agent   deploy.AgentConn
 	Version string
 	Logger  *slog.Logger
 	Web     fs.FS // the built web app (index.html at the root); nil: API only
@@ -84,6 +87,7 @@ type Server struct {
 	bus     *events.Bus
 	jobs    *jobs.Runner
 	host    *component.Host
+	agent   deploy.AgentConn
 	version string
 	log     *slog.Logger
 	web     fs.FS
@@ -92,7 +96,8 @@ type Server struct {
 	dataDir string
 	keyMu   sync.Mutex // one rotation at a time
 
-	restarts restartSet
+	deploy *deploy.Engine // the deploy engine (core/deploy)
+	builds *buildState    // source events, webhooks, uploads (ops_build.go)
 
 	Auth  *auth.Service
 	Authz *authz.Authorizer
@@ -105,6 +110,7 @@ type Server struct {
 	logs    *logBuffer
 	comps   *componentHistory
 	traffic *trafficRecorder
+	obs     *obs
 
 	stop    context.CancelFunc
 	wg      sync.WaitGroup
@@ -122,7 +128,7 @@ func New(o Options) (*Server, error) {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	s := &Server{st: o.Store, cfg: o.Config, bus: o.Bus, jobs: o.Jobs, host: o.Host, version: o.Version,
+	s := &Server{st: o.Store, cfg: o.Config, bus: o.Bus, jobs: o.Jobs, host: o.Host, agent: o.Agent, version: o.Version,
 		log: o.Logger.With("area", "api"), web: o.Web, compEvs: make(chan component.Event, 1024), keys: o.Keys, dataDir: o.DataDir}
 	for _, v := range strings.Split(setTrustedOrigins.Get(s.cfg, config.Instance), ",") {
 		if v = strings.TrimSpace(v); v != "" {
@@ -135,6 +141,8 @@ func New(o Options) (*Server, error) {
 	s.index = newResourceIndex(s.st)
 	s.Authz.ResourceEnv = s.index.env
 	s.logs = newLogBuffer(s.cfg, s.bus)
+	s.deploy = s.newEngine()
+	s.initTelemetry()
 	s.comps = newComponentHistory(s.cfg)
 	s.traffic = newTrafficRecorder(s.st)
 	s.idem = newIdempotency(s.st, s.cfg, s.log)
@@ -159,11 +167,10 @@ func New(o Options) (*Server, error) {
 		OriginPatterns: func() []string { return originHosts(s.origins) },
 		Producers:      []live.Producer{&metricsProducer{s}, &wiresProducer{s}, &runtimeLogProducer{s}},
 		Backfill: func(ctx context.Context, _ live.Caller, topic string, fromSeq uint64) []domain.Event {
-			return s.logs.backfill(topic, fromSeq)
+			return s.logs.backfill(ctx, topic, fromSeq)
 		},
 	})
 	if s.jobs != nil {
-		s.jobs.Handle(jobDeploy, s.runDeployment)
 		s.jobs.Handle(jobIdemPrune, s.idem.prune)
 	}
 	s.mux = http.NewServeMux()
@@ -188,6 +195,9 @@ func (s *Server) Start(ctx context.Context) {
 	go func() { defer s.wg.Done(); s.index.rebuildLoop(ctx, s.cfg) }()
 	go func() { defer s.wg.Done(); s.trafficLoop(ctx) }()
 	go func() { defer s.wg.Done(); s.idem.pruneLoop(ctx, s.jobs) }()
+	s.deploy.Start(ctx)
+	s.startBuild(ctx)
+	s.startTelemetry(ctx)
 	if s.host != nil {
 		cancel := s.host.OnEvent(func(e component.Event) {
 			select {
@@ -210,6 +220,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	if s.stop != nil {
 		s.stop()
 	}
+	s.deploy.Stop()
 	s.wg.Wait()
 	return err
 }
@@ -253,7 +264,7 @@ func (s *Server) recover(next http.Handler) http.Handler {
 
 func (s *Server) limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Body != nil && r.Body != http.NoBody {
+		if r.Body != nil && r.Body != http.NoBody && !ownBodyLimit(r.URL.Path) {
 			r.Body = http.MaxBytesReader(w, r.Body, int64(setMaxBody.Get(s.cfg, config.Instance)))
 		}
 		next.ServeHTTP(w, r)

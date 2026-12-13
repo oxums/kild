@@ -79,6 +79,7 @@ export function ProjectEnvSelector() {
         value={project?.icon}
         open={picking}
         onOpenChange={setPicking}
+        nativeButton={false}
         onChange={(icon) =>
           project && icon && void patchProject(project.id, { icon })
         }

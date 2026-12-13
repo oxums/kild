@@ -10,10 +10,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/vars"
 )
 
 // NewServiceInput adds a resource to the draft.
@@ -30,22 +32,27 @@ type NewServiceInput struct {
 
 // ResourcePatch edits a resource in the draft. Nil fields are left alone.
 type ResourcePatch struct {
-	Name      *string            `json:"name,omitempty" minLength:"1" maxLength:"100"`
-	Hostname  *string            `json:"hostname,omitempty" doc:"DNS label; \"\" returns to auto (derived from the name)."`
-	Icon      *domain.Icon       `json:"icon,omitempty"`
-	Source    *SourceView        `json:"source,omitempty"`
-	Config    map[string]any     `json:"config,omitempty" doc:"Merged into the config; a null value resets that key."`
-	Variables map[string]*string `json:"variables,omitempty" doc:"Variable edits: null removes the variable."`
-	Volumes   []VolumeMount      `json:"volumes,omitempty" doc:"Replaces the attached volumes, in mount order ([] detaches all). At most limits.service.volumes; mount paths unique per service."`
+	Name            *string            `json:"name,omitempty" minLength:"1" maxLength:"100"`
+	Hostname        *string            `json:"hostname,omitempty" doc:"DNS label; \"\" returns to auto (derived from the name)."`
+	Icon            *domain.Icon       `json:"icon,omitempty"`
+	Source          *SourceView        `json:"source,omitempty"`
+	Config          map[string]any     `json:"config,omitempty" doc:"Merged into the config; a null value resets that key."`
+	Variables       map[string]*string `json:"variables,omitempty" doc:"Variable edits: null removes the variable. ${{ secret(n) }} and ${{ randomInt(a, b) }} are generated now and stored. Names starting with KILD_ are reserved."`
+	SealedVariables map[string]*string `json:"sealedVariables,omitempty" doc:"Write-only variable edits: the value is encrypted at rest and never returned by any API (null removes it)."`
+	SharedVariables *[]string          `json:"sharedVariables,omitempty" doc:"Replaces the environment's shared variables attached to this resource, by key."`
+	Volumes         []VolumeMount      `json:"volumes,omitempty" doc:"Replaces the attached volumes, in mount order ([] detaches all). At most limits.service.volumes; mount paths unique per service."`
+	VolumeGroup     *string            `json:"volumeGroup,omitempty" doc:"Volumes: a size group id to join (its own size goes away), or \"\" to leave (it keeps config.sizeBytes if given, else the group's max)."`
 }
 
 type changeIn struct {
 	ID   string `path:"id"`
 	Body struct {
-		Op         string           `json:"op" enum:"create,update,delete"`
-		Input      *NewServiceInput `json:"input,omitempty" doc:"For create."`
-		ResourceID string           `json:"resourceId,omitempty" doc:"For update and delete."`
-		Patch      *ResourcePatch   `json:"patch,omitempty" doc:"For update."`
+		Op         string                          `json:"op" enum:"create,update,delete,shared,group"`
+		Input      *NewServiceInput                `json:"input,omitempty" doc:"For create."`
+		ResourceID string                          `json:"resourceId,omitempty" doc:"For update and delete."`
+		Patch      *ResourcePatch                  `json:"patch,omitempty" doc:"For update."`
+		Shared     map[string]*SharedVariableInput `json:"shared,omitempty" doc:"For shared: the environment's shared variables to set (null removes one)."`
+		Group      *VolumeGroupChange              `json:"group,omitempty" doc:"For group: create, edit or delete a volume size group."`
 	}
 }
 
@@ -378,7 +385,7 @@ func (s *Server) viewCtxTx(ctx context.Context, ops store.Ops, e *domain.Environ
 	if err != nil {
 		return nil, err
 	}
-	return &viewCtx{envID: e.ID, head: head.Number, doc: head.Document, layout: layout, latest: latest, serving: serving, restart: s.restarts.has}, nil
+	return &viewCtx{envID: e.ID, head: head.Number, doc: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting}, nil
 }
 
 // stage applies one change to the caller's draft and publishes the new draft.
@@ -427,14 +434,32 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if in.Body.Patch == nil {
 				return fmt.Errorf("%w: update needs a patch", store.ErrInvalid)
 			}
+			if err := s.prepareVariables(ctx, tx, e, in.Body.ResourceID, in.Body.Patch); err != nil {
+				return err
+			}
 			mp, err := mergePatchOf(draft, in.Body.ResourceID, cur, in.Body.Patch, s.serviceVolumeLimit(e))
 			if err != nil {
 				return err
 			}
-			if err := checkVariableCycles(draft, in.Body.ResourceID, in.Body.Patch.Variables); err != nil {
+			if err := vars.CheckCycles(draft, in.Body.ResourceID, in.Body.Patch.Variables); err != nil {
 				return err
 			}
 			patch = domain.Patch{ResourceID: in.Body.ResourceID, Op: domain.PatchUpdate, Value: mustJSON(mp)}
+		case "shared":
+			if patch, err = s.sharedPatch(ctx, tx, e, draft, in.Body.Shared); err != nil {
+				return err
+			}
+		case "group":
+			gp, err := groupPatches(draft, in.Body.Group, time.Now())
+			if err != nil {
+				return err
+			}
+			patch, gp = gp[len(gp)-1], gp[:len(gp)-1]
+			for _, p := range gp {
+				if cs, err = tx.AddPatch(ctx, cs.ID, p); err != nil {
+					return err
+				}
+			}
 		case "delete":
 			if draft.Resources[in.Body.ResourceID] == nil {
 				return fmt.Errorf("resource %s: %w", in.Body.ResourceID, store.ErrNotFound)
@@ -447,7 +472,7 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 				}
 			}
 		default:
-			return fmt.Errorf("%w: op must be create, update or delete", store.ErrInvalid)
+			return fmt.Errorf("%w: op must be create, update, delete, shared or group", store.ErrInvalid)
 		}
 		if cs, err = tx.AddPatch(ctx, cs.ID, patch); err != nil {
 			return err
@@ -518,10 +543,23 @@ func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *R
 	if rp.Source != nil {
 		spec["source"] = rp.Source
 	}
-	if rp.Config != nil {
+	leaving := rp.VolumeGroup != nil && *rp.VolumeGroup == "" && cur.VolumeGroup != ""
+	if rp.Config != nil && !leaving {
 		if err := checkResize(cur, rp.Config); err != nil {
 			return nil, err
 		}
+	}
+	if rp.VolumeGroup != nil {
+		cfg := map[string]any{}
+		for k, v := range rp.Config {
+			cfg[k] = v
+		}
+		if err := groupMembership(draft, id, cur, *rp.VolumeGroup, mp, cfg, time.Now()); err != nil {
+			return nil, err
+		}
+		rp.Config = cfg
+	}
+	if len(rp.Config) > 0 {
 		spec["config"] = rp.Config
 	}
 	if rp.Volumes != nil {
@@ -538,16 +576,26 @@ func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *R
 	if len(spec) > 0 {
 		mp["spec"] = spec
 	}
-	if rp.Variables != nil {
-		vars := map[string]any{}
+	if rp.Variables != nil || rp.SealedVariables != nil {
+		vs := map[string]any{}
 		for k, v := range rp.Variables {
 			if v == nil {
-				vars[k] = nil
+				vs[k] = nil
 			} else {
-				vars[k] = map[string]any{"value": *v}
+				vs[k] = map[string]any{"value": *v, "sealed": nil, "secretRef": nil} // a plain edit unseals: never keep the flag on plaintext
 			}
 		}
-		mp["variables"] = vars
+		for k, v := range rp.SealedVariables { // already encrypted by prepareVariables
+			if v == nil {
+				vs[k] = nil
+			} else {
+				vs[k] = map[string]any{"value": *v, "sealed": true, "secretRef": nil}
+			}
+		}
+		mp["variables"] = vs
+	}
+	if rp.SharedVariables != nil {
+		mp["sharedVariables"] = *rp.SharedVariables
 	}
 	return mp, nil
 }
@@ -569,7 +617,9 @@ func (s *Server) discard(ctx context.Context, p *auth.Principal, e *domain.Envir
 			return err
 		}
 		baseRes := base.Document.Resources[resID]
-		if !field || baseRes == nil {
+		if resID == "" && field && strings.HasPrefix(ptr, "/volumeGroups/") { // a size group: back to the base value
+			cs, err = tx.AddPatch(ctx, cs.ID, domain.Patch{Op: domain.PatchUpdate, Value: mustJSON(restorePatch(jsonValue(base.Document), ptr))})
+		} else if !field || baseRes == nil {
 			cs, err = tx.DiscardPatch(ctx, cs.ID, resID)
 		} else {
 			cs, err = tx.AddPatch(ctx, cs.ID, domain.Patch{ResourceID: resID, Op: domain.PatchUpdate, Value: mustJSON(restorePatch(jsonValue(baseRes), ptr))})
@@ -623,6 +673,14 @@ func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environ
 		if err := s.emitRevision(ctx, tx, p, e, head.Document, rev); err != nil {
 			return err
 		}
+		what := "Applied"
+		if deploy {
+			what = "Applied and deployed"
+		}
+		if err := tx.Emit(activity.Event(ctx, e.ProjectID, activity.Entry{Kind: activity.ChangesApplied, EnvironmentID: e.ID, Revision: rev.Number,
+			Text: fmt.Sprintf("%s %d staged change(s) as revision %d", what, len(cs.Patches), rev.Number), Message: message})); err != nil {
+			return err
+		}
 		if !deploy {
 			return nil
 		}
@@ -631,7 +689,7 @@ func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environ
 			r := rev.Document.Resources[rd.ID]
 			switch {
 			case rd.Change == domain.ResourceRemoved:
-				if err := s.teardown(ctx, tx, e.ID, rd.ID); err != nil {
+				if err := s.deploy.Teardown(ctx, tx, e.ID, rd.ID); err != nil {
 					return err
 				}
 			case r != nil && deployable(r.Kind):
@@ -639,7 +697,7 @@ func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environ
 				if title == "" {
 					title = fmt.Sprintf("Revision %d", rev.Number)
 				}
-				d, err := s.createDeployment(ctx, tx, e.ID, rd.ID, rev.Number, r, deploymentMeta{Title: title}, "")
+				d, err := s.createDeployment(ctx, tx, e, rev.Number, rev.Document, rd.ID, title)
 				if err != nil {
 					return err
 				}

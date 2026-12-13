@@ -35,12 +35,15 @@ type Server struct {
 	configured atomic.Bool
 	crashOnce  sync.Once
 	crashed    atomic.Pointer[CrashError]
+	stopping   atomic.Bool
+	closed     chan struct{} // closed once Shutdown has run Plugin.Close
+	closeOnce  sync.Once
 }
 
 // NewServer builds the plugin through f and prepares its handlers. token, when
 // set, is required as "Authorization: Bearer <token>" on every request.
 func NewServer(f Factory, env *Env, token string) (*Server, error) {
-	s := &Server{env: env}
+	s := &Server{env: env, closed: make(chan struct{})}
 	env.crash = s.crash
 	p, err := f(env)
 	if err != nil {
@@ -71,6 +74,9 @@ func (s *Server) Serve(ln net.Listener) error {
 	if c := s.crashed.Load(); c != nil {
 		return c
 	}
+	if s.stopping.Load() {
+		<-s.closed // the host treats Serve's return as "stopped": Close must have finished
+	}
 	if errors.Is(err, http.ErrServerClosed) || errors.Is(err, net.ErrClosed) {
 		return nil
 	}
@@ -79,10 +85,15 @@ func (s *Server) Serve(ln net.Listener) error {
 
 // Shutdown stops accepting calls, waits for in-flight ones until ctx ends, then closes.
 func (s *Server) Shutdown(ctx context.Context) error {
-	if s.plugin.Close != nil {
-		defer s.plugin.Close()
-	}
-	return s.http.Shutdown(ctx)
+	s.stopping.Store(true)
+	err := s.http.Shutdown(ctx)
+	s.closeOnce.Do(func() {
+		if s.plugin.Close != nil {
+			s.plugin.Close()
+		}
+		close(s.closed)
+	})
+	return err
 }
 
 // Kill drops every connection at once.

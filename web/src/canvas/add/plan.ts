@@ -1,6 +1,8 @@
 // The Add picker's logic, kept free of React so it is tested on its own:
 // what pasted text means (infer), and what each form would stage (confirm).
 import type { Icon, Resource } from "@/api/types";
+import type { Folder } from "@/panel/upload";
+import { cleanMountPath, mountPathError } from "../attach";
 import { detect, guessIcon, joinImage, parseCompose, parseDockerRun, registryLabel, splitImage, type Detected } from "../detect";
 import { engines, templates, type AddTypeId, type EngineId } from "./catalog";
 
@@ -17,6 +19,12 @@ export interface StageItem {
   config?: Record<string, unknown>;
   /** A volume: the service to attach it to once staged. */
   attachTo?: string;
+  /** A volume: where that service mounts it. */
+  mountPath?: string;
+  /** A volume: the size group to join (an existing one's id). */
+  group?: string;
+  /** A volume: the size group to make first; it joins it. */
+  newGroup?: { name: string; maxBytes: number };
 }
 
 export interface Plan {
@@ -45,9 +53,41 @@ export interface Draft {
   size: number;
   /** A volume: the service to attach it to; "" = on its own. */
   attachTo: string;
+  /** A volume: where that service mounts it; "" = the first free default path. */
+  mountPath: string;
+  /** A volume: a size of its own, or a share of a size group (D48). */
+  sizeMode: "own" | "group";
+  /** A size group's id, or "new". */
+  group: string;
+  groupName: string;
+  /** A new group's max in bytes; 0 = the default. */
+  groupMax: number;
+  /** A size typed that doesn't parse or is out of range (the field shows it; the plan refuses). */
+  sizeProblem: string;
+  /** The folder picked or dropped for the Folder type (uploaded after the deploy that creates the service). */
+  folder?: Folder;
 }
 
-export const emptyDraft = (): Draft => ({ name: "", repo: "", branch: "", image: "", tag: "", engine: "postgres", version: "", text: "", template: templates[0]!.id, skip: [], size: 0, attachTo: "" });
+export const emptyDraft = (): Draft => ({
+  name: "",
+  repo: "",
+  branch: "",
+  image: "",
+  tag: "",
+  engine: "postgres",
+  version: "",
+  text: "",
+  template: templates[0]!.id,
+  skip: [],
+  size: 0,
+  attachTo: "",
+  mountPath: "",
+  sizeMode: "own",
+  group: "",
+  groupName: "",
+  groupMax: 0,
+  sizeProblem: "",
+});
 
 export interface PlanDefaults {
   branch: string;
@@ -57,8 +97,16 @@ export interface PlanDefaults {
   maxCompose: number;
   /** Bytes of a new volume. */
   volumeSize?: number;
-  /** A service's name, and why it can't take another volume (or false). */
-  service?(id: string): { name: string; cannot: string | false } | undefined;
+  /** A service's name, why it can't take another volume (or false), its mount paths and the first free default one. */
+  service?(id: string): { name: string; cannot: string | false; mounts?: string[]; freePath?: string } | undefined;
+  /** A size group of the environment (D48). */
+  group?(id: string): { name: string; maxBytes: number; usedBytes: number; volumes: number } | undefined;
+  /** Bytes of a new size group. */
+  groupMax?: number;
+  /** Size group names in the environment. */
+  groupNames?: string[];
+  /** Names in the environment (services and volumes), so a default name doesn't clash. */
+  names?: string[];
 }
 
 const short = (url: string) => url.replace(/^https?:\/\//, "").replace(/\.git$/, "");
@@ -97,6 +145,30 @@ function imagePlan(d: Draft, o: PlanDefaults): Plan {
     items: [{ name: n, kind: "service", icon: guessIcon(`${n} ${image}`), source: { image } }],
     lines: [`Pulls ${image} from ${registryLabel(s.registry)}`, "Runs the image's own command; change it in Settings after adding"],
   };
+}
+
+/** Top-level files that say what a folder is, most specific first (they pick the icon). */
+const MARKERS: [RegExp, string][] = [
+  [/^next\.config\./, "next"],
+  [/^bun\.lockb?$/, "bun"],
+  [/^deno\.jsonc?$/, "deno"],
+  [/^Cargo\.toml$/, "rust"],
+  [/^go\.mod$/, "go"],
+  [/^(pyproject\.toml|requirements\.txt)$/, "python"],
+  [/^Gemfile$/, "ruby"],
+  [/^composer\.json$/, "php"],
+  [/^package\.json$/, "node"],
+];
+
+function folderPlan(d: Draft): Plan {
+  const f = d.folder;
+  if (!f) return { items: [], lines: [], error: "Choose or drop a folder." };
+  const top = new Set(f.files.filter((x) => !x.path.includes("/")).map((x) => x.path));
+  const marker = MARKERS.find(([re]) => [...top].some((n) => re.test(n)))?.[1] ?? "";
+  const n = d.name.trim() || f.name;
+  const lines = [`Uploads ${f.name} when you deploy, leaving out what .gitignore and .kildignore do`];
+  lines.push(top.has("Dockerfile") ? "Builds with the folder's Dockerfile" : "Builder picked on the first build: Railpack reads the folder");
+  return { items: [{ name: n, kind: "service", icon: marker ? guessIcon(`${marker} ${n}`) : guessIcon(n) }], lines };
 }
 
 function databasePlan(d: Draft, o: PlanDefaults): Plan {
@@ -157,13 +229,56 @@ function volumePlan(d: Draft, o: PlanDefaults): Plan {
   const to = d.attachTo ? o.service?.(d.attachTo) : undefined;
   if (d.attachTo && !to) return { items: [], lines: [], error: "That service is gone." };
   if (to?.cannot) return { items: [], lines: [], error: `${to.name} can't take another volume: ${to.cannot.toLowerCase()}.` };
+  if (d.sizeProblem) return { items: [], lines: [], error: d.sizeProblem };
   const slug = to ? `${to.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}-data` : "volume";
-  const name = d.name.trim() || slug;
-  const gb = size / 2 ** 30;
-  const lines = [`${gb >= 1 ? +gb.toFixed(2) : +(gb * 1024).toFixed(0)} ${gb >= 1 ? "GiB" : "MiB"} of persistent disk, grows later (never shrinks)`];
-  lines.push(to ? `Attached to ${to.name}, mounted at the first free default path` : "On the canvas on its own: drop it onto a service to attach it");
-  return { items: [{ name, kind: "volume", icon: { kind: "lucide", value: "hard-drive" }, config: { sizeBytes: size }, attachTo: d.attachTo || undefined }], lines };
+  const name = d.name.trim() || freeName(slug, o.names ?? []);
+  const lines: string[] = [];
+  const item: StageItem = { name, kind: "volume", icon: { kind: "lucide", value: "hard-drive" } };
+  if (d.sizeMode === "group") {
+    if (d.group === "new") {
+      const g = d.groupName.trim();
+      if (!g) return { items: [], lines: [], error: "Name the new size group, e.g. media." };
+      if (o.groupNames?.some((n) => n.toLowerCase() === g.toLowerCase())) return { items: [], lines: [], error: `There's already a size group called “${g}”: pick it in the list, or name this one differently.` };
+      const max = d.groupMax || o.groupMax || 50 * 2 ** 30;
+      item.newGroup = { name: g, maxBytes: max };
+      lines.push(`A new size group “${g}” of ${gib(max)}; this volume and any that join it share that`);
+    } else {
+      const g = d.group ? o.group?.(d.group) : undefined;
+      if (!g) return { items: [], lines: [], error: "Pick a size group, or make a new one." };
+      item.group = d.group;
+      lines.push(
+        g.volumes
+          ? `Shares ${g.name}'s ${gib(g.maxBytes)} with ${g.volumes === 1 ? "1 other volume" : `${g.volumes} other volumes`} (${gib(g.usedBytes)} used)`
+          : `The first volume in ${g.name}: up to ${gib(g.maxBytes)}, shared with any that join later`,
+      );
+    }
+  } else {
+    item.config = { sizeBytes: size };
+    lines.push(`${gib(size)} of persistent disk, grows later (never shrinks)`);
+  }
+  if (to) {
+    const path = cleanMountPath(d.mountPath || to.freePath || "/data");
+    const bad = mountPathError(path, to.mounts ?? [], to.name);
+    if (bad) return { items: [], lines: [], error: `${bad}.` };
+    item.attachTo = d.attachTo;
+    item.mountPath = path;
+    lines.push(`Attached to ${to.name}, mounted at ${path}`);
+  } else lines.push("On the canvas on its own: drop it onto a service to attach it");
+  return { items: [item], lines };
 }
+
+/** `base`, else base-2, base-3… not in `taken` (case-insensitive). */
+function freeName(base: string, taken: readonly string[]) {
+  const t = new Set(taken.map((n) => n.toLowerCase()));
+  if (!t.has(base)) return base;
+  for (let i = 2; ; i++) if (!t.has(`${base}-${i}`)) return `${base}-${i}`;
+}
+
+/** 5 GiB, 1.5 GiB, 512 MiB. */
+const gib = (n: number) => {
+  const g = n / 2 ** 30;
+  return g >= 1 ? `${+g.toFixed(2)} GiB` : `${+(g * 1024).toFixed(0)} MiB`;
+};
 
 /** What adding this type with these values would stage. */
 export function plan(type: AddTypeId, d: Draft, o: PlanDefaults): Plan {
@@ -184,6 +299,8 @@ export function plan(type: AddTypeId, d: Draft, o: PlanDefaults): Plan {
       }
       case "volume":
         return volumePlan(d, o);
+      case "folder":
+        return folderPlan(d);
       case "empty":
         return { items: [{ name: d.name.trim() || "service", kind: "service", icon: { kind: "lucide", value: "box" } }], lines: ["No source yet: add a repository or an image in Settings"] };
       default:

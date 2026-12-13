@@ -34,6 +34,12 @@ const HINTED = [
   "richselect", "stringlist", "cron", "rate", "connection", "domains",
 ];
 
+/** A string field's JSON Schema `examples`, offered as autocomplete suggestions (free text still allowed). */
+export function suggestionsOf(s: JsonSchema): string[] {
+  if (s.type !== undefined && s.type !== "string") return [];
+  return [...new Set((s.examples ?? []).filter((x): x is string => typeof x === "string"))];
+}
+
 export function widgetFor(s: JsonSchema): Widget {
   if (s["x-secret"]) return "secret";
   const w = s["x-ui"]?.widget;
@@ -217,10 +223,10 @@ export function formatDuration(ms: number): string {
   return out;
 }
 
-// ---- sizes: "512mb", "1.5gb", "4GiB" ↔ bytes (decimal units like the rest of the UI; *iB are binary) ----
+// ---- sizes: "512mb", "1.5gb", "4GiB" ↔ bytes (binary: gb and gib both mean 2^30, as Railway shows them) ----
 
 const sizeUnits: Record<string, number> = {
-  b: 1, kb: 1e3, mb: 1e6, gb: 1e9, tb: 1e12, k: 1e3, m: 1e6, g: 1e9, t: 1e12,
+  b: 1, kb: 1024, mb: 1024 ** 2, gb: 1024 ** 3, tb: 1024 ** 4, k: 1024, m: 1024 ** 2, g: 1024 ** 3, t: 1024 ** 4,
   kib: 1024, mib: 1024 ** 2, gib: 1024 ** 3, tib: 1024 ** 4,
 };
 
@@ -234,14 +240,14 @@ export function parseBytes(text: string): number | null {
 
 export function formatBytes(n: number): string {
   if (!Number.isFinite(n) || n < 0) return "";
-  // The shortest text that parses back to the same number (1073741824 → 1gib, not 1.07gb).
+  // The shortest text that parses back to the same number (1073741824 → 1gb).
   const exact = Object.entries(sizeUnits)
     .filter(([u, v]) => u.length > 1 && n >= v)
     .map(([u, v]) => `${+(n / v).toFixed(2)}${u}`)
     .filter((t) => parseBytes(t) === n)
     .sort((a, b) => a.length - b.length)[0];
   if (exact) return exact;
-  for (const [u, v] of [["tb", 1e12], ["gb", 1e9], ["mb", 1e6], ["kb", 1e3]] as const) {
+  for (const [u, v] of [["tb", 1024 ** 4], ["gb", 1024 ** 3], ["mb", 1024 ** 2], ["kb", 1024]] as const) {
     if (n >= v) return `${+(n / v).toFixed(2)}${u}`;
   }
   return `${n}b`;

@@ -19,11 +19,15 @@ import (
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/events"
+	"github.com/lu2000luk/kild/core/helpers"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
@@ -68,6 +72,7 @@ type app struct {
 	bus    *events.Bus
 	runner *jobs.Runner
 	host   *component.Host
+	reg    *registry.Registry // nil when registry.enabled is false or it failed to start
 	srv    *api.Server
 	http   *http.Server
 	ln     net.Listener
@@ -162,6 +167,8 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 		}
 	}()
 	a.cfg = config.NewResolver(st.ConfigStore(), file)
+	// Components fetch helper binaries (Caddy, BuildKit…) on demand into <data>/helpers, with stored overrides.
+	helpers.SetDefault(helpers.New(helpers.Options{Config: a.cfg, DataDir: sc.DataDir}))
 	if a.bus, err = events.New(ctx, st, a.cfg); err != nil {
 		return nil, err
 	}
@@ -175,7 +182,7 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 	if dir := setWebDir.Get(a.cfg, config.Instance); dir != "" {
 		bundle = os.DirFS(dir)
 	}
-	a.srv, err = api.New(api.Options{Store: st, Config: a.cfg, Bus: a.bus, Jobs: a.runner, Host: a.host,
+	a.srv, err = api.New(api.Options{Store: st, Config: a.cfg, Bus: a.bus, Jobs: a.runner, Host: a.host, Agent: serverAgent(a.cfg, log),
 		Version: versionString(), Logger: log, Web: bundle, ExtraOrigins: sc.ExtraOrigins, Keys: keys, DataDir: sc.DataDir})
 	if err != nil {
 		return nil, err
@@ -183,6 +190,18 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 	a.runner.Start(ctx)
 	if err := a.host.Start(ctx); err != nil {
 		return nil, err
+	}
+	// The registry is not essential to boot: a failure is logged with its fix and the dashboard stays reachable.
+	if registry.Enabled(a.cfg) {
+		if a.reg, err = registry.Open(registry.Options{Dir: filepath.Join(sc.DataDir, "registry"), Logger: log, Config: a.cfg}); err != nil {
+			log.Error("image registry disabled: builds cannot push images until this is fixed", "err", err)
+		} else if err = a.reg.Start(ctx); err != nil {
+			log.Error("image registry disabled: builds cannot push images until this is fixed", "err", err)
+			a.reg = nil
+		}
+		if a.reg != nil {
+			a.reg.SetProtect(deploy.ProtectedImages(st)) // retention never prunes an image a deployment still runs
+		}
 	}
 	describe := func(ctx context.Context, comp string) ([]string, error) {
 		info, err := a.host.Describe(ctx, comp)
@@ -237,6 +256,10 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 		}
 		fmt.Fprintf(os.Stderr, "\n  ✦ First run: open this link to create the owner account (it works once):\n\n      %s\n\n", url)
 	}
+	// The installer prints the setup link from this file (scripts/install.sh); gone once setup is done.
+	if err := writeSetupLink(sc.DataDir, a.base, token); err != nil {
+		log.Warn("could not write the setup link file", "err", err)
+	}
 	ok = true
 	return a, nil
 }
@@ -285,6 +308,9 @@ func (a *app) close(ctx context.Context) {
 	}
 	if a.runner != nil {
 		_ = a.runner.Stop(ctx)
+	}
+	if a.reg != nil {
+		_ = a.reg.Close(ctx)
 	}
 	if a.host != nil {
 		_ = a.host.Close(ctx)
@@ -395,4 +421,26 @@ func envOr(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// serverAgent connects the deploy engine to the kild agent per deploy.agent
+// (nil: components run in the server). A token that cannot be read is logged
+// with its fix; the server still starts so the dashboard stays reachable.
+func serverAgent(cfg *config.Resolver, log *slog.Logger) deploy.AgentConn {
+	mode := deploy.SetAgent.Get(cfg, config.Instance)
+	tok := agent.TokenPath(cfg)
+	if mode == "off" {
+		return nil
+	}
+	if mode == "auto" {
+		if _, err := os.Stat(tok); runtime.GOOS != "linux" || errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+	}
+	cl, err := agent.Dial(agent.SetSocket.Get(cfg, config.Instance), tok)
+	if err != nil {
+		log.Error("deployments cannot reach the container backend, volumes or network until this is fixed (or set deploy.agent=off)", "err", err)
+		return nil
+	}
+	return cl
 }

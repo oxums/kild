@@ -372,6 +372,17 @@ Per service, which requests count in analytics. Filtered requests are still serv
 - A proactive step: when host memory pressure crosses a threshold, Kild sleeps the lowest-priority environments before the kernel starts killing processes. Order and thresholds are configurable.
 - Each action is recorded and notified: "stopped X to protect Y".
 
+### OOM kill threshold (P2b)
+
+A soft memory limit with a separate, higher kill line: the service is held to the memory you set, but is only killed if it goes past a second threshold.
+
+- **Switch**: "OOM kill threshold" under the service's memory limit, off by default. When on, two values: **Memory limit** (what the service may use) and **Kill at** (must be above the limit; a size or a percentage over it, e.g. `+25%`). Both are staged settings like every other limit.
+- **How it works (cgroup v2)**: the limit becomes `memory.high`, the kill line becomes `memory.max`. Above `memory.high` the kernel does not kill: it reclaims the service's page cache and slows its allocations (throttling) to push it back under. Only crossing `memory.max` triggers the OOM killer. `memory.oom.group` is set so a kill takes the whole workload down cleanly instead of one random process. Swap stays off for workloads unless the admin enables it, so "over the limit" means slower, never swapped to disk.
+- **Telling the process**: the service sees its limit, not the kill line. `KILD_MEMORY_LIMIT` and `KILD_MEMORY_KILL_AT` are set, and runtimes that size their heap from the cgroup (JVM, Node, Go's `GOMEMLIMIT`, .NET) get the limit through their own variables when the toggle "Size runtimes to the limit" is on (default on): `GOMEMLIMIT`, `NODE_OPTIONS=--max-old-space-size`, `JAVA_TOOL_OPTIONS=-XX:MaxRAM`, `DOTNET_GCHeapHardLimit`. Without this they would read `memory.max` and plan for the kill line.
+- **Seeing it**: the memory sparkline draws both lines; time spent over the limit (from `memory.events` `high` counts and memory PSI) shows as a "throttled" band. A service that stays over the limit for a configurable time gets a warning on its card and a notification ("api has been over its 1 GiB limit for 10 min, slowed down; raise the limit or check for a leak"). A kill shows on the deployment as "Killed: over the 1.25 GiB kill line", distinct from a crash.
+- **Rules**: Kill at > limit, both ≤ the node's allocatable memory and the project quota; the kill line counts against quotas and the capacity planner, the limit counts for placement. Works with the memory pressure policy: under host pressure, services over their limit are reclaimed and slept first.
+- **Backends** report it as a capability (`memorySoftLimit`): `c/container` writes `memory.high`/`memory.max` directly; `c/docker` with Podman uses `--cgroup-conf memory.high=…`; Docker has no `memory.high` flag, so there it is unsupported and the toggle is disabled with the reason; `c/kubernetes` needs the MemoryQoS feature; `c/microvm`/`c/kvm` map the limit to a balloon target and the kill line to the VM's memory. On cgroup v1 hosts it is unsupported.
+
 ### Fleet view (P4b)
 
 Several Kild instances in one dashboard. This is not multi-node: each instance stays independent.

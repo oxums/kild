@@ -2,6 +2,9 @@ package conformance
 
 import (
 	"context"
+	"crypto/tls"
+	"net"
+	"net/http"
 	"strings"
 	"time"
 
@@ -51,6 +54,33 @@ func ingressStatus(statuses []*ingressv1.RouteStatus, id string) *ingressv1.Rout
 		}
 	}
 	return nil
+}
+
+// pokeLocal requests each URL every half second, dialling this host whatever
+// the URL's name resolves to, until ctx ends.
+func pokeLocal(ctx context.Context, urls []string) {
+	tr := &http.Transport{
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, //nolint:gosec // the conformance host's own router, any certificate
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			_, port, _ := net.SplitHostPort(addr)
+			var d net.Dialer
+			return d.DialContext(ctx, network, net.JoinHostPort("127.0.0.1", port))
+		},
+	}
+	c := &http.Client{Transport: tr, Timeout: 5 * time.Second}
+	for ctx.Err() == nil {
+		for _, u := range urls {
+			if req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil); err == nil {
+				if res, err := c.Do(req); err == nil {
+					_ = res.Body.Close()
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 func init() {
@@ -120,6 +150,25 @@ func init() {
 				t.Errorf("public URLs %v do not name %s", st.PublicUrls, rt.Hosts[0])
 			}
 		}},
+		Scenario{Name: "watch-status", Description: "WatchStatus sends the current status at once, including a newly applied route", Run: func(t *T) {
+			rt := ingressRoute("watch")
+			res := ingressApply(t, rt)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			stream, err := ingressClient(t).WatchStatus(ctx, connect.NewRequest(&ingressv1.WatchStatusRequest{}))
+			t.Must(err, "WatchStatus")
+			defer func() { _ = stream.Close() }()
+			if !stream.Receive() {
+				t.Fatalf("WatchStatus sent nothing: %v", stream.Err())
+			}
+			m := stream.Msg()
+			if m.AppliedGeneration != res.AppliedGeneration || ingressStatus(m.Statuses, rt.Id) == nil {
+				t.Errorf("first WatchStatus message is not the current status: %v", m)
+			}
+			if st := ingressStatus(m.Statuses, rt.Id); st != nil && len(st.Hosts) != len(rt.Hosts) {
+				t.Errorf("want one host status per host (%d), got %v", len(rt.Hosts), st.Hosts)
+			}
+		}},
 		Scenario{Name: "access-logs", Description: "AccessLogs streams entries in the fixed schema for routed requests", Run: func(t *T) {
 			c := ingressClient(t)
 			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
@@ -128,9 +177,14 @@ func init() {
 				t.Skipf("no access logs")
 			}
 			rt := ingressRoute("logs")
-			ingressApply(t, rt)
+			res := ingressApply(t, rt)
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 			defer cancel()
+			// A real router logs real requests: send some to its public URLs on this host
+			// (a simulated router logs on its own and these simply fail).
+			if st := ingressStatus(res.Statuses, rt.Id); st != nil {
+				go pokeLocal(ctx, st.PublicUrls)
+			}
 			stream, err := c.AccessLogs(ctx, connect.NewRequest(&ingressv1.AccessLogsRequest{Follow: true, RouteIds: []string{rt.Id}}))
 			t.Must(err, "AccessLogs")
 			defer func() { _ = stream.Close() }()

@@ -1,0 +1,19 @@
+# Docker Engine sets the iptables FORWARD policy to DROP, which also drops the
+# traffic of Kild's bridges (kild-b+); Kild's nft table cannot override
+# another base chain's drop, so two rules in Docker's DOCKER-USER chain let it
+# through. Tied to docker.service: applied whenever Docker (re)starts, removed
+# when it stops or Kild is uninstalled. Idempotent (-C before -I). Written by
+# scripts/install.sh; the copy for default paths is deploy/systemd/kild-docker-forward.service.
+[Unit]
+Description=Kild: let Kild bridges through Docker's FORWARD DROP
+After=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -C DOCKER-USER -i kild-b+ -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -i kild-b+ -j ACCEPT; iptables -C DOCKER-USER -o kild-b+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || iptables -I DOCKER-USER -o kild-b+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT'
+ExecStop=/bin/sh -c 'iptables -D DOCKER-USER -i kild-b+ -j ACCEPT 2>/dev/null; iptables -D DOCKER-USER -o kild-b+ -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null; true'
+
+[Install]
+WantedBy=docker.service

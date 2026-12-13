@@ -1,0 +1,83 @@
+# Kild server: dashboard, API, deploy engine. Unprivileged; root work goes
+# through the agent's unix socket. Written by scripts/install.sh; the copy for
+# default paths is deploy/systemd/kild.service. Local changes: use
+# `systemctl edit kild` (a drop-in survives reinstalls; this file does not).
+[Unit]
+Description=Kild server (dashboard, API, deploy engine)
+Documentation=https://github.com/lu2000luk/kild
+Wants=network-online.target
+After=network-online.target kild-agent.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=kild
+Group=kild
+ExecStart=/usr/local/bin/kild server --data /var/lib/kild
+Environment=KILD_PORT=7680
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+UMask=0027
+LimitNOFILE=65536
+# Private runtime dir, removed on stop: rootless BuildKit keeps its sockets in
+# $XDG_RUNTIME_DIR, else in /run/buildkit, which ProtectSystem=strict makes
+# read-only. Not /run/kild: the agent's socket may live there.
+RuntimeDirectory=kild-server
+RuntimeDirectoryMode=0700
+Environment=XDG_RUNTIME_DIR=/run/kild-server
+
+# Master key. By default the server generates /var/lib/kild/keys/master.key on
+# first start (zero setup). A key file kept outside the data dir is safer: a
+# copy of the data dir alone then cannot decrypt secrets, and the service user
+# cannot read the file itself, only systemd's private copy under
+# $CREDENTIALS_DIRECTORY (LoadCredential, systemd 247+). The installer adds
+# the line below only when /etc/kild/master.key exists; it must be the key the
+# instance was created with (move it: mv /var/lib/kild/keys/master.key /etc/kild/master.key).
+
+# Hardening (systemd.exec(5); check with: systemd-analyze security kild).
+ProtectSystem=strict
+ReadWritePaths=/var/lib/kild
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Ports 80/443: the only capability the server process itself holds.
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+#
+# Relaxed so builds work. The server starts rootless BuildKit (rootlesskit +
+# buildkitd --rootless) as a child, and every option here is inherited by it
+# and by each build step. Each one below was shown to break that on a real
+# host (scripts/test-install.sh, case rootless):
+#   NoNewPrivileges=no  newuidmap/newgidmap are setuid root (or carry file
+#       caps); with NoNewPrivileges they cannot map the /etc/subuid range.
+#   no CapabilityBoundingSet  the bound also limits what newuidmap gains and
+#       what buildkitd gets as root inside its user namespace (mount, chown,
+#       setuid). The server itself still holds only CAP_NET_BIND_SERVICE.
+#   no RestrictNamespaces  rootlesskit and runc create user, mount, pid, ipc,
+#       uts, net and cgroup namespaces.
+#   no RestrictSUIDSGID  its seccomp filter refuses chmod u+s, so layers with
+#       setuid files (sudo, ping in base images) could not be unpacked.
+#   no MemoryDenyWriteExecute  build steps run JITs (node, java) that need
+#       writable and executable memory.
+#   no ProtectHostname  its seccomp filter refuses sethostname, so runc cannot
+#       start any build container (the frontend, every RUN): "sethostname:
+#       operation not permitted", reported by buildctl only as "exit code: 1".
+# Kept on purpose: ProtectKernelTunables/Logs (a fresh /proc in a user
+# namespace still mounts), PrivateDevices (rootlesskit runs with --net=host and
+# native overlayfs, so no /dev/net/tun or /dev/fuse), SystemCallArchitectures=
+# native and LockPersonality (builds are for the host's own architecture).
+# A host that never builds can tighten these again with `systemctl edit kild`.
+NoNewPrivileges=no
+
+[Install]
+WantedBy=multi-user.target

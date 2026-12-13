@@ -7,6 +7,7 @@ import { queryClient } from "@/app/queryClient";
 import { slugLabel } from "@/lib/dns";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
+import { flushPendingUploads } from "./upload";
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return e.detail ? `${e.message}: ${e.detail}` : e.message;
@@ -59,6 +60,13 @@ export async function stage(envId: string, resourceId: string, patch: ResourcePa
  * confirmDestructive. Resolves null when the user backs out.
  */
 export async function applyStaged(envId: string, input: { message?: string; deploy: boolean }) {
+  const out = await applyOrConfirm(envId, input);
+  // Folders picked for services that were only staged go up now that the services exist.
+  if (out && input.deploy) flushPendingUploads(envId);
+  return out;
+}
+
+async function applyOrConfirm(envId: string, input: { message?: string; deploy: boolean }) {
   try {
     return await api.applyChangeset(envId, input);
   } catch (e) {

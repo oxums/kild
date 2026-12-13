@@ -1,6 +1,8 @@
 package conformance
 
 import (
+	"fmt"
+
 	"connectrpc.com/connect"
 
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
@@ -33,6 +35,13 @@ func buildcacheUsage(t *T, s *buildcachev1.Scope) *buildcachev1.UsageResponse {
 	return res.Msg
 }
 
+// buildcacheNone reports a component that stores nothing (bc/none).
+func buildcacheNone(t *T) bool {
+	res, err := buildcacheClient(t).GetCapabilities(t.Context(), connect.NewRequest(&buildcachev1.GetCapabilitiesRequest{}))
+	t.Must(err, "GetCapabilities")
+	return res.Msg.Capabilities.GetNone()
+}
+
 func init() {
 	Register("buildcache",
 		Scenario{Name: "capabilities", Description: "GetCapabilities answers", Run: func(t *T) {
@@ -62,6 +71,12 @@ func init() {
 		Scenario{Name: "resolve", Description: "Resolve returns imports, an export and a namespace; workspaces never share a namespace", Run: func(t *T) {
 			a := buildcacheScope(t)
 			d := buildcacheResolve(t, a)
+			if buildcacheNone(t) {
+				if !d.Disabled || len(d.Imports) > 0 || len(d.Exports) > 0 {
+					t.Errorf("a component that stores nothing must resolve disabled descriptors without imports or exports: %v", d)
+				}
+				return
+			}
 			if len(d.Imports) == 0 || len(d.Exports) == 0 || d.MountNamespace == "" {
 				t.Fatalf("incomplete descriptors: %v", d)
 			}
@@ -77,6 +92,14 @@ func init() {
 			buildcacheResolve(t, s)
 			buildcacheResolve(t, s)
 			ws := &buildcachev1.Scope{WorkspaceId: s.WorkspaceId}
+			if buildcacheNone(t) {
+				if u := buildcacheUsage(t, ws); u.Bytes != 0 || u.Entries != 0 {
+					t.Errorf("a component that stores nothing reports usage %v", u)
+				}
+				_, err := c.Purge(t.Context(), connect.NewRequest(&buildcachev1.PurgeRequest{Scope: ws}))
+				t.Must(err, "Purge")
+				return
+			}
 			if u := buildcacheUsage(t, ws); u.Entries == 0 {
 				t.Fatalf("no usage after two Resolve calls: %v", u)
 			}
@@ -90,6 +113,25 @@ func init() {
 			t.Must(err, "Purge")
 			if u := buildcacheUsage(t, ws); u.Bytes != 0 || u.Entries != 0 {
 				t.Errorf("usage after Purge: %v", u)
+			}
+		}},
+		Scenario{Name: "fallback", Description: "imports follow the fallback chain: branch, fallback branches, default branch", Run: func(t *T) {
+			if buildcacheNone(t) {
+				t.Skipf("stores nothing")
+			}
+			s := buildcacheScope(t)
+			s.FallbackBranches = []string{"release"}
+			d := buildcacheResolve(t, s)
+			if len(d.Imports) < 3 {
+				t.Fatalf("want at least branch, fallback and default branch imports, got %d", len(d.Imports))
+			}
+			seen := map[string]bool{}
+			for _, im := range d.Imports {
+				k := fmt.Sprint(im.Type, im.Attrs)
+				if seen[k] {
+					t.Errorf("import %s listed twice", k)
+				}
+				seen[k] = true
 			}
 		}},
 		Scenario{Name: "survive-restart", Description: "cache usage is still there after the component restarts", Run: func(t *T) {

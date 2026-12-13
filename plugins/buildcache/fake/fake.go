@@ -199,6 +199,9 @@ func (c *cache) Resolve(_ context.Context, req *connect.Request[buildcachev1.Res
 	if branch != "" {
 		add(key(s.WorkspaceId, s.ProjectId, s.ServiceId, branch, s.Architecture))
 	}
+	for _, b := range s.FallbackBranches {
+		add(key(s.WorkspaceId, s.ProjectId, s.ServiceId, b, s.Architecture))
+	}
 	if s.DefaultBranch != "" {
 		add(key(s.WorkspaceId, s.ProjectId, s.ServiceId, s.DefaultBranch, s.Architecture))
 	}

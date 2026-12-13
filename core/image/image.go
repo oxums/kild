@@ -1,0 +1,470 @@
+// Package image is the host image service (docs/05, "Host image service"):
+// one image and layer store per node, built on containerd's content store,
+// that every backend on the node gets images from.
+//
+// It pulls for one architecture (the workload's; refusing images that lack
+// it), unpacks to the backend's snapshotter, authenticates to registries,
+// de-duplicates concurrent pulls of the same image, refuses to pull onto a
+// nearly full disk, and garbage-collects images no workload uses.
+//
+// Both the agent (kild.agent.v1 image calls) and c/container use it against
+// the same containerd namespace, so they share one store.
+package image
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"runtime"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/core/images"
+	"github.com/containerd/containerd/v2/core/remotes"
+	"github.com/containerd/containerd/v2/core/remotes/docker"
+	dockerconfig "github.com/containerd/containerd/v2/core/remotes/docker/config"
+	"github.com/containerd/errdefs"
+	"github.com/containerd/platforms"
+	"github.com/distribution/reference"
+	"github.com/opencontainers/go-digest"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
+)
+
+// Auth is a registry login.
+type Auth struct {
+	Username string
+	Password string // or a token
+}
+
+// Registry is a configured registry.
+type Registry struct {
+	Host     string `json:"host"` // "ghcr.io", "registry.local:5000"
+	Username string `json:"username"`
+	Password string `json:"password"`
+	Insecure bool   `json:"insecure"` // plain HTTP (localhost always falls back to HTTP)
+}
+
+// Options configure a Service.
+type Options struct {
+	Client      *containerd.Client
+	Snapshotter string // "" = containerd's default (overlayfs)
+	Registries  []Registry
+	// CertsDir holds containerd-style hosts.toml and certificates per registry
+	// host (mirrors, private CAs). "" = /etc/containerd/certs.d.
+	CertsDir               string
+	MaxConcurrentDownloads int
+	// MinFreeBytes: refuse to pull when the content store's disk has less free space.
+	MinFreeBytes uint64
+	// ContentRoot is the directory whose free space is checked ("" = /var/lib/containerd).
+	ContentRoot      string
+	ProgressInterval time.Duration
+}
+
+// Service is the image service. It is safe for concurrent use.
+type Service struct {
+	o Options
+
+	mu      sync.Mutex
+	pulling map[string]*pull // key: ref + platform
+}
+
+type pull struct {
+	done chan struct{}
+	img  containerd.Image
+	err  error
+	subs []func(Progress)
+}
+
+// Progress is one pull progress report.
+type Progress struct {
+	Status     string // "resolving", "downloading", "unpacking", "done"
+	DoneBytes  uint64
+	TotalBytes uint64
+}
+
+// New builds a Service.
+func New(o Options) *Service {
+	if o.CertsDir == "" {
+		o.CertsDir = "/etc/containerd/certs.d"
+	}
+	if o.ContentRoot == "" {
+		o.ContentRoot = "/var/lib/containerd"
+	}
+	if o.MaxConcurrentDownloads <= 0 {
+		o.MaxConcurrentDownloads = 3
+	}
+	if o.ProgressInterval <= 0 {
+		o.ProgressInterval = 500 * time.Millisecond
+	}
+	return &Service{o: o, pulling: map[string]*pull{}}
+}
+
+// HostArch is the architecture of this machine, in OCI terms.
+func HostArch() string { return runtime.GOARCH }
+
+// Platform is the OCI platform for a Linux workload of arch ("" = the host's).
+func Platform(arch string) ocispec.Platform {
+	if arch == "" {
+		arch = HostArch()
+	}
+	return platforms.Normalize(ocispec.Platform{OS: "linux", Architecture: arch})
+}
+
+// Normalize turns "nginx:alpine" into "docker.io/library/nginx:alpine".
+// A reference with neither tag nor digest gets ":latest".
+func Normalize(ref string) (string, error) {
+	n, err := reference.ParseDockerRef(strings.TrimSpace(ref))
+	if err != nil {
+		return "", fmt.Errorf("%q is not an image reference (%v). Use the form registry/name:tag or name@sha256:<digest>", ref, err)
+	}
+	return n.String(), nil
+}
+
+// WithDigest pins ref to digest when one is given: "name@sha256:…".
+func WithDigest(ref, digest string) (string, error) {
+	n, err := Normalize(ref)
+	if err != nil || digest == "" {
+		return n, err
+	}
+	named, err := reference.ParseNormalizedNamed(n)
+	if err != nil {
+		return "", err
+	}
+	return reference.TrimNamed(named).String() + "@" + digest, nil
+}
+
+// Ensure returns the image for ref and arch, pulling and unpacking it if it
+// is not complete locally. Concurrent calls for the same image share one pull.
+// auth, when set, overrides the configured credentials for this pull.
+func (s *Service) Ensure(ctx context.Context, ref, arch string, auth *Auth, progress func(Progress)) (containerd.Image, error) {
+	name, err := Normalize(ref)
+	if err != nil {
+		return nil, err
+	}
+	plat := Platform(arch)
+	if img, err := s.o.Client.GetImage(ctx, name); err == nil {
+		ok, _ := img.IsUnpacked(ctx, s.o.Snapshotter)
+		if ok && matchesPlatform(ctx, img, plat) {
+			if progress != nil {
+				progress(Progress{Status: "done"})
+			}
+			return s.withPlatform(img, plat), nil
+		}
+	}
+	key := name + "|" + platforms.Format(plat)
+	s.mu.Lock()
+	p, running := s.pulling[key]
+	if !running {
+		p = &pull{done: make(chan struct{})}
+		s.pulling[key] = p
+	}
+	if progress != nil {
+		p.subs = append(p.subs, progress)
+	}
+	s.mu.Unlock()
+	if !running {
+		// The pull outlives a cancelled caller so another caller can still use it;
+		// the namespace comes along with the context's values.
+		go func() {
+			img, err := s.pull(context.WithoutCancel(ctx), name, plat, auth, func(pr Progress) {
+				s.mu.Lock()
+				subs := slices.Clone(p.subs)
+				s.mu.Unlock()
+				for _, f := range subs {
+					f(pr)
+				}
+			})
+			s.mu.Lock()
+			p.img, p.err = img, err
+			delete(s.pulling, key)
+			s.mu.Unlock()
+			close(p.done)
+		}()
+	}
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-p.done:
+		if p.err != nil {
+			return nil, p.err
+		}
+		return s.withPlatform(p.img, plat), nil
+	}
+}
+
+// withPlatform returns img bound to plat, so RootFS and Config read that
+// platform's manifest even when the image is a multi-platform index.
+func (s *Service) withPlatform(img containerd.Image, plat ocispec.Platform) containerd.Image {
+	return containerd.NewImageWithPlatform(s.o.Client, img.Metadata(), platforms.Only(plat))
+}
+
+func matchesPlatform(ctx context.Context, img containerd.Image, plat ocispec.Platform) bool {
+	ps, err := images.Platforms(ctx, img.ContentStore(), img.Target())
+	if err != nil {
+		return false
+	}
+	m := platforms.Only(plat)
+	for _, p := range ps {
+		if m.Match(p) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, auth *Auth, progress func(Progress)) (containerd.Image, error) {
+	if free, ok := freeBytes(s.o.ContentRoot); ok && s.o.MinFreeBytes > 0 && free < s.o.MinFreeBytes {
+		return nil, fmt.Errorf("not pulling %s: only %.1f GiB free on the disk holding %s, below the %.1f GiB floor (image.pull.min-free). "+
+			"Free space with `kild agent images prune`, or lower the floor", name, gb(free), s.o.ContentRoot, gb(s.o.MinFreeBytes))
+	}
+	progress(Progress{Status: "resolving"})
+	var (
+		mu      sync.Mutex
+		handled = map[string]int64{}
+		total   uint64
+	)
+	handler := images.HandlerFunc(func(_ context.Context, d ocispec.Descriptor) ([]ocispec.Descriptor, error) {
+		mu.Lock()
+		if _, seen := handled[d.Digest.String()]; !seen {
+			handled[d.Digest.String()] = d.Size
+			total += uint64(max(0, d.Size))
+		}
+		mu.Unlock()
+		return nil, nil
+	})
+	stop := make(chan struct{})
+	reported := make(chan struct{})
+	go func() { // poll the content store for bytes written, like `ctr pull`
+		defer close(reported)
+		t := time.NewTicker(s.o.ProgressInterval)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				progress(s.progress(ctx, &mu, handled, &total))
+			}
+		}
+	}()
+	img, err := s.o.Client.Pull(ctx, name,
+		containerd.WithPlatformMatcher(platforms.Only(plat)),
+		containerd.WithPullUnpack,
+		containerd.WithPullSnapshotter(s.o.Snapshotter),
+		containerd.WithResolver(s.resolver(ctx, auth)),
+		containerd.WithMaxConcurrentDownloads(s.o.MaxConcurrentDownloads),
+		containerd.WithImageHandler(handler),
+	)
+	close(stop)
+	<-reported
+	if err != nil {
+		return nil, Explain(err, name, plat)
+	}
+	mu.Lock()
+	t := total
+	mu.Unlock()
+	progress(Progress{Status: "done", DoneBytes: t, TotalBytes: t})
+	return img, nil
+}
+
+func (s *Service) progress(ctx context.Context, mu *sync.Mutex, handled map[string]int64, total *uint64) Progress {
+	cs := s.o.Client.ContentStore()
+	active := map[string]int64{}
+	if st, err := cs.ListStatuses(ctx, ""); err == nil {
+		for _, x := range st {
+			active[x.Ref] = x.Offset
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	var done uint64
+	for dg, size := range handled {
+		if info, err := cs.Info(ctx, digest.Digest(dg)); err == nil && info.Size == size {
+			done += uint64(max(0, size))
+		}
+	}
+	for _, off := range active {
+		done += uint64(max(0, off))
+	}
+	status := "downloading"
+	if done >= *total && *total > 0 {
+		status = "unpacking"
+	}
+	return Progress{Status: status, DoneBytes: min(done, *total), TotalBytes: *total}
+}
+
+// resolver authenticates with auth, else the configured registry logins,
+// honouring containerd's certs.d (mirrors, private CAs) and insecure hosts.
+func (s *Service) resolver(ctx context.Context, auth *Auth) remotes.Resolver {
+	creds := func(host string) (string, string, error) {
+		if auth != nil && (auth.Username != "" || auth.Password != "") {
+			return auth.Username, auth.Password, nil
+		}
+		if r := s.registry(host); r != nil {
+			return r.Username, r.Password, nil
+		}
+		return "", "", nil
+	}
+	hosts := func(host string) ([]docker.RegistryHost, error) {
+		o := dockerconfig.HostOptions{Credentials: creds, HostDir: dockerconfig.HostDirFromRoot(s.o.CertsDir)}
+		if r := s.registry(host); r != nil && r.Insecure {
+			o.DefaultScheme = "http"
+		}
+		return dockerconfig.ConfigureHosts(ctx, o)(host)
+	}
+	return docker.NewResolver(docker.ResolverOptions{Hosts: hosts})
+}
+
+func (s *Service) registry(host string) *Registry {
+	for i := range s.o.Registries {
+		r := &s.o.Registries[i]
+		if strings.EqualFold(r.Host, host) || r.Host == "docker.io" && host == "registry-1.docker.io" {
+			return r
+		}
+	}
+	return nil
+}
+
+// Info describes a local image.
+type Info struct {
+	Ref           string
+	Digest        string
+	SizeBytes     uint64
+	CreatedAt     time.Time
+	Architectures []string
+	InUse         bool
+}
+
+// List returns every image in the namespace, newest first.
+func (s *Service) List(ctx context.Context) ([]Info, error) {
+	imgs, err := s.o.Client.ImageService().List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	used, err := s.inUse(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cs := s.o.Client.ContentStore()
+	out := make([]Info, 0, len(imgs))
+	for _, im := range imgs {
+		in := Info{Ref: im.Name, Digest: im.Target.Digest.String(), CreatedAt: im.CreatedAt, InUse: used[im.Name]}
+		if ps, err := images.Platforms(ctx, cs, im.Target); err == nil {
+			for _, p := range ps {
+				if p.OS == "linux" && !slices.Contains(in.Architectures, p.Architecture) {
+					in.Architectures = append(in.Architectures, p.Architecture)
+				}
+			}
+		}
+		if size, err := containerd.NewImageWithPlatform(s.o.Client, im, platforms.Only(Platform(""))).Size(ctx); err == nil {
+			in.SizeBytes = uint64(max(0, size))
+		}
+		out = append(out, in)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	return out, nil
+}
+
+// inUse maps image names referenced by any container in the namespace.
+func (s *Service) inUse(ctx context.Context) (map[string]bool, error) {
+	cs, err := s.o.Client.ContainerService().List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	used := map[string]bool{}
+	for _, c := range cs {
+		used[c.Image] = true
+	}
+	return used, nil
+}
+
+// ErrInUse is returned when removing an image a workload uses.
+var ErrInUse = errors.New("image in use")
+
+// Remove deletes an image that no workload uses.
+func (s *Service) Remove(ctx context.Context, ref string) error {
+	name, err := Normalize(ref)
+	if err != nil {
+		return err
+	}
+	used, err := s.inUse(ctx)
+	if err != nil {
+		return err
+	}
+	if used[name] {
+		return fmt.Errorf("%w: %s is used by a workload. Delete the workload first", ErrInUse, name)
+	}
+	if err := s.o.Client.ImageService().Delete(ctx, name, images.SynchronousDelete()); err != nil {
+		if errdefs.IsNotFound(err) {
+			return fmt.Errorf("no image %s on this node: %w", name, err)
+		}
+		return err
+	}
+	return nil
+}
+
+// Prune deletes images that no workload uses, that are not in keep, and that
+// are older than minAge. Content shared with kept images stays (containerd's
+// garbage collector counts references). It returns what was (or, with
+// dryRun, would be) removed and the bytes their content takes.
+func (s *Service) Prune(ctx context.Context, keep []string, minAge time.Duration, dryRun bool) ([]string, uint64, error) {
+	list, err := s.List(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	kept := map[string]bool{}
+	for _, k := range keep {
+		if n, err := Normalize(k); err == nil {
+			kept[n] = true
+		}
+		kept[k] = true // a pinned name@digest or an exact name
+	}
+	var removed []string
+	var bytes uint64
+	for _, in := range list {
+		if in.InUse || kept[in.Ref] || kept[in.Digest] || time.Since(in.CreatedAt) < minAge {
+			continue
+		}
+		if !dryRun {
+			if err := s.o.Client.ImageService().Delete(ctx, in.Ref, images.SynchronousDelete()); err != nil && !errdefs.IsNotFound(err) {
+				return removed, bytes, fmt.Errorf("remove %s: %w", in.Ref, err)
+			}
+		}
+		removed = append(removed, in.Ref)
+		bytes += in.SizeBytes
+	}
+	return removed, bytes, nil
+}
+
+// Explain turns common pull failures into what happened, why, and the fix.
+func Explain(err error, name string, plat ocispec.Platform) error {
+	msg := err.Error()
+	var dnsErr *net.DNSError
+	switch {
+	case errdefs.IsNotFound(err) && strings.Contains(msg, "no match for platform"):
+		return fmt.Errorf("%s has no %s image (the registry offers other architectures only). "+
+			"Build or pick an image for %s, or set the service's architecture to one the image has: %w", name, platforms.Format(plat), plat.Architecture, err)
+	case errdefs.IsNotFound(err):
+		return fmt.Errorf("%s was not found in its registry. Check the name and tag (it was normalised to %s), and that the image is public or a login is configured: %w", name, name, err)
+	case strings.Contains(msg, "401") || strings.Contains(msg, "403") || strings.Contains(msg, "unauthorized") || strings.Contains(msg, "denied"):
+		return fmt.Errorf("the registry refused access to %s. Add a login for its host in the c/container instance's registries (or pass one with the pull), and check that it can read this repository: %w", name, err)
+	case strings.Contains(msg, "toomanyrequests"):
+		return fmt.Errorf("the registry rate-limited pulls of %s (Docker Hub limits anonymous pulls). Add a Docker Hub login to the c/container instance's registries, or wait and retry: %w", name, err)
+	case errors.As(err, &dnsErr) || strings.Contains(msg, "no such host"):
+		return fmt.Errorf("cannot resolve the registry host for %s: this node has no DNS or no internet. Check `resolvectl status` and the network, or use a registry this node can reach: %w", name, err)
+	case strings.Contains(msg, "connection refused") || strings.Contains(msg, "i/o timeout") || strings.Contains(msg, "network is unreachable"):
+		return fmt.Errorf("cannot reach the registry for %s. Check the node's internet connection and firewall; for a registry on plain HTTP, mark it insecure in the c/container instance's registries: %w", name, err)
+	case strings.Contains(msg, "x509") || strings.Contains(msg, "certificate"):
+		return fmt.Errorf("the registry's TLS certificate for %s is not trusted. Put its CA in /etc/containerd/certs.d/<host>/ca.crt, or mark the registry insecure if it serves plain HTTP: %w", name, err)
+	case strings.Contains(msg, "no space left"):
+		return fmt.Errorf("the disk filled up while pulling %s. Free space with `kild agent images prune` and retry: %w", name, err)
+	}
+	return fmt.Errorf("pull %s: %w", name, err)
+}
+
+func gb(b uint64) float64 { return float64(b) / (1 << 30) }

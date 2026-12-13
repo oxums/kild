@@ -1,10 +1,12 @@
-// A resource's icon at a fixed square size (so nothing shifts while a lazy
-// Lucide icon loads). The `brands` table also feeds wire colours (brand.ts).
-// shortcut: SVGL logos are drawn as brand-tinted monogram tiles from a small
-// built-in map; swap in the packed SVGL logos when the icon picker lands (P1).
-import { DynamicIcon, iconNames, type IconName } from "lucide-react/dynamic";
+// A resource's icon at a fixed square size (so nothing shifts while a pack
+// loads). Lucide and SVGL come from the embedded packs (panel/icons.ts): Lucide
+// inline (it takes the colour), SVGL as the logo image. A logo SVGL doesn't have
+// (or a resource without an icon) is a brand-tinted monogram tile; the `brands`
+// table also feeds wire colours (brand.ts).
+import { useEffect, useSyncExternalStore } from "react";
 import type { Icon } from "@/api/types";
 import { cn } from "@/lib/cn";
+import { lucideSvg, subscribeSvgl, svglReady, svglSrc, useLucidePack } from "@/panel/icons";
 import { Twemoji } from "@/panel/Twemoji";
 
 interface Brand {
@@ -90,12 +92,36 @@ export function iconColor(icon: Icon | undefined, name: string): string {
   return `oklch(0.72 0.12 ${hashHue(icon?.value || name)})`;
 }
 
-let byFlat: Map<string, IconName> | undefined;
-/** The picker stores Lucide export names ("ChartLine"); DynamicIcon wants file names ("chart-line"). */
-export function lucideName(v: string): IconName {
-  if (!/[A-Z]/.test(v)) return v as IconName;
-  byFlat ??= new Map(iconNames.map((n) => [n.replace(/-/g, ""), n]));
-  return byFlat.get(v.toLowerCase()) ?? (v as IconName);
+/** A Lucide icon from the pack, stroked with currentColor; an empty box of the same size while the pack loads. */
+export function LucideGlyph({ name, size, strokeWidth = 2, className, style }: { name: string; size: number; strokeWidth?: number; className?: string; style?: React.CSSProperties }) {
+  useLucidePack();
+  const inner = lucideSvg(name);
+  return (
+    <svg
+      aria-hidden
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn("shrink-0", className)}
+      style={style}
+      // the pack is ours (built from lucide-static by tools/icons/pack.ts), never user input
+      dangerouslySetInnerHTML={inner ? { __html: inner } : undefined}
+    />
+  );
+}
+
+/** An SVGL logo's URL: string, null (SVGL has none) or undefined (loading; starts the load). */
+export function useSvglLogo(slug: string | undefined): string | null | undefined {
+  const src = useSyncExternalStore(subscribeSvgl, () => (slug ? svglReady(slug) : null));
+  useEffect(() => {
+    if (slug && src === undefined) void svglSrc(slug);
+  }, [slug, src]);
+  return src;
 }
 
 export function NodeIcon({ icon, name, size = 20, className }: { icon: Icon | undefined; name: string; size?: number; className?: string }) {
@@ -105,12 +131,28 @@ export function NodeIcon({ icon, name, size = 20, className }: { icon: Icon | un
   if (kind === "lucide")
     return (
       <span aria-hidden className={cn("grid shrink-0 place-items-center text-fg-muted transition-[color] duration-[calc(200ms*var(--k-dur,1))] ease-out", className)} style={icon!.color ? { ...box, color: icon!.color } : box}>
-        <DynamicIcon name={lucideName(icon!.value)} size={size * 0.85} strokeWidth={1.9} fallback={() => null} />
+        <LucideGlyph name={icon!.value} size={size * 0.85} strokeWidth={1.9} />
       </span>
     );
+  if (kind === "svgl") return <SvglIcon icon={icon!} name={name} size={size} className={className} />;
   if (kind === "upload")
     return <img alt="" src={icon!.value} width={size} height={size} className={cn("shrink-0 rounded-[22%] object-cover", className)} />;
-  const brand = kind === "svgl" ? brands[icon!.value.toLowerCase()] : undefined;
+  return <Tile icon={icon} name={name} size={size} className={className} />;
+}
+
+function SvglIcon({ icon, name, size, className }: { icon: Icon; name: string; size: number; className?: string }) {
+  const src = useSvglLogo(icon.value);
+  if (src === null) return <Tile icon={icon} name={name} size={size} className={className} />;
+  return (
+    <span aria-hidden className={cn("grid shrink-0 place-items-center", className)} style={{ width: size, height: size }}>
+      {src && <img src={src} alt="" width={Math.round(size * 0.9)} height={Math.round(size * 0.9)} draggable={false} decoding="async" className="k-emoji-in max-h-full max-w-full object-contain" />}
+    </span>
+  );
+}
+
+function Tile({ icon, name, size, className }: { icon: Icon | undefined; name: string; size: number; className?: string }) {
+  const box = { width: size, height: size };
+  const brand = icon?.kind === "svgl" ? brands[icon.value.toLowerCase()] : undefined;
   const color = icon?.color ?? brand?.color ?? iconColor(icon, name);
   const mark = brand?.mark ?? (name.trim()[0] ?? "?").toUpperCase();
   return (

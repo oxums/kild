@@ -57,6 +57,17 @@ type BuilderServiceClient interface {
 	Validate(context.Context, *connect.Request[v1.ValidateRequest]) (*connect.Response[v1.ValidateResponse], error)
 	Detect(context.Context, *connect.Request[v1.DetectRequest]) (*connect.Response[v1.DetectResponse], error)
 	// Step events and log lines, then exactly one result (or an error).
+	//
+	// Build is idempotent by build_id. Calling it with the id of a build that is
+	// still running attaches to it: the stream replays that build's events from
+	// the start and follows it. Calling it with the id of a build that finished
+	// (kept for a component-defined time, across restarts where the component
+	// can) returns its stored result, or its error, without building again. This
+	// is how a caller reattaches after it or the component restarted.
+	//
+	// A build ended by Cancel, or whose caller went away, ends its stream with
+	// CodeCanceled. A build that failed on a step ends with CodeAborted after the
+	// failing StepFinished (its error field set).
 	Build(context.Context, *connect.Request[v1.BuildRequest]) (*connect.ServerStreamForClient[v1.BuildResponse], error)
 	Cancel(context.Context, *connect.Request[v1.CancelRequest]) (*connect.Response[v1.CancelResponse], error)
 }
@@ -145,6 +156,17 @@ type BuilderServiceHandler interface {
 	Validate(context.Context, *connect.Request[v1.ValidateRequest]) (*connect.Response[v1.ValidateResponse], error)
 	Detect(context.Context, *connect.Request[v1.DetectRequest]) (*connect.Response[v1.DetectResponse], error)
 	// Step events and log lines, then exactly one result (or an error).
+	//
+	// Build is idempotent by build_id. Calling it with the id of a build that is
+	// still running attaches to it: the stream replays that build's events from
+	// the start and follows it. Calling it with the id of a build that finished
+	// (kept for a component-defined time, across restarts where the component
+	// can) returns its stored result, or its error, without building again. This
+	// is how a caller reattaches after it or the component restarted.
+	//
+	// A build ended by Cancel, or whose caller went away, ends its stream with
+	// CodeCanceled. A build that failed on a step ends with CodeAborted after the
+	// failing StepFinished (its error field set).
 	Build(context.Context, *connect.Request[v1.BuildRequest], *connect.ServerStream[v1.BuildResponse]) error
 	Cancel(context.Context, *connect.Request[v1.CancelRequest]) (*connect.Response[v1.CancelResponse], error)
 }

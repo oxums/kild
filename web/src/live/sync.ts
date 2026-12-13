@@ -19,10 +19,11 @@
 //   component.<id> / instance   component.state|created|updated (json { instance, transition }), component.deleted
 //   config.<scope>[.<id>]       config.changed (json ResolvedSetting)
 //   workspace.<id> / project.<id>  anything → projects list is refetched
-import type { QueryClient } from "@tanstack/react-query";
+import type { InfiniteData, QueryClient } from "@tanstack/react-query";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
 import type {
+  ActivityItem,
   Changeset,
   ComponentInstance,
   ComponentTransition,
@@ -240,6 +241,11 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
         applyComponent(qc, ev);
       } else if (ev.kind === "config.changed" && p.case === "json") {
         putResolved(parseJsonBytes<ResolvedSetting>(p.value));
+      } else if (ev.kind === "activity" && p.case === "json") {
+        const item = parseJsonBytes<ActivityItem>(p.value);
+        qc.setQueryData<InfiniteData<ActivityItem[]>>(qk.activity(t.split(".")[1]!), (cur) =>
+          cur && !cur.pages.some((pg) => pg.some((x) => x.seq === item.seq)) ? { ...cur, pages: [[item, ...(cur.pages[0] ?? [])], ...cur.pages.slice(1)] } : cur,
+        );
       } else if (t.startsWith("workspace.") || t.startsWith("project.")) {
         projects = true;
       }

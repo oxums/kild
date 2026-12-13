@@ -11,6 +11,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronLeft, ChevronRight, Search, Sparkles } from "lucide-react";
 import { useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useReduce, useSpring } from "@/lib/motion";
+import { useSvglList } from "@/panel/icons";
 import { getSetting, useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { Kbd } from "@/ui/kbd";
@@ -19,6 +20,8 @@ import "./add/actions";
 import { addTypes, engines, templates, typeOf, versionList, type AddType, type AddTypeId } from "./add/catalog";
 import { emptyDraft, fromDetected, plan as planOf, score, strong, type Draft } from "./add/plan";
 import { stagePlan } from "./add/stage";
+import { deployFolderTo } from "@/panel/upload";
+import { freeMountPath } from "./attach";
 import { StepForm } from "./add/StepForm";
 import { detect } from "./detect";
 import { canvasHandle, type AddMode } from "./handle";
@@ -38,8 +41,16 @@ const defaults = () => ({
   service: (id: string) => {
     const envId = canvasHandle.get()?.envId ?? "";
     const r = ops.resourceOf(envId, id);
-    return r && { name: r.name, cannot: ops.cannotAttach(envId, id) };
+    const mounts = r?.volumes.map((v) => v.mountPath) ?? [];
+    return r && { name: r.name, cannot: ops.cannotAttach(envId, id), mounts, freePath: freeMountPath(mounts, getSetting("ui.canvas.attach.mount_path")) };
   },
+  group: (id: string) => {
+    const g = ops.sizeGroups(canvasHandle.get()?.envId ?? "")?.find((x) => x.id === id);
+    return g && { name: g.name, maxBytes: g.maxBytes, usedBytes: g.usedBytes, volumes: g.volumes.length };
+  },
+  groupMax: getSetting("ui.add.size_group_max") * 2 ** 30,
+  groupNames: ops.sizeGroups(canvasHandle.get()?.envId ?? "")?.map((g) => g.name),
+  names: (ops.view(canvasHandle.get()?.envId ?? "")?.resources ?? []).flatMap((r) => [r.name, ...r.volumes.map((v) => v.name)]),
 });
 
 const enabled = (id: AddMode): id is AddTypeId => id !== "any" && !typeOf(id).disabled;
@@ -60,6 +71,7 @@ export function AddServiceDialog({
 }) {
   const width = useSetting("ui.add.width");
   const height = useSetting("ui.add.height");
+  useSvglList(); // loads the logo list, so guessIcon can match any SVGL logo by name (re-plans once it arrives)
   const [step, setStep] = useState<AddTypeId | null>(null);
   const [dir, setDir] = useState<1 | -1>(1);
   const [query, setQuery] = useState("");
@@ -340,6 +352,8 @@ function TypeStep({
       return; // ops showed why; stay open to retry
     }
     localStorage.setItem(LAST_KEY, type);
+    // The service is only staged: its folder waits and uploads right after the deploy that creates it.
+    if (type === "folder" && draft.folder && ids[0]) void deployFolderTo(envId, ids[0], draft.folder);
     onDone();
     if (ids.length) canvasHandle.get()?.select(ids);
     if (ids[0] && getSetting("ui.add.open_after")) canvasHandle.get()?.openResource(ids[0]);

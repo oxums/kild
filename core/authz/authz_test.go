@@ -120,3 +120,33 @@ func TestComponentTopicsAdminOnly(t *testing.T) {
 		t.Fatal("component events on the instance topic must reach admins only")
 	}
 }
+
+// P2 token types: project-wide, deploy and federated tokens.
+func TestTokensP2(t *testing.T) {
+	owner := domain.Roles{Instance: domain.InstanceOwner}
+	exp := time.Now().Add(time.Hour)
+	tok := func(tk domain.Token) *auth.Principal {
+		tk.ExpiresAt = exp
+		return &auth.Principal{User: &domain.User{ID: "usr_me", Role: domain.InstanceOwner}, Token: &tk}
+	}
+	projWide := tok(domain.Token{Type: domain.TokenProject, ProjectID: "prj_1"})
+	if !Decide(owner, projWide, Edit, env) || !Decide(owner, projWide, Deploy, prot) || !Decide(owner, projWide, Read, prj) {
+		t.Fatal("project-wide token reaches every environment of its project and reads the project")
+	}
+	other := Resource{Kind: KindEnvironment, ID: "env_9", WorkspaceID: "ws_1", ProjectID: "prj_9"}
+	if Decide(owner, projWide, Read, other) || Decide(owner, projWide, Edit, prj) || Decide(owner, projWide, Manage, env) {
+		t.Fatal("project-wide token: other projects, project edits and manage refused")
+	}
+	deploy := tok(domain.Token{Type: domain.TokenDeploy, EnvironmentID: "env_1"})
+	if !Decide(owner, deploy, Read, env) || !Decide(owner, deploy, Deploy, env) || Decide(owner, deploy, Edit, env) || Decide(owner, deploy, Deploy, prot) {
+		t.Fatal("deploy token: read and deploy its environment only")
+	}
+	fed := tok(domain.Token{Type: domain.TokenFederated, EnvironmentID: "env_1", Scopes: []string{"read", "deploy"}})
+	if !Decide(owner, fed, Deploy, env) || Decide(owner, fed, Edit, env) || Decide(owner, fed, Read, prj) {
+		t.Fatal("federated token: bound and scoped")
+	}
+	unbound := tok(domain.Token{Type: domain.TokenFederated})
+	if Decide(owner, unbound, Read, env) {
+		t.Fatal("a federated token bound to nothing reaches nothing")
+	}
+}

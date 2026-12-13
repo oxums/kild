@@ -31,7 +31,7 @@ export function ComponentsScreen() {
   for (const c of list) groups.set(c.kind, [...(groups.get(c.kind) ?? []), c]);
 
   return (
-    <div className="mx-auto flex h-full max-w-4xl flex-col gap-6 overflow-y-auto px-2 pt-6 pb-16 [scrollbar-width:thin]">
+    <div className="mx-auto flex h-full max-w-4xl flex-col gap-6 overflow-y-auto px-2 pt-6 pb-16">
       <header className="flex items-end justify-between gap-4">
         <div>
           <h1 className="font-display text-2xl font-semibold">Components</h1>

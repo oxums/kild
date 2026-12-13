@@ -5,6 +5,9 @@
 // derived (D42), so there is no Connect or Disconnect anywhere.
 import { Boxes, Copy, HardDrive, LogOut, Plus, Scaling, Smile, Trash2 } from "lucide-react";
 import { actionItem } from "@/actions/registry";
+import { backupMenu } from "@/backups/menus";
+import { cacheMenu } from "@/cache/menus";
+import { bucketMenu } from "@/buckets/menus";
 import type { Icon, WireRef } from "@/api/types";
 import { bytes } from "@/lib/format";
 import { signal } from "@/panel/panel-store";
@@ -15,6 +18,11 @@ import { canvasHandle } from "./handle";
 import { brands } from "./NodeIcon";
 import * as ops from "./ops";
 import { groupLabel } from "./VolumeSize";
+import { mountFileMenu } from "@/panel/files/menus";
+import { dataMenu } from "@/data/menus";
+import { runtimeMenu } from "@/panel/runtime/menus";
+import { nodeConnectMenu } from "@/templates/actions";
+import { obsMenu } from "@/monitors/menus";
 
 const sep: MenuEntry = { kind: "separator" };
 
@@ -24,7 +32,9 @@ export function paneMenu(): MenuEntry[] {
     actionItem("canvas.addDatabase"),
     actionItem("canvas.addFolder"),
     actionItem("canvas.addVolume"),
+    actionItem("canvas.addBucket"),
     actionItem("canvas.fromTemplate"),
+    actionItem("variables.importShared"),
     sep,
     actionItem("canvas.paste"),
     actionItem("canvas.selectAll"),
@@ -37,6 +47,11 @@ export function paneMenu(): MenuEntry[] {
     sep,
     actionItem("canvas.addNote"),
     actionItem("canvas.export"),
+    sep,
+    actionItem("nav.webhooks", undefined, "Project webhooks"),
+    actionItem("nav.traces", undefined, "Project traces"),
+    actionItem("nav.dashboards", undefined, "Project dashboards"),
+    actionItem("nav.monitors", undefined, "Project monitors"),
   ];
 }
 
@@ -94,9 +109,10 @@ function attachMenu(envId: string, id: string): MenuEntry {
 }
 
 export function nodeMenu(envId: string, id: string): MenuEntry[] {
+  if (ops.resourceOf(envId, id)?.kind === "bucket") return bucketMenu(envId, id);
   const t = { targets: [id] };
   return [
-    actionItem("service.open", t),
+    ...dataMenu(envId, id),
     actionItem("service.rename", t),
     iconMenu(envId, id),
     colourMenu(envId, id),
@@ -110,19 +126,18 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     sep,
     actionItem("service.redeploy", t),
     actionItem("service.restart", t),
-    actionItem("service.rollback", t),
     actionItem("service.upload", t),
+    ...runtimeMenu(envId, id),
     sep,
-    actionItem("service.deployments", t),
-    actionItem("service.variables", t),
-    actionItem("service.metrics", t),
-    actionItem("service.shell", t),
-    actionItem("service.settings", t),
+    ...[nodeConnectMenu(envId, id)].filter((m): m is MenuEntry => !!m),
+    ...obsMenu(id),
     sep,
     actionItem("service.duplicate", t),
     actionItem("service.copyToEnv", t),
     attachMenu(envId, id),
-    actionItem("service.mountFile", t),
+    mountFileMenu(envId, id),
+    ...backupMenu(envId, id),
+    ...cacheMenu(envId, id),
     sep,
     actionItem("service.delete", t),
   ];
@@ -132,8 +147,10 @@ export function multiMenu(ids: string[]): MenuEntry[] {
   const t = { targets: ids };
   return [
     { kind: "label", label: `${ids.length} services` },
-    actionItem("service.redeploy", t),
-    actionItem("service.restart", t),
+    // Bulk actions (src/bulk): one request, per-service results.
+    actionItem("bulk.redeploy", t),
+    actionItem("bulk.restart", t),
+    actionItem("bulk.stop", t),
     sep,
     actionItem("service.group", t),
     actionItem("service.copy", t),
@@ -141,7 +158,7 @@ export function multiMenu(ids: string[]): MenuEntry[] {
     actionItem("service.copyToEnv", t),
     actionItem("canvas.fitSelection", t),
     sep,
-    actionItem("service.delete", t),
+    actionItem("bulk.delete", t),
   ];
 }
 
@@ -161,6 +178,7 @@ export function volumeMenu(id: string): MenuEntry[] {
     actionItem("volume.open", t),
     actionItem("volume.browse", t),
     actionItem("volume.snapshot", t),
+    ...backupMenu(canvasHandle.get()?.envId ?? "", id),
     sep,
     actionItem("volume.resize", t),
     sizeGroupMenu(id),

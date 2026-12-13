@@ -1,0 +1,194 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+// Tasks are one-off runs of a deployment's image to completion: cron
+// firings and the pre-deploy command. They join the private network without
+// a service alias, carry kild.cron=1 so replica logic (readiness, restart
+// policy) never counts them, and kild.task names which kind they are.
+
+var (
+	setFakeTask = config.NewDuration("deploy.fake.task_runtime", time.Second,
+		config.Desc("Simulated run length", "Fake container backend only: how long a cron run or pre-deploy command takes. A command ending in `exit N` exits with N."),
+		config.UnitOf("ms"), config.Range(1, 3_600_000), config.IsAdvanced())
+	exitRe = regexp.MustCompile(`\bexit\s+(\d+)\s*;?\s*$`)
+)
+
+// LabelTask names a one-off run's kind: "cron" or "predeploy".
+const LabelTask = "kild.task"
+
+type task struct {
+	ID       string        // workload id, stable per run so a resumed job adopts it
+	Kind     string        // "cron" | "predeploy"
+	Command  string        // replaces the image's command when set (through /bin/sh -c)
+	Limit    time.Duration // stopped after this long
+	NoMounts bool          // volumes are not mounted (pre-deploy, as on Railway)
+	Started  func(handle string)
+}
+
+type taskResult struct {
+	ExitCode int32
+	Failed   bool   // could not start
+	Message  string // the backend's reason when Failed
+	TimedOut bool
+	Took     time.Duration
+	Tail     []string // last lines of output, for error messages
+}
+
+// ok reports a clean exit.
+func (r taskResult) ok() bool { return !r.Failed && !r.TimedOut && r.ExitCode == 0 }
+
+// errTaskSetup marks failures before the run started (retried by the caller's job).
+var errTaskSetup = errors.New("task setup")
+
+func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapshot, t task) (taskResult, error) {
+	c, err := e.comps.Container(snap.Bindings[KindContainer])
+	if err != nil {
+		return taskResult{}, err
+	}
+	find := func() (*containerv1.Workload, error) {
+		lr, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID, LabelCron: "1"}}))
+		if err != nil {
+			return nil, err
+		}
+		for _, w := range lr.Msg.Workloads {
+			if w.WorkloadId == t.ID {
+				return w, nil
+			}
+		}
+		return nil, nil
+	}
+	started := time.Now()
+	w, err := find()
+	if err != nil && !unavailable(err) {
+		return taskResult{}, err
+	}
+	if w == nil { // not adopted from a run a crash interrupted: start it
+		env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
+		if err != nil {
+			return taskResult{}, fmt.Errorf("%w: %v", errTaskSetup, err)
+		}
+		net, attID, err := e.attach(ctx, d, snap, t.ID, -1)
+		if err != nil {
+			return taskResult{}, err
+		}
+		if attID != "" {
+			defer e.detachOne(context.WithoutCancel(ctx), snap, attID)
+		}
+		spec := e.workloadSpec(d, snap, firstOf(d.ImageDigest, snap.Image), env, 0, net)
+		spec.WorkloadId = t.ID
+		spec.Labels[LabelCron], spec.Labels[LabelTask] = "1", t.Kind
+		spec.Health, spec.Ports = nil, nil
+		if t.Command != "" {
+			spec.Process = &containerv1.Process{Command: []string{"/bin/sh", "-c", t.Command}}
+		}
+		// The fake backend runs nothing: make its one-off runs end like a
+		// short command would ("exit N" at the end sets the code). Real
+		// backends ignore fake/* hints.
+		if spec.RuntimeHints["fake/exitAfter"] == "" {
+			spec.RuntimeHints["fake/exitAfter"] = setFakeTask.Get(e.cfg, config.Instance).String()
+			if m := exitRe.FindStringSubmatch(t.Command); m != nil {
+				spec.RuntimeHints["fake/exitCode"] = m[1]
+			}
+		}
+		if spec.Files, err = e.specFiles(ctx, d, snap); err != nil {
+			return taskResult{}, fmt.Errorf("%w: %v", errTaskSetup, err)
+		}
+		if t.NoMounts {
+			spec.Mounts = nil
+		} else if err := e.leaseMounts(ctx, d, snap, spec); err != nil {
+			return taskResult{}, fmt.Errorf("%w: %v", errTaskSetup, err)
+		}
+		res, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
+		if err != nil {
+			return taskResult{}, err
+		}
+		w = res.Msg.Workload
+	}
+	if t.Started != nil {
+		t.Started(w.GetHandle())
+	}
+	handle, limit, timedOut := w.GetHandle(), t.Limit, false
+	for !stopped(w) {
+		if limit > 0 && time.Since(started) > limit && !timedOut {
+			timedOut = true
+			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("%s still running after %s: stopping it", taskName(t.Kind), limit))
+			_, _ = c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: handle, GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())}))
+		}
+		if !sleep(ctx, e.poll(snap)) {
+			return taskResult{}, ctx.Err()
+		}
+		got, err := find()
+		if err != nil && !unavailable(err) {
+			return taskResult{}, err
+		}
+		if err == nil {
+			if got == nil {
+				return taskResult{Failed: true, Message: "the backend lost the run", Took: time.Since(started)}, nil
+			}
+			w = got
+		}
+	}
+	out := taskResult{ExitCode: w.ExitCode, Failed: w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED, Message: w.Message,
+		TimedOut: timedOut, Took: time.Since(started)}
+	out.Tail = e.tail(context.WithoutCancel(ctx), c, handle)
+	_, _ = c.Delete(context.WithoutCancel(ctx), connect.NewRequest(&containerv1.DeleteRequest{Handle: handle}))
+	return out, nil
+}
+
+// tail reads the last lines a finished workload wrote (best effort).
+func (e *Engine) tail(ctx context.Context, c interface {
+	Logs(context.Context, *connect.Request[containerv1.LogsRequest]) (*connect.ServerStreamForClient[containerv1.LogsResponse], error)
+}, handle string) []string {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	st, err := c.Logs(ctx, connect.NewRequest(&containerv1.LogsRequest{Handle: handle, TailLines: 8}))
+	if err != nil {
+		return nil
+	}
+	defer func() { _ = st.Close() }()
+	var out []string
+	for st.Receive() {
+		for _, l := range st.Msg().Entries {
+			if t := strings.TrimRight(l.Text, "\r\n"); t != "" {
+				out = append(out, t)
+			}
+		}
+	}
+	if len(out) > 8 {
+		out = out[len(out)-8:]
+	}
+	return out
+}
+
+func taskName(kind string) string {
+	if kind == "predeploy" {
+		return "The pre-deploy command"
+	}
+	return "The scheduled run"
+}
+
+// describe is a finished task as one sentence.
+func (r taskResult) describe(kind string) string {
+	name := taskName(kind)
+	switch {
+	case r.Failed:
+		return name + " could not start: " + firstOf(r.Message, "the backend reported a failure")
+	case r.TimedOut:
+		return fmt.Sprintf("%s timed out after %s and was stopped", name, r.Took.Round(time.Second))
+	}
+	return fmt.Sprintf("%s finished with exit code %d in %s", name, r.ExitCode, r.Took.Round(time.Second))
+}

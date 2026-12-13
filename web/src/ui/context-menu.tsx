@@ -93,6 +93,9 @@ type OpenEvent = {
 export function openContextMenu(e: OpenEvent, entries: MenuEntry[]) {
   if (wantsNative(e)) return closeContextMenu();
   e.preventDefault?.();
+  // React bubbles events through portals: a right-click inside a select's or dialog's popup
+  // would open the menu of whatever surface rendered it. Only the surface's own DOM counts.
+  if (e.currentTarget instanceof Element && e.target instanceof Node && !e.currentTarget.contains(e.target)) return;
   const native = e.nativeEvent ?? (typeof Event !== "undefined" && e instanceof Event ? e : undefined);
   if (native) {
     if (claimed.has(native)) return;

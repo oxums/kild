@@ -1,0 +1,26 @@
+[variables]
+main_domain = "${domain}"
+db_password = "${password:24}"
+app_secret = "${base64:48}"
+jwt_secret = "${password:40}"
+anon_payload = """{"role": "anon", "iss": "test"}"""
+anon_key = "${jwt:jwt_secret:anon_payload}"
+admin = "${username}"
+
+[config]
+[[config.domains]]
+serviceName = "web"
+port = 8_080
+host = "${main_domain}"
+path = "/"
+
+[config.env]
+MAIN_DOMAIN = "${main_domain}"
+DB_PASSWORD = "${db_password}"
+APP_SECRET = "${app_secret}"
+ANON_KEY = "${anon_key}"
+ADMIN_USER = "${admin}"
+
+[[config.mounts]]
+filePath = "/web/config.json"
+content = """{"secret": "${app_secret}", "domain": "${main_domain}"}"""

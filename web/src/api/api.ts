@@ -11,12 +11,14 @@ import type {
   Deployment,
   Environment,
   EnvironmentView,
+  FileMountInput,
   ID,
   Icon,
   Project,
   RecoveryKey,
   Resource,
   Session,
+  SharedFileInput,
   User,
   Variable,
   VariableCatalog,
@@ -41,6 +43,8 @@ export interface ResourcePatch {
   hostname?: string;
   icon?: Icon;
   config?: Record<string, unknown>;
+  /** Replaces the source: a repository (with its branch) or an image. */
+  source?: { repo?: string; branch?: string; image?: string };
   /** Variable edits: value null removes the variable. */
   variables?: Record<string, string | null>;
   /** Replaces the attached volumes, in mount order ([] detaches all). */
@@ -50,7 +54,8 @@ export interface ResourcePatch {
   /** Write-only variable edits: encrypted at rest, never returned (null removes one). */
   sealedVariables?: Record<string, string | null>;
   /** Replaces the environment's shared variables attached to this resource, by key. */
-  sharedVariables?: string[];
+  sharedVariables?: string[];  /** Replaces the mounted files, in tab order ([] unmounts all). At most limits.service.files; paths unique per service. */
+  files?: FileMountInput[];
 }
 
 export interface LogQuery {
@@ -178,6 +183,8 @@ export interface KildApi {
    * A volume joins or leaves with `ResourcePatch.volumeGroup`.
    */
   stageGroup(environmentId: ID, change: { id?: ID; name?: string; maxBytes?: number; delete?: boolean; confirm?: boolean }): Promise<Changeset>;
+  /** Shared files (D24), staged: null removes one and unmounts it from every service in the same draft. */
+  stageSharedFiles(environmentId: ID, files: Record<string, SharedFileInput | null>): Promise<Changeset>;
   discardChange(environmentId: ID, changeId: ID): Promise<Changeset | null>;
   discardAll(environmentId: ID): Promise<void>;
   /**
@@ -199,7 +206,7 @@ export interface KildApi {
   /** A project's activity, newest first; `before` (an item's seq) pages back. */
   activity(projectId: ID, before?: number, limit?: number): Promise<ActivityItem[]>;
   /** Clones the repository and asks the builders which fits; nothing is built or staged. */
-  detectBuildPlan(input: { projectId: ID; repo: string; branch?: string }): Promise<BuildPlanResult>;
+  detectBuildPlan(input: { projectId: ID; repo: string; branch?: string; /** Monorepos: the folder to detect in. */ rootDirectory?: string }): Promise<BuildPlanResult>;
   redeploy(resourceId: ID): Promise<Deployment>;
   /** Deploys a source archive (.tar.gz, as `kild up`); the resource must be applied, and a g/upload component must run. */
   uploadSource(resourceId: ID, archive: Blob, message?: string): Promise<Deployment>;
@@ -210,6 +217,11 @@ export interface KildApi {
   metrics(resourceId: ID, range: string): Promise<{ t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[] }>;
   /** Kept log lines, oldest first, filtered on the server (older lines for scrolling back: beforeSeq). */
   logs(resourceId: ID, query: LogQuery): Promise<LogEntry[]>;
+  /**
+   * A mounted file's bytes (GET /v1/resources/{id}/files/{file}/content): as stored, or `rendered` with ${{ }} filled
+   * as a deployment would get them now (secrets masked). Your draft unless `head`. Sealed content needs edit permission.
+   */
+  fileContent(resourceId: ID, fileId: ID, o?: { rendered?: boolean; head?: boolean }): Promise<Blob>;
   /** Paste services logs can be uploaded to, in menu order. */
   shareProviders(): Promise<ShareProvider[]>;
   /** Uploads log text to a paste service through the server (dryRun: only counts what would be sent). */

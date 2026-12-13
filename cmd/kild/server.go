@@ -138,7 +138,7 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 	if generated {
 		log.Warn("a new master key was generated: back it up; losing it loses every stored secret", "file", filepath.Join(sc.DataDir, secrets.KeyFile))
 	}
-	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(sc.DataDir, "kild.db"), Config: boot, Secrets: keys})
+	st, err := openConfiguredStore(ctx, sc.DataDir, boot, keys) // store.engine: SQLite in the data dir, or Postgres/MariaDB
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
@@ -201,6 +201,7 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 		}
 		if a.reg != nil {
 			a.reg.SetProtect(deploy.ProtectedImages(st)) // retention never prunes an image a deployment still runs
+			a.srv.SetRegistry(a.reg)                     // pull-through cache and image updates (core/api/ops_cache.go)
 		}
 	}
 	describe := func(ctx context.Context, comp string) ([]string, error) {
@@ -216,6 +217,7 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 		log.Info("encrypted plaintext component secrets", "instances", n)
 	}
 	a.srv.Start(ctx)
+	a.srv.StartSSH(ctx) // SSH gateway (core/sshgw); a busy port is logged, never fatal
 
 	listen := sc.Listen
 	if listen == "" {
@@ -239,6 +241,9 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 			log.Error("http server", "err", err)
 		}
 	}()
+	if err := a.srv.ServeS3(ctx, a.base); err != nil { // the S3 gateway is not essential to boot: logged with its fix
+		log.Error("S3 gateway disabled: buckets can't be reached over S3 until this is fixed", "err", err)
+	}
 	if sc.OnReady != nil {
 		if err := sc.OnReady(ctx, a); err != nil {
 			return nil, err

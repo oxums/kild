@@ -141,3 +141,12 @@ func TestDaemonErrorsExplainExitCode(t *testing.T) {
 		t.Error("an external daemon has no log to read")
 	}
 }
+
+func TestCauseOf(t *testing.T) {
+	if c := causeOf("  feature `edition2024` is required"); !strings.Contains(c, "RAILPACK_RUST_VERSION") {
+		t.Errorf("edition2024: %q", c)
+	}
+	if c := causeOf("Compiling serde v1.0.200"); c != "" {
+		t.Errorf("plain line got a cause: %q", c)
+	}
+}

@@ -10,7 +10,7 @@ export interface AppContext {
   selection: string[];
   /** Panel tab when a resource is open. */
   tab?: string;
-  view: "canvas" | "metrics" | "settings" | "components" | "other";
+  view: "canvas" | "metrics" | "settings" | "notifications" | "components" | "other";
 }
 
 let ctx: AppContext = { selection: [], view: "other" };

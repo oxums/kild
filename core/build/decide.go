@@ -1,6 +1,7 @@
 package build
 
 import (
+	"slices"
 	"strings"
 
 	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
@@ -17,7 +18,21 @@ type Target struct {
 	WaitForCI     bool     // default false
 	WatchPaths    []string // empty: every push deploys
 	RootDirectory string
+	// Wait for CI narrowing (D17): "" or CIAll waits for every check and
+	// status, CIActions for GitHub Actions only, CINamed for CICheckNames.
+	CIChecks     string
+	CICheckNames []string
+	// RootFilter: deploy only when a changed file is under RootDirectory
+	// (set by the trigger from build.trigger.root_directory_filter when there are no watch paths).
+	RootFilter bool
 }
+
+// Wait for CI narrowing values (the ciChecks config field).
+const (
+	CIAll     = "all"
+	CIActions = "actions"
+	CINamed   = "named"
+)
 
 // Decision is what a push does to one target.
 type Decision struct {
@@ -89,6 +104,11 @@ func Decide(ev *sourcev1.SourceEvent, t Target, defaultBranch string, ch Changes
 	if pats := Compile(t.WatchPaths); !pats.Empty() && !ch.All && !ev.Forced && !ev.Created {
 		if !pats.Any(ch.Paths) {
 			return Decision{Reason: "no changed file matches the watch paths"}
+		}
+	}
+	if root := strings.Trim(strings.ReplaceAll(t.RootDirectory, `\`, "/"), "/"); t.RootFilter && root != "" && root != "." && !ch.All && !ev.Forced && !ev.Created {
+		if !slices.ContainsFunc(ch.Paths, func(f string) bool { return strings.HasPrefix(strings.TrimPrefix(f, "/"), root+"/") }) {
+			return Decision{Reason: "no changed file is under the root directory /" + root + " (add watch paths, or turn off build.trigger.root_directory_filter)"}
 		}
 	}
 	return Decision{Deploy: true, Wait: t.WaitForCI, Reason: "push " + short(ev.Commit) + " to " + want}

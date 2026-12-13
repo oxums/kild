@@ -1,0 +1,28 @@
+/* The terminal in the app's palette (styles/app.css tokens), so it reads as part of Kild. */
+.k-term .wterm {
+  --term-fg: var(--color-fg);
+  --term-bg: var(--color-bg);
+  --term-cursor: var(--color-accent);
+  --term-color-0: #1f1f21;
+  --term-color-1: var(--color-crashed);
+  --term-color-2: var(--color-live);
+  --term-color-3: var(--color-restarting);
+  --term-color-4: var(--color-accent);
+  --term-color-5: var(--color-ram);
+  --term-color-6: #5fd4d0;
+  --term-color-7: #d4d4d8;
+  --term-color-8: var(--color-fg-subtle);
+  --term-color-9: #ff8a8a;
+  --term-color-10: #86e3a0;
+  --term-color-11: #f8d47e;
+  --term-color-12: #7cb0f8;
+  --term-color-13: #bf9bf9;
+  --term-color-14: #8ae6e2;
+  --term-color-15: #ffffff;
+  --term-font-family: var(--font-mono);
+  height: 100%;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 0;
+  box-shadow: none;
+}

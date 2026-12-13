@@ -137,6 +137,10 @@ type Service struct {
 
 	mu       sync.Mutex
 	failures map[string]*failure
+
+	// PasswordPolicy, when set, runs after a correct password and before the
+	// session opens; an error refuses the sign-in (core/sso: SSO-only mode).
+	PasswordPolicy func(ctx context.Context, u *domain.User) error
 }
 
 type failure struct {
@@ -367,6 +371,11 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Meta) 
 		return nil, "", ErrDisabled
 	}
 	s.clearFailures(key)
+	if s.PasswordPolicy != nil {
+		if err := s.PasswordPolicy(ctx, u); err != nil {
+			return nil, "", err
+		}
+	}
 	if stale {
 		if h, err := s.HashPassword(password); err == nil {
 			u.PasswordHash = h
@@ -490,13 +499,22 @@ type TokenInput struct {
 	EnvironmentID string // required for project tokens
 	Scopes        []string
 	ExpiresAt     time.Time // required; at most auth.token.max_lifetime ahead
+	// P2 (core/tokens): deploy and federated tokens and their bindings.
+	ProjectID string // project-wide binding (or the environment's project, for display)
+	TrustID   string // federated: the trust rule that issued it
+	Subject   string // federated: the OIDC subject it was exchanged for
 }
+
+// TokenMaxLifetime is auth.token.max_lifetime (core/tokens caps rotations by it).
+func (s *Service) TokenMaxLifetime() time.Duration { return setTokenMax.Get(s.cfg, config.Instance) }
 
 // CreateToken makes a token for userID and returns it with the secret, which
 // is shown once and never stored. The caller checks permissions first.
 func (s *Service) CreateToken(ctx context.Context, userID string, in TokenInput) (*domain.Token, string, error) {
-	if in.Type != domain.TokenPersonal && in.Type != domain.TokenProject {
-		return nil, "", fmt.Errorf("%w: token type must be %q or %q", store.ErrInvalid, domain.TokenPersonal, domain.TokenProject)
+	switch in.Type {
+	case domain.TokenPersonal, domain.TokenProject, domain.TokenDeploy, domain.TokenFederated:
+	default:
+		return nil, "", fmt.Errorf("%w: token type must be %q, %q, %q or %q", store.ErrInvalid, domain.TokenPersonal, domain.TokenProject, domain.TokenDeploy, domain.TokenFederated)
 	}
 	if strings.TrimSpace(in.Name) == "" {
 		return nil, "", fmt.Errorf("%w: a token needs a name", store.ErrInvalid)
@@ -513,7 +531,8 @@ func (s *Service) CreateToken(ctx context.Context, userID string, in TokenInput)
 	}
 	secret, hash := domain.NewSecret(in.Type)
 	t := &domain.Token{Type: in.Type, Name: strings.TrimSpace(in.Name), UserID: userID, EnvironmentID: in.EnvironmentID,
-		Scopes: in.Scopes, Hash: hash, Hint: domain.SecretHint(secret), ExpiresAt: in.ExpiresAt}
+		Scopes: in.Scopes, Hash: hash, Hint: domain.SecretHint(secret), ExpiresAt: in.ExpiresAt,
+		ProjectID: in.ProjectID, TrustID: in.TrustID, Subject: in.Subject}
 	if err := s.st.CreateToken(ctx, t); err != nil {
 		return nil, "", err
 	}
@@ -567,7 +586,7 @@ func (s *Service) AuthenticateSecret(ctx context.Context, secret, ip string) (*P
 			_ = s.st.TouchSession(ctx, sess.ID, sess.LastSeenAt, sess.ExpiresAt)
 		}
 		return &Principal{User: u, Session: sess}, nil
-	case domain.TokenPersonal, domain.TokenProject:
+	case domain.TokenPersonal, domain.TokenProject, domain.TokenDeploy, domain.TokenFederated:
 		t, err := s.st.GetTokenByHash(ctx, hash)
 		if err != nil {
 			return nil, notFoundAsUnauth(err)

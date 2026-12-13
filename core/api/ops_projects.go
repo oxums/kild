@@ -18,7 +18,7 @@ func (s *Server) registerProjects() {
 
 	huma.Register(s.api, huma.Operation{OperationID: "list-workspaces", Method: http.MethodGet, Path: "/v1/workspaces", Tags: []string{"Workspaces"},
 		Summary: "Workspaces you belong to"},
-		func(ctx context.Context, in *pageQuery) (*struct {
+		func(ctx context.Context, in *PageQuery) (*struct {
 			Body store.List[*domain.Workspace]
 		}, error) {
 			p, err := me(ctx)
@@ -76,7 +76,7 @@ func (s *Server) registerProjects() {
 	// ---- projects ----
 
 	type projectsIn struct {
-		pageQuery
+		PageQuery
 		WorkspaceID string `query:"workspaceId" doc:"Only this workspace."`
 		Include     string `query:"include" doc:"environments (always included; accepted for compatibility)."`
 	}

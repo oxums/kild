@@ -32,6 +32,8 @@ import { RefField } from "./vars/RefField";
 import { RefProblems, RefText } from "./vars/RefText";
 import { analyze, indexCatalog, referencedIds, withOwnVars, type Analyzed, type CatalogIndex } from "./vars/refs";
 import { syncReferenceWires } from "./vars/wires";
+import { ImportEnvButton } from "@/templates/parts";
+import { openVariablesMenu } from "@/templates/actions";
 
 interface Row {
   name: string;
@@ -54,6 +56,7 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
   const catalogQuery = useVarCatalog(envId);
   const [mode, setMode] = useState<"table" | "raw">("table");
   const [adding, setAdding] = useState(false);
+  const [prefill, setPrefill] = useState<{ name: string; value: string }>();
   const [q, setQ] = useState(() => variableFilter(resource.id));
   // A wire's "Show references" asks for a filter; take it once.
   useOnSignal("variable.filter", () => {
@@ -64,6 +67,7 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
   useEffect(() => clearVariableFilter(resource.id), [resource.id]);
   useOnSignal("variable.add", () => {
     setMode("table");
+    setPrefill(undefined);
     setAdding(true);
   });
 
@@ -125,7 +129,8 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
   const suggested = catalog && idx && mode === "table" ? connections(catalog, idx, resource.id, Object.values(ownVars), taken) : [];
 
   return (
-    <div className="flex flex-col gap-3">
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- a context menu; every entry is also a button
+    <div className="flex flex-col gap-3" onContextMenu={(e) => openVariablesMenu(e, resource.id, () => (setMode("table"), setPrefill(undefined), setAdding(true)))}>
       <div className="flex h-8 items-center gap-2">
         <Segmented
           size="sm"
@@ -139,14 +144,15 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
         />
         <span className="flex-1" />
         {mode === "table" && (rows.length >= SEARCH_FROM || q) && <SearchInput value={q} onChange={setQ} placeholder="Filter" className="w-36" />}
+        {mode === "table" && <ImportEnvButton envId={envId} resourceId={resource.id} />}
         {mode === "table" && (
-          <Button size="sm" variant="secondary" icon={Plus} onClick={() => setAdding(true)} disabled={adding}>
+          <Button size="sm" variant="secondary" icon={Plus} onClick={() => (setPrefill(undefined), setAdding(true))} disabled={adding}>
             New variable
           </Button>
         )}
       </div>
 
-      <AnimatePresence initial={false}>{suggested.length > 0 && <Suggestions key="suggest" items={suggested} onConnect={(c) => put({ [c.name]: c.value })} />}</AnimatePresence>
+      <AnimatePresence initial={false}>{suggested.length > 0 && <Suggestions key="suggest" items={suggested} onConnect={(c) => (setMode("table"), setPrefill({ name: c.name, value: c.value }), setAdding(true))} />}</AnimatePresence>
 
       {mode === "raw" ? (
         <RawEditor rows={rows} refs={refs} onStage={put} onDone={() => setMode("table")} />
@@ -154,7 +160,16 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
         <>
           <ul className="flex flex-col">
             <AnimatePresence initial={false}>
-              {adding && <AddRow key="__add" taken={taken} refs={refs} onCancel={() => setAdding(false)} onAdd={(vars) => (setAdding(false), put(vars))} />}
+              {adding && (
+                <AddRow
+                  key={`__add${prefill?.name ?? ""}`}
+                  initial={prefill}
+                  taken={taken}
+                  refs={refs}
+                  onCancel={() => (setAdding(false), setPrefill(undefined))}
+                  onAdd={(vars) => (setAdding(false), setPrefill(undefined), put(vars))}
+                />
+              )}
               {visible.map((r) => (
                 <VarRow key={r.name} row={r} envId={envId} resourceId={resource.id} refs={refs} onStage={put} />
               ))}
@@ -170,7 +185,7 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
                 </>
               }
               action={
-                <Button size="sm" variant="primary" icon={Plus} onClick={() => setAdding(true)}>
+                <Button size="sm" variant="primary" icon={Plus} onClick={() => (setPrefill(undefined), setAdding(true))}>
                   New variable
                 </Button>
               }
@@ -186,7 +201,7 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
   );
 }
 
-/** "Connect to Redis": one click stages the reference that wires this service to a database. */
+/** "Connect to Redis": one click opens the new-variable row filled with the reference, to check or edit before adding. */
 function Suggestions({ items, onConnect }: { items: Connection[]; onConnect(c: Connection): void }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
@@ -217,7 +232,7 @@ function Suggestions({ items, onConnect }: { items: Connection[]; onConnect(c: C
                 <button
                   type="button"
                   onClick={() => onConnect(c)}
-                  title={`Adds ${c.name} = ${c.value}`}
+                  title={`Preview ${c.name} = ${c.value} before adding`}
                   className="group flex h-8 w-full items-center gap-2 rounded-sm px-1.5 text-left text-[13px] transition-[background-color,scale] duration-150 ease-out hover:bg-white/[0.05] active:scale-[0.98]"
                 >
                   <ResourceIcon icon={c.resource.icon} size={16} name={c.resource.name} />
@@ -261,6 +276,7 @@ function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: st
     actionItem("variable.reference", { subject }),
     actionItem("variable.seal", { subject }),
     { kind: "separator" },
+    actionItem("variables.importEnv", { targets: [resourceId] }),
     actionItem("variable.delete", { subject }),
   ]);
   const deleting = row.change?.op === "delete";
@@ -382,9 +398,9 @@ function ValueEditor({ initial, sealed, name, refs, onSave, onCancel }: { initia
 }
 
 /** New variable. Pasting "NAME=value" or a whole .env into the name field fills or adds them all. */
-function AddRow({ taken, refs, onAdd, onCancel }: { taken: Set<string>; refs: Refs; onAdd(v: Record<string, string>): void; onCancel(): void }) {
-  const [name, setName] = useState("");
-  const [value, setValue] = useState("");
+function AddRow({ initial, taken, refs, onAdd, onCancel }: { initial?: { name: string; value: string }; taken: Set<string>; refs: Refs; onAdd(v: Record<string, string>): void; onCancel(): void }) {
+  const [name, setName] = useState(initial?.name ?? "");
+  const [value, setValue] = useState(initial?.value ?? "");
   const [tried, setTried] = useState(false);
   const valueRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [atCaret, setAtCaret] = useState<Analyzed | null>(null);

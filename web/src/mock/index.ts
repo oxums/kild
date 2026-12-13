@@ -63,3 +63,6 @@ export function stopMock(): void {
   running?.server.dispose();
   running = null;
 }
+
+/** The running MockServer, for feature mocks that publish their own events (src/mock/backups.ts). */
+export const mockServer = () => running?.server ?? null;

@@ -26,8 +26,19 @@ func buildcacheScope(t *T) *buildcachev1.Scope {
 func buildcacheResolve(t *T, s *buildcachev1.Scope) *buildcachev1.CacheDescriptors {
 	res, err := buildcacheClient(t).Resolve(t.Context(), connect.NewRequest(&buildcachev1.ResolveRequest{Scope: s}))
 	t.Must(err, "Resolve")
+	// Credentials go in secret_attrs (env-only): attrs end up on buildctl's command line, where ps shows them.
+	for _, r := range append(res.Msg.Descriptors.GetImports(), res.Msg.Descriptors.GetExports()...) {
+		for k := range r.GetAttrs() {
+			if credentialAttrs[k] {
+				t.Errorf("%s cache ref carries %q in attrs; credentials belong in secret_attrs, which builders never put on a command line", r.GetType(), k)
+			}
+		}
+	}
 	return res.Msg.Descriptors
 }
+
+// credentialAttrs are cache attrs that are secrets (BuildKit's names).
+var credentialAttrs = map[string]bool{"password": true, "token": true, "access_key_id": true, "secret_access_key": true, "session_token": true}
 
 func buildcacheUsage(t *T, s *buildcachev1.Scope) *buildcachev1.UsageResponse {
 	res, err := buildcacheClient(t).Usage(t.Context(), connect.NewRequest(&buildcachev1.UsageRequest{Scope: s}))

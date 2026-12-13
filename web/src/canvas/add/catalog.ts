@@ -2,9 +2,8 @@
 // starter templates. Order follows Railway's "New" menu (repo, database,
 // template, image, function, volume, empty), with Kild's extra sources beside them.
 import { Box, Container, Database, FileCode2, FolderUp, GitBranch, GitFork, HardDrive, LayoutTemplate, SquareFunction, type LucideIcon } from "lucide-react";
-import type { Icon, Resource } from "@/api/types";
+import type { Icon } from "@/api/types";
 import type { SettingKey } from "@/settings/defs.gen";
-import { getSetting } from "@/settings/store";
 
 export type AddTypeId = "repo" | "git" | "folder" | "image" | "database" | "compose" | "template" | "function" | "empty" | "volume";
 
@@ -61,17 +60,6 @@ export const versionList = (setting: string) =>
     .map((v) => v.trim())
     .filter(Boolean);
 
-/** One-click starters (the empty canvas): each engine at its default version. */
-export const databases: { label: string; name: string; kind: Resource["kind"]; icon: Icon; image: string }[] = engines.map((e) => ({
-  label: e.label,
-  name: e.id,
-  kind: "database",
-  icon: e.icon,
-  get image() {
-    return `${e.image}:${versionList(getSetting(e.versions))[0] ?? "latest"}`;
-  },
-}));
-
 export interface Template {
   id: string;
   label: string;
@@ -81,7 +69,7 @@ export interface Template {
   compose: string;
 }
 
-// shortcut: a few built-in starters; the gallery with required inputs and generated secrets is P2 (catalogue 12).
+// Superseded by the server gallery (web/src/templates); kept only for panel/icons.test.ts's logo check.
 export const templates: Template[] = [
   {
     id: "n8n",

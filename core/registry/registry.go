@@ -16,7 +16,8 @@
 //   - the spec's error body and codes ("Error Codes" section)
 //
 // Not implemented: digest algorithms other than sha256 (end-4c), Docker schema 1
-// manifests, token auth (basic auth only), pull-through caching.
+// manifests, token auth (basic auth only). Pull-through caching of public
+// registries is in mirror.go.
 //
 // Why not Zot or go-containerregistry's registry (decision in docs/01-decisions.md):
 // Zot pulls a very large dependency tree, and the go-containerregistry registry
@@ -142,6 +143,9 @@ type Registry struct {
 	protMu  sync.RWMutex
 	protect ProtectFunc
 
+	mirOnce sync.Once // pull-through cache state (mirror.go), made on first use
+	mir     *mirror
+
 	srvMu  sync.Mutex
 	srv    *http.Server
 	addr   string
@@ -220,6 +224,9 @@ func (r *Registry) Start(ctx context.Context) error {
 		return err
 	})
 	go r.every(ctx, setGCInterval, "garbage collection", r.maintain)
+	r.wg.Add(1)
+	go r.every(ctx, setMirrorSweep, "pull-through cache eviction", r.mirrorSweep)
+	r.writeMirrorHosts()
 	r.log.Info("registry listening", "addr", r.addr, "dir", r.dir)
 	return nil
 }
@@ -251,6 +258,9 @@ func (r *Registry) Close(ctx context.Context) error {
 	r.srvMu.Unlock()
 	if cancel != nil {
 		cancel()
+	}
+	if r.mir != nil {
+		r.saveMirrorStats()
 	}
 	var err error
 	if srv != nil {
@@ -307,6 +317,9 @@ func (r *Registry) maintain(ctx context.Context) error {
 			return err
 		}
 		for _, repo := range repos {
+			if r.isMirrorRepo(repo) {
+				continue // the pull-through cache evicts by last use and size instead (mirror.go)
+			}
 			n, err := r.Retain(ctx, repo, keep, func(d string) bool { return protect(repo, d) })
 			if err != nil {
 				return err

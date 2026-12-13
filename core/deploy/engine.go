@@ -65,6 +65,9 @@ var (
 	setHealthTimeout = config.NewDuration("deploy.health.timeout", 300*time.Second,
 		config.Desc("Default health check timeout", "How long a new deployment may take to become healthy when its healthcheckTimeout is not set."),
 		config.UnitOf("ms"), config.Range(1000, 3_600_000), scoped)
+	setPrepareTimeout = config.NewDuration("deploy.start.prepare_timeout", 30*time.Minute,
+		config.Desc("Image preparation timeout", "How long pulling an image and preparing its files may take before a deployment fails. The health check timeout starts once the container runs."),
+		config.UnitOf("ms"), config.Range(10_000, 24*3_600_000), scoped)
 	setProbeInterval = config.NewDuration("deploy.health.probe_interval", 2*time.Second,
 		config.Desc("Health probe interval", "How often the backend calls a starting deployment's health check path."),
 		config.UnitOf("ms"), config.Range(100, 600_000), scoped, config.IsAdvanced())
@@ -128,6 +131,9 @@ type Options struct {
 	// Hook, when set, runs before every step with its name; an error aborts
 	// the step as a crash would. Tests use it to kill the engine mid-deploy.
 	Hook func(ctx context.Context, step, deploymentID string) error
+	// Admit, when set, checks a deployment at admission (quotas, component
+	// grants: core/quota, core/teams); its error fails the deployment with that message.
+	Admit func(ctx context.Context, tx store.Tx, req Request, bindings map[string]string) error
 }
 
 // Engine is the deploy engine. Build with New, call Start and Stop.
@@ -141,6 +147,7 @@ type Engine struct {
 	version string
 	log     *slog.Logger
 	hook    func(ctx context.Context, step, deploymentID string) error
+	admit   func(ctx context.Context, tx store.Tx, req Request, bindings map[string]string) error
 
 	mu         sync.Mutex
 	running    map[string]context.CancelCauseFunc // deployment id → cancel of the step running here
@@ -148,6 +155,8 @@ type Engine struct {
 	backoff    map[string]time.Time               // workload id → earliest next restart
 
 	routes routeSync
+	lb     lbState    // replicas out of rotation (lb.go)
+	sleep  sleepState // scale to zero (sleep.go)
 	stop   context.CancelFunc
 	wg     sync.WaitGroup
 }
@@ -161,7 +170,7 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	e.routes.kick = make(chan struct{}, 1)
 	if e.jobs != nil {
@@ -176,9 +185,11 @@ func New(o Options) *Engine {
 // Start runs the supervisor and the route sync loop.
 func (e *Engine) Start(ctx context.Context) {
 	ctx, e.stop = context.WithCancel(ctx)
-	e.wg.Add(2)
+	e.startActivator()
+	e.wg.Add(3)
 	go func() { defer e.wg.Done(); e.superviseLoop(ctx) }()
 	go func() { defer e.wg.Done(); e.routeLoop(ctx) }()
+	go func() { defer e.wg.Done(); e.idleLoop(ctx) }()
 }
 
 // Stop ends the background loops (jobs stop with their runner).
@@ -187,6 +198,9 @@ func (e *Engine) Stop() {
 		e.stop()
 	}
 	e.wg.Wait()
+	if e.sleep.act != nil {
+		e.sleep.act.Close()
+	}
 }
 
 func (e *Engine) chain(projectID, envID string) config.Chain {
@@ -205,6 +219,10 @@ func (e *Engine) healthTimeout(snap *Snapshot) time.Duration {
 		return seconds(t)
 	}
 	return setHealthTimeout.Get(e.cfg, e.chain(snap.ProjectID, ""))
+}
+
+func (e *Engine) prepareTimeout(snap *Snapshot) time.Duration {
+	return setPrepareTimeout.Get(e.cfg, e.chain(snap.ProjectID, ""))
 }
 
 func (e *Engine) stopGrace(snap *Snapshot) time.Duration {
@@ -234,6 +252,9 @@ type Request struct {
 	PRNumber                                 string
 	// Repo overrides the resource's repository for this deployment: a g/upload name (kild up).
 	Repo string
+	// Image overrides the resource's image for this deployment: a digest-pinned
+	// ref such as nginx:latest@sha256:… from image auto-update (core/autoupdate).
+	Image string
 }
 
 // Create stores a queued deployment, freezes its snapshot (resolved
@@ -245,7 +266,7 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 	}
 	sp := specOf(r)
 	snap := &Snapshot{Resource: r, Title: req.Title, ProjectID: req.Env.ProjectID, CommitSha: req.CommitSha,
-		Hostname: domain.EffectiveHostnames(req.Doc)[req.Resource], Image: sp.Source.Image}
+		Hostname: domain.EffectiveHostnames(req.Doc)[req.Resource], Image: firstOf(req.Image, sp.Source.Image)}
 	if repo := firstOf(req.Repo, sp.Source.Repo); repo != "" {
 		snap.Repo = strings.TrimPrefix(strings.TrimPrefix(repo, "https://"), "http://")
 		if req.Repo == "" {
@@ -276,6 +297,11 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 	id := domain.NewID(domain.PrefixDeployment)
 	if err := e.freezeVariables(ctx, tx, req, id, snap, defPort); err != nil {
 		snap.Error = err.Error()
+	}
+	if e.admit != nil && snap.Error == "" {
+		if err := e.admit(ctx, tx, req, b); err != nil {
+			snap.Error = err.Error()
+		}
 	}
 	return e.insert(ctx, tx, req.Env.ID, req.Resource, id, req.Revision, snap, "")
 }
@@ -316,13 +342,17 @@ func (e *Engine) freezeVariables(ctx context.Context, tx store.Tx, req Request, 
 		}
 		return out
 	}
-	res, err := vars.Resolve(ctx, vars.Input{Doc: req.Doc, ResourceID: req.Resource, Platform: platform,
+	in := vars.Input{Doc: req.Doc, ResourceID: req.Resource, Platform: platform,
 		Open:           vars.NewOpener(e.st.Sealer(), tx, req.Env.ID),
-		RailwayAliases: setRailwayAliases.Get(e.cfg, e.chain(pr.ID, ""))})
+		RailwayAliases: setRailwayAliases.Get(e.cfg, e.chain(pr.ID, ""))}
+	res, err := vars.Resolve(ctx, in)
 	if err != nil {
 		return err
 	}
 	snap.Warnings = res.Warnings
+	if err := e.freezeFiles(ctx, tx, in, res, pr.ID, req.Env.ID, snap); err != nil {
+		return err
+	}
 	split := func(in map[string]string) (plain, sealed map[string]string, err error) {
 		plain, sealed = map[string]string{}, map[string]string{}
 		for k, v := range in {

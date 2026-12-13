@@ -51,6 +51,8 @@ export function Segmented<T extends string>({
     >
       {items.map((it) => {
         const active = it.value === value;
+        // Nothing selected (a page outside every option): the first enabled option keeps the group in the tab order.
+        const tabStop = active || (!items.some((x) => x.value === value) && it === items.find((x) => !x.disabled));
         const Icon = it.icon;
         const labelShown = !!it.label && (showLabel === "all" || active || !Icon);
         const tip = it.disabled || (!labelShown ? (it.title ?? it.label) : it.title);
@@ -64,7 +66,7 @@ export function Segmented<T extends string>({
               aria-checked={active}
               aria-label={it.label ?? it.title}
               aria-disabled={!!it.disabled || undefined}
-              tabIndex={active ? 0 : -1}
+              tabIndex={tabStop ? 0 : -1}
               onClick={() => !it.disabled && !active && onChange(it.value)}
               className={cn(
                 "relative isolate inline-flex items-center justify-center rounded-full font-medium outline-none select-none",

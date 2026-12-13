@@ -3,7 +3,11 @@ package build
 import (
 	"testing"
 
+	"github.com/lu2000luk/kild/core/domain"
+
 	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
+
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 )
 
 // Cases follow https://git-scm.com/docs/gitignore#_pattern_format.
@@ -95,5 +99,51 @@ func TestDecide(t *testing.T) {
 		if d.Deploy != c.deploy || d.Wait != c.wait || d.Reason == "" {
 			t.Errorf("%s: got %+v, want deploy=%v wait=%v", c.name, d, c.deploy, c.wait)
 		}
+	}
+}
+
+func TestDecideRootDirectoryFilter(t *testing.T) {
+	ev := &sourcev1.SourceEvent{Type: sourcev1.EventType_EVENT_TYPE_PUSH, Repository: "acme/mono", Ref: "refs/heads/main", Commit: "abcdef0123"}
+	tg := Target{Repo: "github.com/acme/mono", AutoDeploy: true, RootDirectory: "/apps/web/", RootFilter: true}
+	for _, c := range []struct {
+		name string
+		ch   Changes
+		tg   func(Target) Target
+		want bool
+	}{
+		{"change under root", Changes{Paths: []string{"apps/web/src/main.ts"}}, nil, true},
+		{"change elsewhere", Changes{Paths: []string{"apps/api/main.go", "apps/webby/x"}}, nil, false},
+		{"unknown changes", Changes{All: true}, nil, true},
+		{"filter off", Changes{Paths: []string{"README.md"}}, func(t Target) Target { t.RootFilter = false; return t }, true},
+		{"root is the repo", Changes{Paths: []string{"README.md"}}, func(t Target) Target { t.RootDirectory = "/"; return t }, true},
+		{"backslashes", Changes{Paths: []string{"apps/web/a"}}, func(t Target) Target { t.RootDirectory = `apps\web`; return t }, true},
+	} {
+		x := tg
+		if c.tg != nil {
+			x = c.tg(x)
+		}
+		d := Decide(ev, x, "main", c.ch, nil)
+		if d.Deploy != c.want {
+			t.Errorf("%s: deploy=%v (%s), want %v", c.name, d.Deploy, d.Reason, c.want)
+		}
+	}
+}
+
+func TestTargetOfCIChecks(t *testing.T) {
+	r := &domain.Resource{Kind: domain.KindService, Name: "web", Spec: []byte(`{"source":{"repo":"acme/web"},"config":{"waitForCi":true,"ciChecks":"named","ciCheckNames":["test","lint"]}}`)}
+	tg, ok := targetOf(r)
+	if !ok || !tg.WaitForCI || tg.CIChecks != CINamed || len(tg.CICheckNames) != 2 || !tg.AutoDeploy {
+		t.Fatalf("target %+v", tg)
+	}
+}
+
+func TestPlanOptions(t *testing.T) {
+	plan := &builderv1.Plan{Options: map[string]string{"workflow": "build.yml", "artifact": "app-{arch}", "executable": "bin/app"}}
+	got := PlanOptions(map[string]string{"workflow": "release.yml", "executable": ""}, plan)
+	if got["workflow"] != "release.yml" || got["artifact"] != "app-{arch}" || got["executable"] != "bin/app" {
+		t.Fatalf("the service's options must win and proposals fill the rest: %v", got)
+	}
+	if PlanOptions(nil, nil) != nil {
+		t.Fatal("no options should be nil")
 	}
 }

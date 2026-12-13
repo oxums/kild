@@ -354,8 +354,11 @@ export class LiveClient {
   }
 
   private dispatch(ev: Event): void {
-    let seq = Number(ev.seq);
-    if (ev.payload.case === "logs") for (const l of ev.payload.value.lines) seq = Math.max(seq, Number(l.seq));
+    // Only logged events move the resume point: log lines carry their own seqs (microsecond
+    // times), which the server would read as a from_seq far past its head and end the
+    // subscription with an "ahead" resync. A log resubscribe gets the recent lines again;
+    // the log store skips the ones it holds.
+    const seq = Number(ev.seq);
     if (seq > (this.seqs.get(ev.topic) ?? 0)) this.seqs.set(ev.topic, seq);
     for (const h of this.handlers) {
       if (!ev.topic.startsWith(h.prefix)) continue;

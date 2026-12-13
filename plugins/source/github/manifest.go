@@ -28,6 +28,7 @@ type ManifestOptions struct {
 	WebhookURL  string // public /webhooks/... URL; empty: no webhooks, polling only
 	RedirectURL string // where GitHub sends the code after the App is created
 	SetupURL    string // where GitHub sends people after installing the App; optional
+	CallbackURL string // user sign-in (user-to-server OAuth) callback; optional
 	Public      bool   // installable by other accounts
 }
 
@@ -60,6 +61,12 @@ func Manifest(o ManifestOptions) ([]byte, error) {
 	if o.SetupURL != "" {
 		m["setup_url"] = o.SetupURL
 		m["setup_on_update"] = true
+	}
+	if o.CallbackURL != "" {
+		if !isHTTPURL(o.CallbackURL) {
+			return nil, fmt.Errorf("the callback URL %q must be an absolute http(s) URL", o.CallbackURL)
+		}
+		m["callback_urls"] = []string{o.CallbackURL}
 	}
 	if o.WebhookURL != "" {
 		if !isHTTPURL(o.WebhookURL) {

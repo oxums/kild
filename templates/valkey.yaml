@@ -1,0 +1,42 @@
+# Valkey: the BSD-licensed Redis fork, a drop-in replacement. Format: docs/templates.md.
+services:
+  valkey:
+    image: valkey/valkey:${VERSION}
+    command: valkey-server --requirepass "$$REDIS_PASSWORD" --save 60 1 --dir /data
+    environment:
+      REDIS_PASSWORD: ${{ secret(32) }}
+    volumes:
+      - data:/data
+    x-kild:
+      name: Valkey
+      kind: database
+      icon: { kind: lucide, value: database-zap, color: "#6983ff" }
+      engine: redis
+      port: 6379
+      connect: [REDIS_URL]
+      exports:
+        REDISHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        REDISPORT: "6379"
+        REDISUSER: default
+        REDISPASSWORD: ${{ REDIS_PASSWORD }}
+        REDIS_URL: redis://default:${{ REDIS_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:6379
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: valkey
+  title: Valkey
+  description: Open-source (BSD) Redis fork; the same protocol and REDIS_URL.
+  category: database
+  tags: [cache, key-value, redis, nosql]
+  icon: { kind: lucide, value: database-zap, color: "#6983ff" }
+  docs: https://valkey.io/docs/
+  quickAdd: true
+  order: 5
+  inputs:
+    - name: VERSION
+      title: Version
+      options: ["8", "9", "7.2"]
+      setting: templates.versions.valkey
+      default: "8"

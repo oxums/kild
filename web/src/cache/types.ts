@@ -1,0 +1,152 @@
+// Shapes of the build cache, pull-through cache and image update API
+// (core/api/ops_cache.go, core/registry/mirror.go, core/autoupdate).
+
+export interface CacheInstance {
+  id: string;
+  /** bc/local, bc/registry, bc/s3, bc/none… */
+  component: string;
+  name: string;
+  shared: boolean;
+  none: boolean;
+  bytes: number;
+  entries: number;
+  lastHitMs?: number;
+  /** Why usage could not be read; the numbers are then zero. */
+  error?: string;
+}
+
+export interface CacheServiceUsage {
+  id: string;
+  name: string;
+  bytes: number;
+  entries: number;
+  lastHitMs?: number;
+  builds: number;
+  steps: number;
+  cachedSteps: number;
+  /** 0..1 */
+  hitRate: number;
+  avgBuildMs: number;
+  lastBuildAt?: string;
+}
+
+export interface CacheProjectUsage {
+  id: string;
+  name: string;
+  bytes: number;
+  entries: number;
+  hitRate: number;
+  builds: number;
+  /** 0: no limit. */
+  maxBytes: number;
+  services: CacheServiceUsage[] | null;
+}
+
+export interface CacheUsage {
+  instances: CacheInstance[] | null;
+  projects: CacheProjectUsage[] | null;
+  maxAgeMs: number;
+  nextPrune?: string;
+}
+
+export interface CacheFreed {
+  freedBytes: number;
+  removedEntries: number;
+  errors?: string[];
+}
+
+export interface MirrorStats {
+  hits: number;
+  misses: number;
+  revalidations: number;
+  stale: number;
+  errors: number;
+  bytesServed: number;
+  bytesFetched: number;
+  lastError?: string;
+  lastErrorAt?: string;
+  lastUsed?: string;
+}
+
+export interface MirrorImage {
+  repository: string;
+  tags: string[] | null;
+  digest: string;
+  mediaType: string;
+  bytes: number;
+  lastUsed: string;
+}
+
+export interface MirrorUpstream {
+  name: string;
+  url: string;
+  enabled: boolean;
+  tagTtlMs?: number;
+  /** <registry>/<prefix>/<name> */
+  path: string;
+  images: number;
+  bytes: number;
+  stats: MirrorStats;
+  items?: MirrorImage[] | null;
+}
+
+export interface MirrorsView {
+  enabled: boolean;
+  registry: string;
+  prefix: string;
+  upstreams: MirrorUpstream[] | null;
+  problems?: string[];
+}
+
+export interface MirrorHost {
+  upstream: string;
+  mirror: string;
+  hostsToml: string;
+  buildkitToml: string;
+}
+
+export interface MirrorCheck {
+  reachable: boolean;
+  status?: number;
+  latencyMs: number;
+  error?: string;
+}
+
+export interface MirrorFreed {
+  removed: number;
+  freedBytes: number;
+}
+
+export type UpdateMode = "off" | "notify" | "stage" | "auto";
+export type UpdateStatus = "up-to-date" | "available" | "staged" | "deploying" | "soaking" | "rolled-back" | "failed" | "skipped" | "error" | "";
+
+export interface UpdateEvent {
+  at: string;
+  action: "following" | "found" | "staged" | "deploying" | "updated" | "failed" | "rolled-back" | "skipped" | "error";
+  from?: string;
+  to?: string;
+  deploymentId?: string;
+  message: string;
+}
+
+export interface UpdateState {
+  environmentId: string;
+  resourceId: string;
+  projectId: string;
+  name: string;
+  /** The followed reference. */
+  image: string;
+  mode: UpdateMode;
+  status: UpdateStatus;
+  current?: string;
+  latest?: string;
+  target?: string;
+  deploymentId?: string;
+  liveAt?: string;
+  checkedAt?: string;
+  nextCheck?: string;
+  foundAt?: string;
+  error?: string;
+  skipped: string[] | null;
+  history: UpdateEvent[] | null;
+}

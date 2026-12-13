@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 	"syscall"
+	"time"
 )
 
 func isRoot() bool { return os.Geteuid() == 0 }
@@ -53,4 +54,25 @@ func daemonAlive(pid int) bool {
 	}
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
 	return err == nil && strings.Contains(string(b), "buildkitd")
+}
+
+// processAlive reports whether pid runs (an in-flight build marker can outlive its process).
+func processAlive(pid int) bool { return pid > 0 && syscall.Kill(pid, 0) == nil }
+
+// stopDaemon stops buildkitd: SIGTERM, then SIGKILL after 15 s.
+func stopDaemon(pid int) error {
+	if err := syscall.Kill(pid, syscall.SIGTERM); err != nil {
+		return err
+	}
+	for range 75 {
+		if !daemonAlive(pid) {
+			return nil
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		return err
+	}
+	time.Sleep(500 * time.Millisecond)
+	return nil
 }

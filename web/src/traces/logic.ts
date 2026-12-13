@@ -1,0 +1,157 @@
+// Waterfall layout (Jaeger / Honeycomb style): spans become rows in tree
+// order, each indented by its depth under its parent, with its bar placed on
+// the trace's shared time axis as fractions of the trace's duration. Spans
+// whose parent is missing (not sent yet, dropped, or in another project) are
+// shown as extra roots and flagged, never lost.
+import type { Span } from "./types";
+
+export interface Row {
+  span: Span;
+  depth: number;
+  /** Direct children. */
+  children: number;
+  /** Every span under it. */
+  descendants: number;
+  /** Has a parent id that isn't in the trace. */
+  orphan: boolean;
+  /** Bar start and width as fractions of the trace (0..1). */
+  left: number;
+  width: number;
+  /** Index into the trace's service list (colour). */
+  service: number;
+}
+
+export interface Waterfall {
+  rows: Row[];
+  startUs: number;
+  durationUs: number;
+  /** Services in order of first appearance. */
+  services: string[];
+  errors: number;
+}
+
+export function buildWaterfall(spans: Span[]): Waterfall {
+  if (!spans.length) return { rows: [], startUs: 0, durationUs: 0, services: [], errors: 0 };
+  let start = Infinity;
+  let end = -Infinity;
+  for (const s of spans) {
+    start = Math.min(start, s.startUs);
+    end = Math.max(end, s.startUs + Math.max(0, s.durationUs));
+  }
+  const total = Math.max(1, end - start);
+  const byId = new Map(spans.map((s) => [s.spanId, s]));
+  const kids = new Map<string, Span[]>();
+  const roots: Span[] = [];
+  for (const s of spans) {
+    const parent = s.parentSpanId && s.parentSpanId !== s.spanId ? byId.get(s.parentSpanId) : undefined;
+    if (parent) {
+      const l = kids.get(parent.spanId);
+      if (l) l.push(s);
+      else kids.set(parent.spanId, [s]);
+    } else roots.push(s);
+  }
+  const byStart = (a: Span, b: Span) => a.startUs - b.startUs || a.name.localeCompare(b.name);
+  roots.sort(byStart);
+  for (const l of kids.values()) l.sort(byStart);
+
+  const services: string[] = [];
+  const serviceIx = new Map<string, number>();
+  const rows: Row[] = [];
+  const seen = new Set<string>();
+  const walk = (s: Span, depth: number): number => {
+    if (seen.has(s.spanId)) return 0; // a cycle in bad data: show each span once
+    seen.add(s.spanId);
+    let ix = serviceIx.get(s.service);
+    if (ix === undefined) {
+      ix = services.length;
+      services.push(s.service);
+      serviceIx.set(s.service, ix);
+    }
+    const row: Row = {
+      span: s,
+      depth,
+      children: kids.get(s.spanId)?.length ?? 0,
+      descendants: 0,
+      orphan: !!s.parentSpanId && !byId.has(s.parentSpanId),
+      left: (s.startUs - start) / total,
+      width: Math.max(0, s.durationUs) / total,
+      service: ix,
+    };
+    rows.push(row);
+    let n = 0;
+    for (const c of kids.get(s.spanId) ?? []) n += 1 + walk(c, depth + 1);
+    row.descendants = n;
+    return n;
+  };
+  for (const r of roots) walk(r, 0);
+  // Spans only reachable through a cycle: append them as roots so nothing is hidden.
+  for (const s of [...spans].sort(byStart)) if (!seen.has(s.spanId)) walk(s, 0);
+  return { rows, startUs: start, durationUs: total, services, errors: spans.filter((s) => s.error).length };
+}
+
+/** The rows left once collapsed spans hide their subtrees. */
+export function visibleRows(rows: Row[], collapsed: ReadonlySet<string>): Row[] {
+  const out: Row[] = [];
+  let hideBelow = Infinity;
+  for (const r of rows) {
+    if (r.depth > hideBelow) continue;
+    hideBelow = Infinity;
+    out.push(r);
+    if (collapsed.has(r.span.spanId) && r.children) hideBelow = r.depth;
+  }
+  return out;
+}
+
+/** The parent row of `i` in a visible list (the nearest row above with a smaller depth). */
+export function parentIndex(rows: Row[], i: number): number {
+  const d = rows[i]?.depth ?? 0;
+  for (let j = i - 1; j >= 0; j--) if (rows[j]!.depth < d) return j;
+  return -1;
+}
+
+/** Microseconds → "850µs", "12.3ms", "1.24s", "2m 5s". */
+export function fmtUs(us: number): string {
+  if (!Number.isFinite(us)) return "–";
+  if (us < 1000) return `${Math.round(us)}µs`;
+  const ms = us / 1000;
+  if (ms < 10) return `${ms.toFixed(2)}ms`;
+  if (ms < 1000) return `${ms < 100 ? ms.toFixed(1) : Math.round(ms)}ms`;
+  const s = ms / 1000;
+  if (s < 60) return `${s < 10 ? s.toFixed(2) : s.toFixed(1)}s`;
+  return `${Math.floor(s / 60)}m ${Math.round(s % 60)}s`;
+}
+
+/** Evenly spaced "nice" tick values in µs from 0 to total (about `count` of them). */
+export function ticks(totalUs: number, count = 5): number[] {
+  if (totalUs <= 0) return [0];
+  const raw = totalUs / count;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = ([1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? 10 * mag);
+  const out: number[] = [];
+  for (let t = 0; t <= totalUs + 1e-9; t += step) out.push(t);
+  return out;
+}
+
+/** Self time: the part of a span not covered by its direct children. */
+export function selfTimeUs(span: Span, children: Span[]): number {
+  const a = span.startUs;
+  const b = span.startUs + span.durationUs;
+  const iv = children.map((c) => [Math.max(a, c.startUs), Math.min(b, c.startUs + c.durationUs)] as const).filter(([x, y]) => y > x).sort((x, y) => x[0] - y[0]);
+  let covered = 0;
+  let cur = -Infinity;
+  let curEnd = -Infinity;
+  for (const [x, y] of iv) {
+    if (x > curEnd) {
+      if (curEnd > cur) covered += curEnd - cur;
+      cur = x;
+      curEnd = y;
+    } else curEnd = Math.max(curEnd, y);
+  }
+  if (curEnd > cur) covered += curEnd - cur;
+  return Math.max(0, span.durationUs - covered);
+}
+
+/** Ranges the search offers, with their length in ms. */
+export const TRACE_RANGES = { "15m": 9e5, "1h": 36e5, "6h": 216e5, "24h": 864e5, "7d": 6048e5 } as const;
+export type TraceRange = keyof typeof TRACE_RANGES;
+export const isTraceRange = (v: unknown): v is TraceRange => typeof v === "string" && v in TRACE_RANGES;

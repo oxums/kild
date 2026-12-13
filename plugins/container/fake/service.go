@@ -25,7 +25,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_NONE,
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		HostPorts: true, NativeArchitectures: []containerv1.Architecture{containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64},
-		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)),
+		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), Files: true, PortForward: true,
 	}}), nil
 }
 

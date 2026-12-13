@@ -11,13 +11,19 @@
 // separate VolumeAttach call), Capabilities.max_mounts, and IO/OOM/throttle
 // counters in WorkloadStats.
 //
-// Not yet in this version: Attach, Files, PortForward (Phase 2: web terminal,
-// file browser, SSH gateway), Checkpoint/Restore (c/gvisor, Phase 3).
+// Phase 2 additions (backwards compatible; older backends answer
+// Unimplemented and leave the capabilities false): Files, ReadFile, WriteFile
+// (kild.files.v1: the file browser and SFTP), PortForward (SSH -L forwarding,
+// dialled from inside the workload's network), Capabilities.files and
+// Capabilities.port_forward.
+//
+// Not yet in this version: Attach, Checkpoint/Restore (c/gvisor, Phase 3).
 syntax = "proto3";
 
 package kild.container.v1;
 
 import "kild/component/v1/component.proto";
+import "kild/files/v1/files.proto";
 
 option go_package = "github.com/lu2000luk/kild/gen/kild/container/v1;containerv1";
 
@@ -43,6 +49,14 @@ service ContainerService {
   rpc Exec(stream ExecRequest) returns (stream ExecResponse);
   rpc Logs(LogsRequest) returns (stream LogsResponse);
   rpc Stats(StatsRequest) returns (stream StatsResponse);
+  // The workload's filesystem as its main process sees it, volumes and file
+  // mounts included (capabilities.files). FilesRequest.target is the handle.
+  rpc Files(kild.files.v1.FilesRequest) returns (kild.files.v1.FilesResponse);
+  rpc ReadFile(kild.files.v1.ReadFileRequest) returns (stream kild.files.v1.ReadFileResponse);
+  rpc WriteFile(stream kild.files.v1.WriteFileRequest) returns (kild.files.v1.WriteFileResponse);
+  // A TCP stream dialled from inside the workload's network namespace
+  // (capabilities.port_forward): first message start, then data both ways.
+  rpc PortForward(stream PortForwardRequest) returns (stream PortForwardResponse);
 }
 
 enum Isolation {
@@ -78,7 +92,7 @@ message Capabilities {
   bool exec_tty = 2;
   Checkpoint checkpoint = 3;
   bool live_update = 4;
-  repeated string volume_kinds = 5; // "dir", "block", "claim"
+  repeated string volume_kinds = 5; // "dir", "block", "claim", "named" (a daemon-managed named volume, c/docker: no size quota unless the daemon's storage enforces one)
   NetworkAttachment network = 6;
   bool host_ports = 7;
   bool gpu = 8;
@@ -86,6 +100,8 @@ message Capabilities {
   repeated Architecture emulated_architectures = 10;
   bool restart_survival = 11; // workloads keep running while the backend restarts
   uint32 max_mounts = 12; // volumes one workload may mount; 0: no limit stated
+  bool files = 13; // Files, ReadFile and WriteFile work
+  bool port_forward = 14; // PortForward works
 }
 
 message GetCapabilitiesRequest {}
@@ -356,6 +372,27 @@ message ExecResponse {
     bytes stdout = 1;
     bytes stderr = 2;
     int32 exit_code = 3; // last message
+  }
+}
+
+message PortForwardStart {
+  string handle = 1;
+  string host = 2; // "": the workload itself (127.0.0.1); else a name or address its network resolves and reaches
+  uint32 port = 3;
+}
+
+message PortForwardRequest {
+  oneof msg {
+    PortForwardStart start = 1; // first message
+    bytes data = 2;
+    bool close_write = 3; // the client finished sending (half close)
+  }
+}
+
+message PortForwardResponse {
+  oneof msg {
+    bool connected = 1; // first message once the dial succeeded
+    bytes data = 2;
   }
 }
 

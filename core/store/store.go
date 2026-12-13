@@ -266,6 +266,49 @@ type Ops interface {
 	// ReleaseIdempotencyKey deletes the running row made by claim, so the request may run again.
 	ReleaseIdempotencyKey(ctx context.Context, claim *IdempotencyKey) error
 	PruneIdempotencyKeys(ctx context.Context, now time.Time) (int, error) // deletes rows with ExpiresAt ≤ now
+
+	// ---- tokens, P2 (api agent): rotation grace and federated-token cleanup ----
+	ExpireToken(ctx context.Context, id string, at time.Time) error // moves the expiry (only ever earlier); no-op past revocation
+	// PruneTokens deletes tokens of the given types that expired or were revoked before the time.
+	PruneTokens(ctx context.Context, types []domain.TokenType, before time.Time) (int, error)
+
+	// ---- records (P2, api agent): JSON objects owned by one feature package ----
+	// Webhook endpoints and deliveries, notification channels and inbox
+	// entries, token trust rules. Callers seal secret fields before Put.
+	PutRecord(ctx context.Context, r *Record) error // insert or replace by (Kind, ID); fills ID (when empty, with prefix Kind's last segment) and times
+	GetRecord(ctx context.Context, kind, id string) (*Record, error)
+	ListRecords(ctx context.Context, f RecordFilter, p Page) (List[*Record], error)
+	DeleteRecord(ctx context.Context, kind, id string) error
+	// PruneRecords deletes records of kind created before the time.
+	PruneRecords(ctx context.Context, kind string, before time.Time) (int, error)
+
+	// ---- backups (P2, backup agent; types in backups.go) ----
+	// Destinations emit backup_destination.created/updated/deleted on the
+	// instance topic (sealed config values shown as "set").
+	CreateBackupDestination(ctx context.Context, d *BackupDestination) error // fills ID and times; ErrConflict on a used name; IsDefault unsets the previous default
+	GetBackupDestination(ctx context.Context, id string) (*BackupDestination, error)
+	ListBackupDestinations(ctx context.Context) ([]*BackupDestination, error) // by name
+	UpdateBackupDestination(ctx context.Context, d *BackupDestination) error  // name, config, default
+	DeleteBackupDestination(ctx context.Context, id string) error             // ErrConflict while backups use it
+	// BackupUsage sums stored bytes and counts succeeded backups per destination, one query.
+	BackupUsage(ctx context.Context) (map[string]BackupUsage, error)
+	// Policies emit backup_policy.updated on env.<id> (the row; deleted = inherited again).
+	PutBackupPolicy(ctx context.Context, p *BackupPolicy) error // insert or replace
+	GetBackupPolicy(ctx context.Context, envID, resourceID string) (*BackupPolicy, error)
+	ListBackupPolicies(ctx context.Context, envIDs ...string) ([]*BackupPolicy, error) // none = every environment; one query
+	DeleteBackupPolicy(ctx context.Context, envID, resourceID string) error
+	// Backups emit backup.created/updated/deleted on env.<id>.
+	CreateBackup(ctx context.Context, b *Backup) error // fills ID (when empty) and times
+	GetBackup(ctx context.Context, id string) (*Backup, error)
+	GetBackups(ctx context.Context, ids []string) (map[string]*Backup, error)
+	ListBackups(ctx context.Context, f BackupFilter, p Page) (List[*Backup], error) // newest first
+	UpdateBackup(ctx context.Context, b *Backup) error                               // every field; fills UpdatedAt and DurationMs
+	DeleteBackup(ctx context.Context, id string) error
+	// Restores emit restore.created/updated on env.<target id>.
+	CreateRestore(ctx context.Context, r *Restore) error
+	GetRestore(ctx context.Context, id string) (*Restore, error)
+	ListRestores(ctx context.Context, f RestoreFilter, p Page) (List[*Restore], error) // newest first
+	UpdateRestore(ctx context.Context, r *Restore) error
 }
 
 // IdempotencyKey is one Idempotency-Key: a request still running, or its stored answer.
@@ -282,6 +325,25 @@ type IdempotencyKey struct {
 }
 
 // ---- filters ----
+
+// Record is one JSON object kept for a feature package (see Ops.PutRecord).
+type Record struct {
+	Kind      string          `json:"kind"`              // e.g. "webhook", "webhook.delivery", "notify.channel"
+	ID        string          `json:"id"`                // unique per kind
+	Scope     string          `json:"scope,omitempty"`   // what it belongs to: "project", "user", "webhook", "instance"
+	ScopeID   string          `json:"scopeId,omitempty"` // the owner's id
+	Data      json.RawMessage `json:"data"`
+	CreatedAt time.Time       `json:"createdAt"`
+	UpdatedAt time.Time       `json:"updatedAt"`
+}
+
+// RecordFilter selects records of one kind. Empty fields match everything.
+type RecordFilter struct {
+	Kind     string // required
+	Scope    string
+	ScopeIDs []string
+	Newest   bool // newest first (Page.After is then the last id seen, going back)
+}
 
 type WorkspaceFilter struct {
 	UserID string // only workspaces this user is a member of

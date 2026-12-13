@@ -154,6 +154,10 @@ type Token struct {
 	LastUsedAt    *time.Time `json:"lastUsedAt,omitempty"`
 	LastUsedIP    string     `json:"lastUsedIp,omitempty"`
 	RevokedAt     *time.Time `json:"revokedAt,omitempty"`
+	// P2 (api agent):
+	ProjectID string `json:"projectId,omitempty"` // project tokens without an environment reach every environment of this project
+	TrustID   string `json:"trustId,omitempty"`   // federated tokens: the trust rule that issued it
+	Subject   string `json:"subject,omitempty"`   // federated tokens: the OIDC subject it was exchanged for
 }
 
 // ---- tenancy ----

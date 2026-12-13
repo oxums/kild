@@ -8,6 +8,7 @@ import { slugLabel } from "@/lib/dns";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { flushPendingUploads } from "./upload";
+import { askApproval } from "@/envs/store";
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return e.detail ? `${e.message}: ${e.detail}` : e.message;
@@ -70,6 +71,11 @@ async function applyOrConfirm(envId: string, input: { message?: string; deploy: 
   try {
     return await api.applyChangeset(envId, input);
   } catch (e) {
+    // Protected environment that needs an approval: ask for one instead (src/envs RequestsSheet).
+    if (e instanceof ApiError && e.code === "approval_required") {
+      askApproval(envId, input.deploy);
+      return null;
+    }
     if (!(e instanceof ApiError && e.code === "confirmation_required")) throw e;
     const names = (queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.changeset?.changes ?? []).filter((c) => c.op === "delete").map((c) => `“${c.resourceName}”`);
     const ok = await confirm({
@@ -82,15 +88,26 @@ async function applyOrConfirm(envId: string, input: { message?: string; deploy: 
   }
 }
 
+/** Refetches the env view after the draft changes shape. The server merges your draft into
+ *  view.resources, so discarding an added resource (or restaging one) changes the resource
+ *  list, not only view.changeset; patching the changeset alone left undeletable ghosts. */
+export function refreshEnv(envId: string) {
+  return queryClient.invalidateQueries({ queryKey: qk.env(envId) });
+}
+
 /** Discards one staged change; the toast's Undo stages it again. */
 export async function discard(envId: string, change: StagedChange): Promise<void> {
   try {
     const cs = await api.discardChange(envId, change.id);
     setChangeset(envId, cs);
+    void refreshEnv(envId);
     toast({
       title: "Change discarded",
       description: change.summary,
-      undo: () => restage(envId, change),
+      undo: async () => {
+        await restage(envId, change);
+        await refreshEnv(envId);
+      },
     });
   } catch (e) {
     toast({ title: "Couldn't discard the change", description: errorText(e), tone: "danger" });

@@ -215,4 +215,16 @@ describe("connections (one-click database wiring)", () => {
     const got = connections(cat, ix, "res_api", ["${{ Postgres.DATABASE_URL }}"], new Set(["DATABASE_URL", "JWT"]));
     expect(got.map((c) => c.name)).toEqual(["REDIS_URL", "ANALYTICS_DB_DATABASE_URL"]);
   });
+
+  it("wires a template database by its own URL variables, DATABASE_URL before the unpooled one", () => {
+    const tpl: CatalogResource = {
+      ...res("res_tpl", "Orders", [
+        { name: "DATABASE_UNPOOLED_URL", kind: "user", value: "x", sealed: false },
+        { name: "DATABASE_URL", kind: "user", value: "x", sealed: false },
+      ]),
+      kind: "database",
+    };
+    const got = connections({ ...catalog, resources: [tpl] }, indexCatalog({ ...catalog, resources: [tpl] }), "res_web", [], new Set());
+    expect(got.map((c) => [c.name, c.key])).toEqual([["DATABASE_URL", "DATABASE_URL"]]);
+  });
 });

@@ -1,0 +1,56 @@
+# PostgreSQL. Format: docs/templates.md. Mirrors Railway's Postgres template
+# (variables and PGDATA layout) so Railway apps connect unchanged.
+services:
+  postgres:
+    image: postgres:${VERSION}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${{ secret(32) }}
+      POSTGRES_DB: app
+      # A subdirectory, so the volume's lost+found never confuses initdb (and 18+ uses the same path).
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes:
+      - data:/var/lib/postgresql/data
+    x-kild:
+      name: Postgres
+      kind: database
+      icon: { kind: svgl, value: postgresql }
+      engine: postgres
+      port: 5432
+      pooler: pgbouncer
+      connect: [DATABASE_URL]
+      images: [pgvector/pgvector, postgis/postgis, timescale/timescaledb, ghcr.io/railwayapp-templates/postgres-ssl]
+      exports:
+        PGHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        PGPORT: "5432"
+        PGUSER: ${{ POSTGRES_USER }}
+        PGPASSWORD: ${{ POSTGRES_PASSWORD }}
+        PGDATABASE: ${{ POSTGRES_DB }}
+        DATABASE_URL: postgresql://${{ POSTGRES_USER }}:${{ POSTGRES_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:5432/${{ POSTGRES_DB }}
+        DATABASE_UNPOOLED_URL: postgresql://${{ POSTGRES_USER }}:${{ POSTGRES_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:5432/${{ POSTGRES_DB }}
+      extensions:
+        - { name: vector, title: pgvector, image: "pgvector/pgvector:pg$${MAJOR}" }
+        - { name: postgis, title: PostGIS, image: "postgis/postgis:$${MAJOR}-3.5" }
+        - { name: timescaledb, title: TimescaleDB, image: "timescale/timescaledb:latest-pg$${MAJOR}" }
+      backup:
+        dump: [sh, -c, 'pg_dump --format=custom --no-owner -U "$POSTGRES_USER" "$POSTGRES_DB"']
+        restore: [sh, -c, 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: postgres
+  title: PostgreSQL
+  description: The relational database. Connection URL, pooling, extensions and an explorer built in.
+  category: database
+  tags: [sql, relational, postgres, pgvector]
+  icon: { kind: svgl, value: postgresql }
+  docs: https://www.postgresql.org/docs/
+  quickAdd: true
+  order: 1
+  inputs:
+    - name: VERSION
+      title: Version
+      setting: ui.add.versions.postgres
+      default: "17"

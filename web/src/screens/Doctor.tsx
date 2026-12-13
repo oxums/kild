@@ -139,7 +139,7 @@ export function DoctorPage() {
   }
 
   return (
-    <div className="mx-auto flex h-full max-w-3xl flex-col gap-6 overflow-y-auto px-2 pt-6 pb-16 [scrollbar-width:thin]">
+    <div className="mx-auto flex h-full max-w-3xl flex-col gap-6 overflow-y-auto px-2 pt-6 pb-16">
       <header onContextMenu={headerMenu} className="flex items-end justify-between gap-4">
         <div className="min-w-0">
           <h1 className="font-display text-2xl font-semibold">Doctor</h1>

@@ -22,6 +22,9 @@ service TelemetryService {
   rpc GetTrace(GetTraceRequest) returns (GetTraceResponse);
   rpc SearchTraces(SearchTracesRequest) returns (SearchTracesResponse);
   rpc Usage(UsageRequest) returns (UsageResponse);
+  // Counts matching log records per step (P2): log volume charts and log monitors.
+  // Stores without it answer UNIMPLEMENTED; callers then page SearchLogs.
+  rpc CountLogs(CountLogsRequest) returns (CountLogsResponse);
 }
 
 message Capabilities {
@@ -66,6 +69,7 @@ message IngestRequest {
   repeated LogRecord logs = 1;
   repeated MetricPoint metrics = 2;
   bytes otlp = 3; // raw OTLP protobuf (ExportLogsServiceRequest…) when capabilities.otlp
+  repeated Span spans = 4; // when capabilities.traces; a store without traces rejects them (counted)
 }
 
 message IngestResponse {
@@ -143,6 +147,20 @@ message Span {
   int64 duration_us = 7;
   bool error = 8;
   map<string, string> attributes = 9;
+  // P2 additions:
+  map<string, string> labels = 10; // project, environment, service (resource id), deployment, replica
+  string kind = 11; // "internal" | "server" | "client" | "producer" | "consumer" ("" = unspecified)
+  string status_message = 12;
+  repeated SpanEvent events = 13;
+  map<string, string> resource = 14; // OTel resource attributes (service.version, host.name…)
+  int64 start_us = 15; // start with microsecond precision (start_ms stays filled); 0 = start_ms*1000
+}
+
+// A timestamped annotation on a span (an exception, a log line, a retry).
+message SpanEvent {
+  int64 time_us = 1;
+  string name = 2;
+  map<string, string> attributes = 3;
 }
 
 message GetTraceRequest {
@@ -160,6 +178,9 @@ message SearchTracesRequest {
   int64 start_ms = 4;
   int64 end_ms = 5;
   uint32 limit = 6;
+  // P2: Kild filter over span labels, span name (name=…) and attributes (@key=…):
+  // "project=p1 environment=e1 name=GET". The API always adds the caller's project.
+  string query = 7;
 }
 
 message TraceSummary {
@@ -170,10 +191,24 @@ message TraceSummary {
   int64 duration_us = 5;
   uint32 spans = 6;
   bool error = 7;
+  map<string, string> labels = 8; // the root span's labels (or the first span's)
+  repeated string services = 9; // every service name in the trace
 }
 
 message SearchTracesResponse {
   repeated TraceSummary traces = 1;
+}
+
+message CountLogsRequest {
+  string query = 1;
+  int64 start_ms = 2; // inclusive
+  int64 end_ms = 3; // exclusive; 0: now
+  int64 step_ms = 4; // 0: one bucket for the whole range
+}
+
+message CountLogsResponse {
+  repeated Point points = 1; // one per step that has records, oldest first; time_ms is the bucket start
+  uint64 total = 2;
 }
 
 message UsageRequest {}

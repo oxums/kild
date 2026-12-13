@@ -24,6 +24,7 @@ package volumev1
 
 import (
 	v1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	v11 "github.com/lu2000luk/kild/gen/kild/files/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 	reflect "reflect"
@@ -41,10 +42,11 @@ const (
 type Capabilities struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`            // what backends mount: "dir", "block", "claim"
-	Snapshots     bool                   `protobuf:"varint,2,opt,name=snapshots,proto3" json:"snapshots,omitempty"` // Snapshot, Clone and Restore work
+	Snapshots     bool                   `protobuf:"varint,2,opt,name=snapshots,proto3" json:"snapshots,omitempty"` // Snapshot, Clone, Restore, ListSnapshots and DeleteSnapshot work
 	Quota         bool                   `protobuf:"varint,3,opt,name=quota,proto3" json:"quota,omitempty"`         // size_bytes is enforced; false: advisory, reported by Usage
 	Resize        bool                   `protobuf:"varint,4,opt,name=resize,proto3" json:"resize,omitempty"`
 	SharedQuota   bool                   `protobuf:"varint,5,opt,name=shared_quota,json=sharedQuota,proto3" json:"shared_quota,omitempty"` // size groups (PutGroup, GetGroup, DeleteGroup, SetVolumeGroup)
+	Files         bool                   `protobuf:"varint,6,opt,name=files,proto3" json:"files,omitempty"`                                // Files, ReadFile and WriteFile work
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -110,6 +112,13 @@ func (x *Capabilities) GetResize() bool {
 func (x *Capabilities) GetSharedQuota() bool {
 	if x != nil {
 		return x.SharedQuota
+	}
+	return false
+}
+
+func (x *Capabilities) GetFiles() bool {
+	if x != nil {
+		return x.Files
 	}
 	return false
 }
@@ -1281,7 +1290,8 @@ func (x *UsageResponse) GetMeasuredAtMs() int64 {
 type SnapshotRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	VolumeId      string                 `protobuf:"bytes,1,opt,name=volume_id,json=volumeId,proto3" json:"volume_id,omitempty"`
-	SnapshotId    string                 `protobuf:"bytes,2,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`
+	SnapshotId    string                 `protobuf:"bytes,2,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`                                                 // same rules as a volume id; unique per driver instance
+	Labels        map[string]string      `protobuf:"bytes,3,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // e.g. kild/reason: manual | backup | pre-restore
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1330,10 +1340,18 @@ func (x *SnapshotRequest) GetSnapshotId() string {
 	return ""
 }
 
+func (x *SnapshotRequest) GetLabels() map[string]string {
+	if x != nil {
+		return x.Labels
+	}
+	return nil
+}
+
 type SnapshotResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SnapshotId    string                 `protobuf:"bytes,1,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`
 	CreatedAtMs   int64                  `protobuf:"varint,2,opt,name=created_at_ms,json=createdAtMs,proto3" json:"created_at_ms,omitempty"`
+	Snapshot      *VolumeSnapshot        `protobuf:"bytes,3,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1382,6 +1400,275 @@ func (x *SnapshotResponse) GetCreatedAtMs() int64 {
 	return 0
 }
 
+func (x *SnapshotResponse) GetSnapshot() *VolumeSnapshot {
+	if x != nil {
+		return x.Snapshot
+	}
+	return nil
+}
+
+// VolumeSnapshot is a read-only, point-in-time copy of a volume. Crash
+// consistent: writes in flight when it was taken may be missing.
+type VolumeSnapshot struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	SnapshotId      string                 `protobuf:"bytes,1,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`
+	VolumeId        string                 `protobuf:"bytes,2,opt,name=volume_id,json=volumeId,proto3" json:"volume_id,omitempty"` // the volume it was taken of (it may be deleted since)
+	CreatedAtMs     int64                  `protobuf:"varint,3,opt,name=created_at_ms,json=createdAtMs,proto3" json:"created_at_ms,omitempty"`
+	Labels          map[string]string      `protobuf:"bytes,4,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	UsedBytes       uint64                 `protobuf:"varint,5,opt,name=used_bytes,json=usedBytes,proto3" json:"used_bytes,omitempty"`                   // space only this snapshot holds (0 if unknown)
+	ReferencedBytes uint64                 `protobuf:"varint,6,opt,name=referenced_bytes,json=referencedBytes,proto3" json:"referenced_bytes,omitempty"` // the volume's size when it was taken (0 if unknown)
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *VolumeSnapshot) Reset() {
+	*x = VolumeSnapshot{}
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VolumeSnapshot) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VolumeSnapshot) ProtoMessage() {}
+
+func (x *VolumeSnapshot) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VolumeSnapshot.ProtoReflect.Descriptor instead.
+func (*VolumeSnapshot) Descriptor() ([]byte, []int) {
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *VolumeSnapshot) GetSnapshotId() string {
+	if x != nil {
+		return x.SnapshotId
+	}
+	return ""
+}
+
+func (x *VolumeSnapshot) GetVolumeId() string {
+	if x != nil {
+		return x.VolumeId
+	}
+	return ""
+}
+
+func (x *VolumeSnapshot) GetCreatedAtMs() int64 {
+	if x != nil {
+		return x.CreatedAtMs
+	}
+	return 0
+}
+
+func (x *VolumeSnapshot) GetLabels() map[string]string {
+	if x != nil {
+		return x.Labels
+	}
+	return nil
+}
+
+func (x *VolumeSnapshot) GetUsedBytes() uint64 {
+	if x != nil {
+		return x.UsedBytes
+	}
+	return 0
+}
+
+func (x *VolumeSnapshot) GetReferencedBytes() uint64 {
+	if x != nil {
+		return x.ReferencedBytes
+	}
+	return 0
+}
+
+type ListSnapshotsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	VolumeId      string                 `protobuf:"bytes,1,opt,name=volume_id,json=volumeId,proto3" json:"volume_id,omitempty"`                                                       // "": every volume's
+	Labels        map[string]string      `protobuf:"bytes,2,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // all must match
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSnapshotsRequest) Reset() {
+	*x = ListSnapshotsRequest{}
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSnapshotsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSnapshotsRequest) ProtoMessage() {}
+
+func (x *ListSnapshotsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSnapshotsRequest.ProtoReflect.Descriptor instead.
+func (*ListSnapshotsRequest) Descriptor() ([]byte, []int) {
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *ListSnapshotsRequest) GetVolumeId() string {
+	if x != nil {
+		return x.VolumeId
+	}
+	return ""
+}
+
+func (x *ListSnapshotsRequest) GetLabels() map[string]string {
+	if x != nil {
+		return x.Labels
+	}
+	return nil
+}
+
+type ListSnapshotsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Snapshots     []*VolumeSnapshot      `protobuf:"bytes,1,rep,name=snapshots,proto3" json:"snapshots,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSnapshotsResponse) Reset() {
+	*x = ListSnapshotsResponse{}
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSnapshotsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSnapshotsResponse) ProtoMessage() {}
+
+func (x *ListSnapshotsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSnapshotsResponse.ProtoReflect.Descriptor instead.
+func (*ListSnapshotsResponse) Descriptor() ([]byte, []int) {
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *ListSnapshotsResponse) GetSnapshots() []*VolumeSnapshot {
+	if x != nil {
+		return x.Snapshots
+	}
+	return nil
+}
+
+type DeleteSnapshotRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SnapshotId    string                 `protobuf:"bytes,1,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteSnapshotRequest) Reset() {
+	*x = DeleteSnapshotRequest{}
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteSnapshotRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteSnapshotRequest) ProtoMessage() {}
+
+func (x *DeleteSnapshotRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteSnapshotRequest.ProtoReflect.Descriptor instead.
+func (*DeleteSnapshotRequest) Descriptor() ([]byte, []int) {
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *DeleteSnapshotRequest) GetSnapshotId() string {
+	if x != nil {
+		return x.SnapshotId
+	}
+	return ""
+}
+
+type DeleteSnapshotResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeleteSnapshotResponse) Reset() {
+	*x = DeleteSnapshotResponse{}
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeleteSnapshotResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeleteSnapshotResponse) ProtoMessage() {}
+
+func (x *DeleteSnapshotResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeleteSnapshotResponse.ProtoReflect.Descriptor instead.
+func (*DeleteSnapshotResponse) Descriptor() ([]byte, []int) {
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{30}
+}
+
 type CloneRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	SnapshotId    string                 `protobuf:"bytes,1,opt,name=snapshot_id,json=snapshotId,proto3" json:"snapshot_id,omitempty"`
@@ -1392,7 +1679,7 @@ type CloneRequest struct {
 
 func (x *CloneRequest) Reset() {
 	*x = CloneRequest{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[26]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1404,7 +1691,7 @@ func (x *CloneRequest) String() string {
 func (*CloneRequest) ProtoMessage() {}
 
 func (x *CloneRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[26]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1417,7 +1704,7 @@ func (x *CloneRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloneRequest.ProtoReflect.Descriptor instead.
 func (*CloneRequest) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{26}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *CloneRequest) GetSnapshotId() string {
@@ -1443,7 +1730,7 @@ type CloneResponse struct {
 
 func (x *CloneResponse) Reset() {
 	*x = CloneResponse{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[27]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1455,7 +1742,7 @@ func (x *CloneResponse) String() string {
 func (*CloneResponse) ProtoMessage() {}
 
 func (x *CloneResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[27]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1468,7 +1755,7 @@ func (x *CloneResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CloneResponse.ProtoReflect.Descriptor instead.
 func (*CloneResponse) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{27}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *CloneResponse) GetVolume() *Volume {
@@ -1488,7 +1775,7 @@ type RestoreRequest struct {
 
 func (x *RestoreRequest) Reset() {
 	*x = RestoreRequest{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[28]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1500,7 +1787,7 @@ func (x *RestoreRequest) String() string {
 func (*RestoreRequest) ProtoMessage() {}
 
 func (x *RestoreRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[28]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1513,7 +1800,7 @@ func (x *RestoreRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreRequest.ProtoReflect.Descriptor instead.
 func (*RestoreRequest) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{28}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *RestoreRequest) GetSnapshotId() string {
@@ -1539,7 +1826,7 @@ type RestoreResponse struct {
 
 func (x *RestoreResponse) Reset() {
 	*x = RestoreResponse{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[29]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1551,7 +1838,7 @@ func (x *RestoreResponse) String() string {
 func (*RestoreResponse) ProtoMessage() {}
 
 func (x *RestoreResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[29]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1564,7 +1851,7 @@ func (x *RestoreResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RestoreResponse.ProtoReflect.Descriptor instead.
 func (*RestoreResponse) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{29}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *RestoreResponse) GetVolume() *Volume {
@@ -1592,7 +1879,7 @@ type Group struct {
 
 func (x *Group) Reset() {
 	*x = Group{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[30]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1604,7 +1891,7 @@ func (x *Group) String() string {
 func (*Group) ProtoMessage() {}
 
 func (x *Group) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[30]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1617,7 +1904,7 @@ func (x *Group) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Group.ProtoReflect.Descriptor instead.
 func (*Group) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{30}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *Group) GetGroupId() string {
@@ -1679,7 +1966,7 @@ type PutGroupRequest struct {
 
 func (x *PutGroupRequest) Reset() {
 	*x = PutGroupRequest{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[31]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1691,7 +1978,7 @@ func (x *PutGroupRequest) String() string {
 func (*PutGroupRequest) ProtoMessage() {}
 
 func (x *PutGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[31]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1704,7 +1991,7 @@ func (x *PutGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutGroupRequest.ProtoReflect.Descriptor instead.
 func (*PutGroupRequest) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{31}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *PutGroupRequest) GetGroupId() string {
@@ -1730,7 +2017,7 @@ type PutGroupResponse struct {
 
 func (x *PutGroupResponse) Reset() {
 	*x = PutGroupResponse{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[32]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1742,7 +2029,7 @@ func (x *PutGroupResponse) String() string {
 func (*PutGroupResponse) ProtoMessage() {}
 
 func (x *PutGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[32]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1755,7 +2042,7 @@ func (x *PutGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PutGroupResponse.ProtoReflect.Descriptor instead.
 func (*PutGroupResponse) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{32}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *PutGroupResponse) GetGroup() *Group {
@@ -1774,7 +2061,7 @@ type GetGroupRequest struct {
 
 func (x *GetGroupRequest) Reset() {
 	*x = GetGroupRequest{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[33]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1786,7 +2073,7 @@ func (x *GetGroupRequest) String() string {
 func (*GetGroupRequest) ProtoMessage() {}
 
 func (x *GetGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[33]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1799,7 +2086,7 @@ func (x *GetGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGroupRequest.ProtoReflect.Descriptor instead.
 func (*GetGroupRequest) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{33}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *GetGroupRequest) GetGroupId() string {
@@ -1818,7 +2105,7 @@ type GetGroupResponse struct {
 
 func (x *GetGroupResponse) Reset() {
 	*x = GetGroupResponse{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[34]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1830,7 +2117,7 @@ func (x *GetGroupResponse) String() string {
 func (*GetGroupResponse) ProtoMessage() {}
 
 func (x *GetGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[34]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1843,7 +2130,7 @@ func (x *GetGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetGroupResponse.ProtoReflect.Descriptor instead.
 func (*GetGroupResponse) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{34}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *GetGroupResponse) GetGroup() *Group {
@@ -1862,7 +2149,7 @@ type DeleteGroupRequest struct {
 
 func (x *DeleteGroupRequest) Reset() {
 	*x = DeleteGroupRequest{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[35]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1874,7 +2161,7 @@ func (x *DeleteGroupRequest) String() string {
 func (*DeleteGroupRequest) ProtoMessage() {}
 
 func (x *DeleteGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[35]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1887,7 +2174,7 @@ func (x *DeleteGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteGroupRequest.ProtoReflect.Descriptor instead.
 func (*DeleteGroupRequest) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{35}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *DeleteGroupRequest) GetGroupId() string {
@@ -1905,7 +2192,7 @@ type DeleteGroupResponse struct {
 
 func (x *DeleteGroupResponse) Reset() {
 	*x = DeleteGroupResponse{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[36]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1917,7 +2204,7 @@ func (x *DeleteGroupResponse) String() string {
 func (*DeleteGroupResponse) ProtoMessage() {}
 
 func (x *DeleteGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[36]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1930,7 +2217,7 @@ func (x *DeleteGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteGroupResponse.ProtoReflect.Descriptor instead.
 func (*DeleteGroupResponse) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{36}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{41}
 }
 
 type SetVolumeGroupRequest struct {
@@ -1944,7 +2231,7 @@ type SetVolumeGroupRequest struct {
 
 func (x *SetVolumeGroupRequest) Reset() {
 	*x = SetVolumeGroupRequest{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[37]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1956,7 +2243,7 @@ func (x *SetVolumeGroupRequest) String() string {
 func (*SetVolumeGroupRequest) ProtoMessage() {}
 
 func (x *SetVolumeGroupRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[37]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1969,7 +2256,7 @@ func (x *SetVolumeGroupRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetVolumeGroupRequest.ProtoReflect.Descriptor instead.
 func (*SetVolumeGroupRequest) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{37}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *SetVolumeGroupRequest) GetVolumeId() string {
@@ -2002,7 +2289,7 @@ type SetVolumeGroupResponse struct {
 
 func (x *SetVolumeGroupResponse) Reset() {
 	*x = SetVolumeGroupResponse{}
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[38]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2014,7 +2301,7 @@ func (x *SetVolumeGroupResponse) String() string {
 func (*SetVolumeGroupResponse) ProtoMessage() {}
 
 func (x *SetVolumeGroupResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_volume_v1_volume_proto_msgTypes[38]
+	mi := &file_kild_volume_v1_volume_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2027,7 +2314,7 @@ func (x *SetVolumeGroupResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetVolumeGroupResponse.ProtoReflect.Descriptor instead.
 func (*SetVolumeGroupResponse) Descriptor() ([]byte, []int) {
-	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{38}
+	return file_kild_volume_v1_volume_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *SetVolumeGroupResponse) GetVolume() *Volume {
@@ -2041,13 +2328,14 @@ var File_kild_volume_v1_volume_proto protoreflect.FileDescriptor
 
 const file_kild_volume_v1_volume_proto_rawDesc = "" +
 	"\n" +
-	"\x1bkild/volume/v1/volume.proto\x12\x0ekild.volume.v1\x1a!kild/component/v1/component.proto\"\x91\x01\n" +
+	"\x1bkild/volume/v1/volume.proto\x12\x0ekild.volume.v1\x1a!kild/component/v1/component.proto\x1a\x19kild/files/v1/files.proto\"\xa7\x01\n" +
 	"\fCapabilities\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x1c\n" +
 	"\tsnapshots\x18\x02 \x01(\bR\tsnapshots\x12\x14\n" +
 	"\x05quota\x18\x03 \x01(\bR\x05quota\x12\x16\n" +
 	"\x06resize\x18\x04 \x01(\bR\x06resize\x12!\n" +
-	"\fshared_quota\x18\x05 \x01(\bR\vsharedQuota\"\x18\n" +
+	"\fshared_quota\x18\x05 \x01(\bR\vsharedQuota\x12\x14\n" +
+	"\x05files\x18\x06 \x01(\bR\x05files\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"[\n" +
 	"\x17GetCapabilitiesResponse\x12@\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1c.kild.volume.v1.CapabilitiesR\fcapabilities\"\xde\x01\n" +
@@ -2138,15 +2426,44 @@ const file_kild_volume_v1_volume_proto_rawDesc = "" +
 	"\n" +
 	"free_bytes\x18\x03 \x01(\x04R\tfreeBytes\x12\x14\n" +
 	"\x05files\x18\x04 \x01(\x04R\x05files\x12$\n" +
-	"\x0emeasured_at_ms\x18\x05 \x01(\x03R\fmeasuredAtMs\"O\n" +
+	"\x0emeasured_at_ms\x18\x05 \x01(\x03R\fmeasuredAtMs\"\xcf\x01\n" +
 	"\x0fSnapshotRequest\x12\x1b\n" +
 	"\tvolume_id\x18\x01 \x01(\tR\bvolumeId\x12\x1f\n" +
 	"\vsnapshot_id\x18\x02 \x01(\tR\n" +
-	"snapshotId\"W\n" +
+	"snapshotId\x12C\n" +
+	"\x06labels\x18\x03 \x03(\v2+.kild.volume.v1.SnapshotRequest.LabelsEntryR\x06labels\x1a9\n" +
+	"\vLabelsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x93\x01\n" +
 	"\x10SnapshotResponse\x12\x1f\n" +
 	"\vsnapshot_id\x18\x01 \x01(\tR\n" +
 	"snapshotId\x12\"\n" +
-	"\rcreated_at_ms\x18\x02 \x01(\x03R\vcreatedAtMs\"_\n" +
+	"\rcreated_at_ms\x18\x02 \x01(\x03R\vcreatedAtMs\x12:\n" +
+	"\bsnapshot\x18\x03 \x01(\v2\x1e.kild.volume.v1.VolumeSnapshotR\bsnapshot\"\xbb\x02\n" +
+	"\x0eVolumeSnapshot\x12\x1f\n" +
+	"\vsnapshot_id\x18\x01 \x01(\tR\n" +
+	"snapshotId\x12\x1b\n" +
+	"\tvolume_id\x18\x02 \x01(\tR\bvolumeId\x12\"\n" +
+	"\rcreated_at_ms\x18\x03 \x01(\x03R\vcreatedAtMs\x12B\n" +
+	"\x06labels\x18\x04 \x03(\v2*.kild.volume.v1.VolumeSnapshot.LabelsEntryR\x06labels\x12\x1d\n" +
+	"\n" +
+	"used_bytes\x18\x05 \x01(\x04R\tusedBytes\x12)\n" +
+	"\x10referenced_bytes\x18\x06 \x01(\x04R\x0freferencedBytes\x1a9\n" +
+	"\vLabelsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xb8\x01\n" +
+	"\x14ListSnapshotsRequest\x12\x1b\n" +
+	"\tvolume_id\x18\x01 \x01(\tR\bvolumeId\x12H\n" +
+	"\x06labels\x18\x02 \x03(\v20.kild.volume.v1.ListSnapshotsRequest.LabelsEntryR\x06labels\x1a9\n" +
+	"\vLabelsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"U\n" +
+	"\x15ListSnapshotsResponse\x12<\n" +
+	"\tsnapshots\x18\x01 \x03(\v2\x1e.kild.volume.v1.VolumeSnapshotR\tsnapshots\"8\n" +
+	"\x15DeleteSnapshotRequest\x12\x1f\n" +
+	"\vsnapshot_id\x18\x01 \x01(\tR\n" +
+	"snapshotId\"\x18\n" +
+	"\x16DeleteSnapshotResponse\"_\n" +
 	"\fCloneRequest\x12\x1f\n" +
 	"\vsnapshot_id\x18\x01 \x01(\tR\n" +
 	"snapshotId\x12.\n" +
@@ -2187,8 +2504,7 @@ const file_kild_volume_v1_volume_proto_rawDesc = "" +
 	"\n" +
 	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\"H\n" +
 	"\x16SetVolumeGroupResponse\x12.\n" +
-	"\x06volume\x18\x01 \x01(\v2\x16.kild.volume.v1.VolumeR\x06volume2\xb0\n" +
-	"\n" +
+	"\x06volume\x18\x01 \x01(\v2\x16.kild.volume.v1.VolumeR\x06volume2\xd4\r\n" +
 	"\rVolumeService\x12b\n" +
 	"\x0fGetCapabilities\x12&.kild.volume.v1.GetCapabilitiesRequest\x1a'.kild.volume.v1.GetCapabilitiesResponse\x12M\n" +
 	"\bValidate\x12\x1f.kild.volume.v1.ValidateRequest\x1a .kild.volume.v1.ValidateResponse\x12G\n" +
@@ -2202,11 +2518,16 @@ const file_kild_volume_v1_volume_proto_rawDesc = "" +
 	"\x05Usage\x12\x1c.kild.volume.v1.UsageRequest\x1a\x1d.kild.volume.v1.UsageResponse\x12M\n" +
 	"\bSnapshot\x12\x1f.kild.volume.v1.SnapshotRequest\x1a .kild.volume.v1.SnapshotResponse\x12D\n" +
 	"\x05Clone\x12\x1c.kild.volume.v1.CloneRequest\x1a\x1d.kild.volume.v1.CloneResponse\x12J\n" +
-	"\aRestore\x12\x1e.kild.volume.v1.RestoreRequest\x1a\x1f.kild.volume.v1.RestoreResponse\x12M\n" +
+	"\aRestore\x12\x1e.kild.volume.v1.RestoreRequest\x1a\x1f.kild.volume.v1.RestoreResponse\x12\\\n" +
+	"\rListSnapshots\x12$.kild.volume.v1.ListSnapshotsRequest\x1a%.kild.volume.v1.ListSnapshotsResponse\x12_\n" +
+	"\x0eDeleteSnapshot\x12%.kild.volume.v1.DeleteSnapshotRequest\x1a&.kild.volume.v1.DeleteSnapshotResponse\x12M\n" +
 	"\bPutGroup\x12\x1f.kild.volume.v1.PutGroupRequest\x1a .kild.volume.v1.PutGroupResponse\x12M\n" +
 	"\bGetGroup\x12\x1f.kild.volume.v1.GetGroupRequest\x1a .kild.volume.v1.GetGroupResponse\x12V\n" +
 	"\vDeleteGroup\x12\".kild.volume.v1.DeleteGroupRequest\x1a#.kild.volume.v1.DeleteGroupResponse\x12_\n" +
-	"\x0eSetVolumeGroup\x12%.kild.volume.v1.SetVolumeGroupRequest\x1a&.kild.volume.v1.SetVolumeGroupResponseB7Z5github.com/lu2000luk/kild/gen/kild/volume/v1;volumev1b\x06proto3"
+	"\x0eSetVolumeGroup\x12%.kild.volume.v1.SetVolumeGroupRequest\x1a&.kild.volume.v1.SetVolumeGroupResponse\x12B\n" +
+	"\x05Files\x12\x1b.kild.files.v1.FilesRequest\x1a\x1c.kild.files.v1.FilesResponse\x12M\n" +
+	"\bReadFile\x12\x1e.kild.files.v1.ReadFileRequest\x1a\x1f.kild.files.v1.ReadFileResponse0\x01\x12P\n" +
+	"\tWriteFile\x12\x1f.kild.files.v1.WriteFileRequest\x1a .kild.files.v1.WriteFileResponse(\x01B7Z5github.com/lu2000luk/kild/gen/kild/volume/v1;volumev1b\x06proto3"
 
 var (
 	file_kild_volume_v1_volume_proto_rawDescOnce sync.Once
@@ -2220,7 +2541,7 @@ func file_kild_volume_v1_volume_proto_rawDescGZIP() []byte {
 	return file_kild_volume_v1_volume_proto_rawDescData
 }
 
-var file_kild_volume_v1_volume_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
+var file_kild_volume_v1_volume_proto_msgTypes = make([]protoimpl.MessageInfo, 50)
 var file_kild_volume_v1_volume_proto_goTypes = []any{
 	(*Capabilities)(nil),            // 0: kild.volume.v1.Capabilities
 	(*GetCapabilitiesRequest)(nil),  // 1: kild.volume.v1.GetCapabilitiesRequest
@@ -2248,85 +2569,114 @@ var file_kild_volume_v1_volume_proto_goTypes = []any{
 	(*UsageResponse)(nil),           // 23: kild.volume.v1.UsageResponse
 	(*SnapshotRequest)(nil),         // 24: kild.volume.v1.SnapshotRequest
 	(*SnapshotResponse)(nil),        // 25: kild.volume.v1.SnapshotResponse
-	(*CloneRequest)(nil),            // 26: kild.volume.v1.CloneRequest
-	(*CloneResponse)(nil),           // 27: kild.volume.v1.CloneResponse
-	(*RestoreRequest)(nil),          // 28: kild.volume.v1.RestoreRequest
-	(*RestoreResponse)(nil),         // 29: kild.volume.v1.RestoreResponse
-	(*Group)(nil),                   // 30: kild.volume.v1.Group
-	(*PutGroupRequest)(nil),         // 31: kild.volume.v1.PutGroupRequest
-	(*PutGroupResponse)(nil),        // 32: kild.volume.v1.PutGroupResponse
-	(*GetGroupRequest)(nil),         // 33: kild.volume.v1.GetGroupRequest
-	(*GetGroupResponse)(nil),        // 34: kild.volume.v1.GetGroupResponse
-	(*DeleteGroupRequest)(nil),      // 35: kild.volume.v1.DeleteGroupRequest
-	(*DeleteGroupResponse)(nil),     // 36: kild.volume.v1.DeleteGroupResponse
-	(*SetVolumeGroupRequest)(nil),   // 37: kild.volume.v1.SetVolumeGroupRequest
-	(*SetVolumeGroupResponse)(nil),  // 38: kild.volume.v1.SetVolumeGroupResponse
-	nil,                             // 39: kild.volume.v1.VolumeSpec.LabelsEntry
-	nil,                             // 40: kild.volume.v1.Volume.LabelsEntry
-	nil,                             // 41: kild.volume.v1.ListRequest.LabelsEntry
-	(*v1.Diagnostics)(nil),          // 42: kild.component.v1.Diagnostics
+	(*VolumeSnapshot)(nil),          // 26: kild.volume.v1.VolumeSnapshot
+	(*ListSnapshotsRequest)(nil),    // 27: kild.volume.v1.ListSnapshotsRequest
+	(*ListSnapshotsResponse)(nil),   // 28: kild.volume.v1.ListSnapshotsResponse
+	(*DeleteSnapshotRequest)(nil),   // 29: kild.volume.v1.DeleteSnapshotRequest
+	(*DeleteSnapshotResponse)(nil),  // 30: kild.volume.v1.DeleteSnapshotResponse
+	(*CloneRequest)(nil),            // 31: kild.volume.v1.CloneRequest
+	(*CloneResponse)(nil),           // 32: kild.volume.v1.CloneResponse
+	(*RestoreRequest)(nil),          // 33: kild.volume.v1.RestoreRequest
+	(*RestoreResponse)(nil),         // 34: kild.volume.v1.RestoreResponse
+	(*Group)(nil),                   // 35: kild.volume.v1.Group
+	(*PutGroupRequest)(nil),         // 36: kild.volume.v1.PutGroupRequest
+	(*PutGroupResponse)(nil),        // 37: kild.volume.v1.PutGroupResponse
+	(*GetGroupRequest)(nil),         // 38: kild.volume.v1.GetGroupRequest
+	(*GetGroupResponse)(nil),        // 39: kild.volume.v1.GetGroupResponse
+	(*DeleteGroupRequest)(nil),      // 40: kild.volume.v1.DeleteGroupRequest
+	(*DeleteGroupResponse)(nil),     // 41: kild.volume.v1.DeleteGroupResponse
+	(*SetVolumeGroupRequest)(nil),   // 42: kild.volume.v1.SetVolumeGroupRequest
+	(*SetVolumeGroupResponse)(nil),  // 43: kild.volume.v1.SetVolumeGroupResponse
+	nil,                             // 44: kild.volume.v1.VolumeSpec.LabelsEntry
+	nil,                             // 45: kild.volume.v1.Volume.LabelsEntry
+	nil,                             // 46: kild.volume.v1.ListRequest.LabelsEntry
+	nil,                             // 47: kild.volume.v1.SnapshotRequest.LabelsEntry
+	nil,                             // 48: kild.volume.v1.VolumeSnapshot.LabelsEntry
+	nil,                             // 49: kild.volume.v1.ListSnapshotsRequest.LabelsEntry
+	(*v1.Diagnostics)(nil),          // 50: kild.component.v1.Diagnostics
+	(*v11.FilesRequest)(nil),        // 51: kild.files.v1.FilesRequest
+	(*v11.ReadFileRequest)(nil),     // 52: kild.files.v1.ReadFileRequest
+	(*v11.WriteFileRequest)(nil),    // 53: kild.files.v1.WriteFileRequest
+	(*v11.FilesResponse)(nil),       // 54: kild.files.v1.FilesResponse
+	(*v11.ReadFileResponse)(nil),    // 55: kild.files.v1.ReadFileResponse
+	(*v11.WriteFileResponse)(nil),   // 56: kild.files.v1.WriteFileResponse
 }
 var file_kild_volume_v1_volume_proto_depIdxs = []int32{
 	0,  // 0: kild.volume.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.volume.v1.Capabilities
-	39, // 1: kild.volume.v1.VolumeSpec.labels:type_name -> kild.volume.v1.VolumeSpec.LabelsEntry
-	40, // 2: kild.volume.v1.Volume.labels:type_name -> kild.volume.v1.Volume.LabelsEntry
+	44, // 1: kild.volume.v1.VolumeSpec.labels:type_name -> kild.volume.v1.VolumeSpec.LabelsEntry
+	45, // 2: kild.volume.v1.Volume.labels:type_name -> kild.volume.v1.Volume.LabelsEntry
 	4,  // 3: kild.volume.v1.Volume.lease:type_name -> kild.volume.v1.Lease
 	3,  // 4: kild.volume.v1.ValidateRequest.spec:type_name -> kild.volume.v1.VolumeSpec
-	42, // 5: kild.volume.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	50, // 5: kild.volume.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
 	3,  // 6: kild.volume.v1.CreateRequest.spec:type_name -> kild.volume.v1.VolumeSpec
 	5,  // 7: kild.volume.v1.CreateResponse.volume:type_name -> kild.volume.v1.Volume
 	5,  // 8: kild.volume.v1.GetResponse.volume:type_name -> kild.volume.v1.Volume
-	41, // 9: kild.volume.v1.ListRequest.labels:type_name -> kild.volume.v1.ListRequest.LabelsEntry
+	46, // 9: kild.volume.v1.ListRequest.labels:type_name -> kild.volume.v1.ListRequest.LabelsEntry
 	5,  // 10: kild.volume.v1.ListResponse.volumes:type_name -> kild.volume.v1.Volume
 	5,  // 11: kild.volume.v1.ResizeResponse.volume:type_name -> kild.volume.v1.Volume
 	4,  // 12: kild.volume.v1.AttachResponse.lease:type_name -> kild.volume.v1.Lease
 	5,  // 13: kild.volume.v1.AttachResponse.volume:type_name -> kild.volume.v1.Volume
-	3,  // 14: kild.volume.v1.CloneRequest.spec:type_name -> kild.volume.v1.VolumeSpec
-	5,  // 15: kild.volume.v1.CloneResponse.volume:type_name -> kild.volume.v1.Volume
-	3,  // 16: kild.volume.v1.RestoreRequest.spec:type_name -> kild.volume.v1.VolumeSpec
-	5,  // 17: kild.volume.v1.RestoreResponse.volume:type_name -> kild.volume.v1.Volume
-	30, // 18: kild.volume.v1.PutGroupResponse.group:type_name -> kild.volume.v1.Group
-	30, // 19: kild.volume.v1.GetGroupResponse.group:type_name -> kild.volume.v1.Group
-	5,  // 20: kild.volume.v1.SetVolumeGroupResponse.volume:type_name -> kild.volume.v1.Volume
-	1,  // 21: kild.volume.v1.VolumeService.GetCapabilities:input_type -> kild.volume.v1.GetCapabilitiesRequest
-	6,  // 22: kild.volume.v1.VolumeService.Validate:input_type -> kild.volume.v1.ValidateRequest
-	8,  // 23: kild.volume.v1.VolumeService.Create:input_type -> kild.volume.v1.CreateRequest
-	10, // 24: kild.volume.v1.VolumeService.Get:input_type -> kild.volume.v1.GetRequest
-	12, // 25: kild.volume.v1.VolumeService.List:input_type -> kild.volume.v1.ListRequest
-	14, // 26: kild.volume.v1.VolumeService.Resize:input_type -> kild.volume.v1.ResizeRequest
-	16, // 27: kild.volume.v1.VolumeService.Delete:input_type -> kild.volume.v1.DeleteRequest
-	18, // 28: kild.volume.v1.VolumeService.Attach:input_type -> kild.volume.v1.AttachRequest
-	20, // 29: kild.volume.v1.VolumeService.Detach:input_type -> kild.volume.v1.DetachRequest
-	22, // 30: kild.volume.v1.VolumeService.Usage:input_type -> kild.volume.v1.UsageRequest
-	24, // 31: kild.volume.v1.VolumeService.Snapshot:input_type -> kild.volume.v1.SnapshotRequest
-	26, // 32: kild.volume.v1.VolumeService.Clone:input_type -> kild.volume.v1.CloneRequest
-	28, // 33: kild.volume.v1.VolumeService.Restore:input_type -> kild.volume.v1.RestoreRequest
-	31, // 34: kild.volume.v1.VolumeService.PutGroup:input_type -> kild.volume.v1.PutGroupRequest
-	33, // 35: kild.volume.v1.VolumeService.GetGroup:input_type -> kild.volume.v1.GetGroupRequest
-	35, // 36: kild.volume.v1.VolumeService.DeleteGroup:input_type -> kild.volume.v1.DeleteGroupRequest
-	37, // 37: kild.volume.v1.VolumeService.SetVolumeGroup:input_type -> kild.volume.v1.SetVolumeGroupRequest
-	2,  // 38: kild.volume.v1.VolumeService.GetCapabilities:output_type -> kild.volume.v1.GetCapabilitiesResponse
-	7,  // 39: kild.volume.v1.VolumeService.Validate:output_type -> kild.volume.v1.ValidateResponse
-	9,  // 40: kild.volume.v1.VolumeService.Create:output_type -> kild.volume.v1.CreateResponse
-	11, // 41: kild.volume.v1.VolumeService.Get:output_type -> kild.volume.v1.GetResponse
-	13, // 42: kild.volume.v1.VolumeService.List:output_type -> kild.volume.v1.ListResponse
-	15, // 43: kild.volume.v1.VolumeService.Resize:output_type -> kild.volume.v1.ResizeResponse
-	17, // 44: kild.volume.v1.VolumeService.Delete:output_type -> kild.volume.v1.DeleteResponse
-	19, // 45: kild.volume.v1.VolumeService.Attach:output_type -> kild.volume.v1.AttachResponse
-	21, // 46: kild.volume.v1.VolumeService.Detach:output_type -> kild.volume.v1.DetachResponse
-	23, // 47: kild.volume.v1.VolumeService.Usage:output_type -> kild.volume.v1.UsageResponse
-	25, // 48: kild.volume.v1.VolumeService.Snapshot:output_type -> kild.volume.v1.SnapshotResponse
-	27, // 49: kild.volume.v1.VolumeService.Clone:output_type -> kild.volume.v1.CloneResponse
-	29, // 50: kild.volume.v1.VolumeService.Restore:output_type -> kild.volume.v1.RestoreResponse
-	32, // 51: kild.volume.v1.VolumeService.PutGroup:output_type -> kild.volume.v1.PutGroupResponse
-	34, // 52: kild.volume.v1.VolumeService.GetGroup:output_type -> kild.volume.v1.GetGroupResponse
-	36, // 53: kild.volume.v1.VolumeService.DeleteGroup:output_type -> kild.volume.v1.DeleteGroupResponse
-	38, // 54: kild.volume.v1.VolumeService.SetVolumeGroup:output_type -> kild.volume.v1.SetVolumeGroupResponse
-	38, // [38:55] is the sub-list for method output_type
-	21, // [21:38] is the sub-list for method input_type
-	21, // [21:21] is the sub-list for extension type_name
-	21, // [21:21] is the sub-list for extension extendee
-	0,  // [0:21] is the sub-list for field type_name
+	47, // 14: kild.volume.v1.SnapshotRequest.labels:type_name -> kild.volume.v1.SnapshotRequest.LabelsEntry
+	26, // 15: kild.volume.v1.SnapshotResponse.snapshot:type_name -> kild.volume.v1.VolumeSnapshot
+	48, // 16: kild.volume.v1.VolumeSnapshot.labels:type_name -> kild.volume.v1.VolumeSnapshot.LabelsEntry
+	49, // 17: kild.volume.v1.ListSnapshotsRequest.labels:type_name -> kild.volume.v1.ListSnapshotsRequest.LabelsEntry
+	26, // 18: kild.volume.v1.ListSnapshotsResponse.snapshots:type_name -> kild.volume.v1.VolumeSnapshot
+	3,  // 19: kild.volume.v1.CloneRequest.spec:type_name -> kild.volume.v1.VolumeSpec
+	5,  // 20: kild.volume.v1.CloneResponse.volume:type_name -> kild.volume.v1.Volume
+	3,  // 21: kild.volume.v1.RestoreRequest.spec:type_name -> kild.volume.v1.VolumeSpec
+	5,  // 22: kild.volume.v1.RestoreResponse.volume:type_name -> kild.volume.v1.Volume
+	35, // 23: kild.volume.v1.PutGroupResponse.group:type_name -> kild.volume.v1.Group
+	35, // 24: kild.volume.v1.GetGroupResponse.group:type_name -> kild.volume.v1.Group
+	5,  // 25: kild.volume.v1.SetVolumeGroupResponse.volume:type_name -> kild.volume.v1.Volume
+	1,  // 26: kild.volume.v1.VolumeService.GetCapabilities:input_type -> kild.volume.v1.GetCapabilitiesRequest
+	6,  // 27: kild.volume.v1.VolumeService.Validate:input_type -> kild.volume.v1.ValidateRequest
+	8,  // 28: kild.volume.v1.VolumeService.Create:input_type -> kild.volume.v1.CreateRequest
+	10, // 29: kild.volume.v1.VolumeService.Get:input_type -> kild.volume.v1.GetRequest
+	12, // 30: kild.volume.v1.VolumeService.List:input_type -> kild.volume.v1.ListRequest
+	14, // 31: kild.volume.v1.VolumeService.Resize:input_type -> kild.volume.v1.ResizeRequest
+	16, // 32: kild.volume.v1.VolumeService.Delete:input_type -> kild.volume.v1.DeleteRequest
+	18, // 33: kild.volume.v1.VolumeService.Attach:input_type -> kild.volume.v1.AttachRequest
+	20, // 34: kild.volume.v1.VolumeService.Detach:input_type -> kild.volume.v1.DetachRequest
+	22, // 35: kild.volume.v1.VolumeService.Usage:input_type -> kild.volume.v1.UsageRequest
+	24, // 36: kild.volume.v1.VolumeService.Snapshot:input_type -> kild.volume.v1.SnapshotRequest
+	31, // 37: kild.volume.v1.VolumeService.Clone:input_type -> kild.volume.v1.CloneRequest
+	33, // 38: kild.volume.v1.VolumeService.Restore:input_type -> kild.volume.v1.RestoreRequest
+	27, // 39: kild.volume.v1.VolumeService.ListSnapshots:input_type -> kild.volume.v1.ListSnapshotsRequest
+	29, // 40: kild.volume.v1.VolumeService.DeleteSnapshot:input_type -> kild.volume.v1.DeleteSnapshotRequest
+	36, // 41: kild.volume.v1.VolumeService.PutGroup:input_type -> kild.volume.v1.PutGroupRequest
+	38, // 42: kild.volume.v1.VolumeService.GetGroup:input_type -> kild.volume.v1.GetGroupRequest
+	40, // 43: kild.volume.v1.VolumeService.DeleteGroup:input_type -> kild.volume.v1.DeleteGroupRequest
+	42, // 44: kild.volume.v1.VolumeService.SetVolumeGroup:input_type -> kild.volume.v1.SetVolumeGroupRequest
+	51, // 45: kild.volume.v1.VolumeService.Files:input_type -> kild.files.v1.FilesRequest
+	52, // 46: kild.volume.v1.VolumeService.ReadFile:input_type -> kild.files.v1.ReadFileRequest
+	53, // 47: kild.volume.v1.VolumeService.WriteFile:input_type -> kild.files.v1.WriteFileRequest
+	2,  // 48: kild.volume.v1.VolumeService.GetCapabilities:output_type -> kild.volume.v1.GetCapabilitiesResponse
+	7,  // 49: kild.volume.v1.VolumeService.Validate:output_type -> kild.volume.v1.ValidateResponse
+	9,  // 50: kild.volume.v1.VolumeService.Create:output_type -> kild.volume.v1.CreateResponse
+	11, // 51: kild.volume.v1.VolumeService.Get:output_type -> kild.volume.v1.GetResponse
+	13, // 52: kild.volume.v1.VolumeService.List:output_type -> kild.volume.v1.ListResponse
+	15, // 53: kild.volume.v1.VolumeService.Resize:output_type -> kild.volume.v1.ResizeResponse
+	17, // 54: kild.volume.v1.VolumeService.Delete:output_type -> kild.volume.v1.DeleteResponse
+	19, // 55: kild.volume.v1.VolumeService.Attach:output_type -> kild.volume.v1.AttachResponse
+	21, // 56: kild.volume.v1.VolumeService.Detach:output_type -> kild.volume.v1.DetachResponse
+	23, // 57: kild.volume.v1.VolumeService.Usage:output_type -> kild.volume.v1.UsageResponse
+	25, // 58: kild.volume.v1.VolumeService.Snapshot:output_type -> kild.volume.v1.SnapshotResponse
+	32, // 59: kild.volume.v1.VolumeService.Clone:output_type -> kild.volume.v1.CloneResponse
+	34, // 60: kild.volume.v1.VolumeService.Restore:output_type -> kild.volume.v1.RestoreResponse
+	28, // 61: kild.volume.v1.VolumeService.ListSnapshots:output_type -> kild.volume.v1.ListSnapshotsResponse
+	30, // 62: kild.volume.v1.VolumeService.DeleteSnapshot:output_type -> kild.volume.v1.DeleteSnapshotResponse
+	37, // 63: kild.volume.v1.VolumeService.PutGroup:output_type -> kild.volume.v1.PutGroupResponse
+	39, // 64: kild.volume.v1.VolumeService.GetGroup:output_type -> kild.volume.v1.GetGroupResponse
+	41, // 65: kild.volume.v1.VolumeService.DeleteGroup:output_type -> kild.volume.v1.DeleteGroupResponse
+	43, // 66: kild.volume.v1.VolumeService.SetVolumeGroup:output_type -> kild.volume.v1.SetVolumeGroupResponse
+	54, // 67: kild.volume.v1.VolumeService.Files:output_type -> kild.files.v1.FilesResponse
+	55, // 68: kild.volume.v1.VolumeService.ReadFile:output_type -> kild.files.v1.ReadFileResponse
+	56, // 69: kild.volume.v1.VolumeService.WriteFile:output_type -> kild.files.v1.WriteFileResponse
+	48, // [48:70] is the sub-list for method output_type
+	26, // [26:48] is the sub-list for method input_type
+	26, // [26:26] is the sub-list for extension type_name
+	26, // [26:26] is the sub-list for extension extendee
+	0,  // [0:26] is the sub-list for field type_name
 }
 
 func init() { file_kild_volume_v1_volume_proto_init() }
@@ -2340,7 +2690,7 @@ func file_kild_volume_v1_volume_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_volume_v1_volume_proto_rawDesc), len(file_kild_volume_v1_volume_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   42,
+			NumMessages:   50,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

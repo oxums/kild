@@ -254,6 +254,17 @@ var (
 	errLines  = []string{"ERROR upstream timed out after %dms", "ERROR connection reset by peer (10.0.3.%d)", "ERROR failed to process job %d: context deadline exceeded"}
 )
 
+// fill formats t with only as many args as it has verbs, so shorter templates
+// don't print "%!(EXTRA uint64=73)".
+func fill(t string, args ...uint64) string {
+	k := strings.Count(t, "%") - 2*strings.Count(t, "%%")
+	vs := make([]any, min(k, len(args)))
+	for i := range vs {
+		vs[i] = args[i]
+	}
+	return fmt.Sprintf(t, vs...)
+}
+
 // line picks the i-th line's text from templates matching the image.
 func (w *workload) line(i, at int64) (containerv1.LogStream, string) {
 	r := func(k uint64) uint64 { return sim.Seed(fmt.Sprintf("%s/%d/%d", w.Handle, i, k)) }
@@ -266,18 +277,23 @@ func (w *workload) line(i, at int64) (containerv1.LogStream, string) {
 		return containerv1.LogStream_LOG_STREAM_STDERR, fmt.Sprintf(errLines[n(1, uint64(len(errLines)))], 100+n(2, 4900))
 	}
 	if roll < 0.06+0.15*load {
-		return containerv1.LogStream_LOG_STREAM_STDERR, "WARN " + fmt.Sprintf(warnLines[n(1, uint64(len(warnLines)))], 50+n(2, 950))
+		t := warnLines[n(1, uint64(len(warnLines)))]
+		v := 50 + n(2, 950)
+		if strings.Contains(t, "%%") {
+			v = 80 + n(2, 20) // a percentage
+		}
+		return containerv1.LogStream_LOG_STREAM_STDERR, "WARN " + fill(t, v)
 	}
 	switch {
 	case strings.Contains(img, "postgres") || strings.Contains(img, "mysql"):
 		t := dbLines[n(1, uint64(len(dbLines)))]
-		return containerv1.LogStream_LOG_STREAM_STDERR, "LOG:  " + fmt.Sprintf(t, n(2, 400), n(3, 99))
+		return containerv1.LogStream_LOG_STREAM_STDERR, "LOG:  " + fill(t, n(2, 400), n(3, 99))
 	case strings.Contains(img, "redis") || strings.Contains(img, "valkey"):
 		t := cacheLines[n(1, uint64(len(cacheLines)))]
-		return containerv1.LogStream_LOG_STREAM_STDOUT, fmt.Sprintf("1:M "+t, n(2, 250), n(3, 9999))
+		return containerv1.LogStream_LOG_STREAM_STDOUT, fill("1:M "+t, n(2, 250), n(3, 9999))
 	case n(4, 3) == 0:
 		t := appLines[n(1, uint64(len(appLines)))]
-		return containerv1.LogStream_LOG_STREAM_STDOUT, "INFO " + fmt.Sprintf(t, n(2, 900), n(3, 99))
+		return containerv1.LogStream_LOG_STREAM_STDOUT, "INFO " + fill(t, n(2, 900), n(3, 99))
 	}
 	status := []int{200, 200, 200, 200, 201, 204, 301, 304, 404, 500}[n(5, 10)]
 	if status == 500 && load < 0.5 {

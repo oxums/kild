@@ -66,7 +66,15 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 		args = append(args, "--secret", "id="+sec.GetId()+",env="+v)
 		env = append(env, v+"="+sec.GetValue())
 	}
-	switch c := s.Cache; {
+	cache, cacheEnv, done, err := cacheSecrets(ctx, t, s.Cache, s.Dir, func(m string) {
+		emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{Text: m, Stream: "stderr"}}})
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	env = append(env, cacheEnv...)
+	switch c := cache; {
 	case c.GetDisabled():
 		args = append(args, "--no-cache")
 	case c != nil:
@@ -120,7 +128,11 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 				p.log("buildctl", l, "stderr")
 			}
 		}
-		return nil, connect.NewError(connect.CodeAborted, errors.New(hint(msg)))
+		msg = hint(msg)
+		if p.cause != "" {
+			msg += ". " + p.cause
+		}
+		return nil, connect.NewError(connect.CodeAborted, errors.New(msg))
 	}
 	var md map[string]any
 	b, err := os.ReadFile(meta)
@@ -224,6 +236,17 @@ func hint(msg string) string {
 	return msg
 }
 
+// causeOf recognises output lines whose cause the final BuildKit error hides
+// ("process ... did not complete successfully").
+func causeOf(line string) string {
+	switch {
+	case strings.Contains(line, "feature `edition2024` is required"):
+		return "A dependency needs Rust 1.85 or newer (edition 2024), and the build used an older Rust: Railpack picks the oldest Rust for Cargo.toml's edition when nothing pins a version. " +
+			"Set the service variable RAILPACK_RUST_VERSION (e.g. 1.90), or add rust-version = \"1.90\" under [package] in Cargo.toml, and deploy again"
+	}
+	return ""
+}
+
 // ---- rawjson progress → step events ----
 
 // The JSON form of BuildKit's client.SolveStatus (field names match case-insensitively).
@@ -268,6 +291,7 @@ type progress struct {
 	failed      string
 	statuses    map[string]bool
 	statusLines bool
+	cause       string // the fix for a well-known failure spotted in the build's output
 }
 
 func newProgress(emit func(*builderv1.BuildResponse)) *progress {
@@ -318,6 +342,9 @@ func (p *progress) start(d, name string, at time.Time) {
 }
 
 func (p *progress) log(d, text, stream string) {
+	if p.cause == "" {
+		p.cause = causeOf(text)
+	}
 	p.emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{StepId: stepID(d), Text: text, Stream: stream}}})
 }
 

@@ -83,6 +83,11 @@ type Deployment struct {
 	CreatedAt     time.Time       `json:"createdAt"`
 	UpdatedAt     time.Time       `json:"updatedAt"`
 	FinishedAt    *time.Time      `json:"finishedAt,omitempty"`
+
+	// Derived on read from the stored transitions (entering and leaving Building);
+	// nil for image deployments and in change events.
+	BuildStartedAt  *time.Time `json:"buildStartedAt,omitempty"`
+	BuildFinishedAt *time.Time `json:"buildFinishedAt,omitempty"`
 }
 
 // DeploymentTransition is one stored state change, for the deployment page.

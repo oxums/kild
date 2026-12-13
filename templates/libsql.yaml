@@ -1,0 +1,42 @@
+# libSQL server (sqld): SQLite over the network. Format: docs/templates.md.
+# Variables per tursodatabase/libsql docs/DOCKER.md. It listens without auth on the
+# environment's private network only (no public domain); add SQLD_AUTH_JWT_KEY to require tokens.
+services:
+  libsql:
+    image: ghcr.io/tursodatabase/libsql-server:${VERSION}
+    environment:
+      SQLD_NODE: primary
+      SQLD_HTTP_LISTEN_ADDR: 0.0.0.0:8080
+      SQLD_DB_PATH: /var/lib/sqld/data.sqld
+    ports: ["8080"]
+    volumes:
+      - data:/var/lib/sqld
+    x-kild:
+      name: libSQL
+      kind: database
+      icon: { kind: lucide, value: feather, color: "#4ff8d2" }
+      port: 8080
+      connect: [LIBSQL_URL]
+      exports:
+        # Plain HTTP inside the private network: clients use http:// (libsql:// means TLS).
+        LIBSQL_URL: http://${{ KILD_PRIVATE_DOMAIN }}:8080
+        LIBSQL_HOST: ${{ KILD_PRIVATE_DOMAIN }}
+        LIBSQL_PORT: "8080"
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: libsql
+  title: libSQL
+  description: SQLite as a server (sqld, the open-source core of Turso), reachable from every service in the environment.
+  category: database
+  tags: [sqlite, libsql, turso, sql]
+  icon: { kind: lucide, value: feather, color: "#4ff8d2" }
+  docs: https://github.com/tursodatabase/libsql/blob/main/docs/DOCKER.md
+  order: 8
+  inputs:
+    - name: VERSION
+      title: Version
+      setting: templates.versions.libsql
+      default: v0.24.33

@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { AbortDeploymentData, AbortDeploymentErrors, AbortDeploymentResponses, ApplyChangesetData, ApplyChangesetErrors, ApplyChangesetResponses, CheckDomainDnsData, CheckDomainDnsErrors, CheckDomainDnsResponses, CheckSetupTokenData, CheckSetupTokenErrors, CheckSetupTokenResponses, ComponentLogsData, ComponentLogsErrors, ComponentLogsResponses, ComponentUsageData, ComponentUsageErrors, ComponentUsageResponses, ConfigureComponentData, ConfigureComponentErrors, ConfigureComponentResponses, ConfirmRecoveryKeySavedData, ConfirmRecoveryKeySavedErrors, ConfirmRecoveryKeySavedResponses, ControlComponentData, ControlComponentErrors, ControlComponentResponses, CrashComponentData, CrashComponentErrors, CrashComponentResponses, CreateComponentData, CreateComponentErrors, CreateComponentResponses, CreateEnvironmentData, CreateEnvironmentErrors, CreateEnvironmentResponses, CreateProjectData, CreateProjectErrors, CreateProjectResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateUserData, CreateUserErrors, CreateUserResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteComponentData, DeleteComponentErrors, DeleteComponentResponses, DeleteEnvironmentData, DeleteEnvironmentErrors, DeleteEnvironmentResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectResponses, DetectBuildPlanData, DetectBuildPlanErrors, DetectBuildPlanResponses, DiscardChangeData, DiscardChangeErrors, DiscardChangeResponses, DiscardChangesetData, DiscardChangesetErrors, DiscardChangesetResponses, DoctorBundleData, DoctorBundleErrors, DoctorBundleResponses, GetChangesetData, GetChangesetErrors, GetChangesetResponses, GetComponentData, GetComponentErrors, GetComponentResponses, GetDeploymentData, GetDeploymentErrors, GetDeploymentResponses, GetDocumentData, GetDocumentErrors, GetDocumentResponses, GetEnvironmentData, GetEnvironmentErrors, GetEnvironmentResponses, GetEnvironmentViewData, GetEnvironmentViewErrors, GetEnvironmentViewResponses, GetMeData, GetMeErrors, GetMeResponses, GetProjectData, GetProjectErrors, GetProjectResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSetupData, GetSetupErrors, GetSetupRecoveryKeyData, GetSetupRecoveryKeyErrors, GetSetupRecoveryKeyResponses, GetSetupResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceResponses, GithubAppCallbackData, GithubAppCallbackErrors, GithubAppManifestData, GithubAppManifestErrors, GithubAppManifestResponses, HealthData, HealthErrors, HealthResponses, ListComponentCatalogData, ListComponentCatalogErrors, ListComponentCatalogResponses, ListComponentsData, ListComponentsErrors, ListComponentsResponses, ListEnvironmentDeploymentsData, ListEnvironmentDeploymentsErrors, ListEnvironmentDeploymentsResponses, ListEnvironmentsData, ListEnvironmentsErrors, ListEnvironmentsResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListProjectActivityData, ListProjectActivityErrors, ListProjectActivityResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListResourceDeploymentsData, ListResourceDeploymentsErrors, ListResourceDeploymentsResponses, ListRevisionsData, ListRevisionsErrors, ListRevisionsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListSettingsData, ListSettingsErrors, ListSettingsResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListUsersData, ListUsersErrors, ListUsersResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, LiveSocketData, LiveSocketErrors, LiveStatsData, LiveStatsErrors, LiveStatsResponses, LiveStreamData, LiveStreamResponses, LogShareProvidersData, LogShareProvidersErrors, LogShareProvidersResponses, PutDocumentData, PutDocumentErrors, PutDocumentResponses, RedeployResourceData, RedeployResourceErrors, RedeployResourceResponses, RenameComponentData, RenameComponentErrors, RenameComponentResponses, ResetSettingData, ResetSettingErrors, ResetSettingResponses, ResolveResourceVariablesData, ResolveResourceVariablesErrors, ResolveResourceVariablesResponses, ResourceLogsData, ResourceLogsErrors, ResourceLogsResponses, ResourceLogsStreamData, ResourceLogsStreamErrors, ResourceLogsStreamResponses, ResourceMetricsData, ResourceMetricsErrors, ResourceMetricsResponses, ResourceVariablesData, ResourceVariablesErrors, ResourceVariablesResponses, RestartResourceData, RestartResourceErrors, RestartResourceResponses, RevealRecoveryKeyData, RevealRecoveryKeyErrors, RevealRecoveryKeyResponses, RevokeOtherSessionsData, RevokeOtherSessionsErrors, RevokeOtherSessionsResponses, RevokeSessionData, RevokeSessionErrors, RevokeSessionResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RollbackDeploymentData, RollbackDeploymentErrors, RollbackDeploymentResponses, RotateMasterKeyData, RotateMasterKeyErrors, RotateMasterKeyResponses, RunDoctorData, RunDoctorErrors, RunDoctorResponses, SavePositionsData, SavePositionsErrors, SavePositionsResponses, SetDefaultComponentData, SetDefaultComponentErrors, SetDefaultComponentResponses, SetSettingData, SetSettingErrors, SetSettingResponses, SettingsSchemaData, SettingsSchemaErrors, SettingsSchemaResponses, SetupApplyComponentsData, SetupApplyComponentsErrors, SetupApplyComponentsResponses, SetupComponentProposalsData, SetupComponentProposalsErrors, SetupComponentProposalsResponses, SetupData, SetupErrors, SetupResponses, ShareResourceLogsData, ShareResourceLogsErrors, ShareResourceLogsResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, SourceWebhookData, SourceWebhookErrors, SourceWebhookResponses, StageChangeData, StageChangeErrors, StageChangeResponses, SuggestResourceVariablesData, SuggestResourceVariablesErrors, SuggestResourceVariablesResponses, TestComponentData, TestComponentErrors, TestComponentResponses, UpdateEnvironmentData, UpdateEnvironmentErrors, UpdateEnvironmentResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectResponses, UploadSourceData, UploadSourceErrors, UploadSourceResponses, VariableCatalogData, VariableCatalogErrors, VariableCatalogResponses } from './types.gen';
+import type { AbortDeploymentData, AbortDeploymentErrors, AbortDeploymentResponses, AbortRestoreData, AbortRestoreErrors, AbortRestoreResponses, AcceptInviteData, AcceptInviteErrors, AcceptInviteResponses, AckMonitorData, AckMonitorErrors, AckMonitorResponses, ApplyChangesetData, ApplyChangesetErrors, ApplyChangesetResponses, ApplyImageUpdateData, ApplyImageUpdateErrors, ApplyImageUpdateResponses, ApproveChangeRequestData, ApproveChangeRequestErrors, ApproveChangeRequestResponses, ApprovePreviewData, ApprovePreviewErrors, ApprovePreviewResponses, BrowseDatabaseData, BrowseDatabaseErrors, BrowseDatabaseResponses, BulkResourcesData, BulkResourcesErrors, BulkResourcesResponses, CachePruneData, CachePruneErrors, CachePruneResponses, CachePurgeData, CachePurgeErrors, CachePurgeResponses, CacheUsageData, CacheUsageErrors, CacheUsageResponses, CheckDomainDnsData, CheckDomainDnsErrors, CheckDomainDnsResponses, CheckForUpdateData, CheckForUpdateErrors, CheckForUpdateResponses, CheckImageUpdateData, CheckImageUpdateErrors, CheckImageUpdateResponses, CheckMirrorData, CheckMirrorErrors, CheckMirrorResponses, CheckSetupTokenData, CheckSetupTokenErrors, CheckSetupTokenResponses, ChmodFileData, ChmodFileErrors, ChmodFileResponses, ClassifyDatabaseQueryData, ClassifyDatabaseQueryErrors, ClassifyDatabaseQueryResponses, ClearReadNotificationsData, ClearReadNotificationsErrors, ClearReadNotificationsResponses, CloneVolumeSnapshotData, CloneVolumeSnapshotErrors, CloneVolumeSnapshotResponses, ComponentLogsData, ComponentLogsErrors, ComponentLogsResponses, ComponentUsageData, ComponentUsageErrors, ComponentUsageResponses, ConfigureComponentData, ConfigureComponentErrors, ConfigureComponentResponses, ConfirmRecoveryKeySavedData, ConfirmRecoveryKeySavedErrors, ConfirmRecoveryKeySavedResponses, ConnectResourcesData, ConnectResourcesErrors, ConnectResourcesResponses, ControlComponentData, ControlComponentErrors, ControlComponentResponses, CopyBucketObjectsData, CopyBucketObjectsErrors, CopyBucketObjectsResponses, CountProjectLogsData, CountProjectLogsErrors, CountProjectLogsResponses, CountUnreadNotificationsData, CountUnreadNotificationsErrors, CountUnreadNotificationsResponses, CrashComponentData, CrashComponentErrors, CrashComponentResponses, CreateBackupData, CreateBackupDestinationData, CreateBackupDestinationErrors, CreateBackupDestinationResponses, CreateBackupErrors, CreateBackupResponses, CreateBucketKeyData, CreateBucketKeyErrors, CreateBucketKeyResponses, CreateComponentData, CreateComponentErrors, CreateComponentResponses, CreateDashboardData, CreateDashboardErrors, CreateDashboardResponses, CreateEnvironmentData, CreateEnvironmentErrors, CreateEnvironmentResponses, CreateInstanceExportData, CreateInstanceExportErrors, CreateInstanceExportResponses, CreateInviteData, CreateInviteErrors, CreateInviteResponses, CreateMonitorData, CreateMonitorErrors, CreateMonitorResponses, CreateMyNotificationChannelData, CreateMyNotificationChannelErrors, CreateMyNotificationChannelResponses, CreateProjectData, CreateProjectErrors, CreateProjectNotificationChannelData, CreateProjectNotificationChannelErrors, CreateProjectNotificationChannelResponses, CreateProjectResponses, CreateRestoreData, CreateRestoreErrors, CreateRestoreResponses, CreateSsoProviderData, CreateSsoProviderErrors, CreateSsoProviderResponses, CreateTokenData, CreateTokenErrors, CreateTokenResponses, CreateTokenTrustData, CreateTokenTrustErrors, CreateTokenTrustResponses, CreateUserData, CreateUserErrors, CreateUserResponses, CreateWebhookData, CreateWebhookErrors, CreateWebhookResponses, CreateWorkspaceData, CreateWorkspaceErrors, CreateWorkspaceResponses, DeleteBackupData, DeleteBackupDestinationData, DeleteBackupDestinationErrors, DeleteBackupDestinationResponses, DeleteBackupErrors, DeleteBackupResponses, DeleteBucketObjectsData, DeleteBucketObjectsErrors, DeleteBucketObjectsResponses, DeleteComponentData, DeleteComponentErrors, DeleteComponentResponses, DeleteDashboardData, DeleteDashboardErrors, DeleteDashboardResponses, DeleteEnvironmentData, DeleteEnvironmentErrors, DeleteEnvironmentResponses, DeleteFileData, DeleteFileErrors, DeleteFileResponses, DeleteInstanceExportData, DeleteInstanceExportErrors, DeleteInstanceExportResponses, DeleteMonitorData, DeleteMonitorErrors, DeleteMonitorResponses, DeleteMyNotificationChannelData, DeleteMyNotificationChannelErrors, DeleteMyNotificationChannelResponses, DeleteNotificationData, DeleteNotificationErrors, DeleteNotificationResponses, DeleteNotificationsData, DeleteNotificationsErrors, DeleteNotificationsResponses, DeleteProjectData, DeleteProjectErrors, DeleteProjectNotificationChannelData, DeleteProjectNotificationChannelErrors, DeleteProjectNotificationChannelResponses, DeleteProjectResponses, DeleteSsoProviderData, DeleteSsoProviderErrors, DeleteSsoProviderResponses, DeleteTeamUserData, DeleteTeamUserErrors, DeleteTeamUserResponses, DeleteTokenTrustData, DeleteTokenTrustErrors, DeleteTokenTrustResponses, DeleteVolumeSnapshotData, DeleteVolumeSnapshotErrors, DeleteVolumeSnapshotResponses, DeleteWebhookData, DeleteWebhookErrors, DeleteWebhookResponses, DeployTemplateData, DeployTemplateErrors, DeployTemplateResponses, DetectBuildPlanData, DetectBuildPlanErrors, DetectBuildPlanResponses, DiscardChangeData, DiscardChangeErrors, DiscardChangeResponses, DiscardChangesetData, DiscardChangesetErrors, DiscardChangesetResponses, DiscoverSsoIssuerData, DiscoverSsoIssuerErrors, DiscoverSsoIssuerResponses, DoctorBundleData, DoctorBundleErrors, DoctorBundleResponses, DownloadBackupData, DownloadBackupErrors, DownloadBackupResponses, DownloadFileData, DownloadFileResponses, DownloadInstanceExportData, DownloadInstanceExportErrors, DownloadInstanceExportResponses, DuplicateDashboardData, DuplicateDashboardErrors, DuplicateDashboardResponses, DuplicateEnvironmentData, DuplicateEnvironmentErrors, DuplicateEnvironmentResponses, EmptyBucketData, EmptyBucketErrors, EmptyBucketResponses, EndShellSessionData, EndShellSessionErrors, EndShellSessionResponses, EraseBucketData, EraseBucketErrors, EraseBucketResponses, ExchangeTokenData, ExchangeTokenErrors, ExchangeTokenResponses, ExportAuditData, ExportAuditResponses, GetBackupData, GetBackupDestinationData, GetBackupDestinationErrors, GetBackupDestinationResponses, GetBackupErrors, GetBackupPolicyData, GetBackupPolicyErrors, GetBackupPolicyResponses, GetBackupResponses, GetBucketData, GetBucketErrors, GetBucketResponses, GetChangeRequestData, GetChangeRequestErrors, GetChangeRequestResponses, GetChangesetData, GetChangesetErrors, GetChangesetResponses, GetComponentData, GetComponentErrors, GetComponentResponses, GetDashboardData, GetDashboardErrors, GetDashboardResponses, GetDatabaseData, GetDatabaseErrors, GetDatabaseResponses, GetDeploymentData, GetDeploymentErrors, GetDeploymentResponses, GetDocumentData, GetDocumentErrors, GetDocumentResponses, GetEnvironmentData, GetEnvironmentErrors, GetEnvironmentResponses, GetEnvironmentViewData, GetEnvironmentViewErrors, GetEnvironmentViewResponses, GetFileContentData, GetFileContentErrors, GetFileContentResponses, GetGithubSourcesData, GetGithubSourcesErrors, GetGithubSourcesResponses, GetImageUpdateData, GetImageUpdateErrors, GetImageUpdateResponses, GetInstanceExportData, GetInstanceExportErrors, GetInstanceExportResponses, GetInstanceStoreData, GetInstanceStoreErrors, GetInstanceStoreResponses, GetMeData, GetMeErrors, GetMeResponses, GetMonitorData, GetMonitorErrors, GetMonitorResponses, GetNotificationPreferencesData, GetNotificationPreferencesErrors, GetNotificationPreferencesResponses, GetProjectData, GetProjectErrors, GetProjectFileSchemaData, GetProjectFileSchemaErrors, GetProjectFileSchemaResponses, GetProjectResponses, GetResourceCronData, GetResourceCronErrors, GetResourceCronResponses, GetRestoreData, GetRestoreErrors, GetRestoreResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetSetupData, GetSetupErrors, GetSetupRecoveryKeyData, GetSetupRecoveryKeyErrors, GetSetupRecoveryKeyResponses, GetSetupResponses, GetSshData, GetSshErrors, GetSshResponses, GetSsoPolicyData, GetSsoPolicyErrors, GetSsoPolicyResponses, GetTemplateData, GetTemplateErrors, GetTemplateResponses, GetTokenTrustData, GetTokenTrustErrors, GetTokenTrustResponses, GetTraceData, GetTraceErrors, GetTraceResponses, GetUpdateStatusData, GetUpdateStatusErrors, GetUpdateStatusResponses, GetWebhookData, GetWebhookDeliveryData, GetWebhookDeliveryErrors, GetWebhookDeliveryResponses, GetWebhookErrors, GetWebhookResponses, GetWorkspaceData, GetWorkspaceErrors, GetWorkspaceResponses, GithubAppCallbackData, GithubAppCallbackErrors, GithubAppManifestData, GithubAppManifestErrors, GithubAppManifestResponses, HealthData, HealthErrors, HealthResponses, IacApplyData, IacApplyErrors, IacApplyResponses, IacPlanData, IacPlanErrors, IacPlanResponses, IacPullData, IacPullErrors, IacPullResponses, ImportEnvData, ImportEnvErrors, ImportEnvResponses, InspectInviteData, InspectInviteErrors, InspectInviteResponses, ListAuditData, ListAuditErrors, ListAuditResponses, ListBackupDestinationsData, ListBackupDestinationsErrors, ListBackupDestinationsResponses, ListBackupPoliciesData, ListBackupPoliciesErrors, ListBackupPoliciesResponses, ListBackupsData, ListBackupsErrors, ListBackupsResponses, ListBucketKeysData, ListBucketKeysErrors, ListBucketKeysResponses, ListBucketObjectsData, ListBucketObjectsErrors, ListBucketObjectsResponses, ListBucketsData, ListBucketsErrors, ListBucketsResponses, ListChangeRequestsData, ListChangeRequestsErrors, ListChangeRequestsResponses, ListComponentCatalogData, ListComponentCatalogErrors, ListComponentCatalogResponses, ListComponentGrantsData, ListComponentGrantsErrors, ListComponentGrantsResponses, ListComponentsData, ListComponentsErrors, ListComponentsResponses, ListDashboardsData, ListDashboardsErrors, ListDashboardsResponses, ListDatabaseExtensionsData, ListDatabaseExtensionsErrors, ListDatabaseExtensionsResponses, ListDatabaseObjectsData, ListDatabaseObjectsErrors, ListDatabaseObjectsResponses, ListEnvironmentDeploymentsData, ListEnvironmentDeploymentsErrors, ListEnvironmentDeploymentsResponses, ListEnvironmentsData, ListEnvironmentsErrors, ListEnvironmentsResponses, ListEventsData, ListEventsErrors, ListEventsResponses, ListFilesData, ListFilesErrors, ListFilesResponses, ListGithubRepositoriesData, ListGithubRepositoriesErrors, ListGithubRepositoriesResponses, ListImageUpdatesData, ListImageUpdatesErrors, ListImageUpdatesResponses, ListInstanceExportsData, ListInstanceExportsErrors, ListInstanceExportsResponses, ListInvitesData, ListInvitesErrors, ListInvitesResponses, ListMirrorsData, ListMirrorsErrors, ListMirrorsResponses, ListMonitorsData, ListMonitorsErrors, ListMonitorsResponses, ListMyIdentitiesData, ListMyIdentitiesErrors, ListMyIdentitiesResponses, ListMyNotificationChannelsData, ListMyNotificationChannelsErrors, ListMyNotificationChannelsResponses, ListNotificationEventsData, ListNotificationEventsErrors, ListNotificationEventsResponses, ListNotificationsData, ListNotificationsErrors, ListNotificationsResponses, ListPreviewsData, ListPreviewsErrors, ListPreviewsResponses, ListProjectActivityData, ListProjectActivityErrors, ListProjectActivityResponses, ListProjectMembersData, ListProjectMembersErrors, ListProjectMembersResponses, ListProjectNotificationChannelsData, ListProjectNotificationChannelsErrors, ListProjectNotificationChannelsResponses, ListProjectsData, ListProjectsErrors, ListProjectsResponses, ListProjectWebhookDeliveriesData, ListProjectWebhookDeliveriesErrors, ListProjectWebhookDeliveriesResponses, ListResourceDeploymentsData, ListResourceDeploymentsErrors, ListResourceDeploymentsResponses, ListResourceFilesData, ListResourceFilesErrors, ListResourceFilesResponses, ListResourceReplicasData, ListResourceReplicasErrors, ListResourceReplicasResponses, ListRestoresData, ListRestoresErrors, ListRestoresResponses, ListRevisionsData, ListRevisionsErrors, ListRevisionsResponses, ListSessionsData, ListSessionsErrors, ListSessionsResponses, ListSettingsData, ListSettingsErrors, ListSettingsResponses, ListShellSessionsData, ListShellSessionsErrors, ListShellSessionsResponses, ListSsoProvidersData, ListSsoProvidersErrors, ListSsoProvidersResponses, ListTeamUsersData, ListTeamUsersErrors, ListTeamUsersResponses, ListTemplatesData, ListTemplatesErrors, ListTemplatesResponses, ListTokensData, ListTokensErrors, ListTokensResponses, ListTokenTrustsData, ListTokenTrustsErrors, ListTokenTrustsResponses, ListUsersData, ListUsersErrors, ListUsersResponses, ListVolumeSnapshotsData, ListVolumeSnapshotsErrors, ListVolumeSnapshotsResponses, ListWebhookDeliveriesData, ListWebhookDeliveriesErrors, ListWebhookDeliveriesResponses, ListWebhookEventTypesData, ListWebhookEventTypesErrors, ListWebhookEventTypesResponses, ListWebhooksData, ListWebhooksErrors, ListWebhooksResponses, ListWorkspaceMembersData, ListWorkspaceMembersErrors, ListWorkspaceMembersResponses, ListWorkspacesData, ListWorkspacesErrors, ListWorkspacesResponses, LiveSocketData, LiveSocketErrors, LiveStatsData, LiveStatsErrors, LiveStatsResponses, LiveStreamData, LiveStreamResponses, LogsBackupsData, LogsBackupsResponses, LogShareProvidersData, LogShareProvidersErrors, LogShareProvidersResponses, LogsRestoresData, LogsRestoresResponses, MakeFolderData, MakeFolderErrors, MakeFolderResponses, MarkAllNotificationsReadData, MarkAllNotificationsReadErrors, MarkAllNotificationsReadResponses, MarkNotificationsReadData, MarkNotificationsReadErrors, MarkNotificationsReadResponses, MirrorHostsData, MirrorHostsErrors, MirrorHostsResponses, MonitorHistoryData, MonitorHistoryErrors, MonitorHistoryResponses, PauseWebhookData, PauseWebhookErrors, PauseWebhookResponses, PinBackupData, PinBackupErrors, PinBackupResponses, PresignBucketObjectData, PresignBucketObjectErrors, PresignBucketObjectResponses, PreviewSyncData, PreviewSyncErrors, PreviewSyncResponses, ProjectAlertsData, ProjectAlertsErrors, ProjectAlertsResponses, PruneMirrorsData, PruneMirrorsErrors, PruneMirrorsResponses, PurgeMirrorData, PurgeMirrorErrors, PurgeMirrorResponses, PutBackupPolicyData, PutBackupPolicyErrors, PutBackupPolicyResponses, PutDocumentData, PutDocumentErrors, PutDocumentResponses, QueryDatabaseData, QueryDatabaseErrors, QueryDatabaseResponses, QueryProjectMetricsData, QueryProjectMetricsErrors, QueryProjectMetricsResponses, RedeliverWebhookDeliveryData, RedeliverWebhookDeliveryErrors, RedeliverWebhookDeliveryResponses, RedeployResourceData, RedeployResourceErrors, RedeployResourceResponses, RejectChangeRequestData, RejectChangeRequestErrors, RejectChangeRequestResponses, RemovePreviewData, RemovePreviewErrors, RemovePreviewResponses, RemoveProjectMemberData, RemoveProjectMemberErrors, RemoveProjectMemberResponses, RemoveWorkspaceMemberData, RemoveWorkspaceMemberErrors, RemoveWorkspaceMemberResponses, RenameComponentData, RenameComponentErrors, RenameComponentResponses, RenameFileData, RenameFileErrors, RenameFileResponses, RenderTemplateData, RenderTemplateErrors, RenderTemplateResponses, RequestApprovalData, RequestApprovalErrors, RequestApprovalResponses, ResendFailedWebhookDeliveriesData, ResendFailedWebhookDeliveriesErrors, ResendFailedWebhookDeliveriesResponses, ResetBackupPolicyData, ResetBackupPolicyErrors, ResetBackupPolicyResponses, ResetSettingData, ResetSettingErrors, ResetSettingResponses, ResolveResourceVariablesData, ResolveResourceVariablesErrors, ResolveResourceVariablesResponses, ResourceLogsData, ResourceLogsErrors, ResourceLogsResponses, ResourceLogsStreamData, ResourceLogsStreamErrors, ResourceLogsStreamResponses, ResourceMetricsData, ResourceMetricsErrors, ResourceMetricsResponses, ResourceShellData, ResourceVariablesData, ResourceVariablesErrors, ResourceVariablesResponses, RestartResourceData, RestartResourceErrors, RestartResourceResponses, RestoreBucketData, RestoreBucketErrors, RestoreBucketResponses, RestoreVolumeSnapshotData, RestoreVolumeSnapshotErrors, RestoreVolumeSnapshotResponses, ResumeRestoreData, ResumeRestoreErrors, ResumeRestoreResponses, ResumeWebhookData, ResumeWebhookErrors, ResumeWebhookResponses, RevealRecoveryKeyData, RevealRecoveryKeyErrors, RevealRecoveryKeyResponses, RevealWebhookSecretData, RevealWebhookSecretErrors, RevealWebhookSecretResponses, RevokeBucketKeyData, RevokeBucketKeyErrors, RevokeBucketKeyResponses, RevokeInviteData, RevokeInviteErrors, RevokeInviteResponses, RevokeOtherSessionsData, RevokeOtherSessionsErrors, RevokeOtherSessionsResponses, RevokeSessionData, RevokeSessionErrors, RevokeSessionResponses, RevokeTokenData, RevokeTokenErrors, RevokeTokenResponses, RollbackDeploymentData, RollbackDeploymentErrors, RollbackDeploymentResponses, RollbackUpdateData, RollbackUpdateErrors, RollbackUpdateResponses, RotateBucketKeysData, RotateBucketKeysErrors, RotateBucketKeysResponses, RotateMasterKeyData, RotateMasterKeyErrors, RotateMasterKeyResponses, RotateSshHostKeyData, RotateSshHostKeyErrors, RotateSshHostKeyResponses, RotateTokenData, RotateTokenErrors, RotateTokenResponses, RotateWebhookSecretData, RotateWebhookSecretErrors, RotateWebhookSecretResponses, RunDoctorData, RunDoctorErrors, RunDoctorResponses, RunMonitorData, RunMonitorErrors, RunMonitorResponses, RunResourceCronData, RunResourceCronErrors, RunResourceCronResponses, SavePositionsData, SavePositionsErrors, SavePositionsResponses, SearchProjectLogsData, SearchProjectLogsErrors, SearchProjectLogsResponses, SearchTracesData, SearchTracesErrors, SearchTracesResponses, SendProjectNotificationData, SendProjectNotificationErrors, SendProjectNotificationResponses, ServiceOtlpData, ServiceOtlpErrors, ServiceOtlpResponses, SetComponentGrantsData, SetComponentGrantsErrors, SetComponentGrantsResponses, SetDatabaseExtensionData, SetDatabaseExtensionErrors, SetDatabaseExtensionResponses, SetDatabasePoolingData, SetDatabasePoolingErrors, SetDatabasePoolingResponses, SetDefaultComponentData, SetDefaultComponentErrors, SetDefaultComponentResponses, SetNotificationPreferencesData, SetNotificationPreferencesErrors, SetNotificationPreferencesResponses, SetProjectMemberData, SetProjectMemberErrors, SetProjectMemberResponses, SetSettingData, SetSettingErrors, SetSettingResponses, SetSshKeysData, SetSshKeysErrors, SetSshKeysResponses, SetSsoPolicyData, SetSsoPolicyErrors, SetSsoPolicyResponses, SettingsSchemaData, SettingsSchemaErrors, SettingsSchemaResponses, SetupApplyComponentsData, SetupApplyComponentsErrors, SetupApplyComponentsResponses, SetupComponentProposalsData, SetupComponentProposalsErrors, SetupComponentProposalsResponses, SetupData, SetupErrors, SetupResponses, SetWorkspaceMemberData, SetWorkspaceMemberErrors, SetWorkspaceMemberResponses, ShareResourceLogsData, ShareResourceLogsErrors, ShareResourceLogsResponses, SignInData, SignInErrors, SignInResponses, SignOutData, SignOutErrors, SignOutResponses, SilenceMonitorData, SilenceMonitorErrors, SilenceMonitorResponses, SkipImageUpdateData, SkipImageUpdateErrors, SkipImageUpdateResponses, SleepResourceData, SleepResourceErrors, SleepResourceResponses, SourceWebhookData, SourceWebhookErrors, SourceWebhookResponses, SsoCallbackData, SsoOptionsData, SsoOptionsErrors, SsoOptionsResponses, SsoStartData, SsoStartErrors, StageChangeData, StageChangeErrors, StageChangeResponses, StartUpdateData, StartUpdateErrors, StartUpdateResponses, StatFileData, StatFileErrors, StatFileResponses, StopResourceCronRunData, StopResourceCronRunErrors, StopResourceCronRunResponses, SuggestResourceVariablesData, SuggestResourceVariablesErrors, SuggestResourceVariablesResponses, SwapRestoreData, SwapRestoreErrors, SwapRestoreResponses, SyncEnvironmentData, SyncEnvironmentErrors, SyncEnvironmentResponses, TakeVolumeSnapshotData, TakeVolumeSnapshotErrors, TakeVolumeSnapshotResponses, TelemetryStatusData, TelemetryStatusErrors, TelemetryStatusResponses, TestBackupDestinationData, TestBackupDestinationErrors, TestBackupDestinationResponses, TestComponentData, TestComponentErrors, TestComponentResponses, TestMonitorData, TestMonitorErrors, TestMonitorResponses, TestMyNotificationChannelData, TestMyNotificationChannelErrors, TestMyNotificationChannelResponses, TestProjectNotificationChannelData, TestProjectNotificationChannelErrors, TestProjectNotificationChannelResponses, TestSmtpData, TestSmtpErrors, TestSmtpResponses, TestSsoProviderData, TestSsoProviderErrors, TestSsoProviderResponses, TestTokenTrustData, TestTokenTrustErrors, TestTokenTrustResponses, TestWebhookData, TestWebhookErrors, TestWebhookResponses, TokenOptionsData, TokenOptionsErrors, TokenOptionsResponses, UnackMonitorData, UnackMonitorErrors, UnackMonitorResponses, UnlinkMyIdentityData, UnlinkMyIdentityErrors, UnlinkMyIdentityResponses, UnsilenceMonitorData, UnsilenceMonitorErrors, UnsilenceMonitorResponses, UpdateBackupDestinationData, UpdateBackupDestinationErrors, UpdateBackupDestinationResponses, UpdateDashboardData, UpdateDashboardErrors, UpdateDashboardResponses, UpdateEnvironmentData, UpdateEnvironmentErrors, UpdateEnvironmentResponses, UpdateMonitorData, UpdateMonitorErrors, UpdateMonitorResponses, UpdateMyNotificationChannelData, UpdateMyNotificationChannelErrors, UpdateMyNotificationChannelResponses, UpdateProjectData, UpdateProjectErrors, UpdateProjectNotificationChannelData, UpdateProjectNotificationChannelErrors, UpdateProjectNotificationChannelResponses, UpdateProjectResponses, UpdateSsoProviderData, UpdateSsoProviderErrors, UpdateSsoProviderResponses, UpdateTeamUserData, UpdateTeamUserErrors, UpdateTeamUserResponses, UpdateTokenTrustData, UpdateTokenTrustErrors, UpdateTokenTrustResponses, UpdateWebhookData, UpdateWebhookErrors, UpdateWebhookResponses, UploadFileData, UploadFileResponses, UploadSourceData, UploadSourceErrors, UploadSourceResponses, VariableCatalogData, VariableCatalogErrors, VariableCatalogResponses, VerifyAuditData, VerifyAuditErrors, VerifyAuditResponses, VerifyBackupData, VerifyBackupErrors, VerifyBackupResponses, VolumeSnapshotCapabilityData, VolumeSnapshotCapabilityErrors, VolumeSnapshotCapabilityResponses, WakeResourceData, WakeResourceErrors, WakeResourceResponses, WithdrawChangeRequestData, WithdrawChangeRequestErrors, WithdrawChangeRequestResponses, WorkspaceQuotaData, WorkspaceQuotaErrors, WorkspaceQuotaResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -64,6 +64,25 @@ export const liveStats = <ThrowOnError extends boolean = false>(options?: Option
 });
 
 /**
+ * Send a test email with the SMTP settings (admins)
+ *
+ * Uses notify.smtp.* as saved now and answers what happened; failures say why and which setting to fix (sign-in refused → notify.smtp.username/password; connection refused → host/port; TLS mismatch → notify.smtp.tls).
+ */
+export const testSmtp = <ThrowOnError extends boolean = false>(options: Options<TestSmtpData, ThrowOnError>): RequestResult<TestSmtpResponses, TestSmtpErrors, ThrowOnError> => (options.client ?? client).post<TestSmtpResponses, TestSmtpErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/notifications/smtp-test',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Download the recovery key again (owner)
  *
  * Needs the owner's password. Wrong passwords are rate limited like sign-ins. Recorded in the event log (secrets.recovery_key.viewed).
@@ -102,6 +121,509 @@ export const rotateMasterKey = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
+ * Replace the SSH gateway's host key (admins)
+ *
+ * Everyone who saved the old key gets a host key warning until they remove it (ssh-keygen -R '[host]:port'). Needs confirm=true.
+ */
+export const rotateSshHostKey = <ThrowOnError extends boolean = false>(options?: Options<RotateSshHostKeyData, ThrowOnError>): RequestResult<RotateSshHostKeyResponses, RotateSshHostKeyErrors, ThrowOnError> => (options?.client ?? client).post<RotateSshHostKeyResponses, RotateSshHostKeyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/ssh/rotate-host-key',
+    ...options
+});
+
+/**
+ * Read an issuer's discovery document before saving (admins)
+ */
+export const discoverSsoIssuer = <ThrowOnError extends boolean = false>(options: Options<DiscoverSsoIssuerData, ThrowOnError>): RequestResult<DiscoverSsoIssuerResponses, DiscoverSsoIssuerErrors, ThrowOnError> => (options.client ?? client).post<DiscoverSsoIssuerResponses, DiscoverSsoIssuerErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/sso/discover',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Sign-in policy (admins)
+ */
+export const getSsoPolicy = <ThrowOnError extends boolean = false>(options?: Options<GetSsoPolicyData, ThrowOnError>): RequestResult<GetSsoPolicyResponses, GetSsoPolicyErrors, ThrowOnError> => (options?.client ?? client).get<GetSsoPolicyResponses, GetSsoPolicyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/sso/policy',
+    ...options
+});
+
+/**
+ * Turn SSO-only on or off (admins)
+ *
+ * On needs confirm=true, an enabled provider, and your current browser session signed in through SSO (proves the provider works). The owner keeps a password sign-in for emergencies (audited as auth.break_glass); `kild sso unlock` on the server turns the mode off. Audited.
+ */
+export const setSsoPolicy = <ThrowOnError extends boolean = false>(options: Options<SetSsoPolicyData, ThrowOnError>): RequestResult<SetSsoPolicyResponses, SetSsoPolicyErrors, ThrowOnError> => (options.client ?? client).put<SetSsoPolicyResponses, SetSsoPolicyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/sso/policy',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Identity providers (admins)
+ */
+export const listSsoProviders = <ThrowOnError extends boolean = false>(options?: Options<ListSsoProvidersData, ThrowOnError>): RequestResult<ListSsoProvidersResponses, ListSsoProvidersErrors, ThrowOnError> => (options?.client ?? client).get<ListSsoProvidersResponses, ListSsoProvidersErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/sso/providers',
+    ...options
+});
+
+/**
+ * Add an identity provider (admins)
+ *
+ * OIDC providers are checked with discovery before they are saved (502 sso_discovery_failed explains what failed). The client secret is sealed at rest. Audited.
+ */
+export const createSsoProvider = <ThrowOnError extends boolean = false>(options: Options<CreateSsoProviderData, ThrowOnError>): RequestResult<CreateSsoProviderResponses, CreateSsoProviderErrors, ThrowOnError> => (options.client ?? client).post<CreateSsoProviderResponses, CreateSsoProviderErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/sso/providers',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove an identity provider (admins)
+ *
+ * Also unlinks every identity from it. Audited.
+ */
+export const deleteSsoProvider = <ThrowOnError extends boolean = false>(options: Options<DeleteSsoProviderData, ThrowOnError>): RequestResult<DeleteSsoProviderResponses, DeleteSsoProviderErrors, ThrowOnError> => (options.client ?? client).delete<DeleteSsoProviderResponses, DeleteSsoProviderErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/sso/providers/{id}',
+    ...options
+});
+
+/**
+ * Change an identity provider (admins)
+ *
+ * Replaces its settings; an empty clientSecret keeps the stored one. Disabling the last provider while SSO-only is on is refused. Audited.
+ */
+export const updateSsoProvider = <ThrowOnError extends boolean = false>(options: Options<UpdateSsoProviderData, ThrowOnError>): RequestResult<UpdateSsoProviderResponses, UpdateSsoProviderErrors, ThrowOnError> => (options.client ?? client).put<UpdateSsoProviderResponses, UpdateSsoProviderErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/sso/providers/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Check an identity provider (admins)
+ *
+ * OIDC: reads discovery fresh and lists the endpoints. GitHub: checks the App's credentials are present.
+ */
+export const testSsoProvider = <ThrowOnError extends boolean = false>(options: Options<TestSsoProviderData, ThrowOnError>): RequestResult<TestSsoProviderResponses, TestSsoProviderErrors, ThrowOnError> => (options.client ?? client).post<TestSsoProviderResponses, TestSsoProviderErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/sso/providers/{id}/test',
+    ...options
+});
+
+/**
+ * OTLP receiver and exporters (admins)
+ *
+ * Counters and last errors of the OTLP receiver and of each export target.
+ */
+export const telemetryStatus = <ThrowOnError extends boolean = false>(options?: Options<TelemetryStatusData, ThrowOnError>): RequestResult<TelemetryStatusResponses, TelemetryStatusErrors, ThrowOnError> => (options?.client ?? client).get<TelemetryStatusResponses, TelemetryStatusErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/telemetry',
+    ...options
+});
+
+/**
+ * Update status (admins)
+ *
+ * The running version, the last release check (update.channel, update.check.*), the current or last update run with its step log, the history, and whether this host can update from the dashboard (`dashboard.enabled`; when false, `dashboard.reason` says why and how to enable it). Poll it while `run.phase` is `running`; the server restarts during an update, so expect a few failed requests.
+ */
+export const getUpdateStatus = <ThrowOnError extends boolean = false>(options?: Options<GetUpdateStatusData, ThrowOnError>): RequestResult<GetUpdateStatusResponses, GetUpdateStatusErrors, ThrowOnError> => (options?.client ?? client).get<GetUpdateStatusResponses, GetUpdateStatusErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/update',
+    ...options
+});
+
+/**
+ * Install an update (admins)
+ *
+ * Hands the update to root (the <name>-update.service unit, installed by install.sh): download, verify the checksum and signature, copy the database, swap the binary, health-check the server and then the agent, and roll back automatically on failure. Answers 202 at once; follow GET /v1/admin/update. 409 while another update runs, 503 when this host cannot update from the dashboard.
+ */
+export const startUpdate = <ThrowOnError extends boolean = false>(options: Options<StartUpdateData, ThrowOnError>): RequestResult<StartUpdateResponses, StartUpdateErrors, ThrowOnError> => (options.client ?? client).post<StartUpdateResponses, StartUpdateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/update/apply',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Check for a newer release now (admins)
+ *
+ * Asks the release source (update.base_url, or GitHub) for the newest release on update.channel and returns the new status.
+ */
+export const checkForUpdate = <ThrowOnError extends boolean = false>(options?: Options<CheckForUpdateData, ThrowOnError>): RequestResult<CheckForUpdateResponses, CheckForUpdateErrors, ThrowOnError> => (options?.client ?? client).post<CheckForUpdateResponses, CheckForUpdateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/update/check',
+    ...options
+});
+
+/**
+ * Roll back to the version before the last update (admins)
+ *
+ * Swaps the installed binary with the kept previous one, restarts and health-checks the server and the agent. A second rollback rolls forward again.
+ */
+export const rollbackUpdate = <ThrowOnError extends boolean = false>(options: Options<RollbackUpdateData, ThrowOnError>): RequestResult<RollbackUpdateResponses, RollbackUpdateErrors, ThrowOnError> => (options.client ?? client).post<RollbackUpdateResponses, RollbackUpdateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/admin/update/rollback',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Audit log
+ *
+ * Newest first; `next` pages back. Live: the audit topic (instance admins). Retention: audit.retention.age.
+ */
+export const listAudit = <ThrowOnError extends boolean = false>(options?: Options<ListAuditData, ThrowOnError>): RequestResult<ListAuditResponses, ListAuditErrors, ThrowOnError> => (options?.client ?? client).get<ListAuditResponses, ListAuditErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/audit',
+    ...options
+});
+
+/**
+ * Export the audit log
+ *
+ * Streams entries matching the same filters as GET /v1/audit, newest first, as CSV (format=csv) or JSON Lines (format=jsonl, the default). At most audit.export.max_rows rows. The export itself is audited (audit.exported).
+ */
+export const exportAudit = <ThrowOnError extends boolean = false>(options?: Options<ExportAuditData, ThrowOnError>): RequestResult<ExportAuditResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ExportAuditResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/audit/export',
+    ...options
+});
+
+/**
+ * Check the audit log's hash chain (admins)
+ *
+ * Walks every kept entry and reports the first whose content or link to the previous entry does not match, which means a row was edited or deleted outside Kild.
+ */
+export const verifyAudit = <ThrowOnError extends boolean = false>(options?: Options<VerifyAuditData, ThrowOnError>): RequestResult<VerifyAuditResponses, VerifyAuditErrors, ThrowOnError> => (options?.client ?? client).get<VerifyAuditResponses, VerifyAuditErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/audit/verify',
+    ...options
+});
+
+/**
+ * Backup destinations (admin)
+ *
+ * Where backups are written, with what each holds. A local destination is created on first use. Two queries.
+ */
+export const listBackupDestinations = <ThrowOnError extends boolean = false>(options?: Options<ListBackupDestinationsData, ThrowOnError>): RequestResult<ListBackupDestinationsResponses, ListBackupDestinationsErrors, ThrowOnError> => (options?.client ?? client).get<ListBackupDestinationsResponses, ListBackupDestinationsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backup-destinations',
+    ...options
+});
+
+/**
+ * Add a backup destination (admin)
+ *
+ * Secret fields (secretAccessKey, sessionToken) are sealed at rest and never shown again. Test it with POST …/{id}/test.
+ */
+export const createBackupDestination = <ThrowOnError extends boolean = false>(options: Options<CreateBackupDestinationData, ThrowOnError>): RequestResult<CreateBackupDestinationResponses, CreateBackupDestinationErrors, ThrowOnError> => (options.client ?? client).post<CreateBackupDestinationResponses, CreateBackupDestinationErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backup-destinations',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a backup destination (admin)
+ *
+ * confirm must be the destination's name. Refused (409) while backups are stored there: delete them first, so nothing becomes unrestorable by accident.
+ */
+export const deleteBackupDestination = <ThrowOnError extends boolean = false>(options: Options<DeleteBackupDestinationData, ThrowOnError>): RequestResult<DeleteBackupDestinationResponses, DeleteBackupDestinationErrors, ThrowOnError> => (options.client ?? client).delete<DeleteBackupDestinationResponses, DeleteBackupDestinationErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backup-destinations/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * One backup destination (admin)
+ */
+export const getBackupDestination = <ThrowOnError extends boolean = false>(options: Options<GetBackupDestinationData, ThrowOnError>): RequestResult<GetBackupDestinationResponses, GetBackupDestinationErrors, ThrowOnError> => (options.client ?? client).get<GetBackupDestinationResponses, GetBackupDestinationErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backup-destinations/{id}',
+    ...options
+});
+
+/**
+ * Change a backup destination (admin)
+ *
+ * Only the fields you send change.
+ */
+export const updateBackupDestination = <ThrowOnError extends boolean = false>(options: Options<UpdateBackupDestinationData, ThrowOnError>): RequestResult<UpdateBackupDestinationResponses, UpdateBackupDestinationErrors, ThrowOnError> => (options.client ?? client).patch<UpdateBackupDestinationResponses, UpdateBackupDestinationErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backup-destinations/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Test a backup destination (admin)
+ *
+ * Writes a small probe object, reads part of it back, lists and deletes it, and checks free space. Each step reports what failed, why, and how to fix it. Each step times out after backup.destination.test_timeout.
+ */
+export const testBackupDestination = <ThrowOnError extends boolean = false>(options: Options<TestBackupDestinationData, ThrowOnError>): RequestResult<TestBackupDestinationResponses, TestBackupDestinationErrors, ThrowOnError> => (options.client ?? client).post<TestBackupDestinationResponses, TestBackupDestinationErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backup-destinations/{id}/test',
+    ...options
+});
+
+/**
+ * Backups
+ *
+ * Newest first, paged (pass next as after). One query.
+ */
+export const listBackups = <ThrowOnError extends boolean = false>(options?: Options<ListBackupsData, ThrowOnError>): RequestResult<ListBackupsResponses, ListBackupsErrors, ThrowOnError> => (options?.client ?? client).get<ListBackupsResponses, ListBackupsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backups',
+    ...options
+});
+
+/**
+ * Back up now
+ *
+ * Queues a backup of one resource. If one is already queued or running for it, that one is returned (never two at once). Follow it through backup.updated events or GET /v1/backups/{id}/logs?follow=true.
+ */
+export const createBackup = <ThrowOnError extends boolean = false>(options: Options<CreateBackupData, ThrowOnError>): RequestResult<CreateBackupResponses, CreateBackupErrors, ThrowOnError> => (options.client ?? client).post<CreateBackupResponses, CreateBackupErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backups',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a backup
+ *
+ * Removes the object from its destination and the backup from the catalog. confirm must be the backup id's last 6 characters (not needed for failed backups). Pinned backups must be unpinned first.
+ */
+export const deleteBackup = <ThrowOnError extends boolean = false>(options: Options<DeleteBackupData, ThrowOnError>): RequestResult<DeleteBackupResponses, DeleteBackupErrors, ThrowOnError> => (options.client ?? client).delete<DeleteBackupResponses, DeleteBackupErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backups/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * One backup
+ */
+export const getBackup = <ThrowOnError extends boolean = false>(options: Options<GetBackupData, ThrowOnError>): RequestResult<GetBackupResponses, GetBackupErrors, ThrowOnError> => (options.client ?? client).get<GetBackupResponses, GetBackupErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backups/{id}',
+    ...options
+});
+
+/**
+ * Download a backup
+ *
+ * Streams the encrypted backup object (application/octet-stream, .kbk): restorable on any Kild server holding the master key it names (X-Kild-Key-Id). With decrypt=true, streams the plain data instead (an SQL dump, a tar archive…), checked against its checksum as it goes. Needs environment edit rights; each download is audited.
+ */
+export const downloadBackup = <ThrowOnError extends boolean = false>(options: Options<DownloadBackupData, ThrowOnError>): RequestResult<DownloadBackupResponses, DownloadBackupErrors, ThrowOnError> => (options.client ?? client).get<DownloadBackupResponses, DownloadBackupErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backups/{id}/download',
+    ...options
+});
+
+/**
+ * Run log (backup)
+ *
+ * The run's log as text/plain. follow=true keeps the response open and streams new lines until the run ends. Kept up to backup.logs.max_bytes.
+ */
+export const logsBackups = <ThrowOnError extends boolean = false>(options: Options<LogsBackupsData, ThrowOnError>): RequestResult<LogsBackupsResponses, unknown, ThrowOnError> => (options.client ?? client).get<LogsBackupsResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backups/{id}/logs',
+    ...options
+});
+
+/**
+ * Pin or unpin a backup
+ *
+ * Pinned backups are never removed by retention.
+ */
+export const pinBackup = <ThrowOnError extends boolean = false>(options: Options<PinBackupData, ThrowOnError>): RequestResult<PinBackupResponses, PinBackupErrors, ThrowOnError> => (options.client ?? client).post<PinBackupResponses, PinBackupErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backups/{id}/pin',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Run a restore test
+ *
+ * Queues a restore test: the backup is restored into a scratch volume through a throwaway workload, verified, and the scratch copy removed. Live data is never touched. The result lands on the backup's restoreTest (backup.updated events).
+ */
+export const verifyBackup = <ThrowOnError extends boolean = false>(options: Options<VerifyBackupData, ThrowOnError>): RequestResult<VerifyBackupResponses, VerifyBackupErrors, ThrowOnError> => (options.client ?? client).post<VerifyBackupResponses, VerifyBackupErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/backups/{id}/verify',
+    ...options
+});
+
+/**
  * Detect a repository's build plan
  *
  * Clones the repository (with the source provider's credentials when one knows it) and asks the builders, in order, which fits: a Dockerfile builds with b/dockerfile, anything else with b/railpack (the service's builder setting can force one). Returns the detected language, framework, commands, start command, ports and warnings, shown before the first build.
@@ -113,6 +635,204 @@ export const detectBuildPlan = <ThrowOnError extends boolean = false>(options: O
             type: 'apiKey'
         }],
     url: '/v1/build/detect',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Pull-through cache of public registries
+ *
+ * Each upstream (registry.mirror.upstreams) with what is cached, hits, misses and bytes saved. Pull docker.io/library/nginx as <registry>/<prefix>/docker.io/library/nginx.
+ */
+export const listMirrors = <ThrowOnError extends boolean = false>(options?: Options<ListMirrorsData, ThrowOnError>): RequestResult<ListMirrorsResponses, ListMirrorsErrors, ThrowOnError> => (options?.client ?? client).get<ListMirrorsResponses, ListMirrorsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/cache/mirrors',
+    ...options
+});
+
+/**
+ * Client configuration for the pull-through cache
+ *
+ * containerd hosts.toml (install as /etc/containerd/certs.d/<upstream>/hosts.toml, or set registry.mirror.containerd_hosts_dir) and buildkitd.toml sections per enabled upstream.
+ */
+export const mirrorHosts = <ThrowOnError extends boolean = false>(options?: Options<MirrorHostsData, ThrowOnError>): RequestResult<MirrorHostsResponses, MirrorHostsErrors, ThrowOnError> => (options?.client ?? client).get<MirrorHostsResponses, MirrorHostsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/cache/mirrors/hosts',
+    ...options
+});
+
+/**
+ * Evict expired and over-cap images now
+ *
+ * What the scheduled eviction does (registry.mirror.ttl, registry.mirror.max_size), run now.
+ */
+export const pruneMirrors = <ThrowOnError extends boolean = false>(options?: Options<PruneMirrorsData, ThrowOnError>): RequestResult<PruneMirrorsResponses, PruneMirrorsErrors, ThrowOnError> => (options?.client ?? client).post<PruneMirrorsResponses, PruneMirrorsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/cache/mirrors/prune',
+    ...options
+});
+
+/**
+ * Test the connection to an upstream
+ */
+export const checkMirror = <ThrowOnError extends boolean = false>(options: Options<CheckMirrorData, ThrowOnError>): RequestResult<CheckMirrorResponses, CheckMirrorErrors, ThrowOnError> => (options.client ?? client).post<CheckMirrorResponses, CheckMirrorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/cache/mirrors/{upstream}/check',
+    ...options
+});
+
+/**
+ * Remove everything cached from one upstream
+ *
+ * The next pulls go to the upstream again (and count against its rate limit).
+ */
+export const purgeMirror = <ThrowOnError extends boolean = false>(options: Options<PurgeMirrorData, ThrowOnError>): RequestResult<PurgeMirrorResponses, PurgeMirrorErrors, ThrowOnError> => (options.client ?? client).post<PurgeMirrorResponses, PurgeMirrorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/cache/mirrors/{upstream}/purge',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Prune build caches to a size and age
+ *
+ * Needs deploy rights on the project. The next build of a pruned scope starts colder.
+ */
+export const cachePrune = <ThrowOnError extends boolean = false>(options: Options<CachePruneData, ThrowOnError>): RequestResult<CachePruneResponses, CachePruneErrors, ThrowOnError> => (options.client ?? client).post<CachePruneResponses, CachePruneErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/cache/prune',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Clear a service's or project's build cache
+ *
+ * Removes every scope (all branches and architectures) in every build cache instance. The next build is cold. Needs deploy rights; confirm with the name.
+ */
+export const cachePurge = <ThrowOnError extends boolean = false>(options: Options<CachePurgeData, ThrowOnError>): RequestResult<CachePurgeResponses, CachePurgeErrors, ThrowOnError> => (options.client ?? client).post<CachePurgeResponses, CachePurgeErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/cache/purge',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Build cache usage per project and service
+ *
+ * Bytes and scopes per build cache instance, project and service, with hit rates (cached steps / steps) and average build time from recent builds.
+ */
+export const cacheUsage = <ThrowOnError extends boolean = false>(options?: Options<CacheUsageData, ThrowOnError>): RequestResult<CacheUsageResponses, CacheUsageErrors, ThrowOnError> => (options?.client ?? client).get<CacheUsageResponses, CacheUsageErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/cache/usage',
+    ...options
+});
+
+/**
+ * Withdraw a change request
+ *
+ * Its author (or someone who may manage the environment) takes it back. The draft stays.
+ */
+export const withdrawChangeRequest = <ThrowOnError extends boolean = false>(options: Options<WithdrawChangeRequestData, ThrowOnError>): RequestResult<WithdrawChangeRequestResponses, WithdrawChangeRequestErrors, ThrowOnError> => (options.client ?? client).delete<WithdrawChangeRequestResponses, WithdrawChangeRequestErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/change-requests/{id}',
+    ...options
+});
+
+/**
+ * One change request
+ *
+ * An open request carries the diff approving it would apply.
+ */
+export const getChangeRequest = <ThrowOnError extends boolean = false>(options: Options<GetChangeRequestData, ThrowOnError>): RequestResult<GetChangeRequestResponses, GetChangeRequestErrors, ThrowOnError> => (options.client ?? client).get<GetChangeRequestResponses, GetChangeRequestErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/change-requests/{id}',
+    ...options
+});
+
+/**
+ * Approve and apply a change request
+ *
+ * Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests.
+ */
+export const approveChangeRequest = <ThrowOnError extends boolean = false>(options: Options<ApproveChangeRequestData, ThrowOnError>): RequestResult<ApproveChangeRequestResponses, ApproveChangeRequestErrors, ThrowOnError> => (options.client ?? client).post<ApproveChangeRequestResponses, ApproveChangeRequestErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/change-requests/{id}/approve',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Reject a change request
+ *
+ * The author keeps their draft, can change it and ask again.
+ */
+export const rejectChangeRequest = <ThrowOnError extends boolean = false>(options: Options<RejectChangeRequestData, ThrowOnError>): RequestResult<RejectChangeRequestResponses, RejectChangeRequestErrors, ThrowOnError> => (options.client ?? client).post<RejectChangeRequestResponses, RejectChangeRequestErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/change-requests/{id}/reject',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -257,6 +977,40 @@ export const setDefaultComponent = <ThrowOnError extends boolean = false>(option
         }],
     url: '/v1/components/{id}/default',
     ...options
+});
+
+/**
+ * Who may use a component instance
+ *
+ * No grants: everyone. Otherwise only the listed workspaces, projects and people. Admins only.
+ */
+export const listComponentGrants = <ThrowOnError extends boolean = false>(options: Options<ListComponentGrantsData, ThrowOnError>): RequestResult<ListComponentGrantsResponses, ListComponentGrantsErrors, ThrowOnError> => (options.client ?? client).get<ListComponentGrantsResponses, ListComponentGrantsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/components/{id}/grants',
+    ...options
+});
+
+/**
+ * Set who may use a component instance (admins)
+ *
+ * Replaces the list. Deployments binding an instance their project may not use fail at admission with code component_not_granted. Audited.
+ */
+export const setComponentGrants = <ThrowOnError extends boolean = false>(options: Options<SetComponentGrantsData, ThrowOnError>): RequestResult<SetComponentGrantsResponses, SetComponentGrantsErrors, ThrowOnError> => (options.client ?? client).put<SetComponentGrantsResponses, SetComponentGrantsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/components/{id}/grants',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -442,6 +1196,387 @@ export const checkDomainDns = <ThrowOnError extends boolean = false>(options: Op
 });
 
 /**
+ * Backup policies of an environment
+ *
+ * Every database and volume with its effective policy and newest succeeded backup. Five queries whatever the number of resources.
+ */
+export const listBackupPolicies = <ThrowOnError extends boolean = false>(options: Options<ListBackupPoliciesData, ThrowOnError>): RequestResult<ListBackupPoliciesResponses, ListBackupPoliciesErrors, ThrowOnError> => (options.client ?? client).get<ListBackupPoliciesResponses, ListBackupPoliciesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{envId}/backup-policies',
+    ...options
+});
+
+/**
+ * Reset a resource's backup policy
+ *
+ * Removes its own policy so it follows the backup.* defaults again; returns the inherited policy.
+ */
+export const resetBackupPolicy = <ThrowOnError extends boolean = false>(options: Options<ResetBackupPolicyData, ThrowOnError>): RequestResult<ResetBackupPolicyResponses, ResetBackupPolicyErrors, ThrowOnError> => (options.client ?? client).delete<ResetBackupPolicyResponses, ResetBackupPolicyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{envId}/resources/{resourceId}/backup-policy',
+    ...options
+});
+
+/**
+ * A resource's backup policy
+ *
+ * Its own policy, or the backup.* defaults (inherited: true), with the detected method and the next run.
+ */
+export const getBackupPolicy = <ThrowOnError extends boolean = false>(options: Options<GetBackupPolicyData, ThrowOnError>): RequestResult<GetBackupPolicyResponses, GetBackupPolicyErrors, ThrowOnError> => (options.client ?? client).get<GetBackupPolicyResponses, GetBackupPolicyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{envId}/resources/{resourceId}/backup-policy',
+    ...options
+});
+
+/**
+ * Set a resource's backup policy
+ *
+ * Replaces its policy. Fields left empty take the backup.* defaults at the time of saving.
+ */
+export const putBackupPolicy = <ThrowOnError extends boolean = false>(options: Options<PutBackupPolicyData, ThrowOnError>): RequestResult<PutBackupPolicyResponses, PutBackupPolicyErrors, ThrowOnError> => (options.client ?? client).put<PutBackupPolicyResponses, PutBackupPolicyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{envId}/resources/{resourceId}/backup-policy',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * An environment's buckets
+ *
+ * Deployed buckets with usage and key counts, and deleted buckets still in their grace period (s3.buckets.delete_grace). Usage is cached (s3.buckets.usage_refresh).
+ */
+export const listBuckets = <ThrowOnError extends boolean = false>(options: Options<ListBucketsData, ThrowOnError>): RequestResult<ListBucketsResponses, ListBucketsErrors, ThrowOnError> => (options.client ?? client).get<ListBucketsResponses, ListBucketsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets',
+    ...options
+});
+
+/**
+ * One bucket
+ *
+ * Usage is measured fresh.
+ */
+export const getBucket = <ThrowOnError extends boolean = false>(options: Options<GetBucketData, ThrowOnError>): RequestResult<GetBucketResponses, GetBucketErrors, ThrowOnError> => (options.client ?? client).get<GetBucketResponses, GetBucketErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}',
+    ...options
+});
+
+/**
+ * Erase a deleted bucket now
+ *
+ * Erases a deleted bucket's data without waiting for the grace period. Can't be undone. The bucket resource must already be deleted and deployed.
+ */
+export const eraseBucket = <ThrowOnError extends boolean = false>(options: Options<EraseBucketData, ThrowOnError>): RequestResult<EraseBucketResponses, EraseBucketErrors, ThrowOnError> => (options.client ?? client).delete<EraseBucketResponses, EraseBucketErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}/data',
+    ...options
+});
+
+/**
+ * Delete every object
+ *
+ * Erases all objects and unfinished uploads' parts stay until they expire. Can't be undone. Up to s3.api.bulk_max objects per call.
+ */
+export const emptyBucket = <ThrowOnError extends boolean = false>(options: Options<EmptyBucketData, ThrowOnError>): RequestResult<EmptyBucketResponses, EmptyBucketErrors, ThrowOnError> => (options.client ?? client).post<EmptyBucketResponses, EmptyBucketErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}/empty',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * A bucket's access keys
+ *
+ * Oldest first. Secrets are never returned after creation.
+ */
+export const listBucketKeys = <ThrowOnError extends boolean = false>(options: Options<ListBucketKeysData, ThrowOnError>): RequestResult<ListBucketKeysResponses, ListBucketKeysErrors, ThrowOnError> => (options.client ?? client).get<ListBucketKeysResponses, ListBucketKeysErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}/keys',
+    ...options
+});
+
+/**
+ * Create an access key
+ *
+ * A key for this bucket only. The secret is in this response and never again: store it now.
+ */
+export const createBucketKey = <ThrowOnError extends boolean = false>(options: Options<CreateBucketKeyData, ThrowOnError>): RequestResult<CreateBucketKeyResponses, CreateBucketKeyErrors, ThrowOnError> => (options.client ?? client).post<CreateBucketKeyResponses, CreateBucketKeyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}/keys',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Rotate the bucket's key
+ *
+ * Makes a new key and stages it into the bucket's variables in your draft. The old key keeps working until you revoke it, so services keep running until they are redeployed with the new one.
+ */
+export const rotateBucketKeys = <ThrowOnError extends boolean = false>(options: Options<RotateBucketKeysData, ThrowOnError>): RequestResult<RotateBucketKeysResponses, RotateBucketKeysErrors, ThrowOnError> => (options.client ?? client).post<RotateBucketKeysResponses, RotateBucketKeysErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}/keys/rotate',
+    ...options
+});
+
+/**
+ * Revoke an access key
+ *
+ * The key stops working at once.
+ */
+export const revokeBucketKey = <ThrowOnError extends boolean = false>(options: Options<RevokeBucketKeyData, ThrowOnError>): RequestResult<RevokeBucketKeyResponses, RevokeBucketKeyErrors, ThrowOnError> => (options.client ?? client).delete<RevokeBucketKeyResponses, RevokeBucketKeyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}/keys/{keyId}',
+    ...options
+});
+
+/**
+ * List objects
+ *
+ * Lexicographic by key, like S3's ListObjectsV2. Folders are common prefixes.
+ */
+export const listBucketObjects = <ThrowOnError extends boolean = false>(options: Options<ListBucketObjectsData, ThrowOnError>): RequestResult<ListBucketObjectsResponses, ListBucketObjectsErrors, ThrowOnError> => (options.client ?? client).get<ListBucketObjectsResponses, ListBucketObjectsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}/objects',
+    ...options
+});
+
+/**
+ * Copy, move or rename objects
+ *
+ * Server-side copy inside the bucket. A source ending in / copies every object under it.
+ */
+export const copyBucketObjects = <ThrowOnError extends boolean = false>(options: Options<CopyBucketObjectsData, ThrowOnError>): RequestResult<CopyBucketObjectsResponses, CopyBucketObjectsErrors, ThrowOnError> => (options.client ?? client).post<CopyBucketObjectsResponses, CopyBucketObjectsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}/objects/copy',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete objects
+ *
+ * Exact keys, or everything under a prefix with confirm. Deleted objects can't be recovered.
+ */
+export const deleteBucketObjects = <ThrowOnError extends boolean = false>(options: Options<DeleteBucketObjectsData, ThrowOnError>): RequestResult<DeleteBucketObjectsResponses, DeleteBucketObjectsErrors, ThrowOnError> => (options.client ?? client).post<DeleteBucketObjectsResponses, DeleteBucketObjectsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}/objects/delete',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Presigned URL
+ *
+ * A time-limited S3 URL for one object, signed with the bucket's current key (its ACCESS_KEY_ID variable). Anyone with the URL can use it until it expires.
+ */
+export const presignBucketObject = <ThrowOnError extends boolean = false>(options: Options<PresignBucketObjectData, ThrowOnError>): RequestResult<PresignBucketObjectResponses, PresignBucketObjectErrors, ThrowOnError> => (options.client ?? client).post<PresignBucketObjectResponses, PresignBucketObjectErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}/presign',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Restore a deleted bucket
+ *
+ * Stages the bucket resource back into your draft with the same id, name and variables; its data was kept. Applies when you deploy your changes, within the grace period (s3.buckets.delete_grace).
+ */
+export const restoreBucket = <ThrowOnError extends boolean = false>(options: Options<RestoreBucketData, ThrowOnError>): RequestResult<RestoreBucketResponses, RestoreBucketErrors, ThrowOnError> => (options.client ?? client).post<RestoreBucketResponses, RestoreBucketErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/buckets/{id}/restore',
+    ...options
+});
+
+/**
+ * A volume's snapshots
+ *
+ * Newest first. A driver without snapshots answers 409 snapshots_unsupported with how to switch.
+ */
+export const listVolumeSnapshots = <ThrowOnError extends boolean = false>(options: Options<ListVolumeSnapshotsData, ThrowOnError>): RequestResult<ListVolumeSnapshotsResponses, ListVolumeSnapshotsErrors, ThrowOnError> => (options.client ?? client).get<ListVolumeSnapshotsResponses, ListVolumeSnapshotsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/volumes/{id}/snapshots',
+    ...options
+});
+
+/**
+ * Take a snapshot
+ *
+ * A read-only, crash-consistent copy of the volume as it is now, taken while services keep running. Copy-on-write: it costs space only as the volume changes.
+ */
+export const takeVolumeSnapshot = <ThrowOnError extends boolean = false>(options: Options<TakeVolumeSnapshotData, ThrowOnError>): RequestResult<TakeVolumeSnapshotResponses, TakeVolumeSnapshotErrors, ThrowOnError> => (options.client ?? client).post<TakeVolumeSnapshotResponses, TakeVolumeSnapshotErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/volumes/{id}/snapshots',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Can this volume be snapshotted
+ *
+ * Whether the volume's driver takes snapshots, and if not why and how to switch.
+ */
+export const volumeSnapshotCapability = <ThrowOnError extends boolean = false>(options: Options<VolumeSnapshotCapabilityData, ThrowOnError>): RequestResult<VolumeSnapshotCapabilityResponses, VolumeSnapshotCapabilityErrors, ThrowOnError> => (options.client ?? client).get<VolumeSnapshotCapabilityResponses, VolumeSnapshotCapabilityErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/volumes/{id}/snapshots/capability',
+    ...options
+});
+
+/**
+ * Delete a snapshot
+ *
+ * Volumes made from it keep working. Can't be undone.
+ */
+export const deleteVolumeSnapshot = <ThrowOnError extends boolean = false>(options: Options<DeleteVolumeSnapshotData, ThrowOnError>): RequestResult<DeleteVolumeSnapshotResponses, DeleteVolumeSnapshotErrors, ThrowOnError> => (options.client ?? client).delete<DeleteVolumeSnapshotResponses, DeleteVolumeSnapshotErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/volumes/{id}/snapshots/{snap}',
+    ...options
+});
+
+/**
+ * Clone a snapshot into a new volume (staged)
+ *
+ * A new, unattached volume with the snapshot's data, staged into your draft. On ZFS the clone shares blocks with the snapshot.
+ */
+export const cloneVolumeSnapshot = <ThrowOnError extends boolean = false>(options: Options<CloneVolumeSnapshotData, ThrowOnError>): RequestResult<CloneVolumeSnapshotResponses, CloneVolumeSnapshotErrors, ThrowOnError> => (options.client ?? client).post<CloneVolumeSnapshotResponses, CloneVolumeSnapshotErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/volumes/{id}/snapshots/{snap}/clone',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Restore a snapshot (staged)
+ *
+ * Makes a new, independent volume from the snapshot and stages it into your draft; with mode replace the service using this volume is staged to use the new one at the same path. Nothing changes until you deploy; the old volume is kept.
+ */
+export const restoreVolumeSnapshot = <ThrowOnError extends boolean = false>(options: Options<RestoreVolumeSnapshotData, ThrowOnError>): RequestResult<RestoreVolumeSnapshotResponses, RestoreVolumeSnapshotErrors, ThrowOnError> => (options.client ?? client).post<RestoreVolumeSnapshotResponses, RestoreVolumeSnapshotErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{env}/volumes/{id}/snapshots/{snap}/restore',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Delete an environment
  *
  * Needs `?confirm=<environment name>`.
@@ -483,6 +1618,59 @@ export const updateEnvironment = <ThrowOnError extends boolean = false>(options:
             type: 'apiKey'
         }],
     url: '/v1/environments/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Act on several resources at once
+ *
+ * Runs one action on each resource and reports each result; one failure does not stop the rest. redeploy deploys each resource's current revision again; restart restarts running deployments; stop takes running deployments down (the resource stays: redeploy brings it back); delete stages the removals in your draft, to review and apply like any change. stop and delete need confirm=true (428 without). At most api.bulk.max_resources per call.
+ */
+export const bulkResources = <ThrowOnError extends boolean = false>(options: Options<BulkResourcesData, ThrowOnError>): RequestResult<BulkResourcesResponses, BulkResourcesErrors, ThrowOnError> => (options.client ?? client).post<BulkResourcesResponses, BulkResourcesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/bulk',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * An environment's change requests
+ *
+ * Newest first. Authors and deciders in one extra query.
+ */
+export const listChangeRequests = <ThrowOnError extends boolean = false>(options: Options<ListChangeRequestsData, ThrowOnError>): RequestResult<ListChangeRequestsResponses, ListChangeRequestsErrors, ThrowOnError> => (options.client ?? client).get<ListChangeRequestsResponses, ListChangeRequestsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/change-requests',
+    ...options
+});
+
+/**
+ * Ask for your staged changes to be approved
+ *
+ * For protected environments with Require approval on. Your draft stays yours (you can keep editing it); an owner who is not you approves or rejects it. Asking again updates the open request.
+ */
+export const requestApproval = <ThrowOnError extends boolean = false>(options: Options<RequestApprovalData, ThrowOnError>): RequestResult<RequestApprovalResponses, RequestApprovalErrors, ThrowOnError> => (options.client ?? client).post<RequestApprovalResponses, RequestApprovalErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/change-requests',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -572,6 +1760,25 @@ export const discardChange = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
+ * Connect a service to a database
+ *
+ * Stages reference variables on to, e.g. DATABASE_URL=${{ Postgres.DATABASE_URL }}. The reference is what draws the wire on the canvas (D42); there is no other link to remove: delete the variable to disconnect.
+ */
+export const connectResources = <ThrowOnError extends boolean = false>(options: Options<ConnectResourcesData, ThrowOnError>): RequestResult<ConnectResourcesResponses, ConnectResourcesErrors, ThrowOnError> => (options.client ?? client).post<ConnectResourcesResponses, ConnectResourcesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/connect',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * An environment's deployments, newest first
  */
 export const listEnvironmentDeployments = <ThrowOnError extends boolean = false>(options: Options<ListEnvironmentDeploymentsData, ThrowOnError>): RequestResult<ListEnvironmentDeploymentsResponses, ListEnvironmentDeploymentsErrors, ThrowOnError> => (options.client ?? client).get<ListEnvironmentDeploymentsResponses, ListEnvironmentDeploymentsErrors, ThrowOnError>({
@@ -619,6 +1826,25 @@ export const putDocument = <ThrowOnError extends boolean = false>(options: Optio
 });
 
 /**
+ * Duplicate an environment
+ *
+ * Creates a new environment with a copy of this one's resources (new resource ids, same names, canvas positions and settings). Sealed values, custom domains and TCP proxies are not copied; generated domains get the new environment's name as a suffix; volumes and databases start empty. notes lists each of these. Needs read rights here and create rights on the project (deploy rights for mode deploy).
+ */
+export const duplicateEnvironment = <ThrowOnError extends boolean = false>(options: Options<DuplicateEnvironmentData, ThrowOnError>): RequestResult<DuplicateEnvironmentResponses, DuplicateEnvironmentErrors, ThrowOnError> => (options.client ?? client).post<DuplicateEnvironmentResponses, DuplicateEnvironmentErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/duplicate',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Move nodes on the canvas
  *
  * Positions are per project and never create a revision.
@@ -630,6 +1856,40 @@ export const savePositions = <ThrowOnError extends boolean = false>(options: Opt
             type: 'apiKey'
         }],
     url: '/v1/environments/{id}/positions',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove a PR environment now
+ *
+ * Stops its services at once and deletes the environment after previews.teardown.grace, as merging the pull request would. A later push to the pull request creates it again. Needs `?confirm=<environment name>` and deploy rights on the project.
+ */
+export const removePreview = <ThrowOnError extends boolean = false>(options: Options<RemovePreviewData, ThrowOnError>): RequestResult<RemovePreviewResponses, RemovePreviewErrors, ThrowOnError> => (options.client ?? client).delete<RemovePreviewResponses, RemovePreviewErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/preview',
+    ...options
+});
+
+/**
+ * Approve a fork pull request's preview (D15)
+ *
+ * Builds and deploys the pull request's head commit without the base's secrets and without build cache (a bc/none instance must run). Every new push to the fork needs a new approval. Needs deploy rights on the preview and its base environment.
+ */
+export const approvePreview = <ThrowOnError extends boolean = false>(options: Options<ApprovePreviewData, ThrowOnError>): RequestResult<ApprovePreviewResponses, ApprovePreviewErrors, ThrowOnError> => (options.client ?? client).post<ApprovePreviewResponses, ApprovePreviewErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/preview/approve',
     ...options,
     headers: {
         'Content-Type': 'application/json',
@@ -651,6 +1911,78 @@ export const listRevisions = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
+ * Compare another environment with this one
+ *
+ * What syncing from would stage here: new, edited and removed resources, field by field, against your draft when you have one. This environment keeps its own sealed values, domains and followed branches. Resources pair up by name.
+ */
+export const previewSync = <ThrowOnError extends boolean = false>(options: Options<PreviewSyncData, ThrowOnError>): RequestResult<PreviewSyncResponses, PreviewSyncErrors, ThrowOnError> => (options.client ?? client).get<PreviewSyncResponses, PreviewSyncErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/sync',
+    ...options
+});
+
+/**
+ * Stage changes from another environment
+ *
+ * Stages the chosen differences from the source into your draft here. Nothing runs until you apply. Returns your draft (204 when there was nothing to sync).
+ */
+export const syncEnvironment = <ThrowOnError extends boolean = false>(options: Options<SyncEnvironmentData, ThrowOnError>): RequestResult<SyncEnvironmentResponses, SyncEnvironmentErrors, ThrowOnError> => (options.client ?? client).post<SyncEnvironmentResponses, SyncEnvironmentErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/sync',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Stage a template or Compose import
+ *
+ * Renders the template (a bundled one by templateId, or any Compose file as source) and stages every resource, volume, variable and attachment in your draft, in one step. ${{ secret(n) }} values are generated now. With connectTo, that resource also gets the first service's connection variables. Apply the changeset to deploy.
+ */
+export const deployTemplate = <ThrowOnError extends boolean = false>(options: Options<DeployTemplateData, ThrowOnError>): RequestResult<DeployTemplateResponses, DeployTemplateErrors, ThrowOnError> => (options.client ?? client).post<DeployTemplateResponses, DeployTemplateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/templates/deploy',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Preview a template or Compose import
+ *
+ * What deploying it would stage: resources, variables (secrets still as ${{ secret(n) }}), volumes and notes on what isn't carried over. Changes nothing.
+ */
+export const renderTemplate = <ThrowOnError extends boolean = false>(options: Options<RenderTemplateData, ThrowOnError>): RequestResult<RenderTemplateResponses, RenderTemplateErrors, ThrowOnError> => (options.client ?? client).post<RenderTemplateResponses, RenderTemplateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/templates/render',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Everything a variable value can reference
  *
  * For editors' autocomplete: every resource's referenceable keys (user variables, exports, platform values) with descriptions and raw values, the environment's shared variables, and the template functions. Sealed values are never returned. Uses your draft when you have one. One read of the head (and draft) document. Cache it client-side and refetch on env events (changeset.updated, variables.changed, resource.*).
@@ -663,6 +1995,25 @@ export const variableCatalog = <ThrowOnError extends boolean = false>(options: O
         }],
     url: '/v1/environments/{id}/variables/catalog',
     ...options
+});
+
+/**
+ * Import a .env file
+ *
+ * Parses it the way Compose does (comments, export, quotes, multi-line values, ${VAR} expansion) and stages the variables on a resource or as shared variables.
+ */
+export const importEnv = <ThrowOnError extends boolean = false>(options: Options<ImportEnvData, ThrowOnError>): RequestResult<ImportEnvResponses, ImportEnvErrors, ThrowOnError> => (options.client ?? client).post<ImportEnvResponses, ImportEnvErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/environments/{id}/variables/import',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -699,6 +2050,188 @@ export const listEvents = <ThrowOnError extends boolean = false>(options: Option
  * Health check
  */
 export const health = <ThrowOnError extends boolean = false>(options?: Options<HealthData, ThrowOnError>): RequestResult<HealthResponses, HealthErrors, ThrowOnError> => (options?.client ?? client).get<HealthResponses, HealthErrors, ThrowOnError>({ url: '/v1/health', ...options });
+
+/**
+ * Services that follow an image tag
+ *
+ * Every service of the project deployed from an image with imageUpdates on, with its update state and history.
+ */
+export const listImageUpdates = <ThrowOnError extends boolean = false>(options: Options<ListImageUpdatesData, ThrowOnError>): RequestResult<ListImageUpdatesResponses, ListImageUpdatesErrors, ThrowOnError> => (options.client ?? client).get<ListImageUpdatesResponses, ListImageUpdatesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/image-updates',
+    ...options
+});
+
+/**
+ * List instance exports (admin)
+ */
+export const listInstanceExports = <ThrowOnError extends boolean = false>(options?: Options<ListInstanceExportsData, ThrowOnError>): RequestResult<ListInstanceExportsResponses, ListInstanceExportsErrors, ThrowOnError> => (options?.client ?? client).get<ListInstanceExportsResponses, ListInstanceExportsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/instance/exports',
+    ...options
+});
+
+/**
+ * Export the instance (admin)
+ *
+ * Queues an encrypted export of the whole instance: the system database (secrets stay encrypted), instance.yaml (secret settings left out unless includeConfigSecrets) and the router's certificates. It is encrypted for the master key, whose recovery key restores it on a fresh host with `kild import`. Progress arrives as instance_export.* events on the instance topic. Kept in backup.instance.dir, newest backup.instance.keep.
+ */
+export const createInstanceExport = <ThrowOnError extends boolean = false>(options: Options<CreateInstanceExportData, ThrowOnError>): RequestResult<CreateInstanceExportResponses, CreateInstanceExportErrors, ThrowOnError> => (options.client ?? client).post<CreateInstanceExportResponses, CreateInstanceExportErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/instance/exports',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete an instance export (admin)
+ *
+ * Deletes the file and its record. Needs confirm=true.
+ */
+export const deleteInstanceExport = <ThrowOnError extends boolean = false>(options: Options<DeleteInstanceExportData, ThrowOnError>): RequestResult<DeleteInstanceExportResponses, DeleteInstanceExportErrors, ThrowOnError> => (options.client ?? client).delete<DeleteInstanceExportResponses, DeleteInstanceExportErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/instance/exports/{id}',
+    ...options
+});
+
+/**
+ * One instance export (admin)
+ */
+export const getInstanceExport = <ThrowOnError extends boolean = false>(options: Options<GetInstanceExportData, ThrowOnError>): RequestResult<GetInstanceExportResponses, GetInstanceExportErrors, ThrowOnError> => (options.client ?? client).get<GetInstanceExportResponses, GetInstanceExportErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/instance/exports/{id}',
+    ...options
+});
+
+/**
+ * Download an instance export (admin)
+ *
+ * Streams the .kildx file (application/octet-stream). Supports Range requests, so an interrupted download resumes. X-Kild-Sha256 carries the file's SHA-256. Each download is recorded in the audit log.
+ */
+export const downloadInstanceExport = <ThrowOnError extends boolean = false>(options: Options<DownloadInstanceExportData, ThrowOnError>): RequestResult<DownloadInstanceExportResponses, DownloadInstanceExportErrors, ThrowOnError> => (options.client ?? client).get<DownloadInstanceExportResponses, DownloadInstanceExportErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/instance/exports/{id}/download',
+    ...options
+});
+
+/**
+ * The system database (admin)
+ *
+ * Engine, server version, schema version and size of Kild's own database.
+ */
+export const getInstanceStore = <ThrowOnError extends boolean = false>(options?: Options<GetInstanceStoreData, ThrowOnError>): RequestResult<GetInstanceStoreResponses, GetInstanceStoreErrors, ThrowOnError> => (options?.client ?? client).get<GetInstanceStoreResponses, GetInstanceStoreErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/instance/store',
+    ...options
+});
+
+/**
+ * Invites
+ *
+ * Newest first, with state. Secrets are never returned after creation.
+ */
+export const listInvites = <ThrowOnError extends boolean = false>(options?: Options<ListInvitesData, ThrowOnError>): RequestResult<ListInvitesResponses, ListInvitesErrors, ThrowOnError> => (options?.client ?? client).get<ListInvitesResponses, ListInvitesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/invites',
+    ...options
+});
+
+/**
+ * Invite someone
+ *
+ * A single-use, expiring link tied to roles. Workspace invites need workspace manage rights; project invites project manage rights; account-only and admin invites need an instance admin. Audited as invite.created.
+ */
+export const createInvite = <ThrowOnError extends boolean = false>(options: Options<CreateInviteData, ThrowOnError>): RequestResult<CreateInviteResponses, CreateInviteErrors, ThrowOnError> => (options.client ?? client).post<CreateInviteResponses, CreateInviteErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/invites',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Accept an invite
+ *
+ * Signed in: adds the invite's roles to your account (the invite's email must be yours). Signed out: creates an account with name and password and signs it in. Roles you already have that are higher are kept. Audited as invite.accepted.
+ */
+export const acceptInvite = <ThrowOnError extends boolean = false>(options: Options<AcceptInviteData, ThrowOnError>): RequestResult<AcceptInviteResponses, AcceptInviteErrors, ThrowOnError> => (options.client ?? client).post<AcceptInviteResponses, AcceptInviteErrors, ThrowOnError>({
+    url: '/v1/invites/accept',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * What an invite link grants
+ *
+ * Does not redeem it. Wrong links are rate limited per address (teams.invite.inspect_*).
+ */
+export const inspectInvite = <ThrowOnError extends boolean = false>(options: Options<InspectInviteData, ThrowOnError>): RequestResult<InspectInviteResponses, InspectInviteErrors, ThrowOnError> => (options.client ?? client).post<InspectInviteResponses, InspectInviteErrors, ThrowOnError>({
+    url: '/v1/invites/inspect',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Revoke an invite
+ *
+ * Its creator, the workspace's admins or an instance admin. Audited.
+ */
+export const revokeInvite = <ThrowOnError extends boolean = false>(options: Options<RevokeInviteData, ThrowOnError>): RequestResult<RevokeInviteResponses, RevokeInviteErrors, ThrowOnError> => (options.client ?? client).delete<RevokeInviteResponses, RevokeInviteErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/invites/{id}',
+    ...options
+});
 
 /**
  * Live data WebSocket
@@ -759,6 +2292,254 @@ export const getMe = <ThrowOnError extends boolean = false>(options?: Options<Ge
 });
 
 /**
+ * Providers linked to your account
+ */
+export const listMyIdentities = <ThrowOnError extends boolean = false>(options?: Options<ListMyIdentitiesData, ThrowOnError>): RequestResult<ListMyIdentitiesResponses, ListMyIdentitiesErrors, ThrowOnError> => (options?.client ?? client).get<ListMyIdentitiesResponses, ListMyIdentitiesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/identities',
+    ...options
+});
+
+/**
+ * Unlink a provider from your account
+ *
+ * Refused when it is your only way to sign in. Also forgets the GitHub token kept for the repository picker. Audited.
+ */
+export const unlinkMyIdentity = <ThrowOnError extends boolean = false>(options: Options<UnlinkMyIdentityData, ThrowOnError>): RequestResult<UnlinkMyIdentityResponses, UnlinkMyIdentityErrors, ThrowOnError> => (options.client ?? client).delete<UnlinkMyIdentityResponses, UnlinkMyIdentityErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/identities/{providerId}',
+    ...options
+});
+
+/**
+ * Your personal notification channels
+ *
+ * URLs are masked; signing secrets are never shown again.
+ */
+export const listMyNotificationChannels = <ThrowOnError extends boolean = false>(options?: Options<ListMyNotificationChannelsData, ThrowOnError>): RequestResult<ListMyNotificationChannelsResponses, ListMyNotificationChannelsErrors, ThrowOnError> => (options?.client ?? client).get<ListMyNotificationChannelsResponses, ListMyNotificationChannelsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notification-channels',
+    ...options
+});
+
+/**
+ * Add a personal notification channel
+ *
+ * Types: email (SMTP, notify.smtp.*; personal channels without addresses mail you), slack and discord (incoming-webhook URL), webhook (Standard Webhooks signed JSON; the whsec_ secret is in this answer only), inapp (the dashboard inbox). Events default to ["*"], minSeverity to warning. Personal channels may filter by projectIds.
+ */
+export const createMyNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<CreateMyNotificationChannelData, ThrowOnError>): RequestResult<CreateMyNotificationChannelResponses, CreateMyNotificationChannelErrors, ThrowOnError> => (options.client ?? client).post<CreateMyNotificationChannelResponses, CreateMyNotificationChannelErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notification-channels',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a personal notification channel
+ *
+ * Queued deliveries to it are dropped.
+ */
+export const deleteMyNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<DeleteMyNotificationChannelData, ThrowOnError>): RequestResult<DeleteMyNotificationChannelResponses, DeleteMyNotificationChannelErrors, ThrowOnError> => (options.client ?? client).delete<DeleteMyNotificationChannelResponses, DeleteMyNotificationChannelErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notification-channels/{id}',
+    ...options
+});
+
+/**
+ * Change a personal notification channel
+ *
+ * Only the fields sent change; an empty url keeps the stored one.
+ */
+export const updateMyNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<UpdateMyNotificationChannelData, ThrowOnError>): RequestResult<UpdateMyNotificationChannelResponses, UpdateMyNotificationChannelErrors, ThrowOnError> => (options.client ?? client).patch<UpdateMyNotificationChannelResponses, UpdateMyNotificationChannelErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notification-channels/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Send a test notification to a personal channel
+ *
+ * Sends now (not queued) and answers what happened: ok, the receiver's HTTP status, and on failure why and how to fix it. The outcome is recorded as the channel's last success or error.
+ */
+export const testMyNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<TestMyNotificationChannelData, ThrowOnError>): RequestResult<TestMyNotificationChannelResponses, TestMyNotificationChannelErrors, ThrowOnError> => (options.client ?? client).post<TestMyNotificationChannelResponses, TestMyNotificationChannelErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notification-channels/{id}/test',
+    ...options
+});
+
+/**
+ * Your muted events and quiet hours
+ */
+export const getNotificationPreferences = <ThrowOnError extends boolean = false>(options?: Options<GetNotificationPreferencesData, ThrowOnError>): RequestResult<GetNotificationPreferencesResponses, GetNotificationPreferencesErrors, ThrowOnError> => (options?.client ?? client).get<GetNotificationPreferencesResponses, GetNotificationPreferencesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notification-preferences',
+    ...options
+});
+
+/**
+ * Set your muted events and quiet hours
+ *
+ * Muted event patterns are never delivered to you (personal channels and the inbox). Quiet hours hold back your personal email, Slack, Discord and webhook deliveries until they end; critical notifications and the inbox are never held.
+ */
+export const setNotificationPreferences = <ThrowOnError extends boolean = false>(options: Options<SetNotificationPreferencesData, ThrowOnError>): RequestResult<SetNotificationPreferencesResponses, SetNotificationPreferencesErrors, ThrowOnError> => (options.client ?? client).put<SetNotificationPreferencesResponses, SetNotificationPreferencesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notification-preferences',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Your in-app inbox
+ *
+ * Newest first, with the unread count. Live: `notification.created` and `notification.changed` on the `user` topic.
+ */
+export const listNotifications = <ThrowOnError extends boolean = false>(options?: Options<ListNotificationsData, ThrowOnError>): RequestResult<ListNotificationsResponses, ListNotificationsErrors, ThrowOnError> => (options?.client ?? client).get<ListNotificationsResponses, ListNotificationsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notifications',
+    ...options
+});
+
+/**
+ * Delete every read inbox entry
+ */
+export const clearReadNotifications = <ThrowOnError extends boolean = false>(options?: Options<ClearReadNotificationsData, ThrowOnError>): RequestResult<ClearReadNotificationsResponses, ClearReadNotificationsErrors, ThrowOnError> => (options?.client ?? client).post<ClearReadNotificationsResponses, ClearReadNotificationsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notifications/clear-read',
+    ...options
+});
+
+/**
+ * Delete several inbox entries
+ *
+ * Unknown ids are skipped. Answers the new unread count.
+ */
+export const deleteNotifications = <ThrowOnError extends boolean = false>(options: Options<DeleteNotificationsData, ThrowOnError>): RequestResult<DeleteNotificationsResponses, DeleteNotificationsErrors, ThrowOnError> => (options.client ?? client).post<DeleteNotificationsResponses, DeleteNotificationsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notifications/delete',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Mark inbox entries read or unread
+ *
+ * Unknown ids are skipped. Answers the new unread count.
+ */
+export const markNotificationsRead = <ThrowOnError extends boolean = false>(options: Options<MarkNotificationsReadData, ThrowOnError>): RequestResult<MarkNotificationsReadResponses, MarkNotificationsReadErrors, ThrowOnError> => (options.client ?? client).post<MarkNotificationsReadResponses, MarkNotificationsReadErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notifications/read',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Mark every inbox entry read
+ */
+export const markAllNotificationsRead = <ThrowOnError extends boolean = false>(options?: Options<MarkAllNotificationsReadData, ThrowOnError>): RequestResult<MarkAllNotificationsReadResponses, MarkAllNotificationsReadErrors, ThrowOnError> => (options?.client ?? client).post<MarkAllNotificationsReadResponses, MarkAllNotificationsReadErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notifications/read-all',
+    ...options
+});
+
+/**
+ * How many inbox entries are unread
+ */
+export const countUnreadNotifications = <ThrowOnError extends boolean = false>(options?: Options<CountUnreadNotificationsData, ThrowOnError>): RequestResult<CountUnreadNotificationsResponses, CountUnreadNotificationsErrors, ThrowOnError> => (options?.client ?? client).get<CountUnreadNotificationsResponses, CountUnreadNotificationsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notifications/unread-count',
+    ...options
+});
+
+/**
+ * Delete an inbox entry
+ */
+export const deleteNotification = <ThrowOnError extends boolean = false>(options: Options<DeleteNotificationData, ThrowOnError>): RequestResult<DeleteNotificationResponses, DeleteNotificationErrors, ThrowOnError> => (options.client ?? client).delete<DeleteNotificationResponses, DeleteNotificationErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/notifications/{id}',
+    ...options
+});
+
+/**
  * Your signed-in browsers
  */
 export const listSessions = <ThrowOnError extends boolean = false>(options?: Options<ListSessionsData, ThrowOnError>): RequestResult<ListSessionsResponses, ListSessionsErrors, ThrowOnError> => (options?.client ?? client).get<ListSessionsResponses, ListSessionsErrors, ThrowOnError>({
@@ -798,6 +2579,55 @@ export const revokeSession = <ThrowOnError extends boolean = false>(options: Opt
 });
 
 /**
+ * Your open terminal sessions
+ *
+ * Sessions keep running while a client is attached, and for terminal.reconnect_grace after the last one left.
+ */
+export const listShellSessions = <ThrowOnError extends boolean = false>(options?: Options<ListShellSessionsData, ThrowOnError>): RequestResult<ListShellSessionsResponses, ListShellSessionsErrors, ThrowOnError> => (options?.client ?? client).get<ListShellSessionsResponses, ListShellSessionsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/shell-sessions',
+    ...options
+});
+
+/**
+ * End one of your terminal sessions
+ *
+ * Kills its shell. Unsaved work in it is lost.
+ */
+export const endShellSession = <ThrowOnError extends boolean = false>(options: Options<EndShellSessionData, ThrowOnError>): RequestResult<EndShellSessionResponses, EndShellSessionErrors, ThrowOnError> => (options.client ?? client).delete<EndShellSessionResponses, EndShellSessionErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/shell-sessions/{id}',
+    ...options
+});
+
+/**
+ * Replace your SSH public keys
+ *
+ * authorized_keys lines (ssh-ed25519, ecdsa, rsa). Answers the parsed keys; a line that does not parse is a 422.
+ */
+export const setSshKeys = <ThrowOnError extends boolean = false>(options: Options<SetSshKeysData, ThrowOnError>): RequestResult<SetSshKeysResponses, SetSshKeysErrors, ThrowOnError> => (options.client ?? client).put<SetSshKeysResponses, SetSshKeysErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/ssh-keys',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * Your API tokens
  *
  * Secrets are never returned after creation; `hint` shows the last characters.
@@ -814,6 +2644,8 @@ export const listTokens = <ThrowOnError extends boolean = false>(options?: Optio
 
 /**
  * Create an API token
+ *
+ * Needs a signed-in session (tokens cannot mint tokens). Lifetimes are capped per type (tokens.project.max_lifetime, tokens.deploy.max_lifetime, auth.token.max_lifetime); limits and the scope catalog: GET /v1/token-options.
  */
 export const createToken = <ThrowOnError extends boolean = false>(options: Options<CreateTokenData, ThrowOnError>): RequestResult<CreateTokenResponses, CreateTokenErrors, ThrowOnError> => (options.client ?? client).post<CreateTokenResponses, CreateTokenErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -839,6 +2671,40 @@ export const revokeToken = <ThrowOnError extends boolean = false>(options: Optio
             type: 'apiKey'
         }],
     url: '/v1/me/tokens/{id}',
+    ...options
+});
+
+/**
+ * Rotate an API token
+ *
+ * Issues a new secret with the same name, type, binding and scopes, and the same lifetime length counted from now. The old secret keeps working for the grace period (tokens.rotate.grace by default, at most tokens.rotate.max_grace), so CI can switch without downtime. A signed-in session may rotate any of its tokens; an API token may rotate only itself (automated rotation). Revoked and federated tokens can't be rotated.
+ */
+export const rotateToken = <ThrowOnError extends boolean = false>(options: Options<RotateTokenData, ThrowOnError>): RequestResult<RotateTokenResponses, RotateTokenErrors, ThrowOnError> => (options.client ?? client).post<RotateTokenResponses, RotateTokenErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/me/tokens/{id}/rotate',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Events you can subscribe channels to
+ *
+ * Sorted by group then name. Channel patterns match these names: *, a group prefix like alert.*, or one name.
+ */
+export const listNotificationEvents = <ThrowOnError extends boolean = false>(options?: Options<ListNotificationEventsData, ThrowOnError>): RequestResult<ListNotificationEventsResponses, ListNotificationEventsErrors, ThrowOnError> => (options?.client ?? client).get<ListNotificationEventsResponses, ListNotificationEventsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/notifications/events',
     ...options
 });
 
@@ -937,6 +2803,121 @@ export const listProjectActivity = <ThrowOnError extends boolean = false>(option
 });
 
 /**
+ * Alerts of a project
+ *
+ * What is wrong now (active alerts) and the project's alert history, for an alerts feed.
+ */
+export const projectAlerts = <ThrowOnError extends boolean = false>(options: Options<ProjectAlertsData, ThrowOnError>): RequestResult<ProjectAlertsResponses, ProjectAlertsErrors, ThrowOnError> => (options.client ?? client).get<ProjectAlertsResponses, ProjectAlertsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/alerts',
+    ...options
+});
+
+/**
+ * List dashboards
+ *
+ * The generated dashboards, the project's shared ones and your private ones.
+ */
+export const listDashboards = <ThrowOnError extends boolean = false>(options: Options<ListDashboardsData, ThrowOnError>): RequestResult<ListDashboardsResponses, ListDashboardsErrors, ThrowOnError> => (options.client ?? client).get<ListDashboardsResponses, ListDashboardsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/dashboards',
+    ...options
+});
+
+/**
+ * Create a dashboard
+ *
+ * Private to you unless shared is true (sharing needs edit permission on the project).
+ */
+export const createDashboard = <ThrowOnError extends boolean = false>(options: Options<CreateDashboardData, ThrowOnError>): RequestResult<CreateDashboardResponses, CreateDashboardErrors, ThrowOnError> => (options.client ?? client).post<CreateDashboardResponses, CreateDashboardErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/dashboards',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a dashboard
+ *
+ * Pass ?confirm=<dashboard name>. Built-in dashboards cannot be deleted.
+ */
+export const deleteDashboard = <ThrowOnError extends boolean = false>(options: Options<DeleteDashboardData, ThrowOnError>): RequestResult<DeleteDashboardResponses, DeleteDashboardErrors, ThrowOnError> => (options.client ?? client).delete<DeleteDashboardResponses, DeleteDashboardErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/dashboards/{dashboardId}',
+    ...options
+});
+
+/**
+ * Get a dashboard
+ */
+export const getDashboard = <ThrowOnError extends boolean = false>(options: Options<GetDashboardData, ThrowOnError>): RequestResult<GetDashboardResponses, GetDashboardErrors, ThrowOnError> => (options.client ?? client).get<GetDashboardResponses, GetDashboardErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/dashboards/{dashboardId}',
+    ...options
+});
+
+/**
+ * Update a dashboard
+ *
+ * Replaces name, panels, range and sharing. Shared dashboards need edit permission; private ones are their owner's.
+ */
+export const updateDashboard = <ThrowOnError extends boolean = false>(options: Options<UpdateDashboardData, ThrowOnError>): RequestResult<UpdateDashboardResponses, UpdateDashboardErrors, ThrowOnError> => (options.client ?? client).put<UpdateDashboardResponses, UpdateDashboardErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/dashboards/{dashboardId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Duplicate a dashboard
+ *
+ * An editable copy, private to you unless shared. This is how a built-in dashboard is customized.
+ */
+export const duplicateDashboard = <ThrowOnError extends boolean = false>(options: Options<DuplicateDashboardData, ThrowOnError>): RequestResult<DuplicateDashboardResponses, DuplicateDashboardErrors, ThrowOnError> => (options.client ?? client).post<DuplicateDashboardResponses, DuplicateDashboardErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/dashboards/{dashboardId}/duplicate',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * A project's environments
  */
 export const listEnvironments = <ThrowOnError extends boolean = false>(options: Options<ListEnvironmentsData, ThrowOnError>): RequestResult<ListEnvironmentsResponses, ListEnvironmentsErrors, ThrowOnError> => (options.client ?? client).get<ListEnvironmentsResponses, ListEnvironmentsErrors, ThrowOnError>({
@@ -967,6 +2948,818 @@ export const createEnvironment = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
+ * Apply a project file
+ *
+ * Plans again inside one transaction and refuses with 409 plan_stale when the result differs from the plan you reviewed (an environment moved, or the file changed). Removing resources needs confirmDestructive (428 otherwise, D8); missing environments are created only with createEnvironments. Each changed environment gets one new revision (compare-and-swap on its head); with deploy, what changed is deployed.
+ */
+export const iacApply = <ThrowOnError extends boolean = false>(options: Options<IacApplyData, ThrowOnError>): RequestResult<IacApplyResponses, IacApplyErrors, ThrowOnError> => (options.client ?? client).post<IacApplyResponses, IacApplyErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/iac/apply',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Plan a project file
+ *
+ * Read-only: what applying the file would add, change and remove in each of its environments, field by field, with the head revision each was planned against and a hash for apply. Secrets are shown as «secret». Invalid files answer 422 with every problem and its line. Needs read access to the environments.
+ */
+export const iacPlan = <ThrowOnError extends boolean = false>(options: Options<IacPlanData, ThrowOnError>): RequestResult<IacPlanResponses, IacPlanErrors, ThrowOnError> => (options.client ?? client).post<IacPlanResponses, IacPlanErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/iac/plan',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Export a project as a file
+ *
+ * The live environments as a project file: the base environment (iac.pull.base_environment) in full and the others as overrides, secrets as placeholders, in a stable form (pulling twice gives the same bytes; planning it right away shows no changes).
+ */
+export const iacPull = <ThrowOnError extends boolean = false>(options: Options<IacPullData, ThrowOnError>): RequestResult<IacPullResponses, IacPullErrors, ThrowOnError> => (options.client ?? client).get<IacPullResponses, IacPullErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/iac/pull',
+    ...options
+});
+
+/**
+ * Members of a project
+ *
+ * Two queries whatever the size. Anyone who can see the project sees its members.
+ */
+export const listProjectMembers = <ThrowOnError extends boolean = false>(options: Options<ListProjectMembersData, ThrowOnError>): RequestResult<ListProjectMembersResponses, ListProjectMembersErrors, ThrowOnError> => (options.client ?? client).get<ListProjectMembersResponses, ListProjectMembersErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/members',
+    ...options
+});
+
+/**
+ * Remove a member (or leave)
+ *
+ * Needs manage rights, or removes yourself (leave). Leaving a workspace also removes your project roles in it. Requires ?confirm=true. Audited.
+ */
+export const removeProjectMember = <ThrowOnError extends boolean = false>(options: Options<RemoveProjectMemberData, ThrowOnError>): RequestResult<RemoveProjectMemberResponses, RemoveProjectMemberErrors, ThrowOnError> => (options.client ?? client).delete<RemoveProjectMemberResponses, RemoveProjectMemberErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/members/{userId}',
+    ...options
+});
+
+/**
+ * Add a member or change their role
+ *
+ * Needs manage rights. A workspace keeps at least one admin (409 last_admin). Audited as member.added / member.role_changed.
+ */
+export const setProjectMember = <ThrowOnError extends boolean = false>(options: Options<SetProjectMemberData, ThrowOnError>): RequestResult<SetProjectMemberResponses, SetProjectMemberErrors, ThrowOnError> => (options.client ?? client).put<SetProjectMemberResponses, SetProjectMemberErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/members/{userId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List monitors
+ *
+ * Every monitor of the project with its alert state, firing first, then by name.
+ */
+export const listMonitors = <ThrowOnError extends boolean = false>(options: Options<ListMonitorsData, ThrowOnError>): RequestResult<ListMonitorsResponses, ListMonitorsErrors, ThrowOnError> => (options.client ?? client).get<ListMonitorsResponses, ListMonitorsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors',
+    ...options
+});
+
+/**
+ * Create a monitor
+ *
+ * Validates (the query must parse, the URL must be http or https) and starts evaluating it at its interval.
+ */
+export const createMonitor = <ThrowOnError extends boolean = false>(options: Options<CreateMonitorData, ThrowOnError>): RequestResult<CreateMonitorResponses, CreateMonitorErrors, ThrowOnError> => (options.client ?? client).post<CreateMonitorResponses, CreateMonitorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Test a monitor
+ *
+ * Evaluates an unsaved monitor once and says what it saw and whether it would fire. Nothing is stored or sent.
+ */
+export const testMonitor = <ThrowOnError extends boolean = false>(options: Options<TestMonitorData, ThrowOnError>): RequestResult<TestMonitorResponses, TestMonitorErrors, ThrowOnError> => (options.client ?? client).post<TestMonitorResponses, TestMonitorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors/test',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a monitor
+ *
+ * Deletes the monitor with its state and alert history. Pass ?confirm=<monitor name>. To stop it for a while instead, set enabled: false.
+ */
+export const deleteMonitor = <ThrowOnError extends boolean = false>(options: Options<DeleteMonitorData, ThrowOnError>): RequestResult<DeleteMonitorResponses, DeleteMonitorErrors, ThrowOnError> => (options.client ?? client).delete<DeleteMonitorResponses, DeleteMonitorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors/{monitorId}',
+    ...options
+});
+
+/**
+ * Get a monitor
+ */
+export const getMonitor = <ThrowOnError extends boolean = false>(options: Options<GetMonitorData, ThrowOnError>): RequestResult<GetMonitorResponses, GetMonitorErrors, ThrowOnError> => (options.client ?? client).get<GetMonitorResponses, GetMonitorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors/{monitorId}',
+    ...options
+});
+
+/**
+ * Update a monitor
+ *
+ * Replaces its settings. Changing the kind, query or URL resets the alert state; other changes keep it.
+ */
+export const updateMonitor = <ThrowOnError extends boolean = false>(options: Options<UpdateMonitorData, ThrowOnError>): RequestResult<UpdateMonitorResponses, UpdateMonitorErrors, ThrowOnError> => (options.client ?? client).put<UpdateMonitorResponses, UpdateMonitorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors/{monitorId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Remove an acknowledgement
+ */
+export const unackMonitor = <ThrowOnError extends boolean = false>(options: Options<UnackMonitorData, ThrowOnError>): RequestResult<UnackMonitorResponses, UnackMonitorErrors, ThrowOnError> => (options.client ?? client).delete<UnackMonitorResponses, UnackMonitorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors/{monitorId}/ack',
+    ...options
+});
+
+/**
+ * Acknowledge an alert
+ *
+ * Someone is on it: no repeat notifications until the alert resolves. The acknowledgement ends when it resolves.
+ */
+export const ackMonitor = <ThrowOnError extends boolean = false>(options: Options<AckMonitorData, ThrowOnError>): RequestResult<AckMonitorResponses, AckMonitorErrors, ThrowOnError> => (options.client ?? client).post<AckMonitorResponses, AckMonitorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors/{monitorId}/ack',
+    ...options
+});
+
+/**
+ * Alert history of a monitor
+ *
+ * State changes, acknowledgements and silences, newest first. Kept for monitors.history.retention.
+ */
+export const monitorHistory = <ThrowOnError extends boolean = false>(options: Options<MonitorHistoryData, ThrowOnError>): RequestResult<MonitorHistoryResponses, MonitorHistoryErrors, ThrowOnError> => (options.client ?? client).get<MonitorHistoryResponses, MonitorHistoryErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors/{monitorId}/history',
+    ...options
+});
+
+/**
+ * End a silence
+ */
+export const unsilenceMonitor = <ThrowOnError extends boolean = false>(options: Options<UnsilenceMonitorData, ThrowOnError>): RequestResult<UnsilenceMonitorResponses, UnsilenceMonitorErrors, ThrowOnError> => (options.client ?? client).delete<UnsilenceMonitorResponses, UnsilenceMonitorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors/{monitorId}/silence',
+    ...options
+});
+
+/**
+ * Silence a monitor
+ *
+ * No notifications until the time (evaluation, state and the activity feed go on), like an Alertmanager silence. Give until or durationSeconds.
+ */
+export const silenceMonitor = <ThrowOnError extends boolean = false>(options: Options<SilenceMonitorData, ThrowOnError>): RequestResult<SilenceMonitorResponses, SilenceMonitorErrors, ThrowOnError> => (options.client ?? client).post<SilenceMonitorResponses, SilenceMonitorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors/{monitorId}/silence',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Test a saved monitor
+ *
+ * Evaluates the monitor now, with its current state's threshold (the recovery threshold while firing), without changing the state.
+ */
+export const runMonitor = <ThrowOnError extends boolean = false>(options: Options<RunMonitorData, ThrowOnError>): RequestResult<RunMonitorResponses, RunMonitorErrors, ThrowOnError> => (options.client ?? client).post<RunMonitorResponses, RunMonitorErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/monitors/{monitorId}/test',
+    ...options
+});
+
+/**
+ * A project's notification channels (team rules)
+ *
+ * Anyone who may read the project sees them; URLs are masked.
+ */
+export const listProjectNotificationChannels = <ThrowOnError extends boolean = false>(options: Options<ListProjectNotificationChannelsData, ThrowOnError>): RequestResult<ListProjectNotificationChannelsResponses, ListProjectNotificationChannelsErrors, ThrowOnError> => (options.client ?? client).get<ListProjectNotificationChannelsResponses, ListProjectNotificationChannelsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/notification-channels',
+    ...options
+});
+
+/**
+ * Add a notification channel to a project
+ *
+ * Types: email (SMTP, notify.smtp.*; personal channels without addresses mail you), slack and discord (incoming-webhook URL), webhook (Standard Webhooks signed JSON; the whsec_ secret is in this answer only), inapp (the dashboard inbox). Events default to ["*"], minSeverity to warning. Needs Manage on the project (project owner or workspace admin).
+ */
+export const createProjectNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<CreateProjectNotificationChannelData, ThrowOnError>): RequestResult<CreateProjectNotificationChannelResponses, CreateProjectNotificationChannelErrors, ThrowOnError> => (options.client ?? client).post<CreateProjectNotificationChannelResponses, CreateProjectNotificationChannelErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/notification-channels',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a project notification channel
+ *
+ * Needs confirm=<channel name> (428 confirmation_required without it). Queued deliveries to it are dropped. Needs Manage on the project (project owner or workspace admin).
+ */
+export const deleteProjectNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<DeleteProjectNotificationChannelData, ThrowOnError>): RequestResult<DeleteProjectNotificationChannelResponses, DeleteProjectNotificationChannelErrors, ThrowOnError> => (options.client ?? client).delete<DeleteProjectNotificationChannelResponses, DeleteProjectNotificationChannelErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/notification-channels/{channelId}',
+    ...options
+});
+
+/**
+ * Change a project notification channel
+ *
+ * Only the fields sent change; an empty url keeps the stored one. Needs Manage on the project (project owner or workspace admin).
+ */
+export const updateProjectNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<UpdateProjectNotificationChannelData, ThrowOnError>): RequestResult<UpdateProjectNotificationChannelResponses, UpdateProjectNotificationChannelErrors, ThrowOnError> => (options.client ?? client).patch<UpdateProjectNotificationChannelResponses, UpdateProjectNotificationChannelErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/notification-channels/{channelId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Send a test notification to a project channel
+ *
+ * Sends now (not queued) and answers what happened: ok, the receiver's HTTP status, and on failure why and how to fix it. The outcome is recorded as the channel's last success or error. Needs Manage on the project (project owner or workspace admin).
+ */
+export const testProjectNotificationChannel = <ThrowOnError extends boolean = false>(options: Options<TestProjectNotificationChannelData, ThrowOnError>): RequestResult<TestProjectNotificationChannelResponses, TestProjectNotificationChannelErrors, ThrowOnError> => (options.client ?? client).post<TestProjectNotificationChannelResponses, TestProjectNotificationChannelErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/notification-channels/{channelId}/test',
+    ...options
+});
+
+/**
+ * Send a notification to a project's channels and people
+ *
+ * Routed like Kild's own notifications: the project's channels, the personal channels of everyone who may read the project, and their inboxes. Needs Edit on the project (or on environmentId). Secrets of the project are masked. Rate limited per caller (notify.api.rate.*): 429 with Retry-After.
+ */
+export const sendProjectNotification = <ThrowOnError extends boolean = false>(options: Options<SendProjectNotificationData, ThrowOnError>): RequestResult<SendProjectNotificationResponses, SendProjectNotificationErrors, ThrowOnError> => (options.client ?? client).post<SendProjectNotificationResponses, SendProjectNotificationErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/notifications',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * A project's PR environments
+ *
+ * Every preview with its pull request, state and URLs, plus the project's preview settings. Three queries however many previews. Turn previews on with the config entry previews.enabled at project scope (PUT /v1/config/project/previews.enabled?id=<project id>). Live: preview.updated and preview.deleted on project.<id>.
+ */
+export const listPreviews = <ThrowOnError extends boolean = false>(options: Options<ListPreviewsData, ThrowOnError>): RequestResult<ListPreviewsResponses, ListPreviewsErrors, ThrowOnError> => (options.client ?? client).get<ListPreviewsResponses, ListPreviewsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/previews',
+    ...options
+});
+
+/**
+ * Search logs across services
+ *
+ * Stored log lines of every service of the project, newest first (keyset paging with cursor).
+ */
+export const searchProjectLogs = <ThrowOnError extends boolean = false>(options: Options<SearchProjectLogsData, ThrowOnError>): RequestResult<SearchProjectLogsResponses, SearchProjectLogsErrors, ThrowOnError> => (options.client ?? client).get<SearchProjectLogsResponses, SearchProjectLogsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/telemetry/logs',
+    ...options
+});
+
+/**
+ * Count log lines
+ *
+ * Matching log lines per time bucket, for log volume charts.
+ */
+export const countProjectLogs = <ThrowOnError extends boolean = false>(options: Options<CountProjectLogsData, ThrowOnError>): RequestResult<CountProjectLogsResponses, CountProjectLogsErrors, ThrowOnError> => (options.client ?? client).get<CountProjectLogsResponses, CountProjectLogsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/telemetry/logs/count',
+    ...options
+});
+
+/**
+ * Query metrics
+ *
+ * A metric query over the project (and environment), combined per step for charts. Metric names: cpu, memory, memory_limit, net_rx_bps, net_tx_bps, io_read_bps, io_write_bps, pids, oom_kills, uptime_up, uptime_latency_ms, and every OTLP metric your services send.
+ */
+export const queryProjectMetrics = <ThrowOnError extends boolean = false>(options: Options<QueryProjectMetricsData, ThrowOnError>): RequestResult<QueryProjectMetricsResponses, QueryProjectMetricsErrors, ThrowOnError> => (options.client ?? client).get<QueryProjectMetricsResponses, QueryProjectMetricsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/telemetry/metrics',
+    ...options
+});
+
+/**
+ * A project's federation trust rules
+ *
+ * Trust rules let CI (GitHub Actions or any OIDC issuer) exchange its OIDC token for a short-lived Kild token at POST /v1/tokens/exchange, with no stored secret. Needs read access to the project.
+ */
+export const listTokenTrusts = <ThrowOnError extends boolean = false>(options: Options<ListTokenTrustsData, ThrowOnError>): RequestResult<ListTokenTrustsResponses, ListTokenTrustsErrors, ThrowOnError> => (options.client ?? client).get<ListTokenTrustsResponses, ListTokenTrustsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/token-trusts',
+    ...options
+});
+
+/**
+ * Add a federation trust rule
+ *
+ * Needs manage access to the project (the rule lets an outside system act as you there) and a signed-in session. Issued tokens act as you, bound to the rule's environment (or the whole project) and scopes, and never manage. Rules that would accept every token the issuer signs (for GitHub: every repository) are refused.
+ */
+export const createTokenTrust = <ThrowOnError extends boolean = false>(options: Options<CreateTokenTrustData, ThrowOnError>): RequestResult<CreateTokenTrustResponses, CreateTokenTrustErrors, ThrowOnError> => (options.client ?? client).post<CreateTokenTrustResponses, CreateTokenTrustErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/token-trusts',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Test a trust rule against a token or claims
+ *
+ * A dry run: shows each condition (issuer, audience, subject, every claim condition, and with verify the signature and expiry) with the expected and actual values. Nothing is issued. Pass a saved rule (trustId) or the unsaved form (rule), and a JWT (token) or its claims (claims).
+ */
+export const testTokenTrust = <ThrowOnError extends boolean = false>(options: Options<TestTokenTrustData, ThrowOnError>): RequestResult<TestTokenTrustResponses, TestTokenTrustErrors, ThrowOnError> => (options.client ?? client).post<TestTokenTrustResponses, TestTokenTrustErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/token-trusts/test',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Delete a federation trust rule
+ *
+ * CI using the rule can no longer exchange tokens; tokens it already issued expire on their own (minutes). Confirm with ?confirm=<rule name>.
+ */
+export const deleteTokenTrust = <ThrowOnError extends boolean = false>(options: Options<DeleteTokenTrustData, ThrowOnError>): RequestResult<DeleteTokenTrustResponses, DeleteTokenTrustErrors, ThrowOnError> => (options.client ?? client).delete<DeleteTokenTrustResponses, DeleteTokenTrustErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/token-trusts/{trustId}',
+    ...options
+});
+
+/**
+ * One federation trust rule
+ */
+export const getTokenTrust = <ThrowOnError extends boolean = false>(options: Options<GetTokenTrustData, ThrowOnError>): RequestResult<GetTokenTrustResponses, GetTokenTrustErrors, ThrowOnError> => (options.client ?? client).get<GetTokenTrustResponses, GetTokenTrustErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/token-trusts/{trustId}',
+    ...options
+});
+
+/**
+ * Change a federation trust rule
+ *
+ * Replaces every setting. Whoever saves the rule becomes its owner: tokens it issues from now on act as them.
+ */
+export const updateTokenTrust = <ThrowOnError extends boolean = false>(options: Options<UpdateTokenTrustData, ThrowOnError>): RequestResult<UpdateTokenTrustResponses, UpdateTokenTrustErrors, ThrowOnError> => (options.client ?? client).put<UpdateTokenTrustResponses, UpdateTokenTrustErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/token-trusts/{trustId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Search traces
+ *
+ * Traces with at least one span matching every filter, newest first, as summaries (root span, duration, span count, services, error).
+ */
+export const searchTraces = <ThrowOnError extends boolean = false>(options: Options<SearchTracesData, ThrowOnError>): RequestResult<SearchTracesResponses, SearchTracesErrors, ThrowOnError> => (options.client ?? client).get<SearchTracesResponses, SearchTracesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/traces',
+    ...options
+});
+
+/**
+ * Get a trace
+ *
+ * Every span of a trace that this project's services sent, ordered by start. Logs of the trace: GET /v1/projects/{id}/telemetry/logs?traceId=…
+ */
+export const getTrace = <ThrowOnError extends boolean = false>(options: Options<GetTraceData, ThrowOnError>): RequestResult<GetTraceResponses, GetTraceErrors, ThrowOnError> => (options.client ?? client).get<GetTraceResponses, GetTraceErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/traces/{traceId}',
+    ...options
+});
+
+/**
+ * Every webhook delivery of a project
+ *
+ * The delivery logs of all the project's webhooks merged, newest first.
+ */
+export const listProjectWebhookDeliveries = <ThrowOnError extends boolean = false>(options: Options<ListProjectWebhookDeliveriesData, ThrowOnError>): RequestResult<ListProjectWebhookDeliveriesResponses, ListProjectWebhookDeliveriesErrors, ThrowOnError> => (options.client ?? client).get<ListProjectWebhookDeliveriesResponses, ListProjectWebhookDeliveriesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/webhook-deliveries',
+    ...options
+});
+
+/**
+ * A project's webhooks
+ *
+ * With each one's recent delivery outcomes and success rate. One query.
+ */
+export const listWebhooks = <ThrowOnError extends boolean = false>(options: Options<ListWebhooksData, ThrowOnError>): RequestResult<ListWebhooksResponses, ListWebhooksErrors, ThrowOnError> => (options.client ?? client).get<ListWebhooksResponses, ListWebhooksErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/webhooks',
+    ...options
+});
+
+/**
+ * Add a webhook
+ *
+ * name, url and events are required. The answer carries the signing secret; reveal-secret shows it again later.
+ */
+export const createWebhook = <ThrowOnError extends boolean = false>(options: Options<CreateWebhookData, ThrowOnError>): RequestResult<CreateWebhookResponses, CreateWebhookErrors, ThrowOnError> => (options.client ?? client).post<CreateWebhookResponses, CreateWebhookErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/projects/{id}/webhooks',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * A cron service's schedule, next runs and history
+ */
+export const getResourceCron = <ThrowOnError extends boolean = false>(options: Options<GetResourceCronData, ThrowOnError>): RequestResult<GetResourceCronResponses, GetResourceCronErrors, ThrowOnError> => (options.client ?? client).get<GetResourceCronResponses, GetResourceCronErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/cron',
+    ...options
+});
+
+/**
+ * Run a cron service now
+ *
+ * Starts a manual run at once, outside the schedule and the overlap policy (like kubectl create job --from=cronjob). Follow it with cron.run events or the history.
+ */
+export const runResourceCron = <ThrowOnError extends boolean = false>(options: Options<RunResourceCronData, ThrowOnError>): RequestResult<RunResourceCronResponses, RunResourceCronErrors, ThrowOnError> => (options.client ?? client).post<RunResourceCronResponses, RunResourceCronErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/cron/run',
+    ...options
+});
+
+/**
+ * Stop a running cron run
+ *
+ * SIGTERM, then SIGKILL after deploy.stop.grace. The run is recorded as failed.
+ */
+export const stopResourceCronRun = <ThrowOnError extends boolean = false>(options: Options<StopResourceCronRunData, ThrowOnError>): RequestResult<StopResourceCronRunResponses, StopResourceCronRunErrors, ThrowOnError> => (options.client ?? client).post<StopResourceCronRunResponses, StopResourceCronRunErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/cron/runs/{run}/stop',
+    ...options
+});
+
+/**
+ * What a database is and offers
+ *
+ * Engine, template metadata, whether it runs, pooling, extensions, connect variables and the backup commands (core/backup reads these). Uses your draft when you have one.
+ */
+export const getDatabase = <ThrowOnError extends boolean = false>(options: Options<GetDatabaseData, ThrowOnError>): RequestResult<GetDatabaseResponses, GetDatabaseErrors, ThrowOnError> => (options.client ?? client).get<GetDatabaseResponses, GetDatabaseErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/database',
+    ...options
+});
+
+/**
+ * One page of a table, collection or keyspace
+ *
+ * Read-only. Rows in primary-key order, documents, or Redis keys (with key, a key's value). Page with cursor.
+ */
+export const browseDatabase = <ThrowOnError extends boolean = false>(options: Options<BrowseDatabaseData, ThrowOnError>): RequestResult<BrowseDatabaseResponses, BrowseDatabaseErrors, ThrowOnError> => (options.client ?? client).get<BrowseDatabaseResponses, BrowseDatabaseErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/database/browse',
+    ...options
+});
+
+/**
+ * Would this statement write?
+ *
+ * A static read, without running it: whether it writes, whether it's dangerous (and needs the database's name typed to run) and why.
+ */
+export const classifyDatabaseQuery = <ThrowOnError extends boolean = false>(options: Options<ClassifyDatabaseQueryData, ThrowOnError>): RequestResult<ClassifyDatabaseQueryResponses, ClassifyDatabaseQueryErrors, ThrowOnError> => (options.client ?? client).post<ClassifyDatabaseQueryResponses, ClassifyDatabaseQueryErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/database/classify',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Postgres extensions
+ *
+ * Every extension the running image has (installed or not), plus the ones its template knows another image for.
+ */
+export const listDatabaseExtensions = <ThrowOnError extends boolean = false>(options: Options<ListDatabaseExtensionsData, ThrowOnError>): RequestResult<ListDatabaseExtensionsResponses, ListDatabaseExtensionsErrors, ThrowOnError> => (options.client ?? client).get<ListDatabaseExtensionsResponses, ListDatabaseExtensionsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/database/extensions',
+    ...options
+});
+
+/**
+ * Turn a Postgres extension on or off
+ *
+ * On: CREATE EXTENSION in the running database, or, when the image lacks it, stages a switch to an image that has it. Off: DROP EXTENSION, after confirm with its name (cascade also drops what depends on it). Both are recorded in the activity feed.
+ */
+export const setDatabaseExtension = <ThrowOnError extends boolean = false>(options: Options<SetDatabaseExtensionData, ThrowOnError>): RequestResult<SetDatabaseExtensionResponses, SetDatabaseExtensionErrors, ThrowOnError> => (options.client ?? client).put<SetDatabaseExtensionResponses, SetDatabaseExtensionErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/database/extensions/{name}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Tables, collections or keyspaces
+ *
+ * What the explorer can browse: SQL tables and views with estimated rows, Mongo collections, Redis databases with key counts.
+ */
+export const listDatabaseObjects = <ThrowOnError extends boolean = false>(options: Options<ListDatabaseObjectsData, ThrowOnError>): RequestResult<ListDatabaseObjectsResponses, ListDatabaseObjectsErrors, ThrowOnError> => (options.client ?? client).get<ListDatabaseObjectsResponses, ListDatabaseObjectsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/database/objects',
+    ...options
+});
+
+/**
+ * Turn PgBouncer pooling on, off, or tune it
+ *
+ * On: stages a PgBouncer service (<name>-pooler) and points the database's DATABASE_URL at it, so every connected service pools on its next deploy; DATABASE_UNPOOLED_URL stays direct for migrations and LISTEN/NOTIFY. Off: stages the pooler's removal and points DATABASE_URL back. Apply the changeset to take effect.
+ */
+export const setDatabasePooling = <ThrowOnError extends boolean = false>(options: Options<SetDatabasePoolingData, ThrowOnError>): RequestResult<SetDatabasePoolingResponses, SetDatabasePoolingErrors, ThrowOnError> => (options.client ?? client).put<SetDatabasePoolingResponses, SetDatabasePoolingErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/database/pooling',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Run a statement
+ *
+ * Read-only unless write is true (then confirm is required and the write is recorded in the activity feed). One statement per call; db.explorer.statement_timeout and db.explorer.max_rows apply.
+ */
+export const queryDatabase = <ThrowOnError extends boolean = false>(options: Options<QueryDatabaseData, ThrowOnError>): RequestResult<QueryDatabaseResponses, QueryDatabaseErrors, ThrowOnError> => (options.client ?? client).post<QueryDatabaseResponses, QueryDatabaseErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/database/query',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
  * A resource's deployments, newest first
  */
 export const listResourceDeployments = <ThrowOnError extends boolean = false>(options: Options<ListResourceDeploymentsData, ThrowOnError>): RequestResult<ListResourceDeploymentsResponses, ListResourceDeploymentsErrors, ThrowOnError> => (options.client ?? client).get<ListResourceDeploymentsResponses, ListResourceDeploymentsErrors, ThrowOnError>({
@@ -977,6 +3770,245 @@ export const listResourceDeployments = <ThrowOnError extends boolean = false>(op
         }],
     url: '/v1/resources/{id}/deployments',
     ...options
+});
+
+/**
+ * List a service's file mounts
+ *
+ * The same entries as the environment view's resources[].files (content inlined up to ui.files.inline_max_bytes, secrets never). Uses your draft unless head=true.
+ */
+export const listResourceFiles = <ThrowOnError extends boolean = false>(options: Options<ListResourceFilesData, ThrowOnError>): RequestResult<ListResourceFilesResponses, ListResourceFilesErrors, ThrowOnError> => (options.client ?? client).get<ListResourceFilesResponses, ListResourceFilesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/files',
+    ...options
+});
+
+/**
+ * Download a mounted file
+ *
+ * The file's content as stored (or rendered=true: as a deployment would mount it now). Uses your draft unless head=true. A sealed (secret) file is decrypted only for members who may edit the environment; rendered output masks secret values.
+ */
+export const getFileContent = <ThrowOnError extends boolean = false>(options: Options<GetFileContentData, ThrowOnError>): RequestResult<GetFileContentResponses, GetFileContentErrors, ThrowOnError> => (options.client ?? client).get<GetFileContentResponses, GetFileContentErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/files/{file}/content',
+    ...options
+});
+
+/**
+ * Delete a file or folder
+ *
+ * Cannot be undone. Needs confirm=true (428 without), and recursive=true for a folder that is not empty.
+ */
+export const deleteFile = <ThrowOnError extends boolean = false>(options: Options<DeleteFileData, ThrowOnError>): RequestResult<DeleteFileResponses, DeleteFileErrors, ThrowOnError> => (options.client ?? client).delete<DeleteFileResponses, DeleteFileErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/fs',
+    ...options
+});
+
+/**
+ * List a folder of a service or volume
+ *
+ * A running service's filesystem as its process sees it (volumes and file mounts included), or a volume's contents, attached or not. Needs the deployer role to read and the editor role to write. Entries are sorted by name; `persistent` marks what survives a redeploy.
+ */
+export const listFiles = <ThrowOnError extends boolean = false>(options: Options<ListFilesData, ThrowOnError>): RequestResult<ListFilesResponses, ListFilesErrors, ThrowOnError> => (options.client ?? client).get<ListFilesResponses, ListFilesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/fs',
+    ...options
+});
+
+/**
+ * Change a file's permissions
+ */
+export const chmodFile = <ThrowOnError extends boolean = false>(options: Options<ChmodFileData, ThrowOnError>): RequestResult<ChmodFileResponses, ChmodFileErrors, ThrowOnError> => (options.client ?? client).post<ChmodFileResponses, ChmodFileErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/fs/chmod',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Download a file, or a folder as .tar.gz
+ *
+ * Streams the file. A folder streams as a gzipped tar (stops at files.archive.max_bytes / max_files and then ends with KILD-TRUNCATED.txt). `inline=true` is for previews (no attachment header). `offset` and `length` read part of a file. Every response carries a sandboxing Content-Security-Policy. A file mount holding a sealed secret needs the editor role.
+ */
+export const downloadFile = <ThrowOnError extends boolean = false>(options: Options<DownloadFileData, ThrowOnError>): RequestResult<DownloadFileResponses, unknown, ThrowOnError> => (options.client ?? client).get<DownloadFileResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/fs/download',
+    ...options
+});
+
+/**
+ * Create a folder
+ */
+export const makeFolder = <ThrowOnError extends boolean = false>(options: Options<MakeFolderData, ThrowOnError>): RequestResult<MakeFolderResponses, MakeFolderErrors, ThrowOnError> => (options.client ?? client).post<MakeFolderResponses, MakeFolderErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/fs/mkdir',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Rename or move a file or folder
+ *
+ * Within the same service or volume. Moving across mounts may fail (the kernel refuses cross-device renames): download and upload instead.
+ */
+export const renameFile = <ThrowOnError extends boolean = false>(options: Options<RenameFileData, ThrowOnError>): RequestResult<RenameFileResponses, RenameFileErrors, ThrowOnError> => (options.client ?? client).post<RenameFileResponses, RenameFileErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/fs/rename',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Describe one file or folder
+ *
+ * Follows symlinks.
+ */
+export const statFile = <ThrowOnError extends boolean = false>(options: Options<StatFileData, ThrowOnError>): RequestResult<StatFileResponses, StatFileErrors, ThrowOnError> => (options.client ?? client).get<StatFileResponses, StatFileErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/fs/stat',
+    ...options
+});
+
+/**
+ * Upload a file (the request body), in one go or in chunks
+ *
+ * Writes the body to path (needs the editor role; files.max_upload_bytes caps the whole file). `offset=0` (default) creates or replaces the file; without `overwrite=true` an existing file is a 409. Big files go in chunks: send the next chunk with `offset` = the bytes written so far; a mismatch is a 409 whose Upload-Offset header says where to resume. `expectModifiedMs` (the editor's save) refuses with 412 when the file changed since it was read. Answers the file's new entry.
+ */
+export const uploadFile = <ThrowOnError extends boolean = false>(options: Options<UploadFileData, ThrowOnError>): RequestResult<UploadFileResponses, unknown, ThrowOnError> => (options.client ?? client).put<UploadFileResponses, unknown, ThrowOnError>({
+    bodySerializer: null,
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/fs/upload',
+    ...options,
+    headers: {
+        'Content-Type': 'application/octet-stream',
+        ...options.headers
+    }
+});
+
+/**
+ * A service's image update state
+ *
+ * Null body when it was never checked.
+ */
+export const getImageUpdate = <ThrowOnError extends boolean = false>(options: Options<GetImageUpdateData, ThrowOnError>): RequestResult<GetImageUpdateResponses, GetImageUpdateErrors, ThrowOnError> => (options.client ?? client).get<GetImageUpdateResponses, GetImageUpdateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/image-update',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Deploy the newest digest now
+ *
+ * Deploys the image pinned to the digest the tag points to, then watches it through the soak period.
+ */
+export const applyImageUpdate = <ThrowOnError extends boolean = false>(options: Options<ApplyImageUpdateData, ThrowOnError>): RequestResult<ApplyImageUpdateResponses, ApplyImageUpdateErrors, ThrowOnError> => (options.client ?? client).post<ApplyImageUpdateResponses, ApplyImageUpdateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/image-update/apply',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Check the followed tag now
+ *
+ * One HEAD request to the image's registry. In auto mode an update found is deployed.
+ */
+export const checkImageUpdate = <ThrowOnError extends boolean = false>(options: Options<CheckImageUpdateData, ThrowOnError>): RequestResult<CheckImageUpdateResponses, CheckImageUpdateErrors, ThrowOnError> => (options.client ?? client).post<CheckImageUpdateResponses, CheckImageUpdateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/image-update/check',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Never apply a digest automatically
+ *
+ * Puts the digest (default: the newest) on the service's skip list.
+ */
+export const skipImageUpdate = <ThrowOnError extends boolean = false>(options: Options<SkipImageUpdateData, ThrowOnError>): RequestResult<SkipImageUpdateResponses, SkipImageUpdateErrors, ThrowOnError> => (options.client ?? client).post<SkipImageUpdateResponses, SkipImageUpdateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/image-update/skip',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -1044,6 +4076,21 @@ export const resourceMetrics = <ThrowOnError extends boolean = false>(options: O
 });
 
 /**
+ * OTEL variables of a service
+ *
+ * The OTEL_* variables (with the service's ingest token) that make an OpenTelemetry SDK report as this service. Deployments get them automatically; this is for running the app elsewhere. Needs deploy permission: the token can write this service's telemetry.
+ */
+export const serviceOtlp = <ThrowOnError extends boolean = false>(options: Options<ServiceOtlpData, ThrowOnError>): RequestResult<ServiceOtlpResponses, ServiceOtlpErrors, ThrowOnError> => (options.client ?? client).get<ServiceOtlpResponses, ServiceOtlpErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/otlp',
+    ...options
+});
+
+/**
  * Deploy the current revision of a resource again
  */
 export const redeployResource = <ThrowOnError extends boolean = false>(options: Options<RedeployResourceData, ThrowOnError>): RequestResult<RedeployResourceResponses, RedeployResourceErrors, ThrowOnError> => (options.client ?? client).post<RedeployResourceResponses, RedeployResourceErrors, ThrowOnError>({
@@ -1053,6 +4100,21 @@ export const redeployResource = <ThrowOnError extends boolean = false>(options: 
             type: 'apiKey'
         }],
     url: '/v1/resources/{id}/redeploy',
+    ...options
+});
+
+/**
+ * A service's running replicas
+ *
+ * For the Shell and Files replica pickers, with what each tool can do here.
+ */
+export const listResourceReplicas = <ThrowOnError extends boolean = false>(options: Options<ListResourceReplicasData, ThrowOnError>): RequestResult<ListResourceReplicasResponses, ListResourceReplicasErrors, ThrowOnError> => (options.client ?? client).get<ListResourceReplicasResponses, ListResourceReplicasErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/replicas',
     ...options
 });
 
@@ -1068,6 +4130,36 @@ export const restartResource = <ThrowOnError extends boolean = false>(options: O
             type: 'apiKey'
         }],
     url: '/v1/resources/{id}/restart',
+    ...options
+});
+
+/**
+ * Open a terminal in a service (WebSocket)
+ *
+ * Upgrades to a WebSocket running a shell in one replica of the service (needs edit on the environment and terminal.enabled). Binary frames are terminal bytes both ways: the client's keystrokes, the shell's output. Text frames are JSON control messages. Client: `{"type":"resize","cols":120,"rows":32}`, `{"type":"ping"}`, `{"type":"close"}` (ends the session). Server: `{"type":"session","id","replica","shell","offset","resumed","truncated"}` first, then output; `{"type":"exit","code","reason"}` when the shell ends (reason: exited, idle, detached, max_duration, closed); `{"type":"detached","reason"}` when another client took the session over; `{"type":"error","errorCode","title","detail"}` when it cannot start; `{"type":"pong"}`. A dropped connection does not end the session: reconnect with `session` and `offset` (the output bytes you already have) within terminal.reconnect_grace and the missed output is replayed (up to terminal.replay_bytes; `truncated` says when older output was dropped). Browsers authenticate with the session cookie; other clients send `Authorization: Bearer`.
+ */
+export const resourceShell = <ThrowOnError extends boolean = false>(options: Options<ResourceShellData, ThrowOnError>): RequestResult<unknown, unknown, ThrowOnError> => (options.client ?? client).get<unknown, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/shell',
+    ...options
+});
+
+/**
+ * Put a running service to sleep now
+ *
+ * Its routes move to the activator, then its replicas stop; the next request or TCP connection wakes it. Works whether or not Sleep when idle is on.
+ */
+export const sleepResource = <ThrowOnError extends boolean = false>(options: Options<SleepResourceData, ThrowOnError>): RequestResult<SleepResourceResponses, SleepResourceErrors, ThrowOnError> => (options.client ?? client).post<SleepResourceResponses, SleepResourceErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/sleep',
     ...options
 });
 
@@ -1133,6 +4225,147 @@ export const suggestResourceVariables = <ThrowOnError extends boolean = false>(o
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * Wake a sleeping service
+ *
+ * Starts its replicas from the same deployment and answers once it serves (up to deploy.sleep.wake_timeout).
+ */
+export const wakeResource = <ThrowOnError extends boolean = false>(options: Options<WakeResourceData, ThrowOnError>): RequestResult<WakeResourceResponses, WakeResourceErrors, ThrowOnError> => (options.client ?? client).post<WakeResourceResponses, WakeResourceErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/resources/{id}/wake',
+    ...options
+});
+
+/**
+ * Restores into an environment
+ *
+ * Newest first, paged. One query.
+ */
+export const listRestores = <ThrowOnError extends boolean = false>(options: Options<ListRestoresData, ThrowOnError>): RequestResult<ListRestoresResponses, ListRestoresErrors, ThrowOnError> => (options.client ?? client).get<ListRestoresResponses, ListRestoresErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/restores',
+    ...options
+});
+
+/**
+ * Start a staged restore
+ *
+ * Backs up the target's current data, restores the backup into a NEW volume through a throwaway workload, verifies it and stops at ready. Nothing live changes until you swap. Refused when the target runs another database engine, is not deployed, or already has an open restore.
+ */
+export const createRestore = <ThrowOnError extends boolean = false>(options: Options<CreateRestoreData, ThrowOnError>): RequestResult<CreateRestoreResponses, CreateRestoreErrors, ThrowOnError> => (options.client ?? client).post<CreateRestoreResponses, CreateRestoreErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/restores',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * One restore
+ */
+export const getRestore = <ThrowOnError extends boolean = false>(options: Options<GetRestoreData, ThrowOnError>): RequestResult<GetRestoreResponses, GetRestoreErrors, ThrowOnError> => (options.client ?? client).get<GetRestoreResponses, GetRestoreErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/restores/{id}',
+    ...options
+});
+
+/**
+ * Abort a restore
+ *
+ * Stops it and removes its throwaway workload and staged volume. Not possible after a swap (discard the changeset instead).
+ */
+export const abortRestore = <ThrowOnError extends boolean = false>(options: Options<AbortRestoreData, ThrowOnError>): RequestResult<AbortRestoreResponses, AbortRestoreErrors, ThrowOnError> => (options.client ?? client).post<AbortRestoreResponses, AbortRestoreErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/restores/{id}/abort',
+    ...options
+});
+
+/**
+ * Run log (restore)
+ *
+ * The run's log as text/plain. follow=true keeps the response open and streams new lines until the run ends. Kept up to backup.logs.max_bytes.
+ */
+export const logsRestores = <ThrowOnError extends boolean = false>(options: Options<LogsRestoresData, ThrowOnError>): RequestResult<LogsRestoresResponses, unknown, ThrowOnError> => (options.client ?? client).get<LogsRestoresResponses, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/restores/{id}/logs',
+    ...options
+});
+
+/**
+ * Resume a failed restore
+ *
+ * Continues from the failed step once you fixed the cause (a half-written volume is wiped and rewritten).
+ */
+export const resumeRestore = <ThrowOnError extends boolean = false>(options: Options<ResumeRestoreData, ThrowOnError>): RequestResult<ResumeRestoreResponses, ResumeRestoreErrors, ThrowOnError> => (options.client ?? client).post<ResumeRestoreResponses, ResumeRestoreErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/restores/{id}/resume',
+    ...options
+});
+
+/**
+ * Swap the restored data in
+ *
+ * Stages a changeset that adds the restored volume and points the resource at it. confirm must be the target resource's name. Review and deploy the changeset to go live; the old volume stays (detached) until you delete it.
+ */
+export const swapRestore = <ThrowOnError extends boolean = false>(options: Options<SwapRestoreData, ThrowOnError>): RequestResult<SwapRestoreResponses, SwapRestoreErrors, ThrowOnError> => (options.client ?? client).post<SwapRestoreResponses, SwapRestoreErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/restores/{id}/swap',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * JSON Schema of the project file
+ *
+ * The schema of `.kild/project.yaml` (JSON Schema 2020-12), for editors: `kild pull` writes a `# yaml-language-server: $schema=…` comment pointing here. No sign-in needed.
+ */
+export const getProjectFileSchema = <ThrowOnError extends boolean = false>(options?: Options<GetProjectFileSchemaData, ThrowOnError>): RequestResult<GetProjectFileSchemaResponses, GetProjectFileSchemaErrors, ThrowOnError> => (options?.client ?? client).get<GetProjectFileSchemaResponses, GetProjectFileSchemaErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/schemas/project-file.json',
+    ...options
 });
 
 /**
@@ -1267,6 +4500,21 @@ export const confirmRecoveryKeySaved = <ThrowOnError extends boolean = false>(op
 });
 
 /**
+ * GitHub Apps and your GitHub account
+ *
+ * Every g/github instance with its App, the accounts and organizations it is installed on and their repository counts, whether webhooks can arrive, what you may do (sources.github.share) and your connected GitHub account.
+ */
+export const getGithubSources = <ThrowOnError extends boolean = false>(options?: Options<GetGithubSourcesData, ThrowOnError>): RequestResult<GetGithubSourcesResponses, GetGithubSourcesErrors, ThrowOnError> => (options?.client ?? client).get<GetGithubSourcesResponses, GetGithubSourcesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/sources/github',
+    ...options
+});
+
+/**
  * GitHub App setup: GitHub's redirect
  *
  * Exchanges GitHub's one-time code for the app's credentials, creates (or updates) the g/github component instance and redirects to build.github.return_path.
@@ -1294,6 +4542,177 @@ export const githubAppManifest = <ThrowOnError extends boolean = false>(options?
         }],
     url: '/v1/sources/github/manifest',
     ...options
+});
+
+/**
+ * Repositories you can deploy from GitHub
+ *
+ * Every repository of every installation of every GitHub App you may use (sources.github.share). To add repositories, install the App on another account or grant it more repositories on GitHub (installUrl of GET /v1/sources/github).
+ */
+export const listGithubRepositories = <ThrowOnError extends boolean = false>(options?: Options<ListGithubRepositoriesData, ThrowOnError>): RequestResult<ListGithubRepositoriesResponses, ListGithubRepositoriesErrors, ThrowOnError> => (options?.client ?? client).get<ListGithubRepositoriesResponses, ListGithubRepositoriesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/sources/github/repositories',
+    ...options
+});
+
+/**
+ * How to reach the SSH gateway
+ *
+ * The gateway's state, host key fingerprint and your keys; with resourceId, the exact ssh command for that service. Log in with a registered key, or with a Kild token as the password.
+ */
+export const getSsh = <ThrowOnError extends boolean = false>(options?: Options<GetSshData, ThrowOnError>): RequestResult<GetSshResponses, GetSshErrors, ThrowOnError> => (options?.client ?? client).get<GetSshResponses, GetSshErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/ssh',
+    ...options
+});
+
+/**
+ * Sign-in options
+ *
+ * Enabled providers for the sign-in page, and whether password sign-in is off.
+ */
+export const ssoOptions = <ThrowOnError extends boolean = false>(options?: Options<SsoOptionsData, ThrowOnError>): RequestResult<SsoOptionsResponses, SsoOptionsErrors, ThrowOnError> => (options?.client ?? client).get<SsoOptionsResponses, SsoOptionsErrors, ThrowOnError>({ url: '/v1/sso', ...options });
+
+/**
+ * Start single sign-on (browser)
+ *
+ * Redirects to the provider with a one-time state (also set as an HttpOnly cookie), an OIDC nonce and a PKCE S256 challenge. With link=true (signed in) the identity is connected to your account instead of signing in.
+ */
+export const ssoStart = <ThrowOnError extends boolean = false>(options: Options<SsoStartData, ThrowOnError>): RequestResult<unknown, SsoStartErrors, ThrowOnError> => (options.client ?? client).get<unknown, SsoStartErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/sso/{id}/start',
+    ...options
+});
+
+/**
+ * Single sign-on: the provider's redirect
+ *
+ * key is the provider id, or github for GitHub providers. Checks state against the cookie, the iss parameter (RFC 9207), exchanges the code with the PKCE verifier, verifies the ID token and nonce, then signs in (or links) and redirects to the requested path. Errors redirect to /signin?sso_error=… with an explanation.
+ */
+export const ssoCallback = <ThrowOnError extends boolean = false>(options: Options<SsoCallbackData, ThrowOnError>): RequestResult<unknown, unknown, ThrowOnError> => (options.client ?? client).get<unknown, unknown, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/sso/{key}/callback',
+    ...options
+});
+
+/**
+ * Everyone on this instance, with status (admins)
+ */
+export const listTeamUsers = <ThrowOnError extends boolean = false>(options?: Options<ListTeamUsersData, ThrowOnError>): RequestResult<ListTeamUsersResponses, ListTeamUsersErrors, ThrowOnError> => (options?.client ?? client).get<ListTeamUsersResponses, ListTeamUsersErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/team/users',
+    ...options
+});
+
+/**
+ * Delete a user (admins)
+ *
+ * Requires ?confirm=<their email>. Their personal workspace stays for an admin to clean up. Audited.
+ */
+export const deleteTeamUser = <ThrowOnError extends boolean = false>(options: Options<DeleteTeamUserData, ThrowOnError>): RequestResult<DeleteTeamUserResponses, DeleteTeamUserErrors, ThrowOnError> => (options.client ?? client).delete<DeleteTeamUserResponses, DeleteTeamUserErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/team/users/{id}',
+    ...options
+});
+
+/**
+ * Change a user's instance role or disable them (admins)
+ *
+ * Nobody changes the owner or themselves here. Audited.
+ */
+export const updateTeamUser = <ThrowOnError extends boolean = false>(options: Options<UpdateTeamUserData, ThrowOnError>): RequestResult<UpdateTeamUserResponses, UpdateTeamUserErrors, ThrowOnError> => (options.client ?? client).patch<UpdateTeamUserResponses, UpdateTeamUserErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/team/users/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Template gallery
+ *
+ * The bundled templates, quick-add databases first. Each lists its inputs (options resolved from config) and services. Source is left out; GET /v1/templates/{id} has it.
+ */
+export const listTemplates = <ThrowOnError extends boolean = false>(options?: Options<ListTemplatesData, ThrowOnError>): RequestResult<ListTemplatesResponses, ListTemplatesErrors, ThrowOnError> => (options?.client ?? client).get<ListTemplatesResponses, ListTemplatesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/templates',
+    ...options
+});
+
+/**
+ * One template, with its source
+ */
+export const getTemplate = <ThrowOnError extends boolean = false>(options: Options<GetTemplateData, ThrowOnError>): RequestResult<GetTemplateResponses, GetTemplateErrors, ThrowOnError> => (options.client ?? client).get<GetTemplateResponses, GetTemplateErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/templates/{id}',
+    ...options
+});
+
+/**
+ * Token limits and scopes
+ *
+ * Effective lifetimes per type, rotation grace, expiry warning and the scope catalog, for token forms.
+ */
+export const tokenOptions = <ThrowOnError extends boolean = false>(options?: Options<TokenOptionsData, ThrowOnError>): RequestResult<TokenOptionsResponses, TokenOptionsErrors, ThrowOnError> => (options?.client ?? client).get<TokenOptionsResponses, TokenOptionsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/token-options',
+    ...options
+});
+
+/**
+ * Exchange an OIDC token for a Kild token (RFC 8693)
+ *
+ * Public. CI sends its OIDC ID token (GitHub Actions: request it for audience tokens.federation.default_audience, job permission `id-token: write`) and gets a short-lived federated Kild token from the project trust rule that matches its issuer, audience, subject and claims. The signature is checked against the issuer's published keys (discovery + JWKS, cached), as are exp, nbf and iat (with tokens.federation.clock_skew). Body: `application/x-www-form-urlencoded` (RFC 8693) or JSON with the same field names: grant_type=urn:ietf:params:oauth:grant-type:token-exchange, subject_token=<JWT>, subject_token_type=urn:ietf:params:oauth:token-type:jwt (or id_token; optional), and optionally scope (narrower scopes), audience (only rules with that audience) and trust_id (required when several rules match: the 409 lists them). Errors follow RFC 6749 §5.2 with what/why/fix in error_description. Rate limited per address (tokens.federation.rate_limit). `kild auth exchange` does all of this in GitHub Actions.
+ */
+export const exchangeToken = <ThrowOnError extends boolean = false>(options: Options<ExchangeTokenData, ThrowOnError>): RequestResult<ExchangeTokenResponses, ExchangeTokenErrors, ThrowOnError> => (options.client ?? client).post<ExchangeTokenResponses, ExchangeTokenErrors, ThrowOnError>({
+    url: '/v1/tokens/exchange',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
 });
 
 /**
@@ -1326,6 +4745,213 @@ export const createUser = <ThrowOnError extends boolean = false>(options: Option
         'Content-Type': 'application/json',
         ...options.headers
     }
+});
+
+/**
+ * One delivery
+ *
+ * The body sent and every attempt: request headers (custom values masked), status, duration, response headers and body (cut at webhooks.log.body_limit), and an error that says what to fix.
+ */
+export const getWebhookDelivery = <ThrowOnError extends boolean = false>(options: Options<GetWebhookDeliveryData, ThrowOnError>): RequestResult<GetWebhookDeliveryResponses, GetWebhookDeliveryErrors, ThrowOnError> => (options.client ?? client).get<GetWebhookDeliveryResponses, GetWebhookDeliveryErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhook-deliveries/{id}',
+    ...options
+});
+
+/**
+ * Redeliver now
+ *
+ * Sends the same body again with the same webhook-id (receivers dedupe on it) and answers with the delivery and the new attempt. A scheduled retry still runs if this one fails.
+ */
+export const redeliverWebhookDelivery = <ThrowOnError extends boolean = false>(options: Options<RedeliverWebhookDeliveryData, ThrowOnError>): RequestResult<RedeliverWebhookDeliveryResponses, RedeliverWebhookDeliveryErrors, ThrowOnError> => (options.client ?? client).post<RedeliverWebhookDeliveryResponses, RedeliverWebhookDeliveryErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhook-deliveries/{id}/redeliver',
+    ...options
+});
+
+/**
+ * Webhook event types
+ *
+ * Every event type a webhook can subscribe to, grouped, with an example data object. Subscriptions also accept group globs (deployment.*) and * for everything. Payloads follow Standard Webhooks: {"type", "timestamp", "data"}, signed in the webhook-id, webhook-timestamp and webhook-signature headers.
+ */
+export const listWebhookEventTypes = <ThrowOnError extends boolean = false>(options?: Options<ListWebhookEventTypesData, ThrowOnError>): RequestResult<ListWebhookEventTypesResponses, ListWebhookEventTypesErrors, ThrowOnError> => (options?.client ?? client).get<ListWebhookEventTypesResponses, ListWebhookEventTypesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhooks/event-types',
+    ...options
+});
+
+/**
+ * Delete a webhook
+ *
+ * Needs ?confirm=<the webhook's name>. Its delivery log stays readable by delivery id until webhooks.log.retention.
+ */
+export const deleteWebhook = <ThrowOnError extends boolean = false>(options: Options<DeleteWebhookData, ThrowOnError>): RequestResult<DeleteWebhookResponses, DeleteWebhookErrors, ThrowOnError> => (options.client ?? client).delete<DeleteWebhookResponses, DeleteWebhookErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhooks/{id}',
+    ...options
+});
+
+/**
+ * One webhook
+ *
+ * Send the ETag back as If-Match when you change it.
+ */
+export const getWebhook = <ThrowOnError extends boolean = false>(options: Options<GetWebhookData, ThrowOnError>): RequestResult<GetWebhookResponses, GetWebhookErrors, ThrowOnError> => (options.client ?? client).get<GetWebhookResponses, GetWebhookErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhooks/{id}',
+    ...options
+});
+
+/**
+ * Change a webhook
+ *
+ * Only the fields you send change. headers replaces the set; an empty value keeps that header's stored value.
+ */
+export const updateWebhook = <ThrowOnError extends boolean = false>(options: Options<UpdateWebhookData, ThrowOnError>): RequestResult<UpdateWebhookResponses, UpdateWebhookErrors, ThrowOnError> => (options.client ?? client).patch<UpdateWebhookResponses, UpdateWebhookErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhooks/{id}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * A webhook's delivery log
+ *
+ * Newest first, without bodies. Filters apply while scanning, so a page can be short: follow next until it is empty.
+ */
+export const listWebhookDeliveries = <ThrowOnError extends boolean = false>(options: Options<ListWebhookDeliveriesData, ThrowOnError>): RequestResult<ListWebhookDeliveriesResponses, ListWebhookDeliveriesErrors, ThrowOnError> => (options.client ?? client).get<ListWebhookDeliveriesResponses, ListWebhookDeliveriesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhooks/{id}/deliveries',
+    ...options
+});
+
+/**
+ * Pause a webhook
+ *
+ * No new deliveries are made and scheduled retries fail as paused. Resume, then resend failed, to catch up.
+ */
+export const pauseWebhook = <ThrowOnError extends boolean = false>(options: Options<PauseWebhookData, ThrowOnError>): RequestResult<PauseWebhookResponses, PauseWebhookErrors, ThrowOnError> => (options.client ?? client).post<PauseWebhookResponses, PauseWebhookErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhooks/{id}/pause',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Resend failed deliveries
+ *
+ * Every failed delivery since a time gets a fresh retry schedule, starting now, with its original webhook-id.
+ */
+export const resendFailedWebhookDeliveries = <ThrowOnError extends boolean = false>(options: Options<ResendFailedWebhookDeliveriesData, ThrowOnError>): RequestResult<ResendFailedWebhookDeliveriesResponses, ResendFailedWebhookDeliveriesErrors, ThrowOnError> => (options.client ?? client).post<ResendFailedWebhookDeliveriesResponses, ResendFailedWebhookDeliveriesErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhooks/{id}/resend-failed',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Resume a paused webhook
+ *
+ * Also clears its failure streak.
+ */
+export const resumeWebhook = <ThrowOnError extends boolean = false>(options: Options<ResumeWebhookData, ThrowOnError>): RequestResult<ResumeWebhookResponses, ResumeWebhookErrors, ThrowOnError> => (options.client ?? client).post<ResumeWebhookResponses, ResumeWebhookErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhooks/{id}/resume',
+    ...options
+});
+
+/**
+ * Show a webhook's signing secret
+ *
+ * Needs ?confirm=true. Also shows the previous secret while it still signs after a rotation.
+ */
+export const revealWebhookSecret = <ThrowOnError extends boolean = false>(options: Options<RevealWebhookSecretData, ThrowOnError>): RequestResult<RevealWebhookSecretResponses, RevealWebhookSecretErrors, ThrowOnError> => (options.client ?? client).post<RevealWebhookSecretResponses, RevealWebhookSecretErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhooks/{id}/reveal-secret',
+    ...options
+});
+
+/**
+ * Rotate a webhook's signing secret
+ *
+ * Returns the new secret. The previous one keeps signing too (a second signature) for webhooks.secret.rotation_overlap, so receivers can switch without dropping events.
+ */
+export const rotateWebhookSecret = <ThrowOnError extends boolean = false>(options: Options<RotateWebhookSecretData, ThrowOnError>): RequestResult<RotateWebhookSecretResponses, RotateWebhookSecretErrors, ThrowOnError> => (options.client ?? client).post<RotateWebhookSecretResponses, RotateWebhookSecretErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhooks/{id}/rotate-secret',
+    ...options
+});
+
+/**
+ * Send a test event
+ *
+ * Sends a webhook.test event now (even to a paused webhook) and answers with the delivery and the attempt's result. Tests are never retried.
+ */
+export const testWebhook = <ThrowOnError extends boolean = false>(options: Options<TestWebhookData, ThrowOnError>): RequestResult<TestWebhookResponses, TestWebhookErrors, ThrowOnError> => (options.client ?? client).post<TestWebhookResponses, TestWebhookErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/webhooks/{id}/test',
+    ...options
 });
 
 /**
@@ -1370,6 +4996,70 @@ export const getWorkspace = <ThrowOnError extends boolean = false>(options: Opti
             type: 'apiKey'
         }],
     url: '/v1/workspaces/{id}',
+    ...options
+});
+
+/**
+ * Members of a workspace
+ *
+ * Two queries whatever the size. Anyone who can see the workspace sees its members.
+ */
+export const listWorkspaceMembers = <ThrowOnError extends boolean = false>(options: Options<ListWorkspaceMembersData, ThrowOnError>): RequestResult<ListWorkspaceMembersResponses, ListWorkspaceMembersErrors, ThrowOnError> => (options.client ?? client).get<ListWorkspaceMembersResponses, ListWorkspaceMembersErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/workspaces/{id}/members',
+    ...options
+});
+
+/**
+ * Remove a member (or leave)
+ *
+ * Needs manage rights, or removes yourself (leave). Leaving a workspace also removes your project roles in it. Requires ?confirm=true. Audited.
+ */
+export const removeWorkspaceMember = <ThrowOnError extends boolean = false>(options: Options<RemoveWorkspaceMemberData, ThrowOnError>): RequestResult<RemoveWorkspaceMemberResponses, RemoveWorkspaceMemberErrors, ThrowOnError> => (options.client ?? client).delete<RemoveWorkspaceMemberResponses, RemoveWorkspaceMemberErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/workspaces/{id}/members/{userId}',
+    ...options
+});
+
+/**
+ * Add a member or change their role
+ *
+ * Needs manage rights. A workspace keeps at least one admin (409 last_admin). Audited as member.added / member.role_changed.
+ */
+export const setWorkspaceMember = <ThrowOnError extends boolean = false>(options: Options<SetWorkspaceMemberData, ThrowOnError>): RequestResult<SetWorkspaceMemberResponses, SetWorkspaceMemberErrors, ThrowOnError> => (options.client ?? client).put<SetWorkspaceMemberResponses, SetWorkspaceMemberErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/workspaces/{id}/members/{userId}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Quota usage and limits of a workspace and its projects
+ *
+ * Usage is computed from every environment's current document (three queries). Limits are the settings quota.workspace.* and quota.project.* (0 = unlimited); change them with PUT /v1/config/{scope}/{key}. Bucket and database storage are reported by their own areas.
+ */
+export const workspaceQuota = <ThrowOnError extends boolean = false>(options: Options<WorkspaceQuotaData, ThrowOnError>): RequestResult<WorkspaceQuotaResponses, WorkspaceQuotaErrors, ThrowOnError> => (options.client ?? client).get<WorkspaceQuotaResponses, WorkspaceQuotaErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/workspaces/{id}/quota',
     ...options
 });
 

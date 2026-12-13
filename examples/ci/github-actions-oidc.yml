@@ -1,0 +1,79 @@
+# Deploy to Kild from GitHub Actions with no stored secret (OIDC federation).
+#
+# GitHub gives every job that has `permissions: id-token: write` a short-lived,
+# signed OIDC token describing the run (repository, branch, environment…).
+# Kild exchanges it (POST /v1/tokens/exchange, RFC 8693) for a federated token
+# that lives minutes and can only do what the project's trust rule allows.
+# Nothing long-lived sits in the repository's secrets, and a leaked log line is
+# useless after the job.
+#
+# One-time setup (someone who manages the project):
+#
+#   kild tokens trust create --project shop --env production \
+#     --github acme/shop --environment production --owner-id 123456 --scope deploy --scope read
+#
+# or in the dashboard: API tokens › Federation › Add trust rule (GitHub wizard).
+# It prints the trust id (trust_…) and this snippet. `--owner-id` pins the
+# numeric repository_owner_id claim, which survives renames and can't be taken
+# over by someone registering a freed account name (as PyPI's trusted
+# publishing does). Find it with: gh api repos/acme/shop --jq .owner.id
+#
+# Commit .kild/link.json (kild link) so `kild up` knows which service to deploy,
+# or pass --service <res_…>.
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write # lets the job request an OIDC token; grants no other write access
+  contents: read  # actions/checkout
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # The trust rule above only accepts jobs in this GitHub environment
+    # (sub = repo:acme/shop:environment:production). Environment protection
+    # rules (required reviewers, branch filters) then gate every deploy.
+    environment: production
+    env:
+      KILD_URL: https://kild.example.com
+      KILD_TRUST_ID: trust_01JEXAMPLE0000000000000000 # from `kild tokens trust create`
+      KILD_AUDIENCE: kild # the rule's audience (the server's tokens.federation.default_audience)
+    steps:
+      - uses: actions/checkout@v4
+
+      # Install the kild CLI: one static binary. Adjust the URL to where your
+      # Kild releases are published (or copy the binary from your server).
+      - name: Install kild
+        run: |
+          curl -fsSL -o /usr/local/bin/kild \
+            "https://github.com/lu2000luk/kild/releases/latest/download/kild-linux-amd64"
+          chmod +x /usr/local/bin/kild
+          kild version
+
+      # With KILD_TRUST_ID set and no KILD_TOKEN, every kild command exchanges
+      # the job's OIDC token by itself (once per job; cached in RUNNER_TEMP).
+      - name: Deploy
+        run: kild up --yes --message "${{ github.event.head_commit.message || github.sha }}"
+
+      # Other tools (curl, Terraform…) can use the token too: export it for the
+      # following steps. It is masked in logs and expires in minutes.
+      - name: Token for later steps
+        run: kild auth exchange --github-env
+      - name: Call the API directly
+        run: curl -fsS -H "Authorization: Bearer $KILD_TOKEN" "$KILD_URL/v1/me" > /dev/null
+
+# Troubleshooting (every error says what, why and the fix):
+#   no_oidc_token     the job lacks `permissions: id-token: write` (fork pull requests never get it)
+#   invalid_grant     the token didn't match the rule; compare with
+#                     kild tokens trust test <trust-id> --project shop --claims '<the claims>'
+#   invalid_target    several rules match: set KILD_TRUST_ID
+#   slow_down         too many exchanges from the runner's address; exchange once per job

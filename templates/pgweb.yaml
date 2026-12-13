@@ -1,0 +1,22 @@
+# pgweb: a third-party web explorer for a Postgres database, as a sidecar.
+services:
+  pgweb:
+    image: sosedoff/pgweb:latest
+    environment:
+      PGWEB_DATABASE_URL: ${{ ${DATABASE}.DATABASE_UNPOOLED_URL }}?sslmode=disable
+    ports: ["8081"]
+    x-kild:
+      name: ${DATABASE}-pgweb
+      icon: { kind: lucide, value: table-2, color: "#336791" }
+x-kild:
+  version: 1
+  id: pgweb
+  title: pgweb
+  description: A web-based Postgres explorer next to your database (Kild's own explorer is built in).
+  category: tool
+  tags: [postgres, explorer, admin]
+  icon: { kind: lucide, value: table-2, color: "#336791" }
+  docs: https://github.com/sosedoff/pgweb
+  order: 51
+  inputs:
+    - { name: DATABASE, title: Postgres service, required: true, description: The Postgres resource to open. }

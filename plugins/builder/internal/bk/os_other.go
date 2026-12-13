@@ -19,3 +19,5 @@ func group(*exec.Cmd)                  {}
 func lockFile(string) (func(), error)  { return nil, errLinuxOnly }
 func freeBytes(string) (uint64, error) { return 0, errLinuxOnly }
 func daemonAlive(int) bool             { return false }
+func processAlive(int) bool            { return false }
+func stopDaemon(int) error             { return errLinuxOnly }

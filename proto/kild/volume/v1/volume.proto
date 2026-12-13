@@ -18,6 +18,7 @@ syntax = "proto3";
 package kild.volume.v1;
 
 import "kild/component/v1/component.proto";
+import "kild/files/v1/files.proto";
 
 option go_package = "github.com/lu2000luk/kild/gen/kild/volume/v1;volumev1";
 
@@ -46,6 +47,12 @@ service VolumeService {
   rpc Snapshot(SnapshotRequest) returns (SnapshotResponse);
   rpc Clone(CloneRequest) returns (CloneResponse);
   rpc Restore(RestoreRequest) returns (RestoreResponse);
+  // Snapshots, newest first (capabilities.snapshots; Unimplemented otherwise).
+  rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
+  // Idempotent: a missing snapshot succeeds. A snapshot that volumes made
+  // from it still depend on (ZFS clones) is kept alive by the driver: it
+  // stays readable by them and disappears from ListSnapshots.
+  rpc DeleteSnapshot(DeleteSnapshotRequest) returns (DeleteSnapshotResponse);
   // Size groups; Unimplemented without capabilities.shared_quota.
   // PutGroup creates a group or changes its max (never below what its
   // volumes use: InvalidArgument). Idempotent.
@@ -56,14 +63,22 @@ service VolumeService {
   // Moves a volume into a group, or out of one (group_id ""; it then gets
   // size_bytes, or the driver default, as its own size).
   rpc SetVolumeGroup(SetVolumeGroupRequest) returns (SetVolumeGroupResponse);
+  // A volume's contents, attached or not (capabilities.files): the file
+  // browser and SFTP. FilesRequest.target is the volume id; "/" is the
+  // volume's root (what a workload sees at its mount path). Added in Phase 2;
+  // older drivers answer Unimplemented.
+  rpc Files(kild.files.v1.FilesRequest) returns (kild.files.v1.FilesResponse);
+  rpc ReadFile(kild.files.v1.ReadFileRequest) returns (stream kild.files.v1.ReadFileResponse);
+  rpc WriteFile(stream kild.files.v1.WriteFileRequest) returns (kild.files.v1.WriteFileResponse);
 }
 
 message Capabilities {
   string kind = 1; // what backends mount: "dir", "block", "claim"
-  bool snapshots = 2; // Snapshot, Clone and Restore work
+  bool snapshots = 2; // Snapshot, Clone, Restore, ListSnapshots and DeleteSnapshot work
   bool quota = 3; // size_bytes is enforced; false: advisory, reported by Usage
   bool resize = 4;
   bool shared_quota = 5; // size groups (PutGroup, GetGroup, DeleteGroup, SetVolumeGroup)
+  bool files = 6; // Files, ReadFile and WriteFile work
 }
 
 message GetCapabilitiesRequest {}
@@ -176,13 +191,41 @@ message UsageResponse {
 
 message SnapshotRequest {
   string volume_id = 1;
-  string snapshot_id = 2;
+  string snapshot_id = 2; // same rules as a volume id; unique per driver instance
+  map<string, string> labels = 3; // e.g. kild/reason: manual | backup | pre-restore
 }
 
 message SnapshotResponse {
   string snapshot_id = 1;
   int64 created_at_ms = 2;
+  VolumeSnapshot snapshot = 3;
 }
+
+// VolumeSnapshot is a read-only, point-in-time copy of a volume. Crash
+// consistent: writes in flight when it was taken may be missing.
+message VolumeSnapshot {
+  string snapshot_id = 1;
+  string volume_id = 2; // the volume it was taken of (it may be deleted since)
+  int64 created_at_ms = 3;
+  map<string, string> labels = 4;
+  uint64 used_bytes = 5; // space only this snapshot holds (0 if unknown)
+  uint64 referenced_bytes = 6; // the volume's size when it was taken (0 if unknown)
+}
+
+message ListSnapshotsRequest {
+  string volume_id = 1; // "": every volume's
+  map<string, string> labels = 2; // all must match
+}
+
+message ListSnapshotsResponse {
+  repeated VolumeSnapshot snapshots = 1;
+}
+
+message DeleteSnapshotRequest {
+  string snapshot_id = 1;
+}
+
+message DeleteSnapshotResponse {}
 
 message CloneRequest {
   string snapshot_id = 1;

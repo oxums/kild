@@ -1,0 +1,83 @@
+// The template REST seam (core/api/ops_templates.go). Live: plain fetch with
+// the session cookie, an Idempotency-Key on every POST, problems mapped to the
+// app's ApiError so the picker shows the server's what/why/fix. Mock
+// (?mock=1): src/mock/templates.ts, loaded on first use so the live bundle
+// never carries it.
+import { ApiError } from "@/api/api";
+import { toApiError } from "@/api/http";
+import type { ID } from "@/api/types";
+import { bootMode } from "@/app/boot";
+import type { ConnectInput, ConnectResult, DeployTemplateInput, ImportEnvInput, ImportEnvResult, StagedTemplate, TemplatePlan, TemplateQuery, TemplateView } from "./types";
+
+export interface TemplatesApi {
+  list(q?: TemplateQuery): Promise<TemplateView[]>;
+  get(id: string): Promise<TemplateView>;
+  render(envId: ID, input: DeployTemplateInput, signal?: AbortSignal): Promise<TemplatePlan>;
+  deploy(envId: ID, input: DeployTemplateInput): Promise<StagedTemplate>;
+  importEnv(envId: ID, input: ImportEnvInput): Promise<ImportEnvResult>;
+  connect(envId: ID, input: ConnectInput): Promise<ConnectResult>;
+}
+
+// ---- live ----
+
+async function call<T>(path: string, init: { method?: string; json?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json, application/problem+json" };
+  if (init.json !== undefined) headers["Content-Type"] = "application/json";
+  if (init.method === "POST") headers["Idempotency-Key"] = crypto.randomUUID();
+  let res: Response;
+  try {
+    res = await fetch(path, { method: init.method ?? "GET", credentials: "include", headers, signal: init.signal, body: init.json !== undefined ? JSON.stringify(init.json) : undefined });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") throw err;
+    throw new ApiError(0, "Can't reach the Kild server", "The request didn't get an answer. Check that `kild server` is running (sudo systemctl status kild) and that this address is right.");
+  }
+  const text = await res.text();
+  let body: unknown = text;
+  try {
+    body = text ? JSON.parse(text) : undefined;
+  } catch {
+    // not JSON: toApiError uses short text as the detail
+  }
+  if (!res.ok) throw toApiError(body, res);
+  return body as T;
+}
+
+const enc = encodeURIComponent;
+const qs = (q: TemplateQuery = {}) => {
+  const p = new URLSearchParams();
+  if (q.category) p.set("category", q.category);
+  if (q.q) p.set("q", q.q);
+  if (q.quickAdd) p.set("quickAdd", "true");
+  return p.size ? `?${p}` : "";
+};
+
+const live: TemplatesApi = {
+  list: async (q) => (await call<TemplateView[] | null>(`/v1/templates${qs(q)}`)) ?? [],
+  get: (id) => call(`/v1/templates/${enc(id)}`),
+  render: async (envId, input, signal) => {
+    const p = await call<TemplatePlan>(`/v1/environments/${enc(envId)}/templates/render`, { method: "POST", json: input, signal });
+    return { ...p, resources: p.resources ?? [], notes: p.notes ?? [] };
+  },
+  deploy: (envId, input) => call(`/v1/environments/${enc(envId)}/templates/deploy`, { method: "POST", json: input }),
+  importEnv: (envId, input) => call(`/v1/environments/${enc(envId)}/variables/import`, { method: "POST", json: input }),
+  connect: (envId, input) => call(`/v1/environments/${enc(envId)}/connect`, { method: "POST", json: input }),
+};
+
+// ---- pick the backend ----
+
+let override: TemplatesApi | null = null;
+let mock: Promise<TemplatesApi> | null = null;
+const backend = (): Promise<TemplatesApi> =>
+  override ? Promise.resolve(override) : bootMode() === "mock" ? (mock ??= import("@/mock/templates").then((m) => m.mockTemplates())) : Promise.resolve(live);
+
+/** Tests: replace the backend. */
+export function setTemplatesApi(a: TemplatesApi | null) {
+  override = a;
+}
+
+/** The template API: every method waits for the backend (live or mock) and calls it. */
+export const templatesApi = new Proxy({} as TemplatesApi, {
+  get: (_, k: keyof TemplatesApi) =>
+    (...args: unknown[]) =>
+      backend().then((b) => (b[k] as (...a: unknown[]) => unknown)(...args)),
+}) as TemplatesApi;

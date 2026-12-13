@@ -1,5 +1,5 @@
 // Global actions: navigation, the shell's own overlays and undo / redo.
-import { Box, ChartSpline, Command, Grip, KeyRound, Keyboard, Link2, LogOut, Pencil, Plus, Smile, Redo2, RefreshCw, Settings, ArrowLeftRight, Stethoscope, Trash2, Undo2 } from "lucide-react";
+import { Box, ChartSpline, Command, Grip, KeyRound, Keyboard, Link2, LogOut, Pencil, Plus, Smile, Redo2, RefreshCw, Settings, ArrowLeftRight, Stethoscope, Trash2, Undo2, BellRing } from "lucide-react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
@@ -15,6 +15,34 @@ import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { isMac, typingNow } from "./hotkeys";
 import { setOverlay, toggleOverlay } from "./overlays";
+// GitHub source actions ("Create GitHub App…", "Connect your GitHub account…") and the ?github= return toast.
+import "@/sources/actions";
+import "@/notify/actions";
+import "@/notify/webhooks/actions";
+import "@/backups/actions";
+// Build cache and image update actions (cache.*, image.*, nav.cache).
+import "@/cache/actions";
+import "@/templates/actions";
+// File mount actions (file.*: the file tab's menu, D46).
+import "@/panel/files/actions";
+import "@/panel/runtime/actions";
+import "@/update/actions";
+// Database Data tab actions (data.*: Open data, Query…, Pooling…, Extensions…).
+import "@/data/actions";
+// Environment actions (env.*: duplicate, sync, protection, change requests) and PR environments (previews.open).
+import "@/envs/actions";
+// API tokens and federation (nav.tokens, token.create, trust.add).
+import "@/tokens/actions";
+// Team: members, invites, users, quotas, SSO, linked accounts (nav.team, team.*).
+import "@/team/actions";
+// Audit log (nav.audit, audit.verify, audit.recent).
+import "@/audit/actions";
+// Bulk actions on the canvas selection (bulk.redeploy/restart/stop/delete).
+import "@/bulk/actions";
+// Observability: traces, dashboards, monitors (nav.traces, nav.dashboards, nav.monitors, monitors.new, service.traces/dashboard/newMonitor/copyOtel).
+import "@/traces/actions";
+import "@/dashboards/actions";
+import "@/monitors/actions";
 
 const needEnv = (c: ActionCtx) => (c.projectId && c.envId ? false : "Open a project first");
 
@@ -153,6 +181,16 @@ registerActions([
     shortcut: ["g", "m"],
     disabled: needEnv,
     run: (c) => void router.navigate({ to: "/p/$projectId/e/$envId/metrics", params: { projectId: c.projectId!, envId: c.envId! } }),
+  },
+  {
+    id: "nav.monitors",
+    title: "Go to monitors",
+    group: "Navigate",
+    icon: BellRing,
+    shortcut: ["g", "a"],
+    keywords: ["alerts", "uptime", "alerting"],
+    disabled: needEnv,
+    run: (c) => void router.navigate({ to: "/p/$projectId/monitors", params: { projectId: c.projectId! }, search: { env: c.envId } }),
   },
   { id: "nav.settings", title: "Open settings", group: "Navigate", icon: Settings, shortcut: ["mod", ","], run: () => void router.navigate({ to: "/settings" }) },
   { id: "nav.settings.g", title: "Go to settings", group: "Navigate", icon: Settings, shortcut: ["g", "s"], when: () => false, run: () => void router.navigate({ to: "/settings" }) },

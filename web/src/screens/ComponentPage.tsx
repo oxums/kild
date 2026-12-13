@@ -30,6 +30,7 @@ import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { componentLabel, componentTone, controlComponent, HealthBadge, setComponentEnabled } from "./component-state";
+import { ComponentAccess } from "@/team/ComponentAccess";
 
 export function ComponentPage({ id }: { id: string }) {
   useTopic(`component.${id}`);
@@ -57,6 +58,7 @@ export function ComponentPage({ id }: { id: string }) {
             <aside className="flex flex-col gap-5">
               <Capabilities caps={data.instance.capabilities} />
               <ConfigSummary c={data.instance} />
+              <ComponentAccess id={data.instance.id} />
             </aside>
           </div>
           <Configure c={data.instance} open={configuring} onOpenChange={setConfiguring} />

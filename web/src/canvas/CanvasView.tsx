@@ -13,7 +13,7 @@ import "./canvas.css";
 // oxlint-disable-next-line import/no-unassigned-import -- registers the canvas actions
 import "./actions";
 import { useQuery } from "@tanstack/react-query";
-import { GitBranch, Plus, RefreshCw } from "lucide-react";
+import { Plus, RefreshCw } from "lucide-react";
 import { animate, AnimatePresence, motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { envQuery } from "@/api/queries";
@@ -26,7 +26,7 @@ import { Button } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
-import { databases } from "./add/catalog";
+import { quickAdd, useStarters } from "@/templates/picker";
 import { AddServiceDialog } from "./AddServiceDialog";
 import { CanvasBar } from "./CanvasBar";
 import { CanvasEnv } from "./ctx";
@@ -396,18 +396,13 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
 }
 
 function EmptyCanvas({ envId, onAdd, spring }: { envId: string; onAdd(mode: AddMode): void; spring: ReturnType<typeof useSpring> }) {
-  const starters = [
-    { label: "Redis", pick: databases.find((d) => d.label === "Redis")! },
-    { label: "PostgreSQL", pick: databases.find((d) => d.label === "PostgreSQL")! },
-  ];
-  const quick = (p: (typeof starters)[number]["pick"]) => {
-    const c = canvasHandle.get()?.center() ?? { x: 0, y: 0 };
-    const at = { x: Math.round(c.x - getSetting("ui.canvas.node.width") / 2), y: Math.round(c.y - getSetting("ui.canvas.node.height") / 2) };
-    return ops.create({ environmentId: envId, name: p.name, kind: p.kind, icon: p.icon, source: p.image ? { image: p.image } : undefined, position: at }).then(
-      (id) => id && canvasHandle.get()?.select([id]),
+  // One click stages the database template (generated password, volume, backups), like the Add picker.
+  const starters = useStarters();
+  const quick = (s: (typeof starters)[number]) =>
+    quickAdd(envId, s.id, s.title).then(
+      (ids) => ids.length && canvasHandle.get()?.select(ids),
       () => {},
     );
-  };
   return (
     <div className="pointer-events-none absolute inset-0 z-[5] grid place-items-center pb-16">
       <motion.div
@@ -421,18 +416,16 @@ function EmptyCanvas({ envId, onAdd, spring }: { envId: string; onAdd(mode: AddM
         <Button variant="primary" icon={Plus} className="mt-4" onClick={() => onAdd("any")}>
           Add your first service
         </Button>
-        <div className="mt-5 grid w-full grid-cols-3 gap-2">
+        <div className="mt-5 grid w-full gap-2" style={{ gridTemplateColumns: `repeat(${starters.length + 1}, minmax(0, 1fr))` }}>
           {starters.map((s) => (
-            <Button key={s.label} variant="secondary" size="lg" className="h-auto flex-col gap-1.5 py-3" onClick={() => quick(s.pick)}>
-              <NodeIcon icon={s.pick.icon} name={s.label} size={24} />
-              <span className="text-xs">{s.label}</span>
+            <Button key={s.id} variant="secondary" size="lg" className="h-auto flex-col gap-1.5 py-3" onClick={() => quick(s)}>
+              <NodeIcon icon={s.icon} name={s.title} size={24} />
+              <span className="text-xs">{s.title}</span>
             </Button>
           ))}
           <Button variant="secondary" size="lg" className="h-auto flex-col gap-1.5 py-3" onClick={() => onAdd("repo")}>
-            <span className="grid size-6 place-items-center rounded-[7px] bg-surface-2 text-fg-muted">
-              <GitBranch size={15} />
-            </span>
-            <span className="text-xs">Web app from repo</span>
+            <NodeIcon icon={{ kind: "svgl", value: "github_dark" }} name="GitHub" size={24} />
+            <span className="text-xs">Repo</span>
           </Button>
         </div>
       </motion.div>

@@ -35,6 +35,7 @@ func (s *Server) newEngine() *deploy.Engine {
 		Store: s.st, Config: s.cfg, Jobs: s.jobs, Version: s.version, Logger: s.log,
 		Components: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent},
 		Logs:       s.logs.append,
+		Admit:      s.admitDeployment, // quotas and component grants (ops_team_init.go)
 		Events: func(ctx context.Context, tx store.Tx, kind string, d *domain.Deployment) ([]domain.Event, error) {
 			st, err := s.statusEvent(ctx, tx, d.EnvironmentID, d.ResourceID)
 			if err != nil {

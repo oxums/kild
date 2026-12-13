@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WireRef } from "@/api/types";
-import { ago, applyTraffic, dropShown, nextShown, setVarWire, wireReason } from "./wireset";
+import { ago, applyTraffic, dropShown, nextShown, setVarWire } from "./wireset";
 
 const vars: WireRef = { a: "a", b: "b", sources: ["vars"], refs: [{ from: "a", key: "REDIS_URL" }] };
 const both: WireRef = { a: "a", b: "c", sources: ["vars", "traffic"], lastSeen: "2026-12-13T10:00:00Z" };
@@ -53,13 +53,9 @@ describe("nextShown", () => {
   });
 });
 
-describe("wireReason", () => {
+
+describe("ago", () => {
   const now = Date.parse("2026-12-13T10:02:00Z");
-  it("says why the wire exists", () => {
-    expect(wireReason(vars, now)).toBe("References REDIS_URL");
-    expect(wireReason(traffic, now)).toBe("Traffic, last 2 min ago");
-    expect(wireReason({ ...both, refs: [{ from: "a", key: "A" }, { from: "a", key: "B" }, { from: "c", key: "C" }] }, now)).toBe("References A, B +1 · Traffic, last 2 min ago");
-  });
   it("formats ages compactly", () => {
     expect(ago("2026-12-13T10:01:40Z", now)).toBe("just now");
     expect(ago("2026-12-13T07:02:00Z", now)).toBe("3 h ago");

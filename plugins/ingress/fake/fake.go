@@ -309,7 +309,7 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 	return connect.NewResponse(&ingressv1.GetCapabilitiesResponse{Capabilities: &ingressv1.Capabilities{
 		Role:          ingressv1.Role_ROLE_ROUTER,
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_ON_DEMAND, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
-		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, AccessLogs: true, RateLimits: true,
+		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true, RateLimits: true,
 	}}), nil
 }
 

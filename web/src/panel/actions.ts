@@ -9,6 +9,7 @@ import {
   Copy,
   Eye,
   FileText,
+  FolderOpen,
   GitCommitHorizontal,
   GitCompare,
   Hash,
@@ -74,7 +75,7 @@ export const panelTabs = [
   { tab: "deployments", title: "Show deployments", icon: Layers },
   { tab: "variables", title: "Show variables", icon: Asterisk },
   { tab: "metrics", title: "Show metrics", icon: Activity },
-  { tab: "shell", title: "Show shell", icon: SquareTerminal, disabled: "Arrives in P2" },
+  { tab: "shell", title: "Show shell", icon: SquareTerminal },
   { tab: "settings", title: "Show service settings", icon: Settings },
 ] as const;
 
@@ -95,7 +96,7 @@ const tabActions: Action[] = panelTabs.map((t, i) => ({
     return bindingOf(tabKey(i + 1));
   },
   when: () => !!getPanel(),
-  disabled: () => noPanel() || ("disabled" in t ? t.disabled : false),
+  disabled: () => noPanel(),
   run: () => getPanel()?.setTab(t.tab),
 }));
 
@@ -105,6 +106,17 @@ const commitUrl = (d?: Deployment) => (d?.repoUrl && d.commitSha ? `${d.repoUrl.
 registerActions([
   // ---- panel ----
   ...tabActions,
+  // shortcut: no Alt+N slot (ui.shortcuts.panel_tab_1..5 are taken; a panel_tab_6 needs a Go config key). Palette only.
+  {
+    id: "panel.tab.files",
+    title: "Show files",
+    group: "Panel",
+    icon: FolderOpen,
+    keywords: ["volumes", "storage", "config files", "mounts", "shared files", "browse"],
+    when: () => !!getPanel(),
+    disabled: () => noPanel(),
+    run: () => getPanel()?.setTab("files"),
+  },
   {
     id: "panel.close",
     title: "Close service panel",

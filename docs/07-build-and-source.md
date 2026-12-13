@@ -59,7 +59,7 @@ The build happens in the user's GitHub workflow. Kild takes the artifact that wo
 **What happens**
 
 1. A push triggers the workflow on GitHub.
-2. Kild learns the run finished from the `workflow_run` webhook, or by polling when the instance has no public URL.
+2. Kild learns the run finished by polling the run (every 10 s by default). Waking a waiting build early from the `workflow_run` webhook is not in P2; polling gives the same result a few seconds later.
 3. If the run succeeded for the followed branch's head commit, Kild lists the run's artifacts and downloads the named one through the Actions API. The GitHub App needs `actions: read`.
 4. It extracts the archive, marks the executable as executable (artifact archives do not keep file modes), and reads its ELF header for architecture and linkage. `{arch}` in the artifact name is filled with the service's architecture (D12), and an executable built for a different architecture fails the build with a clear message.
 5. It assembles an OCI image directly: the artifact contents as one layer under `/app` on the base image, with the executable as the entrypoint. No Docker build and no BuildKit are involved, so this step takes seconds.
@@ -70,7 +70,7 @@ The build happens in the user's GitHub workflow. Kild takes the artifact that wo
 - A failed or cancelled run produces a Skipped deployment, so `b/gh` includes "wait for CI" by construction.
 - Rollback never depends on GitHub: Kild keeps its own image, so artifact expiry on GitHub (90 days by default) does not matter.
 - The deployment page links to the workflow run and shows its conclusion.
-- `Detect` checks that the workflow exists, has an upload step and has a recent successful run, and proposes values for `artifact` and `executable` from that run.
+- `Detect` checks that the workflow exists, has an upload step and has a recent successful run, and proposes values for `artifact` and `executable` from that run. The proposals fill only what the service leaves empty (`core/build.PlanOptions`): `POST /v1/build/detect` returns them as `builderOptions` to save, and a build of a service without `ghWorkflow` or `ghExecutable` uses them and says so in its log.
 - An artifact that is itself an image archive (the output of `docker save`) is loaded as the image as-is.
 - Artifacts from fork pull requests are untrusted code and follow the fork policy in "PR environments" below.
 - The same contract serves GitLab job artifacts and Forgejo Actions artifacts as `b/gl` and `b/fj` (P3b, see [17-adopted-features.md](17-adopted-features.md)).

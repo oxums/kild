@@ -1,0 +1,12 @@
+# Kild: hands update requests from the dashboard to kild-update.service (root).
+# Written by scripts/install.sh; the copy for default paths is deploy/systemd/kild-update.path.
+[Unit]
+Description=Kild: watch for update requests from the dashboard
+Documentation=https://github.com/lu2000luk/kild
+
+[Path]
+PathExists=/var/lib/kild/update/request.json
+Unit=kild-update.service
+
+[Install]
+WantedBy=multi-user.target

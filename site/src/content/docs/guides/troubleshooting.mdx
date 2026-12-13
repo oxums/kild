@@ -1,0 +1,223 @@
+---
+title: Troubleshooting
+description: Find and fix problems with kild doctor, the redacted diagnostic bundle, the server, agent and service logs, and a list of common problems with what happened, why, and the fix.
+sidebar:
+  order: 3
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Start with `kild doctor`. It checks the host the way the setup wizard does, and every check that is not ok says why and how to fix it, with the exact command.
+
+## kild doctor
+
+```sh
+kild doctor
+```
+
+Run it on the server. Without root, a few checks (ports below 1024, the agent's state directory) are reported as skipped; run it with `sudo` to include them.
+
+```text
+This computer
+  host ✔ Operating system   Ubuntu 24.04 LTS
+  host ✔ Memory             3.8 GB
+  host ▲ KVM                not available
+   why   No /dev/kvm: microVM runtimes are disabled; containers work as usual.
+   fix   Only needed for microVMs: enable nested virtualisation on the VM, or use a bare-metal host.
+         sudo modprobe kvm_intel || sudo modprobe kvm_amd
+   net ▲ Port 80            in use by nginx (pid 812)
+   …
+       ▲ 14 ok · 2 warnings
+```
+
+A fix that is a shell command is printed alone on its own line, so you can copy it as is.
+
+| Flag | What it does |
+|---|---|
+| `--domain example.com` | Also check that `example.com` and `*.example.com` resolve to this host's public address |
+| `--remote` | Also ask the server for its own report, including every component's health. Needs a login as an instance admin (`kild login`) |
+| `--group host,network,components` | Only these check groups (`components` needs `--remote`) |
+| `--bundle FILE` | Write a redacted diagnostic bundle (the server's, with `--remote`) |
+| `--data DIR` | The server's data directory, for the disk check and `instance.yaml` thresholds (default `/var/lib/kild`, env `KILD_DATA_DIR`) |
+| `--remote-timeout 2m` | How long the server's report may take |
+| `--json` | Machine-readable output; each check's command is in `.command` |
+
+Exit codes: `0` everything is ok, `1` a check failed, `2` only warnings. That makes it usable in scripts:
+
+```sh
+kild doctor --json | jq '.local.checks[] | select(.status != "ok")'
+```
+
+The same checks run on the dashboard's **Doctor** page (⌘K › Open doctor). Their thresholds are settings, such as `doctor.disk.warn_free`, `doctor.memory.warn_total` and `doctor.ports`; see [Configuration](/guides/configuration/).
+
+### What it checks
+
+| Group | Checks |
+|---|---|
+| `host` | OS, architecture, CPU, memory, disk free for the data directory, cgroup v2, KVM, systemd, WSL or container, Docker, firewall, network tools (`ip`, `nft`), IP forwarding, bridge netfilter, subordinate IDs for rootless builds, IPv6 egress, Docker's `FORWARD` policy, the agent's state directory |
+| `network` | Ports 80 and 443 free (or held by Kild's ingress), the public address, and with `--domain` the DNS and wildcard DNS records |
+| `components` | With `--remote`: one row per component instance, its state, version and last error |
+
+## The diagnostic bundle
+
+When you ask for help, attach a bundle:
+
+```sh
+kild doctor --bundle kild-diagnostics.txt             # this computer
+kild doctor --remote --bundle kild-diagnostics.txt    # the server, with component health
+```
+
+It is one plain-text file with the version, every check with its why and fix, and the host facts. Secrets are redacted before it is written: Kild tokens (`kild_…`), bearer and basic credentials, passwords in URLs, `token=`, `key=`, `secret=`, `password=` and `sig=` query parameters, recovery keys, private keys, and the values of any key whose name mentions a password, secret, token, API key, credential, cookie or DSN. The file is written with mode 0600.
+
+<Aside type="caution">
+Redaction is pattern-based. Read the bundle before you share it.
+</Aside>
+
+## Logs
+
+<Tabs>
+<TabItem label="Server and agent">
+
+The server and the agent log to the systemd journal:
+
+```sh
+journalctl -u kild -f                    # server, live
+journalctl -u kild -n 50 --no-pager      # server, last 50 lines
+journalctl -u kild-agent -n 50 --no-pager
+```
+
+For more detail, run the server at debug level with a drop-in (`sudo systemctl edit kild`):
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/local/bin/kild server --data /var/lib/kild --log-level debug
+```
+
+</TabItem>
+<TabItem label="Your services">
+
+Build and runtime logs are on each deployment's page in the dashboard. From the CLI:
+
+```sh
+kild logs -f                          # the linked service, live
+kild logs api --level error,warn --since 1h
+kild logs --build --deployment dep_01…
+kild logs --runtime -q timeout
+```
+
+</TabItem>
+<TabItem label="Components">
+
+Each component instance has its own logs: **Components** › the instance › **Logs**. A crashing component shows its last error there and in `kild doctor --remote`.
+
+</TabItem>
+</Tabs>
+
+## Common problems
+
+### The dashboard does not open
+
+| Check | Fix |
+|---|---|
+| Is the server running? `systemctl status kild` | If it failed, read `journalctl -u kild -n 50 --no-pager`, fix the cause, then `sudo systemctl restart kild` |
+| "listen on :7680: address already in use" in the log | Another program (or a second kild) holds the port. Find it with `sudo ss -ltnp 'sport = :7680'`, stop it, or move Kild: `sudo systemctl edit kild` with `Environment=KILD_PORT=8080` |
+| A YAML error naming `instance.yaml` at start | The file is not valid YAML. Fix it or move it away: `sudo mv /var/lib/kild/instance.yaml /var/lib/kild/instance.yaml.bak` |
+| It works on the server but not from your computer | A firewall blocks the port. With ufw: `sudo ufw allow 7680/tcp`. On WSL, ports are reachable from Windows only |
+
+### The setup link does not work
+
+**What:** "Setup link not valid". **Why:** every server start makes a new setup token, and only the newest link works; or setup is already done. **Fix:** read the current link with `sudo cat /var/lib/kild/setup-link`. If the file is empty or missing, setup is complete: sign in instead. Too many wrong tries from one address lock it out for a while (settings `auth.setup.check_max_failures` and `auth.setup.check_window`).
+
+### Every build fails
+
+**Why:** builds run in rootless BuildKit, which needs a subordinate UID/GID range for the `kild` user and unprivileged user namespaces. **Fix:**
+
+```sh
+sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 kild
+# Ubuntu 23.10+: allow unprivileged user namespaces
+echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-kild-userns.conf && sudo sysctl --system
+sudo systemctl restart kild
+```
+
+Pick a range no other user has (check `/etc/subuid` first). Also install `newuidmap`/`newgidmap` (`sudo apt-get install -y uidmap`) if `kild doctor` says they are missing.
+
+### Deploys fail: containerd or the OCI runtime
+
+**What:** "containerd is not running", "no OCI runtime found" or "containerd-shim-runc-v2 is not on PATH". **Why:** `c/container` drives the host's containerd with crun (or runc), which the installer does not install. **Fix:**
+
+```sh
+sudo apt-get install -y containerd crun      # Fedora/RHEL: sudo dnf install -y containerd crun
+sudo systemctl enable --now containerd
+sudo systemctl restart kild-agent
+```
+
+containerd somewhere other than `/run/containerd/containerd.sock`? Set `agent.containerd.address` in `/etc/kild/agent.yaml`.
+
+### The agent is not running
+
+**What:** the dashboard works but deploying containers does not. **Why:** `kild-agent` failed to start, usually because containerd is missing (above). **Fix:** `journalctl -u kild-agent -n 50 --no-pager`, fix what it says, then `sudo systemctl restart kild-agent`. If `kild doctor` flags the **Agent state directory**, run the command it prints: the agent refuses a state directory that is a symlink or not owned by root with mode 0700.
+
+### Services have no internet
+
+| Cause | Fix |
+|---|---|
+| IP forwarding is off | `echo net.ipv4.ip_forward=1 \| sudo tee /etc/sysctl.d/90-kild.conf && sudo sysctl --system` |
+| Docker's `FORWARD` policy is `DROP` | Rerun the installer with `--docker-forward`, which keeps two `DOCKER-USER` rules in place across Docker restarts |
+| `ip` or `nft` missing, so `net/bridge` did not start | `sudo apt-get install -y iproute2 nftables`, then `sudo systemctl restart kild` |
+| Only IPv6 fails | Kild never turns on IPv6 forwarding by itself. `kild doctor` prints the sysctl to enable it if you want it |
+
+### Wires show no traffic
+
+**Why:** the `br_netfilter` module is not loaded, so traffic between services on one bridge is not counted. **Fix:**
+
+```sh
+sudo modprobe br_netfilter && sudo sysctl -w net.bridge.bridge-nf-call-iptables=1 && echo br_netfilter | sudo tee /etc/modules-load.d/kild.conf
+```
+
+### No HTTPS, or a certificate warning
+
+| Symptom | Fix |
+|---|---|
+| Port 80 or 443 is used by another web server | `sudo systemctl disable --now nginx` (or whichever `kild doctor` names) |
+| ufw blocks the ports | `sudo ufw allow 80/tcp && sudo ufw allow 443/tcp` |
+| A public domain gets no certificate | Let's Encrypt must reach port 80, and the domain must point here. Check with `kild doctor --domain example.com` and fix the A record it names |
+| The browser does not trust a `*.localhost` certificate | Internal names use Kild's local CA. Import its root (`sudo find /var/lib/kild -path '*pki/authorities/local/root.crt'`) or turn on **Trust the local CA on this host** in the `n/caddy` settings |
+| `*.example.com` refused as wildcard | A wildcard certificate needs ACME DNS-01, which is not available yet. List the subdomains one by one |
+| The public address is private | People outside your network cannot reach it. Forward ports 80 and 443 on your router to this host |
+
+### Disk is full
+
+`kild doctor` fails the disk check below 1 GB free (warns below 10 GB). Free space:
+
+```sh
+sudo kild agent images prune && sudo journalctl --vacuum-size=200M
+```
+
+`kild agent images prune` removes images no workload uses. To move the data to a bigger disk, stop Kild, copy `/var/lib/kild`, and reinstall with `--data-dir`.
+
+### The CLI cannot connect
+
+| Message | Fix |
+|---|---|
+| "This directory is not linked to a service" | `kild link`, or pass the service by name |
+| A TLS certificate error | The server uses a certificate your computer does not trust. Pass its CA: `--ca-file ca.pem` (env `KILD_CA_FILE`). Avoid `--insecure` |
+| The setup is not finished | Open the setup link first (`cat /var/lib/kild/setup-link` on the server), then `kild login` |
+| Requests time out | Raise `--timeout` (env `KILD_TIMEOUT`) or check the network |
+
+### An upgrade went wrong
+
+The installer rolls back on its own when the new version is not healthy. If both versions fail, the problem is likely the host or the data: read `journalctl -u kild -n 50 --no-pager`, and if needed restore the pre-upgrade database from `/var/lib/kild/backups/`. See [Install › Roll back by hand](/getting-started/install/#roll-back-by-hand) and [Updating Kild](/guides/updating/).
+
+## Still stuck
+
+<Steps>
+
+1. Run `kild doctor --remote --bundle kild-diagnostics.txt` on the server.
+2. Read the bundle and check nothing private is left in it.
+3. Add the last lines of `journalctl -u kild -n 100 --no-pager` (and `kild-agent` if containers are involved).
+4. Open an issue on GitHub with both and what you did right before the problem.
+
+</Steps>
+
+See also the [`kild doctor` reference](/reference/cli/kild-doctor/) and the [`kild logs` reference](/reference/cli/kild-logs/).

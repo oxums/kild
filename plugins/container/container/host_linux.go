@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -142,7 +143,14 @@ func RunLogDriver(dir string) {
 
 // remappedSnapshot makes the root filesystem owned by the workload's ID range
 // (containerd chowns a copy, or uses idmapped mounts where the kernel can).
-func remappedSnapshot(id string, img containerd.Image, base uint32) containerd.NewContainerOpts {
+// remappedSnapshot gives a workload a rootfs owned by its ID range: idmapped
+// mounts when the snapshotter supports them (instant; overlayfs on kernel
+// 5.19+), else a chowned copy of the image, made once per image and range
+// (slow for large images). fast says which.
+func remappedSnapshot(ctx context.Context, cl *containerd.Client, snapshotter, id string, img containerd.Image, base uint32) (opt containerd.NewContainerOpts, fast bool) {
+	if caps, err := cl.GetSnapshotterCapabilities(ctx, snapshotter); err == nil && slices.Contains(caps, "remap-ids") {
+		return containerd.WithNewSnapshot(id, img, containerd.WithRemapperLabels(0, base, 0, base, idRangeSize)), true
+	}
 	m := []specs.LinuxIDMapping{{ContainerID: 0, HostID: base, Size: idRangeSize}}
-	return containerd.WithUserNSRemappedSnapshot(id, img, m, m)
+	return containerd.WithUserNSRemappedSnapshot(id, img, m, m), false
 }

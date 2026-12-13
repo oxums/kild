@@ -4,7 +4,8 @@
 // grow-only resize (offered sizes or a custom one), its size group (D48: join,
 // change, leave, edit the group's max, delete the group), attach, detach and
 // delete (both confirm). Browse files
-// and Snapshot are shown, disabled, until P2. Every edit is staged.
+// (the file browser sheet, src/files) and Snapshot (disabled with the reason
+// when the driver can't). Every edit is staged.
 import { useQuery } from "@tanstack/react-query";
 import { Camera, FolderOpen, HardDrive, Info, Link2, LogOut, Trash2, Unlink, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -27,12 +28,17 @@ import { Field, Input } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Tip } from "@/ui/tooltip";
+import { SnapshotsSection } from "@/buckets/snapshots/SnapshotsSection";
+import { VolumeBackups } from "@/backups/VolumeBackups";
 import { useOnSignal } from "./panel-store";
-
-const P2 = "Arrives in P2";
+import { openFileBrowser } from "@/files/store";
+import { takeSnapshot } from "@/buckets/snapshots/ops";
+import { useSnapshotCapability } from "@/buckets/queries";
 
 export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volumeId: string; onClose(): void }) {
   const found = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => volumeIn(v, volumeId) }).data;
+  const snapCap = useSnapshotCapability(envId, volumeId).data;
+  const snapOff = snapCap && !snapCap.supported ? (snapCap.reason ?? "This volume's driver can't take snapshots") : false;
   const staged = useStagedIds(envId).has(volumeId);
   const sizes = useSetting("ui.add.volume_sizes");
   const spring = useSpring("bouncy");
@@ -137,7 +143,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
-    <section aria-label={`${volume.name} volume panel`} className="flex h-full flex-col gap-5 overflow-y-auto pt-4 pb-6 [scrollbar-width:thin]" onKeyDown={onKeyDown}>
+    <section aria-label={`${volume.name} volume panel`} className="flex h-full flex-col gap-5 overflow-y-auto pt-4 pb-6" onKeyDown={onKeyDown}>
       <header className="flex items-center gap-3" onContextMenu={menu}>
         <span className="grid size-11 shrink-0 place-items-center rounded-md bg-surface-2 text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
           <HardDrive size={22} strokeWidth={1.75} />
@@ -186,21 +192,19 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <Tip content={P2}>
+        <Button className="w-full" icon={FolderOpen} onClick={() => openFileBrowser(volumeId, volume.name)}>
+          Browse files
+        </Button>
+        <Tip content={snapOff || "A dated snapshot, right now"}>
           <span className="block">
-            <Button className="w-full" icon={FolderOpen} disabled>
-              Browse files
-            </Button>
-          </span>
-        </Tip>
-        <Tip content={P2}>
-          <span className="block">
-            <Button className="w-full" icon={Camera} disabled>
+            <Button className="w-full" icon={Camera} disabled={!!snapOff} onClick={() => takeSnapshot(envId, volumeId)}>
               Snapshot
             </Button>
           </span>
         </Tip>
       </div>
+      <SnapshotsSection envId={envId} volumeId={volumeId} />
+      <VolumeBackups envId={envId} volumeId={volumeId} />
 
       <div className="flex flex-col gap-1.5">
         <div className="flex h-6 items-center justify-between">

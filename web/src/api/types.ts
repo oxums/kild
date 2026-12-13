@@ -119,6 +119,8 @@ export interface Deployment {
   commitSha?: string;
   repoUrl?: string;
   node?: string; // "server-1"
+  /** The container component instance that runs it ("agent:container" when the agent hosts it). */
+  containerBackend?: string;
   buildStartedAt?: ISODate;
   buildFinishedAt?: ISODate;
 }
@@ -135,6 +137,69 @@ export interface Volume {
   mountPath: string;
   /** Its size group (D48), if any. */
   sizeGroup?: ID;
+}
+
+/** Where a mounted file's content comes from (D24). */
+export type FileSource = "text" | "upload" | "variable" | "shared";
+
+/** A single file mounted into a service (D24, core/api FileView): one footer tab each, after the volumes. */
+export interface FileView {
+  id: ID;
+  /** Absolute path inside the service. */
+  path: string;
+  /** The path's last element. */
+  name: string;
+  source: FileSource;
+  /** source variable: the variable whose value is the content. */
+  variable?: string;
+  /** source shared: the shared file's name. */
+  shared?: string;
+  /** ${{ }} references are filled at deploy. */
+  template: boolean;
+  /** Secret: encrypted at rest, never returned in the view. */
+  sealed: boolean;
+  /** Uploaded bytes (base64 on the wire), never templated. */
+  binary: boolean;
+  /** Octal, e.g. "0444". */
+  mode: string;
+  /** Stored size; 0 for a variable (unknown until deploy) or a secret. */
+  sizeBytes: number;
+  /** Small non-secret text comes inline (ui.files.inline_max_bytes); else fetch it. */
+  content?: string;
+}
+
+/** A file of the environment that several services mount, each at its own path. */
+export interface SharedFileView {
+  name: string;
+  template: boolean;
+  sealed: boolean;
+  binary: boolean;
+  sizeBytes: number;
+  content?: string;
+  /** Resource ids that mount it, sorted. */
+  mountedBy: ID[];
+}
+
+/** One file of a service in ResourcePatch.files: id keeps or edits an existing one; exactly one source. */
+export interface FileMountInput {
+  id?: ID;
+  path: string;
+  /** Text, or base64 with encoding "base64". Omit to keep the existing content. */
+  content?: string;
+  encoding?: "" | "base64";
+  sealed?: boolean;
+  variable?: string;
+  shared?: string;
+  template?: boolean;
+  mode?: string;
+}
+
+/** Creates or edits a shared file (null in the map deletes it and unmounts it everywhere). */
+export interface SharedFileInput {
+  content?: string;
+  encoding?: "" | "base64";
+  sealed?: boolean;
+  template?: boolean;
 }
 
 /** A size group (D48): a named quota its volumes share; a member has no size of its own. */
@@ -173,6 +238,8 @@ export interface Resource {
   position: { x: number; y: number };
   /** Attached volumes in mount order, at most `limits.serviceVolumes`. Each draws one tab under the card. */
   volumes: Volume[];
+  /** Mounted single files (D24), in tab order, after the volumes. Absent from older servers. */
+  files?: FileView[];
   /** Volumes only: space used and size. */
   usedBytes?: number;
   sizeBytes?: number;
@@ -280,9 +347,17 @@ export interface EnvironmentView {
     serviceVolumes: number;
     /** The volume driver blocks writes at a size group's max (D48); false: it only tracks usage. */
     sharedQuota?: boolean;
+    /** Files one service can mount (limits.service.files). */
+    serviceFiles?: number;
+    /** The largest file that can be mounted (limits.file.max_bytes). */
+    fileMaxBytes?: number;
+    /** Folder new file mounts start in (ui.files.default_dir). */
+    fileDefaultDir?: string;
   };
   /** Size groups (D48); absent when the server has none yet. */
   sizeGroups?: SizeGroup[];
+  /** Files several services mount (D24), by name. Absent from older servers. */
+  sharedFiles?: SharedFileView[];
   /** Your draft. */
   changeset: Changeset | null;
   /** Other members' drafts in this environment: in the snapshot, then kept current by live `changeset.updated` events. */
@@ -395,6 +470,8 @@ export interface SchemaOption {
   badge?: string;
   badgeTone?: "accent" | "warn" | "neutral";
   docs?: string;
+  /** A Lucide name, or "svgl:<slug>" for a logo. */
+  icon?: string;
 }
 
 export interface SchemaGroupMeta {
@@ -410,12 +487,12 @@ export interface SchemaGroupMeta {
 
 /** One public endpoint of a service (the "domains" widget's items). */
 export interface PublicDomain {
-  kind: "generated" | "custom" | "tcp";
-  /** Hostname; for tcp the public proxy host. */
+  kind: "generated" | "custom" | "tcp" | "udp";
+  /** Hostname; for tcp and udp the public proxy host. */
   host: string;
   /** Internal port traffic goes to. */
   port: number;
-  /** tcp only: the public port on the proxy host. */
+  /** tcp and udp: the public port on the proxy host. Omit (or 0) and the server allocates one, then keeps it. */
   publicPort?: number;
 }
 

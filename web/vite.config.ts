@@ -32,5 +32,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],
+    // Each worker is a jsdom process (~150 MB); many agents run tests at once on one machine.
+    maxWorkers: Number(process.env.KILD_TEST_WORKERS) || 2,
   },
 });

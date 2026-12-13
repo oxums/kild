@@ -23,8 +23,37 @@ export interface SettingValues {
   "ui.add.volume_size_min": number;
   "ui.add.volume_sizes": string;
   "ui.add.width": number;
+  "ui.audit.page_size": number;
+  "ui.audit.prefetch_rows": number;
+  "ui.audit.row_height": number;
+  "ui.audit.tick": number;
+  "ui.audit.type_debounce": number;
   "ui.auth.welcome": boolean;
   "ui.auth.welcome_duration": number;
+  "ui.backups.export_secrets": boolean;
+  "ui.backups.export_volumes": boolean;
+  "ui.backups.failure_window": number;
+  "ui.backups.log_lines": number;
+  "ui.backups.mock_speed": number;
+  "ui.backups.next_runs": number;
+  "ui.backups.page_size": number;
+  "ui.backups.poll_interval": number;
+  "ui.backups.retention_max": number;
+  "ui.backups.schedule_presets": string;
+  "ui.backups.stale_after": number;
+  "ui.buckets.filter_debounce": number;
+  "ui.buckets.page_size": number;
+  "ui.buckets.presign_expiries": string;
+  "ui.buckets.preview_max_bytes": number;
+  "ui.buckets.row_height": number;
+  "ui.buckets.typed_delete_threshold": number;
+  "ui.buckets.upload_concurrency": number;
+  "ui.buckets.usage_refresh": number;
+  "ui.buckets.usage_warn": number;
+  "ui.cache.hit_rate_good": number;
+  "ui.cache.poll_interval": number;
+  "ui.cache.refresh_interval": number;
+  "ui.cache.services_shown": number;
   "ui.canvas.attach.max_tabs": number;
   "ui.canvas.attach.mount_path": string;
   "ui.canvas.autopan": boolean;
@@ -118,8 +147,26 @@ export interface SettingValues {
   "ui.color.restarting": string;
   "ui.color.selected": string;
   "ui.color.staged": string;
+  "ui.color.storage": string;
   "ui.components.usage_preview": number;
   "ui.danger.skip_confirm": boolean;
+  "ui.dashboards.list_limit": number;
+  "ui.dashboards.palette": string;
+  "ui.dashboards.refresh_presets": string;
+  "ui.dashboards.row_height": number;
+  "ui.data.classify_debounce": number;
+  "ui.data.column_max_width": number;
+  "ui.data.column_min_width": number;
+  "ui.data.console_rows": number;
+  "ui.data.extensions_installed_first": boolean;
+  "ui.data.history_size": number;
+  "ui.data.json_open_depth": number;
+  "ui.data.key_search_debounce": number;
+  "ui.data.null_text": string;
+  "ui.data.objects_width": number;
+  "ui.data.page_size": number;
+  "ui.data.result_height": number;
+  "ui.data.row_height": number;
   "ui.diff.context": number;
   "ui.diff.font_size": number;
   "ui.diff.highlight": boolean;
@@ -151,6 +198,12 @@ export interface SettingValues {
   "ui.feedback.tooltip_skip": number;
   "ui.feedback.typed_confirm": boolean;
   "ui.feedback.undo_duration": number;
+  "ui.files.filter_debounce": number;
+  "ui.files.row_height": number;
+  "ui.files.show_hidden": boolean;
+  "ui.files.typed_delete_threshold": number;
+  "ui.files.upload_chunk_bytes": number;
+  "ui.files.upload_concurrency": number;
   "ui.forms.bytes.snap": number;
   "ui.forms.cron.presets": string;
   "ui.forms.cron.preview_count": number;
@@ -183,6 +236,8 @@ export interface SettingValues {
   "ui.live.probe_timeout": number;
   "ui.live.reconnect_max": number;
   "ui.live.reconnect_min": number;
+  "ui.logs.colorize": boolean;
+  "ui.logs.fold_progress": boolean;
   "ui.logs.line_numbers": boolean;
   "ui.logs.max_matches": number;
   "ui.logs.older_page": number;
@@ -219,6 +274,9 @@ export interface SettingValues {
   "ui.mock.log_every": number;
   "ui.mock.tick": number;
   "ui.mock.traffic_ttl": number;
+  "ui.monitors.clock": number;
+  "ui.monitors.history_page": number;
+  "ui.monitors.silence_presets": string;
   "ui.motion.bouncy.bounce": number;
   "ui.motion.bouncy.duration": number;
   "ui.motion.gentle.bounce": number;
@@ -227,6 +285,12 @@ export interface SettingValues {
   "ui.motion.snappy.bounce": number;
   "ui.motion.snappy.duration": number;
   "ui.motion.speed": number;
+  "ui.notify.bell_size": number;
+  "ui.notify.mock_interval": number;
+  "ui.notify.page_size": number;
+  "ui.notify.poll_interval": number;
+  "ui.notify.toast": "off" | "critical" | "all";
+  "ui.notify.toast_duration": number;
   "ui.palette.recent": number;
   "ui.panel.elapsed_tick": number;
   "ui.panel.history_limit": number;
@@ -248,8 +312,58 @@ export interface SettingValues {
   "ui.shortcuts.redo_alt": string;
   "ui.shortcuts.sequence_window": number;
   "ui.shortcuts.undo": string;
+  "ui.snapshots.undo_window": number;
+  "ui.sources.avatar_size": number;
+  "ui.sources.highlight_duration": number;
+  "ui.sources.picker_rows": number;
+  "ui.sources.refresh_interval": number;
+  "ui.sources.virtualize_after": number;
+  "ui.sources.yours_first": boolean;
+  "ui.team.invite_presets": string;
+  "ui.team.list_stagger": number;
+  "ui.team.quota_warn": number;
+  "ui.templates.categories": string;
+  "ui.templates.columns": number;
+  "ui.templates.connect_selected": boolean;
+  "ui.templates.env_max_kib": number;
+  "ui.templates.env_overwrite": boolean;
+  "ui.templates.list_stale": number;
+  "ui.templates.preview_debounce": number;
+  "ui.templates.secret_names": string;
+  "ui.templates.starters": string;
+  "ui.terminal.copy_on_select": boolean;
+  "ui.terminal.cursor_blink": boolean;
+  "ui.terminal.font_size": number;
+  "ui.terminal.line_height": number;
+  "ui.terminal.ping_interval": number;
+  "ui.terminal.reconnect_delays": string;
+  "ui.terminal.reconnect_window": number;
+  "ui.terminal.renderer": "dom" | "webgl";
+  "ui.terminal.scrollback": number;
+  "ui.terminal.sessions_refresh": number;
+  "ui.tokens.ci_install": string;
+  "ui.tokens.copied_ms": number;
+  "ui.tokens.default_expiry": string;
+  "ui.tokens.expiry_presets": string;
+  "ui.tokens.expiry_warn_days": number;
+  "ui.tokens.grace_presets": string;
+  "ui.tokens.list_stagger": number;
+  "ui.tokens.show_federated": boolean;
+  "ui.tokens.tick": number;
+  "ui.tokens.ttl_presets": string;
+  "ui.traces.default_range": "5m" | "15m" | "1h" | "6h" | "24h" | "7d";
+  "ui.traces.logs_height": number;
+  "ui.traces.logs_limit": number;
+  "ui.traces.name_width": number;
+  "ui.traces.page_size": number;
+  "ui.traces.row_height": number;
   "ui.undo.depth": number;
   "ui.undo.toast_duration": number;
+  "ui.update.history": number;
+  "ui.update.idle_poll_interval": number;
+  "ui.update.notes_lines": number;
+  "ui.update.notify": boolean;
+  "ui.update.poll_interval": number;
   "ui.upload.always_ignore": string;
   "ui.variables.platform_open": boolean;
   "ui.variables.reveal_on_hover": boolean;
@@ -262,6 +376,10 @@ export interface SettingValues {
   "ui.vars.suggest_previews": boolean;
   "ui.vars.suggest_rows": number;
   "ui.vars.suggest_width": number;
+  "ui.webhooks.health_dots": number;
+  "ui.webhooks.mock_interval": number;
+  "ui.webhooks.page_size": number;
+  "ui.webhooks.resend_presets": string;
 }
 
 export type SettingKey = keyof SettingValues;
@@ -550,6 +668,86 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.audit.page_size",
+    "kind": "int",
+    "default": 100,
+    "title": "Audit page size",
+    "description": "Entries loaded at a time as you scroll the audit log.",
+    "group": "ui.audit",
+    "scopes": [
+      "user"
+    ],
+    "min": 20,
+    "max": 1000,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.audit.prefetch_rows",
+    "kind": "int",
+    "default": 20,
+    "title": "Audit prefetch",
+    "description": "Rows from the end of the list at which the next page starts loading.",
+    "group": "ui.audit",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 200,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.audit.row_height",
+    "kind": "int",
+    "default": 40,
+    "title": "Audit row height",
+    "description": "Height of one audit log row.",
+    "group": "ui.audit",
+    "scopes": [
+      "user"
+    ],
+    "min": 32,
+    "max": 64,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.audit.tick",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Audit time refresh",
+    "description": "How often relative times (\"3 min ago\") update.",
+    "group": "ui.audit",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 300000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.audit.type_debounce",
+    "kind": "duration",
+    "default": 300,
+    "title": "Audit filter delay",
+    "description": "How long after you stop typing a text filter applies.",
+    "group": "ui.audit",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 2000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.auth.welcome",
     "kind": "bool",
     "default": true,
@@ -577,6 +775,361 @@ export const settingDefs: readonly SettingDef[] = [
     "unit": "ms",
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.backups.export_secrets",
+    "kind": "bool",
+    "default": true,
+    "title": "Include config secrets in instance exports",
+    "description": "Whether the config secrets switch starts on when exporting the instance. They stay encrypted with the master key, which is never in the export.",
+    "group": "ui.backups",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.backups.export_volumes",
+    "kind": "bool",
+    "default": false,
+    "title": "Include volumes in instance exports",
+    "description": "Whether the volume data switch starts on when exporting the instance. Volumes make the file much larger; the system database and config always go in.",
+    "group": "ui.backups",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.backups.failure_window",
+    "kind": "duration",
+    "default": 604800000,
+    "title": "Recent failures window",
+    "description": "Settings › Backups lists failed backups and restore tests from this far back.",
+    "group": "ui.backups",
+    "scopes": [
+      "user"
+    ],
+    "min": 3600000,
+    "max": 7776000000,
+    "step": 3600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.backups.log_lines",
+    "kind": "int",
+    "default": 5000,
+    "title": "Backup log lines kept",
+    "description": "The most lines a backup's log view keeps; older lines drop off the top.",
+    "group": "ui.backups",
+    "scopes": [
+      "user"
+    ],
+    "min": 100,
+    "max": 100000,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.backups.mock_speed",
+    "kind": "float",
+    "default": 1,
+    "title": "Demo backup speed",
+    "description": "How fast backups and restores run with ?mock=1. 2 runs them twice as fast.",
+    "group": "ui.backups",
+    "scopes": [
+      "user"
+    ],
+    "min": 0.1,
+    "max": 20,
+    "step": 0.1,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.backups.next_runs",
+    "kind": "int",
+    "default": 3,
+    "title": "Upcoming backups shown",
+    "description": "How many next run times the policy editor lists under the schedule.",
+    "group": "ui.backups",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 10,
+    "client": true
+  },
+  {
+    "key": "ui.backups.page_size",
+    "kind": "int",
+    "default": 30,
+    "title": "Backups per page",
+    "description": "How many backups the timeline loads at a time; scrolling to the end loads the next page.",
+    "group": "ui.backups",
+    "scopes": [
+      "user"
+    ],
+    "min": 5,
+    "max": 200,
+    "client": true
+  },
+  {
+    "key": "ui.backups.poll_interval",
+    "kind": "duration",
+    "default": 5000,
+    "title": "Backup refresh while offline",
+    "description": "While the live connection is down, running backups, restores and exports are re-fetched this often. Live events update them instantly otherwise.",
+    "group": "ui.backups",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 120000,
+    "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.backups.retention_max",
+    "kind": "int",
+    "default": 400,
+    "title": "Largest retention count",
+    "description": "The highest value the retention steppers go to, per tier.",
+    "group": "ui.backups",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 10000,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.backups.schedule_presets",
+    "kind": "string",
+    "default": "0 * * * *, 0 */6 * * *, 0 3 * * *, 0 3 * * 0, 0 3 1 * *",
+    "title": "Backup schedule presets",
+    "description": "Cron expressions offered as chips in the backup policy editor, separated by commas. Their names are written from the expression.",
+    "group": "ui.backups",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.backups.stale_after",
+    "kind": "duration",
+    "default": 172800000,
+    "title": "Backup is stale after",
+    "description": "A resource with backups on whose newest good backup is older than this is flagged in the policy overview and on its backups screen.",
+    "group": "ui.backups",
+    "scopes": [
+      "user"
+    ],
+    "min": 3600000,
+    "max": 2592000000,
+    "step": 3600000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.buckets.filter_debounce",
+    "kind": "duration",
+    "default": 120,
+    "title": "Object filter delay",
+    "description": "How long the object filter waits after you stop typing before it filters.",
+    "group": "ui.buckets",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 2000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.buckets.page_size",
+    "kind": "int",
+    "default": 500,
+    "title": "Objects per page",
+    "description": "Objects the object browser lists at a time; scrolling to the end loads the next page.",
+    "group": "ui.buckets",
+    "scopes": [
+      "user"
+    ],
+    "min": 50,
+    "max": 1000,
+    "client": true
+  },
+  {
+    "key": "ui.buckets.presign_expiries",
+    "kind": "string",
+    "default": "15m, 1h, 1d, 7d",
+    "title": "Presigned link lifetimes",
+    "description": "Lifetimes offered by Copy presigned link, comma-separated (s, m, h, d). The gateway caps them at s3.gateway.presign.max_expiry.",
+    "group": "ui.buckets",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.buckets.preview_max_bytes",
+    "kind": "int",
+    "default": 10485760,
+    "title": "Largest preview",
+    "description": "Largest object the browser previews inline (images, text, JSON, video); bigger ones offer a download.",
+    "group": "ui.buckets",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 1073741824,
+    "unit": "bytes",
+    "client": true
+  },
+  {
+    "key": "ui.buckets.row_height",
+    "kind": "int",
+    "default": 34,
+    "title": "Object row height",
+    "description": "Height of one row in the object browser.",
+    "group": "ui.buckets",
+    "scopes": [
+      "user"
+    ],
+    "min": 24,
+    "max": 64,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.buckets.typed_delete_threshold",
+    "kind": "int",
+    "default": 25,
+    "title": "Typed confirmation above",
+    "description": "Deleting more objects than this at once, or any folder, asks you to type the bucket name.",
+    "group": "ui.buckets",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100000,
+    "client": true
+  },
+  {
+    "key": "ui.buckets.upload_concurrency",
+    "kind": "int",
+    "default": 4,
+    "title": "Parallel uploads",
+    "description": "How many files the object browser uploads at the same time.",
+    "group": "ui.buckets",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 16,
+    "client": true
+  },
+  {
+    "key": "ui.buckets.usage_refresh",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Bucket usage refresh",
+    "description": "How often bucket usage in the panel refreshes while shown; 0 means only when opened. The canvas graphs are live.",
+    "group": "ui.buckets",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.buckets.usage_warn",
+    "kind": "float",
+    "default": 0.9,
+    "title": "Usage warning at",
+    "description": "Usage bars turn red above this share of a bucket's max size (0–1).",
+    "group": "ui.buckets",
+    "scopes": [
+      "user"
+    ],
+    "min": 0.1,
+    "max": 1,
+    "step": 0.05,
+    "client": true
+  },
+  {
+    "key": "ui.cache.hit_rate_good",
+    "kind": "int",
+    "default": 60,
+    "title": "Good hit rate",
+    "description": "A cache hit rate at or above this percentage shows green; below it amber, and under a third of it red.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100,
+    "unit": "%",
+    "client": true
+  },
+  {
+    "key": "ui.cache.poll_interval",
+    "kind": "duration",
+    "default": 5000,
+    "title": "Image update refresh",
+    "description": "While an image update is deploying or soaking, its state is re-fetched this often.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 120000,
+    "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.cache.refresh_interval",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Cache usage refresh",
+    "description": "How often Settings › Build cache re-reads usage and pull-through statistics while it is open.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 5000,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.cache.services_shown",
+    "kind": "int",
+    "default": 6,
+    "title": "Services shown per project",
+    "description": "How many services (largest first) each project lists before a Show all button.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100,
+    "client": true
   },
   {
     "key": "ui.canvas.attach.max_tabs",
@@ -1942,6 +2495,18 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.color.storage",
+    "kind": "color",
+    "default": "#a372f6",
+    "title": "Stored data",
+    "description": "Total data stored, on bucket cards and charts.",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.components.usage_preview",
     "kind": "int",
     "default": 3,
@@ -1968,6 +2533,254 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "client": true,
     "dangerous": true
+  },
+  {
+    "key": "ui.dashboards.list_limit",
+    "kind": "int",
+    "default": 30,
+    "title": "Rows in list panels",
+    "description": "How many log lines or traces a logs or traces panel shows.",
+    "group": "dashboards",
+    "scopes": [
+      "user"
+    ],
+    "min": 5,
+    "max": 200,
+    "client": true
+  },
+  {
+    "key": "ui.dashboards.palette",
+    "kind": "string",
+    "default": "blue=#4d94f5, orange=#f2a65a, purple=#a372f6, green=#b5e461, pink=#f472b6, yellow=#f5c451, teal=#3fb8ad, red=#f26b6b",
+    "title": "Chart colours",
+    "description": "Series colours in the order they are assigned, as name=#hex, comma-separated. Red is never assigned automatically: it means errors.",
+    "group": "dashboards",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.dashboards.refresh_presets",
+    "kind": "string",
+    "default": "0, 10, 30, 60, 300",
+    "title": "Auto-refresh choices",
+    "description": "The refresh intervals offered on a dashboard, in seconds, comma-separated; 0 is off.",
+    "group": "dashboards",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.dashboards.row_height",
+    "kind": "int",
+    "default": 80,
+    "title": "Dashboard row height",
+    "description": "Height of one row of the dashboard grid; panel heights are counted in rows.",
+    "group": "dashboards",
+    "scopes": [
+      "user"
+    ],
+    "min": 40,
+    "max": 200,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.data.classify_debounce",
+    "kind": "duration",
+    "default": 300,
+    "title": "Write check delay",
+    "description": "After you stop typing a query, wait this long before checking whether it reads, writes or is dangerous.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.data.column_max_width",
+    "kind": "int",
+    "default": 320,
+    "title": "Widest automatic column",
+    "description": "Columns size to their content up to this width; drag the edge to widen one further.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "min": 80,
+    "max": 1600,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.data.column_min_width",
+    "kind": "int",
+    "default": 56,
+    "title": "Smallest column width",
+    "description": "Columns can't be dragged narrower than this.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "min": 24,
+    "max": 400,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.data.console_rows",
+    "kind": "int",
+    "default": 5,
+    "title": "Query editor lines",
+    "description": "How many lines tall the query editor is.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "min": 2,
+    "max": 30,
+    "client": true
+  },
+  {
+    "key": "ui.data.extensions_installed_first",
+    "kind": "bool",
+    "default": true,
+    "title": "Installed extensions first",
+    "description": "List installed Postgres extensions above the rest.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.data.history_size",
+    "kind": "int",
+    "default": 100,
+    "title": "Query history length",
+    "description": "How many queries the console remembers per database (in this browser). ↑ in an empty editor recalls them.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 2000,
+    "client": true
+  },
+  {
+    "key": "ui.data.json_open_depth",
+    "kind": "int",
+    "default": 1,
+    "title": "JSON open depth",
+    "description": "How many levels of a document or JSON value start expanded.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 10,
+    "client": true
+  },
+  {
+    "key": "ui.data.key_search_debounce",
+    "kind": "duration",
+    "default": 250,
+    "title": "Key search delay",
+    "description": "After you stop typing a Redis key pattern, wait this long before scanning for matching keys.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.data.null_text",
+    "kind": "string",
+    "default": "NULL",
+    "title": "NULL shown as",
+    "description": "Text shown, dimmed, for a NULL value in results.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.data.objects_width",
+    "kind": "int",
+    "default": 156,
+    "title": "Object list width",
+    "description": "Width of the tables, collections or keys list beside the results.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "min": 120,
+    "max": 480,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.data.page_size",
+    "kind": "int",
+    "default": 200,
+    "title": "Rows per page",
+    "description": "How many rows, documents or keys the explorer asks for at a time; Load more fetches the next page. The server caps it at db.explorer.max_rows.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 10000,
+    "client": true
+  },
+  {
+    "key": "ui.data.result_height",
+    "kind": "int",
+    "default": 260,
+    "title": "Query result height",
+    "description": "Height of the results grid under the query console.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "min": 120,
+    "max": 1200,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.data.row_height",
+    "kind": "int",
+    "default": 26,
+    "title": "Result row height",
+    "description": "Height of one row in the results grid.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "min": 18,
+    "max": 48,
+    "unit": "px",
+    "client": true
   },
   {
     "key": "ui.diff.context",
@@ -2437,6 +3250,94 @@ export const settingDefs: readonly SettingDef[] = [
     "max": 60000,
     "step": 500,
     "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.files.filter_debounce",
+    "kind": "duration",
+    "default": 100,
+    "title": "File filter delay",
+    "description": "How long the file filter waits after you stop typing.",
+    "group": "ui.files",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.files.row_height",
+    "kind": "int",
+    "default": 32,
+    "title": "File row height",
+    "description": "Height of one row in the file browser.",
+    "group": "ui.files",
+    "scopes": [
+      "user"
+    ],
+    "min": 24,
+    "max": 48,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.files.show_hidden",
+    "kind": "bool",
+    "default": false,
+    "title": "Show hidden files",
+    "description": "Show dot files (.env, .git) in the file browser by default.",
+    "group": "ui.files",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.files.typed_delete_threshold",
+    "kind": "int",
+    "default": 20,
+    "title": "Typed confirmation above",
+    "description": "Deleting more items than this at once, or any folder with its contents, asks you to type its name.",
+    "group": "ui.files",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 1000,
+    "client": true
+  },
+  {
+    "key": "ui.files.upload_chunk_bytes",
+    "kind": "int",
+    "default": 8388608,
+    "title": "Upload chunk size",
+    "description": "Uploads go up in chunks of this size; a dropped connection resumes from the last chunk the server confirmed.",
+    "group": "ui.files",
+    "scopes": [
+      "user"
+    ],
+    "min": 262144,
+    "max": 67108864,
+    "unit": "bytes",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.files.upload_concurrency",
+    "kind": "int",
+    "default": 3,
+    "title": "Parallel file uploads",
+    "description": "How many files the file browser uploads at the same time.",
+    "group": "ui.files",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 8,
     "client": true
   },
   {
@@ -2924,6 +3825,30 @@ export const settingDefs: readonly SettingDef[] = [
     "unit": "ms",
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.logs.colorize",
+    "kind": "bool",
+    "default": true,
+    "title": "Color log lines",
+    "description": "Tints level words (INFO, WARN, ERROR), HTTP status codes, build steps, cache hits, durations and hashes, like a terminal does.",
+    "group": "ui.logs",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.logs.fold_progress",
+    "kind": "bool",
+    "default": true,
+    "title": "Fold progress lines",
+    "description": "In build logs, a progress line (a bar, a rate, a percentage) replaces the earlier one of the same shape, the way a terminal redraws it, instead of piling up a copy every few seconds.",
+    "group": "ui.logs",
+    "scopes": [
+      "user"
+    ],
+    "client": true
   },
   {
     "key": "ui.logs.line_numbers",
@@ -3474,6 +4399,50 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.monitors.clock",
+    "kind": "duration",
+    "default": 15000,
+    "title": "Relative time refresh",
+    "description": "How often \"fired 3 min ago\" and similar times on the monitors screen update.",
+    "group": "monitors",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 300000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.monitors.history_page",
+    "kind": "int",
+    "default": 50,
+    "title": "History per page",
+    "description": "How many alert history entries load at a time.",
+    "group": "monitors",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 500,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.monitors.silence_presets",
+    "kind": "string",
+    "default": "1, 4, 24",
+    "title": "Silence choices",
+    "description": "The silence durations offered on an alert, in hours, comma-separated.",
+    "group": "monitors",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.motion.bouncy.bounce",
     "kind": "float",
     "default": 0.3,
@@ -3604,6 +4573,102 @@ export const settingDefs: readonly SettingDef[] = [
     "step": 0.05,
     "unit": "×",
     "client": true
+  },
+  {
+    "key": "ui.notify.bell_size",
+    "kind": "int",
+    "default": 20,
+    "title": "Notifications in the bell",
+    "description": "How many of the latest notifications the top-bar bell lists; View all opens the full inbox.",
+    "group": "ui.notify",
+    "scopes": [
+      "user"
+    ],
+    "min": 5,
+    "max": 100,
+    "client": true
+  },
+  {
+    "key": "ui.notify.mock_interval",
+    "kind": "duration",
+    "default": 45000,
+    "title": "Demo notification interval",
+    "description": "With ?mock=1, a made-up notification arrives this often. 0 turns them off.",
+    "group": "ui.notify",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.notify.page_size",
+    "kind": "int",
+    "default": 50,
+    "title": "Notifications per page",
+    "description": "How many notifications the inbox loads at a time; scrolling to the end loads the next page.",
+    "group": "ui.notify",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 200,
+    "client": true
+  },
+  {
+    "key": "ui.notify.poll_interval",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Unread count refresh while offline",
+    "description": "While the live connection is down, the bell's unread count is re-fetched this often. Live events update it instantly otherwise.",
+    "group": "ui.notify",
+    "scopes": [
+      "user"
+    ],
+    "min": 5000,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.notify.toast",
+    "kind": "enum",
+    "default": "critical",
+    "title": "Toast for new notifications",
+    "description": "Pop a toast when a notification arrives: never, only for critical ones, or for every one. The bell counts them either way.",
+    "group": "ui.notify",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "off",
+      "critical",
+      "all"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.notify.toast_duration",
+    "kind": "duration",
+    "default": 8000,
+    "title": "Notification toast duration",
+    "description": "How long a new-notification toast stays before it fades.",
+    "group": "ui.notify",
+    "scopes": [
+      "user"
+    ],
+    "min": 2000,
+    "max": 60000,
+    "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.palette.recent",
@@ -3905,6 +4970,662 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.snapshots.undo_window",
+    "kind": "duration",
+    "default": 6000,
+    "title": "Snapshot undo window",
+    "description": "How long the toast after Take snapshot offers Undo, which deletes the snapshot again.",
+    "group": "ui.snapshots",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 60000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.sources.avatar_size",
+    "kind": "int",
+    "default": 18,
+    "title": "Owner avatar size",
+    "description": "Size of the account pictures in the repository picker and the installation list.",
+    "group": "sources.github",
+    "scopes": [
+      "user"
+    ],
+    "min": 12,
+    "max": 32,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.sources.highlight_duration",
+    "kind": "duration",
+    "default": 1600,
+    "title": "Deep-link highlight",
+    "description": "How long a Settings section opened from a link (e.g. /settings?section=sources.github) stays highlighted.",
+    "group": "sources.github",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 10000,
+    "step": 100,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.sources.picker_rows",
+    "kind": "int",
+    "default": 5,
+    "title": "Repository picker rows",
+    "description": "How many repositories the picker shows before it scrolls.",
+    "group": "sources.github",
+    "scopes": [
+      "user"
+    ],
+    "min": 3,
+    "max": 15,
+    "client": true
+  },
+  {
+    "key": "ui.sources.refresh_interval",
+    "kind": "duration",
+    "default": 10000,
+    "title": "Repository list refresh",
+    "description": "While the repository picker is open, re-read the repositories this often, so ones granted on GitHub show up without reopening it. 0 turns it off.",
+    "group": "sources.github",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 300000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.sources.virtualize_after",
+    "kind": "int",
+    "default": 60,
+    "title": "Virtualise long repository lists",
+    "description": "Above this many repositories the picker only draws the rows in view, so thousands of repositories stay fast.",
+    "group": "sources.github",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 2000,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.sources.yours_first",
+    "kind": "bool",
+    "default": true,
+    "title": "Your repositories first",
+    "description": "When you've connected your GitHub account, repositories you can push to are listed before the rest.",
+    "group": "sources.github",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.team.invite_presets",
+    "kind": "string",
+    "default": "1d, 3d, 7d, 30d",
+    "title": "Invite expiry presets",
+    "description": "Lifetimes offered when creating an invite, separated by commas (h, d, w). The server caps them at teams.invite.max_ttl.",
+    "group": "ui.team",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.team.list_stagger",
+    "kind": "duration",
+    "default": 30,
+    "title": "Team list reveal",
+    "description": "Delay between rows as member, invite and user lists appear. 0 shows them at once.",
+    "group": "ui.team",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 120,
+    "step": 2,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.team.quota_warn",
+    "kind": "int",
+    "default": 80,
+    "title": "Quota warning",
+    "description": "A quota meter turns to the warning colour at this share of its limit.",
+    "group": "ui.team",
+    "scopes": [
+      "user"
+    ],
+    "min": 50,
+    "max": 100,
+    "unit": "%",
+    "client": true
+  },
+  {
+    "key": "ui.templates.categories",
+    "kind": "string",
+    "default": "database, starter, tool",
+    "title": "Gallery categories",
+    "description": "Category chips of the template gallery, in this order. Categories not listed follow, alphabetically.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.templates.columns",
+    "kind": "int",
+    "default": 2,
+    "title": "Gallery columns",
+    "description": "Template cards per row in the gallery.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 4,
+    "client": true
+  },
+  {
+    "key": "ui.templates.connect_selected",
+    "kind": "bool",
+    "default": true,
+    "title": "Connect to the selected service",
+    "description": "When adding a database with a service selected, fill that service into Connect to.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.templates.env_max_kib",
+    "kind": "int",
+    "default": 1024,
+    "title": "Largest .env file",
+    "description": "Biggest .env or Compose file you can drop or paste for an import.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 1024,
+    "unit": "KiB",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.templates.env_overwrite",
+    "kind": "bool",
+    "default": false,
+    "title": "Overwrite on .env import",
+    "description": "Start the .env import with Overwrite on, replacing variables that already exist.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.templates.list_stale",
+    "kind": "duration",
+    "default": 300000,
+    "title": "Gallery refresh",
+    "description": "How long the gallery is reused before it is fetched again.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.templates.preview_debounce",
+    "kind": "duration",
+    "default": 350,
+    "title": "Template preview delay",
+    "description": "After you stop typing in a template form or a pasted Compose file, wait this long before asking the server for the preview.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3000,
+    "step": 25,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.templates.secret_names",
+    "kind": "string",
+    "default": "PASSWORD, PASSWD, PASS, SECRET, TOKEN, KEY, PRIVATE, CREDENTIAL, AUTH, SALT, DSN, CERT",
+    "title": "Secret-looking names",
+    "description": "Words that mark a variable as secret when importing a .env: those rows start sealed. Comma-separated, matched as parts of the name.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.templates.starters",
+    "kind": "string",
+    "default": "redis, postgres",
+    "title": "Empty canvas starters",
+    "description": "Template ids offered as one-click buttons on an empty canvas, comma-separated.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.terminal.copy_on_select",
+    "kind": "bool",
+    "default": false,
+    "title": "Copy on select",
+    "description": "Selecting text in the terminal copies it at once, like many Linux terminals.",
+    "group": "ui.terminal",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.terminal.cursor_blink",
+    "kind": "bool",
+    "default": true,
+    "title": "Blinking cursor",
+    "description": "The cursor blinks in the web terminal.",
+    "group": "ui.terminal",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.terminal.font_size",
+    "kind": "int",
+    "default": 13,
+    "title": "Terminal font size",
+    "description": "Font size of the web terminal.",
+    "group": "ui.terminal",
+    "scopes": [
+      "user"
+    ],
+    "min": 9,
+    "max": 28,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.terminal.line_height",
+    "kind": "float",
+    "default": 1.3,
+    "title": "Terminal line height",
+    "description": "Line height of the web terminal, as a multiple of the font size.",
+    "group": "ui.terminal",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 2,
+    "step": 0.05,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.terminal.ping_interval",
+    "kind": "duration",
+    "default": 25000,
+    "title": "Terminal keepalive",
+    "description": "How often the open terminal socket is pinged so proxies don't drop it while idle; 0 means never.",
+    "group": "ui.terminal",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 300000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.terminal.reconnect_delays",
+    "kind": "string",
+    "default": "250, 500, 1000, 2000, 4000",
+    "title": "Terminal reconnect delays",
+    "description": "Waits between reconnect attempts after the terminal socket drops (ms, comma-separated; the last repeats). Each gets up to 20% jitter.",
+    "group": "ui.terminal",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.terminal.reconnect_window",
+    "kind": "duration",
+    "default": 110000,
+    "title": "Terminal reconnect window",
+    "description": "How long the terminal keeps reconnecting before it gives up. Keep it under terminal.reconnect_grace, after which the session is gone.",
+    "group": "ui.terminal",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3600000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.terminal.renderer",
+    "kind": "enum",
+    "default": "dom",
+    "title": "Terminal renderer",
+    "description": "dom: native selection, find and screen readers. webgl: faster for heavy output; falls back to dom.",
+    "group": "ui.terminal",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "dom",
+      "webgl"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.terminal.scrollback",
+    "kind": "int",
+    "default": 5000,
+    "title": "Terminal scrollback",
+    "description": "Lines of output the web terminal keeps to scroll back through and search.",
+    "group": "ui.terminal",
+    "scopes": [
+      "user"
+    ],
+    "min": 100,
+    "max": 100000,
+    "client": true
+  },
+  {
+    "key": "ui.terminal.sessions_refresh",
+    "kind": "duration",
+    "default": 15000,
+    "title": "Open shells refresh",
+    "description": "How often the list of your open shell sessions refreshes while it is shown.",
+    "group": "ui.terminal",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 300000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.tokens.ci_install",
+    "kind": "string",
+    "default": "gh release download --repo lu2000luk/kild --pattern 'kild_*_linux_amd64.tar.gz' -O - | sudo tar -xz -C /usr/local/bin kild",
+    "title": "CLI install step in workflows",
+    "description": "The shell command the generated GitHub Actions workflow uses to install the kild CLI (GH_TOKEN is set for it).",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.tokens.copied_ms",
+    "kind": "duration",
+    "default": 1800,
+    "title": "“Copied” confirmation",
+    "description": "How long a new token's Copy button shows the check after copying.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "min": 500,
+    "max": 10000,
+    "step": 100,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.tokens.default_expiry",
+    "kind": "string",
+    "default": "30d",
+    "title": "Default token expiry",
+    "description": "The lifetime picked when the create dialog opens; capped at the type's maximum.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.tokens.expiry_presets",
+    "kind": "string",
+    "default": "7d, 30d, 90d, 1y",
+    "title": "Token expiry presets",
+    "description": "Lifetimes offered when creating a token, separated by commas (m, h, d, w, y). Presets longer than the token type's maximum show disabled.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.tokens.expiry_warn_days",
+    "kind": "int",
+    "default": 7,
+    "title": "Token expiry warning",
+    "description": "Tokens that expire within this many days show their countdown in the warning colour; under a day it turns red.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 90,
+    "unit": "days",
+    "client": true
+  },
+  {
+    "key": "ui.tokens.grace_presets",
+    "kind": "string",
+    "default": "0, 15m, 1h, 24h, 7d",
+    "title": "Rotation grace presets",
+    "description": "How long the old secret may keep working after a rotation, offered as choices (0 revokes it at once). Longer than the server's maximum shows disabled.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.tokens.list_stagger",
+    "kind": "duration",
+    "default": 24,
+    "title": "Token list reveal",
+    "description": "Delay between rows as the token list and trust rules appear. 0 shows them at once.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 120,
+    "step": 2,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.tokens.show_federated",
+    "kind": "bool",
+    "default": false,
+    "title": "Show federated tokens",
+    "description": "List the short-lived tokens CI got through trust rules with your other tokens. They always show under the Federated filter.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.tokens.tick",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Countdown refresh",
+    "description": "How often expiry countdowns and “last used” times refresh.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 300000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.tokens.ttl_presets",
+    "kind": "string",
+    "default": "5m, 15m, 30m, 1h",
+    "title": "Federated token lifetimes",
+    "description": "Lifetimes offered for tokens a trust rule issues to CI. The server's default is always offered too.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.traces.default_range",
+    "kind": "enum",
+    "default": "1h",
+    "title": "Default trace range",
+    "description": "How far back the trace search looks when you open it.",
+    "group": "traces",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "5m",
+      "15m",
+      "1h",
+      "6h",
+      "24h",
+      "7d"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.traces.logs_height",
+    "kind": "int",
+    "default": 220,
+    "title": "Trace logs pane",
+    "description": "Height of the pane with a trace's log lines under the waterfall.",
+    "group": "traces",
+    "scopes": [
+      "user"
+    ],
+    "min": 80,
+    "max": 800,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.traces.logs_limit",
+    "kind": "int",
+    "default": 200,
+    "title": "Log lines with a trace",
+    "description": "Most log lines loaded with a trace.",
+    "group": "traces",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 1000,
+    "client": true
+  },
+  {
+    "key": "ui.traces.name_width",
+    "kind": "int",
+    "default": 320,
+    "title": "Span name column",
+    "description": "Width of the span name column in the trace waterfall.",
+    "group": "traces",
+    "scopes": [
+      "user"
+    ],
+    "min": 160,
+    "max": 800,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.traces.page_size",
+    "kind": "int",
+    "default": 50,
+    "title": "Traces per page",
+    "description": "How many traces the search loads at a time (the server caps it at traces.search.max).",
+    "group": "traces",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 500,
+    "client": true
+  },
+  {
+    "key": "ui.traces.row_height",
+    "kind": "int",
+    "default": 26,
+    "title": "Waterfall row height",
+    "description": "Height of one span row in the trace waterfall.",
+    "group": "traces",
+    "scopes": [
+      "user"
+    ],
+    "min": 18,
+    "max": 48,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.undo.depth",
     "kind": "int",
     "default": 50,
@@ -3932,6 +5653,80 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 500,
     "max": 10000,
     "step": 100,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.update.history",
+    "kind": "int",
+    "default": 8,
+    "title": "Past updates shown",
+    "description": "How many past updates and rollbacks the Updates card lists.",
+    "group": "ui.update",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 30,
+    "client": true
+  },
+  {
+    "key": "ui.update.idle_poll_interval",
+    "kind": "duration",
+    "default": 300000,
+    "title": "Update status refresh",
+    "description": "How often the dashboard re-reads the update status when nothing runs, to notice a release the server found.",
+    "group": "ui.update",
+    "scopes": [
+      "user"
+    ],
+    "min": 10000,
+    "max": 3600000,
+    "step": 10000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.update.notes_lines",
+    "kind": "int",
+    "default": 8,
+    "title": "Release notes preview",
+    "description": "Lines of release notes shown before Show all.",
+    "group": "ui.update",
+    "scopes": [
+      "user"
+    ],
+    "min": 2,
+    "max": 100,
+    "client": true
+  },
+  {
+    "key": "ui.update.notify",
+    "kind": "bool",
+    "default": true,
+    "title": "Tell me about new releases",
+    "description": "Show a notice when a newer Kild release is available (admins only). Each version is announced once.",
+    "group": "ui.update",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.update.poll_interval",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Update progress refresh",
+    "description": "While an update runs, its progress is re-read this often. The server restarts during an update, so a few refreshes fail; the screen shows Reconnecting meanwhile.",
+    "group": "ui.update",
+    "scopes": [
+      "user"
+    ],
+    "min": 250,
+    "max": 30000,
+    "step": 250,
     "unit": "ms",
     "client": true,
     "advanced": true
@@ -4098,6 +5893,64 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 220,
     "max": 600,
     "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.webhooks.health_dots",
+    "kind": "int",
+    "default": 20,
+    "title": "Health dots per webhook",
+    "description": "How many of a webhook's latest deliveries the list draws as dots; the server keeps a fixed number, so fewer may show.",
+    "group": "ui.webhooks",
+    "scopes": [
+      "user"
+    ],
+    "min": 5,
+    "max": 50,
+    "client": true
+  },
+  {
+    "key": "ui.webhooks.mock_interval",
+    "kind": "duration",
+    "default": 20000,
+    "title": "Demo delivery interval",
+    "description": "With ?mock=1, a made-up delivery goes out to every active webhook this often. 0 turns them off.",
+    "group": "ui.webhooks",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.webhooks.page_size",
+    "kind": "int",
+    "default": 50,
+    "title": "Deliveries per page",
+    "description": "How many deliveries the delivery log asks for at a time; scrolling to the end loads the next page.",
+    "group": "ui.webhooks",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 200,
+    "client": true
+  },
+  {
+    "key": "ui.webhooks.resend_presets",
+    "kind": "string",
+    "default": "1h, 6h, 24h, 72h, 168h",
+    "title": "Resend failed: time presets",
+    "description": "The choices under Resend failed since…, as Go durations separated by commas (1h, 24h, 168h).",
+    "group": "ui.webhooks",
+    "scopes": [
+      "user"
+    ],
     "client": true,
     "advanced": true
   }

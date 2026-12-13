@@ -1,0 +1,46 @@
+# MariaDB. Format: docs/templates.md. Same variables as the MySQL template, so apps switch freely.
+services:
+  mariadb:
+    image: mariadb:${VERSION}
+    environment:
+      MARIADB_ROOT_PASSWORD: ${{ secret(32) }}
+      MARIADB_DATABASE: app
+    volumes:
+      - data:/var/lib/mysql
+    x-kild:
+      name: MariaDB
+      kind: database
+      icon: { kind: svgl, value: mariadb }
+      engine: mysql
+      port: 3306
+      connect: [DATABASE_URL]
+      exports:
+        MYSQLHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        MYSQLPORT: "3306"
+        MYSQLUSER: root
+        MYSQLPASSWORD: ${{ MARIADB_ROOT_PASSWORD }}
+        MYSQLDATABASE: ${{ MARIADB_DATABASE }}
+        MYSQL_URL: mysql://root:${{ MARIADB_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:3306/${{ MARIADB_DATABASE }}
+        DATABASE_URL: mysql://root:${{ MARIADB_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:3306/${{ MARIADB_DATABASE }}
+      backup:
+        dump: [sh, -c, 'mariadb-dump --single-transaction --routines --triggers -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"']
+        restore: [sh, -c, 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"']
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: mariadb
+  title: MariaDB
+  description: The community-developed fork of MySQL.
+  category: database
+  tags: [sql, relational, mysql, mariadb]
+  icon: { kind: svgl, value: mariadb }
+  docs: https://mariadb.com/kb/en/documentation/
+  quickAdd: true
+  order: 4
+  inputs:
+    - name: VERSION
+      title: Version
+      setting: ui.add.versions.mariadb
+      default: "11.8"

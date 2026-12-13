@@ -1,0 +1,398 @@
+package deploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"strconv"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/activator"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+)
+
+// Serverless (sleepWhenIdle, docs/06 "Wake on request"): a service with no
+// traffic for sleepAfter (or deploy.sleep.idle_timeout) goes Active →
+// Sleeping: its routes move to the activator first, then its replicas stop;
+// volumes, variables and the deployment itself stay. The next request or
+// TCP connection wakes it: the activator holds it, the engine starts the
+// replicas from the same snapshot, waits for health, goes Sleeping → Active,
+// moves the routes back and the held traffic is replayed.
+//
+// Idle detection is Railway's App Sleeping rule (no packets for the window,
+// docs.railway.com/reference/app-sleeping) measured with net/*'s per-workload
+// byte counters (Attachment.rx_bytes/tx_bytes: requests from the router,
+// private traffic, egress), plus every request the activator takes. Traffic
+// below deploy.sleep.idle_bytes per check is background noise (DNS, health
+// probes) and does not keep a service awake. UDP has no activator: a
+// sleeping service's UDP ports drop datagrams until something else wakes it.
+
+var (
+	setSleepIdle = config.NewDuration("deploy.sleep.idle_timeout", 10*time.Minute,
+		config.Desc("Sleep after", "A service with Sleep when idle on stops after this long without traffic, unless it sets its own sleepAfter."),
+		config.UnitOf("ms"), config.Range(10_000, 7*24*3_600_000), scoped)
+	setSleepCheck = config.NewDuration("deploy.sleep.check_interval", 15*time.Second,
+		config.Desc("Idle check interval", "How often traffic counters are read to find idle services."), config.UnitOf("ms"), config.Range(1000, 3_600_000), config.IsAdvanced())
+	setSleepNoise = config.NewInt("deploy.sleep.idle_bytes", 4096,
+		config.Desc("Idle traffic threshold", "Bytes in and out per idle check that still count as idle (DNS lookups, probes)."), config.UnitOf("bytes"), config.Range(0, 1<<30), scoped, config.IsAdvanced())
+	setWakeTimeout = config.NewDuration("deploy.sleep.wake_timeout", time.Minute,
+		config.Desc("Wake wait", "How long a request is held while its sleeping service starts. Past it the client gets 503 with Retry-After."),
+		config.UnitOf("ms"), config.Range(1000, 3_600_000), scoped)
+	setMaxHeld = config.NewInt("deploy.sleep.max_held", 1000,
+		config.Desc("Requests held while waking", "Per port of a sleeping service; more get 503 at once."), config.Range(1, 1_000_000), config.IsAdvanced())
+	setActivatorBind = config.NewString("deploy.sleep.activator_bind", "127.0.0.1",
+		config.Desc("Activator address", "Where the activator listens for traffic to sleeping services. It must be reachable from every router; the embedded router runs on this host."),
+		config.IsAdvanced())
+)
+
+type sleepState struct {
+	act    *activator.Activator
+	mu     sync.Mutex
+	seen   map[string]*idleSeen // deployment → counters
+	locks  map[string]*sync.Mutex
+	waking map[string]*wakeCall
+	rr     atomic.Uint64
+}
+
+type idleSeen struct {
+	bytes  uint64
+	active time.Time
+}
+
+type wakeCall struct {
+	done chan struct{}
+	err  error
+}
+
+func (s *sleepState) lock(depID string) *sync.Mutex {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.locks == nil {
+		s.locks = map[string]*sync.Mutex{}
+	}
+	m := s.locks[depID]
+	if m == nil {
+		m = &sync.Mutex{}
+		s.locks[depID] = m
+	}
+	return m
+}
+
+func (s *sleepState) touch(depID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seen == nil {
+		s.seen = map[string]*idleSeen{}
+	}
+	if x := s.seen[depID]; x != nil {
+		x.active = time.Now()
+	} else {
+		s.seen[depID] = &idleSeen{active: time.Now()}
+	}
+}
+
+// startActivator builds the activator (Start).
+func (e *Engine) startActivator() {
+	e.sleep.act = activator.New(e.wakeTarget, activator.Options{
+		Bind:    func() string { return setActivatorBind.Get(e.cfg, config.Instance) },
+		MaxWait: func() time.Duration { return setWakeTimeout.Get(e.cfg, config.Instance) },
+		MaxHeld: func() int { return setMaxHeld.Get(e.cfg, config.Instance) },
+		Label:   e.targetName,
+		Log:     e.log.With("area", "activator"),
+		Traffic: func(k activator.Key) { e.sleep.touch(k.Deployment) },
+	})
+}
+
+func (e *Engine) targetName(k activator.Key) string {
+	d, err := e.st.GetDeployment(context.Background(), k.Deployment)
+	if err != nil {
+		return "the service"
+	}
+	snap := ReadSnapshot(d)
+	return resName(&snap)
+}
+
+func (e *Engine) idleLoop(ctx context.Context) {
+	for sleep(ctx, setSleepCheck.Get(e.cfg, config.Instance)) {
+		if err := e.CheckIdle(ctx); err != nil && ctx.Err() == nil {
+			e.log.Warn("idle check", "err", err)
+		}
+	}
+}
+
+func sleeps(snap *Snapshot) bool {
+	cfg := specOf(snap.Resource).Config
+	return cfg.SleepWhenIdle && cfg.CronSchedule == "" && snap.Resource != nil && snap.Resource.Kind == domain.KindService
+}
+
+// CheckIdle runs one idle pass: reads traffic counters and puts services
+// that were idle long enough to sleep (exported for tests).
+func (e *Engine) CheckIdle(ctx context.Context) error {
+	ctx = store.WithActor(ctx, "system")
+	var cands []*domain.Deployment
+	for page := (store.Page{Limit: 500}); ; {
+		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployActive}}, page)
+		if err != nil {
+			return err
+		}
+		for _, d := range list.Items {
+			if snap := ReadSnapshot(d); sleeps(&snap) {
+				cands = append(cands, d)
+			}
+		}
+		if list.Next == "" {
+			break
+		}
+		page.After = list.Next
+	}
+	counters := map[string]map[string]uint64{} // network instance → workload → rx+tx
+	now := time.Now()
+	for _, d := range cands {
+		snap := ReadSnapshot(d)
+		nid := snap.Bindings[KindNetwork]
+		if _, ok := counters[nid]; !ok && nid != "" {
+			counters[nid] = e.trafficOf(ctx, nid)
+		}
+		var total uint64
+		for i := range specOf(snap.Resource).Config.replicas() {
+			total += counters[nid][workloadID(d.ID, i)]
+		}
+		chain := e.chain(snap.ProjectID, d.EnvironmentID)
+		e.sleep.mu.Lock()
+		if e.sleep.seen == nil {
+			e.sleep.seen = map[string]*idleSeen{}
+		}
+		x := e.sleep.seen[d.ID]
+		switch {
+		case x == nil:
+			x = &idleSeen{bytes: total, active: now}
+			e.sleep.seen[d.ID] = x
+		case total < x.bytes || total-x.bytes > uint64(setSleepNoise.Get(e.cfg, chain)):
+			x.active = now
+		}
+		x.bytes = total
+		idleFor := now.Sub(x.active)
+		e.sleep.mu.Unlock()
+		after := setSleepIdle.Get(e.cfg, chain)
+		if t := specOf(snap.Resource).Config.SleepAfter; t > 0 {
+			after = seconds(t)
+		}
+		e.mu.Lock()
+		_, stepping := e.running[d.ID]
+		e.mu.Unlock()
+		if idleFor < after || stepping || e.Restarting(d.ResourceID) || (e.sleep.act != nil && e.sleep.act.Held(d.ID) > 0) {
+			continue
+		}
+		if err := e.Sleep(ctx, d, fmt.Sprintf("Sleeping: no traffic for %s. The next request wakes it", idleFor.Round(time.Second))); err != nil {
+			e.log.Warn("put to sleep", "deployment", d.ID, "err", err)
+		}
+	}
+	return nil
+}
+
+// trafficOf reads a network's per-workload byte totals (best effort).
+func (e *Engine) trafficOf(ctx context.Context, nid string) map[string]uint64 {
+	out := map[string]uint64{}
+	n, err := e.comps.Network(nid)
+	if err != nil {
+		return out
+	}
+	res, err := n.ListAttachments(ctx, connect.NewRequest(&networkv1.ListAttachmentsRequest{}))
+	if err != nil {
+		return out
+	}
+	for _, a := range res.Msg.Attachments {
+		out[a.WorkloadId] = a.RxBytes + a.TxBytes
+	}
+	return out
+}
+
+// Sleep puts a running deployment to sleep: routes to the activator first,
+// then its replicas stop.
+func (e *Engine) Sleep(ctx context.Context, d *domain.Deployment, msg string) error {
+	l := e.sleep.lock(d.ID)
+	l.Lock()
+	defer l.Unlock()
+	d, err := e.st.GetDeployment(ctx, d.ID)
+	if err != nil {
+		return err
+	}
+	if d.State != domain.DeployActive {
+		return nil
+	}
+	snap := ReadSnapshot(d)
+	if d, err = e.transition(ctx, d, domain.DeploySleeping, "", msg); err != nil {
+		return err
+	}
+	e.logs(d.ResourceID, d.ID, "system", msg)
+	if err := e.syncRoutes(ctx, firstOf(snap.Bindings[KindIngress], "-")); err != nil {
+		e.log.Warn("routes before sleeping (the route loop retries)", "deployment", d.ID, "err", err)
+	}
+	if !sleep(ctx, setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))) {
+		return ctx.Err()
+	}
+	return e.stopWorkloads(ctx, d, &snap, nil)
+}
+
+// SleepResource puts a resource's running deployment to sleep now (Sleep now).
+func (e *Engine) SleepResource(ctx context.Context, envID, resID string) (*domain.Deployment, error) {
+	d, err := e.serving(ctx, envID, resID, domain.DeployActive)
+	if err != nil {
+		return nil, err
+	}
+	if snap := ReadSnapshot(d); specOf(snap.Resource).Config.CronSchedule != "" {
+		return nil, fmt.Errorf("%w: a cron service has no process to put to sleep; it runs only on its schedule", store.ErrInvalid)
+	}
+	if err := e.Sleep(ctx, d, "Sleeping (put to sleep by hand). The next request wakes it"); err != nil {
+		return nil, err
+	}
+	return e.st.GetDeployment(ctx, d.ID)
+}
+
+// WakeResource wakes a resource's sleeping deployment and waits until it serves.
+func (e *Engine) WakeResource(ctx context.Context, envID, resID string) (*domain.Deployment, error) {
+	d, err := e.serving(ctx, envID, resID, domain.DeploySleeping)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.wakeOnce(ctx, d.ID); err != nil {
+		return nil, err
+	}
+	return e.st.GetDeployment(ctx, d.ID)
+}
+
+func (e *Engine) serving(ctx context.Context, envID, resID string, state domain.DeploymentState) (*domain.Deployment, error) {
+	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, ResourceID: resID, States: []domain.DeploymentState{state}}, store.Page{Limit: 1})
+	if err != nil {
+		return nil, err
+	}
+	if len(list.Items) == 0 {
+		return nil, fmt.Errorf("%w: the service has no %s deployment", store.ErrConflict, state)
+	}
+	return list.Items[0], nil
+}
+
+// wakeTarget is the activator's WakeFunc: wake once, then pick a ready replica.
+func (e *Engine) wakeTarget(ctx context.Context, k activator.Key) (string, error) {
+	if err := e.wakeOnce(ctx, k.Deployment); err != nil {
+		return "", err
+	}
+	d, err := e.st.GetDeployment(ctx, k.Deployment)
+	if err != nil {
+		return "", err
+	}
+	snap := ReadSnapshot(d)
+	nid := snap.Bindings[KindNetwork]
+	if nid == "" {
+		return "", errors.New("the service has no private network address to forward to (no network component bound)")
+	}
+	addrs, err := e.attachments(ctx, nid)
+	if err != nil {
+		return "", err
+	}
+	idx := e.inRotation(d.ID, specOf(snap.Resource).Config.replicas())
+	for range idx {
+		i := idx[int(e.sleep.rr.Add(1)%uint64(len(idx)))]
+		if ip := addrs[workloadID(d.ID, i)]; ip != "" {
+			return net.JoinHostPort(ip, strconv.Itoa(k.Port)), nil
+		}
+	}
+	return "", errors.New("the service woke but none of its replicas has an address yet")
+}
+
+// wakeOnce wakes a deployment, one wake for all callers; each caller waits
+// up to its own deadline, the wake itself up to the health check timeout.
+func (e *Engine) wakeOnce(ctx context.Context, depID string) error {
+	e.sleep.mu.Lock()
+	if e.sleep.waking == nil {
+		e.sleep.waking = map[string]*wakeCall{}
+	}
+	call := e.sleep.waking[depID]
+	if call == nil {
+		call = &wakeCall{done: make(chan struct{})}
+		e.sleep.waking[depID] = call
+		go func() {
+			call.err = e.wake(store.WithActor(context.Background(), "system"), depID)
+			e.sleep.mu.Lock()
+			delete(e.sleep.waking, depID)
+			e.sleep.mu.Unlock()
+			close(call.done)
+		}()
+	}
+	e.sleep.mu.Unlock()
+	select {
+	case <-call.done:
+		return call.err
+	case <-ctx.Done():
+		return fmt.Errorf("still starting after %s", setWakeTimeout.Get(e.cfg, config.Instance))
+	}
+}
+
+// wake starts a sleeping deployment's replicas from its snapshot and moves it back to Active.
+func (e *Engine) wake(ctx context.Context, depID string) error {
+	l := e.sleep.lock(depID)
+	l.Lock()
+	defer l.Unlock()
+	d, err := e.st.GetDeployment(ctx, depID)
+	if err != nil {
+		return err
+	}
+	switch d.State {
+	case domain.DeployActive:
+		return nil
+	case domain.DeploySleeping:
+	default:
+		return fmt.Errorf("its deployment is %s now (replaced or removed); retry to reach the current one", d.State)
+	}
+	snap := ReadSnapshot(d)
+	ctx, cancel := context.WithTimeout(ctx, e.healthTimeout(&snap)+time.Minute)
+	defer cancel()
+	start := time.Now()
+	e.sleep.touch(d.ID)
+	cur := *d
+	cur.Message = "Waking up: a request is waiting"
+	if err := e.st.UpdateDeploymentProgress(ctx, &cur); err == nil {
+		d = &cur
+		e.publish(ctx, d)
+	}
+	e.logs(d.ResourceID, d.ID, "system", "Waking up: traffic arrived while it slept")
+	c, err := e.comps.Container(snap.Bindings[KindContainer])
+	if err != nil {
+		return err
+	}
+	n := specOf(snap.Resource).Config.replicas()
+	if msg, err := e.startReplicas(ctx, c, d, &snap, n); err != nil || msg != "" {
+		if msg != "" {
+			_, _ = e.fail(ctx, d, domain.DeployCrashed, "Could not wake up: "+msg)
+			return errors.New(msg)
+		}
+		return err
+	}
+	to, msg, err := e.waitReady(ctx, c, d, &snap, n)
+	if err != nil {
+		return err
+	}
+	if to != domain.DeployActive {
+		e.cleanup(context.WithoutCancel(ctx), d, &snap)
+		_, _ = e.fail(ctx, d, domain.DeployCrashed, "Could not wake up: "+msg)
+		return errors.New(msg)
+	}
+	took := time.Since(start).Round(100 * time.Millisecond)
+	if _, err := e.transition(ctx, d, domain.DeployActive, "", fmt.Sprintf("Running (woke up in %s)", took)); err != nil {
+		return err
+	}
+	e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Awake in %s: serving the requests that waited", took))
+	e.sleep.touch(d.ID)
+	if err := e.syncRoutes(ctx, ""); err != nil {
+		e.log.Warn("routes after waking (the route loop retries)", "deployment", d.ID, "err", err)
+	}
+	return nil
+}

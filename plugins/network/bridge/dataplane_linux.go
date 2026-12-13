@@ -231,6 +231,11 @@ func (l *linux) ensureWorkload(ctx context.Context, w workloadSpec) (string, err
 			return "", err
 		}
 	}
+	if w.UnprivPortStart >= 0 { // the workload's user namespace has no capabilities over this host-owned netns
+		if _, err := l.run(ctx, "", "ip", "netns", "exec", w.NS, "sysctl", "-qw", fmt.Sprintf("net.ipv4.ip_unprivileged_port_start=%d", w.UnprivPortStart)); err != nil {
+			return "", fmt.Errorf("let workloads listen on low ports (unprivilegedPortStart): %w. Install procps (apt-get install procps) or set unprivilegedPortStart to -1 in the net/bridge settings", err)
+		}
+	}
 	// `ip netns exec` and runtimes that honour /etc/netns mount this over /etc/resolv.conf.
 	var rc strings.Builder
 	for _, gw := range []netip.Addr{w.GW4, w.GW6} {

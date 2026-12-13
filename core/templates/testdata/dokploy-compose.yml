@@ -1,0 +1,22 @@
+services:
+  web:
+    image: ghcr.io/example/web:2.1
+    environment:
+      DATABASE_URL: postgresql://app:${DB_PASSWORD}@db:5432/app
+      APP_SECRET: ${APP_SECRET}
+      BASE_URL: https://${MAIN_DOMAIN}
+      ANON_KEY: ${ANON_KEY}
+    volumes:
+      - ../files/web/config.json:/app/config.json:ro
+    depends_on:
+      - db
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: app
+    volumes:
+      - db-data:/var/lib/postgresql/data
+volumes:
+  db-data: {}

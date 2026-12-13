@@ -122,6 +122,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 			byID[w.WorkloadId] = w
 		}
 	}
+	e.trackReady(ctx, d, &snap, byID)
 	healthy := 0
 	for i := range cfg.replicas() {
 		wid := workloadID(d.ID, i)
@@ -253,6 +254,9 @@ func (e *Engine) applyReplica(ctx context.Context, c containerv1connect.Containe
 		return err
 	}
 	spec := e.workloadSpec(d, snap, firstOf(d.ImageDigest, snap.Image), env, i, net)
+	if spec.Files, err = e.specFiles(ctx, d, snap); err != nil {
+		return err
+	}
 	if err := e.leaseMounts(ctx, d, snap, spec); err != nil {
 		return err
 	}

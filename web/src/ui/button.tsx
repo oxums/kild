@@ -11,9 +11,9 @@ import { SpinnerFill } from "./spinners";
 import { Tip } from "./tooltip";
 
 export const buttonVariants = cva(
-  "relative inline-flex shrink-0 cursor-default select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium outline-none " +
+  "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-1.5 whitespace-nowrap font-medium outline-none " +
     "transition-[background-color,color,box-shadow,scale,opacity] duration-[calc(160ms*var(--k-dur,1))] ease-out " +
-    "active:not-disabled:not-aria-busy:scale-[0.97] disabled:opacity-45 aria-busy:cursor-progress " +
+    "active:not-disabled:not-aria-busy:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 aria-busy:cursor-progress " +
     "k-ring",
   {
     variants: {

@@ -97,6 +97,19 @@ describe("LiveClient", () => {
     );
   });
 
+  it("never resumes a log topic from a log line's seq (the server would answer ahead)", () => {
+    client.subscribe("resource.r.logs");
+    client.start();
+    last().open();
+    last().serve({
+      msg: { case: "batch", value: { events: [{ seq: 0n, topic: "resource.r.logs", kind: "logs", id: "r", payload: { case: "logs", value: { resourceId: "r", lines: [{ seq: 1_797_000_000_000_000n, text: "x" }] } } }] } },
+    });
+    last().drop();
+    vi.advanceTimersByTime(500);
+    last().open();
+    expect(last().subs()).toEqual([expect.objectContaining({ topics: ["resource.r.logs"], fromSeq: 0n })]);
+  });
+
   it("backs off exponentially up to the cap and resets on Hello", async () => {
     client.start();
     const delays: number[] = [];

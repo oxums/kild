@@ -1,0 +1,17 @@
+# Kild updater: applies an update or rollback the dashboard asked for, as root
+# (it replaces /usr/local/bin/kild and restarts kild and kild-agent). Started by kild-update.path.
+# Written by scripts/install.sh; the copy for default paths is deploy/systemd/kild-update.service.
+[Unit]
+Description=Kild updater (dashboard update requests)
+Documentation=https://github.com/lu2000luk/kild
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/kild update apply --request --name kild
+# systemd gives a oneshot no HOME; the CLI then looks for ./kild/cli.json and fails.
+Environment=HOME=/root
+# A run that dies before taking the request must not re-fire kild-update.path until systemd gives up.
+ExecStopPost=-/bin/rm -f /var/lib/kild/update/request.json
+TimeoutStartSec=1h

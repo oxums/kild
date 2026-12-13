@@ -11,6 +11,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
@@ -20,7 +21,11 @@ import (
 // keys, for the offline secrets commands. It never generates a master key.
 func openKeyStore(ctx context.Context, dataDir string) (*sqlite.Store, *secrets.Keyring, error) {
 	dbPath := filepath.Join(dataDir, "kild.db")
-	if _, err := os.Stat(dbPath); errors.Is(err, fs.ErrNotExist) {
+	boot, err := bootConfig(dataDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, err := os.Stat(dbPath); errors.Is(err, fs.ErrNotExist) && sqlite.SetEngine.Get(boot, config.Instance) == "sqlite" {
 		return nil, nil, fmt.Errorf("no Kild database at %s: pass --data (or KILD_DATA_DIR) pointing at the server's data directory", dbPath)
 	}
 	if os.Getenv(secrets.EnvMasterKey) == "" && os.Getenv("CREDENTIALS_DIRECTORY") == "" {
@@ -40,7 +45,7 @@ func openKeyStore(ctx context.Context, dataDir string) (*sqlite.Store, *secrets.
 	if err != nil {
 		return nil, nil, err
 	}
-	st, err := sqlite.Open(ctx, sqlite.Options{Path: dbPath, Secrets: keys})
+	st, err := openConfiguredStore(ctx, dataDir, boot, keys)
 	if err != nil {
 		return nil, nil, fmt.Errorf("open database: %w", err)
 	}

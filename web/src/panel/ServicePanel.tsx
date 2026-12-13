@@ -2,9 +2,9 @@
 // icon and name (click either to edit), icon tabs on the right, and the tab
 // content crossfading in place. The lead's CanvasPage animates the panel in and
 // out and sets its width (ui.layout.panel_width).
-import { Asterisk, ChartSpline, GalleryVerticalEnd, Settings, SquareTerminal, X } from "lucide-react";
+import { Asterisk, CalendarClock, ChartSpline, GalleryVerticalEnd, Settings, SquareTerminal, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { actionItem } from "@/actions/registry";
 import { api } from "@/api/api";
 import { useQuery } from "@tanstack/react-query";
@@ -20,6 +20,10 @@ import { Skeleton } from "@/ui/skeleton";
 import { IconTabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
 import { panelTabShortcut } from "./actions";
+import { DataIcon, DataTab } from "@/data/DataTab";
+import { CronTab } from "./cron/CronTab";
+import { isCron } from "./runtime/logic";
+import { SleepBanner } from "./runtime/SleepBanner";
 import { DeploymentSheet } from "./DeploymentSheet";
 import { DeploymentsTab } from "./DeploymentsTab";
 import { IconPicker } from "./IconPicker";
@@ -29,18 +33,34 @@ import { clearIconRequest, iconRequested, setPanel, useOnSignal } from "./panel-
 import { ResourceIcon } from "./ResourceIcon";
 import { SettingsTab } from "./SettingsTab";
 import { VariablesTab } from "./VariablesTab";
+import { FilesTab } from "./files/FilesTab";
+// The Shell tab (wterm + its WASM core) loads on first open.
+const ShellTab = lazy(() => import("@/shell-tab/ShellTab").then((m) => ({ default: m.ShellTab })));
+import { FolderOpen } from "lucide-react";
 
-type Tab = "deployments" | "variables" | "metrics" | "shell" | "settings";
+type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "metrics" | "shell" | "settings";
 
 const tabs = [
   { value: "deployments" as const, label: "Deployments", icon: GalleryVerticalEnd },
+  // Only for databases; disabled until deployed (tabsOf).
+  { value: "data" as const, label: "Data", icon: DataIcon },
+  // Only for services with a cron schedule (tabsOf).
+  { value: "cron" as const, label: "Cron runs", icon: CalendarClock },
   { value: "variables" as const, label: "Variables", icon: Asterisk },
+  // The service's storage in one place (D24, D46): attached volumes, then mounted files (own and shared), and Browse (live).
+  { value: "files" as const, label: "Files", icon: FolderOpen },
   { value: "metrics" as const, label: "Metrics", icon: ChartSpline },
-  { value: "shell" as const, label: "Shell", icon: SquareTerminal, disabled: "Arrives in P2" },
+  { value: "shell" as const, label: "Shell", icon: SquareTerminal },
   { value: "settings" as const, label: "Settings", icon: Settings },
 ];
 
 const loaded = () => true;
+
+/** The tabs this resource shows: Cron runs only for a scheduled service. */
+const tabsOf = (r: Resource | undefined) => tabs.filter((t) => t.value !== "cron" || isCron(r)).flatMap(dataTab(r));
+/** Data: databases only, disabled with the reason until the first deploy. */
+const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
+  t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
 
 /** Starts the tab queries before the tab is shown, so switching is instant. */
 function prefetch(resourceId: string, t: Tab) {
@@ -63,7 +83,7 @@ export function ServicePanel({
 }) {
   const r = useResource(envId, resourceId);
   const isPending = useQuery({ ...envQuery(envId), select: loaded }).isPending;
-  const current: Tab = tabs.some((t) => t.value === tab && !t.disabled) ? (tab as Tab) : "deployments";
+  const current: Tab = tabsOf(r).some((t) => t.value === tab && !t.disabled) ? (tab as Tab) : "deployments";
   const reduce = useReduce();
   const fade = useSpring("snappy");
 
@@ -119,6 +139,7 @@ export function ServicePanel({
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
     <section aria-label={`${r.name} panel`} className="flex h-full flex-col gap-4 pt-4" onKeyDown={onKeyDown}>
       <Header envId={envId} r={r} tab={current} onTabChange={onTabChange} />
+      <SleepBanner envId={envId} resource={r} />
       <div className="relative min-h-0 flex-1">
         <AnimatePresence initial={false}>
           <motion.div
@@ -128,11 +149,19 @@ export function ServicePanel({
             exit={{ opacity: 0, filter: "blur(2px)", transition: { duration: 0.1 } }}
             transition={fade}
             // 4px breathing room, offset back out, so focus rings (3px, drawn outside fields) are never clipped by the scroller.
-            className="absolute -inset-x-1 -top-1 bottom-0 overflow-x-hidden overflow-y-auto px-1 pt-1 pb-6 [scrollbar-width:thin]"
+            className="absolute -inset-x-1 -top-1 bottom-0 overflow-x-hidden overflow-y-auto px-1 pt-1 pb-6"
             style={{ scrollbarGutter: "stable" }}
           >
             {current === "deployments" && <DeploymentsTab envId={envId} resource={r} />}
+            {current === "data" && <DataTab envId={envId} resource={r} />}
+            {current === "cron" && <CronTab envId={envId} resource={r} />}
             {current === "variables" && <VariablesTab envId={envId} resource={r} />}
+            {current === "files" && <FilesTab envId={envId} resource={r} />}
+            {current === "shell" && (
+              <Suspense fallback={null}>
+                <ShellTab envId={envId} resource={r} />
+              </Suspense>
+            )}
             {current === "metrics" && <MetricsTab resourceId={r.id} />}
             {current === "settings" && <SettingsTab envId={envId} resource={r} />}
           </motion.div>
@@ -168,6 +197,9 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
     actionItem("panel.copy_url"),
     actionItem("panel.open_url"),
     { kind: "separator" },
+    ...(isCron(r) ? [actionItem("service.runCron", { targets: [r.id] }, "Run now")] : []),
+    r.status?.state === "sleeping" ? actionItem("service.wake", { targets: [r.id] }, "Wake now") : actionItem("service.sleep", { targets: [r.id] }, "Sleep now"),
+    { kind: "separator" },
     actionItem("panel.close"),
   ]);
 
@@ -197,7 +229,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
           aria-label="Service sections"
           value={tab}
           onChange={(t) => onTabChange(t)}
-          items={tabs.map((t) => ({ ...t, shortcut: panelTabShortcut(t.value) }))}
+          items={tabsOf(r).map((t) => ({ ...t, shortcut: panelTabShortcut(t.value) }))}
         />
       </div>
     </header>

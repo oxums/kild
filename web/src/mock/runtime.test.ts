@@ -1,0 +1,91 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseJsonBytes } from "@/live/frames";
+import type { CronRun } from "@/panel/runtime/api";
+import { loadResolved } from "@/settings/store";
+import { mockServer, startMock, stopMock } from "./index";
+import { createMockRuntime } from "./runtime";
+
+const set = (key: string, value: unknown) => ({ key, value, source: "override" as const, ref: { scope: "user" as const } });
+
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.useFakeTimers();
+  loadResolved([set("ui.mock.latency_min", 0), set("ui.mock.latency_max", 0), set("ui.mock.deploy_failure_rate", 0), set("ui.mock.component_crash_every", 0)]);
+});
+
+afterEach(() => {
+  stopMock();
+  vi.useRealTimers();
+});
+
+function setup() {
+  startMock();
+  const server = mockServer()!;
+  const events: CronRun[] = [];
+  const publish = server.publish.bind(server);
+  vi.spyOn(server, "publish").mockImplementation((topic, kind, id, payload, logged) => {
+    if (kind === "cron.run" && payload?.case === "json") events.push(parseJsonBytes<CronRun>(payload.value as Uint8Array));
+    return publish(topic, kind, id, payload, logged);
+  });
+  return { server, rt: createMockRuntime(server), events };
+}
+
+/** Lets the mock's timers run; a rejection is held (not unhandled) until the caller awaits it. */
+const settle = async <T>(p: Promise<T>): Promise<T> => {
+  const held = p.then((v) => ({ v }), (e: unknown) => ({ e }));
+  await vi.advanceTimersByTimeAsync(5);
+  const r = await held;
+  if ("e" in r) throw r.e;
+  return r.v;
+};
+
+describe("mock runtime", () => {
+  it("serves the cron view with next runs and a seeded history", async () => {
+    const { rt } = setup();
+    const v = await settle(rt.cron("res_digest"));
+    expect(v.schedule).toBe("*/2 * * * *");
+    expect(v.nextRuns).toHaveLength(5);
+    expect(v.nextRuns[0]).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:00Z$/);
+    expect(v.runs.length).toBeGreaterThan(0);
+    expect(v.runs.every((r) => r.status !== "running")).toBe(true);
+  });
+
+  it("Run now publishes cron.run at start and end with the same id", async () => {
+    const { rt, events } = setup();
+    const run = await settle(rt.runCron("res_digest"));
+    expect(run).toMatchObject({ trigger: "manual", status: "running" });
+    await vi.advanceTimersByTimeAsync(7000);
+    const mine = events.filter((e) => e.id === run.id);
+    expect(mine.map((e) => e.status)).toEqual(["running", "succeeded"]);
+    expect(mine[1]).toMatchObject({ exitCode: 0, durationMs: expect.any(Number) });
+    expect((await settle(rt.cron("res_digest"))).runs.find((r) => r.id === run.id)?.output?.length).toBeGreaterThan(0);
+  });
+
+  it("stops a running run and records it as failed", async () => {
+    const { rt, events } = setup();
+    const run = await settle(rt.runCron("res_digest"));
+    await settle(rt.stopCronRun("res_digest", run.id));
+    await vi.advanceTimersByTimeAsync(700);
+    expect(events.filter((e) => e.id === run.id).at(-1)).toMatchObject({ status: "failed", exitCode: 143 });
+    await expect(settle(rt.stopCronRun("res_digest", run.id))).rejects.toMatchObject({ code: "not_running" });
+  });
+
+  it("refuses Run now on a service without a schedule", async () => {
+    const { rt } = setup();
+    await expect(settle(rt.runCron("res_bot"))).rejects.toMatchObject({ status: 409, code: "no_cron" });
+  });
+
+  it("puts a service to sleep and wakes it with the server's messages", async () => {
+    const { rt, server } = setup();
+    const asleep = await settle(rt.sleep("res_bot"));
+    expect(asleep).toMatchObject({ state: "sleeping", message: expect.stringMatching(/^Sleeping/) });
+    expect(server.headResource("res_bot")?.status?.state).toBe("sleeping");
+    await expect(settle(rt.sleep("res_bot"))).rejects.toMatchObject({ status: 409 });
+    const p = rt.wake("res_bot");
+    await vi.advanceTimersByTimeAsync(10);
+    expect(server.headResource("res_bot")?.status?.message).toMatch(/^Waking up/);
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(await p).toMatchObject({ state: "active", message: expect.stringMatching(/^Running \(woke up in/) });
+    await expect(settle(rt.sleep("res_digest"))).rejects.toMatchObject({ status: 400 });
+  });
+});

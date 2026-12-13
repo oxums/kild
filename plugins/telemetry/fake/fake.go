@@ -37,6 +37,7 @@ func init() { sdk.Register(ID, New) }
 type Config struct {
 	MaxLogs                int       `json:"maxLogs"`
 	MaxPoints              int       `json:"maxPoints"`
+	MaxSpans               int       `json:"maxSpans"`
 	RetentionHours         float64   `json:"retentionHours"`
 	SyntheticLogsPerMinute float64   `json:"syntheticLogsPerMinute"`
 	SyntheticServices      []string  `json:"syntheticServices"`
@@ -53,6 +54,7 @@ var instanceSchema = sim.WithChaos(`{
   "properties": {
     "maxLogs": {"type": "integer", "default": 20000, "minimum": 100, "maximum": 10000000, "title": "Log records kept", "x-ui": {"group": "Storage", "order": 1}},
     "maxPoints": {"type": "integer", "default": 100000, "minimum": 100, "maximum": 10000000, "title": "Metric points kept", "x-ui": {"group": "Storage", "order": 2}},
+    "maxSpans": {"type": "integer", "default": 50000, "minimum": 100, "maximum": 10000000, "title": "Trace spans kept", "x-ui": {"group": "Storage", "order": 3}},
     "retentionHours": {"type": "number", "default": 168, "minimum": 0.01, "maximum": 87600, "title": "Retention", "x-ui": {"group": "Storage", "order": 3, "unit": "h"}},
     "syntheticLogsPerMinute": {"type": "number", "default": 90, "minimum": 0, "maximum": 60000, "title": "Generated log lines per minute",
       "description": "Pretend app logs, so the log explorer has something to show. 0 turns them off.", "x-ui": {"group": "Simulation", "order": 10}},
@@ -73,7 +75,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			Description:    "Keeps logs and metrics in memory and makes up lively ones of its own. For dev mode, UI work and tests.",
 			Contracts:      map[string][]string{"telemetry": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
-			Provides: []string{"logs", "metrics"},
+			Provides: []string{"logs", "metrics", "traces"},
 		},
 		Configure: s.configure,
 		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
@@ -93,6 +95,7 @@ type store struct {
 	mu       sync.Mutex
 	logs     []*telemetryv1.LogRecord // oldest first, capped at MaxLogs
 	points   []*telemetryv1.MetricPoint
+	spans    []*telemetryv1.Span // oldest first by arrival, capped at MaxSpans
 	tails    map[chan *telemetryv1.LogRecord]*filter
 	ticking  bool
 	stop     chan struct{}
@@ -156,6 +159,13 @@ func (s *store) expire(now time.Time) {
 		}
 	}
 	s.points = kept
+	keptSpans := s.spans[:0]
+	for _, sp := range s.spans {
+		if sp.StartMs >= cutoff {
+			keptSpans = append(keptSpans, sp)
+		}
+	}
+	s.spans = keptSpans
 }
 
 // ---- synthetic data ----
@@ -227,7 +237,7 @@ func syntheticValue(name, service string, t time.Time) (float64, bool) {
 
 func (s *store) GetCapabilities(context.Context, *connect.Request[telemetryv1.GetCapabilitiesRequest]) (*connect.Response[telemetryv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&telemetryv1.GetCapabilitiesResponse{Capabilities: &telemetryv1.Capabilities{
-		Logs: true, Metrics: true, MaxRetentionMs: int64(s.cfg.Get().RetentionHours * float64(time.Hour/time.Millisecond)),
+		Logs: true, Metrics: true, Traces: true, MaxRetentionMs: int64(s.cfg.Get().RetentionHours * float64(time.Hour/time.Millisecond)),
 	}}), nil
 }
 
@@ -276,6 +286,21 @@ func (s *store) Ingest(_ context.Context, req *connect.Request[telemetryv1.Inges
 		}
 		points = append(points, p)
 	}
+	var spans []*telemetryv1.Span
+	for _, sp := range req.Msg.Spans {
+		if sp.TraceId == "" || sp.SpanId == "" || sp.Name == "" {
+			res.Rejected++
+			continue
+		}
+		if sp.StartMs == 0 && sp.StartUs == 0 {
+			sp.StartMs = now
+		}
+		if sp.StartUs == 0 {
+			sp.StartUs = sp.StartMs * 1000
+		}
+		sp.StartMs = sp.StartUs / 1000
+		spans = append(spans, sp)
+	}
 	sort.SliceStable(logs, func(i, j int) bool { return logs[i].TimeMs < logs[j].TimeMs })
 	s.mu.Lock()
 	// Keep s.logs sorted by time: late records are merged in, the common case appends.
@@ -287,8 +312,9 @@ func (s *store) Ingest(_ context.Context, req *connect.Request[telemetryv1.Inges
 	}
 	s.addLogs(logs)
 	s.points = trim(append(s.points, points...), s.cfg.Get().MaxPoints)
+	s.spans = trim(append(s.spans, spans...), s.cfg.Get().MaxSpans)
 	s.mu.Unlock()
-	res.Accepted = uint64(len(logs) + len(points))
+	res.Accepted = uint64(len(logs) + len(points) + len(spans))
 	return connect.NewResponse(res), nil
 }
 
@@ -468,18 +494,100 @@ func labelKey(l map[string]string) string {
 	return sb.String()
 }
 
-func (s *store) GetTrace(context.Context, *connect.Request[telemetryv1.GetTraceRequest]) (*connect.Response[telemetryv1.GetTraceResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("o/fake stores no traces"))
+func (s *store) GetTrace(_ context.Context, req *connect.Request[telemetryv1.GetTraceRequest]) (*connect.Response[telemetryv1.GetTraceResponse], error) {
+	out := &telemetryv1.GetTraceResponse{}
+	s.mu.Lock()
+	for _, sp := range s.spans {
+		if sp.TraceId == req.Msg.TraceId {
+			out.Spans = append(out.Spans, sp)
+		}
+	}
+	s.mu.Unlock()
+	if len(out.Spans) == 0 {
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no trace %q (it may have expired; traces are kept %gh)", req.Msg.TraceId, s.cfg.Get().RetentionHours))
+	}
+	sort.SliceStable(out.Spans, func(i, j int) bool { return query.StartUs(out.Spans[i]) < query.StartUs(out.Spans[j]) })
+	return connect.NewResponse(out), nil
 }
 
-func (s *store) SearchTraces(context.Context, *connect.Request[telemetryv1.SearchTracesRequest]) (*connect.Response[telemetryv1.SearchTracesResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("o/fake stores no traces"))
+func (s *store) SearchTraces(_ context.Context, req *connect.Request[telemetryv1.SearchTracesRequest]) (*connect.Response[telemetryv1.SearchTracesResponse], error) {
+	m := req.Msg
+	f, err := parseFilter(m.Query)
+	if err != nil {
+		return nil, badQuery(err)
+	}
+	end := m.EndMs
+	if end == 0 {
+		end = time.Now().UnixMilli() + 1
+	}
+	limit := int(m.Limit)
+	if limit == 0 {
+		limit = 20
+	}
+	s.mu.Lock()
+	byTrace := map[string][]*telemetryv1.Span{}
+	hit := map[string]bool{}
+	for _, sp := range s.spans {
+		byTrace[sp.TraceId] = append(byTrace[sp.TraceId], sp)
+		if sp.StartMs >= m.StartMs && sp.StartMs < end && (m.Service == "" || sp.Service == m.Service) &&
+			sp.DurationUs >= m.MinDurationUs && (!m.ErrorsOnly || sp.Error) && f.MatchSpan(sp) {
+			hit[sp.TraceId] = true
+		}
+	}
+	s.mu.Unlock()
+	out := &telemetryv1.SearchTracesResponse{}
+	for id := range hit {
+		out.Traces = append(out.Traces, query.Summarize(byTrace[id]))
+	}
+	sort.Slice(out.Traces, func(i, j int) bool {
+		a, b := out.Traces[i], out.Traces[j]
+		return a.StartMs > b.StartMs || (a.StartMs == b.StartMs && a.TraceId < b.TraceId)
+	})
+	if len(out.Traces) > limit {
+		out.Traces = out.Traces[:limit]
+	}
+	return connect.NewResponse(out), nil
+}
+
+func (s *store) CountLogs(_ context.Context, req *connect.Request[telemetryv1.CountLogsRequest]) (*connect.Response[telemetryv1.CountLogsResponse], error) {
+	f, err := parseFilter(req.Msg.Query)
+	if err != nil {
+		return nil, badQuery(err)
+	}
+	start, end, step := req.Msg.StartMs, req.Msg.EndMs, req.Msg.StepMs
+	if end == 0 {
+		end = time.Now().UnixMilli() + 1
+	}
+	if end <= start {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("end must be after start"))
+	}
+	if step <= 0 {
+		step = end - start
+	}
+	if n := (end - start) / step; n > int64(s.cfg.Get().MaxPointsPerSeries) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%d buckets; raise step so there are at most %d (setting maxPointsPerSeries)", n, s.cfg.Get().MaxPointsPerSeries))
+	}
+	buckets := map[int64]float64{}
+	out := &telemetryv1.CountLogsResponse{}
+	s.mu.Lock()
+	for _, r := range s.logs {
+		if r.TimeMs >= start && r.TimeMs < end && f.MatchLog(r) {
+			buckets[start+(r.TimeMs-start)/step*step]++
+			out.Total++
+		}
+	}
+	s.mu.Unlock()
+	for t, n := range buckets {
+		out.Points = append(out.Points, &telemetryv1.Point{TimeMs: t, Value: n})
+	}
+	sort.Slice(out.Points, func(i, j int) bool { return out.Points[i].TimeMs < out.Points[j].TimeMs })
+	return connect.NewResponse(out), nil
 }
 
 func (s *store) Usage(context.Context, *connect.Request[telemetryv1.UsageRequest]) (*connect.Response[telemetryv1.UsageResponse], error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	out := &telemetryv1.UsageResponse{Records: uint64(len(s.logs) + len(s.points)),
+	out := &telemetryv1.UsageResponse{Records: uint64(len(s.logs) + len(s.points) + len(s.spans)),
 		RetentionMs: int64(s.cfg.Get().RetentionHours * float64(time.Hour/time.Millisecond))}
 	var bytes uint64
 	for _, r := range s.logs {

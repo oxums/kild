@@ -56,6 +56,12 @@ message Scope {
 message CacheRef {
   string type = 1; // "local", "registry", "s3"
   map<string, string> attrs = 2;
+  // Credentials for this ref (registry: username, password; s3: access_key_id,
+  // secret_access_key, session_token). Env-only: a builder never puts them on
+  // a command line (where ps shows them); it delivers them per type (registry:
+  // a per-build docker config; s3: the build daemon's AWS credentials file) and
+  // skips the ref, with a warning, when it cannot.
+  map<string, string> secret_attrs = 3;
 }
 
 message CacheDescriptors {

@@ -507,8 +507,12 @@ type Plan struct {
 	DockerfilePath  string                 `protobuf:"bytes,9,opt,name=dockerfile_path,json=dockerfilePath,proto3" json:"dockerfile_path,omitempty"` // non-empty: the image is built from this Dockerfile (relative to root_dir)
 	BuildCommand    string                 `protobuf:"bytes,10,opt,name=build_command,json=buildCommand,proto3" json:"build_command,omitempty"`
 	InstallCommand  string                 `protobuf:"bytes,11,opt,name=install_command,json=installCommand,proto3" json:"install_command,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Builder-specific settings Detect proposes for the resource, by the same
+	// names as BuildRequest.options (b/gh: artifact, executable). The user
+	// reviews them; the caller passes the accepted ones back as options.
+	Options       map[string]string `protobuf:"bytes,12,rep,name=options,proto3" json:"options,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Plan) Reset() {
@@ -616,6 +620,13 @@ func (x *Plan) GetInstallCommand() string {
 		return x.InstallCommand
 	}
 	return ""
+}
+
+func (x *Plan) GetOptions() map[string]string {
+	if x != nil {
+		return x.Options
+	}
+	return nil
 }
 
 type SecretMount struct {
@@ -827,8 +838,12 @@ func (x *ValidateResponse) GetDiagnostics() *v1.Diagnostics {
 }
 
 type DetectRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Source        *Source                `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Source *Source                `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
+	// Builder-specific settings of the resource, by the names the builder
+	// documents (b/gh: workflow, artifact, executable, args, branch, baseImage,
+	// port). Builders ignore keys they do not know. Empty: none.
+	Options       map[string]string `protobuf:"bytes,2,rep,name=options,proto3" json:"options,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -866,6 +881,13 @@ func (*DetectRequest) Descriptor() ([]byte, []int) {
 func (x *DetectRequest) GetSource() *Source {
 	if x != nil {
 		return x.Source
+	}
+	return nil
+}
+
+func (x *DetectRequest) GetOptions() map[string]string {
+	if x != nil {
+		return x.Options
 	}
 	return nil
 }
@@ -932,7 +954,8 @@ type BuildRequest struct {
 	Cache         *v11.CacheDescriptors  `protobuf:"bytes,6,opt,name=cache,proto3" json:"cache,omitempty"`
 	Platforms     []string               `protobuf:"bytes,7,rep,name=platforms,proto3" json:"platforms,omitempty"`
 	Resources     *BuildResources        `protobuf:"bytes,8,opt,name=resources,proto3" json:"resources,omitempty"`
-	ImageRef      string                 `protobuf:"bytes,9,opt,name=image_ref,json=imageRef,proto3" json:"image_ref,omitempty"` // where to push: "registry.local/p/s:build-id"
+	ImageRef      string                 `protobuf:"bytes,9,opt,name=image_ref,json=imageRef,proto3" json:"image_ref,omitempty"`                                                          // where to push: "registry.local/p/s:build-id"
+	Options       map[string]string      `protobuf:"bytes,10,rep,name=options,proto3" json:"options,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // as DetectRequest.options
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1028,6 +1051,13 @@ func (x *BuildRequest) GetImageRef() string {
 		return x.ImageRef
 	}
 	return ""
+}
+
+func (x *BuildRequest) GetOptions() map[string]string {
+	if x != nil {
+		return x.Options
+	}
+	return nil
 }
 
 type StepStarted struct {
@@ -1211,17 +1241,25 @@ func (x *BuildLog) GetStream() string {
 }
 
 type BuildResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	ImageRef      string                 `protobuf:"bytes,1,opt,name=image_ref,json=imageRef,proto3" json:"image_ref,omitempty"`
-	Digest        string                 `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
-	Platforms     []string               `protobuf:"bytes,3,rep,name=platforms,proto3" json:"platforms,omitempty"`
-	SizeBytes     uint64                 `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
-	StartCommand  string                 `protobuf:"bytes,5,opt,name=start_command,json=startCommand,proto3" json:"start_command,omitempty"`
-	Ports         []uint32               `protobuf:"varint,6,rep,packed,name=ports,proto3" json:"ports,omitempty"`
-	User          string                 `protobuf:"bytes,7,opt,name=user,proto3" json:"user,omitempty"`
-	Plan          *Plan                  `protobuf:"bytes,8,opt,name=plan,proto3" json:"plan,omitempty"`
-	Sbom          []byte                 `protobuf:"bytes,9,opt,name=sbom,proto3" json:"sbom,omitempty"`
-	Provenance    []byte                 `protobuf:"bytes,10,opt,name=provenance,proto3" json:"provenance,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	ImageRef     string                 `protobuf:"bytes,1,opt,name=image_ref,json=imageRef,proto3" json:"image_ref,omitempty"`
+	Digest       string                 `protobuf:"bytes,2,opt,name=digest,proto3" json:"digest,omitempty"`
+	Platforms    []string               `protobuf:"bytes,3,rep,name=platforms,proto3" json:"platforms,omitempty"`
+	SizeBytes    uint64                 `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	StartCommand string                 `protobuf:"bytes,5,opt,name=start_command,json=startCommand,proto3" json:"start_command,omitempty"`
+	Ports        []uint32               `protobuf:"varint,6,rep,packed,name=ports,proto3" json:"ports,omitempty"`
+	User         string                 `protobuf:"bytes,7,opt,name=user,proto3" json:"user,omitempty"`
+	Plan         *Plan                  `protobuf:"bytes,8,opt,name=plan,proto3" json:"plan,omitempty"`
+	Sbom         []byte                 `protobuf:"bytes,9,opt,name=sbom,proto3" json:"sbom,omitempty"`
+	Provenance   []byte                 `protobuf:"bytes,10,opt,name=provenance,proto3" json:"provenance,omitempty"`
+	// The build ended without an image on purpose (b/gh: the workflow run for
+	// the commit failed or was cancelled, so there is nothing to deploy). The
+	// caller records the deployment as Skipped with skip_reason, not Failed.
+	Skipped    bool   `protobuf:"varint,11,opt,name=skipped,proto3" json:"skipped,omitempty"`
+	SkipReason string `protobuf:"bytes,12,opt,name=skip_reason,json=skipReason,proto3" json:"skip_reason,omitempty"`
+	// Where the image was really built, for the deployment page (b/gh: the
+	// workflow run's URL). Empty: here.
+	ExternalUrl   string `protobuf:"bytes,13,opt,name=external_url,json=externalUrl,proto3" json:"external_url,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1324,6 +1362,27 @@ func (x *BuildResult) GetProvenance() []byte {
 		return x.Provenance
 	}
 	return nil
+}
+
+func (x *BuildResult) GetSkipped() bool {
+	if x != nil {
+		return x.Skipped
+	}
+	return false
+}
+
+func (x *BuildResult) GetSkipReason() string {
+	if x != nil {
+		return x.SkipReason
+	}
+	return ""
+}
+
+func (x *BuildResult) GetExternalUrl() string {
+	if x != nil {
+		return x.ExternalUrl
+	}
+	return ""
 }
 
 type BuildResponse struct {
@@ -1574,7 +1633,7 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\x04Step\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
-	"\acommand\x18\x03 \x01(\tR\acommand\"\x80\x03\n" +
+	"\acommand\x18\x03 \x01(\tR\acommand\"\xfa\x03\n" +
 	"\x04Plan\x12\x18\n" +
 	"\abuilder\x18\x01 \x01(\tR\abuilder\x12\x1a\n" +
 	"\blanguage\x18\x02 \x01(\tR\blanguage\x12)\n" +
@@ -1587,7 +1646,11 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\x0fdockerfile_path\x18\t \x01(\tR\x0edockerfilePath\x12#\n" +
 	"\rbuild_command\x18\n" +
 	" \x01(\tR\fbuildCommand\x12'\n" +
-	"\x0finstall_command\x18\v \x01(\tR\x0einstallCommand\"E\n" +
+	"\x0finstall_command\x18\v \x01(\tR\x0einstallCommand\x12<\n" +
+	"\aoptions\x18\f \x03(\v2\".kild.builder.v1.Plan.OptionsEntryR\aoptions\x1a:\n" +
+	"\fOptionsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"E\n" +
 	"\vSecretMount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x14\n" +
@@ -1601,12 +1664,16 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\x0fValidateRequest\x127\n" +
 	"\arequest\x18\x01 \x01(\v2\x1d.kild.builder.v1.BuildRequestR\arequest\"T\n" +
 	"\x10ValidateResponse\x12@\n" +
-	"\vdiagnostics\x18\x01 \x01(\v2\x1e.kild.component.v1.DiagnosticsR\vdiagnostics\"@\n" +
+	"\vdiagnostics\x18\x01 \x01(\v2\x1e.kild.component.v1.DiagnosticsR\vdiagnostics\"\xc3\x01\n" +
 	"\rDetectRequest\x12/\n" +
-	"\x06source\x18\x01 \x01(\v2\x17.kild.builder.v1.SourceR\x06source\"U\n" +
+	"\x06source\x18\x01 \x01(\v2\x17.kild.builder.v1.SourceR\x06source\x12E\n" +
+	"\aoptions\x18\x02 \x03(\v2+.kild.builder.v1.DetectRequest.OptionsEntryR\aoptions\x1a:\n" +
+	"\fOptionsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"U\n" +
 	"\x0eDetectResponse\x12\x18\n" +
 	"\amatched\x18\x01 \x01(\bR\amatched\x12)\n" +
-	"\x04plan\x18\x02 \x01(\v2\x15.kild.builder.v1.PlanR\x04plan\"\xfe\x03\n" +
+	"\x04plan\x18\x02 \x01(\v2\x15.kild.builder.v1.PlanR\x04plan\"\x80\x05\n" +
 	"\fBuildRequest\x12\x19\n" +
 	"\bbuild_id\x18\x01 \x01(\tR\abuildId\x12/\n" +
 	"\x06source\x18\x02 \x01(\v2\x17.kild.builder.v1.SourceR\x06source\x12)\n" +
@@ -1617,8 +1684,13 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\x05cache\x18\x06 \x01(\v2$.kild.buildcache.v1.CacheDescriptorsR\x05cache\x12\x1c\n" +
 	"\tplatforms\x18\a \x03(\tR\tplatforms\x12=\n" +
 	"\tresources\x18\b \x01(\v2\x1f.kild.builder.v1.BuildResourcesR\tresources\x12\x1b\n" +
-	"\timage_ref\x18\t \x01(\tR\bimageRef\x1a<\n" +
+	"\timage_ref\x18\t \x01(\tR\bimageRef\x12D\n" +
+	"\aoptions\x18\n" +
+	" \x03(\v2*.kild.builder.v1.BuildRequest.OptionsEntryR\aoptions\x1a<\n" +
 	"\x0eBuildArgsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
+	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\":\n" +
 	"\vStepStarted\x12\x17\n" +
@@ -1633,7 +1705,7 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\bBuildLog\x12\x17\n" +
 	"\astep_id\x18\x01 \x01(\tR\x06stepId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
-	"\x06stream\x18\x03 \x01(\tR\x06stream\"\xad\x02\n" +
+	"\x06stream\x18\x03 \x01(\tR\x06stream\"\x8b\x03\n" +
 	"\vBuildResult\x12\x1b\n" +
 	"\timage_ref\x18\x01 \x01(\tR\bimageRef\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1c\n" +
@@ -1648,7 +1720,11 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\n" +
 	"provenance\x18\n" +
 	" \x01(\fR\n" +
-	"provenance\"\xa1\x02\n" +
+	"provenance\x12\x18\n" +
+	"\askipped\x18\v \x01(\bR\askipped\x12\x1f\n" +
+	"\vskip_reason\x18\f \x01(\tR\n" +
+	"skipReason\x12!\n" +
+	"\fexternal_url\x18\r \x01(\tR\vexternalUrl\"\xa1\x02\n" +
 	"\rBuildResponse\x12\x17\n" +
 	"\atime_ms\x18\x01 \x01(\x03R\x06timeMs\x12A\n" +
 	"\fstep_started\x18\x02 \x01(\v2\x1c.kild.builder.v1.StepStartedH\x00R\vstepStarted\x12-\n" +
@@ -1679,7 +1755,7 @@ func file_kild_builder_v1_builder_proto_rawDescGZIP() []byte {
 	return file_kild_builder_v1_builder_proto_rawDescData
 }
 
-var file_kild_builder_v1_builder_proto_msgTypes = make([]protoimpl.MessageInfo, 23)
+var file_kild_builder_v1_builder_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_kild_builder_v1_builder_proto_goTypes = []any{
 	(*Capabilities)(nil),            // 0: kild.builder.v1.Capabilities
 	(*GetCapabilitiesRequest)(nil),  // 1: kild.builder.v1.GetCapabilitiesRequest
@@ -1703,45 +1779,51 @@ var file_kild_builder_v1_builder_proto_goTypes = []any{
 	(*BuildResponse)(nil),           // 19: kild.builder.v1.BuildResponse
 	(*CancelRequest)(nil),           // 20: kild.builder.v1.CancelRequest
 	(*CancelResponse)(nil),          // 21: kild.builder.v1.CancelResponse
-	nil,                             // 22: kild.builder.v1.BuildRequest.BuildArgsEntry
-	(*v1.Diagnostics)(nil),          // 23: kild.component.v1.Diagnostics
-	(*v11.CacheDescriptors)(nil),    // 24: kild.buildcache.v1.CacheDescriptors
+	nil,                             // 22: kild.builder.v1.Plan.OptionsEntry
+	nil,                             // 23: kild.builder.v1.DetectRequest.OptionsEntry
+	nil,                             // 24: kild.builder.v1.BuildRequest.BuildArgsEntry
+	nil,                             // 25: kild.builder.v1.BuildRequest.OptionsEntry
+	(*v1.Diagnostics)(nil),          // 26: kild.component.v1.Diagnostics
+	(*v11.CacheDescriptors)(nil),    // 27: kild.buildcache.v1.CacheDescriptors
 }
 var file_kild_builder_v1_builder_proto_depIdxs = []int32{
 	0,  // 0: kild.builder.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.builder.v1.Capabilities
 	3,  // 1: kild.builder.v1.Source.git:type_name -> kild.builder.v1.GitSource
 	4,  // 2: kild.builder.v1.Source.archive:type_name -> kild.builder.v1.ArchiveSource
 	6,  // 3: kild.builder.v1.Plan.steps:type_name -> kild.builder.v1.Step
-	14, // 4: kild.builder.v1.ValidateRequest.request:type_name -> kild.builder.v1.BuildRequest
-	23, // 5: kild.builder.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
-	5,  // 6: kild.builder.v1.DetectRequest.source:type_name -> kild.builder.v1.Source
-	7,  // 7: kild.builder.v1.DetectResponse.plan:type_name -> kild.builder.v1.Plan
-	5,  // 8: kild.builder.v1.BuildRequest.source:type_name -> kild.builder.v1.Source
-	7,  // 9: kild.builder.v1.BuildRequest.plan:type_name -> kild.builder.v1.Plan
-	22, // 10: kild.builder.v1.BuildRequest.build_args:type_name -> kild.builder.v1.BuildRequest.BuildArgsEntry
-	8,  // 11: kild.builder.v1.BuildRequest.secrets:type_name -> kild.builder.v1.SecretMount
-	24, // 12: kild.builder.v1.BuildRequest.cache:type_name -> kild.buildcache.v1.CacheDescriptors
-	9,  // 13: kild.builder.v1.BuildRequest.resources:type_name -> kild.builder.v1.BuildResources
-	7,  // 14: kild.builder.v1.BuildResult.plan:type_name -> kild.builder.v1.Plan
-	15, // 15: kild.builder.v1.BuildResponse.step_started:type_name -> kild.builder.v1.StepStarted
-	17, // 16: kild.builder.v1.BuildResponse.log:type_name -> kild.builder.v1.BuildLog
-	16, // 17: kild.builder.v1.BuildResponse.step_finished:type_name -> kild.builder.v1.StepFinished
-	18, // 18: kild.builder.v1.BuildResponse.result:type_name -> kild.builder.v1.BuildResult
-	1,  // 19: kild.builder.v1.BuilderService.GetCapabilities:input_type -> kild.builder.v1.GetCapabilitiesRequest
-	10, // 20: kild.builder.v1.BuilderService.Validate:input_type -> kild.builder.v1.ValidateRequest
-	12, // 21: kild.builder.v1.BuilderService.Detect:input_type -> kild.builder.v1.DetectRequest
-	14, // 22: kild.builder.v1.BuilderService.Build:input_type -> kild.builder.v1.BuildRequest
-	20, // 23: kild.builder.v1.BuilderService.Cancel:input_type -> kild.builder.v1.CancelRequest
-	2,  // 24: kild.builder.v1.BuilderService.GetCapabilities:output_type -> kild.builder.v1.GetCapabilitiesResponse
-	11, // 25: kild.builder.v1.BuilderService.Validate:output_type -> kild.builder.v1.ValidateResponse
-	13, // 26: kild.builder.v1.BuilderService.Detect:output_type -> kild.builder.v1.DetectResponse
-	19, // 27: kild.builder.v1.BuilderService.Build:output_type -> kild.builder.v1.BuildResponse
-	21, // 28: kild.builder.v1.BuilderService.Cancel:output_type -> kild.builder.v1.CancelResponse
-	24, // [24:29] is the sub-list for method output_type
-	19, // [19:24] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	22, // 4: kild.builder.v1.Plan.options:type_name -> kild.builder.v1.Plan.OptionsEntry
+	14, // 5: kild.builder.v1.ValidateRequest.request:type_name -> kild.builder.v1.BuildRequest
+	26, // 6: kild.builder.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	5,  // 7: kild.builder.v1.DetectRequest.source:type_name -> kild.builder.v1.Source
+	23, // 8: kild.builder.v1.DetectRequest.options:type_name -> kild.builder.v1.DetectRequest.OptionsEntry
+	7,  // 9: kild.builder.v1.DetectResponse.plan:type_name -> kild.builder.v1.Plan
+	5,  // 10: kild.builder.v1.BuildRequest.source:type_name -> kild.builder.v1.Source
+	7,  // 11: kild.builder.v1.BuildRequest.plan:type_name -> kild.builder.v1.Plan
+	24, // 12: kild.builder.v1.BuildRequest.build_args:type_name -> kild.builder.v1.BuildRequest.BuildArgsEntry
+	8,  // 13: kild.builder.v1.BuildRequest.secrets:type_name -> kild.builder.v1.SecretMount
+	27, // 14: kild.builder.v1.BuildRequest.cache:type_name -> kild.buildcache.v1.CacheDescriptors
+	9,  // 15: kild.builder.v1.BuildRequest.resources:type_name -> kild.builder.v1.BuildResources
+	25, // 16: kild.builder.v1.BuildRequest.options:type_name -> kild.builder.v1.BuildRequest.OptionsEntry
+	7,  // 17: kild.builder.v1.BuildResult.plan:type_name -> kild.builder.v1.Plan
+	15, // 18: kild.builder.v1.BuildResponse.step_started:type_name -> kild.builder.v1.StepStarted
+	17, // 19: kild.builder.v1.BuildResponse.log:type_name -> kild.builder.v1.BuildLog
+	16, // 20: kild.builder.v1.BuildResponse.step_finished:type_name -> kild.builder.v1.StepFinished
+	18, // 21: kild.builder.v1.BuildResponse.result:type_name -> kild.builder.v1.BuildResult
+	1,  // 22: kild.builder.v1.BuilderService.GetCapabilities:input_type -> kild.builder.v1.GetCapabilitiesRequest
+	10, // 23: kild.builder.v1.BuilderService.Validate:input_type -> kild.builder.v1.ValidateRequest
+	12, // 24: kild.builder.v1.BuilderService.Detect:input_type -> kild.builder.v1.DetectRequest
+	14, // 25: kild.builder.v1.BuilderService.Build:input_type -> kild.builder.v1.BuildRequest
+	20, // 26: kild.builder.v1.BuilderService.Cancel:input_type -> kild.builder.v1.CancelRequest
+	2,  // 27: kild.builder.v1.BuilderService.GetCapabilities:output_type -> kild.builder.v1.GetCapabilitiesResponse
+	11, // 28: kild.builder.v1.BuilderService.Validate:output_type -> kild.builder.v1.ValidateResponse
+	13, // 29: kild.builder.v1.BuilderService.Detect:output_type -> kild.builder.v1.DetectResponse
+	19, // 30: kild.builder.v1.BuilderService.Build:output_type -> kild.builder.v1.BuildResponse
+	21, // 31: kild.builder.v1.BuilderService.Cancel:output_type -> kild.builder.v1.CancelResponse
+	27, // [27:32] is the sub-list for method output_type
+	22, // [22:27] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_kild_builder_v1_builder_proto_init() }
@@ -1765,7 +1847,7 @@ func file_kild_builder_v1_builder_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_builder_v1_builder_proto_rawDesc), len(file_kild_builder_v1_builder_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   23,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

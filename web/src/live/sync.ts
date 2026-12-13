@@ -228,7 +228,7 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
         const id = p.value.resourceId || t.split(".")[1]!;
         const list = logs.get(id) ?? [];
         for (const l of p.value.lines)
-          list.push({ seq: Number(l.seq), timeMs: Number(l.timeMs), stream: l.stream, text: l.text, deploymentId: l.deploymentId });
+          list.push({ seq: Number(l.seq), timeMs: Number(l.timeMs), stream: l.stream, text: l.text, deploymentId: l.deploymentId, traceId: l.traceId || undefined, spanId: l.spanId || undefined });
         logs.set(id, list);
       } else if (t.startsWith("env.")) {
         const id = envIdOf(t);

@@ -1,0 +1,333 @@
+// /p/$projectId/traces: trace search. Filters (environment, service, the
+// Kild filter query, minimum duration, errors only, range) live in the URL.
+// A duration-over-time scatter sits above the list (Jaeger's search view):
+// outliers stand out, hovering a dot highlights its row and clicking opens it.
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { CircleAlert, Copy, Filter, Link2, ScrollText, Waypoints, X } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { setAppContext } from "@/app/context";
+import { tracesRoute, type TracesSearch } from "@/app/router";
+import { cn } from "@/lib/cn";
+import { ago } from "@/lib/format";
+import { moveFocus } from "@/notify/parts";
+import { copy } from "@/panel/ops";
+import { ResourceIcon } from "@/panel/ResourceIcon";
+import { Button } from "@/ui/button";
+import { openContextMenu } from "@/ui/context-menu";
+import { EmptyState } from "@/ui/empty-state";
+import { Input, SearchInput } from "@/ui/input";
+import { Segmented } from "@/ui/segmented";
+import { Select } from "@/ui/select";
+import { Skeleton } from "@/ui/skeleton";
+import { SpinnerFill } from "@/ui/spinners";
+import { telemetry } from "./api";
+import { errText } from "./http";
+import { fmtUs, isTraceRange, TRACE_RANGES, type TraceRange } from "./logic";
+import { EnvSelect, useNow, useProjectEnv, useServiceColor } from "./parts";
+import { useObsSetting } from "./settings";
+import { getSetting } from "@/settings/store";
+import { MetricsTabs } from "@/screens/MetricsTabs";
+import type { TraceSummary } from "./types";
+
+export function TracesPage() {
+  const { projectId } = tracesRoute.useParams();
+  const search = tracesRoute.useSearch();
+  const navigate = useNavigate({ from: tracesRoute.fullPath });
+  const go = (patch: Partial<TracesSearch>) => void navigate({ search: (s: TracesSearch) => ({ ...s, ...patch }), replace: true });
+  const { envs, envId, resources, names } = useProjectEnv(projectId, search.env);
+  const defRange = useObsSetting("ui.traces.default_range");
+  const range: TraceRange = search.range ?? (isTraceRange(defRange) ? defRange : "1h");
+  const limit = useObsSetting("ui.traces.page_size");
+  useEffect(() => setAppContext({ projectId, envId, view: "metrics", selection: [] }), [projectId, envId]); // a section of Metrics
+
+  // The query box applies after a pause in typing, or at once on Enter.
+  const [q, setQ] = useState(search.q ?? "");
+  const [seenQ, setSeenQ] = useState(search.q);
+  if (seenQ !== search.q) {
+    setSeenQ(search.q);
+    setQ(search.q ?? "");
+  }
+  useEffect(() => {
+    if (q === (search.q ?? "")) return;
+    const t = setTimeout(() => void navigate({ search: (s: TracesSearch) => ({ ...s, q: q || undefined }), replace: true }), 450);
+    return () => clearTimeout(t);
+  }, [q, search.q, navigate]);
+  const [min, setMin] = useState(search.min ? String(search.min) : "");
+
+  const res = useQuery({
+    queryKey: ["traces", "search", projectId, envId ?? "", search.service ?? "", search.q ?? "", search.min ?? 0, !!search.errors, range, limit],
+    queryFn: () => {
+      const end = Date.now();
+      return telemetry.traces(projectId, { environment: envId, service: search.service, q: search.q, minDurationMs: search.min, errors: search.errors, start: end - TRACE_RANGES[range], end, limit });
+    },
+    staleTime: 10_000,
+    placeholderData: (prev) => prev,
+  });
+  const items = res.data ?? [];
+  const [hover, setHover] = useState<string | null>(null);
+  const filtered = !!(search.service || search.q || search.min || search.errors);
+  const open = (t: TraceSummary) => void navigate({ to: "/p/$projectId/traces/$traceId", params: { projectId, traceId: t.traceId }, search: {} });
+
+  return (
+    // Same frame and header as the Metrics page, so switching sections moves nothing.
+    <div className="flex h-full flex-col px-2 pt-5 pb-2">
+      <header className="flex shrink-0 items-center justify-between gap-4 pb-5">
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="font-display text-2xl font-semibold">Metrics</h1>
+          <SlowSpinner on={res.isFetching} />
+        </div>
+        <div className="flex items-center gap-2">
+          <Segmented size="sm" aria-label="Range" value={range} onChange={(v) => go({ range: v })} items={(Object.keys(TRACE_RANGES) as TraceRange[]).map((r) => ({ value: r, label: r }))} />
+          <MetricsTabs projectId={projectId} envId={envId} value="traces" />
+        </div>
+      </header>
+
+      <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
+        <SearchInput
+          value={q}
+          onChange={setQ}
+          onKeyDown={(e) => e.key === "Enter" && go({ q: q || undefined })}
+          placeholder="name=GET @http.route=/orders status=error kind=server"
+          aria-label="Filter spans"
+          className="min-w-72 flex-1 font-mono"
+          mono
+        />
+        <EnvSelect envs={envs} value={search.env === "all" ? "all" : envId} onChange={(v) => go({ env: v, service: undefined })} />
+        <Select
+          aria-label="Service"
+          className="w-44"
+          value={search.service ?? "all"}
+          onChange={(v) => go({ service: v === "all" ? undefined : v })}
+          items={[{ value: "all", label: "All services" }, ...resources.map((r) => ({ value: r.id, label: r.name, icon: <ResourceIcon icon={r.icon} size={14} name={r.name} /> }))]}
+        />
+        <div className="relative w-28">
+          <Input
+            mono
+            inputMode="numeric"
+            aria-label="Minimum duration in milliseconds"
+            placeholder="min"
+            value={min}
+            onChange={(e) => setMin(e.target.value.replace(/[^\d]/g, ""))}
+            onBlur={() => go({ min: Number(min) || undefined })}
+            onKeyDown={(e) => e.key === "Enter" && go({ min: Number(min) || undefined })}
+            className="pr-8"
+          />
+          <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-2xs text-fg-subtle">ms</span>
+        </div>
+        <Button size="md" variant={search.errors ? "danger" : "secondary"} icon={CircleAlert} aria-pressed={!!search.errors} onClick={() => go({ errors: search.errors ? undefined : true })}>
+          Errors only
+        </Button>
+        {filtered && (
+          <Button
+            size="md"
+            variant="ghost"
+            icon={X}
+            onClick={() => {
+              setQ("");
+              setMin("");
+              go({ service: undefined, q: undefined, min: undefined, errors: undefined });
+            }}
+          >
+            Clear
+          </Button>
+        )}
+      </div>
+
+      {res.error ? (
+        <EmptyState icon={Waypoints} title="Couldn't search traces" body={errText(res.error)} action={<Button onClick={() => res.refetch()}>Try again</Button>} />
+      ) : res.data && !items.length ? (
+        <EmptyState
+          icon={Waypoints}
+          title={filtered ? "No traces match" : "No traces yet"}
+          body={
+            filtered
+              ? `Nothing in the last ${range} matches these filters. Widen the range, or clear a filter.`
+              : "Kild's router starts a span for every request. Services instrumented with OpenTelemetry send theirs automatically: Kild sets the OTEL_* variables in every container. To send from your machine, right-click a service and pick Copy OTEL variables, or run `kild otel <service>`."
+          }
+          action={filtered ? <Button onClick={() => go({ service: undefined, q: undefined, min: undefined, errors: undefined, range: "24h" })}>Clear filters, last 24h</Button> : undefined}
+        />
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <Scatter items={items} span={TRACE_RANGES[range]} hover={hover} onHover={setHover} onOpen={open} loading={!res.data} />
+          <TraceList items={items} loading={!res.data} hover={hover} onHover={setHover} onOpen={open} projectId={projectId} names={names} onFilter={go} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The network spinner, only once a request takes over ui.feedback.spinner_delay (300 ms). */
+export function SlowSpinner({ on }: { on: boolean }) {
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const t = setTimeout(() => setShow(true), getSetting("ui.feedback.spinner_delay"));
+    return () => {
+      clearTimeout(t);
+      setShow(false);
+    };
+  }, [on]);
+  return <SpinnerFill size={12} className={cn("text-fg-subtle transition-opacity duration-[calc(160ms*var(--k-dur,1))]", show ? "opacity-100" : "opacity-0")} />;
+}
+
+// ---------------------------------------------------------------- scatter
+
+function Scatter({ items, span, hover, onHover, onOpen, loading }: { items: TraceSummary[]; span: number; hover: string | null; onHover: (id: string | null) => void; onOpen: (t: TraceSummary) => void; loading: boolean }) {
+  const now = useNow(30_000);
+  const box = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(800);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const H = 96;
+  const pad = 8;
+  const maxD = Math.max(1, ...items.map((t) => t.durationUs));
+  const minD = Math.max(1, Math.min(...items.map((t) => t.durationUs)));
+  const ly = (d: number) => (maxD === minD ? 0.5 : (Math.log(Math.max(1, d)) - Math.log(minD)) / (Math.log(maxD) - Math.log(minD)));
+  const x = (t: number) => pad + ((t - (now - span)) / span) * (w - 2 * pad);
+  const y = (d: number) => H - pad - ly(d) * (H - 2 * pad);
+  if (loading) return <Skeleton className="h-[96px] w-full shrink-0 rounded-lg" />;
+  return (
+    <div ref={box} className="relative h-[96px] shrink-0 rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
+      <svg width={w} height={H} className="block" role="img" aria-label={`Durations of ${items.length} traces over time; slowest ${fmtUs(maxD)}`}>
+        <line x1={pad} x2={w - pad} y1={H - pad} y2={H - pad} stroke="var(--color-line)" />
+        {items.map((t) => {
+          const on = hover === t.traceId;
+          return (
+            // oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- the list below is the keyboard path to the same traces
+            <circle
+              key={t.traceId}
+              cx={x(t.startMs)}
+              cy={y(t.durationUs)}
+              r={on ? 6 : 4}
+              fill={t.error ? "var(--color-danger)" : "var(--color-accent)"}
+              fillOpacity={on ? 1 : 0.55}
+              stroke="var(--color-surface)"
+              strokeWidth={2}
+              className="cursor-pointer transition-[r,fill-opacity] duration-[calc(140ms*var(--k-dur,1))] ease-out"
+              onMouseEnter={() => onHover(t.traceId)}
+              onMouseLeave={() => onHover(null)}
+              onClick={() => onOpen(t)}
+            >
+              <title>{`${t.rootName} · ${fmtUs(t.durationUs)} · ${ago(t.startMs, now)}`}</title>
+            </circle>
+          );
+        })}
+      </svg>
+      <span className="pointer-events-none absolute top-1.5 left-2.5 font-mono text-[10px] text-fg-subtle">{fmtUs(maxD)}</span>
+      <span className="pointer-events-none absolute bottom-2.5 left-2.5 font-mono text-[10px] text-fg-subtle">{fmtUs(minD)}</span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- list
+
+function TraceList({
+  items,
+  loading,
+  hover,
+  onHover,
+  onOpen,
+  projectId,
+  names,
+  onFilter,
+}: {
+  items: TraceSummary[];
+  loading: boolean;
+  hover: string | null;
+  onHover: (id: string | null) => void;
+  onOpen: (t: TraceSummary) => void;
+  projectId: string;
+  names: Record<string, string>;
+  onFilter: (p: Partial<TracesSearch>) => void;
+}) {
+  const now = useNow(30_000);
+  const color = useServiceColor();
+  const max = Math.max(1, ...items.map((t) => t.durationUs));
+  const keys = (e: KeyboardEvent<HTMLElement>, t: TraceSummary) => {
+    if (moveFocus(e.currentTarget.parentElement, e.key)) return e.preventDefault();
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onOpen(t);
+    }
+  };
+  const link = (t: TraceSummary) => `${location.origin}/p/${projectId}/traces/${t.traceId}`;
+  const menu = (t: TraceSummary) => [
+    { kind: "item" as const, label: "Open trace", icon: Waypoints, shortcut: ["enter"], onSelect: () => onOpen(t) },
+    { kind: "item" as const, label: "Copy trace id", icon: Copy, onSelect: () => void copy(t.traceId, "the trace id") },
+    { kind: "item" as const, label: "Copy link", icon: Link2, onSelect: () => void copy(link(t), "the link") },
+    { kind: "separator" as const },
+    { kind: "item" as const, label: `Only “${t.rootName}”`, icon: Filter, onSelect: () => onFilter({ q: `name="${t.rootName}"` }) },
+    { kind: "item" as const, label: `Only ${names[t.resourceId ?? ""] ?? t.service}`, icon: Filter, disabled: t.resourceId ? (false as const) : "This trace's root isn't a Kild service", onSelect: () => onFilter({ service: t.resourceId }) },
+    { kind: "item" as const, label: "Slower than this", icon: Filter, onSelect: () => onFilter({ min: Math.max(1, Math.floor(t.durationUs / 1000)) }) },
+    { kind: "separator" as const },
+    { kind: "item" as const, label: "Open with logs", icon: ScrollText, onSelect: () => onOpen(t) },
+  ];
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
+      <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_200px_56px_180px_80px] gap-3 border-b border-line px-3 py-1.5 text-2xs font-medium text-fg-subtle">
+        <span>Trace</span>
+        <span>Services</span>
+        <span className="text-right">Spans</span>
+        <span>Duration</span>
+        <span className="text-right">Started</span>
+      </div>
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- rich rows, not a native select */}
+      <div role="listbox" aria-label="Traces" className="min-h-0 flex-1 overflow-y-auto p-1">
+        {loading
+          ? Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="m-1 h-7" />)
+          : items.map((t) => (
+              <div
+                key={t.traceId}
+                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- rich rows; a native option can't hold them
+                role="option"
+                aria-selected={hover === t.traceId}
+                tabIndex={0}
+                onClick={() => onOpen(t)}
+                onKeyDown={(e) => keys(e, t)}
+                onMouseEnter={() => onHover(t.traceId)}
+                onMouseLeave={() => onHover(null)}
+                onFocus={() => onHover(t.traceId)}
+                onContextMenu={(e) => openContextMenu(e, menu(t))}
+                className={cn(
+                  "grid h-8 cursor-default grid-cols-[minmax(0,1fr)_200px_56px_180px_80px] items-center gap-3 rounded-sm px-2 text-[13px] outline-none k-ring",
+                  "transition-colors duration-[calc(120ms*var(--k-dur,1))]",
+                  hover === t.traceId ? "bg-white/[0.05]" : "",
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  {t.error ? <CircleAlert size={13} className="shrink-0 text-danger" aria-label="Has a failed span" /> : <span className="size-[13px] shrink-0" />}
+                  <span className="truncate text-fg">{t.rootName || "(unnamed)"}</span>
+                  <span className="truncate text-2xs text-fg-subtle">{t.service}</span>
+                </span>
+                <span className="flex min-w-0 items-center gap-1 overflow-hidden">
+                  {(t.services ?? [t.service]).slice(0, 4).map((s) => (
+                    <span key={s} className="inline-flex max-w-24 shrink-0 items-center gap-1 rounded-full bg-white/[0.05] px-1.5 text-2xs leading-5 text-fg-muted">
+                      <span className="size-1.5 shrink-0 rounded-full" style={{ background: color(s) }} />
+                      <span className="truncate">{s}</span>
+                    </span>
+                  ))}
+                  {(t.services?.length ?? 0) > 4 && <span className="text-2xs text-fg-subtle">+{(t.services?.length ?? 0) - 4}</span>}
+                </span>
+                <span className="text-right font-mono text-2xs text-fg-muted tabular-nums">{t.spans}</span>
+                <span className="flex items-center gap-2">
+                  <span className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.05]">
+                    <span className={cn("absolute inset-y-0 left-0 rounded-full", t.error ? "bg-danger" : "bg-accent")} style={{ width: `${Math.max(2, (t.durationUs / max) * 100)}%` }} />
+                  </span>
+                  <span className="w-14 text-right font-mono text-2xs text-fg tabular-nums">{fmtUs(t.durationUs)}</span>
+                </span>
+                <span className="text-right text-2xs text-fg-subtle tabular-nums" title={new Date(t.startMs).toLocaleString()}>
+                  {ago(t.startMs, now)}
+                </span>
+              </div>
+            ))}
+      </div>
+    </div>
+  );
+}
+

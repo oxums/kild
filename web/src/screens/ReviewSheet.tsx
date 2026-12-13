@@ -14,7 +14,7 @@ import { qk, useChangeset, useEnvironmentView } from "@/api/queries";
 import type { EnvironmentView, JsonSchema, StagedChange } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
-import { applyStaged, copy, discard, errorText, restage } from "@/panel/ops";
+import { applyStaged, copy, discard, errorText, refreshEnv, restage } from "@/panel/ops";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
@@ -62,10 +62,12 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
       let cs = null;
       for (const c of list) cs = await api.discardChange(envId, c.id);
       qc.setQueryData<EnvironmentView>(qk.env(envId), (v) => (v ? { ...v, changeset: cs?.state === "draft" && cs.changes.length ? cs : null } : v));
+      void refreshEnv(envId);
       toast({
         title: `Discarded ${list.length} changes to ${name}`,
         undo: async () => {
           for (const c of list) await restage(envId, c);
+          await refreshEnv(envId);
         },
       });
     } catch (e) {
@@ -105,10 +107,12 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
     try {
       await api.discardAll(envId);
       qc.setQueryData<EnvironmentView>(qk.env(envId), (v) => (v ? { ...v, changeset: null } : v));
+      void refreshEnv(envId);
       toast({
         title: `Discarded ${dropped.length} changes`,
         undo: async () => {
           for (const c of dropped) await restage(envId, c);
+          await refreshEnv(envId);
         },
       });
       onOpenChange(false);

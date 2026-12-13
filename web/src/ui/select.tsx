@@ -106,6 +106,8 @@ export function Select<T extends string>({
               "transition-[opacity,scale] duration-[calc(180ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.3,0.64,1)]",
               "data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-[calc(100ms*var(--k-dur,1))]",
               "data-[side=none]:data-starting-style:scale-100",
+              // rich rows truncate their subtitle, so the popup needs a definite width: the trigger's, at least 20rem
+              rich && "w-[max(var(--anchor-width),20rem)] max-w-[calc(100vw-2rem)]",
             )}
           >
             <Base.List className="min-h-0 overflow-y-auto overscroll-contain">
@@ -114,27 +116,39 @@ export function Select<T extends string>({
                   key={it.value}
                   value={it.value}
                   className={cn(
-                    "flex cursor-default items-center gap-2 rounded-sm pr-2 pl-1.5 text-[13px] outline-none select-none",
-                    rich ? "max-w-80 py-1.5" : density === "comfortable" ? "h-[30px]" : "h-[26px]",
-                    "data-highlighted:bg-white/[0.08]",
+                    "group flex cursor-default items-center gap-2 rounded-sm pr-2 pl-1.5 text-[13px] outline-none select-none",
+                    rich ? "py-1" : density === "comfortable" ? "h-[30px]" : "h-[26px]",
+                    "data-highlighted:bg-white/[0.08] data-selected:bg-accent/[0.14] data-selected:data-highlighted:bg-accent/[0.22]",
                   )}
                 >
-                  <span className="grid size-4 shrink-0 place-items-center">
-                    <Base.ItemIndicator>
-                      <Check size={13} strokeWidth={2.2} />
-                    </Base.ItemIndicator>
+                  {/* One slot: the check takes the icon's place on the selected row (as in context menus). */}
+                  <span className="relative grid size-4 shrink-0 place-items-center text-accent">
+                    {it.icon && (
+                      <span className="grid place-items-center text-fg-muted transition-[opacity,scale] duration-[calc(180ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.3,0.64,1)] group-data-selected:scale-50 group-data-selected:opacity-0">
+                        {it.icon}
+                      </span>
+                    )}
+                    <Check
+                      size={13}
+                      strokeWidth={2.4}
+                      aria-hidden
+                      className="absolute scale-50 opacity-0 transition-[opacity,scale] duration-[calc(180ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.3,0.64,1)] group-data-selected:scale-100 group-data-selected:opacity-100"
+                    />
                   </span>
-                  {it.icon && <span className="grid size-4 shrink-0 place-items-center text-fg-muted">{it.icon}</span>}
                   {rich ? (
-                    <span className="flex min-w-0 flex-1 flex-col self-start">
+                    <span className="flex min-w-0 flex-1 flex-col">
                       <span className="flex items-center gap-1.5">
                         <Base.ItemText className="min-w-0 truncate">{it.label}</Base.ItemText>
                         <Badge it={it} />
+                        {it.extra && (
+                          <span {...keep} className="ml-auto shrink-0 text-2xs opacity-0 transition-opacity duration-150 group-data-highlighted:opacity-100">
+                            {it.extra}
+                          </span>
+                        )}
                       </span>
-                      {(it.description || it.extra) && (
-                        <span className="text-2xs leading-4 text-fg-subtle">
-                          {it.description}{" "}
-                          {it.extra && <span {...keep}>{it.extra}</span>}
+                      {it.description && (
+                        <span className="truncate text-2xs leading-4 text-fg-subtle" title={it.description}>
+                          {it.description}
                         </span>
                       )}
                     </span>

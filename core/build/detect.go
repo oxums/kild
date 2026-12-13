@@ -115,12 +115,13 @@ func connectMessage(err error) string {
 
 // DetectInput is what the dashboard knows before the first build.
 type DetectInput struct {
-	Repo           string `json:"repo" doc:"github.com/owner/name, a clone URL, or an upload name." minLength:"1"`
-	Branch         string `json:"branch,omitempty" doc:"Empty: the default branch."`
-	Commit         string `json:"commit,omitempty"`
-	RootDirectory  string `json:"rootDirectory,omitempty"`
-	DockerfilePath string `json:"dockerfilePath,omitempty"`
-	Builder        string `json:"builder,omitempty" enum:"auto,dockerfile,buildpacks,railpack,static" doc:"The service's builder setting. Default auto: a Dockerfile if there is one, else Railpack."`
+	Repo           string            `json:"repo" doc:"github.com/owner/name, a clone URL, or an upload name." minLength:"1"`
+	Branch         string            `json:"branch,omitempty" doc:"Empty: the default branch."`
+	Commit         string            `json:"commit,omitempty"`
+	RootDirectory  string            `json:"rootDirectory,omitempty"`
+	DockerfilePath string            `json:"dockerfilePath,omitempty"`
+	Builder        string            `json:"builder,omitempty" enum:"auto,dockerfile,buildpacks,railpack,static,actions" doc:"The service's builder setting. Default auto: a Dockerfile if there is one, else Railpack. actions: b/gh (a GitHub Actions artifact)."`
+	Options        map[string]string `json:"options,omitempty" doc:"The service's builder options (BuildRequest.options; b/gh: workflow, artifact, executable)."`
 }
 
 // Attempt is one builder's answer.
@@ -132,13 +133,15 @@ type Attempt struct {
 
 // DetectResult is the plan shown before the first build.
 type DetectResult struct {
-	Matched  bool              `json:"matched" doc:"False: no builder fits; see attempts and notes."`
-	Builder  string            `json:"builder,omitempty" doc:"Component id of the builder that fits."`
-	Instance string            `json:"instance,omitempty" doc:"Its component instance."`
-	Plan     *builderv1.Plan   `json:"plan,omitempty"`
-	Attempts []Attempt         `json:"attempts"`
-	Notes    []string          `json:"notes,omitempty"`
-	Source   *builderv1.Source `json:"-"`
+	Matched  bool            `json:"matched" doc:"False: no builder fits; see attempts and notes."`
+	Builder  string          `json:"builder,omitempty" doc:"Component id of the builder that fits."`
+	Instance string          `json:"instance,omitempty" doc:"Its component instance."`
+	Plan     *builderv1.Plan `json:"plan,omitempty"`
+	// What to save in the service's builderOptions: the options given, with the builder's proposals filling the rest.
+	BuilderOptions map[string]string `json:"builderOptions,omitempty"`
+	Attempts       []Attempt         `json:"attempts"`
+	Notes          []string          `json:"notes,omitempty"`
+	Source         *builderv1.Source `json:"-"`
 }
 
 // builderOrder is which builder components a setting tries, in order (docs/07: a Dockerfile wins, else Railpack).
@@ -148,6 +151,8 @@ func builderOrder(setting string) []string {
 		return []string{"b/dockerfile"}
 	case "buildpacks", "railpack", "static":
 		return []string{"b/railpack"}
+	case "actions":
+		return []string{"b/gh"}
 	}
 	return []string{"b/dockerfile", "b/railpack"}
 }
@@ -191,7 +196,7 @@ func Detect(ctx context.Context, h Host, in DetectInput) (*DetectResult, error) 
 		if b.Component == "b/railpack" {
 			s = &builderv1.Source{Kind: src.Kind, RootDir: src.RootDir} // a Dockerfile path means nothing to Railpack
 		}
-		d, err := c.Detect(ctx, connect.NewRequest(&builderv1.DetectRequest{Source: s}))
+		d, err := c.Detect(ctx, connect.NewRequest(&builderv1.DetectRequest{Source: s, Options: in.Options}))
 		if err != nil {
 			res.Attempts = append(res.Attempts, Attempt{Builder: b.Component, Error: connectMessage(err)})
 			continue
@@ -199,6 +204,7 @@ func Detect(ctx context.Context, h Host, in DetectInput) (*DetectResult, error) 
 		res.Attempts = append(res.Attempts, Attempt{Builder: b.Component, Matched: d.Msg.Matched})
 		if d.Msg.Matched {
 			res.Matched, res.Builder, res.Instance, res.Plan = true, b.Component, b.ID, d.Msg.Plan
+			res.BuilderOptions = PlanOptions(in.Options, d.Msg.Plan)
 			return res, nil
 		}
 		if d.Msg.Plan != nil && res.Plan == nil {
@@ -206,4 +212,22 @@ func Detect(ctx context.Context, h Host, in DetectInput) (*DetectResult, error) 
 		}
 	}
 	return res, nil
+}
+
+// PlanOptions is the service's builder options with a Detect plan's proposals
+// filling the keys it leaves empty: what the service sets always wins.
+func PlanOptions(given map[string]string, plan *builderv1.Plan) map[string]string {
+	out := map[string]string{}
+	for k, v := range plan.GetOptions() {
+		out[k] = v
+	}
+	for k, v := range given {
+		if v != "" {
+			out[k] = v
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }

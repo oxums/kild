@@ -13,12 +13,12 @@ const STARTUP_TIMEOUT = Number(process.env.KILD_E2E_STARTUP_TIMEOUT ?? 60_000);
 
 export default async function globalSetup() {
   // A built binary, not `go run`: on Windows stopping `go run` leaves the server alive on the port.
-  const bin = join(root, "bin", `kild-e2e${exe}`);
+  const bin = join(root, "bin", `kild-e2e-${KILD_PORT}${exe}`);
   mkdirSync(dirname(bin), { recursive: true });
   const build = spawnSync("go", ["build", "-o", bin, "./cmd/kild"], { cwd: root, stdio: "inherit", env: { ...process.env, CGO_ENABLED: "0" } });
   if (build.status !== 0) throw new Error("go build ./cmd/kild failed");
 
-  const data = process.env.KILD_E2E_DATA ?? join(root, ".kild-dev-e2e"); // the name must contain "dev" for --reset
+  const data = process.env.KILD_E2E_DATA ?? join(root, `.kild-dev-e2e-${KILD_PORT}`); // per port: parallel runs must not share a database; the name must contain "dev" for --reset
   const kild = spawn(bin, ["dev", "--reset", "--data", data, "--listen", `127.0.0.1:${KILD_PORT}`, "--web-url", WEB_URL, "--log-level", "warn"], {
     cwd: root,
     stdio: ["ignore", "pipe", "pipe"],

@@ -11,6 +11,7 @@ import {
 } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
 import { projectsQuery, sessionQuery } from "@/api/queries";
+import { parseSearch as parseAuditSearch } from "@/audit/logic";
 import { CanvasPage } from "@/shell/CanvasPage";
 import { AppShell } from "@/shell/AppShell";
 import { RootLayout } from "@/shell/RootLayout";
@@ -18,8 +19,11 @@ import { NotFound } from "@/shell/NotFound";
 import { lastLocation } from "./last";
 import { queryClient } from "./queryClient";
 
-export type PanelTab = "deployments" | "variables" | "metrics" | "shell" | "settings";
-const TABS: PanelTab[] = ["deployments", "variables", "metrics", "shell", "settings"];
+/** Bucket panel tabs (web/src/buckets); "settings" is shared with the service panel. */
+export type BucketTab = "objects" | "keys" | "usage" | "connect";
+const BUCKET_TABS: BucketTab[] = ["objects", "keys", "usage", "connect"];
+export type PanelTab = "deployments" | "variables" | "metrics" | "shell" | "settings" | "files" | "cron" | BucketTab;
+const TABS: PanelTab[] = ["deployments", "variables", "metrics", "shell", "settings", "files", "cron", ...BUCKET_TABS];
 
 export interface CanvasSearch {
   /** Selected resource ids, comma-separated. */
@@ -106,13 +110,15 @@ export const canvasRoute = createRoute({
 export const metricsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/p/$projectId/e/$envId/metrics",
+  validateSearch: (s: Record<string, unknown>): { section?: "dashboards" } => (s.section === "dashboards" ? { section: "dashboards" } : {}),
   component: lazyRouteComponent(() => import("@/shell/routePages"), "MetricsRoute"),
 });
 
 export const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
-  validateSearch: (s: Record<string, unknown>): { q?: string } => ({ q: str(s.q) }),
+  // section: a group to scroll to and highlight, e.g. sources.github (GitHub's return page).
+  validateSearch: (s: Record<string, unknown>): { q?: string; section?: string } => ({ q: str(s.q), section: str(s.section) }),
   component: lazyRouteComponent(() => import("@/shell/SettingsPage"), "SettingsPage"),
 });
 
@@ -128,6 +134,73 @@ export const componentRoute = createRoute({
   component: lazyRouteComponent(() => import("@/shell/routePages"), "ComponentRoute"),
 });
 
+export const notificationsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/notifications",
+  validateSearch: (s: Record<string, unknown>): { tab?: "settings" } => ({ tab: s.tab === "settings" ? "settings" : undefined }),
+  component: lazyRouteComponent(() => import("@/notify/NotificationsPage"), "NotificationsPage"),
+});
+
+export const backupsSettingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/settings/backups",
+  // new: open the Add destination or Export instance dialog (palette, policy editor); env: the policies' environment.
+  validateSearch: (s: Record<string, unknown>): { new?: "export" | "destination"; env?: string } => ({ new: s.new === "export" || s.new === "destination" ? s.new : undefined, env: str(s.env) }),
+  component: lazyRouteComponent(() => import("@/backups/BackupsPage"), "BackupsPage"),
+});
+
+/** A project's webhooks (web/src/notify/webhooks). webhook: the selected one (notification links use it); delivery: the open delivery; status, type: log filters. */
+export interface WebhooksSearch {
+  webhook?: string;
+  delivery?: string;
+  status?: "pending" | "retrying" | "succeeded" | "failed";
+  type?: string;
+}
+
+export const webhooksRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/webhooks",
+  validateSearch: (s: Record<string, unknown>): WebhooksSearch => ({
+    webhook: str(s.webhook),
+    delivery: str(s.delivery),
+    status: ["pending", "retrying", "succeeded", "failed"].includes(s.status as string) ? (s.status as WebhooksSearch["status"]) : undefined,
+    type: str(s.type),
+  }),
+  component: lazyRouteComponent(() => import("@/notify/webhooks/WebhooksPage"), "WebhooksPage"),
+});
+
+export const cacheSettingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/settings/cache",
+  component: lazyRouteComponent(() => import("@/cache/CachePage"), "CachePage"),
+});
+
+/** API tokens and federation trust rules (web/src/tokens). new: open the create-token dialog (type preset) or the trust wizard; project: the trust rules' project. */
+export interface TokensSearch {
+  new?: "token" | "trust";
+  type?: "pat" | "prj" | "dep";
+  project?: string;
+}
+
+export const tokensRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/tokens",
+  validateSearch: (s: Record<string, unknown>): TokensSearch => ({
+    new: s.new === "token" || s.new === "trust" ? s.new : undefined,
+    type: s.type === "pat" || s.type === "prj" || s.type === "dep" ? s.type : undefined,
+    project: str(s.project),
+  }),
+  component: lazyRouteComponent(() => import("@/tokens/TokensPage"), "TokensPage"),
+});
+
+/** The audit log (web/src/audit): filters, the open entry and ?verify=1 live in the URL (audit/logic.ts parseSearch). */
+export const auditRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/audit",
+  validateSearch: parseAuditSearch,
+  component: lazyRouteComponent(() => import("@/audit/AuditPage"), "AuditPage"),
+});
+
 const doctorRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/doctor",
@@ -140,11 +213,109 @@ const galleryRoute = createRoute({
   component: lazyRouteComponent(() => import("@/ui/Gallery"), "UIGallery"),
 });
 
+/** Team (web/src/team): section (tab), workspace and the open invite dialog live in the URL. */
+export type TeamTab = "members" | "invites" | "users" | "quotas" | "sso" | "account";
+const TEAM_TABS: TeamTab[] = ["members", "invites", "users", "quotas", "sso", "account"];
+export const teamRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/team",
+  validateSearch: (s: Record<string, unknown>): { section?: TeamTab; ws?: string; new?: "invite" } => ({ section: TEAM_TABS.includes(s.section as TeamTab) ? (s.section as TeamTab) : undefined, ws: str(s.ws), new: s.new === "invite" ? "invite" : undefined }),
+  component: lazyRouteComponent(() => import("@/team/TeamPage"), "TeamPage"),
+});
+
+/** Invite links (public: works signed out); the secret is in the #token= fragment. */
+const inviteRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/invite",
+  component: lazyRouteComponent(() => import("@/team/InvitePage"), "InvitePage"),
+});
+
+/** Traces (web/src/traces): search filters live in the URL so a copied link reopens the same search. */
+export interface TracesSearch {
+  env?: string;
+  service?: string;
+  q?: string;
+  /** Minimum span duration, ms. */
+  min?: number;
+  errors?: boolean;
+  range?: "15m" | "1h" | "6h" | "24h" | "7d";
+}
+const TRACE_RANGES = ["15m", "1h", "6h", "24h", "7d"];
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : typeof v === "string" && Number(v) > 0 ? Number(v) : undefined);
+
+export const tracesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/traces",
+  validateSearch: (s: Record<string, unknown>): TracesSearch => ({
+    env: str(s.env),
+    service: str(s.service),
+    q: str(s.q),
+    min: num(s.min),
+    errors: s.errors === true || s.errors === "true" || s.errors === 1 ? true : undefined,
+    range: TRACE_RANGES.includes(s.range as string) ? (s.range as TracesSearch["range"]) : undefined,
+  }),
+  component: lazyRouteComponent(() => import("@/traces/TracesPage"), "TracesPage"),
+});
+
+/** One trace: span is the selected span (its details panel is open). */
+export const traceRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/traces/$traceId",
+  validateSearch: (s: Record<string, unknown>): { span?: string } => ({ span: str(s.span) }),
+  component: lazyRouteComponent(() => import("@/traces/TraceView"), "TraceView"),
+});
+
+export const dashboardsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/dashboards",
+  component: lazyRouteComponent(() => import("@/dashboards/DashboardsPage"), "DashboardsPage"),
+});
+
+/** One dashboard (web/src/dashboards): environment, range, refresh (seconds) and edit mode live in the URL. */
+export interface DashboardSearch {
+  env?: string;
+  range?: "5m" | "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
+  refresh?: number;
+  edit?: boolean;
+}
+const DASH_RANGES = ["5m", "15m", "1h", "6h", "24h", "7d", "30d"];
+export const dashboardRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/dashboards/$dashboardId",
+  validateSearch: (s: Record<string, unknown>): DashboardSearch => ({
+    env: str(s.env),
+    range: DASH_RANGES.includes(s.range as string) ? (s.range as DashboardSearch["range"]) : undefined,
+    refresh: s.refresh === 0 || s.refresh === "0" ? 0 : num(s.refresh),
+    edit: s.edit === true || s.edit === "true" ? true : undefined,
+  }),
+  component: lazyRouteComponent(() => import("@/dashboards/DashboardView"), "DashboardView"),
+});
+
+/** Monitors (web/src/monitors): monitor is the open one; new opens the editor with that kind; service and env preset its scope. */
+export interface MonitorsSearch {
+  monitor?: string;
+  new?: "metric" | "logs" | "absence" | "uptime";
+  service?: string;
+  env?: string;
+}
+export const monitorsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/monitors",
+  validateSearch: (s: Record<string, unknown>): MonitorsSearch => ({
+    monitor: str(s.monitor),
+    new: ["metric", "logs", "absence", "uptime"].includes(s.new as string) ? (s.new as MonitorsSearch["new"]) : undefined,
+    service: str(s.service),
+    env: str(s.env),
+  }),
+  component: lazyRouteComponent(() => import("@/monitors/MonitorsPage"), "MonitorsPage"),
+});
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   setupRoute,
   galleryRoute,
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute]),
+  inviteRoute,
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute]),
 ]);
 
 export const router = createRouter({

@@ -1,0 +1,116 @@
+// UNSTABLE: may change without notice until Phase 2 freezes it.
+//
+// kild.files.v1 holds the file messages that container backends (a workload's
+// filesystem, kild.container.v1) and volume drivers (a volume's contents,
+// kild.volume.v1) share. The dashboard's file browser, SFTP on the SSH gateway
+// and the sandbox file API all go through them (docs/17-adopted-features.md
+// "File browser", docs/06-networking.md "SSH gateway").
+//
+// Rules every implementation keeps:
+//   - Paths are absolute ("/etc/nginx/nginx.conf") inside the target's root and
+//     never resolve outside it, symlinks included.
+//   - /proc, /sys and /dev of a workload are listed but never opened:
+//     PermissionDenied, FileInfo.special set.
+//   - Files a call creates take the owner of their parent directory, so
+//     user-namespaced workloads can still write them.
+//   - Errors use connect codes: NotFound, AlreadyExists, PermissionDenied,
+//     InvalidArgument, FailedPrecondition (not a directory, not empty).
+syntax = "proto3";
+
+package kild.files.v1;
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/files/v1;filesv1";
+
+message FileInfo {
+  string name = 1; // base name; "/" for the root
+  uint64 size = 2;
+  uint32 mode = 3; // permission bits (0o777 and setuid/setgid/sticky)
+  int64 modified_ms = 4;
+  uint32 uid = 5;
+  uint32 gid = 6;
+  bool is_dir = 7;
+  bool is_link = 8;
+  string link_target = 9; // symlinks only
+  bool special = 10; // devices, sockets, pipes and the /proc, /sys, /dev trees: never opened
+}
+
+message ListOp {
+  string path = 1;
+  uint32 limit = 2; // 0: the implementation's own cap
+}
+
+message StatOp {
+  string path = 1;
+}
+
+message MkdirOp {
+  string path = 1;
+  uint32 mode = 2; // 0: 0o755
+  bool parents = 3; // like mkdir -p; an existing directory is then not an error
+}
+
+message RenameOp {
+  string from = 1;
+  string to = 2;
+  bool overwrite = 3; // false: AlreadyExists when to exists
+}
+
+message RemoveOp {
+  string path = 1;
+  bool recursive = 2; // false: FailedPrecondition for a non-empty directory
+}
+
+message ChmodOp {
+  string path = 1;
+  uint32 mode = 2;
+}
+
+message FilesRequest {
+  string target = 1; // container backends: the workload handle; volume drivers: the volume id
+  oneof op {
+    ListOp list = 2;
+    StatOp stat = 3;
+    MkdirOp mkdir = 4;
+    RenameOp rename = 5;
+    RemoveOp remove = 6;
+    ChmodOp chmod = 7;
+  }
+}
+
+message FilesResponse {
+  repeated FileInfo entries = 1; // list: sorted by name
+  bool truncated = 2; // list stopped at its limit
+  FileInfo info = 3; // stat, mkdir, rename (the new path), chmod
+}
+
+message ReadFileRequest {
+  string target = 1;
+  string path = 2;
+  int64 offset = 3;
+  int64 length = 4; // 0: to the end
+}
+
+message ReadFileResponse {
+  FileInfo info = 1; // first message only
+  bytes data = 2;
+}
+
+message WriteStart {
+  string target = 1;
+  string path = 2;
+  uint32 mode = 3; // for a new file; 0: 0o644
+  bool exclusive = 4; // AlreadyExists when the file exists
+  bool truncate = 5; // replace the content; false: write over it at offset
+  int64 offset = 6;
+}
+
+message WriteFileRequest {
+  oneof msg {
+    WriteStart start = 1; // first message
+    bytes data = 2;
+  }
+}
+
+message WriteFileResponse {
+  FileInfo info = 1;
+}

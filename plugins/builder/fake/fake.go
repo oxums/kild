@@ -305,7 +305,7 @@ var stepLines = map[string][]string{
 	"copy":   {"DONE 0.%ds"},
 	"build":  {"compiling %d modules", "✓ built in %d.%ds", "dist/assets/index-%x.js  %d.%d kB", "warning: %d unused imports"},
 	"run":    {"cc -O2 -c main.c -o main.o (%d)", "linking %d objects", "DONE %d.%ds"},
-	"export": {"exporting layers %d.%ds done", "writing image sha256:%x done", "pushing layer sha256:%x %d.%dMB", "pushing manifest done"},
+	"export": {"exporting layers 0.%ds done", "writing image sha256:%x done", "pushing layer sha256:%x %d.%dMB", "pushing manifest done"},
 }
 
 func line(s *builderv1.Step, buildID string, j int) string {
@@ -317,7 +317,7 @@ func line(s *builderv1.Step, buildID string, j int) string {
 	t := ts[j%len(ts)]
 	args := make([]any, strings.Count(t, "%"))
 	for i := range args {
-		args[i] = int(h>>(i*7)) % 900
+		args[i] = int((h >> (i * 7)) % 900) // reduce before converting: a uint64 above MaxInt64 turned negative ("DONE 0.-46s")
 	}
 	return fmt.Sprintf(t, args...)
 }

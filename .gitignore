@@ -28,7 +28,7 @@ node_modules/
 !.env.example
 
 # Playwright
-test/e2e/test-results/
+test/e2e/test-results*/
 test/e2e/playwright-report/
 test/e2e/blob-report/
 
@@ -40,3 +40,6 @@ test/e2e/blob-report/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Machine-wide lock of scripts/heavy.sh
+/.heavy.lock/

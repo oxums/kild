@@ -34,6 +34,7 @@ if (typeof document !== "undefined") {
     "ui.color.net_in",
     "ui.color.net_out",
     "ui.color.ram",
+    "ui.color.storage",
     "ui.color.cpu",
     "ui.canvas.sparkline_stroke",
     "ui.canvas.sparkline_smooth",
@@ -42,12 +43,19 @@ if (typeof document !== "undefined") {
   for (const k of keys) subscribeSetting(k, () => all.forEach(request));
 }
 
-const series = [
+/** One stacked line: a column of a MetricWindow (metricsStore's for the id, unless `window` gives another). */
+export interface Series {
+  key: "netIn" | "netOut" | "mem" | "cpu";
+  color: Extract<SettingKey, `ui.color.${string}`>;
+  window?: (id: string) => MetricWindow;
+}
+
+const serviceSeries: readonly Series[] = [
   { key: "netIn", color: "ui.color.net_in" },
   { key: "netOut", color: "ui.color.net_out" },
   { key: "mem", color: "ui.color.ram" },
   { key: "cpu", color: "ui.color.cpu" },
-] as const;
+];
 
 const GAP = 6;
 const buf = { xs: new Float32Array(256), ys: new Float32Array(256) };
@@ -85,7 +93,7 @@ function stroke(ctx: CanvasRenderingContext2D, xs: Float32Array, ys: Float32Arra
   ctx.stroke();
 }
 
-function draw(canvas: HTMLCanvasElement, id: string) {
+function draw(canvas: HTMLCanvasElement, id: string, series: readonly Series[]) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
   const cssW = canvas.clientWidth;
@@ -108,15 +116,15 @@ function draw(canvas: HTMLCanvasElement, id: string) {
   ctx.lineWidth = lw;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  const w = metricsStore.get(id);
   const bandH = (cssH - GAP * (series.length - 1)) / series.length;
   const pad = lw / 2 + 0.5;
-  // Fewer samples than the window: the line grows in from the right like a live trace.
-  const filled = w.cap ? Math.min(1, w.count / w.cap) : 0;
-  const x0 = pad + (cssW - 2 * pad) * (1 - filled);
-  const spanX = cssW - pad - x0;
 
   series.forEach((s, i) => {
+    const w = s.window?.(id) ?? metricsStore.get(id);
+    // Fewer samples than the window: the line grows in from the right like a live trace.
+    const filled = w.cap ? Math.min(1, w.count / w.cap) : 0;
+    const x0 = pad + (cssW - 2 * pad) * (1 - filled);
+    const spanX = cssW - pad - x0;
     const top = i * (bandH + GAP);
     ctx.strokeStyle = getSetting(s.color);
     const n = downsample(w, w[s.key], points, buf.ys);
@@ -152,12 +160,13 @@ export function redrawSparklines() {
   all.forEach(request);
 }
 
-export function Sparklines({ id, className }: { id: string; className?: string }) {
+/** `series` defaults to the service's four (net in, net out, RAM, CPU); pass a stable (module-level) list. */
+export function Sparklines({ id, className, series = serviceSeries }: { id: string; className?: string; series?: readonly Series[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current;
     if (!c) return;
-    const d = () => draw(c, id);
+    const d = () => draw(c, id, series);
     all.add(d);
     request(d);
     const off = metricsStore.subscribe(id, () => request(d));
@@ -169,6 +178,6 @@ export function Sparklines({ id, className }: { id: string; className?: string }
       all.delete(d);
       dirty.delete(d);
     };
-  }, [id]);
+  }, [id, series]);
   return <canvas ref={ref} aria-hidden className={className} />;
 }

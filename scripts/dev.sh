@@ -24,7 +24,7 @@ trap stop EXIT INT TERM
 
 if [ -f web/package.json ]; then
 	echo "▸ starting the web dev server (web/)"
-	(cd web && exec bun run dev) &
+	(cd web && exec bun run dev --bypass-lock) &
 	pids+=($!)
 else
 	echo "· web/ not set up yet: running the server only"

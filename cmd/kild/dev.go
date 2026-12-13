@@ -29,6 +29,7 @@ var devFakes = []struct {
 	{"o/fake", "Fake telemetry", nil},
 	{"g/fake", "Fake source", nil},
 	{"v/fake", "Fake volumes", nil},
+	{"s/fake", "Fake buckets", nil},
 }
 
 func init() {

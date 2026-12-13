@@ -4,7 +4,7 @@ import type { Icon, Resource } from "@/api/types";
 import type { Folder } from "@/panel/upload";
 import { cleanMountPath, mountPathError } from "../attach";
 import { detect, guessIcon, joinImage, parseCompose, parseDockerRun, registryLabel, splitImage, type Detected } from "../detect";
-import { engines, templates, type AddTypeId, type EngineId } from "./catalog";
+import { engines, type AddTypeId } from "./catalog";
 
 /** One resource the plan stages. */
 export interface StageItem {
@@ -33,6 +33,8 @@ export interface Plan {
   lines: string[];
   /** Why nothing can be staged yet. */
   error?: string;
+  /** The server is still working out the plan (template previews): the card shows what it has, dimmed. */
+  loading?: boolean;
 }
 
 /** Every form's values; each type reads the ones it needs. "" means "use the inferred value". */
@@ -40,13 +42,26 @@ export interface Draft {
   name: string;
   repo: string;
   branch: string;
+  /** The picked repository's default branch (the repo picker), used when Branch is empty. */
+  repoBranch: string;
+  /** The folder to build in a monorepo; "" = the repository root. */
+  rootDir: string;
   image: string;
   tag: string;
-  engine: EngineId;
+  /** Database: the quick-add template's id (postgres, redis…). */
+  engine: string;
+  /** Database: its version input; "" = the template's default. */
   version: string;
   /** Compose YAML or a docker run command. */
   text: string;
+  /** Template: the gallery template picked; "" = browsing the gallery. */
   template: string;
+  /** Template: input values by name (missing ones take their defaults). */
+  values: Record<string, string>;
+  /** Database: the service that gets its connection variables; "" = none, undefined = the selected service. */
+  connectTo?: string;
+  /** Compose: files by name for interpolation and env_file (".env" and the others it reads). */
+  envFiles: Record<string, string>;
   /** Compose services left out of the import. */
   skip: string[];
   /** A volume's size in bytes; 0 = the default. */
@@ -72,12 +87,16 @@ export const emptyDraft = (): Draft => ({
   name: "",
   repo: "",
   branch: "",
+  repoBranch: "",
+  rootDir: "",
   image: "",
   tag: "",
   engine: "postgres",
   version: "",
   text: "",
-  template: templates[0]!.id,
+  template: "",
+  values: {},
+  envFiles: {},
   skip: [],
   size: 0,
   attachTo: "",
@@ -93,7 +112,7 @@ export interface PlanDefaults {
   branch: string;
   tag: string;
   /** Default version of an engine (the first one offered). */
-  version(e: EngineId): string;
+  version(e: string): string;
   maxCompose: number;
   /** Bytes of a new volume. */
   volumeSize?: number;
@@ -111,6 +130,14 @@ export interface PlanDefaults {
 
 const short = (url: string) => url.replace(/^https?:\/\//, "").replace(/\.git$/, "");
 
+/** "/apps/web/" → "apps/web" (the repository root is ""); an error for paths that leave the repository. */
+export function cleanRootDir(raw: string): { dir: string; error?: string } {
+  const dir = raw.trim().replace(/\\/g, "/").replace(/\/{2,}/g, "/").replace(/^\.?\/+|\/+$/g, "");
+  const parts = dir.split("/");
+  if (parts.includes("..")) return { dir, error: "The root directory must be inside the repository: remove the .. from it." };
+  return { dir: parts.filter((x) => x && x !== ".").join("/") };
+}
+
 function repoPlan(type: "repo" | "git", d: Draft, o: PlanDefaults): Plan {
   const raw = d.repo.trim();
   if (!raw) return { items: [], lines: [], error: type === "repo" ? "Paste a GitHub URL or type owner/name." : "Paste a Git URL (https or ssh)." };
@@ -127,11 +154,16 @@ function repoPlan(type: "repo" | "git", d: Draft, o: PlanDefaults): Plan {
     repo = raw.replace(/\/$/, "");
     name = repo.split("/").pop()!.replace(/\.git$/, "");
   } else return { items: [], lines: [], error: type === "repo" ? "That isn't a GitHub repository URL." : "That isn't a Git URL." };
-  branch ||= o.branch;
+  branch ||= d.repoBranch.trim() || o.branch;
+  const root = cleanRootDir(d.rootDir);
+  if (root.error) return { items: [], lines: [], error: root.error };
   const n = d.name.trim() || name;
   const lines = [`Builds ${short(repo)} from the ${branch} branch`, "Builder picked on the first build: the repo's Dockerfile, or Railpack"];
+  if (root.dir) lines.splice(1, 0, `Builds from /${root.dir}`);
   if (type === "git" || !repo.includes("github.com")) lines.push("Public repositories only for now: GitLab and Gitea connections arrive in P3");
-  return { items: [{ name: n, kind: "service", icon: guessIcon(`${n} ${repo}`), source: { repo, branch } }], lines };
+  const item: StageItem = { name: n, kind: "service", icon: guessIcon(`${n} ${repo}`), source: { repo, branch } };
+  if (root.dir) item.config = { rootDirectory: root.dir };
+  return { items: [item], lines };
 }
 
 function imagePlan(d: Draft, o: PlanDefaults): Plan {
@@ -169,16 +201,6 @@ function folderPlan(d: Draft): Plan {
   const lines = [`Uploads ${f.name} when you deploy, leaving out what .gitignore and .kildignore do`];
   lines.push(top.has("Dockerfile") ? "Builds with the folder's Dockerfile" : "Builder picked on the first build: Railpack reads the folder");
   return { items: [{ name: n, kind: "service", icon: marker ? guessIcon(`${marker} ${n}`) : guessIcon(n) }], lines };
-}
-
-function databasePlan(d: Draft, o: PlanDefaults): Plan {
-  const e = engines.find((x) => x.id === d.engine) ?? engines[0]!;
-  const version = d.version.trim() || o.version(e.id);
-  const image = `${e.image}:${version}`;
-  return {
-    items: [{ name: d.name.trim() || e.id, kind: "database", icon: e.icon, source: { image } }],
-    lines: [`Runs ${e.label} ${version} (${image})`, "Memory, connections and backups are in its Settings after adding"],
-  };
 }
 
 const iconFor = (name: string, image = "") => guessIcon(`${name} ${image}`);
@@ -290,13 +312,12 @@ export function plan(type: AddTypeId, d: Draft, o: PlanDefaults): Plan {
       case "image":
         return imagePlan(d, o);
       case "database":
-        return databasePlan(d, o);
+        // The server renders the quick-add template (canvas/add uses templates/picker).
+        return { items: [], lines: [], error: "Pick a database.", loading: true };
       case "compose":
         return composePlan(d.text, d, o);
-      case "template": {
-        const t = templates.find((x) => x.id === d.template) ?? templates[0]!;
-        return composePlan(t.compose, { ...d, skip: [] }, o);
-      }
+      case "template":
+        return { items: [], lines: [], error: "Pick a template from the gallery." };
       case "volume":
         return volumePlan(d, o);
       case "folder":

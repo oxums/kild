@@ -1,0 +1,250 @@
+package update
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/lu2000luk/kild/core/config"
+)
+
+// Release is one published version.
+type Release struct {
+	Version   string    `json:"version"`
+	Channel   string    `json:"channel" enum:"stable,beta,nightly"`
+	Notes     string    `json:"notes,omitempty" doc:"Release notes (Markdown)."`
+	URL       string    `json:"url,omitempty" doc:"The release page, for people."`
+	Published time.Time `json:"published,omitzero"`
+}
+
+// Source finds releases and their files. The layout matches scripts/install.sh:
+//
+//	<base>/v<version>/kild_<version>_linux_<arch>.tar.gz  the binary at the archive root
+//	<base>/v<version>/SHA256SUMS                          "<sha256>  <file>" lines
+//	<base>/v<version>/SHA256SUMS.sigstore.json            cosign bundle (or .sig + .pem)
+//	<base>/v<version>/NOTES.md                            release notes (mirrors, optional)
+//	<base>/<channel>.txt                                  the channel's version (mirrors)
+//
+// With no base URL, GitHub releases of update.github.repo are used and the
+// channels come from the release list (one API call per check).
+type Source struct {
+	Base   string // "": GitHub
+	Repo   string
+	API    string
+	Client *http.Client
+}
+
+// NewSource reads the trusted settings (environment and defaults only).
+func NewSource() *Source {
+	r := trustedConfig()
+	c := config.Instance
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = http.ProxyFromEnvironment
+	return &Source{
+		Base:   strings.TrimRight(SetBaseURL.Get(r, c), "/"),
+		Repo:   SetGitHubRepo.Get(r, c),
+		API:    strings.TrimRight(SetGitHubAPI.Get(r, c), "/"),
+		Client: &http.Client{Transport: t, Timeout: SetHTTPTimeout.Get(r, c)},
+	}
+}
+
+// trustedConfig resolves defaults and KILD_* environment variables only (see trusted).
+func trustedConfig() *config.Resolver { return config.NewResolver(nil, nil) }
+
+// DownloadBase is the URL release directories hang off.
+func (s *Source) DownloadBase() string {
+	if s.Base != "" {
+		return s.Base
+	}
+	return "https://github.com/" + s.Repo + "/releases/download"
+}
+
+// Dir is the URL of version's release directory.
+func (s *Source) Dir(version string) string { return s.DownloadBase() + "/v" + version }
+
+// ArchiveName is the release archive for arch.
+func ArchiveName(version, arch string) string {
+	return "kild_" + version + "_linux_" + arch + ".tar.gz"
+}
+
+// Latest is the newest release channel offers.
+func (s *Source) Latest(ctx context.Context, channel string) (Release, error) {
+	var (
+		best  Release
+		bestV Version
+		found bool
+	)
+	consider := func(r Release) {
+		v, ok := ParseVersion(r.Version)
+		if !ok || !channelAllows(channel, v.Channel()) {
+			return
+		}
+		if !found || v.Compare(bestV) > 0 {
+			r.Version, r.Channel = v.Raw, v.Channel()
+			best, bestV, found = r, v, true
+		}
+	}
+	if s.Base == "" {
+		rels, err := s.github(ctx)
+		if err != nil {
+			return Release{}, err
+		}
+		for _, r := range rels {
+			consider(r)
+		}
+	} else {
+		for _, ch := range []string{"stable", "beta", "nightly"} {
+			if !channelAllows(channel, ch) {
+				continue
+			}
+			b, err := s.fetch(ctx, s.Base+"/"+ch+".txt", 1<<10)
+			if IsCode(err, CodeNoRelease) {
+				continue // a mirror need not publish every channel
+			}
+			if err != nil {
+				return Release{}, err
+			}
+			ver := strings.TrimPrefix(strings.TrimSpace(firstLine(b)), "v")
+			consider(Release{Version: ver, URL: s.Dir(ver)})
+		}
+		if found {
+			if notes, err := s.fetch(ctx, s.Dir(best.Version)+"/NOTES.md", 256<<10); err == nil {
+				best.Notes = string(notes)
+			}
+		}
+	}
+	if !found {
+		where := s.DownloadBase()
+		if s.Base != "" {
+			where = s.Base + "/" + channel + ".txt"
+		}
+		return Release{}, &Error{Code: CodeNoRelease, What: "no " + channel + " release of kild was found",
+			Why: "nothing at " + where + " names a " + channel + " version",
+			Fix: "pick another channel (update.channel) or check update.base_url; releases: https://github.com/" + s.Repo + "/releases"}
+	}
+	return best, nil
+}
+
+type ghRelease struct {
+	Tag        string    `json:"tag_name"`
+	Draft      bool      `json:"draft"`
+	Body       string    `json:"body"`
+	HTMLURL    string    `json:"html_url"`
+	Published  time.Time `json:"published_at"`
+	Prerelease bool      `json:"prerelease"`
+}
+
+func (s *Source) github(ctx context.Context) ([]Release, error) {
+	b, err := s.fetch(ctx, s.API+"/repos/"+s.Repo+"/releases?per_page=50", 8<<20)
+	if err != nil {
+		return nil, err
+	}
+	var list []ghRelease
+	if err := json.Unmarshal(b, &list); err != nil {
+		return nil, &Error{Code: CodeNetwork, Err: err, What: "the GitHub release list could not be read",
+			Why: err.Error(), Fix: "retry later; a proxy may have replaced the answer (curl -fsS " + s.API + "/repos/" + s.Repo + "/releases)"}
+	}
+	out := make([]Release, 0, len(list))
+	for _, r := range list {
+		if !r.Draft {
+			out = append(out, Release{Version: strings.TrimPrefix(r.Tag, "v"), Notes: r.Body, URL: r.HTMLURL, Published: r.Published})
+		}
+	}
+	return out, nil
+}
+
+// Sums downloads version's SHA256SUMS and returns file name → sha256, plus the raw file.
+func (s *Source) Sums(ctx context.Context, version string) (map[string]string, []byte, error) {
+	raw, err := s.fetch(ctx, s.Dir(version)+"/SHA256SUMS", 1<<20)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ParseSums(raw), raw, nil
+}
+
+// ParseSums reads "<sha256>  <file>" lines (sha256sum's output, "*" binary marker allowed).
+func ParseSums(raw []byte) map[string]string {
+	out := map[string]string{}
+	sc := bufio.NewScanner(bytes.NewReader(raw))
+	for sc.Scan() {
+		f := strings.Fields(sc.Text())
+		if len(f) == 2 && len(f[0]) == 64 {
+			out[strings.TrimPrefix(f[1], "*")] = strings.ToLower(f[0])
+		}
+	}
+	return out
+}
+
+// fetch GETs a small file. A 404 is CodeNoRelease; other failures say why.
+func (s *Source) fetch(ctx context.Context, url string, maxBytes int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, &Error{Code: CodeBadRequest, Err: err, What: "bad release URL " + url, Why: err.Error(),
+			Fix: "set update.base_url to an http(s) URL, e.g. KILD_UPDATE_BASE_URL=https://releases.example.com/kild"}
+	}
+	if strings.HasPrefix(url, s.API+"/") {
+		req.Header.Set("Accept", "application/vnd.github+json")
+		if tok := os.Getenv("GITHUB_TOKEN"); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+	}
+	resp, err := s.Client.Do(req)
+	if err != nil {
+		return nil, netErr(url, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return nil, &Error{Code: CodeNoRelease, What: "not found: " + url, Why: "the release server answered 404",
+			Fix: "check the version (kild update check) and update.base_url"}
+	case (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) && strings.HasPrefix(url, s.API+"/"):
+		return nil, &Error{Code: CodeNetwork, What: "GitHub refused the release list (rate limit)",
+			Why: "anonymous GitHub API calls are limited to 60 an hour per address, and this address used them up",
+			Fix: "wait an hour, or give the server a token: systemctl edit kild, add Environment=GITHUB_TOKEN=<token>, then systemctl restart kild"}
+	case resp.StatusCode != http.StatusOK:
+		return nil, &Error{Code: CodeNetwork, What: fmt.Sprintf("the release server answered %s for %s", resp.Status, url),
+			Why: "it is down, or update.base_url points at the wrong place", Fix: "retry later, or check: curl -fsSI " + url}
+	}
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+	if err != nil {
+		return nil, netErr(url, err)
+	}
+	if int64(len(b)) > maxBytes {
+		return nil, &Error{Code: CodeNetwork, What: url + " is larger than expected", Why: fmt.Sprintf("over %d bytes: not a release file", maxBytes),
+			Fix: "check update.base_url points at a kild release mirror"}
+	}
+	return b, nil
+}
+
+func netErr(url string, err error) *Error {
+	host := url
+	if i := strings.Index(host, "://"); i >= 0 {
+		host = host[i+3:]
+	}
+	host, _, _ = strings.Cut(host, "/")
+	e := &Error{Code: CodeNetwork, Err: err, What: "cannot reach the release server " + host, Why: err.Error(),
+		Fix: "check the network and proxy (HTTPS_PROXY is honoured): curl -fsSI " + url + ". Offline hosts: copy the release over and run sudo kild update apply --file kild_<version>_linux_<arch>.tar.gz"}
+	var dns *net.DNSError
+	var ne net.Error
+	switch {
+	case errors.As(err, &dns):
+		e.Why = "the name " + dns.Name + " does not resolve (no internet, or DNS is broken)"
+	case errors.As(err, &ne) && ne.Timeout():
+		e.Why = "no answer in time (update.http.timeout); a firewall may drop the traffic"
+	}
+	return e
+}
+
+func firstLine(b []byte) string {
+	s, _, _ := strings.Cut(string(b), "\n")
+	return strings.TrimSpace(s)
+}

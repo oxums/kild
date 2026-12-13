@@ -1,0 +1,238 @@
+// The in-browser build cache backend (?mock=1), faithful to web/src/cache/types.ts:
+// usage per project and service derived from the mock's resources (sizes and
+// hit rates stable per id), a pull-through cache with a few upstreams, and
+// image updates for every service deployed from an image (Deploy runs
+// deploying → soaking → up to date on timers). State is in memory.
+//
+// Try the failure paths: checking "quay.io" reports it unreachable; an image
+// whose name contains "flaky" rolls back after Deploy.
+import { ApiError } from "@/api/api";
+import type { CacheApi } from "@/cache/api";
+import type { CacheProjectUsage, MirrorUpstream, UpdateEvent, UpdateState } from "@/cache/types";
+import { mockServer } from "./index";
+
+const MB = 2 ** 20;
+const H = 3_600_000;
+const iso = (t: number) => new Date(t).toISOString();
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+/** A stable 0..1 number per string. */
+function rnd(s: string) {
+  let h = 2166136261;
+  for (const c of s) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  return ((h >>> 0) % 10_000) / 10_000;
+}
+const digest = (s: string) => `sha256:${Array.from({ length: 8 }, (_, i) => Math.floor(rnd(`${s}${i}`) * 0xffffffff).toString(16).padStart(8, "0")).join("")}`;
+const fail = (status: number, what: string, detail: string, code?: string) => new ApiError(status, what, detail, code);
+
+interface State {
+  cleared: Record<string, true>;
+  upstreams: MirrorUpstream[];
+  updates: Record<string, UpdateState>;
+}
+
+let instance: CacheApi | null = null;
+
+export function mockCache(): CacheApi {
+  return (instance ??= createMockCache());
+}
+
+function createMockCache(): CacheApi {
+  const server = mockServer();
+  if (!server) throw new Error("The mock backend isn't running");
+  const now = Date.now();
+  const up = (name: string, url: string, images: number, hits: number, misses: number, stale = 0): MirrorUpstream => ({
+    name,
+    url,
+    enabled: true,
+    path: `localhost:5000/mirror/${name}`,
+    images,
+    bytes: images * 87 * MB,
+    stats: { hits, misses, revalidations: Math.round(hits / 3), stale, errors: stale ? 2 : 0, bytesServed: hits * 31 * MB, bytesFetched: misses * 29 * MB, lastUsed: images ? iso(now - 7 * 60_000) : undefined, ...(stale ? { lastError: "Docker Hub didn't answer within 30s (registry.mirror.upstream_timeout)", lastErrorAt: iso(now - 2 * H) } : {}) },
+  });
+  const st: State = {
+    cleared: {},
+    upstreams: [up("docker.io", "https://registry-1.docker.io", 14, 412, 61, 3), up("ghcr.io", "https://ghcr.io", 4, 88, 12), up("quay.io", "https://quay.io", 0, 0, 0)],
+    updates: {},
+  };
+
+  const s = () => server.state;
+  const services = (projectId: string) =>
+    s()
+      .environments.filter((e) => e.projectId === projectId)
+      .flatMap((e) => (s().resources[e.id] ?? []).filter((r) => r.kind === "service" || r.kind === "function" || r.kind === "cron"));
+
+  function usageOf(projectId: string): CacheProjectUsage {
+    const p = s().projects.find((x) => x.id === projectId)!;
+    const svcs = services(projectId)
+      .filter((r) => !r.source?.image || r.source.repo)
+      .map((r) => {
+        const empty = st.cleared[r.id];
+        const builds = empty ? 0 : 3 + Math.floor(rnd(r.id) * 20);
+        const steps = builds * (8 + Math.floor(rnd(`${r.id}s`) * 10));
+        const cachedSteps = Math.round(steps * (0.15 + rnd(`${r.id}h`) * 0.8));
+        return { id: r.id, name: r.name, bytes: empty ? 0 : Math.round((80 + rnd(`${r.id}b`) * 1400) * MB), entries: empty ? 0 : 1 + Math.floor(rnd(`${r.id}e`) * 4), builds, steps, cachedSteps, hitRate: steps ? cachedSteps / steps : 0, avgBuildMs: Math.round((20 + rnd(`${r.id}t`) * 200) * 1000), lastBuildAt: builds ? iso(now - rnd(`${r.id}l`) * 48 * H) : undefined, lastHitMs: builds ? now - rnd(`${r.id}l`) * 48 * H : undefined };
+      });
+    const steps = svcs.reduce((n, x) => n + x.steps, 0);
+    const cached = svcs.reduce((n, x) => n + x.cachedSteps, 0);
+    return { id: p.id, name: p.name, bytes: svcs.reduce((n, x) => n + x.bytes, 0), entries: svcs.reduce((n, x) => n + x.entries, 0), hitRate: steps ? cached / steps : 0, builds: svcs.reduce((n, x) => n + x.builds, 0), maxBytes: 20 * 2 ** 30, services: svcs };
+  }
+
+  function updatesOf(projectId: string): UpdateState[] {
+    return services(projectId)
+      .filter((r) => r.source?.image && !r.source.repo)
+      .map((r) => {
+        st.updates[r.id] ??= (() => {
+          const cur = digest(`${r.id}cur`);
+          const newer = rnd(r.id) > 0.4;
+          const latest = newer ? digest(`${r.id}new`) : cur;
+          return {
+            environmentId: r.environmentId,
+            resourceId: r.id,
+            projectId,
+            name: r.name,
+            image: r.source!.image!,
+            mode: newer ? "notify" : "auto",
+            status: newer ? "available" : "up-to-date",
+            current: cur,
+            latest,
+            checkedAt: iso(now - 40 * 60_000),
+            nextCheck: iso(now + 5 * H),
+            foundAt: newer ? iso(now - 40 * 60_000) : undefined,
+            skipped: [],
+            history: [...(newer ? [{ at: iso(now - 40 * 60_000), action: "found" as const, from: cur, to: latest, message: `${r.source!.image} now points to ${latest.slice(7, 19)}.` }] : []), { at: iso(now - 9 * 24 * H), action: "following" as const, to: cur, message: `Following ${r.source!.image}.` }],
+          } satisfies UpdateState;
+        })();
+        return clone(st.updates[r.id]!);
+      });
+  }
+
+  const event = (u: UpdateState, action: UpdateEvent["action"], message: string) => {
+    u.history = [{ at: iso(Date.now()), action, from: u.current, to: u.latest, message }, ...(u.history ?? [])].slice(0, 20);
+  };
+  const find = (id: string) => {
+    const u = st.updates[id];
+    if (!u) throw fail(409, "Image updates are off", "This service doesn't follow an image tag. Turn it on in the service's Settings › Updates.", "not_followed");
+    return u;
+  };
+
+  return {
+    async usage(projectId) {
+      await sleep(200);
+      const ps = (projectId ? s().projects.filter((p) => p.id === projectId) : s().projects).map((p) => usageOf(p.id));
+      const total = ps.reduce((n, p) => n + p.bytes, 0);
+      return {
+        instances: [
+          { id: "bc-local", component: "bc/local", name: "Local cache", shared: false, none: false, bytes: total, entries: ps.reduce((n, p) => n + p.entries, 0), lastHitMs: now - 12 * 60_000 },
+          { id: "bc-registry", component: "bc/registry", name: "Registry cache", shared: true, none: false, bytes: Math.round(total * 0.6), entries: 6, lastHitMs: now - 3 * H },
+        ],
+        projects: ps,
+        maxAgeMs: 30 * 24 * H,
+        nextPrune: iso(now + 9 * H),
+      };
+    },
+    async prune(input) {
+      await sleep(500);
+      const u = usageOf(input.projectId);
+      return { freedBytes: Math.round(u.bytes * 0.12), removedEntries: u.entries ? 1 : 0 };
+    },
+    async purge(input) {
+      await sleep(400);
+      const u = usageOf(input.projectId);
+      const target = input.serviceId ? u.services?.find((x) => x.id === input.serviceId) : u;
+      if (!target) throw fail(404, "Service not found", "It may have been deleted. Refresh the page.");
+      if (input.confirm !== target.name) throw fail(422, "Name doesn't match", `Type ${target.name} exactly to confirm.`, "confirm_mismatch");
+      for (const x of input.serviceId ? [{ id: input.serviceId }] : (u.services ?? [])) st.cleared[x.id] = true;
+      return { freedBytes: target.bytes, removedEntries: target.entries };
+    },
+
+    async mirrors(items) {
+      await sleep(150);
+      return { enabled: true, registry: "localhost:5000", prefix: "mirror", upstreams: clone(st.upstreams).map((u) => (items ? u : { ...u, items: undefined })) };
+    },
+    async pruneMirrors() {
+      await sleep(400);
+      return { removed: 2, freedBytes: 174 * MB };
+    },
+    async purgeMirror(name, confirm) {
+      await sleep(400);
+      const u = st.upstreams.find((x) => x.name === name);
+      if (!u) throw fail(404, "Unknown upstream", `${name} isn't in registry.mirror.upstreams.`);
+      if (confirm !== name) throw fail(422, "Name doesn't match", `Type ${name} exactly to confirm.`, "confirm_mismatch");
+      const out = { removed: u.images, freedBytes: u.bytes };
+      Object.assign(u, { images: 0, bytes: 0 });
+      return out;
+    },
+    async checkMirror(name) {
+      await sleep(300);
+      if (name === "quay.io") return { reachable: false, latencyMs: 30_000, error: "dial tcp: lookup quay.io: i/o timeout" };
+      return { reachable: true, status: 401, latencyMs: 40 + Math.round(rnd(name) * 120) };
+    },
+    async mirrorHosts() {
+      await sleep(150);
+      return st.upstreams.map((u) => ({
+        upstream: u.name,
+        mirror: u.path,
+        hostsToml: `# Written by Kild: pull ${u.name} images through its pull-through cache.\nserver = "${u.url}"\n\n[host."http://localhost:5000/v2/mirror/${u.name}"]\n  capabilities = ["pull", "resolve"]\n  override_path = true\n`,
+        buildkitToml: `[registry."${u.name}"]\n  mirrors = ["${u.path}"]\n`,
+      }));
+    },
+
+    async updates(projectId) {
+      await sleep(150);
+      return updatesOf(projectId);
+    },
+    async update(id) {
+      return st.updates[id] ? clone(st.updates[id]) : null;
+    },
+    async checkUpdate(id) {
+      await sleep(500);
+      const u = find(id);
+      u.checkedAt = iso(Date.now());
+      u.nextCheck = iso(Date.now() + 6 * H);
+      if (u.status === "up-to-date" && rnd(`${id}${Math.floor(Date.now() / 60_000)}`) > 0.5) {
+        u.latest = digest(`${id}${Date.now()}`);
+        u.status = "available";
+        u.foundAt = u.checkedAt;
+        event(u, "found", `${u.image} now points to ${u.latest.slice(7, 19)}.`);
+      }
+      return clone(u);
+    },
+    async applyUpdate(id) {
+      await sleep(300);
+      const u = find(id);
+      if (u.status === "deploying" || u.status === "soaking") throw fail(409, "Update in progress", "Wait for it to finish; it takes the soak period.", "update_busy");
+      if (!u.latest || u.latest === u.current) throw fail(409, "Already up to date", "The tag still points to the running image.", "no_update");
+      u.status = "deploying";
+      u.target = u.latest;
+      event(u, "deploying", `Deploying ${u.image}@${u.latest.slice(7, 19)}.`);
+      setTimeout(() => {
+        u.status = "soaking";
+        u.liveAt = iso(Date.now());
+      }, 4000);
+      setTimeout(() => {
+        if (u.image.includes("flaky")) {
+          u.status = "rolled-back";
+          u.skipped = [...(u.skipped ?? []), u.latest!];
+          event(u, "rolled-back", "It crashed 3 times while being watched, so the previous deployment is back. This image won't be applied again automatically.");
+        } else {
+          u.status = "up-to-date";
+          u.current = u.latest;
+          event(u, "updated", "Healthy through the soak period.");
+        }
+        u.target = undefined;
+      }, 12_000);
+      return clone(u);
+    },
+    async skipUpdate(id, d) {
+      await sleep(200);
+      const u = find(id);
+      const dg = d ?? u.latest;
+      if (!dg || dg === u.current) throw fail(409, "Already up to date", "There is no newer image to skip.", "no_update");
+      u.skipped = [...(u.skipped ?? []), dg];
+      u.status = "skipped";
+      event(u, "skipped", `Skipped ${dg.slice(7, 19)} by hand.`);
+      return clone(u);
+    },
+  };
+}

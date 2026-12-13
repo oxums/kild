@@ -1,7 +1,7 @@
 #!/bin/sh
 # Asserts that scripts/install.sh, rendering with default paths, produces exactly
-# deploy/systemd/kild.service, kild-agent.service and
-# kild-docker-forward.service, so the canonical units and
+# deploy/systemd/kild.service, kild-agent.service,
+# kild-docker-forward.service, kild-update.service and kild-update.path, so the canonical units and
 # what the installer writes never drift.
 #   sh scripts/check-units.sh           check (exit 1 and a diff on drift)
 #   sh scripts/check-units.sh --write   regenerate the files from install.sh
@@ -11,9 +11,10 @@
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 rc=0
-for kind in server agent docker-forward; do
+for kind in server agent docker-forward update update-path; do
 	file=$root/deploy/systemd/kild.service
 	[ "$kind" = server ] || file=$root/deploy/systemd/kild-$kind.service
+	[ "$kind" = update-path ] && file=$root/deploy/systemd/kild-update.path
 	want=$(env -i PATH="$PATH" sh "$root/scripts/install.sh" --print-unit "$kind")
 	if [ "${1:-}" = --write ]; then
 		printf '%s\n' "$want" >"$file"

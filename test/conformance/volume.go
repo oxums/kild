@@ -158,24 +158,7 @@ func init() {
 				t.Errorf("lease after restart %v, want w-restart generation %d", got, l.Generation)
 			}
 		}},
-		Scenario{Name: "snapshots", Description: "Snapshot, Clone and Restore work when capabilities say so", Run: func(t *T) {
-			c := volumeClient(t)
-			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&volumev1.GetCapabilitiesRequest{}))
-			t.Must(err, "GetCapabilities")
-			if !caps.Msg.Capabilities.GetSnapshots() {
-				_, err := c.Snapshot(t.Context(), connect.NewRequest(&volumev1.SnapshotRequest{VolumeId: "x", SnapshotId: "y"}))
-				wantCode(t, err, connect.CodeUnimplemented, "Snapshot without the capability")
-				t.Skipf("no snapshot capability")
-			}
-			v := createVolume(t, "snap")
-			snap := "conf-snap-" + randID()
-			_, err = c.Snapshot(t.Context(), connect.NewRequest(&volumev1.SnapshotRequest{VolumeId: v.VolumeId, SnapshotId: snap}))
-			t.Must(err, "Snapshot")
-			clone := "conf-clone-" + randID()
-			_, err = c.Clone(t.Context(), connect.NewRequest(&volumev1.CloneRequest{SnapshotId: snap, Spec: &volumev1.VolumeSpec{VolumeId: clone}}))
-			t.Must(err, "Clone")
-			_, _ = c.Delete(t.Context(), connect.NewRequest(&volumev1.DeleteRequest{VolumeId: clone}))
-		}},
+		Scenario{Name: "snapshots", Description: "Snapshot, Clone and Restore work when capabilities say so (all five snapshot calls are Unimplemented otherwise)", Run: snapshotsBasic},
 		Scenario{Name: "shared-quota", Description: "Size groups (D48): members share the group's max; a group with volumes can't be deleted", Run: func(t *T) {
 			c := volumeClient(t)
 			ctx := t.Context()

@@ -5,12 +5,13 @@ import { settingsRoute } from "@/app/router";
 import { SettingsScreen } from "@/settings/SettingsScreen";
 
 export function SettingsPage() {
-  const { q } = settingsRoute.useSearch();
+  const { q, section } = settingsRoute.useSearch();
   const navigate = useNavigate({ from: settingsRoute.fullPath });
   useEffect(() => setAppContext({ view: "settings", selection: [] }), []);
   return (
     <SettingsScreen
       query={q ?? ""}
+      section={section}
       onQueryChange={(next) => void navigate({ search: { q: next || undefined }, replace: true })}
     />
   );

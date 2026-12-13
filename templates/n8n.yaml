@@ -1,0 +1,32 @@
+# n8n with PostgreSQL. The postgres service is filled in from the bundled
+# Postgres template (generated password, connection variables, volume).
+services:
+  n8n:
+    image: n8nio/n8n:latest
+    environment:
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: ${{ postgres.PGHOST }}
+      DB_POSTGRESDB_PORT: "5432"
+      DB_POSTGRESDB_DATABASE: ${{ postgres.PGDATABASE }}
+      DB_POSTGRESDB_USER: ${{ postgres.PGUSER }}
+      DB_POSTGRESDB_PASSWORD: ${{ postgres.PGPASSWORD }}
+      N8N_ENCRYPTION_KEY: ${{ secret(32) }}
+      N8N_PORT: "5678"
+      WEBHOOK_URL: https://${{ KILD_PUBLIC_DOMAIN }}/
+    ports: ["5678"]
+    volumes: ["n8n:/home/node/.n8n"]
+    depends_on: [postgres]
+    x-kild:
+      icon: { kind: svgl, value: n8n }
+  postgres:
+    image: postgres:17
+x-kild:
+  version: 1
+  id: n8n
+  title: n8n
+  description: Workflow automation with PostgreSQL.
+  category: starter
+  tags: [automation, workflows, low-code]
+  icon: { kind: svgl, value: n8n }
+  docs: https://docs.n8n.io/hosting/
+  order: 10

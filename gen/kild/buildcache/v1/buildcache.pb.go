@@ -283,9 +283,15 @@ func (x *Scope) GetFallbackBranches() []string {
 
 // One BuildKit-style cache import or export.
 type CacheRef struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Type          string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"` // "local", "registry", "s3"
-	Attrs         map[string]string      `protobuf:"bytes,2,rep,name=attrs,proto3" json:"attrs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Type  string                 `protobuf:"bytes,1,opt,name=type,proto3" json:"type,omitempty"` // "local", "registry", "s3"
+	Attrs map[string]string      `protobuf:"bytes,2,rep,name=attrs,proto3" json:"attrs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// Credentials for this ref (registry: username, password; s3: access_key_id,
+	// secret_access_key, session_token). Env-only: a builder never puts them on
+	// a command line (where ps shows them); it delivers them per type (registry:
+	// a per-build docker config; s3: the build daemon's AWS credentials file) and
+	// skips the ref, with a warning, when it cannot.
+	SecretAttrs   map[string]string `protobuf:"bytes,3,rep,name=secret_attrs,json=secretAttrs,proto3" json:"secret_attrs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -330,6 +336,13 @@ func (x *CacheRef) GetType() string {
 func (x *CacheRef) GetAttrs() map[string]string {
 	if x != nil {
 		return x.Attrs
+	}
+	return nil
+}
+
+func (x *CacheRef) GetSecretAttrs() map[string]string {
+	if x != nil {
+		return x.SecretAttrs
 	}
 	return nil
 }
@@ -909,12 +922,16 @@ const file_kild_buildcache_v1_buildcache_proto_rawDesc = "" +
 	"\x06branch\x18\x04 \x01(\tR\x06branch\x12%\n" +
 	"\x0edefault_branch\x18\x05 \x01(\tR\rdefaultBranch\x12\"\n" +
 	"\farchitecture\x18\x06 \x01(\tR\farchitecture\x12+\n" +
-	"\x11fallback_branches\x18\a \x03(\tR\x10fallbackBranches\"\x97\x01\n" +
+	"\x11fallback_branches\x18\a \x03(\tR\x10fallbackBranches\"\xa9\x02\n" +
 	"\bCacheRef\x12\x12\n" +
 	"\x04type\x18\x01 \x01(\tR\x04type\x12=\n" +
-	"\x05attrs\x18\x02 \x03(\v2'.kild.buildcache.v1.CacheRef.AttrsEntryR\x05attrs\x1a8\n" +
+	"\x05attrs\x18\x02 \x03(\v2'.kild.buildcache.v1.CacheRef.AttrsEntryR\x05attrs\x12P\n" +
+	"\fsecret_attrs\x18\x03 \x03(\v2-.kild.buildcache.v1.CacheRef.SecretAttrsEntryR\vsecretAttrs\x1a8\n" +
 	"\n" +
 	"AttrsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a>\n" +
+	"\x10SecretAttrsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc7\x01\n" +
 	"\x10CacheDescriptors\x126\n" +
@@ -970,7 +987,7 @@ func file_kild_buildcache_v1_buildcache_proto_rawDescGZIP() []byte {
 	return file_kild_buildcache_v1_buildcache_proto_rawDescData
 }
 
-var file_kild_buildcache_v1_buildcache_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_kild_buildcache_v1_buildcache_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
 var file_kild_buildcache_v1_buildcache_proto_goTypes = []any{
 	(*Capabilities)(nil),            // 0: kild.buildcache.v1.Capabilities
 	(*GetCapabilitiesRequest)(nil),  // 1: kild.buildcache.v1.GetCapabilitiesRequest
@@ -989,37 +1006,39 @@ var file_kild_buildcache_v1_buildcache_proto_goTypes = []any{
 	(*PurgeRequest)(nil),            // 14: kild.buildcache.v1.PurgeRequest
 	(*PurgeResponse)(nil),           // 15: kild.buildcache.v1.PurgeResponse
 	nil,                             // 16: kild.buildcache.v1.CacheRef.AttrsEntry
-	(*v1.Diagnostics)(nil),          // 17: kild.component.v1.Diagnostics
+	nil,                             // 17: kild.buildcache.v1.CacheRef.SecretAttrsEntry
+	(*v1.Diagnostics)(nil),          // 18: kild.component.v1.Diagnostics
 }
 var file_kild_buildcache_v1_buildcache_proto_depIdxs = []int32{
 	0,  // 0: kild.buildcache.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.buildcache.v1.Capabilities
 	16, // 1: kild.buildcache.v1.CacheRef.attrs:type_name -> kild.buildcache.v1.CacheRef.AttrsEntry
-	4,  // 2: kild.buildcache.v1.CacheDescriptors.imports:type_name -> kild.buildcache.v1.CacheRef
-	4,  // 3: kild.buildcache.v1.CacheDescriptors.exports:type_name -> kild.buildcache.v1.CacheRef
-	3,  // 4: kild.buildcache.v1.ValidateRequest.scope:type_name -> kild.buildcache.v1.Scope
-	17, // 5: kild.buildcache.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
-	3,  // 6: kild.buildcache.v1.ResolveRequest.scope:type_name -> kild.buildcache.v1.Scope
-	5,  // 7: kild.buildcache.v1.ResolveResponse.descriptors:type_name -> kild.buildcache.v1.CacheDescriptors
-	3,  // 8: kild.buildcache.v1.UsageRequest.scope:type_name -> kild.buildcache.v1.Scope
-	3,  // 9: kild.buildcache.v1.PruneRequest.scope:type_name -> kild.buildcache.v1.Scope
-	3,  // 10: kild.buildcache.v1.PurgeRequest.scope:type_name -> kild.buildcache.v1.Scope
-	1,  // 11: kild.buildcache.v1.BuildCacheService.GetCapabilities:input_type -> kild.buildcache.v1.GetCapabilitiesRequest
-	6,  // 12: kild.buildcache.v1.BuildCacheService.Validate:input_type -> kild.buildcache.v1.ValidateRequest
-	8,  // 13: kild.buildcache.v1.BuildCacheService.Resolve:input_type -> kild.buildcache.v1.ResolveRequest
-	10, // 14: kild.buildcache.v1.BuildCacheService.Usage:input_type -> kild.buildcache.v1.UsageRequest
-	12, // 15: kild.buildcache.v1.BuildCacheService.Prune:input_type -> kild.buildcache.v1.PruneRequest
-	14, // 16: kild.buildcache.v1.BuildCacheService.Purge:input_type -> kild.buildcache.v1.PurgeRequest
-	2,  // 17: kild.buildcache.v1.BuildCacheService.GetCapabilities:output_type -> kild.buildcache.v1.GetCapabilitiesResponse
-	7,  // 18: kild.buildcache.v1.BuildCacheService.Validate:output_type -> kild.buildcache.v1.ValidateResponse
-	9,  // 19: kild.buildcache.v1.BuildCacheService.Resolve:output_type -> kild.buildcache.v1.ResolveResponse
-	11, // 20: kild.buildcache.v1.BuildCacheService.Usage:output_type -> kild.buildcache.v1.UsageResponse
-	13, // 21: kild.buildcache.v1.BuildCacheService.Prune:output_type -> kild.buildcache.v1.PruneResponse
-	15, // 22: kild.buildcache.v1.BuildCacheService.Purge:output_type -> kild.buildcache.v1.PurgeResponse
-	17, // [17:23] is the sub-list for method output_type
-	11, // [11:17] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	17, // 2: kild.buildcache.v1.CacheRef.secret_attrs:type_name -> kild.buildcache.v1.CacheRef.SecretAttrsEntry
+	4,  // 3: kild.buildcache.v1.CacheDescriptors.imports:type_name -> kild.buildcache.v1.CacheRef
+	4,  // 4: kild.buildcache.v1.CacheDescriptors.exports:type_name -> kild.buildcache.v1.CacheRef
+	3,  // 5: kild.buildcache.v1.ValidateRequest.scope:type_name -> kild.buildcache.v1.Scope
+	18, // 6: kild.buildcache.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	3,  // 7: kild.buildcache.v1.ResolveRequest.scope:type_name -> kild.buildcache.v1.Scope
+	5,  // 8: kild.buildcache.v1.ResolveResponse.descriptors:type_name -> kild.buildcache.v1.CacheDescriptors
+	3,  // 9: kild.buildcache.v1.UsageRequest.scope:type_name -> kild.buildcache.v1.Scope
+	3,  // 10: kild.buildcache.v1.PruneRequest.scope:type_name -> kild.buildcache.v1.Scope
+	3,  // 11: kild.buildcache.v1.PurgeRequest.scope:type_name -> kild.buildcache.v1.Scope
+	1,  // 12: kild.buildcache.v1.BuildCacheService.GetCapabilities:input_type -> kild.buildcache.v1.GetCapabilitiesRequest
+	6,  // 13: kild.buildcache.v1.BuildCacheService.Validate:input_type -> kild.buildcache.v1.ValidateRequest
+	8,  // 14: kild.buildcache.v1.BuildCacheService.Resolve:input_type -> kild.buildcache.v1.ResolveRequest
+	10, // 15: kild.buildcache.v1.BuildCacheService.Usage:input_type -> kild.buildcache.v1.UsageRequest
+	12, // 16: kild.buildcache.v1.BuildCacheService.Prune:input_type -> kild.buildcache.v1.PruneRequest
+	14, // 17: kild.buildcache.v1.BuildCacheService.Purge:input_type -> kild.buildcache.v1.PurgeRequest
+	2,  // 18: kild.buildcache.v1.BuildCacheService.GetCapabilities:output_type -> kild.buildcache.v1.GetCapabilitiesResponse
+	7,  // 19: kild.buildcache.v1.BuildCacheService.Validate:output_type -> kild.buildcache.v1.ValidateResponse
+	9,  // 20: kild.buildcache.v1.BuildCacheService.Resolve:output_type -> kild.buildcache.v1.ResolveResponse
+	11, // 21: kild.buildcache.v1.BuildCacheService.Usage:output_type -> kild.buildcache.v1.UsageResponse
+	13, // 22: kild.buildcache.v1.BuildCacheService.Prune:output_type -> kild.buildcache.v1.PruneResponse
+	15, // 23: kild.buildcache.v1.BuildCacheService.Purge:output_type -> kild.buildcache.v1.PurgeResponse
+	18, // [18:24] is the sub-list for method output_type
+	12, // [12:18] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_kild_buildcache_v1_buildcache_proto_init() }
@@ -1033,7 +1052,7 @@ func file_kild_buildcache_v1_buildcache_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_buildcache_v1_buildcache_proto_rawDesc), len(file_kild_buildcache_v1_buildcache_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   18,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -1,0 +1,182 @@
+---
+title: Configuration
+description: How Kild settings work — instance.yaml, KILD_* environment variables, overrides per instance, workspace, project, environment and user, secret settings, and the CLI's own settings.
+sidebar:
+  order: 2
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Every tunable value in Kild, from timeouts and limits to UI animation springs, is a registered **setting** with a dotted key such as `server.public_url` or `ui.motion.speed`. Nothing is hard-coded. Each setting has a type, a default, an allowed range and a list of scopes where it may be overridden. The full list is in the [settings reference](/reference/settings/).
+
+## Where a value comes from
+
+A value is resolved through layers. Each layer replaces the one before it:
+
+```text
+default → instance.yaml → KILD_* environment → stored overrides
+                                                instance → workspace → project → environment → user
+```
+
+1. **Default**, built into the binary.
+2. **`instance.yaml`**, a file in the data directory.
+3. **Environment variables** named `KILD_…`.
+4. **Stored overrides**, set in the dashboard or through the API, at one of five scopes. Narrower scopes win: instance, then workspace, then project, then environment, then user.
+
+A value from `instance.yaml` or the environment **locks** the instance-level override: the API refuses to change it at the instance scope and the dashboard marks it locked (hover it to see by what), so the file stays the source of truth. Narrower scopes can still override it when the setting allows those scopes.
+
+The dashboard and the API report where each value came from (`default`, `file`, `env` or `override` with its scope), so you can always tell why a setting has the value it has.
+
+## instance.yaml
+
+The server reads `<data dir>/instance.yaml` at start; with the installer's defaults that is `/var/lib/kild/instance.yaml`. `kild server --config <path>` points it elsewhere. A missing file is fine.
+
+Keys can be nested or written in dotted form; both mean the same:
+
+```yaml
+server:
+  public_url: "https://kild.example.com"
+
+ui.forms.domains.base: apps.example.com
+
+doctor:
+  disk:
+    warn_free: 21474836480   # bytes: warn below 20 GB free
+```
+
+The setup wizard's **Export** button downloads your choices as an `instance.yaml` you can drop onto another server.
+
+<Aside type="caution">
+The file is read only when the server starts: restart after editing it with `sudo systemctl restart kild`. A value that does not pass the setting's validation (wrong type, out of range) is ignored and the next layer applies, so check afterwards that the value took effect: `GET /v1/config` reports its source as `file`, and the dashboard's **Settings** screen shows it as locked by `instance.yaml`. A file that is not valid YAML stops the server from starting.
+</Aside>
+
+The agent reads its own file, `/etc/kild/agent.yaml`, in the same format, for the `agent.*` settings (socket path, state directory, containerd address and so on).
+
+## Environment variables
+
+Every setting has an environment variable: `KILD_` plus the key in upper case, with `.` and `-` turned into `_`.
+
+| Setting | Environment variable |
+|---|---|
+| `server.public_url` | `KILD_SERVER_PUBLIC_URL` |
+| `ui.forms.domains.base` | `KILD_UI_FORMS_DOMAINS_BASE` |
+| `doctor.disk.warn_free` | `KILD_DOCTOR_DISK_WARN_FREE` |
+| `agent.socket.path` | `KILD_AGENT_SOCKET_PATH` |
+
+Values are parsed by the setting's type:
+
+| Type | How to write it |
+|---|---|
+| Boolean | `1`, `true` or `yes` are true; anything else is false |
+| Number | `42`, `0.5` |
+| Duration | Milliseconds (`30000`) or a Go duration (`30s`, `5m`, `1h30m`) |
+| JSON | A JSON value |
+| Text, enum, colour | As is |
+
+Two variables are special: `KILD_DATA_DIR` sets the data directory, and `KILD_PORT` sets the port when `server.http.listen` is still its default `:7680`.
+
+Under systemd, set variables with a drop-in so they survive reinstalls:
+
+```sh
+sudo systemctl edit kild
+```
+
+```ini
+[Service]
+Environment=KILD_UI_FORMS_DOMAINS_BASE=apps.example.com
+```
+
+```sh
+sudo systemctl restart kild
+```
+
+## Overrides in the dashboard and API
+
+Open **Settings** in the dashboard (G then S). Each setting shows its current value, whether it is Kild's default, set for the whole instance, your own, or locked by a file or variable, and whether it needs a restart. Changes you make there are your own (the user scope) and apply at once; **Reset to default** removes them. A setting that may not be overridden per user, such as `ui.forms.domains.base`, is changed with `instance.yaml`, a `KILD_*` variable, or the API.
+
+Over the API, with a token, you can override at any scope a setting allows. Admins see every setting; other users see the ones the dashboard uses.
+
+<Tabs>
+<TabItem label="Read">
+
+```sh
+# Every setting with its value and source, as you see it in this project
+curl -H "Authorization: Bearer $KILD_TOKEN" \
+  "https://kild.example.com/v1/config?projectId=prj_01jf…"
+```
+
+</TabItem>
+<TabItem label="Override">
+
+```sh
+# Instance scope (admins)
+curl -X PUT -H "Authorization: Bearer $KILD_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"value": "apps.example.com"}' \
+  https://kild.example.com/v1/config/instance/ui.forms.domains.base
+
+# Project scope: pass the project id
+curl -X PUT -H "Authorization: Bearer $KILD_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"value": 2}' \
+  "https://kild.example.com/v1/config/project/ui.motion.speed?id=prj_01jf…"
+```
+
+</TabItem>
+<TabItem label="Reset">
+
+```sh
+# Remove an override; the next layer applies again
+curl -X DELETE -H "Authorization: Bearer $KILD_TOKEN" \
+  https://kild.example.com/v1/config/instance/ui.forms.domains.base
+```
+
+</TabItem>
+</Tabs>
+
+| Answer | Meaning and fix |
+|---|---|
+| `409 setting_locked` | The value is set in `instance.yaml` or a `KILD_*` variable. Change it there, or remove it there to manage it in the dashboard |
+| `422` | The value does not fit the setting's type or range. `GET /v1/config/schema` lists each setting's type, range and allowed scopes |
+| Confirmation required | The setting is marked dangerous. Send `"confirm": true` in the body with the value |
+| `… cannot be set per <scope>` | The setting does not allow that scope. `GET /v1/config/schema` lists the scopes it allows |
+| `?id= names the <scope>` | Workspace, project and environment overrides need the scope's id: add `?id=prj_…` |
+| `403` | You may not override at that scope, for example the instance scope without being an admin |
+
+Every change is published live, so open dashboards update at once. See the [API reference](/reference/api/) for the full operations.
+
+## Secret settings
+
+Some settings hold secrets, such as `registry.auth.password` or `logs.share.pastebin.dev_key`. They are write-only: the API and the dashboard only ever say whether they are set, never return the value. Set them through the API, in `instance.yaml`, or with their `KILD_*` variable.
+
+Component configuration (an ACME email, a GitHub App's private key) is not a setting: it lives on the component instance, on the **Components** page.
+
+## Settings that need a restart
+
+A few settings are read once at start, such as `server.http.listen` and the `agent.*` paths. The settings schema and the dashboard mark them; after changing one, restart the process that reads it:
+
+```sh
+sudo systemctl restart kild          # server settings
+sudo systemctl restart kild-agent    # agent.* settings
+```
+
+Restarting either leaves your running services alone.
+
+## CLI settings
+
+The `kild` CLI has its own, separate settings for its flags. Each flag's value comes from, in order:
+
+1. The flag on the command line.
+2. An environment variable, `KILD_` plus the flag name in upper case with `-` turned into `_`: `--lines` is `KILD_LINES`, `--timeout` is `KILD_TIMEOUT`. Two keep historic names: `--server` is `KILD_URL` and `--data` is `KILD_DATA_DIR`.
+3. The `settings` map in the CLI config file.
+
+The CLI config file also holds your saved logins. It is `kild/cli.json` in your user config directory (`~/.config/kild/cli.json` on Linux, `~/Library/Application Support/kild/cli.json` on macOS, `%AppData%\kild\cli.json` on Windows), or wherever `KILD_CLI_CONFIG` points. To make `kild logs` show 500 lines and every request wait up to a minute by default:
+
+```json
+{
+  "settings": {
+    "lines": "500",
+    "timeout": "1m"
+  }
+}
+```
+
+There is no `kild config` command yet: edit the file by hand. An invalid value is reported with the file and key it came from. Global flags work everywhere: `--json` (`KILD_JSON`) prints machine-readable output and `--yes` (`KILD_YES`) never prompts.

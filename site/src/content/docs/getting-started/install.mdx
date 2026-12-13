@@ -1,0 +1,362 @@
+---
+title: Install
+description: Install Kild on a Linux host with the one-line installer — requirements, every flag, what it installs and where, upgrades, rollback, uninstalling and fixes for every error it prints.
+sidebar:
+  order: 2
+---
+
+import { Aside, Steps, Tabs, TabItem, FileTree } from '@astrojs/starlight/components';
+
+The installer is one POSIX shell script. It checks the host, downloads and verifies the release, creates a service user and the data directory, writes two systemd units (server and agent), starts them, waits until the server is healthy and prints the one-time setup link.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh
+```
+
+Reruns are safe. The same command finishes a half-done run, upgrades to a newer release, or only repairs what is missing.
+
+## Requirements
+
+| | Needed | What happens otherwise |
+|---|---|---|
+| OS | 64-bit Linux | macOS, Windows and the BSDs are refused with a pointer to a Linux VM or WSL2 |
+| CPU | amd64 or arm64; riscv64 is experimental | 32-bit CPUs are refused |
+| Init | systemd | Refused, unless you pass `--no-systemd` and supervise `kild server` yourself |
+| Privileges | root, or `sudo` / `doas` | sudo asks for your password when a terminal is attached |
+| Memory | 512 MB minimum, 2 GB recommended | Below the minimum it stops; below the recommendation it warns and suggests swap |
+| Disk | 1 GB free for the data directory, 10 GB recommended | Same: stop below the minimum, warn below the recommendation |
+| Port | 7680 free (dashboard and API) | It offers the next free port, or stops and prints the `--port` to use |
+| Tools | `curl` or `wget`, `sha256sum` or `shasum`, `tar`, `gzip`, `awk`, `sed`, `grep`, `mktemp`, `df`, and `useradd` when the service user does not exist | It stops and prints the package-manager command for your distribution |
+
+These are not required to install, but the parts that use them will not work until they are present. The installer warns about each one it finds missing:
+
+| Missing | Effect | Fix (Debian/Ubuntu) |
+|---|---|---|
+| cgroup v2 | No container limits or metrics | Boot with `systemd.unified_cgroup_hierarchy=1` |
+| `ip`, `nft` | The network component (`net/bridge`) does not start | `sudo apt-get install -y iproute2 nftables` |
+| `newuidmap`, `newgidmap` | Builds (rootless BuildKit) fail | `sudo apt-get install -y uidmap` |
+| AppArmor blocking user namespaces (Ubuntu 23.10+) | Builds fail | See [troubleshooting](#warnings-that-do-not-stop-the-install) below |
+| Ports 80 and 443 | Kild cannot serve your apps over HTTPS | Stop the other web server |
+| containerd with crun or runc | The agent cannot run containers | `sudo apt-get install -y containerd crun && sudo systemctl enable --now containerd` |
+| `cosign` | The release signature is not checked (the checksum still is) | Install cosign, or pass `--require-signature` to insist |
+
+Docker is not required, and the installer never installs or changes it. On a host that already runs Docker, see [`--docker-forward`](#docker-hosts).
+
+<Aside>
+The installer detects Debian, Ubuntu, Raspbian, Mint, Pop!_OS, Fedora, RHEL, CentOS, Rocky, AlmaLinux, Amazon Linux, Oracle Linux, openSUSE, SLES, Alpine, Arch, Manjaro and EndeavourOS to print the right package commands. Other distributions continue with a warning.
+</Aside>
+
+## Install
+
+<Steps>
+
+1. Run the installer as a user with sudo, or as root:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh
+   ```
+
+   To pass flags through the pipe, put them after `sh -s --`:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --port 8080
+   ```
+
+2. Read the plan it prints (version, data directory, port, user, unit name) and confirm. Without a terminal, or with `--yes`, it goes ahead with the safe default.
+
+3. Open the setup link from the final panel. Whoever opens it first becomes the owner, so open it right away:
+
+   ```text
+   ╭─ kild 0.2.0 is running ─────────────────────────────────╮
+   │  Open this link to create the owner account (works once):│
+   │  http://localhost:7680/setup?token=kild_setup_…          │
+   ╰─────────────────────────────────────────────────────────╯
+   ```
+
+   On a remote server the panel also prints the link with the host's IP address. Lost it? Run `sudo cat /var/lib/kild/setup-link`, or rerun the installer.
+
+4. Continue with the [golden path](/getting-started/golden-path/).
+
+</Steps>
+
+## Options
+
+Every flag has an environment-variable twin; when both are set, the flag wins. Run `sh install.sh --help` for the same list.
+
+| Flag | Environment | Default | What it does |
+|---|---|---|---|
+| `--version VER` | `KILD_VERSION` | `latest` | Version to install, or `latest`. A leading `v` is accepted |
+| `--channel CH` | `KILD_CHANNEL` | `stable` | `stable`, `beta` or `nightly`: which release `latest` means |
+| `--base-url URL` | `KILD_BASE_URL` | GitHub releases | Release download base; a mirror or `file://` works |
+| `--binary PATH` | `KILD_BINARY` | | Install this kild binary or release `.tar.gz` instead of downloading (offline) |
+| `--sha256 HEX` | `KILD_SHA256` | | Expected sha256 of `--binary` |
+| `--prefix DIR` | `KILD_PREFIX` | | Root for every installed path (bin, etc, data) |
+| `--name NAME` | `KILD_NAME` | `kild` | Unit and service name; lets a second install live on the same host |
+| `--user NAME` | `KILD_USER` | `kild` | Service user, created if missing |
+| `--data-dir DIR` | `KILD_DATA_DIR` | `/var/lib/<name>` | Data directory |
+| `--port PORT` | `KILD_PORT` | `7680` | Dashboard and API port |
+| `--master-key-file F` | `KILD_MASTER_KEY_FILE` | `/etc/<name>/master.key` | Master key kept outside the data directory, passed with systemd `LoadCredential` when the file exists |
+| `--no-start` | `KILD_NO_START` | | Install and enable, but do not start |
+| `--no-agent` | `KILD_NO_AGENT` | | Skip the agent unit |
+| `--no-systemd` | `KILD_NO_SYSTEMD` | | Binary and data directory only, no units |
+| `--docker-forward` | `KILD_DOCKER_FORWARD=1` | asked | On a Docker host whose `FORWARD` policy is `DROP`, let Kild's bridges through |
+| `--no-docker-forward` | `KILD_DOCKER_FORWARD=0` | | Never add those rules |
+| `--require-signature` | `KILD_REQUIRE_SIGNATURE` | | Fail when the cosign signature cannot be checked |
+| `--dry-run` | `KILD_DRY_RUN` | | Print every action, change nothing |
+| `-y`, `--yes` | `KILD_YES` | | Never ask; take the safe default |
+| `--force` | `KILD_FORCE` | | Reinstall even if this version is already there |
+| `--uninstall` | `KILD_UNINSTALL` | | Remove the units and binary, keep the data |
+| `--purge` | `KILD_PURGE` | | With `--uninstall`: also delete the data |
+| `--print-unit KIND` | | | Print the `server`, `agent` or `docker-forward` unit and exit |
+| `-h`, `--help` | | | Show the help |
+
+Tunables without a flag, all environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `KILD_HEALTH_TIMEOUT` | `60` | Seconds to wait for `/v1/health` after a (re)start |
+| `KILD_NET_TIMEOUT` | `5` | Connect timeout in seconds for downloads and the network probe |
+| `KILD_INSTALL_MIN_DISK_MB` / `KILD_INSTALL_REC_DISK_MB` | `1024` / `10240` | Disk floor (stop) and recommendation (warn) |
+| `KILD_INSTALL_MIN_MEM_MB` / `KILD_INSTALL_REC_MEM_MB` | `512` / `2048` | Memory floor and recommendation |
+| `KILD_INSTALL_WARN_PORTS` | `80 443` | Ports the router wants; a busy one gets a warning |
+| `KILD_UNIT_DIR` | `/etc/systemd/system` | Where the units are written |
+| `KILD_SUBID_COUNT` | `65536` | Size of the service user's `/etc/subuid` and `/etc/subgid` range |
+| `KILD_IPTABLES`, `KILD_DOCKER_CHAIN`, `KILD_BRIDGE_MATCH` | `iptables`, `DOCKER-USER`, `kild-b+` | The Docker `FORWARD` fix |
+| `KILD_COSIGN_IDENTITY`, `KILD_COSIGN_ISSUER` | Kild's release workflow | Who must have signed the release |
+| `GITHUB_TOKEN` | | Raises the GitHub API rate limit for `--channel beta` and `nightly` |
+| `TMPDIR` | `/tmp` | Where the download is staged; set it if `/tmp` is full or `noexec` |
+| `NO_COLOR`, `CLICOLOR_FORCE`, `FORCE_COLOR`, `KILD_ASCII=1` | | Colour and Unicode output |
+
+Exit codes: `0` done, `1` failed (the message says why), `2` bad usage, `130` interrupted.
+
+### Examples
+
+<Tabs>
+<TabItem label="Pin a version">
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --version 0.2.0
+```
+
+</TabItem>
+<TabItem label="Beta channel">
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --channel beta
+```
+
+</TabItem>
+<TabItem label="Offline">
+
+Copy the release archive, `SHA256SUMS` and `SHA256SUMS.sigstore.json` to the host, side by side, then:
+
+```sh
+sh install.sh --binary ./kild_0.2.0_linux_amd64.tar.gz
+```
+
+The checksum file next to the archive is used to verify it (and the signature, if cosign is installed). Components download helper programs such as Caddy and BuildKit on first use; fetch them beforehand on a connected machine with `kild helpers fetch --all --os linux --arch amd64`, or point `helpers.mirror` at a local mirror.
+
+</TabItem>
+<TabItem label="Mirror">
+
+A mirror holds the same layout as the GitHub release, plus one `<channel>.txt` per channel containing the version (for example `0.2.0`):
+
+```text
+<base>/stable.txt
+<base>/v0.2.0/kild_0.2.0_linux_amd64.tar.gz
+<base>/v0.2.0/SHA256SUMS
+<base>/v0.2.0/SHA256SUMS.sigstore.json
+```
+
+```sh
+sh install.sh --base-url https://mirror.example.com/kild
+```
+
+</TabItem>
+<TabItem label="Dry run">
+
+```sh
+sh install.sh --dry-run
+```
+
+Prints every command and file it would write. It only reads, so it also works without root.
+
+</TabItem>
+</Tabs>
+
+## What it installs
+
+With the defaults:
+
+<FileTree>
+- usr/local/bin/
+  - kild the binary
+  - kild.previous the binary before the last upgrade
+- etc/systemd/system/
+  - kild.service server: unprivileged, user `kild`
+  - kild-agent.service agent: root
+  - kild-docker-forward.service only with `--docker-forward`
+- etc/kild/
+  - agent.yaml agent settings, optional
+  - master.key only if you move it here
+- var/lib/kild/ data directory, `kild:kild`, mode 0750
+  - kild.db the system database (SQLite)
+  - instance.yaml optional instance settings
+  - setup-link the one-time setup link
+  - keys/master.key generated on first start
+  - backups/ database snapshots taken before upgrades
+  - .install-state installer progress
+- var/lib/kild-agent/ agent state, root-owned, mode 0700
+</FileTree>
+
+It also creates the `kild` system user (no login, no home) and gives it a subordinate UID/GID range of 65,536 IDs for rootless builds. Every path moves under `--prefix`; `--name` changes `kild` in the unit, `/etc` and `/var/lib` names.
+
+The server runs as `kild` with systemd hardening (`ProtectSystem=strict`, writable only in its data directory) and holds one capability, `CAP_NET_BIND_SERVICE`, for ports 80 and 443. The agent runs as root because it manages containers, network namespaces, nftables, cgroups and volumes; it uses `KillMode=process`, so stopping it leaves your workloads running.
+
+<Aside type="tip">
+Change a unit with a drop-in, which survives reinstalls: `sudo systemctl edit kild`. Editing the unit file itself is overwritten by the next run.
+</Aside>
+
+### Master key outside the data directory
+
+By default the server generates `/var/lib/kild/keys/master.key` on first start. A key kept outside the data directory is safer: a copy of the data directory alone then cannot decrypt secrets. Move it and rerun the installer, which then adds `LoadCredential` to the unit:
+
+```sh
+sudo systemctl stop kild
+sudo mkdir -p /etc/kild
+sudo mv /var/lib/kild/keys/master.key /etc/kild/master.key
+curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh
+```
+
+It must be the key the instance was created with.
+
+### Docker hosts
+
+Docker sets the iptables `FORWARD` policy to `DROP`, which also drops your Kild containers' internet traffic. On such a host the installer asks whether to add two rules to Docker's `DOCKER-USER` chain. `--docker-forward` (or `--yes`) adds them without asking, kept by `kild-docker-forward.service` across Docker restarts; `--no-docker-forward` never adds them and removes them if a previous run did.
+
+## Upgrade
+
+Rerun the installer. It installs the newest release on your channel, or the one you name:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --version 0.3.0
+```
+
+Repeat any `--name`, `--prefix` or `--data-dir` you installed with, so it finds the same install.
+
+What an upgrade does:
+
+<Steps>
+
+1. Downloads the release and verifies its sha256 against `SHA256SUMS`, and the cosign signature of `SHA256SUMS` when cosign is installed.
+2. Checks that the new binary runs on this host.
+3. Stops the server and copies the database to `/var/lib/kild/backups/kild-<old version>-<UTC time>.db`.
+4. Swaps the binary, keeping the old one as `/usr/local/bin/kild.previous`.
+5. Restarts the agent and the server and waits up to `KILD_HEALTH_TIMEOUT` seconds for `/v1/health`.
+6. If the new version crashes or does not become healthy, puts the previous binary back, starts it and reports the upgrade as rolled back. Your data is untouched.
+
+</Steps>
+
+Your workloads keep running throughout. If the version you asked for is already installed and its binary matches the recorded checksum, nothing is downloaded; the run only checks files, units and the service. `--force` reinstalls anyway. Installing an older version works, with a warning: an older Kild may not read a database a newer one migrated, which is why the snapshot is taken first.
+
+For the built-in updater, release channels and the dashboard's one-click update, see [Updating Kild](/guides/updating/).
+
+### Roll back by hand
+
+Install the previous version with the installer:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --version 0.2.0
+```
+
+Or put the kept binary back, and if needed the pre-upgrade database snapshot:
+
+```sh
+sudo systemctl stop kild
+sudo cp -p /usr/local/bin/kild.previous /usr/local/bin/kild
+# Only if the new version changed data you need to undo:
+sudo cp -p /var/lib/kild/backups/kild-0.2.0-20261213T101500Z.db /var/lib/kild/kild.db
+sudo systemctl start kild
+```
+
+## Interrupted runs
+
+The installer records its progress in `/var/lib/kild/.install-state`. If a run is interrupted (Ctrl+C, a lost SSH session, a reboot), run the same command again: it says where the last run stopped and finishes from there.
+
+## Uninstall
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --uninstall
+```
+
+This stops and removes the units, the binary and the subordinate ID ranges the installer added. The data directory stays, so a later install picks it up again. It asks for confirmation; without a terminal, add `--yes`.
+
+To delete everything, including the database, secrets and build cache:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --uninstall --purge
+```
+
+Purge asks you to type `delete /var/lib/kild` to confirm (or takes `--yes`), then removes the data directory, `/etc/kild`, `/var/lib/kild-agent`, and the `kild` user if the installer created it. It refuses to delete system directories such as `/`, `/var` or `/usr`.
+
+<Aside type="caution">
+Workloads the agent started keep running after an uninstall, by design. Remove your services in the dashboard first if you want them gone.
+</Aside>
+
+## Troubleshooting
+
+Every error prints what happened, why, and how to fix it, with the exact command on its own line. The id in brackets identifies the error.
+
+### Errors that stop the install
+
+| Error id | What happened | Fix |
+|---|---|---|
+| `os-unsupported` | Not Linux (macOS, Windows, a BSD) | macOS: a Lima VM (`limactl start template://ubuntu`), then run the installer inside it. Windows: `wsl --install -d Ubuntu`, enable systemd, run it there |
+| `arch-unsupported` | A 32-bit or unknown CPU | Use an amd64 or arm64 host; check 64-bit support with `grep -o -w lm /proc/cpuinfo` |
+| `systemd-missing` | systemd is not running | WSL: `printf '[boot]\nsystemd=true\n' \| sudo tee -a /etc/wsl.conf`, then `wsl --shutdown` from Windows. Containers or other inits: `sh install.sh --no-systemd` |
+| `not-root` | Not root, and no sudo | `su -c 'sh install.sh'` |
+| `sudo-denied` | sudo refused (wrong password, not in sudoers) | Run as root, or ask an admin to add you to the sudo group |
+| `sudo-needs-terminal` | sudo needs a password but there is no terminal | Run from an interactive shell: `curl -fsSL … \| sudo sh -s --` |
+| `missing-deps` | Required commands are missing | Run the package command it prints, for example `sudo apt-get update && sudo apt-get install -y curl coreutils tar gzip` |
+| `low-disk` | Less than 1 GB free for the data directory | Free space (`sudo journalctl --vacuum-size=200M`), use `--data-dir` on a bigger disk, or lower the floor with `KILD_INSTALL_MIN_DISK_MB=512` |
+| `low-memory` | Less than 512 MB of RAM | A bigger machine, or add swap and lower the floor with `KILD_INSTALL_MIN_MEM_MB=256` |
+| `port-in-use` | Port 7680 is taken by another program | `sh install.sh --port <free port>` (it prints the next free one), or stop the other program |
+| `network-unreachable` | The release server cannot be reached: DNS, refused, timeout or TLS | Behind a proxy: `export HTTPS_PROXY=http://proxy.example:3128` and rerun. Firewall: allow the host on port 443. TLS errors: check CA certificates and the clock. Offline: `--binary` |
+| `release-not-found` | 404: that version was never released for your architecture, or the base URL is wrong | Pick a version from the releases page: `sh install.sh --version <version>` |
+| `download-refused` | HTTP 403 or 429 from the server or a proxy | Retry later, check the proxy, or install offline with `--binary` |
+| `github-rate-limited` | GitHub's API limit (60 an hour per IP) was used up resolving `beta` or `nightly` | Name the version with `--version`, or set `GITHUB_TOKEN=<token>` |
+| `no-release` | No release exists on that channel | Pick a version: `sh install.sh --version <version>` |
+| `release-file-missing` | A `file://` base URL has no file at the expected path | Use the release layout under the base, or `--binary /path/to/kild` |
+| `checksum-missing` | `SHA256SUMS` has no line for the file | Use the `SHA256SUMS` from the same release, or pass `--sha256` |
+| `checksum-mismatch` | The download is not what was published (truncated, rewritten by a proxy, or tampered with) | Rerun. If it repeats, verify by hand with the command it prints and report it |
+| `signature-missing` | `--require-signature`, but no signature file was published | Use a signed official release, or drop `--require-signature` |
+| `cosign-missing` | `--require-signature`, but cosign is not installed | Install cosign: https://docs.sigstore.dev/cosign/system_config/installation/ |
+| `signature-invalid` | The signature of `SHA256SUMS` does not verify | Do not install this file. Download the release again and report it if it repeats |
+| `unpack-failed` | The archive is damaged or has no `kild` inside | Download it again; with `--binary`, use the `kild_<version>_linux_<arch>.tar.gz` file |
+| `binary-missing` | Nothing at the `--binary` path | Check the path; it is relative to the current directory |
+| `binary-broken` | The new binary does not run: wrong CPU or OS, or a `noexec` temp directory | Use the build for your architecture; with `noexec` `/tmp`, run `TMPDIR=/var/tmp sh install.sh` |
+| `install-failed` | The binary could not be written to `/usr/local/bin` (read-only or full) | Check with `df -h /usr/local/bin`, free space, rerun |
+| `useradd-failed` | The service user could not be created | Create it yourself, or pass an existing one: `sh install.sh --user <user>` |
+| `health-failed` | Installed, but the server crashed or did not answer `/v1/health` in time | Read `journalctl -u kild -n 50 --no-pager`, fix the cause, rerun. A slow host can wait longer: `KILD_HEALTH_TIMEOUT=180` |
+| `upgrade-rolled-back` | The new version failed its health check; the previous one is back and healthy | Read the new version's logs (`journalctl -u kild -n 50 --no-pager`), report them, retry later with `--version` |
+| `rollback-failed` | Both the new and the previous version fail to start | Likely the host or the data. Read the logs; restore the snapshot it names with the command it prints |
+| `confirmation-needed` | `--uninstall` or `--purge` without a terminal to confirm on | Run from a terminal, or add `--yes` |
+| `unsafe-purge` | `--data-dir` points at a system directory | Pass the real data directory: `--data-dir /var/lib/kild` |
+| `no-temp` | No writable temporary directory | `TMPDIR=/var/tmp sh install.sh` |
+| `bad-usage` | An unknown flag or a bad value | `sh install.sh --help` |
+
+### Warnings that do not stop the install
+
+| Warning | Fix |
+|---|---|
+| cgroup v2 is not mounted | Add `systemd.unified_cgroup_hierarchy=1` to `GRUB_CMDLINE_LINUX` in `/etc/default/grub`, run `sudo update-grub` (Fedora/RHEL: `sudo grub2-mkconfig -o /boot/grub2/grub.cfg`) and reboot |
+| AppArmor blocks unprivileged user namespaces | `echo 'kernel.apparmor_restrict_unprivileged_userns=0' \| sudo tee /etc/sysctl.d/60-kild-userns.conf && sudo sysctl --system` |
+| Missing `ip` or `nft` | Install `iproute2` and `nftables`, then `sudo systemctl restart kild` |
+| Missing `newuidmap`/`newgidmap` | Install `uidmap` (Debian/Ubuntu) or `shadow-utils` (Fedora/RHEL) |
+| Could not give the service user a subordinate ID range | `sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 kild`, then restart Kild |
+| Port 80 or 443 is used by another program | `sudo systemctl disable --now <program>` (it names the unit) |
+| Docker's `FORWARD` policy is `DROP` | Rerun with `--docker-forward` |
+| `kild-agent` is not running | Usually containerd is missing: `journalctl -u kild-agent -n 50 --no-pager`, install containerd, then `sudo systemctl restart kild-agent` |
+| Not signed / signature not checked | Install cosign to check signatures; add `--require-signature` to make it mandatory |
+
+After installing, `kild doctor` runs a fuller set of host checks. See [Troubleshooting](/guides/troubleshooting/).

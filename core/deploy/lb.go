@@ -1,0 +1,137 @@
+package deploy
+
+import (
+	"context"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+// Replicas on one node share traffic two ways, both health-aware:
+//
+//   - public HTTP and TCP/UDP: the router balances over the endpoints the
+//     engine sends it (round robin, or a cookie per client with
+//     stickySessions), and a replica that is not ready is left out of them;
+//   - private network: <service>.internal resolves to every ready replica,
+//     shuffled (the resolver of net/*); a replica that is not ready loses the
+//     shared alias and keeps only <n>.<service>.internal.
+//
+// Readiness follows Kubernetes' split: with several replicas the health
+// check keeps running (deploy.lb.readiness) and only takes a failing replica
+// out of rotation; restarting it is liveness's job (livenessChecks). If no
+// replica is ready, all stay routed: a degraded answer beats none.
+
+var (
+	setReadiness = config.NewBool("deploy.lb.readiness", true,
+		config.Desc("Readiness checks for replicas", "With several replicas and a health check path, keep probing each replica and take a failing one out of the load balancer (public routes and <service>.internal) until it answers again."),
+		scoped)
+	setReadinessEvery = config.NewDuration("deploy.lb.readiness_interval", 5*time.Second,
+		config.Desc("Readiness probe interval", "How often each replica's health check runs for the load balancer."),
+		config.UnitOf("ms"), config.Range(500, 600_000), scoped, config.IsAdvanced())
+)
+
+// lbState remembers which replicas are out of rotation (workload id → out).
+type lbState struct {
+	mu  sync.Mutex
+	out map[string]bool
+}
+
+func (l *lbState) isOut(wid string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.out[wid]
+}
+
+// set records a replica's readiness and reports whether it changed.
+func (l *lbState) set(wid string, out bool) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.out == nil {
+		l.out = map[string]bool{}
+	}
+	if l.out[wid] == out {
+		return false
+	}
+	if out {
+		l.out[wid] = true
+	} else {
+		delete(l.out, wid)
+	}
+	return true
+}
+
+// forget drops what is known about a replica (it is being replaced).
+func (l *lbState) forget(wid string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	delete(l.out, wid)
+}
+
+func ready(w *containerv1.Workload) bool {
+	return w != nil && w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING && w.Health != containerv1.Health_HEALTH_UNHEALTHY
+}
+
+// trackReady updates rotation from what the backend reports for a running
+// deployment's replicas: aliases on the private network, then the routes.
+func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Snapshot, byID map[string]*containerv1.Workload) {
+	n := specOf(snap.Resource).Config.replicas()
+	changed := false
+	for i := range n {
+		wid := workloadID(d.ID, i)
+		w := byID[wid]
+		if w == nil {
+			continue // being started again by the supervisor
+		}
+		out := !ready(w)
+		if !e.lb.set(wid, out) {
+			continue
+		}
+		changed = true
+		state := "back in rotation"
+		if out {
+			state = "out of rotation (not ready)"
+		}
+		e.logs(d.ResourceID, d.ID, "system", "Replica "+strconv.Itoa(i+1)+" is "+state)
+		if snap.Hostname != "" && snap.Bindings[KindNetwork] != "" {
+			if _, _, err := e.attachAs(ctx, d, snap, wid, aliasesFor(snap, i, !out)); err != nil {
+				e.log.Warn("update replica aliases", "workload", wid, "err", err)
+				e.lb.forget(wid) // retried next pass
+			}
+		}
+	}
+	if changed {
+		e.routes.request()
+	}
+}
+
+// aliasesFor is a replica's names on the private network.
+func aliasesFor(snap *Snapshot, replica int, inRotation bool) []string {
+	if snap.Hostname == "" || replica < 0 {
+		return []string{}
+	}
+	numbered := strconv.Itoa(replica+1) + "." + snap.Hostname
+	if !inRotation {
+		return []string{numbered}
+	}
+	return []string{snap.Hostname, numbered}
+}
+
+// inRotation filters a deployment's replica indexes to those ready for
+// traffic; all of them when none is.
+func (e *Engine) inRotation(depID string, n int) []int {
+	var in, all []int
+	for i := range n {
+		all = append(all, i)
+		if !e.lb.isOut(workloadID(depID, i)) {
+			in = append(in, i)
+		}
+	}
+	if len(in) == 0 {
+		return all
+	}
+	return in
+}

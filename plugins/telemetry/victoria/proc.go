@@ -49,6 +49,9 @@ func (c *child) run(ctx context.Context, ready chan<- struct{}) {
 		err := c.startOrAdopt()
 		if err == nil {
 			if c.waitHealthy(ctx) {
+				c.mu.Lock()
+				c.lastErr = "" // serving again: status reports only current trouble
+				c.mu.Unlock()
 				readyOnce()
 			}
 			err = c.watch(ctx)

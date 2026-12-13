@@ -1,0 +1,174 @@
+// The in-browser GitHub source (?mock=1): one fake GitHub App with two
+// installations (a user and an organization) and ~150 repositories. Creating
+// the app, connecting an account and granting more repositories all work.
+// Dev hook: window.__kildSources.set({ ... }) changes the scenario, e.g.
+// set({ canManage: false }), set({ apps: [] }), set({ canUse: false }), set({ webhooksReachable: true }).
+import { ApiError } from "@/api/api";
+import type { SourcesApi } from "@/sources/api";
+import type { GitHubApp, GitHubRepo, GitHubSources } from "@/sources/types";
+import { getSetting } from "@/settings/store";
+
+declare global {
+  interface Window {
+    __kildSources?: { state: State; set(p: Partial<State>): void };
+  }
+}
+
+interface State extends GitHubSources {
+  repos: GitHubRepo[];
+}
+
+const WORDS = ["web", "api", "shop", "docs", "admin", "auth", "billing", "worker", "cron", "search", "mobile", "infra", "cli", "edge", "notify", "media", "chat", "data", "ml", "status"];
+const KINDS = ["", "-service", "-app", "-next", "-go", "-py", "-rs", "-legacy", "-v2", "-ui"];
+const DESCS = ["Customer-facing storefront", "Internal admin dashboard", "Public REST API", "Background jobs and queues", "Marketing site", "", "Monorepo: apps/web and apps/api", "Fork of an upstream project", ""];
+
+function seed(): State {
+  const now = Date.now();
+  const make = (installationId: number, owner: string, n: number, offset: number): GitHubRepo[] =>
+    Array.from({ length: n }, (_, i) => {
+      const name = `${WORDS[(i + offset) % WORDS.length]}${KINDS[Math.floor((i + offset) / WORDS.length) % KINDS.length]}`;
+      return {
+        instanceId: "cmp_github",
+        installationId,
+        id: `${installationId}-${i}`,
+        fullName: `${owner}/${name}`,
+        owner,
+        name,
+        ownerAvatarUrl: "",
+        private: (i * 7) % 3 !== 0,
+        defaultBranch: i % 9 === 4 ? "master" : i % 13 === 6 ? "develop" : "main",
+        webUrl: `https://github.com/${owner}/${name}`,
+        description: DESCS[i % DESCS.length]!,
+        pushedAt: new Date(now - ((i * 37) % 600) * 3_600_000 * (1 + (i % 5))).toISOString(),
+        yours: false,
+      };
+    });
+  const repos = [...make(101, "grace", 38, 3), ...make(102, "acme", 112, 0)];
+  return {
+    canManage: true,
+    canUse: true,
+    share: "members",
+    webhooksReachable: false,
+    publicUrl: "http://localhost:8080",
+    connectUrl: "/v1/sso/sso_github/start?link=true",
+    account: null,
+    apps: [app(repos)],
+    repos,
+  };
+}
+
+function app(repos: GitHubRepo[]): GitHubApp {
+  const count = (id: number) => repos.filter((r) => r.installationId === id).length;
+  return {
+    instanceId: "cmp_github",
+    name: "GitHub (kild-acme)",
+    running: true,
+    appName: "Kild (acme)",
+    slug: "kild-acme",
+    owner: "acme",
+    htmlUrl: "https://github.com/apps/kild-acme",
+    settingsUrl: "https://github.com/organizations/acme/settings/apps/kild-acme",
+    installUrl: "https://github.com/apps/kild-acme/installations/new",
+    webUrl: "https://github.com",
+    repoCount: repos.length,
+    installations: [
+      { id: 101, account: "grace", accountType: "User", avatarUrl: "", htmlUrl: "https://github.com/settings/installations/101", repositorySelection: "selected", repoCount: count(101), suspended: false },
+      { id: 102, account: "acme", accountType: "Organization", avatarUrl: "", htmlUrl: "https://github.com/organizations/acme/settings/installations/102", repositorySelection: "all", repoCount: count(102), suspended: false },
+    ],
+  };
+}
+
+const KEY = "kild.mock.sources";
+let state: State | null = null;
+let granted = 0;
+
+// Kept for the tab like the rest of the mock, so "Connect" survives its page load.
+function load(): State {
+  try {
+    const v = sessionStorage.getItem(KEY);
+    if (v) return JSON.parse(v) as State;
+  } catch {
+    // no storage (tests, private mode): start from the seed
+  }
+  return seed();
+}
+function put(next: State) {
+  state = next;
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    // storage full or blocked: the change lasts until reload
+  }
+}
+
+const wait = () => {
+  const lo = getSetting("ui.mock.latency_min");
+  const hi = getSetting("ui.mock.latency_max");
+  return new Promise((r) => setTimeout(r, lo + Math.random() * Math.max(0, hi - lo)));
+};
+const pub = (s: State): GitHubSources => {
+  const { repos: _, ...rest } = s;
+  return structuredClone(rest);
+};
+
+export function mockSources(): SourcesApi {
+  state ??= load();
+  const s = () => state!;
+  if (typeof window !== "undefined")
+    // oxlint-disable-next-line no-underscore-dangle -- the documented dev hook name, like window.__kildMock
+    window.__kildSources = {
+      get state() {
+        return s();
+      },
+      set: (p) => {
+        put({ ...s(), ...p });
+      },
+    };
+  return {
+    async github(refresh) {
+      await wait();
+      // Refreshing after "Add repositories…" finds one more repository each time, as if granted on GitHub.
+      if (refresh && s().apps.length) {
+        granted++;
+        const name = `granted-${granted}`;
+        const r: GitHubRepo = { ...s().repos[0]!, id: `g-${granted}`, installationId: 101, owner: "grace", name, fullName: `grace/${name}`, webUrl: `https://github.com/grace/${name}`, description: "Just granted on GitHub", pushedAt: new Date().toISOString(), private: true };
+        const repos = [r, ...s().repos];
+        put({ ...s(), repos, apps: [app(repos)] });
+      }
+      return pub(s());
+    },
+    async repos() {
+      await wait();
+      if (!s().apps.length) throw new ApiError(404, "No GitHub App yet", "Nobody has connected GitHub to this instance. An admin can create the GitHub App in Settings → Sources.", "no_github_app");
+      if (!s().canUse)
+        throw new ApiError(403, "GitHub repositories aren't shared with you", "sources.github.share is admins for this workspace, so only admins can deploy from GitHub. Ask an admin to set it to members (for the instance or this workspace), or to grant you the g/github component.", "source_not_shared");
+      const login = s().account?.login;
+      return { items: structuredClone(s().repos).map((r) => ({ ...r, yours: !!login && r.owner === login })), problems: [] };
+    },
+    async manifest() {
+      await wait();
+      if (!s().canManage) throw new ApiError(403, "Only admins can create the GitHub App", "Ask an instance admin to create it in Settings → Sources.", "forbidden");
+      put({ ...s(), apps: [app(s().repos)] });
+      return { postUrl: "mock:", manifest: "{}", state: "mock", webhooksReachable: s().webhooksReachable };
+    },
+    async connect({ returnTo }) {
+      await wait();
+      if (!s().apps.length) throw new ApiError(404, "No GitHub App yet", "An admin can create it in Settings → Sources.", "no_github_app");
+      put({ ...s(), account: { login: "grace", providerId: "sso_github", connectedAt: new Date().toISOString(), hasToken: true } });
+      const u = new URL(returnTo || "/", location.origin);
+      u.searchParams.set("github", "connected");
+      return { url: u.pathname + u.search };
+    },
+    async disconnect() {
+      await wait();
+      put({ ...s(), account: null });
+    },
+    async deleteApp(id, name) {
+      await wait();
+      const a = s().apps.find((x) => x.instanceId === id);
+      if (!a) throw new ApiError(404, "No such component", `${id} doesn't exist any more. Reload the page.`, "not_found");
+      if (name !== a.name) throw new ApiError(409, "Confirmation needed", `Send confirm=${a.name} to delete it.`, "confirmation_required");
+      put({ ...s(), apps: s().apps.filter((x) => x.instanceId !== id), account: null });
+    },
+  };
+}

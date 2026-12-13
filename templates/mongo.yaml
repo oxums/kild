@@ -1,0 +1,44 @@
+# MongoDB. Format: docs/templates.md. Variables follow Railway's MongoDB template.
+services:
+  mongo:
+    image: mongo:${VERSION}
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: mongo
+      MONGO_INITDB_ROOT_PASSWORD: ${{ secret(32) }}
+    volumes:
+      - data:/data/db
+    x-kild:
+      name: MongoDB
+      kind: database
+      icon: { kind: svgl, value: mongodb }
+      engine: mongo
+      port: 27017
+      connect: [MONGO_URL]
+      exports:
+        MONGOHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        MONGOPORT: "27017"
+        MONGOUSER: ${{ MONGO_INITDB_ROOT_USERNAME }}
+        MONGOPASSWORD: ${{ MONGO_INITDB_ROOT_PASSWORD }}
+        MONGO_URL: mongodb://${{ MONGO_INITDB_ROOT_USERNAME }}:${{ MONGO_INITDB_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:27017
+      backup:
+        dump: [sh, -c, 'mongodump --archive --gzip -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin']
+        restore: [sh, -c, 'mongorestore --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin']
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: mongo
+  title: MongoDB
+  description: Document database. FerretDB is its open-source alternative.
+  category: database
+  tags: [document, nosql, mongo]
+  icon: { kind: svgl, value: mongodb }
+  docs: https://www.mongodb.com/docs/
+  quickAdd: true
+  order: 6
+  inputs:
+    - name: VERSION
+      title: Version
+      setting: ui.add.versions.mongo
+      default: "8.0"

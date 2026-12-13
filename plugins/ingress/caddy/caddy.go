@@ -64,6 +64,7 @@ type Config struct {
 	InstallTrust      bool     `json:"installTrust"`
 	StorageDir        string   `json:"storageDir"`
 	DialTimeoutMillis int      `json:"dialTimeoutMillis"`
+	UDPIdleMillis     int      `json:"udpIdleTimeoutMillis"`
 	DNSCheckSeconds   int      `json:"dnsCheckSeconds"`
 	StatusMillis      int      `json:"statusIntervalMillis"`
 	Backlog           int      `json:"accessLogBacklog"`
@@ -93,6 +94,7 @@ var instanceSchema = []byte(`{
     "storageDir": {"type": "string", "default": "", "title": "Certificate storage",
       "description": "Certificates and ACME accounts persist here, so restarts never hit rate limits. Empty: the component's state directory.", "x-ui": {"group": "Certificates", "order": 16, "advanced": true}},
     "dialTimeoutMillis": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 120000, "title": "Upstream connect timeout", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
+    "udpIdleTimeoutMillis": {"type": "integer", "default": 60000, "minimum": 1000, "maximum": 3600000, "title": "UDP session idle timeout", "description": "A UDP client that sends and gets nothing for this long loses its session (and its pinned replica).", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
     "dnsCheckSeconds": {"type": "integer", "default": 30, "minimum": 5, "maximum": 86400, "title": "Custom domain DNS check interval", "x-ui": {"group": "Proxy", "order": 21, "unit": "s"}},
     "statusIntervalMillis": {"type": "integer", "default": 1000, "minimum": 100, "maximum": 60000, "title": "Status refresh", "description": "How often route status is recomputed for WatchStatus.", "x-ui": {"group": "Proxy", "order": 22, "unit": "ms", "advanced": true}},
     "accessLogBacklog": {"type": "integer", "default": 500, "minimum": 0, "maximum": 100000, "title": "Access-log entries kept", "description": "Replayed to a new AccessLogs stream.", "x-ui": {"group": "Logs", "order": 30, "advanced": true}},
@@ -111,7 +113,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 }
 
 func newRouter(env *sdk.Env) (*router, error) {
-	r := &router{env: env, snapshot: &ingressv1.RouteSnapshot{}, l4: newL4Set(), dns: map[string]certs.DNSStatus{},
+	r := &router{env: env, snapshot: &ingressv1.RouteSnapshot{}, l4: newL4Set(), udp: newUDPSet(), dns: map[string]certs.DNSStatus{},
 		followers: map[chan *ingressv1.AccessLogEntry]map[string]bool{}, stop: make(chan struct{}), resolver: net.DefaultResolver}
 	return r, r.load()
 }
@@ -124,7 +126,7 @@ func (r *router) plugin() *sdk.Plugin {
 			DocsURL:        "https://github.com/lu2000luk/kild/blob/master/docs/06-networking.md",
 			Contracts:      map[string][]string{"ingress": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
-			Provides: []string{"tls.auto", "tls.internal", "websockets", "sticky", "l4.tcp", "access-logs", "exposure.regular"},
+			Provides: []string{"tls.auto", "tls.internal", "websockets", "sticky", "l4.tcp", "l4.udp", "access-logs", "exposure.regular"},
 		},
 		Configure: r.configure,
 		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
@@ -146,6 +148,7 @@ type router struct {
 	loadErr  error
 	loaded   bool
 	l4       *l4Set
+	udp      *udpSet
 	dns      map[string]certs.DNSStatus // custom host → last check
 	looping  bool
 
@@ -207,7 +210,16 @@ func (r *router) reload() error {
 	if err == nil {
 		err = caddyv2.Load(cfg, true)
 	}
-	r.l4.apply(c.BindHost, r.snapshot.L4Routes, c.DialTimeoutMillis)
+	var tcp, udp []*ingressv1.L4Route
+	for _, rt := range r.snapshot.L4Routes {
+		if rt.Protocol == "udp" {
+			udp = append(udp, rt)
+		} else {
+			tcp = append(tcp, rt)
+		}
+	}
+	r.l4.apply(c.BindHost, tcp, c.DialTimeoutMillis)
+	r.udp.apply(c.BindHost, udp, max(c.UDPIdleMillis, 1000))
 	r.loadErr, r.loaded = explain(err, c), err == nil
 	return r.loadErr
 }
@@ -238,6 +250,7 @@ func (r *router) health(context.Context) error {
 func (r *router) close() {
 	r.stopOnce.Do(func() { close(r.stop) })
 	r.l4.close()
+	r.udp.close()
 	if active.CompareAndSwap(r, nil) {
 		_ = caddyv2.Stop()
 	}
@@ -346,19 +359,21 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 			bad(p+"/pathPrefix", "format", "a path prefix starts with /")
 		}
 	}
-	ports := map[uint32]bool{uint32(c.HTTPPort): true, uint32(c.HTTPSPort): true}
+	// TCP and UDP ports are separate spaces: tcp/5000 and udp/5000 can both be published.
+	ports := map[string]bool{"tcp/" + strconv.Itoa(c.HTTPPort): true, "tcp/" + strconv.Itoa(c.HTTPSPort): true}
 	for i, rt := range s.GetL4Routes() {
 		p := fmt.Sprintf("/l4Routes/%d", i)
 		checkID(p+"/id", rt.Id)
+		key := rt.Protocol + "/" + strconv.Itoa(int(rt.Port))
 		switch {
 		case rt.Port == 0 || rt.Port > 65535:
 			bad(p+"/port", "range", "port must be 1–65535")
-		case ports[rt.Port]:
-			bad(p+"/port", "conflict", fmt.Sprintf("port %d is already used by the router or another TCP proxy: pick another", rt.Port))
+		case ports[key]:
+			bad(p+"/port", "conflict", fmt.Sprintf("%s port %d is already used by the router or another proxy: pick another", rt.Protocol, rt.Port))
 		}
-		ports[rt.Port] = true
-		if rt.Protocol != "tcp" {
-			bad(p+"/protocol", "unsupported", `n/caddy proxies "tcp" only (UDP and TLS passthrough are not available yet)`)
+		ports[key] = true
+		if rt.Protocol != "tcp" && rt.Protocol != "udp" {
+			bad(p+"/protocol", "unsupported", `n/caddy proxies "tcp" and "udp" (TLS passthrough is not available yet)`)
 		}
 	}
 	return d
@@ -446,8 +461,12 @@ func (r *router) statuses() []*ingressv1.RouteStatus {
 		if host == "" {
 			host = "0.0.0.0"
 		}
-		st.PublicUrls = []string{"tcp://" + net.JoinHostPort(host, strconv.Itoa(int(rt.Port)))}
-		if msg := r.l4.status(rt.Id); msg != "" {
+		st.PublicUrls = []string{firstNonEmpty(rt.Protocol, "tcp") + "://" + net.JoinHostPort(host, strconv.Itoa(int(rt.Port)))}
+		msg := r.l4.status(rt.Id)
+		if rt.Protocol == "udp" {
+			msg = r.udp.status(rt.Id)
+		}
+		if msg != "" {
 			st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, msg
 		}
 		out = append(out, st)
@@ -510,7 +529,7 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 	return connect.NewResponse(&ingressv1.GetCapabilitiesResponse{Capabilities: &ingressv1.Capabilities{
 		Role:          ingressv1.Role_ROLE_ROUTER,
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_OFF},
-		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, AccessLogs: true,
+		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true,
 	}}), nil
 }
 
@@ -662,4 +681,11 @@ func (r *router) AccessLogs(ctx context.Context, req *connect.Request[ingressv1.
 			}
 		}
 	}
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }

@@ -1,0 +1,224 @@
+package envs
+
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/lu2000luk/kild/core/domain"
+)
+
+const (
+	webID = "res_01web"
+	apiID = "res_02api"
+	volID = "res_03vol"
+	dbID  = "res_04db"
+)
+
+func spec(t *testing.T, v any) json.RawMessage {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+// fixture: a repo service with every kind of domain and variable, an image
+// service referencing it, a volume and a database.
+func fixture(t *testing.T) *domain.Document {
+	d := domain.NewDocument()
+	d.SharedVariables = map[string]domain.Variable{
+		"DB_PASS": {Value: "sealed:abc", Sealed: true},
+		"REGION":  {Value: "eu"},
+	}
+	d.Resources[webID] = &domain.Resource{Kind: domain.KindService, Name: "Web", SharedVariables: []string{"DB_PASS", "REGION"},
+		Variables: map[string]domain.Variable{
+			"SESSION_KEY":  {Value: "sealed:x", Sealed: true},
+			"API_TOKEN":    {Value: "tok_plain"},
+			"DATABASE_URL": {Value: "postgres://u:${{ shared.DB_PASS }}@db/app"},
+			"GREETING":     {Value: "hello"},
+		},
+		Spec: spec(t, map[string]any{
+			"source": map[string]any{"repo": "github.com/acme/web", "branch": "main"},
+			"config": map[string]any{"autoDeploy": false, "replicas": 2, "domains": []any{
+				map[string]any{"kind": "generated", "host": "web-x7k2.kild.localhost", "port": 8080},
+				map[string]any{"kind": "custom", "host": "shop.example.com", "port": 8080},
+				map[string]any{"kind": "tcp", "host": "tcp.kild.localhost", "port": 5432, "publicPort": 31000},
+			}},
+			"future": "kept",
+		})}
+	d.Resources[apiID] = &domain.Resource{Kind: domain.KindService, Name: "API",
+		Variables: map[string]domain.Variable{
+			"UPSTREAM_TOKEN": {Value: "${{ Web.API_TOKEN }}"},
+			"CHAIN":          {Value: "${{ UPSTREAM_TOKEN }}-x"},
+			"WEB_HOST":       {Value: "${{ web.KILD_PRIVATE_DOMAIN }}"},
+		},
+		Spec: spec(t, map[string]any{"source": map[string]any{"image": "nginx:1"}})}
+	d.Resources[volID] = &domain.Resource{Kind: domain.KindVolume, Name: "data"}
+	d.Resources[dbID] = &domain.Resource{Kind: domain.KindDatabase, Name: "db"}
+	if err := d.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+func noteKinds(ns []Note) map[string][]string {
+	out := map[string][]string{}
+	for _, n := range ns {
+		out[n.Kind] = append(out[n.Kind], n.Key)
+	}
+	return out
+}
+
+func specOf(t *testing.T, r *domain.Resource) map[string]any {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(r.Spec, &m); err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+func TestCopyDuplicate(t *testing.T) {
+	src := fixture(t)
+	out, notes := Copy(src, CopyOptions{DomainSuffix: "Staging"})
+	if err := out.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	web := out.Resources[webID]
+	if _, ok := web.Variables["SESSION_KEY"]; ok {
+		t.Fatal("sealed variable copied")
+	}
+	if _, ok := web.Variables["DATABASE_URL"]; ok {
+		t.Fatal("variable referencing a sealed shared value copied")
+	}
+	if web.Variables["API_TOKEN"].Value != "tok_plain" || web.Variables["GREETING"].Value != "hello" {
+		t.Fatalf("plain variables lost: %+v", web.Variables)
+	}
+	if len(web.SharedVariables) != 1 || web.SharedVariables[0] != "REGION" {
+		t.Fatalf("shared attachments: %v", web.SharedVariables)
+	}
+	if _, ok := out.SharedVariables["DB_PASS"]; ok {
+		t.Fatal("sealed shared variable copied")
+	}
+	sp := specOf(t, web)
+	doms := sp["config"].(map[string]any)["domains"].([]any)
+	if len(doms) != 1 || doms[0].(map[string]any)["host"] != "web-x7k2-staging.kild.localhost" {
+		t.Fatalf("domains: %v", doms)
+	}
+	if sp["future"] != "kept" || sp["source"].(map[string]any)["branch"] != "main" || sp["config"].(map[string]any)["autoDeploy"] != false {
+		t.Fatalf("spec changed beyond domains: %v", sp)
+	}
+	k := noteKinds(notes)
+	for kind, n := range map[string]int{NoteSealed: 2, NoteReference: 1, NoteCustomDomain: 1, NoteTCPProxy: 1, NoteDomain: 1, NoteEmpty: 2} {
+		if len(k[kind]) != n {
+			t.Errorf("%s notes: %v, want %d (all: %v)", kind, k[kind], n, k)
+		}
+	}
+	if len(k[NoteSecret]) != 0 {
+		t.Fatal("secret notes outside fork mode")
+	}
+	// The source is untouched.
+	if _, ok := src.Resources[webID].Variables["SESSION_KEY"]; !ok {
+		t.Fatal("Copy changed its input")
+	}
+}
+
+func TestCopyForkPreview(t *testing.T) {
+	off := false
+	src := fixture(t)
+	other := map[string]any{"source": map[string]any{"repo": "github.com/acme/other", "branch": "main"}, "config": map[string]any{"autoDeploy": true}}
+	src.Resources["res_05other"] = &domain.Resource{Kind: domain.KindService, Name: "Other", Spec: spec(t, other)}
+	out, notes := Copy(src, CopyOptions{DomainSuffix: "pr-12", DomainZone: "preview.example.dev", Repo: "acme/web", Branch: "feature/x", AutoDeploy: &off,
+		Fork: true, SecretNames: regexp.MustCompile(`(?i)(secret|token|passw|key)`), BuildCache: "cmp_none"})
+	if err := out.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	web, api := out.Resources[webID], out.Resources[apiID]
+	if _, ok := web.Variables["API_TOKEN"]; ok {
+		t.Fatal("fork got a secret-looking variable")
+	}
+	// UPSTREAM_TOKEN matches the pattern itself; CHAIN references it: both gone. WEB_HOST is a platform value: kept.
+	if len(api.Variables) != 1 || api.Variables["WEB_HOST"].Value == "" {
+		t.Fatalf("api variables: %v", api.Variables)
+	}
+	sp := specOf(t, web)
+	if sp["source"].(map[string]any)["branch"] != "feature/x" || sp["config"].(map[string]any)["autoDeploy"] != false {
+		t.Fatalf("branch/autoDeploy: %v", sp)
+	}
+	host := sp["config"].(map[string]any)["domains"].([]any)[0].(map[string]any)["host"]
+	if host != "web-x7k2-pr-12.preview.example.dev" {
+		t.Fatalf("preview host %v", host)
+	}
+	osp := specOf(t, out.Resources["res_05other"])
+	if osp["source"].(map[string]any)["branch"] != "main" || osp["config"].(map[string]any)["autoDeploy"] != true {
+		t.Fatalf("a service of another repository changed: %v", osp)
+	}
+	if specOf(t, api)["source"].(map[string]any)["branch"] != nil {
+		t.Fatal("image service got a branch")
+	}
+	for _, id := range []string{webID, apiID, volID, dbID, "res_05other"} {
+		if out.Resources[id].Bindings["buildCache"] != "cmp_none" {
+			t.Fatalf("%s build cache binding: %v", id, out.Resources[id].Bindings)
+		}
+	}
+	if k := noteKinds(notes); len(k[NoteSecret]) != 2 || len(k[NoteReference]) < 2 {
+		t.Fatalf("notes: %v", k)
+	}
+}
+
+func TestRenameHost(t *testing.T) {
+	long := strings.Repeat("a", 60)
+	for _, c := range []struct{ host, suffix, zone, want string }{
+		{"web.kild.localhost", "staging", "", "web-staging.kild.localhost"},
+		{"web.kild.localhost", "", "", "web.kild.localhost"},
+		{"web.kild.localhost", "pr-3", "pr.example.dev.", "web-pr-3.pr.example.dev"},
+		{"bare", "x", "", "bare-x"},
+		{long + ".z.dev", "pr-123", "", strings.Repeat("a", 56) + "-pr-123.z.dev"},
+		{"web.kild.localhost", "Feature/Login!", "", "web-feature-login.kild.localhost"},
+	} {
+		got := RenameHost(c.host, c.suffix, c.zone)
+		if got != c.want {
+			t.Errorf("RenameHost(%q, %q, %q) = %q, want %q", c.host, c.suffix, c.zone, got, c.want)
+		}
+		label, _, _ := strings.Cut(got, ".")
+		if len(label) > 63 {
+			t.Errorf("label too long: %q", label)
+		}
+	}
+}
+
+func TestRekey(t *testing.T) {
+	src := fixture(t)
+	src.Resources[webID].Volumes = []domain.VolumeAttachment{{Volume: volID, MountPath: "/data"}}
+	out, m := Rekey(src, FreshIDs)
+	if err := out.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if len(m) != 4 || len(out.Resources) != 4 {
+		t.Fatalf("map %v", m)
+	}
+	for old, n := range m {
+		if old == n || out.Resources[n] == nil || out.Resources[n].Name != src.Resources[old].Name {
+			t.Fatalf("%s → %s", old, n)
+		}
+	}
+	if got := out.Resources[m[webID]].Volumes[0].Volume; got != m[volID] {
+		t.Fatalf("attachment points at %s, want %s", got, m[volID])
+	}
+	if m[webID] >= m[apiID] || m[apiID] >= m[volID] || m[volID] >= m[dbID] {
+		t.Fatalf("new ids lost the old order: %v", m)
+	}
+	// Derived hostnames are the same in the copy.
+	before, after := domain.EffectiveHostnames(src), domain.EffectiveHostnames(out)
+	for old, n := range m {
+		if before[old] != after[n] {
+			t.Fatalf("hostname of %s changed: %s → %s", old, before[old], after[n])
+		}
+	}
+	if src.Resources[webID].Volumes[0].Volume != volID {
+		t.Fatal("Rekey changed its input")
+	}
+}

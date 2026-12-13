@@ -3,7 +3,7 @@
 // across all of them, and a basic log explorer: one service's logs at a time in
 // the same LogView as a deployment's (search, levels, time, share).
 // shortcut: one service at a time; a merged all-services view needs a cross-resource log query API.
-import { ChartSpline, ScrollText } from "lucide-react";
+import { ChartSpline, Cpu, EyeOff, MemoryStick, Network, ScrollText, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import type uPlot from "uplot";
 import { api } from "@/api/api";
@@ -21,25 +21,100 @@ import { EmptyState } from "@/ui/empty-state";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
+import { DashboardsList } from "@/dashboards/DashboardsPage";
+import { MetricsTabs } from "./MetricsTabs";
+import { Button } from "@/ui/button";
+import { DropdownMenu } from "@/ui/dropdown";
+import type { MenuEntry } from "@/ui/menu-types";
 
-export function MetricsPage({ envId }: { envId: string }) {
+type Chart = "cpu" | "mem" | "net";
+const CHARTS: { id: Chart; label: string; icon: typeof Cpu }[] = [
+  { id: "cpu", label: "CPU", icon: Cpu },
+  { id: "mem", label: "Memory", icon: MemoryStick },
+  { id: "net", label: "Network", icon: Network },
+];
+
+/** What the page shows, per environment, kept in this browser: hidden services (new ones show) and each card's charts. */
+interface Prefs {
+  hidden: string[];
+  charts: Record<string, Chart[]>;
+}
+const prefsKey = (envId: string) => `kild.metrics.${envId}`;
+function readPrefs(envId: string): Prefs {
+  try {
+    const v = JSON.parse(localStorage.getItem(prefsKey(envId)) ?? "") as Partial<Prefs>;
+    return { hidden: v.hidden ?? [], charts: v.charts ?? {} };
+  } catch {
+    return { hidden: [], charts: {} };
+  }
+}
+function usePrefs(envId: string) {
+  const [prefs, setPrefs] = useState(() => readPrefs(envId));
+  useEffect(() => setPrefs(readPrefs(envId)), [envId]);
+  const update = (f: (p: Prefs) => Prefs) =>
+    setPrefs((p) => {
+      const next = f(p);
+      localStorage.setItem(prefsKey(envId), JSON.stringify(next));
+      return next;
+    });
+  return [prefs, update] as const;
+}
+const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
+
+export function MetricsPage({ projectId, envId, tab }: { projectId: string; envId: string; tab?: "dashboards" }) {
   const { data: view, isPending } = useEnvironmentView(envId);
   const initial = useSetting("ui.metrics.default_range");
   const [range, setRange] = useState<Range>(initial);
   const resources = (view?.resources ?? []).filter((r) => r.kind !== "volume");
+  const [prefs, setPrefs] = usePrefs(envId);
+  const shown = resources.filter((r) => !prefs.hidden.includes(r.id));
+  const serviceMenu: MenuEntry[] = [
+    { kind: "label", label: "Show on this page" },
+    ...resources.map(
+      (r): MenuEntry => ({
+        kind: "item",
+        label: r.name,
+        icon: () => <ResourceIcon icon={r.icon} size={14} name={r.name} />,
+        checked: !prefs.hidden.includes(r.id),
+        onSelect: () => setPrefs((p) => ({ ...p, hidden: toggle(p.hidden, r.id) })),
+      }),
+    ),
+    { kind: "separator" },
+    { kind: "item", label: "Show all", disabled: prefs.hidden.length ? false : "All services are shown", onSelect: () => setPrefs((p) => ({ ...p, hidden: [] })) },
+  ];
+
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
 
   return (
     <div className="flex h-full flex-col gap-5 overflow-y-auto px-2 pt-5 pb-16">
-      <header className="flex items-center justify-between">
-        <div>
-          <h1 className="font-display text-2xl font-semibold">Metrics</h1>
-          <p className="text-[13px] text-fg-muted">
-            {view ? `Every service in ${view.environment.name}, over the last ${range}.` : " "}
-          </p>
+      <header className="flex items-center justify-between gap-4">
+        <h1 className="font-display text-2xl font-semibold">Metrics</h1>
+        {/* The tab switch sits at the far right so it stays put while the controls beside it change per tab. */}
+        <div className="flex items-center gap-2">
+          {tab === "dashboards" ? (
+            <div ref={setSlot} className="flex items-center gap-2" />
+          ) : (
+            <>
+              {resources.length > 0 && (
+                <DropdownMenu
+                  align="end"
+                  entries={serviceMenu}
+                  trigger={
+                    <Button size="sm" variant="secondary" icon={SlidersHorizontal}>
+                      Services
+                    </Button>
+                  }
+                />
+              )}
+              <Segmented size="sm" aria-label="Range" value={range} onChange={setRange} items={RANGES.map((r) => ({ value: r, label: r }))} />
+            </>
+          )}
+          <MetricsTabs projectId={projectId} envId={envId} value={tab === "dashboards" ? "dashboards" : "services"} />
         </div>
-        <Segmented size="sm" aria-label="Range" value={range} onChange={setRange} items={RANGES.map((r) => ({ value: r, label: r }))} />
       </header>
-      {isPending ? (
+      {tab === "dashboards" ? (
+        <DashboardsList projectId={projectId} embedded actionsSlot={slot} />
+      ) : isPending ? (
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
           {[0, 1].map((i) => (
             <Skeleton key={i} className="h-[180px] rounded-lg" />
@@ -47,38 +122,96 @@ export function MetricsPage({ envId }: { envId: string }) {
         </div>
       ) : resources.length === 0 ? (
         <EmptyState icon={ChartSpline} title="No services yet" body="Charts appear here once something runs in this environment." />
+      ) : shown.length === 0 ? (
+        <EmptyState
+          icon={EyeOff}
+          title="Every service is hidden"
+          body="Pick the services to chart from the Services menu."
+          action={
+            <Button size="sm" variant="primary" onClick={() => setPrefs((p) => ({ ...p, hidden: [] }))}>
+              Show all
+            </Button>
+          }
+        />
       ) : (
         <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-          {resources.map((r) => (
-            <ResourceCharts key={r.id} r={r} range={range} envId={envId} />
+          {shown.map((r) => (
+            <ResourceCharts
+              key={r.id}
+              r={r}
+              range={range}
+              envId={envId}
+              charts={prefs.charts[r.id] ?? CHARTS.map((c) => c.id)}
+              onCharts={(c) => setPrefs((p) => ({ ...p, charts: { ...p.charts, [r.id]: c } }))}
+              onHide={() => setPrefs((p) => ({ ...p, hidden: [...p.hidden, r.id] }))}
+            />
           ))}
         </div>
       )}
-      <LogExplorer resources={resources} />
+      {tab !== "dashboards" && <LogExplorer resources={resources} />}
     </div>
   );
 }
 
-function ResourceCharts({ r, range, envId }: { r: Resource; range: Range; envId: string }) {
+function ResourceCharts({
+  r,
+  range,
+  envId,
+  charts,
+  onCharts,
+  onHide,
+}: {
+  r: Resource;
+  range: Range;
+  envId: string;
+  charts: Chart[];
+  onCharts(c: Chart[]): void;
+  onHide(): void;
+}) {
   const height = useSetting("ui.metrics.page_chart_height");
   const { series } = useMetricSeries(r.id, range);
   const key = `page-${envId}`;
+  const on = CHARTS.filter((c) => charts.includes(c.id));
+  const cols = { gridTemplateColumns: `repeat(${Math.max(on.length, 1)}, minmax(0, 1fr))` };
+  const menu: MenuEntry[] = [
+    { kind: "label", label: "Charts" },
+    ...CHARTS.map(
+      (c): MenuEntry => ({
+        kind: "item",
+        label: c.label,
+        icon: c.icon,
+        checked: charts.includes(c.id),
+        // an empty card says nothing: keep one chart
+        disabled: charts.length === 1 && charts.includes(c.id) ? "A card shows at least one chart" : false,
+        onSelect: () => onCharts(CHARTS.map((x) => x.id).filter((id) => toggle(charts, c.id).includes(id))),
+      }),
+    ),
+    { kind: "separator" },
+    { kind: "item", label: "Hide from this page", icon: EyeOff, onSelect: onHide },
+  ];
   return (
     <article className="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-[0_0_0_1px_var(--color-line)]">
-      <h2 className="flex items-center gap-2 font-display text-[15px] font-semibold">
-        <ResourceIcon icon={r.icon} size={18} name={r.name} />
-        {r.name}
-      </h2>
+      <header className="flex items-center gap-2">
+        <h2 className="flex min-w-0 flex-1 items-center gap-2 font-display text-[15px] font-semibold">
+          <ResourceIcon icon={r.icon} size={18} name={r.name} />
+          <span className="truncate">{r.name}</span>
+        </h2>
+        <DropdownMenu
+          align="end"
+          entries={menu}
+          trigger={<Button size="icon-sm" variant="ghost" icon={SlidersHorizontal} aria-label={`Charts for ${r.name}`} title="Choose charts" />}
+        />
+      </header>
       {series ? (
-        <div className="grid grid-cols-3 gap-3">
-          <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={key} compact />
-          <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={key} compact />
-          <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={key} compact />
+        <div className="grid gap-3" style={cols}>
+          {charts.includes("cpu") && <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={key} compact />}
+          {charts.includes("mem") && <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={key} compact />}
+          {charts.includes("net") && <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={key} compact />}
         </div>
       ) : (
-        <div className="grid grid-cols-3 gap-3" style={{ height: height + 24 }}>
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-full rounded-md" />
+        <div className="grid gap-3" style={{ ...cols, height: height + 24 }}>
+          {on.map((c) => (
+            <Skeleton key={c.id} className="h-full rounded-md" />
           ))}
         </div>
       )}

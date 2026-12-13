@@ -40,7 +40,7 @@ describe("mock backend", () => {
     const p = qc.fetchQuery({ queryKey: qk.env("env_prod"), queryFn: () => api.environmentView("env_prod") });
     await vi.advanceTimersByTimeAsync(10);
     const v0 = await p;
-    expect(v0.resources.map((r) => r.name)).toEqual(["Redis", "Web app"]);
+    expect(v0.resources.map((r) => r.name)).toEqual(["Redis", "Web app", "Media"]);
 
     const metrics: number[] = [];
     client.on("env.env_prod.metrics", () => metrics.push(1));

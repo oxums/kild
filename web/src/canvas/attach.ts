@@ -3,18 +3,26 @@
 // files (P2), collapsing past ui.canvas.attach.max_tabs rows into one "+N"
 // row. The card's height comes from this list, which arrives with the
 // resource, never from loaded data, so nothing moves when usage loads.
-import type { EnvironmentView, Resource, Volume } from "@/api/types";
+import type { EnvironmentView, FileView, Resource, Volume } from "@/api/types";
 
-export type AttachRow = { kind: "volume"; volume: Volume } | { kind: "more"; count: number };
+/** "more": the rows past the limit, folded into one; `files` counts the mounted files among them (all files: "+N files"). */
+export type AttachRow = { kind: "volume"; volume: Volume } | { kind: "file"; file: FileView } | { kind: "more"; count: number; files?: number };
 
-export function attachRows(volumes: readonly Volume[], files: number, maxTabs: number): AttachRow[] {
-  const rows: AttachRow[] = volumes.map((volume) => ({ kind: "volume", volume }));
-  // shortcut: file tabs arrive in P2; they slot in after the volumes and only count towards "+N" for now.
-  const total = rows.length + files;
+/** Volumes first, then mounted files (D46); past maxTabs the rest fold into one "+N" row. `files` may be a bare count (no file rows). */
+export function attachRows(volumes: readonly Volume[], files: readonly FileView[] | number, maxTabs: number): AttachRow[] {
+  const list = typeof files === "number" ? [] : files;
+  const rows: AttachRow[] = [...volumes.map((volume): AttachRow => ({ kind: "volume", volume })), ...list.map((file): AttachRow => ({ kind: "file", file }))];
+  const total = volumes.length + (typeof files === "number" ? files : files.length);
   if (total <= maxTabs) return rows;
   const keep = Math.max(0, maxTabs - 1);
-  return [...rows.slice(0, keep), { kind: "more", count: total - keep }];
+  const folded = total - keep;
+  const fileCount = typeof files === "number" ? files : list.length;
+  const foldedFiles = Math.min(folded, fileCount);
+  return [...rows.slice(0, keep), { kind: "more", count: folded, ...(foldedFiles && { files: foldedFiles }) }];
 }
+
+/** The "+N" row's label: "+2 files" when only files are folded, else "+3 more". */
+export const moreLabel = (row: { count: number; files?: number }) => (row.files === row.count ? `+${row.count} ${row.count === 1 ? "file" : "files"}` : `+${row.count} more`);
 
 /** The whole node's height: the card plus one row per tab. */
 export const nodeHeight = (cardH: number, tabH: number, rows: number) => cardH + rows * tabH;
@@ -48,4 +56,12 @@ export function mountPathError(path: string, taken: readonly string[], service: 
   if (p.split("/").includes("..")) return "Use a path without “..”";
   if (/\s/.test(p)) return "Use a path without spaces";
   if (taken.includes(p)) return `${service} already mounts a volume at ${p}`;
+}
+
+/** A volume's usage bar: in a size group the group's numbers (its volumes share one max), else its own. pct is 0..1. */
+export function volumeUsage(volume: Pick<Volume, "usedBytes" | "sizeBytes" | "sizeGroup">, groups: readonly { id: string; usedBytes: number; maxBytes: number }[] | undefined) {
+  const g = volume.sizeGroup ? groups?.find((x) => x.id === volume.sizeGroup) : undefined;
+  const used = g ? g.usedBytes : volume.usedBytes;
+  const limit = g ? g.maxBytes : volume.sizeBytes;
+  return { used, limit, pct: limit ? Math.min(1, used / limit) : 0, grouped: !!g };
 }

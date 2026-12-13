@@ -1,0 +1,84 @@
+// The GitHub source REST seam (core/api/ops_sources*.go). Live: fetch with the
+// session cookie, an Idempotency-Key on every POST, RFC 9457 problems → the
+// app's ApiError. Mock (?mock=1): src/mock/sources.ts, loaded on first use so
+// the live bundle never carries it.
+// shortcut: hand-written fetch calls until `bun run gen:api` has the sources operations; then swap for sdk calls.
+import { ApiError } from "@/api/api";
+import { toApiError } from "@/api/http";
+import { bootMode } from "@/app/boot";
+import type { GitHubManifest, GitHubRepoList, GitHubSources } from "./types";
+
+export interface SourcesApi {
+  /** refresh: re-read the apps and installations from GitHub instead of the server's cache. */
+  github(refresh?: boolean): Promise<GitHubSources>;
+  /** Every repository across the app's installations; refresh skips the server's cache. */
+  repos(q: { projectId?: string; refresh?: boolean }): Promise<GitHubRepoList>;
+  /** Admins: the form to post to GitHub to create the app (under `org` if given). */
+  manifest(org?: string): Promise<GitHubManifest>;
+  /** Where to send the browser to connect this user's GitHub account (single sign-on's link flow, `connectUrl`); it comes back to `returnTo`. */
+  connect(input: { connectUrl: string; returnTo: string }): Promise<{ url: string }>;
+  /** Unlinks the account (DELETE /v1/me/identities/{providerId}). */
+  disconnect(providerId: string): Promise<void>;
+  /** Removes the app from Kild (DELETE /v1/components/{id}?confirm=<instance name>); it stays on GitHub. */
+  deleteApp(instanceId: string, confirmName: string): Promise<void>;
+}
+
+async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+  const { json, ...rest } = init;
+  const headers: Record<string, string> = { Accept: "application/json, application/problem+json" };
+  if (json !== undefined) headers["Content-Type"] = "application/json";
+  if (rest.method === "POST") headers["Idempotency-Key"] = crypto.randomUUID();
+  let res: Response;
+  try {
+    res = await fetch(path, { credentials: "include", ...rest, headers, body: json !== undefined ? JSON.stringify(json) : undefined });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") throw err;
+    throw new ApiError(0, "Can't reach the Kild server", "The request didn't get an answer. Check that `kild server` is running (sudo systemctl status kild) and that this address is right.");
+  }
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  let body: unknown = text;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    // not JSON: toApiError uses short text as the detail
+  }
+  if (!res.ok) throw toApiError(body, res);
+  return body as T;
+}
+
+const qs = (o: Record<string, string | boolean | undefined>) => {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(o)) if (v !== undefined && v !== "" && v !== false) p.set(k, String(v));
+  return p.size ? `?${p}` : "";
+};
+
+const live: SourcesApi = {
+  github: async (refresh) => {
+    const s = await call<GitHubSources>(`/v1/sources/github${qs({ refresh })}`);
+    return { ...s, apps: (s.apps ?? []).map((a) => ({ ...a, installations: a.installations ?? [] })), account: s.account ?? null };
+  },
+  repos: async (q) => {
+    const r = await call<GitHubRepoList>(`/v1/sources/github/repositories${qs({ projectId: q.projectId, refresh: q.refresh })}`);
+    return { items: r.items ?? [], problems: r.problems ?? [] };
+  },
+  manifest: (org) => call(`/v1/sources/github/manifest${qs({ org })}`),
+  connect: async ({ connectUrl, returnTo }) => {
+    const u = new URL(connectUrl, location.origin);
+    u.searchParams.set("redirect", returnTo);
+    return { url: u.pathname + u.search };
+  },
+  disconnect: (providerId) => call(`/v1/me/identities/${encodeURIComponent(providerId)}`, { method: "DELETE" }),
+  deleteApp: (id, name) => call(`/v1/components/${encodeURIComponent(id)}${qs({ confirm: name })}`, { method: "DELETE" }),
+};
+
+let mock: Promise<SourcesApi> | null = null;
+const impl = () => (bootMode() === "mock" ? (mock ??= import("@/mock/sources").then((m) => m.mockSources())) : Promise.resolve(live));
+
+/** The sources API: every method waits for the backend (live or mock) and calls it. */
+export const sources = new Proxy({} as SourcesApi, {
+  get:
+    (_t, prop: keyof SourcesApi) =>
+    (...args: unknown[]) =>
+      impl().then((a) => (a[prop] as (...x: unknown[]) => Promise<unknown>)(...args)),
+});

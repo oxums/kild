@@ -34,6 +34,9 @@ var (
 		config.Desc("Source polling interval", "How often followed branches are polled, as the fallback for lost or impossible webhooks. Conditional requests keep this cheap."))
 	setPollEnabled = config.NewBool("build.poll.enabled", true,
 		config.Desc("Source polling", "Poll followed branches as a safety net for webhooks (GitHub does not retry failed deliveries)."))
+	setRootFilter = config.NewBool("build.trigger.root_directory_filter", true,
+		config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment),
+		config.Desc("Root directory limits pushes", "A service with a root directory and no watch paths deploys only when a push changes a file under that directory (as Render does for monorepos). Off: every push to the branch deploys."))
 )
 
 // Job kinds.
@@ -61,6 +64,7 @@ type Options struct {
 // Trigger turns source events into deployments.
 type Trigger struct {
 	o  Options
+	pr func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error // PR environments (core/previews)
 	mu sync.Mutex
 	// shortcut: poll cursors live in memory, so the first poll after a restart only records heads and a push made while
 	// the server was down is caught by the next push or a webhook; persist them when the store gets a key-value table.
@@ -75,6 +79,12 @@ func NewTrigger(o Options) *Trigger {
 		o.Jobs.Handle(JobCI, t.ciJob)
 	}
 	return t
+}
+
+// OnPullRequest sets the handler of pull request events (opened, updated,
+// closed): PR environments. Set it before jobs start.
+func (t *Trigger) OnPullRequest(f func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error) {
+	t.pr = f
 }
 
 type eventArgs struct {
@@ -131,8 +141,15 @@ func (t *Trigger) eventJob(ctx context.Context, job *domain.Job) error {
 	if err != nil {
 		return err
 	}
-	if ev.Type != sourcev1.EventType_EVENT_TYPE_PUSH {
-		return nil // pull requests, CI and deleted refs act in P2 (PR environments)
+	switch ev.Type {
+	case sourcev1.EventType_EVENT_TYPE_PUSH:
+	case sourcev1.EventType_EVENT_TYPE_PR_OPENED, sourcev1.EventType_EVENT_TYPE_PR_UPDATED, sourcev1.EventType_EVENT_TYPE_PR_CLOSED:
+		if t.pr != nil {
+			return t.pr(ctx, a.Instance, ev)
+		}
+		return nil
+	default:
+		return nil // CI results are polled by waiting pushes; deleted refs change nothing
 	}
 	targets, err := t.Targets(ctx, ev.Repository)
 	if err != nil || len(targets) == 0 {
@@ -145,7 +162,10 @@ func (t *Trigger) eventJob(ctx context.Context, job *domain.Job) error {
 	def := t.defaultBranch(ctx, src, ev.Repository)
 	var ch *Changes
 	for _, tg := range targets {
-		if len(tg.WatchPaths) > 0 && ch == nil {
+		if tg.RootDirectory != "" && len(tg.WatchPaths) == 0 && setRootFilter.Get(t.o.Config, chainOf(tg)) {
+			tg.RootFilter = true
+		}
+		if (len(tg.WatchPaths) > 0 || tg.RootFilter) && ch == nil {
 			c := t.changes(ctx, src, ev)
 			ch = &c
 		}
@@ -201,7 +221,14 @@ func (t *Trigger) ciJob(ctx context.Context, job *domain.Job) error {
 	if err != nil {
 		return err
 	}
-	res, err := src.GetCIState(ctx, connect.NewRequest(&sourcev1.GetCIStateRequest{Repository: ev.Repository, Commit: ev.Commit}))
+	req := &sourcev1.GetCIStateRequest{Repository: ev.Repository, Commit: ev.Commit}
+	switch a.Target.CIChecks {
+	case CIActions:
+		req.ActionsOnly = true
+	case CINamed:
+		req.OnlyChecks = a.Target.CICheckNames
+	}
+	res, err := src.GetCIState(ctx, connect.NewRequest(req))
 	if err != nil {
 		return err // retried with backoff
 	}
@@ -345,6 +372,8 @@ type spec struct {
 		WaitForCI     bool     `json:"waitForCi"`
 		WatchPaths    []string `json:"watchPaths"`
 		RootDirectory string   `json:"rootDirectory"`
+		CIChecks      string   `json:"ciChecks"`
+		CICheckNames  []string `json:"ciCheckNames"`
 	} `json:"config"`
 }
 
@@ -357,7 +386,8 @@ func targetOf(r *domain.Resource) (Target, bool) {
 		return Target{}, false
 	}
 	return Target{Repo: s.Source.Repo, Branch: s.Source.Branch, AutoDeploy: s.Config.AutoDeploy == nil || *s.Config.AutoDeploy,
-		WaitForCI: s.Config.WaitForCI, WatchPaths: s.Config.WatchPaths, RootDirectory: s.Config.RootDirectory}, true
+		WaitForCI: s.Config.WaitForCI, WatchPaths: s.Config.WatchPaths, RootDirectory: s.Config.RootDirectory,
+		CIChecks: s.Config.CIChecks, CICheckNames: s.Config.CICheckNames}, true
 }
 
 // Poll runs the polling fallback until ctx ends.

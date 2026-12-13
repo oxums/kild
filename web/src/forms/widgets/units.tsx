@@ -184,7 +184,7 @@ export function RateSlider({
           onChange={(i) => !readOnly && steps[i] !== undefined && steps[i] !== cur && onChange(steps[i])}
         />
       </div>
-      <div className="w-24 shrink-0">
+      <div className="w-28 shrink-0">
         <UnitText {...common} kind="bytes" numeric compact suffix="/s" zeroLabel="Unlimited" value={value ?? 0} onChange={onChange} />
       </div>
     </div>

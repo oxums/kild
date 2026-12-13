@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detect } from "../detect";
-import { templates } from "./catalog";
-import { emptyDraft, fromDetected, plan, score, strong, type Draft } from "./plan";
+import { cleanRootDir, emptyDraft, fromDetected, plan, score, strong, type Draft } from "./plan";
 
 const o = { branch: "main", tag: "latest", version: (e: string) => ({ postgres: "17", redis: "8" })[e] ?? "1", maxCompose: 3 };
 const d = (p: Partial<Draft>) => ({ ...emptyDraft(), ...p });
@@ -14,6 +13,28 @@ describe("plan", () => {
     expect(plan("repo", d({ repo: "https://github.com/a/b/tree/dev", name: "web" }), o).items[0]).toMatchObject({ name: "web", source: { branch: "dev" } });
     expect(plan("repo", d({ repo: "" }), o).error).toBeTruthy();
     expect(plan("repo", d({ repo: "not a url" }), o).error).toBeTruthy();
+  });
+
+  it("GitHub: root directory goes into config and the plan; .. is refused", () => {
+    const p = plan("repo", d({ repo: "acme/mono", rootDir: " /apps/web/ " }), o);
+    expect(p.items[0]!.config).toEqual({ rootDirectory: "apps/web" });
+    expect(p.lines).toContain("Builds from /apps/web");
+    expect(plan("repo", d({ repo: "acme/mono", rootDir: "/" }), o).items[0]!.config).toBeUndefined();
+    expect(plan("repo", d({ repo: "acme/mono", rootDir: "apps/../../etc" }), o).error).toMatch(/inside the repository/);
+    expect(plan("git", d({ repo: "https://git.acme.dev/team/api.git", rootDir: "svc" }), o).items[0]!.config).toEqual({ rootDirectory: "svc" });
+  });
+
+  it("GitHub: a picked repository's default branch beats the setting, a typed branch beats both", () => {
+    expect(plan("repo", d({ repo: "github.com/acme/old", repoBranch: "master" }), o).items[0]!.source).toMatchObject({ branch: "master" });
+    expect(plan("repo", d({ repo: "github.com/acme/old", repoBranch: "master", branch: "dev" }), o).items[0]!.source).toMatchObject({ branch: "dev" });
+  });
+
+  it("cleanRootDir normalises slashes and dots", () => {
+    expect(cleanRootDir("")).toEqual({ dir: "" });
+    expect(cleanRootDir("./apps//web/")).toEqual({ dir: "apps/web" });
+    expect(cleanRootDir("apps\\api")).toEqual({ dir: "apps/api" });
+    expect(cleanRootDir("a/./b")).toEqual({ dir: "a/b" });
+    expect(cleanRootDir("../x").error).toBeTruthy();
   });
 
   it("Folder: named after the folder, icon from its marker files, no source until it uploads", () => {
@@ -39,9 +60,9 @@ describe("plan", () => {
     expect(plan("image", d({ image: "Not An Image" }), o).error).toBeTruthy();
   });
 
-  it("Database: engine at its default or chosen version", () => {
-    expect(plan("database", d({ engine: "postgres" }), o).items[0]).toMatchObject({ name: "postgres", kind: "database", source: { image: "postgres:17" } });
-    expect(plan("database", d({ engine: "redis", version: "7.2", name: "cache" }), o).items[0]).toMatchObject({ name: "cache", source: { image: "redis:7.2" } });
+  it("Database and Template: the server renders them, so the client plan only waits", () => {
+    expect(plan("database", d({ engine: "postgres" }), o)).toMatchObject({ items: [], loading: true });
+    expect(plan("template", d({ template: "n8n" }), o).error).toMatch(/gallery/);
   });
 
   it("Compose: services, skips, wires, databases and the limit", () => {
@@ -68,8 +89,7 @@ describe("plan", () => {
     expect(p.lines.join(" ")).toMatch(/-p 80:80/);
   });
 
-  it("Templates and empty services always stage something", () => {
-    for (const t of templates) expect(plan("template", d({ template: t.id }), { ...o, maxCompose: 40 }).items.length).toBeGreaterThan(0);
+  it("Empty services always stage something", () => {
     expect(plan("empty", d({}), o).items[0]).toMatchObject({ name: "service", kind: "service" });
     expect(plan("function", d({}), o).error).toBeTruthy();
   });

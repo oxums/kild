@@ -1,15 +1,20 @@
 // Public networking: a service's generated domains, custom domains and TCP
-// proxies. Each row has its status, copy / edit / delete (delete asks), the
+// and UDP ports. Each row has its status, copy / edit / delete (delete asks), the
 // target port (click to change) and, for custom domains, the DNS record to
 // create. Right-click a row for Copy, Open, Edit and Delete. Limits and
 // defaults are ui.forms.domains.* settings; the router enforces them in P1 (D47).
+//
+// Public TCP/UDP ports are the server's: an added one goes out without
+// publicPort, the server allocates a free one (sticky after that) and the
+// draft view brings it back; a clash comes back as 409 port_taken / port_in_use
+// / ports_exhausted, shown by the stage toast with the server's fix.
 //
 // Status: generated domains and TCP proxies are served at once; a custom one
 // waits for its DNS record, checked with GET /v1/domains/check every
 // ui.forms.domains.dns_poll until it points at the service, then springs to Serving.
 // shortcut: polls REST; switch to ingress.v1 RouteStatus.hosts once the router status is relayed live.
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, CircleCheck, Clock3, Copy, ExternalLink, Info, Pencil, Plus, Trash2, Zap } from "lucide-react";
+import { ArrowRight, ChevronsLeftRightEllipsis, CircleCheck, Clock3, Copy, EthernetPort, ExternalLink, Info, Link, Pencil, Trash2, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { api } from "@/api/api";
@@ -47,10 +52,14 @@ export function generateDomain(name: string, base: string, suffix: number, rand:
 }
 
 const portOk = (p: number) => Number.isInteger(p) && p >= 1 && p <= 65535;
-const label = (d: PublicDomain) => (d.kind === "tcp" ? `${d.host}:${d.publicPort}` : d.host);
-const urlOf = (d: PublicDomain) => (d.kind === "tcp" ? undefined : `https://${d.host.replace(/^\*\./, "")}`);
+/** A raw TCP or UDP port (not a web domain). */
+export const isPort = (d: PublicDomain) => d.kind === "tcp" || d.kind === "udp";
+/** `tcp.host:23817`, `udp://udp.host:23818`; before the server assigned the public port, `…:…`. */
+export const label = (d: PublicDomain) => (isPort(d) ? `${d.kind === "udp" ? "udp://" : ""}${d.host}:${d.publicPort || "…"}` : d.host);
+const urlOf = (d: PublicDomain) => (isPort(d) ? undefined : `https://${d.host.replace(/^\*\./, "")}`);
+const portName = (d: PublicDomain) => (d.kind === "udp" ? "UDP port" : "TCP proxy");
 
-type Adding = null | "custom" | "tcp";
+type Adding = null | "custom" | "tcp" | "udp";
 
 export function Domains({
   value,
@@ -74,13 +83,14 @@ export function Domains({
   const spring = useSpring("snappy");
   const reduce = useReduce();
 
-  const web = list.filter((d) => d.kind !== "tcp");
+  const web = list.filter((d) => !isPort(d));
   const custom = list.filter((d) => d.kind === "custom");
-  const tcp = list.filter((d) => d.kind === "tcp");
+  // TCP and UDP ports share ui.forms.domains.max_tcp.
+  const tcp = list.filter(isPort);
   const generated = list.find((d) => d.kind === "generated");
   const full = web.length >= max;
   const limit =
-    full ? `This service has ${max} ${max === 1 ? "domain" : "domains"}, the limit.` : custom.length >= maxCustom ? `This service has ${maxCustom} custom ${maxCustom === 1 ? "domain" : "domains"}, the limit.` : tcp.length >= maxTcp ? `This service has ${maxTcp} TCP ${maxTcp === 1 ? "proxy" : "proxies"}, the limit.` : null;
+    full ? `This service has ${max} ${max === 1 ? "domain" : "domains"}, the limit.` : custom.length >= maxCustom ? `This service has ${maxCustom} custom ${maxCustom === 1 ? "domain" : "domains"}, the limit.` : tcp.length >= maxTcp ? `This service has ${maxTcp} public TCP/UDP ${maxTcp === 1 ? "port" : "ports"}, the limit.` : null;
   const ro: string | false = disabled ? "Read only" : false;
 
   const commit = (next: PublicDomain[]) => onChange(next.length ? next : undefined);
@@ -88,7 +98,7 @@ export function Domains({
   const remove = async (i: number) => {
     const d = list[i]!;
     const ok = await confirm({
-      title: d.kind === "tcp" ? "Delete this TCP proxy?" : `Delete ${d.host}?`,
+      title: isPort(d) ? `Delete this ${portName(d)}?` : `Delete ${d.host}?`,
       body: `${label(d)} stops answering once this change is deployed.${d.kind === "custom" ? " You can add it again; its DNS record stays with your provider." : ""}`,
       confirmLabel: "Delete",
       danger: true,
@@ -101,13 +111,9 @@ export function Domains({
     for (let n = 0; n < 8 && (!host || taken.has(host)); n++) host = generateDomain(serviceName, base, getSetting("ui.forms.domains.suffix_length"));
     commit([...list, { kind: "generated", host, port: defPort }]);
   };
-  const addTcp = (port: number) => {
-    const lo = getSetting("ui.forms.domains.tcp_port_min");
-    const hi = Math.max(lo, getSetting("ui.forms.domains.tcp_port_max"));
-    const used = new Set(tcp.map((d) => d.publicPort));
-    let pub = lo;
-    for (let n = 0; n < 50 && (n === 0 || used.has(pub)); n++) pub = lo + Math.floor(Math.random() * (hi - lo + 1));
-    commit([...list, { kind: "tcp", host: `tcp.${base}`, port, publicPort: pub }]);
+  // No publicPort: the server picks a free one from its pool and keeps it.
+  const addPort = (kind: "tcp" | "udp", port: number) => {
+    commit([...list, { kind, host: `${kind}.${base}`, port }]);
     setAdding(null);
   };
 
@@ -115,8 +121,8 @@ export function Domains({
     const d = list[i]!;
     const url = urlOf(d);
     return [
-      { kind: "item", label: d.kind === "tcp" ? "Copy address" : "Copy domain", icon: Copy, onSelect: () => void navigator.clipboard.writeText(label(d)) },
-      { kind: "item", label: "Open", icon: ExternalLink, disabled: url ? false : "TCP proxies have no web page", onSelect: () => window.open(url, "_blank", "noreferrer") },
+      { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: isPort(d) && !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => void navigator.clipboard.writeText(label(d)) },
+      { kind: "item", label: "Open", icon: ExternalLink, disabled: url ? false : `A ${portName(d)} has no web page`, onSelect: () => window.open(url, "_blank", "noreferrer") },
       { kind: "separator" },
       { kind: "item", label: "Edit…", icon: Pencil, disabled: ro, onSelect: () => setEditing(i) },
       { kind: "item", label: "Delete…", icon: Trash2, danger: true, disabled: ro, onSelect: () => void remove(i) },
@@ -130,7 +136,8 @@ export function Domains({
           <AnimatePresence initial={false}>
             {list.map((d, i) => (
               <motion.li
-                key={`${d.kind}:${d.host}:${d.publicPort ?? ""}`}
+                // Ports key on the internal port (plus its repeat count), so the server assigning publicPort never remounts the row.
+                key={isPort(d) ? `${d.kind}:${d.port}:${list.slice(0, i).filter((x) => x.kind === d.kind && x.port === d.port).length}` : `${d.kind}:${d.host}`}
                 initial={{ height: 0, opacity: 0 }}
                 animate={{ height: "auto", opacity: 1 }}
                 exit={{ height: 0, opacity: 0, x: reduce ? 0 : -8 }}
@@ -173,7 +180,7 @@ export function Domains({
               taken={list.map((d) => d.host)}
               onCancel={() => setAdding(null)}
               onAdd={(host, port) => {
-                if (adding === "tcp") return addTcp(port);
+                if (adding === "tcp" || adding === "udp") return addPort(adding, port);
                 commit([...list, { kind: "custom", host, port }]);
                 setAdding(null);
               }}
@@ -183,14 +190,17 @@ export function Domains({
       </AnimatePresence>
 
       <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" variant="outline" icon={Zap} disabled={disabled || full || !!generated} title={generated ? "This service already has a generated domain" : undefined} onClick={generate}>
+        <Button size="sm" icon={Zap} disabled={disabled || full || !!generated} title={generated ? "This service already has a generated domain" : undefined} onClick={generate}>
           Generate domain
         </Button>
-        <Button size="sm" variant="outline" icon={Plus} disabled={disabled || full || custom.length >= maxCustom} aria-expanded={adding === "custom"} onClick={() => setAdding((a) => (a === "custom" ? null : "custom"))}>
+        <Button size="sm" icon={Link} disabled={disabled || full || custom.length >= maxCustom} aria-expanded={adding === "custom"} onClick={() => setAdding((a) => (a === "custom" ? null : "custom"))}>
           Custom domain
         </Button>
-        <Button size="sm" variant="outline" icon={Plus} disabled={disabled || tcp.length >= maxTcp} aria-expanded={adding === "tcp"} onClick={() => setAdding((a) => (a === "tcp" ? null : "tcp"))}>
+        <Button size="sm" icon={EthernetPort} disabled={disabled || tcp.length >= maxTcp} aria-expanded={adding === "tcp"} onClick={() => setAdding((a) => (a === "tcp" ? null : "tcp"))}>
           TCP proxy
+        </Button>
+        <Button size="sm" icon={ChevronsLeftRightEllipsis} disabled={disabled || tcp.length >= maxTcp} aria-expanded={adding === "udp"} onClick={() => setAdding((a) => (a === "udp" ? null : "udp"))}>
+          UDP port
         </Button>
       </div>
 
@@ -259,7 +269,7 @@ function DomainRow({
     return (
       <div className="p-2">
         <AddForm
-          kind={d.kind === "tcp" ? "tcp" : d.kind}
+          kind={d.kind}
           initial={d}
           defPort={d.port}
           taken={taken}
@@ -292,7 +302,7 @@ function DomainRow({
           {label(d)}
         </span>
         <span className="flex shrink-0 items-center opacity-60 transition-opacity duration-150 group-focus-within/dom:opacity-100 group-hover/dom:opacity-100">
-          <CopyButton text={label(d)} what={d.kind === "tcp" ? "address" : "domain"} />
+          <CopyButton text={label(d)} what={isPort(d) ? "address" : "domain"} />
           <IconButton label="Edit" icon={Pencil} size="icon-sm" disabled={disabled} onClick={onEdit} />
           <IconButton label="Delete" icon={Trash2} size="icon-sm" disabled={disabled} onClick={onDelete} className="hover:not-disabled:text-danger" />
         </span>
@@ -302,7 +312,8 @@ function DomainRow({
         <button type="button" disabled={disabled} onClick={onEdit} className="rounded-xs hover:text-fg k-ring">
           Port <span className="font-mono text-fg-muted">{d.port}</span>
         </button>
-        {d.kind === "tcp" && <span>· TCP</span>}
+        {isPort(d) && <span>· {d.kind.toUpperCase()}</span>}
+        {isPort(d) && !d.publicPort && <span title="The server picks a free public port from its pool and keeps it">· public port assigned on save</span>}
         {waiting && (
           <>
             <span>·</span>
@@ -353,7 +364,7 @@ function AddForm({
   onAdd,
   onCancel,
 }: {
-  kind: "generated" | "custom" | "tcp";
+  kind: PublicDomain["kind"];
   initial?: PublicDomain;
   defPort: number;
   taken: string[];
@@ -381,15 +392,19 @@ function AddForm({
     }
   };
   const err = tried ? (hErr ?? pErr) : null;
+  const note = err ?? (kind === "custom" ? "You'll get the DNS record to create next." : null);
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2">
         {needsHost ? (
           <Input autoFocus mono value={host} placeholder="api.example.com" aria-label="Domain" aria-invalid={!!(tried && hErr) || undefined} spellCheck={false} autoComplete="off" onChange={(e) => setHost(e.target.value)} onKeyDown={keys} className="min-w-0 flex-1" />
         ) : (
-          <span className="min-w-0 flex-1 truncate text-xs text-fg-muted">{kind === "tcp" ? "Public TCP port is picked for you; traffic goes to:" : `${initial?.host ?? ""} sends traffic to:`}</span>
+          <span className="min-w-0 flex-1 truncate text-xs text-fg-muted" title={kind === "tcp" || kind === "udp" ? `Kild picks a free public ${kind.toUpperCase()} port when you save, and keeps it.` : undefined}>
+            {kind === "tcp" || kind === "udp" ? (initial?.publicPort ? label(initial) : `Public ${kind.toUpperCase()} port, picked on save`) : (initial?.host ?? "")}
+          </span>
         )}
-        <div className="relative w-24 shrink-0">
+        <ArrowRight size={12} className="shrink-0 text-fg-subtle" aria-hidden />
+        <div className="relative w-[5.5rem] shrink-0">
           <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-2xs text-fg-subtle">Port</span>
           <Input
             autoFocus={!needsHost}
@@ -403,18 +418,18 @@ function AddForm({
             className="pl-10 tabular"
           />
         </div>
-      </div>
-      <div className="flex items-center gap-1.5">
-        <span className={cn("min-w-0 flex-1 truncate text-2xs", err ? "text-danger" : "text-fg-subtle")} role={err ? "alert" : undefined}>
-          {err ?? (kind === "custom" ? "You'll get the DNS record to create next." : "Enter to save, Esc to cancel")}
-        </span>
-        <Button size="xs" variant="ghost" onClick={onCancel}>
+        <Button size="xs" variant="ghost" onClick={onCancel} title="Esc">
           Cancel
         </Button>
-        <Button size="xs" variant="primary" onClick={submit}>
+        <Button size="xs" variant="primary" onClick={submit} title="Enter">
           {initial ? "Save" : "Add"}
         </Button>
       </div>
+      {note && (
+        <span className={cn("text-2xs", err ? "text-danger" : "text-fg-subtle")} role={err ? "alert" : undefined}>
+          {note}
+        </span>
+      )}
     </div>
   );
 }

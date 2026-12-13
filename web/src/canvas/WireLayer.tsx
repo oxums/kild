@@ -18,7 +18,7 @@ import type { CanvasStore } from "./engine/store";
 import { wireMenu } from "./menus";
 import { ropePath } from "./rope";
 import { addBody, anchors, createBody, hoverEnd, hoverMove, hoverStart, nudgeBody, removeBody, setEnds, type WireBody } from "./wires";
-import { dropShown, nextShown, wireReason, type Shown } from "./wireset";
+import { dropShown, nextShown, type Shown } from "./wireset";
 
 export interface WireSpec {
   key: string;
@@ -70,7 +70,7 @@ function Wire({ store, spec, fresh, leaving, onGone }: { store: CanvasStore; spe
   const grad = useRef<SVGLinearGradientElement>(null);
   const body = useBody(paths, grad);
   const gid = `kw-${spec.key.replace("|", "-")}`;
-  // The bubble reads the latest reason every refresh (traffic ages tick by).
+  // The context menu reads the latest wire (its references change while the canvas is open).
   const latest = useRef(wire);
   const goneRef = useRef(onGone);
   useLayoutEffect(() => {
@@ -138,7 +138,7 @@ function Wire({ store, spec, fresh, leaving, onGone }: { store: CanvasStore; spe
         onPointerEnter={(e) => {
           if (e.buttons || !body.current || leaving) return;
           const p = world(e);
-          hoverStart(body.current, source, target, p.x, p.y, () => wireReason(latest.current));
+          hoverStart(body.current, source, target, p.x, p.y);
         }}
         onPointerMove={(e) => {
           const p = world(e);

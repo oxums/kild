@@ -315,7 +315,7 @@ func validate(spec *volumev1.VolumeSpec, c Config) *componentv1.Diagnostics {
 // ---- service ----
 
 func (d *driver) GetCapabilities(context.Context, *connect.Request[volumev1.GetCapabilitiesRequest]) (*connect.Response[volumev1.GetCapabilitiesResponse], error) {
-	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Resize: true, SharedQuota: true}}), nil
+	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Resize: true, SharedQuota: true, Files: true}}), nil
 }
 
 func (d *driver) Validate(_ context.Context, req *connect.Request[volumev1.ValidateRequest]) (*connect.Response[volumev1.ValidateResponse], error) {

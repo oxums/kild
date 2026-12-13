@@ -25,9 +25,11 @@ import {
   Search,
   Share,
   TextSearch,
+  Waypoints,
   WrapText,
   X,
 } from "lucide-react";
+import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 import type { LogQuery } from "@/api/api";
@@ -47,6 +49,7 @@ import { Tip } from "@/ui/tooltip";
 import { applyFilter, compileQuery, isActive, LEVELS, levelOf, linesToText, parseDuration, resolveTime, type Level, type LogFilter } from "./filter";
 import { ShareDialog, noLines, useShareProviders, type ShareRequest } from "./ShareDialog";
 import { useLogFilter } from "./store";
+import { colorize, type Span } from "./colorize";
 
 export interface LogViewProps {
   /** Filter state is kept per key (survives tab switches). */
@@ -106,9 +109,13 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, nam
   "use no memo"; // @tanstack/react-virtual returns a mutable instance the React Compiler must not memoise
   const [f, setF] = useLogFilter(viewKey);
   const stderrLevel = useSetting("ui.logs.stderr_level");
+  // Trace links: every log view in the app sits under /p/$projectId/…; outside a router (tests, embeds) there are none.
+  const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | undefined;
+  const projectId = router?.state.location.pathname.match(/^\/p\/([^/]+)/)?.[1];
   const tsMode = useSetting("ui.logs.timestamps");
   const wrap = useSetting("ui.logs.wrap");
   const numbers = useSetting("ui.logs.line_numbers");
+  const tinted = useSetting("ui.logs.colorize");
   const rowH = useSetting("ui.logs.row_height");
   const maxMatches = useSetting("ui.logs.max_matches");
   const providers = useShareProviders();
@@ -243,6 +250,12 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, nam
     const sel = window.getSelection()?.toString().trim() ?? "";
     const lv = levelOf(l, stderrLevel);
     return [
+      ...(l.traceId && projectId
+        ? ([
+            { kind: "item", label: "Open trace", icon: Waypoints, onSelect: () => void router?.navigate({ to: "/p/$projectId/traces/$traceId", params: { projectId, traceId: l.traceId! }, search: { span: l.spanId || undefined } }) },
+            { kind: "separator" },
+          ] as MenuEntry[])
+        : []),
       { kind: "item", label: "Copy line", icon: Copy, onSelect: () => copyText(l.text, "line") },
       { kind: "item", label: "Copy timestamp", onSelect: () => copyText(new Date(l.timeMs).toISOString(), "timestamp") },
       { kind: "separator" },
@@ -456,8 +469,21 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, nam
                         </button>
                       )}
                       <span className={cn(wrap ? "min-w-0 break-all whitespace-pre-wrap" : "whitespace-pre", l.stream === "system" ? "text-fg-subtle" : st.text)}>
-                        <Highlighted text={l.text} ranges={ranges[it.index]!} current={curMatch && curMatch[0] === it.index ? curMatch[1] : -1} />
+                        <Highlighted text={l.text} tints={tinted ? tintsOf(l) : NO_TINTS} ranges={ranges[it.index]!} current={curMatch && curMatch[0] === it.index ? curMatch[1] : -1} />
                       </span>
+                      {l.traceId && projectId && (
+                        <RouterLink
+                          to="/p/$projectId/traces/$traceId"
+                          params={{ projectId, traceId: l.traceId }}
+                          search={{ span: l.spanId || undefined }}
+                          tabIndex={-1}
+                          title={`Open trace ${l.traceId} in the waterfall`}
+                          className="ml-auto inline-flex shrink-0 items-center gap-1 self-center rounded-sm px-1 text-[11px] leading-4 text-fg-subtle transition-[color,background-color,scale] select-none hover:bg-white/10 hover:text-fg active:scale-95"
+                        >
+                          <Waypoints className="size-3" aria-hidden />
+                          trace
+                        </RouterLink>
+                      )}
                     </div>
                   );
                 })}
@@ -542,20 +568,39 @@ function Chip({ label, onRemove, mono, spring }: { label: string; onRemove: () =
   );
 }
 
-function Highlighted({ text, ranges, current }: { text: string; ranges: [number, number][]; current: number }) {
-  if (!ranges.length) return <>{text}</>;
+const NO_TINTS: Span[] = [];
+// Lines are immutable once received, so each is tinted once, not on every scroll frame.
+const tintCache = new WeakMap<LogEntry, Span[]>();
+function tintsOf(l: LogEntry): Span[] {
+  let t = tintCache.get(l);
+  if (!t) tintCache.set(l, (t = colorize(l.text, l.stream)));
+  return t;
+}
+
+/** The line cut at every tint and search-match boundary; matches draw over tints. */
+function Highlighted({ text, tints, ranges, current }: { text: string; tints: Span[]; ranges: [number, number][]; current: number }) {
+  if (!ranges.length && !tints.length) return <>{text}</>;
+  const cuts = new Set([0, text.length]);
+  for (const [s, e] of tints) cuts.add(s).add(e);
+  for (const [s, e] of ranges) cuts.add(s).add(e);
+  const at = [...cuts].sort((x, y) => x - y);
   const out: ReactNode[] = [];
-  let at = 0;
-  ranges.forEach(([s, e], k) => {
-    if (s > at) out.push(text.slice(at, s));
-    out.push(
-      <mark key={k} className={cn("rounded-[2px] text-fg", k === current ? "bg-[color-mix(in_oklab,var(--color-warning)_70%,transparent)] text-bg" : "bg-[color-mix(in_oklab,var(--color-warning)_28%,transparent)]")}>
-        {text.slice(s, e)}
-      </mark>,
-    );
-    at = e;
-  });
-  if (at < text.length) out.push(text.slice(at));
+  for (let i = 0; i < at.length - 1; i++) {
+    const s = at[i]!;
+    const e = at[i + 1]!;
+    const piece = text.slice(s, e);
+    const m = ranges.findIndex(([rs, re]) => s >= rs && e <= re);
+    if (m >= 0) {
+      out.push(
+        <mark key={s} className={cn("rounded-[2px] text-fg", m === current ? "bg-[color-mix(in_oklab,var(--color-warning)_70%,transparent)] text-bg" : "bg-[color-mix(in_oklab,var(--color-warning)_28%,transparent)]")}>
+          {piece}
+        </mark>,
+      );
+      continue;
+    }
+    const tint = tints.find(([ts, te]) => s >= ts && e <= te);
+    out.push(tint ? <span key={s} className={tint[2]}>{piece}</span> : piece);
+  }
   return <>{out}</>;
 }
 

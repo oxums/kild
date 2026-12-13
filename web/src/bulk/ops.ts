@@ -1,0 +1,58 @@
+// Runs a bulk action: confirm (typed for stop and delete), one request for
+// every resource, then a toast with the per-resource results and a "Retry
+// failed" that reruns only the ones that failed.
+import { api, ApiError } from "@/api/api";
+import { qk } from "@/api/queries";
+import type { EnvironmentView } from "@/api/types";
+import { queryClient } from "@/app/queryClient";
+import { confirm } from "@/ui/confirm";
+import { toast } from "@/ui/toast";
+import { bulk } from "./api";
+import { confirmCopy, confirmPhrase, isDangerous, summarize, verbOf, type BulkAction } from "./logic";
+
+const nameOf = (envId: string) => (id: string) => queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources.find((r) => r.id === id)?.name ?? id;
+
+/** Undo for staged deletes: discards those changes from the draft again. */
+function undoDeletes(envId: string, ids: string[], cs: unknown) {
+  const changes = (cs as { changes?: { id: string; op: string; resourceId: string }[] } | undefined)?.changes ?? [];
+  const toDiscard = changes.filter((c) => c.op === "delete" && ids.includes(c.resourceId)).map((c) => c.id);
+  if (!toDiscard.length) return undefined;
+  return async () => {
+    for (const c of toDiscard) await api.discardChange(envId, c);
+    await queryClient.invalidateQueries({ queryKey: qk.env(envId) });
+  };
+}
+
+export async function runBulk(envId: string, action: BulkAction, ids: string[]): Promise<void> {
+  if (!envId || !ids.length) return;
+  const names = ids.map(nameOf(envId));
+  const danger = isDangerous(action);
+  const c = confirmCopy(action, names);
+  if (danger) {
+    const ok = await confirm({ title: c.title, body: c.body, confirmLabel: c.label, danger, typeToConfirm: danger ? confirmPhrase(action, ids.length) : undefined });
+    if (!ok) return;
+  }
+  const v = verbOf(action);
+  try {
+    await toast.promise(bulk(envId, action, ids, danger), {
+      loading: `${v.doing} ${ids.length === 1 ? names[0] : `${ids.length} services`}…`,
+      success: (res) => {
+        const s = summarize(action, res, nameOf(envId));
+        return {
+          title: s.title,
+          description: s.description,
+          tone: s.tone,
+          duration: s.failedIds.length ? Infinity : undefined,
+          action: s.failedIds.length ? { label: "Retry failed", onClick: () => void runBulk(envId, action, s.failedIds) } : undefined,
+          undo: action === "delete" && !s.failedIds.length ? undoDeletes(envId, ids, res.changeset) : undefined,
+        };
+      },
+      error: (e) => ({ title: e instanceof ApiError ? e.message : v.failed, description: e instanceof ApiError ? e.detail : String(e), duration: Infinity }),
+    });
+  } catch {
+    // shown by the toast
+  } finally {
+    // Statuses arrive live; a delete staged removals into the draft, which isn't broadcast.
+    if (action === "delete") void queryClient.invalidateQueries({ queryKey: qk.env(envId) });
+  }
+}

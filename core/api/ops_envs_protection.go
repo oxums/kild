@@ -1,0 +1,478 @@
+package api
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lu2000luk/kild/core/activity"
+	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/envs"
+	"github.com/lu2000luk/kild/core/notify"
+	"github.com/lu2000luk/kild/core/store"
+)
+
+// Protected environments that require approval (docs/11 "Protected
+// environments: optionally, changes need approval"). Who may change a
+// protected environment at all is decided by core/authz; here, people who
+// may change it but not manage it send their draft as a change request, and
+// someone who may manage it (not the author) approves it, like GitHub's
+// required reviewers for deployment environments.
+
+// ChangeRequestView is a change request with its author, for lists.
+type ChangeRequestView struct {
+	envs.ChangeRequest
+	Author    *AuthorView          `json:"author,omitempty"`
+	Decider   *AuthorView          `json:"decider,omitempty"`
+	CanDecide bool                 `json:"canDecide" doc:"You may approve or reject it (manage rights, and not its author)."`
+	Diff      *domain.DocumentDiff `json:"diff,omitempty" doc:"Open requests, single reads: what approving would change."`
+}
+
+func (s *Server) registerEnvsProtection() {
+	tags := []string{"Environments"}
+
+	type crIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			Message string `json:"message,omitempty" maxLength:"2000" doc:"What the change does and why; reviewers see it."`
+			Deploy  bool   `json:"deploy,omitempty" doc:"Deploy the changed resources once approved."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "request-approval", Method: http.MethodPost, Path: "/v1/environments/{id}/change-requests", Tags: tags,
+		Summary: "Ask for your staged changes to be approved", DefaultStatus: http.StatusCreated,
+		Description: "For protected environments with Require approval on. Your draft stays yours (you can keep editing it); an owner who is not you approves or rejects it. Asking again updates the open request."},
+		func(ctx context.Context, in *crIn) (*struct{ Body *ChangeRequestView }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if !envs.NeedsApproval(e) {
+				return nil, problem(http.StatusConflict, "approval_not_required", "No approval needed",
+					fmt.Sprintf("“%s” does not require approval, so apply your changes directly (POST /v1/environments/%s/changeset/apply).", e.Name, e.ID))
+			}
+			var out *envs.ChangeRequest
+			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				cs, err := myDraft(ctx, tx, p, e.ID)
+				if err != nil {
+					return err
+				}
+				if cs == nil || len(cs.Patches) == 0 {
+					return problem(http.StatusUnprocessableEntity, "nothing_staged", "Nothing to approve", "Stage a change first, then ask for approval.")
+				}
+				r, err := envs.OpenRequestFor(ctx, tx, e.ID, cs.ID)
+				if err != nil {
+					return err
+				}
+				fresh := r == nil
+				if fresh {
+					r = &envs.ChangeRequest{EnvironmentID: e.ID, ProjectID: e.ProjectID, ChangesetID: cs.ID, AuthorID: p.User.ID, State: envs.RequestOpen}
+				}
+				r.Message, r.Deploy, r.Changes = strings.TrimSpace(in.Body.Message), in.Body.Deploy, len(cs.Patches)
+				if r.Message != "" {
+					if err := tx.SetChangesetMessage(ctx, cs.ID, r.Message); err != nil {
+						return err
+					}
+				}
+				if err := envs.SaveRequest(ctx, tx, r); err != nil {
+					return err
+				}
+				out = r
+				if !fresh {
+					return nil
+				}
+				return tx.Emit(activity.Event(ctx, e.ProjectID, activity.Entry{Kind: "changes.requested", EnvironmentID: e.ID,
+					Text: fmt.Sprintf("Asked for approval of %d change(s) to %s", r.Changes, e.Name), Message: r.Message}))
+			})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			s.notifyRequest(ctx, e, out, p.User.Name)
+			v, err := s.requestViews(ctx, p, e, []*envs.ChangeRequest{out}, false)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body *ChangeRequestView }{&v[0]}, nil
+		})
+
+	type listIn struct {
+		ID    string `path:"id"`
+		State string `query:"state" enum:"open,approved,rejected,withdrawn," doc:"Only this state; empty: all, newest first."`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "list-change-requests", Method: http.MethodGet, Path: "/v1/environments/{id}/change-requests", Tags: tags,
+		Summary: "An environment's change requests", Description: "Newest first. Authors and deciders in one extra query."},
+		func(ctx context.Context, in *listIn) (*struct{ Body []ChangeRequestView }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			list, err := envs.ListRequests(ctx, s.st, e.ID, in.State)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			v, err := s.requestViews(ctx, p, e, list, false)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body []ChangeRequestView }{v}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "get-change-request", Method: http.MethodGet, Path: "/v1/change-requests/{id}", Tags: tags,
+		Summary: "One change request", Description: "An open request carries the diff approving it would apply."},
+		func(ctx context.Context, in *idPath) (*struct{ Body *ChangeRequestView }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			r, e, err := s.loadRequest(ctx, p, in.ID, authz.Read)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			v, err := s.requestViews(ctx, p, e, []*envs.ChangeRequest{r}, true)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body *ChangeRequestView }{&v[0]}, nil
+		})
+
+	type decideIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			ConfirmDestructive bool `json:"confirmDestructive,omitempty" doc:"Required when the changes delete resources."`
+		}
+	}
+	type decideOut struct {
+		Body struct {
+			Request     *ChangeRequestView `json:"request"`
+			Revision    int64              `json:"revision"`
+			Deployments []DeploymentView   `json:"deployments"`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "approve-change-request", Method: http.MethodPost, Path: "/v1/change-requests/{id}/approve", Tags: tags,
+		Summary:     "Approve and apply a change request",
+		Description: "Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests."},
+		func(ctx context.Context, in *decideIn) (*decideOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			r, e, err := s.decidable(ctx, p, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if r.Deploy {
+				if _, _, err := s.Authz.Env(ctx, p, authz.Deploy, e.ID); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			cs, err := s.st.GetChangeset(ctx, r.ChangesetID)
+			if err == nil && cs.State != domain.ChangesetDraft {
+				_ = s.withdraw(ctx, r, "") // best effort: the answer below says what happened either way
+				err = problem(http.StatusConflict, "changeset_gone", "The draft is gone",
+					"The author discarded or applied these changes since asking, so nothing was applied and the request is now withdrawn.")
+			}
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out := &decideOut{}
+			rev, deps, err := s.applyChangeset(ctx, p, e, func(tx store.Tx) (*domain.Changeset, error) {
+				var err error
+				cs, err = tx.GetChangeset(ctx, r.ChangesetID)
+				return cs, err
+			}, r.Message, r.Deploy, in.Body.ConfirmDestructive, func(tx store.Tx, rev *domain.Revision) error {
+				now := time.Now().UTC()
+				r.State, r.DecidedBy, r.DecidedAt, r.Revision, r.Changes = envs.RequestApproved, p.User.ID, &now, rev.Number, len(cs.Patches)
+				return envs.SaveRequest(ctx, tx, r)
+			})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			s.notifyRequest(ctx, e, r, p.User.Name)
+			v, err := s.requestViews(ctx, p, e, []*envs.ChangeRequest{r}, false)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out.Body.Request, out.Body.Revision, out.Body.Deployments = &v[0], rev.Number, deps
+			return out, nil
+		})
+
+	type rejectIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			Reason string `json:"reason,omitempty" maxLength:"2000" doc:"Tell the author what to change."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "reject-change-request", Method: http.MethodPost, Path: "/v1/change-requests/{id}/reject", Tags: tags,
+		Summary: "Reject a change request", Description: "The author keeps their draft, can change it and ask again."},
+		func(ctx context.Context, in *rejectIn) (*struct{ Body *ChangeRequestView }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			r, e, err := s.decidable(ctx, p, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				now := time.Now().UTC()
+				r.State, r.DecidedBy, r.DecidedAt, r.Reason = envs.RequestRejected, p.User.ID, &now, strings.TrimSpace(in.Body.Reason)
+				if err := envs.SaveRequest(ctx, tx, r); err != nil {
+					return err
+				}
+				return tx.Emit(activity.Event(ctx, e.ProjectID, activity.Entry{Kind: "changes.rejected", EnvironmentID: e.ID,
+					Text: fmt.Sprintf("Rejected %d change(s) to %s", r.Changes, e.Name), Message: r.Reason}))
+			})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			s.notifyRequest(ctx, e, r, p.User.Name)
+			v, err := s.requestViews(ctx, p, e, []*envs.ChangeRequest{r}, false)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body *ChangeRequestView }{&v[0]}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "withdraw-change-request", Method: http.MethodDelete, Path: "/v1/change-requests/{id}", Tags: tags,
+		Summary: "Withdraw a change request", Description: "Its author (or someone who may manage the environment) takes it back. The draft stays.", DefaultStatus: http.StatusNoContent},
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			r, e, err := s.loadRequest(ctx, p, in.ID, authz.Read)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if r.AuthorID != p.User.ID {
+				if _, _, err := s.Authz.Env(ctx, p, authz.Manage, e.ID); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			if r.State != envs.RequestOpen {
+				return nil, nil
+			}
+			return nil, s.fail(s.withdraw(ctx, r, p.User.ID))
+		})
+}
+
+// approvalGate refuses a direct change to an environment that requires
+// approval, unless p may manage it. Called by apply and put-document.
+func (s *Server) approvalGate(ctx context.Context, p *auth.Principal, e *domain.Environment) error {
+	if !envs.NeedsApproval(e) {
+		return nil
+	}
+	proj, err := s.st.GetProject(ctx, e.ProjectID)
+	if err != nil {
+		return err
+	}
+	ok, err := s.Authz.Can(ctx, p, authz.Manage, authz.EnvResource(e, proj))
+	if err != nil || ok {
+		return err
+	}
+	return problem(http.StatusConflict, "approval_required", "Approval required",
+		fmt.Sprintf("“%s” is protected and its changes need approval from an owner, so they were not applied. "+
+			"Ask for approval: Review › Ask for approval in the dashboard, or POST /v1/environments/%s/change-requests. Your staged changes are kept.", e.Name, e.ID))
+}
+
+func (s *Server) loadRequest(ctx context.Context, p *auth.Principal, id string, act authz.Action) (*envs.ChangeRequest, *domain.Environment, error) {
+	r, err := envs.GetRequest(ctx, s.st, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	e, _, err := s.Authz.Env(ctx, p, act, r.EnvironmentID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return r, e, nil
+}
+
+// decidable loads an open request p may approve or reject.
+func (s *Server) decidable(ctx context.Context, p *auth.Principal, id string) (*envs.ChangeRequest, *domain.Environment, error) {
+	r, e, err := s.loadRequest(ctx, p, id, authz.Read)
+	if err != nil {
+		return nil, nil, err
+	}
+	if _, _, err := s.Authz.Env(ctx, p, authz.Manage, e.ID); err != nil {
+		return nil, nil, err
+	}
+	if r.State != envs.RequestOpen {
+		return nil, nil, problem(http.StatusConflict, "already_decided", "Already decided", fmt.Sprintf("This change request is %s.", r.State))
+	}
+	if r.AuthorID == p.User.ID {
+		return nil, nil, problem(http.StatusForbidden, "own_request", "You cannot approve your own change",
+			"Changes to a protected environment that requires approval need a second person (as GitHub's required reviewers do). "+
+				"Ask another owner, or turn off Require approval in the environment's protection settings.")
+	}
+	return r, e, nil
+}
+
+func (s *Server) withdraw(ctx context.Context, r *envs.ChangeRequest, by string) error {
+	return s.st.Tx(ctx, func(tx store.Tx) error {
+		now := time.Now().UTC()
+		r.State, r.DecidedBy, r.DecidedAt = envs.RequestWithdrawn, by, &now
+		return envs.SaveRequest(ctx, tx, r)
+	})
+}
+
+// requestViews adds authors and decide rights: one users query, one permission check.
+func (s *Server) requestViews(ctx context.Context, p *auth.Principal, e *domain.Environment, list []*envs.ChangeRequest, withDiff bool) ([]ChangeRequestView, error) {
+	out := make([]ChangeRequestView, 0, len(list))
+	ids := []string{}
+	for _, r := range list {
+		ids = append(ids, r.AuthorID)
+		if r.DecidedBy != "" {
+			ids = append(ids, r.DecidedBy)
+		}
+	}
+	users, err := s.st.GetUsers(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	proj, err := s.st.GetProject(ctx, e.ProjectID)
+	if err != nil {
+		return nil, err
+	}
+	manage, err := s.Authz.Can(ctx, p, authz.Manage, authz.EnvResource(e, proj))
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range list {
+		v := ChangeRequestView{ChangeRequest: *r, Author: authorView(r.AuthorID, users[r.AuthorID]),
+			CanDecide: manage && r.State == envs.RequestOpen && r.AuthorID != p.User.ID}
+		if r.DecidedBy != "" {
+			v.Decider = authorView(r.DecidedBy, users[r.DecidedBy])
+		}
+		if withDiff && r.State == envs.RequestOpen {
+			if _, diff, err := s.st.DraftDocument(ctx, r.ChangesetID); err == nil {
+				v.Diff = &diff
+			}
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// applyChangeset applies a changeset chosen by pick inside one transaction:
+// the revision, the canvas events, the activity entry and, with deploy, a
+// deployment per changed resource. after runs in the same transaction.
+func (s *Server) applyChangeset(ctx context.Context, p *auth.Principal, e *domain.Environment, pick func(store.Tx) (*domain.Changeset, error),
+	message string, deploy, confirm bool, after func(store.Tx, *domain.Revision) error) (*domain.Revision, []DeploymentView, error) {
+	var rev *domain.Revision
+	deps := []DeploymentView{}
+	err := s.st.Tx(ctx, func(tx store.Tx) error {
+		cs, err := pick(tx)
+		if err != nil {
+			return err
+		}
+		if len(cs.Patches) == 0 {
+			return problem(http.StatusUnprocessableEntity, "nothing_staged", "Nothing to apply", "The draft has no changes.")
+		}
+		head, err := tx.GetRevision(ctx, e.ID, 0)
+		if err != nil {
+			return err
+		}
+		_, diff, err := tx.DraftDocument(ctx, cs.ID)
+		if err != nil {
+			return err
+		}
+		if removes(diff) && !confirm {
+			return confirmRequired("Deleting resources", `"confirmDestructive": true`)
+		}
+		if rev, err = tx.ApplyChangeset(ctx, cs.ID); err != nil {
+			return err
+		}
+		if err := tx.Emit(store.NewEvent(ctx, domain.TopicEnv(e.ID), "changeset.updated", cs.ID, (*ChangesetView)(nil))); err != nil {
+			return err
+		}
+		if err := s.emitRevision(ctx, tx, p, e, head.Document, rev); err != nil {
+			return err
+		}
+		if err := tx.Emit(activity.Event(ctx, e.ProjectID, activity.Entry{Kind: activity.ChangesApplied, EnvironmentID: e.ID, Revision: rev.Number,
+			Text: fmt.Sprintf("Approved and applied %d change(s) as revision %d", len(cs.Patches), rev.Number), Message: message})); err != nil {
+			return err
+		}
+		if after != nil {
+			if err := after(tx, rev); err != nil {
+				return err
+			}
+		}
+		if !deploy {
+			return nil
+		}
+		for _, rd := range domain.Diff(head.Document, rev.Document).Resources {
+			r := rev.Document.Resources[rd.ID]
+			switch {
+			case rd.Change == domain.ResourceRemoved:
+				if err := s.deploy.Teardown(ctx, tx, e.ID, rd.ID); err != nil {
+					return err
+				}
+			case r != nil && deployable(r.Kind):
+				title := message
+				if title == "" {
+					title = fmt.Sprintf("Revision %d", rev.Number)
+				}
+				d, err := s.createDeployment(ctx, tx, e, rev.Number, rev.Document, rd.ID, title)
+				if err != nil {
+					return err
+				}
+				deps = append(deps, deploymentView(d))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	s.index.put(e.ID, rev.Document)
+	return rev, deps, nil
+}
+
+func init() {
+	for _, e := range []notify.EventType{
+		{Name: "change_request.opened", Group: "Environments", Title: "Changes wait for approval", Description: "Someone asked to apply changes to a protected environment.", Severity: notify.Warning},
+		{Name: "change_request.decided", Group: "Environments", Title: "Change request decided", Description: "Your change request was approved or rejected.", Severity: notify.Info},
+	} {
+		notify.RegisterEvent(e)
+	}
+}
+
+// notifyRequest tells the project a request is open, or its author what was decided. Call after commit.
+func (s *Server) notifyRequest(ctx context.Context, e *domain.Environment, r *envs.ChangeRequest, who string) {
+	if s.p2.notify == nil {
+		return
+	}
+	n := notify.Notification{Event: "change_request.opened", Severity: notify.Warning, ProjectID: e.ProjectID, EnvironmentID: e.ID, Link: "/p/" + e.ProjectID + "/e/" + e.ID,
+		Title: fmt.Sprintf("%s asks to apply %d change(s) to %s", orSomeone(who), r.Changes, e.Name), Body: r.Message, DedupKey: "change_request:" + r.ID + ":" + r.State}
+	switch r.State {
+	case envs.RequestApproved:
+		n.Event, n.Severity, n.UserIDs = "change_request.decided", notify.Info, []string{r.AuthorID}
+		n.Title = fmt.Sprintf("%s approved your %d change(s) to %s (revision %d)", orSomeone(who), r.Changes, e.Name, r.Revision)
+	case envs.RequestRejected:
+		n.Event, n.Severity, n.UserIDs, n.Body = "change_request.decided", notify.Info, []string{r.AuthorID}, r.Reason
+		n.Title = fmt.Sprintf("%s rejected your %d change(s) to %s", orSomeone(who), r.Changes, e.Name)
+	}
+	if err := s.p2.notify.Send(ctx, n); err != nil {
+		s.log.Warn("change request notification not sent", "request", r.ID, "err", err)
+	}
+}
+
+func orSomeone(name string) string {
+	if strings.TrimSpace(name) == "" {
+		return "Someone"
+	}
+	return name
+}

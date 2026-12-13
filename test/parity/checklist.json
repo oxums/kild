@@ -1,0 +1,1046 @@
+{
+  "$comment": "Railway parity checklist (docs/11-platform-core.md, 'Railway parity summary'). One entry per testable item. status: active (must pass), pending (skips until its area lands: flip to active and write the test), out-of-scope (later phase). go: the Go test in test/parity (an item needs go, ui or both); ui: the Playwright spec title in web/e2e/parity. TestChecklistDrift keeps this file, the tests and the docs table in step.",
+  "items": [
+    {
+      "id": "vars.service-variable",
+      "title": "Service variable: set on a service, listed with its value",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsServiceVariable",
+      "ui": "variables tab lists the service's variables"
+    },
+    {
+      "id": "vars.reference-service",
+      "title": "Reference another service's variable: ${{ api.VAR }} resolves",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsReferenceService"
+    },
+    {
+      "id": "vars.reference-shared",
+      "title": "Shared variable attached to a service: ${{ shared.KEY }} resolves",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsReferenceShared"
+    },
+    {
+      "id": "vars.reference-self",
+      "title": "Reference a variable of the same service: ${{ VAR }} mixed with text",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsReferenceSelf"
+    },
+    {
+      "id": "vars.platform",
+      "title": "Platform-provided variables (KILD_*, RAILWAY_* aliases, PORT) on every service",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsPlatform",
+      "ui": "variables tab shows the variables added by Kild"
+    },
+    {
+      "id": "vars.reference-platform",
+      "title": "Reference another service's platform value: ${{ api.KILD_PRIVATE_DOMAIN }}",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsReferencePlatform"
+    },
+    {
+      "id": "vars.sealed",
+      "title": "Sealed variable: never returned by any API, masked where it is used",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsSealed"
+    },
+    {
+      "id": "vars.reserved-prefix",
+      "title": "Users cannot define KILD_* variables",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsReservedPrefix"
+    },
+    {
+      "id": "vars.cycle-rejected",
+      "title": "A reference cycle is rejected with the cycle path",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsCycleRejected"
+    },
+    {
+      "id": "vars.template-functions",
+      "title": "secret(n) and randomInt(a, b) run once and are stored",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsTemplateFunctions"
+    },
+    {
+      "id": "vars.scope",
+      "title": "Variable scope: build-only, run-only or both",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsScope",
+      "note": "The API sets scope on shared variables only; service variables are always both (ResourcePatch.variables has no scope)."
+    },
+    {
+      "id": "vars.suggested",
+      "title": "Suggested variables from .env.example and Compose files; secret-looking names flagged sealed",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsSuggested"
+    },
+    {
+      "id": "vars.catalog",
+      "title": "Variable catalog lists every referenceable value for autocomplete",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestVarsCatalog"
+    },
+    {
+      "id": "vars.frozen-per-deployment",
+      "title": "Variables are resolved and frozen on the deployment; a rollback reproduces them",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "pending",
+      "issue": "OXU-636 (gap)",
+      "go": "TestVarsFrozenPerDeployment",
+      "note": "No API hook: GET /v1/deployments/{id} strips the snapshot, so the frozen variables cannot be read back. Needs a read-only 'resolved variables of a deployment' endpoint."
+    },
+    {
+      "id": "staged.edit-stays-staged",
+      "title": "Edits land in a changeset and stay staged until Deploy",
+      "row": "Staged changes",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestStagedEditStaysStaged",
+      "ui": "staged changes bar counts a new service; Review → Apply & deploy → Running"
+    },
+    {
+      "id": "staged.review-diff",
+      "title": "Review shows old and new values of each change",
+      "row": "Staged changes",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestStagedReviewDiff"
+    },
+    {
+      "id": "staged.discard",
+      "title": "Individual changes and the whole changeset can be discarded",
+      "row": "Staged changes",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestStagedDiscard"
+    },
+    {
+      "id": "staged.apply-without-deploy",
+      "title": "Apply without redeploying",
+      "row": "Staged changes",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestStagedApplyWithoutDeploy"
+    },
+    {
+      "id": "staged.deploy-message",
+      "title": "Apply & deploy starts deployments; the commit message reaches the activity feed",
+      "row": "Staged changes",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestStagedDeployMessage"
+    },
+    {
+      "id": "build.git-repo",
+      "title": "A GitHub repository builds and deploys",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P1",
+      "area": "build",
+      "status": "active",
+      "issue": "OXU-635",
+      "go": "TestBuildGitRepo"
+    },
+    {
+      "id": "build.image",
+      "title": "A registry image deploys without a build",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P1",
+      "area": "build",
+      "status": "active",
+      "issue": "OXU-635",
+      "go": "TestBuildImage"
+    },
+    {
+      "id": "build.push-webhook",
+      "title": "A signed push webhook to the tracked branch deploys",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P1",
+      "area": "build",
+      "status": "active",
+      "issue": "OXU-635 (gap)",
+      "go": "TestBuildPushWebhook"
+    },
+    {
+      "id": "buildx.pull-through-cache",
+      "title": "Pull-through registry cache for external images",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P2",
+      "area": "buildx",
+      "status": "active",
+      "issue": "OXU-642",
+      "go": "TestBuildxPullThroughCache"
+    },
+    {
+      "id": "buildx.image-auto-update",
+      "title": "Image services follow new tags of their image",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P2",
+      "area": "buildx",
+      "status": "active",
+      "issue": "OXU-642",
+      "go": "TestBuildxImageAutoUpdate"
+    },
+    {
+      "id": "buildx.gh-builder",
+      "title": "Builds on GitHub Actions runners (b/gh)",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P2",
+      "area": "buildx",
+      "status": "active",
+      "issue": "OXU-642",
+      "go": "TestBuildxGhBuilder"
+    },
+    {
+      "id": "run.healthcheck",
+      "title": "Health check gates traffic: the deployment goes live once it answers",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestRunHealthcheck"
+    },
+    {
+      "id": "run.restart-policy",
+      "title": "Restart policy: on-failure restarts a crashed deployment, never leaves it stopped",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "pending",
+      "issue": "OXU-636 (gap)",
+      "go": "TestRunRestartPolicy",
+      "note": "No hook to crash a running deployment with fakes: simulateCrash exits 1 ms after start, so the deploy fails as crashed before the supervisor's restart policy applies. Needs a fake hint such as simulateCrashAfter (fake/exitAfter with a delay past healthy)."
+    },
+    {
+      "id": "run.crash-reported",
+      "title": "A crashing deploy is reported with the reason while the healthy deployment keeps serving",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestRunCrashReported"
+    },
+    {
+      "id": "run.teardown",
+      "title": "Teardown: the old deployment drains, then is removed",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636",
+      "go": "TestRunTeardown"
+    },
+    {
+      "id": "run.start-command",
+      "title": "Custom start command is accepted and deployed",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P1",
+      "area": "runtime",
+      "status": "active",
+      "issue": "OXU-633",
+      "go": "TestRunStartCommand",
+      "note": "With fakes only the config path is checked; the command reaching the container is covered by the Linux golden path and c/container conformance."
+    },
+    {
+      "id": "run.resource-limits",
+      "title": "CPU and memory limits: validated and deployed",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P1",
+      "area": "runtime",
+      "status": "active",
+      "issue": "OXU-633",
+      "go": "TestRunResourceLimits",
+      "note": "Enforcement (cgroup limits) is covered by c/container conformance on the Linux host."
+    },
+    {
+      "id": "run.config-validation",
+      "title": "Service settings are validated against their schema: out-of-range limits and bad paths are refused",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636 (gap)",
+      "go": "TestRunConfigValidation",
+      "note": "FAILS (verified 2026-12-13, gap still there): the server stores resource config without checking it against the kind's JSON Schema; POST changeset/changes with config {\"healthcheckPath\": \"health\"} (and cpuLimit 0.1, cpuLimit 64, memoryLimit 1024, restartPolicy \"sometimes\") answers 200. Only the web form checks. Fix in core/api: validate config against the kind's schema (core/api/schemas.go) at stage and apply."
+    },
+    {
+      "id": "docker.backend",
+      "title": "Docker and Podman as a runtime backend (c/docker)",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P2",
+      "area": "docker",
+      "status": "active",
+      "issue": "OXU-642",
+      "go": "TestDockerBackend"
+    },
+    {
+      "id": "net.private-hostname",
+      "title": "Private network hostname <service>.internal",
+      "row": "Private networks, automatic domains",
+      "phase": "P1",
+      "area": "net",
+      "status": "active",
+      "issue": "OXU-634",
+      "go": "TestNetPrivateHostname"
+    },
+    {
+      "id": "net.automatic-domain",
+      "title": "Automatic (generated) domain routes to the service",
+      "row": "Private networks, automatic domains",
+      "phase": "P1",
+      "area": "net",
+      "status": "active",
+      "issue": "OXU-634",
+      "go": "TestNetAutomaticDomain",
+      "note": "The generated host is minted by the client (ui.forms.domains.base); the API has no 'generate a domain' call, so API users invent the host."
+    },
+    {
+      "id": "obs.build-logs",
+      "title": "Build logs",
+      "row": "Deploy, build and HTTP logs, metrics",
+      "phase": "P1",
+      "area": "obs",
+      "status": "active",
+      "issue": "OXU-637",
+      "go": "TestObsBuildLogs"
+    },
+    {
+      "id": "obs.deploy-logs",
+      "title": "Deploy (runtime) logs",
+      "row": "Deploy, build and HTTP logs, metrics",
+      "phase": "P1",
+      "area": "obs",
+      "status": "active",
+      "issue": "OXU-637",
+      "go": "TestObsDeployLogs"
+    },
+    {
+      "id": "obs.deploy-logs-sheet",
+      "title": "The deployment sheet's Runtime logs tab shows the deployment's runtime output",
+      "row": "Deploy, build and HTTP logs, metrics",
+      "phase": "P1",
+      "area": "deploy",
+      "status": "active",
+      "issue": "OXU-636/OXU-638 (gap)",
+      "ui": "deployment sheet shows runtime logs",
+      "note": "FAILS (verified 2026-12-13, still there): the Runtime logs tab shows \"No runtime output kept for this deployment.\" No server code writes buildStartedAt/buildFinishedAt into a deployment (core/api/views.go deploymentMeta is never filled by core/deploy), and DeploymentSheet.splitLines (web/src/panel/DeploymentSheet.tsx:196) files every line before buildFinishedAt (Infinity when absent) under Build logs. Fix: record build start/finish on the deployment (core/deploy), and treat a missing buildFinishedAt on an image deploy as 'no build'."
+    },
+    {
+      "id": "obs.http-logs",
+      "title": "HTTP (router access) logs",
+      "row": "Deploy, build and HTTP logs, metrics",
+      "phase": "P1",
+      "area": "obs",
+      "status": "active",
+      "issue": "OXU-637",
+      "go": "TestObsHttpLogs"
+    },
+    {
+      "id": "obs.log-search",
+      "title": "Log search and stream filters",
+      "row": "Deploy, build and HTTP logs, metrics",
+      "phase": "P1",
+      "area": "obs",
+      "status": "active",
+      "issue": "OXU-637",
+      "go": "TestObsLogSearch"
+    },
+    {
+      "id": "obs.log-stream",
+      "title": "Live log stream over HTTP",
+      "row": "Deploy, build and HTTP logs, metrics",
+      "phase": "P1",
+      "area": "obs",
+      "status": "active",
+      "issue": "OXU-637",
+      "go": "TestObsLogStream"
+    },
+    {
+      "id": "obs.metrics",
+      "title": "Metrics: CPU, memory and network history",
+      "row": "Deploy, build and HTTP logs, metrics",
+      "phase": "P1",
+      "area": "obs",
+      "status": "active",
+      "issue": "OXU-637",
+      "go": "TestObsMetrics",
+      "ui": "metrics tab draws CPU and RAM charts"
+    },
+    {
+      "id": "canvas.wires",
+      "title": "Connections (wires) appear from variable references and go away with them",
+      "row": "Canvas with connections and groups",
+      "phase": "P1",
+      "area": "ui",
+      "status": "active",
+      "issue": "OXU-638",
+      "go": "TestCanvasWires",
+      "ui": "the demo project's wire between Web app and Redis"
+    },
+    {
+      "id": "canvas.positions",
+      "title": "Canvas positions are saved",
+      "row": "Canvas with connections and groups",
+      "phase": "P1",
+      "area": "ui",
+      "status": "active",
+      "issue": "OXU-638",
+      "go": "TestCanvasPositions"
+    },
+    {
+      "id": "canvas.groups",
+      "title": "Groups that collapse on the canvas",
+      "row": "Canvas with connections and groups",
+      "phase": "P1",
+      "area": "ui",
+      "status": "pending",
+      "issue": "OXU-638 (gap, P2b)",
+      "go": "TestCanvasGroups",
+      "note": "Not built: the 'service.group' action is disabled as P2b and no API sets Resource.group."
+    },
+    {
+      "id": "envs.create",
+      "title": "A new environment is isolated: its own resources and variables",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestEnvsCreate"
+    },
+    {
+      "id": "envs.duplicate",
+      "title": "Duplicate an environment; contents arrive staged",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestEnvsDuplicate"
+    },
+    {
+      "id": "envs.sync",
+      "title": "Sync: diff two environments and stage the chosen parts",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestEnvsSync"
+    },
+    {
+      "id": "envs.protected",
+      "title": "Protected environments: only named roles change, deploy or open a shell",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestEnvsProtected"
+    },
+    {
+      "id": "envs.pr-environments",
+      "title": "PR environment with its own URL, removed on merge",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestEnvsPrEnvironments"
+    },
+    {
+      "id": "envs.fork-pr-approval",
+      "title": "Fork PRs wait for approval and get no secrets",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestEnvsForkPrApproval"
+    },
+    {
+      "id": "envs.watch-paths",
+      "title": "Watch paths: a push deploys only when matching files change",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestEnvsWatchPaths"
+    },
+    {
+      "id": "envs.root-directory",
+      "title": "Root directory: build and deploy from a subfolder",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestEnvsRootDirectory"
+    },
+    {
+      "id": "envs.wait-for-ci",
+      "title": "Wait for CI before deploying a push",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestEnvsWaitForCi"
+    },
+    {
+      "id": "teams.roles",
+      "title": "Instance roles: a user cannot do admin work",
+      "row": "Multi-user, roles, quotas",
+      "phase": "P2",
+      "area": "teams",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestTeamsRoles"
+    },
+    {
+      "id": "teams.invites",
+      "title": "Single-use, expiring invites tied to a role",
+      "row": "Multi-user, roles, quotas",
+      "phase": "P2",
+      "area": "teams",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestTeamsInvites"
+    },
+    {
+      "id": "teams.project-roles",
+      "title": "Workspace and project roles (viewer, deployer, editor)",
+      "row": "Multi-user, roles, quotas",
+      "phase": "P2",
+      "area": "teams",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestTeamsProjectRoles"
+    },
+    {
+      "id": "teams.quotas",
+      "title": "Quotas checked when a deployment is admitted",
+      "row": "Multi-user, roles, quotas",
+      "phase": "P2",
+      "area": "teams",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestTeamsQuotas"
+    },
+    {
+      "id": "teams.component-grants",
+      "title": "Component grants limit who uses an instance",
+      "row": "Multi-user, roles, quotas",
+      "phase": "P2",
+      "area": "teams",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestTeamsComponentGrants"
+    },
+    {
+      "id": "teams.sso-oidc",
+      "title": "Single sign-on with OpenID Connect discovery and group-to-role mapping",
+      "row": "Multi-user, roles, quotas",
+      "phase": "P2",
+      "area": "teams",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestTeamsSsoOidc"
+    },
+    {
+      "id": "teams.sso-github",
+      "title": "Sign in with GitHub",
+      "row": "Multi-user, roles, quotas",
+      "phase": "P2",
+      "area": "teams",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestTeamsSsoGithub"
+    },
+    {
+      "id": "teams.audit-log",
+      "title": "Audit log of dangerous actions",
+      "row": "Multi-user, roles, quotas",
+      "phase": "P2",
+      "area": "teams",
+      "status": "active",
+      "issue": "OXU-640",
+      "go": "TestTeamsAuditLog"
+    },
+    {
+      "id": "data.templates-quick-add",
+      "title": "Database templates with quick add",
+      "row": "Database templates, explorer, pooling, extensions",
+      "phase": "P2",
+      "area": "data",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestDataTemplatesQuickAdd"
+    },
+    {
+      "id": "data.explorer",
+      "title": "Database explorer",
+      "row": "Database templates, explorer, pooling, extensions",
+      "phase": "P2",
+      "area": "data",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestDataExplorer"
+    },
+    {
+      "id": "data.pooling",
+      "title": "Connection pooling toggle",
+      "row": "Database templates, explorer, pooling, extensions",
+      "phase": "P2",
+      "area": "data",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestDataPooling"
+    },
+    {
+      "id": "data.extensions",
+      "title": "Extensions panel",
+      "row": "Database templates, explorer, pooling, extensions",
+      "phase": "P2",
+      "area": "data",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestDataExtensions"
+    },
+    {
+      "id": "storage.volume-attach",
+      "title": "Volumes attach to a service at a mount path",
+      "row": "Buckets, volumes, backups",
+      "phase": "P2",
+      "area": "storage",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestStorageVolumeAttach"
+    },
+    {
+      "id": "storage.buckets",
+      "title": "Buckets through the S3 gateway",
+      "row": "Buckets, volumes, backups",
+      "phase": "P2",
+      "area": "storage",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestStorageBuckets"
+    },
+    {
+      "id": "storage.bucket-backends",
+      "title": "s/local, s/s3 and s/r2 bucket backends",
+      "row": "Buckets, volumes, backups",
+      "phase": "P2",
+      "area": "storage",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestStorageBucketBackends"
+    },
+    {
+      "id": "storage.volume-snapshots",
+      "title": "Volume snapshots (v/btrfs, v/zfs)",
+      "row": "Buckets, volumes, backups",
+      "phase": "P2",
+      "area": "storage",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestStorageVolumeSnapshots"
+    },
+    {
+      "id": "backup.volume-backups",
+      "title": "Volume backups on a schedule",
+      "row": "Buckets, volumes, backups",
+      "phase": "P2",
+      "area": "backup",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestBackupVolumeBackups"
+    },
+    {
+      "id": "backup.db-backups",
+      "title": "Database backups",
+      "row": "Buckets, volumes, backups",
+      "phase": "P2",
+      "area": "backup",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestBackupDbBackups"
+    },
+    {
+      "id": "backup.staged-restore",
+      "title": "Staged restore into another environment",
+      "row": "Buckets, volumes, backups",
+      "phase": "P2",
+      "area": "backup",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestBackupStagedRestore"
+    },
+    {
+      "id": "backup.instance-export",
+      "title": "Instance export and import onto a fresh host",
+      "row": "Buckets, volumes, backups",
+      "phase": "P2",
+      "area": "backup",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestBackupInstanceExport"
+    },
+    {
+      "id": "runtime.serverless",
+      "title": "Serverless mode: sleep when idle, wake on request",
+      "row": "Serverless mode, cron jobs, pre-deploy command",
+      "phase": "P2",
+      "area": "runtime",
+      "status": "active",
+      "issue": "OXU-642",
+      "go": "TestRuntimeServerless",
+      "note": "Wake on a real request (the activator holding a connection) is not covered: kild dev's fake ingress routes no traffic and the activator's address is not in the API. Idle sleep, POST /sleep and POST /wake are tested."
+    },
+    {
+      "id": "runtime.cron",
+      "title": "Cron jobs",
+      "row": "Serverless mode, cron jobs, pre-deploy command",
+      "phase": "P2",
+      "area": "runtime",
+      "status": "active",
+      "issue": "OXU-642",
+      "go": "TestRuntimeCron"
+    },
+    {
+      "id": "runtime.pre-deploy",
+      "title": "Pre-deploy command",
+      "row": "Serverless mode, cron jobs, pre-deploy command",
+      "phase": "P2",
+      "area": "runtime",
+      "status": "active",
+      "issue": "OXU-642",
+      "go": "TestRuntimePreDeploy"
+    },
+    {
+      "id": "runtime.tcp-port",
+      "title": "TCP port assignment through the proxy",
+      "row": "TCP port assignment",
+      "phase": "P2",
+      "area": "runtime",
+      "status": "active",
+      "issue": "OXU-642",
+      "go": "TestRuntimeTcpPort",
+      "note": "Traffic through the proxy is not covered: kild dev's fake ingress opens no port. Public port assignment from the pool, stickiness and conflicts (taken by a service, in use on the host) are tested."
+    },
+    {
+      "id": "access.web-terminal",
+      "title": "Web terminal (Shell tab)",
+      "row": "Web terminal and SSH",
+      "phase": "P2",
+      "area": "access",
+      "status": "active",
+      "issue": "OXU-642",
+      "go": "TestAccessWebTerminal"
+    },
+    {
+      "id": "access.ssh",
+      "title": "SSH gateway with port forwarding and file copy",
+      "row": "Web terminal and SSH",
+      "phase": "P2",
+      "area": "access",
+      "status": "active",
+      "issue": "OXU-642",
+      "go": "TestAccessSsh"
+    },
+    {
+      "id": "api.openapi",
+      "title": "Every operation is in the published OpenAPI document",
+      "row": "API and tokens, webhooks",
+      "phase": "P2",
+      "area": "api",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestApiOpenapi"
+    },
+    {
+      "id": "api.personal-token",
+      "title": "Personal access token: kild_pat_ format, works as Bearer, revocable",
+      "row": "API and tokens, webhooks",
+      "phase": "P2",
+      "area": "api",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestApiPersonalToken"
+    },
+    {
+      "id": "api.project-token",
+      "title": "Project token bound to one environment",
+      "row": "API and tokens, webhooks",
+      "phase": "P2",
+      "area": "api",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestApiProjectToken"
+    },
+    {
+      "id": "api.federated-token",
+      "title": "Federated token exchanged for an OIDC token",
+      "row": "API and tokens, webhooks",
+      "phase": "P2",
+      "area": "api",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestApiFederatedToken"
+    },
+    {
+      "id": "api.webhooks",
+      "title": "Signed outgoing webhooks (Standard Webhooks) with retries",
+      "row": "API and tokens, webhooks",
+      "phase": "P2",
+      "area": "api",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestApiWebhooks"
+    },
+    {
+      "id": "api.notifications",
+      "title": "Notifications (email, Discord, Slack)",
+      "row": "API and tokens, webhooks",
+      "phase": "P2",
+      "area": "api",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestApiNotifications"
+    },
+    {
+      "id": "iac.document",
+      "title": "Environment document: read with an ETag, replace with If-Match",
+      "row": "Infrastructure as code",
+      "phase": "P2",
+      "area": "api",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestIacDocument"
+    },
+    {
+      "id": "iac.plan",
+      "title": "kild plan: read-only diff, exit 2 on changes",
+      "row": "Infrastructure as code",
+      "phase": "P2",
+      "area": "api",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestIacPlan"
+    },
+    {
+      "id": "iac.apply",
+      "title": "kild apply: refuses a stale plan, deletes only with --confirm-destructive",
+      "row": "Infrastructure as code",
+      "phase": "P2",
+      "area": "api",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestIacApply"
+    },
+    {
+      "id": "iac.pull",
+      "title": "kild pull: exports the live environment; plan is clean after pull",
+      "row": "Infrastructure as code",
+      "phase": "P2",
+      "area": "api",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestIacPull"
+    },
+    {
+      "id": "obs.traces",
+      "title": "Traces",
+      "row": "Tracing and OpenTelemetry export",
+      "phase": "P2",
+      "area": "obs",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestObsTraces"
+    },
+    {
+      "id": "obs.otlp-receiver",
+      "title": "OTLP receiver for apps' telemetry",
+      "row": "Tracing and OpenTelemetry export",
+      "phase": "P2",
+      "area": "obs",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestObsOtlpReceiver",
+      "note": "FAILS on OTLP/HTTP JSON: spans with hex trace and span ids, as the OTLP spec requires (opentelemetry.io/docs/specs/otlp/#json-protobuf-encoding; the browser SDK's default), are rejected (\"spans need a 16-byte trace id…\") because core/otlp/receiver.go:368 decodes JSON with plain protojson, which reads bytes fields as base64. Protobuf (http/protobuf, what Kild injects), logs, metrics, traces and token checks pass."
+    },
+    {
+      "id": "obs.otel-export",
+      "title": "OpenTelemetry export to other backends",
+      "row": "Tracing and OpenTelemetry export",
+      "phase": "P2",
+      "area": "obs",
+      "status": "active",
+      "issue": "OXU-643",
+      "go": "TestObsOtelExport"
+    },
+    {
+      "id": "runtime.replicas",
+      "title": "Replicas on one node behind an internal load balancer",
+      "row": "Replicas",
+      "phase": "P2",
+      "area": "runtime",
+      "status": "active",
+      "issue": "OXU-642",
+      "go": "TestRuntimeReplicas",
+      "note": "Load balancing between replicas is not covered: kild dev's fake network carries no traffic. The replica set (count, distinct healthy replicas, scaling down) is tested."
+    },
+    {
+      "id": "data.template-gallery",
+      "title": "Template gallery: deploy a multi-service template",
+      "row": "Templates",
+      "phase": "P2",
+      "area": "data",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestDataTemplateGallery"
+    },
+    {
+      "id": "data.compose-import",
+      "title": "Import a Compose file or .env as a template",
+      "row": "Templates",
+      "phase": "P2",
+      "area": "data",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestDataComposeImport"
+    },
+    {
+      "id": "p3.functions",
+      "title": "Functions",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "functions",
+      "status": "out-of-scope",
+      "issue": "-"
+    },
+    {
+      "id": "p3.sandboxes",
+      "title": "Sandboxes",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "functions",
+      "status": "out-of-scope",
+      "issue": "-"
+    },
+    {
+      "id": "p3.agents",
+      "title": "Agents",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "ai",
+      "status": "out-of-scope",
+      "issue": "-"
+    },
+    {
+      "id": "p3.feature-flags",
+      "title": "Platform feature flags",
+      "row": "Platform feature flags",
+      "phase": "P3",
+      "area": "core",
+      "status": "out-of-scope",
+      "issue": "-"
+    },
+    {
+      "id": "p4.database-ha",
+      "title": "Database high availability",
+      "row": "Database high availability",
+      "phase": "P4",
+      "area": "data",
+      "status": "out-of-scope",
+      "issue": "-"
+    },
+    {
+      "id": "p4.multi-region",
+      "title": "Multi-region",
+      "row": "Multi-region",
+      "phase": "P4",
+      "area": "cluster",
+      "status": "out-of-scope",
+      "issue": "-"
+    },
+    {
+      "id": "p4.replicas-multi-node",
+      "title": "Replicas across nodes",
+      "row": "Replicas",
+      "phase": "P4",
+      "area": "cluster",
+      "status": "out-of-scope",
+      "issue": "-"
+    }
+  ]
+}

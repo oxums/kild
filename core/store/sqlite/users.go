@@ -216,14 +216,14 @@ func (c *conn) PruneSessions(ctx context.Context, at time.Time) (int, error) {
 
 // ---- tokens ----
 
-const tokenCols = `id, type, name, user_id, environment_id, scopes, hash, hint, created_at, expires_at, last_used_at, last_used_ip, revoked_at`
+const tokenCols = `id, type, name, user_id, environment_id, scopes, hash, hint, created_at, expires_at, last_used_at, last_used_ip, revoked_at, project_id, trust_id, subject`
 
 func scanToken(r scanner) (*domain.Token, error) {
 	var t domain.Token
 	var scopes string
 	var created, expires int64
 	var used, revoked sql.NullInt64
-	err := r.Scan(&t.ID, &t.Type, &t.Name, &t.UserID, &t.EnvironmentID, &scopes, &t.Hash, &t.Hint, &created, &expires, &used, &t.LastUsedIP, &revoked)
+	err := r.Scan(&t.ID, &t.Type, &t.Name, &t.UserID, &t.EnvironmentID, &scopes, &t.Hash, &t.Hint, &created, &expires, &used, &t.LastUsedIP, &revoked, &t.ProjectID, &t.TrustID, &t.Subject)
 	if err == nil {
 		err = fromJSON(scopes, &t.Scopes)
 	}
@@ -235,8 +235,11 @@ func (c *conn) CreateToken(ctx context.Context, t *domain.Token) error {
 	if t.Hash == "" || t.ExpiresAt.IsZero() || t.UserID == "" {
 		return invalid("token needs a hash, an owner and an expiry")
 	}
-	if t.Type == domain.TokenProject && t.EnvironmentID == "" {
-		return invalid("project tokens are bound to an environment")
+	if t.Type == domain.TokenProject && t.EnvironmentID == "" && t.ProjectID == "" {
+		return invalid("project tokens are bound to a project or an environment")
+	}
+	if (t.Type == domain.TokenDeploy || t.Type == domain.TokenFederated) && t.EnvironmentID == "" && t.ProjectID == "" {
+		return invalid("%s tokens are bound to a project or an environment", t.Type)
 	}
 	if t.ID == "" {
 		t.ID = domain.NewID(domain.PrefixToken)
@@ -247,9 +250,9 @@ func (c *conn) CreateToken(ctx context.Context, t *domain.Token) error {
 	t.CreatedAt = now()
 	t.ExpiresAt = t.ExpiresAt.UTC().Truncate(time.Millisecond)
 	return c.write(ctx, func(c *conn) error {
-		if _, err := c.db.ExecContext(ctx, `INSERT INTO tokens (`+tokenCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		if _, err := c.db.ExecContext(ctx, `INSERT INTO tokens (`+tokenCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			t.ID, t.Type, t.Name, t.UserID, t.EnvironmentID, toJSON(t.Scopes), t.Hash, t.Hint, ms(t.CreatedAt), ms(t.ExpiresAt),
-			nullMS(t.LastUsedAt), t.LastUsedIP, nullMS(t.RevokedAt)); err != nil {
+			nullMS(t.LastUsedAt), t.LastUsedIP, nullMS(t.RevokedAt), t.ProjectID, t.TrustID, t.Subject); err != nil {
 			return mapErr(err)
 		}
 		return c.emit(ctx, domain.TopicUser(t.UserID), "token.created", t.ID, t)

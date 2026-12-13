@@ -30,6 +30,7 @@ Sections fold. A folded section shows one row (icon, title, a summary of its val
 - **Dockerfile**: BuildKit builds `dockerfilePath`.
 - **Buildpacks**: Cloud Native Buildpacks detect the language.
 - **Static site**: serves `staticDir` with a small web server.
+- **GitHub Actions artifact** (`actions`, D9): a workflow builds; Kild waits for its run on the pushed commit, downloads the artifact it uploaded (`ghArtifact`), and runs `ghExecutable` with `ghArgs` on `ghBaseImage`. `ghWorkflow` names the workflow file or name. Needs `b/gh` and the GitHub App.
 
 ### Watch paths
 
@@ -89,6 +90,19 @@ Generated domains are `<service>-<random>.<ui.forms.domains.base>`. A custom dom
 ## Teardown
 
 With `teardownEnabled`, the old deployment keeps serving for `drainingSeconds` after the new one is healthy, then stops. The fake pipeline holds old deployments in Draining for that long.
+
+## Image updates
+
+Services deployed from an image (not built from a repository) can follow the image's tag. Kild asks the image's registry which digest the tag points to (one HEAD request, free against Docker Hub's pull limit) every `autoupdate.interval` (6h), or on `imageUpdateSchedule` (cron, UTC; also the window auto mode deploys in).
+
+| Field | Meaning |
+|---|---|
+| `imageUpdates` | `off` (default): keep the digest deployed. `notify`: say when the tag moves. `stage`: also pull the new image ahead so a deploy is instant. `auto`: deploy it. |
+| `imageUpdateSchedule` | Cron for checks; empty: every `autoupdate.interval`. |
+| `imageUpdateSoak` | Auto only: seconds the new deployment is watched (default 300). |
+| `imageUpdateRollback` | Auto only: if it crashes while watched, roll back to the previous deployment and never apply that digest automatically again (default on). |
+
+Updates deploy `image:tag@sha256:…`, so every deployment says exactly what ran. Kild follows the tag as written; following a semver range (`1.x` picking up `1.8.0`) is not in P2. Settings › Build cache › Image updates and `kild updates` show each service's state and history and can check, deploy or skip by hand.
 
 ## Backups
 

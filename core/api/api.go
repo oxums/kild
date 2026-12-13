@@ -34,16 +34,20 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/dr"
 	"github.com/lu2000luk/kild/core/events"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/live"
+	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/update"
 )
 
 var (
@@ -111,6 +115,20 @@ type Server struct {
 	comps   *componentHistory
 	traffic *trafficRecorder
 	obs     *obs
+	p2      apiP2       // tokens, webhooks, notifications (ops_notify_init.go)
+	team    teamP2      // teams, quotas, SSO, audit (ops_team_init.go)
+	iex     *dr.Service // instance exports (ops_backup_instance.go); nil without a keyring
+	access  accessP2    // web terminal, file browser, SSH gateway (ops_shell.go)
+	backups *backup.Service // volume and database backups (ops_backup.go)
+	cache   cacheState  // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
+	obs2    *obsP2      // OTLP receiver and exporters, traces, monitors, dashboards (ops_traces.go)
+	storage storageP2   // S3 gateway, buckets, keys (ops_buckets.go)
+	data    dataState   // database sizes for the database storage quota (ops_dbsize.go)
+
+	previews *previews.Manager // PR environments (ops_previews.go)
+	src      *sourcesState     // GitHub repository cache, shared with repoGate (ops_sources.go, ops_envs_sources.go)
+
+	updates *update.Checker // self-update status, checks and requests (ops_update.go)
 
 	stop    context.CancelFunc
 	wg      sync.WaitGroup
@@ -173,6 +191,11 @@ func New(o Options) (*Server, error) {
 	if s.jobs != nil {
 		s.jobs.Handle(jobIdemPrune, s.idem.prune)
 	}
+	s.initAPIP2()
+	s.initTeam()
+	s.initAccess()
+	s.initUpdate()
+	s.initObsP2() // after initTelemetry (pipeline) and initAPIP2 (notify)
 	s.mux = http.NewServeMux()
 	s.api = s.newHuma()
 	s.register()
@@ -198,6 +221,17 @@ func (s *Server) Start(ctx context.Context) {
 	s.deploy.Start(ctx)
 	s.startBuild(ctx)
 	s.startTelemetry(ctx)
+	s.startAPIP2(ctx)
+	s.startUpdate(ctx)
+	if s.iex != nil {
+		s.iex.Start(ctx) // instance exports: recover interrupted ones, run the schedule
+	}
+	s.startTeam(ctx)
+	s.startPreviews(ctx)
+	s.startCache(ctx)
+	s.startObsP2(ctx)
+	s.startStorage(ctx) // bucket reconcile and grace-period erase (ops_buckets.go)
+	s.startData(ctx)    // database sizes and quota (ops_dbsize.go)
 	if s.host != nil {
 		cancel := s.host.OnEvent(func(e component.Event) {
 			select {
@@ -217,10 +251,14 @@ func (s *Server) Start(ctx context.Context) {
 // Shutdown says goodbye to live clients and stops background work.
 func (s *Server) Shutdown(ctx context.Context) error {
 	err := s.Hub.Shutdown(ctx)
+	s.stopAccess()
 	if s.stop != nil {
 		s.stop()
 	}
 	s.deploy.Stop()
+	if s.iex != nil {
+		s.iex.Stop()
+	}
 	s.wg.Wait()
 	return err
 }
@@ -294,12 +332,13 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), reqKey{}, r))
+		r = r.WithContext(s.auditClient(r, nil)) // address and user agent for audit entries (core/audit)
 		p, err := s.Auth.Authenticate(r)
 		switch {
 		case err == nil:
+			r = r.WithContext(s.auditClient(r, p))
 			ctx := context.WithValue(r.Context(), principalKey{}, p)
-			ctx = store.WithActor(ctx, p.User.ID)
-			r = r.WithContext(ctx)
+			r = r.WithContext(store.WithActor(ctx, p.User.ID))
 		case errors.Is(err, auth.ErrUnauthenticated), errors.Is(err, auth.ErrDisabled):
 			if r.Header.Get("Authorization") != "" { // a bad token is an error, not anonymity
 				w.Header().Set("WWW-Authenticate", `Bearer realm="kild"`)
@@ -383,12 +422,23 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}
+	// Any other clash (packages keep adding Check, Plan, Report…): the first package to claim a
+	// name keeps it, later ones get their package name in front, so existing names never move.
+	if t.Name() != "" && t.PkgPath() != "" {
+		if first, taken := schemaOwners.LoadOrStore(name, t.PkgPath()); taken && first != t.PkgPath() {
+			pkg := path.Base(t.PkgPath())
+			name = strings.ToUpper(pkg[:1]) + pkg[1:] + name
+		}
+	}
 	return name
 }
+
+// schemaOwners maps a schema name to the package path of the type that took it first.
+var schemaOwners sync.Map
 
 // ---- problems (RFC 9457) ----
 
@@ -466,6 +516,13 @@ func (s *Server) fail(err error) error {
 	var hp huma.StatusError
 	if errors.As(err, &hp) {
 		return err
+	}
+	var pe interface {
+		Problem() (int, string, string, string)
+	} // errors that explain themselves (quota, teams, sso)
+	if errors.As(err, &pe) {
+		status, code, title, detail := pe.Problem()
+		return problem(status, code, title, detail)
 	}
 	var ce *domain.ConflictError
 	var rl *auth.RateLimitError

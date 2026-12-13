@@ -10,7 +10,7 @@ import { errorText } from "@/panel/ops";
 import { alwaysIgnored, pickFolder, prepare, type Folder } from "@/panel/upload";
 import { bytes } from "@/lib/format";
 import { fromEntry } from "@/lib/pack";
-import { SpinnerClassic, SpinnerScan } from "@/ui/spinners";
+import { SpinnerClassic, SpinnerFill, SpinnerScan } from "@/ui/spinners";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { getSetting, useSetting } from "@/settings/store";
@@ -18,14 +18,19 @@ import { Field, Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Tip } from "@/ui/tooltip";
+import { useRepoPicker } from "@/sources/RepoPicker";
 import { detect, parseCompose, registryLabel, splitImage } from "../detect";
 import { canvasHandle } from "../handle";
 import { NodeIcon } from "../NodeIcon";
 import * as ops from "../ops";
 import { freeMountPath, mountPathError } from "../attach";
 import { GroupSelect, quotaNote, SizeField } from "../VolumeSize";
-import { engines, templates, versionList, type AddTypeId, type EngineId } from "./catalog";
-import type { Draft, Plan } from "./plan";
+import { engines, type AddTypeId } from "./catalog";
+import { ComposeEnv } from "@/templates/ComposeEnv";
+import { TemplateStep } from "@/templates/Gallery";
+import { QuickAddForm } from "@/templates/QuickAdd";
+import { cleanRootDir, type Draft, type Plan } from "./plan";
+import { repoRef } from "@/sources/logic";
 
 export interface FormProps {
   type: AddTypeId;
@@ -44,9 +49,9 @@ export function StepForm(p: FormProps) {
     <div className="flex flex-col gap-1">
       {p.type === "repo" || p.type === "git" ? <RepoForm {...p} /> : null}
       {p.type === "image" ? <ImageForm {...p} /> : null}
-      {p.type === "database" ? <DatabaseForm {...p} /> : null}
+      {p.type === "database" ? <QuickAddForm draft={p.draft} set={p.set} /> : null}
       {p.type === "compose" ? <ComposeForm {...p} /> : null}
-      {p.type === "template" ? <TemplateForm {...p} /> : null}
+      {p.type === "template" ? <TemplateStep draft={p.draft} set={p.set} switchTo={p.switchTo} /> : null}
       {p.type === "volume" ? <VolumeForm {...p} /> : null}
       {p.type === "folder" ? <FolderForm {...p} /> : null}
       {p.type === "empty" ? (
@@ -54,7 +59,8 @@ export function StepForm(p: FormProps) {
           <Input id="k-add-name" {...first} value={p.draft.name} placeholder="service" onChange={(e) => p.set({ name: e.target.value })} />
         </Field>
       ) : null}
-      <PlanCard plan={p.plan} editableName={p.type !== "empty" && p.plan.items.length === 1} draft={p.draft} set={p.set} hideItems={p.type === "compose" && p.plan.items.length > 1} />
+      {/* Browsing the gallery: the cards are the content; the plan card comes with a pick. */}
+      {p.type === "template" && !p.draft.template ? null : <PlanCard plan={p.plan} editableName={p.type !== "empty" && p.plan.items.length === 1} draft={p.draft} set={p.set} hideItems={p.type === "compose" && p.plan.items.length > 1} />}
     </div>
   );
 }
@@ -73,36 +79,54 @@ function Soon({ label, phase, icon: I = Lock }: { label: string; phase: string; 
 
 function RepoForm({ type, draft, set }: FormProps) {
   const branch = useSetting("ui.add.default_branch");
+  const projectId = ops.view(canvasHandle.get()?.envId ?? "")?.environment.projectId ?? "";
+  // GitHub: the Repository field doubles as the search of every repository the instance's GitHub App can see.
+  const picker = useRepoPicker({ enabled: type === "repo", value: draft.repo, projectId, onPick: (r) => set({ repo: repoRef(r), repoBranch: r.defaultBranch }) });
+  const root = cleanRootDir(draft.rootDir);
   return (
     <>
-      <Field label="Repository" htmlFor="k-add-repo" hint={type === "repo" ? "A GitHub URL, or owner/name" : "Any https or ssh Git URL: GitLab, Gitea, Forgejo, Codeberg…"}>
+      <Field
+        label="Repository"
+        htmlFor="k-add-repo"
+        hint={type === "repo" ? "Type to search your GitHub repositories, or paste a URL or owner/name" : "Any https or ssh Git URL: GitLab, Gitea, Forgejo, Codeberg…"}
+      >
         <Input
           id="k-add-repo"
           {...first}
+          {...picker.inputProps}
           mono
           spellCheck={false}
           autoComplete="off"
           value={draft.repo}
           placeholder={type === "repo" ? "github.com/acme/web" : "https://git.example.com/acme/web.git"}
-          onChange={(e) => set({ repo: e.target.value })}
+          onChange={(e) => set({ repo: e.target.value, repoBranch: "" })}
         />
       </Field>
+      {picker.element}
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Branch" htmlFor="k-add-branch" hint="Pushes to it redeploy (P1)">
-          <Input id="k-add-branch" mono spellCheck={false} value={draft.branch} placeholder={branch} onChange={(e) => set({ branch: e.target.value })} />
+        <Field label="Branch" htmlFor="k-add-branch" hint="Pushes to it redeploy">
+          <Input id="k-add-branch" mono spellCheck={false} value={draft.branch} placeholder={draft.repoBranch || branch} onChange={(e) => set({ branch: e.target.value })} />
         </Field>
-        <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-medium text-fg-muted">Root directory</span>
-          <Soon label="/" phase="Arrives in P2" />
-        </div>
+        <Field label="Root directory" htmlFor="k-add-root" error={root.error} hint={root.error ? undefined : "For monorepos: the folder to build"}>
+          <Input
+            id="k-add-root"
+            mono
+            spellCheck={false}
+            autoComplete="off"
+            value={draft.rootDir}
+            placeholder="/"
+            aria-invalid={!!root.error}
+            onChange={(e) => set({ rootDir: e.target.value })}
+          />
+        </Field>
       </div>
-      <BuildPlanCard repo={draft.repo} branch={draft.branch || branch} />
+      <BuildPlanCard repo={draft.repo} branch={draft.branch || draft.repoBranch || branch} rootDir={root.error ? "" : root.dir} />
     </>
   );
 }
 
 /** The detected build plan (docs/12-ui-ux.md #7): what the first build will do, before anything is staged. */
-function BuildPlanCard({ repo, branch }: { repo: string; branch: string }) {
+function BuildPlanCard({ repo, branch, rootDir }: { repo: string; branch: string; rootDir: string }) {
   const spring = useSpring("snappy");
   const d = detect(repo);
   const target = d.kind === "repo" ? d.repo : "";
@@ -113,8 +137,8 @@ function BuildPlanCard({ repo, branch }: { repo: string; branch: string }) {
   }, [target]);
   const projectId = ops.view(canvasHandle.get()?.envId ?? "")?.environment.projectId ?? "";
   const q = useQuery({
-    queryKey: qk.buildPlan(projectId, settled, branch),
-    queryFn: () => api.detectBuildPlan({ projectId, repo: settled, branch }),
+    queryKey: [...qk.buildPlan(projectId, settled, branch), rootDir],
+    queryFn: () => api.detectBuildPlan({ projectId, repo: settled, branch, rootDirectory: rootDir || undefined }),
     enabled: !!settled && !!projectId && settled === target,
     staleTime: 60_000,
     retry: false,
@@ -300,44 +324,6 @@ function ImageForm({ draft, set, switchTo }: FormProps) {
   );
 }
 
-function DatabaseForm({ draft, set }: FormProps) {
-  const spring = useSpring("bouncy");
-  const e = engines.find((x) => x.id === draft.engine) ?? engines[0]!;
-  const offered = versionList(useSetting(e.versions));
-  const version = draft.version || offered[0] || "latest";
-  const items = [...new Set([...offered, version])].map((v) => ({ value: v, label: `${e.label} ${v}` }));
-  return (
-    <>
-      <fieldset className="grid grid-cols-5 gap-2">
-        <legend className="mb-1.5 text-xs font-medium text-fg-muted">Engine</legend>
-        {engines.map((x) => {
-          const on = x.id === e.id;
-          return (
-            <label
-              key={x.id}
-              className={cn(
-                "relative flex cursor-default flex-col items-center gap-1.5 rounded-md px-1 py-3 text-xs select-none has-focus-visible:ring-2 has-focus-visible:ring-accent/70",
-                "transition-[background-color,scale,color] duration-150 ease-out active:scale-[0.96]",
-                on ? "text-fg" : "text-fg-muted hover:bg-surface-2",
-              )}
-            >
-              <input type="radio" name="k-add-engine" className="sr-only" checked={on} data-back={on ? "" : undefined} onChange={() => set({ engine: x.id as EngineId, version: "" })} />
-              {on && <motion.span layoutId="k-add-engine" transition={spring} className="absolute inset-0 rounded-md bg-surface-3 shadow-[0_0_0_1px_var(--color-line-strong)]" />}
-              <span className="relative">
-                <NodeIcon icon={x.icon} name={x.label} size={26} />
-              </span>
-              <span className="relative w-full truncate text-center">{x.label}</span>
-            </label>
-          );
-        })}
-      </fieldset>
-      <Field label="Version" className="mt-3">
-        <Select aria-label="Version" value={version} items={items} onChange={(v) => set({ version: v })} className="w-full" />
-      </Field>
-    </>
-  );
-}
-
 function VolumeForm({ draft, set }: FormProps) {
   const fallback = useSetting("ui.add.volume_size") * 2 ** 30;
   const groupMax = useSetting("ui.add.size_group_max") * 2 ** 30;
@@ -475,40 +461,8 @@ function ComposeForm({ draft, set }: FormProps) {
           })}
         </fieldset>
       )}
+      {!isRun && <ComposeEnv draft={draft} set={set} />}
     </>
-  );
-}
-
-function TemplateForm({ draft, set }: FormProps) {
-  const spring = useSpring("bouncy");
-  const cur = templates.find((t) => t.id === draft.template) ?? templates[0]!;
-  return (
-    <fieldset className="mb-3 grid grid-cols-2 gap-1.5" aria-label="Template">
-      {templates.map((t) => {
-        const on = t === cur;
-        const n = parseCompose(t.compose).services.length;
-        return (
-          <label
-            key={t.id}
-            className={cn(
-              "relative flex cursor-default items-center gap-2.5 rounded-md p-2.5 select-none has-focus-visible:ring-2 has-focus-visible:ring-accent/70 transition-[scale] duration-150 ease-out active:scale-[0.98]",
-              !on && "hover:bg-surface-2",
-            )}
-          >
-            <input type="radio" name="k-add-template" className="sr-only" checked={on} data-back={on ? "" : undefined} onChange={() => set({ template: t.id })} />
-            {on && <motion.span layoutId="k-add-template" transition={spring} className="absolute inset-0 rounded-md bg-surface-3 shadow-[0_0_0_1px_var(--color-line-strong)]" />}
-            <span className="relative">
-              <NodeIcon icon={t.icon} name={t.label} size={28} />
-            </span>
-            <span className="relative min-w-0 flex-1">
-              <span className="block truncate text-[13px] text-fg">{t.label}</span>
-              <span className="block truncate text-2xs text-fg-subtle">{t.hint}</span>
-            </span>
-            <span className="relative text-2xs text-fg-subtle tabular">{n > 1 ? `${n} services` : ""}</span>
-          </label>
-        );
-      })}
-    </fieldset>
   );
 }
 
@@ -524,7 +478,8 @@ function PlanCard({ plan, editableName, draft, set, hideItems }: { plan: Plan; e
     <>
       {!hideItems &&
         plan.items.map((it) => (
-          <div key={it.name} className="flex h-8 items-center gap-2.5">
+          // A stable key while the name is edited, so the field keeps focus as the plan follows it.
+          <div key={editableName ? "only" : it.name} className="flex h-8 items-center gap-2.5">
             <NodeIcon icon={it.icon} name={it.name} size={22} />
             {editableName ? (
               <Input
@@ -532,13 +487,13 @@ function PlanCard({ plan, editableName, draft, set, hideItems }: { plan: Plan; e
                 value={draft.name}
                 placeholder={it.name}
                 onChange={(e) => set({ name: e.target.value })}
-                className="h-7 max-w-56 bg-transparent font-display text-[14px] shadow-none placeholder:text-fg hover:not-disabled:shadow-[0_0_0_1px_var(--color-line)]"
+                className="h-7 w-auto min-w-16 max-w-56 bg-transparent font-display field-sizing-content text-[14px] shadow-none placeholder:text-fg hover:not-disabled:shadow-[0_0_0_1px_var(--color-line)]"
               />
             ) : (
               <span className="truncate font-display text-[14px] text-fg">{it.name}</span>
             )}
             {it.kind === "database" && <Database size={12} className="shrink-0 text-fg-subtle" aria-label="Database" />}
-            <span className="ml-auto truncate font-mono text-2xs text-fg-subtle">{it.source?.image ?? (it.source?.repo ? it.source.repo.replace(/^https?:\/\//, "") : draft.folder ? `upload: ${draft.folder.name}/` : "no source")}</span>
+            <span className="min-w-0 truncate font-mono text-2xs text-fg-subtle">{it.source?.image ?? (it.source?.repo ? it.source.repo.replace(/^https?:\/\//, "") : draft.folder ? `upload: ${draft.folder.name}/` : "no source")}</span>
             {it.dependsOn?.length ? <span className="shrink-0 text-2xs text-fg-subtle">→ {it.dependsOn.join(", ")}</span> : null}
           </div>
         ))}
@@ -552,10 +507,15 @@ function PlanCard({ plan, editableName, draft, set, hideItems }: { plan: Plan; e
   );
   return (
     <section aria-label="What will be added" aria-live="polite" className="rounded-md bg-canvas/60 px-3 py-2 shadow-[0_0_0_1px_var(--color-line)]">
-      <div className="mb-1 text-2xs font-medium tracking-wide text-fg-subtle uppercase">Will be staged</div>
+      <div className="mb-1 flex h-4 items-center gap-1.5 text-2xs font-medium tracking-wide text-fg-subtle uppercase">
+        Will be staged
+        <span aria-hidden={!plan.loading} className={cn("ml-auto transition-opacity duration-200", plan.loading ? "opacity-100" : "opacity-0")} title="Asking the server for the preview">
+          <SpinnerFill size={11} />
+        </span>
+      </div>
       <AnimatePresence initial={false} mode="popLayout">
-        <motion.div key={plan.error ? "err" : "ok"} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: 0.08 } }} transition={spring}>
-          {body}
+        <motion.div key={plan.error ? "err" : "ok"} aria-busy={plan.loading || undefined} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: 0.08 } }} transition={spring}>
+          <div className={cn("transition-opacity duration-200 ease-out", plan.loading && !plan.error && "opacity-60")}>{body}</div>
         </motion.div>
       </AnimatePresence>
     </section>

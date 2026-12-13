@@ -1,0 +1,23 @@
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:${VERSION}
+    ports: ["3001"]
+    volumes: ["data:/app/data"]
+    x-kild:
+      name: Uptime Kuma
+      icon: { kind: emoji, value: "📶" }
+volumes:
+  data:
+    x-kild: { size: 1GiB, backup: true }
+x-kild:
+  version: 1
+  id: uptime-kuma
+  title: Uptime Kuma
+  description: Self-hosted uptime monitoring with a status page.
+  category: starter
+  tags: [monitoring, status-page, uptime]
+  icon: { kind: emoji, value: "📶" }
+  docs: https://github.com/louislam/uptime-kuma/wiki
+  order: 13
+  inputs:
+    - { name: VERSION, title: Version, options: ["1", "2"], default: "1" }

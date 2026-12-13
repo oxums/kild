@@ -1,0 +1,44 @@
+# documentation: https://example.com/analytics?utm_source=coolify.io
+# slogan: Privacy-friendly analytics for a test fixture.
+# category: analytics
+# tags: analytics, privacy , test
+# logo: svgs/analytics.svg
+# port: 3000
+
+services:
+  analytics:
+    image: ghcr.io/example/analytics:1.0
+    environment:
+      - SERVICE_URL_ANALYTICS_3000
+      - DATABASE_URL=postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/${POSTGRES_DB:-analytics}
+      - APP_SECRET=${SERVICE_PASSWORD_64_ANALYTICS}
+      - PUBLIC_URL=${SERVICE_URL_ANALYTICS}
+      - HOSTNAME=${SERVICE_FQDN_ANALYTICS}
+      - HEX=${SERVICE_HEX_32_ANALYTICS}
+      - REAL=${SERVICE_REALBASE64_64_ANALYTICS}
+    volumes:
+      - type: bind
+        source: ./config/app.toml
+        target: /etc/analytics/app.toml
+        content: |
+          [server]
+          port = 3000
+    depends_on:
+      postgres:
+        condition: service_healthy
+  migrate:
+    image: ghcr.io/example/analytics:1.0
+    command: migrate up
+    exclude_from_hc: true
+    environment:
+      DATABASE_URL: postgres://${SERVICE_USER_POSTGRES}:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/analytics
+  postgres:
+    image: postgres:16-alpine
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    environment:
+      - POSTGRES_USER=${SERVICE_USER_POSTGRES}
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - POSTGRES_DB=${POSTGRES_DB:-analytics}
+volumes:
+  pg-data:

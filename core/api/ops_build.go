@@ -24,6 +24,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/sso"
 	"github.com/lu2000luk/kild/core/store"
 	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
 	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
@@ -39,7 +40,7 @@ var (
 		config.Desc("GitHub App name", "Suggested name of the GitHub App the one-click setup creates (GitHub lets you change it; names are unique on GitHub)."))
 	setGitHubState = config.NewDuration("build.github.state_ttl", time.Hour, config.UnitOf("ms"), config.Range(60_000, 86_400_000),
 		config.Desc("GitHub App setup window", "How long the one-click GitHub App setup link stays valid (GitHub allows one hour)."))
-	setGitHubReturn = config.NewString("build.github.return_path", "/settings/components",
+	setGitHubReturn = config.NewString("build.github.return_path", "/settings?section=sources.github",
 		config.Desc("GitHub App setup: return page", "Dashboard page opened after the GitHub App is created."))
 	setPublicURL = config.NewString("build.public_url", "",
 		config.Desc("Public address for forges", "The https address GitHub reaches this server at, e.g. https://kild.example.com (webhooks and the GitHub App setup use it). Empty: the address the browser used; a local address means webhooks cannot arrive and Kild polls instead."))
@@ -150,7 +151,8 @@ func (s *Server) registerBuild() {
 			}
 			reachable := isPublicURL(base)
 			opts := github.ManifestOptions{Name: setGitHubAppName.Get(s.cfg, config.Instance), HomepageURL: base,
-				RedirectURL: base + "/v1/sources/github/callback", SetupURL: base + setGitHubReturn.Get(s.cfg, config.Instance)}
+				RedirectURL: base + "/v1/sources/github/callback", SetupURL: base + setGitHubReturn.Get(s.cfg, config.Instance),
+				CallbackURL: base + sso.CallbackPath(sso.GitHubKey)} // GitHub sign-in and "Connect GitHub" (core/sso)
 			if reachable {
 				opts.WebhookURL = base + "/webhooks/github" // the instance id is not known yet: see serveWebhook
 			}
@@ -228,7 +230,8 @@ func (s *Server) deployPush(ctx context.Context, t build.Target, ev *sourcev1.So
 	}
 	return s.st.Tx(ctx, func(tx store.Tx) error {
 		_, err := s.deploy.Create(ctx, tx, deploy.Request{Project: proj, Env: env, Doc: rev.Document, Revision: rev.Number, Resource: t.ResourceID,
-			Title: title, CommitSha: ev.Commit, CommitMessage: ev.Message, Author: ev.Author, Branch: build.BranchOf(ev.Ref)})
+			Title: title, CommitSha: ev.Commit, CommitMessage: ev.Message, Author: s.githubAuthor(ctx, ev.Author), Branch: build.BranchOf(ev.Ref),
+			PRNumber: s.previewPR(ctx, env.ID)}) // KILD_GIT_PR_NUMBER in PR environments (ops_previews.go)
 		return err
 	})
 }
@@ -280,7 +283,7 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	delete(s.builds.states, state)
 	s.builds.mu.Unlock()
 	if !ok || time.Now().After(st.expires) {
-		fail(http.StatusBadRequest, "This setup link is unknown or expired (it works once, within build.github.state_ttl). Start again from Settings → Components → Connect GitHub.")
+		fail(http.StatusBadRequest, "This setup link is unknown or expired (it works once, within build.github.state_ttl). Start again from Settings → Sources → Create GitHub App.")
 		return
 	}
 	if p := principalFrom(r.Context()); p == nil || p.User.ID != st.userID {
@@ -305,6 +308,7 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("GitHub App created", "slug", creds.Slug, "instance", snap.ID)
+	s.ensureGitHubLink(ctx, principalFrom(r.Context()), snap.ID)
 	// Install the app on repositories next; GitHub returns to setup_url afterwards.
 	http.Redirect(w, r, strings.TrimRight(st.webURL, "/")+"/apps/"+url.PathEscape(creds.Slug)+"/installations/new", http.StatusFound)
 }
@@ -463,5 +467,6 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request) {
 
 // ownBodyLimit: these paths apply their own, larger limits (build.webhook.max_body, build.upload.max_body).
 func ownBodyLimit(p string) bool {
-	return strings.HasPrefix(p, "/webhooks/") || (strings.HasPrefix(p, "/v1/resources/") && strings.HasSuffix(p, "/upload"))
+	return strings.HasPrefix(p, "/webhooks/") || (strings.HasPrefix(p, "/v1/resources/") && strings.HasSuffix(p, "/upload")) ||
+		strings.HasSuffix(p, "/objects/content") // bucket uploads stream (ops_buckets.go)
 }

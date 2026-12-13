@@ -24,6 +24,8 @@ import (
 
 	// Host-side components the agent runs (agent.HostSide).
 	_ "github.com/lu2000luk/kild/plugins/volume/dir"
+	_ "github.com/lu2000luk/kild/plugins/volume/btrfs"
+	_ "github.com/lu2000luk/kild/plugins/volume/zfs"
 )
 
 // agentConfig is /etc/kild/agent.yaml (optional) plus KILD_* env.

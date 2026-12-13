@@ -155,6 +155,8 @@ message LogLine {
   string text = 4;
   string deployment_id = 5;
   string level = 6; // "error" | "warn" | "info" | "debug" (the telemetry store's levels); empty when unknown
+  string trace_id = 7; // W3C trace id (32 hex) when the line belongs to a trace: OTLP logs, or a JSON line with trace_id/traceId
+  string span_id = 8;  // 16 hex, when known
 }
 
 message LogLines {

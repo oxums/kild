@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -120,6 +122,7 @@ type ResourceView struct {
 	InternalHost  string              `json:"internalHost"`
 	Position      Position            `json:"position"`
 	Volumes       []VolumeView        `json:"volumes" doc:"Attached volumes, in mount order."`
+	Files         []FileView          `json:"files" doc:"Mounted single files (D24), in tab order."`
 	UsedBytes     int64               `json:"usedBytes,omitempty" doc:"Volumes: space used."`
 	SizeBytes     int64               `json:"sizeBytes,omitempty" doc:"Volumes: size, or the size group's max (shared)."`
 	VolumeGroup   string              `json:"volumeGroup,omitempty" doc:"Volumes: the size group it shares (environment view volumeGroups)."`
@@ -204,6 +207,7 @@ type EnvironmentView struct {
 	Wires        []WireRef           `json:"wires"`
 	Limits       ViewLimits          `json:"limits"`
 	VolumeGroups []VolumeGroupView   `json:"volumeGroups" doc:"Volume size groups (D48) with what their volumes use together."`
+	SharedFiles  []SharedFileView    `json:"sharedFiles" doc:"Files mounted by several services (D24), by name."`
 	Changeset    *ChangesetView      `json:"changeset"`
 	OtherDrafts  []ChangesetView     `json:"otherDrafts" doc:"Other members' staged drafts in this environment (presence: who may soon deploy what)."`
 	Seq          uint64              `json:"seq" doc:"Head seq of the event log when the snapshot was taken: subscribe to env.<id> from here."`
@@ -211,36 +215,49 @@ type EnvironmentView struct {
 
 // ViewLimits are the limits the canvas enforces before the server would refuse.
 type ViewLimits struct {
-	ServiceVolumes int `json:"serviceVolumes" doc:"Volumes one service can have attached (limits.service.volumes)."`
+	ServiceVolumes int    `json:"serviceVolumes" doc:"Volumes one service can have attached (limits.service.volumes)."`
+	ServiceFiles   int    `json:"serviceFiles" doc:"Files one service can have mounted (limits.service.files)."`
+	FileMaxBytes   int    `json:"fileMaxBytes" doc:"Largest file mount, after rendering (limits.file.max_bytes)."`
+	FileDefaultDir string `json:"fileDefaultDir" doc:"Folder new file mounts start in (ui.files.default_dir)."`
 }
 
 // DeploymentView is a deployment without its (large) snapshot, plus display fields.
 type DeploymentView struct {
 	domain.Deployment
-	Title           string     `json:"title"`
-	CommitSha       string     `json:"commitSha,omitempty"`
-	RepoURL         string     `json:"repoUrl,omitempty"`
-	Node            string     `json:"node,omitempty"`
-	BuildStartedAt  *time.Time `json:"buildStartedAt,omitempty"`
-	BuildFinishedAt *time.Time `json:"buildFinishedAt,omitempty"`
+	Title     string `json:"title"`
+	CommitSha string `json:"commitSha,omitempty"`
+	RepoURL   string `json:"repoUrl,omitempty"`
+	Node      string `json:"node,omitempty" doc:"The server it runs on."`
+	// ContainerBackend is the container component instance that runs it ("agent:container" when the agent hosts it).
+	ContainerBackend string `json:"containerBackend,omitempty"`
 }
 
 // deploymentMeta is kept in the deployment snapshot next to the resource.
 type deploymentMeta struct {
-	Resource        *domain.Resource `json:"resource,omitempty"`
-	Title           string           `json:"title,omitempty"`
-	CommitSha       string           `json:"commitSha,omitempty"`
-	RepoURL         string           `json:"repoUrl,omitempty"`
-	Node            string           `json:"node,omitempty"`
-	BuildStartedAt  *time.Time       `json:"buildStartedAt,omitempty"`
-	BuildFinishedAt *time.Time       `json:"buildFinishedAt,omitempty"`
+	Resource  *domain.Resource  `json:"resource,omitempty"`
+	Title     string            `json:"title,omitempty"`
+	CommitSha string            `json:"commitSha,omitempty"`
+	RepoURL   string            `json:"repoUrl,omitempty"`
+	Node      string            `json:"node,omitempty"`
+	Bindings  map[string]string `json:"bindings,omitempty"`
 }
+
+// thisHost names this server in deployment views.
+var thisHost = func() string {
+	h, err := os.Hostname()
+	if err != nil || h == "" {
+		return "this server"
+	}
+	return h
+}()
 
 func deploymentView(d *domain.Deployment) DeploymentView {
 	var m deploymentMeta
 	_ = json.Unmarshal(d.Snapshot, &m)
-	v := DeploymentView{Deployment: *d, Title: m.Title, CommitSha: m.CommitSha, RepoURL: m.RepoURL, Node: m.Node,
-		BuildStartedAt: m.BuildStartedAt, BuildFinishedAt: m.BuildFinishedAt}
+	v := DeploymentView{Deployment: *d, Title: m.Title, CommitSha: m.CommitSha, RepoURL: m.RepoURL, Node: m.Node, ContainerBackend: m.Bindings["container"]}
+	if v.Node == "" {
+		v.Node = thisHost // shortcut: one node, so it ran here; record the node in the snapshot once placement exists
+	}
 	v.Snapshot, v.LeaseOwner, v.LeaseUntil = nil, "", nil
 	if v.Title == "" {
 		v.Title = fmt.Sprintf("Revision %d", d.Revision)
@@ -277,6 +294,7 @@ type viewCtx struct {
 	latest  map[string]*domain.Deployment
 	serving map[string]*domain.Deployment
 	restart func(resID string) bool // restarting now (fake backend)
+	inline  int64                   // file content up to this size comes with the view (ui.files.inline_max_bytes)
 
 	hostDoc *domain.Document // doc that hosts was computed for
 	hosts   map[string]string
@@ -330,6 +348,7 @@ func (v *viewCtx) resource(id string, r *domain.Resource) ResourceView {
 	if r.Kind == domain.KindVolume {
 		out.SizeBytes, out.UsedBytes, out.VolumeGroup = volumeCapacity(v.doc, r), volumeUsage(v.doc, id, r, now), r.VolumeGroup
 	}
+	out.Files = fileViews(v.doc, r, v.inline)
 	out.Status = resourceStatus(v.latest[id], v.serving[id], v.restart != nil && v.restart(id))
 	return out
 }
@@ -398,7 +417,7 @@ func changesetView(cs *domain.Changeset, base, draft *domain.Document, diff doma
 		case domain.ResourceChanged:
 			bj, dj := jsonValue(base.Resources[rd.ID]), jsonValue(draft.Resources[rd.ID])
 			seen := map[string]bool{}
-			for _, f := range rd.Fields {
+			for _, f := range varFields(rd.Fields, bj, dj) {
 				uiPath, prefix := uiPathOf(f.Path)
 				if seen[prefix] {
 					continue
@@ -415,6 +434,37 @@ func changesetView(cs *domain.Changeset, base, draft *domain.Document, diff doma
 		}
 	}
 	out.Changes = append(out.Changes, groupChanges(base, draft)...)
+	return out
+}
+
+// varFields splits a change of the whole variables map (the first variable
+// added, the last removed) into one field per variable, so each gets its own
+// review row and the variables table can show it.
+func varFields(fields []domain.FieldChange, base, draft any) []domain.FieldChange {
+	out := make([]domain.FieldChange, 0, len(fields))
+	for _, f := range fields {
+		if f.Path != "/variables" {
+			out = append(out, f)
+			continue
+		}
+		b, _ := atPointer(base, "/variables")
+		d, _ := atPointer(draft, "/variables")
+		bm, _ := b.(map[string]any)
+		dm, _ := d.(map[string]any)
+		keys := map[string]bool{}
+		for k := range bm {
+			keys[k] = true
+		}
+		for k := range dm {
+			keys[k] = true
+		}
+		esc := strings.NewReplacer("~", "~0", "/", "~1")
+		for _, k := range sortedKeys(keys) {
+			if !reflect.DeepEqual(bm[k], dm[k]) {
+				out = append(out, domain.FieldChange{Path: "/variables/" + esc.Replace(k), Before: bm[k], After: dm[k]})
+			}
+		}
+	}
 	return out
 }
 
@@ -612,7 +662,7 @@ func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.En
 		}
 		e := *env
 		e.HeadRevision = head.Number
-		vc = &viewCtx{envID: env.ID, head: head.Number, doc: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting}
+		vc = &viewCtx{envID: env.ID, head: head.Number, doc: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, inline: s.inlineMax()}
 		out = &EnvironmentView{Environment: &e, Seq: seq}
 		var draft *domain.Document
 		if out.Changeset, out.OtherDrafts, draft, err = s.draftViews(ctx, ops, p, env.ID, vc); err != nil {
@@ -631,8 +681,9 @@ func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.En
 			return err
 		}
 		out.Resources, out.Wires = sc.resources(), wireViews(shown, traffic)
-		out.Limits = ViewLimits{ServiceVolumes: s.serviceVolumeLimit(env)}
+		out.Limits = s.viewLimits(env)
 		out.VolumeGroups = volumeGroupViews(shown, time.Now())
+		out.SharedFiles = sharedFileViews(shown, vc.inline)
 		return nil
 	})
 	if err == nil {

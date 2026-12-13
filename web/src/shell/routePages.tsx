@@ -1,5 +1,7 @@
 // Lazy route components that pass URL params to screens taking props.
 // Each is the route's own component, so the router's Suspense handles loading.
+import { useEffect } from "react";
+import { setAppContext } from "@/app/context";
 import { componentRoute, metricsRoute, setupRoute } from "@/app/router";
 import { ComponentPage } from "@/screens/ComponentPage";
 import { MetricsPage } from "@/screens/MetricsPage";
@@ -10,7 +12,10 @@ export function SetupRoute() {
 }
 
 export function MetricsRoute() {
-  return <MetricsPage envId={metricsRoute.useParams().envId} />;
+  const { projectId, envId } = metricsRoute.useParams();
+  // the top switcher reads the view from the app context
+  useEffect(() => setAppContext({ projectId, envId, selection: [], view: "metrics" }), [projectId, envId]);
+  return <MetricsPage projectId={projectId} envId={envId} tab={metricsRoute.useSearch().section} />;
 }
 
 export function ComponentRoute() {

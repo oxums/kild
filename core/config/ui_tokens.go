@@ -1,0 +1,21 @@
+package config
+
+import "time"
+
+// The API tokens screen and federation trust rules (web/src/tokens, OXU-643).
+// The server's own limits (lifetimes, grace, federation TTLs) are tokens.*
+// settings in core/tokens and reach the form through GET /v1/token-options.
+// After changing this file run `bun run gen:settings` in web/.
+
+var (
+	UITokensExpiryWarnDays = NewInt("ui.tokens.expiry_warn_days", 7, ui(Desc("Token expiry warning", "Tokens that expire within this many days show their countdown in the warning colour; under a day it turns red."), Range(1, 90), UnitOf("days"))...)
+	UITokensCopiedMs       = NewDuration("ui.tokens.copied_ms", 1800*time.Millisecond, ui(Desc("“Copied” confirmation", "How long a new token's Copy button shows the check after copying."), Range(500, 10000), StepOf(100), UnitOf("ms"), IsAdvanced())...)
+	UITokensListStagger    = NewDuration("ui.tokens.list_stagger", 24*time.Millisecond, ui(Desc("Token list reveal", "Delay between rows as the token list and trust rules appear. 0 shows them at once."), Range(0, 120), StepOf(2), UnitOf("ms"), IsAdvanced())...)
+	UITokensShowFederated  = NewBool("ui.tokens.show_federated", false, ui(Desc("Show federated tokens", "List the short-lived tokens CI got through trust rules with your other tokens. They always show under the Federated filter."))...)
+	UITokensExpiryPresets  = NewString("ui.tokens.expiry_presets", "7d, 30d, 90d, 1y", ui(Desc("Token expiry presets", "Lifetimes offered when creating a token, separated by commas (m, h, d, w, y). Presets longer than the token type's maximum show disabled."))...)
+	UITokensDefaultExpiry  = NewString("ui.tokens.default_expiry", "30d", ui(Desc("Default token expiry", "The lifetime picked when the create dialog opens; capped at the type's maximum."))...)
+	UITokensGracePresets   = NewString("ui.tokens.grace_presets", "0, 15m, 1h, 24h, 7d", ui(Desc("Rotation grace presets", "How long the old secret may keep working after a rotation, offered as choices (0 revokes it at once). Longer than the server's maximum shows disabled."))...)
+	UITokensTTLPresets     = NewString("ui.tokens.ttl_presets", "5m, 15m, 30m, 1h", ui(Desc("Federated token lifetimes", "Lifetimes offered for tokens a trust rule issues to CI. The server's default is always offered too."))...)
+	UITokensTick           = NewDuration("ui.tokens.tick", 30*time.Second, ui(Desc("Countdown refresh", "How often expiry countdowns and “last used” times refresh."), Range(1000, 300000), StepOf(1000), UnitOf("ms"), IsAdvanced())...)
+	UITokensCIInstall      = NewString("ui.tokens.ci_install", "gh release download --repo lu2000luk/kild --pattern 'kild_*_linux_amd64.tar.gz' -O - | sudo tar -xz -C /usr/local/bin kild", ui(Desc("CLI install step in workflows", "The shell command the generated GitHub Actions workflow uses to install the kild CLI (GH_TOKEN is set for it)."), IsAdvanced())...)
+)

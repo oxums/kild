@@ -1,0 +1,137 @@
+---
+// Starlight's page title plus the page's Markdown actions: copy it, or open the raw .md.
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+import { Icon } from '@astrojs/starlight/components';
+
+const id = Astro.locals.starlightRoute.id;
+const md = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${id || 'index'}.md`;
+// How long the "Copied" state stays before the button settles back (ms).
+const resetMs = 1600;
+---
+
+<div class="k-title">
+	<Default />
+	<div class="k-md not-content" role="group" aria-label="This page as Markdown">
+		<button type="button" class="k-btn k-copy" data-md={md} data-reset-ms={resetMs} title="Copy this page as Markdown, ready to paste into an LLM or an issue">
+			<span class="k-swap" aria-live="polite">
+				<span class="k-state" data-s="idle"><Icon name="document" size="0.95em" />Copy page</span>
+				<span class="k-state" data-s="done"><Icon name="approve-check" size="0.95em" />Copied</span>
+				<span class="k-state" data-s="fail"><Icon name="warning" size="0.95em" />Blocked</span>
+			</span>
+		</button>
+		<a class="k-btn" href={md} title="Open this page as plain Markdown">.md</a>
+	</div>
+</div>
+
+<script>
+	for (const btn of document.querySelectorAll<HTMLButtonElement>('.k-copy')) {
+		let timer = 0;
+		btn.addEventListener('click', async () => {
+			const url = btn.dataset.md!;
+			const set = (s: string) => {
+				btn.dataset.state = s;
+				clearTimeout(timer);
+				if (s !== 'idle') timer = window.setTimeout(() => set('idle'), Number(btn.dataset.resetMs));
+			};
+			try {
+				// A ClipboardItem with a pending blob keeps Safari's user-gesture window open during the fetch.
+				const blob = fetch(url).then((r) => {
+					if (!r.ok) throw new Error(`${url} answered ${r.status}`);
+					return r.blob().then((b) => new Blob([b], { type: 'text/plain' }));
+				});
+				if ('ClipboardItem' in window && navigator.clipboard?.write) {
+					await navigator.clipboard.write([new ClipboardItem({ 'text/plain': blob })]);
+				} else {
+					await navigator.clipboard.writeText(await (await blob).text());
+				}
+				set('done');
+			} catch (err) {
+				btn.title = `Could not copy: ${err instanceof Error ? err.message : err}. The browser blocks the clipboard on non-HTTPS pages or without permission; open ".md" and copy from there.`;
+				set('fail');
+			}
+		});
+	}
+</script>
+
+<style>
+	.k-title {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		justify-content: space-between;
+		gap: 0.5rem 1rem;
+	}
+	.k-md {
+		display: inline-flex;
+		gap: 2px;
+		padding: 2px;
+		border-radius: var(--k-radius-sm);
+		background: var(--k-surface);
+		box-shadow: inset 0 0 0 1px var(--k-line);
+		margin-bottom: 0.35rem;
+	}
+	.k-btn {
+		display: inline-flex;
+		align-items: center;
+		height: 1.75rem;
+		padding: 0 0.6rem;
+		border: 0;
+		border-radius: calc(var(--k-radius-sm) - 2px);
+		background: transparent;
+		color: var(--sl-color-gray-2);
+		font: 500 0.78rem/1 var(--sl-font);
+		text-decoration: none;
+		cursor: pointer;
+		transition:
+			background-color 160ms var(--k-ease-out),
+			color 160ms var(--k-ease-out),
+			transform 160ms var(--k-ease-out);
+	}
+	.k-btn:hover {
+		background: var(--k-surface-3);
+		color: var(--sl-color-white);
+	}
+	.k-btn:active {
+		transform: scale(0.96);
+	}
+	a.k-btn {
+		font-family: var(--sl-font-mono);
+	}
+	/* All three labels share one grid cell, so the width never changes: no layout shift. */
+	.k-swap {
+		display: grid;
+	}
+	.k-state {
+		grid-area: 1 / 1;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.35rem;
+		opacity: 0;
+		filter: blur(2px);
+		transform: translateY(0.4rem) scale(0.9);
+		transition:
+			opacity 180ms var(--k-ease-out),
+			filter 180ms var(--k-ease-out),
+			transform 420ms var(--k-spring);
+	}
+	.k-copy:not([data-state]) [data-s='idle'],
+	.k-copy[data-state='idle'] [data-s='idle'],
+	.k-copy[data-state='done'] [data-s='done'],
+	.k-copy[data-state='fail'] [data-s='fail'] {
+		opacity: 1;
+		filter: none;
+		transform: none;
+	}
+	.k-copy[data-state='done'] {
+		color: var(--k-live);
+	}
+	.k-copy[data-state='fail'] {
+		color: var(--k-crashed);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.k-state {
+			transform: none;
+			transition: opacity 120ms linear;
+		}
+	}
+</style>

@@ -17,9 +17,14 @@ import { Button, IconButton } from "@/ui/button";
 import { Kbd } from "@/ui/kbd";
 import { Tip } from "@/ui/tooltip";
 import "./add/actions";
-import { addTypes, engines, templates, typeOf, versionList, type AddType, type AddTypeId } from "./add/catalog";
+import { addTypes, engines, typeOf, versionList, type AddType, type AddTypeId } from "./add/catalog";
+import { ImportEnvHost } from "@/templates/ImportEnvDialog";
+import { templateIcon } from "@/templates/logic";
+import { useServerPlan } from "@/templates/picker";
+import { useTemplates } from "@/templates/queries";
 import { emptyDraft, fromDetected, plan as planOf, score, strong, type Draft } from "./add/plan";
 import { stagePlan } from "./add/stage";
+import { bucketAddRows } from "@/buckets/add";
 import { deployFolderTo } from "@/panel/upload";
 import { freeMountPath } from "./attach";
 import { StepForm } from "./add/StepForm";
@@ -35,7 +40,10 @@ const focusable = ".k-add [cmdk-input], .k-add [data-back]:not([tabindex='-1'])"
 const defaults = () => ({
   branch: getSetting("ui.add.default_branch"),
   tag: getSetting("ui.add.default_tag"),
-  version: (id: string) => versionList(getSetting(engines.find((e) => e.id === id)!.versions))[0] ?? "latest",
+  version: (id: string) => {
+    const e = engines.find((x) => x.id === id);
+    return (e && versionList(getSetting(e.versions))[0]) || "latest";
+  },
   maxCompose: getSetting("ui.add.compose_max_services"),
   volumeSize: getSetting("ui.add.volume_size") * 2 ** 30,
   service: (id: string) => {
@@ -106,6 +114,9 @@ export function AddServiceDialog({
   const close = () => onOpenChange(false);
 
   return (
+    <>
+    {/* The .env import dialog lives with the canvas (the Variables tab and the pane menu open it). */}
+    <ImportEnvHost />
     <Base.Root
       open={open}
       onOpenChange={(o, details) => {
@@ -132,6 +143,7 @@ export function AddServiceDialog({
         </Base.Popup>
       </Base.Portal>
     </Base.Root>
+    </>
   );
 }
 
@@ -228,14 +240,23 @@ function TypeList({
   };
 
   // Ranked here, not by cmdk: types always; databases and templates as deep links once you type ("redis", "ghost").
+  // They come from the server's gallery; the built-in engine list stands in until it loads.
+  const gallery = useTemplates().data;
+  const deep: Row[] = gallery
+    ? gallery.map((t) => ({
+        value: `template ${t.id}`,
+        label: t.title,
+        hint: t.description,
+        keywords: [t.id, t.category ?? "", ...(t.tags ?? []), t.quickAdd ? "database" : "template", "db"],
+        tag: t.quickAdd ? "Database" : "Template",
+        icon: <NodeIcon icon={templateIcon(t)} name={t.title} size={28} />,
+        pick: () => (t.quickAdd ? onPick("database", { engine: t.id, version: "" }) : onPick("template", { template: t.id, values: {} })),
+      }))
+    : engines.map((e) => ({ value: `engine ${e.id}`, label: e.label, keywords: [e.image, e.id, "database", "db"], tag: "Database", icon: <NodeIcon icon={e.icon} name={e.label} size={28} />, pick: () => onPick("database", { engine: e.id, version: "" }) }));
   const rows: Row[] = [
     ...addTypes.map((t) => ({ value: `type ${t.id}`, label: t.label, hint: t.hint, keywords: t.keywords, icon: <TypeTile t={t} />, disabled: t.disabled, pick: () => onPick(t.id) })),
-    ...(query
-      ? [
-          ...engines.map((e) => ({ value: `engine ${e.id}`, label: e.label, keywords: [e.image, e.id, "database", "db"], tag: "Database", icon: <NodeIcon icon={e.icon} name={e.label} size={28} />, pick: () => onPick("database", { engine: e.id, version: "" }) })),
-          ...templates.map((t) => ({ value: `template ${t.id}`, label: t.label, hint: t.hint, keywords: ["template", t.id], tag: "Template", icon: <NodeIcon icon={t.icon} name={t.label} size={28} />, pick: () => onPick("template", { template: t.id }) })),
-        ]
-      : []),
+    ...bucketAddRows(),
+    ...(query ? deep : []),
   ];
   const ranked = query
     ? rows
@@ -339,7 +360,10 @@ function TypeStep({
   height: number;
 }) {
   const t = typeOf(type);
-  const p = planOf(type, draft, defaults());
+  const local = planOf(type, draft, defaults());
+  // Databases, templates and Compose files are rendered and staged by the server (templates/picker).
+  const server = useServerPlan(envId, type, draft, local);
+  const p = server?.plan ?? local;
   const n = p.items.length;
   const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
 
@@ -347,7 +371,7 @@ function TypeStep({
     if (p.error || !n) return;
     let ids: string[];
     try {
-      ids = await stagePlan(envId, p.items);
+      ids = server ? await server.stage() : await stagePlan(envId, p.items);
     } catch {
       return; // ops showed why; stay open to retry
     }

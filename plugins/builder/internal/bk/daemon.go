@@ -30,10 +30,24 @@ type Tools struct {
 	Buildctl string
 	Helpers  string // the helpers directory, for other pinned tools
 	Log      string // the daemon's log when Kild runs it ("" for buildkitAddress): errors there explain failed builds
+	// AWSCreds is the AWS shared-credentials file the daemon reads for every S3 cache
+	// import and export: how cache keys reach it without a command line. Empty for a
+	// daemon Kild did not start with one (buildkitAddress, or one waiting to restart).
+	AWSCreds   string
+	AWSProfile string
+	Note       string // for the build log: the daemon still runs with older settings
 }
 
-// Ensure returns a reachable daemon, starting one if this host has none.
-func (d *Daemon) Ensure(ctx context.Context, c *Config, stateDir string) (Tools, error) {
+// Ensure returns a reachable daemon, starting one if this host has none, and
+// marks a build in flight until release is called. A daemon Kild started with
+// other settings (mirrors) is restarted, but only while no build runs on it.
+func (d *Daemon) Ensure(ctx context.Context, c *Config, stateDir string) (t Tools, release func(), err error) {
+	release = func() {}
+	t, err = d.ensure(ctx, c, stateDir, &release)
+	return t, release, err
+}
+
+func (d *Daemon) ensure(ctx context.Context, c *Config, stateDir string, release *func()) (Tools, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	work := c.workDir(stateDir)
@@ -64,23 +78,56 @@ func (d *Daemon) Ensure(ctx context.Context, c *Config, stateDir string) (Tools,
 		return t, err
 	}
 	defer unlock()
-	if probe(ctx, t) == nil {
-		return t, nil
+	toml, spec := c.daemonSpec()
+	pidFile := filepath.Join(work, "buildkitd.pid")
+	pid := 0
+	if b, err := os.ReadFile(pidFile); err == nil {
+		pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
 	}
-	// Our daemon may still run, busy or slow to answer (a restarted component, a cold first build):
-	// wait for it. Treating its socket as stale would unlink it and orphan the daemon for good.
-	if b, err := os.ReadFile(filepath.Join(work, "buildkitd.pid")); err == nil {
-		if pid, _ := strconv.Atoi(strings.TrimSpace(string(b))); daemonAlive(pid) {
-			return t, d.wait(ctx, c, t, pid, filepath.Join(work, "buildkitd.log"))
+	running := probe(ctx, t) == nil
+	if !running && daemonAlive(pid) {
+		// Our daemon may still run, busy or slow to answer (a restarted component, a cold first build):
+		// wait for it. Treating its socket as stale would unlink it and orphan the daemon for good.
+		if err := d.wait(ctx, c, t, pid, filepath.Join(work, "buildkitd.log")); err != nil {
+			return t, err
+		}
+		running = true
+	}
+	if running {
+		old, _ := os.ReadFile(filepath.Join(work, "buildkitd.spec"))
+		switch {
+		case string(old) == spec:
+		case daemonAlive(pid) && idle(work):
+			if d.Log != nil {
+				d.Log.Info("restarting the BuildKit daemon with new settings", "pid", pid)
+			}
+			if err := stopDaemon(pid); err != nil {
+				return t, fmt.Errorf("stop the BuildKit daemon (pid %d) to apply new settings: %w. Stop it by hand (sudo kill %d); the next build starts a new one", pid, err, pid)
+			}
+			running = false
+		default:
+			t.Note = "BuildKit keeps its current settings (pull-through cache, S3 cache credentials file) until no build runs; it restarts with the new ones then"
+			if strings.HasPrefix(string(old), specVersion+":") { // started with the credentials file already
+				t.AWSCreds, t.AWSProfile = filepath.Join(work, "aws", "credentials"), awsProfile()
+			}
+			*release = inflight(work)
+			return t, nil
 		}
 	}
-	if err := d.start(ctx, c, work, bin, t); err != nil {
-		return t, err
+	if !running {
+		if err := d.start(ctx, c, work, bin, t, toml); err != nil {
+			return t, err
+		}
+		if err := os.WriteFile(filepath.Join(work, "buildkitd.spec"), []byte(spec), 0o640); err != nil {
+			return t, fmt.Errorf("write %s: %w", filepath.Join(work, "buildkitd.spec"), diskHint(err))
+		}
 	}
+	t.AWSCreds, t.AWSProfile = filepath.Join(work, "aws", "credentials"), awsProfile()
+	*release = inflight(work)
 	return t, nil
 }
 
-func (d *Daemon) start(ctx context.Context, c *Config, work, bin string, t Tools) error {
+func (d *Daemon) start(ctx context.Context, c *Config, work, bin string, t Tools, toml string) error {
 	_ = os.Remove(strings.TrimPrefix(t.Addr, "unix://")) // a stale socket from a dead daemon
 	args := []string{filepath.Join(bin, "buildkitd"), "--addr", t.Addr, "--root", filepath.Join(work, "root"),
 		"--containerd-worker=false", "--oci-worker=true", "--oci-worker-gc=true",
@@ -99,7 +146,19 @@ func (d *Daemon) start(ctx context.Context, c *Config, work, bin string, t Tools
 	} else if c.Rootless == "never" && !isRoot() {
 		return errors.New("rootless is \"never\" but kild is not running as root, and a rootful BuildKit daemon needs root. Run kild as root, or set rootless to auto")
 	}
+	if toml != "" {
+		cf := filepath.Join(work, "buildkitd.toml")
+		if err := os.WriteFile(cf, []byte(toml), 0o640); err != nil {
+			return fmt.Errorf("write %s: %w", cf, diskHint(err))
+		}
+		args = append(args, "--config", cf)
+	}
 	args = append(args, c.DaemonExtraArgs...)
+	// S3 cache keys reach the daemon through this file (written per build, 0600), never argv.
+	aws := filepath.Join(work, "aws")
+	if err := os.MkdirAll(aws, 0o700); err != nil {
+		return fmt.Errorf("create %s: %w", aws, diskHint(err))
+	}
 	logPath := filepath.Join(work, "buildkitd.log")
 	logf, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o640)
 	if err != nil {
@@ -107,7 +166,7 @@ func (d *Daemon) start(ctx context.Context, c *Config, work, bin string, t Tools
 	}
 	defer func() { _ = logf.Close() }()       // the child keeps its own descriptor
 	cmd := exec.Command(args[0], args[1:]...) //nolint:gosec // pinned, verified binaries
-	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "AWS_SHARED_CREDENTIALS_FILE="+filepath.Join(aws, "credentials"))
 	cmd.Stdout, cmd.Stderr = logf, logf
 	detach(cmd)
 	if err := cmd.Start(); err != nil {

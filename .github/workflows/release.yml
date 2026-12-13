@@ -71,5 +71,5 @@ jobs:
             dist/*.deb
             dist/*.rpm
             dist/*.sbom.json
-            dist/checksums.txt*
+            dist/SHA256SUMS*
           retention-days: 7

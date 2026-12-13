@@ -32,6 +32,7 @@ func TestFakesAsProcesses(t *testing.T) {
 		{"buildcache", "bc/fake", "plugins/buildcache/fake/cmd/bc-fake", "^component/|restart", nil},
 		{"source", "g/fake", "plugins/source/fake/cmd/g-fake", "^component/|restart", nil},
 		{"volume", "v/fake", "plugins/volume/fake/cmd/v-fake", "", nil},
+		{"storage", "s/fake", "plugins/storage/fake/cmd/s-fake", "", nil},
 	}
 	dir := t.TempDir()
 	for _, f := range fakes {

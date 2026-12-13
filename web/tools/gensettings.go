@@ -15,6 +15,9 @@ import (
 	"strings"
 
 	"github.com/lu2000luk/kild/core/config"
+
+	// ui.* settings registered next to their features (e.g. core/api/ops_sources_ui.go) count too.
+	_ "github.com/lu2000luk/kild/core/api"
 )
 
 func tsType(d *config.Def) string {

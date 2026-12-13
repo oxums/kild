@@ -24,6 +24,7 @@ import (
 	connect "connectrpc.com/connect"
 	context "context"
 	errors "errors"
+	v11 "github.com/lu2000luk/kild/gen/kild/files/v1"
 	v1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
 	http "net/http"
 	strings "strings"
@@ -76,6 +77,12 @@ const (
 	VolumeServiceCloneProcedure = "/kild.volume.v1.VolumeService/Clone"
 	// VolumeServiceRestoreProcedure is the fully-qualified name of the VolumeService's Restore RPC.
 	VolumeServiceRestoreProcedure = "/kild.volume.v1.VolumeService/Restore"
+	// VolumeServiceListSnapshotsProcedure is the fully-qualified name of the VolumeService's
+	// ListSnapshots RPC.
+	VolumeServiceListSnapshotsProcedure = "/kild.volume.v1.VolumeService/ListSnapshots"
+	// VolumeServiceDeleteSnapshotProcedure is the fully-qualified name of the VolumeService's
+	// DeleteSnapshot RPC.
+	VolumeServiceDeleteSnapshotProcedure = "/kild.volume.v1.VolumeService/DeleteSnapshot"
 	// VolumeServicePutGroupProcedure is the fully-qualified name of the VolumeService's PutGroup RPC.
 	VolumeServicePutGroupProcedure = "/kild.volume.v1.VolumeService/PutGroup"
 	// VolumeServiceGetGroupProcedure is the fully-qualified name of the VolumeService's GetGroup RPC.
@@ -86,6 +93,12 @@ const (
 	// VolumeServiceSetVolumeGroupProcedure is the fully-qualified name of the VolumeService's
 	// SetVolumeGroup RPC.
 	VolumeServiceSetVolumeGroupProcedure = "/kild.volume.v1.VolumeService/SetVolumeGroup"
+	// VolumeServiceFilesProcedure is the fully-qualified name of the VolumeService's Files RPC.
+	VolumeServiceFilesProcedure = "/kild.volume.v1.VolumeService/Files"
+	// VolumeServiceReadFileProcedure is the fully-qualified name of the VolumeService's ReadFile RPC.
+	VolumeServiceReadFileProcedure = "/kild.volume.v1.VolumeService/ReadFile"
+	// VolumeServiceWriteFileProcedure is the fully-qualified name of the VolumeService's WriteFile RPC.
+	VolumeServiceWriteFileProcedure = "/kild.volume.v1.VolumeService/WriteFile"
 )
 
 // VolumeServiceClient is a client for the kild.volume.v1.VolumeService service.
@@ -114,6 +127,12 @@ type VolumeServiceClient interface {
 	Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error)
 	Clone(context.Context, *connect.Request[v1.CloneRequest]) (*connect.Response[v1.CloneResponse], error)
 	Restore(context.Context, *connect.Request[v1.RestoreRequest]) (*connect.Response[v1.RestoreResponse], error)
+	// Snapshots, newest first (capabilities.snapshots; Unimplemented otherwise).
+	ListSnapshots(context.Context, *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error)
+	// Idempotent: a missing snapshot succeeds. A snapshot that volumes made
+	// from it still depend on (ZFS clones) is kept alive by the driver: it
+	// stays readable by them and disappears from ListSnapshots.
+	DeleteSnapshot(context.Context, *connect.Request[v1.DeleteSnapshotRequest]) (*connect.Response[v1.DeleteSnapshotResponse], error)
 	// Size groups; Unimplemented without capabilities.shared_quota.
 	// PutGroup creates a group or changes its max (never below what its
 	// volumes use: InvalidArgument). Idempotent.
@@ -124,6 +143,13 @@ type VolumeServiceClient interface {
 	// Moves a volume into a group, or out of one (group_id ""; it then gets
 	// size_bytes, or the driver default, as its own size).
 	SetVolumeGroup(context.Context, *connect.Request[v1.SetVolumeGroupRequest]) (*connect.Response[v1.SetVolumeGroupResponse], error)
+	// A volume's contents, attached or not (capabilities.files): the file
+	// browser and SFTP. FilesRequest.target is the volume id; "/" is the
+	// volume's root (what a workload sees at its mount path). Added in Phase 2;
+	// older drivers answer Unimplemented.
+	Files(context.Context, *connect.Request[v11.FilesRequest]) (*connect.Response[v11.FilesResponse], error)
+	ReadFile(context.Context, *connect.Request[v11.ReadFileRequest]) (*connect.ServerStreamForClient[v11.ReadFileResponse], error)
+	WriteFile(context.Context) *connect.ClientStreamForClient[v11.WriteFileRequest, v11.WriteFileResponse]
 }
 
 // NewVolumeServiceClient constructs a client for the kild.volume.v1.VolumeService service. By
@@ -215,6 +241,18 @@ func NewVolumeServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(volumeServiceMethods.ByName("Restore")),
 			connect.WithClientOptions(opts...),
 		),
+		listSnapshots: connect.NewClient[v1.ListSnapshotsRequest, v1.ListSnapshotsResponse](
+			httpClient,
+			baseURL+VolumeServiceListSnapshotsProcedure,
+			connect.WithSchema(volumeServiceMethods.ByName("ListSnapshots")),
+			connect.WithClientOptions(opts...),
+		),
+		deleteSnapshot: connect.NewClient[v1.DeleteSnapshotRequest, v1.DeleteSnapshotResponse](
+			httpClient,
+			baseURL+VolumeServiceDeleteSnapshotProcedure,
+			connect.WithSchema(volumeServiceMethods.ByName("DeleteSnapshot")),
+			connect.WithClientOptions(opts...),
+		),
 		putGroup: connect.NewClient[v1.PutGroupRequest, v1.PutGroupResponse](
 			httpClient,
 			baseURL+VolumeServicePutGroupProcedure,
@@ -239,6 +277,24 @@ func NewVolumeServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(volumeServiceMethods.ByName("SetVolumeGroup")),
 			connect.WithClientOptions(opts...),
 		),
+		files: connect.NewClient[v11.FilesRequest, v11.FilesResponse](
+			httpClient,
+			baseURL+VolumeServiceFilesProcedure,
+			connect.WithSchema(volumeServiceMethods.ByName("Files")),
+			connect.WithClientOptions(opts...),
+		),
+		readFile: connect.NewClient[v11.ReadFileRequest, v11.ReadFileResponse](
+			httpClient,
+			baseURL+VolumeServiceReadFileProcedure,
+			connect.WithSchema(volumeServiceMethods.ByName("ReadFile")),
+			connect.WithClientOptions(opts...),
+		),
+		writeFile: connect.NewClient[v11.WriteFileRequest, v11.WriteFileResponse](
+			httpClient,
+			baseURL+VolumeServiceWriteFileProcedure,
+			connect.WithSchema(volumeServiceMethods.ByName("WriteFile")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -257,10 +313,15 @@ type volumeServiceClient struct {
 	snapshot        *connect.Client[v1.SnapshotRequest, v1.SnapshotResponse]
 	clone           *connect.Client[v1.CloneRequest, v1.CloneResponse]
 	restore         *connect.Client[v1.RestoreRequest, v1.RestoreResponse]
+	listSnapshots   *connect.Client[v1.ListSnapshotsRequest, v1.ListSnapshotsResponse]
+	deleteSnapshot  *connect.Client[v1.DeleteSnapshotRequest, v1.DeleteSnapshotResponse]
 	putGroup        *connect.Client[v1.PutGroupRequest, v1.PutGroupResponse]
 	getGroup        *connect.Client[v1.GetGroupRequest, v1.GetGroupResponse]
 	deleteGroup     *connect.Client[v1.DeleteGroupRequest, v1.DeleteGroupResponse]
 	setVolumeGroup  *connect.Client[v1.SetVolumeGroupRequest, v1.SetVolumeGroupResponse]
+	files           *connect.Client[v11.FilesRequest, v11.FilesResponse]
+	readFile        *connect.Client[v11.ReadFileRequest, v11.ReadFileResponse]
+	writeFile       *connect.Client[v11.WriteFileRequest, v11.WriteFileResponse]
 }
 
 // GetCapabilities calls kild.volume.v1.VolumeService.GetCapabilities.
@@ -328,6 +389,16 @@ func (c *volumeServiceClient) Restore(ctx context.Context, req *connect.Request[
 	return c.restore.CallUnary(ctx, req)
 }
 
+// ListSnapshots calls kild.volume.v1.VolumeService.ListSnapshots.
+func (c *volumeServiceClient) ListSnapshots(ctx context.Context, req *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error) {
+	return c.listSnapshots.CallUnary(ctx, req)
+}
+
+// DeleteSnapshot calls kild.volume.v1.VolumeService.DeleteSnapshot.
+func (c *volumeServiceClient) DeleteSnapshot(ctx context.Context, req *connect.Request[v1.DeleteSnapshotRequest]) (*connect.Response[v1.DeleteSnapshotResponse], error) {
+	return c.deleteSnapshot.CallUnary(ctx, req)
+}
+
 // PutGroup calls kild.volume.v1.VolumeService.PutGroup.
 func (c *volumeServiceClient) PutGroup(ctx context.Context, req *connect.Request[v1.PutGroupRequest]) (*connect.Response[v1.PutGroupResponse], error) {
 	return c.putGroup.CallUnary(ctx, req)
@@ -346,6 +417,21 @@ func (c *volumeServiceClient) DeleteGroup(ctx context.Context, req *connect.Requ
 // SetVolumeGroup calls kild.volume.v1.VolumeService.SetVolumeGroup.
 func (c *volumeServiceClient) SetVolumeGroup(ctx context.Context, req *connect.Request[v1.SetVolumeGroupRequest]) (*connect.Response[v1.SetVolumeGroupResponse], error) {
 	return c.setVolumeGroup.CallUnary(ctx, req)
+}
+
+// Files calls kild.volume.v1.VolumeService.Files.
+func (c *volumeServiceClient) Files(ctx context.Context, req *connect.Request[v11.FilesRequest]) (*connect.Response[v11.FilesResponse], error) {
+	return c.files.CallUnary(ctx, req)
+}
+
+// ReadFile calls kild.volume.v1.VolumeService.ReadFile.
+func (c *volumeServiceClient) ReadFile(ctx context.Context, req *connect.Request[v11.ReadFileRequest]) (*connect.ServerStreamForClient[v11.ReadFileResponse], error) {
+	return c.readFile.CallServerStream(ctx, req)
+}
+
+// WriteFile calls kild.volume.v1.VolumeService.WriteFile.
+func (c *volumeServiceClient) WriteFile(ctx context.Context) *connect.ClientStreamForClient[v11.WriteFileRequest, v11.WriteFileResponse] {
+	return c.writeFile.CallClientStream(ctx)
 }
 
 // VolumeServiceHandler is an implementation of the kild.volume.v1.VolumeService service.
@@ -374,6 +460,12 @@ type VolumeServiceHandler interface {
 	Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error)
 	Clone(context.Context, *connect.Request[v1.CloneRequest]) (*connect.Response[v1.CloneResponse], error)
 	Restore(context.Context, *connect.Request[v1.RestoreRequest]) (*connect.Response[v1.RestoreResponse], error)
+	// Snapshots, newest first (capabilities.snapshots; Unimplemented otherwise).
+	ListSnapshots(context.Context, *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error)
+	// Idempotent: a missing snapshot succeeds. A snapshot that volumes made
+	// from it still depend on (ZFS clones) is kept alive by the driver: it
+	// stays readable by them and disappears from ListSnapshots.
+	DeleteSnapshot(context.Context, *connect.Request[v1.DeleteSnapshotRequest]) (*connect.Response[v1.DeleteSnapshotResponse], error)
 	// Size groups; Unimplemented without capabilities.shared_quota.
 	// PutGroup creates a group or changes its max (never below what its
 	// volumes use: InvalidArgument). Idempotent.
@@ -384,6 +476,13 @@ type VolumeServiceHandler interface {
 	// Moves a volume into a group, or out of one (group_id ""; it then gets
 	// size_bytes, or the driver default, as its own size).
 	SetVolumeGroup(context.Context, *connect.Request[v1.SetVolumeGroupRequest]) (*connect.Response[v1.SetVolumeGroupResponse], error)
+	// A volume's contents, attached or not (capabilities.files): the file
+	// browser and SFTP. FilesRequest.target is the volume id; "/" is the
+	// volume's root (what a workload sees at its mount path). Added in Phase 2;
+	// older drivers answer Unimplemented.
+	Files(context.Context, *connect.Request[v11.FilesRequest]) (*connect.Response[v11.FilesResponse], error)
+	ReadFile(context.Context, *connect.Request[v11.ReadFileRequest], *connect.ServerStream[v11.ReadFileResponse]) error
+	WriteFile(context.Context, *connect.ClientStream[v11.WriteFileRequest]) (*connect.Response[v11.WriteFileResponse], error)
 }
 
 // NewVolumeServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -471,6 +570,18 @@ func NewVolumeServiceHandler(svc VolumeServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(volumeServiceMethods.ByName("Restore")),
 		connect.WithHandlerOptions(opts...),
 	)
+	volumeServiceListSnapshotsHandler := connect.NewUnaryHandler(
+		VolumeServiceListSnapshotsProcedure,
+		svc.ListSnapshots,
+		connect.WithSchema(volumeServiceMethods.ByName("ListSnapshots")),
+		connect.WithHandlerOptions(opts...),
+	)
+	volumeServiceDeleteSnapshotHandler := connect.NewUnaryHandler(
+		VolumeServiceDeleteSnapshotProcedure,
+		svc.DeleteSnapshot,
+		connect.WithSchema(volumeServiceMethods.ByName("DeleteSnapshot")),
+		connect.WithHandlerOptions(opts...),
+	)
 	volumeServicePutGroupHandler := connect.NewUnaryHandler(
 		VolumeServicePutGroupProcedure,
 		svc.PutGroup,
@@ -493,6 +604,24 @@ func NewVolumeServiceHandler(svc VolumeServiceHandler, opts ...connect.HandlerOp
 		VolumeServiceSetVolumeGroupProcedure,
 		svc.SetVolumeGroup,
 		connect.WithSchema(volumeServiceMethods.ByName("SetVolumeGroup")),
+		connect.WithHandlerOptions(opts...),
+	)
+	volumeServiceFilesHandler := connect.NewUnaryHandler(
+		VolumeServiceFilesProcedure,
+		svc.Files,
+		connect.WithSchema(volumeServiceMethods.ByName("Files")),
+		connect.WithHandlerOptions(opts...),
+	)
+	volumeServiceReadFileHandler := connect.NewServerStreamHandler(
+		VolumeServiceReadFileProcedure,
+		svc.ReadFile,
+		connect.WithSchema(volumeServiceMethods.ByName("ReadFile")),
+		connect.WithHandlerOptions(opts...),
+	)
+	volumeServiceWriteFileHandler := connect.NewClientStreamHandler(
+		VolumeServiceWriteFileProcedure,
+		svc.WriteFile,
+		connect.WithSchema(volumeServiceMethods.ByName("WriteFile")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/kild.volume.v1.VolumeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -523,6 +652,10 @@ func NewVolumeServiceHandler(svc VolumeServiceHandler, opts ...connect.HandlerOp
 			volumeServiceCloneHandler.ServeHTTP(w, r)
 		case VolumeServiceRestoreProcedure:
 			volumeServiceRestoreHandler.ServeHTTP(w, r)
+		case VolumeServiceListSnapshotsProcedure:
+			volumeServiceListSnapshotsHandler.ServeHTTP(w, r)
+		case VolumeServiceDeleteSnapshotProcedure:
+			volumeServiceDeleteSnapshotHandler.ServeHTTP(w, r)
 		case VolumeServicePutGroupProcedure:
 			volumeServicePutGroupHandler.ServeHTTP(w, r)
 		case VolumeServiceGetGroupProcedure:
@@ -531,6 +664,12 @@ func NewVolumeServiceHandler(svc VolumeServiceHandler, opts ...connect.HandlerOp
 			volumeServiceDeleteGroupHandler.ServeHTTP(w, r)
 		case VolumeServiceSetVolumeGroupProcedure:
 			volumeServiceSetVolumeGroupHandler.ServeHTTP(w, r)
+		case VolumeServiceFilesProcedure:
+			volumeServiceFilesHandler.ServeHTTP(w, r)
+		case VolumeServiceReadFileProcedure:
+			volumeServiceReadFileHandler.ServeHTTP(w, r)
+		case VolumeServiceWriteFileProcedure:
+			volumeServiceWriteFileHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -592,6 +731,14 @@ func (UnimplementedVolumeServiceHandler) Restore(context.Context, *connect.Reque
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.Restore is not implemented"))
 }
 
+func (UnimplementedVolumeServiceHandler) ListSnapshots(context.Context, *connect.Request[v1.ListSnapshotsRequest]) (*connect.Response[v1.ListSnapshotsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.ListSnapshots is not implemented"))
+}
+
+func (UnimplementedVolumeServiceHandler) DeleteSnapshot(context.Context, *connect.Request[v1.DeleteSnapshotRequest]) (*connect.Response[v1.DeleteSnapshotResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.DeleteSnapshot is not implemented"))
+}
+
 func (UnimplementedVolumeServiceHandler) PutGroup(context.Context, *connect.Request[v1.PutGroupRequest]) (*connect.Response[v1.PutGroupResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.PutGroup is not implemented"))
 }
@@ -606,4 +753,16 @@ func (UnimplementedVolumeServiceHandler) DeleteGroup(context.Context, *connect.R
 
 func (UnimplementedVolumeServiceHandler) SetVolumeGroup(context.Context, *connect.Request[v1.SetVolumeGroupRequest]) (*connect.Response[v1.SetVolumeGroupResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.SetVolumeGroup is not implemented"))
+}
+
+func (UnimplementedVolumeServiceHandler) Files(context.Context, *connect.Request[v11.FilesRequest]) (*connect.Response[v11.FilesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.Files is not implemented"))
+}
+
+func (UnimplementedVolumeServiceHandler) ReadFile(context.Context, *connect.Request[v11.ReadFileRequest], *connect.ServerStream[v11.ReadFileResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.ReadFile is not implemented"))
+}
+
+func (UnimplementedVolumeServiceHandler) WriteFile(context.Context, *connect.ClientStream[v11.WriteFileRequest]) (*connect.Response[v11.WriteFileResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.WriteFile is not implemented"))
 }

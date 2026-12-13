@@ -1,0 +1,164 @@
+// Handwritten mirror of the template API's JSON (core/api/ops_templates.go,
+// core/templates/template.go and render.go). Keep in step with the Go structs.
+import type { Changeset, Icon, ID, Resource } from "@/api/types";
+
+/** A value the person deploying fills in; `${NAME}` in the template uses it. */
+export interface TemplateInput {
+  name: string;
+  title?: string;
+  description?: string;
+  /** Resolved by the server: one of `options` when there are any. */
+  default?: string;
+  /** Allowed values, the first is the default (resolved from `setting` when it names one). */
+  options?: string[];
+  /** A config entry holding the options; options from it are suggestions, fixed options a closed list. */
+  setting?: string;
+  required?: boolean;
+}
+
+/** One service of a template as written, for the gallery. */
+export interface TemplateService {
+  key: string;
+  name: string;
+  kind: Resource["kind"];
+  icon?: Icon;
+  image?: string;
+}
+
+/** GET /v1/templates and /v1/templates/{id} (source only on the latter). */
+export interface TemplateView {
+  id: string;
+  /** x-kild format version; 0 for plain Compose. */
+  version: number;
+  title: string;
+  description?: string;
+  /** database, starter, tool… */
+  category?: string;
+  tags?: string[];
+  icon?: Icon;
+  docs?: string;
+  quickAdd?: boolean;
+  order?: number;
+  inputs: TemplateInput[];
+  services: TemplateService[];
+  source?: string;
+}
+
+export interface PlanMount {
+  /** Key of the volume resource in the plan. */
+  volume: string;
+  path: string;
+  readOnly?: boolean;
+}
+
+/** spec.template of a resource made from a template. */
+export interface TemplateMeta {
+  id: string;
+  version?: number;
+  service?: string;
+  engine?: string;
+  port?: number;
+  pooler?: string;
+  poolerOf?: string;
+  connect?: string[];
+}
+
+export interface PlanResource {
+  /** The template's service key, or volume:<name>. */
+  key: string;
+  name: string;
+  kind: Resource["kind"];
+  icon?: Icon;
+  image?: string;
+  config?: Record<string, unknown>;
+  /** `${{ secret(n) }}` stays as written in a preview; deploy generates it. */
+  variables?: Record<string, string>;
+  mounts?: PlanMount[];
+  /** Keys of resources it depends on. */
+  dependsOn?: string[];
+  meta?: TemplateMeta;
+}
+
+/** What deploying would stage (POST …/templates/render). */
+export interface TemplatePlan {
+  templateId: string;
+  version: number;
+  resources: PlanResource[];
+  /** What Kild inferred, and what was not carried over. */
+  notes: string[];
+}
+
+export interface Position {
+  x: number;
+  y: number;
+}
+
+/** Body of render and deploy. Give templateId or source. */
+export interface DeployTemplateInput {
+  templateId?: string;
+  /** A template or plain Compose file (YAML). */
+  source?: string;
+  values?: Record<string, string>;
+  /** ".env" feeds ${VAR}; each env_file a service names is read from here by name. */
+  envFiles?: Record<string, string>;
+  /** Name of the first service. */
+  name?: string;
+  /** Service keys to leave out. */
+  skip?: string[];
+  position?: Position;
+  positions?: Record<string, Position>;
+  /** A resource id that gets the first service's connection variables. */
+  connectTo?: ID;
+  /** How to read source; auto spots Coolify templates, and Dokploy when dokployConfig is set. */
+  format?: "auto" | "compose" | "coolify" | "dokploy";
+  /** A Dokploy blueprint's template.toml, read with source as its docker-compose.yml. */
+  dokployConfig?: string;
+}
+
+export interface ConnectedVar {
+  name: string;
+  value: string;
+}
+
+export interface StagedTemplate {
+  plan: TemplatePlan;
+  /** Resource id by plan key. */
+  ids: Record<string, ID>;
+  connected?: ConnectedVar[];
+  changeset: Changeset | null;
+}
+
+export interface ImportEnvInput {
+  content: string;
+  /** Empty: the environment's shared variables. */
+  resourceId?: ID;
+  sealed?: string[];
+  overwrite?: boolean;
+}
+
+export interface ImportEnvResult {
+  added: string[];
+  updated: string[];
+  skipped: string[];
+  changeset?: Changeset | null;
+}
+
+export interface ConnectInput {
+  /** The database (may be staged). */
+  from: ID;
+  /** The service that gets the variables. */
+  to: ID;
+  /** Variable name on `to` → exported key; default: the template's connect list. */
+  variables?: Record<string, string>;
+}
+
+export interface ConnectResult {
+  variables: ConnectedVar[];
+  changeset: Changeset | null;
+}
+
+export interface TemplateQuery {
+  category?: string;
+  q?: string;
+  quickAdd?: boolean;
+}

@@ -10,6 +10,7 @@ import { getSetting, settingDef } from "@/settings/store";
 import type { ResolvedSetting } from "@/settings/types";
 import { componentUsageOf, handOverDefault, mockRecoveryKey, newRecoveryCode } from "./security";
 import { buildCatalog } from "./catalog";
+import { applyShared, checkFiles, contentOf, mountsOf, setMounts, sharedOf, type MockMount } from "./files";
 import { platformVars, VOLUME_LIMIT, volumeSize, type MockServer } from "./server";
 
 const gibs = (n: number) => `${+(n / 2 ** 30).toFixed(2)} GiB`;
@@ -125,6 +126,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
     }
 
     const volumes = patch.volumes && checkVolumes(envId, resource, patch.volumes);
+    const files = patch.files && checkFiles(s(), envId, resource, patch.files, (volumes ?? resource.volumes).map((v) => v.mountPath), () => server.newId("file"));
     if (patch.config?.sizeBytes !== undefined && resource.kind === "volume" && Number(patch.config.sizeBytes) < volumeSize(resource))
       throw new ApiError(422, "Volumes only grow", "Shrinking a volume could lose data. Pick a size at least as big as it is now.", "volume_shrink");
     if (resource.kind === "volume" && patch.config && "sizeGroup" in patch.config) checkGroupMove(envId, rid, patch.config);
@@ -136,6 +138,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       if (patch.name !== undefined) after.name = patch.name;
       if (patch.icon !== undefined) after.icon = patch.icon;
       if (volumes) after.volumes = volumes;
+      if (files) setMounts(after, files);
       if (patch.config) after.config = { ...after.config, ...patch.config };
       created.resourceName = after.name;
       created.summary = `Add ${after.kind} “${after.name}”`;
@@ -158,6 +161,15 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
               ? `Detach ${names(removed)} from ${name}`
               : `Change attached volumes of ${name}`;
         up("volumes", head.volumes, volumes, summary);
+      }
+      if (files) {
+        const before = mountsOf(head);
+        const base = (m: MockMount) => m.path.split("/").pop();
+        const added = files.filter((f) => !before.some((b) => b.id === f.id)).map(base);
+        const removed = before.filter((b) => !files.some((f) => f.id === b.id)).map(base);
+        const summary =
+          added.length && !removed.length ? `Mount ${added.join(", ")} on ${name}` : removed.length && !added.length ? `Unmount ${removed.join(", ")} from ${name}` : `Change mounted files of ${name}`;
+        up("files", before, files, summary);
       }
       for (const [k, v] of Object.entries(patch.config ?? {})) {
         if (k === "sizeGroup") {
@@ -437,6 +449,20 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
           return server.finish(envId)!;
         }),
       ),
+    // shortcut: shared files apply at once in the mock (like size groups); removing one unmounts it everywhere in the draft, staged.
+    stageSharedFiles: (envId, files) =>
+      call(() =>
+        server.mutateEnv(envId, () => {
+          const removed = applyShared(s(), envId, files);
+          for (const r of server.draftResources(envId)) {
+            const mounts = mountsOf(r);
+            if (!mounts.some((m) => m.shared && removed.includes(m.shared))) continue;
+            const keep = mounts.filter((m) => !(m.shared && removed.includes(m.shared)));
+            updateChanges(envId, r.id, { files: keep.map((m) => ({ id: m.id, path: m.path, mode: m.mode, template: m.template, sealed: m.sealed, variable: m.variable, shared: m.shared })) });
+          }
+          return server.finish(envId) ?? emptyChangeset(envId, server);
+        }),
+      ),
     discardChange: (envId, changeId) => call(() => server.mutateEnv(envId, () => server.discard(envId, changeId))),
     discardAll: (envId) => call(() => server.mutateEnv(envId, () => server.discardAll(envId))),
     applyChangeset: (envId, input) =>
@@ -542,6 +568,19 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         );
         return q.limit ? out.slice(-q.limit) : out;
       }),
+    fileContent: (rid, fid, o) =>
+      call(() => {
+        const { envId } = server.findResource(rid);
+        const r = o?.head ? server.headResource(rid) : server.draftResources(envId).find((x) => x.id === rid);
+        const m = r && mountsOf(r).find((x) => x.id === fid);
+        if (!m) throw new ApiError(404, "File not found", `file ${fid}: not found in this service${o?.head ? " (deployed revision)" : ""}.`, "not_found");
+        const draft = server.draftResources(envId);
+        const vars = (ns?: string) => {
+          const target = ns ? draft.find((x) => x.name === ns || x.hostname === ns) : r;
+          return target && server.draftVariables(target.id);
+        };
+        return contentOf(m, sharedOf(s(), envId), { rendered: !!o?.rendered, vars });
+      }).then((c) => new Blob([c.base64 ? Uint8Array.from(atob(c.data), (ch) => ch.charCodeAt(0)) : c.data], { type: c.base64 ? "application/octet-stream" : "text/plain; charset=utf-8" })),
     shareProviders: () =>
       call(() => [
         { id: "paste.rs", name: "paste.rs", enabled: true, expiry: "Kept until deleted (paste.rs has no expiry)", maxBytes: 1_000_000 },

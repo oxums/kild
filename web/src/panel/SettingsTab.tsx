@@ -16,7 +16,7 @@
 // badge; typing overrides it, clearing it returns to auto (stages "").
 import { Check } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useChangeset, useEnvironmentView } from "@/api/queries";
 import type { Resource, SchemaGroupMeta } from "@/api/types";
 import { SchemaForm } from "@/forms/SchemaForm";
@@ -39,8 +39,12 @@ const settling = (s: string) => !s || s.endsWith("-");
 /** The stored hostname: "" while it is automatic. */
 const storedHost = (r: Resource) => (r.hostnameAuto ? "" : r.hostname);
 
+// The Source fields live on resource.source (what deploys read), not in config; the form edits them side by side.
+const SOURCE_KEYS = ["repo", "branch", "image"];
+
 export function SettingsTab({ envId, resource }: { envId: string; resource: Resource }) {
-  const saved = resource.config ?? {};
+  const src = resource.source;
+  const saved: Record<string, unknown> = useMemo(() => ({ ...resource.config, repo: src?.repo, branch: src?.branch, image: src?.image }), [resource.config, src]);
   const savedHost = storedHost(resource);
   const [draft, setDraft] = useState(saved);
   const [base, setBase] = useState(saved);
@@ -50,7 +54,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const [tried, setTried] = useState(false);
   const spring = useSpring("bouncy");
   const reduce = useReduce();
-  const staged = (useChangeset(envId)?.changes ?? []).filter((c) => c.resourceId === resource.id && (c.path.startsWith("config") || c.path === "hostname")).length;
+  const staged = (useChangeset(envId)?.changes ?? []).filter((c) => c.resourceId === resource.id && (c.path.startsWith("config") || c.path.startsWith("source") || c.path === "hostname")).length;
   const others = useEnvironmentView(envId).data?.resources;
   const clash = host ? others?.find((r) => r.id !== resource.id && r.hostname === host) : undefined;
 
@@ -84,7 +88,14 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const save = async () => {
     setTried(true);
     if (Object.keys(errors).length || (hostDirty && hostError) || !count) return;
-    await stage(envId, resource.id, { ...(dirty.length ? { config: draft } : {}), ...(hostDirty ? { hostname: host } : {}) }, hostDirty && !dirty.length ? "hostname" : "settings");
+    const { repo, branch, image, ...config } = draft as { repo?: string; branch?: string; image?: string };
+    const source = repo ? { repo, ...(branch ? { branch } : {}) } : image ? { image } : {};
+    const patch = {
+      ...(dirty.some((k) => !SOURCE_KEYS.includes(k)) ? { config } : {}),
+      ...(dirty.some((k) => SOURCE_KEYS.includes(k)) ? { source } : {}),
+      ...(hostDirty ? { hostname: host } : {}),
+    };
+    await stage(envId, resource.id, patch, hostDirty && !dirty.length ? "hostname" : "settings");
     setTried(false);
   };
   const revert = () => {

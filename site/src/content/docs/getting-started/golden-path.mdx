@@ -1,0 +1,139 @@
+---
+title: Golden path
+description: From a fresh install to a GitHub repository served over HTTPS — the setup wizard, a first project, paste a URL, build, deploy, and a domain with a certificate.
+sidebar:
+  order: 3
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+This is the path Kild is built and tested around: a fresh host, the setup wizard, a new project, a pasted GitHub URL, a build, a deploy, and the service answering over HTTPS. On a prepared host it takes a few minutes; Kild's end-to-end test holds it to five.
+
+You need Kild [installed](/getting-started/install/) and the setup link it printed.
+
+## 1. Run the setup wizard
+
+<Steps>
+
+1. **Setup token.** Open the setup link. The token is filled in from the link and checked as you type. Only the newest link works: each server start replaces the token, so if the link says it is not valid, read the current one with `sudo cat /var/lib/kild/setup-link`.
+
+2. **Owner account.** Enter your name, email and a password. The first person to finish this step becomes the instance owner, and registration closes.
+
+3. **Recovery key.** Download or copy the recovery key and confirm you saved it. With a copy of the database, it can decrypt every stored secret, so keep it somewhere safe and offline. You can print it again later on the server with `kild secrets recovery-key`.
+
+4. **Your host.** The wizard runs the same checks as `kild doctor`: OS, architecture, memory, disk, cgroup v2, KVM, systemd, firewall, network tools, subordinate IDs. Any check that is not ok says why, with a fix and a copyable command. Fix what matters and press **Check again**.
+
+5. **Reachability.** Choose how people reach your apps. **Public address** (ports 80 and 443 on this host) is available now; Cloudflare Tunnel and Tailscale are shown as coming later. Optionally type a domain, such as `apps.example.com`: the wizard checks live that it, and a wildcard under it, resolve to this host, and tells you which DNS record to add if not.
+
+6. **Storage & database.** SQLite and the local disk, the defaults. Nothing to set.
+
+7. **Summary.** Review your choices and the components proposed for this host (container runtime, network, ingress, builders, telemetry and so on). Untick any you do not want, then **Apply**. A component this host cannot run is shown with the reason. **Export** downloads your choices as an `instance.yaml` for another server.
+
+8. **First project.** Choose **Deploy from GitHub**.
+
+</Steps>
+
+You can skip the wizard at any point and come back to the checks on the Doctor page (⌘K › Open doctor).
+
+<Aside type="tip">
+If a component fails to be created, the rest still are. Open **Components** in the dashboard to see why and fix it there.
+</Aside>
+
+## 2. Create a project
+
+Give the project a name (usually the product or repository name) and pick an icon. Kild creates the project with its first environment and opens its canvas.
+
+## 3. Paste a GitHub URL
+
+<Steps>
+
+1. Press `A` on the canvas, or right-click empty space › **Add service…**, or use the **+** in the canvas bar.
+
+2. Paste the repository, for example `github.com/docker/welcome-to-docker`. The dialog recognises a GitHub URL (or `owner/name`) and offers it under **Detected**. Pick it.
+
+3. Check the form. Kild shows the detected build plan before anything is staged: what the first build will do. The default builder is **Auto-detect**: your Dockerfile if the repository has one (`b/dockerfile`), otherwise buildpacks (`b/railpack`). Set a branch or root directory if you need to.
+
+4. Add the service. It appears on the canvas, highlighted as a staged change.
+
+</Steps>
+
+Public repositories need no setup. For private repositories, and to report deploy statuses back to GitHub, configure a GitHub App on the `g/github` component instance (**Components** page).
+
+## 4. Give it a domain
+
+Open the service and go to **Settings › Networking › Public domains**.
+
+<Tabs>
+<TabItem label="Generated domain">
+
+**Generate domain** gives the service a name like `web-x7k2.kild.localhost`. The base comes from the setting `ui.forms.domains.base` (default `kild.localhost`).
+
+- `*.localhost` resolves to your own machine, so it only works in a browser on the server itself. It is ideal for a first try.
+- For real use, point a wildcard DNS record (`*.apps.example.com`) at the server and set `ui.forms.domains.base` to `apps.example.com`, for example in `instance.yaml` or as `KILD_UI_FORMS_DOMAINS_BASE` (see [Configuration](/guides/configuration/)). Every generated domain then works on the internet.
+
+</TabItem>
+<TabItem label="Custom domain">
+
+Choose **Custom domain**, enter your own host name, such as `www.example.com`, and create an A record for it that points at the server's public address. The wizard's Reachability step and `kild doctor --domain example.com` both show that address and check the record.
+
+</TabItem>
+</Tabs>
+
+## 5. Apply and deploy
+
+Staged changes show a count in the canvas bar, next to **Review** and **Deploy**. **Deploy** applies them and deploys what changed in one click. **Review** first shows the diff; add a message if you like, then choose **Apply & deploy** (⌘/Ctrl+Enter), or **Apply without deploying** to save the change without starting a deployment.
+
+The deployment then moves through its states:
+
+| State | What is happening |
+|---|---|
+| `queued` | Waiting for a build or deploy slot |
+| `building` | The builder is producing an image; build logs stream live |
+| `deploying` | The container starts and must pass its health check |
+| `active` | Serving traffic |
+
+If it ends in `failed` or `crashed`, the deployment page shows the message and the logs. The previous deployment, if any, keeps serving until a new one is healthy.
+
+## 6. Open it over HTTPS
+
+The ingress component `n/caddy` serves every domain over HTTPS and redirects plain HTTP:
+
+- **Internal names** (ending in `.localhost`, `.internal`, `.test`, `.local`, `.lan` or `.home.arpa`) get certificates from Kild's local CA. Browsers do not trust that CA until you import its root, which lives under the data directory:
+
+  ```sh
+  sudo find /var/lib/kild -path '*pki/authorities/local/root.crt'
+  ```
+
+  Or turn on **Trust the local CA on this host** in the `n/caddy` component's settings.
+
+- **Public names** get certificates from Let's Encrypt over ACME. Port 80 must be reachable from the internet for the challenge, and the domain's DNS must already point at the server. Set **ACME account email** in the `n/caddy` settings so Let's Encrypt can warn you about expiring certificates. While experimenting, switch **ACME directory** to Let's Encrypt's staging URL to stay clear of its rate limits.
+
+Open the URL. Logs and live metrics (CPU, memory, traffic) appear in the service panel and on the deployment page.
+
+## From the terminal
+
+The same path works from the CLI, with a local folder instead of a GitHub URL:
+
+```sh
+kild login https://kild.example.com   # sign in and save a token
+kild link                             # pick the project, environment and service for this folder
+kild up                               # pack this folder, upload it, build, deploy, follow it
+kild logs -f                          # follow the service's logs
+kild status                           # server, login, linked service, latest deployment
+```
+
+`kild up` leaves out `.git`, `node_modules`, `.kild` and whatever `.gitignore` and `.kildignore` exclude. See the [CLI reference](/reference/cli/).
+
+## When something goes wrong
+
+| Symptom | Likely cause and fix |
+|---|---|
+| The setup link says "Setup link not valid" | The server restarted and made a new token. Use the newest: `sudo cat /var/lib/kild/setup-link` |
+| Every build fails at once | Rootless BuildKit cannot map users. Run `kild doctor` and fix **Subordinate IDs** (and on Ubuntu 23.10+, the AppArmor user-namespace warning from the installer) |
+| The deployment stays in `deploying` and ends `crashed` | The app exits or fails its health check. Read the runtime logs on the deployment page or with `kild logs --runtime` |
+| Deploys fail with "containerd is not running" | Install and start containerd: `sudo apt-get install -y containerd && sudo systemctl enable --now containerd` |
+| The browser warns about the certificate | An internal name with the local CA: import the root certificate shown above |
+| A public domain gets no certificate | Port 80 is blocked or DNS does not point here yet. Check with `kild doctor --domain example.com` |
+| The service has no internet on a Docker host | Docker's `FORWARD DROP` policy. Rerun the installer with `--docker-forward` |
+
+More in [Troubleshooting](/guides/troubleshooting/).

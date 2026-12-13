@@ -7,10 +7,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/tokens"
 )
 
 // ---- shared I/O shapes ----
@@ -21,12 +23,13 @@ type idPath struct {
 	ID string `path:"id" doc:"Object id."`
 }
 
-type pageQuery struct {
+// PageQuery is cursor paging. Exported: Huma ignores parameters in unexported embedded structs.
+type PageQuery struct {
 	After string `query:"after" doc:"Cursor: the next value of the previous page."`
 	Limit int    `query:"limit" minimum:"0" maximum:"100000" doc:"Page size (0 = server default)."`
 }
 
-func (q pageQuery) page() store.Page { return store.Page{After: q.After, Limit: q.Limit} }
+func (q PageQuery) page() store.Page { return store.Page{After: q.After, Limit: q.Limit} }
 
 type sessionOut struct {
 	SetCookie []http.Cookie `header:"Set-Cookie"`
@@ -135,6 +138,7 @@ func (s *Server) registerAuth() {
 		func(ctx context.Context, in *loginIn) (*sessionOut, error) {
 			r := requestFrom(ctx)
 			p, token, err := s.Auth.Login(ctx, in.Body.Email, in.Body.Password, s.Auth.MetaOf(r))
+			s.auditSignIn(ctx, in.Body.Email, p, err) // core/audit (teams)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -150,6 +154,7 @@ func (s *Server) registerAuth() {
 				if err := s.Auth.Logout(ctx, p); err != nil {
 					return nil, s.fail(err)
 				}
+				s.auditQuiet(ctx, audit.Entry{Action: "auth.signed_out", TargetKind: "user", TargetID: p.User.ID, TargetName: p.User.Email}) // core/audit (teams)
 			}
 			return &struct {
 				SetCookie []http.Cookie `header:"Set-Cookie"`
@@ -264,9 +269,10 @@ func (s *Server) registerAuth() {
 
 	type tokenIn struct {
 		Body struct {
-			Type          domain.TokenType `json:"type" enum:"pat,prj" doc:"pat: personal access token. prj: project token bound to one environment (CI)."`
+			Type          domain.TokenType `json:"type" enum:"pat,prj,dep" doc:"pat: personal access token. prj: project token bound to one environment or a whole project (CI). dep: deploy token bound to one environment that may only read and deploy. Federated tokens come from POST /v1/tokens/exchange."`
 			Name          string           `json:"name" minLength:"1" maxLength:"200"`
-			EnvironmentID string           `json:"environmentId,omitempty" doc:"Required for project tokens."`
+			EnvironmentID string           `json:"environmentId,omitempty" doc:"Project tokens: this or projectId. Deploy tokens: required. You need deploy rights there."`
+			ProjectID     string           `json:"projectId,omitempty" doc:"Project tokens without environmentId: the token reaches every environment of the project and may read the project."`
 			Scopes        []string         `json:"scopes,omitempty" doc:"Empty: everything you may do. Otherwise entries like read, deploy, environment:edit."`
 			ExpiresAt     time.Time        `json:"expiresAt" doc:"Required: every token expires (at most auth.token.max_lifetime ahead)."`
 		}
@@ -278,21 +284,14 @@ func (s *Server) registerAuth() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-token", Method: http.MethodPost, Path: "/v1/me/tokens", Tags: []string{"Tokens"},
-		Summary: "Create an API token", DefaultStatus: http.StatusCreated},
+		Summary: "Create an API token", DefaultStatus: http.StatusCreated,
+		Description: "Needs a signed-in session (tokens cannot mint tokens). Lifetimes are capped per type (tokens.project.max_lifetime, tokens.deploy.max_lifetime, auth.token.max_lifetime); limits and the scope catalog: GET /v1/token-options."},
 		func(ctx context.Context, in *tokenIn) (*tokenOut, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			if p.Token != nil {
-				return nil, s.fail(authz.ErrForbidden) // tokens cannot mint tokens
-			}
-			if in.Body.Type == domain.TokenProject {
-				if _, _, err := s.Authz.Env(ctx, p, authz.Deploy, in.Body.EnvironmentID); err != nil {
-					return nil, s.fail(err)
-				}
-			}
-			t, secret, err := s.Auth.CreateToken(ctx, p.User.ID, auth.TokenInput{Type: in.Body.Type, Name: in.Body.Name,
+			t, secret, err := s.p2.tokens.Create(ctx, p, tokens.CreateInput{Type: in.Body.Type, Name: in.Body.Name, ProjectID: in.Body.ProjectID,
 				EnvironmentID: in.Body.EnvironmentID, Scopes: in.Body.Scopes, ExpiresAt: in.Body.ExpiresAt})
 			if err != nil {
 				return nil, s.fail(err)
@@ -325,7 +324,7 @@ func (s *Server) registerAuth() {
 
 	huma.Register(s.api, huma.Operation{OperationID: "list-users", Method: http.MethodGet, Path: "/v1/users", Tags: []string{"Users"},
 		Summary: "Everyone on this instance (admins)"},
-		func(ctx context.Context, in *pageQuery) (*struct {
+		func(ctx context.Context, in *PageQuery) (*struct {
 			Body store.List[UserView]
 		}, error) {
 			p, err := me(ctx)

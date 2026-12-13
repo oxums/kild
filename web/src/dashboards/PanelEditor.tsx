@@ -1,0 +1,145 @@
+// The panel editor: what a panel shows (kind, signal, query, aggregate,
+// group by, unit, colour) with a live preview that updates as you type.
+import { AreaChart, BarChart3, Hash, LineChart, ScrollText, Waypoints } from "lucide-react";
+import { useDeferredValue, useState, type ComponentProps, type ReactNode } from "react";
+import { useOpenKey } from "@/traces/parts";
+import { cn } from "@/lib/cn";
+import { parsePalette, useObsSetting } from "@/traces/settings";
+import { AutocompleteInput } from "@/ui/autocomplete";
+import { Button } from "@/ui/button";
+import { Sheet } from "@/ui/dialog";
+import { Field, Input } from "@/ui/input";
+import { Segmented } from "@/ui/segmented";
+import { Select } from "@/ui/select";
+import { newPanel, signalsFor, UNITS } from "./logic";
+import type { Panel, PanelKind, Signal, Unit } from "./types";
+
+const KINDS: { value: PanelKind; label: string; icon: typeof LineChart }[] = [
+  { value: "line", label: "Line", icon: LineChart },
+  { value: "area", label: "Area", icon: AreaChart },
+  { value: "bar", label: "Bar", icon: BarChart3 },
+  { value: "stat", label: "Stat", icon: Hash },
+  { value: "logs", label: "Logs", icon: ScrollText },
+  { value: "traces", label: "Traces", icon: Waypoints },
+];
+
+const PLACEHOLDER: Record<Signal, string> = { metrics: "cpu service=…", logs: "level>=error \"timed out\"", traces: "name=GET status=error" };
+const HINT: Record<Signal, string> = {
+  metrics: "The metric name first (cpu, memory, net_rx_bps, net_tx_bps, io_write_bps, oom_kills), then label filters.",
+  logs: "A log filter: level>=error, service=…, \"quoted words\". Charts count matching lines.",
+  traces: "A span filter: name=…, @http.route=/orders, status=error, kind=server.",
+};
+const UNIT_LABEL: Record<Unit, string> = { none: "Number", count: "Count", percent: "Percent", bytes: "Bytes", bps: "Bytes per second", ms: "Milliseconds", s: "Seconds", cores: "CPU cores" };
+
+export function PanelEditor(props: ComponentProps<typeof PanelEditorBody>) {
+  return <PanelEditorBody key={useOpenKey(props.open)} {...props} />;
+}
+
+function PanelEditorBody({ panel, open, onClose, onSave, preview }: { panel: Panel | null; open: boolean; onClose: () => void; onSave: (p: Panel) => void; preview: (p: Panel) => ReactNode }) {
+  const [p, setP] = useState<Panel>(() => panel ?? { ...newPanel(), x: 0, y: 0 });
+  const palette = parsePalette(useObsSetting("ui.dashboards.palette"));
+  const set = (patch: Partial<Panel>) => setP((x) => ({ ...x, ...patch }));
+  const setKind = (kind: PanelKind) => {
+    const sigs = signalsFor(kind);
+    set({ kind, signal: sigs.includes(p.signal) ? p.signal : sigs[0]! });
+  };
+  const metricsQueryBad = p.signal === "metrics" && (!p.query.trim() || p.query.trim().split(/\s+/)[0]!.includes("="));
+  const shown = useDeferredValue(p);
+  const chart = p.kind !== "logs" && p.kind !== "traces";
+
+  return (
+    <Sheet
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      title={panel?.title ? `Edit “${panel.title}”` : "Panel"}
+      description="Changes show in the preview right away. Save the dashboard to keep them."
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={metricsQueryBad} onClick={() => onSave({ ...p, title: p.title.trim() })}>
+            Apply
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-1">
+        <div className="mb-3 h-44 rounded-md bg-surface p-3 shadow-[0_0_0_1px_var(--color-line)]">{!metricsQueryBad && open ? preview(shown) : <p className="grid h-full place-items-center text-2xs text-fg-subtle">Start the query with a metric name to see a preview.</p>}</div>
+        <Field label="Title" htmlFor="pnl-title">
+          <Input id="pnl-title" value={p.title} maxLength={120} onChange={(e) => set({ title: e.target.value })} placeholder="CPU by service" />
+        </Field>
+        <Field label="Show as">
+          <Segmented aria-label="Panel kind" value={p.kind} onChange={setKind} items={KINDS} size="sm" showLabel="all" />
+        </Field>
+        <Field label="Data" hint={signalsFor(p.kind).length === 1 ? `A ${p.kind} panel lists ${p.kind}.` : undefined}>
+          <Segmented
+            aria-label="Signal"
+            value={p.signal}
+            onChange={(signal) => set({ signal })}
+            size="sm"
+            items={(["metrics", "logs", "traces"] as Signal[]).map((s) => ({ value: s, label: s[0]!.toUpperCase() + s.slice(1), disabled: signalsFor(p.kind).includes(s) ? undefined : `A ${p.kind} panel needs ${signalsFor(p.kind)[0]}` }))}
+          />
+        </Field>
+        <Field label="Query" htmlFor="pnl-q" hint={HINT[p.signal]} error={metricsQueryBad ? "Start with the metric name, like: cpu service=…" : undefined}>
+          <Input id="pnl-q" mono value={p.query} onChange={(e) => set({ query: e.target.value })} placeholder={PLACEHOLDER[p.signal]} spellCheck={false} />
+        </Field>
+        {p.signal === "metrics" && chart && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Combine series">
+              <Select
+                aria-label="Aggregate"
+                value={p.aggregate ?? "sum"}
+                onChange={(aggregate) => set({ aggregate })}
+                items={[
+                  { value: "sum", label: "Sum" },
+                  { value: "avg", label: "Average" },
+                  { value: "max", label: "Max" },
+                  { value: "min", label: "Min" },
+                  { value: "none", label: "Keep every series" },
+                ]}
+              />
+            </Field>
+            <Field label="One line per" htmlFor="pnl-group" hint="Empty: one line">
+              <AutocompleteInput id="pnl-group" value={p.groupBy ?? ""} onChange={(groupBy) => set({ groupBy })} items={["service", "replica", "environment"]} placeholder="service" />
+            </Field>
+          </div>
+        )}
+        {chart && (
+          <Field label="Unit">
+            <Select aria-label="Unit" value={p.unit ?? "none"} onChange={(unit) => set({ unit })} items={UNITS.map((u) => ({ value: u, label: UNIT_LABEL[u] }))} />
+          </Field>
+        )}
+        {chart && (
+          <Field label="Colour" hint={p.groupBy ? "With several lines, the first takes this colour and the rest follow the palette." : undefined}>
+            <div role="radiogroup" aria-label="Colour" className="flex flex-wrap items-center gap-1.5">
+              <Swatch label="Automatic" bg={`conic-gradient(${palette.map((c) => c.hex).join(",")})`} on={!p.color} onPick={() => set({ color: undefined })} />
+              {palette.map((c) => (
+                <Swatch key={c.name} label={c.name} bg={c.hex} on={p.color === c.name} onPick={() => set({ color: c.name })} />
+              ))}
+            </div>
+          </Field>
+        )}
+      </div>
+    </Sheet>
+  );
+}
+
+function Swatch({ label, bg, on, onPick }: { label: string; bg: string; on: boolean; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a colour radio; the APG radio pattern on buttons
+      role="radio"
+      aria-checked={on}
+      aria-label={label}
+      title={label}
+      onClick={onPick}
+      className={cn(
+        "grid size-6 place-items-center rounded-full outline-none k-ring transition-[scale,box-shadow] duration-[calc(180ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.36,0.64,1)] active:scale-90",
+        on ? "scale-110 shadow-[0_0_0_2px_var(--color-surface-2),0_0_0_3.5px_var(--color-fg)]" : "hover:scale-105",
+      )}
+      style={{ background: bg }}
+    />
+  );
+}

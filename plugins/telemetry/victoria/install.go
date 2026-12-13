@@ -34,6 +34,8 @@ var pinned = map[string]string{
 	"victoria-logs-linux-arm64-v1.56.0.tar.gz":     "1d710c5b883408179bc849cfa9e34438de7655ed5e9760b1171aa050f7c8eb3e",
 	"victoria-metrics-linux-amd64-v1.158.0.tar.gz": "e79ed8a7f4c83d5ec11f14e701120ed79d6724a8d613b82c3bcc1505edb0c311",
 	"victoria-metrics-linux-arm64-v1.158.0.tar.gz": "e3ae7b253a1b949e3e37c8eec70b97e7d767e9a09974a83b28e2ec72381729aa",
+	"victoria-traces-linux-amd64-v0.13.0.tar.gz":   "789e006d076f3c8b99de7bb1d0277024a7db776db0294d1c27fcc5422d98c4bc",
+	"victoria-traces-linux-arm64-v0.13.0.tar.gz":   "210bc863666865ba9a4ff0a19901318042da0c474d248fec69ca71c07b1e5f7a",
 }
 
 func (b binary) asset() string {

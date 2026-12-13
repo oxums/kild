@@ -1,0 +1,137 @@
+---
+title: Concepts
+description: The words Kild uses — projects, environments, services, components and their kind/name ids, bindings, variables and references, staged changes, and deployments with their states.
+sidebar:
+  order: 4
+---
+
+import { Aside, LinkCard } from '@astrojs/starlight/components';
+
+## Workspaces and projects
+
+A **workspace** groups projects and the people who work on them. A **project** is one product: an app with its database, workers and volumes. Each project has one or more environments.
+
+Roles are set per instance (`owner`, `admin`, `user`), per workspace (`admin`, `member`, `deployer`, `viewer`) and per project (`owner`, `editor`, `deployer`, `viewer`). API tokens are either personal (`kild_pat_…`, acting as you) or bound to one environment, for CI.
+
+## Environments
+
+An **environment** is a complete, isolated copy of a project's resources, such as `production` or `staging`, with its own variables and its own network.
+
+Each environment's desired state is a **document**: every resource, its settings, variables and bindings. The document is versioned. Each applied change makes a new **revision**, and the revision chain is append-only, so you can always see what changed, when and by whom.
+
+## Resources and services
+
+A **resource** is something on the canvas. The document model knows services, functions, databases, buckets, volumes, sandboxes and cron jobs. Today you deploy services, with volumes attached to them; the other kinds arrive in later releases.
+
+A **service** runs your code: built from a GitHub repository or an uploaded folder, or pulled as an image. It has a source, a build, a deploy configuration, resources, networking (a private host name `<service>.internal`, public domains, TCP proxies) and variables. A **volume** is persistent storage attached to a service at a mount path.
+
+## Components
+
+Everything that does real work is a **component**: a plugin implementing one kind's contract. Its id is the kind's prefix and its name:
+
+| Kind | Prefix | What it does | Ships today |
+|---|---|---|---|
+| Container backend | `c` | Runs workloads | `c/container` |
+| Network | `net` | Bridges, isolation, private DNS on a node | `net/bridge` |
+| Ingress | `n` | Routes public traffic, TLS certificates | `n/caddy` |
+| Egress | `e` | Outbound traffic | `e/direct` |
+| Builder | `b` | Turns source into an image | `b/dockerfile`, `b/railpack` |
+| Build cache | `bc` | Keeps build layers between builds | `bc/local`, `bc/none` |
+| Source provider | `g` | Where code comes from | `g/github`, `g/upload` |
+| Telemetry store | `o` | Logs and metrics | `o/victoria` |
+| Volume driver | `v` | Persistent volumes | `v/dir` |
+
+Every kind also has a fake (`c/fake`, `n/fake`, …) used by `kild dev` and the tests. `c/docker`, a backend that drives an existing Docker or Podman daemon, is being built.
+
+A **component instance** is one configured copy of a component, for example "the Caddy router on this host". An admin can run several instances of the same kind at once. A **binding** chooses which instance handles one aspect of a resource: its backend, builder, build cache, ingress, egress, volume driver, source and so on. Bindings set on the environment are inherited by its resources; a resource can override them. Unset means the instance default.
+
+Components declare their capabilities. When an instance cannot do something, the dashboard disables that control and says why.
+
+<LinkCard title="Component reference" description="Every component, its settings and capabilities." href="/reference/components/" />
+
+## Variables and references
+
+Each service has its own **service variables**, and each environment has **shared variables** that services reference. A value can contain references, written `${{ … }}`, mixed with plain text:
+
+| Reference | Resolves to |
+|---|---|
+| `${{ PORT }}` | A variable of the same service |
+| `${{ api.DATABASE_URL }}` | The variable `DATABASE_URL` of the service named `api` (a name or host name works) |
+| `${{ shared.SENTRY_DSN }}` | The shared variable `SENTRY_DSN` of the environment |
+| `${{ api.KILD_PRIVATE_DOMAIN }}` | A platform-provided variable of another service |
+
+The syntax follows Railway's, so templates port over, and every `KILD_` platform variable also answers to its `RAILWAY_` alias. A reference to another service draws a wire between the two on the canvas. Reference cycles are refused.
+
+Two template functions generate values once, when the change is staged, and store the result so every deployment sees the same value:
+
+| Function | Value |
+|---|---|
+| `${{ secret(length, alphabet) }}` | A random string; length defaults to 32, the alphabet to letters and digits |
+| `${{ randomInt(min, max) }}` | A random integer between min and max, inclusive |
+
+### Platform-provided variables
+
+Kild sets these on every service with no setup, among others:
+
+| Variable | Value |
+|---|---|
+| `KILD` | Always `1` |
+| `KILD_PROJECT_NAME`, `KILD_ENVIRONMENT_NAME`, `KILD_SERVICE_NAME` (and `_ID`) | Where the service lives |
+| `KILD_PUBLIC_DOMAIN` | The service's primary public domain, when it has one |
+| `KILD_PRIVATE_DOMAIN` | `<service>.internal` |
+| `KILD_GIT_COMMIT_SHA`, `KILD_GIT_BRANCH`, `KILD_GIT_REPO_NAME`, … | The deployed commit |
+| `KILD_DEPLOYMENT_ID`, `KILD_REPLICA_INDEX` | Run time only |
+| `KILD_VOLUME_MOUNT_PATH` | Where the first attached volume is mounted |
+
+Names starting with `KILD_` are reserved: you cannot create your own.
+
+### Sealed variables and scope
+
+A **sealed** variable is write-only: no API, UI or CLI call returns its value. Each variable is available at build time, run time, or both (the default).
+
+From the CLI, `kild variables` lists a service's variables and `kild run -- <command>` runs a local command with them.
+
+## Staged changes
+
+Nothing changes without a preview. Every edit, from the dashboard, the CLI or the API, lands in a **changeset**: a draft of the environment's document. Staged resources are highlighted on the canvas and the canvas bar counts them.
+
+**Review** shows old and new values per change and lets you discard individual ones. **Apply** turns the changeset into a new revision, with an optional message for the activity feed, and either deploys what changed or not. If someone else applied a change in the meantime, yours is replayed onto the newer revision.
+
+## Deployments
+
+A **deployment** is an immutable snapshot of one resource: its fully resolved spec, its resolved variables (secrets by reference), the image digest, the bindings and the revision it came from. Nothing is mutated afterwards. **Rolling back** creates a new deployment from an older snapshot.
+
+### States
+
+```text
+queued ─► waiting ─► building ─► deploying ─► active ─► draining ─► removed
+   │         │           │           │           │
+   └─────────┴───────────┴───────────┴───────────┴──► failed | crashed | skipped | cancelled
+                                                 active ◄─► sleeping
+```
+
+| State | Meaning |
+|---|---|
+| `queued` | Waiting for a build or deploy slot |
+| `waiting` | Held by a gate, such as waiting for CI checks |
+| `building` | The builder is producing an image |
+| `deploying` | Starting the new version and running its health check |
+| `active` | Serving traffic |
+| `sleeping` | Scaled to zero, wakes on request (serverless mode, being built) |
+| `draining` | Replaced: takes no new requests, finishes in-flight ones |
+| `removed` | Stopped and gone |
+| `failed` | The build or deploy failed |
+| `crashed` | It started, then kept exiting or failing its health check |
+| `skipped` | Superseded by a newer deployment before it ran, or its CI failed |
+| `cancelled` | Someone stopped it, or its resource was deleted |
+
+The rules that keep this safe:
+
+- **One deployment in flight per resource and environment.** A newer one marks older queued ones `skipped`.
+- **Health-gated cutover.** A new deployment receives traffic only after it passes its health check. If it fails, the old one keeps serving.
+- **Restart-safe.** Each step is stored. After a server restart, unfinished deployments continue from the recorded step.
+- **A resource with a volume stops before it starts**, because a volume cannot be mounted twice, so its redeploys have a short gap.
+
+<Aside type="tip">
+Every workload is labelled with its deployment id, and workloads are never children of the server or the agent. Restarting or upgrading Kild leaves them running.
+</Aside>

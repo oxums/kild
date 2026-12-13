@@ -10,6 +10,9 @@ export interface LogEntry {
   stream: "stdout" | "stderr" | "build" | "system" | (string & {});
   text: string;
   deploymentId: string;
+  /** Set when the line belongs to a trace (OTLP logs, or JSON lines with trace_id): links to the trace view. */
+  traceId?: string;
+  spanId?: string;
 }
 
 type Listener = () => void;

@@ -1,0 +1,34 @@
+# PgBouncer connection pooler for a Postgres template (the pooling toggle stages it).
+# edoburu/pgbouncer: MIT, PgBouncer 1.26; AUTH_TYPE scram-sha-256 makes it keep the
+# plaintext password so it can do SCRAM to Postgres 14+ (https://github.com/edoburu/docker-pgbouncer).
+services:
+  pgbouncer:
+    image: edoburu/pgbouncer:${IMAGE_TAG}
+    environment:
+      DATABASE_URL: ${{ ${UPSTREAM}.DATABASE_UNPOOLED_URL }}
+      AUTH_TYPE: scram-sha-256
+      LISTEN_PORT: "6432"
+      POOL_MODE: ${POOL_MODE}
+      MAX_CLIENT_CONN: ${MAX_CLIENT_CONN}
+      DEFAULT_POOL_SIZE: ${DEFAULT_POOL_SIZE}
+      MAX_PREPARED_STATEMENTS: "200"
+    x-kild:
+      name: ${UPSTREAM}-pooler
+      icon: { kind: lucide, value: waves, color: "#336791" }
+      port: 6432
+x-kild:
+  version: 1
+  id: pgbouncer
+  title: PgBouncer
+  description: Connection pooler for Postgres. Turn it on from a Postgres database's Pooling tab.
+  category: tool
+  tags: [postgres, pooler, connections]
+  icon: { kind: lucide, value: waves, color: "#336791" }
+  docs: https://www.pgbouncer.org/config.html
+  order: 50
+  inputs:
+    - { name: UPSTREAM, title: Postgres service, required: true, description: The Postgres resource to pool. }
+    - { name: POOL_MODE, title: Pool mode, options: [transaction, session, statement], default: transaction }
+    - { name: MAX_CLIENT_CONN, title: Max client connections, default: "200" }
+    - { name: DEFAULT_POOL_SIZE, title: Server connections per database, default: "20" }
+    - { name: IMAGE_TAG, title: Image tag, default: "v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624", setting: db.pooler.image_tag }

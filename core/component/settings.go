@@ -73,4 +73,5 @@ var Supported = map[string][]string{
 	"source":     {"1.0"},
 	"telemetry":  {"1.0"},
 	"volume":     {"1.0"},
+	"storage":    {"1.0"},
 }

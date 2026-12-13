@@ -15,9 +15,10 @@ export interface Connection {
   value: string;
 }
 
-/** The URL key to wire: DATABASE_URL first, then any other exported *_URL. */
+/** The URL key to wire: DATABASE_URL first, then any other *_URL. Template databases keep
+ *  their connection URLs as their own variables (kind "user"), image databases as exports. */
 function urlKey(r: CatalogResource): string | undefined {
-  const urls = r.keys.filter((k) => k.kind === "export" && /_URL$/.test(k.name)).map((k) => k.name);
+  const urls = r.keys.filter((k) => (k.kind === "export" || k.kind === "user") && /_URL$/.test(k.name)).map((k) => k.name);
   return urls.find((k) => k === "DATABASE_URL") ?? urls.find((k) => !/PUBLIC|EXTERNAL/.test(k)) ?? urls[0];
 }
 

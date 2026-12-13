@@ -21,6 +21,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/plugins/source/github"
 )
 
 // ---- component.Store over core/store ----
@@ -471,6 +472,9 @@ func (s *Server) registerComponents() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			if snap.Component == github.ID { // an App adopted by hand: account linking works at once (ops_sources.go)
+				s.ensureGitHubLink(ctx, principalFrom(ctx), snap.ID)
+			}
 			if in.Body.IsDefault {
 				kind, _, _ := strings.Cut(snap.Component, "/")
 				if err := s.st.SetDefaultComponentInstance(ctx, kind, snap.ID); err != nil {
@@ -685,6 +689,19 @@ func (s *Server) registerComponents() {
 			if in.Confirm != snap.Name {
 				return nil, confirmRequired(fmt.Sprintf("Deleting component “%s”", snap.Name), fmt.Sprintf("?confirm=%s (the instance name)", snap.Name))
 			}
-			return nil, s.fail(s.host.Delete(ctx, in.ID))
+			if snap.Component == github.ID {
+				if err := s.SSO().GitHubAppRemovable(ctx, in.ID); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			if err := s.host.Delete(ctx, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			if snap.Component == github.ID { // its GitHub provider and linked accounts go with the App
+				if err := s.SSO().RemoveGitHubProviders(ctx, principalFrom(ctx), in.ID); err != nil {
+					s.log.Warn("removing the deleted GitHub App's sign-in provider failed; delete it in Team → Single sign-on", "instance", in.ID, "err", err)
+				}
+			}
+			return nil, nil
 		})
 }

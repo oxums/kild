@@ -54,6 +54,13 @@ doctor:
 dev *args:
     sh scripts/dev.sh "{{ bin_dir }}" {{ args }}
 
+# Kild with its real components (containerd, BuildKit, registry, Caddy) to try the product: builds the
+# dashboard and a Linux kild, installs it into WSL (or this Linux machine) as its own systemd units.
+# Actions: up (default) | status | logs | stop | start | uninstall. Reruns upgrade in place and keep data.
+[group('develop')]
+dev-real action="up":
+    bash scripts/dev-real.sh {{ action }}
+
 # Run only the Vite dev server
 [group('develop')]
 web: _web-deps (_web "run" "dev")
@@ -200,3 +207,46 @@ _web-deps:
 _web +args:
     @if [ -f "{{ web_dir }}/package.json" ]; then cd "{{ web_dir }}" && bun {{ args }}; \
     else echo "· skipped 'bun {{ args }}': {{ web_dir }}/package.json does not exist yet"; fi
+
+# ─── docs site ────────────────────────────────────────────────────────────────
+
+# Regenerate the docs site's reference pages (CLI, settings, API, components) from the code
+[group('docs site')]
+site-gen: _site-deps
+    cd site && bun run gen
+
+# Run the docs site's dev server on :20170
+[group('docs site')]
+site-dev: _site-deps
+    cd site && bun run dev
+
+# Regenerate the reference pages, then build the docs site to site/dist (fails on broken links)
+[group('docs site')]
+site-build: site-gen
+    cd site && bun run build
+
+# Install the docs site's dependencies once, if they are missing
+[private]
+_site-deps:
+    @if [ ! -d site/node_modules ]; then echo "▸ installing docs site dependencies"; cd site && bun install; fi
+
+# ─── parity ───────────────────────────────────────────────────────────────────
+
+# Run the Railway parity checklist (test/parity/checklist.json): Go API half, then the UI half
+[group('parity')]
+parity: parity-go parity-ui
+
+# Parity checklist over the API against a fresh `kild dev --reset` (ports KILD_PARITY_PORTS, default 20100-20149)
+[group('parity')]
+parity-go *args:
+    KILD_PARITY=1 go test -count=1 ./test/parity/... {{ args }}
+
+# Parity checklist in the browser (web/e2e/parity; ports KILD_PARITY_UI_PORT 20150, KILD_PARITY_UI_WEB_PORT 20151)
+[group('parity')]
+parity-ui *args: _web-deps
+    cd web/e2e/parity && bun install && bunx playwright install chromium && bunx playwright test {{ args }}
+
+# Show the parity checklist: counts, and every pending item with the area that owns it
+[group('parity')]
+parity-status:
+    go test -count=1 -run TestChecklistDrift -v ./test/parity/

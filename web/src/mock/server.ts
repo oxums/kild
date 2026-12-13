@@ -25,7 +25,9 @@ import { getSetting } from "@/settings/store";
 import { platformValues, variableRefKeys } from "./catalog";
 import { authorOf, schemaOf, seed, type MockState } from "./data";
 import { newGen, step, type GenState, type Sample } from "./metrics";
+import { bucketSample } from "./bucketMetrics";
 import type { MockHub, MockSocket } from "./socket";
+import { joinFiles, setMounts, sharedOf, sharedViews, type MockMount } from "./files";
 
 export const STORAGE_KEY = "kild.mock.v3";
 type Payload = MessageInitShape<typeof EventSchema>["payload"];
@@ -292,6 +294,7 @@ export class MockServer implements MockHub {
     }
     deriveHostnames(list);
     joinVolumes(list);
+    joinFiles(list, sharedOf(this.state, envId));
     // References are derived only (D42): `${{ Service.VAR }}` in variables, staged edits included.
     const edges = variableRefKeys(list, (rid) => this.draftVariables(rid));
     for (const r of list) r.references = [...new Set(edges.filter((e) => e.from === r.id).map((e) => e.to))].sort();
@@ -325,6 +328,7 @@ export class MockServer implements MockHub {
       seq: this.state.seq,
       limits: { serviceVolumes: VOLUME_LIMIT, sharedQuota: SHARED_QUOTA },
       sizeGroups: this.sizeGroups(envId, all),
+      sharedFiles: sharedViews(all, sharedOf(this.state, envId)),
     };
   }
 
@@ -630,6 +634,7 @@ export class MockServer implements MockHub {
       commitSha: o.commitSha ?? (r.source?.repo ? Math.random().toString(16).slice(2, 9) : undefined),
       repoUrl: r.source?.repo ? `https://${r.source.repo}` : undefined,
       node: "server-1",
+      containerBackend: "agent:container",
     };
     if (o.skipBuild || !r.source?.repo) d.step = "skip-build";
     // A newer deployment supersedes older ones still in flight.
@@ -724,6 +729,7 @@ export class MockServer implements MockHub {
         return;
       }
       case "deploying":
+        if (this.preDeploy(d)) return;
         at("deploying", rand(900, 1500), (x) =>
           this.pushLogs(x.resourceId, [
             { stream: "system", text: `Starting container on ${x.node ?? "server-1"}`, deploymentId: x.id },
@@ -745,6 +751,33 @@ export class MockServer implements MockHub {
         });
         return;
     }
+  }
+
+  /**
+   * Like core/deploy/predeploy.go: with a preDeployCommand, a deploying deployment
+   * first runs it (step "predeploy"); a command containing "fail" fails the
+   * deployment and the old one keeps serving. True while it runs (drive waits).
+   */
+  private preDeploy(d: Deployment): boolean {
+    const cmd = String(this.headResource(d.resourceId)?.config?.preDeployCommand ?? "").trim();
+    if (!cmd || d.step === "predeploy" || d.step === "predeployed") return false;
+    d.step = "predeploy";
+    this.setDeployment(d, "deploying", `Running the pre-deploy command: ${cmd}`);
+    this.pushLogs(d.resourceId, [{ stream: "system", text: `Running the pre-deploy command in the new image: ${cmd}`, deploymentId: d.id }]);
+    this.later(rand(2000, 3500), () => {
+      const x = this.dep(d.id);
+      if (x?.state !== "deploying" || x.step !== "predeploy") return;
+      if (/fail/i.test(cmd)) {
+        this.pushLogs(x.resourceId, [{ stream: "stderr", text: "Error: relation \"users\" already exists", deploymentId: x.id }]);
+        this.setDeployment(x, "failed", `The pre-deploy command \`${cmd}\` exited with code 1, so this deployment stopped and the previous one keeps serving. Its output is in the deploy logs; fix the command (Settings › Deploy › Pre-deploy command) or the migration, then redeploy.`);
+        return;
+      }
+      x.step = "predeployed";
+      this.pushLogs(x.resourceId, [{ stream: "system", text: "Pre-deploy command finished (exit code 0)", deploymentId: x.id }]);
+      this.setDeployment(x, "deploying", "Starting container");
+      this.drive(x.id);
+    });
+    return true;
   }
 
   /** Status shown on the node: an in-flight deployment, else the live one, else the latest. */
@@ -852,6 +885,12 @@ export class MockServer implements MockHub {
     const res = new Map<string, Sample>();
     for (const r of this.state.resources[envId] ?? []) {
       if (r.kind === "volume") continue; // its disk shows on the service it is attached to
+      if (r.kind === "bucket") {
+        // Gateway traffic and bytes stored, from what the mock bucket holds (mock/buckets.ts keeps its objects in state.buckets).
+        const objs = (this.state as { buckets?: { objects?: Record<string, Record<string, { size: number }>> } }).buckets?.objects?.[r.id];
+        res.set(r.id, bucketSample(r, objs ? Object.values(objs).reduce((n, o) => n + o.size, 0) : 0, dt));
+        continue;
+      }
       let g = this.gens.get(r.id);
       if (!g) this.gens.set(r.id, (g = newGen(r)));
       res.set(r.id, step(g, r, t, dt, this.running(r.id), this.building(r.id)));
@@ -1098,6 +1137,8 @@ function isTerminal(s: DeploymentState): boolean {
 }
 
 export function setPath(r: Resource, path: string, value: unknown): void {
+  // A service's file mounts (D24) are stored under fileMounts; the view joins them into `files`.
+  if (path === "files") return setMounts(r, value as MockMount[] | undefined);
   if (path.startsWith("config.")) {
     const k = path.slice(7);
     const cfg = { ...r.config };

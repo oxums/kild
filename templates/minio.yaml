@@ -1,0 +1,27 @@
+services:
+  minio:
+    image: minio/minio:latest
+    command: minio server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: ${{ secret(32) }}
+    ports: ["9000", "9001"]
+    volumes: ["data:/data"]
+    x-kild:
+      name: MinIO
+      icon: { kind: svgl, value: minio }
+      exports:
+        S3_ENDPOINT: http://${{ KILD_PRIVATE_DOMAIN }}:9000
+        S3_ACCESS_KEY_ID: ${{ MINIO_ROOT_USER }}
+        S3_SECRET_ACCESS_KEY: ${{ MINIO_ROOT_PASSWORD }}
+      connect: [S3_ENDPOINT, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY]
+x-kild:
+  version: 1
+  id: minio
+  title: MinIO
+  description: S3-compatible object storage with a web console on port 9001.
+  category: tool
+  tags: [s3, storage, objects]
+  icon: { kind: svgl, value: minio }
+  docs: https://min.io/docs/minio/container/index.html
+  order: 20

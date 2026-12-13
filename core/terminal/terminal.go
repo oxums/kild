@@ -1,0 +1,569 @@
+// Package terminal is the web terminal (docs/06-networking.md "SSH gateway
+// and web terminal", D45): shell sessions in a service's running container,
+// carried over one WebSocket per terminal, that survive a dropped connection.
+//
+// A session owns the backend's Exec stream. Its output goes into a replay
+// buffer (terminal.replay_bytes) with an absolute byte offset; a client
+// attaches from the offset it already has, so a reconnect or a reloaded tab
+// picks up where it was. One client is attached at a time; a newer one takes
+// over. Sessions end when the shell exits, after terminal.idle_timeout
+// without input, terminal.reconnect_grace without a client, or
+// terminal.max_duration.
+//
+// Wire protocol of GET /v1/resources/{id}/shell (documented in the API):
+//   - binary frames are terminal bytes: input from the client, output from the server;
+//   - text frames are JSON control messages: the client sends
+//     {"type":"resize","cols":120,"rows":32}, {"type":"ping"} and
+//     {"type":"close"}; the server sends "session", "exit", "error",
+//     "detached" and "pong" (see ServerMsg).
+package terminal
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/config"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+var (
+	// SetEnabled turns shells off for a scope (e.g. production).
+	SetEnabled = config.NewBool("terminal.enabled", true,
+		config.Desc("Shell access", "Allow the web terminal, `kild shell` and SSH shells and commands in this scope's services. Turn off to keep everyone out of running containers (e.g. production); the file browser has its own switch."),
+		config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment))
+	setShells = config.NewString("terminal.shells", "/bin/bash,/bin/ash,/bin/sh",
+		config.Desc("Shells to try", "Comma-separated programs a new session tries in order; the first one the image has wins. Images without any shell need a debug container (not yet supported)."),
+		config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment), config.IsAdvanced())
+	setTerm = config.NewString("terminal.term", "xterm-256color",
+		config.Desc("TERM", "The TERM variable sessions get. The web terminal (wterm) speaks xterm-256color."), config.IsAdvanced())
+	setIdle = config.NewDuration("terminal.idle_timeout", 30*time.Minute,
+		config.Desc("Idle timeout", "A session with no input for this long ends (its shell is killed). 0: never."),
+		config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment))
+	setGrace = config.NewDuration("terminal.reconnect_grace", 2*time.Minute,
+		config.Desc("Reconnect grace", "How long a session keeps running with no client attached, so a dropped connection or a reloaded tab can pick it up again."))
+	setMaxDuration = config.NewDuration("terminal.max_duration", 12*time.Hour,
+		config.Desc("Longest session", "Sessions end after this long, active or not. 0: no limit."),
+		config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment))
+	setMaxPerUser = config.NewInt("terminal.max_sessions_per_user", 8,
+		config.Desc("Sessions per person", "Open shell sessions one person may have at once, across all services."), config.Range(1, 1000))
+	setReplay = config.NewInt("terminal.replay_bytes", 256<<10,
+		config.Desc("Replay buffer", "Recent output each session keeps for a reconnecting client. Older output is skipped (the client is told)."),
+		config.UnitOf("bytes"), config.Range(4<<10, 64<<20), config.IsAdvanced())
+	setFilterOSC = config.NewBool("terminal.filter_osc", true,
+		config.Desc("Filter clipboard and link sequences", "Drop OSC 52 (write the browser's clipboard) and OSC 8 (hyperlinks) from shell output, so a program in the container cannot reach outside the terminal."),
+		config.IsAdvanced())
+	setProbe = config.NewDuration("terminal.shell_probe", 5*time.Second,
+		config.Desc("Shell probe", "Before a session opens, each shell in terminal.shells is tried with `-c 'exit 0'`; this is how long that check may take before the shell counts as present."),
+		config.IsAdvanced())
+	setReap = config.NewDuration("terminal.reap_interval", 5*time.Second,
+		config.Desc("Session check interval", "How often idle, detached and expired sessions are looked for."), config.IsAdvanced(), config.NeedsRestart())
+)
+
+// Session is one shell in one replica.
+type Session struct {
+	ID           string
+	Owner        string // user id
+	OwnerName    string
+	EnvID        string
+	ProjectID    string
+	ResourceID   string
+	ResourceName string
+	Replica      int
+	Handle       string
+	Shell        string
+	Source       string // web, cli
+	Started      time.Time
+	// AuditCtx carries who opened it (address, user agent) for the audit entries.
+	AuditCtx context.Context
+
+	m      *Manager
+	chain  config.Chain
+	stream *connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse]
+	cancel context.CancelFunc
+	sendMu sync.Mutex
+
+	mu         sync.Mutex
+	buf        []byte // the newest replay bytes
+	end        int64  // bytes written since the start; buf holds [end-len(buf), end)
+	notify     chan struct{}
+	attached   *attachment
+	detachedAt time.Time
+	lastInput  time.Time
+	done       chan struct{}
+	exitCode   int32
+	reason     string // why it ended: exited, idle, detached, max_duration, closed, error
+	filter     oscFilter
+}
+
+type attachment struct {
+	kick chan string // the reason this attachment was replaced
+}
+
+// Manager keeps the open sessions.
+type Manager struct {
+	cfg   *config.Resolver
+	log   *slog.Logger
+	audit func(s *Session, event, detail string)
+
+	mu       sync.Mutex
+	sessions map[string]*Session
+	stop     chan struct{}
+	once     sync.Once
+}
+
+// Options wire a Manager.
+type Options struct {
+	Config *config.Resolver
+	Logger *slog.Logger
+	// Audit records "opened" and "closed" (detail: why). Called outside locks.
+	Audit func(s *Session, event, detail string)
+}
+
+// NewManager starts the session reaper; Close stops it and ends every session.
+func NewManager(o Options) *Manager {
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	if o.Audit == nil {
+		o.Audit = func(*Session, string, string) {}
+	}
+	m := &Manager{cfg: o.Config, log: o.Logger.With("area", "terminal"), audit: o.Audit, sessions: map[string]*Session{}, stop: make(chan struct{})}
+	go m.reap()
+	return m
+}
+
+// Close ends every session.
+func (m *Manager) Close() {
+	m.once.Do(func() { close(m.stop) })
+	m.mu.Lock()
+	all := make([]*Session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		all = append(all, s)
+	}
+	m.mu.Unlock()
+	for _, s := range all {
+		s.End("server shutting down")
+	}
+}
+
+// StartParams describe a new session.
+type StartParams struct {
+	Owner, OwnerName                      string
+	EnvID, ProjectID, ResourceID, ResName string
+	Workload                              *Workload
+	Chain                                 config.Chain // config lookups (environment scope)
+	Cols, Rows                            uint32
+	Source                                string
+	AuditCtx                              context.Context // kept for the "closed" entry; nil: background
+}
+
+// Start opens a shell in the workload's replica.
+func (m *Manager) Start(ctx context.Context, p StartParams) (*Session, error) {
+	if !SetEnabled.Get(m.cfg, p.Chain) {
+		return nil, problem(403, "shell_disabled", "Shell access is off here",
+			"terminal.enabled is off for this environment, so nobody can open shells in it. An admin can turn it on in Settings → Config (terminal.enabled).")
+	}
+	if !p.Workload.Caps.GetExecTty() {
+		return nil, problem(409, "unsupported", "No terminals on this backend",
+			fmt.Sprintf("The container backend %s cannot run interactive commands (no exec_tty capability).", p.Workload.BackendID))
+	}
+	limit := setMaxPerUser.Get(m.cfg, config.Instance)
+	m.mu.Lock()
+	n := 0
+	for _, s := range m.sessions {
+		if s.Owner == p.Owner {
+			n++
+		}
+	}
+	m.mu.Unlock()
+	if n >= limit {
+		return nil, problem(429, "too_many_sessions", "Too many open shells",
+			fmt.Sprintf("You have %d shell sessions open, the most allowed (terminal.max_sessions_per_user). Close one (type exit, or close its tab), or ask an admin to raise the limit.", n))
+	}
+	if p.Cols == 0 || p.Rows == 0 {
+		p.Cols, p.Rows = 80, 24
+	}
+	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	shells, env, _ := m.ShellParams(p.Chain)
+	stream, msgs, shell, err := OpenShell(sctx, p.Workload, shells, true, p.Cols, p.Rows, env, setProbe.Get(m.cfg, config.Instance))
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	now := time.Now()
+	s := &Session{ID: newID(), Owner: p.Owner, OwnerName: p.OwnerName, EnvID: p.EnvID, ProjectID: p.ProjectID, ResourceID: p.ResourceID,
+		ResourceName: p.ResName, Replica: p.Workload.Replica.Index, Handle: p.Workload.Replica.Handle, Shell: shell, Source: p.Source,
+		Started: now, m: m, chain: p.Chain, stream: stream, cancel: cancel, notify: make(chan struct{}), done: make(chan struct{}),
+		lastInput: now, detachedAt: now, AuditCtx: p.AuditCtx}
+	if s.AuditCtx == nil {
+		s.AuditCtx = context.Background()
+	}
+	m.mu.Lock()
+	m.sessions[s.ID] = s
+	m.mu.Unlock()
+	m.audit(s, "opened", shell)
+	go s.pump(msgs)
+	return s, nil
+}
+
+// ShellParams are the shells to try, the environment and the probe time for a scope.
+func (m *Manager) ShellParams(chain config.Chain) ([][]string, map[string]string, time.Duration) {
+	var shells [][]string
+	for _, sh := range strings.Split(setShells.Get(m.cfg, chain), ",") {
+		if sh = strings.TrimSpace(sh); sh != "" {
+			shells = append(shells, []string{sh})
+		}
+	}
+	if len(shells) == 0 {
+		shells = [][]string{{"/bin/sh"}}
+	}
+	return shells, map[string]string{"TERM": setTerm.Get(m.cfg, config.Instance)}, setProbe.Get(m.cfg, config.Instance)
+}
+
+// Recv is one message (or the end) of an Exec stream.
+type Recv struct {
+	Msg *containerv1.ExecResponse
+	Err error
+}
+
+// OpenShell starts the first of shells the image has. Its output arrives on
+// the channel, which closes after the stream ends.
+func OpenShell(ctx context.Context, wl *Workload, shells [][]string, tty bool, cols, rows uint32, env map[string]string, probe time.Duration) (
+	*connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse], <-chan Recv, string, error) {
+	var last error
+	for _, cmd := range shells {
+		// A missing shell shows as a start error or (crun, runc) as an exit with
+		// 126, 127 or 255, sometimes only seconds later: ask it first, without a TTY.
+		// Only when there is a fallback: an explicit command (SSH exec) must run once.
+		if len(shells) > 1 {
+			if err := probeShell(ctx, wl, cmd, probe); err != nil {
+				last = err
+				if missingProgram(err) || errors.Is(err, errShellMissing) {
+					continue
+				}
+				return nil, nil, "", startProblem(cmd[0], err)
+			}
+		}
+		stream := wl.Backend.Exec(ctx)
+		if err := stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{
+			Handle: wl.Replica.Handle, Command: cmd, Tty: tty, Cols: cols, Rows: rows, Env: env}}}); err != nil {
+			return nil, nil, "", startProblem(cmd[0], err)
+		}
+		msgs := make(chan Recv, 64)
+		go func() {
+			defer close(msgs)
+			for {
+				m, err := stream.Receive()
+				msgs <- Recv{m, err}
+				if err != nil {
+					return
+				}
+			}
+		}()
+		return stream, msgs, cmd[0], nil
+	}
+	return nil, nil, "", problem(409, "no_shell", "No shell in this image",
+		fmt.Sprintf("None of %s exists in the container (%s). Add one to the image (e.g. `RUN apk add bash`), or set terminal.shells to a program it has.",
+			joinShells(shells), connectMsg(last)))
+}
+
+var errShellMissing = errors.New("not in the image")
+
+// probeShell runs `cmd -c 'exit 0'`: nil when it exits 0 (or the check takes
+// longer than probe), errShellMissing for 126, 127 or 255, else the call's error.
+func probeShell(ctx context.Context, wl *Workload, cmd []string, probe time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, probe)
+	defer cancel()
+	stream := wl.Backend.Exec(ctx)
+	defer func() { _ = stream.CloseResponse() }()
+	if err := stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{
+		Handle: wl.Replica.Handle, Command: append(append([]string{}, cmd...), "-c", "exit 0")}}}); err != nil {
+		return err
+	}
+	_ = stream.CloseRequest()
+	for {
+		m, err := stream.Receive()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil // slow, not missing: let the real session find out
+			}
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return err
+		}
+		if ec, ok := m.GetMsg().(*containerv1.ExecResponse_ExitCode); ok {
+			switch ec.ExitCode {
+			case 126, 127, 255:
+				return fmt.Errorf("%s: %w (exit %d)", cmd[0], errShellMissing, ec.ExitCode)
+			}
+			return nil
+		}
+	}
+}
+
+func joinShells(s [][]string) string {
+	out := make([]string, len(s))
+	for i, c := range s {
+		out[i] = c[0]
+	}
+	return strings.Join(out, ", ")
+}
+
+func missingProgram(err error) bool {
+	msg := strings.ToLower(connectMsg(err))
+	return strings.Contains(msg, "no such file") || strings.Contains(msg, "not found") || strings.Contains(msg, "is it installed") ||
+		strings.Contains(msg, "executable file")
+}
+
+func startProblem(shell string, err error) error {
+	switch connect.CodeOf(err) {
+	case connect.CodeFailedPrecondition:
+		return problem(409, "not_running", "The container is not running", connectMsg(err)+". Check the runtime logs, then try again.")
+	case connect.CodeNotFound:
+		return problem(409, "not_running", "The container is gone", connectMsg(err)+". It was replaced or stopped; reopen the shell to pick the current one.")
+	case connect.CodeUnavailable:
+		return problem(503, "backend", "Container backend unreachable", connectMsg(err))
+	}
+	return problem(502, "backend", "Could not start "+shell, connectMsg(err))
+}
+
+func newID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return "sh_" + hex.EncodeToString(b)
+}
+
+// Get returns an open session of owner.
+func (m *Manager) Get(id, owner string) (*Session, error) {
+	m.mu.Lock()
+	s := m.sessions[id]
+	m.mu.Unlock()
+	if s == nil || s.Owner != owner {
+		return nil, problem(404, "session_ended", "That session has ended",
+			"It exited, timed out or was closed (sessions are kept terminal.reconnect_grace after the last client leaves). Open a new one.")
+	}
+	return s, nil
+}
+
+// List returns owner's open sessions (all when owner is empty).
+func (m *Manager) List(owner string) []*Session {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []*Session
+	for _, s := range m.sessions {
+		if owner == "" || s.Owner == owner {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (m *Manager) reap() {
+	t := time.NewTicker(setReap.Get(m.cfg, config.Instance))
+	defer t.Stop()
+	for {
+		select {
+		case <-m.stop:
+			return
+		case now := <-t.C:
+			for _, s := range m.List("") {
+				if why := s.expired(now); why != "" {
+					s.End(why)
+				}
+			}
+		}
+	}
+}
+
+func (s *Session) expired(now time.Time) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d := setMaxDuration.Get(s.m.cfg, s.chain); d > 0 && now.Sub(s.Started) > d {
+		return "max_duration"
+	}
+	if d := setIdle.Get(s.m.cfg, s.chain); d > 0 && now.Sub(s.lastInput) > d {
+		return "idle"
+	}
+	if s.attached == nil && now.Sub(s.detachedAt) > setGrace.Get(s.m.cfg, config.Instance) {
+		return "detached"
+	}
+	return ""
+}
+
+// pump moves the shell's output into the replay buffer.
+func (s *Session) pump(msgs <-chan Recv) {
+	reason, code := "exited", int32(-1)
+	for r := range msgs {
+		if r.Err != nil {
+			if !s.reasonSet() && !errors.Is(r.Err, io.EOF) {
+				reason = "error: " + connectMsg(r.Err)
+			}
+			break
+		}
+		switch m := r.Msg.Msg.(type) {
+		case *containerv1.ExecResponse_Stdout:
+			s.write(m.Stdout)
+		case *containerv1.ExecResponse_Stderr:
+			s.write(m.Stderr)
+		case *containerv1.ExecResponse_ExitCode:
+			code = m.ExitCode
+		}
+		if code >= 0 {
+			break // the exit code is last; a proxied stream may stay open until our side closes
+		}
+	}
+	s.finish(reason, code)
+}
+
+func (s *Session) reasonSet() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reason != ""
+}
+
+func (s *Session) write(p []byte) {
+	if setFilterOSC.Get(s.m.cfg, config.Instance) {
+		p = s.filter.Write(p)
+	}
+	if len(p) == 0 {
+		return
+	}
+	limit := setReplay.Get(s.m.cfg, config.Instance)
+	s.mu.Lock()
+	s.buf = append(s.buf, p...)
+	if over := len(s.buf) - limit; over > 0 {
+		s.buf = append(s.buf[:0], s.buf[over:]...)
+	}
+	s.end += int64(len(p))
+	close(s.notify)
+	s.notify = make(chan struct{})
+	s.mu.Unlock()
+}
+
+// finish records the end once and removes the session.
+func (s *Session) finish(reason string, code int32) {
+	s.mu.Lock()
+	select {
+	case <-s.done:
+		s.mu.Unlock()
+		return
+	default:
+	}
+	if s.reason == "" {
+		s.reason = reason
+	}
+	s.exitCode = code
+	close(s.done)
+	close(s.notify)
+	s.notify = make(chan struct{})
+	why := s.reason
+	s.mu.Unlock()
+	s.cancel()
+	s.m.mu.Lock()
+	delete(s.m.sessions, s.ID)
+	s.m.mu.Unlock()
+	s.m.audit(s, "closed", why)
+}
+
+// End stops the shell (the backend kills it) for reason.
+func (s *Session) End(reason string) {
+	s.mu.Lock()
+	if s.reason == "" {
+		s.reason = reason
+	}
+	s.mu.Unlock()
+	s.sendMu.Lock()
+	_ = s.stream.CloseRequest()
+	s.sendMu.Unlock()
+	s.cancel()
+	go func() { // the pump finishes when the stream ends; make sure it does
+		select {
+		case <-s.done:
+		case <-time.After(5 * time.Second):
+			s.finish(reason, -1)
+		}
+	}()
+}
+
+// Input sends keystrokes to the shell.
+func (s *Session) Input(p []byte) error {
+	s.mu.Lock()
+	s.lastInput = time.Now()
+	s.mu.Unlock()
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	return s.stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Stdin{Stdin: append([]byte(nil), p...)}})
+}
+
+// Resize changes the terminal size.
+func (s *Session) Resize(cols, rows uint32) error {
+	if cols == 0 || rows == 0 || cols > 1000 || rows > 1000 {
+		return fmt.Errorf("terminal size %dx%d is out of range (1-1000)", cols, rows)
+	}
+	s.sendMu.Lock()
+	defer s.sendMu.Unlock()
+	return s.stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Resize{Resize: &containerv1.Resize{Cols: cols, Rows: rows}}})
+}
+
+// Done is closed when the session has ended.
+func (s *Session) Done() <-chan struct{} { return s.done }
+
+// Exit returns the exit code (-1: killed or unknown) and why it ended.
+func (s *Session) Exit() (int32, string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.exitCode, s.reason
+}
+
+// Read returns output from offset on: the bytes, the offset after them,
+// whether older bytes were already dropped, and a channel that closes when
+// more arrives.
+func (s *Session) Read(offset int64, max int) ([]byte, int64, bool, <-chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	start := s.end - int64(len(s.buf))
+	truncated := false
+	if offset < start {
+		offset, truncated = start, true
+	}
+	if offset > s.end {
+		offset = s.end
+	}
+	data := s.buf[offset-start:]
+	if len(data) > max {
+		data = data[:max]
+	}
+	return append([]byte(nil), data...), offset + int64(len(data)), truncated, s.notify
+}
+
+// attach makes a the attached client, kicking the previous one.
+func (s *Session) attach() *attachment {
+	a := &attachment{kick: make(chan string, 1)}
+	s.mu.Lock()
+	if s.attached != nil {
+		s.attached.kick <- "opened in another tab or window"
+	}
+	s.attached = a
+	s.mu.Unlock()
+	return a
+}
+
+func (s *Session) detach(a *attachment) {
+	s.mu.Lock()
+	if s.attached == a {
+		s.attached = nil
+		s.detachedAt = time.Now()
+	}
+	s.mu.Unlock()
+}

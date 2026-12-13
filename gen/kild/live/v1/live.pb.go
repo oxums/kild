@@ -1278,7 +1278,9 @@ type LogLine struct {
 	Stream        string                 `protobuf:"bytes,3,opt,name=stream,proto3" json:"stream,omitempty"` // "stdout" | "stderr" | "build" | "system"
 	Text          string                 `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
 	DeploymentId  string                 `protobuf:"bytes,5,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
-	Level         string                 `protobuf:"bytes,6,opt,name=level,proto3" json:"level,omitempty"` // "error" | "warn" | "info" | "debug" (the telemetry store's levels); empty when unknown
+	Level         string                 `protobuf:"bytes,6,opt,name=level,proto3" json:"level,omitempty"`                    // "error" | "warn" | "info" | "debug" (the telemetry store's levels); empty when unknown
+	TraceId       string                 `protobuf:"bytes,7,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"` // W3C trace id (32 hex) when the line belongs to a trace: OTLP logs, or a JSON line with trace_id/traceId
+	SpanId        string                 `protobuf:"bytes,8,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`    // 16 hex, when known
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1351,6 +1353,20 @@ func (x *LogLine) GetDeploymentId() string {
 func (x *LogLine) GetLevel() string {
 	if x != nil {
 		return x.Level
+	}
+	return ""
+}
+
+func (x *LogLine) GetTraceId() string {
+	if x != nil {
+		return x.TraceId
+	}
+	return ""
+}
+
+func (x *LogLine) GetSpanId() string {
+	if x != nil {
+		return x.SpanId
 	}
 	return ""
 }
@@ -1585,14 +1601,16 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\n" +
 	"b_to_a_bps\x18\x04 \x01(\x04R\abToABps\"7\n" +
 	"\vWireTraffic\x12(\n" +
-	"\x05wires\x18\x01 \x03(\v2\x12.kild.live.v1.WireR\x05wires\"\x9b\x01\n" +
+	"\x05wires\x18\x01 \x03(\v2\x12.kild.live.v1.WireR\x05wires\"\xcf\x01\n" +
 	"\aLogLine\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x17\n" +
 	"\atime_ms\x18\x02 \x01(\x03R\x06timeMs\x12\x16\n" +
 	"\x06stream\x18\x03 \x01(\tR\x06stream\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12#\n" +
 	"\rdeployment_id\x18\x05 \x01(\tR\fdeploymentId\x12\x14\n" +
-	"\x05level\x18\x06 \x01(\tR\x05level\"X\n" +
+	"\x05level\x18\x06 \x01(\tR\x05level\x12\x19\n" +
+	"\btrace_id\x18\a \x01(\tR\atraceId\x12\x17\n" +
+	"\aspan_id\x18\b \x01(\tR\x06spanId\"X\n" +
 	"\bLogLines\x12\x1f\n" +
 	"\vresource_id\x18\x01 \x01(\tR\n" +
 	"resourceId\x12+\n" +

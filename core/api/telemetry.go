@@ -219,7 +219,10 @@ func (s *Server) shipLine(resourceID string, l *livev1.LogLine, m logMeta) {
 	for k, v := range m.attrs {
 		attrs[k] = v
 	}
-	s.obs.pipe.Log(&telemetryv1.LogRecord{TimeMs: l.TimeMs, Level: level, Body: l.Text, Labels: labels, Attributes: attrs})
+	if l.SpanId != "" {
+		attrs["span_id"] = l.SpanId
+	}
+	s.obs.pipe.Log(&telemetryv1.LogRecord{TimeMs: l.TimeMs, Level: level, Body: l.Text, Labels: labels, Attributes: attrs, TraceId: l.TraceId})
 }
 
 // recordLine turns a stored record back into a LogLine.
@@ -228,7 +231,8 @@ func recordLine(r *telemetryv1.LogRecord) *livev1.LogLine {
 	if seq == 0 {
 		seq = uint64(r.TimeMs) * 1000 // a record from another source: its time is its seq
 	}
-	return &livev1.LogLine{Seq: seq, TimeMs: r.TimeMs, Stream: r.Labels[telemetry.KeyStream], Text: r.Body, DeploymentId: r.Labels[telemetry.KeyDeployment], Level: normLevel(r.Level)}
+	return &livev1.LogLine{Seq: seq, TimeMs: r.TimeMs, Stream: r.Labels[telemetry.KeyStream], Text: r.Body, DeploymentId: r.Labels[telemetry.KeyDeployment], Level: normLevel(r.Level),
+		TraceId: r.TraceId, SpanId: r.Attributes["span_id"]}
 }
 
 // storeQuery is a Kild filter selecting a resource's lines; deployment and a

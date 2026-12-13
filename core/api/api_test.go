@@ -75,6 +75,7 @@ func newHarness(t *testing.T) *harness {
 		"deploy.health.poll_interval": 50, "deploy.cutover.settle": 0, "deploy.stop.grace": 100, "deploy.supervise.interval": 100,
 		"live.flush.interval": 5, "jobs.poll.interval": 50,
 		"component.supervisor.backoff.base": 20, "component.supervisor.backoff.max": 200,
+		"telemetry.otlp.grpc_listen": "127.0.0.1:0", "telemetry.otlp.http_listen": "127.0.0.1:0", // never :4317/:4318 in tests
 	} {
 		if err := cfg.Set(inst, k, v, ""); err != nil {
 			t.Fatal(k, err)

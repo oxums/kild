@@ -14,13 +14,27 @@ import (
 
 const deployCols = `id, environment_id, resource_id, revision, state, step, attempt, lease_owner, lease_until, snapshot, image_digest, message, triggered_by, rollback_of, created_at, updated_at, finished_at`
 
-func scanDeploy(r scanner) (*domain.Deployment, error) {
+// readCols adds the build window, read from the transitions in the same query
+// (indexed by deployment, so no N+1). Queries using it alias deployments as d.
+const readCols = deployCols + `, (SELECT MIN(t.at) FROM deployment_transitions t WHERE t.deployment_id = d.id AND t.to_state = 'building'),
+	(SELECT MIN(t.at) FROM deployment_transitions t WHERE t.deployment_id = d.id AND t.from_state = 'building')`
+
+func scanDeployRead(r scanner) (*domain.Deployment, error) {
+	var started, built sql.NullInt64
+	d, err := scanDeployInto(r, &started, &built)
+	d.BuildStartedAt, d.BuildFinishedAt = ptrMS(started), ptrMS(built)
+	return d, err
+}
+
+func scanDeploy(r scanner) (*domain.Deployment, error) { return scanDeployInto(r) }
+
+func scanDeployInto(r scanner, extra ...any) (*domain.Deployment, error) {
 	var d domain.Deployment
 	var lease, finished sql.NullInt64
 	var snap sql.NullString
 	var created, updated int64
-	err := r.Scan(&d.ID, &d.EnvironmentID, &d.ResourceID, &d.Revision, &d.State, &d.Step, &d.Attempt, &d.LeaseOwner, &lease, &snap,
-		&d.ImageDigest, &d.Message, &d.TriggeredBy, &d.RollbackOf, &created, &updated, &finished)
+	err := r.Scan(append([]any{&d.ID, &d.EnvironmentID, &d.ResourceID, &d.Revision, &d.State, &d.Step, &d.Attempt, &d.LeaseOwner, &lease, &snap,
+		&d.ImageDigest, &d.Message, &d.TriggeredBy, &d.RollbackOf, &created, &updated, &finished}, extra...)...)
 	d.LeaseUntil, d.FinishedAt, d.Snapshot = ptrMS(lease), ptrMS(finished), rawFrom(snap)
 	d.CreatedAt, d.UpdatedAt = fromMS(created), fromMS(updated)
 	return &d, err
@@ -70,12 +84,12 @@ func (c *conn) addTransition(ctx context.Context, t *domain.DeploymentTransition
 }
 
 func (c *conn) GetDeployment(ctx context.Context, id string) (*domain.Deployment, error) {
-	return queryOne(ctx, c.db, scanDeploy, `SELECT `+deployCols+` FROM deployments WHERE id = ?`, id)
+	return queryOne(ctx, c.db, scanDeployRead, `SELECT `+readCols+` FROM deployments d WHERE id = ?`, id)
 }
 
 func (c *conn) ListDeployments(ctx context.Context, f store.DeploymentFilter, p store.Page) (store.List[*domain.Deployment], error) {
 	n := c.limit(p)
-	q := `SELECT ` + deployCols + ` FROM deployments WHERE (? = '' OR id < ?) AND (? = '' OR environment_id = ?) AND (? = '' OR resource_id = ?)`
+	q := `SELECT ` + readCols + ` FROM deployments d WHERE (? = '' OR id < ?) AND (? = '' OR environment_id = ?) AND (? = '' OR resource_id = ?)`
 	args := []any{p.After, p.After, f.EnvironmentID, f.EnvironmentID, f.ResourceID, f.ResourceID}
 	if len(f.States) > 0 {
 		q += ` AND state IN (` + placeholders(len(f.States)) + `)`
@@ -84,7 +98,7 @@ func (c *conn) ListDeployments(ctx context.Context, f store.DeploymentFilter, p 
 	if f.Unfinished {
 		q += ` AND finished_at IS NULL`
 	}
-	ds, err := queryAll(ctx, c.db, scanDeploy, q+` ORDER BY id DESC LIMIT ?`, append(args, n+1)...)
+	ds, err := queryAll(ctx, c.db, scanDeployRead, q+` ORDER BY id DESC LIMIT ?`, append(args, n+1)...)
 	return page(ds, n, func(d *domain.Deployment) string { return d.ID }), err
 }
 
@@ -150,7 +164,7 @@ func (c *conn) ListDeploymentTransitions(ctx context.Context, id string) ([]*dom
 }
 
 func (c *conn) LatestDeployments(ctx context.Context, envID string) (map[string]*domain.Deployment, error) {
-	ds, err := queryAll(ctx, c.db, scanDeploy, `SELECT `+deployCols+` FROM deployments d WHERE environment_id = ?
+	ds, err := queryAll(ctx, c.db, scanDeployRead, `SELECT `+readCols+` FROM deployments d WHERE environment_id = ?
 		AND id = (SELECT MAX(id) FROM deployments x WHERE x.environment_id = d.environment_id AND x.resource_id = d.resource_id)`, envID)
 	out := make(map[string]*domain.Deployment, len(ds))
 	for _, d := range ds {

@@ -1,0 +1,52 @@
+---
+title: Kild
+description: Kild is a modular, self-hosted deployment platform in the style of Railway. One static Go binary, a canvas UI, and every subsystem a swappable component.
+template: splash
+hero:
+  title: Kild
+  tagline: Paste a repository, get a running service with a domain, logs and metrics. Self-hosted, one binary, and every part of it swappable.
+  actions:
+    - text: Install Kild
+      link: /getting-started/install/
+      icon: right-arrow
+      variant: primary
+    - text: Deploy your first app
+      link: /getting-started/golden-path/
+      variant: minimal
+---
+
+import { Card, CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## What Kild is
+
+Kild gives one Linux server the Railway experience: paste a GitHub URL, an image or a Compose file, and get a service with HTTPS, logs, metrics and variables. It is low-code by default and scriptable all the way down: everything the dashboard does goes through a documented API that you can call with a token too.
+
+<CardGrid stagger>
+	<Card title="One binary" icon="star">
+		A single static Go binary with the web UI embedded. The same file runs the server, the node agent and the CLI.
+	</Card>
+	<Card title="Components, not hard-wiring" icon="puzzle">
+		Runtime, network, ingress, builder, build cache, source, volumes and telemetry are each a component behind a published contract, such as `c/container` or `b/railpack`.
+	</Card>
+	<Card title="A canvas for your project" icon="laptop">
+		Services sit on a canvas. Wires appear on their own from variable references and observed traffic. Right-click anything for its fastest actions.
+	</Card>
+	<Card title="Nothing changes without a preview" icon="approve-check">
+		Every edit is staged, shown as a diff, and applied when you say so: in the dashboard, the CLI and the API alike.
+	</Card>
+	<Card title="Workloads outlive Kild" icon="rocket">
+		Restarting or upgrading the server or the agent never stops a running service. Workloads are re-adopted when Kild comes back.
+	</Card>
+	<Card title="Made for a small team" icon="open-book">
+		Built for friends and small teams: hardened containers with user namespaces, scoped roles and tokens, and secrets that stay secret.
+	</Card>
+</CardGrid>
+
+## Start here
+
+<CardGrid>
+	<LinkCard title="Introduction" description="Who Kild is for and the ideas behind it." href="/getting-started/introduction/" />
+	<LinkCard title="Install" description="The one-line installer, its flags, upgrades and uninstalling." href="/getting-started/install/" />
+	<LinkCard title="Golden path" description="From a GitHub URL to an HTTPS service in a few minutes." href="/getting-started/golden-path/" />
+	<LinkCard title="Concepts" description="Projects, environments, components, variables and deployments." href="/concepts/" />
+</CardGrid>

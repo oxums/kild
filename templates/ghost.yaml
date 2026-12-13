@@ -1,0 +1,31 @@
+# Ghost with MySQL (the mysql service is filled in from the bundled template).
+services:
+  ghost:
+    image: ghost:${VERSION}
+    environment:
+      url: https://${{ KILD_PUBLIC_DOMAIN }}
+      database__client: mysql
+      database__connection__host: ${{ mysql.MYSQLHOST }}
+      database__connection__user: ${{ mysql.MYSQLUSER }}
+      database__connection__password: ${{ mysql.MYSQLPASSWORD }}
+      database__connection__database: ${{ mysql.MYSQLDATABASE }}
+    ports: ["2368"]
+    volumes: ["content:/var/lib/ghost/content"]
+    depends_on: [mysql]
+    x-kild:
+      name: Ghost
+      icon: { kind: emoji, value: "👻" }
+  mysql:
+    image: mysql:8.4
+x-kild:
+  version: 1
+  id: ghost
+  title: Ghost
+  description: Publishing platform for blogs and newsletters, with MySQL.
+  category: starter
+  tags: [blog, cms, newsletter]
+  icon: { kind: emoji, value: "👻" }
+  docs: https://ghost.org/docs/
+  order: 12
+  inputs:
+    - { name: VERSION, title: Version, options: ["5", "6"], default: "5" }

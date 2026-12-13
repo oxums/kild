@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=http://localhost:7680/v1/schemas/project-file.json
+# A web app with a Postgres database and a volume for uploads.
+version: 1
+project: web-db
+resources:
+  web:
+    kind: service
+    name: Web
+    spec:
+      source:
+        repo: github.com/acme/web
+        branch: main
+      config:
+        startCommand: bun run start
+        healthcheckPath: /health
+        domains:
+          - kind: generated
+            port: 3000
+    variables:
+      # References use the other resource's key (its hostname) or name.
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      NODE_ENV: production
+      # Generated once on the first apply, then kept; never written here.
+      SESSION_SECRET: { secret: true, value: "${{ secret(48) }}" }
+    volumes:
+      - volume: uploads
+        mountPath: /app/uploads
+  db:
+    kind: database
+    name: Postgres
+    spec:
+      source:
+        image: postgres:17
+      config:
+        memoryLimit: 1073741824
+        backups: daily
+    variables:
+      POSTGRES_USER: app
+      POSTGRES_DB: app
+      POSTGRES_PASSWORD: { secret: true, value: "${{ secret(32) }}" }
+    volumes:
+      - volume: pgdata
+        mountPath: /var/lib/postgresql/data
+  uploads:
+    kind: volume
+    name: Uploads
+    spec:
+      config:
+        sizeBytes: 5368709120
+  pgdata:
+    kind: volume
+    name: Postgres data
+    spec:
+      config:
+        sizeBytes: 10737418240
+environments:
+  production: {}

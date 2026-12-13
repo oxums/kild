@@ -3,13 +3,15 @@ import { Boxes, ChartSpline, Grip, Settings } from "lucide-react";
 import { useAppContext } from "@/app/context";
 import { Segmented } from "@/ui/segmented";
 import { ProjectEnvSelector } from "./ProjectEnvSelector";
+import { InboxBell } from "@/notify/InboxBell";
 
-type Nav = "canvas" | "metrics" | "sandboxes" | "settings";
+type Nav = "canvas" | "metrics" | "sandboxes" | "settings" | "none";
 
 export function TopBar() {
   const ctx = useAppContext();
   const navigate = useNavigate();
-  const value: Nav = ctx.view === "metrics" ? "metrics" : ctx.view === "settings" ? "settings" : "canvas";
+  // Pages outside these sections (notifications, components, tokens…) select nothing, rather than claiming Canvas.
+  const value: Nav = ctx.view === "canvas" || ctx.view === "metrics" || ctx.view === "settings" ? ctx.view : "none";
   const hasEnv = !!(ctx.projectId && ctx.envId);
 
   const go = (v: Nav) => {
@@ -22,7 +24,9 @@ export function TopBar() {
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 px-5">
-      <Link to="/" className="font-display text-[30px] font-bold leading-none tracking-[-0.02em] text-fg" aria-label="Kild home">
+      <Link to="/" className="inline-flex items-center gap-2 font-display text-[30px] font-bold leading-none tracking-[-0.02em] text-fg" aria-label="Kild home">
+        {/* Inline size: Tailwind's preflight img { height: auto } would override the attributes. */}
+        <img src="/favicon.png" alt="" width={26} height={26} style={{ width: 26, height: 26 }} draggable={false} className="shrink-0 select-none" />
         Kild
       </Link>
       <div className="flex-1" />
@@ -38,6 +42,7 @@ export function TopBar() {
           { value: "settings", label: "Settings", icon: Settings, title: "Settings  (G then S)" },
         ]}
       />
+      <InboxBell />
       <ProjectEnvSelector />
     </header>
   );

@@ -135,7 +135,8 @@
           "auto",
           "dockerfile",
           "buildpacks",
-          "static"
+          "static",
+          "actions"
         ],
         "title": "Builder",
         "type": "string",
@@ -147,29 +148,97 @@
               "badgeTone": "accent",
               "description": "Uses the Dockerfile if there is one, else buildpacks.",
               "docs": "20-service-settings.md#builders",
+              "icon": "sparkles",
               "label": "Auto-detect",
               "value": "auto"
             },
             {
               "description": "Builds your Dockerfile with BuildKit.",
               "docs": "20-service-settings.md#builders",
+              "icon": "svgl:docker",
               "label": "Dockerfile",
               "value": "dockerfile"
             },
             {
               "description": "Detects the language and builds without a Dockerfile.",
               "docs": "20-service-settings.md#builders",
+              "icon": "layers",
               "label": "Buildpacks",
               "value": "buildpacks"
             },
             {
               "description": "Serves a folder of files with a small web server.",
               "docs": "20-service-settings.md#builders",
+              "icon": "globe",
               "label": "Static site",
               "value": "static"
+            },
+            {
+              "description": "Runs the executable your workflow uploaded; no build here (b/gh).",
+              "docs": "20-service-settings.md#builders",
+              "icon": "svgl:github",
+              "label": "GitHub Actions artifact",
+              "value": "actions"
             }
           ],
           "order": 1,
+          "widget": "richselect"
+        }
+      },
+      "ciCheckNames": {
+        "description": "Check run or status names, exactly as GitHub shows them. Failed checks skip the push; skipped or neutral ones never block.",
+        "items": {
+          "type": "string"
+        },
+        "title": "Check names",
+        "type": "array",
+        "x-ui": {
+          "group": "Source",
+          "order": 7,
+          "placeholder": "Add a check, e.g. test",
+          "showIf": {
+            "ciChecks": "named",
+            "repo": true,
+            "waitForCi": true
+          },
+          "widget": "stringlist"
+        }
+      },
+      "ciChecks": {
+        "default": "all",
+        "enum": [
+          "all",
+          "actions",
+          "named"
+        ],
+        "title": "Checks to wait for",
+        "type": "string",
+        "x-ui": {
+          "group": "Source",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Waits for every check run and commit status on the commit (D17).",
+              "label": "Every check",
+              "value": "all"
+            },
+            {
+              "description": "Ignores other apps' checks and statuses, as Railway does.",
+              "label": "GitHub Actions only",
+              "value": "actions"
+            },
+            {
+              "description": "Waits only for the checks listed below.",
+              "label": "Named checks",
+              "value": "named"
+            }
+          ],
+          "order": 6,
+          "showIf": {
+            "repo": true,
+            "waitForCi": true
+          },
           "widget": "richselect"
         }
       },
@@ -187,6 +256,44 @@
           "widget": "slider"
         }
       },
+      "cronOverlap": {
+        "default": "skip",
+        "enum": [
+          "skip",
+          "allow",
+          "replace"
+        ],
+        "title": "When a run is still going",
+        "type": "string",
+        "x-ui": {
+          "group": "Schedule",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "The running one finishes; the firing is recorded as skipped.",
+              "label": "Skip the new run",
+              "value": "skip"
+            },
+            {
+              "description": "Runs overlap (up to deploy.cron.max_concurrent).",
+              "label": "Run both",
+              "value": "allow"
+            },
+            {
+              "badgeTone": "warn",
+              "description": "Stops the running one and starts the new one.",
+              "label": "Replace it",
+              "value": "replace"
+            }
+          ],
+          "order": 2,
+          "showIf": {
+            "cronSchedule": true
+          },
+          "widget": "richselect"
+        }
+      },
       "cronSchedule": {
         "description": "Empty keeps it always on. Times are UTC.",
         "title": "Cron schedule",
@@ -197,6 +304,22 @@
           "order": 1,
           "placeholder": "0 3 * * *",
           "widget": "cron"
+        }
+      },
+      "cronTimeout": {
+        "maximum": 604800,
+        "minimum": 1,
+        "title": "Run timeout",
+        "type": "integer",
+        "x-ui": {
+          "group": "Schedule",
+          "help": "A run still going after this long is stopped. Empty: deploy.cron.max_runtime (1 hour).",
+          "order": 3,
+          "placeholder": "3600",
+          "showIf": {
+            "cronSchedule": true
+          },
+          "unit": "s"
         }
       },
       "dockerfilePath": {
@@ -223,7 +346,8 @@
               "enum": [
                 "generated",
                 "custom",
-                "tcp"
+                "tcp",
+                "udp"
               ],
               "type": "string"
             },
@@ -272,9 +396,73 @@
         "type": "integer",
         "x-ui": {
           "group": "Bandwidth",
-          "help": "Per second. Empty or 0 is unlimited.",
           "order": 2,
           "widget": "rate"
+        }
+      },
+      "ghArgs": {
+        "description": "Passed to the executable.",
+        "title": "Arguments",
+        "type": "string",
+        "x-ui": {
+          "group": "Build",
+          "order": 5,
+          "placeholder": "--port $PORT",
+          "showIf": {
+            "builder": "actions"
+          }
+        }
+      },
+      "ghArtifact": {
+        "description": "Name of the uploaded artifact; {arch} becomes amd64 or arm64. Empty: the run's only artifact.",
+        "title": "Artifact",
+        "type": "string",
+        "x-ui": {
+          "group": "Build",
+          "order": 3,
+          "placeholder": "app-linux-{arch}",
+          "showIf": {
+            "builder": "actions"
+          }
+        }
+      },
+      "ghBaseImage": {
+        "description": "Empty: picked from the executable (static: distroless, glibc: Debian slim, musl: Alpine).",
+        "title": "Base image",
+        "type": "string",
+        "x-ui": {
+          "group": "Build",
+          "order": 6,
+          "placeholder": "debian:bookworm-slim",
+          "showIf": {
+            "builder": "actions"
+          }
+        }
+      },
+      "ghExecutable": {
+        "description": "Path of the program inside the artifact.",
+        "title": "Executable",
+        "type": "string",
+        "x-ui": {
+          "group": "Build",
+          "order": 4,
+          "placeholder": "bin/server",
+          "showIf": {
+            "builder": "actions"
+          }
+        }
+      },
+      "ghWorkflow": {
+        "description": "Workflow file or name whose run uploads the artifact. A failed run skips the deploy.",
+        "title": "Workflow",
+        "type": "string",
+        "x-ui": {
+          "group": "Build",
+          "order": 2,
+          "placeholder": "build.yml",
+          "showIf": {
+            "builder": "actions"
+          }
         }
       },
       "healthcheckPath": {
@@ -313,6 +501,116 @@
           "unit": "s"
         }
       },
+      "image": {
+        "description": "Any registry: Docker Hub, ghcr.io, your own. Pinned tags deploy the same image every time.",
+        "title": "Image",
+        "type": "string",
+        "x-ui": {
+          "group": "Source",
+          "icon": "svgl:docker",
+          "order": 2,
+          "placeholder": "nginx:1.27 or ghcr.io/owner/app:tag",
+          "showIf": {
+            "repo": false
+          },
+          "widget": "connection"
+        }
+      },
+      "imageUpdateRollback": {
+        "default": true,
+        "description": "If the new image crashes during the soak time, redeploy the previous one and skip that version.",
+        "title": "Roll back on failure",
+        "type": "boolean",
+        "x-ui": {
+          "group": "Updates",
+          "order": 4,
+          "showIf": {
+            "imageUpdates": "auto"
+          }
+        }
+      },
+      "imageUpdateSchedule": {
+        "description": "When to check (UTC); also the window automatic updates deploy in. Empty: every autoupdate.interval (6 h).",
+        "title": "Check schedule",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "order": 2,
+          "placeholder": "0 4 * * *",
+          "showIf": {
+            "imageUpdates": [
+              "notify",
+              "stage",
+              "auto"
+            ]
+          },
+          "widget": "cron"
+        }
+      },
+      "imageUpdateSoak": {
+        "default": 300,
+        "description": "How long a new image must stay healthy before the update counts. 0: autoupdate.soak.",
+        "maximum": 86400,
+        "minimum": 0,
+        "title": "Soak time",
+        "type": "integer",
+        "x-ui": {
+          "group": "Updates",
+          "order": 3,
+          "showIf": {
+            "imageUpdates": "auto"
+          },
+          "unit": "s"
+        }
+      },
+      "imageUpdates": {
+        "default": "off",
+        "enum": [
+          "off",
+          "notify",
+          "stage",
+          "auto"
+        ],
+        "title": "Image updates",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Keep the digest it was deployed with until you redeploy.",
+              "docs": "20-service-settings.md#image-updates",
+              "icon": "circle-off",
+              "label": "Off",
+              "value": "off"
+            },
+            {
+              "description": "Check the tag and say when it points to a new image.",
+              "docs": "20-service-settings.md#image-updates",
+              "icon": "bell",
+              "label": "Notify",
+              "value": "notify"
+            },
+            {
+              "description": "Also download the new image, ready to deploy with one click.",
+              "docs": "20-service-settings.md#image-updates",
+              "icon": "package-check",
+              "label": "Stage",
+              "value": "stage"
+            },
+            {
+              "description": "Deploy new images, watch them through a soak period, roll back if they fail.",
+              "docs": "20-service-settings.md#image-updates",
+              "icon": "rocket",
+              "label": "Deploy automatically",
+              "value": "auto"
+            }
+          ],
+          "order": 1,
+          "widget": "richselect"
+        }
+      },
       "ingressLimit": {
         "default": 0,
         "maximum": 1250000000,
@@ -321,7 +619,6 @@
         "type": "integer",
         "x-ui": {
           "group": "Bandwidth",
-          "help": "Per second. Empty or 0 is unlimited.",
           "order": 1,
           "widget": "rate"
         }
@@ -377,6 +674,36 @@
           "group": "Resources",
           "order": 3,
           "widget": "bytes"
+        }
+      },
+      "preDeployCommand": {
+        "default": "",
+        "title": "Pre-deploy command",
+        "type": "string",
+        "x-ui": {
+          "docs": "20-service-settings.md#pre-deploy-command",
+          "group": "Deploy",
+          "help": "Runs once per deploy in the new image, before traffic moves (migrations). It has the variables and the private network, not volumes. If it fails, the deploy stops and the old one keeps serving.",
+          "order": 9,
+          "placeholder": "bun run migrate",
+          "widget": "code"
+        }
+      },
+      "preDeployTimeout": {
+        "maximum": 86400,
+        "minimum": 1,
+        "title": "Pre-deploy timeout",
+        "type": "integer",
+        "x-ui": {
+          "advanced": true,
+          "group": "Deploy",
+          "help": "Empty: deploy.predeploy.timeout (10 minutes).",
+          "order": 10,
+          "placeholder": "600",
+          "showIf": {
+            "preDeployCommand": true
+          },
+          "unit": "s"
         }
       },
       "quotaAction": {
@@ -524,6 +851,9 @@
           "icon": "svgl:github",
           "order": 1,
           "placeholder": "github.com/owner/repo",
+          "showIf": {
+            "image": false
+          },
           "widget": "connection"
         }
       },
@@ -621,6 +951,22 @@
           "order": 4
         }
       },
+      "sleepAfter": {
+        "maximum": 604800,
+        "minimum": 10,
+        "title": "Sleep after",
+        "type": "integer",
+        "x-ui": {
+          "group": "Resources",
+          "help": "Without traffic this long, it stops. The next request wakes it and waits while it starts. Empty: deploy.sleep.idle_timeout (10 minutes).",
+          "order": 5,
+          "placeholder": "600",
+          "showIf": {
+            "sleepWhenIdle": true
+          },
+          "unit": "s"
+        }
+      },
       "sleepWhenIdle": {
         "default": false,
         "description": "Stop after a while without traffic; wake on the next request.",
@@ -655,6 +1001,17 @@
           "showIf": {
             "builder": "static"
           }
+        }
+      },
+      "stickySessions": {
+        "default": false,
+        "description": "With several replicas, keep each client on the same replica (a cookie).",
+        "title": "Sticky sessions",
+        "type": "boolean",
+        "x-ui": {
+          "advanced": true,
+          "group": "Resources",
+          "order": 6
         }
       },
       "teardownEnabled": {
@@ -720,7 +1077,7 @@
           "order": 3
         },
         "Networking": {
-          "description": "Private hostname, public domains and TCP proxies.",
+          "description": "Private hostname, public domains, TCP and UDP ports.",
           "docs": "20-service-settings.md#networking",
           "icon": "globe",
           "order": 7
@@ -753,6 +1110,12 @@
           "docs": "20-service-settings.md#teardown",
           "icon": "power",
           "order": 8
+        },
+        "Updates": {
+          "description": "Follow the image's tag and pick up new versions (services deployed from an image).",
+          "docs": "20-service-settings.md#image-updates",
+          "icon": "refresh-ccw-dot",
+          "order": 9
         }
       }
     }

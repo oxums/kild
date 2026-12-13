@@ -1,3 +1,4 @@
+import { Moon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { DeploymentState, Resource } from "@/api/types";
 import { ago } from "@/lib/format";
@@ -99,7 +100,14 @@ export function StatusLine({
   return (
     <span className={cn("inline-flex min-w-0 items-center gap-1.5 font-mono text-2xs", toneText[tone], className)}>
       <span className="grid size-3 shrink-0 place-items-center">
-        {tone === "building" || tone === "restarting" || tone === "queued" ? <SpinnerClassic size={12} /> : <StatusDot state={state} />}
+        {tone === "building" || tone === "restarting" || tone === "queued" ? (
+          <SpinnerClassic size={12} />
+        ) : state === "sleeping" ? (
+          // Serverless: asleep, wakes on the next request.
+          <Moon size={10} strokeWidth={2.4} aria-hidden className="k-rise" />
+        ) : (
+          <StatusDot state={state} />
+        )}
       </span>
       <span className="truncate">{label ?? stateLabel(state)}</span>
       {since != null && <span className="shrink-0 text-fg-subtle">{ago(since)}</span>}
@@ -128,10 +136,12 @@ export interface ServiceStatusInfo {
 export function serviceStatus(status: Resource["status"] | undefined, notDeployedLabel = "Not deployed"): ServiceStatusInfo {
   if (!status) return { state: "unknown", label: notDeployedLabel, tone: "old", lastDeployFailed: false, restarting: false };
   const restarting = !!status.restarting;
+  // Serverless: a sleeping deployment being woken (the server's "Waking up: …" message) reads as in progress.
+  const waking = status.state === "sleeping" && /^waking/i.test(status.message ?? "");
   return {
     state: status.state,
-    label: restarting ? "Restarting…" : stateLabel(status.state),
-    tone: restarting ? "restarting" : stateTone(status.state),
+    label: restarting ? "Restarting…" : waking ? "Waking…" : stateLabel(status.state),
+    tone: restarting ? "restarting" : waking ? "building" : stateTone(status.state),
     lastDeployFailed: !!status.lastDeployFailed,
     restarting,
   };

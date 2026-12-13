@@ -10,6 +10,7 @@ export const WEB_PORT = Number(process.env.KILD_E2E_WEB_PORT ?? 5281);
 export const WEB_URL = `http://localhost:${WEB_PORT}`;
 
 export default defineConfig({
+  outputDir: `test-results-${KILD_PORT}`, // per port, like the data dir: parallel runs must not share it
   testDir: "./tests",
   fullyParallel: false,
   workers: 1, // one instance, one owner, one shared database

@@ -17,6 +17,7 @@
 //   next with the most likely next action first (here: Deploy from GitHub).
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { GitHubSetupCard } from "@/sources/SetupCard";
 import { ArrowLeft, ArrowRight, Boxes, Check as CheckIcon, Cloud, Database, Download, GitBranch, Globe, HardDrive, LayoutDashboard, Network, RotateCw, Server, Waypoints, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -493,7 +494,7 @@ function ComponentsCard({
           </div>
         </div>
       </div>
-      <ul className="overflow-y-auto border-t border-line [scrollbar-width:thin]" style={{ height: COMPONENT_ROWS * 44 }} aria-busy={q.isPending || undefined}>
+      <ul className="overflow-y-auto border-t border-line" style={{ height: COMPONENT_ROWS * 44 }} aria-busy={q.isPending || undefined}>
         {q.error && !q.data ? (
           <li className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center text-xs">
             <span className="text-fg">{problemOf(q.error).title}</span>
@@ -681,6 +682,7 @@ export function SummaryStep({ wiz, go, finish, onError }: StepProps) {
             })
           }
         />
+        <GitHubSetupCard blocked={toApply && domain ? "Apply first, so GitHub gets this server's new public address." : undefined} />
       </div>
       <Footer back={() => go("storage")} next={apply} nextLabel={toApply ? "Apply" : "Continue"} onSkip={() => finish("/", true)}>
         {/* Short label: the footer must fit Back, this and the widest primary label ("Continue"). */}

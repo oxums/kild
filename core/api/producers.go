@@ -44,6 +44,10 @@ func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Eve
 	now := time.Now()
 	out := &livev1.MetricsSample{}
 	for id, r := range doc.Resources {
+		if r != nil && r.Kind == domain.KindBucket {
+			out.Resources = append(out.Resources, p.s.bucketMetrics(ctx, envID, id)...) // ops_buckets.go
+			continue
+		}
 		if r == nil || !deployable(r.Kind) {
 			continue
 		}

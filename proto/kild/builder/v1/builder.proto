@@ -88,6 +88,10 @@ message Plan {
   string dockerfile_path = 9; // non-empty: the image is built from this Dockerfile (relative to root_dir)
   string build_command = 10;
   string install_command = 11;
+  // Builder-specific settings Detect proposes for the resource, by the same
+  // names as BuildRequest.options (b/gh: artifact, executable). The user
+  // reviews them; the caller passes the accepted ones back as options.
+  map<string, string> options = 12;
 }
 
 message SecretMount {
@@ -112,6 +116,10 @@ message ValidateResponse {
 
 message DetectRequest {
   Source source = 1;
+  // Builder-specific settings of the resource, by the names the builder
+  // documents (b/gh: workflow, artifact, executable, args, branch, baseImage,
+  // port). Builders ignore keys they do not know. Empty: none.
+  map<string, string> options = 2;
 }
 
 message DetectResponse {
@@ -129,6 +137,7 @@ message BuildRequest {
   repeated string platforms = 7;
   BuildResources resources = 8;
   string image_ref = 9; // where to push: "registry.local/p/s:build-id"
+  map<string, string> options = 10; // as DetectRequest.options
 }
 
 message StepStarted {
@@ -160,6 +169,14 @@ message BuildResult {
   Plan plan = 8;
   bytes sbom = 9;
   bytes provenance = 10;
+  // The build ended without an image on purpose (b/gh: the workflow run for
+  // the commit failed or was cancelled, so there is nothing to deploy). The
+  // caller records the deployment as Skipped with skip_reason, not Failed.
+  bool skipped = 11;
+  string skip_reason = 12;
+  // Where the image was really built, for the deployment page (b/gh: the
+  // workflow run's URL). Empty: here.
+  string external_url = 13;
 }
 
 message BuildResponse {

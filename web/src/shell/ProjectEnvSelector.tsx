@@ -50,7 +50,8 @@ export function ProjectEnvSelector() {
       });
   };
 
-  // The fast path for project-level actions; each is also in the command palette.
+  // Right-click fast paths, split by what was clicked: the project half or the environment
+  // half. Every entry is also in the command palette.
   const menu = useContextMenu(() => [
     actionItem("project.new"),
     {
@@ -63,10 +64,30 @@ export function ProjectEnvSelector() {
     actionItem("project.rename"),
     actionItem("project.icon"),
     { kind: "separator" },
+    actionItem("project.delete"),
+  ]);
+  // Environment actions (src/envs/actions.ts).
+  const envMenu = useContextMenu(() => [
     actionItem("env.next"),
     actionItem("env.prev"),
     { kind: "separator" },
-    actionItem("project.delete"),
+    actionItem("env.new"),
+    actionItem("env.duplicate"),
+    actionItem("env.sync"),
+    actionItem("previews.open"),
+    {
+      kind: "item",
+      label: "Copy environment id",
+      icon: Copy,
+      disabled: ctx.envId ? false : "Open an environment first",
+      onSelect: () => void copy(ctx.envId!, "environment id"),
+    },
+    { kind: "separator" },
+    actionItem("env.rename"),
+    actionItem("env.protection"),
+    actionItem("env.requests"),
+    { kind: "separator" },
+    actionItem("env.delete"),
   ]);
 
   return (
@@ -125,6 +146,9 @@ export function ProjectEnvSelector() {
         />
       )}
       <span className="mx-1 h-5 w-px shrink-0 bg-line-strong" aria-hidden />
+      {/* The innermost menu wins, so this half shows environment actions only. */}
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is in the palette */}
+      <div onContextMenu={envMenu} className="flex h-full min-w-0 flex-1">
       <Select
         variant="bare"
         className="min-w-0 flex-1"
@@ -146,6 +170,7 @@ export function ProjectEnvSelector() {
           hint: e.protected ? "Protected" : undefined,
         }))}
       />
+      </div>
     </div>
   );
 }

@@ -78,6 +78,8 @@ type Store struct {
 	r     *sql.DB
 	cfg   *config.Resolver
 	sec   secrets.Sealer
+	// dialect is nil for SQLite; Postgres and MariaDB reuse this code through it (engine.go).
+	dialect Dialect
 
 	hookMu sync.RWMutex
 	hooks  []func(store.Commit)
@@ -151,7 +153,7 @@ func Open(ctx context.Context, opts Options) (*Store, error) {
 	if s.sec == nil {
 		s.sec = secrets.NewEphemeral()
 	}
-	s.conn = &conn{s: s, db: r}
+	s.conn = &conn{s: s, db: s.wrap(r)}
 	if err := s.ensureInstance(ctx); err != nil {
 		_ = s.Close() // the ensureInstance error is the one to report
 		return nil, err
@@ -214,7 +216,12 @@ func (s *Store) Close() error {
 		close(s.stop)
 	}
 	s.done.Wait()
-	_, _ = s.w.Exec(`PRAGMA optimize`)
+	if s.dialect == nil {
+		_, _ = s.w.Exec(`PRAGMA optimize`)
+	}
+	if s.r == s.w {
+		return s.w.Close()
+	}
 	return errors.Join(s.r.Close(), s.w.Close())
 }
 
@@ -234,7 +241,13 @@ func (s *Store) Tx(ctx context.Context, fn func(store.Tx) error) (err error) {
 	if err != nil {
 		return fmt.Errorf("sqlite: begin: %w", err)
 	}
-	c := &conn{s: s, db: sqlTx, tx: &txState{}}
+	if s.dialect != nil {
+		if err := s.dialect.BeginWrite(ctx, sqlTx); err != nil {
+			_ = sqlTx.Rollback()
+			return mapErr(err)
+		}
+	}
+	c := &conn{s: s, db: s.wrap(sqlTx), tx: &txState{}}
 	defer func() {
 		if p := recover(); p != nil {
 			_ = sqlTx.Rollback()
@@ -267,7 +280,7 @@ func (s *Store) Read(ctx context.Context, fn func(store.Ops) error) error {
 		return fmt.Errorf("sqlite: begin read: %w", err)
 	}
 	defer func() { _ = sqlTx.Rollback() }() // ends the read-only snapshot; nothing to undo
-	return fn(&conn{s: s, db: sqlTx, readOnly: true})
+	return fn(&conn{s: s, db: s.wrap(sqlTx), readOnly: true})
 }
 
 // ConfigStore adapts the store to config.Store.
@@ -287,10 +300,48 @@ func (c configStore) DeleteOverride(ref config.Ref, key string) error {
 
 // ---- conn: one implementation of store.Ops over a pool or a transaction ----
 
-type querier interface {
+// Querier is the SQL surface the store code runs on: a pool or a transaction,
+// possibly wrapped by a Dialect that rewrites the SQLite-dialect SQL.
+type Querier interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) Row
+}
+
+// Row is one result row: *sql.Row, or a dialect's emulation of it.
+type Row interface {
+	Scan(dest ...any) error
+	Err() error
+}
+
+type querier = Querier
+
+// stdDB is what *sql.DB and *sql.Tx have in common.
+type stdDB interface {
 	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+// sqlQuerier adapts *sql.DB and *sql.Tx to Querier.
+type sqlQuerier struct{ db stdDB }
+
+func (q sqlQuerier) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	return q.db.ExecContext(ctx, query, args...)
+}
+func (q sqlQuerier) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return q.db.QueryContext(ctx, query, args...)
+}
+func (q sqlQuerier) QueryRowContext(ctx context.Context, query string, args ...any) Row {
+	return q.db.QueryRowContext(ctx, query, args...)
+}
+
+// wrap adapts a pool or transaction, through the dialect when there is one.
+func (s *Store) wrap(db stdDB) Querier {
+	if s.dialect != nil {
+		return s.dialect.Wrap(sqlQuerier{db})
+	}
+	return sqlQuerier{db}
 }
 
 type conn struct {
@@ -421,6 +472,9 @@ func mapErr(err error) error {
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return store.ErrNotFound
+	}
+	if mapped := mapDialectErr(err); mapped != nil {
+		return mapped
 	}
 	var se *sqlite.Error
 	if errors.As(err, &se) {

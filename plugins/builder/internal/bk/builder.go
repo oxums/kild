@@ -246,12 +246,17 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		return nil, connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("only %s free under %s; builds need at least %s. Free space, prune build caches, or set workDir to a larger disk", size(int64(free)), dir, size(minFreeBytes))) //nolint:gosec // free fits
 	}
 	j := &Job{Req: r, Dir: dir}
+	inFlight := func() {} // marks this build on the shared daemon, so a settings change never restarts it mid-build
+	defer func() { inFlight() }()
 	// BuildKit first: while it can't start, a retried build never fetches the source again.
 	if err := step(emit, "buildkit", "connect to BuildKit", func(log func(string)) error {
-		t, err := b.Daemon.Ensure(ctx, c, b.Env.StateDir)
-		j.Tools = t
+		t, done, err := b.Daemon.Ensure(ctx, c, b.Env.StateDir)
+		j.Tools, inFlight = t, done
 		if err == nil {
 			log("BuildKit " + helperBuildKit.Version + " at " + t.Addr)
+		}
+		if t.Note != "" {
+			log(t.Note)
 		}
 		return err
 	}); err != nil {

@@ -66,6 +66,7 @@ type Config struct {
 	CommandTimeoutMs int      `json:"commandTimeoutMillis"`
 	MinIntervalMs    int      `json:"minIntervalMillis"`
 	ManageSysctls    bool     `json:"manageSysctls"`
+	UnprivPortStart  int      `json:"unprivilegedPortStart"`
 }
 
 var instanceSchema = []byte(`{
@@ -103,7 +104,9 @@ var instanceSchema = []byte(`{
     "minIntervalMillis": {"type": "integer", "default": 250, "minimum": 50, "maximum": 60000, "title": "Fastest traffic sample",
       "description": "Counters are read from the kernel at most this often, however many watchers there are.", "x-ui": {"group": "Limits", "order": 32, "unit": "ms", "advanced": true}},
     "manageSysctls": {"type": "boolean", "default": true, "title": "Turn on IP forwarding",
-      "description": "Set net.ipv4.ip_forward=1 when it is off. Without it workloads have no internet access.", "x-ui": {"group": "Host", "order": 42, "advanced": true}}
+      "description": "Set net.ipv4.ip_forward=1 when it is off. Without it workloads have no internet access.", "x-ui": {"group": "Host", "order": 42, "advanced": true}},
+    "unprivilegedPortStart": {"type": "integer", "default": 0, "minimum": -1, "maximum": 65535, "title": "Lowest port any workload user may listen on",
+      "description": "net.ipv4.ip_unprivileged_port_start inside each workload's own network namespace. 0 (Docker's default) lets images like nginx listen on port 80 without root on the host: workloads run in a user namespace, so they have no say over a namespace the host owns. -1 keeps the kernel's 1024.", "x-ui": {"group": "Host", "order": 43, "advanced": true}}
   }
 }`)
 
@@ -554,7 +557,7 @@ func (n *network) ensureAtt(ctx context.Context, ns *netState, as *attState) err
 		ip6 = netip.PrefixFrom(a, gw6.Bits())
 	}
 	path, err := n.dp.ensureWorkload(ctx, workloadSpec{NS: n.nsName(as.seq), Veth: veth, Bridge: n.bridgeName(ns.index),
-		IP4: ip4, IP6: ip6, GW4: gw4.Addr(), GW6: gw6.Addr(), MTU: n.cfg.Get().MTU})
+		IP4: ip4, IP6: ip6, GW4: gw4.Addr(), GW6: gw6.Addr(), MTU: n.cfg.Get().MTU, UnprivPortStart: n.cfg.Get().UnprivPortStart})
 	if err != nil {
 		return err
 	}

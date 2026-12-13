@@ -42,17 +42,21 @@ type ResourcePatch struct {
 	SharedVariables *[]string          `json:"sharedVariables,omitempty" doc:"Replaces the environment's shared variables attached to this resource, by key."`
 	Volumes         []VolumeMount      `json:"volumes,omitempty" doc:"Replaces the attached volumes, in mount order ([] detaches all). At most limits.service.volumes; mount paths unique per service."`
 	VolumeGroup     *string            `json:"volumeGroup,omitempty" doc:"Volumes: a size group id to join (its own size goes away), or \"\" to leave (it keeps config.sizeBytes if given, else the group's max)."`
+	Files           *[]FileMountInput  `json:"files,omitempty" doc:"Replaces the mounted files, in tab order ([] unmounts all). At most limits.service.files; paths unique per service."`
+
+	files []domain.FileMount // Files, validated and sealed by prepareFiles
 }
 
 type changeIn struct {
 	ID   string `path:"id"`
 	Body struct {
-		Op         string                          `json:"op" enum:"create,update,delete,shared,group"`
+		Op         string                          `json:"op" enum:"create,update,delete,shared,group,files"`
 		Input      *NewServiceInput                `json:"input,omitempty" doc:"For create."`
 		ResourceID string                          `json:"resourceId,omitempty" doc:"For update and delete."`
 		Patch      *ResourcePatch                  `json:"patch,omitempty" doc:"For update."`
 		Shared     map[string]*SharedVariableInput `json:"shared,omitempty" doc:"For shared: the environment's shared variables to set (null removes one)."`
 		Group      *VolumeGroupChange              `json:"group,omitempty" doc:"For group: create, edit or delete a volume size group."`
+		Files      map[string]*SharedFileInput     `json:"files,omitempty" doc:"For files: the environment's shared files to set (null removes one and unmounts it everywhere)."`
 	}
 }
 
@@ -155,6 +159,9 @@ func (s *Server) registerEnvs() {
 				return nil, s.fail(err)
 			}
 			e, _, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			if err == nil {
+				err = s.approvalGate(ctx, p, e) // protected environments that require approval (ops_envs_protection.go)
+			}
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -168,6 +175,11 @@ func (s *Server) registerEnvs() {
 			doc := in.Body.Document
 			if doc.Resources == nil {
 				doc.Resources = map[string]*domain.Resource{}
+			}
+			if head, err := s.st.GetRevision(ctx, e.ID, 0); err == nil { // sources.github.share (ops_envs_sources.go)
+				if err := s.repoGate(ctx, p, e.ProjectID, newRepos(head.Document, doc)); err != nil {
+					return nil, s.fail(err)
+				}
 			}
 			var rev *domain.Revision
 			err = s.st.Tx(ctx, func(tx store.Tx) error {
@@ -197,7 +209,7 @@ func (s *Server) registerEnvs() {
 
 	type revsIn struct {
 		ID string `path:"id"`
-		pageQuery
+		PageQuery
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "list-revisions", Method: http.MethodGet, Path: "/v1/environments/{id}/revisions", Tags: []string{"Environments"},
 		Summary: "Revision history, newest first"},
@@ -385,11 +397,14 @@ func (s *Server) viewCtxTx(ctx context.Context, ops store.Ops, e *domain.Environ
 	if err != nil {
 		return nil, err
 	}
-	return &viewCtx{envID: e.ID, head: head.Number, doc: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting}, nil
+	return &viewCtx{envID: e.ID, head: head.Number, doc: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, inline: s.inlineMax()}, nil
 }
 
 // stage applies one change to the caller's draft and publishes the new draft.
 func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environment, in *changeIn) (*ChangesetView, error) {
+	if err := s.repoGate(ctx, p, e.ProjectID, stagedRepos(in)); err != nil { // sources.github.share (ops_envs_sources.go)
+		return nil, err
+	}
 	var out *ChangesetView
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
 		cs, err := tx.OpenChangeset(ctx, e.ID, p.User.ID)
@@ -419,6 +434,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if cfg == nil {
 				cfg = defaultConfig(ni.Kind)
 			}
+			if err := s.preparePorts(ctx, tx, e, draft, id, &ResourcePatch{Config: cfg}); err != nil {
+				return err
+			}
 			r.Spec = mustJSON(resourceSpec{Source: ni.Source, Config: cfg})
 			patch = domain.Patch{ResourceID: id, Op: domain.PatchPut, Value: mustJSON(r)}
 			if ni.Position != nil {
@@ -437,6 +455,12 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if err := s.prepareVariables(ctx, tx, e, in.Body.ResourceID, in.Body.Patch); err != nil {
 				return err
 			}
+			if err := s.prepareFiles(ctx, tx, e, draft, in.Body.ResourceID, in.Body.Patch); err != nil {
+				return err
+			}
+			if err := s.preparePorts(ctx, tx, e, draft, in.Body.ResourceID, in.Body.Patch); err != nil {
+				return err
+			}
 			mp, err := mergePatchOf(draft, in.Body.ResourceID, cur, in.Body.Patch, s.serviceVolumeLimit(e))
 			if err != nil {
 				return err
@@ -448,6 +472,17 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 		case "shared":
 			if patch, err = s.sharedPatch(ctx, tx, e, draft, in.Body.Shared); err != nil {
 				return err
+			}
+		case "files":
+			fp, err := s.sharedFilesPatches(ctx, tx, e, draft, in.Body.Files)
+			if err != nil {
+				return err
+			}
+			patch = fp[0]
+			for _, p := range fp[1:] {
+				if cs, err = tx.AddPatch(ctx, cs.ID, p); err != nil {
+					return err
+				}
 			}
 		case "group":
 			gp, err := groupPatches(draft, in.Body.Group, time.Now())
@@ -472,7 +507,7 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 				}
 			}
 		default:
-			return fmt.Errorf("%w: op must be create, update, delete, shared or group", store.ErrInvalid)
+			return fmt.Errorf("%w: op must be create, update, delete, shared, group or files", store.ErrInvalid)
 		}
 		if cs, err = tx.AddPatch(ctx, cs.ID, patch); err != nil {
 			return err
@@ -573,6 +608,13 @@ func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *R
 			mp["volumes"] = vols
 		}
 	}
+	if rp.Files != nil {
+		if len(rp.files) == 0 {
+			mp["files"] = nil
+		} else {
+			mp["files"] = rp.files
+		}
+	}
 	if len(spec) > 0 {
 		mp["spec"] = spec
 	}
@@ -635,6 +677,12 @@ func (s *Server) discard(ctx context.Context, p *auth.Principal, e *domain.Envir
 
 // apply appends the caller's draft as a revision and, with deploy, starts deployments.
 func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environment, ifMatchHdr, message string, deploy, confirm bool) (*domain.Revision, []DeploymentView, error) {
+	if err := s.approvalGate(ctx, p, e); err != nil { // protected environments that require approval (ops_envs_protection.go)
+		return nil, nil, err
+	}
+	if err := s.applyRepoGate(ctx, p, e); err != nil { // sources.github.share (ops_envs_sources.go)
+		return nil, nil, err
+	}
 	var rev *domain.Revision
 	deps := []DeploymentView{}
 	err := s.st.Tx(ctx, func(tx store.Tx) error {

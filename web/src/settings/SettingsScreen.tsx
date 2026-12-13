@@ -7,11 +7,14 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  Archive,
+  HardDrive,
   Asterisk,
   Box,
   ChartSpline,
   Command,
   FlaskConical,
+  FolderGit2,
   Keyboard,
   KeyRound,
   Laugh,
@@ -31,10 +34,11 @@ import {
   Smile,
   Sparkles,
   Grid3x3,
+  ScrollText,
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api/api";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
@@ -46,9 +50,16 @@ import { SearchInput } from "@/ui/input";
 import { Tip } from "@/ui/tooltip";
 import { SettingControl } from "./screen-controls";
 import { ColorPreview, MotionPreview } from "./screen-previews";
-import { searchSetting, type SearchHit } from "./screen-search";
+import { matchWords, prepareDoc, splitQuery, type SearchHit } from "./screen-search";
 import { previewSetting, resetSetting, writeSetting } from "./screen-write";
+import { GitHubSourcesSection } from "@/sources/GitHubSourcesSection";
 import { SecuritySection } from "./security";
+import { BackupsSettingsCard } from "@/backups/SettingsCard";
+import { CacheSettingsCard } from "@/cache/SettingsCard";
+import { UpdatesCard } from "@/update/UpdatesCard";
+import { TokensSettingsCard } from "@/tokens/SettingsCard";
+import { TeamNavLink } from "@/team/TeamNavLink";
+import { AuditSettingsCard } from "@/audit/SettingsCard";
 import { allDefs, getSetting, loadResolved, mergeDefs, resolvedSetting, sourceOf, useResolvedSetting, useSettingsVersion } from "./store";
 import type { SettingDef } from "./types";
 
@@ -79,15 +90,23 @@ const GROUPS: Record<string, GroupMeta> = {
   "ui.auth": { title: "Sign-in & setup", icon: KeyRound },
   "ui.mock": { title: "Demo data", icon: FlaskConical, blurb: "The in-browser backend used with ?mock=1." },
   "ui.components": { title: "Components", icon: Box },
+  "sources.github": { title: "Sources", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
+  "ui.backups": { title: "Backups", icon: Archive, blurb: "Backups, restores and instance export. Destinations and every policy are on their own page.", preview: () => <BackupsSettingsCard /> },
+  "ui.cache": { title: "Build cache", icon: HardDrive, blurb: "Build cache usage and hit rates, the registry's pull-through cache, and image auto-updates are on their own page.", preview: () => <CacheSettingsCard /> },
+  update: { title: "Updates", icon: RotateCw, blurb: "Which releases this instance gets, and one-click updates with automatic rollback.", preview: () => <UpdatesCard /> },
   "ui.security": { title: "Security", icon: ShieldCheck, blurb: "The master key that encrypts every secret on this instance.", preview: () => <SecuritySection /> },
+  "ui.tokens": { title: "API tokens", icon: KeyRound, blurb: "Tokens for the CLI, scripts and CI, and trust rules that let GitHub Actions deploy without a stored secret, are on their own page.", preview: () => <TokensSettingsCard /> },
+  "audit.retention": { title: "Audit log", icon: ScrollText, blurb: "How long audit entries are kept and how often old ones are pruned. The log itself is on its own page.", preview: () => <AuditSettingsCard /> },
+  "audit.value": { title: "Audit values", icon: ScrollText },
+  "audit.export": { title: "Audit export", icon: ScrollText },
 };
 /** The Security group's own rows (not settings), so search finds them too. */
-const SECURITY_ROWS = {
+const SECURITY_ROWS = prepareDoc({
   key: "ui.security.recovery_key",
   title: "Recovery key",
   description: "Download the master key's recovery copy again, or rotate the master key. Encryption, secrets, password.",
   group: "Security",
-};
+});
 const ORDER = Object.keys(GROUPS);
 
 function groupOf(d: SettingDef) {
@@ -109,9 +128,9 @@ function useServerSettings() {
   }, [q.data]);
 }
 
-export function SettingsScreen({ query, onQueryChange }: { query: string; onQueryChange(q: string): void }) {
+export function SettingsScreen({ query, onQueryChange, section }: { query: string; onQueryChange(q: string): void; section?: string }) {
   useServerSettings();
-  useSettingsVersion();
+  const version = useSettingsVersion();
   const scroller = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   // Search is focused on arrival and by ⌘F, like the macOS and VS Code settings.
@@ -128,29 +147,40 @@ export function SettingsScreen({ query, onQueryChange }: { query: string; onQuer
   }, []);
   const [active, setActive] = useState(ORDER[0]!);
   const [advanced, setAdvanced] = useState<Set<string>>(() => new Set());
-  const searching = query.trim().length > 0;
+  // Typing updates the field at once; filtering ~400 rows renders at lower priority
+  // and is dropped when the next keystroke lands (React's useDeferredValue).
+  const deferred = useDeferredValue(query);
+  const searching = deferred.trim().length > 0;
 
-  const defs = allDefs();
-  const groups = new Map<string, { def: SettingDef; hit: SearchHit }[]>();
-  const hits = defs.flatMap((d) => {
-    const hit = searchSetting({ key: d.key, title: d.title, description: d.description ?? "", group: metaOf(groupOf(d)).title }, query);
-    return hit ? [{ def: d, hit }] : [];
-  });
-  // Typo-forgiving matches only when nothing matches for real; otherwise they are noise.
-  const exact = hits.some((h) => !h.hit.fuzzy);
-  for (const h of hits) {
-    if (exact && h.hit.fuzzy) continue;
-    const g = groupOf(h.def);
-    groups.set(g, [...(groups.get(g) ?? []), h]);
-  }
-  const securityHit = searching && !!searchSetting(SECURITY_ROWS, query);
-  if (securityHit && !groups.has("ui.security")) groups.set("ui.security", []);
-  if (!searching && !groups.has("ui.security")) groups.set("ui.security", []);
-  const ordered = [...groups.keys()].sort((a, b) => {
-    const ia = ORDER.indexOf(a);
-    const ib = ORDER.indexOf(b);
-    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
-  });
+  // Lowercased once per defs change (version bumps on merges and writes), not per keystroke.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- version is the store's change signal
+  const index = useMemo(() => allDefs().map((d) => ({ def: d, doc: prepareDoc({ key: d.key, title: d.title, description: d.description ?? "", group: metaOf(groupOf(d)).title }) })), [version]);
+  const { groups, ordered, securityHit } = useMemo(() => {
+    const words = splitQuery(deferred);
+    const groups = new Map<string, { def: SettingDef; hit: SearchHit }[]>();
+    const hits: { def: SettingDef; hit: SearchHit }[] = [];
+    for (const { def, doc } of index) {
+      const hit = matchWords(doc, words);
+      if (hit) hits.push({ def, hit });
+    }
+    // Typo-forgiving matches only when nothing matches for real; otherwise they are noise.
+    const exact = hits.some((h) => !h.hit.fuzzy);
+    for (const h of hits) {
+      if (exact && h.hit.fuzzy) continue;
+      const g = groupOf(h.def);
+      const list = groups.get(g);
+      if (list) list.push(h);
+      else groups.set(g, [h]);
+    }
+    const securityHit = words.length > 0 && !!matchWords(SECURITY_ROWS, words);
+    if ((securityHit || !words.length) && !groups.has("ui.security")) groups.set("ui.security", []);
+    const ordered = [...groups.keys()].sort((a, b) => {
+      const ia = ORDER.indexOf(a);
+      const ib = ORDER.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+    });
+    return { groups, ordered, securityHit };
+  }, [index, deferred]);
   const total = [...groups.values()].reduce((n, l) => n + l.length, 0) + (securityHit ? 1 : 0);
 
   const onScroll = () => {
@@ -169,6 +199,23 @@ export function SettingsScreen({ query, onQueryChange }: { query: string; onQuer
     if (el && s) el.scrollTo({ top: s.offsetTop - el.offsetTop - 16, behavior: "smooth" });
     setActive(g);
   };
+  // ?section=<group>: scroll to it and light it up briefly (links from GitHub's return page, toasts, docs).
+  const [flash, setFlash] = useState<string | null>(null);
+  const [flashFor, setFlashFor] = useState<string | undefined>(undefined);
+  if (section !== flashFor) {
+    setFlashFor(section);
+    setFlash(section ?? null);
+  }
+  useEffect(() => {
+    if (!section) return;
+    const raf = requestAnimationFrame(() => jump(section));
+    const t = setTimeout(() => setFlash(null), getSetting("ui.sources.highlight_duration"));
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(t);
+    };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- once per deep link; jump reads the latest layout
+  }, [section]);
 
   return (
     <div className="mx-auto flex h-full max-w-5xl gap-8 px-2 pt-4">
@@ -207,6 +254,7 @@ export function SettingsScreen({ query, onQueryChange }: { query: string; onQuer
             );
           })}
         </ul>
+        <TeamNavLink />
       </nav>
 
       <div ref={scroller} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto pb-24" style={{ scrollbarGutter: "stable" }}>
@@ -217,7 +265,7 @@ export function SettingsScreen({ query, onQueryChange }: { query: string; onQuer
           </span>
         </div>
         {ordered.length === 0 ? (
-          <EmptyState icon={Settings2} title={`No settings match “${query}”`} body="Try a shorter word, or a key like ui.motion.speed." />
+          <EmptyState icon={Settings2} title={`No settings match “${deferred}”`} body="Try a shorter word, or a key like ui.motion.speed." />
         ) : (
           ordered.map((g) => {
             const m = metaOf(g);
@@ -226,7 +274,14 @@ export function SettingsScreen({ query, onQueryChange }: { query: string; onQuer
             const adv = searching ? [] : rows.filter((r) => r.def.advanced);
             const showAdv = advanced.has(g);
             return (
-              <section key={g} data-group={g} className="mb-8 scroll-mt-4">
+              <section
+                key={g}
+                data-group={g}
+                className={cn(
+                  "mb-8 scroll-mt-4 rounded-xl transition-[box-shadow,background-color] duration-700 ease-out",
+                  flash === g && "bg-accent/[0.05] shadow-[0_0_0_8px_color-mix(in_oklab,var(--color-accent),transparent_90%)]",
+                )}
+              >
                 <header className="mb-2 flex items-center gap-2.5">
                   <span className="grid size-6 place-items-center rounded-[7px] bg-surface-3 text-fg">
                     <m.icon size={13} strokeWidth={2} />
@@ -354,7 +409,8 @@ const sourceStyle = {
   you: "bg-accent/15 text-accent",
 } as const;
 
-function Row({ def, hit }: { def: SettingDef; hit: SearchHit }) {
+// Memoised: a row re-renders only when its own hit changes; its value comes from useResolvedSetting.
+const Row = memo(function Row({ def, hit }: { def: SettingDef; hit: SearchHit }) {
   const r = useResolvedSetting(def.key);
   const value = r?.value !== undefined ? r.value : def.default;
   const source = sourceOf(r);
@@ -419,4 +475,4 @@ function Row({ def, hit }: { def: SettingDef; hit: SearchHit }) {
       </div>
     </div>
   );
-}
+});

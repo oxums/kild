@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -30,11 +29,9 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if err != nil {
 		return err
 	}
-	image := firstOf(d.ImageDigest, snap.Image)
-	env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
-	if err != nil {
-		_, ferr := e.fail(ctx, d, domain.DeployFailed, err.Error())
-		return ferr
+	d, ok, err := e.preDeploy(ctx, d, snap)
+	if err != nil || !ok {
+		return err
 	}
 	if len(snap.Volumes) > 0 {
 		// A volume cannot be mounted twice: stop the previous deployment first (docs/03 "Volumes force stop-before-start").
@@ -49,34 +46,12 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 			"Set replicas to 1 in the service's settings, or detach the volume, and deploy again.", n))
 		return err
 	}
-	e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Starting %d replica(s) of %s", n, image))
-	for i := range n {
-		net, _, err := e.attach(ctx, d, snap, workloadID(d.ID, i), i)
-		if err != nil {
-			return err
-		}
-		spec := e.workloadSpec(d, snap, image, env, i, net)
-		if err := e.leaseMounts(ctx, d, snap, spec); err != nil {
-			_, ferr := e.fail(ctx, d, domain.DeployFailed, err.Error()+". Check the volume driver in Settings → Components and deploy again.")
+	if msg, err := e.startReplicas(ctx, c, d, snap, n); err != nil || msg != "" {
+		if msg != "" {
+			_, ferr := e.fail(ctx, d, domain.DeployFailed, msg)
 			return ferr
 		}
-		if i == 0 {
-			if msg := e.validate(ctx, c, spec); msg != "" {
-				_, err := e.fail(ctx, d, domain.DeployFailed, msg)
-				return err
-			}
-		}
-		err = retryUnavailable(ctx, e.retry(snap), func() error {
-			_, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
-			return err
-		})
-		if connect.CodeOf(err) == connect.CodeInvalidArgument || connect.CodeOf(err) == connect.CodeFailedPrecondition {
-			_, ferr := e.fail(ctx, d, domain.DeployFailed, "The container backend refused the workload: "+connectMsg(err))
-			return ferr
-		}
-		if err != nil {
-			return err
-		}
+		return err
 	}
 	if err := e.callHook(ctx, "deploying.applied", d.ID); err != nil {
 		return err
@@ -130,6 +105,14 @@ func (e *Engine) validate(ctx context.Context, c containerv1connect.ContainerSer
 // >= 0: under the service's hostname aliases; a cron run: none) and returns
 // where the backend joins it, and the attachment id.
 func (e *Engine) attach(ctx context.Context, d *domain.Deployment, snap *Snapshot, wid string, replica int) (*containerv1.NetworkJoin, string, error) {
+	if replica >= 0 {
+		e.lb.forget(wid) // a (re)started replica is judged afresh
+	}
+	return e.attachAs(ctx, d, snap, wid, aliasesFor(snap, replica, true))
+}
+
+// attachAs is attach with explicit aliases (Attach is idempotent per workload and updates them).
+func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snapshot, wid string, aliases []string) (*containerv1.NetworkJoin, string, error) {
 	id := snap.Bindings[KindNetwork]
 	if id == "" {
 		return nil, "", nil // no network component: the backend's default networking
@@ -148,10 +131,6 @@ func (e *Engine) attach(ctx context.Context, d *domain.Deployment, snap *Snapsho
 			return err
 		}
 		nw = ens.Msg.Network
-		aliases := []string{}
-		if snap.Hostname != "" && replica >= 0 {
-			aliases = append(aliases, snap.Hostname, strconv.Itoa(replica+1)+"."+snap.Hostname)
-		}
 		req := &networkv1.AttachRequest{NetworkId: d.EnvironmentID, WorkloadId: wid, Aliases: aliases, Kind: networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS}
 		if cfg.IngressLimit > 0 || cfg.EgressLimit > 0 {
 			req.Limits = &networkv1.Limits{IngressBps: uint64(max(cfg.IngressLimit, 0)), EgressBps: uint64(max(cfg.EgressLimit, 0))}
@@ -189,8 +168,10 @@ func (e *Engine) attach(ctx context.Context, d *domain.Deployment, snap *Snapsho
 // waitReady polls the replicas until all run and pass their health check,
 // one exits or fails, or the health check timeout passes.
 func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, n int) (domain.DeploymentState, string, error) {
-	timeout := e.healthTimeout(snap)
-	deadline := time.Now().Add(timeout)
+	timeout, prep := e.healthTimeout(snap), e.prepareTimeout(snap)
+	// Pulling and preparing an image is not part of the health check: its
+	// timeout starts once every replica runs.
+	prepDeadline, deadline := time.Now().Add(prep), time.Time{}
 	cfg := specOf(snap.Resource).Config
 	for {
 		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
@@ -198,7 +179,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 			return "", "", err
 		}
 		if err == nil {
-			ready := 0
+			ready, running := 0, 0
 			for _, w := range res.Msg.Workloads {
 				if w.Spec.GetLabels()[LabelCron] != "" {
 					continue
@@ -212,6 +193,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					}
 					return domain.DeployCrashed, fmt.Sprintf("Exited with code %d while starting. Check the deploy logs above; a start command or missing variable is the usual cause.", w.ExitCode), nil
 				case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
+					running++
 					if w.Health == containerv1.Health_HEALTH_HEALTHY || w.Health == containerv1.Health_HEALTH_UNSPECIFIED {
 						ready++
 					}
@@ -220,8 +202,16 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 			if ready >= n {
 				return domain.DeployActive, "", nil
 			}
+			if running >= n && deadline.IsZero() {
+				deadline = time.Now().Add(timeout)
+			}
 		}
-		if time.Now().After(deadline) {
+		if deadline.IsZero() {
+			if time.Now().After(prepDeadline) {
+				return domain.DeployFailed, fmt.Sprintf("The image was not ready to start within %s (still pulling it or preparing its files). "+
+					"Check the deploy logs above for the slow step, or raise deploy.start.prepare_timeout in Settings → Deploy.", prep), nil
+			}
+		} else if time.Now().After(deadline) {
 			if cfg.HealthcheckPath != "" && snap.Port > 0 {
 				return domain.DeployFailed, fmt.Sprintf("Health check failed: %s on port %d did not answer 200 within %s. Make the app listen on $PORT (%d) and answer 200 there, "+
 					"or change healthcheckPath or healthcheckTimeout in Settings → Deploy.", cfg.HealthcheckPath, snap.Port, timeout, snap.Port), nil
@@ -550,4 +540,46 @@ func (e *Engine) detachOne(ctx context.Context, snap *Snapshot, attID string) {
 	if _, err := n.Detach(ctx, connect.NewRequest(&networkv1.DetachRequest{AttachmentId: attID})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 		e.log.Warn("detach a finished cron run", "attachment", attID, "err", err)
 	}
+}
+
+// startReplicas applies n replicas of d. msg: why the deployment cannot run
+// (the caller fails it); err: retry.
+func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, n int) (string, error) {
+	image := firstOf(d.ImageDigest, snap.Image)
+	env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
+	if err != nil {
+		return err.Error(), nil
+	}
+	files, err := e.specFiles(ctx, d, snap)
+	if err != nil {
+		return err.Error(), nil
+	}
+	e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Starting %d replica(s) of %s", n, image))
+	for i := range n {
+		net, _, err := e.attach(ctx, d, snap, workloadID(d.ID, i), i)
+		if err != nil {
+			return "", err
+		}
+		spec := e.workloadSpec(d, snap, image, env, i, net)
+		spec.Files = files
+		if err := e.leaseMounts(ctx, d, snap, spec); err != nil {
+			return err.Error() + ". Check the volume driver in Settings → Components and deploy again.", nil
+		}
+		if i == 0 {
+			if msg := e.validate(ctx, c, spec); msg != "" {
+				return msg, nil
+			}
+		}
+		err = retryUnavailable(ctx, e.retry(snap), func() error {
+			_, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
+			return err
+		})
+		if connect.CodeOf(err) == connect.CodeInvalidArgument || connect.CodeOf(err) == connect.CodeFailedPrecondition {
+			return "The container backend refused the workload: " + connectMsg(err), nil
+		}
+		if err != nil {
+			return "", err
+		}
+	}
+	return "", nil
 }

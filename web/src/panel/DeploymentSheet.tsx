@@ -10,14 +10,15 @@ import { getAction, runAction } from "@/actions/registry";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
-import type { Deployment } from "@/api/types";
+import type { ComponentInstance, Deployment } from "@/api/types";
 import { ago, duration } from "@/lib/format";
 import { useTopic } from "@/live/LiveProvider";
 import { useLogLines, type LogEntry } from "@/live/logs";
 import { decodeFilter, encodeFilter, isActive, type LogFilter } from "@/logs/filter";
+import { foldProgress } from "@/logs/fold";
 import { LogView } from "@/logs/LogView";
 import { setLogFilter } from "@/logs/store";
-import { getSetting } from "@/settings/store";
+import { getSetting, useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { Sheet } from "@/ui/dialog";
 import { SpinnerScan } from "@/ui/spinners";
@@ -56,6 +57,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const subject = { resourceId: d.resourceId, deploymentId: d.id };
   const [tab, setTab] = useState<LogTab | "diff">(initialTab === "diff-live" ? "diff" : (initialTab ?? "build"));
   const writeUrl = useWriteUrl();
+  const components = useQuery({ queryKey: qk.components, queryFn: () => api.components(), enabled: !!d.containerBackend }).data;
   const built = d.buildStartedAt && d.buildFinishedAt ? Date.parse(d.buildFinishedAt) - Date.parse(d.buildStartedAt) : undefined;
   const can = (id: string) => {
     const a = getAction(id);
@@ -84,11 +86,6 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             </button>
           </Row>
         )}
-        {d.node && (
-          <Row k="Runs on">
-            <span className="font-mono text-xs">{d.node}</span>
-          </Row>
-        )}
         {built !== undefined && (
           <Row k="Build time">
             <span className="font-mono text-xs tabular">{duration(built)}</span>
@@ -107,9 +104,16 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             {d.triggeredBy && <span className="text-fg-subtle"> by {d.triggeredBy}</span>}
           </span>
         </Row>
-        {d.message && (
-          <Row k="Message">
-            <span className="text-fg-muted">{d.message}</span>
+        {(d.node || d.containerBackend) && (
+          <Row k="Runtime">
+            <span className="flex flex-wrap items-baseline gap-x-2 font-mono text-xs">
+              {d.node && <span title="Server">{d.node}</span>}
+              {d.containerBackend && (
+                <span className="text-fg-muted" title="Container backend">
+                  {backendLabel(d.containerBackend, components)}
+                </span>
+              )}
+            </span>
           </Row>
         )}
       </dl>
@@ -158,7 +162,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           value={tab}
           onChange={setTab}
           items={[
-            { value: "build", label: "Build logs" },
+            { value: "build", label: builds(d) ? "Build logs" : "Deploy logs" },
             { value: "runtime", label: "Runtime logs" },
             { value: "diff", label: "Diff" },
           ]}
@@ -173,6 +177,13 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   );
 }
 
+/** A container instance id as people know it: "Containers (c/container)", or the agent's built-in one. */
+function backendLabel(id: string, components: ComponentInstance[] | undefined): string {
+  const c = components?.find((x) => x.id === id);
+  if (c) return c.name === c.component ? c.component : `${c.name} (${c.component})`;
+  return id.startsWith("agent:") ? `c/${id.slice(6)} (agent)` : id;
+}
+
 function Row({ k, children }: { k: string; children: ReactNode }) {
   return (
     <>
@@ -182,24 +193,39 @@ function Row({ k, children }: { k: string; children: ReactNode }) {
   );
 }
 
-/** Lines of one log tab: build output up to the end of the build, runtime output after it. */
+/** Whether this deployment builds; an image deployment only pulls and starts, so its first
+ *  tab is "Deploy logs" with Kild's system lines (pull, start, health check). */
+const builds = (d: Deployment) => !!(d.repoUrl || d.buildStartedAt || d.state === "building");
+
+/** Lines of one log tab, by stream: builder output is build, process output is runtime;
+ *  Kild's own system lines go to whichever phase they were written in. Splitting by time
+ *  alone put every line in Build when buildFinishedAt was missing. */
 function splitLines(all: readonly LogEntry[], d: Deployment, tab: LogTab): LogEntry[] {
-  const end = d.buildFinishedAt ? Date.parse(d.buildFinishedAt) : Infinity;
-  return all.filter((l) => l.deploymentId === d.id && (tab === "build" ? l.timeMs <= end : l.timeMs > end));
+  if (!builds(d)) return all.filter((l) => l.deploymentId === d.id && (l.stream === "system") === (tab === "build"));
+  // shortcut: the server doesn't record buildFinishedAt yet, so the last builder line marks the
+  // end of the build once the deployment has moved past it; drop this when it does.
+  const lastBuild = all.reduce((t, l) => (l.deploymentId === d.id && l.stream === "build" ? Math.max(t, l.timeMs) : t), -Infinity);
+  const end = d.buildFinishedAt ? Date.parse(d.buildFinishedAt) : d.state === "queued" || d.state === "waiting" || d.state === "building" ? Infinity : lastBuild;
+  const isBuild = (l: LogEntry) => l.stream === "build" || (l.stream === "system" && l.timeMs <= end);
+  return all.filter((l) => l.deploymentId === d.id && isBuild(l) === (tab === "build"));
 }
 
 function DeploymentLogs({ d, tab, onFilter }: { d: Deployment; tab: LogTab; onFilter: (f: LogFilter) => void }) {
   useTopic(`resource.${d.resourceId}.logs`);
   const { ring, version } = useLogLines(d.resourceId);
+  const fold = useSetting("ui.logs.fold_progress");
   // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- the ring is mutable; version changes on every append
-  const lines = useMemo(() => splitLines(ring.toArray(), d, tab), [ring, version, d, tab]);
+  const lines = useMemo(() => {
+    const all = splitLines(ring.toArray(), d, tab);
+    return fold && tab === "build" ? foldProgress(all) : all;
+  }, [ring, version, d, tab, fold]);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setWaited(true), getSetting("ui.live.pill_delay"));
     return () => clearTimeout(t);
   }, []);
   const live = IN_PROGRESS.has(d.state);
-  const what = tab === "build" ? "build" : "runtime";
+  const what = tab === "runtime" ? "runtime" : builds(d) ? "build" : "deploy";
   return (
     <LogView
       key={`${d.id}:${tab}`}

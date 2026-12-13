@@ -36,6 +36,6 @@ func RunLogDriver(string) {
 	os.Exit(1)
 }
 
-func remappedSnapshot(id string, img containerd.Image, _ uint32) containerd.NewContainerOpts {
-	return containerd.WithNewSnapshot(id, img) // never reached: Configure refuses non-Linux hosts
+func remappedSnapshot(_ context.Context, _ *containerd.Client, _, id string, img containerd.Image, _ uint32) (containerd.NewContainerOpts, bool) {
+	return containerd.WithNewSnapshot(id, img), true // never reached: Configure refuses non-Linux hosts
 }

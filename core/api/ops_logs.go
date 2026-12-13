@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -75,8 +76,8 @@ var (
 	setPastebinMax = config.NewInt("logs.share.pastebin.max_bytes", 512_000,
 		config.Desc("Pastebin size limit", "Largest upload sent to Pastebin (free accounts: 512 KB)."),
 		config.Range(1, 100_000_000), config.UnitOf("bytes"), config.IsAdvanced())
-	setShockbinURL = config.NewString("logs.share.shockbin.url", "https://shockbin.blitzw.in/",
-		config.Desc("shockbin address", "Upload endpoint of a shockbin instance (PUT, raw body). shockbin can be self-hosted."), config.IsAdvanced())
+	setShockbinURL = config.NewString("logs.share.shockbin.url", "https://paste.shockbyte.com/",
+		config.Desc("shockbin address", "Address of a Hastebin server (Shockbyte's paste by default). Kild posts to <address>documents and links <address><key>; any Hastebin can be used."), config.IsAdvanced())
 	setShockbinMax = config.NewInt("logs.share.shockbin.max_bytes", 1_000_000,
 		config.Desc("shockbin size limit", "Largest upload sent to shockbin."),
 		config.Range(1, 100_000_000), config.UnitOf("bytes"), config.IsAdvanced())
@@ -86,6 +87,7 @@ var (
 
 type shareProvider struct {
 	ID, Name string
+	url      config.StringSetting // where it uploads, named in errors
 	maxBytes config.IntSetting
 	// expiry says how long the paste lives, for the confirmation.
 	expiry func(*config.Resolver) string
@@ -97,7 +99,7 @@ type shareProvider struct {
 var pastebinExpiryText = map[string]string{"N": "Never", "10M": "10 minutes", "1H": "1 hour", "1D": "1 day", "1W": "1 week", "2W": "2 weeks", "1M": "1 month", "6M": "6 months", "1Y": "1 year"}
 
 var shareProviders = []*shareProvider{
-	{ID: "paste.rs", Name: "paste.rs", maxBytes: setPasteRsMax,
+	{ID: "paste.rs", Name: "paste.rs", url: setPasteRsURL, maxBytes: setPasteRsMax,
 		expiry: func(*config.Resolver) string { return "Kept until deleted (paste.rs has no expiry)" },
 		upload: func(ctx context.Context, c *http.Client, cfg *config.Resolver, text, _ string) (string, bool, error) {
 			status, body, err := shareDo(ctx, c, http.MethodPost, setPasteRsURL.Get(cfg, config.Instance), "text/plain; charset=utf-8", strings.NewReader(text))
@@ -105,12 +107,12 @@ var shareProviders = []*shareProvider{
 				return "", false, err
 			}
 			if status != http.StatusCreated && status != http.StatusPartialContent {
-				return "", false, fmt.Errorf("paste.rs answered %d: %s", status, short(body))
+				return "", false, refused("paste.rs", status, body)
 			}
 			link, err := firstURL(body, setPasteRsURL.Get(cfg, config.Instance))
 			return link, status == http.StatusPartialContent, err
 		}},
-	{ID: "pastebin", Name: "Pastebin", maxBytes: setPastebinMax,
+	{ID: "pastebin", Name: "Pastebin", url: setPastebinURL, maxBytes: setPastebinMax,
 		expiry: func(cfg *config.Resolver) string {
 			return pastebinExpiryText[setPastebinExpiry.Get(cfg, config.Instance)]
 		},
@@ -134,23 +136,24 @@ var shareProviders = []*shareProvider{
 				return "", false, err
 			}
 			if b := strings.TrimSpace(string(body)); status != http.StatusOK || strings.HasPrefix(b, "Bad API request") {
-				return "", false, fmt.Errorf("pastebin answered %d: %s", status, short(body))
+				return "", false, refused("Pastebin", status, body)
 			}
 			link, err := firstURL(body, "")
 			return link, false, err
 		}},
-	{ID: "shockbin", Name: "shockbin", maxBytes: setShockbinMax,
+	{ID: "shockbin", Name: "shockbin", url: setShockbinURL, maxBytes: setShockbinMax,
 		expiry: func(*config.Resolver) string { return "Kept until deleted (shockbin has no expiry)" },
 		upload: func(ctx context.Context, c *http.Client, cfg *config.Resolver, text, _ string) (string, bool, error) {
-			status, body, err := shareDo(ctx, c, http.MethodPut, setShockbinURL.Get(cfg, config.Instance), "text/plain; charset=utf-8", strings.NewReader(text))
+			base := strings.TrimRight(setShockbinURL.Get(cfg, config.Instance), "/") + "/"
+			status, body, err := shareDo(ctx, c, http.MethodPost, base+"documents", "text/plain; charset=utf-8", strings.NewReader(text))
 			if err != nil {
 				return "", false, err
 			}
-			if status < 200 || status > 299 {
-				return "", false, fmt.Errorf("shockbin answered %d: %s", status, short(body))
+			var doc struct{ Key string }
+			if status < 200 || status > 299 || json.Unmarshal(body, &doc) != nil || doc.Key == "" {
+				return "", false, refused("shockbin", status, body)
 			}
-			link, err := firstURL(body, setShockbinURL.Get(cfg, config.Instance))
-			return link, false, err
+			return base + url.PathEscape(doc.Key), false, nil
 		}},
 }
 
@@ -185,6 +188,20 @@ func firstURL(body []byte, base string) (string, error) {
 		return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(code, "/"), nil
 	}
 	return "", fmt.Errorf("the service answered without a link: %s", short(body))
+}
+
+var reTitle = regexp.MustCompile(`(?is)<title>\s*(.*?)\s*</title>`)
+
+// refused explains an answer that isn't a paste: an HTML error page shows only
+// its title, never the markup.
+func refused(name string, status int, body []byte) error {
+	why := short(body)
+	if m := reTitle.FindSubmatch(body); m != nil {
+		why = string(m[1])
+	} else if bytes.Contains(bytes.ToLower(body), []byte("<html")) {
+		why = http.StatusText(status)
+	}
+	return fmt.Errorf("%s refused the upload (HTTP %d: %s). The problem is on %s's side: try another service, or try again later. If it keeps failing, %s may have changed how uploads work", name, status, why, name, name)
 }
 
 func short(b []byte) string {
@@ -475,8 +492,15 @@ func (s *Server) registerLogs() {
 			if err != nil {
 				s.log.Warn("log share failed", "provider", prov.ID, "err", err)
 				detail := err.Error()
-				if errors.Is(err, context.DeadlineExceeded) {
-					detail = prov.Name + " did not answer in time."
+				var dnsErr *net.DNSError
+				var opErr *net.OpError
+				switch {
+				case errors.Is(err, context.DeadlineExceeded):
+					detail = fmt.Sprintf("%s did not answer within %s. Try again, or raise the setting %s.", prov.Name, setShareTimeout.Get(s.cfg, config.Instance), setShareTimeout.Key)
+				case errors.As(err, &dnsErr):
+					detail = fmt.Sprintf("Kild could not find %s: the name %q doesn't resolve from this server. Check the address in the setting %s, and that this server's DNS works (try: nslookup %s).", prov.Name, dnsErr.Name, prov.url.Key, dnsErr.Name)
+				case errors.As(err, &opErr):
+					detail = fmt.Sprintf("Kild could not connect to %s (%v). Check this server's internet connection and firewall, and the address in the setting %s.", prov.Name, opErr.Err, prov.url.Key)
 				}
 				return nil, problem(http.StatusBadGateway, "upload_failed", "Upload to "+prov.Name+" failed", detail)
 			}
@@ -493,6 +517,8 @@ type logLineJSON struct {
 	Text         string `json:"text"`
 	DeploymentID string `json:"deploymentId,omitempty"`
 	Level        string `json:"level"`
+	TraceID      string `json:"traceId,omitempty"`
+	SpanID       string `json:"spanId,omitempty"`
 }
 
 func (s *Server) serveLogStream(w http.ResponseWriter, r *http.Request) {
@@ -560,7 +586,7 @@ func (s *Server) serveLogStream(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			last = l.Seq
-			j, _ := json.Marshal(logLineJSON{l.Seq, l.TimeMs, l.Stream, l.Text, l.DeploymentId, lineLevel(l, f.stderrLevel)})
+			j, _ := json.Marshal(logLineJSON{l.Seq, l.TimeMs, l.Stream, l.Text, l.DeploymentId, lineLevel(l, f.stderrLevel), l.TraceId, l.SpanId})
 			if ndjson {
 				buf.Write(j)
 				buf.WriteByte('\n')

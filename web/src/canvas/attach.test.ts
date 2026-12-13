@@ -1,19 +1,34 @@
 import { describe, expect, it } from "vitest";
-import type { Volume } from "@/api/types";
-import { attachRows, freeMountPath, mountPathError, nodeHeight } from "./attach";
+import type { FileView, Volume } from "@/api/types";
+import { attachRows, freeMountPath, moreLabel, mountPathError, nodeHeight, volumeUsage, type AttachRow } from "./attach";
 
 const vol = (id: string): Volume => ({ id, name: id, usedBytes: 0, sizeBytes: 1, mountPath: `/${id}` });
+const file = (id: string): FileView => ({ id, path: `/config/${id}`, name: id, source: "text", template: true, sealed: false, binary: false, mode: "0444", sizeBytes: 3 });
+const label = (r: AttachRow) => (r.kind === "volume" ? r.volume.id : r.kind === "file" ? r.file.id : `+${r.count}`);
 
 describe("attachment tabs", () => {
   it("stacks one row per volume, in mount order", () => {
     const rows = attachRows([vol("a"), vol("b"), vol("c")], 0, 4);
-    expect(rows.map((r) => (r.kind === "volume" ? r.volume.id : r.count))).toEqual(["a", "b", "c"]);
+    expect(rows.map(label)).toEqual(["a", "b", "c"]);
     expect(nodeHeight(108, 26, rows.length)).toBe(108 + 3 * 26);
   });
   it("collapses past the limit into one +N row (files from P2 count)", () => {
     const rows = attachRows([vol("a"), vol("b"), vol("c")], 3, 4);
-    expect(rows.map((r) => (r.kind === "volume" ? r.volume.id : `+${r.count}`))).toEqual(["a", "b", "c", "+3"]);
+    expect(rows.map(label)).toEqual(["a", "b", "c", "+3"]);
     expect(attachRows([vol("a"), vol("b")], 0, 1)).toEqual([{ kind: "more", count: 2 }]);
+  });
+  it("stacks files after volumes and folds the rest into “+N files”", () => {
+    const rows = attachRows([vol("a")], [file("x"), file("y"), file("z"), file("w")], 4);
+    expect(rows.map(label)).toEqual(["a", "x", "y", "+2"]);
+    expect(moreLabel(rows[3] as { count: number; files?: number })).toBe("+2 files");
+    expect(attachRows([vol("a")], [file("x")], 4).map(label)).toEqual(["a", "x"]);
+    expect(nodeHeight(108, 26, rows.length)).toBe(108 + 4 * 26);
+  });
+  it("says “more” when volumes are folded too", () => {
+    const rows = attachRows([vol("a"), vol("b"), vol("c")], [file("x")], 2);
+    expect(rows.map(label)).toEqual(["a", "+3"]);
+    expect(moreLabel(rows[1] as { count: number; files?: number })).toBe("+3 more");
+    expect(moreLabel({ count: 1, files: 1 })).toBe("+1 file");
   });
   it("height depends on the attachment list only, not on usage", () => {
     const loaded = attachRows([{ ...vol("a"), usedBytes: 9e9 }], 0, 4);
@@ -41,5 +56,14 @@ describe("volume sizes", () => {
     expect(sizeChoices("1, 5,10 x", 0)).toEqual([G, 5 * G, 10 * G]);
     expect(sizeChoices("1, 5, 10", 5 * G)).toEqual([10 * G]);
     expect(sizeChoices("1, 5", 0, 3 * G)).toEqual([G, 3 * G, 5 * G]);
+  });
+});
+
+describe("volume usage bar (Files tab)", () => {
+  it("uses the volume's own size, or its group's shared max", () => {
+    expect(volumeUsage({ usedBytes: 25, sizeBytes: 100 }, [])).toEqual({ used: 25, limit: 100, pct: 0.25, grouped: false });
+    expect(volumeUsage({ usedBytes: 5, sizeBytes: 0, sizeGroup: "g" }, [{ id: "g", usedBytes: 50, maxBytes: 200 }])).toEqual({ used: 50, limit: 200, pct: 0.25, grouped: true });
+    expect(volumeUsage({ usedBytes: 300, sizeBytes: 100 }, undefined).pct).toBe(1);
+    expect(volumeUsage({ usedBytes: 3, sizeBytes: 0 }, undefined).pct).toBe(0);
   });
 });

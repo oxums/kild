@@ -1,0 +1,109 @@
+---
+title: Updating Kild
+description: Keep Kild up to date — release channels, mirrors, kild update check/apply/rollback, the one-click update in the dashboard, what an update does, and upgrading by rerunning the installer.
+sidebar:
+  order: 1
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Kild updates itself in place: it verifies the new release, takes a database backup point, swaps the binary while keeping the previous one, and rolls back on its own if the new version is not healthy. Your services keep running throughout.
+
+## Release channels
+
+| Channel | What you get |
+|---|---|
+| `stable` | Tagged releases. The default |
+| `beta` | Release candidates (`-beta`, `-rc`), plus stable releases when they are newer |
+| `nightly` | A build of the main branch every night, plus anything newer on beta or stable |
+
+Pick one in **Settings › Updates**, or with the `update.channel` setting:
+
+```yaml
+update:
+  channel: beta
+```
+
+The server checks for a newer release every `update.check.interval` (default 24 hours; `update.check.enabled: false` turns it off) and tells the instance admins once per version, through your notification channels and the in-app inbox. Development builds never check in the background; **Check now** still works.
+
+### Mirrors and private buckets
+
+`update.base_url` points the updater at a mirror, for example an S3 or Cloudflare R2 bucket, instead of GitHub. The mirror uses the same layout as the installer's `--base-url`: a `<channel>.txt` holding the version, and one `v<version>/` directory per release with the archive, `SHA256SUMS`, its signature and an optional `NOTES.md`. See [Install › Mirror](/getting-started/install/#examples).
+
+<Aside type="caution" title="Set the source in the unit, not in instance.yaml">
+The update runs as root, so it only trusts files root owns. The release source and the signature policy (`update.base_url`, `update.github.*`, `update.signature`, `update.cosign.*`) are read from the systemd unit's environment, never from `instance.yaml` or the database, which the `kild` user can write. The installer writes `KILD_UPDATE_BASE_URL` into the unit when you install with `--base-url`; to change it later:
+
+```sh
+sudo systemctl edit kild     # add: [Service] Environment=KILD_UPDATE_BASE_URL=https://releases.example.com/kild
+sudo systemctl restart kild
+```
+
+A GitHub token for a private repository or to lift the API rate limit goes the same way: `Environment=GITHUB_TOKEN=…`.
+</Aside>
+
+## Update
+
+<Tabs>
+<TabItem label="Dashboard">
+
+Open **Settings › Updates**. When a newer release is on your channel, it shows the version and its release notes; **Update now** installs it after you confirm. Each step appears live, and a toast says how it went. **Roll back** (also in the card's context menu and the command palette) goes back to the version before the last update.
+
+The dashboard needs the `kild-update.path` unit the installer sets up: the server only writes a request file, and systemd starts the root updater for it. If the card says one-click updates are off, it names the command to turn them on, usually `sudo systemctl enable --now kild-update.path`.
+
+</TabItem>
+<TabItem label="CLI">
+
+On the server:
+
+```sh
+kild update check              # is a newer release on my channel? (no root needed)
+sudo kild update               # install the newest release on the channel
+sudo kild update --version 0.3.0
+sudo kild update rollback      # go back to the version before the last update
+sudo kild update status        # the current or last run, and the history
+```
+
+`--file kild_0.3.0_linux_amd64.tar.gz` installs an archive you downloaded (offline hosts; verified against the `SHA256SUMS` next to it or `--sha256`). `--dry-run` shows the plan without changing anything. Add `--name` if you installed with `install.sh --name`.
+
+</TabItem>
+</Tabs>
+
+## What an update does
+
+<Steps>
+
+1. **Download** the release archive for this host's architecture (resumable, with retries).
+2. **Verify** its sha256 against `SHA256SUMS`, and the cosign signature of `SHA256SUMS`, signed by Kild's release workflow. `update.signature` decides what happens when cosign is missing: `auto` (default) warns, `require` refuses, `off` skips.
+3. **Stage** the new binary next to the old one and run `kild version` to make sure it runs here.
+4. **Back up** the system database to `backups/kild-<old version>-<time>.db` in the data directory. The newest `update.backups.keep` copies are kept.
+5. **Swap** the binary, keeping the previous one as `kild.previous`.
+6. **Health-check** the new server: it must answer `/v1/health` with the new version within `update.health.timeout` (default 60s).
+7. **Restart the agent** and watch it stay up for `update.agent.settle`. The server goes first, then the agent, so an agent never talks to an older server.
+8. **Roll back** automatically if any of that fails: the previous binary goes back and starts again. The database copy is restored too if the new server never became healthy (`update.rollback.restore_database`); once it has served requests its writes are kept, because database changes in a release are additive and the previous version still reads them.
+
+</Steps>
+
+Workloads are never children of the server or the agent, so services keep serving the whole time; only the dashboard and API are down for a few seconds. An update interrupted halfway (power loss, a killed process) is finished or rolled back the next time the updater runs.
+
+The updater refuses, and says how to proceed, when the release is older than what runs (`--allow-downgrade`), when the disk is short of room (`update.disk.headroom`), when it is not run as root, or when another update is running.
+
+<Aside type="tip">
+`sudo kild update rollback` swaps the running binary and `kild.previous`, so running it twice rolls forward again. `--restore-db` also puts back the database copy from before the last update, after copying the current database aside; changes made since are lost, so it asks you to confirm.
+</Aside>
+
+## With the installer
+
+Rerunning the installer upgrades an existing install. It works today, and it is the way to upgrade a host where the server does not start:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh
+```
+
+Add `--version 0.3.0` to pick a version, or `--channel beta` for the newest beta. Repeat any `--name`, `--prefix` or `--data-dir` you installed with. The installer:
+
+- snapshots the database to `/var/lib/kild/backups/kild-<old version>-<UTC time>.db`;
+- keeps the previous binary as `/usr/local/bin/kild.previous`;
+- restarts the agent and the server and waits for `/v1/health`;
+- puts the previous binary back if the new one crashes or does not become healthy within `KILD_HEALTH_TIMEOUT` seconds (default 60).
+
+If the installed version is already the one asked for, it downloads nothing and only repairs files and units. See [Install › Upgrade](/getting-started/install/#upgrade) for rolling back by hand and the errors it can print.

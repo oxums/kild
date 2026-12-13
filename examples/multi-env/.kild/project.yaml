@@ -1,0 +1,67 @@
+# yaml-language-server: $schema=http://localhost:7680/v1/schemas/project-file.json
+# One base description, two environments and PR previews. Each environment's
+# block is a merge patch over the base: only what differs; null removes.
+version: 1
+project: multi-env
+resources:
+  web:
+    kind: service
+    name: Web
+    spec:
+      source:
+        repo: github.com/acme/shop
+        branch: main
+      config:
+        healthcheckPath: /health
+        replicas: 2
+        domains:
+          - kind: generated
+    variables:
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      FEATURE_NEW_CHECKOUT: "false"
+  db:
+    kind: database
+    name: Postgres
+    spec:
+      source:
+        image: postgres:17
+    variables:
+      POSTGRES_USER: shop
+      POSTGRES_DB: shop
+      POSTGRES_PASSWORD: { secret: true, value: "${{ secret(32) }}" }
+  analytics:
+    kind: service
+    name: Analytics
+    spec:
+      source:
+        image: ghcr.io/umami-software/umami:postgresql-latest
+    variables:
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+environments:
+  production:
+    resources:
+      web:
+        spec:
+          config:
+            replicas: 3
+            cpuLimit: 4
+  staging:
+    resources:
+      web:
+        spec:
+          source:
+            branch: develop
+          config:
+            replicas: 1
+        variables:
+          FEATURE_NEW_CHECKOUT: "true"
+      # Staging runs without analytics.
+      analytics: null
+pr:
+  resources:
+    web:
+      spec:
+        config:
+          replicas: 1
+          sleepWhenIdle: true
+    analytics: null

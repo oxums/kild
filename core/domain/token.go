@@ -18,6 +18,7 @@ const (
 	TokenProject   TokenType = "prj"   // bound to one environment; for CI
 	TokenOAuth     TokenType = "oauth" // MCP clients and third-party apps
 	TokenFederated TokenType = "fed"   // short-lived, exchanged for an OIDC token
+	TokenDeploy    TokenType = "dep"   // bound to one environment; may only read and deploy
 	TokenSession   TokenType = "ses"   // browser session cookie value
 	TokenSetup     TokenType = "setup" // one-time first-admin link
 )

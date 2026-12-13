@@ -1,0 +1,46 @@
+# MySQL. Format: docs/templates.md. Variables follow Railway's MySQL template.
+services:
+  mysql:
+    image: mysql:${VERSION}
+    environment:
+      MYSQL_ROOT_PASSWORD: ${{ secret(32) }}
+      MYSQL_DATABASE: app
+    volumes:
+      - data:/var/lib/mysql
+    x-kild:
+      name: MySQL
+      kind: database
+      icon: { kind: svgl, value: mysql }
+      engine: mysql
+      port: 3306
+      connect: [DATABASE_URL]
+      exports:
+        MYSQLHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        MYSQLPORT: "3306"
+        MYSQLUSER: root
+        MYSQLPASSWORD: ${{ MYSQL_ROOT_PASSWORD }}
+        MYSQLDATABASE: ${{ MYSQL_DATABASE }}
+        MYSQL_URL: mysql://root:${{ MYSQL_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:3306/${{ MYSQL_DATABASE }}
+        DATABASE_URL: mysql://root:${{ MYSQL_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:3306/${{ MYSQL_DATABASE }}
+      backup:
+        dump: [sh, -c, 'mysqldump --single-transaction --routines --triggers -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"']
+        restore: [sh, -c, 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"']
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: mysql
+  title: MySQL
+  description: The popular open-source relational database.
+  category: database
+  tags: [sql, relational, mysql]
+  icon: { kind: svgl, value: mysql }
+  docs: https://dev.mysql.com/doc/
+  quickAdd: true
+  order: 3
+  inputs:
+    - name: VERSION
+      title: Version
+      setting: ui.add.versions.mysql
+      default: "8.4"

@@ -20,14 +20,33 @@ export interface SearchHit {
   fuzzy: boolean;
 }
 
-function substring(hay: string, needle: string): number[] | null {
-  const i = hay.toLowerCase().indexOf(needle);
+/** A doc with its fields lowercased once, so a keystroke does no per-doc string work. */
+export interface PreparedDoc extends SearchDoc {
+  lower: SearchDoc;
+}
+
+export function prepareDoc(doc: SearchDoc): PreparedDoc {
+  return {
+    ...doc,
+    lower: { key: doc.key.toLowerCase(), title: doc.title.toLowerCase(), description: doc.description.toLowerCase(), group: doc.group.toLowerCase() },
+  };
+}
+
+/** Lowercased words of a query; split once per keystroke, not once per doc. */
+export function splitQuery(query: string): string[] {
+  return query.toLowerCase().split(/\s+/).filter(Boolean);
+}
+
+/** Shared so an empty query hands every row the same object and memoised rows skip re-rendering. */
+const EMPTY: SearchHit = Object.freeze({ score: 0, title: [], description: [], key: [], fuzzy: false }) as SearchHit;
+
+function substring(h: string, needle: string): number[] | null {
+  const i = h.indexOf(needle);
   return i < 0 ? null : Array.from({ length: needle.length }, (_, k) => i + k);
 }
 
-/** Characters of needle in order inside hay; null if not all found or too scattered. */
-function subsequence(hay: string, needle: string): number[] | null {
-  const h = hay.toLowerCase();
+/** Characters of needle in order inside h; null if not all found or too scattered. */
+function subsequence(h: string, needle: string): number[] | null {
   const out: number[] = [];
   let from = 0;
   for (const ch of needle) {
@@ -40,34 +59,34 @@ function subsequence(hay: string, needle: string): number[] | null {
   return spread <= needle.length * 3 ? out : null;
 }
 
-export function searchSetting(doc: SearchDoc, query: string): SearchHit | null {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  if (!words.length) return { score: 0, title: [], description: [], key: [], fuzzy: false };
+export function matchWords(doc: PreparedDoc, words: string[]): SearchHit | null {
+  if (!words.length) return EMPTY;
+  const l = doc.lower;
   const hit: SearchHit = { score: 0, title: [], description: [], key: [], fuzzy: false };
   for (const w of words) {
-    const t = substring(doc.title, w);
+    const t = substring(l.title, w);
     if (t) {
       hit.title.push(...t);
       hit.score += t[0] === 0 || doc.title[t[0]! - 1] === " " ? 10 : 6;
       continue;
     }
-    const k = substring(doc.key, w);
+    const k = substring(l.key, w);
     if (k) {
       hit.key.push(...k);
       hit.score += 4;
       continue;
     }
-    const d = substring(doc.description, w);
+    const d = substring(l.description, w);
     if (d) {
       hit.description.push(...d);
       hit.score += 2;
       continue;
     }
-    if (doc.group.toLowerCase().includes(w)) {
+    if (l.group.includes(w)) {
       hit.score += 1;
       continue;
     }
-    const f = w.length >= 3 ? subsequence(doc.title, w) : null;
+    const f = w.length >= 3 ? subsequence(l.title, w) : null;
     if (f) {
       hit.title.push(...f);
       hit.score += 1;
@@ -77,4 +96,9 @@ export function searchSetting(doc: SearchDoc, query: string): SearchHit | null {
     return null;
   }
   return hit;
+}
+
+/** One-off convenience; the Settings screen prepares docs once and calls matchWords. */
+export function searchSetting(doc: SearchDoc, query: string): SearchHit | null {
+  return matchWords(prepareDoc(doc), splitQuery(query));
 }

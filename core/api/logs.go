@@ -104,6 +104,7 @@ func (b *logBuffer) appendAt(resourceID, deploymentID, stream string, at time.Ti
 		if level == "" {
 			l.Level = detectLevel(stream, t, stderrLevel)
 		}
+		l.TraceId, l.SpanId = traceOf(t)
 		r.lines = append(r.lines, l)
 		out = append(out, l)
 	}
@@ -202,6 +203,8 @@ func (b *logBuffer) backfill(ctx context.Context, topic string, fromSeq uint64) 
 var logLevels = []string{"error", "warn", "info", "debug"}
 
 var (
+	reTraceJSON    = regexp.MustCompile(`"(?:trace_id|traceId|trace\.id|traceid)"\s*:\s*"([0-9a-fA-F]{32})"`)
+	reSpanJSON     = regexp.MustCompile(`"(?:span_id|spanId|span\.id|spanid)"\s*:\s*"([0-9a-fA-F]{16})"`)
 	reLevelJSON    = regexp.MustCompile(`"(?:level|lvl|severity|log\.level)"\s*:\s*(?:"([A-Za-z]+)"|(\d+))`)
 	reLevelLogfmt  = regexp.MustCompile(`(?:^|\s)(?:level|lvl|severity)=["']?([A-Za-z]+)`)
 	reLevelExcept  = regexp.MustCompile(`^\s*(?:panic:|Traceback \(most recent call last\)|\w*(?:Error|Exception):)`)
@@ -226,6 +229,21 @@ func normLevel(w string) string {
 
 // lineLevel is the level the line carries (the source's, or detected when kept),
 // else detected now: lines from a store that records none.
+// traceOf finds the trace and span ids a structured (JSON) log line carries,
+// as OpenTelemetry log correlation and most JSON loggers write them.
+func traceOf(text string) (traceID, spanID string) {
+	if !strings.Contains(text, "race") {
+		return "", ""
+	}
+	if m := reTraceJSON.FindStringSubmatch(text); m != nil {
+		traceID = strings.ToLower(m[1])
+		if s := reSpanJSON.FindStringSubmatch(text); s != nil {
+			spanID = strings.ToLower(s[1])
+		}
+	}
+	return traceID, spanID
+}
+
 func lineLevel(l *livev1.LogLine, stderrLevel string) string {
 	if l.Level != "" {
 		return l.Level

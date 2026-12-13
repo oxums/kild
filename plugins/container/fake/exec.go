@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -44,7 +45,7 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 		nl = "\r\n"
 	}
 	cmd := strings.Join(start.Command, " ")
-	if cmd != "" && cmd != "sh" && cmd != "bash" && cmd != "/bin/sh" {
+	if cmd != "" && !isShell(cmd) {
 		text, code := b.run(w, cmd)
 		if err := out(strings.ReplaceAll(text, "\n", nl)); err != nil {
 			return err
@@ -110,11 +111,28 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 	}
 }
 
+// isShell reports whether cmd starts the pretend interactive shell (sh, bash, ash, zsh, by any path).
+func isShell(cmd string) bool {
+	switch cmd[strings.LastIndexByte(cmd, '/')+1:] {
+	case "sh", "bash", "ash", "zsh":
+		return true
+	}
+	return false
+}
+
 // run returns a command's output; code -1 means "exit the shell".
 func (b *backend) run(w *workload, cmd string) (string, int32) {
 	fields := strings.Fields(cmd)
 	if len(fields) == 0 {
 		return "", 0
+	}
+	if isShell(fields[0]) && len(fields) > 2 && fields[1] == "-c" { // sh -c 'cmd' (the SSH gateway, the shell probe)
+		rest := strings.Trim(strings.Join(fields[2:], " "), `'"`)
+		if f := strings.Fields(rest); len(f) == 2 && f[0] == "exit" {
+			code, _ := strconv.Atoi(f[1])
+			return "", int32(code) //nolint:gosec // exit codes fit
+		}
+		return b.run(w, rest)
 	}
 	switch fields[0] {
 	case "exit", "logout":

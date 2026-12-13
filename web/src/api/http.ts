@@ -18,11 +18,13 @@ import type {
   Deployment,
   Environment,
   EnvironmentView,
+  FileView,
   Icon,
   JsonSchema,
   Project,
   Resource,
   Session,
+  SharedFileView,
   WireRef,
 } from "./types";
 
@@ -37,6 +39,8 @@ export function toResource(r: ResourceView): Resource {
     icon: r.icon as Icon,
     references: r.references ?? [],
     volumes: (r.volumes ?? []).map(({ volumeGroup, ...v }) => ({ ...v, ...(volumeGroup ? { sizeGroup: volumeGroup } : {}) })),
+    // shortcut: cast until `bun run gen:api` has the file mount fields (D24).
+    files: (r as { files?: FileView[] | null }).files ?? [],
     ...(r.volumeGroup ? { sizeGroup: r.volumeGroup } : {}),
     configSchema: r.configSchema as JsonSchema | undefined,
     status: r.status as Resource["status"],
@@ -161,6 +165,7 @@ export function createHttpApi(base = ""): KildApi {
         changeset: toChangeset(data.changeset),
         seq: data.seq,
         sizeGroups: (data.volumeGroups ?? []).map(({ members, ...g }) => ({ ...g, volumes: members ?? [] })),
+        sharedFiles: (data as { sharedFiles?: SharedFileView[] | null }).sharedFiles ?? [],
       } satisfies EnvironmentView;
     },
     savePositions: async (envId, positions) => void (await sdk.savePositions({ ...id(envId), body: { positions } })),
@@ -181,6 +186,11 @@ export function createHttpApi(base = ""): KildApi {
     // shortcut: the server has no size-group endpoints yet (D48, the runtime agent's); swap these for sdk calls when they land.
     async stageGroup(envId, group) {
       const { data } = await sdk.stageChange({ ...id(envId), body: { op: "group", group } });
+      return toChangeset(data) ?? empty(envId);
+    },
+    // shortcut: `as never` until `bun run gen:api` knows the change op "files" (D24).
+    async stageSharedFiles(envId, files) {
+      const { data } = await sdk.stageChange({ ...id(envId), body: { op: "files", files } as never });
       return toChangeset(data) ?? empty(envId);
     },
     discardChange: async (envId, changeId) => toChangeset((await sdk.discardChange({ ...o, path: { id: envId, changeId } })).data),
@@ -266,7 +276,19 @@ export function createHttpApi(base = ""): KildApi {
         ...id(rid),
         query: { ...q, levels: q.levels?.length ? q.levels : undefined, since: q.since?.toString(), until: q.until?.toString() },
       });
-      return (data ?? []).map((l) => ({ seq: l.seq ?? 0, timeMs: l.time_ms ?? 0, stream: l.stream ?? "", text: l.text ?? "", deploymentId: l.deployment_id ?? "" }));
+      return (data ?? []).map((l) => ({ seq: l.seq ?? 0, timeMs: l.time_ms ?? 0, stream: l.stream ?? "", text: l.text ?? "", deploymentId: l.deployment_id ?? "", traceId: l.trace_id || undefined, spanId: l.span_id || undefined }));
+    },
+    // Raw bytes (Content-Disposition attachment), so plain fetch rather than the JSON client.
+    async fileContent(rid, fid, q) {
+      const qs = new URLSearchParams({ rendered: String(!!q?.rendered), head: String(!!q?.head) });
+      let res: Response;
+      try {
+        res = await fetch(`${base}/v1/resources/${encodeURIComponent(rid)}/files/${encodeURIComponent(fid)}/content?${qs}`, { credentials: "include" });
+      } catch (err) {
+        throw toApiError(err, undefined);
+      }
+      if (!res.ok) throw toApiError(await res.json().catch(() => res.statusText), res);
+      return res.blob();
     },
     shareProviders: async () => (await sdk.logShareProviders(o)).data ?? [],
     shareLogs: async (rid, body) => (await sdk.shareResourceLogs({ ...id(rid), body })).data,

@@ -33,4 +33,5 @@ type workloadSpec struct {
 	IP4, IP6         netip.Prefix // address with the network's prefix length
 	GW4, GW6         netip.Addr
 	MTU              int
+	UnprivPortStart  int // net.ipv4.ip_unprivileged_port_start in the namespace; -1 leaves it
 }

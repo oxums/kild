@@ -16,6 +16,7 @@ import type {
   Variable,
 } from "@/api/types";
 import { slugLabel } from "@/lib/dns";
+import { seedFiles, type MockShared } from "./files";
 import mirrored from "./schemas.gen.json";
 
 const AUTHOR_COLORS = ["#4ADE80", "#FF9F43", "#A78BFA", "#4CC2FF", "#F472B6", "#2DD4BF", "#FFC94D", "#FF6B6B"];
@@ -63,6 +64,8 @@ export interface MockState {
   traffic?: Record<string, Record<string, number>>;
   /** Size groups per environment (D48); applied at once, not staged. Optional: older saved sessions lack it. */
   sizeGroups?: Record<string, { id: string; name: string; maxBytes: number }[]>;
+  /** Shared files per environment (D24), applied at once like size groups. Optional: older saved sessions lack it. */
+  sharedFiles?: Record<string, Record<string, MockShared>>;
   seq: number;
   nextId: number;
 }
@@ -124,6 +127,12 @@ export function seed(now = Date.now()): MockState {
         status: { state: "building", deploymentId: "dep_web_6", since: iso(15_000) },
       }),
       vol("vol_redis", "env_prod", "redis-data", 228 * MB, 3 * GB, { x: -420, y: 260 }),
+      // A bucket with a few hundred objects and two keys (src/mock/buckets.ts).
+      svc({
+        id: "bkt_media", environmentId: "env_prod", kind: "bucket", name: "Media", icon: { kind: "lucide", value: "archive" }, internalHost: "", position: { x: 40, y: 200 },
+        config: { maxBytes: 10 * GB, publicRead: false },
+        configSchema: { type: "object", properties: { maxBytes: { type: "integer", title: "Max size", default: 0, minimum: 0, "x-ui": { widget: "bytes" } }, publicRead: { type: "boolean", title: "Public read", default: false } } },
+      }),
     ],
     env_staging: [
       svc({
@@ -154,8 +163,17 @@ export function seed(now = Date.now()): MockState {
         source: { repo: "github.com/example/side-quest-bot", branch: "main" }, internalHost: "bot.internal", position: { x: 0, y: 0 },
         status: { state: "active", deploymentId: "dep_bot_1", since: iso(2 * day) },
       }),
+      // A cron job (P2 runtime): runs every 2 minutes, so the Cron runs tab fills while you watch.
+      svc({
+        id: "res_digest", environmentId: "env_sq", kind: "service", name: "Digest", icon: { kind: "emoji", value: "⏰" },
+        source: { repo: "github.com/example/side-quest-bot", branch: "main" }, internalHost: "digest.internal", position: { x: 380, y: 0 },
+        config: { ...defaultsOf(serviceSchema), repo: "github.com/example/side-quest-bot", branch: "main", startCommand: "bun run digest", cronSchedule: "*/2 * * * *" },
+        status: { state: "active", deploymentId: "dep_digest_1", since: iso(day) },
+      }),
     ],
   };
+
+  seedFiles(resources);
 
   let n = 0;
   const dep = (d: Partial<Deployment> & Pick<Deployment, "id" | "environmentId" | "resourceId" | "state" | "title">, ago: number, buildSecs?: number): Deployment => {
@@ -169,6 +187,7 @@ export function seed(now = Date.now()): MockState {
       createdAt,
       updatedAt: createdAt,
       node: "server-1",
+      containerBackend: "agent:container",
       ...(buildSecs !== undefined
         ? { buildStartedAt: new Date(started).toISOString(), buildFinishedAt: new Date(started + buildSecs * 1000).toISOString() }
         : {}),
@@ -195,6 +214,7 @@ export function seed(now = Date.now()): MockState {
     dep({ id: "dep_worker_2", environmentId: "env_staging", resourceId: "res_worker", state: "crashed", message: "Exited with code 137 (out of memory)", title: "feat: Parallel jobs", finishedAt: iso(25 * min) }, 31 * min, 38),
     dep({ id: "dep_worker_1", environmentId: "env_staging", resourceId: "res_worker", state: "removed", title: "feat: Queue consumer", finishedAt: iso(31 * min) }, 2 * day, 35),
     dep({ id: "dep_bot_1", environmentId: "env_sq", resourceId: "res_bot", state: "active", title: "Initial commit", finishedAt: iso(2 * day) }, 2 * day, 22),
+    dep({ id: "dep_digest_1", environmentId: "env_sq", resourceId: "res_digest", state: "active", title: "feat: Daily digest job", finishedAt: iso(day) }, day, 18),
   ];
 
   const platform = (r: Resource, extra: Record<string, string> = {}): Variable[] =>

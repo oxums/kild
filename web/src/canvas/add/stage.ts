@@ -33,7 +33,7 @@ function spot() {
 }
 
 /** Positions by item name: one card at the free spot, a stack laid out like auto-layout around it. */
-function place(items: StageItem[]): Record<string, { x: number; y: number }> {
+export function place(items: StageItem[]): Record<string, { x: number; y: number }> {
   const start = spot();
   if (items.length === 1) return { [items[0]!.name]: start };
   const h = getSetting("ui.canvas.node.height");

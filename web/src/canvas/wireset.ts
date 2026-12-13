@@ -93,16 +93,3 @@ export function ago(iso: string | undefined, now = Date.now()): string {
   return h < 48 ? `${h} h ago` : `${Math.round(h / 24)} d ago`;
 }
 
-/**
- * What the wire bubble says about why the wire exists: "References REDIS_URL",
- * "References REDIS_URL, PG_URL +1", "Traffic, last 2 min ago", or both joined.
- */
-export function wireReason(w: Pick<WireRef, "sources" | "refs" | "lastSeen">, now = Date.now()): string {
-  const parts: string[] = [];
-  if (w.sources.includes("vars")) {
-    const keys = [...new Set((w.refs ?? []).map((r) => r.key))];
-    parts.push(keys.length ? `References ${keys.slice(0, 2).join(", ")}${keys.length > 2 ? ` +${keys.length - 2}` : ""}` : "Variable reference");
-  }
-  if (w.sources.includes("traffic")) parts.push(w.lastSeen ? `Traffic, last ${ago(w.lastSeen, now)}` : "Traffic");
-  return parts.join(" · ");
-}

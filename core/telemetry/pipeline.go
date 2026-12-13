@@ -91,9 +91,13 @@ type Pipeline struct {
 	mu      sync.Mutex
 	logs    []*telemetryv1.LogRecord
 	points  []*telemetryv1.MetricPoint
+	spans   []*telemetryv1.Span
 	buckets map[string]*bucket
-	stats   PipelineStats
-	wake    chan struct{}
+	// Tap sees every record queued (after rate limiting), for exporters
+	// (core/otlp). It must not block. Set before Run.
+	Tap   Tap
+	stats PipelineStats
+	wake  chan struct{}
 }
 
 // NewPipeline builds a Pipeline; call Run to start sending.
@@ -111,6 +115,32 @@ type bucket struct {
 	dropped uint64 // since the last notice
 	labels  map[string]string
 }
+
+// Tap receives records as they are queued.
+type Tap interface {
+	Offer(logs []*telemetryv1.LogRecord, points []*telemetryv1.MetricPoint, spans []*telemetryv1.Span)
+}
+
+// Spans queues trace spans (never rate limited, like metrics; the OTLP
+// receiver bounds them per request).
+func (p *Pipeline) Spans(sp ...*telemetryv1.Span) {
+	if len(sp) == 0 {
+		return
+	}
+	if p.Tap != nil {
+		p.Tap.Offer(nil, nil, sp)
+	}
+	p.mu.Lock()
+	p.spans = append(p.spans, sp...)
+	p.trim()
+	full := p.queued() >= setBatchMax.Get(p.cfg, config.Instance)
+	p.mu.Unlock()
+	if full {
+		p.poke()
+	}
+}
+
+func (p *Pipeline) queued() int { return len(p.logs) + len(p.points) + len(p.spans) }
 
 // Log queues a record. Records of one replica past its rate limit are dropped;
 // the next allowed record is preceded by a system line saying how many.
@@ -156,10 +186,13 @@ func (p *Pipeline) Metrics(pts ...*telemetryv1.MetricPoint) {
 	if len(pts) == 0 {
 		return
 	}
+	if p.Tap != nil {
+		p.Tap.Offer(nil, pts, nil)
+	}
 	p.mu.Lock()
 	p.points = append(p.points, pts...)
 	p.trim()
-	full := len(p.logs)+len(p.points) >= setBatchMax.Get(p.cfg, config.Instance)
+	full := p.queued() >= setBatchMax.Get(p.cfg, config.Instance)
 	p.mu.Unlock()
 	if full {
 		p.poke()
@@ -168,9 +201,12 @@ func (p *Pipeline) Metrics(pts ...*telemetryv1.MetricPoint) {
 
 // push appends a log record. Callers hold p.mu.
 func (p *Pipeline) push(r *telemetryv1.LogRecord) {
+	if p.Tap != nil {
+		p.Tap.Offer([]*telemetryv1.LogRecord{r}, nil, nil)
+	}
 	p.logs = append(p.logs, r)
 	p.trim()
-	if len(p.logs)+len(p.points) >= setBatchMax.Get(p.cfg, config.Instance) {
+	if p.queued() >= setBatchMax.Get(p.cfg, config.Instance) {
 		p.poke()
 	}
 }
@@ -185,11 +221,13 @@ func (p *Pipeline) poke() {
 // trim drops the oldest records past the buffer cap. Callers hold p.mu.
 func (p *Pipeline) trim() {
 	max := setBufferMax.Get(p.cfg, config.Instance)
-	if over := len(p.logs) + len(p.points) - max; over > 0 {
-		// Metrics are cheaper to lose than logs: drop the oldest points first.
+	if over := p.queued() - max; over > 0 {
+		// Metrics are cheaper to lose than spans, spans than logs: drop the oldest points first.
 		n := min(over, len(p.points))
 		p.points = append(p.points[:0:0], p.points[n:]...)
-		if m := over - n; m > 0 {
+		ns := min(over-n, len(p.spans))
+		p.spans = append(p.spans[:0:0], p.spans[ns:]...)
+		if m := over - n - ns; m > 0 {
 			p.logs = append(p.logs[:0:0], p.logs[m:]...)
 		}
 		p.stats.Dropped += uint64(over)
@@ -201,7 +239,7 @@ func (p *Pipeline) Stats() PipelineStats {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.stats
-	s.Buffered = len(p.logs) + len(p.points)
+	s.Buffered = p.queued()
 	return s
 }
 
@@ -236,11 +274,12 @@ func (p *Pipeline) Flush(ctx context.Context) {
 		p.mu.Lock()
 		nl := min(len(p.logs), max)
 		np := min(len(p.points), max-nl)
-		if nl+np == 0 {
+		ns := min(len(p.spans), max-nl-np)
+		if nl+np+ns == 0 {
 			p.mu.Unlock()
 			return
 		}
-		req := &telemetryv1.IngestRequest{Logs: p.logs[:nl:nl], Metrics: p.points[:np:np]}
+		req := &telemetryv1.IngestRequest{Logs: p.logs[:nl:nl], Metrics: p.points[:np:np], Spans: p.spans[:ns:ns]}
 		p.mu.Unlock()
 
 		cctx, cancel := context.WithTimeout(ctx, setIngestTimeout.Get(p.cfg, config.Instance))
@@ -249,7 +288,7 @@ func (p *Pipeline) Flush(ctx context.Context) {
 		p.mu.Lock()
 		if err != nil {
 			p.stats.Failures++
-			msg := fmt.Sprintf("sending %d records to the telemetry store failed: %v; they stay buffered and are retried every telemetry.pipeline.flush_interval", nl+np, err)
+			msg := fmt.Sprintf("sending %d records to the telemetry store failed: %v; they stay buffered and are retried every telemetry.pipeline.flush_interval", nl+np+ns, err)
 			if p.stats.LastError != msg {
 				p.log.Warn(msg)
 			}
@@ -260,11 +299,12 @@ func (p *Pipeline) Flush(ctx context.Context) {
 		// Only what was sent leaves the queue: records trimmed meanwhile shift the front.
 		p.logs = dropFront(p.logs, req.Logs)
 		p.points = dropFront(p.points, req.Metrics)
+		p.spans = dropFront(p.spans, req.Spans)
 		p.stats.Sent += res.Msg.Accepted
 		p.stats.Rejected += res.Msg.Rejected
 		p.stats.LastError = ""
 		p.mu.Unlock()
-		if nl+np < max {
+		if nl+np+ns < max {
 			return
 		}
 	}

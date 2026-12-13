@@ -176,12 +176,15 @@ Plain tables and one function, `can(subject, action, resource)`, which is the on
 
 Format `kild_<type>_<random>_<checksum>` so secret scanners can recognise it. Only a hash is stored. Created, last-used and address are recorded. Expiry is mandatory, with a maximum the admin sets.
 
+P2 (D54): a project token may also bind a whole project, and a deploy token (`dep`) binds one environment and may only read and deploy. `POST /v1/me/tokens/{id}/rotate` swaps the secret with a grace period; owners get a `token.expiring` notification `tokens.expiry.warn_days` before expiry. Federation: `GET|POST /v1/projects/{id}/token-trusts` (+ `/{trustId}`, `/test` dry run) and the public RFC 8693 `POST /v1/tokens/exchange`; in CI, `kild auth exchange` or just `KILD_TRUST_ID` (see `examples/ci/github-actions-oidc.yml`).
+
 ### Outgoing webhooks
 
 - Signed following the Standard Webhooks specification. Railway's are unsigned.
 - Retries with backoff over about a day, a delivery log with redeliver and test buttons, and automatic pause after sustained failure.
 - Discord and Slack formatting chosen automatically from the URL.
 - Events: deployment state changes, crashes, alerts, volume usage, backups, component health.
+- Built in P2 (`core/webhooks`): a dispatcher follows the event log with a persisted cursor and creates deliveries, their first job and the new cursor in one transaction (no loss, no double fan-out). Event types: `deployment.created|building|deploying|live|sleeping|failed|crashed|removed|cancelled` (from deployment states), `changeset.applied`, `environment.created|deleted`, `webhook.test`, plus every notification type (`notify.Events()`); subscriptions take exact types, `group.*` or `*`, optionally limited to environments. Retries follow Svix's schedule (`webhooks.retry.schedule`, default 5s, 5m, 30m, 2h, 5h, 10h, 10h); 429/503 `Retry-After` is honoured up to `webhooks.retry.after_cap`; 410 Gone pauses the endpoint; an endpoint failing every attempt for `webhooks.pause.after` (5 days) is paused and the project gets `webhook.paused`. Secrets are sealed per project; rotation keeps the previous secret signing for `webhooks.secret.rotation_overlap` (24h). API under `/v1/projects/{id}/webhooks`, `/v1/webhooks/…`, `/v1/webhook-deliveries/…`; CLI `kild webhooks` (with `verify` and a local `listen` receiver).
 
 ## CLI
 

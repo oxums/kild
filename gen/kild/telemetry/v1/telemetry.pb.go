@@ -428,7 +428,8 @@ type IngestRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Logs          []*LogRecord           `protobuf:"bytes,1,rep,name=logs,proto3" json:"logs,omitempty"`
 	Metrics       []*MetricPoint         `protobuf:"bytes,2,rep,name=metrics,proto3" json:"metrics,omitempty"`
-	Otlp          []byte                 `protobuf:"bytes,3,opt,name=otlp,proto3" json:"otlp,omitempty"` // raw OTLP protobuf (ExportLogsServiceRequest…) when capabilities.otlp
+	Otlp          []byte                 `protobuf:"bytes,3,opt,name=otlp,proto3" json:"otlp,omitempty"`   // raw OTLP protobuf (ExportLogsServiceRequest…) when capabilities.otlp
+	Spans         []*Span                `protobuf:"bytes,4,rep,name=spans,proto3" json:"spans,omitempty"` // when capabilities.traces; a store without traces rejects them (counted)
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -480,6 +481,13 @@ func (x *IngestRequest) GetMetrics() []*MetricPoint {
 func (x *IngestRequest) GetOtlp() []byte {
 	if x != nil {
 		return x.Otlp
+	}
+	return nil
+}
+
+func (x *IngestRequest) GetSpans() []*Span {
+	if x != nil {
+		return x.Spans
 	}
 	return nil
 }
@@ -1008,16 +1016,23 @@ func (x *TailLogsResponse) GetRecords() []*LogRecord {
 }
 
 type Span struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TraceId       string                 `protobuf:"bytes,1,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
-	SpanId        string                 `protobuf:"bytes,2,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`
-	ParentSpanId  string                 `protobuf:"bytes,3,opt,name=parent_span_id,json=parentSpanId,proto3" json:"parent_span_id,omitempty"`
-	Name          string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
-	Service       string                 `protobuf:"bytes,5,opt,name=service,proto3" json:"service,omitempty"`
-	StartMs       int64                  `protobuf:"varint,6,opt,name=start_ms,json=startMs,proto3" json:"start_ms,omitempty"`
-	DurationUs    int64                  `protobuf:"varint,7,opt,name=duration_us,json=durationUs,proto3" json:"duration_us,omitempty"`
-	Error         bool                   `protobuf:"varint,8,opt,name=error,proto3" json:"error,omitempty"`
-	Attributes    map[string]string      `protobuf:"bytes,9,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	TraceId      string                 `protobuf:"bytes,1,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
+	SpanId       string                 `protobuf:"bytes,2,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`
+	ParentSpanId string                 `protobuf:"bytes,3,opt,name=parent_span_id,json=parentSpanId,proto3" json:"parent_span_id,omitempty"`
+	Name         string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`
+	Service      string                 `protobuf:"bytes,5,opt,name=service,proto3" json:"service,omitempty"`
+	StartMs      int64                  `protobuf:"varint,6,opt,name=start_ms,json=startMs,proto3" json:"start_ms,omitempty"`
+	DurationUs   int64                  `protobuf:"varint,7,opt,name=duration_us,json=durationUs,proto3" json:"duration_us,omitempty"`
+	Error        bool                   `protobuf:"varint,8,opt,name=error,proto3" json:"error,omitempty"`
+	Attributes   map[string]string      `protobuf:"bytes,9,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// P2 additions:
+	Labels        map[string]string `protobuf:"bytes,10,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // project, environment, service (resource id), deployment, replica
+	Kind          string            `protobuf:"bytes,11,opt,name=kind,proto3" json:"kind,omitempty"`                                                                               // "internal" | "server" | "client" | "producer" | "consumer" ("" = unspecified)
+	StatusMessage string            `protobuf:"bytes,12,opt,name=status_message,json=statusMessage,proto3" json:"status_message,omitempty"`
+	Events        []*SpanEvent      `protobuf:"bytes,13,rep,name=events,proto3" json:"events,omitempty"`
+	Resource      map[string]string `protobuf:"bytes,14,rep,name=resource,proto3" json:"resource,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // OTel resource attributes (service.version, host.name…)
+	StartUs       int64             `protobuf:"varint,15,opt,name=start_us,json=startUs,proto3" json:"start_us,omitempty"`                                                             // start with microsecond precision (start_ms stays filled); 0 = start_ms*1000
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1115,6 +1130,109 @@ func (x *Span) GetAttributes() map[string]string {
 	return nil
 }
 
+func (x *Span) GetLabels() map[string]string {
+	if x != nil {
+		return x.Labels
+	}
+	return nil
+}
+
+func (x *Span) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *Span) GetStatusMessage() string {
+	if x != nil {
+		return x.StatusMessage
+	}
+	return ""
+}
+
+func (x *Span) GetEvents() []*SpanEvent {
+	if x != nil {
+		return x.Events
+	}
+	return nil
+}
+
+func (x *Span) GetResource() map[string]string {
+	if x != nil {
+		return x.Resource
+	}
+	return nil
+}
+
+func (x *Span) GetStartUs() int64 {
+	if x != nil {
+		return x.StartUs
+	}
+	return 0
+}
+
+// A timestamped annotation on a span (an exception, a log line, a retry).
+type SpanEvent struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TimeUs        int64                  `protobuf:"varint,1,opt,name=time_us,json=timeUs,proto3" json:"time_us,omitempty"`
+	Name          string                 `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	Attributes    map[string]string      `protobuf:"bytes,3,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SpanEvent) Reset() {
+	*x = SpanEvent{}
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SpanEvent) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SpanEvent) ProtoMessage() {}
+
+func (x *SpanEvent) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SpanEvent.ProtoReflect.Descriptor instead.
+func (*SpanEvent) Descriptor() ([]byte, []int) {
+	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *SpanEvent) GetTimeUs() int64 {
+	if x != nil {
+		return x.TimeUs
+	}
+	return 0
+}
+
+func (x *SpanEvent) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *SpanEvent) GetAttributes() map[string]string {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
+}
+
 type GetTraceRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TraceId       string                 `protobuf:"bytes,1,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
@@ -1124,7 +1242,7 @@ type GetTraceRequest struct {
 
 func (x *GetTraceRequest) Reset() {
 	*x = GetTraceRequest{}
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[18]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1136,7 +1254,7 @@ func (x *GetTraceRequest) String() string {
 func (*GetTraceRequest) ProtoMessage() {}
 
 func (x *GetTraceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[18]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1149,7 +1267,7 @@ func (x *GetTraceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTraceRequest.ProtoReflect.Descriptor instead.
 func (*GetTraceRequest) Descriptor() ([]byte, []int) {
-	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{18}
+	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetTraceRequest) GetTraceId() string {
@@ -1168,7 +1286,7 @@ type GetTraceResponse struct {
 
 func (x *GetTraceResponse) Reset() {
 	*x = GetTraceResponse{}
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[19]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1180,7 +1298,7 @@ func (x *GetTraceResponse) String() string {
 func (*GetTraceResponse) ProtoMessage() {}
 
 func (x *GetTraceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[19]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1193,7 +1311,7 @@ func (x *GetTraceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTraceResponse.ProtoReflect.Descriptor instead.
 func (*GetTraceResponse) Descriptor() ([]byte, []int) {
-	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{19}
+	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetTraceResponse) GetSpans() []*Span {
@@ -1211,13 +1329,16 @@ type SearchTracesRequest struct {
 	StartMs       int64                  `protobuf:"varint,4,opt,name=start_ms,json=startMs,proto3" json:"start_ms,omitempty"`
 	EndMs         int64                  `protobuf:"varint,5,opt,name=end_ms,json=endMs,proto3" json:"end_ms,omitempty"`
 	Limit         uint32                 `protobuf:"varint,6,opt,name=limit,proto3" json:"limit,omitempty"`
+	// P2: Kild filter over span labels, span name (name=…) and attributes (@key=…):
+	// "project=p1 environment=e1 name=GET". The API always adds the caller's project.
+	Query         string `protobuf:"bytes,7,opt,name=query,proto3" json:"query,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SearchTracesRequest) Reset() {
 	*x = SearchTracesRequest{}
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[20]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1229,7 +1350,7 @@ func (x *SearchTracesRequest) String() string {
 func (*SearchTracesRequest) ProtoMessage() {}
 
 func (x *SearchTracesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[20]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1242,7 +1363,7 @@ func (x *SearchTracesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchTracesRequest.ProtoReflect.Descriptor instead.
 func (*SearchTracesRequest) Descriptor() ([]byte, []int) {
-	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{20}
+	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *SearchTracesRequest) GetService() string {
@@ -1287,6 +1408,13 @@ func (x *SearchTracesRequest) GetLimit() uint32 {
 	return 0
 }
 
+func (x *SearchTracesRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
 type TraceSummary struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TraceId       string                 `protobuf:"bytes,1,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`
@@ -1296,13 +1424,15 @@ type TraceSummary struct {
 	DurationUs    int64                  `protobuf:"varint,5,opt,name=duration_us,json=durationUs,proto3" json:"duration_us,omitempty"`
 	Spans         uint32                 `protobuf:"varint,6,opt,name=spans,proto3" json:"spans,omitempty"`
 	Error         bool                   `protobuf:"varint,7,opt,name=error,proto3" json:"error,omitempty"`
+	Labels        map[string]string      `protobuf:"bytes,8,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // the root span's labels (or the first span's)
+	Services      []string               `protobuf:"bytes,9,rep,name=services,proto3" json:"services,omitempty"`                                                                       // every service name in the trace
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TraceSummary) Reset() {
 	*x = TraceSummary{}
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[21]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1314,7 +1444,7 @@ func (x *TraceSummary) String() string {
 func (*TraceSummary) ProtoMessage() {}
 
 func (x *TraceSummary) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[21]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1327,7 +1457,7 @@ func (x *TraceSummary) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TraceSummary.ProtoReflect.Descriptor instead.
 func (*TraceSummary) Descriptor() ([]byte, []int) {
-	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{21}
+	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *TraceSummary) GetTraceId() string {
@@ -1379,6 +1509,20 @@ func (x *TraceSummary) GetError() bool {
 	return false
 }
 
+func (x *TraceSummary) GetLabels() map[string]string {
+	if x != nil {
+		return x.Labels
+	}
+	return nil
+}
+
+func (x *TraceSummary) GetServices() []string {
+	if x != nil {
+		return x.Services
+	}
+	return nil
+}
+
 type SearchTracesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Traces        []*TraceSummary        `protobuf:"bytes,1,rep,name=traces,proto3" json:"traces,omitempty"`
@@ -1388,7 +1532,7 @@ type SearchTracesResponse struct {
 
 func (x *SearchTracesResponse) Reset() {
 	*x = SearchTracesResponse{}
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[22]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1400,7 +1544,7 @@ func (x *SearchTracesResponse) String() string {
 func (*SearchTracesResponse) ProtoMessage() {}
 
 func (x *SearchTracesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[22]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1413,7 +1557,7 @@ func (x *SearchTracesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SearchTracesResponse.ProtoReflect.Descriptor instead.
 func (*SearchTracesResponse) Descriptor() ([]byte, []int) {
-	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{22}
+	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *SearchTracesResponse) GetTraces() []*TraceSummary {
@@ -1421,6 +1565,126 @@ func (x *SearchTracesResponse) GetTraces() []*TraceSummary {
 		return x.Traces
 	}
 	return nil
+}
+
+type CountLogsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Query         string                 `protobuf:"bytes,1,opt,name=query,proto3" json:"query,omitempty"`
+	StartMs       int64                  `protobuf:"varint,2,opt,name=start_ms,json=startMs,proto3" json:"start_ms,omitempty"` // inclusive
+	EndMs         int64                  `protobuf:"varint,3,opt,name=end_ms,json=endMs,proto3" json:"end_ms,omitempty"`       // exclusive; 0: now
+	StepMs        int64                  `protobuf:"varint,4,opt,name=step_ms,json=stepMs,proto3" json:"step_ms,omitempty"`    // 0: one bucket for the whole range
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountLogsRequest) Reset() {
+	*x = CountLogsRequest{}
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountLogsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountLogsRequest) ProtoMessage() {}
+
+func (x *CountLogsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountLogsRequest.ProtoReflect.Descriptor instead.
+func (*CountLogsRequest) Descriptor() ([]byte, []int) {
+	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *CountLogsRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *CountLogsRequest) GetStartMs() int64 {
+	if x != nil {
+		return x.StartMs
+	}
+	return 0
+}
+
+func (x *CountLogsRequest) GetEndMs() int64 {
+	if x != nil {
+		return x.EndMs
+	}
+	return 0
+}
+
+func (x *CountLogsRequest) GetStepMs() int64 {
+	if x != nil {
+		return x.StepMs
+	}
+	return 0
+}
+
+type CountLogsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Points        []*Point               `protobuf:"bytes,1,rep,name=points,proto3" json:"points,omitempty"` // one per step that has records, oldest first; time_ms is the bucket start
+	Total         uint64                 `protobuf:"varint,2,opt,name=total,proto3" json:"total,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CountLogsResponse) Reset() {
+	*x = CountLogsResponse{}
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CountLogsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CountLogsResponse) ProtoMessage() {}
+
+func (x *CountLogsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CountLogsResponse.ProtoReflect.Descriptor instead.
+func (*CountLogsResponse) Descriptor() ([]byte, []int) {
+	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *CountLogsResponse) GetPoints() []*Point {
+	if x != nil {
+		return x.Points
+	}
+	return nil
+}
+
+func (x *CountLogsResponse) GetTotal() uint64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
 }
 
 type UsageRequest struct {
@@ -1431,7 +1695,7 @@ type UsageRequest struct {
 
 func (x *UsageRequest) Reset() {
 	*x = UsageRequest{}
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[23]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1443,7 +1707,7 @@ func (x *UsageRequest) String() string {
 func (*UsageRequest) ProtoMessage() {}
 
 func (x *UsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[23]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1456,7 +1720,7 @@ func (x *UsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageRequest.ProtoReflect.Descriptor instead.
 func (*UsageRequest) Descriptor() ([]byte, []int) {
-	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{23}
+	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{26}
 }
 
 type UsageResponse struct {
@@ -1471,7 +1735,7 @@ type UsageResponse struct {
 
 func (x *UsageResponse) Reset() {
 	*x = UsageResponse{}
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[24]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1483,7 +1747,7 @@ func (x *UsageResponse) String() string {
 func (*UsageResponse) ProtoMessage() {}
 
 func (x *UsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[24]
+	mi := &file_kild_telemetry_v1_telemetry_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1496,7 +1760,7 @@ func (x *UsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UsageResponse.ProtoReflect.Descriptor instead.
 func (*UsageResponse) Descriptor() ([]byte, []int) {
-	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{24}
+	return file_kild_telemetry_v1_telemetry_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *UsageResponse) GetBytesUsed() uint64 {
@@ -1567,11 +1831,12 @@ const file_kild_telemetry_v1_telemetry_proto_rawDesc = "" +
 	"\x05value\x18\x04 \x01(\x01R\x05value\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8f\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xbe\x01\n" +
 	"\rIngestRequest\x120\n" +
 	"\x04logs\x18\x01 \x03(\v2\x1c.kild.telemetry.v1.LogRecordR\x04logs\x128\n" +
 	"\ametrics\x18\x02 \x03(\v2\x1e.kild.telemetry.v1.MetricPointR\ametrics\x12\x12\n" +
-	"\x04otlp\x18\x03 \x01(\fR\x04otlp\"H\n" +
+	"\x04otlp\x18\x03 \x01(\fR\x04otlp\x12-\n" +
+	"\x05spans\x18\x04 \x03(\v2\x17.kild.telemetry.v1.SpanR\x05spans\"H\n" +
 	"\x0eIngestResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\x04R\baccepted\x12\x1a\n" +
 	"\brejected\x18\x02 \x01(\x04R\brejected\"v\n" +
@@ -1607,7 +1872,7 @@ const file_kild_telemetry_v1_telemetry_proto_rawDesc = "" +
 	"\x05query\x18\x01 \x01(\tR\x05query\x12\x1a\n" +
 	"\bbackfill\x18\x02 \x01(\rR\bbackfill\"J\n" +
 	"\x10TailLogsResponse\x126\n" +
-	"\arecords\x18\x01 \x03(\v2\x1c.kild.telemetry.v1.LogRecordR\arecords\"\xe8\x02\n" +
+	"\arecords\x18\x01 \x03(\v2\x1c.kild.telemetry.v1.LogRecordR\arecords\"\xec\x05\n" +
 	"\x04Span\x12\x19\n" +
 	"\btrace_id\x18\x01 \x01(\tR\atraceId\x12\x17\n" +
 	"\aspan_id\x18\x02 \x01(\tR\x06spanId\x12$\n" +
@@ -1620,6 +1885,28 @@ const file_kild_telemetry_v1_telemetry_proto_rawDesc = "" +
 	"\x05error\x18\b \x01(\bR\x05error\x12G\n" +
 	"\n" +
 	"attributes\x18\t \x03(\v2'.kild.telemetry.v1.Span.AttributesEntryR\n" +
+	"attributes\x12;\n" +
+	"\x06labels\x18\n" +
+	" \x03(\v2#.kild.telemetry.v1.Span.LabelsEntryR\x06labels\x12\x12\n" +
+	"\x04kind\x18\v \x01(\tR\x04kind\x12%\n" +
+	"\x0estatus_message\x18\f \x01(\tR\rstatusMessage\x124\n" +
+	"\x06events\x18\r \x03(\v2\x1c.kild.telemetry.v1.SpanEventR\x06events\x12A\n" +
+	"\bresource\x18\x0e \x03(\v2%.kild.telemetry.v1.Span.ResourceEntryR\bresource\x12\x19\n" +
+	"\bstart_us\x18\x0f \x01(\x03R\astartUs\x1a=\n" +
+	"\x0fAttributesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a9\n" +
+	"\vLabelsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a;\n" +
+	"\rResourceEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc5\x01\n" +
+	"\tSpanEvent\x12\x17\n" +
+	"\atime_us\x18\x01 \x01(\x03R\x06timeUs\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12L\n" +
+	"\n" +
+	"attributes\x18\x03 \x03(\v2,.kild.telemetry.v1.SpanEvent.AttributesEntryR\n" +
 	"attributes\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
@@ -1627,7 +1914,7 @@ const file_kild_telemetry_v1_telemetry_proto_rawDesc = "" +
 	"\x0fGetTraceRequest\x12\x19\n" +
 	"\btrace_id\x18\x01 \x01(\tR\atraceId\"A\n" +
 	"\x10GetTraceResponse\x12-\n" +
-	"\x05spans\x18\x01 \x03(\v2\x17.kild.telemetry.v1.SpanR\x05spans\"\xc0\x01\n" +
+	"\x05spans\x18\x01 \x03(\v2\x17.kild.telemetry.v1.SpanR\x05spans\"\xd6\x01\n" +
 	"\x13SearchTracesRequest\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12&\n" +
 	"\x0fmin_duration_us\x18\x02 \x01(\x03R\rminDurationUs\x12\x1f\n" +
@@ -1635,7 +1922,8 @@ const file_kild_telemetry_v1_telemetry_proto_rawDesc = "" +
 	"errorsOnly\x12\x19\n" +
 	"\bstart_ms\x18\x04 \x01(\x03R\astartMs\x12\x15\n" +
 	"\x06end_ms\x18\x05 \x01(\x03R\x05endMs\x12\x14\n" +
-	"\x05limit\x18\x06 \x01(\rR\x05limit\"\xc8\x01\n" +
+	"\x05limit\x18\x06 \x01(\rR\x05limit\x12\x14\n" +
+	"\x05query\x18\a \x01(\tR\x05query\"\xe4\x02\n" +
 	"\fTraceSummary\x12\x19\n" +
 	"\btrace_id\x18\x01 \x01(\tR\atraceId\x12\x1b\n" +
 	"\troot_name\x18\x02 \x01(\tR\brootName\x12\x18\n" +
@@ -1644,16 +1932,29 @@ const file_kild_telemetry_v1_telemetry_proto_rawDesc = "" +
 	"\vduration_us\x18\x05 \x01(\x03R\n" +
 	"durationUs\x12\x14\n" +
 	"\x05spans\x18\x06 \x01(\rR\x05spans\x12\x14\n" +
-	"\x05error\x18\a \x01(\bR\x05error\"O\n" +
+	"\x05error\x18\a \x01(\bR\x05error\x12C\n" +
+	"\x06labels\x18\b \x03(\v2+.kild.telemetry.v1.TraceSummary.LabelsEntryR\x06labels\x12\x1a\n" +
+	"\bservices\x18\t \x03(\tR\bservices\x1a9\n" +
+	"\vLabelsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"O\n" +
 	"\x14SearchTracesResponse\x127\n" +
-	"\x06traces\x18\x01 \x03(\v2\x1f.kild.telemetry.v1.TraceSummaryR\x06traces\"\x0e\n" +
+	"\x06traces\x18\x01 \x03(\v2\x1f.kild.telemetry.v1.TraceSummaryR\x06traces\"s\n" +
+	"\x10CountLogsRequest\x12\x14\n" +
+	"\x05query\x18\x01 \x01(\tR\x05query\x12\x19\n" +
+	"\bstart_ms\x18\x02 \x01(\x03R\astartMs\x12\x15\n" +
+	"\x06end_ms\x18\x03 \x01(\x03R\x05endMs\x12\x17\n" +
+	"\astep_ms\x18\x04 \x01(\x03R\x06stepMs\"[\n" +
+	"\x11CountLogsResponse\x120\n" +
+	"\x06points\x18\x01 \x03(\v2\x18.kild.telemetry.v1.PointR\x06points\x12\x14\n" +
+	"\x05total\x18\x02 \x01(\x04R\x05total\"\x0e\n" +
 	"\fUsageRequest\"\x95\x01\n" +
 	"\rUsageResponse\x12\x1d\n" +
 	"\n" +
 	"bytes_used\x18\x01 \x01(\x04R\tbytesUsed\x12(\n" +
 	"\x10oldest_record_ms\x18\x02 \x01(\x03R\x0eoldestRecordMs\x12!\n" +
 	"\fretention_ms\x18\x03 \x01(\x03R\vretentionMs\x12\x18\n" +
-	"\arecords\x18\x04 \x01(\x04R\arecords2\xb5\x06\n" +
+	"\arecords\x18\x04 \x01(\x04R\arecords2\x8d\a\n" +
 	"\x10TelemetryService\x12h\n" +
 	"\x0fGetCapabilities\x12).kild.telemetry.v1.GetCapabilitiesRequest\x1a*.kild.telemetry.v1.GetCapabilitiesResponse\x12S\n" +
 	"\bValidate\x12\".kild.telemetry.v1.ValidateRequest\x1a#.kild.telemetry.v1.ValidateResponse\x12M\n" +
@@ -1664,7 +1965,8 @@ const file_kild_telemetry_v1_telemetry_proto_rawDesc = "" +
 	"\bTailLogs\x12\".kild.telemetry.v1.TailLogsRequest\x1a#.kild.telemetry.v1.TailLogsResponse0\x01\x12S\n" +
 	"\bGetTrace\x12\".kild.telemetry.v1.GetTraceRequest\x1a#.kild.telemetry.v1.GetTraceResponse\x12_\n" +
 	"\fSearchTraces\x12&.kild.telemetry.v1.SearchTracesRequest\x1a'.kild.telemetry.v1.SearchTracesResponse\x12J\n" +
-	"\x05Usage\x12\x1f.kild.telemetry.v1.UsageRequest\x1a .kild.telemetry.v1.UsageResponseB=Z;github.com/lu2000luk/kild/gen/kild/telemetry/v1;telemetryv1b\x06proto3"
+	"\x05Usage\x12\x1f.kild.telemetry.v1.UsageRequest\x1a .kild.telemetry.v1.UsageResponse\x12V\n" +
+	"\tCountLogs\x12#.kild.telemetry.v1.CountLogsRequest\x1a$.kild.telemetry.v1.CountLogsResponseB=Z;github.com/lu2000luk/kild/gen/kild/telemetry/v1;telemetryv1b\x06proto3"
 
 var (
 	file_kild_telemetry_v1_telemetry_proto_rawDescOnce sync.Once
@@ -1678,7 +1980,7 @@ func file_kild_telemetry_v1_telemetry_proto_rawDescGZIP() []byte {
 	return file_kild_telemetry_v1_telemetry_proto_rawDescData
 }
 
-var file_kild_telemetry_v1_telemetry_proto_msgTypes = make([]protoimpl.MessageInfo, 30)
+var file_kild_telemetry_v1_telemetry_proto_msgTypes = make([]protoimpl.MessageInfo, 37)
 var file_kild_telemetry_v1_telemetry_proto_goTypes = []any{
 	(*Capabilities)(nil),            // 0: kild.telemetry.v1.Capabilities
 	(*GetCapabilitiesRequest)(nil),  // 1: kild.telemetry.v1.GetCapabilitiesRequest
@@ -1698,59 +2000,75 @@ var file_kild_telemetry_v1_telemetry_proto_goTypes = []any{
 	(*TailLogsRequest)(nil),         // 15: kild.telemetry.v1.TailLogsRequest
 	(*TailLogsResponse)(nil),        // 16: kild.telemetry.v1.TailLogsResponse
 	(*Span)(nil),                    // 17: kild.telemetry.v1.Span
-	(*GetTraceRequest)(nil),         // 18: kild.telemetry.v1.GetTraceRequest
-	(*GetTraceResponse)(nil),        // 19: kild.telemetry.v1.GetTraceResponse
-	(*SearchTracesRequest)(nil),     // 20: kild.telemetry.v1.SearchTracesRequest
-	(*TraceSummary)(nil),            // 21: kild.telemetry.v1.TraceSummary
-	(*SearchTracesResponse)(nil),    // 22: kild.telemetry.v1.SearchTracesResponse
-	(*UsageRequest)(nil),            // 23: kild.telemetry.v1.UsageRequest
-	(*UsageResponse)(nil),           // 24: kild.telemetry.v1.UsageResponse
-	nil,                             // 25: kild.telemetry.v1.LogRecord.LabelsEntry
-	nil,                             // 26: kild.telemetry.v1.LogRecord.AttributesEntry
-	nil,                             // 27: kild.telemetry.v1.MetricPoint.LabelsEntry
-	nil,                             // 28: kild.telemetry.v1.Series.LabelsEntry
-	nil,                             // 29: kild.telemetry.v1.Span.AttributesEntry
-	(*v1.Diagnostics)(nil),          // 30: kild.component.v1.Diagnostics
+	(*SpanEvent)(nil),               // 18: kild.telemetry.v1.SpanEvent
+	(*GetTraceRequest)(nil),         // 19: kild.telemetry.v1.GetTraceRequest
+	(*GetTraceResponse)(nil),        // 20: kild.telemetry.v1.GetTraceResponse
+	(*SearchTracesRequest)(nil),     // 21: kild.telemetry.v1.SearchTracesRequest
+	(*TraceSummary)(nil),            // 22: kild.telemetry.v1.TraceSummary
+	(*SearchTracesResponse)(nil),    // 23: kild.telemetry.v1.SearchTracesResponse
+	(*CountLogsRequest)(nil),        // 24: kild.telemetry.v1.CountLogsRequest
+	(*CountLogsResponse)(nil),       // 25: kild.telemetry.v1.CountLogsResponse
+	(*UsageRequest)(nil),            // 26: kild.telemetry.v1.UsageRequest
+	(*UsageResponse)(nil),           // 27: kild.telemetry.v1.UsageResponse
+	nil,                             // 28: kild.telemetry.v1.LogRecord.LabelsEntry
+	nil,                             // 29: kild.telemetry.v1.LogRecord.AttributesEntry
+	nil,                             // 30: kild.telemetry.v1.MetricPoint.LabelsEntry
+	nil,                             // 31: kild.telemetry.v1.Series.LabelsEntry
+	nil,                             // 32: kild.telemetry.v1.Span.AttributesEntry
+	nil,                             // 33: kild.telemetry.v1.Span.LabelsEntry
+	nil,                             // 34: kild.telemetry.v1.Span.ResourceEntry
+	nil,                             // 35: kild.telemetry.v1.SpanEvent.AttributesEntry
+	nil,                             // 36: kild.telemetry.v1.TraceSummary.LabelsEntry
+	(*v1.Diagnostics)(nil),          // 37: kild.component.v1.Diagnostics
 }
 var file_kild_telemetry_v1_telemetry_proto_depIdxs = []int32{
 	0,  // 0: kild.telemetry.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.telemetry.v1.Capabilities
-	30, // 1: kild.telemetry.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
-	25, // 2: kild.telemetry.v1.LogRecord.labels:type_name -> kild.telemetry.v1.LogRecord.LabelsEntry
-	26, // 3: kild.telemetry.v1.LogRecord.attributes:type_name -> kild.telemetry.v1.LogRecord.AttributesEntry
-	27, // 4: kild.telemetry.v1.MetricPoint.labels:type_name -> kild.telemetry.v1.MetricPoint.LabelsEntry
+	37, // 1: kild.telemetry.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	28, // 2: kild.telemetry.v1.LogRecord.labels:type_name -> kild.telemetry.v1.LogRecord.LabelsEntry
+	29, // 3: kild.telemetry.v1.LogRecord.attributes:type_name -> kild.telemetry.v1.LogRecord.AttributesEntry
+	30, // 4: kild.telemetry.v1.MetricPoint.labels:type_name -> kild.telemetry.v1.MetricPoint.LabelsEntry
 	5,  // 5: kild.telemetry.v1.IngestRequest.logs:type_name -> kild.telemetry.v1.LogRecord
 	6,  // 6: kild.telemetry.v1.IngestRequest.metrics:type_name -> kild.telemetry.v1.MetricPoint
-	28, // 7: kild.telemetry.v1.Series.labels:type_name -> kild.telemetry.v1.Series.LabelsEntry
-	10, // 8: kild.telemetry.v1.Series.points:type_name -> kild.telemetry.v1.Point
-	11, // 9: kild.telemetry.v1.QueryMetricsResponse.series:type_name -> kild.telemetry.v1.Series
-	5,  // 10: kild.telemetry.v1.SearchLogsResponse.records:type_name -> kild.telemetry.v1.LogRecord
-	5,  // 11: kild.telemetry.v1.TailLogsResponse.records:type_name -> kild.telemetry.v1.LogRecord
-	29, // 12: kild.telemetry.v1.Span.attributes:type_name -> kild.telemetry.v1.Span.AttributesEntry
-	17, // 13: kild.telemetry.v1.GetTraceResponse.spans:type_name -> kild.telemetry.v1.Span
-	21, // 14: kild.telemetry.v1.SearchTracesResponse.traces:type_name -> kild.telemetry.v1.TraceSummary
-	1,  // 15: kild.telemetry.v1.TelemetryService.GetCapabilities:input_type -> kild.telemetry.v1.GetCapabilitiesRequest
-	3,  // 16: kild.telemetry.v1.TelemetryService.Validate:input_type -> kild.telemetry.v1.ValidateRequest
-	7,  // 17: kild.telemetry.v1.TelemetryService.Ingest:input_type -> kild.telemetry.v1.IngestRequest
-	9,  // 18: kild.telemetry.v1.TelemetryService.QueryMetrics:input_type -> kild.telemetry.v1.QueryMetricsRequest
-	13, // 19: kild.telemetry.v1.TelemetryService.SearchLogs:input_type -> kild.telemetry.v1.SearchLogsRequest
-	15, // 20: kild.telemetry.v1.TelemetryService.TailLogs:input_type -> kild.telemetry.v1.TailLogsRequest
-	18, // 21: kild.telemetry.v1.TelemetryService.GetTrace:input_type -> kild.telemetry.v1.GetTraceRequest
-	20, // 22: kild.telemetry.v1.TelemetryService.SearchTraces:input_type -> kild.telemetry.v1.SearchTracesRequest
-	23, // 23: kild.telemetry.v1.TelemetryService.Usage:input_type -> kild.telemetry.v1.UsageRequest
-	2,  // 24: kild.telemetry.v1.TelemetryService.GetCapabilities:output_type -> kild.telemetry.v1.GetCapabilitiesResponse
-	4,  // 25: kild.telemetry.v1.TelemetryService.Validate:output_type -> kild.telemetry.v1.ValidateResponse
-	8,  // 26: kild.telemetry.v1.TelemetryService.Ingest:output_type -> kild.telemetry.v1.IngestResponse
-	12, // 27: kild.telemetry.v1.TelemetryService.QueryMetrics:output_type -> kild.telemetry.v1.QueryMetricsResponse
-	14, // 28: kild.telemetry.v1.TelemetryService.SearchLogs:output_type -> kild.telemetry.v1.SearchLogsResponse
-	16, // 29: kild.telemetry.v1.TelemetryService.TailLogs:output_type -> kild.telemetry.v1.TailLogsResponse
-	19, // 30: kild.telemetry.v1.TelemetryService.GetTrace:output_type -> kild.telemetry.v1.GetTraceResponse
-	22, // 31: kild.telemetry.v1.TelemetryService.SearchTraces:output_type -> kild.telemetry.v1.SearchTracesResponse
-	24, // 32: kild.telemetry.v1.TelemetryService.Usage:output_type -> kild.telemetry.v1.UsageResponse
-	24, // [24:33] is the sub-list for method output_type
-	15, // [15:24] is the sub-list for method input_type
-	15, // [15:15] is the sub-list for extension type_name
-	15, // [15:15] is the sub-list for extension extendee
-	0,  // [0:15] is the sub-list for field type_name
+	17, // 7: kild.telemetry.v1.IngestRequest.spans:type_name -> kild.telemetry.v1.Span
+	31, // 8: kild.telemetry.v1.Series.labels:type_name -> kild.telemetry.v1.Series.LabelsEntry
+	10, // 9: kild.telemetry.v1.Series.points:type_name -> kild.telemetry.v1.Point
+	11, // 10: kild.telemetry.v1.QueryMetricsResponse.series:type_name -> kild.telemetry.v1.Series
+	5,  // 11: kild.telemetry.v1.SearchLogsResponse.records:type_name -> kild.telemetry.v1.LogRecord
+	5,  // 12: kild.telemetry.v1.TailLogsResponse.records:type_name -> kild.telemetry.v1.LogRecord
+	32, // 13: kild.telemetry.v1.Span.attributes:type_name -> kild.telemetry.v1.Span.AttributesEntry
+	33, // 14: kild.telemetry.v1.Span.labels:type_name -> kild.telemetry.v1.Span.LabelsEntry
+	18, // 15: kild.telemetry.v1.Span.events:type_name -> kild.telemetry.v1.SpanEvent
+	34, // 16: kild.telemetry.v1.Span.resource:type_name -> kild.telemetry.v1.Span.ResourceEntry
+	35, // 17: kild.telemetry.v1.SpanEvent.attributes:type_name -> kild.telemetry.v1.SpanEvent.AttributesEntry
+	17, // 18: kild.telemetry.v1.GetTraceResponse.spans:type_name -> kild.telemetry.v1.Span
+	36, // 19: kild.telemetry.v1.TraceSummary.labels:type_name -> kild.telemetry.v1.TraceSummary.LabelsEntry
+	22, // 20: kild.telemetry.v1.SearchTracesResponse.traces:type_name -> kild.telemetry.v1.TraceSummary
+	10, // 21: kild.telemetry.v1.CountLogsResponse.points:type_name -> kild.telemetry.v1.Point
+	1,  // 22: kild.telemetry.v1.TelemetryService.GetCapabilities:input_type -> kild.telemetry.v1.GetCapabilitiesRequest
+	3,  // 23: kild.telemetry.v1.TelemetryService.Validate:input_type -> kild.telemetry.v1.ValidateRequest
+	7,  // 24: kild.telemetry.v1.TelemetryService.Ingest:input_type -> kild.telemetry.v1.IngestRequest
+	9,  // 25: kild.telemetry.v1.TelemetryService.QueryMetrics:input_type -> kild.telemetry.v1.QueryMetricsRequest
+	13, // 26: kild.telemetry.v1.TelemetryService.SearchLogs:input_type -> kild.telemetry.v1.SearchLogsRequest
+	15, // 27: kild.telemetry.v1.TelemetryService.TailLogs:input_type -> kild.telemetry.v1.TailLogsRequest
+	19, // 28: kild.telemetry.v1.TelemetryService.GetTrace:input_type -> kild.telemetry.v1.GetTraceRequest
+	21, // 29: kild.telemetry.v1.TelemetryService.SearchTraces:input_type -> kild.telemetry.v1.SearchTracesRequest
+	26, // 30: kild.telemetry.v1.TelemetryService.Usage:input_type -> kild.telemetry.v1.UsageRequest
+	24, // 31: kild.telemetry.v1.TelemetryService.CountLogs:input_type -> kild.telemetry.v1.CountLogsRequest
+	2,  // 32: kild.telemetry.v1.TelemetryService.GetCapabilities:output_type -> kild.telemetry.v1.GetCapabilitiesResponse
+	4,  // 33: kild.telemetry.v1.TelemetryService.Validate:output_type -> kild.telemetry.v1.ValidateResponse
+	8,  // 34: kild.telemetry.v1.TelemetryService.Ingest:output_type -> kild.telemetry.v1.IngestResponse
+	12, // 35: kild.telemetry.v1.TelemetryService.QueryMetrics:output_type -> kild.telemetry.v1.QueryMetricsResponse
+	14, // 36: kild.telemetry.v1.TelemetryService.SearchLogs:output_type -> kild.telemetry.v1.SearchLogsResponse
+	16, // 37: kild.telemetry.v1.TelemetryService.TailLogs:output_type -> kild.telemetry.v1.TailLogsResponse
+	20, // 38: kild.telemetry.v1.TelemetryService.GetTrace:output_type -> kild.telemetry.v1.GetTraceResponse
+	23, // 39: kild.telemetry.v1.TelemetryService.SearchTraces:output_type -> kild.telemetry.v1.SearchTracesResponse
+	27, // 40: kild.telemetry.v1.TelemetryService.Usage:output_type -> kild.telemetry.v1.UsageResponse
+	25, // 41: kild.telemetry.v1.TelemetryService.CountLogs:output_type -> kild.telemetry.v1.CountLogsResponse
+	32, // [32:42] is the sub-list for method output_type
+	22, // [22:32] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_kild_telemetry_v1_telemetry_proto_init() }
@@ -1764,7 +2082,7 @@ func file_kild_telemetry_v1_telemetry_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_telemetry_v1_telemetry_proto_rawDesc), len(file_kild_telemetry_v1_telemetry_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   30,
+			NumMessages:   37,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

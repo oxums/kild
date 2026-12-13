@@ -44,6 +44,9 @@ type Config struct {
 	HelperMirror           string   `json:"helperMirror"`
 	DownloadTimeoutSeconds int      `json:"downloadTimeoutSeconds"`
 	StatusLines            bool     `json:"statusLines"`
+	Mirrors                bool     `json:"mirrors"`
+	MirrorPrefix           string   `json:"mirrorPrefix"`
+	MirrorUpstreams        []string `json:"mirrorUpstreams"`
 }
 
 // SharedSchema is the JSON Schema properties every BuildKit builder accepts,
@@ -76,6 +79,13 @@ const SharedSchema = `
       "x-ui": {"group": "Daemon", "order": 16, "advanced": true}},
     "downloadTimeoutSeconds": {"type": "integer", "default": 600, "minimum": 10, "maximum": 7200, "title": "Download timeout",
       "x-ui": {"group": "Daemon", "order": 17, "unit": "s", "advanced": true}},
+    "mirrors": {"type": "boolean", "default": true, "title": "Pull through Kild's cache",
+      "description": "The daemon Kild starts pulls base images through the registry's pull-through cache (registry.mirror.*), and from the upstream when the cache cannot answer. A change restarts the daemon once no build runs.",
+      "x-ui": {"group": "Daemon", "order": 18}},
+    "mirrorPrefix": {"type": "string", "default": "mirror", "minLength": 1, "pattern": "^[a-z0-9]+([._-][a-z0-9]+)*$", "title": "Cache path",
+      "description": "registry.mirror.prefix of the registry: images are pulled from <registry>/<prefix>/<upstream>/<name>.", "x-ui": {"group": "Daemon", "order": 19, "advanced": true}},
+    "mirrorUpstreams": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": [], "uniqueItems": true, "title": "Cached upstreams",
+      "description": "Registries pulled through the cache (docker.io, ghcr.io…). Empty: the registry's default list (registry.mirror.upstreams).", "x-ui": {"group": "Daemon", "order": 20, "widget": "tags", "advanced": true}},
     "maxParallel": {"type": "integer", "default": 2, "minimum": 1, "maximum": 64, "title": "Parallel builds",
       "description": "Builds beyond this wait for a slot.", "x-ui": {"group": "Limits", "order": 20}},
     "buildTimeoutSeconds": {"type": "integer", "default": 3600, "minimum": 30, "maximum": 86400, "title": "Build timeout",

@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=http://localhost:7680/v1/schemas/project-file.json
+# A nightly cron job and a queue worker sharing a Redis queue.
+version: 1
+project: cron-worker
+resources:
+  redis:
+    kind: database
+    name: Redis
+    spec:
+      source:
+        image: redis:7
+      config:
+        memoryLimit: 268435456
+    variables:
+      REDIS_PASSWORD: { secret: true, value: "${{ secret(32) }}" }
+  worker:
+    kind: service
+    name: Queue worker
+    spec:
+      source:
+        image: ghcr.io/acme/jobs:1.4
+      config:
+        startCommand: jobs work --queue default
+        replicas: 2
+        restartPolicy: always
+    variables:
+      REDIS_URL: ${{ redis.REDIS_URL }}
+      CONCURRENCY: "8"
+  nightly:
+    kind: cron
+    name: Nightly report
+    spec:
+      source:
+        image: ghcr.io/acme/jobs:1.4
+      config:
+        # Times are UTC.
+        cronSchedule: 0 3 * * *
+        startCommand: jobs enqueue nightly-report
+        restartPolicy: never
+    variables:
+      REDIS_URL: ${{ redis.REDIS_URL }}
+environments:
+  production: {}

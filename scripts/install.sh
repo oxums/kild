@@ -418,7 +418,7 @@ Options (environment twin in brackets; flags win):
   --force             reinstall even if this version is there  [KILD_FORCE]
   --uninstall         remove units and binary, keep data       [KILD_UNINSTALL]
   --purge             with --uninstall: also delete the data   [KILD_PURGE]
-  --print-unit KIND   print the server, agent or docker-forward unit and exit
+  --print-unit KIND   print the server, agent, docker-forward, update or update-path unit and exit
   -h, --help          this help
 
 Tunables, test knobs and the release layout are documented at the top of the script.
@@ -477,7 +477,7 @@ parse_args() {
 	case $VERSION in v[0-9]*) VERSION=${VERSION#v} ;; esac
 	case $SHA256 in '' | ????????????????????????????????????????????????????????????????) ;; *) usage_error "--sha256 must be 64 hex characters" "It is the sha256 of the file given with --binary." ;; esac
 	[ "$PURGE" = 1 ] && [ "$UNINSTALL" = 0 ] && usage_error "--purge only works with --uninstall" "Purge deletes the data of an install you are removing." "sh install.sh --uninstall --purge"
-	case $PRINT_UNIT in '' | server | agent | docker-forward) ;; *) usage_error "Unknown unit: $PRINT_UNIT" "--print-unit takes server, agent or docker-forward." ;; esac
+	case $PRINT_UNIT in '' | server | agent | docker-forward | update | update-path) ;; *) usage_error "Unknown unit: $PRINT_UNIT" "--print-unit takes server, agent, docker-forward, update or update-path." ;; esac
 	for _a_p in "$PREFIX" "$DATA_DIR" "$MASTER_KEY_FILE"; do
 		case $_a_p in '' | /*) ;; *) usage_error "Path must be absolute: $_a_p" "--prefix, --data-dir and --master-key-file need a path starting with /." ;; esac
 	done
@@ -496,6 +496,7 @@ parse_args() {
 	AGENT=$NAME-agent
 	AGENT_DIR=$PREFIX/var/lib/$NAME-agent
 	FWD=$NAME-docker-forward
+	UPD=$NAME-update
 }
 
 # ----------------------------------------------------------------- units -----
@@ -542,7 +543,7 @@ Type=simple
 User=$SVC_USER
 Group=$SVC_USER
 ExecStart=$BIN server --data $DATA_DIR
-Environment=KILD_PORT=$PORT$(agent_env server)
+Environment=KILD_PORT=$PORT$(agent_env server)$(update_env)
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=30s
@@ -658,6 +659,57 @@ SystemCallArchitectures=native
 
 [Install]
 WantedBy=multi-user.target
+EOF
+}
+
+# update_env: the release source for the self-updater (core/update). Root
+# trusts only the units for it, so it lives here, not in instance.yaml.
+update_env() {
+	[ "$BASE_URL" != "$DEFAULT_BASE_URL" ] && printf '\nEnvironment=KILD_UPDATE_BASE_URL=%s' "$BASE_URL"
+	return 0
+}
+
+# The dashboard's one-click update: the unprivileged server writes
+# <data>/update/request.json; this path unit starts the root oneshot below,
+# which runs `kild update apply --request` (download, verify, back up, swap,
+# health-check, roll back on failure; core/update). A systemd path unit keeps
+# the server unprivileged with no socket or sudo rule in between.
+render_update_path_unit() {
+	cat <<EOF
+# Kild: hands update requests from the dashboard to $UPD.service (root).
+# Written by scripts/install.sh; the copy for default paths is deploy/systemd/kild-update.path.
+[Unit]
+Description=Kild: watch for update requests from the dashboard
+Documentation=https://github.com/$REPO
+
+[Path]
+PathExists=$DATA_DIR/update/request.json
+Unit=$UPD.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+}
+
+render_update_unit() {
+	cat <<EOF
+# Kild updater: applies an update or rollback the dashboard asked for, as root
+# (it replaces $BIN and restarts $NAME and $AGENT). Started by $UPD.path.
+# Written by scripts/install.sh; the copy for default paths is deploy/systemd/kild-update.service.
+[Unit]
+Description=Kild updater (dashboard update requests)
+Documentation=https://github.com/$REPO
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=$BIN update apply --request --name $NAME$(update_env)
+# systemd gives a oneshot no HOME; the CLI then looks for ./kild/cli.json and fails.
+Environment=HOME=/root
+# A run that dies before taking the request must not re-fire $UPD.path until systemd gives up.
+ExecStopPost=-/bin/rm -f $DATA_DIR/update/request.json
+TimeoutStartSec=1h
 EOF
 }
 
@@ -1719,6 +1771,18 @@ EOF
 			_units_changed=1
 		fi
 	fi
+	_upd=0
+	if [ "$DRY" = 1 ] || "$BIN" update --help 2>/dev/null | grep -q 'kild update'; then
+		_upd=1
+		render_update_unit >"$STAGE/update.unit"
+		render_update_path_unit >"$STAGE/update.path"
+		for _uf in update.unit:$UPD.service update.path:$UPD.path; do
+			if ! $SUDO cmp -s "$STAGE/${_uf%%:*}" "$UNIT_DIR/${_uf#*:}" 2>/dev/null; then
+				put "$UNIT_DIR/${_uf#*:}" 0644 <"$STAGE/${_uf%%:*}"
+				_units_changed=1
+			fi
+		done
+	fi
 	[ "$_units_changed" = 1 ] && run systemctl daemon-reload
 	_ul="$NAME.service"
 	[ "$_agent" = 1 ] && _ul="$_ul, $AGENT.service"
@@ -1728,6 +1792,14 @@ EOF
 		detail "Once a kild with the agent is installed, rerun the installer (or --force) and it adds $AGENT.service."
 	fi
 	[ -f "$MASTER_KEY_FILE" ] && info units "Master key comes from $MASTER_KEY_FILE (LoadCredential)"
+	if [ "$_upd" = 1 ]; then
+		if run systemctl enable --now --quiet "$UPD.path" 2>/dev/null; then
+			ok units "One-click updates on ($UPD.path)"
+		else
+			warn units "$UPD.path did not start: the dashboard cannot start updates (sudo kild update still works)"
+			cmdl "systemctl status $UPD.path --no-pager"
+		fi
+	fi
 	docker_forward
 
 	# start ------------------------------------------------------------------
@@ -1889,7 +1961,11 @@ uninstall_flow() {
 	SUBGID_RANGE=$(state_get subgid_range)
 	_found=0
 	if has_systemd; then
-		for _u in "$NAME" "$AGENT" "$FWD"; do
+		if [ -f "$UNIT_DIR/$UPD.path" ]; then
+			run systemctl disable --now --quiet "$UPD.path" 2>/dev/null
+			run rm -f "$UNIT_DIR/$UPD.path"
+		fi
+		for _u in "$UPD" "$NAME" "$AGENT" "$FWD"; do
 			if [ -f "$UNIT_DIR/$_u.service" ]; then
 				_found=1
 				run systemctl disable --now --quiet "$_u" 2>/dev/null
@@ -1975,7 +2051,7 @@ main() {
 		exit 0
 	fi
 	if [ -n "$PRINT_UNIT" ]; then
-		case $PRINT_UNIT in server) render_server_unit ;; agent) render_agent_unit ;; *) render_fwd_unit ;; esac
+		case $PRINT_UNIT in server) render_server_unit ;; agent) render_agent_unit ;; update) render_update_unit ;; update-path) render_update_path_unit ;; *) render_fwd_unit ;; esac
 		exit 0
 	fi
 	trap cleanup EXIT

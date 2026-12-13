@@ -9,13 +9,13 @@ import { AnimatePresence, motion } from "motion/react";
 import { memo, useEffect, useRef, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { envQuery } from "@/api/queries";
-import type { EnvironmentView, Volume } from "@/api/types";
+import type { EnvironmentView, FileView, Volume } from "@/api/types";
 import { bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { useSetting } from "@/settings/store";
 import { openContextMenu } from "@/ui/context-menu";
 import { ServiceStatus, serviceStatus } from "@/ui/status";
-import { attachRows } from "./attach";
+import { attachRows, moreLabel } from "./attach";
 import { useCanvasEnv, useCanvasResource, useIsStaged } from "./ctx";
 import { useStoreValue, type CanvasStore } from "./engine/store";
 import { canvasHandle, startRename, useIsRenaming } from "./handle";
@@ -23,6 +23,8 @@ import { volumeMenu } from "./menus";
 import { NodeIcon } from "./NodeIcon";
 import { rename } from "./ops";
 import { Sparklines } from "./Sparklines";
+import { BucketNode } from "@/buckets/BucketNode";
+import { FileTab, useFileDrop } from "@/panel/files/FileTab";
 
 function RenameInput({ envId, id, name }: { envId: string; id: string; name: string }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -109,11 +111,11 @@ function VolumeTab({ store, volume, height, last }: { store: CanvasStore; volume
   );
 }
 
-/** The tab stack: rows grow in and out with a spring when you attach or detach (your action, not a load). */
-function Tabs({ store, volumes, height }: { store: CanvasStore; volumes: Volume[]; height: number }) {
+/** The tab stack: rows grow in and out with a spring when you attach or detach (your action, not a load). Volumes, then files (D46). */
+function Tabs({ store, serviceId, volumes, files, height }: { store: CanvasStore; serviceId: string; volumes: Volume[]; files: FileView[]; height: number }) {
   const max = useSetting("ui.canvas.attach.max_tabs");
   const spring = useSpring("bouncy");
-  const rows = attachRows(volumes, 0, max);
+  const rows = attachRows(volumes, files, max);
   return (
     <AnimatePresence initial={false}>
       {rows.map((row, i) =>
@@ -128,10 +130,31 @@ function Tabs({ store, volumes, height }: { store: CanvasStore; volumes: Volume[
           >
             <VolumeTab store={store} volume={row.volume} height={height} last={i === rows.length - 1} />
           </motion.div>
+        ) : row.kind === "file" ? (
+          <motion.div
+            key={row.file.id}
+            className="k-tab-row"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height, opacity: 1 }}
+            exit={{ height: 0, opacity: 0, transition: { duration: 0.16 } }}
+            transition={spring}
+          >
+            <FileTab store={store} file={row.file} height={height} last={i === rows.length - 1} />
+          </motion.div>
         ) : (
-          <div key="more" className="k-tab flex items-center px-3.5 font-mono text-2xs text-fg-subtle" style={{ height }} data-last>
-            +{row.count} more
-          </div>
+          // The rest, folded: opens the service's Config files tab.
+          <motion.div key="more" className="k-tab-row" initial={{ height: 0, opacity: 0 }} animate={{ height, opacity: 1 }} exit={{ height: 0, opacity: 0, transition: { duration: 0.16 } }} transition={spring}>
+            <button
+              type="button"
+              className="k-tab flex w-full items-center px-3.5 font-mono text-2xs text-fg-subtle"
+              style={{ height }}
+              data-last
+              title="Show every mounted file"
+              onClick={() => canvasHandle.get()?.openResource(serviceId, "files")}
+            >
+              {moreLabel(row)}
+            </button>
+          </motion.div>
         ),
       )}
     </AnimatePresence>
@@ -147,14 +170,31 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const height = useSetting("ui.canvas.node.height");
   const volumeH = useSetting("ui.canvas.node.volume_height");
   const spring = useSpring("bouncy");
+  const drop = useFileDrop(envId, id, !!r && r.kind !== "volume" && r.kind !== "bucket");
 
   if (!r) return <div style={{ width, height }} />;
+  if (r.kind === "bucket") return <BucketNode id={id} />;
   const tone = r.status ? serviceStatus(r.status).tone : "old";
   const isVolume = r.kind === "volume";
 
   return (
-    <div className="k-node group/node" data-staged={staged || undefined} data-tone={tone} style={{ width }}>
+    <div className="k-node group/node" data-staged={staged || undefined} data-tone={tone} style={{ width }} {...drop.props}>
       <div className="k-card relative" style={{ height }}>
+        <AnimatePresence>
+          {drop.over && (
+            // A file dragged from the desktop: drop to mount it (the overlay floats, nothing moves).
+            <motion.div
+              key="drop"
+              className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-[inherit] bg-overlay/80 text-xs text-fg shadow-[inset_0_0_0_2px_var(--color-accent)] backdrop-blur-sm"
+              initial={{ opacity: 0, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12 } }}
+              transition={spring}
+            >
+              Drop to mount as a file
+            </motion.div>
+          )}
+        </AnimatePresence>
         <div className="flex h-6 items-center gap-2 pr-14">
           <NodeIcon icon={r.icon} name={r.name} size={20} />
           {renaming ? (
@@ -199,7 +239,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
           )}
         </AnimatePresence>
       </div>
-      <Tabs store={store} volumes={r.volumes} height={volumeH} />
+      <Tabs store={store} serviceId={id} volumes={r.volumes} files={r.files ?? []} height={volumeH} />
     </div>
   );
 });

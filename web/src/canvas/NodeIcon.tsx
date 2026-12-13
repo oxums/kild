@@ -145,7 +145,8 @@ function SvglIcon({ icon, name, size, className }: { icon: Icon; name: string; s
   if (src === null) return <Tile icon={icon} name={name} size={size} className={className} />;
   return (
     <span aria-hidden className={cn("grid shrink-0 place-items-center", className)} style={{ width: size, height: size }}>
-      {src && <img src={src} alt="" width={Math.round(size * 0.9)} height={Math.round(size * 0.9)} draggable={false} decoding="async" className="k-emoji-in max-h-full max-w-full object-contain" />}
+      {/* inline size: Tailwind's preflight sets img height:auto, which let tall logos (MongoDB) overflow */}
+      {src && <img src={src} alt="" style={{ width: Math.round(size * 0.9), height: Math.round(size * 0.9) }} draggable={false} decoding="async" className="k-emoji-in object-contain" />}
     </span>
   );
 }

@@ -116,6 +116,10 @@ func (r *Registry) route(w http.ResponseWriter, req *http.Request) error {
 		if len(m) > 2 {
 			arg = m[2]
 		}
+		if r.isMirrorRepo(m[1]) {
+			kind := map[*regexp.Regexp]string{reBlob: "blob", reManifest: "manifest", reTags: "tags"}[x.re]
+			return r.mirrorRoute(w, req, kind, m[1], arg)
+		}
 		return x.fn(w, req, m[1], arg)
 	}
 	return errf(404, "NOT_FOUND", "%s is not a registry path", p)

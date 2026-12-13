@@ -55,6 +55,11 @@ import { canvasHandle, getCopied, setCopied, startRename } from "./handle";
 import { requestIconPicker, requestVariableFilter, signal } from "@/panel/panel-store";
 import { deployFolderTo } from "@/panel/upload";
 import * as ops from "./ops";
+import { openFileBrowser } from "@/files/store";
+import { takeSnapshot } from "@/buckets/snapshots/ops";
+import { snapshotBlocked } from "@/files/snapshot";
+import { cannotMount } from "@/panel/files/ops";
+import { composeIn } from "@/panel/files/menus";
 
 const P2 = "Arrives in P2";
 const P2b = "Arrives in P2b";
@@ -245,7 +250,7 @@ const actions: Action[] = [
   tab("service.variables", "Variables", "variables", Variable),
   tab("service.metrics", "Metrics", "metrics", Activity),
   tab("service.settings", "Settings", "settings", Settings),
-  { id: "service.shell", title: "Shell", group: "Service", icon: SquareTerminal, disabled: () => P2, run: () => {} },
+  tab("service.shell", "Shell", "shell", SquareTerminal),
   {
     id: "service.duplicate",
     title: (c) => plural(c, "Duplicate", "Duplicate #"),
@@ -278,7 +283,15 @@ const actions: Action[] = [
     disabled: (c) => needOne(c) || ops.cannotAttach(env(c), c.targets[0]!),
     run: (c) => canvas()?.openAdd("volume", { attachTo: c.targets[0]! }),
   },
-  { id: "service.mountFile", title: "Mount file…", group: "Service", icon: FileCode, disabled: () => P2, run: () => {} },
+  {
+    id: "service.mountFile",
+    title: "Mount file…",
+    group: "Service",
+    icon: FileCode,
+    keywords: ["config", "file", "secret", "certificate", "nginx.conf"],
+    disabled: (c) => needOne(c) || cannotMount(env(c), c.targets[0]!),
+    run: (c) => composeIn(c.targets[0]!, "text"),
+  },
   {
     id: "service.delete",
     title: (c) => plural(c, "Delete", "Delete #"),
@@ -319,8 +332,16 @@ const actions: Action[] = [
 
   // ---------------------------------------------------------------- volume (targets: a volume id: its tab or its card)
   { id: "volume.open", title: "Open", group: "Volume", icon: AppWindow, when: () => false, disabled: needVolume, run: (c) => canvas()?.openResource(c.targets[0]!) },
-  { id: "volume.browse", title: "Browse files", group: "Volume", icon: FolderOpen, disabled: () => P2, run: () => {} },
-  { id: "volume.snapshot", title: "Snapshot", group: "Volume", icon: Camera, disabled: () => P2, run: () => {} },
+  {
+    id: "volume.browse",
+    title: "Browse files",
+    group: "Volume",
+    icon: FolderOpen,
+    keywords: ["files", "explorer", "upload", "download"],
+    disabled: needVolume,
+    run: (c) => openFileBrowser(c.targets[0]!, vol(c)?.volume.name ?? "volume"),
+  },
+  { id: "volume.snapshot", title: "Snapshot", group: "Volume", icon: Camera, keywords: ["backup", "point in time"], disabled: (c) => needVolume(c) || snapshotBlocked(env(c), c.targets[0]!), run: (c) => void takeSnapshot(env(c), c.targets[0]!) },
   {
     id: "volume.resize",
     title: "Resize…",

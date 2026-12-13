@@ -147,11 +147,11 @@ func TestLogShare(t *testing.T) {
 				return
 			}
 			_, _ = io.WriteString(w, "https://pastebin.com/AbCd1234")
-		case "/shock/":
-			_, _ = io.WriteString(w, "q1w2e3\n")
-		case "/fail/":
-			w.WriteHeader(http.StatusTooManyRequests)
-			_, _ = io.WriteString(w, "slow down")
+		case "/shock/documents":
+			_, _ = io.WriteString(w, `{"key":"q1w2e3"}`)
+		case "/fail/documents":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, "<!DOCTYPE html><html><head><title>400 Bad Request</title></head><body>…</body></html>")
 		default:
 			w.WriteHeader(http.StatusCreated)
 			_, _ = io.WriteString(w, "https://paste.rs/Xyz")
@@ -199,7 +199,7 @@ func TestLogShare(t *testing.T) {
 		t.Fatalf("paste.rs: %+v, sent %q", r, got)
 	}
 	owner.ok("POST", share, map[string]any{"provider": "shockbin", "text": text, "redact": false}, &r)
-	if r.URL != fake.URL+"/shock/q1w2e3" || !strings.HasPrefix(got[1], "PUT ") || !strings.Contains(got[1], "hunter22") {
+	if r.URL != fake.URL+"/shock/q1w2e3" || !strings.HasPrefix(got[1], "POST ") || !strings.Contains(got[1], "hunter22") {
 		t.Fatalf("shockbin: %+v, sent %q", r, got[1])
 	}
 
@@ -214,9 +214,15 @@ func TestLogShare(t *testing.T) {
 	set("logs.share.paste_rs.max_bytes", 10)
 	owner.fails(413, "too_large", "POST", share, map[string]any{"provider": "paste.rs", "text": text})
 	set("logs.share.shockbin.url", fake.URL+"/fail/")
-	owner.fails(502, "upload_failed", "POST", share, map[string]any{"provider": "shockbin", "text": text})
+	if pr := owner.fails(502, "upload_failed", "POST", share, map[string]any{"provider": "shockbin", "text": text}); !strings.Contains(pr.Detail, "HTTP 400: 400 Bad Request") || strings.Contains(pr.Detail, "<") {
+		t.Fatalf("an HTML error page should be summed up by its title: %q", pr.Detail)
+	}
+	set("logs.share.shockbin.url", "http://kild-no-such-host.invalid/")
+	if pr := owner.fails(502, "upload_failed", "POST", share, map[string]any{"provider": "shockbin", "text": text}); !strings.Contains(pr.Detail, "logs.share.shockbin.url") {
+		t.Fatalf("a DNS failure should name the address setting: %q", pr.Detail)
+	}
 
-	set("logs.share.rate.count", 4) // four uploads so far (the failed one counts)
+	set("logs.share.rate.count", 5) // five uploads so far (the failed ones count)
 	if res := owner.do("POST", share, map[string]any{"provider": "pastebin", "text": text}, nil); res.StatusCode != 429 || res.Header.Get("Retry-After") == "" {
 		t.Fatalf("rate limit: %d %v", res.StatusCode, res.Header)
 	}

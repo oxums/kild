@@ -40,7 +40,8 @@ type Snapshot struct {
 	Bindings  map[string]string `json:"bindings,omitempty"` // kind → component instance id
 	Git       vars.Git          `json:"git,omitempty"`
 	Volumes   []Mount           `json:"volumes,omitempty"`
-	Port      int               `json:"port,omitempty"` // HTTP port, 0 = none
+	Files     []SnapFile        `json:"files,omitempty"` // rendered file mounts (D24)
+	Port      int               `json:"port,omitempty"`  // HTTP port, 0 = none
 
 	// Resolved variables. Values built from sealed ones are stored sealed
 	// (SecretEnv, bound to the environment and resource) and opened at Apply.
@@ -104,6 +105,18 @@ type settings struct {
 	} `json:"domains"`
 	SimulateCrash        bool `json:"simulateCrash"`
 	SimulateBuildFailure bool `json:"simulateBuildFailure"`
+
+	// BuilderOptions are builder-specific settings passed as BuildRequest.options (b/gh: workflow, artifact, executable…).
+	BuilderOptions map[string]string `json:"builderOptions"`
+
+	// P2 runtime (OXU-642).
+	PreDeployCommand string  `json:"preDeployCommand"` // runs once per deployment before traffic moves
+	PreDeployTimeout float64 `json:"preDeployTimeout"` // seconds; 0 = deploy.predeploy.timeout
+	CronOverlap      string  `json:"cronOverlap"`      // skip (default) | allow | replace
+	CronTimeout      float64 `json:"cronTimeout"`      // seconds; 0 = deploy.cron.max_runtime
+	SleepWhenIdle    bool    `json:"sleepWhenIdle"`    // scale to zero after sleepAfter without traffic
+	SleepAfter       float64 `json:"sleepAfter"`       // seconds; 0 = deploy.sleep.idle_timeout
+	StickySessions   bool    `json:"stickySessions"`   // HTTP: a client keeps its replica (cookie)
 }
 
 type source struct {
@@ -167,6 +180,9 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 	if _, ok := env["RAILWAY_DEPLOYMENT_ID"]; ok {
 		env["RAILWAY_REPLICA_ID"] = env["KILD_REPLICA_ID"]
 	}
+	if WorkloadEnv != nil { // seam: OTEL_* variables (workload_env.go)
+		WorkloadEnv(snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, replica, net, env)
+	}
 	spec := &containerv1.WorkloadSpec{
 		WorkloadId: workloadID(d.ID, replica),
 		Image:      imageOf(image),
@@ -197,6 +213,9 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 	for _, dm := range cfg.Domains {
 		if dm.Kind == "tcp" && dm.Port > 0 {
 			spec.Ports = append(spec.Ports, &containerv1.Port{Name: "tcp-" + strconv.Itoa(dm.Port), Port: uint32(dm.Port), Protocol: containerv1.Protocol_PROTOCOL_TCP})
+		}
+		if dm.Kind == "udp" && dm.Port > 0 {
+			spec.Ports = append(spec.Ports, &containerv1.Port{Name: "udp-" + strconv.Itoa(dm.Port), Port: uint32(dm.Port), Protocol: containerv1.Protocol_PROTOCOL_UDP})
 		}
 	}
 	for _, m := range snap.Volumes {
@@ -229,6 +248,14 @@ func (e *Engine) healthCheck(r *domain.Resource, snap *Snapshot, cfg settings) *
 		TimeoutMs:     uint32(setProbeTimeout.Get(e.cfg, e.chain(snap.ProjectID, "")).Milliseconds()),
 		StartPeriodMs: uint32(e.healthTimeout(snap).Milliseconds()),
 		Retries:       1,
+	}
+	if cfg.replicas() > 1 && setReadiness.Get(e.cfg, e.chain(snap.ProjectID, "")) {
+		// Readiness (Kubernetes' readiness probe): with several replicas the
+		// probe keeps running so a failing replica leaves the load balancer;
+		// it is restarted only when livenessChecks is on.
+		h.Continuous = true
+		h.IntervalMs = uint32(setReadinessEvery.Get(e.cfg, e.chain(snap.ProjectID, "")).Milliseconds())
+		h.Retries = uint32(max(1, int(cfg.LivenessThreshold)))
 	}
 	if cfg.LivenessChecks {
 		h.Continuous = true

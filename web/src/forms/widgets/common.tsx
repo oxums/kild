@@ -117,8 +117,9 @@ export function Section({
         aria-expanded={shown}
         aria-controls={id}
         onClick={toggle}
-        className="group/sec -mx-1.5 flex h-8 min-w-0 items-center gap-2.5 rounded-sm px-1.5 text-left outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-white/[0.03] active:scale-[0.99] k-ring"
+        className="group/sec flex h-8 min-w-0 items-center gap-2.5 rounded-md pr-1.5 pl-1 text-left outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-white/[0.05] active:scale-[0.99] k-ring"
       >
+        {/* concentric: the row's radius (md) = this radius (sm) + the 4px inset around it */}
         <span className="grid size-6 shrink-0 place-items-center rounded-sm bg-surface-2 text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
           <SchemaIcon name={meta.icon ?? "sliders-horizontal"} size={13} />
         </span>
@@ -153,9 +154,9 @@ export function Section({
             transition={spring}
             className="overflow-hidden"
           >
-            <div className="flex flex-col gap-1 pl-[34px]">
+            <div className="flex flex-col gap-1 pl-[38px]">
               {(meta.description || meta.docs) && (
-                <p className="-mt-1 mb-3 text-2xs leading-4 text-fg-subtle">
+                <p className="mt-0.5 mb-2.5 text-2xs leading-4 text-fg-subtle">
                   {meta.description} <DocsLink href={meta.docs} />
                 </p>
               )}

@@ -1,0 +1,65 @@
+# yaml-language-server: $schema=http://localhost:7680/v1/schemas/project-file.json
+# Three services built from one repository. Each builds from its own root
+# directory and deploys only when a push changes its files (watch paths).
+version: 1
+project: monorepo
+sharedVariables:
+  LOG_LEVEL: info
+  SENTRY_DSN: { secret: true, fromEnv: SENTRY_DSN }
+resources:
+  api:
+    kind: service
+    name: API
+    sharedVariables: [LOG_LEVEL, SENTRY_DSN]
+    spec:
+      source:
+        repo: github.com/acme/monorepo
+        branch: main
+      config:
+        rootDirectory: /apps/api
+        builder: dockerfile
+        dockerfilePath: Dockerfile
+        watchPaths:
+          - /apps/api/**
+          - /packages/shared/**
+        healthcheckPath: /healthz
+    variables:
+      PORT: "8080"
+  web:
+    kind: service
+    name: Web
+    sharedVariables: [LOG_LEVEL]
+    spec:
+      source:
+        repo: github.com/acme/monorepo
+        branch: main
+      config:
+        rootDirectory: /apps/web
+        builder: static
+        staticDir: dist
+        watchPaths:
+          - /apps/web/**
+          - /packages/ui/**
+        domains:
+          - kind: generated
+    variables:
+      # A build-time variable: baked into the static bundle.
+      VITE_API_URL: { value: "https://${{ api.KILD_PUBLIC_DOMAIN }}", scope: build }
+  worker:
+    kind: service
+    name: Worker
+    sharedVariables: [LOG_LEVEL, SENTRY_DSN]
+    spec:
+      source:
+        repo: github.com/acme/monorepo
+        branch: main
+      config:
+        rootDirectory: /apps/worker
+        watchPaths:
+          - /apps/worker/**
+          - /packages/shared/**
+        startCommand: node dist/worker.js
+    variables:
+      API_URL: http://${{ api.KILD_PRIVATE_DOMAIN }}:8080
+environments:
+  production: {}

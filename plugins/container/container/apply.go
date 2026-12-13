@@ -10,8 +10,10 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -213,19 +215,43 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	}
 	in := buildInput{Spec: o.spec, Handle: o.handle, Image: imgSpec.Config, Cfg: *c, Binds: binds, IDs: idr,
 		CgroupsPath: cgroupPathFor(c.CgroupParent, o.handle)}
-	snap := containerd.WithNewSnapshot(o.handle, img)
+	snap, unlock := containerd.WithNewSnapshot(o.handle, img), func() {}
+	copying := false
 	if idr != nil {
-		snap = remappedSnapshot(o.handle, img, idr.Base)
+		var fast bool
+		if snap, fast = remappedSnapshot(ctx, cl, c.Snapshotter, o.handle, img, idr.Base); !fast {
+			b.sysLog(o.handle, "copying the image's files for this service's user namespace: the "+c.Snapshotter+" snapshotter has no idmapped mounts here (they need Linux 5.19+). "+
+				"The first start of each image per service takes a while on large images; later starts reuse the copy. Turn off userNamespaces in the c/container settings to skip it")
+			// containerd prepares the shared "<id>-remap" snapshot without a lock:
+			// replicas of one service (same ID range) starting together collide on it.
+			mu, _ := remapLocks.LoadOrStore(idr.Base, &sync.Mutex{})
+			mu.(*sync.Mutex).Lock()
+			unlock = mu.(*sync.Mutex).Unlock
+			copying = true
+		}
 	}
-	ctr, err := cl.NewContainer(ctx, o.handle,
-		containerd.WithImageName(img.Name()),
-		containerd.WithSnapshotter(c.Snapshotter),
-		snap,
-		containerd.WithRuntime("io.containerd.runc.v2", &options.Options{BinaryName: rt}),
-		containerd.WithNewSpec(specOpts(in)...),
-		containerd.WithContainerLabels(labels),
-		containerd.WithContainerExtension(extSpec, o.spec),
-	)
+	newContainer := func() (containerd.Container, error) {
+		return cl.NewContainer(ctx, o.handle,
+			containerd.WithImageName(img.Name()),
+			containerd.WithSnapshotter(c.Snapshotter),
+			snap,
+			containerd.WithRuntime("io.containerd.runc.v2", &options.Options{BinaryName: rt}),
+			containerd.WithNewSpec(specOpts(in)...),
+			containerd.WithContainerLabels(labels),
+			containerd.WithContainerExtension(extSpec, o.spec),
+		)
+	}
+	ctr, err := newContainer()
+	// A copy cut short (its deployment cancelled or timed out) leaves its "-remap"
+	// snapshot behind, and every later start fails on it. This ID range's lock is
+	// held, so nothing else uses it: remove it and copy again.
+	if key := staleRemap(err); copying && key != "" {
+		if rerr := cl.SnapshotService(c.Snapshotter).Remove(ctx, key); rerr == nil {
+			b.sysLog(o.handle, "removed an unfinished copy of the image's files left by an earlier start; copying again")
+			ctr, err = newContainer()
+		}
+	}
+	unlock()
 	if err != nil {
 		return explainCreate(err)
 	}
@@ -252,6 +278,22 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	b.startProbe(o.handle, o.spec)
 	return nil
 }
+
+var reStaleRemap = regexp.MustCompile(`snapshot "([^"]+-remap)": already exists`)
+
+// staleRemap is the key of the "-remap" snapshot err says already exists ("": another error).
+func staleRemap(err error) string {
+	if err == nil || !errdefs.IsAlreadyExists(err) {
+		return ""
+	}
+	if m := reStaleRemap.FindStringSubmatch(err.Error()); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// remapLocks serializes remapped-snapshot creation per ID range base.
+var remapLocks sync.Map
 
 func (b *backend) discard(ctr containerd.Container) {
 	_ = ctr.Delete(context.WithoutCancel(b.ctx), containerd.WithSnapshotCleanup)

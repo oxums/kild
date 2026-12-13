@@ -262,6 +262,8 @@ export function statusText(d: Deployment, now: number): string {
     case "building":
       return `(${duration(now - Date.parse(d.buildStartedAt ?? d.createdAt))}) Building...`;
     case "deploying":
+      // Pre-deploy command (migrations): runs in the new image before traffic moves.
+      if (d.step === "predeploy") return `(${duration(now - Date.parse(d.updatedAt))}) Running pre-deploy command...`;
       return `(${duration(now - Date.parse(d.buildFinishedAt ?? d.updatedAt))}) Deploying...`;
     case "queued":
       return "Queued";

@@ -150,8 +150,12 @@ func tokenAllows(t *domain.Token, a Action, r Resource) bool {
 	if t == nil {
 		return true
 	}
-	if t.Type == domain.TokenProject {
-		if r.Kind != KindEnvironment || r.ID != t.EnvironmentID || a == Manage {
+	switch t.Type {
+	case domain.TokenProject, domain.TokenDeploy, domain.TokenFederated:
+		if a == Manage || !tokenReaches(t, a, r) {
+			return false
+		}
+		if t.Type == domain.TokenDeploy && a != Read && a != Deploy {
 			return false
 		}
 	}
@@ -164,6 +168,19 @@ func tokenAllows(t *domain.Token, a Action, r Resource) bool {
 		}
 	}
 	return false
+}
+
+// tokenReaches: tokens bound to an environment reach only it; tokens bound
+// to a project (no environment) reach every environment of the project and
+// may read the project itself.
+func tokenReaches(t *domain.Token, a Action, r Resource) bool {
+	if t.EnvironmentID != "" {
+		return r.Kind == KindEnvironment && r.ID == t.EnvironmentID
+	}
+	if t.ProjectID == "" {
+		return false
+	}
+	return (r.Kind == KindEnvironment && r.ProjectID == t.ProjectID) || (r.Kind == KindProject && r.ID == t.ProjectID && a == Read)
 }
 
 // ---- Authorizer: loads roles and ancestry, then Decides ----
@@ -294,6 +311,8 @@ func (a *Authorizer) Topic(ctx context.Context, p *auth.Principal, topic string)
 		return err == nil && allowed
 	}
 	switch {
+	case topic == domain.TopicAudit: // the audit log (core/audit): instance admins
+		return ok(Manage, Resource{Kind: KindInstance}, nil)
 	case topic == domain.TopicInstance:
 		return ok(Read, Resource{Kind: KindInstance}, nil)
 	case len(parts) == 2 && parts[0] == "user":
@@ -334,7 +353,7 @@ func (a *Authorizer) Event(ctx context.Context, p *auth.Principal, ev *domain.Ev
 	if ev.Topic == domain.TopicInstance && strings.HasPrefix(ev.Kind, "component.") {
 		return a.Topic(ctx, p, domain.TopicComponent(ev.SubjectID))
 	}
-	if ev.Topic == domain.TopicInstance && strings.HasPrefix(ev.Kind, "secrets.") { // audit of the master key: admins only
+	if ev.Topic == domain.TopicInstance && (strings.HasPrefix(ev.Kind, "secrets.") || strings.HasPrefix(ev.Kind, "instance_export.")) { // master key audit, instance exports: admins only
 		allowed, err := a.Can(ctx, p, Manage, Resource{Kind: KindInstance})
 		return err == nil && allowed
 	}

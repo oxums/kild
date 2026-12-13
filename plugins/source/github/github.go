@@ -145,6 +145,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 		Configure: func(_ context.Context, raw json.RawMessage) error { return s.configure(raw) },
 		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
 			mux.Handle(sourcev1connect.NewSourceServiceHandler(s, opts...))
+			s.mountHTTP(mux) // http.go: App status, repository picker, user sign-in
 		},
 		Validate: func(_ context.Context, raw json.RawMessage, binding bool) *componentv1.Diagnostics {
 			if binding {

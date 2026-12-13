@@ -1,0 +1,285 @@
+/*
+ * Kild docs theme: the dashboard's tokens (web/src/styles/app.css, docs/18-ui-design.md)
+ * mapped onto Starlight's custom properties. Dark only. Change a colour here, not in components.
+ */
+@font-face {
+	font-family: 'Cal Sans';
+	src: url('/fonts/CalSans-SemiBold.woff2') format('woff2');
+	font-weight: 600;
+	font-display: swap;
+}
+@font-face {
+	font-family: 'Cal Sans';
+	src: url('/fonts/CalSans-Bold.woff2') format('woff2');
+	font-weight: 700;
+	font-display: swap;
+}
+/* Metric-matched fallback so Cal Sans swapping in does not shift titles (same as web/). */
+@font-face {
+	font-family: 'Cal Sans Fallback';
+	src: local('Arial');
+	size-adjust: 103%;
+	ascent-override: 92%;
+	descent-override: 24%;
+	line-gap-override: 0%;
+}
+
+:root,
+::backdrop {
+	/* Dashboard tokens. */
+	--k-bg: #0f0f10;
+	--k-canvas: #171718;
+	--k-surface: #1f1f21;
+	--k-surface-2: #262628;
+	--k-surface-3: #2e2e31;
+	--k-line: #ffffff14;
+	--k-line-strong: #ffffff24;
+	--k-fg: #f4f4f5;
+	--k-fg-muted: #a1a1a8;
+	--k-fg-subtle: #6b6b73;
+	--k-fg-faint: #4a4a50;
+	--k-accent: #4d94f5;
+	--k-live: #5ed37f;
+	--k-building: #8f86f7;
+	--k-crashed: #f26b6b;
+	--k-restarting: #f5c451;
+	--k-ram: #a372f6;
+	--k-radius-sm: 8px;
+	--k-radius-md: 12px;
+	--k-radius-lg: 16px;
+	--k-shadow-pop: 0 0 0 1px #ffffff10, 0 8px 24px -6px #0009, 0 2px 6px -2px #0006;
+	--k-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+	/* A gentle spring (one small overshoot), as a CSS linear() curve. */
+	--k-spring: linear(0, 0.06, 0.24 9%, 0.53 15%, 0.94 25%, 1.06 31%, 1.09 36%, 1.07 42%, 1.01 54%, 0.99 64%, 1);
+	--k-font-display: 'Cal Sans', 'Cal Sans Fallback', ui-sans-serif, system-ui, sans-serif;
+
+	/* Starlight, fed from the tokens. */
+	--sl-font: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+	--sl-font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+	--sl-color-white: #ffffff;
+	--sl-color-gray-1: var(--k-fg);
+	--sl-color-gray-2: #c8c8cd;
+	--sl-color-gray-3: var(--k-fg-muted);
+	--sl-color-gray-4: var(--k-fg-subtle);
+	--sl-color-gray-5: var(--k-surface-3);
+	--sl-color-gray-6: var(--k-canvas);
+	--sl-color-black: var(--k-bg);
+	--sl-color-accent-low: #15263f;
+	--sl-color-accent: var(--k-accent);
+	--sl-color-accent-high: #a9cbfa;
+	--sl-color-green: var(--k-live);
+	--sl-color-green-low: #173a22;
+	--sl-color-green-high: #b4ecc4;
+	--sl-color-red: var(--k-crashed);
+	--sl-color-red-low: #401b1b;
+	--sl-color-red-high: #f9c2c2;
+	--sl-color-orange: var(--k-restarting);
+	--sl-color-orange-low: #3f3216;
+	--sl-color-orange-high: #fbe3a8;
+	--sl-color-purple: var(--k-building);
+	--sl-color-purple-low: #26233f;
+	--sl-color-purple-high: #cfcbfb;
+	--sl-color-blue: var(--k-accent);
+	--sl-color-blue-low: #15263f;
+	--sl-color-blue-high: #a9cbfa;
+	--sl-color-bg-nav: color-mix(in oklab, var(--k-bg) 82%, transparent);
+	--sl-color-bg-sidebar: var(--k-bg);
+	--sl-color-bg-inline-code: var(--k-surface-2);
+	--sl-color-hairline: var(--k-line);
+	--sl-color-hairline-light: var(--k-line-strong);
+	--sl-color-hairline-shade: #000;
+	--sl-color-backdrop-overlay: #000a;
+	--sl-text-h1: 2.25rem;
+	--sl-text-h2: 1.5rem;
+	--sl-text-h3: 1.15rem;
+	--sl-text-h4: 1rem;
+	--sl-content-width: 48rem;
+	color-scheme: dark;
+}
+
+body {
+	font-feature-settings: 'cv11', 'ss01';
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+::selection {
+	background: color-mix(in oklab, var(--k-accent) 40%, transparent);
+}
+:focus-visible {
+	outline: 2px solid color-mix(in oklab, var(--k-accent) 80%, white);
+	outline-offset: 2px;
+}
+
+/* Titles and the wordmark in Cal Sans, like the dashboard. */
+h1,
+.sl-markdown-content :is(h2),
+.site-title,
+.hero h1 {
+	font-family: var(--k-font-display);
+	letter-spacing: -0.01em;
+}
+.site-title {
+	font-weight: 600;
+	font-size: 1.25rem;
+	color: var(--sl-color-white);
+}
+.site-title img {
+	border-radius: 7px;
+}
+
+/* Translucent header, like the dashboard's bars. */
+header.header {
+	backdrop-filter: saturate(1.4) blur(14px);
+	-webkit-backdrop-filter: saturate(1.4) blur(14px);
+	border-bottom: 1px solid var(--k-line);
+}
+
+/* Sidebar: compact rows that respond to hover and press. */
+.sidebar-content a,
+.sidebar-content summary {
+	border-radius: var(--k-radius-sm);
+	transition:
+		background-color 160ms var(--k-ease-out),
+		color 160ms var(--k-ease-out),
+		transform 160ms var(--k-ease-out);
+}
+.sidebar-content a:hover {
+	background: var(--k-surface);
+	color: var(--sl-color-white);
+}
+.sidebar-content a:active,
+.sidebar-content summary:active {
+	transform: scale(0.98);
+}
+.sidebar-content a[aria-current='page'] {
+	background: color-mix(in oklab, var(--k-accent) 16%, transparent);
+	color: var(--sl-color-white);
+	font-weight: 600;
+}
+.sidebar-content summary .caret {
+	transition: transform 320ms var(--k-spring);
+}
+
+/* Content: cards, tables, asides and code in the dashboard's surfaces. */
+.sl-markdown-content table {
+	display: table;
+	width: 100%;
+	font-size: 0.875rem;
+	border-collapse: separate;
+	border-spacing: 0;
+	border: 1px solid var(--k-line);
+	border-radius: var(--k-radius-md);
+	overflow: hidden;
+}
+.sl-markdown-content :is(th, td) {
+	border-bottom: 1px solid var(--k-line);
+	padding: 0.45rem 0.75rem;
+}
+.sl-markdown-content tr:last-child td {
+	border-bottom: 0;
+}
+.sl-markdown-content th {
+	background: var(--k-surface);
+	color: var(--sl-color-gray-1);
+	font-weight: 600;
+}
+.sl-markdown-content tbody tr {
+	transition: background-color 120ms var(--k-ease-out);
+}
+.sl-markdown-content tbody tr:hover {
+	background: color-mix(in oklab, var(--k-surface) 60%, transparent);
+}
+.sl-markdown-content code:not(pre code) {
+	border-radius: 5px;
+	padding: 0.1em 0.35em;
+	font-size: 0.86em;
+}
+.starlight-aside {
+	border-radius: var(--k-radius-md);
+	border: 1px solid color-mix(in oklab, currentColor 18%, transparent);
+	border-inline-start-width: 3px;
+}
+.card,
+.sl-link-card {
+	border-radius: var(--k-radius-lg) !important;
+	background: var(--k-surface) !important;
+	border-color: var(--k-line) !important;
+	box-shadow: var(--k-shadow-pop);
+	transition:
+		transform 220ms var(--k-spring),
+		border-color 160ms var(--k-ease-out);
+}
+.sl-link-card:hover {
+	border-color: var(--k-line-strong) !important;
+	transform: translateY(-1px);
+}
+.sl-link-card:active {
+	transform: scale(0.98);
+}
+
+/* Buttons in the hero and pagination press like the dashboard's. */
+.sl-link-button,
+.pagination-links a {
+	border-radius: var(--k-radius-md);
+	transition:
+		transform 160ms var(--k-ease-out),
+		background-color 160ms var(--k-ease-out),
+		border-color 160ms var(--k-ease-out);
+}
+.sl-link-button:active,
+.pagination-links a:active {
+	transform: scale(0.97);
+}
+.pagination-links a {
+	background: var(--k-surface);
+	border-color: var(--k-line);
+	box-shadow: none;
+}
+.pagination-links a:hover {
+	border-color: var(--k-line-strong);
+}
+
+/* Search dialog (Pagefind) in an overlay surface. */
+site-search dialog {
+	border-radius: var(--k-radius-lg);
+	background: var(--k-surface);
+	border: 1px solid var(--k-line-strong);
+	box-shadow: 0 16px 40px -12px #000c;
+}
+site-search button[data-open-modal] {
+	border-radius: var(--k-radius-sm);
+	background: var(--k-surface);
+	border-color: var(--k-line);
+	transition: border-color 160ms var(--k-ease-out), transform 160ms var(--k-ease-out);
+}
+site-search button[data-open-modal]:hover {
+	border-color: var(--k-line-strong);
+}
+site-search button[data-open-modal]:active {
+	transform: scale(0.98);
+}
+:root {
+	--pagefind-ui-primary: var(--k-accent);
+	--pagefind-ui-text: var(--k-fg);
+	--pagefind-ui-background: var(--k-surface);
+	--pagefind-ui-border: var(--k-line-strong);
+	--pagefind-ui-tag: var(--k-surface-2);
+	--pagefind-ui-border-radius: var(--k-radius-sm);
+	--pagefind-ui-font: var(--sl-font);
+}
+
+/* Splash page hero. */
+.hero h1 {
+	font-size: clamp(2.5rem, 6vw, 4rem);
+	line-height: 1.05;
+	color: var(--sl-color-white);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		transition-duration: 1ms !important;
+		animation-duration: 1ms !important;
+	}
+}

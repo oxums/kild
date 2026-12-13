@@ -64,6 +64,9 @@ const (
 	TelemetryServiceSearchTracesProcedure = "/kild.telemetry.v1.TelemetryService/SearchTraces"
 	// TelemetryServiceUsageProcedure is the fully-qualified name of the TelemetryService's Usage RPC.
 	TelemetryServiceUsageProcedure = "/kild.telemetry.v1.TelemetryService/Usage"
+	// TelemetryServiceCountLogsProcedure is the fully-qualified name of the TelemetryService's
+	// CountLogs RPC.
+	TelemetryServiceCountLogsProcedure = "/kild.telemetry.v1.TelemetryService/CountLogs"
 )
 
 // TelemetryServiceClient is a client for the kild.telemetry.v1.TelemetryService service.
@@ -78,6 +81,9 @@ type TelemetryServiceClient interface {
 	GetTrace(context.Context, *connect.Request[v1.GetTraceRequest]) (*connect.Response[v1.GetTraceResponse], error)
 	SearchTraces(context.Context, *connect.Request[v1.SearchTracesRequest]) (*connect.Response[v1.SearchTracesResponse], error)
 	Usage(context.Context, *connect.Request[v1.UsageRequest]) (*connect.Response[v1.UsageResponse], error)
+	// Counts matching log records per step (P2): log volume charts and log monitors.
+	// Stores without it answer UNIMPLEMENTED; callers then page SearchLogs.
+	CountLogs(context.Context, *connect.Request[v1.CountLogsRequest]) (*connect.Response[v1.CountLogsResponse], error)
 }
 
 // NewTelemetryServiceClient constructs a client for the kild.telemetry.v1.TelemetryService service.
@@ -145,6 +151,12 @@ func NewTelemetryServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(telemetryServiceMethods.ByName("Usage")),
 			connect.WithClientOptions(opts...),
 		),
+		countLogs: connect.NewClient[v1.CountLogsRequest, v1.CountLogsResponse](
+			httpClient,
+			baseURL+TelemetryServiceCountLogsProcedure,
+			connect.WithSchema(telemetryServiceMethods.ByName("CountLogs")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -159,6 +171,7 @@ type telemetryServiceClient struct {
 	getTrace        *connect.Client[v1.GetTraceRequest, v1.GetTraceResponse]
 	searchTraces    *connect.Client[v1.SearchTracesRequest, v1.SearchTracesResponse]
 	usage           *connect.Client[v1.UsageRequest, v1.UsageResponse]
+	countLogs       *connect.Client[v1.CountLogsRequest, v1.CountLogsResponse]
 }
 
 // GetCapabilities calls kild.telemetry.v1.TelemetryService.GetCapabilities.
@@ -206,6 +219,11 @@ func (c *telemetryServiceClient) Usage(ctx context.Context, req *connect.Request
 	return c.usage.CallUnary(ctx, req)
 }
 
+// CountLogs calls kild.telemetry.v1.TelemetryService.CountLogs.
+func (c *telemetryServiceClient) CountLogs(ctx context.Context, req *connect.Request[v1.CountLogsRequest]) (*connect.Response[v1.CountLogsResponse], error) {
+	return c.countLogs.CallUnary(ctx, req)
+}
+
 // TelemetryServiceHandler is an implementation of the kild.telemetry.v1.TelemetryService service.
 type TelemetryServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -218,6 +236,9 @@ type TelemetryServiceHandler interface {
 	GetTrace(context.Context, *connect.Request[v1.GetTraceRequest]) (*connect.Response[v1.GetTraceResponse], error)
 	SearchTraces(context.Context, *connect.Request[v1.SearchTracesRequest]) (*connect.Response[v1.SearchTracesResponse], error)
 	Usage(context.Context, *connect.Request[v1.UsageRequest]) (*connect.Response[v1.UsageResponse], error)
+	// Counts matching log records per step (P2): log volume charts and log monitors.
+	// Stores without it answer UNIMPLEMENTED; callers then page SearchLogs.
+	CountLogs(context.Context, *connect.Request[v1.CountLogsRequest]) (*connect.Response[v1.CountLogsResponse], error)
 }
 
 // NewTelemetryServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -281,6 +302,12 @@ func NewTelemetryServiceHandler(svc TelemetryServiceHandler, opts ...connect.Han
 		connect.WithSchema(telemetryServiceMethods.ByName("Usage")),
 		connect.WithHandlerOptions(opts...),
 	)
+	telemetryServiceCountLogsHandler := connect.NewUnaryHandler(
+		TelemetryServiceCountLogsProcedure,
+		svc.CountLogs,
+		connect.WithSchema(telemetryServiceMethods.ByName("CountLogs")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.telemetry.v1.TelemetryService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case TelemetryServiceGetCapabilitiesProcedure:
@@ -301,6 +328,8 @@ func NewTelemetryServiceHandler(svc TelemetryServiceHandler, opts ...connect.Han
 			telemetryServiceSearchTracesHandler.ServeHTTP(w, r)
 		case TelemetryServiceUsageProcedure:
 			telemetryServiceUsageHandler.ServeHTTP(w, r)
+		case TelemetryServiceCountLogsProcedure:
+			telemetryServiceCountLogsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -344,4 +373,8 @@ func (UnimplementedTelemetryServiceHandler) SearchTraces(context.Context, *conne
 
 func (UnimplementedTelemetryServiceHandler) Usage(context.Context, *connect.Request[v1.UsageRequest]) (*connect.Response[v1.UsageResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.telemetry.v1.TelemetryService.Usage is not implemented"))
+}
+
+func (UnimplementedTelemetryServiceHandler) CountLogs(context.Context, *connect.Request[v1.CountLogsRequest]) (*connect.Response[v1.CountLogsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.telemetry.v1.TelemetryService.CountLogs is not implemented"))
 }

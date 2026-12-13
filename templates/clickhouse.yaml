@@ -1,0 +1,47 @@
+# ClickHouse. Format: docs/templates.md. Variables per the clickhouse/clickhouse-server
+# image docs (CLICKHOUSE_USER/PASSWORD/DB; setting a user opens network access).
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:${VERSION}
+    environment:
+      CLICKHOUSE_USER: clickhouse
+      CLICKHOUSE_PASSWORD: ${{ secret(32) }}
+      CLICKHOUSE_DB: app
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    ports: ["8123", "9000"]
+    volumes:
+      - data:/var/lib/clickhouse
+    x-kild:
+      name: ClickHouse
+      kind: database
+      icon: { kind: svgl, value: clickhouse }
+      port: 8123
+      connect: [CLICKHOUSE_URL]
+      exports:
+        CLICKHOUSE_HOST: ${{ KILD_PRIVATE_DOMAIN }}
+        CLICKHOUSE_PORT: "8123"
+        CLICKHOUSE_NATIVE_PORT: "9000"
+        CLICKHOUSE_DATABASE: ${{ CLICKHOUSE_DB }}
+        # HTTP interface (clickhouse-js, most HTTP clients): credentials and database in the URL.
+        CLICKHOUSE_URL: http://${{ CLICKHOUSE_USER }}:${{ CLICKHOUSE_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:8123/${{ CLICKHOUSE_DB }}
+        # Native protocol DSN (clickhouse-go, clickhouse-driver).
+        CLICKHOUSE_NATIVE_URL: clickhouse://${{ CLICKHOUSE_USER }}:${{ CLICKHOUSE_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:9000/${{ CLICKHOUSE_DB }}
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: clickhouse
+  title: ClickHouse
+  description: Column-oriented database for analytics over billions of rows, queried with SQL.
+  category: database
+  tags: [analytics, olap, columnar, sql]
+  icon: { kind: svgl, value: clickhouse }
+  docs: https://clickhouse.com/docs
+  order: 7
+  inputs:
+    - name: VERSION
+      title: Version
+      description: x.3 and x.8 releases are long-term support.
+      setting: templates.versions.clickhouse
+      default: "26.8"

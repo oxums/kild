@@ -15,14 +15,14 @@ import (
 	"github.com/lu2000luk/kild/core/store"
 )
 
-type chainQuery struct {
+type ChainQuery struct {
 	WorkspaceID   string `query:"workspaceId" doc:"Include this workspace's overrides."`
 	ProjectID     string `query:"projectId" doc:"Include this project's overrides."`
 	EnvironmentID string `query:"environmentId" doc:"Include this environment's overrides."`
 }
 
 // chain is the caller's resolution chain: instance, the scopes asked for (that they may read), and themselves.
-func (s *Server) chain(ctx context.Context, p *auth.Principal, q chainQuery) (config.Chain, error) {
+func (s *Server) chain(ctx context.Context, p *auth.Principal, q ChainQuery) (config.Chain, error) {
 	c := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeUser, ID: p.User.ID}}
 	for _, ref := range []config.Ref{{Scope: config.ScopeWorkspace, ID: q.WorkspaceID}, {Scope: config.ScopeProject, ID: q.ProjectID}, {Scope: config.ScopeEnvironment, ID: q.EnvironmentID}} {
 		if ref.ID == "" {
@@ -44,7 +44,7 @@ func (s *Server) registerConfig() {
 	tags := []string{"Settings"}
 
 	type listIn struct {
-		chainQuery
+		ChainQuery
 		Client bool `query:"client" doc:"Only settings the dashboard uses. Always true for non-admins."`
 	}
 	type listOut struct {
@@ -60,7 +60,7 @@ func (s *Server) registerConfig() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			c, err := s.chain(ctx, p, in.chainQuery)
+			c, err := s.chain(ctx, p, in.ChainQuery)
 			if err != nil {
 				return nil, s.fail(err)
 			}

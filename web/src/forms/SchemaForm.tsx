@@ -32,7 +32,7 @@ import {
   type FieldSpec,
   type FormSection,
 } from "./validate";
-import { DocsLink, Reveal, Section } from "./widgets/common";
+import { DocsLink, Reveal, SchemaIcon, Section } from "./widgets/common";
 import { Connection } from "./widgets/Connection";
 import { CronField } from "./widgets/CronField";
 import { Domains } from "./widgets/Domains";
@@ -393,7 +393,8 @@ function Widget({
               description: m?.description,
               badge: m?.badge,
               badgeTone: m?.badgeTone,
-              extra: m?.docs ? <DocsLink href={m.docs} /> : undefined,
+              icon: m?.icon ? <SchemaIcon name={m.icon} size={14} /> : undefined,
+              extra: m?.docs ? <DocsLink href={m.docs} className="text-fg-subtle" /> : undefined,
             };
           })}
         />

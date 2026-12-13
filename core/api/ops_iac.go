@@ -1,0 +1,521 @@
+package api
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lu2000luk/kild/core/activity"
+	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/iac"
+	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/vars"
+)
+
+// IaCFileInput is the project file and what a plan needs besides it.
+type IaCFileInput struct {
+	Content      string   `json:"content" doc:"The project file (.kild/project.yaml), YAML or JSON. At most iac.file.max_bytes."`
+	Filename     string   `json:"filename,omitempty" doc:"Its path, for messages only."`
+	Environments []string `json:"environments,omitempty" doc:"Only these of the file's environments, by name. Default: every environment the file lists."`
+	Env          map[string]string `json:"env,omitempty" doc:"Values of the local environment variables the file names with fromEnv (secrets). Sealed on the server, never stored in plain text and never returned."`
+}
+
+// IaCApplyInput is a plan to apply.
+type IaCApplyInput struct {
+	IaCFileInput
+	Hash               string           `json:"hash" minLength:"1" doc:"The hash of the plan you reviewed. Apply plans again and refuses (409 plan_stale) when the result differs."`
+	BaseRevisions      map[string]int64 `json:"baseRevisions,omitempty" doc:"The plan's base revision per environment, to name what moved in a 409."`
+	ConfirmDestructive bool             `json:"confirmDestructive,omitempty" doc:"Required when the plan removes resources (D8)."`
+	CreateEnvironments bool             `json:"createEnvironments,omitempty" doc:"Create the file's environments that do not exist yet."`
+	Message            string           `json:"message,omitempty" maxLength:"2000" doc:"Revision message. Default: \"kild apply\"."`
+	Deploy             bool             `json:"deploy,omitempty" doc:"Deploy what changed (and stop what was removed), like applying staged changes with deploy. Needs the deploy permission."`
+}
+
+// IaCApplyResult is what an apply wrote.
+type IaCApplyResult struct {
+	Plan        *iac.Plan        `json:"plan"`
+	Revisions   map[string]int64 `json:"revisions" doc:"The new head revision of each environment that changed, by name."`
+	Created     []string         `json:"created,omitempty" doc:"Environments created."`
+	Deployments []DeploymentView `json:"deployments"`
+}
+
+// IaCPullResult is the live project as a file.
+type IaCPullResult struct {
+	Content      string    `json:"content" doc:"The file, ready to save as .kild/project.yaml."`
+	File         *iac.File `json:"file" doc:"The same file as JSON."`
+	Environments []string  `json:"environments"`
+	Base         string    `json:"base" doc:"The environment written as the base; the others are overrides of it."`
+	SchemaURL    string    `json:"schemaUrl"`
+}
+
+func (s *Server) registerIaC() {
+	type schemaOut struct {
+		ContentType  string `header:"Content-Type"`
+		CacheControl string `header:"Cache-Control"`
+		Body         []byte
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "get-project-file-schema", Method: http.MethodGet, Path: iac.SchemaPath, Tags: []string{"Infrastructure as code"},
+		Summary: "JSON Schema of the project file", Description: "The schema of `.kild/project.yaml` (JSON Schema 2020-12), for editors: `kild pull` writes a `# yaml-language-server: $schema=…` comment pointing here. No sign-in needed."},
+		func(context.Context, *empty) (*schemaOut, error) {
+			return &schemaOut{ContentType: "application/schema+json", CacheControl: "public, max-age=300", Body: iac.Schema()}, nil
+		})
+
+	type planIn struct {
+		ID   string `path:"id" doc:"Project id."`
+		Body IaCFileInput
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "iac-plan", Method: http.MethodPost, Path: "/v1/projects/{id}/iac/plan", Tags: []string{"Infrastructure as code"},
+		Summary: "Plan a project file", Description: "Read-only: what applying the file would add, change and remove in each of its environments, field by field, with the head revision each was planned against and a hash for apply. " +
+			"Secrets are shown as «secret». Invalid files answer 422 with every problem and its line. Needs read access to the environments.", Errors: []int{413, 422}},
+		func(ctx context.Context, in *planIn) (*struct{ Body *iac.Plan }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			var plan *iac.Plan
+			err = s.st.Read(ctx, func(ops store.Ops) error {
+				run, err := s.iacPrepare(ctx, ops, p, in.ID, &in.Body, authz.Read)
+				if err != nil {
+					return err
+				}
+				plan, err = s.iacPlan(ctx, ops, run, &in.Body, true)
+				return err
+			})
+			if err != nil {
+				return nil, s.iacFail(err)
+			}
+			return &struct{ Body *iac.Plan }{plan}, nil
+		})
+
+	type applyIn struct {
+		ID   string `path:"id" doc:"Project id."`
+		Body IaCApplyInput
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "iac-apply", Method: http.MethodPost, Path: "/v1/projects/{id}/iac/apply", Tags: []string{"Infrastructure as code"},
+		Summary: "Apply a project file", Description: "Plans again inside one transaction and refuses with 409 plan_stale when the result differs from the plan you reviewed (an environment moved, or the file changed). " +
+			"Removing resources needs confirmDestructive (428 otherwise, D8); missing environments are created only with createEnvironments. Each changed environment gets one new revision (compare-and-swap on its head); with deploy, what changed is deployed.",
+		Errors: []int{409, 413, 422, 428}},
+		func(ctx context.Context, in *applyIn) (*struct{ Body *IaCApplyResult }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			res, docs, err := s.iacApply(ctx, p, in.ID, &in.Body)
+			if err != nil {
+				return nil, s.iacFail(err)
+			}
+			for envID, doc := range docs {
+				s.index.put(envID, doc)
+			}
+			return &struct{ Body *IaCApplyResult }{res}, nil
+		})
+
+	type pullIn struct {
+		ID           string   `path:"id" doc:"Project id."`
+		Environments []string `query:"environment" doc:"Environments to export, by name (repeat or comma-separate). Default: all you can read."`
+		Format       string   `query:"format" enum:"yaml,json" default:"yaml"`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "iac-pull", Method: http.MethodGet, Path: "/v1/projects/{id}/iac/pull", Tags: []string{"Infrastructure as code"},
+		Summary: "Export a project as a file", Description: "The live environments as a project file: the base environment (iac.pull.base_environment) in full and the others as overrides, secrets as placeholders, in a stable form (pulling twice gives the same bytes; planning it right away shows no changes)."},
+		func(ctx context.Context, in *pullIn) (*struct{ Body *IaCPullResult }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			var out *IaCPullResult
+			err = s.st.Read(ctx, func(ops store.Ops) error {
+				out, err = s.iacPull(ctx, ops, p, in.ID, splitList(in.Environments), in.Format == "json")
+				return err
+			})
+			if err != nil {
+				return nil, s.iacFail(err)
+			}
+			return &struct{ Body *IaCPullResult }{out}, nil
+		})
+}
+
+// iacRun is a parsed file with its project, the caller's roles and targets.
+type iacRun struct {
+	parsed  *iac.Parsed
+	project *domain.Project
+	roles   domain.Roles
+	p       *auth.Principal
+	envs    map[string]*domain.Environment // the project's environments the caller can read, by name
+	targets []string                       // the file's environments to plan, sorted
+}
+
+func (r *iacRun) can(act authz.Action, e *domain.Environment) bool {
+	if e == nil {
+		return authz.Decide(r.roles, r.p, act, authz.ProjectResource(r.project))
+	}
+	return authz.Decide(r.roles, r.p, act, authz.EnvResource(e, r.project))
+}
+
+// iacScope loads the project, the caller's roles (one query) and the
+// environments the caller can read. A caller who can read nothing in the
+// project gets 404, as elsewhere.
+func (s *Server) iacScope(ctx context.Context, ops store.Ops, p *auth.Principal, projectID string) (*iacRun, error) {
+	pr, err := ops.GetProject(ctx, projectID)
+	if err != nil {
+		return nil, err
+	}
+	roles := domain.Roles{Instance: p.User.Role}
+	if !p.IsAdmin() {
+		if roles, err = ops.Roles(ctx, p.User.ID, pr.WorkspaceID, pr.ID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, fmt.Errorf("project %s: %w", projectID, store.ErrNotFound)
+			}
+			return nil, err
+		}
+	}
+	run := &iacRun{project: pr, roles: roles, p: p, envs: map[string]*domain.Environment{}}
+	envs, err := ops.ListEnvironments(ctx, pr.ID)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range envs {
+		if run.can(authz.Read, e) {
+			run.envs[e.Name] = e
+		}
+	}
+	if len(run.envs) == 0 && !run.can(authz.Read, nil) {
+		return nil, fmt.Errorf("project %s: %w", projectID, store.ErrNotFound)
+	}
+	return run, nil
+}
+
+// iacPrepare checks the size, parses the file, scopes the project and picks
+// the target environments, checking act on each existing one.
+func (s *Server) iacPrepare(ctx context.Context, ops store.Ops, p *auth.Principal, projectID string, in *IaCFileInput, act authz.Action) (*iacRun, error) {
+	if max := iac.SetMaxBytes.Get(s.cfg, config.Instance); len(in.Content) > max {
+		return nil, problem(http.StatusRequestEntityTooLarge, "too_large", "Project file too large",
+			fmt.Sprintf("The file is %d bytes; the limit is %d (setting iac.file.max_bytes). Split it, or raise the limit: kild config set iac.file.max_bytes %d", len(in.Content), max, len(in.Content)))
+	}
+	parsed, err := iac.Parse([]byte(in.Content))
+	if err != nil {
+		return nil, err
+	}
+	run, err := s.iacScope(ctx, ops, p, projectID)
+	if err != nil {
+		return nil, err
+	}
+	run.parsed = parsed
+	listed := parsed.Environments()
+	if len(listed) == 0 {
+		return nil, problem(http.StatusUnprocessableEntity, "iac_no_environments", "The file manages no environments",
+			"A project file applies to the environments listed under `environments:`. Add the ones it manages, e.g.\nenvironments:\n  production: {}")
+	}
+	run.targets = listed
+	if len(in.Environments) > 0 {
+		run.targets = nil
+		for _, n := range splitList(in.Environments) {
+			if !slices.Contains(listed, n) {
+				return nil, problem(http.StatusUnprocessableEntity, "iac_unknown_environment", "Environment not in the file",
+					fmt.Sprintf("%q is not listed under environments: in the file (it lists %s). Add it there (`%s: {}` inherits the base), or pick one of those.", n, strings.Join(listed, ", "), n))
+			}
+			run.targets = append(run.targets, n)
+		}
+		slices.Sort(run.targets)
+		run.targets = slices.Compact(run.targets)
+	}
+	for _, n := range run.targets {
+		if e := run.envs[n]; e != nil && !run.can(act, e) {
+			return nil, fmt.Errorf("%w: you may not %s environment %s", authz.ErrForbidden, act, n)
+		}
+	}
+	return run, nil
+}
+
+// iacSecrets seals and opens one environment's values; dry seals nothing.
+type iacSecrets struct {
+	ctx              context.Context
+	sealer           secrets.Sealer
+	ks               secrets.KeyStore
+	projectID, envID string
+	dry              bool
+}
+
+func (x iacSecrets) Seal(owner, name, plain string) (string, error) {
+	if x.dry || x.envID == "" {
+		return "«planned»", nil
+	}
+	return vars.Seal(x.ctx, x.sealer, x.ks, x.projectID, x.envID, owner, name, plain)
+}
+
+func (x iacSecrets) Open(owner, name, sealed string) (string, error) {
+	return vars.NewOpener(x.sealer, x.ks, x.envID)(x.ctx, owner, name, sealed)
+}
+
+// iacPlan plans every target against the heads read in ops (one query for
+// all heads). dry seals nothing (plan); apply builds for real after creating
+// missing environments, so new secrets are sealed for their environment.
+func (s *Server) iacPlan(ctx context.Context, ops store.Ops, run *iacRun, in *IaCFileInput, dry bool) (*iac.Plan, error) {
+	var ids []string
+	for _, n := range run.targets {
+		if e := run.envs[n]; e != nil {
+			ids = append(ids, e.ID)
+		}
+	}
+	heads, err := ops.HeadDocuments(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	var envs []iac.EnvPlan
+	var problems []iac.Problem
+	var warnings []string
+	for _, n := range run.targets {
+		body, err := run.parsed.Body(n)
+		if err != nil {
+			return nil, err
+		}
+		e := run.envs[n]
+		var live *domain.Document
+		var envID string
+		var base int64
+		if e != nil {
+			rev := heads[e.ID]
+			if rev == nil {
+				return nil, fmt.Errorf("environment %s has no head revision: %w", n, store.ErrNotFound)
+			}
+			live, envID, base = rev.Document, e.ID, rev.Number
+		}
+		sec := iacSecrets{ctx: ctx, sealer: s.st.Sealer(), ks: ops, projectID: run.project.ID, envID: envID, dry: dry}
+		ep, ps := iac.PlanEnv(n, envID, base, live, body, iac.Options{Secrets: sec, Env: in.Env})
+		if len(ps) > 0 {
+			var ie *iac.Error
+			if errors.As(run.parsed.Locate(n, ps), &ie) {
+				problems = append(problems, ie.Problems...)
+			}
+			continue
+		}
+		envs = append(envs, ep)
+	}
+	if run.parsed.HasPR() { // validated, not stored: PR environments copy their base (open question in the P2 report)
+		body, err := run.parsed.Body(iac.PREnv)
+		if err != nil {
+			return nil, err
+		}
+		if _, _, _, ps := iac.Build(body, nil, iac.Options{Lenient: true, Env: in.Env}); len(ps) > 0 {
+			var ie *iac.Error
+			if errors.As(run.parsed.Locate(iac.PREnv, ps), &ie) {
+				problems = append(problems, ie.Problems...)
+			}
+		}
+		warnings = append(warnings, "The pr block was checked but is not applied yet: PR environments are still made as copies of their base environment.")
+	}
+	if len(problems) > 0 {
+		return nil, &iac.Error{Problems: problems}
+	}
+	return iac.NewPlan(run.project.ID, envs, warnings), nil
+}
+
+// iacApply re-plans inside one transaction and writes each changed environment.
+func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID string, in *IaCApplyInput) (*IaCApplyResult, map[string]*domain.Document, error) {
+	res := &IaCApplyResult{Revisions: map[string]int64{}, Deployments: []DeploymentView{}}
+	docs := map[string]*domain.Document{}
+	err := s.st.Tx(ctx, func(tx store.Tx) error {
+		run, err := s.iacPrepare(ctx, tx, p, projectID, &in.IaCFileInput, authz.Edit)
+		if err != nil {
+			return err
+		}
+		if in.Deploy {
+			for _, n := range run.targets {
+				if e := run.envs[n]; e != nil && !run.can(authz.Deploy, e) {
+					return fmt.Errorf("%w: you may not deploy to environment %s (apply without deploy, or ask for the deploy permission)", authz.ErrForbidden, n)
+				}
+			}
+		}
+		plan, err := s.iacPlan(ctx, tx, run, &in.IaCFileInput, true)
+		if err != nil {
+			return err
+		}
+		res.Plan = plan
+		if plan.Hash != in.Hash {
+			return stalePlan(plan, in.BaseRevisions)
+		}
+		if len(plan.Create) > 0 {
+			if !in.CreateEnvironments {
+				return problem(http.StatusUnprocessableEntity, "environment_missing", "Environments don't exist yet",
+					fmt.Sprintf("The file manages %s, which this project does not have. Repeat with \"createEnvironments\": true to create them (kild apply --create-environments), or remove them from the file.", strings.Join(plan.Create, ", ")))
+			}
+			if !run.can(authz.Create, nil) {
+				return fmt.Errorf("%w: you may not create environments in this project", authz.ErrForbidden)
+			}
+		}
+		if plan.Destructive && !in.ConfirmDestructive {
+			var gone []string
+			for _, e := range plan.Environments {
+				for _, r := range e.Resources {
+					if r.Change == domain.ResourceRemoved {
+						gone = append(gone, r.Key+" in "+e.Name)
+					}
+				}
+			}
+			return confirmRequired(fmt.Sprintf("Destroying %d resource(s) (%s)", len(gone), strings.Join(gone, ", ")), `"confirmDestructive": true (kild apply --confirm-destructive)`)
+		}
+		if !plan.Changes {
+			return nil
+		}
+		// Create missing environments, then build for real (sealing new secrets) and write.
+		for _, name := range plan.Create {
+			e := &domain.Environment{ProjectID: run.project.ID, Name: name}
+			if err := tx.CreateEnvironment(ctx, e, nil); err != nil {
+				return err
+			}
+			run.envs[name] = e
+			res.Created = append(res.Created, name)
+		}
+		final, err := s.iacPlan(ctx, tx, run, &in.IaCFileInput, false)
+		if err != nil {
+			return err
+		}
+		msg := in.Message
+		if msg == "" {
+			msg = "kild apply"
+		}
+		for _, ep := range final.Environments {
+			if len(ep.Resources) == 0 && len(ep.Fields) == 0 {
+				continue
+			}
+			e := run.envs[ep.Name]
+			head, err := tx.GetRevision(ctx, e.ID, 0)
+			if err != nil {
+				return err
+			}
+			// sources.github.share (ops_envs_sources.go). shortcut: may read GitHub's repository list inside the tx
+			// when the cache is cold and sharing is restricted; move before the tx if applies get slow.
+			if err := s.repoGate(ctx, p, run.project.ID, newRepos(head.Document, ep.Document)); err != nil {
+				return err
+			}
+			rev, err := tx.AppendRevision(ctx, e.ID, head.Number, ep.Document, msg)
+			if err != nil {
+				return err
+			}
+			if err := s.emitRevision(ctx, tx, p, e, head.Document, rev); err != nil {
+				return err
+			}
+			if err := tx.Emit(activity.Event(ctx, run.project.ID, activity.Entry{Kind: activity.ChangesApplied, EnvironmentID: e.ID, Revision: rev.Number, Message: in.Message,
+				Text: fmt.Sprintf("Applied the project file as revision %d (%d added, %d changed, %d removed)", rev.Number, ep.Add, ep.Change, ep.Destroy)})); err != nil {
+				return err
+			}
+			res.Revisions[ep.Name], docs[e.ID] = rev.Number, rev.Document
+			if in.Deploy {
+				deps, err := s.iacDeploy(ctx, tx, e, head.Document, rev, msg)
+				if err != nil {
+					return err
+				}
+				res.Deployments = append(res.Deployments, deps...)
+			}
+		}
+		return nil
+	})
+	return res, docs, err
+}
+
+// iacDeploy deploys what a revision changed and stops what it removed, as
+// applying staged changes with deploy does.
+func (s *Server) iacDeploy(ctx context.Context, tx store.Tx, e *domain.Environment, before *domain.Document, rev *domain.Revision, title string) ([]DeploymentView, error) {
+	var out []DeploymentView
+	for _, rd := range domain.Diff(before, rev.Document).Resources {
+		r := rev.Document.Resources[rd.ID]
+		switch {
+		case rd.Change == domain.ResourceRemoved:
+			if err := s.deploy.Teardown(ctx, tx, e.ID, rd.ID); err != nil {
+				return nil, err
+			}
+		case r != nil && deployable(r.Kind):
+			d, err := s.createDeployment(ctx, tx, e, rev.Number, rev.Document, rd.ID, title)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, deploymentView(d))
+		}
+	}
+	return out, nil
+}
+
+// stalePlan explains a 409: which environments moved, or that the file differs.
+func stalePlan(now *iac.Plan, base map[string]int64) error {
+	var moved []string
+	for _, e := range now.Environments {
+		if was, ok := base[e.Name]; ok && was != e.BaseRevision {
+			moved = append(moved, fmt.Sprintf("%s moved from r%d to r%d", e.Name, was, e.BaseRevision))
+		}
+	}
+	why := "The project changed since the plan was made, or the file (or a fromEnv secret) differs from the one planned."
+	if len(moved) > 0 {
+		why = "Since the plan was made, " + strings.Join(moved, ", ") + "."
+	}
+	return problem(http.StatusConflict, "plan_stale", "The plan is stale", why+" Nothing was applied. Plan again, review the new plan, then apply it: kild plan, then kild apply.")
+}
+
+// iacPull exports environments as a file.
+func (s *Server) iacPull(ctx context.Context, ops store.Ops, p *auth.Principal, projectID string, names []string, asJSON bool) (*IaCPullResult, error) {
+	run, err := s.iacScope(ctx, ops, p, projectID)
+	if err != nil {
+		return nil, err
+	}
+	if len(names) == 0 {
+		for n := range run.envs {
+			names = append(names, n)
+		}
+	}
+	slices.Sort(names)
+	names = slices.Compact(names)
+	var ids []string
+	for _, n := range names {
+		e := run.envs[n]
+		if e == nil {
+			have := make([]string, 0, len(run.envs))
+			for k := range run.envs {
+				have = append(have, k)
+			}
+			slices.Sort(have)
+			return nil, problem(http.StatusNotFound, "not_found", "No such environment", fmt.Sprintf("Project %s has no environment %q that you can read (it has %s).", run.project.Name, n, strings.Join(have, ", ")))
+		}
+		ids = append(ids, e.ID)
+	}
+	heads, err := ops.HeadDocuments(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	bodies := map[string]*iac.Body{}
+	for _, n := range names {
+		var doc *domain.Document
+		if rev := heads[run.envs[n].ID]; rev != nil {
+			doc = rev.Document
+		}
+		bodies[n] = iac.Export(doc)
+	}
+	chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: run.project.WorkspaceID}, {Scope: config.ScopeProject, ID: run.project.ID}}
+	f, base := iac.PullFile(run.project.Name, bodies, iac.SetBaseEnvironment.Get(s.cfg, chain), nil)
+	url := s.publicBase(ctx) + iac.SchemaPath
+	return &IaCPullResult{Content: string(iac.Render(f, url, asJSON)), File: f, Environments: names, Base: base, SchemaURL: url}, nil
+}
+
+// iacFail turns file problems into a 422 listing each with its line.
+func (s *Server) iacFail(err error) error {
+	var ie *iac.Error
+	if !errors.As(err, &ie) {
+		return s.fail(err)
+	}
+	p := problem(http.StatusUnprocessableEntity, "iac_invalid", "The project file is not valid",
+		fmt.Sprintf("%d problem(s), each listed with its line and how to fix it. Nothing was planned or applied.", len(ie.Problems)))
+	for _, pr := range ie.Problems {
+		msg := pr.Message
+		if pr.Fix != "" {
+			msg += " Fix: " + pr.Fix
+		}
+		p.Errors = append(p.Errors, &huma.ErrorDetail{Location: pr.Where(), Message: msg, Value: pr})
+	}
+	return p
+}

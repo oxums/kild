@@ -120,6 +120,33 @@ type Resource struct {
 	Volumes         []VolumeAttachment  `json:"volumes,omitempty"`
 	VolumeGroup     string              `json:"volumeGroup,omitempty"` // volumes: the size group it shares (D48); its own size is then ignored
 	Spec            json.RawMessage     `json:"spec,omitempty"`        // kind-specific (source, start command, limits…)
+	Files           []FileMount         `json:"files,omitempty"`       // single files mounted into the service (D24), in tab order
+}
+
+// FileMount is one single file mounted into a service at Path (D24). Its
+// content comes from Kild, never from a host path: typed or uploaded
+// (Content), a variable of the service (Variable), or a shared file of the
+// environment (Shared). Exactly one source is set.
+type FileMount struct {
+	ID       string `json:"id"`                 // stable within the resource ("file_…")
+	Path     string `json:"path"`               // absolute path inside the workload
+	Content  string `json:"content,omitempty"`  // text, or base64 when Encoding is "base64"; sealed ciphertext when Sealed
+	Encoding string `json:"encoding,omitempty"` // "" (UTF-8 text) or "base64" (uploaded binary; never templated)
+	Sealed   bool   `json:"sealed,omitempty"`   // Content is encrypted at rest (a secret file)
+	Variable string `json:"variable,omitempty"` // content is this variable's resolved value
+	Shared   string `json:"shared,omitempty"`   // content is this shared file (Document.SharedFiles key)
+	Template *bool  `json:"template,omitempty"` // fill ${{ … }} references; nil = on for text
+	Mode     uint32 `json:"mode,omitempty"`     // permission bits; 0 = 0444
+}
+
+// SharedFile is a file kept at environment level and mounted into several
+// services, each at its own path (FileMount.Shared). Editing it stages a
+// change for every service that mounts it.
+type SharedFile struct {
+	Content  string `json:"content,omitempty"`
+	Encoding string `json:"encoding,omitempty"`
+	Sealed   bool   `json:"sealed,omitempty"`
+	Template *bool  `json:"template,omitempty"`
 }
 
 // Document is an environment's desired state.
@@ -129,6 +156,7 @@ type Document struct {
 	SharedVariables map[string]Variable    `json:"sharedVariables,omitempty"`
 	Bindings        map[string]string      `json:"bindings,omitempty"`     // environment-level bindings
 	VolumeGroups    map[string]VolumeGroup `json:"volumeGroups,omitempty"` // size groups by id (D48)
+	SharedFiles     map[string]SharedFile  `json:"sharedFiles,omitempty"`  // files mounted by several services, by name (D24)
 }
 
 func NewDocument() *Document {

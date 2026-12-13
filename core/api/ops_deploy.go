@@ -49,7 +49,7 @@ func (s *Server) registerDeploy() {
 
 	type depsIn struct {
 		ID string `path:"id"`
-		pageQuery
+		PageQuery
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "list-resource-deployments", Method: http.MethodGet, Path: "/v1/resources/{id}/deployments", Tags: tags,
 		Summary: "A resource's deployments, newest first"},

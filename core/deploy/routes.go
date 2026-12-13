@@ -12,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/activator"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
@@ -78,7 +79,7 @@ func (e *Engine) RouteTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	}
 	var deps []*domain.Deployment
 	for page := (store.Page{Limit: 500}); ; {
-		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployActive, domain.DeployDraining}}, page)
+		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployActive, domain.DeployDraining, domain.DeploySleeping}}, page)
 		if err != nil {
 			return nil, err
 		}
@@ -89,6 +90,7 @@ func (e *Engine) RouteTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		page.After = list.Next
 	}
 	addrs := map[string]map[string]string{} // network instance → workload id → ipv4
+	activators := map[activator.Key]bool{}  // sleeping deployments' targets in use
 	for _, d := range deps {
 		snap := ReadSnapshot(d)
 		rid := snap.Bindings[KindIngress]
@@ -104,7 +106,10 @@ func (e *Engine) RouteTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 				return nil, err
 			}
 		}
-		e.addRoutes(tables[rid], d, &snap, addrs[nid])
+		e.addRoutes(tables[rid], d, &snap, addrs[nid], activators)
+	}
+	if e.sleep.act != nil {
+		e.sleep.act.Retain(activators)
 	}
 	for _, t := range tables {
 		sort.Slice(t.HttpRoutes, func(i, j int) bool { return t.HttpRoutes[i].Id < t.HttpRoutes[j].Id })
@@ -134,16 +139,30 @@ func (e *Engine) attachments(ctx context.Context, nid string) (map[string]string
 // one L4 route per TCP proxy. Draining deployments still in their overlap
 // serve normally; once stopping they are sent as DRAINING, which routers
 // must not give new requests while letting in-flight ones finish.
-func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, snap *Snapshot, addrs map[string]string) {
+func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, snap *Snapshot, addrs map[string]string, activators map[activator.Key]bool) {
 	cfg := specOf(snap.Resource).Config
 	state, deadline := ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, int64(0)
 	if d.State == domain.DeployDraining && d.Step != stepOverlap {
 		state = ingressv1.EndpointState_ENDPOINT_STATE_DRAINING
 		deadline = d.UpdatedAt.Add(e.stopGrace(snap)).UnixMilli()
 	}
-	endpoints := func(port int) []*ingressv1.Endpoint {
+	endpoints := func(port int, proto string) []*ingressv1.Endpoint {
+		if d.State == domain.DeploySleeping {
+			// Asleep: the activator takes the traffic and wakes it (sleep.go). UDP has none.
+			k := activator.Key{Deployment: d.ID, Port: port, Proto: proto}
+			if e.sleep.act == nil || proto == "udp" {
+				return nil
+			}
+			addr, err := e.sleep.act.Endpoint(k)
+			if err != nil {
+				e.log.Warn("activator endpoint", "target", k.String(), "err", err)
+				return nil
+			}
+			activators[k] = true
+			return []*ingressv1.Endpoint{{Address: addr, State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVATOR, Weight: 1, DeploymentId: d.ID}}
+		}
 		var out []*ingressv1.Endpoint
-		for i := range cfg.replicas() {
+		for _, i := range e.inRotation(d.ID, cfg.replicas()) { // health-aware (lb.go)
 			ip := addrs[workloadID(d.ID, i)]
 			if ip == "" {
 				continue // not attached (yet, or any more)
@@ -156,7 +175,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 	var hosts []string
 	target := "" // the generated domain: routers check custom domains' DNS against it
 	for _, dm := range cfg.Domains {
-		if dm.Kind != "tcp" && dm.Host != "" {
+		if dm.Kind != "tcp" && dm.Kind != "udp" && dm.Host != "" {
 			hosts = append(hosts, dm.Host)
 		}
 		if dm.Kind == "generated" && target == "" {
@@ -172,17 +191,17 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 			}
 		}
 		if route == nil {
-			route = &ingressv1.HttpRoute{Id: id, Hosts: hosts, ResourceId: d.ResourceID, Websockets: true, DnsTarget: target,
+			route = &ingressv1.HttpRoute{Id: id, Hosts: hosts, ResourceId: d.ResourceID, Websockets: true, DnsTarget: target, Sticky: cfg.StickySessions,
 				TimeoutMs: uint32(setRouteTimeout.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)).Milliseconds())}
 			t.HttpRoutes = append(t.HttpRoutes, route)
 		}
-		route.Endpoints = append(route.Endpoints, endpoints(snap.Port)...)
+		route.Endpoints = append(route.Endpoints, endpoints(snap.Port, "http")...)
 	}
 	for _, dm := range cfg.Domains {
-		if dm.Kind != "tcp" || dm.Port == 0 || dm.PublicPort == 0 {
+		if (dm.Kind != "tcp" && dm.Kind != "udp") || dm.Port == 0 || dm.PublicPort == 0 {
 			continue
 		}
-		id := d.ResourceID + ":tcp:" + strconv.Itoa(dm.PublicPort)
+		id := d.ResourceID + ":" + dm.Kind + ":" + strconv.Itoa(dm.PublicPort)
 		var route *ingressv1.L4Route
 		for _, r := range t.L4Routes {
 			if r.Id == id {
@@ -190,10 +209,10 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 			}
 		}
 		if route == nil {
-			route = &ingressv1.L4Route{Id: id, Protocol: "tcp", Port: uint32(dm.PublicPort), ResourceId: d.ResourceID}
+			route = &ingressv1.L4Route{Id: id, Protocol: dm.Kind, Port: uint32(dm.PublicPort), ResourceId: d.ResourceID}
 			t.L4Routes = append(t.L4Routes, route)
 		}
-		route.Endpoints = append(route.Endpoints, endpoints(dm.Port)...)
+		route.Endpoints = append(route.Endpoints, endpoints(dm.Port, dm.Kind)...)
 	}
 }
 

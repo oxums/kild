@@ -1,8 +1,9 @@
 // Package victoria is o/victoria, Kild's default telemetry store (docs/09):
-// VictoriaLogs for logs and VictoriaMetrics for metrics, single-node binaries
+// VictoriaLogs for logs, VictoriaMetrics for metrics and VictoriaTraces for
+// traces (P2, traces.go), single-node binaries
 // (Apache-2.0) downloaded on demand from their GitHub releases, verified
 // against checksums pinned in this file, and run as supervised child
-// processes bound to 127.0.0.1. Traces come later (P2).
+// processes bound to 127.0.0.1.
 //
 // Live tail is served from Ingest itself: every record passes through this
 // component, so tails see records with no polling and no delay.
@@ -74,6 +75,15 @@ type Config struct {
 	TailBuffer             int      `json:"tailBuffer"`
 	ExtraLogsArgs          []string `json:"extraLogsArgs"`
 	ExtraMetricsArgs       []string `json:"extraMetricsArgs"`
+	// Traces (P2): VictoriaTraces.
+	Traces              bool     `json:"traces"`
+	TracesRetentionDays int      `json:"tracesRetentionDays"`
+	TracesDiskShare     float64  `json:"tracesDiskShare"`
+	TracesPort          int      `json:"tracesPort"`
+	TracesVersion       string   `json:"tracesVersion"`
+	TracesSha256        string   `json:"tracesSha256"`
+	MaxTraceSpans       int      `json:"maxTraceSpans"`
+	ExtraTracesArgs     []string `json:"extraTracesArgs"`
 }
 
 var instanceSchema = []byte(`{
@@ -118,13 +128,24 @@ var instanceSchema = []byte(`{
     "logFileMB": {"type": "integer", "default": 10, "minimum": 1, "maximum": 10000, "title": "Store log file size", "description": "Each store's own output file is emptied at start past this size.", "x-ui": {"group": "Process", "order": 55, "unit": "MB", "advanced": true}},
     "tailBuffer": {"type": "integer", "default": 1024, "minimum": 16, "maximum": 1000000, "title": "Live tail buffer", "description": "Records queued per live tail; a slower reader misses records rather than slowing ingestion.", "x-ui": {"group": "Queries", "order": 45, "advanced": true}},
     "extraLogsArgs": {"type": "array", "items": {"type": "string"}, "default": [], "title": "Extra VictoriaLogs flags", "x-ui": {"group": "Process", "order": 56, "widget": "tags", "advanced": true}},
-    "extraMetricsArgs": {"type": "array", "items": {"type": "string"}, "default": [], "title": "Extra VictoriaMetrics flags", "x-ui": {"group": "Process", "order": 57, "widget": "tags", "advanced": true}}
+    "extraMetricsArgs": {"type": "array", "items": {"type": "string"}, "default": [], "title": "Extra VictoriaMetrics flags", "x-ui": {"group": "Process", "order": 57, "widget": "tags", "advanced": true}},
+    "traces": {"type": "boolean", "default": true, "title": "Store traces",
+      "description": "Run VictoriaTraces for OpenTelemetry traces. Off saves its memory on small servers; trace views then say traces are off.", "x-ui": {"group": "Traces", "order": 60}},
+    "tracesRetentionDays": {"type": "integer", "default": 3, "minimum": 1, "maximum": 36500, "title": "Keep traces for", "x-ui": {"group": "Retention", "order": 3, "unit": "days"}},
+    "tracesDiskShare": {"type": "number", "default": 20, "minimum": 1, "maximum": 90, "title": "Traces' share of the disk cap",
+      "description": "Part of the disk cap reserved for traces (oldest days dropped first past it); logs get what metrics and traces leave.", "x-ui": {"group": "Retention", "order": 5, "unit": "%", "advanced": true}},
+    "tracesPort": {"type": "integer", "default": 10428, "minimum": 1, "maximum": 65535, "title": "VictoriaTraces port", "description": "Bound to 127.0.0.1 only.", "x-ui": {"group": "Network", "order": 12, "advanced": true}},
+    "tracesVersion": {"type": "string", "default": "v0.13.0", "title": "VictoriaTraces version", "x-ui": {"group": "Install", "order": 36, "advanced": true}},
+    "tracesSha256": {"type": "string", "default": "", "title": "VictoriaTraces tarball sha256", "description": "Needed only for a version this Kild release does not pin.", "x-ui": {"group": "Install", "order": 37, "advanced": true}},
+    "maxTraceSpans": {"type": "integer", "default": 10000, "minimum": 100, "maximum": 1000000, "title": "Most spans read per trace query",
+      "description": "Bounds GetTrace and SearchTraces so one huge trace cannot exhaust memory.", "x-ui": {"group": "Queries", "order": 46, "advanced": true}},
+    "extraTracesArgs": {"type": "array", "items": {"type": "string"}, "default": [], "title": "Extra VictoriaTraces flags", "x-ui": {"group": "Process", "order": 58, "widget": "tags", "advanced": true}}
   }
 }`)
 
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
-	s := &store{env: env, tails: map[chan *telemetryv1.LogRecord]*query.Filter{}, ready: make(chan struct{})}
+	s := &store{env: env, tails: map[chan *telemetryv1.LogRecord]*query.Filter{}, ready: make(chan struct{}), tracesReady: make(chan struct{})}
 	return &sdk.Plugin{
 		Info: sdk.Info{
 			ID: ID, Kind: "telemetry", Version: "0.1.0", DisplayName: "VictoriaLogs + VictoriaMetrics", Icon: "chart",
@@ -153,6 +174,9 @@ func validate(_ context.Context, raw json.RawMessage, binding bool) *componentv1
 	if json.Unmarshal(raw, &c) == nil && c.LogsPort != 0 && c.LogsPort == c.MetricsPort {
 		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/metricsPort", Code: "conflict", Message: "VictoriaLogs and VictoriaMetrics need different ports."})
 	}
+	if c.Traces && c.TracesPort != 0 && (c.TracesPort == c.LogsPort || c.TracesPort == c.MetricsPort) {
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/tracesPort", Code: "conflict", Message: "VictoriaTraces needs a port of its own (not the logs or metrics port)."})
+	}
 	if why := platformError(); why != "" {
 		d.Warnings = append(d.Warnings, &componentv1.FieldError{Path: "", Code: "platform", Message: why})
 	}
@@ -169,17 +193,20 @@ type store struct {
 	env *sdk.Env
 	cfg sdk.Config[Config]
 
-	dataDir    string
-	logs, mets *child
-	inst       *installer
-	cancel     context.CancelFunc
-	ready      chan struct{}
-	started    time.Time
-	failed     atomic.Value // string: a setup error that retrying will not fix soon
+	dataDir     string
+	logs, mets  *child
+	traces      *child // nil when traces are off
+	inst        *installer
+	cancel      context.CancelFunc
+	ready       chan struct{} // logs and metrics serve
+	tracesReady chan struct{} // VictoriaTraces serves (never closed when traces are off)
+	started     time.Time
+	failed      atomic.Value // string: a setup error that retrying will not fix soon
 
 	seq          atomic.Uint64 // sub-millisecond tie breaker for stored times
 	dirtyLogs    atomic.Bool
 	dirtyMetrics atomic.Bool
+	dirtyTraces  atomic.Bool
 
 	mu    sync.Mutex
 	tails map[chan *telemetryv1.LogRecord]*query.Filter
@@ -238,9 +265,15 @@ func (s *store) boot(ctx context.Context, c *Config) {
 	if err == nil {
 		var metricsBin string
 		if metricsBin, err = s.inst.ensure(ctx, binary{name: "victoria-metrics", repo: "VictoriaMetrics", exe: "victoria-metrics-prod", version: c.MetricsVersion, sha256: c.MetricsSha256}); err == nil {
-			s.inst.progress.Store("")
-			s.startChildren(ctx, c, logsBin, metricsBin)
-			return
+			var tracesBin string
+			if c.Traces {
+				tracesBin, err = s.inst.ensure(ctx, binary{name: "victoria-traces", repo: "VictoriaTraces", exe: "victoria-traces-prod", version: c.TracesVersion, sha256: c.TracesSha256})
+			}
+			if err == nil {
+				s.inst.progress.Store("")
+				s.startChildren(ctx, c, logsBin, metricsBin, tracesBin)
+				return
+			}
 		}
 	}
 	if ctx.Err() == nil {
@@ -249,8 +282,8 @@ func (s *store) boot(ctx context.Context, c *Config) {
 	}
 }
 
-func (s *store) startChildren(ctx context.Context, c *Config, logsBin, metricsBin string) {
-	logsDir, metricsDir := filepath.Join(s.dataDir, "logs"), filepath.Join(s.dataDir, "metrics")
+func (s *store) startChildren(ctx context.Context, c *Config, logsBin, metricsBin, tracesBin string) {
+	logsDir, metricsDir, tracesDir := filepath.Join(s.dataDir, "logs"), filepath.Join(s.dataDir, "metrics"), filepath.Join(s.dataDir, "traces")
 	var memFlags []string
 	var env []string
 	if c.Mode == "light" {
@@ -263,11 +296,21 @@ func (s *store) startChildren(ctx context.Context, c *Config, logsBin, metricsBi
 		fmt.Sprintf("-httpListenAddr=127.0.0.1:%d", c.LogsPort), "-storageDataPath=" + logsDir,
 		fmt.Sprintf("-retentionPeriod=%dd", c.LogsRetentionDays), "-loggerLevel=WARN",
 	}, memFlags...)
+	tracesArgs := append([]string{
+		fmt.Sprintf("-httpListenAddr=127.0.0.1:%d", c.TracesPort), "-storageDataPath=" + tracesDir,
+		fmt.Sprintf("-retentionPeriod=%dd", c.TracesRetentionDays), "-loggerLevel=WARN",
+	}, memFlags...)
 	// D18: one cap for all telemetry. VictoriaMetrics has no size limit, so
-	// logs get what the cap leaves after metrics, measured at each start.
+	// traces get their share and logs what the cap leaves after metrics and
+	// traces, measured at each start.
 	if total := diskTotal(s.dataDir); total > 0 && c.MaxDiskPercent > 0 {
 		capBytes := uint64(float64(total) * c.MaxDiskPercent / 100)
 		used := dirSize(metricsDir)
+		if tracesBin != "" {
+			tracesCap := max(uint64(float64(capBytes)*c.TracesDiskShare/100), 128<<20)
+			tracesArgs = append(tracesArgs, fmt.Sprintf("-retention.maxDiskSpaceUsageBytes=%d", tracesCap))
+			used += tracesCap
+		}
 		logsCap := uint64(256 << 20) // floor: logs must keep working when metrics alone exceed the cap
 		if capBytes > used+logsCap {
 			logsCap = capBytes - used
@@ -287,11 +330,19 @@ func (s *store) startChildren(ctx context.Context, c *Config, logsBin, metricsBi
 	s.mu.Lock()
 	s.logs = mk("victoria-logs", logsBin, c.LogsPort, append(logsArgs, c.ExtraLogsArgs...))
 	s.mets = mk("victoria-metrics", metricsBin, c.MetricsPort, append(metricsArgs, c.ExtraMetricsArgs...))
-	logs, mets := s.logs, s.mets
+	if tracesBin != "" {
+		s.traces = mk("victoria-traces", tracesBin, c.TracesPort, append(tracesArgs, c.ExtraTracesArgs...))
+	}
+	logs, mets, traces := s.logs, s.mets, s.traces
 	s.mu.Unlock()
 	lr, mr := make(chan struct{}), make(chan struct{})
 	go logs.run(ctx, lr)
 	go mets.run(ctx, mr)
+	// Traces are not waited for: a VictoriaTraces that cannot start (its port
+	// taken, say) must not hold back logs and metrics. Trace calls check it.
+	if traces != nil {
+		go traces.run(ctx, s.tracesReady)
+	}
 	for _, ch := range []chan struct{}{lr, mr} {
 		select {
 		case <-ctx.Done():
@@ -300,7 +351,7 @@ func (s *store) startChildren(ctx context.Context, c *Config, logsBin, metricsBi
 		}
 	}
 	close(s.ready)
-	s.env.Logger.Info("o/victoria is serving", "logs", logs.addr, "metrics", mets.addr, "data", s.dataDir)
+	s.env.Logger.Info("o/victoria is serving", "logs", logs.addr, "metrics", mets.addr, "traces", traces != nil, "data", s.dataDir)
 }
 
 func (s *store) close() {
@@ -310,14 +361,12 @@ func (s *store) close() {
 		return // a newer store supervises these processes
 	}
 	s.release()
-	s.mu.Lock()
-	logs, mets := s.logs, s.mets
-	s.mu.Unlock()
-	if logs == nil || s.cfg.Get().KeepRunning {
+	all := s.children()
+	if len(all) == 0 || s.cfg.Get().KeepRunning {
 		return
 	}
 	var wg sync.WaitGroup
-	for _, c := range []*child{logs, mets} {
+	for _, c := range all {
 		wg.Add(1)
 		go func() { defer wg.Done(); c.stop() }()
 	}
@@ -339,33 +388,54 @@ func (s *store) state() string {
 			return p
 		}
 	}
-	s.mu.Lock()
-	logs, mets := s.logs, s.mets
-	s.mu.Unlock()
-	for _, c := range []*child{logs, mets} {
-		if c != nil && c.status() != "" {
+	for _, c := range s.children() {
+		if c.status() != "" {
 			return c.status()
 		}
 	}
-	return "starting VictoriaLogs and VictoriaMetrics"
+	return "starting VictoriaLogs, VictoriaMetrics and VictoriaTraces"
 }
 
 func (s *store) health(ctx context.Context) error {
+	// A store that failed to start is reported first: its port may answer
+	// /health for another program. Traces are left out: a failing health check
+	// restarts the component, which takes logs and metrics down and cannot
+	// free a port; trace calls report why VictoriaTraces is down instead.
+	s.mu.Lock()
+	core := []*child{s.logs, s.mets}
+	s.mu.Unlock()
+	if core[0] == nil {
+		core = nil // not started yet
+	}
+	failing := ""
+	for _, c := range core {
+		if why := c.status(); why != "" {
+			failing = c.name + ": " + why
+			break
+		}
+	}
 	if why := s.state(); why != "" {
-		if f, _ := s.failed.Load().(string); f == "" && time.Since(s.started) < time.Duration(s.cfg.Get().StartupGraceSeconds)*time.Second {
+		if f, _ := s.failed.Load().(string); f == "" && failing == "" && time.Since(s.started) < time.Duration(s.cfg.Get().StartupGraceSeconds)*time.Second {
 			return nil // still downloading or starting: calls wait (readyWaitSeconds)
 		}
-		return errors.New(why)
+		return errors.New(firstNonEmpty(failing, why))
 	}
-	for _, c := range []*child{s.logs, s.mets} {
+	if failing != "" {
+		return errors.New(failing)
+	}
+	for _, c := range core {
 		if err := c.healthy(ctx); err != nil {
-			if why := c.status(); why != "" {
-				return fmt.Errorf("%s: %s", c.name, why)
-			}
 			return fmt.Errorf("%s is not answering on %s: %w", c.name, c.addr, err)
 		}
 	}
 	return nil
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }
 
 // waitReady blocks until the stores serve, readyWaitSeconds pass, or ctx ends.
@@ -445,7 +515,7 @@ func (s *store) GetCapabilities(context.Context, *connect.Request[telemetryv1.Ge
 	c := s.cfg.Get()
 	days := max(c.LogsRetentionDays, c.MetricsRetentionDays)
 	return connect.NewResponse(&telemetryv1.GetCapabilitiesResponse{Capabilities: &telemetryv1.Capabilities{
-		Logs: true, Metrics: true, MaxRetentionMs: int64(days) * 24 * 3600 * 1000,
+		Logs: true, Metrics: true, Traces: c.Traces, MaxRetentionMs: int64(days) * 24 * 3600 * 1000,
 	}}), nil
 }
 
@@ -517,6 +587,14 @@ func (s *store) Ingest(ctx context.Context, req *connect.Request[telemetryv1.Ing
 		s.dirtyLogs.Store(true)
 		s.fanOut(accepted)
 	}
+	if len(req.Msg.Spans) > 0 {
+		n, rejected, err := s.ingestSpans(ctx, req.Msg.Spans)
+		if err != nil {
+			return nil, err
+		}
+		res.Accepted += uint64(n)
+		res.Rejected += uint64(rejected)
+	}
 	var mb bytes.Buffer
 	points := 0
 	for _, p := range req.Msg.Metrics {
@@ -546,7 +624,7 @@ func (s *store) Ingest(ctx context.Context, req *connect.Request[telemetryv1.Ing
 		_ = r.Body.Close() // empty answer
 		s.dirtyMetrics.Store(true)
 	}
-	res.Accepted = uint64(len(accepted) + points)
+	res.Accepted += uint64(len(accepted) + points)
 	return connect.NewResponse(res), nil
 }
 
@@ -862,7 +940,7 @@ func (s *store) Usage(ctx context.Context, _ *connect.Request[telemetryv1.UsageR
 	defer cancel()
 	c := s.cfg.Get()
 	out := &telemetryv1.UsageResponse{
-		BytesUsed:   dirSize(filepath.Join(s.dataDir, "logs")) + dirSize(filepath.Join(s.dataDir, "metrics")),
+		BytesUsed:   dirSize(filepath.Join(s.dataDir, "logs")) + dirSize(filepath.Join(s.dataDir, "metrics")) + dirSize(filepath.Join(s.dataDir, "traces")),
 		RetentionMs: int64(c.LogsRetentionDays) * 24 * 3600 * 1000,
 	}
 	if err := s.flush(ctx, s.logs, &s.dirtyLogs); err != nil {

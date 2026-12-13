@@ -1,0 +1,35 @@
+# SQLite: a database file on a volume, edited in the browser with sqlite-web.
+# Format: docs/templates.md. Flags per the coleifer/sqlite-web README. SQLite is a
+# file, not a server: apps on other services can't open it; use libSQL for that.
+services:
+  sqlite:
+    image: ghcr.io/coleifer/sqlite-web:${VERSION}
+    command: sqlite_web --host 0.0.0.0 --port 8080 --password --no-browser /data/${FILE}
+    environment:
+      SQLITE_WEB_PASSWORD: ${{ secret(24) }}
+    ports: ["8080"]
+    volumes:
+      - data:/data
+    x-kild:
+      name: SQLite
+      kind: database
+      icon: { kind: svgl, value: sqlite }
+      exports:
+        SQLITE_PATH: /data/${FILE}
+        SQLITE_WEB_PASSWORD: ${{ SQLITE_WEB_PASSWORD }}
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: sqlite
+  title: SQLite
+  description: A SQLite database file on a volume with a password-protected web editor (sqlite-web). For SQLite your services can reach, use libSQL.
+  category: database
+  tags: [sqlite, sql, file]
+  icon: { kind: svgl, value: sqlite }
+  docs: https://github.com/coleifer/sqlite-web
+  order: 9
+  inputs:
+    - { name: VERSION, title: sqlite-web version, default: 0.8.2 }
+    - { name: FILE, title: Database file, default: app.db, description: File name inside the volume (/data). }

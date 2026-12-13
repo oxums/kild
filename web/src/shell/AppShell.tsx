@@ -1,4 +1,7 @@
 import { Outlet } from "@tanstack/react-router";
+import { BackupsHost } from "@/backups/BackupsHost";
+import { EnvsHost } from "@/envs/EnvsHost";
+import { FilesHost } from "@/files/FilesHost";
 import { ComponentDialogHost } from "@/screens/component-disable";
 import { RecoveryKeyDialogHost } from "@/settings/security";
 import { TopBar } from "./TopBar";
@@ -13,6 +16,11 @@ export function AppShell() {
       </main>
       <RecoveryKeyDialogHost />
       <ComponentDialogHost />
+      <BackupsHost />
+      {/* Duplicate, sync, protection, change requests and PR environments (src/envs, src/previews). */}
+      <EnvsHost />
+      {/* The file browser sheet (src/files, D26). */}
+      <FilesHost />
     </div>
   );
 }

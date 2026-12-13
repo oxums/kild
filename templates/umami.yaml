@@ -1,0 +1,24 @@
+# Umami analytics with PostgreSQL (the postgres service is filled in from the bundled template).
+services:
+  umami:
+    image: ghcr.io/umami-software/umami:postgresql-latest
+    environment:
+      DATABASE_URL: ${{ postgres.DATABASE_URL }}
+      APP_SECRET: ${{ secret(32) }}
+    ports: ["3000"]
+    depends_on: [postgres]
+    x-kild:
+      name: Umami
+      icon: { kind: emoji, value: "📈" }
+  postgres:
+    image: postgres:17
+x-kild:
+  version: 1
+  id: umami
+  title: Umami
+  description: Privacy-friendly web analytics with PostgreSQL.
+  category: starter
+  tags: [analytics, privacy]
+  icon: { kind: emoji, value: "📈" }
+  docs: https://umami.is/docs
+  order: 11

@@ -1,0 +1,370 @@
+// UNSTABLE: may change without notice until Phase 2 freezes it.
+//
+// kild.storage.v1 is the bucket storage contract (s/*, docs/08-data-and-storage.md
+// "Buckets"). Kild runs one multi-tenant S3 gateway (core/s3gw) in front of every
+// storage component: the gateway handles request signing, per-bucket keys,
+// presigned URLs, quotas and usage. A component implements only this small blob
+// interface: buckets, put, get with ranges, head, list, delete, copy and multipart.
+//
+// Names. The gateway passes backend bucket names it chose ("kild-<id>"), never
+// the names clients see. Bucket names follow S3's rules (3–63 characters of
+// a-z, 0-9, '.', '-'; start and end with a letter or digit). Object keys are
+// 1–1024 bytes of UTF-8; a component must store any such key (including "..",
+// leading slashes and "//") without it ever leaving the bucket.
+//
+// ETags. Single-part objects: the hex MD5 of the content. Multipart objects:
+// hex MD5 of the concatenated binary part MD5s, then "-<part count>" (the S3
+// rule). Quotes are added by the gateway, never by components.
+//
+// Streams. PutObject and UploadPart are client streams: the first message
+// carries the header, the rest carry data chunks (storage.stream.chunk_bytes in
+// the core, default 1 MiB). GetObject is a server stream: the first message
+// carries the object's info, the rest carry data.
+//
+// Errors. NotFound: no such bucket ("bucket: <name>") or object ("object:
+// <key>") or upload ("upload: <id>"); the message prefix tells the gateway which
+// S3 error to answer. FailedPrecondition: a delete of a non-empty bucket without
+// force, or an if_match that does not match. InvalidArgument: bad names, bad
+// ranges, part numbers out of 1–10000, parts out of order or too small.
+syntax = "proto3";
+
+package kild.storage.v1;
+
+import "kild/component/v1/component.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/storage/v1;storagev1";
+
+service StorageService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  // Errors, warnings and ignored fields for a bucket spec. Runs before CreateBucket.
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+
+  // Make the bucket exist. Idempotent: an existing bucket is returned as is.
+  rpc CreateBucket(CreateBucketRequest) returns (CreateBucketResponse);
+  rpc GetBucket(GetBucketRequest) returns (GetBucketResponse);
+  // Buckets this component holds for Kild (the gateway's names), sorted.
+  rpc ListBuckets(ListBucketsRequest) returns (ListBucketsResponse);
+  // A non-empty bucket needs force (objects and unfinished uploads are deleted
+  // first). Deleting destroys data: callers confirm with the user first.
+  rpc DeleteBucket(DeleteBucketRequest) returns (DeleteBucketResponse);
+  // Objects and bytes stored. May be cached (measured_at_ms says when).
+  rpc BucketUsage(BucketUsageRequest) returns (BucketUsageResponse);
+
+  rpc PutObject(stream PutObjectRequest) returns (PutObjectResponse);
+  rpc GetObject(GetObjectRequest) returns (stream GetObjectResponse);
+  rpc HeadObject(HeadObjectRequest) returns (HeadObjectResponse);
+  // Lexicographic by key (UTF-8 bytes), like S3's ListObjectsV2.
+  rpc ListObjects(ListObjectsRequest) returns (ListObjectsResponse);
+  // Idempotent: deleting a missing object succeeds.
+  rpc DeleteObject(DeleteObjectRequest) returns (DeleteObjectResponse);
+  // Up to 1000 keys; per-key results, never an error for a missing key.
+  rpc DeleteObjects(DeleteObjectsRequest) returns (DeleteObjectsResponse);
+  // Server-side copy, also across buckets of the same component.
+  rpc CopyObject(CopyObjectRequest) returns (CopyObjectResponse);
+
+  // Multipart uploads (capabilities.multipart).
+  rpc CreateMultipartUpload(CreateMultipartUploadRequest) returns (CreateMultipartUploadResponse);
+  // Re-uploading a part number replaces it.
+  rpc UploadPart(stream UploadPartRequest) returns (UploadPartResponse);
+  // Parts in ascending order; every part but the last is at least
+  // capabilities.min_part_bytes.
+  rpc CompleteMultipartUpload(CompleteMultipartUploadRequest) returns (CompleteMultipartUploadResponse);
+  // Idempotent.
+  rpc AbortMultipartUpload(AbortMultipartUploadRequest) returns (AbortMultipartUploadResponse);
+  rpc ListParts(ListPartsRequest) returns (ListPartsResponse);
+  rpc ListMultipartUploads(ListMultipartUploadsRequest) returns (ListMultipartUploadsResponse);
+}
+
+message Capabilities {
+  bool multipart = 1;
+  uint64 min_part_bytes = 2; // smallest non-last part; S3: 5 MiB
+  uint64 max_object_bytes = 3; // 0: no limit of its own
+  bool server_side_copy = 4; // CopyObject without streaming through the core
+  bool user_metadata = 5; // x-amz-meta-* is kept
+  // Where data lives, for the UI: "local" (this node), "remote" (a provider).
+  string location = 6;
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message BucketSpec {
+  string bucket = 1; // backend name chosen by the gateway
+  map<string, string> labels = 2; // project, environment, resource ids
+}
+
+message Bucket {
+  string bucket = 1;
+  int64 created_at_ms = 2;
+  map<string, string> labels = 3;
+}
+
+message ValidateRequest {
+  BucketSpec spec = 1;
+}
+
+message ValidateResponse {
+  kild.component.v1.Diagnostics diagnostics = 1;
+}
+
+message CreateBucketRequest {
+  BucketSpec spec = 1;
+}
+
+message CreateBucketResponse {
+  Bucket bucket = 1;
+}
+
+message GetBucketRequest {
+  string bucket = 1;
+}
+
+message GetBucketResponse {
+  Bucket bucket = 1;
+}
+
+message ListBucketsRequest {
+  map<string, string> labels = 1; // all must match
+}
+
+message ListBucketsResponse {
+  repeated Bucket buckets = 1;
+}
+
+message DeleteBucketRequest {
+  string bucket = 1;
+  bool force = 2; // delete objects and unfinished uploads first
+}
+
+message DeleteBucketResponse {}
+
+message BucketUsageRequest {
+  string bucket = 1;
+}
+
+message BucketUsageResponse {
+  uint64 objects = 1;
+  uint64 bytes = 2;
+  uint64 uploads = 3; // unfinished multipart uploads
+  uint64 upload_bytes = 4; // bytes held by their parts
+  int64 measured_at_ms = 5;
+}
+
+// ObjectInfo is an object's system and user metadata.
+message ObjectInfo {
+  string key = 1;
+  uint64 size = 2;
+  string etag = 3; // unquoted
+  int64 last_modified_ms = 4;
+  string content_type = 5;
+  string cache_control = 6;
+  string content_disposition = 7;
+  string content_encoding = 8;
+  string content_language = 9;
+  map<string, string> metadata = 10; // user metadata, keys lowercased, without x-amz-meta-
+  uint32 parts = 11; // 0: single-part upload
+}
+
+// ObjectHeaders are what a writer sets.
+message ObjectHeaders {
+  string content_type = 1;
+  string cache_control = 2;
+  string content_disposition = 3;
+  string content_encoding = 4;
+  string content_language = 5;
+  map<string, string> metadata = 6;
+}
+
+message PutObjectHeader {
+  string bucket = 1;
+  string key = 2;
+  ObjectHeaders headers = 3;
+  int64 size = 4; // -1: unknown (streamed until the end)
+  string content_md5 = 5; // hex; the component refuses data that does not match (InvalidArgument "bad digest")
+}
+
+message PutObjectRequest {
+  oneof part {
+    PutObjectHeader header = 1;
+    bytes chunk = 2;
+  }
+}
+
+message PutObjectResponse {
+  ObjectInfo object = 1;
+}
+
+message GetObjectRequest {
+  string bucket = 1;
+  string key = 2;
+  bool has_range = 3; // read [range_start, range_end]; false: the whole object
+  uint64 range_start = 4;
+  uint64 range_end = 5; // inclusive; clamped to the last byte
+  string if_match = 6; // refuse (FailedPrecondition) unless the etag equals this
+}
+
+message GetObjectResponse {
+  oneof part {
+    ObjectInfo info = 1; // first message
+    bytes chunk = 2;
+  }
+}
+
+message HeadObjectRequest {
+  string bucket = 1;
+  string key = 2;
+}
+
+message HeadObjectResponse {
+  ObjectInfo object = 1;
+}
+
+message ListObjectsRequest {
+  string bucket = 1;
+  string prefix = 2;
+  string delimiter = 3; // usually "/": keys past it roll up into common_prefixes
+  string start_after = 4; // exclusive
+  string continuation_token = 5; // from a previous page; wins over start_after
+  uint32 max_keys = 6; // 0 or over 1000: 1000
+}
+
+message ListObjectsResponse {
+  repeated ObjectInfo objects = 1; // metadata maps may be left empty
+  repeated string common_prefixes = 2;
+  bool truncated = 3;
+  string next_continuation_token = 4;
+}
+
+message DeleteObjectRequest {
+  string bucket = 1;
+  string key = 2;
+}
+
+message DeleteObjectResponse {}
+
+message DeleteObjectsRequest {
+  string bucket = 1;
+  repeated string keys = 2;
+}
+
+message DeleteResult {
+  string key = 1;
+  string error = 2; // empty: deleted (or was already gone)
+}
+
+message DeleteObjectsResponse {
+  repeated DeleteResult results = 1;
+}
+
+message CopyObjectRequest {
+  string src_bucket = 1;
+  string src_key = 2;
+  string dst_bucket = 3;
+  string dst_key = 4;
+  bool replace_headers = 5; // true: use headers; false: copy the source's
+  ObjectHeaders headers = 6;
+  string if_match = 7; // of the source
+}
+
+message CopyObjectResponse {
+  ObjectInfo object = 1;
+}
+
+message CreateMultipartUploadRequest {
+  string bucket = 1;
+  string key = 2;
+  ObjectHeaders headers = 3;
+}
+
+message CreateMultipartUploadResponse {
+  string upload_id = 1;
+}
+
+message UploadPartHeader {
+  string bucket = 1;
+  string key = 2;
+  string upload_id = 3;
+  uint32 part_number = 4; // 1–10000
+  int64 size = 5; // -1: unknown
+  string content_md5 = 6; // hex
+}
+
+message UploadPartRequest {
+  oneof part {
+    UploadPartHeader header = 1;
+    bytes chunk = 2;
+  }
+}
+
+message UploadPartResponse {
+  string etag = 1; // unquoted hex MD5 of the part
+}
+
+message CompletedPart {
+  uint32 part_number = 1;
+  string etag = 2; // unquoted
+}
+
+message CompleteMultipartUploadRequest {
+  string bucket = 1;
+  string key = 2;
+  string upload_id = 3;
+  repeated CompletedPart parts = 4;
+}
+
+message CompleteMultipartUploadResponse {
+  ObjectInfo object = 1;
+}
+
+message AbortMultipartUploadRequest {
+  string bucket = 1;
+  string key = 2;
+  string upload_id = 3;
+}
+
+message AbortMultipartUploadResponse {}
+
+message Part {
+  uint32 part_number = 1;
+  string etag = 2;
+  uint64 size = 3;
+  int64 last_modified_ms = 4;
+}
+
+message ListPartsRequest {
+  string bucket = 1;
+  string key = 2;
+  string upload_id = 3;
+  uint32 part_number_marker = 4; // exclusive
+  uint32 max_parts = 5; // 0 or over 1000: 1000
+}
+
+message ListPartsResponse {
+  repeated Part parts = 1;
+  bool truncated = 2;
+  uint32 next_part_number_marker = 3;
+}
+
+message Upload {
+  string key = 1;
+  string upload_id = 2;
+  int64 initiated_ms = 3;
+}
+
+message ListMultipartUploadsRequest {
+  string bucket = 1;
+  string prefix = 2;
+  string key_marker = 3;
+  string upload_id_marker = 4;
+  uint32 max_uploads = 5; // 0 or over 1000: 1000
+}
+
+message ListMultipartUploadsResponse {
+  repeated Upload uploads = 1;
+  bool truncated = 2;
+  string next_key_marker = 3;
+  string next_upload_id_marker = 4;
+}

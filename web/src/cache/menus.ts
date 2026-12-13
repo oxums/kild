@@ -1,0 +1,61 @@
+// Context menus for cache surfaces: projects and services in the usage list,
+// pull-through upstreams, followed services, and the entries the canvas
+// service menu adds. Every entry is also a button somewhere.
+import { Check, ClipboardCopy, Eraser, Fingerprint, Rocket, Scissors, SkipForward, Trash2, Wifi, RefreshCcwDot } from "lucide-react";
+import { actionItem } from "@/actions/registry";
+import { resourceOf } from "@/canvas/ops";
+import type { MenuEntry } from "@/ui/menu-types";
+import { cannotApply, updateBusy } from "./logic";
+import * as ops from "./ops";
+import type { CacheProjectUsage, CacheServiceUsage, MirrorUpstream, UpdateState } from "./types";
+
+const sep: MenuEntry = { kind: "separator" };
+
+/** Clear build cache… or Check for a new image for a canvas service; empty for anything else. */
+export function cacheMenu(envId: string, id: string): MenuEntry[] {
+  const r = resourceOf(envId, id);
+  if (!r?.source) return [];
+  const t = { targets: [id], envId };
+  if (r.source.repo) return [actionItem("cache.clear", t, "Clear build cache…")];
+  if (r.source.image) return [actionItem("image.checkUpdate", t, "Check for a new image")];
+  return [];
+}
+
+export function projectMenu(p: CacheProjectUsage, maxAgeMs: number): MenuEntry[] {
+  return [
+    { kind: "item", label: "Prune now…", icon: Scissors, onSelect: () => void ops.pruneProject(p, maxAgeMs) },
+    { kind: "item", label: "Copy id", icon: Fingerprint, onSelect: () => void ops.copy(p.id, "project id") },
+    sep,
+    { kind: "item", label: "Clear every cache…", icon: Trash2, danger: true, disabled: p.bytes ? false : "Nothing cached", onSelect: () => void ops.clearCache(p.id, p.name) },
+  ];
+}
+
+export function serviceMenu(projectId: string, s: CacheServiceUsage): MenuEntry[] {
+  return [
+    { kind: "item", label: "Copy id", icon: Fingerprint, onSelect: () => void ops.copy(s.id, "service id") },
+    sep,
+    { kind: "item", label: "Clear build cache…", icon: Eraser, danger: true, disabled: s.bytes || s.entries ? false : "Nothing cached", onSelect: () => void ops.clearCache(projectId, s.name, s.id) },
+  ];
+}
+
+export function upstreamMenu(u: MirrorUpstream, showHosts: () => void): MenuEntry[] {
+  return [
+    { kind: "item", label: "Check connection", icon: Wifi, onSelect: () => void ops.checkMirror(u.name) },
+    { kind: "item", label: "Copy pull path", icon: ClipboardCopy, onSelect: () => void ops.copy(u.path, "pull path") },
+    { kind: "item", label: "containerd and BuildKit config…", icon: Check, onSelect: showHosts },
+    sep,
+    { kind: "item", label: "Empty cache…", icon: Trash2, danger: true, disabled: u.images ? false : "Nothing cached", onSelect: () => void ops.purgeMirror(u) },
+  ];
+}
+
+export function updateMenu(u: UpdateState): MenuEntry[] {
+  const pending = !!u.latest && u.latest !== u.current;
+  return [
+    { kind: "item", label: "Check now", icon: RefreshCcwDot, disabled: updateBusy(u) ? "An update is rolling out" : false, onSelect: () => void ops.checkUpdate(u.resourceId, u.name) },
+    { kind: "item", label: "Deploy newest", icon: Rocket, disabled: cannotApply(u), onSelect: () => void ops.applyUpdate(u) },
+    { kind: "item", label: "Skip this image…", icon: SkipForward, disabled: pending && !updateBusy(u) ? false : "No new image to skip", onSelect: () => void ops.skipUpdate(u) },
+    sep,
+    { kind: "item", label: "Copy image", icon: ClipboardCopy, onSelect: () => void ops.copy(u.image, "image") },
+    { kind: "item", label: "Copy newest digest", icon: Fingerprint, disabled: u.latest ? false : "Not checked yet", onSelect: () => void ops.copy(u.latest ?? "", "digest") },
+  ];
+}

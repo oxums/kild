@@ -12,6 +12,7 @@ import { Field, Input } from "@/ui/input";
 import { focusOnMount } from "@/panel/ops";
 import { AuthCard, AuthLayout } from "./AuthLayout";
 import { FormError, PasswordField, problemOf } from "./fields";
+import { SignInNotice, SsoButtons } from "@/team/SsoButtons";
 
 export function SignInScreen() {
   const qc = useQueryClient();
@@ -57,6 +58,7 @@ export function SignInScreen() {
         <form className="flex flex-col" noValidate>
           <h2 className="mb-1 text-base font-medium text-fg">Sign in</h2>
           <p className="mb-5 text-[13px] text-fg-muted">Welcome back. Your canvas is where you left it.</p>
+          <SignInNotice />
           <FormError error={error} attempt={attempt} />
           <Field label="Email" htmlFor="signin-email">
             <Input
@@ -77,6 +79,7 @@ export function SignInScreen() {
             Sign in
           </Button>
         </form>
+        <SsoButtons className="mt-3" />
       </AuthCard>
     </AuthLayout>
   );

@@ -1,0 +1,80 @@
+---
+title: Introduction
+description: What Kild is, who it is for, and the core ideas behind it — one binary, components named kind/name, and a canvas UI.
+sidebar:
+  order: 1
+---
+
+import { Aside, CardGrid, Card, LinkCard } from '@astrojs/starlight/components';
+
+Kild is a self-hosted deployment platform in the style of Railway. You install it on your own Linux server, paste a repository, an image or a Compose file, and get a running service with a domain, logs, metrics and variables.
+
+What sets it apart from Coolify, Dokploy or CapRover is that nothing is hard-wired. The container runtime, network, ingress, egress, builder, build cache, source provider, volume driver and telemetry store are all **components**. An admin mounts as many of each as they like, and a project picks the one it wants.
+
+<Aside>
+Kild is under active development. These pages describe what the current code does. Where a feature is still being built, the page says so.
+</Aside>
+
+## Who it is for
+
+Kild is built for **friends and a small team** sharing a server:
+
+- Users are semi-trusted. They are not anonymous strangers, but they must not be able to read each other's secrets or take over the host by accident.
+- The default runtime is a hardened container with user namespaces, a dropped capability set and the default seccomp profile.
+- Builds share one BuildKit daemon; the build cache is kept per branch and project.
+
+It is a good fit when you want Railway's workflow on hardware you control, and a poor fit if you already run Kubernetes well and want to keep doing so.
+
+## Core ideas
+
+### One binary
+
+Kild ships as one static Go binary with the web UI embedded. Each role is a subcommand:
+
+| Command | Role |
+|---|---|
+| `kild server` | The control plane: API at `/v1`, the live socket, the dashboard, the deploy engine. Runs unprivileged. |
+| `kild agent` | The only root process. Owns images, containers, networks and volumes on the node. |
+| `kild dev` | The server with fake components, for development on any OS. |
+| `kild login`, `kild up`, `kild logs`, … | The CLI, talking to a server over its API. |
+
+The installer runs the server and the agent as two systemd services. On one machine they speak the same protocol they will speak across several nodes: a single node is a cluster of one.
+
+### Components are named `kind/name`
+
+Every component has an id made of its kind prefix and its name. These are the ones that ship today:
+
+| Kind | Prefix | Components |
+|---|---|---|
+| Container backend | `c` | `c/container` (containerd with crun or runc) |
+| Network | `net` | `net/bridge` |
+| Ingress | `n` | `n/caddy` |
+| Egress | `e` | `e/direct` |
+| Builder | `b` | `b/dockerfile`, `b/railpack` |
+| Build cache | `bc` | `bc/local`, `bc/none` |
+| Source provider | `g` | `g/github`, `g/upload` |
+| Telemetry store | `o` | `o/victoria` |
+| Volume driver | `v` | `v/dir` |
+
+Every kind also has a fake (`c/fake`, `b/fake`, …) that `kild dev` uses. Each kind has one versioned contract, so the core never knows which implementation it talks to. Components declare what they can do, and the dashboard disables what a component cannot do, with the reason shown. The full list is in the [component reference](/reference/components/).
+
+### The canvas
+
+A project's services sit on a canvas, Kild's own engine rather than a diagram library. Scrolling pans, Ctrl or ⌘ with the wheel zooms, and dragging empty space pans. Wires are never drawn by hand: they appear from variable references and from traffic observed between two services.
+
+Right-click any surface for a compact menu with its primary and fastest actions. Every action is also in the command palette (⌘K) and most have a single-key shortcut, such as `A` to add a service.
+
+### Nothing changes without a preview
+
+Each environment is a versioned document. Every edit, in the dashboard, the CLI or the API, lands in a **changeset** first. You review the diff, write a message if you like, and apply it, with or without deploying. See [Concepts](/concepts/).
+
+### Workloads outlive the control plane
+
+Workloads run under containerd shims, never as children of the server or the agent. Restarting or upgrading Kild, or a component, leaves running services alone; they are re-adopted on the next start.
+
+## Next steps
+
+<CardGrid>
+	<LinkCard title="Install Kild" description="One command on a Linux host." href="/getting-started/install/" />
+	<LinkCard title="Deploy your first app" description="GitHub URL → build → deploy → HTTPS." href="/getting-started/golden-path/" />
+</CardGrid>

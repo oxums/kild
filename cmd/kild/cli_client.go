@@ -88,6 +88,9 @@ func newClient(cmd *cobra.Command, needAuth bool) (*apiClient, error) {
 	case c.prof != nil && sameServer(c.prof.Server, c.base.String()):
 		c.token = c.prof.Token // never send a saved token to a different server
 	}
+	if err := c.autoExchange(cmd.Context()); err != nil { // CI: KILD_TRUST_ID + an OIDC token (tokens_exchange.go)
+		return nil, err
+	}
 	if needAuth && c.token == "" {
 		return nil, errNotSignedIn
 	}

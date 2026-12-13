@@ -1,7 +1,7 @@
-import { RotateCw, Trash2, X } from "lucide-react";
-import { runAction } from "@/actions/registry";
+import { X } from "lucide-react";
 import { useEnvironmentView } from "@/api/queries";
-import { Button, IconButton } from "@/ui/button";
+import { BulkBar } from "@/bulk/BulkBar";
+import { IconButton } from "@/ui/button";
 import { StatusDot } from "@/ui/status";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 
@@ -24,17 +24,7 @@ export function SelectionPanel({ envId, ids, onClear }: { envId: string; ids: st
           </li>
         ))}
       </ul>
-      <div className="flex flex-wrap gap-2">
-        <Button variant="secondary" icon={RotateCw} onClick={() => runAction("service.redeploy", { targets: ids })}>
-          Redeploy all
-        </Button>
-        <Button variant="secondary" onClick={() => runAction("service.restart", { targets: ids })}>
-          Restart all
-        </Button>
-        <Button variant="danger" icon={Trash2} onClick={() => runAction("service.delete", { targets: ids })}>
-          Delete
-        </Button>
-      </div>
+      <BulkBar ids={ids} />
     </div>
   );
 }

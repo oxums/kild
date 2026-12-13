@@ -1,0 +1,42 @@
+# Redis. Format: docs/templates.md. Start command and variables follow Railway's Redis template.
+services:
+  redis:
+    image: redis:${VERSION}
+    # The password comes from the environment at start ($$ keeps the $ for the shell).
+    command: redis-server --requirepass "$$REDIS_PASSWORD" --save 60 1 --dir /data
+    environment:
+      REDIS_PASSWORD: ${{ secret(32) }}
+    volumes:
+      - data:/data
+    x-kild:
+      name: Redis
+      kind: database
+      icon: { kind: svgl, value: redis }
+      engine: redis
+      port: 6379
+      connect: [REDIS_URL]
+      exports:
+        REDISHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        REDISPORT: "6379"
+        REDISUSER: default
+        REDISPASSWORD: ${{ REDIS_PASSWORD }}
+        REDIS_URL: redis://default:${{ REDIS_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:6379
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: redis
+  title: Redis
+  description: In-memory key-value store for caches, queues and sessions.
+  category: database
+  tags: [cache, key-value, queue, nosql]
+  icon: { kind: svgl, value: redis }
+  docs: https://redis.io/docs/
+  quickAdd: true
+  order: 2
+  inputs:
+    - name: VERSION
+      title: Version
+      setting: ui.add.versions.redis
+      default: "8"

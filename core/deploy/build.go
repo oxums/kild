@@ -24,6 +24,13 @@ import (
 // still running, or replays the finished one's result.
 func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot) (string, error) {
 	id := snap.Bindings[KindBuilder]
+	if gh, why := e.actionsBuilder(ctx, snap); gh != "" || why != "" {
+		if why != "" {
+			_, err := e.fail(ctx, d, domain.DeployFailed, why)
+			return "", err
+		}
+		id = gh // builder "actions": b/gh, unless the resource binds a builder itself
+	}
 	if id == "" {
 		_, err := e.fail(ctx, d, domain.DeployFailed, missingBinding(KindBuilder))
 		return "", err
@@ -76,19 +83,36 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		req.Cache = e.cacheFor(ctx, cid, d, snap)
 	}
 
+	req.Options = builderOptions(snap.Resource)
+	if cfg.Builder == "actions" && (req.Options["workflow"] == "" || req.Options["executable"] == "") {
+		// Not set in the service: take b/gh's proposals (core/build.PlanOptions; the service's own values win).
+		if det, err := b.Detect(ctx, connect.NewRequest(&builderv1.DetectRequest{Source: src, Options: req.Options})); err != nil {
+			e.logs(d.ResourceID, d.ID, "build", "Note: could not ask the builder which workflow and executable to use: "+err.Error())
+		} else if det.Msg.Matched {
+			req.Options = build.PlanOptions(req.Options, det.Msg.Plan)
+			e.logs(d.ResourceID, d.ID, "build", fmt.Sprintf("Using the builder's proposals: workflow %q, artifact %q, executable %q. Set them in the service's Build settings to pin them.",
+				req.Options["workflow"], req.Options["artifact"], req.Options["executable"]))
+		}
+	}
 	var result *builderv1.BuildResult
+	stats := BuildStats{DeploymentID: d.ID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, ProjectID: snap.ProjectID, CacheInstance: snap.Bindings[KindCache], Started: time.Now()}
 	err = retryUnavailable(ctx, e.retry(snap), func() error {
 		stream, err := b.Build(ctx, connect.NewRequest(req))
 		if err != nil {
 			return err
 		}
 		defer func() { _ = stream.Close() }()
+		stats.Steps, stats.Cached = 0, 0 // an attach replays the build from its first event
 		for stream.Receive() {
 			msg := stream.Msg()
 			switch ev := msg.Event.(type) {
 			case *builderv1.BuildResponse_Log:
 				e.logs(d.ResourceID, d.ID, "build", strings.Split(strings.TrimRight(ev.Log.Text, "\n"), "\n")...)
 			case *builderv1.BuildResponse_StepFinished:
+				stats.Steps++
+				if ev.StepFinished.Cached {
+					stats.Cached++
+				}
 				if ev.StepFinished.Error != "" {
 					e.logs(d.ResourceID, d.ID, "build", "ERROR: "+ev.StepFinished.Error)
 				}
@@ -108,6 +132,15 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	case err != nil:
 		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: "+connectMsg(err))
 		return "", ferr
+	case result.GetSkipped():
+		// Nothing to deploy on purpose (b/gh: the workflow run failed): Skipped, not Failed.
+		msg := firstOf(result.SkipReason, "The builder skipped this build")
+		if result.ExternalUrl != "" {
+			e.logs(d.ResourceID, d.ID, "build", "Built elsewhere: "+result.ExternalUrl)
+		}
+		e.logs(d.ResourceID, d.ID, "build", "Skipped: "+msg)
+		_, terr := e.transition(ctx, d, domain.DeploySkipped, "", msg)
+		return "", terr
 	case result == nil || result.ImageRef == "":
 		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: the builder finished without reporting an image. Check the build logs above.")
 		return "", ferr
@@ -116,7 +149,14 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	if result.Digest != "" && !strings.Contains(img, "@") {
 		img += "@" + result.Digest
 	}
+	if result.ExternalUrl != "" {
+		e.logs(d.ResourceID, d.ID, "build", "Built elsewhere: "+result.ExternalUrl)
+	}
 	e.logs(d.ResourceID, d.ID, "build", "Build finished: "+img)
+	if obs := BuildObserver; obs != nil {
+		stats.Duration = time.Since(stats.Started)
+		obs(stats)
+	}
 	return img, nil
 }
 

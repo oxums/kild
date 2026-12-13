@@ -314,6 +314,7 @@ export async function remove(envId: ID, ids: ID[]) {
           let cs: Changeset | null = null;
           for (const c of changeIds) cs = await api.discardChange(envId, c);
           setChangeset(envId, cs);
+          void queryClient.invalidateQueries({ queryKey: qk.env(envId) }); // the draft is merged into resources: refetch them too
         }
       : undefined,
   });

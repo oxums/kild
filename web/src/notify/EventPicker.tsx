@@ -16,7 +16,7 @@ function Tick({ state }: { state: Coverage }) {
       aria-hidden
       className={cn(
         "grid size-4 shrink-0 place-items-center rounded-[5px] peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent transition-[background-color,box-shadow] duration-[calc(140ms*var(--k-dur,1))] ease-out",
-        state === "none" ? "bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "bg-accent text-white",
+        state === "none" ? "bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "bg-accent text-on-accent",
       )}
     >
       {state === "all" && <Check size={11} strokeWidth={3} className="k-rise" />}
@@ -35,7 +35,7 @@ export function EventPicker({ value, onChange, events, invalid }: { value: strin
 
   return (
     <div className={cn("overflow-hidden rounded-md bg-surface-2/60 shadow-[0_0_0_1px_var(--color-line)]", invalid && "shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-danger)_70%,transparent)]")}>
-      <label className="flex h-9 cursor-default items-center gap-2.5 border-b border-line px-3 text-[13px] hover:bg-white/[0.03]">
+      <label className="flex h-9 cursor-default items-center gap-2.5 border-b border-line px-3 text-[13px] hover:bg-tint/[0.03]">
         <input type="checkbox" className="peer sr-only" checked={everything === "all"} onChange={() => onChange(toggleAll(value, events))} />
         <Tick state={everything} />
         <span className="font-medium text-fg">Everything</span>
@@ -48,7 +48,7 @@ export function EventPicker({ value, onChange, events, invalid }: { value: strin
           const expanded = open.has(g.group);
           return (
             <div key={g.group} className="border-b border-line last:border-b-0">
-              <div className="flex h-8 items-center gap-1 pr-3 pl-1.5 text-[13px] hover:bg-white/[0.03]">
+              <div className="flex h-8 items-center gap-1 pr-3 pl-1.5 text-[13px] hover:bg-tint/[0.03]">
                 <button
                   type="button"
                   aria-label={expanded ? `Collapse ${g.group}` : `Expand ${g.group}`}
@@ -78,7 +78,7 @@ export function EventPicker({ value, onChange, events, invalid }: { value: strin
                     className="overflow-hidden"
                   >
                     {g.events.map((e) => (
-                      <label key={e.name} title={e.description} className="flex h-8 cursor-default items-center gap-2.5 pr-3 pl-[38px] text-[13px] hover:bg-white/[0.03]">
+                      <label key={e.name} title={e.description} className="flex h-8 cursor-default items-center gap-2.5 pr-3 pl-[38px] text-[13px] hover:bg-tint/[0.03]">
                         <input type="checkbox" className="peer sr-only" checked={covered(value, e.name)} onChange={() => onChange(toggleEvent(value, e.name, events))} />
                         <Tick state={covered(value, e.name) ? "all" : "none"} />
                         <span className="min-w-0 truncate text-fg-muted">{e.title}</span>

@@ -28,6 +28,7 @@ import { SpinnerClassic } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import { dropPast, isRunning, runDuration, runSummary, statusLabel, statusTone, until } from "./logic";
 import { useCron, useCronLive } from "./queries";
+import { CronMonitorSection } from "@/cronmon/CronMonitorSection";
 
 const utc = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC" });
 const local = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
@@ -91,6 +92,7 @@ export function CronTab({ envId, resource }: { envId: string; resource: Resource
   return (
     <div className="flex flex-col gap-4">
       <ScheduleCard envId={envId} resource={resource} view={data} />
+      <CronMonitorSection envId={envId} resource={resource} /> {/* P2b cron monitoring (src/cronmon) */}
       <NextRuns view={data} />
       <History envId={envId} resource={resource} view={data} />
     </div>
@@ -99,7 +101,7 @@ export function CronTab({ envId, resource }: { envId: string; resource: Resource
 
 function Chip({ children, title }: { children: ReactNode; title?: string }) {
   return (
-    <span title={title} className="inline-flex h-5 items-center rounded-full bg-white/[0.05] px-2 font-mono text-[10px] text-fg-muted">
+    <span title={title} className="inline-flex h-5 items-center rounded-full bg-tint/[0.05] px-2 font-mono text-[10px] text-fg-muted">
       {children}
     </span>
   );

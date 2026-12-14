@@ -35,7 +35,7 @@ export function Avatar({ name, email, url, size = 28, dim }: { name: string; ema
   return (
     <span
       aria-hidden
-      className={cn("relative grid shrink-0 place-items-center overflow-hidden rounded-full font-medium text-white/90 select-none", dim && "opacity-50 grayscale")}
+      className={cn("relative grid shrink-0 place-items-center overflow-hidden rounded-full font-medium text-on-accent/90 select-none", dim && "opacity-50 grayscale")}
       style={{ width: size, height: size, fontSize: size * 0.38, background: `linear-gradient(135deg, oklch(0.55 0.12 ${hue}), oklch(0.42 0.1 ${(hue + 40) % 360}))` }}
     >
       {initials(name, email)}
@@ -61,7 +61,7 @@ export function Person({ name, email, url, dim, badge }: { name: string; email: 
 }
 
 export function Chip({ children, tone = "neutral", className }: { children: ReactNode; tone?: "neutral" | "accent" | "warn" | "danger" | "live"; className?: string }) {
-  const tones = { neutral: "bg-white/[0.07] text-fg-muted", accent: "bg-accent/14 text-accent", warn: "bg-warning/15 text-warning", danger: "bg-crashed/15 text-crashed", live: "bg-live/14 text-live" };
+  const tones = { neutral: "bg-tint/[0.07] text-fg-muted", accent: "bg-accent/14 text-accent", warn: "bg-warning/15 text-warning", danger: "bg-crashed/15 text-crashed", live: "bg-live/14 text-live" };
   return <span className={cn("inline-flex h-4 shrink-0 items-center rounded-full px-1.5 text-[10px] leading-4 font-medium whitespace-nowrap", tones[tone], className)}>{children}</span>;
 }
 
@@ -130,7 +130,7 @@ export function SkeletonRows({ n = 3, height = 52 }: { n?: number; height?: numb
   );
 }
 
-const meterFill: Record<MeterTone, string> = { ok: "bg-live", warn: "bg-warning", over: "bg-crashed", unlimited: "bg-white/15" };
+const meterFill: Record<MeterTone, string> = { ok: "bg-live", warn: "bg-warning", over: "bg-crashed", unlimited: "bg-tint/15" };
 
 /** A used/limit bar: the fill springs to its width (scaleX, so it never reflows). Colour is backed by text, never alone (WCAG 1.4.1). */
 export function MeterBar({ fill, tone, label, className }: { fill: number; tone: MeterTone; label: string; className?: string }) {
@@ -143,7 +143,7 @@ export function MeterBar({ fill, tone, label, className }: { fill: number; tone:
         initial={{ scaleX: 0 }}
         animate={{ scaleX: tone === "unlimited" ? 1 : fill }}
         transition={spring}
-        style={tone === "unlimited" ? { backgroundImage: "repeating-linear-gradient(135deg, transparent 0 4px, rgb(255 255 255 / 0.06) 4px 8px)" } : undefined}
+        style={tone === "unlimited" ? { backgroundImage: "repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in oklab, var(--color-tint) 6%, transparent) 4px 8px)" } : undefined}
       />
     </div>
   );

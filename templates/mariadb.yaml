@@ -23,8 +23,8 @@ services:
         MYSQL_URL: mysql://root:${{ MARIADB_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:3306/${{ MARIADB_DATABASE }}
         DATABASE_URL: mysql://root:${{ MARIADB_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:3306/${{ MARIADB_DATABASE }}
       backup:
-        dump: [sh, -c, 'mariadb-dump --single-transaction --routines --triggers -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"']
-        restore: [sh, -c, 'mariadb -uroot -p"$MARIADB_ROOT_PASSWORD" "$MARIADB_DATABASE"']
+        dump: [sh, -c, 'mariadb-dump --single-transaction --routines --triggers -uroot -p"$$MARIADB_ROOT_PASSWORD" "$$MARIADB_DATABASE"']
+        restore: [sh, -c, 'mariadb -uroot -p"$$MARIADB_ROOT_PASSWORD" "$$MARIADB_DATABASE"']
 volumes:
   data:
     x-kild: { backup: true }

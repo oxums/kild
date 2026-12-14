@@ -473,7 +473,7 @@ function Row({ e, i, now, selected, onOpen, onKey, menu }: { e: AuditEntry; i: n
       onContextMenu={onMenu}
       className={cn(
         grid,
-        "group h-full cursor-default border-b border-line/60 px-4 outline-none transition-[background-color] duration-150 hover:bg-white/[0.025] focus-visible:bg-white/[0.04] focus-visible:shadow-[inset_2px_0_0_var(--color-accent)]",
+        "group h-full cursor-default border-b border-line/60 px-4 outline-none transition-[background-color] duration-150 hover:bg-tint/[0.025] focus-visible:bg-tint/[0.04] focus-visible:shadow-[inset_2px_0_0_var(--color-accent)]",
         selected && "bg-accent/8 hover:bg-accent/10",
       )}
     >
@@ -488,7 +488,7 @@ function Row({ e, i, now, selected, onOpen, onKey, menu }: { e: AuditEntry; i: n
         <ActionPill action={e.action} />
       </span>
       <span className="flex min-w-0 items-center gap-2">
-        {e.targetKind && <span className="shrink-0 rounded-full bg-white/[0.06] px-1.5 text-[10px] leading-4 text-fg-subtle">{e.targetKind}</span>}
+        {e.targetKind && <span className="shrink-0 rounded-full bg-tint/[0.06] px-1.5 text-[10px] leading-4 text-fg-subtle">{e.targetKind}</span>}
         <span className="truncate text-[13px] text-fg-muted">{e.targetName || e.targetId}</span>
       </span>
       <span className="truncate font-mono text-[11px] text-fg-subtle tabular" title={e.userAgent}>

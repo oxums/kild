@@ -151,7 +151,7 @@ func (s *source) mustRepo(ref string) (string, error) {
 
 func (s *source) GetCapabilities(context.Context, *connect.Request[sourcev1.GetCapabilitiesRequest]) (*connect.Response[sourcev1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&sourcev1.GetCapabilitiesResponse{Capabilities: &sourcev1.Capabilities{
-		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true,
+		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true, ApprovalChecks: true,
 	}}), nil
 }
 
@@ -195,6 +195,11 @@ type hook struct {
 		Action   string `json:"action"` // opened | synchronize | updated | closed
 		FromFork bool   `json:"fromFork"`
 	} `json:"pr"`
+	// approval: a click on an approval check (x-kild-event: approval).
+	ExternalID string `json:"externalId"`
+	Approve    bool   `json:"approve"`
+	SenderID   string `json:"senderId"`
+	CanWrite   bool   `json:"canWrite"`
 }
 
 func (s *source) ParseWebhook(_ context.Context, req *connect.Request[sourcev1.ParseWebhookRequest]) (*connect.Response[sourcev1.ParseWebhookResponse], error) {
@@ -243,6 +248,11 @@ func (s *source) ParseWebhook(_ context.Context, req *connect.Request[sourcev1.P
 		ev.Type = sourcev1.EventType_EVENT_TYPE_CI_FINISHED
 		ev.CiState = map[string]sourcev1.CIState{"success": sourcev1.CIState_CI_STATE_SUCCESS, "failure": sourcev1.CIState_CI_STATE_FAILURE,
 			"pending": sourcev1.CIState_CI_STATE_PENDING}[b.State]
+	case "approval":
+		if b.ExternalID == "" {
+			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("approval webhook without externalId"))
+		}
+		ev.Type, ev.ExternalId, ev.Approve, ev.SenderId, ev.SenderCanWrite = sourcev1.EventType_EVENT_TYPE_APPROVAL, b.ExternalID, b.Approve, b.SenderID, b.CanWrite
 	default: // events we do not act on (stars, issues…)
 		return connect.NewResponse(&sourcev1.ParseWebhookResponse{}), nil
 	}
@@ -344,8 +354,12 @@ func (s *source) ReportStatus(_ context.Context, req *connect.Request[sourcev1.R
 	if r.Kind == sourcev1.ReportKind_REPORT_KIND_UNSPECIFIED {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("kind is required"))
 	}
+	if r.Kind == sourcev1.ReportKind_REPORT_KIND_APPROVAL_CHECK && (r.Commit == "" || r.ExternalId == "" ||
+		!slices.Contains([]string{"pending", "success", "failure", "neutral"}, r.State)) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("an approval check needs commit, external_id and a state of pending, success, failure or neutral"))
+	}
 	// One status per (repo, commit, kind, environment): later reports update it, like forge APIs do.
-	id := fmt.Sprintf("st_%012x", sim.Seed(strings.Join([]string{name, r.Commit, r.Kind.String(), r.Environment}, "|"))&0xffffffffffff)
+	id := fmt.Sprintf("st_%012x", sim.Seed(strings.Join([]string{name, r.Commit, r.Kind.String(), r.Environment, r.ExternalId}, "|"))&0xffffffffffff)
 	s.mu.Lock()
 	s.reports[id] = r
 	s.mu.Unlock()

@@ -7,6 +7,8 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { cn } from "@/lib/cn";
 import { useSetting } from "@/settings/store";
+import { themedColor, tokenColor } from "@/theme/colors";
+import { useThemeVersion } from "@/theme/theme";
 
 export interface PanelSeries {
   label: string;
@@ -50,6 +52,7 @@ export function PanelChart({
     fmtRef.current = fmt;
   });
   // The plot is rebuilt only when the series' colours or labels change; values flow through setData.
+  const theme = useThemeVersion(); // palette colours and axes are re-resolved per theme
   const colors = series.map((s) => s.color).join("\u0000");
   const labels = series.map((s) => s.label).join("\u0000");
 
@@ -69,10 +72,10 @@ export function PanelChart({
   useEffect(() => {
     const el = box.current;
     if (!el) return;
-    const axis = { stroke: css("--color-fg-subtle"), font: `10px ${css("--font-mono")}`, grid: { stroke: css("--color-line"), width: 1 }, ticks: { show: false } };
+    const axis = { stroke: tokenColor("--color-fg-subtle"), font: `10px ${css("--font-mono")}`, grid: { stroke: tokenColor("--color-line"), width: 1 }, ticks: { show: false } };
     const bars = uPlot.paths.bars?.({ size: [0.7, 24], radius: 0.25 });
     const ls = labels.split("\u0000");
-    const lines = colors ? colors.split("\u0000").map((color, i) => ({ color, label: ls[i] ?? "" })) : [];
+    const lines = colors ? colors.split("\u0000").map((color, i) => ({ color: themedColor(color), label: ls[i] ?? "" })) : [];
     const u = new uPlot(
       {
         width: el.clientWidth,
@@ -122,7 +125,7 @@ export function PanelChart({
       u.destroy();
       plot.current = null;
     };
-  }, [kind, colors, labels, sync, syncKey, showLegend]);
+  }, [kind, colors, labels, sync, syncKey, showLegend, theme]);
 
   useEffect(() => {
     plot.current?.setData(data);
@@ -136,7 +139,7 @@ export function PanelChart({
         <span className="flex-1" />
         {series.slice(0, 6).map((s, k) => (
           <span key={`${s.label}-${k}`} className="inline-flex min-w-0 items-center gap-1">
-            <span className="size-1.5 shrink-0 rounded-full" style={{ background: s.color }} />
+            <span className="size-1.5 shrink-0 rounded-full" style={{ background: themedColor(s.color) }} />
             {series.length > 1 && <span className="max-w-24 truncate text-fg-subtle">{s.label}</span>}
             <span
               ref={(n) => {

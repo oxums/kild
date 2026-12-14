@@ -225,8 +225,12 @@ func (b *backend) create(ctx context.Context, o *op) error {
 			// containerd prepares the shared "<id>-remap" snapshot without a lock:
 			// replicas of one service (same ID range) starting together collide on it.
 			mu, _ := remapLocks.LoadOrStore(idr.Base, &sync.Mutex{})
-			mu.(*sync.Mutex).Lock()
-			unlock = mu.(*sync.Mutex).Unlock
+			if !mu.(*sync.Mutex).TryLock() {
+				b.sysLog(o.handle, "waiting for another start of this service to finish copying the image's files")
+				mu.(*sync.Mutex).Lock()
+			}
+			stop := b.copyProgress(ctx, o.handle, cl, c.Snapshotter, img, time.Duration(c.PrepareProgressMs)*time.Millisecond)
+			unlock = func() { stop(); mu.(*sync.Mutex).Unlock() }
 			copying = true
 		}
 	}

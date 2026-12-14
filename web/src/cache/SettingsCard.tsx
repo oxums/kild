@@ -30,7 +30,7 @@ export function CacheSettingsCard() {
       {stat("Pull-through", m && (m.enabled ? `${bytes(mirrored)} · ${Math.round(mrate * 100)}%` : "off"))}
       <span className="flex-1" />
       <Link to="/settings/cache" className={buttonVariants({ size: "sm" })}>
-        Usage, mirrors, image updates <ChevronRight size={14} />
+        Usage and mirrors <ChevronRight size={14} />
       </Link>
     </div>
   );

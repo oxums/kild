@@ -116,7 +116,7 @@ export function WebhooksPage() {
               )}
             </AnimatePresence>
             {search.webhook && list.data && !selected && (
-              <output className="block shrink-0 rounded-md bg-white/[0.04] px-3 py-2 text-xs text-fg-muted">
+              <output className="block shrink-0 rounded-md bg-tint/[0.04] px-3 py-2 text-xs text-fg-muted">
                 That webhook no longer exists (deleted, or in another project). Showing every webhook's deliveries.
               </output>
             )}

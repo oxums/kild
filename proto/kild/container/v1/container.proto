@@ -17,6 +17,14 @@
 // dialled from inside the workload's network), Capabilities.files and
 // Capabilities.port_forward.
 //
+// P2b additions (backwards compatible; older backends leave the
+// capabilities false and the core does not send the fields): a soft memory
+// limit with a separate kill line (Resources.memory_high_bytes,
+// memory_oom_group; Capabilities.memory_soft_limit), memory protection and
+// kill priority (Resources.memory_low_bytes, oom_score_adj), memory pressure
+// counters in WorkloadStats, and rewriting file mounts in place
+// (UpdateRequest.files; Capabilities.live_file_reload).
+//
 // Not yet in this version: Attach, Checkpoint/Restore (c/gvisor, Phase 3).
 syntax = "proto3";
 
@@ -51,8 +59,11 @@ service ContainerService {
   rpc Stats(StatsRequest) returns (stream StatsResponse);
   // The workload's filesystem as its main process sees it, volumes and file
   // mounts included (capabilities.files). FilesRequest.target is the handle.
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
   rpc Files(kild.files.v1.FilesRequest) returns (kild.files.v1.FilesResponse);
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
   rpc ReadFile(kild.files.v1.ReadFileRequest) returns (stream kild.files.v1.ReadFileResponse);
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
   rpc WriteFile(stream kild.files.v1.WriteFileRequest) returns (kild.files.v1.WriteFileResponse);
   // A TCP stream dialled from inside the workload's network namespace
   // (capabilities.port_forward): first message start, then data both ways.
@@ -102,6 +113,12 @@ message Capabilities {
   uint32 max_mounts = 12; // volumes one workload may mount; 0: no limit stated
   bool files = 13; // Files, ReadFile and WriteFile work
   bool port_forward = 14; // PortForward works
+  // Resources.memory_high_bytes is honoured: a throttle-and-reclaim line
+  // below the kill line (cgroup v2 memory.high). False on cgroup v1 hosts
+  // and on Docker, which has no memory.high setting.
+  bool memory_soft_limit = 15;
+  string memory_soft_limit_reason = 16; // why memory_soft_limit is false, with the fix
+  bool live_file_reload = 17; // UpdateRequest.files rewrites mounted files in place
 }
 
 message GetCapabilitiesRequest {}
@@ -156,6 +173,13 @@ message Resources {
   uint32 pids = 3;
   uint32 io_weight = 4;
   uint32 gpus = 5;
+  // Soft limit (capabilities.memory_soft_limit): above it the kernel
+  // reclaims and throttles, never kills; memory_bytes is then the kill line.
+  // 0: none.
+  uint64 memory_high_bytes = 6;
+  bool memory_oom_group = 7; // an OOM kill takes the whole workload (memory.oom.group)
+  uint64 memory_low_bytes = 8; // best-effort protection from reclaim (memory.low); 0: none
+  int32 oom_score_adj = 9; // -1000..1000: who the kernel kills first under host pressure
 }
 
 message Mount {
@@ -324,6 +348,9 @@ message DeleteResponse {}
 message UpdateRequest {
   string handle = 1;
   Resources resources = 2;
+  // Rewrite these mounted files in place, matched by path
+  // (capabilities.live_file_reload). Empty: files are untouched.
+  repeated FileMount files = 3;
 }
 
 message UpdateResponse {
@@ -437,6 +464,9 @@ message WorkloadStats {
   uint64 io_write_bps = 9;
   uint64 oom_kills = 10; // cumulative, from memory.events
   uint64 cpu_throttled_us = 11; // cumulative, from cpu.stat
+  uint64 memory_high_bytes = 12; // the soft limit in force (memory.high); 0: none
+  uint64 memory_high_events = 13; // cumulative times over memory.high (memory.events high)
+  double memory_pressure = 14; // memory PSI "some" avg10, percent of time stalled
 }
 
 message StatsResponse {

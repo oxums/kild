@@ -116,7 +116,7 @@ function Row({ b, open, onToggle, subject }: { b: Backup; open: boolean; onToggl
       exit={{ opacity: 0, scale: 0.98 }}
       transition={spring}
       onContextMenu={menu}
-      className={cn("rounded-md transition-colors duration-150", open ? "bg-surface-2 shadow-[0_0_0_1px_var(--color-line)]" : "hover:bg-white/[0.03]")}
+      className={cn("rounded-md transition-colors duration-150", open ? "bg-surface-2 shadow-[0_0_0_1px_var(--color-line)]" : "hover:bg-tint/[0.03]")}
     >
       <div className="group flex h-11 items-center gap-2.5 px-2">
         <button type="button" onClick={onToggle} aria-expanded={open} className="k-ring flex min-w-0 flex-1 items-center gap-2.5 rounded-sm text-left">

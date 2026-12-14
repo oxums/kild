@@ -42,7 +42,7 @@ function RenameInput({ envId, id, name }: { envId: string; id: string; name: str
       aria-label="Bucket name"
       spellCheck={false}
       data-nodrag
-      className="k-node-title -mx-1 min-w-0 flex-1 rounded-[5px] bg-white/[0.06] px-1 ring-1 ring-accent/60 outline-none"
+      className="k-node-title -mx-1 min-w-0 flex-1 rounded-[5px] bg-tint/[0.06] px-1 ring-1 ring-accent/60 outline-none"
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === "Enter") done(true);
@@ -95,7 +95,7 @@ export function BucketNode({ id }: { id: string }) {
         </div>
         {/* Usage against the max, right under the S3 name: scaled (composite-only), only when a max is set; nothing below it is in flow, so it never shifts anything. */}
         {b && b.maxBytes > 0 && !deleted && (
-          <div aria-hidden className="mt-1.5 mr-14 h-[3px] overflow-hidden rounded-full bg-white/[0.06]">
+          <div aria-hidden className="mt-1.5 mr-14 h-[3px] overflow-hidden rounded-full bg-tint/[0.06]">
             <motion.div className={cn("h-full w-full origin-left", share > warn ? "bg-danger" : "bg-accent/70")} initial={false} animate={{ scaleX: share }} transition={spring} />
           </div>
         )}

@@ -29,6 +29,340 @@
           "widget": "slider"
         }
       },
+      "imageUpdateBefore": {
+        "default": "default",
+        "enum": [
+          "default",
+          "none",
+          "snapshot",
+          "backup",
+          "both"
+        ],
+        "title": "Before updating",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "autoupdate.default.before (nothing unless changed).",
+              "label": "Project default",
+              "value": "default"
+            },
+            {
+              "description": "Update straight away.",
+              "label": "Nothing",
+              "value": "none"
+            },
+            {
+              "description": "Instant, copy-on-write (needs v/btrfs or v/zfs).",
+              "label": "Volume snapshot",
+              "value": "snapshot"
+            },
+            {
+              "description": "A full backup to the backup destination; the update waits for it.",
+              "label": "Backup",
+              "value": "backup"
+            },
+            {
+              "badge": "Safest",
+              "badgeTone": "live",
+              "description": "Snapshot and backup.",
+              "label": "Both",
+              "value": "both"
+            }
+          ],
+          "order": 8,
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
+          },
+          "widget": "richselect"
+        }
+      },
+      "imageUpdatePattern": {
+        "maxLength": 500,
+        "title": "Tag pattern",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "help": "A regular expression; a (?P\u003cversion\u003e…) group picks the part to compare, numbers numerically.",
+          "order": 4,
+          "placeholder": "^main-(?P\u003cversion\u003e\\d+)$",
+          "showIf": {
+            "imageUpdateTrack": "pattern"
+          },
+          "widget": "code"
+        }
+      },
+      "imageUpdateRestore": {
+        "default": false,
+        "description": "On failure, also restore what was saved before updating: backups restore through the backup pipeline (you swap them in); snapshots wait for you on the Updates screen.",
+        "title": "Also restore the data",
+        "type": "boolean",
+        "x-ui": {
+          "group": "Updates",
+          "order": 11,
+          "showIf": {
+            "imageUpdateRollback": true
+          }
+        }
+      },
+      "imageUpdateRollback": {
+        "default": true,
+        "description": "If the new version crashes during the soak time, redeploy the previous one and skip that version.",
+        "title": "Roll back on failure",
+        "type": "boolean",
+        "x-ui": {
+          "group": "Updates",
+          "order": 10,
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
+          }
+        }
+      },
+      "imageUpdateSchedule": {
+        "description": "When to check (UTC). Empty: every autoupdate.interval (6 h).",
+        "title": "Check schedule",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "order": 5,
+          "placeholder": "0 4 * * *",
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
+          },
+          "widget": "cron"
+        }
+      },
+      "imageUpdateSkip": {
+        "maxLength": 2000,
+        "title": "Skip versions",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "help": "Never applied automatically. Comma separated; globs work. The project's autoupdate.default.skip adds to it.",
+          "order": 12,
+          "placeholder": "2.*, 1.27.0, *-rc*",
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
+          }
+        }
+      },
+      "imageUpdateSoak": {
+        "default": 300,
+        "description": "How long a new version must stay healthy before the update counts. 0: autoupdate.soak.",
+        "maximum": 86400,
+        "minimum": 0,
+        "title": "Soak time",
+        "type": "integer",
+        "x-ui": {
+          "group": "Updates",
+          "order": 9,
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
+          },
+          "unit": "s"
+        }
+      },
+      "imageUpdateSource": {
+        "default": "image",
+        "enum": [
+          "image",
+          "template"
+        ],
+        "title": "Source",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "help": "Image: the registry's tags. Template: the version Kild's template recommends now (services added from a template).",
+          "order": 2,
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
+          },
+          "widget": "segmented"
+        }
+      },
+      "imageUpdateTrack": {
+        "default": "default",
+        "enum": [
+          "default",
+          "digest",
+          "patch",
+          "minor",
+          "major",
+          "pattern"
+        ],
+        "title": "Track",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "autoupdate.default.track (digest unless changed).",
+              "label": "Project default",
+              "value": "default"
+            },
+            {
+              "description": "Same tag, a rebuilt image behind it (latest, 17).",
+              "label": "Digest",
+              "value": "digest"
+            },
+            {
+              "description": "1.2.3 → 1.2.9. Keeps the tag's precision and suffix (-alpine).",
+              "label": "Patch",
+              "value": "patch"
+            },
+            {
+              "description": "1.2.3 → 1.9.0.",
+              "label": "Minor",
+              "value": "minor"
+            },
+            {
+              "badgeTone": "warn",
+              "description": "Any newer version.",
+              "label": "Major",
+              "value": "major"
+            },
+            {
+              "description": "The newest tag matching a regular expression.",
+              "label": "Tag pattern",
+              "value": "pattern"
+            }
+          ],
+          "order": 3,
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
+          },
+          "widget": "richselect"
+        }
+      },
+      "imageUpdateWindow": {
+        "description": "When the window opens (UTC). Automatic updates deploy only inside it. Empty: the project default (autoupdate.default.window), else any time.",
+        "title": "Maintenance window",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "order": 6,
+          "placeholder": "0 3 * * 0",
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "auto"
+            ]
+          },
+          "widget": "cron"
+        }
+      },
+      "imageUpdateWindowLength": {
+        "maximum": 10080,
+        "minimum": 0,
+        "title": "Window length",
+        "type": "integer",
+        "x-ui": {
+          "group": "Updates",
+          "help": "Empty: autoupdate.default.window_length (2 hours).",
+          "order": 7,
+          "placeholder": "120",
+          "showIf": {
+            "imageUpdateWindow": true
+          },
+          "unit": "min"
+        }
+      },
+      "imageUpdates": {
+        "default": "default",
+        "enum": [
+          "default",
+          "off",
+          "notify",
+          "stage",
+          "auto"
+        ],
+        "title": "Updates",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Use the project's setting (autoupdate.default.mode; off unless changed).",
+              "docs": "20-service-settings.md#image-updates",
+              "icon": "folder-cog",
+              "label": "Project default",
+              "value": "default"
+            },
+            {
+              "description": "Keep the version it was deployed with until you change it.",
+              "docs": "20-service-settings.md#image-updates",
+              "icon": "circle-off",
+              "label": "Off",
+              "value": "off"
+            },
+            {
+              "description": "Say when a new version is out.",
+              "docs": "20-service-settings.md#image-updates",
+              "icon": "bell",
+              "label": "Notify",
+              "value": "notify"
+            },
+            {
+              "description": "Stage the new version as a changeset (or pull a new digest ahead) for one-click apply.",
+              "docs": "20-service-settings.md#image-updates",
+              "icon": "package-check",
+              "label": "Stage for review",
+              "value": "stage"
+            },
+            {
+              "description": "Apply new versions, watch them through a soak period, roll back if they fail.",
+              "docs": "20-service-settings.md#image-updates",
+              "icon": "rocket",
+              "label": "Apply automatically",
+              "value": "auto"
+            }
+          ],
+          "order": 1,
+          "widget": "richselect"
+        }
+      },
       "maxConnections": {
         "default": 100,
         "maximum": 1000,
@@ -42,6 +376,31 @@
           "widget": "slider"
         }
       },
+      "memoryKillAt": {
+        "pattern": "^\\s*(\\+\\d+(\\.\\d+)?%|\\d+(\\.\\d+)?\\s*([KkMmGgTt](i?[Bb])?|[Bb])?)\\s*$",
+        "title": "Kill at",
+        "type": "string",
+        "x-ui": {
+          "group": "Resources",
+          "help": "Above the memory limit: a size (1.5GiB) or a share over it (+25%). Empty: memory.kill_at.default (+25%). Past the limit the service is slowed and its cache reclaimed; past this line it is killed.",
+          "order": 3.3,
+          "placeholder": "+25%",
+          "showIf": {
+            "memoryKillThreshold": true
+          }
+        }
+      },
+      "memoryKillThreshold": {
+        "default": false,
+        "description": "Hold the service to its memory limit by slowing it down instead of killing it; kill it only past a higher kill line. Needs cgroup v2 (not Docker).",
+        "title": "OOM kill threshold",
+        "type": "boolean",
+        "x-ui": {
+          "docs": "20-service-settings.md#oom-kill-threshold",
+          "group": "Resources",
+          "order": 3.2
+        }
+      },
       "memoryLimit": {
         "default": 536870912,
         "maximum": 17179869184,
@@ -52,6 +411,65 @@
           "group": "Resources",
           "order": 1,
           "widget": "bytes"
+        }
+      },
+      "memoryPriority": {
+        "default": "auto",
+        "enum": [
+          "auto",
+          "critical",
+          "normal",
+          "low"
+        ],
+        "title": "Memory priority",
+        "type": "string",
+        "x-ui": {
+          "docs": "20-service-settings.md#memory-priority",
+          "group": "Resources",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "memory.priority.default; PR environments memory.priority.preview (low).",
+              "icon": "sparkles",
+              "label": "By environment",
+              "value": "auto"
+            },
+            {
+              "description": "Protected from reclaim, killed last, never put to sleep under host pressure.",
+              "icon": "shield",
+              "label": "Critical",
+              "value": "critical"
+            },
+            {
+              "description": "Put to sleep after low-priority services when the host runs short of memory.",
+              "icon": "circle",
+              "label": "Normal",
+              "value": "normal"
+            },
+            {
+              "description": "First to be reclaimed, put to sleep and killed when the host runs short of memory.",
+              "icon": "arrow-down",
+              "label": "Low",
+              "value": "low"
+            }
+          ],
+          "order": 3.1,
+          "widget": "richselect"
+        }
+      },
+      "memorySizeRuntimes": {
+        "default": true,
+        "description": "Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win.",
+        "title": "Size runtimes to the limit",
+        "type": "boolean",
+        "x-ui": {
+          "advanced": true,
+          "group": "Resources",
+          "order": 3.4,
+          "showIf": {
+            "memoryKillThreshold": true
+          }
         }
       },
       "simulateBuildFailure": {
@@ -94,6 +512,12 @@
           "description": "Fake backend only: force failures to see how Kild reacts.",
           "icon": "flask-conical",
           "order": 99
+        },
+        "Updates": {
+          "description": "Pick up new versions of the image or template: notify, stage for review or apply, with a window, a backup first and rollback.",
+          "docs": "20-service-settings.md#image-updates",
+          "icon": "refresh-ccw-dot",
+          "order": 9
         }
       }
     }
@@ -516,29 +940,119 @@
           "widget": "connection"
         }
       },
+      "imageUpdateBefore": {
+        "default": "default",
+        "enum": [
+          "default",
+          "none",
+          "snapshot",
+          "backup",
+          "both"
+        ],
+        "title": "Before updating",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "autoupdate.default.before (nothing unless changed).",
+              "label": "Project default",
+              "value": "default"
+            },
+            {
+              "description": "Update straight away.",
+              "label": "Nothing",
+              "value": "none"
+            },
+            {
+              "description": "Instant, copy-on-write (needs v/btrfs or v/zfs).",
+              "label": "Volume snapshot",
+              "value": "snapshot"
+            },
+            {
+              "description": "A full backup to the backup destination; the update waits for it.",
+              "label": "Backup",
+              "value": "backup"
+            },
+            {
+              "badge": "Safest",
+              "badgeTone": "live",
+              "description": "Snapshot and backup.",
+              "label": "Both",
+              "value": "both"
+            }
+          ],
+          "order": 8,
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
+          },
+          "widget": "richselect"
+        }
+      },
+      "imageUpdatePattern": {
+        "maxLength": 500,
+        "title": "Tag pattern",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "help": "A regular expression; a (?P\u003cversion\u003e…) group picks the part to compare, numbers numerically.",
+          "order": 4,
+          "placeholder": "^main-(?P\u003cversion\u003e\\d+)$",
+          "showIf": {
+            "imageUpdateTrack": "pattern"
+          },
+          "widget": "code"
+        }
+      },
+      "imageUpdateRestore": {
+        "default": false,
+        "description": "On failure, also restore what was saved before updating: backups restore through the backup pipeline (you swap them in); snapshots wait for you on the Updates screen.",
+        "title": "Also restore the data",
+        "type": "boolean",
+        "x-ui": {
+          "group": "Updates",
+          "order": 11,
+          "showIf": {
+            "imageUpdateRollback": true
+          }
+        }
+      },
       "imageUpdateRollback": {
         "default": true,
-        "description": "If the new image crashes during the soak time, redeploy the previous one and skip that version.",
+        "description": "If the new version crashes during the soak time, redeploy the previous one and skip that version.",
         "title": "Roll back on failure",
         "type": "boolean",
         "x-ui": {
           "group": "Updates",
-          "order": 4,
+          "order": 10,
           "showIf": {
-            "imageUpdates": "auto"
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
           }
         }
       },
       "imageUpdateSchedule": {
-        "description": "When to check (UTC); also the window automatic updates deploy in. Empty: every autoupdate.interval (6 h).",
+        "description": "When to check (UTC). Empty: every autoupdate.interval (6 h).",
         "title": "Check schedule",
         "type": "string",
         "x-ui": {
           "group": "Updates",
-          "order": 2,
+          "order": 5,
           "placeholder": "0 4 * * *",
           "showIf": {
             "imageUpdates": [
+              "default",
               "notify",
               "stage",
               "auto"
@@ -547,31 +1061,80 @@
           "widget": "cron"
         }
       },
+      "imageUpdateSkip": {
+        "maxLength": 2000,
+        "title": "Skip versions",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "help": "Never applied automatically. Comma separated; globs work. The project's autoupdate.default.skip adds to it.",
+          "order": 12,
+          "placeholder": "2.*, 1.27.0, *-rc*",
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
+          }
+        }
+      },
       "imageUpdateSoak": {
         "default": 300,
-        "description": "How long a new image must stay healthy before the update counts. 0: autoupdate.soak.",
+        "description": "How long a new version must stay healthy before the update counts. 0: autoupdate.soak.",
         "maximum": 86400,
         "minimum": 0,
         "title": "Soak time",
         "type": "integer",
         "x-ui": {
           "group": "Updates",
-          "order": 3,
+          "order": 9,
           "showIf": {
-            "imageUpdates": "auto"
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
           },
           "unit": "s"
         }
       },
-      "imageUpdates": {
-        "default": "off",
+      "imageUpdateSource": {
+        "default": "image",
         "enum": [
-          "off",
-          "notify",
-          "stage",
-          "auto"
+          "image",
+          "template"
         ],
-        "title": "Image updates",
+        "title": "Source",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "help": "Image: the registry's tags. Template: the version Kild's template recommends now (services added from a template).",
+          "order": 2,
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
+          },
+          "widget": "segmented"
+        }
+      },
+      "imageUpdateTrack": {
+        "default": "default",
+        "enum": [
+          "default",
+          "digest",
+          "patch",
+          "minor",
+          "major",
+          "pattern"
+        ],
+        "title": "Track",
         "type": "string",
         "x-ui": {
           "group": "Updates",
@@ -579,31 +1142,131 @@
             {
               "badge": "Default",
               "badgeTone": "accent",
-              "description": "Keep the digest it was deployed with until you redeploy.",
+              "description": "autoupdate.default.track (digest unless changed).",
+              "label": "Project default",
+              "value": "default"
+            },
+            {
+              "description": "Same tag, a rebuilt image behind it (latest, 17).",
+              "label": "Digest",
+              "value": "digest"
+            },
+            {
+              "description": "1.2.3 → 1.2.9. Keeps the tag's precision and suffix (-alpine).",
+              "label": "Patch",
+              "value": "patch"
+            },
+            {
+              "description": "1.2.3 → 1.9.0.",
+              "label": "Minor",
+              "value": "minor"
+            },
+            {
+              "badgeTone": "warn",
+              "description": "Any newer version.",
+              "label": "Major",
+              "value": "major"
+            },
+            {
+              "description": "The newest tag matching a regular expression.",
+              "label": "Tag pattern",
+              "value": "pattern"
+            }
+          ],
+          "order": 3,
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "notify",
+              "stage",
+              "auto"
+            ]
+          },
+          "widget": "richselect"
+        }
+      },
+      "imageUpdateWindow": {
+        "description": "When the window opens (UTC). Automatic updates deploy only inside it. Empty: the project default (autoupdate.default.window), else any time.",
+        "title": "Maintenance window",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "order": 6,
+          "placeholder": "0 3 * * 0",
+          "showIf": {
+            "imageUpdates": [
+              "default",
+              "auto"
+            ]
+          },
+          "widget": "cron"
+        }
+      },
+      "imageUpdateWindowLength": {
+        "maximum": 10080,
+        "minimum": 0,
+        "title": "Window length",
+        "type": "integer",
+        "x-ui": {
+          "group": "Updates",
+          "help": "Empty: autoupdate.default.window_length (2 hours).",
+          "order": 7,
+          "placeholder": "120",
+          "showIf": {
+            "imageUpdateWindow": true
+          },
+          "unit": "min"
+        }
+      },
+      "imageUpdates": {
+        "default": "default",
+        "enum": [
+          "default",
+          "off",
+          "notify",
+          "stage",
+          "auto"
+        ],
+        "title": "Updates",
+        "type": "string",
+        "x-ui": {
+          "group": "Updates",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Use the project's setting (autoupdate.default.mode; off unless changed).",
+              "docs": "20-service-settings.md#image-updates",
+              "icon": "folder-cog",
+              "label": "Project default",
+              "value": "default"
+            },
+            {
+              "description": "Keep the version it was deployed with until you change it.",
               "docs": "20-service-settings.md#image-updates",
               "icon": "circle-off",
               "label": "Off",
               "value": "off"
             },
             {
-              "description": "Check the tag and say when it points to a new image.",
+              "description": "Say when a new version is out.",
               "docs": "20-service-settings.md#image-updates",
               "icon": "bell",
               "label": "Notify",
               "value": "notify"
             },
             {
-              "description": "Also download the new image, ready to deploy with one click.",
+              "description": "Stage the new version as a changeset (or pull a new digest ahead) for one-click apply.",
               "docs": "20-service-settings.md#image-updates",
               "icon": "package-check",
-              "label": "Stage",
+              "label": "Stage for review",
               "value": "stage"
             },
             {
-              "description": "Deploy new images, watch them through a soak period, roll back if they fail.",
+              "description": "Apply new versions, watch them through a soak period, roll back if they fail.",
               "docs": "20-service-settings.md#image-updates",
               "icon": "rocket",
-              "label": "Deploy automatically",
+              "label": "Apply automatically",
               "value": "auto"
             }
           ],
@@ -664,6 +1327,31 @@
           "widget": "slider"
         }
       },
+      "memoryKillAt": {
+        "pattern": "^\\s*(\\+\\d+(\\.\\d+)?%|\\d+(\\.\\d+)?\\s*([KkMmGgTt](i?[Bb])?|[Bb])?)\\s*$",
+        "title": "Kill at",
+        "type": "string",
+        "x-ui": {
+          "group": "Resources",
+          "help": "Above the memory limit: a size (1.5GiB) or a share over it (+25%). Empty: memory.kill_at.default (+25%). Past the limit the service is slowed and its cache reclaimed; past this line it is killed.",
+          "order": 3.3,
+          "placeholder": "+25%",
+          "showIf": {
+            "memoryKillThreshold": true
+          }
+        }
+      },
+      "memoryKillThreshold": {
+        "default": false,
+        "description": "Hold the service to its memory limit by slowing it down instead of killing it; kill it only past a higher kill line. Needs cgroup v2 (not Docker).",
+        "title": "OOM kill threshold",
+        "type": "boolean",
+        "x-ui": {
+          "docs": "20-service-settings.md#oom-kill-threshold",
+          "group": "Resources",
+          "order": 3.2
+        }
+      },
       "memoryLimit": {
         "default": 1073741824,
         "maximum": 17179869184,
@@ -674,6 +1362,65 @@
           "group": "Resources",
           "order": 3,
           "widget": "bytes"
+        }
+      },
+      "memoryPriority": {
+        "default": "auto",
+        "enum": [
+          "auto",
+          "critical",
+          "normal",
+          "low"
+        ],
+        "title": "Memory priority",
+        "type": "string",
+        "x-ui": {
+          "docs": "20-service-settings.md#memory-priority",
+          "group": "Resources",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "memory.priority.default; PR environments memory.priority.preview (low).",
+              "icon": "sparkles",
+              "label": "By environment",
+              "value": "auto"
+            },
+            {
+              "description": "Protected from reclaim, killed last, never put to sleep under host pressure.",
+              "icon": "shield",
+              "label": "Critical",
+              "value": "critical"
+            },
+            {
+              "description": "Put to sleep after low-priority services when the host runs short of memory.",
+              "icon": "circle",
+              "label": "Normal",
+              "value": "normal"
+            },
+            {
+              "description": "First to be reclaimed, put to sleep and killed when the host runs short of memory.",
+              "icon": "arrow-down",
+              "label": "Low",
+              "value": "low"
+            }
+          ],
+          "order": 3.1,
+          "widget": "richselect"
+        }
+      },
+      "memorySizeRuntimes": {
+        "default": true,
+        "description": "Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win.",
+        "title": "Size runtimes to the limit",
+        "type": "boolean",
+        "x-ui": {
+          "advanced": true,
+          "group": "Resources",
+          "order": 3.4,
+          "showIf": {
+            "memoryKillThreshold": true
+          }
         }
       },
       "preDeployCommand": {
@@ -1112,7 +1859,7 @@
           "order": 8
         },
         "Updates": {
-          "description": "Follow the image's tag and pick up new versions (services deployed from an image).",
+          "description": "Pick up new versions of the image or template: notify, stage for review or apply, with a window, a backup first and rollback.",
           "docs": "20-service-settings.md#image-updates",
           "icon": "refresh-ccw-dot",
           "order": 9

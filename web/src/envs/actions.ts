@@ -12,6 +12,8 @@ import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { envsApi } from "./api";
 import { setEnvsUi } from "./store";
+// envlife: history, lifetime, sleep schedule, branching (env.history, env.lifetime, env.sleep*, env.branch, project.branching).
+import "./life/actions";
 
 const envsOf = (projectId?: string) => queryClient.getQueryData<{ environments: Environment[] }>(qk.projects)?.environments.filter((e) => e.projectId === projectId) ?? [];
 const envOf = (c: ActionCtx) => envsOf(c.projectId).find((e) => e.id === c.envId);

@@ -22,6 +22,8 @@ import "@/notify/webhooks/actions";
 import "@/backups/actions";
 // Build cache and image update actions (cache.*, image.*, nav.cache).
 import "@/cache/actions";
+// Automatic updates of deployed apps (nav.updates, updates.*).
+import "@/updates/actions";
 import "@/templates/actions";
 // File mount actions (file.*: the file tab's menu, D46).
 import "@/panel/files/actions";
@@ -31,6 +33,8 @@ import "@/update/actions";
 import "@/data/actions";
 // Environment actions (env.*: duplicate, sync, protection, change requests) and PR environments (previews.open).
 import "@/envs/actions";
+// Deploy gates (gates.*: approvals, freeze windows, scheduled changes).
+import "@/gates/actions";
 // API tokens and federation (nav.tokens, token.create, trust.add).
 import "@/tokens/actions";
 // Team: members, invites, users, quotas, SSO, linked accounts (nav.team, team.*).
@@ -43,6 +47,9 @@ import "@/bulk/actions";
 import "@/traces/actions";
 import "@/dashboards/actions";
 import "@/monitors/actions";
+import "@/router/actions";
+// Themes (theme.*: dark, light, high contrast, match system, toggle).
+import "@/theme/actions";
 
 const needEnv = (c: ActionCtx) => (c.projectId && c.envId ? false : "Open a project first");
 

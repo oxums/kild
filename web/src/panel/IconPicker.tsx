@@ -236,7 +236,7 @@ function PickerBody({ value, onPick }: { value?: Icon; onPick: (icon: Icon | nul
               <button
                 type="button"
                 aria-label="Skin tone"
-                className="grid size-8 place-items-center rounded-sm text-base shadow-[0_0_0_1px_var(--color-line-strong)] transition-[scale,background-color] duration-150 ease-out hover:bg-white/[0.04] active:scale-[0.94]"
+                className="grid size-8 place-items-center rounded-sm text-base shadow-[0_0_0_1px_var(--color-line-strong)] transition-[scale,background-color] duration-150 ease-out hover:bg-tint/[0.04] active:scale-[0.94]"
               >
                 <Twemoji e={toneHand(tone)} size={18} />
               </button>
@@ -278,7 +278,7 @@ const toneHand = (i: number) => withTone("✋", SKIN_TONES[i] ?? "");
 
 const cell =
   "grid size-8 place-items-center rounded-sm outline-none transition-[background-color,scale] duration-[calc(120ms*var(--k-dur,1))] ease-out " +
-  "hover:bg-white/[0.07] focus-visible:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-accent/60 active:scale-[0.88]";
+  "hover:bg-tint/[0.07] focus-visible:bg-tint/[0.07] focus-visible:ring-2 focus-visible:ring-accent/60 active:scale-[0.88]";
 
 interface Section {
   id: string;
@@ -369,7 +369,7 @@ function Grid({
                             title={it.title}
                             aria-label={it.title}
                             onClick={() => onPick(it.icon)}
-                            className={cn(cell, value?.kind === it.icon.kind && value.value.toLowerCase() === it.icon.value.toLowerCase() && "bg-white/[0.1]")}
+                            className={cn(cell, value?.kind === it.icon.kind && value.value.toLowerCase() === it.icon.value.toLowerCase() && "bg-tint/[0.1]")}
                           >
                             {render(it.icon)}
                           </button>
@@ -399,7 +399,7 @@ function Grid({
             onClick={() => {
               if (headAt[s.id] !== undefined) v.scrollToIndex(headAt[s.id]!, { align: "start", behavior: "smooth" });
             }}
-            className={cn("shrink-0", active === s.id && "bg-white/[0.08] text-fg")}
+            className={cn("shrink-0", active === s.id && "bg-tint/[0.08] text-fg")}
           />
         ))}
       </nav>
@@ -631,7 +631,7 @@ function ColourRow({
         layoutId={`colour-ring-${id}`}
         transition={spring}
         aria-hidden
-        className="pointer-events-none absolute inset-0 rounded-full shadow-[0_0_0_2px_var(--color-fg),inset_0_0_0_1px_rgb(0_0_0/0.45)]"
+        className="pointer-events-none absolute inset-0 rounded-full shadow-[0_0_0_2px_var(--color-fg),inset_0_0_0_1px_color-mix(in_oklab,var(--color-scrim)_45%,transparent)]"
       />
     );
   return (

@@ -91,28 +91,7 @@ hitting their rate limits.`,
 	}
 	root.AddCommand(cli(clientFlags(cache)))
 
-	updates := &cobra.Command{
-		Use:   "updates [service]",
-		Short: "Image auto-update of a service deployed from an image: state, check, apply, skip",
-		Long: `A service deployed from an image can follow its tag (Settings → Updates): Kild
-checks which digest the tag points to and notifies, stages (pre-pulls) or deploys
-new versions, rolling back ones that crash during the soak time.`,
-		Example: `  kild updates web
-  kild updates check web
-  kild updates apply web
-  kild updates skip web`,
-		Args: cobra.MaximumNArgs(1), ValidArgsFunction: completeServices,
-		RunE: func(cmd *cobra.Command, args []string) error { return runUpdates(cmd, "", firstArg(args)) },
-	}
-	for _, a := range []struct{ name, short string }{
-		{"check", "Check the followed tag now (auto mode deploys what it finds)"},
-		{"apply", "Deploy the newest digest now"},
-		{"skip", "Never apply the newest digest automatically"},
-	} {
-		updates.AddCommand(cli(clientFlags(&cobra.Command{Use: a.name + " [service]", Short: a.short, Args: cobra.MaximumNArgs(1), ValidArgsFunction: completeServices,
-			RunE: func(cmd *cobra.Command, args []string) error { return runUpdates(cmd, a.name, firstArg(args)) }})))
-	}
-	root.AddCommand(cli(clientFlags(updates)))
+	addUpdatesCmd(root) // cli_updates.go
 }
 
 // linkedProject is --project, else the linked directory's project.
@@ -393,64 +372,3 @@ func runMirrorPurge(cmd *cobra.Command, upstream string) error {
 	return nil
 }
 
-type updateStateView struct {
-	Image        string    `json:"image"`
-	Mode         string    `json:"mode"`
-	Status       string    `json:"status"`
-	Current      string    `json:"current"`
-	Latest       string    `json:"latest"`
-	DeploymentID string    `json:"deploymentId"`
-	CheckedAt    time.Time `json:"checkedAt"`
-	NextCheck    time.Time `json:"nextCheck"`
-	Error        string    `json:"error"`
-	History      []struct {
-		At      time.Time `json:"at"`
-		Action  string    `json:"action"`
-		Message string    `json:"message"`
-	} `json:"history"`
-}
-
-func shortDigest(d string) string {
-	if _, h, ok := strings.Cut(d, ":"); ok && len(h) > 12 {
-		return h[:12]
-	}
-	return d
-}
-
-func runUpdates(cmd *cobra.Command, action, arg string) error {
-	s, err := resolveService(cmd, arg)
-	if err != nil {
-		return err
-	}
-	method, path := http.MethodGet, "/v1/resources/"+url.PathEscape(s.id)+"/image-update"
-	if action != "" {
-		method, path = http.MethodPost, path+"/"+action
-	}
-	var st *updateStateView
-	if err := s.c.do(cmd.Context(), method, path, nil, nil, &st); err != nil {
-		return err
-	}
-	if flagJSON {
-		return printJSON(st)
-	}
-	t := stdout
-	if st == nil {
-		t.step("updates", gInfo, s.name+" has not been checked yet. Turn on Settings → Updates, or run: kild updates check "+s.name)
-		return nil
-	}
-	g := map[string]glyph{"up-to-date": gOK, "available": gActive, "staged": gActive, "deploying": gActive, "soaking": gActive, "failed": gFail, "rolled-back": gWarn, "error": gWarn}[st.Status]
-	t.step(st.Status, g, fmt.Sprintf("%s %s", t.paint(rBold, st.Image), t.paint(rDim, "mode "+st.Mode+t.dot()+"running "+shortDigest(st.Current)+ifStr(st.Latest != st.Current, t.dot()+"newest "+shortDigest(st.Latest), ""))))
-	if st.Error != "" {
-		t.step("", gNone, t.paint(rYellow, st.Error))
-	}
-	if !st.CheckedAt.IsZero() {
-		t.step("", gNone, t.paint(rDim, "checked "+ago(st.CheckedAt)+ifStr(!st.NextCheck.IsZero(), t.dot()+"next "+until(st.NextCheck, time.Now()), "")))
-	}
-	for i, h := range st.History {
-		if i == 5 {
-			break
-		}
-		t.step(ago(h.At), gDone, h.Message)
-	}
-	return nil
-}

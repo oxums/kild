@@ -127,6 +127,7 @@ type Service struct {
 	envMu    map[string]*sync.Mutex // one reconcile per environment at a time
 	traffic  map[string]*traffic    // bytes through the gateway since the last rate tick, by S3 name
 	listed   map[string]listedEntry // environment → records, for the live metrics tick
+	warned   map[string]string      // resource → the create error last logged, so polling doesn't repeat it
 }
 
 type listedEntry struct {
@@ -149,7 +150,7 @@ type usageEntry struct {
 // New makes a Service. Call Run to start reconciling.
 func New(o Options) *Service {
 	s := &Service{o: o, st: o.Store, cfg: o.Config, log: o.Logger, kick: make(chan string, 64),
-		clients: map[string]storagev1connect.StorageServiceClient{}, usage: map[string]usageEntry{}, touched: map[string]time.Time{}, projects: map[string]string{}, public: o.PublicURL, traffic: map[string]*traffic{}, listed: map[string]listedEntry{}, envMu: map[string]*sync.Mutex{}}
+		clients: map[string]storagev1connect.StorageServiceClient{}, usage: map[string]usageEntry{}, touched: map[string]time.Time{}, projects: map[string]string{}, public: o.PublicURL, traffic: map[string]*traffic{}, listed: map[string]listedEntry{}, envMu: map[string]*sync.Mutex{}, warned: map[string]string{}}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -409,10 +410,13 @@ func (s *Service) Reconcile(ctx context.Context, e *domain.Environment) ([]*Reco
 		if rec == nil {
 			rec, err = s.create(ctx, e, doc, id, r)
 			if err != nil {
-				s.log.Warn("creating bucket storage", "environment", e.ID, "bucket", r.Name, "err", err)
+				if s.newWarning(id, err.Error()) { // every API read reconciles: log a failure once, not per poll
+					s.log.Warn("creating bucket storage", "environment", e.ID, "bucket", r.Name, "err", err)
+				}
 				firstErr = cmpErr(firstErr, fmt.Errorf("bucket “%s”: %w", r.Name, err))
 				continue
 			}
+			s.newWarning(id, "")
 			recs = append(recs, rec)
 		}
 		maxBytes, public := bucketConfig(r)
@@ -455,6 +459,22 @@ func (s *Service) Reconcile(ctx context.Context, e *domain.Environment) ([]*Reco
 		}
 	}
 	return live, firstErr
+}
+
+// newWarning records msg as resource id's current create error and reports
+// whether it differs from the last one ("" clears it after a success).
+func (s *Service) newWarning(id, msg string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.warned[id] == msg {
+		return false
+	}
+	if msg == "" {
+		delete(s.warned, id)
+	} else {
+		s.warned[id] = msg
+	}
+	return true
 }
 
 func cmpErr(a, b error) error {

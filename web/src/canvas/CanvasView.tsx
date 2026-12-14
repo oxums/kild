@@ -12,6 +12,8 @@
 import "./canvas.css";
 // oxlint-disable-next-line import/no-unassigned-import -- registers the canvas actions
 import "./actions";
+// oxlint-disable-next-line import/no-unassigned-import -- note styles (P2b)
+import "./notes.css";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, RefreshCw } from "lucide-react";
 import { animate, AnimatePresence, motion } from "motion/react";
@@ -41,6 +43,11 @@ import { canvasHandle, type AddMode } from "./handle";
 import { layered } from "./layout";
 import { multiMenu, nodeMenu, paneMenu, volumeMenu } from "./menus";
 import { NodeIcon } from "./NodeIcon";
+import { NoteCard } from "./NoteCard";
+import { ExportDialog } from "./ExportDialog";
+import { flushNoteMoves, isNoteId, moveNotes, notesOf, notesQuery, setSelectedNotes, startNoteEdit, useNotesLive } from "./notes";
+import { noteMenu } from "./notes-actions";
+import type { Note } from "./notes-api";
 import * as ops from "./ops";
 import { ServiceNode } from "./ServiceNode";
 import { redrawSparklines } from "./Sparklines";
@@ -61,6 +68,9 @@ type Positions = Record<string, Pt>;
 
 /** Changes only when a resource is added, removed or moved: the store's dependency. */
 const structureOf = (v: EnvironmentView) => v.resources.map((r) => `${r.id}@${r.position.x},${r.position.y}`).join("|");
+
+/** Changes only when a note is added, removed or moved. */
+const noteStructureOf = (l: Note[]) => l.map((n) => `${n.id}@${n.x},${n.y}`).join("|");
 
 /** Wires between two cards on the canvas (D42: derived from variable references and traffic). */
 function wiresOf(v: EnvironmentView): WireSpec[] {
@@ -100,7 +110,7 @@ function ZoomReadout({ store }: { store: CanvasStore }) {
       type="button"
       title="Zoom to 100%"
       aria-label="Zoom level. Click to zoom to 100%."
-      className="h-7 w-12 shrink-0 rounded-full text-center text-xs text-fg-muted tabular transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] hover:bg-white/8 hover:text-fg active:scale-95"
+      className="h-7 w-12 shrink-0 rounded-full text-center text-xs text-fg-muted tabular transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] hover:bg-tint/8 hover:text-fg active:scale-95"
       onClick={() => canvasHandle.get()?.resetZoom()}
     />
   );
@@ -115,6 +125,9 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   const reduce = useReduce();
   const spring = useSpring("bouncy");
   const structure = useQuery({ ...envQuery(envId), select: structureOf }).data ?? "";
+  const noteStructure = useQuery({ ...notesQuery(envId), select: noteStructureOf });
+  const noteKey = noteStructure.data ?? "";
+  useNotesLive(envId);
   const wires = useQuery({ ...envQuery(envId), select: wiresOf }).data ?? [];
   const minimap = useSetting("ui.canvas.minimap");
   const nodeW = useSetting("ui.canvas.node.width");
@@ -140,16 +153,20 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   useLayoutEffect(() => {
     const v = ops.view(envId);
     if (!v) return;
-    for (const r of v.resources) if (!store.dragging.has(r.id) && !animating.current.has(r.id)) store.setPos(r.id, r.position);
-    // Reading order (rows, then columns) so Tab walks the cards the way the eye does.
-    const ids = [...v.resources].sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x).map((r) => r.id);
+    const notes = notesOf(envId);
+    const items = [...v.resources.map((r) => ({ id: r.id, p: r.position })), ...notes.map((n) => ({ id: n.id, p: { x: n.x, y: n.y } }))];
+    for (const it of items) if (!store.dragging.has(it.id) && !animating.current.has(it.id)) store.setPos(it.id, it.p);
+    // Reading order (rows, then columns) so Tab walks the cards (and notes) the way the eye does.
+    const ids = items.sort((a, b) => a.p.y - b.p.y || a.p.x - b.p.x).map((it) => it.id);
     store.setIds(ids);
-  }, [store, envId, structure]);
+  }, [store, envId, structure, noteKey]);
 
   const selKey = selection.join(",");
   useLayoutEffect(() => {
     store.setSelected(selKey ? selKey.split(",") : []);
+    setSelectedNotes(selKey ? selKey.split(",").filter(isNoteId) : []);
   }, [store, selKey]);
+  useEffect(() => () => setSelectedNotes([]), []);
 
   useEffect(() => {
     setReducedMotion(reduce);
@@ -158,11 +175,20 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
 
   // Drop deleted resources from the selection so the panel doesn't point at nothing.
   useEffect(() => {
-    if (!ops.view(envId)) return; // still loading
-    const ids = new Set(structure.split("|").map((s) => s.split("@")[0]));
+    if (!ops.view(envId) || noteStructure.isPending) return; // still loading
+    const ids = new Set([...structure.split("|"), ...noteKey.split("|")].map((s) => s.split("@")[0]));
     const { selection: sel, onSelectionChange: emit } = latest.current;
     if (sel.some((id) => !ids.has(id))) emit(sel.filter((id) => ids.has(id)));
-  }, [envId, structure]);
+  }, [envId, structure, noteKey, noteStructure.isPending]);
+
+  /** Saves moved cards: services as node positions, notes through the notes API. */
+  const savePlaces = (after: Positions) => {
+    const res: Positions = {};
+    const notes: Record<string, { x: number; y: number }> = {};
+    for (const [id, p] of Object.entries(after)) (isNoteId(id) ? notes : res)[id] = p;
+    if (Object.keys(res).length) ops.savePositions(envId, res);
+    if (Object.keys(notes).length) moveNotes(envId, notes);
+  };
 
   // ---- viewport side effects: URL (debounced), bubble, sharp sparklines after a zoom
   useEffect(() => {
@@ -234,7 +260,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
     const from = new Map(ids.map((id) => [id, { ...store.pos.get(id)! }]));
     const save = () => {
       ids.forEach((id) => animating.current.delete(id));
-      ops.savePositions(envId, target);
+      savePlaces(target);
     };
     if (latest.current.reduce) {
       for (const id of ids) store.setPos(id, target[id]!);
@@ -257,7 +283,11 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   const rememberMove = (label: string, before: Positions, after: Positions) =>
     pushUndo({ label, undo: () => springPositions(before), redo: () => springPositions(after) });
 
-  const movedLabel = (ids: string[]) => (ids.length === 1 ? `Moved ${ops.resourceOf(envId, ids[0]!)?.name ?? "service"}` : `Moved ${ids.length} services`);
+  const movedLabel = (ids: string[]) => {
+    const notes = ids.filter(isNoteId).length;
+    if (notes === ids.length) return notes === 1 ? "Moved a note" : `Moved ${notes} notes`;
+    return ids.length === 1 ? `Moved ${ops.resourceOf(envId, ids[0]!)?.name ?? "service"}` : notes ? `Moved ${ids.length} items` : `Moved ${ids.length} services`;
+  };
 
   const select = (ids: string[]) => {
     store.setSelected(ids);
@@ -306,7 +336,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         }
         const ids = Object.keys(after);
         if (!ids.length) return;
-        ops.savePositions(envId, after);
+        savePlaces(after);
         rememberMove(movedLabel(ids), before, after);
       },
       autoLayout: () => {
@@ -339,7 +369,13 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   }, [envId, store]);
 
   // Positions are saved when the user leaves the canvas, not lost in the debounce.
-  useEffect(() => () => ops.flushPositions(), []);
+  useEffect(
+    () => () => {
+      ops.flushPositions();
+      flushNoteMoves();
+    },
+    [],
+  );
 
   // Dev, or ?perf=1 in a production build: window.__kildCanvas and __kildPerf (engine/perf.ts).
   useEffect(() => {
@@ -352,7 +388,8 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
     if (e.key === "Enter") {
       e.preventDefault();
       select([id]);
-      onOpenResource(id);
+      if (isNoteId(id)) startNoteEdit(id);
+      else onOpenResource(id);
     }
   };
 
@@ -362,12 +399,15 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         store={store}
         reduce={reduce}
         onSelect={(ids) => latest.current.onSelectionChange(ids)}
-        onOpen={(id) => onOpenResource(id)}
+        onOpen={(id) => (isNoteId(id) ? startNoteEdit(id) : onOpenResource(id))}
         onNodeMenu={(e, id) => {
           const sel = latest.current.selection;
           const multi = sel.length > 1 && sel.includes(id);
           if (!multi && !(sel.length === 1 && sel[0] === id)) select([id]);
-          openContextMenu(e, multi ? multiMenu(sel) : isFreeVolume(envId, id) ? volumeMenu(id) : nodeMenu(envId, id));
+          // A note: the note menu for the selected notes. Services: as before, with notes left out.
+          if (isNoteId(id)) return openContextMenu(e, noteMenu(multi ? sel.filter(isNoteId) : [id]));
+          const res = sel.filter((x) => !isNoteId(x));
+          openContextMenu(e, multi && res.length > 1 ? multiMenu(res) : isFreeVolume(envId, id) ? volumeMenu(id) : nodeMenu(envId, id));
         }}
         onPaneMenu={(e, at) => {
           // "Add service…" from this menu lands where you right-clicked.
@@ -376,7 +416,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
           openContextMenu(e, paneMenu());
         }}
         onMoved={(after, before) => {
-          ops.savePositions(envId, after);
+          savePlaces(after);
           rememberMove(movedLabel(Object.keys(after)), before, after);
         }}
         canDrop={(dragged, over) => isFreeVolume(envId, dragged) && !ops.cannotAttach(envId, over)}
@@ -385,12 +425,13 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         overlay={<WireBubble store={store} nameOf={(id) => ops.resourceOf(envId, id)?.name ?? id} />}
         hud={<AnimatePresence>{minimap && <Minimap key="mm" store={store} />}</AnimatePresence>}
       >
-        <NodeLayer store={store} onKey={onKey} render={(id) => <ServiceNode id={id} store={store} />} />
+        <NodeLayer store={store} onKey={onKey} render={(id) => (isNoteId(id) ? <NoteCard envId={envId} id={id} store={store} /> : <ServiceNode id={id} store={store} />)} />
       </Surface>
       {empty && <EmptyCanvas spring={spring} onAdd={(m) => setAddMode(m)} envId={envId} />}
       <CanvasBar envId={envId} onAdd={() => setAddMode("any")} onReview={() => setReview(true)} zoom={<ZoomReadout store={store} />} />
       <AddServiceDialog envId={envId} open={addMode !== null} mode={addMode ?? "any"} prefill={addPrefill} onOpenChange={(o) => !o && setAddMode(null)} />
       <ReviewSheet envId={envId} open={review} onOpenChange={setReview} />
+      <ExportDialog envId={envId} store={store} />
     </div>
   );
 }

@@ -290,7 +290,7 @@ function RetentionField({ value, onChange }: { value: Retention; onChange(v: Ret
 function Stepper({ label, hint, value, max, onChange }: { label: string; hint: string; value: number; max: number; onChange(n: number): void }) {
   const spring = useSpring("bouncy");
   const clamp = (n: number) => Math.max(0, Math.min(max, Math.round(n) || 0));
-  const btn = "k-ring grid size-5 place-items-center rounded-full text-fg-subtle transition-[color,background-color,scale] duration-150 hover:bg-white/[0.06] hover:text-fg active:scale-90 disabled:opacity-30";
+  const btn = "k-ring grid size-5 place-items-center rounded-full text-fg-subtle transition-[color,background-color,scale] duration-150 hover:bg-tint/[0.06] hover:text-fg active:scale-90 disabled:opacity-30";
   return (
     <div className="flex flex-col items-center gap-1 rounded-md bg-surface-2 px-1 py-2 shadow-[0_0_0_1px_var(--color-line)]" title={`${label}: ${hint}`}>
       <span className="text-2xs text-fg-subtle">{label}</span>
@@ -347,7 +347,7 @@ function DestinationField({ value, onChange }: { value: string; onChange(v: stri
           badgeTone: "accent" as const,
         }))}
         footer={
-          <button type="button" className="w-full rounded-sm px-2 py-1.5 text-left text-xs text-fg-muted hover:bg-white/[0.05] hover:text-fg" onClick={() => void router.navigate({ to: "/settings/backups", search: { new: "destination" } })}>
+          <button type="button" className="w-full rounded-sm px-2 py-1.5 text-left text-xs text-fg-muted hover:bg-tint/[0.05] hover:text-fg" onClick={() => void router.navigate({ to: "/settings/backups", search: { new: "destination" } })}>
             Add a destination…
           </button>
         }

@@ -23,3 +23,14 @@ func TestVarFieldsSplitsWholeMap(t *testing.T) {
 		t.Errorf("ui path %q", ui)
 	}
 }
+
+func TestCheckConfig(t *testing.T) {
+	for _, bad := range []map[string]any{{"healthcheckPath": "health"}, {"cpuLimit": 0.1}, {"cpuLimit": 64}, {"restartPolicy": "sometimes"}} {
+		if err := checkConfig(domain.KindService, bad); err == nil {
+			t.Errorf("%v was accepted", bad)
+		}
+	}
+	if err := checkConfig(domain.KindService, map[string]any{"healthcheckPath": "/health", "cpuLimit": 1.5, "restartPolicy": nil}); err != nil {
+		t.Errorf("valid config refused: %v", err)
+	}
+}

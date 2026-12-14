@@ -1,5 +1,6 @@
 // Pure monitor helpers: state ranking and labels, the one-line rule summary,
 // duration fields ("5m" ⇄ seconds), editor drafts.
+import { cronErrors } from "@/cronmon/logic";
 import type { AlertStateName, Monitor, MonitorInput, MonitorKind } from "./types";
 
 export const STATE_RANK: Record<AlertStateName, number> = { firing: 0, resolving: 1, pending: 2, ok: 3, paused: 4 };
@@ -62,6 +63,11 @@ export function describe(m: MonitorInput): string {
       return `No ${m.signal === "logs" ? "log lines" : "metric samples"}${m.query ? ` for “${m.query}”` : ""} for ${win}`;
     case "uptime":
       return `${m.method || "GET"} ${m.url || "?"}${m.threshold ? ` slower than ${m.threshold}ms` : ""}${m.keyword ? ` without “${m.keyword}”` : ""}`;
+    case "cron": {
+      const grace = m.cron?.graceSeconds ? `, ${fmtSeconds(m.cron.graceSeconds)} grace` : "";
+      if (m.cron?.source !== "heartbeat") return `Runs of the cron service on time and successful${grace}`;
+      return `Heartbeat ${m.cron.schedule || (m.cron.periodSeconds ? `every ${fmtSeconds(m.cron.periodSeconds)}` : "?")}${grace}`;
+    }
   }
 }
 
@@ -76,6 +82,8 @@ export function blank(kind: MonitorKind, scope: { environmentId?: string; servic
       return { ...base, query: scope.serviceId ? `cpu service=${scope.serviceId}` : "cpu", signal: "metrics" };
     case "uptime":
       return { ...base, url: "https://", method: "GET", expectStatus: "200-399", op: undefined };
+    case "cron":
+      return { ...base, op: undefined, cron: scope.serviceId ? { source: "service" } : { source: "heartbeat", schedule: "0 * * * *" } };
   }
 }
 
@@ -97,6 +105,7 @@ export function draftErrors(d: MonitorInput): Partial<Record<keyof MonitorInput,
   if (!d.name.trim()) e.name = "Name the monitor";
   if (d.kind === "metric" && (!d.query?.trim() || d.query.trim().split(/\s+/)[0]!.includes("="))) e.query = "Start with the metric name, like: cpu service=…";
   if (d.kind === "uptime" && !/^https?:\/\/\S+\.\S+/.test(d.url ?? "")) e.url = "An http:// or https:// address, like https://example.com/health";
+  if (d.kind === "cron") Object.assign(e, cronErrors(d));
   for (const k of ["intervalSeconds", "windowSeconds", "forSeconds", "keepFiringForSeconds"] as const) if (Number.isNaN(d[k])) e[k] = "Use 30s, 5m, 1h or 1d";
   return e;
 }

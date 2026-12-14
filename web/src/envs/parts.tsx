@@ -14,10 +14,12 @@ const noteIcon: Record<NoteKind, LucideIcon> = {
   domain_renamed: Globe,
   starts_empty: Database,
   branch_kept: GitBranch,
+  database_branched: Database,
+  branch_failed: Database,
 };
 
 /** Things to set by hand: sealed values and custom domains first, informational ones last. */
-const weight: Record<NoteKind, number> = { sealed_variable: 0, secret_variable: 0, reference_dropped: 1, custom_domain: 2, tcp_proxy: 2, starts_empty: 3, domain_renamed: 4, branch_kept: 4 };
+const weight: Record<NoteKind, number> = { sealed_variable: 0, secret_variable: 0, reference_dropped: 1, custom_domain: 2, tcp_proxy: 2, starts_empty: 3, domain_renamed: 4, branch_kept: 4, database_branched: 4, branch_failed: 1 };
 
 export function NotesList({ notes, empty }: { notes: CopyNote[]; empty?: ReactNode }) {
   if (!notes.length) return empty ? <p className="text-fg-muted">{empty}</p> : null;
@@ -57,7 +59,7 @@ export function Checkbox({ checked, onChange, label, disabled }: { checked: bool
           disabled && "opacity-50",
         )}
       >
-        <Check size={11} strokeWidth={3} className={cn("text-white transition-[opacity,scale] duration-150", checked ? "scale-100 opacity-100" : "scale-50 opacity-0")} />
+        <Check size={11} strokeWidth={3} className={cn("text-on-accent transition-[opacity,scale] duration-150", checked ? "scale-100 opacity-100" : "scale-50 opacity-0")} />
       </span>
     </>
   );

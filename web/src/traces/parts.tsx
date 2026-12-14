@@ -78,7 +78,7 @@ export function LogRows({ items, projectId, names, currentTrace, dense }: { item
               ...(l.traceId ? [{ kind: "item" as const, label: "Copy trace id", onSelect: () => void copy(l.traceId!, "the trace id") }] : []),
             ])
           }
-          className={cn("group flex min-w-0 items-baseline gap-2 rounded-xs px-2 hover:bg-white/[0.04]", dense ? "py-px" : "py-0.5")}
+          className={cn("group flex min-w-0 items-baseline gap-2 rounded-xs px-2 hover:bg-tint/[0.04]", dense ? "py-px" : "py-0.5")}
         >
           <time className="shrink-0 text-fg-subtle tabular-nums">{timeFmt.format(l.timeMs)}</time>
           <span className={cn("w-10 shrink-0 uppercase", levelTone[l.level] ?? "text-fg-muted")}>{l.level || "info"}</span>
@@ -113,12 +113,12 @@ export function TraceRows({ items, projectId }: { items: TraceSummary[]; project
           <Link
             to="/p/$projectId/traces/$traceId"
             params={{ projectId, traceId: t.traceId }}
-            className="flex min-w-0 items-center gap-2 rounded-xs px-2 py-1 outline-none k-ring hover:bg-white/[0.04]"
+            className="flex min-w-0 items-center gap-2 rounded-xs px-2 py-1 outline-none k-ring hover:bg-tint/[0.04]"
           >
             <span className="size-1.5 shrink-0 rounded-full" style={{ background: color(t.service) }} />
             <span className="min-w-0 flex-1 truncate text-fg">{t.rootName}</span>
             {t.error && <CircleAlert size={12} className="shrink-0 text-danger" aria-label="Has errors" />}
-            <span className="relative h-1 w-16 shrink-0 overflow-hidden rounded-full bg-white/[0.06]">
+            <span className="relative h-1 w-16 shrink-0 overflow-hidden rounded-full bg-tint/[0.06]">
               <span className={cn("absolute inset-y-0 left-0 rounded-full", t.error ? "bg-danger" : "bg-fg-subtle")} style={{ width: `${Math.max(3, (t.durationUs / max) * 100)}%` }} />
             </span>
             <span className="w-14 shrink-0 text-right font-mono text-2xs text-fg-muted tabular-nums">{fmtUs(t.durationUs)}</span>

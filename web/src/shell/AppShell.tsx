@@ -2,6 +2,7 @@ import { Outlet } from "@tanstack/react-router";
 import { BackupsHost } from "@/backups/BackupsHost";
 import { EnvsHost } from "@/envs/EnvsHost";
 import { FilesHost } from "@/files/FilesHost";
+import { GatesHost } from "@/gates/GatesHost";
 import { ComponentDialogHost } from "@/screens/component-disable";
 import { RecoveryKeyDialogHost } from "@/settings/security";
 import { TopBar } from "./TopBar";
@@ -19,6 +20,8 @@ export function AppShell() {
       <BackupsHost />
       {/* Duplicate, sync, protection, change requests and PR environments (src/envs, src/previews). */}
       <EnvsHost />
+      {/* Deploy gates: approvals, windows, break glass, scheduled changes (src/gates). */}
+      <GatesHost />
       {/* The file browser sheet (src/files, D26). */}
       <FilesHost />
     </div>

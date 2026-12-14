@@ -68,7 +68,7 @@ export function InboxBell() {
           className={cn(
             "relative grid size-9 shrink-0 place-items-center rounded-full text-fg-muted outline-none k-ring",
             "transition-[background-color,color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out active:scale-[0.94]",
-            "hover:bg-white/[0.06] hover:text-fg data-popup-open:bg-white/[0.08] data-popup-open:text-fg",
+            "hover:bg-tint/[0.06] hover:text-fg data-popup-open:bg-tint/[0.08] data-popup-open:text-fg",
             here && "bg-surface-3 text-fg shadow-[0_1px_0_#ffffff0d_inset]",
           )}
           aria-current={here ? "page" : undefined}

@@ -33,7 +33,7 @@ function Node({ name, value, depth, openDepth }: { name?: string; value: unknown
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="group flex w-full min-w-0 items-center gap-0.5 rounded-[3px] text-left hover:bg-white/[0.04]"
+        className="group flex w-full min-w-0 items-center gap-0.5 rounded-[3px] text-left hover:bg-tint/[0.04]"
       >
         <ChevronRight
           aria-hidden

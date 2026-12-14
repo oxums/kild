@@ -302,7 +302,7 @@ function EmailChips({ value, onChange, invalid }: { value: string[]; onChange: (
       {value.map((m) => (
         <span key={m} className={cn("k-rise inline-flex h-5 items-center gap-1 rounded-full pr-1 pl-2 font-mono text-2xs", validEmail(m) ? "bg-surface-3 text-fg" : "bg-danger/15 text-danger")}>
           {m}
-          <button type="button" aria-label={`Remove ${m}`} onClick={() => onChange(value.filter((x) => x !== m))} className="grid size-3.5 place-items-center rounded-full text-fg-subtle hover:bg-white/10 hover:text-fg">
+          <button type="button" aria-label={`Remove ${m}`} onClick={() => onChange(value.filter((x) => x !== m))} className="grid size-3.5 place-items-center rounded-full text-fg-subtle hover:bg-tint/10 hover:text-fg">
             <X size={10} strokeWidth={2.4} />
           </button>
         </span>

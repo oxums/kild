@@ -4,6 +4,26 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
+    <!--
+      No flash of the wrong theme: applied before the stylesheet paints, from the
+      copy src/theme/theme.ts keeps of ui.theme.mode (same rules as resolveTheme).
+      https://nextjs.org/docs/app/guides/preventing-flash-before-hydration
+    -->
+    <script>
+      (function () {
+        var t = "dark";
+        try {
+          var c = JSON.parse(localStorage.getItem("kild.theme") || "{}");
+          t = c.mode || "dark";
+          if (t === "system") {
+            t = c.contrast !== false && matchMedia("(prefers-contrast: more)").matches ? "hc" : matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+          }
+        } catch (e) {}
+        var r = document.documentElement;
+        r.dataset.theme = t;
+        r.style.colorScheme = t === "light" ? "light" : "dark";
+      })();
+    </script>
     <title>Kild</title>
     <link rel="icon" href="/favicon.png" />
     <link rel="preload" href="/fonts/CalSans-SemiBold.woff2" as="font" type="font/woff2" crossorigin />

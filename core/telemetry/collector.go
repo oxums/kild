@@ -349,7 +349,8 @@ func (c *Collector) stats(ctx context.Context, inst string, cl containerv1connec
 				}
 				c.OnStats(lb, Stats{Time: t, CPU: w.Cpu, MemoryBytes: w.MemoryBytes, MemoryLimitBytes: w.MemoryLimitBytes,
 					NetRxBps: w.NetRxBps, NetTxBps: w.NetTxBps, Pids: w.Pids,
-					IOReadBps: w.IoReadBps, IOWriteBps: w.IoWriteBps, OOMKills: w.OomKills, CPUThrottledUs: w.CpuThrottledUs})
+					IOReadBps: w.IoReadBps, IOWriteBps: w.IoWriteBps, OOMKills: w.OomKills, CPUThrottledUs: w.CpuThrottledUs,
+					MemoryHighBytes: w.MemoryHighBytes, MemoryHighEvents: w.MemoryHighEvents, MemoryPressure: w.MemoryPressure})
 			}
 		}
 		err = stream.Err()
@@ -463,7 +464,7 @@ func accessLine(e *ingressv1.AccessLogEntry) Line {
 		"method": e.Method, "host": e.Host, "path": e.Path, "status": u(uint64(e.Status)), "duration_ms": u(uint64(e.DurationMs)),
 		"upstream_ms": u(uint64(e.UpstreamMs)), "bytes_in": u(e.BytesIn), "bytes_out": u(e.BytesOut), "route_id": e.RouteId,
 	}
-	for k, v := range map[string]string{"remote_addr": e.RemoteAddr, "user_agent": e.UserAgent, "trace_id": e.TraceId} {
+	for k, v := range map[string]string{"remote_addr": e.RemoteAddr, "user_agent": e.UserAgent, "trace_id": e.TraceId, "rule_id": e.RuleId} { // rule_id: router rules (core/router)
 		if v != "" {
 			attrs[k] = v
 		}

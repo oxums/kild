@@ -297,7 +297,7 @@ function TraceList({
                 className={cn(
                   "grid h-8 cursor-default grid-cols-[minmax(0,1fr)_200px_56px_180px_80px] items-center gap-3 rounded-sm px-2 text-[13px] outline-none k-ring",
                   "transition-colors duration-[calc(120ms*var(--k-dur,1))]",
-                  hover === t.traceId ? "bg-white/[0.05]" : "",
+                  hover === t.traceId ? "bg-tint/[0.05]" : "",
                 )}
               >
                 <span className="flex min-w-0 items-center gap-2">
@@ -307,7 +307,7 @@ function TraceList({
                 </span>
                 <span className="flex min-w-0 items-center gap-1 overflow-hidden">
                   {(t.services ?? [t.service]).slice(0, 4).map((s) => (
-                    <span key={s} className="inline-flex max-w-24 shrink-0 items-center gap-1 rounded-full bg-white/[0.05] px-1.5 text-2xs leading-5 text-fg-muted">
+                    <span key={s} className="inline-flex max-w-24 shrink-0 items-center gap-1 rounded-full bg-tint/[0.05] px-1.5 text-2xs leading-5 text-fg-muted">
                       <span className="size-1.5 shrink-0 rounded-full" style={{ background: color(s) }} />
                       <span className="truncate">{s}</span>
                     </span>
@@ -316,7 +316,7 @@ function TraceList({
                 </span>
                 <span className="text-right font-mono text-2xs text-fg-muted tabular-nums">{t.spans}</span>
                 <span className="flex items-center gap-2">
-                  <span className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.05]">
+                  <span className="relative h-1.5 flex-1 overflow-hidden rounded-full bg-tint/[0.05]">
                     <span className={cn("absolute inset-y-0 left-0 rounded-full", t.error ? "bg-danger" : "bg-accent")} style={{ width: `${Math.max(2, (t.durationUs / max) * 100)}%` }} />
                   </span>
                   <span className="w-14 text-right font-mono text-2xs text-fg tabular-nums">{fmtUs(t.durationUs)}</span>

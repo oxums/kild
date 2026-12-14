@@ -8,6 +8,8 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
   Archive,
+  SunMoon,
+  Share2,
   HardDrive,
   Asterisk,
   Box,
@@ -35,6 +37,7 @@ import {
   Sparkles,
   Grid3x3,
   ScrollText,
+  RefreshCcwDot,
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -56,10 +59,12 @@ import { GitHubSourcesSection } from "@/sources/GitHubSourcesSection";
 import { SecuritySection } from "./security";
 import { BackupsSettingsCard } from "@/backups/SettingsCard";
 import { CacheSettingsCard } from "@/cache/SettingsCard";
+import { UpdatesSettingsCard } from "@/updates/SettingsCard";
 import { UpdatesCard } from "@/update/UpdatesCard";
 import { TokensSettingsCard } from "@/tokens/SettingsCard";
 import { TeamNavLink } from "@/team/TeamNavLink";
 import { AuditSettingsCard } from "@/audit/SettingsCard";
+import { ThemePicker } from "@/theme/ThemePicker";
 import { allDefs, getSetting, loadResolved, mergeDefs, resolvedSetting, sourceOf, useResolvedSetting, useSettingsVersion } from "./store";
 import type { SettingDef } from "./types";
 
@@ -71,8 +76,10 @@ interface GroupMeta {
 }
 
 const GROUPS: Record<string, GroupMeta> = {
+  "ui.theme": { title: "Appearance", icon: SunMoon, blurb: "Dark, light or high contrast, or follow the system. Also in the command palette and the canvas menu.", preview: () => <ThemePicker /> },
   "ui.motion": { title: "Motion", icon: Sparkles, blurb: "How things move. Springs are Apple-style: a duration and a bounce.", preview: () => <MotionPreview /> },
   "ui.layout": { title: "Layout", icon: LayoutPanelLeft, blurb: "Size and shape of the interface." },
+  "ui.export": { title: "Architecture export", icon: Share2, blurb: "Defaults of the Export architecture dialog (⇧⌘E on the canvas). The dialog remembers your last choices here." },
   "ui.color": { title: "Colours", icon: Palette, blurb: "Metric and state colours, used the same way everywhere.", preview: () => <ColorPreview /> },
   "ui.canvas": { title: "Canvas", icon: Grid3x3, blurb: "The grid, zoom, sparklines and the wires' rope physics." },
   "ui.panel": { title: "Service panel", icon: PanelRight },
@@ -93,6 +100,7 @@ const GROUPS: Record<string, GroupMeta> = {
   "sources.github": { title: "Sources", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
   "ui.backups": { title: "Backups", icon: Archive, blurb: "Backups, restores and instance export. Destinations and every policy are on their own page.", preview: () => <BackupsSettingsCard /> },
   "ui.cache": { title: "Build cache", icon: HardDrive, blurb: "Build cache usage and hit rates, the registry's pull-through cache, and image auto-updates are on their own page.", preview: () => <CacheSettingsCard /> },
+  "ui.updates": { title: "App updates", icon: RefreshCcwDot, blurb: "New versions of deployed images and templates, on their own page.", preview: () => <UpdatesSettingsCard /> },
   update: { title: "Updates", icon: RotateCw, blurb: "Which releases this instance gets, and one-click updates with automatic rollback.", preview: () => <UpdatesCard /> },
   "ui.security": { title: "Security", icon: ShieldCheck, blurb: "The master key that encrypts every secret on this instance.", preview: () => <SecuritySection /> },
   "ui.tokens": { title: "API tokens", icon: KeyRound, blurb: "Tokens for the CLI, scripts and CI, and trust rules that let GitHub Actions deploy without a stored secret, are on their own page.", preview: () => <TokensSettingsCard /> },
@@ -240,10 +248,10 @@ export function SettingsScreen({ query, onQueryChange, section }: { query: strin
                   aria-current={on || undefined}
                   className={cn(
                     "relative flex h-8 w-full items-center gap-2.5 rounded-sm px-2 text-[13px] transition-colors duration-150",
-                    on ? "text-fg" : "text-fg-muted hover:bg-white/[0.04] hover:text-fg",
+                    on ? "text-fg" : "text-fg-muted hover:bg-tint/[0.04] hover:text-fg",
                   )}
                 >
-                  {on && <motion.span layoutId="settings-nav" className="absolute inset-0 rounded-sm bg-white/[0.07]" transition={{ type: "spring", duration: 0.3, bounce: 0.15 }} />}
+                  {on && <motion.span layoutId="settings-nav" className="absolute inset-0 rounded-sm bg-tint/[0.07]" transition={{ type: "spring", duration: 0.3, bounce: 0.15 }} />}
                   <span className="relative grid size-5 place-items-center rounded-[6px] bg-surface-3 text-fg-muted">
                     <m.icon size={12} strokeWidth={2} />
                   </span>
@@ -458,7 +466,7 @@ const Row = memo(function Row({ def, hit }: { def: SettingDef; hit: SearchHit })
                   type="button"
                   aria-label={`Reset ${def.title}`}
                   onClick={() => void resetSetting(def.key)}
-                  className="grid size-6 place-items-center rounded-full text-fg-subtle transition-[color,background-color,scale] duration-150 hover:bg-white/[0.06] hover:text-fg active:scale-90"
+                  className="grid size-6 place-items-center rounded-full text-fg-subtle transition-[color,background-color,scale] duration-150 hover:bg-tint/[0.06] hover:text-fg active:scale-90"
                 >
                   <RotateCcw size={12} />
                 </button>

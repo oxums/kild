@@ -2,8 +2,12 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/sdk/go/schema"
 )
 
 // Config schemas of the P0 resource kinds (the Settings tab's form). Defaults
@@ -109,16 +113,7 @@ var serviceSchema = mustJSON(map[string]any{
 		"restartMaxRetries": x{"type": "integer", "title": "Max restarts", "default": 10, "minimum": 1, "maximum": 50, "x-ui": x{"widget": "slider", "group": "Deploy", "order": 8, "showIf": x{"restartPolicy": "on-failure"}}},
 		"preDeployCommand":  x{"type": "string", "title": "Pre-deploy command", "default": "", "x-ui": x{"widget": "code", "placeholder": "bun run migrate", "group": "Deploy", "order": 9, "docs": docs + "#pre-deploy-command", "help": "Runs once per deploy in the new image, before traffic moves (migrations). It has the variables and the private network, not volumes. If it fails, the deploy stops and the old one keeps serving."}},
 		"preDeployTimeout":  x{"type": "integer", "title": "Pre-deploy timeout", "minimum": 1, "maximum": 86400, "x-ui": x{"unit": "s", "group": "Deploy", "order": 10, "advanced": true, "placeholder": "600", "help": "Empty: deploy.predeploy.timeout (10 minutes).", "showIf": x{"preDeployCommand": true}}},
-		// Updates (image auto-update, core/autoupdate)
-		"imageUpdates": x{"type": "string", "title": "Image updates", "enum": []string{"off", "notify", "stage", "auto"}, "default": "off", "x-ui": x{"widget": "richselect", "group": "Updates", "order": 1, "options": []x{
-			opt("off", "Off", "Keep the digest it was deployed with until you redeploy.", "Default", "accent", docs+"#image-updates", "circle-off"),
-			opt("notify", "Notify", "Check the tag and say when it points to a new image.", "", "", docs+"#image-updates", "bell"),
-			opt("stage", "Stage", "Also download the new image, ready to deploy with one click.", "", "", docs+"#image-updates", "package-check"),
-			opt("auto", "Deploy automatically", "Deploy new images, watch them through a soak period, roll back if they fail.", "", "", docs+"#image-updates", "rocket"),
-		}}},
-		"imageUpdateSchedule": x{"type": "string", "title": "Check schedule", "description": "When to check (UTC); also the window automatic updates deploy in. Empty: every autoupdate.interval (6 h).", "x-ui": x{"widget": "cron", "placeholder": "0 4 * * *", "group": "Updates", "order": 2, "showIf": x{"imageUpdates": []string{"notify", "stage", "auto"}}}},
-		"imageUpdateSoak":     x{"type": "integer", "title": "Soak time", "description": "How long a new image must stay healthy before the update counts. 0: autoupdate.soak.", "default": 300, "minimum": 0, "maximum": 86400, "x-ui": x{"unit": "s", "group": "Updates", "order": 3, "showIf": x{"imageUpdates": "auto"}}},
-		"imageUpdateRollback": x{"type": "boolean", "title": "Roll back on failure", "description": "If the new image crashes during the soak time, redeploy the previous one and skip that version.", "default": true, "x-ui": x{"group": "Updates", "order": 4, "showIf": x{"imageUpdates": "auto"}}},
+		// Updates: added by ops_updates_schema.go (core/autoupdate)
 		// Schedule
 		"cronSchedule": x{"type": "string", "title": "Cron schedule", "description": "Empty keeps it always on. Times are UTC.", "x-ui": x{"widget": "cron", "placeholder": "0 3 * * *", "docs": docs + "#schedule", "group": "Schedule", "order": 1}},
 		"cronOverlap": x{"type": "string", "title": "When a run is still going", "enum": []string{"skip", "allow", "replace"}, "default": "skip", "x-ui": x{"widget": "richselect", "group": "Schedule", "order": 2, "showIf": x{"cronSchedule": true}, "options": []x{
@@ -196,6 +191,39 @@ func configSchemaFor(k domain.ResourceKind) json.RawMessage {
 		return volumeSchema
 	}
 	return serviceSchema
+}
+
+// checkConfig validates the keys a create or update sets (null resets are
+// skipped) against the kind's config schema, so the API refuses what the
+// settings form would.
+func checkConfig(k domain.ResourceKind, cfg map[string]any) error {
+	set := map[string]any{}
+	for key, v := range cfg {
+		if v != nil {
+			set[key] = v
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	if checkRouterConfig != nil { // routerRules and errorPages (ops_router.go)
+		if err := checkRouterConfig(k, set); err != nil {
+			return err
+		}
+	}
+	sc, err := schema.Compile(configSchemaFor(k))
+	if err != nil {
+		return err
+	}
+	errs := sc.Validate(mustJSON(set))
+	if len(errs) == 0 {
+		return nil
+	}
+	msgs := make([]string, len(errs))
+	for i, e := range errs {
+		msgs[i] = "config" + strings.ReplaceAll(e.Path, "/", ".") + ": " + e.Message
+	}
+	return fmt.Errorf("%w: %s. Fix the value (Settings shows the allowed range) and stage the change again", store.ErrInvalid, strings.Join(msgs, "; "))
 }
 
 // defaultConfig returns the schema defaults for a kind.

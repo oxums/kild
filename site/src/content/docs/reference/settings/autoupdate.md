@@ -13,7 +13,7 @@ sidebar:
 
 **Check timeout** · _advanced_
 
-How long one digest check may take.
+How long one check may take (digest, tag list and changelog label).
 
 | | |
 |---|---|
@@ -23,6 +23,106 @@ How long one digest check may take.
 | Range | 1000 – 600000 |
 | Scopes | instance |
 | Environment | `KILD_AUTOUPDATE_CHECK_TIMEOUT` |
+
+## autoupdate.database_major_auto
+
+### `autoupdate.database_major_auto`
+
+**Apply database major versions automatically**
+
+Off: an automatic update that changes a database's major version (Postgres 17 → 18) is staged for review instead, because its data usually needs a dump and restore.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_AUTOUPDATE_DATABASE_MAJOR_AUTO` |
+
+## autoupdate.default
+
+### `autoupdate.default.before`
+
+**Updates: before updating**
+
+What to save before an update deploys: a volume snapshot, a backup, both, or nothing.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"none"` |
+| Options | `none`, `snapshot`, `backup`, `both` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_AUTOUPDATE_DEFAULT_BEFORE` |
+
+### `autoupdate.default.mode`
+
+**Updates: default mode**
+
+What services whose Updates setting is Project default do: off, notify, stage a changeset for review, or apply automatically.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"off"` |
+| Options | `off`, `notify`, `stage`, `auto` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_AUTOUPDATE_DEFAULT_MODE` |
+
+### `autoupdate.default.skip`
+
+**Updates: skip list**
+
+Versions never applied automatically, comma separated; globs work (2.*, *-rc*).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_AUTOUPDATE_DEFAULT_SKIP` |
+
+### `autoupdate.default.track`
+
+**Updates: default track**
+
+How far an update may move: digest (same tag, rebuilt image), patch (1.2.3 → 1.2.9), minor (→ 1.9.0) or major.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"digest"` |
+| Options | `digest`, `patch`, `minor`, `major` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_AUTOUPDATE_DEFAULT_TRACK` |
+
+### `autoupdate.default.window`
+
+**Updates: maintenance window**
+
+Cron expression (UTC) for when the window opens, e.g. 0 3 * * 0 for Sundays at 03:00. Automatic updates deploy only inside it. Empty: any time.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_AUTOUPDATE_DEFAULT_WINDOW` |
+
+### `autoupdate.default.window_length`
+
+**Updates: window length**
+
+How long the maintenance window stays open after it opens.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `7200000` |
+| Unit | ms |
+| Range | 60000 – 6.048e+08 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_AUTOUPDATE_DEFAULT_WINDOW_LENGTH` |
 
 ## autoupdate.deploy_timeout
 
@@ -45,9 +145,9 @@ An update deployment that has not gone live after this is given up on and its ve
 
 ### `autoupdate.enabled`
 
-**Image auto-update**
+**Automatic updates**
 
-Check the tags of services deployed from an image whose imageUpdates setting is not off. Off: no checks at all.
+Check services whose Updates setting is not off for new versions. Off: no checks at all.
 
 | | |
 |---|---|
@@ -78,7 +178,7 @@ Update events kept per service.
 
 **Check interval**
 
-How often a followed tag is checked when the service sets no schedule (Diun's default is every 6 h). Each check is one HEAD request.
+How often a followed service is checked when it sets no schedule (Diun's default is every 6 h). A digest check is one HEAD request; a tag check reads the tag list.
 
 | | |
 |---|---|
@@ -88,6 +188,23 @@ How often a followed tag is checked when the service sets no schedule (Diun's de
 | Range | 60000 – 2.592e+09 |
 | Scopes | instance |
 | Environment | `KILD_AUTOUPDATE_INTERVAL` |
+
+## autoupdate.prepare_timeout
+
+### `autoupdate.prepare_timeout`
+
+**Backup-before-update timeout** · _advanced_
+
+An update whose backup has not finished after this is given up (the version is not skipped; the next check tries again).
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3600000` |
+| Unit | ms |
+| Range | 60000 – 8.64e+07 |
+| Scopes | instance |
+| Environment | `KILD_AUTOUPDATE_PREPARE_TIMEOUT` |
 
 ## autoupdate.retry_after_error
 
@@ -120,8 +237,24 @@ How long an updated deployment must stay healthy before the update counts, when 
 | Default | `300000` |
 | Unit | ms |
 | Range | 0 – 6.048e+08 |
-| Scopes | instance |
+| Scopes | instance, workspace, project, environment |
 | Environment | `KILD_AUTOUPDATE_SOAK` |
+
+## autoupdate.tags_max
+
+### `autoupdate.tags_max`
+
+**Tags read per check** · _advanced_
+
+Most tags read from a registry per check (pages of 1000). Raise it for repositories with very many tags.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5000` |
+| Range | 100 – 1e+06 |
+| Scopes | instance |
+| Environment | `KILD_AUTOUPDATE_TAGS_MAX` |
 
 ## autoupdate.tick
 
@@ -129,7 +262,7 @@ How long an updated deployment must stay healthy before the update counts, when 
 
 **Scheduler tick** · _advanced_
 
-How often the scheduler looks for due checks and follows update deployments.
+How often the scheduler looks for due checks, open maintenance windows, finished backups and update deployments.
 
 | | |
 |---|---|

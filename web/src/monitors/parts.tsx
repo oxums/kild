@@ -9,7 +9,7 @@ const glyph: Record<AlertStateName, { icon: typeof BellRing; cls: string }> = {
   resolving: { icon: Undo2, cls: "bg-building/14 text-building" },
   pending: { icon: Hourglass, cls: "bg-warning/14 text-warning" },
   ok: { icon: CircleCheck, cls: "bg-live/12 text-live" },
-  paused: { icon: CirclePause, cls: "bg-white/[0.06] text-fg-muted" },
+  paused: { icon: CirclePause, cls: "bg-tint/[0.06] text-fg-muted" },
 };
 
 export const stateText: Record<AlertStateName, string> = { firing: "text-danger", resolving: "text-building", pending: "text-warning", ok: "text-live", paused: "text-fg-muted" };
@@ -42,7 +42,7 @@ export function SeverityTag({ s }: { s: Severity | undefined }) {
 
 export function SilencedTag({ until }: { until: string }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-1.5 text-2xs leading-4 text-fg-muted" title={`Silenced until ${new Date(until).toLocaleString()}`}>
+    <span className="inline-flex items-center gap-1 rounded-full bg-tint/[0.06] px-1.5 text-2xs leading-4 text-fg-muted" title={`Silenced until ${new Date(until).toLocaleString()}`}>
       <BellOff size={10} aria-hidden /> silenced
     </span>
   );
@@ -50,7 +50,7 @@ export function SilencedTag({ until }: { until: string }) {
 
 export function AckedTag() {
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-1.5 text-2xs leading-4 text-fg-muted">
+    <span className="inline-flex items-center gap-1 rounded-full bg-tint/[0.06] px-1.5 text-2xs leading-4 text-fg-muted">
       <UserCheck size={10} aria-hidden /> acknowledged
     </span>
   );

@@ -466,8 +466,8 @@ function Overlays({ snap, hasOutput, bootError, onNew, onResume, onSsh }: { snap
 
 function Card({ icon: Icon, tone, title, body, children, testId }: { icon: typeof X; tone?: Tone; title: string; body?: string; children?: ReactNode; testId?: string }) {
   return (
-    <div data-testid={testId} role="alert" className="flex w-[min(380px,100%)] flex-col items-center gap-3 rounded-[14px] bg-overlay p-5 text-center shadow-[0_0_0_1px_var(--color-line),0_16px_48px_rgba(0,0,0,0.45)] backdrop-blur">
-      <span className={cn("grid size-9 place-items-center rounded-full bg-white/[0.06]", tone ? toneText[tone] : "text-fg-muted")}>
+    <div data-testid={testId} role="alert" className="flex w-[min(380px,100%)] flex-col items-center gap-3 rounded-[14px] bg-overlay p-5 text-center shadow-[0_0_0_1px_var(--color-line),0_16px_48px_color-mix(in_oklab,var(--color-shadow)_45%,transparent)] backdrop-blur">
+      <span className={cn("grid size-9 place-items-center rounded-full bg-tint/[0.06]", tone ? toneText[tone] : "text-fg-muted")}>
         <Icon size={18} strokeWidth={1.9} />
       </span>
       <div className="flex flex-col gap-1">
@@ -504,7 +504,7 @@ function FindBar({ open, term, onClose }: { open: boolean; term: TerminalView | 
           exit={{ opacity: 0, y: reduce ? 0 : -6, scale: reduce ? 1 : 0.98, transition: { duration: 0.12 } }}
           transition={spring}
           style={{ transformOrigin: "top right" }}
-          className="absolute top-2 right-3 z-10 flex h-8 items-center gap-0.5 rounded-[10px] bg-overlay pr-1 pl-2.5 shadow-[0_0_0_1px_var(--color-line-strong),0_8px_24px_rgba(0,0,0,0.4)] backdrop-blur"
+          className="absolute top-2 right-3 z-10 flex h-8 items-center gap-0.5 rounded-[10px] bg-overlay pr-1 pl-2.5 shadow-[0_0_0_1px_var(--color-line-strong),0_8px_24px_color-mix(in_oklab,var(--color-shadow)_40%,transparent)] backdrop-blur"
         >
           <Search size={13} className="shrink-0 text-fg-subtle" aria-hidden />
           <input
@@ -588,7 +588,7 @@ function Sessions({ currentId }: { currentId?: string }) {
         <button
           type="button"
           aria-label={`Your open shells: ${data.length}`}
-          className="inline-flex h-7 min-w-7 items-center justify-center rounded-md px-1.5 font-mono text-[11px] text-fg-muted tabular-nums transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-white/[0.05] active:scale-[0.94]"
+          className="inline-flex h-7 min-w-7 items-center justify-center rounded-md px-1.5 font-mono text-[11px] text-fg-muted tabular-nums transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.05] active:scale-[0.94]"
         >
           <SquareTerminal size={14} className="mr-1" aria-hidden />
           {data.length}

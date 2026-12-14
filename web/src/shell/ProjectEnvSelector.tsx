@@ -63,6 +63,7 @@ export function ProjectEnvSelector() {
     },
     actionItem("project.rename"),
     actionItem("project.icon"),
+    actionItem("project.branching"),
     { kind: "separator" },
     actionItem("project.delete"),
   ]);
@@ -74,6 +75,7 @@ export function ProjectEnvSelector() {
     actionItem("env.new"),
     actionItem("env.duplicate"),
     actionItem("env.sync"),
+    actionItem("env.branch"),
     actionItem("previews.open"),
     {
       kind: "item",
@@ -86,6 +88,14 @@ export function ProjectEnvSelector() {
     actionItem("env.rename"),
     actionItem("env.protection"),
     actionItem("env.requests"),
+    actionItem("gates.open"),
+    actionItem("gates.schedule"),
+    { kind: "separator" },
+    actionItem("env.history"),
+    actionItem("env.lifetime"),
+    actionItem("env.sleepSchedule"),
+    actionItem("env.sleepNow"),
+    actionItem("env.wakeNow"),
     { kind: "separator" },
     actionItem("env.delete"),
   ]);

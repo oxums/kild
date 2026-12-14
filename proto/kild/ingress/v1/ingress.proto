@@ -50,6 +50,12 @@ message Capabilities {
   bool tls_passthrough = 8;
   bool access_logs = 9;
   bool rate_limits = 10;
+  // Router rules (D27, D62): the condition fields and the actions this
+  // router compiles (see core/router for the format). Empty: no rules.
+  repeated string rule_fields = 11;
+  repeated string rule_actions = 12;
+  // Serves HttpRoute.pages and HttpRoute.maintenance.
+  bool custom_pages = 13;
 }
 
 message GetCapabilitiesRequest {}
@@ -78,6 +84,34 @@ message TlsPolicy {
   TlsMode mode = 1;
   string dns_provider = 2; // for DNS01
   string certificate_ref = 3; // for PROVIDED
+  // PROVIDED: an uploaded certificate (full chain, leaf first) and its key,
+  // PEM. The key travels only over the component socket; routers keep it in
+  // memory or in their own 0600 storage.
+  string certificate_pem = 4;
+  string private_key_pem = 5;
+}
+
+// The pages a router serves for a route while the app cannot answer. HTML
+// with the placeholders {{request_id}} and {{status}} left for the router;
+// empty: the router's own page.
+message RoutePages {
+  string upstream_error_html = 1; // the upstream refused, crashed or timed out
+  string deploying_html = 2; // no endpoints
+  string waking_html = 3; // the activator gave up waiting
+  string maintenance_html = 4;
+}
+
+// Maintenance mode: answer 503 with the maintenance page, except for the
+// bypass ranges.
+message Maintenance {
+  bool active = 1;
+  repeated string bypass_cidrs = 2;
+  uint32 retry_after_seconds = 3;
+}
+
+// Endpoints of another service a route rule may send requests to.
+message RuleTarget {
+  repeated Endpoint endpoints = 1;
 }
 
 message HttpRoute {
@@ -98,6 +132,13 @@ message HttpRoute {
   // service's generated domain. The router checks DNS for every host that is
   // not this one and reports it per host until the record exists.
   string dns_target = 14;
+  // Router rules in the router-neutral JSON format (core/router.Rule, a JSON
+  // array), run in order before the upstream. Empty: none.
+  string rules_json = 15;
+  RoutePages pages = 16;
+  Maintenance maintenance = 17;
+  // Upstreams the rules' route actions name, by resource id.
+  map<string, RuleTarget> rule_targets = 18;
 }
 
 message L4Route {
@@ -193,6 +234,7 @@ message AccessLogEntry {
   string trace_id = 13;
   string remote_addr = 14;
   string user_agent = 15;
+  string rule_id = 16; // the router rule that decided (terminal), if any
 }
 
 message AccessLogsResponse {

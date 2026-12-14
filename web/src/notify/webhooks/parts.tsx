@@ -25,10 +25,10 @@ export function useNow(every = 1000): number {
 // ---------------------------------------------------------------- JSON
 
 const tokClass: Record<Tok["t"], string> = {
-  key: "text-[#9cc4ff]",
-  str: "text-[#b5e461]",
-  num: "text-[#f2a65a]",
-  bool: "text-[#c6a2ff]",
+  key: "text-cpu",
+  str: "text-net-in",
+  num: "text-net-out",
+  bool: "text-ram",
   null: "text-fg-subtle",
   punct: "text-fg-subtle",
   text: "text-fg-muted",
@@ -68,7 +68,7 @@ export function CopyButton({ text, label, className }: { text: string | (() => s
           });
         }}
         className={cn(
-          "relative grid size-6 shrink-0 place-items-center rounded-xs text-fg-subtle outline-none k-ring hover:bg-white/[0.06] hover:text-fg active:scale-[0.94]",
+          "relative grid size-6 shrink-0 place-items-center rounded-xs text-fg-subtle outline-none k-ring hover:bg-tint/[0.06] hover:text-fg active:scale-[0.94]",
           "transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out",
           className,
         )}
@@ -87,7 +87,7 @@ export function CopyButton({ text, label, className }: { text: string | (() => s
 // ---------------------------------------------------------------- status
 
 const statusMeta: Record<DeliveryStatus, { icon: typeof Check; cls: string }> = {
-  pending: { icon: CircleDashed, cls: "bg-white/[0.06] text-fg-muted" },
+  pending: { icon: CircleDashed, cls: "bg-tint/[0.06] text-fg-muted" },
   retrying: { icon: RotateCw, cls: "bg-restarting/14 text-restarting" },
   succeeded: { icon: CircleCheck, cls: "bg-live/12 text-live" },
   failed: { icon: CircleAlert, cls: "bg-danger/14 text-danger" },
@@ -145,7 +145,7 @@ export function HealthDots({ dots, slots, onOpen }: { dots: WebhookRecent[]; slo
     // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a strip of animated buttons
     <div role="list" aria-label={`Last ${dots.length} deliveries`} className="flex h-5 items-center gap-[3px]">
       {Array.from({ length: pad }, (_, i) => (
-        <span key={`e${i}`} aria-hidden className="h-2 w-[5px] rounded-full bg-white/[0.06]" />
+        <span key={`e${i}`} aria-hidden className="h-2 w-[5px] rounded-full bg-tint/[0.06]" />
       ))}
       <AnimatePresence initial={false}>
         {dots.map((d) => (
@@ -177,7 +177,7 @@ export function HealthDots({ dots, slots, onOpen }: { dots: WebhookRecent[]; slo
 // ---------------------------------------------------------------- badges
 
 const formatTone: Record<EffectiveFormat, string> = {
-  standard: "bg-white/[0.06] text-fg-muted",
+  standard: "bg-tint/[0.06] text-fg-muted",
   slack: "bg-[#4a154b]/60 text-[#ecb22e]",
   discord: "bg-[#5865f2]/18 text-[#a5b0ff]",
 };
@@ -204,7 +204,7 @@ export function FormatBadge({ format, effective, className }: { format: Format; 
 }
 
 export function Pill({ children, tone = "neutral", icon: Icon, title }: { children: ReactNode; tone?: "neutral" | "warn" | "danger" | "ok"; icon?: typeof Clock; title?: string }) {
-  const tones = { neutral: "bg-white/[0.06] text-fg-muted", warn: "bg-warning/14 text-warning", danger: "bg-danger/14 text-danger", ok: "bg-live/12 text-live" };
+  const tones = { neutral: "bg-tint/[0.06] text-fg-muted", warn: "bg-warning/14 text-warning", danger: "bg-danger/14 text-danger", ok: "bg-live/12 text-live" };
   return (
     <span title={title} className={cn("inline-flex h-5 shrink-0 items-center gap-1 rounded-full px-2 text-2xs font-medium", tones[tone])}>
       {Icon && <Icon aria-hidden size={11} strokeWidth={2.2} />}

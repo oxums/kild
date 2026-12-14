@@ -72,7 +72,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           <span className="inline-flex items-center gap-2">
             <StatusLine state={d.state} />
             <span className="font-mono text-2xs text-fg-subtle">
-              <StatusText d={d} />
+              <StatusText d={d} detail />
             </span>
           </span>
         </Row>
@@ -212,13 +212,12 @@ function splitLines(all: readonly LogEntry[], d: Deployment, tab: LogTab): LogEn
 
 function DeploymentLogs({ d, tab, onFilter }: { d: Deployment; tab: LogTab; onFilter: (f: LogFilter) => void }) {
   useTopic(`resource.${d.resourceId}.logs`);
-  const { ring, version } = useLogLines(d.resourceId);
+  const { lines: ringLines } = useLogLines(d.resourceId);
   const fold = useSetting("ui.logs.fold_progress");
-  // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- the ring is mutable; version changes on every append
   const lines = useMemo(() => {
-    const all = splitLines(ring.toArray(), d, tab);
+    const all = splitLines(ringLines, d, tab);
     return fold && tab === "build" ? foldProgress(all) : all;
-  }, [ring, version, d, tab, fold]);
+  }, [ringLines, d, tab, fold]);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setWaited(true), getSetting("ui.live.pill_delay"));

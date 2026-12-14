@@ -33,8 +33,8 @@ services:
         - { name: postgis, title: PostGIS, image: "postgis/postgis:$${MAJOR}-3.5" }
         - { name: timescaledb, title: TimescaleDB, image: "timescale/timescaledb:latest-pg$${MAJOR}" }
       backup:
-        dump: [sh, -c, 'pg_dump --format=custom --no-owner -U "$POSTGRES_USER" "$POSTGRES_DB"']
-        restore: [sh, -c, 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"']
+        dump: [sh, -c, 'pg_dump --format=custom --no-owner -U "$$POSTGRES_USER" "$$POSTGRES_DB"']
+        restore: [sh, -c, 'pg_restore --clean --if-exists --no-owner -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
 volumes:
   data:
     x-kild: { backup: true }

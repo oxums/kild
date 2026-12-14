@@ -37,7 +37,7 @@ function SecretLine({ label, value }: { label: string; value: string }) {
           type="button"
           aria-label={shown ? "Hide" : "Show"}
           onClick={() => setShown((s) => !s)}
-          className="grid size-6 place-items-center rounded-xs text-fg-subtle outline-none k-ring hover:bg-white/[0.06] hover:text-fg"
+          className="grid size-6 place-items-center rounded-xs text-fg-subtle outline-none k-ring hover:bg-tint/[0.06] hover:text-fg"
         >
           {shown ? <EyeOff size={13} /> : <Eye size={13} />}
         </button>

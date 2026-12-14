@@ -21,6 +21,8 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild agent images rm`](/reference/cli/kild-agent-images-rm/) | Remove an image no workload uses |
 | [`kild agent status`](/reference/cli/kild-agent-status/) | Show the agent's checks and host components |
 | [`kild apply`](/reference/cli/kild-apply/) | Make the live environments match the project file |
+| [`kild approvals`](/reference/cli/kild-approvals/) | What waits for approval in the linked environment |
+| [`kild approve`](/reference/cli/kild-approve/) | Approve a change request or a waiting deploy |
 | [`kild auth`](/reference/cli/kild-auth/) | Authenticate CI with OIDC instead of a stored token |
 | [`kild auth exchange`](/reference/cli/kild-auth-exchange/) | Exchange the CI job's OIDC token for a short-lived Kild token |
 | [`kild backup`](/reference/cli/kild-backup/) | Back up, verify and restore databases and volumes |
@@ -49,6 +51,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild backup show`](/reference/cli/kild-backup-show/) | Show one backup: size, timing, retention, restore test and errors |
 | [`kild backup unpin`](/reference/cli/kild-backup-unpin/) | Let retention prune a pinned backup again |
 | [`kild backup verify`](/reference/cli/kild-backup-verify/) | Run a restore test: restore the backup into a scratch copy and check it |
+| [`kild break-glass`](/reference/cli/kild-break-glass/) | Let a waiting deploy past approvals and freeze windows |
 | [`kild buckets`](/reference/cli/kild-buckets/) | S3 buckets: list, browse, copy files in and out, keys and presigned links |
 | [`kild buckets get`](/reference/cli/kild-buckets-get/) | Download an object (to a file named after the key, or - for stdout) |
 | [`kild buckets keys`](/reference/cli/kild-buckets-keys/) | List a bucket's access keys |
@@ -65,6 +68,10 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild cache mirrors purge`](/reference/cli/kild-cache-mirrors-purge/) | Remove everything cached from one upstream (asks first; --yes for scripts) |
 | [`kild cache prune`](/reference/cli/kild-cache-prune/) | Prune the linked project's build caches to a size and age |
 | [`kild cache usage`](/reference/cli/kild-cache-usage/) | Build cache size and hit rate per service |
+| [`kild certs`](/reference/cli/kild-certs/) | A project's uploaded TLS certificates |
+| [`kild certs delete`](/reference/cli/kild-certs-delete/) | Delete a certificate (its key is destroyed) |
+| [`kild certs request`](/reference/cli/kild-certs-request/) | Generate a signing request; Kild keeps the key. Prints the CSR |
+| [`kild certs upload`](/reference/cli/kild-certs-upload/) | Upload a certificate chain and key (or complete a signing request with --replace) |
 | [`kild completion`](/reference/cli/kild-completion/) | Generate the autocompletion script for the specified shell |
 | [`kild completion bash`](/reference/cli/kild-completion-bash/) | Generate the autocompletion script for bash |
 | [`kild completion fish`](/reference/cli/kild-completion-fish/) | Generate the autocompletion script for fish |
@@ -80,12 +87,24 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild db tables`](/reference/cli/kild-db-tables/) | List tables, collections or keyspaces |
 | [`kild dev`](/reference/cli/kild-dev/) | Run Kild for development: fake components, a demo project, Vite-friendly |
 | [`kild doctor`](/reference/cli/kild-doctor/) | Check this computer (and with --remote, the server) for problems |
-| [`kild environment`](/reference/cli/kild-environment/) | Duplicate and sync environments |
+| [`kild environment`](/reference/cli/kild-environment/) | Duplicate, sync, branch, schedule and expire environments |
+| [`kild environment branch`](/reference/cli/kild-environment-branch/) | Copy databases from another environment into this one |
 | [`kild environment duplicate`](/reference/cli/kild-environment-duplicate/) | Copy an environment into a new one |
+| [`kild environment extend`](/reference/cli/kild-environment-extend/) | Push an environment's expiry back |
+| [`kild environment history`](/reference/cli/kild-environment-history/) | List an environment's past configurations (revisions) |
+| [`kild environment lifetime`](/reference/cli/kild-environment-lifetime/) | Show when an environment expires |
+| [`kild environment restore`](/reference/cli/kild-environment-restore/) | Stage an environment's configuration as it was at a revision |
+| [`kild environment sleep`](/reference/cli/kild-environment-sleep/) | Put every service and database of an environment to sleep now |
 | [`kild environment sync`](/reference/cli/kild-environment-sync/) | Stage another environment's differences into this one |
+| [`kild environment wake`](/reference/cli/kild-environment-wake/) | Wake an environment now |
 | [`kild export`](/reference/cli/kild-export/) | Export the whole instance into one encrypted file |
 | [`kild files`](/reference/cli/kild-files/) | List the files mounted into a service |
 | [`kild files cat`](/reference/cli/kild-files-cat/) | Print a mounted file's content |
+| [`kild freeze`](/reference/cli/kild-freeze/) | Freeze and deploy windows of the linked environment |
+| [`kild freeze add`](/reference/cli/kild-freeze-add/) | Add a freeze (or, with --allow, a deploy window) |
+| [`kild freeze list`](/reference/cli/kild-freeze-list/) | List windows |
+| [`kild freeze remove`](/reference/cli/kild-freeze-remove/) | Remove a window |
+| [`kild gates`](/reference/cli/kild-gates/) | The linked environment's deploy gates right now |
 | [`kild helpers`](/reference/cli/kild-helpers/) | Download and manage helper binaries (Caddy, BuildKit, VictoriaMetrics, VictoriaLogs) |
 | [`kild helpers fetch`](/reference/cli/kild-helpers-fetch/) | Download helpers now (resumes an interrupted download) |
 | [`kild helpers list`](/reference/cli/kild-helpers-list/) | Show each helper, its pinned version and whether it is downloaded |
@@ -100,10 +119,13 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild login`](/reference/cli/kild-login/) | Sign in to a Kild server and save an API token |
 | [`kild logout`](/reference/cli/kild-logout/) | Revoke the saved token and forget it |
 | [`kild logs`](/reference/cli/kild-logs/) | Show a service's logs, or follow them live |
+| [`kild maintenance`](/reference/cli/kild-maintenance/) | Show or switch a service's maintenance mode |
 | [`kild monitors`](/reference/cli/kild-monitors/) | Monitors and alerts: states, acknowledge, silence, test |
 | [`kild monitors ack`](/reference/cli/kild-monitors-ack/) | Acknowledged |
 | [`kild monitors delete`](/reference/cli/kild-monitors-delete/) | Delete a monitor and its alert history (asks first; --yes for scripts) |
 | [`kild monitors history`](/reference/cli/kild-monitors-history/) | State changes, acknowledgements and silences |
+| [`kild monitors ping-url`](/reference/cli/kild-monitors-ping-url/) | A heartbeat monitor's ping URL (--rotate for a new one) |
+| [`kild monitors runs`](/reference/cli/kild-monitors-runs/) | A cron monitor's job status and recent runs |
 | [`kild monitors silence`](/reference/cli/kild-monitors-silence/) | Silenced |
 | [`kild monitors test`](/reference/cli/kild-monitors-test/) | Evaluate a monitor now and show what it sees |
 | [`kild monitors unack`](/reference/cli/kild-monitors-unack/) | Acknowledgement removed |
@@ -133,7 +155,13 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild preview remove`](/reference/cli/kild-preview-remove/) | Stop a PR environment now and delete it |
 | [`kild pull`](/reference/cli/kild-pull/) | Write the live environments to the project file |
 | [`kild redeploy`](/reference/cli/kild-redeploy/) | Deploy the service's current revision again and follow it |
+| [`kild reject`](/reference/cli/kild-reject/) | Reject a change request or a waiting deploy |
+| [`kild router`](/reference/cli/kild-router/) | Router rules of a service (edit them in the dashboard or the IaC file) |
+| [`kild router try`](/reference/cli/kild-router-try/) | Try a request against a service's router rules |
 | [`kild run`](/reference/cli/kild-run/) | Run a local command with the service's variables |
+| [`kild schedule`](/reference/cli/kild-schedule/) | Apply your staged changes later |
+| [`kild schedule cancel`](/reference/cli/kild-schedule-cancel/) | Cancel scheduled changes (the draft stays) |
+| [`kild schedule list`](/reference/cli/kild-schedule-list/) | Scheduled changes of the linked environment |
 | [`kild secrets`](/reference/cli/kild-secrets/) | Manage the master key that encrypts stored secrets |
 | [`kild secrets recovery-key`](/reference/cli/kild-secrets-recovery-key/) | Print the master key as a recovery code |
 | [`kild secrets rotate`](/reference/cli/kild-secrets-rotate/) | Replace the master key and rewrap every data key |
@@ -152,6 +180,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild ssh-key rm`](/reference/cli/kild-ssh-key-rm/) | Remove a key by its SHA256 fingerprint (see kild ssh-key ls) |
 | [`kild sso`](/reference/cli/kild-sso/) | Single sign-on emergency tools (run on the server host) |
 | [`kild sso unlock`](/reference/cli/kild-sso-unlock/) | Turn SSO-only off so password sign-in works again |
+| [`kild start-order`](/reference/cli/kild-start-order/) | The order the linked environment's services start in (dependsOn) |
 | [`kild status`](/reference/cli/kild-status/) | Show the server, your login, the linked service and its latest deployment |
 | [`kild store`](/reference/cli/kild-store/) | Export, import or move Kild's own system database (SQLite, Postgres, MariaDB) |
 | [`kild store copy`](/reference/cli/kild-store-copy/) | Copy the system database into another engine (the server must be stopped) |
@@ -180,10 +209,12 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild update prune`](/reference/cli/kild-update-prune/) | Delete cached downloads and all but the newest update.backups.keep database copies |
 | [`kild update rollback`](/reference/cli/kild-update-rollback/) | Go back to the version before the last update (swaps with kild.previous) |
 | [`kild update status`](/reference/cli/kild-update-status/) | Show the current or last update run and the history |
-| [`kild updates`](/reference/cli/kild-updates/) | Image auto-update of a service deployed from an image: state, check, apply, skip |
-| [`kild updates apply`](/reference/cli/kild-updates-apply/) | Deploy the newest digest now |
-| [`kild updates check`](/reference/cli/kild-updates-check/) | Check the followed tag now (auto mode deploys what it finds) |
-| [`kild updates skip`](/reference/cli/kild-updates-skip/) | Never apply the newest digest automatically |
+| [`kild updates`](/reference/cli/kild-updates/) | Automatic updates of a service: state, check, apply, skip, restore |
+| [`kild updates apply`](/reference/cli/kild-updates-apply/) | Apply the newest version now (any mode, outside the window) |
+| [`kild updates check`](/reference/cli/kild-updates-check/) | Check for a new version now (auto mode applies what it finds, inside the window) |
+| [`kild updates restore`](/reference/cli/kild-updates-restore/) | Restore the snapshot or backup taken before the last update |
+| [`kild updates skip`](/reference/cli/kild-updates-skip/) | Never apply a version automatically (default: the newest) |
+| [`kild updates unskip`](/reference/cli/kild-updates-unskip/) | Take a version off the skip list (--version) |
 | [`kild variables`](/reference/cli/kild-variables/) | List a service's variables |
 | [`kild version`](/reference/cli/kild-version/) | Print the version |
 | [`kild wake`](/reference/cli/kild-wake/) | Wake a sleeping service and wait until it serves |

@@ -1,6 +1,7 @@
 // Optional minimap (ui.canvas.minimap, off by default): every card as a
 // rounded block, the view as a frame. Drawn on one 2-D canvas at most once a
 // frame; click or drag in it to move the view there.
+import { subscribeTheme } from "@/theme/theme";
 import { motion } from "motion/react";
 import { useLayoutEffect, useRef } from "react";
 import { useSpring } from "@/lib/motion";
@@ -58,7 +59,7 @@ export function Minimap({ store }: { store: CanvasStore }) {
       if (!raf) raf = requestAnimationFrame(draw);
     };
     draw();
-    const offs = ["vp", "pos", "ids", "size", "sel"].map((ch) => store.on(ch, req));
+    const offs = [...["vp", "pos", "ids", "size", "sel"].map((ch) => store.on(ch, req)), subscribeTheme(req)];
     return () => {
       cancelAnimationFrame(raf);
       offs.forEach((f) => f());

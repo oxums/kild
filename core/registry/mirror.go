@@ -1021,20 +1021,7 @@ func (r *Registry) MirrorCheck(ctx context.Context, name string) (status int, la
 // pull-through cache (registry.mirror.logins). ref is a normal image
 // reference: nginx:1.27, ghcr.io/org/app:main. A digest already in ref is ignored.
 func (r *Registry) RemoteDigest(ctx context.Context, ref string) (string, error) {
-	host, repo, tag := SplitImageRef(ref)
-	up := Upstream{Name: host, URL: "https://" + host, Enabled: true}
-	if host == "docker.io" {
-		up.URL = "https://registry-1.docker.io"
-	}
-	if h, _, _ := strings.Cut(host, ":"); h == "localhost" || h == "127.0.0.1" {
-		up.URL = "http://" + host
-	}
-	ups, _ := Upstreams(r.cfg)
-	for _, u := range ups {
-		if u.Name == host {
-			up = u // the configured URL wins (a private mirror of docker.io, a test)
-		}
-	}
+	up, repo, tag := r.remoteUpstream(ref)
 	hdr := http.Header{"Accept": {manifestAccept}}
 	res, err := r.upstream(ctx, up, http.MethodHead, repo, "/manifests/"+tag, hdr)
 	if err != nil {

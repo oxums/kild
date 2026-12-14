@@ -9,7 +9,7 @@ import { IconButton } from "./button";
 import "./ui.css";
 
 const backdrop =
-  "fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] transition-opacity duration-[calc(200ms*var(--k-dur,1))] ease-out data-starting-style:opacity-0 data-ending-style:opacity-0";
+  "fixed inset-0 z-50 bg-scrim/45 backdrop-blur-[2px] transition-opacity duration-[calc(200ms*var(--k-dur,1))] ease-out data-starting-style:opacity-0 data-ending-style:opacity-0";
 
 const sizes = { sm: "w-[min(400px,calc(100vw-32px))]", md: "w-[min(520px,calc(100vw-32px))]", lg: "w-[min(760px,calc(100vw-32px))]" };
 

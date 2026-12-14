@@ -59,6 +59,8 @@ export interface SettingValues {
   "ui.canvas.autopan": boolean;
   "ui.canvas.autopan.edge": number;
   "ui.canvas.autopan.speed": number;
+  "ui.canvas.brand.light_max_lightness": number;
+  "ui.canvas.brand.light_min_lightness": number;
   "ui.canvas.brand.max_chroma": number;
   "ui.canvas.brand.max_lightness": number;
   "ui.canvas.brand.min_lightness": number;
@@ -102,6 +104,13 @@ export interface SettingValues {
   "ui.canvas.node.status_ring": number;
   "ui.canvas.node.volume_height": number;
   "ui.canvas.node.width": number;
+  "ui.canvas.note.color": "yellow" | "orange" | "pink" | "violet" | "blue" | "green" | "grey";
+  "ui.canvas.note.font_size": number;
+  "ui.canvas.note.height": number;
+  "ui.canvas.note.min_height": number;
+  "ui.canvas.note.min_width": number;
+  "ui.canvas.note.tilt": number;
+  "ui.canvas.note.width": number;
   "ui.canvas.nudge": number;
   "ui.canvas.pan.friction": number;
   "ui.canvas.pan.inertia": boolean;
@@ -185,6 +194,17 @@ export interface SettingValues {
   "ui.emoji.fade_in": number;
   "ui.emoji.preload": boolean;
   "ui.emoji.preload_delay": number;
+  "ui.export.background": boolean;
+  "ui.export.font": string;
+  "ui.export.format": "png" | "svg" | "mermaid" | "json";
+  "ui.export.grid": boolean;
+  "ui.export.include_notes": boolean;
+  "ui.export.include_ports": boolean;
+  "ui.export.include_private": boolean;
+  "ui.export.include_public": boolean;
+  "ui.export.padding": number;
+  "ui.export.scale": number;
+  "ui.export.theme": "current" | "dark" | "light" | "hc";
   "ui.feedback.copied_duration": number;
   "ui.feedback.hold_confirm": number;
   "ui.feedback.spinner_delay": number;
@@ -199,6 +219,7 @@ export interface SettingValues {
   "ui.feedback.typed_confirm": boolean;
   "ui.feedback.undo_duration": number;
   "ui.files.filter_debounce": number;
+  "ui.files.reload_command": string;
   "ui.files.row_height": number;
   "ui.files.show_hidden": boolean;
   "ui.files.typed_delete_threshold": number;
@@ -221,6 +242,9 @@ export interface SettingValues {
   "ui.forms.sections.collapsed": string;
   "ui.forms.sections.remember": boolean;
   "ui.forms.sections.summary": boolean;
+  "ui.gates.freeze_hours": number;
+  "ui.gates.preview_debounce": number;
+  "ui.gates.upcoming": number;
   "ui.icons.page": number;
   "ui.icons.recent": number;
   "ui.layout.panel_width": number;
@@ -295,6 +319,11 @@ export interface SettingValues {
   "ui.panel.elapsed_tick": number;
   "ui.panel.history_limit": number;
   "ui.panel.history_open": boolean;
+  "ui.router.cert_warn_days": number;
+  "ui.router.hits_hours": number;
+  "ui.router.hits_refresh": number;
+  "ui.router.try_debounce": number;
+  "ui.router.try_url": string;
   "ui.security.code_columns": number;
   "ui.security.code_stagger": number;
   "ui.settings.debounce": number;
@@ -341,6 +370,13 @@ export interface SettingValues {
   "ui.terminal.renderer": "dom" | "webgl";
   "ui.terminal.scrollback": number;
   "ui.terminal.sessions_refresh": number;
+  "ui.theme.hc.focus_color": string;
+  "ui.theme.hc.focus_width": number;
+  "ui.theme.light.color_strength": number;
+  "ui.theme.mode": "system" | "dark" | "light" | "hc";
+  "ui.theme.system_contrast": boolean;
+  "ui.theme.transition": "reveal" | "fade" | "none";
+  "ui.theme.transition_duration": number;
   "ui.tokens.ci_install": string;
   "ui.tokens.copied_ms": number;
   "ui.tokens.default_expiry": string;
@@ -364,6 +400,9 @@ export interface SettingValues {
   "ui.update.notes_lines": number;
   "ui.update.notify": boolean;
   "ui.update.poll_interval": number;
+  "ui.updates.history_shown": number;
+  "ui.updates.poll_interval": number;
+  "ui.updates.refresh_interval": number;
   "ui.upload.always_ignore": string;
   "ui.variables.platform_open": boolean;
   "ui.variables.reveal_on_hover": boolean;
@@ -1205,6 +1244,37 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.canvas.brand.light_max_lightness",
+    "kind": "float",
+    "default": 0.62,
+    "title": "Brand colour maximum lightness (light theme)",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 1,
+    "step": 0.01,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.brand.light_min_lightness",
+    "kind": "float",
+    "default": 0.42,
+    "title": "Brand colour minimum lightness (light theme)",
+    "description": "On the light canvas brand colours are kept between these OKLCH lightnesses so they read on white.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 1,
+    "step": 0.01,
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.canvas.brand.max_chroma",
     "kind": "float",
     "default": 0.19,
@@ -1846,6 +1916,118 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 160,
     "max": 400,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.canvas.note.color",
+    "kind": "enum",
+    "default": "yellow",
+    "title": "New note colour",
+    "description": "Colours come from the theme's palette, so notes read in every theme.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "yellow",
+      "orange",
+      "pink",
+      "violet",
+      "blue",
+      "green",
+      "grey"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.canvas.note.font_size",
+    "kind": "float",
+    "default": 13,
+    "title": "Note text size",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 9,
+    "max": 32,
+    "step": 0.5,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.canvas.note.height",
+    "kind": "int",
+    "default": 150,
+    "title": "New note height",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 60,
+    "max": 1200,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.canvas.note.min_height",
+    "kind": "int",
+    "default": 64,
+    "title": "Smallest note height",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 32,
+    "max": 600,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.note.min_width",
+    "kind": "int",
+    "default": 120,
+    "title": "Smallest note width",
+    "description": "Resizing stops here.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 40,
+    "max": 600,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.note.tilt",
+    "kind": "float",
+    "default": 0.6,
+    "title": "Note tilt",
+    "description": "A slight paper-like rotation for unselected notes, in degrees (each note leans its own way). 0 keeps them straight.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 4,
+    "step": 0.1,
+    "unit": "°",
+    "client": true
+  },
+  {
+    "key": "ui.canvas.note.width",
+    "kind": "int",
+    "default": 220,
+    "title": "New note width",
+    "description": "Size of a note added to the canvas. Drag its corner to resize it.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 80,
+    "max": 1200,
     "unit": "px",
     "client": true
   },
@@ -3052,6 +3234,158 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.export.background",
+    "kind": "bool",
+    "default": true,
+    "title": "Export background",
+    "description": "Fill the image with the canvas colour. Off gives a transparent image.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.export.font",
+    "kind": "string",
+    "default": "Inter, ui-sans-serif, system-ui, sans-serif",
+    "title": "Export font",
+    "description": "Font family written into SVG exports. Viewers without it fall back to the next one.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.export.format",
+    "kind": "enum",
+    "default": "png",
+    "title": "Export format",
+    "description": "Default format in the Export architecture dialog.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "png",
+      "svg",
+      "mermaid",
+      "json"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.export.grid",
+    "kind": "bool",
+    "default": false,
+    "title": "Export grid",
+    "description": "Draw the canvas dot grid behind the diagram.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.export.include_notes",
+    "kind": "bool",
+    "default": true,
+    "title": "Include notes",
+    "description": "Notes on the canvas appear in exports.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.export.include_ports",
+    "kind": "bool",
+    "default": true,
+    "title": "Include ports and URLs",
+    "description": "Each service shows its public URL or internal port.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.export.include_private",
+    "kind": "bool",
+    "default": true,
+    "title": "Include private wires",
+    "description": "Wires between services on the private network.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.export.include_public",
+    "kind": "bool",
+    "default": true,
+    "title": "Include public entry",
+    "description": "An Internet node with an arrow to each service that has a public URL.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.export.padding",
+    "kind": "int",
+    "default": 48,
+    "title": "Export margin",
+    "description": "Space around the diagram in exported images.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 400,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.export.scale",
+    "kind": "float",
+    "default": 2,
+    "title": "PNG scale",
+    "description": "Pixels per canvas unit in PNG exports. 2 is sharp on high-density screens.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "min": 0.5,
+    "max": 6,
+    "step": 0.5,
+    "unit": "×",
+    "client": true
+  },
+  {
+    "key": "ui.export.theme",
+    "kind": "enum",
+    "default": "current",
+    "title": "Export theme",
+    "description": "Colours of exported images: the theme you use now, or a fixed one.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "current",
+      "dark",
+      "light",
+      "hc"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.feedback.copied_duration",
     "kind": "duration",
     "default": 1500,
@@ -3265,6 +3599,19 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 0,
     "max": 1000,
     "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.files.reload_command",
+    "kind": "string",
+    "default": "kill -HUP 1",
+    "title": "Default reload command",
+    "description": "What a shared file's \"On change: Command\" starts with. It runs inside each replica after the file is rewritten.",
+    "group": "ui.files",
+    "scopes": [
+      "user"
+    ],
     "client": true,
     "advanced": true
   },
@@ -3588,6 +3935,52 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "client": true
+  },
+  {
+    "key": "ui.gates.freeze_hours",
+    "kind": "int",
+    "default": 24,
+    "title": "Freeze now length",
+    "description": "How long “Freeze now” freezes deploys for, before you adjust it.",
+    "group": "ui.gates",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 720,
+    "unit": "h",
+    "client": true
+  },
+  {
+    "key": "ui.gates.preview_debounce",
+    "kind": "duration",
+    "default": 350,
+    "title": "Window preview delay",
+    "description": "How long the deploy-window editor waits after you stop typing before it shows the next openings.",
+    "group": "ui.gates",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 2000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.gates.upcoming",
+    "kind": "int",
+    "default": 3,
+    "title": "Upcoming openings shown",
+    "description": "How many upcoming openings each deploy window lists.",
+    "group": "ui.gates",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 10,
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.icons.page",
@@ -4728,6 +5121,81 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.router.cert_warn_days",
+    "kind": "int",
+    "default": 30,
+    "title": "Certificate warning badge",
+    "description": "Uploaded certificates that expire within this many days show a warning badge.",
+    "group": "ui.router",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 365,
+    "unit": "d",
+    "client": true
+  },
+  {
+    "key": "ui.router.hits_hours",
+    "kind": "int",
+    "default": 24,
+    "title": "Rule hit window",
+    "description": "How many hours back the Router tab counts each rule's hits.",
+    "group": "ui.router",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 720,
+    "unit": "h",
+    "client": true
+  },
+  {
+    "key": "ui.router.hits_refresh",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Rule hit refresh",
+    "description": "How often the Router tab refreshes the hit counts while open.",
+    "group": "ui.router",
+    "scopes": [
+      "user"
+    ],
+    "min": 5000,
+    "max": 600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.router.try_debounce",
+    "kind": "duration",
+    "default": 250,
+    "title": "Try a request delay",
+    "description": "How long after you stop typing the rules are tried against the request again.",
+    "group": "ui.router",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.router.try_url",
+    "kind": "string",
+    "default": "/",
+    "title": "Try a request: default path",
+    "description": "The path or URL the Try a request box starts with.",
+    "group": "ui.router",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.security.code_columns",
     "kind": "int",
     "default": 5,
@@ -5391,6 +5859,113 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.theme.hc.focus_color",
+    "kind": "color",
+    "default": "#ffd60a",
+    "title": "High-contrast focus ring",
+    "description": "Colour of the keyboard focus ring in the high-contrast theme.",
+    "group": "ui.theme",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.theme.hc.focus_width",
+    "kind": "float",
+    "default": 3,
+    "title": "High-contrast focus ring width",
+    "group": "ui.theme",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 6,
+    "step": 0.5,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.theme.light.color_strength",
+    "kind": "float",
+    "default": 0.72,
+    "title": "Light theme colour depth",
+    "description": "Metric and state colours are darkened for the light theme so they read on white: 1 keeps your colour as it is, lower is darker.",
+    "group": "ui.theme",
+    "scopes": [
+      "user"
+    ],
+    "min": 0.3,
+    "max": 1,
+    "step": 0.01,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.theme.mode",
+    "kind": "enum",
+    "default": "dark",
+    "title": "Theme",
+    "description": "Dark, light or high contrast, or follow the system's appearance.",
+    "group": "ui.theme",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "system",
+      "dark",
+      "light",
+      "hc"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.theme.system_contrast",
+    "kind": "bool",
+    "default": true,
+    "title": "Follow the system's contrast setting",
+    "description": "With the theme set to match the system, an \"Increase contrast\" system setting picks the high-contrast theme.",
+    "group": "ui.theme",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.theme.transition",
+    "kind": "enum",
+    "default": "reveal",
+    "title": "Theme switch animation",
+    "description": "Reveal grows the new theme in a circle from where you switched it; fade crossfades; none switches at once. Reduced motion always switches at once.",
+    "group": "ui.theme",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "reveal",
+      "fade",
+      "none"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.theme.transition_duration",
+    "kind": "duration",
+    "default": 480,
+    "title": "Theme switch duration",
+    "group": "ui.theme",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3000,
+    "step": 10,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.tokens.ci_install",
     "kind": "string",
     "default": "gh release download --repo lu2000luk/kild --pattern 'kild_*_linux_amd64.tar.gz' -O - | sudo tar -xz -C /usr/local/bin kild",
@@ -5727,6 +6302,54 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 250,
     "max": 30000,
     "step": 250,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.updates.history_shown",
+    "kind": "int",
+    "default": 8,
+    "title": "History shown",
+    "description": "Update events listed per service before a Show all button.",
+    "group": "ui.updates",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100,
+    "client": true
+  },
+  {
+    "key": "ui.updates.poll_interval",
+    "kind": "duration",
+    "default": 3000,
+    "title": "Update progress refresh",
+    "description": "While an update is preparing, deploying or soaking, its state is re-fetched this often.",
+    "group": "ui.updates",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 120000,
+    "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.updates.refresh_interval",
+    "kind": "duration",
+    "default": 60000,
+    "title": "Updates refresh",
+    "description": "How often Settings › Updates re-reads every service's state while it is open.",
+    "group": "ui.updates",
+    "scopes": [
+      "user"
+    ],
+    "min": 5000,
+    "max": 3600000,
+    "step": 1000,
     "unit": "ms",
     "client": true,
     "advanced": true

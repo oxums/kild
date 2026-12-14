@@ -128,7 +128,7 @@ export function FilesTab({ envId, resource }: { envId: string; resource: Resourc
 
 function Badge({ children, tone = "neutral" }: { children: string; tone?: "neutral" | "accent" }) {
   return (
-    <span className={`max-w-24 shrink-0 truncate rounded-full px-1.5 font-mono text-2xs leading-4 ${tone === "accent" ? "bg-accent/14 text-accent" : "bg-white/[0.06] text-fg-muted"}`}>{children}</span>
+    <span className={`max-w-24 shrink-0 truncate rounded-full px-1.5 font-mono text-2xs leading-4 ${tone === "accent" ? "bg-accent/14 text-accent" : "bg-tint/[0.06] text-fg-muted"}`}>{children}</span>
   );
 }
 

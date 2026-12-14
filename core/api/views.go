@@ -130,6 +130,9 @@ type ResourceView struct {
 	Status        *StatusView         `json:"status,omitempty"`
 	ConfigSchema  json.RawMessage     `json:"configSchema,omitempty"`
 	Config        map[string]any      `json:"config,omitempty"`
+
+	// DependsOn: what it waits for when it starts (core/gates); the canvas draws it as its own arrow.
+	DependsOn []domain.Dependency `json:"dependsOn,omitempty"`
 }
 
 // WireRef is a wire between two resources (a < b) and why it exists (D42:
@@ -349,6 +352,7 @@ func (v *viewCtx) resource(id string, r *domain.Resource) ResourceView {
 		out.SizeBytes, out.UsedBytes, out.VolumeGroup = volumeCapacity(v.doc, r), volumeUsage(v.doc, id, r, now), r.VolumeGroup
 	}
 	out.Files = fileViews(v.doc, r, v.inline)
+	out.DependsOn = r.DependsOn
 	out.Status = resourceStatus(v.latest[id], v.serving[id], v.restart != nil && v.restart(id))
 	return out
 }

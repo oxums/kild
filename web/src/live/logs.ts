@@ -19,6 +19,7 @@ type Listener = () => void;
 
 class LogStore {
   private rings = new Map<string, RingBuffer<LogEntry>>();
+  private snaps = new Map<string, { version: number; lines: readonly LogEntry[] }>();
   private listeners = new Map<string, Set<Listener>>();
 
   constructor() {
@@ -53,6 +54,16 @@ class LogStore {
     this.emit(resourceId);
   }
 
+  /** The ring's lines as an immutable array that is the same object until the ring changes. */
+  snapshot(resourceId: string): readonly LogEntry[] {
+    const r = this.buffer(resourceId);
+    const s = this.snaps.get(resourceId);
+    if (s?.version === r.version) return s.lines;
+    const lines = r.toArray();
+    this.snaps.set(resourceId, { version: r.version, lines });
+    return lines;
+  }
+
   subscribe(resourceId: string, f: Listener): () => void {
     let set = this.listeners.get(resourceId);
     if (!set) this.listeners.set(resourceId, (set = new Set()));
@@ -72,11 +83,13 @@ export const logStore = new LogStore();
  * lines with `ring.at(k)` / `ring.size` (virtualised lists) or `ring.toArray()`.
  * Subscribe to the topic with `useTopic(\`resource.${id}.logs\`)`.
  */
-export function useLogLines(resourceId: string): { ring: RingBuffer<LogEntry>; version: number } {
-  const ring = logStore.buffer(resourceId);
-  const version = useSyncExternalStore(
+export function useLogLines(resourceId: string): { lines: readonly LogEntry[] } {
+  // A new array per change, not a mutable ring plus a version number: the React Compiler
+  // memoises on what a callback reads, so a memo over the ring never saw new lines and the
+  // log view sat on "Waiting for output" until something else (a tab switch) re-ran it.
+  const lines = useSyncExternalStore(
     (f) => logStore.subscribe(resourceId, f),
-    () => ring.version,
+    () => logStore.snapshot(resourceId),
   );
-  return { ring, version };
+  return { lines };
 }

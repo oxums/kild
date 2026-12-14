@@ -9,6 +9,8 @@ import "uplot/dist/uPlot.min.css";
 import { cn } from "@/lib/cn";
 import type { SettingKey } from "@/settings/defs.gen";
 import { getSetting, useSetting } from "@/settings/store";
+import { tokenColor } from "@/theme/colors";
+import { useThemeVersion } from "@/theme/theme";
 
 export interface ChartSeries {
   label: string;
@@ -19,6 +21,9 @@ export interface ChartSeries {
 function alpha(hex: string, a: string) {
   return /^#[0-9a-f]{6}$/i.test(hex) ? hex + a : "transparent";
 }
+
+/** A ui.color.* setting's theme token ("ui.color.net_in" → "--color-net-in"). */
+const tokenOf = (key: string) => `--color-${key.slice(9).replace("_", "-")}`;
 
 function css(name: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "#888";
@@ -57,7 +62,9 @@ export function TimeChart({
   const when = useRef<HTMLSpanElement>(null);
   const sync = useSetting("ui.metrics.cursor_sync");
   // Re-create when a series colour changes (canvas needs real colour strings).
-  const colors = series.map((s) => getSetting(s.color)).join();
+  // Colours come from the theme's tokens (themes adjust the user's colours), resolved per theme.
+  const theme = useThemeVersion();
+  const colors = series.map((s) => getSetting(s.color)).join() + theme;
   useSetting("ui.color.cpu");
   useSetting("ui.color.ram");
   useSetting("ui.color.net_in");
@@ -86,9 +93,9 @@ export function TimeChart({
     const el = box.current;
     if (!el) return;
     const axis = {
-      stroke: css("--color-fg-subtle"),
+      stroke: tokenColor("--color-fg-subtle"),
       font: `10px ${css("--font-mono")}`,
-      grid: { stroke: css("--color-line"), width: 1 },
+      grid: { stroke: tokenColor("--color-line"), width: 1 },
       ticks: { show: false },
     };
     const opts: uPlot.Options = {
@@ -110,7 +117,7 @@ export function TimeChart({
       series: [
         {},
         ...series.map((s) => {
-          const c = getSetting(s.color);
+          const c = tokenColor(tokenOf(s.color));
           return {
             label: s.label,
             stroke: c,
@@ -153,7 +160,7 @@ export function TimeChart({
         <span className="flex-1" />
         {series.map((s, k) => (
           <span key={s.label} className={cn("inline-flex shrink-0 items-center", compact ? "gap-1" : "gap-1.5")}>
-            <span className="size-1.5 rounded-full" style={{ background: `var(--color-${s.color.slice(9).replace("_", "-")})` }} />
+            <span className="size-1.5 rounded-full" style={{ background: `var(${tokenOf(s.color)})` }} />
             {!compact && <span className="text-fg-subtle">{s.label}</span>}
             <span
               ref={(n) => {

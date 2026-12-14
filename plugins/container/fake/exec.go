@@ -44,6 +44,22 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 	if start.Tty {
 		nl = "\r\n"
 	}
+	if c := start.Command; len(c) == 3 && isShell(c[0]) && c[1] == "-c" {
+		if stdout, readsStdin, ok := backupTool(c[2]); ok {
+			for readsStdin { // until CloseStdin or the client goes away
+				msg, err := stream.Receive()
+				if err != nil || msg.GetCloseStdin() {
+					break
+				}
+			}
+			if len(stdout) > 0 {
+				if err := stream.Send(&containerv1.ExecResponse{Msg: &containerv1.ExecResponse_Stdout{Stdout: stdout}}); err != nil {
+					return err
+				}
+			}
+			return exit(0)
+		}
+	}
 	cmd := strings.Join(start.Command, " ")
 	if cmd != "" && !isShell(cmd) {
 		text, code := b.run(w, cmd)

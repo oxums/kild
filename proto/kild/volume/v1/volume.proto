@@ -67,8 +67,11 @@ service VolumeService {
   // browser and SFTP. FilesRequest.target is the volume id; "/" is the
   // volume's root (what a workload sees at its mount path). Added in Phase 2;
   // older drivers answer Unimplemented.
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
   rpc Files(kild.files.v1.FilesRequest) returns (kild.files.v1.FilesResponse);
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
   rpc ReadFile(kild.files.v1.ReadFileRequest) returns (stream kild.files.v1.ReadFileResponse);
+  // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
   rpc WriteFile(stream kild.files.v1.WriteFileRequest) returns (kild.files.v1.WriteFileResponse);
 }
 

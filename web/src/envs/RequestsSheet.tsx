@@ -27,7 +27,14 @@ const stateChip: Record<RequestState, { label: string; cls: string }> = {
   open: { label: "Waiting", cls: "bg-warning/15 text-warning" },
   approved: { label: "Approved", cls: "bg-live/15 text-live" },
   rejected: { label: "Rejected", cls: "bg-danger/15 text-danger" },
-  withdrawn: { label: "Withdrawn", cls: "bg-white/[0.07] text-fg-muted" },
+  withdrawn: { label: "Withdrawn", cls: "bg-tint/[0.07] text-fg-muted" },
+  expired: { label: "Lapsed", cls: "bg-tint/[0.07] text-fg-muted" },
+};
+
+/** "in 5m", "in 3h", "in 2d": when an open deploy approval lapses. */
+const lapsesIn = (iso: string) => {
+  const m = Math.max(0, Math.round((Date.parse(iso) - Date.now()) / 60000));
+  return m < 60 ? `in ${m}m` : m < 2880 ? `in ${Math.round(m / 60)}h` : `in ${Math.round(m / 1440)}d`;
 };
 
 export function RequestsSheet({ envId, ask, open, onClose }: { envId: string; ask?: { deploy: boolean }; open: boolean; onClose: () => void }) {
@@ -141,14 +148,25 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
   const detail = useQuery({ queryKey: ["change-request", r.id, r.updatedAt], queryFn: () => envsApi.request(r.id), enabled: expanded && r.state === "open" });
   const isOpen = r.state === "open";
   const mine = r.authorId === me;
+  const isDeploy = r.kind === "deploy";
+  const need = Math.max(1, r.required ?? 1);
+  const have = r.approvals?.length ?? 0;
   const put = (x: ChangeRequest) => qc.setQueryData<ChangeRequest[]>(requestsKey(r.environmentId), (l) => l?.map((y) => (y.id === x.id ? { ...y, ...x } : y)));
 
   const approve = async () => {
-    const ok = await confirm({
-      title: `Approve ${r.author?.name ?? "this"}'s ${r.changes} ${r.changes === 1 ? "change" : "changes"}?`,
-      body: r.deploy ? "They apply as a new revision and what changed deploys now." : "They apply as a new revision. Nothing deploys until someone deploys it.",
-      confirmLabel: r.deploy ? "Approve and deploy" : "Approve and apply",
-    });
+    const ok = await confirm(
+      isDeploy
+        ? {
+            title: `Approve ${r.author?.name ?? "this"}'s deploy?`,
+            body: have + 1 < need ? `Your approval counts; it needs ${need - have - 1} more before anything starts.` : "The waiting deployments start now.",
+            confirmLabel: "Approve deploy",
+          }
+        : {
+            title: `Approve ${r.author?.name ?? "this"}'s ${r.changes} ${r.changes === 1 ? "change" : "changes"}?`,
+            body: r.deploy ? "They apply as a new revision and what changed deploys now." : "They apply as a new revision. Nothing deploys until someone deploys it.",
+            confirmLabel: r.deploy ? "Approve and deploy" : "Approve and apply",
+          },
+    );
     if (!ok) return;
     try {
       put(await envsApi.approve(r.id));
@@ -190,7 +208,7 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
     { kind: "item", label: "Approve…", icon: Check, disabled: !isOpen ? "Already decided" : !r.canDecide ? (mine ? "You can't approve your own request" : "Only owners and admins approve") : false, onSelect: () => void approve() },
     { kind: "item", label: "Reject…", icon: X, disabled: !isOpen ? "Already decided" : !r.canDecide ? "Only owners and admins reject" : false, onSelect: () => setRejecting(true) },
     { kind: "separator" },
-    { kind: "item", label: expanded ? "Hide changes" : "Show changes", icon: ChevronRight, disabled: isOpen ? false : "Only open requests show their changes", onSelect: () => setExpanded(!expanded) },
+    { kind: "item", label: expanded ? "Hide changes" : "Show changes", icon: ChevronRight, disabled: isDeploy ? "A deploy approval has no staged changes" : isOpen ? false : "Only open requests show their changes", onSelect: () => setExpanded(!expanded) },
     { kind: "item", label: "Withdraw", icon: Undo2, danger: true, disabled: !isOpen ? "Already decided" : !mine ? "Only its author can withdraw it" : false, onSelect: () => void withdraw() },
   ]);
 
@@ -207,8 +225,20 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
           </div>
           {r.message && <p className="mt-0.5 text-[13px] text-pretty whitespace-pre-wrap text-fg-muted">{r.message}</p>}
           <div className="mt-1 flex items-center gap-1.5 text-2xs text-fg-subtle">
-            {r.changes} {r.changes === 1 ? "change" : "changes"}
-            {r.deploy && (
+            {isDeploy ? (
+              <>
+                <Rocket size={10} aria-hidden /> deploy of {r.resourceIds?.length ?? 0} {r.resourceIds?.length === 1 ? "service" : "services"}
+                {r.trigger ? ` · ${r.trigger}` : ""}
+                {r.commitSha ? ` · ${r.commitSha.slice(0, 7)}` : ""}
+                {need > 1 ? ` · ${have} of ${need} approvals` : ""}
+                {isOpen && r.expiresAt ? ` · lapses ${lapsesIn(r.expiresAt)}` : ""}
+              </>
+            ) : (
+              <>
+                {r.changes} {r.changes === 1 ? "change" : "changes"}
+              </>
+            )}
+            {r.deploy && !isDeploy && (
               <>
                 · <Rocket size={10} aria-hidden /> deploys once approved
               </>
@@ -217,10 +247,17 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
             {r.decider && r.state !== "open" ? ` · by ${r.decider.name}` : ""}
           </div>
           {r.state === "rejected" && r.reason && <p className="mt-1 text-xs text-danger">“{r.reason}”</p>}
+          {!!r.approvers?.length && (
+            <div className="mt-1 flex items-center gap-1 text-2xs text-fg-subtle">
+              <Check size={10} aria-hidden className="text-live" />
+              {r.approvers.map((a) => a.name).join(", ")}
+            </div>
+          )}
           {isOpen && (
             <div className="mt-2 flex items-center gap-1.5">
               <button
                 type="button"
+                hidden={isDeploy}
                 aria-expanded={expanded}
                 onClick={() => setExpanded(!expanded)}
                 className="k-ring -ml-1 inline-flex h-7 items-center gap-1 rounded-sm px-1.5 text-xs text-fg-muted transition-[background-color,scale] duration-150 ease-out hover:bg-surface-3 hover:text-fg active:scale-[0.97]"

@@ -628,7 +628,7 @@ export function createMockBackups(server: MockServer): BackupsApi {
         const steps = r.steps ?? [];
         const at = steps.findIndex((s) => s.state === "failed" || s.state === "running");
         if (at >= 0) Object.assign(steps[at]!, { state: "pending", message: "" });
-        Object.assign(r, { error: null });
+        Object.assign(r, { error: null, state: "preparing" }); // runRestore stops on "failed"
         runRestore(r.id, Math.max(0, at));
         return r;
       }),

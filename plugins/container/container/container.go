@@ -78,6 +78,7 @@ type Config struct {
 	PullMinFreeGiB    float64          `json:"pullMinFreeGiB"`
 	PullConcurrency   int              `json:"pullConcurrency"`
 	PullProgressMs    int              `json:"pullProgressMs"`
+	PrepareProgressMs int              `json:"prepareProgressMs"`
 	CertsDir          string           `json:"certsDir"`
 	Registries        []image.Registry `json:"registries"`
 	RegistryAuth      string           `json:"registryAuth"`
@@ -147,6 +148,7 @@ var instanceSchema = func() []byte {
     "pullMinFreeGiB": {"type": "number", "default": 2, "minimum": 0, "maximum": 1048576, "title": "Free space floor for pulls", "x-ui": {"group": "Images", "order": 60, "unit": "GiB"}},
     "pullConcurrency": {"type": "integer", "default": 3, "minimum": 1, "maximum": 32, "title": "Parallel layer downloads", "x-ui": {"group": "Images", "order": 61, "advanced": true}},
     "pullProgressMs": {"type": "integer", "default": 500, "minimum": 50, "maximum": 60000, "title": "Pull progress interval", "x-ui": {"group": "Images", "order": 62, "unit": "ms", "advanced": true}},
+    "prepareProgressMs": {"type": "integer", "default": 10000, "minimum": 0, "maximum": 600000, "title": "File copy progress interval", "description": "How often the deploy log reports a slow copy of an image's files for a user namespace (0: never).", "x-ui": {"group": "Images", "order": 62.5, "unit": "ms", "advanced": true}},
     "certsDir": {"type": "string", "default": "/etc/containerd/certs.d", "title": "Registry hosts directory", "description": "containerd hosts.toml and CA files per registry.", "x-ui": {"group": "Images", "order": 63, "advanced": true}},
     "registries": {"type": "array", "default": [], "title": "Registries", "description": "Hosts that need plain HTTP. Logins go in Registry logins below.", "x-ui": {"group": "Images", "order": 64},
       "items": {"type": "object", "properties": {

@@ -452,7 +452,7 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, nam
                         e.stopPropagation();
                         openContextMenu(e, lineMenu(l));
                       }}
-                      className="absolute top-0 left-0 flex w-full gap-3 px-3 hover:bg-white/[0.03]"
+                      className="absolute top-0 left-0 flex w-full gap-3 px-3 hover:bg-tint/[0.03]"
                       style={{ transform: `translateY(${it.start}px)`, lineHeight: `${rowH}px` }}
                     >
                       <span aria-hidden className={cn("absolute top-0 bottom-0 left-0 w-0.5", st.bar)} />
@@ -478,7 +478,7 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, nam
                           search={{ span: l.spanId || undefined }}
                           tabIndex={-1}
                           title={`Open trace ${l.traceId} in the waterfall`}
-                          className="ml-auto inline-flex shrink-0 items-center gap-1 self-center rounded-sm px-1 text-[11px] leading-4 text-fg-subtle transition-[color,background-color,scale] select-none hover:bg-white/10 hover:text-fg active:scale-95"
+                          className="ml-auto inline-flex shrink-0 items-center gap-1 self-center rounded-sm px-1 text-[11px] leading-4 text-fg-subtle transition-[color,background-color,scale] select-none hover:bg-tint/10 hover:text-fg active:scale-95"
                         >
                           <Waypoints className="size-3" aria-hidden />
                           trace
@@ -553,14 +553,14 @@ function Chip({ label, onRemove, mono, spring }: { label: string; onRemove: () =
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.9 }}
       transition={spring}
-      className="flex h-5 max-w-56 items-center gap-1 rounded-full bg-white/[0.07] pr-0.5 pl-2 text-2xs text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)]"
+      className="flex h-5 max-w-56 items-center gap-1 rounded-full bg-tint/[0.07] pr-0.5 pl-2 text-2xs text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)]"
     >
       <span className={cn("truncate", mono && "font-mono")}>{label}</span>
       <button
         type="button"
         aria-label={`Remove filter ${label}`}
         onClick={onRemove}
-        className="grid size-4 shrink-0 place-items-center rounded-full text-fg-subtle transition-[background-color,color,scale] hover:bg-white/10 hover:text-fg active:scale-90"
+        className="grid size-4 shrink-0 place-items-center rounded-full text-fg-subtle transition-[background-color,color,scale] hover:bg-tint/10 hover:text-fg active:scale-90"
       >
         <X size={10} />
       </button>
@@ -614,7 +614,7 @@ function Toggle({ label, shortcut, on, icon: Icon, onClick }: { label: string; s
         onClick={onClick}
         className={cn(
           "grid size-5 place-items-center rounded-[4px] transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-90",
-          on ? "bg-accent/25 text-fg shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent)_60%,transparent)]" : "text-fg-subtle hover:bg-white/[0.06] hover:text-fg",
+          on ? "bg-accent/25 text-fg shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent)_60%,transparent)]" : "text-fg-subtle hover:bg-tint/[0.06] hover:text-fg",
         )}
       >
         <Icon size={14} strokeWidth={1.9} />
@@ -635,7 +635,7 @@ function ToolbarButton({
         type="button"
         aria-label={label}
         {...rest}
-        className="k-ring relative grid size-7 place-items-center rounded-xs text-fg-muted transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-white/[0.06] hover:text-fg active:scale-[0.94] data-popup-open:bg-white/[0.06] data-popup-open:text-fg"
+        className="k-ring relative grid size-7 place-items-center rounded-xs text-fg-muted transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.06] hover:text-fg active:scale-[0.94] data-popup-open:bg-tint/[0.06] data-popup-open:text-fg"
       >
         <Icon size={14} strokeWidth={1.9} />
         <AnimatePresence>
@@ -644,7 +644,7 @@ function ToolbarButton({
               initial={{ scale: 0.5, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.5, opacity: 0 }}
-              className="absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-accent px-0.5 text-[9px] leading-none font-semibold text-white"
+              className="absolute -top-0.5 -right-0.5 grid h-3.5 min-w-3.5 place-items-center rounded-full bg-accent px-0.5 text-[9px] leading-none font-semibold text-on-accent"
             >
               {badge}
             </motion.span>
@@ -684,7 +684,7 @@ function LevelPopover({ f, counts, set, children }: { f: LogFilter; counts: Reco
       <button
         type="button"
         onClick={() => set({ levels: on ? [] : ls })}
-        className={cn("h-6 rounded-xs px-2 text-xs transition-colors", on ? "bg-white/10 text-fg" : "text-fg-muted hover:bg-white/[0.06] hover:text-fg")}
+        className={cn("h-6 rounded-xs px-2 text-xs transition-colors", on ? "bg-tint/10 text-fg" : "text-fg-muted hover:bg-tint/[0.06] hover:text-fg")}
       >
         {label}
       </button>
@@ -704,7 +704,7 @@ function LevelPopover({ f, counts, set, children }: { f: LogFilter; counts: Reco
               onClick={() => toggle(l)}
               className={cn(
                 "flex h-6 items-center gap-1.5 rounded-full px-2 text-xs transition-[background-color,color,box-shadow,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-95",
-                on ? "bg-white/12 text-fg shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)] hover:text-fg",
+                on ? "bg-tint/12 text-fg shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)] hover:text-fg",
               )}
             >
               <span className={cn("size-1.5 rounded-full", LEVEL_STYLE[l].dot)} />
@@ -751,7 +751,7 @@ function TimePopover({ f, set, hasDeployment, children }: { f: LogFilter; set: S
         onClick={() => set({ time: on ? undefined : { kind: "preset", preset } })}
         className={cn(
           "h-6 rounded-full px-2.5 text-xs transition-[background-color,color,box-shadow,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-95",
-          on ? "bg-white/12 text-fg shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)] hover:text-fg",
+          on ? "bg-tint/12 text-fg shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)] hover:text-fg",
         )}
       >
         {label}

@@ -26,4 +26,5 @@ var (
 	UIFilesFilterDelay   = NewDuration("ui.files.filter_debounce", 100*time.Millisecond, ui(Desc("File filter delay", "How long the file filter waits after you stop typing."), Range(0, 1000), UnitOf("ms"), IsAdvanced())...)
 	UIFilesShowHidden    = NewBool("ui.files.show_hidden", false, ui(Desc("Show hidden files", "Show dot files (.env, .git) in the file browser by default."))...)
 	UIFilesTypedDeleteAt = NewInt("ui.files.typed_delete_threshold", 20, ui(Desc("Typed confirmation above", "Deleting more items than this at once, or any folder with its contents, asks you to type its name."), Range(1, 1000))...)
+	UIFilesReloadCommand = NewString("ui.files.reload_command", "kill -HUP 1", ui(Desc("Default reload command", "What a shared file's \"On change: Command\" starts with. It runs inside each replica after the file is rewritten."), IsAdvanced())...)
 )

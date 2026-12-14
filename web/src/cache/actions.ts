@@ -53,6 +53,6 @@ registerActions([
     group: "Build cache",
     icon: DatabaseZap,
     keywords: ["auto-update", "tag", "digest", "watchtower", "renovate"],
-    run: () => void router.navigate({ to: "/settings/cache", hash: "updates" }),
+    run: () => void router.navigate({ to: "/settings/updates" }),
   },
 ]);

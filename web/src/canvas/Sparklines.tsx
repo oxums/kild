@@ -6,6 +6,8 @@
 import { useEffect, useRef } from "react";
 import { metricsStore, type MetricWindow } from "@/live/stores";
 import { getSetting, subscribeSetting } from "@/settings/store";
+import { themedColor } from "@/theme/colors";
+import { subscribeTheme } from "@/theme/theme";
 import type { SettingKey } from "@/settings/defs.gen";
 
 type Draw = () => void;
@@ -41,6 +43,7 @@ if (typeof document !== "undefined") {
     "ui.canvas.sparkline_points",
   ];
   for (const k of keys) subscribeSetting(k, () => all.forEach(request));
+  subscribeTheme(() => all.forEach(request));
 }
 
 /** One stacked line: a column of a MetricWindow (metricsStore's for the id, unless `window` gives another). */
@@ -126,7 +129,7 @@ function draw(canvas: HTMLCanvasElement, id: string, series: readonly Series[]) 
     const x0 = pad + (cssW - 2 * pad) * (1 - filled);
     const spanX = cssW - pad - x0;
     const top = i * (bandH + GAP);
-    ctx.strokeStyle = getSetting(s.color);
+    ctx.strokeStyle = themedColor(getSetting(s.color)); // the theme adjusts ui.color.* (themes.css)
     const n = downsample(w, w[s.key], points, buf.ys);
     if (n < 2) {
       // No data yet: a quiet baseline in the series colour, so nothing pops in later.

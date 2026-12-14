@@ -109,7 +109,7 @@ function PickDialog({ req, open, done }: { req: Extract<Req, { kind: "pick" }>; 
               key={o.id}
               className={cn(
                 "relative flex h-11 cursor-default items-center gap-3 rounded-md px-3 transition-[background-color,scale] duration-150 ease-out select-none active:scale-[0.99]",
-                on ? "bg-white/[0.06]" : "hover:bg-white/[0.03]",
+                on ? "bg-tint/[0.06]" : "hover:bg-tint/[0.03]",
               )}
             >
               <input type="radio" name="new-default" value={o.id} checked={on} onChange={() => setPick(o.id)} className="peer sr-only" />

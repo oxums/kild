@@ -69,8 +69,8 @@ var engines = map[string]*Engine{
 		// psql's :"u" / :'pw' quote the values, so any password is safe.
 		Post: shPG + `[ -n "$POSTGRES_PASSWORD" ] || exit 0; exec psql -X -q -v ON_ERROR_STOP=1 -v u="$U" -v pw="$POSTGRES_PASSWORD" -d postgres <<'SQL'` + "\n" +
 			`ALTER ROLE :"u" WITH PASSWORD :'pw';` + "\nSQL\n",
-		Tools:     "pg_dumpall and psql",
-		Local:     pgLocal,
+		Tools: "pg_dumpall and psql",
+		Local: pgLocal,
 	},
 	"mysql":   mysqlEngine("mysql"),
 	"mariadb": mysqlEngine("mariadb"),

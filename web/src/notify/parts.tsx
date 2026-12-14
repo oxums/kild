@@ -103,7 +103,7 @@ export function UnreadBadge({ count, className }: { count: number; className?: s
           exit={{ scale: reduce ? 1 : 0.4, opacity: 0 }}
           transition={spring}
           className={cn(
-            "pointer-events-none absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center overflow-hidden rounded-full bg-danger px-1 text-[10px] leading-none font-semibold text-white tabular-nums shadow-[0_0_0_2px_var(--color-bg)]",
+            "pointer-events-none absolute -top-0.5 -right-0.5 flex h-4 min-w-4 items-center justify-center overflow-hidden rounded-full bg-danger px-1 text-[10px] leading-none font-semibold text-on-accent tabular-nums shadow-[0_0_0_2px_var(--color-bg)]",
             className,
           )}
         >
@@ -188,8 +188,8 @@ export function NotificationRow({
       className={cn(
         "group/row relative flex cursor-default gap-2.5 rounded-sm py-2 pr-2 pl-4 outline-none select-none",
         "transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-[0.995]",
-        selected ? "bg-accent/14" : active ? "bg-white/[0.06]" : "hover:bg-white/[0.04]",
-        "focus-visible:bg-white/[0.06] focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent)_60%,transparent)]",
+        selected ? "bg-accent/14" : active ? "bg-tint/[0.06]" : "hover:bg-tint/[0.04]",
+        "focus-visible:bg-tint/[0.06] focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent)_60%,transparent)]",
       )}
     >
       <span

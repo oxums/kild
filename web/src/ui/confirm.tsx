@@ -123,7 +123,7 @@ function ConfirmDialog({ p, open }: { p: Pending; open: boolean }) {
           {typed && (
             <div className="flex flex-col gap-1.5">
               <label htmlFor={inputId} className="text-xs text-fg-muted">
-                Type <span className="rounded-[4px] bg-white/[0.06] px-1 py-px font-mono text-fg select-all">{p.typeToConfirm}</span> to confirm
+                Type <span className="rounded-[4px] bg-tint/[0.06] px-1 py-px font-mono text-fg select-all">{p.typeToConfirm}</span> to confirm
               </label>
               <div key={shake} className={cn("relative", shake > 0 && "k-shake")}>
                 <Input
@@ -231,7 +231,7 @@ export function HoldButton({
       <span
         aria-hidden
         className={cn(
-          "absolute inset-0 inline-flex items-center justify-center gap-1.5 bg-danger text-white",
+          "absolute inset-0 inline-flex items-center justify-center gap-1.5 bg-danger text-on-accent",
           holding || fired
             ? "[clip-path:inset(0_0_0_0)] transition-[clip-path] duration-(--hold) ease-linear"
             : "[clip-path:inset(0_100%_0_0)] transition-[clip-path] duration-[calc(200ms*var(--k-dur,1))] ease-out",

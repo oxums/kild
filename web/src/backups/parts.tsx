@@ -35,7 +35,7 @@ const TIER_STYLE: Record<string, string> = {
   monthly: "bg-ram/15 text-ram",
   weekly: "bg-cpu/15 text-cpu",
   daily: "bg-live/12 text-live",
-  hourly: "bg-white/[0.07] text-fg-muted",
+  hourly: "bg-tint/[0.07] text-fg-muted",
 };
 
 export function TierChips({ tiers }: { tiers: string[] }) {
@@ -127,7 +127,7 @@ const STEP_RING: Record<StepState, string> = {
   pending: "bg-surface-2 text-fg-faint shadow-[0_0_0_1px_var(--color-line)]",
   running: "bg-building/18 text-building shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-building)_45%,transparent)]",
   done: "bg-live text-bg",
-  failed: "bg-crashed text-white",
+  failed: "bg-crashed text-on-accent",
   skipped: "bg-surface-3 text-fg-subtle",
 };
 

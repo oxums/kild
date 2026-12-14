@@ -44,6 +44,9 @@ type ResourcePatch struct {
 	VolumeGroup     *string            `json:"volumeGroup,omitempty" doc:"Volumes: a size group id to join (its own size goes away), or \"\" to leave (it keeps config.sizeBytes if given, else the group's max)."`
 	Files           *[]FileMountInput  `json:"files,omitempty" doc:"Replaces the mounted files, in tab order ([] unmounts all). At most limits.service.files; paths unique per service."`
 
+	// DependsOn: service dependencies (core/gates).
+	DependsOn *[]domain.Dependency `json:"dependsOn,omitempty" doc:"Replaces the services it waits for when it starts ([] none). Cycles are refused here (ops_gates.go)."`
+
 	files []domain.FileMount // Files, validated and sealed by prepareFiles
 }
 
@@ -434,6 +437,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if cfg == nil {
 				cfg = defaultConfig(ni.Kind)
 			}
+			if err := checkConfig(ni.Kind, cfg); err != nil {
+				return err
+			}
 			if err := s.preparePorts(ctx, tx, e, draft, id, &ResourcePatch{Config: cfg}); err != nil {
 				return err
 			}
@@ -451,6 +457,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			}
 			if in.Body.Patch == nil {
 				return fmt.Errorf("%w: update needs a patch", store.ErrInvalid)
+			}
+			if err := checkConfig(cur.Kind, in.Body.Patch.Config); err != nil {
+				return err
 			}
 			if err := s.prepareVariables(ctx, tx, e, in.Body.ResourceID, in.Body.Patch); err != nil {
 				return err
@@ -639,6 +648,16 @@ func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *R
 	if rp.SharedVariables != nil {
 		mp["sharedVariables"] = *rp.SharedVariables
 	}
+	if rp.DependsOn != nil { // service dependencies (ops_gates.go)
+		if err := checkDependsOn(draft, id, *rp.DependsOn); err != nil {
+			return nil, err
+		}
+		if len(*rp.DependsOn) == 0 {
+			mp["dependsOn"] = nil
+		} else {
+			mp["dependsOn"] = *rp.DependsOn
+		}
+	}
 	return mp, nil
 }
 
@@ -732,7 +751,7 @@ func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environ
 		if !deploy {
 			return nil
 		}
-		changed := domain.Diff(head.Document, rev.Document)
+		changed := deployDiff(head.Document, rev.Document) // + services mounting a changed shared file
 		for _, rd := range changed.Resources {
 			r := rev.Document.Resources[rd.ID]
 			switch {
@@ -758,6 +777,7 @@ func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environ
 		return nil, nil, err
 	}
 	s.index.put(e.ID, rev.Document)
+	s.deploy.ResyncRoutes() // router rules and pages apply without a deploy (ops_router.go)
 	return rev, deps, nil
 }
 

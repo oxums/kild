@@ -161,7 +161,10 @@ func TestBackupStagedRestore(t *testing.T) {
 	}
 	// Nothing live changed yet; production was never touched.
 	before := p.view(t).res(t, db).Volumes
-	c.ok(t, "POST", "/v1/restores/"+r.ID+"/swap", nil, nil)
+	// The swap is dangerous: it needs the target's name, and only stages a change that goes live on apply.
+	c.fails(t, 428, "confirmation_required", "POST", "/v1/restores/"+r.ID+"/swap", map[string]string{"confirm": "wrong"})
+	c.ok(t, "POST", "/v1/restores/"+r.ID+"/swap", map[string]string{"confirm": "db"}, nil)
+	sp.apply(t, true, "parity: swap in the restored data")
 	eventually(t, func() string { return "restore " + r.ID + " never swapped; last " + r.State }, func() bool {
 		c.ok(t, "GET", "/v1/restores/"+r.ID, nil, &r)
 		return r.State == "swapped" || r.State == "done" || r.State == "failed"

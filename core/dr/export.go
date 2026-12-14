@@ -328,7 +328,7 @@ type hashWriter struct {
 
 func (w *hashWriter) Write(p []byte) (int, error) {
 	n, err := w.w.Write(p)
-	w.h.Write(p[:n])
+	_, _ = w.h.Write(p[:n]) // hash.Hash.Write never fails
 	w.n += int64(n)
 	return n, err
 }

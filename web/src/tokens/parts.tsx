@@ -31,19 +31,19 @@ export function TypeChip({ type, className }: { type: TokenType; className?: str
 /** Scope chips; none means everything (in the binding). Long lists collapse into "+N" with the rest in a tooltip. */
 export function ScopeChips({ scopes, max = 3, everything = "all scopes" }: { scopes?: string[] | null; max?: number; everything?: string }) {
   const list = scopes ?? [];
-  if (!list.length || (list.length === 1 && list[0] === "*")) return <span className="w-fit justify-self-start rounded-full bg-white/[0.06] px-1.5 text-[10px] leading-4 whitespace-nowrap text-fg-muted">{everything}</span>;
+  if (!list.length || (list.length === 1 && list[0] === "*")) return <span className="w-fit justify-self-start rounded-full bg-tint/[0.06] px-1.5 text-[10px] leading-4 whitespace-nowrap text-fg-muted">{everything}</span>;
   const shown = list.slice(0, max);
   const rest = list.slice(max);
   return (
     <span className="flex min-w-0 items-center gap-1">
       {shown.map((s) => (
-        <span key={s} className="shrink-0 rounded-full bg-white/[0.06] px-1.5 font-mono text-[10px] leading-4 text-fg-muted">
+        <span key={s} className="shrink-0 rounded-full bg-tint/[0.06] px-1.5 font-mono text-[10px] leading-4 text-fg-muted">
           {scopeChip(s)}
         </span>
       ))}
       {rest.length > 0 && (
         <Tip content={rest.join(", ")}>
-          <span className="shrink-0 rounded-full bg-white/[0.06] px-1.5 text-[10px] leading-4 text-fg-subtle">+{rest.length}</span>
+          <span className="shrink-0 rounded-full bg-tint/[0.06] px-1.5 text-[10px] leading-4 text-fg-subtle">+{rest.length}</span>
         </Tip>
       )}
     </span>
@@ -197,7 +197,7 @@ export function CopyPill({ text, what, onCopied, className, primary }: { text: s
         copied
           ? "bg-live/16 text-live shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-live)_40%,transparent)]"
           : primary
-            ? "bg-fg text-bg hover:bg-white"
+            ? "bg-fg text-bg hover:bg-tint"
             : "bg-surface-3 text-fg shadow-[0_0_0_1px_var(--color-line)] hover:bg-[color-mix(in_oklab,var(--color-surface-3),white_6%)]",
         className,
       )}
@@ -237,7 +237,7 @@ export function CodeBlock({ code, what, className, maxHeight }: { code: string; 
           aria-label={`Copy ${what}`}
           onClick={() => void run()}
           className={cn(
-            "k-ring absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-xs text-fg-subtle outline-none transition-[background-color,color,scale] duration-150 hover:bg-white/[0.06] hover:text-fg active:scale-90",
+            "k-ring absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-xs text-fg-subtle outline-none transition-[background-color,color,scale] duration-150 hover:bg-tint/[0.06] hover:text-fg active:scale-90",
             copied && "text-live hover:text-live",
           )}
         >
@@ -261,7 +261,7 @@ export function PassMark({ pass, delay = 0 }: { pass: boolean; delay?: number })
       initial={{ scale: reduce ? 1 : 0, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
       transition={{ ...spring, delay }}
-      className={cn("grid size-[18px] shrink-0 place-items-center rounded-full", pass ? "bg-live text-bg" : "bg-crashed text-white")}
+      className={cn("grid size-[18px] shrink-0 place-items-center rounded-full", pass ? "bg-live text-bg" : "bg-crashed text-on-accent")}
       aria-label={pass ? "passes" : "fails"}
     >
       {pass ? (

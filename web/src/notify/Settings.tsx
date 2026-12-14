@@ -180,7 +180,7 @@ function PrefsSection({ events }: { events: EventType[] }) {
                   <span key={m} className="k-rise inline-flex h-6 items-center gap-1 rounded-full bg-surface-3 pr-1 pl-2.5 text-xs text-fg">
                     {title(m) ?? m}
                     {title(m) && <span className="font-mono text-2xs text-fg-subtle">{m}</span>}
-                    <button type="button" aria-label={`Unmute ${m}`} onClick={() => save({ ...p, muted: p.muted.filter((x) => x !== m) })} className="grid size-4 place-items-center rounded-full text-fg-subtle outline-none k-ring hover:bg-white/10 hover:text-fg">
+                    <button type="button" aria-label={`Unmute ${m}`} onClick={() => save({ ...p, muted: p.muted.filter((x) => x !== m) })} className="grid size-4 place-items-center rounded-full text-fg-subtle outline-none k-ring hover:bg-tint/10 hover:text-fg">
                       <X size={11} strokeWidth={2.2} />
                     </button>
                   </span>

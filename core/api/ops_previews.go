@@ -33,6 +33,8 @@ type PreviewSettings struct {
 func (s *Server) registerPreviews() {
 	s.previews = previews.New(previews.Options{Store: s.st, Config: s.cfg, Jobs: s.jobs, Log: s.log.With("area", "previews"), Deploy: s.deploy,
 		Source: s.sourceClient, Dashboard: func() string { return setPublicURL.Get(s.cfg, config.Instance) },
+		Branch: s.branchPreview, // database branching (ops_envs_branch.go)
+		ApprovalCheck: s.previewApprovalCheck, Pending: s.previewPending, // approve from GitHub (ops_gates.go)
 		Notify: func(ctx context.Context, n notify.Notification) { // s.p2.notify may be wired after routes
 			if s.p2.notify == nil {
 				return

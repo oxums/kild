@@ -30,7 +30,7 @@ export function AutocompleteInput({ value, onChange, items, ...input }: InputPro
                   key={item}
                   value={item}
                   className={cn(
-                    "flex cursor-default items-center rounded-sm px-2 font-mono text-xs outline-none select-none data-highlighted:bg-white/[0.08]",
+                    "flex cursor-default items-center rounded-sm px-2 font-mono text-xs outline-none select-none data-highlighted:bg-tint/[0.08]",
                     density === "comfortable" ? "h-[30px]" : "h-[26px]",
                   )}
                 >

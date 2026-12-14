@@ -674,8 +674,8 @@ export function MenuList({
               rowH,
               "transition-colors duration-[calc(60ms*var(--k-dur,1))]",
               disabled ? "text-fg-faint" : danger ? "text-danger" : "text-fg",
-              on && !disabled && (danger ? "bg-danger/15" : "bg-white/[0.08]"),
-              on && disabled && "bg-white/[0.03]",
+              on && !disabled && (danger ? "bg-danger/15" : "bg-tint/[0.08]"),
+              on && disabled && "bg-tint/[0.03]",
               flash === i && "k-menu-flash",
             )}
           >

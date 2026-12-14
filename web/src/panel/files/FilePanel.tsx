@@ -36,6 +36,7 @@ import { fileMenu } from "./menus";
 import { deleteFile, detachFile, downloadFile, fileIn, pathProblem, readContent, readUpload, setFilePath, shareFile, stageShared, unshareFile, updateFile } from "./ops";
 import { DropArea, FileIcon, MountedBy } from "./parts";
 import { takeFileFocus } from "./store";
+import { ReloadControl } from "./ReloadControl";
 
 function focusField(what: string | undefined, path: HTMLInputElement | null, editor: { current: HTMLTextAreaElement | HTMLInputElement | null }) {
   if (what === "path") requestAnimationFrame(() => (path?.focus(), path?.select()));
@@ -301,6 +302,7 @@ export function FilePanel({ envId, fileId, onClose }: { envId: string; fileId: s
             onChange={(v) => void (v ? makeSecret() : unsealFile())}
           />
         </div>
+        <ReloadControl envId={envId} file={file} onError={setError} /> {/* P2b live reload */}
 
         {file.source === "shared" && shared && (
           <div className="flex flex-col gap-1.5">

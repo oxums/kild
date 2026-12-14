@@ -19,7 +19,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/ingress/v1/ingress.proto.
  */
 export const file_kild_ingress_v1_ingress: GenFile = /*@__PURE__*/
-  fileDesc("Ch1raWxkL2luZ3Jlc3MvdjEvaW5ncmVzcy5wcm90bxIPa2lsZC5pbmdyZXNzLnYxIogCCgxDYXBhYmlsaXRpZXMSIwoEcm9sZRgBIAEoDjIVLmtpbGQuaW5ncmVzcy52MS5Sb2xlEisKCXRsc19tb2RlcxgCIAMoDjIYLmtpbGQuaW5ncmVzcy52MS5UbHNNb2RlEhYKDndpbGRjYXJkX2hvc3RzGAMgASgIEhIKCndlYnNvY2tldHMYBCABKAgSFwoPc3RpY2t5X3Nlc3Npb25zGAUgASgIEg4KBmw0X3RjcBgGIAEoCBIOCgZsNF91ZHAYByABKAgSFwoPdGxzX3Bhc3N0aHJvdWdoGAggASgIEhMKC2FjY2Vzc19sb2dzGAkgASgIEhMKC3JhdGVfbGltaXRzGAogASgIIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTgoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USMwoMY2FwYWJpbGl0aWVzGAEgASgLMh0ua2lsZC5pbmdyZXNzLnYxLkNhcGFiaWxpdGllcyKdAQoIRW5kcG9pbnQSDwoHYWRkcmVzcxgBIAEoCRItCgVzdGF0ZRgCIAEoDjIeLmtpbGQuaW5ncmVzcy52MS5FbmRwb2ludFN0YXRlEhkKEWRyYWluX2RlYWRsaW5lX21zGAMgASgDEg4KBndlaWdodBgEIAEoDRIVCg1kZXBsb3ltZW50X2lkGAUgASgJEg8KB3JlcGxpY2EYBiABKAkiYgoJVGxzUG9saWN5EiYKBG1vZGUYASABKA4yGC5raWxkLmluZ3Jlc3MudjEuVGxzTW9kZRIUCgxkbnNfcHJvdmlkZXIYAiABKAkSFwoPY2VydGlmaWNhdGVfcmVmGAMgASgJIqMECglIdHRwUm91dGUSCgoCaWQYASABKAkSDQoFaG9zdHMYAiADKAkSEwoLcGF0aF9wcmVmaXgYAyABKAkSLAoJZW5kcG9pbnRzGAQgAygLMhkua2lsZC5pbmdyZXNzLnYxLkVuZHBvaW50EicKA3RscxgFIAEoCzIaLmtpbGQuaW5ncmVzcy52MS5UbHNQb2xpY3kSEgoKd2Vic29ja2V0cxgGIAEoCBIOCgZzdGlja3kYByABKAgSRwoPcmVxdWVzdF9oZWFkZXJzGAggAygLMi4ua2lsZC5pbmdyZXNzLnYxLkh0dHBSb3V0ZS5SZXF1ZXN0SGVhZGVyc0VudHJ5EkkKEHJlc3BvbnNlX2hlYWRlcnMYCSADKAsyLy5raWxkLmluZ3Jlc3MudjEuSHR0cFJvdXRlLlJlc3BvbnNlSGVhZGVyc0VudHJ5EhIKCnRpbWVvdXRfbXMYCiABKA0SEwoLcmVkaXJlY3RfdG8YCyABKAkSFgoOcmF0ZV9saW1pdF9ycHMYDCABKA0SEwoLcmVzb3VyY2VfaWQYDSABKAkSEgoKZG5zX3RhcmdldBgOIAEoCRo1ChNSZXF1ZXN0SGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaNgoUUmVzcG9uc2VIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKNAQoHTDRSb3V0ZRIKCgJpZBgBIAEoCRIQCghwcm90b2NvbBgCIAEoCRIMCgRwb3J0GAMgASgNEhMKC3NlcnZlcl9uYW1lGAQgASgJEiwKCWVuZHBvaW50cxgFIAMoCzIZLmtpbGQuaW5ncmVzcy52MS5FbmRwb2ludBITCgtyZXNvdXJjZV9pZBgGIAEoCSKBAQoNUm91dGVTbmFwc2hvdBISCgpnZW5lcmF0aW9uGAEgASgEEi8KC2h0dHBfcm91dGVzGAIgAygLMhoua2lsZC5pbmdyZXNzLnYxLkh0dHBSb3V0ZRIrCglsNF9yb3V0ZXMYAyADKAsyGC5raWxkLmluZ3Jlc3MudjEuTDRSb3V0ZSLSAQoLUm91dGVTdGF0dXMSEAoIcm91dGVfaWQYASABKAkSKgoFc3RhdGUYAiABKA4yGy5raWxkLmluZ3Jlc3MudjEuUm91dGVTdGF0ZRIZChFjZXJ0aWZpY2F0ZV9yZWFkeRgDIAEoCBIYChB1cHN0cmVhbV9oZWFsdGh5GAQgASgIEhMKC3B1YmxpY191cmxzGAUgAygJEg8KB21lc3NhZ2UYBiABKAkSKgoFaG9zdHMYByADKAsyGy5raWxkLmluZ3Jlc3MudjEuSG9zdFN0YXR1cyJZCgpIb3N0U3RhdHVzEgwKBGhvc3QYASABKAkSEQoJZG5zX3JlYWR5GAIgASgIEhkKEWNlcnRpZmljYXRlX3JlYWR5GAMgASgIEg8KB21lc3NhZ2UYBCABKAkiFAoSV2F0Y2hTdGF0dXNSZXF1ZXN0ImEKE1dhdGNoU3RhdHVzUmVzcG9uc2USGgoSYXBwbGllZF9nZW5lcmF0aW9uGAEgASgEEi4KCHN0YXR1c2VzGAIgAygLMhwua2lsZC5pbmdyZXNzLnYxLlJvdXRlU3RhdHVzIkMKD1ZhbGlkYXRlUmVxdWVzdBIwCghzbmFwc2hvdBgBIAEoCzIeLmtpbGQuaW5ncmVzcy52MS5Sb3V0ZVNuYXBzaG90IkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyJGChJBcHBseVJvdXRlc1JlcXVlc3QSMAoIc25hcHNob3QYASABKAsyHi5raWxkLmluZ3Jlc3MudjEuUm91dGVTbmFwc2hvdCJhChNBcHBseVJvdXRlc1Jlc3BvbnNlEhoKEmFwcGxpZWRfZ2VuZXJhdGlvbhgBIAEoBBIuCghzdGF0dXNlcxgCIAMoCzIcLmtpbGQuaW5ncmVzcy52MS5Sb3V0ZVN0YXR1cyISChBHZXRTdGF0dXNSZXF1ZXN0Il8KEUdldFN0YXR1c1Jlc3BvbnNlEhoKEmFwcGxpZWRfZ2VuZXJhdGlvbhgBIAEoBBIuCghzdGF0dXNlcxgCIAMoCzIcLmtpbGQuaW5ncmVzcy52MS5Sb3V0ZVN0YXR1cyI2ChFBY2Nlc3NMb2dzUmVxdWVzdBIOCgZmb2xsb3cYASABKAgSEQoJcm91dGVfaWRzGAIgAygJIqECCg5BY2Nlc3NMb2dFbnRyeRIPCgd0aW1lX21zGAEgASgDEhAKCHJvdXRlX2lkGAIgASgJEhUKDWRlcGxveW1lbnRfaWQYAyABKAkSDwoHcmVwbGljYRgEIAEoCRIOCgZtZXRob2QYBSABKAkSDAoEaG9zdBgGIAEoCRIMCgRwYXRoGAcgASgJEg4KBnN0YXR1cxgIIAEoDRIQCghieXRlc19pbhgJIAEoBBIRCglieXRlc19vdXQYCiABKAQSEwoLZHVyYXRpb25fbXMYCyABKA0SEwoLdXBzdHJlYW1fbXMYDCABKA0SEAoIdHJhY2VfaWQYDSABKAkSEwoLcmVtb3RlX2FkZHIYDiABKAkSEgoKdXNlcl9hZ2VudBgPIAEoCSJGChJBY2Nlc3NMb2dzUmVzcG9uc2USMAoHZW50cmllcxgBIAMoCzIfLmtpbGQuaW5ncmVzcy52MS5BY2Nlc3NMb2dFbnRyeSpACgRSb2xlEhQKEFJPTEVfVU5TUEVDSUZJRUQQABIPCgtST0xFX1JPVVRFUhABEhEKDVJPTEVfRVhQT1NVUkUQAiqLAQoHVGxzTW9kZRIYChRUTFNfTU9ERV9VTlNQRUNJRklFRBAAEhEKDVRMU19NT0RFX0FVVE8QARISCg5UTFNfTU9ERV9ETlMwMRACEhYKElRMU19NT0RFX09OX0RFTUFORBADEhUKEVRMU19NT0RFX1BST1ZJREVEEAQSEAoMVExTX01PREVfT0ZGEAUqhQEKDUVuZHBvaW50U3RhdGUSHgoaRU5EUE9JTlRfU1RBVEVfVU5TUEVDSUZJRUQQABIZChVFTkRQT0lOVF9TVEFURV9BQ1RJVkUQARIbChdFTkRQT0lOVF9TVEFURV9EUkFJTklORxACEhwKGEVORFBPSU5UX1NUQVRFX0FDVElWQVRPUhADKnAKClJvdXRlU3RhdGUSGwoXUk9VVEVfU1RBVEVfVU5TUEVDSUZJRUQQABIXChNST1VURV9TVEFURV9QRU5ESU5HEAESFQoRUk9VVEVfU1RBVEVfUkVBRFkQAhIVChFST1VURV9TVEFURV9FUlJPUhADMqoECg5JbmdyZXNzU2VydmljZRJkCg9HZXRDYXBhYmlsaXRpZXMSJy5raWxkLmluZ3Jlc3MudjEuR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBooLmtpbGQuaW5ncmVzcy52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJPCghWYWxpZGF0ZRIgLmtpbGQuaW5ncmVzcy52MS5WYWxpZGF0ZVJlcXVlc3QaIS5raWxkLmluZ3Jlc3MudjEuVmFsaWRhdGVSZXNwb25zZRJYCgtBcHBseVJvdXRlcxIjLmtpbGQuaW5ncmVzcy52MS5BcHBseVJvdXRlc1JlcXVlc3QaJC5raWxkLmluZ3Jlc3MudjEuQXBwbHlSb3V0ZXNSZXNwb25zZRJSCglHZXRTdGF0dXMSIS5raWxkLmluZ3Jlc3MudjEuR2V0U3RhdHVzUmVxdWVzdBoiLmtpbGQuaW5ncmVzcy52MS5HZXRTdGF0dXNSZXNwb25zZRJaCgtXYXRjaFN0YXR1cxIjLmtpbGQuaW5ncmVzcy52MS5XYXRjaFN0YXR1c1JlcXVlc3QaJC5raWxkLmluZ3Jlc3MudjEuV2F0Y2hTdGF0dXNSZXNwb25zZTABElcKCkFjY2Vzc0xvZ3MSIi5raWxkLmluZ3Jlc3MudjEuQWNjZXNzTG9nc1JlcXVlc3QaIy5raWxkLmluZ3Jlc3MudjEuQWNjZXNzTG9nc1Jlc3BvbnNlMAFCOVo3Z2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9pbmdyZXNzL3YxO2luZ3Jlc3N2MWIGcHJvdG8z", [file_kild_component_v1_component]);
+  fileDesc("Ch1raWxkL2luZ3Jlc3MvdjEvaW5ncmVzcy5wcm90bxIPa2lsZC5pbmdyZXNzLnYxIskCCgxDYXBhYmlsaXRpZXMSIwoEcm9sZRgBIAEoDjIVLmtpbGQuaW5ncmVzcy52MS5Sb2xlEisKCXRsc19tb2RlcxgCIAMoDjIYLmtpbGQuaW5ncmVzcy52MS5UbHNNb2RlEhYKDndpbGRjYXJkX2hvc3RzGAMgASgIEhIKCndlYnNvY2tldHMYBCABKAgSFwoPc3RpY2t5X3Nlc3Npb25zGAUgASgIEg4KBmw0X3RjcBgGIAEoCBIOCgZsNF91ZHAYByABKAgSFwoPdGxzX3Bhc3N0aHJvdWdoGAggASgIEhMKC2FjY2Vzc19sb2dzGAkgASgIEhMKC3JhdGVfbGltaXRzGAogASgIEhMKC3J1bGVfZmllbGRzGAsgAygJEhQKDHJ1bGVfYWN0aW9ucxgMIAMoCRIUCgxjdXN0b21fcGFnZXMYDSABKAgiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJOChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRIzCgxjYXBhYmlsaXRpZXMYASABKAsyHS5raWxkLmluZ3Jlc3MudjEuQ2FwYWJpbGl0aWVzIp0BCghFbmRwb2ludBIPCgdhZGRyZXNzGAEgASgJEi0KBXN0YXRlGAIgASgOMh4ua2lsZC5pbmdyZXNzLnYxLkVuZHBvaW50U3RhdGUSGQoRZHJhaW5fZGVhZGxpbmVfbXMYAyABKAMSDgoGd2VpZ2h0GAQgASgNEhUKDWRlcGxveW1lbnRfaWQYBSABKAkSDwoHcmVwbGljYRgGIAEoCSKUAQoJVGxzUG9saWN5EiYKBG1vZGUYASABKA4yGC5raWxkLmluZ3Jlc3MudjEuVGxzTW9kZRIUCgxkbnNfcHJvdmlkZXIYAiABKAkSFwoPY2VydGlmaWNhdGVfcmVmGAMgASgJEhcKD2NlcnRpZmljYXRlX3BlbRgEIAEoCRIXCg9wcml2YXRlX2tleV9wZW0YBSABKAkicAoKUm91dGVQYWdlcxIbChN1cHN0cmVhbV9lcnJvcl9odG1sGAEgASgJEhYKDmRlcGxveWluZ19odG1sGAIgASgJEhMKC3dha2luZ19odG1sGAMgASgJEhgKEG1haW50ZW5hbmNlX2h0bWwYBCABKAkiUAoLTWFpbnRlbmFuY2USDgoGYWN0aXZlGAEgASgIEhQKDGJ5cGFzc19jaWRycxgCIAMoCRIbChNyZXRyeV9hZnRlcl9zZWNvbmRzGAMgASgNIjoKClJ1bGVUYXJnZXQSLAoJZW5kcG9pbnRzGAEgAygLMhkua2lsZC5pbmdyZXNzLnYxLkVuZHBvaW50IqoGCglIdHRwUm91dGUSCgoCaWQYASABKAkSDQoFaG9zdHMYAiADKAkSEwoLcGF0aF9wcmVmaXgYAyABKAkSLAoJZW5kcG9pbnRzGAQgAygLMhkua2lsZC5pbmdyZXNzLnYxLkVuZHBvaW50EicKA3RscxgFIAEoCzIaLmtpbGQuaW5ncmVzcy52MS5UbHNQb2xpY3kSEgoKd2Vic29ja2V0cxgGIAEoCBIOCgZzdGlja3kYByABKAgSRwoPcmVxdWVzdF9oZWFkZXJzGAggAygLMi4ua2lsZC5pbmdyZXNzLnYxLkh0dHBSb3V0ZS5SZXF1ZXN0SGVhZGVyc0VudHJ5EkkKEHJlc3BvbnNlX2hlYWRlcnMYCSADKAsyLy5raWxkLmluZ3Jlc3MudjEuSHR0cFJvdXRlLlJlc3BvbnNlSGVhZGVyc0VudHJ5EhIKCnRpbWVvdXRfbXMYCiABKA0SEwoLcmVkaXJlY3RfdG8YCyABKAkSFgoOcmF0ZV9saW1pdF9ycHMYDCABKA0SEwoLcmVzb3VyY2VfaWQYDSABKAkSEgoKZG5zX3RhcmdldBgOIAEoCRISCgpydWxlc19qc29uGA8gASgJEioKBXBhZ2VzGBAgASgLMhsua2lsZC5pbmdyZXNzLnYxLlJvdXRlUGFnZXMSMQoLbWFpbnRlbmFuY2UYESABKAsyHC5raWxkLmluZ3Jlc3MudjEuTWFpbnRlbmFuY2USQQoMcnVsZV90YXJnZXRzGBIgAygLMisua2lsZC5pbmdyZXNzLnYxLkh0dHBSb3V0ZS5SdWxlVGFyZ2V0c0VudHJ5GjUKE1JlcXVlc3RIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARo2ChRSZXNwb25zZUhlYWRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGk8KEFJ1bGVUYXJnZXRzRW50cnkSCwoDa2V5GAEgASgJEioKBXZhbHVlGAIgASgLMhsua2lsZC5pbmdyZXNzLnYxLlJ1bGVUYXJnZXQ6AjgBIo0BCgdMNFJvdXRlEgoKAmlkGAEgASgJEhAKCHByb3RvY29sGAIgASgJEgwKBHBvcnQYAyABKA0SEwoLc2VydmVyX25hbWUYBCABKAkSLAoJZW5kcG9pbnRzGAUgAygLMhkua2lsZC5pbmdyZXNzLnYxLkVuZHBvaW50EhMKC3Jlc291cmNlX2lkGAYgASgJIoEBCg1Sb3V0ZVNuYXBzaG90EhIKCmdlbmVyYXRpb24YASABKAQSLwoLaHR0cF9yb3V0ZXMYAiADKAsyGi5raWxkLmluZ3Jlc3MudjEuSHR0cFJvdXRlEisKCWw0X3JvdXRlcxgDIAMoCzIYLmtpbGQuaW5ncmVzcy52MS5MNFJvdXRlItIBCgtSb3V0ZVN0YXR1cxIQCghyb3V0ZV9pZBgBIAEoCRIqCgVzdGF0ZRgCIAEoDjIbLmtpbGQuaW5ncmVzcy52MS5Sb3V0ZVN0YXRlEhkKEWNlcnRpZmljYXRlX3JlYWR5GAMgASgIEhgKEHVwc3RyZWFtX2hlYWx0aHkYBCABKAgSEwoLcHVibGljX3VybHMYBSADKAkSDwoHbWVzc2FnZRgGIAEoCRIqCgVob3N0cxgHIAMoCzIbLmtpbGQuaW5ncmVzcy52MS5Ib3N0U3RhdHVzIlkKCkhvc3RTdGF0dXMSDAoEaG9zdBgBIAEoCRIRCglkbnNfcmVhZHkYAiABKAgSGQoRY2VydGlmaWNhdGVfcmVhZHkYAyABKAgSDwoHbWVzc2FnZRgEIAEoCSIUChJXYXRjaFN0YXR1c1JlcXVlc3QiYQoTV2F0Y2hTdGF0dXNSZXNwb25zZRIaChJhcHBsaWVkX2dlbmVyYXRpb24YASABKAQSLgoIc3RhdHVzZXMYAiADKAsyHC5raWxkLmluZ3Jlc3MudjEuUm91dGVTdGF0dXMiQwoPVmFsaWRhdGVSZXF1ZXN0EjAKCHNuYXBzaG90GAEgASgLMh4ua2lsZC5pbmdyZXNzLnYxLlJvdXRlU25hcHNob3QiRwoQVmFsaWRhdGVSZXNwb25zZRIzCgtkaWFnbm9zdGljcxgBIAEoCzIeLmtpbGQuY29tcG9uZW50LnYxLkRpYWdub3N0aWNzIkYKEkFwcGx5Um91dGVzUmVxdWVzdBIwCghzbmFwc2hvdBgBIAEoCzIeLmtpbGQuaW5ncmVzcy52MS5Sb3V0ZVNuYXBzaG90ImEKE0FwcGx5Um91dGVzUmVzcG9uc2USGgoSYXBwbGllZF9nZW5lcmF0aW9uGAEgASgEEi4KCHN0YXR1c2VzGAIgAygLMhwua2lsZC5pbmdyZXNzLnYxLlJvdXRlU3RhdHVzIhIKEEdldFN0YXR1c1JlcXVlc3QiXwoRR2V0U3RhdHVzUmVzcG9uc2USGgoSYXBwbGllZF9nZW5lcmF0aW9uGAEgASgEEi4KCHN0YXR1c2VzGAIgAygLMhwua2lsZC5pbmdyZXNzLnYxLlJvdXRlU3RhdHVzIjYKEUFjY2Vzc0xvZ3NSZXF1ZXN0Eg4KBmZvbGxvdxgBIAEoCBIRCglyb3V0ZV9pZHMYAiADKAkisgIKDkFjY2Vzc0xvZ0VudHJ5Eg8KB3RpbWVfbXMYASABKAMSEAoIcm91dGVfaWQYAiABKAkSFQoNZGVwbG95bWVudF9pZBgDIAEoCRIPCgdyZXBsaWNhGAQgASgJEg4KBm1ldGhvZBgFIAEoCRIMCgRob3N0GAYgASgJEgwKBHBhdGgYByABKAkSDgoGc3RhdHVzGAggASgNEhAKCGJ5dGVzX2luGAkgASgEEhEKCWJ5dGVzX291dBgKIAEoBBITCgtkdXJhdGlvbl9tcxgLIAEoDRITCgt1cHN0cmVhbV9tcxgMIAEoDRIQCgh0cmFjZV9pZBgNIAEoCRITCgtyZW1vdGVfYWRkchgOIAEoCRISCgp1c2VyX2FnZW50GA8gASgJEg8KB3J1bGVfaWQYECABKAkiRgoSQWNjZXNzTG9nc1Jlc3BvbnNlEjAKB2VudHJpZXMYASADKAsyHy5raWxkLmluZ3Jlc3MudjEuQWNjZXNzTG9nRW50cnkqQAoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDwoLUk9MRV9ST1VURVIQARIRCg1ST0xFX0VYUE9TVVJFEAIqiwEKB1Rsc01vZGUSGAoUVExTX01PREVfVU5TUEVDSUZJRUQQABIRCg1UTFNfTU9ERV9BVVRPEAESEgoOVExTX01PREVfRE5TMDEQAhIWChJUTFNfTU9ERV9PTl9ERU1BTkQQAxIVChFUTFNfTU9ERV9QUk9WSURFRBAEEhAKDFRMU19NT0RFX09GRhAFKoUBCg1FbmRwb2ludFN0YXRlEh4KGkVORFBPSU5UX1NUQVRFX1VOU1BFQ0lGSUVEEAASGQoVRU5EUE9JTlRfU1RBVEVfQUNUSVZFEAESGwoXRU5EUE9JTlRfU1RBVEVfRFJBSU5JTkcQAhIcChhFTkRQT0lOVF9TVEFURV9BQ1RJVkFUT1IQAypwCgpSb3V0ZVN0YXRlEhsKF1JPVVRFX1NUQVRFX1VOU1BFQ0lGSUVEEAASFwoTUk9VVEVfU1RBVEVfUEVORElORxABEhUKEVJPVVRFX1NUQVRFX1JFQURZEAISFQoRUk9VVEVfU1RBVEVfRVJST1IQAzKqBAoOSW5ncmVzc1NlcnZpY2USZAoPR2V0Q2FwYWJpbGl0aWVzEicua2lsZC5pbmdyZXNzLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaKC5raWxkLmluZ3Jlc3MudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USTwoIVmFsaWRhdGUSIC5raWxkLmluZ3Jlc3MudjEuVmFsaWRhdGVSZXF1ZXN0GiEua2lsZC5pbmdyZXNzLnYxLlZhbGlkYXRlUmVzcG9uc2USWAoLQXBwbHlSb3V0ZXMSIy5raWxkLmluZ3Jlc3MudjEuQXBwbHlSb3V0ZXNSZXF1ZXN0GiQua2lsZC5pbmdyZXNzLnYxLkFwcGx5Um91dGVzUmVzcG9uc2USUgoJR2V0U3RhdHVzEiEua2lsZC5pbmdyZXNzLnYxLkdldFN0YXR1c1JlcXVlc3QaIi5raWxkLmluZ3Jlc3MudjEuR2V0U3RhdHVzUmVzcG9uc2USWgoLV2F0Y2hTdGF0dXMSIy5raWxkLmluZ3Jlc3MudjEuV2F0Y2hTdGF0dXNSZXF1ZXN0GiQua2lsZC5pbmdyZXNzLnYxLldhdGNoU3RhdHVzUmVzcG9uc2UwARJXCgpBY2Nlc3NMb2dzEiIua2lsZC5pbmdyZXNzLnYxLkFjY2Vzc0xvZ3NSZXF1ZXN0GiMua2lsZC5pbmdyZXNzLnYxLkFjY2Vzc0xvZ3NSZXNwb25zZTABQjlaN2dpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvaW5ncmVzcy92MTtpbmdyZXNzdjFiBnByb3RvMw", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.ingress.v1.Capabilities
@@ -74,6 +74,26 @@ export type Capabilities = Message<"kild.ingress.v1.Capabilities"> & {
    * @generated from field: bool rate_limits = 10;
    */
   rateLimits: boolean;
+
+  /**
+   * Router rules (D27, D62): the condition fields and the actions this
+   * router compiles (see core/router for the format). Empty: no rules.
+   *
+   * @generated from field: repeated string rule_fields = 11;
+   */
+  ruleFields: string[];
+
+  /**
+   * @generated from field: repeated string rule_actions = 12;
+   */
+  ruleActions: string[];
+
+  /**
+   * Serves HttpRoute.pages and HttpRoute.maintenance.
+   *
+   * @generated from field: bool custom_pages = 13;
+   */
+  customPages: boolean;
 };
 
 /**
@@ -179,6 +199,20 @@ export type TlsPolicy = Message<"kild.ingress.v1.TlsPolicy"> & {
    * @generated from field: string certificate_ref = 3;
    */
   certificateRef: string;
+
+  /**
+   * PROVIDED: an uploaded certificate (full chain, leaf first) and its key,
+   * PEM. The key travels only over the component socket; routers keep it in
+   * memory or in their own 0600 storage.
+   *
+   * @generated from field: string certificate_pem = 4;
+   */
+  certificatePem: string;
+
+  /**
+   * @generated from field: string private_key_pem = 5;
+   */
+  privateKeyPem: string;
 };
 
 /**
@@ -187,6 +221,97 @@ export type TlsPolicy = Message<"kild.ingress.v1.TlsPolicy"> & {
  */
 export const TlsPolicySchema: GenMessage<TlsPolicy> = /*@__PURE__*/
   messageDesc(file_kild_ingress_v1_ingress, 4);
+
+/**
+ * The pages a router serves for a route while the app cannot answer. HTML
+ * with the placeholders {{request_id}} and {{status}} left for the router;
+ * empty: the router's own page.
+ *
+ * @generated from message kild.ingress.v1.RoutePages
+ */
+export type RoutePages = Message<"kild.ingress.v1.RoutePages"> & {
+  /**
+   * the upstream refused, crashed or timed out
+   *
+   * @generated from field: string upstream_error_html = 1;
+   */
+  upstreamErrorHtml: string;
+
+  /**
+   * no endpoints
+   *
+   * @generated from field: string deploying_html = 2;
+   */
+  deployingHtml: string;
+
+  /**
+   * the activator gave up waiting
+   *
+   * @generated from field: string waking_html = 3;
+   */
+  wakingHtml: string;
+
+  /**
+   * @generated from field: string maintenance_html = 4;
+   */
+  maintenanceHtml: string;
+};
+
+/**
+ * Describes the message kild.ingress.v1.RoutePages.
+ * Use `create(RoutePagesSchema)` to create a new message.
+ */
+export const RoutePagesSchema: GenMessage<RoutePages> = /*@__PURE__*/
+  messageDesc(file_kild_ingress_v1_ingress, 5);
+
+/**
+ * Maintenance mode: answer 503 with the maintenance page, except for the
+ * bypass ranges.
+ *
+ * @generated from message kild.ingress.v1.Maintenance
+ */
+export type Maintenance = Message<"kild.ingress.v1.Maintenance"> & {
+  /**
+   * @generated from field: bool active = 1;
+   */
+  active: boolean;
+
+  /**
+   * @generated from field: repeated string bypass_cidrs = 2;
+   */
+  bypassCidrs: string[];
+
+  /**
+   * @generated from field: uint32 retry_after_seconds = 3;
+   */
+  retryAfterSeconds: number;
+};
+
+/**
+ * Describes the message kild.ingress.v1.Maintenance.
+ * Use `create(MaintenanceSchema)` to create a new message.
+ */
+export const MaintenanceSchema: GenMessage<Maintenance> = /*@__PURE__*/
+  messageDesc(file_kild_ingress_v1_ingress, 6);
+
+/**
+ * Endpoints of another service a route rule may send requests to.
+ *
+ * @generated from message kild.ingress.v1.RuleTarget
+ */
+export type RuleTarget = Message<"kild.ingress.v1.RuleTarget"> & {
+  /**
+   * @generated from field: repeated kild.ingress.v1.Endpoint endpoints = 1;
+   */
+  endpoints: Endpoint[];
+};
+
+/**
+ * Describes the message kild.ingress.v1.RuleTarget.
+ * Use `create(RuleTargetSchema)` to create a new message.
+ */
+export const RuleTargetSchema: GenMessage<RuleTarget> = /*@__PURE__*/
+  messageDesc(file_kild_ingress_v1_ingress, 7);
 
 /**
  * @generated from message kild.ingress.v1.HttpRoute
@@ -269,6 +394,31 @@ export type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
    * @generated from field: string dns_target = 14;
    */
   dnsTarget: string;
+
+  /**
+   * Router rules in the router-neutral JSON format (core/router.Rule, a JSON
+   * array), run in order before the upstream. Empty: none.
+   *
+   * @generated from field: string rules_json = 15;
+   */
+  rulesJson: string;
+
+  /**
+   * @generated from field: kild.ingress.v1.RoutePages pages = 16;
+   */
+  pages?: RoutePages | undefined;
+
+  /**
+   * @generated from field: kild.ingress.v1.Maintenance maintenance = 17;
+   */
+  maintenance?: Maintenance | undefined;
+
+  /**
+   * Upstreams the rules' route actions name, by resource id.
+   *
+   * @generated from field: map<string, kild.ingress.v1.RuleTarget> rule_targets = 18;
+   */
+  ruleTargets: { [key: string]: RuleTarget };
 };
 
 /**
@@ -276,7 +426,7 @@ export type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
  * Use `create(HttpRouteSchema)` to create a new message.
  */
 export const HttpRouteSchema: GenMessage<HttpRoute> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 5);
+  messageDesc(file_kild_ingress_v1_ingress, 8);
 
 /**
  * @generated from message kild.ingress.v1.L4Route
@@ -322,7 +472,7 @@ export type L4Route = Message<"kild.ingress.v1.L4Route"> & {
  * Use `create(L4RouteSchema)` to create a new message.
  */
 export const L4RouteSchema: GenMessage<L4Route> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 6);
+  messageDesc(file_kild_ingress_v1_ingress, 9);
 
 /**
  * @generated from message kild.ingress.v1.RouteSnapshot
@@ -349,7 +499,7 @@ export type RouteSnapshot = Message<"kild.ingress.v1.RouteSnapshot"> & {
  * Use `create(RouteSnapshotSchema)` to create a new message.
  */
 export const RouteSnapshotSchema: GenMessage<RouteSnapshot> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 7);
+  messageDesc(file_kild_ingress_v1_ingress, 10);
 
 /**
  * @generated from message kild.ingress.v1.RouteStatus
@@ -396,7 +546,7 @@ export type RouteStatus = Message<"kild.ingress.v1.RouteStatus"> & {
  * Use `create(RouteStatusSchema)` to create a new message.
  */
 export const RouteStatusSchema: GenMessage<RouteStatus> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 8);
+  messageDesc(file_kild_ingress_v1_ingress, 11);
 
 /**
  * One host of an HTTP route.
@@ -434,7 +584,7 @@ export type HostStatus = Message<"kild.ingress.v1.HostStatus"> & {
  * Use `create(HostStatusSchema)` to create a new message.
  */
 export const HostStatusSchema: GenMessage<HostStatus> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 9);
+  messageDesc(file_kild_ingress_v1_ingress, 12);
 
 /**
  * @generated from message kild.ingress.v1.WatchStatusRequest
@@ -447,7 +597,7 @@ export type WatchStatusRequest = Message<"kild.ingress.v1.WatchStatusRequest"> &
  * Use `create(WatchStatusRequestSchema)` to create a new message.
  */
 export const WatchStatusRequestSchema: GenMessage<WatchStatusRequest> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 10);
+  messageDesc(file_kild_ingress_v1_ingress, 13);
 
 /**
  * @generated from message kild.ingress.v1.WatchStatusResponse
@@ -469,7 +619,7 @@ export type WatchStatusResponse = Message<"kild.ingress.v1.WatchStatusResponse">
  * Use `create(WatchStatusResponseSchema)` to create a new message.
  */
 export const WatchStatusResponseSchema: GenMessage<WatchStatusResponse> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 11);
+  messageDesc(file_kild_ingress_v1_ingress, 14);
 
 /**
  * @generated from message kild.ingress.v1.ValidateRequest
@@ -486,7 +636,7 @@ export type ValidateRequest = Message<"kild.ingress.v1.ValidateRequest"> & {
  * Use `create(ValidateRequestSchema)` to create a new message.
  */
 export const ValidateRequestSchema: GenMessage<ValidateRequest> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 12);
+  messageDesc(file_kild_ingress_v1_ingress, 15);
 
 /**
  * @generated from message kild.ingress.v1.ValidateResponse
@@ -503,7 +653,7 @@ export type ValidateResponse = Message<"kild.ingress.v1.ValidateResponse"> & {
  * Use `create(ValidateResponseSchema)` to create a new message.
  */
 export const ValidateResponseSchema: GenMessage<ValidateResponse> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 13);
+  messageDesc(file_kild_ingress_v1_ingress, 16);
 
 /**
  * @generated from message kild.ingress.v1.ApplyRoutesRequest
@@ -520,7 +670,7 @@ export type ApplyRoutesRequest = Message<"kild.ingress.v1.ApplyRoutesRequest"> &
  * Use `create(ApplyRoutesRequestSchema)` to create a new message.
  */
 export const ApplyRoutesRequestSchema: GenMessage<ApplyRoutesRequest> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 14);
+  messageDesc(file_kild_ingress_v1_ingress, 17);
 
 /**
  * @generated from message kild.ingress.v1.ApplyRoutesResponse
@@ -542,7 +692,7 @@ export type ApplyRoutesResponse = Message<"kild.ingress.v1.ApplyRoutesResponse">
  * Use `create(ApplyRoutesResponseSchema)` to create a new message.
  */
 export const ApplyRoutesResponseSchema: GenMessage<ApplyRoutesResponse> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 15);
+  messageDesc(file_kild_ingress_v1_ingress, 18);
 
 /**
  * @generated from message kild.ingress.v1.GetStatusRequest
@@ -555,7 +705,7 @@ export type GetStatusRequest = Message<"kild.ingress.v1.GetStatusRequest"> & {
  * Use `create(GetStatusRequestSchema)` to create a new message.
  */
 export const GetStatusRequestSchema: GenMessage<GetStatusRequest> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 16);
+  messageDesc(file_kild_ingress_v1_ingress, 19);
 
 /**
  * @generated from message kild.ingress.v1.GetStatusResponse
@@ -577,7 +727,7 @@ export type GetStatusResponse = Message<"kild.ingress.v1.GetStatusResponse"> & {
  * Use `create(GetStatusResponseSchema)` to create a new message.
  */
 export const GetStatusResponseSchema: GenMessage<GetStatusResponse> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 17);
+  messageDesc(file_kild_ingress_v1_ingress, 20);
 
 /**
  * @generated from message kild.ingress.v1.AccessLogsRequest
@@ -601,7 +751,7 @@ export type AccessLogsRequest = Message<"kild.ingress.v1.AccessLogsRequest"> & {
  * Use `create(AccessLogsRequestSchema)` to create a new message.
  */
 export const AccessLogsRequestSchema: GenMessage<AccessLogsRequest> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 18);
+  messageDesc(file_kild_ingress_v1_ingress, 21);
 
 /**
  * The fixed access-log schema (docs/09-observability.md).
@@ -683,6 +833,13 @@ export type AccessLogEntry = Message<"kild.ingress.v1.AccessLogEntry"> & {
    * @generated from field: string user_agent = 15;
    */
   userAgent: string;
+
+  /**
+   * the router rule that decided (terminal), if any
+   *
+   * @generated from field: string rule_id = 16;
+   */
+  ruleId: string;
 };
 
 /**
@@ -690,7 +847,7 @@ export type AccessLogEntry = Message<"kild.ingress.v1.AccessLogEntry"> & {
  * Use `create(AccessLogEntrySchema)` to create a new message.
  */
 export const AccessLogEntrySchema: GenMessage<AccessLogEntry> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 19);
+  messageDesc(file_kild_ingress_v1_ingress, 22);
 
 /**
  * @generated from message kild.ingress.v1.AccessLogsResponse
@@ -707,7 +864,7 @@ export type AccessLogsResponse = Message<"kild.ingress.v1.AccessLogsResponse"> &
  * Use `create(AccessLogsResponseSchema)` to create a new message.
  */
 export const AccessLogsResponseSchema: GenMessage<AccessLogsResponse> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 20);
+  messageDesc(file_kild_ingress_v1_ingress, 23);
 
 /**
  * @generated from enum kild.ingress.v1.Role

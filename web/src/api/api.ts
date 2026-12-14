@@ -11,6 +11,7 @@ import type {
   Deployment,
   Environment,
   EnvironmentView,
+  Dependency,
   FileMountInput,
   ID,
   Icon,
@@ -56,6 +57,8 @@ export interface ResourcePatch {
   /** Replaces the environment's shared variables attached to this resource, by key. */
   sharedVariables?: string[];  /** Replaces the mounted files, in tab order ([] unmounts all). At most limits.service.files; paths unique per service. */
   files?: FileMountInput[];
+  /** Replaces the services it starts after ([] clears them); the server refuses cycles. */
+  dependsOn?: Dependency[];
 }
 
 export interface LogQuery {

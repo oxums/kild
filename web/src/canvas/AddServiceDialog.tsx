@@ -126,7 +126,7 @@ export function AddServiceDialog({
       }}
     >
       <Base.Portal>
-        <Base.Backdrop className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[2px] transition-opacity duration-[calc(200ms*var(--k-dur,1))] ease-out data-starting-style:opacity-0 data-ending-style:opacity-0" />
+        <Base.Backdrop className="fixed inset-0 z-50 bg-scrim/45 backdrop-blur-[2px] transition-opacity duration-[calc(200ms*var(--k-dur,1))] ease-out data-starting-style:opacity-0 data-ending-style:opacity-0" />
         <Base.Popup
           aria-label="Add to the canvas"
           initialFocus={() => document.querySelector<HTMLElement>(focusable)}

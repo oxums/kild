@@ -189,7 +189,7 @@ function Header({ envId, id, tab, onTabChange, onClose }: { envId: string; id: s
         <button
           type="button"
           aria-label="Change icon"
-          className="grid size-11 shrink-0 place-items-center rounded-md transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out hover:bg-white/[0.05] active:scale-[0.94] data-popup-open:bg-white/[0.07]"
+          className="grid size-11 shrink-0 place-items-center rounded-md transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.05] active:scale-[0.94] data-popup-open:bg-tint/[0.07]"
         >
           <ResourceIcon icon={r.icon} size={34} />
         </button>

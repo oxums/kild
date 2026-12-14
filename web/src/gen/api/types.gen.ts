@@ -20,6 +20,42 @@ export type AcceptInBody = {
     token: string;
 };
 
+export type Action = {
+    /**
+     * block and respond: the response body.
+     */
+    body?: string;
+    /**
+     * cache: the caching override.
+     */
+    cache?: Cache;
+    /**
+     * headers: changes to the request or the response; respond: response headers.
+     */
+    headers?: Array<HeaderOp> | null;
+    /**
+     * redirect: an absolute http(s) URL or a path. Placeholders: {path}, {query}, {uri}, {host}, $1–$9 (from pattern).
+     */
+    location?: string;
+    /**
+     * rewrite: the new path (and optional ?query). Same placeholders as location.
+     */
+    path?: string;
+    /**
+     * redirect and rewrite: a regular expression the path must also match; its groups are $1–$9.
+     */
+    pattern?: string;
+    /**
+     * route: the id of another service in the same environment.
+     */
+    service?: string;
+    /**
+     * block (400–599, default 403), redirect (301, 302, 303, 307, 308; default 302), respond (200–599, default 200).
+     */
+    status?: number;
+    type: 'block' | 'redirect' | 'respond' | 'rewrite' | 'headers' | 'cache' | 'route';
+};
+
 export type AdminOutBody = {
     /**
      * Records dropped because the export queue was full.
@@ -120,6 +156,19 @@ export type ApplyInBody2 = {
 export type ApplyOutBody = {
     deployments: Array<DeploymentView> | null;
     revision: number;
+};
+
+export type Approval = {
+    at: string;
+    /**
+     * The forge login, when given there.
+     */
+    login?: string;
+    userId: string;
+    /**
+     * Where it was given.
+     */
+    via?: 'dashboard' | 'cli' | 'github' | 'chat' | '';
 };
 
 export type ApproveInBody = {
@@ -298,6 +347,106 @@ export type BackupUsage = {
     count: number;
 };
 
+export type BranchDatabase = {
+    /**
+     * Ids of the environments that have it.
+     */
+    environments: Array<string> | null;
+    name: string;
+};
+
+export type BranchInBody = {
+    /**
+     * This environment's name: its databases' data is replaced once the copy is deployed (or swapped in).
+     */
+    confirm?: string;
+    /**
+     * Names; empty = every database both have.
+     */
+    databases?: Array<string> | null;
+    /**
+     * The environment to copy from (same project).
+     */
+    from: string;
+};
+
+export type BranchItem = {
+    /**
+     * dump: the source backup it restores.
+     */
+    backupId?: string;
+    /**
+     * A post-copy hook runs.
+     */
+    hook: boolean;
+    /**
+     * snapshot: an instant copy-on-write clone. dump: a backup restored as a staged restore. unavailable: see reason.
+     */
+    method: 'snapshot' | 'dump' | 'unavailable';
+    name: string;
+    /**
+     * Why the method was chosen, or why there is none and how to get one.
+     */
+    reason?: string;
+    /**
+     * dump: the staged restore to swap in once ready.
+     */
+    restoreId?: string;
+    /**
+     * The copy gets new passwords.
+     */
+    rotate: boolean;
+    /**
+     * snapshot: the snapshot reused (empty = a fresh one is taken).
+     */
+    snapshot?: string;
+    sourceId: string;
+    targetId: string;
+    /**
+     * snapshot: the new volume staged in your draft.
+     */
+    volume?: string;
+};
+
+export type BranchPlan = {
+    databases: Array<BranchItem> | null;
+    from: Environment;
+    to: Environment;
+};
+
+export type BranchPolicy = {
+    /**
+     * The database's name (the same in every environment of the project).
+     */
+    database: string;
+    /**
+     * New PR environments start with a copy of this database.
+     */
+    enabled: boolean;
+    /**
+     * Shell command run inside the copied database once it is up, e.g. psql -c "UPDATE users SET email = id || '@example.test'".
+     */
+    hook?: string;
+    /**
+     * Reuse a snapshot up to this old; 0 = always take a fresh one.
+     */
+    maxSnapshotAgeMinutes: number;
+    projectId: string;
+    /**
+     * Give the copy new passwords so the source's never work on it. Default true.
+     */
+    rotateCredentials?: boolean;
+    sourceEnvironmentId?: string;
+};
+
+export type BranchingView = {
+    /**
+     * Databases with data (a volume) in the project, by name.
+     */
+    databases: Array<BranchDatabase> | null;
+    policies: Array<BranchPolicy> | null;
+};
+
 export type BucketKeyView = {
     accessKeyId: string;
     createdAt: string;
@@ -410,6 +559,17 @@ export type BulkResult = {
     resourceId: string;
 };
 
+export type Cache = {
+    /**
+     * set: browsers and CDNs keep it ttl seconds; cdn: only shared caches (s-maxage); bypass: never stored.
+     */
+    mode: 'set' | 'cdn' | 'bypass';
+    /**
+     * Seconds (set and cdn).
+     */
+    ttl?: number;
+};
+
 export type CacheFreed = {
     /**
      * Instances that failed, with why; the others were still pruned.
@@ -490,6 +650,74 @@ export type CacheUsage = {
     projects: Array<CacheProjectUsage> | null;
 };
 
+export type CanvasNote = {
+    /**
+     * A colour of the theme's note palette, so notes read in every theme.
+     */
+    color: 'yellow' | 'orange' | 'pink' | 'violet' | 'blue' | 'green' | 'grey';
+    createdBy?: string;
+    /**
+     * Height.
+     */
+    h: number;
+    /**
+     * note_… id.
+     */
+    id: string;
+    /**
+     * Markdown.
+     */
+    text: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    /**
+     * Width.
+     */
+    w: number;
+    /**
+     * Left edge on the canvas, in canvas units (the same space as node positions).
+     */
+    x: number;
+    /**
+     * Top edge.
+     */
+    y: number;
+};
+
+export type CanvasNoteInput = {
+    /**
+     * Default: yellow.
+     */
+    color?: string;
+    /**
+     * 0: 150.
+     */
+    h?: number;
+    text?: string;
+    /**
+     * 0: 220.
+     */
+    w?: number;
+    x: number;
+    y: number;
+};
+
+export type CanvasNotePatch = {
+    color?: string;
+    h?: number;
+    text?: string;
+    w?: number;
+    x?: number;
+    y?: number;
+};
+
+export type CanvasNoteRect = {
+    h?: number;
+    w?: number;
+    x: number;
+    y: number;
+};
+
 export type CapOutBody = {
     /**
      * The bound volume component, e.g. v/dir.
@@ -510,6 +738,11 @@ export type Capability = {
      * The systemd unit that applies requests, e.g. kild-update.service.
      */
     unit?: string;
+};
+
+export type Caps = {
+    actions: Array<string> | null;
+    fields: Array<string> | null;
 };
 
 export type CatalogFunction = {
@@ -563,6 +796,49 @@ export type CatalogResource = {
     ref: string;
 };
 
+export type Certificate = {
+    chainLength: number;
+    createdAt: string;
+    /**
+     * The signing request (PEM), while pending.
+     */
+    csr?: string;
+    /**
+     * SHA-256 of the leaf, hex.
+     */
+    fingerprint: string;
+    /**
+     * The names it covers (SANs), wildcards included.
+     */
+    hosts: Array<string> | null;
+    id: string;
+    /**
+     * Hosts of this project's services it serves now.
+     */
+    inUse?: Array<string> | null;
+    issuer: string;
+    keyType: string;
+    name: string;
+    notAfter: string;
+    notBefore: string;
+    /**
+     * A signing request waiting for its certificate.
+     */
+    pending?: boolean;
+    projectId: string;
+    selfSigned: boolean;
+    subject: string;
+    /**
+     * Browsers would trust it (verified against this server's system roots).
+     */
+    trusted: boolean;
+    updatedAt: string;
+    /**
+     * What to know about it (not publicly trusted, root included).
+     */
+    warnings?: Array<string> | null;
+};
+
 export type ChangeInBody = {
     /**
      * For files: the environment's shared files to set (null removes one and unmounts it everywhere).
@@ -596,6 +872,14 @@ export type ChangeInBody = {
 };
 
 export type ChangeRequestView = {
+    /**
+     * Who approved so far.
+     */
+    approvals?: Array<Approval> | null;
+    /**
+     * Who approved so far, in order (deploy gates: several approvals).
+     */
+    approvers?: Array<AuthorView> | null;
     author?: AuthorView;
     authorId: string;
     /**
@@ -607,6 +891,10 @@ export type ChangeRequestView = {
      */
     changes: number;
     changesetId: string;
+    /**
+     * Deploy approvals: the commit being deployed, when it came from git.
+     */
+    commitSha?: string;
     createdAt: string;
     decidedAt?: string;
     decidedBy?: string;
@@ -616,11 +904,23 @@ export type ChangeRequestView = {
      */
     deploy: boolean;
     /**
+     * Deploy approvals: the deployments it lets start.
+     */
+    deploymentIds?: Array<string> | null;
+    /**
      * Open requests, single reads: what approving would change.
      */
     diff?: DocumentDiff;
     environmentId: string;
+    /**
+     * An open request lapses then.
+     */
+    expiresAt?: string;
     id: string;
+    /**
+     * Empty: a draft to apply. deploy: deployments waiting for approval.
+     */
+    kind?: 'deploy' | '';
     /**
      * What the change does, from its author.
      */
@@ -631,10 +931,30 @@ export type ChangeRequestView = {
      */
     reason?: string;
     /**
+     * Deploy approvals: owner/name of the repository, when it came from git.
+     */
+    repository?: string;
+    /**
+     * Approvals needed; 0 or 1: one.
+     */
+    required?: number;
+    /**
+     * Deploy approvals: the services, in the same order.
+     */
+    resourceIds?: Array<string> | null;
+    /**
      * The revision approving it created.
      */
     revision?: number;
-    state: 'open' | 'approved' | 'rejected' | 'withdrawn';
+    /**
+     * The source provider instance that reports it (GitHub check run).
+     */
+    source?: string;
+    state: 'open' | 'approved' | 'rejected' | 'withdrawn' | 'expired';
+    /**
+     * Deploy approvals: what started the deployments (manual, push, update, iac, assistant, schedule, rollback).
+     */
+    trigger?: string;
     updatedAt: string;
 };
 
@@ -903,6 +1223,32 @@ export type ComponentView = {
     version?: string;
 };
 
+export type Cond = {
+    /**
+     * Every one must hold (And).
+     */
+    all?: Array<Cond> | null;
+    /**
+     * At least one must hold (Or).
+     */
+    any?: Array<Cond> | null;
+    field?: 'path' | 'host' | 'method' | 'query' | 'header' | 'cookie' | 'ip' | 'country' | 'user_agent';
+    /**
+     * The query parameter, header or cookie name.
+     */
+    key?: string;
+    /**
+     * Negate the test or group.
+     */
+    not?: boolean;
+    op?: 'equals' | 'glob' | 'prefix' | 'suffix' | 'contains' | 'regex' | 'in' | 'cidr' | 'exists';
+    value?: string;
+    /**
+     * For in and cidr.
+     */
+    values?: Array<string> | null;
+};
+
 export type ConfigInBody = {
     /**
      * The new config. Secrets left out keep their stored value; null clears one.
@@ -1032,6 +1378,23 @@ export type CreateInBody1 = {
     permission: 'read' | 'readwrite';
 };
 
+export type CronMonitorView = {
+    /**
+     * Why the job could not be read (the monitor keeps its state).
+     */
+    error?: string;
+    monitor: Monitor;
+    /**
+     * heartbeat: the path to call (append /start, /fail, /log or /<exit status>); prefix it with this server's address.
+     */
+    pingUrl?: string;
+    /**
+     * Newest first, with what monitoring found wrong with each.
+     */
+    runs: Array<Run> | null;
+    status: CronmonStatus;
+};
+
 export type CronRun = {
     deploymentId: string;
     durationMs?: number;
@@ -1054,6 +1417,41 @@ export type CronRun = {
     trigger: 'schedule' | 'manual';
 };
 
+export type CronSpec = {
+    /**
+     * Which problems alert: missed, late, failed, overrun, unusual. Empty: all of them.
+     */
+    alertOn?: Array<string> | null;
+    /**
+     * How long after its time a run may start before it counts as late or missed. 0: cronmon.default_grace.
+     */
+    graceSeconds?: number;
+    /**
+     * A run taking longer than this is too long. 0: heartbeat: no limit; service: its run timeout (a timed-out run).
+     */
+    maxRuntimeSeconds?: number;
+    /**
+     * heartbeat: the job runs every this many seconds (instead of a schedule).
+     */
+    periodSeconds?: number;
+    /**
+     * heartbeat: the secret part of the ping URL /v1/ping/{monitorId}/{pingToken}.
+     */
+    readonly pingToken?: string;
+    /**
+     * heartbeat: when the job runs, five cron fields or @daily…; prefix CRON_TZ=Europe/Rome for a time zone (default UTC). Or set periodSeconds.
+     */
+    schedule?: string;
+    /**
+     * service: a Kild cron service (serviceId), watched through its runs. heartbeat: a job anywhere else that calls the ping URL.
+     */
+    source: 'service' | 'heartbeat';
+    /**
+     * A successful run taking more than this many times the median of recent runs is unusual. 0: cronmon.unusual_factor.
+     */
+    unusualFactor?: number;
+};
+
 export type CronView = {
     /**
      * The scheduled deployment; empty until one is active.
@@ -1073,6 +1471,32 @@ export type CronView = {
      * Each run is stopped after this long (cronTimeout or deploy.cron.max_runtime).
      */
     timeoutMs: number;
+};
+
+export type CronmonStatus = {
+    lastRun?: Run;
+    message: string;
+    /**
+     * When the next run is due.
+     */
+    nextAt?: string;
+    problem?: '' | 'missed' | 'late' | 'failed' | 'overrun' | 'unusual';
+    /**
+     * new: no run seen yet. up: the last run was fine. running: a run is going. late: past its time, inside the grace time. down: a problem the monitor alerts on.
+     */
+    state: 'new' | 'up' | 'running' | 'late' | 'down';
+};
+
+export type CsrInBody = {
+    /**
+     * The names to request, e.g. app.example.com or *.example.com.
+     */
+    hosts: Array<string> | null;
+    /**
+     * Default ecdsa (P-256).
+     */
+    keyType?: 'ecdsa' | 'rsa';
+    name?: string;
 };
 
 export type DbClassification = {
@@ -1237,9 +1661,30 @@ export type DelInBody = {
     prefix?: string;
 };
 
+export type DeleteItem = {
+    /**
+     * Holds data that is lost (databases, volumes, buckets).
+     */
+    data: boolean;
+    id?: string;
+    kind: string;
+    name: string;
+};
+
 export type DepDetailBody = {
     deployment: DeploymentView;
     transitions: Array<DeploymentTransition> | null;
+};
+
+export type Dependency = {
+    /**
+     * What it must reach first. Empty: healthy.
+     */
+    condition?: 'started' | 'healthy' | 'completed' | '';
+    /**
+     * Resource id of the dependency.
+     */
+    service: string;
 };
 
 export type DeployTemplateInput = {
@@ -1497,6 +1942,11 @@ export type DocumentDiff = {
     resources: Array<ResourceDiff> | null;
 };
 
+export type DomainPosition = {
+    x: number;
+    y: number;
+};
+
 export type DupInBody = {
     /**
      * staged: the copy arrives as your staged changes in the new environment (review, then deploy). apply: applied at once. deploy: applied and every service deployed.
@@ -1742,6 +2192,13 @@ export type ExchangeOut = {
     token_type: string;
 };
 
+export type ExpireInBody = {
+    /**
+     * The environment's name; required when the lifetime deletes.
+     */
+    confirm?: string;
+};
+
 export type ExportView = {
     createdAt: string;
     /**
@@ -1804,6 +2261,13 @@ export type ExtView = {
     title?: string;
 };
 
+export type ExtendInBody = {
+    /**
+     * 0 = envs.lifetime.extend_days.
+     */
+    days?: number;
+};
+
 export type FieldChange = {
     after: unknown;
     before: unknown;
@@ -1861,7 +2325,10 @@ export type FileMount = {
     encoding?: string;
     id: string;
     mode?: number;
+    onChange?: string;
     path: string;
+    reloadCommand?: string;
+    reloadSignal?: string;
     sealed?: boolean;
     shared?: string;
     template?: boolean;
@@ -1886,9 +2353,21 @@ export type FileMountInput = {
      */
     mode?: string;
     /**
+     * When the content changes: redeploy (default), or rewrite the file in the running service and send a signal or run a command. Falls back to redeploy where the backend cannot rewrite files.
+     */
+    onChange?: '' | 'redeploy' | 'signal' | 'command';
+    /**
      * Absolute path inside the service; unique in the service, not under /proc, /sys or /dev, not inside a volume's mount path.
      */
     path: string;
+    /**
+     * onChange command: run with /bin/sh -c in each replica, e.g. nginx -s reload.
+     */
+    reloadCommand?: string;
+    /**
+     * onChange signal: SIGHUP (default), SIGUSR1, SIGUSR2…
+     */
+    reloadSignal?: string;
     /**
      * Encrypt the content at rest and never return it (a secret file such as a private key).
      */
@@ -1949,7 +2428,13 @@ export type FileView = {
      * The file name (the path's last element).
      */
     name: string;
+    /**
+     * What a content change does (P2b live reload).
+     */
+    onChange: 'redeploy' | 'signal' | 'command';
     path: string;
+    reloadCommand?: string;
+    reloadSignal?: string;
     sealed: boolean;
     shared?: string;
     /**
@@ -1959,6 +2444,201 @@ export type FileView = {
     source: 'text' | 'upload' | 'variable' | 'shared';
     template: boolean;
     variable?: string;
+};
+
+export type GateApprovalRule = {
+    /**
+     * The person who started a deploy (or asked for a change) may approve it.
+     */
+    allowSelf?: boolean;
+    /**
+     * Only deploys of a revision that deleted resources.
+     */
+    destructiveOnly?: boolean;
+    enabled: boolean;
+    /**
+     * A pending approval lapses after this long; 0: the gates.approval.expiry setting.
+     */
+    expiryMinutes?: number;
+    /**
+     * Approvals needed; 0 or 1: one.
+     */
+    required?: number;
+    /**
+     * Project or workspace roles who may approve (owner, editor, deployer, admin, member).
+     */
+    roles?: Array<string> | null;
+    /**
+     * What needs approval: manual, push, update, iac, assistant, schedule, rollback. Empty: everything but rollback.
+     */
+    triggers?: Array<string> | null;
+    /**
+     * User ids who may approve. With roles empty too: anyone who may manage the environment.
+     */
+    users?: Array<string> | null;
+};
+
+export type GateBreakGlass = {
+    /**
+     * Project, workspace or instance roles (owner, admin…).
+     */
+    roles?: Array<string> | null;
+    users?: Array<string> | null;
+};
+
+export type GatePolicy = {
+    /**
+     * Deploys that need approval. Off when absent or disabled.
+     */
+    approval?: GateApprovalRule;
+    /**
+     * Who may override approvals and windows with a written reason.
+     */
+    breakGlass?: GateBreakGlass;
+    /**
+     * Scheduled changes when the environment changed meanwhile; empty: the gates.schedule.on_conflict setting.
+     */
+    onConflict?: 'rebase' | 'fail' | '';
+    updatedAt?: string;
+    updatedBy?: string;
+    /**
+     * Freeze (deny) and deploy (allow) windows.
+     */
+    windows?: Array<GateWindow> | null;
+};
+
+export type GateSchedule = {
+    applyAt: string;
+    authorId: string;
+    /**
+     * The head revision when it was scheduled.
+     */
+    baseRevision: number;
+    changes: number;
+    changesetId: string;
+    createdAt: string;
+    /**
+     * Deploy the changed resources once applied.
+     */
+    deploy: boolean;
+    environmentId: string;
+    id: string;
+    message?: string;
+    /**
+     * Why it failed, or what applying did.
+     */
+    note?: string;
+    /**
+     * Empty: the environment's policy, else gates.schedule.on_conflict.
+     */
+    onConflict?: 'rebase' | 'fail' | '';
+    projectId: string;
+    /**
+     * The revision applying it created.
+     */
+    revision?: number;
+    state: 'scheduled' | 'applied' | 'failed' | 'cancelled';
+    /**
+     * The zone it was scheduled in, for showing it back.
+     */
+    timeZone?: string;
+    updatedAt: string;
+};
+
+export type GateWindow = {
+    disabled?: boolean;
+    /**
+     * Triggers it does not hold back, e.g. rollback during a freeze (Argo CD's manualSync).
+     */
+    exempt?: Array<string> | null;
+    /**
+     * One-off: opens at this time.
+     */
+    from?: string;
+    /**
+     * Stable id; filled in when empty.
+     */
+    id?: string;
+    kind: 'deny' | 'allow';
+    /**
+     * Recurring: how long it stays open, e.g. 3840 for Friday 16:00 to Monday 08:00.
+     */
+    minutes?: number;
+    /**
+     * Shown in the waiting reason, e.g. Weekend freeze.
+     */
+    name: string;
+    /**
+     * Recurring: when it opens, five cron fields (minute hour day month weekday), e.g. "0 16 * * 5" for Fridays at 16:00.
+     */
+    schedule?: string;
+    /**
+     * IANA name such as Europe/Rome; empty: UTC.
+     */
+    timeZone?: string;
+    /**
+     * One-off: closes at this time.
+     */
+    until?: string;
+    readonly workspace?: boolean;
+};
+
+export type GateWindowState = {
+    blocked: boolean;
+    reason?: string;
+    /**
+     * When deploys may go again (a freeze ends, a deploy window opens).
+     */
+    until?: string;
+    /**
+     * The window holding deploys back.
+     */
+    window?: string;
+};
+
+export type GatesGitHubSettings = {
+    /**
+     * Config entry gates.github.approvals (project scope).
+     */
+    approvals: boolean;
+    /**
+     * Config entry gates.github.write_access_enough (project scope).
+     */
+    writeAccessEnough: boolean;
+};
+
+export type GatesView = {
+    /**
+     * You may override approvals and windows with a reason.
+     */
+    canBreakGlass: boolean;
+    /**
+     * You may change this environment's gates.
+     */
+    canManage: boolean;
+    /**
+     * You may change the workspace's windows.
+     */
+    canManageWorkspace: boolean;
+    github: GatesGitHubSettings;
+    /**
+     * What windows say about a manual deploy at this moment.
+     */
+    now: GateWindowState;
+    policy: GatePolicy;
+    /**
+     * Scheduled changes that have not run yet.
+     */
+    schedules: Array<GateSchedule> | null;
+    /**
+     * Deployments in Waiting, with the reason as their message.
+     */
+    waiting: Array<DeploymentView> | null;
+    workspaceId: string;
+    /**
+     * Windows every environment of the workspace has (edit them on the workspace).
+     */
+    workspaceWindows: Array<GateWindow> | null;
 };
 
 export type GitHubAccount = {
@@ -2044,6 +2724,17 @@ export type GitHubSources = {
     webhooksReachable: boolean;
 };
 
+export type GlassInBody = {
+    /**
+     * Must be true: break glass is always audited and announced.
+     */
+    confirm?: boolean;
+    /**
+     * Why this cannot wait. Kept in the audit log and sent to the project.
+     */
+    reason: string;
+};
+
 export type GrantsInBody = {
     /**
      * The complete list; empty makes the instance usable by everyone.
@@ -2064,9 +2755,34 @@ export type GroupMapping = {
     workspaceId?: string;
 };
 
+export type HeaderOp = {
+    name: string;
+    /**
+     * Default set.
+     */
+    op?: 'set' | 'add' | 'remove';
+    value?: string;
+    /**
+     * Default response.
+     */
+    where?: 'request' | 'response';
+};
+
 export type HealthResponse = {
     status: string;
     version: string;
+};
+
+export type HistoryEntry = {
+    /**
+     * The author's name; empty for system changes.
+     */
+    author?: string;
+    authorId?: string;
+    createdAt: string;
+    head?: boolean;
+    message?: string;
+    number: number;
 };
 
 export type HistoryOutBody = {
@@ -2075,6 +2791,41 @@ export type HistoryOutBody = {
      */
     items: Array<AlertEvent> | null;
     next?: string;
+};
+
+export type HistoryPage = {
+    head: number;
+    items: Array<HistoryEntry> | null;
+    next?: string;
+};
+
+export type HistoryPoint = {
+    /**
+     * Resource id → the newest deployment made from this revision or an earlier one.
+     */
+    deployments: {
+        [key: string]: DeploymentView;
+    };
+    /**
+     * From this revision to the head (what restoring would change), values masked.
+     */
+    diff: DocumentDiff;
+    /**
+     * Variable values are masked; marks says which differ from the head.
+     */
+    document: Document;
+    marks: {
+        [key: string]: {
+            [key: string]: string;
+        };
+    };
+    /**
+     * Canvas positions (kept per project, not per revision: today's).
+     */
+    positions: {
+        [key: string]: DomainPosition;
+    };
+    revision: HistoryEntry;
 };
 
 export type Host = {
@@ -2105,6 +2856,39 @@ export type Host = {
     os: string;
     publicIp?: string;
     systemd: boolean;
+};
+
+export type HostMemory = {
+    availableBytes: number;
+    /**
+     * Memory PSI full avg10: percent of the last 10 s every task waited on memory.
+     */
+    pressureFull: number;
+    /**
+     * Memory PSI some avg10: percent of the last 10 s some task waited on memory.
+     */
+    pressureSome: number;
+    /**
+     * False when the kernel has no pressure stall information (CONFIG_PSI off, or not Linux).
+     */
+    psi: boolean;
+    totalBytes: number;
+};
+
+export type HostMemoryView = {
+    /**
+     * Why host memory cannot be read here (not Linux, no /proc).
+     */
+    error?: string;
+    host: HostMemory;
+    /**
+     * The services that would be put to sleep, first first.
+     */
+    order: Array<PressureVictim> | null;
+    /**
+     * Why the host counts as short of memory now; empty when it does not.
+     */
+    pressured?: string;
 };
 
 export type HubStats = {
@@ -2634,6 +3418,101 @@ export type Item = {
     time: string;
 };
 
+export type LayoutInBody = {
+    /**
+     * Note id → new place (and size).
+     */
+    notes: {
+        [key: string]: CanvasNoteRect;
+    };
+};
+
+export type Lifetime = {
+    /**
+     * What happens on expiry. sleep keeps everything and can be undone; delete removes the environment.
+     */
+    action: 'sleep' | 'delete';
+    /**
+     * delete: the final backups.
+     */
+    readonly backups?: Array<string> | null;
+    days: number;
+    readonly default?: boolean;
+    environmentId: string;
+    /**
+     * When it expired (the action started).
+     */
+    readonly expiredAt?: string;
+    /**
+     * fixed: when it expires. idle: the last computed deadline.
+     */
+    expiresAt?: string;
+    /**
+     * idle: an extension counts as activity.
+     */
+    extendedAt?: string;
+    /**
+     * delete: back up every database and backed-up volume first; a failed backup stops the deletion.
+     */
+    finalBackup: boolean;
+    /**
+     * fixed: expires at expiresAt. idle: expires after days without deploys, service-to-service traffic or an extension.
+     */
+    mode: 'fixed' | 'idle';
+    /**
+     * The last thing that happened, in one sentence.
+     */
+    readonly note?: string;
+    /**
+     * Never expires, even as a PR environment with a project default.
+     */
+    off?: boolean;
+    projectId: string;
+    readonly setBy?: string;
+    readonly state: '' | 'expired' | 'backing_up' | 'deleting' | 'blocked';
+    readonly warnedAt?: string;
+};
+
+export type LifetimeView = {
+    /**
+     * When it expires, as of now.
+     */
+    deadline?: string;
+    /**
+     * What deleting the environment removes, for the confirmation.
+     */
+    deletes: Array<DeleteItem> | null;
+    /**
+     * What Extend adds by default (envs.lifetime.extend_days).
+     */
+    extendDays: number;
+    /**
+     * idle lifetimes: the newest deploy, traffic or extension.
+     */
+    lastActivity?: string;
+    /**
+     * Absent: the environment never expires.
+     */
+    lifetime?: Lifetime;
+    prDefault: LifetimeViewPrDefaultStruct;
+    /**
+     * A PR environment: the project's default applies unless it has its own.
+     */
+    preview: boolean;
+    /**
+     * Protected environments cannot have a lifetime.
+     */
+    protected: boolean;
+};
+
+export type LifetimeViewPrDefaultStruct = {
+    action: string;
+    /**
+     * envs.lifetime.pr_idle_days (0 = off).
+     */
+    days: number;
+};
+
 export type ListBucketKeysResponse = {
     items: Array<BucketKeyView> | null;
 };
@@ -2695,6 +3574,14 @@ export type ListOutBody4 = {
 
 export type ListOutBody5 = {
     items: Array<SnapshotView> | null;
+};
+
+export type ListOutBody6 = {
+    items: Array<CronMonitorView> | null;
+};
+
+export type ListOutBody7 = {
+    items: Array<CanvasNote> | null;
 };
 
 export type ListRestore = {
@@ -2788,6 +3675,69 @@ export type LogsOutBody = {
      * Pass as cursor for the next page.
      */
     next?: string;
+};
+
+export type MaintInBody = {
+    /**
+     * Client addresses or ranges (CIDR) that still reach the app.
+     */
+    bypass?: Array<string> | null;
+    /**
+     * Required to switch maintenance on or schedule it: visitors get the maintenance page instead of the app.
+     */
+    confirm?: boolean;
+    /**
+     * On (within the window when one is set).
+     */
+    enabled: boolean;
+    /**
+     * Scheduled end; absent: until switched off.
+     */
+    endsAt?: string;
+    /**
+     * Why, shown on the built-in page and in the activity feed.
+     */
+    message?: string;
+    /**
+     * Seconds sent as Retry-After; 0: router.maintenance.retry_after.
+     */
+    retryAfter?: number;
+    /**
+     * Scheduled start; absent: now.
+     */
+    startsAt?: string;
+};
+
+export type MaintenanceView = {
+    /**
+     * On right now.
+     */
+    active: boolean;
+    /**
+     * Client addresses or ranges (CIDR) that still reach the app.
+     */
+    bypass?: Array<string> | null;
+    /**
+     * On (within the window when one is set).
+     */
+    enabled: boolean;
+    /**
+     * Scheduled end; absent: until switched off.
+     */
+    endsAt?: string;
+    /**
+     * Why, shown on the built-in page and in the activity feed.
+     */
+    message?: string;
+    /**
+     * Seconds sent as Retry-After; 0: router.maintenance.retry_after.
+     */
+    retryAfter?: number;
+    /**
+     * Scheduled start; absent: now.
+     */
+    startsAt?: string;
+    updatedAt?: string;
 };
 
 export type ManifestOutBody = {
@@ -2976,6 +3926,10 @@ export type Monitor = {
     readonly createdAt: string;
     readonly createdBy?: string;
     /**
+     * cron: what to watch and which problems alert (core/cronmon).
+     */
+    cron?: CronSpec;
+    /**
      * Default true. Off: not evaluated (state paused).
      */
     enabled?: boolean;
@@ -3005,9 +3959,9 @@ export type Monitor = {
      */
     keyword?: string;
     /**
-     * metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check.
+     * metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
      */
-    kind: 'metric' | 'logs' | 'absence' | 'uptime';
+    kind: 'metric' | 'logs' | 'absence' | 'uptime' | 'cron';
     /**
      * uptime: default GET.
      */
@@ -3134,7 +4088,7 @@ export type Note = {
      * The variable or domain concerned.
      */
     key?: string;
-    kind: 'sealed_variable' | 'secret_variable' | 'reference_dropped' | 'custom_domain' | 'tcp_proxy' | 'domain_renamed' | 'starts_empty' | 'branch_kept';
+    kind: 'sealed_variable' | 'secret_variable' | 'reference_dropped' | 'custom_domain' | 'tcp_proxy' | 'domain_renamed' | 'starts_empty' | 'branch_kept' | 'database_branched' | 'branch_failed';
     /**
      * The resource's name; empty for shared variables.
      */
@@ -3289,9 +4243,25 @@ export type ObjectView = {
     size: number;
 };
 
+export type Occurrence = {
+    from: string;
+    until: string;
+};
+
 export type OptionsOutBody = {
     limits: TokensLimits;
     scopes: Array<TokensScope> | null;
+};
+
+export type OrderOutBody = {
+    /**
+     * Waves of resource ids: each wave starts after the ones before it.
+     */
+    start: Array<Array<string> | null> | null;
+    /**
+     * The same, reversed: dependents stop first.
+     */
+    stop: Array<Array<string> | null> | null;
 };
 
 export type OtlpOutBody = {
@@ -3309,6 +4279,25 @@ export type OtlpOutBody = {
     env: {
         [key: string]: string;
     };
+};
+
+export type Pages = {
+    /**
+     * No deployment is running yet (503).
+     */
+    deploying?: string;
+    /**
+     * Maintenance mode is on (503).
+     */
+    maintenance?: string;
+    /**
+     * The app refused the connection, crashed or timed out (502/504).
+     */
+    upstreamError?: string;
+    /**
+     * Waking from sleep took too long (503).
+     */
+    waking?: string;
 };
 
 export type Panel = {
@@ -3367,6 +4356,11 @@ export type PauseInBody = {
 
 export type PinInBody = {
     pinned: boolean;
+};
+
+export type PingOutBody = {
+    kind: string;
+    ok: boolean;
 };
 
 export type Plan = {
@@ -3433,6 +4427,17 @@ export type PolicyInBody1 = {
     timezone?: string;
 };
 
+export type PolicyInBody2 = {
+    enabled: boolean;
+    hook?: string;
+    maxSnapshotAgeMinutes?: number;
+    rotateCredentials?: boolean;
+    /**
+     * Copy from this environment; empty = the PR environment's base.
+     */
+    sourceEnvironmentId?: string;
+};
+
 export type PoolingInBody = {
     defaultPoolSize?: number;
     enabled: boolean;
@@ -3490,6 +4495,24 @@ export type PresignOutBody = {
     url: string;
 };
 
+export type PressureVictim = {
+    deploymentId: string;
+    environmentId: string;
+    memoryBytes: number;
+    name: string;
+    /**
+     * Above its soft memory limit (OOM kill threshold on).
+     */
+    overLimit: boolean;
+    /**
+     * In a PR environment.
+     */
+    preview: boolean;
+    priority: 'normal' | 'low';
+    projectId: string;
+    resourceId: string;
+};
+
 export type Preview = {
     approvedAt?: string;
     approvedBy?: string;
@@ -3524,6 +4547,23 @@ export type Preview = {
     state: 'awaiting_approval' | 'active' | 'closing';
     title?: string;
     updatedAt: string;
+};
+
+export type PreviewInBody = {
+    /**
+     * Upcoming openings per window; 0: 3.
+     */
+    count?: number;
+    /**
+     * Default manual.
+     */
+    trigger?: string;
+    windows: Array<GateWindow> | null;
+};
+
+export type PreviewOutBody = {
+    now: GateWindowState;
+    windows: Array<WindowPreview> | null;
 };
 
 export type PreviewSettings = {
@@ -3737,6 +4777,42 @@ export type PutDocInBody = {
     message?: string;
 };
 
+export type PutInBody = {
+    /**
+     * Deploys that need approval. Off when absent or disabled.
+     */
+    approval?: GateApprovalRule;
+    /**
+     * Who may override approvals and windows with a written reason.
+     */
+    breakGlass?: GateBreakGlass;
+    /**
+     * Required when the change turns approvals off, lowers the approvals needed, or removes a freeze.
+     */
+    confirmWeaken?: boolean;
+    /**
+     * Scheduled changes when the environment changed meanwhile; empty: the gates.schedule.on_conflict setting.
+     */
+    onConflict?: 'rebase' | 'fail' | '';
+    updatedAt?: string;
+    updatedBy?: string;
+    /**
+     * Freeze (deny) and deploy (allow) windows.
+     */
+    windows?: Array<GateWindow> | null;
+};
+
+export type PutInBody1 = {
+    action: 'sleep' | 'delete';
+    /**
+     * The environment's name; required when action is delete.
+     */
+    confirm?: string;
+    days: number;
+    finalBackup?: boolean;
+    mode: 'fixed' | 'idle';
+};
+
 export type QueryInBody = {
     /**
      * Needed with write: any text for an ordinary write; the database's name, typed exactly, for a dangerous one (see classify).
@@ -3927,15 +5003,28 @@ export type ReposOutBody = {
 };
 
 export type Request = {
-    action: string;
-    at: string;
-    id: string;
-    requestedBy: string;
-    restoreDatabase?: boolean;
-    settings?: {
-        [key: string]: unknown;
+    /**
+     * Two-letter country code, for country conditions.
+     */
+    country?: string;
+    /**
+     * Request headers, Cookie included.
+     */
+    headers?: {
+        [key: string]: string;
     };
-    version?: string;
+    /**
+     * The client address. Default 203.0.113.10.
+     */
+    ip?: string;
+    /**
+     * Default GET.
+     */
+    method?: string;
+    /**
+     * A full URL (https://app.example.com/a?b=1) or a path.
+     */
+    url: string;
 };
 
 export type ResendInBody = {
@@ -3993,6 +5082,7 @@ export type Resource = {
     bindings?: {
         [key: string]: string;
     };
+    dependsOn?: Array<Dependency> | null;
     files?: Array<FileMount> | null;
     group?: string;
     hostname?: string;
@@ -4023,6 +5113,10 @@ export type ResourcePatch = {
     config?: {
         [key: string]: unknown;
     };
+    /**
+     * Replaces the services it waits for when it starts ([] none). Cycles are refused here (ops_gates.go).
+     */
+    dependsOn?: Array<Dependency>;
     /**
      * Replaces the mounted files, in tab order ([] unmounts all). At most limits.service.files; paths unique per service.
      */
@@ -4065,6 +5159,7 @@ export type ResourceView = {
         [key: string]: unknown;
     };
     configSchema?: unknown;
+    dependsOn?: Array<Dependency> | null;
     environmentId: string;
     /**
      * Mounted single files (D24), in tab order.
@@ -4156,12 +5251,67 @@ export type RestoreInBody1 = {
     name?: string;
 };
 
+export type RestoreInBody2 = {
+    /**
+     * The environment's name; required when restoring removes resources.
+     */
+    confirm?: string;
+};
+
+export type RestorePlan = {
+    /**
+     * From your draft (or the head) to the revision, values masked.
+     */
+    diff: DocumentDiff;
+    /**
+     * Databases and volumes restoring brings back: they come back as configuration only, without their old data (data time travel is P4b).
+     */
+    empty: Array<string> | null;
+    /**
+     * Resources restoring removes (their data is deleted on deploy).
+     */
+    removes: Array<string> | null;
+    revision: number;
+};
+
 export type RestoreStep = {
     finishedAt: string | null;
     message: string;
     name: string;
     startedAt: string | null;
     state: 'pending' | 'running' | 'done' | 'failed' | 'skipped';
+};
+
+export type Result = {
+    body?: string;
+    /**
+     * The terminal rule's id.
+     */
+    decidedBy?: string;
+    location?: string;
+    outcome: 'service' | 'block' | 'redirect' | 'respond';
+    /**
+     * The path and query the service receives.
+     */
+    path: string;
+    /**
+     * Headers the service receives, after the rules.
+     */
+    requestHeaders?: {
+        [key: string]: string;
+    };
+    /**
+     * Headers the rules put on the response (removed ones are empty).
+     */
+    responseHeaders?: {
+        [key: string]: string;
+    };
+    /**
+     * Another service a route rule picked.
+     */
+    service?: string;
+    status?: number;
+    steps: Array<RouterStep> | null;
 };
 
 export type Revision = {
@@ -4245,6 +5395,118 @@ export type RotateOutBody1 = {
      * The new token: same name, type, binding and scopes.
      */
     token: Token;
+};
+
+export type RouterError = {
+    message: string;
+    path: string;
+};
+
+export type RouterFormat = {
+    actions: Array<string> | null;
+    /**
+     * Kild's own pages, a starting point for custom ones.
+     */
+    builtinPages: Pages;
+    fields: Array<string> | null;
+    limits: RouterLimits;
+    ops: Array<string> | null;
+    pagePlaceholders: Array<string> | null;
+    /**
+     * For redirect locations and rewrite paths, plus $1–$9.
+     */
+    placeholders: Array<string> | null;
+    /**
+     * Fields and actions every enabled router can run; others are refused when staged.
+     */
+    supported: Caps;
+    /**
+     * Actions that end the request at the router.
+     */
+    terminal: Array<string> | null;
+};
+
+export type RouterLimits = {
+    maxBodyBytes: number;
+    maxBypass: number;
+    maxConditions: number;
+    maxPageBytes: number;
+    maxPattern: number;
+    maxRules: number;
+    maxValues: number;
+};
+
+export type RouterStep = {
+    effect?: string;
+    matched: boolean;
+    name?: string;
+    ruleId: string;
+    /**
+     * Switched off, or after the deciding rule.
+     */
+    skipped?: boolean;
+    /**
+     * Each test, with whether it held.
+     */
+    why?: Array<string> | null;
+};
+
+export type Rule = {
+    /**
+     * Switched off: kept, never matched.
+     */
+    disabled?: boolean;
+    /**
+     * Stable id: lowercase letters, digits and dashes. Access logs name the rule that decided by it.
+     */
+    id: string;
+    /**
+     * What the rule is for, shown on its card.
+     */
+    name?: string;
+    then: Action;
+    /**
+     * The condition. Absent: every request.
+     */
+    when?: Cond;
+};
+
+export type RuleHits = {
+    /**
+     * By rule id; maintenance under "maintenance".
+     */
+    hits: {
+        [key: string]: number;
+    };
+    note?: string;
+    since: string;
+};
+
+export type Run = {
+    durationMs?: number;
+    exitCode?: number;
+    finishedAt?: string;
+    id: string;
+    /**
+     * How long after its time it started.
+     */
+    lateMs?: number;
+    message?: string;
+    /**
+     * Heartbeat: the body of the finishing ping. Kild runs: the last lines of output.
+     */
+    output?: string;
+    /**
+     * Any of late, failed, overrun, unusual, missed.
+     */
+    problems?: Array<string> | null;
+    /**
+     * When it was due (Kild runs; heartbeat runs of a schedule or period).
+     */
+    scheduledAt?: string;
+    startedAt?: string;
+    status: 'running' | 'succeeded' | 'failed' | 'timed_out' | 'skipped' | 'missed';
+    trigger: 'schedule' | 'manual' | 'ping';
 };
 
 export type SshInfo = {
@@ -4386,6 +5648,45 @@ export type SsoProviderView = {
      */
     syncRemove: boolean;
     updatedAt: string;
+};
+
+export type Saved = {
+    error?: string;
+    id: string;
+    kind: 'snapshot' | 'backup';
+    name?: string;
+    /**
+     * The volume (snapshot) or resource (backup) it was taken of.
+     */
+    resourceId: string;
+    /**
+     * Backups run as jobs: pending until they finish.
+     */
+    state: 'done' | 'pending' | 'failed';
+};
+
+export type SchedInBody = {
+    /**
+     * When to apply, RFC 3339 with an offset, e.g. 2026-12-19T22:00:00+01:00.
+     */
+    applyAt: string;
+    /**
+     * Required when the changes delete resources.
+     */
+    confirmDestructive?: boolean;
+    /**
+     * Deploy the changed resources once applied.
+     */
+    deploy?: boolean;
+    message?: string;
+    /**
+     * Empty: the environment's policy, else gates.schedule.on_conflict.
+     */
+    onConflict?: 'rebase' | 'fail' | '';
+    /**
+     * IANA zone it was picked in (shown back); empty: UTC.
+     */
+    timeZone?: string;
 };
 
 export type SchemaIssue = {
@@ -4650,11 +5951,79 @@ export type Sizes = {
     volumes: number;
 };
 
-export type SkipBody = {
+export type SleepInBody = {
+    enabled: boolean;
     /**
-     * Digest to skip (skip only). Default: the newest.
+     * Resource ids never put to sleep.
      */
-    digest?: string;
+    exclude?: Array<string> | null;
+    /**
+     * IANA name, e.g. Europe/Rome. Empty: UTC.
+     */
+    timeZone: string;
+    /**
+     * Resource ids a request may wake during sleep hours.
+     */
+    wakeOnRequest?: Array<string> | null;
+    /**
+     * When the environment is awake.
+     */
+    windows: Array<Window> | null;
+};
+
+export type SleepSchedule = {
+    /**
+     * The schedule has put the environment to sleep.
+     */
+    readonly asleep: boolean;
+    readonly changedAt?: string;
+    enabled: boolean;
+    environmentId: string;
+    /**
+     * Resource ids the schedule never puts to sleep.
+     */
+    exclude: Array<string> | null;
+    /**
+     * Why the last sleep or wake did not fully happen, and what to do.
+     */
+    readonly lastError?: string;
+    projectId: string;
+    /**
+     * Deployments the schedule put to sleep in this sleep period; only these are woken again.
+     */
+    readonly slept?: Array<string> | null;
+    /**
+     * IANA name, e.g. Europe/Rome. Daylight saving is followed.
+     */
+    timeZone: string;
+    /**
+     * Resource ids a request may wake during sleep hours. Others stay asleep and answer 503 until the schedule or Wake now wakes them.
+     */
+    wakeOnRequest: Array<string> | null;
+    wakeUntil?: string;
+    /**
+     * When the environment is awake; outside every window it sleeps.
+     */
+    windows: Array<Window> | null;
+};
+
+export type SleepView = {
+    /**
+     * Whether the schedule wants the environment awake now.
+     */
+    awake: boolean;
+    /**
+     * When it next sleeps or wakes (within envs.sleep.next_change_horizon).
+     */
+    nextChange?: string;
+    /**
+     * The schedule (a disabled default when none is set).
+     */
+    schedule: SleepSchedule;
+    /**
+     * Deployments sleeping now (by the schedule, idle sleep or by hand).
+     */
+    sleeping: number;
 };
 
 export type SmtpInBody = {
@@ -4673,7 +6042,7 @@ export type SnapshotView = {
     exclusiveBytes?: number;
     id: string;
     name: string;
-    reason: 'manual' | 'backup' | 'pre-restore';
+    reason: 'manual' | 'backup' | 'pre-restore' | 'pre-update';
     /**
      * What the volume held when it was taken (0 if the driver doesn't know).
      */
@@ -5406,6 +6775,23 @@ export type TracesOutBody = {
     items: Array<TraceView> | null;
 };
 
+export type TryInBody = {
+    request: Request;
+    /**
+     * Rules to try (the editor's draft). Absent: the applied ones.
+     */
+    rules?: Array<Rule>;
+};
+
+export type TryResult = {
+    /**
+     * Problems with the rules (JSON pointers under the rules array); nothing ran.
+     */
+    errors?: Array<RouterError> | null;
+    result?: Result;
+    valid: boolean;
+};
+
 export type Url = {
     name: string;
     resourceId: string;
@@ -5419,6 +6805,21 @@ export type UnreadOutBody = {
     unread: number;
 };
 
+export type UpdateBody = {
+    /**
+     * apply: required for databases (a new database version can change its data files). restore: required.
+     */
+    confirm?: boolean;
+    /**
+     * Deprecated (P2): same as version.
+     */
+    digest?: string;
+    /**
+     * skip, unskip: the version (a digest or a tag). Default: the newest.
+     */
+    version?: string;
+};
+
 export type UpdateError = {
     code: string;
     fix?: string;
@@ -5427,11 +6828,16 @@ export type UpdateError = {
 };
 
 export type UpdateEvent = {
-    action: 'following' | 'found' | 'staged' | 'deploying' | 'updated' | 'failed' | 'rolled-back' | 'skipped' | 'error';
+    action: 'following' | 'found' | 'staged' | 'waiting' | 'preparing' | 'deploying' | 'updated' | 'failed' | 'rolled-back' | 'restored' | 'skipped' | 'error';
     at: string;
+    changelog?: string;
     deploymentId?: string;
     from?: string;
     message: string;
+    /**
+     * What was taken before this update.
+     */
+    saved?: Array<Saved> | null;
     to?: string;
 };
 
@@ -5447,43 +6853,91 @@ export type UpdateProgress = {
     total?: number;
 };
 
+export type UpdateRequest = {
+    action: string;
+    at: string;
+    id: string;
+    requestedBy: string;
+    restoreDatabase?: boolean;
+    settings?: {
+        [key: string]: unknown;
+    };
+    version?: string;
+};
+
 export type UpdateState = {
+    before: 'none' | 'snapshot' | 'backup' | 'both';
+    /**
+     * Release notes of the newest version, from its org.opencontainers.image.source or .url label.
+     */
+    changelog?: string;
+    /**
+     * The changeset a staged tag update waits in.
+     */
+    changesetId?: string;
     checkedAt?: string;
     /**
-     * Digest considered deployed (what the tag pointed to when following started, or the last applied update).
+     * The version deployed: a digest (digest track) or a tag.
      */
     current?: string;
     deploymentId?: string;
     environmentId: string;
     error?: string;
+    /**
+     * What is followed: the tag (digest track) or the repository, with source and track.
+     */
+    follow: string;
     foundAt?: string;
+    /**
+     * The document's image before the update in progress (tag updates revert to it).
+     */
+    fromImage?: string;
     /**
      * Newest first.
      */
     history: Array<UpdateEvent> | null;
     /**
-     * The followed reference.
+     * The image as the document has it.
      */
     image: string;
+    kind?: string;
     /**
-     * Digest the tag points to at the last check.
+     * The newest version allowed, at the last check.
      */
     latest?: string;
+    /**
+     * The image reference that update deploys.
+     */
+    latestImage?: string;
     liveAt?: string;
     mode: string;
     name: string;
     nextCheck?: string;
+    preparedAt?: string;
     projectId: string;
     resourceId: string;
     /**
-     * Digests never applied automatically (failed updates, or skipped by hand).
+     * Taken before the update in progress or the last one.
+     */
+    saved: Array<Saved> | null;
+    /**
+     * Versions never applied automatically (failed updates, or skipped by hand). The settings' skip list adds to it.
      */
     skipped: Array<string> | null;
-    status: 'up-to-date' | 'available' | 'staged' | 'deploying' | 'soaking' | 'rolled-back' | 'failed' | 'skipped' | 'error' | '';
+    source: 'image' | 'template';
+    status: 'up-to-date' | 'available' | 'staged' | 'waiting' | 'preparing' | 'deploying' | 'soaking' | 'rolled-back' | 'failed' | 'skipped' | 'error' | '';
     /**
-     * Digest an update deployment in progress runs.
+     * The version an update in progress applies.
      */
     target?: string;
+    targetImage?: string;
+    track: 'digest' | 'patch' | 'minor' | 'major' | 'pattern';
+    /**
+     * Why an automatic update waits.
+     */
+    waiting?: string;
+    window?: string;
+    windowOpens?: string;
 };
 
 export type UpdateStatus = {
@@ -5503,7 +6957,7 @@ export type UpdateStatus = {
     /**
      * A request written by the dashboard that root has not picked up yet.
      */
-    pending?: Request;
+    pending?: UpdateRequest;
     /**
      * The current or last update run.
      */
@@ -5517,6 +6971,21 @@ export type UpdateStatus = {
      * Run says running but has not moved for update.health.timeout + 10 minutes: the updater was killed.
      */
     stale?: boolean;
+};
+
+export type UploadBody = {
+    /**
+     * PEM: your certificate first, then the intermediates (full chain).
+     */
+    certificate: string;
+    /**
+     * Default: the first host it covers.
+     */
+    name?: string;
+    /**
+     * PEM, unencrypted. Leave out when completing a signing request made in Kild, or when replacing a certificate whose key stays the same.
+     */
+    privateKey?: string;
 };
 
 export type UpstreamInBody = {
@@ -5695,6 +7164,13 @@ export type VolumeView = {
      * The size group it shares, if any.
      */
     volumeGroup?: string;
+};
+
+export type WakeInBody = {
+    /**
+     * Keep it awake this long despite the schedule. 0 = envs.sleep.wake_hours.
+     */
+    hours?: number;
 };
 
 export type Webhook = {
@@ -5895,6 +7371,32 @@ export type WebhookSecrets = {
     secret: string;
 };
 
+export type Window = {
+    /**
+     * Days the window starts on: sun, mon, tue, wed, thu, fri, sat.
+     */
+    days: Array<string> | null;
+    /**
+     * HH:MM. Earlier than wake: the window ends the next day.
+     */
+    sleep: string;
+    /**
+     * HH:MM, 24-hour, in the schedule's time zone.
+     */
+    wake: string;
+};
+
+export type WindowPreview = {
+    /**
+     * What is wrong with it and how to fix it.
+     */
+    error?: string;
+    id: string;
+    name: string;
+    openNow: boolean;
+    upcoming: Array<Occurrence> | null;
+};
+
 export type WireRef = {
     a: string;
     b: string;
@@ -5945,6 +7447,19 @@ export type WsInBody = {
     slug?: string;
 };
 
+export type WsOutBody = {
+    canManage: boolean;
+    windows: Array<GateWindow> | null;
+};
+
+export type WsPutInBody = {
+    /**
+     * Required when a freeze is removed or disabled.
+     */
+    confirmWeaken?: boolean;
+    windows: Array<GateWindow> | null;
+};
+
 export type AlertsOutBodyWritable = {
     /**
      * Monitors that are pending, firing or resolving.
@@ -5955,6 +7470,54 @@ export type AlertsOutBodyWritable = {
      */
     history: Array<AlertEvent> | null;
     next?: string;
+};
+
+export type CronMonitorViewWritable = {
+    /**
+     * Why the job could not be read (the monitor keeps its state).
+     */
+    error?: string;
+    monitor: MonitorWritable;
+    /**
+     * heartbeat: the path to call (append /start, /fail, /log or /<exit status>); prefix it with this server's address.
+     */
+    pingUrl?: string;
+    /**
+     * Newest first, with what monitoring found wrong with each.
+     */
+    runs: Array<Run> | null;
+    status: CronmonStatus;
+};
+
+export type CronSpecWritable = {
+    /**
+     * Which problems alert: missed, late, failed, overrun, unusual. Empty: all of them.
+     */
+    alertOn?: Array<string> | null;
+    /**
+     * How long after its time a run may start before it counts as late or missed. 0: cronmon.default_grace.
+     */
+    graceSeconds?: number;
+    /**
+     * A run taking longer than this is too long. 0: heartbeat: no limit; service: its run timeout (a timed-out run).
+     */
+    maxRuntimeSeconds?: number;
+    /**
+     * heartbeat: the job runs every this many seconds (instead of a schedule).
+     */
+    periodSeconds?: number;
+    /**
+     * heartbeat: when the job runs, five cron fields or @daily…; prefix CRON_TZ=Europe/Rome for a time zone (default UTC). Or set periodSeconds.
+     */
+    schedule?: string;
+    /**
+     * service: a Kild cron service (serviceId), watched through its runs. heartbeat: a job anywhere else that calls the ping URL.
+     */
+    source: 'service' | 'heartbeat';
+    /**
+     * A successful run taking more than this many times the median of recent runs is unusual. 0: cronmon.unusual_factor.
+     */
+    unusualFactor?: number;
 };
 
 export type DashboardWritable = {
@@ -5979,6 +7542,160 @@ export type DashboardWritable = {
     shared?: boolean;
 };
 
+export type GatePolicyWritable = {
+    /**
+     * Deploys that need approval. Off when absent or disabled.
+     */
+    approval?: GateApprovalRule;
+    /**
+     * Who may override approvals and windows with a written reason.
+     */
+    breakGlass?: GateBreakGlass;
+    /**
+     * Scheduled changes when the environment changed meanwhile; empty: the gates.schedule.on_conflict setting.
+     */
+    onConflict?: 'rebase' | 'fail' | '';
+    updatedAt?: string;
+    updatedBy?: string;
+    /**
+     * Freeze (deny) and deploy (allow) windows.
+     */
+    windows?: Array<GateWindowWritable> | null;
+};
+
+export type GateWindowWritable = {
+    disabled?: boolean;
+    /**
+     * Triggers it does not hold back, e.g. rollback during a freeze (Argo CD's manualSync).
+     */
+    exempt?: Array<string> | null;
+    /**
+     * One-off: opens at this time.
+     */
+    from?: string;
+    /**
+     * Stable id; filled in when empty.
+     */
+    id?: string;
+    kind: 'deny' | 'allow';
+    /**
+     * Recurring: how long it stays open, e.g. 3840 for Friday 16:00 to Monday 08:00.
+     */
+    minutes?: number;
+    /**
+     * Shown in the waiting reason, e.g. Weekend freeze.
+     */
+    name: string;
+    /**
+     * Recurring: when it opens, five cron fields (minute hour day month weekday), e.g. "0 16 * * 5" for Fridays at 16:00.
+     */
+    schedule?: string;
+    /**
+     * IANA name such as Europe/Rome; empty: UTC.
+     */
+    timeZone?: string;
+    /**
+     * One-off: closes at this time.
+     */
+    until?: string;
+};
+
+export type GatesViewWritable = {
+    /**
+     * You may override approvals and windows with a reason.
+     */
+    canBreakGlass: boolean;
+    /**
+     * You may change this environment's gates.
+     */
+    canManage: boolean;
+    /**
+     * You may change the workspace's windows.
+     */
+    canManageWorkspace: boolean;
+    github: GatesGitHubSettings;
+    /**
+     * What windows say about a manual deploy at this moment.
+     */
+    now: GateWindowState;
+    policy: GatePolicyWritable;
+    /**
+     * Scheduled changes that have not run yet.
+     */
+    schedules: Array<GateSchedule> | null;
+    /**
+     * Deployments in Waiting, with the reason as their message.
+     */
+    waiting: Array<DeploymentView> | null;
+    workspaceId: string;
+    /**
+     * Windows every environment of the workspace has (edit them on the workspace).
+     */
+    workspaceWindows: Array<GateWindowWritable> | null;
+};
+
+export type LifetimeWritable = {
+    /**
+     * What happens on expiry. sleep keeps everything and can be undone; delete removes the environment.
+     */
+    action: 'sleep' | 'delete';
+    days: number;
+    environmentId: string;
+    /**
+     * fixed: when it expires. idle: the last computed deadline.
+     */
+    expiresAt?: string;
+    /**
+     * idle: an extension counts as activity.
+     */
+    extendedAt?: string;
+    /**
+     * delete: back up every database and backed-up volume first; a failed backup stops the deletion.
+     */
+    finalBackup: boolean;
+    /**
+     * fixed: expires at expiresAt. idle: expires after days without deploys, service-to-service traffic or an extension.
+     */
+    mode: 'fixed' | 'idle';
+    /**
+     * Never expires, even as a PR environment with a project default.
+     */
+    off?: boolean;
+    projectId: string;
+};
+
+export type LifetimeViewWritable = {
+    /**
+     * When it expires, as of now.
+     */
+    deadline?: string;
+    /**
+     * What deleting the environment removes, for the confirmation.
+     */
+    deletes: Array<DeleteItem> | null;
+    /**
+     * What Extend adds by default (envs.lifetime.extend_days).
+     */
+    extendDays: number;
+    /**
+     * idle lifetimes: the newest deploy, traffic or extension.
+     */
+    lastActivity?: string;
+    /**
+     * Absent: the environment never expires.
+     */
+    lifetime?: LifetimeWritable;
+    prDefault: LifetimeViewPrDefaultStruct;
+    /**
+     * A PR environment: the project's default applies unless it has its own.
+     */
+    preview: boolean;
+    /**
+     * Protected environments cannot have a lifetime.
+     */
+    protected: boolean;
+};
+
 export type ListOutBody3Writable = {
     /**
      * With their current state; firing first.
@@ -5993,6 +7710,10 @@ export type ListOutBody4Writable = {
     items: Array<DashboardWritable> | null;
 };
 
+export type ListOutBody6Writable = {
+    items: Array<CronMonitorViewWritable> | null;
+};
+
 export type MonitorWritable = {
     /**
      * metric: each fires when any series breaches (replicas, services); sum and avg combine the series first. Default each.
@@ -6002,6 +7723,10 @@ export type MonitorWritable = {
      * metric: how each series is reduced over the window. Default avg.
      */
     aggregate?: 'avg' | 'max' | 'min' | 'sum' | 'last';
+    /**
+     * cron: what to watch and which problems alert (core/cronmon).
+     */
+    cron?: CronSpecWritable;
     /**
      * Default true. Off: not evaluated (state paused).
      */
@@ -6031,9 +7756,9 @@ export type MonitorWritable = {
      */
     keyword?: string;
     /**
-     * metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check.
+     * metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
      */
-    kind: 'metric' | 'logs' | 'absence' | 'uptime';
+    kind: 'metric' | 'logs' | 'absence' | 'uptime' | 'cron';
     /**
      * uptime: default GET.
      */
@@ -6087,6 +7812,98 @@ export type MonitorWritable = {
      * How far back to look. 0: monitors.default_window.
      */
     windowSeconds?: number;
+};
+
+export type PreviewInBodyWritable = {
+    /**
+     * Upcoming openings per window; 0: 3.
+     */
+    count?: number;
+    /**
+     * Default manual.
+     */
+    trigger?: string;
+    windows: Array<GateWindowWritable> | null;
+};
+
+export type PutInBodyWritable = {
+    /**
+     * Deploys that need approval. Off when absent or disabled.
+     */
+    approval?: GateApprovalRule;
+    /**
+     * Who may override approvals and windows with a written reason.
+     */
+    breakGlass?: GateBreakGlass;
+    /**
+     * Required when the change turns approvals off, lowers the approvals needed, or removes a freeze.
+     */
+    confirmWeaken?: boolean;
+    /**
+     * Scheduled changes when the environment changed meanwhile; empty: the gates.schedule.on_conflict setting.
+     */
+    onConflict?: 'rebase' | 'fail' | '';
+    updatedAt?: string;
+    updatedBy?: string;
+    /**
+     * Freeze (deny) and deploy (allow) windows.
+     */
+    windows?: Array<GateWindowWritable> | null;
+};
+
+export type SleepScheduleWritable = {
+    enabled: boolean;
+    environmentId: string;
+    /**
+     * Resource ids the schedule never puts to sleep.
+     */
+    exclude: Array<string> | null;
+    projectId: string;
+    /**
+     * IANA name, e.g. Europe/Rome. Daylight saving is followed.
+     */
+    timeZone: string;
+    /**
+     * Resource ids a request may wake during sleep hours. Others stay asleep and answer 503 until the schedule or Wake now wakes them.
+     */
+    wakeOnRequest: Array<string> | null;
+    wakeUntil?: string;
+    /**
+     * When the environment is awake; outside every window it sleeps.
+     */
+    windows: Array<Window> | null;
+};
+
+export type SleepViewWritable = {
+    /**
+     * Whether the schedule wants the environment awake now.
+     */
+    awake: boolean;
+    /**
+     * When it next sleeps or wakes (within envs.sleep.next_change_horizon).
+     */
+    nextChange?: string;
+    /**
+     * The schedule (a disabled default when none is set).
+     */
+    schedule: SleepScheduleWritable;
+    /**
+     * Deployments sleeping now (by the schedule, idle sleep or by hand).
+     */
+    sleeping: number;
+};
+
+export type WsOutBodyWritable = {
+    canManage: boolean;
+    windows: Array<GateWindowWritable> | null;
+};
+
+export type WsPutInBodyWritable = {
+    /**
+     * Required when a freeze is removed or disabled.
+     */
+    confirmWeaken?: boolean;
+    windows: Array<GateWindowWritable> | null;
 };
 
 export type RunDoctorData = {
@@ -7369,6 +9186,71 @@ export type CacheUsageResponses = {
 
 export type CacheUsageResponse = CacheUsageResponses[keyof CacheUsageResponses];
 
+export type DeleteCertificateData = {
+    body?: never;
+    path: {
+        /**
+         * Certificate id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Required: its domains go back to automatic certificates (or none, where they cannot be issued).
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/certificates/{id}';
+};
+
+export type DeleteCertificateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteCertificateError = DeleteCertificateErrors[keyof DeleteCertificateErrors];
+
+export type DeleteCertificateResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteCertificateResponse = DeleteCertificateResponses[keyof DeleteCertificateResponses];
+
+export type ReplaceCertificateData = {
+    body: UploadBody;
+    path: {
+        /**
+         * Certificate id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/certificates/{id}';
+};
+
+export type ReplaceCertificateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ReplaceCertificateError = ReplaceCertificateErrors[keyof ReplaceCertificateErrors];
+
+export type ReplaceCertificateResponses = {
+    /**
+     * OK
+     */
+    200: Certificate;
+};
+
+export type ReplaceCertificateResponse = ReplaceCertificateResponses[keyof ReplaceCertificateResponses];
+
 export type WithdrawChangeRequestData = {
     body?: never;
     path: {
@@ -8104,6 +9986,33 @@ export type AbortDeploymentResponses = {
 };
 
 export type AbortDeploymentResponse = AbortDeploymentResponses[keyof AbortDeploymentResponses];
+
+export type BreakGlassData = {
+    body: GlassInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/deployments/{id}/break-glass';
+};
+
+export type BreakGlassErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type BreakGlassError = BreakGlassErrors[keyof BreakGlassErrors];
+
+export type BreakGlassResponses = {
+    /**
+     * OK
+     */
+    200: DeploymentView;
+};
+
+export type BreakGlassResponse = BreakGlassResponses[keyof BreakGlassResponses];
 
 export type RollbackDeploymentData = {
     body?: never;
@@ -8945,6 +10854,69 @@ export type UpdateEnvironmentResponses = {
 
 export type UpdateEnvironmentResponse = UpdateEnvironmentResponses[keyof UpdateEnvironmentResponses];
 
+export type PreviewBranchData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query: {
+        /**
+         * The environment to copy from (same project).
+         */
+        from: string;
+        /**
+         * Names to copy; empty = every database both have.
+         */
+        databases?: Array<string> | null;
+    };
+    url: '/v1/environments/{id}/branch';
+};
+
+export type PreviewBranchErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PreviewBranchError = PreviewBranchErrors[keyof PreviewBranchErrors];
+
+export type PreviewBranchResponses = {
+    /**
+     * OK
+     */
+    200: BranchPlan;
+};
+
+export type PreviewBranchResponse = PreviewBranchResponses[keyof PreviewBranchResponses];
+
+export type BranchDatabasesData = {
+    body: BranchInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/branch';
+};
+
+export type BranchDatabasesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type BranchDatabasesError = BranchDatabasesErrors[keyof BranchDatabasesErrors];
+
+export type BranchDatabasesResponses = {
+    /**
+     * OK
+     */
+    200: BranchPlan;
+};
+
+export type BranchDatabasesResponse = BranchDatabasesResponses[keyof BranchDatabasesResponses];
+
 export type BulkResourcesData = {
     body: BulkInBody;
     path: {
@@ -9343,6 +11315,497 @@ export type DuplicateEnvironmentResponses = {
 
 export type DuplicateEnvironmentResponse = DuplicateEnvironmentResponses[keyof DuplicateEnvironmentResponses];
 
+export type GetGatesData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/gates';
+};
+
+export type GetGatesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetGatesError = GetGatesErrors[keyof GetGatesErrors];
+
+export type GetGatesResponses = {
+    /**
+     * OK
+     */
+    200: GatesView;
+};
+
+export type GetGatesResponse = GetGatesResponses[keyof GetGatesResponses];
+
+export type PutGatesData = {
+    body: PutInBodyWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/gates';
+};
+
+export type PutGatesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutGatesError = PutGatesErrors[keyof PutGatesErrors];
+
+export type PutGatesResponses = {
+    /**
+     * OK
+     */
+    200: GatesView;
+};
+
+export type PutGatesResponse = PutGatesResponses[keyof PutGatesResponses];
+
+export type ListHistoryData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Cursor: the next value of the previous page.
+         */
+        after?: string;
+        /**
+         * Page size (0 = server default).
+         */
+        limit?: number;
+    };
+    url: '/v1/environments/{id}/history';
+};
+
+export type ListHistoryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListHistoryError = ListHistoryErrors[keyof ListHistoryErrors];
+
+export type ListHistoryResponses = {
+    /**
+     * OK
+     */
+    200: HistoryPage;
+};
+
+export type ListHistoryResponse = ListHistoryResponses[keyof ListHistoryResponses];
+
+export type CompareHistoryData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query: {
+        from: number;
+        /**
+         * 0 = the head.
+         */
+        to?: number;
+    };
+    url: '/v1/environments/{id}/history/compare';
+};
+
+export type CompareHistoryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CompareHistoryError = CompareHistoryErrors[keyof CompareHistoryErrors];
+
+export type CompareHistoryResponses = {
+    /**
+     * OK
+     */
+    200: DocumentDiff;
+};
+
+export type CompareHistoryResponse = CompareHistoryResponses[keyof CompareHistoryResponses];
+
+export type GetHistoryPointData = {
+    body?: never;
+    path: {
+        id: string;
+        number: number;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/history/{number}';
+};
+
+export type GetHistoryPointErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetHistoryPointError = GetHistoryPointErrors[keyof GetHistoryPointErrors];
+
+export type GetHistoryPointResponses = {
+    /**
+     * OK
+     */
+    200: HistoryPoint;
+};
+
+export type GetHistoryPointResponse = GetHistoryPointResponses[keyof GetHistoryPointResponses];
+
+export type PreviewHistoryRestoreData = {
+    body?: never;
+    path: {
+        id: string;
+        number: number;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/history/{number}/restore';
+};
+
+export type PreviewHistoryRestoreErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PreviewHistoryRestoreError = PreviewHistoryRestoreErrors[keyof PreviewHistoryRestoreErrors];
+
+export type PreviewHistoryRestoreResponses = {
+    /**
+     * OK
+     */
+    200: RestorePlan;
+};
+
+export type PreviewHistoryRestoreResponse = PreviewHistoryRestoreResponses[keyof PreviewHistoryRestoreResponses];
+
+export type RestoreHistoryData = {
+    body: RestoreInBody2;
+    path: {
+        id: string;
+        number: number;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/history/{number}/restore';
+};
+
+export type RestoreHistoryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RestoreHistoryError = RestoreHistoryErrors[keyof RestoreHistoryErrors];
+
+export type RestoreHistoryResponses = {
+    /**
+     * OK
+     */
+    200: ChangesetView;
+};
+
+export type RestoreHistoryResponse = RestoreHistoryResponses[keyof RestoreHistoryResponses];
+
+export type RemoveLifetimeData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/lifetime';
+};
+
+export type RemoveLifetimeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemoveLifetimeError = RemoveLifetimeErrors[keyof RemoveLifetimeErrors];
+
+export type RemoveLifetimeResponses = {
+    /**
+     * OK
+     */
+    200: LifetimeView;
+};
+
+export type RemoveLifetimeResponse = RemoveLifetimeResponses[keyof RemoveLifetimeResponses];
+
+export type GetLifetimeData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/lifetime';
+};
+
+export type GetLifetimeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetLifetimeError = GetLifetimeErrors[keyof GetLifetimeErrors];
+
+export type GetLifetimeResponses = {
+    /**
+     * OK
+     */
+    200: LifetimeView;
+};
+
+export type GetLifetimeResponse = GetLifetimeResponses[keyof GetLifetimeResponses];
+
+export type PutLifetimeData = {
+    body: PutInBody1;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/lifetime';
+};
+
+export type PutLifetimeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutLifetimeError = PutLifetimeErrors[keyof PutLifetimeErrors];
+
+export type PutLifetimeResponses = {
+    /**
+     * OK
+     */
+    200: LifetimeView;
+};
+
+export type PutLifetimeResponse = PutLifetimeResponses[keyof PutLifetimeResponses];
+
+export type ExpireEnvironmentData = {
+    body: ExpireInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/lifetime/expire';
+};
+
+export type ExpireEnvironmentErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ExpireEnvironmentError = ExpireEnvironmentErrors[keyof ExpireEnvironmentErrors];
+
+export type ExpireEnvironmentResponses = {
+    /**
+     * OK
+     */
+    200: LifetimeView;
+};
+
+export type ExpireEnvironmentResponse = ExpireEnvironmentResponses[keyof ExpireEnvironmentResponses];
+
+export type ExtendLifetimeData = {
+    body: ExtendInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/lifetime/extend';
+};
+
+export type ExtendLifetimeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ExtendLifetimeError = ExtendLifetimeErrors[keyof ExtendLifetimeErrors];
+
+export type ExtendLifetimeResponses = {
+    /**
+     * OK
+     */
+    200: LifetimeView;
+};
+
+export type ExtendLifetimeResponse = ExtendLifetimeResponses[keyof ExtendLifetimeResponses];
+
+export type ListNotesData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/notes';
+};
+
+export type ListNotesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListNotesError = ListNotesErrors[keyof ListNotesErrors];
+
+export type ListNotesResponses = {
+    /**
+     * OK
+     */
+    200: ListOutBody7;
+};
+
+export type ListNotesResponse = ListNotesResponses[keyof ListNotesResponses];
+
+export type CreateNoteData = {
+    body: CanvasNoteInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/notes';
+};
+
+export type CreateNoteErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateNoteError = CreateNoteErrors[keyof CreateNoteErrors];
+
+export type CreateNoteResponses = {
+    /**
+     * Created
+     */
+    201: CanvasNote;
+};
+
+export type CreateNoteResponse = CreateNoteResponses[keyof CreateNoteResponses];
+
+export type MoveNotesData = {
+    body: LayoutInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/notes/layout';
+};
+
+export type MoveNotesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MoveNotesError = MoveNotesErrors[keyof MoveNotesErrors];
+
+export type MoveNotesResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type MoveNotesResponse = MoveNotesResponses[keyof MoveNotesResponses];
+
+export type DeleteNoteData = {
+    body?: never;
+    path: {
+        id: string;
+        noteId: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/notes/{noteId}';
+};
+
+export type DeleteNoteErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteNoteError = DeleteNoteErrors[keyof DeleteNoteErrors];
+
+export type DeleteNoteResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteNoteResponse = DeleteNoteResponses[keyof DeleteNoteResponses];
+
+export type UpdateNoteData = {
+    body: CanvasNotePatch;
+    path: {
+        id: string;
+        noteId: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/notes/{noteId}';
+};
+
+export type UpdateNoteErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateNoteError = UpdateNoteErrors[keyof UpdateNoteErrors];
+
+export type UpdateNoteResponses = {
+    /**
+     * OK
+     */
+    200: CanvasNote;
+};
+
+export type UpdateNoteResponse = UpdateNoteResponses[keyof UpdateNoteResponses];
+
 export type SavePositionsData = {
     body: PosInBody;
     path: {
@@ -9462,6 +11925,182 @@ export type ListRevisionsResponses = {
 };
 
 export type ListRevisionsResponse = ListRevisionsResponses[keyof ListRevisionsResponses];
+
+export type ListSchedulesData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Only this state; empty: all, newest first.
+         */
+        state?: 'scheduled' | 'applied' | 'failed' | 'cancelled' | '';
+    };
+    url: '/v1/environments/{id}/schedules';
+};
+
+export type ListSchedulesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSchedulesError = ListSchedulesErrors[keyof ListSchedulesErrors];
+
+export type ListSchedulesResponses = {
+    /**
+     * OK
+     */
+    200: Array<GateSchedule> | null;
+};
+
+export type ListSchedulesResponse = ListSchedulesResponses[keyof ListSchedulesResponses];
+
+export type ScheduleChangesData = {
+    body: SchedInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/schedules';
+};
+
+export type ScheduleChangesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ScheduleChangesError = ScheduleChangesErrors[keyof ScheduleChangesErrors];
+
+export type ScheduleChangesResponses = {
+    /**
+     * Created
+     */
+    201: GateSchedule;
+};
+
+export type ScheduleChangesResponse = ScheduleChangesResponses[keyof ScheduleChangesResponses];
+
+export type SleepEnvironmentData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/sleep';
+};
+
+export type SleepEnvironmentErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SleepEnvironmentError = SleepEnvironmentErrors[keyof SleepEnvironmentErrors];
+
+export type SleepEnvironmentResponses = {
+    /**
+     * OK
+     */
+    200: SleepView;
+};
+
+export type SleepEnvironmentResponse = SleepEnvironmentResponses[keyof SleepEnvironmentResponses];
+
+export type GetSleepScheduleData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/sleep-schedule';
+};
+
+export type GetSleepScheduleErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetSleepScheduleError = GetSleepScheduleErrors[keyof GetSleepScheduleErrors];
+
+export type GetSleepScheduleResponses = {
+    /**
+     * OK
+     */
+    200: SleepView;
+};
+
+export type GetSleepScheduleResponse = GetSleepScheduleResponses[keyof GetSleepScheduleResponses];
+
+export type PutSleepScheduleData = {
+    body: SleepInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/sleep-schedule';
+};
+
+export type PutSleepScheduleErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutSleepScheduleError = PutSleepScheduleErrors[keyof PutSleepScheduleErrors];
+
+export type PutSleepScheduleResponses = {
+    /**
+     * OK
+     */
+    200: SleepView;
+};
+
+export type PutSleepScheduleResponse = PutSleepScheduleResponses[keyof PutSleepScheduleResponses];
+
+export type StartOrderData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/start-order';
+};
+
+export type StartOrderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartOrderError = StartOrderErrors[keyof StartOrderErrors];
+
+export type StartOrderResponses = {
+    /**
+     * OK
+     */
+    200: OrderOutBody;
+};
+
+export type StartOrderResponse = StartOrderResponses[keyof StartOrderResponses];
 
 export type PreviewSyncData = {
     body?: never;
@@ -9672,6 +12311,33 @@ export type GetEnvironmentViewResponses = {
 
 export type GetEnvironmentViewResponse = GetEnvironmentViewResponses[keyof GetEnvironmentViewResponses];
 
+export type WakeEnvironmentData = {
+    body: WakeInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/wake';
+};
+
+export type WakeEnvironmentErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type WakeEnvironmentError = WakeEnvironmentErrors[keyof WakeEnvironmentErrors];
+
+export type WakeEnvironmentResponses = {
+    /**
+     * OK
+     */
+    200: SleepView;
+};
+
+export type WakeEnvironmentResponse = WakeEnvironmentResponses[keyof WakeEnvironmentResponses];
+
 export type ListEventsData = {
     body?: never;
     path?: never;
@@ -9706,6 +12372,31 @@ export type ListEventsResponses = {
 };
 
 export type ListEventsResponse = ListEventsResponses[keyof ListEventsResponses];
+
+export type PreviewWindowsData = {
+    body: PreviewInBodyWritable;
+    path?: never;
+    query?: never;
+    url: '/v1/gates/windows/preview';
+};
+
+export type PreviewWindowsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PreviewWindowsError = PreviewWindowsErrors[keyof PreviewWindowsErrors];
+
+export type PreviewWindowsResponses = {
+    /**
+     * OK
+     */
+    200: PreviewOutBody;
+};
+
+export type PreviewWindowsResponse = PreviewWindowsResponses[keyof PreviewWindowsResponses];
 
 export type HealthData = {
     body?: never;
@@ -9918,6 +12609,31 @@ export type DownloadInstanceExportResponses = {
      */
     206: unknown;
 };
+
+export type GetHostMemoryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/instance/memory';
+};
+
+export type GetHostMemoryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetHostMemoryError = GetHostMemoryErrors[keyof GetHostMemoryErrors];
+
+export type GetHostMemoryResponses = {
+    /**
+     * OK
+     */
+    200: HostMemoryView;
+};
+
+export type GetHostMemoryResponse = GetHostMemoryResponses[keyof GetHostMemoryResponses];
 
 export type GetInstanceStoreData = {
     body?: never;
@@ -10900,6 +13616,158 @@ export type ListNotificationEventsResponses = {
 
 export type ListNotificationEventsResponse = ListNotificationEventsResponses[keyof ListNotificationEventsResponses];
 
+export type PingCronMonitorGetData = {
+    body?: never;
+    path: {
+        monitorId: string;
+        /**
+         * The monitor's ping token.
+         */
+        token: string;
+    };
+    query?: {
+        /**
+         * Optional run id (up to 64 characters) to pair start and end pings of runs that overlap.
+         */
+        rid?: string;
+    };
+    url: '/v1/ping/{monitorId}/{token}';
+};
+
+export type PingCronMonitorGetErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PingCronMonitorGetError = PingCronMonitorGetErrors[keyof PingCronMonitorGetErrors];
+
+export type PingCronMonitorGetResponses = {
+    /**
+     * OK
+     */
+    200: PingOutBody;
+};
+
+export type PingCronMonitorGetResponse = PingCronMonitorGetResponses[keyof PingCronMonitorGetResponses];
+
+export type PingCronMonitorData = {
+    body?: never;
+    path: {
+        monitorId: string;
+        /**
+         * The monitor's ping token.
+         */
+        token: string;
+    };
+    query?: {
+        /**
+         * Optional run id (up to 64 characters) to pair start and end pings of runs that overlap.
+         */
+        rid?: string;
+    };
+    url: '/v1/ping/{monitorId}/{token}';
+};
+
+export type PingCronMonitorErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PingCronMonitorError = PingCronMonitorErrors[keyof PingCronMonitorErrors];
+
+export type PingCronMonitorResponses = {
+    /**
+     * OK
+     */
+    200: PingOutBody;
+};
+
+export type PingCronMonitorResponse = PingCronMonitorResponses[keyof PingCronMonitorResponses];
+
+export type PingCronMonitorSignalGetData = {
+    body?: never;
+    path: {
+        monitorId: string;
+        /**
+         * The monitor's ping token.
+         */
+        token: string;
+        /**
+         * start, fail, log, success, or an exit status 0-255 (0 is success).
+         */
+        signal: string;
+    };
+    query?: {
+        /**
+         * Optional run id (up to 64 characters) to pair start and end pings of runs that overlap.
+         */
+        rid?: string;
+    };
+    url: '/v1/ping/{monitorId}/{token}/{signal}';
+};
+
+export type PingCronMonitorSignalGetErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PingCronMonitorSignalGetError = PingCronMonitorSignalGetErrors[keyof PingCronMonitorSignalGetErrors];
+
+export type PingCronMonitorSignalGetResponses = {
+    /**
+     * OK
+     */
+    200: PingOutBody;
+};
+
+export type PingCronMonitorSignalGetResponse = PingCronMonitorSignalGetResponses[keyof PingCronMonitorSignalGetResponses];
+
+export type PingCronMonitorSignalData = {
+    body?: never;
+    path: {
+        monitorId: string;
+        /**
+         * The monitor's ping token.
+         */
+        token: string;
+        /**
+         * start, fail, log, success, or an exit status 0-255 (0 is success).
+         */
+        signal: string;
+    };
+    query?: {
+        /**
+         * Optional run id (up to 64 characters) to pair start and end pings of runs that overlap.
+         */
+        rid?: string;
+    };
+    url: '/v1/ping/{monitorId}/{token}/{signal}';
+};
+
+export type PingCronMonitorSignalErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PingCronMonitorSignalError = PingCronMonitorSignalErrors[keyof PingCronMonitorSignalErrors];
+
+export type PingCronMonitorSignalResponses = {
+    /**
+     * OK
+     */
+    200: PingOutBody;
+};
+
+export type PingCronMonitorSignalResponse = PingCronMonitorSignalResponses[keyof PingCronMonitorSignalResponses];
+
 export type ListProjectsData = {
     body?: never;
     path?: never;
@@ -11140,6 +14008,157 @@ export type ProjectAlertsResponses = {
 };
 
 export type ProjectAlertsResponse = ProjectAlertsResponses[keyof ProjectAlertsResponses];
+
+export type GetBranchingData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/branching';
+};
+
+export type GetBranchingErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetBranchingError = GetBranchingErrors[keyof GetBranchingErrors];
+
+export type GetBranchingResponses = {
+    /**
+     * OK
+     */
+    200: BranchingView;
+};
+
+export type GetBranchingResponse = GetBranchingResponses[keyof GetBranchingResponses];
+
+export type PutBranchPolicyData = {
+    body: PolicyInBody2;
+    path: {
+        id: string;
+        /**
+         * The database's name.
+         */
+        database: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/branching/{database}';
+};
+
+export type PutBranchPolicyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutBranchPolicyError = PutBranchPolicyErrors[keyof PutBranchPolicyErrors];
+
+export type PutBranchPolicyResponses = {
+    /**
+     * OK
+     */
+    200: BranchingView;
+};
+
+export type PutBranchPolicyResponse = PutBranchPolicyResponses[keyof PutBranchPolicyResponses];
+
+export type ListCertificatesData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/certificates';
+};
+
+export type ListCertificatesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListCertificatesError = ListCertificatesErrors[keyof ListCertificatesErrors];
+
+export type ListCertificatesResponses = {
+    /**
+     * OK
+     */
+    200: Array<Certificate> | null;
+};
+
+export type ListCertificatesResponse = ListCertificatesResponses[keyof ListCertificatesResponses];
+
+export type UploadCertificateData = {
+    body: UploadBody;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/certificates';
+};
+
+export type UploadCertificateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UploadCertificateError = UploadCertificateErrors[keyof UploadCertificateErrors];
+
+export type UploadCertificateResponses = {
+    /**
+     * Created
+     */
+    201: Certificate;
+};
+
+export type UploadCertificateResponse = UploadCertificateResponses[keyof UploadCertificateResponses];
+
+export type CreateCertificateRequestData = {
+    body: CsrInBody;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/certificates/requests';
+};
+
+export type CreateCertificateRequestErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateCertificateRequestError = CreateCertificateRequestErrors[keyof CreateCertificateRequestErrors];
+
+export type CreateCertificateRequestResponses = {
+    /**
+     * Created
+     */
+    201: Certificate;
+};
+
+export type CreateCertificateRequestResponse = CreateCertificateRequestResponses[keyof CreateCertificateRequestResponses];
 
 export type ListDashboardsData = {
     body?: never;
@@ -11389,6 +14408,63 @@ export type CreateEnvironmentResponses = {
 };
 
 export type CreateEnvironmentResponse = CreateEnvironmentResponses[keyof CreateEnvironmentResponses];
+
+export type GetProjectErrorPagesData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/error-pages';
+};
+
+export type GetProjectErrorPagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetProjectErrorPagesError = GetProjectErrorPagesErrors[keyof GetProjectErrorPagesErrors];
+
+export type GetProjectErrorPagesResponses = {
+    /**
+     * OK
+     */
+    200: Pages;
+};
+
+export type GetProjectErrorPagesResponse = GetProjectErrorPagesResponses[keyof GetProjectErrorPagesResponses];
+
+export type SetProjectErrorPagesData = {
+    body: Pages;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/error-pages';
+};
+
+export type SetProjectErrorPagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetProjectErrorPagesError = SetProjectErrorPagesErrors[keyof SetProjectErrorPagesErrors];
+
+export type SetProjectErrorPagesResponses = {
+    /**
+     * OK
+     */
+    200: Pages;
+};
+
+export type SetProjectErrorPagesResponse = SetProjectErrorPagesResponses[keyof SetProjectErrorPagesResponses];
 
 export type IacApplyData = {
     body: IaCApplyInput;
@@ -11856,6 +14932,68 @@ export type AckMonitorResponses = {
 };
 
 export type AckMonitorResponse = AckMonitorResponses[keyof AckMonitorResponses];
+
+export type GetCronMonitorData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        monitorId: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/monitors/{monitorId}/cron';
+};
+
+export type GetCronMonitorErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetCronMonitorError = GetCronMonitorErrors[keyof GetCronMonitorErrors];
+
+export type GetCronMonitorResponses = {
+    /**
+     * OK
+     */
+    200: CronMonitorView;
+};
+
+export type GetCronMonitorResponse = GetCronMonitorResponses[keyof GetCronMonitorResponses];
+
+export type RotateCronPingUrlData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        monitorId: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/monitors/{monitorId}/cron/rotate';
+};
+
+export type RotateCronPingUrlErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RotateCronPingUrlError = RotateCronPingUrlErrors[keyof RotateCronPingUrlErrors];
+
+export type RotateCronPingUrlResponses = {
+    /**
+     * OK
+     */
+    200: CronMonitorView;
+};
+
+export type RotateCronPingUrlResponse = RotateCronPingUrlResponses[keyof RotateCronPingUrlResponses];
 
 export type MonitorHistoryData = {
     body?: never;
@@ -12765,6 +15903,36 @@ export type GetResourceCronResponses = {
 
 export type GetResourceCronResponse = GetResourceCronResponses[keyof GetResourceCronResponses];
 
+export type ListResourceCronMonitorsData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/cron/monitors';
+};
+
+export type ListResourceCronMonitorsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListResourceCronMonitorsError = ListResourceCronMonitorsErrors[keyof ListResourceCronMonitorsErrors];
+
+export type ListResourceCronMonitorsResponses = {
+    /**
+     * OK
+     */
+    200: ListOutBody6;
+};
+
+export type ListResourceCronMonitorsResponse = ListResourceCronMonitorsResponses[keyof ListResourceCronMonitorsResponses];
+
 export type RunResourceCronData = {
     body?: never;
     path: {
@@ -13472,7 +16640,7 @@ export type UploadFileResponses = {
 };
 
 export type GetImageUpdateData = {
-    body?: SkipBody;
+    body?: UpdateBody;
     path: {
         /**
          * Resource id.
@@ -13502,7 +16670,7 @@ export type GetImageUpdateResponses = {
 export type GetImageUpdateResponse = GetImageUpdateResponses[keyof GetImageUpdateResponses];
 
 export type ApplyImageUpdateData = {
-    body?: SkipBody;
+    body?: UpdateBody;
     path: {
         /**
          * Resource id.
@@ -13532,7 +16700,7 @@ export type ApplyImageUpdateResponses = {
 export type ApplyImageUpdateResponse = ApplyImageUpdateResponses[keyof ApplyImageUpdateResponses];
 
 export type CheckImageUpdateData = {
-    body?: SkipBody;
+    body?: UpdateBody;
     path: {
         /**
          * Resource id.
@@ -13561,8 +16729,38 @@ export type CheckImageUpdateResponses = {
 
 export type CheckImageUpdateResponse = CheckImageUpdateResponses[keyof CheckImageUpdateResponses];
 
+export type RestoreImageUpdateData = {
+    body?: UpdateBody;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/image-update/restore';
+};
+
+export type RestoreImageUpdateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RestoreImageUpdateError = RestoreImageUpdateErrors[keyof RestoreImageUpdateErrors];
+
+export type RestoreImageUpdateResponses = {
+    /**
+     * OK
+     */
+    200: UpdateState;
+};
+
+export type RestoreImageUpdateResponse = RestoreImageUpdateResponses[keyof RestoreImageUpdateResponses];
+
 export type SkipImageUpdateData = {
-    body?: SkipBody;
+    body?: UpdateBody;
     path: {
         /**
          * Resource id.
@@ -13590,6 +16788,36 @@ export type SkipImageUpdateResponses = {
 };
 
 export type SkipImageUpdateResponse = SkipImageUpdateResponses[keyof SkipImageUpdateResponses];
+
+export type UnskipImageUpdateData = {
+    body?: UpdateBody;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/image-update/unskip';
+};
+
+export type UnskipImageUpdateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UnskipImageUpdateError = UnskipImageUpdateErrors[keyof UnskipImageUpdateErrors];
+
+export type UnskipImageUpdateResponses = {
+    /**
+     * OK
+     */
+    200: UpdateState;
+};
+
+export type UnskipImageUpdateResponse = UnskipImageUpdateResponses[keyof UnskipImageUpdateResponses];
 
 export type ResourceLogsData = {
     body?: never;
@@ -13764,6 +16992,63 @@ export type ResourceLogsStreamResponses = {
 
 export type ResourceLogsStreamResponse = ResourceLogsStreamResponses[keyof ResourceLogsStreamResponses];
 
+export type GetMaintenanceData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/maintenance';
+};
+
+export type GetMaintenanceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetMaintenanceError = GetMaintenanceErrors[keyof GetMaintenanceErrors];
+
+export type GetMaintenanceResponses = {
+    /**
+     * OK
+     */
+    200: MaintenanceView;
+};
+
+export type GetMaintenanceResponse = GetMaintenanceResponses[keyof GetMaintenanceResponses];
+
+export type SetMaintenanceData = {
+    body: MaintInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/maintenance';
+};
+
+export type SetMaintenanceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetMaintenanceError = SetMaintenanceErrors[keyof SetMaintenanceErrors];
+
+export type SetMaintenanceResponses = {
+    /**
+     * OK
+     */
+    200: MaintenanceView;
+};
+
+export type SetMaintenanceResponse = SetMaintenanceResponses[keyof SetMaintenanceResponses];
+
 export type ResourceMetricsData = {
     body?: never;
     path: {
@@ -13913,6 +17198,68 @@ export type RestartResourceResponses = {
      */
     202: unknown;
 };
+
+export type RouterRuleHitsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Look back this many hours.
+         */
+        hours?: number;
+    };
+    url: '/v1/resources/{id}/router/hits';
+};
+
+export type RouterRuleHitsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RouterRuleHitsError = RouterRuleHitsErrors[keyof RouterRuleHitsErrors];
+
+export type RouterRuleHitsResponses = {
+    /**
+     * OK
+     */
+    200: RuleHits;
+};
+
+export type RouterRuleHitsResponse = RouterRuleHitsResponses[keyof RouterRuleHitsResponses];
+
+export type TryRouterRulesData = {
+    body: TryInBody;
+    path: {
+        /**
+         * Service id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/router/try';
+};
+
+export type TryRouterRulesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TryRouterRulesError = TryRouterRulesErrors[keyof TryRouterRulesErrors];
+
+export type TryRouterRulesResponses = {
+    /**
+     * OK
+     */
+    200: TryResult;
+};
+
+export type TryRouterRulesResponse = TryRouterRulesResponses[keyof TryRouterRulesResponses];
 
 export type ResourceShellData = {
     body?: never;
@@ -14317,6 +17664,66 @@ export type SwapRestoreResponses = {
 };
 
 export type SwapRestoreResponse = SwapRestoreResponses[keyof SwapRestoreResponses];
+
+export type GetRouterFormatData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Project id, for its limits.
+         */
+        project?: string;
+    };
+    url: '/v1/router/format';
+};
+
+export type GetRouterFormatErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetRouterFormatError = GetRouterFormatErrors[keyof GetRouterFormatErrors];
+
+export type GetRouterFormatResponses = {
+    /**
+     * OK
+     */
+    200: RouterFormat;
+};
+
+export type GetRouterFormatResponse = GetRouterFormatResponses[keyof GetRouterFormatResponses];
+
+export type CancelScheduleData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/schedules/{id}';
+};
+
+export type CancelScheduleErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CancelScheduleError = CancelScheduleErrors[keyof CancelScheduleErrors];
+
+export type CancelScheduleResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type CancelScheduleResponse = CancelScheduleResponses[keyof CancelScheduleResponses];
 
 export type GetProjectFileSchemaData = {
     body?: never;
@@ -15574,6 +18981,60 @@ export type GetWorkspaceResponses = {
 };
 
 export type GetWorkspaceResponse = GetWorkspaceResponses[keyof GetWorkspaceResponses];
+
+export type GetWorkspaceWindowsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/workspaces/{id}/gates/windows';
+};
+
+export type GetWorkspaceWindowsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetWorkspaceWindowsError = GetWorkspaceWindowsErrors[keyof GetWorkspaceWindowsErrors];
+
+export type GetWorkspaceWindowsResponses = {
+    /**
+     * OK
+     */
+    200: WsOutBody;
+};
+
+export type GetWorkspaceWindowsResponse = GetWorkspaceWindowsResponses[keyof GetWorkspaceWindowsResponses];
+
+export type PutWorkspaceWindowsData = {
+    body: WsPutInBodyWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/workspaces/{id}/gates/windows';
+};
+
+export type PutWorkspaceWindowsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutWorkspaceWindowsError = PutWorkspaceWindowsErrors[keyof PutWorkspaceWindowsErrors];
+
+export type PutWorkspaceWindowsResponses = {
+    /**
+     * OK
+     */
+    200: WsOutBody;
+};
+
+export type PutWorkspaceWindowsResponse = PutWorkspaceWindowsResponses[keyof PutWorkspaceWindowsResponses];
 
 export type ListWorkspaceMembersData = {
     body?: never;

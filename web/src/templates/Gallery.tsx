@@ -126,7 +126,7 @@ function Card({ t, onPick }: { t: TemplateView; onPick(): void }) {
       whileHover={reduce ? undefined : { y: -2, scale: 1.012 }}
       whileTap={{ scale: 0.975 }}
       transition={spring}
-      className="group flex h-[98px] cursor-default flex-col gap-1 rounded-md bg-white/[0.025] p-2.5 text-left shadow-[0_0_0_1px_var(--color-line)] transition-[background-color,box-shadow] duration-150 ease-out hover:bg-surface-2 hover:shadow-[0_0_0_1px_var(--color-line-strong),0_6px_18px_-8px_#0008] k-ring"
+      className="group flex h-[98px] cursor-default flex-col gap-1 rounded-md bg-tint/[0.025] p-2.5 text-left shadow-[0_0_0_1px_var(--color-line)] transition-[background-color,box-shadow] duration-150 ease-out hover:bg-surface-2 hover:shadow-[0_0_0_1px_var(--color-line-strong),0_6px_18px_-8px_#0008] k-ring"
     >
       <span className="flex items-center gap-2">
         <NodeIcon icon={templateIcon(t)} name={t.title} size={22} />
@@ -138,7 +138,7 @@ function Card({ t, onPick }: { t: TemplateView; onPick(): void }) {
       </span>
       <span className="mt-auto flex h-4 shrink-0 gap-1 overflow-hidden">
         {(t.tags ?? []).slice(0, 3).map((tag) => (
-          <span key={tag} className="rounded-full bg-white/[0.05] px-1.5 text-[10px] leading-4 text-fg-subtle">
+          <span key={tag} className="rounded-full bg-tint/[0.05] px-1.5 text-[10px] leading-4 text-fg-subtle">
             {tag}
           </span>
         ))}
@@ -178,7 +178,7 @@ function TemplateDetail({ t, draft, set }: Props & { t: TemplateView }) {
         {t.services
           .filter((s) => s.kind !== "volume")
           .map((s) => (
-            <span key={s.key} className="flex h-6 items-center gap-1.5 rounded-full bg-white/[0.04] pr-2 pl-1 text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
+            <span key={s.key} className="flex h-6 items-center gap-1.5 rounded-full bg-tint/[0.04] pr-2 pl-1 text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
               <NodeIcon icon={s.icon} name={s.name} size={16} />
               {s.name}
               {s.kind === "database" && <Database size={10} aria-label="Database" />}

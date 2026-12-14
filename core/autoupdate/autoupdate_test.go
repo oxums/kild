@@ -21,6 +21,13 @@ type fakeHost struct {
 	rollbacks int
 	prefetch  []string
 	notes     []string
+	tags      []string
+	gate      error
+	saves     int
+	backup    string
+	staged    []string
+	applied   []string
+	restores  int
 }
 
 func (f *fakeHost) Services(context.Context) ([]Service, error) { return f.svcs, nil }
@@ -50,6 +57,37 @@ func (f *fakeHost) Rollback(context.Context, Service, string) (string, error) {
 func (f *fakeHost) Notify(_ context.Context, _ Service, kind, _ string) {
 	f.notes = append(f.notes, kind)
 }
+func (f *fakeHost) Tags(context.Context, string, int) ([]string, error) { return f.tags, nil }
+func (f *fakeHost) Labels(context.Context, string) (map[string]string, error) {
+	return map[string]string{"org.opencontainers.image.source": "https://github.com/acme/app"}, nil
+}
+func (f *fakeHost) Gate(context.Context, Service) error { return f.gate }
+func (f *fakeHost) Save(_ context.Context, _ Service, before string) ([]Saved, error) {
+	f.saves++
+	out := []Saved{{Kind: "snapshot", ID: "snap1", ResourceID: "vol", State: "done"}}
+	if before == BeforeBoth || before == BeforeBackup {
+		out = append(out, Saved{Kind: "backup", ID: "bkp1", ResourceID: "r", State: "pending"})
+	}
+	return out, nil
+}
+func (f *fakeHost) BackupState(context.Context, string) (string, string, error) {
+	return f.backup, "", nil
+}
+func (f *fakeHost) Stage(_ context.Context, s Service, image, _ string) (string, error) {
+	f.staged = append(f.staged, image)
+	return "cs" + image, nil
+}
+func (f *fakeHost) ApplyStaged(_ context.Context, _ Service, id string) error {
+	f.applied = append(f.applied, id)
+	f.svcs[0].Image = strings.TrimPrefix(id, "cs") // the document now runs it
+	return nil
+}
+func (f *fakeHost) Discard(context.Context, Service, string) error { return nil }
+func (f *fakeHost) Restore(context.Context, Service, []Saved) (string, error) {
+	f.restores++
+	return "restored", nil
+}
+func (f *fakeHost) Audit(context.Context, Service, string, map[string]string) {}
 
 const (
 	d1 = "sha256:1111111111111111111111111111111111111111111111111111111111111111"

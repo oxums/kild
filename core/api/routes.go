@@ -28,6 +28,7 @@ func (s *Server) register() {
 	s.registerEnvsCopy()       // duplicate and sync environments (ops_envs_copy.go)
 	s.registerEnvsProtection() // change requests for protected environments (ops_envs_protection.go)
 	s.registerPreviews()       // PR environments (ops_previews.go); after registerBuild
+	s.registerGates()          // deploy gates (ops_gates.go); after registerPreviews
 	s.registerLogs()
 	s.registerConfig()
 	s.registerComponents()
@@ -55,6 +56,10 @@ func (s *Server) register() {
 	s.registerDashboards()      // dashboards (ops_monitors_dashboards.go)
 	s.registerBuckets()         // buckets, objects, keys (ops_buckets.go)
 	s.registerSnapshots()       // volume snapshots (ops_snapshots.go)
+	s.registerEnvLife()         // envlife: branching, history, lifetimes, sleep schedules (ops_envs_life_init.go)
+	s.registerRouter()          // router rules, pages, maintenance, certificates (ops_router.go, ops_certs.go)
+	s.registerRunops()          // cron monitoring, memory policy (ops_cronmon.go, ops_memory.go)
+	s.registerNotes()           // canvas notes (ops_notes.go)
 	s.registerEvents()
 	s.registerUpdate()
 	s.registerLive()

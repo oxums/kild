@@ -17,7 +17,7 @@ import (
 const Root = "/sys/fs/cgroup"
 
 // files are the cgroup files Read looks at.
-var files = []string{"cpu.stat", "memory.current", "memory.stat", "memory.max", "io.stat", "pids.current", "memory.events"}
+var files = []string{"cpu.stat", "memory.current", "memory.stat", "memory.max", "io.stat", "pids.current", "memory.events", "memory.high", "memory.pressure"}
 
 // Read samples the cgroup at dir: an absolute path, or one relative to Root
 // (as /proc/<pid>/cgroup and containerd report it, e.g. "/kild/abc").

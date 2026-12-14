@@ -121,6 +121,21 @@ type Resource struct {
 	VolumeGroup     string              `json:"volumeGroup,omitempty"` // volumes: the size group it shares (D48); its own size is then ignored
 	Spec            json.RawMessage     `json:"spec,omitempty"`        // kind-specific (source, start command, limits…)
 	Files           []FileMount         `json:"files,omitempty"`       // single files mounted into the service (D24), in tab order
+	DependsOn       []Dependency        `json:"dependsOn,omitempty"`   // start order (Compose depends_on); core/gates waits on it
+}
+
+// Dependency conditions (Compose's depends_on: service_started, service_healthy,
+// service_completed_successfully).
+const (
+	DependStarted   = "started"   // the dependency has a running deployment
+	DependHealthy   = "healthy"   // the dependency passed its health check (Active)
+	DependCompleted = "completed" // a one-shot dependency (task, cron) finished successfully
+)
+
+// Dependency is one entry of Resource.DependsOn.
+type Dependency struct {
+	Service   string `json:"service" doc:"Resource id of the dependency."`
+	Condition string `json:"condition,omitempty" enum:"started,healthy,completed," doc:"What it must reach first. Empty: healthy."`
 }
 
 // FileMount is one single file mounted into a service at Path (D24). Its
@@ -137,6 +152,14 @@ type FileMount struct {
 	Shared   string `json:"shared,omitempty"`   // content is this shared file (Document.SharedFiles key)
 	Template *bool  `json:"template,omitempty"` // fill ${{ … }} references; nil = on for text
 	Mode     uint32 `json:"mode,omitempty"`     // permission bits; 0 = 0444
+	// P2b live reload (docs/17 "File mounts"): what a content change does.
+	// "" or "redeploy": a new deployment. "signal": rewrite the file in place
+	// and send ReloadSignal to the main process. "command": rewrite it and
+	// run ReloadCommand in the workload. Falls back to redeploy where the
+	// container backend cannot rewrite files (capabilities.live_file_reload).
+	OnChange      string `json:"onChange,omitempty"`
+	ReloadSignal  string `json:"reloadSignal,omitempty"`  // e.g. SIGHUP (default)
+	ReloadCommand string `json:"reloadCommand,omitempty"` // e.g. nginx -s reload (run with /bin/sh -c)
 }
 
 // SharedFile is a file kept at environment level and mounted into several
@@ -304,7 +327,88 @@ func (d *Document) Validate() error {
 			errs = append(errs, fmt.Errorf("unknown binding aspect %q", aspect))
 		}
 	}
+	errs = append(errs, d.validateDependsOn()...)
 	return errors.Join(errs...)
+}
+
+// validateDependsOn checks dependsOn targets and rejects cycles (Compose
+// refuses them too), naming the cycle so it can be broken.
+func (d *Document) validateDependsOn() []error {
+	var errs []error
+	for id, r := range d.Resources {
+		if r == nil {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, dep := range r.DependsOn {
+			switch t := d.Resources[dep.Service]; {
+			case dep.Service == id:
+				errs = append(errs, fmt.Errorf("resource %s: depends on itself; remove that dependency", id))
+			case t == nil:
+				errs = append(errs, fmt.Errorf("resource %s: depends on %s, which is not in this environment; remove the dependency or add the service", id, dep.Service))
+			case t.Kind == KindVolume || t.Kind == KindBucket:
+				errs = append(errs, fmt.Errorf("resource %s: depends on %s, a %s; only services, databases, functions and crons can be waited for", id, t.Name, t.Kind))
+			case seen[dep.Service]:
+				errs = append(errs, fmt.Errorf("resource %s: depends on %s twice", id, t.Name))
+			}
+			seen[dep.Service] = true
+			if !slices.Contains([]string{"", DependStarted, DependHealthy, DependCompleted}, dep.Condition) {
+				errs = append(errs, fmt.Errorf("resource %s: dependency condition %q is not started, healthy or completed", id, dep.Condition))
+			}
+		}
+	}
+	if cycle := DependencyCycle(d); len(cycle) > 0 {
+		names := make([]string, len(cycle))
+		for i, id := range cycle {
+			names[i] = d.Resources[id].Name
+		}
+		errs = append(errs, fmt.Errorf("service dependencies form a cycle (%s), so none of them could start first; remove one of these dependencies", strings.Join(names, " → ")))
+	}
+	return errs
+}
+
+// DependencyCycle returns one dependsOn cycle as resource ids (first id
+// repeated at the end), or nil. Deterministic: resources in id order.
+func DependencyCycle(d *Document) []string {
+	ids := make([]string, 0, len(d.Resources))
+	for id := range d.Resources {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	state := map[string]int{} // 0 new, 1 on the stack, 2 done
+	var stack []string
+	var visit func(id string) []string
+	visit = func(id string) []string {
+		state[id] = 1
+		stack = append(stack, id)
+		if r := d.Resources[id]; r != nil {
+			for _, dep := range r.DependsOn {
+				if d.Resources[dep.Service] == nil {
+					continue
+				}
+				switch state[dep.Service] {
+				case 1:
+					i := slices.Index(stack, dep.Service)
+					return append(slices.Clone(stack[i:]), dep.Service)
+				case 0:
+					if c := visit(dep.Service); c != nil {
+						return c
+					}
+				}
+			}
+		}
+		stack = stack[:len(stack)-1]
+		state[id] = 2
+		return nil
+	}
+	for _, id := range ids {
+		if state[id] == 0 {
+			if c := visit(id); c != nil {
+				return c
+			}
+		}
+	}
+	return nil
 }
 
 // ---- patches ----

@@ -148,7 +148,7 @@ function BuildPlanCard({ repo, branch, rootDir }: { repo: string; branch: string
     <AnimatePresence initial={false}>
       {show && (
         <motion.div key="plan" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
-          <motion.section layout transition={spring} aria-live="polite" className="mt-1 mb-2 rounded-md bg-white/[0.025] p-3 shadow-[0_0_0_1px_var(--color-line)]">
+          <motion.section layout transition={spring} aria-live="polite" className="mt-1 mb-2 rounded-md bg-tint/[0.025] p-3 shadow-[0_0_0_1px_var(--color-line)]">
             <h3 className="mb-2 flex items-center gap-1.5 text-xs font-medium text-fg-muted">
               <Hammer size={13} aria-hidden />
               Build plan
@@ -259,7 +259,7 @@ function FolderForm({ draft, set }: FormProps) {
         transition={spring}
         className={cn(
           "flex h-16 w-full items-center gap-3 rounded-md border border-dashed px-4 text-left text-sm transition-colors duration-150 k-ring",
-          over ? "border-accent bg-accent/[0.06]" : "border-line-strong hover:bg-white/[0.03]",
+          over ? "border-accent bg-accent/[0.06]" : "border-line-strong hover:bg-tint/[0.03]",
         )}
       >
         {busy ? (
@@ -451,7 +451,7 @@ function ComposeForm({ draft, set }: FormProps) {
                     on && "bg-accent shadow-none",
                   )}
                 >
-                  <Check size={11} strokeWidth={3} className={cn("text-white transition-[opacity,scale] duration-150", on ? "scale-100 opacity-100" : "scale-50 opacity-0")} />
+                  <Check size={11} strokeWidth={3} className={cn("text-on-accent transition-[opacity,scale] duration-150", on ? "scale-100 opacity-100" : "scale-50 opacity-0")} />
                 </span>
                 <span className={cn("truncate", on ? "text-fg" : "text-fg-subtle line-through")}>{s.name}</span>
                 <span className="ml-auto truncate font-mono text-2xs text-fg-subtle">{s.image ?? `build: ${s.build ?? "."}`}</span>

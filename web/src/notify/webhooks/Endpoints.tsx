@@ -25,8 +25,8 @@ const healthGlyph: Record<HealthState, { icon: typeof CircleCheck; cls: string; 
   healthy: { icon: CircleCheck, cls: "bg-live/12 text-live", label: "Healthy" },
   degraded: { icon: TriangleAlert, cls: "bg-warning/14 text-warning", label: "Some deliveries fail" },
   failing: { icon: CircleAlert, cls: "bg-danger/14 text-danger", label: "Failing" },
-  paused: { icon: CirclePause, cls: "bg-white/[0.06] text-fg-muted", label: "Paused" },
-  idle: { icon: CircleDashed, cls: "bg-white/[0.06] text-fg-subtle", label: "No deliveries yet" },
+  paused: { icon: CirclePause, cls: "bg-tint/[0.06] text-fg-muted", label: "Paused" },
+  idle: { icon: CircleDashed, cls: "bg-tint/[0.06] text-fg-subtle", label: "No deliveries yet" },
 };
 
 export function HealthGlyph({ state, className }: { state: HealthState; className?: string }) {
@@ -130,7 +130,7 @@ export function EndpointList({
         }}
         className={rowCls(!selected)}
       >
-        <span className="grid size-6 shrink-0 place-items-center rounded-xs bg-white/[0.06] text-fg-muted">
+        <span className="grid size-6 shrink-0 place-items-center rounded-xs bg-tint/[0.06] text-fg-muted">
           <Layers size={13} strokeWidth={2} />
         </span>
         <div className="min-w-0 flex-1">
@@ -198,7 +198,7 @@ const rowCls = (active: boolean) =>
   cn(
     "relative flex cursor-default items-center gap-2.5 rounded-md px-2.5 py-2 outline-none select-none",
     "transition-[background-color,box-shadow,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-[0.99]",
-    active ? "bg-white/[0.07] shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "hover:bg-white/[0.04]",
+    active ? "bg-tint/[0.07] shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "hover:bg-tint/[0.04]",
     "focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent)_60%,transparent)]",
   );
 
@@ -264,7 +264,7 @@ export function EndpointHeader({ w }: { w: Webhook }) {
       <AnimatePresence initial={false}>
         {w.paused && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ type: "spring", duration: 0.4, bounce: 0.2 }} className="overflow-hidden">
-            <div className="mt-2 flex items-start gap-2 rounded-sm bg-white/[0.04] px-2.5 py-2 text-xs">
+            <div className="mt-2 flex items-start gap-2 rounded-sm bg-tint/[0.04] px-2.5 py-2 text-xs">
               <CirclePause size={14} className="mt-px shrink-0 text-fg-muted" />
               <div className="min-w-0 flex-1 text-pretty text-fg-muted">
                 <span className="font-medium text-fg">{PAUSED_BY_LABEL[w.pausedBy ?? "user"]}</span>

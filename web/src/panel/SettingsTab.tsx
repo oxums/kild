@@ -23,6 +23,7 @@ import { SchemaForm } from "@/forms/SchemaForm";
 import { changedKeys, validateAll } from "@/forms/validate";
 import { DNS_LABEL_MAX, dnsLabelError, normalizeLabel, slugLabel } from "@/lib/dns";
 import { useReduce, useSpring } from "@/lib/motion";
+import { DependsOnField } from "@/gates/DependsOnField";
 import { getSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { Field, Input } from "@/ui/input";
@@ -218,6 +219,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
           <p className="text-xs text-fg-subtle">This service's components don't have other options yet.</p>
         </>
       )}
+      <DependsOnField envId={envId} resource={resource} />
       <div className="h-16" />
       <AnimatePresence>
         {count > 0 && (

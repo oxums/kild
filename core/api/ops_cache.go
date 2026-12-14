@@ -9,11 +9,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -22,7 +20,6 @@ import (
 	"connectrpc.com/connect"
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/autoupdate"
 	"github.com/lu2000luk/kild/core/build"
@@ -369,217 +366,6 @@ func (s *Server) cachePruneLoop(ctx context.Context) {
 	}
 }
 
-// ---- image auto-update host ----
-
-type updateHost struct{ s *Server }
-
-// imageSpec is the part of a service's spec the updater reads.
-type imageSpec struct {
-	Source struct {
-		Repo  string `json:"repo"`
-		Image string `json:"image"`
-	} `json:"source"`
-	Config struct {
-		ImageUpdates        string  `json:"imageUpdates"`
-		ImageUpdateSchedule string  `json:"imageUpdateSchedule"`
-		ImageUpdateSoak     float64 `json:"imageUpdateSoak"`
-		ImageUpdateRollback *bool   `json:"imageUpdateRollback"`
-	} `json:"config"`
-}
-
-func (h updateHost) Services(ctx context.Context) ([]autoupdate.Service, error) {
-	s := h.s
-	list, err := s.st.ListProjects(ctx, store.ProjectFilter{}, store.Page{Limit: 100_000})
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]string, len(list.Items))
-	for i, p := range list.Items {
-		ids[i] = p.ID
-	}
-	envs, err := s.st.ListEnvironments(ctx, ids...)
-	if err != nil {
-		return nil, err
-	}
-	envIDs := make([]string, len(envs))
-	for i, e := range envs {
-		envIDs[i] = e.ID
-	}
-	heads, err := s.st.HeadDocuments(ctx, envIDs)
-	if err != nil {
-		return nil, err
-	}
-	var out []autoupdate.Service
-	for _, e := range envs {
-		rev := heads[e.ID]
-		if rev == nil || rev.Document == nil {
-			continue
-		}
-		for rid, r := range rev.Document.Resources {
-			if r.Kind != domain.KindService || len(r.Spec) == 0 {
-				continue
-			}
-			var sp imageSpec
-			if json.Unmarshal(r.Spec, &sp) != nil || sp.Source.Image == "" || sp.Source.Repo != "" {
-				continue
-			}
-			mode := sp.Config.ImageUpdates
-			if mode == "" || mode == autoupdate.ModeOff {
-				continue
-			}
-			rollback := sp.Config.ImageUpdateRollback == nil || *sp.Config.ImageUpdateRollback
-			out = append(out, autoupdate.Service{ProjectID: e.ProjectID, EnvironmentID: e.ID, ResourceID: rid, Name: r.Name, Image: sp.Source.Image,
-				Policy: autoupdate.Policy{Mode: mode, Schedule: strings.TrimSpace(sp.Config.ImageUpdateSchedule),
-					Soak: time.Duration(sp.Config.ImageUpdateSoak * float64(time.Second)), Rollback: rollback}})
-		}
-	}
-	return out, nil
-}
-
-var errNoRegistry = errors.New("the embedded registry is off, and image updates resolve tags through it: set registry.enabled=true (KILD_REGISTRY_ENABLED=true) and restart kild")
-
-func (h updateHost) Digest(ctx context.Context, ref string) (string, error) {
-	if h.s.cache.reg == nil {
-		return "", errNoRegistry
-	}
-	return h.s.cache.reg.RemoteDigest(ctx, ref)
-}
-
-// Prefetch pulls a digest-pinned image through the pull-through cache, so
-// the staged update deploys without downloading.
-func (h updateHost) Prefetch(ctx context.Context, ref string) error {
-	reg := h.s.cache.reg
-	if reg == nil || reg.Addr() == "" || !registry.MirrorEnabled(h.s.cfg) {
-		return errNoRegistry
-	}
-	host, repo, _ := registry.SplitImageRef(ref)
-	_, dg, _ := strings.Cut(ref, "@")
-	base := "http://" + reg.Addr() + "/v2/" + registry.MirrorPrefix(h.s.cfg) + "/" + host + "/" + repo
-	get := func(path string, v any) error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path, nil)
-		if err != nil {
-			return err
-		}
-		req.Header.Set("Accept", "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json")
-		res, err := http.DefaultClient.Do(req)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = res.Body.Close() }() // read below
-		if res.StatusCode != http.StatusOK {
-			b, _ := io.ReadAll(io.LimitReader(res.Body, 4096))
-			return fmt.Errorf("pre-pull %s: HTTP %d: %s", path, res.StatusCode, b)
-		}
-		if v == nil {
-			_, err = io.Copy(io.Discard, res.Body)
-			return err
-		}
-		return json.NewDecoder(res.Body).Decode(v)
-	}
-	type desc struct {
-		Digest   string `json:"digest"`
-		Platform *struct {
-			OS           string `json:"os"`
-			Architecture string `json:"architecture"`
-		} `json:"platform"`
-	}
-	var m struct {
-		Config    *desc  `json:"config"`
-		Layers    []desc `json:"layers"`
-		Manifests []desc `json:"manifests"`
-	}
-	if err := get("/manifests/"+dg, &m); err != nil {
-		return err
-	}
-	for _, c := range m.Manifests {
-		if c.Platform != nil && c.Platform.OS == "linux" && c.Platform.Architecture == runtime.GOARCH {
-			m.Manifests = nil
-			if err := get("/manifests/"+c.Digest, &m); err != nil {
-				return err
-			}
-			break
-		}
-	}
-	if m.Config != nil {
-		m.Layers = append(m.Layers, *m.Config)
-	}
-	for _, l := range m.Layers {
-		if err := get("/blobs/"+l.Digest, nil); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func (h updateHost) Deploy(ctx context.Context, sv autoupdate.Service, image, title string) (string, error) {
-	s := h.s
-	ctx = store.WithActor(ctx, "system")
-	env, err := s.st.GetEnvironment(ctx, sv.EnvironmentID)
-	if err != nil {
-		return "", err
-	}
-	proj, err := s.st.GetProject(ctx, env.ProjectID)
-	if err != nil {
-		return "", err
-	}
-	rev, err := s.st.GetRevision(ctx, env.ID, 0)
-	if err != nil {
-		return "", err
-	}
-	if rev.Document == nil || rev.Document.Resources[sv.ResourceID] == nil {
-		return "", fmt.Errorf("service %s: %w", sv.ResourceID, store.ErrNotFound)
-	}
-	var d *domain.Deployment
-	err = s.st.Tx(ctx, func(tx store.Tx) error {
-		d, err = s.deploy.Create(ctx, tx, deploy.Request{Project: proj, Env: env, Doc: rev.Document, Revision: rev.Number, Resource: sv.ResourceID, Title: title, Image: image})
-		return err
-	})
-	if err != nil {
-		return "", err
-	}
-	return d.ID, nil
-}
-
-func (h updateHost) Deployment(ctx context.Context, id string) (*domain.Deployment, error) {
-	return h.s.st.GetDeployment(ctx, id)
-}
-
-func (h updateHost) Rollback(ctx context.Context, sv autoupdate.Service, failedID string) (string, error) {
-	s := h.s
-	ctx = store.WithActor(ctx, "system")
-	list, err := s.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: sv.EnvironmentID, ResourceID: sv.ResourceID}, store.Page{Limit: 50})
-	if err != nil {
-		return "", err
-	}
-	var target *domain.Deployment
-	for _, d := range list.Items { // newest first: the last one that was live before the failed update
-		if d.ID != failedID && (d.State == domain.DeployRemoved || d.State == domain.DeployDraining || d.State == domain.DeployActive || d.State == domain.DeploySleeping) {
-			target = d
-			break
-		}
-	}
-	if target == nil {
-		return "", errors.New("no earlier deployment that was live to roll back to")
-	}
-	var d *domain.Deployment
-	err = s.st.Tx(ctx, func(tx store.Tx) error {
-		d, err = s.deploy.Rollback(ctx, tx, target, "Rollback: image update failed its health checks")
-		return err
-	})
-	if err != nil {
-		return "", err
-	}
-	return d.ID, nil
-}
-
-func (h updateHost) Notify(ctx context.Context, sv autoupdate.Service, kind, text string) {
-	ev := activity.Event(store.WithActor(ctx, "system"), sv.ProjectID, activity.Entry{Kind: kind, Text: text, ActorID: "system",
-		EnvironmentID: sv.EnvironmentID, ResourceID: sv.ResourceID})
-	if err := h.s.bus.Publish(ctx, ev); err != nil {
-		h.s.log.Warn("could not record an image update in the activity feed", "err", err)
-	}
-}
-
 // ---- operations ----
 
 func (s *Server) mirrorAdmin(ctx context.Context) error {
@@ -605,11 +391,6 @@ type MirrorsView struct {
 	Prefix    string                          `json:"prefix"`
 	Upstreams []registry.MirrorUpstreamStatus `json:"upstreams"`
 	Problems  []string                        `json:"problems,omitempty" doc:"Upstream entries in registry.mirror.upstreams that were skipped, with why."`
-}
-
-// ImageUpdateView is one followed service.
-type ImageUpdateView struct {
-	*autoupdate.UpdateState
 }
 
 func (s *Server) registerCache() {
@@ -836,82 +617,7 @@ func (s *Server) registerCache() {
 			return &struct{ Body []registry.MirrorHost }{hs}, nil
 		})
 
-	utags := []string{"Image updates"}
-	type listUpdatesIn struct {
-		ProjectID string `query:"projectId" required:"true"`
-	}
-	huma.Register(s.api, huma.Operation{OperationID: "list-image-updates", Method: http.MethodGet, Path: "/v1/image-updates", Tags: utags,
-		Summary: "Services that follow an image tag", Description: "Every service of the project deployed from an image with imageUpdates on, with its update state and history."},
-		func(ctx context.Context, in *listUpdatesIn) (*struct{ Body []*autoupdate.UpdateState }, error) {
-			p, err := me(ctx)
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			if _, err := s.Authz.Project(ctx, p, authz.Read, in.ProjectID); err != nil {
-				return nil, s.fail(err)
-			}
-			return &struct{ Body []*autoupdate.UpdateState }{s.cache.updates.List(in.ProjectID)}, nil
-		})
-
-	type updOut struct {
-		Body *autoupdate.UpdateState
-	}
-	updateOp := func(id, method, path, summary, desc string, act authz.Action, run func(ctx context.Context, envID, resID string, body *skipBody) (*autoupdate.UpdateState, error)) {
-		type in struct {
-			ID   string    `path:"id" doc:"Resource id."`
-			Body *skipBody `required:"false"`
-		}
-		huma.Register(s.api, huma.Operation{OperationID: id, Method: method, Path: path, Tags: utags, Summary: summary, Description: desc},
-			func(ctx context.Context, i *in) (*updOut, error) {
-				p, err := me(ctx)
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				e, _, _, _, err := s.resource(ctx, p, act, i.ID)
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				st, err := run(ctx, e.ID, i.ID, i.Body)
-				switch {
-				case errors.Is(err, autoupdate.ErrUnknown):
-					return nil, problem(http.StatusConflict, "not_followed", "Image updates are off", err.Error())
-				case errors.Is(err, autoupdate.ErrNothing):
-					return nil, problem(http.StatusConflict, "no_update", "Already up to date", err.Error())
-				case err != nil && st != nil:
-					return nil, problem(http.StatusConflict, "update_busy", "Update in progress", err.Error())
-				case err != nil:
-					return nil, s.fail(err)
-				}
-				return &updOut{st}, nil
-			})
-	}
-	updateOp("get-image-update", http.MethodGet, "/v1/resources/{id}/image-update", "A service's image update state", "Null body when it was never checked.", authz.Read,
-		func(_ context.Context, envID, resID string, _ *skipBody) (*autoupdate.UpdateState, error) {
-			return s.cache.updates.Status(envID, resID), nil
-		})
-	updateOp("check-image-update", http.MethodPost, "/v1/resources/{id}/image-update/check", "Check the followed tag now",
-		"One HEAD request to the image's registry. In auto mode an update found is deployed.", authz.Deploy,
-		func(ctx context.Context, envID, resID string, _ *skipBody) (*autoupdate.UpdateState, error) {
-			return s.cache.updates.Check(ctx, envID, resID)
-		})
-	updateOp("apply-image-update", http.MethodPost, "/v1/resources/{id}/image-update/apply", "Deploy the newest digest now",
-		"Deploys the image pinned to the digest the tag points to, then watches it through the soak period.", authz.Deploy,
-		func(ctx context.Context, envID, resID string, _ *skipBody) (*autoupdate.UpdateState, error) {
-			return s.cache.updates.Apply(ctx, envID, resID)
-		})
-	updateOp("skip-image-update", http.MethodPost, "/v1/resources/{id}/image-update/skip", "Never apply a digest automatically",
-		"Puts the digest (default: the newest) on the service's skip list.", authz.Deploy,
-		func(ctx context.Context, envID, resID string, b *skipBody) (*autoupdate.UpdateState, error) {
-			dg := ""
-			if b != nil {
-				dg = b.Digest
-			}
-			return s.cache.updates.Skip(ctx, envID, resID, dg)
-		})
-}
-
-type skipBody struct {
-	Digest string `json:"digest,omitempty" doc:"Digest to skip (skip only). Default: the newest."`
+	s.registerUpdates()
 }
 
 // cacheErr is a component error's message without the connect code prefix.

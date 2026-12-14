@@ -476,7 +476,7 @@ function TrustRow({ t, dir, now, h }: { t: Trust; dir?: Directory; now: number; 
           <span className="truncate">{t.name}</span>
           <AnimatePresence initial={false}>
             {t.disabled && (
-              <motion.span initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }} className="shrink-0 rounded-full bg-white/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">
+              <motion.span initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.8 }} className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">
                 off
               </motion.span>
             )}
@@ -490,14 +490,14 @@ function TrustRow({ t, dir, now, h }: { t: Trust; dir?: Directory; now: number; 
         </div>
         <div className="mt-1 flex min-w-0 flex-wrap items-center gap-1">
           {claims.map(([k, v]) => (
-            <span key={k} className="max-w-56 truncate rounded-full bg-white/[0.06] px-1.5 font-mono text-[10px] leading-4 text-fg-muted" title={`${k} = ${v}`}>
+            <span key={k} className="max-w-56 truncate rounded-full bg-tint/[0.06] px-1.5 font-mono text-[10px] leading-4 text-fg-muted" title={`${k} = ${v}`}>
               {k}={v}
             </span>
           ))}
           <span className="rounded-full bg-ram/14 px-1.5 text-[10px] leading-4 text-ram">{t.environmentId ? (dir?.environments.find((e) => e.id === t.environmentId)?.name ?? t.environmentId) : "whole project"}</span>
           <ScopeChips scopes={t.scopes} everything="all but manage" />
           <Tip content="Lifetime of each token CI gets">
-            <span className="rounded-full bg-white/[0.06] px-1.5 text-[10px] leading-4 whitespace-nowrap text-fg-subtle">{shortDuration(t.ttlSeconds * 1000)} tokens</span>
+            <span className="rounded-full bg-tint/[0.06] px-1.5 text-[10px] leading-4 whitespace-nowrap text-fg-subtle">{shortDuration(t.ttlSeconds * 1000)} tokens</span>
           </Tip>
         </div>
       </div>

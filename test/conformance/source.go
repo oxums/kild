@@ -156,6 +156,32 @@ func init() {
 				t.Errorf("ids %q and %q: a second report must update the first", a.Msg.Id, b.Msg.Id)
 			}
 		}},
+		Scenario{Name: "approval-check", Description: "an approval check is edited in place per external id; a different external id is another check", Run: func(t *T) {
+			if !sourceCaps(t).GetApprovalChecks() {
+				t.Skipf("no approval_checks capability")
+			}
+			c := sourceClient(t)
+			req := &sourcev1.ReportStatusRequest{Repository: sourceRepo(t).FullName, Commit: "conf" + randID(), Kind: sourcev1.ReportKind_REPORT_KIND_APPROVAL_CHECK,
+				State: "pending", Description: "Waiting for approval (0 of 1)", Body: "Approve or reject.", ExternalId: "crq_conf" + randID(), CheckName: "Kild approval"}
+			a, err := c.ReportStatus(t.Context(), connect.NewRequest(req))
+			t.Must(err, "ReportStatus pending")
+			req.State = "success"
+			b, err := c.ReportStatus(t.Context(), connect.NewRequest(req))
+			t.Must(err, "ReportStatus success")
+			if a.Msg.Id == "" || a.Msg.Id != b.Msg.Id {
+				t.Errorf("ids %q and %q: settling an approval check must edit the same check", a.Msg.Id, b.Msg.Id)
+			}
+			req.ExternalId += "x"
+			o, err := c.ReportStatus(t.Context(), connect.NewRequest(req))
+			t.Must(err, "ReportStatus other")
+			if o.Msg.Id == a.Msg.Id {
+				t.Errorf("a different external id must be a different check")
+			}
+			req.State = "maybe"
+			if _, err := c.ReportStatus(t.Context(), connect.NewRequest(req)); err == nil {
+				t.Errorf("state %q must be refused", req.State)
+			}
+		}},
 		Scenario{Name: "poll", Description: "the first Poll only records heads; polling again with its cursor returns a cursor and no duplicate events", Run: func(t *T) {
 			if !sourceCaps(t).GetPolling() {
 				t.Skipf("no polling capability")

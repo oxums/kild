@@ -182,6 +182,7 @@ export async function updateFile(envId: ID, fileId: ID, next: Partial<FileMountI
   if (next.path) Object.assign(shown, { path: input.path, name: input.path.split("/").pop() });
   if (next.mode) shown.mode = next.mode;
   if (next.template !== undefined) shown.template = next.template;
+  if (next.onChange) Object.assign(shown, { onChange: next.onChange, reloadSignal: input.reloadSignal, reloadCommand: input.reloadCommand }); // P2b live reload
   if (next.content !== undefined && !next.sealed && next.encoding !== "base64") Object.assign(shown, { content: next.content, sizeBytes: new TextEncoder().encode(next.content).length });
   return stageFiles(envId, a.owner.id, replaceInput(a.owner.files ?? [], fileId, input), (cur) => cur.map((f) => (f.id === fileId ? { ...f, ...shown } : f)));
 }

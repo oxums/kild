@@ -330,7 +330,7 @@ function Waterfall({
                 }}
                 className={cn(
                   "absolute inset-x-0 flex cursor-default items-center text-xs transition-[background-color,opacity] duration-[calc(120ms*var(--k-dur,1))]",
-                  isSel ? "bg-accent/12" : isCur ? "bg-white/[0.05]" : "hover:bg-white/[0.03]",
+                  isSel ? "bg-accent/12" : isCur ? "bg-tint/[0.05]" : "hover:bg-tint/[0.03]",
                   dim && "opacity-35",
                 )}
                 style={{ top: it.start, height: rowH }}
@@ -345,7 +345,7 @@ function Waterfall({
                         e.stopPropagation();
                         toggle(s.spanId);
                       }}
-                      className="grid size-4 shrink-0 place-items-center rounded-xs text-fg-subtle hover:bg-white/10 hover:text-fg"
+                      className="grid size-4 shrink-0 place-items-center rounded-xs text-fg-subtle hover:bg-tint/10 hover:text-fg"
                     >
                       <ChevronRight size={12} className={cn("transition-transform duration-[calc(180ms*var(--k-dur,1))] ease-[var(--ease-out)]", open && "rotate-90")} />
                     </button>
@@ -361,7 +361,7 @@ function Waterfall({
                       <Unlink size={11} className="shrink-0 text-warning" aria-label="Parent missing" />
                     </Tip>
                   )}
-                  {!open && r.descendants > 0 && <span className="shrink-0 rounded-full bg-white/[0.07] px-1.5 text-[10px] leading-4 text-fg-muted tabular-nums">+{r.descendants}</span>}
+                  {!open && r.descendants > 0 && <span className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 text-fg-muted tabular-nums">+{r.descendants}</span>}
                 </div>
                 <div className="relative mr-16 h-full flex-1">
                   {tk.map((t) => (
@@ -431,7 +431,7 @@ function SpanDetails({ row, traceStartUs, selfUs, names, projectId, onClose }: {
             <span className="size-2 rounded-full" style={{ background: color(s.service) }} />
             {s.service}
             {s.resourceId && names[s.resourceId] && names[s.resourceId] !== s.service && <span className="text-fg-subtle">({names[s.resourceId]})</span>}
-            {s.kind && <span className="rounded-full bg-white/[0.06] px-1.5 leading-4">{s.kind}</span>}
+            {s.kind && <span className="rounded-full bg-tint/[0.06] px-1.5 leading-4">{s.kind}</span>}
           </div>
           <h2 className="mt-0.5 font-display text-[15px] leading-5 break-words text-fg">{s.name}</h2>
         </div>
@@ -466,7 +466,7 @@ function SpanDetails({ row, traceStartUs, selfUs, names, projectId, onClose }: {
         </Section>
         <Section title="Events" count={s.events?.length ?? 0}>
           {(s.events ?? []).map((ev, i) => (
-            <div key={i} className="mb-2 rounded-sm bg-white/[0.03] px-2 py-1.5">
+            <div key={i} className="mb-2 rounded-sm bg-tint/[0.03] px-2 py-1.5">
               <div className="flex items-baseline gap-2 text-xs">
                 <span className="font-mono text-2xs text-fg-subtle tabular-nums">+{fmtUs(ev.timeUs - s.startUs)}</span>
                 <span className={cn("font-medium", ev.name === "exception" ? "text-danger" : "text-fg")}>{ev.name}</span>
@@ -491,7 +491,7 @@ function SpanDetails({ row, traceStartUs, selfUs, names, projectId, onClose }: {
 
 function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-sm bg-white/[0.04] px-2 py-1.5">
+    <div className="rounded-sm bg-tint/[0.04] px-2 py-1.5">
       <div className="text-[10px] text-fg-subtle">{label}</div>
       <div className="font-mono text-xs text-fg tabular-nums">{value}</div>
     </div>
@@ -523,7 +523,7 @@ function KV({ k, v, note, onFilter }: { k: string; v: string; note?: string; onF
           ...(onFilter ? [{ kind: "item" as const, label: "Traces with this value", icon: Filter, onSelect: onFilter }] : []),
         ])
       }
-      className="group grid grid-cols-[minmax(90px,38%)_1fr] items-baseline gap-2 rounded-xs px-1 py-0.5 hover:bg-white/[0.04]"
+      className="group grid grid-cols-[minmax(90px,38%)_1fr] items-baseline gap-2 rounded-xs px-1 py-0.5 hover:bg-tint/[0.04]"
     >
       <span className="truncate font-mono text-[10.5px] text-fg-subtle" title={k}>
         {k}

@@ -35,7 +35,8 @@ type ManifestOptions struct {
 // Permissions the App asks for (docs/07-build-and-source.md).
 var manifestPermissions = map[string]string{
 	"contents": "read", "metadata": "read", "pull_requests": "write", "statuses": "write",
-	"deployments": "write", "checks": "read", "actions": "read", "email_addresses": "read",
+	"deployments": "write", "checks": "write", // write: approval check runs (approvals.go)
+	"actions": "read", "email_addresses": "read",
 }
 
 var manifestEvents = []string{"push", "pull_request", "check_suite", "check_run", "status", "workflow_run"}

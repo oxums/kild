@@ -293,6 +293,9 @@ func compare(m *Monitor, v float64, firing bool) bool {
 }
 
 func (s *Service) check(ctx context.Context, m *Monitor, firing bool) (CheckResult, error) {
+	if m.Kind == "cron" {
+		return s.checkCron(ctx, m, firing)
+	}
 	if s.Telemetry == nil && m.Kind != "uptime" {
 		return CheckResult{}, errors.New("no telemetry store is running: add or start an o/* component in Settings → Components")
 	}

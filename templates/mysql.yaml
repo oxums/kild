@@ -23,8 +23,8 @@ services:
         MYSQL_URL: mysql://root:${{ MYSQL_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:3306/${{ MYSQL_DATABASE }}
         DATABASE_URL: mysql://root:${{ MYSQL_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:3306/${{ MYSQL_DATABASE }}
       backup:
-        dump: [sh, -c, 'mysqldump --single-transaction --routines --triggers -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"']
-        restore: [sh, -c, 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE"']
+        dump: [sh, -c, 'mysqldump --single-transaction --routines --triggers -uroot -p"$$MYSQL_ROOT_PASSWORD" "$$MYSQL_DATABASE"']
+        restore: [sh, -c, 'mysql -uroot -p"$$MYSQL_ROOT_PASSWORD" "$$MYSQL_DATABASE"']
 volumes:
   data:
     x-kild: { backup: true }

@@ -55,7 +55,7 @@ export function BackupsSheet({ envId, subject, tab, focus, open }: { envId: stri
               key={r.id}
               type="button"
               onClick={() => setBackupsUi({ sheet: { envId, subject: subjectOf(view, r.id), tab } })}
-              className="k-ring flex h-10 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition-[background-color,scale] duration-150 hover:bg-white/[0.04] active:scale-[0.99]"
+              className="k-ring flex h-10 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition-[background-color,scale] duration-150 hover:bg-tint/[0.04] active:scale-[0.99]"
             >
               <NodeIcon icon={r.icon} name={r.name} size={18} />
               <span className="flex-1 truncate">{r.name}</span>
@@ -189,7 +189,7 @@ function RestoreList({ subject }: { subject: Subject }) {
         const cur = stepsOf(r).find((s) => s.state === "running" || s.state === "failed");
         return (
           <li key={r.id}>
-            <button type="button" onClick={() => openRestore(r.targetEnvironmentId, subject, r.backupId, r.id)} className="k-ring flex h-11 w-full items-center gap-2.5 rounded-md px-2.5 text-left transition-[background-color,scale] duration-150 hover:bg-white/[0.04] active:scale-[0.99]">
+            <button type="button" onClick={() => openRestore(r.targetEnvironmentId, subject, r.backupId, r.id)} className="k-ring flex h-11 w-full items-center gap-2.5 rounded-md px-2.5 text-left transition-[background-color,scale] duration-150 hover:bg-tint/[0.04] active:scale-[0.99]">
               <StateDot tone={restoreTone[r.state]} />
               <span className="min-w-0 flex-1 truncate text-[13px]">
                 Into <span className="text-fg">{r.targetResourceName}</span>

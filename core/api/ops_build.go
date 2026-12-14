@@ -231,7 +231,7 @@ func (s *Server) deployPush(ctx context.Context, t build.Target, ev *sourcev1.So
 	return s.st.Tx(ctx, func(tx store.Tx) error {
 		_, err := s.deploy.Create(ctx, tx, deploy.Request{Project: proj, Env: env, Doc: rev.Document, Revision: rev.Number, Resource: t.ResourceID,
 			Title: title, CommitSha: ev.Commit, CommitMessage: ev.Message, Author: s.githubAuthor(ctx, ev.Author), Branch: build.BranchOf(ev.Ref),
-			PRNumber: s.previewPR(ctx, env.ID)}) // KILD_GIT_PR_NUMBER in PR environments (ops_previews.go)
+			PRNumber: s.previewPR(ctx, env.ID), Trigger: deploy.TriggerPush}) // KILD_GIT_PR_NUMBER in PR environments (ops_previews.go)
 		return err
 	})
 }

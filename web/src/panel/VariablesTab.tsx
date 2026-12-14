@@ -233,7 +233,7 @@ function Suggestions({ items, onConnect }: { items: Connection[]; onConnect(c: C
                   type="button"
                   onClick={() => onConnect(c)}
                   title={`Preview ${c.name} = ${c.value} before adding`}
-                  className="group flex h-8 w-full items-center gap-2 rounded-sm px-1.5 text-left text-[13px] transition-[background-color,scale] duration-150 ease-out hover:bg-white/[0.05] active:scale-[0.98]"
+                  className="group flex h-8 w-full items-center gap-2 rounded-sm px-1.5 text-left text-[13px] transition-[background-color,scale] duration-150 ease-out hover:bg-tint/[0.05] active:scale-[0.98]"
                 >
                   <ResourceIcon icon={c.resource.icon} size={16} name={c.resource.name} />
                   <span className="text-fg">Connect to {c.resource.name}</span>
@@ -292,7 +292,7 @@ function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: st
       onContextMenu={menu}
       className={cn(
         "group/row relative flex h-9 items-center gap-3 rounded-sm px-2.5 transition-colors duration-150",
-        row.change ? "bg-staged/[0.07] hover:bg-staged/[0.1]" : "hover:bg-white/[0.04]",
+        row.change ? "bg-staged/[0.07] hover:bg-staged/[0.1]" : "hover:bg-tint/[0.04]",
       )}
     >
       {row.change && <span aria-hidden className="absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full bg-staged" />}
@@ -322,7 +322,7 @@ function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: st
           {row.sealed ? (
             <span className="inline-flex items-center gap-1.5 text-fg-subtle">
               •••
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-1.5 text-[10px] leading-4">
+              <span className="inline-flex items-center gap-1 rounded-full bg-tint/[0.06] px-1.5 text-[10px] leading-4">
                 <Lock size={9} /> sealed
               </span>
             </span>
@@ -636,7 +636,7 @@ function ReadOnlyRow({ v, kind }: { v: Variable; kind: "platform" | "shared" }) 
   const help = kind === "platform" ? platformHelp[v.name] : undefined;
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; Reference is a button
-    <li onContextMenu={menu} className="group/row flex min-h-10 items-center gap-3 rounded-sm px-2.5 py-1 hover:bg-white/[0.04]">
+    <li onContextMenu={menu} className="group/row flex min-h-10 items-center gap-3 rounded-sm px-2.5 py-1 hover:bg-tint/[0.04]">
       <div className="w-[38%] min-w-0">
         <div className="truncate font-mono text-xs text-fg-muted">{v.name}</div>
         {help && <div className="truncate text-[10px] leading-3.5 text-fg-subtle">{help}</div>}
@@ -645,7 +645,7 @@ function ReadOnlyRow({ v, kind }: { v: Variable; kind: "platform" | "shared" }) 
         {v.sealed ? (
           <span className="inline-flex items-center gap-1.5">
             •••
-            <span className="inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-1.5 text-[10px] leading-4">
+            <span className="inline-flex items-center gap-1 rounded-full bg-tint/[0.06] px-1.5 text-[10px] leading-4">
               <Lock size={9} /> sealed
             </span>
           </span>
@@ -654,7 +654,7 @@ function ReadOnlyRow({ v, kind }: { v: Variable; kind: "platform" | "shared" }) 
         )}
       </span>
       <Tip content={why}>
-        <span className="rounded-full bg-white/[0.06] px-1.5 text-[10px] leading-4 text-fg-subtle">{kind === "shared" ? "shared" : "Kild"}</span>
+        <span className="rounded-full bg-tint/[0.06] px-1.5 text-[10px] leading-4 text-fg-subtle">{kind === "shared" ? "shared" : "Kild"}</span>
       </Tip>
       <Button size="xs" variant="ghost" icon={Asterisk} onClick={() => copy(`\${{ ${v.name} }}`, "reference")}>
         Reference

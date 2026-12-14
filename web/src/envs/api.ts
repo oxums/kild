@@ -8,7 +8,7 @@ import { toApiError } from "@/api/http";
 import type { Environment } from "@/api/types";
 import { bootMode } from "@/app/boot";
 
-export type NoteKind = "sealed_variable" | "secret_variable" | "reference_dropped" | "custom_domain" | "tcp_proxy" | "domain_renamed" | "starts_empty" | "branch_kept";
+export type NoteKind = "sealed_variable" | "secret_variable" | "reference_dropped" | "custom_domain" | "tcp_proxy" | "domain_renamed" | "starts_empty" | "branch_kept" | "database_branched" | "branch_failed";
 
 /** What a copy or sync did not carry over as-is, and what to do about it. */
 export interface CopyNote {
@@ -73,7 +73,7 @@ export interface Person {
   avatarUrl?: string;
 }
 
-export type RequestState = "open" | "approved" | "rejected" | "withdrawn";
+export type RequestState = "open" | "approved" | "rejected" | "withdrawn" | "expired";
 
 export interface ChangeRequest {
   id: string;
@@ -95,6 +95,18 @@ export interface ChangeRequest {
   decider?: Person;
   canDecide: boolean;
   diff?: DocumentDiff;
+  // Deploy gates (src/gates, core/gates): a deploy approval instead of a draft to apply.
+  kind?: "" | "deploy";
+  deploymentIds?: string[];
+  resourceIds?: string[];
+  trigger?: string;
+  commitSha?: string;
+  repository?: string;
+  /** Approvals needed; 0 or 1: one. */
+  required?: number;
+  approvals?: { userId: string; at: string; via?: string; login?: string }[];
+  approvers?: Person[];
+  expiresAt?: string;
 }
 
 // ---- transport (shared with src/previews) ----

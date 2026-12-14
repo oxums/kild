@@ -83,7 +83,7 @@ export function CopyButton({ text, label = "Copy", className }: { text: string; 
         }
       }}
       className={cn(
-        "k-ring grid size-6 shrink-0 cursor-default place-items-center rounded-xs text-fg-subtle transition-[background-color,color,scale] duration-150 ease-out hover:bg-white/[0.06] hover:text-fg active:scale-90",
+        "k-ring grid size-6 shrink-0 cursor-default place-items-center rounded-xs text-fg-subtle transition-[background-color,color,scale] duration-150 ease-out hover:bg-tint/[0.06] hover:text-fg active:scale-90",
         ok > 0 && "text-live hover:text-live",
         className,
       )}
@@ -186,7 +186,7 @@ export function CheckChip({ check, index = 0, rerun, celebrate }: { check: Check
               aria-label={`${check.title}: ${check.value ?? ""} (${statusWord[check.status]})`}
               className={cn(
                 "k-ring group/chip relative flex h-8 w-full min-w-0 cursor-default items-center gap-2 rounded-full pr-3 pl-2 text-left text-xs",
-                "transition-[background-color,box-shadow,scale] duration-[calc(240ms*var(--k-dur,1))] ease-out active:scale-[0.97] data-popup-open:bg-white/[0.06]",
+                "transition-[background-color,box-shadow,scale] duration-[calc(240ms*var(--k-dur,1))] ease-out active:scale-[0.97] data-popup-open:bg-tint/[0.06]",
                 toneChip[check.status],
               )}
             />

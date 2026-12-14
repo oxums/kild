@@ -37,7 +37,7 @@ import (
 type fakeHost struct {
 	mu        sync.Mutex
 	vols      map[string]*fakeVol
-	workloads map[string]*fakeWL // by workload id
+	workloads map[string]*fakeWL  // by workload id
 	applied   []map[string]string // labels of every workload applied
 	crashAt   string
 	onCrash   func()
@@ -225,7 +225,9 @@ func (f containerSide) Exec(_ context.Context, st *connect.BidiStream[containerv
 			in.Write(m.GetStdin())
 		}
 	}
-	out := func(b []byte) error { return st.Send(&containerv1.ExecResponse{Msg: &containerv1.ExecResponse_Stdout{Stdout: b}}) }
+	out := func(b []byte) error {
+		return st.Send(&containerv1.ExecResponse{Msg: &containerv1.ExecResponse_Stdout{Stdout: b}})
+	}
 	eng := &pgEngine // the commands as shipped: a test may break engines["postgres"] to simulate a bad image
 	code := int32(0)
 	switch script {
@@ -323,8 +325,10 @@ type fakeComps struct {
 	v                 volumev1connect.VolumeServiceClient
 }
 
-func (f *fakeComps) Container(string) (containerv1connect.ContainerServiceClient, error) { return f.c, nil }
-func (f *fakeComps) Volume(string) (volumev1connect.VolumeServiceClient, error)       { return f.v, nil }
+func (f *fakeComps) Container(string) (containerv1connect.ContainerServiceClient, error) {
+	return f.c, nil
+}
+func (f *fakeComps) Volume(string) (volumev1connect.VolumeServiceClient, error) { return f.v, nil }
 
 type rig struct {
 	t        *testing.T

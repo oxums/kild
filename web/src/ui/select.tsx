@@ -23,7 +23,7 @@ export interface SelectItem<T extends string> {
 const tones = {
   accent: "bg-accent/14 text-accent",
   warn: "bg-warning/15 text-warning",
-  neutral: "bg-white/[0.07] text-fg-muted",
+  neutral: "bg-tint/[0.07] text-fg-muted",
 };
 
 function Badge({ it }: { it: SelectItem<string> }) {
@@ -73,7 +73,7 @@ export function Select<T extends string>({
           variant === "field" && rich && "h-auto min-h-11 w-full py-1.5",
           variant === "field"
             ? "h-8 rounded-sm bg-surface-2 pr-2 pl-2.5 text-[13px] shadow-[0_0_0_1px_var(--color-line)] hover:shadow-[0_0_0_1px_var(--color-line-strong)] data-popup-open:bg-surface-3"
-            : "h-full rounded-lg pr-3 pl-3 text-sm hover:bg-white/[0.04] data-popup-open:bg-white/[0.06]",
+            : "h-full rounded-lg pr-3 pl-3 text-sm hover:bg-tint/[0.04] data-popup-open:bg-tint/[0.06]",
           className,
         )}
       >
@@ -118,7 +118,7 @@ export function Select<T extends string>({
                   className={cn(
                     "group flex cursor-default items-center gap-2 rounded-sm pr-2 pl-1.5 text-[13px] outline-none select-none",
                     rich ? "py-1" : density === "comfortable" ? "h-[30px]" : "h-[26px]",
-                    "data-highlighted:bg-white/[0.08] data-selected:bg-accent/[0.14] data-selected:data-highlighted:bg-accent/[0.22]",
+                    "data-highlighted:bg-tint/[0.08] data-selected:bg-accent/[0.14] data-selected:data-highlighted:bg-accent/[0.22]",
                   )}
                 >
                   {/* One slot: the check takes the icon's place on the selected row (as in context menus). */}

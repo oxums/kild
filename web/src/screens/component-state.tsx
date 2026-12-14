@@ -80,9 +80,9 @@ const tones: Record<StateTone, string> = {
   live: "bg-live/12 text-live",
   building: "bg-building/12 text-building",
   restarting: "bg-restarting/12 text-restarting",
-  queued: "bg-white/[0.06] text-queued",
+  queued: "bg-tint/[0.06] text-queued",
   crashed: "bg-crashed/12 text-crashed",
-  old: "bg-white/[0.06] text-fg-muted",
+  old: "bg-tint/[0.06] text-fg-muted",
 };
 
 export function HealthBadge({ state, enabled, className }: { state: ComponentState; enabled?: boolean; className?: string }) {

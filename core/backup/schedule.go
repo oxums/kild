@@ -314,7 +314,7 @@ func (s *Service) Prune(ctx context.Context, envID, resID string) error {
 		if t == nil {
 			t = []string{}
 		}
-		if !slices.Equal(t, b.Tiers) && !(len(t) == 0 && len(b.Tiers) == 0) {
+		if !slices.Equal(t, b.Tiers) { // nil and empty compare equal
 			b.Tiers = t
 			if err := s.st.UpdateBackup(ctx, b); err != nil {
 				return err

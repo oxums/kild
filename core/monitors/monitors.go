@@ -66,7 +66,7 @@ type Monitor struct {
 	EnvironmentID string `json:"environmentId,omitempty" doc:"Only this environment's data. Empty: every environment of the project."`
 	ServiceID     string `json:"serviceId,omitempty" doc:"Only this service's data (resource id). Empty: the whole project."`
 	Name          string `json:"name" minLength:"1" maxLength:"120"`
-	Kind          string `json:"kind" enum:"metric,logs,absence,uptime" doc:"metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check."`
+	Kind          string `json:"kind" enum:"metric,logs,absence,uptime,cron" doc:"metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron)."`
 
 	Query     string   `json:"query,omitempty" doc:"Kild filter syntax. metric: \"cpu\", \"memory service=…\". logs: \"level>=error\", \"\\\"timed out\\\"\". The project (and environment and service, when set) is always added."`
 	Aggregate string   `json:"aggregate,omitempty" enum:"avg,max,min,sum,last" doc:"metric: how each series is reduced over the window. Default avg."`
@@ -81,6 +81,8 @@ type Monitor struct {
 	ExpectStatus string `json:"expectStatus,omitempty" doc:"uptime: accepted status codes, e.g. 200-399 (default) or 200,204."`
 	Keyword      string `json:"keyword,omitempty" doc:"uptime: text the response body must contain."`
 	TimeoutMs    int    `json:"timeoutMs,omitempty" minimum:"0" maximum:"120000" doc:"uptime: default monitors.uptime.timeout."`
+
+	Cron *CronSpec `json:"cron,omitempty" doc:"cron: what to watch and which problems alert (core/cronmon)."`
 
 	IntervalSeconds      int `json:"intervalSeconds,omitempty" minimum:"0" doc:"How often to evaluate. 0: monitors.default_interval."`
 	WindowSeconds        int `json:"windowSeconds,omitempty" minimum:"0" doc:"How far back to look. 0: monitors.default_window."`
@@ -183,6 +185,7 @@ type Service struct {
 	Telemetry Telemetry
 	Notifier  Notifier
 	Points    func(pts ...*telemetryv1.MetricPoint) // uptime results into the metrics store; may be nil
+	Cron      CronChecker                           // cron monitors (core/cronmon); nil: they fail with a reason
 
 	locks sync.Map // monitor id → *sync.Mutex: state read-modify-write
 	wake  chan struct{}
@@ -299,8 +302,10 @@ func (s *Service) Normalize(m *Monitor) error {
 		if _, err := parseStatus(m.ExpectStatus); err != nil {
 			return invalid("expectStatus: %v", err)
 		}
+	case "cron":
+		return s.normalizeCron(m)
 	default:
-		return invalid("kind %q: use metric, logs, absence or uptime", m.Kind)
+		return invalid("kind %q: use metric, logs, absence, uptime or cron", m.Kind)
 	}
 	return nil
 }
@@ -474,6 +479,7 @@ func (s *Service) Update(ctx context.Context, m *Monitor) error {
 	if err != nil {
 		return err
 	}
+	carryCron(old, m)
 	if err := s.Normalize(m); err != nil {
 		return err
 	}

@@ -366,7 +366,11 @@ func (r *Receiver) httpHandler(maxBody int) http.Handler {
 	type handler func(ctx context.Context, auth string, body []byte, json bool) (proto.Message, codes.Code, error)
 	decode := func(body []byte, isJSON bool, m proto.Message) error {
 		if isJSON {
-			return protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(body, m)
+			b, err := hexIDsToBase64(body)
+			if err != nil {
+				return err
+			}
+			return protojson.UnmarshalOptions{DiscardUnknown: true}.Unmarshal(b, m)
 		}
 		return proto.Unmarshal(body, m)
 	}

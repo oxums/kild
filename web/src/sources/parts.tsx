@@ -45,7 +45,7 @@ export function Avatar({ src, login, org, size }: { src?: string; login: string;
   return (
     <span
       aria-hidden
-      className={cn("grid shrink-0 place-items-center font-medium text-white/90 select-none", shape)}
+      className={cn("grid shrink-0 place-items-center font-medium text-on-accent/90 select-none", shape)}
       style={{ width: px, height: px, fontSize: Math.round(px * 0.5), background: `oklch(0.5 0.09 ${h})` }}
     >
       {login.charAt(0).toUpperCase()}

@@ -175,7 +175,7 @@ function Entry({ a, envId, envName, onOpen }: { a: ActivityItem; envId: string; 
           type="button"
           onClick={() => open()}
           onContextMenu={menu}
-          className="flex w-full gap-2.5 rounded-sm px-2 py-1.5 text-left transition-colors duration-150 hover:bg-white/[0.05] k-ring"
+          className="flex w-full gap-2.5 rounded-sm px-2 py-1.5 text-left transition-colors duration-150 hover:bg-tint/[0.05] k-ring"
         >
           {body}
         </button>

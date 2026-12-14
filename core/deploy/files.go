@@ -184,6 +184,7 @@ func fileMode(m uint32) uint32 {
 
 // specFiles opens a snapshot's files for the backend.
 func (e *Engine) specFiles(ctx context.Context, d *domain.Deployment, snap *Snapshot) ([]*containerv1.FileMount, error) {
+	snap = e.withLiveFiles(ctx, d, snap) // files reloaded live since the deploy (sharedfiles.go)
 	if len(snap.Files) == 0 {
 		return nil, nil
 	}

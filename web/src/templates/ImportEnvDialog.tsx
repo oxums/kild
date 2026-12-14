@@ -49,7 +49,7 @@ function useExisting(envId: ID, resourceId?: ID): string[] {
 const STATE = {
   add: { label: "New", cls: "bg-live/15 text-live" },
   update: { label: "Replaces", cls: "bg-warning/15 text-warning" },
-  skip: { label: "Kept as is", cls: "bg-white/[0.06] text-fg-subtle" },
+  skip: { label: "Kept as is", cls: "bg-tint/[0.06] text-fg-subtle" },
 } as const;
 
 function ImportEnvBody({ envId, resourceId, initial }: { envId: ID; resourceId?: ID; initial: string }) {
@@ -150,7 +150,7 @@ function ImportEnvBody({ envId, resourceId, initial }: { envId: ID; resourceId?:
                           onClick={() => setSeal((m) => ({ ...m, [r.name]: !s }))}
                           className={cn(
                             "inline-grid size-6 place-items-center rounded-xs transition-[background-color,color,scale] duration-150 ease-out active:scale-90 k-ring disabled:opacity-40",
-                            s ? "bg-accent/15 text-accent" : "text-fg-subtle hover:bg-white/[0.06] hover:text-fg",
+                            s ? "bg-accent/15 text-accent" : "text-fg-subtle hover:bg-tint/[0.06] hover:text-fg",
                           )}
                         >
                           {s ? <Lock size={13} aria-hidden /> : <LockOpen size={13} aria-hidden />}

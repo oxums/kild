@@ -301,7 +301,7 @@ function Capabilities({ caps }: { caps?: Record<string, unknown> }) {
               key={k}
               className={cn(
                 "inline-flex h-6 items-center gap-1 rounded-full px-2 font-mono text-[11px]",
-                v === false ? "bg-white/[0.03] text-fg-faint line-through" : "bg-white/[0.06] text-fg-muted",
+                v === false ? "bg-tint/[0.03] text-fg-faint line-through" : "bg-tint/[0.06] text-fg-muted",
               )}
             >
               {k}

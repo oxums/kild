@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -202,6 +203,36 @@ func newFakeGH(t *testing.T) *fakeGH {
 		}
 		runs := toAny(f.checkRuns[r.PathValue("sha")])
 		f.paged(w, r, runs, func(p []any) any { return map[string]any{"total_count": len(runs), "check_runs": p} })
+	})
+	// Approval checks (gates): created per commit, edited in place by id.
+	inst("POST /repos/{o}/{r}/check-runs", func(w http.ResponseWriter, r *http.Request) {
+		if f.repo(w, r) == nil {
+			return
+		}
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		f.nextID++
+		b["id"] = f.nextID
+		sha, _ := b["head_sha"].(string)
+		f.checkRuns[sha] = append(f.checkRuns[sha], b)
+		f.json(w, 201, map[string]any{"id": f.nextID})
+	})
+	inst("PATCH /repos/{o}/{r}/check-runs/{id}", func(w http.ResponseWriter, r *http.Request) {
+		if f.repo(w, r) == nil {
+			return
+		}
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		for _, runs := range f.checkRuns {
+			for _, run := range runs {
+				if fmt.Sprint(run["id"]) == r.PathValue("id") {
+					maps.Copy(run, b)
+					f.json(w, 200, map[string]any{"id": run["id"]})
+					return
+				}
+			}
+		}
+		f.json(w, 404, map[string]any{"message": "Not Found"})
 	})
 	inst("GET /repos/{o}/{r}/commits/{sha}/status", func(w http.ResponseWriter, r *http.Request) {
 		if f.repo(w, r) == nil {

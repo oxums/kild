@@ -40,7 +40,7 @@ func (r ghRepository) proto() *sourcev1.Repository {
 
 func (s *source) GetCapabilities(context.Context, *connect.Request[sourcev1.GetCapabilitiesRequest]) (*connect.Response[sourcev1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&sourcev1.GetCapabilitiesResponse{Capabilities: &sourcev1.Capabilities{
-		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true,
+		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true, ApprovalChecks: true,
 	}}), nil
 }
 
@@ -418,8 +418,15 @@ func (s *source) ReportStatus(ctx context.Context, req *connect.Request[sourcev1
 			return nil, err
 		}
 		id = itoa(cid)
+	case sourcev1.ReportKind_REPORT_KIND_APPROVAL_CHECK:
+		defer s.lock("check|" + strings.ToLower(rr.full()) + "|" + r.Commit + "|" + r.ExternalId)()
+		cid, err := s.approvalCheck(ctx, st, rr, r)
+		if err != nil {
+			return nil, err
+		}
+		id = itoa(cid)
 	default:
-		return nil, bad("kind is required (commit status, deployment or PR comment)")
+		return nil, bad("kind is required (commit status, deployment, PR comment or approval check)")
 	}
 	st.log.Info("reported to GitHub", "repository", rr.full(), "kind", r.Kind.String(), "state", r.State, "id", id)
 	return connect.NewResponse(&sourcev1.ReportStatusResponse{Id: id}), nil

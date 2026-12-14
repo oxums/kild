@@ -173,13 +173,15 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 	// timeout starts once every replica runs.
 	prepDeadline, deadline := time.Now().Add(prep), time.Time{}
 	cfg := specOf(snap.Resource).Config
+	every, started, lastNote := e.progressEvery(snap), time.Now(), time.Now()
+	ready, running := 0, 0
 	for {
 		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
 		if err != nil && !unavailable(err) {
 			return "", "", err
 		}
 		if err == nil {
-			ready, running := 0, 0
+			ready, running = 0, 0
 			for _, w := range res.Msg.Workloads {
 				if w.Spec.GetLabels()[LabelCron] != "" {
 					continue
@@ -189,7 +191,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					return domain.DeployFailed, "Could not start: " + firstOf(w.Message, "the backend reported a failure") + ". Check the image name and that the registry is reachable.", nil
 				case containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
 					if w.OomKilled {
-						return domain.DeployCrashed, fmt.Sprintf("Killed for running out of memory while starting (limit %s). Raise memoryLimit in Settings → Resources.", bytesStr(cfg.MemoryLimit)), nil
+						return domain.DeployCrashed, oomText(w, cfg.MemoryLimit) + " while starting. Raise memoryLimit (or Kill at) in Settings → Resources.", nil
 					}
 					return domain.DeployCrashed, fmt.Sprintf("Exited with code %d while starting. Check the deploy logs above; a start command or missing variable is the usual cause.", w.ExitCode), nil
 				case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
@@ -217,6 +219,14 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					"or change healthcheckPath or healthcheckTimeout in Settings → Deploy.", cfg.HealthcheckPath, snap.Port, timeout, snap.Port), nil
 			}
 			return domain.DeployFailed, fmt.Sprintf("The service did not start within %s. Raise healthcheckTimeout in Settings → Deploy if it needs longer.", timeout), nil
+		}
+		if every > 0 && time.Since(lastNote) >= every {
+			lastNote = time.Now()
+			healthLeft := time.Duration(0)
+			if !deadline.IsZero() {
+				healthLeft = time.Until(deadline)
+			}
+			e.logs(d.ResourceID, d.ID, "system", waitNote(running, ready, n, time.Since(started), time.Until(prepDeadline), healthLeft, cfg.HealthcheckPath, snap.Port))
 		}
 		if !sleep(ctx, e.poll(snap)) {
 			return "", "", ctx.Err()

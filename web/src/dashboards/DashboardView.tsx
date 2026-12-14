@@ -134,7 +134,7 @@ export function DashboardView() {
           </button>
           <div className="flex items-center gap-2">
             <h1 className="truncate font-display text-2xl font-semibold">{d?.name ?? " "}</h1>
-            {d?.builtin && <span className="shrink-0 rounded-full bg-white/[0.06] px-2 text-2xs leading-5 text-fg-muted">Built-in</span>}
+            {d?.builtin && <span className="shrink-0 rounded-full bg-tint/[0.06] px-2 text-2xs leading-5 text-fg-muted">Built-in</span>}
             {d && !d.builtin && !d.shared && <Lock size={13} className="shrink-0 text-fg-subtle" aria-label="Private" />}
             {draft && <span className="shrink-0 rounded-full bg-accent/14 px-2 text-2xs leading-5 text-accent">Editing{dirty ? ", unsaved" : ""}</span>}
           </div>

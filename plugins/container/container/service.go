@@ -22,7 +22,9 @@ import (
 )
 
 func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.GetCapabilitiesRequest]) (*connect.Response[containerv1.GetCapabilitiesResponse], error) {
+	soft, why := softLimitSupport()
 	return connect.NewResponse(&containerv1.GetCapabilitiesResponse{Capabilities: &containerv1.Capabilities{
+		MemorySoftLimit: soft, MemorySoftLimitReason: why, LiveFileReload: true,
 		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_NONE,
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		NativeArchitectures: []containerv1.Architecture{hostArch()}, RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), //nolint:gosec // bounded by the schema
@@ -257,6 +259,23 @@ func (b *backend) Delete(ctx context.Context, req *connect.Request[containerv1.D
 
 func (b *backend) Update(ctx context.Context, req *connect.Request[containerv1.UpdateRequest]) (*connect.Response[containerv1.UpdateResponse], error) {
 	r := req.Msg.Resources
+	if r != nil && len(req.Msg.Files) > 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("send new resources and rewritten files in separate Update calls"))
+	}
+	if r == nil && len(req.Msg.Files) > 0 { // files only (live reload): resources stay
+		ctr, _, err := b.task(ctx, req.Msg.Handle)
+		if err != nil {
+			return nil, err
+		}
+		if err := b.rewriteFiles(ctx, ctr, req.Msg.Handle, req.Msg.Files); err != nil {
+			return nil, err
+		}
+		w, err := b.describe(ctx, ctr)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		return connect.NewResponse(&containerv1.UpdateResponse{Workload: w}), nil
+	}
 	if r.GetGpus() > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("c/container has no GPU support yet"))
 	}

@@ -1,16 +1,14 @@
 // Settings › Build cache: the build cache instances, usage per project and
 // service with hit rates (prune and clear with typed confirmation), the
 // registry's pull-through cache per upstream (stats, check, empty, the
-// containerd / BuildKit config), and image auto-updates per project.
+// containerd / BuildKit config). Image updates moved to Settings › App updates (web/src/updates).
 // Layout follows macOS System Settings like the rest of Settings: inset cards
 // of rows; every row has a context menu with the same actions as its buttons.
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Boxes, ChevronDown, Cloud, CloudOff, HardDrive, MoreHorizontal, RefreshCcwDot, Rocket, Scissors, Server, SkipForward, Wifi, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Boxes, ChevronDown, Cloud, CloudOff, HardDrive, MoreHorizontal, Scissors, Server, Wifi, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
-import { projectsQuery } from "@/api/queries";
-import { setAppContext, useAppContext } from "@/app/context";
+import { setAppContext } from "@/app/context";
 import { problemOf } from "@/backups/logic";
 import { ProblemCard } from "@/backups/parts";
 import { cn } from "@/lib/cn";
@@ -22,36 +20,28 @@ import { Button, IconButton } from "@/ui/button";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
 import { Dialog } from "@/ui/dialog";
 import { Segmented } from "@/ui/segmented";
-import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Tip } from "@/ui/tooltip";
-import { UPDATE_LABEL, cannotApply, capPct, hitColor, hitTone, mirrorHitRate, shortDigest, sortUsage, toneBg, updateBusy, updateTone } from "./logic";
-import { projectMenu, serviceMenu, updateMenu, upstreamMenu } from "./menus";
+import { capPct, hitColor, hitTone, mirrorHitRate, sortUsage } from "./logic";
+import { projectMenu, serviceMenu, upstreamMenu } from "./menus";
 import * as ops from "./ops";
-import { useCacheUsage, useMirrorHosts, useMirrors, useUpdates } from "./queries";
-import type { CacheInstance, CacheProjectUsage, CacheServiceUsage, MirrorUpstream, UpdateState } from "./types";
+import { useCacheUsage, useMirrorHosts, useMirrors } from "./queries";
+import type { CacheInstance, CacheProjectUsage, CacheServiceUsage, MirrorUpstream } from "./types";
 
 export function CachePage() {
   const navigate = useNavigate();
   useEffect(() => setAppContext({ view: "settings", selection: [] }), []);
-  useEffect(() => {
-    // #updates (palette "Image updates…") scrolls to that section once it renders.
-    if (location.hash !== "#updates") return;
-    const t = setTimeout(() => document.getElementById("updates")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-    return () => clearTimeout(t);
-  }, []);
   return (
     <div className="mx-auto h-full max-w-4xl overflow-y-auto px-2 pt-4 pb-24" style={{ scrollbarGutter: "stable" }}>
       <div className="mb-6 flex items-center gap-3">
         <IconButton label="Back to settings" icon={ArrowLeft} onClick={() => navigate({ to: "/settings" })} />
         <h1 className="font-display text-2xl font-semibold">Build cache</h1>
         <span className="flex-1" />
-        <span className="text-xs text-fg-subtle">Faster rebuilds, fewer pulls from Docker Hub, images that stay current.</span>
+        <span className="text-xs text-fg-subtle">Faster rebuilds, fewer pulls from Docker Hub.</span>
       </div>
       <Usage />
       <Mirrors />
-      <Updates />
     </div>
   );
 }
@@ -100,7 +90,7 @@ const More = ({ menu }: { menu: () => MenuEntry[] }) => (
 function Bar({ pct, color, className }: { pct: number; color: string; className?: string }) {
   const spring = useSpring("gentle");
   return (
-    <span className={cn("relative block h-1.5 overflow-hidden rounded-full bg-white/[0.06]", className)}>
+    <span className={cn("relative block h-1.5 overflow-hidden rounded-full bg-tint/[0.06]", className)}>
       <motion.span className={cn("absolute inset-0 origin-left rounded-full", color)} initial={{ scaleX: 0 }} animate={{ scaleX: Math.max(0, Math.min(1, pct / 100)) }} transition={spring} />
     </span>
   );
@@ -190,7 +180,7 @@ function ProjectBlock({ p, maxAgeMs, first }: { p: CacheProjectUsage; maxAgeMs: 
     <div>
       {!first && <div className="h-px bg-line" />}
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is also a button */}
-      <div className={cn(rowCls, "bg-white/[0.015]")} onContextMenu={menu}>
+      <div className={cn(rowCls, "bg-tint/[0.015]")} onContextMenu={menu}>
         <div className="min-w-0 flex-1">
           <div className="text-[13px] font-medium text-fg">{p.name}</div>
           <div className="mt-1 flex items-center gap-2">
@@ -329,7 +319,7 @@ function UpstreamRow({ u, first, onHosts }: { u: MirrorUpstream; first: boolean;
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[13px] text-fg">
             {u.name}
-            {!u.enabled && <span className="rounded-full bg-white/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">off</span>}
+            {!u.enabled && <span className="rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">off</span>}
             {u.stats.stale > 0 && (
               <Tip content="Tags served from the cache while the upstream could not be reached">
                 <span className="rounded-full bg-warning/15 px-1.5 text-[10px] leading-4 font-medium text-warning">{u.stats.stale} stale</span>
@@ -385,113 +375,5 @@ function HostsDialog({ upstream, onClose }: { upstream: string | null; onClose()
         <p className="text-2xs text-fg-subtle">{kind === "containerd" ? "Restart nothing: containerd reads hosts.toml on every pull. Docker Engine uses its own registry-mirrors setting and only for Docker Hub." : "Add to buildkitd.toml and restart buildkitd."}</p>
       </div>
     </Dialog>
-  );
-}
-
-// ---------------------------------------------------------------- image updates
-
-function Updates() {
-  const ctx = useAppContext();
-  const projects = useQuery(projectsQuery).data?.projects ?? [];
-  const [picked, setPicked] = useState<string | null>(null);
-  const projectId = picked ?? ctx.projectId ?? projects[0]?.id ?? "";
-  const q = useUpdates(projectId);
-  const list = q.data ?? [];
-  return (
-    <Section
-      id="updates"
-      title="Image updates"
-      icon={RefreshCcwDot}
-      blurb="Services deployed from an image can follow its tag: Kild checks the digest the tag points to and notifies, stages (pulls ahead) or deploys it, pinned to the digest, rolling back if it crashes while being watched. Turn it on in a service's Settings › Updates."
-      action={projects.length > 1 && <Select value={projectId} onChange={setPicked} aria-label="Project" className="w-48" items={projects.map((p) => ({ value: p.id, label: p.name }))} />}
-    >
-      {!projectId ? (
-        <Empty>No project yet.</Empty>
-      ) : q.isPending ? (
-        <SkeletonRows n={2} />
-      ) : q.isError ? (
-        <Failed error={q.error} retry={() => q.refetch()} />
-      ) : !list.length ? (
-        <Empty>No service of this project follows an image tag. Open a service deployed from an image, then Settings › Updates.</Empty>
-      ) : (
-        list.map((u, i) => <UpdateRow key={u.resourceId} u={u} first={i === 0} />)
-      )}
-    </Section>
-  );
-}
-
-function UpdateRow({ u, first }: { u: UpdateState; first: boolean }) {
-  const [open, setOpen] = useState(false);
-  const spring = useSpring("snappy");
-  const menu = useContextMenu(() => updateMenu(u));
-  const status = u.status || "up-to-date";
-  const pending = !!u.latest && u.latest !== u.current;
-  const busy = updateBusy(u);
-  const history = u.history ?? [];
-  return (
-    <>
-      {!first && <Divider />}
-      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is also a button */}
-      <div onContextMenu={menu}>
-        <div className={rowCls}>
-          <button type="button" aria-expanded={open} aria-label={open ? "Hide history" : "Show history"} onClick={() => setOpen((v) => !v)} className="grid size-5 place-items-center rounded-xs text-fg-subtle outline-none hover:text-fg k-ring">
-            <motion.span animate={{ rotate: open ? 0 : -90 }} transition={spring} className="grid place-items-center">
-              <ChevronDown size={13} />
-            </motion.span>
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 text-[13px] text-fg">
-              {u.name}
-              <span className="rounded-full bg-white/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">{u.mode}</span>
-            </div>
-            <div className="truncate font-mono text-2xs text-fg-subtle">
-              {u.image} · {shortDigest(u.current) || "?"}
-              {pending && <span className="text-accent"> → {shortDigest(u.latest)}</span>}
-            </div>
-          </div>
-          {/* Fixed width: the label changing (Watching → Up to date) never moves the buttons. */}
-          <span className="flex w-36 items-center gap-2 text-xs text-fg-muted">
-            <span className="relative grid size-2 shrink-0 place-items-center" aria-hidden>
-              {busy && <span className={cn("absolute inset-[-3px] animate-ping rounded-full opacity-40", toneBg[updateTone(status)])} />}
-              <span className={cn("size-2 rounded-full", toneBg[updateTone(status)])} />
-            </span>
-            <Tip content={u.error || (u.nextCheck ? `Next check ${ago(u.nextCheck).replace(/ ago$/, "")}` : u.checkedAt ? `Checked ${ago(u.checkedAt)}` : "Not checked yet")}>
-              <span className="truncate">{UPDATE_LABEL[status]}</span>
-            </Tip>
-          </span>
-          <span className="flex w-[11.5rem] justify-end gap-1.5">
-            {pending && !busy ? (
-              <>
-                <IconButton label="Skip this image" size="icon-sm" icon={SkipForward} onClick={() => ops.skipUpdate(u)} />
-                <Button size="sm" variant="primary" icon={Rocket} disabled={!!cannotApply(u)} onClick={() => ops.applyUpdate(u)}>
-                  Deploy
-                </Button>
-              </>
-            ) : (
-              <Button size="sm" icon={RefreshCcwDot} disabled={busy} onClick={() => ops.checkUpdate(u.resourceId, u.name)}>
-                Check
-              </Button>
-            )}
-            <More menu={() => updateMenu(u)} />
-          </span>
-        </div>
-        <AnimatePresence initial={false}>
-          {open && (
-            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
-              <ol className="flex flex-col gap-1.5 px-4 pb-3 pl-12">
-                {!history.length && <li className="text-2xs text-fg-subtle">Nothing yet.</li>}
-                {history.map((e) => (
-                  <li key={`${e.at}-${e.action}`} className="flex items-baseline gap-2 text-2xs">
-                    <span className="w-16 shrink-0 text-fg-subtle tabular">{ago(e.at)}</span>
-                    <span className={cn("w-20 shrink-0 font-medium", e.action === "failed" || e.action === "rolled-back" || e.action === "error" ? "text-crashed" : e.action === "updated" ? "text-live" : "text-fg-muted")}>{e.action}</span>
-                    <span className="min-w-0 text-pretty text-fg-muted">{e.message}</span>
-                  </li>
-                ))}
-              </ol>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </div>
-    </>
   );
 }

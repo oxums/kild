@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { isNoteId } from "@/canvas/notes";
 import { useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
@@ -34,7 +35,9 @@ export function CanvasPage() {
   const { projectId, envId } = canvasRoute.useParams();
   const search = canvasRoute.useSearch();
   const navigate = useNavigate({ from: canvasRoute.fullPath });
-  const selection = search.sel ? search.sel.split(",") : [];
+  const fullSelection = search.sel ? search.sel.split(",") : [];
+  // Canvas notes (P2b) are selectable on the canvas but have no panel and are not action targets.
+  const selection = fullSelection.filter((id) => !isNoteId(id));
   const tab: PanelTab = search.tab ?? "deployments";
   const spring = useSpring("gentle");
   const reduce = useReduce();
@@ -62,7 +65,7 @@ export function CanvasPage() {
       <div className="relative min-w-0 flex-1">
         <CanvasView
           envId={envId}
-          selection={selection}
+          selection={fullSelection}
           onSelectionChange={(ids) => setSearch({ sel: ids.length ? ids.join(",") : undefined })}
           viewport={initialVp}
           onViewportChange={(vp) => getSetting("ui.canvas.viewport_in_url") && setSearch({ vp: formatViewport(vp) })}

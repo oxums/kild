@@ -48,6 +48,10 @@ func (s *Server) newEngine() *deploy.Engine {
 
 // createDeployment starts a deployment of one resource of a revision (inside tx).
 func (s *Server) createDeployment(ctx context.Context, tx store.Tx, env *domain.Environment, revision int64, doc *domain.Document, resID, title string) (*domain.Deployment, error) {
+	// Only reloadable file content changed: rewrite it in the serving deployment instead (P2b, deploy/sharedfiles.go).
+	if d, ok, err := s.deploy.LiveReload(ctx, tx, deploy.Request{Env: env, Doc: doc, Revision: revision, Resource: resID, Title: title}); ok || err != nil {
+		return d, err
+	}
 	return s.deploy.Create(ctx, tx, deploy.Request{Env: env, Doc: doc, Revision: revision, Resource: resID, Title: title})
 }
 

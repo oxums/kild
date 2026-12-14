@@ -21,8 +21,8 @@ services:
         MONGOPASSWORD: ${{ MONGO_INITDB_ROOT_PASSWORD }}
         MONGO_URL: mongodb://${{ MONGO_INITDB_ROOT_USERNAME }}:${{ MONGO_INITDB_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:27017
       backup:
-        dump: [sh, -c, 'mongodump --archive --gzip -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin']
-        restore: [sh, -c, 'mongorestore --archive --gzip --drop -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin']
+        dump: [sh, -c, 'mongodump --archive --gzip -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin']
+        restore: [sh, -c, 'mongorestore --archive --gzip --drop -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin']
 volumes:
   data:
     x-kild: { backup: true }

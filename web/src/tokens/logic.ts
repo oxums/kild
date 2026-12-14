@@ -27,7 +27,7 @@ export const TYPE_TONE: Record<TokenType, string> = {
   prj: "bg-ram/16 text-ram",
   dep: "bg-net-in/14 text-net-in",
   fed: "bg-net-out/15 text-net-out",
-  oauth: "bg-white/[0.07] text-fg-muted",
+  oauth: "bg-tint/[0.07] text-fg-muted",
 };
 
 // ---------------------------------------------------------------- states

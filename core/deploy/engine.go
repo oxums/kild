@@ -148,6 +148,7 @@ type Engine struct {
 	log     *slog.Logger
 	hook    func(ctx context.Context, step, deploymentID string) error
 	admit   func(ctx context.Context, tx store.Tx, req Request, bindings map[string]string) error
+	gate    GateFunc // "may this deploy start now" (core/gates); nil: always (deps_gate.go)
 
 	mu         sync.Mutex
 	running    map[string]context.CancelCauseFunc // deployment id → cancel of the step running here
@@ -255,6 +256,8 @@ type Request struct {
 	// Image overrides the resource's image for this deployment: a digest-pinned
 	// ref such as nginx:latest@sha256:… from image auto-update (core/autoupdate).
 	Image string
+	// Trigger is what started it (TriggerManual, TriggerPush…; empty: manual).
+	Trigger string
 }
 
 // Create stores a queued deployment, freezes its snapshot (resolved
@@ -266,7 +269,7 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 	}
 	sp := specOf(r)
 	snap := &Snapshot{Resource: r, Title: req.Title, ProjectID: req.Env.ProjectID, CommitSha: req.CommitSha,
-		Hostname: domain.EffectiveHostnames(req.Doc)[req.Resource], Image: firstOf(req.Image, sp.Source.Image)}
+		Hostname: domain.EffectiveHostnames(req.Doc)[req.Resource], Image: firstOf(req.Image, sp.Source.Image), Trigger: triggerOf(ctx, req)}
 	if repo := firstOf(req.Repo, sp.Source.Repo); repo != "" {
 		snap.Repo = strings.TrimPrefix(strings.TrimPrefix(repo, "https://"), "http://")
 		if req.Repo == "" {
@@ -403,7 +406,7 @@ func (e *Engine) Rollback(ctx context.Context, tx store.Tx, target *domain.Deplo
 		return nil, fmt.Errorf("%w: deployment %s never produced an image (it is %s), so there is nothing to roll back to; pick a deployment that went live",
 			store.ErrInvalid, target.ID, target.State)
 	}
-	snap.Title, snap.Error = title, ""
+	snap.Title, snap.Error, snap.Trigger = title, "", TriggerRollback
 	return e.insert(ctx, tx, target.EnvironmentID, target.ResourceID, domain.NewID(domain.PrefixDeployment), target.Revision, &snap, target.ID)
 }
 
@@ -608,7 +611,8 @@ func (e *Engine) publish(ctx context.Context, d *domain.Deployment) {
 
 type jobArgs struct {
 	DeploymentID string `json:"deploymentId"`
-	At           int64  `json:"at,omitempty"` // cron: the scheduled time, unix seconds
+	At           int64  `json:"at,omitempty"`     // cron: the scheduled time, unix seconds
+	Resume       bool   `json:"resume,omitempty"` // a gate re-check: acts only on a Queued or Waiting deployment
 }
 
 func parseArgs(job *domain.Job) (jobArgs, error) {
@@ -654,8 +658,8 @@ func (e *Engine) runJob(ctx context.Context, job *domain.Job) error {
 		if err != nil {
 			return err
 		}
-		if !inPipeline(d.State) {
-			return nil
+		if !inPipeline(d.State) || a.Resume && d.State != domain.DeployQueued && d.State != domain.DeployWaiting {
+			return nil // a resume that lost to another job: that job drives it
 		}
 		if e.hook != nil {
 			if err := e.hook(ctx, string(d.State), d.ID); err != nil {
@@ -665,8 +669,9 @@ func (e *Engine) runJob(ctx context.Context, job *domain.Job) error {
 		snap := ReadSnapshot(d)
 		done, err := e.step(ctx, d, &snap)
 		if errors.Is(err, store.ErrConflict) {
-			continue
+			continue // a resume that lost the race returns at the check above
 		}
+		a.Resume = false // this job moved it past the gate: it drives the pipeline now
 		if errors.Is(context.Cause(ctx), errCancelled) {
 			return nil // aborted or superseded: the new state is already stored
 		}
@@ -724,6 +729,9 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 	if snap.Bindings[KindContainer] == "" {
 		_, err := e.fail(ctx, d, domain.DeployFailed, missingBinding(KindContainer))
 		return true, err
+	}
+	if wait, err := e.checkGate(ctx, d, snap); wait || err != nil {
+		return true, err // Waiting or failed; a gate job resumes a waiting one (deps_gate.go)
 	}
 	for _, w := range snap.Warnings {
 		e.logs(d.ResourceID, d.ID, "system", "Warning: "+w)

@@ -97,7 +97,7 @@ export function ChmodDialog({ entry, onSubmit, onClose }: { entry: FileEntry | n
                   <label key={w} className="grid h-8 cursor-default place-items-center">
                     <input type="checkbox" className="peer sr-only" checked={on} onChange={() => set(mode ^ (bit << sh))} aria-label={`${who} ${w.toLowerCase()}`} />
                     <span className="k-ring grid size-5 place-items-center rounded-[5px] bg-surface-3 shadow-[inset_0_0_0_1px_var(--color-line)] transition-[background-color,scale] duration-150 ease-out peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent active:scale-90">
-                      <Check size={12} strokeWidth={3} className={cn("text-white transition-[opacity,scale] duration-200 ease-[cubic-bezier(0.34,1.5,0.64,1)]", on ? "scale-100 opacity-100" : "scale-50 opacity-0")} />
+                      <Check size={12} strokeWidth={3} className={cn("text-on-accent transition-[opacity,scale] duration-200 ease-[cubic-bezier(0.34,1.5,0.64,1)]", on ? "scale-100 opacity-100" : "scale-50 opacity-0")} />
                     </span>
                   </label>
                 );
@@ -148,7 +148,7 @@ export function Banner({ icon: Icon, tone, children }: { icon: LucideIcon; tone:
 }
 
 export function Badge({ children, tone = "neutral", title }: { children: string; tone?: "neutral" | "live" | "accent" | "warn"; title?: string }) {
-  const cls = { neutral: "bg-white/[0.06] text-fg-muted", live: "bg-live/12 text-live", accent: "bg-accent/12 text-accent", warn: "bg-warning/12 text-warning" }[tone];
+  const cls = { neutral: "bg-tint/[0.06] text-fg-muted", live: "bg-live/12 text-live", accent: "bg-accent/12 text-accent", warn: "bg-warning/12 text-warning" }[tone];
   return (
     <span title={title} className={cn("shrink-0 rounded-full px-1.5 font-mono text-[10px] leading-4", cls)}>
       {children}

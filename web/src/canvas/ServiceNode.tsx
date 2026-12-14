@@ -45,7 +45,7 @@ function RenameInput({ envId, id, name }: { envId: string; id: string; name: str
       spellCheck={false}
       // data-nodrag: typing and selecting text must not move the canvas.
       data-nodrag
-      className="k-node-title min-w-0 flex-1 rounded-[5px] bg-white/[0.06] px-1 -mx-1 outline-none ring-1 ring-accent/60"
+      className="k-node-title min-w-0 flex-1 rounded-[5px] bg-tint/[0.06] px-1 -mx-1 outline-none ring-1 ring-accent/60"
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === "Enter") done(true);

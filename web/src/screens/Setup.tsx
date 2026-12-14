@@ -188,7 +188,7 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
   };
 
   return (
-    <AuthLayout wide footer="Kild keeps everything on this machine. Nothing is sent anywhere.">
+    <AuthLayout wide>
       <AuthCard className="overflow-hidden">
         <StepDots step={step} onJump={(s) => go(s)} />
         <FormError error={error} attempt={attempt} />
@@ -250,8 +250,7 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
               <PostStepView step={step} props={{ wiz, setWiz, go, finish, onError: fail }} />
             ) : (
               <>
-                <h2 className="mb-1 text-base font-medium">Create the owner account</h2>
-                <p className="mb-5 text-[13px] text-fg-muted">You can invite everyone else later.</p>
+                <h2 className="mb-5 text-base font-medium">Create the owner account</h2>
                 <Field label="Name" htmlFor="setup-name">
                   <Input ref={focusOnMount} id="setup-name" autoComplete="name" className="h-9" value={name} onChange={(e) => setName(e.target.value)} />
                 </Field>
@@ -314,8 +313,6 @@ function PostStepView({ step, props }: { step: PostStep; props: StepProps }) {
  * Done steps after the recovery key are buttons: jump back without losing input.
  */
 function StepDots({ step, onJump }: { step: Step; onJump(s: Step): void }) {
-  const spring = useSpring("bouncy");
-  const reduce = useReduce();
   const at = STEPS.findIndex((x) => x.id === step);
   return (
     <div className="mb-4 flex items-center gap-3 text-2xs text-fg-subtle">
@@ -350,20 +347,6 @@ function StepDots({ step, onJump }: { step: Step; onJump(s: Step): void }) {
           );
         })}
       </ol>
-      <span className="relative ml-auto grid h-4 min-w-0 flex-1 justify-items-end overflow-hidden">
-        <AnimatePresence initial={false} mode="popLayout">
-          <motion.span
-            key={step}
-            initial={{ opacity: 0, y: reduce ? 0 : 8, filter: reduce ? "none" : "blur(2px)" }}
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-            exit={{ opacity: 0, y: reduce ? 0 : -8, filter: reduce ? "none" : "blur(2px)" }}
-            transition={spring}
-            className="truncate text-fg"
-          >
-            {STEPS[at]?.label}
-          </motion.span>
-        </AnimatePresence>
-      </span>
     </div>
   );
 }

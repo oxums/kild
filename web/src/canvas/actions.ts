@@ -29,7 +29,6 @@ import {
   Settings,
   Smile,
   SquareTerminal,
-  StickyNote,
   Trash2,
   Unlink,
   Variable,
@@ -40,7 +39,6 @@ import {
   ZoomIn,
   ZoomOut,
   Database,
-  Share2,
   Camera,
   FolderOpen,
   Scaling,
@@ -157,8 +155,7 @@ const actions: Action[] = [
     keywords: ["grid"],
     run: () => void writeSetting("ui.canvas.snap", !getSetting("ui.canvas.snap")),
   },
-  { id: "canvas.addNote", title: "Add note", group: "Canvas", icon: StickyNote, disabled: () => P2b, run: () => {} },
-  { id: "canvas.export", title: "Export architecture", group: "Canvas", icon: Share2, disabled: () => P2b, run: () => {} },
+  // canvas.addNote is in notes-actions.ts, canvas.export in export-actions.ts (P2b).
   {
     id: "canvas.review",
     title: "Review staged changes",

@@ -160,6 +160,7 @@ func (w *workload) stats(t time.Time) *containerv1.WorkloadStats {
 		IoReadBps:        uint64(scale * 0.5 * load),
 		IoWriteBps:       uint64(scale * (0.05 + 0.4*sim.Smooth(s^0x44, t, 60*time.Second))),
 		CpuThrottledUs:   uint64(max(0, load-0.6) * float64(t.Sub(time.UnixMilli(w.CreatedMs)).Microseconds()) * 0.1),
+		MemoryHighBytes:  r.GetMemoryHighBytes(), // P2b: the soft limit, recorded as given
 	}
 }
 

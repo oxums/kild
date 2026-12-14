@@ -317,7 +317,7 @@ function ToastItem({
               if (r instanceof Promise) void undo.track(r).then(() => dismiss(t.id), () => {});
               else dismiss(t.id);
             }}
-            className="relative -my-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm bg-white/[0.07] pr-2.5 pl-1.5 text-xs font-medium text-fg transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-white/[0.12] active:scale-[0.96]"
+            className="relative -my-1 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm bg-tint/[0.07] pr-2.5 pl-1.5 text-xs font-medium text-fg transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.12] active:scale-[0.96]"
           >
             {undo.spinning ? <SpinnerFill size={14} /> : <CountdownRing duration={duration} paused={paused || undo.busy} key={t.version} />}
             Undo
@@ -339,7 +339,7 @@ function ToastItem({
           type="button"
           aria-label="Dismiss"
           onClick={() => dismiss(t.id)}
-          className="-mt-0.5 -mr-1.5 grid size-5 shrink-0 place-items-center rounded-full text-fg-subtle opacity-0 transition-[opacity,background-color,scale] duration-[calc(140ms*var(--k-dur,1))] group-hover/toast:opacity-100 hover:bg-white/10 hover:text-fg focus-visible:opacity-100 active:scale-90"
+          className="-mt-0.5 -mr-1.5 grid size-5 shrink-0 place-items-center rounded-full text-fg-subtle opacity-0 transition-[opacity,background-color,scale] duration-[calc(140ms*var(--k-dur,1))] group-hover/toast:opacity-100 hover:bg-tint/10 hover:text-fg focus-visible:opacity-100 active:scale-90"
         >
           <X size={12} />
         </button>

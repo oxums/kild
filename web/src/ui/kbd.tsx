@@ -53,7 +53,7 @@ export function Kbd({ keys, className }: { keys: string[]; className?: string })
         <span
           key={i}
           aria-hidden
-          className="inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-white/[0.06] px-1 leading-none"
+          className="inline-flex h-4 min-w-4 items-center justify-center rounded-[4px] bg-tint/[0.06] px-1 leading-none"
         >
           {keyLabel(k)}
         </span>

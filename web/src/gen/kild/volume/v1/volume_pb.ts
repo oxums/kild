@@ -1261,6 +1261,7 @@ export const VolumeService: GenService<{
    * browser and SFTP. FilesRequest.target is the volume id; "/" is the
    * volume's root (what a workload sees at its mount path). Added in Phase 2;
    * older drivers answer Unimplemented.
+   * buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
    *
    * @generated from rpc kild.volume.v1.VolumeService.Files
    */
@@ -1270,6 +1271,8 @@ export const VolumeService: GenService<{
     output: typeof FilesResponseSchema;
   },
   /**
+   * buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
+   *
    * @generated from rpc kild.volume.v1.VolumeService.ReadFile
    */
   readFile: {
@@ -1278,6 +1281,8 @@ export const VolumeService: GenService<{
     output: typeof ReadFileResponseSchema;
   },
   /**
+   * buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
+   *
    * @generated from rpc kild.volume.v1.VolumeService.WriteFile
    */
   writeFile: {

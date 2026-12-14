@@ -120,7 +120,7 @@ export function RedisBrowser({ resourceId, objects }: { resourceId: string; obje
                     onClick={() => setKey(k)}
                     onContextMenu={(e) => openContextMenu(e, menu(k))}
                     title={`${k.key}\n${k.type} · ${redisSize(k.type, k.size)} · TTL ${ttlLabel(k.ttl)}`}
-                    className={cn("absolute top-0 left-0 flex w-full items-center gap-1.5 px-2 text-left", active ? "bg-accent/12 text-fg" : "text-fg-muted hover:bg-white/[0.035] hover:text-fg")}
+                    className={cn("absolute top-0 left-0 flex w-full items-center gap-1.5 px-2 text-left", active ? "bg-accent/12 text-fg" : "text-fg-muted hover:bg-tint/[0.035] hover:text-fg")}
                     style={{ height: rowH, transform: `translateY(${it.start}px)` }}
                   >
                     <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{k.key}</span>

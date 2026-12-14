@@ -35,6 +35,7 @@ import (
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/headers"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/logging"
 	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/reverseproxy"
+	_ "github.com/caddyserver/caddy/v2/modules/caddyhttp/rewrite"
 	_ "github.com/caddyserver/caddy/v2/modules/caddypki"
 	"github.com/caddyserver/caddy/v2/modules/caddytls"
 	_ "github.com/caddyserver/caddy/v2/modules/filestorage"
@@ -203,6 +204,11 @@ func (r *router) reload() error {
 	for _, rt := range r.snapshot.HttpRoutes {
 		for _, e := range rt.Endpoints {
 			idx[rt.Id+"|"+e.Address] = e
+			// Requests the router answers itself (rules, maintenance) belong to
+			// the deployment serving the route, so they reach the service's logs.
+			if idx[rt.Id+"|"] == nil && e.DeploymentId != "" && e.State == ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE {
+				idx[rt.Id+"|"] = e
+			}
 		}
 	}
 	r.endpoints.Store(&idx)
@@ -352,8 +358,15 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		}
 		switch rt.GetTls().GetMode() {
 		case ingressv1.TlsMode_TLS_MODE_UNSPECIFIED, ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_OFF:
+		case ingressv1.TlsMode_TLS_MODE_PROVIDED:
+			if rt.GetTls().GetCertificatePem() == "" || rt.GetTls().GetPrivateKeyPem() == "" {
+				bad(p+"/tls", "required", "TLS provided needs certificatePem and privateKeyPem: upload the certificate in Kild (project Settings → Certificates)")
+			}
 		default:
-			bad(p+"/tls/mode", "unsupported", fmt.Sprintf("n/caddy supports TLS auto and off; %s is not available yet", rt.GetTls().GetMode()))
+			bad(p+"/tls/mode", "unsupported", fmt.Sprintf("n/caddy supports TLS auto, provided and off; %s is not available yet", rt.GetTls().GetMode()))
+		}
+		if _, err := routeRules(rt); err != nil {
+			bad(p+"/rulesJson", "rules", "router rules: "+err.Error())
 		}
 		if rt.PathPrefix != "" && !strings.HasPrefix(rt.PathPrefix, "/") {
 			bad(p+"/pathPrefix", "format", "a path prefix starts with /")
@@ -476,7 +489,7 @@ func (r *router) statuses() []*ingressv1.RouteStatus {
 
 // endpoint finds the endpoint behind an upstream address of a route.
 func (r *router) endpoint(routeID, addr string) *ingressv1.Endpoint {
-	if m := r.endpoints.Load(); m != nil && addr != "" {
+	if m := r.endpoints.Load(); m != nil {
 		return (*m)[routeID+"|"+addr]
 	}
 	return nil
@@ -528,8 +541,9 @@ func (r *router) dnsLoop() {
 func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.GetCapabilitiesRequest]) (*connect.Response[ingressv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&ingressv1.GetCapabilitiesResponse{Capabilities: &ingressv1.Capabilities{
 		Role:          ingressv1.Role_ROLE_ROUTER,
-		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_OFF},
+		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true,
+		RuleFields: ruleFields, RuleActions: ruleActions, CustomPages: true,
 	}}), nil
 }
 

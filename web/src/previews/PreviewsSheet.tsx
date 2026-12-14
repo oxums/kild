@@ -25,7 +25,7 @@ import { previewsApi, type Preview, type PreviewList, type PreviewState } from "
 const chip: Record<PreviewState, { label: string; cls: string }> = {
   awaiting_approval: { label: "Needs approval", cls: "bg-warning/15 text-warning" },
   active: { label: "Live", cls: "bg-live/15 text-live" },
-  closing: { label: "Removing", cls: "bg-white/[0.07] text-fg-muted" },
+  closing: { label: "Removing", cls: "bg-tint/[0.07] text-fg-muted" },
 };
 
 const short = (sha?: string) => (sha ?? "").slice(0, 7);
@@ -158,7 +158,7 @@ function Card({ p, index, focused, onNavigate }: { p: Preview; index: number; fo
         <span className="shrink-0 font-mono text-fg-subtle tabular-nums">#{p.number}</span>
         <span className="truncate text-fg">{p.title || p.headRef || p.name}</span>
         {p.fork && (
-          <span className="flex shrink-0 items-center gap-1 rounded-full bg-white/[0.07] px-1.5 text-2xs leading-4 text-fg-muted">
+          <span className="flex shrink-0 items-center gap-1 rounded-full bg-tint/[0.07] px-1.5 text-2xs leading-4 text-fg-muted">
             <GitFork size={10} aria-hidden /> fork
           </span>
         )}

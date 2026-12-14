@@ -60,7 +60,7 @@ function SpringLaneSized({ name, side, width }: { name: SpringName; side: boolea
       <span className="w-14 shrink-0 text-2xs text-fg-subtle capitalize">{name}</span>
       <div className="relative h-5 flex-1 rounded-full bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line)]">
         <motion.span
-          className="absolute top-0.5 left-0.5 size-4 rounded-full bg-fg shadow-[0_1px_3px_#0008]"
+          className="absolute top-0.5 left-0.5 size-4 rounded-full bg-fg shadow-[0_1px_3px_color-mix(in_oklab,var(--color-shadow)_50%,transparent)]"
           initial={false}
           animate={{ x: side ? travel : 0 }}
           transition={t}

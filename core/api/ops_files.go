@@ -63,22 +63,29 @@ type FileMountInput struct {
 	Shared   string  `json:"shared,omitempty" doc:"Mount this shared file of the environment instead."`
 	Template *bool   `json:"template,omitempty" doc:"Fill ${{ … }} references (default on for text)."`
 	Mode     string  `json:"mode,omitempty" pattern:"^0?[0-7]{3,4}$" doc:"Permission bits in octal, default 0444."`
+	// P2b live reload (ops_files_reload.go).
+	OnChange      string `json:"onChange,omitempty" enum:",redeploy,signal,command" doc:"When the content changes: redeploy (default), or rewrite the file in the running service and send a signal or run a command. Falls back to redeploy where the backend cannot rewrite files."`
+	ReloadSignal  string `json:"reloadSignal,omitempty" doc:"onChange signal: SIGHUP (default), SIGUSR1, SIGUSR2…"`
+	ReloadCommand string `json:"reloadCommand,omitempty" doc:"onChange command: run with /bin/sh -c in each replica, e.g. nginx -s reload."`
 }
 
 // FileView is a mounted file as the canvas shows it.
 type FileView struct {
-	ID        string  `json:"id"`
-	Path      string  `json:"path"`
-	Name      string  `json:"name" doc:"The file name (the path's last element)."`
-	Source    string  `json:"source" enum:"text,upload,variable,shared"`
-	Variable  string  `json:"variable,omitempty"`
-	Shared    string  `json:"shared,omitempty"`
-	Template  bool    `json:"template"`
-	Sealed    bool    `json:"sealed"`
-	Binary    bool    `json:"binary"`
-	Mode      string  `json:"mode" doc:"Octal, e.g. 0444."`
-	SizeBytes int64   `json:"sizeBytes" doc:"The stored content's size (a variable's: unknown until deploy, 0; a secret's: 0, not revealed)."`
-	Content   *string `json:"content,omitempty" doc:"Text content when small enough (ui.files.inline_max_bytes) and not sealed or binary; else fetch get-file-content."`
+	ID            string  `json:"id"`
+	Path          string  `json:"path"`
+	Name          string  `json:"name" doc:"The file name (the path's last element)."`
+	Source        string  `json:"source" enum:"text,upload,variable,shared"`
+	Variable      string  `json:"variable,omitempty"`
+	Shared        string  `json:"shared,omitempty"`
+	Template      bool    `json:"template"`
+	Sealed        bool    `json:"sealed"`
+	Binary        bool    `json:"binary"`
+	Mode          string  `json:"mode" doc:"Octal, e.g. 0444."`
+	SizeBytes     int64   `json:"sizeBytes" doc:"The stored content's size (a variable's: unknown until deploy, 0; a secret's: 0, not revealed)."`
+	Content       *string `json:"content,omitempty" doc:"Text content when small enough (ui.files.inline_max_bytes) and not sealed or binary; else fetch get-file-content."`
+	OnChange      string  `json:"onChange" enum:"redeploy,signal,command" doc:"What a content change does (P2b live reload)."`
+	ReloadSignal  string  `json:"reloadSignal,omitempty"`
+	ReloadCommand string  `json:"reloadCommand,omitempty"`
 }
 
 // SharedFileInput creates or edits a shared file (change op files).
@@ -212,6 +219,9 @@ func (s *Server) prepareFiles(ctx context.Context, tx store.Tx, e *domain.Enviro
 			return err
 		}
 		f := domain.FileMount{ID: in.ID, Path: p, Template: in.Template, Mode: mode}
+		if f.OnChange, f.ReloadSignal, f.ReloadCommand, err = reloadOf(in, p); err != nil {
+			return err
+		}
 		prev, had := old[in.ID]
 		if in.ID != "" && !had {
 			return fmt.Errorf("file %s: %w (it is not mounted in this service; leave id empty to add a file)", in.ID, store.ErrNotFound)
@@ -333,7 +343,8 @@ func (s *Server) inlineMax() int64 { return int64(setFileInline.Get(s.cfg, confi
 func fileViews(doc *domain.Document, r *domain.Resource, inline int64) []FileView {
 	out := make([]FileView, 0, len(r.Files))
 	for _, f := range r.Files {
-		v := FileView{ID: f.ID, Path: f.Path, Name: path.Base(f.Path), Variable: f.Variable, Shared: f.Shared, Mode: modeString(f.Mode)}
+		v := FileView{ID: f.ID, Path: f.Path, Name: path.Base(f.Path), Variable: f.Variable, Shared: f.Shared, Mode: modeString(f.Mode),
+			OnChange: or(f.OnChange, "redeploy"), ReloadSignal: f.ReloadSignal, ReloadCommand: f.ReloadCommand}
 		content, enc, sealed, tmpl := f.Content, f.Encoding, f.Sealed, f.Template
 		switch {
 		case f.Variable != "":

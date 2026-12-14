@@ -82,7 +82,7 @@ type ciRun struct {
 	Conclusion string `json:"conclusion"`
 }
 
-func (s *source) ParseWebhook(_ context.Context, req *connect.Request[sourcev1.ParseWebhookRequest]) (*connect.Response[sourcev1.ParseWebhookResponse], error) {
+func (s *source) ParseWebhook(ctx context.Context, req *connect.Request[sourcev1.ParseWebhookRequest]) (*connect.Response[sourcev1.ParseWebhookResponse], error) {
 	st := s.st()
 	h := map[string]string{}
 	for k, v := range req.Msg.Headers {
@@ -107,6 +107,9 @@ func (s *source) ParseWebhook(_ context.Context, req *connect.Request[sourcev1.P
 	}
 	event := h["x-github-event"]
 	none := connect.NewResponse(&sourcev1.ParseWebhookResponse{})
+	if event == "check_run" { // Approve or Reject on an approval check (approvals.go)
+		return s.checkRunEvent(ctx, st, req.Msg.Body, h["x-github-delivery"])
+	}
 	switch event {
 	case "push", "pull_request", "check_suite", "workflow_run", "status":
 	case "installation", "installation_repositories":

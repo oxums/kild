@@ -2,7 +2,7 @@
 // icon and name (click either to edit), icon tabs on the right, and the tab
 // content crossfading in place. The lead's CanvasPage animates the panel in and
 // out and sets its width (ui.layout.panel_width).
-import { Asterisk, CalendarClock, ChartSpline, GalleryVerticalEnd, Settings, SquareTerminal, X } from "lucide-react";
+import { Asterisk, CalendarClock, ChartSpline, GalleryVerticalEnd, Route as RouteIcon, Settings, SquareTerminal, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { actionItem } from "@/actions/registry";
@@ -34,11 +34,12 @@ import { ResourceIcon } from "./ResourceIcon";
 import { SettingsTab } from "./SettingsTab";
 import { VariablesTab } from "./VariablesTab";
 import { FilesTab } from "./files/FilesTab";
+import { RouterTab } from "@/router/RouterTab";
 // The Shell tab (wterm + its WASM core) loads on first open.
 const ShellTab = lazy(() => import("@/shell-tab/ShellTab").then((m) => ({ default: m.ShellTab })));
 import { FolderOpen } from "lucide-react";
 
-type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "metrics" | "shell" | "settings";
+type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "metrics" | "shell" | "settings";
 
 const tabs = [
   { value: "deployments" as const, label: "Deployments", icon: GalleryVerticalEnd },
@@ -49,6 +50,8 @@ const tabs = [
   { value: "variables" as const, label: "Variables", icon: Asterisk },
   // The service's storage in one place (D24, D46): attached volumes, then mounted files (own and shared), and Browse (live).
   { value: "files" as const, label: "Files", icon: FolderOpen },
+  // Services only: router rules, maintenance mode, error pages (web/src/router).
+  { value: "router" as const, label: "Router", icon: RouteIcon },
   { value: "metrics" as const, label: "Metrics", icon: ChartSpline },
   { value: "shell" as const, label: "Shell", icon: SquareTerminal },
   { value: "settings" as const, label: "Settings", icon: Settings },
@@ -57,7 +60,7 @@ const tabs = [
 const loaded = () => true;
 
 /** The tabs this resource shows: Cron runs only for a scheduled service. */
-const tabsOf = (r: Resource | undefined) => tabs.filter((t) => t.value !== "cron" || isCron(r)).flatMap(dataTab(r));
+const tabsOf = (r: Resource | undefined) => tabs.filter((t) => (t.value !== "cron" || isCron(r)) && (t.value !== "router" || r?.kind === "service")).flatMap(dataTab(r));
 /** Data: databases only, disabled with the reason until the first deploy. */
 const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
   t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
@@ -162,6 +165,7 @@ export function ServicePanel({
                 <ShellTab envId={envId} resource={r} />
               </Suspense>
             )}
+            {current === "router" && <RouterTab envId={envId} resource={r} />}
             {current === "metrics" && <MetricsTab resourceId={r.id} />}
             {current === "settings" && <SettingsTab envId={envId} resource={r} />}
           </motion.div>
@@ -211,7 +215,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
         <button
           type="button"
           aria-label="Change icon"
-          className="grid size-11 shrink-0 place-items-center rounded-md transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out hover:bg-white/[0.05] active:scale-[0.94] data-popup-open:bg-white/[0.07]"
+          className="grid size-11 shrink-0 place-items-center rounded-md transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.05] active:scale-[0.94] data-popup-open:bg-tint/[0.07]"
         >
           <ResourceIcon icon={r.icon} size={34} />
         </button>

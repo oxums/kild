@@ -216,6 +216,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		NativeArchitectures: []containerv1.Architecture{native}, EmulatedArchitectures: e.Emulated,
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), //nolint:gosec // bounded by the schema
 		Files: true, PortForward: true,
+		MemorySoftLimit: false, MemorySoftLimitReason: softLimitReason, // P2b (memory.go)
 	}}), nil
 }
 

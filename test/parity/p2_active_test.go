@@ -110,7 +110,9 @@ func TestApiPersonalToken(t *testing.T) {
 	if me.Email != "owner@parity.test" {
 		t.Fatalf("the token acts as %q", me.Email)
 	}
-	b.fails(t, 403, "", "POST", "/v1/me/tokens", map[string]any{"type": "pat", "name": "child", "expiresAt": time.Now().Add(time.Hour)})
+	// D54: an every-scope personal token may mint tokens, but none that outlive it
+	b.fails(t, 422, "", "POST", "/v1/me/tokens", map[string]any{"type": "pat", "name": "child", "expiresAt": time.Now().Add(2 * time.Hour)})
+	b.ok(t, "POST", "/v1/me/tokens", map[string]any{"type": "pat", "name": "child", "expiresAt": time.Now().Add(30 * time.Minute)}, nil)
 	c.fails(t, 422, "", "POST", "/v1/me/tokens", map[string]any{"type": "pat", "name": "forever"}) // expiry is mandatory
 	var list []struct{ ID, Hint string }
 	c.ok(t, "GET", "/v1/me/tokens", nil, &list)

@@ -14,7 +14,7 @@ const TONE: Record<FamilyTone, string> = {
   building: "bg-building/15 text-building",
   queued: "bg-queued/15 text-queued",
   staged: "bg-staged/15 text-staged",
-  neutral: "bg-white/[0.07] text-fg-muted",
+  neutral: "bg-tint/[0.07] text-fg-muted",
 };
 
 /** member.role_changed as a pill: the family bold, the verb lighter. */
@@ -44,7 +44,7 @@ export function Avatar({ e, size = 20 }: { e: Pick<AuditEntry, "actorKind" | "ac
   const label = (e.actorName ?? id).replace(/^usr_/, "");
   return (
     <span className="relative shrink-0" style={{ width: size, height: size }}>
-      <span className={cn(base, "size-full text-white")} style={{ background: `oklch(0.55 0.13 ${hue(id)})`, fontSize: size * 0.45 }} aria-hidden>
+      <span className={cn(base, "size-full text-on-accent")} style={{ background: `oklch(0.55 0.13 ${hue(id)})`, fontSize: size * 0.45 }} aria-hidden>
         {label.slice(0, 1).toUpperCase()}
       </span>
       {e.actorKind === "token" && (

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -65,6 +66,8 @@ type Options struct {
 type Trigger struct {
 	o  Options
 	pr func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error // PR environments (core/previews)
+	// approval handles Approve/Reject clicks on approval checks (core/gates).
+	approval func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error
 	mu sync.Mutex
 	// shortcut: poll cursors live in memory, so the first poll after a restart only records heads and a push made while
 	// the server was down is caught by the next push or a webhook; persist them when the store gets a key-value table.
@@ -85,6 +88,12 @@ func NewTrigger(o Options) *Trigger {
 // closed): PR environments. Set it before jobs start.
 func (t *Trigger) OnPullRequest(f func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error) {
 	t.pr = f
+}
+
+// OnApproval sets the handler of approval clicks (EVENT_TYPE_APPROVAL):
+// core/gates. Set it before jobs start.
+func (t *Trigger) OnApproval(f func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error) {
+	t.approval = f
 }
 
 type eventArgs struct {
@@ -114,6 +123,9 @@ func (t *Trigger) Accept(ctx context.Context, instance string, evs []*sourcev1.S
 			key := ev.DeliveryId
 			if key == "" {
 				key = ev.Type.String() + ":" + ev.Repository + ":" + ev.Ref + ":" + ev.Commit
+				if ev.Type == sourcev1.EventType_EVENT_TYPE_APPROVAL { // each person's click is its own event
+					key += ":" + ev.ExternalId + ":" + ev.SenderId + ":" + strconv.FormatBool(ev.Approve)
+				}
 			}
 			if _, err := jobs.Enqueue(ctx, tx, t.o.Config, JobEvent, eventArgs{Instance: instance, Event: raw, At: time.Now().UTC()},
 				jobs.UniqueKey("source:"+instance+":"+key)); err != nil {
@@ -146,6 +158,11 @@ func (t *Trigger) eventJob(ctx context.Context, job *domain.Job) error {
 	case sourcev1.EventType_EVENT_TYPE_PR_OPENED, sourcev1.EventType_EVENT_TYPE_PR_UPDATED, sourcev1.EventType_EVENT_TYPE_PR_CLOSED:
 		if t.pr != nil {
 			return t.pr(ctx, a.Instance, ev)
+		}
+		return nil
+	case sourcev1.EventType_EVENT_TYPE_APPROVAL:
+		if t.approval != nil {
+			return t.approval(ctx, a.Instance, ev)
 		}
 		return nil
 	default:

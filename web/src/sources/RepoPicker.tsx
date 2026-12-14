@@ -406,7 +406,7 @@ function RepoRow({
       style={{ top, height: ROW }}
       className="absolute inset-x-0 flex cursor-default items-center gap-2.5 px-2.5 text-xs select-none"
     >
-      {active && <motion.span layoutId="k-repo-active" transition={spring} className="absolute inset-x-1 inset-y-0.5 rounded-sm bg-white/[0.06]" />}
+      {active && <motion.span layoutId="k-repo-active" transition={spring} className="absolute inset-x-1 inset-y-0.5 rounded-sm bg-tint/[0.06]" />}
       {fresh && <span aria-hidden className="k-menu-flash absolute inset-x-1 inset-y-0.5 rounded-sm bg-accent/10" />}
       <span className="relative flex min-w-0 flex-1 items-center gap-2">
         <Avatar src={r.ownerAvatarUrl} login={r.owner} />

@@ -273,6 +273,7 @@ func withResources(r *containerv1.Resources, defaultPids uint32) oci.SpecOpts {
 			weight := uint16(min(max(w, 10), 1000))
 			lr.BlockIO = &specs.LinuxBlockIO{Weight: &weight}
 		}
+		applyMemoryPolicy(r, s) // P2b: soft limit, oom group, protection, kill priority (memory.go)
 		return nil
 	}
 }

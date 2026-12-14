@@ -130,6 +130,7 @@ func validate(spec *containerv1.WorkloadSpec, c Config) *componentv1.Diagnostics
 	if w := r.GetIoWeight(); w != 0 && (w < 10 || w > 1000) {
 		bad("/resources/ioWeight", "range", "IO weight is 10–1000")
 	}
+	validateMemory(r, bad)
 
 	validateMounts(spec, c, bad)
 	validateFiles(spec, c, bad)

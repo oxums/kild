@@ -77,7 +77,7 @@ export function ComposeEnv({ draft, set }: { draft: Draft; set(patch: Partial<Dr
                         {ok ? <Check size={11} aria-hidden /> : <FileText size={11} aria-hidden />}
                         <span className="font-mono">{r}</span>
                         {ok ? (
-                          <button type="button" aria-label={`Remove ${r}`} onClick={() => put(key, undefined)} className="grid size-4 place-items-center rounded-full hover:bg-white/10 active:scale-90">
+                          <button type="button" aria-label={`Remove ${r}`} onClick={() => put(key, undefined)} className="grid size-4 place-items-center rounded-full hover:bg-tint/10 active:scale-90">
                             <X size={10} />
                           </button>
                         ) : (

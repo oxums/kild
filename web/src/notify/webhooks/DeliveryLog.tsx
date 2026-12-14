@@ -133,10 +133,10 @@ export function DeliveryLog({
 function Pinned({ id, onClose }: { id: string; onClose: () => void }) {
   const spring = useSpring("gentle");
   return (
-    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} transition={spring} className="max-h-[60%] shrink-0 overflow-y-auto border-b border-line-strong bg-white/[0.02]">
+    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} transition={spring} className="max-h-[60%] shrink-0 overflow-y-auto border-b border-line-strong bg-tint/[0.02]">
       <div className="flex h-9 items-center gap-2 px-3 text-2xs text-fg-subtle">
         Opened from a link: <code className="font-mono text-fg-muted">{id}</code>
-        <button type="button" aria-label="Close" onClick={onClose} className="ml-auto grid size-6 place-items-center rounded-xs outline-none k-ring hover:bg-white/[0.06] hover:text-fg">
+        <button type="button" aria-label="Close" onClick={onClose} className="ml-auto grid size-6 place-items-center rounded-xs outline-none k-ring hover:bg-tint/[0.06] hover:text-fg">
           <X size={12} />
         </button>
       </div>
@@ -297,7 +297,7 @@ function Rows({
               v.scrollToOffset(0, { behavior: "smooth" });
               setFresh(0);
             }}
-            className="absolute top-2 left-1/2 z-10 inline-flex h-7 -translate-x-1/2 items-center gap-1 rounded-full bg-accent px-3 text-xs font-medium text-white shadow-pop outline-none k-ring active:scale-[0.97]"
+            className="absolute top-2 left-1/2 z-10 inline-flex h-7 -translate-x-1/2 items-center gap-1 rounded-full bg-accent px-3 text-xs font-medium text-on-accent shadow-pop outline-none k-ring active:scale-[0.97]"
           >
             <ArrowUp size={12} /> {fresh} new
           </motion.button>
@@ -327,7 +327,7 @@ function Row({
   const spring = useSpring("gentle");
   const reduce = useReduce();
   return (
-    <div className={cn("border-b border-line transition-colors duration-[calc(160ms*var(--k-dur,1))]", open && "bg-white/[0.02]")}>
+    <div className={cn("border-b border-line transition-colors duration-[calc(160ms*var(--k-dur,1))]", open && "bg-tint/[0.02]")}>
       <div
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a rich row in an ARIA listbox
         role="option"
@@ -338,7 +338,7 @@ function Row({
         onContextMenu={onMenu}
         className={cn(
           "flex h-10 cursor-default items-center gap-3 px-3 outline-none select-none",
-          "transition-[background-color] duration-[calc(120ms*var(--k-dur,1))] ease-out hover:bg-white/[0.03]",
+          "transition-[background-color] duration-[calc(120ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.03]",
           "focus-visible:shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent)_60%,transparent)]",
         )}
       >
@@ -347,7 +347,7 @@ function Row({
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <span className="truncate font-mono text-xs text-fg">{d.eventType}</span>
           {d.test && (
-            <span className="inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full bg-white/[0.06] px-1.5 text-2xs text-fg-muted">
+            <span className="inline-flex h-4 shrink-0 items-center gap-0.5 rounded-full bg-tint/[0.06] px-1.5 text-2xs text-fg-muted">
               <FlaskConical size={9} /> test
             </span>
           )}

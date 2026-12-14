@@ -160,7 +160,7 @@ function PathBar({ path, root, onGo }: { path: string; root: string; onGo(p: str
       />
     );
   return (
-    <nav aria-label="Path" className="flex h-7 min-w-0 flex-1 items-center gap-0.5 overflow-hidden rounded-sm text-[13px] hover:bg-white/[0.02]">
+    <nav aria-label="Path" className="flex h-7 min-w-0 flex-1 items-center gap-0.5 overflow-hidden rounded-sm text-[13px] hover:bg-tint/[0.02]">
       {shown.map((c, i) => {
         const last = i === shown.length - 1;
         return (
@@ -171,7 +171,7 @@ function PathBar({ path, root, onGo }: { path: string; root: string; onGo(p: str
               aria-current={last ? "location" : undefined}
               onClick={() => (last ? edit() : onGo(c.path))}
               title={last ? "Click to type a path (⌘L)" : c.path}
-              className={cn("k-ring truncate rounded-xs px-1 py-0.5 outline-none transition-[background-color,color,scale] duration-150 active:scale-[0.97]", last ? "font-medium text-fg" : "text-fg-subtle hover:bg-white/[0.05] hover:text-fg", i > 0 && "font-mono text-xs")}
+              className={cn("k-ring truncate rounded-xs px-1 py-0.5 outline-none transition-[background-color,color,scale] duration-150 active:scale-[0.97]", last ? "font-medium text-fg" : "text-fg-subtle hover:bg-tint/[0.05] hover:text-fg", i > 0 && "font-mono text-xs")}
             >
               {i === 0 ? root : c.label}
             </button>

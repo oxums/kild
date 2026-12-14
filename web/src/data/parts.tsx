@@ -55,7 +55,7 @@ const typeTone: Record<string, string> = {
 };
 export function TypeChip({ type, className }: { type: string; className?: string }) {
   return (
-    <span className={cn("inline-flex h-4 shrink-0 items-center rounded-full px-1.5 font-mono text-[10px] leading-none", typeTone[type] ?? "bg-white/8 text-fg-muted", className)}>
+    <span className={cn("inline-flex h-4 shrink-0 items-center rounded-full px-1.5 font-mono text-[10px] leading-none", typeTone[type] ?? "bg-tint/8 text-fg-muted", className)}>
       {type}
     </span>
   );

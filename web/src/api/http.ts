@@ -38,6 +38,7 @@ export function toResource(r: ResourceView): Resource {
     kind: r.kind as Resource["kind"],
     icon: r.icon as Icon,
     references: r.references ?? [],
+    dependsOn: r.dependsOn ?? undefined,
     volumes: (r.volumes ?? []).map(({ volumeGroup, ...v }) => ({ ...v, ...(volumeGroup ? { sizeGroup: volumeGroup } : {}) })),
     // shortcut: cast until `bun run gen:api` has the file mount fields (D24).
     files: (r as { files?: FileView[] | null }).files ?? [],

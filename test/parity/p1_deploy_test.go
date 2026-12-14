@@ -229,7 +229,9 @@ func TestRunConfigValidation(t *testing.T) {
 	c := item(t, "run.config-validation")
 	p := newProject(t, c)
 	for _, bad := range []map[string]any{{"healthcheckPath": "health"}, {"cpuLimit": 0.1}, {"cpuLimit": 64}, {"memoryLimit": 1024}, {"restartPolicy": "sometimes"}} {
-		c.fails(t, 422, "", "POST", p.envPath()+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{
-			"name": "bad", "kind": "service", "source": map[string]string{"image": "nginx:1"}, "config": bad}})
+		t.Run(toJSON(bad), func(t *testing.T) {
+			c.fails(t, 422, "", "POST", p.envPath()+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{
+				"name": "bad", "kind": "service", "source": map[string]string{"image": "nginx:1"}, "config": bad}})
+		})
 	}
 }

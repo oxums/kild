@@ -247,6 +247,26 @@
       "go": "TestBuildxImageAutoUpdate"
     },
     {
+      "id": "updates.tag-track",
+      "title": "Automatic updates: a minor track stages the newest 1.x as a changeset; applying it changes the image and deploys",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P2",
+      "area": "updates",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestUpdatesTagTrackStageApply"
+    },
+    {
+      "id": "updates.project-defaults",
+      "title": "Automatic updates: project defaults apply to services left on Project default; skip and unskip versions",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P2",
+      "area": "updates",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestUpdatesProjectDefaultsSkip"
+    },
+    {
       "id": "buildx.gh-builder",
       "title": "Builds on GitHub Actions runners (b/gh)",
       "row": "Auto building, git integration, external registries",
@@ -466,6 +486,37 @@
       "note": "Not built: the 'service.group' action is disabled as P2b and no API sets Resource.group."
     },
     {
+      "id": "canvas.notes",
+      "title": "Canvas notes: Markdown sticky notes, shared by the project's environments, moved with the selection, live",
+      "row": "Canvas with connections and groups",
+      "phase": "P2b",
+      "area": "ui",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestCanvasNotes",
+      "ui": "N adds a note, Markdown renders, Escape finishes"
+    },
+    {
+      "id": "canvas.themes",
+      "title": "Light and high-contrast themes next to dark, per user, no flash on load",
+      "row": "Canvas with connections and groups",
+      "phase": "P2b",
+      "area": "ui",
+      "status": "active",
+      "issue": "OXU-644",
+      "ui": "the theme setting applies before paint and the palette switches it"
+    },
+    {
+      "id": "canvas.export",
+      "title": "Architecture export: PNG, SVG, Mermaid and JSON with options",
+      "row": "Canvas with connections and groups",
+      "phase": "P2b",
+      "area": "ui",
+      "status": "active",
+      "issue": "OXU-644",
+      "ui": "the export dialog previews Mermaid and downloads an SVG"
+    },
+    {
       "id": "envs.create",
       "title": "A new environment is isolated: its own resources and variables",
       "row": "Environments, PR environments, watch paths, root directory, wait for CI",
@@ -554,6 +605,49 @@
       "status": "active",
       "issue": "OXU-640",
       "go": "TestEnvsWaitForCi"
+    },
+    {
+      "id": "envs.history",
+      "title": "Environment history: past configurations with masked values, compare any two, restore one as a staged changeset",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2b",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestEnvsHistory"
+    },
+    {
+      "id": "envs.lifetime",
+      "title": "Environment lifetimes: fixed or idle expiry that sleeps or deletes, warnings, extend, typed confirmation",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2b",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestEnvsLifetime",
+      "note": "The delete action (final backups, teardown, deletion) and the warning notice are not driven end to end here; core/envs unit tests cover deadlines and steps."
+    },
+    {
+      "id": "envs.sleep-schedule",
+      "title": "Sleep schedules: whole environments sleep and wake by time zone, with excludes, Wake now and Sleep now",
+      "row": "Serverless mode, cron jobs, pre-deploy command",
+      "phase": "P2b",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestEnvsSleepSchedule",
+      "note": "DST and overnight windows are covered by core/envs unit tests; blocking wake-on-request during sleep hours needs real traffic (see runtime.serverless)."
+    },
+    {
+      "id": "envs.database-branching",
+      "title": "Database branching: copy another environment's database by snapshot clone (or dump and restore), per-project policy",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2b",
+      "area": "envs",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestEnvsDatabaseBranching",
+      "note": "Password rotation and hooks run in the database container after deploy: not exercised against real engines by kild dev's fake runtime."
     },
     {
       "id": "teams.roles",
@@ -1041,6 +1135,136 @@
       "area": "cluster",
       "status": "out-of-scope",
       "issue": "-"
+    },
+    {
+      "id": "router.rules",
+      "title": "Router rules: block, redirect, respond, rewrite, headers, cache and route, ordered, validated when staged, tried before applying, hit counts",
+      "row": "Private networks, automatic domains",
+      "phase": "P2b",
+      "area": "router",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestRouterRules"
+    },
+    {
+      "id": "router.maintenance",
+      "title": "Maintenance mode: on, scheduled or off without a deploy, confirm to switch on, bypass addresses, audited",
+      "row": "Private networks, automatic domains",
+      "phase": "P2b",
+      "area": "router",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestRouterMaintenance"
+    },
+    {
+      "id": "router.error-pages",
+      "title": "Custom error and maintenance pages, per project and per service, size-checked",
+      "row": "Private networks, automatic domains",
+      "phase": "P2b",
+      "area": "router",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestRouterErrorPages"
+    },
+    {
+      "id": "router.certificates",
+      "title": "Bring your own certificate: upload with chain, key and expiry checks, signing requests, served on the hosts it covers, delete with confirm",
+      "row": "Private networks, automatic domains",
+      "phase": "P2b",
+      "area": "router",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestRouterCertificates"
+    },
+    {
+      "id": "gates.approvals",
+      "title": "Deploy approvals: deploys wait for N approvers (roles or people), self-review prevented unless allowed, approve on the change request, weakening needs confirm",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "gates",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestGatesApprovals"
+    },
+    {
+      "id": "gates.freeze-windows",
+      "title": "Freeze and deploy windows (cron + duration + zone, or one-off), deny beats allow, preview of openings, break glass with reason and confirm, audited",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "gates",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestGatesFreezeWindows"
+    },
+    {
+      "id": "gates.github-approval",
+      "title": "Approve or reject a waiting deploy from GitHub (check run buttons): needs write access and a linked user, or write access when allowed",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2",
+      "area": "gates",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestGatesGitHubApproval"
+    },
+    {
+      "id": "gates.scheduled-changes",
+      "title": "Scheduled changes: the draft applies (and deploys) at a set time, rebased or failed on conflict; cancel before it runs",
+      "row": "Staged changes",
+      "phase": "P2",
+      "area": "gates",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestGatesScheduledChanges"
+    },
+    {
+      "id": "gates.service-dependencies",
+      "title": "Service dependencies: starts after (started, healthy, completed), cycles refused at staging, deploys wait, start and stop order",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P2",
+      "area": "gates",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestGatesServiceDependencies"
+    },
+    {
+      "id": "runops.cron-heartbeat",
+      "title": "Cron monitoring: heartbeat ping URL (start, fail, success), failed runs alert, good runs resolve, token rotation",
+      "row": "Serverless mode, cron jobs, pre-deploy command",
+      "phase": "P2b",
+      "area": "runops",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestRunopsCronHeartbeat"
+    },
+    {
+      "id": "runops.cron-service",
+      "title": "Cron monitoring of a Kild cron service: runs on time, missed, late, failed and too-long runs alert, with history",
+      "row": "Serverless mode, cron jobs, pre-deploy command",
+      "phase": "P2b",
+      "area": "runops",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestRunopsCronService"
+    },
+    {
+      "id": "runops.memory-policy",
+      "title": "Memory priority and OOM kill threshold: soft limit with a separate kill line, runtimes sized to the limit, host pressure policy",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P2b",
+      "area": "runops",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestRunopsMemoryPolicy"
+    },
+    {
+      "id": "runops.live-file-reload",
+      "title": "Live reload of a file mount (signal or command) without a redeploy",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P2b",
+      "area": "runops",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestRunopsLiveFileReload"
     }
   ]
 }

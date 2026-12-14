@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +31,7 @@ type ChangeRequestView struct {
 	envs.ChangeRequest
 	Author    *AuthorView          `json:"author,omitempty"`
 	Decider   *AuthorView          `json:"decider,omitempty"`
+	Approvers []*AuthorView        `json:"approvers,omitempty" doc:"Who approved so far, in order (deploy gates: several approvals)."`
 	CanDecide bool                 `json:"canDecide" doc:"You may approve or reject it (manage rights, and not its author)."`
 	Diff      *domain.DocumentDiff `json:"diff,omitempty" doc:"Open requests, single reads: what approving would change."`
 }
@@ -76,6 +78,9 @@ func (s *Server) registerEnvsProtection() {
 				fresh := r == nil
 				if fresh {
 					r = &envs.ChangeRequest{EnvironmentID: e.ID, ProjectID: e.ProjectID, ChangesetID: cs.ID, AuthorID: p.User.ID, State: envs.RequestOpen}
+					if err := s.gates.Stamp(ctx, tx, r, e); err != nil { // approvals needed, expiry (ops_gates.go)
+						return err
+					}
 				}
 				r.Message, r.Deploy, r.Changes = strings.TrimSpace(in.Body.Message), in.Body.Deploy, len(cs.Patches)
 				if r.Message != "" {
@@ -178,6 +183,14 @@ func (s *Server) registerEnvsProtection() {
 					return nil, s.fail(err)
 				}
 			}
+			if v, err := s.gatesApprove(ctx, p, r, e); v != nil || err != nil { // more approvals needed, deploy approvals, scheduled drafts (ops_gates.go)
+				if err != nil {
+					return nil, s.fail(err)
+				}
+				out := &decideOut{}
+				out.Body.Request, out.Body.Deployments = v, []DeploymentView{}
+				return out, nil
+			}
 			cs, err := s.st.GetChangeset(ctx, r.ChangesetID)
 			if err == nil && cs.State != domain.ChangesetDraft {
 				_ = s.withdraw(ctx, r, "") // best effort: the answer below says what happened either way
@@ -239,6 +252,7 @@ func (s *Server) registerEnvsProtection() {
 				return nil, s.fail(err)
 			}
 			s.notifyRequest(ctx, e, r, p.User.Name)
+			s.gates.Settled(ctx, r, e) // deploy approvals: its waiting deployments end now (ops_gates.go)
 			v, err := s.requestViews(ctx, p, e, []*envs.ChangeRequest{r}, false)
 			if err != nil {
 				return nil, s.fail(err)
@@ -265,7 +279,11 @@ func (s *Server) registerEnvsProtection() {
 			if r.State != envs.RequestOpen {
 				return nil, nil
 			}
-			return nil, s.fail(s.withdraw(ctx, r, p.User.ID))
+			if err := s.withdraw(ctx, r, p.User.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			s.gates.Settled(ctx, r, e) // deploy approvals: its waiting deployments end now (ops_gates.go)
+			return nil, nil
 		})
 }
 
@@ -306,16 +324,13 @@ func (s *Server) decidable(ctx context.Context, p *auth.Principal, id string) (*
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, _, err := s.Authz.Env(ctx, p, authz.Manage, e.ID); err != nil {
-		return nil, nil, err
-	}
 	if r.State != envs.RequestOpen {
 		return nil, nil, problem(http.StatusConflict, "already_decided", "Already decided", fmt.Sprintf("This change request is %s.", r.State))
 	}
-	if r.AuthorID == p.User.ID {
-		return nil, nil, problem(http.StatusForbidden, "own_request", "You cannot approve your own change",
-			"Changes to a protected environment that requires approval need a second person (as GitHub's required reviewers do). "+
-				"Ask another owner, or turn off Require approval in the environment's protection settings.")
+	// Approvers, self-approval and double approval follow the environment's
+	// deploy gates; without a policy: manage rights, and not the author (core/gates).
+	if err := s.gates.MayDecide(ctx, p, r, e); err != nil {
+		return nil, nil, err
 	}
 	return r, e, nil
 }
@@ -337,6 +352,9 @@ func (s *Server) requestViews(ctx context.Context, p *auth.Principal, e *domain.
 		if r.DecidedBy != "" {
 			ids = append(ids, r.DecidedBy)
 		}
+		for _, a := range r.Approvals {
+			ids = append(ids, a.UserID)
+		}
 	}
 	users, err := s.st.GetUsers(ctx, ids)
 	if err != nil {
@@ -346,15 +364,23 @@ func (s *Server) requestViews(ctx context.Context, p *auth.Principal, e *domain.
 	if err != nil {
 		return nil, err
 	}
-	manage, err := s.Authz.Can(ctx, p, authz.Manage, authz.EnvResource(e, proj))
+	manage, allowSelf, err := s.gates.CanDecide(ctx, p, e, proj) // approvers from the deploy gates (ops_gates.go)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range list {
+		mine := slices.ContainsFunc(r.Approvals, func(a envs.Approval) bool { return a.UserID == p.User.ID })
 		v := ChangeRequestView{ChangeRequest: *r, Author: authorView(r.AuthorID, users[r.AuthorID]),
-			CanDecide: manage && r.State == envs.RequestOpen && r.AuthorID != p.User.ID}
+			CanDecide: manage && r.State == envs.RequestOpen && (allowSelf || r.AuthorID != p.User.ID) && !mine}
 		if r.DecidedBy != "" {
 			v.Decider = authorView(r.DecidedBy, users[r.DecidedBy])
+		}
+		for _, a := range r.Approvals {
+			av := authorView(a.UserID, users[a.UserID])
+			if users[a.UserID] == nil && a.Login != "" {
+				av.Name = "@" + a.Login // approved on GitHub by an unlinked account with write access
+			}
+			v.Approvers = append(v.Approvers, av)
 		}
 		if withDiff && r.State == envs.RequestOpen {
 			if _, diff, err := s.st.DraftDocument(ctx, r.ChangesetID); err == nil {
@@ -413,7 +439,7 @@ func (s *Server) applyChangeset(ctx context.Context, p *auth.Principal, e *domai
 		if !deploy {
 			return nil
 		}
-		for _, rd := range domain.Diff(head.Document, rev.Document).Resources {
+		for _, rd := range deployDiff(head.Document, rev.Document).Resources { // + services mounting a changed shared file
 			r := rev.Document.Resources[rd.ID]
 			switch {
 			case rd.Change == domain.ResourceRemoved:

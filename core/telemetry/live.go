@@ -16,8 +16,11 @@ type Stats struct {
 	Pids             uint32
 	IOReadBps        uint64
 	IOWriteBps       uint64
-	OOMKills         uint64 // cumulative
-	CPUThrottledUs   uint64 // in the interval
+	OOMKills         uint64  // cumulative
+	CPUThrottledUs   uint64  // in the interval
+	MemoryHighBytes  uint64  // P2b: the soft limit in force (memory.high); 0: none
+	MemoryHighEvents uint64  // P2b: cumulative times over the soft limit
+	MemoryPressure   float64 // P2b: memory PSI some avg10, percent
 }
 
 // Live keeps the newest Stats per resource replica, for the canvas.

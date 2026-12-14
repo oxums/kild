@@ -141,6 +141,17 @@ type Options struct {
 	// Notify sends preview.created, preview.approval_needed and preview.removed (core/notify);
 	// called after the change commits. nil: none sent.
 	Notify func(ctx context.Context, n notify.Notification)
+	// ApprovalCheck puts a fork preview's approval on the forge as a check run
+	// with an Approve button (core/gates, approve from GitHub). nil: none.
+	ApprovalCheck func(ctx context.Context, p *Preview, approved bool)
+	// Pending lists what in a preview waits for approval, one line each, for
+	// the PR comment (core/gates). nil: none.
+	Pending func(ctx context.Context, envID string) []string
+	// Branch copies databases into a PR environment before it is stored (envlife,
+	// core/api/ops_envs_branch.go): envID is its id, doc its document (Branch may
+	// set variables, e.g. rotated passwords), ids the base → copy resource ids.
+	// Never called for forks (D15). nil: databases start empty.
+	Branch func(ctx context.Context, baseEnvID, envID string, doc *domain.Document, ids map[string]string) []envs.Note
 }
 
 // Manager creates, updates, approves and removes previews.
@@ -522,7 +533,10 @@ func (m *Manager) create(ctx context.Context, src string, b base, ev *sourcev1.S
 	} else {
 		p.Note = "Deploying commit " + short(ev.Commit) + "."
 	}
-	e := &domain.Environment{ProjectID: b.project.ID, Name: name}
+	e := &domain.Environment{ID: domain.NewID(domain.PrefixEnvironment), ProjectID: b.project.ID, Name: name}
+	if !fork && m.o.Branch != nil { // database branching (envlife)
+		notes = append(notes, m.o.Branch(ctx, b.env.ID, e.ID, doc, ids)...)
+	}
 	err = m.o.Store.Tx(ctx, func(tx store.Tx) error {
 		if err := tx.CreateEnvironment(ctx, e, doc); err != nil {
 			return err
@@ -577,6 +591,9 @@ func (m *Manager) notifyApproval(ctx context.Context, p *Preview) {
 		Body:      fmt.Sprintf("%s by %s. Read the change, then approve commit %s to build it without secrets or build cache.", orDash(p.Title), orDash(p.Author), short(p.HeadSHA)),
 		ProjectID: p.ProjectID, EnvironmentID: p.EnvironmentID, Link: envLink(p), DedupKey: "preview.approval:" + p.EnvironmentID + ":" + p.HeadSHA,
 		Fields: map[string]string{"Repository": p.Repository, "Commit": short(p.HeadSHA)}})
+	if m.o.ApprovalCheck != nil {
+		m.o.ApprovalCheck(ctx, p, false)
+	}
 }
 
 // deployAll creates a deployment of every deployable resource of a preview:
@@ -752,6 +769,9 @@ func (m *Manager) Approve(ctx context.Context, envID, userID, sha string) (*Prev
 		return nil, err
 	}
 	m.queueComment(envID)
+	if m.o.ApprovalCheck != nil {
+		m.o.ApprovalCheck(ctx, out, true)
+	}
 	return out, nil
 }
 
@@ -977,6 +997,11 @@ func (m *Manager) postComment(ctx context.Context, p *Preview, doc *domain.Docum
 		dash = m.o.Dashboard()
 	}
 	body := CommentBody(p, doc, latest, dash)
+	if m.o.Pending != nil && doc != nil {
+		if lines := m.o.Pending(ctx, p.EnvironmentID); len(lines) > 0 {
+			body += "\n**Waiting for approval**\n\n- " + strings.Join(lines, "\n- ") + "\n"
+		}
+	}
 	_, err = src.ReportStatus(ctx, connect.NewRequest(&sourcev1.ReportStatusRequest{Repository: p.Repository, Commit: p.HeadSHA,
 		Kind: sourcev1.ReportKind_REPORT_KIND_PR_COMMENT, PrNumber: uint32(p.Number), Body: body, Environment: p.EnvironmentID}))
 	if err != nil && doc == nil {

@@ -56,7 +56,7 @@ func (s *Service) NewSink(ctx context.Context, dest Destination, key string, h *
 	enc, err := NewWriter(pw, s.o.Keys, h, setChunk.Get(s.cfg, config.Instance))
 	if err != nil {
 		_ = pw.CloseWithError(err) // Put sees the error and stores nothing
-		<-done
+		<-done                     //nolint:errcheck // Put fails with our error, already returned
 		return nil, err
 	}
 	k := &Sink{pw: pw, enc: enc, done: done, keyID: h.KeyID}
@@ -106,7 +106,7 @@ func (k *Sink) Abort(cause error) {
 		cause = errors.New("backup aborted")
 	}
 	_ = k.pw.CloseWithError(cause)
-	<-k.done
+	<-k.done //nolint:errcheck // Put fails with the abort cause, already known
 }
 
 // Source is a decrypting, decompressing reader of a backup object. Reading

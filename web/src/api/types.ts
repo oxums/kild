@@ -166,6 +166,12 @@ export interface FileView {
   sizeBytes: number;
   /** Small non-secret text comes inline (ui.files.inline_max_bytes); else fetch it. */
   content?: string;
+  /** P2b live reload: what a content change does (default redeploy); signal and command rewrite the file in place. */
+  onChange?: "redeploy" | "signal" | "command";
+  /** onChange signal: e.g. SIGHUP; empty: deploy.files.reload_signal. */
+  reloadSignal?: string;
+  /** onChange command: run in the service with sh -c. */
+  reloadCommand?: string;
 }
 
 /** A file of the environment that several services mount, each at its own path. */
@@ -192,6 +198,12 @@ export interface FileMountInput {
   shared?: string;
   template?: boolean;
   mode?: string;
+  /** P2b live reload: what a content change does (default redeploy); signal and command rewrite the file in place. */
+  onChange?: "redeploy" | "signal" | "command";
+  /** onChange signal: e.g. SIGHUP; empty: deploy.files.reload_signal. */
+  reloadSignal?: string;
+  /** onChange command: run in the service with sh -c. */
+  reloadCommand?: string;
 }
 
 /** Creates or edits a shared file (null in the map deletes it and unmounts it everywhere). */
@@ -252,6 +264,14 @@ export interface Resource {
   /** JSON Schema of this resource's binding/config, for the Settings tab. */
   configSchema?: JsonSchema;
   config?: Record<string, unknown>;
+  /** Services it waits for before it deploys and starts (deploy gates). Absent from older servers. */
+  dependsOn?: Dependency[];
+}
+
+/** One "starts after" rule, as Docker Compose depends_on conditions; empty condition: healthy. */
+export interface Dependency {
+  service: ID;
+  condition?: "" | "started" | "healthy" | "completed";
 }
 
 /**

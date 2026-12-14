@@ -621,7 +621,7 @@ function Row(p: {
       className={cn(
         "flex shrink-0 cursor-default items-center gap-2 rounded-sm px-2 text-[13px] leading-none",
         "transition-[background-color,opacity] duration-[calc(60ms*var(--k-dur,1))]",
-        p.active ? "bg-white/[0.08]" : p.expanded && "bg-white/[0.05]",
+        p.active ? "bg-tint/[0.08]" : p.expanded && "bg-tint/[0.05]",
         p.dim && "opacity-60",
       )}
     >

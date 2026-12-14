@@ -18,7 +18,22 @@ const (
 	RequestApproved  = "approved"
 	RequestRejected  = "rejected"
 	RequestWithdrawn = "withdrawn"
+	RequestExpired   = "expired" // nobody decided before ExpiresAt (core/gates)
 )
+
+// Change request kinds: a draft to apply, or deployments waiting for approval (core/gates).
+const (
+	KindChanges = ""       // applies the author's draft
+	KindDeploy  = "deploy" // lets waiting deployments start
+)
+
+// Approval is one person's yes on a request that needs several (core/gates).
+type Approval struct {
+	UserID string    `json:"userId"`
+	At     time.Time `json:"at"`
+	Via    string    `json:"via,omitempty" enum:"dashboard,cli,github,chat," doc:"Where it was given."`
+	Login  string    `json:"login,omitempty" doc:"The forge login, when given there."`
+}
 
 // ChangeRequest asks for a draft to be applied to a protected environment
 // that requires approval (domain.Protection.RequireApproval). The draft stays
@@ -29,7 +44,7 @@ type ChangeRequest struct {
 	ProjectID     string     `json:"projectId"`
 	ChangesetID   string     `json:"changesetId"`
 	AuthorID      string     `json:"authorId"`
-	State         string     `json:"state" enum:"open,approved,rejected,withdrawn"`
+	State         string     `json:"state" enum:"open,approved,rejected,withdrawn,expired"`
 	Message       string     `json:"message,omitempty" doc:"What the change does, from its author."`
 	Changes       int        `json:"changes" doc:"Staged changes when it was requested or decided."`
 	Deploy        bool       `json:"deploy" doc:"The author asked for changed resources to be deployed once approved."`
@@ -37,6 +52,17 @@ type ChangeRequest struct {
 	DecidedAt     *time.Time `json:"decidedAt,omitempty"`
 	Reason        string     `json:"reason,omitempty" doc:"Why it was rejected."`
 	Revision      int64      `json:"revision,omitempty" doc:"The revision approving it created."`
+	// Set by core/gates (approvals and freeze windows, docs/17).
+	Kind          string     `json:"kind,omitempty" enum:"deploy," doc:"Empty: a draft to apply. deploy: deployments waiting for approval."`
+	DeploymentIDs []string   `json:"deploymentIds,omitempty" doc:"Deploy approvals: the deployments it lets start."`
+	ResourceIDs   []string   `json:"resourceIds,omitempty" doc:"Deploy approvals: the services, in the same order."`
+	Trigger       string     `json:"trigger,omitempty" doc:"Deploy approvals: what started the deployments (manual, push, update, iac, assistant, schedule, rollback)."`
+	CommitSha     string     `json:"commitSha,omitempty" doc:"Deploy approvals: the commit being deployed, when it came from git."`
+	Repository    string     `json:"repository,omitempty" doc:"Deploy approvals: owner/name of the repository, when it came from git."`
+	Source        string     `json:"source,omitempty" doc:"The source provider instance that reports it (GitHub check run)."`
+	Required      int        `json:"required,omitempty" doc:"Approvals needed; 0 or 1: one."`
+	Approvals     []Approval `json:"approvals,omitempty" doc:"Who approved so far."`
+	ExpiresAt     *time.Time `json:"expiresAt,omitempty" doc:"An open request lapses then."`
 	CreatedAt     time.Time  `json:"createdAt"`
 	UpdatedAt     time.Time  `json:"updatedAt"`
 }

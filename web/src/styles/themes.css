@@ -1,0 +1,161 @@
+/*
+ * Light and high-contrast themes (P2b). Dark is the base in app.css; each theme
+ * overrides the same tokens on <html data-theme>, so components never change.
+ *
+ * Sources:
+ * - Radix Colors' scale roles (app background, subtle, UI element, borders,
+ *   solid, low/high-contrast text): https://www.radix-ui.com/colors/docs/palette-composition/understanding-the-scale
+ * - Apple HIG, Color and Dark Mode: semantic colours, never raw values; system
+ *   "Increase contrast" mapped to the high-contrast theme.
+ * - VS Code high-contrast themes: solid colours (no transparency), explicit
+ *   contrastBorder outlines, a bright focusBorder:
+ *   https://code.visualstudio.com/api/references/theme-color
+ * - WCAG 2.2: 1.4.6 Contrast (Enhanced) 7:1 for text and 2.4.13 Focus
+ *   Appearance; checked by src/theme/contrast.test.ts against this file.
+ *
+ * User colours (ui.color.*, written as --k-* by settings/apply.ts) still apply
+ * in every theme: the light theme darkens them (--k-light-mix,
+ * ui.theme.light.color_strength) and high contrast lifts them, so a custom
+ * colour keeps its hue and stays readable.
+ */
+
+/* ---------------------------------------------------------------- light */
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --color-bg: #eeeef1;
+  --color-canvas: #f9f9fb;
+  --color-surface: #ffffff;
+  --color-surface-2: #f3f3f5;
+  --color-surface-3: #e8e8ec;
+  --color-overlay: #fffffff2;
+  --color-line: #0000001a;
+  --color-line-strong: #0000002e;
+  --color-grid-dot: #00000029;
+
+  --color-fg: #18181b;
+  --color-fg-muted: #52525a;
+  --color-fg-subtle: #64646c;
+  --color-fg-faint: #9a9aa2;
+
+  --color-tint: #000000;
+  --color-scrim: #18181b;
+
+  --color-net-in: color-mix(in oklab, var(--k-net-in, #b5e461) var(--k-light-mix, 72%), black);
+  --color-net-out: color-mix(in oklab, var(--k-net-out, #f2a65a) var(--k-light-mix, 72%), black);
+  --color-ram: color-mix(in oklab, var(--k-ram, #a372f6) var(--k-light-mix, 72%), black);
+  --color-cpu: color-mix(in oklab, var(--k-cpu, #4d94f5) var(--k-light-mix, 72%), black);
+  --color-live: color-mix(in oklab, var(--k-live, #5ed37f) var(--k-light-mix, 72%), black);
+  --color-building: color-mix(in oklab, var(--k-building, #8f86f7) var(--k-light-mix, 72%), black);
+  --color-crashed: color-mix(in oklab, var(--k-crashed, #f26b6b) var(--k-light-mix, 72%), black);
+  --color-restarting: color-mix(in oklab, var(--k-restarting, #f5c451) var(--k-light-mix, 72%), black);
+  --color-staged: color-mix(in oklab, var(--k-staged, #f5c451) var(--k-light-mix, 72%), black);
+  --color-accent: color-mix(in oklab, var(--k-accent, #4d94f5) var(--k-light-mix, 72%), black);
+  --color-danger: color-mix(in oklab, var(--k-crashed, #f26b6b) var(--k-light-mix, 72%), black);
+  --color-warning: color-mix(in oklab, #f5c451 var(--k-light-mix, 72%), black);
+  --color-queued: #6a6a72;
+  --color-old: #8a8a92;
+  /* White selection rings vanish on white: the light theme selects in the accent, like macOS. */
+  --color-selected: var(--color-accent);
+
+  --color-focus: var(--color-accent);
+
+  --shadow-pop: 0 0 0 1px #0000000f, 0 8px 24px -6px #0000002e, 0 2px 6px -2px #0000001f;
+  --shadow-float: 0 0 0 1px #00000012, 0 16px 40px -12px #00000040, 0 4px 12px -4px #00000024;
+  --shadow-node: 0 0 0 1px #00000010, 0 8px 24px -12px #00000040;
+
+  --k-note-l: 0.93;
+  --k-note-c: 0.075;
+  --color-note-fg: #18181b;
+  --color-note-line: #0000001a;
+  --color-shadow: #1b1b2a59;
+  --color-term-cyan: #0e7f7b;
+}
+
+/* ---------------------------------------------------------- high contrast */
+:root[data-theme="hc"] {
+  color-scheme: dark;
+
+  /* Solid surfaces and lines, no transparency (VS Code HC rule). */
+  --color-bg: #000000;
+  --color-canvas: #000000;
+  --color-surface: #0b0b0c;
+  --color-surface-2: #161618;
+  --color-surface-3: #222225;
+  --color-overlay: #0b0b0c;
+  --color-line: #8c8c94;
+  --color-line-strong: #e4e4e8;
+  --color-grid-dot: #5a5a60;
+
+  /* Every text token is ≥ 7:1 on every surface (WCAG AAA). */
+  --color-fg: #ffffff;
+  --color-fg-muted: #ebebef;
+  --color-fg-subtle: #d4d4d9;
+  --color-fg-faint: #bdbdc3;
+
+  --color-tint: #ffffff;
+  --color-scrim: #000000;
+
+  --color-net-in: color-mix(in oklab, var(--k-net-in, #b5e461) 70%, white);
+  --color-net-out: color-mix(in oklab, var(--k-net-out, #f2a65a) 70%, white);
+  --color-ram: color-mix(in oklab, var(--k-ram, #a372f6) 70%, white);
+  --color-cpu: color-mix(in oklab, var(--k-cpu, #4d94f5) 70%, white);
+  --color-live: color-mix(in oklab, var(--k-live, #5ed37f) 70%, white);
+  --color-building: color-mix(in oklab, var(--k-building, #8f86f7) 70%, white);
+  --color-crashed: color-mix(in oklab, var(--k-crashed, #f26b6b) 70%, white);
+  --color-restarting: color-mix(in oklab, var(--k-restarting, #f5c451) 70%, white);
+  --color-staged: color-mix(in oklab, var(--k-staged, #f5c451) 70%, white);
+  --color-danger: color-mix(in oklab, var(--k-crashed, #f26b6b) 70%, white);
+  --color-warning: #ffe08a;
+  --color-old: #c8c8ce;
+  /* The accent stays the user's: it fills buttons whose text is on-accent. */
+
+  --color-focus: var(--k-hc-focus, #ffd60a);
+  --k-focus-w: var(--k-hc-focus-w, 3px);
+
+  --shadow-pop: 0 0 0 1px var(--color-line-strong);
+  --shadow-float: 0 0 0 1px var(--color-line-strong);
+  --shadow-node: 0 0 0 1px var(--color-line);
+
+  --k-note-l: 0.24;
+  --k-note-c: 0.06;
+  --color-note-fg: #ffffff;
+  --color-note-line: #ffffffcc;
+  --color-term-cyan: #8ae6e2;
+}
+
+/* Theme switches never animate every colour on the page: transitions are off
+   for the frame the theme changes (next-themes' disableTransitionOnChange),
+   and the change itself is a single View Transition (theme/theme.ts). */
+:root[data-theme-switching] *,
+:root[data-theme-switching] *::before,
+:root[data-theme-switching] *::after {
+  transition: none !important;
+}
+
+/* The reveal: the new theme grows in a circle from the switch's origin
+   (View Transitions API; the old snapshot stays still underneath). */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-theme-anim="fade"]::view-transition-new(root) {
+  animation: k-theme-fade var(--k-theme-dur, 480ms) cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+:root[data-theme-anim="reveal"]::view-transition-new(root) {
+  animation: k-theme-reveal var(--k-theme-dur, 480ms) cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+@keyframes k-theme-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes k-theme-reveal {
+  from {
+    clip-path: circle(0 at var(--k-theme-x, 50%) var(--k-theme-y, 0%));
+  }
+  to {
+    clip-path: circle(var(--k-theme-r, 150vmax) at var(--k-theme-x, 50%) var(--k-theme-y, 0%));
+  }
+}

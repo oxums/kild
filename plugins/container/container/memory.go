@@ -1,0 +1,149 @@
+package container
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+
+	"connectrpc.com/connect"
+	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/core/containers"
+	specs "github.com/opencontainers/runtime-spec/specs-go"
+	"google.golang.org/protobuf/proto"
+
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+)
+
+// Memory policy (P2b): a soft limit (memory.high) under the kill line
+// (memory.max), memory.oom.group, memory.low protection and oom_score_adj,
+// written through the OCI spec's cgroup v2 "unified" map, which crun applies
+// as is (kernel Documentation/admin-guide/cgroup-v2.rst, "Memory Interface
+// Files"; runtime-spec config-linux.md "Unified"). cgroup v1 has no
+// memory.high, so there the capability is off and the core sends none.
+
+// softLimitSupport reports whether this host can hold a soft memory limit, and why not.
+func softLimitSupport() (bool, string) {
+	if runtime.GOOS != "linux" {
+		return false, "c/container runs workloads on Linux only"
+	}
+	b, err := os.ReadFile("/sys/fs/cgroup/cgroup.controllers")
+	if err != nil {
+		return false, "this host uses cgroup v1, which has no memory.high; boot with systemd.unified_cgroup_hierarchy=1 (in WSL: kernelCommandLine = cgroup_no_v1=all in .wslconfig) to use a soft memory limit"
+	}
+	if !strings.Contains(" "+strings.TrimSpace(string(b))+" ", " memory ") {
+		return false, "the memory cgroup controller is not enabled at /sys/fs/cgroup; enable it (cgroup.subtree_control) to use a soft memory limit"
+	}
+	return true, ""
+}
+
+// applyMemoryPolicy adds the P2b memory settings to a spec's resources
+// (memory_bytes is already the hard limit, memory.max).
+func applyMemoryPolicy(r *containerv1.Resources, s *specs.Spec) {
+	lr := s.Linux.Resources
+	set := func(k, v string) {
+		if lr.Unified == nil {
+			lr.Unified = map[string]string{}
+		}
+		lr.Unified[k] = v
+	}
+	if h := r.GetMemoryHighBytes(); h > 0 {
+		set("memory.high", strconv.FormatUint(h, 10))
+	}
+	if r.GetMemoryOomGroup() {
+		set("memory.oom.group", "1")
+	}
+	if l := r.GetMemoryLowBytes(); l > 0 {
+		set("memory.low", strconv.FormatUint(l, 10))
+	}
+	if a := r.GetOomScoreAdj(); a != 0 && s.Process != nil {
+		adj := int(max(-1000, min(1000, a)))
+		s.Process.OOMScoreAdj = &adj
+	}
+}
+
+// validateMemory checks the P2b memory fields.
+func validateMemory(r *containerv1.Resources, bad func(p, code, msg string)) {
+	if h := r.GetMemoryHighBytes(); h > 0 {
+		if ok, why := softLimitSupport(); !ok {
+			bad("/resources/memoryHighBytes", "unsupported", why)
+		}
+		if m := r.GetMemoryBytes(); m != 0 && h >= m {
+			bad("/resources/memoryHighBytes", "range", fmt.Sprintf("the soft limit (%d bytes) must be below the kill line memoryBytes (%d)", h, m))
+		}
+		if h < 6<<20 {
+			bad("/resources/memoryHighBytes", "range", "the smallest soft memory limit is 6 MiB")
+		}
+	}
+	if a := r.GetOomScoreAdj(); a < -1000 || a > 1000 {
+		bad("/resources/oomScoreAdj", "range", "oom_score_adj is -1000..1000")
+	}
+}
+
+// rewriteFiles writes new content into a workload's mounted files in place
+// (same inode), so the bind mounts show it at once: a file replaced by
+// rename would leave the mount on the old one (docs/17 "Live reload hazard").
+func (b *backend) rewriteFiles(ctx context.Context, ctr containerd.Container, handle string, files []*containerv1.FileMount) error {
+	info, err := ctr.Info(ctx)
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	spec := specOf(info)
+	idx := map[string]int{}
+	for i, f := range spec.Files {
+		idx[path.Clean(f.Path)] = i
+	}
+	fdir := filepath.Join(b.env.StateDir, "files", handle)
+	for _, f := range files {
+		i, ok := idx[path.Clean(f.Path)]
+		if !ok {
+			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s is not mounted in workload %s; adding or moving a file mount needs a redeploy", f.Path, handle))
+		}
+		if max := b.cfg.Get().MaxFileKiB << 10; max > 0 && len(f.Content) > max {
+			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s is %d bytes; this backend takes files up to %d KiB (maxFileKiB)", f.Path, len(f.Content), max>>10))
+		}
+		if err := writeInPlace(filepath.Join(fdir, "f"+strconv.Itoa(i)), f.Content); err != nil {
+			return connect.NewError(connect.CodeInternal, fmt.Errorf("rewrite %s: %w", f.Path, err))
+		}
+		spec.Files[i].Content = f.Content
+	}
+	err = ctr.Update(ctx, func(_ context.Context, _ *containerd.Client, c *containers.Container) error {
+		return setSpecExtension(c, proto.Clone(spec).(*containerv1.WorkloadSpec))
+	})
+	if err != nil {
+		return connect.NewError(connect.CodeInternal, err)
+	}
+	return nil
+}
+
+// writeInPlace truncates and rewrites a file, keeping its inode, owner and mode.
+func writeInPlace(p string, content []byte) error {
+	st, err := os.Stat(p)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("the rendered file is gone from %s (the workload's files were cleaned up); redeploy", p)
+		}
+		return err
+	}
+	mode := st.Mode().Perm()
+	if mode&0o200 == 0 {
+		if err := os.Chmod(p, mode|0o200); err != nil {
+			return err
+		}
+		defer func() { _ = os.Chmod(p, mode) }()
+	}
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_TRUNC, 0)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(content); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
+}

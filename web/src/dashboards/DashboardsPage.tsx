@@ -102,7 +102,7 @@ export function DashboardsList({ projectId, embedded = false, actionsSlot }: { p
                 <button
                   type="button"
                   onClick={() => setDialog({ mode: "new" })}
-                  className="flex h-[76px] items-center justify-center gap-1.5 rounded-lg border border-dashed border-line-strong text-[13px] text-fg-muted outline-none k-ring transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] hover:bg-white/[0.03] active:scale-[0.98]"
+                  className="flex h-[76px] items-center justify-center gap-1.5 rounded-lg border border-dashed border-line-strong text-[13px] text-fg-muted outline-none k-ring transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] hover:bg-tint/[0.03] active:scale-[0.98]"
                 >
                   <Plus size={14} aria-hidden />
                   New dashboard
@@ -171,7 +171,7 @@ function Card({ d, onOpen, menu }: { d: Dashboard; onOpen: () => void; menu: Men
       {!d.builtin && d.description && <p className="line-clamp-2 text-xs text-pretty text-fg-muted">{d.description}</p>}
       <div className="mt-auto flex items-center gap-2 pt-2 text-2xs text-fg-subtle">
         {d.builtin ? (
-          <span className="rounded-full bg-white/[0.06] px-1.5 leading-4">Built-in</span>
+          <span className="rounded-full bg-tint/[0.06] px-1.5 leading-4">Built-in</span>
         ) : d.shared ? (
           <span className="inline-flex items-center gap-1">
             <Users size={11} aria-hidden /> Shared

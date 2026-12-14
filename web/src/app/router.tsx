@@ -169,6 +169,13 @@ export const webhooksRoute = createRoute({
   component: lazyRouteComponent(() => import("@/notify/webhooks/WebhooksPage"), "WebhooksPage"),
 });
 
+/** Automatic updates of deployed apps (web/src/updates). */
+export const updatesSettingsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/settings/updates",
+  component: lazyRouteComponent(() => import("@/updates/UpdatesPage"), "UpdatesPage"),
+});
+
 export const cacheSettingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings/cache",
@@ -294,7 +301,7 @@ export const dashboardRoute = createRoute({
 /** Monitors (web/src/monitors): monitor is the open one; new opens the editor with that kind; service and env preset its scope. */
 export interface MonitorsSearch {
   monitor?: string;
-  new?: "metric" | "logs" | "absence" | "uptime";
+  new?: "metric" | "logs" | "absence" | "uptime" | "cron";
   service?: string;
   env?: string;
 }
@@ -303,11 +310,18 @@ export const monitorsRoute = createRoute({
   path: "/p/$projectId/monitors",
   validateSearch: (s: Record<string, unknown>): MonitorsSearch => ({
     monitor: str(s.monitor),
-    new: ["metric", "logs", "absence", "uptime"].includes(s.new as string) ? (s.new as MonitorsSearch["new"]) : undefined,
+    new: ["metric", "logs", "absence", "uptime", "cron"].includes(s.new as string) ? (s.new as MonitorsSearch["new"]) : undefined,
     service: str(s.service),
     env: str(s.env),
   }),
   component: lazyRouteComponent(() => import("@/monitors/MonitorsPage"), "MonitorsPage"),
+});
+
+/** A project's uploaded certificates and default error pages (web/src/router). */
+export const certificatesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/certificates",
+  component: lazyRouteComponent(() => import("@/router/CertificatesPage"), "CertificatesPage"),
 });
 
 const routeTree = rootRoute.addChildren([
@@ -315,7 +329,7 @@ const routeTree = rootRoute.addChildren([
   setupRoute,
   galleryRoute,
   inviteRoute,
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute]),
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute]),
 ]);
 
 export const router = createRouter({

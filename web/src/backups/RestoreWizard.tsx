@@ -113,7 +113,7 @@ function PickSubject({ view, onPick }: { view: EnvironmentView | undefined; onPi
     <div className="flex flex-col gap-1">
       <p className="mb-2 text-xs text-fg-muted">Which resource's backups?</p>
       {list.map((r) => (
-        <button key={r.id} type="button" onClick={() => { const x = subjectOf(view, r.id); if (x) onPick(x); }} className="k-ring flex h-10 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition-[background-color,scale] duration-150 hover:bg-white/[0.04] active:scale-[0.99]">
+        <button key={r.id} type="button" onClick={() => { const x = subjectOf(view, r.id); if (x) onPick(x); }} className="k-ring flex h-10 items-center gap-2.5 rounded-md px-2.5 text-left text-[13px] transition-[background-color,scale] duration-150 hover:bg-tint/[0.04] active:scale-[0.99]">
           <NodeIcon icon={r.icon} name={r.name} size={18} />
           <span className="flex-1 truncate">{r.name}</span>
           <span className="font-mono text-2xs text-fg-subtle">{r.kind}</span>
@@ -158,7 +158,7 @@ function BackupChoice({ b, selected, onPick }: { b: Backup; selected: boolean; o
       onClick={onPick}
       className={cn(
         "k-ring flex h-11 items-center gap-2.5 rounded-md px-2.5 text-left transition-[background-color,box-shadow,scale] duration-150 active:scale-[0.99]",
-        selected ? "bg-accent/10 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-accent)_45%,transparent)]" : "hover:bg-white/[0.04]",
+        selected ? "bg-accent/10 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-accent)_45%,transparent)]" : "hover:bg-tint/[0.04]",
       )}
     >
       <StateDot tone="live" />

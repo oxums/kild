@@ -132,7 +132,7 @@ function DeploymentsList({ envId, resource }: { envId: string; resource: Resourc
               type="button"
               aria-expanded={historyOpen}
               onClick={() => void writeSetting("ui.panel.history_open", !historyOpen)}
-              className="mx-2 inline-flex h-6 items-center gap-1 rounded-full px-2 text-2xs font-medium text-fg-subtle transition-[color,background-color,scale] duration-150 ease-out hover:bg-white/[0.05] hover:text-fg-muted active:scale-[0.96]"
+              className="mx-2 inline-flex h-6 items-center gap-1 rounded-full px-2 text-2xs font-medium text-fg-subtle transition-[color,background-color,scale] duration-150 ease-out hover:bg-tint/[0.05] hover:text-fg-muted active:scale-[0.96]"
             >
               <ChevronRight size={12} className={cn("transition-transform duration-200 ease-out", historyOpen && "rotate-90")} />
               History
@@ -206,10 +206,10 @@ function Card({ d, envId }: { d: Deployment; envId: string }) {
       className={cn(
         "group relative flex min-h-[62px] cursor-default items-center gap-3 rounded-[14px] px-4 py-2.5 outline-none",
         "border-2 border-[color-mix(in_oklab,var(--tone)_72%,transparent)] bg-[color-mix(in_oklab,var(--color-bg),var(--color-canvas)_50%)]",
-        "shadow-[inset_0_-14px_22px_-16px_color-mix(in_oklab,var(--tone)_60%,transparent),inset_0_1px_0_#ffffff08]",
+        "shadow-[inset_0_-14px_22px_-16px_color-mix(in_oklab,var(--tone)_60%,transparent),inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]",
         "transition-[border-color,box-shadow,background-color] duration-[calc(300ms*var(--k-dur,1))] ease-out",
         "hover:bg-canvas focus-visible:ring-2 focus-visible:ring-accent/60",
-        tone === "old" && "border-[color-mix(in_oklab,var(--tone)_45%,transparent)] shadow-[inset_0_1px_0_#ffffff08]",
+        tone === "old" && "border-[color-mix(in_oklab,var(--tone)_45%,transparent)] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]",
       )}
     >
       <div className="min-w-0 flex-1">
@@ -220,7 +220,7 @@ function Card({ d, envId }: { d: Deployment; envId: string }) {
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         {d.node && tone !== "old" && (
-          <span className="inline-flex h-6 items-center gap-1 rounded-full bg-white/[0.05] px-2 font-mono text-[10px] text-fg-muted">
+          <span className="inline-flex h-6 items-center gap-1 rounded-full bg-tint/[0.05] px-2 font-mono text-[10px] text-fg-muted">
             <Server size={11} strokeWidth={1.8} aria-hidden />
             {d.node}
           </span>
@@ -229,7 +229,7 @@ function Card({ d, envId }: { d: Deployment; envId: string }) {
           label="Open deployment"
           icon={ArrowRight}
           size="icon-sm"
-          className={cn("h-6 w-9 rounded-full bg-white/[0.05]", toneText[tone], tone === "old" && "text-fg-muted")}
+          className={cn("h-6 w-9 rounded-full bg-tint/[0.05]", toneText[tone], tone === "old" && "text-fg-muted")}
           onClick={open}
         />
       </div>
@@ -249,9 +249,34 @@ function useNow(active: boolean): number {
   return now;
 }
 
-export function StatusText({ d }: { d: Deployment }) {
+/** detail: only what the state label next to it doesn't already say (the sheet pairs it with StatusLine). */
+export function StatusText({ d, detail }: { d: Deployment; detail?: boolean }) {
   const now = useNow(IN_PROGRESS.has(d.state));
-  return <>{statusText(d, now)}</>;
+  return <>{detail ? statusDetail(d, now) : statusText(d, now)}</>;
+}
+
+export function statusDetail(d: Deployment, now: number): string {
+  switch (d.state) {
+    case "building":
+      return `(${duration(now - Date.parse(d.buildStartedAt ?? d.createdAt))})`;
+    case "deploying":
+      return d.step === "predeploy" ? statusText(d, now) : `(${duration(now - Date.parse(d.buildFinishedAt ?? d.updatedAt))})`;
+    case "waiting":
+      return "for checks";
+    case "failed":
+      return span(d.buildStartedAt, d.buildFinishedAt) !== undefined ? statusText(d, now) : (d.message ?? "");
+    case "crashed":
+      return `${ago(d.finishedAt ?? d.updatedAt, now)}${d.message ? ` · ${d.message}` : ""}`;
+    case "cancelled":
+      return ago(d.finishedAt ?? d.updatedAt, now);
+    case "queued":
+    case "draining":
+    case "sleeping":
+    case "skipped":
+      return "";
+    default:
+      return statusText(d, now);
+  }
 }
 
 const span = (a?: string, b?: string) => (a && b ? Date.parse(b) - Date.parse(a) : undefined);

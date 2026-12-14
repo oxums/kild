@@ -147,8 +147,11 @@ type VolumeServiceClient interface {
 	// browser and SFTP. FilesRequest.target is the volume id; "/" is the
 	// volume's root (what a workload sees at its mount path). Added in Phase 2;
 	// older drivers answer Unimplemented.
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
 	Files(context.Context, *connect.Request[v11.FilesRequest]) (*connect.Response[v11.FilesResponse], error)
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
 	ReadFile(context.Context, *connect.Request[v11.ReadFileRequest]) (*connect.ServerStreamForClient[v11.ReadFileResponse], error)
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
 	WriteFile(context.Context) *connect.ClientStreamForClient[v11.WriteFileRequest, v11.WriteFileResponse]
 }
 
@@ -480,8 +483,11 @@ type VolumeServiceHandler interface {
 	// browser and SFTP. FilesRequest.target is the volume id; "/" is the
 	// volume's root (what a workload sees at its mount path). Added in Phase 2;
 	// older drivers answer Unimplemented.
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
 	Files(context.Context, *connect.Request[v11.FilesRequest]) (*connect.Response[v11.FilesResponse], error)
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
 	ReadFile(context.Context, *connect.Request[v11.ReadFileRequest], *connect.ServerStream[v11.ReadFileResponse]) error
+	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
 	WriteFile(context.Context, *connect.ClientStream[v11.WriteFileRequest]) (*connect.Response[v11.WriteFileResponse], error)
 }
 

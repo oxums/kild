@@ -113,7 +113,7 @@ function ObjectList({
                 title={`${objectId(o)} · ${o.kind}${o.rows >= 0 ? ` · about ${o.rows.toLocaleString()} rows` : ""}\nDouble-click to query it`}
                 className={cn(
                   "flex h-7 w-full items-center gap-2 rounded-xs px-2 text-left text-[13px] transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-[0.98]",
-                  active ? "bg-surface-3 text-fg" : "text-fg-muted hover:bg-white/[0.04] hover:text-fg",
+                  active ? "bg-surface-3 text-fg" : "text-fg-muted hover:bg-tint/[0.04] hover:text-fg",
                 )}
               >
                 <KindIcon kind={o.kind} className={active ? "text-accent" : "text-fg-subtle"} />

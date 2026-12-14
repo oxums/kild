@@ -5,7 +5,7 @@
 // the project's alerts feed. Live over project.<id>; nothing polls.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Activity, Bell, BellOff, BellRing, Copy, Ellipsis, FlaskConical, Globe, Pencil, Plus, ScrollText, SearchX, Trash2, UserCheck, UserX } from "lucide-react";
+import { Activity, Bell, CalendarClock, BellOff, BellRing, Copy, Ellipsis, FlaskConical, Globe, Pencil, Plus, ScrollText, SearchX, Trash2, UserCheck, UserX } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { setAppContext } from "@/app/context";
@@ -37,8 +37,8 @@ import { AckedTag, SeverityTag, SilencedTag, StateGlyph, StatePill, stateText } 
 import { ackMonitor, deleteMonitor, setEnabled, silenceMonitor, silencePresets, unsilenceMonitor, useAlerts, useHistory, useMonitors } from "./queries";
 import type { AlertEvent, CheckResult, Monitor, MonitorKind } from "./types";
 
-const KIND_ICON: Record<MonitorKind, typeof Activity> = { metric: Activity, logs: ScrollText, absence: SearchX, uptime: Globe };
-const KIND_LABEL: Record<MonitorKind, string> = { metric: "Metric threshold…", logs: "Log lines…", absence: "Data stops arriving…", uptime: "Uptime check…" };
+const KIND_ICON: Record<MonitorKind, typeof Activity> = { metric: Activity, logs: ScrollText, absence: SearchX, uptime: Globe, cron: CalendarClock };
+const KIND_LABEL: Record<MonitorKind, string> = { metric: "Metric threshold…", logs: "Log lines…", absence: "Data stops arriving…", uptime: "Uptime check…", cron: "Cron job or heartbeat…" };
 
 export function MonitorsPage() {
   const { projectId } = monitorsRoute.useParams();
@@ -117,9 +117,9 @@ export function MonitorsPage() {
             <button
               type="button"
               onClick={() => go({ monitor: undefined })}
-              className={cn("mb-1 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] outline-none k-ring transition-colors duration-[calc(140ms*var(--k-dur,1))]", !selected ? "bg-white/[0.07]" : "hover:bg-white/[0.04]")}
+              className={cn("mb-1 flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-[13px] outline-none k-ring transition-colors duration-[calc(140ms*var(--k-dur,1))]", !selected ? "bg-tint/[0.07]" : "hover:bg-tint/[0.04]")}
             >
-              <span className="grid size-6 place-items-center rounded-xs bg-white/[0.06] text-fg-muted">
+              <span className="grid size-6 place-items-center rounded-xs bg-tint/[0.06] text-fg-muted">
                 <BellRing size={13} aria-hidden />
               </span>
               <span className="flex-1 text-fg">Alerts</span>
@@ -137,7 +137,7 @@ export function MonitorsPage() {
           </aside>
           <main className="flex min-w-0 flex-1 flex-col gap-3 overflow-y-auto pb-2">
             {search.monitor && list.data && !selected && (
-              <output className="block shrink-0 rounded-md bg-white/[0.04] px-3 py-2 text-xs text-fg-muted">That monitor no longer exists (deleted, or in another project). Showing the alerts feed.</output>
+              <output className="block shrink-0 rounded-md bg-tint/[0.04] px-3 py-2 text-xs text-fg-muted">That monitor no longer exists (deleted, or in another project). Showing the alerts feed.</output>
             )}
             <AnimatePresence initial={false} mode="popLayout">
               {selected ? (
@@ -254,7 +254,7 @@ function MonitorList({ monitors, selected, onSelect, menu, onEdit }: { monitors:
             onContextMenu={(e) => openContextMenu(e, menu(m))}
             className={cn(
               "flex cursor-default gap-2.5 rounded-md px-2.5 py-2 outline-none k-ring transition-colors duration-[calc(140ms*var(--k-dur,1))]",
-              m.id === selected ? "bg-white/[0.07]" : "hover:bg-white/[0.04]",
+              m.id === selected ? "bg-tint/[0.07]" : "hover:bg-tint/[0.04]",
             )}
           >
             <StateGlyph state={st} />
@@ -385,7 +385,7 @@ function MonitorDetail({ m, menu, onEdit, onSilence }: { m: Monitor; menu: MenuE
 
 function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-sm bg-white/[0.04] px-2.5 py-1.5">
+    <div className="rounded-sm bg-tint/[0.04] px-2.5 py-1.5">
       <div className="text-[10px] text-fg-subtle">{label}</div>
       <div className="font-mono text-xs text-fg tabular-nums">{value}</div>
     </div>
@@ -415,7 +415,7 @@ function EventRow({ e, name, unit, onOpen }: { e: AlertEvent; name?: string; uni
     </>
   );
   return onOpen ? (
-    <button type="button" onClick={onOpen} className="flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left outline-none k-ring hover:bg-white/[0.04]">
+    <button type="button" onClick={onOpen} className="flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left outline-none k-ring hover:bg-tint/[0.04]">
       {body}
     </button>
   ) : (
@@ -472,7 +472,7 @@ function AlertsFeed({ projectId, monitors, onOpen }: { projectId: string; monito
           </p>
         ) : (
           first.active.map((m) => (
-            <button key={m.id} type="button" onClick={() => onOpen(m.id)} className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left outline-none k-ring hover:bg-white/[0.04]">
+            <button key={m.id} type="button" onClick={() => onOpen(m.id)} className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left outline-none k-ring hover:bg-tint/[0.04]">
               <StateGlyph state={stateOf(m)} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] text-fg">{m.name}</div>

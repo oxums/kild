@@ -119,7 +119,7 @@ export function SearchInput({
             ref.current?.focus();
           }}
           className={cn(
-            "grid size-5 place-items-center rounded-full text-fg-subtle transition-[opacity,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-white/10 hover:text-fg active:scale-90",
+            "grid size-5 place-items-center rounded-full text-fg-subtle transition-[opacity,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-tint/10 hover:text-fg active:scale-90",
             value ? "scale-100 opacity-100" : "pointer-events-none scale-75 opacity-0",
           )}
         >

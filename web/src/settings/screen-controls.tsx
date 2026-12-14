@@ -110,7 +110,7 @@ function ColorControl({ value, onChange, id, def }: { value: string; onChange: C
         <path d="M1 12 C 7 12, 9 4, 15 6 S 24 13, 30 8 S 38 2, 43 4" fill="none" stroke={HEX.test(value) ? value : "currentColor"} strokeWidth="1.6" strokeLinecap="round" />
       </svg>
       <label
-        className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-full shadow-[0_0_0_1px_var(--color-line-strong),inset_0_0_0_2px_#0004] transition-[scale] duration-150 ease-out active:scale-[0.92]"
+        className="relative size-7 shrink-0 cursor-pointer overflow-hidden rounded-full shadow-[0_0_0_1px_var(--color-line-strong),inset_0_0_0_2px_color-mix(in_oklab,var(--color-scrim)_25%,transparent)] transition-[scale] duration-150 ease-out active:scale-[0.92]"
         style={{ background: HEX.test(value) ? value : undefined }}
         title={`Pick ${def.title.toLowerCase()} colour`}
       >

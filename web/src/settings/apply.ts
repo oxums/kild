@@ -26,6 +26,10 @@ function apply() {
   root.style.setProperty("--k-radius", String(getSetting("ui.layout.radius")));
   root.style.setProperty("--k-dur", String(1 / getSetting("ui.motion.speed")));
   root.style.setProperty("--k-status-ring", `${getSetting("ui.canvas.node.status_ring")}px`);
+  // Themes (P2b, src/styles/themes.css).
+  root.style.setProperty("--k-light-mix", `${Math.round(getSetting("ui.theme.light.color_strength") * 100)}%`);
+  root.style.setProperty("--k-hc-focus", String(getSetting("ui.theme.hc.focus_color")));
+  root.style.setProperty("--k-hc-focus-w", `${getSetting("ui.theme.hc.focus_width")}px`);
   root.style.setProperty("--k-panel-w", `${getSetting("ui.layout.panel_width")}px`);
   const reduce = getSetting("ui.motion.reduce");
   if (reduce === "system") root.removeAttribute("data-motion");

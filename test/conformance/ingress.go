@@ -110,6 +110,28 @@ func init() {
 				t.Errorf("an invalid host should fail at /httpRoutes/0/hosts/1, got %v", errs)
 			}
 		}},
+		Scenario{Name: "router-rules", Description: "a router that declares rule actions accepts valid rules and points at invalid ones (core/router format)", Run: func(t *T) {
+			c := ingressClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if len(caps.Msg.Capabilities.GetRuleActions()) == 0 {
+				t.Skipf("no router rules")
+			}
+			good := ingressRoute("rules")
+			good.RulesJson = `[{"id":"block-admin","when":{"field":"path","op":"prefix","value":"/admin"},"then":{"type":"block"}}]`
+			res, err := c.Validate(t.Context(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{good}}}))
+			t.Must(err, "Validate")
+			for _, e := range res.Msg.Diagnostics.GetErrors() {
+				t.Errorf("valid rules rejected at %q: %s", e.Path, e.Message)
+			}
+			bad := ingressRoute("rules")
+			bad.RulesJson = `[{"id":"bad","when":{"field":"path","op":"regex","value":"(("},"then":{"type":"block"}}]`
+			res, err = c.Validate(t.Context(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{bad}}}))
+			t.Must(err, "Validate")
+			if errs := res.Msg.Diagnostics.GetErrors(); len(errs) == 0 || errs[0].Path != "/httpRoutes/0/rulesJson" {
+				t.Errorf("an invalid regular expression should fail at /httpRoutes/0/rulesJson, got %v", errs)
+			}
+		}},
 		Scenario{Name: "apply-status", Description: "ApplyRoutes returns the generation and a status per route; GetStatus agrees", Run: func(t *T) {
 			rt := ingressRoute("apply")
 			res := ingressApply(t, rt)

@@ -405,7 +405,7 @@ function Policies({ envId, onEnv }: { envId: string; onEnv(id: string): void }) 
             return (
               <div key={r.resourceId}>
                 {i > 0 && <Divider />}
-                <button type="button" onClick={() => openBackups(envId, subjectFromRow(envId, r), "policy")} className={cn(rowCls, "w-full text-left hover:bg-white/[0.02]")}>
+                <button type="button" onClick={() => openBackups(envId, subjectFromRow(envId, r), "policy")} className={cn(rowCls, "w-full text-left hover:bg-tint/[0.02]")}>
                   <StateDot tone={!t ? "queued" : t.state === "passed" ? "live" : testRunning(t) ? "building" : "crashed"} />
                   <span className="flex-1 truncate text-[13px]">{r.resourceName}</span>
                   <span className="truncate text-xs text-fg-subtle">{t ? `${t.state === "passed" ? "Passed" : testRunning(t) ? (t.state === "queued" ? "Queued" : "Running") : "Failed"} ${ago(t.at)}${t.durationMs ? ` in ${duration(t.durationMs)}` : ""}: ${t.message}` : "No test yet"}</span>
@@ -432,7 +432,7 @@ function PolicyRowView({ envId, row: r, dest, stale }: { envId: string; row: Pol
   ]);
   const last = r.lastBackup;
   return (
-    <button type="button" onContextMenu={menu} onClick={() => openBackups(envId, s)} className={cn(rowCls, "w-full text-left transition-colors duration-150 hover:bg-white/[0.02]")}>
+    <button type="button" onContextMenu={menu} onClick={() => openBackups(envId, s)} className={cn(rowCls, "w-full text-left transition-colors duration-150 hover:bg-tint/[0.02]")}>
       <div className="w-40 min-w-0">
         <div className="truncate text-[13px] text-fg">{r.resourceName}</div>
         <div className="font-mono text-2xs text-fg-subtle">
@@ -443,7 +443,7 @@ function PolicyRowView({ envId, row: r, dest, stale }: { envId: string; row: Pol
       <div className="min-w-0 flex-1 text-xs">
         <div className={cn("truncate", p.enabled ? "text-fg-muted" : "text-fg-subtle")}>
           {p.enabled ? (sched.ok ? sched.text : "Invalid schedule") : "Scheduled backups off"}
-          {p.inherited && <span className="ml-1.5 rounded-full bg-white/[0.07] px-1.5 text-[10px] text-fg-subtle">defaults</span>}
+          {p.inherited && <span className="ml-1.5 rounded-full bg-tint/[0.07] px-1.5 text-[10px] text-fg-subtle">defaults</span>}
         </div>
         <div className="truncate text-2xs text-fg-subtle">
           {retentionSummary(p.retention)} · to {dest ?? p.destinationId ?? "the default"}
@@ -489,7 +489,7 @@ function Failures() {
             <button
               type="button"
               onClick={() => openBackups(b.environmentId, { envId: b.environmentId, resourceId: b.resourceId, name: b.resourceName, kind: b.method === "dump" ? "database" : "volume", engine: b.engine }, "timeline", b.id)}
-              className={cn(rowCls, "w-full items-start text-left hover:bg-white/[0.02]")}
+              className={cn(rowCls, "w-full items-start text-left hover:bg-tint/[0.02]")}
             >
               <StateDot tone="crashed" className="mt-1.5" />
               <div className="min-w-0 flex-1">

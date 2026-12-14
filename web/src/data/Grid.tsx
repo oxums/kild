@@ -211,8 +211,8 @@ export function Grid({ columns, rows, loading, rowMenu, onRowClick, activeRow, f
                     aria-rowindex={it.index + 1}
                     className={cn(
                       "absolute top-0 left-0 flex w-full",
-                      it.index % 2 === 1 && "bg-white/[0.015]",
-                      activeRow === it.index ? "bg-accent/12" : "hover:bg-white/[0.035]",
+                      it.index % 2 === 1 && "bg-tint/[0.015]",
+                      activeRow === it.index ? "bg-accent/12" : "hover:bg-tint/[0.035]",
                     )}
                     style={{ transform: `translateY(${it.start}px)`, height: rowH }}
                   >
@@ -285,7 +285,7 @@ function Expanded({ column, value, nullText }: { column: Column; value: unknown;
         <button
           type="button"
           onClick={() => void copy(json !== undefined && kind === "string" ? JSON.stringify(json, null, 2) : cellText(value), "value")}
-          className="flex h-6 items-center gap-1 rounded-xs px-1.5 text-xs text-fg-muted transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-white/[0.06] hover:text-fg active:scale-95"
+          className="flex h-6 items-center gap-1 rounded-xs px-1.5 text-xs text-fg-muted transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.06] hover:text-fg active:scale-95"
         >
           <Copy size={12} /> Copy
         </button>

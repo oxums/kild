@@ -42,6 +42,9 @@ type Snapshot struct {
 	Volumes   []Mount           `json:"volumes,omitempty"`
 	Files     []SnapFile        `json:"files,omitempty"` // rendered file mounts (D24)
 	Port      int               `json:"port,omitempty"`  // HTTP port, 0 = none
+	// Trigger is what started it (Trigger* in deps_gate.go): approvals and
+	// freeze windows can apply to some triggers only (core/gates).
+	Trigger string `json:"trigger,omitempty"`
 
 	// Resolved variables. Values built from sealed ones are stored sealed
 	// (SecretEnv, bound to the environment and resource) and opened at Apply.
@@ -207,6 +210,7 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 		res.MemoryBytes = uint64(cfg.MemoryLimit)
 	}
 	spec.Resources = res
+	e.applyMemory(d, snap, spec) // P2b memory policy and kill line (oom.go)
 	if snap.Port > 0 {
 		spec.Ports = []*containerv1.Port{{Name: "http", Port: uint32(snap.Port), Protocol: containerv1.Protocol_PROTOCOL_TCP}}
 	}

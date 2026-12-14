@@ -37,7 +37,8 @@ func (b *backend) sampleOne(ctx context.Context, c containerd.Container) (*conta
 	}
 	net, _ := cgroup.NetDev(int(t.Pid()))
 	return &containerv1.WorkloadStats{Handle: c.ID(), MemoryBytes: cg.MemoryBytes, MemoryLimitBytes: cg.MemoryLimitBytes,
-		Pids: uint32(cg.Pids), OomKills: cg.OOMKills, CpuThrottledUs: cg.CPUThrottledUsec}, statSample{cg: cg, net: net}, true //nolint:gosec // pid counts fit
+		Pids: uint32(cg.Pids), OomKills: cg.OOMKills, CpuThrottledUs: cg.CPUThrottledUsec, //nolint:gosec // pid counts fit
+		MemoryHighBytes: cg.MemoryHighBytes, MemoryHighEvents: cg.MemoryHighEvents, MemoryPressure: cg.MemoryPressure}, statSample{cg: cg, net: net}, true
 }
 
 func (b *backend) Stats(ctx context.Context, req *connect.Request[containerv1.StatsRequest], stream *connect.ServerStream[containerv1.StatsResponse]) error {

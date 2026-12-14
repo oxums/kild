@@ -93,7 +93,7 @@ export function ComponentAccess({ id }: { id: string }) {
               subjects.map((s) => {
                 const Icon = ICON[s.kind];
                 return (
-                  <motion.span key={`${s.kind}:${s.id}`} layout initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={spring} className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-white/[0.06] px-2 text-[11px] text-fg-muted" title={`${s.kind} ${s.id}`}>
+                  <motion.span key={`${s.kind}:${s.id}`} layout initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={spring} className="inline-flex h-6 max-w-full items-center gap-1 rounded-full bg-tint/[0.06] px-2 text-[11px] text-fg-muted" title={`${s.kind} ${s.id}`}>
                     <Icon size={11} aria-hidden className="shrink-0" />
                     <span className="truncate">{name(s)}</span>
                   </motion.span>
@@ -164,7 +164,7 @@ function AccessDialog({ open, onClose, id, initial }: { open: boolean; onClose()
             const s = { kind, id: o.id };
             const on = has(s);
             return (
-              <button key={o.id} type="button" aria-pressed={on} onClick={() => toggle(s)} className={cn("k-ring flex h-10 w-full items-center gap-2.5 rounded-sm px-2 text-left transition-colors duration-150", on ? "bg-white/[0.07]" : "hover:bg-white/[0.04]")}>
+              <button key={o.id} type="button" aria-pressed={on} onClick={() => toggle(s)} className={cn("k-ring flex h-10 w-full items-center gap-2.5 rounded-sm px-2 text-left transition-colors duration-150", on ? "bg-tint/[0.07]" : "hover:bg-tint/[0.04]")}>
                 <span className={cn("grid size-4 shrink-0 place-items-center rounded-[5px] shadow-[0_0_0_1px_var(--color-line-strong)] transition-colors duration-150", on && "bg-fg text-bg shadow-none")}>
                   <AnimatePresence initial={false}>
                     {on && (

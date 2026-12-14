@@ -214,7 +214,7 @@ function AddPeopleDialog({ open, onClose, scope, scopeId, scopeName, roles, exis
               onClick={() => setPicked(u)}
               onDoubleClick={async () => (await addMember(scope, scopeId, u, role, scopeName)) && onClose()}
               aria-pressed={picked?.id === u.id}
-              className={cn("k-ring flex h-11 w-full items-center rounded-sm px-2 text-left transition-colors duration-150", picked?.id === u.id ? "bg-white/[0.09]" : "hover:bg-white/[0.04]")}
+              className={cn("k-ring flex h-11 w-full items-center rounded-sm px-2 text-left transition-colors duration-150", picked?.id === u.id ? "bg-tint/[0.09]" : "hover:bg-tint/[0.04]")}
             >
               <Person name={u.name} email={u.email} url={u.avatarUrl} />
             </button>

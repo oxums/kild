@@ -82,7 +82,7 @@ var metaTests = []string{"TestChecklistDrift"}
 // and the docs/11 parity table in step. It needs no server.
 func TestChecklistDrift(t *testing.T) {
 	logSummary(t)
-	phases := []string{"P1", "P2", "P3", "P4"}
+	phases := []string{"P1", "P2", "P2b", "P3", "P4"}
 	statuses := []string{"active", "pending", "out-of-scope"}
 	for id, it := range checklist {
 		if it.Title == "" || it.Row == "" || it.Area == "" || it.Issue == "" {

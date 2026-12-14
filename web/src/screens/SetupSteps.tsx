@@ -148,7 +148,7 @@ function Option({
         "group/opt relative flex items-center gap-3 rounded-lg px-3 py-2.5 transition-[background-color,box-shadow,scale] duration-200 ease-out select-none",
         "has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
         checked ? "bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line-strong)]" : "shadow-[inset_0_0_0_1px_var(--color-line)]",
-        later ? "cursor-not-allowed opacity-60" : "cursor-default active:scale-[0.99] hover:bg-white/[0.03]",
+        later ? "cursor-not-allowed opacity-60" : "cursor-default active:scale-[0.99] hover:bg-tint/[0.03]",
       )}
     >
       <input type="radio" name={name} className="sr-only" checked={checked} disabled={later} onChange={() => onSelect?.()} />
@@ -540,7 +540,7 @@ function ComponentRow({ p, checked, result, locked, toggle }: { p: ComponentProp
   const hide = { opacity: 0, scale: reduce ? 1 : 0.8, filter: reduce ? "none" : "blur(2px)" };
   return (
     <li className="border-b border-line last:border-b-0">
-      <label className={cn("flex h-11 items-center gap-3 px-3 select-none", disabled ? "cursor-default" : "cursor-default hover:bg-white/[0.03]")}>
+      <label className={cn("flex h-11 items-center gap-3 px-3 select-none", disabled ? "cursor-default" : "cursor-default hover:bg-tint/[0.03]")}>
         <input type="checkbox" className="peer sr-only" checked={checked} disabled={disabled} onChange={toggle} />
         <span
           aria-hidden
@@ -711,7 +711,7 @@ function BigChoice({ icon: Icon, title, sub, primary, onClick }: { icon: LucideI
       onClick={onClick}
       className={cn(
         "k-ring group/big flex items-center gap-3 rounded-lg px-3.5 py-3 text-left transition-[background-color,box-shadow,scale] duration-200 ease-out active:scale-[0.98]",
-        primary ? "bg-fg text-bg hover:bg-white" : "shadow-[inset_0_0_0_1px_var(--color-line-strong)] hover:bg-white/[0.04]",
+        primary ? "bg-fg text-bg hover:bg-tint" : "shadow-[inset_0_0_0_1px_var(--color-line-strong)] hover:bg-tint/[0.04]",
       )}
     >
       <span className={cn("grid size-9 shrink-0 place-items-center rounded-md", primary ? "bg-bg/10" : "bg-surface-3 text-fg-muted")}>

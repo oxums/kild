@@ -85,7 +85,7 @@ export function Detail({ entry: e, missingId, open, onClose, onStep, canStep, na
                 <span className="shrink-0 text-2xs text-fg-subtle">{e.actorKind === "token" ? `via token ${e.tokenId ?? ""}` : e.actorKind}</span>
                 {e.actorId && (
                   <Tip content="Show only this actor's entries">
-                    <button type="button" onClick={() => onFilterActor(e)} aria-label="Filter by this actor" className="k-ring ml-auto grid size-6 shrink-0 place-items-center rounded-xs text-fg-subtle outline-none transition-[background-color,color,scale] duration-150 hover:bg-white/[0.06] hover:text-fg active:scale-90">
+                    <button type="button" onClick={() => onFilterActor(e)} aria-label="Filter by this actor" className="k-ring ml-auto grid size-6 shrink-0 place-items-center rounded-xs text-fg-subtle outline-none transition-[background-color,color,scale] duration-150 hover:bg-tint/[0.06] hover:text-fg active:scale-90">
                       <Filter size={12} />
                     </button>
                   </Tip>
@@ -101,7 +101,7 @@ export function Detail({ entry: e, missingId, open, onClose, onStep, canStep, na
             {(e.targetKind || e.targetId) && (
               <Row label="Target">
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="shrink-0 rounded-full bg-white/[0.06] px-1.5 text-[10px] leading-4 text-fg-muted">{e.targetKind}</span>
+                  <span className="shrink-0 rounded-full bg-tint/[0.06] px-1.5 text-[10px] leading-4 text-fg-muted">{e.targetKind}</span>
                   <span className="truncate text-fg">{e.targetName || e.targetId}</span>
                   {link && (
                     <Button size="xs" variant="ghost" iconRight={ExternalLink} className="ml-auto" onClick={() => onOpenTarget(link)}>

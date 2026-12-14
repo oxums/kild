@@ -137,7 +137,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 			continue
 		case stopped(w):
 			if w.OomKilled {
-				reason = fmt.Sprintf("was killed for running out of memory (limit %s)", bytesStr(cfg.MemoryLimit))
+				reason = "was " + lowerFirst(oomText(w, cfg.MemoryLimit))
 			} else {
 				reason = fmt.Sprintf("exited with code %d", w.ExitCode)
 			}

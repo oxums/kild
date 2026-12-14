@@ -282,6 +282,9 @@ func (e *Engine) serving(ctx context.Context, envID, resID string, state domain.
 
 // wakeTarget is the activator's WakeFunc: wake once, then pick a ready replica.
 func (e *Engine) wakeTarget(ctx context.Context, k activator.Key) (string, error) {
+	if err := e.wakeAllowed(ctx, k.Deployment); err != nil { // sleep schedules (wake_guard.go)
+		return "", err
+	}
 	if err := e.wakeOnce(ctx, k.Deployment); err != nil {
 		return "", err
 	}

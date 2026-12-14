@@ -179,6 +179,7 @@ func validate(spec *containerv1.WorkloadSpec, c Config, e engineInfo) *component
 	if w := r.GetIoWeight(); w != 0 && (w < 10 || w > 1000) {
 		bad("/resources/ioWeight", "range", "IO weight is 10–1000")
 	}
+	validateMemory(r, bad)
 	for _, l := range e.NoLimits {
 		if l == "memory" && r.GetMemoryBytes() > 0 || l == "cpu" && r.GetCpuMillis() > 0 || l == "pids" {
 			warn("/resources", "unenforced", strings.Join(e.Warnings, " "))
@@ -361,26 +362,28 @@ type healthConfig struct {
 }
 
 type hostConfig struct {
-	NanoCPUs      int64             `json:"NanoCpus,omitempty"`
-	Memory        int64             `json:"Memory,omitempty"`
-	MemorySwap    int64             `json:"MemorySwap,omitempty"`
-	PidsLimit     *int64            `json:"PidsLimit,omitempty"`
-	BlkioWeight   uint16            `json:"BlkioWeight,omitempty"`
-	CapDrop       []string          `json:"CapDrop"`
-	CapAdd        []string          `json:"CapAdd"`
-	SecurityOpt   []string          `json:"SecurityOpt"`
-	Mounts        []mountSpec       `json:"Mounts,omitempty"`
-	LogConfig     logConfig         `json:"LogConfig"`
-	RestartPolicy restartPolicy     `json:"RestartPolicy"`
-	ShmSize       int64             `json:"ShmSize,omitempty"`
-	Ulimits       []ulimit          `json:"Ulimits,omitempty"`
-	DNS           []string          `json:"Dns,omitempty"`
-	DNSSearch     []string          `json:"DnsSearch,omitempty"`
-	Runtime       string            `json:"Runtime,omitempty"`
-	NetworkMode   string            `json:"NetworkMode,omitempty"`
-	Init          bool              `json:"Init"`
-	ExtraHosts    []string          `json:"ExtraHosts,omitempty"`
-	Tmpfs         map[string]string `json:"Tmpfs,omitempty"`
+	NanoCPUs          int64             `json:"NanoCpus,omitempty"`
+	Memory            int64             `json:"Memory,omitempty"`
+	MemorySwap        int64             `json:"MemorySwap,omitempty"`
+	MemoryReservation int64             `json:"MemoryReservation,omitempty"` // P2b: memory.low (memory.go)
+	OomScoreAdj       int               `json:"OomScoreAdj,omitempty"`       // P2b: kill priority (memory.go)
+	PidsLimit         *int64            `json:"PidsLimit,omitempty"`
+	BlkioWeight       uint16            `json:"BlkioWeight,omitempty"`
+	CapDrop           []string          `json:"CapDrop"`
+	CapAdd            []string          `json:"CapAdd"`
+	SecurityOpt       []string          `json:"SecurityOpt"`
+	Mounts            []mountSpec       `json:"Mounts,omitempty"`
+	LogConfig         logConfig         `json:"LogConfig"`
+	RestartPolicy     restartPolicy     `json:"RestartPolicy"`
+	ShmSize           int64             `json:"ShmSize,omitempty"`
+	Ulimits           []ulimit          `json:"Ulimits,omitempty"`
+	DNS               []string          `json:"Dns,omitempty"`
+	DNSSearch         []string          `json:"DnsSearch,omitempty"`
+	Runtime           string            `json:"Runtime,omitempty"`
+	NetworkMode       string            `json:"NetworkMode,omitempty"`
+	Init              bool              `json:"Init"`
+	ExtraHosts        []string          `json:"ExtraHosts,omitempty"`
+	Tmpfs             map[string]string `json:"Tmpfs,omitempty"`
 }
 
 type mountSpec struct {
@@ -500,6 +503,7 @@ func buildCreate(spec *containerv1.WorkloadSpec, p plan, c Config, hash string, 
 	if m := int64(r.GetMemoryBytes()); m > 0 { //nolint:gosec // bounded by validation
 		hc.Memory, hc.MemorySwap = m, m // swap = limit: no swap use
 	}
+	memoryPolicy(r, &hc)
 	for _, l := range p.NoLimits {
 		switch l {
 		case "memory":

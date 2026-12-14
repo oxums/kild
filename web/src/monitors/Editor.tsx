@@ -3,7 +3,7 @@
 // repeat), scope and severity, with Test: the server evaluates the unsaved
 // rule once and says what it saw and whether it would fire.
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, CircleAlert, CircleCheck, FlaskConical, Globe, ScrollText, SearchX } from "lucide-react";
+import { Activity, CalendarClock, CircleAlert, CircleCheck, FlaskConical, Globe, ScrollText, SearchX } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { useOpenKey } from "@/traces/parts";
@@ -19,6 +19,7 @@ import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { AutocompleteInput } from "@/ui/autocomplete";
 import { Switch } from "@/ui/switch";
+import { CronFields } from "@/cronmon/CronFields";
 import { monitorsApi } from "./api";
 import { blank, changeKind, describe, draftErrors, fmtSeconds, parseSeconds, toInput, unitOf } from "./logic";
 import { saveMonitor } from "./queries";
@@ -29,6 +30,7 @@ const KINDS: { value: MonitorKind; label: string; icon: typeof Activity; title: 
   { value: "logs", label: "Logs", icon: ScrollText, title: "Too many matching log lines in the window" },
   { value: "absence", label: "Absence", icon: SearchX, title: "Fires when data stops arriving" },
   { value: "uptime", label: "Uptime", icon: Globe, title: "An HTTP check from the Kild server" },
+  { value: "cron", label: "Cron job", icon: CalendarClock, title: "A scheduled job: missed, late, failed or too-long runs" },
 ];
 
 export function MonitorEditor(props: ComponentProps<typeof MonitorEditorBody>) {
@@ -141,7 +143,9 @@ function MonitorEditorBody({
           <Segmented aria-label="Kind" value={d.kind} onChange={(k) => (setD(changeKind(d, k)), setTest(null))} items={KINDS} size="sm" />
         </Field>
 
-        {d.kind === "uptime" ? (
+        {d.kind === "cron" ? (
+          <CronFields projectId={projectId} monitorId={monitor?.id ?? null} d={d} set={set} resources={resources} touched={touched} />
+        ) : d.kind === "uptime" ? (
           <>
             <div className="grid grid-cols-[96px_1fr] gap-2">
               <Field label="Method">
@@ -234,7 +238,7 @@ function MonitorEditorBody({
 
         <h3 className="mt-2 mb-1 text-xs font-medium text-fg-muted">Timing</h3>
         <div className="grid grid-cols-2 gap-2">
-          {d.kind !== "uptime" && (
+          {d.kind !== "uptime" && d.kind !== "cron" && (
             <Field label="Window" htmlFor="mon-win" error={show("windowSeconds")} hint="Empty: monitors.default_window">
               <Input id="mon-win" mono placeholder="5m" {...dur("windowSeconds")} />
             </Field>

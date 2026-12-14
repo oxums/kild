@@ -46,6 +46,11 @@ message Capabilities {
   // source tree, the response is the SourceEvent (JSON) of the new upload, and
   // `name` becomes the repository full name. The core proxies uploads to it.
   bool uploads = 9;
+  // Approval checks (core/gates): REPORT_KIND_APPROVAL_CHECK puts a check run
+  // with Approve and Reject buttons on a commit, and a click arrives as
+  // EVENT_TYPE_APPROVAL. Providers without it get no buttons; approvals then
+  // happen in Kild only.
+  bool approval_checks = 10;
 }
 
 message GetCapabilitiesRequest {}
@@ -95,6 +100,11 @@ enum EventType {
   EVENT_TYPE_CI_FINISHED = 5;
   // A branch or tag was deleted (ref names it). commit is empty.
   EVENT_TYPE_REF_DELETED = 6;
+  // Someone pressed Approve or Reject on an approval check (approval_checks).
+  // external_id names what is approved; approve says which button; author
+  // and sender_id name the person; sender_can_write says whether they have
+  // write access to the repository (the provider checks it).
+  EVENT_TYPE_APPROVAL = 7;
 }
 
 message SourceEvent {
@@ -111,6 +121,11 @@ message SourceEvent {
   string delivery_id = 11; // the forge's delivery id, for deduplication; empty for polled events
   bool forced = 12; // a force push: the changed-file list cannot be trusted
   bool created = 13; // the ref is new
+  // EVENT_TYPE_APPROVAL only.
+  string external_id = 14; // ReportStatusRequest.external_id of the check
+  bool approve = 15; // Approve (true) or Reject (false)
+  bool sender_can_write = 16; // the sender has write access to the repository
+  string sender_id = 17; // the forge's stable user id (GitHub: numeric id), to find the linked Kild user
 }
 
 message ParseWebhookResponse {
@@ -171,6 +186,11 @@ enum ReportKind {
   REPORT_KIND_COMMIT_STATUS = 1;
   REPORT_KIND_DEPLOYMENT = 2;
   REPORT_KIND_PR_COMMENT = 3;
+  // A check run on commit named external_id, edited in place. state:
+  // "pending" (in progress, with Approve and Reject buttons), "success",
+  // "failure" or "neutral" (completed, no buttons). description is its
+  // title, body its summary (markdown), url its details link.
+  REPORT_KIND_APPROVAL_CHECK = 4;
 }
 
 message ReportStatusRequest {
@@ -183,6 +203,8 @@ message ReportStatusRequest {
   uint32 pr_number = 7;
   string body = 8; // PR comment markdown
   string environment = 9;
+  string external_id = 10; // REPORT_KIND_APPROVAL_CHECK: Kild's id of what is approved (echoed in EVENT_TYPE_APPROVAL)
+  string check_name = 11; // REPORT_KIND_APPROVAL_CHECK: the check run's name
 }
 
 message ReportStatusResponse {

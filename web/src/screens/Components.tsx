@@ -108,7 +108,7 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
       </div>
       <div className={cn("pointer-events-none flex w-full items-center gap-2 font-mono text-[11px] text-fg-subtle transition-opacity duration-200", !c.enabled && "opacity-60")}>
         <span className="truncate">{c.component}</span>
-        {c.version && <span className="rounded-full bg-white/[0.05] px-1.5">v{c.version}</span>}
+        {c.version && <span className="rounded-full bg-tint/[0.05] px-1.5">v{c.version}</span>}
         <span className="flex-1" />
         {c.restarts > 0 && <span className="text-warning">{c.restarts === 1 ? "1 restart" : `${c.restarts} restarts`}</span>}
       </div>

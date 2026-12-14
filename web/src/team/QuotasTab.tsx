@@ -92,7 +92,7 @@ function DimRow({ report, dim, title, unit, first, open, onToggle }: { report: Q
   const rows = Object.entries(report.projects ?? {}).map(([pid, p]) => ({ pid, name: projects.find((x) => x.id === pid)?.name ?? pid, used: p.usage[dim] ?? 0, limit: p.limits[dim] ?? 0 }));
   return (
     <div className={cn(!first && "border-t border-line")}>
-      <button type="button" onClick={onToggle} aria-expanded={open} className={cn(grid, "k-ring h-12 w-full px-4 text-left transition-colors duration-150 hover:bg-white/[0.02]")}>
+      <button type="button" onClick={onToggle} aria-expanded={open} className={cn(grid, "k-ring h-12 w-full px-4 text-left transition-colors duration-150 hover:bg-tint/[0.02]")}>
         <motion.span animate={{ rotate: open ? 90 : 0 }} transition={spring} className="grid place-items-center text-fg-subtle">
           <ChevronRight size={14} />
         </motion.span>

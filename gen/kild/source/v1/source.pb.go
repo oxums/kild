@@ -40,6 +40,11 @@ const (
 	EventType_EVENT_TYPE_CI_FINISHED EventType = 5
 	// A branch or tag was deleted (ref names it). commit is empty.
 	EventType_EVENT_TYPE_REF_DELETED EventType = 6
+	// Someone pressed Approve or Reject on an approval check (approval_checks).
+	// external_id names what is approved; approve says which button; author
+	// and sender_id name the person; sender_can_write says whether they have
+	// write access to the repository (the provider checks it).
+	EventType_EVENT_TYPE_APPROVAL EventType = 7
 )
 
 // Enum value maps for EventType.
@@ -52,6 +57,7 @@ var (
 		4: "EVENT_TYPE_PR_CLOSED",
 		5: "EVENT_TYPE_CI_FINISHED",
 		6: "EVENT_TYPE_REF_DELETED",
+		7: "EVENT_TYPE_APPROVAL",
 	}
 	EventType_value = map[string]int32{
 		"EVENT_TYPE_UNSPECIFIED": 0,
@@ -61,6 +67,7 @@ var (
 		"EVENT_TYPE_PR_CLOSED":   4,
 		"EVENT_TYPE_CI_FINISHED": 5,
 		"EVENT_TYPE_REF_DELETED": 6,
+		"EVENT_TYPE_APPROVAL":    7,
 	}
 )
 
@@ -153,6 +160,11 @@ const (
 	ReportKind_REPORT_KIND_COMMIT_STATUS ReportKind = 1
 	ReportKind_REPORT_KIND_DEPLOYMENT    ReportKind = 2
 	ReportKind_REPORT_KIND_PR_COMMENT    ReportKind = 3
+	// A check run on commit named external_id, edited in place. state:
+	// "pending" (in progress, with Approve and Reject buttons), "success",
+	// "failure" or "neutral" (completed, no buttons). description is its
+	// title, body its summary (markdown), url its details link.
+	ReportKind_REPORT_KIND_APPROVAL_CHECK ReportKind = 4
 )
 
 // Enum value maps for ReportKind.
@@ -162,12 +174,14 @@ var (
 		1: "REPORT_KIND_COMMIT_STATUS",
 		2: "REPORT_KIND_DEPLOYMENT",
 		3: "REPORT_KIND_PR_COMMENT",
+		4: "REPORT_KIND_APPROVAL_CHECK",
 	}
 	ReportKind_value = map[string]int32{
-		"REPORT_KIND_UNSPECIFIED":   0,
-		"REPORT_KIND_COMMIT_STATUS": 1,
-		"REPORT_KIND_DEPLOYMENT":    2,
-		"REPORT_KIND_PR_COMMENT":    3,
+		"REPORT_KIND_UNSPECIFIED":    0,
+		"REPORT_KIND_COMMIT_STATUS":  1,
+		"REPORT_KIND_DEPLOYMENT":     2,
+		"REPORT_KIND_PR_COMMENT":     3,
+		"REPORT_KIND_APPROVAL_CHECK": 4,
 	}
 )
 
@@ -212,9 +226,14 @@ type Capabilities struct {
 	// `PUT /upload/{name}` on its component socket: the body is a .tar.gz of the
 	// source tree, the response is the SourceEvent (JSON) of the new upload, and
 	// `name` becomes the repository full name. The core proxies uploads to it.
-	Uploads       bool `protobuf:"varint,9,opt,name=uploads,proto3" json:"uploads,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Uploads bool `protobuf:"varint,9,opt,name=uploads,proto3" json:"uploads,omitempty"`
+	// Approval checks (core/gates): REPORT_KIND_APPROVAL_CHECK puts a check run
+	// with Approve and Reject buttons on a commit, and a click arrives as
+	// EVENT_TYPE_APPROVAL. Providers without it get no buttons; approvals then
+	// happen in Kild only.
+	ApprovalChecks bool `protobuf:"varint,10,opt,name=approval_checks,json=approvalChecks,proto3" json:"approval_checks,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -306,6 +325,13 @@ func (x *Capabilities) GetPullRequests() bool {
 func (x *Capabilities) GetUploads() bool {
 	if x != nil {
 		return x.Uploads
+	}
+	return false
+}
+
+func (x *Capabilities) GetApprovalChecks() bool {
+	if x != nil {
+		return x.ApprovalChecks
 	}
 	return false
 }
@@ -719,22 +745,27 @@ func (x *ParseWebhookRequest) GetBody() []byte {
 }
 
 type SourceEvent struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Type          EventType              `protobuf:"varint,1,opt,name=type,proto3,enum=kild.source.v1.EventType" json:"type,omitempty"`
-	Repository    string                 `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
-	Ref           string                 `protobuf:"bytes,3,opt,name=ref,proto3" json:"ref,omitempty"`
-	Commit        string                 `protobuf:"bytes,4,opt,name=commit,proto3" json:"commit,omitempty"`
-	Before        string                 `protobuf:"bytes,5,opt,name=before,proto3" json:"before,omitempty"`
-	PrNumber      uint32                 `protobuf:"varint,6,opt,name=pr_number,json=prNumber,proto3" json:"pr_number,omitempty"`
-	PrFromFork    bool                   `protobuf:"varint,7,opt,name=pr_from_fork,json=prFromFork,proto3" json:"pr_from_fork,omitempty"`
-	Author        string                 `protobuf:"bytes,8,opt,name=author,proto3" json:"author,omitempty"`
-	Message       string                 `protobuf:"bytes,9,opt,name=message,proto3" json:"message,omitempty"`
-	CiState       CIState                `protobuf:"varint,10,opt,name=ci_state,json=ciState,proto3,enum=kild.source.v1.CIState" json:"ci_state,omitempty"`
-	DeliveryId    string                 `protobuf:"bytes,11,opt,name=delivery_id,json=deliveryId,proto3" json:"delivery_id,omitempty"` // the forge's delivery id, for deduplication; empty for polled events
-	Forced        bool                   `protobuf:"varint,12,opt,name=forced,proto3" json:"forced,omitempty"`                          // a force push: the changed-file list cannot be trusted
-	Created       bool                   `protobuf:"varint,13,opt,name=created,proto3" json:"created,omitempty"`                        // the ref is new
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Type       EventType              `protobuf:"varint,1,opt,name=type,proto3,enum=kild.source.v1.EventType" json:"type,omitempty"`
+	Repository string                 `protobuf:"bytes,2,opt,name=repository,proto3" json:"repository,omitempty"`
+	Ref        string                 `protobuf:"bytes,3,opt,name=ref,proto3" json:"ref,omitempty"`
+	Commit     string                 `protobuf:"bytes,4,opt,name=commit,proto3" json:"commit,omitempty"`
+	Before     string                 `protobuf:"bytes,5,opt,name=before,proto3" json:"before,omitempty"`
+	PrNumber   uint32                 `protobuf:"varint,6,opt,name=pr_number,json=prNumber,proto3" json:"pr_number,omitempty"`
+	PrFromFork bool                   `protobuf:"varint,7,opt,name=pr_from_fork,json=prFromFork,proto3" json:"pr_from_fork,omitempty"`
+	Author     string                 `protobuf:"bytes,8,opt,name=author,proto3" json:"author,omitempty"`
+	Message    string                 `protobuf:"bytes,9,opt,name=message,proto3" json:"message,omitempty"`
+	CiState    CIState                `protobuf:"varint,10,opt,name=ci_state,json=ciState,proto3,enum=kild.source.v1.CIState" json:"ci_state,omitempty"`
+	DeliveryId string                 `protobuf:"bytes,11,opt,name=delivery_id,json=deliveryId,proto3" json:"delivery_id,omitempty"` // the forge's delivery id, for deduplication; empty for polled events
+	Forced     bool                   `protobuf:"varint,12,opt,name=forced,proto3" json:"forced,omitempty"`                          // a force push: the changed-file list cannot be trusted
+	Created    bool                   `protobuf:"varint,13,opt,name=created,proto3" json:"created,omitempty"`                        // the ref is new
+	// EVENT_TYPE_APPROVAL only.
+	ExternalId     string `protobuf:"bytes,14,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`                // ReportStatusRequest.external_id of the check
+	Approve        bool   `protobuf:"varint,15,opt,name=approve,proto3" json:"approve,omitempty"`                                       // Approve (true) or Reject (false)
+	SenderCanWrite bool   `protobuf:"varint,16,opt,name=sender_can_write,json=senderCanWrite,proto3" json:"sender_can_write,omitempty"` // the sender has write access to the repository
+	SenderId       string `protobuf:"bytes,17,opt,name=sender_id,json=senderId,proto3" json:"sender_id,omitempty"`                      // the forge's stable user id (GitHub: numeric id), to find the linked Kild user
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *SourceEvent) Reset() {
@@ -856,6 +887,34 @@ func (x *SourceEvent) GetCreated() bool {
 		return x.Created
 	}
 	return false
+}
+
+func (x *SourceEvent) GetExternalId() string {
+	if x != nil {
+		return x.ExternalId
+	}
+	return ""
+}
+
+func (x *SourceEvent) GetApprove() bool {
+	if x != nil {
+		return x.Approve
+	}
+	return false
+}
+
+func (x *SourceEvent) GetSenderCanWrite() bool {
+	if x != nil {
+		return x.SenderCanWrite
+	}
+	return false
+}
+
+func (x *SourceEvent) GetSenderId() string {
+	if x != nil {
+		return x.SenderId
+	}
+	return ""
 }
 
 type ParseWebhookResponse struct {
@@ -1318,6 +1377,8 @@ type ReportStatusRequest struct {
 	PrNumber      uint32                 `protobuf:"varint,7,opt,name=pr_number,json=prNumber,proto3" json:"pr_number,omitempty"`
 	Body          string                 `protobuf:"bytes,8,opt,name=body,proto3" json:"body,omitempty"` // PR comment markdown
 	Environment   string                 `protobuf:"bytes,9,opt,name=environment,proto3" json:"environment,omitempty"`
+	ExternalId    string                 `protobuf:"bytes,10,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"` // REPORT_KIND_APPROVAL_CHECK: Kild's id of what is approved (echoed in EVENT_TYPE_APPROVAL)
+	CheckName     string                 `protobuf:"bytes,11,opt,name=check_name,json=checkName,proto3" json:"check_name,omitempty"`    // REPORT_KIND_APPROVAL_CHECK: the check run's name
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1411,6 +1472,20 @@ func (x *ReportStatusRequest) GetBody() string {
 func (x *ReportStatusRequest) GetEnvironment() string {
 	if x != nil {
 		return x.Environment
+	}
+	return ""
+}
+
+func (x *ReportStatusRequest) GetExternalId() string {
+	if x != nil {
+		return x.ExternalId
+	}
+	return ""
+}
+
+func (x *ReportStatusRequest) GetCheckName() string {
+	if x != nil {
+		return x.CheckName
 	}
 	return ""
 }
@@ -1575,7 +1650,7 @@ var File_kild_source_v1_source_proto protoreflect.FileDescriptor
 
 const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\n" +
-	"\x1bkild/source/v1/source.proto\x12\x0ekild.source.v1\x1a!kild/component/v1/component.proto\"\x9f\x02\n" +
+	"\x1bkild/source/v1/source.proto\x12\x0ekild.source.v1\x1a!kild/component/v1/component.proto\"\xc8\x02\n" +
 	"\fCapabilities\x12\x1a\n" +
 	"\bwebhooks\x18\x01 \x01(\bR\bwebhooks\x12\x18\n" +
 	"\apolling\x18\x02 \x01(\bR\apolling\x12\x19\n" +
@@ -1586,7 +1661,9 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"prComments\x12\x17\n" +
 	"\asign_in\x18\a \x01(\bR\x06signIn\x12#\n" +
 	"\rpull_requests\x18\b \x01(\bR\fpullRequests\x12\x18\n" +
-	"\auploads\x18\t \x01(\bR\auploads\"\x18\n" +
+	"\auploads\x18\t \x01(\bR\auploads\x12'\n" +
+	"\x0fapproval_checks\x18\n" +
+	" \x01(\bR\x0eapprovalChecks\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"[\n" +
 	"\x17GetCapabilitiesResponse\x12@\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1c.kild.source.v1.CapabilitiesR\fcapabilities\"\xb0\x01\n" +
@@ -1615,7 +1692,7 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\x04body\x18\x02 \x01(\fR\x04body\x1a:\n" +
 	"\fHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x96\x03\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x98\x04\n" +
 	"\vSourceEvent\x12-\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x19.kild.source.v1.EventTypeR\x04type\x12\x1e\n" +
 	"\n" +
@@ -1634,7 +1711,12 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\vdelivery_id\x18\v \x01(\tR\n" +
 	"deliveryId\x12\x16\n" +
 	"\x06forced\x18\f \x01(\bR\x06forced\x12\x18\n" +
-	"\acreated\x18\r \x01(\bR\acreated\"K\n" +
+	"\acreated\x18\r \x01(\bR\acreated\x12\x1f\n" +
+	"\vexternal_id\x18\x0e \x01(\tR\n" +
+	"externalId\x12\x18\n" +
+	"\aapprove\x18\x0f \x01(\bR\aapprove\x12(\n" +
+	"\x10sender_can_write\x18\x10 \x01(\bR\x0esenderCanWrite\x12\x1b\n" +
+	"\tsender_id\x18\x11 \x01(\tR\bsenderId\"K\n" +
 	"\x14ParseWebhookResponse\x123\n" +
 	"\x06events\x18\x01 \x03(\v2\x1b.kild.source.v1.SourceEventR\x06events\"a\n" +
 	"\x17ListChangedFilesRequest\x12\x1e\n" +
@@ -1669,7 +1751,7 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\factions_only\x18\x04 \x01(\bR\vactionsOnly\"r\n" +
 	"\x12GetCIStateResponse\x12-\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x17.kild.source.v1.CIStateR\x05state\x12-\n" +
-	"\x06checks\x18\x02 \x03(\v2\x15.kild.source.v1.CheckR\x06checks\"\x9a\x02\n" +
+	"\x06checks\x18\x02 \x03(\v2\x15.kild.source.v1.CheckR\x06checks\"\xda\x02\n" +
 	"\x13ReportStatusRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
@@ -1681,7 +1763,12 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\vdescription\x18\x06 \x01(\tR\vdescription\x12\x1b\n" +
 	"\tpr_number\x18\a \x01(\rR\bprNumber\x12\x12\n" +
 	"\x04body\x18\b \x01(\tR\x04body\x12 \n" +
-	"\venvironment\x18\t \x01(\tR\venvironment\"&\n" +
+	"\venvironment\x18\t \x01(\tR\venvironment\x12\x1f\n" +
+	"\vexternal_id\x18\n" +
+	" \x01(\tR\n" +
+	"externalId\x12\x1d\n" +
+	"\n" +
+	"check_name\x18\v \x01(\tR\tcheckName\"&\n" +
 	"\x14ReportStatusResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"Y\n" +
 	"\vPollRequest\x12\x1e\n" +
@@ -1692,7 +1779,7 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\x06cursor\x18\x03 \x01(\fR\x06cursor\"[\n" +
 	"\fPollResponse\x123\n" +
 	"\x06events\x18\x01 \x03(\v2\x1b.kild.source.v1.SourceEventR\x06events\x12\x16\n" +
-	"\x06cursor\x18\x02 \x01(\fR\x06cursor*\xc3\x01\n" +
+	"\x06cursor\x18\x02 \x01(\fR\x06cursor*\xdc\x01\n" +
 	"\tEventType\x12\x1a\n" +
 	"\x16EVENT_TYPE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fEVENT_TYPE_PUSH\x10\x01\x12\x18\n" +
@@ -1700,19 +1787,21 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\x15EVENT_TYPE_PR_UPDATED\x10\x03\x12\x18\n" +
 	"\x14EVENT_TYPE_PR_CLOSED\x10\x04\x12\x1a\n" +
 	"\x16EVENT_TYPE_CI_FINISHED\x10\x05\x12\x1a\n" +
-	"\x16EVENT_TYPE_REF_DELETED\x10\x06*x\n" +
+	"\x16EVENT_TYPE_REF_DELETED\x10\x06\x12\x17\n" +
+	"\x13EVENT_TYPE_APPROVAL\x10\a*x\n" +
 	"\aCIState\x12\x18\n" +
 	"\x14CI_STATE_UNSPECIFIED\x10\x00\x12\x11\n" +
 	"\rCI_STATE_NONE\x10\x01\x12\x14\n" +
 	"\x10CI_STATE_PENDING\x10\x02\x12\x14\n" +
 	"\x10CI_STATE_SUCCESS\x10\x03\x12\x14\n" +
-	"\x10CI_STATE_FAILURE\x10\x04*\x80\x01\n" +
+	"\x10CI_STATE_FAILURE\x10\x04*\xa0\x01\n" +
 	"\n" +
 	"ReportKind\x12\x1b\n" +
 	"\x17REPORT_KIND_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19REPORT_KIND_COMMIT_STATUS\x10\x01\x12\x1a\n" +
 	"\x16REPORT_KIND_DEPLOYMENT\x10\x02\x12\x1a\n" +
-	"\x16REPORT_KIND_PR_COMMENT\x10\x032\xd4\x06\n" +
+	"\x16REPORT_KIND_PR_COMMENT\x10\x03\x12\x1e\n" +
+	"\x1aREPORT_KIND_APPROVAL_CHECK\x10\x042\xd4\x06\n" +
 	"\rSourceService\x12b\n" +
 	"\x0fGetCapabilities\x12&.kild.source.v1.GetCapabilitiesRequest\x1a'.kild.source.v1.GetCapabilitiesResponse\x12M\n" +
 	"\bValidate\x12\x1f.kild.source.v1.ValidateRequest\x1a .kild.source.v1.ValidateResponse\x12e\n" +

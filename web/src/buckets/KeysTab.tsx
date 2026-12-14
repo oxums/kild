@@ -32,7 +32,7 @@ const ROW_H = 52;
 const permLabel = (p: KeyPermission) => (p === "read" ? "read" : "read-write");
 
 function PermChip({ p }: { p: KeyPermission }) {
-  return <span className={cn("shrink-0 rounded-full px-1.5 text-2xs leading-4 font-medium", p === "read" ? "bg-white/[0.07] text-fg-muted" : "bg-accent/14 text-accent")}>{permLabel(p)}</span>;
+  return <span className={cn("shrink-0 rounded-full px-1.5 text-2xs leading-4 font-medium", p === "read" ? "bg-tint/[0.07] text-fg-muted" : "bg-accent/14 text-accent")}>{permLabel(p)}</span>;
 }
 
 function keyMenu(envId: string, bucketId: string, k: BucketKey): MenuEntry[] {

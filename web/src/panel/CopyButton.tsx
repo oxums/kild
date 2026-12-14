@@ -39,7 +39,7 @@ export function CopyButton({ text, what, className }: { text: string; what: stri
         aria-label={`Copy ${what}`}
         onClick={() => void onClick()}
         className={cn(
-          "k-ring relative grid size-6 shrink-0 place-items-center rounded-xs text-fg-subtle outline-none transition-[background-color,color,scale] duration-150 ease-out hover:bg-white/[0.06] hover:text-fg active:scale-[0.9]",
+          "k-ring relative grid size-6 shrink-0 place-items-center rounded-xs text-fg-subtle outline-none transition-[background-color,color,scale] duration-150 ease-out hover:bg-tint/[0.06] hover:text-fg active:scale-[0.9]",
           copied && "text-live hover:text-live",
           className,
         )}

@@ -14,6 +14,7 @@ import { allDefs, getSetting } from "@/settings/store";
 import { Kbd } from "@/ui/kbd";
 import { setOverlay, useOverlay } from "./overlays";
 import { ResourceIcon } from "@/panel/ResourceIcon";
+import { rankGroups } from "./palette-rank";
 
 const RECENT_KEY = "kild.palette.recent";
 
@@ -33,13 +34,15 @@ function pushRecent(id: string) {
 const itemCls =
   "group flex h-9 cursor-default select-none items-center gap-2.5 rounded-md px-2.5 text-[13px] text-fg-muted data-[selected=true]:bg-surface-3 data-[selected=true]:text-fg data-[disabled=true]:opacity-45";
 
+const rowValue = (a: Action, c: ReturnType<typeof actionCtx>) => `${a.id} ${actionTitle(a, c)}`;
+
 function ActionRow({ a, onRun }: { a: Action; onRun(): void }) {
   const c = actionCtx();
   const reason = a.disabled?.(c) || "";
   const Icon = a.icon;
   return (
     <Command.Item
-      value={`${a.id} ${actionTitle(a, c)}`}
+      value={rowValue(a, c)}
       keywords={a.keywords}
       disabled={!!reason}
       onSelect={() => {
@@ -89,7 +92,7 @@ function Palette() {
 
   return (
     <div className="fixed inset-0 z-50" role="presentation">
-      <button type="button" tabIndex={-1} aria-label="Close command palette" className="absolute inset-0 cursor-default bg-black/40 backdrop-blur-[2px]" onClick={close} />
+      <button type="button" tabIndex={-1} aria-label="Close command palette" className="absolute inset-0 cursor-default bg-scrim/40 backdrop-blur-[2px]" onClick={close} />
       <Command
         label="Command palette"
         loop
@@ -145,7 +148,7 @@ function Palette() {
               ))}
             </Command.Group>
           )}
-          {[...byGroup].map(([group, list]) => (
+          {rankGroups([...byGroup], query, (a) => ({ value: rowValue(a, c), keywords: a.keywords, disabled: !!a.disabled?.(c) })).map(([group, list]) => (
             <Command.Group key={group} heading={group}>
               {list.map((a) => (
                 <ActionRow key={a.id} a={a} onRun={close} />

@@ -32,7 +32,10 @@ type Sample struct {
 	IOReadBytes      uint64 // cumulative, all devices
 	IOWriteBytes     uint64 // cumulative, all devices
 	Pids             uint64
-	OOMKills         uint64 // cumulative
+	OOMKills         uint64  // cumulative
+	MemoryHighBytes  uint64  // memory.high in force; 0: none ("max")
+	MemoryHighEvents uint64  // cumulative times over memory.high (memory.events high)
+	MemoryPressure   float64 // memory PSI some avg10, percent
 }
 
 // Rate is the per-second view of two samples.
@@ -121,6 +124,9 @@ func parse(files map[string]string, t time.Time) Sample {
 	s.IOReadBytes, s.IOWriteBytes = ioStat(files["io.stat"])
 	s.Pids = single(files["pids.current"])
 	s.OOMKills = keyed(files["memory.events"])["oom_kill"]
+	s.MemoryHighBytes = single(files["memory.high"])
+	s.MemoryHighEvents = keyed(files["memory.events"])["high"]
+	s.MemoryPressure = psiSome(files["memory.pressure"])
 	return s
 }
 
@@ -150,4 +156,22 @@ func parseNetDev(s string) NetCounters {
 		}
 	}
 	return c
+}
+
+// psiSome reads avg10 of the "some" line of a PSI file:
+// "some avg10=1.23 avg60=0.50 avg300=0.10 total=12345".
+func psiSome(s string) float64 {
+	for _, line := range strings.Split(s, "\n") {
+		rest, ok := strings.CutPrefix(line, "some ")
+		if !ok {
+			continue
+		}
+		for _, f := range strings.Fields(rest) {
+			if v, ok := strings.CutPrefix(f, "avg10="); ok {
+				x, _ := strconv.ParseFloat(v, 64)
+				return x
+			}
+		}
+	}
+	return 0
 }

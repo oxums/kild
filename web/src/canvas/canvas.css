@@ -150,7 +150,7 @@
    Each attachment tab below is its own thing and gets its own ring when it is selected. */
 .k-node-shell[data-selected] .k-card {
   box-shadow:
-    0 1px 0 #ffffff0a inset,
+    0 1px 0 color-mix(in oklab, var(--color-tint) 4%, transparent) inset,
     0 0 0 3.5px color-mix(in oklab, var(--color-selected) 82%, transparent);
 }
 .k-card {
@@ -159,7 +159,7 @@
 }
 .k-node-shell[data-dragging] .k-node {
   transform: scale(1.015);
-  box-shadow: var(--k-node-ring), 0 24px 48px -16px #000c, 0 6px 16px -6px #0009;
+  box-shadow: var(--k-node-ring), 0 24px 48px -16px color-mix(in oklab, var(--color-shadow) 80%, transparent), 0 6px 16px -6px color-mix(in oklab, var(--color-shadow) 56%, transparent);
 }
 /* Reduced motion keeps the colour and shadow fades, drops the movement. */
 @media (prefers-reduced-motion: reduce) {
@@ -175,7 +175,7 @@
   border-radius: var(--radius-lg);
   background: var(--color-surface);
   padding: 13px 14px;
-  box-shadow: 0 1px 0 #ffffff0a inset;
+  box-shadow: 0 1px 0 color-mix(in oklab, var(--color-tint) 4%, transparent) inset;
 }
 .k-node-title {
   font-family: var(--font-display);
@@ -229,7 +229,7 @@
 /* Drop target: a volume dragged over a service that can take it. */
 .k-node-shell[data-target] .k-card {
   box-shadow:
-    0 1px 0 #ffffff0a inset,
+    0 1px 0 color-mix(in oklab, var(--color-tint) 4%, transparent) inset,
     0 0 0 2.5px color-mix(in oklab, var(--color-accent) 85%, transparent),
     0 0 28px -6px color-mix(in oklab, var(--color-accent) 55%, transparent);
 }

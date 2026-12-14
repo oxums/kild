@@ -23,6 +23,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
+	rules "github.com/lu2000luk/kild/core/router"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
@@ -243,6 +244,14 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		if rt.PathPrefix != "" && !strings.HasPrefix(rt.PathPrefix, "/") {
 			bad(p+"/pathPrefix", "format", "a path prefix starts with /")
 		}
+		if rs, err := rules.Parse([]byte(rt.RulesJson)); err != nil {
+			bad(p+"/rulesJson", "rules", err.Error())
+		} else if err := rules.Validate(rs, rules.Limits{}, rules.Caps{}, nil); err != nil {
+			bad(p+"/rulesJson", "rules", "router rules: "+err.Error())
+		}
+		if rt.GetTls().GetMode() == ingressv1.TlsMode_TLS_MODE_PROVIDED && rt.GetTls().GetCertificatePem() == "" && rt.GetTls().GetCertificateRef() == "" {
+			bad(p+"/tls", "required", "TLS provided needs the certificate (certificatePem and privateKeyPem)")
+		}
 	}
 	for i, rt := range s.GetL4Routes() {
 		p := fmt.Sprintf("/l4Routes/%d", i)
@@ -310,6 +319,7 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		Role:          ingressv1.Role_ROLE_ROUTER,
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_ON_DEMAND, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true, RateLimits: true,
+		RuleFields: rules.Fields, RuleActions: rules.Actions, CustomPages: true,
 	}}), nil
 }
 
@@ -431,6 +441,25 @@ func (r *router) entry(now time.Time) *ingressv1.AccessLogEntry {
 	for _, ep := range rt.Endpoints {
 		if ep.State == ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE {
 			live = append(live, ep)
+		}
+	}
+	// Rules and maintenance as a real router would run them (core/router's
+	// evaluator), logged under the deployment serving the route like n/caddy.
+	answered := func() *ingressv1.AccessLogEntry {
+		if len(live) > 0 {
+			e.DeploymentId = live[0].DeploymentId
+		}
+		return e
+	}
+	if m := rt.GetMaintenance(); m.GetActive() {
+		e.Status, e.RuleId, e.DurationMs = 503, "maintenance", 1
+		return answered()
+	}
+	if rs, err := rules.Parse([]byte(rt.RulesJson)); err == nil && len(rs) > 0 {
+		if res, err := rules.Evaluate(rs, rules.Request{Method: e.Method, URL: "http://" + host + e.Path, IP: e.RemoteAddr,
+			Headers: map[string]string{"User-Agent": e.UserAgent}}); err == nil && res.DecidedBy != "" {
+			e.Status, e.RuleId, e.DurationMs = uint32(res.Status), res.DecidedBy, 1
+			return answered()
 		}
 	}
 	switch {

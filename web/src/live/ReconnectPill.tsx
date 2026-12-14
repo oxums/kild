@@ -92,7 +92,7 @@ export function ReconnectPill() {
               <button
                 type="button"
                 onClick={() => client?.retry()}
-                className="h-6 rounded-full bg-white/[0.06] px-2.5 text-xs text-fg transition-[background-color,scale] duration-150 ease-[var(--ease-out)] hover:bg-white/[0.1] active:scale-[0.96]"
+                className="h-6 rounded-full bg-tint/[0.06] px-2.5 text-xs text-fg transition-[background-color,scale] duration-150 ease-[var(--ease-out)] hover:bg-tint/[0.1] active:scale-[0.96]"
               >
                 Retry now
               </button>

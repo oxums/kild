@@ -1,13 +1,16 @@
 package caddy
 
 import (
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"sort"
 	"strconv"
 	"strings"
 
+	rules "github.com/lu2000luk/kild/core/router"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -79,6 +82,14 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 		obj{"handler": "log_append", "key": "kild_upstream_ms", "value": "{http.reverse_proxy.upstream.latency_ms}"},
 		obj{"handler": "log_append", "key": "kild_trace", "value": "{http.request.header.traceparent}"},
 	}
+	if m := maintenanceHandler(rt); m != nil {
+		handle = append(handle, m)
+	}
+	if rs, err := routeRules(rt); err == nil && len(rs) > 0 { // invalid rules are reported by Validate and left out
+		if rr := ruleRoutes(rs); len(rr) > 0 {
+			handle = append(handle, obj{"handler": "subroute", "routes": rr})
+		}
+	}
 	if len(rt.ResponseHeaders) > 0 {
 		set := obj{}
 		for k, v := range rt.ResponseHeaders {
@@ -87,45 +98,101 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 		handle = append(handle, obj{"handler": "headers", "response": obj{"set": set, "deferred": true}})
 	}
 	eps := liveEndpoints(rt.Endpoints)
-	switch {
-	case rt.RedirectTo != "":
+	if rt.RedirectTo != "" {
 		handle = append(handle, obj{"handler": "static_response", "status_code": 308,
 			"headers": obj{"Location": []string{strings.TrimSuffix(rt.RedirectTo, "/") + "{http.request.uri}"}}})
-	case len(eps) == 0:
-		handle = append(handle, obj{"handler": "static_response", "status_code": 502, "headers": obj{"Content-Type": []string{"text/plain; charset=utf-8"}, "Retry-After": []string{"5"}},
-			"body": "Kild: {http.request.host} has no running deployment right now. Deploy the service, or open its logs in Kild to see why it stopped.\n"})
-	default:
-		ups := make([]any, len(eps))
-		weighted := false
-		weights := make([]int, len(eps))
-		for i, e := range eps {
-			ups[i] = obj{"dial": e.Address}
-			weights[i] = int(max(1, e.Weight))
-			weighted = weighted || e.Weight > 1
-		}
-		transport := obj{"protocol": "http", "dial_timeout": dur(c.DialTimeoutMillis)}
-		if rt.TimeoutMs > 0 {
-			transport["response_header_timeout"] = dur(int(rt.TimeoutMs))
-		}
-		rp := obj{"handler": "reverse_proxy", "upstreams": ups, "transport": transport}
-		switch {
-		case rt.Sticky:
-			rp["load_balancing"] = obj{"selection_policy": obj{"policy": "cookie", "name": "kild_sticky"}}
-		case weighted:
-			rp["load_balancing"] = obj{"selection_policy": obj{"policy": "weighted_round_robin", "weights": weights}}
-		default:
-			rp["load_balancing"] = obj{"selection_policy": obj{"policy": "round_robin"}}
-		}
-		if len(rt.RequestHeaders) > 0 {
-			set := obj{}
-			for k, v := range rt.RequestHeaders {
-				set[k] = []string{v}
-			}
-			rp["headers"] = obj{"request": obj{"set": set}}
-		}
-		handle = append(handle, rp)
+		return obj{"match": []any{match}, "handle": handle, "terminal": true}
 	}
+	final := c.upstream(rt, eps)
+	if len(rt.RuleTargets) > 0 { // route rules (rules.go) pick another service's upstream
+		ids := make([]string, 0, len(rt.RuleTargets))
+		for id := range rt.RuleTargets {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		var routes []any
+		for _, id := range ids {
+			routes = append(routes, obj{"match": []any{obj{"vars": obj{ruleVar: []string{id}}}},
+				"handle": []any{c.upstream(rt, liveEndpoints(rt.RuleTargets[id].GetEndpoints()))}, "terminal": true})
+		}
+		final = obj{"handler": "subroute", "routes": append(routes, obj{"handle": []any{final}})}
+	}
+	handle = append(handle, final)
 	return obj{"match": []any{match}, "handle": handle, "terminal": true}
+}
+
+// upstream is where a request ends: the endpoints, or a page when there are none.
+func (c *Config) upstream(rt *ingressv1.HttpRoute, eps []*ingressv1.Endpoint) obj {
+	if len(eps) == 0 {
+		if html := rt.GetPages().GetDeployingHtml(); html != "" {
+			return htmlResponse(503, html, "503", 5)
+		}
+		return obj{"handler": "static_response", "status_code": 502, "headers": obj{"Content-Type": []string{"text/plain; charset=utf-8"}, "Retry-After": []string{"5"}},
+			"body": "Kild: {http.request.host} has no running deployment right now. Deploy the service, or open its logs in Kild to see why it stopped.\n"}
+	}
+	ups := make([]any, len(eps))
+	weighted := false
+	weights := make([]int, len(eps))
+	for i, e := range eps {
+		ups[i] = obj{"dial": e.Address}
+		weights[i] = int(max(1, e.Weight))
+		weighted = weighted || e.Weight > 1
+	}
+	transport := obj{"protocol": "http", "dial_timeout": dur(c.DialTimeoutMillis)}
+	if rt.TimeoutMs > 0 {
+		transport["response_header_timeout"] = dur(int(rt.TimeoutMs))
+	}
+	rp := obj{"handler": "reverse_proxy", "upstreams": ups, "transport": transport}
+	switch {
+	case rt.Sticky:
+		rp["load_balancing"] = obj{"selection_policy": obj{"policy": "cookie", "name": "kild_sticky"}}
+	case weighted:
+		rp["load_balancing"] = obj{"selection_policy": obj{"policy": "weighted_round_robin", "weights": weights}}
+	default:
+		rp["load_balancing"] = obj{"selection_policy": obj{"policy": "round_robin"}}
+	}
+	if len(rt.RequestHeaders) > 0 {
+		set := obj{}
+		for k, v := range rt.RequestHeaders {
+			set[k] = []string{v}
+		}
+		rp["headers"] = obj{"request": obj{"set": set}}
+	}
+	return rp
+}
+
+// errorRoute serves the route's error page when proxying fails (the app
+// refused, crashed or timed out): the waking page while it sleeps behind the
+// activator, else the upstream-error page.
+func errorRoute(rt *ingressv1.HttpRoute) obj {
+	html := rt.GetPages().GetUpstreamErrorHtml()
+	eps := liveEndpoints(rt.Endpoints)
+	if len(eps) > 0 && eps[0].State == ingressv1.EndpointState_ENDPOINT_STATE_ACTIVATOR && rt.GetPages().GetWakingHtml() != "" {
+		html = rt.GetPages().GetWakingHtml()
+	}
+	if html == "" {
+		return nil
+	}
+	match := obj{"host": rt.Hosts}
+	if p := pathMatch(rt.PathPrefix); p != nil {
+		match["path"] = p
+	}
+	h := htmlResponse(0, html, "{http.error.status_code}", 0)
+	h["status_code"] = "{http.error.status_code}"
+	return obj{"match": []any{match}, "handle": []any{h}, "terminal": true}
+}
+
+// certNames are the SANs of a PEM chain's leaf (nil when unreadable).
+func certNames(chain string) []string {
+	b, _ := pem.Decode([]byte(chain))
+	if b == nil {
+		return nil
+	}
+	c, err := x509.ParseCertificate(b.Bytes)
+	if err != nil {
+		return nil
+	}
+	return c.DNSNames
 }
 
 // notFound answers hosts no route claims, instead of an empty response.
@@ -155,21 +222,38 @@ func sortRoutes(rs []*ingressv1.HttpRoute) []*ingressv1.HttpRoute {
 
 // caddyJSON renders the whole Caddy config for a snapshot.
 func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byte, error) {
-	var secure, plain []any
-	var internal, public []string
+	var secure, plain, secureErr, plainErr []any
+	var internal, public, provided []string
+	var loaded []any // uploaded certificates (TLS provided)
 	seen := map[string]bool{}
 	for _, rt := range sortRoutes(snap.GetHttpRoutes()) {
+		er := errorRoute(rt)
 		if tlsOff(rt) {
 			plain = append(plain, c.route(rt))
+			if er != nil {
+				plainErr = append(plainErr, er)
+			}
 			continue
 		}
 		secure = append(secure, c.route(rt))
+		if er != nil {
+			secureErr = append(secureErr, er)
+		}
+		var names []string // what the uploaded certificate covers; other hosts keep automatic certificates
+		if rt.GetTls().GetMode() == ingressv1.TlsMode_TLS_MODE_PROVIDED {
+			names = certNames(rt.GetTls().GetCertificatePem())
+		}
+		if len(names) > 0 {
+			loaded = append(loaded, obj{"certificate": rt.GetTls().GetCertificatePem(), "key": rt.GetTls().GetPrivateKeyPem(), "tags": []string{"kild:" + rt.Id}})
+		}
 		for _, h := range rt.Hosts {
 			if seen[h] {
 				continue
 			}
 			seen[h] = true
-			if c.internalHost(h) {
+			if rules.Covers(names, h) {
+				provided = append(provided, h) // the uploaded certificate serves it; never ACME (as on Fly.io, uploaded wins)
+			} else if c.internalHost(h) {
 				internal = append(internal, h)
 			} else {
 				public = append(public, h)
@@ -179,10 +263,21 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 	listen := func(port int) []string { return []string{net.JoinHostPort(c.BindHost, strconv.Itoa(port))} }
 	servers := obj{}
 	if len(secure) > 0 {
-		servers["kild_https"] = obj{"listen": listen(c.HTTPSPort), "routes": append(secure, notFound), "logs": obj{"default_logger_name": accessLogger}}
+		srv := obj{"listen": listen(c.HTTPSPort), "routes": append(secure, notFound), "logs": obj{"default_logger_name": accessLogger}}
+		if len(secureErr) > 0 {
+			srv["errors"] = obj{"routes": secureErr}
+		}
+		if len(provided) > 0 {
+			srv["automatic_https"] = obj{"skip_certificates": provided}
+		}
+		servers["kild_https"] = srv
 	}
 	if len(plain) > 0 {
-		servers["kild_http"] = obj{"listen": listen(c.HTTPPort), "routes": append(plain, notFound), "logs": obj{"default_logger_name": accessLogger}}
+		srv := obj{"listen": listen(c.HTTPPort), "routes": append(plain, notFound), "logs": obj{"default_logger_name": accessLogger}}
+		if len(plainErr) > 0 {
+			srv["errors"] = obj{"routes": plainErr}
+		}
+		servers["kild_http"] = srv
 	}
 	var policies []any
 	if len(internal) > 0 {
@@ -204,8 +299,15 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 	if len(servers) > 0 {
 		apps["http"] = obj{"http_port": c.HTTPPort, "https_port": c.HTTPSPort, "servers": servers}
 	}
-	if len(policies) > 0 {
-		apps["tls"] = obj{"automation": obj{"policies": policies}}
+	if len(policies) > 0 || len(loaded) > 0 {
+		t := obj{}
+		if len(policies) > 0 {
+			t["automation"] = obj{"policies": policies}
+		}
+		if len(loaded) > 0 {
+			t["certificates"] = obj{"load_pem": loaded}
+		}
+		apps["tls"] = t
 	}
 	cfg := obj{
 		"admin":   obj{"disabled": true, "config": obj{"persist": false}},

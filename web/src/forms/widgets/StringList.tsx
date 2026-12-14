@@ -151,7 +151,7 @@ export function StringList({
                 transition={spring}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => add(draft) && setDraft("")}
-                className={cn("grid size-6 place-items-center rounded-xs active:scale-90", dupe ? "text-fg-faint" : "text-live hover:bg-white/[0.06]")}
+                className={cn("grid size-6 place-items-center rounded-xs active:scale-90", dupe ? "text-fg-faint" : "text-live hover:bg-tint/[0.06]")}
               >
                 <Check size={13} strokeWidth={2.4} />
               </motion.button>

@@ -64,6 +64,14 @@ Without them the health check only gates a new deployment. With them it keeps ru
 
 `replicas`, `cpuLimit` (vCPU, in steps of 0.25), `memoryLimit` and `sleepWhenIdle`. The fake metrics never exceed the CPU and memory limits.
 
+### Memory priority
+
+`memoryPriority` (P2b): `auto` (the environment's `memory.priority.default`; previews take `memory.priority.preview`), `critical`, `normal` or `low`. It sets the workload's `oom_score_adj` (`memory.priority.<class>.oom_score_adj`, -900 / 0 / 800, as Kubernetes does for Guaranteed, Burstable and BestEffort pods) and protects part of its memory from reclaim with cgroup v2 `memory.low` (`memory.priority.<class>.protect_percent` of the limit, systemd's `MemoryLow`). When the host runs short (`/proc/meminfo` MemAvailable below `memory.pressure.available_percent`, or memory PSI "full" above `memory.pressure.psi_full_percent`, held for `memory.pressure.sustain`), Kild puts services to sleep in `memory.pressure.order` (over their limit first, then low, then normal; previews and the largest first inside a class; never critical services or cron jobs), one per `memory.pressure.cooldown`, and says why in the activity feed and a `memory.pressure` notification, like systemd-oomd. Kild itself keeps `memory.reserve.kild_oom_score_adj`.
+
+### OOM kill threshold
+
+`memoryKillThreshold` turns `memoryLimit` into a soft limit (cgroup v2 `memory.high`: over it the service is throttled and reclaimed, never killed) with a separate, higher kill line (`memory.max`) at `memoryKillAt`: `+25%` of the limit (default `memory.kill_at.default`) or a size like `1.5GiB`. `memory.oom.group` kills the whole workload at the kill line (`memory.oom_group`), so no half-dead process group is left. The card shows the throttled band, a `memory.over_limit` warning comes after `memory.over_limit.warn_after` above the soft limit, and a kill says "Killed: over the kill line". `memorySizeRuntimes` (on by default) sizes runtimes to the soft limit when their variable is not set: `GOMEMLIMIT` (`memory.runtime.go_percent`), `NODE_OPTIONS=--max-old-space-size` (`memory.runtime.node_percent`), `JAVA_TOOL_OPTIONS=-XX:MaxRAM`, `DOTNET_GCHeapHardLimit` (`memory.runtime.dotnet_percent`), plus `KILD_MEMORY_LIMIT` and `KILD_MEMORY_KILL_AT`. The backend capability is `memorySoftLimit`: c/container supports it on cgroup v2 with the memory controller; c/docker and cgroup v1 hosts do not, and the service keeps one hard limit at `memoryLimit` (the deployment log says so).
+
 ## Bandwidth
 
 | Field | Meaning |
@@ -93,16 +101,22 @@ With `teardownEnabled`, the old deployment keeps serving for `drainingSeconds` a
 
 ## Image updates
 
-Services deployed from an image (not built from a repository) can follow the image's tag. Kild asks the image's registry which digest the tag points to (one HEAD request, free against Docker Hub's pull limit) every `autoupdate.interval` (6h), or on `imageUpdateSchedule` (cron, UTC; also the window auto mode deploys in).
+Services and databases deployed from an image (not built from a repository) can pick up new versions (core/autoupdate, D60). Each check reads the image's registry every `autoupdate.interval` (6h) or on `imageUpdateSchedule` (cron, UTC): one HEAD request for the digest track, the tag list otherwise. Every field left on "Project default" takes the project's `autoupdate.default.*` setting.
 
 | Field | Meaning |
 |---|---|
-| `imageUpdates` | `off` (default): keep the digest deployed. `notify`: say when the tag moves. `stage`: also pull the new image ahead so a deploy is instant. `auto`: deploy it. |
-| `imageUpdateSchedule` | Cron for checks; empty: every `autoupdate.interval`. |
-| `imageUpdateSoak` | Auto only: seconds the new deployment is watched (default 300). |
-| `imageUpdateRollback` | Auto only: if it crashes while watched, roll back to the previous deployment and never apply that digest automatically again (default on). |
+| `imageUpdates` | `default` (the project's `autoupdate.default.mode`, off unless changed), `off`, `notify` (say when a version is out), `stage` (stage it for review: a changeset with the new tag, or the new digest pulled ahead), `auto` (apply it). |
+| `imageUpdateSource` | `image`: the registry. `template`: the version Kild's template recommends now (services added from a template; a newer `ui.add.versions.*` default is an update). |
+| `imageUpdateTrack` | `digest` (same tag, rebuilt image), `patch` (1.2.3 → 1.2.9), `minor` (→ 1.9.0), `major`, or `pattern`. Tags keep their precision (17.2 moves to 17.3, not 17.3.1) and variant suffix (`-alpine`), as Renovate does. |
+| `imageUpdatePattern` | Pattern track: a regular expression; a `(?P<version>…)` group picks what is compared (numbers numerically). |
+| `imageUpdateWindow`, `imageUpdateWindowLength` | Maintenance window: cron for when it opens (UTC) and minutes it stays open. Automatic updates wait for it; by-hand updates don't. |
+| `imageUpdateBefore` | Save first: `none`, `snapshot` (every attached volume, needs v/btrfs or v/zfs), `backup` (the update waits for it), `both`. If saving fails the update does not deploy. |
+| `imageUpdateSoak` | Seconds the new deployment is watched (default 300). |
+| `imageUpdateRollback` | If it crashes while watched, roll back, set the image back (tag updates) and skip that version (default on). |
+| `imageUpdateRestore` | On failure also restore what was saved: a backup restore starts (swap it in when ready); snapshots wait on the Updates screen. |
+| `imageUpdateSkip` | Versions never applied automatically; globs work (`2.*, *-rc*`). `autoupdate.default.skip` adds to it. |
 
-Updates deploy `image:tag@sha256:…`, so every deployment says exactly what ran. Kild follows the tag as written; following a semver range (`1.x` picking up `1.8.0`) is not in P2. Settings › Build cache › Image updates and `kild updates` show each service's state and history and can check, deploy or skip by hand.
+Digest updates deploy `image:tag@sha256:…`; tag updates change the service's image through a changeset (the environment's history shows it). A database's new major version is staged for review instead of applied unless `autoupdate.database_major_auto` is on. Settings › App updates and `kild updates` show each service's versions, the changelog link (from the image's `org.opencontainers.image.source` label), what was saved and the history, and check, update, skip, unskip or restore by hand.
 
 ## Backups
 
@@ -111,6 +125,10 @@ Databases: `off`, `daily` or `hourly` snapshots.
 ## Storage
 
 Volumes: the size.
+
+## File live reload
+
+A file mount's `onChange` (P2b) says what a content change does: `redeploy` (default), `signal` or `command`. With `signal` or `command`, and `deploy.files.live_reload` on, applying a change that only touches such files rewrites them in place in the running replicas (same inode, so single-file bind mounts see it; Kubernetes ConfigMap volumes have the same limit, kubernetes#50345), then sends `reloadSignal` (default `deploy.files.reload_signal`, SIGHUP) to the main process or runs `reloadCommand` with `sh -c` (timeout `deploy.files.reload_timeout`), like configmap-reload and Reloader. No new deployment is made; the serving one shows "Reloaded … live". Anything else in the change, a variable or secret change, a backend without `liveFileReload`, or a replica that is not running falls back to a normal redeploy. A shared file mounted by several services redeploys (or live-reloads) every service that mounts it.
 
 ## Schema hints for plugin authors
 

@@ -13,6 +13,7 @@ import type { ID, Icon } from "@/api/types";
 import { twemojiSrc } from "@/panel/emoji";
 import { subscribeSvgl, svglReady, svglSrc, svglText } from "@/panel/icons";
 import { getSetting, subscribeSetting } from "@/settings/store";
+import { currentTheme, subscribeTheme } from "@/theme/theme";
 import type { MenuEntry } from "@/ui/menu-types";
 import { brands } from "./NodeIcon";
 import { resourceOf, setIcon } from "./ops";
@@ -291,14 +292,22 @@ export function brandColor(icon: Icon | undefined, name: string): string {
   if (icon?.color) return icon.color;
   const e = rawColor(icon, name);
   if (!e) return NEUTRAL;
-  return formatLch(clampLch(e, getSetting("ui.canvas.brand.min_lightness"), getSetting("ui.canvas.brand.max_lightness"), getSetting("ui.canvas.brand.max_chroma")));
+  const light = currentTheme() === "light"; // dark brands lift on the dark canvas, light ones sink on the light one
+  return formatLch(
+    clampLch(
+      e,
+      getSetting(light ? "ui.canvas.brand.light_min_lightness" : "ui.canvas.brand.min_lightness"),
+      getSetting(light ? "ui.canvas.brand.light_max_lightness" : "ui.canvas.brand.max_lightness"),
+      getSetting("ui.canvas.brand.max_chroma"),
+    ),
+  );
 }
 
-const CLAMP_KEYS = ["ui.canvas.brand.min_lightness", "ui.canvas.brand.max_lightness", "ui.canvas.brand.max_chroma"] as const;
+const CLAMP_KEYS = ["ui.canvas.brand.min_lightness", "ui.canvas.brand.max_lightness", "ui.canvas.brand.light_min_lightness", "ui.canvas.brand.light_max_lightness", "ui.canvas.brand.max_chroma"] as const;
 
 function subscribe(f: () => void) {
   listeners.add(f);
-  const offs = [...CLAMP_KEYS.map((k) => subscribeSetting(k, f)), subscribeSvgl(f)];
+  const offs = [...CLAMP_KEYS.map((k) => subscribeSetting(k, f)), subscribeSvgl(f), subscribeTheme(f)];
   return () => {
     listeners.delete(f);
     offs.forEach((off) => off());

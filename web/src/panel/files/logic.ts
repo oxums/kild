@@ -56,11 +56,15 @@ export const cleanMode = (mode: string) => mode.trim().padStart(4, "0").slice(-4
 
 /** How an existing file is sent back unchanged in a files patch: its id and source, content omitted (the server keeps it). */
 export function keepInput(f: FileView): FileMountInput {
-  const base: FileMountInput = { id: f.id, path: f.path, mode: f.mode };
+  const base: FileMountInput = { id: f.id, path: f.path, mode: f.mode, ...reloadInput(f) };
   if (f.source === "variable") return { ...base, variable: f.variable };
   if (f.source === "shared") return { ...base, shared: f.shared };
   return { ...base, sealed: f.sealed, ...(f.source === "text" && { template: f.template }) };
 }
+
+/** The live-reload fields to send back (P2b): omitted when the file just redeploys. */
+export const reloadInput = (f: Pick<FileView, "onChange" | "reloadSignal" | "reloadCommand">): Partial<FileMountInput> =>
+  f.onChange === "signal" ? { onChange: "signal", ...(f.reloadSignal && { reloadSignal: f.reloadSignal }) } : f.onChange === "command" ? { onChange: "command", reloadCommand: f.reloadCommand } : {};
 
 /** The service's list with one file replaced by `next` (or removed with null), every other file kept as is. */
 export function replaceInput(files: readonly FileView[], id: string, next: FileMountInput | null): FileMountInput[] {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
@@ -377,14 +378,19 @@ func (s *Server) registerProjects() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			e, _, err := s.Authz.Env(ctx, p, authz.Manage, in.ID)
+			e, prj, err := s.Authz.Env(ctx, p, authz.Manage, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
 			if in.Confirm != e.Name {
 				return nil, confirmRequired(fmt.Sprintf("Deleting environment “%s” and its history", e.Name), fmt.Sprintf("?confirm=%s (the environment name)", e.Name))
 			}
-			return nil, s.fail(s.st.DeleteEnvironment(ctx, e.ID))
+			if err := s.st.DeleteEnvironment(ctx, e.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			s.auditQuiet(ctx, audit.Entry{Action: "environment.deleted", TargetKind: "environment", TargetID: e.ID, TargetName: e.Name,
+				WorkspaceID: prj.WorkspaceID, ProjectID: e.ProjectID})
+			return nil, nil
 		})
 }
 

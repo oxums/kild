@@ -105,7 +105,7 @@ function Loaded({ d }: { d: WebhookDelivery }) {
                 className={cn(
                   "relative flex w-full items-start gap-2 rounded-sm px-1.5 py-1 text-left outline-none k-ring",
                   "transition-[background-color] duration-[calc(140ms*var(--k-dur,1))] ease-out",
-                  x.n === a?.n ? "bg-white/[0.07]" : "hover:bg-white/[0.04]",
+                  x.n === a?.n ? "bg-tint/[0.07]" : "hover:bg-tint/[0.04]",
                 )}
               >
                 <span className={cn("mt-0.5 grid size-3.5 shrink-0 place-items-center rounded-full ring-4 ring-surface", x.ok ? "bg-live text-bg" : "bg-danger text-bg")}>
@@ -178,7 +178,7 @@ function AttemptView({ d, a, side, onSide }: { d: WebhookDelivery; a: WebhookAtt
           <Section title={a.truncated ? "Body (cut at webhooks.log.body_limit)" : "Body"} text={res.text} json={res.json} />
         </>
       ) : (
-        <p className="rounded-sm bg-white/[0.03] px-3 py-3 text-xs text-fg-subtle">No response: the request never got an answer ({a.errorCode ?? "error"}).</p>
+        <p className="rounded-sm bg-tint/[0.03] px-3 py-3 text-xs text-fg-subtle">No response: the request never got an answer ({a.errorCode ?? "error"}).</p>
       )}
     </>
   );
@@ -191,7 +191,7 @@ function Headers({ h }: { h: Record<string, string> }) {
     <dl className="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-3 rounded-sm bg-canvas px-3 py-2 font-mono text-[11.5px] leading-[1.55] shadow-[inset_0_0_0_1px_var(--color-line)]">
       {keys.map((k) => (
         <div key={k} className="contents">
-          <dt className="truncate text-[#9cc4ff]">{k}</dt>
+          <dt className="truncate text-cpu">{k}</dt>
           <dd className="break-all text-fg-muted select-text">{h[k]}</dd>
         </div>
       ))}

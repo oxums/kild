@@ -32,6 +32,7 @@ Set on the component instance (Settings › Components).
 | `pullMinFreeGiB` | number | `2` | Free space floor for pulls (unit GiB; range 0 – 1.048576e+06) |
 | `pullConcurrency` | integer | `3` | Parallel layer downloads (range 1 – 32; advanced) |
 | `pullProgressMs` | integer | `500` | Pull progress interval (unit ms; range 50 – 60000; advanced) |
+| `prepareProgressMs` | integer | `10000` | File copy progress interval: How often the deploy log reports a slow copy of an image's files for a user namespace (0: never). (unit ms; range 0 – 600000; advanced) |
 | `certsDir` | string | `"/etc/containerd/certs.d"` | Registry hosts directory: containerd hosts.toml and CA files per registry. (advanced) |
 | `registries` | array | `[]` | Registries: Hosts that need plain HTTP. Logins go in Registry logins below. |
 | `registries[].host` | string | `""` | Host |

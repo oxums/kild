@@ -26,6 +26,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		HostPorts: true, NativeArchitectures: []containerv1.Architecture{containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64},
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), Files: true, PortForward: true,
+		MemorySoftLimit: true, LiveFileReload: true, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
 	}}), nil
 }
 
@@ -77,6 +78,9 @@ func validate(spec *containerv1.WorkloadSpec, maxMounts int) *componentv1.Diagno
 			bad(fmt.Sprintf("/ports/%d/name", i), "duplicate", "port name "+p.Name+" is used twice")
 		}
 		names[p.Name] = true
+	}
+	if r := spec.GetResources(); r.GetMemoryHighBytes() > 0 && r.GetMemoryBytes() != 0 && r.GetMemoryHighBytes() >= r.GetMemoryBytes() {
+		bad("/resources/memoryHighBytes", "range", "the soft limit must be below the kill line memoryBytes") // as c/container (P2b)
 	}
 	validateMounts(spec, max(1, maxMounts), bad)
 	if n := spec.GetNetwork(); n != nil && n.NetnsPath != "" && !strings.HasPrefix(n.NetnsPath, "/") {
@@ -275,6 +279,18 @@ func (b *backend) Update(_ context.Context, req *connect.Request[containerv1.Upd
 	}
 	if req.Msg.Resources.GetGpus() > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("fake nodes have no GPUs"))
+	}
+	if req.Msg.Resources != nil && len(req.Msg.Files) > 0 {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("send new resources and rewritten files in separate Update calls"))
+	}
+	if len(req.Msg.Files) > 0 { // live reload: rewrite in place, matched by path
+		if err := b.rewriteFiles(req.Msg.Handle, w.spec, req.Msg.Files); err != nil {
+			return nil, err
+		}
+		if err := b.save(); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		return connect.NewResponse(&containerv1.UpdateResponse{Workload: w.proto(now)}), nil
 	}
 	w.spec.Resources = proto.Clone(req.Msg.Resources).(*containerv1.Resources)
 	if err := b.save(); err != nil {

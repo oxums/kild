@@ -118,7 +118,7 @@ function AppCard({ app, s }: { app: GitHubApp; s: GitHubSources }) {
             <span className="truncate">{app.appName || app.name}</span>
             {app.slug && <span className="truncate font-mono text-2xs text-fg-subtle">{app.slug}</span>}
             <Tip content={s.webhooksReachable ? "Pushes arrive instantly by webhook" : "GitHub can't reach this server: pushes are checked every minute"}>
-              <span className={cn("inline-flex items-center gap-1 rounded-full px-1.5 text-[10px] leading-4", s.webhooksReachable ? "bg-live/12 text-live" : "bg-white/[0.06] text-fg-subtle")}>
+              <span className={cn("inline-flex items-center gap-1 rounded-full px-1.5 text-[10px] leading-4", s.webhooksReachable ? "bg-live/12 text-live" : "bg-tint/[0.06] text-fg-subtle")}>
                 <Webhook size={10} aria-hidden />
                 {s.webhooksReachable ? "webhooks" : "polling"}
               </span>

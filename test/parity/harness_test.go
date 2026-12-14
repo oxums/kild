@@ -164,16 +164,28 @@ func start() (*server, error) {
 	s.cmd = exec.Command(bin, "dev", "--reset", "--data", data, "--listen", "127.0.0.1:"+strconv.Itoa(port),
 		"--web-url", s.base, "--log-level", "warn")
 	s.cmd.Dir = root
-	if os.Getenv("KILD_SSHGW_LISTEN") == "" { // the SSH gateway (core/sshgw) listens inside the parity range, not on :2222
-		hold, _ := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port)) // keeps the dashboard's port taken while picking
-		sshPort, err := freePort()
-		if hold != nil {
-			_ = hold.Close()
+	// Gateways listen inside the parity range, not on their defaults (:2222, :7690), which a
+	// running dev instance may hold: the test would then talk to that server instead.
+	s.cmd.Env = os.Environ()
+	held := []net.Listener{}
+	if l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port)); err == nil { // keep the dashboard's port taken while picking
+		held = append(held, l)
+	}
+	for _, env := range []string{"KILD_SSHGW_LISTEN", "KILD_S3_GATEWAY_LISTEN"} {
+		if os.Getenv(env) != "" {
+			continue
 		}
+		p, err := freePort()
 		if err != nil {
 			return s, err
 		}
-		s.cmd.Env = append(os.Environ(), "KILD_SSHGW_LISTEN=127.0.0.1:"+strconv.Itoa(sshPort))
+		if l, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(p)); err == nil {
+			held = append(held, l)
+		}
+		s.cmd.Env = append(s.cmd.Env, env+"=127.0.0.1:"+strconv.Itoa(p))
+	}
+	for _, l := range held {
+		_ = l.Close()
 	}
 	pr, pw := io.Pipe()
 	s.cmd.Stdout, s.cmd.Stderr = pw, pw

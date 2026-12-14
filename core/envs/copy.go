@@ -45,7 +45,7 @@ const (
 type Note struct {
 	ResourceID string `json:"resourceId,omitempty"`
 	Resource   string `json:"resource,omitempty" doc:"The resource's name; empty for shared variables."`
-	Kind       string `json:"kind" enum:"sealed_variable,secret_variable,reference_dropped,custom_domain,tcp_proxy,domain_renamed,starts_empty,branch_kept"`
+	Kind       string `json:"kind" enum:"sealed_variable,secret_variable,reference_dropped,custom_domain,tcp_proxy,domain_renamed,starts_empty,branch_kept,database_branched,branch_failed"`
 	Key        string `json:"key,omitempty" doc:"The variable or domain concerned."`
 	Detail     string `json:"detail" doc:"One sentence: what happened and what to do about it."`
 }

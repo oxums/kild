@@ -236,7 +236,7 @@ export function Console({ resourceId, engine, dbName }: { resourceId: string; en
         </span>
         <Button size="sm" variant={mode === "write" ? (badge.tone === "danger" ? "danger" : "primary") : "primary"} icon={Play} onClick={() => void run()} pending={running.spinning} disabled={!q}>
           {mode === "write" ? "Run write" : "Run"}
-          <Kbd keys={["mod", "enter"]} className="ml-0.5 [&>span]:bg-black/10 [&>span]:text-current/70" />
+          <Kbd keys={["mod", "enter"]} className="ml-0.5 [&>span]:bg-scrim/10 [&>span]:text-current/70" />
         </Button>
       </div>
 

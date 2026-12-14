@@ -60,7 +60,8 @@ function NodeShell({ store, id, onKey, children }: { store: CanvasStore; id: str
       // it holds block content and the inline rename input.
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
       role="button"
-      aria-roledescription="service"
+      // Canvas notes (canvas/notes.ts) share the engine with service cards.
+      aria-roledescription={id.startsWith("note_") ? "note" : "service"}
       aria-pressed={selected}
       aria-labelledby={`k-title-${id}`}
       aria-describedby={`k-status-${id}`}

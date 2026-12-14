@@ -4,7 +4,7 @@
 // the same LogView as a deployment's (search, levels, time, share).
 // shortcut: one service at a time; a merged all-services view needs a cross-resource log query API.
 import { ChartSpline, Cpu, EyeOff, MemoryStick, Network, ScrollText, SlidersHorizontal } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type uPlot from "uplot";
 import { api } from "@/api/api";
 import { useEnvironmentView } from "@/api/queries";
@@ -50,7 +50,12 @@ function readPrefs(envId: string): Prefs {
 }
 function usePrefs(envId: string) {
   const [prefs, setPrefs] = useState(() => readPrefs(envId));
-  useEffect(() => setPrefs(readPrefs(envId)), [envId]);
+  const [prefsEnv, setPrefsEnv] = useState(envId);
+  if (prefsEnv !== envId) {
+    // another environment: reload its prefs during render (react.dev "adjusting state when a prop changes")
+    setPrefsEnv(envId);
+    setPrefs(readPrefs(envId));
+  }
   const update = (f: (p: Prefs) => Prefs) =>
     setPrefs((p) => {
       const next = f(p);
@@ -253,9 +258,7 @@ function LogExplorer({ resources }: { resources: Resource[] }) {
 
 function ServiceLogs({ r }: { r: Resource }) {
   useTopic(`resource.${r.id}.logs`);
-  const { ring, version } = useLogLines(r.id);
-  // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- the ring is mutable; version changes on every append
-  const lines = useMemo(() => ring.toArray(), [ring, version]);
+  const { lines } = useLogLines(r.id);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setWaited(true), getSetting("ui.live.pill_delay"));

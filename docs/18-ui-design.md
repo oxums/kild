@@ -9,7 +9,7 @@ The owner's design for the dashboard, settled on 2026-12-12. [12-ui-ux.md](12-ui
 | Concern | Choice |
 |---|---|
 | Fonts | **Cal Sans** for the wordmark, the service name in the panel and node titles. **Inter** for body text, buttons and URLs. **JetBrains Mono** for machine text: build status lines, sizes, server chips, ids |
-| Theme | Dark only until P2b (D29). Every colour is a token, so light and high-contrast themes are added later without touching components |
+| Theme | Dark, light and high contrast, or match the system (P2b, D61; `ui.theme.mode`, per user). Every colour is a token (D29): themes only override tokens in `web/src/styles/themes.css`, never components. New code uses `bg-tint/…` for hover washes, `bg-scrim/…` for dialog backdrops, `text-on-accent` on filled accent or danger, and `--color-shadow` in shadows, never `white`, `black` or hex. Switch from Settings, the palette ("Theme: …", ⇧⌥T cycles) or the canvas menu's Theme submenu |
 | Screens | Desktop only (D30). No mobile layout, no list-view fallback for phones |
 | Metric colours | Network in: green. Network out: orange. RAM: purple. CPU: blue. Used the same way in sparklines, the wire bubble, the metrics tab and the metrics page |
 | State colours | Live or built: green. Building: purple. Crashed or failed: red. Old or inactive: grey. Selected: white |
@@ -54,6 +54,14 @@ A volume attached to a service is drawn as a footer tab under the node, not as a
 ![Wire hover bubble](ui/wire-hover.png)
 
 The bubble needs per-pair traffic counters (bytes from A to B), not per-service totals. `net/bridge` keeps a counter per wire; see the P1 observability work in [15-roadmap.md](15-roadmap.md).
+
+### Notes (P2b)
+
+Markdown sticky notes (D61): **N** or the canvas menu adds one where you right-clicked and starts editing; double-click or Enter edits, Escape or ⌘Enter finishes. Headings, lists, `- [ ]` checklists (clickable), bold, italic, code and links render. Colours come from the theme's note palette (`--color-note-*`). Notes are selected, dragged, nudged and grouped with services exactly like cards; the corner handle resizes (Shift keeps the shape). The note menu: Edit, Copy text, Duplicate, Colour, Delete (notes with text ask first; every delete can be undone). Notes belong to the project, like positions, and update live for everyone looking.
+
+### Architecture export (P2b)
+
+⇧⌘E, the palette or the canvas menu: PNG, SVG, Mermaid or JSON with a live preview; theme (current or fixed), notes, ports and URLs, private wires, the public entry (Internet → public services), background, dot grid, PNG scale and "only the selection". Choices are `ui.export.*` settings, so they are remembered.
 
 ### Floating canvas bar
 

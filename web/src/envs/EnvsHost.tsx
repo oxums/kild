@@ -2,6 +2,7 @@
 // and keeps change requests and previews live. The dialogs load on first open.
 import { lazy, Suspense, useState } from "react";
 import { useAppContext } from "@/app/context";
+import { LifeHost } from "./life/LifeHost";
 import { useEnvsLive } from "./live";
 import { setEnvsUi, useEnvsUi } from "./store";
 
@@ -37,6 +38,7 @@ export function EnvsHost() {
       {requests && <RequestsSheet key={requests.envId} envId={requests.envId} ask={requests.ask} open={!!ui.requests} onClose={() => setEnvsUi({ requests: null })} />}
       {name && <NameDialog key={name.seq} projectId={name.projectId} envId={name.envId} open={!!ui.name} onClose={() => setEnvsUi({ name: null })} />}
       {previews && <PreviewsSheet projectId={previews.projectId} focus={previews.focus} open={!!ui.previews} onClose={() => setEnvsUi({ previews: null })} />}
+      <LifeHost />
     </Suspense>
   );
 }

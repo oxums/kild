@@ -14,6 +14,7 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/iac"
 	"github.com/lu2000luk/kild/core/secrets"
@@ -425,7 +426,8 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 // applying staged changes with deploy does.
 func (s *Server) iacDeploy(ctx context.Context, tx store.Tx, e *domain.Environment, before *domain.Document, rev *domain.Revision, title string) ([]DeploymentView, error) {
 	var out []DeploymentView
-	for _, rd := range domain.Diff(before, rev.Document).Resources {
+	ctx = deploy.WithTrigger(ctx, deploy.TriggerIaC) // deploy gates may hold IaC applies (core/gates)
+	for _, rd := range deployDiff(before, rev.Document).Resources { // + services mounting a changed shared file
 		r := rev.Document.Resources[rd.ID]
 		switch {
 		case rd.Change == domain.ResourceRemoved:

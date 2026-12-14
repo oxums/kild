@@ -23,6 +23,7 @@ import { dataMenu } from "@/data/menus";
 import { runtimeMenu } from "@/panel/runtime/menus";
 import { nodeConnectMenu } from "@/templates/actions";
 import { obsMenu } from "@/monitors/menus";
+import { themeMenu } from "@/theme/actions";
 
 const sep: MenuEntry = { kind: "separator" };
 
@@ -47,6 +48,7 @@ export function paneMenu(): MenuEntry[] {
     sep,
     actionItem("canvas.addNote"),
     actionItem("canvas.export"),
+    themeMenu(),
     sep,
     actionItem("nav.webhooks", undefined, "Project webhooks"),
     actionItem("nav.traces", undefined, "Project traces"),

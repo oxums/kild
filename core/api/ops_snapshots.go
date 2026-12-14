@@ -46,7 +46,7 @@ type SnapshotView struct {
 	ID             string    `json:"id"`
 	VolumeID       string    `json:"volumeId" doc:"The volume resource it was taken of."`
 	Name           string    `json:"name"`
-	Reason         string    `json:"reason" enum:"manual,backup,pre-restore"`
+	Reason         string    `json:"reason" enum:"manual,backup,pre-restore,pre-update"`
 	CreatedAt      time.Time `json:"createdAt"`
 	SizeBytes      int64     `json:"sizeBytes" doc:"What the volume held when it was taken (0 if the driver doesn't know)."`
 	ExclusiveBytes int64     `json:"exclusiveBytes,omitempty" doc:"Space only this snapshot holds (copy-on-write)."`
@@ -91,6 +91,13 @@ func (s *Server) volumeFor(ctx context.Context, act authz.Action, envID, resID s
 	if err != nil {
 		return nil, err
 	}
+	return s.volumeOf(ctx, e, rev.Document, resID)
+}
+
+// volumeOf is volumeFor without the permission check, for the system
+// (automatic updates snapshot before updating, core/autoupdate).
+func (s *Server) volumeOf(ctx context.Context, e *domain.Environment, doc *domain.Document, resID string) (*volumeTarget, error) {
+	rev := struct{ Document *domain.Document }{doc}
 	r := rev.Document.Resources[resID]
 	if r == nil || r.Kind != domain.KindVolume {
 		return nil, problem(http.StatusNotFound, "no_volume", "No such volume", fmt.Sprintf("%s has no deployed volume %s. A volume added in your draft can be snapshotted once it is applied and deployed.", e.Name, resID))

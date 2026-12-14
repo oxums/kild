@@ -355,6 +355,11 @@ func (s *Server) collectedStats(lb map[string]string, st telemetry.Stats) {
 		pt("net_rx_bps", float64(st.NetRxBps)), pt("net_tx_bps", float64(st.NetTxBps)), pt("pids", float64(st.Pids)),
 		pt("io_read_bps", float64(st.IOReadBps)), pt("io_write_bps", float64(st.IOWriteBps)), pt("oom_kills", float64(st.OOMKills)),
 		pt("cpu_throttled_us", float64(st.CPUThrottledUs)))
+	if st.MemoryHighBytes > 0 { // P2b soft limit: the second line and the throttled band (ops_memory.go)
+		s.obs.pipe.Metrics(pt("memory_high", float64(st.MemoryHighBytes)), pt("memory_high_events", float64(st.MemoryHighEvents)),
+			pt("memory_pressure", st.MemoryPressure))
+	}
+	s.overLimit(lb, st)
 }
 
 func (s *Server) deploymentLabels(ctx context.Context, id string) (map[string]string, bool) {

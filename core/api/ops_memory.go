@@ -1,0 +1,169 @@
+package api
+
+// Memory policy (P2b, runops; docs/17 "Memory pressure policy", "OOM kill
+// threshold"): the host's memory state and the order services would sleep in
+// under pressure (admins), and the notifications of pressure actions and of
+// services held over their soft limit. The policy itself is core/deploy
+// (memory*.go); the service settings are memoryPriority, memoryKillThreshold,
+// memoryKillAt and memorySizeRuntimes (schemas_memory.go).
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/notify"
+	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/telemetry"
+)
+
+func init() {
+	for _, e := range []notify.EventType{
+		{Name: "memory.pressure", Group: "Memory", Title: "Service stopped to protect the host", Description: "The host ran short of memory and Kild put a lower-priority service to sleep before the kernel started killing processes.", Severity: notify.Warning},
+		{Name: "memory.over_limit", Group: "Memory", Title: "Service held over its memory limit", Description: "A service with an OOM kill threshold stayed above its memory limit (slowed down, not killed) for memory.over_limit.warn_after.", Severity: notify.Warning},
+	} {
+		notify.RegisterEvent(e)
+	}
+}
+
+func (s *Server) memoryNotify(ctx context.Context, event, projectID, envID, resID, title, body string) {
+	if s.p2.notify == nil {
+		return
+	}
+	link := "/p/" + projectID + "/e/" + envID + "?service=" + resID
+	if err := s.p2.notify.Send(context.WithoutCancel(ctx), notify.Notification{Event: event, Severity: notify.Warning, Title: title, Body: body, Link: link,
+		ProjectID: projectID, EnvironmentID: envID, ResourceID: resID, DedupKey: event + ":" + resID + ":" + title}); err != nil {
+		s.log.Warn("memory notification not sent", "event", event, "err", err)
+	}
+}
+
+// HostMemoryView is the host's memory and the pressure policy's view of it.
+type HostMemoryView struct {
+	Host      deploy.HostMemory       `json:"host"`
+	Pressured string                  `json:"pressured,omitempty" doc:"Why the host counts as short of memory now; empty when it does not."`
+	Error     string                  `json:"error,omitempty" doc:"Why host memory cannot be read here (not Linux, no /proc)."`
+	Order     []deploy.PressureVictim `json:"order" doc:"The services that would be put to sleep, first first."`
+}
+
+func (s *Server) registerMemory() {
+	deploy.PressureNotify = func(ctx context.Context, projectID, envID, resID, title, body string) {
+		s.memoryNotify(ctx, "memory.pressure", projectID, envID, resID, title, body)
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "get-host-memory", Method: http.MethodGet, Path: "/v1/instance/memory", Tags: []string{"Memory"},
+		Summary: "Host memory and the pressure policy", Description: "Admins: this host's memory, its memory pressure (PSI), whether the pressure policy would act now, and the order services would be put to sleep in (memory.pressure.order)."},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body HostMemoryView }, error) {
+			if _, err := s.instanceAdmin(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			out := HostMemoryView{}
+			h, err := deploy.ReadHostMemory()
+			if err != nil {
+				out.Error = err.Error()
+			} else {
+				out.Host, out.Pressured = h, s.deploy.Pressured(h)
+			}
+			if out.Order, err = s.deploy.PressureOrder(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body HostMemoryView }{out}, nil
+		})
+}
+
+var setOverLimitAfter = config.NewDuration("memory.over_limit.warn_after", 10*time.Minute, config.In(config.ScopeInstance, config.ScopeProject), config.GroupOf("Memory"),
+	config.Desc("Warn after over the limit", "A service with an OOM kill threshold that stays above its memory limit (slowed down) this long gets a warning on its card and a notification."),
+	config.UnitOf("ms"), config.Range(10_000, 7*86_400_000))
+
+// overLimit tracks how long each replica has been above its soft limit and
+// warns once per stretch (memory.over_limit), with a live
+// resource.memory event for the card.
+func (s *Server) overLimit(lb map[string]string, st telemetry.Stats) {
+	if s.runops == nil || st.MemoryHighBytes == 0 {
+		return
+	}
+	res, rep := lb[telemetry.LabelResource], lb[telemetry.LabelReplica]
+	key := res + "/" + rep
+	over := st.MemoryBytes > st.MemoryHighBytes
+	o := &s.runops.over
+	o.mu.Lock()
+	if o.since == nil {
+		o.since, o.warned = map[string]time.Time{}, map[string]bool{}
+	}
+	since, was := o.since[key]
+	var warn, changed bool
+	switch {
+	case over && !was:
+		o.since[key], changed = st.Time, true
+	case !over && was:
+		delete(o.since, key)
+		delete(o.warned, key)
+		changed = true
+	case over && !o.warned[key] && st.Time.Sub(since) >= setOverLimitAfter.Get(s.cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: lb[telemetry.LabelProject]}}):
+		o.warned[key], warn = true, true
+	}
+	o.mu.Unlock()
+	envID, projectID := lb[telemetry.LabelEnvironment], lb[telemetry.LabelProject]
+	ctx := context.Background()
+	if changed || warn {
+		ev := MemoryStateView{ResourceID: res, Replica: rep, OverLimit: over, LimitBytes: st.MemoryHighBytes, MemoryBytes: st.MemoryBytes, Warned: warn}
+		if over {
+			t := o.sinceOf(key)
+			ev.Since = &t
+		}
+		if err := s.bus.Publish(ctx, store.NewEvent(ctx, domain.TopicEnv(envID), "resource.memory", res, ev)); err != nil {
+			s.log.Debug("resource.memory event", "err", err)
+		}
+	}
+	if warn {
+		name := res
+		if doc, _, err := s.index.state(ctx, envID); err == nil && doc.Resources[res] != nil {
+			name = doc.Resources[res].Name
+		}
+		limit := humanSize(st.MemoryHighBytes)
+		after := setOverLimitAfter.Get(s.cfg, config.Instance).Round(time.Minute)
+		s.memoryNotify(ctx, "memory.over_limit", projectID, envID, res,
+			fmt.Sprintf("%s has been over its %s memory limit for %s", name, limit, after),
+			fmt.Sprintf("%s (replica %s) uses %s, above its %s limit, so the kernel is slowing it down and reclaiming its cache instead of killing it. "+
+				"Raise memoryLimit in Settings → Resources, or check for a leak.", name, rep, humanSize(st.MemoryBytes), limit))
+	}
+}
+
+// MemoryStateView is the resource.memory event: a replica went over or back under its soft limit.
+type MemoryStateView struct {
+	ResourceID  string     `json:"resourceId"`
+	Replica     string     `json:"replica"`
+	OverLimit   bool       `json:"overLimit"`
+	Since       *time.Time `json:"since,omitempty"`
+	LimitBytes  uint64     `json:"limitBytes"`
+	MemoryBytes uint64     `json:"memoryBytes"`
+	Warned      bool       `json:"warned" doc:"Over for memory.over_limit.warn_after: the card shows a warning and people were notified."`
+}
+
+type overState struct {
+	mu     sync.Mutex
+	since  map[string]time.Time
+	warned map[string]bool
+}
+
+func (o *overState) sinceOf(key string) time.Time {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.since[key]
+}
+
+func humanSize(b uint64) string {
+	switch {
+	case b >= 1<<30:
+		return strconv.FormatFloat(float64(b)/(1<<30), 'f', 2, 64) + " GiB"
+	case b >= 1<<20:
+		return strconv.FormatUint(b>>20, 10) + " MiB"
+	}
+	return strconv.FormatUint(b, 10) + " bytes"
+}

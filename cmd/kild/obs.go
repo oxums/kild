@@ -369,6 +369,8 @@ dashboard or through POST /v1/projects/{id}/monitors.`,
 	mons.AddCommand(act("ack", "Acknowledged", http.MethodPost, "/ack", nil), act("unack", "Acknowledgement removed", http.MethodDelete, "/ack", nil),
 		silence, act("unsilence", "Silence ended", http.MethodDelete, "/silence", nil))
 
+	addCronMonitorCLI(mons, resolve, path) // runs, ping-url (cli_cronmon.go)
+
 	mons.AddCommand(&cobra.Command{Use: "test <monitor>", Short: "Evaluate a monitor now and show what it sees", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, pid, m, err := resolve(cmd, args[0])

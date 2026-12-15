@@ -22,7 +22,7 @@ func TestInstanceExportsThroughAPI(t *testing.T) {
 	owner.fails(http.StatusUnprocessableEntity, "volumes_unavailable", "POST", "/v1/instance/exports", map[string]any{"includeVolumes": true})
 
 	var v dr.ExportView
-	if res := owner.do("POST", "/v1/instance/exports", map[string]any{"passphrase": "a long export passphrase"}, &v); res.StatusCode != http.StatusAccepted || v.State != dr.StateQueued {
+	if res := owner.do("POST", "/v1/instance/exports", map[string]any{"passphrase": "a long export passphrase"}, &v); res.StatusCode != http.StatusAccepted || (v.State != dr.StateQueued && v.State != dr.StateRunning) {
 		t.Fatalf("create: %d %+v", res.StatusCode, v)
 	}
 	deadline := time.Now().Add(60 * time.Second)

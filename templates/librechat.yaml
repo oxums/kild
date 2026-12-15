@@ -1,0 +1,121 @@
+# LibreChat: a chat UI for many AI providers, with MongoDB, Meilisearch (conversation search)
+# and the RAG API on pgvector (chat with files).
+# Followed the official docs:
+#   https://www.librechat.ai/docs/local/docker                   (the stack: api, mongodb, meilisearch, vectordb, rag_api)
+#   https://github.com/danny-avila/LibreChat/blob/main/docker-compose.yml
+#   https://www.librechat.ai/docs/configuration/dotenv           (every variable below; CREDS_KEY 64 hex, CREDS_IV 32 hex)
+#   https://github.com/danny-avila/rag_api#environment-variables (DB_*, RAG_PORT, JWT_SECRET, RAG_OPENAI_API_KEY)
+# The first account registered becomes the admin. Provider keys left at user_provided let each
+# person enter their own key in the UI.
+services:
+  librechat:
+    image: ghcr.io/librechat-ai/librechat:${VERSION}
+    environment:
+      HOST: 0.0.0.0
+      TRUST_PROXY: "1"
+      DOMAIN_CLIENT: https://${{ KILD_PUBLIC_DOMAIN }}
+      DOMAIN_SERVER: https://${{ KILD_PUBLIC_DOMAIN }}
+      NO_INDEX: "true"
+      MONGO_URI: ${{ mongodb.MONGO_URL }}/LibreChat?authSource=admin
+      SEARCH: "true"
+      MEILI_HOST: http://${{ meilisearch.KILD_PRIVATE_DOMAIN }}:7700
+      MEILI_MASTER_KEY: ${{ meilisearch.MEILI_MASTER_KEY }}
+      MEILI_NO_ANALYTICS: "true"
+      RAG_API_URL: http://${{ rag-api.KILD_PRIVATE_DOMAIN }}:8000
+      CREDS_KEY: ${{ secret(64, "0123456789abcdef") }}
+      CREDS_IV: ${{ secret(32, "0123456789abcdef") }}
+      JWT_SECRET: ${{ secret(64, "0123456789abcdef") }}
+      JWT_REFRESH_SECRET: ${{ secret(64, "0123456789abcdef") }}
+      ALLOW_EMAIL_LOGIN: "true"
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      GOOGLE_KEY: ${GOOGLE_KEY}
+    ports: ["3080"]
+    volumes:
+      - uploads:/app/uploads
+      - images:/app/client/public/images
+      - data:/app/data
+    depends_on: [mongodb, meilisearch, rag-api]
+    x-kild:
+      name: LibreChat
+      icon: { kind: lucide, value: messages-square, color: "#10a37f" }
+      superuser:
+        title: LibreChat admin
+        kind: url
+        hint: 'The first account registered becomes the admin. Open it soon after the first deploy: until someone signs up, anyone who finds the address can.'
+        from:
+          - value: { url: /register }
+      domains:
+        - port: 3080
+  mongodb:
+    image: mongo:8.0
+  meilisearch:
+    # The version LibreChat's own compose file pins: Meilisearch upgrades need a dump, so it is not an input.
+    image: getmeili/meilisearch:v1.35.1
+    environment:
+      MEILI_MASTER_KEY: ${{ secret(32) }}
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_ENV: production
+    ports: ["7700"]
+    volumes: ["meili:/meili_data"]
+    x-kild:
+      name: Meilisearch
+      icon: { kind: lucide, value: search, color: "#ff5caa" }
+  vectordb:
+    image: pgvector/pgvector:pg17
+  rag-api:
+    image: ghcr.io/librechat-ai/librechat-rag-api-dev-lite:v0.9.2
+    environment:
+      DB_HOST: ${{ vectordb.PGHOST }}
+      DB_PORT: "5432"
+      POSTGRES_DB: ${{ vectordb.PGDATABASE }}
+      POSTGRES_USER: ${{ vectordb.PGUSER }}
+      POSTGRES_PASSWORD: ${{ vectordb.PGPASSWORD }}
+      RAG_PORT: "8000"
+      JWT_SECRET: ${{ librechat.JWT_SECRET }}
+      RAG_OPENAI_API_KEY: ${EMBEDDINGS_API_KEY}
+    ports: ["8000"]
+    depends_on: [vectordb]
+    x-kild:
+      name: RAG API
+      icon: { kind: lucide, value: brain-circuit, color: "#10a37f" }
+volumes:
+  uploads:
+    x-kild: { backup: true }
+  images:
+    x-kild: { backup: true }
+  data:
+    x-kild: { size: 1GiB, backup: true }
+  meili:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: librechat
+  title: LibreChat
+  description: One chat UI for OpenAI, Anthropic, Google and more, with search and chat with your files.
+  category: starter
+  tags: [ai, chat, llm, rag]
+  icon: { kind: lucide, value: messages-square, color: "#10a37f" }
+  docs: https://www.librechat.ai/docs/local/docker
+  order: 15
+  inputs:
+    - { name: VERSION, title: Version, default: v0.8.9, description: Tag of ghcr.io/librechat-ai/librechat. }
+    - name: ALLOW_REGISTRATION
+      title: Open registration
+      type: boolean
+      default: "true"
+      description: The first account becomes the admin. Turn this off afterwards to keep the instance private.
+    - name: OPENAI_API_KEY
+      title: OpenAI API key
+      type: secret
+      group: Providers
+      default: user_provided
+      description: user_provided lets each person enter their own key in the UI.
+    - { name: ANTHROPIC_API_KEY, title: Anthropic API key, type: secret, group: Providers, default: user_provided }
+    - { name: GOOGLE_KEY, title: Google API key, type: secret, group: Providers, default: user_provided }
+    - name: EMBEDDINGS_API_KEY
+      title: OpenAI key for file search
+      type: secret
+      group: Providers
+      description: The RAG API embeds uploaded files with OpenAI. Without it chat works, but chatting with files fails.

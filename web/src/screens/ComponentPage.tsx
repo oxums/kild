@@ -1,13 +1,16 @@
 // One component instance: its live lifecycle (docs/04-component-system.md
 // "Lifecycle") as a track Starting → Handshake → Healthy → Serving with the
 // Backing off → Degraded branch, the transitions timeline, capabilities, the
-// enable switch, and Configure (schema form + Test connection).
+// enable switch, and Configure (schema form + Test connection). A component the
+// kild agent runs (agent:<name>, D76) shows its state and config; lifecycle
+// actions are the agent's, and a config the agent can't report is read-only
+// with its note saying how to change it.
 import type { StateTone } from "@/ui/status";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, Boxes, Ellipsis, Power, PowerOff, RotateCcw, Settings2, Star, Zap } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { ComponentInstance, ComponentState, ComponentTransition, JsonSchema } from "@/api/types";
@@ -29,13 +32,37 @@ import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
-import { componentLabel, componentTone, controlComponent, HealthBadge, setComponentEnabled } from "./component-state";
+import { AgentPill, componentLabel, componentTone, controlComponent, HealthBadge, setComponentEnabled } from "./component-state";
 import { ComponentAccess } from "@/team/ComponentAccess";
+import { decodeHash } from "@/settings/links";
 
 export function ComponentPage({ id }: { id: string }) {
   useTopic(`component.${id}`);
   const { data, isPending, error } = useQuery({ queryKey: qk.component(id), queryFn: () => api.component(id) });
-  const [configuring, setConfiguring] = useState(() => typeof location !== "undefined" && location.hash === "#configure");
+  // #configure opens Configure; #<field> (a setting link, /settings#<id>:<field>) also lights that field up.
+  const hash = decodeHash(useRouterState({ select: (s) => s.location.hash }));
+  const field = hash && hash !== "configure" ? hash : undefined;
+  const navigate = useNavigate();
+  const [configuring, setConfiguring] = useState(!!hash);
+  const [seenHash, setSeenHash] = useState(hash);
+  if (hash !== seenHash) {
+    setSeenHash(hash);
+    if (hash) setConfiguring(true);
+  }
+  const onConfiguring = (open: boolean) => {
+    setConfiguring(open);
+    // Closing forgets the link, so opening Configure again doesn't light the field up again.
+    if (!open && hash) void navigate({ to: "/components/$id", params: { id }, replace: true });
+  };
+  const missing = field && data && !data.instance.configSchema.properties?.[field] ? data.instance.name : undefined;
+  useEffect(() => {
+    if (missing)
+      toast({
+        title: `${missing} has no setting “${field}”`,
+        description: "The link may be from another version of this component. Its settings are all in Configure; search for it there or in Settings.",
+        tone: "danger",
+      });
+  }, [missing, field]);
 
   return (
     <div className="mx-auto flex h-full max-w-4xl flex-col gap-6 overflow-y-auto px-2 pt-6 pb-16">
@@ -51,17 +78,17 @@ export function ComponentPage({ id }: { id: string }) {
         <EmptyState icon={Boxes} title="Couldn't load this component" body={errorText(error)} />
       ) : (
         <>
-          <Header c={data.instance} onConfigure={() => setConfiguring(true)} />
+          <Header c={data.instance} onConfigure={() => onConfiguring(true)} />
           <Lifecycle state={data.instance.state} enabled={data.instance.enabled} message={data.instance.stateMessage} />
           <div className="grid grid-cols-[1fr_280px] gap-6">
-            <Timeline transitions={data.transitions} />
+            <Timeline transitions={data.transitions} agent={data.instance.agent} />
             <aside className="flex flex-col gap-5">
               <Capabilities caps={data.instance.capabilities} />
               <ConfigSummary c={data.instance} />
-              <ComponentAccess id={data.instance.id} />
+              {!data.instance.agent && <ComponentAccess id={data.instance.id} />}
             </aside>
           </div>
-          <Configure c={data.instance} open={configuring} onOpenChange={setConfiguring} />
+          <Configure c={data.instance} open={configuring} onOpenChange={onConfiguring} focus={field} />
         </>
       )}
     </div>
@@ -70,6 +97,12 @@ export function ComponentPage({ id }: { id: string }) {
 
 /** Shared by the header's More menu and the page's context menu. */
 function componentActions(c: ComponentInstance, qc: QueryClient, onConfigure: () => void): MenuEntry[] {
+  if (c.agent)
+    return [
+      { kind: "item", label: c.configNote ? "View configuration" : "Configure…", icon: Settings2, onSelect: onConfigure },
+      { kind: "item", label: "Copy restart command", icon: RotateCcw, onSelect: () => void copy("sudo systemctl restart kild-agent", "command") },
+      { kind: "item", label: "Copy logs command", icon: Boxes, onSelect: () => void copy("journalctl -u kild-agent -f", "command") },
+    ];
   return [
     { kind: "item", label: "Configure…", icon: Settings2, onSelect: onConfigure },
     { kind: "item", label: "Restart", icon: RotateCcw, disabled: !c.enabled && "Disabled: enable it first", onSelect: () => void controlComponent(c, "restart") },
@@ -96,31 +129,43 @@ function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void 
             </Tip>
           )}
           <HealthBadge state={c.state} enabled={c.enabled} />
+          {c.agent && <AgentPill />}
         </div>
         <div className="mt-1 flex items-center gap-2 font-mono text-xs text-fg-subtle">
           <button type="button" onClick={() => copy(c.component, "component")} className="hover:text-fg">
             {c.component}
           </button>
           {c.version && <span>v{c.version}</span>}
-          <span>·</span>
-          <span className={cn(c.restarts > 0 && "text-warning")}>
-            {c.restarts} {c.restarts === 1 ? "restart" : "restarts"}
-          </span>
-          <span>·</span>
-          <span>updated {ago(c.updatedAt)}</span>
+          {c.agent ? (
+            <>
+              <span>·</span>
+              <span className="font-sans">runs under the kild agent</span>
+            </>
+          ) : (
+            <>
+              <span>·</span>
+              <span className={cn(c.restarts > 0 && "text-warning")}>
+                {c.restarts} {c.restarts === 1 ? "restart" : "restarts"}
+              </span>
+              <span>·</span>
+              <span>updated {ago(c.updatedAt)}</span>
+            </>
+          )}
         </div>
       </div>
-      <div className="flex h-8 items-center gap-2 px-2 text-[13px] text-fg-muted">
-        Enabled
-        <Switch aria-label={`${c.name} enabled`} checked={c.enabled} onCheckedChange={(v) => void setComponentEnabled(qc, c, v)} />
-      </div>
+      {!c.agent && (
+        <div className="flex h-8 items-center gap-2 px-2 text-[13px] text-fg-muted">
+          Enabled
+          <Switch aria-label={`${c.name} enabled`} checked={c.enabled} onCheckedChange={(v) => void setComponentEnabled(qc, c, v)} />
+        </div>
+      )}
       <DropdownMenu
         align="end"
         trigger={<IconButton label="More actions" icon={Ellipsis} variant="secondary" />}
         entries={componentActions(c, qc, onConfigure)}
       />
       <Button variant="primary" icon={Settings2} onClick={onConfigure}>
-        Configure
+        {c.configNote ? "View configuration" : "Configure"}
       </Button>
     </header>
   );
@@ -240,7 +285,7 @@ function Lifecycle({ state, enabled, message }: { state: ComponentState; enabled
   );
 }
 
-function Timeline({ transitions }: { transitions: ComponentTransition[] }) {
+function Timeline({ transitions, agent }: { transitions: ComponentTransition[]; agent?: boolean }) {
   const spring = useSpring("snappy");
   // The fetched history and live events can carry the same transition: show it once.
   const seen = new Set<string>();
@@ -254,7 +299,15 @@ function Timeline({ transitions }: { transitions: ComponentTransition[] }) {
     <section className="flex flex-col gap-2">
       <h2 className="text-xs font-medium text-fg-subtle">Transitions</h2>
       {list.length === 0 ? (
-        <p className="text-xs text-fg-subtle">No transitions recorded yet.</p>
+        <p className="text-xs text-fg-subtle">
+          {agent ? (
+            <>
+              The kild agent keeps this one's history: <code className="font-mono text-[11px]">journalctl -u kild-agent</code>
+            </>
+          ) : (
+            "No transitions recorded yet."
+          )}
+        </p>
       ) : (
         <ol className="relative flex flex-col">
           <span aria-hidden className="absolute top-2 bottom-2 left-[5px] w-px bg-line" />
@@ -329,6 +382,7 @@ function ConfigSummary({ c }: { c: ComponentInstance }) {
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-xs font-medium text-fg-subtle">Configuration</h2>
+      {c.configNote && <p className="text-xs text-pretty text-warning">{c.configNote}</p>}
       <dl className="flex flex-col gap-1.5 text-xs">
         {props.map(([k, s]) => (
           <div key={k} className="flex items-baseline gap-2">
@@ -343,7 +397,7 @@ function ConfigSummary({ c }: { c: ComponentInstance }) {
   );
 }
 
-function Configure({ c, open, onOpenChange }: { c: ComponentInstance; open: boolean; onOpenChange(o: boolean): void }) {
+function Configure({ c, open, onOpenChange, focus }: { c: ComponentInstance; open: boolean; onOpenChange(o: boolean): void; focus?: string }) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState(c.config);
   const [tried, setTried] = useState(false);
@@ -364,7 +418,9 @@ function Configure({ c, open, onOpenChange }: { c: ComponentInstance; open: bool
       inUse &&
       !(await confirm({
         title: `Reconfigure ${c.name}?`,
-        body: `${c.name} is in use${c.isDefault ? " as the default for its kind" : ""}. Kild applies the new configuration live; if it is wrong, work that depends on it fails until you fix it. Test the connection first if you can.`,
+        body: c.agent
+          ? `${c.name} runs under the kild agent${c.isDefault ? " as the default for its kind" : ""}. The agent applies the new configuration; if it is wrong, every workload on this host that needs it fails until you fix it.`
+          : `${c.name} is in use${c.isDefault ? " as the default for its kind" : ""}. Kild applies the new configuration live; if it is wrong, work that depends on it fails until you fix it. Test the connection first if you can.`,
         confirmLabel: "Apply configuration",
         danger: true,
       }))
@@ -384,20 +440,35 @@ function Configure({ c, open, onOpenChange }: { c: ComponentInstance; open: bool
     <Sheet
       open={open}
       onOpenChange={onOpenChange}
-      title={`Configure ${c.name}`}
+      title={c.configNote ? c.name : `Configure ${c.name}`}
       description={<span className="font-mono text-2xs">{c.component}</span>}
       footer={
-        <>
+        c.configNote ? (
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
+            Close
           </Button>
-          <Button variant="primary" onClick={save}>
-            Save
-          </Button>
-        </>
+        ) : (
+          <>
+            <Button variant="ghost" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={save}>
+              Save
+            </Button>
+          </>
+        )
       }
     >
-      <SchemaForm schema={c.configSchema} value={draft} onChange={setDraft} showErrors={tried} onTest={(v) => api.testComponent(c.id, v)} />
+      {c.configNote && <p className="mb-3 rounded-md bg-warning/10 px-3 py-2 text-xs text-pretty text-fg">{c.configNote}</p>}
+      <SchemaForm
+        schema={c.configSchema}
+        value={draft}
+        onChange={setDraft}
+        readOnly={!!c.configNote}
+        showErrors={tried}
+        onTest={c.agent ? undefined : (v) => api.testComponent(c.id, v)}
+        focus={focus}
+      />
     </Sheet>
   );
 }

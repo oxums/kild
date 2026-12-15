@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -133,8 +134,9 @@ func (p *l4Proxy) splice(c net.Conn) {
 // listenHint explains a failed listen with the fix.
 func listenHint(port uint32, err error) string {
 	switch {
-	case errors.Is(err, syscall.EADDRINUSE):
-		return fmt.Sprintf("port %d is already in use on this host: find the program with `ss -ltnp 'sport = :%d'` and stop it, or pick another port", port, port)
+	case errors.Is(err, syscall.EADDRINUSE) || strings.Contains(err.Error(), "Only one usage of each socket address"): // Linux, Windows
+		return fmt.Sprintf("port %d is already in use on this host, so the proxy can't listen there. Find the program with `ss -ltnp 'sport = :%d'` and stop it, "+
+			"or give the proxy another port: in the service's Settings › Networking, delete it and add it again (Kild picks a free port)", port, port)
 	case errors.Is(err, syscall.EACCES):
 		return fmt.Sprintf("port %d needs privileges: run Kild as root, or give it the right with `setcap cap_net_bind_service=+ep $(command -v kild)`, or use a port above 1023", port)
 	}

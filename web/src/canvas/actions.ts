@@ -44,6 +44,8 @@ import {
   Scaling,
   PackageOpen,
   FolderUp,
+  UserCog,
+  KeyRound,
 } from "lucide-react";
 import { registerActions, type Action, type ActionCtx } from "@/actions/registry";
 import { bindingOf } from "@/lib/binding";
@@ -52,12 +54,16 @@ import { writeSetting } from "@/settings/screen-write";
 import { canvasHandle, getCopied, setCopied, startRename } from "./handle";
 import { requestIconPicker, requestVariableFilter, signal } from "@/panel/panel-store";
 import { deployFolderTo } from "@/panel/upload";
+import { hasSuperuserSetup } from "@/superuser/logic";
+import { openSuperuser } from "@/superuser/open";
+import { appliedDomainsOf, cardLinks, openUrl } from "./domains";
 import * as ops from "./ops";
 import { openFileBrowser } from "@/files/store";
 import { takeSnapshot } from "@/buckets/snapshots/ops";
 import { snapshotBlocked } from "@/files/snapshot";
 import { cannotMount } from "@/panel/files/ops";
 import { composeIn } from "@/panel/files/menus";
+import { fixPermissions, permsBlocked } from "@/panel/volume-perms";
 
 const P2 = "Arrives in P2";
 const P2b = "Arrives in P2b";
@@ -72,6 +78,10 @@ const res = (c: ActionCtx) => (c.targets[0] ? ops.resourceOf(env(c), c.targets[0
 /** The targeted volume: an attached volume's tab or a standalone volume card. */
 const vol = (c: ActionCtx) => (c.targets.length === 1 ? ops.volumeOf(env(c), c.targets[0]!) : undefined);
 const needVolume = (c: ActionCtx) => needCanvas(c) || (vol(c) ? false : "Select a volume first");
+/** The card's first applied web domain (D75), or the legacy url. */
+const firstUrl = (c: ActionCtx) => cardLinks(res(c))[0]?.url;
+const noUrl = (c: ActionCtx) =>
+  firstUrl(c) ? false : appliedDomainsOf(res(c)?.config?.domains).length ? "No applied public domain yet: apply the staged domain first" : "No public domain: add one in Settings › Networking";
 const plural = (c: ActionCtx, one: string, many: string) => (c.targets.length > 1 ? many.replace("#", String(c.targets.length)) : one);
 
 /** Editing text or with text selected: leave ⌘C, ⌘V, ⌘A to the browser. */
@@ -167,6 +177,7 @@ const actions: Action[] = [
   {
     id: "canvas.deploy",
     title: "Deploy staged changes",
+    keywords: ["restart", "apply"],
     group: "Canvas",
     icon: Rocket,
     disabled: (c) => (env(c) ? false : "Open an environment first") || (ops.view(env(c))?.changeset?.changes.length ? false : "No staged changes"),
@@ -196,7 +207,7 @@ const actions: Action[] = [
       canvas()?.openResource(c.targets[0]!);
     },
   },
-  { id: "service.copyUrl", title: "Copy URL", group: "Service", icon: Link2, disabled: (c) => needOne(c) || (res(c)?.url ? false : "No public URL"), run: (c) => ops.copyText(res(c)!.url!, "URL") },
+  { id: "service.copyUrl", title: "Copy URL", group: "Service", icon: Link2, disabled: (c) => needOne(c) || noUrl(c), run: (c) => ops.copyText(firstUrl(c)!, "URL") },
   { id: "service.copyHost", title: "Copy internal hostname", group: "Service", icon: Server, disabled: needOne, run: (c) => ops.copyText(res(c)!.internalHost, "hostname") },
   { id: "service.copyId", title: "Copy id", group: "Service", icon: Copy, disabled: needOne, run: (c) => ops.copyText(c.targets[0]!, "id") },
   {
@@ -205,8 +216,8 @@ const actions: Action[] = [
     group: "Service",
     icon: ArrowUpRight,
     shortcut: ["o"],
-    disabled: (c) => needOne(c) || (res(c)?.url ? false : "No public URL"),
-    run: (c) => void window.open(res(c)!.url!, "_blank", "noopener"),
+    disabled: (c) => needOne(c) || noUrl(c),
+    run: (c) => openUrl(firstUrl(c)!),
   },
   {
     id: "service.redeploy",
@@ -248,6 +259,17 @@ const actions: Action[] = [
   tab("service.metrics", "Metrics", "metrics", Activity),
   tab("service.settings", "Settings", "settings", Settings),
   tab("service.shell", "Shell", "shell", SquareTerminal),
+  {
+    // Context menus only: the palette lists "Superuser setup: <service>" for every service with one (shell/CommandPalette.tsx).
+    id: "service.superuser",
+    title: "Superuser setup…",
+    group: "Service",
+    icon: KeyRound,
+    keywords: ["admin", "login", "password", "credentials", "setup link", "first user"],
+    when: () => false,
+    disabled: (c) => needOne(c) || (!hasSuperuserSetup(res(c)?.config) ? "It has no superuser setup: add one in Settings › Superuser" : !res(c)?.status ? "Deploy it first: the login appears once it runs" : false),
+    run: (c) => openSuperuser(c.targets[0]!),
+  },
   {
     id: "service.duplicate",
     title: (c) => plural(c, "Duplicate", "Duplicate #"),
@@ -337,6 +359,15 @@ const actions: Action[] = [
     keywords: ["files", "explorer", "upload", "download"],
     disabled: needVolume,
     run: (c) => openFileBrowser(c.targets[0]!, vol(c)?.volume.name ?? "volume"),
+  },
+  {
+    id: "volume.fixPermissions",
+    title: "Fix permissions…",
+    group: "Volume",
+    icon: UserCog,
+    keywords: ["owner", "chown", "permission denied", "eacces", "uid", "non-root", "user"],
+    disabled: (c) => needVolume(c) || permsBlocked(env(c), c.targets[0]!),
+    run: (c) => void fixPermissions(env(c), c.targets[0]!),
   },
   { id: "volume.snapshot", title: "Snapshot", group: "Volume", icon: Camera, keywords: ["backup", "point in time"], disabled: (c) => needVolume(c) || snapshotBlocked(env(c), c.targets[0]!), run: (c) => void takeSnapshot(env(c), c.targets[0]!) },
   {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FileView, Volume } from "@/api/types";
-import { attachRows, freeMountPath, moreLabel, mountPathError, nodeHeight, volumeUsage, type AttachRow } from "./attach";
+import { attachRows, freeMountPath, moreLabel, mountPathError, nodeHeight, usageLine, volumeUsage, type AttachRow } from "./attach";
 
 const vol = (id: string): Volume => ({ id, name: id, usedBytes: 0, sizeBytes: 1, mountPath: `/${id}` });
 const file = (id: string): FileView => ({ id, path: `/config/${id}`, name: id, source: "text", template: true, sealed: false, binary: false, mode: "0444", sizeBytes: 3 });
@@ -61,9 +61,26 @@ describe("volume sizes", () => {
 
 describe("volume usage bar (Files tab)", () => {
   it("uses the volume's own size, or its group's shared max", () => {
-    expect(volumeUsage({ usedBytes: 25, sizeBytes: 100 }, [])).toEqual({ used: 25, limit: 100, pct: 0.25, grouped: false });
-    expect(volumeUsage({ usedBytes: 5, sizeBytes: 0, sizeGroup: "g" }, [{ id: "g", usedBytes: 50, maxBytes: 200 }])).toEqual({ used: 50, limit: 200, pct: 0.25, grouped: true });
+    expect(volumeUsage({ usedBytes: 25, sizeBytes: 100 }, [])).toEqual({ used: 25, limit: 100, pct: 0.25, grouped: false, state: "measured" });
+    expect(volumeUsage({ usedBytes: 5, sizeBytes: 0, sizeGroup: "g" }, [{ id: "g", usedBytes: 50, maxBytes: 200 }])).toEqual({ used: 50, limit: 200, pct: 0.25, grouped: true, state: "measured" });
+    expect(volumeUsage({ usedBytes: 0, sizeBytes: 100, usage: "notDeployed" }, []).state).toBe("notDeployed");
     expect(volumeUsage({ usedBytes: 300, sizeBytes: 100 }, undefined).pct).toBe(1);
     expect(volumeUsage({ usedBytes: 3, sizeBytes: 0 }, undefined).pct).toBe(0);
+  });
+});
+
+describe("volume usage line (canvas tab, Files tab)", () => {
+  const G = 2 ** 30;
+  it("shows measured usage against the limit, or the group", () => {
+    expect(usageLine({ usedBytes: 2.7 * G, sizeBytes: 10 * G, usage: "measured" })).toEqual({ used: "2.7gb", rest: "/10gb", label: "2.7gb of 10gb used" });
+    expect(usageLine({ usedBytes: 2.7 * G, sizeBytes: 10 * G })).toMatchObject({ used: "2.7gb", rest: "/10gb" }); // older servers: measured
+    expect(usageLine({ usedBytes: 2.7 * G, sizeBytes: 0, usage: "measured" }, "media")).toMatchObject({ used: "2.7gb", rest: " · media" });
+  });
+  it("never shows a number for a volume with nothing on disk yet", () => {
+    expect(usageLine({ usedBytes: 0, sizeBytes: 10 * G, usage: "notDeployed" })).toEqual({ used: "not deployed", rest: " · 10gb", label: "not deployed yet, 10gb limit" });
+    expect(usageLine({ usedBytes: 0, sizeBytes: 0, usage: "notDeployed" }, "media").rest).toBe(" · media");
+  });
+  it("leaves the number out while measuring (a skeleton stands in)", () => {
+    expect(usageLine({ usedBytes: 0, sizeBytes: 10 * G, usage: "unknown" })).toEqual({ used: null, rest: "/10gb", label: "measuring usage, 10gb limit" });
   });
 });

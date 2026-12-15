@@ -357,3 +357,100 @@ func TestConfigRendering(t *testing.T) {
 		t.Error("a TLS-off host is in a certificate policy")
 	}
 }
+
+// TestBadRoutesDoNotBlockTheRest (D78): an invalid route, two routes on one
+// public port, a port in use, or web routes Caddy can't load never keep the
+// other routes, above all the TCP proxies, from being served. Before, any of
+// them rejected or rolled back the whole table: nothing listened at all.
+func TestBadRoutesDoNotBlockTheRest(t *testing.T) {
+	echo, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = echo.Close() }()
+	go func() {
+		for {
+			c, err := echo.Accept()
+			if err != nil {
+				return
+			}
+			go func() { _, _ = io.Copy(c, c); _ = c.Close() }()
+		}
+	}()
+	busy, err := net.Listen("tcp", "127.0.0.1:0") // another program on a public port
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = busy.Close() }()
+	busyPort := uint32(busy.Addr().(*net.TCPAddr).Port)
+	cfg, _, httpsPort := testConfig(t, nil)
+	r := startRouter(t, cfg)
+	free := uint32(freePort(t))
+	ep := []*ingressv1.Endpoint{{Address: echo.Addr().String(), State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE}}
+	snap := &ingressv1.RouteSnapshot{Generation: 1,
+		HttpRoutes: []*ingressv1.HttpRoute{{Id: "bad", Hosts: []string{"not a host!"}}},
+		L4Routes: []*ingressv1.L4Route{
+			{Id: "mc", Protocol: "tcp", Port: free, Endpoints: ep},
+			{Id: "dup", Protocol: "tcp", Port: free, Endpoints: ep},
+			{Id: "busy", Protocol: "tcp", Port: busyPort, Endpoints: ep},
+		}}
+	res, err := r.ApplyRoutes(context.Background(), connect.NewRequest(&ingressv1.ApplyRoutesRequest{Snapshot: snap}))
+	if err != nil {
+		t.Fatalf("one bad route must not reject the table: %v", err)
+	}
+	ping := func(port uint32) {
+		t.Helper()
+		c, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))), 2*time.Second)
+		if err != nil {
+			t.Fatalf("the TCP proxy on %d doesn't listen: %v", port, err)
+		}
+		defer func() { _ = c.Close() }()
+		_ = c.SetDeadline(time.Now().Add(2 * time.Second))
+		_, _ = c.Write([]byte("hi"))
+		buf := make([]byte, 2)
+		if _, err := io.ReadFull(c, buf); err != nil || string(buf) != "hi" {
+			t.Fatalf("through the proxy: %q %v", buf, err)
+		}
+	}
+	ping(free)
+	want := map[string]string{"bad": "not a valid hostname", "dup": "already used", "busy": "already in use"}
+	for _, st := range res.Msg.Statuses {
+		if w, ok := want[st.RouteId]; ok {
+			if st.State != ingressv1.RouteState_ROUTE_STATE_ERROR || !strings.Contains(st.Message, w) {
+				t.Errorf("%s: want an error saying %q, got %v %q", st.RouteId, w, st.State, st.Message)
+			}
+			delete(want, st.RouteId)
+		}
+	}
+	if len(want) > 0 {
+		t.Errorf("no status for %v", want)
+	}
+
+	// Web routes Caddy can't load (its HTTPS port taken): the TCP proxy still
+	// follows the table, the web route says why, and the router stays healthy
+	// (an unhealthy router was restarted, which closed every TCP listener).
+	_ = busy.Close()
+	if hold, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(httpsPort))); err == nil {
+		defer func() { _ = hold.Close() }()
+	}
+	moved := uint32(freePort(t))
+	snap = &ingressv1.RouteSnapshot{Generation: 2,
+		HttpRoutes: []*ingressv1.HttpRoute{{Id: "web", Hosts: []string{"web.localhost"}, Endpoints: ep}},
+		L4Routes:   []*ingressv1.L4Route{{Id: "mc", Protocol: "tcp", Port: moved, Endpoints: ep}}}
+	_, applyErr := r.ApplyRoutes(context.Background(), connect.NewRequest(&ingressv1.ApplyRoutesRequest{Snapshot: snap}))
+	ping(moved)
+	if err := r.health(context.Background()); err != nil {
+		t.Fatalf("health: %v", err)
+	}
+	if applyErr != nil {
+		st, err := r.GetStatus(context.Background(), connect.NewRequest(&ingressv1.GetStatusRequest{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, s := range st.Msg.Statuses {
+			if s.RouteId == "web" && s.State != ingressv1.RouteState_ROUTE_STATE_ERROR {
+				t.Errorf("web route after a failed load: %v", s)
+			}
+		}
+	}
+}

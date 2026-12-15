@@ -1,16 +1,30 @@
 # MariaDB. Format: docs/templates.md. Same variables as the MySQL template, so apps switch freely.
+# Sources: the mariadb Docker Official Image (https://hub.docker.com/_/mariadb and
+# https://mariadb.com/kb/en/mariadb-server-docker-official-image-environment-variables/):
+# MARIADB_ROOT_PASSWORD / MARIADB_DATABASE are read on first start only, data in
+# /var/lib/mysql; MARIADB_AUTO_UPGRADE runs mariadb-upgrade when a newer image starts on
+# older data (picking a newer version later needs it). Dumps use mariadb-dump
+# --single-transaction (https://mariadb.com/kb/en/mariadb-dump/), the password through
+# MYSQL_PWD so it never shows in the process list.
 services:
   mariadb:
     image: mariadb:${VERSION}
     environment:
       MARIADB_ROOT_PASSWORD: ${{ secret(32) }}
       MARIADB_DATABASE: app
+      MARIADB_AUTO_UPGRADE: "1"
     volumes:
       - data:/var/lib/mysql
     x-kild:
       name: MariaDB
       kind: database
       icon: { kind: svgl, value: mariadb }
+      superuser:
+        title: MariaDB root login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; use it for your own client.'
+        from:
+          - env: { user: MYSQLUSER, password: MARIADB_ROOT_PASSWORD }
       engine: mysql
       port: 3306
       connect: [DATABASE_URL]
@@ -23,8 +37,8 @@ services:
         MYSQL_URL: mysql://root:${{ MARIADB_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:3306/${{ MARIADB_DATABASE }}
         DATABASE_URL: mysql://root:${{ MARIADB_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:3306/${{ MARIADB_DATABASE }}
       backup:
-        dump: [sh, -c, 'mariadb-dump --single-transaction --routines --triggers -uroot -p"$$MARIADB_ROOT_PASSWORD" "$$MARIADB_DATABASE"']
-        restore: [sh, -c, 'mariadb -uroot -p"$$MARIADB_ROOT_PASSWORD" "$$MARIADB_DATABASE"']
+        dump: [sh, -c, 'export MYSQL_PWD="$$MARIADB_ROOT_PASSWORD"; exec mariadb-dump -uroot --single-transaction --quick --routines --triggers --events "$$MARIADB_DATABASE"']
+        restore: [sh, -c, 'export MYSQL_PWD="$$MARIADB_ROOT_PASSWORD"; exec mariadb -uroot "$$MARIADB_DATABASE"']
 volumes:
   data:
     x-kild: { backup: true }
@@ -43,4 +57,5 @@ x-kild:
     - name: VERSION
       title: Version
       setting: ui.add.versions.mariadb
-      default: "11.8"
+      description: 12.3 and 11.8 are long-term support.
+      default: "12.3"

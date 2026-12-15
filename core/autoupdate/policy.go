@@ -75,19 +75,19 @@ func inherit(v string, s config.StringSetting, cfg *config.Resolver, ch config.C
 // Policy resolves the settings against the defaults of chain.
 func (s Settings) Policy(cfg *config.Resolver, ch config.Chain) Policy {
 	p := Policy{
-		Mode:     inherit(s.Mode, setDefMode, cfg, ch),
-		Source:   strings.TrimSpace(s.Source),
-		Track:    inherit(s.Track, setDefTrack, cfg, ch),
-		Pattern:  strings.TrimSpace(s.Pattern),
-		Schedule: strings.TrimSpace(s.Schedule),
-		Window:   inherit(s.Window, setDefWindow, cfg, ch),
-		Before:   inherit(s.Before, setDefBefore, cfg, ch),
-		Soak:     time.Duration(s.Soak * float64(time.Second)),
-		Rollback: s.Rollback == nil || *s.Rollback,
-		Restore:  s.Restore,
-		Skip:     splitList(s.Skip + "," + setDefSkip.Get(cfg, ch)),
+		Mode:         inherit(s.Mode, setDefMode, cfg, ch),
+		Source:       strings.TrimSpace(s.Source),
+		Track:        inherit(s.Track, setDefTrack, cfg, ch),
+		Pattern:      strings.TrimSpace(s.Pattern),
+		Schedule:     strings.TrimSpace(s.Schedule),
+		Window:       inherit(s.Window, setDefWindow, cfg, ch),
+		Before:       inherit(s.Before, setDefBefore, cfg, ch),
+		Soak:         time.Duration(s.Soak * float64(time.Second)),
+		Rollback:     s.Rollback == nil || *s.Rollback,
+		Restore:      s.Restore,
+		Skip:         splitList(s.Skip + "," + setDefSkip.Get(cfg, ch)),
 		WindowLength: setDefWindowLength.Get(cfg, ch),
-		DBMajor:  setDBMajor.Get(cfg, ch),
+		DBMajor:      setDBMajor.Get(cfg, ch),
 	}
 	if s.WindowLength > 0 {
 		p.WindowLength = time.Duration(s.WindowLength * float64(time.Minute))

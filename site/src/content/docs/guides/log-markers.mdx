@@ -1,0 +1,48 @@
+---
+title: Log line markers
+description: Colour your app's log lines and show steps with stopwatches, countdowns, health-check bars and killed processes, by starting a line with a [kild:…] marker.
+sidebar:
+  order: 4
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Start a log line with a `[kild:…]` marker and Kild's log view draws it specially. The marker itself is hidden: search, filters, copy, share and download only see the rest of the line. Kild's own build and deploy lines use them, and your app can too.
+
+```sh
+echo "[kild:step] Migrating the database"
+./migrate
+echo "[kild:green] Migrations done"
+```
+
+## Markers
+
+| Marker | What you see |
+|---|---|
+| `[kild:blue]`, `[kild:red]`, `[kild:green]`, `[kild:yellow]`, `[kild:purple]`, `[kild:orange]`, `[kild:cyan]`, `[kild:pink]`, `[kild:gray]` | The line in that colour (your theme's colours) |
+| `[kild:step]` | A purple line with a spinner and a stopwatch at the end. When the next line arrives the spinner goes and the stopwatch keeps the step's time. |
+| `[kild:estimated_wait:30]` | A countdown from 30 seconds at the end of the line. At 0 a spinner takes its place. The next line hides it. |
+| `[kild:healthcheck:300]` | A yellow line with a bar of the time left (300 seconds) at the end, until the next line. `[kild:healthcheck:240/300]` means 240 seconds left of a 300-second budget. |
+| `[kild:killed]` | A dark red line with a skull at the start. |
+
+## Rules
+
+- The marker must be the very first thing on the line: no spaces, timestamps or colour codes before it. Loggers that add a prefix (a time, a level) hide it: print these lines with a plain `echo` or `print`.
+- One space after the marker is dropped, so `[kild:step] Build` and `[kild:step]Build` look the same.
+- Seconds are whole or decimal numbers (`30`, `2.5`).
+- A marker Kild doesn't know (`[kild:magenta]`, `[kild:step:3]`) stays in the line as plain text, so a typo is easy to spot.
+- "The next line" is the next line of the same stream (stdout, stderr) and deployment. Durations come from the lines' timestamps, so opening an old log shows each step's final time, not a running clock.
+
+## Settings
+
+- `logs.markers.scope`: who may use markers. `all` (default): any line. `kild`: only Kild's deploy lines and the build logs (your build output included); a running app's markers stay visible as text, so it can't print a line that looks like Kild's. `off`: none.
+- `ui.logs.markers`: turn the colours, timers and icons off in the log view (the marker stays hidden).
+- `ui.logs.marker_tick`: how often running stopwatches and countdowns redraw.
+
+## In the API
+
+`GET /v1/resources/{id}/logs`, the log stream and the live `resource.<id>.logs` topic give each line a `marker` field (`step`, `red`, `estimated_wait:30`, `healthcheck:240/300`…) and the text without it. The raw line is `[kild:<marker>] <text>`. Filters match the text without the marker. `kild logs` colours marked lines, and `kild logs --json` includes `marker`.
+
+<Aside>
+Lines stored before Kild understood markers are shown as they were written, tag included.
+</Aside>

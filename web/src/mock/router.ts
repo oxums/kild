@@ -13,14 +13,17 @@ const format: RouterFormat = {
   terminal: ["block", "redirect", "respond"],
   supported: { fields: null, actions: null },
   placeholders: ["{path}", "{query}", "{uri}", "{host}"],
-  pagePlaceholders: ["{{service}}", "{{retry_after}}", "{{request_id}}", "{{status}}"],
+  pagePlaceholders: ["{{service}}", "{{retry_after}}", "{{request_id}}", "{{status}}", "{{state}}", "{{accent}}"],
   limits: { maxRules: 50, maxConditions: 20, maxValues: 100, maxBodyBytes: 65536, maxPattern: 512, maxPageBytes: 65536, maxBypass: 50 },
   builtinPages: {
     upstreamError: builtin("{{service}} is not responding", "The app did not answer in time. Try again in a moment."),
     deploying: builtin("{{service}} is starting", "Try again in {{retry_after}} seconds."),
     waking: builtin("{{service}} is waking up", "Reload in a few seconds."),
     maintenance: builtin("{{service}} is down for maintenance", "Back shortly. Try again in {{retry_after}} seconds."),
+    failed: builtin("Deploy failed", "The latest deploy of {{service}} failed. Its owner can open the deploy's logs in Kild."),
+    building: `<!doctype html><meta charset="utf-8"><body style="margin:0;min-height:100vh;background:#111112;color:#f4f4f5;font:16px system-ui;display:flex;flex-direction:column;justify-content:space-between;padding:48px;box-sizing:border-box"><h1 style="margin:0;font-size:72px">{{state}}</h1><p>Retrying in <b style="color:{{accent}}">{{retry_after}}s</b></p>`,
   },
+  building: { enabled: true, enabledFrom: "default", retryAfter: 5, accent: "#8f86f7" },
 };
 
 function test(c: Cond, req: { method: string; path: string; headers: Record<string, string> }): boolean {
@@ -93,11 +96,24 @@ export function mockRouter(): RouterApi {
       };
     },
     hits: async (_rid, hours) => ({ since: new Date(Date.now() - hours * 3_600_000).toISOString(), hits: {} }),
-    maintenance: async (rid) => maint.get(rid) ?? { enabled: false, active: false },
+    maintenance: async (rid) => maint.get(rid) ?? { enabled: false, active: false, teamBypass: false, teamDefault: false, teamDefaultFrom: "default" },
     async setMaintenance(rid, m) {
-      const v: MaintenanceView = { ...m, active: m.enabled && (!m.startsAt || new Date(m.startsAt).getTime() <= Date.now()), updatedAt: new Date().toISOString() };
+      const v: MaintenanceView = {
+        ...m,
+        active: m.enabled && (!m.startsAt || new Date(m.startsAt).getTime() <= Date.now()),
+        updatedAt: new Date().toISOString(),
+        teamBypass: m.allowTeam ?? false,
+        teamDefault: false,
+        teamDefaultFrom: "default",
+      };
       maint.set(rid, v);
       return v;
+    },
+    async bypassLink(rid, path = "/") {
+      const m = maint.get(rid);
+      if (!m?.enabled) throw new ApiError(409, "Maintenance is off", "This service is not in maintenance, so its address already reaches the app. Open it directly.");
+      if (!m.teamBypass) throw new ApiError(409, "Team members don't get through", 'Turn on "Team members get through" in the Router tab first.');
+      return { url: `https://example.com${path}${path.includes("?") ? "&" : "?"}kild_bypass=mock`, expiresAt: new Date(Date.now() + 12 * 3_600_000).toISOString() };
     },
     projectPages: async (pid) => pages.get(pid) ?? {},
     async setProjectPages(pid, p) {

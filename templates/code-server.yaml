@@ -1,0 +1,48 @@
+# code-server: VS Code in the browser, by Coder.
+# Followed the official docs:
+#   https://coder.com/docs/code-server/install#docker   (image codercom/code-server, port 8080, /home/coder)
+#   https://coder.com/docs/code-server/FAQ               (PASSWORD / HASHED_PASSWORD; a dev server inside is at /proxy/<port>/)
+# The whole home directory is one volume, so settings (~/.config), extensions (~/.local) and your
+# projects survive redeploys. The image's entrypoint already binds 0.0.0.0:8080. The password is
+# generated once; code-server asks for it on every new browser.
+services:
+  code-server:
+    image: codercom/code-server:${VERSION}
+    environment:
+      PASSWORD: ${{ secret(24) }}
+    ports: ["8080"]
+    volumes: ["home:/home/coder"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    x-kild:
+      name: code-server
+      icon: { kind: svgl, value: vscode }
+      superuser:
+        title: code-server password
+        kind: credentials
+        hint: 'code-server asks only for the password. Change it by editing PASSWORD in the Variables tab and redeploying.'
+        from:
+          - env: { password: PASSWORD }
+      domains:
+        - port: 8080
+volumes:
+  home:
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: code-server
+  title: code-server
+  description: VS Code in the browser behind a generated password, with your home directory (settings, extensions, projects) on a volume.
+  category: tool
+  tags: [ide, vscode, editor, development]
+  icon: { kind: svgl, value: vscode }
+  docs: https://coder.com/docs/code-server/install#docker
+  order: 31
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "4.150.0"
+      description: Tag of codercom/code-server (Debian based).

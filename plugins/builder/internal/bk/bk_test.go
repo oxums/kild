@@ -150,3 +150,22 @@ func TestCauseOf(t *testing.T) {
 		t.Errorf("plain line got a cause: %q", c)
 	}
 }
+
+// D72: no git or archive is an empty context, only with an inline Dockerfile.
+func TestEmptySourceNeedsInlineDockerfile(t *testing.T) {
+	c := &Config{}
+	if p, _ := ValidateSource(c, &builderv1.Source{}); p != "/source" {
+		t.Errorf("no source and no inline Dockerfile: %q", p)
+	}
+	if p, _ := ValidateSource(c, &builderv1.Source{DockerfileInline: "FROM alpine", RootDir: "app"}); p != "/source/rootDir" {
+		t.Errorf("an empty context with a root directory: %q", p)
+	}
+	dir := filepath.Join(t.TempDir(), "src")
+	co, err := Fetch(t.Context(), c, &builderv1.Source{DockerfileInline: "FROM alpine"}, dir, func(string) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ents, err := os.ReadDir(co.Root); err != nil || len(ents) != 0 || co.Root != dir {
+		t.Errorf("empty context %q: %v %v", co.Root, ents, err)
+	}
+}

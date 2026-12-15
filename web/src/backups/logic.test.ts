@@ -94,6 +94,10 @@ describe("restore", () => {
     expect(targetMismatch(bk({ method: "archive", engine: "" }), res({ kind: "database", name: "db" }))).toMatch(/not a running database/);
     expect(targetMismatch(bk({}), res({ kind: "database", name: "pg2", source: { image: "postgres:16" } }))).toBeNull();
     expect(targetMismatch(bk({ engine: "mysql" }), res({ kind: "database", name: "m", source: { image: "mariadb:11" } }))).toBeNull();
+    // Engine names match the server's: a mongo dump restores into a mongo image.
+    expect(targetMismatch(bk({ engine: "mongo" }), res({ kind: "database", name: "docs", source: { image: "mongo:8.0" } }))).toBeNull();
+    expect(targetMismatch(bk({ engine: "dragonfly" }), res({ kind: "database", name: "cache", source: { image: "docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.0" } }))).toBeNull();
+    expect(targetMismatch(bk({ engine: "qdrant" }), res({ kind: "database", name: "vec", source: { image: "redis:7" } }))).toMatch(/runs redis/);
   });
   it("derives steps and progress", () => {
     expect(stepsOf({ steps: [], state: "restoring" }).map((s) => s.state)).toEqual(["done", "running", "pending", "pending"]);

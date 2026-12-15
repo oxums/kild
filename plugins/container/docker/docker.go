@@ -89,6 +89,7 @@ type Config struct {
 	SystemLogLines        int            `json:"systemLogLines"`
 	MinStatsMs            int            `json:"minStatsMs"`
 	PullPolicy            string         `json:"pullPolicy"`
+	PullProgressMs        int            `json:"pullProgressMs"`
 	RegistryAuth          string         `json:"registryAuth"`
 	EmulatedArchitectures []string       `json:"emulatedArchitectures"`
 	EventRetryMs          int            `json:"eventRetryMs"`
@@ -172,6 +173,7 @@ var instanceSchema = func() []byte {
     "systemLogLines": {"type": "integer", "default": 200, "minimum": 0, "maximum": 10000, "title": "Backend messages kept per workload", "description": "Pulled, started, stopping…, kept in memory.", "x-ui": {"group": "Logs", "order": 73, "advanced": true}},
     "minStatsMs": {"type": "integer", "default": 500, "minimum": 100, "maximum": 60000, "title": "Fastest stats interval", "x-ui": {"group": "Logs", "order": 74, "unit": "ms", "advanced": true}},
     "pullPolicy": {"type": "string", "default": "missing", "enum": ["missing", "always"], "title": "Pull images", "description": "missing: only when the daemon does not have the image. Images pinned by digest are never pulled twice.", "x-ui": {"group": "Images", "order": 80}},
+    "pullProgressMs": {"type": "integer", "default": 500, "minimum": 50, "maximum": 60000, "title": "Pull progress interval", "description": "How often a pull's per-layer progress is handed to Kild (the deployment's pull card).", "x-ui": {"group": "Images", "order": 81, "unit": "ms", "advanced": true}},
     "registryAuth": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Registry logins",
       "description": "A Docker config.json: run docker login <host> and paste ~/.docker/config.json, or write {\"auths\":{\"ghcr.io\":{\"username\":\"me\",\"password\":\"<token>\"}}}. Encrypted at rest. Plain-HTTP registries must be listed in the daemon's own config (daemon.json insecure-registries, or Podman's registries.conf).",
       "x-ui": {"group": "Images", "order": 81, "widget": "textarea"}},
@@ -221,7 +223,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 
 func newBackend(env *sdk.Env) *backend {
 	b := &backend{env: env, ops: map[string]*op{}, watchers: map[chan *containerv1.WatchResponse]watchFilter{},
-		stopping: map[string]bool{}, sysLogs: map[string][]*containerv1.LogEntry{}}
+		stopping: map[string]bool{}, sysLogs: map[string][]*containerv1.LogEntry{}, pulls: map[string]*containerv1.ImagePull{}}
 	b.ctx, b.cancel = context.WithCancel(context.Background())
 	return b
 }
@@ -243,6 +245,7 @@ type backend struct {
 	watchers map[chan *containerv1.WatchResponse]watchFilter
 	stopping map[string]bool
 	sysLogs  map[string][]*containerv1.LogEntry
+	pulls    map[string]*containerv1.ImagePull // image pull of each workload's apply, by handle, until it is deleted
 	started  bool
 }
 

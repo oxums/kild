@@ -32,6 +32,8 @@ export async function stage(envId: string, resourceId: string, patch: ResourcePa
   if (patch.name !== undefined) visible.name = patch.name;
   if (patch.icon !== undefined) visible.icon = patch.icon;
   if (patch.config !== undefined) visible.config = patch.config;
+  // "Starts after" reads resource.dependsOn: without this the list didn't change until a refetch.
+  if (patch.dependsOn !== undefined) visible.dependsOn = patch.dependsOn;
   if (patch.hostname) Object.assign(visible, { hostname: patch.hostname, hostnameAuto: false, internalHost: `${patch.hostname}.internal` });
   else if (patch.hostname === "" && before) {
     // Back to auto; best guess until the server's event (it may add a -2 suffix on a clash).
@@ -77,15 +79,30 @@ async function applyOrConfirm(envId: string, input: { message?: string; deploy: 
       return null;
     }
     if (!(e instanceof ApiError && e.code === "confirmation_required")) throw e;
-    const names = (queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.changeset?.changes ?? []).filter((c) => c.op === "delete").map((c) => `“${c.resourceName}”`);
+    // The typed confirmation is asked here, when the delete takes effect, not when it is staged (owner's call).
+    const raw = (queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.changeset?.changes ?? []).filter((c) => c.op === "delete").map((c) => c.resourceName);
+    const names = raw.map((n) => `“${n}”`);
     const ok = await confirm({
       title: names.length === 1 ? `Delete ${names[0]}?` : `Delete ${names.length || "these"} services?`,
       body: `${names.length > 1 ? `${names.join(", ")} are` : "It is"} removed when the changes apply: deployments stop and attached data is gone for good.`,
       confirmLabel: input.deploy ? "Delete and deploy" : "Delete and apply",
       danger: true,
+      typeToConfirm: raw.length === 1 ? raw[0] : `delete ${raw.length}`,
     });
     return ok ? api.applyChangeset(envId, { ...input, confirmDestructive: true }) : null;
   }
+}
+
+/**
+ * Undoes an optimistic edit by putting back the view from before it. Live events that landed
+ * meanwhile (its seq moved: a status change, someone's deploy) would be undone with it, so then
+ * the view is refetched as well.
+ */
+export function restoreView(envId: string, before: EnvironmentView) {
+  const key = qk.env(envId);
+  const moved = queryClient.getQueryData<EnvironmentView>(key)?.seq !== before.seq;
+  queryClient.setQueryData(key, before);
+  if (moved) void queryClient.invalidateQueries({ queryKey: key });
 }
 
 /** Refetches the env view after the draft changes shape. The server merges your draft into

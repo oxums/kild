@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -81,10 +82,14 @@ func (s *Server) checkRouterConfig(k domain.ResourceKind, set map[string]any) er
 	}
 	raw, hasRules := set["routerRules"]
 	pages, hasPages := set["errorPages"]
-	if !hasRules && !hasPages {
+	building, hasBuilding := set["buildingPage"]
+	if !hasRules && !hasPages && !hasBuilding {
 		return nil
 	}
 	var errs []string
+	if _, ok := building.(bool); hasBuilding && !ok {
+		errs = append(errs, fmt.Sprintf("config.buildingPage: %v is not true or false; set true to show the building page, false to hide it, or null to follow router.pages.building", building))
+	}
 	if hasRules {
 		var rs []router.Rule
 		if err := remarshal(raw, &rs); err != nil {
@@ -129,6 +134,15 @@ type RouterFormat struct {
 	PagePlaceholders []string     `json:"pagePlaceholders"`
 	Limits           RouterLimits `json:"limits"`
 	BuiltinPages     router.Pages `json:"builtinPages" doc:"Kild's own pages, a starting point for custom ones."`
+	Building         BuildingPage `json:"building" doc:"The building page's settings for the project."`
+}
+
+// BuildingPage is how the project's building page is set (router.pages.*).
+type BuildingPage struct {
+	Enabled     bool   `json:"enabled" doc:"router.pages.building: what a service without config.buildingPage does."`
+	EnabledFrom string `json:"enabledFrom" doc:"Where enabled is set: default, file, env, instance, workspace or project."`
+	RetryAfter  int    `json:"retryAfter" doc:"router.pages.deploying_retry: seconds between checks."`
+	Accent      string `json:"accent" doc:"router.pages.accent: {{accent}} in pages."`
 }
 
 // RouterLimits are the limits that apply to a project.
@@ -152,8 +166,55 @@ type TryResult struct {
 // MaintenanceView is a service's maintenance mode.
 type MaintenanceView struct {
 	router.Maintenance
-	Active    bool      `json:"active" doc:"On right now."`
-	UpdatedAt time.Time `json:"updatedAt,omitzero"`
+	Active          bool      `json:"active" doc:"On right now."`
+	UpdatedAt       time.Time `json:"updatedAt,omitzero"`
+	TeamBypass      bool      `json:"teamBypass" doc:"Team members get through: allowTeam, else teamDefault."`
+	TeamDefault     bool      `json:"teamDefault" doc:"router.maintenance.allow_team for this service's environment: what an absent allowTeam means."`
+	TeamDefaultFrom string    `json:"teamDefaultFrom" doc:"Where teamDefault is set: default, file, env, instance, workspace, project or environment."`
+}
+
+// BypassLink is a team member's way past a service's maintenance page (D66).
+type BypassLink struct {
+	URL       string    `json:"url" doc:"Open it in a browser: the router sets a cookie and redirects to the same address without the secret. Anyone holding it gets through, so share it only with your team."`
+	ExpiresAt time.Time `json:"expiresAt" doc:"When the cookie it sets runs out (router.maintenance.bypass_ttl), or when maintenance is scheduled to end if sooner. Switching maintenance off ends every link at once."`
+}
+
+// serviceURL is where a service is served: its URL, else its first custom
+// then generated domain ("" when it has none).
+func serviceURL(r *domain.Resource) string {
+	sp := specOf(r)
+	if sp.URL != "" {
+		return sp.URL
+	}
+	var doms []struct {
+		Kind string `json:"kind"`
+		Host string `json:"host"`
+	}
+	_ = remarshal(sp.Config["domains"], &doms)
+	for _, kind := range []string{"custom", "generated"} {
+		for _, d := range doms {
+			if d.Kind == kind && d.Host != "" {
+				return "https://" + d.Host
+			}
+		}
+	}
+	return ""
+}
+
+// bypassURL puts the secret on base (scheme and host) at path ("/x?y=1#z").
+func bypassURL(base, path, secret string) (string, error) {
+	u, err := url.Parse(base)
+	if err != nil || u.Host == "" {
+		return "", fmt.Errorf("the service's address %q is not a URL", base)
+	}
+	ref, err := url.Parse(path)
+	if err != nil || ref.Scheme != "" || ref.Host != "" || !strings.HasPrefix(ref.Path, "/") {
+		return "", fmt.Errorf("%w: path %q is not a path on the service; write it like /admin?tab=users", store.ErrInvalid, path)
+	}
+	q := ref.Query()
+	q.Set(router.BypassQuery, secret)
+	out := url.URL{Scheme: u.Scheme, Host: u.Host, Path: ref.Path, RawQuery: q.Encode(), Fragment: ref.Fragment}
+	return out.String(), nil
 }
 
 // RuleHits counts how often each rule decided a request.
@@ -177,10 +238,18 @@ func (s *Server) registerRouter() {
 			if _, err := me(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			c := edge.Chain(in.Project)
+			c := s.edge.Chain(ctx, in.Project, "")
 			l := s.edge.Limits(c)
-			return &struct{ Body RouterFormat }{RouterFormat{Fields: router.Fields, Ops: router.Ops, Actions: router.Actions, Terminal: []string{"block", "redirect", "respond"},
-				Supported: s.routerCaps(ctx), Placeholders: router.Placeholders, PagePlaceholders: router.PagePlaceholders, BuiltinPages: router.BuiltinPages(),
+			on := s.cfg.Resolve(edge.SetBuildingPage.Key, c)
+			from := string(on.Source)
+			if on.Ref != nil {
+				from = string(on.Ref.Scope)
+			}
+			enabled, _ := on.Value.(bool)
+			return &struct{ Body RouterFormat }{RouterFormat{
+				Building: BuildingPage{Enabled: enabled, EnabledFrom: from, RetryAfter: max(1, edge.SetDeployingRetry.Get(s.cfg, c)), Accent: edge.SetPagesAccent.Get(s.cfg, c)},
+				Fields:   router.Fields, Ops: router.Ops, Actions: router.Actions, Terminal: []string{"block", "redirect", "respond"},
+				Supported: s.routerCaps(ctx), Placeholders: router.Placeholders, PagePlaceholders: router.PagePlaceholders, BuiltinPages: router.BuiltinPages(edge.SetAutoRetry.Get(s.cfg, c)),
 				Limits: RouterLimits{MaxRules: l.MaxRules, MaxConditions: l.MaxConditions, MaxValues: l.MaxValues, MaxBodyBytes: l.MaxBodyBytes, MaxPattern: l.MaxPattern,
 					MaxPageBytes: edge.SetPagesMax.Get(s.cfg, c), MaxBypass: edge.SetMaxBypass.Get(s.cfg, c)}}}, nil
 		})
@@ -216,7 +285,7 @@ func (s *Server) registerRouter() {
 				}
 			}
 			out := TryResult{Valid: true}
-			if err := router.Validate(rules, s.edge.Limits(edge.Chain(pr.ID)), s.routerCaps(ctx), services); err != nil {
+			if err := router.Validate(rules, s.edge.Limits(edge.ChainEnv(pr.WorkspaceID, pr.ID, "")), s.routerCaps(ctx), services); err != nil {
 				var es router.Errors
 				if errors.As(err, &es) {
 					out.Errors = es
@@ -267,8 +336,18 @@ func (s *Server) registerRouter() {
 			return &struct{ Body RuleHits }{out}, nil
 		})
 
-	maintView := func(m router.Maintenance, at time.Time) MaintenanceView {
-		return MaintenanceView{Maintenance: m, Active: m.Active(time.Now()), UpdatedAt: at}
+	maintView := func(m router.Maintenance, at time.Time, c config.Chain) MaintenanceView {
+		def := s.cfg.Resolve(edge.SetAllowTeam.Key, c)
+		from := string(def.Source)
+		if def.Ref != nil {
+			from = string(def.Ref.Scope)
+		}
+		on, _ := def.Value.(bool)
+		team := on
+		if m.AllowTeam != nil {
+			team = *m.AllowTeam
+		}
+		return MaintenanceView{Maintenance: m, Active: m.Active(time.Now()), UpdatedAt: at, TeamBypass: team, TeamDefault: on, TeamDefaultFrom: from}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-maintenance", Method: http.MethodGet, Path: "/v1/resources/{id}/maintenance", Tags: tags,
 		Summary: "A service's maintenance mode"},
@@ -277,14 +356,15 @@ func (s *Server) registerRouter() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			if _, _, _, _, err := s.resource(ctx, p, authz.Read, in.ID); err != nil {
+			e, pr, _, _, err := s.resource(ctx, p, authz.Read, in.ID)
+			if err != nil {
 				return nil, s.fail(err)
 			}
 			m, at, err := s.edge.MaintenanceOf(ctx, s.st, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body MaintenanceView }{maintView(m, at)}, nil
+			return &struct{ Body MaintenanceView }{maintView(m, at, edge.ChainEnv(pr.WorkspaceID, pr.ID, e.ID))}, nil
 		})
 
 	type maintIn struct {
@@ -297,7 +377,8 @@ func (s *Server) registerRouter() {
 	huma.Register(s.api, huma.Operation{OperationID: "set-maintenance", Method: http.MethodPut, Path: "/v1/resources/{id}/maintenance", Tags: tags,
 		Summary: "Switch maintenance mode",
 		Description: "On, scheduled (startsAt/endsAt) or off. Takes effect within a moment on every router, without a deploy; the router serves the " +
-			"maintenance page with 503 and Retry-After to everyone outside bypass. Switching it on needs confirm. Audited."},
+			"maintenance page with 503 and Retry-After to everyone outside bypass, and to team members only when allowTeam is off. Switching it on needs confirm " +
+			"and makes a new team-bypass secret, so earlier team links stop working. Audited."},
 		func(ctx context.Context, in *maintIn) (*struct{ Body MaintenanceView }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -308,6 +389,7 @@ func (s *Server) registerRouter() {
 				return nil, s.fail(err)
 			}
 			m := in.Body.Maintenance
+			chain := edge.ChainEnv(pr.WorkspaceID, pr.ID, e.ID)
 			if m.Enabled && !in.Body.Confirm {
 				return nil, s.fail(problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required",
 					"Maintenance mode takes "+r.Name+" offline for visitors outside the bypass list. Repeat the request with \"confirm\": true."))
@@ -330,7 +412,7 @@ func (s *Server) registerRouter() {
 					return err
 				}
 				at = time.Now()
-				return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(e.ID), "router.maintenance.updated", in.ID, maintView(m, at)))
+				return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(e.ID), "router.maintenance.updated", in.ID, maintView(m, at, chain)))
 			})
 			if err != nil {
 				return nil, s.fail(err)
@@ -354,7 +436,71 @@ func (s *Server) registerRouter() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body MaintenanceView }{maintView(m, at)}, nil
+			return &struct{ Body MaintenanceView }{maintView(m, at, chain)}, nil
+		})
+
+	type linkIn struct {
+		ID   string `path:"id"`
+		Path string `query:"path" maxLength:"2048" default:"/" doc:"Where to land on the service, e.g. /admin?tab=users."`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "create-maintenance-bypass-link", Method: http.MethodPost, Path: "/v1/resources/{id}/maintenance/bypass-link", Tags: tags,
+		Summary: "Get past maintenance as a team member",
+		Description: "A link to the service that lets the browser opening it through the maintenance page (D66), for anyone who can read the service, while " +
+			"team bypass is on (allowTeam, else router.maintenance.allow_team). The router answers the link with a 302 to the same address without the secret " +
+			"and a cookie (HttpOnly, SameSite=Lax, Max-Age router.maintenance.bypass_ttl). The link works until maintenance is switched off. Audited."},
+		func(ctx context.Context, in *linkIn) (*struct{ Body BypassLink }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, pr, _, r, err := s.resource(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			chain := edge.ChainEnv(pr.WorkspaceID, pr.ID, e.ID)
+			m, _, err := s.edge.MaintenanceOf(ctx, s.st, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			now := time.Now()
+			switch {
+			case !m.Enabled || m.EndsAt != nil && !now.Before(*m.EndsAt):
+				return nil, s.fail(problem(http.StatusConflict, "maintenance_off", "Maintenance is off",
+					r.Name+" is not in maintenance, so its address already reaches the app. Open it directly."))
+			case !s.edge.TeamBypass(m, chain):
+				return nil, s.fail(problem(http.StatusConflict, "team_bypass_off", "Team members don't get through",
+					"Team bypass is off for "+r.Name+", so the router shows everyone the maintenance page. Turn on \"Team members get through\" in the service's Router tab, "+
+						"or run: kild maintenance "+r.Name+" --allow-team"))
+			}
+			base := serviceURL(r)
+			if base == "" {
+				return nil, s.fail(problem(http.StatusConflict, "no_public_url", "No public address",
+					r.Name+" has no public domain, so there is nothing to open. Add one in the service's Settings → Networking."))
+			}
+			secret, err := s.edge.BypassSecret(ctx, s.st, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if secret == "" {
+				return nil, s.fail(problem(http.StatusConflict, "no_bypass_secret", "Maintenance predates team links",
+					"Maintenance on "+r.Name+" was switched on before team links existed. Switch it off and on again to make one."))
+			}
+			link, err := bypassURL(base, in.Path, secret)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			exp := now.Add(edge.SetBypassTTL.Get(s.cfg, chain))
+			if m.EndsAt != nil && m.EndsAt.Before(exp) {
+				exp = *m.EndsAt
+			}
+			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "router.maintenance.bypass_link", TargetKind: "resource", TargetID: in.ID, TargetName: r.Name,
+					ProjectID: pr.ID, WorkspaceID: pr.WorkspaceID})
+			})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body BypassLink }{BypassLink{URL: link, ExpiresAt: exp}}, nil
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-project-error-pages", Method: http.MethodGet, Path: "/v1/projects/{id}/error-pages", Tags: tags,

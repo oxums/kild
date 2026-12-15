@@ -14,6 +14,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/events"
+	"github.com/lu2000luk/kild/core/logmark"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 )
 
@@ -33,6 +34,9 @@ var (
 	setLogBackfill = config.NewInt("logs.backfill.lines", 500,
 		config.Desc("Log lines sent on subscribe", "How many recent lines a client gets when it opens a resource's logs."),
 		config.Range(0, 100_000))
+	setLogMarkers = config.NewEnum("logs.markers.scope", "all", []string{"all", "kild", "off"},
+		config.Desc("Who can use log line markers", "A line that starts with a [kild:…] marker ([kild:red], [kild:step], [kild:estimated_wait:30], [kild:healthcheck:300], [kild:killed]) is drawn with it and the tag is taken out of the text. "+
+			"all: any line, so apps can mark their own output. kild: only Kild's deploy lines and the build logs; a running app's marker stays visible as plain text, so it cannot pass for Kild. off: no line."))
 )
 
 type logRing struct {
@@ -45,6 +49,7 @@ type logMeta struct {
 	level  string            // "" = detect
 	attrs  map[string]string // structured fields
 	labels map[string]string // extra record labels (project, replica)
+	app    bool              // the workload's own output (logs.markers.scope kild ignores its markers)
 }
 
 type logBuffer struct {
@@ -54,6 +59,9 @@ type logBuffer struct {
 
 	// redact masks secrets before a line is kept, shown or stored (nil: none).
 	redact func(resourceID, text string) string
+	// capture sees the raw lines before redact (nil: none): superuser setups
+	// keep the first line their regex matches, which redaction may mask (D77).
+	capture func(resourceID, deploymentID, stream string, texts []string)
 	// ship sends a kept line to the telemetry store (nil: memory only).
 	ship func(resourceID string, l *livev1.LogLine, m logMeta)
 	// history reads stored lines with after < seq < before, newest kept, oldest first (nil: none).
@@ -81,12 +89,17 @@ func (b *logBuffer) appendAt(resourceID, deploymentID, stream string, at time.Ti
 	if at.IsZero() {
 		at = now
 	}
+	if b.capture != nil {
+		b.capture(resourceID, deploymentID, stream, texts)
+	}
 	if b.redact != nil {
 		for i, t := range texts {
 			texts[i] = b.redact(resourceID, t)
 		}
 	}
 	keep := setLogLines.Get(b.cfg, config.Instance)
+	scope := setLogMarkers.Get(b.cfg, config.Instance)
+	markers := scope == "all" || scope == "kild" && !m.app
 	b.mu.Lock()
 	r := b.res[resourceID]
 	if r == nil {
@@ -101,8 +114,11 @@ func (b *logBuffer) appendAt(resourceID, deploymentID, stream string, at time.Ti
 	for _, t := range texts {
 		r.next = max(uint64(now.UnixMicro()), r.next+1)
 		l := &livev1.LogLine{Seq: r.next, TimeMs: at.UnixMilli(), Stream: stream, Text: t, DeploymentId: deploymentID, Level: level}
+		if markers {
+			l.Marker, l.Text = logmark.Parse(t)
+		}
 		if level == "" {
-			l.Level = detectLevel(stream, t, stderrLevel)
+			l.Level = detectLevel(stream, l.Text, stderrLevel)
 		}
 		l.TraceId, l.SpanId = traceOf(t)
 		r.lines = append(r.lines, l)

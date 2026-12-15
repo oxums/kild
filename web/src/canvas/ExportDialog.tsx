@@ -25,6 +25,7 @@ import { svgToPng, toJson, toMermaid, toSvg, type ExportFormat, type ExportModel
 import { setExportOpen, useExportOpen } from "./export-actions";
 import { notesOf } from "./notes";
 import { NOTE_COLORS } from "./notes-api";
+import { cardLinks } from "./domains";
 import * as ops from "./ops";
 import { errText } from "@/traces/http";
 
@@ -60,7 +61,7 @@ function gather(envId: string, store: CanvasStore, onlySelected: boolean): Expor
         kind: r.kind,
         ...rect,
         color: brandColor(r.icon, r.name),
-        url: r.url,
+        url: cardLinks(r)[0]?.url,
         internal: r.internalHost ? `${r.internalHost}${typeof port === "number" || typeof port === "string" ? `:${port}` : ""}` : undefined,
       };
     });

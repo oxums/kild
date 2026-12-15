@@ -47,15 +47,15 @@ export function MembersTab({ workspaceId, workspaceName, isAdmin, onInvite }: { 
     <Section
       title="Members"
       icon={Users}
-      blurb={scope === "workspace" ? "Workspace roles apply to every project in it. A workspace always keeps at least one admin." : "Project roles add to what the workspace already gives; the higher role wins."}
+      headless
       action={
         <div className="flex items-center gap-2">
           <Select
             value={projectId}
             onChange={setProjectId}
             aria-label="Members of"
-            className="min-w-44"
-            items={[{ value: "", label: "Whole workspace", description: workspaceName }, ...projects.map((p) => ({ value: p.id, label: p.name, description: "Project" }))]}
+            className="h-7 min-w-40"
+            items={[{ value: "", label: "Whole workspace" }, ...projects.map((p) => ({ value: p.id, label: p.name }))]}
           />
           <Tip content={isAdmin ? undefined : "Only instance admins can see every account. Invite people by link instead."}>
             <span>

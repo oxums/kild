@@ -3,7 +3,7 @@
 // shortcuts share one behaviour; only the quick pickers (Attach volume…, icon
 // presets) are menu-only conveniences over the same operations. Wires are
 // derived (D42), so there is no Connect or Disconnect anywhere.
-import { Boxes, Copy, HardDrive, LogOut, Plus, Scaling, Smile, Trash2 } from "lucide-react";
+import { ArrowUpRight, Boxes, Copy, HardDrive, Link2, LogOut, Plus, Scaling, Smile, Trash2 } from "lucide-react";
 import { actionItem } from "@/actions/registry";
 import { backupMenu } from "@/backups/menus";
 import { cacheMenu } from "@/cache/menus";
@@ -15,6 +15,7 @@ import { emojiIcon } from "@/panel/Twemoji";
 import type { MenuEntry } from "@/ui/menu-types";
 import { colourMenu } from "./brand";
 import { canvasHandle } from "./handle";
+import { cardLinks, openUrl } from "./domains";
 import { brands } from "./NodeIcon";
 import * as ops from "./ops";
 import { groupLabel } from "./VolumeSize";
@@ -24,6 +25,8 @@ import { runtimeMenu } from "@/panel/runtime/menus";
 import { nodeConnectMenu } from "@/templates/actions";
 import { obsMenu } from "@/monitors/menus";
 import { themeMenu } from "@/theme/actions";
+import { maintenanceMenu } from "@/router/menus";
+import { showSuperuser } from "@/superuser/logic";
 
 const sep: MenuEntry = { kind: "separator" };
 
@@ -110,11 +113,31 @@ function attachMenu(envId: string, id: string): MenuEntry {
   };
 }
 
+/**
+ * Open URL and Copy › URL (D75): one applied web domain is a plain row (the
+ * service.openUrl / copyUrl actions, also with none: disabled with the
+ * reason); several are a submenu, one row per domain, the first on O.
+ */
+function urlEntries(envId: string, id: string): { open: MenuEntry; copy: MenuEntry; any: boolean } {
+  const t = { targets: [id] };
+  const links = cardLinks(ops.resourceOf(envId, id));
+  if (links.length < 2) return { open: actionItem("service.openUrl", t), copy: actionItem("service.copyUrl", t, "URL"), any: links.length > 0 };
+  return {
+    any: true,
+    open: { kind: "submenu", label: "Open URL", icon: ArrowUpRight, items: links.map((l, i): MenuEntry => ({ kind: "item", label: l.host, shortcut: i ? undefined : ["o"], onSelect: () => openUrl(l.url) })) },
+    copy: { kind: "submenu", label: "URL", icon: Link2, items: links.map((l): MenuEntry => ({ kind: "item", label: l.host, onSelect: () => ops.copyText(l.url, "URL") })) },
+  };
+}
+
 export function nodeMenu(envId: string, id: string): MenuEntry[] {
   if (ops.resourceOf(envId, id)?.kind === "bucket") return bucketMenu(envId, id);
   const t = { targets: [id] };
+  const url = urlEntries(envId, id);
   return [
+    // The primary action first when there is an address to open (D75); without one it stays, disabled, by Copy.
+    ...(url.any ? [url.open, sep] : []),
     ...dataMenu(envId, id),
+    ...(showSuperuser(ops.resourceOf(envId, id)) ? [actionItem("service.superuser", t)] : []),
     actionItem("service.rename", t),
     iconMenu(envId, id),
     colourMenu(envId, id),
@@ -122,9 +145,10 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
       kind: "submenu",
       label: "Copy",
       icon: Copy,
-      items: [actionItem("service.copyUrl", t, "URL"), actionItem("service.copyHost", t, "Internal hostname"), actionItem("service.copyId", t, "Id"), { kind: "separator" }, actionItem("service.copy", t, "Service (to paste)")],
+      items: [url.copy, actionItem("service.copyHost", t, "Internal hostname"), actionItem("service.copyId", t, "Id"), { kind: "separator" }, actionItem("service.copy", t, "Service (to paste)")],
     },
-    actionItem("service.openUrl", t),
+    ...(url.any ? [] : [url.open]),
+    ...maintenanceMenu(envId, id),
     sep,
     actionItem("service.redeploy", t),
     actionItem("service.restart", t),
@@ -185,6 +209,7 @@ export function volumeMenu(id: string): MenuEntry[] {
     actionItem("volume.resize", t),
     sizeGroupMenu(id),
     actionItem("volume.mountPath", t),
+    actionItem("volume.fixPermissions", t),
     {
       kind: "submenu",
       label: "Copy",

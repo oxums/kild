@@ -7,18 +7,21 @@
 // Group/Categorization ideas, expressed as x-ui hints on the schema itself.
 import { ChevronRight, Eye, EyeOff, KeyRound, Plus, PlugZap, RotateCcw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useState, type ReactNode } from "react";
-import type { JsonSchema, SchemaGroupMeta } from "@/api/types";
+import { use, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import type { JsonSchema, RouteError, SchemaGroupMeta } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
+import { revealAndFlash } from "@/settings/flash";
+import { settingNode } from "@/settings/SettingLink";
 import { AutocompleteInput } from "@/ui/autocomplete";
 import { Button, IconButton } from "@/ui/button";
-import { Field, Input, Textarea } from "@/ui/input";
-import { Segmented } from "@/ui/segmented";
+import { Field, FieldTitle, HintMode, Input, Textarea } from "@/ui/input";
+import { FitSegmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Slider } from "@/ui/slider";
 import { Switch } from "@/ui/switch";
 import { explainCron } from "./cron";
+import { jsonText, parseJsonField, sameJson } from "./json";
 import {
   isVisible,
   sections,
@@ -59,13 +62,19 @@ export interface SchemaFormProps {
   context?: FormContext;
   /** Extra content at the top of a section, by x-ui.group name; a group with no fields gets a section of its own. */
   slots?: Record<string, { meta?: SchemaGroupMeta; node: ReactNode; summary?: string }>;
+  /** A top-level field to open, scroll to and light up (a /components/<id>#<field> link). */
+  focus?: string;
 }
 
 export interface FormContext {
   name?: string;
+  /** The service's PORT: where its web domains go unless they set a target port. */
+  httpPort?: number;
+  /** What its router can't serve now (D78), shown on the matching domain rows. */
+  routeErrors?: RouteError[];
 }
 
-export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErrors, className, context, slots }: SchemaFormProps) {
+export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErrors, className, context, slots, focus }: SchemaFormProps) {
   const v = value ?? {};
   const list = sections(schema);
   for (const [name, slot] of Object.entries(slots ?? {}))
@@ -83,17 +92,18 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
   const fields = (specs: FieldSpec[]) =>
     specs.map((f) => {
       const el = (
-        <SchemaField
-          key={f.key}
-          spec={f}
-          value={v[f.key]}
-          error={errorOf(f.key)}
-          readOnly={readOnly}
-          onChange={(x) => set(f.key, x)}
-          onBlur={() => touch(f.key)}
-          showErrors={showErrors}
-          context={context}
-        />
+        <FieldAnchor key={f.key} focused={focus === f.key}>
+          <SchemaField
+            spec={f}
+            value={v[f.key]}
+            error={errorOf(f.key)}
+            readOnly={readOnly}
+            onChange={(x) => set(f.key, x)}
+            onBlur={() => touch(f.key)}
+            showErrors={showErrors}
+            context={context}
+          />
+        </FieldAnchor>
       );
       return f.schema["x-ui"]?.showIf ? (
         <Reveal key={f.key} show={isVisible(f.schema, seen)}>
@@ -111,7 +121,7 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
         {slots?.[g.name]?.node}
         {fields(direct ? g.advanced : g.basic)}
         {!direct && g.advanced.length > 0 && (
-          <AdvancedToggle count={g.advanced.length} hasErrors={failing(g.advanced)}>
+          <AdvancedToggle count={g.advanced.length} hasErrors={failing(g.advanced)} forceOpen={g.advanced.some((f) => f.key === focus)}>
             {fields(g.advanced)}
           </AdvancedToggle>
         )}
@@ -133,6 +143,7 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
             meta={g.meta ?? {}}
             summary={slots?.[g.name]?.summary ?? summarize([...g.basic, ...g.advanced], seen)}
             hasErrors={failing([...g.basic, ...g.advanced])}
+            forceOpen={[...g.basic, ...g.advanced].some((f) => f.key === focus)}
           >
             {body(g)}
           </Section>
@@ -143,11 +154,28 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErro
   );
 }
 
-/** A section's (or the form's) x-ui.advanced fields, folded behind one row. Opens by itself when one has an error. */
-function AdvancedToggle({ count, hasErrors, children }: { count: number; hasErrors: boolean; children: ReactNode }) {
+/** A field's box, so a link can find it (data-field) and light it up once it is on screen. */
+function FieldAnchor({ focused, children }: { focused: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!focused || !el) return;
+    // A frame later: sections and Advanced have opened and the sheet has laid out.
+    const raf = requestAnimationFrame(() => revealAndFlash(el, el.querySelector<HTMLElement>("input, textarea, select, [role=switch], [role=slider], [role=combobox]"), true));
+    return () => cancelAnimationFrame(raf);
+  }, [focused]);
+  return (
+    <div ref={ref} className="rounded-md">
+      {children}
+    </div>
+  );
+}
+
+/** A section's (or the form's) x-ui.advanced fields, folded behind one row. Opens by itself when one has an error or a link points into it. */
+function AdvancedToggle({ count, hasErrors, forceOpen, children }: { count: number; hasErrors: boolean; forceOpen?: boolean; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const spring = useSpring("snappy");
-  const shown = open || hasErrors;
+  const shown = open || hasErrors || !!forceOpen;
   return (
     <div className="flex flex-col">
       <button
@@ -219,16 +247,17 @@ function SchemaField({
     </>
   );
   const text = ui?.help ?? s.description;
+  const tipHints = use(HintMode) === "tip";
   const cron = spec.widget === "cron" && typeof value === "string" && value ? explainCron(value) : null;
   const hint: ReactNode =
     cron?.ok ? (
       <span className="text-fg-muted">{cron.text}</span>
     ) : ui?.docs ? (
       <>
-        {text} <DocsLink href={ui.docs}>Learn more</DocsLink>
+        {settingNode(text)} <DocsLink href={ui.docs}>Learn more</DocsLink>
       </>
     ) : (
-      text
+      settingNode(text)
     );
 
   if (ui?.addLabel && empty && !adding)
@@ -243,7 +272,7 @@ function SchemaField({
           <Plus size={12} aria-hidden />
           {ui.addLabel}
         </button>
-        {text && <span className="ml-1 text-2xs text-fg-subtle">{text}</span>}
+        {text && <span className="ml-1 text-2xs text-fg-subtle">{settingNode(text)}</span>}
       </div>
     );
 
@@ -253,10 +282,16 @@ function SchemaField({
       <div className="flex min-h-10 items-start gap-3 py-1.5">
         <Switch id={id} checked={!!(value ?? s.default)} disabled={readOnly} onCheckedChange={(c) => onChange(c)} className="mt-px" />
         <div className="min-w-0">
-          <label htmlFor={id} className="block text-[13px] leading-[18px] text-fg">
-            {label}
-          </label>
-          {(text || ui?.docs) && <div className="text-2xs leading-4 text-fg-subtle">{hint}</div>}
+          {tipHints ? (
+            <FieldTitle label={label} hint={text || ui?.docs ? hint : undefined} htmlFor={id} className="block text-[13px] leading-[18px] text-fg" />
+          ) : (
+            <>
+              <label htmlFor={id} className="block text-[13px] leading-[18px] text-fg">
+                {label}
+              </label>
+              {(text || ui?.docs) && <div className="text-2xs leading-4 text-fg-subtle">{hint}</div>}
+            </>
+          )}
         </div>
       </div>
     );
@@ -266,9 +301,11 @@ function SchemaField({
     return (
       <div className="flex flex-col gap-1.5 pb-3">
         <span className="text-xs font-medium text-fg-muted">{label}</span>
-        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} disabled={readOnly} />
+        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} disabled={readOnly} />
       </div>
     );
+
+  if (spec.widget === "json") return <JsonField id={id} spec={spec} label={label} hint={hint} error={error} value={value} readOnly={readOnly} onChange={onChange} onBlur={onBlur} />;
 
   if (spec.widget === "object" && s.properties) {
     return (
@@ -288,6 +325,71 @@ function SchemaField({
   return (
     <Field label={label} hint={hint} error={error} htmlFor={id}>
       <Widget id={id} spec={spec} value={value} readOnly={readOnly} invalid={!!error} onChange={onChange} onBlur={onBlur} autoFocus={adding} />
+    </Field>
+  );
+}
+
+/**
+ * An object as JSON text (x-ui.widget "json"): parsed on every change; invalid
+ * text keeps its error on the field's reserved line and never reaches onChange;
+ * empty text clears the value.
+ */
+function JsonField({
+  id,
+  spec,
+  label,
+  hint,
+  error,
+  value,
+  readOnly,
+  onChange,
+  onBlur,
+}: {
+  id: string;
+  spec: FieldSpec;
+  label: ReactNode;
+  hint: ReactNode;
+  error?: string;
+  value: unknown;
+  readOnly?: boolean;
+  onChange: (v: unknown) => void;
+  onBlur: () => void;
+}) {
+  const shown = jsonText(value);
+  const [text, setText] = useState(shown);
+  const [bad, setBad] = useState<string | null>(null);
+  // Follow outside changes (discard, reset) unless the text being typed already means that value.
+  const [last, setLast] = useState(shown);
+  if (shown !== last) {
+    setLast(shown);
+    if (!sameJson(text, value)) {
+      setText(shown);
+      setBad(null);
+    }
+  }
+  const shownError = bad ?? error;
+  return (
+    <Field label={label} hint={hint} error={shownError && <span title={shownError}>{shownError}</span>} htmlFor={id}>
+      <Textarea
+        id={id}
+        mono
+        spellCheck={false}
+        disabled={readOnly}
+        aria-invalid={!!shownError || undefined}
+        placeholder={spec.schema["x-ui"]?.placeholder}
+        rows={4}
+        className="min-h-24 text-xs"
+        value={text}
+        onBlur={onBlur}
+        onChange={(e) => {
+          const t = e.target.value;
+          setText(t);
+          const r = parseJsonField(t, spec.schema.type);
+          if ("error" in r) return setBad(r.error);
+          setBad(null);
+          onChange(r.value);
+        }}
+      />
     </Field>
   );
 }
@@ -420,13 +522,13 @@ function Widget({
       );
     case "segmented":
       return (
-        <Segmented
-          size="sm"
+        <FitSegmented
           aria-label={s.title ?? spec.key}
           value={value === undefined ? "" : String(value)}
-          onChange={(x) => !readOnly && onChange(isNum ? Number(x) : x)}
-          items={(s.enum ?? []).map((o) => ({ value: String(o), label: String(o), disabled: readOnly ? "Read only" : undefined }))}
-          className="self-start"
+          onChange={(x) => onChange(isNum ? Number(x) : x)}
+          disabled={readOnly}
+          placeholder={ph ?? "Choose…"}
+          items={(s.enum ?? []).map((o) => ({ value: String(o), label: ui?.options?.find((x) => x.value === String(o))?.label ?? String(o) }))}
         />
       );
     case "select":

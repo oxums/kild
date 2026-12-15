@@ -12,9 +12,11 @@ import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 import { AnimatePresence, motion, type PanInfo } from "motion/react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
+import { ApiError } from "@/api/api";
 import { cn } from "@/lib/cn";
 import { forgetUndo, pushUndo, type UndoEntry } from "@/lib/undo";
 import { useReduce, useSpring } from "@/lib/motion";
+import { SettingText } from "@/settings/SettingLink";
 import { getSetting, useSetting } from "@/settings/store";
 import { useBusy } from "./button";
 import { SpinnerFill } from "./spinners";
@@ -85,6 +87,12 @@ const resolveMsg = <T,>(m: Msg<T>, v: T): ToastOptions => {
   return typeof r === "string" ? { title: r } : r;
 };
 
+/** What went wrong, for a toast under its title: the API problem's detail, else the error's message. */
+function errorDetail(e: unknown, title: string): string | undefined {
+  const text = e instanceof ApiError ? [e.message, e.detail].filter((x) => x && x !== title).join(": ") : e instanceof Error ? e.message : typeof e === "string" ? e : "";
+  return text || undefined;
+}
+
 export const toast = Object.assign(
   (opts: ToastOptions): string => upsert({ ...opts, id: opts.id ?? `t${++nextId}` }),
   {
@@ -94,7 +102,11 @@ export const toast = Object.assign(
       const id = upsert({ id: `t${++nextId}`, title: m.loading, loading: true, duration: Infinity });
       p.then(
         (v) => upsert({ tone: "success", ...resolveMsg(m.success, v), id }),
-        (e) => upsert({ tone: "danger", ...resolveMsg(m.error, e), id }),
+        (e) => {
+          // A bare title ("Couldn't restart") gets the server's what/why/fix as its description.
+          const o = resolveMsg(m.error, e);
+          upsert({ tone: "danger", ...o, description: o.description ?? errorDetail(e, o.title), id });
+        },
       );
       return p;
     },
@@ -303,7 +315,11 @@ function ToastItem({
         )}
         <div className="min-w-0 flex-1">
           <div className="text-[13px] leading-[18px] font-medium text-fg">{t.title}</div>
-          {t.description && <div className="mt-0.5 text-xs leading-4 text-pretty text-fg-muted">{t.description}</div>}
+          {t.description && (
+            <div className="mt-0.5 text-xs leading-4 text-pretty text-fg-muted">
+              <SettingText text={t.description} />
+            </div>
+          )}
         </div>
         {t.undo && (
           <button

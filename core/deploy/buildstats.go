@@ -82,3 +82,36 @@ func (e *Engine) actionsBuilder(ctx context.Context, snap *Snapshot) (string, st
 	}
 	return pick, ""
 }
+
+// dockerfileBuilder is the builder for a service that builds a Dockerfile
+// (want: builder setting "dockerfile", or an inline Dockerfile, D72): when
+// the resource binds no builder itself and the bound one isn't b/dockerfile,
+// an enabled b/dockerfile instance (the default first). Without one it keeps
+// id: b/fake and b/railpack build Dockerfiles too (the same BuildKit frontend).
+// isDockerfile reports whether the instance is b/dockerfile.
+func (e *Engine) dockerfileBuilder(ctx context.Context, snap *Snapshot, id string, want bool) (pick string, isDockerfile bool) {
+	list, err := e.comps.Instances(ctx, KindBuilder)
+	if err != nil {
+		return id, false
+	}
+	if !want || snap.Resource == nil || snap.Resource.Bindings[aspects[KindBuilder]] != "" {
+		for _, ci := range list {
+			if ci.ID == id {
+				return id, ci.Component == "b/dockerfile"
+			}
+		}
+		return id, false
+	}
+	for _, ci := range list {
+		if ci.ID == id && ci.Component == "b/dockerfile" {
+			return id, true
+		}
+		if ci.Component == "b/dockerfile" && ci.Enabled && (pick == "" || ci.IsDefault) {
+			pick = ci.ID
+		}
+	}
+	if pick == "" {
+		return id, false
+	}
+	return pick, true
+}

@@ -110,6 +110,8 @@ export interface Deployment {
   message?: string;
   imageDigest?: string;
   triggeredBy?: string;
+  /** The name of the user who started it, as it was then. */
+  triggeredByName?: string;
   rollbackOf?: string;
   createdAt: ISODate;
   updatedAt: ISODate;
@@ -125,13 +127,48 @@ export interface Deployment {
   buildFinishedAt?: ISODate;
 }
 
+export type PullPhase = "resolving" | "downloading" | "extracting" | "done" | "failed";
+export type PullLayerStatus = "waiting" | "downloading" | "verifying" | "downloaded" | "extracting" | "done" | "exists";
+
+/** A starting deployment's image pull (D83): GET /v1/deployments/{id} `pull`, live `deployment.pull` on env.<id>. */
+export interface ImagePull {
+  deploymentId: ID;
+  resourceId: ID;
+  image: string;
+  phase: PullPhase;
+  /** Downloaded, over the layers not already on the server. */
+  doneBytes: number;
+  /** Sum of the known layer sizes; a lower bound while layersUnknown > 0. */
+  totalBytes: number;
+  layersUnknown: number;
+  /** Smoothed download speed; 0 outside "downloading". */
+  bytesPerSec: number;
+  /** Download time left; -1 while unknown. */
+  etaMs: number;
+  layers: { id: string; status: PullLayerStatus; current: number; total: number }[];
+  /** The image was already on the server. */
+  cached: boolean;
+  startedAtMs: number;
+  finishedAtMs?: number;
+  /** Phase failed: what happened, why, and the fix. */
+  error?: string;
+  reason?: "auth" | "not_found" | "platform" | "rate_limit" | "no_space" | "network" | "tls" | "other";
+}
+
 export type ResourceKind = "service" | "function" | "database" | "bucket" | "volume" | "sandbox" | "cron";
+
+/**
+ * Where a volume's usedBytes comes from: measured by the volume driver, notDeployed (no data on
+ * disk until its service's first deployment), or unknown (being measured). Absent: an older server (measured).
+ */
+export type VolumeUsageState = "measured" | "notDeployed" | "unknown";
 
 /** A volume attached to a service (D46): one footer tab per volume, in mount order. */
 export interface Volume {
   id: ID;
   name: string;
   usedBytes: number;
+  usage?: VolumeUsageState;
   /** 0 when it is in a size group: the group's max is its limit. */
   sizeBytes: number;
   mountPath: string;
@@ -245,8 +282,12 @@ export interface Resource {
   source?: { image?: string; repo?: string; branch?: string };
   /** Public URL, if any. */
   url?: string;
+  /** Services: web domains of the applied configuration (not staged edits), generated first, then custom (D75). Absent from older servers. */
+  appliedDomains?: AppliedDomain[];
   /** Private address inside the environment network: `<hostname>.internal`. */
   internalHost: string;
+  /** Services: the port it serves HTTP on (its PORT), where web domains without a targetPort go. Absent from older servers. */
+  httpPort?: number;
   position: { x: number; y: number };
   /** Attached volumes in mount order, at most `limits.serviceVolumes`. Each draws one tab under the card. */
   volumes: Volume[];
@@ -254,6 +295,7 @@ export interface Resource {
   files?: FileView[];
   /** Volumes only: space used and size. */
   usedBytes?: number;
+  usage?: VolumeUsageState;
   sizeBytes?: number;
   /** Volumes only: its size group (D48). */
   sizeGroup?: ID;
@@ -261,11 +303,22 @@ export interface Resource {
   references: ID[];
   /** What the node shows, or undefined if never deployed. */
   status?: ResourceStatus;
-  /** JSON Schema of this resource's binding/config, for the Settings tab. */
+  /** JSON Schema of this resource's binding/config, for the Settings tab. Not sent per resource (D87): attached from EnvironmentView.configSchemas by kind. */
   configSchema?: JsonSchema;
   config?: Record<string, unknown>;
   /** Services it waits for before it deploys and starts (deploy gates). Absent from older servers. */
   dependsOn?: Dependency[];
+  /** What its router can't serve now (D78): a TCP/UDP port that can't be opened, a route left out as invalid. Live: routes.status events. */
+  routeErrors?: RouteError[];
+}
+
+/** A route of a service its router can't serve (D78). */
+export interface RouteError {
+  /** http: the web domains going to `port` (a container port); tcp/udp: the public port `port`. */
+  kind: "http" | "tcp" | "udp";
+  port: number;
+  /** What is wrong, why and how to fix it, as the router says. */
+  message: string;
 }
 
 /** One "starts after" rule, as Docker Compose depends_on conditions; empty condition: healthy. */
@@ -288,6 +341,8 @@ export interface ResourceStatus {
   failedDeploymentId?: ID;
   /** The serving deployment's process is restarting (same deployment). */
   restarting?: boolean;
+  /** Failed because a service it depends on failed: that service's name (D80). It redeploys once that one runs again. */
+  blockedBy?: string;
 }
 
 /** Why a wire exists (D42: wires are derived, never drawn). */
@@ -337,7 +392,12 @@ export interface StagedChange {
   before?: unknown;
   after?: unknown;
   summary: string;
+  /** What applying it needs (D74): none applies at once, restart reuses the running image, deploy builds. */
+  impact?: Impact;
 }
+
+/** What applying a change needs (D74, src/lib/impact.ts). */
+export type Impact = "none" | "restart" | "deploy";
 
 /** The raw document diff (what `kild plan` shows), exactly as the server sends it. */
 export type { DocumentDiff, FieldChange } from "@/gen/api/types.gen";
@@ -355,6 +415,8 @@ export interface Changeset {
   message?: string;
   changes: StagedChange[];
   diff?: DocumentDiff;
+  /** The most any change needs: Deploy turns into Restart, or Apply (D74). */
+  impact?: Impact;
 }
 
 /** Everything the canvas needs for one environment, in one request (no N+1). */
@@ -380,10 +442,14 @@ export interface EnvironmentView {
   sharedFiles?: SharedFileView[];
   /** Your draft. */
   changeset: Changeset | null;
+  /** Changes you stage that need nothing (impact none) apply at once (envs.changes.instant_apply and approvals, D74). */
+  instantApply?: boolean;
   /** Other members' drafts in this environment: in the snapshot, then kept current by live `changeset.updated` events. */
   otherDrafts?: Changeset[];
   /** Head seq of the env topic when this snapshot was taken; subscribe from here. */
   seq: number;
+  /** Each shown kind's config schema, once (D87); resources get theirs attached by kind. */
+  configSchemas?: Partial<Record<ResourceKind, JsonSchema>>;
 }
 
 /** core/component State (docs/04-component-system.md "Lifecycle"). */
@@ -420,6 +486,30 @@ export interface ComponentInstance {
   configSchema: JsonSchema;
   capabilities?: Record<string, unknown>;
   updatedAt: ISODate;
+  /** Run by the kild agent (root) on this host, id agent:<name>: its lifecycle follows the agent; configure goes through it. */
+  agent?: boolean;
+  /** Set when the config can't be changed here: why, and how to change it. */
+  configNote?: string;
+}
+
+/** A component that can be added: Components › Add builds its form from the schema. */
+export interface ComponentCatalogItem {
+  component: string;
+  displayName: string;
+  description?: string;
+  /** A Lucide name, or "svgl:<slug>" for a logo. */
+  icon?: string;
+  docsUrl?: string;
+  schema: JsonSchema;
+  defaults: Record<string, unknown>;
+}
+
+/** What happened to one component setup or "Add missing" asked for. */
+export interface ComponentApplyResult {
+  component: string;
+  id?: ID;
+  status: "created" | "existing" | "failed";
+  error?: string;
 }
 
 export interface ComponentTransition {
@@ -479,6 +569,8 @@ export interface JsonSchema {
   };
   /** Stored encrypted, shown as "set/unset", never returned. */
   "x-secret"?: boolean;
+  /** What a change of this setting needs before it takes effect (D74); absent: deploy. */
+  "x-kild-impact"?: Impact;
   /** This object has a "Test connection" button that calls the component's test op. */
   "x-test"?: boolean;
 }
@@ -505,15 +597,23 @@ export interface SchemaGroupMeta {
   collapsed?: boolean;
 }
 
+/** A web domain a service answers on in its applied configuration (D75). */
+export interface AppliedDomain {
+  kind: "generated" | "custom";
+  host: string;
+}
+
 /** One public endpoint of a service (the "domains" widget's items). */
 export interface PublicDomain {
   kind: "generated" | "custom" | "tcp" | "udp";
   /** Hostname; for tcp and udp the public proxy host. */
   host: string;
-  /** Internal port traffic goes to. */
-  port: number;
+  /** tcp and udp: the port inside the service traffic goes to. On web domains, only older entries have it (then the service's PORT when it sets no PORT variable). */
+  port?: number;
   /** tcp and udp: the public port on the proxy host. Omit (or 0) and the server allocates one, then keeps it. */
   publicPort?: number;
+  /** generated and custom: the port inside the service this domain reaches. Omit (or 0) for the service's PORT (D73). */
+  targetPort?: number;
 }
 
 export interface ApiProblem {

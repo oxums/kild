@@ -68,7 +68,9 @@ type Trigger struct {
 	pr func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error // PR environments (core/previews)
 	// approval handles Approve/Reject clicks on approval checks (core/gates).
 	approval func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error
-	mu sync.Mutex
+	// access handles EVENT_TYPE_ACCESS_CHANGED: the forge's grants changed (core/gates).
+	access func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error
+	mu     sync.Mutex
 	// shortcut: poll cursors live in memory, so the first poll after a restart only records heads and a push made while
 	// the server was down is caught by the next push or a webhook; persist them when the store gets a key-value table.
 	cursors map[string][]byte // per instance|repo|refs
@@ -94,6 +96,12 @@ func (t *Trigger) OnPullRequest(f func(ctx context.Context, instance string, ev 
 // core/gates. Set it before jobs start.
 func (t *Trigger) OnApproval(f func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error) {
 	t.approval = f
+}
+
+// OnAccessChanged sets the handler of EVENT_TYPE_ACCESS_CHANGED (core/gates
+// re-reads approval-check access). Set it before jobs start.
+func (t *Trigger) OnAccessChanged(f func(ctx context.Context, instance string, ev *sourcev1.SourceEvent) error) {
+	t.access = f
 }
 
 type eventArgs struct {
@@ -163,6 +171,11 @@ func (t *Trigger) eventJob(ctx context.Context, job *domain.Job) error {
 	case sourcev1.EventType_EVENT_TYPE_APPROVAL:
 		if t.approval != nil {
 			return t.approval(ctx, a.Instance, ev)
+		}
+		return nil
+	case sourcev1.EventType_EVENT_TYPE_ACCESS_CHANGED:
+		if t.access != nil {
+			return t.access(ctx, a.Instance, ev)
 		}
 		return nil
 	default:

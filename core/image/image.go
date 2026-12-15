@@ -85,6 +85,30 @@ type Progress struct {
 	Status     string // "resolving", "downloading", "unpacking", "done"
 	DoneBytes  uint64
 	TotalBytes uint64
+	Layers     []Layer // filesystem layers in manifest order, once the manifest is read
+	Cached     bool    // the image was complete locally: nothing was pulled
+}
+
+// Layer is one filesystem layer of a pull.
+type Layer struct {
+	ID      string // short digest (12 hex)
+	Status  string // "waiting", "downloading", "downloaded", "done" (unpacked), "exists" (was already local)
+	Current uint64 // bytes fetched
+	Total   uint64
+}
+
+// blob is a descriptor a pull walks.
+type blob struct {
+	size  int64
+	layer bool
+	had   bool // complete in the content store before this pull
+}
+
+func shortID(dg string) string {
+	if i := strings.IndexByte(dg, ':'); i >= 0 {
+		dg = dg[i+1:]
+	}
+	return dg[:min(12, len(dg))]
 }
 
 // New builds a Service.
@@ -151,7 +175,7 @@ func (s *Service) Ensure(ctx context.Context, ref, arch string, auth *Auth, prog
 		ok, _ := img.IsUnpacked(ctx, s.o.Snapshotter)
 		if ok && matchesPlatform(ctx, img, plat) {
 			if progress != nil {
-				progress(Progress{Status: "done"})
+				progress(Progress{Status: "done", Cached: true})
 			}
 			return s.withPlatform(img, plat), nil
 		}
@@ -225,13 +249,28 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 	progress(Progress{Status: "resolving"})
 	var (
 		mu      sync.Mutex
-		handled = map[string]int64{}
+		handled = map[string]blob{}
+		order   []string // digests as the pull found them: layers in manifest order
 		total   uint64
 	)
-	handler := images.HandlerFunc(func(_ context.Context, d ocispec.Descriptor) ([]ocispec.Descriptor, error) {
+	cs := s.o.Client.ContentStore()
+	// Runs before the fetch handler, so a blob already in the store is one this pull reuses.
+	handler := images.HandlerFunc(func(ctx context.Context, d ocispec.Descriptor) ([]ocispec.Descriptor, error) {
+		dg := d.Digest.String()
 		mu.Lock()
-		if _, seen := handled[d.Digest.String()]; !seen {
-			handled[d.Digest.String()] = d.Size
+		_, seen := handled[dg]
+		mu.Unlock()
+		if seen {
+			return nil, nil
+		}
+		b := blob{size: d.Size, layer: images.IsLayerType(d.MediaType)}
+		if info, err := cs.Info(ctx, d.Digest); err == nil && info.Size == d.Size {
+			b.had = true
+		}
+		mu.Lock()
+		if _, seen := handled[dg]; !seen {
+			handled[dg] = b
+			order = append(order, dg)
 			total += uint64(max(0, d.Size))
 		}
 		mu.Unlock()
@@ -248,7 +287,7 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 			case <-stop:
 				return
 			case <-t.C:
-				progress(s.progress(ctx, &mu, handled, &total))
+				progress(s.progress(ctx, &mu, handled, &order, &total))
 			}
 		}
 	}()
@@ -265,37 +304,54 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 	if err != nil {
 		return nil, Explain(err, name, plat)
 	}
-	mu.Lock()
-	t := total
-	mu.Unlock()
-	progress(Progress{Status: "done", DoneBytes: t, TotalBytes: t})
+	last := s.progress(ctx, &mu, handled, &order, &total)
+	for i := range last.Layers {
+		if l := &last.Layers[i]; l.Status != "exists" {
+			l.Status, l.Current = "done", l.Total
+		}
+	}
+	last.Status, last.DoneBytes = "done", last.TotalBytes
+	progress(last)
 	return img, nil
 }
 
-func (s *Service) progress(ctx context.Context, mu *sync.Mutex, handled map[string]int64, total *uint64) Progress {
+func (s *Service) progress(ctx context.Context, mu *sync.Mutex, handled map[string]blob, order *[]string, total *uint64) Progress {
 	cs := s.o.Client.ContentStore()
-	active := map[string]int64{}
+	active := map[string]int64{} // by digest; ingest refs are "<kind>-<digest>"
 	if st, err := cs.ListStatuses(ctx, ""); err == nil {
 		for _, x := range st {
-			active[x.Ref] = x.Offset
+			active[x.Ref[strings.IndexByte(x.Ref, '-')+1:]] = x.Offset
 		}
 	}
 	mu.Lock()
 	defer mu.Unlock()
 	var done uint64
-	for dg, size := range handled {
-		if info, err := cs.Info(ctx, digest.Digest(dg)); err == nil && info.Size == size {
-			done += uint64(max(0, size))
+	var layers []Layer
+	for _, dg := range *order {
+		b := handled[dg]
+		size := uint64(max(0, b.size))
+		l := Layer{ID: shortID(dg), Total: size}
+		if info, err := cs.Info(ctx, digest.Digest(dg)); err == nil && info.Size == b.size {
+			done += size
+			l.Status, l.Current = "downloaded", size
+			if b.had {
+				l.Status = "exists"
+			}
+		} else if off, ok := active[dg]; ok {
+			done += uint64(max(0, off))
+			l.Status, l.Current = "downloading", min(uint64(max(0, off)), size)
+		} else {
+			l.Status = "waiting"
 		}
-	}
-	for _, off := range active {
-		done += uint64(max(0, off))
+		if b.layer {
+			layers = append(layers, l)
+		}
 	}
 	status := "downloading"
 	if done >= *total && *total > 0 {
 		status = "unpacking"
 	}
-	return Progress{Status: status, DoneBytes: min(done, *total), TotalBytes: *total}
+	return Progress{Status: status, DoneBytes: min(done, *total), TotalBytes: *total, Layers: layers}
 }
 
 // resolver authenticates with auth, else the configured registry logins,

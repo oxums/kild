@@ -214,7 +214,9 @@ func TestObservabilityThroughAPI(t *testing.T) {
 	owner.fails(428, "confirmation_required", "DELETE", "/v1/projects/"+pid+"/monitors/"+m.ID, nil)
 	owner.ok("DELETE", "/v1/projects/"+pid+"/monitors/"+m.ID+"?confirm="+url.QueryEscape("Web up"), nil, nil)
 	owner.fails(404, "not_found", "GET", "/v1/projects/"+pid+"/monitors/"+m.ID, nil)
-	var audited struct{ Items []struct{ Action, TargetID string } }
+	var audited struct {
+		Items []struct{ Action, TargetID string }
+	}
 	owner.ok("GET", "/v1/audit?action=monitor.&target="+m.ID, nil, &audited)
 	got := map[string]bool{}
 	for _, a := range audited.Items {
@@ -253,7 +255,9 @@ func TestObservabilityThroughAPI(t *testing.T) {
 	owner.ok("DELETE", "/v1/projects/"+pid+"/dashboards/"+cp.ID+"?confirm="+url.QueryEscape(cp.Name), nil, nil)
 
 	// ---- dashboard queries ----
-	var series struct{ Series []struct{ Points [][2]float64 } }
+	var series struct {
+		Series []struct{ Points [][2]float64 }
+	}
 	owner.ok("GET", "/v1/projects/"+pid+"/telemetry/metrics?q=uptime_up", nil, &series)
 	if len(series.Series) != 1 || len(series.Series[0].Points) == 0 {
 		t.Fatalf("uptime_up series %+v", series)

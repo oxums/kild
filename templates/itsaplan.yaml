@@ -1,0 +1,142 @@
+# It's a Plan: an open-source project tracker (Linear/Jira alternative) with AI agents and MCP.
+# Followed the official docs:
+#   https://github.com/croffasia/itsaplan/blob/main/docs/self-hosting.md       (variables, "A path on the web's host")
+#   https://github.com/croffasia/itsaplan/blob/main/docker-compose.coolify-images.yml (images, ports, healthchecks)
+#   https://github.com/croffasia/itsaplan/blob/main/docs/railway.md            (the api image migrates when it starts)
+# The api lives at /api on the web's host (the docs' single-hostname form), so the session cookie
+# stays on one host and the generated domain works without a domain of your own. The proxy (Caddy)
+# strips /api, sends the OAuth discovery documents to the api and passes the client address in
+# X-Real-IP. The api image applies the migrations before it serves, so the worker and web start
+# after it. Left out: the Telegram bot (add ghcr.io/croffasia/itsaplan-bot later if you use it).
+# SMTP, AI keys and integrations are set in the app (god mode) after sign-in; the first account
+# registered becomes the instance admin. Attachments go to a Kild bucket instead of a MinIO
+# service: MinIO stopped publishing its images in October 2025 (D79).
+services:
+  proxy:
+    image: caddy:2-alpine
+    command:
+      - sh
+      - -c
+      - printf '%s' "$$CADDYFILE" > /etc/caddy/Caddyfile && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    environment:
+      # Edit it here to change the routing; it is written to /etc/caddy/Caddyfile at start.
+      CADDYFILE: |
+        {
+        	admin off
+        	auto_https off
+        	servers {
+        		trusted_proxies static private_ranges
+        		trusted_proxies_strict
+        	}
+        }
+        :8080 {
+        	@oauth path /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource* /.well-known/openid-configuration*
+        	handle @oauth {
+        		reverse_proxy ${{ api.KILD_PRIVATE_DOMAIN }}:3000 {
+        			header_up X-Real-IP {client_ip}
+        		}
+        	}
+        	handle_path /api/* {
+        		reverse_proxy ${{ api.KILD_PRIVATE_DOMAIN }}:3000 {
+        			header_up X-Real-IP {client_ip}
+        		}
+        	}
+        	handle {
+        		reverse_proxy ${{ web.KILD_PRIVATE_DOMAIN }}:3001
+        	}
+        }
+    ports: ["8080"]
+    depends_on: [web, api]
+    x-kild:
+      name: itsaplan
+      icon: { kind: lucide, value: kanban, color: "#5e6ad2" }
+      superuser:
+        title: It's a Plan admin
+        kind: url
+        hint: 'The first account registered becomes the instance admin. Open it soon after the first deploy: until someone signs up, anyone who finds the address can.'
+        from:
+          - value: { url: / }
+      domains:
+        - port: 8080
+  web:
+    image: ghcr.io/croffasia/itsaplan-web:${VERSION}
+    environment:
+      NODE_ENV: production
+      PORT: "3001"
+      HOSTNAME: 0.0.0.0
+      API_URL: ${{ api.API_URL }}
+    ports: ["3001"]
+    depends_on: [api]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3001/login"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    x-kild:
+      name: web
+      icon: { kind: lucide, value: app-window, color: "#5e6ad2" }
+  api:
+    image: ghcr.io/croffasia/itsaplan-api:${VERSION}
+    environment:
+      NODE_ENV: production
+      API_PORT: "3000"
+      DATABASE_URL: ${{ postgres.DATABASE_URL }}
+      BETTER_AUTH_SECRET: ${{ secret(48) }}
+      # Encrypts stored AI provider keys; changing it makes them unreadable.
+      APP_ENCRYPTION_KEY: ${{ secret(48) }}
+      API_URL: https://${{ proxy.KILD_PUBLIC_DOMAIN }}/api
+      APP_URL: https://${{ proxy.KILD_PUBLIC_DOMAIN }}
+      CLIENT_IP_HEADER: x-real-ip
+      # Attachments live in a Kild bucket (x-kild.buckets below), served by Kild's S3 gateway.
+      S3_ENDPOINT: ${{ attachments.ENDPOINT }}
+      S3_BUCKET: ${{ attachments.BUCKET }}
+      S3_ACCESS_KEY_ID: ${{ attachments.ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ attachments.SECRET_ACCESS_KEY }}
+      S3_REGION: ${{ attachments.REGION }}
+    ports: ["3000"]
+    depends_on: [postgres]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    x-kild:
+      name: api
+      icon: { kind: lucide, value: server, color: "#5e6ad2" }
+  worker:
+    image: ghcr.io/croffasia/itsaplan-worker:${VERSION}
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${{ api.DATABASE_URL }}
+      APP_ENCRYPTION_KEY: ${{ api.APP_ENCRYPTION_KEY }}
+      S3_ENDPOINT: ${{ api.S3_ENDPOINT }}
+      S3_BUCKET: ${{ api.S3_BUCKET }}
+      S3_ACCESS_KEY_ID: ${{ api.S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ api.S3_SECRET_ACCESS_KEY }}
+      S3_REGION: ${{ api.S3_REGION }}
+    depends_on: [api]
+    x-kild:
+      name: worker
+      icon: { kind: lucide, value: cog, color: "#5e6ad2" }
+  postgres:
+    image: postgres:17
+x-kild:
+  version: 1
+  id: itsaplan
+  # The attachments bucket (private: the api streams the files). Kild makes it and its key when deployed.
+  buckets:
+    attachments: { name: Attachments }
+  title: It's a Plan
+  description: Project tracker with boards, cycles and AI agents that work on tasks, an open-source Linear alternative.
+  category: starter
+  tags: [project-management, issues, kanban, ai, mcp]
+  icon: { kind: lucide, value: kanban, color: "#5e6ad2" }
+  docs: https://github.com/croffasia/itsaplan/blob/main/docs/self-hosting.md
+  order: 17
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "1.15.0"
+      description: Tag of the ghcr.io/croffasia/itsaplan-* images; a minor line (1.15) or major line (1) follows its updates.

@@ -199,9 +199,10 @@ func Copy(src *domain.Document, o CopyOptions) (*domain.Document, []Note) {
 					case "custom":
 						notes = append(notes, Note{ResourceID: id, Resource: r.Name, Kind: NoteCustomDomain, Key: host,
 							Detail: "Custom domain " + host + " stays with the original environment. Add another one in " + r.Name + "'s Settings › Networking."})
-					case "tcp":
+					case "tcp", "udp": // a copied public port would clash with the original's, and the router serves only one of them
+						what := map[any]string{"tcp": "TCP proxy", "udp": "UDP port"}[d["kind"]]
 						notes = append(notes, Note{ResourceID: id, Resource: r.Name, Kind: NoteTCPProxy, Key: host,
-							Detail: "The TCP proxy was not copied (public ports are unique per server). Add one in " + r.Name + "'s Settings › Networking."})
+							Detail: "The " + what + " was not copied (public ports are unique per server). Add one in " + r.Name + "'s Settings › Networking."})
 					default:
 						keep = append(keep, d)
 					}

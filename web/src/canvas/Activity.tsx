@@ -21,6 +21,7 @@ import { copyText } from "./ops";
 import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { SpinnerScan } from "@/ui/spinners";
+import { SettingText } from "@/settings/SettingLink";
 
 const KIND: Record<string, { icon: LucideIcon; tone: string }> = {
   "changes.applied": { icon: GitCommitHorizontal, tone: "text-accent" },
@@ -109,7 +110,9 @@ export function ActivityButton({ envId }: { envId: string }) {
                   <SpinnerScan size={14} /> Loading activity…
                 </p>
               ) : q.error ? (
-                <p className="px-2 py-6 text-xs text-danger">{errorText(q.error)}</p>
+                <p className="px-2 py-6 text-xs text-danger">
+                  <SettingText text={errorText(q.error)} />
+                </p>
               ) : items.length === 0 ? (
                 <p className="px-2 py-6 text-center text-xs text-fg-subtle">Nothing yet. Deploys and applied changes show up here.</p>
               ) : (

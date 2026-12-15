@@ -1,0 +1,161 @@
+# Typebot: the chatbot builder (builder + viewer) with PostgreSQL, and MinIO for file uploads.
+# Followed the official docs:
+#   https://docs.typebot.com/self-hosting/deploy/docker        (services, port 3000, bucket job)
+#   https://docs.typebot.com/self-hosting/configuration        (every variable below)
+#   https://docs.typebot.com/self-hosting/guides/s3            (only public/ is readable anonymously)
+# The builder runs the Prisma migrations when it starts, so the viewer starts after it. The viewer
+# needs its own hostname (NEXT_PUBLIC_VIEWER_URL must differ from NEXTAUTH_URL), so each gets a
+# domain. Typebot signs people in with an emailed link, so SMTP is required. Typebot validates its
+# variables strictly (an empty optional value fails start-up), so optional values are not wired.
+services:
+  builder:
+    image: baptistearno/typebot-builder:${VERSION}
+    environment:
+      DATABASE_URL: ${{ postgres.DATABASE_URL }}
+      ENCRYPTION_SECRET: ${{ secret(32) }}
+      NEXTAUTH_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      NEXT_PUBLIC_VIEWER_URL: https://${{ viewer.KILD_PUBLIC_DOMAIN }}
+      HOSTNAME: 0.0.0.0
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      DISABLE_SIGNUP: ${DISABLE_SIGNUP}
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_SECURE: ${SMTP_SECURE}
+      SMTP_USERNAME: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      NEXT_PUBLIC_SMTP_FROM: ${SMTP_FROM}
+      S3_ENDPOINT: ${{ minio.KILD_PUBLIC_DOMAIN }}
+      S3_SSL: "true"
+      S3_REGION: us-east-1
+      S3_BUCKET: typebot
+      S3_ACCESS_KEY: ${{ minio.MINIO_ROOT_USER }}
+      S3_SECRET_KEY: ${{ minio.MINIO_ROOT_PASSWORD }}
+    ports: ["3000"]
+    depends_on: [postgres, minio]
+    x-kild:
+      name: Typebot
+      icon: { kind: lucide, value: bot, color: "#0042DA" }
+      superuser:
+        title: Typebot admin
+        kind: url
+        hint: 'Sign in with the admin email (ADMIN_EMAIL in the Variables tab); Typebot emails a sign-in link, so SMTP must work.'
+        from:
+          - value: { url: /signin }
+      domains:
+        - port: 3000
+  viewer:
+    image: baptistearno/typebot-viewer:${VERSION}
+    # The same values as the builder, by reference: change them once, on the builder.
+    environment:
+      DATABASE_URL: ${{ builder.DATABASE_URL }}
+      ENCRYPTION_SECRET: ${{ builder.ENCRYPTION_SECRET }}
+      NEXTAUTH_URL: https://${{ builder.KILD_PUBLIC_DOMAIN }}
+      NEXT_PUBLIC_VIEWER_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      HOSTNAME: 0.0.0.0
+      SMTP_HOST: ${{ builder.SMTP_HOST }}
+      SMTP_PORT: ${{ builder.SMTP_PORT }}
+      SMTP_SECURE: ${{ builder.SMTP_SECURE }}
+      SMTP_USERNAME: ${{ builder.SMTP_USERNAME }}
+      SMTP_PASSWORD: ${{ builder.SMTP_PASSWORD }}
+      NEXT_PUBLIC_SMTP_FROM: ${{ builder.NEXT_PUBLIC_SMTP_FROM }}
+      S3_ENDPOINT: ${{ builder.S3_ENDPOINT }}
+      S3_SSL: "true"
+      S3_REGION: ${{ builder.S3_REGION }}
+      S3_BUCKET: ${{ builder.S3_BUCKET }}
+      S3_ACCESS_KEY: ${{ builder.S3_ACCESS_KEY }}
+      S3_SECRET_KEY: ${{ builder.S3_SECRET_KEY }}
+    ports: ["3000"]
+    depends_on: [builder]
+    x-kild:
+      name: Typebot Viewer
+      icon: { kind: lucide, value: message-circle, color: "#0042DA" }
+      domains:
+        - port: 3000
+  minio:
+    # MinIO stopped publishing its images in October 2025; pgsty/minio is the community build that
+    # follows its releases (https://hub.docker.com/r/pgsty/minio), with the mc client as mcli (D79).
+    # It stays a MinIO service, not a Kild bucket: browsers upload to it directly and only public/
+    # is readable anonymously, which a Kild bucket (whole-bucket public read) can't express yet.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    command: minio server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: typebot
+      MINIO_ROOT_PASSWORD: ${{ secret(32) }}
+    ports: ["9000"]
+    volumes: ["s3:/data"]
+    x-kild:
+      name: MinIO
+      icon: { kind: svgl, value: minio }
+      # Browsers upload to and read from the bucket directly, so it needs a public address.
+      domains:
+        - port: 9000
+  minio-init:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    # One-shot: creates the bucket and makes only its public/ folder readable (the docs' policy), then exits.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        until mcli alias set kild "http://$$MINIO_HOST:9000" "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        && mcli mb --ignore-existing kild/typebot
+        && mcli anonymous set download kild/typebot/public;
+        do echo "waiting for MinIO at $$MINIO_HOST"; sleep 3; done; echo "bucket typebot ready"
+    environment:
+      MINIO_HOST: ${{ minio.KILD_PRIVATE_DOMAIN }}
+      MINIO_ROOT_USER: ${{ minio.MINIO_ROOT_USER }}
+      MINIO_ROOT_PASSWORD: ${{ minio.MINIO_ROOT_PASSWORD }}
+    restart: "no"
+    depends_on: [minio]
+    x-kild:
+      name: Bucket setup
+      icon: { kind: lucide, value: folder-plus }
+  postgres:
+    image: postgres:16
+volumes:
+  s3:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: typebot
+  title: Typebot
+  description: Chatbot builder with a visual editor, a public viewer, PostgreSQL and MinIO for uploads.
+  category: starter
+  tags: [chatbot, forms, no-code, automation]
+  icon: { kind: lucide, value: bot, color: "#0042DA" }
+  docs: https://docs.typebot.com/self-hosting/deploy/docker
+  order: 14
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "3.19.1"
+      description: Tag of the builder and viewer images (Docker Hub baptistearno/typebot-builder).
+    - name: ADMIN_EMAIL
+      title: Admin email
+      required: true
+      pattern: '^[^@\s]+@[^@\s]+$'
+      placeholder: you@example.com
+      description: Gets the unlimited plan. Sign in with this address after the first deploy.
+    - name: DISABLE_SIGNUP
+      title: Disable sign-ups
+      type: boolean
+      default: "false"
+      description: Only invited people can create an account.
+    - name: SMTP_HOST
+      title: SMTP host
+      group: Email
+      required: true
+      placeholder: smtp.example.com
+      description: Typebot signs people in with a link sent by email, so it needs an SMTP server.
+    - { name: SMTP_PORT, title: SMTP port, group: Email, type: number, default: "587" }
+    - name: SMTP_SECURE
+      title: Implicit TLS
+      group: Email
+      type: boolean
+      default: "false"
+      description: On for port 465; off for 587 and 25 (STARTTLS).
+    - { name: SMTP_USER, title: SMTP username, group: Email, required: true }
+    - { name: SMTP_PASSWORD, title: SMTP password, group: Email, type: secret, required: true }
+    - name: SMTP_FROM
+      title: From
+      group: Email
+      required: true
+      placeholder: "'Typebot' <notifications@example.com>"

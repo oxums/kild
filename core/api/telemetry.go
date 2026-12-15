@@ -84,6 +84,7 @@ func (s *Server) initTelemetry() {
 		deps: map[string]map[string]string{}, wires: map[string]map[[2]string]wireRate{}, wireLast: map[string][2]uint64{}}
 	s.obs.pipe = telemetry.NewPipeline(s.cfg, s.log, s.telemetryClient)
 	s.logs.redact = s.redactLine
+	s.logs.capture = s.su.capture(s)
 	s.logs.ship = s.shipLine
 	s.logs.history = s.logHistory
 	if s.host != nil {
@@ -222,8 +223,14 @@ func (s *Server) shipLine(resourceID string, l *livev1.LogLine, m logMeta) {
 	if l.SpanId != "" {
 		attrs["span_id"] = l.SpanId
 	}
+	if l.Marker != "" {
+		attrs[attrMarker] = l.Marker
+	}
 	s.obs.pipe.Log(&telemetryv1.LogRecord{TimeMs: l.TimeMs, Level: level, Body: l.Text, Labels: labels, Attributes: attrs, TraceId: l.TraceId})
 }
+
+// attrMarker keeps a line's [kild:…] marker in the store (the body is the text without it).
+const attrMarker = "kild.marker"
 
 // recordLine turns a stored record back into a LogLine.
 func recordLine(r *telemetryv1.LogRecord) *livev1.LogLine {
@@ -232,7 +239,7 @@ func recordLine(r *telemetryv1.LogRecord) *livev1.LogLine {
 		seq = uint64(r.TimeMs) * 1000 // a record from another source: its time is its seq
 	}
 	return &livev1.LogLine{Seq: seq, TimeMs: r.TimeMs, Stream: r.Labels[telemetry.KeyStream], Text: r.Body, DeploymentId: r.Labels[telemetry.KeyDeployment], Level: normLevel(r.Level),
-		TraceId: r.TraceId, SpanId: r.Attributes["span_id"]}
+		TraceId: r.TraceId, SpanId: r.Attributes["span_id"], Marker: r.Attributes[attrMarker]}
 }
 
 // storeQuery is a Kild filter selecting a resource's lines; deployment and a
@@ -307,7 +314,7 @@ func (s *Server) logHistory(ctx context.Context, resourceID string, after, befor
 // ---- collector callbacks ----
 
 func (s *Server) collectedLine(lb map[string]string, l telemetry.Line) {
-	m := logMeta{level: l.Level, attrs: l.Attrs}
+	m := logMeta{level: l.Level, attrs: l.Attrs, app: true}
 	if r := lb[telemetry.LabelReplica]; r != "" {
 		m.labels = map[string]string{telemetry.KeyReplica: r}
 	}

@@ -1,0 +1,65 @@
+# ScyllaDB, one node. Format: docs/templates.md.
+# Sources: the scylladb/scylla image (https://hub.docker.com/r/scylladb/scylla and the
+# docs' "ScyllaDB in Docker"): --smp and --memory cap CPUs and RAM, --overprovisioned 1
+# for shared hosts, --developer-mode 1 skips the XFS/tuning checks a container can't pass,
+# data in /var/lib/scylla, CQL on 9042, more than one CPU needs a larger fs.aio-max-nr on
+# the host. Auth (https://docs.scylladb.com/manual/stable/operating-scylla/security/):
+# PasswordAuthenticator has no default superuser; the first one is created over the
+# maintenance socket (<workdir>/cql.m, no auth, local only). The start command does that on
+# every start and sets the password to SCYLLA_PASSWORD, so changing the variable and
+# redeploying rotates it; a leftover cassandra role from older versions is dropped.
+# Backups are a logical CQL export (schema + COPY per table, core/backup), fit for small
+# and medium tables on one node; large clusters want Scylla Manager.
+# Change SCYLLA_SMP / SCYLLA_MEMORY with the service's limits (keep a memory limit above
+# SCYLLA_MEMORY); SCYLLA_EXTRA_ARGS adds other scylla flags.
+services:
+  scylladb:
+    image: scylladb/scylla:${VERSION}
+    command: >-
+      /docker-entrypoint.py --smp "$${SCYLLA_SMP:-1}" --memory "$${SCYLLA_MEMORY:-1G}" --overprovisioned 1
+      --developer-mode "$${SCYLLA_DEVELOPER_MODE:-1}" --authenticator PasswordAuthenticator
+      --authorizer CassandraAuthorizer --maintenance-socket workdir $$SCYLLA_EXTRA_ARGS &
+      p=$$!; trap 'kill -TERM $$p; wait $$p' TERM INT;
+      until cqlsh /var/lib/scylla/cql.m -e "CREATE ROLE IF NOT EXISTS $$SCYLLA_USER WITH SUPERUSER = true AND LOGIN = true AND PASSWORD = '$$SCYLLA_PASSWORD'; ALTER ROLE $$SCYLLA_USER WITH PASSWORD = '$$SCYLLA_PASSWORD'" >/dev/null 2>&1;
+      do kill -0 $$p 2>/dev/null || exit 1; sleep 5; done;
+      [ "$$SCYLLA_USER" = cassandra ] || cqlsh /var/lib/scylla/cql.m -e "DROP ROLE IF EXISTS cassandra" >/dev/null 2>&1;
+      wait $$p
+    environment:
+      SCYLLA_USER: scylla
+      SCYLLA_PASSWORD: ${{ secret(32) }}
+      SCYLLA_SMP: "1"
+      SCYLLA_MEMORY: 1G
+      SCYLLA_DEVELOPER_MODE: "1"
+    volumes:
+      - data:/var/lib/scylla
+    x-kild:
+      name: ScyllaDB
+      kind: database
+      icon: { kind: svgl, value: scylladb }
+      port: 9042
+      connect: [SCYLLA_HOST, SCYLLA_PORT, SCYLLA_USER, SCYLLA_PASSWORD, SCYLLA_DATACENTER]
+      exports:
+        SCYLLA_HOST: ${{ KILD_PRIVATE_DOMAIN }}
+        SCYLLA_PORT: "9042"
+        # The image's default snitch names the one data center this; drivers' DC-aware balancing needs it.
+        SCYLLA_DATACENTER: datacenter1
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: scylladb
+  title: ScyllaDB
+  description: Cassandra-compatible wide-column database (CQL). No explorer yet; use cqlsh.
+  category: database
+  tags: [cql, cassandra, wide-column, nosql, scylla]
+  icon: { kind: svgl, value: scylladb }
+  docs: https://docs.scylladb.com/manual/stable/
+  quickAdd: true
+  order: 6
+  inputs:
+    - name: VERSION
+      title: Version
+      description: x.1 releases (2025.1, 2026.1) are long-term support.
+      setting: ui.add.versions.scylladb
+      default: "2026.1"

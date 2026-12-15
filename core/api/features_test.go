@@ -287,3 +287,58 @@ func TestDisableDefaultComponent(t *testing.T) {
 		t.Fatalf("old default %+v", got.Instance)
 	}
 }
+
+// TestDependencyFailureCascades (D80): a service whose dependency failed (and
+// nothing of it runs) fails at once, naming it, and so do the services that
+// wait for it in turn; once the dependency deploys fine, they redeploy by
+// themselves.
+func TestDependencyFailureCascades(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "gates.recheck.interval", 1000, ""); err != nil {
+		t.Fatal(err)
+	}
+	owner := h.setupOwner()
+	p := owner.project("cascade")
+	envID := p.Environment.ID
+	env := "/v1/environments/" + envID
+	minio, _ := owner.stageService(envID, "MinIO")
+	api, _ := owner.stageService(envID, "api")
+	web, _ := owner.stageService(envID, "web")
+	patch := func(id string, body map[string]any) {
+		owner.ok("POST", env+"/changeset/changes", map[string]any{"op": "update", "resourceId": id, "patch": body}, nil)
+	}
+	patch(minio, map[string]any{"config": map[string]any{"simulateBuildFailure": true}})
+	patch(api, map[string]any{"dependsOn": []map[string]string{{"service": minio}}})
+	patch(web, map[string]any{"dependsOn": []map[string]string{{"service": api}}})
+	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": true}, nil)
+
+	failed := func(s statusOut) bool { return s.State == "failed" }
+	owner.waitStatus(envID, minio, failed)
+	if s := owner.waitStatus(envID, api, failed); !strings.HasPrefix(s.Message, "MinIO failed, so this didn't start") {
+		t.Fatalf("api's reason should name MinIO: %+v", s)
+	}
+	if s := owner.waitStatus(envID, web, failed); !strings.HasPrefix(s.Message, "api failed, so this didn't start") {
+		t.Fatalf("web's reason should name api: %+v", s)
+	}
+	var v struct {
+		Resources []struct {
+			ID     string
+			Status struct{ BlockedBy string }
+		}
+	}
+	owner.ok("GET", env+"/view", nil, &v)
+	for _, r := range v.Resources {
+		if r.ID == api && r.Status.BlockedBy != "MinIO" {
+			t.Fatalf("api's card should say MinIO failed: blockedBy %q", r.Status.BlockedBy)
+		}
+	}
+
+	// MinIO fixed and redeployed: api, then web, follow by themselves.
+	patch(minio, map[string]any{"config": map[string]any{"simulateBuildFailure": false}})
+	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": true}, nil)
+	active := func(s statusOut) bool { return s.State == "active" }
+	owner.waitStatus(envID, minio, active)
+	owner.waitStatus(envID, api, active)
+	owner.waitStatus(envID, web, active)
+}

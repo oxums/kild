@@ -178,7 +178,7 @@ func (s *Server) registerEnvsCopy() {
 		ID   string `path:"id"`
 		Body struct {
 			From      string   `json:"from" minLength:"1" doc:"The environment to sync from (same project)."`
-			Resources []string `json:"resources,omitempty" doc:"Ids (in this environment's terms, as the comparison returns them) of the resources to sync; empty: every changed resource."`
+			Resources []string `json:"resources,omitempty" doc:"Ids (in this environment's terms, as the comparison returns them) of the resources to sync. Omitted: every changed resource; an empty list: none (with shared, only the shared fields)."`
 			Shared    bool     `json:"shared,omitempty" doc:"Also sync shared variables, environment bindings and size groups."`
 			Confirm   string   `json:"confirm,omitempty" doc:"This environment's name. Required when the sync removes resources here or this environment is protected."`
 		}

@@ -244,8 +244,22 @@ export function starterQuery(engine: Engine, o: Pick<DbObject, "schema" | "name"
       return JSON.stringify({ find: o.name, filter: {}, limit });
     case "redis":
       return `SCAN 0 MATCH * COUNT ${limit}`;
+    case "couchdb":
+      return `POST /${encodeURIComponent(o.name)}/_find\n${JSON.stringify({ selector: {}, limit })}`;
+    case "qdrant":
+      return `POST /collections/${encodeURIComponent(o.name)}/points/scroll\n${JSON.stringify({ limit, with_payload: true })}`;
   }
   return "";
+}
+
+/** Engines whose rows are JSON documents: the browser opens them as JSON first. */
+export const documentEngine = (e: Engine) => e === "mongo" || e === "couchdb" || e === "qdrant";
+
+/** What the object list calls its objects. */
+export function objectNoun(e: Engine): { one: string; many: string } {
+  if (e === "couchdb") return { one: "database", many: "Databases" };
+  if (e === "mongo" || e === "qdrant") return { one: "collection", many: "Collections" };
+  return { one: "table", many: "Tables" };
 }
 
 /** The console's placeholder: what a statement looks like for this engine. */
@@ -255,6 +269,10 @@ export function consoleHint(engine: Engine): string {
       return "GET user:1   ·   HGETALL session:abc   ·   SCAN 0 MATCH user:* COUNT 100";
     case "mongo":
       return '{"find": "users", "filter": {"active": true}, "limit": 20}';
+    case "couchdb":
+      return 'POST /orders/_find   {"selector": {"status": "open"}, "limit": 20}   ·   GET /_all_dbs';
+    case "qdrant":
+      return 'POST /collections/docs/points/query   {"query": [0.1, 0.2], "limit": 5}   ·   GET /collections';
     case "mysql":
     case "postgres":
       return "SELECT * FROM users WHERE created_at > now() - interval '1 day';";
@@ -287,6 +305,8 @@ const GUESS: [RegExp, Engine][] = [
   [/mysql|mariadb|percona/i, "mysql"],
   [/redis|valkey|keydb|dragonfly/i, "redis"],
   [/mongo|ferretdb/i, "mongo"],
+  [/couchdb/i, "couchdb"],
+  [/qdrant/i, "qdrant"],
 ];
 
 /** The engine a resource probably runs, from its image or logo, before the server's answer (menus, palette). */

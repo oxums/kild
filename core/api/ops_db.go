@@ -48,7 +48,7 @@ const activityDBWrite = "database.write" // activity kind: a write ran in the ex
 
 // DatabaseView is what a database resource is and what it offers.
 type DatabaseView struct {
-	Engine     string            `json:"engine" doc:"postgres, mysql (also MariaDB), redis (also Valkey) or mongo; empty when Kild can't open it."`
+	Engine     string            `json:"engine" doc:"postgres, mysql (also MariaDB), redis (also Valkey and Dragonfly), mongo, couchdb or qdrant; empty when Kild can't open it (ScyllaDB, ClickHouse…)."`
 	Template   *templates.Meta   `json:"template,omitempty" doc:"What it keeps of its template (spec.template)."`
 	Image      string            `json:"image,omitempty"`
 	Version    string            `json:"version,omitempty" doc:"The image tag."`
@@ -59,7 +59,7 @@ type DatabaseView struct {
 	Pooling    *PoolingView      `json:"pooling,omitempty" doc:"Postgres only."`
 	Connect    []string          `json:"connect" doc:"Variables a connected service gets."`
 	Backup     *templates.Backup `json:"backup,omitempty" doc:"How backups dump and restore it."`
-	SizeBytes  int64             `json:"sizeBytes,omitempty" doc:"What it stores (all databases, tables plus indexes; Redis: memory), measured every db.size.interval."`
+	SizeBytes  int64             `json:"sizeBytes,omitempty" doc:"What it stores (all databases, tables plus indexes; Redis: memory; CouchDB: database files; Qdrant: not measured), measured every db.size.interval."`
 	SizeAt     *time.Time        `json:"sizeMeasuredAt,omitempty"`
 }
 
@@ -170,7 +170,7 @@ func (s *Server) connectDB(ctx context.Context, e *domain.Environment, r *domain
 	engine := s.engineOf(r)
 	if engine == "" {
 		return nil, "", problem(http.StatusUnprocessableEntity, "not_a_database", "Kild can't open this one",
-			fmt.Sprintf("%s runs %q, which isn't an engine the explorer knows (Postgres, MySQL/MariaDB, Redis/Valkey, MongoDB). Deploy it from a database template, or use a client through `kild connect`.", r.Name, specOf(r).imageRef()))
+			fmt.Sprintf("%s runs %q, which isn't an engine the explorer knows (Postgres, MySQL/MariaDB, Redis/Valkey/Dragonfly, MongoDB, CouchDB, Qdrant). Deploy it from a database template, or open its own client inside it with `kild shell %s` (ScyllaDB: cqlsh -u \"$SCYLLA_USER\" -p \"$SCYLLA_PASSWORD\").", r.Name, specOf(r).imageRef(), r.Name))
 	}
 	if d == nil || d.State != domain.DeployActive {
 		return nil, "", problem(http.StatusConflict, "database_not_running", r.Name+" isn't running",
@@ -250,6 +250,18 @@ func explorerURL(engine string, env map[string]string, ip string, port int) (str
 			u.User, u.RawQuery = url.UserPassword(user, get("MONGO_INITDB_ROOT_PASSWORD")), "authSource=admin"
 		}
 		return u.String(), nil
+	case "couchdb":
+		user, pw := get("COUCHDB_USER"), get("COUCHDB_PASSWORD")
+		if user == "" || pw == "" {
+			return "", errors.New("it has no COUCHDB_USER and COUCHDB_PASSWORD (the admin CouchDB 3 needs); set both and redeploy")
+		}
+		return (&url.URL{Scheme: "http", User: url.UserPassword(user, pw), Host: hostport(5984)}).String(), nil
+	case "qdrant":
+		u := &url.URL{Scheme: "http", Host: hostport(6333)}
+		if key := get("QDRANT__SERVICE__API_KEY"); key != "" { // the full key: the read-only one can't run Write mode
+			u.User = url.UserPassword("", key)
+		}
+		return u.String(), nil
 	}
 	return "", fmt.Errorf("unknown engine %q", engine)
 }
@@ -316,7 +328,7 @@ func (s *Server) registerDatabase() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "list-database-objects", Method: http.MethodGet, Path: "/v1/resources/{id}/database/objects", Tags: tags,
-		Summary: "Tables, collections or keyspaces", Description: "What the explorer can browse: SQL tables and views with estimated rows, Mongo collections, Redis databases with key counts."},
+		Summary: "Tables, collections or keyspaces", Description: "What the explorer can browse: SQL tables and views with estimated rows, Mongo collections, Redis databases with key counts, CouchDB databases with document counts, Qdrant collections."},
 		func(ctx context.Context, in *resourceIn) (*struct{ Body []dbx.Object }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -340,14 +352,14 @@ func (s *Server) registerDatabase() {
 	type browseIn struct {
 		ID      string `path:"id"`
 		Schema  string `query:"schema" doc:"SQL schema or Mongo database."`
-		Name    string `query:"name" doc:"Table, collection, or Redis database (db0…)."`
+		Name    string `query:"name" doc:"Table, collection, CouchDB database, or Redis database (db0…)."`
 		Key     string `query:"key" doc:"Redis: show this key's value."`
 		Pattern string `query:"pattern" doc:"Redis: keys matching this glob (default *)."`
 		Cursor  string `query:"cursor" doc:"The previous page's next."`
 		Limit   int    `query:"limit" minimum:"0" maximum:"10000" doc:"0: db.explorer.max_rows."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "browse-database", Method: http.MethodGet, Path: "/v1/resources/{id}/database/browse", Tags: tags,
-		Summary: "One page of a table, collection or keyspace", Description: "Read-only. Rows in primary-key order, documents, or Redis keys (with key, a key's value). Page with cursor."},
+		Summary: "One page of a table, collection or keyspace", Description: "Read-only. Rows in primary-key order, documents (Mongo, CouchDB by id), Qdrant points with their payloads, or Redis keys (with key, a key's value). Page with cursor."},
 		func(ctx context.Context, in *browseIn) (*struct{ Body *dbx.Result }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -392,7 +404,7 @@ func (s *Server) registerDatabase() {
 	type queryIn struct {
 		ID   string `path:"id"`
 		Body struct {
-			Query   string `json:"query" minLength:"1" maxLength:"1048576" doc:"One SQL statement, Redis command line, or Mongo command document (JSON)."`
+			Query   string `json:"query" minLength:"1" maxLength:"1048576" doc:"One SQL statement, Redis command line, Mongo command document (JSON), or for CouchDB and Qdrant one HTTP request: METHOD /path, then an optional JSON body."`
 			Write   bool   `json:"write,omitempty" doc:"Run it able to write. false (default): read-only, the database refuses writes."`
 			Confirm string `json:"confirm,omitempty" doc:"Needed with write: any text for an ordinary write; the database's name, typed exactly, for a dangerous one (see classify)."`
 		}

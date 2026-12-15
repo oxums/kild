@@ -1,7 +1,10 @@
+import { Popover } from "@base-ui/react/popover";
 import { Search, X } from "lucide-react";
-import { useRef, type InputHTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from "react";
+import { createContext, use, useRef, useState, type InputHTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from "react";
 import { cn } from "@/lib/cn";
+import { settingNode } from "@/settings/SettingLink";
 import { Kbd } from "./kbd";
+import { tipPopupClass } from "./tooltip";
 import "./ui.css";
 
 const field =
@@ -30,6 +33,54 @@ export function Textarea({
   );
 }
 
+/**
+ * Where fields put their hint: "line" under the control (the default), or
+ * "tip": behind the title, shown on click and closed when the pointer leaves
+ * (dense forms like a service's Settings tab).
+ */
+export const HintMode = createContext<"line" | "tip">("line");
+
+/** A field's title; in HintMode "tip" with a hint, a button that shows the hint in a popover. */
+export function FieldTitle({ label, hint, htmlFor, className }: { label: ReactNode; hint?: ReactNode; htmlFor?: string; className?: string }) {
+  const tip = use(HintMode) === "tip" && hint != null && hint !== "";
+  const [open, setOpen] = useState(false);
+  if (!tip)
+    return (
+      <label htmlFor={htmlFor} className={className}>
+        {label}
+      </label>
+    );
+  return (
+    <>
+      {htmlFor && (
+        <label htmlFor={htmlFor} className="sr-only">
+          {label}
+        </label>
+      )}
+      <Popover.Root open={open} onOpenChange={setOpen}>
+        <Popover.Trigger
+          aria-hidden={htmlFor ? true : undefined}
+          tabIndex={htmlFor ? -1 : undefined}
+          onPointerLeave={(e) => e.pointerType === "mouse" && setOpen(false)}
+          className={cn(
+            "k-ring -mx-1 self-start rounded-xs px-1 text-left underline decoration-fg-faint decoration-dotted underline-offset-[3px] transition-colors duration-150 hover:decoration-fg-subtle data-popup-open:decoration-fg-subtle",
+            className,
+          )}
+        >
+          {label}
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Positioner side="top" align="start" sideOffset={6} collisionPadding={8} className="z-50">
+            <Popover.Popup initialFocus={false} className={cn(tipPopupClass, "block max-w-80 text-pretty")}>
+              {settingNode(hint)}
+            </Popover.Popup>
+          </Popover.Positioner>
+        </Popover.Portal>
+      </Popover.Root>
+    </>
+  );
+}
+
 /** Label + control + hint/error. The message line is always reserved so an error never shifts the layout. */
 export function Field({
   label,
@@ -47,33 +98,41 @@ export function Field({
   htmlFor?: string;
   className?: string;
 }) {
+  // In tip mode the hint lives behind the title; only an error takes a line.
+  const tipped = use(HintMode) === "tip" && !!label;
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      {label && (
-        <label htmlFor={htmlFor} className="text-xs font-medium text-fg-muted">
-          {label}
-        </label>
-      )}
+      {label && <FieldTitle label={label} hint={hint} htmlFor={htmlFor} className="text-xs font-medium text-fg-muted" />}
       {children}
-      <div className="relative h-4 text-2xs">
+      {tipped ? (
+        error != null && error !== false && (
+          <span role="alert" className="text-2xs leading-4 text-pretty text-danger">
+            {settingNode(error)}
+          </span>
+        )
+      ) : (
+      /* Hint and error share one grid cell: the line is as tall as the longer of the two, so both wrap whole and swapping them never moves anything. */
+      <div className="grid min-h-4 text-2xs leading-4 text-pretty">
         <span
+          aria-hidden={error ? true : undefined}
           className={cn(
-            "absolute inset-0 truncate text-fg-subtle transition-[opacity,translate] duration-[calc(160ms*var(--k-dur,1))] ease-out",
+            "col-start-1 row-start-1 text-fg-subtle transition-[opacity,translate] duration-[calc(160ms*var(--k-dur,1))] ease-out",
             error && "-translate-y-0.5 opacity-0",
           )}
         >
-          {hint}
+          {settingNode(hint)}
         </span>
         <span
           role={error ? "alert" : undefined}
           className={cn(
-            "absolute inset-0 truncate text-danger transition-[opacity,translate] duration-[calc(160ms*var(--k-dur,1))] ease-out",
+            "col-start-1 row-start-1 text-danger transition-[opacity,translate] duration-[calc(160ms*var(--k-dur,1))] ease-out",
             !error && "translate-y-0.5 opacity-0",
           )}
         >
-          {error}
+          {settingNode(error)}
         </span>
       </div>
+      )}
     </div>
   );
 }

@@ -143,3 +143,50 @@ func (s *source) canWrite(ctx context.Context, st *state, rr repoRef, login stri
 	}
 	return strings.EqualFold(perm.Permission, "admin") || strings.EqualFold(perm.Permission, "write") || strings.EqualFold(perm.Permission, "maintain"), nil
 }
+
+// checksPermission is what approval checks need from the App.
+const checksPermission = "checks: write"
+
+// approvalAccess reads whether the App, and each installation, has "checks:
+// write" (two calls: GET /app and the installation list, whose entries carry
+// the permissions each installation accepted). An App made before Kild asked
+// for it lacks it, and GitHub's API cannot add it: its owner adds it on the
+// App's permissions page, then every installation accepts it.
+// Docs: https://docs.github.com/en/rest/apps/apps#get-the-authenticated-app,
+// https://docs.github.com/en/rest/apps/apps#list-installations-for-the-authenticated-app (same
+// installation object as GET /app/installations/{installation_id}),
+// https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration
+// ("Updated permissions won't take effect on an installation ... until the new permissions are approved").
+func (s *source) approvalAccess(ctx context.Context, st *state) *sourcev1.ApprovalChecksAccess {
+	out := &sourcev1.ApprovalChecksAccess{Permission: checksPermission}
+	var app struct {
+		Name        string            `json:"name"`
+		Slug        string            `json:"slug"`
+		Owner       ghAccount         `json:"owner"`
+		Permissions map[string]string `json:"permissions"`
+	}
+	if _, err := st.appDo(ctx, call{method: http.MethodGet, path: "/app", out: &app, what: "read the GitHub App's permissions"}); err != nil {
+		out.Error = connectMessage(err)
+		return out
+	}
+	out.AppName, out.AppGranted = app.Name, writes(app.Permissions["checks"])
+	out.AppSettingsUrl = appPage(st.cfg.WebURL, app.Owner, app.Slug) + "/permissions"
+	var insts []ghInstallationFull
+	if err := paginate(st, call{method: http.MethodGet, path: "/app/installations", what: "list the App's installations"},
+		func(r call) (*resp, error) { return st.appDo(ctx, r) },
+		func(p *[]ghInstallationFull) bool { insts = append(insts, *p...); return true }); err != nil {
+		return &sourcev1.ApprovalChecksAccess{Permission: checksPermission, Error: connectMessage(err)}
+	}
+	for _, in := range insts {
+		org := in.Account.Type == "Organization"
+		page := st.cfg.WebURL + "/settings/installations/" + itoa(in.ID)
+		if org {
+			page = st.cfg.WebURL + "/organizations/" + url.PathEscape(in.Account.Login) + "/settings/installations/" + itoa(in.ID)
+		}
+		out.Installations = append(out.Installations, &sourcev1.InstallationAccess{Id: itoa(in.ID), Account: in.Account.Login, Organization: org,
+			Granted: writes(in.Permissions["checks"]), Suspended: in.SuspendedAt != nil, SettingsUrl: firstSet(in.HTMLURL, page)})
+	}
+	return out
+}
+
+func writes(level string) bool { return level == "write" || level == "admin" }

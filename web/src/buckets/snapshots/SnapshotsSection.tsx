@@ -38,8 +38,9 @@ const reasonChip: Record<SnapshotReason, { label: string; cls: string }> = {
   "pre-restore": { label: "pre-restore", cls: "bg-warning/12 text-warning" },
 };
 
-export function SnapshotsSection({ envId, volumeId }: { envId: string; volumeId: string }) {
-  const list = useSnapshots(envId, volumeId);
+/** notDeployed: the volume has no data on disk yet, so there is nothing to snapshot (and no list to load). */
+export function SnapshotsSection({ envId, volumeId, notDeployed }: { envId: string; volumeId: string; notDeployed?: boolean }) {
+  const list = useSnapshots(envId, volumeId, !notDeployed);
   const cap = useSnapshotCapability(envId, volumeId).data;
   const owner = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => volumeIn(v, volumeId)?.owner?.name }).data;
   const spring = useSpring("bouncy");
@@ -50,6 +51,7 @@ export function SnapshotsSection({ envId, volumeId }: { envId: string; volumeId:
   const [restoreOpen, setRestoreOpen] = useState(false);
 
   const off = cap && !cap.supported ? (cap.reason ?? "This volume's driver can't take snapshots") : false;
+  const waiting = notDeployed && !off ? `Nothing to snapshot yet: the volume is created when ${owner ?? "its service"} is first deployed.` : false;
   const take = async () => {
     await takeSnapshot(envId, volumeId, name);
     setName("");
@@ -75,10 +77,10 @@ export function SnapshotsSection({ envId, volumeId }: { envId: string; volumeId:
           Snapshots <span className="font-mono text-fg-subtle tabular">{list.data ? items.length : ""}</span>
         </span>
         <div className="flex items-center gap-1">
-          <IconButton label="Take with a name…" icon={PenLine} size="icon-sm" disabled={!!off} aria-expanded={naming} onClick={() => setNaming((n) => !n)} />
-          <Tip content={off || "A dated snapshot, right now"}>
+          <IconButton label="Take with a name…" icon={PenLine} size="icon-sm" disabled={!!off || !!waiting} aria-expanded={naming} onClick={() => setNaming((n) => !n)} />
+          <Tip content={off || waiting || "A dated snapshot, right now"}>
             <span className="inline-flex">
-              <Button size="sm" icon={Camera} disabled={!!off} onClick={take}>
+              <Button size="sm" icon={Camera} disabled={!!off || !!waiting} onClick={take}>
                 Take snapshot
               </Button>
             </span>
@@ -87,7 +89,7 @@ export function SnapshotsSection({ envId, volumeId }: { envId: string; volumeId:
       </div>
 
       <AnimatePresence initial={false}>
-        {naming && !off && (
+        {naming && !off && !waiting && (
           <motion.div key="name" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={snappy} className="overflow-hidden">
             <div className="flex items-start gap-2 pb-1">
               <Input
@@ -130,43 +132,52 @@ export function SnapshotsSection({ envId, volumeId }: { envId: string; volumeId:
         </div>
       )}
 
-      <div className="overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
-        {list.isPending ? (
-          [0, 1, 2].map((i) => (
-            <div key={i} className="flex items-center gap-3 border-line px-3 not-last:border-b" style={{ height: ROW }}>
-              <Skeleton className="h-3 w-28" />
-              <Skeleton className="h-3 w-12" />
-              <Skeleton className="ml-auto h-3 w-16" />
+      {/* The driver notice above already says why: no list, and no "couldn't load" under it. */}
+      {!off && (
+        <div className="overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
+          {waiting ? (
+            <div className="flex items-center px-3 text-xs text-fg-subtle" style={{ height: ROW }}>
+              <span className="min-w-0 truncate" title={waiting}>
+                Snapshots start once {owner ?? "its service"} is deployed.
+              </span>
             </div>
-          ))
-        ) : list.isError ? (
-          <div className="flex items-center gap-2 px-3 text-xs text-fg-muted" style={{ height: ROW }}>
-            <span className="min-w-0 flex-1 truncate">Couldn't load snapshots{list.error instanceof Error ? `: ${list.error.message}` : ""}</span>
-            <Button size="xs" variant="ghost" icon={RefreshCw} onClick={() => list.refetch()}>
-              Retry
-            </Button>
-          </div>
-        ) : !items.length ? (
-          <div className="flex items-center px-3 text-xs text-fg-subtle" style={{ height: ROW }}>
-            No snapshots yet. Take one before a risky change.
-          </div>
-        ) : (
-          <AnimatePresence initial={false}>
-            {items.map((s) => (
-              <motion.div
-                key={s.id}
-                initial={fresh.has(s.id) ? { height: 0, opacity: 0 } : false}
-                animate={{ height: ROW, opacity: 1 }}
-                exit={{ height: 0, opacity: 0, transition: { duration: 0.16 } }}
-                transition={spring}
-                className="overflow-hidden border-line not-last:border-b"
-              >
-                <Row s={s} entries={entries(s)} onMenu={(e) => openContextMenu(e, entries(s))} />
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        )}
-      </div>
+          ) : list.isPending ? (
+            [0, 1, 2].map((i) => (
+              <div key={i} className="flex items-center gap-3 border-line px-3 not-last:border-b" style={{ height: ROW }}>
+                <Skeleton className="h-3 w-28" />
+                <Skeleton className="h-3 w-12" />
+                <Skeleton className="ml-auto h-3 w-16" />
+              </div>
+            ))
+          ) : list.isError ? (
+            <div className="flex items-center gap-2 px-3 text-xs text-fg-muted" style={{ height: ROW }}>
+              <span className="min-w-0 flex-1 truncate">Couldn't load snapshots{list.error instanceof Error ? `: ${list.error.message}` : ""}</span>
+              <Button size="xs" variant="ghost" icon={RefreshCw} onClick={() => list.refetch()}>
+                Retry
+              </Button>
+            </div>
+          ) : !items.length ? (
+            <div className="flex items-center px-3 text-xs text-fg-subtle" style={{ height: ROW }}>
+              No snapshots yet. Take one before a risky change.
+            </div>
+          ) : (
+            <AnimatePresence initial={false}>
+              {items.map((s) => (
+                <motion.div
+                  key={s.id}
+                  initial={fresh.has(s.id) ? { height: 0, opacity: 0 } : false}
+                  animate={{ height: ROW, opacity: 1 }}
+                  exit={{ height: 0, opacity: 0, transition: { duration: 0.16 } }}
+                  transition={spring}
+                  className="overflow-hidden border-line not-last:border-b"
+                >
+                  <Row s={s} entries={entries(s)} onMenu={(e) => openContextMenu(e, entries(s))} />
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          )}
+        </div>
+      )}
 
       <RestoreDialog
         envId={envId}

@@ -118,7 +118,8 @@ export const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
   // section: a group to scroll to and highlight, e.g. sources.github (GitHub's return page).
-  validateSearch: (s: Record<string, unknown>): { q?: string; section?: string } => ({ q: str(s.q), section: str(s.section) }),
+  // #<key> opens one setting (settings/links.ts); scope: edit at "instance" or "project:<id>" (also workspace, environment).
+  validateSearch: (s: Record<string, unknown>): { q?: string; section?: string; scope?: string } => ({ q: str(s.q), section: str(s.section), scope: str(s.scope) }),
   component: lazyRouteComponent(() => import("@/shell/SettingsPage"), "SettingsPage"),
 });
 

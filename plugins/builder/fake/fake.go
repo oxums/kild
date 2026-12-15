@@ -131,7 +131,9 @@ func (b *builder) validate(req *builderv1.BuildRequest) *componentv1.Diagnostics
 	}
 	switch k := req.GetSource().GetKind().(type) {
 	case nil:
-		bad("/source", "required", "a source is required")
+		if req.GetSource().GetDockerfileInline() == "" { // an inline Dockerfile builds with an empty context
+			bad("/source", "required", "a source is required")
+		}
 	case *builderv1.Source_Git:
 		u := k.Git.GetUrl()
 		if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "ssh://") && !strings.HasPrefix(u, "git@") {
@@ -176,6 +178,13 @@ func detect(src *builderv1.Source) *builderv1.Plan {
 	h := hash(url)
 	p := &builderv1.Plan{Builder: ID}
 	switch {
+	case src.GetDockerfileInline() != "": // one step per instruction line, as b/dockerfile shows it
+		p.Builder, p.Language, p.Ports = "b/dockerfile", "dockerfile", []uint32{8080}
+		for _, l := range strings.Split(src.GetDockerfileInline(), "\n") {
+			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "#") {
+				p.Steps = append(p.Steps, step(fmt.Sprintf("%d", len(p.Steps)+1), l, ""))
+			}
+		}
 	case strings.Contains(cfg, "dockerfile") || strings.Contains(url, "docker"):
 		p.Builder, p.Language, p.StartCommand, p.Ports = "b/dockerfile", "dockerfile", "", []uint32{8080}
 		p.Steps = []*builderv1.Step{step("load", "load build definition from "+or(src.GetConfigPath(), "Dockerfile"), ""),
@@ -210,7 +219,7 @@ func detect(src *builderv1.Source) *builderv1.Plan {
 }
 
 func (b *builder) Detect(_ context.Context, req *connect.Request[builderv1.DetectRequest]) (*connect.Response[builderv1.DetectResponse], error) {
-	if req.Msg.Source.GetKind() == nil {
+	if req.Msg.Source.GetKind() == nil && req.Msg.Source.GetDockerfileInline() == "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("source is required"))
 	}
 	return connect.NewResponse(&builderv1.DetectResponse{Matched: true, Plan: detect(req.Msg.Source)}), nil

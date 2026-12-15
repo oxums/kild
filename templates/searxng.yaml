@@ -1,0 +1,55 @@
+# SearXNG: a privacy-respecting metasearch engine, with Valkey for its bot limiter.
+# Followed the official docs:
+#   https://docs.searxng.org/admin/installation-docker.html            (image searxng/searxng, port 8080, /etc/searxng, /var/cache/searxng)
+#   https://github.com/searxng/searxng/blob/master/container/docker-compose.yml (the core + valkey stack)
+#   https://docs.searxng.org/admin/settings/settings_server.html        (SEARXNG_BASE_URL, SEARXNG_SECRET, SEARXNG_LIMITER, SEARXNG_PUBLIC_INSTANCE)
+#   https://docs.searxng.org/admin/settings/settings_valkey.html        (SEARXNG_VALKEY_URL)
+# On the first start the image writes /etc/searxng/settings.yml from its template (into the volume);
+# edit it there for engines and the theme. The variables here override the matching settings.
+services:
+  searxng:
+    image: searxng/searxng:${VERSION}
+    environment:
+      SEARXNG_BASE_URL: https://${{ KILD_PUBLIC_DOMAIN }}/
+      SEARXNG_SECRET: ${{ secret(48) }}
+      SEARXNG_LIMITER: ${LIMITER}
+      SEARXNG_PUBLIC_INSTANCE: "false"
+      SEARXNG_IMAGE_PROXY: "true"
+      SEARXNG_VALKEY_URL: ${{ valkey.REDIS_URL }}/0
+    ports: ["8080"]
+    volumes:
+      - config:/etc/searxng
+      - cache:/var/cache/searxng
+    depends_on: [valkey]
+    x-kild:
+      name: SearXNG
+      icon: { kind: lucide, value: search, color: "#3050ff" }
+      domains:
+        - port: 8080
+  valkey:
+    image: valkey/valkey:9-alpine
+volumes:
+  config:
+    x-kild: { size: 64MiB, backup: true }
+  cache:
+    x-kild: { size: 1GiB }
+x-kild:
+  version: 1
+  id: searxng
+  title: SearXNG
+  description: Private metasearch across Google, Bing, DuckDuckGo and 200+ engines, without tracking or ads.
+  category: tool
+  tags: [search, privacy, metasearch]
+  icon: { kind: lucide, value: search, color: "#3050ff" }
+  docs: https://docs.searxng.org/admin/installation-docker.html
+  order: 35
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "2026.12.12-24d2ed53d"
+      description: Tag of searxng/searxng (date and commit; there are no version lines). Engines break as sites change, so update often.
+    - name: LIMITER
+      title: Bot protection
+      type: boolean
+      default: "true"
+      description: SearXNG's limiter (rate limits and bot checks, kept in Valkey). Keep it on for an address others can find, so search engines don't block this server.

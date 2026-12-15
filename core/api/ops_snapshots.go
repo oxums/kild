@@ -234,6 +234,7 @@ func (s *Server) stageVolumeFrom(ctx context.Context, t *volumeTarget, sn *volum
 }
 
 func (s *Server) registerSnapshots() {
+	s.registerVolumePermissions() // Fix volume permissions (ops_volperms.go, D71)
 	tags := []string{"Volumes"}
 	type volIn struct {
 		Env string `path:"env"`

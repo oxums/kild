@@ -48,6 +48,7 @@ Set on the component instance (Settings › Components).
 | `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3.6e+06) |
 | `healthDefaults.timeoutMs` | integer | `5000` | Timeout (unit ms; range 100 – 600000) |
 | `pullPolicy` | string | `"missing"` | Pull images: missing: only when the daemon does not have the image. Images pinned by digest are never pulled twice. (one of `missing`, `always`) |
+| `pullProgressMs` | integer | `500` | Pull progress interval: How often a pull's per-layer progress is handed to Kild (the deployment's pull card). (unit ms; range 50 – 60000; advanced) |
 | `registryAuth` | string | _secret_ | Registry logins: A Docker config.json: run docker login &lt;host> and paste ~/.docker/config.json, or write {"auths":{"ghcr.io":{"username":"me","password":"&lt;token>"}}}. Encrypted at rest. Plain-HTTP registries must be listed in the daemon's own config (daemon.json insecure-registries, or Podman's registries.conf). |
 | `emulatedArchitectures` | array | `[]` | Emulated architectures: Architectures the daemon can run under emulation. Detected from binfmt_misc for local sockets; list them here for remote daemons. Install with: docker run --privileged --rm tonistiigi/binfmt --install arm64,riscv64 (advanced) |
 | `restartPolicy` | string | `"no"` | Daemon restart policy: no: Kild decides restarts. unless-stopped: the daemon also restarts workloads after a host reboot, before Kild is up. (one of `no`, `unless-stopped`; advanced) |

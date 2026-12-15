@@ -1,8 +1,13 @@
-// Writing user settings: applied locally at once (live preview), saved to the
-// server, rolled back with a toast if the server refuses.
+// Writing settings: applied locally at once (live preview), saved to the
+// server, rolled back with a toast if the server refuses. Yours by default;
+// at the instance or a project/environment scope when the Settings screen
+// edits there (settings/links.ts targetOf).
 import { api, ApiError } from "@/api/api";
 import { toast } from "@/ui/toast";
+import type { ScopeRef } from "./links";
 import { putResolved, resolvedSetting } from "./store";
+
+const YOU: ScopeRef = { scope: "user" };
 
 function why(e: unknown) {
   if (e instanceof ApiError) return e.detail ?? e.message;
@@ -13,15 +18,22 @@ function restore(key: string, prev: ReturnType<typeof resolvedSetting>) {
   putResolved(prev ?? { key, source: "default" });
 }
 
-/** Sets a setting for the current user. `local` skips the server (debounced callers save later). */
-export function previewSetting(key: string, value: unknown) {
-  putResolved({ key, value, source: "override", ref: { scope: "user" } });
+/** Your own override wins over the instance's: a change at the instance then doesn't change what you see. */
+function shadowed(key: string, ref: ScopeRef, prev = resolvedSetting(key)) {
+  return ref.scope === "instance" && prev?.source === "override" && prev.ref?.scope === "user";
 }
 
-export async function writeSetting(key: string, value: unknown, prev = resolvedSetting(key)): Promise<boolean> {
-  previewSetting(key, value);
+/** Shows value at once without saving (debounced callers save later). */
+export function previewSetting(key: string, value: unknown, ref: ScopeRef = YOU) {
+  if (!shadowed(key, ref)) putResolved({ key, value, source: "override", ref });
+}
+
+export async function writeSetting(key: string, value: unknown, prev = resolvedSetting(key), ref: ScopeRef = YOU, confirmed = false): Promise<boolean> {
+  const hidden = shadowed(key, ref, prev);
+  previewSetting(key, value, ref);
   try {
-    putResolved(await api.setSetting(key, value));
+    const r = await api.setSetting(key, value, ref, confirmed);
+    if (!hidden) putResolved(r);
     return true;
   } catch (e) {
     restore(key, prev);
@@ -30,11 +42,13 @@ export async function writeSetting(key: string, value: unknown, prev = resolvedS
   }
 }
 
-export async function resetSetting(key: string): Promise<boolean> {
+export async function resetSetting(key: string, ref: ScopeRef = YOU): Promise<boolean> {
   const prev = resolvedSetting(key);
-  putResolved({ key, source: "default" });
+  const hidden = shadowed(key, ref, prev);
+  if (!hidden) putResolved({ key, source: "default" });
   try {
-    putResolved(await api.resetSetting(key));
+    const r = await api.resetSetting(key, ref);
+    if (!hidden) putResolved(r);
     return true;
   } catch (e) {
     restore(key, prev);

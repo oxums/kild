@@ -1,0 +1,105 @@
+# Forgejo: community-run Git forge (a Gitea fork) with issues, pull requests, packages and Actions.
+# The database is your choice: PostgreSQL (default), MySQL or MariaDB.
+# Followed the official docs:
+#   https://forgejo.org/docs/latest/admin/installation/docker/   (image codeberg.org/forgejo/forgejo:17, /data, ports 3000 and 22,
+#                                                               FORGEJO__section__KEY variables, the MySQL and PostgreSQL examples)
+#   https://forgejo.org/docs/latest/admin/config-cheat-sheet/     (server.ROOT_URL, SSH_DOMAIN, SSH_PORT, security.INSTALL_LOCK, SECRET_KEY)
+# The install page is skipped (INSTALL_LOCK): every setting it asks for is set here and its keys are
+# generated once. With no users yet, the first account registered becomes the site admin. The chosen
+# database service is the only one added; the connection follows it through ${DB}.
+services:
+  forgejo:
+    image: codeberg.org/forgejo/forgejo:${VERSION}
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      FORGEJO__database__DB_TYPE: "${DB == postgres ? postgres : mysql}"
+      FORGEJO__database__HOST: "${{ ${DB}.KILD_PRIVATE_DOMAIN }}:${DB == postgres ? 5432 : 3306}"
+      FORGEJO__database__NAME: "${{ ${DB}.${DB == postgres ? PGDATABASE : MYSQLDATABASE} }}"
+      FORGEJO__database__USER: "${{ ${DB}.${DB == postgres ? PGUSER : MYSQLUSER} }}"
+      FORGEJO__database__PASSWD: "${{ ${DB}.${DB == postgres ? PGPASSWORD : MYSQLPASSWORD} }}"
+      FORGEJO__server__DOMAIN: ${{ KILD_PUBLIC_DOMAIN }}
+      FORGEJO__server__ROOT_URL: https://${{ KILD_PUBLIC_DOMAIN }}/
+      FORGEJO__server__HTTP_PORT: "3000"
+      FORGEJO__server__DISABLE_SSH: "${SSH ? false : true}"
+      FORGEJO__server__SSH_DOMAIN: ${{ KILD_TCP_PROXY_DOMAIN }}
+      FORGEJO__server__SSH_PORT: ${{ KILD_TCP_PROXY_PORT }}
+      FORGEJO__server__SSH_LISTEN_PORT: "22"
+      FORGEJO__security__INSTALL_LOCK: "true"
+      FORGEJO__security__SECRET_KEY: ${{ secret(64) }}
+      FORGEJO__security__INTERNAL_TOKEN: ${{ secret(105) }}
+      FORGEJO__service__DISABLE_REGISTRATION: ${DISABLE_REGISTRATION}
+      FORGEJO__actions__ENABLED: "true"
+    ports: ["3000", "22"]
+    volumes: ["data:/data"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      mysql: { condition: service_healthy }
+      mariadb: { condition: service_started }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:3000/api/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    x-kild:
+      name: Forgejo
+      icon: { kind: lucide, value: git-fork, color: "#fb923c" }
+      superuser:
+        title: Forgejo site admin
+        kind: url
+        hint: 'With no users yet, the first account registered becomes the site admin. Register it soon after the first deploy, then turn on FORGEJO__service__DISABLE_REGISTRATION if the instance is private.'
+        from:
+          - value: { url: /user/sign_up }
+      domains:
+        - port: 3000
+        - { kind: tcp, port: 22, when: "${SSH}" }
+      exports:
+        # What git clone uses over SSH: ssh://git@<this>/<owner>/<repo>.git
+        GIT_SSH_ADDRESS: ${{ KILD_TCP_PROXY_DOMAIN }}:${{ KILD_TCP_PROXY_PORT }}
+  postgres:
+    image: postgres:17
+    x-kild: { when: "DB == postgres" }
+  mysql:
+    image: mysql:8.4
+    x-kild: { when: "DB == mysql" }
+  mariadb:
+    image: mariadb:11.8
+    x-kild: { when: "DB == mariadb" }
+volumes:
+  data:
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: forgejo
+  title: Forgejo
+  description: Community-run Git forge with issues, pull requests, packages and Actions, on PostgreSQL, MySQL or MariaDB, with Git over SSH on a public port.
+  category: starter
+  tags: [git, code, ci, devops]
+  icon: { kind: lucide, value: git-fork, color: "#fb923c" }
+  docs: https://forgejo.org/docs/latest/admin/installation/docker/
+  order: 29
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "17"
+      description: Tag of codeberg.org/forgejo/forgejo. 17 is the current major; 15 is the long-term support line.
+    - name: DB
+      title: Database
+      type: enum
+      options:
+        - { value: postgres, label: PostgreSQL }
+        - { value: mysql, label: MySQL }
+        - { value: mariadb, label: MariaDB }
+      default: postgres
+      description: Added with Forgejo and connected to it. It can't be switched later without moving the data.
+    - name: SSH
+      title: Git over SSH
+      type: boolean
+      default: "true"
+      description: A public TCP port for git clone and push over SSH. Off, Git works over HTTPS only.
+    - name: DISABLE_REGISTRATION
+      title: Disable sign-ups
+      type: boolean
+      default: "false"
+      description: Only admins can create accounts. Leave it off until you have registered the admin account.

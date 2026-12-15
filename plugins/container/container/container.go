@@ -60,6 +60,7 @@ type Config struct {
 	RequireLease      bool             `json:"requireLease"`
 	NetnsRoots        []string         `json:"netnsRoots"`
 	MaxMounts         int              `json:"maxMounts"`
+	CopyUpMaxMiB      int              `json:"copyUpMaxMiB"`
 	UserNamespaces    bool             `json:"userNamespaces"`
 	IDBase            uint32           `json:"idBase"`
 	IDRanges          uint32           `json:"idRanges"`
@@ -126,6 +127,9 @@ var instanceSchema = func() []byte {
       "description": "Refuse a mount unless the volume is attached to this workload (single writer).", "x-ui": {"group": "Volumes", "order": 11, "advanced": true}},
     "maxMounts": {"type": "integer", "default": 3, "minimum": 1, "maximum": 16, "title": "Volumes per workload",
       "description": "Keep in step with limits.service.volumes.", "x-ui": {"group": "Volumes", "order": 12}},
+    "copyUpMaxMiB": {"type": "integer", "default": 10240, "minimum": 0, "maximum": 1048576, "title": "Largest image copy into a new volume",
+      "description": "A new volume gets the image's files at its mount path, like Docker (D71). Above this size the start fails with how to proceed instead of filling the disk (0: no limit). Turn copying off with volumes.copy_up.",
+      "x-ui": {"group": "Volumes", "order": 13, "unit": "MiB", "advanced": true}},
     "netnsRoots": {"type": "array", "items": {"type": "string"}, "default": ["/run/netns", "/var/run/netns"], "title": "Network namespace directories",
       "description": "A workload may only join a network namespace under one of these.", "x-ui": {"group": "Network", "order": 20, "advanced": true}},
     "userNamespaces": {"type": "boolean", "default": true, "title": "User namespace per workload",
@@ -147,7 +151,7 @@ var instanceSchema = func() []byte {
     "minStatsMs": {"type": "integer", "default": 250, "minimum": 50, "maximum": 60000, "title": "Fastest stats interval", "x-ui": {"group": "Logs", "order": 53, "unit": "ms", "advanced": true}},
     "pullMinFreeGiB": {"type": "number", "default": 2, "minimum": 0, "maximum": 1048576, "title": "Free space floor for pulls", "x-ui": {"group": "Images", "order": 60, "unit": "GiB"}},
     "pullConcurrency": {"type": "integer", "default": 3, "minimum": 1, "maximum": 32, "title": "Parallel layer downloads", "x-ui": {"group": "Images", "order": 61, "advanced": true}},
-    "pullProgressMs": {"type": "integer", "default": 500, "minimum": 50, "maximum": 60000, "title": "Pull progress interval", "x-ui": {"group": "Images", "order": 62, "unit": "ms", "advanced": true}},
+    "pullProgressMs": {"type": "integer", "default": 500, "minimum": 50, "maximum": 60000, "title": "Pull progress interval", "description": "How often a pull's per-layer progress is read from the content store and handed to Kild (the deployment's pull card).", "x-ui": {"group": "Images", "order": 62, "unit": "ms", "advanced": true}},
     "prepareProgressMs": {"type": "integer", "default": 10000, "minimum": 0, "maximum": 600000, "title": "File copy progress interval", "description": "How often the deploy log reports a slow copy of an image's files for a user namespace (0: never).", "x-ui": {"group": "Images", "order": 62.5, "unit": "ms", "advanced": true}},
     "certsDir": {"type": "string", "default": "/etc/containerd/certs.d", "title": "Registry hosts directory", "description": "containerd hosts.toml and CA files per registry.", "x-ui": {"group": "Images", "order": 63, "advanced": true}},
     "registries": {"type": "array", "default": [], "title": "Registries", "description": "Hosts that need plain HTTP. Logins go in Registry logins below.", "x-ui": {"group": "Images", "order": 64},
@@ -190,7 +194,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 
 func newBackend(env *sdk.Env) *backend {
 	b := &backend{env: env, ops: map[string]*op{}, watchers: map[chan *containerv1.WatchResponse]watchFilter{},
-		stopping: map[string]bool{}, probes: map[string]*prober{}, samples: map[string]statSample{}}
+		stopping: map[string]bool{}, probes: map[string]*prober{}, samples: map[string]statSample{}, pulls: map[string]*containerv1.ImagePull{}}
 	b.ctx, b.cancel = context.WithCancel(context.Background())
 	return b
 }
@@ -210,7 +214,8 @@ type backend struct {
 	images   *image.Service
 	runtime  string // resolved runtime binary
 	ids      *idAllocator
-	ops      map[string]*op // in-flight or failed applies, by handle
+	ops      map[string]*op                    // in-flight or failed applies, by handle
+	pulls    map[string]*containerv1.ImagePull // image pull of each workload's apply, by handle, until it is deleted
 	watchers map[chan *containerv1.WatchResponse]watchFilter
 	stopping map[string]bool
 	probes   map[string]*prober

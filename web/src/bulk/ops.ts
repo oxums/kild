@@ -1,4 +1,4 @@
-// Runs a bulk action: confirm (typed for stop and delete), one request for
+// Runs a bulk action: confirm (typed, for stop; a staged delete is confirmed on Deploy), one request for
 // every resource, then a toast with the per-resource results and a "Retry
 // failed" that reruns only the ones that failed.
 import { api, ApiError } from "@/api/api";
@@ -28,8 +28,9 @@ export async function runBulk(envId: string, action: BulkAction, ids: string[]):
   const names = ids.map(nameOf(envId));
   const danger = isDangerous(action);
   const c = confirmCopy(action, names);
-  if (danger) {
-    const ok = await confirm({ title: c.title, body: c.body, confirmLabel: c.label, danger, typeToConfirm: danger ? confirmPhrase(action, ids.length) : undefined });
+  // A delete only stages (with Undo); Deploy asks before anything is removed (applyOrConfirm), so only stop asks here.
+  if (danger && action !== "delete") {
+    const ok = await confirm({ title: c.title, body: c.body, confirmLabel: c.label, danger, typeToConfirm: confirmPhrase(action, ids.length) });
     if (!ok) return;
   }
   const v = verbOf(action);

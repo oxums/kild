@@ -34,7 +34,7 @@ var Schema = sync.OnceValue(func() []byte {
 		"type": "object", "additionalProperties": false,
 		"description": "An RFC 7386 merge patch over the base: only the keys to change; null removes a key (a whole resource, a variable…). Lists and strings are replaced whole.",
 		"properties": map[string]any{
-			"resources": nullable(map[string]any{"type": "object", "additionalProperties": nullable(map[string]any{"type": "object"})}),
+			"resources":       nullable(map[string]any{"type": "object", "additionalProperties": nullable(map[string]any{"type": "object"})}),
 			"sharedVariables": patchMap, "bindings": patchMap, "volumeGroups": patchMap, "sharedFiles": patchMap,
 		},
 	}

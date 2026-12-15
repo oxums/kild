@@ -76,6 +76,10 @@ The core pushes a full, versioned snapshot of desired routes. The router replies
 
 Endpoint changes do not reload the built-in router: a custom upstream source reads endpoints from memory.
 
+A snapshot is applied as far as it can be (D78): a route that is invalid or conflicts (a bad host, two routes on one public port, a port already in use) is dropped and reported as an `ERROR` status with what, why and how to fix, and the rest is served. TCP/UDP listeners follow the snapshot even when Caddy fails to load it, and the router's health does not depend on its last load, so a bad route never takes every route down through a restart. The deploy engine keeps each resource's route errors, returns them as `routeErrors` on the resource view and publishes `routes.status` (`{resourceId, errors: [{kind, port, message}]}`, an empty list when they clear) on the environment topic; the service's Networking row and its canvas card show them.
+
+TCP/UDP addresses are shown as `<host>:<public port>`. `*.localhost` names resolve only in browsers (RFC 6761), so on a `.localhost` base the host is `localhost`; `ui.forms.domains.tcp_host` sets another (the server's IP, or a DNS name that points at it). `KILD_TCP_PROXY_DOMAIN` follows the same rule.
+
 ### Exposures
 
 | Component | Notes |
@@ -93,6 +97,29 @@ A fresh install with no domain gets working URLs: wildcard-DNS names based on th
 When a route has no ready endpoint, its upstream is the core's **activator**. It holds the request in a bounded queue, asks the backend to start the workload, waits for health, then forwards. This works behind any router and avoids the 502 Railway returns on a cold start.
 
 Switching deployments: the new one passes health, is added as `active`, the old one becomes `draining` after the overlap window, and is removed at its deadline. WebSockets get an explicit drain deadline so old deployments can exit.
+
+### Router pages: building, deploy failed, not responding, starting, maintenance, not found (D86)
+
+While a service cannot answer, the router serves a page instead of a bare error. All of Kild's built-in pages share one design (the owner's Figma frame "Kild/Building"): the Kild sphere and a big title in Cal Sans on near-black, the explanation in muted text, and at the bottom left a countdown ("Retrying in 5s", the number in the accent colour) above the status and request id. Each page is self-contained (a 3 KB subset of the font and a 192 px WebP logo inlined, about 15 KB), so it loads with no further request. Reduced motion stops the slowly turning sphere and the springy title swap.
+
+| Page | When | Status | Title |
+|---|---|---|---|
+| Building | Nothing of the service serves and a deployment is on its way: queued or waiting (Waiting), building (Building), pulling and starting (Deploying). Only when `router.pages.building` (per environment, project, workspace or instance; on by default) or the service's own `config.buildingPage` (Router tab: Project, On, Off) allows it | 503 | `{{state}}` |
+| Deploy failed | Nothing serves, nothing is on its way, and the service's newest deployment failed (a failed first deploy, say). No countdown unless `router.pages.failed_retry` is set | 503, no Retry-After | Deploy failed |
+| Starting | The route has no endpoint, nothing is on its way and the last deploy did not fail | 503 | Starting |
+| Not responding | The app refused the connection or timed out | 502/504 | Not responding |
+| Waking up | The activator gave up waiting | 503 | Waking up |
+| Maintenance | Maintenance mode is on | 503 | Under maintenance |
+| Not found | No route claims the host (served by the router itself, not customisable) | 404 | Not found |
+
+- **Retrying.** Pages count down from their Retry-After and at 0 fetch themselves again: the same kind of page swaps its title and text in place (Building → Deploying without a flash) and counts down again; anything else (the app is back, or another page) replaces it with a GET. Without scripts a meta refresh reloads. `router.pages.deploying_retry` (5 s) for building, starting and waking, `router.pages.error_retry` (10 s) for not responding, the maintenance Retry-After for maintenance; `router.pages.auto_retry` turns the countdown off for every page but Building. `router.pages.accent` colours the countdown.
+- **Pages are for browsers** (owner's answer 2026-12-15). A request gets a page, built-in or custom, only when it is a browser loading a page: `core/router.IsBrowser` (a `Mozilla/` User-Agent that is no bot, crawler, link preview, uptime checker, headless browser or HTTP library such as curl, wget, python-requests, Go-http-client, okhttp, axios, node-fetch or Postman, and an `Accept` naming `text/html`). The routers match the same RE2 patterns (`BrowserUA`, `NotBrowserUA`; Caddy's `header_regexp`). Every other request gets what it would get with no page: the proxy's own error (status, empty body) for not responding and waking; for maintenance, building, starting and deploy failed a plain `503` (with `Retry-After`, except deploy failed) whose body is JSON when `Accept` names JSON (`{"error":"not_ready","state":"building","retryAfter":5}`, `{"error":"maintenance",…}`, `{"error":"deploy_failed"}`) and one line of text otherwise; for not found a plain 404. `router.pages.browsers_only` off: any request whose `Accept` names `text/html` gets the page. Always `Cache-Control: no-store` (RFC 9110 §15.6.4, §10.2.3, §12.5.1), so no cache keeps a page once the app is up.
+- **A failed deploy** leaves nothing on its way: the building page goes. If nothing serves and the newest deployment failed, the domains show Deploy failed (the route tables keep, for such a service still in its environment, a route without endpoints from that deployment); a later deploy brings back Building. A service whose newest deployment crashed after running is not covered: its host is no longer routed.
+- **Routes for deployments on their way.** The route tables include, for each service nothing serves, its deployment furthest along the pipeline, as an HTTP route without endpoints (no TCP/UDP ports until it serves), so the router can answer for its domains and get their certificates early. Every deployment created or moved resyncs the routes (an `AfterCommit` hook on `deployment.created` and `deployment.state`).
+- **Table size.** A route carries only the pages it can serve now: Not responding always; Starting when it has no endpoints (or route rules to another service), Waking while asleep, Maintenance while on, Building while a deployment is on its way, Deploy failed after a failed deploy.
+- **Custom pages.** A project (Certificates and pages) or a service (Router tab) can set its own HTML for every page but Not found, `errorPages.building` and `errorPages.failed` included, with the placeholders `{{service}}`, `{{retry_after}}`, `{{state}}` (Waiting, Building, Deploying; Starting on the starting page, Deploy failed on the deploy failed page), `{{accent}}`, `{{status}}` and `{{request_id}}`. "Start from Kild's page" copies the built-in one; the preview shows it with sample values.
+
+Sources: RFC 9110 (503 + Retry-After, Accept), [Render's free instances](https://render.com/docs/free) (an interstitial loading page for browsers while a service spins up), [Fly.io autostart](https://fly.io/docs/reference/fly-proxy-autostop-autostart/) (the proxy holds the request until the machine is healthy; Kild's activator does the same for sleeping services).
 
 ### TCP and UDP ports
 

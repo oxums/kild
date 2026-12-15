@@ -7,7 +7,19 @@ import { ApiError } from "@/api/api";
 import { toApiError } from "@/api/http";
 import type { ID } from "@/api/types";
 import { bootMode } from "@/app/boot";
-import type { ConnectInput, ConnectResult, DeployTemplateInput, ImportEnvInput, ImportEnvResult, StagedTemplate, TemplatePlan, TemplateQuery, TemplateView } from "./types";
+import type {
+  ConnectInput,
+  ConnectResult,
+  DeployTemplateInput,
+  ImportEnvInput,
+  ImportEnvResult,
+  StagedTemplate,
+  TemplateOptions,
+  TemplateOptionsInput,
+  TemplatePlan,
+  TemplateQuery,
+  TemplateView,
+} from "./types";
 
 export interface TemplatesApi {
   list(q?: TemplateQuery): Promise<TemplateView[]>;
@@ -16,6 +28,8 @@ export interface TemplatesApi {
   deploy(envId: ID, input: DeployTemplateInput): Promise<StagedTemplate>;
   importEnv(envId: ID, input: ImportEnvInput): Promise<ImportEnvResult>;
   connect(envId: ID, input: ConnectInput): Promise<ConnectResult>;
+  /** The options of an input that fetches them (x-kild.inputs[].source). */
+  options(input: TemplateOptionsInput, signal?: AbortSignal): Promise<TemplateOptions>;
 }
 
 // ---- live ----
@@ -61,6 +75,10 @@ const live: TemplatesApi = {
   deploy: (envId, input) => call(`/v1/environments/${enc(envId)}/templates/deploy`, { method: "POST", json: input }),
   importEnv: (envId, input) => call(`/v1/environments/${enc(envId)}/variables/import`, { method: "POST", json: input }),
   connect: (envId, input) => call(`/v1/environments/${enc(envId)}/connect`, { method: "POST", json: input }),
+  options: async (input, signal) => {
+    const o = await call<TemplateOptions>("/v1/templates/options", { method: "POST", json: input, signal });
+    return { ...o, options: o.options ?? [] };
+  },
 };
 
 // ---- pick the backend ----

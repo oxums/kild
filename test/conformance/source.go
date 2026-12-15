@@ -182,6 +182,35 @@ func init() {
 				t.Errorf("state %q must be refused", req.State)
 			}
 		}},
+		Scenario{Name: "approval-access", Description: "include_access reports what approval checks need, or nothing; never without asking", Run: func(t *T) {
+			c := sourceClient(t)
+			plain, err := c.GetCapabilities(t.Context(), connect.NewRequest(&sourcev1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if plain.Msg.ApprovalChecksAccess != nil {
+				t.Errorf("approval_checks_access was sent without include_access (it costs forge API calls)")
+			}
+			res, err := c.GetCapabilities(t.Context(), connect.NewRequest(&sourcev1.GetCapabilitiesRequest{IncludeAccess: true}))
+			t.Must(err, "GetCapabilities include_access")
+			a := res.Msg.ApprovalChecksAccess
+			if a == nil {
+				return // the provider cannot tell: approval checks are assumed to work
+			}
+			if !res.Msg.Capabilities.GetApprovalChecks() {
+				t.Errorf("approval_checks_access from a provider without approval_checks")
+			}
+			if a.Error != "" {
+				t.Logf("the forge could not be asked: %s", a.Error)
+				return
+			}
+			if a.Permission == "" || !a.AppGranted && a.AppSettingsUrl == "" {
+				t.Errorf("incomplete access (permission %q, app settings %q): people need the permission's name and where to add it", a.Permission, a.AppSettingsUrl)
+			}
+			for _, in := range a.Installations {
+				if in.Id == "" || in.Account == "" || !in.Granted && in.SettingsUrl == "" {
+					t.Errorf("installation %v: needs an id, an account and, when it has not accepted, where to accept", in)
+				}
+			}
+		}},
 		Scenario{Name: "poll", Description: "the first Poll only records heads; polling again with its cursor returns a cursor and no duplicate events", Run: func(t *T) {
 			if !sourceCaps(t).GetPolling() {
 				t.Skipf("no polling capability")

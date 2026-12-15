@@ -2,6 +2,7 @@
 // deploy windows, break glass, scheduled changes, start order. Approvals
 // themselves are change requests (src/envs/api.ts). Same transport as envs.
 import { call, enc, get, send } from "@/envs/api";
+import type { SourceAccess } from "@/sources/types";
 
 export type Trigger =
   "manual" | "push" | "update" | "iac" | "assistant" | "schedule" | "rollback";
@@ -111,7 +112,12 @@ export interface GatesView {
   canManage: boolean;
   canManageWorkspace: boolean;
   canBreakGlass: boolean;
-  github: { approvals: boolean; writeAccessEnough: boolean };
+  github: {
+    approvals: boolean;
+    writeAccessEnough: boolean;
+    /** With approvals on: each source's approve-from-GitHub permission (GET /v1/sources/access). */
+    access?: SourceAccess[];
+  };
 }
 
 export interface WindowPreview {

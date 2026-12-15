@@ -45,6 +45,9 @@ type Snapshot struct {
 	// Trigger is what started it (Trigger* in deps_gate.go): approvals and
 	// freeze windows can apply to some triggers only (core/gates).
 	Trigger string `json:"trigger,omitempty"`
+	// TriggeredByName is the name of the user who started it, as it was then
+	// (the deployment's triggeredBy is the id): views show it without a lookup.
+	TriggeredByName string `json:"triggeredByName,omitempty"`
 
 	// Resolved variables. Values built from sealed ones are stored sealed
 	// (SecretEnv, bound to the environment and resource) and opened at Apply.
@@ -82,6 +85,7 @@ type settings struct {
 	StartCommand       string  `json:"startCommand"`
 	SizeBytes          int64   `json:"sizeBytes"` // volumes
 	HealthcheckPath    string  `json:"healthcheckPath"`
+	HealthcheckCommand string  `json:"healthcheckCommand"` // shell command run in the container (templates: Compose healthcheck.test)
 	HealthcheckTimeout float64 `json:"healthcheckTimeout"` // seconds
 	LivenessChecks     bool    `json:"livenessChecks"`
 	LivenessInterval   float64 `json:"livenessInterval"` // seconds
@@ -99,12 +103,14 @@ type settings struct {
 	SkipBuilds         bool    `json:"skipBuilds"`
 	Builder            string  `json:"builder"`
 	DockerfilePath     string  `json:"dockerfilePath"`
+	DockerfileInline   string  `json:"dockerfileInline"` // built instead of the repository's Dockerfile, or with an empty context (D72)
 	RootDirectory      string  `json:"rootDirectory"`
 	Domains            []struct {
 		Kind       string `json:"kind"`
 		Host       string `json:"host"`
 		Port       int    `json:"port"`
 		PublicPort int    `json:"publicPort"`
+		TargetPort int    `json:"targetPort"` // generated/custom: the container port this domain reaches; 0 = the service's PORT (D73)
 	} `json:"domains"`
 	SimulateCrash        bool `json:"simulateCrash"`
 	SimulateBuildFailure bool `json:"simulateBuildFailure"`
@@ -120,6 +126,10 @@ type settings struct {
 	SleepWhenIdle    bool    `json:"sleepWhenIdle"`    // scale to zero after sleepAfter without traffic
 	SleepAfter       float64 `json:"sleepAfter"`       // seconds; 0 = deploy.sleep.idle_timeout
 	StickySessions   bool    `json:"stickySessions"`   // HTTP: a client keeps its replica (cookie)
+
+	// Volume ownership (D71).
+	RunAsUser   string `json:"runAsUser"`   // the process's user instead of the image's USER: name or uid, optionally :group
+	VolumeOwner string `json:"volumeOwner"` // uid[:gid] that owns a new volume's files instead of the image's owner or the user
 }
 
 type source struct {
@@ -202,6 +212,12 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 		// A custom start command replaces the image's command and runs through a shell, as on Railway.
 		spec.Process = &containerv1.Process{Command: []string{"/bin/sh", "-c", cmd}}
 	}
+	if u := strings.TrimSpace(cfg.RunAsUser); u != "" { // Railway's RAILWAY_RUN_UID, Compose's user:
+		if spec.Process == nil {
+			spec.Process = &containerv1.Process{}
+		}
+		spec.Process.User = u
+	}
 	res := &containerv1.Resources{}
 	if cfg.CPULimit > 0 {
 		res.CpuMillis = uint32(cfg.CPULimit * 1000)
@@ -214,7 +230,12 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 	if snap.Port > 0 {
 		spec.Ports = []*containerv1.Port{{Name: "http", Port: uint32(snap.Port), Protocol: containerv1.Protocol_PROTOCOL_TCP}}
 	}
+	httpPorts := map[int]bool{snap.Port: true}
 	for _, dm := range cfg.Domains {
+		if p := dm.TargetPort; dm.Kind != "tcp" && dm.Kind != "udp" && p > 0 && !httpPorts[p] { // a domain's own target port (D73)
+			httpPorts[p] = true
+			spec.Ports = append(spec.Ports, &containerv1.Port{Name: "http-" + strconv.Itoa(p), Port: uint32(p), Protocol: containerv1.Protocol_PROTOCOL_TCP})
+		}
 		if dm.Kind == "tcp" && dm.Port > 0 {
 			spec.Ports = append(spec.Ports, &containerv1.Port{Name: "tcp-" + strconv.Itoa(dm.Port), Port: uint32(dm.Port), Protocol: containerv1.Protocol_PROTOCOL_TCP})
 		}
@@ -222,8 +243,10 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 			spec.Ports = append(spec.Ports, &containerv1.Port{Name: "udp-" + strconv.Itoa(dm.Port), Port: uint32(dm.Port), Protocol: containerv1.Protocol_PROTOCOL_UDP})
 		}
 	}
+	noCopy := !setCopyUp.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))
 	for _, m := range snap.Volumes {
-		spec.Mounts = append(spec.Mounts, &containerv1.Mount{VolumeId: volumeKey(d.EnvironmentID, m.VolumeID), Path: m.MountPath, ReadOnly: m.ReadOnly, Name: m.Name})
+		spec.Mounts = append(spec.Mounts, &containerv1.Mount{VolumeId: volumeKey(d.EnvironmentID, m.VolumeID), Path: m.MountPath, ReadOnly: m.ReadOnly, Name: m.Name,
+			Owner: strings.TrimSpace(cfg.VolumeOwner), NoCopy: noCopy})
 	}
 	if h := e.healthCheck(r, snap, cfg); h != nil {
 		spec.Health = h
@@ -242,16 +265,20 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 // healthcheckTimeout), kept running as a liveness check when livenessChecks
 // is on (livenessInterval, livenessThreshold failures in a row).
 func (e *Engine) healthCheck(r *domain.Resource, snap *Snapshot, cfg settings) *containerv1.HealthCheck {
-	path := strings.TrimSpace(cfg.HealthcheckPath)
-	if path == "" || snap.Port == 0 || r.Kind != domain.KindService {
-		return nil
-	}
+	path, cmd := strings.TrimSpace(cfg.HealthcheckPath), strings.TrimSpace(cfg.HealthcheckCommand)
 	h := &containerv1.HealthCheck{
-		Probe:         &containerv1.HealthCheck_Http{Http: &containerv1.HttpProbe{Path: path, Port: uint32(snap.Port)}},
 		IntervalMs:    uint32(setProbeInterval.Get(e.cfg, e.chain(snap.ProjectID, "")).Milliseconds()),
 		TimeoutMs:     uint32(setProbeTimeout.Get(e.cfg, e.chain(snap.ProjectID, "")).Milliseconds()),
 		StartPeriodMs: uint32(e.healthTimeout(snap).Milliseconds()),
 		Retries:       1,
+	}
+	switch {
+	case path != "" && snap.Port > 0 && r.Kind == domain.KindService:
+		h.Probe = &containerv1.HealthCheck_Http{Http: &containerv1.HttpProbe{Path: path, Port: uint32(snap.Port)}}
+	case cmd != "": // any kind: a database is ready once its own client answers (mysqladmin ping…)
+		h.Probe = &containerv1.HealthCheck_Exec{Exec: cmd}
+	default:
+		return nil
 	}
 	if cfg.replicas() > 1 && setReadiness.Get(e.cfg, e.chain(snap.ProjectID, "")) {
 		// Readiness (Kubernetes' readiness probe): with several replicas the

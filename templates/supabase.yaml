@@ -1,0 +1,538 @@
+# Supabase: Postgres with auth, instant REST and GraphQL APIs, realtime, storage and edge functions,
+# managed from Studio.
+# Based on the official self-hosting Docker setup:
+#   https://supabase.com/docs/guides/self-hosting/docker
+#   https://github.com/supabase/supabase/blob/master/docker/docker-compose.yml    (images, env, healthchecks)
+#   https://github.com/supabase/supabase/blob/master/docker/.env.example          (defaults: JWT_EXPIRY 3600, PGRST_DB_SCHEMAS…)
+#   https://github.com/supabase/supabase/blob/master/docker/docker-compose.s3.yml (storage on S3: STORAGE_BACKEND s3, GLOBAL_S3_*)
+#   https://github.com/supabase/supabase/tree/master/docker/volumes/db            (roles.sql, jwt.sql, realtime.sql, written below)
+#   https://github.com/supabase/supabase/tree/master/docker/volumes/api           (the gateway's routes and key checks)
+#   https://supabase.com/docs/guides/self-hosting#api-keys                        (anon and service_role keys: HS256 JWTs of JWT_SECRET)
+# How it differs from the official file, and why:
+#   - The API gateway is Caddy (the official file uses Envoy, formerly Kong): one public domain with the same
+#     routes (/auth/v1, /rest/v1, /graphql/v1, /realtime/v1, /storage/v1, /functions/v1), the same apikey
+#     check (anon or service_role key, in the apikey header or query) and Studio at / behind basic auth.
+#   - JWT_SECRET, ANON_KEY and SERVICE_ROLE_KEY are generated with the template (x-kild.generate, D81): the
+#     keys are 10-year HS256 JWTs signed with this project's secret, never the documented demo keys.
+#   - Storage keeps objects in a Kild bucket (D79), so imgproxy reads them over presigned URLs and needs no volume.
+#   - Edge functions: a small image built on supabase/edge-runtime with a main router; put each function in the
+#     functions volume as <name>/index.ts (Files tab) and call /functions/v1/<name>. A hello function is included.
+#   - Not included: Logflare analytics and Vector (Studio's log views stay off), Supavisor (connect to the db
+#     service directly; the Data tab works), and database webhooks' SQL (Studio can enable them).
+# Needs about 4 GB of memory and 2 CPUs for the whole stack.
+services:
+  gateway:
+    image: caddy:2-alpine
+    command: >-
+      export DASHBOARD_HASH="$$(caddy hash-password --plaintext "$$DASHBOARD_PASSWORD")" && printf '%s' "$$CADDYFILE" > /etc/caddy/Caddyfile && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    environment:
+      JWT_SECRET: ${JWT_SECRET}
+      ANON_KEY: ${ANON_KEY}
+      SERVICE_ROLE_KEY: ${SERVICE_ROLE_KEY}
+      DASHBOARD_USERNAME: ${DASHBOARD_USER}
+      DASHBOARD_PASSWORD: ${{ secret(24) }}
+      AUTH_UPSTREAM: ${{ auth.KILD_PRIVATE_DOMAIN }}:9999
+      REST_UPSTREAM: ${{ rest.KILD_PRIVATE_DOMAIN }}:3000
+      REALTIME_UPSTREAM: ${{ realtime.KILD_PRIVATE_DOMAIN }}:4000
+      STORAGE_UPSTREAM: ${{ storage.KILD_PRIVATE_DOMAIN }}:5000
+      FUNCTIONS_UPSTREAM: ${{ functions.KILD_PRIVATE_DOMAIN }}:9000
+      STUDIO_UPSTREAM: ${{ studio.KILD_PRIVATE_DOMAIN }}:3000
+      # Written to /etc/caddy/Caddyfile at start; {$$NAME} are this service's variables.
+      CADDYFILE: |
+        {
+        	admin off
+        	auto_https off
+        	servers {
+        		trusted_proxies static private_ranges
+        	}
+        }
+        :8000 {
+        	route {
+        		# Like the official gateway: these APIs need the anon or service_role key, except auth's
+        		# email links and OAuth redirects, and CORS preflights.
+        		@nokey {
+        			path /auth/v1/* /rest/v1/* /graphql/v1* /realtime/v1/*
+        			not path /auth/v1/verify* /auth/v1/callback* /auth/v1/authorize*
+        			not method OPTIONS
+        			not expression `{http.request.header.apikey} == "{$$ANON_KEY}" || {http.request.header.apikey} == "{$$SERVICE_ROLE_KEY}" || {http.request.uri.query.apikey} == "{$$ANON_KEY}" || {http.request.uri.query.apikey} == "{$$SERVICE_ROLE_KEY}"`
+        		}
+        		respond @nokey "Invalid API key: send this project's anon or service_role key in the apikey header (SUPABASE_ANON_KEY on the gateway service)." 401
+        		handle /auth/v1/* {
+        			uri strip_prefix /auth/v1
+        			reverse_proxy {$$AUTH_UPSTREAM}
+        		}
+        		handle /rest/v1/* {
+        			uri strip_prefix /rest/v1
+        			reverse_proxy {$$REST_UPSTREAM}
+        		}
+        		handle /graphql/v1* {
+        			rewrite * /rpc/graphql
+        			reverse_proxy {$$REST_UPSTREAM} {
+        				header_up Content-Profile graphql_public
+        			}
+        		}
+        		handle /realtime/v1/api/* {
+        			uri strip_prefix /realtime/v1
+        			reverse_proxy {$$REALTIME_UPSTREAM} {
+        				header_up Host realtime-dev.supabase-realtime
+        			}
+        		}
+        		handle /realtime/v1/* {
+        			uri replace /realtime/v1/ /socket/ 1
+        			reverse_proxy {$$REALTIME_UPSTREAM} {
+        				header_up Host realtime-dev.supabase-realtime
+        			}
+        		}
+        		handle /storage/v1/* {
+        			uri strip_prefix /storage/v1
+        			reverse_proxy {$$STORAGE_UPSTREAM} {
+        				header_up X-Forwarded-Prefix /storage/v1
+        			}
+        		}
+        		handle /functions/v1/* {
+        			uri strip_prefix /functions/v1
+        			reverse_proxy {$$FUNCTIONS_UPSTREAM}
+        		}
+        		handle {
+        			basic_auth {
+        				{$$DASHBOARD_USERNAME} {$$DASHBOARD_HASH}
+        			}
+        			reverse_proxy {$$STUDIO_UPSTREAM}
+        		}
+        	}
+        }
+    ports: ["8000"]
+    depends_on: [studio, auth, rest, realtime, storage, functions]
+    x-kild:
+      name: Supabase API
+      icon: { kind: svgl, value: supabase }
+      superuser:
+        title: Supabase Studio login
+        kind: credentials
+        hint: Opens Studio at the API's address. Your apps use SUPABASE_URL and SUPABASE_ANON_KEY (exported here); keep the service_role key server-side.
+        from:
+          - env: { user: DASHBOARD_USERNAME, password: DASHBOARD_PASSWORD }
+      domains:
+        - port: 8000
+      exports:
+        SUPABASE_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+        SUPABASE_PRIVATE_URL: http://${{ KILD_PRIVATE_DOMAIN }}:8000
+        SUPABASE_ANON_KEY: ${{ ANON_KEY }}
+        SUPABASE_SERVICE_ROLE_KEY: ${{ SERVICE_ROLE_KEY }}
+  studio:
+    image: supabase/studio:${STUDIO_VERSION}
+    environment:
+      HOSTNAME: 0.0.0.0
+      STUDIO_PG_META_URL: http://${{ meta.KILD_PRIVATE_DOMAIN }}:8080
+      POSTGRES_HOST: ${{ db.KILD_PRIVATE_DOMAIN }}
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: ${{ db.POSTGRES_PASSWORD }}
+      POSTGRES_USER_READ_WRITE: postgres
+      PG_META_CRYPTO_KEY: ${{ meta.CRYPTO_KEY }}
+      PGRST_DB_SCHEMAS: ${{ rest.PGRST_DB_SCHEMAS }}
+      PGRST_DB_MAX_ROWS: ${{ rest.PGRST_DB_MAX_ROWS }}
+      PGRST_DB_EXTRA_SEARCH_PATH: public
+      DEFAULT_ORGANIZATION_NAME: ${ORGANIZATION}
+      DEFAULT_PROJECT_NAME: ${PROJECT}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      SUPABASE_URL: http://${{ gateway.KILD_PRIVATE_DOMAIN }}:8000
+      SUPABASE_PUBLIC_URL: https://${{ gateway.KILD_PUBLIC_DOMAIN }}
+      SUPABASE_ANON_KEY: ${{ gateway.ANON_KEY }}
+      SUPABASE_SERVICE_KEY: ${{ gateway.SERVICE_ROLE_KEY }}
+      AUTH_JWT_SECRET: ${{ gateway.JWT_SECRET }}
+      ENABLED_FEATURES_LOGS_ALL: "false"
+      SNIPPETS_MANAGEMENT_FOLDER: /app/snippets
+    volumes: ["snippets:/app/snippets"]
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://localhost:3000/api/platform/profile').then((r) => {if (r.status !== 200) throw new Error(r.status)})"]
+      start_period: 20s
+    depends_on:
+      meta: { condition: service_started }
+    x-kild:
+      name: Supabase Studio
+      icon: { kind: svgl, value: supabase }
+  auth:
+    image: supabase/gotrue:${AUTH_VERSION}
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: "9999"
+      API_EXTERNAL_URL: https://${{ gateway.KILD_PUBLIC_DOMAIN }}/auth/v1
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${{ db.POSTGRES_PASSWORD }}@${{ db.KILD_PRIVATE_DOMAIN }}:5432/postgres
+      GOTRUE_DB_MAX_POOL_SIZE: "10"
+      GOTRUE_SITE_URL: ${SITE_URL}
+      GOTRUE_URI_ALLOW_LIST: ${REDIRECT_URLS}
+      GOTRUE_DISABLE_SIGNUP: "${SIGNUP ? false : true}"
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: ${JWT_EXPIRY}
+      GOTRUE_JWT_SECRET: ${{ gateway.JWT_SECRET }}
+      GOTRUE_JWT_ISSUER: https://${{ gateway.KILD_PUBLIC_DOMAIN }}/auth/v1
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: "false"
+      # Without SMTP nobody could confirm their email, so sign-ups are confirmed automatically.
+      GOTRUE_MAILER_AUTOCONFIRM: "${SMTP_HOST ? false : true}"
+      GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_FROM}
+      GOTRUE_SMTP_HOST: ${SMTP_HOST}
+      GOTRUE_SMTP_PORT: ${SMTP_PORT}
+      GOTRUE_SMTP_USER: ${SMTP_USER}
+      GOTRUE_SMTP_PASS: ${SMTP_PASSWORD}
+      GOTRUE_SMTP_SENDER_NAME: ${PROJECT}
+      GOTRUE_MAILER_URLPATHS_INVITE: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_CONFIRMATION: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_RECOVERY: /auth/v1/verify
+      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: /auth/v1/verify
+      GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      GOTRUE_SMS_AUTOCONFIRM: "false"
+    healthcheck:
+      test: [CMD, wget, --no-verbose, --tries=1, --spider, http://localhost:9999/health]
+    depends_on:
+      db: { condition: service_healthy }
+    x-kild:
+      name: Supabase Auth
+      icon: { kind: svgl, value: supabase }
+  rest:
+    image: postgrest/postgrest:${REST_VERSION}
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${{ db.POSTGRES_PASSWORD }}@${{ db.KILD_PRIVATE_DOMAIN }}:5432/postgres
+      PGRST_DB_SCHEMAS: public,graphql_public
+      PGRST_DB_MAX_ROWS: "1000"
+      PGRST_DB_EXTRA_SEARCH_PATH: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_ADMIN_SERVER_PORT: "3001"
+      PGRST_ADMIN_SERVER_HOST: localhost
+      PGRST_JWT_SECRET: ${{ gateway.JWT_SECRET }}
+      PGRST_APP_SETTINGS_JWT_SECRET: ${{ gateway.JWT_SECRET }}
+      PGRST_APP_SETTINGS_JWT_EXP: ${JWT_EXPIRY}
+    # The image has no shell: no start command, and an exec-form healthcheck.
+    healthcheck:
+      test: [CMD, postgrest, --ready]
+    depends_on:
+      db: { condition: service_healthy }
+    x-kild:
+      name: Supabase REST
+      icon: { kind: svgl, value: supabase }
+  realtime:
+    image: supabase/realtime:${REALTIME_VERSION}
+    environment:
+      PORT: "4000"
+      DB_HOST: ${{ db.KILD_PRIVATE_DOMAIN }}
+      DB_PORT: "5432"
+      DB_USER: supabase_admin
+      DB_PASSWORD: ${{ db.POSTGRES_PASSWORD }}
+      DB_NAME: postgres
+      DB_AFTER_CONNECT_QUERY: SET search_path TO _realtime
+      DB_ENC_KEY: ${{ secret(16) }}
+      API_JWT_SECRET: ${{ gateway.JWT_SECRET }}
+      SECRET_KEY_BASE: ${{ secret(64) }}
+      METRICS_JWT_SECRET: ${{ gateway.JWT_SECRET }}
+      RELEASE_COOKIE: ${{ secret(32) }}
+      ERL_AFLAGS: -proto_dist inet_tcp
+      GEN_RPC_SOCKET_IP: 127.0.0.1
+      CLUSTER_STRATEGIES: ""
+      RLIMIT_NOFILE: "10000"
+      APP_NAME: realtime
+      # Creates the realtime-dev tenant the gateway's Host header names.
+      SEED_SELF_HOST: "true"
+      RUN_JANITOR: "true"
+      DISABLE_HEALTHCHECK_LOGGING: "true"
+    depends_on:
+      db: { condition: service_healthy }
+    x-kild:
+      name: Supabase Realtime
+      icon: { kind: svgl, value: supabase }
+  storage:
+    image: supabase/storage-api:${STORAGE_VERSION}
+    environment:
+      ANON_KEY: ${{ gateway.ANON_KEY }}
+      SERVICE_KEY: ${{ gateway.SERVICE_ROLE_KEY }}
+      AUTH_JWT_SECRET: ${{ gateway.JWT_SECRET }}
+      DATABASE_URL: postgres://supabase_storage_admin:${{ db.POSTGRES_PASSWORD }}@${{ db.KILD_PRIVATE_DOMAIN }}:5432/postgres
+      STORAGE_PUBLIC_URL: https://${{ gateway.KILD_PUBLIC_DOMAIN }}
+      REQUEST_ALLOW_X_FORWARDED_PATH: "true"
+      FILE_SIZE_LIMIT: ${FILE_SIZE_LIMIT}
+      UPLOAD_SIGNED_URL_EXPIRATION_TIME: "7200"
+      STORAGE_BACKEND: s3
+      GLOBAL_S3_BUCKET: ${{ files.BUCKET }}
+      GLOBAL_S3_ENDPOINT: ${{ files.ENDPOINT }}
+      GLOBAL_S3_FORCE_PATH_STYLE: "true"
+      AWS_ACCESS_KEY_ID: ${{ files.ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ files.SECRET_ACCESS_KEY }}
+      AWS_DEFAULT_REGION: ${{ files.REGION }}
+      REGION: ${{ files.REGION }}
+      TENANT_ID: stub
+      ENABLE_IMAGE_TRANSFORMATION: "true"
+      IMGPROXY_URL: http://${{ imgproxy.KILD_PRIVATE_DOMAIN }}:5001
+      S3_PROTOCOL_ACCESS_KEY_ID: ${{ secret(32, "0123456789abcdef") }}
+      S3_PROTOCOL_ACCESS_KEY_SECRET: ${{ secret(64, "0123456789abcdef") }}
+    healthcheck:
+      test: [CMD, wget, --no-verbose, --tries=1, --spider, http://localhost:5000/status]
+      start_period: 10s
+    depends_on:
+      db: { condition: service_healthy }
+      imgproxy: { condition: service_started }
+    x-kild:
+      name: Supabase Storage
+      icon: { kind: svgl, value: supabase }
+  imgproxy:
+    image: ghcr.io/imgproxy/imgproxy:${IMGPROXY_VERSION}
+    environment:
+      IMGPROXY_BIND: ":5001"
+      IMGPROXY_USE_ETAG: "false"
+      IMGPROXY_AUTO_WEBP: "true"
+      IMGPROXY_JPEG_PROGRESSIVE: "true"
+      IMGPROXY_FORMAT_QUALITY: jpeg=80,avif=62,webp=80
+      IMGPROXY_MAX_SRC_RESOLUTION: "16.8"
+      IMGPROXY_MAX_SRC_FILE_SIZE: ${FILE_SIZE_LIMIT}
+      IMGPROXY_MAX_ANIMATION_FRAMES: "150"
+    healthcheck:
+      test: [CMD, imgproxy, health]
+    x-kild:
+      name: Supabase imgproxy
+      icon: { kind: svgl, value: supabase }
+  meta:
+    image: supabase/postgres-meta:${META_VERSION}
+    environment:
+      PG_META_PORT: "8080"
+      PG_META_DB_HOST: ${{ db.KILD_PRIVATE_DOMAIN }}
+      PG_META_DB_PORT: "5432"
+      PG_META_DB_NAME: postgres
+      PG_META_DB_USER: postgres
+      PG_META_DB_PASSWORD: ${{ db.POSTGRES_PASSWORD }}
+      CRYPTO_KEY: ${{ secret(32) }}
+    depends_on:
+      db: { condition: service_healthy }
+    x-kild:
+      name: Supabase Meta
+      icon: { kind: svgl, value: supabase }
+  functions:
+    # supabase/edge-runtime's entrypoint is the runtime binary, so the router and the start
+    # arguments are baked into a small image instead of a start command.
+    build:
+      dockerfile_inline: |
+        FROM supabase/edge-runtime:${FUNCTIONS_VERSION}
+        # The main service: checks the JWT when VERIFY_JWT is true, then runs /home/deno/functions/<name>.
+        COPY <<'EOF' /opt/main/index.ts
+        import * as jose from 'jsr:@panva/jose@6'
+
+        const VERIFY_JWT = Deno.env.get('VERIFY_JWT') === 'true'
+        const key = new TextEncoder().encode(Deno.env.get('JWT_SECRET') ?? '')
+        const json = (status: number, msg: string) =>
+          new Response(JSON.stringify({ msg }), { status, headers: { 'Content-Type': 'application/json' } })
+
+        Deno.serve(async (req: Request) => {
+          if (req.method !== 'OPTIONS' && VERIFY_JWT) {
+            const [scheme, token] = (req.headers.get('authorization') ?? '').split(' ')
+            if (scheme !== 'Bearer' || !token) return json(401, 'Missing authorization header: send Authorization: Bearer <anon key or user JWT>')
+            try {
+              await jose.jwtVerify(token, key)
+            } catch {
+              return json(401, 'Invalid JWT: it is not signed with this project\'s JWT_SECRET or it expired')
+            }
+          }
+          const name = new URL(req.url).pathname.split('/')[1] ?? ''
+          if (!/^[A-Za-z0-9_-]+$$/.test(name)) return json(400, 'Call /functions/v1/<name>; a name is letters, digits, - and _')
+          const servicePath = `/home/deno/functions/$${name}`
+          try {
+            await Deno.stat(servicePath)
+          } catch {
+            return json(404, `No function $${name}: add $${servicePath}/index.ts in the functions volume (Files tab)`)
+          }
+          try {
+            const worker = await EdgeRuntime.userWorkers.create({
+              servicePath,
+              memoryLimitMb: 256,
+              workerTimeoutMs: 400_000,
+              noModuleCache: false,
+              envVars: Object.entries({ ...Deno.env.toObject(), SUPABASE_FUNCTION_SLUG: name }),
+            })
+            return await worker.fetch(req)
+          } catch (e) {
+            return json(500, `Function $${name} failed to start: $${e}`)
+          }
+        })
+        EOF
+        # An example, copied into the functions volume when it is created.
+        COPY <<'EOF' /home/deno/functions/hello/index.ts
+        Deno.serve(() => new Response(JSON.stringify({ message: 'Hello from Supabase on Kild' }), { headers: { 'Content-Type': 'application/json' } }))
+        EOF
+        CMD ["start", "--main-service", "/opt/main", "--user-worker-request-idle-timeout", "150000"]
+    environment:
+      JWT_SECRET: ${{ gateway.JWT_SECRET }}
+      SUPABASE_URL: http://${{ gateway.KILD_PRIVATE_DOMAIN }}:8000
+      SUPABASE_PUBLIC_URL: https://${{ gateway.KILD_PUBLIC_DOMAIN }}
+      SUPABASE_ANON_KEY: ${{ gateway.ANON_KEY }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ gateway.SERVICE_ROLE_KEY }}
+      SUPABASE_DB_URL: postgresql://postgres:${{ db.POSTGRES_PASSWORD }}@${{ db.KILD_PRIVATE_DOMAIN }}:5432/postgres
+      VERIFY_JWT: "${VERIFY_JWT}"
+    volumes: ["functions:/home/deno/functions"]
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    x-kild:
+      name: Supabase Functions
+      icon: { kind: svgl, value: supabase }
+  db:
+    image: supabase/postgres:${POSTGRES_VERSION}
+    # Writes the official setup scripts (passwords of the service roles, the JWT expiry, Realtime's
+    # schema) where the image's first-start init runs them, then starts Postgres through the image's
+    # entrypoint. Data in a subdirectory, so the volume's lost+found never confuses initdb.
+    command: |
+      set -e
+      D=/docker-entrypoint-initdb.d
+      mkdir -p "$$D/init-scripts" "$$D/migrations"
+      cat > "$$D/init-scripts/99-roles.sql" <<'SQL'
+      \set pgpass `echo "$$POSTGRES_PASSWORD"`
+      ALTER USER authenticator WITH PASSWORD :'pgpass';
+      ALTER USER pgbouncer WITH PASSWORD :'pgpass';
+      ALTER USER supabase_auth_admin WITH PASSWORD :'pgpass';
+      ALTER USER supabase_functions_admin WITH PASSWORD :'pgpass';
+      ALTER USER supabase_storage_admin WITH PASSWORD :'pgpass';
+      SQL
+      cat > "$$D/init-scripts/99-jwt.sql" <<'SQL'
+      \set jwt_exp `echo "$$JWT_EXP"`
+      ALTER DATABASE postgres SET "app.settings.jwt_exp" TO :'jwt_exp';
+      SQL
+      cat > "$$D/migrations/99-realtime.sql" <<'SQL'
+      \set pguser `echo "$$POSTGRES_USER"`
+      create schema if not exists _realtime;
+      alter schema _realtime owner to :pguser;
+      SQL
+      exec docker-entrypoint.sh postgres -c config_file=/etc/postgresql/postgresql.conf -c data_directory="$$PGDATA" -c log_min_messages=fatal
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      # The image's POSTGRES_USER is supabase_admin (its migrations need it); people and Studio sign in as postgres.
+      SUPABASE_DB_USER: postgres
+      POSTGRES_PASSWORD: ${{ secret(32) }}
+      POSTGRES_DB: postgres
+      POSTGRES_PORT: "5432"
+      PGPORT: "5432"
+      PGDATABASE: postgres
+      PGDATA: /var/lib/postgresql/data/pgdata
+      JWT_EXP: ${JWT_EXPIRY}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - db-config:/etc/postgresql-custom
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -h, localhost]
+    x-kild:
+      name: Supabase Postgres
+      kind: database
+      icon: { kind: svgl, value: supabase }
+      engine: postgres
+      port: 5432
+      superuser:
+        title: Postgres login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; Studio and your own clients use it too.'
+        from:
+          - env: { user: SUPABASE_DB_USER, password: POSTGRES_PASSWORD }
+      exports:
+        PGHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        PGPORT: "5432"
+        PGUSER: ${{ SUPABASE_DB_USER }}
+        PGPASSWORD: ${{ POSTGRES_PASSWORD }}
+        PGDATABASE: postgres
+        DATABASE_URL: postgresql://${{ SUPABASE_DB_USER }}:${{ POSTGRES_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:5432/postgres
+volumes:
+  db-data:
+    x-kild: { size: 20GiB, backup: true }
+  db-config:
+    x-kild: { size: 1GiB, backup: true }
+  functions:
+    x-kild: { size: 1GiB, backup: true }
+  snippets:
+    x-kild: { size: 1GiB, backup: true }
+x-kild:
+  version: 1
+  id: supabase
+  title: Supabase
+  description: Postgres with auth, REST and GraphQL APIs, realtime, storage, edge functions and Studio. Nine services; plan on 4 GB of memory.
+  category: tool
+  tags: [postgres, backend, baas, auth, realtime, storage]
+  icon: { kind: svgl, value: supabase }
+  docs: https://supabase.com/docs/guides/self-hosting/docker
+  order: 46
+  buckets:
+    files: { name: Supabase storage }
+  generate:
+    - { name: JWT_SECRET, secret: 40 }
+    - name: ANON_KEY
+      jwt: { key: JWT_SECRET, claims: { role: anon, iss: supabase }, ttl: 87600h }
+    - name: SERVICE_ROLE_KEY
+      jwt: { key: JWT_SECRET, claims: { role: service_role, iss: supabase }, ttl: 87600h }
+  inputs:
+    - name: SITE_URL
+      title: Your app's URL
+      default: http://localhost:3000
+      pattern: 'https?://\S+'
+      description: Where auth sends users after sign-in, sign-up and email links (GOTRUE_SITE_URL). Change it when your app has an address.
+    - name: REDIRECT_URLS
+      title: Other redirect URLs
+      placeholder: https://app.example.com/**,http://localhost:3000/**
+      description: More allowed redirect targets, comma-separated; ** matches any path (GOTRUE_URI_ALLOW_LIST).
+    - name: SIGNUP
+      title: Allow sign-ups
+      type: boolean
+      default: "true"
+      description: Off means only users you invite or create in Studio can sign in.
+    - name: DASHBOARD_USER
+      title: Studio username
+      default: supabase
+      pattern: '[A-Za-z0-9._-]+'
+      description: Studio is served at the API's address behind this login, with a generated password.
+    - { name: SMTP_HOST, title: SMTP host, group: Email, description: 'Sends confirmation, magic-link and recovery emails. Empty: sign-ups are confirmed without email.' }
+    - { name: SMTP_PORT, title: SMTP port, group: Email, type: number, default: "587" }
+    - { name: SMTP_USER, title: SMTP user, group: Email, when: "${SMTP_HOST}" }
+    - { name: SMTP_PASSWORD, title: SMTP password, group: Email, type: secret, when: "${SMTP_HOST}" }
+    - { name: SMTP_FROM, title: From address, group: Email, default: noreply@example.com, when: "${SMTP_HOST}" }
+    - name: ORGANIZATION
+      title: Organization name
+      default: Default Organization
+      group: Advanced
+      description: Shown in Studio.
+    - name: PROJECT
+      title: Project name
+      default: Default Project
+      group: Advanced
+      description: Shown in Studio and as the sender name of auth emails.
+    - name: OPENAI_API_KEY
+      title: OpenAI API key
+      type: secret
+      group: Advanced
+      description: Optional. Turns on Studio's SQL assistant.
+    - name: JWT_EXPIRY
+      title: Session token lifetime
+      type: number
+      default: "3600"
+      min: 300
+      max: 604800
+      unit: seconds
+      group: Advanced
+      description: How long a signed-in user's access token lasts before the client refreshes it.
+    - name: FILE_SIZE_LIMIT
+      title: Upload size limit
+      type: number
+      default: "52428800"
+      min: 1048576
+      unit: bytes
+      group: Advanced
+      description: The largest file storage accepts (and imgproxy reads).
+    - name: VERIFY_JWT
+      title: Functions require a JWT
+      type: boolean
+      default: "false"
+      group: Advanced
+      description: Edge functions reject calls without a valid Authorization Bearer token signed with this project's secret.
+    - { name: STUDIO_VERSION, title: Studio version, group: Versions, default: 2026.12.14-sha-342e6e2 }
+    - { name: AUTH_VERSION, title: Auth (GoTrue) version, group: Versions, default: v2.199.0 }
+    - { name: REST_VERSION, title: PostgREST version, group: Versions, default: v14.18 }
+    - { name: REALTIME_VERSION, title: Realtime version, group: Versions, default: v2.177.1 }
+    - { name: STORAGE_VERSION, title: Storage version, group: Versions, default: v1.98.7 }
+    - { name: IMGPROXY_VERSION, title: imgproxy version, group: Versions, default: v4.0.25 }
+    - { name: META_VERSION, title: postgres-meta version, group: Versions, default: v0.100.1 }
+    - { name: FUNCTIONS_VERSION, title: Edge runtime version, group: Versions, default: v1.79.2 }
+    - { name: POSTGRES_VERSION, title: Supabase Postgres version, group: Versions, default: 17.6.1.136, description: A new Postgres major needs a dump and restore. }

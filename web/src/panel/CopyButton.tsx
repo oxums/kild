@@ -8,10 +8,31 @@ import { useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { getSetting } from "@/settings/store";
+import { errText } from "@/traces/http";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 
-export function CopyButton({ text, what, className }: { text: string; what: string; className?: string }) {
+/**
+ * Copies text, or the result of a fetch (a secret read only when copied):
+ * ClipboardItem takes the promise so Safari keeps the click's permission.
+ * Toasts what went wrong; resolves true once copied.
+ */
+export async function copyText(text: string | (() => Promise<string>), what: string): Promise<boolean> {
+  let failed: unknown = null;
+  const value = typeof text === "string" ? Promise.resolve(text) : text().catch((e: unknown) => Promise.reject((failed = e)));
+  try {
+    if (typeof text !== "string" && typeof ClipboardItem !== "undefined")
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": value.then((t) => new Blob([t], { type: "text/plain" })) })]);
+    else await navigator.clipboard.writeText(await value);
+    return true;
+  } catch {
+    if (failed) toast({ title: `Couldn't copy ${what}`, description: errText(failed), tone: "danger" });
+    else toast({ title: `Couldn't copy ${what}`, description: "The browser blocked clipboard access. Allow clipboard access for this site, or select the text and copy it.", tone: "danger" });
+    return false;
+  }
+}
+
+export function CopyButton({ text, what, className }: { text: string | (() => Promise<string>); what: string; className?: string }) {
   const [copied, setCopied] = useState(0); // a counter, so a second click restarts the timer
   const spring = useSpring("bouncy");
   const reduce = useReduce();
@@ -23,12 +44,7 @@ export function CopyButton({ text, what, className }: { text: string; what: stri
   }, [copied]);
 
   const onClick = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied((n) => n + 1);
-    } catch {
-      toast({ title: `Couldn't copy ${what}`, description: "The browser blocked clipboard access.", tone: "danger" });
-    }
+    if (await copyText(text, what)) setCopied((n) => n + 1);
   };
 
   const Icon = copied ? Check : Copy;

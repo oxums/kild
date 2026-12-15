@@ -2,10 +2,12 @@
 // `http.ts` implements it against the Go server with the OpenAPI-generated
 // client (src/gen/api); `mock/api.ts` implements it in the browser.
 import type { LogEntry } from "@/live/logs";
-import type { ResolvedSetting, SettingDef } from "@/settings/types";
+import type { ResolvedSetting, SettingDef, SettingScope } from "@/settings/types";
 import type {
   ActivityItem,
   Changeset,
+  ComponentApplyResult,
+  ComponentCatalogItem,
   ComponentInstance,
   ComponentTransition,
   Deployment,
@@ -15,6 +17,7 @@ import type {
   FileMountInput,
   ID,
   Icon,
+  ImagePull,
   Project,
   RecoveryKey,
   Resource,
@@ -206,6 +209,8 @@ export interface KildApi {
   variableCatalog(environmentId: ID): Promise<VariableCatalog>;
   /** The resource as the deployment ran it (null: nothing kept for it, e.g. a demo deployment from before a reload). */
   deploymentSpec(deploymentId: ID): Promise<DeploymentSpec | null>;
+  /** A deployment's image pull while it starts (and a while after); null when none is tracked. Live updates: `deployment.pull` on env.<id>. */
+  deploymentPull(deploymentId: ID): Promise<ImagePull | null>;
   /** A project's activity, newest first; `before` (an item's seq) pages back. */
   activity(projectId: ID, before?: number, limit?: number): Promise<ActivityItem[]>;
   /** Clones the repository and asks the builders which fits; nothing is built or staged. */
@@ -245,11 +250,19 @@ export interface KildApi {
   componentUsage(id: ID): Promise<{ count: number; resources: { id: ID; name: string; environmentId: ID; inherited: boolean }[] }>;
   /** Restart (resets the crash backoff) or crash on purpose (kills the process to test recovery; confirmed by the caller). */
   controlComponent(id: ID, action: "restart" | "crash"): Promise<ComponentInstance>;
+  /** Components that can be added, with their settings schema and defaults. */
+  componentCatalog(): Promise<ComponentCatalogItem[]>;
+  /** Creates and starts an instance; isDefault makes it the default of its kind. */
+  createComponent(input: { component: string; name?: string; config?: Record<string, unknown>; isDefault?: boolean }): Promise<ComponentInstance>;
+  /** Creates every component this build ships that works with its defaults and doesn't exist yet (idempotent; D76). */
+  addMissingComponents(): Promise<ComponentApplyResult[]>;
 
   // settings (core/config over REST)
-  settings(): Promise<{ defs: SettingDef[]; values: ResolvedSetting[] }>;
-  setSetting(key: string, value: unknown): Promise<ResolvedSetting>;
-  resetSetting(key: string): Promise<ResolvedSetting>;
+  /** all: server settings too (admins; others get the dashboard's). The ids add those scopes' overrides to the chain. */
+  settings(opts?: { all?: boolean; workspaceId?: string; projectId?: string; environmentId?: string }): Promise<{ defs: SettingDef[]; values: ResolvedSetting[] }>;
+  /** At ref (default: you). confirm: the user confirmed a dangerous setting. */
+  setSetting(key: string, value: unknown, ref?: { scope: SettingScope; id?: string }, confirm?: boolean): Promise<ResolvedSetting>;
+  resetSetting(key: string, ref?: { scope: SettingScope; id?: string }): Promise<ResolvedSetting>;
 }
 
 /** Thrown by KildApi implementations; carries an RFC 9457 problem. */

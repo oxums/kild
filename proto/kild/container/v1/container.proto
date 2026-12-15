@@ -119,6 +119,15 @@ message Capabilities {
   bool memory_soft_limit = 15;
   string memory_soft_limit_reason = 16; // why memory_soft_limit is false, with the fix
   bool live_file_reload = 17; // UpdateRequest.files rewrites mounted files in place
+  // A writable volume is initialised once, before the first start that
+  // mounts it, while it is still empty (D71, Docker's volume copy-up): the
+  // image's files at the mount path are copied in with their owner and mode,
+  // or, when the image has nothing there, the volume's root is given to the
+  // workload's user (Mount.owner overrides both). So images that run as a
+  // non-root user can write their volume. A volume that already holds data
+  // is never touched. c/docker leaves this false: Docker copies up paths the
+  // image has, but a path it lacks stays owned by root.
+  bool volume_init = 18;
 }
 
 message GetCapabilitiesRequest {}
@@ -191,6 +200,15 @@ message Mount {
   // backend that enforces leases refuses a mount whose lease is held by
   // another workload or has a different generation (single writer).
   uint64 lease_generation = 5;
+  // "uid" or "uid:gid" (IDs inside the workload): who owns a new volume's
+  // files instead of the image's owner or the workload's user (the service
+  // setting volumeOwner). Only applied by volume initialisation
+  // (capabilities.volume_init), never to a volume that holds data.
+  string owner = 6;
+  // Don't copy the image's files at the mount path into a new volume
+  // (Docker's volume-nocopy; config volumes.copy_up off). Its root still gets
+  // the workload's user (or owner).
+  bool no_copy = 7;
 }
 
 // NetworkJoin puts the workload into a network namespace a net/* component
@@ -285,6 +303,34 @@ message Workload {
   int64 started_at_ms = 9;
   int64 finished_at_ms = 10;
   WorkloadSpec spec = 11;
+  // The user the process runs as, "uid:gid" inside the workload, once the
+  // backend resolved it (names looked up in the image's /etc/passwd and
+  // /etc/group). Empty when unknown. "Fix volume permissions" offers it.
+  string user = 12;
+  // The image pull for this workload: set while its apply pulls the image,
+  // and kept (phase "done" or "failed") until the workload is deleted, so the
+  // core sees how it ended even when it polls after the apply finished.
+  // Unset when the backend does not report pulls. Backends refresh it at most
+  // every pull progress interval (their own setting).
+  ImagePull pull = 13;
+}
+
+message ImagePull {
+  string ref = 1; // the image as pulled (normalised)
+  string phase = 2; // "resolving", "downloading", "extracting", "done", "failed"
+  repeated PullLayer layers = 3; // filesystem layers only (no manifests or configs)
+  int64 started_at_ms = 4;
+  int64 finished_at_ms = 5; // phase done or failed
+  bool cached = 6; // the image was already on the node: nothing was pulled
+  string error = 7; // phase "failed": what happened, why, and the fix
+}
+
+message PullLayer {
+  string id = 1; // short digest (12 hex), as Docker shows it
+  // "waiting", "downloading", "verifying", "downloaded", "extracting", "done", "exists" (already on the node)
+  string status = 2;
+  uint64 current = 3; // bytes downloaded; while "extracting", bytes extracted
+  uint64 total = 4; // the layer's (compressed) size; 0: not known yet
 }
 
 message ValidateRequest {

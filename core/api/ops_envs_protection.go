@@ -439,26 +439,12 @@ func (s *Server) applyChangeset(ctx context.Context, p *auth.Principal, e *domai
 		if !deploy {
 			return nil
 		}
-		for _, rd := range deployDiff(head.Document, rev.Document).Resources { // + services mounting a changed shared file
-			r := rev.Document.Resources[rd.ID]
-			switch {
-			case rd.Change == domain.ResourceRemoved:
-				if err := s.deploy.Teardown(ctx, tx, e.ID, rd.ID); err != nil {
-					return err
-				}
-			case r != nil && deployable(r.Kind):
-				title := message
-				if title == "" {
-					title = fmt.Sprintf("Revision %d", rev.Number)
-				}
-				d, err := s.createDeployment(ctx, tx, e, rev.Number, rev.Document, rd.ID, title)
-				if err != nil {
-					return err
-				}
-				deps = append(deps, deploymentView(d))
-			}
+		title := message
+		if title == "" {
+			title = fmt.Sprintf("Revision %d", rev.Number)
 		}
-		return nil
+		deps, err = s.deployChanges(ctx, tx, e, head.Document, rev, title) // by impact (D74)
+		return err
 	})
 	if err != nil {
 		return nil, nil, err

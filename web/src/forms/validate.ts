@@ -24,6 +24,7 @@ export type Widget =
   | "rate"
   | "connection"
   | "domains"
+  | "json"
   | "object";
 
 /** Enums with at most this many options render as a segmented control; more get a select. */
@@ -31,7 +32,7 @@ export const SEGMENTED_MAX = 4;
 
 const HINTED = [
   "text", "password", "textarea", "code", "slider", "segmented", "select", "duration", "bytes", "number",
-  "richselect", "stringlist", "cron", "rate", "connection", "domains",
+  "richselect", "stringlist", "cron", "rate", "connection", "domains", "json",
 ];
 
 /** A string field's JSON Schema `examples`, offered as autocomplete suggestions (free text still allowed). */
@@ -313,7 +314,11 @@ export function validateAll(schema: JsonSchema, value: Record<string, unknown> |
     const path = prefix + k;
     if (s.type === "object" && s.properties) {
       if (isEmpty(v) && req.has(k)) out[path] = "Required";
-      else Object.assign(out, validateAll(s, v as Record<string, unknown> | undefined, `${path}.`));
+      else if (s["x-ui"]?.widget === "json") {
+        // One text box: its inner problems show on it, path first.
+        const inner = Object.entries(validateAll(s, v as Record<string, unknown> | undefined));
+        if (inner.length) out[path] = inner.map(([p, e]) => `${p}: ${e}`).join("; ");
+      } else Object.assign(out, validateAll(s, v as Record<string, unknown> | undefined, `${path}.`));
       continue;
     }
     const e = validateValue(s, v, req.has(k));
@@ -343,4 +348,14 @@ export function withDefaults(schema: JsonSchema, value: Record<string, unknown> 
 export function changedKeys(a: Record<string, unknown> = {}, b: Record<string, unknown> = {}): string[] {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   return [...keys].filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+}
+
+/**
+ * The form after the server's values moved from `base` to `saved` under it: the keys the user
+ * edited keep their edits, every other key follows the server. Keeping the whole old form instead
+ * would write a teammate's (or another tab's) change back to its old value on save.
+ */
+export function rebaseDraft(base: Record<string, unknown>, draft: Record<string, unknown>, saved: Record<string, unknown>): Record<string, unknown> {
+  const mine = changedKeys(base, draft);
+  return mine.length ? { ...saved, ...Object.fromEntries(mine.map((k) => [k, draft[k]])) } : saved;
 }

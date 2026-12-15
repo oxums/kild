@@ -15,6 +15,7 @@ export const qk = {
   buildPlan: (projectId: ID, repo: string, branch: string) => ["build-plan", projectId, repo, branch] as const,
   domainDns: (host: string, target: string) => ["domain-dns", host, target] as const,
   deploymentSpec: (deploymentId: ID) => ["deployment-spec", deploymentId] as const,
+  deploymentPull: (deploymentId: ID) => ["deployment-pull", deploymentId] as const,
   components: ["components"] as const,
   component: (id: ID) => ["component", id] as const,
 };

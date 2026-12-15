@@ -53,10 +53,42 @@ message Capabilities {
   bool approval_checks = 10;
 }
 
-message GetCapabilitiesRequest {}
+message GetCapabilitiesRequest {
+  // Also report whether the forge granted what approval_checks needs
+  // (GetCapabilitiesResponse.approval_checks_access). It costs forge API
+  // calls, so the core asks on its own interval (gates.github.access_recheck),
+  // after EVENT_TYPE_ACCESS_CHANGED and on "Check again", and caches the answer.
+  bool include_access = 1;
+}
 
 message GetCapabilitiesResponse {
   Capabilities capabilities = 1;
+  // Set when include_access was asked and the provider can tell (GitHub
+  // Apps). Unset: approval checks are assumed to work.
+  ApprovalChecksAccess approval_checks_access = 2;
+}
+
+// Whether the forge lets the provider put approval checks on commits. On
+// GitHub the App needs the "checks: write" permission, and every installation
+// must accept it once the App's owner adds it; GitHub's API cannot add a
+// permission to an existing App, so both steps happen on GitHub
+// (https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration).
+message ApprovalChecksAccess {
+  string permission = 1; // what is needed, as the forge names it: "checks: write"
+  string app_name = 2;
+  bool app_granted = 3; // step 1: the App itself has the permission
+  string app_settings_url = 4; // where the App's owner adds it
+  repeated InstallationAccess installations = 5; // step 2: each installation accepted it
+  string error = 6; // the forge could not be asked: what happened, why and the fix (the other fields are then unset)
+}
+
+message InstallationAccess {
+  string id = 1;
+  string account = 2; // the user or organization login
+  bool organization = 3;
+  bool granted = 4; // the installation accepted the permission
+  bool suspended = 5; // suspended installations do not count
+  string settings_url = 6; // where an owner of the account reviews and accepts new permissions
 }
 
 message Repository {
@@ -105,6 +137,10 @@ enum EventType {
   // and sender_id name the person; sender_can_write says whether they have
   // write access to the repository (the provider checks it).
   EVENT_TYPE_APPROVAL = 7;
+  // What the forge granted the provider changed (GitHub: an installation
+  // accepted new permissions, or was installed, removed or suspended). No
+  // repository; the core asks GetCapabilities with include_access again.
+  EVENT_TYPE_ACCESS_CHANGED = 8;
 }
 
 message SourceEvent {

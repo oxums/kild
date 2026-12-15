@@ -108,6 +108,10 @@ type Options struct {
 	PublicURL string
 	// Quota caps buckets by the project and workspace bucket_bytes quotas; nil: none.
 	Quota *quota.Checker
+	// OnCredentials, when set, is told after new buckets' credential
+	// variables were written to the head revision (bucket resource ids), so
+	// services deployed before they existed redeploy with them (D79).
+	OnCredentials func(ctx context.Context, e *domain.Environment, buckets []string)
 }
 
 // Service implements s3gw.Resolver and the bucket operations the API uses.
@@ -356,7 +360,7 @@ func (s *Service) instanceFor(ctx context.Context, e *domain.Environment, doc *d
 	}
 	if len(enabled) == 0 {
 		return "", errors.New("no bucket storage component is set up, so buckets have nowhere to keep data. " +
-			"Add one in Settings → Components (s/local keeps buckets on this disk; s/s3 and s/r2 use a provider), or with: kild components add s/local")
+			"Add one in Settings → Components (s/local keeps buckets on this disk; s/s3 and s/r2 use a provider), or add s/local with: kild components add-missing")
 	}
 	return "", fmt.Errorf("%d storage components are enabled and none is the default: mark one as default in Settings → Components, set s3.instance, or bind one on the bucket", len(enabled))
 }
@@ -450,6 +454,12 @@ func (s *Service) Reconcile(ctx context.Context, e *domain.Environment) ([]*Reco
 	if len(needVars) > 0 && head > 0 {
 		if err := s.writeCredentials(ctx, e, head, needVars); err != nil && !errors.Is(err, store.ErrConflict) {
 			firstErr = cmpErr(firstErr, err)
+		} else if err == nil && s.o.OnCredentials != nil {
+			ids := make([]string, len(needVars))
+			for i, b := range needVars {
+				ids[i] = b.ResourceID
+			}
+			s.o.OnCredentials(ctx, e, ids)
 		}
 	}
 	live := recs[:0]

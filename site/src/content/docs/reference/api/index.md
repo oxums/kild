@@ -35,23 +35,28 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Admin](/reference/api/admin/) | 2 |
 | [Audit](/reference/api/audit/) | 3 |
 | [Auth](/reference/api/auth/) | 10 |
+| [Automatic updates](/reference/api/automatic-updates/) | 7 |
 | [Backups](/reference/api/backups/) | 31 |
 | [Buckets](/reference/api/buckets/) | 13 |
 | [Build cache](/reference/api/build-cache/) | 3 |
 | [Builds](/reference/api/builds/) | 5 |
-| [Canvas](/reference/api/canvas/) | 2 |
+| [Canvas](/reference/api/canvas/) | 7 |
+| [Certificates](/reference/api/certificates/) | 5 |
 | [Changes](/reference/api/changes/) | 5 |
-| [Components](/reference/api/components/) | 13 |
+| [Components](/reference/api/components/) | 14 |
 | [Cron](/reference/api/cron/) | 3 |
+| [Cron monitoring](/reference/api/cron-monitoring/) | 3 |
+| [Cron monitoring: pings](/reference/api/cron-monitoring-pings/) | 4 |
 | [Dashboards](/reference/api/dashboards/) | 6 |
 | [Databases](/reference/api/databases/) | 8 |
+| [Deploy gates](/reference/api/deploy-gates/) | 10 |
 | [Deployments](/reference/api/deployments/) | 10 |
 | [Doctor](/reference/api/doctor/) | 2 |
-| [Environments](/reference/api/environments/) | 17 |
+| [Environments](/reference/api/environments/) | 35 |
 | [Files](/reference/api/files/) | 10 |
-| [Image updates](/reference/api/image-updates/) | 5 |
 | [Infrastructure as code](/reference/api/infrastructure-as-code/) | 4 |
 | [Live](/reference/api/live/) | 3 |
+| [Memory](/reference/api/memory/) | 1 |
 | [Meta](/reference/api/meta/) | 1 |
 | [Monitors](/reference/api/monitors/) | 13 |
 | [Networking](/reference/api/networking/) | 1 |
@@ -60,21 +65,23 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Previews](/reference/api/previews/) | 3 |
 | [Projects](/reference/api/projects/) | 5 |
 | [Registry cache](/reference/api/registry-cache/) | 5 |
+| [Router](/reference/api/router/) | 8 |
 | [Security](/reference/api/security/) | 4 |
 | [Settings](/reference/api/settings/) | 4 |
 | [Setup](/reference/api/setup/) | 2 |
 | [Shell](/reference/api/shell/) | 7 |
 | [Single sign-on](/reference/api/single-sign-on/) | 13 |
-| [Sources](/reference/api/sources/) | 2 |
+| [Sources](/reference/api/sources/) | 3 |
+| [Superuser setup](/reference/api/superuser-setup/) | 2 |
 | [Team](/reference/api/team/) | 17 |
-| [Templates](/reference/api/templates/) | 4 |
+| [Templates](/reference/api/templates/) | 5 |
 | [Token federation](/reference/api/token-federation/) | 7 |
 | [Tokens](/reference/api/tokens/) | 5 |
 | [Updates](/reference/api/updates/) | 4 |
 | [Users](/reference/api/users/) | 2 |
 | [Variables](/reference/api/variables/) | 6 |
-| [Volumes](/reference/api/volumes/) | 6 |
+| [Volumes](/reference/api/volumes/) | 8 |
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-319 operations in all.
+382 operations in all.

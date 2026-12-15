@@ -1,0 +1,63 @@
+# Cal.com (Cal.diy, the open-source community edition): scheduling and booking pages, with PostgreSQL.
+# Followed the official docs:
+#   https://cal.diy/docker  (image, port 3000, build-time vs run-time variables)
+#   https://github.com/calcom/cal.diy/blob/main/docker-compose.yml and scripts/start.sh (the image waits for
+#     DATABASE_HOST, runs prisma migrate deploy and seeds the app store, then starts; NEXT_PUBLIC_WEBAPP_URL is
+#     replaced at start, so the published image works on any domain)
+#   https://github.com/calcom/cal.diy/blob/main/.env.example (NEXTAUTH_SECRET, CALENDSO_ENCRYPTION_KEY is 32
+#     characters for AES-256, EMAIL_* for nodemailer)
+# The first visit opens the setup wizard that creates the admin. Bookings send confirmations by
+# email, so fill in SMTP for real use (it can be added later in the service's Variables).
+services:
+  calcom:
+    image: calcom/cal.com:${VERSION}
+    environment:
+      DATABASE_URL: ${{ postgres.DATABASE_URL }}
+      DATABASE_DIRECT_URL: ${{ postgres.DATABASE_URL }}
+      DATABASE_HOST: ${{ postgres.PGHOST }}:5432
+      NEXT_PUBLIC_WEBAPP_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      NEXTAUTH_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      NEXTAUTH_SECRET: ${{ secret(32) }}
+      CALENDSO_ENCRYPTION_KEY: ${{ secret(32) }}
+      EMAIL_FROM: ${SMTP_FROM}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME}
+      EMAIL_SERVER_HOST: ${SMTP_HOST}
+      EMAIL_SERVER_PORT: ${SMTP_PORT}
+      EMAIL_SERVER_USER: ${SMTP_USER}
+      EMAIL_SERVER_PASSWORD: ${SMTP_PASSWORD}
+    ports: ["3000"]
+    depends_on: [postgres]
+    x-kild:
+      name: Cal.com
+      icon: { kind: svgl, value: cal }
+      superuser:
+        title: Cal.com admin
+        kind: url
+        hint: 'The setup wizard creates the admin and works only while there are no users. Open it soon after the first deploy: until someone signs up, anyone who finds the address can.'
+        from:
+          - value: { url: /auth/setup }
+      domains:
+        - port: 3000
+  postgres:
+    image: postgres:17
+x-kild:
+  version: 1
+  id: calcom
+  title: Cal.com
+  description: Scheduling infrastructure with booking pages, calendar sync and a setup wizard, on PostgreSQL.
+  category: starter
+  tags: [scheduling, calendar, booking]
+  icon: { kind: svgl, value: cal }
+  docs: https://cal.diy/docker
+  order: 22
+  inputs:
+    - name: VERSION
+      title: Version
+      default: v6.2.0
+      description: Tag of calcom/cal.com. On ARM hosts add -arm (v6.2.0-arm).
+    - { name: SMTP_HOST, title: SMTP host, group: Email, placeholder: smtp.example.com, description: Booking confirmations and reminders are sent by email. }
+    - { name: SMTP_PORT, title: SMTP port, group: Email, type: number, default: "587" }
+    - { name: SMTP_USER, title: SMTP username, group: Email, when: "${SMTP_HOST}" }
+    - { name: SMTP_PASSWORD, title: SMTP password, group: Email, type: secret, when: "${SMTP_HOST}" }
+    - { name: SMTP_FROM, title: From address, group: Email, placeholder: notifications@example.com, when: "${SMTP_HOST}" }
+    - { name: EMAIL_FROM_NAME, title: From name, group: Email, default: Cal.com, when: "${SMTP_HOST}" }

@@ -11,12 +11,16 @@ import type { Deployment, Resource } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
+import { pullStatusLabel } from "@/lib/pull-format";
+import { usePull } from "@/live/pull";
 import { writeSetting } from "@/settings/screen-write";
 import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
+import { showSuperuser } from "@/superuser/logic";
+import { SuperuserCard } from "@/superuser/SuperuserCard";
 import { stateLabel, stateTone, toneText, type StateTone } from "@/ui/status";
 import { errorText } from "./ops";
 import { FolderDrop } from "./FolderDrop";
@@ -36,9 +40,18 @@ const toneVar: Record<StateTone, string> = {
 };
 
 export function DeploymentsTab({ envId, resource }: { envId: string; resource: Resource }) {
-  if (resource.kind !== "service") return <DeploymentsList envId={envId} resource={resource} />;
+  // Above the list in every state; keyed so revealed values never carry over to another service.
+  const superuser = showSuperuser(resource) ? <SuperuserCard key={resource.id} resource={resource} /> : null;
+  if (resource.kind !== "service")
+    return (
+      <>
+        {superuser}
+        <DeploymentsList envId={envId} resource={resource} />
+      </>
+    );
   return (
     <FolderDrop envId={envId} resourceId={resource.id} name={resource.name}>
+      {superuser}
       <DeploymentsList envId={envId} resource={resource} />
     </FolderDrop>
   );
@@ -252,6 +265,9 @@ function useNow(active: boolean): number {
 /** detail: only what the state label next to it doesn't already say (the sheet pairs it with StatusLine). */
 export function StatusText({ d, detail }: { d: Deployment; detail?: boolean }) {
   const now = useNow(IN_PROGRESS.has(d.state));
+  // While its image is pulled (D83): "(12s) Pulling 42%" instead of "Deploying...".
+  const pulling = pullStatusLabel(usePull(d.state === "deploying" && d.step !== "predeploy" ? d.id : undefined));
+  if (pulling && !detail) return <>{`${statusDetail(d, now)} ${pulling}`}</>;
   return <>{detail ? statusDetail(d, now) : statusText(d, now)}</>;
 }
 

@@ -314,6 +314,9 @@ func freesSpace(engine, query string) bool {
 	word, _, _ := strings.Cut(strings.ToLower(q), " ")
 	word = strings.TrimSuffix(word, ";")
 	switch engine {
+	case "couchdb", "qdrant": // one HTTP request: DELETE, CouchDB's _purge, Qdrant's points/delete
+		line, _, _ := strings.Cut(strings.ToLower(q), "\n")
+		return word == "delete" || (word == "post" && (strings.Contains(line, "/_purge") || strings.Contains(line, "/points/delete")))
 	case "redis":
 		return word == "del" || word == "unlink" || word == "flushdb" || word == "flushall"
 	default: // SQL

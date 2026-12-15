@@ -303,6 +303,32 @@ func (c *conn) AddPatch(ctx context.Context, id string, p domain.Patch) (*domain
 	return cs, err
 }
 
+func (c *conn) RebaseChangeset(ctx context.Context, id string) (*domain.Changeset, error) {
+	var cs *domain.Changeset
+	err := c.write(ctx, func(c *conn) error {
+		var err error
+		if cs, err = c.draft(ctx, id); err != nil {
+			return err
+		}
+		head, err := c.GetRevision(ctx, cs.EnvironmentID, 0)
+		if err != nil || head.Number == cs.BaseRevision {
+			return err
+		}
+		base, err := c.GetRevision(ctx, cs.EnvironmentID, cs.BaseRevision)
+		if err != nil {
+			return err
+		}
+		patches, err := domain.RebasePatches(base.Document, head.Document, head.Number, cs.Patches)
+		if err != nil {
+			return err
+		}
+		cs.Patches, cs.BaseRevision, cs.UpdatedAt = patches, head.Number, now()
+		return mustAffect(c.db.ExecContext(ctx, `UPDATE changesets SET patches = ?, base_revision = ?, updated_at = ? WHERE id = ? AND state = 'draft'`,
+			toJSON(cs.Patches), cs.BaseRevision, ms(cs.UpdatedAt), cs.ID))
+	})
+	return cs, err
+}
+
 func (c *conn) DiscardPatch(ctx context.Context, id, resourceID string) (*domain.Changeset, error) {
 	var cs *domain.Changeset
 	err := c.write(ctx, func(c *conn) error {

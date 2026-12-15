@@ -68,6 +68,21 @@ Reach the container backend, volume driver and network the root agent runs (agen
 
 ## deploy.build
 
+### `deploy.build.dockerfile_inline_max_bytes`
+
+**Inline Dockerfile size**
+
+The largest inline Dockerfile a service may set (its Build settings, or a template's build.dockerfile_inline). A longer one belongs in the repository.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `65536` |
+| Unit | B |
+| Range | 1024 – 1.048576e+06 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_BUILD_DOCKERFILE_INLINE_MAX_BYTES` |
+
 ### `deploy.build.image_repository`
 
 **Built image repository** · _advanced_
@@ -470,6 +485,53 @@ A pre-deploy command still running after this long is stopped and its deployment
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_PREDEPLOY_TIMEOUT` |
 
+## deploy.pull
+
+### `deploy.pull.keep`
+
+**Finished pull kept** · _advanced_
+
+How long a deployment's finished or failed image pull stays readable on GET /v1/deployments/{id} (it is kept in memory).
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `900000` |
+| Unit | ms |
+| Range | 0 – 8.64e+07 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_PULL_KEEP` |
+
+### `deploy.pull.publish_interval`
+
+**Pull progress interval** · _advanced_
+
+While a deployment pulls its image, how often its progress (bytes, speed, time left) is sent to the people watching. Phase changes are sent at once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `500` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_PULL_PUBLISH_INTERVAL` |
+
+### `deploy.pull.speed_window`
+
+**Pull speed smoothing** · _advanced_
+
+Time constant of the moving average behind a pull's speed and time left: longer is steadier, shorter follows changes faster.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 500 – 120000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_PULL_SPEED_WINDOW` |
+
 ## deploy.restart
 
 ### `deploy.restart.backoff.base`
@@ -685,6 +747,21 @@ While a deployment waits for its image or its health check, how often the deploy
 | Range | 0 – 600000 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_START_PROGRESS_INTERVAL` |
+
+### `deploy.start.progress_max_interval`
+
+**Start progress longest interval**
+
+The gap between "still waiting" lines doubles each time, up to this. Set it to the start progress interval to keep them evenly spaced.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `120000` |
+| Unit | ms |
+| Range | 0 – 3.6e+06 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_START_PROGRESS_MAX_INTERVAL` |
 
 ## deploy.stop
 

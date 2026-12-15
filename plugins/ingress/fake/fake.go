@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -249,6 +250,9 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		} else if err := rules.Validate(rs, rules.Limits{}, rules.Caps{}, nil); err != nil {
 			bad(p+"/rulesJson", "rules", "router rules: "+err.Error())
 		}
+		if sec := rt.GetMaintenance().GetBypassSecret(); sec != "" && !rules.ValidBypassSecret(sec) {
+			bad(p+"/maintenance/bypassSecret", "format", "the team-bypass secret must be 22-128 characters of A-Z a-z 0-9 - _")
+		}
 		if rt.GetTls().GetMode() == ingressv1.TlsMode_TLS_MODE_PROVIDED && rt.GetTls().GetCertificatePem() == "" && rt.GetTls().GetCertificateRef() == "" {
 			bad(p+"/tls", "required", "TLS provided needs the certificate (certificatePem and privateKeyPem)")
 		}
@@ -319,7 +323,7 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		Role:          ingressv1.Role_ROLE_ROUTER,
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_ON_DEMAND, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true, RateLimits: true,
-		RuleFields: rules.Fields, RuleActions: rules.Actions, CustomPages: true,
+		RuleFields: rules.Fields, RuleActions: rules.Actions, CustomPages: true, MaintenanceTeamBypass: true,
 	}}), nil
 }
 
@@ -451,7 +455,9 @@ func (r *router) entry(now time.Time) *ingressv1.AccessLogEntry {
 		}
 		return e
 	}
-	if m := rt.GetMaintenance(); m.GetActive() {
+	// Maintenance lets bypass ranges through, and team members (D66): about one
+	// simulated visitor in five carries the bypass cookie when it is on.
+	if m := rt.GetMaintenance(); m.GetActive() && !inRanges(e.RemoteAddr, m.BypassCidrs) && (m.BypassSecret == "" || rand.Float64() >= 0.2) {
 		e.Status, e.RuleId, e.DurationMs = 503, "maintenance", 1
 		return answered()
 	}
@@ -479,6 +485,16 @@ func (r *router) entry(now time.Time) *ingressv1.AccessLogEntry {
 	e.UpstreamMs = uint32(2 + 200*load*rand.Float64())
 	e.DurationMs = e.UpstreamMs + uint32(1+rand.IntN(4))
 	return e
+}
+
+func inRanges(ip string, cidrs []string) bool {
+	a := net.ParseIP(ip)
+	for _, c := range cidrs {
+		if _, n, err := net.ParseCIDR(c); err == nil && a != nil && n.Contains(a) {
+			return true
+		}
+	}
+	return false
 }
 
 // record keeps e in the backlog and sends it to followers. Callers hold r.mu.

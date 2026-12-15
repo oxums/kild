@@ -6,7 +6,8 @@
 // Rules are service config (config.routerRules): edits build a local draft,
 // checked against the server while you type (POST …/router/try validates as
 // staging does), and "Stage" puts them in the environment's draft changeset
-// like every other setting. Drag a card by its grip to reorder (motion
+// like every other setting. Rules need no restart (D74): where such changes
+// apply at once (view.instantApply), the button says "Apply". Drag a card by its grip to reorder (motion
 // Reorder); every card's context menu has the fast actions (edit, duplicate,
 // move, switch, copy as JSON, delete) and each one also has a button.
 // References: Railway edge rules, Cloudflare Rules' "trace" tool, Vercel and
@@ -26,12 +27,14 @@ import { confirm } from "@/ui/confirm";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
 import { Segmented } from "@/ui/segmented";
 import { Switch } from "@/ui/switch";
-import { routerApi, type Rule, type TryResult } from "./api";
+import { SwapLabel } from "@/ui/swap-label";
+import { routerApi, type RouterFormat, type Rule, type TryResult } from "./api";
 import { describeAction, describeWhen, errorsFor, move, newId, templates, terminal, actionLabel } from "./logic";
 import { MaintenanceCard } from "./MaintenanceCard";
 import { PagesEditor } from "./PagesEditor";
 import { RuleEditor } from "./RuleEditor";
 import { TryPanel } from "./TryPanel";
+import { SettingLink, SettingText } from "@/settings/SettingLink";
 
 const rulesOf = (r: Resource): Rule[] => (Array.isArray(r.config?.routerRules) ? (r.config!.routerRules as Rule[]) : []);
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -145,22 +148,90 @@ export function RouterTab({ envId, resource }: { envId: string; resource: Resour
 
       <TryPanel resourceId={resource.id} rules={draft} onResult={setCheck} />
 
+      <BuildingCard envId={envId} resource={resource} projectId={projectId} building={format.data?.building} />
+
       <PagesEditor
         title="Error pages"
         description="Shown by the router while this service can't answer. Empty: the project's default, then Kild's page."
         pages={(resource.config?.errorPages as Record<string, string> | undefined) ?? {}}
         builtin={format.data?.builtinPages}
         maxBytes={format.data?.limits.maxPageBytes}
+        building={format.data?.building}
         onSave={(p) => stage(envId, resource.id, { config: { ...resource.config, errorPages: p } }, "error pages")}
       />
 
       {/* The stage bar is always rendered and slides, so the tab never shifts when the draft becomes dirty. */}
-      <StageBar dirty={dirty} invalid={check?.valid === false} count={draft.length} onStage={save} onDiscard={() => setDraft(saved)} />
+      <StageBar dirty={dirty} invalid={check?.valid === false} instant={!!env?.instantApply} count={draft.length} onStage={save} onDiscard={() => setDraft(saved)} />
     </div>
   );
 }
 
-function StageBar({ dirty, invalid, count, onStage, onDiscard }: { dirty: boolean; invalid: boolean; count: number; onStage(): Promise<unknown>; onDiscard(): void }) {
+type BuildingChoice = "project" | "on" | "off";
+
+/**
+ * Building page (router.pages.building): while nothing of this service serves
+ * and a deployment is on its way, visitors get a page that retries by itself.
+ * The service follows the project's setting unless it picks On or Off here
+ * (config.buildingPage, staged like every setting, applied without a deploy).
+ */
+function BuildingCard({ envId, resource, projectId, building }: { envId: string; resource: Resource; projectId?: string; building?: RouterFormat["building"] }) {
+  const own = resource.config?.buildingPage;
+  const value: BuildingChoice = own === true ? "on" : own === false ? "off" : "project";
+  const set = (v: BuildingChoice) => {
+    if (v === value) return;
+    void stage(envId, resource.id, { config: { ...resource.config, buildingPage: v === "project" ? null : v === "on" } }, "building page");
+  };
+  const def = building ? (building.enabled ? "on" : "off") : "…";
+  const effective = value === "project" ? building?.enabled : value === "on";
+  const menu = useContextMenu(() => [
+    { kind: "item", label: `Follow the project (${def})`, icon: Undo2, disabled: value === "project" && "Already following it", onSelect: () => set("project") },
+    { kind: "item", label: "Always show it", icon: Power, disabled: value === "on" && "Already on", onSelect: () => set("on") },
+    { kind: "item", label: "Never show it", icon: Power, disabled: value === "off" && "Already off", onSelect: () => set("off") },
+  ]);
+  return (
+    <div onContextMenu={menu} className="flex items-center justify-between gap-3 rounded-[12px] bg-surface-2 px-3 py-2.5 shadow-[0_0_0_1px_var(--color-line)]">
+      <div className="min-w-0">
+        <h3 id="building-h" className="text-sm font-semibold">
+          Building page
+        </h3>
+        <p className="text-xs text-fg-muted">
+          {effective === false
+            ? "Off: while nothing serves, visitors get the error page."
+            : `While nothing serves and a deploy is on its way, visitors get a page that checks again every ${building?.retryAfter ?? 5} s; API clients get a 503 with Retry-After.`}{" "}
+          <SettingLink k="router.pages.building" scope={projectId ? `project:${projectId}` : undefined} />
+        </p>
+      </div>
+      <Segmented
+        size="sm"
+        aria-label="Building page"
+        value={value}
+        onChange={set}
+        items={[
+          { value: "project", label: `Project (${def})` },
+          { value: "on", label: "On" },
+          { value: "off", label: "Off" },
+        ]}
+      />
+    </div>
+  );
+}
+
+function StageBar({
+  dirty,
+  invalid,
+  instant,
+  count,
+  onStage,
+  onDiscard,
+}: {
+  dirty: boolean;
+  invalid: boolean;
+  /** Router rules need no restart: staged, they apply at once (D74). */
+  instant: boolean;
+  count: number;
+  onStage(): Promise<unknown>;
+  onDiscard(): void;
+}) {
   const spring = useSpring("bouncy");
   return (
     <motion.div
@@ -171,12 +242,14 @@ function StageBar({ dirty, invalid, count, onStage, onDiscard }: { dirty: boolea
       className="pointer-events-none sticky bottom-3 z-10 flex justify-center"
     >
       <div className={cn("flex items-center gap-2 rounded-full bg-surface-2 py-1.5 pr-1.5 pl-4 shadow-pop", dirty && "pointer-events-auto")}>
-        <span className="text-xs text-fg-muted">{invalid ? "Fix the marked rules to stage them" : `${count} rule${count === 1 ? "" : "s"}, not staged yet`}</span>
+        <span className="text-xs text-fg-muted">
+          {invalid ? `Fix the marked rules to ${instant ? "apply" : "stage"} them` : `${count} rule${count === 1 ? "" : "s"}, not ${instant ? "applied" : "staged"} yet`}
+        </span>
         <Button size="sm" variant="ghost" icon={Undo2} onClick={onDiscard} tabIndex={dirty ? 0 : -1}>
           Discard
         </Button>
         <Button size="sm" variant="primary" onClick={onStage} disabled={invalid} tabIndex={dirty ? 0 : -1}>
-          Stage
+          <SwapLabel active={instant ? "apply" : "stage"} items={{ stage: "Stage", apply: "Apply" }} />
         </Button>
       </div>
     </motion.div>
@@ -302,7 +375,9 @@ function RuleCard({ i, rule, rules, open, setOpen, onReorder, update, remove, du
         {errs.length > 0 && (
           <ul className="px-4 pb-2 text-2xs text-danger">
             {errs.map((e) => (
-              <li key={e.path + e.message}>{e.message}</li>
+              <li key={e.path + e.message}>
+                <SettingText text={e.message} />
+              </li>
             ))}
           </ul>
         )}
@@ -355,7 +430,7 @@ function JsonEditor({ rules, onChange }: { rules: Rule[]; onChange(r: Rule[]): v
         }}
         className="field-sizing-content min-h-48 resize-y rounded-[10px] bg-surface-2 p-3 font-mono text-xs leading-5 shadow-[0_0_0_1px_var(--color-line)] outline-none focus-visible:shadow-[0_0_0_2px_var(--color-accent)]"
       />
-      <p className={cn("h-4 text-2xs", err ? "text-danger" : "text-fg-subtle")}>{err ?? "The router-neutral format (core/router). Valid JSON updates the cards and the check below as you type."}</p>
+      <p className={cn("h-4 text-2xs", err ? "text-danger" : "text-fg-subtle")}>{err ? <SettingText text={err} /> : "The router-neutral format (core/router). Valid JSON updates the cards and the check below as you type."}</p>
     </div>
   );
 }

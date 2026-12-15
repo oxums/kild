@@ -23,8 +23,8 @@ import (
 	sdk "github.com/lu2000luk/kild/sdk/go"
 
 	// Host-side components the agent runs (agent.HostSide).
-	_ "github.com/lu2000luk/kild/plugins/volume/dir"
 	_ "github.com/lu2000luk/kild/plugins/volume/btrfs"
+	_ "github.com/lu2000luk/kild/plugins/volume/dir"
 	_ "github.com/lu2000luk/kild/plugins/volume/zfs"
 )
 

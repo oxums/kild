@@ -158,7 +158,8 @@ function repoPlan(type: "repo" | "git", d: Draft, o: PlanDefaults): Plan {
   const root = cleanRootDir(d.rootDir);
   if (root.error) return { items: [], lines: [], error: root.error };
   const n = d.name.trim() || name;
-  const lines = [`Builds ${short(repo)} from the ${branch} branch`, "Builder picked on the first build: the repo's Dockerfile, or Railpack"];
+  // No branch: the repository's default (its HEAD), resolved by the source at each build.
+  const lines = [branch ? `Builds ${short(repo)} from the ${branch} branch` : `Builds ${short(repo)} from its default branch`, "Builder picked on the first build: the repo's Dockerfile, or Railpack"];
   if (root.dir) lines.splice(1, 0, `Builds from /${root.dir}`);
   if (type === "git" || !repo.includes("github.com")) lines.push("Public repositories only for now: GitLab and Gitea connections arrive in P3");
   const item: StageItem = { name: n, kind: "service", icon: guessIcon(`${n} ${repo}`), source: { repo, branch } };

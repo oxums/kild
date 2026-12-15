@@ -13,7 +13,7 @@ import (
 
 type tagUpdate struct {
 	Image, Mode, Track, Status, Current, Latest, Target, ChangesetID, Error string
-	Skipped                                                               []string
+	Skipped                                                                 []string
 }
 
 // tagRegistry serves the fake registry plus GET /v2/<repo>/tags/list.

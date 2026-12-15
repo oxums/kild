@@ -3,18 +3,20 @@
 // opened many times a day (Emil Kowalski; Raycast does the same).
 import { useQueryClient } from "@tanstack/react-query";
 import { Command } from "cmdk";
-import { Box, FolderClosed, Search, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import { Box, FolderClosed, KeyRound, Search, SlidersHorizontal } from "lucide-react";
+import { useEffect, useState } from "react";
 import { actionCtx, actionTitle, allActions, runAction, type Action } from "@/actions/registry";
 import { router } from "@/app/router";
 import { useAppContext } from "@/app/context";
 import { qk } from "@/api/queries";
 import type { EnvironmentView, Environment, Project } from "@/api/types";
-import { allDefs, getSetting } from "@/settings/store";
+import { allDefs, ensureAllDefs, getSetting, useSettingsVersion } from "@/settings/store";
 import { Kbd } from "@/ui/kbd";
 import { setOverlay, useOverlay } from "./overlays";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { rankGroups } from "./palette-rank";
+import { showSuperuser } from "@/superuser/logic";
+import { openSuperuser } from "@/superuser/open";
 
 const RECENT_KEY = "kild.palette.recent";
 
@@ -69,6 +71,12 @@ export function CommandPalette() {
 
 function Palette() {
   const [query, setQuery] = useState("");
+  // Server settings (admins) load the first time a search could list them; the list re-renders when they land.
+  useSettingsVersion();
+  const settingSearch = query.length > 1;
+  useEffect(() => {
+    if (settingSearch) void ensureAllDefs();
+  }, [settingSearch]);
   const ctx = useAppContext();
   const qc = useQueryClient();
   const close = () => setOverlay(null);
@@ -148,6 +156,21 @@ function Palette() {
               ))}
             </Command.Group>
           )}
+          {/* Typed for only, so the empty palette stays short. */}
+          {query && view && view.resources.some((r) => showSuperuser(r)) && (
+            <Command.Group heading="Superuser setup">
+              {view.resources
+                .filter((r) => showSuperuser(r))
+                .map((r) => (
+                  <Command.Item key={`su-${r.id}`} value={`superuser setup ${r.name} admin login password credentials ${r.id}`} onSelect={go(() => openSuperuser(r.id))} className={itemCls}>
+                    <span className="grid size-5 place-items-center text-fg-subtle group-data-[selected=true]:text-fg">
+                      <KeyRound size={15} aria-hidden />
+                    </span>
+                    <span className="flex-1 truncate">Superuser setup: {r.name}</span>
+                  </Command.Item>
+                ))}
+            </Command.Group>
+          )}
           {rankGroups([...byGroup], query, (a) => ({ value: rowValue(a, c), keywords: a.keywords, disabled: !!a.disabled?.(c) })).map(([group, list]) => (
             <Command.Group key={group} heading={group}>
               {list.map((a) => (
@@ -181,7 +204,7 @@ function Palette() {
                 <Command.Item
                   key={d.key}
                   value={`setting ${d.title} ${d.key} ${d.description ?? ""}`}
-                  onSelect={go(() => void router.navigate({ to: "/settings", search: { q: d.key } }))}
+                  onSelect={go(() => void router.navigate({ to: "/settings", hash: d.key }))}
                   className={itemCls}
                 >
                   <SlidersHorizontal size={15} className="text-fg-subtle" aria-hidden />

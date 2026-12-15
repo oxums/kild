@@ -13,6 +13,7 @@ import { ApiError, type KildApi } from "./api";
 import type {
   CatalogKey,
   Changeset,
+  ComponentApplyResult,
   ComponentInstance,
   ComponentTransition,
   Deployment,
@@ -20,6 +21,7 @@ import type {
   EnvironmentView,
   FileView,
   Icon,
+  ImagePull,
   JsonSchema,
   Project,
   Resource,
@@ -32,18 +34,21 @@ import type {
 
 const toCatalogKey = (k: CatalogKeyView): CatalogKey => ({ ...k, kind: k.kind as CatalogKey["kind"] });
 
-export function toResource(r: ResourceView): Resource {
+/** `schemas`: the view's configSchemas; the server sends a kind's schema once, not per resource (D87). */
+export function toResource(r: ResourceView, schemas?: EnvironmentView["configSchemas"]): Resource {
   return {
     ...r,
     kind: r.kind as Resource["kind"],
     icon: r.icon as Icon,
     references: r.references ?? [],
+    appliedDomains: (r.appliedDomains ?? undefined) as Resource["appliedDomains"],
     dependsOn: r.dependsOn ?? undefined,
+    routeErrors: r.routeErrors ?? undefined,
     volumes: (r.volumes ?? []).map(({ volumeGroup, ...v }) => ({ ...v, ...(volumeGroup ? { sizeGroup: volumeGroup } : {}) })),
     // shortcut: cast until `bun run gen:api` has the file mount fields (D24).
     files: (r as { files?: FileView[] | null }).files ?? [],
     ...(r.volumeGroup ? { sizeGroup: r.volumeGroup } : {}),
-    configSchema: r.configSchema as JsonSchema | undefined,
+    configSchema: schemas?.[r.kind as Resource["kind"]],
     status: r.status as Resource["status"],
   };
 }
@@ -158,12 +163,15 @@ export function createHttpApi(base = ""): KildApi {
     // ---- canvas ----
     async environmentView(envId) {
       const { data } = await sdk.getEnvironmentView(id(envId));
+      const configSchemas = (data.configSchemas ?? {}) as EnvironmentView["configSchemas"];
       return {
         environment: data.environment,
-        resources: (data.resources ?? []).map(toResource),
+        resources: (data.resources ?? []).map((r) => toResource(r, configSchemas)),
+        configSchemas,
         wires: (data.wires ?? []).map((w) => ({ ...w, sources: (w.sources ?? []) as WireRef["sources"], refs: w.refs ?? undefined, lastSeen: w.lastSeen ?? undefined })),
         limits: data.limits,
         changeset: toChangeset(data.changeset),
+        instantApply: data.instantApply,
         seq: data.seq,
         sizeGroups: (data.volumeGroups ?? []).map(({ members, ...g }) => ({ ...g, volumes: members ?? [] })),
         sharedFiles: (data as { sharedFiles?: SharedFileView[] | null }).sharedFiles ?? [],
@@ -253,6 +261,12 @@ export function createHttpApi(base = ""): KildApi {
         bindings: { ...data.document?.bindings, ...r.bindings },
       };
     },
+    async deploymentPull(depId) {
+      const p = (await sdk.getDeployment(id(depId))).data.pull;
+      if (!p) return null;
+      const { startedAt, finishedAt, layers, ...rest } = p;
+      return { ...rest, layers: (layers ?? []) as ImagePull["layers"], startedAtMs: Date.parse(startedAt), finishedAtMs: finishedAt ? Date.parse(finishedAt) : undefined };
+    },
     redeploy: async (rid) => toDeployment((await sdk.redeployResource(id(rid))).data),
     uploadSource: async (rid, archive, message) =>
       toDeployment(
@@ -277,7 +291,7 @@ export function createHttpApi(base = ""): KildApi {
         ...id(rid),
         query: { ...q, levels: q.levels?.length ? q.levels : undefined, since: q.since?.toString(), until: q.until?.toString() },
       });
-      return (data ?? []).map((l) => ({ seq: l.seq ?? 0, timeMs: l.time_ms ?? 0, stream: l.stream ?? "", text: l.text ?? "", deploymentId: l.deployment_id ?? "", traceId: l.trace_id || undefined, spanId: l.span_id || undefined }));
+      return (data ?? []).map((l) => ({ seq: l.seq ?? 0, timeMs: l.time_ms ?? 0, stream: l.stream ?? "", text: l.text ?? "", deploymentId: l.deployment_id ?? "", traceId: l.trace_id || undefined, spanId: l.span_id || undefined, marker: l.marker || undefined }));
     },
     // Raw bytes (Content-Disposition attachment), so plain fetch rather than the JSON client.
     async fileContent(rid, fid, q) {
@@ -322,14 +336,34 @@ export function createHttpApi(base = ""): KildApi {
           ? (await sdk.crashComponent({ ...o, path: { id: cid }, query: { confirm: true } })).data.instance
           : (await sdk.controlComponent({ ...o, path: { id: cid, action } })).data.instance,
       ),
+    componentCatalog: async () =>
+      ((await sdk.listComponentCatalog(o)).data ?? []).flatMap((e) =>
+        e.info
+          ? [
+              {
+                component: e.definition.id,
+                displayName: e.info.displayName,
+                description: e.info.description,
+                icon: e.info.icon,
+                docsUrl: e.info.docsUrl,
+                schema: (e.info.instanceSchema ?? {}) as JsonSchema,
+                defaults: (e.info.defaults ?? {}) as Record<string, unknown>,
+              },
+            ]
+          : [],
+      ),
+    createComponent: async (body) => toComponent((await sdk.createComponent({ ...o, body })).data),
+    addMissingComponents: async () => ((await sdk.addMissingComponents(o)).data ?? []).map((r) => ({ ...r, status: r.status as ComponentApplyResult["status"] })),
 
     // ---- settings ----
-    async settings() {
-      const { data } = await sdk.listSettings({ ...o, query: { client: true } });
+    async settings(opts = {}) {
+      const { all, ...chain } = opts;
+      const { data } = await sdk.listSettings({ ...o, query: { client: !all, ...chain } });
       return { defs: (data.defs ?? []) as SettingDef[], values: (data.values ?? []) as ResolvedSetting[] };
     },
-    setSetting: async (key, value) => (await sdk.setSetting({ ...o, path: { scope: "user", key }, body: { value } })).data as ResolvedSetting,
-    resetSetting: async (key) => (await sdk.resetSetting({ ...o, path: { scope: "user", key } })).data as ResolvedSetting,
+    setSetting: async (key, value, ref = { scope: "user" }, confirm) =>
+      (await sdk.setSetting({ ...o, path: { scope: ref.scope, key }, query: ref.id ? { id: ref.id } : undefined, body: { value, confirm: confirm || undefined } })).data as ResolvedSetting,
+    resetSetting: async (key, ref = { scope: "user" }) => (await sdk.resetSetting({ ...o, path: { scope: ref.scope, key }, query: ref.id ? { id: ref.id } : undefined })).data as ResolvedSetting,
   };
 }
 

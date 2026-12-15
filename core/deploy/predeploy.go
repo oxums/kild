@@ -9,6 +9,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/logmark"
 )
 
 // The pre-deploy command (Railway's "pre-deploy command", Heroku's release
@@ -54,7 +55,7 @@ func (e *Engine) preDeploy(ctx context.Context, d *domain.Deployment, snap *Snap
 		d = &cur
 		e.publish(ctx, d)
 	}
-	e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Running the pre-deploy command (up to %s): %s", limit, cmd))
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Running the pre-deploy command (up to %s): %s", limit, cmd)))
 	r, err := e.runTask(ctx, d, snap, task{ID: d.ID + "-predeploy", Kind: "predeploy", Command: cmd, Limit: limit, NoMounts: true})
 	if errors.Is(err, errTaskSetup) {
 		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Could not prepare the pre-deploy command: "+strings.TrimPrefix(err.Error(), errTaskSetup.Error()+": "))

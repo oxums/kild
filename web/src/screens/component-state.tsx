@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn";
 import { errorText } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
+import { Tip } from "@/ui/tooltip";
 import { SpinnerClassic } from "@/ui/spinners";
 import { explainInUse, pickNewDefault } from "./component-disable";
 import type { StateTone } from "@/ui/status";
@@ -95,6 +96,46 @@ export function HealthBadge({ state, enabled, className }: { state: ComponentSta
   );
 }
 
+/** Marks a component the kild agent runs as root (agent:<name>): its lifecycle follows the agent. */
+export function AgentPill({ className }: { className?: string }) {
+  return (
+    <Tip content="Run by the kild agent (root) on this host. It starts and stops with the agent: sudo systemctl restart kild-agent">
+      <span className={cn("inline-flex h-5 shrink-0 items-center rounded-full bg-tint/[0.06] px-1.5 text-[10.5px] font-medium text-fg-muted", className)}>agent</span>
+    </Tip>
+  );
+}
+
+/**
+ * Settings/Components › Add missing (D76): creates every component this build ships that works with its
+ * defaults and doesn't exist yet. Idempotent, so it needs no confirmation; the toast says what happened.
+ */
+export async function addMissingComponents(qc: QueryClient): Promise<void> {
+  let rs;
+  try {
+    rs = await api.addMissingComponents();
+  } catch (e) {
+    toast({ title: "Couldn't add the missing components", description: errorText(e), tone: "danger" });
+    return;
+  }
+  void qc.invalidateQueries({ queryKey: qk.components });
+  const created = rs.filter((r) => r.status === "created");
+  const failed = rs.filter((r) => r.status === "failed");
+  if (failed.length)
+    toast({
+      title: `${failed.length} of ${rs.length} component${rs.length === 1 ? "" : "s"} couldn't be added`,
+      description: `${failed.map((r) => `${r.component}: ${r.error ?? "unknown error"}`).join(" · ")}${created.length ? ` Added ${created.map((r) => r.component).join(", ")}.` : ""} Fixed it? Run it again: it only adds what is still missing.`,
+      tone: "danger",
+    });
+  else if (created.length)
+    toast({ title: `Added ${created.length} component${created.length === 1 ? "" : "s"}`, description: `${created.map((r) => r.component).join(", ")}. Projects and services can pick them now.`, tone: "success" });
+  else
+    toast({
+      title: "Nothing missing",
+      description: "Every component that works with its defaults is set up. Ones that need credentials (S3, R2, Docker) are in Components › Add.",
+      tone: "info",
+    });
+}
+
 type Detail = { instance: ComponentInstance; transitions: ComponentTransition[] };
 
 /** Restart, or crash on purpose to watch the supervisor recover (confirmed: its workloads lose their backend meanwhile). */
@@ -126,7 +167,7 @@ async function askDisable(qc: QueryClient, c: ComponentInstance): Promise<{ newD
   if (c.isDefault) {
     try {
       const all = await qc.ensureQueryData({ queryKey: qk.components, queryFn: () => api.components() });
-      const others = all.filter((x) => x.kind === c.kind && x.id !== c.id);
+      const others = all.filter((x) => x.kind === c.kind && x.id !== c.id && !x.agent); // the agent's can't be made default here
       if (others.length) {
         const id = await pickNewDefault(c, others);
         return id ? { newDefault: id } : null;

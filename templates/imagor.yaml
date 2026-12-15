@@ -1,0 +1,47 @@
+# imagor: a fast image processing server (resize, crop, filters, WebP/AVIF) with thumbor-style URLs.
+# Followed the official docs:
+#   https://docs.imagor.net/configuration  (variables are the flags in upper snake case; PORT 8000)
+#   https://docs.imagor.net/security       (signed URLs with IMAGOR_SECRET; never IMAGOR_UNSAFE in production)
+#   https://github.com/cshum/imagor/blob/master/Dockerfile (image shumc/imagor, runs as nobody)
+# Stateless: no volume. URLs must be signed with IMAGOR_SECRET (read it in the service's Variables),
+# and the HTTP loader refuses private, loopback and link-local addresses so it can't reach your
+# private network.
+services:
+  imagor:
+    image: shumc/imagor:${VERSION}
+    environment:
+      IMAGOR_SECRET: ${{ secret(32) }}
+      IMAGOR_AUTO_WEBP: "1"
+      IMAGOR_AUTO_AVIF: ${AUTO_AVIF}
+      HTTP_LOADER_ALLOWED_SOURCES: ${ALLOWED_SOURCES}
+      HTTP_LOADER_ACCEPT: image/*
+      HTTP_LOADER_BLOCK_PRIVATE_NETWORKS: "1"
+      HTTP_LOADER_BLOCK_LOOPBACK_NETWORKS: "1"
+      HTTP_LOADER_BLOCK_LINK_LOCAL_NETWORKS: "1"
+    ports: ["8000"]
+    x-kild:
+      name: imagor
+      icon: { kind: lucide, value: image, color: "#f59e0b" }
+      domains:
+        - port: 8000
+x-kild:
+  version: 1
+  id: imagor
+  title: imagor
+  description: Image processing server with signed thumbor-style URLs; resizes, crops and converts on the fly.
+  category: tool
+  tags: [images, thumbnails, cdn, thumbor]
+  icon: { kind: lucide, value: image, color: "#f59e0b" }
+  docs: https://docs.imagor.net/configuration
+  order: 24
+  inputs:
+    - { name: VERSION, title: Version, default: 1.10.8, description: Tag of shumc/imagor. }
+    - name: ALLOWED_SOURCES
+      title: Allowed source hosts
+      placeholder: "*.example.com,images.example.org"
+      description: Hosts imagor may fetch images from (globs, comma-separated). Empty allows any public host.
+    - name: AUTO_AVIF
+      title: Serve AVIF
+      type: boolean
+      default: "false"
+      description: Serve AVIF to browsers that accept it (smaller, slower to encode than WebP).

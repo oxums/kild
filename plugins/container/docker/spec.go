@@ -188,6 +188,12 @@ func validate(spec *containerv1.WorkloadSpec, c Config, e engineInfo) *component
 	}
 
 	validateMounts(spec, c, bad)
+	for i, m := range spec.Mounts {
+		if m.Owner != "" { // D71: the daemon copies up paths the image has, owner included; it can't be told another owner
+			warn(fmt.Sprintf("/mounts/%d/owner", i), "unsupported", "c/docker can't set a volume's owner: Docker gives a new volume the owner of the image's directory at the mount path "+
+				"(root when the image has none). Use runAsUser, or Fix volume permissions on the volume after its first deploy")
+		}
+	}
 	validateFiles(spec, c, bad)
 
 	names := map[string]bool{}
@@ -387,10 +393,16 @@ type hostConfig struct {
 }
 
 type mountSpec struct {
-	Type     string `json:"Type"` // always "volume"
-	Source   string `json:"Source"`
-	Target   string `json:"Target"`
-	ReadOnly bool   `json:"ReadOnly"`
+	Type          string         `json:"Type"` // always "volume"
+	Source        string         `json:"Source"`
+	Target        string         `json:"Target"`
+	ReadOnly      bool           `json:"ReadOnly"`
+	VolumeOptions *volumeOptions `json:"VolumeOptions,omitempty"`
+}
+
+// volumeOptions: NoCopy turns off Docker's copy-up into a new volume (Mount.no_copy, D71).
+type volumeOptions struct {
+	NoCopy bool `json:"NoCopy,omitempty"`
 }
 
 type logConfig struct {
@@ -527,7 +539,11 @@ func buildCreate(spec *containerv1.WorkloadSpec, p plan, c Config, hash string, 
 		hc.LogConfig.Type = "json-file"
 	}
 	for _, m := range spec.Mounts {
-		hc.Mounts = append(hc.Mounts, mountSpec{Type: "volume", Source: p.Volumes[m.VolumeId], Target: path.Clean(m.Path), ReadOnly: m.ReadOnly})
+		ms := mountSpec{Type: "volume", Source: p.Volumes[m.VolumeId], Target: path.Clean(m.Path), ReadOnly: m.ReadOnly}
+		if m.NoCopy {
+			ms.VolumeOptions = &volumeOptions{NoCopy: true}
+		}
+		hc.Mounts = append(hc.Mounts, ms)
 	}
 	if p.Network != "" {
 		hc.NetworkMode = p.Network

@@ -77,6 +77,8 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild completion fish`](/reference/cli/kild-completion-fish/) | Generate the autocompletion script for fish |
 | [`kild completion powershell`](/reference/cli/kild-completion-powershell/) | Generate the autocompletion script for powershell |
 | [`kild completion zsh`](/reference/cli/kild-completion-zsh/) | Generate the autocompletion script for zsh |
+| [`kild components`](/reference/cli/kild-components/) | Component instances: add the ones this build ships that are missing |
+| [`kild components add-missing`](/reference/cli/kild-components-add-missing/) | Create every component that works with its default settings and doesn't exist yet (safe to rerun) |
 | [`kild conformance`](/reference/cli/kild-conformance/) | Run a component's conformance suite |
 | [`kild context`](/reference/cli/kild-context/) | List saved logins, or switch to one |
 | [`kild cron`](/reference/cli/kild-cron/) | Show a cron service's schedule, next runs and recent runs |
@@ -120,6 +122,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild logout`](/reference/cli/kild-logout/) | Revoke the saved token and forget it |
 | [`kild logs`](/reference/cli/kild-logs/) | Show a service's logs, or follow them live |
 | [`kild maintenance`](/reference/cli/kild-maintenance/) | Show or switch a service's maintenance mode |
+| [`kild maintenance open`](/reference/cli/kild-maintenance-open/) | Open a service in maintenance as a team member |
 | [`kild monitors`](/reference/cli/kild-monitors/) | Monitors and alerts: states, acknowledge, silence, test |
 | [`kild monitors ack`](/reference/cli/kild-monitors-ack/) | Acknowledged |
 | [`kild monitors delete`](/reference/cli/kild-monitors-delete/) | Delete a monitor and its alert history (asks first; --yes for scripts) |
@@ -173,6 +176,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild snapshots delete`](/reference/cli/kild-snapshots-delete/) | Delete a snapshot for good (asks first) |
 | [`kild snapshots restore`](/reference/cli/kild-snapshots-restore/) | Make a volume from a snapshot and stage it (--replace: the service uses it at the same path) |
 | [`kild snapshots take`](/reference/cli/kild-snapshots-take/) | Take a snapshot now |
+| [`kild sources`](/reference/cli/kild-sources/) | GitHub Apps, where they are installed, and whether approve-from-GitHub works |
 | [`kild ssh`](/reference/cli/kild-ssh/) | SSH into a service through Kild's SSH gateway |
 | [`kild ssh-key`](/reference/cli/kild-ssh-key/) | Manage the public keys the SSH gateway accepts for you |
 | [`kild ssh-key add`](/reference/cli/kild-ssh-key-add/) | Add a public key (default: ~/.ssh/id_ed25519.pub, id_ecdsa.pub or id_rsa.pub) |
@@ -186,6 +190,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild store copy`](/reference/cli/kild-store-copy/) | Copy the system database into another engine (the server must be stopped) |
 | [`kild store export`](/reference/cli/kild-store-export/) | Write the system database to engine-neutral files in &lt;dir> |
 | [`kild store import`](/reference/cli/kild-store-import/) | Load an export into a new, empty system database |
+| [`kild superuser`](/reference/cli/kild-superuser/) | Show how to get into a service's app the first time: its setup link or admin login |
 | [`kild templates`](/reference/cli/kild-templates/) | List the template gallery |
 | [`kild templates deploy`](/reference/cli/kild-templates-deploy/) | Add a template (bundled, or a template/Compose file) to the linked environment |
 | [`kild templates show`](/reference/cli/kild-templates-show/) | Print a template's source and inputs |
@@ -217,6 +222,8 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild updates unskip`](/reference/cli/kild-updates-unskip/) | Take a version off the skip list (--version) |
 | [`kild variables`](/reference/cli/kild-variables/) | List a service's variables |
 | [`kild version`](/reference/cli/kild-version/) | Print the version |
+| [`kild volumes`](/reference/cli/kild-volumes/) | Volume tools: fix permissions (snapshots: kild snapshots) |
+| [`kild volumes fix-permissions`](/reference/cli/kild-volumes-fix-permissions/) | Give every file of a volume to the user its service runs as (asks first) |
 | [`kild wake`](/reference/cli/kild-wake/) | Wake a sleeping service and wait until it serves |
 | [`kild webhooks`](/reference/cli/kild-webhooks/) | Signed outgoing webhooks: endpoints, test events, the delivery log and redelivery |
 | [`kild webhooks create`](/reference/cli/kild-webhooks-create/) | Add a webhook; prints its signing secret |

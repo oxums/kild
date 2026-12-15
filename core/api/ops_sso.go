@@ -140,7 +140,7 @@ func (s *Server) registerSSO() {
 		Body ssoProviderBody
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "update-sso-provider", Method: http.MethodPut, Path: "/v1/admin/sso/providers/{id}", Tags: tags,
-		Summary: "Change an identity provider (admins)",
+		Summary:     "Change an identity provider (admins)",
 		Description: "Replaces its settings; an empty clientSecret keeps the stored one. Disabling the last provider while SSO-only is on is refused. Audited."},
 		func(ctx context.Context, in *updateIn) (*struct{ Body SSOProviderView }, error) {
 			p, err := me(ctx)
@@ -292,7 +292,9 @@ func (s *Server) registerSSO() {
 		})
 }
 
-func errNotFound(what string) error { return problem(404, "not_found", "Not found", what+" does not exist.") }
+func errNotFound(what string) error {
+	return problem(404, "not_found", "Not found", what+" does not exist.")
+}
 
 func (s *Server) ssoCookie(r *http.Request, value string, maxAge int) *http.Cookie {
 	secure := r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https"

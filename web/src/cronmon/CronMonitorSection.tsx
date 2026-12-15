@@ -34,6 +34,7 @@ import { useNow } from "@/traces/parts";
 import { Button } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { Skeleton } from "@/ui/skeleton";
+import { SettingText } from "@/settings/SettingLink";
 import {
   cronmonApi,
   PROBLEM_HINT,
@@ -130,7 +131,7 @@ export function CronMonitorSection({
       <section className="flex items-center gap-3 rounded-[14px] bg-surface p-3 text-xs shadow-[0_0_0_1px_var(--color-line)]">
         <ShieldAlert size={16} className="shrink-0 text-danger" aria-hidden />
         <p className="min-w-0 flex-1 text-pretty text-fg-muted">
-          Couldn't load this job's monitoring: {errorText(error)}
+          Couldn't load this job's monitoring: <SettingText text={errorText(error)} />
         </p>
         <Button size="sm" onClick={() => refetch()}>
           Try again

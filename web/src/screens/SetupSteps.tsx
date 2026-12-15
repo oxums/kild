@@ -84,7 +84,7 @@ function Heading({ icon: Icon, title, children }: { icon: LucideIcon; title: str
   );
 }
 
-function Footer({ back, next, nextLabel = "Continue", onSkip, children }: { back?: () => void; next?: () => void | Promise<unknown>; nextLabel?: string; onSkip?: () => void; children?: ReactNode }) {
+function Footer({ back, next, nextLabel = "Continue", nextDisabled, onSkip, children }: { back?: () => void; next?: () => void | Promise<unknown>; nextLabel?: string; nextDisabled?: boolean; onSkip?: () => void; children?: ReactNode }) {
   return (
     <div className="mt-5 flex flex-col gap-2">
       <div className="flex gap-2">
@@ -95,7 +95,7 @@ function Footer({ back, next, nextLabel = "Continue", onSkip, children }: { back
         )}
         {children}
         {next && (
-          <Button type="submit" variant="primary" size="lg" iconRight={ArrowRight} className="flex-1" onClick={(e) => (e.preventDefault(), next())}>
+          <Button type="submit" variant="primary" size="lg" iconRight={ArrowRight} className="flex-1" disabled={nextDisabled} onClick={(e) => (e.preventDefault(), next())}>
             {nextLabel}
           </Button>
         )}
@@ -460,9 +460,11 @@ function SummaryCard({ icon: Icon, title, children, onChange }: { icon: LucideIc
 const COMPONENT_ROWS = 4;
 
 /**
- * The proposed components (one per kind), ticked by default when this host can run them
- * and the kind isn't set up yet. After Apply each row's status slot shows what happened,
- * crossfading in place: fixed row height, fixed status width, nothing moves.
+ * The proposed components: each kind's default, then its extras indented under it (D76), ticked
+ * as the server recommends (extras too while component.setup.install_all is on; any can be
+ * unticked). Ones that need credentials are listed with a link to set them up, never ticked.
+ * After Apply each row's status slot shows what happened, crossfading in place: fixed row
+ * height, fixed status width, nothing moves.
  */
 function ComponentsCard({
   q,
@@ -490,7 +492,7 @@ function ComponentsCard({
           <div className="text-xs text-pretty text-fg-muted">
             {none
               ? "This host can't run them yet; Apply still saves your settings."
-              : "What apps run on. Ticked ones are created with their defaults."}
+              : "What apps run on. Ticked ones are created with their defaults; each kind's extras let a project pick another."}
           </div>
         </div>
       </div>
@@ -524,7 +526,8 @@ function ComponentsCard({
 function ComponentRow({ p, checked, result, locked, toggle }: { p: ComponentProposal; checked: boolean; result?: ComponentResult; locked: boolean; toggle(): void }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
-  const disabled = locked || !p.available || !!p.existing;
+  const disabled = locked || !p.available || !!p.existing || !!p.needsSetup;
+  const extra = p.default === false;
   const status: { key: string; node: ReactNode } = result
     ? result.status === "created"
       ? { key: "created", node: <span className="inline-flex items-center gap-1 text-live"><CheckIcon size={12} strokeWidth={2.8} aria-hidden />Created</span> }
@@ -535,12 +538,14 @@ function ComponentRow({ p, checked, result, locked, toggle }: { p: ComponentProp
       ? { key: "existing", node: <span className="text-fg-subtle">Already set up</span> }
       : !p.available
         ? { key: "na", node: <span className="text-fg-subtle">Not available</span> }
-        : { key: "none", node: null };
-  const line2 = result?.status === "failed" ? (result.error ?? "Unknown error") : !p.available && !p.existing ? (p.reason ?? "") : p.why;
+        : p.needsSetup
+          ? { key: "setup", node: <span className="text-fg-subtle">Needs setup</span> }
+          : { key: "none", node: null };
+  const line2 = result?.status === "failed" ? (result.error ?? "Unknown error") : (!p.available || p.needsSetup) && !p.existing ? (p.reason ?? "") : p.why;
   const hide = { opacity: 0, scale: reduce ? 1 : 0.8, filter: reduce ? "none" : "blur(2px)" };
   return (
     <li className="border-b border-line last:border-b-0">
-      <label className={cn("flex h-11 items-center gap-3 px-3 select-none", disabled ? "cursor-default" : "cursor-default hover:bg-tint/[0.03]")}>
+      <label className={cn("flex h-11 items-center gap-3 px-3 select-none", extra && "pl-9", disabled ? "cursor-default" : "cursor-default hover:bg-tint/[0.03]")}>
         <input type="checkbox" className="peer sr-only" checked={checked} disabled={disabled} onChange={toggle} />
         <span
           aria-hidden
@@ -556,8 +561,8 @@ function ComponentRow({ p, checked, result, locked, toggle }: { p: ComponentProp
           </motion.span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className={cn("block truncate text-xs", !p.available && !p.existing ? "text-fg-muted" : "text-fg")}>
-            {p.kindTitle} <span className="text-fg-subtle">· {p.name}</span> <span className="font-mono text-[10.5px] text-fg-faint">{p.component}</span>
+          <span className={cn("block truncate text-xs", (!p.available || p.needsSetup) && !p.existing ? "text-fg-muted" : "text-fg")}>
+            {extra ? p.name : <>{p.kindTitle} <span className="text-fg-subtle">· {p.name}</span></>} <span className="font-mono text-[10.5px] text-fg-faint">{p.component}</span>
           </span>
           <span className="relative block h-4 overflow-hidden">
             <AnimatePresence initial={false} mode="popLayout">
@@ -584,6 +589,11 @@ function ComponentRow({ p, checked, result, locked, toggle }: { p: ComponentProp
           {result?.status === "failed" && (
             <Link to="/components" className="k-ring rounded-xs text-fg-muted underline-offset-2 hover:text-fg hover:underline">
               Components ›
+            </Link>
+          )}
+          {!result && p.needsSetup && p.available && !p.existing && (
+            <Link to="/components" hash={`add=${p.component}`} className="k-ring rounded-xs text-fg-muted underline-offset-2 hover:text-fg hover:underline">
+              Set up ›
             </Link>
           )}
         </span>
@@ -684,7 +694,8 @@ export function SummaryStep({ wiz, go, finish, onError }: StepProps) {
         />
         <GitHubSetupCard blocked={toApply && domain ? "Apply first, so GitHub gets this server's new public address." : undefined} />
       </div>
-      <Footer back={() => go("storage")} next={apply} nextLabel={toApply ? "Apply" : "Continue"} onSkip={() => finish("/", true)}>
+      {/* Until the proposals load the label can't know Apply from Continue: a click then would skip creating them. */}
+      <Footer back={() => go("storage")} next={apply} nextLabel={toApply ? "Apply" : "Continue"} nextDisabled={proposals.isPending} onSkip={() => finish("/", true)}>
         {/* Short label: the footer must fit Back, this and the widest primary label ("Continue"). */}
         <Tip content="Export as config: downloads instance.yaml">
           <Button

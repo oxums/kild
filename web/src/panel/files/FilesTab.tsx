@@ -13,7 +13,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useRef, useState } from "react";
 import { envQuery, useVariables } from "@/api/queries";
 import type { EnvironmentView, FileSource, FileView, Resource, Volume } from "@/api/types";
-import { volumeUsage } from "@/canvas/attach";
+import { usageLine, volumeUsage } from "@/canvas/attach";
 import { canvasHandle } from "@/canvas/handle";
 import { volumeMenu } from "@/canvas/menus";
 import { attachVolume, cannotAttach, volumeLimit } from "@/canvas/ops";
@@ -28,6 +28,7 @@ import { Field, Input } from "@/ui/input";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
+import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
 import { fileSizeLabel } from "./FileTab";
 import { sharedNameError, sharedTip, unmountedShared } from "./logic";
@@ -231,11 +232,14 @@ function VolumesSection({ envId, resource }: { envId: string; resource: Resource
 /** One attached volume: the click opens its panel; right-click: Open, Browse, Snapshot, Resize, Change mount path, Detach… (the canvas tab's menu). */
 function VolumeRow({ volume: v, usage, groupName }: { volume: Volume; usage: ReturnType<typeof volumeUsage>; groupName?: string }) {
   const spring = useSpring("bouncy");
-  const pct = Math.round(usage.pct * 100);
+  // In a group the numbers are the group's (measured sum); alone, only a measured volume has numbers.
+  const known = usage.grouped || usage.state === "measured";
+  const pct = known ? Math.round(usage.pct * 100) : 0;
+  const line = usageLine(v, usage.grouped ? (groupName ?? "group") : undefined);
   return (
     <button
       type="button"
-      aria-label={`Volume ${v.name}, mounted at ${v.mountPath}, ${bytes(usage.used)} of ${bytes(usage.limit)} used${usage.grouped ? ` in ${groupName ?? "its size group"}` : ""}`}
+      aria-label={`Volume ${v.name}, mounted at ${v.mountPath}, ${known ? `${bytes(usage.used)} of ${bytes(usage.limit)} used${usage.grouped ? ` in ${groupName ?? "its size group"}` : ""}` : line.label}`}
       title={`${v.name} · mounted at ${v.mountPath}`}
       onClick={() => canvasHandle.get()?.openResource(v.id)}
       onContextMenu={(e) => openContextMenu(e, volumeMenu(v.id))}
@@ -247,13 +251,19 @@ function VolumeRow({ volume: v, usage, groupName }: { volume: Volume; usage: Ret
         <span className="block truncate font-mono text-2xs text-fg-subtle">{v.mountPath}</span>
       </span>
       {/* Fixed width and tabular digits: usage updates never move the row. */}
-      <span className="flex w-28 shrink-0 flex-col gap-1">
-        <span className="truncate text-right font-mono text-2xs tabular">
-          <span className="text-fg-muted">{bytes(usage.used)}</span>
-          <span className="text-fg-subtle">{usage.grouped ? ` · ${groupName ?? "group"}` : `/${bytes(usage.limit)}`}</span>
+      <span className="flex w-32 shrink-0 flex-col gap-1">
+        <span className="flex justify-end truncate font-mono text-2xs tabular">
+          {known ? (
+            <span className="text-fg-muted">{bytes(usage.used)}</span>
+          ) : line.used === null ? (
+            <Skeleton className="h-3 w-9" />
+          ) : (
+            <span className="text-fg-subtle">{line.used}</span>
+          )}
+          <span className="whitespace-pre text-fg-subtle">{known ? (usage.grouped ? ` · ${groupName ?? "group"}` : `/${bytes(usage.limit)}`) : line.rest}</span>
         </span>
         <span className="h-1 overflow-hidden rounded-full bg-surface-3" aria-hidden>
-          <motion.span className={`block h-full origin-left rounded-full ${pct > 90 ? "bg-danger" : "bg-ram"}`} initial={false} animate={{ scaleX: usage.pct }} transition={spring} style={{ width: "100%" }} />
+          <motion.span className={`block h-full origin-left rounded-full ${pct > 90 ? "bg-danger" : "bg-ram"}`} initial={false} animate={{ scaleX: known ? usage.pct : 0 }} transition={spring} style={{ width: "100%" }} />
         </span>
       </span>
     </button>

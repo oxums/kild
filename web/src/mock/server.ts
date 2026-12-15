@@ -11,6 +11,7 @@ import type {
   Deployment,
   DeploymentState,
   EnvironmentView,
+  ImagePull,
   Resource,
   SizeGroup,
   StagedChange,
@@ -19,14 +20,19 @@ import type {
   WireRef,
 } from "@/api/types";
 import { EventSchema, type ClientFrame, type Event } from "@/gen/kild/live/v1/live_pb";
+import { appliedDomainsOf } from "@/canvas/domains";
 import { slugLabel } from "@/lib/dns";
+import { changeImpact, maxImpact } from "@/lib/impact";
 import { jsonBytes } from "@/live/frames";
+import { splitMarker } from "@/logs/markers";
 import { getSetting } from "@/settings/store";
 import { platformValues, variableRefKeys } from "./catalog";
 import { authorOf, schemaOf, seed, type MockState } from "./data";
 import { newGen, step, type GenState, type Sample } from "./metrics";
 import { bucketSample } from "./bucketMetrics";
 import type { MockHub, MockSocket } from "./socket";
+import { newPullSim, pullEvent, stepPull } from "./pull";
+import { bytes, duration } from "@/lib/format";
 import { joinFiles, setMounts, sharedOf, sharedViews, type MockMount } from "./files";
 
 export const STORAGE_KEY = "kild.mock.v3";
@@ -47,11 +53,14 @@ export class MockServer implements MockHub {
   state: MockState;
   /** What each deployment ran (in memory only: a reload forgets them, and their diff says so). */
   readonly snapshots = new Map<string, DeploymentSpec>();
+  /** Image pulls of deployments (D83), for GET /v1/deployments/{id}; and images already pulled this session. */
+  readonly pulls = new Map<string, ImagePull>();
+  private pulledImages = new Set<string>();
   private conns = new Set<MockSocket>();
   private log: Event[] = [];
   private gens = new Map<string, GenState>();
   private history = new Map<string, Tick[]>(); // per env
-  private logTail = new Map<string, { seq: number; timeMs: number; stream: string; text: string; deploymentId: string }[]>();
+  private logTail = new Map<string, { seq: number; timeMs: number; stream: string; text: string; deploymentId: string; marker?: string }[]>();
   private logSeq = new Map<string, number>();
   private timers = new Set<ReturnType<typeof setTimeout>>();
   private persistTimer: ReturnType<typeof setTimeout> | undefined;
@@ -189,9 +198,9 @@ export class MockServer implements MockHub {
     const denied = topics.filter((t) => !this.topicExists(t));
     const ok = topics.filter((t) => !denied.includes(t));
     for (const t of ok) c.subs.add(t);
-    if (f.ref) c.frame({ msg: { case: "ack", value: { ref: f.ref, ok: true, denied } } });
-
     const from = Number(m.value.fromSeq);
+    if (f.ref) c.frame({ msg: { case: "ack", value: { ref: f.ref, ok: true, denied, headSeq: from ? 0n : BigInt(this.state.seq) } } });
+
     const logged = ok.filter((t) => !/\.(metrics|wires|logs)$/.test(t));
     if (from > 0 && logged.length) {
       const head = this.state.seq;
@@ -227,6 +236,7 @@ export class MockServer implements MockHub {
     const p = t.split(".");
     switch (p[0]) {
       case "instance":
+      case "audit":
       case "user":
         return p.length === 1;
       case "config":
@@ -283,7 +293,8 @@ export class MockServer implements MockHub {
 
   /** Head resources with the draft changeset applied (staged deletes stay, marked by the changeset). */
   draftResources(envId: string): Resource[] {
-    const list = (this.state.resources[envId] ?? []).map((r) => clone(r));
+    // appliedDomains come from the head, before the draft goes on top (D75, core/api appliedDomains).
+    const list = (this.state.resources[envId] ?? []).map((r): Resource => ({ ...clone(r), appliedDomains: appliedDomainsOf(r.config?.domains) }));
     for (const c of this.state.changesets[envId]?.changes ?? []) {
       if (c.op === "create") {
         if (!list.some((r) => r.id === c.resourceId)) list.push(clone(c.after as Resource));
@@ -323,12 +334,14 @@ export class MockServer implements MockHub {
       // An attached volume is a tab under its service, not a card (D46).
       resources: all.filter((r) => !attached.has(r.id)),
       wires: wiresOf(all, variableRefKeys(all, (rid) => this.draftVariables(rid)), this.trafficPairs(envId)),
-      changeset: cs?.changes.length ? { ...clone(cs), author: authorOf(this.state.user) } : null,
+      changeset: cs?.changes.length ? this.withImpacts(envId, { ...clone(cs), author: authorOf(this.state.user) }) : null,
+      instantApply: true,
       otherDrafts: clone(this.state.otherDrafts[envId] ?? []),
       seq: this.state.seq,
       limits: { serviceVolumes: VOLUME_LIMIT, sharedQuota: SHARED_QUOTA },
       sizeGroups: this.sizeGroups(envId, all),
       sharedFiles: sharedViews(all, sharedOf(this.state, envId)),
+      configSchemas: Object.fromEntries(all.map((r) => [r.kind, r.configSchema ?? schemaOf(r.kind)])),
     };
   }
 
@@ -440,7 +453,8 @@ export class MockServer implements MockHub {
     for (const [id, r] of next) {
       const old = prev.get(id);
       if (!old) {
-        this.json(topic, "resource.created", id, r);
+        const { configSchema: _, ...wire } = r; // like core/api: the schema comes once per kind with the view (D87)
+        this.json(topic, "resource.created", id, wire);
         continue;
       }
       const p: Record<string, unknown> = {};
@@ -461,6 +475,42 @@ export class MockServer implements MockHub {
   }
 
   // ---- staging ----
+
+  /** A change's impact against the head resource (D74, like core/api fieldImpact). */
+  private impactOf(envId: string, c: Omit<StagedChange, "id">) {
+    const head = this.state.resources[envId]?.find((r) => r.id === c.resourceId);
+    const r = head && { ...head, hostnameAuto: !head.hostname, configSchema: head.configSchema ?? schemaOf(head.kind) };
+    return changeImpact(c, r);
+  }
+
+  private withImpacts(envId: string, cs: Changeset): Changeset {
+    const changes = cs.changes.map((c) => ({ ...c, impact: this.impactOf(envId, c) }));
+    return { ...cs, changes, impact: maxImpact(changes.map((c) => c.impact)) };
+  }
+
+  /**
+   * Applies a resource's staged changes that need nothing at once, as a revision of their own
+   * (core/api stageInstant); the rest stay staged. True when something was applied.
+   */
+  applyInstant(envId: string, rid: string): boolean {
+    const cs = this.state.changesets[envId];
+    const head = this.state.resources[envId]?.find((r) => r.id === rid);
+    if (!cs || !head) return false;
+    const now = cs.changes.filter((c) => c.resourceId === rid && c.op === "update" && this.impactOf(envId, c) === "none");
+    if (!now.length) return false;
+    for (const c of now) setPath(head, c.path, c.after);
+    cs.changes = cs.changes.filter((c) => !now.includes(c));
+    const env = this.env(envId);
+    env.headRevision++;
+    this.recordActivity(envId, {
+      kind: "changes.applied",
+      text: `Applied ${now.length} change${now.length === 1 ? "" : "s"} that need no restart at once (revision ${env.headRevision})`,
+      actorId: this.state.user.name,
+      revision: env.headRevision,
+      message: `Applied at once: ${now.map((c) => c.summary).join("; ")}`,
+    });
+    return true;
+  }
 
   private changeset(envId: string): Changeset {
     let cs = this.state.changesets[envId];
@@ -498,7 +548,7 @@ export class MockServer implements MockHub {
       // Discarding a create also drops the edits staged on that new resource.
       cs.changes = cs.changes.filter((x) => x.id !== changeId && !(c?.op === "create" && x.resourceId === c.resourceId));
     }
-    return this.tidy(envId);
+    return this.finish(envId);
   }
 
   discardAll(envId: string): void {
@@ -506,12 +556,15 @@ export class MockServer implements MockHub {
   }
 
   finish(envId: string): Changeset | null {
-    return this.tidy(envId);
+    const cs = this.tidy(envId);
+    return cs && this.withImpacts(envId, cs);
   }
 
   apply(envId: string, message: string | undefined, deploy: boolean): { revision: number; deployments: Deployment[] } {
     const cs = this.state.changesets[envId];
     if (!cs?.changes.length) throw new ApiError(409, "Nothing to apply", "There are no staged changes in this environment.");
+    // By impact (D74), against the head before it changes: resources whose changes need nothing start nothing.
+    const quiet = new Set(cs.changes.map((c) => c.resourceId).filter((rid) => maxImpact(cs.changes.filter((c) => c.resourceId === rid).map((c) => this.impactOf(envId, c))) === "none"));
     const touched = new Set<string>();
     const deleted: string[] = [];
     const varsChanged = new Set<string>();
@@ -549,7 +602,7 @@ export class MockServer implements MockHub {
     for (const rid of varsChanged) this.publish(`env.${envId}`, "variables.changed", rid, { case: undefined });
     const title = message?.trim() || summarize(cs.changes);
     this.recordActivity(envId, { kind: "changes.applied", text: `Applied ${cs.changes.length} change${cs.changes.length === 1 ? "" : "s"} (revision ${env.headRevision})`, actorId: this.state.user.name, revision: env.headRevision, message: title });
-    const deployments = deploy ? [...touched].map((rid) => this.createDeployment(rid, { title })) : [];
+    const deployments = deploy ? [...touched].filter((rid) => !quiet.has(rid)).map((rid) => this.createDeployment(rid, { title })) : [];
     return { revision: env.headRevision, deployments: clone(deployments) };
   }
 
@@ -715,7 +768,7 @@ export class MockServer implements MockHub {
           if (fail) {
             this.pushLogs(x.resourceId, [
               { stream: "build", text: "#8 3.410 error TS2339: Property 'writeText' does not exist on type 'Clipbaord'.", deploymentId: x.id },
-              { stream: "build", text: 'ERROR: failed to solve: process "/bin/sh -c bun run build" did not complete successfully: exit code: 2', deploymentId: x.id },
+              { stream: "build", text: '[kild:red]ERROR: failed to solve: process "/bin/sh -c bun run build" did not complete successfully: exit code: 2', deploymentId: x.id },
             ]);
             x.buildFinishedAt = new Date().toISOString();
             this.setDeployment(x, "failed", `Build crashed in ${secs}s`);
@@ -729,11 +782,12 @@ export class MockServer implements MockHub {
         return;
       }
       case "deploying":
+        if (this.pullImage(d)) return;
         if (this.preDeploy(d)) return;
         at("deploying", rand(900, 1500), (x) =>
           this.pushLogs(x.resourceId, [
-            { stream: "system", text: `Starting container on ${x.node ?? "server-1"}`, deploymentId: x.id },
-            { stream: "system", text: "Waiting for the health check…", deploymentId: x.id },
+            { stream: "system", text: `[kild:step]Starting container on ${x.node ?? "server-1"}`, deploymentId: x.id },
+            { stream: "system", text: "[kild:healthcheck:3]Waiting for the health check…", deploymentId: x.id },
           ]),
         );
         at("deploying", rand(1800, 2800), (x) => {
@@ -751,6 +805,49 @@ export class MockServer implements MockHub {
         });
         return;
     }
+  }
+
+  /**
+   * Like core/deploy/pull.go: a deployment of a registry image pulls it first. Progress goes out
+   * as ephemeral deployment.pull events on env.<id> (the pull card, "Pulling 42%" on the canvas),
+   * and the deploy log gets one line as it starts and one as it ends. True while it runs.
+   */
+  private pullImage(d: Deployment): boolean {
+    const r = this.headResource(d.resourceId);
+    const image = r?.source?.image;
+    if (!image || r?.source?.repo || d.rollbackOf || this.pulls.has(d.id)) return false;
+    const log = (text: string) => this.pushLogs(d.resourceId, [{ stream: "system", text, deploymentId: d.id }]);
+    const sim = newPullSim(d.id, d.resourceId, image, Math.random() < getSetting("ui.mock.deploy_failure_rate"));
+    const publish = (p: ImagePull) => {
+      this.pulls.set(d.id, p);
+      this.publish(`env.${d.environmentId}`, "deployment.pull", d.id, { case: "pull", value: pullEvent(p) }, false);
+    };
+    if (this.pulledImages.has(image)) {
+      publish({ ...sim.pull, phase: "done", cached: true, layers: [], finishedAtMs: Date.now() });
+      log(`Image ${image} is already on this server: nothing to pull`);
+      return false;
+    }
+    publish(sim.pull);
+    log(`Pulling ${image}`);
+    const tick = 400;
+    const next = () =>
+      this.later(tick, () => {
+        const x = this.dep(d.id);
+        if (x?.state !== "deploying") return;
+        const p = stepPull(sim, tick);
+        publish(p);
+        if (p.phase === "failed") {
+          this.setDeployment(x, "failed", `Could not pull ${image}: ${p.error}`);
+        } else if (p.phase === "done") {
+          this.pulledImages.add(image);
+          const reused = p.layers.filter((l) => l.status === "exists").length;
+          log(`Pulled ${image} (${bytes(p.totalBytes, 1)}) in ${duration((p.finishedAtMs ?? Date.now()) - p.startedAtMs)}${reused ? `; ${reused} of ${p.layers.length} layers were already here` : ""}`);
+          this.setDeployment(x, "deploying", "Starting container");
+          this.drive(x.id);
+        } else next();
+      });
+    next();
+    return true;
   }
 
   /**
@@ -828,7 +925,7 @@ export class MockServer implements MockHub {
     if (!r || !live) throw new ApiError(409, "Nothing to restart", "This service has no running deployment.");
     // Like the server: the serving deployment stays "active", flagged as restarting.
     this.updateStatus(rid, { ...r.status, state: "active", deploymentId: live.id, message: "Restarting", since: r.status?.since ?? new Date().toISOString(), restarting: true });
-    this.pushLogs(rid, [{ stream: "system", text: "Restart requested. Stopping container (SIGTERM)…", deploymentId: live.id }]);
+    this.pushLogs(rid, [{ stream: "system", text: "[kild:step]Restart requested. Stopping container (SIGTERM)…", deploymentId: live.id }]);
     this.later(rand(1400, 2200), () => {
       this.pushLogs(rid, [{ stream: "system", text: "Container started", deploymentId: live.id }]);
       this.updateStatus(rid);
@@ -853,7 +950,8 @@ export class MockServer implements MockHub {
   pushLogs(rid: string, lines: LogInput[]): void {
     let seq = this.logSeq.get(rid) ?? 0;
     const now = Date.now();
-    const out = lines.map((l) => ({ seq: ++seq, timeMs: now, stream: l.stream, text: l.text, deploymentId: l.deploymentId ?? "" }));
+    // [kild:…] markers come out of the text, as the server does (core/api/logs.go).
+    const out = lines.map((l) => ({ seq: ++seq, timeMs: now, stream: l.stream, deploymentId: l.deploymentId ?? "", ...splitMarker(l.text) }));
     this.logSeq.set(rid, seq);
     const tail = this.logTail.get(rid) ?? [];
     tail.push(...out);
@@ -1302,7 +1400,7 @@ function buildScript(name: string, sha: string): string[] {
     "#10 exporting to image",
     "#10 exporting layers 0.9s done",
     `#10 naming to registry.internal/${slug}:${sha} done`,
-  ];
+  ].map((l) => (/^#\d+ \[\d+\/\d+\]/.test(l) ? `[kild:step]${l}` : l)); // BuildKit's step headers, as core/deploy marks them
 }
 
 function runtimeLine(r: Resource): LogInput {

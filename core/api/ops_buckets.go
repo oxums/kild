@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,7 @@ import (
 	"github.com/lu2000luk/kild/core/s3gw/buckets"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry"
+	"github.com/lu2000luk/kild/core/vars"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 	storagev1 "github.com/lu2000luk/kild/gen/kild/storage/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
@@ -52,9 +54,9 @@ var bucketSchema = mustJSON(map[string]any{
 	"type": "object",
 	"x-ui": x{"groups": x{"Storage": x{"icon": "database", "description": "How much the bucket may hold and who can read it.", "docs": docs + "#buckets", "order": 1}}},
 	"properties": map[string]any{
-		"maxBytes": x{"type": "integer", "title": "Max size", "default": 0, "minimum": 0, "maximum": int64(1) << 50,
+		"maxBytes": x{"x-kild-impact": "none", "type": "integer", "title": "Max size", "default": 0, "minimum": 0, "maximum": int64(1) << 50,
 			"description": "Uploads past this are refused. 0: no limit of its own (s3.buckets.default_max_bytes and quotas still apply).", "x-ui": x{"widget": "bytes", "group": "Storage"}},
-		"publicRead": x{"type": "boolean", "title": "Public read", "default": false,
+		"publicRead": x{"x-kild-impact": "deploy", "type": "boolean", "title": "Public read", "default": false,
 			"description": "Anyone with an object's URL can download it, without a key. Listing and writing still need a key.", "x-ui": x{"group": "Storage"}},
 	},
 })
@@ -69,8 +71,53 @@ func (s *Server) initStorage() {
 		}
 		return s.host.Conn(id)
 	}
-	s.storage.svc = buckets.New(buckets.Options{Store: s.st, Config: s.cfg, Logger: s.log.With("area", "buckets"), Conn: conn, Quota: s.team.quota})
+	s.storage.svc = buckets.New(buckets.Options{Store: s.st, Config: s.cfg, Logger: s.log.With("area", "buckets"), Conn: conn, Quota: s.team.quota,
+		OnCredentials: s.redeployBucketUsers})
 	s.storage.gw = s3gw.New(s3gw.Options{Resolver: s.storage.svc, Config: s.cfg, Logger: s.log.With("area", "s3gw")})
+}
+
+// redeployBucketUsers redeploys, at the head revision, the services that
+// reference new buckets but were deployed before their credentials were
+// written (a template that creates a bucket and the app using it in one
+// apply, D79): their variables were frozen empty. Services never deployed are
+// left alone; a newer deployment supersedes one still waiting.
+func (s *Server) redeployBucketUsers(ctx context.Context, e *domain.Environment, ids []string) {
+	ctx = store.WithActor(ctx, "system")
+	err := s.st.Tx(ctx, func(tx store.Tx) error {
+		head, err := tx.GetRevision(ctx, e.ID, 0)
+		if err != nil {
+			return err
+		}
+		latest, err := tx.LatestDeployments(ctx, e.ID)
+		if err != nil {
+			return err
+		}
+		res := vars.NewResolver(head.Document)
+		for id, r := range head.Document.Resources {
+			l := latest[id]
+			if r == nil || !deployable(r.Kind) || l == nil || l.Revision >= head.Number {
+				continue
+			}
+			uses := ""
+			for _, ref := range res.References(id) {
+				if slices.Contains(ids, ref) {
+					uses = head.Document.Resources[ref].Name
+				}
+			}
+			if uses == "" {
+				continue
+			}
+			d, err := s.createDeployment(ctx, tx, e, head.Number, head.Document, id, "Bucket "+uses+" is ready: redeploy")
+			if err != nil {
+				return err
+			}
+			s.logs.append(id, d.ID, "system", "Bucket "+uses+" got its credentials after this service was deployed, so it redeploys with them")
+		}
+		return nil
+	})
+	if err != nil {
+		s.log.Warn("redeploying services after new bucket credentials", "environment", e.ID, "err", err)
+	}
 }
 
 func (s *Server) startStorage(ctx context.Context) {

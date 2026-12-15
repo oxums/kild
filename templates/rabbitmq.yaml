@@ -1,0 +1,67 @@
+# RabbitMQ: the message broker (AMQP 0-9-1, AMQP 1.0, MQTT and STOMP plugins), with its management UI.
+# Followed the official docs:
+#   https://hub.docker.com/_/rabbitmq                 (the -management tags, RABBITMQ_DEFAULT_USER/PASS, data in /var/lib/rabbitmq,
+#                                                      "RabbitMQ stores data based on the node name": keep the hostname fixed)
+#   https://www.rabbitmq.com/docs/configure#supported-environment-variables (RABBITMQ_NODENAME)
+#   https://www.rabbitmq.com/docs/management          (the UI and HTTP API on 15672)
+# The node name is pinned to rabbit@localhost, so a redeploy (a new container hostname) finds its
+# data again. Clients connect on 5672 over the private network (AMQP_URL); only the management UI
+# gets a public domain. The default user is created on the first start only.
+services:
+  rabbitmq:
+    image: rabbitmq:${VERSION}
+    environment:
+      RABBITMQ_DEFAULT_USER: ${ADMIN_USER}
+      RABBITMQ_DEFAULT_PASS: ${{ secret(32) }}
+      RABBITMQ_NODENAME: rabbit@localhost
+    ports: ["15672", "5672"]
+    volumes: ["data:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 30s
+    x-kild:
+      name: RabbitMQ
+      icon: { kind: lucide, value: rabbit, color: "#ff6600" }
+      superuser:
+        title: RabbitMQ admin login
+        kind: credentials
+        hint: 'Signs in to the management UI and AMQP. Created on the first start only: later changes are made in the UI (Admin › Users).'
+        from:
+          - env: { user: RABBITMQ_DEFAULT_USER, password: RABBITMQ_DEFAULT_PASS }
+      domains:
+        - { port: 15672, when: "${UI}" }
+      exports:
+        AMQP_URL: amqp://${{ RABBITMQ_DEFAULT_USER }}:${{ RABBITMQ_DEFAULT_PASS }}@${{ KILD_PRIVATE_DOMAIN }}:5672
+        RABBITMQ_URL: amqp://${{ RABBITMQ_DEFAULT_USER }}:${{ RABBITMQ_DEFAULT_PASS }}@${{ KILD_PRIVATE_DOMAIN }}:5672
+        RABBITMQ_HOST: ${{ KILD_PRIVATE_DOMAIN }}
+        RABBITMQ_PORT: "5672"
+volumes:
+  data:
+    x-kild: { size: 5GiB, backup: true }
+x-kild:
+  version: 1
+  id: rabbitmq
+  title: RabbitMQ
+  description: Message broker for queues and pub/sub over AMQP, with the management UI on a public domain.
+  category: tool
+  tags: [queue, messaging, amqp, broker]
+  icon: { kind: lucide, value: rabbit, color: "#ff6600" }
+  docs: https://www.rabbitmq.com/docs/download
+  order: 38
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "4-management"
+      description: Tag of rabbitmq; keep the -management suffix for the web UI. Upgrade one minor version at a time (feature flags).
+    - name: ADMIN_USER
+      title: Admin username
+      default: admin
+      pattern: '[A-Za-z0-9._-]+'
+    - name: UI
+      title: Management UI domain
+      type: boolean
+      default: "true"
+      description: A public domain for the management UI (port 15672). Off, it is reachable only from this environment.

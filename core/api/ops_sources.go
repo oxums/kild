@@ -21,6 +21,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/gates"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/teams"
 	"github.com/lu2000luk/kild/plugins/source/github"
@@ -99,6 +100,7 @@ type GitHubApp struct {
 	WebURL        string                      `json:"webUrl"`
 	RepoCount     int                         `json:"repoCount"`
 	Installations []github.InstallationStatus `json:"installations"`
+	Access        *gates.SourceAccess         `json:"access" doc:"Whether approve-from-GitHub works (the App's checks: write permission), and the steps left; null when unknown. Cached for gates.github.access_recheck; refresh=true reads GitHub again."`
 }
 
 // GitHubAccount is your GitHub account, linked through single sign-on.
@@ -153,6 +155,9 @@ func (s *Server) registerSources() {
 			out.CanManage = s.isAdmin(ctx, p)
 			for _, snap := range s.githubInstances() {
 				app, _ := s.sourcesGithubApp(ctx, snap)
+				if app.Running && s.gates != nil {
+					app.Access, _ = s.gates.Access(ctx, snap.ID, in.Refresh)
+				}
 				out.Apps = append(out.Apps, app)
 				if !out.CanUse && s.mayUseGitHub(ctx, p, snap.ID, "") == nil {
 					out.CanUse = true
@@ -229,7 +234,20 @@ func (s *Server) registerSources() {
 			return out, nil
 		})
 
-
+	type accessIn struct {
+		Refresh bool `query:"refresh" doc:"Ask the forges now instead of the cache (Check again)."`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "list-source-access", Method: http.MethodGet, Path: "/v1/sources/access", Tags: tags,
+		Summary: "Whether approve-from-GitHub can work",
+		Description: "For every source provider that does approval checks (GitHub: a check run with Approve and Reject buttons), whether its App has the permission they need " +
+			"(GitHub: checks: write) and every installation accepted it, with the links that fix it. Read from a cache (gates.github.access_recheck); refresh=true asks GitHub now. " +
+			"Live: source.access on the instance topic whenever it changes (also right after an installation accepts new permissions)."},
+		func(ctx context.Context, in *accessIn) (*struct{ Body []*gates.SourceAccess }, error) {
+			if _, err := me(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body []*gates.SourceAccess }{s.gates.AllAccess(ctx, in.Refresh)}, nil
+		})
 }
 
 func (ss *sourcesState) forget() {

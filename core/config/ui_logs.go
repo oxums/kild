@@ -18,6 +18,8 @@ var (
 	UILogsRowHeight      = NewInt("ui.logs.row_height", 18, ui(Desc("Log row height", "Height of one log line in pixels."), Range(14, 32), UnitOf("px"), IsAdvanced())...)
 	UILogsStickThreshold = NewInt("ui.logs.stick_threshold", 24, ui(Desc("Follow output distance", "Within this many pixels of the bottom, a log keeps scrolling with new lines."), Range(0, 400), UnitOf("px"), IsAdvanced())...)
 	UILogsColorize       = NewBool("ui.logs.colorize", true, ui(Desc("Color log lines", "Tints level words (INFO, WARN, ERROR), HTTP status codes, build steps, cache hits, durations and hashes, like a terminal does."))...)
+	UILogsMarkers        = NewBool("ui.logs.markers", true, ui(Desc("Draw log line markers", "Lines that start with a [kild:…] marker get its colour, a stopwatch on steps, a countdown on waits, a time-left bar on health checks and a skull on kills. Off shows them as plain lines (the tag stays hidden)."))...)
+	UILogsMarkerTick     = NewDuration("ui.logs.marker_tick", 100*time.Millisecond, ui(Desc("Log timer refresh", "How often a running step's stopwatch and a wait's countdown redraw."), Range(50, 2000), StepOf(50), UnitOf("ms"), IsAdvanced())...)
 	UILogsFoldProgress   = NewBool("ui.logs.fold_progress", true, ui(Desc("Fold progress lines", "In build logs, a progress line (a bar, a rate, a percentage) replaces the earlier one of the same shape, the way a terminal redraws it, instead of piling up a copy every few seconds."))...)
 	UILogsMaxHighlights  = NewInt("ui.logs.max_matches", 100000, ui(Desc("Most search matches counted", "A search stops counting matches past this many, so a pattern like . on a huge log stays fast."), Range(100, 1000000), IsAdvanced())...)
 )

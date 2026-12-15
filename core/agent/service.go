@@ -170,14 +170,19 @@ func (s *service) PruneImages(ctx context.Context, req *connect.Request[agentv1.
 	return connect.NewResponse(&agentv1.PruneImagesResponse{Removed: removed, ReclaimedBytes: bytes}), nil
 }
 
-func toInstance(s component.Snapshot) *agentv1.ComponentInstance {
-	return &agentv1.ComponentInstance{Name: s.Name, Component: s.Component, State: string(s.State), Reason: s.Reason, Healthy: s.Healthy, Kind: s.Kind}
+func (s *service) toInstance(ctx context.Context, snap component.Snapshot) *agentv1.ComponentInstance {
+	out := &agentv1.ComponentInstance{Name: snap.Name, Component: snap.Component, State: string(snap.State), Reason: snap.Reason, Healthy: snap.Healthy, Kind: snap.Kind}
+	// The server shows it on the component page and edits it through PutComponent (secrets redacted, as the server's own components).
+	if c, err := s.a.host.Config(ctx, snap.ID); err == nil {
+		out.Config, out.SecretsSet = c.Config, c.SecretsSet
+	}
+	return out
 }
 
-func (s *service) ListComponents(context.Context, *connect.Request[agentv1.ListComponentsRequest]) (*connect.Response[agentv1.ListComponentsResponse], error) {
+func (s *service) ListComponents(ctx context.Context, _ *connect.Request[agentv1.ListComponentsRequest]) (*connect.Response[agentv1.ListComponentsResponse], error) {
 	res := &agentv1.ListComponentsResponse{}
 	for _, snap := range s.a.host.List() {
-		res.Components = append(res.Components, toInstance(snap))
+		res.Components = append(res.Components, s.toInstance(ctx, snap))
 	}
 	return connect.NewResponse(res), nil
 }
@@ -190,5 +195,5 @@ func (s *service) PutComponent(ctx context.Context, req *connect.Request[agentv1
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	return connect.NewResponse(&agentv1.PutComponentResponse{Component: toInstance(snap)}), nil
+	return connect.NewResponse(&agentv1.PutComponentResponse{Component: s.toInstance(ctx, snap)}), nil
 }

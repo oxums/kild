@@ -169,3 +169,22 @@ func TestBuildUpload(t *testing.T) {
 		t.Fatalf("snapshot repo %q url %q", snap.Repo, snap.RepoURL)
 	}
 }
+
+// TestBuildInlineDockerfile (D72): a service with an inline Dockerfile and no
+// repository builds with an empty source; one over the size setting fails, saying which setting.
+func TestBuildInlineDockerfile(t *testing.T) {
+	w := newWorld(t)
+	w.setSpec(`{"config":{"builder":"dockerfile","dockerfileInline":"FROM alpine:3.22\nCMD [\"sleep\",\"1d\"]\n"}}`)
+	w.boot(nil)
+	w.waitState(w.deploy("inline").ID, domain.DeployActive, 10*time.Second)
+	req := w.spy.lastBuild(t)
+	if req.Source.GetKind() != nil || req.Source.GetRootDir() != "" || !strings.HasPrefix(req.Source.GetDockerfileInline(), "FROM alpine:3.22") {
+		t.Fatalf("source %v", req.Source)
+	}
+	w.set("deploy.build.dockerfile_inline_max_bytes", 1024)
+	w.setSpec(`{"config":{"builder":"dockerfile","dockerfileInline":"FROM alpine\n#` + strings.Repeat("x", 1100) + `"}}`)
+	d := w.waitState(w.deploy("too big").ID, domain.DeployFailed, 10*time.Second)
+	if !strings.Contains(d.Message, "deploy.build.dockerfile_inline_max_bytes") {
+		t.Fatalf("message %q", d.Message)
+	}
+}

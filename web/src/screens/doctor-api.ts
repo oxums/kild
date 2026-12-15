@@ -92,8 +92,14 @@ export interface ComponentProposal {
   why: string;
   available: boolean;
   reason?: string;
-  /** The kind's current default instance: nothing to create. */
+  /** The kind's current default instance (an extra: an instance of it): nothing to create. */
   existing?: string;
+  /** The kind's default; the proposals after it, until the next default, are its extras (D76). */
+  default?: boolean;
+  /** Ticked by default (the default, and extras that work with their defaults while component.setup.install_all is on). */
+  recommended?: boolean;
+  /** Needs credentials or an endpoint first: never created here; reason says what. */
+  needsSetup?: boolean;
 }
 
 export interface ComponentResult {

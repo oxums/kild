@@ -75,6 +75,18 @@ export function clearVariableFilter(resourceId: string) {
   if (filterFor?.resourceId === resourceId) filterFor = null;
 }
 
+// "Superuser setup…": the Deployments tab's card scrolls into view and flashes.
+// Read when the card mounts (or on the signal if it is already showing), cleared after.
+let superuserFor: string | null = null;
+export function requestSuperuser(resourceId: string) {
+  superuserFor = resourceId;
+  signal("panel.superuser");
+}
+export const superuserRequested = (resourceId: string) => superuserFor === resourceId;
+export function clearSuperuserRequest(resourceId: string) {
+  if (superuserFor === resourceId) superuserFor = null;
+}
+
 export function useSignal(name: string): number {
   return useSyncExternalStore(sub, () => signals.get(name) ?? 0);
 }

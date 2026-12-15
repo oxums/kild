@@ -23,7 +23,9 @@ func Schema(title, rootHelp, extra string) []byte {
     "usageCacheSeconds": {"type": "number", "default": 30, "minimum": 0, "maximum": 86400, "title": "Usage cache",
       "description": "When usage has to be measured by walking the volume, results are reused for this long.", "x-ui": {"group": "Storage", "order": 5, "unit": "s", "advanced": true}},
     "commandTimeoutSeconds": {"type": "number", "default": 120, "minimum": 1, "maximum": 86400, "title": "Command timeout",
-      "description": "Longest a filesystem command (create, snapshot, destroy) may run before it is reported as stuck.", "x-ui": {"group": "Advanced", "order": 1, "unit": "s", "advanced": true}}%s
+      "description": "Longest a filesystem command (create, snapshot, destroy) may run before it is reported as stuck.", "x-ui": {"group": "Advanced", "order": 1, "unit": "s", "advanced": true}},
+    "setOwnerProgressMs": {"type": "integer", "default": 1000, "minimum": 0, "maximum": 600000, "title": "Permission fix progress interval",
+      "description": "How often \"Fix volume permissions\" reports how far it is (0: only when done).", "x-ui": {"group": "Advanced", "order": 2, "unit": "ms", "advanced": true}}%s
   }
 }`, title, rootHelp, extra)
 }

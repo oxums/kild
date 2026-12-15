@@ -227,9 +227,11 @@ export function Console({ resourceId, engine, dbName }: { resourceId: string; en
           {badge.tone === "idle"
             ? engine === "mongo"
               ? "One JSON command document per run."
-              : engine === "redis"
-                ? "One command per run, like redis-cli."
-                : "One statement per run."
+              : engine === "couchdb" || engine === "qdrant"
+                ? "One HTTP request per run: METHOD /path, then a JSON body."
+                : engine === "redis"
+                  ? "One command per run, like redis-cli."
+                  : "One statement per run."
             : badge.tone !== "read" && mode === "read"
               ? `${badge.reason} Switch to Write to run it.`
               : badge.reason}

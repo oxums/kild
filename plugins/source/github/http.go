@@ -137,11 +137,20 @@ type ghAccount struct {
 }
 
 type ghInstallationFull struct {
-	ID                  int64      `json:"id"`
-	Account             ghAccount  `json:"account"`
-	HTMLURL             string     `json:"html_url"`
-	RepositorySelection string     `json:"repository_selection"`
-	SuspendedAt         *time.Time `json:"suspended_at"`
+	ID                  int64             `json:"id"`
+	Account             ghAccount         `json:"account"`
+	HTMLURL             string            `json:"html_url"`
+	RepositorySelection string            `json:"repository_selection"`
+	SuspendedAt         *time.Time        `json:"suspended_at"`
+	Permissions         map[string]string `json:"permissions"`
+}
+
+// appPage is the App's settings page: under the owner's account, or the organization's.
+func appPage(webURL string, owner ghAccount, slug string) string {
+	if owner.Type == "Organization" {
+		return webURL + "/organizations/" + url.PathEscape(owner.Login) + "/settings/apps/" + url.PathEscape(slug)
+	}
+	return webURL + "/settings/apps/" + url.PathEscape(slug)
 }
 
 func (s *source) status(ctx context.Context) (*AppStatus, error) {
@@ -159,10 +168,7 @@ func (s *source) status(ctx context.Context) (*AppStatus, error) {
 	if c.AppSlug == "" {
 		c.AppSlug = app.Slug // install links work before appSlug is saved
 	}
-	settings := c.WebURL + "/settings/apps/" + url.PathEscape(app.Slug)
-	if app.Owner.Type == "Organization" {
-		settings = c.WebURL + "/organizations/" + url.PathEscape(app.Owner.Login) + "/settings/apps/" + url.PathEscape(app.Slug)
-	}
+	settings := appPage(c.WebURL, app.Owner, app.Slug)
 	out := &AppStatus{AppName: app.Name, Slug: app.Slug, Owner: app.Owner.Login, HTMLURL: firstSet(app.HTMLURL, c.WebURL+"/apps/"+app.Slug),
 		SettingsURL: settings, InstallURL: installURL(c), WebURL: c.WebURL, ClientID: c.ClientID, OAuth: c.ClientID != "" && c.ClientSecret != "",
 		Installations: []InstallationStatus{}}

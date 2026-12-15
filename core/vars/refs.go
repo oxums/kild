@@ -417,6 +417,8 @@ type Platform struct {
 	Arch       string
 	// DefaultPort is the HTTP port of a service that sets none (deploy.service.default_port; 0: 8080).
 	DefaultPort int
+	// TCPHost is ui.forms.domains.tcp_host: the host of TCP/UDP addresses ("" automatic, TCPHost).
+	TCPHost string
 	// Known once a deployment exists:
 	DeploymentID string
 	Git          Git
@@ -463,7 +465,7 @@ func PlatformVars(p Platform) []PlatformVar {
 	}
 	for _, d := range sp.Config.Domains {
 		if d.Kind == "tcp" && values["KILD_TCP_PROXY_DOMAIN"] == "" {
-			values["KILD_TCP_PROXY_DOMAIN"], values["KILD_TCP_APPLICATION_PORT"] = d.Host, itoa(d.Port)
+			values["KILD_TCP_PROXY_DOMAIN"], values["KILD_TCP_APPLICATION_PORT"] = TCPHost(d.Host, p.TCPHost), itoa(d.Port)
 			values["KILD_TCP_PROXY_PORT"] = itoa(d.PublicPort)
 		}
 	}
@@ -481,6 +483,21 @@ func PlatformVars(p Platform) []PlatformVar {
 	return out
 }
 
+// TCPHost is the host people connect to for a TCP/UDP port stored with
+// host: override (ui.forms.domains.tcp_host) when set; localhost for a
+// *.localhost name, which only browsers resolve (RFC 6761 lets resolvers
+// answer loopback, but Windows, Java and most clients don't, D78); else host.
+// web/src/forms/widgets/Domains.tsx tcpHost is the same rule.
+func TCPHost(host, override string) string {
+	if o := strings.TrimSpace(override); o != "" {
+		return o
+	}
+	if h := strings.ToLower(strings.TrimSuffix(host, ".")); h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return "localhost"
+	}
+	return host
+}
+
 func itoa(n int) string {
 	if n <= 0 {
 		return ""
@@ -493,7 +510,7 @@ func itoa(n int) string {
 func PublicDomain(r *domain.Resource) string {
 	sp := specOf(r)
 	for _, d := range sp.Config.Domains {
-		if d.Kind != "tcp" && d.Host != "" {
+		if d.Kind != "tcp" && d.Kind != "udp" && d.Host != "" {
 			return d.Host
 		}
 	}
@@ -518,7 +535,7 @@ func HTTPPort(r *domain.Resource, def int) int {
 		}
 	}
 	for _, d := range specOf(r).Config.Domains {
-		if d.Kind != "tcp" && d.Port > 0 {
+		if d.Kind != "tcp" && d.Kind != "udp" && d.Port > 0 {
 			return d.Port
 		}
 	}

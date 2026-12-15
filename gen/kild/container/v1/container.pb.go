@@ -557,8 +557,17 @@ type Capabilities struct {
 	MemorySoftLimit       bool   `protobuf:"varint,15,opt,name=memory_soft_limit,json=memorySoftLimit,proto3" json:"memory_soft_limit,omitempty"`
 	MemorySoftLimitReason string `protobuf:"bytes,16,opt,name=memory_soft_limit_reason,json=memorySoftLimitReason,proto3" json:"memory_soft_limit_reason,omitempty"` // why memory_soft_limit is false, with the fix
 	LiveFileReload        bool   `protobuf:"varint,17,opt,name=live_file_reload,json=liveFileReload,proto3" json:"live_file_reload,omitempty"`                       // UpdateRequest.files rewrites mounted files in place
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// A writable volume is initialised once, before the first start that
+	// mounts it, while it is still empty (D71, Docker's volume copy-up): the
+	// image's files at the mount path are copied in with their owner and mode,
+	// or, when the image has nothing there, the volume's root is given to the
+	// workload's user (Mount.owner overrides both). So images that run as a
+	// non-root user can write their volume. A volume that already holds data
+	// is never touched. c/docker leaves this false: Docker copies up paths the
+	// image has, but a path it lacks stays owned by root.
+	VolumeInit    bool `protobuf:"varint,18,opt,name=volume_init,json=volumeInit,proto3" json:"volume_init,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -706,6 +715,13 @@ func (x *Capabilities) GetMemorySoftLimitReason() string {
 func (x *Capabilities) GetLiveFileReload() bool {
 	if x != nil {
 		return x.LiveFileReload
+	}
+	return false
+}
+
+func (x *Capabilities) GetVolumeInit() bool {
+	if x != nil {
+		return x.VolumeInit
 	}
 	return false
 }
@@ -1295,8 +1311,17 @@ type Mount struct {
 	// backend that enforces leases refuses a mount whose lease is held by
 	// another workload or has a different generation (single writer).
 	LeaseGeneration uint64 `protobuf:"varint,5,opt,name=lease_generation,json=leaseGeneration,proto3" json:"lease_generation,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// "uid" or "uid:gid" (IDs inside the workload): who owns a new volume's
+	// files instead of the image's owner or the workload's user (the service
+	// setting volumeOwner). Only applied by volume initialisation
+	// (capabilities.volume_init), never to a volume that holds data.
+	Owner string `protobuf:"bytes,6,opt,name=owner,proto3" json:"owner,omitempty"`
+	// Don't copy the image's files at the mount path into a new volume
+	// (Docker's volume-nocopy; config volumes.copy_up off). Its root still gets
+	// the workload's user (or owner).
+	NoCopy        bool `protobuf:"varint,7,opt,name=no_copy,json=noCopy,proto3" json:"no_copy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Mount) Reset() {
@@ -1362,6 +1387,20 @@ func (x *Mount) GetLeaseGeneration() uint64 {
 		return x.LeaseGeneration
 	}
 	return 0
+}
+
+func (x *Mount) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *Mount) GetNoCopy() bool {
+	if x != nil {
+		return x.NoCopy
+	}
+	return false
 }
 
 // NetworkJoin puts the workload into a network namespace a net/* component
@@ -1878,18 +1917,28 @@ func (x *WorkloadSpec) GetNetwork() *NetworkJoin {
 }
 
 type Workload struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Handle        string                 `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"` // backend-assigned, stable across backend restarts
-	WorkloadId    string                 `protobuf:"bytes,2,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
-	State         WorkloadState          `protobuf:"varint,3,opt,name=state,proto3,enum=kild.container.v1.WorkloadState" json:"state,omitempty"`
-	Health        Health                 `protobuf:"varint,4,opt,name=health,proto3,enum=kild.container.v1.Health" json:"health,omitempty"`
-	ExitCode      int32                  `protobuf:"varint,5,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
-	OomKilled     bool                   `protobuf:"varint,6,opt,name=oom_killed,json=oomKilled,proto3" json:"oom_killed,omitempty"`
-	Message       string                 `protobuf:"bytes,7,opt,name=message,proto3" json:"message,omitempty"`
-	CreatedAtMs   int64                  `protobuf:"varint,8,opt,name=created_at_ms,json=createdAtMs,proto3" json:"created_at_ms,omitempty"`
-	StartedAtMs   int64                  `protobuf:"varint,9,opt,name=started_at_ms,json=startedAtMs,proto3" json:"started_at_ms,omitempty"`
-	FinishedAtMs  int64                  `protobuf:"varint,10,opt,name=finished_at_ms,json=finishedAtMs,proto3" json:"finished_at_ms,omitempty"`
-	Spec          *WorkloadSpec          `protobuf:"bytes,11,opt,name=spec,proto3" json:"spec,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Handle       string                 `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"` // backend-assigned, stable across backend restarts
+	WorkloadId   string                 `protobuf:"bytes,2,opt,name=workload_id,json=workloadId,proto3" json:"workload_id,omitempty"`
+	State        WorkloadState          `protobuf:"varint,3,opt,name=state,proto3,enum=kild.container.v1.WorkloadState" json:"state,omitempty"`
+	Health       Health                 `protobuf:"varint,4,opt,name=health,proto3,enum=kild.container.v1.Health" json:"health,omitempty"`
+	ExitCode     int32                  `protobuf:"varint,5,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	OomKilled    bool                   `protobuf:"varint,6,opt,name=oom_killed,json=oomKilled,proto3" json:"oom_killed,omitempty"`
+	Message      string                 `protobuf:"bytes,7,opt,name=message,proto3" json:"message,omitempty"`
+	CreatedAtMs  int64                  `protobuf:"varint,8,opt,name=created_at_ms,json=createdAtMs,proto3" json:"created_at_ms,omitempty"`
+	StartedAtMs  int64                  `protobuf:"varint,9,opt,name=started_at_ms,json=startedAtMs,proto3" json:"started_at_ms,omitempty"`
+	FinishedAtMs int64                  `protobuf:"varint,10,opt,name=finished_at_ms,json=finishedAtMs,proto3" json:"finished_at_ms,omitempty"`
+	Spec         *WorkloadSpec          `protobuf:"bytes,11,opt,name=spec,proto3" json:"spec,omitempty"`
+	// The user the process runs as, "uid:gid" inside the workload, once the
+	// backend resolved it (names looked up in the image's /etc/passwd and
+	// /etc/group). Empty when unknown. "Fix volume permissions" offers it.
+	User string `protobuf:"bytes,12,opt,name=user,proto3" json:"user,omitempty"`
+	// The image pull for this workload: set while its apply pulls the image,
+	// and kept (phase "done" or "failed") until the workload is deleted, so the
+	// core sees how it ended even when it polls after the apply finished.
+	// Unset when the backend does not report pulls. Backends refresh it at most
+	// every pull progress interval (their own setting).
+	Pull          *ImagePull `protobuf:"bytes,13,opt,name=pull,proto3" json:"pull,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2001,6 +2050,181 @@ func (x *Workload) GetSpec() *WorkloadSpec {
 	return nil
 }
 
+func (x *Workload) GetUser() string {
+	if x != nil {
+		return x.User
+	}
+	return ""
+}
+
+func (x *Workload) GetPull() *ImagePull {
+	if x != nil {
+		return x.Pull
+	}
+	return nil
+}
+
+type ImagePull struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ref           string                 `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`       // the image as pulled (normalised)
+	Phase         string                 `protobuf:"bytes,2,opt,name=phase,proto3" json:"phase,omitempty"`   // "resolving", "downloading", "extracting", "done", "failed"
+	Layers        []*PullLayer           `protobuf:"bytes,3,rep,name=layers,proto3" json:"layers,omitempty"` // filesystem layers only (no manifests or configs)
+	StartedAtMs   int64                  `protobuf:"varint,4,opt,name=started_at_ms,json=startedAtMs,proto3" json:"started_at_ms,omitempty"`
+	FinishedAtMs  int64                  `protobuf:"varint,5,opt,name=finished_at_ms,json=finishedAtMs,proto3" json:"finished_at_ms,omitempty"` // phase done or failed
+	Cached        bool                   `protobuf:"varint,6,opt,name=cached,proto3" json:"cached,omitempty"`                                   // the image was already on the node: nothing was pulled
+	Error         string                 `protobuf:"bytes,7,opt,name=error,proto3" json:"error,omitempty"`                                      // phase "failed": what happened, why, and the fix
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImagePull) Reset() {
+	*x = ImagePull{}
+	mi := &file_kild_container_v1_container_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImagePull) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImagePull) ProtoMessage() {}
+
+func (x *ImagePull) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_container_v1_container_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImagePull.ProtoReflect.Descriptor instead.
+func (*ImagePull) Descriptor() ([]byte, []int) {
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *ImagePull) GetRef() string {
+	if x != nil {
+		return x.Ref
+	}
+	return ""
+}
+
+func (x *ImagePull) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *ImagePull) GetLayers() []*PullLayer {
+	if x != nil {
+		return x.Layers
+	}
+	return nil
+}
+
+func (x *ImagePull) GetStartedAtMs() int64 {
+	if x != nil {
+		return x.StartedAtMs
+	}
+	return 0
+}
+
+func (x *ImagePull) GetFinishedAtMs() int64 {
+	if x != nil {
+		return x.FinishedAtMs
+	}
+	return 0
+}
+
+func (x *ImagePull) GetCached() bool {
+	if x != nil {
+		return x.Cached
+	}
+	return false
+}
+
+func (x *ImagePull) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+type PullLayer struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"` // short digest (12 hex), as Docker shows it
+	// "waiting", "downloading", "verifying", "downloaded", "extracting", "done", "exists" (already on the node)
+	Status        string `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"`
+	Current       uint64 `protobuf:"varint,3,opt,name=current,proto3" json:"current,omitempty"` // bytes downloaded; while "extracting", bytes extracted
+	Total         uint64 `protobuf:"varint,4,opt,name=total,proto3" json:"total,omitempty"`     // the layer's (compressed) size; 0: not known yet
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PullLayer) Reset() {
+	*x = PullLayer{}
+	mi := &file_kild_container_v1_container_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PullLayer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PullLayer) ProtoMessage() {}
+
+func (x *PullLayer) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_container_v1_container_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PullLayer.ProtoReflect.Descriptor instead.
+func (*PullLayer) Descriptor() ([]byte, []int) {
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *PullLayer) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PullLayer) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *PullLayer) GetCurrent() uint64 {
+	if x != nil {
+		return x.Current
+	}
+	return 0
+}
+
+func (x *PullLayer) GetTotal() uint64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
 type ValidateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Spec          *WorkloadSpec          `protobuf:"bytes,1,opt,name=spec,proto3" json:"spec,omitempty"`
@@ -2010,7 +2234,7 @@ type ValidateRequest struct {
 
 func (x *ValidateRequest) Reset() {
 	*x = ValidateRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[18]
+	mi := &file_kild_container_v1_container_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2022,7 +2246,7 @@ func (x *ValidateRequest) String() string {
 func (*ValidateRequest) ProtoMessage() {}
 
 func (x *ValidateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[18]
+	mi := &file_kild_container_v1_container_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2035,7 +2259,7 @@ func (x *ValidateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateRequest.ProtoReflect.Descriptor instead.
 func (*ValidateRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{18}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ValidateRequest) GetSpec() *WorkloadSpec {
@@ -2054,7 +2278,7 @@ type ValidateResponse struct {
 
 func (x *ValidateResponse) Reset() {
 	*x = ValidateResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[19]
+	mi := &file_kild_container_v1_container_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2066,7 +2290,7 @@ func (x *ValidateResponse) String() string {
 func (*ValidateResponse) ProtoMessage() {}
 
 func (x *ValidateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[19]
+	mi := &file_kild_container_v1_container_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2079,7 +2303,7 @@ func (x *ValidateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateResponse.ProtoReflect.Descriptor instead.
 func (*ValidateResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{19}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ValidateResponse) GetDiagnostics() *v1.Diagnostics {
@@ -2098,7 +2322,7 @@ type ApplyRequest struct {
 
 func (x *ApplyRequest) Reset() {
 	*x = ApplyRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[20]
+	mi := &file_kild_container_v1_container_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2110,7 +2334,7 @@ func (x *ApplyRequest) String() string {
 func (*ApplyRequest) ProtoMessage() {}
 
 func (x *ApplyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[20]
+	mi := &file_kild_container_v1_container_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2123,7 +2347,7 @@ func (x *ApplyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyRequest.ProtoReflect.Descriptor instead.
 func (*ApplyRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{20}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *ApplyRequest) GetSpec() *WorkloadSpec {
@@ -2142,7 +2366,7 @@ type ApplyResponse struct {
 
 func (x *ApplyResponse) Reset() {
 	*x = ApplyResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[21]
+	mi := &file_kild_container_v1_container_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2154,7 +2378,7 @@ func (x *ApplyResponse) String() string {
 func (*ApplyResponse) ProtoMessage() {}
 
 func (x *ApplyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[21]
+	mi := &file_kild_container_v1_container_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2167,7 +2391,7 @@ func (x *ApplyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyResponse.ProtoReflect.Descriptor instead.
 func (*ApplyResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{21}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ApplyResponse) GetWorkload() *Workload {
@@ -2187,7 +2411,7 @@ type WatchRequest struct {
 
 func (x *WatchRequest) Reset() {
 	*x = WatchRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[22]
+	mi := &file_kild_container_v1_container_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2199,7 +2423,7 @@ func (x *WatchRequest) String() string {
 func (*WatchRequest) ProtoMessage() {}
 
 func (x *WatchRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[22]
+	mi := &file_kild_container_v1_container_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2212,7 +2436,7 @@ func (x *WatchRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchRequest.ProtoReflect.Descriptor instead.
 func (*WatchRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{22}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *WatchRequest) GetHandles() []string {
@@ -2240,7 +2464,7 @@ type WatchResponse struct {
 
 func (x *WatchResponse) Reset() {
 	*x = WatchResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[23]
+	mi := &file_kild_container_v1_container_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2252,7 +2476,7 @@ func (x *WatchResponse) String() string {
 func (*WatchResponse) ProtoMessage() {}
 
 func (x *WatchResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[23]
+	mi := &file_kild_container_v1_container_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2265,7 +2489,7 @@ func (x *WatchResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchResponse.ProtoReflect.Descriptor instead.
 func (*WatchResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{23}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *WatchResponse) GetType() EventType {
@@ -2299,7 +2523,7 @@ type StopRequest struct {
 
 func (x *StopRequest) Reset() {
 	*x = StopRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[24]
+	mi := &file_kild_container_v1_container_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2311,7 +2535,7 @@ func (x *StopRequest) String() string {
 func (*StopRequest) ProtoMessage() {}
 
 func (x *StopRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[24]
+	mi := &file_kild_container_v1_container_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2324,7 +2548,7 @@ func (x *StopRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopRequest.ProtoReflect.Descriptor instead.
 func (*StopRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{24}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *StopRequest) GetHandle() string {
@@ -2350,7 +2574,7 @@ type StopResponse struct {
 
 func (x *StopResponse) Reset() {
 	*x = StopResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[25]
+	mi := &file_kild_container_v1_container_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2362,7 +2586,7 @@ func (x *StopResponse) String() string {
 func (*StopResponse) ProtoMessage() {}
 
 func (x *StopResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[25]
+	mi := &file_kild_container_v1_container_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2375,7 +2599,7 @@ func (x *StopResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StopResponse.ProtoReflect.Descriptor instead.
 func (*StopResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{25}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *StopResponse) GetWorkload() *Workload {
@@ -2395,7 +2619,7 @@ type SignalRequest struct {
 
 func (x *SignalRequest) Reset() {
 	*x = SignalRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[26]
+	mi := &file_kild_container_v1_container_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2407,7 +2631,7 @@ func (x *SignalRequest) String() string {
 func (*SignalRequest) ProtoMessage() {}
 
 func (x *SignalRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[26]
+	mi := &file_kild_container_v1_container_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2420,7 +2644,7 @@ func (x *SignalRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignalRequest.ProtoReflect.Descriptor instead.
 func (*SignalRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{26}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *SignalRequest) GetHandle() string {
@@ -2445,7 +2669,7 @@ type SignalResponse struct {
 
 func (x *SignalResponse) Reset() {
 	*x = SignalResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[27]
+	mi := &file_kild_container_v1_container_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2457,7 +2681,7 @@ func (x *SignalResponse) String() string {
 func (*SignalResponse) ProtoMessage() {}
 
 func (x *SignalResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[27]
+	mi := &file_kild_container_v1_container_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2470,7 +2694,7 @@ func (x *SignalResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SignalResponse.ProtoReflect.Descriptor instead.
 func (*SignalResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{27}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{29}
 }
 
 type DeleteRequest struct {
@@ -2482,7 +2706,7 @@ type DeleteRequest struct {
 
 func (x *DeleteRequest) Reset() {
 	*x = DeleteRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[28]
+	mi := &file_kild_container_v1_container_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2494,7 +2718,7 @@ func (x *DeleteRequest) String() string {
 func (*DeleteRequest) ProtoMessage() {}
 
 func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[28]
+	mi := &file_kild_container_v1_container_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2507,7 +2731,7 @@ func (x *DeleteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{28}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *DeleteRequest) GetHandle() string {
@@ -2525,7 +2749,7 @@ type DeleteResponse struct {
 
 func (x *DeleteResponse) Reset() {
 	*x = DeleteResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[29]
+	mi := &file_kild_container_v1_container_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2537,7 +2761,7 @@ func (x *DeleteResponse) String() string {
 func (*DeleteResponse) ProtoMessage() {}
 
 func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[29]
+	mi := &file_kild_container_v1_container_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2550,7 +2774,7 @@ func (x *DeleteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteResponse.ProtoReflect.Descriptor instead.
 func (*DeleteResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{29}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{31}
 }
 
 type UpdateRequest struct {
@@ -2566,7 +2790,7 @@ type UpdateRequest struct {
 
 func (x *UpdateRequest) Reset() {
 	*x = UpdateRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[30]
+	mi := &file_kild_container_v1_container_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2578,7 +2802,7 @@ func (x *UpdateRequest) String() string {
 func (*UpdateRequest) ProtoMessage() {}
 
 func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[30]
+	mi := &file_kild_container_v1_container_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2591,7 +2815,7 @@ func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{30}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *UpdateRequest) GetHandle() string {
@@ -2624,7 +2848,7 @@ type UpdateResponse struct {
 
 func (x *UpdateResponse) Reset() {
 	*x = UpdateResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[31]
+	mi := &file_kild_container_v1_container_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2636,7 +2860,7 @@ func (x *UpdateResponse) String() string {
 func (*UpdateResponse) ProtoMessage() {}
 
 func (x *UpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[31]
+	mi := &file_kild_container_v1_container_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2649,7 +2873,7 @@ func (x *UpdateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateResponse.ProtoReflect.Descriptor instead.
 func (*UpdateResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{31}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *UpdateResponse) GetWorkload() *Workload {
@@ -2668,7 +2892,7 @@ type ListRequest struct {
 
 func (x *ListRequest) Reset() {
 	*x = ListRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[32]
+	mi := &file_kild_container_v1_container_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2680,7 +2904,7 @@ func (x *ListRequest) String() string {
 func (*ListRequest) ProtoMessage() {}
 
 func (x *ListRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[32]
+	mi := &file_kild_container_v1_container_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2693,7 +2917,7 @@ func (x *ListRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRequest.ProtoReflect.Descriptor instead.
 func (*ListRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{32}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ListRequest) GetLabels() map[string]string {
@@ -2712,7 +2936,7 @@ type ListResponse struct {
 
 func (x *ListResponse) Reset() {
 	*x = ListResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[33]
+	mi := &file_kild_container_v1_container_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2724,7 +2948,7 @@ func (x *ListResponse) String() string {
 func (*ListResponse) ProtoMessage() {}
 
 func (x *ListResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[33]
+	mi := &file_kild_container_v1_container_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2737,7 +2961,7 @@ func (x *ListResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResponse.ProtoReflect.Descriptor instead.
 func (*ListResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{33}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ListResponse) GetWorkloads() []*Workload {
@@ -2755,7 +2979,7 @@ type RecoverRequest struct {
 
 func (x *RecoverRequest) Reset() {
 	*x = RecoverRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[34]
+	mi := &file_kild_container_v1_container_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2767,7 +2991,7 @@ func (x *RecoverRequest) String() string {
 func (*RecoverRequest) ProtoMessage() {}
 
 func (x *RecoverRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[34]
+	mi := &file_kild_container_v1_container_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2780,7 +3004,7 @@ func (x *RecoverRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverRequest.ProtoReflect.Descriptor instead.
 func (*RecoverRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{34}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{36}
 }
 
 type RecoverResponse struct {
@@ -2792,7 +3016,7 @@ type RecoverResponse struct {
 
 func (x *RecoverResponse) Reset() {
 	*x = RecoverResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[35]
+	mi := &file_kild_container_v1_container_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2804,7 +3028,7 @@ func (x *RecoverResponse) String() string {
 func (*RecoverResponse) ProtoMessage() {}
 
 func (x *RecoverResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[35]
+	mi := &file_kild_container_v1_container_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2817,7 +3041,7 @@ func (x *RecoverResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecoverResponse.ProtoReflect.Descriptor instead.
 func (*RecoverResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{35}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *RecoverResponse) GetWorkloads() []*Workload {
@@ -2841,7 +3065,7 @@ type ExecStart struct {
 
 func (x *ExecStart) Reset() {
 	*x = ExecStart{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[36]
+	mi := &file_kild_container_v1_container_proto_msgTypes[38]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2853,7 +3077,7 @@ func (x *ExecStart) String() string {
 func (*ExecStart) ProtoMessage() {}
 
 func (x *ExecStart) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[36]
+	mi := &file_kild_container_v1_container_proto_msgTypes[38]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2866,7 +3090,7 @@ func (x *ExecStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecStart.ProtoReflect.Descriptor instead.
 func (*ExecStart) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{36}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{38}
 }
 
 func (x *ExecStart) GetHandle() string {
@@ -2921,7 +3145,7 @@ type Resize struct {
 
 func (x *Resize) Reset() {
 	*x = Resize{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[37]
+	mi := &file_kild_container_v1_container_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2933,7 +3157,7 @@ func (x *Resize) String() string {
 func (*Resize) ProtoMessage() {}
 
 func (x *Resize) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[37]
+	mi := &file_kild_container_v1_container_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2946,7 +3170,7 @@ func (x *Resize) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Resize.ProtoReflect.Descriptor instead.
 func (*Resize) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{37}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *Resize) GetCols() uint32 {
@@ -2978,7 +3202,7 @@ type ExecRequest struct {
 
 func (x *ExecRequest) Reset() {
 	*x = ExecRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[38]
+	mi := &file_kild_container_v1_container_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2990,7 +3214,7 @@ func (x *ExecRequest) String() string {
 func (*ExecRequest) ProtoMessage() {}
 
 func (x *ExecRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[38]
+	mi := &file_kild_container_v1_container_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3003,7 +3227,7 @@ func (x *ExecRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecRequest.ProtoReflect.Descriptor instead.
 func (*ExecRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{38}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *ExecRequest) GetMsg() isExecRequest_Msg {
@@ -3091,7 +3315,7 @@ type ExecResponse struct {
 
 func (x *ExecResponse) Reset() {
 	*x = ExecResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[39]
+	mi := &file_kild_container_v1_container_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3103,7 +3327,7 @@ func (x *ExecResponse) String() string {
 func (*ExecResponse) ProtoMessage() {}
 
 func (x *ExecResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[39]
+	mi := &file_kild_container_v1_container_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3116,7 +3340,7 @@ func (x *ExecResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecResponse.ProtoReflect.Descriptor instead.
 func (*ExecResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{39}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *ExecResponse) GetMsg() isExecResponse_Msg {
@@ -3186,7 +3410,7 @@ type PortForwardStart struct {
 
 func (x *PortForwardStart) Reset() {
 	*x = PortForwardStart{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[40]
+	mi := &file_kild_container_v1_container_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3198,7 +3422,7 @@ func (x *PortForwardStart) String() string {
 func (*PortForwardStart) ProtoMessage() {}
 
 func (x *PortForwardStart) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[40]
+	mi := &file_kild_container_v1_container_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3211,7 +3435,7 @@ func (x *PortForwardStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortForwardStart.ProtoReflect.Descriptor instead.
 func (*PortForwardStart) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{40}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{42}
 }
 
 func (x *PortForwardStart) GetHandle() string {
@@ -3249,7 +3473,7 @@ type PortForwardRequest struct {
 
 func (x *PortForwardRequest) Reset() {
 	*x = PortForwardRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[41]
+	mi := &file_kild_container_v1_container_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3261,7 +3485,7 @@ func (x *PortForwardRequest) String() string {
 func (*PortForwardRequest) ProtoMessage() {}
 
 func (x *PortForwardRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[41]
+	mi := &file_kild_container_v1_container_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3274,7 +3498,7 @@ func (x *PortForwardRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortForwardRequest.ProtoReflect.Descriptor instead.
 func (*PortForwardRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{41}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *PortForwardRequest) GetMsg() isPortForwardRequest_Msg {
@@ -3346,7 +3570,7 @@ type PortForwardResponse struct {
 
 func (x *PortForwardResponse) Reset() {
 	*x = PortForwardResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[42]
+	mi := &file_kild_container_v1_container_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3358,7 +3582,7 @@ func (x *PortForwardResponse) String() string {
 func (*PortForwardResponse) ProtoMessage() {}
 
 func (x *PortForwardResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[42]
+	mi := &file_kild_container_v1_container_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3371,7 +3595,7 @@ func (x *PortForwardResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortForwardResponse.ProtoReflect.Descriptor instead.
 func (*PortForwardResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{42}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *PortForwardResponse) GetMsg() isPortForwardResponse_Msg {
@@ -3426,7 +3650,7 @@ type LogEntry struct {
 
 func (x *LogEntry) Reset() {
 	*x = LogEntry{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[43]
+	mi := &file_kild_container_v1_container_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3438,7 +3662,7 @@ func (x *LogEntry) String() string {
 func (*LogEntry) ProtoMessage() {}
 
 func (x *LogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[43]
+	mi := &file_kild_container_v1_container_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3451,7 +3675,7 @@ func (x *LogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogEntry.ProtoReflect.Descriptor instead.
 func (*LogEntry) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{43}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{45}
 }
 
 func (x *LogEntry) GetTimeMs() int64 {
@@ -3487,7 +3711,7 @@ type LogsRequest struct {
 
 func (x *LogsRequest) Reset() {
 	*x = LogsRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[44]
+	mi := &file_kild_container_v1_container_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3499,7 +3723,7 @@ func (x *LogsRequest) String() string {
 func (*LogsRequest) ProtoMessage() {}
 
 func (x *LogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[44]
+	mi := &file_kild_container_v1_container_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3512,7 +3736,7 @@ func (x *LogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogsRequest.ProtoReflect.Descriptor instead.
 func (*LogsRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{44}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{46}
 }
 
 func (x *LogsRequest) GetHandle() string {
@@ -3552,7 +3776,7 @@ type LogsResponse struct {
 
 func (x *LogsResponse) Reset() {
 	*x = LogsResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[45]
+	mi := &file_kild_container_v1_container_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3564,7 +3788,7 @@ func (x *LogsResponse) String() string {
 func (*LogsResponse) ProtoMessage() {}
 
 func (x *LogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[45]
+	mi := &file_kild_container_v1_container_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3577,7 +3801,7 @@ func (x *LogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LogsResponse.ProtoReflect.Descriptor instead.
 func (*LogsResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{45}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *LogsResponse) GetEntries() []*LogEntry {
@@ -3597,7 +3821,7 @@ type StatsRequest struct {
 
 func (x *StatsRequest) Reset() {
 	*x = StatsRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[46]
+	mi := &file_kild_container_v1_container_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3609,7 +3833,7 @@ func (x *StatsRequest) String() string {
 func (*StatsRequest) ProtoMessage() {}
 
 func (x *StatsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[46]
+	mi := &file_kild_container_v1_container_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3622,7 +3846,7 @@ func (x *StatsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatsRequest.ProtoReflect.Descriptor instead.
 func (*StatsRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{46}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *StatsRequest) GetHandles() []string {
@@ -3661,7 +3885,7 @@ type WorkloadStats struct {
 
 func (x *WorkloadStats) Reset() {
 	*x = WorkloadStats{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[47]
+	mi := &file_kild_container_v1_container_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3673,7 +3897,7 @@ func (x *WorkloadStats) String() string {
 func (*WorkloadStats) ProtoMessage() {}
 
 func (x *WorkloadStats) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[47]
+	mi := &file_kild_container_v1_container_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3686,7 +3910,7 @@ func (x *WorkloadStats) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkloadStats.ProtoReflect.Descriptor instead.
 func (*WorkloadStats) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{47}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *WorkloadStats) GetHandle() string {
@@ -3797,7 +4021,7 @@ type StatsResponse struct {
 
 func (x *StatsResponse) Reset() {
 	*x = StatsResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[48]
+	mi := &file_kild_container_v1_container_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3809,7 +4033,7 @@ func (x *StatsResponse) String() string {
 func (*StatsResponse) ProtoMessage() {}
 
 func (x *StatsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[48]
+	mi := &file_kild_container_v1_container_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3822,7 +4046,7 @@ func (x *StatsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StatsResponse.ProtoReflect.Descriptor instead.
 func (*StatsResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{48}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{50}
 }
 
 func (x *StatsResponse) GetTimeMs() int64 {
@@ -3843,7 +4067,7 @@ var File_kild_container_v1_container_proto protoreflect.FileDescriptor
 
 const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\n" +
-	"!kild/container/v1/container.proto\x12\x11kild.container.v1\x1a!kild/component/v1/component.proto\x1a\x19kild/files/v1/files.proto\"\x97\x06\n" +
+	"!kild/container/v1/container.proto\x12\x11kild.container.v1\x1a!kild/component/v1/component.proto\x1a\x19kild/files/v1/files.proto\"\xb8\x06\n" +
 	"\fCapabilities\x12:\n" +
 	"\tisolation\x18\x01 \x01(\x0e2\x1c.kild.container.v1.IsolationR\tisolation\x12\x19\n" +
 	"\bexec_tty\x18\x02 \x01(\bR\aexecTty\x12=\n" +
@@ -3867,7 +4091,9 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\fport_forward\x18\x0e \x01(\bR\vportForward\x12*\n" +
 	"\x11memory_soft_limit\x18\x0f \x01(\bR\x0fmemorySoftLimit\x127\n" +
 	"\x18memory_soft_limit_reason\x18\x10 \x01(\tR\x15memorySoftLimitReason\x12(\n" +
-	"\x10live_file_reload\x18\x11 \x01(\bR\x0eliveFileReload\"\x18\n" +
+	"\x10live_file_reload\x18\x11 \x01(\bR\x0eliveFileReload\x12\x1f\n" +
+	"\vvolume_init\x18\x12 \x01(\bR\n" +
+	"volumeInit\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"^\n" +
 	"\x17GetCapabilitiesResponse\x12C\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1f.kild.container.v1.CapabilitiesR\fcapabilities\"\x14\n" +
@@ -3915,13 +4141,15 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\x11memory_high_bytes\x18\x06 \x01(\x04R\x0fmemoryHighBytes\x12(\n" +
 	"\x10memory_oom_group\x18\a \x01(\bR\x0ememoryOomGroup\x12(\n" +
 	"\x10memory_low_bytes\x18\b \x01(\x04R\x0ememoryLowBytes\x12\"\n" +
-	"\room_score_adj\x18\t \x01(\x05R\voomScoreAdj\"\x94\x01\n" +
+	"\room_score_adj\x18\t \x01(\x05R\voomScoreAdj\"\xc3\x01\n" +
 	"\x05Mount\x12\x1b\n" +
 	"\tvolume_id\x18\x01 \x01(\tR\bvolumeId\x12\x12\n" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x1b\n" +
 	"\tread_only\x18\x03 \x01(\bR\breadOnly\x12\x12\n" +
 	"\x04name\x18\x04 \x01(\tR\x04name\x12)\n" +
-	"\x10lease_generation\x18\x05 \x01(\x04R\x0fleaseGeneration\"\x88\x01\n" +
+	"\x10lease_generation\x18\x05 \x01(\x04R\x0fleaseGeneration\x12\x14\n" +
+	"\x05owner\x18\x06 \x01(\tR\x05owner\x12\x17\n" +
+	"\ano_copy\x18\a \x01(\bR\x06noCopy\"\x88\x01\n" +
 	"\vNetworkJoin\x12\x1d\n" +
 	"\n" +
 	"netns_path\x18\x01 \x01(\tR\tnetnsPath\x12\x1f\n" +
@@ -3980,7 +4208,7 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa7\x03\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xed\x03\n" +
 	"\bWorkload\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x1f\n" +
 	"\vworkload_id\x18\x02 \x01(\tR\n" +
@@ -3995,7 +4223,22 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\rstarted_at_ms\x18\t \x01(\x03R\vstartedAtMs\x12$\n" +
 	"\x0efinished_at_ms\x18\n" +
 	" \x01(\x03R\ffinishedAtMs\x123\n" +
-	"\x04spec\x18\v \x01(\v2\x1f.kild.container.v1.WorkloadSpecR\x04spec\"F\n" +
+	"\x04spec\x18\v \x01(\v2\x1f.kild.container.v1.WorkloadSpecR\x04spec\x12\x12\n" +
+	"\x04user\x18\f \x01(\tR\x04user\x120\n" +
+	"\x04pull\x18\r \x01(\v2\x1c.kild.container.v1.ImagePullR\x04pull\"\xe1\x01\n" +
+	"\tImagePull\x12\x10\n" +
+	"\x03ref\x18\x01 \x01(\tR\x03ref\x12\x14\n" +
+	"\x05phase\x18\x02 \x01(\tR\x05phase\x124\n" +
+	"\x06layers\x18\x03 \x03(\v2\x1c.kild.container.v1.PullLayerR\x06layers\x12\"\n" +
+	"\rstarted_at_ms\x18\x04 \x01(\x03R\vstartedAtMs\x12$\n" +
+	"\x0efinished_at_ms\x18\x05 \x01(\x03R\ffinishedAtMs\x12\x16\n" +
+	"\x06cached\x18\x06 \x01(\bR\x06cached\x12\x14\n" +
+	"\x05error\x18\a \x01(\tR\x05error\"c\n" +
+	"\tPullLayer\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x18\n" +
+	"\acurrent\x18\x03 \x01(\x04R\acurrent\x12\x14\n" +
+	"\x05total\x18\x04 \x01(\x04R\x05total\"F\n" +
 	"\x0fValidateRequest\x123\n" +
 	"\x04spec\x18\x01 \x01(\v2\x1f.kild.container.v1.WorkloadSpecR\x04spec\"T\n" +
 	"\x10ValidateResponse\x12@\n" +
@@ -4200,7 +4443,7 @@ func file_kild_container_v1_container_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_container_v1_container_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_kild_container_v1_container_proto_msgTypes = make([]protoimpl.MessageInfo, 55)
+var file_kild_container_v1_container_proto_msgTypes = make([]protoimpl.MessageInfo, 57)
 var file_kild_container_v1_container_proto_goTypes = []any{
 	(Isolation)(0),                  // 0: kild.container.v1.Isolation
 	(Checkpoint)(0),                 // 1: kild.container.v1.Checkpoint
@@ -4229,50 +4472,52 @@ var file_kild_container_v1_container_proto_goTypes = []any{
 	(*StopPolicy)(nil),              // 24: kild.container.v1.StopPolicy
 	(*WorkloadSpec)(nil),            // 25: kild.container.v1.WorkloadSpec
 	(*Workload)(nil),                // 26: kild.container.v1.Workload
-	(*ValidateRequest)(nil),         // 27: kild.container.v1.ValidateRequest
-	(*ValidateResponse)(nil),        // 28: kild.container.v1.ValidateResponse
-	(*ApplyRequest)(nil),            // 29: kild.container.v1.ApplyRequest
-	(*ApplyResponse)(nil),           // 30: kild.container.v1.ApplyResponse
-	(*WatchRequest)(nil),            // 31: kild.container.v1.WatchRequest
-	(*WatchResponse)(nil),           // 32: kild.container.v1.WatchResponse
-	(*StopRequest)(nil),             // 33: kild.container.v1.StopRequest
-	(*StopResponse)(nil),            // 34: kild.container.v1.StopResponse
-	(*SignalRequest)(nil),           // 35: kild.container.v1.SignalRequest
-	(*SignalResponse)(nil),          // 36: kild.container.v1.SignalResponse
-	(*DeleteRequest)(nil),           // 37: kild.container.v1.DeleteRequest
-	(*DeleteResponse)(nil),          // 38: kild.container.v1.DeleteResponse
-	(*UpdateRequest)(nil),           // 39: kild.container.v1.UpdateRequest
-	(*UpdateResponse)(nil),          // 40: kild.container.v1.UpdateResponse
-	(*ListRequest)(nil),             // 41: kild.container.v1.ListRequest
-	(*ListResponse)(nil),            // 42: kild.container.v1.ListResponse
-	(*RecoverRequest)(nil),          // 43: kild.container.v1.RecoverRequest
-	(*RecoverResponse)(nil),         // 44: kild.container.v1.RecoverResponse
-	(*ExecStart)(nil),               // 45: kild.container.v1.ExecStart
-	(*Resize)(nil),                  // 46: kild.container.v1.Resize
-	(*ExecRequest)(nil),             // 47: kild.container.v1.ExecRequest
-	(*ExecResponse)(nil),            // 48: kild.container.v1.ExecResponse
-	(*PortForwardStart)(nil),        // 49: kild.container.v1.PortForwardStart
-	(*PortForwardRequest)(nil),      // 50: kild.container.v1.PortForwardRequest
-	(*PortForwardResponse)(nil),     // 51: kild.container.v1.PortForwardResponse
-	(*LogEntry)(nil),                // 52: kild.container.v1.LogEntry
-	(*LogsRequest)(nil),             // 53: kild.container.v1.LogsRequest
-	(*LogsResponse)(nil),            // 54: kild.container.v1.LogsResponse
-	(*StatsRequest)(nil),            // 55: kild.container.v1.StatsRequest
-	(*WorkloadStats)(nil),           // 56: kild.container.v1.WorkloadStats
-	(*StatsResponse)(nil),           // 57: kild.container.v1.StatsResponse
-	nil,                             // 58: kild.container.v1.FingerprintResponse.AttributesEntry
-	nil,                             // 59: kild.container.v1.WorkloadSpec.EnvEntry
-	nil,                             // 60: kild.container.v1.WorkloadSpec.RuntimeHintsEntry
-	nil,                             // 61: kild.container.v1.WorkloadSpec.LabelsEntry
-	nil,                             // 62: kild.container.v1.ListRequest.LabelsEntry
-	nil,                             // 63: kild.container.v1.ExecStart.EnvEntry
-	(*v1.Diagnostics)(nil),          // 64: kild.component.v1.Diagnostics
-	(*v11.FilesRequest)(nil),        // 65: kild.files.v1.FilesRequest
-	(*v11.ReadFileRequest)(nil),     // 66: kild.files.v1.ReadFileRequest
-	(*v11.WriteFileRequest)(nil),    // 67: kild.files.v1.WriteFileRequest
-	(*v11.FilesResponse)(nil),       // 68: kild.files.v1.FilesResponse
-	(*v11.ReadFileResponse)(nil),    // 69: kild.files.v1.ReadFileResponse
-	(*v11.WriteFileResponse)(nil),   // 70: kild.files.v1.WriteFileResponse
+	(*ImagePull)(nil),               // 27: kild.container.v1.ImagePull
+	(*PullLayer)(nil),               // 28: kild.container.v1.PullLayer
+	(*ValidateRequest)(nil),         // 29: kild.container.v1.ValidateRequest
+	(*ValidateResponse)(nil),        // 30: kild.container.v1.ValidateResponse
+	(*ApplyRequest)(nil),            // 31: kild.container.v1.ApplyRequest
+	(*ApplyResponse)(nil),           // 32: kild.container.v1.ApplyResponse
+	(*WatchRequest)(nil),            // 33: kild.container.v1.WatchRequest
+	(*WatchResponse)(nil),           // 34: kild.container.v1.WatchResponse
+	(*StopRequest)(nil),             // 35: kild.container.v1.StopRequest
+	(*StopResponse)(nil),            // 36: kild.container.v1.StopResponse
+	(*SignalRequest)(nil),           // 37: kild.container.v1.SignalRequest
+	(*SignalResponse)(nil),          // 38: kild.container.v1.SignalResponse
+	(*DeleteRequest)(nil),           // 39: kild.container.v1.DeleteRequest
+	(*DeleteResponse)(nil),          // 40: kild.container.v1.DeleteResponse
+	(*UpdateRequest)(nil),           // 41: kild.container.v1.UpdateRequest
+	(*UpdateResponse)(nil),          // 42: kild.container.v1.UpdateResponse
+	(*ListRequest)(nil),             // 43: kild.container.v1.ListRequest
+	(*ListResponse)(nil),            // 44: kild.container.v1.ListResponse
+	(*RecoverRequest)(nil),          // 45: kild.container.v1.RecoverRequest
+	(*RecoverResponse)(nil),         // 46: kild.container.v1.RecoverResponse
+	(*ExecStart)(nil),               // 47: kild.container.v1.ExecStart
+	(*Resize)(nil),                  // 48: kild.container.v1.Resize
+	(*ExecRequest)(nil),             // 49: kild.container.v1.ExecRequest
+	(*ExecResponse)(nil),            // 50: kild.container.v1.ExecResponse
+	(*PortForwardStart)(nil),        // 51: kild.container.v1.PortForwardStart
+	(*PortForwardRequest)(nil),      // 52: kild.container.v1.PortForwardRequest
+	(*PortForwardResponse)(nil),     // 53: kild.container.v1.PortForwardResponse
+	(*LogEntry)(nil),                // 54: kild.container.v1.LogEntry
+	(*LogsRequest)(nil),             // 55: kild.container.v1.LogsRequest
+	(*LogsResponse)(nil),            // 56: kild.container.v1.LogsResponse
+	(*StatsRequest)(nil),            // 57: kild.container.v1.StatsRequest
+	(*WorkloadStats)(nil),           // 58: kild.container.v1.WorkloadStats
+	(*StatsResponse)(nil),           // 59: kild.container.v1.StatsResponse
+	nil,                             // 60: kild.container.v1.FingerprintResponse.AttributesEntry
+	nil,                             // 61: kild.container.v1.WorkloadSpec.EnvEntry
+	nil,                             // 62: kild.container.v1.WorkloadSpec.RuntimeHintsEntry
+	nil,                             // 63: kild.container.v1.WorkloadSpec.LabelsEntry
+	nil,                             // 64: kild.container.v1.ListRequest.LabelsEntry
+	nil,                             // 65: kild.container.v1.ExecStart.EnvEntry
+	(*v1.Diagnostics)(nil),          // 66: kild.component.v1.Diagnostics
+	(*v11.FilesRequest)(nil),        // 67: kild.files.v1.FilesRequest
+	(*v11.ReadFileRequest)(nil),     // 68: kild.files.v1.ReadFileRequest
+	(*v11.WriteFileRequest)(nil),    // 69: kild.files.v1.WriteFileRequest
+	(*v11.FilesResponse)(nil),       // 70: kild.files.v1.FilesResponse
+	(*v11.ReadFileResponse)(nil),    // 71: kild.files.v1.ReadFileResponse
+	(*v11.WriteFileResponse)(nil),   // 72: kild.files.v1.WriteFileResponse
 }
 var file_kild_container_v1_container_proto_depIdxs = []int32{
 	0,  // 0: kild.container.v1.Capabilities.isolation:type_name -> kild.container.v1.Isolation
@@ -4282,13 +4527,13 @@ var file_kild_container_v1_container_proto_depIdxs = []int32{
 	3,  // 4: kild.container.v1.Capabilities.emulated_architectures:type_name -> kild.container.v1.Architecture
 	9,  // 5: kild.container.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.container.v1.Capabilities
 	3,  // 6: kild.container.v1.FingerprintResponse.architecture:type_name -> kild.container.v1.Architecture
-	58, // 7: kild.container.v1.FingerprintResponse.attributes:type_name -> kild.container.v1.FingerprintResponse.AttributesEntry
+	60, // 7: kild.container.v1.FingerprintResponse.attributes:type_name -> kild.container.v1.FingerprintResponse.AttributesEntry
 	4,  // 8: kild.container.v1.Port.protocol:type_name -> kild.container.v1.Protocol
 	22, // 9: kild.container.v1.HealthCheck.http:type_name -> kild.container.v1.HttpProbe
 	14, // 10: kild.container.v1.WorkloadSpec.image:type_name -> kild.container.v1.Image
 	3,  // 11: kild.container.v1.WorkloadSpec.architecture:type_name -> kild.container.v1.Architecture
 	15, // 12: kild.container.v1.WorkloadSpec.process:type_name -> kild.container.v1.Process
-	59, // 13: kild.container.v1.WorkloadSpec.env:type_name -> kild.container.v1.WorkloadSpec.EnvEntry
+	61, // 13: kild.container.v1.WorkloadSpec.env:type_name -> kild.container.v1.WorkloadSpec.EnvEntry
 	16, // 14: kild.container.v1.WorkloadSpec.secrets:type_name -> kild.container.v1.SecretRef
 	17, // 15: kild.container.v1.WorkloadSpec.files:type_name -> kild.container.v1.FileMount
 	18, // 16: kild.container.v1.WorkloadSpec.resources:type_name -> kild.container.v1.Resources
@@ -4296,73 +4541,75 @@ var file_kild_container_v1_container_proto_depIdxs = []int32{
 	21, // 18: kild.container.v1.WorkloadSpec.ports:type_name -> kild.container.v1.Port
 	23, // 19: kild.container.v1.WorkloadSpec.health:type_name -> kild.container.v1.HealthCheck
 	24, // 20: kild.container.v1.WorkloadSpec.stop:type_name -> kild.container.v1.StopPolicy
-	60, // 21: kild.container.v1.WorkloadSpec.runtime_hints:type_name -> kild.container.v1.WorkloadSpec.RuntimeHintsEntry
-	61, // 22: kild.container.v1.WorkloadSpec.labels:type_name -> kild.container.v1.WorkloadSpec.LabelsEntry
+	62, // 21: kild.container.v1.WorkloadSpec.runtime_hints:type_name -> kild.container.v1.WorkloadSpec.RuntimeHintsEntry
+	63, // 22: kild.container.v1.WorkloadSpec.labels:type_name -> kild.container.v1.WorkloadSpec.LabelsEntry
 	20, // 23: kild.container.v1.WorkloadSpec.network:type_name -> kild.container.v1.NetworkJoin
 	5,  // 24: kild.container.v1.Workload.state:type_name -> kild.container.v1.WorkloadState
 	6,  // 25: kild.container.v1.Workload.health:type_name -> kild.container.v1.Health
 	25, // 26: kild.container.v1.Workload.spec:type_name -> kild.container.v1.WorkloadSpec
-	25, // 27: kild.container.v1.ValidateRequest.spec:type_name -> kild.container.v1.WorkloadSpec
-	64, // 28: kild.container.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
-	25, // 29: kild.container.v1.ApplyRequest.spec:type_name -> kild.container.v1.WorkloadSpec
-	26, // 30: kild.container.v1.ApplyResponse.workload:type_name -> kild.container.v1.Workload
-	7,  // 31: kild.container.v1.WatchResponse.type:type_name -> kild.container.v1.EventType
-	26, // 32: kild.container.v1.WatchResponse.workload:type_name -> kild.container.v1.Workload
-	26, // 33: kild.container.v1.StopResponse.workload:type_name -> kild.container.v1.Workload
-	18, // 34: kild.container.v1.UpdateRequest.resources:type_name -> kild.container.v1.Resources
-	17, // 35: kild.container.v1.UpdateRequest.files:type_name -> kild.container.v1.FileMount
-	26, // 36: kild.container.v1.UpdateResponse.workload:type_name -> kild.container.v1.Workload
-	62, // 37: kild.container.v1.ListRequest.labels:type_name -> kild.container.v1.ListRequest.LabelsEntry
-	26, // 38: kild.container.v1.ListResponse.workloads:type_name -> kild.container.v1.Workload
-	26, // 39: kild.container.v1.RecoverResponse.workloads:type_name -> kild.container.v1.Workload
-	63, // 40: kild.container.v1.ExecStart.env:type_name -> kild.container.v1.ExecStart.EnvEntry
-	45, // 41: kild.container.v1.ExecRequest.start:type_name -> kild.container.v1.ExecStart
-	46, // 42: kild.container.v1.ExecRequest.resize:type_name -> kild.container.v1.Resize
-	49, // 43: kild.container.v1.PortForwardRequest.start:type_name -> kild.container.v1.PortForwardStart
-	8,  // 44: kild.container.v1.LogEntry.stream:type_name -> kild.container.v1.LogStream
-	52, // 45: kild.container.v1.LogsResponse.entries:type_name -> kild.container.v1.LogEntry
-	56, // 46: kild.container.v1.StatsResponse.stats:type_name -> kild.container.v1.WorkloadStats
-	10, // 47: kild.container.v1.ContainerService.GetCapabilities:input_type -> kild.container.v1.GetCapabilitiesRequest
-	12, // 48: kild.container.v1.ContainerService.Fingerprint:input_type -> kild.container.v1.FingerprintRequest
-	27, // 49: kild.container.v1.ContainerService.Validate:input_type -> kild.container.v1.ValidateRequest
-	29, // 50: kild.container.v1.ContainerService.Apply:input_type -> kild.container.v1.ApplyRequest
-	31, // 51: kild.container.v1.ContainerService.Watch:input_type -> kild.container.v1.WatchRequest
-	33, // 52: kild.container.v1.ContainerService.Stop:input_type -> kild.container.v1.StopRequest
-	35, // 53: kild.container.v1.ContainerService.Signal:input_type -> kild.container.v1.SignalRequest
-	37, // 54: kild.container.v1.ContainerService.Delete:input_type -> kild.container.v1.DeleteRequest
-	39, // 55: kild.container.v1.ContainerService.Update:input_type -> kild.container.v1.UpdateRequest
-	41, // 56: kild.container.v1.ContainerService.List:input_type -> kild.container.v1.ListRequest
-	43, // 57: kild.container.v1.ContainerService.Recover:input_type -> kild.container.v1.RecoverRequest
-	47, // 58: kild.container.v1.ContainerService.Exec:input_type -> kild.container.v1.ExecRequest
-	53, // 59: kild.container.v1.ContainerService.Logs:input_type -> kild.container.v1.LogsRequest
-	55, // 60: kild.container.v1.ContainerService.Stats:input_type -> kild.container.v1.StatsRequest
-	65, // 61: kild.container.v1.ContainerService.Files:input_type -> kild.files.v1.FilesRequest
-	66, // 62: kild.container.v1.ContainerService.ReadFile:input_type -> kild.files.v1.ReadFileRequest
-	67, // 63: kild.container.v1.ContainerService.WriteFile:input_type -> kild.files.v1.WriteFileRequest
-	50, // 64: kild.container.v1.ContainerService.PortForward:input_type -> kild.container.v1.PortForwardRequest
-	11, // 65: kild.container.v1.ContainerService.GetCapabilities:output_type -> kild.container.v1.GetCapabilitiesResponse
-	13, // 66: kild.container.v1.ContainerService.Fingerprint:output_type -> kild.container.v1.FingerprintResponse
-	28, // 67: kild.container.v1.ContainerService.Validate:output_type -> kild.container.v1.ValidateResponse
-	30, // 68: kild.container.v1.ContainerService.Apply:output_type -> kild.container.v1.ApplyResponse
-	32, // 69: kild.container.v1.ContainerService.Watch:output_type -> kild.container.v1.WatchResponse
-	34, // 70: kild.container.v1.ContainerService.Stop:output_type -> kild.container.v1.StopResponse
-	36, // 71: kild.container.v1.ContainerService.Signal:output_type -> kild.container.v1.SignalResponse
-	38, // 72: kild.container.v1.ContainerService.Delete:output_type -> kild.container.v1.DeleteResponse
-	40, // 73: kild.container.v1.ContainerService.Update:output_type -> kild.container.v1.UpdateResponse
-	42, // 74: kild.container.v1.ContainerService.List:output_type -> kild.container.v1.ListResponse
-	44, // 75: kild.container.v1.ContainerService.Recover:output_type -> kild.container.v1.RecoverResponse
-	48, // 76: kild.container.v1.ContainerService.Exec:output_type -> kild.container.v1.ExecResponse
-	54, // 77: kild.container.v1.ContainerService.Logs:output_type -> kild.container.v1.LogsResponse
-	57, // 78: kild.container.v1.ContainerService.Stats:output_type -> kild.container.v1.StatsResponse
-	68, // 79: kild.container.v1.ContainerService.Files:output_type -> kild.files.v1.FilesResponse
-	69, // 80: kild.container.v1.ContainerService.ReadFile:output_type -> kild.files.v1.ReadFileResponse
-	70, // 81: kild.container.v1.ContainerService.WriteFile:output_type -> kild.files.v1.WriteFileResponse
-	51, // 82: kild.container.v1.ContainerService.PortForward:output_type -> kild.container.v1.PortForwardResponse
-	65, // [65:83] is the sub-list for method output_type
-	47, // [47:65] is the sub-list for method input_type
-	47, // [47:47] is the sub-list for extension type_name
-	47, // [47:47] is the sub-list for extension extendee
-	0,  // [0:47] is the sub-list for field type_name
+	27, // 27: kild.container.v1.Workload.pull:type_name -> kild.container.v1.ImagePull
+	28, // 28: kild.container.v1.ImagePull.layers:type_name -> kild.container.v1.PullLayer
+	25, // 29: kild.container.v1.ValidateRequest.spec:type_name -> kild.container.v1.WorkloadSpec
+	66, // 30: kild.container.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	25, // 31: kild.container.v1.ApplyRequest.spec:type_name -> kild.container.v1.WorkloadSpec
+	26, // 32: kild.container.v1.ApplyResponse.workload:type_name -> kild.container.v1.Workload
+	7,  // 33: kild.container.v1.WatchResponse.type:type_name -> kild.container.v1.EventType
+	26, // 34: kild.container.v1.WatchResponse.workload:type_name -> kild.container.v1.Workload
+	26, // 35: kild.container.v1.StopResponse.workload:type_name -> kild.container.v1.Workload
+	18, // 36: kild.container.v1.UpdateRequest.resources:type_name -> kild.container.v1.Resources
+	17, // 37: kild.container.v1.UpdateRequest.files:type_name -> kild.container.v1.FileMount
+	26, // 38: kild.container.v1.UpdateResponse.workload:type_name -> kild.container.v1.Workload
+	64, // 39: kild.container.v1.ListRequest.labels:type_name -> kild.container.v1.ListRequest.LabelsEntry
+	26, // 40: kild.container.v1.ListResponse.workloads:type_name -> kild.container.v1.Workload
+	26, // 41: kild.container.v1.RecoverResponse.workloads:type_name -> kild.container.v1.Workload
+	65, // 42: kild.container.v1.ExecStart.env:type_name -> kild.container.v1.ExecStart.EnvEntry
+	47, // 43: kild.container.v1.ExecRequest.start:type_name -> kild.container.v1.ExecStart
+	48, // 44: kild.container.v1.ExecRequest.resize:type_name -> kild.container.v1.Resize
+	51, // 45: kild.container.v1.PortForwardRequest.start:type_name -> kild.container.v1.PortForwardStart
+	8,  // 46: kild.container.v1.LogEntry.stream:type_name -> kild.container.v1.LogStream
+	54, // 47: kild.container.v1.LogsResponse.entries:type_name -> kild.container.v1.LogEntry
+	58, // 48: kild.container.v1.StatsResponse.stats:type_name -> kild.container.v1.WorkloadStats
+	10, // 49: kild.container.v1.ContainerService.GetCapabilities:input_type -> kild.container.v1.GetCapabilitiesRequest
+	12, // 50: kild.container.v1.ContainerService.Fingerprint:input_type -> kild.container.v1.FingerprintRequest
+	29, // 51: kild.container.v1.ContainerService.Validate:input_type -> kild.container.v1.ValidateRequest
+	31, // 52: kild.container.v1.ContainerService.Apply:input_type -> kild.container.v1.ApplyRequest
+	33, // 53: kild.container.v1.ContainerService.Watch:input_type -> kild.container.v1.WatchRequest
+	35, // 54: kild.container.v1.ContainerService.Stop:input_type -> kild.container.v1.StopRequest
+	37, // 55: kild.container.v1.ContainerService.Signal:input_type -> kild.container.v1.SignalRequest
+	39, // 56: kild.container.v1.ContainerService.Delete:input_type -> kild.container.v1.DeleteRequest
+	41, // 57: kild.container.v1.ContainerService.Update:input_type -> kild.container.v1.UpdateRequest
+	43, // 58: kild.container.v1.ContainerService.List:input_type -> kild.container.v1.ListRequest
+	45, // 59: kild.container.v1.ContainerService.Recover:input_type -> kild.container.v1.RecoverRequest
+	49, // 60: kild.container.v1.ContainerService.Exec:input_type -> kild.container.v1.ExecRequest
+	55, // 61: kild.container.v1.ContainerService.Logs:input_type -> kild.container.v1.LogsRequest
+	57, // 62: kild.container.v1.ContainerService.Stats:input_type -> kild.container.v1.StatsRequest
+	67, // 63: kild.container.v1.ContainerService.Files:input_type -> kild.files.v1.FilesRequest
+	68, // 64: kild.container.v1.ContainerService.ReadFile:input_type -> kild.files.v1.ReadFileRequest
+	69, // 65: kild.container.v1.ContainerService.WriteFile:input_type -> kild.files.v1.WriteFileRequest
+	52, // 66: kild.container.v1.ContainerService.PortForward:input_type -> kild.container.v1.PortForwardRequest
+	11, // 67: kild.container.v1.ContainerService.GetCapabilities:output_type -> kild.container.v1.GetCapabilitiesResponse
+	13, // 68: kild.container.v1.ContainerService.Fingerprint:output_type -> kild.container.v1.FingerprintResponse
+	30, // 69: kild.container.v1.ContainerService.Validate:output_type -> kild.container.v1.ValidateResponse
+	32, // 70: kild.container.v1.ContainerService.Apply:output_type -> kild.container.v1.ApplyResponse
+	34, // 71: kild.container.v1.ContainerService.Watch:output_type -> kild.container.v1.WatchResponse
+	36, // 72: kild.container.v1.ContainerService.Stop:output_type -> kild.container.v1.StopResponse
+	38, // 73: kild.container.v1.ContainerService.Signal:output_type -> kild.container.v1.SignalResponse
+	40, // 74: kild.container.v1.ContainerService.Delete:output_type -> kild.container.v1.DeleteResponse
+	42, // 75: kild.container.v1.ContainerService.Update:output_type -> kild.container.v1.UpdateResponse
+	44, // 76: kild.container.v1.ContainerService.List:output_type -> kild.container.v1.ListResponse
+	46, // 77: kild.container.v1.ContainerService.Recover:output_type -> kild.container.v1.RecoverResponse
+	50, // 78: kild.container.v1.ContainerService.Exec:output_type -> kild.container.v1.ExecResponse
+	56, // 79: kild.container.v1.ContainerService.Logs:output_type -> kild.container.v1.LogsResponse
+	59, // 80: kild.container.v1.ContainerService.Stats:output_type -> kild.container.v1.StatsResponse
+	70, // 81: kild.container.v1.ContainerService.Files:output_type -> kild.files.v1.FilesResponse
+	71, // 82: kild.container.v1.ContainerService.ReadFile:output_type -> kild.files.v1.ReadFileResponse
+	72, // 83: kild.container.v1.ContainerService.WriteFile:output_type -> kild.files.v1.WriteFileResponse
+	53, // 84: kild.container.v1.ContainerService.PortForward:output_type -> kild.container.v1.PortForwardResponse
+	67, // [67:85] is the sub-list for method output_type
+	49, // [49:67] is the sub-list for method input_type
+	49, // [49:49] is the sub-list for extension type_name
+	49, // [49:49] is the sub-list for extension extendee
+	0,  // [0:49] is the sub-list for field type_name
 }
 
 func init() { file_kild_container_v1_container_proto_init() }
@@ -4374,23 +4621,23 @@ func file_kild_container_v1_container_proto_init() {
 		(*HealthCheck_Exec)(nil),
 		(*HealthCheck_Http)(nil),
 	}
-	file_kild_container_v1_container_proto_msgTypes[38].OneofWrappers = []any{
+	file_kild_container_v1_container_proto_msgTypes[40].OneofWrappers = []any{
 		(*ExecRequest_Start)(nil),
 		(*ExecRequest_Stdin)(nil),
 		(*ExecRequest_Resize)(nil),
 		(*ExecRequest_CloseStdin)(nil),
 	}
-	file_kild_container_v1_container_proto_msgTypes[39].OneofWrappers = []any{
+	file_kild_container_v1_container_proto_msgTypes[41].OneofWrappers = []any{
 		(*ExecResponse_Stdout)(nil),
 		(*ExecResponse_Stderr)(nil),
 		(*ExecResponse_ExitCode)(nil),
 	}
-	file_kild_container_v1_container_proto_msgTypes[41].OneofWrappers = []any{
+	file_kild_container_v1_container_proto_msgTypes[43].OneofWrappers = []any{
 		(*PortForwardRequest_Start)(nil),
 		(*PortForwardRequest_Data)(nil),
 		(*PortForwardRequest_CloseWrite)(nil),
 	}
-	file_kild_container_v1_container_proto_msgTypes[42].OneofWrappers = []any{
+	file_kild_container_v1_container_proto_msgTypes[44].OneofWrappers = []any{
 		(*PortForwardResponse_Connected)(nil),
 		(*PortForwardResponse_Data)(nil),
 	}
@@ -4400,7 +4647,7 @@ func file_kild_container_v1_container_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_container_v1_container_proto_rawDesc), len(file_kild_container_v1_container_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   55,
+			NumMessages:   57,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

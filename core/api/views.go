@@ -12,11 +12,11 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/helpers"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/vars"
-	"github.com/lu2000luk/kild/sdk/go/sim"
 )
 
 // View models: the shapes the dashboard renders (web/src/api/types.ts). Each
@@ -67,7 +67,8 @@ type SourceView struct {
 type VolumeView struct {
 	ID          string `json:"id"`
 	Name        string `json:"name"`
-	UsedBytes   int64  `json:"usedBytes"`
+	UsedBytes   int64  `json:"usedBytes" doc:"Space used, as the volume driver measured it; 0 unless usage is measured."`
+	Usage       string `json:"usage" enum:"measured,notDeployed,unknown" doc:"measured: usedBytes is the driver's. notDeployed: no data on disk yet (it is created on its service's first deployment). unknown: being measured. Live: volumes.usage events."`
 	SizeBytes   int64  `json:"sizeBytes" doc:"Its own size, or its size group's max (shared with the group's other volumes)."`
 	MountPath   string `json:"mountPath"`
 	VolumeGroup string `json:"volumeGroup,omitempty" doc:"The size group it shares, if any."`
@@ -83,7 +84,8 @@ type StatusView struct {
 	LastDeployFailed   bool   `json:"lastDeployFailed"`
 	FailedDeploymentID string `json:"failedDeploymentId,omitempty" doc:"The failed deployment, when lastDeployFailed."`
 	// Restarting: the serving deployment's process is being restarted (same deployment, fresh process).
-	Restarting bool `json:"restarting"`
+	Restarting bool   `json:"restarting"`
+	BlockedBy  string `json:"blockedBy,omitempty" doc:"Failed because a service it depends on failed: that service's name (\"A and B\" for several). It redeploys by itself once that one runs again (gates.dependencies.redeploy)."`
 }
 
 // resourceStatus is what a node shows: the newest deployment, unless it
@@ -108,6 +110,32 @@ func resourceStatus(latest, serving *domain.Deployment, restarting bool) *Status
 	return out
 }
 
+// blockedBy names the dependencies whose failure stopped d (failed at
+// deploy.StepDependency) and that still don't run, for its card (D80).
+func blockedBy(d *domain.Deployment, latest, serving map[string]*domain.Deployment) string {
+	if d == nil || d.State != domain.DeployFailed || d.Step != deploy.StepDependency {
+		return ""
+	}
+	snap := deploy.ReadSnapshot(d)
+	if snap.Resource == nil {
+		return ""
+	}
+	var names []string
+	for _, dep := range snap.Resource.DependsOn {
+		l := latest[dep.Service]
+		if l == nil || l.State == domain.DeployActive || (serving[dep.Service] != nil && serving[dep.Service].State == domain.DeployActive) {
+			continue
+		}
+		if ds := deploy.ReadSnapshot(l); ds.Resource != nil && ds.Resource.Name != "" {
+			names = append(names, ds.Resource.Name)
+		}
+	}
+	if len(names) > 1 {
+		return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+	}
+	return strings.Join(names, "")
+}
+
 // ResourceView is a resource on the canvas: its spec joined with layout and status.
 type ResourceView struct {
 	ID            string              `json:"id"`
@@ -119,20 +147,52 @@ type ResourceView struct {
 	Icon          domain.Icon         `json:"icon"`
 	Source        *SourceView         `json:"source,omitempty"`
 	URL           string              `json:"url,omitempty"`
+	Applied       []AppliedDomain     `json:"appliedDomains,omitempty" doc:"Services: the web domains it answers on in the applied configuration (the head revision, not staged edits): generated first, then custom, each in Settings order. TCP and UDP ports are left out. The canvas card links them (D75)."`
 	InternalHost  string              `json:"internalHost"`
+	HTTPPort      int                 `json:"httpPort,omitempty" doc:"Services: the port it serves HTTP on (its PORT), where web domains without a targetPort go (D73)."`
 	Position      Position            `json:"position"`
 	Volumes       []VolumeView        `json:"volumes" doc:"Attached volumes, in mount order."`
 	Files         []FileView          `json:"files" doc:"Mounted single files (D24), in tab order."`
-	UsedBytes     int64               `json:"usedBytes,omitempty" doc:"Volumes: space used."`
+	UsedBytes     int64               `json:"usedBytes,omitempty" doc:"Volumes: space used, as the volume driver measured it."`
+	Usage         string              `json:"usage,omitempty" enum:"measured,notDeployed,unknown" doc:"Volumes: whether usedBytes is measured, the volume has no data on disk yet, or its usage is being measured (VolumeView.usage)."`
 	SizeBytes     int64               `json:"sizeBytes,omitempty" doc:"Volumes: size, or the size group's max (shared)."`
 	VolumeGroup   string              `json:"volumeGroup,omitempty" doc:"Volumes: the size group it shares (environment view volumeGroups)."`
 	References    []string            `json:"references" doc:"Resources this one references through its variables (derived, read-only)."`
 	Status        *StatusView         `json:"status,omitempty"`
-	ConfigSchema  json.RawMessage     `json:"configSchema,omitempty"`
 	Config        map[string]any      `json:"config,omitempty"`
 
 	// DependsOn: what it waits for when it starts (core/gates); the canvas draws it as its own arrow.
 	DependsOn []domain.Dependency `json:"dependsOn,omitempty"`
+
+	// RouteErrors: what its router can't serve now (D78); live as routes.status on the environment's topic.
+	RouteErrors []deploy.RouteError `json:"routeErrors,omitempty" doc:"Routes of this service its router can't serve now: a TCP/UDP port that can't be opened (in use, no privilege), a route left out as invalid, web routes the router can't load. Each says what to do. Live: routes.status events."`
+}
+
+// AppliedDomain is a web domain of a service's applied configuration.
+type AppliedDomain struct {
+	Kind string `json:"kind" enum:"generated,custom"`
+	Host string `json:"host" doc:"Hostname; a wildcard custom domain keeps its *. prefix."`
+}
+
+// appliedDomains is r's web domains, generated first (served at once) then
+// custom (they may still wait for DNS), each in config order, without repeats.
+func appliedDomains(r *domain.Resource) []AppliedDomain {
+	if r == nil {
+		return nil
+	}
+	var doms []AppliedDomain
+	_ = remarshal(specOf(r).Config["domains"], &doms)
+	var out []AppliedDomain
+	seen := map[string]bool{}
+	for _, kind := range []string{"generated", "custom"} {
+		for _, d := range doms {
+			if d.Kind == kind && d.Host != "" && !seen[d.Host] {
+				seen[d.Host] = true
+				out = append(out, d)
+			}
+		}
+	}
+	return out
 }
 
 // WireRef is a wire between two resources (a < b) and why it exists (D42:
@@ -154,6 +214,7 @@ type StagedChange struct {
 	Before       any    `json:"before,omitempty"`
 	After        any    `json:"after,omitempty"`
 	Summary      string `json:"summary"`
+	Impact       Impact `json:"impact" enum:"none,restart,deploy" doc:"What applying it needs (D74): none (applies at once), restart (new processes with the running image, no build) or deploy."`
 }
 
 // AuthorView names who made something, for every project member (no user list needed).
@@ -202,6 +263,7 @@ type ChangesetView struct {
 	UpdatedAt     time.Time             `json:"updatedAt"`
 	Changes       []StagedChange        `json:"changes"`
 	Diff          domain.DocumentDiff   `json:"diff" doc:"The raw document diff (what kild plan shows)."`
+	Impact        Impact                `json:"impact" enum:"none,restart,deploy" doc:"The most any change needs (D74): the dashboard's Deploy turns into Restart for restart, Apply for none."`
 }
 
 type EnvironmentView struct {
@@ -212,8 +274,12 @@ type EnvironmentView struct {
 	VolumeGroups []VolumeGroupView   `json:"volumeGroups" doc:"Volume size groups (D48) with what their volumes use together."`
 	SharedFiles  []SharedFileView    `json:"sharedFiles" doc:"Files mounted by several services (D24), by name."`
 	Changeset    *ChangesetView      `json:"changeset"`
+	InstantApply bool                `json:"instantApply" doc:"Changes you stage that need nothing (impact none) are applied at once (envs.changes.instant_apply; not on environments that need approval unless envs.changes.instant_skips_approval)."`
 	OtherDrafts  []ChangesetView     `json:"otherDrafts" doc:"Other members' staged drafts in this environment (presence: who may soon deploy what)."`
 	Seq          uint64              `json:"seq" doc:"Head seq of the event log when the snapshot was taken: subscribe to env.<id> from here."`
+
+	// ConfigSchemas: once per kind, not per resource (D87): a schema is ~29 KB, and per resource it overflowed live frames.
+	ConfigSchemas map[domain.ResourceKind]json.RawMessage `json:"configSchemas" doc:"The config JSON Schema (the Settings form) of each resource kind in the view, by kind. Resources and their live events don't carry it: look it up here by the resource's kind. A live resource.created of a kind missing here means: refetch the view."`
 }
 
 // ViewLimits are the limits the canvas enforces before the server would refuse.
@@ -233,6 +299,7 @@ type DeploymentView struct {
 	Node      string `json:"node,omitempty" doc:"The server it runs on."`
 	// ContainerBackend is the container component instance that runs it ("agent:container" when the agent hosts it).
 	ContainerBackend string `json:"containerBackend,omitempty"`
+	TriggeredByName  string `json:"triggeredByName,omitempty" doc:"The name of the user who started it, as it was then (triggeredBy is their id)."`
 }
 
 // deploymentMeta is kept in the deployment snapshot next to the resource.
@@ -243,6 +310,7 @@ type deploymentMeta struct {
 	RepoURL   string            `json:"repoUrl,omitempty"`
 	Node      string            `json:"node,omitempty"`
 	Bindings  map[string]string `json:"bindings,omitempty"`
+	ByName    string            `json:"triggeredByName,omitempty"`
 }
 
 // thisHost names this server in deployment views.
@@ -257,7 +325,7 @@ var thisHost = func() string {
 func deploymentView(d *domain.Deployment) DeploymentView {
 	var m deploymentMeta
 	_ = json.Unmarshal(d.Snapshot, &m)
-	v := DeploymentView{Deployment: *d, Title: m.Title, CommitSha: m.CommitSha, RepoURL: m.RepoURL, Node: m.Node, ContainerBackend: m.Bindings["container"]}
+	v := DeploymentView{Deployment: *d, Title: m.Title, CommitSha: m.CommitSha, RepoURL: m.RepoURL, Node: m.Node, ContainerBackend: m.Bindings["container"], TriggeredByName: m.ByName}
 	if v.Node == "" {
 		v.Node = thisHost // shortcut: one node, so it ran here; record the node in the snapshot once placement exists
 	}
@@ -293,15 +361,24 @@ type viewCtx struct {
 	envID   string
 	head    int64 // revision number of doc
 	doc     *domain.Document
+	applied *domain.Document // the head revision's document, also when doc is a draft (ResourceView.Applied)
 	layout  map[string]domain.Position
 	latest  map[string]*domain.Deployment
 	serving map[string]*domain.Deployment
-	restart func(resID string) bool // restarting now (fake backend)
-	inline  int64                   // file content up to this size comes with the view (ui.files.inline_max_bytes)
+	restart func(resID string) bool                // restarting now (fake backend)
+	routes  func(resID string) []deploy.RouteError // what its router can't serve (D78)
+	inline  int64                                  // file content up to this size comes with the view (ui.files.inline_max_bytes)
+	defPort int                                    // deploy.service.default_port: a service's PORT when it sets none
 
 	hostDoc *domain.Document // doc that hosts was computed for
 	hosts   map[string]string
-	vres    *vars.Resolver // for v.doc, built on first need
+	vres    *vars.Resolver      // for v.doc, built on first need
+	vols    map[string]volUsage // measured volume usage (volume_usage.go)
+}
+
+// usage is a volume's usage as the view shows it.
+func (v *viewCtx) usage(id string) volUsage {
+	return volumeUsageIn(v.vols, v.applied, v.latest, v.doc, id)
 }
 
 // hostname is a resource's effective hostname in v.doc (computed once per doc).
@@ -325,7 +402,6 @@ func (v *viewCtx) resource(id string, r *domain.Resource) ResourceView {
 	out := ResourceView{
 		ID: id, EnvironmentID: v.envID, Kind: r.Kind, Name: r.Name, Hostname: r.Hostname, Icon: r.Icon,
 		Source: sp.Source, URL: sp.URL, References: v.varRefs(id), Config: sp.Config,
-		ConfigSchema: configSchemaFor(r.Kind),
 	}
 	if out.Icon.Kind == "" {
 		out.Icon = defaultIcon
@@ -334,26 +410,39 @@ func (v *viewCtx) resource(id string, r *domain.Resource) ResourceView {
 		out.Hostname, out.HostnameAuto = v.hostname(id), true
 	}
 	out.InternalHost = out.Hostname + ".internal"
+	if v.applied != nil {
+		out.Applied = appliedDomains(v.applied.Resources[id])
+	}
+	if r.Kind == domain.KindService {
+		out.HTTPPort = vars.HTTPPort(r, v.defPort)
+	}
 	if out.References == nil {
 		out.References = []string{}
 	}
 	if p, ok := v.layout[id]; ok {
 		out.Position = Position{X: p.X, Y: p.Y}
 	}
-	now := time.Now()
 	out.Volumes = make([]VolumeView, 0, len(r.Volumes))
 	for _, va := range r.Volumes {
 		if vr := v.doc.Resources[va.Volume]; vr != nil {
+			u := v.usage(va.Volume)
 			out.Volumes = append(out.Volumes, VolumeView{ID: va.Volume, Name: vr.Name, SizeBytes: volumeCapacity(v.doc, vr), MountPath: va.MountPath,
-				UsedBytes: volumeUsage(v.doc, va.Volume, vr, now), VolumeGroup: vr.VolumeGroup})
+				UsedBytes: u.used, Usage: u.state, VolumeGroup: vr.VolumeGroup})
 		}
 	}
 	if r.Kind == domain.KindVolume {
-		out.SizeBytes, out.UsedBytes, out.VolumeGroup = volumeCapacity(v.doc, r), volumeUsage(v.doc, id, r, now), r.VolumeGroup
+		u := v.usage(id)
+		out.SizeBytes, out.UsedBytes, out.Usage, out.VolumeGroup = volumeCapacity(v.doc, r), u.used, u.state, r.VolumeGroup
 	}
 	out.Files = fileViews(v.doc, r, v.inline)
 	out.DependsOn = r.DependsOn
 	out.Status = resourceStatus(v.latest[id], v.serving[id], v.restart != nil && v.restart(id))
+	if out.Status != nil {
+		out.Status.BlockedBy = blockedBy(v.latest[id], v.latest, v.serving)
+	}
+	if v.routes != nil {
+		out.RouteErrors = v.routes(id)
+	}
 	return out
 }
 
@@ -391,13 +480,6 @@ func volumeSize(r *domain.Resource) int64 {
 	return sp.SizeBytes
 }
 
-func volumeUsed(id string, size int64, t time.Time) int64 {
-	if size <= 0 {
-		return 0
-	}
-	return int64(float64(size) * (0.05 + 0.3*sim.Smooth(sim.Seed(id+"/disk"), t, 6*time.Hour)))
-}
-
 // ---- changeset view ----
 
 // changesetView turns a draft into review rows: one per resource for adds and
@@ -412,12 +494,12 @@ func changesetView(cs *domain.Changeset, base, draft *domain.Document, diff doma
 		case domain.ResourceAdded:
 			after := withVars(draftCtx.resource(rd.ID, draft.Resources[rd.ID]), draft.Resources[rd.ID])
 			out.Changes = append(out.Changes, StagedChange{ID: rd.ID, ResourceID: rd.ID, ResourceName: rd.Name, Op: "create",
-				After: after, Summary: fmt.Sprintf("Add %s “%s”", rd.Kind, rd.Name)})
+				After: after, Summary: fmt.Sprintf("Add %s “%s”", rd.Kind, rd.Name), Impact: ImpactDeploy})
 		case domain.ResourceRemoved:
 			baseCtx := *vc
 			baseCtx.doc = base
 			out.Changes = append(out.Changes, StagedChange{ID: rd.ID, ResourceID: rd.ID, ResourceName: rd.Name, Op: "delete",
-				Before: withVars(baseCtx.resource(rd.ID, base.Resources[rd.ID]), base.Resources[rd.ID]), Summary: fmt.Sprintf("Delete “%s”", rd.Name)})
+				Before: withVars(baseCtx.resource(rd.ID, base.Resources[rd.ID]), base.Resources[rd.ID]), Summary: fmt.Sprintf("Delete “%s”", rd.Name), Impact: ImpactDeploy})
 		case domain.ResourceChanged:
 			bj, dj := jsonValue(base.Resources[rd.ID]), jsonValue(draft.Resources[rd.ID])
 			seen := map[string]bool{}
@@ -433,11 +515,14 @@ func changesetView(cs *domain.Changeset, base, draft *domain.Document, diff doma
 					before, after = varValue(before), varValue(after)
 				}
 				out.Changes = append(out.Changes, StagedChange{ID: rd.ID + ":" + prefix, ResourceID: rd.ID, ResourceName: rd.Name,
-					Op: "update", Path: uiPath, Before: before, After: after, Summary: summarize(uiPath, before, after)})
+					Op: "update", Path: uiPath, Before: before, After: after, Summary: summarize(uiPath, before, after), Impact: fieldImpact(base, draft, rd.ID, uiPath)})
 			}
 		}
 	}
 	out.Changes = append(out.Changes, groupChanges(base, draft)...)
+	for _, c := range out.Changes {
+		out.Impact = maxImpact(out.Impact, c.Impact)
+	}
 	return out
 }
 
@@ -485,7 +570,7 @@ func groupChanges(base, draft *domain.Document) []StagedChange {
 	for _, id := range sortedKeys(ids) {
 		b, inBase := base.VolumeGroups[id]
 		d, inDraft := draft.VolumeGroups[id]
-		row := StagedChange{ID: ":/volumeGroups/" + id, Path: "volumeGroups." + id}
+		row := StagedChange{ID: ":/volumeGroups/" + id, Path: "volumeGroups." + id, Impact: ImpactDeploy} // sizes reach the driver when a mounting service deploys
 		switch {
 		case inBase && inDraft && b == d:
 			continue
@@ -666,7 +751,8 @@ func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.En
 		}
 		e := *env
 		e.HeadRevision = head.Number
-		vc = &viewCtx{envID: env.ID, head: head.Number, doc: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, inline: s.inlineMax()}
+		vc = &viewCtx{envID: env.ID, head: head.Number, doc: head.Document, applied: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, routes: s.deploy.RouteErrors, inline: s.inlineMax(), defPort: deploy.DefaultPort(s.cfg, env.ProjectID, env.ID),
+			vols: s.volumeUsages(env.ID)}
 		out = &EnvironmentView{Environment: &e, Seq: seq}
 		var draft *domain.Document
 		if out.Changeset, out.OtherDrafts, draft, err = s.draftViews(ctx, ops, p, env.ID, vc); err != nil {
@@ -685,13 +771,18 @@ func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.En
 			return err
 		}
 		out.Resources, out.Wires = sc.resources(), wireViews(shown, traffic)
+		out.ConfigSchemas = map[domain.ResourceKind]json.RawMessage{}
+		for _, r := range shown.Resources { // shown keeps staged deletes, so every review row's kind is here too
+			out.ConfigSchemas[r.Kind] = configSchemaFor(r.Kind)
+		}
 		out.Limits = s.viewLimits(env)
-		out.VolumeGroups = volumeGroupViews(shown, time.Now())
+		out.VolumeGroups = volumeGroupViews(shown, func(id string) int64 { return vc.vols[id].used })
 		out.SharedFiles = sharedFileViews(shown, vc.inline)
 		return nil
 	})
 	if err == nil {
 		s.measureGroups(ctx, env, vc.doc, out.VolumeGroups) // after the read: never call a component inside a store read
+		out.InstantApply = s.instantApply(ctx, p, env)
 	}
 	return out, vc, err
 }
@@ -735,6 +826,13 @@ func (s *Server) draftViews(ctx context.Context, ops store.Ops, p *auth.Principa
 		}
 		v.Author = authorView(cs.AuthorID, users[cs.AuthorID])
 		if cs.AuthorID == p.User.ID {
+			// Based on an older revision (someone applied, or an instant change of yours did, D74): show it
+			// on top of the head, as applying it would; the review rows stay relative to its base.
+			if b := bases[cs.BaseRevision]; b != nil && cs.BaseRevision != vc.head && vc.doc != nil {
+				if rd, rerr := domain.Rebase(b, vc.doc, vc.head, cs.Patches); rerr == nil {
+					draft = rd
+				}
+			}
 			mine, mineDoc = v, draft
 		} else {
 			others = append(others, *v)

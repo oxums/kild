@@ -1,4 +1,19 @@
-# Ghost with MySQL (the mysql service is filled in from the bundled template).
+# Ghost with MySQL. Configuration per Ghost's docs (https://docs.ghost.org/config/:
+# environment variables name config keys, __ nests them) and the official image
+# (https://hub.docker.com/_/ghost: database__client mysql, database__connection__*,
+# url, port 2368, content in /var/lib/ghost/content; its example runs MySQL 8 with
+# the default caching_sha2_password auth, which Ghost's mysql2 driver speaks).
+#
+# What used to break the connection (fixed here):
+#   - Ghost started while MySQL was still initialising (the first start runs
+#     its init with networking off) and exited on ECONNREFUSED. It now waits
+#     for MySQL to be healthy: depends_on service_healthy + MySQL's ready check
+#     (templates/mysql.yaml healthcheck, adopted with the image).
+#   - url was https:// with nothing after it (no public domain yet), which Ghost
+#     refuses at boot. Ghost now gets a generated domain when it is added.
+# The mysql service is filled in from the bundled MySQL template (generated root
+# password, database app, exports); a name clash renames it (mysql-2) and the
+# ${{ mysql.… }} references follow the new name.
 services:
   ghost:
     image: ghost:${VERSION}
@@ -6,26 +21,43 @@ services:
       url: https://${{ KILD_PUBLIC_DOMAIN }}
       database__client: mysql
       database__connection__host: ${{ mysql.MYSQLHOST }}
+      database__connection__port: ${{ mysql.MYSQLPORT }}
       database__connection__user: ${{ mysql.MYSQLUSER }}
       database__connection__password: ${{ mysql.MYSQLPASSWORD }}
       database__connection__database: ${{ mysql.MYSQLDATABASE }}
     ports: ["2368"]
     volumes: ["content:/var/lib/ghost/content"]
-    depends_on: [mysql]
+    depends_on:
+      mysql: { condition: service_healthy }
     x-kild:
       name: Ghost
       icon: { kind: emoji, value: "👻" }
+      superuser:
+        title: Ghost owner account
+        kind: url
+        hint: 'Create the owner account (staff user) there. Open it soon after the first deploy: until someone signs up, anyone who finds the address can.'
+        from:
+          - value: { url: /ghost/#/setup }
+      domains:
+        - port: 2368
   mysql:
     image: mysql:8.4
+volumes:
+  content:
+    x-kild: { backup: true }
 x-kild:
   version: 1
   id: ghost
   title: Ghost
-  description: Publishing platform for blogs and newsletters, with MySQL.
+  description: Publishing platform for blogs and newsletters, with MySQL and a public domain.
   category: starter
   tags: [blog, cms, newsletter]
   icon: { kind: emoji, value: "👻" }
-  docs: https://ghost.org/docs/
+  docs: https://docs.ghost.org/
   order: 12
   inputs:
-    - { name: VERSION, title: Version, options: ["5", "6"], default: "5" }
+    - name: VERSION
+      title: Version
+      type: enum
+      options: [{ value: "6", label: Ghost 6 }, { value: "5", label: Ghost 5 }]
+      default: "6"

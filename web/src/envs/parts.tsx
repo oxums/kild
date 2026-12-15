@@ -3,6 +3,7 @@
 import { Check, Database, GitBranch, Globe, KeyRound, Link2Off, Lock, Network, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
+import { SettingText } from "@/settings/SettingLink";
 import type { CopyNote, NoteKind, ResourceDiff } from "./api";
 
 const noteIcon: Record<NoteKind, LucideIcon> = {
@@ -100,7 +101,7 @@ export function ErrorNote({ text }: { text: string | null }) {
   if (!text) return null;
   return (
     <p role="alert" className="k-rise rounded-md bg-danger/10 px-2.5 py-2 text-[13px] text-pretty text-danger">
-      {text}
+      <SettingText text={text} />
     </p>
   );
 }

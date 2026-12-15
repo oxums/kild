@@ -38,10 +38,14 @@ func (r ghRepository) proto() *sourcev1.Repository {
 	return &sourcev1.Repository{Id: itoa(r.ID), FullName: r.FullName, CloneUrl: r.CloneURL, DefaultBranch: r.DefaultBranch, Private: r.Private, WebUrl: r.HTMLURL}
 }
 
-func (s *source) GetCapabilities(context.Context, *connect.Request[sourcev1.GetCapabilitiesRequest]) (*connect.Response[sourcev1.GetCapabilitiesResponse], error) {
-	return connect.NewResponse(&sourcev1.GetCapabilitiesResponse{Capabilities: &sourcev1.Capabilities{
+func (s *source) GetCapabilities(ctx context.Context, req *connect.Request[sourcev1.GetCapabilitiesRequest]) (*connect.Response[sourcev1.GetCapabilitiesResponse], error) {
+	res := &sourcev1.GetCapabilitiesResponse{Capabilities: &sourcev1.Capabilities{
 		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true, ApprovalChecks: true,
-	}}), nil
+	}}
+	if req.Msg.IncludeAccess {
+		res.ApprovalChecksAccess = s.approvalAccess(ctx, s.st())
+	}
+	return connect.NewResponse(res), nil
 }
 
 // refPath turns "main", "refs/heads/main" or "refs/tags/v1" into "heads/main" / "tags/v1".

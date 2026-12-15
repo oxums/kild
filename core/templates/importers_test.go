@@ -80,8 +80,8 @@ func TestFromCoolify(t *testing.T) {
 	if _, ok := d["SERVICE_URL_ANALYTICS_3000"]; ok {
 		t.Error("the port declaration should not become an input")
 	}
-	if !hasNote(notes, "exclude_from_hc") || !hasNote(notes, "analytics: give it a public domain") {
-		t.Errorf("notes: %q", notes)
+	if !hasNote(notes, "exclude_from_hc") || hasNote(notes, "analytics: give it a public domain") {
+		t.Errorf("notes: %q (the declared port becomes a domain, not a note)", notes)
 	}
 
 	c := catalog(t)
@@ -96,6 +96,9 @@ func TestFromCoolify(t *testing.T) {
 	}
 	if app.Variables["PUBLIC_URL"] != "https://${{ analytics.KILD_PUBLIC_DOMAIN }}" || app.Variables["PORT"] != "3000" {
 		t.Errorf("app variables: %+v", app.Variables)
+	}
+	if len(app.Domains) != 1 || app.Domains[0].Kind != "http" || app.Domains[0].Port != 3000 {
+		t.Errorf("SERVICE_URL_ANALYTICS_3000 should give analytics a domain on 3000: %+v", app.Domains)
 	}
 	if _, ok := app.Variables["SERVICE_URL_ANALYTICS_3000"]; ok {
 		t.Error("declaration left in the environment")
@@ -140,8 +143,8 @@ func TestFromDokploy(t *testing.T) {
 	if cfg := files["web/config.json"]; !strings.Contains(cfg, vals["APP_SECRET"]) || !strings.Contains(cfg, "${{ web.KILD_PUBLIC_DOMAIN }}") {
 		t.Errorf("mount content: %q", cfg)
 	}
-	if !hasNote(notes, "web: give it a public domain on port 8080") {
-		t.Errorf("notes: %q", notes)
+	if hasNote(notes, "give it a public domain") {
+		t.Errorf("notes: %q (config.domains become domains, not notes)", notes)
 	}
 
 	tpl, err := templates.Load(out, "webapp")
@@ -159,6 +162,9 @@ func TestFromDokploy(t *testing.T) {
 	}
 	if db.Variables["POSTGRES_PASSWORD"] != vals["DB_PASSWORD"] || !strings.Contains(web.Variables["DATABASE_URL"], vals["DB_PASSWORD"]+"@${{ db.KILD_PRIVATE_DOMAIN }}:5432") {
 		t.Errorf("password and host: db %q, web %q", db.Variables["POSTGRES_PASSWORD"], web.Variables["DATABASE_URL"])
+	}
+	if len(web.Domains) != 1 || web.Domains[0].Port != 8080 || web.Domains[0].Kind != "http" {
+		t.Errorf("[[config.domains]] should give web a domain on 8080: %+v", web.Domains)
 	}
 	if len(web.Files) != 1 || web.Files[0].Path != "/app/config.json" {
 		t.Errorf("../files mount: %+v", web.Files)

@@ -1,0 +1,84 @@
+# Twenty: the open-source CRM. Server, background worker, PostgreSQL, Redis, and a Kild bucket for files.
+# Followed the official docs:
+#   https://github.com/twentyhq/twenty/blob/main/packages/twenty-docker/docker-compose.yml (services, worker command, healthcheck)
+#   https://github.com/twentyhq/twenty/blob/main/packages/twenty-docker/.env.example
+#   https://docs.twenty.com/developers/self-host/capabilities/setup  (ENCRYPTION_KEY, STORAGE_TYPE=S_3, STORAGE_S3_*, Redis noeviction)
+# The server runs the migrations and registers the cron jobs; the worker has both turned off, as in
+# the official compose file. Files go to S3 (a Kild bucket, x-kild.buckets) rather than the local disk, because the worker
+# needs them too and a Kild volume has one writer. Email, sign-in providers and the rest are set in
+# Settings › Admin panel after the first sign-up.
+services:
+  server:
+    image: twentycrm/twenty:${VERSION}
+    environment:
+      NODE_PORT: "3000"
+      SERVER_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      PG_DATABASE_URL: ${{ postgres.DATABASE_URL }}
+      REDIS_URL: ${{ redis.REDIS_URL }}
+      # Encrypts secrets at rest; losing it loses every stored secret (docs: Key rotation).
+      ENCRYPTION_KEY: ${{ secret(48) }}
+      STORAGE_TYPE: S_3
+      STORAGE_S3_REGION: ${{ files.REGION }}
+      STORAGE_S3_NAME: ${{ files.BUCKET }}
+      STORAGE_S3_ENDPOINT: ${{ files.ENDPOINT }}
+      STORAGE_S3_ACCESS_KEY_ID: ${{ files.ACCESS_KEY_ID }}
+      STORAGE_S3_SECRET_ACCESS_KEY: ${{ files.SECRET_ACCESS_KEY }}
+    ports: ["3000"]
+    depends_on: [postgres, redis]
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://localhost:3000/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    x-kild:
+      name: Twenty
+      icon: { kind: lucide, value: contact, color: "#141414" }
+      superuser:
+        title: Twenty workspace admin
+        kind: url
+        hint: 'The first account that signs up becomes the workspace admin, and later sign-ups are blocked. Open it soon after the first deploy: until someone signs up, anyone who finds the address can.'
+        from:
+          - value: { url: / }
+      domains:
+        - port: 3000
+  worker:
+    image: twentycrm/twenty:${VERSION}
+    command: yarn worker:prod
+    environment:
+      SERVER_URL: ${{ server.SERVER_URL }}
+      PG_DATABASE_URL: ${{ server.PG_DATABASE_URL }}
+      REDIS_URL: ${{ server.REDIS_URL }}
+      ENCRYPTION_KEY: ${{ server.ENCRYPTION_KEY }}
+      DISABLE_DB_MIGRATIONS: "true"
+      DISABLE_CRON_JOBS_REGISTRATION: "true"
+      STORAGE_TYPE: ${{ server.STORAGE_TYPE }}
+      STORAGE_S3_REGION: ${{ server.STORAGE_S3_REGION }}
+      STORAGE_S3_NAME: ${{ server.STORAGE_S3_NAME }}
+      STORAGE_S3_ENDPOINT: ${{ server.STORAGE_S3_ENDPOINT }}
+      STORAGE_S3_ACCESS_KEY_ID: ${{ server.STORAGE_S3_ACCESS_KEY_ID }}
+      STORAGE_S3_SECRET_ACCESS_KEY: ${{ server.STORAGE_S3_SECRET_ACCESS_KEY }}
+    depends_on: [server]
+    x-kild:
+      name: Twenty Worker
+      icon: { kind: lucide, value: cog, color: "#141414" }
+  postgres:
+    image: postgres:16
+  redis:
+    image: redis:8
+    # Twenty's queue needs noeviction (docs: "The queue Redis runs with noeviction").
+    command: redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory-policy noeviction --save 60 1 --dir /data
+x-kild:
+  version: 1
+  id: twenty
+  # Where Twenty keeps uploaded files (private). Kild makes it and its key when deployed.
+  buckets:
+    files: { name: Files }
+  title: Twenty CRM
+  description: The open-source CRM, with a background worker, PostgreSQL, Redis and a Kild bucket for files.
+  category: starter
+  tags: [crm, sales, contacts]
+  icon: { kind: lucide, value: contact, color: "#141414" }
+  docs: https://docs.twenty.com/developers/self-host/capabilities/docker-compose
+  order: 18
+  inputs:
+    - { name: VERSION, title: Version, default: v2.72.0, description: Tag of twentycrm/twenty (server and worker use the same one). }

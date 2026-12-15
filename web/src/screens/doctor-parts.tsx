@@ -18,6 +18,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
+import { SettingText } from "@/settings/SettingLink";
 import { getSetting, useSetting } from "@/settings/store";
 import type { MenuEntry } from "@/ui/menu-types";
 import { useContextMenu } from "@/ui/context-menu";
@@ -112,7 +113,11 @@ export function FixLine({ fix, command, className }: { fix?: string; command?: s
   if (!fix && !command) return null;
   return (
     <div className={cn("flex flex-col gap-1.5", className)}>
-      {fix && <p className="text-xs text-pretty text-fg select-text">{fix}</p>}
+      {fix && (
+        <p className="text-xs text-pretty text-fg select-text">
+          <SettingText text={fix} />
+        </p>
+      )}
       {command && <CommandLine command={command} />}
     </div>
   );
@@ -129,7 +134,11 @@ export function CheckDetail({ check }: { check: Check }) {
         <span className={cn("ml-auto text-2xs", toneText[check.status])}>{statusWord[check.status]}</span>
       </div>
       {check.value && <div className="font-mono text-xs text-fg-muted">{check.value}</div>}
-      {check.detail && <p className="text-xs text-pretty text-fg-muted">{check.detail}</p>}
+      {check.detail && (
+        <p className="text-xs text-pretty text-fg-muted">
+          <SettingText text={check.detail} />
+        </p>
+      )}
       {impact && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-xs">
           <dt className="text-fg-subtle">Turns off</dt>

@@ -21,7 +21,7 @@ export interface AddType {
 
 export const addTypes: AddType[] = [
   { id: "repo", label: "GitHub repository", hint: "Build and deploy a repo", glyph: GitBranch, brand: "github", keywords: ["github", "repo", "git", "source", "code", "app", "web"] },
-  { id: "database", label: "Database", hint: "PostgreSQL, Redis, MySQL, MariaDB, MongoDB", glyph: Database, keywords: ["db", "sql", "nosql", "cache", "store"] },
+  { id: "database", label: "Database", hint: "PostgreSQL, Redis, MySQL, MongoDB, Qdrant and more", glyph: Database, keywords: ["db", "sql", "nosql", "cache", "store", "vector", "couchdb", "dragonfly", "scylla", "qdrant"] },
   { id: "template", label: "Template", hint: "A ready-made stack of services", glyph: LayoutTemplate, keywords: ["starter", "stack", "one-click", "app"] },
   { id: "image", label: "Docker image", hint: "Docker Hub, GHCR or any registry", glyph: Container, brand: "docker", keywords: ["docker", "image", "container", "registry", "ghcr", "hub", "oci"] },
   { id: "git", label: "Git repository", hint: "GitLab, Gitea, Forgejo or any Git URL", glyph: GitFork, keywords: ["gitlab", "gitea", "forgejo", "bitbucket", "codeberg", "git", "url", "ssh"] },
@@ -34,7 +34,7 @@ export const addTypes: AddType[] = [
 
 export const typeOf = (id: AddTypeId) => addTypes.find((t) => t.id === id)!;
 
-export type EngineId = "postgres" | "redis" | "mysql" | "mariadb" | "mongo";
+export type EngineId = "postgres" | "redis" | "mysql" | "mariadb" | "mongo" | "couchdb" | "dragonfly" | "scylladb" | "qdrant";
 
 export interface Engine {
   id: EngineId;
@@ -51,6 +51,10 @@ export const engines: Engine[] = [
   { id: "mysql", label: "MySQL", image: "mysql", icon: { kind: "svgl", value: "mysql" }, versions: "ui.add.versions.mysql" },
   { id: "mariadb", label: "MariaDB", image: "mariadb", icon: { kind: "svgl", value: "mariadb" }, versions: "ui.add.versions.mariadb" },
   { id: "mongo", label: "MongoDB", image: "mongo", icon: { kind: "svgl", value: "mongodb" }, versions: "ui.add.versions.mongo" },
+  { id: "couchdb", label: "CouchDB", image: "couchdb", icon: { kind: "svgl", value: "couchdb" }, versions: "ui.add.versions.couchdb" },
+  { id: "dragonfly", label: "Dragonfly", image: "dragonflydb/dragonfly", icon: { kind: "svgl", value: "dragonfly" }, versions: "ui.add.versions.dragonfly" },
+  { id: "scylladb", label: "ScyllaDB", image: "scylladb/scylla", icon: { kind: "svgl", value: "scylladb" }, versions: "ui.add.versions.scylladb" },
+  { id: "qdrant", label: "Qdrant", image: "qdrant/qdrant", icon: { kind: "svgl", value: "qdrant" }, versions: "ui.add.versions.qdrant" },
 ];
 
 /** "17, 16" → ["17", "16"]. */

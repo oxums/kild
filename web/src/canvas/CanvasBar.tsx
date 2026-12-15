@@ -1,16 +1,20 @@
 // The floating pill at the bottom centre of the canvas: Add, zoom out, the
 // live zoom level (click for 100 %), zoom in, fit — and, only while there are staged changes, `N changes · Review ·
-// Deploy`, which springs in while the pill's width grows smoothly.
+// Deploy`, which springs in while the pill's width grows smoothly. Deploy says
+// what applying needs (D74): Restart when no staged change needs a build, Apply
+// when none needs anything; the word swaps in place at the widest word's width.
 import { useQuery } from "@tanstack/react-query";
-import { Maximize, Minus, Plus, Rocket } from "lucide-react";
+import { Check, Maximize, Minus, Plus, RotateCw, Rocket } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { runAction } from "@/actions/registry";
 import { envQuery } from "@/api/queries";
 import type { EnvironmentView } from "@/api/types";
+import { actionHint, actionLabel } from "@/lib/impact";
 import { useSpring } from "@/lib/motion";
 import { DraftPresence } from "@/screens/DraftPresence";
 import { Button, IconButton } from "@/ui/button";
+import { SwapLabel } from "@/ui/swap-label";
 import { Tip } from "@/ui/tooltip";
 import { ActivityButton } from "./Activity";
 import { deploy } from "./ops";
@@ -19,6 +23,7 @@ const Divider = () => <span aria-hidden className="mx-1 h-4 w-px shrink-0 bg-lin
 
 export function CanvasBar({ envId, onAdd, onReview, zoom }: { envId: string; onAdd(): void; onReview(): void; zoom?: ReactNode }) {
   const count = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => v.changeset?.changes.length ?? 0 }).data ?? 0;
+  const impact = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => v.changeset?.impact ?? "deploy" }).data ?? "deploy";
   const spring = useSpring("bouncy");
 
   return (
@@ -61,9 +66,28 @@ export function CanvasBar({ envId, onAdd, onReview, zoom }: { envId: string; onA
                     Review
                   </Button>
                 </Tip>
-                <Tip content="Apply the staged changes and deploy what changed">
-                  <Button size="sm" variant="primary" icon={Rocket} className="ml-0.5 rounded-full" onClick={() => deploy(envId)}>
-                    Deploy
+                <Tip content={actionHint[impact]}>
+                  <Button size="sm" variant="primary" className="ml-0.5 rounded-full" onClick={() => deploy(envId, impact)}>
+                    <SwapLabel
+                      active={impact}
+                      items={{
+                        deploy: (
+                          <>
+                            <Rocket /> {actionLabel.deploy}
+                          </>
+                        ),
+                        restart: (
+                          <>
+                            <RotateCw /> {actionLabel.restart}
+                          </>
+                        ),
+                        none: (
+                          <>
+                            <Check /> {actionLabel.none}
+                          </>
+                        ),
+                      }}
+                    />
                   </Button>
                 </Tip>
               </div>

@@ -1,7 +1,7 @@
 // Handwritten mirror of the database API's JSON (core/api/ops_db.go,
 // core/dbx/dbx.go, core/templates/render.go). Keep in step with the Go types.
 
-export type Engine = "postgres" | "mysql" | "redis" | "mongo" | "";
+export type Engine = "postgres" | "mysql" | "redis" | "mongo" | "couchdb" | "qdrant" | "";
 
 export interface TemplateMeta {
   id: string;
@@ -44,7 +44,7 @@ export interface DatabaseView {
   sizeMeasuredAt?: string;
 }
 
-export type ObjectKind = "table" | "view" | "collection" | "keyspace";
+export type ObjectKind = "table" | "view" | "collection" | "keyspace" | "database";
 
 export interface DbObject {
   schema?: string;

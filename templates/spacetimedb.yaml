@@ -1,0 +1,35 @@
+# SpacetimeDB: a database you also run your server logic in (modules), for games and realtime apps.
+# Followed the official docs:
+#   https://spacetimedb.com/docs/how-to/deploy/self-hosting  (spacetime --root-dir=/stdb start --listen-addr, port 3000)
+#   https://github.com/clockworklabs/SpacetimeDB/blob/master/Dockerfile (image clockworklabs/spacetime, entrypoint spacetime)
+#   https://github.com/clockworklabs/SpacetimeDB/blob/master/crates/cli/src/subcommands/start.rs
+#     (start keeps the data in <root>/data and the signing keys in <root>/config)
+# Everything, data and the keys that sign identities, is under /stdb on the volume, so tokens survive
+# a redeploy. Point the CLI at it: spacetime server add kild --url https://<domain>.
+services:
+  spacetimedb:
+    image: clockworklabs/spacetime:${VERSION}
+    entrypoint: ["spacetime"]
+    command: ["--root-dir=/stdb", "start", "--listen-addr=0.0.0.0:3000"]
+    ports: ["3000"]
+    volumes: ["data:/stdb"]
+    x-kild:
+      name: SpacetimeDB
+      icon: { kind: lucide, value: orbit, color: "#a880ff" }
+      domains:
+        - port: 3000
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: spacetimedb
+  title: SpacetimeDB
+  description: Database and server in one; publish modules with the spacetime CLI and connect clients over WebSocket.
+  category: database
+  tags: [realtime, multiplayer, games, wasm]
+  icon: { kind: lucide, value: orbit, color: "#a880ff" }
+  docs: https://spacetimedb.com/docs/how-to/deploy/self-hosting
+  order: 23
+  inputs:
+    - { name: VERSION, title: Version, default: v2.18.0, description: Tag of clockworklabs/spacetime. }

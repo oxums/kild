@@ -25,6 +25,7 @@ import { toast } from "@/ui/toast";
 import { cn } from "@/lib/cn";
 import { routerApi, type Certificate } from "./api";
 import { PagesEditor } from "./PagesEditor";
+import { SettingLink, SettingText } from "@/settings/SettingLink";
 
 const certsKey = (pid: string) => ["router.certs", pid] as const;
 const day = 86_400_000;
@@ -121,6 +122,7 @@ export function CertificatesPage() {
           pages={pages.data}
           builtin={format.data?.builtinPages}
           maxBytes={format.data?.limits.maxPageBytes}
+          building={format.data?.building}
           onSave={(p) =>
             toast.promise(
               routerApi.setProjectPages(projectId, p).then((v) => qc.setQueryData(["router.pages", projectId], v)),
@@ -128,6 +130,13 @@ export function CertificatesPage() {
             )
           }
         />
+      )}
+
+      {pages.data && (
+        <p className="-mt-3 text-2xs text-fg-muted">
+          Building page for services with nothing serving yet: <SettingLink k="router.pages.building" scope={`project:${projectId}`} />, checking again every{" "}
+          <SettingLink k="router.pages.deploying_retry" scope={`project:${projectId}`} />. Error pages retry by themselves: <SettingLink k="router.pages.auto_retry" scope={`project:${projectId}`} />.
+        </p>
       )}
 
       <CertDialog projectId={projectId} dlg={dlg} onClose={() => setDlg(null)} onDone={() => void refresh()} />
@@ -272,7 +281,7 @@ function CertDialog({ projectId, dlg, onClose, onDone }: { projectId: string; dl
             </>
           )}
           <p className={cn("min-h-4 text-xs", err ? "text-danger" : "text-transparent")} role={err ? "alert" : undefined}>
-            {err ?? "."}
+            {err ? <SettingText text={err} /> : "."}
           </p>
         </div>
       )}

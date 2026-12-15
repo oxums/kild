@@ -1,7 +1,9 @@
 // Settings tab: the service's config rendered from its JSON Schema, in
 // Railway-like sections (Source, Build, Deploy, …), with the network name
 // (hostname → private address) at the top of the Networking section. Edits collect in a draft;
-// "Stage" (or ⌘S) puts them in the changeset together.
+// "Stage" (or ⌘S) puts them in the changeset together. When every edit needs
+// nothing to take effect (x-kild-impact "none", D74) and the server applies
+// such changes at once, the button says "Apply" instead.
 //
 // Hostname validation follows "reward early, punish late" (Mihael Konjević,
 // "Inline validation in forms", 2014; Wroblewski, "Inline Validation in Web
@@ -14,20 +16,26 @@
 // An empty hostname is automatic (derived from the name, follows renames): the
 // field is then empty with the derived value as its placeholder and an "Auto"
 // badge; typing overrides it, clearing it returns to auto (stages "").
-import { Check } from "lucide-react";
+import { Check, KeyRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useChangeset, useEnvironmentView } from "@/api/queries";
 import type { Resource, SchemaGroupMeta } from "@/api/types";
 import { SchemaForm } from "@/forms/SchemaForm";
-import { changedKeys, validateAll } from "@/forms/validate";
+import { changedKeys, rebaseDraft, validateAll } from "@/forms/validate";
+import { deriveKind, switchKind, withSourceSwitch, type SourceKind } from "./source-kind";
 import { DNS_LABEL_MAX, dnsLabelError, normalizeLabel, slugLabel } from "@/lib/dns";
 import { useReduce, useSpring } from "@/lib/motion";
 import { DependsOnField } from "@/gates/DependsOnField";
+import { configImpact, maxImpact } from "@/lib/impact";
 import { getSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
-import { Field, Input } from "@/ui/input";
+import { Field, HintMode, Input } from "@/ui/input";
 import { Kbd } from "@/ui/kbd";
+import { showSuperuser } from "@/superuser/logic";
+import { setSuperuserHidden, useSuperuserHidden } from "@/superuser/seen";
+import { SwapLabel } from "@/ui/swap-label";
+import { toast } from "@/ui/toast";
 import { CopyButton } from "./CopyButton";
 import { stage } from "./ops";
 
@@ -45,7 +53,11 @@ const SOURCE_KEYS = ["repo", "branch", "image"];
 
 export function SettingsTab({ envId, resource }: { envId: string; resource: Resource }) {
   const src = resource.source;
-  const saved: Record<string, unknown> = useMemo(() => ({ ...resource.config, repo: src?.repo, branch: src?.branch, image: src?.image }), [resource.config, src]);
+  const deployed = !!resource.status;
+  const saved: Record<string, unknown> = useMemo(() => {
+    const v = { ...resource.config, repo: src?.repo, branch: src?.branch, image: src?.image };
+    return { ...v, sourceKind: deriveKind(v, deployed) }; // the Source switch: form-only, never saved
+  }, [resource.config, src, deployed]);
   const savedHost = storedHost(resource);
   const [draft, setDraft] = useState(saved);
   const [base, setBase] = useState(saved);
@@ -55,14 +67,16 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const [tried, setTried] = useState(false);
   const spring = useSpring("bouncy");
   const reduce = useReduce();
+  const superuserHidden = useSuperuserHidden(resource.id);
   const staged = (useChangeset(envId)?.changes ?? []).filter((c) => c.resourceId === resource.id && (c.path.startsWith("config") || c.path.startsWith("source") || c.path === "hostname")).length;
-  const others = useEnvironmentView(envId).data?.resources;
+  const envView = useEnvironmentView(envId).data;
+  const others = envView?.resources;
   const clash = host ? others?.find((r) => r.id !== resource.id && r.hostname === host) : undefined;
 
-  // Follow server-side changes while the user has nothing pending.
+  // Follow server-side changes, keeping only the keys the user is editing.
   if (saved !== base) {
     setBase(saved);
-    if (!changedKeys(base, draft).length) setDraft(saved);
+    setDraft(rebaseDraft(base, draft, saved));
   }
   if (savedHost !== hostBase) {
     setHostBase(savedHost);
@@ -75,7 +89,8 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   }, [host]);
 
   const hasSchema = !!resource.configSchema?.properties && Object.keys(resource.configSchema.properties).length > 0;
-  const dirty = changedKeys(saved, draft);
+  const dirty = changedKeys(saved, draft).filter((k) => k !== "sourceKind");
+  const schema = useMemo(() => resource.configSchema && withSourceSwitch(resource.configSchema, draft.sourceKind as SourceKind), [resource.configSchema, draft.sourceKind]);
   const errors = hasSchema ? validateAll(resource.configSchema!, draft) : {};
   const hostDirty = host !== savedHost;
   const auto = !host;
@@ -85,19 +100,23 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const hostError = auto ? null : (dnsLabelError(host) ?? (clash ? `${host}.internal is used by “${clash.name}”` : null));
   const showHostError = hostError && (tried || !settling(host) || settled === host) ? hostError : null;
   const count = dirty.length + (hostDirty ? 1 : 0);
+  // Source fields always deploy; a hostname moves the network alias (restart).
+  const impact = maxImpact([...dirty.map((k) => (SOURCE_KEYS.includes(k) ? "deploy" : configImpact(resource.configSchema, k))), hostDirty ? "restart" : undefined]);
+  const instant = !!envView?.instantApply && count > 0 && impact === "none";
 
   const save = async () => {
     setTried(true);
     if (Object.keys(errors).length || (hostDirty && hostError) || !count) return;
-    const { repo, branch, image, ...config } = draft as { repo?: string; branch?: string; image?: string };
+    const { repo, branch, image, sourceKind: _kind, ...config } = draft as { repo?: string; branch?: string; image?: string; sourceKind?: string };
     const source = repo ? { repo, ...(branch ? { branch } : {}) } : image ? { image } : {};
     const patch = {
       ...(dirty.some((k) => !SOURCE_KEYS.includes(k)) ? { config } : {}),
       ...(dirty.some((k) => SOURCE_KEYS.includes(k)) ? { source } : {}),
       ...(hostDirty ? { hostname: host } : {}),
     };
-    await stage(envId, resource.id, patch, hostDirty && !dirty.length ? "hostname" : "settings");
+    const cs = await stage(envId, resource.id, patch, hostDirty && !dirty.length ? "hostname" : "settings");
     setTried(false);
+    if (cs !== null && instant) toast({ title: "Applied", description: "Nothing needed a restart, so it took effect at once.", tone: "success", duration: 2500 });
   };
   const revert = () => {
     setDraft(saved);
@@ -205,14 +224,17 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
       )}
 
       {hasSchema ? (
+        // Hints sit behind each field's title (click it): the tab is dense, and they are reference text.
+        <HintMode value="tip">
         <SchemaForm
-          schema={resource.configSchema!}
+          schema={schema!}
           value={draft}
-          onChange={setDraft}
+          onChange={(v) => setDraft(v.sourceKind !== draft.sourceKind ? switchKind(v, v.sourceKind as SourceKind) : v)}
           showErrors={tried}
-          context={{ name: resource.name }}
+          context={{ name: resource.name, httpPort: resource.httpPort, routeErrors: resource.routeErrors }}
           slots={{ Networking: { meta: NETWORKING, node: network, summary: netSummary } }}
         />
+        </HintMode>
       ) : (
         <>
           {network}
@@ -220,6 +242,11 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
         </>
       )}
       <DependsOnField envId={envId} resource={resource} />
+      {superuserHidden && showSuperuser(resource) && (
+        <Button size="sm" variant="secondary" icon={KeyRound} className="mt-4 self-start" onClick={() => setSuperuserHidden(resource.id, false)}>
+          Show superuser info
+        </Button>
+      )}
       <div className="h-16" />
       <AnimatePresence>
         {count > 0 && (
@@ -237,7 +264,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
               Revert
             </Button>
             <Button size="sm" variant="primary" type="submit" className="rounded-full">
-              Stage <Kbd keys={["mod", "s"]} className="text-bg/60" />
+              <SwapLabel active={instant ? "apply" : "stage"} items={{ stage: "Stage", apply: "Apply" }} /> <Kbd keys={["mod", "s"]} className="text-bg/60" />
             </Button>
           </motion.div>
         )}

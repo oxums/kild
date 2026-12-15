@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { filterRepos, moveActive, pickerQuery, pickerState, repoRef, reposLabel, scrollFor, since, sortRepos } from "./logic";
-import type { GitHubApp, GitHubRepo } from "./types";
+import { accessSig, accessSteps, filterRepos, hideAccess, parseHidden, moveActive, pickerQuery, pickerState, promptVisible, repoRef, reposLabel, scrollFor, since, sortRepos } from "./logic";
+import type { GitHubApp, GitHubRepo, SourceAccess } from "./types";
 
 const repo = (fullName: string, p: Partial<GitHubRepo> = {}): GitHubRepo => {
   const [owner, name] = fullName.split("/") as [string, string];
@@ -122,5 +122,39 @@ describe("pickerState", () => {
     expect(pickerState({ canUse: false, apps: [app([1])] }, false, false)).toBe("not-shared");
     expect(pickerState({ canUse: true, apps: [app([])] }, false, false)).toBe("no-install");
     expect(pickerState({ canUse: true, apps: [app([3])] }, false, false)).toBe("ready");
+  });
+});
+
+describe("approve-from-GitHub prompt", () => {
+  const inst = (id: string, granted: boolean, suspended = false) => ({ id, account: id, organization: false, granted, suspended, settingsUrl: `https://github.com/settings/installations/${id}` });
+  const access = (p: Partial<SourceAccess>): SourceAccess => ({
+    instanceId: "g1", appName: "Kild", permission: "checks: write", ready: false, pending: "app", appGranted: false,
+    appSettingsUrl: "https://github.com/settings/apps/kild/permissions", installations: [inst("acme", false)], checkedAt: "", ...p,
+  });
+
+  it("names the step to do", () => {
+    expect(accessSteps(access({}))).toEqual({ app: "now", installations: "later" });
+    expect(accessSteps(access({ appGranted: true, pending: "installations" }))).toEqual({ app: "done", installations: "now" });
+    expect(accessSteps(access({ appGranted: true, ready: true, pending: "", installations: [inst("acme", true), inst("old", false, true)] }))).toEqual({ app: "done", installations: "done" });
+  });
+
+  it("stays hidden only for the state that was dismissed, until the snooze ends", () => {
+    const a = access({});
+    const d = { sig: accessSig(a), until: 1000 };
+    expect(promptVisible(a, undefined, 0)).toBe(true);
+    expect(promptVisible(a, d, 999)).toBe(false);
+    expect(promptVisible(a, d, 1000)).toBe(true);
+    // Step 1 done: a new state, so it shows again at once.
+    expect(promptVisible(access({ appGranted: true, pending: "installations" }), d, 0)).toBe(true);
+    expect(promptVisible(access({ ready: true, pending: "", appGranted: true }), undefined, 0)).toBe(false);
+    expect(promptVisible(null, undefined, 0)).toBe(false);
+  });
+
+  it("keeps hidden prompts in the user setting, dropping lapsed ones and garbage", () => {
+    expect(parseHidden("")).toEqual({});
+    expect(parseHidden("not json")).toEqual({});
+    expect(parseHidden('{"g1":{"sig":"x","until":5},"bad":{"until":"soon"}}')).toEqual({ g1: { sig: "x", until: 5 } });
+    const next = hideAccess({ old: { sig: "y", until: 10 }, live: { sig: "z", until: 500 } }, access({}), 100, 60);
+    expect(next).toEqual({ live: { sig: "z", until: 500 }, g1: { sig: accessSig(access({})), until: 160 } });
   });
 });

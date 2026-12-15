@@ -12,8 +12,10 @@
 // frames, one per live.flush.interval at most. The client pings every
 // Hello.heartbeat_ms; after live.heartbeat.missed silent intervals the server
 // closes. Resync{topics, head_seq, reason} means: refetch those topics over
-// REST and subscribe again from head_seq. Goodbye{reason, retry_after_ms}
-// ("shutdown", "auth_expired", "slow_consumer") precedes a server-side close.
+// REST and subscribe again from head_seq; reason "forbidden" means access was
+// revoked (rechecked every live.auth.recheck), so the resubscribe is denied.
+// Goodbye{reason, retry_after_ms} ("shutdown", "auth_expired", "slow_consumer")
+// precedes a server-side close.
 //
 // # HTTP streams
 //
@@ -38,7 +40,7 @@
 //
 // # Topics
 //
-// instance, workspace.<id>, project.<id>, env.<id>, env.<id>.metrics,
+// instance, audit (instance admins), workspace.<id>, project.<id>, env.<id>, env.<id>.metrics,
 // env.<id>.wires, resource.<id>.logs, component.<id>, config.<scope>[.<id>],
 // user (the caller's own; never another user's). Metrics and wires samples are
 // produced only while someone is subscribed to that exact topic.
@@ -89,9 +91,11 @@ type Options struct {
 	Authenticate func(r *http.Request) (Caller, error)
 	// Revalidate is called every live.auth.recheck; an error (session revoked,
 	// user disabled) ends the connection with Goodbye{reason:"auth_expired"}. nil = never.
+	// On the same tick every subscribed topic is authorized again (Resync{reason:"forbidden"}).
 	Revalidate func(ctx context.Context, c Caller) error
 	// Authorize decides read access to one topic, already mapped ("user" arrives
-	// as "user.<id>"). nil = only the caller's own user topic.
+	// as "user.<id>"): at subscribe and again every live.auth.recheck. nil = only
+	// the caller's own user topic.
 	Authorize func(ctx context.Context, c Caller, topic string) bool
 	// Visible filters single events of an authorized topic (admin-only kinds
 	// on a shared topic). Called per delivered event, so it must be cheap. nil = all.
@@ -112,6 +116,10 @@ const (
 	ReasonSlowConsumer = "slow_consumer"
 	ReasonMaxDuration  = "max_duration" // HTTP streams only (live.stream.max_duration)
 )
+
+// ReasonForbidden is the Resync reason for topics the caller may no longer
+// read; they are dropped at the next live.auth.recheck.
+const ReasonForbidden = "forbidden"
 
 // Hub serves live connections. Make one with New.
 type Hub struct {
@@ -253,7 +261,7 @@ func validTopic(t string, maxLen int) bool {
 	}
 	p := strings.Split(t, ".")
 	switch p[0] {
-	case domain.TopicInstance, "user":
+	case domain.TopicInstance, domain.TopicAudit, "user":
 		return len(p) == 1
 	case "workspace", "project", "component":
 		return len(p) == 2 && validID(p[1])

@@ -37,10 +37,14 @@ import { bindingOf } from "@/lib/binding";
 import type { SettingKey } from "@/settings/defs.gen";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
+import { cardLinks, openUrl } from "@/canvas/domains";
 import { copy, errorText, stage } from "./ops";
 import { getPanel, openDeployment, signal } from "./panel-store";
 
 const noPanel = () => (getPanel() ? false : "Open a service first");
+
+/** The service's first applied web domain (D75), or its legacy url. */
+const publicUrl = (c: ActionCtx) => cardLinks(resource(c))[0]?.url;
 
 function resource(c?: ActionCtx) {
   const p = getPanel();
@@ -174,8 +178,8 @@ registerActions([
     group: "Service",
     icon: ArrowUpRight,
     when: () => !!getPanel(),
-    disabled: (c) => noPanel() || (resource(c)?.url ? false : "This service has no public URL"),
-    run: (c) => void window.open(resource(c)?.url, "_blank", "noopener"),
+    disabled: (c) => noPanel() || (publicUrl(c) ? false : "This service has no applied public domain: add one in Settings › Networking and apply it"),
+    run: (c) => openUrl(publicUrl(c)!),
   },
   {
     id: "panel.copy_url",
@@ -183,8 +187,8 @@ registerActions([
     group: "Service",
     icon: Link,
     when: () => !!getPanel(),
-    disabled: (c) => noPanel() || (resource(c)?.url ? false : "This service has no public URL"),
-    run: (c) => copy(resource(c)?.url ?? "", "URL"),
+    disabled: (c) => noPanel() || (publicUrl(c) ? false : "This service has no applied public domain: add one in Settings › Networking and apply it"),
+    run: (c) => copy(publicUrl(c) ?? "", "URL"),
   },
 
   // ---- deployments (subject: resourceId, deploymentId) ----

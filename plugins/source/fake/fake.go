@@ -6,11 +6,13 @@
 // Polled branch heads move every pollChangeSeconds, so Poll yields a push now
 // and then.
 //
-// Webhook format: header x-kild-event: push | delete | pull_request | ci, optional
+// Webhook format: header x-kild-event: push | delete | pull_request | ci | approval | access, optional
 // x-kild-delivery: <id>, optional
 // x-kild-signature: sha256=<hex HMAC-SHA256 of the body with webhookSecret>,
 // and a JSON body {"repository","ref","commit","before","author","message",
-// "pr":{"number","action","fromFork"},"state"}.
+// "pr":{"number","action","fromFork"},"state"}. access sets what the pretend
+// forge granted for approval checks ({"appGranted","installationGranted"},
+// GitHub's checks: write) and yields EVENT_TYPE_ACCESS_CHANGED.
 package fake
 
 import (
@@ -113,6 +115,20 @@ type source struct {
 	mu        sync.Mutex
 	firstSeen map[string]time.Time                     // commit → when CI was first asked about
 	reports   map[string]*sourcev1.ReportStatusRequest // by report id
+	noApp     bool                                     // access: the pretend App lacks checks: write
+	noInst    bool                                     // access: its installation has not accepted it
+}
+
+// access is what the pretend forge granted for approval checks, shaped like GitHub's.
+func (s *source) access() *sourcev1.ApprovalChecksAccess {
+	c := s.cfg.Get()
+	base := strings.TrimRight(c.ForgeURL, "/")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return &sourcev1.ApprovalChecksAccess{Permission: "checks: write", AppName: "Fake forge", AppGranted: !s.noApp,
+		AppSettingsUrl: base + "/settings/apps/kild/permissions",
+		Installations: []*sourcev1.InstallationAccess{{Id: "1", Account: c.Owner, Organization: true, Granted: !s.noInst,
+			SettingsUrl: base + "/organizations/" + c.Owner + "/settings/installations/1"}}}
 }
 
 // repo resolves "web", "acme/web" or a clone/web URL to the repository name, or "".
@@ -149,10 +165,14 @@ func (s *source) mustRepo(ref string) (string, error) {
 	return "", connect.NewError(connect.CodeNotFound, fmt.Errorf("no repository %q", ref))
 }
 
-func (s *source) GetCapabilities(context.Context, *connect.Request[sourcev1.GetCapabilitiesRequest]) (*connect.Response[sourcev1.GetCapabilitiesResponse], error) {
-	return connect.NewResponse(&sourcev1.GetCapabilitiesResponse{Capabilities: &sourcev1.Capabilities{
+func (s *source) GetCapabilities(_ context.Context, req *connect.Request[sourcev1.GetCapabilitiesRequest]) (*connect.Response[sourcev1.GetCapabilitiesResponse], error) {
+	res := &sourcev1.GetCapabilitiesResponse{Capabilities: &sourcev1.Capabilities{
 		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true, ApprovalChecks: true,
-	}}), nil
+	}}
+	if req.Msg.IncludeAccess {
+		res.ApprovalChecksAccess = s.access()
+	}
+	return connect.NewResponse(res), nil
 }
 
 func (s *source) Validate(_ context.Context, req *connect.Request[sourcev1.ValidateRequest]) (*connect.Response[sourcev1.ValidateResponse], error) {
@@ -200,6 +220,9 @@ type hook struct {
 	Approve    bool   `json:"approve"`
 	SenderID   string `json:"senderId"`
 	CanWrite   bool   `json:"canWrite"`
+	// access (x-kild-event: access): what the pretend forge granted; absent fields stay.
+	AppGranted          *bool `json:"appGranted"`
+	InstallationGranted *bool `json:"installationGranted"`
 }
 
 func (s *source) ParseWebhook(_ context.Context, req *connect.Request[sourcev1.ParseWebhookRequest]) (*connect.Response[sourcev1.ParseWebhookResponse], error) {
@@ -253,6 +276,17 @@ func (s *source) ParseWebhook(_ context.Context, req *connect.Request[sourcev1.P
 			return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("approval webhook without externalId"))
 		}
 		ev.Type, ev.ExternalId, ev.Approve, ev.SenderId, ev.SenderCanWrite = sourcev1.EventType_EVENT_TYPE_APPROVAL, b.ExternalID, b.Approve, b.SenderID, b.CanWrite
+	case "access":
+		s.mu.Lock()
+		if b.AppGranted != nil {
+			s.noApp = !*b.AppGranted
+		}
+		if b.InstallationGranted != nil {
+			s.noInst = !*b.InstallationGranted
+		}
+		s.mu.Unlock()
+		return connect.NewResponse(&sourcev1.ParseWebhookResponse{Events: []*sourcev1.SourceEvent{
+			{Type: sourcev1.EventType_EVENT_TYPE_ACCESS_CHANGED, DeliveryId: h["x-kild-delivery"]}}}), nil
 	default: // events we do not act on (stars, issues…)
 		return connect.NewResponse(&sourcev1.ParseWebhookResponse{}), nil
 	}
@@ -357,6 +391,9 @@ func (s *source) ReportStatus(_ context.Context, req *connect.Request[sourcev1.R
 	if r.Kind == sourcev1.ReportKind_REPORT_KIND_APPROVAL_CHECK && (r.Commit == "" || r.ExternalId == "" ||
 		!slices.Contains([]string{"pending", "success", "failure", "neutral"}, r.State)) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("an approval check needs commit, external_id and a state of pending, success, failure or neutral"))
+	}
+	if a := s.access(); r.Kind == sourcev1.ReportKind_REPORT_KIND_APPROVAL_CHECK && (!a.AppGranted || !a.Installations[0].Granted) {
+		return nil, connect.NewError(connect.CodePermissionDenied, errors.New("create the approval check: the forge refused (403): the App lacks checks: write, or its installation has not accepted it"))
 	}
 	// One status per (repo, commit, kind, environment): later reports update it, like forge APIs do.
 	id := fmt.Sprintf("st_%012x", sim.Seed(strings.Join([]string{name, r.Commit, r.Kind.String(), r.Environment, r.ExternalId}, "|"))&0xffffffffffff)

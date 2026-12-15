@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonSchema } from "@/api/types";
 import {
   changedKeys,
+  rebaseDraft,
   formatBytes,
   formatDuration,
   layout,
@@ -105,5 +106,9 @@ describe("helpers", () => {
   it("fills defaults and diffs values", () => {
     expect(withDefaults(schema, { host: "h" })).toMatchObject({ host: "h", port: 5432 });
     expect(changedKeys({ a: 1, b: [1] }, { a: 1, b: [2], c: 3 })).toEqual(["b", "c"]);
+    // The server moved b and c while the user edited a: a keeps the edit, b and c follow the server.
+    expect(rebaseDraft({ a: 1, b: 1, c: 1 }, { a: 2, b: 1, c: 1 }, { a: 1, b: 5, c: undefined })).toEqual({ a: 2, b: 5, c: undefined });
+    const saved = { a: 9 };
+    expect(rebaseDraft({ a: 1 }, { a: 1 }, saved)).toBe(saved);
   });
 });

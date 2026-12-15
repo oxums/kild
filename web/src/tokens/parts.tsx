@@ -7,6 +7,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "@/api/api";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
+import { SettingText } from "@/settings/SettingLink";
 import { getSetting, useSetting } from "@/settings/store";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
@@ -132,7 +133,11 @@ export function ProblemCard({ problem, actions, className }: { problem: Problem;
         <AlertTriangle size={14} className="mt-0.5 shrink-0 text-crashed" aria-hidden />
         <div className="min-w-0 flex-1 text-xs">
           <p className="font-medium text-fg">{problem.what}</p>
-          {problem.why && <p className="mt-0.5 text-pretty text-fg-muted">{problem.why}</p>}
+          {problem.why && (
+            <p className="mt-0.5 text-pretty text-fg-muted">
+              <SettingText text={problem.why} />
+            </p>
+          )}
           {problem.fix && <FixLine text={problem.fix} />}
         </div>
       </div>
@@ -152,7 +157,7 @@ function FixLine({ text }: { text: string }) {
             {p.slice(1, -1)}
           </code>
         ) : (
-          p
+          <SettingText key={i} text={p} />
         ),
       )}
     </p>

@@ -120,6 +120,14 @@ func (g *Gates) reportJob(ctx context.Context, job *domain.Job) error {
 		return nil // the provider is gone: nothing to tell
 	}
 	_, err = c.ReportStatus(ctx, connect.NewRequest(req))
+	if connect.CodeOf(err) == connect.CodePermissionDenied {
+		// Most likely an App without checks: write (access.go). Then retrying cannot help:
+		// the deploy waits with the fix in its message, and reReport puts the check once it is granted.
+		if a, aerr := g.Access(ctx, src, true); aerr == nil && a != nil && !a.Ready && a.Pending != "" {
+			g.log.Warn("GitHub approval check not put: the App lacks a permission", "source", src, "help", a.Help)
+			return nil
+		}
+	}
 	if connect.CodeOf(err) == connect.CodeInvalidArgument || connect.CodeOf(err) == connect.CodeUnimplemented {
 		g.log.Warn("GitHub approval check not reported", "source", src, "err", err)
 		return nil // the provider cannot do it; retrying will not help

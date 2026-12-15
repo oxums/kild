@@ -1,0 +1,92 @@
+# MediaWiki, the wiki engine behind Wikipedia, with MariaDB.
+# Followed the official docs:
+#   https://hub.docker.com/_/mediawiki                  (image, Apache on port 80, /var/www/html/images for uploads, LocalSettings.php)
+#   https://www.mediawiki.org/wiki/Manual:Install.php   (php maintenance/run.php install: --confpath, --dbserver, --server, --pass, --skins, --with-extensions)
+#   https://www.mediawiki.org/wiki/Manual:Update.php    (run after an upgrade to update the database)
+# The image's docs have you run the web installer and copy the LocalSettings.php it gives you into the
+# container. Here the start command runs the same installer from the command line on the first start
+# (it waits for MariaDB), keeps LocalSettings.php on a volume and links it in, and runs update.php on
+# every start so a newer image upgrades the database. Edit /var/www/data/LocalSettings.php in the
+# volume to configure the wiki (for a custom domain, change $wgServer there).
+services:
+  mediawiki:
+    image: mediawiki:${VERSION}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        if [ ! -f /var/www/data/LocalSettings.php ]; then
+          until php -r 'exit(@mysqli_connect(getenv("MW_DB_HOST"), getenv("MW_DB_USER"), getenv("MW_DB_PASSWORD"), getenv("MW_DB_NAME")) ? 0 : 1);'; do
+            echo "waiting for the database at $$MW_DB_HOST"; sleep 3
+          done
+          php maintenance/run.php install --confpath /var/www/data --dbtype mysql --dbserver "$$MW_DB_HOST" \
+            --dbname "$$MW_DB_NAME" --dbuser "$$MW_DB_USER" --dbpass "$$MW_DB_PASSWORD" \
+            --server "https://$$KILD_PUBLIC_DOMAIN" --scriptpath "" --lang "$$MW_LANG" --pass "$$MW_ADMIN_PASSWORD" \
+            --with-extensions --skins Vector,MinervaNeue,MonoBook,Timeless "$$MW_SITE_NAME" "$$MW_ADMIN_USER"
+          printf '\n$$wgEnableUploads = true;\n' >> /var/www/data/LocalSettings.php
+        fi
+        ln -sf /var/www/data/LocalSettings.php /var/www/html/LocalSettings.php
+        php maintenance/run.php update --quick
+        exec apache2-foreground
+    environment:
+      MW_DB_HOST: ${{ mariadb.MYSQLHOST }}
+      MW_DB_NAME: ${{ mariadb.MYSQLDATABASE }}
+      MW_DB_USER: ${{ mariadb.MYSQLUSER }}
+      MW_DB_PASSWORD: ${{ mariadb.MYSQLPASSWORD }}
+      MW_SITE_NAME: ${SITE_NAME}
+      MW_LANG: ${LANG}
+      MW_ADMIN_USER: ${ADMIN_USER}
+      # Used by the first install only; change it in the wiki (Special:ChangePassword) afterwards.
+      MW_ADMIN_PASSWORD: ${{ secret(20) }}
+    ports: ["80"]
+    volumes:
+      - data:/var/www/data
+      - images:/var/www/html/images
+    depends_on: [mariadb]
+    x-kild:
+      name: MediaWiki
+      icon: { kind: svgl, value: mediawiki }
+      superuser:
+        title: MediaWiki admin login
+        kind: credentials
+        hint: 'Created by the first start. After you change the password in the wiki (Special:ChangePassword), this one no longer works.'
+        from:
+          - env: { user: MW_ADMIN_USER, password: MW_ADMIN_PASSWORD }
+      domains:
+        - port: 80
+  mariadb:
+    image: mariadb:11.8
+volumes:
+  data:
+    x-kild: { size: 256MiB, backup: true }
+  images:
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: mediawiki
+  title: MediaWiki
+  description: The wiki engine behind Wikipedia, installed on the first start with MariaDB, uploads on and an admin account.
+  category: starter
+  tags: [wiki, knowledge-base, documentation, php]
+  icon: { kind: svgl, value: mediawiki }
+  docs: https://www.mediawiki.org/wiki/Manual:Installing_MediaWiki
+  order: 33
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "1.43"
+      description: Tag of the mediawiki image. 1.43 is the long-term support release; newer ones (1.47) get a shorter support window.
+    - name: SITE_NAME
+      title: Wiki name
+      default: My Wiki
+      description: "Shown in the header and page titles; also the name of the Project: namespace."
+    - name: ADMIN_USER
+      title: Admin username
+      default: Admin
+      pattern: '[A-Za-z0-9 _-]+'
+    - name: LANG
+      title: Language
+      default: en
+      pattern: '[a-z]{2,3}(-[a-z0-9]+)*'
+      description: The wiki's content language code (en, de, fr, pt-br…). It can't be changed easily later.

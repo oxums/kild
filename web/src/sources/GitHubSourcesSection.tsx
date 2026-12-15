@@ -2,7 +2,8 @@
 // manage, refresh, remove) and your own GitHub account. Admins manage the app;
 // everyone sees what it can reach and can grant it more on GitHub.
 import { Link } from "@tanstack/react-router";
-import { AlertCircle, Copy, ExternalLink, MoreHorizontal, Plus, RefreshCw, Settings2, Trash2, Webhook } from "lucide-react";
+import { AlertCircle, Copy, ExternalLink, MoreHorizontal, Plus, RefreshCw, Settings2, ShieldAlert, ShieldCheck, Trash2, Webhook } from "lucide-react";
+import { useEffect } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { copy, errorText } from "@/panel/ops";
 import { useSpring } from "@/lib/motion";
@@ -13,11 +14,13 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
 import { Button, IconButton } from "@/ui/button";
+import { AccessPrompt, accessEntries } from "./AccessPrompt";
 import { addRepositories, deleteGitHubApp, openOnGitHub, refreshApps } from "./actions";
 import { reposLabel } from "./logic";
 import { AccountChip, Avatar, CreateAppButton, GitHubMark, WebhookNote } from "./parts";
-import { useGitHubSources } from "./queries";
-import type { GitHubApp, GitHubInstallation, GitHubSources } from "./types";
+import { checkAccessAgain, seenAccess, useAccessLive, useGitHubSources } from "./queries";
+import type { GitHubApp, GitHubInstallation, GitHubSources, SourceAccess } from "./types";
+import { SettingText } from "@/settings/SettingLink";
 
 // sources.github.share as set for the instance; a workspace can override it.
 const SHARE: Record<GitHubSources["share"], string> = {
@@ -30,6 +33,8 @@ export function GitHubSourcesSection() {
   const q = useGitHubSources();
   const spring = useSpring("snappy");
   const s = q.data;
+  useAccessLive();
+  useEffect(() => seenAccess(s?.apps.map((a) => a.access) ?? []), [s]);
   return (
     <div className="flex flex-col gap-3 px-4 py-3.5">
       <AnimatePresence initial={false} mode="popLayout">
@@ -37,7 +42,7 @@ export function GitHubSourcesSection() {
           <motion.p key="err" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex gap-1.5 text-xs text-danger">
             <AlertCircle size={13} className="mt-0.5 shrink-0" aria-hidden />
             <span>
-              Couldn't read the GitHub source. {errorText(q.error)}{" "}
+              Couldn't read the GitHub source. <SettingText text={errorText(q.error)} />{" "}
               <button type="button" className="text-accent hover:underline" onClick={() => void q.refetch()}>
                 Try again
               </button>
@@ -98,6 +103,9 @@ function appEntries(app: GitHubApp, canManage: boolean): MenuEntry[] {
     { kind: "item", label: "Install on another account…", icon: Plus, onSelect: () => addRepositories(app) },
     { kind: "item", label: "Manage on GitHub", icon: ExternalLink, onSelect: () => openOnGitHub(app.settingsUrl) },
     { kind: "item", label: "Refresh", icon: RefreshCw, onSelect: () => void refreshApps() },
+    app.access && !app.access.ready
+      ? { kind: "submenu", label: "Fix approve from GitHub", icon: ShieldAlert, items: accessEntries(app.access) }
+      : { kind: "item", label: "Check approve-from-GitHub permission", icon: ShieldCheck, onSelect: () => void checkAccessAgain() },
     { kind: "item", label: "Copy app link", icon: Copy, onSelect: () => void copy(app.htmlUrl, "link") },
     { kind: "separator" },
     { kind: "item", label: "Remove from Kild…", icon: Trash2, danger: true, disabled: canManage ? false : "Only admins can remove the GitHub App", onSelect: () => void deleteGitHubApp(app) },
@@ -123,6 +131,14 @@ function AppCard({ app, s }: { app: GitHubApp; s: GitHubSources }) {
                 {s.webhooksReachable ? "webhooks" : "polling"}
               </span>
             </Tip>
+            {app.access?.ready && (
+              <Tip content={`Approve from GitHub works: the App has ${app.access.permission} everywhere it is installed`}>
+                <span className="inline-flex items-center gap-1 rounded-full bg-live/12 px-1.5 text-[10px] leading-4 text-live">
+                  <ShieldCheck size={10} aria-hidden />
+                  approvals
+                </span>
+              </Tip>
+            )}
           </div>
           <div className="truncate text-xs text-fg-subtle">
             {app.problem ? <span className="text-danger">{app.problem}</span> : `${reposLabel([app])} · ${SHARE[s.share]}`}
@@ -134,10 +150,11 @@ function AppCard({ app, s }: { app: GitHubApp; s: GitHubSources }) {
         <IconButton label="Manage on GitHub" icon={Settings2} size="icon-sm" onClick={() => openOnGitHub(app.settingsUrl)} />
         <DropdownMenu align="end" entries={appEntries(app, s.canManage)} trigger={<IconButton label="More actions" icon={MoreHorizontal} size="icon-sm" />} />
       </div>
+      <AccessPrompt access={app.access} />
       {app.installations.length > 0 ? (
         <ul className="flex flex-col overflow-hidden rounded-md shadow-[0_0_0_1px_var(--color-line)]" aria-label="Installations">
           {app.installations.map((i, n) => (
-            <InstallationRow key={i.id} i={i} first={n === 0} />
+            <InstallationRow key={i.id} i={i} first={n === 0} access={app.access} />
           ))}
         </ul>
       ) : (
@@ -152,8 +169,11 @@ function AppCard({ app, s }: { app: GitHubApp; s: GitHubSources }) {
   );
 }
 
-function InstallationRow({ i, first }: { i: GitHubInstallation; first: boolean }) {
-  const menu = useContextMenu(() => [
+function InstallationRow({ i, first, access }: { i: GitHubInstallation; first: boolean; access?: SourceAccess | null }) {
+  // Step 2 of the permission fix, for this installation: the App has checks: write, it hasn't accepted.
+  const toAccept = access?.appGranted ? access.installations.find((x) => x.id === String(i.id) && !x.granted && !x.suspended) : undefined;
+  const menu = useContextMenu((): MenuEntry[] => [
+    ...(toAccept ? [{ kind: "item", label: "Accept the new permission on GitHub", icon: ShieldAlert, onSelect: () => openOnGitHub(toAccept.settingsUrl) } as const] : []),
     { kind: "item", label: "Configure on GitHub", icon: ExternalLink, onSelect: () => openOnGitHub(i.htmlUrl) },
     { kind: "item", label: "Copy account name", icon: Copy, onSelect: () => void copy(i.account, "account name") },
   ]);
@@ -163,6 +183,13 @@ function InstallationRow({ i, first }: { i: GitHubInstallation; first: boolean }
       <Avatar src={i.avatarUrl} login={i.account} org={i.accountType === "Organization"} />
       <span className="truncate text-[13px] text-fg">{i.account}</span>
       <span className="text-2xs text-fg-subtle">{i.accountType === "Organization" ? "Organization" : "User"}</span>
+      {toAccept && (
+        <Tip content="It hasn't accepted the App's new checks: write permission, so approve-from-GitHub skips its repositories. Open it on GitHub to accept.">
+          <button type="button" onClick={() => openOnGitHub(toAccept.settingsUrl)} className="rounded-full bg-warning/15 px-1.5 text-[10px] leading-4 text-warning transition-[filter] duration-150 hover:brightness-110">
+            accept permission
+          </button>
+        </Tip>
+      )}
       {i.suspended && (
         <Tip content="Suspended on GitHub: its repositories can't be read or deployed until it is unsuspended there">
           <span className="rounded-full bg-warning/15 px-1.5 text-[10px] leading-4 text-warning">suspended</span>

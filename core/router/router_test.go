@@ -112,7 +112,7 @@ func TestEvaluate(t *testing.T) {
 }
 
 func TestPagesAndMaintenance(t *testing.T) {
-	if got := Fill("<b>{{service}}</b> {{retry_after}}", "<web>", 5); got != "<b>&lt;web&gt;</b> 5" {
+	if got := Fill("<b>{{service}}</b> {{retry_after}} {{state}} {{accent}}", "<web>", 5, "building", "#123456"); got != "<b>&lt;web&gt;</b> 5 Building #123456" {
 		t.Errorf("fill escapes the name: %q", got)
 	}
 	p := Pages{Maintenance: "m"}.Merge(Pages{Maintenance: "def", UpstreamError: "up"})
@@ -185,5 +185,98 @@ func TestParseBundle(t *testing.T) {
 	k, csr, err := NewCSR([]string{"example.com"}, "ecdsa")
 	if err != nil || !strings.Contains(k, "PRIVATE KEY") || !strings.Contains(csr, "CERTIFICATE REQUEST") {
 		t.Errorf("csr: %v", err)
+	}
+}
+
+func TestBypassSecret(t *testing.T) {
+	a, b := NewBypassSecret(), NewBypassSecret()
+	if a == b || !ValidBypassSecret(a) {
+		t.Fatalf("secrets %q %q", a, b)
+	}
+	for _, s := range []string{"", "short", strings.Repeat("a", 129), strings.Repeat("a", 30) + `"`, strings.Repeat("a", 30) + "}", strings.Repeat("a", 30) + ";"} {
+		if ValidBypassSecret(s) {
+			t.Errorf("%q accepted", s)
+		}
+	}
+}
+
+// Every built-in page shares one self-contained design: no request leaves
+// the page, retrying ones count down and others don't, and only the router's
+// placeholders are left once the core has filled them.
+func TestBuiltinPages(t *testing.T) {
+	for _, retry := range []bool{true, false} {
+		b := BuiltinPages(retry)
+		for name, page := range map[string]string{"upstreamError": b.UpstreamError, "deploying": b.Deploying, "waking": b.Waking, "maintenance": b.Maintenance, "building": b.Building, "failed": b.Failed, "notFound": NotFoundPage()} {
+			if len(page) > 20<<10 {
+				t.Errorf("%s: %d bytes, keep built-in pages under 20 KB", name, len(page))
+			}
+			if err := ValidatePages(Pages{Building: page}, 64<<10); err != nil && name != "notFound" {
+				t.Errorf("%s: Kild's own page must pass as a custom one (Start from Kild's page): %v", name, err)
+			}
+			for _, ext := range []string{"http://", "https://", "src=\"//", "url(//"} {
+				if strings.Contains(page, ext) {
+					t.Errorf("%s: makes an external request (%s)", name, ext)
+				}
+			}
+			if strings.Contains(page, "[[title]]") || strings.Contains(page, "[[kind]]") || strings.Contains(page, "<!--retry") {
+				t.Errorf("%s: template markers left", name)
+			}
+			counts := strings.Contains(page, `id="n"`)
+			if want := (retry || name == "building") && name != "notFound"; counts != want {
+				t.Errorf("%s (retry %v): countdown %v, want %v", name, retry, counts, want)
+			}
+		}
+	}
+	b := BuiltinPages(true)
+	if got := Fill(b.Building, "web", 7, "deploying", "#abcdef"); !strings.Contains(got, `<h1 id="t">Deploying</h1>`) || !strings.Contains(got, `data-retry="7"`) ||
+		!strings.Contains(got, "color:#abcdef") || !strings.Contains(got, `content="7"`) {
+		t.Error("the building page shows the state, the accent and the retry interval")
+	}
+	if !strings.Contains(Fill(b.UpstreamError, "web", 10, "", DefaultAccent), "<h1 id=\"t\">Not responding</h1>") {
+		t.Error("the not responding page's title")
+	}
+	if nf := NotFoundPage(); !strings.Contains(nf, "{{host}}") || strings.Contains(nf, "{{service}}") || strings.Contains(nf, "{{accent}}") {
+		t.Error("the not found page leaves only the router's placeholders")
+	}
+	if !strings.Contains(Fill(b.Failed, "web", 0, "failed", DefaultAccent), `<h1 id="t">Deploy failed</h1>`) {
+		t.Error("the deploy failed page's title")
+	}
+	for state, want := range map[string]string{"queued": "Waiting", "waiting": "Waiting", "building": "Building", "deploying": "Deploying", "starting": "Starting", "failed": "Deploy failed"} {
+		if got := StateTitle(state); got != want {
+			t.Errorf("StateTitle(%s) = %s, want %s", state, got, want)
+		}
+	}
+}
+
+func TestIsBrowser(t *testing.T) {
+	page := "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+	for _, c := range []struct {
+		ua, accept string
+		want       bool
+	}{
+		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36", page, true},
+		{"Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15", page, true},
+		{"Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0", page, true},
+		{"Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1", page, true},
+		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36", "application/json", false}, // the app's own fetch()
+		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0 Safari/537.36", "*/*", false},
+		{"curl/8.5.0", page, false},
+		{"Wget/1.21.4", page, false},
+		{"python-requests/2.32.3", page, false},
+		{"Go-http-client/1.1", page, false},
+		{"okhttp/4.12.0", page, false},
+		{"axios/1.7.7", page, false},
+		{"node-fetch/1.0 (+https://github.com/bitinn/node-fetch)", page, false},
+		{"PostmanRuntime/7.42.0", page, false},
+		{"Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)", page, false},
+		{"Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)", page, false},
+		{"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/131.0 Safari/537.36", page, false},
+		{"facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)", page, false},
+		{"Mozilla/5.0 (compatible; UptimeRobot/2.0; http://www.uptimerobot.com/)", page, false},
+		{"", page, false},
+	} {
+		if got := IsBrowser(c.ua, c.accept); got != c.want {
+			t.Errorf("IsBrowser(%q, %q) = %v, want %v", c.ua, c.accept, got, c.want)
+		}
 	}
 }

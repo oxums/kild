@@ -11,6 +11,12 @@ services:
       name: Valkey
       kind: database
       icon: { kind: lucide, value: database-zap, color: "#6983ff" }
+      superuser:
+        title: Valkey root login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; use it for your own client.'
+        from:
+          - env: { user: REDISUSER, password: REDIS_PASSWORD }
       engine: redis
       port: 6379
       connect: [REDIS_URL]

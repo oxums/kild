@@ -181,12 +181,16 @@ func TestRuntimeTcpPort(t *testing.T) {
 	if !strings.Contains(pr.Detail, strconv.Itoa(got)) {
 		t.Errorf("port_taken detail %q does not name the port", pr.Detail)
 	}
-	busy, err := net.Listen("tcp", ":"+strconv.Itoa(hi-5))
+	held := hi - 5
+	if held == got { // the assigned port is published already (port_taken would answer first)
+		held = hi - 6
+	}
+	busy, err := net.Listen("tcp", ":"+strconv.Itoa(held))
 	if err != nil {
-		t.Fatalf("holding port %d for the in-use check: %v", hi-5, err)
+		t.Fatalf("holding port %d for the in-use check: %v", held, err)
 	}
 	defer func() { _ = busy.Close() }()
-	c.fails(t, 409, "port_in_use", "POST", q.envPath()+"/changeset/changes", map[string]any{"op": "update", "resourceId": other, "patch": tcp(hi - 5)})
+	c.fails(t, 409, "port_in_use", "POST", q.envPath()+"/changeset/changes", map[string]any{"op": "update", "resourceId": other, "patch": tcp(held)})
 	c.fails(t, 422, "", "POST", q.envPath()+"/changeset/changes", map[string]any{"op": "update", "resourceId": other,
 		"patch": map[string]any{"config": map[string]any{"domains": []any{map[string]any{"kind": "tcp", "port": 0}}}}})
 }

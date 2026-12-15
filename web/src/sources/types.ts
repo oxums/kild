@@ -44,6 +44,42 @@ export interface GitHubApp {
   webUrl: string;
   repoCount: number;
   installations: GitHubInstallation[];
+  /** Whether approve-from-GitHub works (the App's checks: write permission); null when unknown. */
+  access?: SourceAccess | null;
+}
+
+/** One installation's step 2: it accepted the App's new permission (core/gates SourceAccess). */
+export interface InstallationAccess {
+  id: string;
+  account: string;
+  organization: boolean;
+  granted: boolean;
+  suspended: boolean;
+  /** Where an owner of the account accepts new permissions. */
+  settingsUrl: string;
+}
+
+/**
+ * Whether a source's forge lets Kild put Approve and Reject buttons on commits
+ * (GET /v1/sources/access; live: source.access on the instance topic).
+ */
+export interface SourceAccess {
+  instanceId: string;
+  appName: string;
+  /** As the forge names it: "checks: write". */
+  permission: string;
+  ready: boolean;
+  /** The step left: the App's owner adds it ("app"), installations accept it ("installations"). */
+  pending: "app" | "installations" | "";
+  appGranted: boolean;
+  /** Step 1: the App's permissions page. */
+  appSettingsUrl: string;
+  installations: InstallationAccess[];
+  /** What is wrong, why, and the steps, as one message. */
+  help?: string;
+  /** GitHub couldn't be asked: what, why, the fix. */
+  error?: string;
+  checkedAt: string;
 }
 
 export interface GitHubAccount {

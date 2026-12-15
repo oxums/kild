@@ -95,19 +95,22 @@ export function Section({
   meta,
   summary,
   hasErrors,
+  forceOpen,
   children,
 }: {
   name: string;
   meta: SchemaGroupMeta;
   summary?: string;
   hasErrors?: boolean;
+  /** Open while a link points at a field inside. */
+  forceOpen?: boolean;
   children: ReactNode;
 }) {
   const [open, toggle] = useSectionOpen(name, meta);
   const showSummary = useSetting("ui.forms.sections.summary");
   const spring = useSpring("snappy");
   const reduce = useReduce();
-  const shown = open || !!hasErrors;
+  const shown = open || !!hasErrors || !!forceOpen;
   const id = `k-sec-${name.replace(/\W+/g, "-").toLowerCase()}`;
   return (
     <section aria-labelledby={`${id}-h`} className="flex flex-col">

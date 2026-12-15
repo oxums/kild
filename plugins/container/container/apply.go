@@ -167,8 +167,10 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	imgs, rt, ids := b.images, b.runtime, b.ids
 	b.mu.Unlock()
 	start := time.Now()
-	img, err := imgs.Ensure(ctx, ref, ociArch(o.spec.Architecture), nil, nil)
+	b.setPull(o.handle, &containerv1.ImagePull{Ref: ref, Phase: "resolving", StartedAtMs: start.UnixMilli()}, true)
+	img, err := imgs.Ensure(ctx, ref, ociArch(o.spec.Architecture), nil, func(p image.Progress) { b.setPull(o.handle, pullOf(ref, start, p), false) })
 	if err != nil {
+		b.failPull(o.handle, err)
 		return err
 	}
 	b.sysLog(o.handle, fmt.Sprintf("image %s ready (%s, %s)", ref, platforms.Format(image.Platform(ociArch(o.spec.Architecture))), time.Since(start).Round(time.Millisecond)))
@@ -259,6 +261,16 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	if err != nil {
 		return explainCreate(err)
 	}
+	// The user the process runs as, names resolved from the image by containerd.
+	user, runAs := [2]uint32{}, ""
+	if sp, err := ctr.Spec(ctx); err == nil && sp.Process != nil {
+		user = [2]uint32{sp.Process.User.UID, sp.Process.User.GID}
+		runAs = fmt.Sprintf("%d:%d", user[0], user[1])
+	}
+	if err := b.initVolumes(ctx, cl, *c, o, ref, img, user, idr); err != nil {
+		b.discard(ctr)
+		return err
+	}
 	exe, err := os.Executable()
 	if err == nil {
 		exe, err = filepath.EvalSymlinks(exe)
@@ -277,7 +289,7 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		b.discard(ctr)
 		return explainCreate(err)
 	}
-	_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10)})
+	_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10), labelRunAs: runAs})
 	b.sysLog(o.handle, fmt.Sprintf("started (pid %d, runtime %s)", task.Pid(), filepath.Base(rt)))
 	b.startProbe(o.handle, o.spec)
 	return nil

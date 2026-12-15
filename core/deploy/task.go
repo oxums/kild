@@ -12,6 +12,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/logmark"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
@@ -125,7 +126,7 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 	for !stopped(w) {
 		if limit > 0 && time.Since(started) > limit && !timedOut {
 			timedOut = true
-			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("%s still running after %s: stopping it", taskName(t.Kind), limit))
+			e.logs(d.ResourceID, d.ID, "stderr", logmark.Killed(fmt.Sprintf("%s still running after %s: stopping it", taskName(t.Kind), limit)))
 			_, _ = c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: handle, GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())}))
 		}
 		if !sleep(ctx, e.poll(snap)) {

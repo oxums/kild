@@ -580,7 +580,7 @@ it, and only a swap (a changeset you review and deploy) puts it live.`,
 			}
 			where := firstNonEmpty(s.resName, s.env.Name)
 			if len(bs) == 0 {
-				stdout.step("backup", gInfo, "No backups"+map[bool]string{true: " ("+state+")"}[state != ""]+" for "+where+" yet.")
+				stdout.step("backup", gInfo, "No backups"+map[bool]string{true: " (" + state + ")"}[state != ""]+" for "+where+" yet.")
 				stdout.note("", "Take one now: kild backup now"+map[bool]string{true: " " + s.resName}[s.resName != ""])
 				return nil
 			}

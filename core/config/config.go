@@ -415,6 +415,9 @@ func (r *Resolver) ResolveAll(chain Chain, clientOnly bool) []Resolved {
 	return out
 }
 
+// Warm reads the overrides of many scopes in one query, so resolving each of them after costs none.
+func (r *Resolver) Warm(refs []Ref) { r.overrides(refs) }
+
 func (r *Resolver) overrides(refs []Ref) map[Ref]map[string]any {
 	r.mu.RLock()
 	out := make(map[Ref]map[string]any, len(refs))

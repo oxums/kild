@@ -10,6 +10,11 @@ import (
 // RouteMeta says where an HTTP route's resource lives.
 type RouteMeta struct {
 	ProjectID, EnvironmentID, ResourceID, Name string
+	// Pending is the state of the resource's deployment on its way (queued,
+	// waiting, building or deploying; the furthest along), "" when none.
+	Pending domain.DeploymentState
+	// Failed: nothing serves or is on its way and its newest deployment failed.
+	Failed bool
 }
 
 // DecorateRoutes, when set, adds router rules, custom pages, maintenance and

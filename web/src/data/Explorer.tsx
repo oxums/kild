@@ -17,7 +17,7 @@ import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { Grid } from "./Grid";
 import { JsonTree } from "./JsonTree";
-import { objectId, rowCount, rowsToObjects, starterQuery } from "./logic";
+import { documentEngine, objectId, objectNoun, rowCount, rowsToObjects, starterQuery } from "./logic";
 import { KindIcon, Problem, Toolbar } from "./parts";
 import { dk, useBrowse, useObjects } from "./queries";
 import { RedisBrowser } from "./RedisBrowser";
@@ -46,7 +46,7 @@ function TableBrowser({ resourceId, engine, objects }: { resourceId: string; eng
         ) : objects.isPending ? (
           <Grid label="Loading" columns={[]} rows={[]} loading className="mt-10 flex-1" />
         ) : (
-          <EmptyState icon={Table2} title={engine === "mongo" ? "No collections yet" : "No tables yet"} body="Create one from the Query section or let your app's migrations run, then refresh." />
+          <EmptyState icon={Table2} title={`No ${objectNoun(engine).many.toLowerCase()} yet`} body="Create one from the Query section or let your app's migrations run, then refresh." />
         )}
       </div>
     </div>
@@ -85,7 +85,7 @@ function ObjectList({
   return (
     <div className="flex shrink-0 flex-col" style={style}>
       <Toolbar>
-        <SearchInput value={q} onChange={setQ} placeholder={engine === "mongo" ? "Collections" : "Tables"} aria-label="Filter objects" className="min-w-0 flex-1 [&_input]:h-7" />
+        <SearchInput value={q} onChange={setQ} placeholder={objectNoun(engine).many} aria-label="Filter objects" className="min-w-0 flex-1 [&_input]:h-7" />
         <IconButton label="Refresh" icon={RefreshCw} size="icon-sm" onClick={() => objects.refetch()} />
       </Toolbar>
       <div className="mt-1.5 min-h-0 flex-1 overflow-y-auto" role="listbox" aria-label="Tables and collections">
@@ -137,7 +137,7 @@ function Rows({ resourceId, engine, object }: { resourceId: string; engine: Engi
   const qc = useQueryClient();
   const req = { schema: object.schema, name: object.name };
   const q = useBrowse(resourceId, req);
-  const [view, setView] = useState<"json" | "grid">(engine === "mongo" ? "json" : "grid");
+  const [view, setView] = useState<"json" | "grid">(documentEngine(engine) ? "json" : "grid");
   const pages = q.data?.pages ?? [];
   const first = pages[0];
   const columns = first?.columns ?? [];
@@ -164,7 +164,7 @@ function Rows({ resourceId, engine, object }: { resourceId: string; engine: Engi
         <span className="min-w-0 flex-1 truncate font-mono text-2xs text-fg-subtle tabular">
           {first ? `${rows.length.toLocaleString()}${q.hasNextPage ? "+" : ""} · ${elapsed}ms` : ""}
         </span>
-        {engine === "mongo" && (
+        {documentEngine(engine) && (
           <Segmented
             size="sm"
             aria-label="Document view"
@@ -183,7 +183,7 @@ function Rows({ resourceId, engine, object }: { resourceId: string; engine: Engi
       <div className="mt-1.5 flex min-h-0 flex-1 flex-col">
         {q.isError ? (
           <Problem error={q.error} onRetry={() => q.refetch()} />
-        ) : view === "json" && engine === "mongo" ? (
+        ) : view === "json" && documentEngine(engine) ? (
           <Documents result={first} rows={rows} loading={q.isPending} footer={footer} />
         ) : (
           <Grid
@@ -212,7 +212,7 @@ function Documents({ result, rows, loading, footer }: { result?: Result; rows: u
       </div>
     );
   const docs = result ? rowsToObjects(result.columns, rows) : [];
-  if (!docs.length) return <EmptyState icon={Database} title="No documents" body="This collection is empty." />;
+  if (!docs.length) return <EmptyState icon={Database} title="No documents" body="Nothing in here yet." />;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto rounded-md bg-bg/60 p-1.5 shadow-[inset_0_0_0_1px_var(--color-line)]">
       {docs.map((d, i) => {

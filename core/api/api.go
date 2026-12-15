@@ -34,8 +34,8 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
 	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
@@ -117,17 +117,19 @@ type Server struct {
 	comps   *componentHistory
 	traffic *trafficRecorder
 	obs     *obs
-	p2      apiP2       // tokens, webhooks, notifications (ops_notify_init.go)
-	team    teamP2      // teams, quotas, SSO, audit (ops_team_init.go)
-	iex     *dr.Service // instance exports (ops_backup_instance.go); nil without a keyring
-	access  accessP2    // web terminal, file browser, SSH gateway (ops_shell.go)
+	p2      apiP2           // tokens, webhooks, notifications (ops_notify_init.go)
+	team    teamP2          // teams, quotas, SSO, audit (ops_team_init.go)
+	iex     *dr.Service     // instance exports (ops_backup_instance.go); nil without a keyring
+	access  accessP2        // web terminal, file browser, SSH gateway (ops_shell.go)
+	su      suState         // superuser setups: raw log captures (ops_superuser.go)
 	backups *backup.Service // volume and database backups (ops_backup.go)
-	cache   cacheState  // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
-	obs2    *obsP2      // OTLP receiver and exporters, traces, monitors, dashboards (ops_traces.go)
-	storage storageP2   // S3 gateway, buckets, keys (ops_buckets.go)
-	data    dataState   // database sizes for the database storage quota (ops_dbsize.go)
-	runops  *runopsState // cron monitoring, memory policy (ops_cronmon.go, ops_memory.go)
-	edge    *edge.Service // router rules, pages, maintenance, uploaded certificates (ops_router.go, ops_certs.go)
+	cache   cacheState      // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
+	obs2    *obsP2          // OTLP receiver and exporters, traces, monitors, dashboards (ops_traces.go)
+	storage storageP2       // S3 gateway, buckets, keys (ops_buckets.go)
+	data    dataState       // database sizes for the database storage quota (ops_dbsize.go)
+	runops  *runopsState    // cron monitoring, memory policy (ops_cronmon.go, ops_memory.go)
+	edge    *edge.Service   // router rules, pages, maintenance, uploaded certificates (ops_router.go, ops_certs.go)
+	vols    volUsageCache   // measured volume usage (volume_usage.go)
 
 	previews *previews.Manager // PR environments (ops_previews.go)
 	gates    *gates.Gates      // deploy gates: approvals, windows, schedules, dependencies (ops_gates.go)
@@ -200,7 +202,7 @@ func New(o Options) (*Server, error) {
 	s.initTeam()
 	s.initAccess()
 	s.initUpdate()
-	s.initObsP2() // after initTelemetry (pipeline) and initAPIP2 (notify)
+	s.initObsP2()  // after initTelemetry (pipeline) and initAPIP2 (notify)
 	s.initRunops() // after initObsP2 (monitors)
 	s.mux = http.NewServeMux()
 	s.api = s.newHuma()
@@ -235,7 +237,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startTeam(ctx)
 	s.startPreviews(ctx)
 	s.startEnvLife(ctx) // envlife: schedule and lifetime tick (ops_envs_life_init.go)
-	s.gates.Start(ctx) // re-checks waiting deployments (ops_gates.go)
+	s.gates.Start(ctx)  // re-checks waiting deployments (ops_gates.go)
 	s.startCache(ctx)
 	s.startObsP2(ctx)
 	s.startStorage(ctx) // bucket reconcile and grace-period erase (ops_buckets.go)

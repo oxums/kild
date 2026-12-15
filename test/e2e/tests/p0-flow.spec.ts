@@ -66,7 +66,14 @@ test("first run: the setup link creates the owner", async () => {
   await step("Reachability").getByRole("button", { name: "Continue" }).click();
   await expect(step("Storage & database").getByRole("radio", { name: /SQLite/ })).toBeChecked();
   await step("Storage & database").getByRole("button", { name: "Continue" }).click();
-  await step("Summary").getByRole("button", { name: "Continue" }).click(); // no domain: nothing to apply
+  // The extra components (D76) are created here: Apply, then Continue. The button waits for the proposals.
+  const summaryNext = step("Summary").getByRole("button", { name: /^(Apply|Continue)$/ });
+  await expect(summaryNext).toBeEnabled({ timeout: 30_000 });
+  if ((await summaryNext.textContent())?.includes("Apply")) {
+    await summaryNext.click();
+    await expect(step("Summary").getByText("Created").first()).toBeVisible({ timeout: 60_000 });
+  }
+  await step("Summary").getByRole("button", { name: "Continue" }).click();
   await step("Your first project").getByRole("button", { name: /Open the dashboard/ }).click();
   await expect(page.getByText("Welcome, Ada")).toBeVisible();
 });
@@ -121,7 +128,7 @@ test("add a service, review, apply & deploy, watch it go live", async () => {
   expect(seen.findIndex((t) => t.includes("Running"))).toBeGreaterThan(building);
 });
 
-test("recolour the service: a Lucide icon tinted from the picker's colour row, staged", async () => {
+test("recolour the service: a Lucide icon tinted from the picker's colour row, applied at once", async () => {
   const red = "rgb(255, 107, 107)"; // "Red #FF6B6B", the first of ui.canvas.brand.presets after Auto
   const card = page.locator(`[aria-roledescription="service"]`, { hasText: "storefront" });
   await card.click(); // selecting a node opens its panel
@@ -139,9 +146,9 @@ test("recolour the service: a Lucide icon tinted from the picker's colour row, s
   await glyph.click();
   await expect(picker).toBeHidden();
 
-  // The node's glyph carries Icon.color, and the edit is staged, not live.
+  // The node's glyph carries Icon.color; an icon needs no restart, so it applies at once (D74) and nothing waits in the draft.
   await expect(card.locator("svg").first()).toHaveCSS("color", red); // the icon is the card's first glyph (lazy-loaded)
-  await expect(page.getByRole("toolbar", { name: "Canvas" }).getByText(/\d+\s*changes?/)).toBeVisible();
+  await expect(page.getByRole("toolbar", { name: "Canvas" }).getByText(/\d+\s*changes?/)).toHaveCount(0);
 });
 
 test("a component instance crashes, backs off and recovers", async () => {

@@ -98,6 +98,22 @@ How long reading older log lines from the telemetry store may take before only t
 | Scopes | instance |
 | Environment | `KILD_LOGS_HISTORY_TIMEOUT` |
 
+## logs.markers
+
+### `logs.markers.scope`
+
+**Who can use log line markers**
+
+A line that starts with a [kild:…] marker ([kild:red], [kild:step], [kild:estimated_wait:30], [kild:healthcheck:300], [kild:killed]) is drawn with it and the tag is taken out of the text. all: any line, so apps can mark their own output. kild: only Kild's deploy lines and the build logs; a running app's marker stays visible as plain text, so it cannot pass for Kild. off: no line.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"all"` |
+| Options | `all`, `kild`, `off` |
+| Scopes | instance |
+| Environment | `KILD_LOGS_MARKERS_SCOPE` |
+
 ## logs.share
 
 ### `logs.share.paste_rs.max_bytes`

@@ -8,10 +8,12 @@ import {
   cellText,
   columnText,
   confirmKind,
+  documentEngine,
   expandable,
   guessEngine,
   historyStep,
   isNumeric,
+  objectNoun,
   parseJson,
   problemOf,
   pushHistory,
@@ -190,6 +192,14 @@ describe("objects and engines", () => {
     expect(starterQuery("mysql", { schema: "app", name: "order items" }, 5)).toBe("SELECT * FROM app.`order items` LIMIT 5;");
     expect(JSON.parse(starterQuery("mongo", { name: "users" }))).toEqual({ find: "users", filter: {}, limit: 100 });
     expect(starterQuery("", { name: "x" })).toBe("");
+    expect(starterQuery("couchdb", { name: "orders" }, 5)).toBe('POST /orders/_find\n{"selector":{},"limit":5}');
+    expect(starterQuery("qdrant", { name: "docs" }, 5)).toBe('POST /collections/docs/points/scroll\n{"limit":5,"with_payload":true}');
+  });
+  it("names objects and views per engine", () => {
+    expect(objectNoun("couchdb").many).toBe("Databases");
+    expect(objectNoun("qdrant").one).toBe("collection");
+    expect(objectNoun("postgres").one).toBe("table");
+    expect([documentEngine("couchdb"), documentEngine("qdrant"), documentEngine("redis")]).toEqual([true, true, false]);
   });
   it("formats row estimates", () => {
     expect(rowCount(-1)).toBe("–");
@@ -204,6 +214,10 @@ describe("objects and engines", () => {
     expect(guessEngine({ source: { image: "mariadb:11" } })).toBe("mysql");
     expect(guessEngine({ icon: { kind: "svgl", value: "redis" } })).toBe("redis");
     expect(guessEngine({ source: { image: "mongo:8" } })).toBe("mongo");
+    expect(guessEngine({ source: { image: "docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.0" } })).toBe("redis");
+    expect(guessEngine({ source: { image: "couchdb:3.5" } })).toBe("couchdb");
+    expect(guessEngine({ source: { image: "qdrant/qdrant:v1.20.3" } })).toBe("qdrant");
+    expect(guessEngine({ source: { image: "scylladb/scylla:2026.1" } })).toBe("");
     expect(guessEngine({ source: { image: "nginx" } })).toBe("");
     expect(guessEngine(undefined)).toBe("");
   });

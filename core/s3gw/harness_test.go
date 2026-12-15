@@ -431,7 +431,9 @@ func (r *memResolver) Bucket(_ context.Context, name string) (*Bucket, error) {
 	return b, nil
 }
 
-func (r *memResolver) Usage(_ context.Context, b *Bucket) (int64, error) { return r.store.usage(b.Backend), nil }
+func (r *memResolver) Usage(_ context.Context, b *Bucket) (int64, error) {
+	return r.store.usage(b.Backend), nil
+}
 
 func (r *memResolver) Used(_ context.Context, _ *Key, _ *Bucket, op string, in, out int64) {
 	r.mu.Lock()

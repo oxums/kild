@@ -28,9 +28,13 @@ var (
 	UIDomainsBase    = NewString("ui.forms.domains.base", "kild.localhost", pubNet(Desc("Generated domain base", "Generated public domains are <service>-<random>.<this>. Point a wildcard DNS record for it at this server."))...)
 	UIDomainsSuffix  = NewInt("ui.forms.domains.suffix_length", 4, pubNet(Desc("Generated domain suffix length", "Random characters after the service name in a generated domain."), Range(0, 16), IsAdvanced())...)
 	UIDomainsMax     = NewInt("ui.forms.domains.max", 5, pubNet(Desc("Domains per service", "Generated and custom domains together."), Range(0, 100))...)
+	UIDomainsMaxGen  = NewInt("ui.forms.domains.max_generated", 5, pubNet(Desc("Generated domains per service", "Counted in Domains per service too. Several domains may point at the same port."), Range(0, 100))...)
 	UIDomainsMaxCust = NewInt("ui.forms.domains.max_custom", 3, pubNet(Desc("Custom domains per service", ""), Range(0, 100))...)
 	UIDomainsMaxTCP  = NewInt("ui.forms.domains.max_tcp", 1, pubNet(Desc("TCP proxies per service", ""), Range(0, 20))...)
-	UIDomainsPort    = NewInt("ui.forms.domains.default_port", 8080, pubNet(Desc("Default target port", "Port a new domain or TCP proxy sends traffic to inside the service."), Range(1, 65535))...)
-	UIDomainsTCPMin  = NewInt("ui.forms.domains.tcp_port_min", 10000, pubNet(Desc("TCP proxy ports from", "Public TCP proxy ports are picked between this and the next setting."), Range(1, 65535), IsAdvanced())...)
-	UIDomainsTCPMax  = NewInt("ui.forms.domains.tcp_port_max", 60000, pubNet(Desc("TCP proxy ports to", ""), Range(1, 65535), IsAdvanced())...)
+	UIDomainsPort    = NewInt("ui.forms.domains.default_port", 8080, pubNet(Desc("Default target port", "Port a new TCP proxy or UDP port sends traffic to inside the service. Web domains go to the service's PORT unless they set their own target port."), Range(1, 65535))...)
+	UIDomainsTCPHost = NewString("ui.forms.domains.tcp_host", "", pubNet(Desc("TCP/UDP address host", "The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. "+
+		"Empty: automatic, localhost when the domain base is a .localhost name (only browsers resolve those; games, database clients and Windows don't), else tcp.<domain base>. "+
+		"Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20)."))...)
+	UIDomainsTCPMin = NewInt("ui.forms.domains.tcp_port_min", 10000, pubNet(Desc("TCP proxy ports from", "Public TCP proxy ports are picked between this and the next setting."), Range(1, 65535), IsAdvanced())...)
+	UIDomainsTCPMax = NewInt("ui.forms.domains.tcp_port_max", 60000, pubNet(Desc("TCP proxy ports to", ""), Range(1, 65535), IsAdvanced())...)
 )

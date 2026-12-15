@@ -1,6 +1,10 @@
+# MinIO stopped publishing its images (minio/minio, minio/mc) in October 2025 and removed the
+# console from the free edition. pgsty/minio is the community build that follows MinIO's releases
+# for amd64 and arm64, with a maintained console fork built in and the mc client as mcli:
+# https://hub.docker.com/r/pgsty/minio (D79). For an app's own storage, prefer a Kild bucket.
 services:
   minio:
-    image: minio/minio:latest
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     command: minio server /data --console-address :9001
     environment:
       MINIO_ROOT_USER: minio
@@ -10,6 +14,18 @@ services:
     x-kild:
       name: MinIO
       icon: { kind: svgl, value: minio }
+      superuser:
+        title: MinIO root user
+        kind: credentials
+        hint: 'Sign in to the console on its 9001 domain (Settings › Networking). The same keys reach the S3 API.'
+        from:
+          - env: { user: MINIO_ROOT_USER, password: MINIO_ROOT_PASSWORD }
+      # Two public domains, one per port (D73): the S3 API (9000, the service's
+      # PORT) and the web console (9001, its own target port). Services in the
+      # project still reach the API privately through S3_ENDPOINT.
+      domains:
+        - port: 9000
+        - port: 9001
       exports:
         S3_ENDPOINT: http://${{ KILD_PRIVATE_DOMAIN }}:9000
         S3_ACCESS_KEY_ID: ${{ MINIO_ROOT_USER }}
@@ -19,9 +35,9 @@ x-kild:
   version: 1
   id: minio
   title: MinIO
-  description: S3-compatible object storage with a web console on port 9001.
+  description: S3-compatible object storage; the S3 API and the web console each get a public domain.
   category: tool
   tags: [s3, storage, objects]
   icon: { kind: svgl, value: minio }
-  docs: https://min.io/docs/minio/container/index.html
+  docs: https://hub.docker.com/r/pgsty/minio
   order: 20

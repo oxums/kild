@@ -26,7 +26,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		HostPorts: true, NativeArchitectures: []containerv1.Architecture{containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64},
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), Files: true, PortForward: true,
-		MemorySoftLimit: true, LiveFileReload: true, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
+		MemorySoftLimit: true, LiveFileReload: true, VolumeInit: true, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
 	}}), nil
 }
 
@@ -125,6 +125,9 @@ func validateMounts(spec *containerv1.WorkloadSpec, maxMounts int, bad func(path
 			bad(at+"/path", "duplicate", "mount path "+p+" is used twice")
 		}
 		paths[p] = true
+		if e := mountOwnerErr(m); e != "" {
+			bad(at+"/owner", "pattern", e)
+		}
 	}
 }
 
@@ -161,6 +164,7 @@ func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.Appl
 	if c.LogLinesPerMinute > 0 {
 		w.LogEveryMs = max(1, int64(60000/c.LogLinesPerMinute))
 	}
+	b.initVolumes(w)
 	if err := b.save(); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}

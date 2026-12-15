@@ -57,9 +57,9 @@ var (
 
 // Resolver supplies keys, buckets and usage, and receives accounting.
 type Resolver interface {
-	Key(ctx context.Context, accessKeyID string) (*Key, error)     // ErrNoKey when unknown/revoked/expired
-	Bucket(ctx context.Context, name string) (*Bucket, error)      // ErrNoBucket
-	Usage(ctx context.Context, b *Bucket) (bytes int64, err error) // cached by the resolver; used for quota
+	Key(ctx context.Context, accessKeyID string) (*Key, error)                       // ErrNoKey when unknown/revoked/expired
+	Bucket(ctx context.Context, name string) (*Bucket, error)                        // ErrNoBucket
+	Usage(ctx context.Context, b *Bucket) (bytes int64, err error)                   // cached by the resolver; used for quota
 	Used(ctx context.Context, k *Key, b *Bucket, op string, bytesIn, bytesOut int64) // best-effort accounting hook, must not block
 }
 
@@ -673,7 +673,6 @@ func (q *req) authorize(write bool) error {
 }
 
 // ---- responses ----
-
 
 func (q *req) writeXML(status int, v any) {
 	out, err := xml.Marshal(v)

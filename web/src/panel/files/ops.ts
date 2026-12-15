@@ -11,7 +11,7 @@ import { queryClient } from "@/app/queryClient";
 import { canvasHandle } from "@/canvas/handle";
 import { resourceOf, view } from "@/canvas/ops";
 import { bytes } from "@/lib/format";
-import { errorText } from "@/panel/ops";
+import { errorText, restoreView } from "@/panel/ops";
 import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
@@ -94,7 +94,7 @@ export async function stageFiles(envId: ID, rid: ID, files: FileMountInput[], op
   try {
     setChangeset(envId, await api.stageUpdate(envId, rid, { files }));
   } catch (e) {
-    if (before) queryClient.setQueryData(qk.env(envId), before);
+    if (before) restoreView(envId, before);
     return errorText(e);
   }
   await refresh(envId);

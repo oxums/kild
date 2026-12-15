@@ -17,21 +17,21 @@ func lookup(m map[string]string) func(string) (string, bool) {
 func TestInterpolate(t *testing.T) {
 	env := map[string]string{"A": "1", "EMPTY": "", "NAME": "pg"}
 	for in, want := range map[string]string{
-		"$A":                       "1",
-		"${A}":                     "1",
-		"x${A}y":                   "x1y",
-		"${MISSING:-def}":          "def",
-		"${EMPTY:-def}":            "def",
-		"${EMPTY-def}":             "",
-		"${A:+alt}":                "alt",
-		"${MISSING:+alt}":          "",
-		"${MISSING:-${A}}":         "1",
-		"$$A":                      "$A",
-		"${{ secret(32) }}":        "${{ secret(32) }}",
-		"${{ ${NAME}.URL }}":       "${{ pg.URL }}",
-		"pre ${{ X }} ${A}":        "pre ${{ X }} 1",
-		"cost: 5$":                 "cost: 5$",
-		"${{ unclosed":             "${{ unclosed",
+		"$A":                 "1",
+		"${A}":               "1",
+		"x${A}y":             "x1y",
+		"${MISSING:-def}":    "def",
+		"${EMPTY:-def}":      "def",
+		"${EMPTY-def}":       "",
+		"${A:+alt}":          "alt",
+		"${MISSING:+alt}":    "",
+		"${MISSING:-${A}}":   "1",
+		"$$A":                "$A",
+		"${{ secret(32) }}":  "${{ secret(32) }}",
+		"${{ ${NAME}.URL }}": "${{ pg.URL }}",
+		"pre ${{ X }} ${A}":  "pre ${{ X }} 1",
+		"cost: 5$":           "cost: 5$",
+		"${{ unclosed":       "${{ unclosed",
 	} {
 		got, err := templates.Interpolate(in, lookup(env))
 		if err != nil || got != want {
@@ -84,14 +84,31 @@ func catalog(t *testing.T) *templates.Catalog {
 
 func TestBundledTemplatesLoadAndRender(t *testing.T) {
 	c := catalog(t)
-	for _, id := range []string{"postgres", "mysql", "mariadb", "redis", "valkey", "mongo"} {
+	for _, id := range []string{"postgres", "mysql", "mariadb", "redis", "valkey", "mongo", "dragonfly", "couchdb", "scylladb", "qdrant"} {
 		tp := c.Get(id)
 		if tp == nil || !tp.QuickAdd || tp.Category != "database" {
 			t.Fatalf("%s: missing or not a quick-add database: %+v", id, tp)
 		}
 	}
+	// Cal.com's postgres has no icon of its own: the gallery shows the bundled PostgreSQL one.
+	for _, si := range c.Get("calcom").Services {
+		if si.Key == "postgres" && si.Icon.Value != "postgresql" {
+			t.Errorf("calcom postgres icon: %+v", si.Icon)
+		}
+	}
+	// The app gallery (Typebot, LibreChat…): each is bundled; the loop below renders it.
+	for _, id := range []string{"typebot", "librechat", "instatic", "itsaplan", "twenty", "cap", "nocodb", "odoo", "calcom", "spacetimedb", "imagor", "pocketbase", "strapi",
+		"wordpress", "gitea", "forgejo", "gitlab", "code-server", "grafana", "mediawiki", "metube", "searxng", "privatebin",
+		"meilisearch", "rabbitmq", "elasticsearch", "github-runner", "livekit", "zero", "convex", "hermes-agent", "lobechat",
+		"supabase", "appwrite"} {
+		if c.Get(id) == nil {
+			t.Errorf("%s: not in the bundled gallery", id)
+		}
+	}
 	for _, tp := range c.List() {
-		values := map[string]string{"UPSTREAM": "Postgres", "DATABASE": "Postgres"}
+		values := map[string]string{"UPSTREAM": "Postgres", "DATABASE": "Postgres", "EULA": "true",
+			"ADMIN_EMAIL": "admin@example.com", "SUPERUSER_EMAIL": "admin@example.com", "SMTP_HOST": "smtp.example.com", "SMTP_USER": "kild", "SMTP_PASSWORD": "pw", "SMTP_FROM": "kild@example.com", "REPO": "https://github.com/example/strapi-app.git",
+			"RUNNER_URL": "https://github.com/example/app", "RUNNER_TOKEN": "AABBCC"}
 		p, err := templates.Render(tp, templates.RenderInput{Values: values, Adopt: c.Adopt, VolumeSize: 5 << 30})
 		if err != nil {
 			t.Errorf("%s: %v", tp.ID, err)
@@ -100,12 +117,75 @@ func TestBundledTemplatesLoadAndRender(t *testing.T) {
 		if len(p.Resources) == 0 {
 			t.Errorf("%s: no resources", tp.ID)
 		}
+		if tp.ID == "pocketbase" && (p.Resources[0].Variables["PB_SUPERUSER_EMAIL"] != "admin@example.com" || p.Resources[0].Variables["PB_SUPERUSER_PASSWORD"] == "") {
+			t.Errorf("pocketbase: superuser variables %v", p.Resources[0].Variables)
+		}
 		for _, r := range p.Resources {
 			for k, v := range r.Variables {
 				if strings.Contains(v, "${") && !strings.Contains(v, "${{") {
 					t.Errorf("%s: %s.%s = %q still has a Compose variable", tp.ID, r.Name, k, v)
 				}
 			}
+		}
+	}
+}
+
+// Forgejo's database choice: each renders with only its database and points
+// Forgejo at it.
+func TestRenderForgejoDatabases(t *testing.T) {
+	tp := catalog(t).Get("forgejo")
+	for db, want := range map[string]string{"postgres": "postgres", "mysql": "mysql", "mariadb": "mysql"} {
+		p, err := templates.Render(tp, templates.RenderInput{Values: map[string]string{"DB": db}})
+		if err != nil {
+			t.Fatalf("%s: %v", db, err)
+		}
+		var keys []string
+		for _, r := range p.Resources {
+			if r.Kind != domain.KindVolume {
+				keys = append(keys, r.Key)
+			}
+			if r.Key == "forgejo" && (r.Variables["FORGEJO__database__DB_TYPE"] != want || !strings.Contains(r.Variables["FORGEJO__database__HOST"], db+".KILD_PRIVATE_DOMAIN")) {
+				t.Errorf("%s: forgejo database variables %v", db, r.Variables)
+			}
+		}
+		if !slices.Contains(keys, db) || len(keys) != 2 {
+			t.Errorf("%s: services %v", db, keys)
+		}
+	}
+}
+
+// The CouchDB, Dragonfly, ScyllaDB and Qdrant databases: private only, their
+// start commands keep the shell's variables, and the explorer engine is set
+// where Kild has one.
+func TestRenderNewDatabases(t *testing.T) {
+	c := catalog(t)
+	for id, want := range map[string]struct {
+		key, engine, mount, connect, cmdHas string
+	}{
+		"couchdb":   {"couchdb", "couchdb", "/opt/couchdb/data", "COUCHDB_URL", `"$COUCHDB_UUID"`},
+		"dragonfly": {"dragonfly", "redis", "/data", "REDIS_URL", `--requirepass "$REDIS_PASSWORD"`},
+		"scylladb":  {"scylladb", "", "/var/lib/scylla", "SCYLLA_HOST", `PASSWORD = '$SCYLLA_PASSWORD'`},
+		"qdrant":    {"qdrant", "qdrant", "/qdrant/storage", "QDRANT_URL", ""},
+	} {
+		p, err := templates.Render(c.Get(id), templates.RenderInput{VolumeSize: 1 << 30})
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		r := find(p, want.key)
+		if r == nil || r.Kind != domain.KindDatabase || r.Meta == nil || r.Meta.Engine != want.engine || len(r.Meta.Connect) == 0 || r.Meta.Connect[0] != want.connect {
+			t.Fatalf("%s: %+v", id, r)
+		}
+		if len(r.Domains) > 0 {
+			t.Errorf("%s: a database gets no public domain, got %+v", id, r.Domains)
+		}
+		if len(r.Mounts) != 1 || r.Mounts[0].Path != want.mount {
+			t.Errorf("%s: mounts %+v", id, r.Mounts)
+		}
+		if cmd, _ := r.Config["startCommand"].(string); !strings.Contains(cmd, want.cmdHas) || strings.Contains(cmd, "$$") {
+			t.Errorf("%s: start command %q should contain %q with single $", id, cmd, want.cmdHas)
+		}
+		if !strings.Contains(r.Image, ":") || strings.HasSuffix(r.Image, ":") {
+			t.Errorf("%s: image %q has no version", id, r.Image)
 		}
 	}
 }
@@ -149,6 +229,19 @@ func TestRenderPostgres(t *testing.T) {
 	p, _ = templates.Render(c.Get("postgres"), templates.RenderInput{Name: "orders-db"})
 	if find(p, "postgres").Name != "orders-db" {
 		t.Errorf("name override: %s", find(p, "postgres").Name)
+	}
+}
+
+// TestRenderMinIOTwoDomains (D73): both web domains keep their ports, and
+// PORT is the first one's (the second gets it as its targetPort when staged).
+func TestRenderMinIOTwoDomains(t *testing.T) {
+	p, err := templates.Render(catalog(t).Get("minio"), templates.RenderInput{VolumeSize: 1 << 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := find(p, "minio")
+	if len(m.Domains) != 2 || m.Domains[0].Port != 9000 || m.Domains[1].Port != 9001 || m.Variables["PORT"] != "9000" {
+		t.Fatalf("domains %+v, PORT %q", m.Domains, m.Variables["PORT"])
 	}
 }
 
@@ -275,7 +368,10 @@ func TestComposeImport(t *testing.T) {
 		t.Errorf("adopted redis: %+v", find(p, "cache"))
 	}
 	notes := strings.Join(p.Notes, "\n")
-	for _, n := range []string{"networks, labels", "healthcheck", "./src", "missing.env", "one writer", "listens on 3000"} {
+	if web.Config["healthcheckCommand"] != "true" || web.Conditions["db"] != "healthy" {
+		t.Errorf("healthcheck test and depends_on condition: %v %v", web.Config["healthcheckCommand"], web.Conditions)
+	}
+	for _, n := range []string{"networks, labels", "./src", "missing.env", "one writer", "listens on 3000"} {
 		if !strings.Contains(notes, n) {
 			t.Errorf("notes lack %q:\n%s", n, notes)
 		}
@@ -332,5 +428,76 @@ func TestRepoAndTag(t *testing.T) {
 	c := catalog(t)
 	if c.EngineOf("pgvector/pgvector:pg17") != "postgres" || c.EngineOf("bitnami/redis") != "" || c.EngineOf("valkey/valkey:8") != "redis" {
 		t.Error("EngineOf")
+	}
+}
+
+func TestComposeUserBecomesRunAsUser(t *testing.T) {
+	tp, err := templates.Load([]byte("services:\n  app:\n    image: node:22\n    user: \"1000:1000\"\n"), "compose")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := templates.Render(tp, templates.RenderInput{VolumeSize: 1 << 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := find(p, "app").Config["runAsUser"]; got != "1000:1000" {
+		t.Fatalf("runAsUser = %v, want 1000:1000", got)
+	}
+}
+
+// x-kild.buckets (D79): a template creates Kild buckets instead of a MinIO
+// service; ${{ key.VAR }} points at the bucket's resource, a bucket whose
+// when is false is left out, and bad buckets are refused when loaded.
+func TestTemplateBuckets(t *testing.T) {
+	src := `services:
+  app:
+    image: app:1
+    environment:
+      S3_ENDPOINT: ${{ files.ENDPOINT }}
+      S3_KEY: ${{ files.ACCESS_KEY_ID }}
+x-kild:
+  version: 1
+  id: b
+  inputs:
+    - { name: CDN, type: boolean, default: "false" }
+  buckets:
+    files: { name: Uploads, maxSize: 5GiB }
+    cdn: { publicRead: true, when: CDN }
+`
+	tp, err := templates.Load([]byte(src), "b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tp.Buckets) != 2 || tp.Buckets[0].Key != "cdn" || tp.Buckets[1].Key != "files" {
+		t.Fatalf("buckets in key order: %+v", tp.Buckets)
+	}
+	p, err := templates.Render(tp, templates.RenderInput{Taken: []string{"Uploads"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b *templates.Resource
+	for i := range p.Resources {
+		if p.Resources[i].Kind == domain.KindBucket {
+			if b != nil {
+				t.Fatalf("cdn's when is false, so one bucket: %+v", p.Resources)
+			}
+			b = &p.Resources[i]
+		}
+	}
+	if b == nil || b.Name != "Uploads-2" || b.Key != "bucket:files" || b.Config["maxBytes"] != int64(5<<30) {
+		t.Fatalf("bucket %+v", b)
+	}
+	app := find(p, "app")
+	if app.Variables["S3_ENDPOINT"] != "${{ Uploads-2.ENDPOINT }}" || app.Variables["S3_KEY"] != "${{ Uploads-2.ACCESS_KEY_ID }}" {
+		t.Fatalf("references should name the bucket: %v", app.Variables)
+	}
+	for _, bad := range []string{
+		"services:\n  app: { image: a }\nx-kild:\n  version: 1\n  buckets:\n    app: {}\n",
+		"services:\n  app: { image: a }\nx-kild:\n  version: 1\n  buckets:\n    f: { maxSize: lots }\n",
+		"services:\n  app: { image: a }\nx-kild:\n  version: 1\n  buckets:\n    f: { when: \"((\" }\n",
+	} {
+		if _, err := templates.Load([]byte(bad), "x"); err == nil {
+			t.Errorf("want an error for %q", bad)
+		}
 	}
 }

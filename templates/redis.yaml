@@ -12,6 +12,12 @@ services:
       name: Redis
       kind: database
       icon: { kind: svgl, value: redis }
+      superuser:
+        title: Redis root login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; use it for your own client.'
+        from:
+          - env: { user: REDISUSER, password: REDIS_PASSWORD }
       engine: redis
       port: 6379
       connect: [REDIS_URL]

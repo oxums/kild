@@ -8,6 +8,7 @@ import (
 // Interpolate expands Compose variables in s (https://docs.docker.com/reference/compose-file/interpolation/):
 // $VAR, ${VAR}, ${VAR:-default}, ${VAR-default}, ${VAR:?error}, ${VAR?error},
 // ${VAR:+alt}, ${VAR+alt}, and $$ for a literal $. Defaults may nest (${A:-${B}}).
+// Kild adds a conditional, ${COND ? a : b} (cond.go), e.g. ${EULA ? TRUE : FALSE}.
 // Kild references ${{ … }} are left exactly as written: they are resolved at
 // deploy time, not at import time.
 func Interpolate(s string, lookup func(string) (string, bool)) (string, error) {
@@ -81,6 +82,9 @@ func closing(s string, from int) int {
 }
 
 func expand(expr string, lookup func(string) (string, bool)) (string, error) {
+	if isTernary(expr) { // Kild's ${COND ? a : b} (cond.go)
+		return ternary(expr, lookup)
+	}
 	j := 0
 	for j < len(expr) && isNameChar(expr[j]) {
 		j++

@@ -83,8 +83,13 @@ type Store struct {
 
 	hookMu sync.RWMutex
 	hooks  []func(store.Commit)
-	stop   chan struct{}
-	done   sync.WaitGroup
+	// commitMu makes commit and its hooks one step, so hooks see commits in seq order.
+	// Without it a second writer could commit and announce seq n+1 before the first
+	// announced n, and the event bus (which skips seqs at or below the last it sent)
+	// would drop n for every live subscriber.
+	commitMu sync.Mutex
+	stop     chan struct{}
+	done     sync.WaitGroup
 }
 
 var _ store.Store = (*Store)(nil)
@@ -258,6 +263,8 @@ func (s *Store) Tx(ctx context.Context, fn func(store.Tx) error) (err error) {
 		_ = sqlTx.Rollback()
 		return err
 	}
+	s.commitMu.Lock()
+	defer s.commitMu.Unlock()
 	if err = sqlTx.Commit(); err != nil {
 		return fmt.Errorf("sqlite: commit: %w", err)
 	}

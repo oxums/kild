@@ -1,0 +1,48 @@
+# PrivateBin: a pastebin where the server never sees the text (encrypted in the browser with 256-bit AES).
+# Followed the official docs:
+#   https://github.com/PrivateBin/docker-nginx-fpm-alpine    (image privatebin/nginx-fpm-alpine, port 8080, /srv/data owned by 65534:82, TZ/PHP_TZ)
+#   https://github.com/PrivateBin/PrivateBin/wiki/Configuration (cfg/conf.php: the defaults are used when it's absent)
+# Pastes are files in the data volume. The defaults suit most uses (pastes expire after a week by
+# default, discussions and file uploads off); for your own settings, add a conf.php file mount at
+# /srv/cfg/conf.php. There are no accounts: anyone with the address can create pastes.
+services:
+  privatebin:
+    image: privatebin/nginx-fpm-alpine:${VERSION}
+    environment:
+      TZ: ${TZ}
+      PHP_TZ: ${TZ}
+    ports: ["8080"]
+    volumes: ["data:/srv/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    x-kild:
+      name: PrivateBin
+      icon: { kind: lucide, value: file-lock, color: "#3b82f6" }
+      domains:
+        - port: 8080
+volumes:
+  data:
+    x-kild: { size: 1GiB, backup: true }
+x-kild:
+  version: 1
+  id: privatebin
+  title: PrivateBin
+  description: "Zero-knowledge pastebin: text is encrypted in the browser, so the server only stores ciphertext."
+  category: tool
+  tags: [pastebin, privacy, encryption, sharing]
+  icon: { kind: lucide, value: file-lock, color: "#3b82f6" }
+  docs: https://github.com/PrivateBin/docker-nginx-fpm-alpine
+  order: 36
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "2.1.1"
+      description: Tag of privatebin/nginx-fpm-alpine.
+    - name: TZ
+      title: Time zone
+      default: UTC
+      pattern: '[A-Za-z_]+(/[A-Za-z0-9_+-]+)*'
+      description: An IANA zone such as Europe/Rome. Paste expiry times are computed in it.

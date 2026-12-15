@@ -6,10 +6,19 @@ services:
       DATABASE_URL: ${{ postgres.DATABASE_URL }}
       APP_SECRET: ${{ secret(32) }}
     ports: ["3000"]
-    depends_on: [postgres]
+    depends_on:
+      postgres: { condition: service_healthy }
     x-kild:
       name: Umami
       icon: { kind: emoji, value: "📈" }
+      superuser:
+        title: Umami admin
+        kind: credentials
+        hint: 'Umami''s documented default login. Change the password at once (Umami 3.5+ asks for a new one at the first sign-in).'
+        from:
+          - value: { url: /login, user: admin, password: umami }
+      domains:
+        - port: 3000
   postgres:
     image: postgres:17
 x-kild:

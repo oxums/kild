@@ -1,0 +1,46 @@
+# Cap: a self-hosted, privacy-friendly CAPTCHA (proof of work instead of puzzles), with Valkey.
+# Followed the official docs:
+#   https://trycap.dev/guide/standalone/                                     (image tiago2/cap:4, port 3000, /usr/src/app/data)
+#   https://trycap.dev/guide/capd/options.html                               (ADMIN_KEY, VALKEY_URL, DATA_DIR)
+#   https://github.com/tiagozip/cap/blob/main/capd/docker-compose.duckdb.yml (the Valkey flags; DuckDB analytics on the volume)
+# ADMIN_KEY is the dashboard password: read it in the Cap service's Variables. Behind Kild's router,
+# set Instance settings › Visitor location › Your proxy to X-Forwarded-For so each visitor gets
+# their own rate limit (capd ignores forwarding headers until you pick one).
+services:
+  cap:
+    image: tiago2/cap:${VERSION}
+    environment:
+      ADMIN_KEY: ${{ secret(32) }}
+      VALKEY_URL: ${{ valkey.REDIS_URL }}
+    ports: ["3000"]
+    volumes: ["data:/usr/src/app/data"]
+    depends_on: [valkey]
+    x-kild:
+      name: Cap
+      icon: { kind: lucide, value: shield-check, color: "#2563eb" }
+      superuser:
+        title: Cap dashboard
+        kind: credentials
+        hint: 'The dashboard asks for this admin key.'
+        from:
+          - env: { password: ADMIN_KEY }
+      domains:
+        - port: 3000
+  valkey:
+    image: valkey/valkey:9-alpine
+    command: valkey-server --requirepass "$$REDIS_PASSWORD" --appendonly yes --appendfsync everysec --save 60 1 --maxmemory-policy noeviction --loglevel warning --dir /data
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: cap
+  title: Cap
+  description: Self-hosted CAPTCHA that uses proof of work instead of puzzles, with a dashboard and Valkey.
+  category: tool
+  tags: [captcha, security, bot-protection]
+  icon: { kind: lucide, value: shield-check, color: "#2563eb" }
+  docs: https://trycap.dev/guide/standalone/
+  order: 19
+  inputs:
+    - { name: VERSION, title: Version, default: 4.1.1, description: Tag of tiago2/cap; 4 follows every 4.x release. }

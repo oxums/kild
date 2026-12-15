@@ -8,12 +8,14 @@
 //   workspace.<id>              projects, members
 //   project.<id>                environments, project config
 //   env.<id>                    resources, revisions, changesets, deployments, status   (logged, resumable)
+//                               and "deployment.pull" image pull progress               (ephemeral)
 //   env.<id>.metrics            1 s metric samples for every resource in the environment (ephemeral)
 //   env.<id>.wires              1 s per-wire traffic for every wire in the environment   (ephemeral)
 //   resource.<id>.logs          log lines                                               (resumable by log seq)
 //   component.<instanceId>      component lifecycle and health
 //   config.<scope>[.<id>]       setting changes at that scope
 //   user                        the signed-in user's own notifications and sessions
+//   audit                       the audit log: instance admins only
 //
 // Logged events carry a global seq > 0 from the event table and can be resumed with from_seq.
 // Ephemeral events carry seq = 0 and are never replayed.
@@ -30,7 +32,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/live/v1/live.proto.
  */
 export const file_kild_live_v1_live: GenFile = /*@__PURE__*/
-  fileDesc("ChdraWxkL2xpdmUvdjEvbGl2ZS5wcm90bxIMa2lsZC5saXZlLnYxIqUBCgtDbGllbnRGcmFtZRILCgNyZWYYASABKA0SLAoJc3Vic2NyaWJlGAIgASgLMhcua2lsZC5saXZlLnYxLlN1YnNjcmliZUgAEjAKC3Vuc3Vic2NyaWJlGAMgASgLMhkua2lsZC5saXZlLnYxLlVuc3Vic2NyaWJlSAASIgoEcGluZxgEIAEoCzISLmtpbGQubGl2ZS52MS5QaW5nSABCBQoDbXNnIi0KCVN1YnNjcmliZRIOCgZ0b3BpY3MYASADKAkSEAoIZnJvbV9zZXEYAiABKAQiHQoLVW5zdWJzY3JpYmUSDgoGdG9waWNzGAEgAygJIh4KBFBpbmcSFgoOY2xpZW50X3RpbWVfbXMYASABKAMi+AEKC1NlcnZlckZyYW1lEiQKBWhlbGxvGAEgASgLMhMua2lsZC5saXZlLnYxLkhlbGxvSAASIAoDYWNrGAIgASgLMhEua2lsZC5saXZlLnYxLkFja0gAEiQKBWJhdGNoGAMgASgLMhMua2lsZC5saXZlLnYxLkJhdGNoSAASIgoEcG9uZxgEIAEoCzISLmtpbGQubGl2ZS52MS5Qb25nSAASJgoGcmVzeW5jGAUgASgLMhQua2lsZC5saXZlLnYxLlJlc3luY0gAEigKB2dvb2RieWUYBiABKAsyFS5raWxkLmxpdmUudjEuR29vZGJ5ZUgAQgUKA21zZyJeCgVIZWxsbxIWCg5zZXJ2ZXJfdmVyc2lvbhgBIAEoCRIVCg1jb25uZWN0aW9uX2lkGAIgASgJEhAKCGhlYWRfc2VxGAMgASgEEhQKDGhlYXJ0YmVhdF9tcxgEIAEoDSI9CgNBY2sSCwoDcmVmGAEgASgNEgoKAm9rGAIgASgIEg0KBWVycm9yGAMgASgJEg4KBmRlbmllZBgEIAMoCSIsCgVCYXRjaBIjCgZldmVudHMYASADKAsyEy5raWxkLmxpdmUudjEuRXZlbnQiNgoEUG9uZxIWCg5jbGllbnRfdGltZV9tcxgBIAEoAxIWCg5zZXJ2ZXJfdGltZV9tcxgCIAEoAyI6CgZSZXN5bmMSDgoGdG9waWNzGAEgAygJEhAKCGhlYWRfc2VxGAIgASgEEg4KBnJlYXNvbhgDIAEoCSIxCgdHb29kYnllEg4KBnJlYXNvbhgBIAEoCRIWCg5yZXRyeV9hZnRlcl9tcxgCIAEoDSLKAgoFRXZlbnQSCwoDc2VxGAEgASgEEg0KBXRvcGljGAIgASgJEgwKBGtpbmQYAyABKAkSCgoCaWQYBCABKAkSDwoHdGltZV9tcxgFIAEoAxIOCgRqc29uGAogASgMSAASLQoFcGF0Y2gYCyABKAsyHC5raWxkLmxpdmUudjEuSnNvbk1lcmdlUGF0Y2hIABIuCgdtZXRyaWNzGAwgASgLMhsua2lsZC5saXZlLnYxLk1ldHJpY3NTYW1wbGVIABIqCgV3aXJlcxgNIAEoCzIZLmtpbGQubGl2ZS52MS5XaXJlVHJhZmZpY0gAEiYKBGxvZ3MYDiABKAsyFi5raWxkLmxpdmUudjEuTG9nTGluZXNIABIsCgZzdGF0dXMYDyABKAsyGi5raWxkLmxpdmUudjEuU3RhdHVzQ2hhbmdlSABCCQoHcGF5bG9hZCIfCg5Kc29uTWVyZ2VQYXRjaBINCgVwYXRjaBgBIAEoDCLAAQoPUmVzb3VyY2VNZXRyaWNzEhMKC3Jlc291cmNlX2lkGAEgASgJEgsKA2NwdRgCIAEoAhIUCgxtZW1vcnlfYnl0ZXMYAyABKAQSGgoSbWVtb3J5X2xpbWl0X2J5dGVzGAQgASgEEhIKCm5ldF9yeF9icHMYBSABKAQSEgoKbmV0X3R4X2JwcxgGIAEoBBIXCg9kaXNrX3VzZWRfYnl0ZXMYByABKAQSGAoQZGlza19saW1pdF9ieXRlcxgIIAEoBCJBCg1NZXRyaWNzU2FtcGxlEjAKCXJlc291cmNlcxgBIAMoCzIdLmtpbGQubGl2ZS52MS5SZXNvdXJjZU1ldHJpY3MiRAoEV2lyZRIJCgFhGAEgASgJEgkKAWIYAiABKAkSEgoKYV90b19iX2JwcxgDIAEoBBISCgpiX3RvX2FfYnBzGAQgASgEIjAKC1dpcmVUcmFmZmljEiEKBXdpcmVzGAEgAygLMhIua2lsZC5saXZlLnYxLldpcmUijgEKB0xvZ0xpbmUSCwoDc2VxGAEgASgEEg8KB3RpbWVfbXMYAiABKAMSDgoGc3RyZWFtGAMgASgJEgwKBHRleHQYBCABKAkSFQoNZGVwbG95bWVudF9pZBgFIAEoCRINCgVsZXZlbBgGIAEoCRIQCgh0cmFjZV9pZBgHIAEoCRIPCgdzcGFuX2lkGAggASgJIkUKCExvZ0xpbmVzEhMKC3Jlc291cmNlX2lkGAEgASgJEiQKBWxpbmVzGAIgAygLMhUua2lsZC5saXZlLnYxLkxvZ0xpbmUiqAEKDFN0YXR1c0NoYW5nZRITCgtyZXNvdXJjZV9pZBgBIAEoCRIVCg1kZXBsb3ltZW50X2lkGAIgASgJEg0KBXN0YXRlGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSGgoSbGFzdF9kZXBsb3lfZmFpbGVkGAUgASgIEhwKFGZhaWxlZF9kZXBsb3ltZW50X2lkGAYgASgJEhIKCnJlc3RhcnRpbmcYByABKAhCM1oxZ2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9saXZlL3YxO2xpdmV2MWIGcHJvdG8z");
+  fileDesc("ChdraWxkL2xpdmUvdjEvbGl2ZS5wcm90bxIMa2lsZC5saXZlLnYxIqUBCgtDbGllbnRGcmFtZRILCgNyZWYYASABKA0SLAoJc3Vic2NyaWJlGAIgASgLMhcua2lsZC5saXZlLnYxLlN1YnNjcmliZUgAEjAKC3Vuc3Vic2NyaWJlGAMgASgLMhkua2lsZC5saXZlLnYxLlVuc3Vic2NyaWJlSAASIgoEcGluZxgEIAEoCzISLmtpbGQubGl2ZS52MS5QaW5nSABCBQoDbXNnIi0KCVN1YnNjcmliZRIOCgZ0b3BpY3MYASADKAkSEAoIZnJvbV9zZXEYAiABKAQiHQoLVW5zdWJzY3JpYmUSDgoGdG9waWNzGAEgAygJIh4KBFBpbmcSFgoOY2xpZW50X3RpbWVfbXMYASABKAMi+AEKC1NlcnZlckZyYW1lEiQKBWhlbGxvGAEgASgLMhMua2lsZC5saXZlLnYxLkhlbGxvSAASIAoDYWNrGAIgASgLMhEua2lsZC5saXZlLnYxLkFja0gAEiQKBWJhdGNoGAMgASgLMhMua2lsZC5saXZlLnYxLkJhdGNoSAASIgoEcG9uZxgEIAEoCzISLmtpbGQubGl2ZS52MS5Qb25nSAASJgoGcmVzeW5jGAUgASgLMhQua2lsZC5saXZlLnYxLlJlc3luY0gAEigKB2dvb2RieWUYBiABKAsyFS5raWxkLmxpdmUudjEuR29vZGJ5ZUgAQgUKA21zZyJeCgVIZWxsbxIWCg5zZXJ2ZXJfdmVyc2lvbhgBIAEoCRIVCg1jb25uZWN0aW9uX2lkGAIgASgJEhAKCGhlYWRfc2VxGAMgASgEEhQKDGhlYXJ0YmVhdF9tcxgEIAEoDSJPCgNBY2sSCwoDcmVmGAEgASgNEgoKAm9rGAIgASgIEg0KBWVycm9yGAMgASgJEg4KBmRlbmllZBgEIAMoCRIQCghoZWFkX3NlcRgFIAEoBCIsCgVCYXRjaBIjCgZldmVudHMYASADKAsyEy5raWxkLmxpdmUudjEuRXZlbnQiNgoEUG9uZxIWCg5jbGllbnRfdGltZV9tcxgBIAEoAxIWCg5zZXJ2ZXJfdGltZV9tcxgCIAEoAyI6CgZSZXN5bmMSDgoGdG9waWNzGAEgAygJEhAKCGhlYWRfc2VxGAIgASgEEg4KBnJlYXNvbhgDIAEoCSIxCgdHb29kYnllEg4KBnJlYXNvbhgBIAEoCRIWCg5yZXRyeV9hZnRlcl9tcxgCIAEoDSLzAgoFRXZlbnQSCwoDc2VxGAEgASgEEg0KBXRvcGljGAIgASgJEgwKBGtpbmQYAyABKAkSCgoCaWQYBCABKAkSDwoHdGltZV9tcxgFIAEoAxIOCgRqc29uGAogASgMSAASLQoFcGF0Y2gYCyABKAsyHC5raWxkLmxpdmUudjEuSnNvbk1lcmdlUGF0Y2hIABIuCgdtZXRyaWNzGAwgASgLMhsua2lsZC5saXZlLnYxLk1ldHJpY3NTYW1wbGVIABIqCgV3aXJlcxgNIAEoCzIZLmtpbGQubGl2ZS52MS5XaXJlVHJhZmZpY0gAEiYKBGxvZ3MYDiABKAsyFi5raWxkLmxpdmUudjEuTG9nTGluZXNIABIsCgZzdGF0dXMYDyABKAsyGi5raWxkLmxpdmUudjEuU3RhdHVzQ2hhbmdlSAASJwoEcHVsbBgQIAEoCzIXLmtpbGQubGl2ZS52MS5JbWFnZVB1bGxIAEIJCgdwYXlsb2FkIh8KDkpzb25NZXJnZVBhdGNoEg0KBXBhdGNoGAEgASgMIsABCg9SZXNvdXJjZU1ldHJpY3MSEwoLcmVzb3VyY2VfaWQYASABKAkSCwoDY3B1GAIgASgCEhQKDG1lbW9yeV9ieXRlcxgDIAEoBBIaChJtZW1vcnlfbGltaXRfYnl0ZXMYBCABKAQSEgoKbmV0X3J4X2JwcxgFIAEoBBISCgpuZXRfdHhfYnBzGAYgASgEEhcKD2Rpc2tfdXNlZF9ieXRlcxgHIAEoBBIYChBkaXNrX2xpbWl0X2J5dGVzGAggASgEIkEKDU1ldHJpY3NTYW1wbGUSMAoJcmVzb3VyY2VzGAEgAygLMh0ua2lsZC5saXZlLnYxLlJlc291cmNlTWV0cmljcyJECgRXaXJlEgkKAWEYASABKAkSCQoBYhgCIAEoCRISCgphX3RvX2JfYnBzGAMgASgEEhIKCmJfdG9fYV9icHMYBCABKAQiMAoLV2lyZVRyYWZmaWMSIQoFd2lyZXMYASADKAsyEi5raWxkLmxpdmUudjEuV2lyZSKeAQoHTG9nTGluZRILCgNzZXEYASABKAQSDwoHdGltZV9tcxgCIAEoAxIOCgZzdHJlYW0YAyABKAkSDAoEdGV4dBgEIAEoCRIVCg1kZXBsb3ltZW50X2lkGAUgASgJEg0KBWxldmVsGAYgASgJEhAKCHRyYWNlX2lkGAcgASgJEg8KB3NwYW5faWQYCCABKAkSDgoGbWFya2VyGAkgASgJIkUKCExvZ0xpbmVzEhMKC3Jlc291cmNlX2lkGAEgASgJEiQKBWxpbmVzGAIgAygLMhUua2lsZC5saXZlLnYxLkxvZ0xpbmUivAEKDFN0YXR1c0NoYW5nZRITCgtyZXNvdXJjZV9pZBgBIAEoCRIVCg1kZXBsb3ltZW50X2lkGAIgASgJEg0KBXN0YXRlGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSGgoSbGFzdF9kZXBsb3lfZmFpbGVkGAUgASgIEhwKFGZhaWxlZF9kZXBsb3ltZW50X2lkGAYgASgJEhIKCnJlc3RhcnRpbmcYByABKAgSEgoKYmxvY2tlZF9ieRgIIAEoCSLEAgoJSW1hZ2VQdWxsEhUKDWRlcGxveW1lbnRfaWQYASABKAkSEwoLcmVzb3VyY2VfaWQYAiABKAkSDQoFaW1hZ2UYAyABKAkSDQoFcGhhc2UYBCABKAkSEgoKZG9uZV9ieXRlcxgFIAEoBBITCgt0b3RhbF9ieXRlcxgGIAEoBBIWCg5sYXllcnNfdW5rbm93bhgHIAEoDRIVCg1ieXRlc19wZXJfc2VjGAggASgBEg4KBmV0YV9tcxgJIAEoAxInCgZsYXllcnMYCiADKAsyFy5raWxkLmxpdmUudjEuUHVsbExheWVyEhUKDXN0YXJ0ZWRfYXRfbXMYCyABKAMSFgoOZmluaXNoZWRfYXRfbXMYDCABKAMSDgoGY2FjaGVkGA0gASgIEg0KBWVycm9yGA4gASgJEg4KBnJlYXNvbhgPIAEoCSJHCglQdWxsTGF5ZXISCgoCaWQYASABKAkSDgoGc3RhdHVzGAIgASgJEg8KB2N1cnJlbnQYAyABKAQSDQoFdG90YWwYBCABKARCM1oxZ2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9saXZlL3YxO2xpdmV2MWIGcHJvdG8z");
 
 /**
  * @generated from message kild.live.v1.ClientFrame
@@ -249,6 +251,14 @@ export type Ack = Message<"kild.live.v1.Ack"> & {
    * @generated from field: repeated string denied = 4;
    */
   denied: string[];
+
+  /**
+   * A Subscribe with from_seq 0 gets every event after this seq: the resume point for its
+   * logged topics after a drop, until an event moves it.
+   *
+   * @generated from field: uint64 head_seq = 5;
+   */
+  headSeq: bigint;
 };
 
 /**
@@ -430,6 +440,12 @@ export type Event = Message<"kild.live.v1.Event"> & {
      */
     value: StatusChange;
     case: "status";
+  } | {
+    /**
+     * @generated from field: kild.live.v1.ImagePull pull = 16;
+     */
+    value: ImagePull;
+    case: "pull";
   } | { case: undefined; value?: undefined };
 };
 
@@ -640,6 +656,15 @@ export type LogLine = Message<"kild.live.v1.LogLine"> & {
    * @generated from field: string span_id = 8;
    */
   spanId: string;
+
+  /**
+   * The line marker without brackets ("step", "red", "estimated_wait:30", "healthcheck:240/300", "killed"):
+   * a [kild:…] tag the line started with, taken out of text (docs/09-observability.md "Line markers").
+   * The raw line is "[kild:" + marker + "] " + text. Empty: none.
+   *
+   * @generated from field: string marker = 9;
+   */
+  marker: string;
 };
 
 /**
@@ -715,6 +740,13 @@ export type StatusChange = Message<"kild.live.v1.StatusChange"> & {
    * @generated from field: bool restarting = 7;
    */
   restarting: boolean;
+
+  /**
+   * failed because a service it depends on failed: that service's name (D80)
+   *
+   * @generated from field: string blocked_by = 8;
+   */
+  blockedBy: string;
 };
 
 /**
@@ -723,4 +755,156 @@ export type StatusChange = Message<"kild.live.v1.StatusChange"> & {
  */
 export const StatusChangeSchema: GenMessage<StatusChange> = /*@__PURE__*/
   messageDesc(file_kild_live_v1_live, 19);
+
+/**
+ * The image pull of a starting deployment: kind "deployment.pull", id the
+ * deployment, ephemeral on env.<id>. Sent when its phase changes and at most
+ * every deploy.pull.publish_interval while bytes move. GET /v1/deployments/{id}
+ * returns the same state as "pull" (JSON, camelCase).
+ *
+ * @generated from message kild.live.v1.ImagePull
+ */
+export type ImagePull = Message<"kild.live.v1.ImagePull"> & {
+  /**
+   * @generated from field: string deployment_id = 1;
+   */
+  deploymentId: string;
+
+  /**
+   * @generated from field: string resource_id = 2;
+   */
+  resourceId: string;
+
+  /**
+   * as the deployment names it
+   *
+   * @generated from field: string image = 3;
+   */
+  image: string;
+
+  /**
+   * "resolving", "downloading", "extracting", "done", "failed"
+   *
+   * @generated from field: string phase = 4;
+   */
+  phase: string;
+
+  /**
+   * downloaded, over layers not already on the node
+   *
+   * @generated from field: uint64 done_bytes = 5;
+   */
+  doneBytes: bigint;
+
+  /**
+   * sum of the known layer sizes
+   *
+   * @generated from field: uint64 total_bytes = 6;
+   */
+  totalBytes: bigint;
+
+  /**
+   * layers whose size is not known yet: total_bytes is a lower bound
+   *
+   * @generated from field: uint32 layers_unknown = 7;
+   */
+  layersUnknown: number;
+
+  /**
+   * smoothed (EWMA, deploy.pull.speed_window)
+   *
+   * @generated from field: double bytes_per_sec = 8;
+   */
+  bytesPerSec: number;
+
+  /**
+   * -1: unknown (sizes still unknown, no speed yet, or not downloading)
+   *
+   * @generated from field: int64 eta_ms = 9;
+   */
+  etaMs: bigint;
+
+  /**
+   * @generated from field: repeated kild.live.v1.PullLayer layers = 10;
+   */
+  layers: PullLayer[];
+
+  /**
+   * @generated from field: int64 started_at_ms = 11;
+   */
+  startedAtMs: bigint;
+
+  /**
+   * phase done or failed
+   *
+   * @generated from field: int64 finished_at_ms = 12;
+   */
+  finishedAtMs: bigint;
+
+  /**
+   * the image was already on the node: nothing was pulled
+   *
+   * @generated from field: bool cached = 13;
+   */
+  cached: boolean;
+
+  /**
+   * phase failed: what happened, why, and the fix
+   *
+   * @generated from field: string error = 14;
+   */
+  error: string;
+
+  /**
+   * phase failed: "auth", "not_found", "platform", "rate_limit", "no_space", "network", "tls", "other"
+   *
+   * @generated from field: string reason = 15;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message kild.live.v1.ImagePull.
+ * Use `create(ImagePullSchema)` to create a new message.
+ */
+export const ImagePullSchema: GenMessage<ImagePull> = /*@__PURE__*/
+  messageDesc(file_kild_live_v1_live, 20);
+
+/**
+ * @generated from message kild.live.v1.PullLayer
+ */
+export type PullLayer = Message<"kild.live.v1.PullLayer"> & {
+  /**
+   * short digest
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * "waiting", "downloading", "verifying", "downloaded", "extracting", "done", "exists"
+   *
+   * @generated from field: string status = 2;
+   */
+  status: string;
+
+  /**
+   * @generated from field: uint64 current = 3;
+   */
+  current: bigint;
+
+  /**
+   * 0: not known yet
+   *
+   * @generated from field: uint64 total = 4;
+   */
+  total: bigint;
+};
+
+/**
+ * Describes the message kild.live.v1.PullLayer.
+ * Use `create(PullLayerSchema)` to create a new message.
+ */
+export const PullLayerSchema: GenMessage<PullLayer> = /*@__PURE__*/
+  messageDesc(file_kild_live_v1_live, 21);
 

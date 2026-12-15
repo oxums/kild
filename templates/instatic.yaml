@@ -1,0 +1,44 @@
+# Instatic: a self-hosted visual CMS that publishes plain HTML and CSS, on SQLite.
+# Followed the official docs:
+#   https://github.com/CoreBunch/instatic/blob/main/docs/deployment/docker-image.md  (variables, port, /app/storage, /health)
+#   https://github.com/CoreBunch/instatic/blob/main/docs/deployment/README.md        (INSTATIC_SECRET_KEY: base64 of 32 bytes)
+#   https://github.com/CoreBunch/instatic/blob/main/docs/deployment/backup-restore.md (everything lives in /app/storage)
+# One volume holds the SQLite database and the uploads, so backing it up backs up the site.
+services:
+  instatic:
+    image: ghcr.io/corebunch/instatic:${VERSION}
+    environment:
+      DATABASE_URL: sqlite:/app/storage/data/cms.db
+      UPLOADS_DIR: /app/storage/uploads
+      STATIC_DIR: /app/dist
+      PUBLIC_ORIGIN: https://${{ KILD_PUBLIC_DOMAIN }}
+      # 43 base64 characters and one "=" decode to the 32-byte AES key it requires.
+      INSTATIC_SECRET_KEY: ${{ secret(43) }}=
+    ports: ["3001"]
+    volumes: ["storage:/app/storage"]
+    x-kild:
+      name: Instatic
+      icon: { kind: lucide, value: layout-template, color: "#6d28d9" }
+      superuser:
+        title: Instatic owner account
+        kind: url
+        hint: 'The first visit creates your site and its owner account. Open it soon after the first deploy: until someone signs up, anyone who finds the address can.'
+        from:
+          - value: { url: /admin }
+      domains:
+        - port: 3001
+volumes:
+  storage:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: instatic
+  title: Instatic CMS
+  description: Visual CMS with real-time co-editing that publishes plain HTML and CSS, on SQLite.
+  category: starter
+  tags: [cms, website, sqlite, no-code]
+  icon: { kind: lucide, value: layout-template, color: "#6d28d9" }
+  docs: https://github.com/CoreBunch/instatic/blob/main/docs/deployment/docker-image.md
+  order: 16
+  inputs:
+    - { name: VERSION, title: Version, default: 0.0.24, description: Tag of ghcr.io/corebunch/instatic. }

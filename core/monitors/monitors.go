@@ -94,10 +94,10 @@ type Monitor struct {
 	Enabled  bool   `json:"enabled" required:"false" default:"true" doc:"Default true. Off: not evaluated (state paused)."`
 	Notify   bool   `json:"notify" required:"false" default:"true" doc:"Default true. Send notifications on firing and resolving (the activity feed always records them)."`
 
-	CreatedBy string    `json:"createdBy,omitempty" readOnly:"true"`
-	CreatedAt time.Time `json:"createdAt" readOnly:"true"`
-	UpdatedAt time.Time `json:"updatedAt" readOnly:"true"`
-	State     *AlertState    `json:"state,omitempty" readOnly:"true" doc:"The current alert state (in lists and reads)."`
+	CreatedBy string      `json:"createdBy,omitempty" readOnly:"true"`
+	CreatedAt time.Time   `json:"createdAt" readOnly:"true"`
+	UpdatedAt time.Time   `json:"updatedAt" readOnly:"true"`
+	State     *AlertState `json:"state,omitempty" readOnly:"true" doc:"The current alert state (in lists and reads)."`
 }
 
 // Alert states.
@@ -232,7 +232,9 @@ func (e invalidError) Error() string        { return e.msg }
 func (e invalidError) Is(target error) bool { return target == ErrInvalid }
 
 // Problem lets the API answer 422 with the message (core/api fail).
-func (e invalidError) Problem() (int, string, string, string) { return 422, "invalid", "Not valid", e.msg }
+func (e invalidError) Problem() (int, string, string, string) {
+	return 422, "invalid", "Not valid", e.msg
+}
 
 func invalid(format string, a ...any) error { return invalidError{fmt.Sprintf(format, a...)} }
 

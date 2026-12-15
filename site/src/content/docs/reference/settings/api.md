@@ -25,6 +25,21 @@ A bulk redeploy, restart, stop or delete takes at most this many resources at on
 
 ## api.components
 
+### `api.components.agent_timeout`
+
+**Agent answer timeout** · _advanced_
+
+How long the components list waits for the kild agent before showing its components as unreachable.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3000` |
+| Unit | ms |
+| Range | 100 – 120000 |
+| Scopes | instance |
+| Environment | `KILD_API_COMPONENTS_AGENT_TIMEOUT` |
+
 ### `api.components.history`
 
 **Component transitions kept** · _advanced_

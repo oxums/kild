@@ -28,7 +28,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_NONE,
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		NativeArchitectures: []containerv1.Architecture{hostArch()}, RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), //nolint:gosec // bounded by the schema
-		Files: true, PortForward: runtime.GOOS == "linux",
+		Files: true, PortForward: runtime.GOOS == "linux", VolumeInit: true,
 	}}), nil
 }
 
@@ -253,6 +253,9 @@ func (b *backend) Delete(ctx context.Context, req *connect.Request[containerv1.D
 	if err := b.remove(ctx, h, true); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
+	b.mu.Lock()
+	delete(b.pulls, h)
+	b.mu.Unlock()
 	b.broadcast(containerv1.EventType_EVENT_TYPE_DELETED, last)
 	return connect.NewResponse(&containerv1.DeleteResponse{}), nil
 }
@@ -333,6 +336,7 @@ func (b *backend) listAll(ctx context.Context, labels map[string]string) []*cont
 		byHandle[h] = o.workload()
 	}
 	b.mu.Unlock()
+	b.attachPulls(byHandle)
 	var out []*containerv1.Workload
 	for _, w := range byHandle {
 		match := true

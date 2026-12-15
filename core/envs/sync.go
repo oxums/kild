@@ -112,7 +112,8 @@ func keepLocal(dr, tr *domain.Resource) {
 
 // Patches returns the canonical patches that sync the chosen resources
 // (and, with shared, the document-level fields: shared variables, bindings,
-// size groups). An empty ids list means every changed resource.
+// size groups). nil ids means every changed resource; an empty list, none
+// (only the shared fields), so unpicking every resource never syncs them all.
 func (p *SyncPlan) Patches(ids []string, shared bool) []domain.Patch {
 	var out []domain.Patch
 	for _, pt := range domain.PatchesBetween(p.target, p.desired) {
@@ -121,18 +122,18 @@ func (p *SyncPlan) Patches(ids []string, shared bool) []domain.Patch {
 			if shared {
 				out = append(out, pt)
 			}
-		case len(ids) == 0 || slices.Contains(ids, pt.ResourceID):
+		case ids == nil || slices.Contains(ids, pt.ResourceID):
 			out = append(out, pt)
 		}
 	}
 	return out
 }
 
-// Removes reports whether syncing the chosen resources deletes any from the target.
+// Removes names the resources that syncing the chosen ones (nil: all) deletes from the target.
 func (p *SyncPlan) Removes(ids []string) []string {
 	var out []string
 	for _, rd := range p.Diff.Resources {
-		if rd.Change == domain.ResourceRemoved && (len(ids) == 0 || slices.Contains(ids, rd.ID)) {
+		if rd.Change == domain.ResourceRemoved && (ids == nil || slices.Contains(ids, rd.ID)) {
 			out = append(out, rd.Name)
 		}
 	}

@@ -25,6 +25,7 @@ type logLine struct {
 	Text         string `json:"text"`
 	DeploymentID string `json:"deploymentId,omitempty"`
 	Level        string `json:"level,omitempty"`
+	Marker       string `json:"marker,omitempty"` // [kild:…] line marker, without brackets
 }
 
 func (l *logLine) UnmarshalJSON(b []byte) error {
@@ -295,7 +296,16 @@ func (p *logPrinter) print(l *logLine) {
 		tag = l.Stream
 	}
 	text := sanitize(l.Text)
-	if lvl == "error" || lvl == "warn" || lvl == "debug" {
+	// Line markers (docs/09-observability.md): the terminal's nearest colour.
+	mr, marked := map[string]role{"killed": rRed, "red": rRed, "step": rAccent, "blue": rAccent, "green": rGreen, "yellow": rYellow, "orange": rYellow,
+		"gray": rDim, "healthcheck": rYellow}[strings.SplitN(l.Marker, ":", 2)[0]]
+	switch {
+	case marked:
+		if l.Marker == "killed" {
+			text = "☠ " + text
+		}
+		text = t.paint(mr, text)
+	case lvl == "error" || lvl == "warn" || lvl == "debug":
 		text = t.paint(r, text)
 	}
 	t.printf("%s %s %s\n", t.paint(rDim, ts.Format("15:04:05.000")), t.paint(r, fmt.Sprintf("%-6s", firstNonEmpty(tag, "info"))), text)

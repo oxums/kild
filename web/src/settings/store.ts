@@ -3,6 +3,7 @@
 // the server answers. Reads are synchronous and cheap; components subscribe to
 // one key at a time.
 import { useSyncExternalStore } from "react";
+import { api } from "@/api/api";
 import { settingDefs, type SettingKey, type SettingValues } from "./defs.gen";
 import type { ResolvedSetting, SettingDef } from "./types";
 
@@ -34,15 +35,36 @@ export function getSetting<K extends SettingKey>(key: K): SettingValues[K] {
   return defsByKey.get(key)?.default as SettingValues[K];
 }
 
+export type SettingSource = "default" | "instance" | "you" | "workspace" | "project" | "environment";
+
 /** Where the value came from, for the Settings screen badge. */
-export function settingSource(key: string): "default" | "instance" | "you" {
+export function settingSource(key: string): SettingSource {
   return sourceOf(resolved.get(key));
 }
 
-export function sourceOf(r: ResolvedSetting | undefined): "default" | "instance" | "you" {
+export function sourceOf(r: ResolvedSetting | undefined): SettingSource {
   if (!r || r.source === "default") return "default";
-  if (r.source === "override" && r.ref?.scope === "user") return "you";
-  return "instance";
+  if (r.source !== "override" || !r.ref || r.ref.scope === "instance") return "instance";
+  return r.ref.scope === "user" ? "you" : r.ref.scope;
+}
+
+let allLoad: Promise<void> | undefined;
+/**
+ * Loads every setting the caller may see (server settings too, for admins) once
+ * per session, so setting keys in error text anywhere become links
+ * (SettingText). Boot loads only the dashboard's own settings to stay small.
+ */
+export function ensureAllDefs(): Promise<void> {
+  allLoad ??= api.settings({ all: true }).then(
+    ({ defs, values }) => {
+      mergeDefs(defs);
+      loadResolved(values);
+    },
+    () => {
+      allLoad = undefined; // signed out or offline: try again next time
+    },
+  );
+  return allLoad;
 }
 
 export function resolvedSetting(key: string): ResolvedSetting | undefined {

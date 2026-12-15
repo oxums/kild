@@ -15,6 +15,12 @@ services:
       name: ClickHouse
       kind: database
       icon: { kind: svgl, value: clickhouse }
+      superuser:
+        title: ClickHouse root login
+        kind: credentials
+        hint: 'The ClickHouse explorer isn''t there yet: use it with clickhouse-client in the Shell tab.'
+        from:
+          - env: { user: CLICKHOUSE_USER, password: CLICKHOUSE_PASSWORD }
       port: 8123
       connect: [CLICKHOUSE_URL]
       exports:

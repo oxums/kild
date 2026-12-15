@@ -68,6 +68,34 @@ Days before an uploaded certificate expires at which its project is notified, co
 
 ## router.maintenance
 
+### `router.maintenance.allow_team`
+
+**Team members get through maintenance**
+
+Whether people with access to a service can get past its maintenance page with a link from Kild (Open as team member), unless the service sets its own. Anyone holding a link gets through until maintenance is switched off.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_MAINTENANCE_ALLOW_TEAM` |
+
+### `router.maintenance.bypass_ttl`
+
+**Team link lifetime**
+
+How long a browser that opened a team link keeps getting through maintenance (its cookie's Max-Age). Switching maintenance off and on again ends every link at once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `43200000` |
+| Unit | ms |
+| Range | 60000 – 2.592e+09 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_MAINTENANCE_BYPASS_TTL` |
+
 ### `router.maintenance.max_bypass`
 
 **Maintenance bypass entries** · _advanced_
@@ -99,20 +127,102 @@ Seconds sent in Retry-After (and shown on the page) while maintenance is on, unl
 
 ## router.pages
 
+### `router.pages.accent`
+
+**Router pages accent** · _advanced_
+
+The colour of the countdown on Kild's router pages ({{accent}} in custom pages).
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#8f86f7"` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_PAGES_ACCENT` |
+
+### `router.pages.auto_retry`
+
+**Error pages retry by themselves**
+
+Kild's not responding, starting, waking and maintenance pages count down and check again, and show the app as soon as it answers. Off: they stay until the visitor reloads. The building page always retries.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_PAGES_AUTO_RETRY` |
+
+### `router.pages.browsers_only`
+
+**Pages for browsers only**
+
+Kild's pages (built-in or custom) go only to browsers loading a page: a browser User-Agent that is no bot, crawler or HTTP library, and Accept naming text/html. Every other request gets what it would get with no page: the proxy's own error, or a plain 503 with Retry-After (JSON when it accepts JSON). Off: any request whose Accept names text/html gets the page.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_PAGES_BROWSERS_ONLY` |
+
+### `router.pages.building`
+
+**Building page**
+
+While a service has nothing serving and a deployment is on its way (queued, building, deploying), visitors of its domains get a page saying so that retries by itself, instead of an error. API clients get a 503 with Retry-After. A service can turn it on or off for itself in its Router tab.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_PAGES_BUILDING` |
+
 ### `router.pages.deploying_retry`
 
-**Starting page Retry-After** · _advanced_
+**Building and starting pages: retry every**
 
-Seconds the "starting" page asks clients to wait.
+Seconds the building and starting pages ask clients to wait (Retry-After); the building page counts down from it and checks again at 0.
 
 | | |
 |---|---|
 | Type | `int` |
 | Default | `5` |
 | Unit | s |
-| Range | 0 – 3600 |
-| Scopes | instance, workspace, project |
+| Range | 1 – 3600 |
+| Scopes | instance, workspace, project, environment |
 | Environment | `KILD_ROUTER_PAGES_DEPLOYING_RETRY` |
+
+### `router.pages.error_retry`
+
+**Not responding page: retry every** · _advanced_
+
+Seconds the not responding page (502, 504) counts down before it checks again.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Unit | s |
+| Range | 1 – 3600 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_PAGES_ERROR_RETRY` |
+
+### `router.pages.failed_retry`
+
+**Deploy failed page: retry every** · _advanced_
+
+Seconds the deploy failed page counts down before it checks again (a new deploy then shows the building page). 0: no countdown; a failed deploy needs someone to deploy again.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `0` |
+| Unit | s |
+| Range | 0 – 86400 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_PAGES_FAILED_RETRY` |
 
 ### `router.pages.max_bytes`
 

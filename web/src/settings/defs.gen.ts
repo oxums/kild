@@ -13,11 +13,15 @@ export interface SettingValues {
   "ui.add.plan_delay": number;
   "ui.add.remember_last": boolean;
   "ui.add.size_group_max": number;
+  "ui.add.versions.couchdb": string;
+  "ui.add.versions.dragonfly": string;
   "ui.add.versions.mariadb": string;
   "ui.add.versions.mongo": string;
   "ui.add.versions.mysql": string;
   "ui.add.versions.postgres": string;
+  "ui.add.versions.qdrant": string;
   "ui.add.versions.redis": string;
+  "ui.add.versions.scylladb": string;
   "ui.add.volume_size": number;
   "ui.add.volume_size_max": number;
   "ui.add.volume_size_min": number;
@@ -233,8 +237,10 @@ export interface SettingValues {
   "ui.forms.domains.dns_poll": number;
   "ui.forms.domains.max": number;
   "ui.forms.domains.max_custom": number;
+  "ui.forms.domains.max_generated": number;
   "ui.forms.domains.max_tcp": number;
   "ui.forms.domains.suffix_length": number;
+  "ui.forms.domains.tcp_host": string;
   "ui.forms.domains.tcp_port_max": number;
   "ui.forms.domains.tcp_port_min": number;
   "ui.forms.error_delay": number;
@@ -263,6 +269,8 @@ export interface SettingValues {
   "ui.logs.colorize": boolean;
   "ui.logs.fold_progress": boolean;
   "ui.logs.line_numbers": boolean;
+  "ui.logs.marker_tick": number;
+  "ui.logs.markers": boolean;
   "ui.logs.max_matches": number;
   "ui.logs.older_page": number;
   "ui.logs.redact_default": boolean;
@@ -319,6 +327,8 @@ export interface SettingValues {
   "ui.panel.elapsed_tick": number;
   "ui.panel.history_limit": number;
   "ui.panel.history_open": boolean;
+  "ui.pull.layers_open": boolean;
+  "ui.pull.linger": number;
   "ui.router.cert_warn_days": number;
   "ui.router.hits_hours": number;
   "ui.router.hits_refresh": number;
@@ -327,6 +337,7 @@ export interface SettingValues {
   "ui.security.code_columns": number;
   "ui.security.code_stagger": number;
   "ui.settings.debounce": number;
+  "ui.settings.highlight_duration": number;
   "ui.setup.chip_stagger": number;
   "ui.setup.dns_check_delay": number;
   "ui.setup.doctor_stale": number;
@@ -342,6 +353,8 @@ export interface SettingValues {
   "ui.shortcuts.sequence_window": number;
   "ui.shortcuts.undo": string;
   "ui.snapshots.undo_window": number;
+  "ui.sources.access_prompt_hidden": string;
+  "ui.sources.access_prompt_snooze": number;
   "ui.sources.avatar_size": number;
   "ui.sources.highlight_duration": number;
   "ui.sources.picker_rows": number;
@@ -356,7 +369,9 @@ export interface SettingValues {
   "ui.templates.connect_selected": boolean;
   "ui.templates.env_max_kib": number;
   "ui.templates.env_overwrite": boolean;
+  "ui.templates.form_columns": number;
   "ui.templates.list_stale": number;
+  "ui.templates.options_stale": number;
   "ui.templates.preview_debounce": number;
   "ui.templates.secret_names": string;
   "ui.templates.starters": string;
@@ -456,9 +471,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.add.default_branch",
     "kind": "string",
-    "default": "main",
+    "default": "",
     "title": "Default branch",
-    "description": "Branch filled in for a repository when its URL doesn't name one.",
+    "description": "Branch filled in for a repository when its URL doesn't name one. Empty: the repository's own default branch (its HEAD), looked up at each build.",
     "group": "ui.add",
     "scopes": [
       "user"
@@ -563,11 +578,37 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.add.versions.couchdb",
+    "kind": "string",
+    "default": "3.5, 3.4",
+    "title": "CouchDB versions",
+    "description": "couchdb image tags offered when adding CouchDB, newest first; the first is the default.",
+    "group": "ui.add",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.add.versions.dragonfly",
+    "kind": "string",
+    "default": "v2.2.0, v2.0.9",
+    "title": "Dragonfly versions",
+    "description": "Dragonfly image tags offered when adding Dragonfly, newest first; the first is the default.",
+    "group": "ui.add",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.add.versions.mariadb",
     "kind": "string",
-    "default": "11.8, 11.4, 10.11",
+    "default": "12.3, 11.8, 11.4, 10.11",
     "title": "MariaDB versions",
-    "description": "Versions offered when adding MariaDB, newest first; the first is the default.",
+    "description": "Versions offered when adding MariaDB, newest first; the first is the default (12.3 and 11.8 are long-term support).",
     "group": "ui.add",
     "scopes": [
       "user"
@@ -578,9 +619,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.add.versions.mongo",
     "kind": "string",
-    "default": "8.0, 7.0, 6.0",
+    "default": "9.0, 8.0, 7.0",
     "title": "MongoDB versions",
-    "description": "Versions offered when adding MongoDB, newest first; the first is the default.",
+    "description": "Versions offered when adding MongoDB; the first is the default.",
     "group": "ui.add",
     "scopes": [
       "user"
@@ -615,11 +656,37 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.add.versions.qdrant",
+    "kind": "string",
+    "default": "v1.20.3, v1.19.2",
+    "title": "Qdrant versions",
+    "description": "qdrant/qdrant tags offered when adding Qdrant, newest first; the first is the default.",
+    "group": "ui.add",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.add.versions.redis",
     "kind": "string",
     "default": "8, 7.4, 7.2",
     "title": "Redis versions",
     "description": "Versions offered when adding Redis, newest first; the first is the default.",
+    "group": "ui.add",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.add.versions.scylladb",
+    "kind": "string",
+    "default": "2026.1, 2026.4, 2025.1",
+    "title": "ScyllaDB versions",
+    "description": "scylladb/scylla tags offered when adding ScyllaDB; the first is the default (x.1 releases are long-term support).",
     "group": "ui.add",
     "scopes": [
       "user"
@@ -3747,7 +3814,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "int",
     "default": 8080,
     "title": "Default target port",
-    "description": "Port a new domain or TCP proxy sends traffic to inside the service.",
+    "description": "Port a new TCP proxy or UDP port sends traffic to inside the service. Web domains go to the service's PORT unless they set their own target port.",
     "group": "ui.forms",
     "scopes": [
       "workspace",
@@ -3806,6 +3873,22 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.forms.domains.max_generated",
+    "kind": "int",
+    "default": 5,
+    "title": "Generated domains per service",
+    "description": "Counted in Domains per service too. Several domains may point at the same port.",
+    "group": "ui.forms",
+    "scopes": [
+      "workspace",
+      "project",
+      "environment"
+    ],
+    "min": 0,
+    "max": 100,
+    "client": true
+  },
+  {
     "key": "ui.forms.domains.max_tcp",
     "kind": "int",
     "default": 1,
@@ -3836,6 +3919,20 @@ export const settingDefs: readonly SettingDef[] = [
     "max": 16,
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.forms.domains.tcp_host",
+    "kind": "string",
+    "default": "",
+    "title": "TCP/UDP address host",
+    "description": "The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. Empty: automatic, localhost when the domain base is a .localhost name (only browsers resolve those; games, database clients and Windows don't), else tcp.\u003cdomain base\u003e. Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20).",
+    "group": "ui.forms",
+    "scopes": [
+      "workspace",
+      "project",
+      "environment"
+    ],
+    "client": true
   },
   {
     "key": "ui.forms.domains.tcp_port_max",
@@ -4248,6 +4345,35 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "bool",
     "default": true,
     "title": "Log line numbers",
+    "group": "ui.logs",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.logs.marker_tick",
+    "kind": "duration",
+    "default": 100,
+    "title": "Log timer refresh",
+    "description": "How often a running step's stopwatch and a wait's countdown redraw.",
+    "group": "ui.logs",
+    "scopes": [
+      "user"
+    ],
+    "min": 50,
+    "max": 2000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.logs.markers",
+    "kind": "bool",
+    "default": true,
+    "title": "Draw log line markers",
+    "description": "Lines that start with a [kild:…] marker get its colour, a stopwatch on steps, a countdown on waits, a time-left bar on health checks and a skull on kills. Off shows them as plain lines (the tag stays hidden).",
     "group": "ui.logs",
     "scopes": [
       "user"
@@ -5121,6 +5247,34 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.pull.layers_open",
+    "kind": "bool",
+    "default": false,
+    "title": "Show pull layers",
+    "description": "Open the per-layer list of an image pull card by default.",
+    "group": "ui.pull",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.pull.linger",
+    "kind": "duration",
+    "default": 2500,
+    "title": "Finished pull stays",
+    "description": "After an image pull succeeds, its card under the deploy logs stays this long before it folds away. A failed pull stays until you close the deployment.",
+    "group": "ui.pull",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 60000,
+    "step": 100,
+    "unit": "ms",
+    "client": true
+  },
+  {
     "key": "ui.router.cert_warn_days",
     "kind": "int",
     "default": 30,
@@ -5240,6 +5394,23 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 0,
     "max": 3000,
     "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.settings.highlight_duration",
+    "kind": "duration",
+    "default": 1800,
+    "title": "Highlight on arrival",
+    "description": "How long a setting or component field opened from a link stays lit up. 0 turns the glow off.",
+    "group": "ui.settings",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 10000,
+    "step": 100,
     "unit": "ms",
     "client": true,
     "advanced": true
@@ -5453,6 +5624,35 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.sources.access_prompt_hidden",
+    "kind": "string",
+    "default": "",
+    "title": "Permission prompt: hidden",
+    "description": "Which approve-from-GitHub permission prompts you hid, and until when (JSON, written by “Hide for now”). Reset it to show them again at once.",
+    "group": "sources.github",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.sources.access_prompt_snooze",
+    "kind": "duration",
+    "default": 86400000,
+    "title": "Permission prompt: hide for",
+    "description": "“Hide for now” on the approve-from-GitHub permission prompt hides it this long; it comes back sooner when the permission's state changes.",
+    "group": "sources.github",
+    "scopes": [
+      "user"
+    ],
+    "min": 60000,
+    "max": 2592000000,
+    "step": 60000,
+    "unit": "ms",
+    "client": true
+  },
+  {
     "key": "ui.sources.avatar_size",
     "kind": "int",
     "default": 18,
@@ -5654,11 +5854,42 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.templates.form_columns",
+    "kind": "int",
+    "default": 2,
+    "title": "Template form columns",
+    "description": "Short fields of a template form sit side by side in two columns; toggles, long hints and wide choices always take the full width. 1 stacks every field.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 2,
+    "client": true
+  },
+  {
     "key": "ui.templates.list_stale",
     "kind": "duration",
     "default": 300000,
     "title": "Gallery refresh",
     "description": "How long the gallery is reused before it is fetched again.",
+    "group": "ui.templates",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3600000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.templates.options_stale",
+    "kind": "duration",
+    "default": 600000,
+    "title": "Fetched options refresh",
+    "description": "How long the options a template fetches (Minecraft versions…) are reused in the form before they are asked for again. The server caches them too (templates.sources.cache_ttl).",
     "group": "ui.templates",
     "scopes": [
       "user"

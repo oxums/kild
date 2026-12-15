@@ -132,6 +132,28 @@ func init() {
 				t.Errorf("an invalid regular expression should fail at /httpRoutes/0/rulesJson, got %v", errs)
 			}
 		}},
+		Scenario{Name: "maintenance-team-bypass", Description: "a router that declares team bypass (D66) accepts a maintenance bypass secret and points at a malformed one", Run: func(t *T) {
+			c := ingressClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetMaintenanceTeamBypass() {
+				t.Skipf("no maintenance team bypass")
+			}
+			good := ingressRoute("team")
+			good.Maintenance = &ingressv1.Maintenance{Active: true, BypassSecret: "Zm9yLXRoZS10ZWFtLW9ubHktMTIzNDU2", BypassCookieMaxAgeSeconds: 3600}
+			res, err := c.Validate(t.Context(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{good}}}))
+			t.Must(err, "Validate")
+			for _, e := range res.Msg.Diagnostics.GetErrors() {
+				t.Errorf("valid team bypass rejected at %q: %s", e.Path, e.Message)
+			}
+			bad := ingressRoute("team")
+			bad.Maintenance = &ingressv1.Maintenance{Active: true, BypassSecret: `short"; Path=/`}
+			res, err = c.Validate(t.Context(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{bad}}}))
+			t.Must(err, "Validate")
+			if errs := res.Msg.Diagnostics.GetErrors(); len(errs) == 0 || errs[0].Path != "/httpRoutes/0/maintenance/bypassSecret" {
+				t.Errorf("a malformed secret should fail at /httpRoutes/0/maintenance/bypassSecret, got %v", errs)
+			}
+		}},
 		Scenario{Name: "apply-status", Description: "ApplyRoutes returns the generation and a status per route; GetStatus agrees", Run: func(t *T) {
 			rt := ingressRoute("apply")
 			res := ingressApply(t, rt)

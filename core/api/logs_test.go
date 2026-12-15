@@ -38,6 +38,7 @@ type logLine struct {
 	TimeMs       int64
 	Stream, Text string
 	Level        string
+	Marker       string
 }
 
 func TestLogFiltersThroughAPI(t *testing.T) {
@@ -52,10 +53,20 @@ func TestLogFiltersThroughAPI(t *testing.T) {
 	if len(all) < 3 {
 		t.Fatalf("too few lines: %+v", all)
 	}
+	steps := 0
 	for _, l := range all {
 		if l.Level != "error" && l.Level != "warn" && l.Level != "info" && l.Level != "debug" {
 			t.Fatalf("line without a level: %+v", l)
 		}
+		if strings.HasPrefix(l.Text, "[kild:") {
+			t.Fatalf("marker left in the text: %+v", l)
+		}
+		if l.Marker == "step" {
+			steps++
+		}
+	}
+	if steps == 0 {
+		t.Fatalf("the deploy's start is not marked as a step: %+v", all)
 	}
 	var infos []logLine
 	owner.ok("GET", base+"?levels=info", nil, &infos)

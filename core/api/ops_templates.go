@@ -195,6 +195,12 @@ func convertSource(in *DeployTemplateInput) ([]byte, error) {
 
 // render renders in against doc's names.
 func (s *Server) render(t *templates.Template, in *DeployTemplateInput, doc *domain.Document, chain config.Chain) (*templates.Plan, error) {
+	return s.renderWith(context.Background(), t, in, doc, chain)
+}
+
+// renderWith renders in against doc's names; ctx bounds fetching input
+// options (sources), and the plan's domains get their hosts (planDomains).
+func (s *Server) renderWith(ctx context.Context, t *templates.Template, in *DeployTemplateInput, doc *domain.Document, chain config.Chain) (*templates.Plan, error) {
 	c, err := catalogOrFail()
 	if err != nil {
 		return nil, err
@@ -209,9 +215,12 @@ func (s *Server) render(t *templates.Template, in *DeployTemplateInput, doc *dom
 	}
 	p, err := templates.Render(t, templates.RenderInput{Values: in.Values, EnvFiles: in.EnvFiles, Taken: taken, Name: in.Name, Skip: in.Skip,
 		VolumeSize: int64(setTemplateVolumeSize.Get(s.cfg, chain)), Adopt: c.Adopt,
-		Options: func(i templates.Input) []string { return s.inputOptions(i, chain) }})
+		Options: s.optionsFunc(ctx, chain, c.Get(t.ID) == t)}) // the catalog's own copy: a bundled template, trusted to fetch any public host
 	if err != nil {
 		return nil, problem(http.StatusUnprocessableEntity, "template_invalid", "The template can't be rendered", err.Error())
+	}
+	if err := s.planDomains(p, chain); err != nil {
+		return nil, err
 	}
 	p.Notes = append(in.notes, p.Notes...)
 	return p, nil
@@ -282,6 +291,7 @@ func (s *Server) registerTemplates() {
 			}
 			return &struct{ Body TemplateView }{s.templateView(t, config.Chain{{Scope: config.ScopeInstance}}, true)}, nil
 		})
+	s.registerTemplateOptions() // POST /v1/templates/options (ops_templates_inputs.go)
 
 	type renderIn struct {
 		ID   string `path:"id" doc:"Environment id: names already used there are avoided."`
@@ -307,7 +317,7 @@ func (s *Server) registerTemplates() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			plan, err := s.render(t, &in.Body, doc, chain)
+			plan, err := s.renderWith(ctx, t, &in.Body, doc, chain)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -336,7 +346,7 @@ func (s *Server) registerTemplates() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			plan, err := s.render(t, &in.Body, doc, chain)
+			plan, err := s.renderWith(ctx, t, &in.Body, doc, chain)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -611,15 +621,32 @@ func (s *Server) stagePlan(ctx context.Context, p *auth.Principal, e *domain.Env
 			return fmt.Errorf("connectTo %s: %w", in.ConnectTo, store.ErrNotFound)
 		}
 		pos := map[string]domain.Position{}
-		for _, r := range plan.Resources {
+		for ri, r := range plan.Resources {
 			id := domain.NewID(domain.PrefixResource)
 			if err := uniqueName(draft, r.Name, ""); err != nil {
 				return err
 			}
 			cfg := defaultConfig(r.Kind)
 			maps.Copy(cfg, r.Config)
+			if len(r.Domains) > 0 { // the Domains settings' path: config.domains, public ports from the pool
+				cfg["domains"] = domainConfig(r.Domains, r.Variables["PORT"])
+				if err := s.preparePorts(ctx, tx, e, draft, id, &ResourcePatch{Config: cfg}); err != nil {
+					return fmt.Errorf("%s: %w", r.Name, err)
+				}
+				for i, raw := range cfg["domains"].([]any) {
+					switch pp := raw.(map[string]any)["publicPort"].(type) { // preparePorts stores an int; a stored config a float64
+					case int:
+						plan.Resources[ri].Domains[i].PublicPort = pp
+					case float64:
+						plan.Resources[ri].Domains[i].PublicPort = int(pp)
+					}
+				}
+			}
 			spec := map[string]any{"config": cfg}
-			if r.Image != "" {
+			switch {
+			case r.Git != nil: // built by the deploy pipeline (core/build.ResolveSource: a source provider, else an anonymous clone)
+				spec["source"] = SourceView{Repo: r.Git.Repo, Branch: r.Git.Ref}
+			case r.Image != "":
 				spec["source"] = SourceView{Image: r.Image}
 			}
 			if r.Meta != nil {
@@ -659,7 +686,16 @@ func (s *Server) stagePlan(ctx context.Context, p *auth.Principal, e *domain.Env
 				}
 				rp.Files = &files
 			}
-			if rp.Variables == nil && rp.Volumes == nil && rp.Files == nil {
+			if len(r.Conditions) > 0 { // start order (core/gates), from depends_on
+				deps := []domain.Dependency{}
+				for _, k := range r.DependsOn {
+					if c, ok := r.Conditions[k]; ok && out.IDs[k] != "" {
+						deps = append(deps, domain.Dependency{Service: out.IDs[k], Condition: c})
+					}
+				}
+				rp.DependsOn = &deps
+			}
+			if rp.Variables == nil && rp.Volumes == nil && rp.Files == nil && rp.DependsOn == nil {
 				continue
 			}
 			if err := s.prepareVariables(ctx, tx, e, id, rp); err != nil {
@@ -668,7 +704,7 @@ func (s *Server) stagePlan(ctx context.Context, p *auth.Principal, e *domain.Env
 			if err := s.prepareFiles(ctx, tx, e, draft, id, rp); err != nil {
 				return fmt.Errorf("%s: %w", r.Name, err)
 			}
-			mp, err := mergePatchOf(draft, id, draft.Resources[id], rp, s.serviceVolumeLimit(e))
+			mp, err := mergePatchOf(draft, id, draft.Resources[id], rp, s.serviceVolumeLimit(e), s.usedFn(e.ID))
 			if err != nil {
 				return err
 			}
@@ -692,7 +728,7 @@ func (s *Server) stagePlan(ctx context.Context, p *auth.Principal, e *domain.Env
 			for _, v := range cv {
 				rp.Variables[v.Name] = &v.Value
 			}
-			mp, err := mergePatchOf(draft, in.ConnectTo, draft.Resources[in.ConnectTo], rp, s.serviceVolumeLimit(e))
+			mp, err := mergePatchOf(draft, in.ConnectTo, draft.Resources[in.ConnectTo], rp, s.serviceVolumeLimit(e), s.usedFn(e.ID))
 			if err != nil {
 				return err
 			}

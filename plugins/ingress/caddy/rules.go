@@ -276,7 +276,7 @@ func routeRules(rt *ingressv1.HttpRoute) ([]rules.Rule, error) {
 // page renders a custom page: the core filled its own placeholders, the
 // router's become Caddy's ({{request_id}}: the request's UUID).
 func page(html, status string) string {
-	return strings.NewReplacer(`\{\{request_id\}\}`, "{http.request.uuid}", `\{\{status\}\}`, status).Replace(literal(html))
+	return strings.NewReplacer(`\{\{request_id\}\}`, "{http.request.uuid}", `\{\{status\}\}`, status, `\{\{host\}\}`, "{http.request.host}").Replace(literal(html))
 }
 
 func htmlResponse(status int, html, statusText string, retryAfter uint32) obj {
@@ -288,22 +288,49 @@ func htmlResponse(status int, html, statusText string, retryAfter uint32) obj {
 }
 
 // maintenanceHandler answers 503 with the maintenance page unless the client
-// is in a bypass range.
+// is in a bypass range or is a team member (D66): cookie
+// kild_maintenance=<secret>, which ?kild_bypass=<secret> sets with a 302 to
+// the same URL without the parameter. Built from stock matchers (query,
+// protocol, expression, not) and handlers (rewrite's query delete,
+// static_response), https://caddyserver.com/docs/json/apps/http/servers/routes/match/,
+// so no custom Caddy module is needed. The cookie follows Vercel's protection
+// bypass cookie (a redirect with Set-Cookie, SameSite=Lax by default).
 func maintenanceHandler(rt *ingressv1.HttpRoute) obj {
 	m := rt.GetMaintenance()
 	if !m.GetActive() {
 		return nil
 	}
-	html := rt.GetPages().GetMaintenanceHtml()
-	if html == "" {
-		html = "Kild: this service is down for maintenance. Try again later.\n"
+	html := rt.GetPages().GetMaintenanceHtml() // "": everyone gets the plain answer
+	var routes, pass []any                     // pass: matcher sets that reach the app
+	if len(m.BypassCidrs) > 0 {
+		pass = append(pass, obj{"client_ip": obj{"ranges": m.BypassCidrs}})
+	}
+	if sec := m.GetBypassSecret(); rules.ValidBypassSecret(sec) { // Validate refuses others; the secret is then safe unescaped
+		cookie := rules.BypassCookie + "=" + sec + "; Path=/; HttpOnly; SameSite=Lax"
+		if age := m.GetBypassCookieMaxAgeSeconds(); age > 0 {
+			cookie += "; Max-Age=" + strconv.Itoa(int(age))
+		}
+		for _, secure := range []bool{true, false} {
+			match, c := obj{"query": obj{rules.BypassQuery: []string{sec}}}, cookie
+			if secure {
+				match["protocol"], c = "https", cookie+"; Secure"
+			}
+			routes = append(routes, obj{"match": []any{match}, "handle": []any{
+				obj{"handler": "log_append", "key": "kild_rule", "value": "maintenance"},
+				obj{"handler": "rewrite", "query": obj{"delete": []string{rules.BypassQuery}}},
+				obj{"handler": "static_response", "status_code": 302,
+					"headers": obj{"Location": []string{"{http.request.uri}"}, "Set-Cookie": []string{c}, "Cache-Control": []string{"no-store"}}},
+			}, "terminal": true})
+		}
+		pass = append(pass, obj{"expression": "{http.request.cookie." + rules.BypassCookie + "} == " + celString(sec)})
 	}
 	route := obj{"handle": []any{
 		obj{"handler": "log_append", "key": "kild_rule", "value": "maintenance"},
-		htmlResponse(503, html, "503", m.RetryAfterSeconds),
+		negotiate(answer{status: 503, html: html, statusText: "503", retry: m.RetryAfterSeconds, json: `{"error":"maintenance","retryAfter":` + strconv.Itoa(int(m.RetryAfterSeconds)) + `}`,
+			text: "Kild: this service is down for maintenance. Try again later.\n"}, rt.GetPages().GetAllClients()),
 	}, "terminal": true}
-	if len(m.BypassCidrs) > 0 {
-		route["match"] = []any{obj{"not": []any{obj{"client_ip": obj{"ranges": m.BypassCidrs}}}}}
+	if len(pass) > 0 {
+		route["match"] = []any{obj{"not": pass}}
 	}
-	return obj{"handler": "subroute", "routes": []any{route}}
+	return obj{"handler": "subroute", "routes": append(routes, route)}
 }

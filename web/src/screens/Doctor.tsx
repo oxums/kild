@@ -37,6 +37,7 @@ import { doctorBundle, downloadText, publicUrlQuery, runDoctor } from "./doctor-
 import { domainOfUrl, isProblem, parseDomain, statusWord, summary, worst, type Check, type CheckGroup } from "./doctor-logic";
 import { AllGood, checkMenu, FixLine, StatusGlyph, toneText, useDebounced } from "./doctor-parts";
 import { problemOf } from "./fields";
+import { SettingText } from "@/settings/SettingLink";
 
 
 type Filter = "all" | "problems";
@@ -313,7 +314,11 @@ function Row({ check: c, index, rerun }: { check: Check; index: number; rerun():
       </div>
       {open ? (
         <div className="-mt-1 flex flex-col gap-2 pr-3 pb-3 pl-[38px]">
-          {c.detail && <p className="text-xs text-pretty text-fg-muted">{c.detail}</p>}
+          {c.detail && (
+            <p className="text-xs text-pretty text-fg-muted">
+              <SettingText text={c.detail} />
+            </p>
+          )}
           <FixLine fix={c.fix} command={c.command} />
         </div>
       ) : c.detail && c.status === "ok" ? (

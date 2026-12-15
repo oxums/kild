@@ -770,6 +770,16 @@
       "go": "TestDataExtensions"
     },
     {
+      "id": "data.more-databases",
+      "title": "CouchDB, Dragonfly, ScyllaDB and Qdrant quick-add next to MariaDB and MongoDB: versions, connection variables, engine backups and restore tests",
+      "row": "Database templates, explorer, pooling, extensions",
+      "phase": "P2b",
+      "area": "data",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestDataMoreDatabases"
+    },
+    {
       "id": "storage.volume-attach",
       "title": "Volumes attach to a service at a mount path",
       "row": "Buckets, volumes, backups",
@@ -808,6 +818,16 @@
       "status": "active",
       "issue": "OXU-641",
       "go": "TestStorageVolumeSnapshots"
+    },
+    {
+      "id": "storage.volume-permissions",
+      "title": "Non-root images write their volumes: runAsUser, the owner suggestion and Fix volume permissions (D71)",
+      "row": "Buckets, volumes, backups",
+      "phase": "P2b",
+      "area": "storage",
+      "status": "active",
+      "issue": "D71 (P2b)",
+      "go": "TestVolumePermissions"
     },
     {
       "id": "backup.volume-backups",
@@ -1157,6 +1177,16 @@
       "go": "TestRouterMaintenance"
     },
     {
+      "id": "router.maintenance-team",
+      "title": "Maintenance: team members get through with a minted, audited link (cookie set by the router); default from router.maintenance.allow_team, new secret each time it is switched on",
+      "row": "Private networks, automatic domains",
+      "phase": "P2b",
+      "area": "router",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestRouterMaintenanceTeam"
+    },
+    {
       "id": "router.error-pages",
       "title": "Custom error and maintenance pages, per project and per service, size-checked",
       "row": "Private networks, automatic domains",
@@ -1205,6 +1235,17 @@
       "status": "active",
       "issue": "OXU-644",
       "go": "TestGatesGitHubApproval"
+    },
+    {
+      "id": "gates.github-permission",
+      "title": "Approve from GitHub on an App without checks: write: Kild detects it per App and installation, names the step left with its GitHub page, updates live on the installation webhook, and the doctor and kild sources report it",
+      "row": "Environments, PR environments, watch paths, root directory, wait for CI",
+      "phase": "P2b",
+      "area": "gates",
+      "status": "active",
+      "issue": "OXU-644",
+      "go": "TestGatesGitHubPermission",
+      "note": "UI (Settings › Sources and the Deploy gates sheet: the two steps, Check again, hide per user) has no Playwright spec yet."
     },
     {
       "id": "gates.scheduled-changes",
@@ -1265,6 +1306,46 @@
       "status": "active",
       "issue": "OXU-644",
       "go": "TestRunopsLiveFileReload"
+    },
+    {
+      "id": "templates.domains",
+      "title": "Template domains: x-kild.domains creates an HTTP domain and a TCP proxy on add, within the domain limits",
+      "row": "Templates",
+      "phase": "P2b",
+      "area": "templates",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestTemplateDomains"
+    },
+    {
+      "id": "templates.dynamic-inputs",
+      "title": "Dynamic template inputs: typed inputs, conditions, and options fetched from an allowed source",
+      "row": "Templates",
+      "phase": "P2b",
+      "area": "templates",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestTemplateDynamicInputs"
+    },
+    {
+      "id": "templates.minecraft",
+      "title": "Minecraft template: required EULA, TCP proxy and its connect address",
+      "row": "Templates",
+      "phase": "P2b",
+      "area": "templates",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestTemplateMinecraft"
+    },
+    {
+      "id": "templates.ghost",
+      "title": "Ghost template: MySQL connection variables, start order and a generated url, across a name clash",
+      "row": "Templates",
+      "phase": "P2b",
+      "area": "templates",
+      "status": "active",
+      "issue": "OXU-641",
+      "go": "TestTemplateGhost"
     }
   ]
 }

@@ -61,6 +61,9 @@ var (
 		config.Desc("Waiting deployments: per check", "At most this many waiting deployments are re-checked per interval."))
 	SetExpiry = config.NewDuration("gates.approval.expiry", 72*time.Hour, scoped, config.GroupOf("Deploy gates"), config.UnitOf("ms"), config.Range(60_000, 90*24*3_600_000),
 		config.Desc("Approval expiry", "A pending approval lapses after this long when its policy sets none; its deployments are cancelled and its author is told."))
+	SetDepsOnFailure = config.NewEnum("gates.dependencies.on_failure", "fail", []string{"fail", "wait"}, scoped, config.GroupOf("Deploy gates"),
+		config.Desc("When a dependency fails", "fail: a deployment waiting for a service whose deploy failed (and nothing of it runs) fails at once, naming it, and so do the ones waiting for it in turn. "+
+			"wait: it keeps waiting until gates.dependencies.timeout, in case someone redeploys the dependency meanwhile."))
 	SetDepsTimeout = config.NewDuration("gates.dependencies.timeout", 30*time.Minute, scoped, config.GroupOf("Deploy gates"), config.UnitOf("ms"), config.Range(10_000, 7*24*3_600_000),
 		config.Desc("Dependency wait limit", "How long a deployment waits for the services it depends on before it fails, naming the one it waited for."))
 	SetBreakGlassMin = config.NewInt("gates.break_glass.reason_min", 10, config.GroupOf("Deploy gates"), config.Range(1, 2000),
@@ -105,6 +108,8 @@ type Options struct {
 	Log    *slog.Logger
 	// Source returns a source provider instance's client (GitHub check runs). nil: none.
 	Source func(instance string) (sourcev1connect.SourceServiceClient, error)
+	// Sources lists the source provider instances (approval-check access). nil: none.
+	Sources func(ctx context.Context) ([]string, error)
 	// Dashboard is the public dashboard address for links ("" when unknown).
 	Dashboard func() string
 	// Apply applies a scheduled changeset as its author (core/api). It returns
@@ -118,7 +123,8 @@ type Options struct {
 type Gates struct {
 	o   Options
 	log *slog.Logger
-	mu  sync.Mutex // one approval request per deployment batch: creation is serialised (single node)
+	mu  sync.Mutex  // one approval request per deployment batch: creation is serialised (single node)
+	acc accessCache // approval-check access per source instance (access.go)
 }
 
 // New builds the service, installs the deploy gate and registers its jobs.

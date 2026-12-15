@@ -2,6 +2,8 @@ package live
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -84,7 +86,7 @@ func newSession(h *Hub, c Caller, stream bool, t transport) *session {
 		maxTopics:    setMaxTopics.Get(cfg, in),
 		maxTopicLen:  setTopicMaxLen.Get(cfg, in),
 	}
-	if h.o.Revalidate != nil {
+	if h.o.Revalidate != nil || h.o.Authorize != nil {
 		s.recheck = setAuthRecheck.Get(cfg, in)
 	}
 	if stream {
@@ -231,6 +233,9 @@ func (s *session) subscribe(ref uint32, allowed, denied []string, fromSeq uint64
 	var sub *events.Subscription
 	if len(allowed) > 0 {
 		var err error
+		if fromSeq == 0 {
+			ack.HeadSeq = s.h.bus.HeadSeq() // read before subscribing: live delivery starts at or after it
+		}
 		if sub, err = s.h.bus.Subscribe(s.ctx, allowed, fromSeq); err != nil {
 			ack.Ok, ack.Error = false, "subscribe failed: "+err.Error()
 		} else {
@@ -434,9 +439,54 @@ func (s *session) batcher() {
 func (s *session) revalidate() {
 	defer s.wg.Done()
 	defer s.checking.Store(false)
-	if err := s.h.o.Revalidate(s.ctx, s.caller); err != nil && s.ctx.Err() == nil {
-		s.end(&livev1.Goodbye{Reason: ReasonAuthExpired}, ReasonAuthExpired)
+	if rv := s.h.o.Revalidate; rv != nil {
+		if err := rv(s.ctx, s.caller); err != nil {
+			if s.ctx.Err() == nil {
+				s.end(&livev1.Goodbye{Reason: ReasonAuthExpired}, ReasonAuthExpired)
+			}
+			return
+		}
 	}
+	s.reauthorize()
+}
+
+// reauthorize drops the topics the caller may no longer read (removed from
+// the project, environment deleted) and sends them in a Resync: the client's
+// refetch then answers 404 and its resubscribe is denied. Access is otherwise
+// checked only at subscribe, so without this a revoked member kept receiving
+// the environment's events until they reconnected.
+func (s *session) reauthorize() {
+	s.mu.Lock()
+	held := maps.Clone(s.topics)
+	s.mu.Unlock()
+	var lost, ext []string
+	for t, sub := range held {
+		if s.ctx.Err() != nil {
+			return
+		}
+		if s.can(t) {
+			continue
+		}
+		s.mu.Lock()
+		mine := s.topics[t] == sub // not unsubscribed or resynced meanwhile
+		if mine {
+			delete(s.topics, t)
+		}
+		s.mu.Unlock()
+		if mine {
+			sub.Remove(t)
+			lost = append(lost, t)
+			ext = append(ext, s.external(t))
+		}
+	}
+	if len(lost) == 0 {
+		return
+	}
+	s.h.unref(lost)
+	slices.Sort(ext)
+	s.postFrame(&livev1.ServerFrame{Msg: &livev1.ServerFrame_Resync{Resync: &livev1.Resync{
+		Topics: ext, HeadSeq: s.h.bus.HeadSeq(), Reason: ReasonForbidden,
+	}}})
 }
 
 // enqueue never blocks: a full queue means the client cannot keep up.

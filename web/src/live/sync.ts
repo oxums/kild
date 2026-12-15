@@ -12,7 +12,9 @@
 //                     changeset.updated (json Changeset|null, id = changeset; sent for EVERY
 //                     author's draft: yours lands in view.changeset, others' in view.otherDrafts),
 //                     wires.updated (json WireRef[]: the whole list, after a revision),
+//                     routes.status (json {resourceId, errors: RouteError[]}: what its router can't serve, D78),
 //                     wires.traffic (json TrafficPair[]: the env's live traffic pairs; D42),
+//                     volumes.usage (json VolumeUsageRow[]: every known volume's measured usage, after it changed),
 //                     deployment.created|updated (json Deployment or patch), variables.changed (id = resource)
 //   env.<id>.metrics  MetricsSample        env.<id>.wires  WireTraffic
 //   resource.<id>.logs LogLines
@@ -30,8 +32,10 @@ import type {
   Deployment,
   EnvironmentView,
   Resource,
+  RouteError,
   Session,
   TrafficPair,
+  VolumeUsageState,
   WireRef,
 } from "@/api/types";
 import { applyTraffic } from "@/canvas/wireset";
@@ -42,6 +46,7 @@ import { metricsStore, wireStore } from "./stores";
 import type { LiveClient } from "./client";
 import { parseJsonBytes } from "./frames";
 import { logStore, type LogEntry } from "./logs";
+import { fromPullEvent, pullStore } from "./pull";
 
 // ---- RFC 7386 JSON merge patch ----
 
@@ -89,6 +94,7 @@ function setStatus(view: EnvironmentView, ev: Event): EnvironmentView {
     since: same && r.status ? r.status.since : new Date(Number(ev.timeMs) || Date.now()).toISOString(),
     ...(s.lastDeployFailed && { lastDeployFailed: true, failedDeploymentId: s.failedDeploymentId || undefined }),
     ...(s.restarting && { restarting: true }),
+    ...(s.blockedBy && { blockedBy: s.blockedBy }),
   };
   return { ...view, resources: upsert(view.resources, { ...r, status }) };
 }
@@ -118,7 +124,8 @@ function applyOne(view: EnvironmentView, ev: Event, me: string | undefined): Env
     case "resource.updated": {
       const cur = view.resources.find((r) => r.id === ev.id);
       const next = body<Resource>(ev, cur);
-      return next ? { ...view, resources: upsert(view.resources, next) } : view;
+      // Events don't carry the schema (D87): attach the kind's from the view.
+      return next ? { ...view, resources: upsert(view.resources, { ...next, configSchema: next.configSchema ?? view.configSchemas?.[next.kind] }) } : view;
     }
     case "resource.deleted":
       return {
@@ -132,6 +139,13 @@ function applyOne(view: EnvironmentView, ev: Event, me: string | undefined): Env
     }
     case "changeset.updated":
       return applyDraft(view, ev, me);
+    case "routes.status": {
+      // What the router can't serve of a resource (D78); an empty list clears it.
+      const b = body<{ resourceId: string; errors: RouteError[] }>(ev, undefined);
+      const r = b && view.resources.find((x) => x.id === (b.resourceId || ev.id));
+      if (!b || !r) return view;
+      return { ...view, resources: upsert(view.resources, { ...r, routeErrors: b.errors?.length ? b.errors : undefined }) };
+    }
     case "wires.updated": {
       const wires = body<WireRef[]>(ev, view.wires);
       return wires ? { ...view, wires } : view;
@@ -140,8 +154,36 @@ function applyOne(view: EnvironmentView, ev: Event, me: string | undefined): Env
       const pairs = body<TrafficPair[]>(ev, undefined);
       return Array.isArray(pairs) ? { ...view, wires: applyTraffic(view.wires, pairs) } : view;
     }
+    case "volumes.usage": {
+      const rows = body<VolumeUsageRow[]>(ev, undefined);
+      return Array.isArray(rows) ? applyVolumeUsage(view, rows) : view;
+    }
   }
   return view;
+}
+
+/** One volume of a volumes.usage event: what the volume driver measured. */
+export interface VolumeUsageRow {
+  id: string;
+  usage: VolumeUsageState;
+  usedBytes: number;
+}
+
+/** Patches measured usage into volume cards and service tabs; untouched resources keep their identity (no re-render). */
+export function applyVolumeUsage(view: EnvironmentView, rows: readonly VolumeUsageRow[]): EnvironmentView {
+  const by = new Map(rows.map((r) => [r.id, r]));
+  const same = (v: { usedBytes?: number; usage?: VolumeUsageState }, u: VolumeUsageRow) => v.usedBytes === u.usedBytes && v.usage === u.usage;
+  let changed = false;
+  const resources = view.resources.map((r) => {
+    let next = r;
+    const own = r.kind === "volume" ? by.get(r.id) : undefined;
+    if (own && !same(r, own)) next = { ...next, usedBytes: own.usedBytes, usage: own.usage };
+    if (r.volumes.some((v) => by.has(v.id) && !same(v, by.get(v.id)!)))
+      next = { ...next, volumes: r.volumes.map((v) => (by.has(v.id) ? { ...v, usedBytes: by.get(v.id)!.usedBytes, usage: by.get(v.id)!.usage } : v)) };
+    if (next !== r) changed = true;
+    return next;
+  });
+  return changed ? { ...view, resources } : view;
 }
 
 /**
@@ -180,6 +222,8 @@ export function applyDeploymentEvents(list: Deployment[], events: readonly Event
 
 // ---- wiring ----
 
+const draftKey = (cs: Changeset | null | undefined) => JSON.stringify(cs?.changes ?? []);
+
 const envIdOf = (topic: string) => topic.slice(4).split(".")[0]!;
 
 /**
@@ -189,7 +233,8 @@ const envIdOf = (topic: string) => topic.slice(4).split(".")[0]!;
 export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () => void {
   let queue: Event[] = [];
   let scheduled = false;
-  // Env events that arrived before the view loaded, applied once it does.
+  // Env events that arrived before the view loaded, or while it was being refetched (that
+  // response was read before them and would overwrite them), applied once the fetch lands.
   const pending = new Map<string, Event[]>();
 
   const flush = () => metricsStore.batch(flushNow);
@@ -201,6 +246,7 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
     const env = new Map<string, Event[]>();
     const deploys: Event[] = [];
     const logs = new Map<string, LogEntry[]>();
+    const vars = new Set<string>();
     let projects = false;
     for (const ev of events) {
       const t = ev.topic;
@@ -228,15 +274,17 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
         const id = p.value.resourceId || t.split(".")[1]!;
         const list = logs.get(id) ?? [];
         for (const l of p.value.lines)
-          list.push({ seq: Number(l.seq), timeMs: Number(l.timeMs), stream: l.stream, text: l.text, deploymentId: l.deploymentId, traceId: l.traceId || undefined, spanId: l.spanId || undefined });
+          list.push({ seq: Number(l.seq), timeMs: Number(l.timeMs), stream: l.stream, text: l.text, deploymentId: l.deploymentId, traceId: l.traceId || undefined, spanId: l.spanId || undefined, marker: l.marker || undefined });
         logs.set(id, list);
+      } else if (p.case === "pull") {
+        pullStore.put(fromPullEvent(p.value)); // ephemeral, not part of the env view
       } else if (t.startsWith("env.")) {
         const id = envIdOf(t);
         let list = env.get(id);
         if (!list) env.set(id, (list = []));
         list.push(ev);
         if (ev.kind.startsWith("deployment.") || p.case === "status") deploys.push(ev);
-        if (ev.kind === "variables.changed") void qc.invalidateQueries({ queryKey: qk.variables(ev.id) });
+        if (ev.kind === "variables.changed") vars.add(ev.id);
       } else if (ev.kind.startsWith("component.") && ev.kind !== "component.log") {
         applyComponent(qc, ev);
       } else if (ev.kind === "config.changed" && p.case === "json") {
@@ -252,6 +300,7 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
     }
     for (const [id, evs] of env) applyEnv(id, evs);
     if (deploys.length) applyDeploys(deploys);
+    for (const id of vars) void qc.invalidateQueries({ queryKey: qk.variables(id) });
     for (const [id, lines] of logs) logStore.append(id, lines);
     if (projects) void qc.invalidateQueries({ queryKey: qk.projects });
   };
@@ -259,11 +308,19 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
   const me = () => qc.getQueryData<Session | null>(qk.session)?.user.id;
 
   const applyEnv = (envId: string, evs: Event[]) => {
-    const view = qc.getQueryData<EnvironmentView>(qk.env(envId));
+    const key = qk.env(envId);
+    const view = qc.getQueryData<EnvironmentView>(key);
     if (view) {
       const next = applyEnvEvents(view, evs, me());
-      if (next !== view) qc.setQueryData(qk.env(envId), next);
-      return;
+      if (next !== view) qc.setQueryData(key, next);
+      // Your draft is merged into view.resources, so when it changed elsewhere (another tab,
+      // the CLI, a sync), or the head moved under it (those events carry the head's resources,
+      // without your staged edits), refetch them. Echoes of this tab's edits match.
+      const headMoved = next.environment.headRevision !== view.environment.headRevision;
+      // A created resource of a kind the view has no schema for (D87): the refetched view brings it.
+      const newKind = view.configSchemas && evs.some((e) => e.kind === "resource.created") && next.resources.some((r) => !r.configSchema);
+      if (newKind || draftKey(next.changeset) !== draftKey(view.changeset) || (headMoved && next.changeset)) void qc.invalidateQueries({ queryKey: key });
+      if (qc.getQueryState(key)?.fetchStatus !== "fetching") return;
     }
     const held = pending.get(envId) ?? [];
     held.push(...evs);
@@ -291,18 +348,18 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
     }
   };
 
+  // Once a view is there and no fetch is in flight (a write during a fetch is not the end of it),
+  // replay what was held; events the snapshot already has are skipped by seq.
   const unsubCache = qc.getQueryCache().subscribe((e) => {
-    if (e.type !== "updated" || e.action.type !== "success") return;
+    if (e.type !== "updated") return;
     const key = e.query.queryKey;
     if (key[0] !== "env" || typeof key[1] !== "string") return;
     const held = pending.get(key[1]);
-    if (!held) return;
-    pending.delete(key[1]);
     const view = e.query.state.data as EnvironmentView | undefined;
-    if (view) {
-      const next = applyEnvEvents(view, held, me());
-      if (next !== view) qc.setQueryData(key, next);
-    }
+    if (!held || !view || e.query.state.fetchStatus !== "idle") return;
+    pending.delete(key[1]);
+    const next = applyEnvEvents(view, held, me());
+    if (next !== view) qc.setQueryData(key, next);
   });
 
   const offEvents = client.on("", (ev) => {

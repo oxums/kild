@@ -13,7 +13,7 @@ sidebar:
 
 **Session recheck** · _advanced_
 
-How often an open connection checks that its session or token is still valid. 0 = only at expiry.
+How often an open connection checks that its session or token is still valid, and that it may still read each topic it subscribed to (revoked ones get a Resync). 0 = only at expiry; topics are then checked only when subscribed.
 
 | | |
 |---|---|

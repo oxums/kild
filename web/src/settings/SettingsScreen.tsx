@@ -1,10 +1,15 @@
-// Settings: every client setting, grouped like macOS System Settings (a
-// sidebar of groups, inset cards of rows), searchable like VS Code's settings
-// editor (every word matches title, description or key; matches highlighted;
-// the query lives in the URL). Changes preview live and save in the
-// background (sliders debounced by ui.settings.debounce), rolling back with a
-// toast if the server refuses.
+// Settings: every setting you may change (admins: the server's too, under
+// "Server"), grouped like macOS System Settings (a sidebar of groups, inset
+// cards of rows), searchable like VS Code's settings editor (every word matches
+// title, description or key; matches highlighted; a pasted key, also with
+// VS Code's "@id:", ranks first and lights up; the query lives in the URL).
+// Every setting has a link, /settings#<key> (settings/links.ts), that opens its
+// group and Advanced, scrolls to it and lights it up; ?scope=project:<id>
+// edits at that scope. Changes preview live and save in the background
+// (sliders debounced by ui.settings.debounce), rolling back with a toast if the
+// server refuses.
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import {
   Activity,
   Archive,
@@ -38,11 +43,14 @@ import {
   Grid3x3,
   ScrollText,
   RefreshCcwDot,
+  Server,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@/api/api";
+import { projectsQuery } from "@/api/queries";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
@@ -50,7 +58,12 @@ import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
 import { SearchInput } from "@/ui/input";
+import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
+import { ComponentFieldRow, ComponentsSettingsCard, componentsQuery, type ComponentField } from "./components-card";
+import { revealAndFlash } from "./flash";
+import { SettingLink } from "./SettingLink";
+import { allows, findSettingKeys, parseComponentKey, parseScope, resolveInstance, settingPath, targetOf, type ScopeRef } from "./links";
 import { SettingControl } from "./screen-controls";
 import { ColorPreview, MotionPreview } from "./screen-previews";
 import { matchWords, prepareDoc, splitQuery, type SearchHit } from "./screen-search";
@@ -64,8 +77,7 @@ import { UpdatesCard } from "@/update/UpdatesCard";
 import { TokensSettingsCard } from "@/tokens/SettingsCard";
 import { TeamNavLink } from "@/team/TeamNavLink";
 import { AuditSettingsCard } from "@/audit/SettingsCard";
-import { ThemePicker } from "@/theme/ThemePicker";
-import { allDefs, getSetting, loadResolved, mergeDefs, resolvedSetting, sourceOf, useResolvedSetting, useSettingsVersion } from "./store";
+import { allDefs, getSetting, loadResolved, mergeDefs, resolvedSetting, settingDef, sourceOf, useResolvedSetting, useSettingsVersion } from "./store";
 import type { SettingDef } from "./types";
 
 interface GroupMeta {
@@ -76,7 +88,7 @@ interface GroupMeta {
 }
 
 const GROUPS: Record<string, GroupMeta> = {
-  "ui.theme": { title: "Appearance", icon: SunMoon, blurb: "Dark, light or high contrast, or follow the system. Also in the command palette and the canvas menu.", preview: () => <ThemePicker /> },
+  "ui.theme": { title: "Appearance", icon: SunMoon, blurb: "Dark, light or high contrast, or follow the system. Also in the command palette and the canvas menu." },
   "ui.motion": { title: "Motion", icon: Sparkles, blurb: "How things move. Springs are Apple-style: a duration and a bounce.", preview: () => <MotionPreview /> },
   "ui.layout": { title: "Layout", icon: LayoutPanelLeft, blurb: "Size and shape of the interface." },
   "ui.export": { title: "Architecture export", icon: Share2, blurb: "Defaults of the Export architecture dialog (⇧⌘E on the canvas). The dialog remembers your last choices here." },
@@ -96,7 +108,7 @@ const GROUPS: Record<string, GroupMeta> = {
   "ui.settings": { title: "This screen", icon: Settings2 },
   "ui.auth": { title: "Sign-in & setup", icon: KeyRound },
   "ui.mock": { title: "Demo data", icon: FlaskConical, blurb: "The in-browser backend used with ?mock=1." },
-  "ui.components": { title: "Components", icon: Box },
+  "ui.components": { title: "Components", icon: Box, blurb: "Every mounted component. Open one to change its configuration; search finds their fields too.", preview: () => <ComponentsSettingsCard /> },
   "sources.github": { title: "Sources", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
   "ui.backups": { title: "Backups", icon: Archive, blurb: "Backups, restores and instance export. Destinations and every policy are on their own page.", preview: () => <BackupsSettingsCard /> },
   "ui.cache": { title: "Build cache", icon: HardDrive, blurb: "Build cache usage and hit rates, the registry's pull-through cache, and image auto-updates are on their own page.", preview: () => <CacheSettingsCard /> },
@@ -116,29 +128,88 @@ const SECURITY_ROWS = prepareDoc({
   group: "Security",
 });
 const ORDER = Object.keys(GROUPS);
+/** Server settings (admins) group by their first key segment, after the dashboard's own. */
+const SERVER = "server:";
+const SERVER_TITLES: Record<string, string> = { api: "API", db: "Databases", envs: "Environments", iac: "Infrastructure as code", s3: "S3 storage", sshgw: "SSH gateway", sso: "Single sign-on", cronmon: "Cron monitoring" };
 
 function groupOf(d: SettingDef) {
-  return d.group || d.key.split(".").slice(0, 2).join(".");
+  const g = d.group || d.key.split(".").slice(0, 2).join(".");
+  return GROUPS[g] || d.client ? g : SERVER + d.key.split(".")[0];
 }
 function metaOf(g: string): GroupMeta {
   if (GROUPS[g]) return GROUPS[g];
+  if (g.startsWith(SERVER)) {
+    const s = g.slice(SERVER.length);
+    return { title: SERVER_TITLES[s] ?? s.charAt(0).toUpperCase() + s.slice(1), icon: Server };
+  }
   const last = g.split(".").at(-1) ?? g;
   return { title: last.charAt(0).toUpperCase() + last.slice(1).replace(/_/g, " "), icon: Activity };
 }
+const rank = (g: string) => (ORDER.includes(g) ? ORDER.indexOf(g) : g.startsWith(SERVER) ? 200 : 99);
 
-/** Loads server-only setting defs and the resolved values once (cheap, cached). */
-function useServerSettings() {
-  const q = useQuery({ queryKey: ["settings"], queryFn: () => api.settings(), staleTime: 60_000 });
+function chainOf(s: ScopeRef | undefined) {
+  if (!s?.id) return {};
+  return s.scope === "workspace" ? { workspaceId: s.id } : s.scope === "project" ? { projectId: s.id } : s.scope === "environment" ? { environmentId: s.id } : {};
+}
+
+/** Loads every setting the caller may see and its value (with the linked scope's overrides), cached a minute. */
+function useServerSettings(scope: ScopeRef | undefined) {
+  const chain = chainOf(scope);
+  const q = useQuery({ queryKey: ["settings", "all", chain], queryFn: () => api.settings({ all: true, ...chain }), staleTime: 60_000 });
   useEffect(() => {
     if (!q.data) return;
     mergeDefs(q.data.defs);
     loadResolved(q.data.values);
   }, [q.data]);
+  return q.isFetched;
 }
 
-export function SettingsScreen({ query, onQueryChange, section }: { query: string; onQueryChange(q: string): void; section?: string }) {
-  useServerSettings();
+/** The scope a ?scope= link edits at, with a way back to your own settings. */
+function ScopeChip({ scope, onClear }: { scope: ScopeRef; onClear(): void }) {
+  const spring = useSpring("bouncy");
+  const p = useQuery(projectsQuery).data;
+  const name =
+    scope.scope === "project" ? p?.projects.find((x) => x.id === scope.id)?.name : scope.scope === "environment" ? p?.environments.find((x) => x.id === scope.id)?.name : undefined;
+  const label = scope.scope === "instance" ? "the whole instance" : `${scope.scope} ${name ?? scope.id}`;
+  return (
+    <motion.span
+      initial={{ opacity: 0, scale: 0.9 }}
+      animate={{ opacity: 1, scale: 1 }}
+      transition={spring}
+      className="inline-flex h-6 items-center gap-1 self-center rounded-full bg-accent/12 pr-0.5 pl-2.5 text-xs text-accent"
+    >
+      Editing for {label}
+      <Tip content="Back to your own settings">
+        <button type="button" aria-label="Back to your own settings" onClick={onClear} className="grid size-5 place-items-center rounded-full transition-[background-color,scale] duration-150 hover:bg-accent/15 active:scale-90">
+          <X size={12} />
+        </button>
+      </Tip>
+    </motion.span>
+  );
+}
+
+export function SettingsScreen({
+  query,
+  onQueryChange,
+  section,
+  scope,
+  target,
+  onScopeChange,
+}: {
+  query: string;
+  /** keepHash: the linked setting stays in the URL (the deep link clearing a query that hides it). */
+  onQueryChange(q: string, keepHash?: boolean): void;
+  section?: string;
+  /** ?scope=: "instance", or "<workspace|project|environment>:<id>". */
+  scope?: string;
+  /** The URL hash: a setting key or "<instance>:<field>". */
+  target?: string;
+  onScopeChange(scope: string | undefined): void;
+}) {
+  const scopeRef = parseScope(scope);
+  const loaded = useServerSettings(scopeRef);
   const version = useSettingsVersion();
+  const navigate = useNavigate();
   const scroller = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   // Search is focused on arrival and by ⌘F, like the macOS and VS Code settings.
@@ -161,9 +232,28 @@ export function SettingsScreen({ query, onQueryChange, section }: { query: strin
   const searching = deferred.trim().length > 0;
 
   // Lowercased once per defs change (version bumps on merges and writes), not per keystroke.
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- version is the store's change signal
-  const index = useMemo(() => allDefs().map((d) => ({ def: d, doc: prepareDoc({ key: d.key, title: d.title, description: d.description ?? "", group: metaOf(groupOf(d)).title }) })), [version]);
-  const { groups, ordered, securityHit } = useMemo(() => {
+  // A scoped link (?scope=project:…) lists only what can be set there, like VS Code's Workspace tab.
+  const index = useMemo(
+    () =>
+      allDefs()
+        .filter((d) => !scope || allows(d, parseScope(scope)?.scope ?? "instance"))
+        .map((d) => ({ def: d, doc: prepareDoc({ key: d.key, title: d.title, description: d.description ?? "", group: metaOf(groupOf(d)).title }) })),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- version is the store's change signal; scope is scopeRef's source
+    [version, scope],
+  );
+  // Component config fields, searchable as "<instance>:<field>" (and by component name, c/container).
+  const comps = useQuery({ ...componentsQuery, enabled: !scopeRef });
+  const compIndex = useMemo(
+    () =>
+      (comps.data ?? []).flatMap((c) =>
+        Object.entries(c.configSchema.properties ?? {}).map(([field, schema]) => ({
+          f: { c, field, schema } satisfies ComponentField,
+          doc: prepareDoc({ key: `${c.id}:${field}`, title: schema.title ?? field, description: schema.description ?? "", group: `components ${c.name} ${c.component} ${c.component}:${field}` }),
+        })),
+      ),
+    [comps.data],
+  );
+  const { groups, ordered, securityHit, compHits, exactKey } = useMemo(() => {
     const words = splitQuery(deferred);
     const groups = new Map<string, { def: SettingDef; hit: SearchHit }[]>();
     const hits: { def: SettingDef; hit: SearchHit }[] = [];
@@ -171,8 +261,17 @@ export function SettingsScreen({ query, onQueryChange, section }: { query: strin
       const hit = matchWords(doc, words);
       if (hit) hits.push({ def, hit });
     }
+    const compAll = words.length
+      ? compIndex.flatMap((x) => {
+          const hit = matchWords(x.doc, words);
+          return hit ? [{ ...x, hit }] : [];
+        })
+      : [];
     // Typo-forgiving matches only when nothing matches for real; otherwise they are noise.
-    const exact = hits.some((h) => !h.hit.fuzzy);
+    const exact = hits.some((h) => !h.hit.fuzzy) || compAll.some((h) => !h.hit.fuzzy);
+    const exactHit = hits.find((h) => h.hit.exact);
+    // A pasted key goes first: its group leads and it leads its group.
+    if (exactHit) hits.sort((a, b) => Number(!!b.hit.exact) - Number(!!a.hit.exact));
     for (const h of hits) {
       if (exact && h.hit.fuzzy) continue;
       const g = groupOf(h.def);
@@ -180,16 +279,16 @@ export function SettingsScreen({ query, onQueryChange, section }: { query: strin
       if (list) list.push(h);
       else groups.set(g, [h]);
     }
+    const compHits = compAll.filter((h) => !exact || !h.hit.fuzzy).sort((a, b) => Number(!!b.hit.exact) - Number(!!a.hit.exact));
+    if (compHits.length && !groups.has("ui.components")) groups.set("ui.components", []);
     const securityHit = words.length > 0 && !!matchWords(SECURITY_ROWS, words);
-    if ((securityHit || !words.length) && !groups.has("ui.security")) groups.set("ui.security", []);
-    const ordered = [...groups.keys()].sort((a, b) => {
-      const ia = ORDER.indexOf(a);
-      const ib = ORDER.indexOf(b);
-      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
-    });
-    return { groups, ordered, securityHit };
-  }, [index, deferred]);
-  const total = [...groups.values()].reduce((n, l) => n + l.length, 0) + (securityHit ? 1 : 0);
+    if ((securityHit || !words.length) && !scopeRef && !groups.has("ui.security")) groups.set("ui.security", []);
+    const first = exactHit ? groupOf(exactHit.def) : compHits[0]?.hit.exact ? "ui.components" : undefined;
+    const ordered = [...groups.keys()].sort((a, b) => Number(b === first) - Number(a === first) || rank(a) - rank(b) || a.localeCompare(b));
+    return { groups, ordered, securityHit, compHits, exactKey: exactHit?.def.key ?? (compHits[0]?.hit.exact ? compHits[0].doc.key : undefined) };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- scopeRef follows index (both from scope)
+  }, [index, compIndex, deferred]);
+  const total = [...groups.values()].reduce((n, l) => n + l.length, 0) + (securityHit ? 1 : 0) + compHits.length;
 
   const onScroll = () => {
     const el = scroller.current;
@@ -225,6 +324,68 @@ export function SettingsScreen({ query, onQueryChange, section }: { query: strin
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- once per deep link; jump reads the latest layout
   }, [section]);
 
+  // #<key>: make the row visible (scope, query, Advanced), then reveal it once it is rendered.
+  const handled = useRef<string | undefined>(undefined);
+  const reveal = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!target) {
+      handled.current = undefined;
+      return;
+    }
+    if (handled.current === target) return;
+    const comp = parseComponentKey(target);
+    if (comp) {
+      if (!comps.isFetched) return;
+      handled.current = target;
+      const inst = resolveInstance(comps.data ?? [], comp.instance);
+      if (inst) void navigate({ to: "/components/$id", params: { id: inst.id }, hash: comp.field, replace: true });
+      else
+        toast({
+          title: `No component “${comp.instance}”`,
+          description: comps.isError ? "Only admins can see components; ask one to open this link." : "It may have been removed or renamed. The Components section below lists the ones mounted now.",
+          tone: "danger",
+        });
+      return;
+    }
+    const def = settingDef(target);
+    if (!def) {
+      if (!loaded) return; // server settings may still be on their way
+      handled.current = target;
+      toast({
+        title: `No setting called ${target}`,
+        description: "It may have been renamed or removed, or only admins can change it. The search shows the closest matches.",
+        tone: "danger",
+      });
+      onQueryChange(target.split(".").at(-1) ?? target);
+      return;
+    }
+    handled.current = target;
+    if (scopeRef && !allows(def, scopeRef.scope)) onScopeChange(undefined);
+    if (query.trim() && !matchWords(prepareDoc({ key: def.key, title: def.title, description: def.description ?? "", group: metaOf(groupOf(def)).title }), splitQuery(query)))
+      onQueryChange("", true);
+    // The link is an outside event (URL, async defs): opening Advanced here, once per link, is the sync.
+    // oxlint-disable-next-line react/set-state-in-effect
+    if (def.advanced) setAdvanced((s) => (s.has(groupOf(def)) ? s : new Set(s).add(groupOf(def))));
+    // oxlint-disable-next-line react/set-state-in-effect
+    setActive(groupOf(def));
+    reveal.current = def.key;
+    // Runs again as settings (version) and components arrive; handled keeps it to once per link.
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- version is the store's change signal for settingDef()
+  }, [target, version, loaded, comps.isFetched, comps.data, comps.isError, navigate, onQueryChange, onScopeChange, query, scopeRef]);
+  // After every render until the row exists (the query clears and Advanced opens a render or two later).
+  useEffect(() => {
+    const key = reveal.current;
+    const el = key && scroller.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(key)}"]`);
+    if (!el) return;
+    reveal.current = undefined;
+    requestAnimationFrame(() => revealAndFlash(el, document.getElementById(`setting-${key}`)));
+  });
+  // A pasted key lights its row up (search keeps the keyboard; Enter moves it to the row).
+  useEffect(() => {
+    const el = exactKey && scroller.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(exactKey)}"]`);
+    if (el) revealAndFlash(el);
+  }, [exactKey]);
+
   return (
     <div className="mx-auto flex h-full max-w-5xl gap-8 px-2 pt-4">
       <nav aria-label="Setting groups" className="flex w-52 shrink-0 flex-col gap-3">
@@ -234,14 +395,27 @@ export function SettingsScreen({ query, onQueryChange, section }: { query: strin
           onChange={onQueryChange}
           placeholder="Search settings"
           shortcut={["mod", "f"]}
-          onKeyDown={(e) => e.key === "Enter" && ordered[0] && jump(ordered[0])}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            const exact = exactKey && document.getElementById(`setting-${exactKey}`);
+            const row = exactKey && scroller.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(exactKey)}"]`);
+            if (exact) exact.focus();
+            else if (row) row.focus();
+            else if (ordered[0]) jump(ordered[0]);
+          }}
         />
         <ul className="flex flex-col gap-px overflow-y-auto pb-6">
-          {ordered.map((g) => {
+          {ordered.map((g, i) => {
             const m = metaOf(g);
             const on = active === g;
+            const serverStart = g.startsWith(SERVER) && !ordered[i - 1]?.startsWith(SERVER);
             return (
               <li key={g}>
+                {serverStart && (
+                  <Tip content="This instance's own settings. Only admins see them; changes apply to everyone." side="right">
+                    <div className="mt-3 mb-1 px-2 text-2xs font-medium tracking-wide text-fg-subtle uppercase">Server</div>
+                  </Tip>
+                )}
                 <button
                   type="button"
                   onClick={() => jump(g)}
@@ -266,14 +440,20 @@ export function SettingsScreen({ query, onQueryChange, section }: { query: strin
       </nav>
 
       <div ref={scroller} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto pb-24" style={{ scrollbarGutter: "stable" }}>
-        <div className="mb-5 flex items-baseline justify-between">
+        <div className="mb-5 flex items-baseline justify-between gap-3">
           <h1 className="font-display text-2xl font-semibold">Settings</h1>
+          {scopeRef && <ScopeChip scope={scopeRef} onClear={() => onScopeChange(undefined)} />}
+          <span className="flex-1" />
           <span className="text-xs text-fg-subtle tabular">
             {searching ? `${total} ${total === 1 ? "result" : "results"}` : "Changes apply instantly and follow you to every device."}
           </span>
         </div>
         {ordered.length === 0 ? (
-          <EmptyState icon={Settings2} title={`No settings match “${deferred}”`} body="Try a shorter word, or a key like ui.motion.speed." />
+          <EmptyState
+            icon={Settings2}
+            title={scopeRef && !searching ? `Nothing can be set for this ${scopeRef.scope}` : `No settings match “${deferred}”`}
+            body={scopeRef && !searching ? "Its settings apply to the whole instance or to you. Clear the scope to see them." : "Try a shorter word, a key like ui.motion.speed, or part of one like progress_interval."}
+          />
         ) : (
           ordered.map((g) => {
             const m = metaOf(g);
@@ -304,10 +484,22 @@ export function SettingsScreen({ query, onQueryChange, section }: { query: strin
                   {basic.map((r, i) => (
                     <Fragment key={r.def.key}>
                       {i > 0 && <div className="mx-4 h-px bg-line" />}
-                      <Row def={r.def} hit={r.hit} />
+                      <Row def={r.def} hit={r.hit} scope={scope} />
                     </Fragment>
                   ))}
-                  <AdvancedRows rows={adv} open={showAdv} hasBasic={basic.length > 0} />
+                  {g === "ui.components" &&
+                    compHits.map((h, i) => (
+                      <Fragment key={h.doc.key}>
+                        {(i > 0 || basic.length > 0) && <div className="mx-4 h-px bg-line" />}
+                        <ComponentFieldRow
+                          f={h.f}
+                          title={<Marked text={h.doc.title} at={h.hit.title} />}
+                          description={h.doc.description && <Marked text={h.doc.description} at={h.hit.description} />}
+                          keyText={<Marked text={h.doc.key} at={h.hit.key} />}
+                        />
+                      </Fragment>
+                    ))}
+                  <AdvancedRows rows={adv} open={showAdv} hasBasic={basic.length > 0} scope={scope} />
                 </div>
                 {adv.length > 0 && (
                   <button
@@ -335,7 +527,7 @@ export function SettingsScreen({ query, onQueryChange, section }: { query: strin
   );
 }
 
-function AdvancedRows({ rows, open, hasBasic }: { rows: { def: SettingDef; hit: SearchHit }[]; open: boolean; hasBasic: boolean }) {
+function AdvancedRows({ rows, open, hasBasic, scope }: { rows: { def: SettingDef; hit: SearchHit }[]; open: boolean; hasBasic: boolean; scope?: string }) {
   const spring = useSpring("gentle");
   return (
     <AnimatePresence initial={false}>
@@ -344,7 +536,7 @@ function AdvancedRows({ rows, open, hasBasic }: { rows: { def: SettingDef; hit: 
           {rows.map((r, i) => (
             <Fragment key={r.def.key}>
               {(i > 0 || hasBasic) && <div className="mx-4 h-px bg-line" />}
-              <Row def={r.def} hit={r.hit} />
+              <Row def={r.def} hit={r.hit} scope={scope} />
             </Fragment>
           ))}
         </motion.div>
@@ -377,36 +569,69 @@ function Marked({ text, at }: { text: string; at: number[] }) {
   return <>{parts}</>;
 }
 
+/** A description: search matches highlighted, other settings it names as links (not its own key). */
+function MarkedLinks({ text, at, self }: { text: string; at: number[]; self: string }) {
+  const parts = findSettingKeys(text, (k) => k !== self && !!settingDef(k));
+  const starts = parts.map((_, i) => parts.slice(0, i).reduce((n, p) => n + (typeof p === "string" ? p : p.key).length, 0));
+  return (
+    <>
+      {parts.map((p, i) =>
+        typeof p === "string" ? (
+          <Marked key={i} text={p} at={at.filter((x) => x >= starts[i]! && x < starts[i]! + p.length).map((x) => x - starts[i]!)} />
+        ) : (
+          <SettingLink key={i} k={p.key} />
+        ),
+      )}
+    </>
+  );
+}
+
 // Debounced saves per key, remembering the value before the first preview so
 // a failure rolls back to it.
 const pending = new Map<string, { timer: ReturnType<typeof setTimeout>; prev: ReturnType<typeof resolvedSetting> }>();
 
-async function change(def: SettingDef, value: unknown, debounce?: boolean) {
-  if (def.dangerous && !debounce) {
-    const ok = await confirm({
+// A dangerous setting confirms once per gesture: the first change of a drag, press or
+// keyboard step asks; the rest of the gesture (until its debounced save) reuses the answer.
+// Nothing is previewed before the answer, so a cancel leaves the control where it was.
+const approvals = new Map<string, Promise<boolean>>();
+
+function approve(def: SettingDef): Promise<boolean> {
+  let p = approvals.get(def.key);
+  if (!p) {
+    p = confirm({
       title: `Change “${def.title}”?`,
       body: def.description || "This setting affects safety checks.",
       confirmLabel: "Change it",
       danger: true,
     });
-    if (!ok) return;
+    approvals.set(def.key, p);
+    void p.then((ok) => ok || approvals.delete(def.key));
+  }
+  return p;
+}
+
+async function change(def: SettingDef, value: unknown, at: ScopeRef, debounce?: boolean) {
+  if (def.dangerous) {
+    if (!(await approve(def))) return;
+    if (!debounce) approvals.delete(def.key);
   }
   if (!debounce) {
     const p = pending.get(def.key);
     if (p) clearTimeout(p.timer);
     pending.delete(def.key);
-    void writeSetting(def.key, value, p?.prev ?? resolvedSetting(def.key));
+    void writeSetting(def.key, value, p?.prev ?? resolvedSetting(def.key), at, !!def.dangerous);
     return;
   }
   const p = pending.get(def.key);
   const prev = p ? p.prev : resolvedSetting(def.key);
   if (p) clearTimeout(p.timer);
-  previewSetting(def.key, value);
+  previewSetting(def.key, value, at);
   pending.set(def.key, {
     prev,
     timer: setTimeout(() => {
       pending.delete(def.key);
-      void writeSetting(def.key, value, prev);
+      approvals.delete(def.key); // the gesture is over: the next one asks again
+      void writeSetting(def.key, value, prev, at, !!def.dangerous);
     }, getSetting("ui.settings.debounce")),
   });
 }
@@ -415,26 +640,36 @@ const sourceStyle = {
   default: "text-fg-faint",
   instance: "bg-cpu/12 text-cpu",
   you: "bg-accent/15 text-accent",
+  workspace: "bg-ram/12 text-ram",
+  project: "bg-ram/12 text-ram",
+  environment: "bg-ram/12 text-ram",
 } as const;
+const sourceTip = { default: "Kild's default", instance: "Set for the whole instance", you: "Your setting", workspace: "Set for this workspace", project: "Set for this project", environment: "Set for this environment" } as const;
 
 // Memoised: a row re-renders only when its own hit changes; its value comes from useResolvedSetting.
-const Row = memo(function Row({ def, hit }: { def: SettingDef; hit: SearchHit }) {
+// scope is the raw ?scope= string, so memo compares it by value.
+const Row = memo(function Row({ def, hit, scope }: { def: SettingDef; hit: SearchHit; scope?: string }) {
   const r = useResolvedSetting(def.key);
   const value = r?.value !== undefined ? r.value : def.default;
   const source = sourceOf(r);
   const locked = r?.locked;
   const id = `setting-${def.key}`;
   const spring = useSpring("bouncy");
+  const linked = parseScope(scope);
+  const at = targetOf(def, linked);
+  // Reset removes the override at the scope this row edits (yours, the instance's or the linked scope's).
+  const overridden = r?.source === "override" && r.ref?.scope === at.scope && (!at.id || r.ref.id === at.id);
+  const link = location.origin + settingPath(def.key, at === linked ? scope : undefined);
   const menu = useContextMenu(() => [
-    { kind: "item", label: "Reset to default", icon: RotateCcw, disabled: source === "you" ? false : "Already the default", onSelect: () => void resetSetting(def.key) },
+    { kind: "item", label: "Reset to default", icon: RotateCcw, disabled: overridden ? false : "Already the default", onSelect: () => void resetSetting(def.key, at) },
     { kind: "separator" },
     { kind: "item", label: "Copy key", icon: Copy, onSelect: () => void copy(def.key, "key") },
     { kind: "item", label: "Copy value", icon: Copy, onSelect: () => void copy(JSON.stringify(value), "value") },
-    { kind: "item", label: "Copy link to this setting", icon: Link2, onSelect: () => void copy(`${location.origin}/settings?q=${encodeURIComponent(def.key)}`, "link") },
+    { kind: "item", label: "Copy link to this setting", icon: Link2, onSelect: () => void copy(link, "link") },
   ]);
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; reset and copy are also buttons or keys
-    <div onContextMenu={menu} className="group/row flex min-h-14 items-center gap-6 px-4 py-2.5">
+    <div onContextMenu={menu} data-setting={def.key} tabIndex={-1} className="group/row flex min-h-14 items-center gap-6 px-4 py-2.5 outline-none">
       <div className="min-w-0 flex-1">
         <label htmlFor={id} className="flex items-center gap-2 text-[13px] text-fg">
           <span>
@@ -450,7 +685,7 @@ const Row = memo(function Row({ def, hit }: { def: SettingDef; hit: SearchHit })
         </label>
         {def.description && (
           <p className="mt-0.5 text-xs text-pretty text-fg-subtle">
-            <Marked text={def.description} at={hit.description} />
+            <MarkedLinks text={def.description} at={hit.description} self={def.key} />
           </p>
         )}
         <p className={cn("mt-0.5 font-mono text-[10px] text-fg-faint transition-opacity duration-150", !hit.key.length && "opacity-0 group-hover/row:opacity-100")}>
@@ -459,13 +694,13 @@ const Row = memo(function Row({ def, hit }: { def: SettingDef; hit: SearchHit })
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <AnimatePresence initial={false}>
-          {source === "you" && !locked && (
+          {overridden && !locked && (
             <motion.span initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={spring}>
               <Tip content="Reset to default">
                 <button
                   type="button"
                   aria-label={`Reset ${def.title}`}
-                  onClick={() => void resetSetting(def.key)}
+                  onClick={() => void resetSetting(def.key, at)}
                   className="grid size-6 place-items-center rounded-full text-fg-subtle transition-[color,background-color,scale] duration-150 hover:bg-tint/[0.06] hover:text-fg active:scale-90"
                 >
                   <RotateCcw size={12} />
@@ -474,11 +709,11 @@ const Row = memo(function Row({ def, hit }: { def: SettingDef; hit: SearchHit })
             </motion.span>
           )}
         </AnimatePresence>
-        <Tip content={locked ? `Locked: ${locked}` : source === "instance" ? "Set for the whole instance" : source === "you" ? "Your setting" : "Kild's default"}>
+        <Tip content={locked ? `Locked: ${locked}` : at.scope === "user" ? sourceTip[source] : `${sourceTip[source]}. Changes here apply ${at.scope === "instance" ? "to everyone on this instance" : `to this ${at.scope}`}.`}>
           <span className={cn("rounded-full px-1.5 text-[10px] leading-4 font-medium transition-colors duration-200", sourceStyle[source])}>{locked ? "locked" : source}</span>
         </Tip>
         <fieldset disabled={!!locked} className={cn("flex min-w-0 items-center", (def.kind === "int" || def.kind === "float" || def.kind === "duration") && def.min !== undefined && "w-72")}>
-          <SettingControl id={id} def={def} value={value} onChange={(v, o) => void change(def, v, o?.debounce)} />
+          <SettingControl id={id} def={def} value={value} onChange={(v, o) => void change(def, v, at, o?.debounce)} />
         </fieldset>
       </div>
     </div>

@@ -191,7 +191,7 @@ Removing services, or syncing into a protected environment, needs --confirm <its
 				}
 				return &cliError{What: "Confirm the sync", Why: "It " + what + ".", Fix: "Run it again with the environment's name:", Cmd: fmt.Sprintf("kild environment sync --from %s --into %s --confirm %s", src.Name, to.Name, to.Name), Code: "confirmation_required"}
 			}
-			if err := c.do(cmd.Context(), http.MethodPost, base, nil, map[string]any{"from": src.ID, "resources": []string{}, "shared": true, "confirm": confirmName}, nil); err != nil {
+			if err := c.do(cmd.Context(), http.MethodPost, base, nil, map[string]any{"from": src.ID, "shared": true, "confirm": confirmName}, nil); err != nil {
 				return err
 			}
 			if flagJSON {

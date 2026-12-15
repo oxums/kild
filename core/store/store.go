@@ -177,6 +177,10 @@ type Ops interface {
 	ListChangesets(ctx context.Context, envID string, state domain.ChangesetState) ([]*domain.Changeset, error)
 	// AddPatch composes p into the draft (domain.ComposePatch) and saves it.
 	AddPatch(ctx context.Context, changesetID string, p domain.Patch) (*domain.Changeset, error)
+	// RebaseChangeset moves the draft onto the current head when its patches
+	// replay cleanly (domain.RebasePatches); on a clash it returns
+	// *domain.ConflictError and leaves the draft as it was.
+	RebaseChangeset(ctx context.Context, changesetID string) (*domain.Changeset, error)
 	// DiscardPatch drops the draft's patch for one resource ("" = document fields).
 	DiscardPatch(ctx context.Context, changesetID, resourceID string) (*domain.Changeset, error)
 	SetChangesetMessage(ctx context.Context, changesetID, message string) error
@@ -302,7 +306,7 @@ type Ops interface {
 	GetBackup(ctx context.Context, id string) (*Backup, error)
 	GetBackups(ctx context.Context, ids []string) (map[string]*Backup, error)
 	ListBackups(ctx context.Context, f BackupFilter, p Page) (List[*Backup], error) // newest first
-	UpdateBackup(ctx context.Context, b *Backup) error                               // every field; fills UpdatedAt and DurationMs
+	UpdateBackup(ctx context.Context, b *Backup) error                              // every field; fills UpdatedAt and DurationMs
 	DeleteBackup(ctx context.Context, id string) error
 	// Restores emit restore.created/updated on env.<target id>.
 	CreateRestore(ctx context.Context, r *Restore) error
@@ -367,6 +371,7 @@ type DeploymentFilter struct {
 	ResourceID    string
 	States        []domain.DeploymentState
 	Unfinished    bool // not terminal: what the pipeline resumes after a restart
+	Latest        bool // only each resource's newest deployment (then filtered by the rest)
 }
 
 type JobFilter struct {

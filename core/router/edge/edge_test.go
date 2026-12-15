@@ -1,0 +1,168 @@
+package edge
+
+import (
+	"context"
+	"log/slog"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/router"
+	"github.com/lu2000luk/kild/core/store/sqlite"
+	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+)
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A workspace value of a router.* setting reaches the route tables when the
+// project and environment leave it unset; a project value still wins.
+func TestDecorateWorkspaceSettings(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.NewResolver(config.NewMemStore(), nil)
+	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(t.TempDir(), "kild.db"), Config: cfg})
+	must(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	s := New(st, cfg, nil, slog.New(slog.DiscardHandler))
+
+	ws := &domain.Workspace{Name: "Team"}
+	must(t, st.CreateWorkspace(ctx, ws, ""))
+	meta := map[string]deploy.RouteMeta{}
+	var routes []*ingressv1.HttpRoute
+	pids := map[string]string{}
+	for _, name := range []string{"plain", "override"} {
+		p := &domain.Project{WorkspaceID: ws.ID, Name: name}
+		must(t, st.CreateProject(ctx, p))
+		pids[name] = p.ID
+		doc := domain.NewDocument()
+		rid := "res_" + name
+		doc.Resources[rid] = &domain.Resource{Kind: domain.KindService, Name: name}
+		e := &domain.Environment{ProjectID: p.ID, Name: "production"}
+		must(t, st.CreateEnvironment(ctx, e, doc))
+		must(t, s.SetMaintenance(ctx, st, p.ID, rid, router.Maintenance{Enabled: true}))
+		meta[rid] = deploy.RouteMeta{ProjectID: p.ID, EnvironmentID: e.ID, ResourceID: rid, Name: name}
+		routes = append(routes, &ingressv1.HttpRoute{Id: rid + ":80", ResourceId: rid, Hosts: []string{name + ".example.com"}})
+	}
+	wsRef := config.Ref{Scope: config.ScopeWorkspace, ID: ws.ID}
+	must(t, cfg.Set(wsRef, SetRetryAfter.Key, 77, "test"))
+	must(t, cfg.Set(wsRef, SetAllowTeam.Key, true, "test"))
+	must(t, cfg.Set(config.Ref{Scope: config.ScopeProject, ID: pids["override"]}, SetRetryAfter.Key, 88, "test"))
+
+	s.Decorate(ctx, map[string]*ingressv1.RouteSnapshot{"r": {HttpRoutes: routes}}, meta, nil)
+	plain, override := routes[0].GetMaintenance(), routes[1].GetMaintenance()
+	if plain.GetRetryAfterSeconds() != 77 {
+		t.Errorf("workspace retry_after not applied: %d", plain.GetRetryAfterSeconds())
+	}
+	if !router.ValidBypassSecret(plain.GetBypassSecret()) || plain.GetBypassCookieMaxAgeSeconds() != 12*3600 {
+		t.Errorf("workspace allow_team not applied: secret set %v, max-age %d", plain.GetBypassSecret() != "", plain.GetBypassCookieMaxAgeSeconds())
+	}
+	if override.GetRetryAfterSeconds() != 88 {
+		t.Errorf("the project value should win over the workspace's: %d", override.GetRetryAfterSeconds())
+	}
+}
+
+// The building page reaches a route only while nothing serves it and a
+// deployment is on its way, and only when router.pages.building (or the
+// service's buildingPage) allows it. Pages a route cannot serve now stay out
+// of the table (each built-in page is ~15 KB).
+func TestDecorateBuildingPage(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.NewResolver(config.NewMemStore(), nil)
+	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(t.TempDir(), "kild.db"), Config: cfg})
+	must(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	s := New(st, cfg, nil, slog.New(slog.DiscardHandler))
+	ws := &domain.Workspace{Name: "Team"}
+	must(t, st.CreateWorkspace(ctx, ws, ""))
+	p := &domain.Project{WorkspaceID: ws.ID, Name: "shop"}
+	must(t, st.CreateProject(ctx, p))
+	doc := domain.NewDocument()
+	spec := map[string]string{
+		"pending": `{}`, "serving": `{}`, "idle": `{}`, "optin": `{"config":{"buildingPage":true}}`, "optout": `{"config":{"buildingPage":false}}`,
+		"broken": `{}`,
+	}
+	for name, sp := range spec {
+		doc.Resources["res_"+name] = &domain.Resource{Kind: domain.KindService, Name: name, Spec: []byte(sp)}
+	}
+	e := &domain.Environment{ProjectID: p.ID, Name: "production"}
+	must(t, st.CreateEnvironment(ctx, e, doc))
+
+	run := func() map[string]*ingressv1.RoutePages {
+		meta := map[string]deploy.RouteMeta{}
+		var routes []*ingressv1.HttpRoute
+		for name := range spec {
+			rid := "res_" + name
+			m := deploy.RouteMeta{ProjectID: p.ID, EnvironmentID: e.ID, ResourceID: rid, Name: name, Pending: domain.DeployBuilding}
+			rt := &ingressv1.HttpRoute{Id: rid + ":80", ResourceId: rid, Hosts: []string{name + ".example.com"}}
+			switch name {
+			case "serving":
+				rt.Endpoints = []*ingressv1.Endpoint{{Address: "10.0.0.2:80", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE}}
+			case "idle":
+				m.Pending = ""
+			case "broken":
+				m.Pending, m.Failed = "", true
+			}
+			meta[rid] = m
+			routes = append(routes, rt)
+		}
+		s.Decorate(ctx, map[string]*ingressv1.RouteSnapshot{"r": {HttpRoutes: routes}}, meta, nil)
+		out := map[string]*ingressv1.RoutePages{}
+		for _, rt := range routes {
+			out[strings.TrimPrefix(strings.TrimSuffix(rt.Id, ":80"), "res_")] = rt.Pages
+		}
+		return out
+	}
+
+	got := run()
+	if b := got["pending"].GetBuildingHtml(); !strings.Contains(b, `<h1 id="t">Building</h1>`) || got["pending"].GetBuildingState() != "building" || got["pending"].GetRetryAfterSeconds() != 5 {
+		t.Errorf("pending, nothing serving: want the building page, got state %q retry %d", got["pending"].GetBuildingState(), got["pending"].GetRetryAfterSeconds())
+	}
+	if got["serving"].GetBuildingHtml() != "" {
+		t.Error("a route with endpoints passes through: no building page")
+	}
+	if got["idle"].GetBuildingHtml() != "" || got["idle"].GetDeployingHtml() == "" {
+		t.Error("nothing on its way: the starting page, not the building page")
+	}
+	if b := got["broken"].GetFailedHtml(); !strings.Contains(b, `<h1 id="t">Deploy failed</h1>`) || strings.Contains(b, `id="n"`) || got["broken"].GetBuildingHtml() != "" {
+		t.Error("newest deploy failed, nothing serving: the deploy failed page, without a countdown by default")
+	}
+	if got["pending"].GetFailedHtml() != "" || got["pending"].GetAllClients() {
+		t.Error("no failed page while a deploy is on its way; pages go to browsers only by default")
+	}
+	if !strings.Contains(got["idle"].GetDeployingHtml(), `<h1 id="t">Starting</h1>`) {
+		t.Error("the starting page")
+	}
+	if got["optout"].GetBuildingHtml() != "" {
+		t.Error("buildingPage: false turns it off for the service")
+	}
+	if got["serving"].GetDeployingHtml() != "" || got["serving"].GetWakingHtml() != "" || got["serving"].GetMaintenanceHtml() != "" || got["serving"].GetUpstreamErrorHtml() == "" {
+		t.Error("a serving route carries only the not responding page")
+	}
+
+	must(t, cfg.Set(config.Ref{Scope: config.ScopeProject, ID: p.ID}, SetBuildingPage.Key, false, "test"))
+	must(t, cfg.Set(config.Ref{Scope: config.ScopeProject, ID: p.ID}, SetBrowsersOnly.Key, false, "test"))
+	must(t, cfg.Set(config.Ref{Scope: config.ScopeProject, ID: p.ID}, SetFailedRetry.Key, 60, "test"))
+	must(t, cfg.Set(config.Ref{Scope: config.ScopeEnvironment, ID: e.ID}, SetDeployingRetry.Key, 9, "test"))
+	got = run()
+	if got["pending"].GetBuildingHtml() != "" {
+		t.Error("router.pages.building off: no building page")
+	}
+	if b := got["optin"].GetBuildingHtml(); b == "" || !strings.Contains(b, `data-retry="9"`) || got["optin"].GetRetryAfterSeconds() != 9 {
+		t.Error("buildingPage: true wins over the project's setting, with the environment's retry interval")
+	}
+	if !got["pending"].GetAllClients() {
+		t.Error("router.pages.browsers_only off: pages for every client")
+	}
+	if b := got["broken"].GetFailedHtml(); !strings.Contains(b, `data-retry="60"`) || !strings.Contains(b, `id="n"`) {
+		t.Error("router.pages.failed_retry: the deploy failed page counts down")
+	}
+}

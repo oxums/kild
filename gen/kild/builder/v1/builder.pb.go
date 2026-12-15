@@ -338,15 +338,22 @@ func (x *ArchiveSource) GetDigest() string {
 
 type Source struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
+	// Neither set: an empty build context, allowed only with dockerfile_inline
+	// (a Dockerfile that downloads what it needs). root_dir must then be empty.
+	//
 	// Types that are valid to be assigned to Kind:
 	//
 	//	*Source_Git
 	//	*Source_Archive
-	Kind          isSource_Kind `protobuf_oneof:"kind"`
-	RootDir       string        `protobuf:"bytes,3,opt,name=root_dir,json=rootDir,proto3" json:"root_dir,omitempty"`
-	ConfigPath    string        `protobuf:"bytes,4,opt,name=config_path,json=configPath,proto3" json:"config_path,omitempty"` // Dockerfile, railpack.json…
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Kind       isSource_Kind `protobuf_oneof:"kind"`
+	RootDir    string        `protobuf:"bytes,3,opt,name=root_dir,json=rootDir,proto3" json:"root_dir,omitempty"`
+	ConfigPath string        `protobuf:"bytes,4,opt,name=config_path,json=configPath,proto3" json:"config_path,omitempty"` // Dockerfile, railpack.json…
+	// The Dockerfile's text (Compose's build.dockerfile_inline), built instead
+	// of a file in the source; config_path is then ignored. Builders that build
+	// no Dockerfiles (b/railpack) refuse it, and their Detect does not match.
+	DockerfileInline string `protobuf:"bytes,5,opt,name=dockerfile_inline,json=dockerfileInline,proto3" json:"dockerfile_inline,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *Source) Reset() {
@@ -414,6 +421,13 @@ func (x *Source) GetRootDir() string {
 func (x *Source) GetConfigPath() string {
 	if x != nil {
 		return x.ConfigPath
+	}
+	return ""
+}
+
+func (x *Source) GetDockerfileInline() string {
+	if x != nil {
+		return x.DockerfileInline
 	}
 	return ""
 }
@@ -1622,13 +1636,14 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\bpassword\x18\x05 \x01(\tR\bpassword\"9\n" +
 	"\rArchiveSource\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n" +
-	"\x06digest\x18\x02 \x01(\tR\x06digest\"\xb8\x01\n" +
+	"\x06digest\x18\x02 \x01(\tR\x06digest\"\xe5\x01\n" +
 	"\x06Source\x12.\n" +
 	"\x03git\x18\x01 \x01(\v2\x1a.kild.builder.v1.GitSourceH\x00R\x03git\x12:\n" +
 	"\aarchive\x18\x02 \x01(\v2\x1e.kild.builder.v1.ArchiveSourceH\x00R\aarchive\x12\x19\n" +
 	"\broot_dir\x18\x03 \x01(\tR\arootDir\x12\x1f\n" +
 	"\vconfig_path\x18\x04 \x01(\tR\n" +
-	"configPathB\x06\n" +
+	"configPath\x12+\n" +
+	"\x11dockerfile_inline\x18\x05 \x01(\tR\x10dockerfileInlineB\x06\n" +
 	"\x04kind\"D\n" +
 	"\x04Step\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +

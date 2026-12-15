@@ -1,0 +1,105 @@
+# GitLab Community Edition: the all-in-one Omnibus image (Rails, Sidekiq, Gitaly, PostgreSQL, Redis,
+# NGINX in one container). Needs at least 4 GB of memory; 8 GB is comfortable.
+# Followed the official docs:
+#   https://docs.gitlab.com/install/docker/installation/      (image gitlab/gitlab-ce:<version>-ce.0, /etc/gitlab, /var/log/gitlab,
+#                                                              /var/opt/gitlab, GITLAB_OMNIBUS_CONFIG, root sign-in)
+#   https://docs.gitlab.com/omnibus/settings/nginx/            (behind a proxy that ends TLS: listen_port 80, listen_https false)
+#   https://docs.gitlab.com/omnibus/settings/memory_constrained_envs/ (puma workers 0, sidekiq concurrency 10, no Prometheus)
+#   https://docs.gitlab.com/omnibus/installation/#set-up-the-initial-password (gitlab_rails['initial_root_password'])
+# Kild's router ends TLS, so GitLab's NGINX listens on plain HTTP and trusts the forwarded headers.
+# The root password is generated and set on the first start only (change it in GitLab afterwards).
+# Not carried over from the docs' Compose file: shm_size (with Prometheus off, the default is enough).
+# The first start runs GitLab's reconfigure and migrations: allow 5 to 10 minutes.
+services:
+  gitlab:
+    image: gitlab/gitlab-ce:${VERSION}
+    environment:
+      GITLAB_ROOT_PASSWORD: ${{ secret(24) }}
+      GITLAB_SSH_HOST: ${{ KILD_TCP_PROXY_DOMAIN }}
+      GITLAB_SSH_PORT: ${{ KILD_TCP_PROXY_PORT }}
+      # gitlab.rb, read by every reconfigure. Add your own settings here, one per line.
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'https://${{ KILD_PUBLIC_DOMAIN }}'
+        nginx['listen_port'] = 80
+        nginx['listen_https'] = false
+        nginx['real_ip_header'] = 'X-Forwarded-For'
+        nginx['real_ip_trusted_addresses'] = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7']
+        gitlab_rails['trusted_proxies'] = ['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', 'fc00::/7']
+        letsencrypt['enable'] = false
+        gitlab_rails['initial_root_password'] = ENV['GITLAB_ROOT_PASSWORD']
+        gitlab_rails['gitlab_ssh_host'] = ENV['GITLAB_SSH_HOST'] unless ENV['GITLAB_SSH_HOST'].to_s.empty?
+        gitlab_rails['gitlab_shell_ssh_port'] = ENV['GITLAB_SSH_PORT'].to_s.empty? ? 22 : ENV['GITLAB_SSH_PORT'].to_i
+        puma['worker_processes'] = ${LOW_MEMORY ? 0 : 2}
+        sidekiq['concurrency'] = ${LOW_MEMORY ? 10 : 20}
+        prometheus_monitoring['enable'] = ${LOW_MEMORY ? false : true}
+    ports: ["80", "22"]
+    volumes:
+      - config:/etc/gitlab
+      - logs:/var/log/gitlab
+      - data:/var/opt/gitlab
+    deploy:
+      resources:
+        limits:
+          memory: ${MEMORY}G
+    healthcheck:
+      test: ["CMD", "/opt/gitlab/bin/healthcheck"]
+      interval: 60s
+      timeout: 30s
+      retries: 5
+      start_period: 600s
+    x-kild:
+      name: GitLab
+      icon: { kind: svgl, value: gitlab }
+      superuser:
+        title: GitLab root login
+        kind: credentials
+        hint: 'Sign in as root with this password, set on the first start; change it in GitLab (User settings › Password) afterwards. The first start takes 5 to 10 minutes.'
+        from:
+          - env: { user: GITLAB_ROOT_USER, password: GITLAB_ROOT_PASSWORD }
+      domains:
+        - port: 80
+        - { kind: tcp, port: 22, when: "${SSH}" }
+      exports:
+        GITLAB_ROOT_USER: root
+        # What git clone uses over SSH: ssh://git@<this>/<group>/<project>.git
+        GIT_SSH_ADDRESS: ${{ KILD_TCP_PROXY_DOMAIN }}:${{ KILD_TCP_PROXY_PORT }}
+volumes:
+  config:
+    x-kild: { size: 1GiB, backup: true }
+  logs:
+    x-kild: { size: 5GiB }
+  data:
+    x-kild: { size: 50GiB, backup: true }
+x-kild:
+  version: 1
+  id: gitlab
+  title: GitLab CE
+  description: The complete DevOps platform in one container (Git, issues, merge requests, CI). Needs at least 4 GB of memory; the first start takes 5 to 10 minutes.
+  category: starter
+  tags: [git, code, ci, devops]
+  icon: { kind: svgl, value: gitlab }
+  docs: https://docs.gitlab.com/install/docker/installation/
+  order: 30
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "19.6.4-ce.0"
+      description: Tag of gitlab/gitlab-ce. Upgrade along GitLab's upgrade path (docs.gitlab.com/update/upgrade_paths), never skipping a required stop.
+    - name: MEMORY
+      title: Memory
+      type: number
+      min: 4
+      max: 64
+      unit: GiB
+      default: "6"
+      description: The container's memory limit. GitLab needs at least 4 GiB; below that it is killed while it starts.
+    - name: LOW_MEMORY
+      title: Low-memory mode
+      type: boolean
+      default: "true"
+      description: GitLab's settings for small servers (one Puma process, fewer Sidekiq threads, no bundled Prometheus). Turn off for many users.
+    - name: SSH
+      title: Git over SSH
+      type: boolean
+      default: "true"
+      description: A public TCP port for git clone and push over SSH. Off, Git works over HTTPS only.

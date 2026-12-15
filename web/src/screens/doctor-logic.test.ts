@@ -114,6 +114,15 @@ describe("defaultPicks", () => {
     ]);
     expect([...picks]).toEqual(["c/container"]);
   });
+  it("follows the server's recommendation: extras ticked, ones needing setup never", () => {
+    const picks = defaultPicks([
+      { component: "b/railpack", available: true, recommended: true },
+      { component: "b/dockerfile", available: true, recommended: true },
+      { component: "bc/s3", available: true, needsSetup: true, recommended: false },
+      { component: "b/gh", available: true, recommended: false }, // component.setup.install_all off
+    ]);
+    expect([...picks]).toEqual(["b/railpack", "b/dockerfile"]);
+  });
 });
 
 describe("the fix's command", () => {

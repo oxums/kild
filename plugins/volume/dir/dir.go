@@ -51,6 +51,8 @@ type Config struct {
 	MinFreeGiB        float64 `json:"minFreeGiB"`
 	UsageCacheSeconds float64 `json:"usageCacheSeconds"`
 	ProjectIDBase     float64 `json:"projectIdBase"`
+	// SetOwnerProgressMs is how often SetOwner ("Fix volume permissions") reports progress.
+	SetOwnerProgressMs int `json:"setOwnerProgressMs"`
 }
 
 var instanceSchema = []byte(`{
@@ -70,7 +72,9 @@ var instanceSchema = []byte(`{
       "description": "Measuring usage walks the whole directory; results are reused for this long.", "x-ui": {"group": "Storage", "order": 5, "unit": "s", "advanced": true}},
     "projectIdBase": {"type": "integer", "default": 1000000, "minimum": 1, "maximum": 4000000000, "title": "First project id",
       "description": "Size groups take filesystem project ids from here up. Change it only if other software on this filesystem uses project ids in that range.",
-      "x-ui": {"group": "Storage", "order": 6, "advanced": true}}
+      "x-ui": {"group": "Storage", "order": 6, "advanced": true}},
+    "setOwnerProgressMs": {"type": "integer", "default": 1000, "minimum": 0, "maximum": 600000, "title": "Permission fix progress interval",
+      "description": "How often \"Fix volume permissions\" reports how far it is (0: only when done).", "x-ui": {"group": "Storage", "order": 7, "unit": "ms", "advanced": true}}
   }
 }`)
 
@@ -315,7 +319,7 @@ func validate(spec *volumev1.VolumeSpec, c Config) *componentv1.Diagnostics {
 // ---- service ----
 
 func (d *driver) GetCapabilities(context.Context, *connect.Request[volumev1.GetCapabilitiesRequest]) (*connect.Response[volumev1.GetCapabilitiesResponse], error) {
-	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Resize: true, SharedQuota: true, Files: true}}), nil
+	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Resize: true, SharedQuota: true, Files: true, SetOwner: ownersSupported}}), nil
 }
 
 func (d *driver) Validate(_ context.Context, req *connect.Request[volumev1.ValidateRequest]) (*connect.Response[volumev1.ValidateResponse], error) {

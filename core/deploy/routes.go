@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -34,10 +35,17 @@ var (
 		config.Desc("Upstream timeout", "Request timeout routers apply to services. 0: the router's default."), config.UnitOf("ms"), config.Range(0, 3_600_000), config.IsAdvanced())
 )
 
+// pendingRank orders the states of a deployment on its way (0: not on its way).
+var pendingRank = map[domain.DeploymentState]int{domain.DeployQueued: 1, domain.DeployWaiting: 2, domain.DeployBuilding: 3, domain.DeployDeploying: 4}
+
 type routeSync struct {
 	mu   sync.Mutex // one sync at a time
 	gen  uint64
 	kick chan struct{}
+
+	statusMu sync.Mutex              // guards errors for readers outside a sync
+	errors   map[string][]RouteError // resource id → what its routers can't serve (route_status.go)
+	errEnv   map[string]string       // resource id → its environment, for clearing events
 }
 
 func (r *routeSync) request() {
@@ -67,9 +75,15 @@ func (e *Engine) routeLoop(ctx context.Context) {
 
 // RouteTables computes every router's route table (for tests and diagnostics).
 func (e *Engine) RouteTables(ctx context.Context) (map[string]*ingressv1.RouteSnapshot, error) {
+	tables, _, err := e.routeTables(ctx)
+	return tables, err
+}
+
+// routeTables is RouteTables with where each routed resource lives.
+func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSnapshot, map[string]RouteMeta, error) {
 	routers, err := e.comps.Instances(ctx, KindIngress)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	tables := map[string]*ingressv1.RouteSnapshot{}
 	for _, r := range routers {
@@ -79,9 +93,10 @@ func (e *Engine) RouteTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	}
 	var deps []*domain.Deployment
 	for page := (store.Page{Limit: 500}); ; {
-		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployActive, domain.DeployDraining, domain.DeploySleeping}}, page)
+		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployActive, domain.DeployDraining, domain.DeploySleeping,
+			domain.DeployQueued, domain.DeployWaiting, domain.DeployBuilding, domain.DeployDeploying}}, page)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		deps = append(deps, list.Items...)
 		if list.Next == "" {
@@ -89,6 +104,19 @@ func (e *Engine) RouteTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		}
 		page.After = list.Next
 	}
+	// Deployments on their way (the building page): per resource, the one
+	// furthest along. They give routes only to resources nothing serves.
+	pending := map[string]*domain.Deployment{}
+	deps = slices.DeleteFunc(deps, func(d *domain.Deployment) bool {
+		r := pendingRank[d.State]
+		if r == 0 {
+			return false
+		}
+		if p := pending[d.ResourceID]; p == nil || r > pendingRank[p.State] {
+			pending[d.ResourceID] = d
+		}
+		return true
+	})
 	addrs := map[string]map[string]string{}   // network instance → workload id → ipv4
 	activators := map[activator.Key]bool{}    // sleeping deployments' targets in use
 	meta := map[string]RouteMeta{}            // resource id → where it lives (router rules, router_seam.go)
@@ -105,11 +133,69 @@ func (e *Engine) RouteTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		nid := snap.Bindings[KindNetwork]
 		if _, ok := addrs[nid]; !ok && nid != "" {
 			if addrs[nid], err = e.attachments(ctx, nid); err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 		}
 		e.addRoutes(tables[rid], d, &snap, addrs[nid], activators, ups)
 		meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource)}
+	}
+	for rid, d := range pending {
+		if m, ok := meta[rid]; ok { // something serves (or should: its replicas may be down)
+			m.Pending = d.State
+			meta[rid] = m
+			continue
+		}
+		snap := ReadSnapshot(d)
+		ing := snap.Bindings[KindIngress]
+		if ing == "" || specOf(snap.Resource).Config.CronSchedule != "" {
+			continue
+		}
+		if tables[ing] == nil {
+			tables[ing] = &ingressv1.RouteSnapshot{}
+		}
+		e.addRoutes(tables[ing], d, &snap, nil, activators, ups) // routes without endpoints
+		meta[rid] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: rid, Name: resourceName(snap.Resource), Pending: d.State}
+	}
+	// Services whose newest deployment failed and that nothing serves: a route
+	// without endpoints, for the deploy failed page (D86) instead of the
+	// router's "nothing is published here". Deleted services are left out
+	// (one head revision per environment).
+	// shortcut: scans the failed deployments each sync (no index on state for finished rows); add a partial index if syncs get slow.
+	heads := map[string]*domain.Document{}
+	for page := (store.Page{Limit: 500}); ; {
+		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployFailed}, Latest: true}, page)
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, d := range list.Items {
+			if _, ok := meta[d.ResourceID]; ok {
+				continue
+			}
+			doc, ok := heads[d.EnvironmentID]
+			if !ok {
+				if rev, err := e.st.GetRevision(ctx, d.EnvironmentID, 0); err == nil {
+					doc = rev.Document
+				}
+				heads[d.EnvironmentID] = doc
+			}
+			if doc == nil || doc.Resources[d.ResourceID] == nil {
+				continue
+			}
+			snap := ReadSnapshot(d)
+			ing := snap.Bindings[KindIngress]
+			if ing == "" || specOf(snap.Resource).Config.CronSchedule != "" {
+				continue
+			}
+			if tables[ing] == nil {
+				tables[ing] = &ingressv1.RouteSnapshot{}
+			}
+			e.addRoutes(tables[ing], d, &snap, nil, activators, ups)
+			meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource), Failed: true}
+		}
+		if list.Next == "" {
+			break
+		}
+		page.After = list.Next
 	}
 	if DecorateRoutes != nil { // seam: router rules, pages, maintenance, uploaded certificates (core/router/edge)
 		DecorateRoutes(ctx, tables, meta, ups)
@@ -121,7 +207,7 @@ func (e *Engine) RouteTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		sort.Slice(t.HttpRoutes, func(i, j int) bool { return t.HttpRoutes[i].Id < t.HttpRoutes[j].Id })
 		sort.Slice(t.L4Routes, func(i, j int) bool { return t.L4Routes[i].Id < t.L4Routes[j].Id })
 	}
-	return tables, nil
+	return tables, meta, nil
 }
 
 func (e *Engine) attachments(ctx context.Context, nid string) (map[string]string, error) {
@@ -178,23 +264,41 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		}
 		return out
 	}
-	var hosts []string
+	// Web domains are grouped by target port (D73): each its own, else the
+	// service's PORT. The PORT route keeps its id (resource:PORT).
+	hosts := map[int][]string{}
+	var ports []int
 	target := "" // the generated domain: routers check custom domains' DNS against it
 	for _, dm := range cfg.Domains {
-		if dm.Kind != "tcp" && dm.Kind != "udp" && dm.Host != "" {
-			hosts = append(hosts, dm.Host)
-		}
 		if dm.Kind == "generated" && target == "" {
 			target = dm.Host
 		}
+		if dm.Kind == "tcp" || dm.Kind == "udp" || dm.Host == "" {
+			continue
+		}
+		p := dm.TargetPort
+		if p <= 0 {
+			p = snap.Port
+		}
+		if p <= 0 {
+			continue
+		}
+		if hosts[p] == nil {
+			ports = append(ports, p)
+		}
+		hosts[p] = append(hosts[p], dm.Host)
 	}
 	var httpEps []*ingressv1.Endpoint
 	if snap.Port > 0 {
 		httpEps = endpoints(snap.Port, "http")
-		ups[d.ResourceID] = append(ups[d.ResourceID], httpEps...)
+		ups[d.ResourceID] = append(ups[d.ResourceID], httpEps...) // route rules' targets: the service's PORT
 	}
-	if len(hosts) > 0 && snap.Port > 0 {
-		id := d.ResourceID + ":" + strconv.Itoa(snap.Port)
+	for _, p := range ports {
+		eps := httpEps
+		if p != snap.Port {
+			eps = endpoints(p, "http")
+		}
+		id := d.ResourceID + ":" + strconv.Itoa(p)
 		var route *ingressv1.HttpRoute
 		for _, r := range t.HttpRoutes {
 			if r.Id == id {
@@ -202,11 +306,14 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 			}
 		}
 		if route == nil {
-			route = &ingressv1.HttpRoute{Id: id, Hosts: hosts, ResourceId: d.ResourceID, Websockets: true, DnsTarget: target, Sticky: cfg.StickySessions,
+			route = &ingressv1.HttpRoute{Id: id, Hosts: hosts[p], ResourceId: d.ResourceID, Websockets: true, DnsTarget: target, Sticky: cfg.StickySessions,
 				TimeoutMs: uint32(setRouteTimeout.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)).Milliseconds())}
 			t.HttpRoutes = append(t.HttpRoutes, route)
 		}
-		route.Endpoints = append(route.Endpoints, httpEps...)
+		route.Endpoints = append(route.Endpoints, eps...)
+	}
+	if d.State != domain.DeployActive && d.State != domain.DeployDraining && d.State != domain.DeploySleeping {
+		return // on its way or failed: HTTP routes only, for the building or deploy failed page; TCP and UDP ports open once it serves
 	}
 	for _, dm := range cfg.Domains {
 		if (dm.Kind != "tcp" && dm.Kind != "udp") || dm.Port == 0 || dm.PublicPort == 0 {
@@ -233,10 +340,12 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 	e.routes.mu.Lock()
 	defer e.routes.mu.Unlock()
-	tables, err := e.RouteTables(ctx)
+	tables, meta, err := e.routeTables(ctx)
 	if err != nil {
 		return err
 	}
+	infos := routeInfos(tables, meta)
+	var statuses []*ingressv1.RouteStatus
 	var errs []error
 	for id, t := range tables {
 		in, err := e.comps.Ingress(id)
@@ -246,7 +355,13 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 			e.routes.gen = max(e.routes.gen+1, uint64(time.Now().UnixNano()))
 			t.Generation = e.routes.gen
 			var res *connect.Response[ingressv1.ApplyRoutesResponse]
-			if res, err = in.ApplyRoutes(ctx, connect.NewRequest(&ingressv1.ApplyRoutesRequest{Snapshot: t})); err == nil {
+			res, err = in.ApplyRoutes(ctx, connect.NewRequest(&ingressv1.ApplyRoutesRequest{Snapshot: t}))
+			if err != nil || res.Msg.AppliedGeneration <= t.Generation { // not stale (that is retried): what it serves now
+				statuses = append(statuses, routerStatuses(ctx, res, err, func(ctx context.Context) (*connect.Response[ingressv1.GetStatusResponse], error) {
+					return in.GetStatus(ctx, connect.NewRequest(&ingressv1.GetStatusRequest{}))
+				})...)
+			}
+			if err == nil {
 				if res.Msg.AppliedGeneration <= t.Generation {
 					break
 				}
@@ -265,5 +380,6 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 			errs = append(errs, err)
 		}
 	}
+	e.noteRouteErrors(ctx, infos, statuses)
 	return errors.Join(errs...)
 }

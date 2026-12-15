@@ -532,6 +532,36 @@ func Rebase(base, head *Document, headNumber int64, patches []Patch) (*Document,
 	return out, nil
 }
 
+// RebasePatches moves patches written against base onto head: it replays
+// them (Rebase) and returns them as canonical patches against head, so a
+// draft can take head as its new base. A clash returns *ConflictError.
+func RebasePatches(base, head *Document, headNumber int64, patches []Patch) ([]Patch, error) {
+	doc, err := Rebase(base, head, headNumber, patches)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for id := range head.Resources {
+		ids = append(ids, id)
+	}
+	for id := range doc.Resources {
+		if head.Resources[id] == nil {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	out := []Patch{}
+	if p, ok := canonicalPatch(head, doc, ""); ok {
+		out = append(out, p)
+	}
+	for _, id := range ids {
+		if p, ok := canonicalPatch(head, doc, id); ok {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 func patchConflicts(base, head *Document, p Patch) []Conflict {
 	var b, h any
 	if p.ResourceID == "" {

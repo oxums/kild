@@ -1,0 +1,84 @@
+# GitHub Actions self-hosted runner, from GitHub's own image.
+# Followed the official docs:
+#   https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/adding-self-hosted-runners
+#       (registration token from Settings › Actions › Runners › New self-hosted runner; it expires after one hour)
+#   https://github.com/actions/runner/blob/main/images/Dockerfile  (ghcr.io/actions/actions-runner: the runner in /home/runner,
+#       user runner with passwordless sudo, no entrypoint of its own)
+#   https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/using-labels-with-self-hosted-runners
+# The start command registers the runner on the first start (config.sh --unattended) and keeps its
+# registration (.runner, .credentials) on a volume, so redeploys reconnect without a new token. The
+# token is used only that once; if the volume is lost, paste a fresh token into RUNNER_TOKEN.
+# Jobs run inside this container: steps that need Docker (container jobs, service containers,
+# docker build) don't work, since Kild gives services no Docker socket.
+services:
+  runner:
+    image: ghcr.io/actions/actions-runner:${VERSION}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        cd /home/runner
+        sudo mkdir -p state && sudo chown runner state
+        for f in .runner .credentials .credentials_rsaparams; do
+          if [ -f "state/$$f" ]; then ln -sf "state/$$f" "$$f"; fi
+        done
+        if [ ! -f .runner ]; then
+          echo "Registering runner $$RUNNER_NAME with $$RUNNER_URL"
+          ./config.sh --unattended --replace --url "$$RUNNER_URL" --token "$$RUNNER_TOKEN" \
+            --name "$$RUNNER_NAME" --labels "$$RUNNER_LABELS" --work _work
+          for f in .runner .credentials .credentials_rsaparams; do
+            if [ -f "$$f" ]; then mv "$$f" "state/$$f" && ln -s "state/$$f" "$$f"; fi
+          done
+        fi
+        exec ./run.sh
+    environment:
+      RUNNER_URL: ${RUNNER_URL}
+      RUNNER_TOKEN: ${RUNNER_TOKEN}
+      RUNNER_NAME: ${RUNNER_NAME}
+      RUNNER_LABELS: ${RUNNER_LABELS}
+    volumes: ["state:/home/runner/state"]
+    x-kild:
+      name: GitHub Runner
+      icon: { kind: svgl, value: github }
+volumes:
+  state:
+    x-kild: { size: 64MiB, backup: true }
+x-kild:
+  version: 1
+  id: github-runner
+  title: GitHub Actions runner
+  description: A self-hosted runner for a repository or organization, registered on the first start. Jobs that need Docker aren't supported.
+  category: tool
+  tags: [ci, github, actions, runner]
+  icon: { kind: svgl, value: github }
+  docs: https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/adding-self-hosted-runners
+  order: 40
+  inputs:
+    - name: RUNNER_URL
+      title: Repository or organization URL
+      required: true
+      placeholder: https://github.com/acme/web
+      pattern: 'https://\S+'
+      description: https://github.com/<owner>/<repo> for one repository, https://github.com/<org> for every repository of an organization.
+    - name: RUNNER_TOKEN
+      title: Registration token
+      type: secret
+      required: true
+      link: https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/adding-self-hosted-runners
+      description: From Settings › Actions › Runners › New self-hosted runner (the value after --token). It expires one hour after GitHub shows it, so deploy soon.
+    - name: RUNNER_NAME
+      title: Runner name
+      default: kild-runner
+      pattern: '[A-Za-z0-9._-]+'
+      description: Shown in GitHub's runner list. Another runner with this name is replaced.
+    - name: RUNNER_LABELS
+      title: Extra labels
+      default: kild
+      pattern: '[A-Za-z0-9._,-]*'
+      description: Separated by commas, added to self-hosted, Linux and the architecture. Jobs pick the runner with runs-on.
+    - name: VERSION
+      title: Version
+      default: "2.339.0"
+      group: Advanced
+      description: Tag of ghcr.io/actions/actions-runner. The runner also updates itself when GitHub asks.

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
@@ -162,7 +161,7 @@ type VolumeGroupView struct {
 	MaxBytes          int64    `json:"maxBytes"`
 	UsedBytes         int64    `json:"usedBytes" doc:"What the member volumes use together."`
 	Members           []string `json:"members" doc:"Member volume ids, sorted."`
-	Measured          bool     `json:"measured" doc:"True: usedBytes and enforced come from the volume driver. False: nothing is deployed yet or the driver did not answer, and usedBytes is an estimate."`
+	Measured          bool     `json:"measured" doc:"True: usedBytes and enforced come from the volume driver. False: nothing is deployed yet or the driver did not answer, and usedBytes is the sum of its volumes' last measured usage (0 for volumes not deployed or not measured yet)."`
 	Enforced          bool     `json:"enforced" doc:"The host blocks writes past maxBytes (filesystem project quotas). False: usage is reported, writes are not blocked."`
 	EnforcementDetail string   `json:"enforcementDetail,omitempty" doc:"Why the max is not enforced, and how to turn enforcement on."`
 }
@@ -201,27 +200,12 @@ func volumeCapacity(doc *domain.Document, r *domain.Resource) int64 {
 	return volumeSize(r)
 }
 
-// volumeUsage is a volume's used space. shortcut: simulated (volumeUsed) like
-// the rest of the view, and a member's share is found by scanning the document
-// (fine for tens of volumes); switch to driver-reported usage when deploy feeds it.
-func volumeUsage(doc *domain.Document, id string, r *domain.Resource, now time.Time) int64 {
-	if g, ok := doc.VolumeGroups[r.VolumeGroup]; ok && r.VolumeGroup != "" {
-		return volumeUsed(id, g.MaxBytes/int64(max(1, len(groupMembers(doc, r.VolumeGroup)))), now)
-	}
-	return volumeUsed(id, volumeSize(r), now)
-}
-
-// volumeGroupViews lists the groups with usage totals: one pass over the document, no queries.
-func volumeGroupViews(doc *domain.Document, now time.Time) []VolumeGroupView {
+// volumeGroupViews lists the groups with usage totals (usedOf: a volume's
+// measured bytes, volume_usage.go): one pass over the document, no queries.
+func volumeGroupViews(doc *domain.Document, usedOf func(string) int64) []VolumeGroupView {
 	byID := make(map[string]*VolumeGroupView, len(doc.VolumeGroups))
 	for id, g := range doc.VolumeGroups {
 		byID[id] = &VolumeGroupView{ID: id, Name: g.Name, MaxBytes: g.MaxBytes, Members: []string{}}
-	}
-	count := map[string]int64{}
-	for _, r := range doc.Resources {
-		if r != nil && r.VolumeGroup != "" {
-			count[r.VolumeGroup]++
-		}
 	}
 	for id, r := range doc.Resources {
 		if r == nil || r.Kind != domain.KindVolume {
@@ -229,7 +213,7 @@ func volumeGroupViews(doc *domain.Document, now time.Time) []VolumeGroupView {
 		}
 		if g := byID[r.VolumeGroup]; g != nil {
 			g.Members = append(g.Members, id)
-			g.UsedBytes += volumeUsed(id, g.MaxBytes/count[r.VolumeGroup], now)
+			g.UsedBytes += usedOf(id)
 		}
 	}
 	out := make([]VolumeGroupView, 0, len(byID))
@@ -241,8 +225,8 @@ func volumeGroupViews(doc *domain.Document, now time.Time) []VolumeGroupView {
 	return out
 }
 
-func groupUsed(doc *domain.Document, gid string, now time.Time) int64 {
-	for _, g := range volumeGroupViews(doc, now) {
+func groupUsed(doc *domain.Document, gid string, usedOf func(string) int64) int64 {
+	for _, g := range volumeGroupViews(doc, usedOf) {
 		if g.ID == gid {
 			return g.UsedBytes
 		}
@@ -251,7 +235,7 @@ func groupUsed(doc *domain.Document, gid string, now time.Time) int64 {
 }
 
 // groupPatches turns a VolumeGroupChange into draft patches.
-func groupPatches(draft *domain.Document, ch *VolumeGroupChange, now time.Time) ([]domain.Patch, error) {
+func groupPatches(draft *domain.Document, ch *VolumeGroupChange, usedOf func(string) int64) ([]domain.Patch, error) {
 	if ch == nil {
 		return nil, fmt.Errorf("%w: op group needs group", store.ErrInvalid)
 	}
@@ -316,7 +300,7 @@ func groupPatches(draft *domain.Document, ch *VolumeGroupChange, now time.Time) 
 		g.Name = name
 	}
 	if ch.MaxBytes != nil {
-		if used := groupUsed(draft, ch.ID, now); *ch.MaxBytes < used {
+		if used := groupUsed(draft, ch.ID, usedOf); *ch.MaxBytes < used {
 			return nil, problem(http.StatusUnprocessableEntity, "group_too_small", "Below what the volumes use",
 				fmt.Sprintf("The volumes in “%s” use %s together, so its max can't go below that. Pick at least %s, or free space in its volumes first.",
 					g.Name, helpers.HumanBytes(used), helpers.HumanBytes(used)))
@@ -327,7 +311,7 @@ func groupPatches(draft *domain.Document, ch *VolumeGroupChange, now time.Time) 
 }
 
 // groupMembership fills a volume's merge patch for joining ("<group id>") or leaving ("") a size group.
-func groupMembership(draft *domain.Document, id string, cur *domain.Resource, gid string, mp, cfg map[string]any, now time.Time) error {
+func groupMembership(draft *domain.Document, id string, cur *domain.Resource, gid string, mp, cfg map[string]any, usedOf func(string) int64) error {
 	if cur.Kind != domain.KindVolume {
 		return problem(http.StatusUnprocessableEntity, "group_not_volume", "Only volumes share size", fmt.Sprintf("A %s can't join a size group.", cur.Kind))
 	}
@@ -335,7 +319,7 @@ func groupMembership(draft *domain.Document, id string, cur *domain.Resource, gi
 		return nil
 	}
 	if gid == "" { // leaving: keep the group's max as the volume's own size unless one is given
-		used := volumeUsage(draft, id, cur, now)
+		used := usedOf(id)
 		raw, given := cfg["sizeBytes"]
 		if !given {
 			cfg["sizeBytes"] = max(volumeCapacity(draft, cur), used)
@@ -350,7 +334,7 @@ func groupMembership(draft *domain.Document, id string, cur *domain.Resource, gi
 	if !ok {
 		return fmt.Errorf("size group %s: %w", gid, store.ErrNotFound)
 	}
-	if used, mine := groupUsed(draft, gid, now), volumeUsage(draft, id, cur, now); used+mine > g.MaxBytes {
+	if used, mine := groupUsed(draft, gid, usedOf), usedOf(id); used+mine > g.MaxBytes {
 		return problem(http.StatusUnprocessableEntity, "group_full", "Not enough room in the group",
 			fmt.Sprintf("“%s” uses %s and the group already holds %s of %s. Raise the group's max to at least %s first.",
 				cur.Name, helpers.HumanBytes(mine), helpers.HumanBytes(used), helpers.HumanBytes(g.MaxBytes), helpers.HumanBytes(used+mine)))

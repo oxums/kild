@@ -48,11 +48,20 @@ func TestSetupComponents(t *testing.T) {
 	owner := h.setupOwner()
 	var props []struct {
 		Kind, Component, Reason, Existing string
-		Available                         bool
+		Available, Default                bool
 	}
 	owner.ok("GET", "/v1/setup/components", nil, &props)
-	if len(props) != 8 {
-		t.Fatalf("%d proposals: %+v", len(props), props)
+	defaults := 0
+	for _, p := range props {
+		if p.Default {
+			defaults++
+		}
+		if strings.HasSuffix(p.Component, "/fake") {
+			t.Errorf("setup offers the development component %s", p.Component)
+		}
+	}
+	if defaults != 9 {
+		t.Fatalf("%d defaults: %+v", defaults, props)
 	}
 	for _, p := range props {
 		// The test binary links only the fakes, so every real component is unavailable, with a reason.
@@ -69,4 +78,44 @@ func TestSetupComponents(t *testing.T) {
 		t.Fatalf("c/container should fail with a reason here: %+v", res[2])
 	}
 	h.user(owner, "dev2@example.com", "user").fails(403, "admin_only", "POST", "/v1/setup/components", map[string]any{"components": []string{"n/fake"}})
+}
+
+// add-missing creates the ready extras once (bc/none is linked into this test binary), never makes an extra a kind's default,
+// and creates nothing the second time.
+func TestAddMissingComponents(t *testing.T) {
+	h := newHarness(t)
+	owner := h.setupOwner()
+	// o/victoria (linked here for other tests) would start real stores: give the kind a default first.
+	owner.ok("POST", "/v1/components", map[string]any{"component": "o/fake", "isDefault": true}, nil)
+	type result struct{ Component, ID, Status, Error string }
+	var first []result
+	owner.ok("POST", "/v1/components/add-missing", nil, &first)
+	var none *result
+	for i, r := range first {
+		if r.Status != "created" {
+			t.Errorf("%s: %+v", r.Component, r)
+		}
+		if r.Component == "bc/none" {
+			none = &first[i]
+		}
+	}
+	if none == nil {
+		t.Fatalf("bc/none not created: %+v", first)
+	}
+	var comps []struct {
+		ID        string
+		IsDefault bool
+	}
+	owner.ok("GET", "/v1/components", nil, &comps)
+	for _, c := range comps {
+		if c.ID == none.ID && c.IsDefault {
+			t.Errorf("the extra bc/none became the default of its kind")
+		}
+	}
+	var again []result
+	owner.ok("POST", "/v1/components/add-missing", nil, &again)
+	if len(again) != 0 {
+		t.Fatalf("second run created %+v", again)
+	}
+	h.user(owner, "dev3@example.com", "user").fails(403, "admin_only", "POST", "/v1/components/add-missing", nil)
 }

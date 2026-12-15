@@ -78,6 +78,13 @@ describe("applyEnvEvents", () => {
     expect(v0.resources[0]!.name).toBe("a");
   });
 
+  it("attaches the kind's config schema from the view: events don't carry it (D87)", () => {
+    const schema = { type: "object", properties: { size: { type: "integer" } } } as const;
+    const v0 = { ...view(), configSchemas: { database: schema } };
+    const v = applyEnvEvents(v0, [ev({ seq: 11n, kind: "resource.created", id: "db", payload: json(res("db", { kind: "database" })) })]);
+    expect(v.resources.find((r) => r.id === "db")?.configSchema).toBe(schema);
+  });
+
   it("skips events already in the snapshot", () => {
     const v0 = view();
     const v = applyEnvEvents(v0, [ev({ seq: 9n, kind: "resource.deleted", id: "a" }), ev({ seq: 10n, kind: "resource.deleted", id: "b" })]);
@@ -263,5 +270,64 @@ describe("connectLiveToQueries", () => {
     expect(v.resources.map((r) => r.id)).toEqual(["a"]);
     expect(v.seq).toBe(11);
     off();
+  });
+
+  it("replays events that land during a refetch onto its result, which was read before them", async () => {
+    qc.setQueryData(qk.env("e1"), view());
+    const off = connectLiveToQueries(client, qc);
+    let respond!: (v: EnvironmentView) => void;
+    const refetch = qc.fetchQuery({ queryKey: qk.env("e1"), queryFn: () => new Promise<EnvironmentView>((r) => (respond = r)) });
+    handler(ev({ seq: 11n, kind: "resource.deleted", id: "b" }));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(qc.getQueryData<EnvironmentView>(qk.env("e1"))!.resources.map((r) => r.id)).toEqual(["a"]); // shown at once
+    respond(view()); // the server's snapshot at seq 10
+    await refetch;
+    const v = qc.getQueryData<EnvironmentView>(qk.env("e1"))!;
+    expect(v.resources.map((r) => r.id)).toEqual(["a"]);
+    expect(v.seq).toBe(11);
+    off();
+  });
+
+  it("refetches the view when your draft changed elsewhere, not on echoes of this tab's edits", async () => {
+    const cs = { id: "cs_me", environmentId: "e1", authorId: "u_me", baseRevision: 1, state: "draft", changes: [{ id: "c", resourceId: "c", resourceName: "c", op: "create", path: "", summary: "Add c" }] };
+    qc.setQueryData(qk.env("e1"), { ...view(), changeset: cs as never });
+    qc.setQueryData(qk.session, { user: { id: "u_me", email: "", name: "Me", role: "owner" }, setupComplete: true });
+    const off = connectLiveToQueries(client, qc);
+    handler(ev({ seq: 11n, kind: "changeset.updated", id: "cs_me", payload: json(cs) })); // the echo of this tab's edit
+    await vi.advanceTimersByTimeAsync(100);
+    expect(qc.getQueryState(qk.env("e1"))!.isInvalidated).toBe(false);
+    handler(ev({ seq: 12n, kind: "changeset.updated", id: "cs_me", payload: json(null) })); // discarded in another tab
+    await vi.advanceTimersByTimeAsync(100);
+    expect(qc.getQueryData<EnvironmentView>(qk.env("e1"))!.changeset).toBeNull();
+    expect(qc.getQueryState(qk.env("e1"))!.isInvalidated).toBe(true);
+    // Someone else applied a revision under your draft: its resource events lack your staged edits.
+    qc.setQueryData(qk.env("e1"), { ...view(), seq: 12, changeset: cs as never });
+    handler(ev({ seq: 13n, kind: "environment.updated", id: "e1", payload: json({ ...view().environment, headRevision: 2 }) }));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(qc.getQueryData<EnvironmentView>(qk.env("e1"))!.environment.name).toBe("production");
+    expect(qc.getQueryState(qk.env("e1"))!.isInvalidated).toBe(true);
+    off();
+  });
+});
+
+describe("volumes.usage", () => {
+  it("patches measured usage into volume cards and service tabs, live (seq 0)", () => {
+    const v0: EnvironmentView = {
+      ...view(),
+      resources: [
+        res("svc", { volumes: [{ id: "data", name: "data", usedBytes: 0, usage: "unknown", sizeBytes: 10, mountPath: "/data" }] }),
+        res("loose", { kind: "volume", usedBytes: 0, usage: "notDeployed", sizeBytes: 10 }),
+        res("other"),
+      ],
+    };
+    const rows = [
+      { id: "data", usage: "measured", usedBytes: 7 },
+      { id: "loose", usage: "notDeployed", usedBytes: 0 },
+    ];
+    const v1 = applyEnvEvents(v0, [ev({ seq: 0n, kind: "volumes.usage", id: "e1", payload: json(rows) })]);
+    expect(v1.resources[0]!.volumes[0]).toMatchObject({ usedBytes: 7, usage: "measured" });
+    expect(v1.resources[1]).toBe(v0.resources[1]); // unchanged: same object, no re-render
+    expect(v1.resources[2]).toBe(v0.resources[2]);
+    expect(applyEnvEvents(v1, [ev({ seq: 0n, kind: "volumes.usage", id: "e1", payload: json(rows) })])).toBe(v1);
   });
 });

@@ -73,6 +73,12 @@ service VolumeService {
   rpc ReadFile(kild.files.v1.ReadFileRequest) returns (stream kild.files.v1.ReadFileResponse);
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
   rpc WriteFile(stream kild.files.v1.WriteFileRequest) returns (kild.files.v1.WriteFileResponse);
+  // Give every file of the volume to uid:gid, recursively ("Fix volume
+  // permissions", D71: for volumes created before volume initialisation, or
+  // filled by another image). Never follows a symbolic link, in or out of
+  // the volume. Streams progress, then a last message with done set.
+  // Optional (capabilities.set_owner); Unimplemented otherwise.
+  rpc SetOwner(SetOwnerRequest) returns (stream SetOwnerResponse);
 }
 
 message Capabilities {
@@ -82,6 +88,7 @@ message Capabilities {
   bool resize = 4;
   bool shared_quota = 5; // size groups (PutGroup, GetGroup, DeleteGroup, SetVolumeGroup)
   bool files = 6; // Files, ReadFile and WriteFile work
+  bool set_owner = 7; // SetOwner works
 }
 
 message GetCapabilitiesRequest {}
@@ -292,4 +299,20 @@ message SetVolumeGroupRequest {
 
 message SetVolumeGroupResponse {
   Volume volume = 1;
+}
+
+message SetOwnerRequest {
+  string volume_id = 1;
+  // IDs as the workload sees them. A backend with user namespaces moves
+  // them into the workload's range on its next start.
+  uint32 uid = 2;
+  uint32 gid = 3;
+}
+
+message SetOwnerResponse {
+  uint64 files_done = 1; // entries visited so far
+  uint64 files_total = 2; // entries counted before starting; 0: unknown
+  uint64 changed = 3; // entries whose owner changed
+  uint64 skipped = 4; // entries that vanished or could not be changed mid-walk
+  bool done = 5; // the last message
 }

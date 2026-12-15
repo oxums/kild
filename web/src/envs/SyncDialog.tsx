@@ -62,8 +62,9 @@ export function SyncDialog({ envId, from: initialFrom, open, onClose }: { envId:
       confirmName = env.name;
     }
     try {
-      const all = picked.length === rows.length;
-      await envsApi.sync(envId, { from, resources: all ? [] : picked.map((r) => r.id), shared: shared && sharedFields > 0, confirm: confirmName });
+      // Always the ids picked: an empty list means none (shared variables only), and a fresh
+      // difference that appeared since the comparison is never staged unseen.
+      await envsApi.sync(envId, { from, resources: picked.map((r) => r.id), shared: shared && sharedFields > 0, confirm: confirmName });
       await qc.invalidateQueries({ queryKey: qk.env(envId) });
       onClose();
       toast({ title: `Staged ${picked.length} ${picked.length === 1 ? "difference" : "differences"} from ${fromName}`, description: "Review and apply them when you're ready.", tone: "success", action: { label: "Review", onClick: () => openReview(envId) } });

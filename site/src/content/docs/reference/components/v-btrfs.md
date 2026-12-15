@@ -25,6 +25,7 @@ Set on the component instance (Settings › Components).
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `commandTimeoutSeconds` | number | `120` | Command timeout: Longest a filesystem command (create, snapshot, destroy) may run before it is reported as stuck. (unit s; range 1 – 86400; advanced) |
+| `setOwnerProgressMs` | integer | `1000` | Permission fix progress interval: How often "Fix volume permissions" reports how far it is (0: only when done). (unit ms; range 0 – 600000; advanced) |
 | `snapshotDirName` | string | `".snapshots"` | Snapshot directory: Directory under the volume directory that holds snapshot subvolumes. Starts with a dot so it is never taken for a volume. Existing snapshots stay where they were taken. (advanced) |
 | `root` | string | `""` | Volume directory: A directory on a mounted btrfs filesystem; volumes are subvolumes under it. Created if missing. Empty: volumes in the component's state directory (under the agent, /var/lib/kild-agent/volumes), which must then be on btrfs. |
 | `defaultSizeGiB` | number | `10` | Default size: Size of a volume created without one. (unit GiB; range 0.01 – 1.048576e+06) |

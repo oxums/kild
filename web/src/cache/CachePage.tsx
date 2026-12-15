@@ -11,6 +11,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { setAppContext } from "@/app/context";
 import { problemOf } from "@/backups/logic";
 import { ProblemCard } from "@/backups/parts";
+import { SettingText } from "@/settings/SettingLink";
 import { cn } from "@/lib/cn";
 import { ago, bytes, duration } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
@@ -288,7 +289,9 @@ function Mirrors() {
       ) : q.isError ? (
         <Failed error={q.error} retry={() => q.refetch()} />
       ) : !v?.enabled ? (
-        <Empty>The pull-through cache is off. Turn on registry.mirror.enabled in Settings to cache images from Docker Hub, GHCR and others.</Empty>
+        <Empty>
+          <SettingText text="The pull-through cache is off. Turn on registry.mirror.enabled to cache images from Docker Hub, GHCR and others." />
+        </Empty>
       ) : (
         <>
           {v.problems?.map((p) => (
@@ -296,7 +299,9 @@ function Mirrors() {
               <ProblemCard problem={{ code: "upstream", what: "An upstream entry was skipped", why: p, fix: "Fix the entry in registry.mirror.upstreams (Settings › Registry)." }} />
             </div>
           ))}
-          {!ups.length ? <Empty>No upstream is enabled in registry.mirror.upstreams.</Empty> : ups.map((u, i) => <UpstreamRow key={u.name} u={u} first={i === 0} onHosts={() => setHosts(u.name)} />)}
+          {!ups.length ? <Empty>
+              <SettingText text="No upstream is enabled in registry.mirror.upstreams." />
+            </Empty> : ups.map((u, i) => <UpstreamRow key={u.name} u={u} first={i === 0} onHosts={() => setHosts(u.name)} />)}
         </>
       )}
       <HostsDialog upstream={hosts} onClose={() => setHosts(null)} />

@@ -127,6 +127,8 @@ func TestWebhookEvents(t *testing.T) {
 		{"own status echo", "status", `{"sha":"c3","state":"success","context":"kild/production","repository":{"full_name":"acme/web"}}`, nil},
 		{"star", "star", `{"action":"created"}`, nil},
 		{"installation change", "installation_repositories", `{"action":"added"}`, nil},
+		{"permissions accepted", "installation", `{"action":"new_permissions_accepted","installation":{"id":1}}`,
+			&sourcev1.SourceEvent{Type: sourcev1.EventType_EVENT_TYPE_ACCESS_CHANGED, DeliveryId: "d-1"}},
 	}
 	for _, c := range cases {
 		res, err := hook(s, c.event, c.body, signature(vectorSecret, []byte(c.body)))
@@ -600,5 +602,63 @@ func TestConfigChecks(t *testing.T) {
 	}
 	if got := connectMessage(connect.NewError(connect.CodeNotFound, http.ErrNoCookie)); got != http.ErrNoCookie.Error() {
 		t.Fatalf("connectMessage %q", got)
+	}
+}
+
+func TestApprovalChecksAccess(t *testing.T) {
+	f := newFakeGH(t)
+	s := newTestSource(t, f, nil)
+	access := func() *sourcev1.ApprovalChecksAccess {
+		t.Helper()
+		res, err := s.GetCapabilities(context.Background(), connect.NewRequest(&sourcev1.GetCapabilitiesRequest{IncludeAccess: true}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg.ApprovalChecksAccess
+	}
+	if res, _ := s.GetCapabilities(context.Background(), connect.NewRequest(&sourcev1.GetCapabilitiesRequest{})); res.Msg.ApprovalChecksAccess != nil {
+		t.Errorf("access reported without include_access: GitHub was asked for nothing")
+	}
+	a := access()
+	if a.Error != "" || !a.AppGranted || len(a.Installations) != 2 || !a.Installations[0].Granted || !a.Installations[1].Granted {
+		t.Fatalf("all granted: %v", a)
+	}
+	if a.AppSettingsUrl != "https://github.test/organizations/acme/settings/apps/kild-test/permissions" || a.Permission != "checks: write" {
+		t.Errorf("org-owned App settings %q, permission %q", a.AppSettingsUrl, a.Permission)
+	}
+
+	// An App made before approval checks: neither it nor its installations have checks: write.
+	f.mu.Lock()
+	delete(f.appPerms, "checks")
+	delete(f.instPerms[1], "checks")
+	delete(f.instPerms[2], "checks")
+	f.mu.Unlock()
+	a = access()
+	if a.AppGranted || a.Installations[0].Granted || !a.Installations[0].Organization || a.Installations[1].Organization ||
+		a.Installations[0].SettingsUrl != "https://github.test/organizations/acme/settings/installations/1" {
+		t.Fatalf("nothing granted: %v", a)
+	}
+	_, err := s.ReportStatus(context.Background(), connect.NewRequest(&sourcev1.ReportStatusRequest{Repository: "acme/web", Commit: "aaaa000000000000000000000000000000000001",
+		Kind: sourcev1.ReportKind_REPORT_KIND_APPROVAL_CHECK, State: "pending", ExternalId: "crq_1"}))
+	if connect.CodeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "checks") {
+		t.Errorf("approval check without the permission: %v, want PermissionDenied naming checks", err)
+	}
+
+	// Step 1 done (the owner added it); installation 1 accepted, 2 not yet.
+	f.mu.Lock()
+	f.appPerms["checks"] = "write"
+	f.instPerms[1]["checks"] = "write"
+	f.mu.Unlock()
+	a = access()
+	if !a.AppGranted || !a.Installations[0].Granted || a.Installations[1].Granted {
+		t.Errorf("half accepted: %v", a)
+	}
+
+	// GitHub unreachable: the error says so; nothing is claimed.
+	f.mu.Lock()
+	f.rateLimit = "429"
+	f.mu.Unlock()
+	if a = access(); a.Error == "" || a.AppGranted {
+		t.Errorf("rate limited: %v, want an error and no grants", a)
 	}
 }

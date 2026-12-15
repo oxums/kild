@@ -385,7 +385,8 @@ func (s *Server) registerLogs() {
 		Description: "First the newest `limit` kept lines that match (default logs.backfill.lines), then live lines as they arrive, each with its detected level. " +
 			"Takes the same filters as GET /v1/resources/{id}/logs. `Accept: application/x-ndjson`: one JSON line per log line. " +
 			"Default `text/event-stream`: `event: log` with the line as JSON data and its seq as id; resume with Last-Event-ID or fromSeq. " +
-			"A comment is sent every logs.stream.heartbeat. The stream ends with `event: resync` if the server dropped lines for a slow reader.",
+			"A comment is sent every logs.stream.heartbeat. The stream ends with `event: resync` if the server dropped lines for a slow reader. " +
+			"A line that started with a [kild:…] marker has it in `marker` (e.g. `step`, `red`, `estimated_wait:30`) and the text without it; the raw line is `[kild:<marker>] <text>`.",
 		Parameters: []*huma.Param{
 			{Name: "id", In: "path", Required: true, Schema: &huma.Schema{Type: "string"}},
 			{Name: "fromSeq", In: "query", Description: "Only lines after this log seq.", Schema: &huma.Schema{Type: "integer"}},
@@ -519,6 +520,7 @@ type logLineJSON struct {
 	Level        string `json:"level"`
 	TraceID      string `json:"traceId,omitempty"`
 	SpanID       string `json:"spanId,omitempty"`
+	Marker       string `json:"marker,omitempty"`
 }
 
 func (s *Server) serveLogStream(w http.ResponseWriter, r *http.Request) {
@@ -586,7 +588,7 @@ func (s *Server) serveLogStream(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			last = l.Seq
-			j, _ := json.Marshal(logLineJSON{l.Seq, l.TimeMs, l.Stream, l.Text, l.DeploymentId, lineLevel(l, f.stderrLevel), l.TraceId, l.SpanId})
+			j, _ := json.Marshal(logLineJSON{l.Seq, l.TimeMs, l.Stream, l.Text, l.DeploymentId, lineLevel(l, f.stderrLevel), l.TraceId, l.SpanId, l.Marker})
 			if ndjson {
 				buf.Write(j)
 				buf.WriteByte('\n')

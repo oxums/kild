@@ -52,7 +52,7 @@ type harness struct {
 	keys *secrets.Keyring
 }
 
-func newHarness(t *testing.T) *harness {
+func newHarness(t *testing.T, opts ...func(*api.Options)) *harness {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	dir := t.TempDir()
@@ -89,8 +89,12 @@ func newHarness(t *testing.T) *harness {
 	host := component.New(component.Options{Store: api.ComponentStore{St: st}, Config: cfg, StateDir: filepath.Join(dir, "components"),
 		Logger: slog.New(slog.DiscardHandler)})
 	host.RegisterBuiltins()
-	srv, err := api.New(api.Options{Store: st, Config: cfg, Bus: bus, Jobs: runner, Host: host, Version: "test", Logger: slog.New(slog.DiscardHandler),
-		Keys: keys, DataDir: dir})
+	o := api.Options{Store: st, Config: cfg, Bus: bus, Jobs: runner, Host: host, Version: "test", Logger: slog.New(slog.DiscardHandler),
+		Keys: keys, DataDir: dir}
+	for _, f := range opts {
+		f(&o)
+	}
+	srv, err := api.New(o)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -429,6 +433,75 @@ func TestP0ExitFlow(t *testing.T) {
 	owner.ok("GET", "/v1/resources/"+resID+"/logs", nil, &logs)
 	if len(logs) == 0 {
 		t.Fatal("no deploy logs")
+	}
+}
+
+// A revision announces the whole environment: the dashboard replaces its copy with the event's JSON.
+func TestRevisionEventCarriesTheEnvironment(t *testing.T) {
+	h := newHarness(t)
+	owner := h.setupOwner()
+	p := owner.project("revs")
+	owner.stageService(p.Environment.ID, "api")
+	owner.ok("POST", "/v1/environments/"+p.Environment.ID+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	evs, err := h.st.EventsAfter(context.Background(), 0, []string{domain.TopicEnv(p.Environment.ID)}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var env *domain.Environment
+	for _, ev := range evs {
+		if ev.Kind == "environment.updated" {
+			env = &domain.Environment{}
+			if err := json.Unmarshal(ev.Payload, env); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if env == nil || env.ID != p.Environment.ID || env.ProjectID != p.Project.ID || env.Name == "" || env.HeadRevision == 0 {
+		t.Fatalf("environment.updated carried %+v", env)
+	}
+}
+
+// Config schemas travel once per kind in the view, never per resource (D87): a
+// schema is ~29 KB, and per resource it overflowed the live socket's frames.
+func TestLiveResourceEventsStaySmall(t *testing.T) {
+	h := newHarness(t)
+	owner := h.setupOwner()
+	p := owner.project("small")
+	envID := p.Environment.ID
+	owner.stageService(envID, "api")
+	owner.ok("POST", "/v1/environments/"+envID+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{"name": "db", "kind": "database"}}, nil)
+	owner.ok("POST", "/v1/environments/"+envID+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	evs, err := h.st.EventsAfter(context.Background(), 0, []string{domain.TopicEnv(envID)}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	total, seen := 0, map[string]bool{}
+	for _, ev := range evs {
+		if !strings.HasPrefix(ev.Kind, "resource.") && ev.Kind != "changeset.updated" {
+			continue
+		}
+		seen[ev.Kind] = true
+		total += len(ev.Payload)
+		t.Logf("%s %s: %d bytes", ev.Kind, ev.SubjectID, len(ev.Payload))
+		if len(ev.Payload) > 8<<10 || strings.Contains(string(ev.Payload), `"configSchema"`) {
+			t.Errorf("%s is %d bytes (configSchema in it: %v); resources must not carry their kind's schema", ev.Kind, len(ev.Payload), strings.Contains(string(ev.Payload), `"configSchema"`))
+		}
+	}
+	if !seen["resource.created"] || !seen["changeset.updated"] || total > 24<<10 {
+		t.Fatalf("events %v, %d bytes in all", seen, total)
+	}
+	var view struct {
+		Resources     []map[string]json.RawMessage
+		ConfigSchemas map[string]json.RawMessage
+	}
+	owner.ok("GET", "/v1/environments/"+envID+"/view", nil, &view)
+	if len(view.ConfigSchemas) != 2 || len(view.ConfigSchemas["service"]) == 0 || len(view.ConfigSchemas["database"]) == 0 {
+		t.Fatalf("configSchemas has %d kinds", len(view.ConfigSchemas))
+	}
+	for _, r := range view.Resources {
+		if r["configSchema"] != nil {
+			t.Fatal("a view resource carries configSchema")
+		}
 	}
 }
 

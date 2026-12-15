@@ -55,12 +55,12 @@ func TestEncode(t *testing.T) {
 
 func TestValidTopic(t *testing.T) {
 	for topic, want := range map[string]bool{
-		"instance": true, "user": true, "workspace.ws_1": true, "project.prj_01jf": true, "env.e1": true,
+		"instance": true, "audit": true, "user": true, "workspace.ws_1": true, "project.prj_01jf": true, "env.e1": true,
 		"env.e1.metrics": true, "env.e1.wires": true, "resource.r1.logs": true, "component.c-1": true,
 		"config.instance": true, "config.project.p1": true, "config.user.u1": true,
 		"": false, "instance.x": false, "user.u2": false, "env": false, "env.": false, "env.e1.logs": false,
 		"resource.r1": false, "config.galaxy": false, "config.project.p1.x": false, "env.e 1": false,
-		"workspace.a.b": false, "nope": false, "env.e/1": false,
+		"workspace.a.b": false, "nope": false, "env.e/1": false, "audit.x": false,
 	} {
 		if validTopic(topic, 200) != want {
 			t.Errorf("%q: want %v", topic, want)

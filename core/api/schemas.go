@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/superuser"
 	"github.com/lu2000luk/kild/sdk/go/schema"
 )
 
@@ -56,8 +59,44 @@ var serviceGroups = x{
 	"Networking": x{"icon": "globe", "description": "Private hostname, public domains, TCP and UDP ports.", "docs": docs + "#networking", "order": 7},
 	"Teardown":   x{"icon": "power", "description": "What happens to the old deployment when a new one starts.", "docs": docs + "#teardown", "order": 8},
 	"Updates":    x{"icon": "refresh-ccw-dot", "description": "Follow the image's tag and pick up new versions (services deployed from an image).", "docs": docs + "#image-updates", "order": 9},
+	"Superuser":  superuserGroup(10),
 	"Simulation": simulationGroup,
 }
+
+// superuserGroup is the Settings section of config.superuserSetup (D77).
+func superuserGroup(order int) x {
+	return x{"icon": "key-round", "description": "How to get into the app the first time: a setup link or the admin login.", "docs": "templates.md#superuser-setup", "order": order}
+}
+
+// superuserProperty is config.superuserSetup (core/superuser; checked in full by Server.checkConfig).
+var superuserProperty = func() x {
+	match := x{"regex": x{"type": "string", "maxLength": 1000}, "group": x{"type": []string{"integer", "string"}}, "rewrite": x{"type": "string", "enum": []string{"", "public"}}}
+	with := func(m x, more x) x {
+		out := x{}
+		for k, v := range m {
+			out[k] = v
+		}
+		for k, v := range more {
+			out[k] = v
+		}
+		return out
+	}
+	return x{"x-kild-impact": "none", "type": "object", "title": "Superuser setup",
+		"description": "Where the first admin's setup link or login comes from: the service's variables, the first matching log line, or a command run when you click Run. Shown on the service's Deployments tab.",
+		"properties": x{
+			"title": x{"type": "string", "maxLength": 500}, "hint": x{"type": "string", "maxLength": 500},
+			"kind": x{"type": "string", "enum": []string{"url", "credentials"}},
+			"from": x{"type": "array", "maxItems": 8, "items": x{"type": "object", "properties": x{
+				"env":     x{"type": "object", "properties": x{"user": x{"type": "string"}, "password": x{"type": "string"}, "url": x{"type": "string"}}},
+				"logs":    x{"type": "object", "properties": with(match, x{"stream": x{"type": "string", "enum": []string{"", "runtime", "build"}}})},
+				"command": x{"type": "object", "properties": with(match, x{"title": x{"type": "string"}, "run": x{"type": "array", "items": x{"type": "string"}}})},
+				"value":   x{"type": "object", "properties": x{"user": x{"type": "string"}, "password": x{"type": "string"}, "url": x{"type": "string"}}},
+			}}},
+		},
+		"x-ui": x{"widget": "json", "group": "Superuser", "order": 1, "docs": "templates.md#superuser-setup",
+			"placeholder": `{"kind": "credentials", "from": [{"env": {"user": "ADMIN_EMAIL", "password": "ADMIN_PASSWORD"}}]}`,
+			"help":        "JSON. kind is url or credentials; from lists env (variable names), logs (stream, regex), command (run, regex) or value (fixed text) sources, tried in order. Templates set it from x-kild.superuser."}}
+}()
 
 var simulationGroup = x{"icon": "flask-conical", "description": "Fake backend only: force failures to see how Kild reacts.", "order": 99}
 
@@ -68,20 +107,20 @@ var serviceSchema = mustJSON(map[string]any{
 		// Source
 		// repo, branch and image are the resource's source (spec.source), not config: the Settings tab maps them.
 		// A service runs a repository or an image, so each hides while the other is set.
-		"repo":          x{"type": "string", "title": "Repository", "x-ui": x{"widget": "connection", "icon": "svgl:github", "placeholder": "github.com/owner/repo", "group": "Source", "order": 1, "showIf": x{"image": false}}},
-		"image":         x{"type": "string", "title": "Image", "description": "Any registry: Docker Hub, ghcr.io, your own. Pinned tags deploy the same image every time.", "x-ui": x{"widget": "connection", "icon": "svgl:docker", "placeholder": "nginx:1.27 or ghcr.io/owner/app:tag", "group": "Source", "order": 2, "showIf": x{"repo": false}}},
-		"rootDirectory": x{"type": "string", "title": "Root directory", "description": "Used for build and deploy steps.", "x-ui": x{"addLabel": "Add root directory", "placeholder": "/apps/web", "group": "Source", "order": 2, "showIf": x{"repo": true}}},
-		"branch":        x{"type": "string", "title": "Branch", "description": "Pushes to this branch deploy to this environment.", "x-ui": x{"widget": "connection", "icon": "git-branch", "placeholder": "main", "group": "Source", "order": 3, "showIf": x{"repo": true}}},
-		"autoDeploy":    x{"type": "boolean", "title": "Deploy on push", "description": "Deploy automatically when the branch gets a push.", "default": true, "x-ui": x{"group": "Source", "order": 4, "showIf": x{"repo": true, "branch": true}}},
-		"waitForCi":     x{"type": "boolean", "title": "Wait for CI", "description": "Deploy a push only after its checks (GitHub Actions and others) pass.", "default": false, "x-ui": x{"group": "Source", "order": 5, "showIf": x{"repo": true, "branch": true, "autoDeploy": true}}},
-		"ciChecks": x{"type": "string", "title": "Checks to wait for", "enum": []string{"all", "actions", "named"}, "default": "all", "x-ui": x{"widget": "richselect", "group": "Source", "order": 6, "showIf": x{"repo": true, "waitForCi": true}, "options": []x{
+		"repo":          x{"x-kild-impact": "deploy", "type": "string", "title": "Repository", "x-ui": x{"widget": "connection", "icon": "svgl:github", "placeholder": "github.com/owner/repo", "group": "Source", "order": 1, "showIf": x{"image": false}}},
+		"image":         x{"x-kild-impact": "deploy", "type": "string", "title": "Image", "description": "Any registry: Docker Hub, ghcr.io, your own. Pinned tags deploy the same image every time.", "x-ui": x{"widget": "connection", "icon": "svgl:docker", "placeholder": "nginx:1.27 or ghcr.io/owner/app:tag", "group": "Source", "order": 2, "showIf": x{"repo": false}}},
+		"rootDirectory": x{"x-kild-impact": "deploy", "type": "string", "title": "Root directory", "description": "Used for build and deploy steps.", "x-ui": x{"addLabel": "Add root directory", "placeholder": "/apps/web", "group": "Source", "order": 2, "showIf": x{"repo": true}}},
+		"branch":        x{"x-kild-impact": "deploy", "type": "string", "title": "Branch", "description": "Pushes to this branch deploy to this environment. Empty: the repository's default branch (its HEAD).", "x-ui": x{"widget": "connection", "icon": "git-branch", "placeholder": "Default branch", "group": "Source", "order": 3, "showIf": x{"repo": true}}},
+		"autoDeploy":    x{"x-kild-impact": "none", "type": "boolean", "title": "Deploy on push", "description": "Deploy automatically when the branch gets a push.", "default": true, "x-ui": x{"group": "Source", "order": 4, "showIf": x{"repo": true, "branch": true}}},
+		"waitForCi":     x{"x-kild-impact": "none", "type": "boolean", "title": "Wait for CI", "description": "Deploy a push only after its checks (GitHub Actions and others) pass.", "default": false, "x-ui": x{"group": "Source", "order": 5, "showIf": x{"repo": true, "branch": true, "autoDeploy": true}}},
+		"ciChecks": x{"x-kild-impact": "none", "type": "string", "title": "Checks to wait for", "enum": []string{"all", "actions", "named"}, "default": "all", "x-ui": x{"widget": "richselect", "group": "Source", "order": 6, "showIf": x{"repo": true, "waitForCi": true}, "options": []x{
 			opt("all", "Every check", "Waits for every check run and commit status on the commit (D17).", "Default", "accent", ""),
 			opt("actions", "GitHub Actions only", "Ignores other apps' checks and statuses, as Railway does.", "", "", ""),
 			opt("named", "Named checks", "Waits only for the checks listed below.", "", "", ""),
 		}}},
-		"ciCheckNames": x{"type": "array", "items": x{"type": "string"}, "title": "Check names", "description": "Check run or status names, exactly as GitHub shows them. Failed checks skip the push; skipped or neutral ones never block.", "x-ui": x{"widget": "stringlist", "placeholder": "Add a check, e.g. test", "group": "Source", "order": 7, "showIf": x{"repo": true, "waitForCi": true, "ciChecks": "named"}}},
+		"ciCheckNames": x{"x-kild-impact": "none", "type": "array", "items": x{"type": "string"}, "title": "Check names", "description": "Check run or status names, exactly as GitHub shows them. Failed checks skip the push; skipped or neutral ones never block.", "x-ui": x{"widget": "stringlist", "placeholder": "Add a check, e.g. test", "group": "Source", "order": 7, "showIf": x{"repo": true, "waitForCi": true, "ciChecks": "named"}}},
 		// Build
-		"builder": x{"type": "string", "title": "Builder", "enum": []string{"auto", "dockerfile", "buildpacks", "static", "actions"}, "default": "auto", "x-ui": x{"widget": "richselect", "group": "Build", "order": 1, "options": []x{
+		"builder": x{"x-kild-impact": "deploy", "type": "string", "title": "Builder", "enum": []string{"auto", "dockerfile", "buildpacks", "static", "actions"}, "default": "auto", "x-ui": x{"widget": "richselect", "group": "Build", "order": 1, "options": []x{
 			opt("auto", "Auto-detect", "Uses the Dockerfile if there is one, else buildpacks.", "Default", "accent", docs+"#builders", "sparkles"),
 			opt("dockerfile", "Dockerfile", "Builds your Dockerfile with BuildKit.", "", "", docs+"#builders", "svgl:docker"),
 			opt("buildpacks", "Buildpacks", "Detects the language and builds without a Dockerfile.", "", "", docs+"#builders", "layers"),
@@ -89,70 +128,78 @@ var serviceSchema = mustJSON(map[string]any{
 			opt("actions", "GitHub Actions artifact", "Runs the executable your workflow uploaded; no build here (b/gh).", "", "", docs+"#builders", "svgl:github"),
 		}}},
 		// Build: GitHub Actions artifact (b/gh, D9)
-		"ghWorkflow":     x{"type": "string", "title": "Workflow", "description": "Workflow file or name whose run uploads the artifact. A failed run skips the deploy.", "x-ui": x{"placeholder": "build.yml", "group": "Build", "order": 2, "showIf": x{"builder": "actions"}}},
-		"ghArtifact":     x{"type": "string", "title": "Artifact", "description": "Name of the uploaded artifact; {arch} becomes amd64 or arm64. Empty: the run's only artifact.", "x-ui": x{"placeholder": "app-linux-{arch}", "group": "Build", "order": 3, "showIf": x{"builder": "actions"}}},
-		"ghExecutable":   x{"type": "string", "title": "Executable", "description": "Path of the program inside the artifact.", "x-ui": x{"placeholder": "bin/server", "group": "Build", "order": 4, "showIf": x{"builder": "actions"}}},
-		"ghArgs":         x{"type": "string", "title": "Arguments", "description": "Passed to the executable.", "x-ui": x{"placeholder": "--port $PORT", "group": "Build", "order": 5, "showIf": x{"builder": "actions"}}},
-		"ghBaseImage":    x{"type": "string", "title": "Base image", "description": "Empty: picked from the executable (static: distroless, glibc: Debian slim, musl: Alpine).", "x-ui": x{"placeholder": "debian:bookworm-slim", "group": "Build", "order": 6, "showIf": x{"builder": "actions"}}},
-		"dockerfilePath": x{"type": "string", "title": "Dockerfile path", "description": "Relative to the root directory.", "default": "Dockerfile", "x-ui": x{"placeholder": "Dockerfile", "group": "Build", "order": 2, "showIf": x{"builder": "dockerfile"}}},
-		"staticDir":      x{"type": "string", "title": "Output directory", "description": "The folder to serve, after the build.", "default": "dist", "x-ui": x{"placeholder": "dist", "group": "Build", "order": 2, "showIf": x{"builder": "static"}}},
-		"watchPaths":     x{"type": "array", "items": x{"type": "string"}, "title": "Watch paths", "description": "Gitignore-style patterns: a push deploys only when it changes a matching file. Empty deploys every push.", "x-ui": x{"widget": "stringlist", "placeholder": "Add pattern, e.g. /src/**", "docs": docs + "#watch-paths", "group": "Build", "order": 3}},
-		"skipBuilds":     x{"type": "boolean", "title": "Skip unchanged builds", "description": "Reuse the image when the same source was already built.", "default": false, "x-ui": x{"docs": docs + "#skipped-builds", "group": "Build", "order": 4}},
+		"ghWorkflow":     x{"x-kild-impact": "deploy", "type": "string", "title": "Workflow", "description": "Workflow file or name whose run uploads the artifact. A failed run skips the deploy.", "x-ui": x{"placeholder": "build.yml", "group": "Build", "order": 2, "showIf": x{"builder": "actions"}}},
+		"ghArtifact":     x{"x-kild-impact": "deploy", "type": "string", "title": "Artifact", "description": "Name of the uploaded artifact; {arch} becomes amd64 or arm64. Empty: the run's only artifact.", "x-ui": x{"placeholder": "app-linux-{arch}", "group": "Build", "order": 3, "showIf": x{"builder": "actions"}}},
+		"ghExecutable":   x{"x-kild-impact": "deploy", "type": "string", "title": "Executable", "description": "Path of the program inside the artifact.", "x-ui": x{"placeholder": "bin/server", "group": "Build", "order": 4, "showIf": x{"builder": "actions"}}},
+		"ghArgs":         x{"x-kild-impact": "deploy", "type": "string", "title": "Arguments", "description": "Passed to the executable.", "x-ui": x{"placeholder": "--port $PORT", "group": "Build", "order": 5, "showIf": x{"builder": "actions"}}},
+		"ghBaseImage":    x{"x-kild-impact": "deploy", "type": "string", "title": "Base image", "description": "Empty: picked from the executable (static: distroless, glibc: Debian slim, musl: Alpine).", "x-ui": x{"placeholder": "debian:bookworm-slim", "group": "Build", "order": 6, "showIf": x{"builder": "actions"}}},
+		"dockerfilePath": x{"x-kild-impact": "deploy", "type": "string", "title": "Dockerfile path", "description": "Relative to the root directory.", "default": "Dockerfile", "x-ui": x{"placeholder": "Dockerfile", "group": "Build", "order": 2, "showIf": x{"builder": "dockerfile", "dockerfileInline": false}}},
+		// D72: Compose's build.dockerfile_inline; size bounded by deploy.build.dockerfile_inline_max_bytes (Server.checkConfig).
+		"dockerfileInline": x{"x-kild-impact": "deploy", "type": "string", "title": "Inline Dockerfile", "default": "", "x-ui": x{"widget": "code", "placeholder": "FROM alpine:3.22\nRUN …", "group": "Build", "order": 2, "docs": docs + "#inline-dockerfile", "showIf": x{"builder": "dockerfile"}, "help": "Built instead of the repository's Dockerfile. Without a repository it builds with an empty context: a Dockerfile that downloads what it needs. Templates set it from Compose's build.dockerfile_inline."}},
+		"staticDir":        x{"x-kild-impact": "deploy", "type": "string", "title": "Output directory", "description": "The folder to serve, after the build.", "default": "dist", "x-ui": x{"placeholder": "dist", "group": "Build", "order": 2, "showIf": x{"builder": "static"}}},
+		"watchPaths":       x{"x-kild-impact": "none", "type": "array", "items": x{"type": "string"}, "title": "Watch paths", "description": "Gitignore-style patterns: a push deploys only when it changes a matching file. Empty deploys every push.", "x-ui": x{"widget": "stringlist", "placeholder": "Add pattern, e.g. /src/**", "docs": docs + "#watch-paths", "group": "Build", "order": 3}},
+		"skipBuilds":       x{"x-kild-impact": "none", "type": "boolean", "title": "Skip unchanged builds", "description": "Reuse the image when the same source was already built.", "default": false, "x-ui": x{"docs": docs + "#skipped-builds", "group": "Build", "order": 4}},
 		// Deploy
-		"startCommand":       x{"type": "string", "title": "Start command", "default": "", "x-ui": x{"widget": "code", "placeholder": "bun run start", "group": "Deploy", "order": 1, "help": "Leave empty to use the image's command."}},
-		"healthcheckPath":    x{"type": "string", "title": "Health check path", "default": "", "pattern": "^(/.*)?$", "examples": []string{"/health", "/healthz", "/api/health", "/ready", "/readyz", "/livez", "/status", "/ping", "/"}, "x-ui": x{"placeholder": "/health", "group": "Deploy", "order": 2, "help": "A new deployment takes traffic once this answers 200. Leave empty to take traffic as soon as the container is running."}},
-		"healthcheckTimeout": x{"type": "integer", "title": "Health check timeout", "default": 300, "minimum": 1, "maximum": 3600, "x-ui": x{"unit": "s", "group": "Deploy", "order": 3, "help": "Give up on a deployment that isn't healthy by then."}},
-		"livenessChecks":     x{"type": "boolean", "title": "Liveness checks", "description": "Keep calling the health check while it runs, and restart it when it stops answering.", "default": false, "x-ui": x{"docs": docs + "#liveness-checks", "group": "Deploy", "order": 4}},
-		"livenessInterval":   x{"type": "integer", "title": "Check every", "default": 30, "minimum": 5, "maximum": 3600, "x-ui": x{"unit": "s", "group": "Deploy", "order": 5, "showIf": x{"livenessChecks": true}}},
-		"livenessThreshold":  x{"type": "integer", "title": "Failures before a restart", "default": 3, "minimum": 1, "maximum": 10, "x-ui": x{"widget": "slider", "group": "Deploy", "order": 6, "showIf": x{"livenessChecks": true}}},
-		"restartPolicy": x{"type": "string", "title": "Restart policy", "enum": []string{"never", "on-failure", "always"}, "default": "on-failure", "x-ui": x{"widget": "richselect", "group": "Deploy", "order": 7, "options": []x{
+		"startCommand":       x{"x-kild-impact": "restart", "type": "string", "title": "Start command", "default": "", "x-ui": x{"widget": "code", "placeholder": "bun run start", "group": "Deploy", "order": 1, "help": "Leave empty to use the image's command."}},
+		"healthcheckPath":    x{"x-kild-impact": "restart", "type": "string", "title": "Health check path", "default": "", "pattern": "^(/.*)?$", "examples": []string{"/health", "/healthz", "/api/health", "/ready", "/readyz", "/livez", "/status", "/ping", "/"}, "x-ui": x{"placeholder": "/health", "group": "Deploy", "order": 2, "help": "A new deployment takes traffic once this answers 200. Leave empty to take traffic as soon as the container is running."}},
+		"healthcheckCommand": x{"x-kild-impact": "restart", "type": "string", "title": "Health check command", "default": "", "x-ui": x{"widget": "code", "placeholder": "pg_isready -U postgres", "group": "Deploy", "order": 2, "advanced": true, "help": "Without a path: a shell command run inside the container; the deployment takes traffic once it exits 0. Templates set it from Compose's healthcheck."}},
+		"healthcheckTimeout": x{"x-kild-impact": "restart", "type": "integer", "title": "Health check timeout", "default": 300, "minimum": 1, "maximum": 3600, "x-ui": x{"unit": "s", "group": "Deploy", "order": 3, "help": "Give up on a deployment that isn't healthy by then."}},
+		"livenessChecks":     x{"x-kild-impact": "restart", "type": "boolean", "title": "Liveness checks", "description": "Keep calling the health check while it runs, and restart it when it stops answering.", "default": false, "x-ui": x{"docs": docs + "#liveness-checks", "group": "Deploy", "order": 4}},
+		"livenessInterval":   x{"x-kild-impact": "restart", "type": "integer", "title": "Check every", "default": 30, "minimum": 5, "maximum": 3600, "x-ui": x{"unit": "s", "group": "Deploy", "order": 5, "showIf": x{"livenessChecks": true}}},
+		"livenessThreshold":  x{"x-kild-impact": "restart", "type": "integer", "title": "Failures before a restart", "default": 3, "minimum": 1, "maximum": 10, "x-ui": x{"widget": "slider", "group": "Deploy", "order": 6, "showIf": x{"livenessChecks": true}}},
+		"restartPolicy": x{"x-kild-impact": "restart", "type": "string", "title": "Restart policy", "enum": []string{"never", "on-failure", "always"}, "default": "on-failure", "x-ui": x{"widget": "richselect", "group": "Deploy", "order": 7, "options": []x{
 			opt("never", "Never", "Leave it stopped when it exits."),
 			opt("on-failure", "On failure", "Restart when it exits with an error.", "Default", "accent"),
 			opt("always", "Always", "Restart whenever it exits."),
 		}}},
-		"restartMaxRetries": x{"type": "integer", "title": "Max restarts", "default": 10, "minimum": 1, "maximum": 50, "x-ui": x{"widget": "slider", "group": "Deploy", "order": 8, "showIf": x{"restartPolicy": "on-failure"}}},
-		"preDeployCommand":  x{"type": "string", "title": "Pre-deploy command", "default": "", "x-ui": x{"widget": "code", "placeholder": "bun run migrate", "group": "Deploy", "order": 9, "docs": docs + "#pre-deploy-command", "help": "Runs once per deploy in the new image, before traffic moves (migrations). It has the variables and the private network, not volumes. If it fails, the deploy stops and the old one keeps serving."}},
-		"preDeployTimeout":  x{"type": "integer", "title": "Pre-deploy timeout", "minimum": 1, "maximum": 86400, "x-ui": x{"unit": "s", "group": "Deploy", "order": 10, "advanced": true, "placeholder": "600", "help": "Empty: deploy.predeploy.timeout (10 minutes).", "showIf": x{"preDeployCommand": true}}},
+		"restartMaxRetries": x{"x-kild-impact": "restart", "type": "integer", "title": "Max restarts", "default": 10, "minimum": 1, "maximum": 50, "x-ui": x{"widget": "slider", "group": "Deploy", "order": 8, "showIf": x{"restartPolicy": "on-failure"}}},
+		"preDeployCommand":  x{"x-kild-impact": "restart", "type": "string", "title": "Pre-deploy command", "default": "", "x-ui": x{"widget": "code", "placeholder": "bun run migrate", "group": "Deploy", "order": 9, "docs": docs + "#pre-deploy-command", "help": "Runs once per deploy in the new image, before traffic moves (migrations). It has the variables and the private network, not volumes. If it fails, the deploy stops and the old one keeps serving."}},
+		"preDeployTimeout":  x{"x-kild-impact": "restart", "type": "integer", "title": "Pre-deploy timeout", "minimum": 1, "maximum": 86400, "x-ui": x{"unit": "s", "group": "Deploy", "order": 10, "advanced": true, "placeholder": "600", "help": "Empty: deploy.predeploy.timeout (10 minutes).", "showIf": x{"preDeployCommand": true}}},
+		// Volume ownership (D71)
+		"runAsUser":   x{"x-kild-impact": "restart", "type": "string", "title": "Run as user", "default": "", "pattern": `^([A-Za-z0-9_][A-Za-z0-9_.-]{0,31}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,31})?)?$`, "examples": []string{"1000", "1000:1000", "node", "app:app"}, "x-ui": x{"placeholder": "1000:1000", "group": "Deploy", "order": 11, "advanced": true, "docs": docs + "#volume-permissions", "help": "The user the process runs as instead of the image's USER: a name or uid, optionally :group (Compose's user:). Empty: the image's."}},
+		"volumeOwner": x{"x-kild-impact": "restart", "type": "string", "title": "Volume owner", "default": "", "pattern": `^([0-9]{1,10}(:[0-9]{1,10})?)?$`, "examples": []string{"1000", "1000:1000"}, "x-ui": x{"placeholder": "1000:1000", "group": "Deploy", "order": 12, "advanced": true, "docs": docs + "#volume-permissions", "help": "uid or uid:gid that owns a new volume's files. Empty: the owner of the image's files at the mount path, else the user it runs as. Existing volumes: Fix volume permissions in the volume's menu."}},
 		// Updates: added by ops_updates_schema.go (core/autoupdate)
 		// Schedule
-		"cronSchedule": x{"type": "string", "title": "Cron schedule", "description": "Empty keeps it always on. Times are UTC.", "x-ui": x{"widget": "cron", "placeholder": "0 3 * * *", "docs": docs + "#schedule", "group": "Schedule", "order": 1}},
-		"cronOverlap": x{"type": "string", "title": "When a run is still going", "enum": []string{"skip", "allow", "replace"}, "default": "skip", "x-ui": x{"widget": "richselect", "group": "Schedule", "order": 2, "showIf": x{"cronSchedule": true}, "options": []x{
+		"cronSchedule": x{"x-kild-impact": "restart", "type": "string", "title": "Cron schedule", "description": "Empty keeps it always on. Times are UTC.", "x-ui": x{"widget": "cron", "placeholder": "0 3 * * *", "docs": docs + "#schedule", "group": "Schedule", "order": 1}},
+		"cronOverlap": x{"x-kild-impact": "restart", "type": "string", "title": "When a run is still going", "enum": []string{"skip", "allow", "replace"}, "default": "skip", "x-ui": x{"widget": "richselect", "group": "Schedule", "order": 2, "showIf": x{"cronSchedule": true}, "options": []x{
 			opt("skip", "Skip the new run", "The running one finishes; the firing is recorded as skipped.", "Default", "accent"),
 			opt("allow", "Run both", "Runs overlap (up to deploy.cron.max_concurrent)."),
 			opt("replace", "Replace it", "Stops the running one and starts the new one.", "", "warn"),
 		}}},
-		"cronTimeout": x{"type": "integer", "title": "Run timeout", "minimum": 1, "maximum": 604800, "x-ui": x{"unit": "s", "group": "Schedule", "order": 3, "showIf": x{"cronSchedule": true}, "placeholder": "3600", "help": "A run still going after this long is stopped. Empty: deploy.cron.max_runtime (1 hour)."}},
+		"cronTimeout": x{"x-kild-impact": "restart", "type": "integer", "title": "Run timeout", "minimum": 1, "maximum": 604800, "x-ui": x{"unit": "s", "group": "Schedule", "order": 3, "showIf": x{"cronSchedule": true}, "placeholder": "3600", "help": "A run still going after this long is stopped. Empty: deploy.cron.max_runtime (1 hour)."}},
 		// Resources
-		"replicas":       x{"type": "integer", "title": "Replicas", "minimum": 1, "maximum": 10, "default": 1, "x-ui": x{"widget": "slider", "group": "Resources", "order": 1}},
-		"cpuLimit":       x{"type": "number", "title": "CPU limit", "minimum": 0.25, "maximum": 32, "multipleOf": 0.25, "default": 2, "x-ui": x{"widget": "slider", "unit": "vCPU", "group": "Resources", "order": 2}},
-		"memoryLimit":    x{"type": "integer", "title": "Memory limit", "default": 1 * gib, "minimum": 64 * mib, "maximum": 16 * gib, "x-ui": x{"widget": "bytes", "group": "Resources", "order": 3}},
-		"sleepWhenIdle":  x{"type": "boolean", "title": "Sleep when idle", "description": "Stop after a while without traffic; wake on the next request.", "default": false, "x-ui": x{"group": "Resources", "order": 4}},
-		"sleepAfter":     x{"type": "integer", "title": "Sleep after", "minimum": 10, "maximum": 604800, "x-ui": x{"unit": "s", "group": "Resources", "order": 5, "showIf": x{"sleepWhenIdle": true}, "placeholder": "600", "help": "Without traffic this long, it stops. The next request wakes it and waits while it starts. Empty: deploy.sleep.idle_timeout (10 minutes)."}},
-		"stickySessions": x{"type": "boolean", "title": "Sticky sessions", "description": "With several replicas, keep each client on the same replica (a cookie).", "default": false, "x-ui": x{"group": "Resources", "order": 6, "advanced": true}},
+		"replicas":       x{"x-kild-impact": "restart", "type": "integer", "title": "Replicas", "minimum": 1, "maximum": 10, "default": 1, "x-ui": x{"widget": "slider", "group": "Resources", "order": 1}},
+		"cpuLimit":       x{"x-kild-impact": "restart", "type": "number", "title": "CPU limit", "minimum": 0.25, "maximum": 32, "multipleOf": 0.25, "default": 2, "x-ui": x{"widget": "slider", "unit": "vCPU", "group": "Resources", "order": 2}},
+		"memoryLimit":    x{"x-kild-impact": "restart", "type": "integer", "title": "Memory limit", "default": 1 * gib, "minimum": 64 * mib, "maximum": 16 * gib, "x-ui": x{"widget": "bytes", "group": "Resources", "order": 3}},
+		"sleepWhenIdle":  x{"x-kild-impact": "restart", "type": "boolean", "title": "Sleep when idle", "description": "Stop after a while without traffic; wake on the next request.", "default": false, "x-ui": x{"group": "Resources", "order": 4}},
+		"sleepAfter":     x{"x-kild-impact": "restart", "type": "integer", "title": "Sleep after", "minimum": 10, "maximum": 604800, "x-ui": x{"unit": "s", "group": "Resources", "order": 5, "showIf": x{"sleepWhenIdle": true}, "placeholder": "600", "help": "Without traffic this long, it stops. The next request wakes it and waits while it starts. Empty: deploy.sleep.idle_timeout (10 minutes)."}},
+		"stickySessions": x{"x-kild-impact": "restart", "type": "boolean", "title": "Sticky sessions", "description": "With several replicas, keep each client on the same replica (a cookie).", "default": false, "x-ui": x{"group": "Resources", "order": 6, "advanced": true}},
 		// Bandwidth
-		"ingressLimit": x{"type": "integer", "title": "Inbound speed", "default": 0, "minimum": 0, "maximum": 1_250_000_000, "x-ui": x{"widget": "rate", "group": "Bandwidth", "order": 1}},
-		"egressLimit":  x{"type": "integer", "title": "Outbound speed", "default": 0, "minimum": 0, "maximum": 1_250_000_000, "x-ui": x{"widget": "rate", "group": "Bandwidth", "order": 2}},
-		"quotaPeriod": x{"type": "string", "title": "Traffic quota", "enum": []string{"off", "hourly", "daily", "weekly", "monthly"}, "default": "off", "x-ui": x{"widget": "richselect", "group": "Bandwidth", "order": 3, "options": []x{
+		"ingressLimit": x{"x-kild-impact": "restart", "type": "integer", "title": "Inbound speed", "default": 0, "minimum": 0, "maximum": 1_250_000_000, "x-ui": x{"widget": "rate", "group": "Bandwidth", "order": 1}},
+		"egressLimit":  x{"x-kild-impact": "restart", "type": "integer", "title": "Outbound speed", "default": 0, "minimum": 0, "maximum": 1_250_000_000, "x-ui": x{"widget": "rate", "group": "Bandwidth", "order": 2}},
+		"quotaPeriod": x{"x-kild-impact": "restart", "type": "string", "title": "Traffic quota", "enum": []string{"off", "hourly", "daily", "weekly", "monthly"}, "default": "off", "x-ui": x{"widget": "richselect", "group": "Bandwidth", "order": 3, "options": []x{
 			opt("off", "No quota", ""), opt("hourly", "Per hour", ""), opt("daily", "Per day", ""), opt("weekly", "Per week", ""), opt("monthly", "Per month", ""),
 		}}},
-		"quotaInbound":  x{"type": "integer", "title": "Inbound allowance", "default": 100_000_000_000, "minimum": 0, "maximum": 10_000_000_000_000, "x-ui": x{"widget": "bytes", "group": "Bandwidth", "order": 4, "help": "0 means no limit this way.", "showIf": x{"quotaPeriod": []string{"hourly", "daily", "weekly", "monthly"}}}},
-		"quotaOutbound": x{"type": "integer", "title": "Outbound allowance", "default": 100_000_000_000, "minimum": 0, "maximum": 10_000_000_000_000, "x-ui": x{"widget": "bytes", "group": "Bandwidth", "order": 5, "help": "0 means no limit this way.", "showIf": x{"quotaPeriod": []string{"hourly", "daily", "weekly", "monthly"}}}},
-		"quotaAction": x{"type": "string", "title": "When it runs out", "enum": []string{"throttle", "block", "notify"}, "default": "notify", "x-ui": x{"widget": "richselect", "group": "Bandwidth", "order": 6, "showIf": x{"quotaPeriod": []string{"hourly", "daily", "weekly", "monthly"}}, "options": []x{
+		"quotaInbound":  x{"x-kild-impact": "restart", "type": "integer", "title": "Inbound allowance", "default": 100_000_000_000, "minimum": 0, "maximum": 10_000_000_000_000, "x-ui": x{"widget": "bytes", "group": "Bandwidth", "order": 4, "help": "0 means no limit this way.", "showIf": x{"quotaPeriod": []string{"hourly", "daily", "weekly", "monthly"}}}},
+		"quotaOutbound": x{"x-kild-impact": "restart", "type": "integer", "title": "Outbound allowance", "default": 100_000_000_000, "minimum": 0, "maximum": 10_000_000_000_000, "x-ui": x{"widget": "bytes", "group": "Bandwidth", "order": 5, "help": "0 means no limit this way.", "showIf": x{"quotaPeriod": []string{"hourly", "daily", "weekly", "monthly"}}}},
+		"quotaAction": x{"x-kild-impact": "restart", "type": "string", "title": "When it runs out", "enum": []string{"throttle", "block", "notify"}, "default": "notify", "x-ui": x{"widget": "richselect", "group": "Bandwidth", "order": 6, "showIf": x{"quotaPeriod": []string{"hourly", "daily", "weekly", "monthly"}}, "options": []x{
 			opt("notify", "Notify only", "Keep serving and tell the project's members.", "Default", "accent"),
 			opt("throttle", "Throttle", "Slow traffic down until the period ends."),
 			opt("block", "Block", "Refuse traffic until the period ends.", "Strict", "warn"),
 		}}},
 		// Networking
-		"domains": x{"type": "array", "title": "Public domains", "items": x{"type": "object", "properties": x{
+		"domains": x{"x-kild-impact": "restart", "type": "array", "title": "Public domains", "items": x{"type": "object", "properties": x{
 			"kind": x{"type": "string", "enum": []string{"generated", "custom", "tcp", "udp"}}, "host": x{"type": "string"},
 			"port": x{"type": "integer", "minimum": 1, "maximum": 65535}, "publicPort": x{"type": "integer", "minimum": 1, "maximum": 65535},
+			"targetPort": x{"type": "integer", "minimum": 0, "maximum": 65535, "description": "Generated and custom domains: the port inside the service this domain reaches. 0 or absent: the service's PORT (D73)."},
 		}}, "x-ui": x{"widget": "domains", "group": "Networking", "order": 1}},
 		// Teardown
-		"teardownEnabled": x{"type": "boolean", "title": "Drain the old deployment", "description": "Keep the old deployment serving for a while after the new one is healthy, then stop it.", "default": false, "x-ui": x{"group": "Teardown", "order": 1}},
-		"drainingSeconds": x{"type": "integer", "title": "Draining", "default": 10, "minimum": 0, "maximum": 3600, "x-ui": x{"unit": "s", "group": "Teardown", "order": 2, "help": "Old and new serve together this long.", "showIf": x{"teardownEnabled": true}}},
+		"teardownEnabled": x{"x-kild-impact": "restart", "type": "boolean", "title": "Drain the old deployment", "description": "Keep the old deployment serving for a while after the new one is healthy, then stop it.", "default": false, "x-ui": x{"group": "Teardown", "order": 1}},
+		"drainingSeconds": x{"x-kild-impact": "restart", "type": "integer", "title": "Draining", "default": 10, "minimum": 0, "maximum": 3600, "x-ui": x{"unit": "s", "group": "Teardown", "order": 2, "help": "Old and new serve together this long.", "showIf": x{"teardownEnabled": true}}},
+		"superuserSetup":  superuserProperty,
 		// Fake backend
-		"simulateCrash":        x{"type": "boolean", "title": "Simulate a crash", "description": "Fake backend only: the next deployment crashes after starting.", "default": false, "x-ui": x{"group": "Simulation", "advanced": true}},
-		"simulateBuildFailure": x{"type": "boolean", "title": "Simulate a failed deploy", "description": "Fake backend only: deployments fail during the build (or the image pull); the running one keeps serving.", "default": false, "x-ui": x{"group": "Simulation", "advanced": true}},
+		"simulateCrash":        x{"x-kild-impact": "restart", "type": "boolean", "title": "Simulate a crash", "description": "Fake backend only: the next deployment crashes after starting.", "default": false, "x-ui": x{"group": "Simulation", "advanced": true}},
+		"simulateBuildFailure": x{"x-kild-impact": "deploy", "type": "boolean", "title": "Simulate a failed deploy", "description": "Fake backend only: deployments fail during the build (or the image pull); the running one keeps serving.", "default": false, "x-ui": x{"group": "Simulation", "advanced": true}},
 	},
 })
 
@@ -161,15 +208,19 @@ var databaseSchema = mustJSON(map[string]any{
 	"x-ui": x{"groups": x{
 		"Resources":  x{"icon": "cpu", "description": "CPU, memory and connections.", "docs": docs + "#resources", "order": 1},
 		"Backups":    x{"icon": "archive", "description": "Automatic snapshots of the data.", "docs": docs + "#backups", "order": 2},
+		"Health":     x{"icon": "heart-pulse", "description": "When it counts as ready for the services that wait on it.", "order": 3},
+		"Superuser":  superuserGroup(4),
 		"Simulation": simulationGroup,
 	}},
 	"properties": map[string]any{
-		"memoryLimit":          x{"type": "integer", "title": "Memory limit", "default": 512 * mib, "minimum": 64 * mib, "maximum": 16 * gib, "x-ui": x{"widget": "bytes", "group": "Resources", "order": 1}},
-		"cpuLimit":             x{"type": "number", "title": "CPU limit", "minimum": 0.25, "maximum": 32, "multipleOf": 0.25, "default": 1, "x-ui": x{"widget": "slider", "unit": "vCPU", "group": "Resources", "order": 2}},
-		"maxConnections":       x{"type": "integer", "title": "Max connections", "minimum": 10, "maximum": 1000, "default": 100, "x-ui": x{"widget": "slider", "group": "Resources", "order": 3, "advanced": true}},
-		"backups":              x{"type": "string", "title": "Backups", "enum": []string{"off", "daily", "hourly"}, "default": "daily", "x-ui": x{"widget": "segmented", "group": "Backups"}},
-		"simulateCrash":        x{"type": "boolean", "title": "Simulate a crash", "description": "Fake backend only: the next deployment crashes after starting.", "default": false, "x-ui": x{"group": "Simulation", "advanced": true}},
-		"simulateBuildFailure": x{"type": "boolean", "title": "Simulate a failed deploy", "description": "Fake backend only: deployments fail during the image pull; the running one keeps serving.", "default": false, "x-ui": x{"group": "Simulation", "advanced": true}},
+		"memoryLimit":          x{"x-kild-impact": "restart", "type": "integer", "title": "Memory limit", "default": 512 * mib, "minimum": 64 * mib, "maximum": 16 * gib, "x-ui": x{"widget": "bytes", "group": "Resources", "order": 1}},
+		"cpuLimit":             x{"x-kild-impact": "restart", "type": "number", "title": "CPU limit", "minimum": 0.25, "maximum": 32, "multipleOf": 0.25, "default": 1, "x-ui": x{"widget": "slider", "unit": "vCPU", "group": "Resources", "order": 2}},
+		"maxConnections":       x{"x-kild-impact": "restart", "type": "integer", "title": "Max connections", "minimum": 10, "maximum": 1000, "default": 100, "x-ui": x{"widget": "slider", "group": "Resources", "order": 3, "advanced": true}},
+		"backups":              x{"x-kild-impact": "none", "type": "string", "title": "Backups", "enum": []string{"off", "daily", "hourly"}, "default": "daily", "x-ui": x{"widget": "segmented", "group": "Backups"}},
+		"superuserSetup":       superuserProperty,
+		"healthcheckCommand":   x{"x-kild-impact": "restart", "type": "string", "title": "Ready check", "default": "", "x-ui": x{"widget": "code", "placeholder": "mysqladmin ping -h 127.0.0.1", "group": "Health", "advanced": true, "help": "A shell command run inside the container; the database counts as healthy (for services that wait on it) once it exits 0."}},
+		"simulateCrash":        x{"x-kild-impact": "restart", "type": "boolean", "title": "Simulate a crash", "description": "Fake backend only: the next deployment crashes after starting.", "default": false, "x-ui": x{"group": "Simulation", "advanced": true}},
+		"simulateBuildFailure": x{"x-kild-impact": "deploy", "type": "boolean", "title": "Simulate a failed deploy", "description": "Fake backend only: deployments fail during the image pull; the running one keeps serving.", "default": false, "x-ui": x{"group": "Simulation", "advanced": true}},
 	},
 })
 
@@ -177,7 +228,7 @@ var volumeSchema = mustJSON(map[string]any{
 	"type": "object",
 	"x-ui": x{"groups": x{"Storage": x{"icon": "hard-drive", "description": "How much the volume can hold.", "docs": docs + "#storage", "order": 1}}},
 	"properties": map[string]any{
-		"sizeBytes": x{"type": "integer", "title": "Size", "default": 5 * gib, "minimum": 256 * mib, "maximum": 2048 * gib, "x-ui": x{"widget": "bytes", "group": "Storage"}},
+		"sizeBytes": x{"x-kild-impact": "deploy", "type": "integer", "title": "Size", "default": 5 * gib, "minimum": 256 * mib, "maximum": 2048 * gib, "x-ui": x{"widget": "bytes", "group": "Storage"}},
 	},
 })
 
@@ -211,6 +262,25 @@ func checkConfig(k domain.ResourceKind, cfg map[string]any) error {
 			return err
 		}
 	}
+	if list, ok := set["domains"].([]any); ok {
+		hosts := map[string]int{} // web hosts: any number may share a port (D75), but each host once
+		for i, raw := range list {
+			m, _ := raw.(map[string]any)
+			kind, _ := m["kind"].(string)
+			if (kind == "tcp" || kind == "udp") && cfgNum(m, "targetPort") != 0 {
+				return fmt.Errorf("%w: config.domains.%d.targetPort: a %s port forwards to its port; set port (the port inside the service) and leave targetPort out, it is for web domains only", store.ErrInvalid, i, kind)
+			}
+			host, _ := m["host"].(string)
+			if kind != "generated" && kind != "custom" || host == "" {
+				continue
+			}
+			host = strings.ToLower(host)
+			if j, dup := hosts[host]; dup {
+				return fmt.Errorf("%w: config.domains.%d: %s is listed twice (also config.domains.%d); remove one (a host routes to one port; several hosts may share a port)", store.ErrInvalid, i, host, j)
+			}
+			hosts[host] = i
+		}
+	}
 	sc, err := schema.Compile(configSchemaFor(k))
 	if err != nil {
 		return err
@@ -224,6 +294,29 @@ func checkConfig(k domain.ResourceKind, cfg map[string]any) error {
 		msgs[i] = "config" + strings.ReplaceAll(e.Path, "/", ".") + ": " + e.Message
 	}
 	return fmt.Errorf("%w: %s. Fix the value (Settings shows the allowed range) and stage the change again", store.ErrInvalid, strings.Join(msgs, "; "))
+}
+
+// checkConfig is checkConfig plus the limits that are settings: an inline
+// Dockerfile over deploy.build.dockerfile_inline_max_bytes (D72).
+func (s *Server) checkConfig(k domain.ResourceKind, cfg map[string]any) error {
+	if err := checkConfig(k, cfg); err != nil {
+		return err
+	}
+	if raw := cfg["superuserSetup"]; raw != nil {
+		var su superuser.Setup
+		if err := remarshal(raw, &su); err != nil {
+			return fmt.Errorf("%w: config.superuserSetup: %v. Write it as in the docs (templates.md, Superuser setup)", store.ErrInvalid, err)
+		}
+		if err := su.Check("config.superuserSetup"); err != nil {
+			return fmt.Errorf("%w: %v", store.ErrInvalid, err)
+		}
+	}
+	text, _ := cfg["dockerfileInline"].(string)
+	if limit := deploy.SetInlineMax.Get(s.cfg, config.Instance); len(text) > limit {
+		return fmt.Errorf("%w: config.dockerfileInline is %d bytes, over the %d-byte limit (deploy.build.dockerfile_inline_max_bytes). "+
+			"Commit the Dockerfile to the repository and set the Dockerfile path instead, or raise that setting", store.ErrInvalid, len(text), limit)
+	}
+	return nil
 }
 
 // defaultConfig returns the schema defaults for a kind.

@@ -24,7 +24,9 @@ func (s *Service) MayUseSource(ctx context.Context, p *auth.Principal, instanceI
 		return err
 	}
 	chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: project.WorkspaceID}}
-	deny := func(detail string) error { return problem(403, "source_not_shared", "Repositories not shared with you", detail) }
+	deny := func(detail string) error {
+		return problem(403, "source_not_shared", "Repositories not shared with you", detail)
+	}
 	switch setGitHubShare.Get(s.cfg, chain) {
 	case "admins":
 		ok, err := s.authz.Can(ctx, p, authz.Manage, authz.Resource{Kind: authz.KindWorkspace, ID: project.WorkspaceID, WorkspaceID: project.WorkspaceID})

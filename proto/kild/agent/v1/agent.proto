@@ -114,6 +114,8 @@ message ComponentInstance {
   string reason = 4;
   bool healthy = 5;
   string kind = 6;
+  bytes config = 7; // JSON instance config, secrets redacted (empty from agents older than this field)
+  repeated string secrets_set = 8; // JSON pointers of the secrets that have a value
 }
 
 message ListComponentsRequest {}

@@ -3,6 +3,9 @@ package conformance
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -10,6 +13,7 @@ import (
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/lu2000luk/kild/plugins/volume/dir"
 )
 
 func containerClient(t *T) containerv1connect.ContainerServiceClient {
@@ -73,8 +77,75 @@ func waitState(t *T, handle string, want containerv1.WorkloadState) *containerv1
 	return last
 }
 
+// scratchVolume makes a volume the backend can mount and returns its id and
+// lease generation. A backend reading v/dir's layout (volumeRoot in its
+// config: c/container) gets a v/dir volume leased to workloadID, made here
+// directly (the suite runs on the backend's host, as root); the others take
+// any id.
+func scratchVolume(t *T, workloadID string) (string, uint64) {
+	id := "conf-vol-" + randID()
+	var cfg struct {
+		VolumeRoot string `json:"volumeRoot"`
+	}
+	_ = json.Unmarshal(t.Config(), &cfg)
+	if cfg.VolumeRoot == "" {
+		return id, 1
+	}
+	vdir := filepath.Join(cfg.VolumeRoot, id)
+	t.Cleanup(func() { _ = os.RemoveAll(vdir) })
+	meta, _ := json.Marshal(dir.Meta{VolumeID: id, Generation: 1, Lease: &dir.LeaseMeta{WorkloadID: workloadID, Generation: 1}})
+	if err := os.MkdirAll(dir.DataPath(cfg.VolumeRoot, id), 0o755); err != nil {
+		t.Skipf("can't make a volume under volumeRoot %s (%v): run the suite as root on the backend's host", cfg.VolumeRoot, err)
+	}
+	if err := os.WriteFile(filepath.Join(vdir, "meta.json"), meta, 0o600); err != nil {
+		t.Skipf("can't write the volume's meta.json (%v)", err)
+	}
+	return id, 1
+}
+
+// execOut runs a command in a workload and returns its output and exit code.
+func execOut(t *T, handle string, tty bool, cmd ...string) (string, int32) {
+	stream := containerClient(t).Exec(t.Context())
+	t.Must(stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{Handle: handle, Command: cmd, Tty: tty}}}), "Exec start")
+	defer func() { _ = stream.CloseRequest(); _ = stream.CloseResponse() }()
+	var out strings.Builder
+	for {
+		res, err := stream.Receive()
+		if err != nil {
+			t.Fatalf("Exec %v ended without an exit code: %v (output %q)", cmd, err, out.String())
+		}
+		out.Write(res.GetStdout())
+		out.Write(res.GetStderr())
+		if x, ok := res.Msg.(*containerv1.ExecResponse_ExitCode); ok {
+			return out.String(), x.ExitCode
+		}
+	}
+}
+
 func init() {
 	Register("container",
+		Scenario{Name: "non-root-volume", Description: "non-root image writes its volume: a new volume is given to the workload's user before it starts (D71, volume_init)", Run: func(t *T) {
+			c := containerClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetVolumeInit() {
+				t.Skipf("the backend doesn't initialise new volumes (capabilities.volume_init)")
+			}
+			s := spec("nonroot")
+			s.Process = &containerv1.Process{Command: []string{"sleep", "3600"}, User: "1000:1000"}
+			s.Ports = nil
+			id, gen := scratchVolume(t, s.WorkloadId)
+			s.Mounts = []*containerv1.Mount{{VolumeId: id, Path: "/kild-data", Name: "data", LeaseGeneration: gen}}
+			w := apply(t, s)
+			running := waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
+			if u := running.GetUser(); u != "" && u != "1000:1000" {
+				t.Errorf("Workload.user is %q, want 1000:1000 (or empty when unknown)", u)
+			}
+			out, code := execOut(t, w.Handle, caps.Msg.Capabilities.GetExecTty(), "sh", "-c", "echo kild > /kild-data/probe && id -u")
+			if code != 0 || !strings.Contains(out, "1000") {
+				t.Errorf("user 1000 could not write its new volume: exit code %d, output %q", code, out)
+			}
+		}},
 		Scenario{Name: "capabilities", Description: "capabilities name at least one native architecture and an isolation level", Run: func(t *T) {
 			res, err := containerClient(t).GetCapabilities(t.Context(), connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
 			t.Must(err, "GetCapabilities")

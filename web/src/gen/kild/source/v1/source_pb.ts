@@ -19,7 +19,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/source/v1/source.proto.
  */
 export const file_kild_source_v1_source: GenFile = /*@__PURE__*/
-  fileDesc("ChtraWxkL3NvdXJjZS92MS9zb3VyY2UucHJvdG8SDmtpbGQuc291cmNlLnYxItYBCgxDYXBhYmlsaXRpZXMSEAoId2ViaG9va3MYASABKAgSDwoHcG9sbGluZxgCIAEoCBIQCghjaV9zdGF0ZRgDIAEoCBIVCg1jb21taXRfc3RhdHVzGAQgASgIEhMKC2RlcGxveW1lbnRzGAUgASgIEhMKC3ByX2NvbW1lbnRzGAYgASgIEg8KB3NpZ25faW4YByABKAgSFQoNcHVsbF9yZXF1ZXN0cxgIIAEoCBIPCgd1cGxvYWRzGAkgASgIEhcKD2FwcHJvdmFsX2NoZWNrcxgKIAEoCCIYChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Ik0KF0dldENhcGFiaWxpdGllc1Jlc3BvbnNlEjIKDGNhcGFiaWxpdGllcxgBIAEoCzIcLmtpbGQuc291cmNlLnYxLkNhcGFiaWxpdGllcyJ4CgpSZXBvc2l0b3J5EgoKAmlkGAEgASgJEhEKCWZ1bGxfbmFtZRgCIAEoCRIRCgljbG9uZV91cmwYAyABKAkSFgoOZGVmYXVsdF9icmFuY2gYBCABKAkSDwoHcHJpdmF0ZRgFIAEoCBIPCgd3ZWJfdXJsGAYgASgJIjIKD1ZhbGlkYXRlUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEgsKA3JlZhgCIAEoCSJHChBWYWxpZGF0ZVJlc3BvbnNlEjMKC2RpYWdub3N0aWNzGAEgASgLMh4ua2lsZC5jb21wb25lbnQudjEuRGlhZ25vc3RpY3MiNwoXTGlzdFJlcG9zaXRvcmllc1JlcXVlc3QSDQoFcXVlcnkYASABKAkSDQoFbGltaXQYAiABKA0iTAoYTGlzdFJlcG9zaXRvcmllc1Jlc3BvbnNlEjAKDHJlcG9zaXRvcmllcxgBIAMoCzIaLmtpbGQuc291cmNlLnYxLlJlcG9zaXRvcnkilgEKE1BhcnNlV2ViaG9va1JlcXVlc3QSQQoHaGVhZGVycxgBIAMoCzIwLmtpbGQuc291cmNlLnYxLlBhcnNlV2ViaG9va1JlcXVlc3QuSGVhZGVyc0VudHJ5EgwKBGJvZHkYAiABKAwaLgoMSGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi9QIKC1NvdXJjZUV2ZW50EicKBHR5cGUYASABKA4yGS5raWxkLnNvdXJjZS52MS5FdmVudFR5cGUSEgoKcmVwb3NpdG9yeRgCIAEoCRILCgNyZWYYAyABKAkSDgoGY29tbWl0GAQgASgJEg4KBmJlZm9yZRgFIAEoCRIRCglwcl9udW1iZXIYBiABKA0SFAoMcHJfZnJvbV9mb3JrGAcgASgIEg4KBmF1dGhvchgIIAEoCRIPCgdtZXNzYWdlGAkgASgJEikKCGNpX3N0YXRlGAogASgOMhcua2lsZC5zb3VyY2UudjEuQ0lTdGF0ZRITCgtkZWxpdmVyeV9pZBgLIAEoCRIOCgZmb3JjZWQYDCABKAgSDwoHY3JlYXRlZBgNIAEoCBITCgtleHRlcm5hbF9pZBgOIAEoCRIPCgdhcHByb3ZlGA8gASgIEhgKEHNlbmRlcl9jYW5fd3JpdGUYECABKAgSEQoJc2VuZGVyX2lkGBEgASgJIkMKFFBhcnNlV2ViaG9va1Jlc3BvbnNlEisKBmV2ZW50cxgBIAMoCzIbLmtpbGQuc291cmNlLnYxLlNvdXJjZUV2ZW50IkkKF0xpc3RDaGFuZ2VkRmlsZXNSZXF1ZXN0EhIKCnJlcG9zaXRvcnkYASABKAkSDAoEYmFzZRgCIAEoCRIMCgRoZWFkGAMgASgJIjwKGExpc3RDaGFuZ2VkRmlsZXNSZXNwb25zZRINCgVwYXRocxgBIAMoCRIRCgl0cnVuY2F0ZWQYAiABKAgiMgocSXNzdWVDbG9uZUNyZWRlbnRpYWxzUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJIm0KHUlzc3VlQ2xvbmVDcmVkZW50aWFsc1Jlc3BvbnNlEhEKCWNsb25lX3VybBgBIAEoCRIQCgh1c2VybmFtZRgCIAEoCRIQCghwYXNzd29yZBgDIAEoCRIVCg1leHBpcmVzX2F0X21zGAQgASgDIkoKBUNoZWNrEgwKBG5hbWUYASABKAkSJgoFc3RhdGUYAiABKA4yFy5raWxkLnNvdXJjZS52MS5DSVN0YXRlEgsKA3VybBgDIAEoCSJiChFHZXRDSVN0YXRlUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEg4KBmNvbW1pdBgCIAEoCRITCgtvbmx5X2NoZWNrcxgDIAMoCRIUCgxhY3Rpb25zX29ubHkYBCABKAgiYwoSR2V0Q0lTdGF0ZVJlc3BvbnNlEiYKBXN0YXRlGAEgASgOMhcua2lsZC5zb3VyY2UudjEuQ0lTdGF0ZRIlCgZjaGVja3MYAiADKAsyFS5raWxkLnNvdXJjZS52MS5DaGVjayLzAQoTUmVwb3J0U3RhdHVzUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEg4KBmNvbW1pdBgCIAEoCRIoCgRraW5kGAMgASgOMhoua2lsZC5zb3VyY2UudjEuUmVwb3J0S2luZBINCgVzdGF0ZRgEIAEoCRILCgN1cmwYBSABKAkSEwoLZGVzY3JpcHRpb24YBiABKAkSEQoJcHJfbnVtYmVyGAcgASgNEgwKBGJvZHkYCCABKAkSEwoLZW52aXJvbm1lbnQYCSABKAkSEwoLZXh0ZXJuYWxfaWQYCiABKAkSEgoKY2hlY2tfbmFtZRgLIAEoCSIiChRSZXBvcnRTdGF0dXNSZXNwb25zZRIKCgJpZBgBIAEoCSI/CgtQb2xsUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEgwKBHJlZnMYAiADKAkSDgoGY3Vyc29yGAMgASgMIksKDFBvbGxSZXNwb25zZRIrCgZldmVudHMYASADKAsyGy5raWxkLnNvdXJjZS52MS5Tb3VyY2VFdmVudBIOCgZjdXJzb3IYAiABKAwq3AEKCUV2ZW50VHlwZRIaChZFVkVOVF9UWVBFX1VOU1BFQ0lGSUVEEAASEwoPRVZFTlRfVFlQRV9QVVNIEAESGAoURVZFTlRfVFlQRV9QUl9PUEVORUQQAhIZChVFVkVOVF9UWVBFX1BSX1VQREFURUQQAxIYChRFVkVOVF9UWVBFX1BSX0NMT1NFRBAEEhoKFkVWRU5UX1RZUEVfQ0lfRklOSVNIRUQQBRIaChZFVkVOVF9UWVBFX1JFRl9ERUxFVEVEEAYSFwoTRVZFTlRfVFlQRV9BUFBST1ZBTBAHKngKB0NJU3RhdGUSGAoUQ0lfU1RBVEVfVU5TUEVDSUZJRUQQABIRCg1DSV9TVEFURV9OT05FEAESFAoQQ0lfU1RBVEVfUEVORElORxACEhQKEENJX1NUQVRFX1NVQ0NFU1MQAxIUChBDSV9TVEFURV9GQUlMVVJFEAQqoAEKClJlcG9ydEtpbmQSGwoXUkVQT1JUX0tJTkRfVU5TUEVDSUZJRUQQABIdChlSRVBPUlRfS0lORF9DT01NSVRfU1RBVFVTEAESGgoWUkVQT1JUX0tJTkRfREVQTE9ZTUVOVBACEhoKFlJFUE9SVF9LSU5EX1BSX0NPTU1FTlQQAxIeChpSRVBPUlRfS0lORF9BUFBST1ZBTF9DSEVDSxAEMtQGCg1Tb3VyY2VTZXJ2aWNlEmIKD0dldENhcGFiaWxpdGllcxImLmtpbGQuc291cmNlLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaJy5raWxkLnNvdXJjZS52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJNCghWYWxpZGF0ZRIfLmtpbGQuc291cmNlLnYxLlZhbGlkYXRlUmVxdWVzdBogLmtpbGQuc291cmNlLnYxLlZhbGlkYXRlUmVzcG9uc2USZQoQTGlzdFJlcG9zaXRvcmllcxInLmtpbGQuc291cmNlLnYxLkxpc3RSZXBvc2l0b3JpZXNSZXF1ZXN0Gigua2lsZC5zb3VyY2UudjEuTGlzdFJlcG9zaXRvcmllc1Jlc3BvbnNlElkKDFBhcnNlV2ViaG9vaxIjLmtpbGQuc291cmNlLnYxLlBhcnNlV2ViaG9va1JlcXVlc3QaJC5raWxkLnNvdXJjZS52MS5QYXJzZVdlYmhvb2tSZXNwb25zZRJlChBMaXN0Q2hhbmdlZEZpbGVzEicua2lsZC5zb3VyY2UudjEuTGlzdENoYW5nZWRGaWxlc1JlcXVlc3QaKC5raWxkLnNvdXJjZS52MS5MaXN0Q2hhbmdlZEZpbGVzUmVzcG9uc2USdAoVSXNzdWVDbG9uZUNyZWRlbnRpYWxzEiwua2lsZC5zb3VyY2UudjEuSXNzdWVDbG9uZUNyZWRlbnRpYWxzUmVxdWVzdBotLmtpbGQuc291cmNlLnYxLklzc3VlQ2xvbmVDcmVkZW50aWFsc1Jlc3BvbnNlElMKCkdldENJU3RhdGUSIS5raWxkLnNvdXJjZS52MS5HZXRDSVN0YXRlUmVxdWVzdBoiLmtpbGQuc291cmNlLnYxLkdldENJU3RhdGVSZXNwb25zZRJZCgxSZXBvcnRTdGF0dXMSIy5raWxkLnNvdXJjZS52MS5SZXBvcnRTdGF0dXNSZXF1ZXN0GiQua2lsZC5zb3VyY2UudjEuUmVwb3J0U3RhdHVzUmVzcG9uc2USQQoEUG9sbBIbLmtpbGQuc291cmNlLnYxLlBvbGxSZXF1ZXN0Ghwua2lsZC5zb3VyY2UudjEuUG9sbFJlc3BvbnNlQjdaNWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvc291cmNlL3YxO3NvdXJjZXYxYgZwcm90bzM", [file_kild_component_v1_component]);
+  fileDesc("ChtraWxkL3NvdXJjZS92MS9zb3VyY2UucHJvdG8SDmtpbGQuc291cmNlLnYxItYBCgxDYXBhYmlsaXRpZXMSEAoId2ViaG9va3MYASABKAgSDwoHcG9sbGluZxgCIAEoCBIQCghjaV9zdGF0ZRgDIAEoCBIVCg1jb21taXRfc3RhdHVzGAQgASgIEhMKC2RlcGxveW1lbnRzGAUgASgIEhMKC3ByX2NvbW1lbnRzGAYgASgIEg8KB3NpZ25faW4YByABKAgSFQoNcHVsbF9yZXF1ZXN0cxgIIAEoCBIPCgd1cGxvYWRzGAkgASgIEhcKD2FwcHJvdmFsX2NoZWNrcxgKIAEoCCIwChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0EhYKDmluY2x1ZGVfYWNjZXNzGAEgASgIIpMBChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRIyCgxjYXBhYmlsaXRpZXMYASABKAsyHC5raWxkLnNvdXJjZS52MS5DYXBhYmlsaXRpZXMSRAoWYXBwcm92YWxfY2hlY2tzX2FjY2VzcxgCIAEoCzIkLmtpbGQuc291cmNlLnYxLkFwcHJvdmFsQ2hlY2tzQWNjZXNzIrUBChRBcHByb3ZhbENoZWNrc0FjY2VzcxISCgpwZXJtaXNzaW9uGAEgASgJEhAKCGFwcF9uYW1lGAIgASgJEhMKC2FwcF9ncmFudGVkGAMgASgIEhgKEGFwcF9zZXR0aW5nc191cmwYBCABKAkSOQoNaW5zdGFsbGF0aW9ucxgFIAMoCzIiLmtpbGQuc291cmNlLnYxLkluc3RhbGxhdGlvbkFjY2VzcxINCgVlcnJvchgGIAEoCSKBAQoSSW5zdGFsbGF0aW9uQWNjZXNzEgoKAmlkGAEgASgJEg8KB2FjY291bnQYAiABKAkSFAoMb3JnYW5pemF0aW9uGAMgASgIEg8KB2dyYW50ZWQYBCABKAgSEQoJc3VzcGVuZGVkGAUgASgIEhQKDHNldHRpbmdzX3VybBgGIAEoCSJ4CgpSZXBvc2l0b3J5EgoKAmlkGAEgASgJEhEKCWZ1bGxfbmFtZRgCIAEoCRIRCgljbG9uZV91cmwYAyABKAkSFgoOZGVmYXVsdF9icmFuY2gYBCABKAkSDwoHcHJpdmF0ZRgFIAEoCBIPCgd3ZWJfdXJsGAYgASgJIjIKD1ZhbGlkYXRlUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEgsKA3JlZhgCIAEoCSJHChBWYWxpZGF0ZVJlc3BvbnNlEjMKC2RpYWdub3N0aWNzGAEgASgLMh4ua2lsZC5jb21wb25lbnQudjEuRGlhZ25vc3RpY3MiNwoXTGlzdFJlcG9zaXRvcmllc1JlcXVlc3QSDQoFcXVlcnkYASABKAkSDQoFbGltaXQYAiABKA0iTAoYTGlzdFJlcG9zaXRvcmllc1Jlc3BvbnNlEjAKDHJlcG9zaXRvcmllcxgBIAMoCzIaLmtpbGQuc291cmNlLnYxLlJlcG9zaXRvcnkilgEKE1BhcnNlV2ViaG9va1JlcXVlc3QSQQoHaGVhZGVycxgBIAMoCzIwLmtpbGQuc291cmNlLnYxLlBhcnNlV2ViaG9va1JlcXVlc3QuSGVhZGVyc0VudHJ5EgwKBGJvZHkYAiABKAwaLgoMSGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi9QIKC1NvdXJjZUV2ZW50EicKBHR5cGUYASABKA4yGS5raWxkLnNvdXJjZS52MS5FdmVudFR5cGUSEgoKcmVwb3NpdG9yeRgCIAEoCRILCgNyZWYYAyABKAkSDgoGY29tbWl0GAQgASgJEg4KBmJlZm9yZRgFIAEoCRIRCglwcl9udW1iZXIYBiABKA0SFAoMcHJfZnJvbV9mb3JrGAcgASgIEg4KBmF1dGhvchgIIAEoCRIPCgdtZXNzYWdlGAkgASgJEikKCGNpX3N0YXRlGAogASgOMhcua2lsZC5zb3VyY2UudjEuQ0lTdGF0ZRITCgtkZWxpdmVyeV9pZBgLIAEoCRIOCgZmb3JjZWQYDCABKAgSDwoHY3JlYXRlZBgNIAEoCBITCgtleHRlcm5hbF9pZBgOIAEoCRIPCgdhcHByb3ZlGA8gASgIEhgKEHNlbmRlcl9jYW5fd3JpdGUYECABKAgSEQoJc2VuZGVyX2lkGBEgASgJIkMKFFBhcnNlV2ViaG9va1Jlc3BvbnNlEisKBmV2ZW50cxgBIAMoCzIbLmtpbGQuc291cmNlLnYxLlNvdXJjZUV2ZW50IkkKF0xpc3RDaGFuZ2VkRmlsZXNSZXF1ZXN0EhIKCnJlcG9zaXRvcnkYASABKAkSDAoEYmFzZRgCIAEoCRIMCgRoZWFkGAMgASgJIjwKGExpc3RDaGFuZ2VkRmlsZXNSZXNwb25zZRINCgVwYXRocxgBIAMoCRIRCgl0cnVuY2F0ZWQYAiABKAgiMgocSXNzdWVDbG9uZUNyZWRlbnRpYWxzUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJIm0KHUlzc3VlQ2xvbmVDcmVkZW50aWFsc1Jlc3BvbnNlEhEKCWNsb25lX3VybBgBIAEoCRIQCgh1c2VybmFtZRgCIAEoCRIQCghwYXNzd29yZBgDIAEoCRIVCg1leHBpcmVzX2F0X21zGAQgASgDIkoKBUNoZWNrEgwKBG5hbWUYASABKAkSJgoFc3RhdGUYAiABKA4yFy5raWxkLnNvdXJjZS52MS5DSVN0YXRlEgsKA3VybBgDIAEoCSJiChFHZXRDSVN0YXRlUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEg4KBmNvbW1pdBgCIAEoCRITCgtvbmx5X2NoZWNrcxgDIAMoCRIUCgxhY3Rpb25zX29ubHkYBCABKAgiYwoSR2V0Q0lTdGF0ZVJlc3BvbnNlEiYKBXN0YXRlGAEgASgOMhcua2lsZC5zb3VyY2UudjEuQ0lTdGF0ZRIlCgZjaGVja3MYAiADKAsyFS5raWxkLnNvdXJjZS52MS5DaGVjayLzAQoTUmVwb3J0U3RhdHVzUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEg4KBmNvbW1pdBgCIAEoCRIoCgRraW5kGAMgASgOMhoua2lsZC5zb3VyY2UudjEuUmVwb3J0S2luZBINCgVzdGF0ZRgEIAEoCRILCgN1cmwYBSABKAkSEwoLZGVzY3JpcHRpb24YBiABKAkSEQoJcHJfbnVtYmVyGAcgASgNEgwKBGJvZHkYCCABKAkSEwoLZW52aXJvbm1lbnQYCSABKAkSEwoLZXh0ZXJuYWxfaWQYCiABKAkSEgoKY2hlY2tfbmFtZRgLIAEoCSIiChRSZXBvcnRTdGF0dXNSZXNwb25zZRIKCgJpZBgBIAEoCSI/CgtQb2xsUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEgwKBHJlZnMYAiADKAkSDgoGY3Vyc29yGAMgASgMIksKDFBvbGxSZXNwb25zZRIrCgZldmVudHMYASADKAsyGy5raWxkLnNvdXJjZS52MS5Tb3VyY2VFdmVudBIOCgZjdXJzb3IYAiABKAwq+wEKCUV2ZW50VHlwZRIaChZFVkVOVF9UWVBFX1VOU1BFQ0lGSUVEEAASEwoPRVZFTlRfVFlQRV9QVVNIEAESGAoURVZFTlRfVFlQRV9QUl9PUEVORUQQAhIZChVFVkVOVF9UWVBFX1BSX1VQREFURUQQAxIYChRFVkVOVF9UWVBFX1BSX0NMT1NFRBAEEhoKFkVWRU5UX1RZUEVfQ0lfRklOSVNIRUQQBRIaChZFVkVOVF9UWVBFX1JFRl9ERUxFVEVEEAYSFwoTRVZFTlRfVFlQRV9BUFBST1ZBTBAHEh0KGUVWRU5UX1RZUEVfQUNDRVNTX0NIQU5HRUQQCCp4CgdDSVN0YXRlEhgKFENJX1NUQVRFX1VOU1BFQ0lGSUVEEAASEQoNQ0lfU1RBVEVfTk9ORRABEhQKEENJX1NUQVRFX1BFTkRJTkcQAhIUChBDSV9TVEFURV9TVUNDRVNTEAMSFAoQQ0lfU1RBVEVfRkFJTFVSRRAEKqABCgpSZXBvcnRLaW5kEhsKF1JFUE9SVF9LSU5EX1VOU1BFQ0lGSUVEEAASHQoZUkVQT1JUX0tJTkRfQ09NTUlUX1NUQVRVUxABEhoKFlJFUE9SVF9LSU5EX0RFUExPWU1FTlQQAhIaChZSRVBPUlRfS0lORF9QUl9DT01NRU5UEAMSHgoaUkVQT1JUX0tJTkRfQVBQUk9WQUxfQ0hFQ0sQBDLUBgoNU291cmNlU2VydmljZRJiCg9HZXRDYXBhYmlsaXRpZXMSJi5raWxkLnNvdXJjZS52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gicua2lsZC5zb3VyY2UudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USTQoIVmFsaWRhdGUSHy5raWxkLnNvdXJjZS52MS5WYWxpZGF0ZVJlcXVlc3QaIC5raWxkLnNvdXJjZS52MS5WYWxpZGF0ZVJlc3BvbnNlEmUKEExpc3RSZXBvc2l0b3JpZXMSJy5raWxkLnNvdXJjZS52MS5MaXN0UmVwb3NpdG9yaWVzUmVxdWVzdBooLmtpbGQuc291cmNlLnYxLkxpc3RSZXBvc2l0b3JpZXNSZXNwb25zZRJZCgxQYXJzZVdlYmhvb2sSIy5raWxkLnNvdXJjZS52MS5QYXJzZVdlYmhvb2tSZXF1ZXN0GiQua2lsZC5zb3VyY2UudjEuUGFyc2VXZWJob29rUmVzcG9uc2USZQoQTGlzdENoYW5nZWRGaWxlcxInLmtpbGQuc291cmNlLnYxLkxpc3RDaGFuZ2VkRmlsZXNSZXF1ZXN0Gigua2lsZC5zb3VyY2UudjEuTGlzdENoYW5nZWRGaWxlc1Jlc3BvbnNlEnQKFUlzc3VlQ2xvbmVDcmVkZW50aWFscxIsLmtpbGQuc291cmNlLnYxLklzc3VlQ2xvbmVDcmVkZW50aWFsc1JlcXVlc3QaLS5raWxkLnNvdXJjZS52MS5Jc3N1ZUNsb25lQ3JlZGVudGlhbHNSZXNwb25zZRJTCgpHZXRDSVN0YXRlEiEua2lsZC5zb3VyY2UudjEuR2V0Q0lTdGF0ZVJlcXVlc3QaIi5raWxkLnNvdXJjZS52MS5HZXRDSVN0YXRlUmVzcG9uc2USWQoMUmVwb3J0U3RhdHVzEiMua2lsZC5zb3VyY2UudjEuUmVwb3J0U3RhdHVzUmVxdWVzdBokLmtpbGQuc291cmNlLnYxLlJlcG9ydFN0YXR1c1Jlc3BvbnNlEkEKBFBvbGwSGy5raWxkLnNvdXJjZS52MS5Qb2xsUmVxdWVzdBocLmtpbGQuc291cmNlLnYxLlBvbGxSZXNwb25zZUI3WjVnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL3NvdXJjZS92MTtzb3VyY2V2MWIGcHJvdG8z", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.source.v1.Capabilities
@@ -97,6 +97,15 @@ export const CapabilitiesSchema: GenMessage<Capabilities> = /*@__PURE__*/
  * @generated from message kild.source.v1.GetCapabilitiesRequest
  */
 export type GetCapabilitiesRequest = Message<"kild.source.v1.GetCapabilitiesRequest"> & {
+  /**
+   * Also report whether the forge granted what approval_checks needs
+   * (GetCapabilitiesResponse.approval_checks_access). It costs forge API
+   * calls, so the core asks on its own interval (gates.github.access_recheck),
+   * after EVENT_TYPE_ACCESS_CHANGED and on "Check again", and caches the answer.
+   *
+   * @generated from field: bool include_access = 1;
+   */
+  includeAccess: boolean;
 };
 
 /**
@@ -114,6 +123,14 @@ export type GetCapabilitiesResponse = Message<"kild.source.v1.GetCapabilitiesRes
    * @generated from field: kild.source.v1.Capabilities capabilities = 1;
    */
   capabilities?: Capabilities | undefined;
+
+  /**
+   * Set when include_access was asked and the provider can tell (GitHub
+   * Apps). Unset: approval checks are assumed to work.
+   *
+   * @generated from field: kild.source.v1.ApprovalChecksAccess approval_checks_access = 2;
+   */
+  approvalChecksAccess?: ApprovalChecksAccess | undefined;
 };
 
 /**
@@ -122,6 +139,114 @@ export type GetCapabilitiesResponse = Message<"kild.source.v1.GetCapabilitiesRes
  */
 export const GetCapabilitiesResponseSchema: GenMessage<GetCapabilitiesResponse> = /*@__PURE__*/
   messageDesc(file_kild_source_v1_source, 2);
+
+/**
+ * Whether the forge lets the provider put approval checks on commits. On
+ * GitHub the App needs the "checks: write" permission, and every installation
+ * must accept it once the App's owner adds it; GitHub's API cannot add a
+ * permission to an existing App, so both steps happen on GitHub
+ * (https://docs.github.com/en/apps/maintaining-github-apps/modifying-a-github-app-registration).
+ *
+ * @generated from message kild.source.v1.ApprovalChecksAccess
+ */
+export type ApprovalChecksAccess = Message<"kild.source.v1.ApprovalChecksAccess"> & {
+  /**
+   * what is needed, as the forge names it: "checks: write"
+   *
+   * @generated from field: string permission = 1;
+   */
+  permission: string;
+
+  /**
+   * @generated from field: string app_name = 2;
+   */
+  appName: string;
+
+  /**
+   * step 1: the App itself has the permission
+   *
+   * @generated from field: bool app_granted = 3;
+   */
+  appGranted: boolean;
+
+  /**
+   * where the App's owner adds it
+   *
+   * @generated from field: string app_settings_url = 4;
+   */
+  appSettingsUrl: string;
+
+  /**
+   * step 2: each installation accepted it
+   *
+   * @generated from field: repeated kild.source.v1.InstallationAccess installations = 5;
+   */
+  installations: InstallationAccess[];
+
+  /**
+   * the forge could not be asked: what happened, why and the fix (the other fields are then unset)
+   *
+   * @generated from field: string error = 6;
+   */
+  error: string;
+};
+
+/**
+ * Describes the message kild.source.v1.ApprovalChecksAccess.
+ * Use `create(ApprovalChecksAccessSchema)` to create a new message.
+ */
+export const ApprovalChecksAccessSchema: GenMessage<ApprovalChecksAccess> = /*@__PURE__*/
+  messageDesc(file_kild_source_v1_source, 3);
+
+/**
+ * @generated from message kild.source.v1.InstallationAccess
+ */
+export type InstallationAccess = Message<"kild.source.v1.InstallationAccess"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * the user or organization login
+   *
+   * @generated from field: string account = 2;
+   */
+  account: string;
+
+  /**
+   * @generated from field: bool organization = 3;
+   */
+  organization: boolean;
+
+  /**
+   * the installation accepted the permission
+   *
+   * @generated from field: bool granted = 4;
+   */
+  granted: boolean;
+
+  /**
+   * suspended installations do not count
+   *
+   * @generated from field: bool suspended = 5;
+   */
+  suspended: boolean;
+
+  /**
+   * where an owner of the account reviews and accepts new permissions
+   *
+   * @generated from field: string settings_url = 6;
+   */
+  settingsUrl: string;
+};
+
+/**
+ * Describes the message kild.source.v1.InstallationAccess.
+ * Use `create(InstallationAccessSchema)` to create a new message.
+ */
+export const InstallationAccessSchema: GenMessage<InstallationAccess> = /*@__PURE__*/
+  messageDesc(file_kild_source_v1_source, 4);
 
 /**
  * @generated from message kild.source.v1.Repository
@@ -167,7 +292,7 @@ export type Repository = Message<"kild.source.v1.Repository"> & {
  * Use `create(RepositorySchema)` to create a new message.
  */
 export const RepositorySchema: GenMessage<Repository> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 3);
+  messageDesc(file_kild_source_v1_source, 5);
 
 /**
  * @generated from message kild.source.v1.ValidateRequest
@@ -191,7 +316,7 @@ export type ValidateRequest = Message<"kild.source.v1.ValidateRequest"> & {
  * Use `create(ValidateRequestSchema)` to create a new message.
  */
 export const ValidateRequestSchema: GenMessage<ValidateRequest> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 4);
+  messageDesc(file_kild_source_v1_source, 6);
 
 /**
  * @generated from message kild.source.v1.ValidateResponse
@@ -208,7 +333,7 @@ export type ValidateResponse = Message<"kild.source.v1.ValidateResponse"> & {
  * Use `create(ValidateResponseSchema)` to create a new message.
  */
 export const ValidateResponseSchema: GenMessage<ValidateResponse> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 5);
+  messageDesc(file_kild_source_v1_source, 7);
 
 /**
  * @generated from message kild.source.v1.ListRepositoriesRequest
@@ -230,7 +355,7 @@ export type ListRepositoriesRequest = Message<"kild.source.v1.ListRepositoriesRe
  * Use `create(ListRepositoriesRequestSchema)` to create a new message.
  */
 export const ListRepositoriesRequestSchema: GenMessage<ListRepositoriesRequest> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 6);
+  messageDesc(file_kild_source_v1_source, 8);
 
 /**
  * @generated from message kild.source.v1.ListRepositoriesResponse
@@ -247,7 +372,7 @@ export type ListRepositoriesResponse = Message<"kild.source.v1.ListRepositoriesR
  * Use `create(ListRepositoriesResponseSchema)` to create a new message.
  */
 export const ListRepositoriesResponseSchema: GenMessage<ListRepositoriesResponse> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 7);
+  messageDesc(file_kild_source_v1_source, 9);
 
 /**
  * @generated from message kild.source.v1.ParseWebhookRequest
@@ -271,7 +396,7 @@ export type ParseWebhookRequest = Message<"kild.source.v1.ParseWebhookRequest"> 
  * Use `create(ParseWebhookRequestSchema)` to create a new message.
  */
 export const ParseWebhookRequestSchema: GenMessage<ParseWebhookRequest> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 8);
+  messageDesc(file_kild_source_v1_source, 10);
 
 /**
  * @generated from message kild.source.v1.SourceEvent
@@ -384,7 +509,7 @@ export type SourceEvent = Message<"kild.source.v1.SourceEvent"> & {
  * Use `create(SourceEventSchema)` to create a new message.
  */
 export const SourceEventSchema: GenMessage<SourceEvent> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 9);
+  messageDesc(file_kild_source_v1_source, 11);
 
 /**
  * @generated from message kild.source.v1.ParseWebhookResponse
@@ -401,7 +526,7 @@ export type ParseWebhookResponse = Message<"kild.source.v1.ParseWebhookResponse"
  * Use `create(ParseWebhookResponseSchema)` to create a new message.
  */
 export const ParseWebhookResponseSchema: GenMessage<ParseWebhookResponse> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 10);
+  messageDesc(file_kild_source_v1_source, 12);
 
 /**
  * @generated from message kild.source.v1.ListChangedFilesRequest
@@ -428,7 +553,7 @@ export type ListChangedFilesRequest = Message<"kild.source.v1.ListChangedFilesRe
  * Use `create(ListChangedFilesRequestSchema)` to create a new message.
  */
 export const ListChangedFilesRequestSchema: GenMessage<ListChangedFilesRequest> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 11);
+  messageDesc(file_kild_source_v1_source, 13);
 
 /**
  * @generated from message kild.source.v1.ListChangedFilesResponse
@@ -452,7 +577,7 @@ export type ListChangedFilesResponse = Message<"kild.source.v1.ListChangedFilesR
  * Use `create(ListChangedFilesResponseSchema)` to create a new message.
  */
 export const ListChangedFilesResponseSchema: GenMessage<ListChangedFilesResponse> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 12);
+  messageDesc(file_kild_source_v1_source, 14);
 
 /**
  * @generated from message kild.source.v1.IssueCloneCredentialsRequest
@@ -469,7 +594,7 @@ export type IssueCloneCredentialsRequest = Message<"kild.source.v1.IssueCloneCre
  * Use `create(IssueCloneCredentialsRequestSchema)` to create a new message.
  */
 export const IssueCloneCredentialsRequestSchema: GenMessage<IssueCloneCredentialsRequest> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 13);
+  messageDesc(file_kild_source_v1_source, 15);
 
 /**
  * @generated from message kild.source.v1.IssueCloneCredentialsResponse
@@ -501,7 +626,7 @@ export type IssueCloneCredentialsResponse = Message<"kild.source.v1.IssueCloneCr
  * Use `create(IssueCloneCredentialsResponseSchema)` to create a new message.
  */
 export const IssueCloneCredentialsResponseSchema: GenMessage<IssueCloneCredentialsResponse> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 14);
+  messageDesc(file_kild_source_v1_source, 16);
 
 /**
  * @generated from message kild.source.v1.Check
@@ -528,7 +653,7 @@ export type Check = Message<"kild.source.v1.Check"> & {
  * Use `create(CheckSchema)` to create a new message.
  */
 export const CheckSchema: GenMessage<Check> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 15);
+  messageDesc(file_kild_source_v1_source, 17);
 
 /**
  * @generated from message kild.source.v1.GetCIStateRequest
@@ -566,7 +691,7 @@ export type GetCIStateRequest = Message<"kild.source.v1.GetCIStateRequest"> & {
  * Use `create(GetCIStateRequestSchema)` to create a new message.
  */
 export const GetCIStateRequestSchema: GenMessage<GetCIStateRequest> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 16);
+  messageDesc(file_kild_source_v1_source, 18);
 
 /**
  * @generated from message kild.source.v1.GetCIStateResponse
@@ -588,7 +713,7 @@ export type GetCIStateResponse = Message<"kild.source.v1.GetCIStateResponse"> & 
  * Use `create(GetCIStateResponseSchema)` to create a new message.
  */
 export const GetCIStateResponseSchema: GenMessage<GetCIStateResponse> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 17);
+  messageDesc(file_kild_source_v1_source, 19);
 
 /**
  * @generated from message kild.source.v1.ReportStatusRequest
@@ -663,7 +788,7 @@ export type ReportStatusRequest = Message<"kild.source.v1.ReportStatusRequest"> 
  * Use `create(ReportStatusRequestSchema)` to create a new message.
  */
 export const ReportStatusRequestSchema: GenMessage<ReportStatusRequest> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 18);
+  messageDesc(file_kild_source_v1_source, 20);
 
 /**
  * @generated from message kild.source.v1.ReportStatusResponse
@@ -682,7 +807,7 @@ export type ReportStatusResponse = Message<"kild.source.v1.ReportStatusResponse"
  * Use `create(ReportStatusResponseSchema)` to create a new message.
  */
 export const ReportStatusResponseSchema: GenMessage<ReportStatusResponse> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 19);
+  messageDesc(file_kild_source_v1_source, 21);
 
 /**
  * @generated from message kild.source.v1.PollRequest
@@ -713,7 +838,7 @@ export type PollRequest = Message<"kild.source.v1.PollRequest"> & {
  * Use `create(PollRequestSchema)` to create a new message.
  */
 export const PollRequestSchema: GenMessage<PollRequest> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 20);
+  messageDesc(file_kild_source_v1_source, 22);
 
 /**
  * @generated from message kild.source.v1.PollResponse
@@ -737,7 +862,7 @@ export type PollResponse = Message<"kild.source.v1.PollResponse"> & {
  * Use `create(PollResponseSchema)` to create a new message.
  */
 export const PollResponseSchema: GenMessage<PollResponse> = /*@__PURE__*/
-  messageDesc(file_kild_source_v1_source, 21);
+  messageDesc(file_kild_source_v1_source, 23);
 
 /**
  * @generated from enum kild.source.v1.EventType
@@ -789,6 +914,15 @@ export enum EventType {
    * @generated from enum value: EVENT_TYPE_APPROVAL = 7;
    */
   APPROVAL = 7,
+
+  /**
+   * What the forge granted the provider changed (GitHub: an installation
+   * accepted new permissions, or was installed, removed or suspended). No
+   * repository; the core asks GetCapabilities with include_access again.
+   *
+   * @generated from enum value: EVENT_TYPE_ACCESS_CHANGED = 8;
+   */
+  ACCESS_CHANGED = 8,
 }
 
 /**

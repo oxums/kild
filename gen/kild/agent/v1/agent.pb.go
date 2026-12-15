@@ -776,6 +776,8 @@ type ComponentInstance struct {
 	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	Healthy       bool                   `protobuf:"varint,5,opt,name=healthy,proto3" json:"healthy,omitempty"`
 	Kind          string                 `protobuf:"bytes,6,opt,name=kind,proto3" json:"kind,omitempty"`
+	Config        []byte                 `protobuf:"bytes,7,opt,name=config,proto3" json:"config,omitempty"`                           // JSON instance config, secrets redacted (empty from agents older than this field)
+	SecretsSet    []string               `protobuf:"bytes,8,rep,name=secrets_set,json=secretsSet,proto3" json:"secrets_set,omitempty"` // JSON pointers of the secrets that have a value
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -850,6 +852,20 @@ func (x *ComponentInstance) GetKind() string {
 		return x.Kind
 	}
 	return ""
+}
+
+func (x *ComponentInstance) GetConfig() []byte {
+	if x != nil {
+		return x.Config
+	}
+	return nil
+}
+
+func (x *ComponentInstance) GetSecretsSet() []string {
+	if x != nil {
+		return x.SecretsSet
+	}
+	return nil
 }
 
 type ListComponentsRequest struct {
@@ -1090,14 +1106,17 @@ const file_kild_agent_v1_agent_proto_rawDesc = "" +
 	"\adry_run\x18\x03 \x01(\bR\x06dryRun\"X\n" +
 	"\x13PruneImagesResponse\x12\x18\n" +
 	"\aremoved\x18\x01 \x03(\tR\aremoved\x12'\n" +
-	"\x0freclaimed_bytes\x18\x02 \x01(\x04R\x0ereclaimedBytes\"\xa1\x01\n" +
+	"\x0freclaimed_bytes\x18\x02 \x01(\x04R\x0ereclaimedBytes\"\xda\x01\n" +
 	"\x11ComponentInstance\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1c\n" +
 	"\tcomponent\x18\x02 \x01(\tR\tcomponent\x12\x14\n" +
 	"\x05state\x18\x03 \x01(\tR\x05state\x12\x16\n" +
 	"\x06reason\x18\x04 \x01(\tR\x06reason\x12\x18\n" +
 	"\ahealthy\x18\x05 \x01(\bR\ahealthy\x12\x12\n" +
-	"\x04kind\x18\x06 \x01(\tR\x04kind\"\x17\n" +
+	"\x04kind\x18\x06 \x01(\tR\x04kind\x12\x16\n" +
+	"\x06config\x18\a \x01(\fR\x06config\x12\x1f\n" +
+	"\vsecrets_set\x18\b \x03(\tR\n" +
+	"secretsSet\"\x17\n" +
 	"\x15ListComponentsRequest\"Z\n" +
 	"\x16ListComponentsResponse\x12@\n" +
 	"\n" +

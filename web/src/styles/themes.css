@@ -70,6 +70,7 @@
   --color-note-line: #0000001a;
   --color-shadow: #1b1b2a59;
   --color-term-cyan: #0e7f7b;
+  --color-term-pink: #b4317a;
 }
 
 /* ---------------------------------------------------------- high contrast */
@@ -122,6 +123,7 @@
   --color-note-fg: #ffffff;
   --color-note-line: #ffffffcc;
   --color-term-cyan: #8ae6e2;
+  --color-term-pink: #ffb3de;
 }
 
 /* Theme switches never animate every colour on the page: transitions are off

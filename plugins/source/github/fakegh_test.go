@@ -44,8 +44,10 @@ type fakeGH struct {
 	comments    map[string][]map[string]any // "acme/web#7"
 	tagObjects  map[string]string           // annotated tag sha → commit sha
 	nextID      int64
-	rateLimit   string // "403" or "429"
-	forbid      string // path substring answered 403 "Resource not accessible by integration"
+	rateLimit   string                      // "403" or "429"
+	forbid      string                      // path substring answered 403 "Resource not accessible by integration"
+	appPerms    map[string]string           // GET /app permissions
+	instPerms   map[int64]map[string]string // the permissions each installation accepted
 }
 
 type fakeRepo struct {
@@ -90,18 +92,23 @@ func newFakeGH(t *testing.T) *fakeGH {
 		},
 		suspended: map[int64]bool{}, tokens: map[string]fakeToken{}, checkRuns: map[string][]map[string]any{}, statuses: map[string][]map[string]any{},
 		depStatuses: map[string][]map[string]any{}, comments: map[string][]map[string]any{}, tagObjects: map[string]string{},
+		appPerms:  map[string]string{"checks": "write", "contents": "read"},
+		instPerms: map[int64]map[string]string{1: {"checks": "write", "contents": "read"}, 2: {"checks": "write", "contents": "read"}},
 	}
 	mux := http.NewServeMux()
 	app := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, f.wrap(true, h)) }
 	inst := func(pattern string, h http.HandlerFunc) { mux.HandleFunc(pattern, f.wrap(false, h)) }
 
 	app("GET /app", func(w http.ResponseWriter, r *http.Request) {
-		f.json(w, 200, map[string]any{"name": "Kild Test", "slug": "kild-test", "html_url": "https://github.test/apps/kild-test"})
+		f.json(w, 200, map[string]any{"name": "Kild Test", "slug": "kild-test", "html_url": "https://github.test/apps/kild-test",
+			"owner": map[string]any{"login": "acme", "type": "Organization"}, "permissions": f.appPerms})
 	})
 	app("GET /app/installations", func(w http.ResponseWriter, r *http.Request) {
 		f.paged(w, r, []any{
-			map[string]any{"id": 1, "account": map[string]any{"login": "acme"}, "suspended_at": nil},
-			map[string]any{"id": 2, "account": map[string]any{"login": "other"}, "suspended_at": nil},
+			map[string]any{"id": 1, "account": map[string]any{"login": "acme", "type": "Organization"}, "suspended_at": nil, "permissions": f.instPerms[1],
+				"html_url": "https://github.test/organizations/acme/settings/installations/1"},
+			map[string]any{"id": 2, "account": map[string]any{"login": "other", "type": "User"}, "suspended_at": nil, "permissions": f.instPerms[2],
+				"html_url": "https://github.test/settings/installations/2"},
 		}, nil)
 	})
 	app("POST /app/installations/{id}/access_tokens", func(w http.ResponseWriter, r *http.Request) {
@@ -206,7 +213,7 @@ func newFakeGH(t *testing.T) *fakeGH {
 	})
 	// Approval checks (gates): created per commit, edited in place by id.
 	inst("POST /repos/{o}/{r}/check-runs", func(w http.ResponseWriter, r *http.Request) {
-		if f.repo(w, r) == nil {
+		if f.repo(w, r) == nil || !f.mayWriteChecks(w, r) {
 			return
 		}
 		var b map[string]any
@@ -218,7 +225,7 @@ func newFakeGH(t *testing.T) *fakeGH {
 		f.json(w, 201, map[string]any{"id": f.nextID})
 	})
 	inst("PATCH /repos/{o}/{r}/check-runs/{id}", func(w http.ResponseWriter, r *http.Request) {
-		if f.repo(w, r) == nil {
+		if f.repo(w, r) == nil || !f.mayWriteChecks(w, r) {
 			return
 		}
 		var b map[string]any
@@ -354,6 +361,16 @@ func toAny(in []map[string]any) []any {
 		out[i] = v
 	}
 	return out
+}
+
+// mayWriteChecks answers 403 as GitHub does when the token's installation has not accepted checks: write.
+func (f *fakeGH) mayWriteChecks(w http.ResponseWriter, r *http.Request) bool {
+	if f.instPerms[f.tokens[bearer(r)].inst]["checks"] == "write" {
+		return true
+	}
+	w.Header().Set("X-Accepted-GitHub-Permissions", "checks=write")
+	f.json(w, 403, map[string]any{"message": "Resource not accessible by integration"})
+	return false
 }
 
 func bearer(r *http.Request) string {

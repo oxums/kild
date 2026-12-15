@@ -4,15 +4,18 @@
 // changes details (https://docs.railway.com/guides/staged-changes) and
 // GitHub's split diff colouring. Each change is a small YAML-like document
 // (./diff.ts) diffed with @pierre/diffs (diffs.com), lazy-loaded with a
-// same-size plain-text placeholder so nothing shifts when it arrives.
+// same-size plain-text placeholder so nothing shifts when it arrives. Each
+// change carries what applying it needs (D74) as a badge (Deploy, Restart,
+// Instant), and the primary action follows the most of them.
 import { useQueryClient } from "@tanstack/react-query";
-import { Braces, ClipboardCopy, Eye, EyeOff, Rocket, Route, Trash2, Undo2 } from "lucide-react";
+import { Braces, Check, ClipboardCopy, Eye, EyeOff, RotateCw, Rocket, Route, Trash2, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 import { api } from "@/api/api";
 import { qk, useChangeset, useEnvironmentView } from "@/api/queries";
-import type { EnvironmentView, JsonSchema, StagedChange } from "@/api/types";
+import type { EnvironmentView, Impact, JsonSchema, StagedChange } from "@/api/types";
 import { cn } from "@/lib/cn";
+import { impactBadge, maxImpact } from "@/lib/impact";
 import { useReduce, useSpring } from "@/lib/motion";
 import { applyStaged, copy, discard, errorText, refreshEnv, restage } from "@/panel/ops";
 import { ResourceIcon } from "@/panel/ResourceIcon";
@@ -20,6 +23,8 @@ import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { Sheet } from "@/ui/dialog";
+import { SwapLabel } from "@/ui/swap-label";
+import { Tip } from "@/ui/tooltip";
 import { EmptyState } from "@/ui/empty-state";
 import { useContextMenu } from "@/ui/context-menu";
 import { Input } from "@/ui/input";
@@ -43,6 +48,7 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
   const groups = new Map<string, StagedChange[]>();
   for (const c of changes) groups.set(c.resourceId, [...(groups.get(c.resourceId) ?? []), c]);
   const suggested = suggestMessage(changes);
+  const impact = changeset?.impact ?? maxImpact(changes.map((c) => c.impact ?? "deploy"));
   const nameOf = (id: string) => view?.resources.find((x) => x.id === id)?.name;
 
   // Start fetching the diff renderer as the sheet opens, so it's usually there before the rows are.
@@ -81,11 +87,16 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
       const r = await applyStaged(envId, { message: message.trim() || suggested, deploy });
       if (!r) return;
       qc.setQueryData<EnvironmentView>(qk.env(envId), (v) => (v ? { ...v, changeset: null } : v));
+      const n = `${r.deployments.length} ${r.deployments.length === 1 ? "service is" : "services are"}`;
       toast({
-        title: deploy ? `Deploying revision ${r.revision}` : `Applied revision ${r.revision}`,
-        description: deploy
-          ? `${r.deployments.length} ${r.deployments.length === 1 ? "service is" : "services are"} building.`
-          : "Saved without redeploying. Deploy when you're ready.",
+        title: !deploy || impact === "none" ? `Applied revision ${r.revision}` : impact === "restart" ? `Restarting revision ${r.revision}` : `Deploying revision ${r.revision}`,
+        description: !deploy
+          ? "Saved without redeploying. Deploy when you're ready."
+          : impact === "none"
+            ? "Nothing needed a restart."
+            : impact === "restart"
+              ? `${n} restarting with the new settings, no rebuild.`
+              : `${n} building.`,
         tone: "success",
       });
       setMessage("");
@@ -148,11 +159,31 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
                 Discard all
               </Button>
               <span className="flex-1" />
-              <Button variant="secondary" size="sm" onClick={() => apply(false)}>
+              <Button variant="secondary" size="sm" onClick={() => apply(false)} disabled={impact === "none"} title={impact === "none" ? "Nothing here needs a deploy" : undefined}>
                 Apply without deploying
               </Button>
-              <Button variant="primary" size="sm" icon={Rocket} onClick={() => apply(true)}>
-                Apply & deploy <Kbd keys={["mod", "enter"]} className="text-bg/60" />
+              <Button variant="primary" size="sm" onClick={() => apply(true)}>
+                <SwapLabel
+                  active={impact}
+                  items={{
+                    deploy: (
+                      <>
+                        <Rocket /> Apply & deploy
+                      </>
+                    ),
+                    restart: (
+                      <>
+                        <RotateCw /> Apply & restart
+                      </>
+                    ),
+                    none: (
+                      <>
+                        <Check /> Apply
+                      </>
+                    ),
+                  }}
+                />
+                <Kbd keys={["mod", "enter"]} className="text-bg/60" />
               </Button>
             </div>
           </div>
@@ -290,12 +321,31 @@ function ChangeRow({ c, schema, doc, onDiscard, onToggleReveal, onDiscardGroup, 
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           {c.path && <span className="truncate font-mono text-xs text-fg">{c.path}</span>}
-          <span className="truncate text-2xs text-fg-subtle">{c.summary}</span>
+          <span className="min-w-0 flex-1 truncate text-2xs text-fg-subtle">{c.summary}</span>
+          {c.impact && <ImpactBadge impact={c.impact} />}
         </div>
         <ChangeDiff before={before} after={after} name={`${c.id}.yaml`} />
       </div>
       <IconButton label="Discard this change" icon={Undo2} size="icon-sm" className="opacity-60 group-hover:opacity-100" onClick={onDiscard} />
     </motion.li>
+  );
+}
+
+const impactTone = {
+  deploy: "text-fg-subtle shadow-[inset_0_0_0_1px_var(--color-line)]",
+  restart: "text-accent shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent),transparent_70%)]",
+  none: "text-live shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-live),transparent_70%)]",
+} as const;
+
+/** What applying a change needs (D74), with the reason on hover. */
+function ImpactBadge({ impact }: { impact: Impact }) {
+  const b = impactBadge[impact];
+  return (
+    <Tip content={b.hint}>
+      <span tabIndex={-1} className={cn("shrink-0 self-center rounded-full px-1.5 text-[10px] leading-4 font-medium", impactTone[impact])}>
+        {b.label}
+      </span>
+    </Tip>
   );
 }
 

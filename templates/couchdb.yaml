@@ -1,0 +1,60 @@
+# Apache CouchDB, one node. Format: docs/templates.md.
+# Sources: the couchdb Docker Official Image (https://hub.docker.com/_/couchdb):
+# COUCHDB_USER/COUCHDB_PASSWORD create the admin (3.x refuses to start without one),
+# COUCHDB_SECRET is the cookie-auth secret, data lives in /opt/couchdb/data, port 5984,
+# and the image creates no system databases. CouchDB docs
+# (https://docs.couchdb.org/en/stable/config/couchdb.html): [couchdb] single_node = true
+# creates _users, _replicator and _global_changes at start. /opt/couchdb/etc is not on
+# the volume, so the start command writes that file on every start, with a fixed uuid
+# (replication checkpoints are keyed by it), then runs the image's own entrypoint.
+# Backups copy the .couch files, which CouchDB documents as safe while it runs
+# (https://docs.couchdb.org/en/stable/maintenance/backups.html); see core/backup.
+services:
+  couchdb:
+    image: couchdb:${VERSION}
+    command: >-
+      printf '[couchdb]\nsingle_node = true\nuuid = %s\n' "$$COUCHDB_UUID" > /opt/couchdb/etc/local.d/kild.ini &&
+      exec tini -- /docker-entrypoint.sh /opt/couchdb/bin/couchdb
+    environment:
+      COUCHDB_USER: admin
+      COUCHDB_PASSWORD: ${{ secret(32) }}
+      COUCHDB_SECRET: ${{ secret(32) }}
+      COUCHDB_UUID: ${{ secret(32, 0123456789abcdef) }}
+    volumes:
+      - data:/opt/couchdb/data
+    x-kild:
+      name: CouchDB
+      kind: database
+      icon: { kind: svgl, value: couchdb }
+      superuser:
+        title: CouchDB root login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; use it for your own client.'
+        from:
+          - env: { user: COUCHDB_USER, password: COUCHDB_PASSWORD }
+      engine: couchdb
+      port: 5984
+      connect: [COUCHDB_URL]
+      exports:
+        COUCHDB_HOST: ${{ KILD_PRIVATE_DOMAIN }}
+        COUCHDB_PORT: "5984"
+        COUCHDB_URL: http://${{ COUCHDB_USER }}:${{ COUCHDB_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:5984
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: couchdb
+  title: CouchDB
+  description: Document database with an HTTP/JSON API and multi-master replication.
+  category: database
+  tags: [document, nosql, json, replication, couchdb]
+  icon: { kind: svgl, value: couchdb }
+  docs: https://docs.couchdb.org/en/stable/
+  quickAdd: true
+  order: 6
+  inputs:
+    - name: VERSION
+      title: Version
+      setting: ui.add.versions.couchdb
+      default: "3.5"

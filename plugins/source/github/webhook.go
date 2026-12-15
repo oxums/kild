@@ -112,9 +112,16 @@ func (s *source) ParseWebhook(ctx context.Context, req *connect.Request[sourcev1
 	}
 	switch event {
 	case "push", "pull_request", "check_suite", "workflow_run", "status":
-	case "installation", "installation_repositories":
+	case "installation_repositories":
 		st.forgetInstallations() // repositories moved between installations
 		return none, nil
+	case "installation":
+		// created, deleted, suspend, unsuspend and new_permissions_accepted all change
+		// whether approval checks work: the core asks GetCapabilities(include_access) again
+		// (https://docs.github.com/en/webhooks/webhook-events-and-payloads#installation).
+		st.forgetInstallations()
+		return connect.NewResponse(&sourcev1.ParseWebhookResponse{Events: []*sourcev1.SourceEvent{
+			{Type: sourcev1.EventType_EVENT_TYPE_ACCESS_CHANGED, DeliveryId: h["x-github-delivery"]}}}), nil
 	default: // ping, check_run, stars…: nothing to act on
 		return none, nil
 	}

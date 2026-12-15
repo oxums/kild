@@ -84,24 +84,24 @@ type GroupMapping struct {
 // SSOProvider is one configured identity provider. The client secret is
 // sealed at rest and never returned.
 type SSOProvider struct {
-	ID             string         `json:"id"`
-	Kind           SSOKind        `json:"kind"`
-	Name           string         `json:"name"`
-	Issuer         string         `json:"issuer,omitempty" doc:"OIDC: the issuer URL; discovery is read from <issuer>/.well-known/openid-configuration."`
-	ClientID       string         `json:"clientId,omitempty" doc:"OIDC only; GitHub uses the App's."`
-	ClientSecret   string         `json:"-"` // sealed; OIDC only
+	ID           string  `json:"id"`
+	Kind         SSOKind `json:"kind"`
+	Name         string  `json:"name"`
+	Issuer       string  `json:"issuer,omitempty" doc:"OIDC: the issuer URL; discovery is read from <issuer>/.well-known/openid-configuration."`
+	ClientID     string  `json:"clientId,omitempty" doc:"OIDC only; GitHub uses the App's."`
+	ClientSecret string  `json:"-"` // sealed; OIDC only
 	// SourceInstanceID: GitHub sign-in uses this g/github instance's App
 	// (client id and secret), so one GitHub App serves repositories and sign-in.
-	SourceInstanceID string `json:"sourceInstanceId,omitempty"`
-	Scopes         []string       `json:"scopes,omitempty"`
-	GroupsClaim    string         `json:"groupsClaim,omitempty" doc:"OIDC claim holding group names (default groups)."`
-	Mappings       []GroupMapping `json:"mappings"`
-	SyncRemove     bool           `json:"syncRemove" doc:"Remove mapped roles a user no longer has a group for, at each sign-in."`
-	AllowedDomains []string       `json:"allowedDomains,omitempty" doc:"Only these email domains may sign in (empty: any)."`
-	AutoCreate     bool           `json:"autoCreate" doc:"Create an account on first sign-in (just-in-time). Off: only existing or invited people."`
-	Enabled        bool           `json:"enabled"`
-	CreatedAt      time.Time      `json:"createdAt"`
-	UpdatedAt      time.Time      `json:"updatedAt"`
+	SourceInstanceID string         `json:"sourceInstanceId,omitempty"`
+	Scopes           []string       `json:"scopes,omitempty"`
+	GroupsClaim      string         `json:"groupsClaim,omitempty" doc:"OIDC claim holding group names (default groups)."`
+	Mappings         []GroupMapping `json:"mappings"`
+	SyncRemove       bool           `json:"syncRemove" doc:"Remove mapped roles a user no longer has a group for, at each sign-in."`
+	AllowedDomains   []string       `json:"allowedDomains,omitempty" doc:"Only these email domains may sign in (empty: any)."`
+	AutoCreate       bool           `json:"autoCreate" doc:"Create an account on first sign-in (just-in-time). Off: only existing or invited people."`
+	Enabled          bool           `json:"enabled"`
+	CreatedAt        time.Time      `json:"createdAt"`
+	UpdatedAt        time.Time      `json:"updatedAt"`
 }
 
 // SSOIdentity links a provider's subject to a user.

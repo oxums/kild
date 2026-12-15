@@ -47,6 +47,7 @@ func (s *Server) register() {
 	s.registerAudit()
 	s.registerShell()           // web terminal (ops_shell.go)
 	s.registerFS()              // file browser (ops_fs.go)
+	s.registerSuperuser()       // superuser setup links and logins (ops_superuser.go)
 	s.registerBulk()            // bulk actions (ops_shell_bulk.go)
 	s.registerInstanceExports() // instance export/import (ops_backup_instance.go)
 	s.registerBackups()         // volume and database backups, restores (ops_backup.go)
@@ -141,7 +142,7 @@ func (s *Server) registerLive() {
 	oapi.AddOperation(&huma.Operation{OperationID: "live-socket", Method: http.MethodGet, Path: "/v1/live", Tags: []string{"Live"},
 		Summary: "Live data WebSocket",
 		Description: "Upgrade to a WebSocket carrying binary protobuf frames (kild.live.v1 ClientFrame / ServerFrame, see proto/kild/live/v1/live.proto). " +
-			"The server sends Hello; the client sends Subscribe{topics, from_seq} and gets an Ack (denied topics listed), then Batch frames per flush tick. " +
+			"The server sends Hello; the client sends Subscribe{topics, from_seq} and gets an Ack (denied topics listed; for from_seq 0, the head_seq to resume from after a drop), then Batch frames per flush tick. " +
 			"Ping every Hello.heartbeat_ms. Resync means refetch over REST and resubscribe from head_seq; Goodbye carries the reason and retry_after_ms.",
 		Responses: map[string]*huma.Response{"101": {Description: "Switching protocols"}, "401": {Description: "Not signed in"}}})
 	oapi.AddOperation(&huma.Operation{OperationID: "live-stream", Method: http.MethodGet, Path: "/v1/live/stream", Tags: []string{"Live"},

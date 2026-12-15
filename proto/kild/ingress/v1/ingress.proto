@@ -56,6 +56,8 @@ message Capabilities {
   repeated string rule_actions = 12;
   // Serves HttpRoute.pages and HttpRoute.maintenance.
   bool custom_pages = 13;
+  // Honours Maintenance.bypass_secret (team members get through, D66).
+  bool maintenance_team_bypass = 14;
 }
 
 message GetCapabilitiesRequest {}
@@ -93,20 +95,46 @@ message TlsPolicy {
 
 // The pages a router serves for a route while the app cannot answer. HTML
 // with the placeholders {{request_id}} and {{status}} left for the router;
-// empty: the router's own page.
+// empty: the router's own page. Pages go only to browsers loading a page
+// (core/router.IsBrowser: a browser User-Agent that is no bot or HTTP
+// library, and Accept naming text/html) unless all_clients; every other
+// request gets what it would get with no page: the proxy's own error for
+// upstream errors, a plain 503 with Retry-After (JSON when it accepts JSON)
+// for maintenance, building and starting (D86).
 message RoutePages {
   string upstream_error_html = 1; // the upstream refused, crashed or timed out
   string deploying_html = 2; // no endpoints
   string waking_html = 3; // the activator gave up waiting
   string maintenance_html = 4;
+  // No endpoints while a deployment is on its way (D86): served
+  // instead of deploying_html.
+  string building_html = 5;
+  // What that deployment is doing: queued, waiting, building or deploying.
+  string building_state = 6;
+  // Retry-After for the building and deploying pages; 0: 5 seconds.
+  uint32 retry_after_seconds = 7;
+  // No endpoints, nothing on its way and the newest deployment failed (D86):
+  // served instead of deploying_html, 503 without Retry-After.
+  string failed_html = 8;
+  // Serve the pages to any request whose Accept names text/html, not only
+  // to browsers (router.pages.browsers_only off).
+  bool all_clients = 9;
 }
 
 // Maintenance mode: answer 503 with the maintenance page, except for the
-// bypass ranges.
+// bypass ranges and team members (D66).
 message Maintenance {
   bool active = 1;
   repeated string bypass_cidrs = 2;
   uint32 retry_after_seconds = 3;
+  // Team members get through: a request with cookie
+  // kild_maintenance=<bypass_secret> (exact match) reaches the app. A request
+  // with query parameter kild_bypass=<bypass_secret> gets a 302 to the same
+  // URL without that parameter, setting that cookie (HttpOnly; SameSite=Lax;
+  // Path=/; Secure over HTTPS; Max-Age=bypass_cookie_max_age_seconds). Empty:
+  // off. 22-128 characters of A-Z a-z 0-9 - _ (core/router.ValidBypassSecret).
+  string bypass_secret = 4;
+  uint32 bypass_cookie_max_age_seconds = 5;
 }
 
 // Endpoints of another service a route rule may send requests to.

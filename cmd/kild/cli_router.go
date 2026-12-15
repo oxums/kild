@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"time"
 
@@ -20,17 +22,34 @@ import (
 
 type apiMaintenance struct {
 	router.Maintenance
-	Active bool `json:"active"`
+	Active          bool   `json:"active"`
+	TeamBypass      bool   `json:"teamBypass"`
+	TeamDefault     bool   `json:"teamDefault"`
+	TeamDefaultFrom string `json:"teamDefaultFrom"`
+}
+
+// openBrowser opens u in the default browser.
+func openBrowser(u string) error {
+	switch runtime.GOOS {
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", u).Start()
+	case "darwin":
+		return exec.Command("open", u).Start()
+	default:
+		return exec.Command("xdg-open", u).Start()
+	}
 }
 
 func init() {
 	var on, off bool
-	var until, bypass, message string
+	var until, bypass, message, team string
 	maint := &cobra.Command{
 		Use:   "maintenance [service]",
 		Short: "Show or switch a service's maintenance mode",
 		Example: `  kild maintenance web
   kild maintenance web --on --until 2h --bypass 203.0.113.7 --message "Database upgrade"
+  kild maintenance web --allow-team          # team members get through (kild maintenance open web)
+  kild maintenance web --allow-team=inherit  # back to router.maintenance.allow_team
   kild maintenance web --off`,
 		Args: cobra.MaximumNArgs(1), ValidArgsFunction: completeServices,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -42,9 +61,21 @@ func init() {
 			if err := s.c.do(cmd.Context(), http.MethodGet, resPath(s, "/maintenance"), nil, nil, &cur); err != nil {
 				return err
 			}
-			if on || off {
+			if on || off || team != "" {
 				m := cur.Maintenance
-				m.Enabled = on
+				m.Enabled = on || !off && m.Enabled
+				switch team {
+				case "":
+				case "on", "true":
+					m.AllowTeam = &[]bool{true}[0]
+				case "off", "false":
+					m.AllowTeam = &[]bool{false}[0]
+				case "inherit":
+					m.AllowTeam = nil
+				default:
+					return &cliError{What: "--allow-team=" + team + " is not on, off or inherit", Why: "It says whether people with access to the service get past the maintenance page.",
+						Fix: "Pick one:", Cmd: "kild maintenance " + s.name + " --allow-team=on", Code: "usage"}
+				}
 				if on {
 					m.StartsAt = nil
 					if until != "" {
@@ -65,7 +96,7 @@ func init() {
 						return err
 					}
 				}
-				body := map[string]any{"enabled": m.Enabled, "startsAt": m.StartsAt, "endsAt": m.EndsAt, "bypass": m.Bypass, "retryAfter": m.RetryAfter, "message": m.Message, "confirm": true}
+				body := map[string]any{"enabled": m.Enabled, "startsAt": m.StartsAt, "endsAt": m.EndsAt, "bypass": m.Bypass, "retryAfter": m.RetryAfter, "message": m.Message, "allowTeam": m.AllowTeam, "confirm": true}
 				if err := s.c.do(cmd.Context(), http.MethodPut, resPath(s, "/maintenance"), nil, body, &cur); err != nil {
 					return err
 				}
@@ -80,6 +111,9 @@ func init() {
 					end = " until " + cur.EndsAt.Local().Format("Jan 2 15:04")
 				}
 				stdout.step("maintenance", gWarn, s.name+" is in maintenance"+end+". Switch it off with: kild maintenance "+s.name+" --off")
+				if cur.TeamBypass {
+					stdout.step("maintenance", gInfo, "Team members get through. Open it as one with: kild maintenance open "+s.name)
+				}
 			case cur.Enabled:
 				stdout.step("maintenance", gInfo, s.name+" has maintenance scheduled from "+cur.StartsAt.Local().Format("Jan 2 15:04"))
 			default:
@@ -93,7 +127,46 @@ func init() {
 	maint.Flags().StringVar(&until, "until", "", "with --on: end after this long (e.g. 2h)")
 	maint.Flags().StringVar(&bypass, "bypass", "", "with --on: addresses or ranges that still reach the app, comma-separated")
 	maint.Flags().StringVar(&message, "message", "", "with --on: why (activity feed and notifications)")
+	maint.Flags().StringVar(&team, "allow-team", "", "team members get through: on, off or inherit (router.maintenance.allow_team)")
+	maint.Flags().Lookup("allow-team").NoOptDefVal = "on"
 	maint.MarkFlagsMutuallyExclusive("on", "off")
+
+	var printOnly bool
+	var path string
+	open := &cobra.Command{
+		Use:   "open [service]",
+		Short: "Open a service in maintenance as a team member",
+		Long: "Gets a link past the maintenance page (POST /v1/resources/{id}/maintenance/bypass-link) and opens it in your browser, which then\n" +
+			"keeps getting through for router.maintenance.bypass_ttl. Anyone holding the link gets through until maintenance is switched off.",
+		Example: `  kild maintenance open web
+  kild maintenance open web --path /admin --print`,
+		Args: cobra.MaximumNArgs(1), ValidArgsFunction: completeServices,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			s, err := resolveService(cmd, first(args))
+			if err != nil {
+				return err
+			}
+			var link struct {
+				URL       string    `json:"url"`
+				ExpiresAt time.Time `json:"expiresAt"`
+			}
+			if err := s.c.do(cmd.Context(), http.MethodPost, resPath(s, "/maintenance/bypass-link"), url.Values{"path": {path}}, nil, &link); err != nil {
+				return err
+			}
+			if flagJSON {
+				return printJSONValue(link)
+			}
+			if !printOnly && openBrowser(link.URL) == nil {
+				stdout.step("maintenance", gOK, "Opened "+s.name+" as a team member; this browser gets through until "+link.ExpiresAt.Local().Format("Jan 2 15:04"))
+				return nil
+			}
+			fmt.Println(link.URL)
+			return nil
+		},
+	}
+	open.Flags().BoolVar(&printOnly, "print", false, "print the link instead of opening it")
+	open.Flags().StringVar(&path, "path", "/", "where to land, e.g. /admin")
+	maint.AddCommand(cli(clientFlags(open)))
 	root.AddCommand(cli(clientFlags(maint)))
 
 	var tryMethod, tryIP string

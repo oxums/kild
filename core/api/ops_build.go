@@ -69,22 +69,23 @@ func (s *Server) sourceClient(id string) (sourcev1connect.SourceServiceClient, e
 	return build.SourceClient(s.host, id)
 }
 
+// sourceInstances lists the source provider instances.
+func (s *Server) sourceInstances(context.Context) ([]string, error) {
+	if s.host == nil {
+		return nil, nil
+	}
+	var ids []string
+	for _, i := range build.Instances(s.host, "source") {
+		ids = append(ids, i.ID)
+	}
+	return ids, nil
+}
+
 func (s *Server) registerBuild() {
 	b := &buildState{states: map[string]githubState{}}
 	s.builds = b
 	b.trigger = build.NewTrigger(build.Options{Store: s.st, Config: s.cfg, Jobs: s.jobs, Logger: s.log.With("area", "build"),
-		Source: s.sourceClient,
-		Sources: func(context.Context) ([]string, error) {
-			if s.host == nil {
-				return nil, nil
-			}
-			var ids []string
-			for _, i := range build.Instances(s.host, "source") {
-				ids = append(ids, i.ID)
-			}
-			return ids, nil
-		},
-		Deploy: s.deployPush})
+		Source: s.sourceClient, Sources: s.sourceInstances, Deploy: s.deployPush})
 	tags := []string{"Builds"}
 
 	type detectIn struct {

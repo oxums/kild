@@ -1,0 +1,63 @@
+# Grafana: dashboards, alerting and exploration for metrics, logs and traces.
+# Followed the official docs:
+#   https://grafana.com/docs/grafana/latest/setup-grafana/installation/docker/   (image grafana/grafana, port 3000, /var/lib/grafana)
+#   https://grafana.com/docs/grafana/latest/setup-grafana/configure-grafana/     (GF_<SECTION>_<KEY> variables: security.admin_user/admin_password,
+#                                                                                server.root_url, plugins.preinstall, analytics.reporting_enabled)
+# Its own database is SQLite in the volume, Grafana's default. The admin password is generated and
+# set on the first start only: change it in Grafana afterwards (the variable then no longer applies).
+services:
+  grafana:
+    image: grafana/grafana:${VERSION}
+    environment:
+      GF_SERVER_ROOT_URL: https://${{ KILD_PUBLIC_DOMAIN }}/
+      GF_SECURITY_ADMIN_USER: ${ADMIN_USER}
+      GF_SECURITY_ADMIN_PASSWORD: ${{ secret(24) }}
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL: ${PLUGINS}
+    ports: ["3000"]
+    volumes: ["data:/var/lib/grafana"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    x-kild:
+      name: Grafana
+      icon: { kind: svgl, value: grafana }
+      superuser:
+        title: Grafana admin login
+        kind: credentials
+        hint: 'Set on the first start only. After you change the password in Grafana, this one no longer works.'
+        from:
+          - env: { user: GF_SECURITY_ADMIN_USER, password: GF_SECURITY_ADMIN_PASSWORD }
+      domains:
+        - port: 3000
+volumes:
+  data:
+    x-kild: { size: 2GiB, backup: true }
+x-kild:
+  version: 1
+  id: grafana
+  title: Grafana
+  description: Dashboards and alerting for your metrics, logs and traces, with a generated admin login.
+  category: tool
+  tags: [monitoring, dashboards, observability, metrics]
+  icon: { kind: svgl, value: grafana }
+  docs: https://grafana.com/docs/grafana/latest/setup-grafana/installation/docker/
+  order: 32
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "13.3"
+      description: Tag of grafana/grafana (the open-source edition). A minor line (13.3) follows its patch releases.
+    - name: ADMIN_USER
+      title: Admin username
+      default: admin
+      pattern: '[A-Za-z0-9._@-]+'
+    - name: PLUGINS
+      title: Plugins to install
+      placeholder: grafana-clock-panel, grafana-piechart-panel
+      group: Advanced
+      description: Plugin ids, separated by commas; installed when Grafana starts (GF_PLUGINS_PREINSTALL).

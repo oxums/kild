@@ -18,6 +18,8 @@ export interface SearchHit {
   key: number[];
   /** Some word only matched as a scattered subsequence (a typo forgiveness, not a real hit). */
   fuzzy: boolean;
+  /** The query is this setting's key, whole: it ranks first and gets focus (VS Code's "@id:" search). */
+  exact?: boolean;
 }
 
 /** A doc with its fields lowercased once, so a keystroke does no per-doc string work. */
@@ -32,9 +34,18 @@ export function prepareDoc(doc: SearchDoc): PreparedDoc {
   };
 }
 
-/** Lowercased words of a query; split once per keystroke, not once per doc. */
+/**
+ * Lowercased words of a query; split once per keystroke, not once per doc.
+ * A pasted key keeps working with VS Code's "@id:" prefix, quotes or backticks
+ * around it, or a trailing full stop ("set `router.maintenance.max_bypass`.").
+ */
 export function splitQuery(query: string): string[] {
-  return query.toLowerCase().split(/\s+/).filter(Boolean);
+  return query
+    .toLowerCase()
+    .replace(/(^|\s)@id:/g, "$1")
+    .split(/\s+/)
+    .map((w) => w.replace(/^[`"'“‘(]+|[`"'”’),;:.]+$/g, ""))
+    .filter(Boolean);
 }
 
 /** Shared so an empty query hands every row the same object and memoised rows skip re-rendering. */
@@ -94,6 +105,10 @@ export function matchWords(doc: PreparedDoc, words: string[]): SearchHit | null 
       continue;
     }
     return null;
+  }
+  if (words.length === 1 && l.key === words[0]) {
+    hit.score += 1000;
+    hit.exact = true;
   }
   return hit;
 }

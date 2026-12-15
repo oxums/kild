@@ -68,11 +68,12 @@ func FromDokploy(compose, config []byte, id string) ([]byte, map[string]string, 
 		if d.Port > 0 {
 			ports[d.ServiceName] = append(ports[d.ServiceName], d.Port)
 		}
-		note := fmt.Sprintf("%s: give it a public domain on port %d (Networking › Generate domain)", d.ServiceName, d.Port)
-		if d.Path != "" && d.Path != "/" {
-			note += "; Dokploy served it under " + d.Path
+		switch {
+		case d.Port == 0:
+			notes = append(notes, fmt.Sprintf("%s: Dokploy's domain names no port; give it a public domain in Networking › Generate domain", d.ServiceName))
+		case d.Path != "" && d.Path != "/":
+			notes = append(notes, fmt.Sprintf("%s: Dokploy served it under %s; add that path to the URL where it is used", d.ServiceName, d.Path))
 		}
-		notes = append(notes, note)
 	}
 
 	vals := map[string]string{}
@@ -248,7 +249,7 @@ func signHS256(secret, payload string) string {
 	return unsigned + "." + enc.EncodeToString(mac.Sum(nil))
 }
 
-// withPorts adds each domain's port to its service's ports:.
+// withPorts adds each domain's port to its service's ports: and x-kild.domains.
 func withPorts(compose []byte, ports map[string][]int) ([]byte, error) {
 	if len(ports) == 0 {
 		return compose, nil
@@ -271,6 +272,7 @@ func withPorts(compose []byte, ports map[string][]int) ([]byte, error) {
 		}
 		for _, p := range ps {
 			addPort(svc, p)
+			addDomain(svc, p) // a generated domain on that port, created when it is added
 		}
 	}
 	var out bytes.Buffer

@@ -1,0 +1,97 @@
+# Elasticsearch: the distributed search and analytics engine, as one node with security on.
+# Followed the official docs:
+#   https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-with-docker (image, single-node, ELASTIC_PASSWORD, 9200)
+#   https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-docker-configure (settings as ES_SETTING_* variables:
+#       upper case, _ for ., __ for _; the data volume at /usr/share/elasticsearch/data)
+#   https://www.elastic.co/docs/deploy-manage/deploy/self-managed/vm-max-map-count (the host's vm.max_map_count must be 262144 or more)
+# Security stays on (the elastic user needs the generated password) but HTTP TLS is off: Kild's router
+# ends TLS on the public domain and other services connect over the private network. The JVM heap is
+# half the container's memory, as Elastic recommends.
+# Host requirement: sysctl -w vm.max_map_count=262144 (and in /etc/sysctl.conf), or turn off
+# "Memory-mapped storage" below.
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${VERSION}
+    environment:
+      ES_SETTING_DISCOVERY_TYPE: single-node
+      ES_SETTING_CLUSTER_NAME: kild
+      ES_SETTING_XPACK_SECURITY_ENABLED: "true"
+      ES_SETTING_XPACK_SECURITY_HTTP_SSL_ENABLED: "false"
+      ES_SETTING_XPACK_SECURITY_TRANSPORT_SSL_ENABLED: "false"
+      ES_SETTING_XPACK_ML_ENABLED: "false"
+      ES_SETTING_NODE_STORE_ALLOW__MMAP: ${MMAP}
+      ES_SETTING_INGEST_GEOIP_DOWNLOADER_ENABLED: "false"
+      ELASTIC_PASSWORD: ${{ secret(24) }}
+      ES_JAVA_OPTS: -Xms${HEAP}m -Xmx${HEAP}m
+    ports: ["9200"]
+    volumes: ["data:/usr/share/elasticsearch/data"]
+    deploy:
+      resources:
+        limits:
+          memory: ${MEMORY}G
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -u \"elastic:$$ELASTIC_PASSWORD\" -o /dev/null 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s'"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+    x-kild:
+      name: Elasticsearch
+      icon: { kind: lucide, value: scan-search, color: "#00bfb3" }
+      superuser:
+        title: Elasticsearch elastic user
+        kind: credentials
+        hint: 'The built-in superuser. Create API keys or users for apps (POST /_security/api_key) instead of sharing it.'
+        from:
+          - env: { user: ELASTICSEARCH_USERNAME, password: ELASTIC_PASSWORD }
+      domains:
+        - { port: 9200, when: "${PUBLIC}" }
+      exports:
+        ELASTICSEARCH_URL: http://${{ KILD_PRIVATE_DOMAIN }}:9200
+        ELASTICSEARCH_USERNAME: elastic
+        ELASTICSEARCH_PASSWORD: ${{ ELASTIC_PASSWORD }}
+volumes:
+  data:
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: elasticsearch
+  title: Elasticsearch
+  description: Search and analytics engine, one node with security on. The host needs vm.max_map_count=262144.
+  category: tool
+  tags: [search, full-text, analytics, logs]
+  icon: { kind: lucide, value: scan-search, color: "#00bfb3" }
+  docs: https://www.elastic.co/docs/deploy-manage/deploy/self-managed/install-elasticsearch-with-docker
+  order: 39
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "9.5.7"
+      description: Tag of docker.elastic.co/elasticsearch/elasticsearch (exact versions only; 8.19 is the previous major).
+    - name: MEMORY
+      title: Memory
+      type: number
+      min: 1
+      max: 64
+      unit: GiB
+      default: "2"
+      description: The container's memory limit.
+    - name: HEAP
+      title: JVM heap
+      type: number
+      min: 256
+      max: 31744
+      unit: MiB
+      default: "1024"
+      description: At most half of Memory, so the rest is left for the file cache (Elastic's guidance).
+    - name: PUBLIC
+      title: Public domain
+      type: boolean
+      default: "false"
+      description: Expose the REST API on a public HTTPS domain (signed in as elastic or with an API key). Off, only this environment reaches it (ELASTICSEARCH_URL).
+    - name: MMAP
+      title: Memory-mapped storage
+      type: boolean
+      default: "true"
+      group: Advanced
+      description: Faster, but needs vm.max_map_count=262144 on the host. Turn off when you can't change that setting.

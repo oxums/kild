@@ -57,6 +57,10 @@ export interface Pages {
   deploying?: string;
   waking?: string;
   maintenance?: string;
+  /** Nothing serves yet and a deployment is on its way; {{state}} is Waiting, Building or Deploying. */
+  building?: string;
+  /** Nothing serves, nothing is on its way and the newest deploy failed. */
+  failed?: string;
 }
 
 export interface RouterFormat {
@@ -69,6 +73,8 @@ export interface RouterFormat {
   pagePlaceholders: string[];
   limits: { maxRules: number; maxConditions: number; maxValues: number; maxBodyBytes: number; maxPattern: number; maxPageBytes: number; maxBypass: number };
   builtinPages: Pages;
+  /** The project's building page settings (router.pages.building, deploying_retry, building_accent). */
+  building: { enabled: boolean; enabledFrom: SettingFrom; retryAfter: number; accent: string };
 }
 
 export interface TryRequest {
@@ -112,12 +118,39 @@ export interface Maintenance {
   bypass?: string[];
   retryAfter?: number;
   message?: string;
+  /** Team members get through (D66). Absent: router.maintenance.allow_team (teamDefault). */
+  allowTeam?: boolean;
 }
+
+/** Where an inherited setting is set (config Resolved.source, or the override's scope). */
+export type SettingFrom = "default" | "file" | "env" | "instance" | "workspace" | "project" | "environment";
 
 export interface MaintenanceView extends Maintenance {
   active: boolean;
   updatedAt?: string;
+  /** Effective: allowTeam, else teamDefault. */
+  teamBypass: boolean;
+  teamDefault: boolean;
+  teamDefaultFrom: SettingFrom;
 }
+
+/** A link past the maintenance page for a team member. */
+export interface BypassLink {
+  url: string;
+  /** When the cookie the link sets runs out. */
+  expiresAt: string;
+}
+
+/** Just the settable fields: the server refuses unknown ones (a view's active, teamBypass…). */
+export const toMaintenance = (m: Maintenance): Maintenance => ({
+  enabled: m.enabled,
+  startsAt: m.startsAt,
+  endsAt: m.endsAt,
+  bypass: m.bypass,
+  retryAfter: m.retryAfter,
+  message: m.message,
+  allowTeam: m.allowTeam,
+});
 
 export interface RuleHits {
   since: string;
@@ -160,6 +193,8 @@ export interface RouterApi {
   hits(resourceId: string, hours: number): Promise<RuleHits>;
   maintenance(resourceId: string): Promise<MaintenanceView>;
   setMaintenance(resourceId: string, m: Maintenance, confirm: boolean): Promise<MaintenanceView>;
+  /** Mints a team link (audited). path: where to land, default "/". */
+  bypassLink(resourceId: string, path?: string): Promise<BypassLink>;
   projectPages(projectId: string): Promise<Pages>;
   setProjectPages(projectId: string, p: Pages): Promise<Pages>;
   certificates(projectId: string): Promise<Certificate[]>;
@@ -202,7 +237,8 @@ const live: RouterApi = {
   tryRequest: (rid, request, rules) => call("POST", `/v1/resources/${enc(rid)}/router/try`, rules ? { request, rules } : { request }),
   hits: (rid, hours) => call("GET", `/v1/resources/${enc(rid)}/router/hits?hours=${hours}`),
   maintenance: (rid) => call("GET", `/v1/resources/${enc(rid)}/maintenance`),
-  setMaintenance: (rid, m, confirm) => call("PUT", `/v1/resources/${enc(rid)}/maintenance`, { ...m, confirm }),
+  setMaintenance: (rid, m, confirm) => call("PUT", `/v1/resources/${enc(rid)}/maintenance`, { ...toMaintenance(m), confirm }),
+  bypassLink: (rid, path) => call("POST", `/v1/resources/${enc(rid)}/maintenance/bypass-link${path ? `?path=${enc(path)}` : ""}`),
   projectPages: (pid) => call("GET", `/v1/projects/${enc(pid)}/error-pages`),
   setProjectPages: (pid, p) => call("PUT", `/v1/projects/${enc(pid)}/error-pages`, p),
   certificates: async (pid) => (await call<Certificate[] | null>("GET", `/v1/projects/${enc(pid)}/certificates`)) ?? [],

@@ -1,0 +1,195 @@
+# Minecraft: Java Edition server, the showcase of template inputs and TCP proxies.
+# Image and variables: itzg/minecraft-server (https://docker-minecraft-server.readthedocs.io/):
+# EULA, TYPE, VERSION, DIFFICULTY, MODE, MAX_PLAYERS, MOTD, ONLINE_MODE,
+# ENABLE_WHITELIST/WHITELIST, OPS, VIEW_DISTANCE, ENABLE_RCON/RCON_PASSWORD, data in
+# /data, players on 25565. MEMORY is left empty so the JVM sizes its heap from the
+# container's limit (MaxRAMPercentage), as the image's docs suggest.
+# Versions are fetched live from each software's own API (fallback: LATEST):
+#   Vanilla  Mojang's version manifest (piston-meta.mojang.com, releases only)
+#   Paper    PaperMC's Fill v3 API (fill.papermc.io; the v2 API is sunset)
+#   Purpur   api.purpurmc.org/v2   Fabric  meta.fabricmc.net/v2 (stable only)
+services:
+  minecraft:
+    image: itzg/minecraft-server:latest
+    environment:
+      EULA: "${EULA ? TRUE : FALSE}"
+      TYPE: ${SERVER_TYPE}
+      VERSION: ${MC_VERSION}
+      MEMORY: ""
+      JVM_XX_OPTS: -XX:MaxRAMPercentage=75
+      DIFFICULTY: ${DIFFICULTY}
+      MODE: ${GAMEMODE}
+      MAX_PLAYERS: ${MAX_PLAYERS}
+      MOTD: ${MOTD}
+      ONLINE_MODE: ${ONLINE_MODE}
+      ENABLE_WHITELIST: ${WHITELIST_ON}
+      WHITELIST: ${WHITELIST}
+      OPS: ${OPS}
+      SEED: ${SEED}
+      VIEW_DISTANCE: ${VIEW_DISTANCE}
+      # RCON stays on the private network: no domain for 25575.
+      ENABLE_RCON: ${RCON}
+      RCON_PORT: "25575"
+      RCON_PASSWORD: ${{ secret(32) }}
+    volumes: ["data:/data"]
+    deploy:
+      resources:
+        limits:
+          memory: ${MEMORY}G
+    x-kild:
+      name: Minecraft
+      icon: { kind: emoji, value: "⛏️" }
+      superuser:
+        title: RCON password
+        kind: credentials
+        when: RCON
+        hint: 'RCON stays on the private network (RCON_ADDRESS). From the Shell tab, rcon-cli uses it already: rcon-cli op <player>.'
+        from:
+          - env: { password: RCON_PASSWORD }
+      domains:
+        - { kind: tcp, port: 25565 }
+      exports:
+        # What players type in Multiplayer › Add Server.
+        MINECRAFT_ADDRESS: ${{ KILD_TCP_PROXY_DOMAIN }}:${{ KILD_TCP_PROXY_PORT }}
+        RCON_ADDRESS: ${{ KILD_PRIVATE_DOMAIN }}:25575
+volumes:
+  data:
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: minecraft
+  title: Minecraft server
+  description: A Minecraft Java server (Paper, Purpur, Fabric or Vanilla) with a public address for players, live version lists and backed-up worlds.
+  category: starter
+  tags: [game, minecraft, paper, fabric]
+  icon: { kind: emoji, value: "⛏️" }
+  docs: https://docker-minecraft-server.readthedocs.io/
+  order: 14
+  inputs:
+    - name: EULA
+      title: I accept the Minecraft EULA
+      description: Mojang requires every server owner to accept it.
+      type: boolean
+      required: true
+      link: https://aka.ms/MinecraftEULA
+    - name: SERVER_TYPE
+      title: Server software
+      type: enum
+      options:
+        - { value: PAPER, label: Paper }
+        - { value: PURPUR, label: Purpur }
+        - { value: FABRIC, label: Fabric }
+        - { value: VANILLA, label: Vanilla }
+      default: PAPER
+      description: Paper and Purpur run Bukkit plugins; Fabric runs mods; Vanilla is Mojang's own.
+    - name: MC_VERSION
+      title: Version
+      type: enum
+      default: latest
+      source:
+        - when: SERVER_TYPE == VANILLA
+          url: https://piston-meta.mojang.com/mc/game/version_manifest_v2.json
+          path: versions
+          value: id
+          filter: { type: release }
+          depends: [SERVER_TYPE]
+          sort: semver-desc
+          limit: 30
+        - when: SERVER_TYPE == PAPER
+          url: https://fill.papermc.io/v3/projects/paper
+          path: versions.*
+          match: '^\d+(\.\d+)+$'
+          depends: [SERVER_TYPE]
+          sort: semver-desc
+          limit: 30
+        - when: SERVER_TYPE == PURPUR
+          url: https://api.purpurmc.org/v2/purpur
+          path: versions
+          match: '^\d+(\.\d+)+$'
+          depends: [SERVER_TYPE]
+          sort: semver-desc
+          limit: 30
+        - when: SERVER_TYPE == FABRIC
+          url: https://meta.fabricmc.net/v2/versions/game
+          value: version
+          filter: { stable: "true" }
+          depends: [SERVER_TYPE]
+          sort: semver-desc
+          limit: 30
+      fallback: [{ value: LATEST, label: Latest release }]
+    - name: MEMORY
+      title: Memory
+      type: number
+      min: 1
+      max: 32
+      unit: GiB
+      default: "4"
+      description: The container's memory; the server's heap is 75% of it.
+    - name: MOTD
+      title: Message of the day
+      default: A Kild Minecraft server
+      description: Shown under the server's name in the server list.
+    - name: DIFFICULTY
+      title: Difficulty
+      type: enum
+      group: World
+      options: [{ value: peaceful, label: Peaceful }, { value: easy, label: Easy }, { value: normal, label: Normal }, { value: hard, label: Hard }]
+      default: normal
+    - name: GAMEMODE
+      title: Game mode
+      type: enum
+      group: World
+      options: [{ value: survival, label: Survival }, { value: creative, label: Creative }, { value: adventure, label: Adventure }, { value: spectator, label: Spectator }]
+      default: survival
+    - name: SEED
+      title: World seed
+      group: World
+      placeholder: Random
+      description: Only used when the world is first created.
+    - name: VIEW_DISTANCE
+      title: View distance
+      type: number
+      group: World
+      min: 3
+      max: 32
+      unit: chunks
+      default: "10"
+    - name: MAX_PLAYERS
+      title: Max players
+      type: number
+      group: Players
+      min: 1
+      max: 1000
+      unit: players
+      default: "20"
+    - name: ONLINE_MODE
+      title: Check accounts with Mojang
+      description: Off lets cracked clients join; keep it on for a public server.
+      type: boolean
+      group: Players
+      default: "true"
+    - name: WHITELIST_ON
+      title: Whitelist
+      description: Only listed players can join.
+      type: boolean
+      group: Players
+      default: "false"
+    - name: WHITELIST
+      title: Whitelisted players
+      group: Players
+      when: ${WHITELIST_ON}
+      placeholder: Notch, jeb_
+      pattern: '[A-Za-z0-9_, ]*'
+      description: Usernames or UUIDs, separated by commas.
+    - name: OPS
+      title: Operators
+      group: Players
+      placeholder: Notch
+      pattern: '[A-Za-z0-9_, ]*'
+      description: Players with admin rights, separated by commas.
+    - name: RCON
+      title: Remote console (RCON)
+      description: "Lets services in this environment run server commands on port 25575 (RCON_PASSWORD); never public."
+      type: boolean
+      group: Advanced
+      default: "false"

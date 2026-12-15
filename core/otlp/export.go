@@ -182,7 +182,9 @@ func (e *Exporters) Flush(ctx context.Context) {
 			jobs = append(jobs, job{"otlp", len(logs), func(ctx context.Context) error { return e.postProto(ctx, base+"/v1/logs", h, otlpenc.Logs(logs)) }})
 		}
 		if strings.Contains(sig, "metrics") && len(points) > 0 {
-			jobs = append(jobs, job{"otlp", len(points), func(ctx context.Context) error { return e.postProto(ctx, base+"/v1/metrics", h, otlpenc.Metrics(points)) }})
+			jobs = append(jobs, job{"otlp", len(points), func(ctx context.Context) error {
+				return e.postProto(ctx, base+"/v1/metrics", h, otlpenc.Metrics(points))
+			}})
 		}
 		if strings.Contains(sig, "traces") && len(spans) > 0 {
 			td, _, _ := otlpenc.Spans(spans)

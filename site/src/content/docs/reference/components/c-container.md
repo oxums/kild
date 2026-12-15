@@ -31,7 +31,7 @@ Set on the component instance (Settings › Components).
 | `healthDefaults.timeoutMs` | integer | `5000` | Timeout (unit ms; range 100 – 600000) |
 | `pullMinFreeGiB` | number | `2` | Free space floor for pulls (unit GiB; range 0 – 1.048576e+06) |
 | `pullConcurrency` | integer | `3` | Parallel layer downloads (range 1 – 32; advanced) |
-| `pullProgressMs` | integer | `500` | Pull progress interval (unit ms; range 50 – 60000; advanced) |
+| `pullProgressMs` | integer | `500` | Pull progress interval: How often a pull's per-layer progress is read from the content store and handed to Kild (the deployment's pull card). (unit ms; range 50 – 60000; advanced) |
 | `prepareProgressMs` | integer | `10000` | File copy progress interval: How often the deploy log reports a slow copy of an image's files for a user namespace (0: never). (unit ms; range 0 – 600000; advanced) |
 | `certsDir` | string | `"/etc/containerd/certs.d"` | Registry hosts directory: containerd hosts.toml and CA files per registry. (advanced) |
 | `registries` | array | `[]` | Registries: Hosts that need plain HTTP. Logins go in Registry logins below. |
@@ -64,4 +64,5 @@ Set on the component instance (Settings › Components).
 | `volumeRoot` | string | `"/var/lib/kild-agent/volumes"` | v/dir volume directory: Where v/dir keeps volumes; mounts are resolved here and nowhere else. |
 | `requireLease` | boolean | `true` | Require a volume lease: Refuse a mount unless the volume is attached to this workload (single writer). (advanced) |
 | `maxMounts` | integer | `3` | Volumes per workload: Keep in step with limits.service.volumes. (range 1 – 16) |
+| `copyUpMaxMiB` | integer | `10240` | Largest image copy into a new volume: A new volume gets the image's files at its mount path, like Docker (D71). Above this size the start fails with how to proceed instead of filling the disk (0: no limit). Turn copying off with volumes.copy_up. (unit MiB; range 0 – 1.048576e+06; advanced) |
 

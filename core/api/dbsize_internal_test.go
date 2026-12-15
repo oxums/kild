@@ -59,6 +59,11 @@ func TestFreesSpace(t *testing.T) {
 		{"mongo", `{ "drop": "items" }`, true},
 		{"mongo", `{"insert": "items", "documents": [{"drop": 1}]}`, false},
 		{"mongo", `not json`, false},
+		{"couchdb", "DELETE /orders", true},
+		{"couchdb", "POST /orders/_purge {}", true},
+		{"couchdb", "PUT /orders/doc1 {}", false},
+		{"qdrant", "POST /collections/docs/points/delete\n{\"points\": [1]}", true},
+		{"qdrant", "PUT /collections/docs/points {}", false},
 	} {
 		if got := freesSpace(c.engine, c.q); got != c.want {
 			t.Errorf("freesSpace(%s, %q) = %v, want %v", c.engine, c.q, got, c.want)
@@ -86,5 +91,22 @@ func TestDBQuotaFull(t *testing.T) {
 	s.data.sizes["a"] = dbSize{Project: "p1", Workspace: "w1", Bytes: 1 << 20}
 	if err := s.dbQuotaFull(ctx, pr, "A write to db"); err != nil {
 		t.Fatalf("under the limit: %v", err)
+	}
+}
+
+func TestExplorerURLNewEngines(t *testing.T) {
+	u, err := explorerURL("couchdb", map[string]string{"COUCHDB_USER": "admin", "COUCHDB_PASSWORD": "p@ss"}, "10.0.0.5", 5984)
+	if err != nil || u != "http://admin:p%40ss@10.0.0.5:5984" {
+		t.Errorf("couchdb: %q %v", u, err)
+	}
+	if _, err := explorerURL("couchdb", map[string]string{}, "10.0.0.5", 0); err == nil || !strings.Contains(err.Error(), "COUCHDB_PASSWORD") {
+		t.Errorf("couchdb without an admin: %v", err)
+	}
+	u, err = explorerURL("qdrant", map[string]string{"QDRANT__SERVICE__API_KEY": "k1", "QDRANT__SERVICE__READ_ONLY_API_KEY": "k2"}, "10.0.0.6", 0)
+	if err != nil || u != "http://:k1@10.0.0.6:6333" {
+		t.Errorf("qdrant: %q %v", u, err)
+	}
+	if u, _ = explorerURL("qdrant", nil, "10.0.0.6", 0); u != "http://10.0.0.6:6333" {
+		t.Errorf("qdrant without a key: %q", u)
 	}
 }

@@ -27,6 +27,8 @@ export interface LiveClientOptions {
 }
 
 const OPEN = 1;
+/** Sampled topics: never in the event log, so they have no resume point (logs resume by line seq). */
+const EPHEMERAL = /\.(metrics|wires|logs)$/;
 
 export class LiveClient {
   status: LiveStatus = "connecting";
@@ -51,7 +53,7 @@ export class LiveClient {
   private nextRef = 1;
   private readonly refs = new Map<string, number>();
   private readonly seqs = new Map<string, number>();
-  private readonly pendingAcks = new Map<number, string[]>();
+  private readonly pendingAcks = new Map<number, { topics: string[]; live: boolean }>();
   private readonly pendingUnsub = new Set<string>();
   private readonly handlers = new Set<{ prefix: string; f: (ev: Event) => void }>();
   private readonly statusListeners = new Set<Listener>();
@@ -277,7 +279,7 @@ export class LiveClient {
     }
     for (const [seq, ts] of groups) {
       const ref = this.nextRef++;
-      this.pendingAcks.set(ref, ts);
+      this.pendingAcks.set(ref, { topics: ts, live: !seq });
       this.send({ ref, msg: { case: "subscribe", value: { topics: ts, fromSeq: BigInt(seq) } } });
     }
   }
@@ -286,7 +288,10 @@ export class LiveClient {
     const ts = [...this.pendingUnsub].filter((t) => !this.refs.has(t));
     this.pendingUnsub.clear();
     if (!ts.length) return;
-    for (const t of ts) this.denied.delete(t);
+    for (const t of ts) {
+      this.denied.delete(t);
+      this.seqs.delete(t); // nobody holds its events now; a later subscriber brings its own resume point
+    }
     if (this.ready) this.send({ ref: 0, msg: { case: "unsubscribe", value: { topics: ts } } });
   };
 
@@ -323,8 +328,14 @@ export class LiveClient {
         this.setStatus("open");
         return;
       case "ack": {
-        const topics = this.pendingAcks.get(m.value.ref) ?? [];
+        const sent = this.pendingAcks.get(m.value.ref);
+        const topics = sent?.topics ?? [];
         this.pendingAcks.delete(m.value.ref);
+        // A topic subscribed live (nothing seen yet) still needs a resume point, or a drop would lose
+        // what happened on it meanwhile: it hears every event after the ack's head_seq.
+        const head = Number(m.value.headSeq);
+        if (sent?.live && head)
+          for (const t of topics) if (!EPHEMERAL.test(t) && !m.value.denied.includes(t) && head > (this.seqs.get(t) ?? 0)) this.seqs.set(t, head);
         if (!m.value.ok) console.warn(`[live] subscribe refused: ${m.value.error}`, topics);
         for (const t of topics) this.denied.delete(t);
         if (m.value.denied.length) {
@@ -339,6 +350,7 @@ export class LiveClient {
         return;
       case "pong":
         this.rttMs = Date.now() - Number(m.value.clientTimeMs);
+        if (m.value.serverTimeMs > 0n) clockOffset = Number(m.value.serverTimeMs) -(Number(m.value.clientTimeMs) + this.rttMs / 2);
         return;
       case "resync":
         void this.resync(m.value.topics, Number(m.value.headSeq), m.value.reason);
@@ -422,6 +434,13 @@ function toBytes(data: unknown): Uint8Array | null {
 
 // The app's one client, set by app/boot.ts.
 let current: LiveClient | null = null;
+
+// Server clock minus this browser's, from the last pong (NTP-style: half the round trip each way).
+let clockOffset = 0;
+/** Now on the server's clock: live timers count from server timestamps (log lines) without the browser's drift. */
+export function serverNow(): number {
+  return Date.now() + clockOffset;
+}
 
 export function setLiveClient(c: LiveClient): void {
   current = c;

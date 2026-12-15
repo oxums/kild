@@ -82,6 +82,17 @@ The one opening is the per-project flag "Reachable from other environments" (D14
 
 See the SSH gateway in [06-networking.md](06-networking.md). Access is checked per session and per channel, every session is audited, and agent forwarding is off.
 
+## Superuser setup
+
+A service's superuser setup (D77, [templates.md](templates.md#superuser-setup)) reads an admin login or a setup link from its variables, its logs or a command. Those values open the whole app, so:
+
+- reading them needs **edit** on the environment, as the database explorer and the shell do; a viewer gets a 403 that says so;
+- the values travel only in the answer to `GET /v1/resources/{id}/superuser?reveal=true` or `POST …/superuser/run`: never in live events, activity, notifications, URLs or the browser's storage; without `reveal` the answer says only which fields were found;
+- every reveal and every run is in the audit log (`superuser.revealed`, `superuser.command_run`) with the source, the fields and the command, never the values or the output;
+- sealed variables are never shown, here as everywhere;
+- stored logs stay redacted: a log source matches the raw lines in memory as they arrive, before redaction, and keeps only the matched values of the newest deployments, in memory;
+- a command runs only when a person clicks Run (or `kild superuser --run`), with `superuser.command.timeout` and `superuser.command.max_bytes`; lookups and runs are rate limited per user (`superuser.rate.*`).
+
 ## AI surfaces
 
 - Logs, variables and file contents returned to a model are untrusted data and are marked as such.

@@ -1,0 +1,81 @@
+# Zero (Rocicorp): a sync engine that keeps a Postgres-backed replica in every client, so queries are instant.
+# This is zero-cache, single node, with its own PostgreSQL set up for logical replication.
+# Followed the official docs:
+#   https://zero.rocicorp.dev/docs/deployment         (image rocicorp/zero, port 4848, /data for the SQLite replica, /keepalive,
+#                                                     ZERO_UPSTREAM_DB direct (no pgbouncer), ZERO_CVR_DB, ZERO_REPLICA_FILE,
+#                                                     ZERO_ADMIN_PASSWORD, ZERO_QUERY_URL, ZERO_MUTATE_URL, a 10 minute stop grace)
+#   https://zero.rocicorp.dev/docs/connecting-to-postgres (wal_level=logical: "postgres -c wal_level=logical")
+# PostgreSQL is the bundled template with one change: it starts with wal_level=logical. The command
+# calls the image's entrypoint itself, so the first start still initialises the database. Zero
+# replicates the upstream database and keeps its client view records in the same server. Your app
+# serves the query and mutate endpoints (set them below or later in ZERO_QUERY_URL/ZERO_MUTATE_URL);
+# point your client's server option at ZERO_URL.
+services:
+  zero-cache:
+    image: rocicorp/zero:${VERSION}
+    environment:
+      ZERO_UPSTREAM_DB: ${{ postgres.DATABASE_UNPOOLED_URL }}
+      ZERO_CVR_DB: ${{ postgres.DATABASE_UNPOOLED_URL }}
+      ZERO_CHANGE_DB: ${{ postgres.DATABASE_UNPOOLED_URL }}
+      ZERO_REPLICA_FILE: /data/replica.db
+      ZERO_ADMIN_PASSWORD: ${{ secret(32) }}
+      ZERO_APP_ID: ${APP_ID}
+      ZERO_QUERY_URL: ${QUERY_URL}
+      ZERO_MUTATE_URL: ${MUTATE_URL}
+      ZERO_ENABLE_CRUD_MUTATIONS: "false"
+      ZERO_PORT: "4848"
+    ports: ["4848"]
+    volumes: ["data:/data"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    x-kild:
+      name: Zero
+      icon: { kind: lucide, value: zap, color: "#ff5c00" }
+      superuser:
+        title: Zero inspector password
+        kind: credentials
+        hint: 'Unlocks the inspector (in your client: __zero.inspector) and /statz.'
+        from:
+          - env: { password: ZERO_ADMIN_PASSWORD }
+      domains:
+        - port: 4848
+      exports:
+        ZERO_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+  postgres:
+    image: postgres:17
+    # Logical replication for Zero. Calling docker-entrypoint.sh keeps the first-start initdb.
+    command: docker-entrypoint.sh postgres -c wal_level=logical
+volumes:
+  data:
+    x-kild: { size: 5GiB }
+x-kild:
+  version: 1
+  id: zero
+  title: Zero
+  description: Rocicorp's sync engine (zero-cache) with PostgreSQL set up for logical replication. Your app provides the query and mutate endpoints.
+  category: tool
+  tags: [sync, realtime, local-first, postgres]
+  icon: { kind: lucide, value: zap, color: "#ff5c00" }
+  docs: https://zero.rocicorp.dev/docs/deployment
+  order: 42
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "1.13.0"
+      description: Tag of rocicorp/zero. Use the version of @rocicorp/zero your app depends on; deploy version changes and schema changes separately.
+    - name: QUERY_URL
+      title: Query endpoint
+      placeholder: https://app.example.com/api/zero/query
+      pattern: '(https?://\S+)?'
+      description: Your app's endpoint for named queries (ZERO_QUERY_URL). Can be set later in the Variables tab.
+    - name: MUTATE_URL
+      title: Mutate endpoint
+      placeholder: https://app.example.com/api/zero/mutate
+      pattern: '(https?://\S+)?'
+      description: Your app's endpoint for custom mutators (ZERO_MUTATE_URL). Can be set later in the Variables tab.
+    - name: APP_ID
+      title: App id
+      default: zero
+      group: Advanced
+      pattern: '[a-z0-9_]+'
+      description: Names Zero's schemas and replication slot in Postgres; two Zero apps on one database need different ids.

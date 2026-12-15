@@ -11,10 +11,20 @@ services:
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - data:/var/lib/postgresql/data
+    # Ready once it takes TCP connections: the image's first-start init listens on
+    # the socket only, so services waiting on service_healthy start after it.
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
     x-kild:
       name: Postgres
       kind: database
       icon: { kind: svgl, value: postgresql }
+      superuser:
+        title: Postgres root login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; use it for your own client.'
+        from:
+          - env: { user: POSTGRES_USER, password: POSTGRES_PASSWORD }
       engine: postgres
       port: 5432
       pooler: pgbouncer

@@ -46,7 +46,9 @@ func (s *Server) builtinDashboards(ctx context.Context, projectID string) ([]*mo
 			svc = append(svc, monitors.BuiltinService(projectID, id, name))
 		}
 	}
-	slices.SortFunc(svc, func(a, b *monitors.Dashboard) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	slices.SortFunc(svc, func(a, b *monitors.Dashboard) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
 	return append(out, svc...), nil
 }
 
@@ -122,7 +124,9 @@ func (s *Server) registerDashboards() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			slices.SortFunc(custom, func(a, b *monitors.Dashboard) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+			slices.SortFunc(custom, func(a, b *monitors.Dashboard) int {
+				return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+			})
 			out := &listOut{}
 			for _, d := range append(built, custom...) {
 				c := *d

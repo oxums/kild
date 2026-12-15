@@ -3,12 +3,75 @@
 // in a tooltip (e.g. "Arrives in P3").
 import type { LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { rovingKeys } from "./roving";
+import { Select } from "./select";
 import { Tip } from "./tooltip";
 import "./ui.css";
+
+/** Whether a segmented control `need` px wide fits `width` px; 0 means not measured yet, so it is shown (and measured) first. */
+export const segmentsFit = (need: number, width: number) => need === 0 || need <= width;
+
+/**
+ * A segmented control that becomes a pop-up select when its segments don't fit
+ * the width it has, so no option is ever cut off (Apple HIG: segments stay
+ * equally legible; a pop-up button holds what doesn't fit). Both sit in one
+ * 32 px row, and the swap is decided in a layout effect, before paint: no shift.
+ */
+export function FitSegmented<T extends string>({
+  value,
+  onChange,
+  items,
+  disabled,
+  placeholder,
+  "aria-label": ariaLabel,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  items: { value: T; label: string }[];
+  disabled?: boolean;
+  placeholder?: string;
+  "aria-label"?: string;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const seg = useRef<HTMLDivElement>(null);
+  const [need, setNeed] = useState(0);
+  const [width, setWidth] = useState(0);
+  const fits = segmentsFit(need, width);
+  const key = items.map((i) => i.label).join("\u0000");
+  // New labels: show the segments again so they are measured anew.
+  const [lastKey, setLastKey] = useState(key);
+  if (key !== lastKey) {
+    setLastKey(key);
+    setNeed(0);
+  }
+  // Measured while shown, once its box has a width (a hidden box is 0 wide).
+  useLayoutEffect(() => {
+    if (need === 0 && width > 0 && seg.current) setNeed(seg.current.offsetWidth);
+  }, [need, width]);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const read = () => setWidth(el.clientWidth);
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div ref={box} className="flex h-8 min-w-0 items-center">
+      {fits ? (
+        <div ref={seg} className="w-max">
+          <Segmented size="sm" aria-label={ariaLabel} value={value} onChange={(v) => !disabled && onChange(v)} items={items.map((i) => ({ ...i, disabled: disabled ? "Read only" : undefined }))} />
+        </div>
+      ) : (
+        <Select aria-label={ariaLabel} value={value} onChange={onChange} items={items} disabled={disabled} placeholder={placeholder} className="w-full" />
+      )}
+    </div>
+  );
+}
 
 export interface SegmentedItem<T extends string> {
   value: T;

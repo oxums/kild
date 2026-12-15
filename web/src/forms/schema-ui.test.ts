@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonSchema } from "@/api/types";
 import { isVisible, sections, snapTo, stepOf, summarize, validateAll, validateValue } from "./validate";
 import { initialOpen } from "./widgets/common";
-import { generateDomain, hostError } from "./widgets/Domains";
+import { generateDomain, hostError, withTarget } from "./widgets/Domains";
 import { nearestStep, parseSteps } from "./widgets/units";
 
 describe("showIf", () => {
@@ -124,5 +124,11 @@ describe("domains", () => {
     expect(hostError("localhost", [])).not.toBeNull();
     expect(hostError("Bad_Host.com", [])).not.toBeNull();
     expect(hostError("api.example.com", ["api.example.com"])).toBe("Already added");
+  });
+  it("sets a web domain's target port, or drops it to follow PORT (D73)", () => {
+    const d = { kind: "custom" as const, host: "console.example.com", port: 8080 };
+    expect(withTarget(d, 9001)).toEqual({ ...d, targetPort: 9001 });
+    expect(withTarget({ ...d, targetPort: 9001 }, undefined)).toEqual(d);
+    expect("targetPort" in withTarget({ ...d, targetPort: 9001 }, undefined)).toBe(false);
   });
 });

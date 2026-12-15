@@ -13,9 +13,11 @@ import { parseCompose, splitImage } from "@/canvas/detect";
 import { parseDotenv } from "@/panel/dotenv";
 import { getSetting } from "@/settings/store";
 import type { SettingKey } from "@/settings/defs.gen";
-import { connectKey, connectName, csv, inputDefault } from "@/templates/logic";
+import { generateDomain } from "@/forms/widgets/Domains";
+import { holds, interpolate } from "@/templates/cond";
+import { connectKey, connectName, csv, effectiveValues, validateInputs } from "@/templates/logic";
 import type { TemplatesApi } from "@/templates/api";
-import type { ConnectedVar, DeployTemplateInput, PlanResource, StagedTemplate, TemplateInput, TemplatePlan, TemplateView } from "@/templates/types";
+import type { ConnectedVar, DeployTemplateInput, DomainSpec, PlanDomain, PlanResource, StagedTemplate, TemplateInput, TemplatePlan, TemplateView } from "@/templates/types";
 import { mockServer, startMock } from "./index";
 
 interface Svc {
@@ -35,6 +37,10 @@ interface Svc {
   dependsOn?: string[];
   /** Filled in from this bundled database template (as the server adopts by image). */
   adopt?: string;
+  /** Public domains and TCP ports it gets (x-kild.domains). */
+  domains?: DomainSpec[];
+  /** Kept only while this condition holds (x-kild.when). */
+  when?: string;
 }
 
 interface Tpl {
@@ -125,7 +131,7 @@ const TEMPLATES: Tpl[] = [
     ],
   },
   {
-    view: { id: "mongo", title: "MongoDB", description: "Document database. FerretDB is its open-source alternative.", category: "database", tags: ["document", "nosql", "mongo"], icon: svg("mongodb"), docs: "https://www.mongodb.com/docs/", quickAdd: true, order: 6, inputs: [ver("ui.add.versions.mongo", "8.0")] },
+    view: { id: "mongo", title: "MongoDB", description: "Document database. FerretDB is its open-source alternative.", category: "database", tags: ["document", "nosql", "mongo"], icon: svg("mongodb"), docs: "https://www.mongodb.com/docs/", quickAdd: true, order: 6, inputs: [ver("ui.add.versions.mongo", "9.0")] },
     services: [
       db("mongo", "MongoDB", svg("mongodb"), "mongo:${VERSION}", "mongo", 27017, "MONGO_URL", { MONGO_INITDB_ROOT_USERNAME: "mongo", MONGO_INITDB_ROOT_PASSWORD: "${{ secret(32) }}" }, {
         MONGO_URL: `mongodb://\${{ MONGO_INITDB_ROOT_USERNAME }}:\${{ MONGO_INITDB_ROOT_PASSWORD }}@${H}:27017`,
@@ -152,6 +158,7 @@ const TEMPLATES: Tpl[] = [
         ports: [5678],
         mounts: [{ volume: "n8n", path: "/home/node/.n8n" }],
         dependsOn: ["postgres"],
+        domains: [{ kind: "http", port: 5678 }],
       },
       { key: "postgres", name: "postgres", kind: "service", image: "postgres:17", adopt: "postgres" },
     ],
@@ -159,12 +166,12 @@ const TEMPLATES: Tpl[] = [
   {
     view: { id: "umami", title: "Umami", description: "Privacy-friendly web analytics with PostgreSQL.", category: "starter", tags: ["analytics", "privacy"], icon: emoji("📈"), docs: "https://umami.is/docs", order: 11, inputs: [] },
     services: [
-      { key: "umami", name: "Umami", kind: "service", icon: emoji("📈"), image: "ghcr.io/umami-software/umami:postgresql-latest", env: { DATABASE_URL: "${{ postgres.DATABASE_URL }}", APP_SECRET: "${{ secret(32) }}" }, ports: [3000], dependsOn: ["postgres"] },
+      { key: "umami", name: "Umami", kind: "service", icon: emoji("📈"), image: "ghcr.io/umami-software/umami:postgresql-latest", env: { DATABASE_URL: "${{ postgres.DATABASE_URL }}", APP_SECRET: "${{ secret(32) }}" }, ports: [3000], dependsOn: ["postgres"], domains: [{ kind: "http", port: 3000 }] },
       { key: "postgres", name: "postgres", kind: "service", image: "postgres:17", adopt: "postgres" },
     ],
   },
   {
-    view: { id: "ghost", title: "Ghost", description: "Publishing platform for blogs and newsletters, with MySQL.", category: "starter", tags: ["blog", "cms", "newsletter"], icon: emoji("👻"), docs: "https://ghost.org/docs/", order: 12, inputs: [{ name: "VERSION", title: "Version", options: ["5", "6"], default: "5" }] },
+    view: { id: "ghost", title: "Ghost", description: "Publishing platform for blogs and newsletters, with MySQL.", category: "starter", tags: ["blog", "cms", "newsletter"], icon: emoji("👻"), docs: "https://ghost.org/docs/", order: 12, inputs: [{ name: "VERSION", title: "Version", type: "enum", options: ["6", "5"], labels: { "6": "Ghost 6", "5": "Ghost 5" }, default: "6" }] },
     services: [
       {
         key: "ghost",
@@ -176,32 +183,102 @@ const TEMPLATES: Tpl[] = [
         ports: [2368],
         mounts: [{ volume: "content", path: "/var/lib/ghost/content" }],
         dependsOn: ["mysql"],
+        domains: [{ kind: "http", port: 2368 }],
       },
       { key: "mysql", name: "mysql", kind: "service", image: "mysql:8.4", adopt: "mysql" },
     ],
   },
   {
     view: { id: "uptime-kuma", title: "Uptime Kuma", description: "Self-hosted uptime monitoring with a status page.", category: "starter", tags: ["monitoring", "status-page", "uptime"], icon: emoji("📶"), docs: "https://github.com/louislam/uptime-kuma/wiki", order: 13, inputs: [{ name: "VERSION", title: "Version", options: ["1", "2"], default: "1" }] },
-    services: [{ key: "uptime-kuma", name: "Uptime Kuma", kind: "service", icon: emoji("📶"), image: "louislam/uptime-kuma:${VERSION}", ports: [3001], mounts: [{ volume: "data", path: "/app/data" }] }],
+    services: [{ key: "uptime-kuma", name: "Uptime Kuma", kind: "service", icon: emoji("📶"), image: "louislam/uptime-kuma:${VERSION}", ports: [3001], mounts: [{ volume: "data", path: "/app/data" }], domains: [{ kind: "http", port: 3001 }] }],
     sizes: { data: GiB },
   },
   {
-    view: { id: "minio", title: "MinIO", description: "S3-compatible object storage with a web console on port 9001.", category: "tool", tags: ["s3", "storage", "objects"], icon: svg("minio"), docs: "https://min.io/docs/minio/container/index.html", order: 20, inputs: [] },
+    view: { id: "minio", title: "MinIO", description: "S3-compatible object storage: the S3 API and the web console each get a public domain.", category: "tool", tags: ["s3", "storage", "objects"], icon: svg("minio"), docs: "https://hub.docker.com/r/pgsty/minio", order: 20, inputs: [] },
     services: [
       {
         key: "minio",
         name: "MinIO",
         kind: "service",
         icon: svg("minio"),
-        image: "minio/minio:latest",
+        image: "pgsty/minio:RELEASE.2026-08-04T00-00-00Z",
         command: "minio server /data --console-address :9001",
         env: { MINIO_ROOT_USER: "minio", MINIO_ROOT_PASSWORD: "${{ secret(32) }}" },
         exports: { S3_ENDPOINT: `http://${H}:9000`, S3_ACCESS_KEY_ID: "${{ MINIO_ROOT_USER }}", S3_SECRET_ACCESS_KEY: "${{ MINIO_ROOT_PASSWORD }}" },
         connect: ["S3_ENDPOINT", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"],
         ports: [9000, 9001],
         mounts: [{ volume: "data", path: "/data" }],
+        domains: [{ kind: "http", port: 9000 }, { kind: "http", port: 9001 }],
       },
     ],
+  },
+  {
+    view: {
+      id: "minecraft",
+      title: "Minecraft",
+      description: "A Minecraft Java server (itzg/minecraft-server): Paper, Purpur, Fabric or Vanilla, any version, with a public TCP port.",
+      category: "starter",
+      tags: ["game", "minecraft", "server"],
+      icon: emoji("⛏️"),
+      docs: "https://docker-minecraft-server.readthedocs.io/",
+      order: 14,
+      inputs: [
+        { name: "EULA", title: "I accept the Minecraft EULA", type: "boolean", required: true, link: "https://aka.ms/MinecraftEULA", description: "Mojang requires it before the server starts." },
+        { name: "SERVER_TYPE", title: "Server software", type: "enum", options: ["PAPER", "PURPUR", "FABRIC", "VANILLA"], labels: { PAPER: "Paper", PURPUR: "Purpur", FABRIC: "Fabric", VANILLA: "Vanilla" }, default: "PAPER" },
+        {
+          name: "MC_VERSION",
+          title: "Version",
+          type: "enum",
+          default: "latest",
+          description: "Live from the software's own version list.",
+          sources: [
+            { url: "https://fill.papermc.io/v3/projects/paper", path: "versions.*", depends: ["SERVER_TYPE"], when: "SERVER_TYPE == PAPER" },
+            { url: "https://api.purpurmc.org/v2/purpur", path: "versions", depends: ["SERVER_TYPE"], when: "SERVER_TYPE == PURPUR" },
+            { url: "https://meta.fabricmc.net/v2/versions/game", path: "", depends: ["SERVER_TYPE"], when: "SERVER_TYPE == FABRIC" },
+            { url: "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json", path: "versions", depends: ["SERVER_TYPE"], when: "SERVER_TYPE == VANILLA" },
+          ],
+          fallback: ["LATEST"],
+          labels: { LATEST: "Latest release" },
+        },
+        { name: "MEMORY", title: "Memory", type: "number", min: 1, max: 32, unit: "GiB", default: "4", description: "The container's limit; the JVM takes 75% of it." },
+        { name: "MOTD", title: "Message of the day", default: "A Kild Minecraft server" },
+        { name: "DIFFICULTY", title: "Difficulty", type: "enum", group: "World", options: ["peaceful", "easy", "normal", "hard"], labels: { peaceful: "Peaceful", easy: "Easy", normal: "Normal", hard: "Hard" }, default: "easy" },
+        { name: "GAMEMODE", title: "Game mode", type: "enum", group: "World", options: ["survival", "creative", "adventure", "spectator"], labels: { survival: "Survival", creative: "Creative", adventure: "Adventure", spectator: "Spectator" }, default: "survival" },
+        { name: "SEED", title: "World seed", group: "World", placeholder: "Random" },
+        { name: "MAX_PLAYERS", title: "Max players", type: "number", group: "Players", min: 1, max: 500, unit: "players", default: "20" },
+        { name: "ONLINE_MODE", title: "Online mode", type: "boolean", group: "Players", default: "true", description: "Check accounts with Mojang (turn off only for offline LAN play)." },
+        { name: "WHITELIST_ON", title: "Whitelist", type: "boolean", group: "Players", description: "Only listed players can join." },
+        { name: "WHITELIST", title: "Allowed players", group: "Players", when: "${WHITELIST_ON}", pattern: "[A-Za-z0-9_, ]*", placeholder: "Notch, jeb_" },
+        { name: "RCON", title: "RCON (private network only)", type: "boolean", group: "Advanced", description: "Remote console on port 25575, never public." },
+      ],
+    },
+    services: [
+      {
+        key: "minecraft",
+        name: "Minecraft",
+        kind: "service",
+        icon: emoji("⛏️"),
+        image: "itzg/minecraft-server:latest",
+        env: {
+          EULA: "${EULA ? TRUE : FALSE}",
+          TYPE: "${SERVER_TYPE}",
+          VERSION: "${MC_VERSION}",
+          DIFFICULTY: "${DIFFICULTY}",
+          MODE: "${GAMEMODE}",
+          MAX_PLAYERS: "${MAX_PLAYERS}",
+          MOTD: "${MOTD}",
+          ONLINE_MODE: "${ONLINE_MODE}",
+          ENABLE_WHITELIST: "${WHITELIST_ON}",
+          WHITELIST: "${WHITELIST}",
+          ENABLE_RCON: "${RCON}",
+          RCON_PASSWORD: "${{ secret(24) }}",
+        },
+        exports: { MINECRAFT_ADDRESS: "${{ KILD_TCP_PROXY_DOMAIN }}:${{ KILD_TCP_PROXY_PORT }}" },
+        mounts: [{ volume: "data", path: "/data" }],
+        domains: [{ kind: "tcp", port: 25565 }],
+      },
+    ],
+    sizes: { data: 10 * GiB },
   },
   {
     view: {
@@ -216,7 +293,7 @@ const TEMPLATES: Tpl[] = [
       inputs: [{ name: "DATABASE", title: "Postgres service", required: true, description: "The Postgres resource to open." }],
     },
     services: [
-      { key: "pgweb", name: "${DATABASE}-pgweb", kind: "service", icon: { kind: "lucide", value: "table-2", color: "#336791" }, image: "sosedoff/pgweb:latest", env: { PGWEB_DATABASE_URL: "${{ ${DATABASE}.DATABASE_URL }}?sslmode=disable" }, ports: [8081] },
+      { key: "pgweb", name: "${DATABASE}-pgweb", kind: "service", icon: { kind: "lucide", value: "table-2", color: "#336791" }, image: "sosedoff/pgweb:latest", env: { PGWEB_DATABASE_URL: "${{ ${DATABASE}.DATABASE_URL }}?sslmode=disable", PGWEB_AUTH_USER: "admin", PGWEB_AUTH_PASS: "${{ secret(24) }}" }, ports: [8081], domains: [{ kind: "http", port: 8081 }] },
     ],
   },
 ];
@@ -244,7 +321,7 @@ function view(t: Tpl): TemplateView {
   });
   const services = t.services.flatMap((s) => {
     const a = s.adopt ? byId.get(s.adopt)?.services[0] : undefined;
-    return [{ key: s.key, name: a?.name ?? s.name, kind: a?.kind ?? s.kind, icon: a?.icon ?? s.icon, image: s.image }];
+    return [{ key: s.key, name: a?.name ?? s.name, kind: a?.kind ?? s.kind, icon: a?.icon ?? s.icon, image: s.image, ...(s.when && { when: s.when }), ...(s.domains && { domains: s.domains }) }];
   });
   const vols = t.services.flatMap((s) => adopted(s).mounts ?? []).map((m) => ({ key: `volume:${m.volume}`, name: m.volume, kind: "volume" as const }));
   return clone({ version: 1, ...t.view, inputs, services: [...services, ...vols] });
@@ -268,7 +345,20 @@ function adopted(s: Svc): Svc {
   return { ...a, key: s.key, name: a.name, image: s.image, env: { ...a.env, ...s.env }, mounts: s.mounts ?? a.mounts, dependsOn: s.dependsOn };
 }
 
-function renderServices(t: Tpl | null, services: Svc[], input: DeployTemplateInput, taken: string[], notes: string[]): TemplatePlan {
+/** Hosts for a plan's domains, like core/api planDomains: stable per environment and name, pending without a domain base. */
+function planDomains(envId: ID, name: string, ds: DomainSpec[]): PlanDomain[] {
+  const base = getSetting("ui.forms.domains.base").trim().replace(/^\.+|\.+$/g, "");
+  let seed = 0;
+  for (const c of `${envId}/${name}`) seed = (seed * 31 + c.charCodeAt(0)) >>> 0;
+  const rand = () => ((seed = (seed * 1103515245 + 12345) >>> 0) % 1000) / 1000;
+  return ds.map((d) => {
+    if (!base)
+      return { ...d, pending: `This server has no generated-domain base, so it can't get a public address yet. Set ui.forms.domains.base (Settings › Networking) to a domain whose wildcard DNS record points here, then ${d.kind === "http" ? `press Generate domain in ${name}'s Settings › Networking.` : `deploy ${name} again.`}` };
+    return d.kind === "http" ? { ...d, host: generateDomain(name, base, getSetting("ui.forms.domains.suffix_length"), rand) } : { ...d, host: `${d.kind}.${base}` };
+  });
+}
+
+function renderServices(t: Tpl | null, services: Svc[], input: DeployTemplateInput, taken: string[], notes: string[], envId: ID = ""): TemplatePlan {
   const chosen = services.filter((s) => !input.skip?.includes(s.key)).map(adopted);
   if (!chosen.length) throw fail(422, "template_invalid", "The template can't be rendered", "Every service is left out: keep at least one.");
   const used = [...taken];
@@ -286,11 +376,11 @@ function renderServices(t: Tpl | null, services: Svc[], input: DeployTemplateInp
     for (const [k, v] of Object.entries(s.exports ?? {})) vars[k] ??= v;
     // ${{ key.X }} naming a template service points at its resource name (core/templates rewrite).
     for (const [k, v] of Object.entries(vars)) vars[k] = v.replace(/\$\{\{\s*([\w-]+)\./g, (m, ns: string) => (names.has(ns) ? `\${{ ${names.get(ns)}.` : m));
-    if (s.kind === "service" && s.ports?.length) {
-      vars.PORT ??= String(s.ports[0]);
-      notes.push(`${name} listens on ${s.ports[0]}: add a public domain in Settings › Networking to reach it`);
-    }
+    const web = s.domains?.find((d) => d.kind === "http");
+    if (s.kind === "service" && (web || s.ports?.length)) vars.PORT ??= String(web?.port ?? s.ports![0]);
+    if (s.kind === "service" && s.ports?.length && !s.domains?.length) notes.push(`${name} listens on ${s.ports[0]}: add a public domain in Settings › Networking to reach it`);
     const r: PlanResource = { key: s.key, name, kind: s.kind, icon: s.icon, image: s.image, variables: Object.keys(vars).length ? vars : undefined, dependsOn: s.dependsOn?.filter((d) => names.has(d)) };
+    if (s.domains?.length) r.domains = planDomains(envId, name, s.domains);
     if (s.command) r.config = { startCommand: s.command };
     for (const m of s.mounts ?? []) {
       const key = `volume:${m.volume}${t ? "" : s.key}`;
@@ -305,22 +395,37 @@ function renderServices(t: Tpl | null, services: Svc[], input: DeployTemplateInp
   return { templateId: t?.view.id ?? "compose", version: t ? 1 : 0, resources: [...out, ...vols], notes };
 }
 
-function renderTemplate(t: Tpl, input: DeployTemplateInput, taken: string[]): TemplatePlan {
+function renderTemplate(t: Tpl, input: DeployTemplateInput, taken: string[], envId: ID): TemplatePlan {
   const v = view(t);
-  const vals: Record<string, string> = {};
-  for (const i of v.inputs) {
-    const val = (input.values?.[i.name] ?? inputDefault(i)).trim();
-    if (i.required && !val) throw fail(422, "template_invalid", "The template can't be rendered", `${i.title || i.name} is required: fill it in`);
-    if (val && i.options?.length && !i.setting && !i.options.includes(val)) throw fail(422, "template_invalid", "The template can't be rendered", `${i.title || i.name} must be one of ${i.options.join(", ")}`);
-    vals[i.name] = val;
+  const live = mockVersions(input.values?.SERVER_TYPE ?? "PAPER");
+  const fetched = live ? Object.fromEntries(v.inputs.filter((i) => i.sources?.length).map((i) => [i.name, { options: live }])) : undefined;
+  const bad = Object.values(validateInputs(v, input.values ?? {}, fetched));
+  if (bad.length) throw fail(422, "template_invalid", "The template can't be rendered", bad[0]!);
+  const vals = effectiveValues(v, input.values ?? {}, fetched);
+  const at = (x: string) => interpolate(x, (n) => vals[n]);
+  const services = t.services
+    .filter((s) => holds(s.when, vals))
+    .map((s): Svc => ({
+      ...s,
+      name: at(s.name),
+      image: at(s.image),
+      env: s.env && Object.fromEntries(Object.entries(s.env).map(([k, x]) => [k, at(x)])),
+      domains: s.domains?.filter((d) => holds(d.when, vals)),
+    }));
+  return renderServices(t, services, input, taken, [], envId);
+}
+
+/** Versions the mock "fetches" per server software; undefined: that source is down (Purpur), to show the fallback. */
+function mockVersions(type: string): string[] | undefined {
+  switch (type) {
+    case "PAPER":
+      return ["1.21.4", "1.21.3", "1.21.1", "1.20.6", "1.20.4", "1.19.4", "1.18.2"];
+    case "FABRIC":
+      return ["1.21.4", "1.21.3", "1.21.2", "1.21.1", "1.21", "1.20.6"];
+    case "VANILLA":
+      return ["1.21.4", "1.21.3", "1.21.2", "1.21.1", "1.21", "1.20.6", "1.20.5", "1.20.4"];
   }
-  const services = t.services.map((s): Svc => ({
-    ...s,
-    name: interp(s.name, vals),
-    image: interp(s.image, vals),
-    env: s.env && Object.fromEntries(Object.entries(s.env).map(([k, x]) => [k, interp(x, vals)])),
-  }));
-  return renderServices(t, services, input, taken, []);
+  return undefined;
 }
 
 /** A pasted Compose file: interpolated with its .env, read service by service, databases adopted by image. */
@@ -369,7 +474,7 @@ export function mockTemplates(): TemplatesApi {
     if (input.templateId) {
       const t = byId.get(input.templateId);
       if (!t) throw fail(404, "not_found", `Template ${input.templateId} not found`, "GET /v1/templates lists them.");
-      return renderTemplate(t, input, taken(envId));
+      return renderTemplate(t, input, taken(envId), envId);
     }
     if (input.source?.trim()) return renderCompose(input, taken(envId));
     throw fail(422, "invalid", "Nothing to render", "Give templateId (a bundled template) or source (a Compose file).");
@@ -414,7 +519,11 @@ export function mockTemplates(): TemplatesApi {
         if (!input.positions?.[r.key] && input.position) (input.positions ??= {})[r.key] = { x: input.position.x + i * (getSetting("ui.canvas.node.width") + getSetting("ui.canvas.layout.gap_x")), y: input.position.y };
       });
       for (const r of plan.resources) {
-        cs = await api.stageCreate({ environmentId: envId, name: r.name, kind: r.kind, icon: r.icon ?? { kind: "lucide", value: "box" }, source: r.image ? { image: r.image } : undefined, config: r.config, position: input.positions?.[r.key] ?? { x: 0, y: 0 } });
+        // Like core/api domainConfig: a web domain on another port than PORT keeps it as its targetPort (D73).
+        const svcPort = Number(r.variables?.PORT) || r.domains?.find((d) => d.kind === "http")?.port;
+        const domains = r.domains?.map((d, i) => ({ kind: d.kind === "http" ? "generated" : d.kind, host: d.host ?? "", port: d.port, ...(d.kind === "http" && d.port !== svcPort && { targetPort: d.port }), ...(d.kind !== "http" && { publicPort: (d.publicPort = 20000 + ((r.name.length * 7919 + i * 104729) % 10000)) }) }));
+        const config = domains ? { ...r.config, domains } : r.config;
+        cs = await api.stageCreate({ environmentId: envId, name: r.name, kind: r.kind, icon: r.icon ?? { kind: "lucide", value: "box" }, source: r.image ? { image: r.image } : undefined, config, position: input.positions?.[r.key] ?? { x: 0, y: 0 } });
         ids[r.key] = cs.changes.filter((c) => c.op === "create" && c.resourceName === r.name).at(-1)!.resourceId;
       }
       for (const r of services) {
@@ -428,6 +537,25 @@ export function mockTemplates(): TemplatesApi {
         cs = await api.stageUpdate(envId, input.connectTo, { variables: Object.fromEntries(connected.map((v) => [v.name, v.value])) });
       }
       return { plan, ids, connected, changeset: cs };
+    },
+    options: async (input) => {
+      await new Promise((r) => setTimeout(r, getSetting("ui.mock.latency_max")));
+      const t = input.templateId ? byId.get(input.templateId) : undefined;
+      const i = t?.view.inputs.find((x) => x.name === input.input);
+      if (!t || !i) throw fail(404, "not_found", `Input ${input.input} not found`, "GET /v1/templates/{id} lists a template's inputs.");
+      if (!i.sources?.length) return { options: i.options ?? [], labels: i.labels };
+      const type = input.values?.SERVER_TYPE ?? "PAPER";
+      const list = mockVersions(type);
+      const src = i.sources.find((s) => holds(s.when, { SERVER_TYPE: type }));
+      if (!list)
+        return {
+          options: i.fallback ?? [],
+          labels: i.labels,
+          fallback: true,
+          url: src?.url,
+          reason: `${src ? new URL(src.url).host : "The source"} didn't answer within 5s (templates.sources.timeout). It may be down or this server may be offline; pick Latest release, or type a version after adding.`,
+        };
+      return { options: list, url: src?.url, fetchedAt: new Date().toISOString() };
     },
     importEnv: async (envId, input) => {
       const { vars, errors } = parseDotenv(input.content);

@@ -24,9 +24,9 @@ import (
 
 // IaCFileInput is the project file and what a plan needs besides it.
 type IaCFileInput struct {
-	Content      string   `json:"content" doc:"The project file (.kild/project.yaml), YAML or JSON. At most iac.file.max_bytes."`
-	Filename     string   `json:"filename,omitempty" doc:"Its path, for messages only."`
-	Environments []string `json:"environments,omitempty" doc:"Only these of the file's environments, by name. Default: every environment the file lists."`
+	Content      string            `json:"content" doc:"The project file (.kild/project.yaml), YAML or JSON. At most iac.file.max_bytes."`
+	Filename     string            `json:"filename,omitempty" doc:"Its path, for messages only."`
+	Environments []string          `json:"environments,omitempty" doc:"Only these of the file's environments, by name. Default: every environment the file lists."`
 	Env          map[string]string `json:"env,omitempty" doc:"Values of the local environment variables the file names with fromEnv (secrets). Sealed on the server, never stored in plain text and never returned."`
 }
 
@@ -425,24 +425,8 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 // iacDeploy deploys what a revision changed and stops what it removed, as
 // applying staged changes with deploy does.
 func (s *Server) iacDeploy(ctx context.Context, tx store.Tx, e *domain.Environment, before *domain.Document, rev *domain.Revision, title string) ([]DeploymentView, error) {
-	var out []DeploymentView
 	ctx = deploy.WithTrigger(ctx, deploy.TriggerIaC) // deploy gates may hold IaC applies (core/gates)
-	for _, rd := range deployDiff(before, rev.Document).Resources { // + services mounting a changed shared file
-		r := rev.Document.Resources[rd.ID]
-		switch {
-		case rd.Change == domain.ResourceRemoved:
-			if err := s.deploy.Teardown(ctx, tx, e.ID, rd.ID); err != nil {
-				return nil, err
-			}
-		case r != nil && deployable(r.Kind):
-			d, err := s.createDeployment(ctx, tx, e, rev.Number, rev.Document, rd.ID, title)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, deploymentView(d))
-		}
-	}
-	return out, nil
+	return s.deployChanges(ctx, tx, e, before, rev, title)
 }
 
 // stalePlan explains a 409: which environments moved, or that the file differs.

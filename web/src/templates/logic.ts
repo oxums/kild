@@ -4,6 +4,7 @@
 // which staged changes an Undo discards.
 import type { CatalogResource, Changeset, Icon, StagedChange } from "@/api/types";
 import { parseDotenv } from "@/panel/dotenv";
+import { holds, interpolate } from "./cond";
 import type { PlanResource, TemplateInput, TemplatePlan, TemplateView } from "./types";
 
 // ---------------------------------------------------------------- gallery
@@ -42,33 +43,133 @@ export function serviceCount(t: TemplateView): string {
 
 // ---------------------------------------------------------------- inputs
 
-/** An input's value when nothing was typed: its default, else its first option. */
-export const inputDefault = (i: TemplateInput) => i.default || i.options?.[0] || "";
+/** Options fetched for sourced inputs, by input name (POST /v1/templates/options). */
+export type FetchedOptions = Record<string, { options: string[]; labels?: Record<string, string> } | undefined>;
+
+/** The options an input offers now: fetched ones for a sourced input, else its own. */
+export const inputOptions = (i: TemplateInput, fetched?: FetchedOptions) => (i.sources?.length ? (fetched?.[i.name]?.options ?? i.fallback ?? []) : (i.options ?? []));
+
+/** How the form shows an input: its type, with "" read as enum when it has options or sources. */
+export const inputType = (i: TemplateInput) => i.type || (i.options?.length || i.sources?.length || i.setting ? "enum" : "string");
+
+/** A short closed list (4 or fewer short labels) shows as a segmented control; longer, suggested or fetched lists as a select. */
+export const segmentedInput = (i: TemplateInput) => {
+  const o = i.options ?? [];
+  return !!o.length && !i.sources?.length && !i.setting && o.length <= 4 && o.every((x) => (i.labels?.[x] ?? x).length <= 14);
+};
+
+/**
+ * Inputs that take the form's full width (single-column forms read fastest,
+ * Baymard/NN/g; only short related fields share a row): toggles, which read as
+ * a sentence with their link; segmented controls with many letters; long hints.
+ */
+export function wideInput(i: TemplateInput): boolean {
+  if (inputType(i) === "boolean") return true;
+  // shortcut: letters + 3 per segment estimate the segmented width against half a 600 px sheet; FitSegmented turns it into a select if it is wrong.
+  if (segmentedInput(i) && i.options!.reduce((n, o) => n + (i.labels?.[o] ?? o).length + 3, 0) > 36) return true;
+  return (i.description?.length ?? 0) > 72;
+}
+
+/** Which fields span both columns: wide ones, and a narrow one with no narrow neighbour to pair with, so the grid has no holes. */
+export function fullRows(wide: boolean[]): boolean[] {
+  const full = wide.map(() => true);
+  for (let k = 0; k + 1 < wide.length; k++)
+    if (!wide[k] && !wide[k + 1]) {
+      full[k] = full[k + 1] = false;
+      k++;
+    }
+  return full;
+}
+
+/**
+ * An input's value when nothing was typed, like core/templates Resolve: a
+ * boolean is false, a computed default (${OTHER}) uses the values so far,
+ * "latest" (or no default) is the first option.
+ */
+export function inputDefault(i: TemplateInput, values: Record<string, string> = {}, fetched?: FetchedOptions): string {
+  const opts = inputOptions(i, fetched);
+  const d = i.default ?? "";
+  if (inputType(i) === "boolean") return d || "false";
+  if (d.includes("${")) return interpolate(d, (n) => values[n]);
+  if ((d === "latest" && (i.sources?.length || opts.length)) || (!d && opts.length)) return opts[0] ?? "";
+  return d;
+}
+
+/** Every input's value (typed or default), filled in declaration order so computed defaults see earlier ones. */
+export function effectiveValues(t: TemplateView, values: Record<string, string>, fetched?: FetchedOptions): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const i of t.inputs) out[i.name] = values[i.name] ?? inputDefault(i, out, fetched);
+  return out;
+}
+
+/** Whether an input is shown (and used) for these values: its `when` holds. */
+export const inputVisible = (i: TemplateInput, eff: Record<string, string>) => holds(i.when, eff);
 
 /** The input a quick add shows as "Version": VERSION, else the first one with options. */
 export const versionInput = (t: TemplateView | undefined) => t?.inputs.find((i) => i.name === "VERSION") ?? t?.inputs.find((i) => i.options?.length);
 
-/** Why each input can't be used, by name; empty when the form is good. Mirrors core/templates Render's checks. */
-export function validateInputs(t: TemplateView, values: Record<string, string>): Record<string, string> {
+const fullMatch = (pattern: string, v: string) => {
+  try {
+    return new RegExp(`^(?:${pattern})$`).test(v);
+  } catch {
+    return true; // the server checked it compiles (Go RE2); a JS-only difference isn't the person's problem
+  }
+};
+
+/** Why each input can't be used, by name; empty when the form is good. Mirrors core/templates expand and checkValue. */
+export function validateInputs(t: TemplateView, values: Record<string, string>, fetched?: FetchedOptions): Record<string, string> {
   const out: Record<string, string> = {};
+  const eff = effectiveValues(t, values, fetched);
   for (const i of t.inputs) {
-    const v = (values[i.name] ?? inputDefault(i)).trim();
+    if (!inputVisible(i, eff)) continue;
+    const v = (eff[i.name] ?? "").trim();
     const label = i.title || i.name;
-    if (i.required && !v) out[i.name] = `${label} is required`;
-    // Options from a setting (versions) are suggestions; written options are a closed list.
-    else if (v && i.options?.length && !i.setting && !i.options.includes(v)) out[i.name] = `${label} must be one of ${i.options.join(", ")}`;
+    const type = inputType(i);
+    if (type === "boolean") {
+      if (v && v !== "true" && v !== "false") out[i.name] = `${label} must be true or false`;
+      else if (i.required && v !== "true") out[i.name] = `${label} must be turned on to continue`;
+      continue;
+    }
+    if (!v) {
+      if (i.required) out[i.name] = `${label} is required: fill it in`;
+      continue;
+    }
+    if (type === "number") {
+      const n = Number(v);
+      const unit = i.unit ? ` ${i.unit}` : "";
+      if (!Number.isFinite(n)) out[i.name] = `${label} must be a number`;
+      else if (i.min !== undefined && n < i.min) out[i.name] = `${label} must be at least ${i.min}${unit}`;
+      else if (i.max !== undefined && n > i.max) out[i.name] = `${label} must be at most ${i.max}${unit}`;
+      continue;
+    }
+    if (i.pattern && !fullMatch(i.pattern, v)) {
+      out[i.name] = `${label} doesn't have the expected form (${i.pattern})`;
+      continue;
+    }
+    // Options from a setting or a source are suggestions; written options are a closed list.
+    if (i.options?.length && !i.setting && !i.sources?.length && !i.options.includes(v)) out[i.name] = `${label} must be one of ${i.options.map((o) => i.labels?.[o] ?? o).join(", ")}`;
   }
   return out;
 }
 
 /** Only the values that differ from the defaults (the server fills the rest), so previews cache well. */
-export function changedValues(t: TemplateView, values: Record<string, string>): Record<string, string> | undefined {
+export function changedValues(t: TemplateView, values: Record<string, string>, fetched?: FetchedOptions): Record<string, string> | undefined {
   const out: Record<string, string> = {};
+  const soFar: Record<string, string> = {};
   for (const i of t.inputs) {
     const v = values[i.name];
-    if (v !== undefined && v !== inputDefault(i)) out[i.name] = v;
+    const d = inputDefault(i, soFar, fetched);
+    soFar[i.name] = v ?? d;
+    if (v !== undefined && v !== d) out[i.name] = v;
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/** The public addresses a template gives, before it is rendered: one per domain of a kept service. */
+export function templateDomains(t: TemplateView, eff: Record<string, string>): { service: string; kind: "http" | "tcp" | "udp"; port: number }[] {
+  return t.services
+    .filter((s) => holds(s.when, eff))
+    .flatMap((s) => (s.domains ?? []).filter((d) => holds(d.when, eff)).map((d) => ({ service: s.name, kind: d.kind, port: d.port })));
 }
 
 // ---------------------------------------------------------------- plans
@@ -78,7 +179,7 @@ export interface PickerItem {
   name: string;
   kind: PlanResource["kind"];
   icon: Icon;
-  source?: { image?: string };
+  source?: { image?: string; repo?: string; branch?: string };
   dependsOn?: string[];
 }
 
@@ -103,7 +204,7 @@ export function pickerPlan(plan: TemplatePlan, connect?: { target: string; names
       name: r.name,
       kind: r.kind,
       icon: r.icon?.kind ? r.icon : { kind: "lucide", value: r.kind === "database" ? "database" : "box" },
-      ...(r.image ? { source: { image: r.image } } : {}),
+      ...(r.image ? { source: { image: r.image } } : r.git ? { source: { repo: r.git.repo, ...(r.git.ref && { branch: r.git.ref }) } } : {}),
       ...(r.dependsOn?.length ? { dependsOn: r.dependsOn.map((k) => byKey.get(k)?.name ?? k) } : {}),
     }),
   );
@@ -119,6 +220,13 @@ export function pickerPlan(plan: TemplatePlan, connect?: { target: string; names
       const v = byKey.get(m.volume);
       const size = typeof v?.config?.sizeBytes === "number" ? ` (${gib(v.config.sizeBytes)})` : "";
       lines.push(`${r.name} keeps its data on ${v?.name ?? m.volume}${size} at ${m.path}`);
+    }
+  for (const r of services)
+    for (const d of r.domains ?? []) {
+      const kind = d.kind.toUpperCase();
+      if (d.pending) lines.push(`${r.name} gets a ${d.kind === "http" ? "public domain" : `${kind} port`} once this server has a domain base. ${d.pending}`);
+      else if (d.kind === "http") lines.push(`${r.name} gets https://${d.host} (port ${d.port})`);
+      else lines.push(`${r.name} gets a ${kind} port on ${d.host}${d.publicPort ? `:${d.publicPort}` : ""} (to ${d.port})`);
     }
   if (connect?.names.length) lines.push(`${connect.target} gets ${list(connect.names)}, which draws its wire`);
   lines.push(...plan.notes);
@@ -143,8 +251,11 @@ export function connectKey(r: Pick<CatalogResource, "keys"> | undefined): string
 /** A best guess before the catalog loads, from the database's image or icon. */
 export function guessConnectKey(r: { source?: { image?: string }; icon?: Icon }): string {
   const s = `${r.source?.image ?? ""} ${r.icon?.value ?? ""}`.toLowerCase();
-  if (/redis|valkey/.test(s)) return "REDIS_URL";
+  if (/redis|valkey|dragonfly/.test(s)) return "REDIS_URL";
   if (/mongo/.test(s)) return "MONGO_URL";
+  if (/couchdb/.test(s)) return "COUCHDB_URL";
+  if (/qdrant/.test(s)) return "QDRANT_URL";
+  if (/scylla/.test(s)) return "SCYLLA_HOST";
   return "DATABASE_URL";
 }
 

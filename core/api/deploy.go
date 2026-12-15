@@ -10,6 +10,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
 
@@ -36,6 +37,7 @@ func (s *Server) newEngine() *deploy.Engine {
 		Components: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent},
 		Logs:       s.logs.append,
 		Admit:      s.admitDeployment, // quotas and component grants (ops_team_init.go)
+		Pull:       s.publishPull,
 		Events: func(ctx context.Context, tx store.Tx, kind string, d *domain.Deployment) ([]domain.Event, error) {
 			st, err := s.statusEvent(ctx, tx, d.EnvironmentID, d.ResourceID)
 			if err != nil {
@@ -46,13 +48,32 @@ func (s *Server) newEngine() *deploy.Engine {
 	})
 }
 
+// publishPull sends a starting deployment's image pull to env.<id> watchers
+// (ephemeral, kind "deployment.pull", typed kild.live.v1.ImagePull).
+func (s *Server) publishPull(envID string, p deploy.PullState) {
+	out := &livev1.ImagePull{DeploymentId: p.DeploymentID, ResourceId: p.ResourceID, Image: p.Image, Phase: p.Phase,
+		DoneBytes: p.DoneBytes, TotalBytes: p.TotalBytes, LayersUnknown: uint32(max(p.LayersUnknown, 0)), BytesPerSec: p.BytesPerSec, EtaMs: p.EtaMs, //nolint:gosec // a layer count
+		StartedAtMs: p.StartedAt.UnixMilli(), Cached: p.Cached, Error: p.Error, Reason: p.Reason}
+	if p.FinishedAt != nil {
+		out.FinishedAtMs = p.FinishedAt.UnixMilli()
+	}
+	for _, l := range p.Layers {
+		out.Layers = append(out.Layers, &livev1.PullLayer{Id: l.ID, Status: l.Status, Current: l.Current, Total: l.Total})
+	}
+	s.bus.PublishEphemeral(domain.Event{Topic: domain.TopicEnv(envID), Kind: "deployment.pull", SubjectID: p.DeploymentID, Time: time.Now(), Data: out})
+}
+
 // createDeployment starts a deployment of one resource of a revision (inside tx).
 func (s *Server) createDeployment(ctx context.Context, tx store.Tx, env *domain.Environment, revision int64, doc *domain.Document, resID, title string) (*domain.Deployment, error) {
+	return s.deployRequest(ctx, tx, deploy.Request{Env: env, Doc: doc, Revision: revision, Resource: resID, Title: title})
+}
+
+func (s *Server) deployRequest(ctx context.Context, tx store.Tx, req deploy.Request) (*domain.Deployment, error) {
 	// Only reloadable file content changed: rewrite it in the serving deployment instead (P2b, deploy/sharedfiles.go).
-	if d, ok, err := s.deploy.LiveReload(ctx, tx, deploy.Request{Env: env, Doc: doc, Revision: revision, Resource: resID, Title: title}); ok || err != nil {
+	if d, ok, err := s.deploy.LiveReload(ctx, tx, req); ok || err != nil {
 		return d, err
 	}
-	return s.deploy.Create(ctx, tx, deploy.Request{Env: env, Doc: doc, Revision: revision, Resource: resID, Title: title})
+	return s.deploy.Create(ctx, tx, req)
 }
 
 // statusChange is the resource.status payload (kild.live.v1.StatusChange as JSON).
@@ -64,6 +85,7 @@ type statusChange struct {
 	LastDeployFailed   bool   `json:"lastDeployFailed,omitempty"`
 	FailedDeploymentID string `json:"failedDeploymentId,omitempty"`
 	Restarting         bool   `json:"restarting,omitempty"`
+	BlockedBy          string `json:"blockedBy,omitempty"`
 }
 
 // statusEvent reads a resource's newest and serving deployments (two queries)
@@ -81,6 +103,7 @@ func (s *Server) statusEvent(ctx context.Context, ops store.Ops, envID, resID st
 	if v := resourceStatus(latest[resID], serving[resID], s.deploy.Restarting(resID)); v != nil {
 		sc.DeploymentID, sc.State, sc.Message = v.DeploymentID, string(v.State), v.Message
 		sc.LastDeployFailed, sc.FailedDeploymentID, sc.Restarting = v.LastDeployFailed, v.FailedDeploymentID, v.Restarting
+		sc.BlockedBy = blockedBy(latest[resID], latest, serving)
 	}
 	return store.NewEvent(ctx, domain.TopicEnv(envID), "resource.status", resID, sc), nil
 }

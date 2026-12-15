@@ -25,7 +25,13 @@ import { setSection, useSection, type Section } from "./store";
 /** The Data tab's icon in the service panel. */
 export const DataIcon = Database;
 
-const engineName: Record<string, string> = { postgres: "PostgreSQL", mysql: "MySQL", redis: "Redis", mongo: "MongoDB" };
+const engineName: Record<string, string> = { postgres: "PostgreSQL", mysql: "MySQL", redis: "Redis", mongo: "MongoDB", couchdb: "CouchDB", qdrant: "Qdrant" };
+
+// Wire-compatible forks share an engine; the image says which one it is.
+function displayName(engine: string, image = "") {
+  const forks: [string, string][] = [["dragonfly", "Dragonfly"], ["valkey", "Valkey"], ["mariadb", "MariaDB"]];
+  return forks.find(([k]) => image.includes(k))?.[1] ?? engineName[engine] ?? "Unknown";
+}
 
 export function DataTab({ envId, resource: r }: { envId: string; resource: Resource }) {
   const rev = `${r.status?.deploymentId ?? ""}:${r.status?.state ?? ""}`;
@@ -54,7 +60,7 @@ export function DataTab({ envId, resource: r }: { envId: string; resource: Resou
       <div className="flex h-8 shrink-0 items-center gap-3">
         <Tabs<Section> aria-label="Data sections" value={section} onChange={(s) => setSection(r.id, s)} items={items} className="min-w-0 flex-1" />
         <span className="shrink-0 truncate font-mono text-2xs text-fg-subtle tabular-nums" title={v?.sizeMeasuredAt ? `${v.image ?? ""} · size measured ${new Date(v.sizeMeasuredAt).toLocaleString()}` : v?.image}>
-          {v ? `${engineName[v.engine] ?? "Unknown"}${v.version ? ` ${v.version}` : ""}${v.sizeBytes ? ` · ${bytes(v.sizeBytes, 1)}` : ""}` : <Skeleton className="h-3 w-20" />}
+          {v ? `${displayName(v.engine, v.image)}${v.version ? ` ${v.version}` : ""}${v.sizeBytes ? ` · ${bytes(v.sizeBytes, 1)}` : ""}` : <Skeleton className="h-3 w-20" />}
         </span>
       </div>
       <div className="relative min-h-0 flex-1">
@@ -75,7 +81,7 @@ export function DataTab({ envId, resource: r }: { envId: string; resource: Resou
               <EmptyState
                 icon={Database}
                 title="Kild can't open this one"
-                body={`${r.name} runs ${v.image || "an image"} that isn't an engine the explorer knows (PostgreSQL, MySQL/MariaDB, Redis/Valkey, MongoDB). Connect with your own client through \`kild connect ${r.name}\`.`}
+                body={`${r.name} runs ${v.image || "an image"} that isn't an engine the explorer knows (PostgreSQL, MySQL/MariaDB, Redis/Valkey/Dragonfly, MongoDB, CouchDB, Qdrant). Open its own client inside it with \`kild shell ${r.name}\` or the Shell tab${v.image?.includes("scylla") ? ', then run `cqlsh -u "$SCYLLA_USER" -p "$SCYLLA_PASSWORD"`' : ""}.`}
               />
             ) : needsRun && !v.running ? (
               <NotRunning envId={envId} r={r} />

@@ -111,7 +111,7 @@ type Options struct {
 	// GitHubApp returns the App credentials of a g/github instance (core/api
 	// opens its sealed config); nil: GitHub sign-in is unavailable.
 	GitHubApp func(ctx context.Context, instanceID string) (*GitHubApp, error)
-	Now        func() time.Time
+	Now       func() time.Time
 }
 
 // Service runs sign-ins and holds pending flows.
@@ -309,13 +309,13 @@ type ProviderInput struct {
 	ClientID         string
 	ClientSecret     string
 	SourceInstanceID string
-	Scopes         []string
-	GroupsClaim    string
-	Mappings       []domain.GroupMapping
-	SyncRemove     bool
-	AllowedDomains []string
-	AutoCreate     bool
-	Enabled        bool
+	Scopes           []string
+	GroupsClaim      string
+	Mappings         []domain.GroupMapping
+	SyncRemove       bool
+	AllowedDomains   []string
+	AutoCreate       bool
+	Enabled          bool
 }
 
 func secretAD(id string) string { return "sso/" + id + "/client_secret" }
@@ -433,7 +433,7 @@ func (s *Service) CreateProvider(ctx context.Context, p *auth.Principal, in Prov
 	}
 	pv := &domain.SSOProvider{ID: domain.NewID(domain.PrefixSSOProvider), Kind: in.Kind, Name: in.Name, Issuer: in.Issuer, ClientID: in.ClientID,
 		SourceInstanceID: in.SourceInstanceID,
-		Scopes: in.Scopes, GroupsClaim: in.GroupsClaim, Mappings: in.Mappings, SyncRemove: in.SyncRemove, AllowedDomains: in.AllowedDomains,
+		Scopes:           in.Scopes, GroupsClaim: in.GroupsClaim, Mappings: in.Mappings, SyncRemove: in.SyncRemove, AllowedDomains: in.AllowedDomains,
 		AutoCreate: in.AutoCreate, Enabled: in.Enabled}
 	if pv.Mappings == nil {
 		pv.Mappings = []domain.GroupMapping{}
@@ -587,7 +587,9 @@ func CallbackPath(key string) string { return "/v1/sso/" + key + "/callback" }
 const GitHubKey = "github"
 
 // RedirectURI is the exact callback address to register at the provider.
-func (s *Service) RedirectURI(r *http.Request, key string) string { return s.BaseURL(r) + CallbackPath(key) }
+func (s *Service) RedirectURI(r *http.Request, key string) string {
+	return s.BaseURL(r) + CallbackPath(key)
+}
 
 // BaseURL is the address links are built from: sso.redirect_base_url, else
 // server.public_url, else the request's own address (development).

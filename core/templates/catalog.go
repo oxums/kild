@@ -37,6 +37,12 @@ func NewCatalog(fsys fs.FS) (*Catalog, error) {
 		if err != nil {
 			return nil, fmt.Errorf("template %s: %w", f, err)
 		}
+		for _, in := range t.Inputs {
+			// A bundled template must work offline: its sources need a fallback list.
+			if len(in.Sources) > 0 && len(in.Fallback) == 0 {
+				return nil, fmt.Errorf("template %s: input %s has a source but no fallback: list the options to offer when the source can't be fetched", f, in.Name)
+			}
+		}
 		if c.byID[t.ID] != nil {
 			return nil, fmt.Errorf("template %s: id %q is also used by another file", f, t.ID)
 		}
@@ -57,6 +63,17 @@ func NewCatalog(fsys fs.FS) (*Catalog, error) {
 			for _, img := range append([]string{s.Image}, s.Ext.Images...) {
 				if _, dup := c.byImage[Repo(img)]; !dup {
 					c.byImage[Repo(img)] = engineEntry{t, s}
+				}
+			}
+		}
+	}
+	// A service that runs a bundled database's image without an icon of its own (Cal.com's
+	// postgres) shows that database's icon in the gallery, as Render adopts it when deploying.
+	for _, t := range c.list {
+		for i := range t.Services {
+			if si := &t.Services[i]; si.Icon.Kind == "" && si.Image != "" {
+				if _, bs := c.Adopt(si.Image); bs != nil {
+					si.Icon = bs.Icon
 				}
 			}
 		}

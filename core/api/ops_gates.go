@@ -43,8 +43,9 @@ type GatesView struct {
 
 // GatesGitHubSettings are the project's approve-from-GitHub settings, resolved.
 type GatesGitHubSettings struct {
-	Approvals         bool `json:"approvals" doc:"Config entry gates.github.approvals (project scope)."`
-	WriteAccessEnough bool `json:"writeAccessEnough" doc:"Config entry gates.github.write_access_enough (project scope)."`
+	Approvals         bool                  `json:"approvals" doc:"Config entry gates.github.approvals (project scope)."`
+	WriteAccessEnough bool                  `json:"writeAccessEnough" doc:"Config entry gates.github.write_access_enough (project scope)."`
+	Access            []*gates.SourceAccess `json:"access" doc:"With approvals on: each source provider's approve-from-GitHub permission state (GET /v1/sources/access), so the sheet can say what is missing."`
 }
 
 // lazyNotify sends through the notification service once it exists (it is wired after routes).
@@ -59,10 +60,11 @@ func (l lazyNotify) Send(ctx context.Context, n notify.Notification) error {
 
 func (s *Server) registerGates() {
 	s.gates = gates.New(gates.Options{Store: s.st, Config: s.cfg, Jobs: s.jobs, Deploy: s.deploy, Authz: s.Authz, Notify: lazyNotify{s},
-		Log: s.log, Source: s.sourceClient, Dashboard: func() string { return setPublicURL.Get(s.cfg, config.Instance) },
+		Log: s.log, Source: s.sourceClient, Sources: s.sourceInstances, Dashboard: func() string { return setPublicURL.Get(s.cfg, config.Instance) },
 		Apply: s.applySchedule, PreviewApprove: s.approvePreviewFromForge})
 	if s.builds != nil {
 		s.builds.trigger.OnApproval(s.gates.HandleApproval)
+		s.builds.trigger.OnAccessChanged(s.gates.AccessChanged)
 	}
 	tags := []string{"Deploy gates"}
 
@@ -500,7 +502,12 @@ func (s *Server) gatesView(ctx context.Context, p *auth.Principal, e *domain.Env
 		return nil, err
 	}
 	chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: proj.WorkspaceID}, {Scope: config.ScopeProject, ID: proj.ID}}
-	v.GitHub = GatesGitHubSettings{Approvals: gates.SetGitHubApprovals.Get(s.cfg, chain), WriteAccessEnough: gates.SetGitHubWriteEnough.Get(s.cfg, chain)}
+	v.GitHub = GatesGitHubSettings{Approvals: gates.SetGitHubApprovals.Get(s.cfg, chain), WriteAccessEnough: gates.SetGitHubWriteEnough.Get(s.cfg, chain),
+		Access: []*gates.SourceAccess{}}
+	if v.GitHub.Approvals {
+		// shortcut: every source's state, not only the one this environment's services use; narrow it if instances run several GitHub Apps.
+		v.GitHub.Access = s.gates.AllAccess(ctx, false)
+	}
 	return v, nil
 }
 

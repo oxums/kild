@@ -34,7 +34,12 @@ type Checkout struct {
 func ValidateSource(c *Config, src *builderv1.Source) (string, string) {
 	switch k := src.GetKind().(type) {
 	case nil:
-		return "/source", "a source is required: a git repository or an archive"
+		if src.GetDockerfileInline() == "" {
+			return "/source", "a source is required: a git repository, an archive, or an inline Dockerfile (built with an empty context)"
+		}
+		if src.GetRootDir() != "" {
+			return "/source/rootDir", "an empty build context (an inline Dockerfile without a repository) has no root directory: clear it"
+		}
 	case *builderv1.Source_Git:
 		u, err := url.Parse(k.Git.GetUrl())
 		if err != nil || k.Git.GetUrl() == "" {
@@ -91,6 +96,9 @@ func Fetch(ctx context.Context, c *Config, src *builderv1.Source, dir string, lo
 	co := &Checkout{Dir: dir}
 	var err error
 	switch k := src.GetKind().(type) {
+	case nil: // an inline Dockerfile's empty context (ValidateSource)
+		logf("no source: building the inline Dockerfile with an empty context")
+		err = os.MkdirAll(dir, 0o750)
 	case *builderv1.Source_Git:
 		co.Commit, err = clone(ctx, c, k.Git, dir, logf)
 	case *builderv1.Source_Archive:

@@ -123,6 +123,14 @@ export type AlertsOutBody = {
     next?: string;
 };
 
+export type AppliedDomain = {
+    /**
+     * Hostname; a wildcard custom domain keeps its *. prefix.
+     */
+    host: string;
+    kind: 'generated' | 'custom';
+};
+
 export type ApplyInBody = {
     /**
      * Required when the changes delete resources.
@@ -137,7 +145,7 @@ export type ApplyInBody = {
 
 export type ApplyInBody1 = {
     /**
-     * Components to create with their default configuration, e.g. ["c/container", "n/caddy"]. Each becomes the default of its kind unless the kind already has a default.
+     * Components to create with their default configuration, e.g. ["c/container", "n/caddy"]. A kind's default proposal (or a component not proposed) becomes its default unless the kind already has one; extras never do.
      */
     components: Array<string> | null;
 };
@@ -515,6 +523,25 @@ export type BucketView = {
     usage?: BucketUsageView;
 };
 
+export type BuildingPage = {
+    /**
+     * router.pages.accent: {{accent}} in pages.
+     */
+    accent: string;
+    /**
+     * router.pages.building: what a service without config.buildingPage does.
+     */
+    enabled: boolean;
+    /**
+     * Where enabled is set: default, file, env, instance, workspace or project.
+     */
+    enabledFrom: string;
+    /**
+     * router.pages.deploying_retry: seconds between checks.
+     */
+    retryAfter: number;
+};
+
 export type BulkInBody = {
     /**
      * redeploy and restart need the deployer role; stop and delete the editor role.
@@ -557,6 +584,17 @@ export type BulkResult = {
     name?: string;
     ok: boolean;
     resourceId: string;
+};
+
+export type BypassLink = {
+    /**
+     * When the cookie it sets runs out (router.maintenance.bypass_ttl), or when maintenance is scheduled to end if sooner. Switching maintenance off ends every link at once.
+     */
+    expiresAt: string;
+    /**
+     * Open it in a browser: the router sets a cookie and redirects to the same address without the secret. Anyone holding it gets through, so share it only with your team.
+     */
+    url: string;
 };
 
 export type Cache = {
@@ -969,6 +1007,10 @@ export type ChangesetView = {
     diff: DocumentDiff;
     environmentId: string;
     id: string;
+    /**
+     * The most any change needs (D74): the dashboard's Deploy turns into Restart for restart, Apply for none.
+     */
+    impact: 'none' | 'restart' | 'deploy';
     message?: string;
     state: string;
     updatedAt: string;
@@ -1149,15 +1191,19 @@ export type ComponentProposal = {
      */
     available: boolean;
     /**
-     * The recommended component, e.g. c/container.
+     * The component, e.g. c/container.
      */
     component: string;
     /**
-     * The id of the kind's current default instance; creating is skipped when set.
+     * The kind's recommended default; the other proposals of its kind follow it and are extras projects can choose instead.
+     */
+    default: boolean;
+    /**
+     * Default: the kind's current default instance. Extra: an instance of this component. Creating is skipped when set.
      */
     existing?: string;
     /**
-     * Contract kind: c, b, bc, net, n, o, g, v.
+     * Contract kind: c, b, bc, net, n, o, g, v, s.
      */
     kind: string;
     /**
@@ -1168,7 +1214,15 @@ export type ComponentProposal = {
      * Name the instance gets when created.
      */
     name: string;
+    /**
+     * Needs credentials or an endpoint before it is useful, so setup never creates it; reason says what. Add it in Components.
+     */
+    needsSetup?: boolean;
     reason?: string;
+    /**
+     * Ticked by default: the default, and every extra that works with its default configuration while component.setup.install_all is on. False once it exists.
+     */
+    recommended: boolean;
     /**
      * One line: why this one.
      */
@@ -1201,8 +1255,16 @@ export type ComponentUser = {
 };
 
 export type ComponentView = {
+    /**
+     * Run by the kild agent (root) on this host, id agent:<name>. Its lifecycle follows the agent (systemctl restart kild-agent); configure goes through the agent.
+     */
+    agent?: boolean;
     component: string;
     config: unknown;
+    /**
+     * Set when the config can't be changed here: why, and how to change it.
+     */
+    configNote?: string;
     configSchema: unknown;
     contracts?: Array<ComponentContract> | null;
     enabled: boolean;
@@ -1584,7 +1646,7 @@ export type DatabaseView = {
     connect: Array<string> | null;
     deploymentId?: string;
     /**
-     * postgres, mysql (also MariaDB), redis (also Valkey) or mongo; empty when Kild can't open it.
+     * postgres, mysql (also MariaDB), redis (also Valkey and Dragonfly), mongo, couchdb or qdrant; empty when Kild can't open it (ScyllaDB, ClickHouse…).
      */
     engine: string;
     explorer: boolean;
@@ -1602,7 +1664,7 @@ export type DatabaseView = {
      */
     running: boolean;
     /**
-     * What it stores (all databases, tables plus indexes; Redis: memory), measured every db.size.interval.
+     * What it stores (all databases, tables plus indexes; Redis: memory; CouchDB: database files; Qdrant: not measured), measured every db.size.interval.
      */
     sizeBytes?: number;
     sizeMeasuredAt?: string;
@@ -1673,6 +1735,10 @@ export type DeleteItem = {
 
 export type DepDetailBody = {
     deployment: DeploymentView;
+    /**
+     * Its image pull, while it starts and for deploy.pull.keep after (when the container backend reports pulls).
+     */
+    pull?: PullState;
     transitions: Array<DeploymentTransition> | null;
 };
 
@@ -1777,6 +1843,10 @@ export type DeploymentView = {
     step?: string;
     title: string;
     triggeredBy?: string;
+    /**
+     * The name of the user who started it, as it was then (triggeredBy is their id).
+     */
+    triggeredByName?: string;
     updatedAt: string;
 };
 
@@ -1876,7 +1946,7 @@ export type DetectResult = {
 
 export type Detected = {
     /**
-     * postgres, mysql, mariadb, redis, mongo, or empty.
+     * postgres, mysql, mariadb, redis, mongo, dragonfly, couchdb, qdrant, scylla, or empty.
      */
     engine: string;
     /**
@@ -2050,7 +2120,17 @@ export type Environment = {
 
 export type EnvironmentView = {
     changeset: ChangesetView;
+    /**
+     * The config JSON Schema (the Settings form) of each resource kind in the view, by kind. Resources and their live events don't carry it: look it up here by the resource's kind. A live resource.created of a kind missing here means: refetch the view.
+     */
+    configSchemas: {
+        [key: string]: unknown;
+    };
     environment: Environment;
+    /**
+     * Changes you stage that need nothing (impact none) are applied at once (envs.changes.instant_apply; not on environments that need approval unless envs.changes.instant_skips_approval).
+     */
+    instantApply: boolean;
     limits: ViewLimits;
     /**
      * Other members' staged drafts in this environment (presence: who may soon deploy what).
@@ -2446,6 +2526,38 @@ export type FileView = {
     variable?: string;
 };
 
+export type FixInBody = {
+    /**
+     * Required: every file of the volume changes owner, recursively, and that can't be undone in one step.
+     */
+    confirm?: boolean;
+    /**
+     * uid or uid:gid as the service sees them. Empty: the suggestion (GET …/permissions).
+     */
+    owner?: string;
+};
+
+export type FixPermissionsResult = {
+    /**
+     * Entries whose owner changed.
+     */
+    changed: number;
+    durationMs: number;
+    /**
+     * Entries visited.
+     */
+    files: number;
+    owner: string;
+    /**
+     * Restart this service so it picks the change up (with user namespaces its files move into its ID range on start).
+     */
+    serviceId?: string;
+    /**
+     * Entries that vanished or couldn't be read mid-walk.
+     */
+    skipped: number;
+};
+
 export type GateApprovalRule = {
     /**
      * The person who started a deploy (or asked for a change) may approve it.
@@ -2484,6 +2596,24 @@ export type GateBreakGlass = {
      */
     roles?: Array<string> | null;
     users?: Array<string> | null;
+};
+
+export type GateInstallationAccess = {
+    account: string;
+    /**
+     * It accepted the permission.
+     */
+    granted: boolean;
+    id: string;
+    organization: boolean;
+    /**
+     * Where an owner of the account accepts new permissions (step 2).
+     */
+    settingsUrl: string;
+    /**
+     * Suspended installations do not count.
+     */
+    suspended: boolean;
 };
 
 export type GatePolicy = {
@@ -2545,6 +2675,44 @@ export type GateSchedule = {
     updatedAt: string;
 };
 
+export type GateSourceAccess = {
+    /**
+     * Step 1: the App has the permission.
+     */
+    appGranted: boolean;
+    appName: string;
+    /**
+     * Where the App's owner adds the permission (step 1).
+     */
+    appSettingsUrl: string;
+    checkedAt: string;
+    /**
+     * The forge could not be asked: what happened, why and the fix.
+     */
+    error?: string;
+    /**
+     * When not ready: what is wrong, why, and the steps that fix it.
+     */
+    help?: string;
+    /**
+     * Step 2, one per installation.
+     */
+    installations: Array<GateInstallationAccess> | null;
+    instanceId: string;
+    /**
+     * The step left: app (its owner adds the permission on GitHub), installations (each accepts it), or empty.
+     */
+    pending: 'app' | 'installations' | '';
+    /**
+     * What approval checks need, as the forge names it (GitHub: checks: write).
+     */
+    permission: string;
+    /**
+     * Approval checks work: the App has the permission and every active installation accepted it.
+     */
+    ready: boolean;
+};
+
 export type GateWindow = {
     disabled?: boolean;
     /**
@@ -2597,6 +2765,10 @@ export type GateWindowState = {
 };
 
 export type GatesGitHubSettings = {
+    /**
+     * With approvals on: each source provider's approve-from-GitHub permission state (GET /v1/sources/access), so the sheet can say what is missing.
+     */
+    access: Array<GateSourceAccess> | null;
     /**
      * Config entry gates.github.approvals (project scope).
      */
@@ -2655,6 +2827,10 @@ export type GitHubAccount = {
 };
 
 export type GitHubApp = {
+    /**
+     * Whether approve-from-GitHub works (the App's checks: write permission), and the steps left; null when unknown. Cached for gates.github.access_recheck; refresh=true reads GitHub again.
+     */
+    access: GateSourceAccess;
     appName: string;
     htmlUrl: string;
     /**
@@ -3617,6 +3793,7 @@ export type ListWorkspace = {
 export type LogLine = {
     deployment_id?: string;
     level?: string;
+    marker?: string;
     seq?: number;
     span_id?: string;
     stream?: string;
@@ -3679,6 +3856,10 @@ export type LogsOutBody = {
 
 export type MaintInBody = {
     /**
+     * Team members get through with a link from POST /v1/resources/{id}/maintenance/bypass-link (D66). Absent: router.maintenance.allow_team.
+     */
+    allowTeam?: boolean;
+    /**
      * Client addresses or ranges (CIDR) that still reach the app.
      */
     bypass?: Array<string> | null;
@@ -3714,6 +3895,10 @@ export type MaintenanceView = {
      */
     active: boolean;
     /**
+     * Team members get through with a link from POST /v1/resources/{id}/maintenance/bypass-link (D66). Absent: router.maintenance.allow_team.
+     */
+    allowTeam?: boolean;
+    /**
      * Client addresses or ranges (CIDR) that still reach the app.
      */
     bypass?: Array<string> | null;
@@ -3737,6 +3922,18 @@ export type MaintenanceView = {
      * Scheduled start; absent: now.
      */
     startsAt?: string;
+    /**
+     * Team members get through: allowTeam, else teamDefault.
+     */
+    teamBypass: boolean;
+    /**
+     * router.maintenance.allow_team for this service's environment: what an absent allowTeam means.
+     */
+    teamDefault: boolean;
+    /**
+     * Where teamDefault is set: default, file, env, instance, workspace, project or environment.
+     */
+    teamDefaultFrom: string;
     updatedAt?: string;
 };
 
@@ -4283,9 +4480,17 @@ export type OtlpOutBody = {
 
 export type Pages = {
     /**
+     * Nothing serves yet and a deployment is on its way (503); {{state}} is Waiting, Building or Deploying.
+     */
+    building?: string;
+    /**
      * No deployment is running yet (503).
      */
     deploying?: string;
+    /**
+     * Nothing serves, nothing is on its way and the newest deploy failed (503).
+     */
+    failed?: string;
     /**
      * Maintenance mode is on (503).
      */
@@ -4756,6 +4961,67 @@ export type PublicProvider = {
     name: string;
 };
 
+export type PullLayer = {
+    /**
+     * Bytes downloaded; while extracting, bytes extracted.
+     */
+    current: number;
+    /**
+     * Short digest.
+     */
+    id: string;
+    status: 'waiting' | 'downloading' | 'verifying' | 'downloaded' | 'extracting' | 'done' | 'exists';
+    /**
+     * Compressed size; 0 while unknown.
+     */
+    total: number;
+};
+
+export type PullState = {
+    /**
+     * Download speed, a moving average (deploy.pull.speed_window). 0 outside the downloading phase.
+     */
+    bytesPerSec: number;
+    /**
+     * The image was already on the server: nothing was pulled.
+     */
+    cached: boolean;
+    deploymentId: string;
+    /**
+     * Bytes downloaded, over the layers that were not already on the server.
+     */
+    doneBytes: number;
+    /**
+     * Phase failed: what happened, why, and how to fix it.
+     */
+    error?: string;
+    /**
+     * Download time left in milliseconds; -1 while unknown (sizes still unknown, no speed yet, or not downloading).
+     */
+    etaMs: number;
+    finishedAt?: string;
+    /**
+     * The image, as the deployment names it.
+     */
+    image: string;
+    layers: Array<PullLayer> | null;
+    /**
+     * Layers whose size is not known yet: while above 0, totalBytes is a lower bound.
+     */
+    layersUnknown: number;
+    phase: 'resolving' | 'downloading' | 'extracting' | 'done' | 'failed';
+    /**
+     * Phase failed: the kind of failure.
+     */
+    reason?: 'auth' | 'not_found' | 'platform' | 'rate_limit' | 'no_space' | 'network' | 'tls' | 'other';
+    resourceId: string;
+    startedAt: string;
+    /**
+     * Sum of the known layer sizes (compressed).
+     */
+    totalBytes: number;
+};
+
 export type PurgeInBody = {
     /**
      * The service's name (or the project's, for a whole project), typed by the user.
@@ -4819,7 +5085,7 @@ export type QueryInBody = {
      */
     confirm?: string;
     /**
-     * One SQL statement, Redis command line, or Mongo command document (JSON).
+     * One SQL statement, Redis command line, Mongo command document (JSON), or for CouchDB and Qdrant one HTTP request: METHOD /path, then an optional JSON body.
      */
     query: string;
     /**
@@ -5155,10 +5421,13 @@ export type ResourcePatch = {
 };
 
 export type ResourceView = {
+    /**
+     * Services: the web domains it answers on in the applied configuration (the head revision, not staged edits): generated first, then custom, each in Settings order. TCP and UDP ports are left out. The canvas card links them (D75).
+     */
+    appliedDomains?: Array<AppliedDomain> | null;
     config?: {
         [key: string]: unknown;
     };
-    configSchema?: unknown;
     dependsOn?: Array<Dependency> | null;
     environmentId: string;
     /**
@@ -5173,6 +5442,10 @@ export type ResourceView = {
      * The hostname is derived from the name (none was set) and follows renames.
      */
     hostnameAuto: boolean;
+    /**
+     * Services: the port it serves HTTP on (its PORT), where web domains without a targetPort go (D73).
+     */
+    httpPort?: number;
     icon: Icon;
     id: string;
     internalHost: string;
@@ -5187,6 +5460,10 @@ export type ResourceView = {
      */
     references: Array<string> | null;
     /**
+     * Routes of this service its router can't serve now: a TCP/UDP port that can't be opened (in use, no privilege), a route left out as invalid, web routes the router can't load. Each says what to do. Live: routes.status events.
+     */
+    routeErrors?: Array<RouteError> | null;
+    /**
      * Volumes: size, or the size group's max (shared).
      */
     sizeBytes?: number;
@@ -5194,7 +5471,11 @@ export type ResourceView = {
     status?: StatusView;
     url?: string;
     /**
-     * Volumes: space used.
+     * Volumes: whether usedBytes is measured, the volume has no data on disk yet, or its usage is being measured (VolumeView.usage).
+     */
+    usage?: 'measured' | 'notDeployed' | 'unknown';
+    /**
+     * Volumes: space used, as the volume driver measured it.
      */
     usedBytes?: number;
     /**
@@ -5397,6 +5678,21 @@ export type RotateOutBody1 = {
     token: Token;
 };
 
+export type RouteError = {
+    /**
+     * http: the web domains on Port; tcp/udp: the public port Port.
+     */
+    kind: 'http' | 'tcp' | 'udp';
+    /**
+     * What is wrong, why, and how to fix it, as the router says.
+     */
+    message: string;
+    /**
+     * http: the container port its domains go to; tcp/udp: the public port.
+     */
+    port: number;
+};
+
 export type RouterError = {
     message: string;
     path: string;
@@ -5404,6 +5700,10 @@ export type RouterError = {
 
 export type RouterFormat = {
     actions: Array<string> | null;
+    /**
+     * The building page's settings for the project.
+     */
+    building: BuildingPage;
     /**
      * Kild's own pages, a starting point for custom ones.
      */
@@ -5507,6 +5807,13 @@ export type Run = {
     startedAt?: string;
     status: 'running' | 'succeeded' | 'failed' | 'timed_out' | 'skipped' | 'missed';
     trigger: 'schedule' | 'manual' | 'ping';
+};
+
+export type RunInBody = {
+    /**
+     * Which source to run (its index in from); default: the first command source.
+     */
+    index?: number;
 };
 
 export type SshInfo = {
@@ -6140,6 +6447,10 @@ export type StagedChange = {
     after?: unknown;
     before?: unknown;
     id: string;
+    /**
+     * What applying it needs (D74): none (applies at once), restart (new processes with the running image, no build) or deploy.
+     */
+    impact: 'none' | 'restart' | 'deploy';
     op: 'create' | 'update' | 'delete';
     path: string;
     resourceId: string;
@@ -6197,6 +6508,10 @@ export type State = {
 };
 
 export type StatusView = {
+    /**
+     * Failed because a service it depends on failed: that service's name ("A and B" for several). It redeploys by itself once that one runs again (gates.dependencies.redeploy).
+     */
+    blockedBy?: string;
     deploymentId: string;
     /**
      * The failed deployment, when lastDeployFailed.
@@ -6274,6 +6589,64 @@ export type Summary = {
     to?: string;
 };
 
+export type SuperuserSourceView = {
+    index: number;
+    /**
+     * The source in words: Variables PB_SUPERUSER_EMAIL, PB_SUPERUSER_PASSWORD; Runtime logs; the command's title.
+     */
+    label: string;
+    /**
+     * Why it gave nothing, and what to do.
+     */
+    reason?: string;
+    /**
+     * found; empty (nothing yet); error (it can't work as configured); manual (a command: run it); skipped (an earlier source answered).
+     */
+    status: 'found' | 'empty' | 'error' | 'manual' | 'skipped';
+    type: 'env' | 'logs' | 'command';
+};
+
+export type SuperuserView = {
+    /**
+     * The service has a superuser setup (config.superuserSetup).
+     */
+    configured: boolean;
+    found: boolean;
+    /**
+     * Which of url, user and password were found.
+     */
+    has: Array<string> | null;
+    hint?: string;
+    /**
+     * url: a setup link to open; credentials: a user and password.
+     */
+    kind?: 'url' | 'credentials' | '';
+    /**
+     * About the values: the link was moved onto the public domain, or why it could not be.
+     */
+    note?: string;
+    password?: string;
+    /**
+     * Nothing found: what happened and what to do.
+     */
+    reason?: string;
+    /**
+     * The values are included: reveal=true, or a command run. Without it only has says what was found, plus the user name.
+     */
+    revealed: boolean;
+    /**
+     * The source that gave the values.
+     */
+    source?: SuperuserSourceView;
+    /**
+     * Every source in the order tried, with what each gave.
+     */
+    sources: Array<SuperuserSourceView> | null;
+    title?: string;
+    url?: string;
+    user?: string;
+};
+
 export type SwapResult = {
     /**
      * The staged changeset; review and deploy it to put the restored data live.
@@ -6292,7 +6665,7 @@ export type SyncInBody = {
      */
     from: string;
     /**
-     * Ids (in this environment's terms, as the comparison returns them) of the resources to sync; empty: every changed resource.
+     * Ids (in this environment's terms, as the comparison returns them) of the resources to sync. Omitted: every changed resource; an empty list: none (with shared, only the shared fields).
      */
     resources?: Array<string> | null;
     /**
@@ -6362,6 +6735,43 @@ export type TemplateBackup = {
     restore: Array<string> | null;
 };
 
+export type TemplateBucketSpec = {
+    icon?: Icon;
+    key: string;
+    /**
+     * Uploads past this are refused, like 5GiB. Empty: no limit of its own.
+     */
+    maxSize?: string;
+    /**
+     * Display name; default the key.
+     */
+    name?: string;
+    /**
+     * Anyone with an object's URL can download it.
+     */
+    publicRead?: boolean;
+    /**
+     * Create it only when this condition holds.
+     */
+    when?: string;
+};
+
+export type TemplateDomainSpec = {
+    kind: 'http' | 'tcp' | 'udp';
+    /**
+     * The container port it forwards to.
+     */
+    port: number;
+    /**
+     * TCP/UDP only: this public port instead of a free one from the pool.
+     */
+    publicPort?: number;
+    /**
+     * Only when this condition holds.
+     */
+    when?: string;
+};
+
 export type TemplateExtension = {
     /**
      * Image that has it; ${MAJOR} is the Postgres major version.
@@ -6371,20 +6781,77 @@ export type TemplateExtension = {
     title?: string;
 };
 
+export type TemplateGitBuild = {
+    dir?: string;
+    dockerfile?: string;
+    ref?: string;
+    repo: string;
+};
+
 export type TemplateInput = {
+    /**
+     * May use ${OTHER} inputs (a computed default). On an input with a source, latest is its first option.
+     */
     default?: string;
+    /**
+     * Help text under the field.
+     */
     description?: string;
+    /**
+     * Options used when the source can't be fetched.
+     */
+    fallback?: Array<string> | null;
+    /**
+     * Inputs with a group are shown together under it (Advanced…).
+     */
+    group?: string;
+    /**
+     * Display label by option value (options written as {value, label}).
+     */
+    labels?: {
+        [key: string]: string;
+    };
+    /**
+     * A page to read before answering (licence, docs).
+     */
+    link?: string;
+    max?: number;
+    min?: number;
     name: string;
     /**
      * Allowed values, first is the default.
      */
     options?: Array<string> | null;
+    /**
+     * A regular expression the whole value must match.
+     */
+    pattern?: string;
+    placeholder?: string;
+    /**
+     * Must be filled in; a required boolean must be on (an EULA).
+     */
     required?: boolean;
     /**
      * A config entry holding the options as "a, b, c" (first is the default); overrides options.
      */
     setting?: string;
+    /**
+     * Where its options are fetched from; the first whose when holds is used.
+     */
+    sources?: Array<TemplateSource> | null;
     title?: string;
+    /**
+     * string (default), boolean (a switch: true/false), number, secret (masked), enum (options).
+     */
+    type?: 'string' | 'boolean' | 'number' | 'secret' | 'enum' | '';
+    /**
+     * Shown after a number (GiB, players).
+     */
+    unit?: string;
+    /**
+     * Show and use it only when this condition holds (docs/templates.md#conditions).
+     */
+    when?: string;
 };
 
 export type TemplateMeta = {
@@ -6406,6 +6873,52 @@ export type TemplateMeta = {
     version?: number;
 };
 
+export type TemplateOptions = {
+    /**
+     * The source couldn't be used: these are the template's fallback options.
+     */
+    fallback?: boolean;
+    fetchedAt?: string;
+    labels?: {
+        [key: string]: string;
+    };
+    options: Array<string> | null;
+    /**
+     * Why the fallback is shown: what happened and how to fix it.
+     */
+    reason?: string;
+    /**
+     * The address fetched.
+     */
+    url?: string;
+};
+
+export type TemplateOptionsInput = {
+    dokployConfig?: string;
+    /**
+     * As in deploy.
+     */
+    format?: 'auto' | 'compose' | 'coolify' | 'dokploy' | '';
+    /**
+     * The input's name.
+     */
+    input: string;
+    /**
+     * A template or Compose file (YAML).
+     */
+    source?: string;
+    /**
+     * A bundled template's id. Give this or source.
+     */
+    templateId?: string;
+    /**
+     * The values chosen so far: a source's URL and when use them.
+     */
+    values?: {
+        [key: string]: string;
+    };
+};
+
 export type TemplatePlan = {
     /**
      * What Kild inferred, and what was not carried over.
@@ -6414,6 +6927,23 @@ export type TemplatePlan = {
     resources: Array<TemplateResource> | null;
     templateId: string;
     version: number;
+};
+
+export type TemplatePlanDomain = {
+    host?: string;
+    kind: 'http' | 'tcp' | 'udp';
+    /**
+     * Why it isn't served yet, and the setting that fixes it.
+     */
+    pending?: string;
+    /**
+     * The container port it forwards to.
+     */
+    port: number;
+    /**
+     * TCP/UDP: the public port, assigned when staged.
+     */
+    publicPort?: number;
 };
 
 export type TemplatePlanFile = {
@@ -6431,6 +6961,12 @@ export type TemplatePlanMount = {
 };
 
 export type TemplateResource = {
+    /**
+     * Start order: dependency key → started, healthy or completed (Compose depends_on conditions).
+     */
+    conditions?: {
+        [key: string]: string;
+    };
     config?: {
         [key: string]: unknown;
     };
@@ -6439,9 +6975,17 @@ export type TemplateResource = {
      */
     dependsOn?: Array<string> | null;
     /**
+     * Public domains and TCP/UDP proxies it gets (x-kild.domains).
+     */
+    domains?: Array<TemplatePlanDomain> | null;
+    /**
      * Single files mounted into the service (from bind mounts whose content is known).
      */
     files?: Array<TemplatePlanFile> | null;
+    /**
+     * Built from this git repository (a Compose git URL build context) instead of an image.
+     */
+    git?: TemplateGitBuild;
     icon?: Icon;
     image?: string;
     /**
@@ -6461,14 +7005,71 @@ export type TemplateResource = {
 };
 
 export type TemplateServiceInfo = {
+    /**
+     * Public domains and TCP proxies it gets when added.
+     */
+    domains?: Array<TemplateDomainSpec> | null;
     icon?: Icon;
     image?: string;
     key: string;
     kind: string;
     name: string;
+    /**
+     * Included only when this condition holds.
+     */
+    when?: string;
+};
+
+export type TemplateSource = {
+    /**
+     * Inputs its URL uses: the options are fetched again when they change.
+     */
+    depends?: Array<string> | null;
+    /**
+     * Keep only objects whose fields have these values (type: release).
+     */
+    filter?: {
+        [key: string]: string;
+    };
+    /**
+     * In a list of objects, the field shown as its label.
+     */
+    label?: string;
+    /**
+     * Keep the first n options after sorting.
+     */
+    limit?: number;
+    /**
+     * Keep only values matching this regular expression.
+     */
+    match?: string;
+    /**
+     * Where the list is in the JSON, as dot-separated keys; * takes every value of an object or array (versions.*). Empty: the document itself.
+     */
+    path?: string;
+    /**
+     * Order of the options; none keeps the document's.
+     */
+    sort?: 'semver-desc' | 'semver-asc' | 'alpha' | 'alpha-desc' | 'none' | '';
+    /**
+     * An https address; ${INPUT} is filled with that input's value (URL-escaped).
+     */
+    url: string;
+    /**
+     * In a list of objects, the field that is an option's value (id).
+     */
+    value?: string;
+    /**
+     * Use this source only when the condition holds (a list of sources picks the first).
+     */
+    when?: string;
 };
 
 export type TemplateView = {
+    /**
+     * Kild buckets it creates (x-kild.buckets), in key order.
+     */
+    buckets?: Array<TemplateBucketSpec> | null;
     /**
      * database, starter, tool, … (the gallery groups by it).
      */
@@ -7126,7 +7727,7 @@ export type VolumeGroupView = {
     id: string;
     maxBytes: number;
     /**
-     * True: usedBytes and enforced come from the volume driver. False: nothing is deployed yet or the driver did not answer, and usedBytes is an estimate.
+     * True: usedBytes and enforced come from the volume driver. False: nothing is deployed yet or the driver did not answer, and usedBytes is the sum of its volumes' last measured usage (0 for volumes not deployed or not measured yet).
      */
     measured: boolean;
     /**
@@ -7151,6 +7752,30 @@ export type VolumeMount = {
     volume: string;
 };
 
+export type VolumeOwnerView = {
+    /**
+     * uid:gid, as the service sees them. Empty: Kild doesn't know; ask the user.
+     */
+    owner?: string;
+    /**
+     * Why it can't, with the fix.
+     */
+    reason?: string;
+    /**
+     * The service the volume is attached to.
+     */
+    service?: string;
+    serviceId?: string;
+    /**
+     * Where it comes from: the service's volumeOwner or runAsUser setting, or the user its running workload has.
+     */
+    source?: 'volumeOwner' | 'runAsUser' | 'workload' | '';
+    /**
+     * The volume driver can change owners (capability set_owner).
+     */
+    supported: boolean;
+};
+
 export type VolumeView = {
     id: string;
     mountPath: string;
@@ -7159,6 +7784,13 @@ export type VolumeView = {
      * Its own size, or its size group's max (shared with the group's other volumes).
      */
     sizeBytes: number;
+    /**
+     * measured: usedBytes is the driver's. notDeployed: no data on disk yet (it is created on its service's first deployment). unknown: being measured. Live: volumes.usage events.
+     */
+    usage: 'measured' | 'notDeployed' | 'unknown';
+    /**
+     * Space used, as the volume driver measured it; 0 unless usage is measured.
+     */
     usedBytes: number;
     /**
      * The size group it shares, if any.
@@ -9415,6 +10047,31 @@ export type CreateComponentResponses = {
 
 export type CreateComponentResponse = CreateComponentResponses[keyof CreateComponentResponses];
 
+export type AddMissingComponentsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/components/add-missing';
+};
+
+export type AddMissingComponentsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AddMissingComponentsError = AddMissingComponentsErrors[keyof AddMissingComponentsErrors];
+
+export type AddMissingComponentsResponses = {
+    /**
+     * OK
+     */
+    200: Array<ComponentApplyResult> | null;
+};
+
+export type AddMissingComponentsResponse = AddMissingComponentsResponses[keyof AddMissingComponentsResponses];
+
 export type ListComponentCatalogData = {
     body?: never;
     path?: never;
@@ -10582,6 +11239,65 @@ export type RestoreBucketResponses = {
 };
 
 export type RestoreBucketResponse = RestoreBucketResponses[keyof RestoreBucketResponses];
+
+export type FixVolumePermissionsData = {
+    body: FixInBody;
+    path: {
+        env: string;
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{env}/volumes/{id}/fix-permissions';
+};
+
+export type FixVolumePermissionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type FixVolumePermissionsError = FixVolumePermissionsErrors[keyof FixVolumePermissionsErrors];
+
+export type FixVolumePermissionsResponses = {
+    /**
+     * OK
+     */
+    200: FixPermissionsResult;
+};
+
+export type FixVolumePermissionsResponse = FixVolumePermissionsResponses[keyof FixVolumePermissionsResponses];
+
+export type VolumeOwnerData = {
+    body?: never;
+    path: {
+        env: string;
+        /**
+         * The volume resource's id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{env}/volumes/{id}/permissions';
+};
+
+export type VolumeOwnerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type VolumeOwnerError = VolumeOwnerErrors[keyof VolumeOwnerErrors];
+
+export type VolumeOwnerResponses = {
+    /**
+     * OK
+     */
+    200: VolumeOwnerView;
+};
+
+export type VolumeOwnerResponse = VolumeOwnerResponses[keyof VolumeOwnerResponses];
 
 export type ListVolumeSnapshotsData = {
     body?: never;
@@ -16035,7 +16751,7 @@ export type BrowseDatabaseData = {
          */
         schema?: string;
         /**
-         * Table, collection, or Redis database (db0…).
+         * Table, collection, CouchDB database, or Redis database (db0…).
          */
         name?: string;
         /**
@@ -17049,6 +17765,38 @@ export type SetMaintenanceResponses = {
 
 export type SetMaintenanceResponse = SetMaintenanceResponses[keyof SetMaintenanceResponses];
 
+export type CreateMaintenanceBypassLinkData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Where to land on the service, e.g. /admin?tab=users.
+         */
+        path?: string;
+    };
+    url: '/v1/resources/{id}/maintenance/bypass-link';
+};
+
+export type CreateMaintenanceBypassLinkErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateMaintenanceBypassLinkError = CreateMaintenanceBypassLinkErrors[keyof CreateMaintenanceBypassLinkErrors];
+
+export type CreateMaintenanceBypassLinkResponses = {
+    /**
+     * OK
+     */
+    200: BypassLink;
+};
+
+export type CreateMaintenanceBypassLinkResponse = CreateMaintenanceBypassLinkResponses[keyof CreateMaintenanceBypassLinkResponses];
+
 export type ResourceMetricsData = {
     body?: never;
     path: {
@@ -17324,6 +18072,65 @@ export type SleepResourceResponses = {
 };
 
 export type SleepResourceResponse = SleepResourceResponses[keyof SleepResourceResponses];
+
+export type GetSuperuserData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Include the values (audited). Without it the answer says only what was found.
+         */
+        reveal?: boolean;
+    };
+    url: '/v1/resources/{id}/superuser';
+};
+
+export type GetSuperuserErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetSuperuserError = GetSuperuserErrors[keyof GetSuperuserErrors];
+
+export type GetSuperuserResponses = {
+    /**
+     * OK
+     */
+    200: SuperuserView;
+};
+
+export type GetSuperuserResponse = GetSuperuserResponses[keyof GetSuperuserResponses];
+
+export type RunSuperuserCommandData = {
+    body: RunInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/superuser/run';
+};
+
+export type RunSuperuserCommandErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RunSuperuserCommandError = RunSuperuserCommandErrors[keyof RunSuperuserCommandErrors];
+
+export type RunSuperuserCommandResponses = {
+    /**
+     * OK
+     */
+    200: SuperuserView;
+};
+
+export type RunSuperuserCommandResponse = RunSuperuserCommandResponses[keyof RunSuperuserCommandResponses];
 
 export type UploadSourceData = {
     body?: never;
@@ -18000,6 +18807,36 @@ export type ConfirmRecoveryKeySavedResponses = {
 
 export type ConfirmRecoveryKeySavedResponse = ConfirmRecoveryKeySavedResponses[keyof ConfirmRecoveryKeySavedResponses];
 
+export type ListSourceAccessData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Ask the forges now instead of the cache (Check again).
+         */
+        refresh?: boolean;
+    };
+    url: '/v1/sources/access';
+};
+
+export type ListSourceAccessErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSourceAccessError = ListSourceAccessErrors[keyof ListSourceAccessErrors];
+
+export type ListSourceAccessResponses = {
+    /**
+     * OK
+     */
+    200: Array<GateSourceAccess> | null;
+};
+
+export type ListSourceAccessResponse = ListSourceAccessResponses[keyof ListSourceAccessResponses];
+
 export type GetGithubSourcesData = {
     body?: never;
     path?: never;
@@ -18341,6 +19178,31 @@ export type ListTemplatesResponses = {
 };
 
 export type ListTemplatesResponse = ListTemplatesResponses[keyof ListTemplatesResponses];
+
+export type TemplateInputOptionsData = {
+    body: TemplateOptionsInput;
+    path?: never;
+    query?: never;
+    url: '/v1/templates/options';
+};
+
+export type TemplateInputOptionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TemplateInputOptionsError = TemplateInputOptionsErrors[keyof TemplateInputOptionsErrors];
+
+export type TemplateInputOptionsResponses = {
+    /**
+     * OK
+     */
+    200: TemplateOptions;
+};
+
+export type TemplateInputOptionsResponse = TemplateInputOptionsResponses[keyof TemplateInputOptionsResponses];
 
 export type GetTemplateData = {
     body?: never;

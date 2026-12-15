@@ -25,6 +25,7 @@ Set on the component instance (Settings › Components).
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `commandTimeoutSeconds` | number | `120` | Command timeout: Longest a filesystem command (create, snapshot, destroy) may run before it is reported as stuck. (unit s; range 1 – 86400; advanced) |
+| `setOwnerProgressMs` | integer | `1000` | Permission fix progress interval: How often "Fix volume permissions" reports how far it is (0: only when done). (unit ms; range 0 – 600000; advanced) |
 | `parentDataset` | string | `""` | Parent dataset: Volumes are created as datasets under this one, e.g. tank/kild. Required. |
 | `root` | string | `""` | Volume directory: Where volume datasets are mounted (&lt;root>/&lt;volume>/data). Empty: the component's state directory (under the agent, /var/lib/kild-agent/volumes). |
 | `defaultSizeGiB` | number | `10` | Default size: Size of a volume created without one. (unit GiB; range 0.01 – 1.048576e+06) |

@@ -233,3 +233,28 @@ func TestL4Routes(t *testing.T) {
 		t.Fatalf("http routes %v", tb.HttpRoutes)
 	}
 }
+
+// TestDomainTargetPorts (D73): web domains are grouped by target port, those
+// without one on the service's PORT under the route id they always had.
+func TestDomainTargetPorts(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.boot(nil)
+	w.setSpec(`{"source":{"repo":"github.com/acme/web","branch":"main"},
+		"config":{"domains":[{"kind":"generated","host":"` + host + `","port":8080},
+		{"kind":"custom","host":"console.test","targetPort":9001},{"kind":"custom","host":"api.test","targetPort":8080}]}}`)
+	w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
+	tables, err := w.engine().RouteTables(w.ctx)
+	must(t, err)
+	got := map[string]string{}
+	for _, r := range tables[w.inst["n"]].HttpRoutes {
+		if len(r.Endpoints) == 0 || !strings.HasSuffix(r.Endpoints[0].Address, ":"+strings.TrimPrefix(r.Id, w.resID+":")) {
+			t.Fatalf("route %s endpoints %v", r.Id, r.Endpoints)
+		}
+		got[r.Id] = strings.Join(r.Hosts, ",")
+	}
+	want := map[string]string{w.resID + ":8080": host + ",api.test", w.resID + ":9001": "console.test"}
+	if len(got) != len(want) || got[w.resID+":8080"] != want[w.resID+":8080"] || got[w.resID+":9001"] != want[w.resID+":9001"] {
+		t.Fatalf("routes %v, want %v", got, want)
+	}
+}

@@ -131,7 +131,11 @@ func TestLoginSessionsAndRateLimit(t *testing.T) {
 		t.Fatalf("bearer session: %v", err)
 	}
 	// A typo fails the checksum without a lookup.
-	r.Header.Set("Authorization", "Bearer "+session[:len(session)-1]+"x")
+	last := "x"
+	if strings.HasSuffix(session, "x") { // the same character would leave the token valid
+		last = "y"
+	}
+	r.Header.Set("Authorization", "Bearer "+session[:len(session)-1]+last)
 	if _, err := s.Authenticate(r); !errors.Is(err, ErrUnauthenticated) {
 		t.Fatalf("typo: %v", err)
 	}

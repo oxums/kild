@@ -8,12 +8,14 @@
 //   workspace.<id>              projects, members
 //   project.<id>                environments, project config
 //   env.<id>                    resources, revisions, changesets, deployments, status   (logged, resumable)
+//                               and "deployment.pull" image pull progress               (ephemeral)
 //   env.<id>.metrics            1 s metric samples for every resource in the environment (ephemeral)
 //   env.<id>.wires              1 s per-wire traffic for every wire in the environment   (ephemeral)
 //   resource.<id>.logs          log lines                                               (resumable by log seq)
 //   component.<instanceId>      component lifecycle and health
 //   config.<scope>[.<id>]       setting changes at that scope
 //   user                        the signed-in user's own notifications and sessions
+//   audit                       the audit log: instance admins only
 //
 // Logged events carry a global seq > 0 from the event table and can be resumed with from_seq.
 // Ephemeral events carry seq = 0 and are never replayed.
@@ -75,6 +77,9 @@ message Ack {
   bool ok = 2;
   string error = 3; // RFC 9457-style human message when !ok
   repeated string denied = 4; // topics refused by permissions
+  // A Subscribe with from_seq 0 gets every event after this seq: the resume point for its
+  // logged topics after a drop, until an event moves it.
+  uint64 head_seq = 5;
 }
 
 // Events are batched per flush tick (configurable) to cut frame overhead.
@@ -114,6 +119,7 @@ message Event {
     WireTraffic wires = 13;
     LogLines logs = 14;
     StatusChange status = 15;
+    ImagePull pull = 16;
   }
 }
 
@@ -157,6 +163,10 @@ message LogLine {
   string level = 6; // "error" | "warn" | "info" | "debug" (the telemetry store's levels); empty when unknown
   string trace_id = 7; // W3C trace id (32 hex) when the line belongs to a trace: OTLP logs, or a JSON line with trace_id/traceId
   string span_id = 8; // 16 hex, when known
+  // The line marker without brackets ("step", "red", "estimated_wait:30", "healthcheck:240/300", "killed"):
+  // a [kild:…] tag the line started with, taken out of text (docs/09-observability.md "Line markers").
+  // The raw line is "[kild:" + marker + "] " + text. Empty: none.
+  string marker = 9;
 }
 
 message LogLines {
@@ -172,4 +182,35 @@ message StatusChange {
   bool last_deploy_failed = 5; // the newest deployment failed while deployment_id (older) keeps serving
   string failed_deployment_id = 6;
   bool restarting = 7; // deployment_id's process is restarting (same deployment)
+  string blocked_by = 8; // failed because a service it depends on failed: that service's name (D80)
+}
+
+// The image pull of a starting deployment: kind "deployment.pull", id the
+// deployment, ephemeral on env.<id>. Sent when its phase changes and at most
+// every deploy.pull.publish_interval while bytes move. GET /v1/deployments/{id}
+// returns the same state as "pull" (JSON, camelCase).
+message ImagePull {
+  string deployment_id = 1;
+  string resource_id = 2;
+  string image = 3; // as the deployment names it
+  string phase = 4; // "resolving", "downloading", "extracting", "done", "failed"
+  uint64 done_bytes = 5; // downloaded, over layers not already on the node
+  uint64 total_bytes = 6; // sum of the known layer sizes
+  uint32 layers_unknown = 7; // layers whose size is not known yet: total_bytes is a lower bound
+  double bytes_per_sec = 8; // smoothed (EWMA, deploy.pull.speed_window)
+  int64 eta_ms = 9; // -1: unknown (sizes still unknown, no speed yet, or not downloading)
+  repeated PullLayer layers = 10;
+  int64 started_at_ms = 11;
+  int64 finished_at_ms = 12; // phase done or failed
+  bool cached = 13; // the image was already on the node: nothing was pulled
+  string error = 14; // phase failed: what happened, why, and the fix
+  // phase failed: "auth", "not_found", "platform", "rate_limit", "no_space", "network", "tls", "other"
+  string reason = 15;
+}
+
+message PullLayer {
+  string id = 1; // short digest
+  string status = 2; // "waiting", "downloading", "verifying", "downloaded", "extracting", "done", "exists"
+  uint64 current = 3;
+  uint64 total = 4; // 0: not known yet
 }

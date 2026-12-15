@@ -99,6 +99,8 @@ const (
 	VolumeServiceReadFileProcedure = "/kild.volume.v1.VolumeService/ReadFile"
 	// VolumeServiceWriteFileProcedure is the fully-qualified name of the VolumeService's WriteFile RPC.
 	VolumeServiceWriteFileProcedure = "/kild.volume.v1.VolumeService/WriteFile"
+	// VolumeServiceSetOwnerProcedure is the fully-qualified name of the VolumeService's SetOwner RPC.
+	VolumeServiceSetOwnerProcedure = "/kild.volume.v1.VolumeService/SetOwner"
 )
 
 // VolumeServiceClient is a client for the kild.volume.v1.VolumeService service.
@@ -153,6 +155,12 @@ type VolumeServiceClient interface {
 	ReadFile(context.Context, *connect.Request[v11.ReadFileRequest]) (*connect.ServerStreamForClient[v11.ReadFileResponse], error)
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
 	WriteFile(context.Context) *connect.ClientStreamForClient[v11.WriteFileRequest, v11.WriteFileResponse]
+	// Give every file of the volume to uid:gid, recursively ("Fix volume
+	// permissions", D71: for volumes created before volume initialisation, or
+	// filled by another image). Never follows a symbolic link, in or out of
+	// the volume. Streams progress, then a last message with done set.
+	// Optional (capabilities.set_owner); Unimplemented otherwise.
+	SetOwner(context.Context, *connect.Request[v1.SetOwnerRequest]) (*connect.ServerStreamForClient[v1.SetOwnerResponse], error)
 }
 
 // NewVolumeServiceClient constructs a client for the kild.volume.v1.VolumeService service. By
@@ -298,6 +306,12 @@ func NewVolumeServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(volumeServiceMethods.ByName("WriteFile")),
 			connect.WithClientOptions(opts...),
 		),
+		setOwner: connect.NewClient[v1.SetOwnerRequest, v1.SetOwnerResponse](
+			httpClient,
+			baseURL+VolumeServiceSetOwnerProcedure,
+			connect.WithSchema(volumeServiceMethods.ByName("SetOwner")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -325,6 +339,7 @@ type volumeServiceClient struct {
 	files           *connect.Client[v11.FilesRequest, v11.FilesResponse]
 	readFile        *connect.Client[v11.ReadFileRequest, v11.ReadFileResponse]
 	writeFile       *connect.Client[v11.WriteFileRequest, v11.WriteFileResponse]
+	setOwner        *connect.Client[v1.SetOwnerRequest, v1.SetOwnerResponse]
 }
 
 // GetCapabilities calls kild.volume.v1.VolumeService.GetCapabilities.
@@ -437,6 +452,11 @@ func (c *volumeServiceClient) WriteFile(ctx context.Context) *connect.ClientStre
 	return c.writeFile.CallClientStream(ctx)
 }
 
+// SetOwner calls kild.volume.v1.VolumeService.SetOwner.
+func (c *volumeServiceClient) SetOwner(ctx context.Context, req *connect.Request[v1.SetOwnerRequest]) (*connect.ServerStreamForClient[v1.SetOwnerResponse], error) {
+	return c.setOwner.CallServerStream(ctx, req)
+}
+
 // VolumeServiceHandler is an implementation of the kild.volume.v1.VolumeService service.
 type VolumeServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -489,6 +509,12 @@ type VolumeServiceHandler interface {
 	ReadFile(context.Context, *connect.Request[v11.ReadFileRequest], *connect.ServerStream[v11.ReadFileResponse]) error
 	// buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE one files contract for workloads and volumes
 	WriteFile(context.Context, *connect.ClientStream[v11.WriteFileRequest]) (*connect.Response[v11.WriteFileResponse], error)
+	// Give every file of the volume to uid:gid, recursively ("Fix volume
+	// permissions", D71: for volumes created before volume initialisation, or
+	// filled by another image). Never follows a symbolic link, in or out of
+	// the volume. Streams progress, then a last message with done set.
+	// Optional (capabilities.set_owner); Unimplemented otherwise.
+	SetOwner(context.Context, *connect.Request[v1.SetOwnerRequest], *connect.ServerStream[v1.SetOwnerResponse]) error
 }
 
 // NewVolumeServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -630,6 +656,12 @@ func NewVolumeServiceHandler(svc VolumeServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(volumeServiceMethods.ByName("WriteFile")),
 		connect.WithHandlerOptions(opts...),
 	)
+	volumeServiceSetOwnerHandler := connect.NewServerStreamHandler(
+		VolumeServiceSetOwnerProcedure,
+		svc.SetOwner,
+		connect.WithSchema(volumeServiceMethods.ByName("SetOwner")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.volume.v1.VolumeService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case VolumeServiceGetCapabilitiesProcedure:
@@ -676,6 +708,8 @@ func NewVolumeServiceHandler(svc VolumeServiceHandler, opts ...connect.HandlerOp
 			volumeServiceReadFileHandler.ServeHTTP(w, r)
 		case VolumeServiceWriteFileProcedure:
 			volumeServiceWriteFileHandler.ServeHTTP(w, r)
+		case VolumeServiceSetOwnerProcedure:
+			volumeServiceSetOwnerHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -771,4 +805,8 @@ func (UnimplementedVolumeServiceHandler) ReadFile(context.Context, *connect.Requ
 
 func (UnimplementedVolumeServiceHandler) WriteFile(context.Context, *connect.ClientStream[v11.WriteFileRequest]) (*connect.Response[v11.WriteFileResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.WriteFile is not implemented"))
+}
+
+func (UnimplementedVolumeServiceHandler) SetOwner(context.Context, *connect.Request[v1.SetOwnerRequest], *connect.ServerStream[v1.SetOwnerResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.SetOwner is not implemented"))
 }

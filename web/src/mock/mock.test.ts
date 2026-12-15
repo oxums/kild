@@ -149,6 +149,25 @@ describe("mock backend", () => {
     expect(v.resources.find((r) => r.id === "res_redis")!.status?.restarting).toBeUndefined();
   });
 
+  it("applies changes that need nothing at once and restarts for restart-level ones, like the server (D74)", async () => {
+    const { api } = startMock();
+    const run = async <T,>(p: Promise<T>) => {
+      const r = p.then((v) => v);
+      await vi.advanceTimersByTimeAsync(10);
+      return r;
+    };
+    const before = await run(api.environmentView("env_prod"));
+    expect(before.instantApply).toBe(true);
+    // The icon applies at once (a revision of its own); the CPU limit stays staged as a restart.
+    const cs = await run(api.stageUpdate("env_prod", "res_web", { icon: { kind: "lucide", value: "rocket" }, config: { cpuLimit: 1 } }));
+    expect(cs.changes.map((c) => [c.path, c.impact])).toEqual([["config.cpuLimit", "restart"]]);
+    expect(cs.impact).toBe("restart");
+    const v = await run(api.environmentView("env_prod"));
+    expect(v.environment.headRevision).toBe(before.environment.headRevision + 1);
+    expect(v.resources.find((r) => r.id === "res_web")!.icon).toEqual({ kind: "lucide", value: "rocket" });
+    expect(v.changeset?.impact).toBe("restart");
+  });
+
   it("derives wires from variables and traffic, and guards volumes like the server (D42, D46)", async () => {
     const { api } = startMock();
     const run = async <T,>(p: Promise<T>) => {

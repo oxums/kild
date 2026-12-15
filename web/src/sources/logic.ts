@@ -1,6 +1,6 @@
 // The repo picker's logic, free of React so it is tested on its own: what the
 // typed text means, order, filter, keyboard moves and labels.
-import type { GitHubApp, GitHubRepo } from "./types";
+import type { GitHubApp, GitHubRepo, SourceAccess } from "./types";
 
 /**
  * What the Repository field's text means for the picker: a GitHub URL selects
@@ -114,4 +114,49 @@ export function pickerState(s: { canUse: boolean; apps: readonly GitHubApp[] } |
   if (!s.canUse) return "not-shared";
   if (!s.apps.some((a) => a.installations.length)) return "no-install";
   return "ready";
+}
+
+// ---- approve-from-GitHub's permission prompt ----
+
+/** What a dismissal remembers: the state it hid. Any other state shows the prompt again. */
+export function accessSig(a: SourceAccess): string {
+  const waiting = a.installations.filter((i) => !i.granted && !i.suspended).map((i) => i.id);
+  return [a.pending, a.appGranted ? "app" : "", a.error ? "error" : "", ...waiting].join("|");
+}
+
+export interface Dismissal {
+  sig: string;
+  /** ms since the epoch; the prompt comes back then (ui.sources.access_prompt_snooze). */
+  until: number;
+}
+
+/** The prompt shows while approve-from-GitHub lacks a permission (or couldn't be checked), unless dismissed for this very state and not yet due. */
+export function promptVisible(a: SourceAccess | null | undefined, d: Dismissal | undefined, now: number): boolean {
+  if (!a || a.ready) return false;
+  return !d || d.sig !== accessSig(a) || now >= d.until;
+}
+
+/** The two steps' states: done, now (the one to do), or later (waits for the one before). */
+export function accessSteps(a: SourceAccess): { app: "done" | "now"; installations: "done" | "now" | "later" } {
+  if (!a.appGranted) return { app: "now", installations: "later" };
+  return { app: "done", installations: a.installations.some((i) => !i.granted && !i.suspended) ? "now" : "done" };
+}
+
+/** Reads ui.sources.access_prompt_hidden; anything unreadable counts as nothing hidden. */
+export function parseHidden(raw: string): Record<string, Dismissal> {
+  try {
+    const v = JSON.parse(raw || "{}") as unknown;
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    return Object.fromEntries(
+      Object.entries(v as Record<string, Partial<Dismissal>>).filter(([, d]) => typeof d?.sig === "string" && typeof d.until === "number"),
+    ) as Record<string, Dismissal>;
+  } catch {
+    return {};
+  }
+}
+
+/** Hides a's prompt until now + snooze; lapsed entries are dropped so the setting stays small. */
+export function hideAccess(all: Record<string, Dismissal>, a: SourceAccess, now: number, snooze: number): Record<string, Dismissal> {
+  const kept = Object.fromEntries(Object.entries(all).filter(([, d]) => d.until > now));
+  return { ...kept, [a.instanceId]: { sig: accessSig(a), until: now + snooze } };
 }

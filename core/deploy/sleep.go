@@ -15,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/activator"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 )
@@ -366,7 +367,7 @@ func (e *Engine) wake(ctx context.Context, depID string) error {
 		d = &cur
 		e.publish(ctx, d)
 	}
-	e.logs(d.ResourceID, d.ID, "system", "Waking up: traffic arrived while it slept")
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Waking up: traffic arrived while it slept"))
 	c, err := e.comps.Container(snap.Bindings[KindContainer])
 	if err != nil {
 		return err

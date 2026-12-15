@@ -37,7 +37,8 @@ import (
 )
 
 var (
-	scopes = config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject)
+	scopes    = config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject)
+	envScopes = config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment)
 
 	SetMaxRules = config.NewInt("router.rules.max_per_service", 50,
 		config.Desc("Router rules per service", "How many router rules one service may have."), config.Range(1, 500), scopes)
@@ -55,8 +56,28 @@ var (
 		config.Desc("Maintenance Retry-After", "Seconds sent in Retry-After (and shown on the page) while maintenance is on, unless the service sets its own."), config.UnitOf("s"), config.Range(0, 86400), scopes)
 	SetMaxBypass = config.NewInt("router.maintenance.max_bypass", 50,
 		config.Desc("Maintenance bypass entries", "How many addresses or ranges may skip a service's maintenance page."), config.Range(0, 1000), scopes, config.IsAdvanced())
+	// Team bypass (D66). Also per environment: a staging environment can let the team through while production does not.
+	SetAllowTeam = config.NewBool("router.maintenance.allow_team", false,
+		config.Desc("Team members get through maintenance", "Whether people with access to a service can get past its maintenance page with a link from Kild (Open as team member), unless the service sets its own. Anyone holding a link gets through until maintenance is switched off."),
+		config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment))
+	SetBypassTTL = config.NewDuration("router.maintenance.bypass_ttl", 12*time.Hour,
+		config.Desc("Team link lifetime", "How long a browser that opened a team link keeps getting through maintenance (its cookie's Max-Age). Switching maintenance off and on again ends every link at once."),
+		config.UnitOf("ms"), config.Range(60_000, 30*86_400_000), config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment))
 	SetDeployingRetry = config.NewInt("router.pages.deploying_retry", 5,
-		config.Desc("Starting page Retry-After", "Seconds the \"starting\" page asks clients to wait."), config.UnitOf("s"), config.Range(0, 3600), scopes, config.IsAdvanced())
+		config.Desc("Building and starting pages: retry every", "Seconds the building and starting pages ask clients to wait (Retry-After); the building page counts down from it and checks again at 0."), config.UnitOf("s"), config.Range(1, 3600), envScopes)
+	// The building page (D86). Per environment too: a preview environment can turn it off while production keeps it.
+	SetBuildingPage = config.NewBool("router.pages.building", true,
+		config.Desc("Building page", "While a service has nothing serving and a deployment is on its way (queued, building, deploying), visitors of its domains get a page saying so that retries by itself, instead of an error. API clients get a 503 with Retry-After. A service can turn it on or off for itself in its Router tab."), envScopes)
+	SetPagesAccent = config.NewColor("router.pages.accent", router.DefaultAccent,
+		config.Desc("Router pages accent", "The colour of the countdown on Kild's router pages ({{accent}} in custom pages)."), envScopes, config.IsAdvanced())
+	SetAutoRetry = config.NewBool("router.pages.auto_retry", true,
+		config.Desc("Error pages retry by themselves", "Kild's not responding, starting, waking and maintenance pages count down and check again, and show the app as soon as it answers. Off: they stay until the visitor reloads. The building page always retries."), envScopes)
+	SetErrorRetry = config.NewInt("router.pages.error_retry", 10,
+		config.Desc("Not responding page: retry every", "Seconds the not responding page (502, 504) counts down before it checks again."), config.UnitOf("s"), config.Range(1, 3600), envScopes, config.IsAdvanced())
+	SetFailedRetry = config.NewInt("router.pages.failed_retry", 0,
+		config.Desc("Deploy failed page: retry every", "Seconds the deploy failed page counts down before it checks again (a new deploy then shows the building page). 0: no countdown; a failed deploy needs someone to deploy again."), config.UnitOf("s"), config.Range(0, 86400), envScopes, config.IsAdvanced())
+	SetBrowsersOnly = config.NewBool("router.pages.browsers_only", true,
+		config.Desc("Pages for browsers only", "Kild's pages (built-in or custom) go only to browsers loading a page: a browser User-Agent that is no bot, crawler or HTTP library, and Accept naming text/html. Every other request gets what it would get with no page: the proxy's own error, or a plain 503 with Retry-After (JSON when it accepts JSON). Off: any request whose Accept names text/html gets the page."), envScopes)
 	SetCertWarnDays = config.NewString("router.certs.warn_days", "30,14,7,1",
 		config.Desc("Certificate expiry warnings", "Days before an uploaded certificate expires at which its project is notified, comma-separated."), scopes)
 	SetCertCheck = config.NewDuration("router.certs.check_interval", 6*time.Hour,
@@ -101,13 +122,41 @@ func New(st store.Store, cfg *config.Resolver, n *notify.Service, log *slog.Logg
 	return &Service{st: st, cfg: cfg, notify: n, log: log.With("area", "router"), now: time.Now}
 }
 
-// Chain is the settings chain of a project.
-func Chain(projectID string) config.Chain {
+// ChainEnv is the settings chain instance → workspace → project →
+// environment; empty ids are left out. Every router.* setting resolves
+// through it, so a workspace value applies wherever the project and the
+// environment leave the setting unset.
+func ChainEnv(workspaceID, projectID, envID string) config.Chain {
 	c := config.Chain{{Scope: config.ScopeInstance}}
-	if projectID != "" {
-		c = append(c, config.Ref{Scope: config.ScopeProject, ID: projectID})
+	for _, r := range []config.Ref{{Scope: config.ScopeWorkspace, ID: workspaceID}, {Scope: config.ScopeProject, ID: projectID}, {Scope: config.ScopeEnvironment, ID: envID}} {
+		if r.ID != "" {
+			c = append(c, r)
+		}
 	}
 	return c
+}
+
+// chains returns a resolver of settings chains that reads each project's
+// workspace once (one GetProject per project, for the caller's lifetime).
+func (s *Service) chains(ctx context.Context) func(projectID, envID string) config.Chain {
+	ws := map[string]string{}
+	return func(projectID, envID string) config.Chain {
+		w, ok := ws[projectID]
+		if !ok && projectID != "" {
+			if pr, err := s.st.GetProject(ctx, projectID); err == nil {
+				w = pr.WorkspaceID
+			} else {
+				s.log.Warn("router settings: read project, workspace settings left out", "project", projectID, "err", err)
+			}
+			ws[projectID] = w
+		}
+		return ChainEnv(w, projectID, envID)
+	}
+}
+
+// Chain is the settings chain of a project (and environment; either may be "").
+func (s *Service) Chain(ctx context.Context, projectID, envID string) config.Chain {
+	return s.chains(ctx)(projectID, envID)
 }
 
 // Limits are the rule limits for a project.
@@ -120,6 +169,17 @@ func (s *Service) Limits(c config.Chain) router.Limits {
 type ServiceConfig struct {
 	Rules []router.Rule `json:"routerRules"`
 	Pages router.Pages  `json:"errorPages"`
+	// BuildingPage overrides router.pages.building for this service; absent: the setting.
+	BuildingPage *bool `json:"buildingPage"`
+}
+
+// BuildingOn reports whether a service shows the building page: its own
+// choice, else router.pages.building along c.
+func (s *Service) BuildingOn(sc ServiceConfig, c config.Chain) bool {
+	if sc.BuildingPage != nil {
+		return *sc.BuildingPage
+	}
+	return SetBuildingPage.Get(s.cfg, c)
 }
 
 // ConfigOf reads a resource's router config (empty on malformed specs, which
@@ -151,7 +211,7 @@ func (s *Service) ProjectPages(ctx context.Context, ops store.Ops, projectID str
 
 // SetProjectPages validates and saves a project's default pages.
 func (s *Service) SetProjectPages(ctx context.Context, ops store.Ops, projectID string, p router.Pages) error {
-	if err := router.ValidatePages(p, SetPagesMax.Get(s.cfg, Chain(projectID))); err != nil {
+	if err := router.ValidatePages(p, SetPagesMax.Get(s.cfg, s.Chain(ctx, projectID, ""))); err != nil {
 		return fmt.Errorf("%w: %v", store.ErrInvalid, err)
 	}
 	data, _ := json.Marshal(p)
@@ -159,6 +219,46 @@ func (s *Service) SetProjectPages(ctx context.Context, ops store.Ops, projectID 
 }
 
 // ---- maintenance ----
+
+// maintRecord is the stored maintenance setting: the API's fields plus the
+// team-bypass secret, sealed with the project's key and never shown by the API
+// (it would let anyone past the page; links are minted one at a time, audited).
+type maintRecord struct {
+	router.Maintenance
+	Secret string `json:"secret,omitempty"`
+}
+
+func secretAD(resourceID string) string { return "router.maintenance:" + resourceID }
+
+// TeamBypass is whether team members get through m: its own choice, else
+// router.maintenance.allow_team under c.
+func (s *Service) TeamBypass(m router.Maintenance, c config.Chain) bool {
+	if m.AllowTeam != nil {
+		return *m.AllowTeam
+	}
+	return SetAllowTeam.Get(s.cfg, c)
+}
+
+// BypassSecret opens a service's team-bypass secret ("" when maintenance is
+// off or was switched on before team bypass existed: switch it off and on).
+func (s *Service) BypassSecret(ctx context.Context, ops store.Ops, resourceID string) (string, error) {
+	rec, err := ops.GetRecord(ctx, KindMaintenance, resourceID)
+	if errors.Is(err, store.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	var m maintRecord
+	if err := json.Unmarshal(rec.Data, &m); err != nil || m.Secret == "" {
+		return "", err
+	}
+	b, err := s.st.Sealer().Open(ctx, ops, secretAD(resourceID), m.Secret)
+	if err != nil {
+		return "", fmt.Errorf("open the team-bypass secret: %w", err)
+	}
+	return string(b), nil
+}
 
 // MaintenanceOf is a service's maintenance setting (off when never set).
 func (s *Service) MaintenanceOf(ctx context.Context, ops store.Ops, resourceID string) (router.Maintenance, time.Time, error) {
@@ -175,13 +275,33 @@ func (s *Service) MaintenanceOf(ctx context.Context, ops store.Ops, resourceID s
 
 // SetMaintenance validates and saves a service's maintenance setting.
 func (s *Service) SetMaintenance(ctx context.Context, ops store.Ops, projectID, resourceID string, m router.Maintenance) error {
-	if err := router.ValidateMaintenance(m, SetMaxBypass.Get(s.cfg, Chain(projectID))); err != nil {
+	if err := router.ValidateMaintenance(m, SetMaxBypass.Get(s.cfg, s.Chain(ctx, projectID, ""))); err != nil {
 		return fmt.Errorf("%w: %v", store.ErrInvalid, err)
 	}
 	for i, b := range m.Bypass {
 		m.Bypass[i] = router.NormalizeCIDR(b)
 	}
-	data, _ := json.Marshal(m)
+	rec := maintRecord{Maintenance: m}
+	if m.Enabled {
+		// Kept while maintenance stays on (editing the message keeps links
+		// working); a new one each time it is switched on (or on again after
+		// its window ended), so old links die.
+		var before maintRecord
+		if old, err := ops.GetRecord(ctx, KindMaintenance, resourceID); err == nil {
+			_ = json.Unmarshal(old.Data, &before)
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		rec.Secret = before.Secret
+		if !before.Enabled || before.Secret == "" || before.EndsAt != nil && !s.now().Before(*before.EndsAt) {
+			sealed, err := s.st.Sealer().Seal(ctx, ops, secrets.Project(projectID), secretAD(resourceID), []byte(router.NewBypassSecret()))
+			if err != nil {
+				return fmt.Errorf("seal the team-bypass secret: %w", err)
+			}
+			rec.Secret = sealed
+		}
+	}
+	data, _ := json.Marshal(rec)
 	return ops.PutRecord(ctx, &store.Record{Kind: KindMaintenance, ID: resourceID, Scope: "project", ScopeID: projectID, Data: data})
 }
 
@@ -274,7 +394,7 @@ func (s *Service) room(ctx context.Context, ops store.Ops, projectID string) err
 	if err != nil {
 		return err
 	}
-	if max := SetMaxCerts.Get(s.cfg, Chain(projectID)); len(recs) >= max {
+	if max := SetMaxCerts.Get(s.cfg, s.Chain(ctx, projectID, "")); len(recs) >= max {
 		return fmt.Errorf("%w: the project already keeps %d certificates (router.certs.max_per_project); delete expired or unused ones first", store.ErrInvalid, len(recs))
 	}
 	return nil
@@ -425,7 +545,7 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 		pids = append(pids, id)
 	}
 	pages := map[string]router.Pages{}
-	maint := map[string]router.Maintenance{}
+	maint := map[string]maintRecord{}
 	for _, kind := range []string{KindPages, KindMaintenance} {
 		for page := (store.Page{Limit: 500}); len(pids) > 0; {
 			list, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: kind, Scope: "project", ScopeIDs: pids}, page)
@@ -440,7 +560,7 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 						pages[r.ID] = p
 					}
 				} else {
-					var m router.Maintenance
+					var m maintRecord
 					if json.Unmarshal(r.Data, &m) == nil {
 						maint[r.ID] = m
 					}
@@ -460,14 +580,15 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 		}
 	}
 	now := s.now()
-	builtin := router.BuiltinPages()
+	builtin := map[bool]router.Pages{true: router.BuiltinPages(true), false: router.BuiltinPages(false)}
+	chain := s.chains(ctx)
 	for _, t := range tables {
 		for _, rt := range t.HttpRoutes {
 			m, ok := meta[rt.ResourceId]
 			if !ok {
 				continue
 			}
-			c := Chain(m.ProjectID)
+			c := chain(m.ProjectID, m.EnvironmentID)
 			var res *domain.Resource
 			if doc := envs[m.EnvironmentID]; doc != nil {
 				res = doc.Resources[rt.ResourceId]
@@ -506,15 +627,50 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 			if retry == 0 {
 				retry = SetRetryAfter.Get(s.cfg, c)
 			}
-			p := sc.Pages.Merge(pages[m.ProjectID]).Merge(builtin)
-			rt.Pages = &ingressv1.RoutePages{
-				UpstreamErrorHtml: router.Fill(p.UpstreamError, name, 0),
-				DeployingHtml:     router.Fill(p.Deploying, name, SetDeployingRetry.Get(s.cfg, c)),
-				WakingHtml:        router.Fill(p.Waking, name, 0),
-				MaintenanceHtml:   router.Fill(p.Maintenance, name, retry),
+			auto := SetAutoRetry.Get(s.cfg, c)
+			def := builtin[auto]
+			failedRetry := SetFailedRetry.Get(s.cfg, c)
+			def.Failed = builtin[auto && failedRetry > 0].Failed
+			p := sc.Pages.Merge(pages[m.ProjectID]).Merge(def)
+			startRetry := max(1, SetDeployingRetry.Get(s.cfg, c))
+			accent := SetPagesAccent.Get(s.cfg, c)
+			fill := func(page string, retry int) string { return router.Fill(page, name, retry, string(m.Pending), accent) }
+			// Each built-in page is ~15 KB (inline font and logo): a route
+			// carries only the pages it can serve now, so tables stay small.
+			// The not responding page can happen any time; the others follow
+			// the state that is synced with the table anyway.
+			rt.Pages = &ingressv1.RoutePages{UpstreamErrorHtml: fill(p.UpstreamError, max(1, SetErrorRetry.Get(s.cfg, c))), RetryAfterSeconds: uint32(startRetry),
+				AllClients: !SetBrowsersOnly.Get(s.cfg, c)}
+			if len(rt.Endpoints) == 0 || len(rt.RuleTargets) > 0 { // no endpoints here, or maybe at a rule's target
+				rt.Pages.DeployingHtml = router.Fill(p.Deploying, name, startRetry, "starting", accent)
+			}
+			if m.Failed && len(rt.Endpoints) == 0 {
+				rt.Pages.FailedHtml = router.Fill(p.Failed, name, failedRetry, "failed", accent)
+			}
+			for _, e := range rt.Endpoints {
+				if e.State == ingressv1.EndpointState_ENDPOINT_STATE_ACTIVATOR {
+					rt.Pages.WakingHtml = fill(p.Waking, startRetry)
+					break
+				}
+			}
+			if mt.Active(now) {
+				rt.Pages.MaintenanceHtml = fill(p.Maintenance, retry)
+			}
+			// Building page: nothing serves and a deployment is on its way.
+			if m.Pending != "" && len(rt.Endpoints) == 0 && s.BuildingOn(sc, c) {
+				rt.Pages.BuildingHtml = fill(p.Building, startRetry)
+				rt.Pages.BuildingState = string(m.Pending)
 			}
 			if mt.Active(now) {
 				rt.Maintenance = &ingressv1.Maintenance{Active: true, BypassCidrs: mt.Bypass, RetryAfterSeconds: uint32(retry)}
+				if mt.Secret != "" && s.TeamBypass(mt.Maintenance, c) {
+					if sec, err := s.st.Sealer().Open(ctx, s.st, secretAD(rt.ResourceId), mt.Secret); err != nil {
+						s.log.Warn("maintenance team bypass left out: open secret", "resource", rt.ResourceId, "err", err)
+					} else {
+						rt.Maintenance.BypassSecret = string(sec)
+						rt.Maintenance.BypassCookieMaxAgeSeconds = uint32(SetBypassTTL.Get(s.cfg, c) / time.Second)
+					}
+				}
 			}
 			// Certificate: the project's uploaded one that covers most of the
 			// route's hosts, the later expiry on a tie.
@@ -612,6 +768,7 @@ func (s *Service) CheckExpiry(ctx context.Context) error {
 		return err
 	}
 	now := s.now()
+	chain := s.chains(ctx)
 	for _, c := range certs {
 		if c.Pending || c.NotAfter.IsZero() {
 			continue
@@ -621,7 +778,7 @@ func (s *Service) CheckExpiry(ctx context.Context) error {
 		if !now.Before(c.NotAfter) {
 			level = -1
 		} else {
-			for _, d := range warnDays(SetCertWarnDays.Get(s.cfg, Chain(c.ProjectID))) {
+			for _, d := range warnDays(SetCertWarnDays.Get(s.cfg, chain(c.ProjectID, ""))) {
 				if left < d {
 					level = d
 				}

@@ -78,6 +78,7 @@ type Common struct {
 	MinFreeGiB            float64 `json:"minFreeGiB"`
 	UsageCacheSeconds     float64 `json:"usageCacheSeconds"`
 	CommandTimeoutSeconds float64 `json:"commandTimeoutSeconds"`
+	SetOwnerProgressMs    int     `json:"setOwnerProgressMs"` // how often SetOwner reports progress
 }
 
 // CommandTimeout is commandTimeoutSeconds as a duration.
@@ -289,7 +290,7 @@ func (d *Driver) GetCapabilities(context.Context, *connect.Request[volumev1.GetC
 	d.mu.Lock()
 	quota := d.be != nil && d.be.Quota()
 	d.mu.Unlock()
-	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Snapshots: true, Quota: quota, Resize: true}}), nil
+	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Snapshots: true, Quota: quota, Resize: true, SetOwner: true}}), nil
 }
 
 func (d *Driver) Validate(_ context.Context, req *connect.Request[volumev1.ValidateRequest]) (*connect.Response[volumev1.ValidateResponse], error) {
@@ -620,4 +621,19 @@ func (d *Driver) DeleteGroup(context.Context, *connect.Request[volumev1.DeleteGr
 
 func (d *Driver) SetVolumeGroup(context.Context, *connect.Request[volumev1.SetVolumeGroupRequest]) (*connect.Response[volumev1.SetVolumeGroupResponse], error) {
 	return nil, noGroups()
+}
+
+// SetOwner is "Fix volume permissions" (D71), shared with v/dir.
+func (d *Driver) SetOwner(ctx context.Context, req *connect.Request[volumev1.SetOwnerRequest], stream *connect.ServerStream[volumev1.SetOwnerResponse]) error {
+	c, root, _, err := d.state()
+	if err != nil {
+		return err
+	}
+	d.mu.Lock()
+	m, err := load(root, req.Msg.VolumeId)
+	d.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return dir.ChownTree(ctx, dir.DataPath(root, m.VolumeID), req.Msg.Uid, req.Msg.Gid, time.Duration(c.SetOwnerProgressMs)*time.Millisecond, stream.Send)
 }

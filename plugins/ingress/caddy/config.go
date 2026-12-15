@@ -124,8 +124,8 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 // upstream is where a request ends: the endpoints, or a page when there are none.
 func (c *Config) upstream(rt *ingressv1.HttpRoute, eps []*ingressv1.Endpoint) obj {
 	if len(eps) == 0 {
-		if html := rt.GetPages().GetDeployingHtml(); html != "" {
-			return htmlResponse(503, html, "503", 5)
+		if p := rt.GetPages(); p.GetBuildingHtml() != "" || p.GetFailedHtml() != "" || p.GetDeployingHtml() != "" {
+			return startingResponse(p)
 		}
 		return obj{"handler": "static_response", "status_code": 502, "headers": obj{"Content-Type": []string{"text/plain; charset=utf-8"}, "Retry-After": []string{"5"}},
 			"body": "Kild: {http.request.host} has no running deployment right now. Deploy the service, or open its logs in Kild to see why it stopped.\n"}
@@ -161,6 +161,76 @@ func (c *Config) upstream(rt *ingressv1.HttpRoute, eps []*ingressv1.Endpoint) ob
 	return rp
 }
 
+// startingResponse answers a route with nothing to serve: the building page
+// while a deployment is on its way, the deploy failed page when the newest
+// one failed, else the starting page. 503 with no-store, and Retry-After
+// unless the deploy failed (RFC 9110 §15.6.4, §10.2.3).
+func startingResponse(p *ingressv1.RoutePages) obj {
+	retry := p.GetRetryAfterSeconds()
+	if retry == 0 {
+		retry = 5
+	}
+	ra := strconv.Itoa(int(retry))
+	a := answer{status: 503, statusText: "503", retry: retry}
+	switch {
+	case p.GetBuildingHtml() != "":
+		st := p.GetBuildingState()
+		a.html = p.GetBuildingHtml()
+		a.json = `{"error":"not_ready","state":` + strconv.Quote(st) + `,"retryAfter":` + ra + `}`
+		a.text = "Kild: {http.request.host} has no running deployment yet (" + literal(st) + "). Retry in " + ra + " seconds.\n"
+	case p.GetFailedHtml() != "":
+		a.html, a.retry = p.GetFailedHtml(), 0
+		a.json = `{"error":"deploy_failed"}`
+		a.text = "Kild: {http.request.host} has no running deployment: its latest deploy failed. Its owner can open the deploy's logs in Kild and deploy again.\n"
+	default:
+		a.html = p.GetDeployingHtml()
+		a.json = `{"error":"not_ready","state":"starting","retryAfter":` + ra + `}`
+		a.text = "Kild: {http.request.host} has no running deployment yet (starting). Retry in " + ra + " seconds.\n"
+	}
+	return negotiate(a, p.GetAllClients())
+}
+
+// answer is a response with a page for people and plain bodies for programs.
+type answer struct {
+	status           int
+	html, statusText string // the page and its {{status}}
+	retry            uint32 // Retry-After; 0: none
+	json, text       string // json: raw (escaped here), "" to skip; text: may hold Caddy placeholders
+}
+
+// pageMatch matches the requests that get Kild's pages (D86): browsers
+// loading a page (core/router.IsBrowser: Accept names text/html, a browser
+// User-Agent that is no bot or HTTP library), or with all any request whose
+// Accept names text/html.
+func pageMatch(all bool) obj {
+	m := obj{"header": obj{"Accept": []string{"*text/html*"}}}
+	if !all {
+		m["header_regexp"] = obj{"User-Agent": obj{"pattern": rules.BrowserUA}}
+		m["not"] = []any{obj{"header_regexp": obj{"User-Agent": obj{"pattern": rules.NotBrowserUA}}}}
+	}
+	return m
+}
+
+// negotiate answers with the page (pageMatch), else JSON to clients that
+// accept it, else a line of text: what they get with no page configured.
+func negotiate(a answer, all bool) obj {
+	plain := func(ctype, body string) obj {
+		h := obj{"Content-Type": []string{ctype}, "Cache-Control": []string{"no-store"}}
+		if a.retry > 0 {
+			h["Retry-After"] = []string{strconv.Itoa(int(a.retry))}
+		}
+		return obj{"handler": "static_response", "status_code": a.status, "headers": h, "body": body}
+	}
+	var routes []any
+	if a.html != "" {
+		routes = append(routes, obj{"match": []any{pageMatch(all)}, "handle": []any{htmlResponse(a.status, a.html, a.statusText, a.retry)}, "terminal": true})
+	}
+	if a.json != "" {
+		routes = append(routes, obj{"match": []any{obj{"header": obj{"Accept": []string{"*json*"}}}}, "handle": []any{plain("application/json", literal(a.json)+"\n")}, "terminal": true})
+	}
+	return obj{"handler": "subroute", "routes": append(routes, obj{"handle": []any{plain("text/plain; charset=utf-8", a.text)}, "terminal": true})}
+}
+
 // errorRoute serves the route's error page when proxying fails (the app
 // refused, crashed or timed out): the waking page while it sleeps behind the
 // activator, else the upstream-error page.
@@ -173,7 +243,8 @@ func errorRoute(rt *ingressv1.HttpRoute) obj {
 	if html == "" {
 		return nil
 	}
-	match := obj{"host": rt.Hosts}
+	match := pageMatch(rt.GetPages().GetAllClients()) // others get the proxy's own error, as with no page
+	match["host"] = rt.Hosts
 	if p := pathMatch(rt.PathPrefix); p != nil {
 		match["path"] = p
 	}
@@ -195,9 +266,11 @@ func certNames(chain string) []string {
 	return c.DNSNames
 }
 
-// notFound answers hosts no route claims, instead of an empty response.
-var notFound = obj{"handle": []any{obj{"handler": "static_response", "status_code": 404, "headers": obj{"Content-Type": []string{"text/plain; charset=utf-8"}},
-	"body": "Kild: no service is published at {http.request.host}. Add this domain in a service's Settings → Networking.\n"}}}
+// notFound answers hosts no route claims, instead of an empty response:
+// Kild's not found page for browsers, one line of text for everything else.
+// No project owns the host, so router.pages.browsers_only does not apply.
+var notFound = obj{"handle": []any{negotiate(answer{status: 404, html: rules.NotFoundPage(), statusText: "404",
+	text: "Kild: no service is published at {http.request.host}. Add this domain in a service's Settings → Networking.\n"}, false)}}
 
 // sortRoutes puts the most specific routes first: exact hosts before
 // wildcards, longer path prefixes before shorter ones.

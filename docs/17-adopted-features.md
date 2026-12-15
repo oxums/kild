@@ -79,6 +79,7 @@ Off by default.
 - Used for start order when an environment is applied, booted, woken or restored, and reversed for stopping.
 - A sleeping dependency is woken first.
 - Cycles are rejected when the change is staged.
+- A dependency that failed with nothing of it running fails its waiting dependents at once, transitively, naming it ("MinIO failed, so this didn't start"); the card shows "MinIO failed". When it runs again, they redeploy by themselves (D80). `gates.dependencies.on_failure: wait` keeps waiting instead; `gates.dependencies.redeploy` off leaves redeploying to you.
 - Drawn as its own arrow style on the canvas. A variable reference to another service suggests the dependency with one click.
 
 ### File mounts (P2, shared files and live reload P2b)
@@ -285,7 +286,7 @@ A component kind. Contract: `ListZones`, `UpsertRecords`, `DeleteRecords`, `Capa
 
 ### Custom error and maintenance pages (P2b)
 
-- Per service, with a project default: pages for upstream errors, "waking up", "deploying" and maintenance.
+- Per service, with a project default: pages for upstream errors, "waking up", "deploying", "building" (D86: a deploy on its way and nothing serving), "deploy failed" (D86) and maintenance; shown to browsers only, programs get the plain status. Kild's own pages share one design and retry by themselves (docs/06-networking.md "Router pages").
 - Edited in the dashboard or uploaded; a few placeholders (service name, request id, retry time).
 - Maintenance mode is a toggle, schedulable, with a bypass for chosen addresses or signed-in users.
 - Served by the router from the core, so they work while the app is down.

@@ -19,7 +19,8 @@ Sections fold. A folded section shows one row (icon, title, a summary of its val
 | Field | Meaning |
 |---|---|
 | `builder` | `auto` (default), `dockerfile`, `buildpacks` or `static`. |
-| `dockerfilePath` | Only with the Dockerfile builder; relative to the root directory. |
+| `dockerfilePath` | Only with the Dockerfile builder; relative to the root directory. Hidden while `dockerfileInline` is set. |
+| `dockerfileInline` | Only with the Dockerfile builder: the Dockerfile's text, built instead of the repository's (D72). At most `deploy.build.dockerfile_inline_max_bytes` (64 KiB), checked when staged and when built. |
 | `staticDir` | Only with the static builder: the folder served after the build. |
 | `watchPaths` | Gitignore-style patterns. A push deploys only if it changes a matching file; empty deploys every push. |
 | `skipBuilds` | Reuse the image when the same source was already built. |
@@ -31,6 +32,10 @@ Sections fold. A folded section shows one row (icon, title, a summary of its val
 - **Buildpacks**: Cloud Native Buildpacks detect the language.
 - **Static site**: serves `staticDir` with a small web server.
 - **GitHub Actions artifact** (`actions`, D9): a workflow builds; Kild waits for its run on the pushed commit, downloads the artifact it uploaded (`ghArtifact`), and runs `ghExecutable` with `ghArgs` on `ghBaseImage`. `ghWorkflow` names the workflow file or name. Needs `b/gh` and the GitHub App.
+
+### Inline Dockerfile
+
+`dockerfileInline` is Compose's `build.dockerfile_inline` (D72). With a repository it replaces the repository's Dockerfile and the repository is the build context; without one the service still builds, with an empty context, for a Dockerfile that downloads what it needs (`templates/pocketbase.yaml`). The build goes to a `b/dockerfile` instance even when another builder is the default (unless the service binds a builder itself); without one, `b/railpack` builds it with the same BuildKit Dockerfile frontend. Changing it counts as a new source for skipped builds.
 
 ### Watch paths
 
@@ -51,10 +56,26 @@ When a deployment's source (commit and root directory) matches an image already 
 | `livenessInterval`, `livenessThreshold` | How often, and after how many failures in a row it is restarted. |
 | `restartPolicy` | `never`, `on-failure` (default) or `always`. |
 | `restartMaxRetries` | With `on-failure`: give up after this many restarts. |
+| `runAsUser` | The user the process runs as instead of the image's `USER`: a name or uid, optionally `:group` (Compose's `user:`, Railway's `RAILWAY_RUN_UID`). See [Volume permissions](#volume-permissions). |
+| `volumeOwner` | `uid` or `uid:gid` that owns a new volume's files. See [Volume permissions](#volume-permissions). |
 
 ### Liveness checks
 
 Without them the health check only gates a new deployment. With them it keeps running, and a service that stops answering `livenessThreshold` times in a row is restarted.
+
+### Volume permissions
+
+Images that run as a non-root user (n8n as `node`, Odoo, LibreChat, RustFS…) must be able to write their volume (D71). So a new, empty volume is prepared once, before the first start that mounts it: where the image has files at the mount path they are copied in with their owners and modes, as Docker does for a new named volume; where it has none, the volume's root is given to the user the service runs as. A volume that already holds data is never touched, and nothing is walked again on later starts. With user namespaces the owners are mapped into the service's ID range.
+
+| Setting | Meaning |
+|---|---|
+| `runAsUser` (service) | Run as this user instead of the image's. |
+| `volumeOwner` (service) | Give a new volume's files to this `uid[:gid]` instead of the image's owner or the user. |
+| `volumes.copy_up` (config, per project or environment) | Off: don't copy the image's files (Docker's `volume-nocopy`); the root still goes to the user. |
+| `copyUpMaxMiB` (c/container) | Largest copy; above it the start fails with what to do instead of filling the disk. |
+| `volumes.fix_permissions.timeout` (config) | Longest a permission fix may run. |
+
+Volumes made before this (owned by root) are fixed with **Fix volume permissions…** in the volume's menu or panel, `kild volumes fix-permissions <volume>`, or `POST /v1/environments/{env}/volumes/{id}/fix-permissions` with `{"confirm": true}` (optionally `"owner": "1000:1000"`; `GET …/permissions` says what it would use). It gives every file to the service's `volumeOwner`, a numeric `runAsUser`, or the user its workload runs as, recursively and without following symbolic links, writes progress to the service's logs and is audited. Restart the service afterwards. When a service crashes with "permission denied" on a path in one of its volumes, the deployment's message says so and points here. c/docker relies on Docker's own copy-up: `volumeOwner` is not applied there, and a path the image lacks stays root's.
 
 ## Schedule
 
@@ -87,13 +108,15 @@ The private hostname (`<hostname>.internal`) and `domains`, a list of public end
 
 ```json
 [
-  { "kind": "generated", "host": "web-app-x7k2.kild.localhost", "port": 8080 },
-  { "kind": "custom", "host": "api.example.com", "port": 8080 },
+  { "kind": "generated", "host": "web-app-x7k2.kild.localhost" },
+  { "kind": "custom", "host": "console.example.com", "targetPort": 9001 },
   { "kind": "tcp", "host": "tcp.kild.localhost", "port": 5432, "publicPort": 23817 }
 ]
 ```
 
-Generated domains are `<service>-<random>.<ui.forms.domains.base>`. A custom domain needs a CNAME to the service's generated domain (ALIAS/ANAME at a root domain). Limits: `ui.forms.domains.max`, `max_custom`, `max_tcp`.
+A web domain (`generated` or `custom`) goes to the service's `PORT` unless it sets `targetPort` (1–65535; 0 or absent = `PORT`), like Railway's per-domain target port (D73). The router keeps one HTTP route per service and port, id `<resource>:<port>`, so every per-route feature (rules, pages, maintenance, sticky sessions, certificates, access logs) applies to each. The generated domain stays on `PORT` unless given its own. The service's `PORT` is its `PORT` variable, else the first web domain's legacy `port` (entries made before D73 carry one), else `deploy.service.default_port`; the Settings row shows `PORT 8080` when a domain follows it and `Port 9001` when it has its own. A target port nothing listens on answers with the router's upstream error page, as a wrong `PORT` does. `targetPort` on a `tcp`/`udp` entry is refused: those forward to `port`.
+
+Generated domains are `<service>-<random>.<ui.forms.domains.base>`. A service may have several (D75), each on `PORT` or its own `targetPort`, and any number of web domains may share a port; a second one gets another random suffix, or `<service>-2.<base>` when `ui.forms.domains.suffix_length` is 0, and a host may appear only once per service (the API refuses a repeat). A custom domain needs a CNAME to the service's first generated domain (ALIAS/ANAME at a root domain). Limits: `ui.forms.domains.max`, `max_generated`, `max_custom`, `max_tcp`. A template with several web domains (minio's API and console) gets a generated domain for each.
 
 ## Teardown
 
@@ -129,6 +152,18 @@ Volumes: the size.
 ## File live reload
 
 A file mount's `onChange` (P2b) says what a content change does: `redeploy` (default), `signal` or `command`. With `signal` or `command`, and `deploy.files.live_reload` on, applying a change that only touches such files rewrites them in place in the running replicas (same inode, so single-file bind mounts see it; Kubernetes ConfigMap volumes have the same limit, kubernetes#50345), then sends `reloadSignal` (default `deploy.files.reload_signal`, SIGHUP) to the main process or runs `reloadCommand` with `sh -c` (timeout `deploy.files.reload_timeout`), like configmap-reload and Reloader. No new deployment is made; the serving one shows "Reloaded … live". Anything else in the change, a variable or secret change, a backend without `liveFileReload`, or a replica that is not running falls back to a normal redeploy. A shared file mounted by several services redeploys (or live-reloads) every service that mounts it.
+
+## What a change needs
+
+Every setting declares what a change of it needs before it takes effect (D74): the schema annotation `x-kild-impact` on each property (absent: `deploy`), and the same rule for resource fields in `core/api/impact.go`. A staged set needs the most any of its changes needs; Review shows a badge per change, and the canvas action reads **Deploy**, **Restart** or **Apply**.
+
+| Impact | What applying does | Settings |
+|---|---|---|
+| `none` (Instant) | Nothing restarts. Staged, it applies at once as its own revision (`envs.changes.instant_apply`; on environments that require approval only for members who manage them, unless `envs.changes.instant_skips_approval`). | `autoDeploy`, `waitForCi`, `ciChecks`, `ciCheckNames`, `watchPaths`, `skipBuilds`, every `imageUpdate*` setting, database `backups`, bucket `maxBytes`, `routerRules`, `errorPages`, `buildingPage`; icon, canvas group, `dependsOn` (read when a deployment starts); the name, while the private hostname stays the same. |
+| `restart` | A new deployment that runs the serving image and commit again: no build, no pull, the usual rollout (health check, pre-deploy command, drain). | `startCommand`, `healthcheckPath`, `healthcheckCommand`, `healthcheckTimeout`, `livenessChecks`, `livenessInterval`, `livenessThreshold`, `restartPolicy`, `restartMaxRetries`, `preDeployCommand`, `preDeployTimeout`, `runAsUser`, `volumeOwner`, `cronSchedule`, `cronOverlap`, `cronTimeout`, `replicas`, `cpuLimit`, `memoryLimit`, `memoryPriority`, `memoryKillThreshold`, `memoryKillAt`, `memorySizeRuntimes`, `maxConnections`, `sleepWhenIdle`, `sleepAfter`, `stickySessions`, `ingressLimit`, `egressLimit`, `quota*`, `domains`, `teardownEnabled`, `drainingSeconds`, `simulateCrash`; hostname, a rename that moves an automatic hostname, attached volumes, file mounts (reloadable ones still reload live), run-time variables, and any variable of a service not built here. |
+| `deploy` | Builds (or pulls) anew, as before. | `repo`, `branch`, `image`, `rootDirectory`, `builder`, `gh*`, `dockerfilePath`, `dockerfileInline`, `staticDir`, `simulateBuildFailure`, volume `sizeBytes` and size groups (sizes reach the driver when a mounting service deploys), bucket `publicRead` (kept for review: it exposes data); build-time variables (scope build or both) of a service built from a repository or an inline Dockerfile; bindings; adding and deleting resources. |
+
+With nothing serving, a restart-level change deploys. A new setting without an annotation counts as `deploy`; `TestEveryConfigSettingHasAnImpact` asks every schema property to declare one.
 
 ## Schema hints for plugin authors
 

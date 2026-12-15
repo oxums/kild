@@ -362,6 +362,10 @@ func TestResumeFromSeq(t *testing.T) {
 	if ev := w.events(1); ev[0].Seq != live {
 		t.Fatalf("live %+v", ev)
 	}
+	// A live subscribe's Ack names its resume point: it hears every event after it.
+	if a := w.sub(2, 0, "env.b"); a.HeadSeq != live {
+		t.Fatalf("ack head_seq %d, want %d", a.HeadSeq, live)
+	}
 }
 
 func TestResyncOnGap(t *testing.T) {
@@ -534,6 +538,30 @@ func TestAuthExpiry(t *testing.T) {
 	ce, frames = rev.closeErr()
 	if g := goodbyeOf(frames); g == nil || g.Reason != ReasonAuthExpired || ce.Reason != ReasonAuthExpired {
 		t.Fatalf("revoked: goodbye %+v close %+v", g, ce)
+	}
+}
+
+// Access is checked again on every recheck: a revoked topic is dropped with a
+// Resync{forbidden} and its events stop, while the others keep flowing.
+func TestRevokedTopicsAreDropped(t *testing.T) {
+	var revoked atomic.Bool
+	e := setup(t, map[string]any{"live.auth.recheck": 20}, func(o *Options) {
+		o.Authorize = func(_ context.Context, _ Caller, topic string) bool { return topic != "env.a" || !revoked.Load() }
+	})
+	w := e.dial("u1")
+	w.sub(1, 0, "env.a", "env.b")
+	revoked.Store(true)
+	r := w.until(func(f *livev1.ServerFrame) bool { return f.GetResync() != nil }).GetResync()
+	if !slices.Equal(r.Topics, []string{"env.a"}) || r.Reason != ReasonForbidden {
+		t.Fatalf("resync %+v", r)
+	}
+	if _, ok := e.hub.Stats().Topics["env.a"]; ok {
+		t.Fatal("env.a still counted")
+	}
+	e.publish("env.a", 1)
+	b := e.publish("env.b", 2)
+	if got := w.events(1); got[0].Topic != "env.b" || got[0].Seq != b {
+		t.Fatalf("after revoke got %+v", got)
 	}
 }
 

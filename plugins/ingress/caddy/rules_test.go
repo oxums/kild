@@ -17,6 +17,8 @@ import (
 // Router rules, maintenance and error pages served by the real embedded
 // Caddy (plain HTTP on a free port), so the CEL expressions, the replacer
 // escaping and the handler order are checked by Caddy itself.
+const teamSecret = "c2VjcmV0LXRlYW0tYnlwYXNzLXRlc3Q"
+
 func TestRulesServe(t *testing.T) {
 	echo := func(name string) *httptest.Server {
 		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -53,9 +55,16 @@ func TestRulesServe(t *testing.T) {
 			Maintenance: &ingressv1.Maintenance{Active: true, RetryAfterSeconds: 120}, Pages: &ingressv1.RoutePages{MaintenanceHtml: "<h1>Back soon</h1>"}},
 		{Id: "bypass", Hosts: []string{"bypass.localhost"}, Tls: off, Endpoints: ep(main),
 			Maintenance: &ingressv1.Maintenance{Active: true, BypassCidrs: []string{"127.0.0.1/32", "::1/128"}}},
+		{Id: "team", Hosts: []string{"team.localhost"}, Tls: off, Endpoints: ep(main),
+			Maintenance: &ingressv1.Maintenance{Active: true, BypassSecret: teamSecret, BypassCookieMaxAgeSeconds: 600}},
 		{Id: "broken", Hosts: []string{"broken.localhost"}, Tls: off, Pages: &ingressv1.RoutePages{UpstreamErrorHtml: page},
 			Endpoints: []*ingressv1.Endpoint{{Address: "127.0.0.1:1", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1}}},
+		{Id: "broken-all", Hosts: []string{"broken-all.localhost"}, Tls: off, Pages: &ingressv1.RoutePages{UpstreamErrorHtml: page, AllClients: true},
+			Endpoints: []*ingressv1.Endpoint{{Address: "127.0.0.1:1", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1}}},
+		{Id: "failed", Hosts: []string{"failed.localhost"}, Tls: off, Pages: &ingressv1.RoutePages{DeployingHtml: "<p>starting</p>", FailedHtml: "<p>failed</p>"}},
 		{Id: "starting", Hosts: []string{"starting.localhost"}, Tls: off, Pages: &ingressv1.RoutePages{DeployingHtml: "<p>starting</p>"}},
+		{Id: "building", Hosts: []string{"building.localhost"}, Tls: off, Pages: &ingressv1.RoutePages{DeployingHtml: "<p>starting</p>",
+			BuildingHtml: "<p>building {{status}}</p><script>(()=>{})()</script>", BuildingState: "building", RetryAfterSeconds: 7}},
 	}}
 	if res, err := r.Validate(context.Background(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: snap})); err != nil || len(res.Msg.Diagnostics.GetErrors()) > 0 {
 		t.Fatalf("validate: %v %v", err, res.Msg.GetDiagnostics())
@@ -110,17 +119,75 @@ func TestRulesServe(t *testing.T) {
 		t.Errorf("no match: %q", body)
 	}
 
-	if res, body := get("maint.localhost", "/", nil); res.StatusCode != 503 || body != "<h1>Back soon</h1>" || res.Header.Get("Retry-After") != "120" {
+	// Pages go to browsers only (D86); scripts get what they would get with no page.
+	html := map[string]string{"Accept": "text/html,application/xhtml+xml,*/*;q=0.8", "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"}
+	if res, body := get("maint.localhost", "/", html); res.StatusCode != 503 || body != "<h1>Back soon</h1>" || res.Header.Get("Retry-After") != "120" {
 		t.Errorf("maintenance: %d %q %v", res.StatusCode, body, res.Header)
 	}
 	if res, body := get("bypass.localhost", "/", nil); res.StatusCode != 200 || !strings.HasPrefix(body, "main ") {
 		t.Errorf("maintenance bypass: %d %q", res.StatusCode, body)
 	}
-	if res, body := get("broken.localhost", "/", nil); res.StatusCode != 502 || !strings.Contains(body, "down 502 ") || strings.Contains(body, "{{request_id}}") {
+	// Team bypass (D66): the link sets the cookie and drops the secret from the URL.
+	if res, _ := get("team.localhost", "/", nil); res.StatusCode != 503 {
+		t.Errorf("team bypass without the cookie: %d", res.StatusCode)
+	}
+	if res, _ := get("team.localhost", "/", map[string]string{"Cookie": "kild_maintenance=" + teamSecret + "x"}); res.StatusCode != 503 {
+		t.Errorf("team bypass with a wrong cookie: %d", res.StatusCode)
+	}
+	if res, _ := get("team.localhost", "/a?kild_bypass=nope", nil); res.StatusCode != 503 {
+		t.Errorf("team bypass with a wrong secret: %d", res.StatusCode)
+	}
+	res, _ = get("team.localhost", "/a/b?x=1&kild_bypass="+teamSecret, nil)
+	if sc := res.Header.Get("Set-Cookie"); res.StatusCode != 302 || res.Header.Get("Location") != "/a/b?x=1" ||
+		sc != "kild_maintenance="+teamSecret+"; Path=/; HttpOnly; SameSite=Lax; Max-Age=600" {
+		t.Errorf("team link: %d %q %q", res.StatusCode, res.Header.Get("Location"), sc)
+	}
+	if res, body := get("team.localhost", "/a", map[string]string{"Cookie": "other=1; kild_maintenance=" + teamSecret}); res.StatusCode != 200 || !strings.HasPrefix(body, "main path=/a") {
+		t.Errorf("team bypass with the cookie: %d %q", res.StatusCode, body)
+	}
+	if res, body := get("maint.localhost", "/", map[string]string{"Accept": "text/html", "User-Agent": "curl/8.5.0"}); res.StatusCode != 503 || !strings.HasPrefix(body, "Kild: this service is down for maintenance") ||
+		res.Header.Get("Retry-After") != "120" {
+		t.Errorf("maintenance, curl: %d %q", res.StatusCode, body)
+	}
+	if res, body := get("maint.localhost", "/", map[string]string{"Accept": "application/json", "User-Agent": html["User-Agent"]}); res.StatusCode != 503 || body != `{"error":"maintenance","retryAfter":120}`+"\n" {
+		t.Errorf("maintenance, the app's own fetch(): %d %q", res.StatusCode, body)
+	}
+	if res, body := get("broken.localhost", "/", html); res.StatusCode != 502 || !strings.Contains(body, "down 502 ") || strings.Contains(body, "{{request_id}}") {
 		t.Errorf("upstream error page: %d %q", res.StatusCode, body)
 	}
-	if res, body := get("starting.localhost", "/", nil); res.StatusCode != 503 || body != "<p>starting</p>" {
+	if res, body := get("broken.localhost", "/", map[string]string{"Accept": "text/html", "User-Agent": "Googlebot/2.1 (+http://www.google.com/bot.html)"}); res.StatusCode != 502 || strings.Contains(body, "down") {
+		t.Errorf("upstream error, a crawler gets the proxy's own error: %d %q", res.StatusCode, body)
+	}
+	if res, body := get("broken-all.localhost", "/", map[string]string{"Accept": "text/html"}); res.StatusCode != 502 || !strings.Contains(body, "down 502 ") {
+		t.Errorf("upstream error page for all clients (browsers_only off): %d %q", res.StatusCode, body)
+	}
+	if res, body := get("failed.localhost", "/", html); res.StatusCode != 503 || body != "<p>failed</p>" || res.Header.Get("Retry-After") != "" {
+		t.Errorf("deploy failed page: %d %q %v", res.StatusCode, body, res.Header)
+	}
+	if res, body := get("failed.localhost", "/", nil); res.StatusCode != 503 || !strings.Contains(body, "its latest deploy failed") {
+		t.Errorf("deploy failed, no browser: %d %q", res.StatusCode, body)
+	}
+	if res, body := get("starting.localhost", "/", html); res.StatusCode != 503 || body != "<p>starting</p>" || res.Header.Get("Retry-After") != "5" {
 		t.Errorf("deploying page: %d %q", res.StatusCode, body)
+	}
+	// The building page: browsers get it; scripts a line of text or JSON; always 503, Retry-After, no-store.
+	if res, body := get("building.localhost", "/", html); res.StatusCode != 503 || body != "<p>building 503</p><script>(()=>{})()</script>" ||
+		res.Header.Get("Retry-After") != "7" || res.Header.Get("Cache-Control") != "no-store" || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/html") {
+		t.Errorf("building page: %d %q %v", res.StatusCode, body, res.Header)
+	}
+	if res, body := get("building.localhost", "/api", nil); res.StatusCode != 503 || !strings.Contains(body, "no running deployment yet (building)") ||
+		res.Header.Get("Retry-After") != "7" || res.Header.Get("Cache-Control") != "no-store" || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/plain") {
+		t.Errorf("building, no Accept: %d %q %v", res.StatusCode, body, res.Header)
+	}
+	if res, body := get("building.localhost", "/api", map[string]string{"Accept": "application/json"}); res.StatusCode != 503 ||
+		body != `{"error":"not_ready","state":"building","retryAfter":7}`+"\n" || res.Header.Get("Content-Type") != "application/json" {
+		t.Errorf("building, JSON: %d %q", res.StatusCode, body)
+	}
+	if res, body := get("nobody.localhost", "/", html); res.StatusCode != 404 || !strings.Contains(body, `<h1 id="t">Not found</h1>`) || !strings.Contains(body, "Nothing is published at nobody.localhost") {
+		t.Errorf("not found page: %d %q", res.StatusCode, body)
+	}
+	if res, body := get("nobody.localhost", "/", nil); res.StatusCode != 404 || !strings.HasPrefix(body, "Kild: no service is published at nobody.localhost") {
+		t.Errorf("not found, no Accept: %d %q", res.StatusCode, body)
 	}
 }
 
@@ -131,6 +198,7 @@ func TestRulesRejected(t *testing.T) {
 		{Id: "a", Hosts: []string{"a.localhost"}, RulesJson: `[{"id":"c","when":{"field":"country","op":"equals","value":"DE"},"then":{"type":"block"}}]`},
 		{Id: "b", Hosts: []string{"b.localhost"}, RulesJson: `[{"id":"r","then":{"type":"route","service":"res_missing"}}]`},
 		{Id: "c", Hosts: []string{"c.localhost"}, RulesJson: `[{"id":"h","then":{"type":"headers","headers":[{"where":"request","name":"Host","value":"evil"}]}}]`},
+		{Id: "d", Hosts: []string{"d.localhost"}, Maintenance: &ingressv1.Maintenance{Active: true, BypassSecret: `x"} || true`}},
 	}}
 	res, err := r.Validate(context.Background(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: snap}))
 	if err != nil {
@@ -140,7 +208,7 @@ func TestRulesRejected(t *testing.T) {
 	for _, e := range res.Msg.Diagnostics.GetErrors() {
 		got[e.Path] = true
 	}
-	for _, p := range []string{"/httpRoutes/0/rulesJson", "/httpRoutes/1/rulesJson", "/httpRoutes/2/rulesJson"} {
+	for _, p := range []string{"/httpRoutes/0/rulesJson", "/httpRoutes/1/rulesJson", "/httpRoutes/2/rulesJson", "/httpRoutes/3/maintenance/bypassSecret"} {
 		if !got[p] {
 			t.Errorf("want an error at %s, got %v", p, res.Msg.Diagnostics.GetErrors())
 		}

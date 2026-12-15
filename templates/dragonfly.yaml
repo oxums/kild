@@ -1,0 +1,62 @@
+# Dragonfly: a Redis-compatible in-memory store. Format: docs/templates.md.
+# Sources: https://www.dragonflydb.io/docs (getting-started/docker, managing-dragonfly/flags,
+# managing-dragonfly/backups, command-reference SAVE). Image docker.dragonflydb.io/dragonflydb/dragonfly,
+# Redis protocol on 6379, --requirepass, --dir/--dbfilename for snapshots (loaded at start,
+# written on shutdown and on --snapshot_cron). Same variables as the Redis template, so apps
+# switch freely; the explorer is the Redis one.
+# Runtime notes: Dragonfly prefers io_uring. Docker's and containerd's default seccomp
+# profiles block io_uring and older kernels need `--ulimit memlock=-1`; Dragonfly then falls
+# back to epoll by itself (logged as "switching to epoll"), so it runs without either.
+# It needs 256 MiB of memory per thread: with a memory limit, set DRAGONFLY_THREADS too
+# (0 = one per CPU core).
+services:
+  dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:${VERSION}
+    # $$ keeps the $ for the shell: the values come from the variables at start.
+    command: >-
+      dragonfly --logtostderr --requirepass "$$REDIS_PASSWORD" --dir /data --dbfilename dump
+      --snapshot_cron "$$DRAGONFLY_SNAPSHOT_CRON" --proactor_threads "$${DRAGONFLY_THREADS:-0}"
+    environment:
+      REDIS_PASSWORD: ${{ secret(32) }}
+      DRAGONFLY_SNAPSHOT_CRON: "*/5 * * * *"
+      DRAGONFLY_THREADS: "0"
+    volumes:
+      - data:/data
+    x-kild:
+      name: Dragonfly
+      kind: database
+      icon: { kind: svgl, value: dragonfly }
+      superuser:
+        title: Dragonfly root login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; use it for your own client.'
+        from:
+          - env: { user: REDISUSER, password: REDIS_PASSWORD }
+      engine: redis
+      port: 6379
+      connect: [REDIS_URL]
+      exports:
+        REDISHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        REDISPORT: "6379"
+        REDISUSER: default
+        REDISPASSWORD: ${{ REDIS_PASSWORD }}
+        REDIS_URL: redis://default:${{ REDIS_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:6379
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: dragonfly
+  title: Dragonfly
+  description: Redis-compatible in-memory store, multi-threaded; the same REDIS_URL.
+  category: database
+  tags: [cache, key-value, redis, nosql, dragonfly]
+  icon: { kind: svgl, value: dragonfly }
+  docs: https://www.dragonflydb.io/docs
+  quickAdd: true
+  order: 6
+  inputs:
+    - name: VERSION
+      title: Version
+      setting: ui.add.versions.dragonfly
+      default: v2.2.0

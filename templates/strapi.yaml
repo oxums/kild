@@ -1,0 +1,124 @@
+# Strapi with PostgreSQL 17, built from your Strapi project's git repository
+# with the production Dockerfile from Strapi's Docker guide
+# (https://docs.strapi.io/cms/installation/docker, "Production environment",
+# Dockerfile.prod), inlined here (build.dockerfile_inline, D72) so your
+# repository needs no Dockerfile; one it has is not used. Strapi publishes no
+# official image ("Strapi does not build any official container images", same
+# page) because a Strapi app is your own project (content types are code), so
+# the repository is still required. It needs:
+#   - npm's package-lock.json (the Dockerfile runs npm ci), and
+#   - the pg package (npm install pg) for PostgreSQL.
+# The database variables are the guide's table (DATABASE_CLIENT postgres and
+# the DATABASE_* connection), wired to the Postgres service; every secret it
+# lists is generated once. Uploads are kept on a volume at
+# /opt/app/public/uploads. A public repository clones without setup; a private
+# one needs the Kild GitHub App installed on it (Settings › Components ›
+# g/github). Edit the Dockerfile later in the service's Build settings.
+services:
+  strapi:
+    build:
+      context: "${REPO}#${BRANCH}:${FOLDER}"
+      # Strapi's Dockerfile.prod, verbatim ($$ is a literal $ in Compose files).
+      dockerfile_inline: |
+        # Build stage
+        FROM node:22-alpine AS build
+        RUN apk update && apk add --no-cache build-base gcc autoconf automake zlib-dev libpng-dev bash vips-dev git > /dev/null 2>&1
+        WORKDIR /opt/
+        COPY package.json package-lock.json ./
+        RUN npm install -g node-gyp
+        RUN npm config set fetch-retry-maxtimeout 600000 -g && npm ci
+        ENV PATH=/opt/node_modules/.bin:$$PATH
+        WORKDIR /opt/app
+        COPY . .
+        # Uncomment the following lines to pin the admin panel URL at build time.
+        # Without them the admin panel calls the origin it is served from, which is
+        # what you want behind a proxy; pin it only when the admin is served from a
+        # different origin than the API.
+        # ARG STRAPI_ADMIN_BACKEND_URL
+        # ENV STRAPI_ADMIN_BACKEND_URL=$${STRAPI_ADMIN_BACKEND_URL}
+        ENV NODE_ENV=production
+        RUN npm run build
+
+        # Production stage
+        FROM node:22-alpine
+        RUN apk add --no-cache vips-dev
+        ENV NODE_ENV=production
+        WORKDIR /opt/
+        COPY --from=build /opt/package.json /opt/package-lock.json ./
+        RUN npm ci --omit=dev && npm cache clean --force  # --omit=dev replaces the deprecated --only=production
+        ENV PATH=/opt/node_modules/.bin:$$PATH
+        WORKDIR /opt/app
+        COPY --from=build /opt/app ./
+        RUN chown -R node:node /opt/app
+        USER node
+        EXPOSE 1337
+        HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+          CMD wget --quiet --tries=1 --spider http://localhost:1337/_health || exit 1
+        CMD ["npm", "run", "start"]
+    environment:
+      HOST: 0.0.0.0
+      PORT: "1337"
+      NODE_ENV: production
+      DATABASE_CLIENT: postgres
+      DATABASE_HOST: ${{ postgres.PGHOST }}
+      DATABASE_PORT: ${{ postgres.PGPORT }}
+      DATABASE_NAME: ${{ postgres.PGDATABASE }}
+      DATABASE_USERNAME: ${{ postgres.PGUSER }}
+      DATABASE_PASSWORD: ${{ postgres.PGPASSWORD }}
+      DATABASE_SSL: "false"
+      APP_KEYS: "${{ secret(32) }},${{ secret(32) }},${{ secret(32) }},${{ secret(32) }}"
+      API_TOKEN_SALT: ${{ secret(32) }}
+      ADMIN_JWT_SECRET: ${{ secret(32) }}
+      TRANSFER_TOKEN_SALT: ${{ secret(32) }}
+      JWT_SECRET: ${{ secret(32) }}
+      ENCRYPTION_KEY: ${{ secret(32) }}
+      STRAPI_TELEMETRY_DISABLED: "true"
+    ports: ["1337"]
+    volumes: ["uploads:/opt/app/public/uploads"]
+    healthcheck: # the Dockerfile's HEALTHCHECK
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://localhost:1337/_health || exit 1"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    x-kild:
+      name: Strapi
+      icon: { kind: emoji, value: "🚀" }
+      superuser:
+        title: Strapi admin
+        kind: url
+        hint: 'Register the first administrator there. Open it soon after the first deploy: until someone signs up, anyone who finds the address can.'
+        from:
+          - value: { url: /admin }
+      domains:
+        - port: 1337
+  postgres:
+    image: postgres:17
+volumes:
+  uploads:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: strapi
+  title: Strapi
+  description: Headless CMS built from your Strapi project's repository with Strapi's production Dockerfile, PostgreSQL 17 and a public domain.
+  category: starter
+  tags: [cms, headless, api, node]
+  icon: { kind: emoji, value: "🚀" }
+  docs: https://docs.strapi.io/cms/installation/docker
+  order: 26
+  inputs:
+    - name: REPO
+      title: Repository
+      description: "Your Strapi project's git URL. It needs npm's package-lock.json and pg (npm install pg); it builds with the Dockerfile from Strapi's Docker guide, so it needs no Dockerfile of its own."
+      placeholder: https://github.com/you/my-strapi.git
+      required: true
+      pattern: '(https://|git@)\S+'
+      link: https://docs.strapi.io/cms/installation/docker
+    - name: BRANCH
+      title: Branch
+      default: main
+      pattern: '[^\s:#]+'
+    - name: FOLDER
+      title: Folder
+      description: Where the Strapi project is inside the repository; empty for its root.
+      group: Advanced
+      pattern: '[^\s:#]*'

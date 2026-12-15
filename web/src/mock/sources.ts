@@ -3,9 +3,11 @@
 // the app, connecting an account and granting more repositories all work.
 // Dev hook: window.__kildSources.set({ ... }) changes the scenario, e.g.
 // set({ canManage: false }), set({ apps: [] }), set({ canUse: false }), set({ webhooksReachable: true }).
+// Approve-from-GitHub's permission starts missing (an App made before it was asked for);
+// each Check again finishes one step, as if done on GitHub: set({ accessStage: 0 | 1 | 2 }).
 import { ApiError } from "@/api/api";
 import type { SourcesApi } from "@/sources/api";
-import type { GitHubApp, GitHubRepo, GitHubSources } from "@/sources/types";
+import type { GitHubApp, GitHubRepo, GitHubSources, SourceAccess } from "@/sources/types";
 import { getSetting } from "@/settings/store";
 
 declare global {
@@ -16,6 +18,25 @@ declare global {
 
 interface State extends GitHubSources {
   repos: GitHubRepo[];
+  /** 0: the App lacks checks: write, 1: acme hasn't accepted it, 2: ready. */
+  accessStage?: number;
+}
+
+function access(stage: number): SourceAccess {
+  return {
+    instanceId: "cmp_github",
+    appName: "Kild (acme)",
+    permission: "checks: write",
+    ready: stage >= 2,
+    pending: stage === 0 ? "app" : stage === 1 ? "installations" : "",
+    appGranted: stage >= 1,
+    appSettingsUrl: "https://github.com/organizations/acme/settings/apps/kild-acme/permissions",
+    installations: [
+      { id: "101", account: "grace", organization: false, granted: stage >= 1, suspended: false, settingsUrl: "https://github.com/settings/installations/101" },
+      { id: "102", account: "acme", organization: true, granted: stage >= 2, suspended: false, settingsUrl: "https://github.com/organizations/acme/settings/installations/102" },
+    ],
+    checkedAt: new Date().toISOString(),
+  };
 }
 
 const WORDS = ["web", "api", "shop", "docs", "admin", "auth", "billing", "worker", "cron", "search", "mobile", "infra", "cli", "edge", "notify", "media", "chat", "data", "ml", "status"];
@@ -107,8 +128,8 @@ const wait = () => {
   return new Promise((r) => setTimeout(r, lo + Math.random() * Math.max(0, hi - lo)));
 };
 const pub = (s: State): GitHubSources => {
-  const { repos: _, ...rest } = s;
-  return structuredClone(rest);
+  const { repos: _, accessStage: stage = 0, ...rest } = s;
+  return structuredClone({ ...rest, apps: rest.apps.map((a) => ({ ...a, access: access(stage) })) });
 };
 
 export function mockSources(): SourcesApi {
@@ -133,9 +154,15 @@ export function mockSources(): SourcesApi {
         const name = `granted-${granted}`;
         const r: GitHubRepo = { ...s().repos[0]!, id: `g-${granted}`, installationId: 101, owner: "grace", name, fullName: `grace/${name}`, webUrl: `https://github.com/grace/${name}`, description: "Just granted on GitHub", pushedAt: new Date().toISOString(), private: true };
         const repos = [r, ...s().repos];
-        put({ ...s(), repos, apps: [app(repos)] });
+        put({ ...s(), repos, apps: [app(repos)], accessStage: Math.min(2, (s().accessStage ?? 0) + 1) });
       }
       return pub(s());
+    },
+    async access(refresh) {
+      await wait();
+      if (!s().apps.length) return [];
+      if (refresh) put({ ...s(), accessStage: Math.min(2, (s().accessStage ?? 0) + 1) });
+      return [access(s().accessStage ?? 0)];
     },
     async repos() {
       await wait();

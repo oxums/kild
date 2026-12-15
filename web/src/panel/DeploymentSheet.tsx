@@ -3,7 +3,7 @@
 // and runtime logs streamed live in the shared LogView, and the diff against
 // the previous (or live) deployment. The open deployment, its tab and the log
 // filter are in the URL (?dep=…&logs=…), so a link reopens the same view.
-import { ArrowUpRight, Ban, Copy, History, RotateCcw, RotateCw } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Ban, Copy, History, RotateCcw, RotateCw, UserCog } from "lucide-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getAction, runAction } from "@/actions/registry";
@@ -14,6 +14,7 @@ import type { ComponentInstance, Deployment } from "@/api/types";
 import { ago, duration } from "@/lib/format";
 import { useTopic } from "@/live/LiveProvider";
 import { useLogLines, type LogEntry } from "@/live/logs";
+import { pullStore } from "@/live/pull";
 import { decodeFilter, encodeFilter, isActive, type LogFilter } from "@/logs/filter";
 import { foldProgress } from "@/logs/fold";
 import { LogView } from "@/logs/LogView";
@@ -27,7 +28,10 @@ import { Tabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
 import { closeDeployment, openDeployment, useDeploymentSheet, type LogTab, type SheetTab } from "./panel-store";
 import { DeploymentDiff } from "./DeploymentDiff";
+import { resourceOf } from "@/canvas/ops";
+import { fixPermissions, permHintVolume } from "./volume-perms";
 import { StatusText } from "./DeploymentsTab";
+import { PullCard } from "./PullCard";
 
 export function DeploymentSheet() {
   const open = useDeploymentSheet();
@@ -52,12 +56,25 @@ export function DeploymentSheet() {
 }
 
 const IN_PROGRESS = new Set(["queued", "waiting", "building", "deploying"]);
+/** States after which a deployment writes no more lines: its last step's stopwatch stops at the end. */
+const ENDED = new Set(["removed", "failed", "crashed", "skipped", "cancelled"]);
 
 function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initialTab?: SheetTab }) {
   const subject = { resourceId: d.resourceId, deploymentId: d.id };
   const [tab, setTab] = useState<LogTab | "diff">(initialTab === "diff-live" ? "diff" : (initialTab ?? "build"));
   const writeUrl = useWriteUrl();
   const components = useQuery({ queryKey: qk.components, queryFn: () => api.components(), enabled: !!d.containerBackend }).data;
+  // A pull already under way (or one that failed) when the sheet opens; live events take over from here.
+  useQuery({
+    queryKey: qk.deploymentPull(d.id),
+    queryFn: async () => {
+      const p = await api.deploymentPull(d.id);
+      if (p) pullStore.seed(p);
+      return p;
+    },
+    enabled: IN_PROGRESS.has(d.state) || d.state === "failed",
+    staleTime: Infinity,
+  });
   const built = d.buildStartedAt && d.buildFinishedAt ? Date.parse(d.buildFinishedAt) - Date.parse(d.buildStartedAt) : undefined;
   const can = (id: string) => {
     const a = getAction(id);
@@ -65,17 +82,32 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
     return r || undefined;
   };
   const act = (id: string) => () => runAction(id, { subject }) as Promise<unknown> | undefined;
+  // A failure's reason, shown as its own callout under the status.
+  const why = (d.state === "failed" || d.state === "crashed") && d.message ? d.message : "";
+  const hint = permHintVolume(d.message);
+  const hintVolume = hint && resourceOf(d.environmentId, d.resourceId)?.volumes.find((v) => v.mountPath === hint.path)?.id;
   return (
     <div className="flex flex-col gap-5">
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
         <Row k="Status">
-          <span className="inline-flex items-center gap-2">
-            <StatusLine state={d.state} />
-            <span className="font-mono text-2xs text-fg-subtle">
-              <StatusText d={d} detail />
-            </span>
+          <span className="flex min-w-0 items-center gap-2">
+            <StatusLine state={d.state} className="shrink-0" />
+            {!why ? (
+              <span className="truncate font-mono text-2xs text-fg-subtle">
+                <StatusText d={d} detail />
+              </span>
+            ) : (
+              <span className="shrink-0 font-mono text-2xs text-fg-subtle">{ago(d.finishedAt ?? d.updatedAt)}</span>
+            )}
           </span>
         </Row>
+        {why && (
+          // Why it failed reads as a sentence in a callout across the sheet, not squeezed beside the label.
+          <div role="note" className="col-span-2 -mt-0.5 flex gap-2 rounded-sm bg-danger/8 px-2.5 py-2 text-xs leading-[18px] text-pretty">
+            <AlertTriangle aria-hidden size={14} className="mt-0.5 shrink-0 text-danger" />
+            <p className="min-w-0 text-fg-muted select-text">{why}</p>
+          </div>
+        )}
         <Row k="Revision">
           <span className="font-mono text-xs">#{d.revision}</span>
         </Row>
@@ -101,7 +133,11 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
         <Row k="Created">
           <span title={new Date(d.createdAt).toLocaleString()}>
             {ago(d.createdAt)}
-            {d.triggeredBy && <span className="text-fg-subtle"> by {d.triggeredBy}</span>}
+            {d.triggeredBy && (
+              <span className="text-fg-subtle" title={d.triggeredByName ? d.triggeredBy : undefined}>
+                {" "}by {d.triggeredByName || d.triggeredBy}
+              </span>
+            )}
           </span>
         </Row>
         {(d.node || d.containerBackend) && (
@@ -136,6 +172,12 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             </Button>
           </span>
         </Tip>
+        {hintVolume && (
+          // D71: it died writing a root-owned volume; the fix is one click away.
+          <Button size="sm" variant="outline" icon={UserCog} onClick={() => void fixPermissions(d.environmentId, hintVolume)}>
+            Fix permissions of {hint!.name}…
+          </Button>
+        )}
         {IN_PROGRESS.has(d.state) && (
           <Button size="sm" variant="danger" icon={Ban} onClick={act("deployment.abort")}>
             Abort
@@ -170,7 +212,10 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
         {tab === "diff" ? (
           <DeploymentDiff d={d} all={all} initialBase={initialTab === "diff-live" ? "live" : "previous"} />
         ) : (
-          <DeploymentLogs d={d} tab={tab} onFilter={(f) => writeUrl(d.id, tab, f)} />
+          <>
+            <DeploymentLogs d={d} tab={tab} onFilter={(f) => writeUrl(d.id, tab, f)} />
+            <PullCard deploymentId={d.id} />
+          </>
         )}
       </div>
     </div>
@@ -232,6 +277,7 @@ function DeploymentLogs({ d, tab, onFilter }: { d: Deployment; tab: LogTab; onFi
       lines={lines}
       resourceId={d.resourceId}
       deploymentStart={Date.parse(d.createdAt)}
+      deploymentEnd={ENDED.has(d.state) ? Date.parse(d.finishedAt ?? d.updatedAt) : undefined}
       name={`${d.title || d.resourceId} ${what} #${d.revision}`}
       onFilterChange={onFilter}
       loadOlder={async (beforeSeq, q) => splitLines(await api.logs(d.resourceId, { ...q, beforeSeq, deploymentId: d.id }), d, tab)}

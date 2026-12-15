@@ -13,6 +13,7 @@ import (
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/vars"
@@ -400,7 +401,8 @@ func (s *Server) viewCtxTx(ctx context.Context, ops store.Ops, e *domain.Environ
 	if err != nil {
 		return nil, err
 	}
-	return &viewCtx{envID: e.ID, head: head.Number, doc: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, inline: s.inlineMax()}, nil
+	return &viewCtx{envID: e.ID, head: head.Number, doc: head.Document, applied: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, routes: s.deploy.RouteErrors, inline: s.inlineMax(), defPort: deploy.DefaultPort(s.cfg, e.ProjectID, e.ID),
+		vols: s.volumeUsages(e.ID)}, nil
 }
 
 // stage applies one change to the caller's draft and publishes the new draft.
@@ -408,7 +410,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 	if err := s.repoGate(ctx, p, e.ProjectID, stagedRepos(in)); err != nil { // sources.github.share (ops_envs_sources.go)
 		return nil, err
 	}
+	instant := in.Body.Op == "update" && s.instantApply(ctx, p, e) // before the transaction: it reads settings and rights (D74)
 	var out *ChangesetView
+	var applied *domain.Revision
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
 		cs, err := tx.OpenChangeset(ctx, e.ID, p.User.ID)
 		if err != nil {
@@ -437,7 +441,7 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if cfg == nil {
 				cfg = defaultConfig(ni.Kind)
 			}
-			if err := checkConfig(ni.Kind, cfg); err != nil {
+			if err := s.checkConfig(ni.Kind, cfg); err != nil {
 				return err
 			}
 			if err := s.preparePorts(ctx, tx, e, draft, id, &ResourcePatch{Config: cfg}); err != nil {
@@ -458,7 +462,7 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if in.Body.Patch == nil {
 				return fmt.Errorf("%w: update needs a patch", store.ErrInvalid)
 			}
-			if err := checkConfig(cur.Kind, in.Body.Patch.Config); err != nil {
+			if err := s.checkConfig(cur.Kind, in.Body.Patch.Config); err != nil {
 				return err
 			}
 			if err := s.prepareVariables(ctx, tx, e, in.Body.ResourceID, in.Body.Patch); err != nil {
@@ -470,7 +474,7 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if err := s.preparePorts(ctx, tx, e, draft, in.Body.ResourceID, in.Body.Patch); err != nil {
 				return err
 			}
-			mp, err := mergePatchOf(draft, in.Body.ResourceID, cur, in.Body.Patch, s.serviceVolumeLimit(e))
+			mp, err := mergePatchOf(draft, in.Body.ResourceID, cur, in.Body.Patch, s.serviceVolumeLimit(e), s.usedFn(e.ID))
 			if err != nil {
 				return err
 			}
@@ -494,7 +498,7 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 				}
 			}
 		case "group":
-			gp, err := groupPatches(draft, in.Body.Group, time.Now())
+			gp, err := groupPatches(draft, in.Body.Group, s.usedFn(e.ID))
 			if err != nil {
 				return err
 			}
@@ -521,9 +525,18 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 		if cs, err = tx.AddPatch(ctx, cs.ID, patch); err != nil {
 			return err
 		}
+		if instant {
+			if cs, applied, err = s.stageInstant(ctx, tx, p, e, cs); err != nil {
+				return err
+			}
+		}
 		out, err = s.publishDraft(ctx, tx, e, cs)
 		return err
 	})
+	if err == nil && applied != nil {
+		s.index.put(e.ID, applied.Document)
+		s.deploy.ResyncRoutes() // router rules and pages (ops_router.go)
+	}
 	return out, err
 }
 
@@ -550,7 +563,7 @@ func uniqueName(doc *domain.Document, name, selfID string) error {
 }
 
 // mergePatchOf turns a dashboard ResourcePatch into an RFC 7386 merge patch on the resource.
-func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *ResourcePatch, volumeLimit int) (map[string]any, error) {
+func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *ResourcePatch, volumeLimit int, usedOf func(string) int64) (map[string]any, error) {
 	mp := map[string]any{}
 	spec := map[string]any{}
 	if rp.Name != nil {
@@ -598,7 +611,7 @@ func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *R
 		for k, v := range rp.Config {
 			cfg[k] = v
 		}
-		if err := groupMembership(draft, id, cur, *rp.VolumeGroup, mp, cfg, time.Now()); err != nil {
+		if err := groupMembership(draft, id, cur, *rp.VolumeGroup, mp, cfg, usedOf); err != nil {
 			return nil, err
 		}
 		rp.Config = cfg
@@ -751,27 +764,12 @@ func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environ
 		if !deploy {
 			return nil
 		}
-		changed := deployDiff(head.Document, rev.Document) // + services mounting a changed shared file
-		for _, rd := range changed.Resources {
-			r := rev.Document.Resources[rd.ID]
-			switch {
-			case rd.Change == domain.ResourceRemoved:
-				if err := s.deploy.Teardown(ctx, tx, e.ID, rd.ID); err != nil {
-					return err
-				}
-			case r != nil && deployable(r.Kind):
-				title := message
-				if title == "" {
-					title = fmt.Sprintf("Revision %d", rev.Number)
-				}
-				d, err := s.createDeployment(ctx, tx, e, rev.Number, rev.Document, rd.ID, title)
-				if err != nil {
-					return err
-				}
-				deps = append(deps, deploymentView(d))
-			}
+		title := message
+		if title == "" {
+			title = fmt.Sprintf("Revision %d", rev.Number)
 		}
-		return nil
+		deps, err = s.deployChanges(ctx, tx, e, head.Document, rev, title) // by impact (D74)
+		return err
 	})
 	if err != nil {
 		return nil, nil, err
@@ -788,7 +786,7 @@ func (s *Server) emitRevision(ctx context.Context, tx store.Tx, p *auth.Principa
 	if err != nil {
 		return err
 	}
-	vc.doc = rev.Document
+	vc.doc, vc.applied = rev.Document, rev.Document
 	topic := domain.TopicEnv(e.ID)
 	var evs []domain.Event
 	for _, rd := range domain.Diff(before, rev.Document).Resources {
@@ -808,7 +806,11 @@ func (s *Server) emitRevision(ctx context.Context, tx store.Tx, p *auth.Principa
 		}
 		evs = append(evs, store.NewEvent(ctx, topic, "wires.updated", e.ID, wireViews(rev.Document, traffic)))
 	}
-	evs = append(evs, store.NewEvent(ctx, topic, "environment.updated", e.ID, map[string]any{"headRevision": rev.Number}))
+	// The whole environment, like every other environment.updated: a json payload replaces the
+	// client's copy, so {headRevision} alone wiped its name, project and protection.
+	env := *e
+	env.HeadRevision = rev.Number
+	evs = append(evs, store.NewEvent(ctx, topic, "environment.updated", e.ID, &env))
 	if len(evs) == 0 {
 		return nil
 	}

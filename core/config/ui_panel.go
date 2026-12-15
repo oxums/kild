@@ -36,6 +36,8 @@ var (
 
 	// ---- settings screen ----
 	UISettingsDebounce = NewDuration("ui.settings.debounce", 350*time.Millisecond, ui(Desc("Save delay for sliders", "Slider changes preview instantly and are saved once you pause this long."), Range(0, 3000), StepOf(50), UnitOf("ms"), IsAdvanced())...)
+	// A setting opened from a link (/settings#key, docs/18-ui-design.md "Setting links") glows this long, like VS Code's "go to setting" focus.
+	UISettingsHighlight = NewDuration("ui.settings.highlight_duration", 1800*time.Millisecond, ui(Desc("Highlight on arrival", "How long a setting or component field opened from a link stays lit up. 0 turns the glow off."), Range(0, 10000), StepOf(100), UnitOf("ms"), IsAdvanced())...)
 
 	// ---- sign-in and setup ----
 	UIAuthWelcome         = NewBool("ui.auth.welcome", true, ui(Desc("Welcome moment", "Show a short welcome after creating the owner account."))...)

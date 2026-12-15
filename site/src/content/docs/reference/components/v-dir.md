@@ -30,4 +30,5 @@ Set on the component instance (Settings › Components).
 | `minFreeGiB` | number | `1` | Free space floor: Create refuses new volumes when the disk has less free space than this. (unit GiB; range 0 – 1.048576e+06; advanced) |
 | `usageCacheSeconds` | number | `30` | Usage cache: Measuring usage walks the whole directory; results are reused for this long. (unit s; range 0 – 86400; advanced) |
 | `projectIdBase` | integer | `1000000` | First project id: Size groups take filesystem project ids from here up. Change it only if other software on this filesystem uses project ids in that range. (range 1 – 4e+09; advanced) |
+| `setOwnerProgressMs` | integer | `1000` | Permission fix progress interval: How often "Fix volume permissions" reports how far it is (0: only when done). (unit ms; range 0 – 600000; advanced) |
 

@@ -1,0 +1,60 @@
+# NocoDB: an open-source Airtable alternative, with PostgreSQL and Redis.
+# Followed the official docs:
+#   https://nocodb.com/docs/self-hosting/environment-variables  (NC_DB, NC_AUTH_JWT_SECRET, NC_SITE_URL, NC_REDIS_URL)
+#   https://github.com/nocodb/nocodb/tree/develop/docker-compose/1_Auto_Upstall (the installer's stack, data in /usr/app/data, health check)
+# No separate worker: the official worker shares the app's data volume, which a Kild volume can't
+# (one writer), and without a worker container NocoDB runs the job queue itself
+# (packages/nocodb/src/modules/jobs/redis/jobs.service.ts). The first sign-up becomes the super admin.
+services:
+  nocodb:
+    image: nocodb/nocodb:${VERSION}
+    environment:
+      NC_DB: pg://${{ postgres.PGHOST }}:5432?u=${{ postgres.PGUSER }}&p=${{ postgres.PGPASSWORD }}&d=${{ postgres.PGDATABASE }}
+      NC_AUTH_JWT_SECRET: ${{ secret(48) }}
+      NC_SITE_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      NC_REDIS_URL: ${{ redis.REDIS_URL }}
+      NC_INVITE_ONLY_SIGNUP: ${INVITE_ONLY}
+    ports: ["8080"]
+    volumes: ["data:/usr/app/data"]
+    depends_on: [postgres, redis]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --tries=1 --spider http://localhost:8080/api/v1/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    x-kild:
+      name: NocoDB
+      icon: { kind: lucide, value: sheet, color: "#3366ff" }
+      superuser:
+        title: NocoDB super admin
+        kind: url
+        hint: 'The first account that signs up becomes the super admin. Open it soon after the first deploy: until someone signs up, anyone who finds the address can.'
+        from:
+          - value: { url: /#/signup }
+      domains:
+        - port: 8080
+  postgres:
+    image: postgres:17
+  redis:
+    image: redis:7
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: nocodb
+  title: NocoDB
+  description: Spreadsheet-style database app (an Airtable alternative) on PostgreSQL, with Redis.
+  category: starter
+  tags: [no-code, database, spreadsheet, airtable]
+  icon: { kind: lucide, value: sheet, color: "#3366ff" }
+  docs: https://nocodb.com/docs/self-hosting/environment-variables
+  order: 20
+  inputs:
+    - { name: VERSION, title: Version, default: 2026.11.0, description: Tag of nocodb/nocodb. }
+    - name: INVITE_ONLY
+      title: Invite-only sign-up
+      type: boolean
+      default: "false"
+      description: Leave off for the first deploy (the first sign-up becomes the super admin), then turn it on.

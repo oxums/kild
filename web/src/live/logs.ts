@@ -13,6 +13,8 @@ export interface LogEntry {
   /** Set when the line belongs to a trace (OTLP logs, or JSON lines with trace_id): links to the trace view. */
   traceId?: string;
   spanId?: string;
+  /** The line's [kild:…] marker without brackets ("step", "red", "estimated_wait:30"…), taken out of text by the server. */
+  marker?: string;
 }
 
 type Listener = () => void;

@@ -237,7 +237,7 @@ export const chipLabel = (c: Check) => CHIP_LABEL[c.id] ?? c.title;
 
 // ---- proposed components ----
 
-/** What the wizard ticks by default: everything this host can run that isn't set up yet. */
-export function defaultPicks(ps: readonly { component: string; available: boolean; existing?: string }[]): Set<string> {
-  return new Set(ps.filter((p) => p.available && !p.existing).map((p) => p.component));
+/** What the wizard ticks by default: what the server recommends, else everything this host can run that isn't set up yet. */
+export function defaultPicks(ps: readonly { component: string; available: boolean; existing?: string; recommended?: boolean; needsSetup?: boolean }[]): Set<string> {
+  return new Set(ps.filter((p) => p.recommended ?? (p.available && !p.existing && !p.needsSetup)).map((p) => p.component));
 }

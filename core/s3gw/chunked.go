@@ -444,4 +444,3 @@ func (g *Gateway) body(r *http.Request, a *authInfo, headerSums bool) (*payloadR
 	pr.Reader, pr.counted = v, &v.n
 	return pr, nil
 }
-

@@ -34,6 +34,22 @@ func backupTool(script string) (stdout []byte, readsStdin, ok bool) {
 		return false
 	}
 	switch {
+	case has("DESC SCHEMA"): // ScyllaDB: schema and per-table CSVs in a tar
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		body := []byte("CREATE KEYSPACE app WITH replication = {'class': 'NetworkTopologyStrategy', 'replication_factor': 1};\n")
+		_ = tw.WriteHeader(&tar.Header{Name: "./schema.cql", Mode: 0o644, Size: int64(len(body))})
+		_, _ = tw.Write(body)
+		_ = tw.Close()
+		return buf.Bytes(), false, true
+	case has(`POST "/snapshots`): // Qdrant full storage snapshot
+		return []byte("pretend qdrant snapshot\n"), false, true
+	case has("SAVE RDB"): // Dragonfly
+		return []byte("REDIS0011 pretend rdb\n"), false, true
+	case has("COUCHDB_VERSION"):
+		return []byte("3.5.3\n"), false, true
+	case has("/_up", "/readyz", "/tmp/kild-dragonfly", "/tmp/kild-scylla"): // ready checks that start the server
+		return nil, false, true
 	case has("tar -cf -"):
 		var buf bytes.Buffer
 		tw := tar.NewWriter(&buf)

@@ -17,6 +17,7 @@ import { useBucketSetting } from "../config";
 import { baseName, previewKind } from "../logic";
 import type { BucketObject } from "../types";
 import { download } from "./ops";
+import { SettingText } from "@/settings/SettingLink";
 
 /** One text field and a submit that resolves to an error message (shown inline) or undefined (closes). */
 export function NameDialog({
@@ -195,13 +196,17 @@ export function PreviewDialog({ envId, id, list, at, onAt, onClose }: { envId: s
             {!kind ? (
               <div className="flex flex-col items-center gap-2 px-6 text-center text-[13px] text-fg-muted">
                 <FileQuestion size={22} className="text-fg-subtle" />
-                {obj && obj.size > max
-                  ? `Too big to preview here (${bytes(obj.size, 1)}; the limit is ${bytes(max)}, setting ui.buckets.preview_max_bytes). Download it instead.`
-                  : "No preview for this type. Download it to open it."}
+                <SettingText
+                  text={
+                    obj && obj.size > max
+                      ? `Too big to preview here (${bytes(obj.size, 1)}; the limit is ${bytes(max)}, setting ui.buckets.preview_max_bytes). Download it instead.`
+                      : "No preview for this type. Download it to open it."
+                  }
+                />
               </div>
             ) : content?.error ? (
               <p role="alert" className="max-w-md px-6 text-center text-[13px] text-danger">
-                {content.error}
+                <SettingText text={content.error} />
               </p>
             ) : !content ? (
               <SpinnerScan size={22} className="text-fg-subtle" />

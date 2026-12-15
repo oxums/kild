@@ -288,7 +288,7 @@ func (s *Server) registerMonitors() {
 	type historyOut struct {
 		Body struct {
 			Items []*monitors.AlertEvent `json:"items" doc:"Newest first."`
-			Next  string            `json:"next,omitempty"`
+			Next  string                 `json:"next,omitempty"`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "monitor-history", Method: http.MethodGet, Path: "/v1/projects/{id}/monitors/{monitorId}/history", Tags: tags,
@@ -313,9 +313,9 @@ func (s *Server) registerMonitors() {
 	}
 	type alertsOut struct {
 		Body struct {
-			Active  []*monitors.Monitor `json:"active" doc:"Monitors that are pending, firing or resolving."`
-			History []*monitors.AlertEvent   `json:"history" doc:"Every monitor's history, newest first."`
-			Next    string              `json:"next,omitempty"`
+			Active  []*monitors.Monitor    `json:"active" doc:"Monitors that are pending, firing or resolving."`
+			History []*monitors.AlertEvent `json:"history" doc:"Every monitor's history, newest first."`
+			Next    string                 `json:"next,omitempty"`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "project-alerts", Method: http.MethodGet, Path: "/v1/projects/{id}/alerts", Tags: tags,

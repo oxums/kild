@@ -13,11 +13,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -42,6 +44,7 @@ import (
 	_ "github.com/caddyserver/caddy/v2/modules/logging"
 
 	"github.com/lu2000luk/kild/core/certs"
+	rules "github.com/lu2000luk/kild/core/router"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
@@ -152,6 +155,10 @@ type router struct {
 	udp      *udpSet
 	dns      map[string]certs.DNSStatus // custom host → last check
 	looping  bool
+	// rejected are the routes of the last table left out because they are
+	// invalid (route id → why), reported as ERROR statuses. One bad route
+	// never keeps the others from being served (D78).
+	rejected map[string]string
 
 	// The log path never takes mu: Caddy logs from request goroutines, and a
 	// reload holding mu waits for those requests to finish.
@@ -187,7 +194,9 @@ func (r *router) configure(_ context.Context, raw json.RawMessage) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if err := r.reload(); err != nil {
-		return err
+		// Keep running: TCP/UDP proxies don't need Caddy, and a restart can't fix
+		// a port in use. Every web route reports the error (statuses, D78).
+		r.env.Logger.Error("the router serves no web routes", "err", err)
 	}
 	if !r.looping {
 		r.looping = true
@@ -247,11 +256,11 @@ func explain(err error, c *Config) error {
 	return fmt.Errorf("load the router config into Caddy: %w", err)
 }
 
-func (r *router) health(context.Context) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.loadErr
-}
+// health is always healthy once configured: a Caddy load error (a port in
+// use, no privilege) is reported on every web route's status instead. Failing
+// health made the supervisor restart the router, which stopped Caddy and
+// closed every TCP/UDP listener: one HTTP problem took all routing down (D78).
+func (r *router) health(context.Context) error { return nil }
 
 func (r *router) close() {
 	r.stopOnce.Do(func() { close(r.stop) })
@@ -368,6 +377,9 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		if _, err := routeRules(rt); err != nil {
 			bad(p+"/rulesJson", "rules", "router rules: "+err.Error())
 		}
+		if sec := rt.GetMaintenance().GetBypassSecret(); sec != "" && !rules.ValidBypassSecret(sec) {
+			bad(p+"/maintenance/bypassSecret", "format", "the team-bypass secret must be 22-128 characters of A-Z a-z 0-9 - _ (the core makes these; switch maintenance off and on to get a new one)")
+		}
 		if rt.PathPrefix != "" && !strings.HasPrefix(rt.PathPrefix, "/") {
 			bad(p+"/pathPrefix", "format", "a path prefix starts with /")
 		}
@@ -390,6 +402,54 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		}
 	}
 	return d
+}
+
+// prune drops the routes validate finds wrong, so the rest is served: one
+// invalid or conflicting route (a host typo, two services on one public
+// port) must not freeze the whole table (D78). It returns the kept table and
+// why each dropped route was dropped (by route id, or "httpRoutes[i]" when it has none).
+func (r *router) prune(s *ingressv1.RouteSnapshot) (*ingressv1.RouteSnapshot, map[string]string) {
+	d := r.validate(s)
+	if len(d.Errors) == 0 {
+		return s, nil
+	}
+	bad := map[string]map[int]string{"httpRoutes": {}, "l4Routes": {}}
+	for _, e := range d.Errors {
+		parts := strings.SplitN(strings.TrimPrefix(e.Path, "/"), "/", 3)
+		if len(parts) < 2 || bad[parts[0]] == nil {
+			continue
+		}
+		if i, err := strconv.Atoi(parts[1]); err == nil {
+			if _, seen := bad[parts[0]][i]; !seen {
+				bad[parts[0]][i] = e.Message
+			}
+		}
+	}
+	out := proto.Clone(s).(*ingressv1.RouteSnapshot)
+	why := map[string]string{}
+	name := func(list string, i int, id string) string {
+		if id != "" {
+			return id
+		}
+		return fmt.Sprintf("%s[%d]", list, i)
+	}
+	out.HttpRoutes = out.HttpRoutes[:0]
+	for i, rt := range s.HttpRoutes {
+		if msg, ok := bad["httpRoutes"][i]; ok {
+			why[name("httpRoutes", i, rt.Id)] = "not served: " + msg
+			continue
+		}
+		out.HttpRoutes = append(out.HttpRoutes, proto.Clone(rt).(*ingressv1.HttpRoute))
+	}
+	out.L4Routes = out.L4Routes[:0]
+	for i, rt := range s.L4Routes {
+		if msg, ok := bad["l4Routes"][i]; ok {
+			why[name("l4Routes", i, rt.Id)] = "not listening: " + msg
+			continue
+		}
+		out.L4Routes = append(out.L4Routes, proto.Clone(rt).(*ingressv1.L4Route))
+	}
+	return out, why
 }
 
 // ---- status ----
@@ -484,6 +544,9 @@ func (r *router) statuses() []*ingressv1.RouteStatus {
 		}
 		out = append(out, st)
 	}
+	for _, id := range slices.Sorted(maps.Keys(r.rejected)) {
+		out = append(out, &ingressv1.RouteStatus{RouteId: id, State: ingressv1.RouteState_ROUTE_STATE_ERROR, Message: r.rejected[id]})
+	}
 	return out
 }
 
@@ -543,7 +606,7 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		Role:          ingressv1.Role_ROLE_ROUTER,
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true,
-		RuleFields: ruleFields, RuleActions: ruleActions, CustomPages: true,
+		RuleFields: ruleFields, RuleActions: ruleActions, CustomPages: true, MaintenanceTeamBypass: true,
 	}}), nil
 }
 
@@ -556,23 +619,24 @@ func (r *router) ApplyRoutes(_ context.Context, req *connect.Request[ingressv1.A
 	if s == nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("snapshot is required"))
 	}
-	if d := r.validate(s); len(d.Errors) > 0 {
-		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(d.Errors[0].Path+": "+d.Errors[0].Message))
-	}
 	r.mu.Lock()
 	if s.Generation < r.snapshot.Generation { // stale: a newer table is already live
 		defer r.mu.Unlock()
 		return connect.NewResponse(&ingressv1.ApplyRoutesResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses()}), nil
 	}
-	old := r.snapshot
-	r.snapshot = proto.Clone(s).(*ingressv1.RouteSnapshot)
-	newHosts := len(r.customHosts()) > 0
-	if err := r.reload(); err != nil {
-		r.snapshot = old
-		_ = r.reload() // put the last good table back
-		r.mu.Unlock()
-		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+	// Invalid routes are left out and reported, the rest is served (D78).
+	s, rejected := r.prune(s)
+	for id, why := range rejected {
+		if r.rejected[id] != why {
+			r.env.Logger.Warn("route left out", "route", id, "why", why)
+		}
 	}
+	r.snapshot, r.rejected = proto.Clone(s).(*ingressv1.RouteSnapshot), rejected
+	newHosts := len(r.customHosts()) > 0
+	// A Caddy load failure keeps Caddy on its last good config (caddy.Load
+	// starts the new one before it stops the old), while the TCP/UDP
+	// listeners follow the new table: they don't depend on Caddy (D78).
+	loadErr := r.reload()
 	if err := r.save(); err != nil {
 		r.mu.Unlock()
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -582,7 +646,11 @@ func (r *router) ApplyRoutes(_ context.Context, req *connect.Request[ingressv1.A
 	if newHosts {
 		go r.checkDNS() // answer new custom domains now, not at the next tick
 	}
-	r.env.Logger.Info("routes applied", "generation", s.Generation, "http", len(s.HttpRoutes), "l4", len(s.L4Routes))
+	if loadErr != nil {
+		// The core keeps the old deployments in the routes until it succeeds, and reads the statuses with GetStatus.
+		return nil, connect.NewError(connect.CodeFailedPrecondition, loadErr)
+	}
+	r.env.Logger.Info("routes applied", "generation", s.Generation, "http", len(s.HttpRoutes), "l4", len(s.L4Routes), "left out", len(rejected))
 	return connect.NewResponse(resp), nil
 }
 

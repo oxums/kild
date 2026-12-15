@@ -42,6 +42,7 @@ func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Eve
 		return nil, err
 	}
 	now := time.Now()
+	vols := p.s.volumeUsages(envID)
 	out := &livev1.MetricsSample{}
 	for id, r := range doc.Resources {
 		if r != nil && r.Kind == domain.KindBucket {
@@ -55,8 +56,8 @@ func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Eve
 		rm := &livev1.ResourceMetrics{ResourceId: id, Cpu: float32(m.CPU), MemoryBytes: m.Mem, MemoryLimitBytes: m.MemLimit, NetRxBps: m.Rx, NetTxBps: m.Tx}
 		for _, va := range r.Volumes {
 			if v := doc.Resources[va.Volume]; v != nil {
-				rm.DiskLimitBytes += uint64(volumeCapacity(doc, v))             //nolint:gosec // sizes are positive
-				rm.DiskUsedBytes += uint64(volumeUsage(doc, va.Volume, v, now)) //nolint:gosec // sizes are positive
+				rm.DiskLimitBytes += uint64(volumeCapacity(doc, v)) //nolint:gosec // sizes are positive
+				rm.DiskUsedBytes += uint64(vols[va.Volume].used)    //nolint:gosec // sizes are positive
 			}
 		}
 		out.Resources = append(out.Resources, rm)

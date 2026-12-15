@@ -468,7 +468,7 @@ type TestInput struct {
 // TestResult says which conditions pass.
 type TestResult struct {
 	Match   bool           `json:"match"`
-	Checks  []TrustCheck        `json:"checks"`
+	Checks  []TrustCheck   `json:"checks"`
 	Claims  map[string]any `json:"claims" doc:"The claims tested (decoded from the token)."`
 	Subject string         `json:"subject"`
 }

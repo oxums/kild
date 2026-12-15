@@ -1,0 +1,78 @@
+# WordPress with MySQL. Followed the official image docs:
+#   https://hub.docker.com/_/wordpress            (WORDPRESS_DB_*, WORDPRESS_TABLE_PREFIX, WORDPRESS_CONFIG_EXTRA, /var/www/html, port 80)
+#   https://github.com/docker-library/wordpress/blob/master/wp-config-docker.php (reads X-Forwarded-Proto, so https works behind Kild's router)
+# The whole of /var/www/html is a volume, as in the image's docs: core, themes, plugins and uploads
+# live there and WordPress updates itself in place. The secret keys and salts are generated once,
+# so sessions survive redeploys. The first visit runs the five-minute install (site title and the
+# admin account).
+services:
+  wordpress:
+    image: wordpress:${VERSION}
+    environment:
+      WORDPRESS_DB_HOST: ${{ mysql.MYSQLHOST }}:${{ mysql.MYSQLPORT }}
+      WORDPRESS_DB_USER: ${{ mysql.MYSQLUSER }}
+      WORDPRESS_DB_PASSWORD: ${{ mysql.MYSQLPASSWORD }}
+      WORDPRESS_DB_NAME: ${{ mysql.MYSQLDATABASE }}
+      WORDPRESS_TABLE_PREFIX: wp_
+      WORDPRESS_AUTH_KEY: ${{ secret(64) }}
+      WORDPRESS_SECURE_AUTH_KEY: ${{ secret(64) }}
+      WORDPRESS_LOGGED_IN_KEY: ${{ secret(64) }}
+      WORDPRESS_NONCE_KEY: ${{ secret(64) }}
+      WORDPRESS_AUTH_SALT: ${{ secret(64) }}
+      WORDPRESS_SECURE_AUTH_SALT: ${{ secret(64) }}
+      WORDPRESS_LOGGED_IN_SALT: ${{ secret(64) }}
+      WORDPRESS_NONCE_SALT: ${{ secret(64) }}
+      # PHP added to wp-config.php. The site address is the one the installer is opened on
+      # (Settings › General changes it, for a custom domain).
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_MEMORY_LIMIT', '${PHP_MEMORY}M');
+    ports: ["80"]
+    volumes: ["html:/var/www/html"]
+    depends_on:
+      mysql: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1/wp-includes/images/blank.gif"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    x-kild:
+      name: WordPress
+      icon: { kind: svgl, value: wordpress }
+      superuser:
+        title: WordPress admin account
+        kind: url
+        hint: 'The installer asks for the site title and the admin account. Open it soon after the first deploy: until someone finishes it, anyone who finds the address can.'
+        from:
+          - value: { url: /wp-admin/install.php }
+      domains:
+        - port: 80
+  mysql:
+    image: mysql:8.4
+volumes:
+  html:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: wordpress
+  title: WordPress
+  description: The blogging and website CMS, with MySQL 8.4, a public domain and its files on a backed-up volume.
+  category: starter
+  tags: [cms, blog, website, php]
+  icon: { kind: svgl, value: wordpress }
+  docs: https://hub.docker.com/_/wordpress
+  order: 27
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "7-apache"
+      description: Tag of the wordpress image (Apache and PHP included). A major line such as 7-apache follows its updates; WordPress also updates itself from the admin.
+    - name: PHP_MEMORY
+      title: PHP memory limit
+      type: number
+      min: 64
+      max: 2048
+      unit: MiB
+      default: "256"
+      group: Advanced
+      description: WP_MEMORY_LIMIT, the memory WordPress may use per request.

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 
@@ -25,6 +26,15 @@ type facts struct {
 func hostFacts() facts { return facts{} }
 
 func chown(string, uint32, uint32) error { return nil }
+
+// Owners don't exist here; tests replace lchownAt to see what would be set.
+var lchownAt = func(*os.Root, string, uint32, uint32) error { return nil }
+
+func ownerOf(fs.FileInfo) (uid, gid uint32) { return 0, 0 }
+
+func withImageRoot(context.Context, *containerd.Client, string, containerd.Image, func(string) error) error {
+	return errNeedsLinux
+}
 
 func shiftOwnership(string, uint32, uint32) error { return errNeedsLinux }
 

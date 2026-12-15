@@ -11,6 +11,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
@@ -30,7 +31,8 @@ type SharedVariableInput struct {
 // platform is the input of a resource's platform values for views (no deployment yet).
 func (s *Server) platform(pr *domain.Project, e *domain.Environment, doc *domain.Document, id string) vars.Platform {
 	return vars.Platform{Project: pr, Env: e, ResourceID: id, Resource: doc.Resources[id], Host: domain.EffectiveHostnames(doc)[id],
-		Version: s.version, DefaultPort: deploy.DefaultPort(s.cfg, e.ProjectID, e.ID)}
+		Version: s.version, DefaultPort: deploy.DefaultPort(s.cfg, e.ProjectID, e.ID),
+		TCPHost: config.UIDomainsTCPHost.Get(s.cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: e.ProjectID}, {Scope: config.ScopeEnvironment, ID: e.ID}})}
 }
 
 // prepareVariables checks variable names, generates template functions and

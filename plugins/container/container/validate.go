@@ -218,6 +218,11 @@ func validateMounts(spec *containerv1.WorkloadSpec, c Config, bad func(p, code, 
 			bad(at+"/path", "pattern", p+" belongs to the runtime (/proc, /sys, /dev); pick another mount path")
 		}
 		paths[p] = true
+		if m.Owner != "" {
+			if _, _, _, err := parseOwner(m.Owner); err != nil {
+				bad(at+"/owner", "pattern", err.Error())
+			}
+		}
 		if c.RequireLease && m.LeaseGeneration == 0 && m.VolumeId != "" {
 			bad(at+"/leaseGeneration", "required", "attach volume "+m.VolumeId+" to this workload (kild.volume.v1 Attach) and pass the lease generation")
 		}

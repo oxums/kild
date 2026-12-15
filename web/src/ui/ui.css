@@ -129,6 +129,26 @@
   to { background-position: -50% 0, 0 0; }
 }
 
+/* ---------- Indeterminate progress ----------
+ * A bar of unknown length (an image pull before its layer sizes are known): a
+ * soft segment sweeps across, transform only, linear like any constant motion. */
+.k-indeterminate {
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, transparent, currentColor, transparent);
+  animation: k-indeterminate calc(1300ms * var(--k-dur, 1)) linear infinite;
+}
+@keyframes k-indeterminate {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .k-indeterminate { animation: none; width: 100%; opacity: 0.35; background: currentColor; }
+}
+:root[data-motion="reduce"] .k-indeterminate { animation: none; width: 100%; opacity: 0.35; background: currentColor; }
+
 /* ---------- Entrance used by empty states ---------- */
 .k-rise {
   animation: k-rise calc(320ms * var(--k-dur, 1)) var(--ease-out) both;

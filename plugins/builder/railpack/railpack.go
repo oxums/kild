@@ -23,6 +23,7 @@ import (
 
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
+	"github.com/lu2000luk/kild/plugins/builder/dockerfile"
 	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
@@ -222,7 +223,20 @@ func (f *frontend) toPlan(in *info, p *rpPlan) *builderv1.Plan {
 	return out
 }
 
-func (f *frontend) Detect(ctx context.Context, b *bk.Builder, co *bk.Checkout, _ *builderv1.Source) (*builderv1.DetectResponse, error) {
+// dockerfileFE builds what is a Dockerfile build, not a Railpack one: an
+// inline Dockerfile (D72) or a service's Dockerfile path. Both run BuildKit's
+// dockerfile.v0 frontend, as b/dockerfile does, so an install whose only
+// builder is Railpack (the setup default) builds them too.
+var dockerfileFE = dockerfile.Frontend()
+
+func wantsDockerfile(src *builderv1.Source) bool {
+	return src.GetDockerfileInline() != "" || src.GetConfigPath() != ""
+}
+
+func (f *frontend) Detect(ctx context.Context, b *bk.Builder, co *bk.Checkout, src *builderv1.Source) (*builderv1.DetectResponse, error) {
+	if wantsDockerfile(src) {
+		return dockerfileFE.Detect(ctx, b, co, src)
+	}
 	out, err := os.MkdirTemp(filepath.Dir(co.Dir), "rp-")
 	if err != nil {
 		return nil, err
@@ -240,6 +254,9 @@ func (f *frontend) Detect(ctx context.Context, b *bk.Builder, co *bk.Checkout, _
 
 func (f *frontend) Prepare(ctx context.Context, b *bk.Builder, j *bk.Job) ([]string, *builderv1.Plan, error) {
 	r := j.Req
+	if wantsDockerfile(r.GetSource()) {
+		return dockerfileFE.Prepare(ctx, b, j)
+	}
 	var extra []string
 	if p := r.GetPlan(); p != nil {
 		if p.StartCommand != "" {

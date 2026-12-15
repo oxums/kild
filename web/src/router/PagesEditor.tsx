@@ -1,4 +1,4 @@
-// Custom error and maintenance pages: one HTML page per situation, a live
+// Custom error, building and maintenance pages: one HTML page per situation, a live
 // preview (a sandboxed iframe, scripts off) with sample placeholder values,
 // "Start from Kild's page", and a size meter against router.pages.max_bytes.
 // Used for a service's own pages (staged as config.errorPages) and for a
@@ -13,13 +13,24 @@ import type { Pages } from "./api";
 type Kind = keyof Pages;
 const kinds: { value: Kind; label: string; status: string }[] = [
   { value: "upstreamError", label: "App error", status: "502" },
+  { value: "building", label: "Building", status: "503" },
   { value: "deploying", label: "Starting", status: "503" },
+  { value: "failed", label: "Deploy failed", status: "503" },
   { value: "waking", label: "Waking up", status: "503" },
   { value: "maintenance", label: "Maintenance", status: "503" },
 ];
 
-const sample = (html: string, status: string) =>
-  html.replaceAll("{{service}}", "Web app").replaceAll("{{retry_after}}", "300").replaceAll("{{request_id}}", "7f3c9a2e-…").replaceAll("{{status}}", status);
+/** What {{state}} reads on each page (core/router.StateTitle). */
+const stateOf: Partial<Record<Kind, string>> = { deploying: "Starting", failed: "Deploy failed" };
+
+const sample = (html: string, status: string, retry: number, accent: string, state: string) =>
+  html
+    .replaceAll("{{service}}", "Web app")
+    .replaceAll("{{retry_after}}", String(retry))
+    .replaceAll("{{request_id}}", "7f3c9a2e-…")
+    .replaceAll("{{status}}", status)
+    .replaceAll("{{state}}", state)
+    .replaceAll("{{accent}}", accent);
 
 export function PagesEditor({
   title,
@@ -27,6 +38,7 @@ export function PagesEditor({
   pages,
   builtin,
   maxBytes,
+  building,
   onSave,
 }: {
   title: string;
@@ -34,6 +46,8 @@ export function PagesEditor({
   pages: Pages;
   builtin?: Pages;
   maxBytes?: number;
+  /** The project's building page settings: the preview's countdown and accent. */
+  building?: { retryAfter: number; accent: string };
   onSave(p: Pages): Promise<unknown>;
 }) {
   const [kind, setKind] = useState<Kind>("upstreamError");
@@ -65,12 +79,12 @@ export function PagesEditor({
           aria-label={`${kinds.find((k) => k.value === kind)!.label} page HTML`}
           spellCheck={false}
           value={html}
-          placeholder="Empty: the default page (shown on the right). Placeholders: {{service}}, {{retry_after}}, {{request_id}}, {{status}}."
+          placeholder={`Empty: the default page (shown on the right). Placeholders: {{service}}, {{retry_after}}, {{request_id}}, {{status}}, {{state}} (${kind === "building" ? "Waiting, Building or Deploying" : (stateOf[kind] ?? "Building")}), {{accent}}.`}
           onChange={(e) => setDraft({ ...draft, [kind]: e.target.value })}
           className="h-56 resize-none rounded-[10px] bg-surface-2 p-2.5 font-mono text-2xs leading-4 shadow-[0_0_0_1px_var(--color-line)] outline-none focus-visible:shadow-[0_0_0_2px_var(--color-accent)]"
         />
         {/* sandbox with no tokens: no scripts, no same-origin access; the page is the user's own HTML. */}
-        <iframe title="Preview" sandbox="" srcDoc={sample(shown, status)} className="h-56 w-full rounded-[10px] bg-white shadow-[0_0_0_1px_var(--color-line)]" />
+        <iframe title="Preview" sandbox="" srcDoc={sample(shown, status, kind === "maintenance" ? 300 : (building?.retryAfter ?? 5), building?.accent ?? "#8f86f7", stateOf[kind] ?? "Building")} className="h-56 w-full rounded-[10px] bg-white shadow-[0_0_0_1px_var(--color-line)]" />
       </div>
       <div className="flex items-center gap-2">
         <Button size="xs" variant="ghost" icon={FileCode2} disabled={!builtin?.[kind]} onClick={() => setDraft({ ...draft, [kind]: builtin?.[kind] ?? "" })}>

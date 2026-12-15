@@ -61,6 +61,8 @@ The agent owns one image and layer store per node, built on containerd's content
 
 Images always come from a registry (the embedded one or an external one), never from a builder's private store. That is what lets any backend on any node run any build.
 
+Pulls report progress per layer (D83): a backend sets `Workload.pull` while an apply pulls its image (phase, per-layer status and bytes, cached, error) and keeps it until the workload is deleted. The deploy engine folds it into the deployment's pull state (bytes, smoothed speed, time left), sent live as `deployment.pull` on `env.<id>` and returned by `GET /v1/deployments/{id}`.
+
 ## Backends
 
 ### `c/container` (P1, default)
@@ -192,3 +194,4 @@ Rules:
 - **Moving a volume between nodes** is snapshot, transfer, restore, with downtime. The UI shows this plainly.
 - **Restore is staged.** Restoring a backup creates a new volume and stages the swap; the old volume is kept unmounted until the user removes it.
 - **Size groups (D48)** are the contract's `shared_quota` capability (`PutGroup`, `GetGroup`, `DeleteGroup`, `SetVolumeGroup`). `v/dir` gives each group a filesystem project id (from `projectIdBase`), tags member data directories with it (`FS_IOC_FSSETXATTR` + `PROJINHERIT`, as `xfs_quota project -s` does) and sets the group's max as a project block limit with `quotactl(2)`. That needs the volume directory on XFS mounted with `prjquota`, or on ext4 with the `project,quota` features and a kernel built with `CONFIG_QFMT_V2` (WSL's isn't). Otherwise `Group.enforced` is false, `enforcement_detail` gives the fix, usage is measured by walking the members, and writes are not blocked. A full XFS project returns `ENOSPC`; ext4 returns `EDQUOT`.
+- **Usage is measured, never simulated (D84).** `Usage` is answered from the cheapest source the driver has: `v/zfs` the dataset's `used`, `v/btrfs` its qgroup, `v/dir` a walk of the data (apparent sizes, links not followed) cached for `usageCacheSeconds`; a group with a project quota is read from the quota. A volume the driver does not know (`NotFound`) has no data yet: it is created on its service's first deployment. The core keeps the answers per environment, refreshes them in the background every `volumes.usage.interval` while someone watches (never inside a request), sends changes as `volumes.usage` on `env.<id>`, and shows "Not deployed yet" or "Measuring…" instead of a number it does not have.

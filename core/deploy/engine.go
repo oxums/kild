@@ -44,6 +44,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/vars"
 )
@@ -134,6 +135,9 @@ type Options struct {
 	// Admit, when set, checks a deployment at admission (quotas, component
 	// grants: core/quota, core/teams); its error fails the deployment with that message.
 	Admit func(ctx context.Context, tx store.Tx, req Request, bindings map[string]string) error
+	// Pull, when set, receives a starting deployment's image pull progress
+	// (pull.go) to publish live; called from the deploy step, keep it quick.
+	Pull func(envID string, p PullState)
 }
 
 // Engine is the deploy engine. Build with New, call Start and Stop.
@@ -154,6 +158,8 @@ type Engine struct {
 	running    map[string]context.CancelCauseFunc // deployment id → cancel of the step running here
 	restarting map[string]int                     // resource id → restarts in flight
 	backoff    map[string]time.Time               // workload id → earliest next restart
+	pulls      map[string]*pullTracker            // deployment id → its image pull (pull.go)
+	onPull     func(envID string, p PullState)
 
 	routes routeSync
 	lb     lbState    // replicas out of rotation (lb.go)
@@ -171,14 +177,25 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	e.routes.kick = make(chan struct{}, 1)
+	// Every deployment created or moved resyncs the routes (coalesced): the
+	// building page follows queued → building → deploying (routes.go).
+	o.Store.AfterCommit(func(c store.Commit) {
+		for _, ev := range c.Events {
+			if ev.Kind == "deployment.created" || ev.Kind == "deployment.state" {
+				e.routes.request()
+				return
+			}
+		}
+	})
 	if e.jobs != nil {
 		e.jobs.Handle(JobRun, e.runJob)
 		e.jobs.Handle(JobDrain, e.drainJob)
 		e.jobs.Handle(JobRestart, e.restartJob)
 		e.jobs.Handle(JobCron, e.cronJob)
+		e.jobs.Handle(JobDependents, e.dependentsJob)
 	}
 	return e
 }
@@ -258,6 +275,10 @@ type Request struct {
 	Image string
 	// Trigger is what started it (TriggerManual, TriggerPush…; empty: manual).
 	Trigger string
+	// Reuse runs the image this deployment runs, with its commit, instead of
+	// building or pulling: changes that need only new processes (D74).
+	// Ignored when it never got an image.
+	Reuse *domain.Deployment
 }
 
 // Create stores a queued deployment, freezes its snapshot (resolved
@@ -279,6 +300,14 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 		snap.Git = vars.Git{CommitSHA: req.CommitSha, CommitMessage: req.CommitMessage, Author: req.Author,
 			Branch: firstOf(req.Branch, sp.Source.Branch), RepoOwner: owner, RepoName: name, PRNumber: req.PRNumber}
 		snap.Image = "" // built from the repository
+	}
+	reused, digest := false, ""
+	if req.Reuse != nil {
+		old := ReadSnapshot(req.Reuse)
+		if img := firstOf(req.Reuse.ImageDigest, old.Image); img != "" {
+			snap.Image, snap.CommitSha, snap.Git, snap.Repo, snap.RepoURL = img, old.CommitSha, old.Git, old.Repo, old.RepoURL
+			reused, digest = true, req.Reuse.ImageDigest // kept on the row so image retention protects it (ProtectedImages)
+		}
 	}
 	defPort := setDefaultPort.Get(e.cfg, e.chain(req.Env.ProjectID, req.Env.ID))
 	snap.Port = vars.HTTPPort(r, defPort)
@@ -306,7 +335,11 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 			snap.Error = err.Error()
 		}
 	}
-	return e.insert(ctx, tx, req.Env.ID, req.Resource, id, req.Revision, snap, "")
+	d, err := e.insert(ctx, tx, req.Env.ID, req.Resource, id, req.Revision, snap, "", digest)
+	if err == nil && reused {
+		e.logs(d.ResourceID, d.ID, "build", "No build or pull: only settings that need new processes changed, so it starts "+snap.Image+" again (the image of "+req.Reuse.ID+")")
+	}
+	return d, err
 }
 
 func firstOf(a, b string) string {
@@ -327,12 +360,13 @@ func (e *Engine) freezeVariables(ctx context.Context, tx store.Tx, req Request, 
 		}
 	}
 	hosts := domain.EffectiveHostnames(req.Doc)
+	tcpHost := config.UIDomainsTCPHost.Get(e.cfg, e.chain(pr.ID, req.Env.ID))
 	platform := func(id string) map[string]string {
 		r := req.Doc.Resources[id]
 		if r == nil {
 			return nil
 		}
-		p := vars.Platform{Project: pr, Env: req.Env, ResourceID: id, Resource: r, Host: hosts[id], Version: e.version, DefaultPort: defPort}
+		p := vars.Platform{Project: pr, Env: req.Env, ResourceID: id, Resource: r, Host: hosts[id], Version: e.version, DefaultPort: defPort, TCPHost: tcpHost}
 		if id == req.Resource {
 			p.DeploymentID, p.Git = depID, snap.Git
 			for _, m := range snap.Volumes {
@@ -407,16 +441,22 @@ func (e *Engine) Rollback(ctx context.Context, tx store.Tx, target *domain.Deplo
 			store.ErrInvalid, target.ID, target.State)
 	}
 	snap.Title, snap.Error, snap.Trigger = title, "", TriggerRollback
-	return e.insert(ctx, tx, target.EnvironmentID, target.ResourceID, domain.NewID(domain.PrefixDeployment), target.Revision, &snap, target.ID)
+	return e.insert(ctx, tx, target.EnvironmentID, target.ResourceID, domain.NewID(domain.PrefixDeployment), target.Revision, &snap, target.ID, "")
 }
 
-func (e *Engine) insert(ctx context.Context, tx store.Tx, envID, resID, id string, revision int64, snap *Snapshot, rollbackOf string) (*domain.Deployment, error) {
+func (e *Engine) insert(ctx context.Context, tx store.Tx, envID, resID, id string, revision int64, snap *Snapshot, rollbackOf, digest string) (*domain.Deployment, error) {
+	snap.TriggeredByName = ""
+	if actor := store.Actor(ctx); strings.HasPrefix(actor, domain.PrefixUser+"_") {
+		if us, err := tx.GetUsers(ctx, []string{actor}); err == nil && us[actor] != nil {
+			snap.TriggeredByName = firstOf(us[actor].Name, us[actor].Email)
+		}
+	}
 	raw, err := json.Marshal(snap)
 	if err != nil {
 		return nil, err
 	}
 	d := &domain.Deployment{ID: id, EnvironmentID: envID, ResourceID: resID, Revision: revision, State: domain.DeployQueued,
-		Snapshot: raw, TriggeredBy: store.Actor(ctx), RollbackOf: rollbackOf, Message: "Queued"}
+		Snapshot: raw, TriggeredBy: store.Actor(ctx), RollbackOf: rollbackOf, Message: "Queued", ImageDigest: digest}
 	if err := tx.CreateDeployment(ctx, d); err != nil {
 		return nil, err
 	}
@@ -552,6 +592,11 @@ func (e *Engine) transitionTx(ctx context.Context, tx store.Tx, d *domain.Deploy
 	if a, ok := outcome(out, &snap); ok {
 		evs = append(evs, activity.Event(ctx, snap.ProjectID, a))
 	}
+	if to == domain.DeployActive { // dependents its failure had stopped redeploy now (deps_gate.go)
+		if _, err := jobs.Enqueue(ctx, tx, e.cfg, JobDependents, jobArgs{DeploymentID: out.ID}, jobs.UniqueKey("dependents:"+out.ID)); err != nil {
+			return nil, err
+		}
+	}
 	return out, tx.Emit(evs...)
 }
 
@@ -589,7 +634,11 @@ func (e *Engine) transition(ctx context.Context, d *domain.Deployment, to domain
 
 // fail ends a deployment with a reason, logged as the last line.
 func (e *Engine) fail(ctx context.Context, d *domain.Deployment, to domain.DeploymentState, msg string) (*domain.Deployment, error) {
-	e.logs(d.ResourceID, d.ID, "stderr", msg)
+	line := msg
+	if to == domain.DeployCrashed {
+		line = logmark.Killed(msg)
+	}
+	e.logs(d.ResourceID, d.ID, "stderr", line)
 	return e.transition(ctx, d, to, d.Step, msg)
 }
 
@@ -736,13 +785,18 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 	for _, w := range snap.Warnings {
 		e.logs(d.ResourceID, d.ID, "system", "Warning: "+w)
 	}
-	if firstOf(d.ImageDigest, snap.Image) == "" && snap.repo() != "" {
+	inline := specOf(snap.Resource).Config.DockerfileInline != ""
+	if firstOf(d.ImageDigest, snap.Image) == "" && (snap.repo() != "" || inline) {
 		if img := e.reusableImage(ctx, d, snap); img != "" {
 			e.logs(d.ResourceID, d.ID, "build", "Skipped the build: commit "+snap.CommitSha+" was already built ("+img+")")
 			_, err := e.storeImageAndMove(ctx, d, img)
 			return false, err
 		}
-		e.logs(d.ResourceID, d.ID, "build", "Building "+snap.repo()+"@"+firstOf(snap.Git.Branch, "default branch"))
+		if snap.repo() == "" {
+			e.logs(d.ResourceID, d.ID, "build", "Building the inline Dockerfile (no repository: an empty build context)")
+		} else {
+			e.logs(d.ResourceID, d.ID, "build", "Building "+snap.repo()+"@"+firstOf(snap.Git.Branch, "default branch"))
+		}
 		_, err := e.transition(ctx, d, domain.DeployBuilding, "build", "Building")
 		return false, err
 	}
@@ -767,7 +821,8 @@ func (e *Engine) reusableImage(ctx context.Context, d *domain.Deployment, snap *
 	}
 	for _, o := range list.Items {
 		os := ReadSnapshot(o)
-		if o.ID != d.ID && o.ImageDigest != "" && os.CommitSha == snap.CommitSha && specOf(os.Resource).Config.RootDirectory == cfg.RootDirectory {
+		if o.ID != d.ID && o.ImageDigest != "" && os.CommitSha == snap.CommitSha && specOf(os.Resource).Config.RootDirectory == cfg.RootDirectory &&
+			specOf(os.Resource).Config.DockerfileInline == cfg.DockerfileInline {
 			return o.ImageDigest
 		}
 	}

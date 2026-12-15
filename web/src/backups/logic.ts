@@ -23,8 +23,13 @@ const ENGINES: [RegExp, string][] = [
   [/postgres|postgis|timescale|pgvector/i, "postgres"],
   [/mariadb/i, "mariadb"],
   [/mysql|percona/i, "mysql"],
-  [/redis|valkey|keydb|dragonfly/i, "redis"],
-  [/mongo/i, "mongodb"],
+  [/dragonfly/i, "dragonfly"],
+  [/redis|valkey|keydb/i, "redis"],
+  // The names match the server's backup engines (core/backup/detect.go).
+  [/mongo/i, "mongo"],
+  [/couchdb/i, "couchdb"],
+  [/qdrant/i, "qdrant"],
+  [/scylla/i, "scylla"],
   [/clickhouse/i, "clickhouse"],
 ];
 

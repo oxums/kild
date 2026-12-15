@@ -170,8 +170,9 @@ export function fieldDoc(path: string, v: unknown, schema: JsonSchema | undefine
  * two masks still read as a change.
  */
 export function changeDocs(c: StagedChange, schema: JsonSchema | undefined, o: DocOptions): { before: string | null; after: string | null } {
-  if (c.op === "create") return { before: null, after: resourceDoc(c.after as ResourceLike, o) };
-  if (c.op === "delete") return { before: resourceDoc(c.before as ResourceLike, o), after: null };
+  // Create/delete rows don't carry the schema (D87): the caller passes the kind's.
+  if (c.op === "create") return { before: null, after: resourceDoc({ configSchema: schema, ...(c.after as ResourceLike) }, o) };
+  if (c.op === "delete") return { before: resourceDoc({ configSchema: schema, ...(c.before as ResourceLike) }, o), after: null };
   const both = c.before !== undefined && c.after !== undefined;
   return {
     before: fieldDoc(c.path, c.before, schema, o, both ? "old value" : undefined),

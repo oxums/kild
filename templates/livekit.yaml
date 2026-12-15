@@ -1,0 +1,93 @@
+# LiveKit: an open-source WebRTC server (SFU) for real-time video, audio and data, single node.
+# Followed the official docs:
+#   https://docs.livekit.io/home/self-hosting/deployment/   (config as YAML in LIVEKIT_CONFIG, port 7880 for signaling, rtc.tcp_port,
+#                                                            use_external_ip, keys as key: secret pairs, Redis only to run several nodes)
+#   https://docs.livekit.io/home/self-hosting/ports-firewall/ (7880 TCP signaling over WebSocket, 7881 TCP ICE, 7882 UDP ICE mux)
+#   https://github.com/livekit/livekit/blob/master/config-sample.yaml (rtc.udp_port: one UDP port for every peer, rtc.node_ip)
+# Signaling goes through the generated HTTPS domain (wss://). Media takes a UDP port, published on the
+# same number on the server (x-kild.domains publicPort, D82) because LiveKit tells clients that port in
+# its ICE candidates. LiveKit learns its public IP with STUN (use_external_ip); behind NAT, forward the
+# ports or set the public IP below. The TCP fallback (for networks that block UDP) is a second public
+# port: turn it on after raising ui.forms.domains.max_tcp to 2. Not included: the embedded TURN server
+# (it needs its own TLS certificate on port 443), so clients on networks that block both UDP and that
+# TCP port can't connect.
+services:
+  livekit:
+    image: livekit/livekit-server:${VERSION}
+    environment:
+      LIVEKIT_API_KEY: API${{ secret(12) }}
+      LIVEKIT_API_SECRET: ${{ secret(48) }}
+      # The server's whole configuration (config.yaml), read from this variable.
+      LIVEKIT_CONFIG: |
+        port: 7880
+        log_level: info
+        rtc:
+          udp_port: ${UDP_PORT}
+          tcp_port: ${TCP_PORT}
+          use_external_ip: ${NODE_IP ? false : true}
+          node_ip: "${NODE_IP}"
+        keys:
+          ${{ LIVEKIT_API_KEY }}: ${{ LIVEKIT_API_SECRET }}
+    ports: ["7880"]
+    x-kild:
+      name: LiveKit
+      icon: { kind: lucide, value: radio-tower, color: "#1fd5f9" }
+      superuser:
+        title: LiveKit API key
+        kind: credentials
+        hint: 'Your app server signs access tokens with this key and secret (LIVEKIT_API_KEY, LIVEKIT_API_SECRET); clients connect to LIVEKIT_URL with those tokens.'
+        from:
+          - env: { user: LIVEKIT_API_KEY, password: LIVEKIT_API_SECRET }
+      domains:
+        - port: 7880
+        - kind: udp
+          port: ${UDP_PORT}
+          publicPort: ${UDP_PORT}
+        - kind: tcp
+          port: ${TCP_PORT}
+          publicPort: ${TCP_PORT}
+          when: ${TCP_FALLBACK}
+      exports:
+        LIVEKIT_URL: wss://${{ KILD_PUBLIC_DOMAIN }}
+        LIVEKIT_PRIVATE_URL: ws://${{ KILD_PRIVATE_DOMAIN }}:7880
+x-kild:
+  version: 1
+  id: livekit
+  title: LiveKit
+  description: WebRTC media server for video, voice and AI agents, with signaling on HTTPS and media on a public UDP port.
+  category: tool
+  tags: [webrtc, video, audio, realtime, sfu]
+  icon: { kind: lucide, value: radio-tower, color: "#1fd5f9" }
+  docs: https://docs.livekit.io/home/self-hosting/deployment/
+  order: 41
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "v1.14"
+      description: Tag of livekit/livekit-server; a minor line (v1.14) follows its patch releases.
+    - name: UDP_PORT
+      title: Media UDP port
+      type: number
+      min: 1024
+      max: 65535
+      default: "7882"
+      description: Public and inside, the same number (clients are told it). The server's firewall must allow it.
+    - name: TCP_FALLBACK
+      title: TCP fallback
+      type: boolean
+      default: "false"
+      description: A second public port for clients whose network blocks UDP. Needs ui.forms.domains.max_tcp set to 2 or more.
+    - name: TCP_PORT
+      title: Media TCP port
+      type: number
+      min: 1024
+      max: 65535
+      default: "7881"
+      when: ${TCP_FALLBACK}
+      description: Public and inside, the same number. The server's firewall must allow it.
+    - name: NODE_IP
+      title: Public IP
+      group: Advanced
+      placeholder: Found with STUN
+      pattern: '[0-9a-fA-F.:]*'
+      description: The address clients send media to. Leave empty to discover it; set it when the server is behind NAT or has several addresses.

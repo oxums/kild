@@ -43,6 +43,7 @@ func TestVolumeGroups(t *testing.T) {
 		ID, Name            string
 		MaxBytes, UsedBytes int64
 		Members             []string
+		Measured            bool
 	}
 	type view struct {
 		Resources []struct {
@@ -91,7 +92,8 @@ func TestVolumeGroups(t *testing.T) {
 		must(map[string]any{"op": "update", "resourceId": id, "patch": map[string]any{"volumeGroup": gid}})
 	}
 	v = get()
-	if g := v.VolumeGroups[0]; len(g.Members) != 2 || g.UsedBytes <= 0 || g.UsedBytes > max {
+	// Nothing is deployed, so nothing is measured: real usage only, never a simulated number.
+	if g := v.VolumeGroups[0]; len(g.Members) != 2 || g.UsedBytes != 0 || g.Measured {
 		t.Fatalf("group after joins: %+v", g)
 	}
 	for _, r := range v.Resources {
@@ -100,7 +102,7 @@ func TestVolumeGroups(t *testing.T) {
 		}
 	}
 	refused(map[string]any{"op": "update", "resourceId": a, "patch": map[string]any{"config": map[string]any{"sizeBytes": 2 << 30}}}, "volume_in_group")
-	refused(map[string]any{"op": "group", "group": map[string]any{"id": gid, "maxBytes": 1}}, "group_too_small")
+	// group_too_small needs measured usage: TestGroupBelowUsage (volume_usage_internal_test.go).
 	refused(map[string]any{"op": "group", "group": map[string]any{"id": gid, "delete": true}}, "group_has_volumes")
 
 	// Mount paths: absolute, not "/", no "..", unique per service.

@@ -10,6 +10,7 @@
         ],
         "title": "Backups",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Backups",
           "widget": "segmented"
@@ -22,11 +23,25 @@
         "multipleOf": 0.25,
         "title": "CPU limit",
         "type": "number",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Resources",
           "order": 2,
           "unit": "vCPU",
           "widget": "slider"
+        }
+      },
+      "healthcheckCommand": {
+        "default": "",
+        "title": "Ready check",
+        "type": "string",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "advanced": true,
+          "group": "Health",
+          "help": "A shell command run inside the container; the database counts as healthy (for services that wait on it) once it exits 0.",
+          "placeholder": "mysqladmin ping -h 127.0.0.1",
+          "widget": "code"
         }
       },
       "imageUpdateBefore": {
@@ -40,6 +55,7 @@
         ],
         "title": "Before updating",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "options": [
@@ -89,6 +105,7 @@
         "maxLength": 500,
         "title": "Tag pattern",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "help": "A regular expression; a (?P\u003cversion\u003e…) group picks the part to compare, numbers numerically.",
@@ -105,6 +122,7 @@
         "description": "On failure, also restore what was saved before updating: backups restore through the backup pipeline (you swap them in); snapshots wait for you on the Updates screen.",
         "title": "Also restore the data",
         "type": "boolean",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "order": 11,
@@ -118,6 +136,7 @@
         "description": "If the new version crashes during the soak time, redeploy the previous one and skip that version.",
         "title": "Roll back on failure",
         "type": "boolean",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "order": 10,
@@ -135,6 +154,7 @@
         "description": "When to check (UTC). Empty: every autoupdate.interval (6 h).",
         "title": "Check schedule",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "order": 5,
@@ -154,6 +174,7 @@
         "maxLength": 2000,
         "title": "Skip versions",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "help": "Never applied automatically. Comma separated; globs work. The project's autoupdate.default.skip adds to it.",
@@ -176,6 +197,7 @@
         "minimum": 0,
         "title": "Soak time",
         "type": "integer",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "order": 9,
@@ -198,6 +220,7 @@
         ],
         "title": "Source",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "help": "Image: the registry's tags. Template: the version Kild's template recommends now (services added from a template).",
@@ -225,6 +248,7 @@
         ],
         "title": "Track",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "options": [
@@ -278,6 +302,7 @@
         "description": "When the window opens (UTC). Automatic updates deploy only inside it. Empty: the project default (autoupdate.default.window), else any time.",
         "title": "Maintenance window",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "order": 6,
@@ -296,6 +321,7 @@
         "minimum": 0,
         "title": "Window length",
         "type": "integer",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "help": "Empty: autoupdate.default.window_length (2 hours).",
@@ -318,6 +344,7 @@
         ],
         "title": "Updates",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "options": [
@@ -369,6 +396,7 @@
         "minimum": 10,
         "title": "Max connections",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "advanced": true,
           "group": "Resources",
@@ -380,6 +408,7 @@
         "pattern": "^\\s*(\\+\\d+(\\.\\d+)?%|\\d+(\\.\\d+)?\\s*([KkMmGgTt](i?[Bb])?|[Bb])?)\\s*$",
         "title": "Kill at",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Resources",
           "help": "Above the memory limit: a size (1.5GiB) or a share over it (+25%). Empty: memory.kill_at.default (+25%). Past the limit the service is slowed and its cache reclaimed; past this line it is killed.",
@@ -395,6 +424,7 @@
         "description": "Hold the service to its memory limit by slowing it down instead of killing it; kill it only past a higher kill line. Needs cgroup v2 (not Docker).",
         "title": "OOM kill threshold",
         "type": "boolean",
+        "x-kild-impact": "restart",
         "x-ui": {
           "docs": "20-service-settings.md#oom-kill-threshold",
           "group": "Resources",
@@ -407,6 +437,7 @@
         "minimum": 67108864,
         "title": "Memory limit",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Resources",
           "order": 1,
@@ -423,6 +454,7 @@
         ],
         "title": "Memory priority",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "docs": "20-service-settings.md#memory-priority",
           "group": "Resources",
@@ -463,6 +495,7 @@
         "description": "Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win.",
         "title": "Size runtimes to the limit",
         "type": "boolean",
+        "x-kild-impact": "restart",
         "x-ui": {
           "advanced": true,
           "group": "Resources",
@@ -477,6 +510,7 @@
         "description": "Fake backend only: deployments fail during the image pull; the running one keeps serving.",
         "title": "Simulate a failed deploy",
         "type": "boolean",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "advanced": true,
           "group": "Simulation"
@@ -487,9 +521,139 @@
         "description": "Fake backend only: the next deployment crashes after starting.",
         "title": "Simulate a crash",
         "type": "boolean",
+        "x-kild-impact": "restart",
         "x-ui": {
           "advanced": true,
           "group": "Simulation"
+        }
+      },
+      "superuserSetup": {
+        "description": "Where the first admin's setup link or login comes from: the service's variables, the first matching log line, or a command run when you click Run. Shown on the service's Deployments tab.",
+        "properties": {
+          "from": {
+            "items": {
+              "properties": {
+                "command": {
+                  "properties": {
+                    "group": {
+                      "type": [
+                        "integer",
+                        "string"
+                      ]
+                    },
+                    "regex": {
+                      "maxLength": 1000,
+                      "type": "string"
+                    },
+                    "rewrite": {
+                      "enum": [
+                        "",
+                        "public"
+                      ],
+                      "type": "string"
+                    },
+                    "run": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "env": {
+                  "properties": {
+                    "password": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "user": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "logs": {
+                  "properties": {
+                    "group": {
+                      "type": [
+                        "integer",
+                        "string"
+                      ]
+                    },
+                    "regex": {
+                      "maxLength": 1000,
+                      "type": "string"
+                    },
+                    "rewrite": {
+                      "enum": [
+                        "",
+                        "public"
+                      ],
+                      "type": "string"
+                    },
+                    "stream": {
+                      "enum": [
+                        "",
+                        "runtime",
+                        "build"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "value": {
+                  "properties": {
+                    "password": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "user": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "hint": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "url",
+              "credentials"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "title": "Superuser setup",
+        "type": "object",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "docs": "templates.md#superuser-setup",
+          "group": "Superuser",
+          "help": "JSON. kind is url or credentials; from lists env (variable names), logs (stream, regex), command (run, regex) or value (fixed text) sources, tried in order. Templates set it from x-kild.superuser.",
+          "order": 1,
+          "placeholder": "{\"kind\": \"credentials\", \"from\": [{\"env\": {\"user\": \"ADMIN_EMAIL\", \"password\": \"ADMIN_PASSWORD\"}}]}",
+          "widget": "json"
         }
       }
     },
@@ -502,6 +666,11 @@
           "icon": "archive",
           "order": 2
         },
+        "Health": {
+          "description": "When it counts as ready for the services that wait on it.",
+          "icon": "heart-pulse",
+          "order": 3
+        },
         "Resources": {
           "description": "CPU, memory and connections.",
           "docs": "20-service-settings.md#resources",
@@ -512,6 +681,12 @@
           "description": "Fake backend only: force failures to see how Kild reacts.",
           "icon": "flask-conical",
           "order": 99
+        },
+        "Superuser": {
+          "description": "How to get into the app the first time: a setup link or the admin login.",
+          "docs": "templates.md#superuser-setup",
+          "icon": "key-round",
+          "order": 4
         },
         "Updates": {
           "description": "Pick up new versions of the image or template: notify, stage for review or apply, with a window, a backup first and rollback.",
@@ -529,6 +704,7 @@
         "description": "Deploy automatically when the branch gets a push.",
         "title": "Deploy on push",
         "type": "boolean",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Source",
           "order": 4,
@@ -539,14 +715,15 @@
         }
       },
       "branch": {
-        "description": "Pushes to this branch deploy to this environment.",
+        "description": "Pushes to this branch deploy to this environment. Empty: the repository's default branch (its HEAD).",
         "title": "Branch",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Source",
           "icon": "git-branch",
           "order": 3,
-          "placeholder": "main",
+          "placeholder": "Default branch",
           "showIf": {
             "repo": true
           },
@@ -564,6 +741,7 @@
         ],
         "title": "Builder",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Build",
           "options": [
@@ -616,6 +794,7 @@
         },
         "title": "Check names",
         "type": "array",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Source",
           "order": 7,
@@ -637,6 +816,7 @@
         ],
         "title": "Checks to wait for",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Source",
           "options": [
@@ -673,6 +853,7 @@
         "multipleOf": 0.25,
         "title": "CPU limit",
         "type": "number",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Resources",
           "order": 2,
@@ -689,6 +870,7 @@
         ],
         "title": "When a run is still going",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Schedule",
           "options": [
@@ -722,6 +904,7 @@
         "description": "Empty keeps it always on. Times are UTC.",
         "title": "Cron schedule",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "docs": "20-service-settings.md#schedule",
           "group": "Schedule",
@@ -735,6 +918,7 @@
         "minimum": 1,
         "title": "Run timeout",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Schedule",
           "help": "A run still going after this long is stopped. Empty: deploy.cron.max_runtime (1 hour).",
@@ -746,17 +930,36 @@
           "unit": "s"
         }
       },
+      "dockerfileInline": {
+        "default": "",
+        "title": "Inline Dockerfile",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "docs": "20-service-settings.md#inline-dockerfile",
+          "group": "Build",
+          "help": "Built instead of the repository's Dockerfile. Without a repository it builds with an empty context: a Dockerfile that downloads what it needs. Templates set it from Compose's build.dockerfile_inline.",
+          "order": 2,
+          "placeholder": "FROM alpine:3.22\nRUN …",
+          "showIf": {
+            "builder": "dockerfile"
+          },
+          "widget": "code"
+        }
+      },
       "dockerfilePath": {
         "default": "Dockerfile",
         "description": "Relative to the root directory.",
         "title": "Dockerfile path",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Build",
           "order": 2,
           "placeholder": "Dockerfile",
           "showIf": {
-            "builder": "dockerfile"
+            "builder": "dockerfile",
+            "dockerfileInline": false
           }
         }
       },
@@ -784,12 +987,19 @@
               "maximum": 65535,
               "minimum": 1,
               "type": "integer"
+            },
+            "targetPort": {
+              "description": "Generated and custom domains: the port inside the service this domain reaches. 0 or absent: the service's PORT (D73).",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
             }
           },
           "type": "object"
         },
         "title": "Public domains",
         "type": "array",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Networking",
           "order": 1,
@@ -802,6 +1012,7 @@
         "minimum": 0,
         "title": "Draining",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Teardown",
           "help": "Old and new serve together this long.",
@@ -818,6 +1029,7 @@
         "minimum": 0,
         "title": "Outbound speed",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Bandwidth",
           "order": 2,
@@ -828,6 +1040,7 @@
         "description": "Passed to the executable.",
         "title": "Arguments",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Build",
           "order": 5,
@@ -841,6 +1054,7 @@
         "description": "Name of the uploaded artifact; {arch} becomes amd64 or arm64. Empty: the run's only artifact.",
         "title": "Artifact",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Build",
           "order": 3,
@@ -854,6 +1068,7 @@
         "description": "Empty: picked from the executable (static: distroless, glibc: Debian slim, musl: Alpine).",
         "title": "Base image",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Build",
           "order": 6,
@@ -867,6 +1082,7 @@
         "description": "Path of the program inside the artifact.",
         "title": "Executable",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Build",
           "order": 4,
@@ -880,6 +1096,7 @@
         "description": "Workflow file or name whose run uploads the artifact. A failed run skips the deploy.",
         "title": "Workflow",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Build",
           "order": 2,
@@ -887,6 +1104,20 @@
           "showIf": {
             "builder": "actions"
           }
+        }
+      },
+      "healthcheckCommand": {
+        "default": "",
+        "title": "Health check command",
+        "type": "string",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "advanced": true,
+          "group": "Deploy",
+          "help": "Without a path: a shell command run inside the container; the deployment takes traffic once it exits 0. Templates set it from Compose's healthcheck.",
+          "order": 2,
+          "placeholder": "pg_isready -U postgres",
+          "widget": "code"
         }
       },
       "healthcheckPath": {
@@ -905,6 +1136,7 @@
         "pattern": "^(/.*)?$",
         "title": "Health check path",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Deploy",
           "help": "A new deployment takes traffic once this answers 200. Leave empty to take traffic as soon as the container is running.",
@@ -918,6 +1150,7 @@
         "minimum": 1,
         "title": "Health check timeout",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Deploy",
           "help": "Give up on a deployment that isn't healthy by then.",
@@ -929,6 +1162,7 @@
         "description": "Any registry: Docker Hub, ghcr.io, your own. Pinned tags deploy the same image every time.",
         "title": "Image",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Source",
           "icon": "svgl:docker",
@@ -951,6 +1185,7 @@
         ],
         "title": "Before updating",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "options": [
@@ -1000,6 +1235,7 @@
         "maxLength": 500,
         "title": "Tag pattern",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "help": "A regular expression; a (?P\u003cversion\u003e…) group picks the part to compare, numbers numerically.",
@@ -1016,6 +1252,7 @@
         "description": "On failure, also restore what was saved before updating: backups restore through the backup pipeline (you swap them in); snapshots wait for you on the Updates screen.",
         "title": "Also restore the data",
         "type": "boolean",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "order": 11,
@@ -1029,6 +1266,7 @@
         "description": "If the new version crashes during the soak time, redeploy the previous one and skip that version.",
         "title": "Roll back on failure",
         "type": "boolean",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "order": 10,
@@ -1046,6 +1284,7 @@
         "description": "When to check (UTC). Empty: every autoupdate.interval (6 h).",
         "title": "Check schedule",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "order": 5,
@@ -1065,6 +1304,7 @@
         "maxLength": 2000,
         "title": "Skip versions",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "help": "Never applied automatically. Comma separated; globs work. The project's autoupdate.default.skip adds to it.",
@@ -1087,6 +1327,7 @@
         "minimum": 0,
         "title": "Soak time",
         "type": "integer",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "order": 9,
@@ -1109,6 +1350,7 @@
         ],
         "title": "Source",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "help": "Image: the registry's tags. Template: the version Kild's template recommends now (services added from a template).",
@@ -1136,6 +1378,7 @@
         ],
         "title": "Track",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "options": [
@@ -1189,6 +1432,7 @@
         "description": "When the window opens (UTC). Automatic updates deploy only inside it. Empty: the project default (autoupdate.default.window), else any time.",
         "title": "Maintenance window",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "order": 6,
@@ -1207,6 +1451,7 @@
         "minimum": 0,
         "title": "Window length",
         "type": "integer",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "help": "Empty: autoupdate.default.window_length (2 hours).",
@@ -1229,6 +1474,7 @@
         ],
         "title": "Updates",
         "type": "string",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Updates",
           "options": [
@@ -1280,6 +1526,7 @@
         "minimum": 0,
         "title": "Inbound speed",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Bandwidth",
           "order": 1,
@@ -1291,6 +1538,7 @@
         "description": "Keep calling the health check while it runs, and restart it when it stops answering.",
         "title": "Liveness checks",
         "type": "boolean",
+        "x-kild-impact": "restart",
         "x-ui": {
           "docs": "20-service-settings.md#liveness-checks",
           "group": "Deploy",
@@ -1303,6 +1551,7 @@
         "minimum": 5,
         "title": "Check every",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Deploy",
           "order": 5,
@@ -1318,6 +1567,7 @@
         "minimum": 1,
         "title": "Failures before a restart",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Deploy",
           "order": 6,
@@ -1331,6 +1581,7 @@
         "pattern": "^\\s*(\\+\\d+(\\.\\d+)?%|\\d+(\\.\\d+)?\\s*([KkMmGgTt](i?[Bb])?|[Bb])?)\\s*$",
         "title": "Kill at",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Resources",
           "help": "Above the memory limit: a size (1.5GiB) or a share over it (+25%). Empty: memory.kill_at.default (+25%). Past the limit the service is slowed and its cache reclaimed; past this line it is killed.",
@@ -1346,6 +1597,7 @@
         "description": "Hold the service to its memory limit by slowing it down instead of killing it; kill it only past a higher kill line. Needs cgroup v2 (not Docker).",
         "title": "OOM kill threshold",
         "type": "boolean",
+        "x-kild-impact": "restart",
         "x-ui": {
           "docs": "20-service-settings.md#oom-kill-threshold",
           "group": "Resources",
@@ -1358,6 +1610,7 @@
         "minimum": 67108864,
         "title": "Memory limit",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Resources",
           "order": 3,
@@ -1374,6 +1627,7 @@
         ],
         "title": "Memory priority",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "docs": "20-service-settings.md#memory-priority",
           "group": "Resources",
@@ -1414,6 +1668,7 @@
         "description": "Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win.",
         "title": "Size runtimes to the limit",
         "type": "boolean",
+        "x-kild-impact": "restart",
         "x-ui": {
           "advanced": true,
           "group": "Resources",
@@ -1427,6 +1682,7 @@
         "default": "",
         "title": "Pre-deploy command",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "docs": "20-service-settings.md#pre-deploy-command",
           "group": "Deploy",
@@ -1441,6 +1697,7 @@
         "minimum": 1,
         "title": "Pre-deploy timeout",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "advanced": true,
           "group": "Deploy",
@@ -1462,6 +1719,7 @@
         ],
         "title": "When it runs out",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Bandwidth",
           "options": [
@@ -1503,6 +1761,7 @@
         "minimum": 0,
         "title": "Inbound allowance",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Bandwidth",
           "help": "0 means no limit this way.",
@@ -1524,6 +1783,7 @@
         "minimum": 0,
         "title": "Outbound allowance",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Bandwidth",
           "help": "0 means no limit this way.",
@@ -1550,6 +1810,7 @@
         ],
         "title": "Traffic quota",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Bandwidth",
           "options": [
@@ -1584,6 +1845,7 @@
         "minimum": 1,
         "title": "Replicas",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Resources",
           "order": 1,
@@ -1593,6 +1855,7 @@
       "repo": {
         "title": "Repository",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Source",
           "icon": "svgl:github",
@@ -1610,6 +1873,7 @@
         "minimum": 1,
         "title": "Max restarts",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Deploy",
           "order": 8,
@@ -1628,6 +1892,7 @@
         ],
         "title": "Restart policy",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Deploy",
           "options": [
@@ -1657,6 +1922,7 @@
         "description": "Used for build and deploy steps.",
         "title": "Root directory",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "addLabel": "Add root directory",
           "group": "Source",
@@ -1667,11 +1933,33 @@
           }
         }
       },
+      "runAsUser": {
+        "default": "",
+        "examples": [
+          "1000",
+          "1000:1000",
+          "node",
+          "app:app"
+        ],
+        "pattern": "^([A-Za-z0-9_][A-Za-z0-9_.-]{0,31}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,31})?)?$",
+        "title": "Run as user",
+        "type": "string",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "advanced": true,
+          "docs": "20-service-settings.md#volume-permissions",
+          "group": "Deploy",
+          "help": "The user the process runs as instead of the image's USER: a name or uid, optionally :group (Compose's user:). Empty: the image's.",
+          "order": 11,
+          "placeholder": "1000:1000"
+        }
+      },
       "simulateBuildFailure": {
         "default": false,
         "description": "Fake backend only: deployments fail during the build (or the image pull); the running one keeps serving.",
         "title": "Simulate a failed deploy",
         "type": "boolean",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "advanced": true,
           "group": "Simulation"
@@ -1682,6 +1970,7 @@
         "description": "Fake backend only: the next deployment crashes after starting.",
         "title": "Simulate a crash",
         "type": "boolean",
+        "x-kild-impact": "restart",
         "x-ui": {
           "advanced": true,
           "group": "Simulation"
@@ -1692,6 +1981,7 @@
         "description": "Reuse the image when the same source was already built.",
         "title": "Skip unchanged builds",
         "type": "boolean",
+        "x-kild-impact": "none",
         "x-ui": {
           "docs": "20-service-settings.md#skipped-builds",
           "group": "Build",
@@ -1703,6 +1993,7 @@
         "minimum": 10,
         "title": "Sleep after",
         "type": "integer",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Resources",
           "help": "Without traffic this long, it stops. The next request wakes it and waits while it starts. Empty: deploy.sleep.idle_timeout (10 minutes).",
@@ -1719,6 +2010,7 @@
         "description": "Stop after a while without traffic; wake on the next request.",
         "title": "Sleep when idle",
         "type": "boolean",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Resources",
           "order": 4
@@ -1728,6 +2020,7 @@
         "default": "",
         "title": "Start command",
         "type": "string",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Deploy",
           "help": "Leave empty to use the image's command.",
@@ -1741,6 +2034,7 @@
         "description": "The folder to serve, after the build.",
         "title": "Output directory",
         "type": "string",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Build",
           "order": 2,
@@ -1755,10 +2049,140 @@
         "description": "With several replicas, keep each client on the same replica (a cookie).",
         "title": "Sticky sessions",
         "type": "boolean",
+        "x-kild-impact": "restart",
         "x-ui": {
           "advanced": true,
           "group": "Resources",
           "order": 6
+        }
+      },
+      "superuserSetup": {
+        "description": "Where the first admin's setup link or login comes from: the service's variables, the first matching log line, or a command run when you click Run. Shown on the service's Deployments tab.",
+        "properties": {
+          "from": {
+            "items": {
+              "properties": {
+                "command": {
+                  "properties": {
+                    "group": {
+                      "type": [
+                        "integer",
+                        "string"
+                      ]
+                    },
+                    "regex": {
+                      "maxLength": 1000,
+                      "type": "string"
+                    },
+                    "rewrite": {
+                      "enum": [
+                        "",
+                        "public"
+                      ],
+                      "type": "string"
+                    },
+                    "run": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "env": {
+                  "properties": {
+                    "password": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "user": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "logs": {
+                  "properties": {
+                    "group": {
+                      "type": [
+                        "integer",
+                        "string"
+                      ]
+                    },
+                    "regex": {
+                      "maxLength": 1000,
+                      "type": "string"
+                    },
+                    "rewrite": {
+                      "enum": [
+                        "",
+                        "public"
+                      ],
+                      "type": "string"
+                    },
+                    "stream": {
+                      "enum": [
+                        "",
+                        "runtime",
+                        "build"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "value": {
+                  "properties": {
+                    "password": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string"
+                    },
+                    "user": {
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                }
+              },
+              "type": "object"
+            },
+            "maxItems": 8,
+            "type": "array"
+          },
+          "hint": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "url",
+              "credentials"
+            ],
+            "type": "string"
+          },
+          "title": {
+            "maxLength": 500,
+            "type": "string"
+          }
+        },
+        "title": "Superuser setup",
+        "type": "object",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "docs": "templates.md#superuser-setup",
+          "group": "Superuser",
+          "help": "JSON. kind is url or credentials; from lists env (variable names), logs (stream, regex), command (run, regex) or value (fixed text) sources, tried in order. Templates set it from x-kild.superuser.",
+          "order": 1,
+          "placeholder": "{\"kind\": \"credentials\", \"from\": [{\"env\": {\"user\": \"ADMIN_EMAIL\", \"password\": \"ADMIN_PASSWORD\"}}]}",
+          "widget": "json"
         }
       },
       "teardownEnabled": {
@@ -1766,9 +2190,29 @@
         "description": "Keep the old deployment serving for a while after the new one is healthy, then stop it.",
         "title": "Drain the old deployment",
         "type": "boolean",
+        "x-kild-impact": "restart",
         "x-ui": {
           "group": "Teardown",
           "order": 1
+        }
+      },
+      "volumeOwner": {
+        "default": "",
+        "examples": [
+          "1000",
+          "1000:1000"
+        ],
+        "pattern": "^([0-9]{1,10}(:[0-9]{1,10})?)?$",
+        "title": "Volume owner",
+        "type": "string",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "advanced": true,
+          "docs": "20-service-settings.md#volume-permissions",
+          "group": "Deploy",
+          "help": "uid or uid:gid that owns a new volume's files. Empty: the owner of the image's files at the mount path, else the user it runs as. Existing volumes: Fix volume permissions in the volume's menu.",
+          "order": 12,
+          "placeholder": "1000:1000"
         }
       },
       "waitForCi": {
@@ -1776,6 +2220,7 @@
         "description": "Deploy a push only after its checks (GitHub Actions and others) pass.",
         "title": "Wait for CI",
         "type": "boolean",
+        "x-kild-impact": "none",
         "x-ui": {
           "group": "Source",
           "order": 5,
@@ -1793,6 +2238,7 @@
         },
         "title": "Watch paths",
         "type": "array",
+        "x-kild-impact": "none",
         "x-ui": {
           "docs": "20-service-settings.md#watch-paths",
           "group": "Build",
@@ -1852,6 +2298,12 @@
           "icon": "code-xml",
           "order": 1
         },
+        "Superuser": {
+          "description": "How to get into the app the first time: a setup link or the admin login.",
+          "docs": "templates.md#superuser-setup",
+          "icon": "key-round",
+          "order": 10
+        },
         "Teardown": {
           "description": "What happens to the old deployment when a new one starts.",
           "docs": "20-service-settings.md#teardown",
@@ -1875,6 +2327,7 @@
         "minimum": 268435456,
         "title": "Size",
         "type": "integer",
+        "x-kild-impact": "deploy",
         "x-ui": {
           "group": "Storage",
           "widget": "bytes"

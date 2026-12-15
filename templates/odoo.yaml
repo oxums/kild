@@ -1,0 +1,84 @@
+# Odoo: the open-source business suite (CRM, sales, accounting, inventory…), with PostgreSQL.
+# Followed the official docs:
+#   https://hub.docker.com/_/odoo  and  https://github.com/odoo/docker (entrypoint.sh: PGHOST/PGPORT/PGUSER/PGPASSWORD
+#     replace --db_*; wait-for-psql.py; /var/lib/odoo is the data dir; port 8069)
+#   https://www.odoo.com/documentation/19.0/administration/on_premise/deploy.html (proxy_mode, dbfilter,
+#     list_db off and a master password in production; the database user must not be "postgres")
+#   https://www.odoo.com/documentation/19.0/developer/reference/cli.html (-i base, --stop-after-init, shell)
+# On its first start the service creates the database (-i base) and sets the admin's login to your
+# email and its password to ODOO_ADMIN_PASSWORD (read it in the Odoo service's Variables), so there
+# is no admin/admin window. One database, named like the Postgres one, so Kild's Postgres backups hold
+# all of it; the filestore (attachments) is on the odoo volume.
+services:
+  odoo:
+    image: odoo:${VERSION}
+    environment:
+      PGHOST: ${{ postgres.PGHOST }}
+      PGPORT: "5432"
+      PGUSER: ${{ postgres.PGUSER }}
+      PGPASSWORD: ${{ postgres.PGPASSWORD }}
+      ODOO_DATABASE: ${{ postgres.PGDATABASE }}
+      ODOO_RC: /tmp/odoo.conf
+      ODOO_MASTER_PASSWORD: ${{ secret(32) }}
+      ODOO_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ODOO_ADMIN_PASSWORD: ${{ secret(20) }}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        printf '[options]\naddons_path = /mnt/extra-addons\ndata_dir = /var/lib/odoo\nadmin_passwd = %s\ndb_name = %s\ndbfilter = ^%s$$\nlist_db = False\nproxy_mode = True\n' "$$ODOO_MASTER_PASSWORD" "$$ODOO_DATABASE" "$$ODOO_DATABASE" > "$$ODOO_RC"
+        wait-for-psql.py --timeout=60
+        if ! psql -d "$$ODOO_DATABASE" -tAc 'select 1 from ir_module_module limit 1' >/dev/null 2>&1; then
+          echo "First start: creating the Odoo database $$ODOO_DATABASE"
+          odoo -i base --stop-after-init --no-http
+          printf "import os\nu = env.ref('base.user_admin')\nu.write({'login': os.environ['ODOO_ADMIN_EMAIL'], 'email': os.environ['ODOO_ADMIN_EMAIL'], 'password': os.environ['ODOO_ADMIN_PASSWORD']})\nenv.cr.commit()\n" | odoo shell --no-http
+        fi
+        exec odoo
+    ports: ["8069"]
+    volumes: ["data:/var/lib/odoo"]
+    depends_on: [postgres]
+    x-kild:
+      name: Odoo
+      icon: { kind: lucide, value: briefcase-business, color: "#714b67" }
+      superuser:
+        title: Odoo administrator
+        kind: credentials
+        hint: 'Set when the database was first created. The database manager (/web/database/manager) asks for ODOO_MASTER_PASSWORD, in the Variables tab.'
+        from:
+          - env: { user: ODOO_ADMIN_EMAIL, password: ODOO_ADMIN_PASSWORD }
+      domains:
+        - port: 8069
+  postgres:
+    image: postgres:17
+    environment:
+      # Odoo refuses to run as the postgres superuser name.
+      POSTGRES_USER: odoo
+      POSTGRES_DB: odoo
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: odoo
+  title: Odoo
+  description: Open-source business apps (CRM, sales, invoicing, inventory, website…) on PostgreSQL.
+  category: starter
+  tags: [erp, crm, accounting, business]
+  icon: { kind: lucide, value: briefcase-business, color: "#714b67" }
+  docs: https://www.odoo.com/documentation/19.0/administration/on_premise.html
+  order: 21
+  inputs:
+    - name: VERSION
+      title: Version
+      options:
+        - { value: "19.0", label: "19.0 (stable)" }
+        - { value: "20.0", label: "20.0 (newest)" }
+      default: "19.0"
+      description: A major version can't be changed after the database is created without Odoo's upgrade service.
+    - name: ADMIN_EMAIL
+      title: Admin email
+      required: true
+      pattern: '^[^@\s]+@[^@\s]+$'
+      placeholder: you@example.com
+      description: Your login. The password is generated; it is the Odoo service's ODOO_ADMIN_PASSWORD variable.

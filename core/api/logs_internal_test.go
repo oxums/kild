@@ -10,6 +10,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/events"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
@@ -191,5 +192,36 @@ func TestFirstURLAndLimiter(t *testing.T) {
 	}
 	if l.take("u", 2, time.Minute, now.Add(time.Minute)) != 0 {
 		t.Fatal("window did not slide")
+	}
+}
+
+// Markers come out of the text into the marker field; logs.markers.scope kild
+// keeps an app's markers as plain text, off keeps every marker as text.
+func TestLogMarkers(t *testing.T) {
+	cfg := config.NewResolver(config.NewMemStore(), nil)
+	b := newLogBuffer(cfg, &events.Bus{})
+	b.append("r", "d", "system", "[kild:step] Pulling nginx", "[kild:nope]x")
+	b.appendAt("r", "d", "stderr", time.Time{}, logMeta{app: true}, "[kild:killed]ERROR boom")
+	if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, "logs.markers.scope", "kild", "test"); err != nil {
+		t.Fatal(err)
+	}
+	b.append("r", "d", "system", "[kild:red]mine")
+	b.appendAt("r", "d", "stdout", time.Time{}, logMeta{app: true}, "[kild:red]theirs")
+	if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, "logs.markers.scope", "off", "test"); err != nil {
+		t.Fatal(err)
+	}
+	b.append("r", "d", "system", "[kild:red]none")
+	var got []string
+	for _, l := range b.lines(t.Context(), "r", 0, 0, nil) {
+		got = append(got, l.Marker+"|"+l.Text+"|"+l.Level)
+	}
+	want := []string{"step|Pulling nginx|info", "|[kild:nope]x|info", "killed|ERROR boom|error", "red|mine|info", "|[kild:red]theirs|info", "|[kild:red]none|info"}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// The store keeps the marker beside the text and gives it back.
+	rec := &telemetryv1.LogRecord{Body: "Pulling nginx", Attributes: map[string]string{attrMarker: "step"}}
+	if l := recordLine(rec); l.Marker != "step" || l.Text != "Pulling nginx" {
+		t.Errorf("recordLine: %+v", l)
 	}
 }

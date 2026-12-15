@@ -1,0 +1,60 @@
+# Meilisearch: a fast, typo-tolerant search engine with a REST API.
+# Followed the official docs:
+#   https://www.meilisearch.com/docs/guides/docker                       (image getmeili/meilisearch, port 7700, /meili_data)
+#   https://www.meilisearch.com/docs/learn/self_hosted/configure_meilisearch_at_launch (MEILI_MASTER_KEY, MEILI_ENV, MEILI_NO_ANALYTICS)
+#   https://www.meilisearch.com/docs/learn/security/basic_security       (production needs a master key of 16+ bytes; use API keys, not it, in apps)
+# Production mode: the master key is required and the built-in search preview is off. Apps should use
+# the API keys Meilisearch derives from it (GET /keys with the master key): the "Default Search API Key"
+# is safe in a browser. Upgrading between versions needs a dump (or MEILI_EXPERIMENTAL_DUMPLESS_UPGRADE).
+services:
+  meilisearch:
+    image: getmeili/meilisearch:${VERSION}
+    environment:
+      MEILI_MASTER_KEY: ${{ secret(32) }}
+      MEILI_ENV: production
+      MEILI_NO_ANALYTICS: "true"
+      MEILI_DB_PATH: /meili_data/data.ms
+    ports: ["7700"]
+    volumes: ["data:/meili_data"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:7700/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    x-kild:
+      name: Meilisearch
+      icon: { kind: lucide, value: search, color: "#ff5caa" }
+      superuser:
+        title: Meilisearch master key
+        kind: credentials
+        hint: 'Send it as Authorization: Bearer <key>. Use it to manage indexes and keys only; give apps the derived API keys (GET /keys).'
+        from:
+          - env: { password: MEILI_MASTER_KEY }
+      domains:
+        - { port: 7700, when: "${PUBLIC}" }
+      exports:
+        MEILI_URL: http://${{ KILD_PRIVATE_DOMAIN }}:7700
+        MEILI_HOST: http://${{ KILD_PRIVATE_DOMAIN }}:7700
+volumes:
+  data:
+    x-kild: { size: 5GiB, backup: true }
+x-kild:
+  version: 1
+  id: meilisearch
+  title: Meilisearch
+  description: Lightning-fast, typo-tolerant search API for sites and apps, with a generated master key.
+  category: tool
+  tags: [search, full-text, api]
+  icon: { kind: lucide, value: search, color: "#ff5caa" }
+  docs: https://www.meilisearch.com/docs/guides/docker
+  order: 37
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "v1.60"
+      description: Tag of getmeili/meilisearch. Moving to a newer minor version needs a dump and import (or the dumpless upgrade flag).
+    - name: PUBLIC
+      title: Public domain
+      type: boolean
+      default: "true"
+      description: Browsers search it directly with a search-only API key. Off, only services in this environment reach it (MEILI_URL).

@@ -223,13 +223,13 @@ type exchangeOut struct {
 
 // exchangeErr is the RFC 6749 §5.2 error response.
 type exchangeErr struct {
-	Error       string            `json:"error" doc:"invalid_request, invalid_grant, invalid_scope, invalid_target, unsupported_grant_type, slow_down or temporarily_unavailable."`
-	Description string            `json:"error_description" doc:"What happened, why, and how to fix it."`
-	What        string            `json:"kild_what,omitempty"`
-	Why         string            `json:"kild_why,omitempty"`
-	Fix         string            `json:"kild_fix,omitempty"`
-	Matches     []tokens.TrustRef `json:"kild_matches,omitempty" doc:"409: the rules that all match; pass one as trust_id."`
-	Checks      []tokens.TrustCheck    `json:"kild_failed_conditions,omitempty" doc:"With trust_id: the conditions that failed (expected values are not revealed)."`
+	Error       string              `json:"error" doc:"invalid_request, invalid_grant, invalid_scope, invalid_target, unsupported_grant_type, slow_down or temporarily_unavailable."`
+	Description string              `json:"error_description" doc:"What happened, why, and how to fix it."`
+	What        string              `json:"kild_what,omitempty"`
+	Why         string              `json:"kild_why,omitempty"`
+	Fix         string              `json:"kild_fix,omitempty"`
+	Matches     []tokens.TrustRef   `json:"kild_matches,omitempty" doc:"409: the rules that all match; pass one as trust_id."`
+	Checks      []tokens.TrustCheck `json:"kild_failed_conditions,omitempty" doc:"With trust_id: the conditions that failed (expected values are not revealed)."`
 }
 
 func (s *Server) registerTokenExchange() {

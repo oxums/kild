@@ -13,14 +13,19 @@ import { hueOf, initials, ROLE_INFO, roleLabel, type MeterTone } from "./logic";
 
 export const card = "overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]";
 
-export function Section({ title, icon: Icon, blurb, action, children }: { title: string; icon: LucideIcon; blurb?: ReactNode; action?: ReactNode; children: ReactNode }) {
+/** headless: the tab already names it, so only the actions show (the title stays for screen readers). */
+export function Section({ title, icon: Icon, blurb, action, headless, children }: { title: string; icon: LucideIcon; blurb?: ReactNode; action?: ReactNode; headless?: boolean; children: ReactNode }) {
   return (
-    <section className="mb-10">
+    <section className="mb-10" aria-label={headless ? title : undefined}>
       <header className="mb-2 flex min-h-7 items-center gap-2.5">
-        <span className="grid size-6 place-items-center rounded-[7px] bg-surface-3 text-fg">
-          <Icon size={13} strokeWidth={2} />
-        </span>
-        <h2 className="text-[15px] font-medium">{title}</h2>
+        {!headless && (
+          <>
+            <span className="grid size-6 place-items-center rounded-[7px] bg-surface-3 text-fg">
+              <Icon size={13} strokeWidth={2} />
+            </span>
+            <h2 className="text-[15px] font-medium">{title}</h2>
+          </>
+        )}
         <span className="flex-1" />
         {action}
       </header>

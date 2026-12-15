@@ -11,6 +11,7 @@ import (
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
@@ -151,10 +152,13 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		clean := stopped(w) && w.ExitCode == 0 && !w.OomKilled
 		switch {
 		case policy == "never" && stopped(w):
-			return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d %s. The restart policy is never, so it stays stopped; redeploy to start it.", i+1, reason))
+			return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d %s.%s The restart policy is never, so it stays stopped; redeploy to start it.", i+1, reason, e.permHintFor(ctx, c, w, &snap)))
 		case policy == "on-failure" && clean:
 			return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d exited with code 0. The restart policy restarts only on failure; use always for a service that should keep running.", i+1))
 		case policy == "on-failure" && d.Attempt >= cfg.maxRestarts():
+			if hint := e.permHintFor(ctx, c, w, &snap); hint != "" {
+				return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d %s again after %d restarts in a row, so the restart policy gave up (restartMaxRetries).%s Then redeploy.", i+1, reason, d.Attempt, hint))
+			}
 			return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d %s again after %d restarts in a row, so the restart policy gave up (restartMaxRetries). "+
 				"Check the logs, fix the cause and redeploy.", i+1, reason, d.Attempt))
 		}
@@ -187,7 +191,8 @@ func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.Container
 		e.backoff[w.WorkloadId] = now.Add(delay)
 		e.mu.Unlock()
 		if delay > 0 {
-			e.logs(d.ResourceID, d.ID, "stderr", fmt.Sprintf("%s %s: restarting in %s", replicaName(w), reason, delay.Round(time.Millisecond)))
+			e.logs(d.ResourceID, d.ID, "stderr", logmark.Killed(fmt.Sprintf("%s %s.%s", replicaName(w), reason, e.permHintFor(ctx, c, w, snap))))
+			e.logs(d.ResourceID, d.ID, "system", logmark.Wait(delay, fmt.Sprintf("Restarting %s in %s (restart policy backoff)", lowerFirst(replicaName(w)), delay.Round(time.Millisecond))))
 			return nil
 		}
 	} else if now.Before(next) {

@@ -10,13 +10,15 @@ import { memo, useEffect, useRef, type KeyboardEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { envQuery } from "@/api/queries";
 import type { EnvironmentView, FileView, Volume } from "@/api/types";
-import { bytes } from "@/lib/format";
-import { useSpring } from "@/lib/motion";
+import { Skeleton } from "@/ui/skeleton";
+import { useReduce, useSpring } from "@/lib/motion";
 import { useSetting } from "@/settings/store";
 import { openContextMenu } from "@/ui/context-menu";
 import { ServiceStatus, serviceStatus } from "@/ui/status";
-import { attachRows, moreLabel } from "./attach";
+import { attachRows, moreLabel, usageLine } from "./attach";
 import { useCanvasEnv, useCanvasResource, useIsStaged } from "./ctx";
+import { DomainLine } from "./DomainLine";
+import { cardLinks } from "./domains";
 import { useStoreValue, type CanvasStore } from "./engine/store";
 import { canvasHandle, startRename, useIsRenaming } from "./handle";
 import { volumeMenu } from "./menus";
@@ -25,6 +27,10 @@ import { rename } from "./ops";
 import { Sparklines } from "./Sparklines";
 import { BucketNode } from "@/buckets/BucketNode";
 import { FileTab, useFileDrop } from "@/panel/files/FileTab";
+import { KeyRound } from "lucide-react";
+import { showSuperuser } from "@/superuser/logic";
+import { openSuperuser } from "@/superuser/open";
+import { useSuperuserSeen } from "@/superuser/seen";
 
 function RenameInput({ envId, id, name }: { envId: string; id: string; name: string }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -62,13 +68,29 @@ function useGroupName(group: string | undefined) {
   return useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => v.sizeGroups?.find((g) => g.id === group)?.name, enabled: !!group }).data;
 }
 
-/** `228mb/3gb`, or `228mb · media` in a size group: used bright, the rest dimmed (JetBrains Mono, fixed digits so updates never jiggle). */
-function Usage({ used, size, group }: { used: number; size: number; group?: string }) {
-  const name = useGroupName(group);
+/**
+ * `228mb/3gb`, or `228mb · media` in a size group: used bright, the rest dimmed (JetBrains Mono, fixed digits
+ * so updates never jiggle). `not deployed · 10gb` before the first deployment; a shimmer while it is measured.
+ */
+function Usage({ volume }: { volume: Pick<Volume, "usedBytes" | "sizeBytes" | "usage" | "sizeGroup"> }) {
+  const name = useGroupName(volume.sizeGroup);
+  const line = usageLine(volume, volume.sizeGroup ? (name ?? "group") : undefined);
+  const snappy = useSpring("snappy");
   return (
-    <span className="shrink-0 tabular">
-      <span className="text-fg-muted">{bytes(used)}</span>
-      <span className="text-fg-subtle">{group ? ` · ${name ?? "group"}` : `/${bytes(size)}`}</span>
+    <span className="flex shrink-0 items-center tabular" title={line.label}>
+      {/* The number fades in over the shimmer when the first measurement lands; later updates just change digits. */}
+      <AnimatePresence initial={false} mode="popLayout">
+        {line.used === null ? (
+          <motion.span key="measuring" exit={{ opacity: 0, transition: { duration: 0.12 } }}>
+            <Skeleton className="h-2.5 w-9" />
+          </motion.span>
+        ) : (
+          <motion.span key={volume.usage ?? "measured"} className={volume.usage === "notDeployed" ? "text-fg-subtle" : "text-fg-muted"} initial={{ opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={snappy}>
+            {line.used}
+          </motion.span>
+        )}
+      </AnimatePresence>
+      <span className="whitespace-pre text-fg-subtle">{line.rest}</span>
     </span>
   );
 }
@@ -86,7 +108,7 @@ function VolumeTab({ store, volume, height, last }: { store: CanvasStore; volume
       role="button"
       tabIndex={0}
       aria-pressed={selected}
-      aria-label={`Volume ${volume.name}, ${bytes(volume.usedBytes)}${volume.sizeGroup ? " used, in a size group" : ` of ${bytes(volume.sizeBytes)} used`}, mounted at ${volume.mountPath}`}
+      aria-label={`Volume ${volume.name}, ${usageLine(volume, volume.sizeGroup ? "its size group" : undefined).label}, mounted at ${volume.mountPath}`}
       data-select-id={volume.id}
       data-selected={selected || undefined}
       data-last={last || undefined}
@@ -106,7 +128,7 @@ function VolumeTab({ store, volume, height, last }: { store: CanvasStore; volume
       }}
     >
       <span className="truncate text-fg-subtle">{volume.name}</span>
-      <Usage used={volume.usedBytes} size={volume.sizeBytes} group={volume.sizeGroup} />
+      <Usage volume={volume} />
     </div>
   );
 }
@@ -171,6 +193,8 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const volumeH = useSetting("ui.canvas.node.volume_height");
   const spring = useSpring("bouncy");
   const drop = useFileDrop(envId, id, !!r && r.kind !== "volume" && r.kind !== "bucket");
+  const superuserSeen = useSuperuserSeen(id);
+  const reduce = useReduce();
 
   if (!r) return <div style={{ width, height }} />;
   if (r.kind === "bucket") return <BucketNode id={id} />;
@@ -204,20 +228,41 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
               {r.name}
             </span>
           )}
+          <AnimatePresence>
+            {!superuserSeen && showSuperuser(r) && (
+              // A setup nobody opened in this browser yet: one click shows the login or link.
+              <motion.button
+                key="superuser"
+                type="button"
+                aria-label="Superuser setup ready: open it"
+                title="Superuser setup ready: open it"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => (e.stopPropagation(), openSuperuser(id))}
+                className="grid size-5 shrink-0 place-items-center rounded-full bg-accent/14 text-accent outline-none transition-[background-color] duration-150 ease-out hover:bg-accent/24"
+                initial={{ scale: reduce ? 1 : 0.4, opacity: 0, rotate: reduce ? 0 : -45 }}
+                animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                whileTap={reduce ? undefined : { scale: 0.88 }}
+                exit={{ scale: reduce ? 1 : 0.4, opacity: 0, transition: { duration: 0.14 } }}
+                transition={spring}
+              >
+                <KeyRound size={11} strokeWidth={2.4} aria-hidden />
+              </motion.button>
+            )}
+          </AnimatePresence>
         </div>
-        <div className="mt-1 h-4 truncate pr-14 text-xs leading-4 text-fg-subtle">{r.url ? r.url.replace(/\/$/, "") : ""}</div>
+        <DomainLine links={cardLinks(r)} name={r.name} />
         {isVolume ? (
           // A volume on its own: its usage, and how to attach it.
           <div id={`k-status-${id}`} className="absolute right-3.5 bottom-3 left-3.5 flex items-center justify-between gap-2 text-xs">
             <span className="truncate text-fg-subtle">Drop onto a service</span>
             <span className="font-mono text-2xs">
-              <Usage used={r.usedBytes ?? 0} size={r.sizeBytes ?? 0} group={r.sizeGroup} />
+              <Usage volume={{ usedBytes: r.usedBytes ?? 0, sizeBytes: r.sizeBytes ?? 0, usage: r.usage, sizeGroup: r.sizeGroup }} />
             </span>
           </div>
         ) : (
           <>
             <div id={`k-status-${id}`} className="absolute bottom-3 left-3.5 right-16">
-              <ServiceStatus status={r.status} notDeployedLabel="Not deployed" className="font-sans text-xs" />
+              <ServiceStatus status={r.status} notDeployedLabel="Not deployed" className="font-sans text-xs" problem={r.routeErrors?.[0]?.message} />
             </div>
             <div className="absolute top-3.5 right-3.5 bottom-3.5 w-9">
               <Sparklines id={id} className="block size-full" />

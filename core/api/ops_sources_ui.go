@@ -30,6 +30,12 @@ var (
 	_ = config.NewInt("ui.sources.avatar_size", 18, sourcesUI(
 		config.Desc("Owner avatar size", "Size of the account pictures in the repository picker and the installation list."),
 		config.Range(12, 32), config.UnitOf("px"), config.IsAdvanced())...)
+	_ = config.NewDuration("ui.sources.access_prompt_snooze", 24*time.Hour, sourcesUI(
+		config.Desc("Permission prompt: hide for", "“Hide for now” on the approve-from-GitHub permission prompt hides it this long; it comes back sooner when the permission's state changes."),
+		config.Range(60_000, 30*24*3_600_000), config.StepOf(60_000), config.UnitOf("ms"))...)
+	_ = config.NewString("ui.sources.access_prompt_hidden", "", sourcesUI(
+		config.Desc("Permission prompt: hidden", "Which approve-from-GitHub permission prompts you hid, and until when (JSON, written by “Hide for now”). Reset it to show them again at once."),
+		config.IsAdvanced())...)
 	_ = config.NewDuration("ui.sources.highlight_duration", 1600*time.Millisecond, sourcesUI(
 		config.Desc("Deep-link highlight", "How long a Settings section opened from a link (e.g. /settings?section=sources.github) stays highlighted."),
 		config.Range(0, 10000), config.StepOf(100), config.UnitOf("ms"), config.IsAdvanced())...)

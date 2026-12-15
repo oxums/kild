@@ -112,6 +112,7 @@ func FromCoolify(src []byte, id string) ([]byte, []string, error) {
 			}
 			if _, port := splitPort(m[3]); port > 0 {
 				addPort(svc, port)
+				addDomain(svc, port)
 			}
 			if val != "" && val != "/" {
 				notes = append(notes, fmt.Sprintf("%s: Coolify served it under the path %s; add that path to the URL where it is used", key, val))
@@ -140,6 +141,7 @@ func FromCoolify(src []byte, id string) ([]byte, []string, error) {
 	sort.Strings(sorted)
 	var inputs []map[string]any
 	domainNote := map[string]bool{}
+	reencode := false
 	for _, n := range sorted {
 		m := coolifyType.FindStringSubmatch(n)
 		if m == nil {
@@ -163,7 +165,13 @@ func FromCoolify(src []byte, id string) ([]byte, []string, error) {
 				v = "https://" + v
 			}
 			in["title"], in["default"] = "Public address of "+svc, v
-			if !domainNote[svc] {
+			if _, port := splitPort(ref); port > 0 {
+				addDomain(mapGet(services, svc), port) // the service gets a generated domain on that port
+				addPort(mapGet(services, svc), port)
+				reencode = true
+			} else if n := mapGet(services, svc); hasDomain(n) {
+				// declared with a port elsewhere in the file
+			} else if !domainNote[svc] {
 				domainNote[svc] = true
 				notes = append(notes, fmt.Sprintf("%s: give it a public domain (Networking › Generate domain) so its URL variables resolve", svc))
 			}
@@ -171,6 +179,16 @@ func FromCoolify(src []byte, id string) ([]byte, []string, error) {
 			in["title"], in["default"] = "Generated "+strings.ToLower(typ)+" ("+ref+")", coolifyValue(typ, size)
 		}
 		inputs = append(inputs, in)
+	}
+
+	if reencode { // a fresh encoder: a second Encode would start a new "---" document
+		out.Reset()
+		enc = yaml.NewEncoder(&out)
+		enc.SetIndent(2)
+		if err := enc.Encode(root); err != nil {
+			return nil, nil, err
+		}
+		body = out.Bytes()
 	}
 
 	h := coolifyHeader(src)
@@ -267,6 +285,9 @@ func titleOf(id string) string {
 }
 
 func mapGet(m *yaml.Node, key string) *yaml.Node {
+	if m == nil {
+		return nil
+	}
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {
 			return m.Content[i+1]
@@ -286,6 +307,39 @@ func mapDelete(m *yaml.Node, key string) bool {
 }
 
 // addPort adds a container port to a service's ports: unless it is listed.
+// addDomain gives svc a generated public domain on port (x-kild.domains),
+// once per port.
+func addDomain(svc *yaml.Node, port int) {
+	if svc == nil || svc.Kind != yaml.MappingNode {
+		return
+	}
+	ext := mapGet(svc, "x-kild")
+	if ext == nil {
+		ext = &yaml.Node{Kind: yaml.MappingNode}
+		svc.Content = append(svc.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "x-kild"}, ext)
+	}
+	list := mapGet(ext, "domains")
+	if list == nil {
+		list = &yaml.Node{Kind: yaml.SequenceNode}
+		ext.Content = append(ext.Content, &yaml.Node{Kind: yaml.ScalarNode, Value: "domains"}, list)
+	}
+	p := strconv.Itoa(port)
+	for _, d := range list.Content {
+		if pn := mapGet(d, "port"); pn != nil && pn.Value == p {
+			return
+		}
+	}
+	list.Content = append(list.Content, &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle, Content: []*yaml.Node{
+		{Kind: yaml.ScalarNode, Value: "port"}, {Kind: yaml.ScalarNode, Tag: "!!int", Value: p},
+	}})
+}
+
+// hasDomain reports whether svc already declares a public domain.
+func hasDomain(svc *yaml.Node) bool {
+	d := mapGet(mapGet(svc, "x-kild"), "domains")
+	return d != nil && len(d.Content) > 0
+}
+
 func addPort(svc *yaml.Node, port int) {
 	ports := mapGet(svc, "ports")
 	if ports == nil {

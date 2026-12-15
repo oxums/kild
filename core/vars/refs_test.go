@@ -151,3 +151,14 @@ func TestReferencesOf(t *testing.T) {
 		t.Errorf("db: %v", got)
 	}
 }
+
+// L4 domains (tcp and udp) never set PORT or the public domain.
+func TestHTTPPortSkipsL4Domains(t *testing.T) {
+	r := &domain.Resource{Kind: domain.KindService, Spec: json.RawMessage(`{"config":{"domains":[{"kind":"udp","host":"u.example.com","port":19132},{"kind":"tcp","host":"t.example.com","port":25565},{"kind":"generated","host":"app.example.com","port":3000}]}}`)}
+	if got := HTTPPort(r, 0); got != 3000 {
+		t.Fatalf("HTTPPort = %d, want 3000", got)
+	}
+	if got := PublicDomain(r); got != "app.example.com" {
+		t.Fatalf("PublicDomain = %q", got)
+	}
+}

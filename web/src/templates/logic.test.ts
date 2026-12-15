@@ -10,16 +10,23 @@ import {
   envFileRefs,
   envPreview,
   filterGallery,
+  fullRows,
   guessConnectKey,
   looksSecret,
   newChanges,
   pickerPlan,
   placementItems,
   serviceCount,
+  effectiveValues,
+  inputDefault,
+  templateDomains,
+  segmentedInput,
   validateInputs,
+  wideInput,
   versionInput,
 } from "./logic";
 import { inputFor, quickAdds } from "./picker";
+import { segmentsFit } from "@/ui/segmented";
 import type { TemplatePlan, TemplateView } from "./types";
 
 const tpl = (p: Partial<TemplateView> & { id: string }): TemplateView => ({ version: 1, title: p.id, inputs: [], services: [{ key: p.id, name: p.id, kind: "service" }], ...p });
@@ -61,7 +68,7 @@ describe("inputs", () => {
     ],
   });
   it("requires required inputs and keeps closed lists closed, but setting lists open", () => {
-    expect(validateInputs(t, {})).toEqual({ DATABASE: "Postgres service is required" });
+    expect(validateInputs(t, {})).toEqual({ DATABASE: "Postgres service is required: fill it in" });
     expect(validateInputs(t, { DATABASE: "  " }).DATABASE).toBeTruthy();
     expect(validateInputs(t, { DATABASE: "pg", MODE: "c" })).toEqual({ MODE: "MODE must be one of a, b" });
     expect(validateInputs(t, { DATABASE: "pg", VERSION: "9" })).toEqual({});
@@ -74,6 +81,62 @@ describe("inputs", () => {
     expect(versionInput(t)?.name).toBe("VERSION");
     expect(versionInput(tpl({ id: "a", inputs: [{ name: "X" }, { name: "TAG", options: ["1"] }] }))?.name).toBe("TAG");
     expect(versionInput(undefined)).toBeUndefined();
+  });
+});
+
+describe("dynamic inputs", () => {
+  const mc = tpl({
+    id: "mc",
+    inputs: [
+      { name: "EULA", type: "boolean", required: true, title: "EULA" },
+      { name: "TYPE", options: ["PAPER", "VANILLA"], labels: { PAPER: "Paper", VANILLA: "Vanilla" }, default: "PAPER" },
+      { name: "VERSION", default: "latest", sources: [{ url: "https://x", depends: ["TYPE"] }], fallback: ["LATEST"] },
+      { name: "MEMORY", type: "number", min: 1, max: 32, unit: "GiB", default: "4" },
+      { name: "WL", type: "boolean" },
+      { name: "PLAYERS", when: "${WL}", pattern: "[a-z,]*", title: "Players" },
+      { name: "NAME", default: "srv-${TYPE == PAPER ? paper : vanilla}" },
+    ],
+    services: [
+      { key: "mc", name: "mc", kind: "service", domains: [{ kind: "tcp", port: 25565 }, { kind: "http", port: 8100, when: "TYPE == PAPER" }] },
+      { key: "map", name: "map", kind: "service", when: "${WL}", domains: [{ kind: "http", port: 8123 }] },
+    ],
+  });
+  it("fills defaults in order: booleans false, latest the first option, computed defaults", () => {
+    expect(effectiveValues(mc, {})).toMatchObject({ EULA: "false", TYPE: "PAPER", VERSION: "LATEST", MEMORY: "4", NAME: "srv-paper" });
+    expect(effectiveValues(mc, { TYPE: "VANILLA" }, { VERSION: { options: ["1.21.4", "1.21"] } })).toMatchObject({ VERSION: "1.21.4", NAME: "srv-vanilla" });
+    expect(inputDefault({ name: "X", default: "a" })).toBe("a");
+  });
+  it("checks a required boolean, numbers, patterns, and skips hidden inputs", () => {
+    expect(validateInputs(mc, {})).toEqual({ EULA: "EULA must be turned on to continue" });
+    expect(validateInputs(mc, { EULA: "true", MEMORY: "64" })).toEqual({ MEMORY: "MEMORY must be at most 32 GiB" });
+    expect(validateInputs(mc, { EULA: "true", MEMORY: "x" }).MEMORY).toBe("MEMORY must be a number");
+    expect(validateInputs(mc, { EULA: "true", PLAYERS: "NOT OK" })).toEqual({});
+    expect(validateInputs(mc, { EULA: "true", WL: "true", PLAYERS: "NOT OK" }).PLAYERS).toMatch(/expected form/);
+    expect(validateInputs(mc, { EULA: "true", VERSION: "1.7.10" })).toEqual({});
+  });
+  it("lists the domains of the services and domains whose conditions hold", () => {
+    expect(templateDomains(mc, effectiveValues(mc, {}))).toEqual([
+      { service: "mc", kind: "tcp", port: 25565 },
+      { service: "mc", kind: "http", port: 8100 },
+    ]);
+    expect(templateDomains(mc, effectiveValues(mc, { TYPE: "VANILLA", WL: "true" })).map((d) => `${d.service}:${d.port}`)).toEqual(["mc:25565", "map:8123"]);
+  });
+  it("shows the hosts a plan's domains get, and why one is pending", () => {
+    const p = pickerPlan({
+      templateId: "mc",
+      version: 1,
+      notes: [],
+      resources: [
+        { key: "a", name: "ghost", kind: "service", domains: [{ kind: "http", port: 2368, host: "ghost-ab12.example.com" }] },
+        { key: "b", name: "mc", kind: "service", domains: [{ kind: "tcp", port: 25565, host: "tcp.example.com", publicPort: 20001 }] },
+        { key: "c", name: "kuma", kind: "service", domains: [{ kind: "http", port: 3001, pending: "Set ui.forms.domains.base." }] },
+      ],
+    });
+    expect(p.lines).toEqual([
+      "ghost gets https://ghost-ab12.example.com (port 2368)",
+      "mc gets a TCP port on tcp.example.com:20001 (to 25565)",
+      "kuma gets a public domain once this server has a domain base. Set ui.forms.domains.base.",
+    ]);
   });
 });
 
@@ -122,6 +185,9 @@ describe("connect", () => {
     expect(guessConnectKey({ source: { image: "valkey/valkey:8" } })).toBe("REDIS_URL");
     expect(guessConnectKey({ icon: { kind: "svgl", value: "mongodb" } })).toBe("MONGO_URL");
     expect(guessConnectKey({ source: { image: "postgres:17" } })).toBe("DATABASE_URL");
+    expect(guessConnectKey({ source: { image: "docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.0" } })).toBe("REDIS_URL");
+    expect(guessConnectKey({ source: { image: "couchdb:3.5" } })).toBe("COUCHDB_URL");
+    expect(guessConnectKey({ source: { image: "qdrant/qdrant:v1.20.3" } })).toBe("QDRANT_URL");
   });
   it("names the variable like the server: prefixed when the target uses the name for something else", () => {
     expect(connectName("Postgres", "DATABASE_URL", {})).toBe("DATABASE_URL");
@@ -180,7 +246,7 @@ describe("inputFor", () => {
   it("template: needs a pick and valid inputs", () => {
     const list = [...gallery, tpl({ id: "pgweb", inputs: [{ name: "DATABASE", title: "Postgres service", required: true }] })];
     expect(inputFor("template", d({}), list)).toEqual({ error: "Pick a template from the gallery." });
-    expect(inputFor("template", d({ template: "pgweb" }), list)).toEqual({ error: "Postgres service is required." });
+    expect(inputFor("template", d({ template: "pgweb" }), list)).toEqual({ error: "Postgres service is required: fill it in." });
     expect(inputFor("template", d({ template: "pgweb", values: { DATABASE: "pg" } }), list)).toMatchObject({ input: { templateId: "pgweb", values: { DATABASE: "pg" } } });
   });
   it("compose: YAML goes to the server with skips and env files; docker run stays local", () => {
@@ -188,5 +254,42 @@ describe("inputFor", () => {
     expect(inputFor("compose", d({ text: "docker run redis" }), gallery)).toBeNull();
     expect(inputFor("compose", d({ text: " " }), gallery)).toBeNull();
     expect(inputFor("repo", d({}), gallery)).toBeNull();
+  });
+});
+
+describe("form layout", () => {
+  const gameMode = { name: "GAMEMODE", options: ["survival", "creative", "adventure", "spectator"], labels: { survival: "Survival", creative: "Creative", adventure: "Adventure", spectator: "Spectator" } };
+  const difficulty = { name: "DIFFICULTY", options: ["peaceful", "easy", "normal", "hard"] };
+
+  it("shows short closed lists as segmented controls, the rest as selects", () => {
+    expect(segmentedInput(difficulty)).toBe(true);
+    expect(segmentedInput({ name: "X", options: ["a", "b", "c", "d", "e"] })).toBe(false);
+    expect(segmentedInput({ name: "X", options: ["a", "a very long option label"] })).toBe(false);
+    expect(segmentedInput({ name: "X", options: ["a", "b"], setting: "templates.x" })).toBe(false);
+    expect(segmentedInput({ name: "X", options: ["a"], sources: [{ url: "https://x" }] } as never)).toBe(false);
+  });
+
+  it("gives toggles, wide segmented controls and long hints the full width", () => {
+    expect(wideInput({ name: "EULA", type: "boolean" })).toBe(true);
+    expect(wideInput(gameMode)).toBe(true);
+    expect(wideInput(difficulty)).toBe(false);
+    expect(wideInput({ name: "MOTD", description: "Shown under the server's name in the server list." })).toBe(false);
+    expect(wideInput({ name: "T", description: "Paper and Purpur run Bukkit plugins; Fabric runs mods; Vanilla is Mojang's own." })).toBe(true);
+  });
+
+  it("pairs narrow neighbours and never leaves a hole", () => {
+    expect(fullRows([])).toEqual([]);
+    expect(fullRows([false])).toEqual([true]);
+    expect(fullRows([false, false])).toEqual([false, false]);
+    expect(fullRows([false, false, false])).toEqual([false, false, true]);
+    expect(fullRows([true, false, false, true, false])).toEqual([true, false, false, true, true]);
+    expect(fullRows([false, true, false, false])).toEqual([true, true, false, false]);
+  });
+
+  it("falls back from segments to a select only once they are measured wider than their room", () => {
+    expect(segmentsFit(0, 0)).toBe(true); // not measured yet: render the segments to measure them
+    expect(segmentsFit(240, 276)).toBe(true);
+    expect(segmentsFit(276, 276)).toBe(true);
+    expect(segmentsFit(290, 276)).toBe(false);
   });
 });

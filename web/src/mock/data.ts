@@ -76,6 +76,12 @@ const min = 60_000;
 const hour = 60 * min;
 const day = 24 * hour;
 
+const mockDomains = (name: string, host: string) => [
+  { kind: "generated", host: `${slugLabel(name)}-k3f9.kild.localhost` },
+  { kind: "custom", host },
+  ...(host.split(".").length === 2 ? [{ kind: "custom", host: `www.${host}` }] : []),
+];
+
 export function seed(now = Date.now()): MockState {
   const iso = (ago: number) => new Date(now - ago).toISOString();
   const user: User = { id: "usr_ada", email: "ada@example.com", name: "Ada Lovelace", role: "owner" };
@@ -95,6 +101,7 @@ export function seed(now = Date.now()): MockState {
     hostname: r.internalHost.replace(/\.internal$/, "") === slugLabel(r.name) ? "" : r.internalHost.replace(/\.internal$/, ""),
     references: [],
     volumes: [],
+    ...(r.kind === "service" ? { httpPort: 8080 } : {}), // the server's vars.HTTPPort: no PORT variable, so deploy.service.default_port
     configSchema: schemaOf(r.kind),
     config:
       r.kind === "volume"
@@ -104,7 +111,8 @@ export function seed(now = Date.now()): MockState {
         : {
             ...defaultsOf(serviceSchema),
             ...(r.source?.repo ? { repo: r.source.repo, branch: r.source.branch ?? "main" } : {}),
-            ...(r.url ? { domains: [{ kind: "custom", host: new URL(r.url).host, port: 8080 }] } : {}),
+            // A generated domain, the custom one and, for an apex, its www too: several cards show +N (D75).
+            ...(r.url ? { domains: mockDomains(r.name, new URL(r.url).host) } : {}),
           },
     ...r,
   });
@@ -228,6 +236,23 @@ export function seed(now = Date.now()): MockState {
   const v = (name: string, value: string | undefined, o: Partial<Variable> = {}): Variable => ({ name, value, sealed: false, scope: "both", ...o });
   const [redis, web] = resources.env_prod!;
   const [pg, api, worker] = resources.env_staging!;
+  // Superuser setup cards (src/mock/superuser.ts): Web app finds its login in its variables
+  // (PocketBase-like: then the installer link in its logs, then a command); Postgres shows
+  // the sealed-variable error.
+  web!.config = {
+    ...web!.config,
+    superuserSetup: {
+      title: "Admin login",
+      kind: "credentials",
+      hint: "Sign in to the dashboard at /_/. The variables are the source of truth: change ADMIN_PASSWORD, not the password in the app.",
+      from: [
+        { env: { user: "ADMIN_EMAIL", password: "ADMIN_PASSWORD" } },
+        { logs: { stream: "runtime", regex: "(?P<url>https?://\\S+/_/#/pbinstall/\\S+)", rewrite: "public" } },
+        { command: { title: "Create a new superuser", run: ["sh", "-c", "/app/admin create"], regex: "user: (?P<user>\\S+)\\s+password: (?P<password>\\S+)" } },
+      ],
+    },
+  };
+  pg!.config = { ...pg!.config, superuserSetup: { kind: "credentials", from: [{ env: { user: "POSTGRES_USER", password: "POSTGRES_PASSWORD" } }] } };
 
   const variables: Record<string, Variable[]> = {
     res_web: [
@@ -238,6 +263,8 @@ export function seed(now = Date.now()): MockState {
       v("STRIPE_SECRET_KEY", undefined, { sealed: true, scope: "run" }),
       v("SENTRY_DSN", "${{ shared.SENTRY_DSN }}"),
       v("NEXT_PUBLIC_SITE_NAME", "Example", { scope: "build" }),
+      v("ADMIN_EMAIL", "admin@example.com", { scope: "run" }),
+      v("ADMIN_PASSWORD", "mock-c0rrect-h0rse", { scope: "run" }),
       ...platform(web!, { KILD_GIT_COMMIT_SHA: "9f3ab21", KILD_DEPLOYMENT_ID: "dep_web_6" }),
     ],
     res_redis: [v("REDIS_PASSWORD", undefined, { sealed: true }), v("REDIS_ARGS", "--appendonly yes --maxmemory 256mb"), ...platform(redis!, { KILD_VOLUME_MOUNT_PATH: "/data" })],
@@ -261,6 +288,19 @@ export function seed(now = Date.now()): MockState {
     comp({ id: "cmp_caddy", kind: "ingress", component: "ingress/caddy", version: "0.1.0", name: "Caddy", isDefault: true, config: { acmeEmail: "ada@example.com", httpPort: 80, httpsPort: 443, onDemandTls: false, challenge: "http-01" }, configSchema: caddySchema }),
     comp({ id: "cmp_sqlite", kind: "s", component: "s/sqlite", version: "0.1.0", name: "SQLite", isDefault: true, config: { path: "/var/lib/kild/kild.db", wal: true, busyTimeout: 5000, backups: "daily" }, configSchema: sqliteSchema }),
     comp({ id: "cmp_github", kind: "src", component: "src/github", version: "0.1.0", name: "GitHub", isDefault: true, config: { appId: "912345", installationUrl: "https://github.com/apps/kild-example" }, configSchema: githubSchema }),
+    // The volume driver the kild agent runs as root: listed with the rest, lifecycle and config through the agent.
+    comp({
+      id: "agent:dir",
+      kind: "v",
+      component: "v/dir",
+      version: "0.1.0",
+      name: "dir",
+      isDefault: true,
+      agent: true,
+      state: "serving",
+      config: { root: "/var/lib/kild-agent/volumes" },
+      configSchema: { type: "object", properties: { root: { type: "string", title: "Volume directory", description: "Where volumes live on this host." } } },
+    }),
     // A second container backend, kept disabled: disabling Docker offers it as the new default.
     comp({ id: "cmp_podman", kind: "c", component: "c/container", version: "0.1.0", name: "Podman", isDefault: false, enabled: false, state: "stopped", config: { socket: "unix:///run/podman/podman.sock", network: "kild", pullPolicy: "if-not-present", logMaxSize: 10 * MB, stopTimeout: 10_000 }, configSchema: dockerSchema }),
   ];
@@ -329,7 +369,7 @@ const noSim = (s: JsonSchema): JsonSchema => ({
   ...s,
   properties: Object.fromEntries(Object.entries(s.properties ?? {}).filter(([k]) => !k.startsWith("simulate"))),
 });
-const serviceBase = noSim(mirrored.service as JsonSchema);
+const serviceBase = noSim(mirrored.service as unknown as JsonSchema);
 const serviceSchema: JsonSchema = {
   ...serviceBase,
   properties: {
@@ -337,7 +377,7 @@ const serviceSchema: JsonSchema = {
     region: { type: "string", title: "Node", enum: ["server-1", "server-2"], default: "server-1", "x-ui": { widget: "select", group: "Resources", order: 5 } },
   },
 };
-const databaseSchema: JsonSchema = noSim(mirrored.database as JsonSchema);
+const databaseSchema: JsonSchema = noSim(mirrored.database as unknown as JsonSchema);
 /** A resource kind's config schema as the server has it now. */
 export const schemaOf = (kind: Resource["kind"]): JsonSchema => (kind === "database" ? databaseSchema : kind === "volume" ? volumeSchema : serviceSchema);
 const volumeSchema: JsonSchema = mirrored.volume as JsonSchema;

@@ -10,7 +10,7 @@
 import { api, ApiError } from "@/api/api";
 import type { Resource, Variable } from "@/api/types";
 import type { BucketsApi } from "@/buckets/api";
-import type { Bucket, BucketKey, BucketObject, NewBucketKey, Snapshot, SnapshotCapability } from "@/buckets/types";
+import type { Bucket, BucketKey, BucketObject, NewBucketKey, Snapshot, SnapshotCapability, VolumeOwner } from "@/buckets/types";
 import { getSetting } from "@/settings/store";
 import { mockServer } from "./index";
 import type { MockServer } from "./server";
@@ -280,6 +280,17 @@ export function createMockBuckets(server: MockServer): BucketsApi {
           fix: "Add a v/btrfs or v/zfs component (Components › Add), then set it as this volume's volume component in Settings. v/btrfs needs: sudo apt-get install -y btrfs-progs",
         }
       : { supported: true, driver: "v/btrfs" };
+  // Fix volume permissions (D71): the attached service's volumeOwner, a numeric runAsUser, else the user a node image runs as.
+  function ownerOf(envId: string, volumeId: string): VolumeOwner {
+    volume(envId, volumeId);
+    const svc = server.draftResources(envId).find((r) => r.volumes?.some((x) => x.id === volumeId));
+    const cfg = (svc?.config ?? {}) as { volumeOwner?: string; runAsUser?: string };
+    const gid = (o: string) => (o.includes(":") ? o : `${o}:${o}`);
+    const base = { service: svc?.name, serviceId: svc?.id, supported: true };
+    if (cfg.volumeOwner) return { ...base, owner: gid(cfg.volumeOwner), source: "volumeOwner" };
+    if (/^\d+(:\d+)?$/.test(cfg.runAsUser ?? "")) return { ...base, owner: gid(cfg.runAsUser!), source: "runAsUser" };
+    return svc ? { ...base, owner: "1000:1000", source: "workload" } : base;
+  }
   const snaps = (volumeId: string) => (st().snapshots[volumeId] ??= []);
   const snapOf = (volumeId: string, snapId: string) =>
     snaps(volumeId).find((x) => x.id === snapId) ?? (() => { throw fail(404, "Snapshot not found", `No snapshot ${snapId} on this volume.`, "It was deleted; refresh the list.", "not_found"); })();
@@ -528,6 +539,18 @@ export function createMockBuckets(server: MockServer): BucketsApi {
     cloneSnapshot: async (envId, volumeId, snapId, input) => {
       const { v, s } = await call(() => ({ v: volume(envId, volumeId), s: snapOf(volumeId, snapId) }));
       return { volumeId: await stageVolume(envId, v, input.name?.trim() || `${v.name}-${s.name}-clone`) };
+    },
+
+    volumeOwner: (envId, volumeId) => call(() => ownerOf(envId, volumeId)),
+    fixVolumePermissions: async (envId, volumeId, input) => {
+      const start = Date.now();
+      const { v, o } = await call(() => ({ v: volume(envId, volumeId), o: ownerOf(envId, volumeId) }));
+      const owner = input.owner?.trim() || o.owner;
+      if (!owner) throw fail(422, "Which user should own the files?", `Kild doesn't know which user ${o.service ?? "the service"} runs as yet.`, "Send the owner as uid:gid, e.g. 1000:1000.", "owner_unknown");
+      if (!server.headResource(volumeId)) throw fail(409, "Volume not created yet", `${v.name} is only staged.`, "A new volume gets the right owner on its first deploy. Nothing to fix.", "volume_not_created");
+      const files = Math.max(12, Math.round((v.usedBytes ?? 0) / 180_000));
+      await new Promise((r) => setTimeout(r, Math.min(2400, 400 + files / 50))); // a walk takes a moment
+      return { owner: owner.includes(":") ? owner : `${owner}:${owner}`, files, changed: files, skipped: 0, durationMs: Date.now() - start, serviceId: o.serviceId };
     },
   };
 }

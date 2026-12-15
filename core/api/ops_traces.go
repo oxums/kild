@@ -694,7 +694,7 @@ func (s *Server) registerTraces() {
 
 	type adminOut struct {
 		Body struct {
-			Receiver  otlp.ReceiverStats         `json:"receiver"`
+			Receiver  otlp.ReceiverStats `json:"receiver"`
 			Exporters []otlp.TargetStats `json:"exporters"`
 			Dropped   uint64             `json:"exportDropped" doc:"Records dropped because the export queue was full."`
 		}

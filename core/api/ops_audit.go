@@ -92,7 +92,7 @@ func (s *Server) registerAudit() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "verify-audit", Method: http.MethodGet, Path: "/v1/audit/verify", Tags: tags,
-		Summary: "Check the audit log's hash chain (admins)",
+		Summary:     "Check the audit log's hash chain (admins)",
 		Description: "Walks every kept entry and reports the first whose content or link to the previous entry does not match, which means a row was edited or deleted outside Kild."},
 		func(ctx context.Context, _ *empty) (*struct{ Body audit.VerifyResult }, error) {
 			p, err := me(ctx)

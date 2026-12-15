@@ -101,14 +101,15 @@ Compose as the base means the large existing catalogues can be imported. Importe
 
 ### First-class engines
 
-Postgres, MySQL, MariaDB, Redis and Valkey, MongoDB (with FerretDB offered as the open-source alternative), ClickHouse, SQLite and libSQL. Each declares capabilities so the UI shows only what applies.
+Postgres, MySQL, MariaDB, Redis, Valkey and Dragonfly, MongoDB (with FerretDB offered as the open-source alternative), CouchDB, ScyllaDB, Qdrant, ClickHouse, SQLite and libSQL. Each declares capabilities so the UI shows only what applies.
 
 ### Explorer
 
 One built-in table browser and SQL console, written once against a small "data access" capability that templates declare. The server opens the database connection on the private network; the browser never connects to a database.
 
 - Postgres and MySQL: tables, rows, columns, a query console.
-- Redis: key browser. MongoDB: document browser.
+- Redis (and Dragonfly): key browser. MongoDB: document browser.
+- CouchDB and Qdrant: databases or collections, a document browser and an HTTP console (one `METHOD /path` request plus a JSON body per run). ScyllaDB has no explorer (no CQL driver in the server); `kild shell` and `cqlsh` reach it.
 - Read-only role by default, statement timeouts, an audit entry for every statement that writes.
 
 Third-party explorers (pgweb, CloudBeaver) are available as sidecar templates for people who want them.

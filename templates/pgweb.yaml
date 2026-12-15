@@ -4,10 +4,21 @@ services:
     image: sosedoff/pgweb:latest
     environment:
       PGWEB_DATABASE_URL: ${{ ${DATABASE}.DATABASE_UNPOOLED_URL }}?sslmode=disable
+      # It is public: HTTP basic auth (pgweb's --auth-user/--auth-pass, env PGWEB_AUTH_USER/PGWEB_AUTH_PASS, per its wiki Usage page).
+      PGWEB_AUTH_USER: admin
+      PGWEB_AUTH_PASS: ${{ secret(24) }}
     ports: ["8081"]
     x-kild:
       name: ${DATABASE}-pgweb
       icon: { kind: lucide, value: table-2, color: "#336791" }
+      superuser:
+        title: pgweb login
+        kind: credentials
+        hint: 'pgweb asks for it (HTTP basic auth) before showing the database.'
+        from:
+          - env: { user: PGWEB_AUTH_USER, password: PGWEB_AUTH_PASS }
+      domains:
+        - port: 8081
 x-kild:
   version: 1
   id: pgweb
@@ -19,4 +30,4 @@ x-kild:
   docs: https://github.com/sosedoff/pgweb
   order: 51
   inputs:
-    - { name: DATABASE, title: Postgres service, required: true, description: The Postgres resource to open. }
+    - { name: DATABASE, title: Postgres service, required: true, description: "The Postgres resource to open. Sign in as admin with its PGWEB_AUTH_PASS variable." }

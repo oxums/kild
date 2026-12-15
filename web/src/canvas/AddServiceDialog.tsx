@@ -7,14 +7,13 @@
 // Adding stages; the canvas bar deploys.
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { Command } from "cmdk";
-import { AnimatePresence, motion } from "motion/react";
 import { ChevronLeft, ChevronRight, Search, Sparkles } from "lucide-react";
 import { useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
-import { useReduce, useSpring } from "@/lib/motion";
 import { useSvglList } from "@/panel/icons";
 import { getSetting, useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { Kbd } from "@/ui/kbd";
+import { Pages } from "@/ui/pages";
 import { Tip } from "@/ui/tooltip";
 import "./add/actions";
 import { addTypes, engines, typeOf, versionList, type AddType, type AddTypeId } from "./add/catalog";
@@ -106,6 +105,8 @@ export function AddServiceDialog({
     setStep(type);
   };
   const back = () => {
+    // One back for the whole sheet: an open template goes back to the gallery first (the gallery's own slide plays), then to the list.
+    if (step === "template" && draft.template) return setDraft((d) => ({ ...d, template: "", values: {}, name: "" }));
     setDir(-1);
     setSelected(step ? `type ${step}` : "");
     setStep(null);
@@ -120,7 +121,7 @@ export function AddServiceDialog({
     <Base.Root
       open={open}
       onOpenChange={(o, details) => {
-        // Esc steps back to the list first, then closes.
+        // Esc steps back (an open template to the gallery, a step to the list) before it closes.
         if (!o && details.reason === "escape-key" && step) return back();
         onOpenChange(o);
       }}
@@ -133,7 +134,7 @@ export function AddServiceDialog({
           style={{ width: `min(${width}px, calc(100vw - 32px))`, height: height + 96 }}
           className="k-no-ring fixed top-[min(16vh,140px)] left-1/2 z-50 -translate-x-1/2 overflow-hidden rounded-xl bg-overlay shadow-float outline-none backdrop-blur-xl transition-[opacity,scale,translate] duration-[calc(260ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.3,0.64,1)] data-starting-style:translate-y-1 data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-[calc(150ms*var(--k-dur,1))] data-ending-style:ease-out"
         >
-          <Pages step={step} dir={dir}>
+          <Pages page={step ?? "list"} dir={dir} focus={focusable} className="k-add">
             {step ? (
               <TypeStep key={step} envId={envId} type={step} draft={draft} setDraft={setDraft} onBack={back} onSwitch={go} onDone={close} height={height} />
             ) : (
@@ -144,37 +145,6 @@ export function AddServiceDialog({
       </Base.Portal>
     </Base.Root>
     </>
-  );
-}
-
-/** Pushes pages like a navigation stack: forward slides in from the right, back from the left. */
-function Pages({ step, dir, children }: { step: AddTypeId | null; dir: 1 | -1; children: ReactNode }) {
-  const spring = useSpring("bouncy");
-  const reduce = useReduce();
-  const dx = reduce ? 0 : 48;
-  return (
-    <div className="k-add relative h-full">
-      <AnimatePresence initial={false} mode="popLayout" custom={dir}>
-        <motion.div
-          key={step ?? "list"}
-          // Focus the new page's first field as it comes in.
-          ref={(el) => el?.querySelector<HTMLElement>(focusable)?.focus({ preventScroll: true })}
-          custom={dir}
-          className="absolute inset-0 flex flex-col"
-          variants={{
-            in: (d: number) => ({ x: d * dx, opacity: 0, filter: "blur(2px)" }),
-            on: { x: 0, opacity: 1, filter: "blur(0px)" },
-            out: (d: number) => ({ x: -d * dx, opacity: 0, filter: "blur(2px)", transition: { duration: 0.12 } }),
-          }}
-          initial="in"
-          animate="on"
-          exit="out"
-          transition={spring}
-        >
-          {children}
-        </motion.div>
-      </AnimatePresence>
-    </div>
   );
 }
 
@@ -408,7 +378,7 @@ function TypeStep({
       }}
     >
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-4 pl-2">
-        <IconButton label="Back" shortcut={["escape"]} icon={ChevronLeft} size="icon-sm" onClick={onBack} />
+        <IconButton label={type === "template" && draft.template ? "All templates" : "Back"} shortcut={["escape"]} icon={ChevronLeft} size="icon-sm" onClick={onBack} />
         <TypeTile t={t} size={22} />
         <span className="font-display text-[15px] text-fg">{t.label}</span>
         <span className="ml-2 truncate text-xs text-fg-subtle">{t.hint}</span>

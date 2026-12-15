@@ -7,10 +7,20 @@ services:
       MYSQL_DATABASE: app
     volumes:
       - data:/var/lib/mysql
+    # Ready once it answers over TCP: the image's first-start init runs with
+    # networking off, so services waiting on service_healthy (Ghost) start after it.
+    healthcheck:
+      test: [CMD-SHELL, 'mysqladmin ping -h 127.0.0.1 -uroot -p"$$MYSQL_ROOT_PASSWORD" --silent']
     x-kild:
       name: MySQL
       kind: database
       icon: { kind: svgl, value: mysql }
+      superuser:
+        title: MySQL root login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; use it for your own client.'
+        from:
+          - env: { user: MYSQLUSER, password: MYSQL_ROOT_PASSWORD }
       engine: mysql
       port: 3306
       connect: [DATABASE_URL]

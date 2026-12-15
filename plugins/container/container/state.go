@@ -28,6 +28,7 @@ const (
 	labelOOM      = "kild.oom"
 	labelManaged  = "kild.managed-by" // = ID; List only shows these
 	labelUser     = "kild.label."     // + the spec's own label keys
+	labelRunAs    = "kild.run-as"     // "uid:gid" the process runs as (Workload.user)
 	extSpec       = "kild.spec"
 )
 
@@ -110,7 +111,7 @@ func (b *backend) describe(ctx context.Context, c containerd.Container) (*contai
 	w := &containerv1.Workload{
 		Handle: c.ID(), WorkloadId: spec.WorkloadId, Spec: spec,
 		CreatedAtMs: labelMs(info.Labels, labelCreated), StartedAtMs: labelMs(info.Labels, labelStarted),
-		OomKilled: info.Labels[labelOOM] == "1", State: containerv1.WorkloadState_WORKLOAD_STATE_PENDING,
+		OomKilled: info.Labels[labelOOM] == "1", State: containerv1.WorkloadState_WORKLOAD_STATE_PENDING, User: info.Labels[labelRunAs],
 	}
 	if w.CreatedAtMs == 0 {
 		w.CreatedAtMs = ms(info.CreatedAt)

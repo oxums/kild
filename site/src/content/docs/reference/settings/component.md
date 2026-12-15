@@ -182,6 +182,21 @@ Deepest object nesting a component config schema may use and still pass the lint
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_SCHEMA_MAX_DEPTH` |
 
+## component.setup
+
+### `component.setup.install_all`
+
+**Set up every component**
+
+Setup and “Add missing components” create, next to each kind's default, every other component this build ships that works with its default configuration (Dockerfile and GitHub Actions builders, uploads, registry and no build cache), so projects and services can pick them without setting anything up. Off: the setup wizard ticks only the defaults. Components that need credentials are never created for you.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_SETUP_INSTALL_ALL` |
+
 ## component.socket
 
 ### `component.socket.dir`

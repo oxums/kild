@@ -11,6 +11,7 @@ import { useSetting } from "@/settings/store";
 import { Input, Textarea } from "@/ui/input";
 import { Select } from "@/ui/select";
 import { routerApi, type Rule, type TryResult } from "./api";
+import { SettingText } from "@/settings/SettingLink";
 
 const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 
@@ -72,14 +73,16 @@ export function TryPanel({ resourceId, rules, onResult }: { resourceId: string; 
       {/* Reserved height: the answer swaps in place as you type. */}
       <div className="min-h-24 rounded-[10px] bg-surface-3/50 p-2.5 text-xs" aria-live="polite">
         {err ? (
-          <p className="text-danger">{err}</p>
+          <p className="text-danger">
+            <SettingText text={err} />
+          </p>
         ) : res && !res.valid ? (
           <div className="flex flex-col gap-1">
             <p className="font-medium text-danger">The rules can't run yet</p>
             <ul className="list-disc pl-4 text-fg-muted">
               {res.errors?.map((e) => (
                 <li key={e.path + e.message}>
-                  <span className="font-mono">{e.path || "/"}</span> {e.message}
+                  <span className="font-mono">{e.path || "/"}</span> <SettingText text={e.message} />
                 </li>
               ))}
             </ul>

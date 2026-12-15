@@ -21,7 +21,7 @@ export const buttonVariants = cva(
         primary: "bg-fg text-bg shadow-[0_1px_0_#fff3_inset] hover:not-disabled:bg-tint",
         secondary: "bg-surface-3 text-fg shadow-[0_1px_0_#ffffff0d_inset,0_0_0_1px_var(--color-line)] hover:not-disabled:bg-[color-mix(in_oklab,var(--color-surface-3),white_6%)]",
         ghost: "bg-transparent text-fg-muted hover:not-disabled:bg-tint/[0.06] hover:not-disabled:text-fg aria-expanded:bg-tint/[0.06] aria-expanded:text-fg",
-        danger: "bg-danger text-on-accent shadow-[0_1px_0_#fff3_inset] hover:not-disabled:bg-[color-mix(in_oklab,var(--color-danger),white_8%)]",
+        danger: "bg-[color-mix(in_oklab,var(--color-danger),black_18%)] text-on-accent shadow-[0_1px_0_#fff3_inset] hover:not-disabled:bg-[color-mix(in_oklab,var(--color-danger),black_10%)]",
         outline: "bg-transparent text-fg shadow-[0_0_0_1px_var(--color-line-strong)] hover:not-disabled:bg-tint/[0.04]",
       },
       size: {

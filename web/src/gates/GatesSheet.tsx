@@ -32,6 +32,9 @@ import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { errorText } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
+import { sources } from "@/sources/api";
+import { AccessPrompt } from "@/sources/AccessPrompt";
+import { putAccess, seenAccess, useAccessLive } from "@/sources/queries";
 import { useDebounced } from "@/templates/queries";
 import { AutocompleteInput } from "@/ui/autocomplete";
 import { Button } from "@/ui/button";
@@ -1321,6 +1324,9 @@ function GitHubSettings({
   v: GatesView;
 }) {
   const qc = useQueryClient();
+  useAccessLive();
+  const access = v.github.approvals ? (v.github.access ?? []) : [];
+  useEffect(() => seenAccess(v.github.access ?? []), [v.github.access]);
   const setFlag = async (
     key: "gates.github.approvals" | "gates.github.write_access_enough",
     on: boolean,
@@ -1350,6 +1356,9 @@ function GitHubSettings({
             },
           },
       );
+      // Turned on: say at once whether the App can put the buttons there.
+      if (key === "gates.github.approvals" && on)
+        void sources.access().then((list) => list.forEach(putAccess), () => {});
     } catch (e) {
       toast({
         title: "Couldn't change the GitHub setting",
@@ -1381,6 +1390,9 @@ function GitHubSettings({
         <MessageSquare size={11} aria-hidden /> PR comments list what waits for
         approval.
       </p>
+      {access.map((a) => (
+        <AccessPrompt key={a.instanceId} access={a} className="mt-2" />
+      ))}
     </div>
   );
 }

@@ -6,7 +6,8 @@
 // restarted backend reattaches to its running workloads (Recover, List).
 //
 // Runtime hints for tests and demos: fake/exitAfter=5s, fake/exitCode=1,
-// fake/oomAfter=30s, fake/failPull=true.
+// fake/oomAfter=30s, fake/failPull=true, fake/imageUser=1000:1000 (the
+// image's USER, for volume initialisation: volumes.go).
 package fake
 
 import (
@@ -80,7 +81,7 @@ var instanceSchema = sim.WithChaos(`{
 
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
-	b := &backend{env: env, chaos: sim.NewChaotic(env), workloads: map[string]*workload{}, watchers: map[chan *containerv1.WatchResponse]watchFilter{}, stop: make(chan struct{})}
+	b := &backend{env: env, chaos: sim.NewChaotic(env), workloads: map[string]*workload{}, volumes: map[string]string{}, watchers: map[chan *containerv1.WatchResponse]watchFilter{}, stop: make(chan struct{})}
 	if err := b.load(); err != nil {
 		return nil, err
 	}
@@ -113,6 +114,7 @@ type backend struct {
 
 	mu        sync.Mutex
 	workloads map[string]*workload // by handle
+	volumes   map[string]string    // volume id → owner "uid:gid", set on first writable mount
 	watchers  map[chan *containerv1.WatchResponse]watchFilter
 	ticking   bool
 	stop      chan struct{}
@@ -184,6 +186,7 @@ func (b *backend) statePath() string {
 
 type persisted struct {
 	Workloads []json.RawMessage `json:"workloads"`
+	Volumes   map[string]string `json:"volumes,omitempty"` // volume id → "uid:gid" (volumes.go)
 }
 
 func (b *backend) load() error {
@@ -201,6 +204,9 @@ func (b *backend) load() error {
 	var p persisted
 	if err := json.Unmarshal(data, &p); err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
+	}
+	for k, v := range p.Volumes {
+		b.volumes[k] = v
 	}
 	now := time.Now()
 	for _, raw := range p.Workloads {
@@ -225,7 +231,7 @@ func (b *backend) save() error {
 	if path == "" {
 		return nil
 	}
-	var p persisted
+	p := persisted{Volumes: b.volumes}
 	for _, w := range b.sorted() {
 		w.SpecJSON, _ = protojson.Marshal(w.spec)
 		raw, _ := json.Marshal(w)

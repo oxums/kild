@@ -1,0 +1,116 @@
+# PocketBase: one Go binary with an embedded SQLite database, auth, files and
+# an admin dashboard. PocketBase publishes no official image; its production
+# guide (https://pocketbase.io/docs/going-to-production/#using-docker) gives a
+# minimal Alpine Dockerfile that downloads the release zip. Kild builds that
+# Dockerfile as written there (build.dockerfile_inline, D72), with no
+# repository, and with three changes:
+#   - the zip is the build's platform (TARGETARCH: amd64, arm64…), not only
+#     linux_amd64;
+#   - the version is the one picked when adding, a tag like v0.43.1;
+#   - a version that isn't on PocketBase's release server (the guide's
+#     download host since v0.41) is fetched from GitHub's releases, where the
+#     older ones are.
+# It serves on 8080 and keeps its data in /pb/pb_data, as the guide says.
+# Change the version later in the service's Build settings (the PB_VERSION
+# ARG) and redeploy.
+# The superuser: PocketBase's own first-run flow is a one-time installer link
+# in its logs. Instead, every start runs `pocketbase superuser upsert` with
+# the service variables PB_SUPERUSER_EMAIL (asked when adding) and
+# PB_SUPERUSER_PASSWORD (generated, revealed in the Variables tab), then
+# serves. The variables are the source of truth: a password changed in
+# PocketBase's dashboard is reset on the next restart, so change the variable
+# instead. Clear PB_SUPERUSER_EMAIL to skip the step.
+# The service's Superuser setup card (x-kild.superuser, D77) shows the login;
+# with PB_SUPERUSER_EMAIL cleared it shows the installer link from the runtime
+# logs instead, moved onto the public domain, or creates a superuser on demand.
+services:
+  pocketbase:
+    build:
+      dockerfile_inline: |
+        FROM alpine:latest
+
+        ARG PB_VERSION=${PB_VERSION}
+        ARG TARGETARCH
+
+        RUN apk add --no-cache \
+            unzip \
+            ca-certificates
+
+        # download and unzip PocketBase
+        RUN set -e; v="$${PB_VERSION#v}"; f="pocketbase_$${v}_linux_$${TARGETARCH:-amd64}.zip"; \
+            wget -O /tmp/pb.zip "https://ganigeorgiev.com/meta/pocketbase/pocketbase/download/v$${v}/$${f}" \
+              || wget -O /tmp/pb.zip "https://github.com/pocketbase/pocketbase/releases/download/v$${v}/$${f}" \
+              || { echo "PocketBase v$${v} has no download named $${f}: set ARG PB_VERSION to a released version (https://github.com/pocketbase/pocketbase/releases)"; exit 1; }; \
+            unzip /tmp/pb.zip -d /pb/; rm /tmp/pb.zip
+
+        # uncomment to copy the local pb_migrations dir into the image
+        # (needs a repository: set one in the service's Source settings)
+        # COPY ./pb_migrations /pb/pb_migrations
+
+        # uncomment to copy the local pb_hooks dir into the image
+        # COPY ./pb_hooks /pb/pb_hooks
+
+        EXPOSE 8080
+
+        # create or update the superuser from the service's variables, then start PocketBase
+        CMD ["/bin/sh", "-c", "if [ -n \"$$PB_SUPERUSER_EMAIL\" ]; then /pb/pocketbase superuser upsert \"$$PB_SUPERUSER_EMAIL\" \"$$PB_SUPERUSER_PASSWORD\" || exit 1; fi; exec /pb/pocketbase serve --http=0.0.0.0:8080"]
+    environment:
+      PB_SUPERUSER_EMAIL: ${SUPERUSER_EMAIL}
+      PB_SUPERUSER_PASSWORD: ${{ secret(24) }}
+    ports: ["8080"]
+    volumes: ["data:/pb/pb_data"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8080/api/health"]
+    x-kild:
+      name: PocketBase
+      icon: { kind: emoji, value: "🗃️" }
+      superuser:
+        title: PocketBase superuser
+        kind: credentials
+        hint: 'Sign in to the dashboard at /_/. The variables are the source of truth: change PB_SUPERUSER_PASSWORD, not the password in PocketBase.'
+        from:
+          - env: { user: PB_SUPERUSER_EMAIL, password: PB_SUPERUSER_PASSWORD }
+          # PB_SUPERUSER_EMAIL cleared: PocketBase prints a one-time installer link on every start until a superuser exists.
+          - logs: { stream: runtime, regex: '(?P<url>https?://\S+/_/#/pbinstall/\S+)', rewrite: public }
+          - command:
+              title: Create a new superuser
+              run: [sh, -c, 'E=superuser@example.com; P="$$(head -c 18 /dev/urandom | base64 | tr -d "/+=")"; /pb/pocketbase superuser upsert "$$E" "$$P" >/dev/null && printf "user: %s\npassword: %s\n" "$$E" "$$P"']
+              regex: 'user: (?P<user>\S+)\s+password: (?P<password>\S+)'
+      domains:
+        - port: 8080
+volumes:
+  data:
+    x-kild: { size: 5GiB, backup: true }
+x-kild:
+  version: 1
+  id: pocketbase
+  title: PocketBase
+  description: Open-source backend in one file (database, auth, file storage, admin UI), built with PocketBase's own Dockerfile.
+  category: starter
+  tags: [backend, database, auth, sqlite]
+  icon: { kind: emoji, value: "🗃️" }
+  docs: https://pocketbase.io/docs/
+  order: 25
+  inputs:
+    - name: PB_VERSION
+      title: Version
+      type: enum
+      default: latest
+      description: The PocketBase release to build. The list comes from PocketBase's release server; v0.22 is its long-term branch.
+      link: https://pocketbase.io/docs/going-to-production/#using-docker
+      source:
+        # PocketBase's release server (the guide's download host) is a PocketBase app: its
+        # public releases collection lists every app it ships, so the filter keeps PocketBase's.
+        url: https://ganigeorgiev.com/api/collections/releases/records?perPage=200&skipTotal=1&fields=tag,draft&filter=files~%27pocketbase_%27%26%26draft=false
+        path: items
+        value: tag
+        match: '^v\d+\.\d+\.\d+$'
+        sort: semver-desc
+        limit: 30
+      fallback: [{ value: v0.43.1, label: v0.43.1 (the guide's version) }]
+    - name: SUPERUSER_EMAIL
+      title: Superuser email
+      required: true
+      placeholder: you@example.com
+      pattern: '^[^@\s]+@[^@\s]+\.[^@\s]+$'
+      description: The dashboard login (/_/). Its password is generated; the service's Superuser setup card shows both (also in the Variables tab as PB_SUPERUSER_EMAIL, PB_SUPERUSER_PASSWORD).

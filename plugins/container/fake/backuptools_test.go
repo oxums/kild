@@ -8,7 +8,7 @@ import (
 
 // TestBackupToolsCoverEngines keeps the fake in step with core/backup's scripts.
 func TestBackupToolsCoverEngines(t *testing.T) {
-	for _, name := range []string{"postgres", "mysql", "mariadb", "redis", "mongo"} {
+	for _, name := range []string{"postgres", "mysql", "mariadb", "redis", "mongo", "dragonfly", "couchdb", "qdrant", "scylla"} {
 		e := backup.EngineByName(name)
 		for what, c := range map[string]struct {
 			script string
@@ -27,7 +27,9 @@ func TestBackupToolsCoverEngines(t *testing.T) {
 		}
 	}
 	for _, s := range []string{`unset PGHOST PGHOSTADDR; exec 'sh' '-c' 'pg_restore --clean --if-exists --no-owner -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`,
-		`exec 'mysql' '-uroot' '-p"$MYSQL_ROOT_PASSWORD"'`} {
+		`exec 'mysql' '-uroot' '-p"$MYSQL_ROOT_PASSWORD"'`,
+		`exec 'sh' '-c' 'export MYSQL_PWD="$MARIADB_ROOT_PASSWORD"; exec mariadb -uroot "$MARIADB_DATABASE"'`,
+		`exec 'sh' '-c' 'mongorestore --archive --gzip --drop --nsExclude "admin.system.*" -u "$MONGO_INITDB_ROOT_USERNAME"'`} {
 		if _, stdin, ok := backupTool(s); !ok || !stdin {
 			t.Errorf("%q should read stdin", s)
 		}

@@ -19,7 +19,11 @@ import (
 // Methods follow each engine's documented logical backup: pg_dumpall
 // (PostgreSQL docs, "SQL Dump"), mysqldump/mariadb-dump --single-transaction
 // (consistent InnoDB snapshot without locking), redis-cli --rdb (a
-// point-in-time RDB from the replication stream), mongodump --archive --gzip.
+// point-in-time RDB from the replication stream), mongodump --archive --gzip,
+// Dragonfly's SAVE RDB, a copy of CouchDB's append-only .couch files (its
+// docs: safe while it runs, indexes first), a Qdrant full storage snapshot
+// (POST /snapshots; restored at start with --storage-snapshot) and a CQL export
+// for ScyllaDB (DESC SCHEMA plus cqlsh COPY per table).
 type Engine struct {
 	Name string
 	// Dump writes the backup to stdout.
@@ -91,13 +95,119 @@ var engines = map[string]*Engine{
 		Name: "mongo",
 		Dump: `command -v mongodump >/dev/null || { echo "mongodump is not in this image" >&2; exit 127; }; A=""; ` +
 			`[ -n "$MONGO_INITDB_ROOT_USERNAME" ] && A="-u $MONGO_INITDB_ROOT_USERNAME -p $MONGO_INITDB_ROOT_PASSWORD --authenticationDatabase admin"; exec mongodump --archive --gzip $A`,
-		Restore:    `A=""; [ -n "$MONGO_INITDB_ROOT_USERNAME" ] && A="-u $MONGO_INITDB_ROOT_USERNAME -p $MONGO_INITDB_ROOT_PASSWORD --authenticationDatabase admin"; exec mongorestore --archive --gzip --drop $A`,
+		// admin.system.* stays out: with --drop, restoring the admin database replaces
+		// every user with the dump's (mongorestore docs), locking the target's apps out.
+		Restore:    `A=""; [ -n "$MONGO_INITDB_ROOT_USERNAME" ] && A="-u $MONGO_INITDB_ROOT_USERNAME -p $MONGO_INITDB_ROOT_PASSWORD --authenticationDatabase admin"; exec mongorestore --archive --gzip --drop --nsExclude 'admin.system.*' $A`,
 		Mode:       "exec",
 		Ready:      `M=$(command -v mongosh || command -v mongo); "$M" --quiet --host 127.0.0.1 --eval 'db.adminCommand("ping").ok' | grep -q 1`,
 		Version:    `mongod --version | head -1 | sed 's/.*v//'`,
 		Compressed: true,
 		Tools:      "mongodump and mongorestore",
 	},
+	"dragonfly": {
+		Name: "dragonfly",
+		// SAVE RDB writes a point-in-time Redis-format snapshot into --dir (the template's /data).
+		Dump: `command -v redis-cli >/dev/null || { echo "redis-cli is not in this image (the Dragonfly image ships it)" >&2; exit 127; }; ` +
+			`[ -n "$REDIS_PASSWORD" ] && export REDISCLI_AUTH="$REDIS_PASSWORD"; D="${DRAGONFLY_DIR:-/data}"; rm -f "$D"/kild-backup*; ` +
+			`redis-cli -p 6379 SAVE RDB kild-backup >&2; f=$(ls "$D"/kild-backup* 2>/dev/null | head -1); ` +
+			`[ -n "$f" ] || { echo "Dragonfly wrote no snapshot to $D: check its --dir (set DRAGONFLY_DIR to it) and free disk space" >&2; exit 1; }; ` +
+			`cat "$f"; r=$?; rm -f "$D"/kild-backup*; exit $r`,
+		// At start Dragonfly loads the newest dump*.rdb / dump*summary.dfs in --dir (--dbfilename dump).
+		Restore: `cat > "$KILD_DATA/dump.rdb"`,
+		Mode:    "file",
+		Ready: `redis-cli -p 6390 ping 2>/dev/null | grep -q PONG && exit 0; [ -e /tmp/kild-dragonfly ] || { touch /tmp/kild-dragonfly; ` +
+			`(setsid dragonfly --logtostderr --port 6390 --bind 127.0.0.1 --dir "$KILD_DATA" --dbfilename dump --proactor_threads 1 >/dev/null 2>&1 </dev/null &); }; ` +
+			`sleep 1; redis-cli -p 6390 ping | grep -q PONG`,
+		Facts: `P=6379; [ -n "$KILD_DATA" ] && P=6390; [ -n "$REDIS_PASSWORD" ] && [ -z "$KILD_DATA" ] && export REDISCLI_AUTH="$REDIS_PASSWORD"; ` +
+			`echo "keys=$(redis-cli -p $P dbsize)"`,
+		Version: `dragonfly --version 2>/dev/null | head -1 | sed 's/^[^0-9]*\([0-9][0-9.]*\).*/\1/'`,
+		Tools:   "redis-cli (the Dragonfly image ships it)",
+	},
+	"couchdb": couchDBEngine,
+	"qdrant":  qdrantEngine,
+	"scylla":  scyllaEngine,
+}
+
+// shHTTP defines req PORT METHOD PATH [HEADER]: one HTTP/1.0 request to
+// 127.0.0.1 over bash's /dev/tcp, printing the raw response. The CouchDB and
+// Qdrant images ship no curl or wget (both are Debian slim, which has bash).
+// HEADER is a full header line ending in \r\n; HTTP/1.0 keeps the answer unchunked.
+const shHTTP = `req() { bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$0" || exit 1; ` +
+	`printf "%s %s HTTP/1.0\r\nHost: localhost\r\nContent-Length: 0\r\n%b\r\n" "$1" "$2" "$3" >&3; cat <&3' "$@"; }; `
+
+// couchDBEngine copies the data directory's .couch files: CouchDB's storage is
+// append-only, so its docs call copying them live safe, view indexes (.shards)
+// first so none is newer than its database. GNU tar's "file changed as we read
+// it" (exit 1) is that append, not an error. Restores extract the files into
+// the staged volume and start CouchDB on them to check it opens them.
+var couchDBEngine = &Engine{
+	Name: "couchdb",
+	Dump: `cd "${COUCHDB_DATA:-/opt/couchdb/data}" || exit 1; L=""; for p in .shards shards *.couch; do [ -e "$p" ] && L="$L $p"; done; ` +
+		`[ -n "$L" ] || { echo "No CouchDB data files in $PWD: is the data volume mounted at /opt/couchdb/data (or COUCHDB_DATA)?" >&2; exit 1; }; ` +
+		`tar -cf - --warning=no-file-changed $L; r=$?; [ $r -le 1 ] || exit $r`,
+	Restore: `cd "$KILD_DATA" && exec tar -xpf -`,
+	Mode:    "file",
+	Ready: shHTTP + `req 5984 GET /_up 2>/dev/null | head -1 | grep -q " 200" && exit 0; [ -e /tmp/kild-couchdb ] || { touch /tmp/kild-couchdb; ` +
+		`(setsid /docker-entrypoint.sh /opt/couchdb/bin/couchdb >/dev/null 2>&1 </dev/null &); }; exit 1`,
+	Facts: `cd "${KILD_DATA:-${COUCHDB_DATA:-/opt/couchdb/data}}/shards" 2>/dev/null || exit 0; ` +
+		`find . -name '*.couch' | sed -e 's|^\./[^/]*/||' -e 's|\.[0-9]*\.couch$||' | sort -u | paste -sd, -`,
+	Version: `echo "${COUCHDB_VERSION:-$(ls /opt/couchdb/lib 2>/dev/null | sed -n 's/^couch-\([0-9][0-9.]*\)$/\1/p' | head -1)}"`,
+	Tools:   "tar",
+}
+
+// qdrantEngine takes a full storage snapshot (Qdrant docs, Snapshots: for one
+// node), prints the file and deletes it. A full snapshot restores only when
+// Qdrant starts (--storage-snapshot), so restores write it into the staged
+// volume and start Qdrant on it.
+var qdrantEngine = &Engine{
+	Name: "qdrant",
+	Dump: shHTTP + `K="$QDRANT__SERVICE__API_KEY"; R=$(req 6333 POST "/snapshots?wait=true" "${K:+api-key: $K\r\n}") || ` +
+		`{ echo "Qdrant is not answering on 127.0.0.1:6333" >&2; exit 1; }; N=$(printf '%s' "$R" | grep -o '"name":"[^"]*"' | head -1 | cut -d'"' -f4); ` +
+		`[ -n "$N" ] || { echo "Qdrant made no snapshot: $(printf '%s' "$R" | tail -c 300)" >&2; exit 1; }; ` +
+		`D="${QDRANT__STORAGE__SNAPSHOTS_PATH:-/qdrant/snapshots}"; case "$D" in /*) ;; *) D="/qdrant/$D";; esac; ` +
+		`cat "$D/$N"; r=$?; rm -f "$D/$N" "$D/$N.checksum"; exit $r`,
+	Restore: `cat > "$KILD_DATA/kild-restore.snapshot"`,
+	Mode:    "file",
+	// /readyz needs no API key (Qdrant docs, Security).
+	Ready: shHTTP + `req 6333 GET /readyz 2>/dev/null | head -1 | grep -q " 200" && { rm -f "$KILD_DATA/kild-restore.snapshot"; exit 0; }; ` +
+		`[ -e /tmp/kild-qdrant ] || { touch /tmp/kild-qdrant; S=""; [ -f "$KILD_DATA/kild-restore.snapshot" ] && S="--storage-snapshot $KILD_DATA/kild-restore.snapshot"; ` +
+		`(cd /qdrant && QDRANT__STORAGE__STORAGE_PATH="$KILD_DATA" setsid ./qdrant $S >/dev/null 2>&1 </dev/null &); }; exit 1`,
+	Facts:   shHTTP + `K="$QDRANT__SERVICE__API_KEY"; req 6333 GET /collections "${K:+api-key: $K\r\n}" | grep -o '"name":"[^"]*"' | cut -d'"' -f4 | sort | paste -sd, -`,
+	Version: `/qdrant/qdrant --version 2>/dev/null | sed 's/.* v*//'`,
+	Tools:   "bash (Qdrant's image has it)",
+}
+
+// scyllaCQL runs cqlsh with the template's credentials (none against a server
+// without PasswordAuthenticator). The image's entrypoint writes the host into
+// ~/.cassandra/cqlshrc.
+const scyllaCQL = `command -v cqlsh >/dev/null || { echo "cqlsh is not in this image" >&2; exit 127; }; ` +
+	`Q() { if [ -n "$SCYLLA_PASSWORD" ] && [ -z "$KILD_DATA" ]; then cqlsh -u "${SCYLLA_USER:-cassandra}" -p "$SCYLLA_PASSWORD" "$@"; else cqlsh "$@"; fi; }; `
+
+// scyllaEngine is a logical export, honest about its reach: the schema (DESC
+// SCHEMA, without system keyspaces or roles) and every user table through
+// cqlsh COPY TO as CSV, in one tar. It suits small and medium tables on one
+// node (ScyllaDB's docs point large data at snapshots and Scylla Manager).
+// Restores start ScyllaDB on the staged volume with the template's size flags
+// and no auth (the workload is private), recreate the schema and COPY FROM
+// each table; the live server adds its own superuser on its next start.
+var scyllaEngine = &Engine{
+	Name: "scylla",
+	Dump: scyllaCQL + `T=$(mktemp -d) || exit 1; trap 'rm -rf "$T"' EXIT; mkdir "$T/k"; Q -e "DESC SCHEMA" > "$T/k/schema.cql" || exit 1; ` +
+		`Q -e "SELECT keyspace_name, table_name FROM system_schema.tables" | awk -F'|' 'NF==2 {gsub(/ /,"",$1); gsub(/ /,"",$2); print $1" "$2}' | ` +
+		`grep -v -e '^system' -e '^keyspace_name ' | while read -r ks tb; do Q -e "COPY \"$ks\".\"$tb\" TO '$T/k/$ks.$tb.csv' WITH HEADER = true" >&2 || exit 1; done || exit 1; ` +
+		`tar -C "$T/k" -cf - .`,
+	Restore: `mkdir -p "$KILD_DATA/kild-restore" && cd "$KILD_DATA/kild-restore" && exec tar -xpf -`,
+	Mode:    "file",
+	Ready: scyllaCQL + `[ -e /tmp/kild-scylla ] || { touch /tmp/kild-scylla; (setsid /docker-entrypoint.py --smp "${SCYLLA_SMP:-1}" --memory "${SCYLLA_MEMORY:-1G}" ` +
+		`--overprovisioned 1 --developer-mode "${SCYLLA_DEVELOPER_MODE:-1}" >/dev/null 2>&1 </dev/null &); exit 1; }; ` +
+		`Q -e "SELECT now() FROM system.local" >/dev/null 2>&1 || exit 1; R="$KILD_DATA/kild-restore"; [ -d "$R" ] || exit 0; ` +
+		`[ -e "$R/.schema" ] || { Q -f "$R/schema.cql" >&2 && touch "$R/.schema"; } || exit 1; ` +
+		`for f in "$R"/*.csv; do [ -e "$f" ] || continue; t=$(basename "$f" .csv); ks=${t%%.*}; tb=${t#*.}; ` +
+		`Q -e "TRUNCATE \"$ks\".\"$tb\"; COPY \"$ks\".\"$tb\" FROM '$f' WITH HEADER = true" >&2 || exit 1; done; rm -rf "$R"`,
+	Facts: scyllaCQL + `Q -e "SELECT keyspace_name FROM system_schema.keyspaces" | sed -n 's/^ *\([A-Za-z0-9_]*\) *$/\1/p' | ` +
+		`grep -v -e '^system' -e '^keyspace_name$' -e '^$' | sort | paste -sd, -`,
+	Version: `scylla --version 2>/dev/null | sed 's/-.*//'`,
+	Tools:   "cqlsh and tar",
 }
 
 func mysqlEngine(name string) *Engine {
@@ -129,8 +239,12 @@ var imageEngines = map[string]string{
 	"supabase/postgres": "postgres", "bitnami/postgresql": "postgres", "postgresql": "postgres",
 	"mysql": "mysql", "percona": "mysql", "percona-server": "mysql", "bitnami/mysql": "mysql",
 	"mariadb": "mariadb", "bitnami/mariadb": "mariadb",
-	"redis": "redis", "valkey": "redis", "redis-stack-server": "redis", "bitnami/redis": "redis", "keydb": "redis", "dragonfly": "redis",
+	"redis": "redis", "valkey": "redis", "redis-stack-server": "redis", "bitnami/redis": "redis", "keydb": "redis",
+	"dragonfly": "dragonfly", "dragonflydb/dragonfly": "dragonfly",
 	"mongo": "mongo", "mongodb-community-server": "mongo", "bitnami/mongodb": "mongo",
+	"couchdb": "couchdb", "apache/couchdb": "couchdb",
+	"qdrant/qdrant":   "qdrant",
+	"scylladb/scylla": "scylla",
 }
 
 // ImageEngine returns the engine an image reference runs, or "".
@@ -205,7 +319,7 @@ var TemplateBackup = func(r *domain.Resource) (engine string, dump, restore []st
 
 // Detected is what Kild found out about a resource.
 type Detected struct {
-	Engine string `json:"engine" doc:"postgres, mysql, mariadb, redis, mongo, or empty."`
+	Engine string `json:"engine" doc:"postgres, mysql, mariadb, redis, mongo, dragonfly, couchdb, qdrant, scylla, or empty."`
 	Method string `json:"method" doc:"What auto picks: dump, archive, snapshot, or none."`
 	Reason string `json:"reason" doc:"Why, in one sentence."`
 }
@@ -217,13 +331,16 @@ func Detect(r *domain.Resource, image string) (eng *Engine, how string) {
 		return nil, ""
 	}
 	name, dump, restore := TemplateBackup(r)
+	img := firstOf(image, specOf(r).Source.Image)
 	if name == "" {
-		img := firstOf(image, specOf(r).Source.Image)
 		if name = ImageEngine(img); name != "" {
 			how = "the image " + img
 		}
 	} else {
 		how = "its template"
+	}
+	if name == "redis" && ImageEngine(img) == "dragonfly" {
+		name = "dragonfly" // explored as Redis (its template's engine), but no redis-server to restore with
 	}
 	e := engines[name]
 	if e == nil {
@@ -280,11 +397,11 @@ func PlanFor(method string, r *domain.Resource, image string, snapshots bool) (P
 		}
 		return Plan{}, problemf("nothing_to_back_up", "Nothing to back up on this resource",
 			"It is not a database Kild recognises (by template or image) and not a volume.",
-			"Back up the volumes it mounts instead (open the volume → Backups), or set its image to a known database (postgres, mysql, mariadb, redis, valkey, mongo).", nil)
+			"Back up the volumes it mounts instead (open the volume → Backups), or set its image to a known database (postgres, mysql, mariadb, redis, valkey, dragonfly, mongo, couchdb, qdrant, scylladb/scylla).", nil)
 	case "dump":
 		if eng == nil {
 			return Plan{}, problemf("no_dump_engine", "No dump method for this resource",
-				"Kild dumps postgres, mysql, mariadb, redis/valkey and mongo, detected from the database template or the image name; this resource matches none.",
+				"Kild dumps postgres, mysql, mariadb, redis/valkey, dragonfly, mongo, couchdb, qdrant and scylla, detected from the database template or the image name; this resource matches none.",
 				"Use method archive or snapshot on its volume, or add an x-kild backup block {dump, restore} to its template.", nil)
 		}
 		return Plan{Method: "dump", Engine: eng, Reason: "Dump requested."}, nil

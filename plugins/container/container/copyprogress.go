@@ -27,11 +27,21 @@ func (b *backend) copyProgress(ctx context.Context, handle string, cl *container
 		defer close(done)
 		start := time.Now()
 		sn := cl.SnapshotService(snapshotter)
-		chain := ""
+		chain, total := "", int64(0)
 		if diffs, err := img.RootFS(ctx); err == nil {
 			chain = identity.ChainID(diffs).String()
+			// The unpacked size in this snapshotter: each layer's committed snapshot
+			// holds its own diff. (img.Usage counts the compressed blobs when its
+			// snapshot lookup misses this snapshotter, which made "3.6 GiB of 1.1 GiB".)
+			for _, id := range identity.ChainIDs(diffs) {
+				if u, err := sn.Usage(ctx, id.String()); err == nil {
+					total += u.Size
+				}
+			}
 		}
-		total, _ := img.Usage(ctx, containerd.WithSnapshotUsage())
+		if total <= 0 {
+			total, _ = img.Usage(ctx, containerd.WithSnapshotUsage())
+		}
 		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
@@ -60,10 +70,13 @@ func (b *backend) copyProgress(ctx context.Context, handle string, cl *container
 // copyNote is one progress line; copied < 0 or total <= 0 means unknown.
 func copyNote(elapsed time.Duration, copied, total int64) string {
 	s := "still copying the image's files (" + elapsed.Round(time.Second).String()
-	if copied >= 0 && total > 0 {
-		pct := min(copied*100/total, 99)                                                                                 // the copy can outgrow the estimate: it ends when containerd says so
+	switch {
+	case copied >= 0 && total > 0 && copied <= total:
+		pct := min(copied*100/total, 99)                                                                                 // it ends when containerd says so, not at 100%
 		s += fmt.Sprintf(", about %s of %s, %d%%", humanize.IBytes(uint64(copied)), humanize.IBytes(uint64(total)), pct) //nolint:gosec // sizes are positive
-	} else if total > 0 {
+	case copied >= 0:
+		s += ", " + humanize.IBytes(uint64(copied)) + " so far" //nolint:gosec // positive; past the estimate, a share would be wrong
+	case total > 0:
 		s += ", image is " + humanize.IBytes(uint64(total)) //nolint:gosec // positive
 	}
 	return s + ")"

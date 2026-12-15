@@ -1,0 +1,86 @@
+# Gitea: self-hosted Git with issues, pull requests, packages and Actions, on PostgreSQL.
+# Followed the official docs:
+#   https://docs.gitea.com/installation/install-with-docker   (image docker.gitea.com/gitea, /data, ports 3000 and 22, GITEA__section__KEY variables)
+#   https://docs.gitea.com/administration/config-cheat-sheet    (server.ROOT_URL, SSH_DOMAIN, SSH_PORT, security.INSTALL_LOCK, SECRET_KEY, INTERNAL_TOKEN)
+# The install page is skipped (INSTALL_LOCK) because every setting it asks for is set here, and its
+# keys are generated once. With no users yet, the first account registered becomes the site admin.
+# Git over SSH gets a public TCP port; clone URLs show that port (SSH_PORT), while the server inside
+# keeps listening on 22.
+services:
+  gitea:
+    image: docker.gitea.com/gitea:${VERSION}
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      GITEA__database__DB_TYPE: postgres
+      GITEA__database__HOST: ${{ postgres.PGHOST }}:${{ postgres.PGPORT }}
+      GITEA__database__NAME: ${{ postgres.PGDATABASE }}
+      GITEA__database__USER: ${{ postgres.PGUSER }}
+      GITEA__database__PASSWD: ${{ postgres.PGPASSWORD }}
+      GITEA__server__DOMAIN: ${{ KILD_PUBLIC_DOMAIN }}
+      GITEA__server__ROOT_URL: https://${{ KILD_PUBLIC_DOMAIN }}/
+      GITEA__server__HTTP_PORT: "3000"
+      GITEA__server__DISABLE_SSH: "${SSH ? false : true}"
+      GITEA__server__SSH_DOMAIN: ${{ KILD_TCP_PROXY_DOMAIN }}
+      GITEA__server__SSH_PORT: ${{ KILD_TCP_PROXY_PORT }}
+      GITEA__server__SSH_LISTEN_PORT: "22"
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__security__SECRET_KEY: ${{ secret(64) }}
+      GITEA__security__INTERNAL_TOKEN: ${{ secret(105) }}
+      GITEA__service__DISABLE_REGISTRATION: ${DISABLE_REGISTRATION}
+      GITEA__actions__ENABLED: "true"
+    ports: ["3000", "22"]
+    volumes: ["data:/data"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:3000/api/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    x-kild:
+      name: Gitea
+      icon: { kind: lucide, value: git-branch, color: "#609926" }
+      superuser:
+        title: Gitea site admin
+        kind: url
+        hint: 'With no users yet, the first account registered becomes the site admin. Register it soon after the first deploy, then turn on GITEA__service__DISABLE_REGISTRATION if the instance is private.'
+        from:
+          - value: { url: /user/sign_up }
+      domains:
+        - port: 3000
+        - { kind: tcp, port: 22, when: "${SSH}" }
+      exports:
+        # What git clone uses over SSH: ssh://git@<this>/<owner>/<repo>.git
+        GIT_SSH_ADDRESS: ${{ KILD_TCP_PROXY_DOMAIN }}:${{ KILD_TCP_PROXY_PORT }}
+  postgres:
+    image: postgres:17
+volumes:
+  data:
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: gitea
+  title: Gitea
+  description: Self-hosted Git with issues, pull requests, packages and Actions, on PostgreSQL, with Git over SSH on a public port.
+  category: starter
+  tags: [git, code, ci, devops]
+  icon: { kind: lucide, value: git-branch, color: "#609926" }
+  docs: https://docs.gitea.com/installation/install-with-docker
+  order: 28
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "28"
+      description: Tag of docker.gitea.com/gitea. A major line (28) follows its minor releases; moving to a new major runs its database migrations.
+    - name: SSH
+      title: Git over SSH
+      type: boolean
+      default: "true"
+      description: A public TCP port for git clone and push over SSH. Off, Git works over HTTPS only.
+    - name: DISABLE_REGISTRATION
+      title: Disable sign-ups
+      type: boolean
+      default: "false"
+      description: Only admins can create accounts. Leave it off until you have registered the admin account.

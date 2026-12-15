@@ -1,12 +1,16 @@
 // Components (docs/12-ui-ux.md "Component administration"): every component
 // instance grouped by kind, with live health, version and the default star.
+// The agent's components are listed with the rest (D76); Add creates one from
+// its settings form (#add=<component> opens it preselected, as the setup
+// wizard's "needs setup" rows link), Add missing the ones that need nothing.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { Boxes, Copy, Power, PowerOff, RotateCcw, RotateCw, Settings2, Star, Zap } from "lucide-react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { Boxes, Copy, PackagePlus, Plus, Power, PowerOff, RotateCcw, RotateCw, Settings2, Star, Zap } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { ComponentInstance } from "@/api/types";
+import { decodeHash } from "@/settings/links";
 import { useTopic } from "@/live/LiveProvider";
 import { copy, errorText } from "@/panel/ops";
 import { cn } from "@/lib/cn";
@@ -17,13 +21,21 @@ import { SearchInput } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
-import { controlComponent, HealthBadge, kindLabel, setComponentEnabled } from "./component-state";
+import { AddComponentDialog } from "./AddComponentDialog";
+import { addMissingComponents, AgentPill, controlComponent, HealthBadge, kindLabel, setComponentEnabled } from "./component-state";
 
 const componentsQuery = { queryKey: qk.components, queryFn: () => api.components() };
 
 export function ComponentsScreen() {
   useTopic("instance");
   const { data, isPending, error, refetch } = useQuery(componentsQuery);
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const hash = decodeHash(useRouterState({ select: (s) => s.location.hash }));
+  const adding = hash.startsWith("add") ? hash.slice(4) || "" : undefined; // #add or #add=<component>
+  // Opening and picking push history (Back returns to the list); closing and "Change" replace it.
+  const setAdding = (component?: string, replace = component === undefined) =>
+    void navigate({ to: "/components", hash: component === undefined ? undefined : component ? `add=${component}` : "add", replace });
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
   const list = (data ?? []).filter((c) => !needle || `${c.name} ${c.component} ${c.kind}`.toLowerCase().includes(needle));
@@ -37,8 +49,19 @@ export function ComponentsScreen() {
           <h1 className="font-display text-2xl font-semibold">Components</h1>
           <p className="text-[13px] text-fg-muted">The pieces Kild runs your apps on. Each kind has one default; open one to see its lifecycle or change its configuration.</p>
         </div>
-        <SearchInput value={q} onChange={setQ} placeholder="Filter components" className="w-56 shrink-0" />
+        <div className="flex shrink-0 items-center gap-2">
+          <SearchInput value={q} onChange={setQ} placeholder="Filter components" className="w-56" />
+          <Tip content="Create every component this build ships that works with its defaults and isn't set up yet. Safe to repeat.">
+            <Button size="md" icon={PackagePlus} onClick={() => addMissingComponents(qc)}>
+              Add missing
+            </Button>
+          </Tip>
+          <Button size="md" variant="primary" icon={Plus} onClick={() => setAdding("")}>
+            Add
+          </Button>
+        </div>
       </header>
+      <AddComponentDialog component={adding} onClose={() => setAdding(undefined)} onPick={(c) => setAdding(c, c === "")} />
       {isPending ? (
         <div className="grid grid-cols-2 gap-3">
           {Array.from({ length: 6 }, (_, i) => (
@@ -71,7 +94,17 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const open = (configure?: boolean) => navigate({ to: "/components/$id", params: { id: c.id }, hash: configure ? "configure" : undefined });
-  const menu = useContextMenu(() => [
+  const menu = useContextMenu(() =>
+    c.agent
+      ? [
+          { kind: "item", label: "Open", onSelect: () => void open() },
+          { kind: "item", label: c.configNote ? "View configuration" : "Configure…", icon: Settings2, onSelect: () => void open(true) },
+          { kind: "item", label: "Copy restart command", icon: RotateCcw, onSelect: () => void copy("sudo systemctl restart kild-agent", "command") },
+          { kind: "separator" },
+          { kind: "item", label: "Copy id", icon: Copy, onSelect: () => void copy(c.id, "id") },
+          { kind: "item", label: "Copy component", icon: Copy, onSelect: () => void copy(c.component, "component") },
+        ]
+      : [
     { kind: "item", label: "Open", onSelect: () => void open() },
     { kind: "item", label: "Configure…", icon: Settings2, onSelect: () => void open(true) },
     c.enabled
@@ -100,11 +133,15 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
           </Tip>
         )}
         <HealthBadge state={c.state} enabled={c.enabled} />
-        <Tip content={c.enabled ? "Enabled · click to disable" : "Disabled · click to enable"}>
-          <span className="pointer-events-auto relative flex">
-            <Switch aria-label={`${c.name} enabled`} checked={c.enabled} onCheckedChange={(v) => void setComponentEnabled(qc, c, v)} />
-          </span>
-        </Tip>
+        {c.agent ? (
+          <AgentPill className="pointer-events-auto" />
+        ) : (
+          <Tip content={c.enabled ? "Enabled · click to disable" : "Disabled · click to enable"}>
+            <span className="pointer-events-auto relative flex">
+              <Switch aria-label={`${c.name} enabled`} checked={c.enabled} onCheckedChange={(v) => void setComponentEnabled(qc, c, v)} />
+            </span>
+          </Tip>
+        )}
       </div>
       <div className={cn("pointer-events-none flex w-full items-center gap-2 font-mono text-[11px] text-fg-subtle transition-opacity duration-200", !c.enabled && "opacity-60")}>
         <span className="truncate">{c.component}</span>

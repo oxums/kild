@@ -24,6 +24,12 @@ describe("plan", () => {
     expect(plan("git", d({ repo: "https://git.acme.dev/team/api.git", rootDir: "svc" }), o).items[0]!.config).toEqual({ rootDirectory: "svc" });
   });
 
+  it("no branch anywhere: left empty, so builds use the repository's default branch (HEAD)", () => {
+    const p = plan("git", d({ repo: "https://git.acme.dev/team/api.git" }), { ...o, branch: "" });
+    expect(p.items[0]!.source).toMatchObject({ branch: "" });
+    expect(p.lines[0]).toBe("Builds git.acme.dev/team/api from its default branch");
+  });
+
   it("GitHub: a picked repository's default branch beats the setting, a typed branch beats both", () => {
     expect(plan("repo", d({ repo: "github.com/acme/old", repoBranch: "master" }), o).items[0]!.source).toMatchObject({ branch: "master" });
     expect(plan("repo", d({ repo: "github.com/acme/old", repoBranch: "master", branch: "dev" }), o).items[0]!.source).toMatchObject({ branch: "dev" });

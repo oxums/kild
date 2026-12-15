@@ -109,7 +109,7 @@ func (w *workload) exitCode(now time.Time) int32 {
 
 func (w *workload) proto(t time.Time) *containerv1.Workload {
 	st, h := w.state(t)
-	out := &containerv1.Workload{Handle: w.Handle, WorkloadId: w.WorkloadID, State: st, Health: h, CreatedAtMs: w.CreatedMs, Spec: cloneSpec(w.spec)}
+	out := &containerv1.Workload{Handle: w.Handle, WorkloadId: w.WorkloadID, State: st, Health: h, CreatedAtMs: w.CreatedMs, Spec: cloneSpec(w.spec), User: w.user()}
 	now := t.UnixMilli()
 	if now >= w.runningAt() && st != containerv1.WorkloadState_WORKLOAD_STATE_FAILED {
 		out.StartedAtMs = w.runningAt()

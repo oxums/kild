@@ -45,8 +45,10 @@ type Engine string
 const (
 	Postgres Engine = "postgres"
 	MySQL    Engine = "mysql" // MySQL and MariaDB
-	Redis    Engine = "redis" // Redis and Valkey
+	Redis    Engine = "redis" // Redis, Valkey and Dragonfly
 	Mongo    Engine = "mongo"
+	CouchDB  Engine = "couchdb"
+	Qdrant   Engine = "qdrant"
 )
 
 // Options bound every connection and query. The API fills them from config
@@ -151,6 +153,10 @@ func Classify(engine Engine, text string) Classification {
 		return classifyRedis(text)
 	case Mongo:
 		return classifyMongo(text)
+	case CouchDB:
+		return classifyHTTP(text, couchRules)
+	case Qdrant:
+		return classifyHTTP(text, qdrantRules)
 	}
 	return Classification{Write: true, Reason: fmt.Sprintf("Kild doesn't know the engine %q, so it treats the statement as a write.", engine)}
 }
@@ -189,6 +195,10 @@ func Open(ctx context.Context, engine Engine, rawURL string, o Options) (Client,
 		c, err = openRedis(ctx, m, rawURL, o)
 	case Mongo:
 		c, err = openMongo(ctx, m, rawURL, o)
+	case CouchDB:
+		c, err = openCouchDB(ctx, m)
+	case Qdrant:
+		c, err = openQdrant(ctx, m)
 	}
 	if err != nil {
 		return nil, err
@@ -212,15 +222,17 @@ var schemes = map[Engine][]string{
 	MySQL:    {"mysql", "mariadb"},
 	Redis:    {"redis", "rediss", "valkey", "valkeys"},
 	Mongo:    {"mongodb"},
+	CouchDB:  {"http", "https"},
+	Qdrant:   {"http", "https"},
 }
 
-var defaultPorts = map[Engine]string{Postgres: "5432", MySQL: "3306", Redis: "6379", Mongo: "27017"}
+var defaultPorts = map[Engine]string{Postgres: "5432", MySQL: "3306", Redis: "6379", Mongo: "27017", CouchDB: "5984", Qdrant: "6333"}
 
 func parseTarget(engine Engine, rawURL string) (*target, error) {
 	want, ok := schemes[engine]
 	if !ok {
 		return nil, &Error{Code: CodeUnsupported, Title: fmt.Sprintf("Kild has no explorer for the engine %q", engine),
-			Detail: "The explorer supports postgres, mysql (also MariaDB), redis (also Valkey) and mongo.",
+			Detail: "The explorer supports postgres, mysql (also MariaDB), redis (also Valkey and Dragonfly), mongo, couchdb and qdrant.",
 			Fix:    "Open this database with its own client, or add a sidecar explorer template such as pgweb or CloudBeaver."}
 	}
 	u, err := url.Parse(rawURL)
@@ -337,6 +349,17 @@ func (c *conv) value(v any) any {
 		return c.float(x)
 	case *big.Int:
 		return c.str(x.String())
+	case json.Number: // JSON over HTTP (CouchDB, Qdrant), decoded with UseNumber
+		if n, err := x.Int64(); err == nil {
+			return n
+		}
+		if _, err := strconv.ParseUint(string(x), 10, 64); err == nil {
+			return c.str(string(x)) // beyond int64: exact, as text
+		}
+		if f, err := x.Float64(); err == nil {
+			return c.float(f)
+		}
+		return c.str(string(x))
 	case []byte:
 		return c.bytes(x)
 	case [16]byte: // Postgres uuid

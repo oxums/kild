@@ -1,5 +1,5 @@
 // Small pieces shared by the Data tab's sections.
-import { AlertTriangle, ArrowRight, Braces, Eye, FileStack, KeyRound, Rocket, RotateCw, Table2 } from "lucide-react";
+import { AlertTriangle, ArrowRight, Braces, Database, Eye, FileStack, KeyRound, Rocket, RotateCw, Table2 } from "lucide-react";
 import { motion } from "motion/react";
 import type { ReactNode, Ref } from "react";
 import { runAction } from "@/actions/registry";
@@ -37,7 +37,7 @@ export function Problem({ error, onRetry, className, ref }: { error: unknown; on
   );
 }
 
-const kindIcons = { table: Table2, view: Eye, collection: Braces, keyspace: KeyRound } as const;
+const kindIcons = { table: Table2, view: Eye, collection: Braces, keyspace: KeyRound, database: Database } as const;
 
 export function KindIcon({ kind, className }: { kind: ObjectKind | string; className?: string }) {
   const Icon = kindIcons[kind as ObjectKind] ?? Table2;

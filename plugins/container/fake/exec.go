@@ -148,9 +148,47 @@ func (b *backend) run(w *workload, cmd string) (string, int32) {
 			code, _ := strconv.Atoi(f[1])
 			return "", int32(code) //nolint:gosec // exit codes fit
 		}
-		return b.run(w, rest)
+		var out strings.Builder
+		for part := range strings.SplitSeq(rest, "&&") { // a && b: stop at the first failure
+			text, code := b.run(w, strings.TrimSpace(part))
+			out.WriteString(text)
+			if code != 0 {
+				return out.String(), code
+			}
+		}
+		return out.String(), 0
 	}
+	if left, target, ok := strings.Cut(cmd, ">"); ok { // cmd > file: the write is what can fail (volumes.go)
+		target = strings.TrimSpace(strings.TrimLeft(target, ">")) // > and >>
+		b.mu.Lock()
+		ok, why := b.canWrite(w, target)
+		b.mu.Unlock()
+		if !ok {
+			return "sh: can't create " + target + ": " + why + "\n", 1
+		}
+		_, code := b.run(w, strings.TrimSpace(left))
+		return "", code
+	}
+	uid, gid := w.runAs()
 	switch fields[0] {
+	case "id":
+		switch {
+		case len(fields) > 1 && fields[1] == "-u":
+			return strconv.FormatUint(uint64(uid), 10) + "\n", 0
+		case len(fields) > 1 && fields[1] == "-g":
+			return strconv.FormatUint(uint64(gid), 10) + "\n", 0
+		}
+		return fmt.Sprintf("uid=%d gid=%d\n", uid, gid), 0
+	case "touch":
+		for _, f := range fields[1:] {
+			b.mu.Lock()
+			ok, why := b.canWrite(w, f)
+			b.mu.Unlock()
+			if !ok {
+				return "touch: " + f + ": " + why + "\n", 1
+			}
+		}
+		return "", 0
 	case "exit", "logout":
 		return "", -1
 	case "ls":
@@ -158,6 +196,9 @@ func (b *backend) run(w *workload, cmd string) (string, int32) {
 	case "pwd":
 		return "/app\n", 0
 	case "whoami":
+		if uid != 0 {
+			return "app\n", 0
+		}
 		return "root\n", 0
 	case "hostname":
 		return w.Handle + "\n", 0

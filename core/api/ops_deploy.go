@@ -12,6 +12,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/vars"
@@ -103,10 +104,13 @@ func (s *Server) registerDeploy() {
 		Body struct {
 			Deployment  DeploymentView                 `json:"deployment"`
 			Transitions []*domain.DeploymentTransition `json:"transitions"`
+			Pull        *deploy.PullState              `json:"pull,omitempty" doc:"Its image pull, while it starts and for deploy.pull.keep after (when the container backend reports pulls)."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-deployment", Method: http.MethodGet, Path: "/v1/deployments/{id}", Tags: tags,
-		Summary: "One deployment with its state history"},
+		Summary: "One deployment with its state history",
+		Description: "Includes `pull`, the image pull of a starting deployment: phase, bytes done and total, per-layer progress, a smoothed speed and the time left. " +
+			"Live updates of it are `deployment.pull` events (typed `kild.live.v1.ImagePull`, ephemeral) on the `env.<id>` topic of GET /v1/live and /v1/live/stream."},
 		func(ctx context.Context, in *idPath) (*depDetail, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -125,6 +129,9 @@ func (s *Server) registerDeploy() {
 			}
 			out := &depDetail{}
 			out.Body.Deployment, out.Body.Transitions = deploymentView(d), ts
+			if p, ok := s.deploy.Pull(d.ID); ok {
+				out.Body.Pull = &p
+			}
 			return out, nil
 		})
 
@@ -170,7 +177,14 @@ func (s *Server) registerDeploy() {
 			}
 			d := serving[in.ID]
 			if d == nil || d.State != domain.DeployActive {
-				return nil, problem(http.StatusConflict, "not_running", "Not running", "Only a running deployment can be restarted. Redeploy instead.")
+				why := "Nothing of it is running"
+				if d != nil {
+					why = "Its deployment is " + string(d.State) + ", not running"
+				} else if last, lerr := s.st.ListDeployments(ctx, store.DeploymentFilter{ResourceID: in.ID}, store.Page{Limit: 1}); lerr == nil && len(last.Items) > 0 {
+					why = "Its last deployment " + string(last.Items[0].State) + " and nothing of it is running"
+				}
+				return nil, problem(http.StatusConflict, "not_running", "Not running",
+					why+", so there is no process to restart: a restart starts the running deployment's processes again. Redeploy it instead (right-click › Redeploy, or kild redeploy), after fixing what its deploy logs show.")
 			}
 			if s.deploy.Restarting(in.ID) {
 				return nil, problem(http.StatusConflict, "restarting", "Already restarting", "This service is restarting now.")
@@ -243,6 +257,7 @@ func (s *Server) registerDeploy() {
 	huma.Register(s.api, huma.Operation{OperationID: "resource-logs", Method: http.MethodGet, Path: "/v1/resources/{id}/logs", Tags: []string{"Observability"},
 		Summary: "Recent log lines of a resource", Description: "Oldest first. The filters (q, regex, case, levels, since, until, deploymentId, streams) combine with AND. " +
 			"Each line has a level (error, warn, info, debug): the one its source gave, else detected as the levels filter describes; absent when unknown. " +
+			"A line that started with a [kild:…] marker (logs.markers.scope) has it in `marker` without brackets (step, killed, red, estimated_wait:30, healthcheck:240/300) and `text` without it: the raw line is `[kild:<marker>] <text>`; filters match the text without the marker. " +
 			"Live lines arrive on the resource.<id>.logs topic (WebSocket or /v1/live/stream), or filtered on /v1/resources/{id}/logs/stream."},
 		func(ctx context.Context, in *logsIn) (*struct{ Body []*livev1.LogLine }, error) {
 			p, err := me(ctx)

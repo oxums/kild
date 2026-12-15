@@ -90,6 +90,13 @@ func (e *Engine) releaseMounts(ctx context.Context, snap *Snapshot, w *container
 	return nil
 }
 
+// setCopyUp is volume initialisation's copy (D71): Docker's volume copy-up.
+var setCopyUp = config.NewBool("volumes.copy_up", true,
+	config.Desc("Copy the image's files into new volumes", "Like Docker: a new, empty volume mounted where the image has files gets those files with their owners and modes before the service first starts, "+
+		"so images that run as a non-root user (n8n, Odoo, LibreChat…) can write their data. Off: new volumes start empty, their root owned by the service's user. "+
+		"Volumes that already hold data are never touched either way."),
+	scoped)
+
 var setGroupTimeout = config.NewDuration("deploy.volumes.group_timeout", 2*time.Second, config.UnitOf("ms"), config.Range(100, 60_000), config.IsAdvanced(),
 	config.Desc("Size group lookup timeout", "How long the environment view waits for the volume driver to report its size groups' usage before showing estimates."))
 
@@ -122,6 +129,49 @@ func (e *Engine) VolumeGroups(ctx context.Context, env *domain.Environment, doc 
 			continue
 		}
 		out[gid] = res.Msg.Group
+	}
+	return out
+}
+
+// VolumeUsage is what the volume driver says of one volume's data.
+type VolumeUsage struct {
+	UsedBytes uint64
+	Exists    bool // false: the driver has no such volume (never deployed, or deleted)
+}
+
+// VolumeUsage asks the environment's volume driver how much each volume of
+// doc uses, keyed by volume resource id. The drivers measure cheaply on their
+// side (zfs "used", btrfs qgroups, else a directory walk cached for the
+// driver's usageCacheSeconds). Volumes the driver could not answer for, and
+// every volume when no driver is bound, are left out: callers keep what they
+// knew. ctx bounds the whole call. shortcut: one call per volume, sequential
+// (the contract has no batch call); parallelise if environments get many volumes.
+func (e *Engine) VolumeUsage(ctx context.Context, env *domain.Environment, doc *domain.Document) map[string]VolumeUsage {
+	if doc == nil {
+		return nil
+	}
+	b, err := e.bindings(ctx, e.chain(env.ProjectID, env.ID), doc, &domain.Resource{})
+	if err != nil || b[KindVolume] == "" {
+		return nil
+	}
+	v, err := e.comps.Volume(b[KindVolume])
+	if err != nil {
+		return nil
+	}
+	out := map[string]VolumeUsage{}
+	for id, r := range doc.Resources {
+		if r == nil || r.Kind != domain.KindVolume {
+			continue
+		}
+		res, err := v.Usage(ctx, connect.NewRequest(&volumev1.UsageRequest{VolumeId: volumeKey(env.ID, id)}))
+		switch {
+		case err == nil:
+			out[id] = VolumeUsage{UsedBytes: res.Msg.UsedBytes, Exists: true}
+		case connect.CodeOf(err) == connect.CodeNotFound:
+			out[id] = VolumeUsage{}
+		case ctx.Err() != nil:
+			return out
+		}
 	}
 	return out
 }

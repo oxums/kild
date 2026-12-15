@@ -120,7 +120,7 @@ func (s *Server) templateImage(m *templates.Meta, chain config.Chain) string {
 	if t == nil {
 		return ""
 	}
-	plan, err := templates.Render(t, templates.RenderInput{Options: func(in templates.Input) []string { return s.inputOptions(in, chain) }})
+	plan, err := templates.Render(t, templates.RenderInput{Options: func(in templates.Input, _ map[string]string) []string { return s.inputOptions(in, chain) }})
 	if err != nil {
 		return ""
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -11,12 +12,22 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/build"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 )
+
+var commitLike = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
+
+// SetInlineMax bounds a service's inline Dockerfile (dockerfileInline, D72);
+// the API refuses a larger one when it is staged, the build when it runs.
+var SetInlineMax = config.NewInt("deploy.build.dockerfile_inline_max_bytes", 64*1024,
+	config.Desc("Inline Dockerfile size", "The largest inline Dockerfile a service may set (its Build settings, or a template's build.dockerfile_inline). A longer one belongs in the repository."),
+	config.UnitOf("B"), config.Range(1024, 1<<20))
 
 // build runs the builder and returns the image to run ("" when the
 // deployment failed and that is recorded). A build interrupted by a crash
@@ -35,6 +46,13 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		_, err := e.fail(ctx, d, domain.DeployFailed, missingBinding(KindBuilder))
 		return "", err
 	}
+	cfg := specOf(snap.Resource).Config
+	if n, limit := len(cfg.DockerfileInline), SetInlineMax.Get(e.cfg, config.Instance); n > limit {
+		_, err := e.fail(ctx, d, domain.DeployFailed, fmt.Sprintf("The inline Dockerfile is %d bytes, over the %d-byte limit (deploy.build.dockerfile_inline_max_bytes). "+
+			"Commit it to the repository and clear the service's inline Dockerfile, or raise that setting.", n, limit))
+		return "", err
+	}
+	id, toDockerfile := e.dockerfileBuilder(ctx, snap, id, cfg.Builder == "dockerfile" || cfg.Builder != "actions" && cfg.DockerfileInline != "")
 	b, err := e.comps.Builder(id)
 	if err != nil {
 		return "", err
@@ -43,20 +61,27 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	cfg := specOf(snap.Resource).Config
 	ref := ""
-	if snap.Git.Branch != "" {
-		ref = "refs/heads/" + snap.Git.Branch
+	switch b := snap.Git.Branch; {
+	case strings.HasPrefix(b, "refs/"), commitLike.MatchString(b): // a tag or commit (templates: Compose's #ref)
+		ref = b
+	case b != "":
+		ref = "refs/heads/" + b
 	}
-	src, notes, err := build.ResolveSource(ctx, e.comps, snap.repo(), ref, snap.CommitSha)
-	for _, n := range notes {
-		e.logs(d.ResourceID, d.ID, "build", "Note: "+n)
+	src := &builderv1.Source{} // no repository: an empty build context for the inline Dockerfile
+	if snap.repo() != "" {
+		var notes []string
+		src, notes, err = build.ResolveSource(ctx, e.comps, snap.repo(), ref, snap.CommitSha)
+		for _, n := range notes {
+			e.logs(d.ResourceID, d.ID, "build", "Note: "+n)
+		}
+		if err != nil {
+			_, ferr := e.fail(ctx, d, domain.DeployFailed, "Nothing to build from: "+err.Error())
+			return "", ferr
+		}
+		src.RootDir = cfg.RootDirectory
 	}
-	if err != nil {
-		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Nothing to build from: "+err.Error())
-		return "", ferr
-	}
-	src.RootDir = cfg.RootDirectory
+	src.DockerfileInline = cfg.DockerfileInline
 	req := &builderv1.BuildRequest{
 		BuildId:   d.ID,
 		Source:    src,
@@ -64,8 +89,12 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		Resources: &builderv1.BuildResources{TimeoutMs: uint32(min(timeout.Milliseconds(), 1<<31))},
 		ImageRef:  strings.ToLower(fmt.Sprintf("%s/%s/%s:%s", e.imageRepo(snap), snap.ProjectID, d.ResourceID, d.ID)),
 	}
-	if cfg.Builder == "dockerfile" && cfg.DockerfilePath != "" {
+	if cfg.Builder == "dockerfile" && cfg.DockerfileInline == "" {
+		// A Dockerfile path is what tells another builder (b/railpack) to build the Dockerfile; b/dockerfile searches its names without one.
 		req.Source.ConfigPath = cfg.DockerfilePath
+		if req.Source.ConfigPath == "" && !toDockerfile {
+			req.Source.ConfigPath = "Dockerfile"
+		}
 	}
 	if len(snap.BuildSecrets) > 0 {
 		open, err := e.openEnv(ctx, d, nil, snap.BuildSecrets)
@@ -106,6 +135,8 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		for stream.Receive() {
 			msg := stream.Msg()
 			switch ev := msg.Event.(type) {
+			case *builderv1.BuildResponse_StepStarted:
+				e.logs(d.ResourceID, d.ID, "build", logmark.Step(ev.StepStarted.Name))
 			case *builderv1.BuildResponse_Log:
 				e.logs(d.ResourceID, d.ID, "build", strings.Split(strings.TrimRight(ev.Log.Text, "\n"), "\n")...)
 			case *builderv1.BuildResponse_StepFinished:
@@ -114,7 +145,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 					stats.Cached++
 				}
 				if ev.StepFinished.Error != "" {
-					e.logs(d.ResourceID, d.ID, "build", "ERROR: "+ev.StepFinished.Error)
+					e.logs(d.ResourceID, d.ID, "build", logmark.Color("red", "ERROR: "+ev.StepFinished.Error))
 				}
 			case *builderv1.BuildResponse_Result:
 				result = ev.Result

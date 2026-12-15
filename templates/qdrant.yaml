@@ -1,0 +1,52 @@
+# Qdrant vector database. Format: docs/templates.md.
+# Sources: https://qdrant.tech/documentation/ (guides/installation, guides/security: an API
+# key via QDRANT__SERVICE__API_KEY, a read-only key via QDRANT__SERVICE__READ_ONLY_API_KEY,
+# health endpoints need no key; guides/configuration: QDRANT__SECTION__KEY variables;
+# concepts/snapshots: full storage snapshots for one node, restored only at start with
+# --storage-snapshot; guides/usage-statistics: QDRANT__TELEMETRY_DISABLED turns the
+# anonymous reports off). Image qdrant/qdrant, REST on 6333, gRPC on 6334, data in
+# /qdrant/storage. Snapshots are written to /qdrant/snapshots, outside the volume; backups
+# make one, copy it out and delete it (core/backup).
+services:
+  qdrant:
+    image: qdrant/qdrant:${VERSION}
+    environment:
+      QDRANT__SERVICE__API_KEY: ${{ secret(32) }}
+      QDRANT__SERVICE__READ_ONLY_API_KEY: ${{ secret(32) }}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    ports: ["6333", "6334"]
+    volumes:
+      - data:/qdrant/storage
+    x-kild:
+      name: Qdrant
+      kind: database
+      icon: { kind: svgl, value: qdrant }
+      engine: qdrant
+      port: 6333
+      connect: [QDRANT_URL, QDRANT_API_KEY]
+      exports:
+        QDRANT_HOST: ${{ KILD_PRIVATE_DOMAIN }}
+        QDRANT_PORT: "6333"
+        QDRANT_GRPC_PORT: "6334"
+        QDRANT_API_KEY: ${{ QDRANT__SERVICE__API_KEY }}
+        QDRANT_READ_ONLY_API_KEY: ${{ QDRANT__SERVICE__READ_ONLY_API_KEY }}
+        QDRANT_URL: http://${{ KILD_PRIVATE_DOMAIN }}:6333
+volumes:
+  data:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: qdrant
+  title: Qdrant
+  description: Vector database for semantic search and RAG, with filters on payloads.
+  category: database
+  tags: [vector, embeddings, search, ai, rag, qdrant]
+  icon: { kind: svgl, value: qdrant }
+  docs: https://qdrant.tech/documentation/
+  quickAdd: true
+  order: 6
+  inputs:
+    - name: VERSION
+      title: Version
+      setting: ui.add.versions.qdrant
+      default: v1.20.3

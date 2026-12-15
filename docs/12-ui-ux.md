@@ -26,6 +26,10 @@ Rules that keep it fast:
 - Time series use uPlot and nothing heavier.
 - One multiplexed event connection per tab, with separate streams for logs and terminals.
 
+## What applying needs
+
+Each staged change carries its impact (D74, [20-service-settings.md](20-service-settings.md#what-a-change-needs)): `none` takes effect at once, `restart` restarts with the running image (no rebuild), `deploy` builds. Changes that need nothing apply as soon as they are staged (`envs.changes.instant_apply`), so the form's Stage button reads **Apply** when every edit is such a change; the canvas pill reads **Deploy**, **Restart** or **Apply** for the most the draft needs, with a tooltip saying why; Review shows a Deploy, Restart or Instant badge per change and its primary action follows. Words swap in place inside a slot as wide as the widest word, with a short spring and blur, so nothing moves.
+
 ## Canvas
 
 - Resources as nodes, with status, replica count, domain and a staged-change highlight.

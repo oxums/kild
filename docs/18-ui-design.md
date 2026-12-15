@@ -27,7 +27,7 @@ A rounded panel with a dotted grid, on Kild's own canvas engine (`web/src/canvas
 
 ### Service node
 
-- Icon and name (Cal Sans) at the top left. Below it the public URL, if there is one.
+- Icon and name (Cal Sans) at the top left. Below it, above the status, the public URL once a domain is applied (D75): the first applied web domain (generated first, then custom; staged ones wait for Apply) as a link that opens a new tab, cut at the end with a plain ellipsis, the full URL in its tooltip. With more domains a `+N` chip follows; hovering, clicking or tabbing to it opens a popover with the others, each a link with its DNS status and a copy button. The line's height is always reserved, so nothing moves when a domain arrives. TCP and UDP ports are not shown (Settings › Networking lists them).
 - A status line at the bottom left: a green dot and "Running", a purple spinner and "Building…", and so on.
 - Four **sparklines** stacked on the right edge: the last **5 minutes** of network in, network out, RAM and CPU, top to bottom, in the metric colours. No axes, no labels.
 - **Selected** nodes get a thick white border.
@@ -40,7 +40,7 @@ A volume attached to a service is drawn as a footer tab under the node, not as a
 - **Single-file attach** (file mounts, see "File mounts" in 17-adopted-features.md). A mounted file is a footer tab too: a file icon, the file name (`nginx.conf`) on the left, its size on the right, and a small `↻` mark when it has live reload. Files share the tab stack with volumes, volumes first. Past `ui.canvas.attach.max_tabs` rows (default 4) the rest collapse into one `+2 files` tab that opens the Config files tab.
 - **Each tab is selectable on its own** (its own ring; the service ring excludes it) and opens its own panel: a volume opens the volume panel, a file opens the file editor with variable completion and the rendered preview.
 - **Attaching**: drop a volume card onto a service (the service rings and lifts while it accepts the drop), the node's context menu (Attach volume…: an unattached volume or a new one; Mount file… arrives in P2), or the Volume entry of the add picker with "Attach to". A service at the limit shows the action disabled with the reason. Detach and delete always confirm; delete asks to type the name when the volume holds data.
-- **Volume panel**: name, editable mount path (Enter saves, Esc cancels), a usage bar, grow-only resize (sizes from `ui.add.volume_sizes`), Detach and Delete. Browse files and Snapshot show disabled until P2.
+- **Volume panel**: name, editable mount path (Enter saves, Esc cancels), a usage bar, grow-only resize (sizes from `ui.add.volume_sizes`), Detach and Delete. Browse files and Snapshot show disabled until P2. Fix permissions… (D71) sits above Detach; its tip names the owner it would use. A crash that says "permission denied" on a volume gets the same button in its deployment sheet.
 - **Rules**: each mount path is unique in the service, and a file cannot sit inside a volume's mount path unless it uses the volume's `subPath`. Several volumes still mean single replica (D46 does not change the single-writer rule). `KILD_VOLUMES` lists all of them.
 
 ### Wires
@@ -78,10 +78,10 @@ Every surface has a **custom, compact context menu** (D32). The browser's menu i
 | Surface | Entries (at least) |
 |---|---|
 | Empty canvas | Add service, Add database, Add volume, From template, Paste, Select all, Auto-layout, Zoom to fit, Reset view, Add note (P2b), Export architecture (P2b) |
-| Service node | Open, Rename, Change icon, Copy (URL, internal hostname, id), Open URL, Redeploy, Restart, Rollback, Deployments, Variables, Metrics, Shell (P2), Duplicate, Copy to environment, Attach volume…, Mount file… (P2), Settings, Delete |
+| Service node | Open URL first when there is an applied domain (a submenu with one row per domain when there are several, O opens the first; D75), Open, Rename, Change icon, Copy (URL, a submenu with several domains; internal hostname, id), Redeploy, Restart, Rollback, Deployments, Variables, Metrics, Shell (P2), Duplicate, Copy to environment, Attach volume…, Mount file… (P2), Settings, Delete |
 | Several nodes | Redeploy all, Restart all, Group, Copy, Copy to environment, Delete |
 | Wire | Show references (opens the Variables tab filtered to them), Show traffic |
-| Volume tab | Open, Browse files (P2), Snapshot (P2), Resize, Change mount path, Copy (name, mount path, id), Detach, Delete |
+| Volume tab | Open, Browse files (P2), Snapshot (P2), Resize, Change mount path, Fix permissions… (P2b, D71: confirms, owner editable), Copy (name, mount path, id), Detach, Delete |
 | File tab | Edit, Change path, Copy content, Download, Detach, Delete |
 | Deployment card | Open, Build logs, Runtime logs, Redeploy, Rollback to this, Abort, Copy commit SHA, Open commit on GitHub, Diff with live |
 | Variable row | Copy name, Copy value, Reveal, Reference, Seal, Delete |
@@ -104,6 +104,8 @@ Opens on the right when a node is selected.
 ### Deployment page
 
 Opened by a card's arrow. Build logs, runtime logs, and the diff against the previous deployment (commits, config, variables, image digest, components used). **Runtime logs live here**, not in the panel. Rollback, redeploy, restart and abort are on the page.
+
+While the deployment pulls its image, a **pull card** sits under the deploy logs (D83): the image, one bar with bytes, %, speed and time left (a sweeping bar while the registry has not named the sizes), then "Extracting…", and a disclosure with one tiny bar per layer (Waiting, Downloading, Verifying, Extracting, Done, Already here). It folds away with a spring `ui.pull.linger` after a success and stays on failure with what to do. The canvas card and the deployment card read "Pulling 42%" meanwhile.
 
 ### Log views
 
@@ -145,6 +147,23 @@ A Notion-style popover, opened from a service's icon.
   - Reference implementation: `kalm/interfaces/shared/tools/pack_twemoji.mjs`, `TWEMOJI_PACK.md`, `ICON_PACK.md`, and the reader in `kalm/interfaces/web/app/lib/eventLook.ts` (`parseTwemojiPack`, `expandTwemoji`, `parseIconPack`), with its round-trip test `twemoji.test.ts`.
   - Built (emoji): `web/tools/twemoji/pack.ts` (`bun run gen:twemoji`), format and Kild's changes to it (keywords in `KEL1`, `defs`/`clipPath` shapes) in `web/tools/twemoji/PACKS.md`; packs in `web/src/assets/twemoji/`, reader `web/src/panel/emoji.ts`, drawn by `web/src/panel/Twemoji.tsx` everywhere an emoji shows. Settings `ui.emoji.preload`, `ui.emoji.preload_delay`, `ui.emoji.fade_in`.
 - The icon is stored on the resource as `{kind: emoji|lucide|svgl|upload, value}`.
+
+## Setting links
+
+Every setting has one address and every mention of it is a way to change it (D68).
+
+| Link | Opens |
+|---|---|
+| `/settings#ui.motion.speed` | Settings at that row: its group in the sidebar, Advanced expanded if needed, a search that hides it cleared, scrolled to the middle (instantly with reduced motion), keyboard on its control, an accent ring and tint that fade over `ui.settings.highlight_duration` plus a small spring pop. Back, forward and reload repeat it |
+| `/settings?scope=project:prj_1#router.maintenance.allow_team` | The same, editing at that scope (`instance`, or `workspace`/`project`/`environment` with an id). The list shows only settings allowed there; a chip says where changes go and clears the scope |
+| `/settings#cmp_docker:socket` or `/settings#c/container:socket` | Forwards to `/components/cmp_docker#socket`: the component page with Configure open, the field's section and Advanced open, the field lit up. The component name picks its default instance |
+| `/settings?q=…` | A search, as before |
+
+- **Search by key**: a key typed or pasted whole (also with VS Code's `@id:`, quotes, backticks or a trailing full stop) ranks first, its group leads and its row lights up; Enter moves the keyboard to it. Part of a key (`progress_interval`) or a prefix (`router.maintenance.`) matches too. Component fields are searchable by key, title, instance name or component (`c/container`).
+- **`SettingLink`** (`web/src/settings/SettingLink.tsx`): the key in mono with a dotted underline; hover shows title, current value, where it comes from and the description; click opens the link; context menu: Open setting, Copy key, Copy link, Reset to default… (confirmed). `SettingText` turns known keys in any text into links by matching the loaded definitions. Used in toasts, confirmations, empty states, field hints and errors, `ErrorNote`, problem cards, doctor checks and fixes, schema form hints, router errors.
+- **Copy link** in a row's context menu copies the hash form. The command palette's setting results open the hash link.
+- **Components** in Settings lists every mounted instance (status dot, name, kind, component); a row opens Configure on the component page rather than embedding the form, which keeps the lifecycle, Test connection and the "reconfigure while in use" confirmation in one place.
+- **Server** settings (admins) follow the dashboard's own in the sidebar, grouped by their first key segment, and are written at the instance scope.
 
 ## Phasing
 

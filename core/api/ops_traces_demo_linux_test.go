@@ -54,7 +54,9 @@ func TestObservabilityP2Demo(t *testing.T) {
 		"logsPort": 20001, "metricsPort": 20002, "tracesPort": 20003, "binDir": os.Getenv("KILD_OBS_DEMO_BIN"), "dataDir": dataDir, "mode": mode,
 		"readyWaitSeconds": 120, "downloadTimeoutSeconds": 600, "traces": true}}, &vic)
 	for deadline := time.Now().Add(3 * time.Minute); ; time.Sleep(100 * time.Millisecond) {
-		var v struct{ Instance struct{ State, Reason string } }
+		var v struct {
+			Instance struct{ State, Reason string }
+		}
 		owner.ok("GET", "/v1/components/"+vic.ID, nil, &v)
 		if v.Instance.State == "serving" {
 			break
@@ -100,7 +102,9 @@ func TestObservabilityP2Demo(t *testing.T) {
 	for _, s := range trace.Spans {
 		t.Logf("  span %-22s %-7s %6dµs error=%v %s (service.name=%s)", s.Name, s.Kind, s.DurationUs, s.Error, s.StatusMessage, s.Service)
 	}
-	var search struct{ Items []struct{ TraceID, RootName string } }
+	var search struct {
+		Items []struct{ TraceID, RootName string }
+	}
 	owner.ok("GET", "/v1/projects/"+pid+"/traces?errors=true&q=%40http.route%3D%2Fcheckout", nil, &search)
 	if len(search.Items) != 1 || search.Items[0].TraceID != traceID || search.Items[0].RootName != "POST /checkout" {
 		t.Fatalf("search: %+v", search.Items)
@@ -124,7 +128,9 @@ func TestObservabilityP2Demo(t *testing.T) {
 	wait := func(want string) {
 		t.Helper()
 		start := time.Now()
-		var got struct{ State struct{ State, Message string } }
+		var got struct {
+			State struct{ State, Message string }
+		}
 		for deadline := time.Now().Add(30 * time.Second); got.State.State != want; time.Sleep(100 * time.Millisecond) {
 			owner.ok("GET", "/v1/projects/"+pid+"/monitors/"+m.ID, nil, &got)
 			if time.Now().After(deadline) {

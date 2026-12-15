@@ -8,7 +8,10 @@ import (
 	"os"
 	"strings"
 
+	"connectrpc.com/connect"
+
 	"github.com/lu2000luk/kild/core/component"
+	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
 )
 
@@ -44,6 +47,24 @@ func Dial(socket, tokenFile string) (*Client, error) {
 	}}
 	hc := &http.Client{Transport: bearer{"Bearer " + strings.TrimSpace(string(tok)), tr}}
 	return &Client{Agent: agentv1connect.NewAgentServiceClient(hc, base), HTTP: hc}, nil
+}
+
+// Components lists the instances the agent runs, with their (redacted) config.
+func (c *Client) Components(ctx context.Context) ([]*agentv1.ComponentInstance, error) {
+	res, err := c.Agent.ListComponents(ctx, connect.NewRequest(&agentv1.ListComponentsRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	return res.Msg.Components, nil
+}
+
+// PutComponent reconfigures (or creates) the agent's instance called name; cfg is merged over the schema defaults.
+func (c *Client) PutComponent(ctx context.Context, name, component string, cfg []byte) (*agentv1.ComponentInstance, error) {
+	res, err := c.Agent.PutComponent(ctx, connect.NewRequest(&agentv1.PutComponentRequest{Name: name, Component: component, Config: cfg}))
+	if err != nil {
+		return nil, err
+	}
+	return res.Msg.Component, nil
 }
 
 // Conn reaches a host-side component instance by name ("container", "dir").

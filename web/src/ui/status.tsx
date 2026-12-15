@@ -4,6 +4,8 @@ import type { DeploymentState, Resource } from "@/api/types";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
+import { pullStatusLabel } from "@/lib/pull-format";
+import { usePull } from "@/live/pull";
 import { SpinnerClassic } from "./spinners";
 import { Tip } from "./tooltip";
 
@@ -140,7 +142,8 @@ export function serviceStatus(status: Resource["status"] | undefined, notDeploye
   const waking = status.state === "sleeping" && /^waking/i.test(status.message ?? "");
   return {
     state: status.state,
-    label: restarting ? "Restarting…" : waking ? "Waking…" : stateLabel(status.state),
+    // Failed because a dependency failed (D80): name it, so the card says which one to fix.
+    label: restarting ? "Restarting…" : waking ? "Waking…" : status.state === "failed" && status.blockedBy ? `${status.blockedBy} failed` : stateLabel(status.state),
     tone: restarting ? "restarting" : waking ? "building" : stateTone(status.state),
     lastDeployFailed: !!status.lastDeployFailed,
     restarting,
@@ -157,36 +160,46 @@ export function ServiceStatus({
   status,
   className,
   notDeployedLabel,
+  problem,
 }: {
   status: Resource["status"] | undefined;
   className?: string;
   notDeployedLabel?: string;
+  /** What its router can't serve (D78): shown as a "Not reachable" pill when no failed deploy is. */
+  problem?: string;
 }) {
   const s = serviceStatus(status, notDeployedLabel);
+  // While its image is pulled: "Pulling 42%" instead of "Deploying…" (D83).
+  const pulling = pullStatusLabel(usePull(status?.state === "deploying" ? status.deploymentId : undefined));
   const spring = useSpring("bouncy");
   const reduce = useReduce();
+  const pill = s.lastDeployFailed
+    ? { key: "failed", label: "Last deploy failed", tip: status?.message || "The newest deployment failed; the previous one is still serving." }
+    : problem
+      ? { key: "route", label: "Not reachable", tip: problem }
+      : null;
   return (
     <span className="relative inline-flex max-w-full min-w-0">
       <AnimatePresence initial={false}>
-        {s.lastDeployFailed && (
+        {pill && (
           <motion.span
-            key="failed"
+            key={pill.key}
             initial={{ opacity: 0, scale: reduce ? 1 : 0.6, y: reduce ? 0 : 4 }}
             animate={{ opacity: 1, scale: 1, y: 0, transition: spring }}
             exit={{ opacity: 0, scale: reduce ? 1 : 0.8, transition: { duration: 0.12 } }}
             style={{ transformOrigin: "left bottom" }}
             className="absolute bottom-full left-0 mb-1 flex w-max"
           >
-            <Tip content={status?.message || "The newest deployment failed; the previous one is still serving."}>
+            <Tip content={pill.tip}>
               <span className="inline-flex h-4 max-w-full items-center gap-1 truncate rounded-full bg-crashed/12 pr-1.5 pl-1 font-sans text-2xs leading-4 font-medium whitespace-nowrap text-crashed shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-crashed)_25%,transparent)]">
                 <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-crashed" />
-                Last deploy failed
+                {pill.label}
               </span>
             </Tip>
           </motion.span>
         )}
       </AnimatePresence>
-      <StatusLine state={s.state} label={s.label} tone={s.tone} className={className} />
+      <StatusLine state={s.state} label={pulling ?? s.label} tone={s.tone} className={cn("tabular", className)} />
     </span>
   );
 }

@@ -257,9 +257,11 @@ type Capabilities struct {
 	RuleFields  []string `protobuf:"bytes,11,rep,name=rule_fields,json=ruleFields,proto3" json:"rule_fields,omitempty"`
 	RuleActions []string `protobuf:"bytes,12,rep,name=rule_actions,json=ruleActions,proto3" json:"rule_actions,omitempty"`
 	// Serves HttpRoute.pages and HttpRoute.maintenance.
-	CustomPages   bool `protobuf:"varint,13,opt,name=custom_pages,json=customPages,proto3" json:"custom_pages,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	CustomPages bool `protobuf:"varint,13,opt,name=custom_pages,json=customPages,proto3" json:"custom_pages,omitempty"`
+	// Honours Maintenance.bypass_secret (team members get through, D66).
+	MaintenanceTeamBypass bool `protobuf:"varint,14,opt,name=maintenance_team_bypass,json=maintenanceTeamBypass,proto3" json:"maintenance_team_bypass,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -379,6 +381,13 @@ func (x *Capabilities) GetRuleActions() []string {
 func (x *Capabilities) GetCustomPages() bool {
 	if x != nil {
 		return x.CustomPages
+	}
+	return false
+}
+
+func (x *Capabilities) GetMaintenanceTeamBypass() bool {
+	if x != nil {
+		return x.MaintenanceTeamBypass
 	}
 	return false
 }
@@ -628,15 +637,33 @@ func (x *TlsPolicy) GetPrivateKeyPem() string {
 
 // The pages a router serves for a route while the app cannot answer. HTML
 // with the placeholders {{request_id}} and {{status}} left for the router;
-// empty: the router's own page.
+// empty: the router's own page. Pages go only to browsers loading a page
+// (core/router.IsBrowser: a browser User-Agent that is no bot or HTTP
+// library, and Accept naming text/html) unless all_clients; every other
+// request gets what it would get with no page: the proxy's own error for
+// upstream errors, a plain 503 with Retry-After (JSON when it accepts JSON)
+// for maintenance, building and starting (D86).
 type RoutePages struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	UpstreamErrorHtml string                 `protobuf:"bytes,1,opt,name=upstream_error_html,json=upstreamErrorHtml,proto3" json:"upstream_error_html,omitempty"` // the upstream refused, crashed or timed out
 	DeployingHtml     string                 `protobuf:"bytes,2,opt,name=deploying_html,json=deployingHtml,proto3" json:"deploying_html,omitempty"`               // no endpoints
 	WakingHtml        string                 `protobuf:"bytes,3,opt,name=waking_html,json=wakingHtml,proto3" json:"waking_html,omitempty"`                        // the activator gave up waiting
 	MaintenanceHtml   string                 `protobuf:"bytes,4,opt,name=maintenance_html,json=maintenanceHtml,proto3" json:"maintenance_html,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// No endpoints while a deployment is on its way (D86): served
+	// instead of deploying_html.
+	BuildingHtml string `protobuf:"bytes,5,opt,name=building_html,json=buildingHtml,proto3" json:"building_html,omitempty"`
+	// What that deployment is doing: queued, waiting, building or deploying.
+	BuildingState string `protobuf:"bytes,6,opt,name=building_state,json=buildingState,proto3" json:"building_state,omitempty"`
+	// Retry-After for the building and deploying pages; 0: 5 seconds.
+	RetryAfterSeconds uint32 `protobuf:"varint,7,opt,name=retry_after_seconds,json=retryAfterSeconds,proto3" json:"retry_after_seconds,omitempty"`
+	// No endpoints, nothing on its way and the newest deployment failed (D86):
+	// served instead of deploying_html, 503 without Retry-After.
+	FailedHtml string `protobuf:"bytes,8,opt,name=failed_html,json=failedHtml,proto3" json:"failed_html,omitempty"`
+	// Serve the pages to any request whose Accept names text/html, not only
+	// to browsers (router.pages.browsers_only off).
+	AllClients    bool `protobuf:"varint,9,opt,name=all_clients,json=allClients,proto3" json:"all_clients,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RoutePages) Reset() {
@@ -697,15 +724,58 @@ func (x *RoutePages) GetMaintenanceHtml() string {
 	return ""
 }
 
+func (x *RoutePages) GetBuildingHtml() string {
+	if x != nil {
+		return x.BuildingHtml
+	}
+	return ""
+}
+
+func (x *RoutePages) GetBuildingState() string {
+	if x != nil {
+		return x.BuildingState
+	}
+	return ""
+}
+
+func (x *RoutePages) GetRetryAfterSeconds() uint32 {
+	if x != nil {
+		return x.RetryAfterSeconds
+	}
+	return 0
+}
+
+func (x *RoutePages) GetFailedHtml() string {
+	if x != nil {
+		return x.FailedHtml
+	}
+	return ""
+}
+
+func (x *RoutePages) GetAllClients() bool {
+	if x != nil {
+		return x.AllClients
+	}
+	return false
+}
+
 // Maintenance mode: answer 503 with the maintenance page, except for the
-// bypass ranges.
+// bypass ranges and team members (D66).
 type Maintenance struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	Active            bool                   `protobuf:"varint,1,opt,name=active,proto3" json:"active,omitempty"`
 	BypassCidrs       []string               `protobuf:"bytes,2,rep,name=bypass_cidrs,json=bypassCidrs,proto3" json:"bypass_cidrs,omitempty"`
 	RetryAfterSeconds uint32                 `protobuf:"varint,3,opt,name=retry_after_seconds,json=retryAfterSeconds,proto3" json:"retry_after_seconds,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Team members get through: a request with cookie
+	// kild_maintenance=<bypass_secret> (exact match) reaches the app. A request
+	// with query parameter kild_bypass=<bypass_secret> gets a 302 to the same
+	// URL without that parameter, setting that cookie (HttpOnly; SameSite=Lax;
+	// Path=/; Secure over HTTPS; Max-Age=bypass_cookie_max_age_seconds). Empty:
+	// off. 22-128 characters of A-Z a-z 0-9 - _ (core/router.ValidBypassSecret).
+	BypassSecret              string `protobuf:"bytes,4,opt,name=bypass_secret,json=bypassSecret,proto3" json:"bypass_secret,omitempty"`
+	BypassCookieMaxAgeSeconds uint32 `protobuf:"varint,5,opt,name=bypass_cookie_max_age_seconds,json=bypassCookieMaxAgeSeconds,proto3" json:"bypass_cookie_max_age_seconds,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *Maintenance) Reset() {
@@ -755,6 +825,20 @@ func (x *Maintenance) GetBypassCidrs() []string {
 func (x *Maintenance) GetRetryAfterSeconds() uint32 {
 	if x != nil {
 		return x.RetryAfterSeconds
+	}
+	return 0
+}
+
+func (x *Maintenance) GetBypassSecret() string {
+	if x != nil {
+		return x.BypassSecret
+	}
+	return ""
+}
+
+func (x *Maintenance) GetBypassCookieMaxAgeSeconds() uint32 {
+	if x != nil {
+		return x.BypassCookieMaxAgeSeconds
 	}
 	return 0
 }
@@ -1920,7 +2004,7 @@ var File_kild_ingress_v1_ingress_proto protoreflect.FileDescriptor
 
 const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\xe0\x03\n" +
+	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\x98\x04\n" +
 	"\fCapabilities\x12)\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x15.kild.ingress.v1.RoleR\x04role\x125\n" +
 	"\ttls_modes\x18\x02 \x03(\x0e2\x18.kild.ingress.v1.TlsModeR\btlsModes\x12%\n" +
@@ -1940,7 +2024,8 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\vrule_fields\x18\v \x03(\tR\n" +
 	"ruleFields\x12!\n" +
 	"\frule_actions\x18\f \x03(\tR\vruleActions\x12!\n" +
-	"\fcustom_pages\x18\r \x01(\bR\vcustomPages\"\x18\n" +
+	"\fcustom_pages\x18\r \x01(\bR\vcustomPages\x126\n" +
+	"\x17maintenance_team_bypass\x18\x0e \x01(\bR\x15maintenanceTeamBypass\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.ingress.v1.CapabilitiesR\fcapabilities\"\xdd\x01\n" +
@@ -1956,18 +2041,27 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\fdns_provider\x18\x02 \x01(\tR\vdnsProvider\x12'\n" +
 	"\x0fcertificate_ref\x18\x03 \x01(\tR\x0ecertificateRef\x12'\n" +
 	"\x0fcertificate_pem\x18\x04 \x01(\tR\x0ecertificatePem\x12&\n" +
-	"\x0fprivate_key_pem\x18\x05 \x01(\tR\rprivateKeyPem\"\xaf\x01\n" +
+	"\x0fprivate_key_pem\x18\x05 \x01(\tR\rprivateKeyPem\"\xed\x02\n" +
 	"\n" +
 	"RoutePages\x12.\n" +
 	"\x13upstream_error_html\x18\x01 \x01(\tR\x11upstreamErrorHtml\x12%\n" +
 	"\x0edeploying_html\x18\x02 \x01(\tR\rdeployingHtml\x12\x1f\n" +
 	"\vwaking_html\x18\x03 \x01(\tR\n" +
 	"wakingHtml\x12)\n" +
-	"\x10maintenance_html\x18\x04 \x01(\tR\x0fmaintenanceHtml\"x\n" +
+	"\x10maintenance_html\x18\x04 \x01(\tR\x0fmaintenanceHtml\x12#\n" +
+	"\rbuilding_html\x18\x05 \x01(\tR\fbuildingHtml\x12%\n" +
+	"\x0ebuilding_state\x18\x06 \x01(\tR\rbuildingState\x12.\n" +
+	"\x13retry_after_seconds\x18\a \x01(\rR\x11retryAfterSeconds\x12\x1f\n" +
+	"\vfailed_html\x18\b \x01(\tR\n" +
+	"failedHtml\x12\x1f\n" +
+	"\vall_clients\x18\t \x01(\bR\n" +
+	"allClients\"\xdf\x01\n" +
 	"\vMaintenance\x12\x16\n" +
 	"\x06active\x18\x01 \x01(\bR\x06active\x12!\n" +
 	"\fbypass_cidrs\x18\x02 \x03(\tR\vbypassCidrs\x12.\n" +
-	"\x13retry_after_seconds\x18\x03 \x01(\rR\x11retryAfterSeconds\"E\n" +
+	"\x13retry_after_seconds\x18\x03 \x01(\rR\x11retryAfterSeconds\x12#\n" +
+	"\rbypass_secret\x18\x04 \x01(\tR\fbypassSecret\x12@\n" +
+	"\x1dbypass_cookie_max_age_seconds\x18\x05 \x01(\rR\x19bypassCookieMaxAgeSeconds\"E\n" +
 	"\n" +
 	"RuleTarget\x127\n" +
 	"\tendpoints\x18\x01 \x03(\v2\x19.kild.ingress.v1.EndpointR\tendpoints\"\x92\b\n" +

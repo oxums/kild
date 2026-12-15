@@ -8,7 +8,7 @@ import { ApiError } from "@/api/api";
 import { toApiError } from "@/api/http";
 import type { ID } from "@/api/types";
 import { bootMode } from "@/app/boot";
-import type { Bucket, BucketKey, BucketObject, KeyPermission, NewBucketKey, ObjectPage, Presigned, Snapshot, SnapshotCapability, SnapshotReason, StagedResult } from "./types";
+import type { Bucket, BucketKey, BucketObject, KeyPermission, NewBucketKey, ObjectPage, Presigned, Snapshot, SnapshotCapability, SnapshotReason, StagedResult, VolumeOwner, FixPermissionsResult } from "./types";
 
 export interface UploadOptions {
   contentType?: string;
@@ -49,6 +49,11 @@ export interface BucketsApi {
   /** Staged into the draft: a new volume, and with `replace` the attachment moves to it. */
   restoreSnapshot(envId: ID, volumeId: ID, snapId: ID, input: { mode: "new" | "replace"; name?: string }): Promise<StagedResult>;
   cloneSnapshot(envId: ID, volumeId: ID, snapId: ID, input: { name?: string }): Promise<StagedResult>;
+
+  /** Who "Fix volume permissions" would give the files to, and whether the driver can (D71). */
+  volumeOwner(envId: ID, volumeId: ID): Promise<VolumeOwner>;
+  /** Gives every file of the volume to `owner` (default: the suggestion), recursively. Confirmed by the caller. */
+  fixVolumePermissions(envId: ID, volumeId: ID, input: { owner?: string }): Promise<FixPermissionsResult>;
 }
 
 // ---- http ----
@@ -143,6 +148,9 @@ export const httpBuckets: BucketsApi = {
   deleteSnapshot: async (envId, volumeId, snapId) => void (await req("DELETE", `${vbase(envId, volumeId)}/${enc(snapId)}`, { query: { confirm: true } })),
   restoreSnapshot: (envId, volumeId, snapId, input) => req("POST", `${vbase(envId, volumeId)}/${enc(snapId)}/restore`, { body: input }),
   cloneSnapshot: (envId, volumeId, snapId, input) => req("POST", `${vbase(envId, volumeId)}/${enc(snapId)}/clone`, { body: input }),
+
+  volumeOwner: (envId, volumeId) => req("GET", `/v1/environments/${enc(envId)}/volumes/${enc(volumeId)}/permissions`),
+  fixVolumePermissions: (envId, volumeId, input) => req("POST", `/v1/environments/${enc(envId)}/volumes/${enc(volumeId)}/fix-permissions`, { body: { ...input, confirm: true } }),
 };
 
 // ---- the active implementation ----

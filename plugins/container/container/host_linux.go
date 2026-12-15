@@ -16,9 +16,12 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/core/mount"
 	"github.com/containerd/containerd/v2/core/runtime/v2/logging"
+	"github.com/opencontainers/image-spec/identity"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"golang.org/x/sys/unix"
 )
@@ -56,6 +59,41 @@ func hostFacts() facts {
 }
 
 func chown(path string, uid, gid uint32) error { return os.Lchown(path, int(uid), int(gid)) }
+
+// lchownAt changes an owner inside r without following a final link. A var
+// so tests can watch it.
+var lchownAt = func(r *os.Root, name string, uid, gid uint32) error { return r.Lchown(name, int(uid), int(gid)) }
+
+func ownerOf(fi fs.FileInfo) (uid, gid uint32) {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		return st.Uid, st.Gid
+	}
+	return 0, 0
+}
+
+// withImageRoot mounts a read-only view of the image's unpacked layers (its
+// files with their own owners, before any user namespace remap) and calls fn
+// with the mount point. The view lives under a lease, so it is cleaned up even
+// if this process dies inside fn.
+func withImageRoot(ctx context.Context, cl *containerd.Client, snapshotter string, img containerd.Image, fn func(string) error) error {
+	ctx, done, err := cl.WithLease(ctx)
+	if err != nil {
+		return fmt.Errorf("take a containerd lease: %w", err)
+	}
+	defer func() { _ = done(context.WithoutCancel(ctx)) }()
+	diffs, err := img.RootFS(ctx)
+	if err != nil {
+		return fmt.Errorf("read the image's layers: %w", err)
+	}
+	sn := cl.SnapshotService(snapshotter)
+	key := fmt.Sprintf("kild-volinit-%d", time.Now().UnixNano())
+	mounts, err := sn.View(ctx, key, identity.ChainID(diffs).String())
+	if err != nil {
+		return fmt.Errorf("open a read-only view of the image: %w", err)
+	}
+	defer func() { _ = sn.Remove(context.WithoutCancel(ctx), key) }()
+	return mount.WithReadonlyTempMount(ctx, mounts, fn)
+}
 
 // shiftOwnership moves a volume's files into the user namespace range at base
 // (see shiftID). It only walks when the top directory is not already owned by

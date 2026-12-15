@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
+import { settingNode } from "@/settings/SettingLink";
 
 export function EmptyState({
   icon: Icon,
@@ -20,7 +21,7 @@ export function EmptyState({
         </div>
       )}
       <div className="font-display text-[15px] text-fg">{title}</div>
-      {body && <div className="max-w-80 text-[13px] text-pretty text-fg-muted">{body}</div>}
+      {body && <div className="max-w-80 text-[13px] text-pretty text-fg-muted">{settingNode(body)}</div>}
       {action && <div className="mt-2">{action}</div>}
     </div>
   );

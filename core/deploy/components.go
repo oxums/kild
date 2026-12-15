@@ -83,6 +83,12 @@ const AgentPrefix = "agent:"
 // (core/agent ensureDefaults); with an agent they are the default bindings.
 var agentInstances = map[string][2]string{KindContainer: {"container", "c/container"}, KindVolume: {"dir", "v/dir"}, KindNetwork: {"bridge", "net/bridge"}}
 
+// AgentKinds are the kinds the agent runs, in the order a deployment needs them.
+var AgentKinds = []string{KindContainer, KindNetwork, KindVolume}
+
+// AgentComponent is the component of the agent's default instance of kind ("c/container"), "" if it runs none.
+func AgentComponent(kind string) string { return agentInstances[kind][1] }
+
 // AgentInstance is the id of the agent's default instance of kind ("agent:container"), if the agent runs that kind.
 func AgentInstance(kind string) (string, bool) {
 	a, ok := agentInstances[kind]

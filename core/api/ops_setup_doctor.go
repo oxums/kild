@@ -15,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/doctor"
+	"github.com/lu2000luk/kild/core/gates"
 )
 
 // doctorProbe inspects the host; tests replace it with a fake.
@@ -53,8 +54,49 @@ func (s *Server) doctorReport(ctx context.Context, groups []string, domain strin
 	}
 	if slices.Contains(groups, doctor.GroupComponents) && s.host != nil {
 		r.Checks = append(r.Checks, doctor.ComponentChecks(s.host.List())...)
+		names := map[string]string{}
+		for _, snap := range s.host.List() {
+			names[snap.ID] = snap.Name
+		}
+		used, err := s.gates.GitHubApprovalsAnywhere(ctx)
+		if err != nil {
+			used = true // cannot tell: warn rather than hide a broken feature
+		}
+		r.Checks = append(r.Checks, accessChecks(s.gates.AllAccess(ctx, false), names, used)...)
 	}
 	return r
+}
+
+// accessChecks reports approve-from-GitHub's permission per source provider
+// (gates.SourceAccess, cached for gates.github.access_recheck). A missing
+// permission warns only when some project turned approve-from-GitHub on
+// (used); otherwise it is noted as skipped, so an unused feature does not
+// make `kild doctor` exit 2.
+func accessChecks(list []*gates.SourceAccess, names map[string]string, used bool) []doctor.Check {
+	out := []doctor.Check{}
+	for _, a := range list {
+		c := doctor.Check{ID: "component." + a.InstanceID + ".approval_checks", Group: doctor.GroupComponents,
+			Title: firstNonEmpty(names[a.InstanceID], a.InstanceID) + ": approve from GitHub", Value: a.Permission}
+		switch {
+		case a.Ready:
+			c.Status, c.Value = doctor.OK, a.Permission+" granted"
+		case a.Error != "":
+			c.Status, c.Value, c.Detail = doctor.Warn, "not checked", "Kild could not ask GitHub whether the App has "+a.Permission+": "+a.Error
+			c.Fix = "Fix the cause above, then run `kild sources --check` (or Check again in Settings › Sources)."
+		case a.Pending == gates.PendingApp:
+			c.Status, c.Value, c.Detail = doctor.Warn, "App lacks "+a.Permission, a.Help
+			c.Fix = "The App's owner adds Checks: Read and write at " + a.AppSettingsURL + ", then each installation accepts it; then run `kild sources --check`."
+		default:
+			c.Status, c.Value, c.Detail = doctor.Warn, "installations have not accepted "+a.Permission, a.Help
+			c.Fix = "An owner of each installation accepts the new permission on its GitHub settings page (links above); then run `kild sources --check`."
+		}
+		if c.Status == doctor.Warn && !used {
+			c.Status = doctor.Skip
+			c.Detail = "No project uses approve from GitHub (gates.github.approvals), so this is only a note. " + c.Detail
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 func (s *Server) registerDoctor() {

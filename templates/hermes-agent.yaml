@@ -1,0 +1,108 @@
+# Hermes Agent (Nous Research): a self-improving AI agent with memory, skills, scheduled tasks and
+# messaging gateways (Telegram, Discord, Slack…), here with its Webapp (Hermes Desktop in the browser).
+# Followed the official image and Docker guide:
+#   https://hermes-agent.nousresearch.com/docs/user-guide/docker   (gateway run, port 9120 Webapp with the webapp: block in
+#                                                                   config.yaml, host 0.0.0.0, public_url, dashboard.trusted_proxies,
+#                                                                   HERMES_DASHBOARD_BASIC_AUTH_* sign-in, API_SERVER_* on 8642)
+#   https://github.com/NousResearch/hermes-agent/blob/main/docker-compose.yml   (HERMES_HOME /opt/data, one gateway per data dir)
+#   https://github.com/NousResearch/hermes-agent/blob/main/Dockerfile           (s6-overlay ENTRYPOINT, kept: it seeds
+#                                                                                config.yaml and drops to the hermes user)
+# Every start adds the webapp: and dashboard: blocks to /opt/data/config.yaml when they are missing,
+# then runs the supervised gateway. Kild's router reaches the Webapp from the private network, hence
+# the private ranges as trusted proxies (Secure cookies behind HTTPS). After adding a custom domain,
+# change webapp.public_url in config.yaml (Terminal or Files tab) and restart.
+# Sign-in is the username and password below (the Superuser setup card shows them). For Nous Portal
+# sign-in instead, run `hermes webapp register --public-url https://<domain>` in the Terminal.
+# Model provider keys can be set here or later in the Webapp (they end up in /opt/data/.env).
+services:
+  hermes:
+    image: nousresearch/hermes-agent:${VERSION}
+    command: |
+      set -e
+      C="$$HERMES_HOME/config.yaml"
+      touch "$$C"
+      grep -q '^webapp:' "$$C" || printf '\nwebapp:\n  enabled: true\n  host: 0.0.0.0\n  port: 9120\n  public_url: "%s"\n' "$$HERMES_WEBAPP_URL" >> "$$C"
+      grep -q '^dashboard:' "$$C" || printf '\ndashboard:\n  trusted_proxies: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fd00::/8"]\n' >> "$$C"
+      exec hermes gateway run
+    environment:
+      HERMES_WEBAPP_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      HERMES_DASHBOARD_BASIC_AUTH_USERNAME: ${ADMIN_USER}
+      HERMES_DASHBOARD_BASIC_AUTH_PASSWORD: ${{ secret(24) }}
+      HERMES_DASHBOARD_BASIC_AUTH_SECRET: ${{ secret(48) }}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      # The OpenAI-compatible API server, for your other services (private network only).
+      API_SERVER_ENABLED: "${API}"
+      API_SERVER_HOST: 0.0.0.0
+      API_SERVER_KEY: ${{ secret(48, "0123456789abcdef") }}
+    ports: ["9120", "8642"]
+    volumes: ["data:/opt/data"]
+    deploy:
+      resources:
+        limits:
+          memory: ${MEMORY}G
+    x-kild:
+      name: Hermes Agent
+      icon: { kind: lucide, value: brain, color: "#7c5cff" }
+      superuser:
+        title: Hermes Webapp login
+        kind: credentials
+        hint: Sign in to the Webapp. Change the password in HERMES_DASHBOARD_BASIC_AUTH_PASSWORD and restart.
+        from:
+          - env: { user: HERMES_DASHBOARD_BASIC_AUTH_USERNAME, password: HERMES_DASHBOARD_BASIC_AUTH_PASSWORD }
+      domains:
+        - port: 9120
+      exports:
+        HERMES_API_URL: http://${{ KILD_PRIVATE_DOMAIN }}:8642/v1
+        HERMES_API_KEY: ${{ API_SERVER_KEY }}
+volumes:
+  data:
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: hermes-agent
+  title: Hermes Agent
+  description: Nous Research's self-improving AI agent with its Webapp, memory, skills, cron and chat gateways. Bring a model provider key.
+  category: tool
+  tags: [ai, agent, llm, assistant, nous-research]
+  icon: { kind: lucide, value: brain, color: "#7c5cff" }
+  docs: https://hermes-agent.nousresearch.com/docs/user-guide/docker
+  order: 44
+  inputs:
+    - name: ADMIN_USER
+      title: Webapp username
+      default: admin
+      pattern: '[A-Za-z0-9._-]+'
+      description: Signs in to the Webapp with a generated password.
+    - name: OPENROUTER_API_KEY
+      title: OpenRouter API key
+      type: secret
+      description: Optional. One key for many models; or set a provider later in the Webapp.
+    - name: ANTHROPIC_API_KEY
+      title: Anthropic API key
+      type: secret
+      description: Optional.
+    - name: OPENAI_API_KEY
+      title: OpenAI API key
+      type: secret
+      description: Optional.
+    - name: API
+      title: OpenAI-compatible API server
+      type: boolean
+      default: "false"
+      description: Serves the agent on port 8642 to your other services (HERMES_API_URL and HERMES_API_KEY are exported). Private network only.
+    - name: MEMORY
+      title: Memory limit
+      type: number
+      default: "4"
+      min: 2
+      max: 64
+      unit: GiB
+      group: Advanced
+      description: The browser and code tools run inside the container; 4 GiB is comfortable.
+    - name: VERSION
+      title: Version
+      default: v1.0.4
+      group: Advanced
+      description: Tag of nousresearch/hermes-agent.

@@ -510,10 +510,13 @@ function CaretPreview({ a }: { a: Analyzed | null }) {
 function RawEditor({ rows, refs, onStage, onDone }: { rows: Row[]; refs: Refs; onStage: (v: Record<string, string | null>) => Promise<unknown>; onDone(): void }) {
   const editable = Object.fromEntries(rows.filter((r) => !r.sealed && r.change?.op !== "delete").map((r) => [r.name, r.value ?? ""]));
   const sealed = rows.filter((r) => r.sealed);
-  const [text, setText] = useState(() => toDotenv(editable));
+  // Diffed against the variables as the text started: one added or changed meanwhile (a teammate,
+  // another tab) is not in the text, and diffing against the live list would delete or revert it.
+  const [start] = useState(editable);
+  const [text, setText] = useState(() => toDotenv(start));
   const { vars, errors } = parseDotenv(text);
   // Removing a sealed name from the text must not delete it: sealed values aren't in the text at all.
-  const patch = diffVars(editable, vars);
+  const patch = diffVars(start, vars);
   for (const r of sealed) if (r.name in vars) patch[r.name] = vars[r.name]!;
   const count = Object.keys(patch).length;
   // Check references against the text as it stands (this service's variables replaced by the editor's).

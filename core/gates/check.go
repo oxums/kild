@@ -105,6 +105,12 @@ func (g *Gates) Check(ctx context.Context, d *domain.Deployment, snap *deploy.Sn
 			if r != nil {
 				reasons = append(reasons, fmt.Sprintf("Waits for approval (%d of %d so far): approve it in Change requests, with `kild approve %s`, or on GitHub",
 					len(r.Approvals), max(r.Required, 1), r.ID))
+				if r.Source != "" && SetGitHubApprovals.Get(g.o.Config, chainOf(e, proj.WorkspaceID)) {
+					// Cached (gates.github.access_recheck): at most one forge read per interval.
+					if acc, _ := g.Access(ctx, r.Source, false); acc != nil && acc.Help != "" {
+						reasons = append(reasons, strings.TrimSuffix(acc.Help, "."))
+					}
+				}
 			}
 		}
 	}
@@ -116,8 +122,8 @@ func (g *Gates) Check(ctx context.Context, d *domain.Deployment, snap *deploy.Sn
 		if err != nil {
 			return deploy.GateVerdict{}, err
 		}
-		if fail != "" {
-			return deploy.GateVerdict{Fail: fail}, nil
+		if fail.msg != "" {
+			return deploy.GateVerdict{Fail: fail.msg, FailedDeps: fail.deps}, nil
 		}
 		if wait != "" {
 			reasons = append(reasons, wait)
@@ -153,18 +159,30 @@ func (g *Gates) destructive(ctx context.Context, d *domain.Deployment) (bool, er
 	return false, nil
 }
 
+// depFail ends a deployment held by its dependencies: msg is the reason;
+// deps, when set, are the failed dependencies (resource ids) that stopped it,
+// so it is redeployed once they run again (deploy.SetRedeployDependents).
+type depFail struct {
+	msg  string
+	deps []string
+}
+
 // dependencies checks d's dependsOn against the environment's newest
-// deployments (two queries). wait is why it must wait; fail ends it.
-func (g *Gates) dependencies(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot, e *domain.Environment, proj *domain.Project) (wait, fail string, err error) {
+// deployments (two queries). wait is why it must wait; fail ends it: at once
+// when a dependency failed and nothing of it runs (gates.dependencies.on_failure
+// fail, D80), else once gates.dependencies.timeout passes.
+func (g *Gates) dependencies(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot, e *domain.Environment, proj *domain.Project) (wait string, fail depFail, err error) {
 	latest, err := g.o.Store.LatestDeployments(ctx, e.ID)
 	if err != nil {
-		return "", "", err
+		return "", fail, err
 	}
 	serving, err := g.o.Store.ServingDeployments(ctx, e.ID)
 	if err != nil {
-		return "", "", err
+		return "", fail, err
 	}
-	var waits []string
+	chain := chainOf(e, proj.WorkspaceID)
+	failFast := SetDepsOnFailure.Get(g.o.Config, chain) == "fail"
+	var waits, failedNames []string
 	for _, dep := range snap.Resource.DependsOn {
 		cond := dep.Condition
 		if cond == "" {
@@ -193,24 +211,45 @@ func (g *Gates) dependencies(ctx context.Context, d *domain.Deployment, snap *de
 		default: // failed, crashed, cancelled, skipped: an older version may still run
 			if s := serving[dep.Service]; s != nil && s.State == domain.DeployActive {
 				ok = true
+			} else if failFast {
+				failedNames, fail.deps = append(failedNames, name), append(fail.deps, dep.Service)
 			} else {
 				why = fmt.Sprintf("%s is %s and nothing of it runs; redeploy it or remove the dependency", name, l.State)
 			}
 		}
-		if !ok {
+		if !ok && why != "" {
 			waits = append(waits, fmt.Sprintf("%s (%s)", why, cond))
 		}
 	}
+	if len(failedNames) > 0 {
+		names := joinNames(failedNames)
+		then := "this redeploys with it"
+		if !deploy.SetRedeployDependents.Get(g.o.Config, chain) {
+			then = "then redeploy this one"
+		}
+		fail.msg = fmt.Sprintf("%s failed, so this didn't start. Fix %s and redeploy it; %s. "+
+			"(To keep waiting instead, set gates.dependencies.on_failure to wait.)", names, names, then)
+		return "", fail, nil
+	}
 	if len(waits) == 0 {
-		return "", "", nil
+		return "", fail, nil
 	}
-	limit := SetDepsTimeout.Get(g.o.Config, chainOf(e, proj.WorkspaceID))
+	limit := SetDepsTimeout.Get(g.o.Config, chain)
 	if time.Since(d.CreatedAt) > limit {
-		return "", fmt.Sprintf("Waited %s for the services it depends on, which did not get there: %s. "+
+		fail.msg = fmt.Sprintf("Waited %s for the services it depends on, which did not get there: %s. "+
 			"Fix the dependency and redeploy, remove it in the service's Settings › Depends on, or raise gates.dependencies.timeout.",
-			limit.Round(time.Second), strings.Join(waits, "; ")), nil
+			limit.Round(time.Second), strings.Join(waits, "; "))
+		return "", fail, nil
 	}
-	return "Waits for the services it depends on: " + strings.Join(waits, "; "), "", nil
+	return "Waits for the services it depends on: " + strings.Join(waits, "; "), fail, nil
+}
+
+// joinNames is "A", "A and B", "A, B and C".
+func joinNames(n []string) string {
+	if len(n) < 2 {
+		return strings.Join(n, "")
+	}
+	return strings.Join(n[:len(n)-1], ", ") + " and " + n[len(n)-1]
 }
 
 func depName(d *domain.Deployment) string {

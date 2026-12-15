@@ -38,6 +38,33 @@ A break-glass override needs a written reason at least this long; it is audited 
 | Scopes | instance |
 | Environment | `KILD_GATES_BREAK_GLASS_REASON_MIN` |
 
+### `gates.dependencies.on_failure`
+
+**When a dependency fails**
+
+fail: a deployment waiting for a service whose deploy failed (and nothing of it runs) fails at once, naming it, and so do the ones waiting for it in turn. wait: it keeps waiting until gates.dependencies.timeout, in case someone redeploys the dependency meanwhile.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"fail"` |
+| Options | `fail`, `wait` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_GATES_DEPENDENCIES_ON_FAILURE` |
+
+### `gates.dependencies.redeploy`
+
+**Redeploy dependents when a dependency recovers**
+
+A service that failed because a service it depends on failed is redeployed by itself once that service runs again. Off: redeploy it yourself.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_GATES_DEPENDENCIES_REDEPLOY` |
+
 ### `gates.dependencies.timeout`
 
 **Dependency wait limit**
@@ -52,6 +79,21 @@ How long a deployment waits for the services it depends on before it fails, nami
 | Range | 10000 – 6.048e+08 |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_GATES_DEPENDENCIES_TIMEOUT` |
+
+### `gates.github.access_recheck`
+
+**GitHub: permission re-check**
+
+How long Kild trusts what it last read about each GitHub App's checks: write permission, which approve-from-GitHub needs. An installation accepting new permissions (webhook) and Check again re-check at once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `900000` |
+| Unit | ms |
+| Range | 10000 – 6.048e+08 |
+| Scopes | instance |
+| Environment | `KILD_GATES_GITHUB_ACCESS_RECHECK` |
 
 ### `gates.github.approvals`
 

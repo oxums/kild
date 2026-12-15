@@ -135,6 +135,72 @@ func TestRouterMaintenance(t *testing.T) {
 	}
 }
 
+// Team members get through maintenance (D66): the project default comes from
+// router.maintenance.allow_team, the service can override it, and a link is
+// minted per request; switching maintenance on again makes a new secret.
+func TestRouterMaintenanceTeam(t *testing.T) {
+	c := item(t, "router.maintenance-team")
+	p := newProject(t, c)
+	id, host := routerService(t, p, "admin", nil)
+	p.deployOne(t, id)
+	type view struct {
+		Active          bool   `json:"active"`
+		TeamBypass      bool   `json:"teamBypass"`
+		TeamDefault     bool   `json:"teamDefault"`
+		TeamDefaultFrom string `json:"teamDefaultFrom"`
+	}
+	var link struct {
+		URL       string    `json:"url"`
+		ExpiresAt time.Time `json:"expiresAt"`
+	}
+	mint := "/v1/resources/" + id + "/maintenance/bypass-link"
+	wantStatus(t, c.call("POST", mint, nil, nil), 409) // maintenance is off
+
+	var v view
+	c.ok(t, "PUT", "/v1/resources/"+id+"/maintenance", map[string]any{"enabled": true, "confirm": true, "allowTeam": false}, &v)
+	if !v.Active || v.TeamBypass {
+		t.Fatalf("allowTeam false: %+v", v)
+	}
+	wantStatus(t, c.call("POST", mint, nil, nil), 409) // team bypass is off
+
+	// Inherited: the project turns it on.
+	c.ok(t, "PUT", "/v1/config/project/router.maintenance.allow_team?id="+p.ID, map[string]any{"value": true}, nil)
+	c.ok(t, "PUT", "/v1/resources/"+id+"/maintenance", map[string]any{"enabled": true, "confirm": true}, &v)
+	if !v.TeamBypass || !v.TeamDefault || v.TeamDefaultFrom != "project" {
+		t.Fatalf("inherited from the project: %+v", v)
+	}
+	c.ok(t, "POST", mint+"?path=/admin%3Ftab%3D1", nil, &link)
+	secret := func() string {
+		_, q, _ := strings.Cut(link.URL, "kild_bypass=")
+		q, _, _ = strings.Cut(q, "&")
+		return q
+	}
+	first := secret()
+	if !strings.HasPrefix(link.URL, "https://"+host+"/admin?") || !strings.Contains(link.URL, "tab=1") || len(first) < 22 || !link.ExpiresAt.After(time.Now()) {
+		t.Fatalf("link: %+v", link)
+	}
+	// Editing while on keeps links working; off and on again ends them.
+	c.ok(t, "PUT", "/v1/resources/"+id+"/maintenance", map[string]any{"enabled": true, "confirm": true, "message": "Still upgrading"}, &v)
+	c.ok(t, "POST", mint, nil, &link)
+	if secret() != first {
+		t.Error("editing maintenance while on changed the team secret")
+	}
+	c.ok(t, "PUT", "/v1/resources/"+id+"/maintenance", map[string]any{"enabled": false}, &v)
+	wantStatus(t, c.call("POST", mint, nil, nil), 409)
+	c.ok(t, "PUT", "/v1/resources/"+id+"/maintenance", map[string]any{"enabled": true, "confirm": true}, &v)
+	c.ok(t, "POST", mint, nil, &link)
+	if secret() == first {
+		t.Error("switching maintenance on again kept the old team secret")
+	}
+	// The secret never shows in the maintenance view.
+	var raw map[string]any
+	c.ok(t, "GET", "/v1/resources/"+id+"/maintenance", nil, &raw)
+	if strings.Contains(toJSON(raw), secret()) {
+		t.Error("the maintenance view leaks the team secret")
+	}
+	c.ok(t, "PUT", "/v1/resources/"+id+"/maintenance", map[string]any{"enabled": false}, &v)
+}
+
 func TestRouterErrorPages(t *testing.T) {
 	c := item(t, "router.error-pages")
 	p := newProject(t, c)

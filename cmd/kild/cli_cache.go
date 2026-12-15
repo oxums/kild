@@ -371,4 +371,3 @@ func runMirrorPurge(cmd *cobra.Command, upstream string) error {
 	stderr.step("mirror", gOK, fmt.Sprintf("Removed %d images of %s, freed %s", out.Removed, upstream, humanBytes(out.FreedBytes)))
 	return nil
 }
-

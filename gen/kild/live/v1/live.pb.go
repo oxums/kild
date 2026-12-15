@@ -8,12 +8,14 @@
 //   workspace.<id>              projects, members
 //   project.<id>                environments, project config
 //   env.<id>                    resources, revisions, changesets, deployments, status   (logged, resumable)
+//                               and "deployment.pull" image pull progress               (ephemeral)
 //   env.<id>.metrics            1 s metric samples for every resource in the environment (ephemeral)
 //   env.<id>.wires              1 s per-wire traffic for every wire in the environment   (ephemeral)
 //   resource.<id>.logs          log lines                                               (resumable by log seq)
 //   component.<instanceId>      component lifecycle and health
 //   config.<scope>[.<id>]       setting changes at that scope
 //   user                        the signed-in user's own notifications and sessions
+//   audit                       the audit log: instance admins only
 //
 // Logged events carry a global seq > 0 from the event table and can be resumed with from_seq.
 // Ephemeral events carry seq = 0 and are never replayed.
@@ -505,11 +507,14 @@ func (x *Hello) GetHeartbeatMs() uint32 {
 }
 
 type Ack struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Ref           uint32                 `protobuf:"varint,1,opt,name=ref,proto3" json:"ref,omitempty"`
-	Ok            bool                   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
-	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`   // RFC 9457-style human message when !ok
-	Denied        []string               `protobuf:"bytes,4,rep,name=denied,proto3" json:"denied,omitempty"` // topics refused by permissions
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Ref    uint32                 `protobuf:"varint,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	Ok     bool                   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
+	Error  string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`   // RFC 9457-style human message when !ok
+	Denied []string               `protobuf:"bytes,4,rep,name=denied,proto3" json:"denied,omitempty"` // topics refused by permissions
+	// A Subscribe with from_seq 0 gets every event after this seq: the resume point for its
+	// logged topics after a drop, until an event moves it.
+	HeadSeq       uint64 `protobuf:"varint,5,opt,name=head_seq,json=headSeq,proto3" json:"head_seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -570,6 +575,13 @@ func (x *Ack) GetDenied() []string {
 		return x.Denied
 	}
 	return nil
+}
+
+func (x *Ack) GetHeadSeq() uint64 {
+	if x != nil {
+		return x.HeadSeq
+	}
+	return 0
 }
 
 // Events are batched per flush tick (configurable) to cut frame overhead.
@@ -797,6 +809,7 @@ type Event struct {
 	//	*Event_Wires
 	//	*Event_Logs
 	//	*Event_Status
+	//	*Event_Pull
 	Payload       isEvent_Payload `protobuf_oneof:"payload"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -928,6 +941,15 @@ func (x *Event) GetStatus() *StatusChange {
 	return nil
 }
 
+func (x *Event) GetPull() *ImagePull {
+	if x != nil {
+		if x, ok := x.Payload.(*Event_Pull); ok {
+			return x.Pull
+		}
+	}
+	return nil
+}
+
 type isEvent_Payload interface {
 	isEvent_Payload()
 }
@@ -958,6 +980,10 @@ type Event_Status struct {
 	Status *StatusChange `protobuf:"bytes,15,opt,name=status,proto3,oneof"`
 }
 
+type Event_Pull struct {
+	Pull *ImagePull `protobuf:"bytes,16,opt,name=pull,proto3,oneof"`
+}
+
 func (*Event_Json) isEvent_Payload() {}
 
 func (*Event_Patch) isEvent_Payload() {}
@@ -969,6 +995,8 @@ func (*Event_Wires) isEvent_Payload() {}
 func (*Event_Logs) isEvent_Payload() {}
 
 func (*Event_Status) isEvent_Payload() {}
+
+func (*Event_Pull) isEvent_Payload() {}
 
 type JsonMergePatch struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1272,15 +1300,19 @@ func (x *WireTraffic) GetWires() []*Wire {
 }
 
 type LogLine struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Seq           uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
-	TimeMs        int64                  `protobuf:"varint,2,opt,name=time_ms,json=timeMs,proto3" json:"time_ms,omitempty"`
-	Stream        string                 `protobuf:"bytes,3,opt,name=stream,proto3" json:"stream,omitempty"` // "stdout" | "stderr" | "build" | "system"
-	Text          string                 `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
-	DeploymentId  string                 `protobuf:"bytes,5,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
-	Level         string                 `protobuf:"bytes,6,opt,name=level,proto3" json:"level,omitempty"`                    // "error" | "warn" | "info" | "debug" (the telemetry store's levels); empty when unknown
-	TraceId       string                 `protobuf:"bytes,7,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"` // W3C trace id (32 hex) when the line belongs to a trace: OTLP logs, or a JSON line with trace_id/traceId
-	SpanId        string                 `protobuf:"bytes,8,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`    // 16 hex, when known
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	Seq          uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
+	TimeMs       int64                  `protobuf:"varint,2,opt,name=time_ms,json=timeMs,proto3" json:"time_ms,omitempty"`
+	Stream       string                 `protobuf:"bytes,3,opt,name=stream,proto3" json:"stream,omitempty"` // "stdout" | "stderr" | "build" | "system"
+	Text         string                 `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	DeploymentId string                 `protobuf:"bytes,5,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	Level        string                 `protobuf:"bytes,6,opt,name=level,proto3" json:"level,omitempty"`                    // "error" | "warn" | "info" | "debug" (the telemetry store's levels); empty when unknown
+	TraceId      string                 `protobuf:"bytes,7,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"` // W3C trace id (32 hex) when the line belongs to a trace: OTLP logs, or a JSON line with trace_id/traceId
+	SpanId       string                 `protobuf:"bytes,8,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`    // 16 hex, when known
+	// The line marker without brackets ("step", "red", "estimated_wait:30", "healthcheck:240/300", "killed"):
+	// a [kild:…] tag the line started with, taken out of text (docs/09-observability.md "Line markers").
+	// The raw line is "[kild:" + marker + "] " + text. Empty: none.
+	Marker        string `protobuf:"bytes,9,opt,name=marker,proto3" json:"marker,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1371,6 +1403,13 @@ func (x *LogLine) GetSpanId() string {
 	return ""
 }
 
+func (x *LogLine) GetMarker() string {
+	if x != nil {
+		return x.Marker
+	}
+	return ""
+}
+
 type LogLines struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	ResourceId    string                 `protobuf:"bytes,1,opt,name=resource_id,json=resourceId,proto3" json:"resource_id,omitempty"`
@@ -1431,7 +1470,8 @@ type StatusChange struct {
 	Message            string                 `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
 	LastDeployFailed   bool                   `protobuf:"varint,5,opt,name=last_deploy_failed,json=lastDeployFailed,proto3" json:"last_deploy_failed,omitempty"` // the newest deployment failed while deployment_id (older) keeps serving
 	FailedDeploymentId string                 `protobuf:"bytes,6,opt,name=failed_deployment_id,json=failedDeploymentId,proto3" json:"failed_deployment_id,omitempty"`
-	Restarting         bool                   `protobuf:"varint,7,opt,name=restarting,proto3" json:"restarting,omitempty"` // deployment_id's process is restarting (same deployment)
+	Restarting         bool                   `protobuf:"varint,7,opt,name=restarting,proto3" json:"restarting,omitempty"`               // deployment_id's process is restarting (same deployment)
+	BlockedBy          string                 `protobuf:"bytes,8,opt,name=blocked_by,json=blockedBy,proto3" json:"blocked_by,omitempty"` // failed because a service it depends on failed: that service's name (D80)
 	unknownFields      protoimpl.UnknownFields
 	sizeCache          protoimpl.SizeCache
 }
@@ -1515,6 +1555,242 @@ func (x *StatusChange) GetRestarting() bool {
 	return false
 }
 
+func (x *StatusChange) GetBlockedBy() string {
+	if x != nil {
+		return x.BlockedBy
+	}
+	return ""
+}
+
+// The image pull of a starting deployment: kind "deployment.pull", id the
+// deployment, ephemeral on env.<id>. Sent when its phase changes and at most
+// every deploy.pull.publish_interval while bytes move. GET /v1/deployments/{id}
+// returns the same state as "pull" (JSON, camelCase).
+type ImagePull struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	DeploymentId  string                 `protobuf:"bytes,1,opt,name=deployment_id,json=deploymentId,proto3" json:"deployment_id,omitempty"`
+	ResourceId    string                 `protobuf:"bytes,2,opt,name=resource_id,json=resourceId,proto3" json:"resource_id,omitempty"`
+	Image         string                 `protobuf:"bytes,3,opt,name=image,proto3" json:"image,omitempty"`                                       // as the deployment names it
+	Phase         string                 `protobuf:"bytes,4,opt,name=phase,proto3" json:"phase,omitempty"`                                       // "resolving", "downloading", "extracting", "done", "failed"
+	DoneBytes     uint64                 `protobuf:"varint,5,opt,name=done_bytes,json=doneBytes,proto3" json:"done_bytes,omitempty"`             // downloaded, over layers not already on the node
+	TotalBytes    uint64                 `protobuf:"varint,6,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`          // sum of the known layer sizes
+	LayersUnknown uint32                 `protobuf:"varint,7,opt,name=layers_unknown,json=layersUnknown,proto3" json:"layers_unknown,omitempty"` // layers whose size is not known yet: total_bytes is a lower bound
+	BytesPerSec   float64                `protobuf:"fixed64,8,opt,name=bytes_per_sec,json=bytesPerSec,proto3" json:"bytes_per_sec,omitempty"`    // smoothed (EWMA, deploy.pull.speed_window)
+	EtaMs         int64                  `protobuf:"varint,9,opt,name=eta_ms,json=etaMs,proto3" json:"eta_ms,omitempty"`                         // -1: unknown (sizes still unknown, no speed yet, or not downloading)
+	Layers        []*PullLayer           `protobuf:"bytes,10,rep,name=layers,proto3" json:"layers,omitempty"`
+	StartedAtMs   int64                  `protobuf:"varint,11,opt,name=started_at_ms,json=startedAtMs,proto3" json:"started_at_ms,omitempty"`
+	FinishedAtMs  int64                  `protobuf:"varint,12,opt,name=finished_at_ms,json=finishedAtMs,proto3" json:"finished_at_ms,omitempty"` // phase done or failed
+	Cached        bool                   `protobuf:"varint,13,opt,name=cached,proto3" json:"cached,omitempty"`                                   // the image was already on the node: nothing was pulled
+	Error         string                 `protobuf:"bytes,14,opt,name=error,proto3" json:"error,omitempty"`                                      // phase failed: what happened, why, and the fix
+	// phase failed: "auth", "not_found", "platform", "rate_limit", "no_space", "network", "tls", "other"
+	Reason        string `protobuf:"bytes,15,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ImagePull) Reset() {
+	*x = ImagePull{}
+	mi := &file_kild_live_v1_live_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ImagePull) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ImagePull) ProtoMessage() {}
+
+func (x *ImagePull) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_live_v1_live_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ImagePull.ProtoReflect.Descriptor instead.
+func (*ImagePull) Descriptor() ([]byte, []int) {
+	return file_kild_live_v1_live_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ImagePull) GetDeploymentId() string {
+	if x != nil {
+		return x.DeploymentId
+	}
+	return ""
+}
+
+func (x *ImagePull) GetResourceId() string {
+	if x != nil {
+		return x.ResourceId
+	}
+	return ""
+}
+
+func (x *ImagePull) GetImage() string {
+	if x != nil {
+		return x.Image
+	}
+	return ""
+}
+
+func (x *ImagePull) GetPhase() string {
+	if x != nil {
+		return x.Phase
+	}
+	return ""
+}
+
+func (x *ImagePull) GetDoneBytes() uint64 {
+	if x != nil {
+		return x.DoneBytes
+	}
+	return 0
+}
+
+func (x *ImagePull) GetTotalBytes() uint64 {
+	if x != nil {
+		return x.TotalBytes
+	}
+	return 0
+}
+
+func (x *ImagePull) GetLayersUnknown() uint32 {
+	if x != nil {
+		return x.LayersUnknown
+	}
+	return 0
+}
+
+func (x *ImagePull) GetBytesPerSec() float64 {
+	if x != nil {
+		return x.BytesPerSec
+	}
+	return 0
+}
+
+func (x *ImagePull) GetEtaMs() int64 {
+	if x != nil {
+		return x.EtaMs
+	}
+	return 0
+}
+
+func (x *ImagePull) GetLayers() []*PullLayer {
+	if x != nil {
+		return x.Layers
+	}
+	return nil
+}
+
+func (x *ImagePull) GetStartedAtMs() int64 {
+	if x != nil {
+		return x.StartedAtMs
+	}
+	return 0
+}
+
+func (x *ImagePull) GetFinishedAtMs() int64 {
+	if x != nil {
+		return x.FinishedAtMs
+	}
+	return 0
+}
+
+func (x *ImagePull) GetCached() bool {
+	if x != nil {
+		return x.Cached
+	}
+	return false
+}
+
+func (x *ImagePull) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *ImagePull) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type PullLayer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`         // short digest
+	Status        string                 `protobuf:"bytes,2,opt,name=status,proto3" json:"status,omitempty"` // "waiting", "downloading", "verifying", "downloaded", "extracting", "done", "exists"
+	Current       uint64                 `protobuf:"varint,3,opt,name=current,proto3" json:"current,omitempty"`
+	Total         uint64                 `protobuf:"varint,4,opt,name=total,proto3" json:"total,omitempty"` // 0: not known yet
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PullLayer) Reset() {
+	*x = PullLayer{}
+	mi := &file_kild_live_v1_live_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PullLayer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PullLayer) ProtoMessage() {}
+
+func (x *PullLayer) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_live_v1_live_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PullLayer.ProtoReflect.Descriptor instead.
+func (*PullLayer) Descriptor() ([]byte, []int) {
+	return file_kild_live_v1_live_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *PullLayer) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *PullLayer) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *PullLayer) GetCurrent() uint64 {
+	if x != nil {
+		return x.Current
+	}
+	return 0
+}
+
+func (x *PullLayer) GetTotal() uint64 {
+	if x != nil {
+		return x.Total
+	}
+	return 0
+}
+
 var File_kild_live_v1_live_proto protoreflect.FileDescriptor
 
 const file_kild_live_v1_live_proto_rawDesc = "" +
@@ -1545,12 +1821,13 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\x0eserver_version\x18\x01 \x01(\tR\rserverVersion\x12#\n" +
 	"\rconnection_id\x18\x02 \x01(\tR\fconnectionId\x12\x19\n" +
 	"\bhead_seq\x18\x03 \x01(\x04R\aheadSeq\x12!\n" +
-	"\fheartbeat_ms\x18\x04 \x01(\rR\vheartbeatMs\"U\n" +
+	"\fheartbeat_ms\x18\x04 \x01(\rR\vheartbeatMs\"p\n" +
 	"\x03Ack\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\rR\x03ref\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x14\n" +
 	"\x05error\x18\x03 \x01(\tR\x05error\x12\x16\n" +
-	"\x06denied\x18\x04 \x03(\tR\x06denied\"4\n" +
+	"\x06denied\x18\x04 \x03(\tR\x06denied\x12\x19\n" +
+	"\bhead_seq\x18\x05 \x01(\x04R\aheadSeq\"4\n" +
 	"\x05Batch\x12+\n" +
 	"\x06events\x18\x01 \x03(\v2\x13.kild.live.v1.EventR\x06events\"R\n" +
 	"\x04Pong\x12$\n" +
@@ -1562,7 +1839,7 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\x06reason\x18\x03 \x01(\tR\x06reason\"G\n" +
 	"\aGoodbye\x12\x16\n" +
 	"\x06reason\x18\x01 \x01(\tR\x06reason\x12$\n" +
-	"\x0eretry_after_ms\x18\x02 \x01(\rR\fretryAfterMs\"\x93\x03\n" +
+	"\x0eretry_after_ms\x18\x02 \x01(\rR\fretryAfterMs\"\xc2\x03\n" +
 	"\x05Event\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x14\n" +
 	"\x05topic\x18\x02 \x01(\tR\x05topic\x12\x12\n" +
@@ -1575,7 +1852,8 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\ametrics\x18\f \x01(\v2\x1b.kild.live.v1.MetricsSampleH\x00R\ametrics\x121\n" +
 	"\x05wires\x18\r \x01(\v2\x19.kild.live.v1.WireTrafficH\x00R\x05wires\x12,\n" +
 	"\x04logs\x18\x0e \x01(\v2\x16.kild.live.v1.LogLinesH\x00R\x04logs\x124\n" +
-	"\x06status\x18\x0f \x01(\v2\x1a.kild.live.v1.StatusChangeH\x00R\x06statusB\t\n" +
+	"\x06status\x18\x0f \x01(\v2\x1a.kild.live.v1.StatusChangeH\x00R\x06status\x12-\n" +
+	"\x04pull\x18\x10 \x01(\v2\x17.kild.live.v1.ImagePullH\x00R\x04pullB\t\n" +
 	"\apayload\"&\n" +
 	"\x0eJsonMergePatch\x12\x14\n" +
 	"\x05patch\x18\x01 \x01(\fR\x05patch\"\xa3\x02\n" +
@@ -1601,7 +1879,7 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\n" +
 	"b_to_a_bps\x18\x04 \x01(\x04R\abToABps\"7\n" +
 	"\vWireTraffic\x12(\n" +
-	"\x05wires\x18\x01 \x03(\v2\x12.kild.live.v1.WireR\x05wires\"\xcf\x01\n" +
+	"\x05wires\x18\x01 \x03(\v2\x12.kild.live.v1.WireR\x05wires\"\xe7\x01\n" +
 	"\aLogLine\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x17\n" +
 	"\atime_ms\x18\x02 \x01(\x03R\x06timeMs\x12\x16\n" +
@@ -1610,11 +1888,12 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\rdeployment_id\x18\x05 \x01(\tR\fdeploymentId\x12\x14\n" +
 	"\x05level\x18\x06 \x01(\tR\x05level\x12\x19\n" +
 	"\btrace_id\x18\a \x01(\tR\atraceId\x12\x17\n" +
-	"\aspan_id\x18\b \x01(\tR\x06spanId\"X\n" +
+	"\aspan_id\x18\b \x01(\tR\x06spanId\x12\x16\n" +
+	"\x06marker\x18\t \x01(\tR\x06marker\"X\n" +
 	"\bLogLines\x12\x1f\n" +
 	"\vresource_id\x18\x01 \x01(\tR\n" +
 	"resourceId\x12+\n" +
-	"\x05lines\x18\x02 \x03(\v2\x15.kild.live.v1.LogLineR\x05lines\"\x84\x02\n" +
+	"\x05lines\x18\x02 \x03(\v2\x15.kild.live.v1.LogLineR\x05lines\"\xa3\x02\n" +
 	"\fStatusChange\x12\x1f\n" +
 	"\vresource_id\x18\x01 \x01(\tR\n" +
 	"resourceId\x12#\n" +
@@ -1625,7 +1904,34 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\x14failed_deployment_id\x18\x06 \x01(\tR\x12failedDeploymentId\x12\x1e\n" +
 	"\n" +
 	"restarting\x18\a \x01(\bR\n" +
-	"restartingB3Z1github.com/lu2000luk/kild/gen/kild/live/v1;livev1b\x06proto3"
+	"restarting\x12\x1d\n" +
+	"\n" +
+	"blocked_by\x18\b \x01(\tR\tblockedBy\"\xe0\x03\n" +
+	"\tImagePull\x12#\n" +
+	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x1f\n" +
+	"\vresource_id\x18\x02 \x01(\tR\n" +
+	"resourceId\x12\x14\n" +
+	"\x05image\x18\x03 \x01(\tR\x05image\x12\x14\n" +
+	"\x05phase\x18\x04 \x01(\tR\x05phase\x12\x1d\n" +
+	"\n" +
+	"done_bytes\x18\x05 \x01(\x04R\tdoneBytes\x12\x1f\n" +
+	"\vtotal_bytes\x18\x06 \x01(\x04R\n" +
+	"totalBytes\x12%\n" +
+	"\x0elayers_unknown\x18\a \x01(\rR\rlayersUnknown\x12\"\n" +
+	"\rbytes_per_sec\x18\b \x01(\x01R\vbytesPerSec\x12\x15\n" +
+	"\x06eta_ms\x18\t \x01(\x03R\x05etaMs\x12/\n" +
+	"\x06layers\x18\n" +
+	" \x03(\v2\x17.kild.live.v1.PullLayerR\x06layers\x12\"\n" +
+	"\rstarted_at_ms\x18\v \x01(\x03R\vstartedAtMs\x12$\n" +
+	"\x0efinished_at_ms\x18\f \x01(\x03R\ffinishedAtMs\x12\x16\n" +
+	"\x06cached\x18\r \x01(\bR\x06cached\x12\x14\n" +
+	"\x05error\x18\x0e \x01(\tR\x05error\x12\x16\n" +
+	"\x06reason\x18\x0f \x01(\tR\x06reason\"c\n" +
+	"\tPullLayer\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
+	"\x06status\x18\x02 \x01(\tR\x06status\x12\x18\n" +
+	"\acurrent\x18\x03 \x01(\x04R\acurrent\x12\x14\n" +
+	"\x05total\x18\x04 \x01(\x04R\x05totalB3Z1github.com/lu2000luk/kild/gen/kild/live/v1;livev1b\x06proto3"
 
 var (
 	file_kild_live_v1_live_proto_rawDescOnce sync.Once
@@ -1639,7 +1945,7 @@ func file_kild_live_v1_live_proto_rawDescGZIP() []byte {
 	return file_kild_live_v1_live_proto_rawDescData
 }
 
-var file_kild_live_v1_live_proto_msgTypes = make([]protoimpl.MessageInfo, 20)
+var file_kild_live_v1_live_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_kild_live_v1_live_proto_goTypes = []any{
 	(*ClientFrame)(nil),     // 0: kild.live.v1.ClientFrame
 	(*Subscribe)(nil),       // 1: kild.live.v1.Subscribe
@@ -1661,6 +1967,8 @@ var file_kild_live_v1_live_proto_goTypes = []any{
 	(*LogLine)(nil),         // 17: kild.live.v1.LogLine
 	(*LogLines)(nil),        // 18: kild.live.v1.LogLines
 	(*StatusChange)(nil),    // 19: kild.live.v1.StatusChange
+	(*ImagePull)(nil),       // 20: kild.live.v1.ImagePull
+	(*PullLayer)(nil),       // 21: kild.live.v1.PullLayer
 }
 var file_kild_live_v1_live_proto_depIdxs = []int32{
 	1,  // 0: kild.live.v1.ClientFrame.subscribe:type_name -> kild.live.v1.Subscribe
@@ -1678,14 +1986,16 @@ var file_kild_live_v1_live_proto_depIdxs = []int32{
 	16, // 12: kild.live.v1.Event.wires:type_name -> kild.live.v1.WireTraffic
 	18, // 13: kild.live.v1.Event.logs:type_name -> kild.live.v1.LogLines
 	19, // 14: kild.live.v1.Event.status:type_name -> kild.live.v1.StatusChange
-	13, // 15: kild.live.v1.MetricsSample.resources:type_name -> kild.live.v1.ResourceMetrics
-	15, // 16: kild.live.v1.WireTraffic.wires:type_name -> kild.live.v1.Wire
-	17, // 17: kild.live.v1.LogLines.lines:type_name -> kild.live.v1.LogLine
-	18, // [18:18] is the sub-list for method output_type
-	18, // [18:18] is the sub-list for method input_type
-	18, // [18:18] is the sub-list for extension type_name
-	18, // [18:18] is the sub-list for extension extendee
-	0,  // [0:18] is the sub-list for field type_name
+	20, // 15: kild.live.v1.Event.pull:type_name -> kild.live.v1.ImagePull
+	13, // 16: kild.live.v1.MetricsSample.resources:type_name -> kild.live.v1.ResourceMetrics
+	15, // 17: kild.live.v1.WireTraffic.wires:type_name -> kild.live.v1.Wire
+	17, // 18: kild.live.v1.LogLines.lines:type_name -> kild.live.v1.LogLine
+	21, // 19: kild.live.v1.ImagePull.layers:type_name -> kild.live.v1.PullLayer
+	20, // [20:20] is the sub-list for method output_type
+	20, // [20:20] is the sub-list for method input_type
+	20, // [20:20] is the sub-list for extension type_name
+	20, // [20:20] is the sub-list for extension extendee
+	0,  // [0:20] is the sub-list for field type_name
 }
 
 func init() { file_kild_live_v1_live_proto_init() }
@@ -1713,6 +2023,7 @@ func file_kild_live_v1_live_proto_init() {
 		(*Event_Wires)(nil),
 		(*Event_Logs)(nil),
 		(*Event_Status)(nil),
+		(*Event_Pull)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1720,7 +2031,7 @@ func file_kild_live_v1_live_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_live_v1_live_proto_rawDesc), len(file_kild_live_v1_live_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   20,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -9,6 +9,7 @@
 import { Check } from "lucide-react";
 import { useEffect, useId, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from "react";
 import { cn } from "@/lib/cn";
+import { settingNode } from "@/settings/SettingLink";
 import { getSetting, useSetting } from "@/settings/store";
 import { Button } from "./button";
 import { Dialog } from "./dialog";
@@ -119,7 +120,7 @@ function ConfirmDialog({ p, open }: { p: Pending; open: boolean }) {
           }}
           className="flex flex-col gap-3"
         >
-          {p.body && <div className="text-pretty text-fg-muted">{p.body}</div>}
+          {p.body && <div className="text-pretty text-fg-muted">{settingNode(p.body)}</div>}
           {typed && (
             <div className="flex flex-col gap-1.5">
               <label htmlFor={inputId} className="text-xs text-fg-muted">

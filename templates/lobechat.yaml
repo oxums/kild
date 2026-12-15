@@ -1,0 +1,142 @@
+# LobeHub (LobeChat): the multi-provider AI chat and agent workspace, server edition with accounts,
+# sync, knowledge base and file uploads.
+# Followed the official Docker Compose deployment:
+#   https://github.com/lobehub/lobehub/blob/main/docker-compose/deploy/docker-compose.yml   (services, env, ParadeDB, Redis, S3)
+#   https://github.com/lobehub/lobehub/blob/main/docker-compose/setup.sh                    (secrets: KEY_VAULTS_SECRET and AUTH_SECRET
+#                                                                                            are base64 of 32 bytes; JWKS_KEY an RS256 key set)
+#   https://lobehub.com/docs/self-hosting/environment-variables/auth                        (AUTH_*, JWKS_KEY)
+#   https://lobehub.com/docs/self-hosting/advanced/full-text-search                         (pg_search is the default search backend)
+# Changes from the official stack:
+#   - Files go to a Kild bucket (D79) instead of RustFS: browsers upload with presigned URLs to the
+#     bucket's public endpoint (CORS is s3.gateway.cors.origins, default *), and objects are readable
+#     anonymously like the official bucket policy.
+#   - No agent gateway (Gateway Mode) and no SearXNG: agent runs stream from the app. Add the SearXNG
+#     template and set SEARXNG_URL to its private URL for web search.
+#   - JWKS_KEY is generated with the template (x-kild.generate, D81).
+# PostgreSQL is ParadeDB (Postgres 17 with pg_search, pg_cron and pg_stat_statements preloaded by the
+# image), as in the official file; LobeHub's migrations create the BM25 indexes on first start.
+# Model provider keys can be set here or per user in the app's settings.
+services:
+  lobe:
+    image: lobehub/lobehub:${VERSION}
+    environment:
+      APP_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      INTERNAL_APP_URL: http://localhost:3210
+      KEY_VAULTS_SECRET: ${{ secret(43, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") }}=
+      AUTH_SECRET: ${{ secret(43, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") }}=
+      JWKS_KEY: ${JWKS_KEY}
+      AUTH_ALLOWED_EMAILS: ${ALLOWED_EMAILS}
+      DATABASE_URL: ${{ postgres.DATABASE_URL }}
+      REDIS_URL: ${{ redis.REDIS_URL }}
+      REDIS_PREFIX: lobechat
+      REDIS_TLS: "0"
+      S3_ENDPOINT: ${{ files.ENDPOINT }}
+      S3_BUCKET: ${{ files.BUCKET }}
+      S3_REGION: ${{ files.REGION }}
+      S3_ACCESS_KEY_ID: ${{ files.ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ files.SECRET_ACCESS_KEY }}
+      S3_ENABLE_PATH_STYLE: "1"
+      S3_SET_ACL: "0"
+      # Send images to models inline, so providers never need to reach the bucket.
+      LLM_VISION_IMAGE_USE_BASE64: "1"
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+    ports: ["3210"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    x-kild:
+      name: LobeHub
+      icon: { kind: lucide, value: sparkles, color: "#000000" }
+      superuser:
+        title: LobeHub account
+        kind: url
+        hint: 'Create your account there. Anyone who finds the address can sign up too: limit it with AUTH_ALLOWED_EMAILS.'
+        from:
+          - value: { url: /signup }
+      domains:
+        - port: 3210
+  postgres:
+    image: paradedb/paradedb:${PARADEDB_VERSION}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${{ secret(32) }}
+      POSTGRES_DB: lobechat
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes: ["db:/var/lib/postgresql/data"]
+    # Over TCP: the image's first-start init listens on the socket only.
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      start_period: 60s
+    x-kild:
+      name: ParadeDB
+      kind: database
+      icon: { kind: svgl, value: postgresql }
+      engine: postgres
+      port: 5432
+      superuser:
+        title: Postgres root login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; use it for your own client.'
+        from:
+          - env: { user: POSTGRES_USER, password: POSTGRES_PASSWORD }
+      exports:
+        PGHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        PGPORT: "5432"
+        PGUSER: ${{ POSTGRES_USER }}
+        PGPASSWORD: ${{ POSTGRES_PASSWORD }}
+        PGDATABASE: ${{ POSTGRES_DB }}
+        DATABASE_URL: postgresql://${{ POSTGRES_USER }}:${{ POSTGRES_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:5432/${{ POSTGRES_DB }}
+      backup:
+        dump: [sh, -c, 'pg_dump --format=custom --no-owner -U "$$POSTGRES_USER" "$$POSTGRES_DB"']
+        restore: [sh, -c, 'pg_restore --clean --if-exists --no-owner -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+  redis:
+    image: redis:8-alpine
+volumes:
+  db:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: lobechat
+  title: LobeHub
+  description: The AI chat and agent workspace (LobeChat) with accounts, knowledge base and uploads, on ParadeDB, Redis and a Kild bucket.
+  category: tool
+  tags: [ai, chat, llm, agents, lobechat]
+  icon: { kind: lucide, value: sparkles, color: "#000000" }
+  docs: https://lobehub.com/docs/self-hosting/server-database/docker-compose
+  order: 45
+  buckets:
+    files: { name: LobeHub files, publicRead: true }
+  generate:
+    - { name: JWKS_KEY, jwks: RS256 }
+  inputs:
+    - name: ALLOWED_EMAILS
+      title: Who can sign up
+      placeholder: example.com,me@other.com
+      description: Emails or domains allowed to register (AUTH_ALLOWED_EMAILS). Empty lets anyone who finds the address sign up.
+    - name: OPENAI_API_KEY
+      title: OpenAI API key
+      type: secret
+      group: Providers
+      description: Optional. Shared by all users; each user can also bring their own key in Settings.
+    - name: ANTHROPIC_API_KEY
+      title: Anthropic API key
+      type: secret
+      group: Providers
+      description: Optional.
+    - name: OPENROUTER_API_KEY
+      title: OpenRouter API key
+      type: secret
+      group: Providers
+      description: Optional.
+    - name: VERSION
+      title: Version
+      default: 2.3.9
+      group: Advanced
+      description: Tag of lobehub/lobehub. Migrations run on start; back up the database before a major upgrade.
+    - name: PARADEDB_VERSION
+      title: ParadeDB version
+      default: 0.28.0-pg17
+      group: Advanced
+      description: Tag of paradedb/paradedb. Keep the -pg17 suffix; a new Postgres major needs a dump and restore.

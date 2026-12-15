@@ -55,8 +55,8 @@ export function useKeys(envId: ID, id: ID) {
   return useQuery({ queryKey: qkb.keys(envId, id), queryFn: () => buckets.keys(envId, id) });
 }
 
-export function useSnapshots(envId: ID, volumeId: ID) {
-  return useQuery({ queryKey: qkb.snapshots(envId, volumeId), queryFn: () => buckets.snapshots(envId, volumeId) });
+export function useSnapshots(envId: ID, volumeId: ID, enabled = true) {
+  return useQuery({ queryKey: qkb.snapshots(envId, volumeId), queryFn: () => buckets.snapshots(envId, volumeId), enabled });
 }
 
 export function useSnapshotCapability(envId: ID, volumeId: ID) {

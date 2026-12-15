@@ -50,6 +50,8 @@ import { applyFilter, compileQuery, isActive, LEVELS, levelOf, linesToText, pars
 import { ShareDialog, noLines, useShareProviders, type ShareRequest } from "./ShareDialog";
 import { useLogFilter } from "./store";
 import { colorize, type Span } from "./colorize";
+import { KilledIcon, MarkerEnd } from "./MarkerEnd";
+import { MARKER_COLORS, markerEnds, markerOf, type Marker } from "./markers";
 
 export interface LogViewProps {
   /** Filter state is kept per key (survives tab switches). */
@@ -59,6 +61,8 @@ export interface LogViewProps {
   resourceId: string;
   /** Start of "This deployment" in the time filter. */
   deploymentStart?: number;
+  /** When the deployment ended (undefined: still going): a step with no line after it freezes here. */
+  deploymentEnd?: number;
   /** Used for file names and paste titles, e.g. "web build #12". */
   name: string;
   /** Shown when there are no lines at all. */
@@ -73,7 +77,7 @@ export interface LogViewProps {
 const LEVEL_STYLE: Record<Level, { label: string; text: string; dot: string; bar: string }> = {
   error: { label: "Error", text: "text-crashed", dot: "bg-crashed", bar: "bg-crashed" },
   warn: { label: "Warn", text: "text-warning", dot: "bg-warning", bar: "bg-warning" },
-  info: { label: "Info", text: "text-fg-muted", dot: "bg-fg-muted", bar: "bg-transparent" },
+  info: { label: "Info", text: "text-fg", dot: "bg-fg-muted", bar: "bg-transparent" },
   debug: { label: "Debug", text: "text-fg-subtle", dot: "bg-fg-faint", bar: "bg-transparent" },
 };
 
@@ -105,7 +109,7 @@ function download(name: string, text: string) {
   setTimeout(() => URL.revokeObjectURL(url));
 }
 
-export function LogView({ viewKey, lines: live, resourceId, deploymentStart, name, empty, loadOlder, onFilterChange, className }: LogViewProps) {
+export function LogView({ viewKey, lines: live, resourceId, deploymentStart, deploymentEnd, name, empty, loadOlder, onFilterChange, className }: LogViewProps) {
   "use no memo"; // @tanstack/react-virtual returns a mutable instance the React Compiler must not memoise
   const [f, setF] = useLogFilter(viewKey);
   const stderrLevel = useSetting("ui.logs.stderr_level");
@@ -116,6 +120,7 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, nam
   const wrap = useSetting("ui.logs.wrap");
   const numbers = useSetting("ui.logs.line_numbers");
   const tinted = useSetting("ui.logs.colorize");
+  const markersOn = useSetting("ui.logs.markers");
   const rowH = useSetting("ui.logs.row_height");
   const maxMatches = useSetting("ui.logs.max_matches");
   const providers = useShareProviders();
@@ -135,6 +140,8 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, nam
   const olderLines = older.key === serverKey ? older.lines : NONE;
   const firstLive = live[0]?.seq ?? Infinity;
   const all = useMemo(() => (olderLines.length ? [...olderLines.filter((l) => l.seq < firstLive), ...live] : live), [olderLines, live, firstLive]);
+  // Timed markers end at the next line of their stream, over every loaded line (filters never change a step's duration).
+  const ends = useMemo(() => (markersOn ? markerEnds(all, deploymentEnd) : NO_ENDS), [all, deploymentEnd, markersOn]);
 
   // ---- filtering (debounced and deferred so typing never waits for a long log) ----
   const q = useDeferredValue(useDebounced(f.q, getSetting("ui.logs.search_debounce")));
@@ -443,6 +450,8 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, nam
                   const l = lines[it.index]!;
                   const lv = levelOf(l, stderrLevel);
                   const st = LEVEL_STYLE[lv];
+                  const mk = markersOn ? markerOf(l) : undefined;
+                  const end = mk && ends.get(l);
                   return (
                     <div
                       key={it.key}
@@ -463,14 +472,16 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, nam
                           tabIndex={-1}
                           title={`${new Date(l.timeMs).toISOString()}: click to show from here`}
                           onClick={() => from(l.timeMs)}
-                          className={cn("shrink-0 text-left text-fg-subtle tabular select-none hover:text-fg hover:underline", TIME_WIDTH[tsMode])}
+                          className={cn("shrink-0 self-start text-left text-fg-faint tabular select-none hover:text-fg hover:underline", TIME_WIDTH[tsMode])}
                         >
                           {formatTime(l.timeMs, tsMode)}
                         </button>
                       )}
-                      <span className={cn(wrap ? "min-w-0 break-all whitespace-pre-wrap" : "whitespace-pre", l.stream === "system" ? "text-fg-subtle" : st.text)}>
-                        <Highlighted text={l.text} tints={tinted ? tintsOf(l) : NO_TINTS} ranges={ranges[it.index]!} current={curMatch && curMatch[0] === it.index ? curMatch[1] : -1} />
+                      <span className={cn(wrap ? "min-w-0 break-all whitespace-pre-wrap" : "whitespace-pre", (mk && markerClass(mk)) || (l.stream === "system" ? "text-fg-muted" : st.text))}>
+                        {mk?.kind === "killed" && <KilledIcon start={l.timeMs} />}
+                        <Highlighted text={l.text} tints={tinted && !mk ? tintsOf(l) : NO_TINTS} ranges={ranges[it.index]!} current={curMatch && curMatch[0] === it.index ? curMatch[1] : -1} />
                       </span>
+                      {mk && end !== undefined && <MarkerEnd marker={mk} start={l.timeMs} end={end} />}
                       {l.traceId && projectId && (
                         <RouterLink
                           to="/p/$projectId/traces/$traceId"
@@ -478,7 +489,7 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, nam
                           search={{ span: l.spanId || undefined }}
                           tabIndex={-1}
                           title={`Open trace ${l.traceId} in the waterfall`}
-                          className="ml-auto inline-flex shrink-0 items-center gap-1 self-center rounded-sm px-1 text-[11px] leading-4 text-fg-subtle transition-[color,background-color,scale] select-none hover:bg-tint/10 hover:text-fg active:scale-95"
+                          className={cn(end === undefined && "ml-auto", "inline-flex shrink-0 items-center gap-1 self-center rounded-sm px-1 text-[11px] leading-4 text-fg-subtle transition-[color,background-color,scale] select-none hover:bg-tint/10 hover:text-fg active:scale-95")}
                         >
                           <Waypoints className="size-3" aria-hidden />
                           trace
@@ -569,6 +580,22 @@ function Chip({ label, onRemove, mono, spring }: { label: string; onRemove: () =
 }
 
 const NO_TINTS: Span[] = [];
+const NO_ENDS = new Map<LogEntry, number>();
+
+/** A marked line's colour: its colour marker, purple steps, yellow health checks, dark red kills. */
+function markerClass(m: Marker): string | undefined {
+  switch (m.kind) {
+    case "color":
+      return MARKER_COLORS[m.color];
+    case "step":
+      return "text-ram";
+    case "healthcheck":
+      return "text-warning";
+    case "killed":
+      return "font-medium text-[color-mix(in_oklab,var(--color-crashed)_72%,black)]";
+  }
+  return undefined; // a wait keeps the line's own colour
+}
 // Lines are immutable once received, so each is tinted once, not on every scroll frame.
 const tintCache = new WeakMap<LogEntry, Span[]>();
 function tintsOf(l: LogEntry): Span[] {

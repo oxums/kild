@@ -185,7 +185,9 @@ func (s *Service) Members(ctx context.Context, p *auth.Principal, scope domain.M
 		out = append(out, Member{UserID: u.ID, Email: u.Email, Name: u.Name, AvatarURL: u.AvatarURL, InstanceRole: u.Role,
 			Role: m.Role, Scope: m.Scope, ScopeID: m.ScopeID, Since: m.CreatedAt, Disabled: u.DisabledAt != nil, LastSeenAt: u.LastSeenAt})
 	}
-	slices.SortFunc(out, func(a, b Member) int { return strings.Compare(strings.ToLower(a.Name+a.Email), strings.ToLower(b.Name+b.Email)) })
+	slices.SortFunc(out, func(a, b Member) int {
+		return strings.Compare(strings.ToLower(a.Name+a.Email), strings.ToLower(b.Name+b.Email))
+	})
 	return out, nil
 }
 

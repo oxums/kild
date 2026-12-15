@@ -40,7 +40,7 @@ var instanceSchema = bk.Schema("Dockerfile builder", `
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	var cfg sdk.Config[Config]
-	fe := &frontend{cfg: &cfg}
+	fe := &frontend{names: func() []string { return cfg.Get().DockerfileNames }}
 	b := bk.NewBuilder(ID, env, fe, func() *bk.Config { return &cfg.Get().Config })
 	return &sdk.Plugin{
 		Info: sdk.Info{
@@ -68,7 +68,15 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 	}, nil
 }
 
-type frontend struct{ cfg *sdk.Config[Config] }
+type frontend struct{ names func() []string }
+
+// DefaultNames are the Dockerfile names Detect looks for by default.
+var DefaultNames = []string{"Dockerfile", "Containerfile", "dockerfile"}
+
+// Frontend is the Dockerfile frontend with the default names, for builders
+// that also build Dockerfiles (b/railpack: an inline Dockerfile or a
+// Dockerfile path), so an install with only Railpack builds them too.
+func Frontend() bk.Frontend { return &frontend{names: func() []string { return DefaultNames }} }
 
 func (f *frontend) Languages() []string { return []string{"dockerfile"} }
 
@@ -77,7 +85,7 @@ func (f *frontend) find(co *bk.Checkout, src *builderv1.Source) (string, string)
 	if p := src.GetConfigPath(); p != "" {
 		return filepath.Join(co.Root, filepath.FromSlash(p)), p
 	}
-	for _, n := range f.cfg.Get().DockerfileNames {
+	for _, n := range f.names() {
 		if st, err := os.Stat(filepath.Join(co.Root, n)); err == nil && !st.IsDir() {
 			return filepath.Join(co.Root, n), n
 		}
@@ -86,6 +94,9 @@ func (f *frontend) find(co *bk.Checkout, src *builderv1.Source) (string, string)
 }
 
 func (f *frontend) Detect(_ context.Context, _ *bk.Builder, co *bk.Checkout, src *builderv1.Source) (*builderv1.DetectResponse, error) {
+	if text := src.GetDockerfileInline(); text != "" {
+		return &builderv1.DetectResponse{Matched: true, Plan: Parse(text)}, nil
+	}
 	path, rel := f.find(co, src)
 	if path == "" {
 		return &builderv1.DetectResponse{Matched: false}, nil
@@ -104,9 +115,12 @@ func (f *frontend) Detect(_ context.Context, _ *bk.Builder, co *bk.Checkout, src
 }
 
 func (f *frontend) Prepare(_ context.Context, _ *bk.Builder, j *bk.Job) ([]string, *builderv1.Plan, error) {
+	if text := j.Req.GetSource().GetDockerfileInline(); text != "" {
+		return f.inline(j, text)
+	}
 	path, rel := f.find(j.Checkout, j.Req.Source)
 	if path == "" {
-		return nil, nil, fmt.Errorf("no Dockerfile in the root directory (looked for %s). Add one, set the service's Dockerfile path, or use the Railpack builder", strings.Join(f.cfg.Get().DockerfileNames, ", "))
+		return nil, nil, fmt.Errorf("no Dockerfile in the root directory (looked for %s). Add one, set the service's Dockerfile path, or use the Railpack builder", strings.Join(f.names(), ", "))
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -120,6 +134,27 @@ func (f *frontend) Prepare(_ context.Context, _ *bk.Builder, j *bk.Job) ([]strin
 	j.Log("Dockerfile " + rel)
 	return []string{"--frontend", "dockerfile.v0", "--local", "context=" + j.Checkout.Root,
 		"--local", "dockerfile=" + filepath.Dir(path), "--opt", "filename=" + filepath.Base(path)}, plan, nil
+}
+
+// inline builds the request's inline Dockerfile (D72): BuildKit reads the
+// Dockerfile from its own local directory, so it is written next to the
+// checkout, never into the build context.
+func (f *frontend) inline(j *bk.Job, text string) ([]string, *builderv1.Plan, error) {
+	dir := filepath.Join(j.Dir, "inline")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return nil, nil, fmt.Errorf("write the inline Dockerfile: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(text), 0o600); err != nil {
+		return nil, nil, fmt.Errorf("write the inline Dockerfile: %w", err)
+	}
+	plan := j.Req.GetPlan()
+	if len(plan.GetSteps()) == 0 {
+		plan = Parse(text)
+	}
+	plan.Builder, plan.DockerfilePath = ID, ""
+	j.Log("inline Dockerfile (the service's Build settings)")
+	return []string{"--frontend", "dockerfile.v0", "--local", "context=" + j.Checkout.Root,
+		"--local", "dockerfile=" + dir, "--opt", "filename=Dockerfile"}, plan, nil
 }
 
 // Parse reads what a plan shows from a Dockerfile: one step per instruction,

@@ -28,8 +28,9 @@ type RenderInput struct {
 	Skip []string `json:"skip,omitempty" doc:"Service keys to leave out."`
 	// VolumeSize is the size of a volume whose template names none (bytes).
 	VolumeSize int64 `json:"-"`
-	// Options gives an input's options from its config entry (Input.Setting).
-	Options func(Input) []string `json:"-"`
+	// Options gives an input's options from its config entry (Input.Setting)
+	// or its source (fetched with the values chosen so far); nil: none.
+	Options func(Input, map[string]string) []string `json:"-"`
 	// Adopt returns the bundled service for an image (Compose imports): an
 	// imported database gets its generated password, exports and explorer.
 	Adopt func(image string) (*Template, *Service) `json:"-"`
@@ -50,12 +51,27 @@ type Resource struct {
 	Kind      domain.ResourceKind `json:"kind"`
 	Icon      domain.Icon         `json:"icon,omitzero"`
 	Image     string              `json:"image,omitempty"`
+	Git       *GitBuild           `json:"git,omitempty" doc:"Built from this git repository (a Compose git URL build context) instead of an image."`
 	Config    map[string]any      `json:"config,omitempty"`
 	Variables map[string]string   `json:"variables,omitempty" doc:"${{ secret(n) }} is generated when staged."`
 	Mounts    []PlanMount         `json:"mounts,omitempty"`
 	Files     []PlanFile          `json:"files,omitempty" doc:"Single files mounted into the service (from bind mounts whose content is known)."`
 	DependsOn []string            `json:"dependsOn,omitempty" doc:"Keys of resources it depends on (layout)."`
-	Meta      *Meta               `json:"meta,omitempty"`
+	// Conditions is the start order staged as the resource's dependsOn (core/gates).
+	Conditions map[string]string `json:"conditions,omitempty" doc:"Start order: dependency key → started, healthy or completed (Compose depends_on conditions)."`
+	Domains    []PlanDomain      `json:"domains,omitempty" doc:"Public domains and TCP/UDP proxies it gets (x-kild.domains)."`
+	Meta       *Meta             `json:"meta,omitempty"`
+}
+
+// PlanDomain is one public address a plan service gets. Render fills kind
+// and port; the server fills host (a generated <name>-<random>.<base>, or the
+// proxy host), the public port once staged, and pending when it can't be served yet.
+type PlanDomain struct {
+	Kind       string `json:"kind" enum:"http,tcp,udp"`
+	Port       int    `json:"port" doc:"The container port it forwards to."`
+	Host       string `json:"host,omitempty"`
+	PublicPort int    `json:"publicPort,omitempty" doc:"TCP/UDP: the public port, assigned when staged."`
+	Pending    string `json:"pending,omitempty" doc:"Why it isn't served yet, and the setting that fixes it."`
 }
 
 // PlanFile is a file mount: Content at Path.
@@ -88,18 +104,16 @@ type Meta struct {
 
 // Render expands the template with in and returns what to stage.
 func Render(t *Template, in RenderInput) (*Plan, error) {
-	values := maps.Clone(in.Values)
-	if values == nil {
-		values = map[string]string{}
+	values := t.Resolve(in.Values, in.Options)
+	gen, err := generate(t.Generate)
+	if err != nil {
+		return nil, err
 	}
-	for k, v := range t.Defaults(in.Options) {
-		if _, ok := values[k]; !ok {
-			values[k] = v
-		}
-	}
+	maps.Copy(values, gen) // x-kild.generate (D81): never an input, so nothing to override
+	lookup := func(n string) (string, bool) { v, ok := values[n]; return v, ok }
 	for _, i := range t.Inputs {
-		// Fixed options are a closed list; options from a config entry (versions) are suggestions.
-		if len(i.Options) > 0 && i.Setting == "" && values[i.Name] != "" && !slices.Contains(i.Options, values[i.Name]) {
+		// Fixed options are a closed list; options from a config entry (versions) or a source are suggestions.
+		if len(i.Options) > 0 && i.Setting == "" && len(i.Sources) == 0 && values[i.Name] != "" && !slices.Contains(i.Options, values[i.Name]) && Holds(i.When, lookup) {
 			return nil, fmt.Errorf("%s must be one of %s", firstOf(i.Title, i.Name), strings.Join(i.Options, ", "))
 		}
 	}
@@ -139,12 +153,50 @@ func Render(t *Template, in RenderInput) (*Plan, error) {
 		names[s.Key] = freeName(name, taken)
 		taken = append(taken, names[s.Key])
 	}
+	bucketNames := map[string]string{} // bucket key → resource name (x-kild.buckets: references only, never hosts)
+	var buckets []Resource
+	for _, b := range t.Buckets {
+		if !Holds(b.When, lookup) {
+			continue
+		}
+		name := freeName(firstOf(b.Name, b.Key), taken)
+		taken = append(taken, name)
+		bucketNames[b.Key] = name
+		br := Resource{Key: "bucket:" + b.Key, Name: name, Kind: domain.KindBucket, Icon: b.Icon, Config: map[string]any{}}
+		if b.PublicRead {
+			br.Config["publicRead"] = true
+		}
+		if b.MaxSize != "" {
+			n, _ := humanize.ParseBytes(b.MaxSize) // checked by Load
+			br.Config["maxBytes"] = int64(n)
+		}
+		if len(br.Config) == 0 {
+			br.Config = nil
+		}
+		buckets = append(buckets, br)
+	}
 	volRes := map[string]int{} // volume key → index in p.Resources (volumes are appended after services)
 	var volumes []Resource
 	for _, s := range svcs {
 		r := Resource{Key: s.Key, Name: names[s.Key], Kind: s.Kind, Icon: s.Icon, Image: s.Image, Config: map[string]any{}, Variables: map[string]string{}}
-		if s.Build != "" && s.Image == "" {
-			p.Notes = append(p.Notes, fmt.Sprintf("%s builds from %s: give it a repository after adding", r.Name, s.Build))
+		switch {
+		case s.Git != nil:
+			r.Git = s.Git
+			if s.Git.Dir != "" {
+				r.Config["rootDirectory"] = s.Git.Dir
+			}
+			if s.Git.Dockerfile != "" && s.Git.Dockerfile != "Dockerfile" {
+				r.Config["builder"], r.Config["dockerfilePath"] = "dockerfile", s.Git.Dockerfile
+			}
+			p.Notes = append(p.Notes, fmt.Sprintf("%s builds from %s%s. A public repository clones without setup; a private one needs a source provider that can read it: connect GitHub (Settings › Components › g/github) and install the Kild GitHub App on that repository", r.Name, s.Git.Repo, gitWhere(s.Git)))
+		case s.DockerfileInline != "":
+			p.Notes = append(p.Notes, fmt.Sprintf("%s builds from its inline Dockerfile with no repository (an empty build context), so a COPY of local files finds none; give it a repository in its Source settings if the build needs files", r.Name))
+		case s.Build != "" && s.Image == "":
+			p.Notes = append(p.Notes, fmt.Sprintf("%s builds from %s: give it a repository after adding (or write build.context as a git URL: https://github.com/org/repo.git#branch:folder)", r.Name, s.Build))
+		}
+		if s.DockerfileInline != "" { // replaces the repository's Dockerfile (D72)
+			r.Config["builder"], r.Config["dockerfileInline"] = "dockerfile", s.DockerfileInline
+			delete(r.Config, "dockerfilePath")
 		}
 		envs := map[string]string{}
 		for _, f := range s.EnvFiles {
@@ -177,14 +229,26 @@ func Render(t *Template, in RenderInput) (*Plan, error) {
 				p.Notes = append(p.Notes, fmt.Sprintf("%s: %s left out (KILD_ names are reserved for the variables Kild adds)", r.Name, k))
 				continue
 			}
-			r.Variables[k] = rewrite(k, v, names)
+			r.Variables[k] = rewrite(k, v, names, bucketNames)
 		}
-		if s.Kind == domain.KindService && len(s.Ports) > 0 {
-			port := s.Ports[0].Container
-			if _, set := r.Variables["PORT"]; !set {
+		for _, d := range s.Ext.Domains {
+			r.Domains = append(r.Domains, PlanDomain{Kind: d.Kind, Port: d.Port, PublicPort: d.PublicPort})
+		}
+		if s.Kind == domain.KindService {
+			// PORT is the first HTTP domain's port, else the first port; a domain on another port gets it as its targetPort when staged (D73).
+			port := 0
+			for _, d := range r.Domains {
+				if d.Kind == "http" && port == 0 {
+					port = d.Port
+				}
+			}
+			if port == 0 && len(s.Ports) > 0 {
+				port = s.Ports[0].Container
+			}
+			if _, set := r.Variables["PORT"]; !set && port > 0 {
 				r.Variables["PORT"] = fmt.Sprint(port)
 			}
-			if s.Ports[0].Published > 0 {
+			if len(s.Ports) > 0 && s.Ports[0].Published > 0 && len(r.Domains) == 0 {
 				p.Notes = append(p.Notes, fmt.Sprintf("%s listens on %d: add a public domain in Settings › Networking to reach it", r.Name, port))
 			}
 		}
@@ -202,6 +266,15 @@ func Render(t *Template, in RenderInput) (*Plan, error) {
 		}
 		if s.Memory > 0 {
 			r.Config["memoryLimit"] = s.Memory
+		}
+		if s.Healthcheck != "" {
+			r.Config["healthcheckCommand"] = s.Healthcheck
+		}
+		if s.User != "" {
+			r.Config["runAsUser"] = s.User
+		}
+		if s.Ext.Superuser != nil {
+			r.Config["superuserSetup"] = s.Ext.Superuser
 		}
 		switch pol, n, _ := strings.Cut(s.Restart, ":"); pol {
 		case "no":
@@ -223,12 +296,18 @@ func Render(t *Template, in RenderInput) (*Plan, error) {
 		for _, d := range s.DependsOn {
 			if _, kept := names[d]; kept {
 				r.DependsOn = append(r.DependsOn, d)
+				if c := s.Conditions[d]; c != "" {
+					if r.Conditions == nil {
+						r.Conditions = map[string]string{}
+					}
+					r.Conditions[d] = c
+				}
 			}
 		}
 		for _, m := range s.Mounts {
 			if m.Bind {
 				if content, ok := bindContent(m, in.EnvFiles); ok {
-					r.Files = append(r.Files, PlanFile{Path: m.Target, Content: rewrite("", content, names)}) // references and hosts, as in variables
+					r.Files = append(r.Files, PlanFile{Path: m.Target, Content: rewrite("", content, names, bucketNames)}) // references and hosts, as in variables
 					continue
 				}
 				p.Notes = append(p.Notes, fmt.Sprintf("%s: the host path %s isn't carried over (Kild has no host paths); mount a volume at %s, or import the file with it (envFiles[%q]) to mount it as a file", r.Name, m.Source, m.Target, path.Base(m.Source)))
@@ -270,6 +349,7 @@ func Render(t *Template, in RenderInput) (*Plan, error) {
 		p.Notes = append(p.Notes, s.Notes...)
 		p.Resources = append(p.Resources, r)
 	}
+	p.Resources = append(p.Resources, buckets...)
 	p.Resources = append(p.Resources, volumes...)
 	return p, nil
 }
@@ -302,6 +382,9 @@ func adopt(s *Service, bt *Template, bs *Service, vols map[string]VolumeExt) {
 	s.Ext.Name = ""
 	s.Ext.adoptedFrom = bt.ID
 	s.Kind = bs.Kind
+	if s.Healthcheck == "" {
+		s.Healthcheck = bs.Healthcheck // so depends_on: service_healthy waits for it to take connections
+	}
 	if s.Command == "" {
 		s.Command = bs.Command // Redis takes its password on the command line
 	} else if strings.Contains(bs.Command, "requirepass") && !strings.Contains(s.Command, "requirepass") {
@@ -326,15 +409,15 @@ func adopt(s *Service, bt *Template, bs *Service, vols map[string]VolumeExt) {
 var hostish = regexp.MustCompile(`(?i)(HOST|ADDR|SERVER|URL|URI|DSN|ENDPOINT)`)
 
 // rewrite turns a Compose value into a Kild one: ${{ key.VAR }} naming a
-// template service points at its resource name, and another service's name
-// used as a host (db, db:5432, user@db:5432, http://db/…) becomes
-// ${{ Name.KILD_PRIVATE_DOMAIN }}, which also draws the wire (D42).
-func rewrite(name, v string, names map[string]string) string {
+// template service or bucket points at its resource name, and another
+// service's name used as a host (db, db:5432, user@db:5432, http://db/…)
+// becomes ${{ Name.KILD_PRIVATE_DOMAIN }}, which also draws the wire (D42).
+func rewrite(name, v string, names, buckets map[string]string) string {
 	refs := vars.Parse(v)
 	for i := len(refs) - 1; i >= 0; i-- {
 		r := refs[i]
-		for key, n := range names {
-			if r.NS != "" && strings.EqualFold(r.NS, key) && n != key {
+		for _, m := range []map[string]string{names, buckets} {
+			if n, ok := lookupFold(m, r.NS); ok && r.NS != "" && n != r.NS {
 				v = v[:r.Start] + "${{ " + n + "." + r.Key + " }}" + v[r.End:]
 				break
 			}
@@ -358,6 +441,16 @@ func rewrite(name, v string, names map[string]string) string {
 		})
 	}
 	return v
+}
+
+// lookupFold finds key in m case-insensitively.
+func lookupFold(m map[string]string, key string) (string, bool) {
+	for k, v := range m {
+		if strings.EqualFold(k, key) {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 // freeName is base, or base-2, base-3… when taken (case-insensitive).
@@ -399,4 +492,22 @@ func bindContent(m Mount, files map[string]string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// gitWhere is " (branch main, folder api)" for a note.
+func gitWhere(g *GitBuild) string {
+	var parts []string
+	switch {
+	case strings.HasPrefix(g.Ref, "refs/tags/"):
+		parts = append(parts, "tag "+strings.TrimPrefix(g.Ref, "refs/tags/"))
+	case g.Ref != "":
+		parts = append(parts, "ref "+g.Ref)
+	}
+	if g.Dir != "" {
+		parts = append(parts, "folder "+g.Dir)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(parts, ", ") + ")"
 }

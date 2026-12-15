@@ -2,8 +2,10 @@
 // get the maintenance page instead of the app), an optional window, the
 // addresses that still reach the app, and the Retry-After. Applied on every
 // router within a moment, no deploy. Live through router.maintenance.updated.
+// Team members get through (D66): a switch that inherits
+// router.maintenance.allow_team until set here, and "Open as team member".
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Construction } from "lucide-react";
+import { Construction, DoorOpen, Users } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import type { Event } from "@/gen/kild/live/v1/live_pb";
@@ -18,9 +20,19 @@ import { confirm } from "@/ui/confirm";
 import { Input } from "@/ui/input";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
-import { routerApi, type Maintenance, type MaintenanceView } from "./api";
+import { routerApi, toMaintenance, type Maintenance, type MaintenanceView, type SettingFrom } from "./api";
+import { maintenanceKey as key, openAsTeamMember } from "./teamLink";
 
-const key = (rid: string) => ["router.maintenance", rid] as const;
+const fromLabel: Record<SettingFrom, string> = {
+  default: "Kild's default",
+  file: "instance.yaml",
+  env: "an environment variable",
+  instance: "instance settings",
+  workspace: "workspace settings",
+  project: "project settings",
+  environment: "environment settings",
+};
+const onOff = (v: boolean) => (v ? "on" : "off");
 
 /** datetime-local value ⇄ RFC 3339. */
 const toLocal = (iso?: string) => {
@@ -43,7 +55,7 @@ export function MaintenanceCard({ envId, resource }: { envId: string; resource: 
   const [seen, setSeen] = useState<MaintenanceView | undefined>(undefined);
   if (m && m !== seen) {
     setSeen(m);
-    setForm(m);
+    setForm(toMaintenance(m));
     setBypass((m.bypass ?? []).join(", "));
   }
   const id = useId();
@@ -56,7 +68,9 @@ export function MaintenanceCard({ envId, resource }: { envId: string; resource: 
       turningOn &&
       !(await confirm({
         title: `Put ${resource.name} into maintenance?`,
-        body: next.startsAt ? "From the scheduled start, visitors outside the bypass list get the maintenance page (503) instead of the app." : "Visitors outside the bypass list get the maintenance page (503) instead of the app, starting now.",
+        body:
+          (next.startsAt ? "From the scheduled start, visitors outside the bypass list get the maintenance page (503) instead of the app." : "Visitors outside the bypass list get the maintenance page (503) instead of the app, starting now.") +
+          ((next.allowTeam ?? m?.teamDefault) ? " Team members get through with Open as team member." : ""),
         confirmLabel: "Start maintenance",
         danger: true,
       }))
@@ -65,7 +79,11 @@ export function MaintenanceCard({ envId, resource }: { envId: string; resource: 
     try {
       const v = await routerApi.setMaintenance(resource.id, next, true);
       qc.setQueryData(key(resource.id), v);
-      toast({ tone: "success", title: v.active ? "Maintenance is on" : v.enabled ? "Maintenance is scheduled" : "Maintenance is off" });
+      const teamOnly = next.enabled === m?.enabled && next.allowTeam !== m?.allowTeam;
+      toast({
+        tone: "success",
+        title: teamOnly ? (v.teamBypass ? "Team members get through" : "Team members see the maintenance page") : v.active ? "Maintenance is on" : v.enabled ? "Maintenance is scheduled" : "Maintenance is off",
+      });
     } catch (e) {
       toast({ tone: "danger", title: "Couldn't change maintenance mode", description: errorText(e) });
     }
@@ -77,7 +95,8 @@ export function MaintenanceCard({ envId, resource }: { envId: string; resource: 
       .map((s) => s.trim())
       .filter(Boolean),
   });
-  const dirty = !!m && JSON.stringify({ ...withBypass(), enabled: m.enabled }) !== JSON.stringify({ ...m, active: undefined, updatedAt: undefined, bypass: m.bypass ?? [] });
+  const dirty = !!m && JSON.stringify(toMaintenance({ ...withBypass(), enabled: m.enabled, allowTeam: m.allowTeam })) !== JSON.stringify(toMaintenance({ ...m, bypass: m.bypass ?? [] }));
+  const inherited = m?.allowTeam === undefined;
 
   return (
     <section
@@ -105,6 +124,40 @@ export function MaintenanceCard({ envId, resource }: { envId: string; resource: 
             transition={spring}
             className="overflow-hidden"
           >
+            <div className="mt-3 flex items-center gap-3 rounded-[10px] bg-surface-3/60 px-2.5 py-2">
+              <Users size={14} strokeWidth={1.75} className="shrink-0 text-fg-muted" aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium">
+                  Team members get through
+                </p>
+                <p className="flex min-w-0 items-center gap-1.5 text-2xs text-fg-muted">
+                  {!m ? (
+                    "\u00a0"
+                  ) : inherited ? (
+                    <span className="truncate">
+                      Inherited from {fromLabel[m.teamDefaultFrom]}: {onOff(m.teamDefault)}
+                    </span>
+                  ) : (
+                    <>
+                      <span className="truncate">Set for this service</span>
+                      <button
+                        type="button"
+                        className="shrink-0 rounded-xs text-accent transition-transform duration-150 ease-out hover:underline active:scale-[0.97]"
+                        onClick={() => void save({ ...withBypass(), enabled: m.enabled, allowTeam: undefined })}
+                      >
+                        Use {fromLabel[m.teamDefaultFrom]} ({onOff(m.teamDefault)})
+                      </button>
+                    </>
+                  )}
+                </p>
+              </div>
+              <Switch
+                checked={!!m?.teamBypass}
+                disabled={!m}
+                onCheckedChange={(v) => void save({ ...withBypass(), enabled: m?.enabled ?? false, allowTeam: v })}
+                aria-label="Team members get through"
+              />
+            </div>
             <div className="grid grid-cols-2 gap-2 pt-3">
               <label htmlFor={`${id}-start`} className="flex flex-col gap-1 text-2xs text-fg-muted">
                 Starts (optional)
@@ -127,8 +180,29 @@ export function MaintenanceCard({ envId, resource }: { envId: string; resource: 
                 <Input id={`${id}-why`} value={form.message ?? ""} maxLength={500} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="Database upgrade" />
               </label>
             </div>
-            <div className="flex justify-end pt-2">
-              <Button size="sm" variant="primary" disabled={!dirty} onClick={() => save({ ...withBypass(), enabled: m?.enabled ?? false })}>
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <AnimatePresence initial={false}>
+                {m?.enabled && m.teamBypass && (
+                  <motion.div
+                    key="open"
+                    initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.95, filter: "blur(2px)" }}
+                    animate={reduce ? { opacity: 1 } : { opacity: 1, scale: 1, filter: "blur(0px)" }}
+                    exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.95, filter: "blur(2px)" }}
+                    transition={spring}
+                    className="mr-auto origin-left"
+                  >
+                    <Button
+                      size="sm"
+                      icon={DoorOpen}
+                      onClick={() => openAsTeamMember(resource.id)}
+                      title={m.active ? "Opens the app in a new tab past the maintenance page; this browser keeps getting through for router.maintenance.bypass_ttl" : "Works once the scheduled maintenance starts"}
+                    >
+                      Open as team member
+                    </Button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+              <Button size="sm" variant="primary" disabled={!dirty} onClick={() => save({ ...withBypass(), enabled: m?.enabled ?? false, allowTeam: m?.allowTeam })}>
                 Save
               </Button>
             </div>

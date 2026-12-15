@@ -1,0 +1,95 @@
+# MeTube: a web UI for yt-dlp that downloads videos and audio from YouTube and hundreds of other sites.
+# Followed the official docs:
+#   https://github.com/alexta69/metube                      (image, port 8081, /downloads, DOWNLOAD_DIR, STATE_DIR, PUID/PGID, MAX_CONCURRENT_DOWNLOADS)
+#   https://github.com/alexta69/metube/wiki                 ("adding authentication": MeTube has none of its own, put it behind a proxy that asks)
+#   https://caddyserver.com/docs/caddyfile/directives/basic_auth   (basic_auth with a bcrypt hash from `caddy hash-password`)
+# MeTube has no login, and anyone who can open it can make your server download anything. So, unless
+# you turn it off, the domain goes to a small Caddy proxy that asks for a username and a generated
+# password (hashed with bcrypt when it starts) and passes the rest to MeTube on the private network.
+services:
+  proxy:
+    image: caddy:2-alpine
+    command:
+      - sh
+      - -c
+      - export AUTH_HASH="$$(caddy hash-password --plaintext "$$AUTH_PASSWORD")" && printf '%s' "$$CADDYFILE" > /etc/caddy/Caddyfile && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    environment:
+      AUTH_USER: ${AUTH_USER}
+      AUTH_PASSWORD: ${{ secret(24) }}
+      METUBE_HOST: ${{ metube.KILD_PRIVATE_DOMAIN }}
+      # Written to /etc/caddy/Caddyfile at start; {$$NAME} are this service's variables.
+      CADDYFILE: |
+        {
+        	admin off
+        	auto_https off
+        }
+        :8080 {
+        	basic_auth {
+        		{$$AUTH_USER} {$$AUTH_HASH}
+        	}
+        	reverse_proxy {$$METUBE_HOST}:8081
+        }
+    ports: ["8080"]
+    depends_on: [metube]
+    x-kild:
+      name: MeTube
+      when: ${AUTH}
+      icon: { kind: svgl, value: youtube }
+      superuser:
+        title: MeTube login
+        kind: credentials
+        hint: 'The proxy in front of MeTube asks for it (MeTube itself has no accounts). Change AUTH_PASSWORD in the Variables tab and redeploy to change it.'
+        from:
+          - env: { user: AUTH_USER, password: AUTH_PASSWORD }
+      domains:
+        - port: 8080
+  metube:
+    image: ghcr.io/alexta69/metube:${VERSION}
+    environment:
+      DOWNLOAD_DIR: /downloads
+      STATE_DIR: /downloads/.metube
+      TEMP_DIR: /downloads/.tmp
+      MAX_CONCURRENT_DOWNLOADS: ${CONCURRENT}
+      DELETE_FILE_ON_TRASHCAN: ask
+    ports: ["8081"]
+    volumes: ["downloads:/downloads"]
+    x-kild:
+      name: "${AUTH ? metube-app : MeTube}"
+      icon: { kind: svgl, value: youtube }
+      domains:
+        - { port: 8081, when: "!${AUTH}" }
+volumes:
+  downloads:
+    x-kild: { size: 20GiB, backup: false }
+x-kild:
+  version: 1
+  id: metube
+  title: MeTube
+  description: Download videos and audio from YouTube and 1,000+ sites with yt-dlp, behind a login, onto a volume.
+  category: tool
+  tags: [youtube, video, downloader, media]
+  icon: { kind: svgl, value: youtube }
+  docs: https://github.com/alexta69/metube
+  order: 34
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "2026.12.14"
+      description: Tag of ghcr.io/alexta69/metube (date releases; yt-dlp is updated with each).
+    - name: AUTH
+      title: Ask for a password
+      type: boolean
+      default: "true"
+      description: MeTube has no accounts. On, a Caddy proxy in front asks for a username and password. Turn off only behind your own SSO.
+    - name: AUTH_USER
+      title: Username
+      default: metube
+      when: ${AUTH}
+      pattern: '[A-Za-z0-9._-]+'
+    - name: CONCURRENT
+      title: Downloads at once
+      type: number
+      min: 1
+      max: 20
+      default: "3"
+      group: Advanced

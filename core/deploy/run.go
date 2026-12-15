@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/dustin/go-humanize"
 
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
@@ -35,7 +37,7 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	}
 	if len(snap.Volumes) > 0 {
 		// A volume cannot be mounted twice: stop the previous deployment first (docs/03 "Volumes force stop-before-start").
-		e.logs(d.ResourceID, d.ID, "system", "This service has a volume: stopping the previous deployment before starting the new one (a short gap is expected)")
+		e.logs(d.ResourceID, d.ID, "system", logmark.Step("This service has a volume: stopping the previous deployment before starting the new one (a short gap is expected)"))
 		if err := e.stopPrevious(ctx, d, snap); err != nil {
 			return err
 		}
@@ -57,7 +59,9 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		return err
 	}
 	if cfg.HealthcheckPath != "" && snap.Port > 0 && snap.Resource.Kind == domain.KindService {
-		e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Waiting for %s on port %d to answer 200 (up to %s)", cfg.HealthcheckPath, snap.Port, e.healthTimeout(snap)))
+		e.logs(d.ResourceID, d.ID, "system", logmark.Health(e.healthTimeout(snap), 0, fmt.Sprintf("Waiting for %s on port %d to answer 200 (up to %s)", cfg.HealthcheckPath, snap.Port, e.healthTimeout(snap))))
+	} else if cfg.HealthcheckCommand != "" {
+		e.logs(d.ResourceID, d.ID, "system", logmark.Health(e.healthTimeout(snap), 0, fmt.Sprintf("Waiting for its health command to pass (up to %s)", e.healthTimeout(snap))))
 	}
 	to, msg, err := e.waitReady(ctx, c, d, snap, n)
 	if err != nil {
@@ -174,13 +178,32 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 	prepDeadline, deadline := time.Now().Add(prep), time.Time{}
 	cfg := specOf(snap.Resource).Config
 	every, started, lastNote := e.progressEvery(snap), time.Now(), time.Now()
+	most := e.progressMax(snap)
 	ready, running := 0, 0
+	pw := e.watchPull(d, snap)
+	defer e.endPull(d, snap, pw.t)
+	pulling, stage := false, ""
 	for {
 		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
 		if err != nil && !unavailable(err) {
 			return "", "", err
 		}
 		if err == nil {
+			var pulls []*containerv1.ImagePull
+			creating := false
+			for _, w := range res.Msg.Workloads {
+				if w.Spec.GetLabels()[LabelCron] == "" && w.Pull != nil {
+					pulls = append(pulls, w.Pull)
+				}
+				creating = creating || w.State == containerv1.WorkloadState_WORKLOAD_STATE_CREATING
+			}
+			pulling, stage = e.observePull(d, pw, pulls, time.Now()), ""
+			if st, ok := pw.t.state(); ok && st.Phase == PullDone {
+				stage = stageStarting
+				if creating {
+					stage = stageCreating
+				}
+			}
 			ready, running = 0, 0
 			for _, w := range res.Msg.Workloads {
 				if w.Spec.GetLabels()[LabelCron] != "" {
@@ -188,10 +211,16 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 				}
 				switch w.State {
 				case containerv1.WorkloadState_WORKLOAD_STATE_FAILED:
+					if st, ok := pw.t.state(); ok && st.Phase == PullFailed {
+						return domain.DeployFailed, "Could not pull " + st.Image + ": " + firstOf(st.Error, w.Message), nil // the backend's message says how to fix it
+					}
 					return domain.DeployFailed, "Could not start: " + firstOf(w.Message, "the backend reported a failure") + ". Check the image name and that the registry is reachable.", nil
 				case containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
 					if w.OomKilled {
 						return domain.DeployCrashed, oomText(w, cfg.MemoryLimit) + " while starting. Raise memoryLimit (or Kill at) in Settings → Resources.", nil
+					}
+					if hint := e.permHintFor(ctx, c, w, snap); hint != "" {
+						return domain.DeployCrashed, fmt.Sprintf("Exited with code %d while starting.%s", w.ExitCode, hint), nil
 					}
 					return domain.DeployCrashed, fmt.Sprintf("Exited with code %d while starting. Check the deploy logs above; a start command or missing variable is the usual cause.", w.ExitCode), nil
 				case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
@@ -210,6 +239,11 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 		}
 		if deadline.IsZero() {
 			if time.Now().After(prepDeadline) {
+				if st, ok := pw.t.state(); ok && pulling {
+					return domain.DeployFailed, fmt.Sprintf("The image was still being pulled after %s (%s of %s %s). The registry or this server's connection is slow: "+
+						"raise deploy.start.prepare_timeout in Settings → Deploy, or pull it on the server ahead of time (`kild agent images pull %s` with c/container, `docker pull %s` with c/docker) and deploy again.",
+						prep, humanize.Bytes(st.DoneBytes), humanize.Bytes(st.TotalBytes), st.Phase, st.Image, st.Image), nil
+				}
 				return domain.DeployFailed, fmt.Sprintf("The image was not ready to start within %s (still pulling it or preparing its files). "+
 					"Check the deploy logs above for the slow step, or raise deploy.start.prepare_timeout in Settings → Deploy.", prep), nil
 			}
@@ -218,15 +252,25 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 				return domain.DeployFailed, fmt.Sprintf("Health check failed: %s on port %d did not answer 200 within %s. Make the app listen on $PORT (%d) and answer 200 there, "+
 					"or change healthcheckPath or healthcheckTimeout in Settings → Deploy.", cfg.HealthcheckPath, snap.Port, timeout, snap.Port), nil
 			}
+			if cfg.HealthcheckCommand != "" {
+				return domain.DeployFailed, fmt.Sprintf("Health check failed: its health command (%s) did not pass within %s. Check the deploy logs for why it isn't ready, "+
+					"or change healthcheckCommand or healthcheckTimeout in Settings.", cfg.HealthcheckCommand, timeout), nil
+			}
 			return domain.DeployFailed, fmt.Sprintf("The service did not start within %s. Raise healthcheckTimeout in Settings → Deploy if it needs longer.", timeout), nil
 		}
 		if every > 0 && time.Since(lastNote) >= every {
-			lastNote = time.Now()
+			lastNote, every = time.Now(), nextGap(every, most)
 			healthLeft := time.Duration(0)
 			if !deadline.IsZero() {
 				healthLeft = time.Until(deadline)
 			}
-			e.logs(d.ResourceID, d.ID, "system", waitNote(running, ready, n, time.Since(started), time.Until(prepDeadline), healthLeft, cfg.HealthcheckPath, snap.Port))
+			if !pulling { // a pull shows its own progress (the deployment's pull card)
+				note := waitNote(running, ready, n, time.Since(started), time.Until(prepDeadline), healthLeft, cfg.HealthcheckPath, snap.Port, stage)
+				if !deadline.IsZero() {
+					note = logmark.Health(healthLeft, timeout, note) // the bar carries on from the line before
+				}
+				e.logs(d.ResourceID, d.ID, "system", note)
+			}
 		}
 		if !sleep(ctx, e.poll(snap)) {
 			return "", "", ctx.Err()
@@ -343,7 +387,7 @@ func (e *Engine) drain(ctx context.Context, d *domain.Deployment) error {
 			// Never SIGTERM a deployment the router may still send requests to.
 			return fmt.Errorf("take %s out of the routes: %w", d.ID, err)
 		}
-		e.logs(d.ResourceID, d.ID, "system", "Out of the routes: no new requests reach this deployment")
+		e.logs(d.ResourceID, d.ID, "system", logmark.Step("Out of the routes: no new requests reach this deployment; stopping it"))
 		if !sleep(ctx, setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))) {
 			return ctx.Err()
 		}
@@ -490,7 +534,7 @@ func (e *Engine) restartJob(ctx context.Context, job *domain.Job) error {
 		return nil
 	}
 	snap := ReadSnapshot(d)
-	e.logs(d.ResourceID, d.ID, "system", "Restart requested: stopping (SIGTERM)")
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Restart requested: stopping (SIGTERM)"))
 	if err := e.restartReplicas(ctx, d, &snap, nil); err != nil {
 		return err
 	}
@@ -527,7 +571,7 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 			return err
 		}
 	}
-	e.logs(d.ResourceID, d.ID, "system", "Starting again")
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Starting again"))
 	to, msg, err := e.waitReady(ctx, c, d, snap, specOf(snap.Resource).Config.replicas())
 	if err != nil {
 		return err
@@ -564,7 +608,7 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 	if err != nil {
 		return err.Error(), nil
 	}
-	e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Starting %d replica(s) of %s", n, image))
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Starting %d replica(s) of %s", n, image)))
 	for i := range n {
 		net, _, err := e.attach(ctx, d, snap, workloadID(d.ID, i), i)
 		if err != nil {

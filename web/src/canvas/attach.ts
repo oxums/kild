@@ -4,6 +4,7 @@
 // row. The card's height comes from this list, which arrives with the
 // resource, never from loaded data, so nothing moves when usage loads.
 import type { EnvironmentView, FileView, Resource, Volume } from "@/api/types";
+import { bytes } from "@/lib/format";
 
 /** "more": the rows past the limit, folded into one; `files` counts the mounted files among them (all files: "+N files"). */
 export type AttachRow = { kind: "volume"; volume: Volume } | { kind: "file"; file: FileView } | { kind: "more"; count: number; files?: number };
@@ -35,7 +36,7 @@ export function volumeIn(v: EnvironmentView | undefined, id: string): { volume: 
   }
   const r = v?.resources.find((x) => x.id === id);
   if (r?.kind !== "volume") return undefined;
-  return { volume: { id: r.id, name: r.name, usedBytes: r.usedBytes ?? 0, sizeBytes: r.sizeBytes ?? 0, mountPath: "", ...(r.sizeGroup && { sizeGroup: r.sizeGroup }) } };
+  return { volume: { id: r.id, name: r.name, usedBytes: r.usedBytes ?? 0, usage: r.usage, sizeBytes: r.sizeBytes ?? 0, mountPath: "", ...(r.sizeGroup && { sizeGroup: r.sizeGroup }) } };
 }
 
 /** A mount path not used yet in the service: the default, then default-2, default-3… */
@@ -58,10 +59,25 @@ export function mountPathError(path: string, taken: readonly string[], service: 
   if (taken.includes(p)) return `${service} already mounts a volume at ${p}`;
 }
 
-/** A volume's usage bar: in a size group the group's numbers (its volumes share one max), else its own. pct is 0..1. */
-export function volumeUsage(volume: Pick<Volume, "usedBytes" | "sizeBytes" | "sizeGroup">, groups: readonly { id: string; usedBytes: number; maxBytes: number }[] | undefined) {
+/** A volume's usage bar: in a size group the group's numbers (its volumes share one max), else its own. pct is 0..1; state is the volume's own (absent: measured). */
+export function volumeUsage(volume: Pick<Volume, "usedBytes" | "sizeBytes" | "sizeGroup" | "usage">, groups: readonly { id: string; usedBytes: number; maxBytes: number }[] | undefined) {
   const g = volume.sizeGroup ? groups?.find((x) => x.id === volume.sizeGroup) : undefined;
   const used = g ? g.usedBytes : volume.usedBytes;
   const limit = g ? g.maxBytes : volume.sizeBytes;
-  return { used, limit, pct: limit ? Math.min(1, used / limit) : 0, grouped: !!g };
+  return { used, limit, pct: limit ? Math.min(1, used / limit) : 0, grouped: !!g, state: volume.usage ?? "measured" };
+}
+
+/**
+ * A volume's usage line: `used` bright, then `rest` dimmed. `228mb/3gb`, `228mb · media` in a size group,
+ * `not deployed · 10gb` before its first deployment (the limit it will get), and `used: null` while it is
+ * being measured (a skeleton stands in: never a made-up number). `label` reads the line out.
+ */
+export function usageLine(volume: Pick<Volume, "usedBytes" | "sizeBytes" | "usage">, group?: string): { used: string | null; rest: string; label: string } {
+  const size = bytes(volume.sizeBytes);
+  const of = group ? ` · ${group}` : `/${size}`;
+  const where = group ? `in size group ${group}` : `${size} limit`;
+  if (volume.usage === "notDeployed") return { used: "not deployed", rest: group ? of : ` · ${size}`, label: `not deployed yet, ${where}` };
+  if (volume.usage === "unknown") return { used: null, rest: of, label: `measuring usage, ${where}` };
+  const used = bytes(volume.usedBytes);
+  return { used, rest: of, label: group ? `${used} used, in size group ${group}` : `${used} of ${size} used` };
 }

@@ -13,7 +13,71 @@ export interface TemplateInput {
   options?: string[];
   /** A config entry holding the options; options from it are suggestions, fixed options a closed list. */
   setting?: string;
+  /** Must be filled in; a required boolean must be on (an EULA). */
   required?: boolean;
+  /** "" reads as enum when there are options or sources, else string. */
+  type?: "string" | "boolean" | "number" | "secret" | "enum" | "";
+  /** Display label by option value. */
+  labels?: Record<string, string>;
+  /** A page to read before answering (licence, docs). */
+  link?: string;
+  /** Inputs with a group are shown together under it. */
+  group?: string;
+  /** A regular expression the whole value must match. */
+  pattern?: string;
+  min?: number;
+  max?: number;
+  /** Shown after a number (GiB, players). */
+  unit?: string;
+  placeholder?: string;
+  /** Shown and used only while this condition holds (cond.ts). */
+  when?: string;
+  /** Where its options are fetched from (POST /v1/templates/options fetches them). */
+  sources?: TemplateSource[];
+  /** Options used when the source can't be fetched. */
+  fallback?: string[];
+}
+
+export interface TemplateSource {
+  url: string;
+  path?: string;
+  /** Inputs its URL uses: options are fetched again when they change. */
+  depends?: string[];
+  when?: string;
+}
+
+/** POST /v1/templates/options: an input's options for the values chosen so far. */
+export interface TemplateOptions {
+  options: string[];
+  labels?: Record<string, string>;
+  /** The source couldn't be used: these are the template's fallback options. */
+  fallback?: boolean;
+  /** Why the fallback is shown, and how to fix it. */
+  reason?: string;
+  url?: string;
+  fetchedAt?: string;
+}
+
+export interface TemplateOptionsInput {
+  templateId?: string;
+  source?: string;
+  input: string;
+  values?: Record<string, string>;
+}
+
+/** A public domain or TCP proxy a service gets when added. */
+export interface DomainSpec {
+  kind: "http" | "tcp" | "udp";
+  port: number;
+  when?: string;
+}
+
+/** A domain in a plan: the host it gets (empty and pending while ui.forms.domains.base is unset). */
+export interface PlanDomain extends DomainSpec {
+  host?: string;
+  publicPort?: number;
+  /** Why it has no host yet, and the setting that fixes it. */
+  pending?: string;
 }
 
 /** One service of a template as written, for the gallery. */
@@ -23,6 +87,9 @@ export interface TemplateService {
   kind: Resource["kind"];
   icon?: Icon;
   image?: string;
+  /** Included only while this condition holds. */
+  when?: string;
+  domains?: DomainSpec[];
 }
 
 /** GET /v1/templates and /v1/templates/{id} (source only on the latter). */
@@ -70,12 +137,17 @@ export interface PlanResource {
   kind: Resource["kind"];
   icon?: Icon;
   image?: string;
+  /** Built from this git repository (a Compose git URL build context) instead of an image. */
+  git?: { repo: string; ref?: string; dir?: string; dockerfile?: string };
   config?: Record<string, unknown>;
   /** `${{ secret(n) }}` stays as written in a preview; deploy generates it. */
   variables?: Record<string, string>;
   mounts?: PlanMount[];
   /** Keys of resources it depends on. */
   dependsOn?: string[];
+  /** Start condition by dependency key (healthy, started, completed). */
+  conditions?: Record<string, string>;
+  domains?: PlanDomain[];
   meta?: TemplateMeta;
 }
 

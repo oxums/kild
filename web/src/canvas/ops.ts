@@ -2,11 +2,11 @@
 // drag and drop. Wires are derived, never edited here (D42). Every edit is staged (docs/12-ui-ux.md: nothing is destructive
 // without a preview) and applied optimistically to the qk.env cache, rolled
 // back with a toast if the server refuses.
-import { api, type NewServiceInput, type ResourcePatch } from "@/api/api";
+import { api, ApiError, type NewServiceInput, type ResourcePatch } from "@/api/api";
 import { qk } from "@/api/queries";
-import type { Changeset, EnvironmentView, ID, Icon, Resource, Volume } from "@/api/types";
+import type { Changeset, EnvironmentView, ID, Icon, Impact, Resource, Volume } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
-import { applyStaged, errorText } from "@/panel/ops";
+import { applyStaged, errorText, restoreView } from "@/panel/ops";
 import { bytes } from "@/lib/format";
 import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
@@ -37,7 +37,7 @@ async function staged(envId: ID, title: string, run: () => Promise<Changeset>, o
     setChangeset(envId, cs);
     return cs;
   } catch (e) {
-    if (before) queryClient.setQueryData(qk.env(envId), before);
+    if (before) restoreView(envId, before);
     fail(title, e);
     throw e;
   }
@@ -106,7 +106,7 @@ export async function attachVolume(envId: ID, serviceId: ID, volumeId: ID, at?: 
       r.volumes.map((x) => x.mountPath),
       getSetting("ui.canvas.attach.mount_path"),
     );
-  const tab: Volume = { id: v.id, name: v.name, usedBytes: v.usedBytes ?? 0, sizeBytes: v.sizeBytes ?? 0, mountPath, ...(v.sizeGroup && { sizeGroup: v.sizeGroup }) };
+  const tab: Volume = { id: v.id, name: v.name, usedBytes: v.usedBytes ?? 0, usage: v.usage, sizeBytes: v.sizeBytes ?? 0, mountPath, ...(v.sizeGroup && { sizeGroup: v.sizeGroup }) };
   const next = [...r.volumes, tab];
   try {
     await staged(envId, `Couldn't attach ${v.name}`, () => api.stageUpdate(envId, serviceId, { volumes: mounts(next) }), (cur) => ({
@@ -282,21 +282,14 @@ export async function createVolume(envId: ID, o: { name: string; sizeBytes: numb
   return id;
 }
 
-/** Stage deleting resources, after a typed confirmation. Offers Undo. */
+/**
+ * Stage deleting resources, with Undo. No confirmation here: nothing is lost
+ * until Deploy, which asks for the typed confirmation (panel/ops applyOrConfirm).
+ */
 export async function remove(envId: ID, ids: ID[]) {
   if (!ids.length) return;
   const list = names(envId, ids);
   const one = ids.length === 1;
-  const ok = await confirm({
-    title: one ? `Delete ${list[0]}?` : `Delete ${ids.length} services?`,
-    body: one
-      ? "Its deployments stop and its data is removed when you deploy. Staged, so you can still discard it in Review."
-      : `${list.join(", ")} stop and their data is removed when you deploy. Staged, so you can still discard it in Review.`,
-    confirmLabel: one ? "Delete" : `Delete ${ids.length}`,
-    danger: true,
-    typeToConfirm: one ? list[0] : `delete ${ids.length}`,
-  });
-  if (!ok) return;
   let last: Changeset | null = null;
   for (const id of ids) {
     try {
@@ -393,7 +386,7 @@ export function redeploy(envId: ID, ids: ID[]) {
   return toast.promise(Promise.all(ids.map((id) => api.redeploy(id))), {
     loading: ids.length === 1 ? `Redeploying ${list[0]}…` : `Redeploying ${ids.length} services…`,
     success: ids.length === 1 ? `${list[0]} is redeploying` : `${ids.length} services are redeploying`,
-    error: "Couldn't redeploy",
+    error: ids.length === 1 ? `Couldn't redeploy ${list[0]}` : "Couldn't redeploy",
   });
 }
 
@@ -402,7 +395,11 @@ export function restart(envId: ID, ids: ID[]) {
   return toast.promise(Promise.all(ids.map((id) => api.restart(id))), {
     loading: ids.length === 1 ? `Restarting ${list[0]}…` : `Restarting ${ids.length} services…`,
     success: ids.length === 1 ? `${list[0]} restarted` : `${ids.length} services restarted`,
-    error: "Couldn't restart",
+    // Nothing running (a failed deploy): restarting can't help, redeploying can, one click away.
+    error: (e) => ({
+      title: ids.length === 1 ? `Couldn't restart ${list[0]}` : "Couldn't restart",
+      ...(e instanceof ApiError && e.code === "not_running" ? { action: { label: "Redeploy", onClick: () => void redeploy(envId, ids) } } : {}),
+    }),
   });
 }
 
@@ -427,15 +424,22 @@ export async function rollback(envId: ID, id: ID) {
     confirmLabel: "Roll back",
   });
   if (!ok) return;
-  await toast.promise(api.rollback(prev.id), { loading: `Rolling back ${r.name}…`, success: `${r.name} is rolling back`, error: "Couldn't roll back" });
+  await toast.promise(api.rollback(prev.id), { loading: `Rolling back ${r.name}…`, success: `${r.name} is rolling back`, error: `Couldn't roll back ${r.name}` });
 }
 
-export function deploy(envId: ID) {
+export function deploy(envId: ID, impact: Impact = view(envId)?.changeset?.impact ?? "deploy") {
   // applyStaged asks for confirmation when the draft deletes services (the server answers 428).
   return applyStaged(envId, { deploy: true }).then(
     (res) => {
       if (!res) return;
-      toast({ title: "Deploying", description: `Revision ${res.revision}: ${res.deployments.length} ${res.deployments.length === 1 ? "service" : "services"} rolling out.`, tone: "success" });
+      const n = `${res.deployments.length} ${res.deployments.length === 1 ? "service" : "services"}`;
+      toast(
+        impact === "none"
+          ? { title: "Applied", description: `Revision ${res.revision}: nothing needed a restart.`, tone: "success" }
+          : impact === "restart"
+            ? { title: "Restarting", description: `Revision ${res.revision}: ${n} restarting with the new settings, no rebuild.`, tone: "success" }
+            : { title: "Deploying", description: `Revision ${res.revision}: ${n} rolling out.`, tone: "success" },
+      );
       return queryClient.invalidateQueries({ queryKey: qk.env(envId) });
     },
     (e) => fail("Couldn't deploy", e),

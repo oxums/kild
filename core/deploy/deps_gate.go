@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/store"
@@ -41,7 +42,23 @@ type GateVerdict struct {
 	Reason string    // what it waits for, in one sentence people can act on
 	Until  time.Time // when known, the gate is checked again then (a window opens)
 	Fail   string    // set: the deployment fails with this explanation instead
+	// FailedDeps, with Fail: the dependencies (resource ids) whose failure
+	// stopped it. It fails at StepDependency and is redeployed once one of
+	// them is active again (SetRedeployDependents, D80).
+	FailedDeps []string
 }
+
+// StepDependency is the step a deployment fails at when a service it depends
+// on failed and nothing of it runs (core/gates).
+const StepDependency = "dependency"
+
+// JobDependents redeploys the dependents a deployment's failure had stopped,
+// once it is active (args: the active deployment).
+const JobDependents = "deploy.dependents"
+
+var SetRedeployDependents = config.NewBool("gates.dependencies.redeploy", true, scoped, config.GroupOf("Deploy gates"),
+	config.Desc("Redeploy dependents when a dependency recovers", "A service that failed because a service it depends on failed is redeployed by itself once that service runs again. "+
+		"Off: redeploy it yourself."))
 
 // GateFunc decides; an error retries the deployment's job with backoff.
 type GateFunc func(ctx context.Context, d *domain.Deployment, snap *Snapshot) (GateVerdict, error)
@@ -61,7 +78,12 @@ func (e *Engine) checkGate(ctx context.Context, d *domain.Deployment, snap *Snap
 		return true, err
 	}
 	if v.Fail != "" {
-		_, err := e.fail(ctx, d, domain.DeployFailed, v.Fail)
+		step := d.Step
+		if len(v.FailedDeps) > 0 {
+			step = StepDependency
+		}
+		e.logs(d.ResourceID, d.ID, "stderr", v.Fail)
+		_, err := e.transition(ctx, d, domain.DeployFailed, step, v.Fail)
 		return true, err
 	}
 	if !v.Wait {
@@ -140,4 +162,64 @@ func triggerOf(ctx context.Context, req Request) string {
 		return t
 	}
 	return TriggerManual
+}
+
+// dependentsJob redeploys, at the head revision, the services whose newest
+// deployment failed at StepDependency and that depend on the now-active
+// deployment's resource. Each goes through its gate again, so one still
+// held by another failed dependency fails again at once, naming that one.
+func (e *Engine) dependentsJob(ctx context.Context, job *domain.Job) error {
+	a, err := parseArgs(job)
+	if err != nil {
+		return err
+	}
+	ctx = store.WithActor(ctx, "system")
+	d, err := e.st.GetDeployment(ctx, a.DeploymentID)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil || d.State != domain.DeployActive {
+		return err
+	}
+	env, err := e.st.GetEnvironment(ctx, d.EnvironmentID)
+	if err != nil {
+		return err
+	}
+	if !SetRedeployDependents.Get(e.cfg, e.chain(env.ProjectID, env.ID)) {
+		return nil
+	}
+	snap := ReadSnapshot(d)
+	name := resName(&snap)
+	return e.st.Tx(ctx, func(tx store.Tx) error {
+		head, err := tx.GetRevision(ctx, env.ID, 0)
+		if err != nil {
+			return err
+		}
+		latest, err := tx.LatestDeployments(ctx, env.ID)
+		if err != nil {
+			return err
+		}
+		for id, r := range head.Document.Resources {
+			l := latest[id]
+			if r == nil || l == nil || l.State != domain.DeployFailed || l.Step != StepDependency || !dependsOn(r, d.ResourceID) {
+				continue
+			}
+			nd, err := e.Create(ctx, tx, Request{Env: env, Doc: head.Document, Revision: head.Number, Resource: id,
+				Title: name + " runs again: redeploy", Trigger: ReadSnapshot(l).Trigger})
+			if err != nil {
+				return err
+			}
+			e.logs(id, nd.ID, "system", name+" is running again, so this redeploys (gates.dependencies.redeploy)")
+		}
+		return nil
+	})
+}
+
+func dependsOn(r *domain.Resource, resID string) bool {
+	for _, dep := range r.DependsOn {
+		if dep.Service == resID {
+			return true
+		}
+	}
+	return false
 }

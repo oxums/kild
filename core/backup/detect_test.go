@@ -43,3 +43,45 @@ func TestPostgresPostNeedsNoStdin(t *testing.T) {
 		t.Fatalf("post: %s", p)
 	}
 }
+
+// Each newer engine is found from its official image, and Dragonfly from its
+// template (engine redis, for the explorer) still backs up as Dragonfly.
+func TestDetectNewEngines(t *testing.T) {
+	for img, want := range map[string]string{
+		"docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.0": "dragonfly",
+		"couchdb:3.5":               "couchdb",
+		"qdrant/qdrant:v1.20.3":     "qdrant",
+		"scylladb/scylla:2026.1":    "scylla",
+		"docker.io/library/mongo:8": "mongo",
+	} {
+		if got := ImageEngine(img); got != want {
+			t.Errorf("ImageEngine(%s) = %q, want %q", img, got, want)
+		}
+	}
+	df := &domain.Resource{Kind: domain.KindDatabase, Spec: json.RawMessage(`{"source":{"image":"docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.0"},"template":{"engine":"redis"}}`)}
+	if e, how := Detect(df, ""); e == nil || e.Name != "dragonfly" || how != "its template" {
+		t.Errorf("Dragonfly from its template: %+v %q", e, how)
+	}
+	valkey := &domain.Resource{Kind: domain.KindDatabase, Spec: json.RawMessage(`{"source":{"image":"valkey/valkey:8"},"template":{"engine":"redis"}}`)}
+	if e, _ := Detect(valkey, ""); e == nil || e.Name != "redis" {
+		t.Errorf("Valkey stays redis: %+v", e)
+	}
+	for _, name := range []string{"dragonfly", "couchdb", "qdrant", "scylla"} {
+		e := EngineByName(name)
+		if e == nil || e.Mode != "file" || e.Dump == "" || e.Restore == "" || e.Ready == "" || e.Version == "" || e.Tools == "" {
+			t.Errorf("%s: incomplete engine %+v", name, e)
+			continue
+		}
+		if !strings.Contains(e.Restore, "$KILD_DATA") {
+			t.Errorf("%s: a file-mode restore writes into the staged volume ($KILD_DATA)", name)
+		}
+	}
+}
+
+// A restore keeps the target's users: with --drop, restoring admin.system.users
+// replaces them with the dump's (mongorestore docs).
+func TestMongoRestoreKeepsUsers(t *testing.T) {
+	if r := EngineByName("mongo").Restore; !strings.Contains(r, "--nsExclude 'admin.system.*'") {
+		t.Fatalf("restore: %s", r)
+	}
+}

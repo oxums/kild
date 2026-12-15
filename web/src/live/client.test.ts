@@ -97,6 +97,23 @@ describe("LiveClient", () => {
     );
   });
 
+  it("gives a topic subscribed live a resume point, so a drop does not lose what happened on it", async () => {
+    client.subscribe(["project.p1", "env.e1.metrics"]);
+    client.start();
+    last().open();
+    expect(last().subs()).toEqual([expect.objectContaining({ topics: ["project.p1", "env.e1.metrics"], fromSeq: 0n })]);
+    last().serve({ msg: { case: "ack", value: { ref: last().sent[0]!.ref, ok: true, denied: [], headSeq: 40n } } });
+    last().drop();
+    await vi.advanceTimersByTimeAsync(500);
+    last().open();
+    expect(last().subs()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ topics: ["project.p1"], fromSeq: 40n }),
+        expect.objectContaining({ topics: ["env.e1.metrics"], fromSeq: 0n }),
+      ]),
+    );
+  });
+
   it("never resumes a log topic from a log line's seq (the server would answer ahead)", () => {
     client.subscribe("resource.r.logs");
     client.start();
@@ -142,6 +159,18 @@ describe("LiveClient", () => {
     b();
     await Promise.resolve();
     expect(last().sent.filter((f) => f.msg.case === "unsubscribe")).toHaveLength(1);
+  });
+
+  it("forgets a topic's resume point once nobody is subscribed, so coming back does not replay old events", async () => {
+    client.start();
+    last().open();
+    const off = client.subscribe("project.p1");
+    last().serve({ msg: { case: "ack", value: { ref: last().sent[0]!.ref, ok: true, denied: [], headSeq: 40n } } });
+    last().serve(ev("project.p1", 45));
+    off();
+    await Promise.resolve();
+    client.subscribe("project.p1");
+    expect(last().subs().at(-1)).toEqual(expect.objectContaining({ topics: ["project.p1"], fromSeq: 0n }));
   });
 
   it("records denied topics from the Ack", () => {

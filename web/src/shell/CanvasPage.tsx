@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { isNoteId } from "@/canvas/notes";
 import { useNavigate } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { setAppContext } from "@/app/context";
 import { rememberLocation } from "@/app/last";
 import { canvasRoute, type PanelTab } from "@/app/router";
@@ -17,7 +17,8 @@ import { VolumePanel } from "@/panel/VolumePanel";
 import { BucketPanel, useIsBucket } from "@/buckets/BucketPanel";
 import { FilePanel } from "@/panel/files/FilePanel";
 import { fileIn } from "@/panel/files/ops";
-import { getSetting } from "@/settings/store";
+import { getSetting, settingDef } from "@/settings/store";
+import { writeSetting } from "@/settings/screen-write";
 import { SelectionPanel } from "./SelectionPanel";
 
 export function parseViewport(vp?: string) {
@@ -80,9 +81,10 @@ export function CanvasPage() {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: reduce ? 0 : 24, transition: { duration: 0.12 } }}
             transition={spring}
-            className="h-full shrink-0"
+            className="relative h-full shrink-0"
             style={{ width: "var(--k-panel-w, 440px)" }}
           >
+            <PanelResizer />
             {single && isFile ? <FilePanel key={single} envId={envId} fileId={single} onClose={() => setSearch({ sel: undefined })} /> : single && isBucket ? <BucketPanel key={single} envId={envId} bucketId={single} tab={tab} onTabChange={(t) => setSearch({ tab: t as PanelTab })} onClose={() => setSearch({ sel: undefined })} /> : single && isVolume ? (
               <VolumePanel key={single} envId={envId} volumeId={single} onClose={() => setSearch({ sel: undefined })} />
             ) : single ? (
@@ -100,6 +102,67 @@ export function CanvasPage() {
           </motion.aside>
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+// Drag the panel's left edge to resize it (ui.layout.panel_width, saved for you
+// on release); double-click resets it; arrow keys step it when focused. While
+// dragging only the CSS variable moves, so nothing re-renders.
+function PanelResizer() {
+  const def = settingDef("ui.layout.panel_width");
+  const [min, max] = [Number(def?.min ?? 320), Number(def?.max ?? 900)];
+  const clamp = (w: number) => Math.round(Math.min(max, Math.max(min, w)));
+  const show = (w: number) => document.documentElement.style.setProperty("--k-panel-w", `${w}px`);
+  const save = (w: number) => void writeSetting("ui.layout.panel_width", w);
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const el = e.currentTarget;
+    el.setPointerCapture(e.pointerId);
+    const x0 = e.clientX;
+    const w0 = getSetting("ui.layout.panel_width");
+    let w = w0;
+    const move = (ev: globalThis.PointerEvent) => show((w = clamp(w0 + x0 - ev.clientX)));
+    const up = () => {
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      if (w !== w0) save(w);
+    };
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+  };
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 64 : 16;
+    const d = e.key === "ArrowLeft" ? step : e.key === "ArrowRight" ? -step : 0;
+    if (!d) return;
+    e.preventDefault();
+    const w = clamp(getSetting("ui.layout.panel_width") + d);
+    show(w);
+    save(w);
+  };
+  return (
+    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a focusable window splitter (WAI-ARIA APG), which an <hr> cannot be
+    <div role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the panel"
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={getSetting("ui.layout.panel_width")}
+      tabIndex={0}
+      title="Drag to resize · double-click to reset"
+      onPointerDown={onPointerDown}
+      onDoubleClick={() => {
+        const w = Number(def?.default ?? 440);
+        show(w);
+        save(w);
+      }}
+      onKeyDown={onKeyDown}
+      className="group k-ring absolute inset-y-0 -left-[14px] z-20 w-[12px] cursor-col-resize rounded-full outline-none"
+    >
+      <span className="absolute inset-y-6 left-[5px] w-[2px] rounded-full bg-transparent transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out group-hover:scale-y-105 group-hover:bg-accent/60 group-focus-visible:bg-accent group-active:bg-accent" />
     </div>
   );
 }

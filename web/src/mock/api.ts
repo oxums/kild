@@ -413,6 +413,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       call(() =>
         server.mutateEnv(envId, () => {
           updateChanges(envId, rid, patch);
+          server.applyInstant(envId, rid); // D74: what needs nothing applies at once
           return server.finish(envId) ?? emptyChangeset(envId, server);
         }),
       ),
@@ -515,6 +516,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       }),
     activity: (pid, before, limit) => call(() => server.activity(pid, before, limit)),
     deploymentSpec: (depId) => call(() => structuredClone(server.snapshots.get(depId) ?? null)),
+    deploymentPull: (depId) => call(() => structuredClone(server.pulls.get(depId) ?? null)),
     variables: (rid) =>
       call(() => {
         const { envId, resource } = server.findResource(rid);
@@ -655,6 +657,40 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         else server.restartComponent(id);
         return publicInstance(c);
       }),
+    componentCatalog: () =>
+      call(() => [
+        ...new Map(
+          s()
+            .components.filter((c) => !c.agent)
+            .map((c) => [c.component, { component: c.component, displayName: c.name, schema: c.configSchema, defaults: { ...c.config } }]),
+        ).values(),
+      ]),
+    createComponent: (input) =>
+      call(() => {
+        const like = s().components.find((c) => c.component === input.component);
+        if (!like) throw new ApiError(404, "Unknown component", `${input.component} isn't in this demo's catalog. Pick one from Components › Add.`);
+        const kind = input.component.split("/")[0]!;
+        const c: ComponentInstance = {
+          ...like,
+          id: server.newId("cmp"),
+          kind,
+          name: input.name || input.component,
+          isDefault: false,
+          enabled: false,
+          state: "created",
+          restarts: 0,
+          config: input.config ?? {},
+          updatedAt: new Date().toISOString(),
+        };
+        if (input.isDefault) for (const o of s().components) if (o.kind === kind) o.isDefault = false;
+        c.isDefault = !!input.isDefault;
+        s().components.push(c);
+        s().transitions[c.id] = [];
+        server.setEnabled(c.id, true); // boots it, as the server starts a new instance
+        return publicInstance(c);
+      }),
+    // The demo ships every component it shows already.
+    addMissingComponents: () => call(() => []),
 
     // ---- settings ----
     settings: () =>
@@ -665,7 +701,8 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         }),
         { auth: false },
       ),
-    setSetting: (key, value) =>
+    // The demo keeps one layer: every scope's override is stored as yours.
+    setSetting: (key, value, ref = { scope: "user" }) =>
       call(() => {
         const def = settingDef(key);
         if (!def) throw new ApiError(404, "Unknown setting", key);
@@ -673,7 +710,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
           throw new ApiError(422, "Out of range", `${def.title} must be between ${def.min} and ${def.max}.`);
         s().settings[key] = value;
         server.persist();
-        const r: ResolvedSetting = { key, value, source: "override", ref: { scope: "user" } };
+        const r: ResolvedSetting = { key, value, source: "override", ref };
         server.publish("config.user", "config.changed", key, { case: "json", value: new TextEncoder().encode(JSON.stringify(r)) });
         return r;
       }),

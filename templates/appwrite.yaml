@@ -1,0 +1,318 @@
+# Appwrite: the backend platform (auth, databases, storage, realtime, messaging) with its console.
+# Based on the official self-hosting setup, version 2.8.0:
+#   https://appwrite.io/docs/advanced/self-hosting/installation
+#   https://github.com/appwrite/appwrite/blob/2.8.0/docker-compose.yml   (services, entrypoints, env per service, routes)
+#   https://github.com/appwrite/appwrite/blob/2.8.0/.env                 (variable names and defaults)
+#   https://appwrite.io/docs/advanced/self-hosting/configuration/environment-variables
+#   https://appwrite.io/docs/advanced/self-hosting/production/storage    (_APP_STORAGE_DEVICE s3 and its keys)
+# What runs: the console, the API, realtime, one worker for every queue (the official "worker"
+# entrypoint) and the scheduler, on MariaDB 10.11, Redis and ClickHouse (usage stats and execution
+# logs), behind a Caddy proxy with the official routes (/v1/realtime to realtime, /v1 and /.well-known
+# to the API, the rest to the console). Files go to a Kild bucket (D79).
+# Not included, because they need the Docker socket or are optional: functions and sites (the executor
+# and orchestrator), builds, screenshots, the image-labelling and geo services, and MQTT. The console
+# still shows Functions and Sites; deploying to them fails.
+# _APP_OPENSSL_KEY_V1 encrypts data at rest: never change it, or existing secrets can't be read.
+# Plan on 4 GB of memory and 2 CPUs.
+services:
+  proxy:
+    image: caddy:2-alpine
+    command: >-
+      printf '%s' "$$CADDYFILE" > /etc/caddy/Caddyfile && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+    environment:
+      API_UPSTREAM: ${{ appwrite.KILD_PRIVATE_DOMAIN }}:80
+      REALTIME_UPSTREAM: ${{ realtime.KILD_PRIVATE_DOMAIN }}:80
+      CONSOLE_UPSTREAM: ${{ console.KILD_PRIVATE_DOMAIN }}:3000
+      # Written to /etc/caddy/Caddyfile at start; {$$NAME} are this service's variables.
+      CADDYFILE: |
+        {
+        	admin off
+        	auto_https off
+        	servers {
+        		trusted_proxies static private_ranges
+        	}
+        }
+        :80 {
+        	@realtime path /v1/realtime*
+        	@api path /v1/* /v1 /.well-known/*
+        	handle @realtime {
+        		reverse_proxy {$$REALTIME_UPSTREAM}
+        	}
+        	handle @api {
+        		reverse_proxy {$$API_UPSTREAM}
+        	}
+        	handle {
+        		reverse_proxy {$$CONSOLE_UPSTREAM}
+        	}
+        }
+    ports: ["80"]
+    depends_on: [appwrite, realtime, console]
+    x-kild:
+      name: Appwrite
+      icon: { kind: svgl, value: appwrite }
+      superuser:
+        title: Appwrite console owner
+        kind: url
+        hint: 'Sign up there: the first account owns the console and further sign-ups are closed (_APP_CONSOLE_WHITELIST_ROOT). Open it soon after the first deploy.'
+        from:
+          - value: { url: / }
+      domains:
+        - port: 80
+      exports:
+        APPWRITE_ENDPOINT: https://${{ KILD_PUBLIC_DOMAIN }}/v1
+  console:
+    image: appwrite/new:${CONSOLE_VERSION}
+    environment:
+      VITE_CONSOLE_PROFILE: self-hosted
+      VITE_APPWRITE_VERSION: ${VERSION}
+      APPWRITE_ENDPOINT_SAME_ORIGIN: "true"
+    ports: ["3000"]
+    x-kild:
+      name: Appwrite console
+      icon: { kind: svgl, value: appwrite }
+  appwrite:
+    image: appwrite/appwrite:${VERSION}
+    environment:
+      _APP_ENV: production
+      _APP_EDITION: self-hosted
+      _APP_LOCALE: en
+      _APP_WORKER_PER_CORE: "6"
+      _APP_OPTIONS_ABUSE: enabled
+      # Kild's router terminates TLS; the app sees plain HTTP.
+      _APP_OPTIONS_FORCE_HTTPS: disabled
+      _APP_OPTIONS_ROUTER_FORCE_HTTPS: disabled
+      _APP_OPTIONS_ROUTER_PROTECTION: disabled
+      _APP_OPENSSL_KEY_V1: ${{ secret(64) }}
+      _APP_DOMAIN: ${{ proxy.KILD_PUBLIC_DOMAIN }}
+      _APP_DOMAIN_TARGET_CNAME: ${{ proxy.KILD_PUBLIC_DOMAIN }}
+      _APP_CONSOLE_HOSTNAMES: ${{ proxy.KILD_PUBLIC_DOMAIN }}
+      _APP_CONSOLE_WHITELIST_ROOT: enabled
+      _APP_CONSOLE_WHITELIST_EMAILS: ${ALLOWED_EMAILS}
+      _APP_CONSOLE_SESSION_ALERTS: "${SMTP_HOST ? enabled : disabled}"
+      _APP_SYSTEM_EMAIL_NAME: Appwrite
+      _APP_SYSTEM_EMAIL_ADDRESS: ${SMTP_FROM}
+      _APP_SMTP_HOST: ${SMTP_HOST}
+      _APP_SMTP_PORT: ${SMTP_PORT}
+      _APP_SMTP_SECURE: "${SMTP_PORT == 465 ? ssl : tls}"
+      _APP_SMTP_USERNAME: ${SMTP_USER}
+      _APP_SMTP_PASSWORD: ${SMTP_PASSWORD}
+      _APP_REDIS_HOST: ${{ redis.KILD_PRIVATE_DOMAIN }}
+      _APP_REDIS_PORT: "6379"
+      _APP_REDIS_PASS: ${{ redis.REDIS_PASSWORD }}
+      _APP_DB_ADAPTER: mariadb
+      _APP_DB_HOST: ${{ mariadb.KILD_PRIVATE_DOMAIN }}
+      _APP_DB_PORT: "3306"
+      _APP_DB_SCHEMA: ${{ mariadb.MYSQLDATABASE }}
+      _APP_DB_USER: ${{ mariadb.MYSQLUSER }}
+      _APP_DB_PASS: ${{ mariadb.MYSQLPASSWORD }}
+      _APP_USAGE_STATS: enabled
+      _APP_USAGE_PASS: ${{ clickhouse.CLICKHOUSE_PASSWORD }}
+      _APP_CONNECTIONS_DB_USAGE: ${{ clickhouse.CLICKHOUSE_URL }}
+      _APP_CONNECTIONS_DB_EXECUTIONS: ${{ clickhouse.CLICKHOUSE_URL }}
+      _APP_STORAGE_LIMIT: ${STORAGE_LIMIT}
+      _APP_STORAGE_PREVIEW_LIMIT: "20000000"
+      _APP_STORAGE_ANTIVIRUS: disabled
+      _APP_STORAGE_DEVICE: s3
+      _APP_STORAGE_S3_ENDPOINT: ${{ files.ENDPOINT }}
+      _APP_STORAGE_S3_BUCKET: ${{ files.BUCKET }}
+      _APP_STORAGE_S3_REGION: ${{ files.REGION }}
+      _APP_STORAGE_S3_ACCESS_KEY: ${{ files.ACCESS_KEY_ID }}
+      _APP_STORAGE_S3_SECRET: ${{ files.SECRET_ACCESS_KEY }}
+      _APP_STORAGE_S3_PATH_STYLE: "true"
+      _APP_EXECUTOR_SECRET: ${{ secret(32) }}
+      _APP_LOGGING_CONFIG: ""
+      _APP_MAINTENANCE_INTERVAL: "86400"
+      _APP_MAINTENANCE_RETENTION_EXECUTION: "1209600"
+      _APP_MAINTENANCE_RETENTION_CACHE: "2592000"
+      _APP_MAINTENANCE_RETENTION_ABUSE: "86400"
+      _APP_MAINTENANCE_RETENTION_AUDIT: "1209600"
+      _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE: "15778800"
+      _APP_MAINTENANCE_RETENTION_SCHEDULES: "86400"
+    ports: ["80"]
+    volumes:
+      - cache:/storage/cache
+      - config:/storage/config
+    healthcheck:
+      # The marker is written by app/http.php once the core schema exists.
+      test: [CMD-SHELL, 'test -f /tmp/.appwrite-ready && curl -fsS -o /dev/null -H "Host: $${_APP_DOMAIN:-localhost}" http://localhost/v1/health/version']
+      start_period: 120s
+    depends_on:
+      mariadb: { condition: service_started }
+      redis: { condition: service_started }
+      clickhouse: { condition: service_started }
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    x-kild:
+      name: Appwrite API
+      icon: { kind: svgl, value: appwrite }
+  realtime:
+    image: appwrite/appwrite:${VERSION}
+    command: realtime
+    environment:
+      _APP_ENV: ${{ appwrite._APP_ENV }}
+      _APP_EDITION: ${{ appwrite._APP_EDITION }}
+      _APP_WORKER_PER_CORE: ${{ appwrite._APP_WORKER_PER_CORE }}
+      _APP_OPTIONS_ABUSE: ${{ appwrite._APP_OPTIONS_ABUSE }}
+      _APP_OPTIONS_FORCE_HTTPS: ${{ appwrite._APP_OPTIONS_FORCE_HTTPS }}
+      _APP_OPTIONS_ROUTER_PROTECTION: ${{ appwrite._APP_OPTIONS_ROUTER_PROTECTION }}
+      _APP_OPENSSL_KEY_V1: ${{ appwrite._APP_OPENSSL_KEY_V1 }}
+      _APP_DOMAIN: ${{ appwrite._APP_DOMAIN }}
+      _APP_CONSOLE_HOSTNAMES: ${{ appwrite._APP_CONSOLE_HOSTNAMES }}
+      _APP_USAGE_STATS: ${{ appwrite._APP_USAGE_STATS }}
+      _APP_REDIS_HOST: ${{ appwrite._APP_REDIS_HOST }}
+      _APP_REDIS_PORT: ${{ appwrite._APP_REDIS_PORT }}
+      _APP_REDIS_PASS: ${{ appwrite._APP_REDIS_PASS }}
+      _APP_DB_ADAPTER: ${{ appwrite._APP_DB_ADAPTER }}
+      _APP_DB_HOST: ${{ appwrite._APP_DB_HOST }}
+      _APP_DB_PORT: ${{ appwrite._APP_DB_PORT }}
+      _APP_DB_SCHEMA: ${{ appwrite._APP_DB_SCHEMA }}
+      _APP_DB_USER: ${{ appwrite._APP_DB_USER }}
+      _APP_DB_PASS: ${{ appwrite._APP_DB_PASS }}
+    ports: ["80"]
+    depends_on:
+      appwrite: { condition: service_healthy }
+    x-kild:
+      name: Appwrite realtime
+      icon: { kind: svgl, value: appwrite }
+  worker:
+    image: appwrite/appwrite:${VERSION}
+    # Every queue in one process (the official "worker" entrypoint; its separate profile splits them).
+    command: worker
+    environment:
+      _APP_ENV: ${{ appwrite._APP_ENV }}
+      _APP_EDITION: ${{ appwrite._APP_EDITION }}
+      _APP_WORKER_PER_CORE: ${{ appwrite._APP_WORKER_PER_CORE }}
+      _APP_WORKERS_NUM: "1"
+      _APP_OPENSSL_KEY_V1: ${{ appwrite._APP_OPENSSL_KEY_V1 }}
+      _APP_DOMAIN: ${{ appwrite._APP_DOMAIN }}
+      _APP_DOMAIN_TARGET_CNAME: ${{ appwrite._APP_DOMAIN_TARGET_CNAME }}
+      _APP_CONSOLE_HOSTNAMES: ${{ appwrite._APP_CONSOLE_HOSTNAMES }}
+      _APP_OPTIONS_FORCE_HTTPS: ${{ appwrite._APP_OPTIONS_FORCE_HTTPS }}
+      _APP_SYSTEM_EMAIL_NAME: ${{ appwrite._APP_SYSTEM_EMAIL_NAME }}
+      _APP_SYSTEM_EMAIL_ADDRESS: ${{ appwrite._APP_SYSTEM_EMAIL_ADDRESS }}
+      _APP_SMTP_HOST: ${{ appwrite._APP_SMTP_HOST }}
+      _APP_SMTP_PORT: ${{ appwrite._APP_SMTP_PORT }}
+      _APP_SMTP_SECURE: ${{ appwrite._APP_SMTP_SECURE }}
+      _APP_SMTP_USERNAME: ${{ appwrite._APP_SMTP_USERNAME }}
+      _APP_SMTP_PASSWORD: ${{ appwrite._APP_SMTP_PASSWORD }}
+      _APP_REDIS_HOST: ${{ appwrite._APP_REDIS_HOST }}
+      _APP_REDIS_PORT: ${{ appwrite._APP_REDIS_PORT }}
+      _APP_REDIS_PASS: ${{ appwrite._APP_REDIS_PASS }}
+      _APP_DB_ADAPTER: ${{ appwrite._APP_DB_ADAPTER }}
+      _APP_DB_HOST: ${{ appwrite._APP_DB_HOST }}
+      _APP_DB_PORT: ${{ appwrite._APP_DB_PORT }}
+      _APP_DB_SCHEMA: ${{ appwrite._APP_DB_SCHEMA }}
+      _APP_DB_USER: ${{ appwrite._APP_DB_USER }}
+      _APP_DB_PASS: ${{ appwrite._APP_DB_PASS }}
+      _APP_USAGE_STATS: ${{ appwrite._APP_USAGE_STATS }}
+      _APP_USAGE_PASS: ${{ appwrite._APP_USAGE_PASS }}
+      _APP_CONNECTIONS_DB_USAGE: ${{ appwrite._APP_CONNECTIONS_DB_USAGE }}
+      _APP_CONNECTIONS_DB_EXECUTIONS: ${{ appwrite._APP_CONNECTIONS_DB_EXECUTIONS }}
+      _APP_STORAGE_DEVICE: ${{ appwrite._APP_STORAGE_DEVICE }}
+      _APP_STORAGE_S3_ENDPOINT: ${{ appwrite._APP_STORAGE_S3_ENDPOINT }}
+      _APP_STORAGE_S3_BUCKET: ${{ appwrite._APP_STORAGE_S3_BUCKET }}
+      _APP_STORAGE_S3_REGION: ${{ appwrite._APP_STORAGE_S3_REGION }}
+      _APP_STORAGE_S3_ACCESS_KEY: ${{ appwrite._APP_STORAGE_S3_ACCESS_KEY }}
+      _APP_STORAGE_S3_SECRET: ${{ appwrite._APP_STORAGE_S3_SECRET }}
+      _APP_STORAGE_S3_PATH_STYLE: ${{ appwrite._APP_STORAGE_S3_PATH_STYLE }}
+      _APP_EXECUTOR_SECRET: ${{ appwrite._APP_EXECUTOR_SECRET }}
+      _APP_MAINTENANCE_RETENTION_AUDIT: ${{ appwrite._APP_MAINTENANCE_RETENTION_AUDIT }}
+      _APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE: ${{ appwrite._APP_MAINTENANCE_RETENTION_AUDIT_CONSOLE }}
+    volumes: ["worker-cache:/storage/cache"]
+    depends_on:
+      appwrite: { condition: service_healthy }
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+    x-kild:
+      name: Appwrite worker
+      icon: { kind: svgl, value: appwrite }
+  scheduler:
+    image: appwrite/appwrite:${VERSION}
+    command: schedule
+    environment:
+      _APP_ENV: ${{ appwrite._APP_ENV }}
+      _APP_EDITION: ${{ appwrite._APP_EDITION }}
+      _APP_WORKER_PER_CORE: ${{ appwrite._APP_WORKER_PER_CORE }}
+      _APP_OPENSSL_KEY_V1: ${{ appwrite._APP_OPENSSL_KEY_V1 }}
+      _APP_DOMAIN: ${{ appwrite._APP_DOMAIN }}
+      _APP_OPTIONS_FORCE_HTTPS: ${{ appwrite._APP_OPTIONS_FORCE_HTTPS }}
+      _APP_REDIS_HOST: ${{ appwrite._APP_REDIS_HOST }}
+      _APP_REDIS_PORT: ${{ appwrite._APP_REDIS_PORT }}
+      _APP_REDIS_PASS: ${{ appwrite._APP_REDIS_PASS }}
+      _APP_DB_ADAPTER: ${{ appwrite._APP_DB_ADAPTER }}
+      _APP_DB_HOST: ${{ appwrite._APP_DB_HOST }}
+      _APP_DB_PORT: ${{ appwrite._APP_DB_PORT }}
+      _APP_DB_SCHEMA: ${{ appwrite._APP_DB_SCHEMA }}
+      _APP_DB_USER: ${{ appwrite._APP_DB_USER }}
+      _APP_DB_PASS: ${{ appwrite._APP_DB_PASS }}
+      _APP_USAGE_STATS: ${{ appwrite._APP_USAGE_STATS }}
+      _APP_USAGE_PASS: ${{ appwrite._APP_USAGE_PASS }}
+      _APP_CONNECTIONS_DB_USAGE: ${{ appwrite._APP_CONNECTIONS_DB_USAGE }}
+      _APP_CONNECTIONS_DB_EXECUTIONS: ${{ appwrite._APP_CONNECTIONS_DB_EXECUTIONS }}
+      _APP_MAINTENANCE_INTERVAL: ${{ appwrite._APP_MAINTENANCE_INTERVAL }}
+    depends_on:
+      appwrite: { condition: service_healthy }
+    x-kild:
+      name: Appwrite scheduler
+      icon: { kind: svgl, value: appwrite }
+  mariadb:
+    image: mariadb:10.11
+    environment:
+      MARIADB_DATABASE: appwrite
+  redis:
+    image: redis:7.4-alpine
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.4-alpine
+    environment:
+      CLICKHOUSE_USER: appwrite
+      CLICKHOUSE_DB: appwrite
+volumes:
+  cache:
+    x-kild: { size: 5GiB, backup: false }
+  worker-cache:
+    x-kild: { size: 5GiB, backup: false }
+  config:
+    x-kild: { size: 1GiB, backup: true }
+x-kild:
+  version: 1
+  id: appwrite
+  title: Appwrite
+  description: The backend platform (auth, databases, storage, realtime, messaging) and its console, on MariaDB, Redis and ClickHouse. Functions and sites are not included. Plan on 4 GB of memory.
+  category: tool
+  tags: [backend, baas, auth, database, storage, realtime]
+  icon: { kind: svgl, value: appwrite }
+  docs: https://appwrite.io/docs/advanced/self-hosting
+  order: 47
+  buckets:
+    files: { name: Appwrite storage }
+  inputs:
+    - name: ALLOWED_EMAILS
+      title: Console sign-ups
+      placeholder: me@example.com,team@example.com
+      description: Emails allowed to create console accounts besides the first (the owner); empty allows none (_APP_CONSOLE_WHITELIST_EMAILS).
+    - name: STORAGE_LIMIT
+      title: Upload size limit
+      type: number
+      default: "30000000"
+      min: 1000000
+      unit: bytes
+      description: The largest file a bucket accepts (_APP_STORAGE_LIMIT).
+    - { name: SMTP_HOST, title: SMTP host, group: Email, description: 'For verification, recovery, invitation and magic-link emails. Empty: those emails are not sent.' }
+    - { name: SMTP_PORT, title: SMTP port, group: Email, type: number, default: "587" }
+    - { name: SMTP_USER, title: SMTP user, group: Email, when: "${SMTP_HOST}" }
+    - { name: SMTP_PASSWORD, title: SMTP password, group: Email, type: secret, when: "${SMTP_HOST}" }
+    - { name: SMTP_FROM, title: From address, group: Email, default: noreply@example.com }
+    - name: VERSION
+      title: Version
+      default: 2.8.0
+      group: Advanced
+      description: Tag of appwrite/appwrite (API, realtime, worker and scheduler use the same one). Upgrade one minor version at a time and run the migration (docker exec into the API, then migrate) as the upgrade guide says.
+    - name: CONSOLE_VERSION
+      title: Console version
+      default: 1.2.401-self-hosted
+      group: Advanced
+      description: Tag of appwrite/new, the console. Use the one the Appwrite version's docker-compose.yml names.

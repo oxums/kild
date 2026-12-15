@@ -185,6 +185,7 @@ func (b *backend) listAll(ctx context.Context, labels map[string]string) []*cont
 		byHandle[h] = o.workload()
 	}
 	b.mu.Unlock()
+	b.attachPulls(byHandle)
 	var out []*containerv1.Workload
 	for _, w := range byHandle {
 		match := true
@@ -445,15 +446,34 @@ func explainCreate(err error) error {
 // there for arch (pullPolicy "missing"; digest-pinned refs never re-pull).
 func (b *backend) ensureImage(ctx context.Context, cl *client, ref, arch, handle string) error {
 	c := b.cfg.Get()
+	start := time.Now()
+	fold := newPullFold(ref, start)
 	if c.PullPolicy != "always" || strings.Contains(ref, "@sha256:") {
 		var img struct {
 			Architecture string `json:"Architecture"`
 		}
 		err := cl.do(ctx, "GET", "/images/"+ref+"/json", nil, nil, &img)
 		if err == nil && (arch == "" || ociArchName(img.Architecture) == arch) {
+			fold.p.Cached = true
+			fold.finish(nil)
+			b.setPull(handle, fold.p)
 			return nil
 		}
 	}
+	b.setPull(handle, fold.p)
+	err := b.pullImage(ctx, cl, ref, arch, handle, fold)
+	fold.finish(err)
+	b.setPull(handle, fold.p)
+	if err == nil {
+		b.sysLog(handle, fmt.Sprintf("pulled %s in %s", ref, time.Since(start).Round(time.Millisecond)))
+	}
+	return err
+}
+
+// pullImage pulls ref, folding the daemon's progress into fold and publishing
+// it at most every pullProgressMs.
+func (b *backend) pullImage(ctx context.Context, cl *client, ref, arch, handle string, fold *pullFold) error {
+	c := b.cfg.Get()
 	named, err := reference.ParseNormalizedNamed(ref)
 	if err != nil {
 		return err
@@ -473,32 +493,28 @@ func (b *backend) ensureImage(ctx context.Context, cl *client, ref, arch, handle
 	} else if auth != "" {
 		hdr.Set("X-Registry-Auth", auth)
 	}
-	start := time.Now()
 	res, err := cl.send(ctx, cl.stream, "POST", "/images/create", q, nil, hdr)
 	if err != nil {
 		return explainPull(ref, err)
 	}
 	defer func() { _ = res.Body.Close() }()
 	dec := json.NewDecoder(res.Body)
+	every, last := time.Duration(c.PullProgressMs)*time.Millisecond, time.Now()
 	for { // the daemon reports pull errors inside a 200 progress stream
-		var m struct {
-			Error       string `json:"error"`
-			ErrorDetail struct {
-				Message string `json:"message"`
-			} `json:"errorDetail"`
-		}
+		var m pullMsg
 		if err := dec.Decode(&m); err != nil {
 			break
 		}
 		if m.Error != "" {
 			return explainPull(ref, errors.New(m.Error))
 		}
+		fold.add(m)
+		if time.Since(last) >= every {
+			last = time.Now()
+			b.setPull(handle, fold.p)
+		}
 	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	b.sysLog(handle, fmt.Sprintf("pulled %s in %s", ref, time.Since(start).Round(time.Millisecond)))
-	return nil
+	return ctx.Err()
 }
 
 func explainPull(ref string, err error) error {
@@ -514,7 +530,15 @@ func explainPull(ref string, err error) error {
 	case strings.Contains(msg, "no matching manifest"):
 		return fmt.Errorf("pull %s: %w. The image has no build for this architecture: pick an image that does, or set the service's architecture", ref, err)
 	case strings.Contains(msg, "no space left"):
-		return fmt.Errorf("pull %s: %w. The daemon's disk is full: free space (docker system df) and redeploy", ref, err)
+		return fmt.Errorf("pull %s: %w. The daemon's disk is full: `docker system df` shows what uses it and `docker image prune -a` removes images no container uses; then redeploy", ref, err)
+	case strings.Contains(msg, "toomanyrequests"):
+		return fmt.Errorf("pull %s: %w. The registry rate-limited pulls (Docker Hub limits anonymous pulls): add a Docker Hub login in Registry logins (registryAuth), or wait and redeploy", ref, err)
+	case strings.Contains(msg, "no such host") || strings.Contains(msg, "i/o timeout") || strings.Contains(msg, "connection refused") ||
+		strings.Contains(msg, "network is unreachable") || strings.Contains(msg, "TLS handshake timeout") || strings.Contains(msg, "connection reset"):
+		return fmt.Errorf("pull %s: %w. The daemon cannot reach the registry: check this server's internet connection and DNS (`resolvectl status`), "+
+			"and a proxy the daemon needs (`systemctl show docker --property Environment`); then redeploy", ref, err)
+	case strings.Contains(msg, "x509") || strings.Contains(msg, "certificate"):
+		return fmt.Errorf("pull %s: %w. The registry's TLS certificate is not trusted: put its CA in /etc/docker/certs.d/<host>/ca.crt and redeploy", ref, err)
 	}
 	return fmt.Errorf("pull %s: %w", ref, err)
 }
@@ -823,6 +847,7 @@ func (b *backend) Delete(ctx context.Context, req *connect.Request[containerv1.D
 	b.cleanupNetwork(last.GetSpec())
 	b.mu.Lock()
 	delete(b.sysLogs, h)
+	delete(b.pulls, h)
 	b.mu.Unlock()
 	b.broadcast(containerv1.EventType_EVENT_TYPE_DELETED, last)
 	return connect.NewResponse(&containerv1.DeleteResponse{}), nil

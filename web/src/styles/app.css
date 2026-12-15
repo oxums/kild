@@ -122,9 +122,10 @@
   --color-note-grey: oklch(var(--k-note-l, 0.36) 0 0);
   --color-note-fg: #f4f4f5;
   --color-note-line: #ffffff1f;
-  /* Drop shadows (mixed with transparent at the use site) and the terminal's cyan. */
+  /* Drop shadows (mixed with transparent at the use site), the terminal's cyan and the log markers' pink. */
   --color-shadow: #000000;
   --color-term-cyan: #5fd4d0;
+  --color-term-pink: #f28cc8;
 }
 
 html,

@@ -105,6 +105,30 @@ export interface SnapshotCapability {
   fix?: string;
 }
 
+/** Who a volume's files should belong to (GET …/volumes/{id}/permissions, D71). */
+export interface VolumeOwner {
+  /** uid:gid as the service sees them; empty when Kild doesn't know. */
+  owner?: string;
+  source?: "volumeOwner" | "runAsUser" | "workload" | "";
+  service?: string;
+  serviceId?: ID;
+  /** The volume driver can change owners. */
+  supported: boolean;
+  /** Why not, with the fix. */
+  reason?: string;
+}
+
+/** What "Fix volume permissions" changed. */
+export interface FixPermissionsResult {
+  owner: string;
+  files: number;
+  changed: number;
+  skipped: number;
+  durationMs: number;
+  /** Restart this service so it picks the change up. */
+  serviceId?: ID;
+}
+
 export interface StagedResult {
   /** The volume resource the restore or clone stages. */
   volumeId: ID;

@@ -199,7 +199,7 @@ func destinationsCmd() *cobra.Command {
 
 	var a struct {
 		kind, name, path, endpoint, region, bucket, prefix, accessKey, secretKey, instance string
-		pathStyle, isDefault                                                              bool
+		pathStyle, isDefault                                                               bool
 	}
 	add := &cobra.Command{
 		Use:   "add --kind local|s3|bucket --name <name> [kind flags]",

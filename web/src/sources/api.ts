@@ -6,7 +6,7 @@
 import { ApiError } from "@/api/api";
 import { toApiError } from "@/api/http";
 import { bootMode } from "@/app/boot";
-import type { GitHubManifest, GitHubRepoList, GitHubSources } from "./types";
+import type { GitHubManifest, GitHubRepoList, GitHubSources, SourceAccess } from "./types";
 
 export interface SourcesApi {
   /** refresh: re-read the apps and installations from GitHub instead of the server's cache. */
@@ -21,6 +21,8 @@ export interface SourcesApi {
   disconnect(providerId: string): Promise<void>;
   /** Removes the app from Kild (DELETE /v1/components/{id}?confirm=<instance name>); it stays on GitHub. */
   deleteApp(instanceId: string, confirmName: string): Promise<void>;
+  /** Approve-from-GitHub's permission per source (GET /v1/sources/access); refresh asks GitHub now (Check again). */
+  access(refresh?: boolean): Promise<SourceAccess[]>;
 }
 
 async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
@@ -70,6 +72,7 @@ const live: SourcesApi = {
   },
   disconnect: (providerId) => call(`/v1/me/identities/${encodeURIComponent(providerId)}`, { method: "DELETE" }),
   deleteApp: (id, name) => call(`/v1/components/${encodeURIComponent(id)}${qs({ confirm: name })}`, { method: "DELETE" }),
+  access: async (refresh) => (await call<SourceAccess[] | null>(`/v1/sources/access${qs({ refresh })}`)) ?? [],
 };
 
 let mock: Promise<SourcesApi> | null = null;

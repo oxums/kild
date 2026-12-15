@@ -13,7 +13,7 @@ const KindResourceStatus = "resource.status"
 var statusJSON = protojson.UnmarshalOptions{DiscardUnknown: true}
 
 // Encode maps a domain event to its wire form. Typed payloads in ev.Data
-// (metrics, wires, logs, status) use the typed oneof; resource.status JSON is
+// (metrics, wires, logs, status, pull) use the typed oneof; resource.status JSON is
 // decoded into StatusChange; any other payload goes out as json bytes.
 func Encode(ev domain.Event) *livev1.Event {
 	out := &livev1.Event{Seq: ev.Seq, Topic: ev.Topic, Kind: ev.Kind, Id: ev.SubjectID}
@@ -32,6 +32,9 @@ func Encode(ev domain.Event) *livev1.Event {
 		return out
 	case *livev1.StatusChange:
 		out.Payload = &livev1.Event_Status{Status: d}
+		return out
+	case *livev1.ImagePull:
+		out.Payload = &livev1.Event_Pull{Pull: d}
 		return out
 	}
 	if len(ev.Payload) == 0 {

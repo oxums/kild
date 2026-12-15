@@ -106,7 +106,7 @@ export function DependsOnField({
               </span>
               <Select<DependCondition>
                 variant="bare"
-                className="ml-auto"
+                className="ml-auto h-7 min-w-0 rounded-sm px-2 text-[13px] text-fg-muted"
                 value={(d.condition || "healthy") as DependCondition}
                 onChange={(condition) =>
                   put(

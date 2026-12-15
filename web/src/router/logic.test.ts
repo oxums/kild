@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { errorsFor, flatten, move, newId, opsFor, ttlText, unflatten } from "./logic";
-import type { Cond } from "./api";
+import { toMaintenance, type Cond, type MaintenanceView } from "./api";
 
 describe("router logic", () => {
   it("flattens one level and round-trips", () => {
@@ -42,5 +42,12 @@ describe("router logic", () => {
     expect(ttlText(90)).toBe("90 s");
     expect(opsFor("ip")).toContain("cidr");
     expect(opsFor("method")).not.toContain("regex");
+  });
+});
+
+describe("maintenance", () => {
+  it("sends only the settable fields (the server refuses a view's extras)", () => {
+    const v: MaintenanceView = { enabled: true, active: true, allowTeam: true, message: "db", teamBypass: true, teamDefault: false, teamDefaultFrom: "project" };
+    expect(JSON.parse(JSON.stringify(toMaintenance(v)))).toEqual({ enabled: true, allowTeam: true, message: "db" });
   });
 });

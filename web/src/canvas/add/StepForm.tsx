@@ -105,7 +105,7 @@ function RepoForm({ type, draft, set }: FormProps) {
       {picker.element}
       <div className="grid grid-cols-2 gap-3">
         <Field label="Branch" htmlFor="k-add-branch" hint="Pushes to it redeploy">
-          <Input id="k-add-branch" mono spellCheck={false} value={draft.branch} placeholder={draft.repoBranch || branch} onChange={(e) => set({ branch: e.target.value })} />
+          <Input id="k-add-branch" mono spellCheck={false} value={draft.branch} placeholder={draft.repoBranch || branch || "Default branch"} onChange={(e) => set({ branch: e.target.value })} />
         </Field>
         <Field label="Root directory" htmlFor="k-add-root" error={root.error} hint={root.error ? undefined : "For monorepos: the folder to build"}>
           <Input

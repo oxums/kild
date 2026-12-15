@@ -43,7 +43,7 @@ var (
 		config.Desc("WebSocket compression", "permessage-deflate mode. context_takeover compresses best but keeps ~1.2 MB per connection; no_context_takeover uses pooled buffers."),
 		config.IsAdvanced())
 	setAuthRecheck = config.NewDuration("live.auth.recheck", time.Minute,
-		config.Desc("Session recheck", "How often an open connection checks that its session or token is still valid. 0 = only at expiry."),
+		config.Desc("Session recheck", "How often an open connection checks that its session or token is still valid, and that it may still read each topic it subscribed to (revoked ones get a Resync). 0 = only at expiry; topics are then checked only when subscribed."),
 		config.Range(0, 24*3_600_000), config.UnitOf("ms"), config.IsAdvanced())
 	setShutdownRetry = config.NewDuration("live.goodbye.shutdown_retry_after", 2*time.Second,
 		config.Desc("Reconnect after shutdown", "Sent to clients when the server stops: how long to wait before reconnecting."),

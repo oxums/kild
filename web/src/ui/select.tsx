@@ -62,6 +62,8 @@ export function Select<T extends string>({
   const density = useSetting("ui.menu.density");
   const cur = items.find((i) => i.value === value);
   const rich = items.some((i) => i.description);
+  // Descriptions always show in the menu; only a boxed field has room for one under its value.
+  const stacked = rich && variant === "field";
   return (
     <Base.Root value={value ?? null} onValueChange={(v) => v != null && onChange(v as T)} disabled={disabled}>
       <Base.Trigger
@@ -70,7 +72,7 @@ export function Select<T extends string>({
           "inline-flex min-w-32 items-center gap-2 text-left text-fg outline-none select-none",
           "transition-[box-shadow,background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-[0.98]",
           "k-ring data-disabled:opacity-45",
-          variant === "field" && rich && "h-auto min-h-11 w-full py-1.5",
+          stacked && "h-auto min-h-11 w-full py-1.5",
           variant === "field"
             ? "h-8 rounded-sm bg-surface-2 pr-2 pl-2.5 text-[13px] shadow-[0_0_0_1px_var(--color-line)] hover:shadow-[0_0_0_1px_var(--color-line-strong)] data-popup-open:bg-surface-3"
             : "h-full rounded-lg pr-3 pl-3 text-sm hover:bg-tint/[0.04] data-popup-open:bg-tint/[0.06]",
@@ -78,7 +80,7 @@ export function Select<T extends string>({
         )}
       >
         {cur?.icon && <span className="grid size-4 shrink-0 place-items-center text-fg-muted">{cur.icon}</span>}
-        {rich ? (
+        {stacked ? (
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex items-center gap-1.5">
               <Base.Value className={cn("min-w-0 truncate", !cur && "text-fg-subtle")}>{() => cur?.label ?? placeholder}</Base.Value>

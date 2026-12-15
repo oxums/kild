@@ -79,7 +79,17 @@ func (t *target) unreachable(err error) *Error {
 		"Check the database is running (its node shows Running) and redeploy it if it crashed. If it is running, check its private hostname and port in the connection URL.", err)
 }
 
+// startVar names the variable CouchDB and Qdrant read on every start (not only the first).
+var startVar = map[Engine]string{
+	CouchDB: "COUCHDB_USER / COUCHDB_PASSWORD",
+	Qdrant:  "QDRANT__SERVICE__API_KEY",
+}
+
 func (t *target) authFailed(err error) *Error {
+	if v := startVar[t.engine]; v != "" {
+		return t.wrap(CodeAuthFailed, fmt.Sprintf("The database at %s refused Kild's credentials", t.host), msg(err),
+			fmt.Sprintf("The explorer logs in with %s from the database's variables, and the running server reads them only when it starts. If you changed them since, redeploy the database so it picks them up; otherwise check nobody changed them inside the server.", v), err)
+	}
 	who := t.user
 	if who == "" {
 		who = "default"

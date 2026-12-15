@@ -90,6 +90,15 @@ func TestSyncPlanKeepsTargetLocalValues(t *testing.T) {
 	if all := plan.Patches(nil, true); len(all) < 3 {
 		t.Fatalf("all patches: %+v", all)
 	}
+	// Every resource unpicked, shared variables kept: an empty list is none, not all.
+	for _, pt := range plan.Patches([]string{}, true) {
+		if pt.ResourceID != "" {
+			t.Fatalf("an empty pick synced resource %s", pt.ResourceID)
+		}
+	}
+	if got := plan.Removes([]string{}); len(got) != 0 {
+		t.Fatalf("removes for an empty pick: %v", got)
+	}
 }
 
 func TestSyncPlanIdentical(t *testing.T) {

@@ -62,12 +62,18 @@ message ArchiveSource {
 }
 
 message Source {
+  // Neither set: an empty build context, allowed only with dockerfile_inline
+  // (a Dockerfile that downloads what it needs). root_dir must then be empty.
   oneof kind {
     GitSource git = 1;
     ArchiveSource archive = 2;
   }
   string root_dir = 3;
   string config_path = 4; // Dockerfile, railpack.json…
+  // The Dockerfile's text (Compose's build.dockerfile_inline), built instead
+  // of a file in the source; config_path is then ignored. Builders that build
+  // no Dockerfiles (b/railpack) refuse it, and their Detect does not match.
+  string dockerfile_inline = 5;
 }
 
 message Step {

@@ -1,4 +1,11 @@
 # MongoDB. Format: docs/templates.md. Variables follow Railway's MongoDB template.
+# Sources: the mongo Docker Official Image (https://hub.docker.com/_/mongo): the
+# MONGO_INITDB_ROOT_* user is created on first start only, data in /data/db, port 27017.
+# Backups: mongodump --archive --gzip / mongorestore
+# (https://www.mongodb.com/docs/database-tools/mongorestore/). A restore leaves admin.system.*
+# out: with --drop, restoring the admin database replaces every user with the dump's, so a
+# copy from another environment would lock its apps out (or, per the docs, fail and leave
+# an empty database).
 services:
   mongo:
     image: mongo:${VERSION}
@@ -11,6 +18,12 @@ services:
       name: MongoDB
       kind: database
       icon: { kind: svgl, value: mongodb }
+      superuser:
+        title: MongoDB root login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; use it for your own client.'
+        from:
+          - env: { user: MONGO_INITDB_ROOT_USERNAME, password: MONGO_INITDB_ROOT_PASSWORD }
       engine: mongo
       port: 27017
       connect: [MONGO_URL]
@@ -22,7 +35,7 @@ services:
         MONGO_URL: mongodb://${{ MONGO_INITDB_ROOT_USERNAME }}:${{ MONGO_INITDB_ROOT_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:27017
       backup:
         dump: [sh, -c, 'mongodump --archive --gzip -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin']
-        restore: [sh, -c, 'mongorestore --archive --gzip --drop -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin']
+        restore: [sh, -c, 'mongorestore --archive --gzip --drop --nsExclude "admin.system.*" -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin']
 volumes:
   data:
     x-kild: { backup: true }
@@ -41,4 +54,5 @@ x-kild:
     - name: VERSION
       title: Version
       setting: ui.add.versions.mongo
-      default: "8.0"
+      description: x.0 releases are majors, supported longest; x.1 to x.3 are rapid releases.
+      default: "9.0"

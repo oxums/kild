@@ -173,6 +173,93 @@ func TestGatesGitHubApproval(t *testing.T) {
 	}
 }
 
+// TestGatesGitHubPermission: an App made before approve-from-GitHub lacks
+// checks: write. The source reports it, Kild names the step left (the App's
+// owner adds it, then installations accept it) with the pages that do it, the
+// gates view and the doctor say so, and an installation accepting it (a
+// webhook) updates the state at once. g/fake plays GitHub here.
+func TestGatesGitHubPermission(t *testing.T) {
+	c := item(t, "gates.github-permission")
+	p := newProject(t, c)
+	type access struct {
+		InstanceID, Pending, Help, AppSettingsURL string
+		Ready, AppGranted                         bool
+		Installations                             []struct {
+			Account, SettingsURL string
+			Granted              bool
+		}
+	}
+	setAccess := func(app, inst bool) {
+		envsHook(t, c, "access", map[string]any{"appGranted": app, "installationGranted": inst})
+	}
+	t.Cleanup(func() { setAccess(true, true) })
+	state := func(refresh bool) access {
+		var list []access
+		path := "/v1/sources/access"
+		if refresh {
+			path += "?refresh=true"
+		}
+		c.ok(t, "GET", path, nil, &list)
+		for _, a := range list {
+			if len(a.Installations) > 0 {
+				return a
+			}
+		}
+		t.Fatalf("no source reports approval-check access: %v", list)
+		return access{}
+	}
+	waitFor := func(what string, ok func(access) bool) access {
+		var a access
+		eventually(t, func() string { return what + ": " + toJSON(a) }, func() bool { a = state(false); return ok(a) })
+		return a
+	}
+
+	// Step 1 missing: the webhook alone updates the cached state (no refresh).
+	setAccess(false, false)
+	a := waitFor("the App's missing permission never showed", func(a access) bool { return a.Pending == "app" })
+	if a.Ready || a.AppGranted || a.AppSettingsURL == "" || !strings.Contains(a.Help, "Read and write") || !strings.Contains(a.Help, a.AppSettingsURL) {
+		t.Errorf("step 1 left: %+v; want the permissions page and what to set there", a)
+	}
+
+	// The gates sheet shows it once approve-from-GitHub is on for the project.
+	c.ok(t, "PUT", "/v1/config/project/gates.github.approvals?id="+p.ID, map[string]any{"value": true, "confirm": true}, nil)
+	var g struct {
+		GitHub struct {
+			Approvals bool
+			Access    []access
+		}
+	}
+	c.ok(t, "GET", p.envPath()+"/gates", nil, &g)
+	if !g.GitHub.Approvals || !slices.ContainsFunc(g.GitHub.Access, func(x access) bool { return x.Pending == "app" }) {
+		t.Errorf("gates view with approvals on: %+v, want the missing permission", g.GitHub)
+	}
+
+	// The doctor reports it (component checks).
+	var rep struct {
+		Checks []struct{ ID, Status, Fix string }
+	}
+	c.ok(t, "GET", "/v1/admin/doctor?group=components", nil, &rep)
+	if !slices.ContainsFunc(rep.Checks, func(x struct{ ID, Status, Fix string }) bool {
+		return strings.HasSuffix(x.ID, ".approval_checks") && x.Status == "warn" && strings.Contains(x.Fix, "kild sources --check")
+	}) {
+		t.Errorf("doctor: no approval_checks warning in %v", rep.Checks)
+	}
+
+	// Step 1 done, step 2 left: each installation names where to accept.
+	setAccess(true, false)
+	a = waitFor("step 2 never showed", func(a access) bool { return a.Pending == "installations" })
+	if !a.AppGranted || a.Installations[0].Granted || a.Installations[0].SettingsURL == "" || !strings.Contains(a.Help, a.Installations[0].SettingsURL) {
+		t.Errorf("step 2 left: %+v", a)
+	}
+
+	// Accepted (installation webhook): ready, and Check again agrees.
+	setAccess(true, true)
+	waitFor("accepting never made it ready", func(a access) bool { return a.Ready })
+	if a = state(true); !a.Ready || a.Pending != "" || a.Help != "" {
+		t.Errorf("after Check again: %+v, want ready", a)
+	}
+}
+
 func TestGatesScheduledChanges(t *testing.T) {
 	c := item(t, "gates.scheduled-changes")
 	p := newProject(t, c)

@@ -1,9 +1,13 @@
 package router
 
 import (
+	"crypto/rand"
+	_ "embed"
+	"encoding/base64"
 	"fmt"
 	"html"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -11,8 +15,9 @@ import (
 
 // Pages are the custom pages a router serves for a service while the app
 // cannot answer: its own errors (the upstream refused or timed out), no
-// deployment yet, waking from sleep, and maintenance. Each is HTML with a few
-// placeholders: {{service}} and {{retry_after}} are filled by the core,
+// deployment yet, a deployment on its way, waking from sleep, and
+// maintenance. Each is HTML with a few placeholders: {{service}},
+// {{retry_after}}, {{state}} and {{accent}} are filled by the core,
 // {{request_id}} and {{status}} by the router per request. Empty: the
 // project default, then Kild's built-in page.
 type Pages struct {
@@ -20,10 +25,12 @@ type Pages struct {
 	Deploying     string `json:"deploying,omitempty" doc:"No deployment is running yet (503)."`
 	Waking        string `json:"waking,omitempty" doc:"Waking from sleep took too long (503)."`
 	Maintenance   string `json:"maintenance,omitempty" doc:"Maintenance mode is on (503)."`
+	Building      string `json:"building,omitempty" doc:"Nothing serves yet and a deployment is on its way (503); {{state}} is Waiting, Building or Deploying."`
+	Failed        string `json:"failed,omitempty" doc:"Nothing serves, nothing is on its way and the newest deploy failed (503)."`
 }
 
 // PagePlaceholders are the placeholders a page may use.
-var PagePlaceholders = []string{"{{service}}", "{{retry_after}}", "{{request_id}}", "{{status}}"}
+var PagePlaceholders = []string{"{{service}}", "{{retry_after}}", "{{request_id}}", "{{status}}", "{{state}}", "{{accent}}"}
 
 // Merge fills p's empty pages from def.
 func (p Pages) Merge(def Pages) Pages {
@@ -33,13 +40,13 @@ func (p Pages) Merge(def Pages) Pages {
 		}
 		return b
 	}
-	return Pages{pick(p.UpstreamError, def.UpstreamError), pick(p.Deploying, def.Deploying), pick(p.Waking, def.Waking), pick(p.Maintenance, def.Maintenance)}
+	return Pages{pick(p.UpstreamError, def.UpstreamError), pick(p.Deploying, def.Deploying), pick(p.Waking, def.Waking), pick(p.Maintenance, def.Maintenance), pick(p.Building, def.Building), pick(p.Failed, def.Failed)}
 }
 
 // ValidatePages checks sizes and placeholders.
 func ValidatePages(p Pages, maxBytes int) error {
 	var errs Errors
-	for name, v := range map[string]string{"upstreamError": p.UpstreamError, "deploying": p.Deploying, "waking": p.Waking, "maintenance": p.Maintenance} {
+	for name, v := range map[string]string{"upstreamError": p.UpstreamError, "deploying": p.Deploying, "waking": p.Waking, "maintenance": p.Maintenance, "building": p.Building, "failed": p.Failed} {
 		if maxBytes > 0 && len(v) > maxBytes {
 			errs = append(errs, Error{"/" + name, fmt.Sprintf("the page is %d bytes; at most %d (router.pages.max_bytes). Move images and styles to a URL", len(v), maxBytes)})
 		}
@@ -72,9 +79,27 @@ func ValidatePages(p Pages, maxBytes int) error {
 	return errs
 }
 
-// Fill replaces the core's placeholders (HTML-escaped).
-func Fill(page, service string, retryAfter int) string {
-	return strings.NewReplacer("{{service}}", html.EscapeString(service), "{{retry_after}}", strconv.Itoa(retryAfter)).Replace(page)
+// Fill replaces the core's placeholders (HTML-escaped): the service's
+// name, the seconds to wait, the building state's title ({{state}}) and the
+// accent colour ({{accent}}).
+func Fill(page, service string, retryAfter int, state, accent string) string {
+	return strings.NewReplacer("{{service}}", html.EscapeString(service), "{{retry_after}}", strconv.Itoa(retryAfter),
+		"{{state}}", html.EscapeString(StateTitle(state)), "{{accent}}", html.EscapeString(accent)).Replace(page)
+}
+
+// StateTitle is the building page's title for a deployment state.
+func StateTitle(state string) string {
+	switch state {
+	case "building":
+		return "Building"
+	case "deploying":
+		return "Deploying"
+	case "starting": // the starting page: nothing on its way, no endpoint yet
+		return "Starting"
+	case "failed": // the deploy failed page
+		return "Deploy failed"
+	}
+	return "Waiting" // queued, or waiting on dependencies or an approval
 }
 
 // Maintenance is a service's maintenance mode: on now, or scheduled.
@@ -85,6 +110,37 @@ type Maintenance struct {
 	Bypass     []string   `json:"bypass,omitempty" doc:"Client addresses or ranges (CIDR) that still reach the app."`
 	RetryAfter int        `json:"retryAfter,omitempty" doc:"Seconds sent as Retry-After; 0: router.maintenance.retry_after."`
 	Message    string     `json:"message,omitempty" doc:"Why, shown on the built-in page and in the activity feed."`
+	AllowTeam  *bool      `json:"allowTeam,omitempty" doc:"Team members get through with a link from POST /v1/resources/{id}/maintenance/bypass-link (D66). Absent: router.maintenance.allow_team."`
+}
+
+// Team bypass (D66): the router lets a request through maintenance when it
+// carries cookie BypassCookie=<secret>, and turns ?BypassQuery=<secret> into
+// that cookie with a redirect, the way Vercel's protection bypass sets its
+// cookie (x-vercel-set-bypass-cookie, a redirect with Set-Cookie, SameSite=Lax).
+const (
+	BypassCookie = "kild_maintenance"
+	BypassQuery  = "kild_bypass"
+)
+
+// NewBypassSecret is a fresh random team-bypass secret (256 bits, base64url).
+func NewBypassSecret() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b) // crypto/rand.Read never fails (Go 1.24+)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// ValidBypassSecret reports whether s is safe to put in a cookie, a query
+// string and a router's matcher unescaped: 22-128 characters of A-Z a-z 0-9 - _.
+func ValidBypassSecret(s string) bool {
+	if len(s) < 22 || len(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && r != '-' && r != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // Active reports whether maintenance is on at t.
@@ -132,18 +188,72 @@ func NormalizeCIDR(s string) string {
 	return ""
 }
 
-// Built-in pages, used when neither the service nor the project has one.
-const builtinPage = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>%s</title>` +
-	`<style>:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0}` +
-	`main{max-width:32rem;padding:2rem}h1{font-size:1.25rem;margin:0 0 .5rem}small{opacity:.6}</style>` +
-	`<main><h1>%s</h1><p>%s</p><small>{{status}} · request {{request_id}}</small></main></html>`
+// pageTemplate is the one design of every built-in page (the Figma
+// "Kild/Building" frame): the Kild sphere and a big title in Cal Sans (a 3 KB
+// subset of the titles' letters, OFL) on near-black, the explanation in muted
+// text, and at the bottom left a countdown and the status with the request id.
+// Everything is inline (font, 192 px WebP logo), so it loads with no further
+// request. At 0 the page fetches itself again: the same kind of page swaps its
+// title and text in place and counts down again; anything else (the app is
+// back, or another page) replaces it. Without scripts a meta refresh reloads.
+// [[kind]], [[title]], [[text]] and [[foot]] are filled here; the
+// <!--retry--> regions (countdown, script, meta refresh) are kept or cut.
+//
+//go:embed page.html
+var pageTemplate string
 
-// BuiltinPages are Kild's default pages.
-func BuiltinPages() Pages {
-	return Pages{
-		UpstreamError: fmt.Sprintf(builtinPage, "Not responding", "{{service}} is not responding", "The app did not answer in time or refused the connection. Try again in a moment; if it keeps happening, its owner can check the service's logs in Kild."),
-		Deploying:     fmt.Sprintf(builtinPage, "Starting", "{{service}} is starting", "There is no running deployment yet. This page will work again once the deployment is live; try again in {{retry_after}} seconds."),
-		Waking:        fmt.Sprintf(builtinPage, "Waking up", "{{service}} is waking up", "It was asleep after a while without traffic and is starting again. Reload in a few seconds."),
-		Maintenance:   fmt.Sprintf(builtinPage, "Maintenance", "{{service}} is down for maintenance", "It will be back shortly. Try again in {{retry_after}} seconds."),
+var retryRegion = regexp.MustCompile(`(?s)<!--retry-->.*?<!--/retry-->`)
+
+func builtin(kind, title, text, foot string, retry bool) string {
+	s := strings.NewReplacer("<!--retry-->", "", "<!--/retry-->", "").Replace(pageTemplate)
+	if !retry {
+		s = retryRegion.ReplaceAllString(pageTemplate, "")
 	}
+	return strings.NewReplacer("[[kind]]", kind, "[[title]]", title, "[[text]]", text, "[[foot]]", foot).Replace(s)
+}
+
+const foot = "{{status}} · request {{request_id}}"
+
+// DefaultAccent is router.pages.accent's default (the UI's "building" purple).
+const DefaultAccent = "#8f86f7"
+
+// BuiltinPages are Kild's default pages. retry: the error pages (not
+// responding, starting, waking, maintenance, deploy failed) count down and
+// check again (router.pages.auto_retry; deploy failed only with
+// router.pages.failed_retry); the building page always does.
+func BuiltinPages(retry bool) Pages {
+	return Pages{
+		UpstreamError: builtin("upstream-error", "Not responding", "{{service}} did not answer in time or refused the connection. Try again in a moment; if it keeps happening, its owner can check the service's logs in Kild.", foot, retry),
+		Deploying:     builtin("starting", "Starting", "{{service}} has no running deployment yet. It answers here once its deployment is live.", foot, retry),
+		Waking:        builtin("waking", "Waking up", "{{service}} was asleep after a while without traffic and is starting again.", foot, retry),
+		Maintenance:   builtin("maintenance", "Under maintenance", "{{service}} is down for maintenance and will be back shortly.", foot, retry),
+		Building:      builtin("building", "{{state}}", "", "", true),
+		Failed:        builtin("failed", "Deploy failed", "The latest deploy of {{service}} failed, and no earlier deployment is running. Its owner can open the deploy's logs in Kild to see why, then deploy again.", foot, retry),
+	}
+}
+
+// NotFoundPage is the page for a host no route claims. {{host}} is left for
+// the router (the request's host), like {{request_id}}.
+func NotFoundPage() string {
+	return Fill(builtin("not-found", "Not found", "Nothing is published at {{host}}. If this domain is yours, add it to a service in Kild (the service's Settings › Networking) and point its DNS at this server.", foot, false),
+		"Kild", 0, "", DefaultAccent)
+}
+
+// Browser detection (D86): Kild's pages go to people, not to scripts. A
+// request gets a page when its User-Agent is a browser's (BrowserUA) and not
+// a bot's, a crawler's, a link preview's or an HTTP library's (NotBrowserUA),
+// and its Accept names text/html (a page load, not the app's own fetch()).
+// The patterns are RE2, so routers can match them themselves (Caddy's
+// header_regexp).
+const (
+	BrowserUA    = `Mozilla/`
+	NotBrowserUA = `(?i)bot\b|bot/|crawl|spider|slurp|headless|lighthouse|preview|facebookexternalhit|embedly|whatsapp|curl|wget|httpie|python|go-http-client|okhttp|axios|node-fetch|undici|postman|insomnia|java/|apache-httpclient|libwww|guzzle|ruby|dart|scrapy|uptime|pingdom|monitor|check`
+)
+
+var browserUA, notBrowserUA = regexp.MustCompile(BrowserUA), regexp.MustCompile(NotBrowserUA)
+
+// IsBrowser reports whether a request with these User-Agent and Accept
+// headers gets Kild's pages.
+func IsBrowser(userAgent, accept string) bool {
+	return strings.Contains(accept, "text/html") && browserUA.MatchString(userAgent) && !notBrowserUA.MatchString(userAgent)
 }

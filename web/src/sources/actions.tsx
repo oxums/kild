@@ -8,7 +8,7 @@
 // GitHub" then "Update Repositories"; Vercel's "Configure GitHub App" link next to
 // its repo search and its advice to search again after granting access, which
 // here happens by itself when the window regains focus.
-import { FolderGit2, KeyRound, Plug } from "lucide-react";
+import { FolderGit2, KeyRound, Plug, ShieldAlert, ShieldCheck } from "lucide-react";
 import { registerActions } from "@/actions/registry";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
@@ -16,7 +16,7 @@ import { errorText } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { sources } from "./api";
-import { refreshGitHub, sk } from "./queries";
+import { checkAccessAgain, refreshGitHub, sk } from "./queries";
 import type { GitHubApp, GitHubRepoList, GitHubSources } from "./types";
 
 /** Posts GitHub's app-manifest form in this tab. The server's callback stores the app, then sends the admin on to install it. */
@@ -199,6 +199,26 @@ registerActions([
     run: () => connectGitHub(),
   },
   { id: "sources.github.settings", title: "Open GitHub settings", group: "Sources", icon: KeyRound, keywords: ["github", "sources", "app", "installations"], run: settings },
+  {
+    id: "sources.github.access.fix",
+    title: "Fix approve from GitHub…",
+    group: "Sources",
+    icon: ShieldAlert,
+    keywords: ["github", "permission", "checks", "approve", "approval", "check run", "accept", "installation"],
+    disabled: () => {
+      const apps = cached()?.apps ?? [];
+      return apps.length > 0 && apps.every((a) => a.access?.ready) ? "Approve from GitHub already works: every App has checks: write" : false;
+    },
+    run: settings,
+  },
+  {
+    id: "sources.github.access.check",
+    title: "Check approve-from-GitHub permission again",
+    group: "Sources",
+    icon: ShieldCheck,
+    keywords: ["github", "permission", "checks", "recheck", "refresh", "approve"],
+    run: () => checkAccessAgain(),
+  },
 ]);
 
 // Runs once when the shell loads (this module is imported by shell/actions.ts).

@@ -40,6 +40,7 @@
 #   KILD_IPTABLES=iptables  KILD_DOCKER_CHAIN=DOCKER-USER  KILD_BRIDGE_MATCH=kild-b+
 #     (the Docker FORWARD fix; the match must follow net/bridge's namePrefix)
 #   KILD_COSIGN_IDENTITY (regexp) KILD_COSIGN_ISSUER  GITHUB_TOKEN (API rate limit)
+#   KILD_TAILSCALE_SCRIPT_URL=https://tailscale.com/install.sh  (--with tailscale)
 #   NO_COLOR, CLICOLOR_FORCE, FORCE_COLOR, KILD_ASCII=1, COLUMNS
 #
 # ---- Test-only knobs (scripts/test-install.sh; never needed by people) --------
@@ -84,6 +85,13 @@
 #     REST rate limits (60/h unauthenticated, 403/429) and /releases/latest links.
 #   systemd.exec(5) / systemd.resource-control(5): LoadCredential (v247+),
 #     ProtectSystem=strict + ReadWritePaths, Delegate=, KillMode=process.
+#   Extras (--with): opt-in by flag only, never a prompt, never removed by an
+#     uninstall unless named, like k3s' INSTALL_K3S_SKIP_* / INSTALL_K3S_EXEC and
+#     Coolify's optional env toggles (both opt-in, safe to rerun). Tailscale
+#     comes from its own installer (tailscale.com/install.sh, the method its
+#     docs give for Linux), and its operator setting (tailscale.com/docs/reference/
+#     troubleshooting/linux/linux-operator-permission: `tailscale set --operator`)
+#     lets the service user manage it without root.
 
 set -u
 
@@ -105,6 +113,7 @@ IPT=${KILD_IPTABLES:-iptables}
 SUBID_COUNT=${KILD_SUBID_COUNT:-65536}
 FWD_CHAIN=${KILD_DOCKER_CHAIN:-DOCKER-USER}
 FWD_MATCH=${KILD_BRIDGE_MATCH:-kild-b+}
+TS_SCRIPT_URL=${KILD_TAILSCALE_SCRIPT_URL:-https://tailscale.com/install.sh}
 
 truthy() { case ${1:-} in 1 | [yY] | [yY][eE][sS] | [tT][rR][uU][eE] | [oO][nN]) return 0 ;; esac; return 1; }
 flag_env() { if truthy "${1:-}"; then printf 1; else printf 0; fi; }
@@ -130,6 +139,8 @@ FORCE=$(flag_env "${KILD_FORCE:-}")
 UNINSTALL=$(flag_env "${KILD_UNINSTALL:-}")
 PURGE=$(flag_env "${KILD_PURGE:-}")
 REQUIRE_SIG=$(flag_env "${KILD_REQUIRE_SIGNATURE:-}")
+WITH=${KILD_WITH:-}
+TS_NEXT=''
 PRINT_UNIT=
 DOCKER_FWD=''
 [ -n "${KILD_DOCKER_FORWARD:-}" ] && DOCKER_FWD=$(flag_env "$KILD_DOCKER_FORWARD")
@@ -412,6 +423,11 @@ Options (environment twin in brackets; flags win):
   --docker-forward    on a Docker host whose FORWARD policy is DROP, let Kild's
                       bridges through (DOCKER-USER rules, kept by a unit) [KILD_DOCKER_FORWARD=1]
   --no-docker-forward never add them (asked otherwise; --yes adds) [KILD_DOCKER_FORWARD=0]
+  --with LIST         also set up these extras (comma-separated; never asked):
+                      tailscale  install Tailscale with its official script and
+                                 make the service user its operator, so n/ts and
+                                 e/ts can use it; with --uninstall: remove it too
+                                                               [KILD_WITH]
   --require-signature fail when the cosign signature cannot be checked [KILD_REQUIRE_SIGNATURE]
   --dry-run           print every action, change nothing       [KILD_DRY_RUN]
   -y, --yes           never ask; take the safe default         [KILD_YES]
@@ -430,7 +446,7 @@ parse_args() {
 		_a_opt=$1 _a_val='' _a_has=0
 		case $_a_opt in --*=*) _a_val=${_a_opt#*=} _a_opt=${_a_opt%%=*} _a_has=1 ;; esac
 		case $_a_opt in
-		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file)
+		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file | --with)
 			if [ "$_a_has" = 0 ]; then
 				[ $# -ge 2 ] || usage_error "$_a_opt needs a value" "It was the last word on the command line."
 				_a_val=$2
@@ -449,6 +465,7 @@ parse_args() {
 			--port) PORT=$_a_val PORT_FROM_USER=1 ;;
 			--print-unit) PRINT_UNIT=$_a_val ;;
 			--master-key-file) MASTER_KEY_FILE=$_a_val ;;
+			--with) WITH=${WITH:+$WITH,}$_a_val ;;
 			esac
 			;;
 		--no-start) NO_START=1 ;;
@@ -477,6 +494,10 @@ parse_args() {
 	case $VERSION in v[0-9]*) VERSION=${VERSION#v} ;; esac
 	case $SHA256 in '' | ????????????????????????????????????????????????????????????????) ;; *) usage_error "--sha256 must be 64 hex characters" "It is the sha256 of the file given with --binary." ;; esac
 	[ "$PURGE" = 1 ] && [ "$UNINSTALL" = 0 ] && usage_error "--purge only works with --uninstall" "Purge deletes the data of an install you are removing." "sh install.sh --uninstall --purge"
+	WITH=$(printf '%s' "$WITH" | tr '[:upper:]' '[:lower:]' | tr ' ' ',' | tr -s ',' | sed 's/^,//; s/,$//')
+	for _a_w in $(printf '%s' "$WITH" | tr ',' ' '); do
+		case $_a_w in tailscale) ;; *) usage_error "Unknown extra: $_a_w" "--with takes a comma-separated list of extras; the only one so far is tailscale." ;; esac
+	done
 	case $PRINT_UNIT in '' | server | agent | docker-forward | update | update-path) ;; *) usage_error "Unknown unit: $PRINT_UNIT" "--print-unit takes server, agent, docker-forward, update or update-path." ;; esac
 	for _a_p in "$PREFIX" "$DATA_DIR" "$MASTER_KEY_FILE"; do
 		case $_a_p in '' | /*) ;; *) usage_error "Path must be absolute: $_a_p" "--prefix, --data-dir and --master-key-file need a path starting with /." ;; esac
@@ -1558,6 +1579,124 @@ docker_forward() {
 	ok docker "Kild's bridges ($FWD_MATCH) pass Docker's FORWARD DROP ($FWD.service)"
 }
 
+# ----------------------------------------------------------------- extras ----
+# Optional add-ons, only with --with (never asked): today Tailscale, which n/ts
+# and e/ts use (D109). A failed extra never fails the install: Kild is fine
+# without it, and the warning says how to retry.
+with_has() { case ",$WITH," in *",$1,"*) return 0 ;; esac; return 1; }
+
+# ts_field KEY CMD…: the first "KEY": "value" in CMD's JSON output.
+ts_field() {
+	_tf_k=$1
+	shift
+	"$@" 2>/dev/null | sed -n "s/^[[:space:]]*\"$_tf_k\": *\"\([^\"]*\)\".*/\1/p" | head -n 1
+}
+ts_version() { tailscale version 2>/dev/null | head -n 1; }
+ts_install() { run sh "$STAGE/tailscale-install.sh" >"$STAGE/tailscale.log" 2>&1; }
+
+# extra_tailscale USER: install Tailscale if missing, start it, make USER its operator.
+extra_tailscale() {
+	CUR=extras
+	_ts_op=$1
+	if have tailscale; then
+		ok extras "Tailscale $(ts_version) is installed"
+	elif [ "$DRY" = 1 ]; then
+		info extras "would install Tailscale with its official script ($TS_SCRIPT_URL)"
+	elif is_container && [ ! -c /dev/net/tun ]; then
+		warn extras "Not installing Tailscale: this container has no /dev/net/tun, which tailscaled needs (Kild is fine without it)"
+		detail "Install Tailscale on the host instead, or give the container the TUN device and NET_ADMIN (docker run --device /dev/net/tun --cap-add NET_ADMIN), then rerun:"
+		cmdl "sh install.sh --with tailscale$(same_flags)"
+		return 0
+	else
+		if ! download "$TS_SCRIPT_URL" "$STAGE/tailscale-install.sh"; then
+			warn extras "Could not download Tailscale's installer from $TS_SCRIPT_URL: Kild is installed, Tailscale is not"
+			detail "No internet, or a proxy or firewall blocks tailscale.com$(proxy_note) ($(head -c 160 "$STAGE/dl.err" 2>/dev/null | tr '\n' ' ')). Fix the connection and rerun (or install Tailscale your own way, https://tailscale.com/download/linux, then rerun):"
+			cmdl "sh install.sh --with tailscale$(same_flags)"
+			return 0
+		fi
+		if ! spin extras "Installing Tailscale with its official script" ts_install; then
+			warn extras "Tailscale's own installer failed: Kild is installed, Tailscale is not"
+			tail -n 6 "$STAGE/tailscale.log" 2>/dev/null | while IFS= read -r _ts_l; do detail "$_ts_l"; done
+			detail "It supports most distributions and amd64/arm64 (https://tailscale.com/download/linux). Fix what it says, or install Tailscale by hand, then rerun:"
+			cmdl "sh install.sh --with tailscale$(same_flags)"
+			return 0
+		fi
+		ok extras "Installed Tailscale $(ts_version)"
+	fi
+	if [ "$DRY" = 1 ]; then
+		info extras "would start tailscaled and make $_ts_op its operator"
+		return 0
+	fi
+	if has_systemd && ! systemctl is-active --quiet tailscaled 2>/dev/null; then
+		if ! run systemctl enable --now --quiet tailscaled 2>"$STAGE/ts.err"; then
+			warn extras "tailscaled did not start: $(head -c 200 "$STAGE/ts.err" | tr '\n' ' ')"
+			cmdl "journalctl -u tailscaled -n 30 --no-pager"
+			return 0
+		fi
+	fi
+	_ts_state=$(ts_field BackendState tailscale status --json)
+	if [ "$(ts_field OperatorUser $SUDO tailscale debug prefs)" = "$_ts_op" ]; then
+		ok extras "$_ts_op is Tailscale's operator, so Kild can manage it without root"
+	elif [ "$_ts_state" = Running ]; then
+		if run tailscale set --operator="$_ts_op" 2>"$STAGE/ts.err"; then
+			ok extras "Made $_ts_op Tailscale's operator, so Kild can manage it without root"
+		else
+			warn extras "Could not make $_ts_op Tailscale's operator: $(head -c 200 "$STAGE/ts.err" | tr '\n' ' ')"
+			detail "Until it is, n/ts cannot publish anything. Run:"
+			cmdl "sudo tailscale set --operator=$_ts_op"
+		fi
+	fi
+	if [ "$_ts_state" = Running ]; then
+		ok extras "On the tailnet as $(ts_field DNSName tailscale status --json | sed 's/\.$//')"
+	else
+		# tailscale up takes --operator too: one command logs in and stores it
+		# (set --operator alone fails with "profiles access denied" before a login).
+		TS_NEXT="sudo tailscale up --operator=$_ts_op"
+		warn extras "Tailscale is installed but not logged in${_ts_state:+ ($_ts_state)}: log in to finish"
+		cmdl "$TS_NEXT"
+	fi
+	detail "For HTTPS names and Funnel, turn on MagicDNS and HTTPS Certificates in the admin console: https://login.tailscale.com/admin/dns"
+}
+
+# uninstall_tailscale: hand back the operator; remove Tailscale only when named in --with.
+uninstall_tailscale() {
+	have tailscale || return 0
+	CUR=extras
+	if [ "$(ts_field OperatorUser $SUDO tailscale debug prefs)" = "$SVC_USER" ]; then
+		run tailscale set --operator= 2>/dev/null && ok extras "$SVC_USER is no longer Tailscale's operator"
+	fi
+	if ! with_has tailscale; then
+		info extras "Tailscale stays installed (to remove it too: sh install.sh --uninstall --with tailscale$(same_flags))"
+		return 0
+	fi
+	if [ "$YES" = 0 ]; then
+		if ! can_prompt; then
+			warn extras "Kept Tailscale: removing it needs a confirmation, and there is no terminal"
+			cmdl "sh install.sh --uninstall --with tailscale --yes$(same_flags)"
+			return 0
+		fi
+		confirm extras "Also remove Tailscale? If you reach this host over Tailscale (SSH), you lose that connection" n ||
+			{ info extras "Kept Tailscale"; return 0; }
+	fi
+	detect_distro
+	case $PKG in
+	apt) set -- apt-get remove -y tailscale ;;
+	dnf | yum | zypper) set -- "$PKG" remove -y tailscale ;;
+	apk) set -- apk del tailscale ;;
+	pacman) set -- pacman -R --noconfirm tailscale ;;
+	*)
+		warn extras "Kept Tailscale: no known package manager here, so remove it the way you installed it"
+		return 0
+		;;
+	esac
+	if run "$@" >"$STAGE/ts.err" 2>&1; then
+		ok extras "Removed Tailscale"
+	else
+		warn extras "Could not remove Tailscale: $(tail -n 2 "$STAGE/ts.err" | tr '\n' ' ')"
+		cmdl "sudo $*"
+	fi
+}
+
 # ----------------------------------------------------------------- install ---
 install_flow() {
 	OLD_VER='' OLD_SHA='' NEW_VER='' NEW_SHA='' NEW_FILE='' USER_CREATED=0
@@ -1733,6 +1872,12 @@ install_flow() {
 		fi
 	else
 		ok binary "$BIN is kild $NEW_VER (unchanged)"
+	fi
+
+	if with_has tailscale; then
+		_ts_user=$SVC_USER
+		[ "$NO_SYSTEMD" = 1 ] && _ts_user=${SUDO_USER:-$(id -un)}
+		extra_tailscale "$_ts_user"
 	fi
 
 	if [ "$NO_SYSTEMD" = 1 ]; then
@@ -1917,6 +2062,7 @@ finish_panel() {
 			[ -n "$_ip" ] && printf '%s\n' ">http://$_ip:$PORT"
 		fi
 		printf '%s\n' ''
+		[ -n "$TS_NEXT" ] && printf '%-12s%s\n' 'Tailscale' "$TS_NEXT"
 		printf '%-12s%s\n' 'Check host' "$_kd doctor"
 		printf '%-12s%s\n' 'Status' "systemctl status $NAME"
 		printf '%-12s%s\n' 'Logs' "journalctl -u $NAME -f"
@@ -1988,6 +2134,7 @@ uninstall_flow() {
 		_found=1
 		subid_remove
 	fi
+	uninstall_tailscale
 	if [ "$_found" = 0 ] && [ "$PURGE" = 0 ]; then
 		info remove "Nothing to remove: no $NAME units in $UNIT_DIR and no $BIN$( [ -n "$(same_flags)" ] || printf ' (installed with --name/--prefix? pass the same flags)')"
 		exit 0

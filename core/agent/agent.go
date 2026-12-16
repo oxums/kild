@@ -76,7 +76,7 @@ var (
 
 // HostSide lists the components the agent runs (as `kild agent component <id>`).
 // net/bridge needs root for bridges, namespaces and nftables.
-var HostSide = []string{"c/container", "v/dir", "net/bridge", "v/btrfs", "v/zfs"}
+var HostSide = []string{"c/container", "v/dir", "net/bridge", "v/btrfs", "v/zfs", "c/gvisor", "v/nfs"} // c/gvisor and v/nfs: P3 runtime (D90, D92)
 
 // Options configure Run.
 type Options struct {

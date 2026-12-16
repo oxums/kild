@@ -15,6 +15,8 @@ type RouteMeta struct {
 	Pending domain.DeploymentState
 	// Failed: nothing serves or is on its way and its newest deployment failed.
 	Failed bool
+	// Sleeping: a deployment of the resource is asleep (its UDP ports have no endpoint, D98).
+	Sleeping bool
 }
 
 // DecorateRoutes, when set, adds router rules, custom pages, maintenance and

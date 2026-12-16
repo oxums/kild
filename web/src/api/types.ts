@@ -123,6 +123,10 @@ export interface Deployment {
   node?: string; // "server-1"
   /** The container component instance that runs it ("agent:container" when the agent hosts it). */
   containerBackend?: string;
+  /** The CPU architecture it was built for and runs on (amd64, arm64, riscv64); unset on older deployments. */
+  architecture?: string;
+  /** It runs under emulation (QEMU): not the server's architecture, several times slower (D91). */
+  emulated?: boolean;
   buildStartedAt?: ISODate;
   buildFinishedAt?: ISODate;
 }
@@ -310,6 +314,50 @@ export interface Resource {
   dependsOn?: Dependency[];
   /** What its router can't serve now (D78): a TCP/UDP port that can't be opened, a route left out as invalid. Live: routes.status events. */
   routeErrors?: RouteError[];
+  /** States of the public TCP/UDP ports a running deployment serves (D98). A port of the settings that is missing is not deployed or not running. Live: routes.status events. */
+  routePorts?: RoutePort[];
+}
+
+/** The state of a public TCP or UDP port a running deployment serves, from the last route sync (D98). */
+export interface RoutePort {
+  kind: "tcp" | "udp";
+  /** The public port. */
+  port: number;
+  /** listening: open, the app answered or nothing tried yet; no_replica: nothing running behind it; asleep: a sleeping service's UDP port; refusing: the app refused the last connection; error: not open or the router can't be reached. */
+  state: "listening" | "no_replica" | "asleep" | "refusing" | "error";
+  /** What is happening, why, and how to fix it. */
+  message: string;
+  endpoints: number;
+  listenAddresses?: string[];
+  lastError?: string;
+  lastErrorAt?: string;
+  lastOkAt?: string;
+  connections: number;
+  active: number;
+  refused: number;
+  proxyProtocol?: boolean;
+  router: string;
+  checkedAt: string;
+}
+
+/** One step of a port's connection test. */
+export interface PortCheck {
+  name: string;
+  result: "ok" | "failed" | "skipped";
+  detail?: string;
+}
+
+/** The outcome of a connection test (POST /v1/resources/{id}/ports/{kind}/{port}/test). */
+export interface PortTest {
+  kind: "tcp" | "udp";
+  port: number;
+  state: RoutePort["state"] | "not_running";
+  message: string;
+  checks: PortCheck[];
+  /** How to reach it from elsewhere (WSL, firewalls). */
+  hints?: string[];
+  status?: RoutePort;
+  at: string;
 }
 
 /** A route of a service its router can't serve (D78). */
@@ -490,6 +538,10 @@ export interface ComponentInstance {
   agent?: boolean;
   /** Set when the config can't be changed here: why, and how to change it. */
   configNote?: string;
+  /** Published support tier (D99): official, verified, community or experimental. */
+  tier?: import("@/components/api").Tier;
+  /** The drop-in package it runs from; absent for built-in components. */
+  package?: import("@/components/api").PackageRef | null;
 }
 
 /** A component that can be added: Components › Add builds its form from the schema. */
@@ -605,7 +657,7 @@ export interface AppliedDomain {
 
 /** One public endpoint of a service (the "domains" widget's items). */
 export interface PublicDomain {
-  kind: "generated" | "custom" | "tcp" | "udp";
+  kind: "generated" | "custom" | "tcp" | "udp" | "tunnel";
   /** Hostname; for tcp and udp the public proxy host. */
   host: string;
   /** tcp and udp: the port inside the service traffic goes to. On web domains, only older entries have it (then the service's PORT when it sets no PORT variable). */
@@ -614,6 +666,10 @@ export interface PublicDomain {
   publicPort?: number;
   /** generated and custom: the port inside the service this domain reaches. Omit (or 0) for the service's PORT (D73). */
   targetPort?: number;
+  /** tunnel: the exposure instance (n/cf, n/ts) that publishes host, with no public port (D88). */
+  exposure?: string;
+  /** tcp: connections reach the app with a PROXY protocol v2 header carrying the client's address (D98). */
+  proxyProtocol?: boolean;
 }
 
 export interface ApiProblem {

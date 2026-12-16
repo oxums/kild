@@ -209,6 +209,13 @@ One binary, the same as the server.
 
 Opt-in toggles for unfinished platform features, per instance, workspace or user (D6). A flag service for users' own apps is offered later as a template (flagd or Flipt) with the OpenFeature variables injected automatically.
 
+Built in P3 (D100) for the instance and projects (workspace and user scopes are not built):
+
+- Flags are declared in Go: `flags.Define("assistant", false, flags.Experimental, "AI assistant", "…")` makes the config entry `flags.assistant`; `flags.Adopt(sandbox.SetEnabled, flags.Beta)` lists an existing gate. Code asks `flags.Assistant.OnFor(resolver, projectID)`.
+- The flag list in the API, CLI, dashboard and the settings docs is generated from those declarations, each with its stage (experimental, beta, stable).
+- A project's override wins over the instance value; Reset makes it inherit again. A value fixed by an env var or the config file shows what fixes it and can't be changed through the API.
+- `GET /v1/flags?projectId=`, `PUT /v1/flags/{key}`, `DELETE /v1/flags/{key}`; `kild flags`, `kild flags on|off|reset <key> [--project <id>]`; the Feature flags page (`/flags`, also in the command palette). Changes are audited and published live.
+
 ## Railway parity summary
 
 | Feature | Where | Phase |
@@ -234,5 +241,6 @@ Opt-in toggles for unfinished platform features, per instance, workspace or user
 | Templates | [08](08-data-and-storage.md) | P2 |
 | Functions, sandboxes, agents | [10](10-functions-sandboxes-ai.md) | P3 |
 | Platform feature flags | This file | P3 |
+| Extensible components: drop-in packages, native libraries, support tiers | [04](04-component-system.md) | P3 |
 | Database high availability | [08](08-data-and-storage.md) | P4 |
 | Multi-region | [03](03-architecture.md), [06](06-networking.md) | P4 |

@@ -151,6 +151,15 @@ type Ops interface {
 	// PruneWireTraffic deletes pairs last seen before before.
 	PruneWireTraffic(ctx context.Context, before time.Time) (int, error)
 
+	// ---- egress accounting (D89, core/egress; no events) ----
+	// RecordEgressUsage adds a batch of per-hour byte counts, one upsert per
+	// row; rows of projects deleted since are skipped.
+	RecordEgressUsage(ctx context.Context, rows []domain.EgressUsage) error
+	// EgressUsage returns a project's hours at or after since, one query.
+	EgressUsage(ctx context.Context, projectID string, since time.Time) ([]domain.EgressUsage, error)
+	// PruneEgressUsage deletes hours before before.
+	PruneEgressUsage(ctx context.Context, before time.Time) (int, error)
+
 	// ---- environments and revisions ----
 	// CreateEnvironment creates the environment and revision 1 from doc
 	// (nil = empty document).
@@ -313,6 +322,24 @@ type Ops interface {
 	GetRestore(ctx context.Context, id string) (*Restore, error)
 	ListRestores(ctx context.Context, f RestoreFilter, p Page) (List[*Restore], error) // newest first
 	UpdateRestore(ctx context.Context, r *Restore) error
+
+	// ---- table-backed queue (P3, functions agent; types in queue.go, used through core/queue) ----
+	// No events: callers publish what people watch (message volume is high).
+	SendQueueMessages(ctx context.Context, msgs []*QueueMessage) error // fills ID, state ready, times; VisibleAt zero = now
+	// ReceiveQueueMessages leases up to n visible messages of queue (ready, or
+	// inflight with an expired lease) under receipt until at+visibility, oldest
+	// first, counting an attempt. An expired lease out of attempts goes dead instead.
+	ReceiveQueueMessages(ctx context.Context, queue, receipt string, n int, at time.Time, visibility time.Duration) ([]*QueueMessage, error)
+	AckQueueMessage(ctx context.Context, id, receipt string) error // deletes it; ErrConflict when the lease was lost
+	// NackQueueMessage makes a leased message ready again at retryAt, or dead
+	// when it is out of attempts. ErrConflict when the lease was lost.
+	NackQueueMessage(ctx context.Context, id, receipt string, retryAt time.Time, errMsg string) error
+	ListQueueMessages(ctx context.Context, queue, state string, p Page) (List[*QueueMessage], error) // state "" = all; oldest first
+	// QueueStats counts by state the queues whose name starts with prefix, one query.
+	QueueStats(ctx context.Context, prefix string, at time.Time) ([]QueueStats, error)
+	// RedriveQueueMessages moves dead messages (ids; none = all of queue) back to ready with fresh attempts.
+	RedriveQueueMessages(ctx context.Context, queue string, ids []string) (int, error)
+	PurgeQueueMessages(ctx context.Context, queue, state string) (int, error) // state "" = every message
 }
 
 // IdempotencyKey is one Idempotency-Key: a request still running, or its stored answer.

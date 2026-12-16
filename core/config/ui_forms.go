@@ -1,6 +1,11 @@
 package config
 
-import "time"
+import (
+	"net"
+	"net/url"
+	"strings"
+	"time"
+)
 
 // Settings for generated forms (web/src/forms) and the service Settings tab.
 var (
@@ -30,11 +35,38 @@ var (
 	UIDomainsMax     = NewInt("ui.forms.domains.max", 5, pubNet(Desc("Domains per service", "Generated and custom domains together."), Range(0, 100))...)
 	UIDomainsMaxGen  = NewInt("ui.forms.domains.max_generated", 5, pubNet(Desc("Generated domains per service", "Counted in Domains per service too. Several domains may point at the same port."), Range(0, 100))...)
 	UIDomainsMaxCust = NewInt("ui.forms.domains.max_custom", 3, pubNet(Desc("Custom domains per service", ""), Range(0, 100))...)
-	UIDomainsMaxTCP  = NewInt("ui.forms.domains.max_tcp", 1, pubNet(Desc("TCP proxies per service", ""), Range(0, 20))...)
+	UIDomainsMaxTCP  = NewInt("ui.forms.domains.max_tcp", 5, pubNet(Desc("TCP/UDP ports per service", "Public TCP proxies and UDP ports together. A game server often needs a few (game, query, RCON, voice). Staging refuses more and says so (kild config set ui.forms.domains.max_tcp 10)."), Range(0, 100))...)
 	UIDomainsPort    = NewInt("ui.forms.domains.default_port", 8080, pubNet(Desc("Default target port", "Port a new TCP proxy or UDP port sends traffic to inside the service. Web domains go to the service's PORT unless they set their own target port."), Range(1, 65535))...)
 	UIDomainsTCPHost = NewString("ui.forms.domains.tcp_host", "", pubNet(Desc("TCP/UDP address host", "The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. "+
-		"Empty: automatic, localhost when the domain base is a .localhost name (only browsers resolve those; games, database clients and Windows don't), else tcp.<domain base>. "+
+		"Empty: automatic: tcp.<domain base> (udp.<domain base>); for a .localhost base (only browsers resolve those; games, database clients and Windows don't), the host of server.public_url when it isn't localhost, else localhost (the dashboard shows the address you opened it at). "+
 		"Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20)."))...)
-	UIDomainsTCPMin = NewInt("ui.forms.domains.tcp_port_min", 10000, pubNet(Desc("TCP proxy ports from", "Public TCP proxy ports are picked between this and the next setting."), Range(1, 65535), IsAdvanced())...)
-	UIDomainsTCPMax = NewInt("ui.forms.domains.tcp_port_max", 60000, pubNet(Desc("TCP proxy ports to", ""), Range(1, 65535), IsAdvanced())...)
+	UIDomainsTCPMin = NewInt("ui.forms.domains.tcp_port_min", 10000, pubNet(Desc("Public TCP/UDP ports from", "Public TCP and UDP ports are picked between this and the next setting."), Range(1, 65535), IsAdvanced())...)
+	// 32767: below Linux's ephemeral range (32768–60999, net.ipv4.ip_local_port_range) and Windows' (49152–65535),
+	// so an outgoing connection never holds a port the proxy must listen on after a restart.
+	UIDomainsTCPMax = NewInt("ui.forms.domains.tcp_port_max", 32767, pubNet(Desc("Public TCP/UDP ports to", "Keep it below 32768: Linux gives ports from 32768 to outgoing connections (net.ipv4.ip_local_port_range), which can hold a public port when the router reopens it."), Range(1, 65535), IsAdvanced())...)
 )
+
+// PublicHost is the host of server.public_url when it names this server to
+// other machines: not empty, localhost, a .localhost name or a loopback
+// address. It replaces localhost in TCP/UDP addresses (vars.TCPHost).
+func PublicHost(r *Resolver) string {
+	if r == nil {
+		return ""
+	}
+	if _, ok := Lookup("server.public_url"); !ok {
+		return ""
+	}
+	v, _ := r.Resolve("server.public_url", Instance).Value.(string)
+	u, err := url.Parse(strings.TrimSpace(v))
+	if err != nil {
+		return ""
+	}
+	h := strings.ToLower(u.Hostname())
+	if h == "" || h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return ""
+	}
+	if ip := net.ParseIP(h); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
+		return ""
+	}
+	return h
+}

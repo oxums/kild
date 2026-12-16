@@ -1,0 +1,84 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/domain"
+)
+
+func TestNarrowScopes(t *testing.T) {
+	cases := []struct {
+		in       []string
+		readOnly bool
+		want     string
+	}{
+		{nil, false, "read,stage"},
+		{[]string{"*"}, false, "read,stage"},
+		{[]string{"read", "edit", "deploy", "manage"}, false, "read,stage"},
+		{[]string{"environment:*"}, false, "environment:read,environment:stage"},
+		{[]string{"environment:edit", "project:read"}, false, "environment:stage,project:read"},
+		{[]string{"deploy"}, false, "none"},
+		{[]string{"*"}, true, "read"},
+	}
+	for _, c := range cases {
+		got := narrowScopes(c.in, c.readOnly)
+		slices.Sort(got)
+		if strings.Join(got, ",") != c.want {
+			t.Errorf("narrowScopes(%v, %v) = %v, want %s", c.in, c.readOnly, got, c.want)
+		}
+	}
+	// Whatever the caller could do, the narrowed credential can never apply.
+	p := &auth.Principal{User: &domain.User{ID: "usr_me", Role: domain.InstanceOwner}}
+	if n := narrowed(p, "assistant:x", false, 0); authz.CanApply(n) || n.Token.ID != "assistant:x" {
+		t.Fatalf("narrowed %+v can apply", n.Token)
+	}
+}
+
+func TestOpToolCatalog(t *testing.T) {
+	s, _ := newInternal(t)
+	cat := s.opTools()
+	for _, id := range []string{"apply-changeset", "stage-change", "deploy-template", "create-coding-task", "get-ai-status"} {
+		if cat[id] == nil {
+			t.Errorf("%s is not a tool", id)
+		}
+	}
+	for id, op := range cat {
+		for _, tag := range op.tags {
+			if slices.Contains(mcpNeverTags, tag) {
+				t.Errorf("%s (%s) must never be a tool", id, tag)
+			}
+		}
+		// Every $ref resolves inside the tool's own schema.
+		var sch struct {
+			Defs map[string]json.RawMessage `json:"$defs"`
+		}
+		if err := json.Unmarshal(op.tool.InputSchema, &sch); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		for _, m := range strings.Split(string(op.tool.InputSchema), `"#/$defs/`)[1:] {
+			name, _, _ := strings.Cut(m, `"`)
+			if sch.Defs[name] == nil {
+				t.Errorf("%s: $ref %s has no $defs entry", id, name)
+			}
+		}
+		if strings.Contains(string(op.tool.InputSchema), "#/components/") {
+			t.Errorf("%s: a reference to the OpenAPI components is left", id)
+		}
+	}
+	apply := cat["apply-changeset"]
+	if apply.method != http.MethodPost || !apply.body || !strings.Contains(string(apply.tool.InputSchema), `"id"`) {
+		t.Fatalf("apply-changeset tool %+v", apply)
+	}
+	if del := cat["delete-coding-task"]; del == nil || !del.tool.Annotations.DestructiveHint || !strings.Contains(string(del.tool.InputSchema), `"confirm"`) {
+		t.Fatalf("a DELETE tool needs confirm and the destructive hint: %+v", del)
+	}
+	if !assistantMay(cat["deploy-template"], "deploy-template") || assistantMay(apply, "apply-changeset") {
+		t.Fatal("the assistant stages with deploy-template and never calls apply-changeset")
+	}
+}

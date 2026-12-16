@@ -699,6 +699,51 @@
   },
   "service": {
     "properties": {
+      "architecture": {
+        "default": "default",
+        "enum": [
+          "default",
+          "amd64",
+          "arm64",
+          "riscv64"
+        ],
+        "title": "Architecture",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "advanced": true,
+          "docs": "20-service-settings.md#architecture",
+          "group": "Resources",
+          "help": "Another architecture than the server's is built for that platform and runs under emulation (QEMU), several times slower, and is labelled \"emulated\". It needs c/container's emulation setting and the host's binfmt_misc handler (docker run --privileged --rm tonistiigi/binfmt --install all).",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "The project's runtime.architecture: the server's own unless changed.",
+              "label": "Project default",
+              "value": "default"
+            },
+            {
+              "description": "Intel and AMD.",
+              "label": "x86-64 (amd64)",
+              "value": "amd64"
+            },
+            {
+              "description": "Graviton, Ampere, Raspberry Pi 4/5, Apple silicon.",
+              "label": "ARM64 (aarch64)",
+              "value": "arm64"
+            },
+            {
+              "badgeTone": "warn",
+              "description": "Emulated on most servers.",
+              "label": "RISC-V 64",
+              "value": "riscv64"
+            }
+          ],
+          "order": 20,
+          "widget": "richselect"
+        }
+      },
       "autoDeploy": {
         "default": true,
         "description": "Deploy automatically when the branch gets a push.",
@@ -737,7 +782,8 @@
           "dockerfile",
           "buildpacks",
           "static",
-          "actions"
+          "actions",
+          "nixpacks"
         ],
         "title": "Builder",
         "type": "string",
@@ -781,6 +827,14 @@
               "icon": "svgl:github",
               "label": "GitHub Actions artifact",
               "value": "actions"
+            },
+            {
+              "badge": "Legacy",
+              "description": "For projects with a nixpacks.toml. Legacy: Railpack is its successor (b/nixpacks).",
+              "docs": "20-service-settings.md#builders",
+              "icon": "snowflake",
+              "label": "Nixpacks",
+              "value": "nixpacks"
             }
           ],
           "order": 1,
@@ -966,6 +1020,10 @@
       "domains": {
         "items": {
           "properties": {
+            "exposure": {
+              "description": "Tunnel domains (D88): the exposure instance (n/cf or n/ts) that publishes host, with no public port.",
+              "type": "string"
+            },
             "host": {
               "type": "string"
             },
@@ -974,7 +1032,8 @@
                 "generated",
                 "custom",
                 "tcp",
-                "udp"
+                "udp",
+                "tunnel"
               ],
               "type": "string"
             },
@@ -982,6 +1041,10 @@
               "maximum": 65535,
               "minimum": 1,
               "type": "integer"
+            },
+            "proxyProtocol": {
+              "description": "TCP ports: each connection reaches the app with a PROXY protocol v2 header carrying the client's address (D98). The app must expect it (Minecraft via Velocity/BungeeCord or a proxy-protocol plugin, nginx `proxy_protocol`, HAProxy `accept-proxy`).",
+              "type": "boolean"
             },
             "publicPort": {
               "maximum": 65535,
@@ -1023,6 +1086,30 @@
           "unit": "s"
         }
       },
+      "egressAllow": {
+        "description": "Names (api.stripe.com, *.github.com) and address ranges (203.0.113.0/24). Under a project allow-list they can only narrow it: entries outside it are ignored.",
+        "items": {
+          "maxLength": 253,
+          "type": "string"
+        },
+        "maxItems": 256,
+        "title": "Allowed destinations",
+        "type": "array",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "group": "Egress",
+          "help": "Used while an allow-list applies: this service's mode is Allow-list only, or it follows a project whose mode is.",
+          "order": 2,
+          "placeholder": "Add a name or range, e.g. api.stripe.com",
+          "showIf": {
+            "egressMode": [
+              "inherit",
+              "allowlist"
+            ]
+          },
+          "widget": "stringlist"
+        }
+      },
       "egressLimit": {
         "default": 0,
         "maximum": 1250000000,
@@ -1034,6 +1121,43 @@
           "group": "Bandwidth",
           "order": 2,
           "widget": "rate"
+        }
+      },
+      "egressMode": {
+        "default": "inherit",
+        "enum": [
+          "inherit",
+          "open",
+          "allowlist"
+        ],
+        "title": "Outbound connections",
+        "type": "string",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "group": "Egress",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Follow egress.mode of the project (Project → Egress).",
+              "label": "Project's policy",
+              "value": "inherit"
+            },
+            {
+              "description": "Any public address; private ranges and cloud metadata stay blocked. Not above a project allow-list: that is a hard limit.",
+              "label": "Anywhere public",
+              "value": "open"
+            },
+            {
+              "badge": "Strict",
+              "badgeTone": "warn",
+              "description": "Only the names and ranges below. Under a project allow-list, only those inside it.",
+              "label": "Allow-list only",
+              "value": "allowlist"
+            }
+          ],
+          "order": 1,
+          "widget": "richselect"
         }
       },
       "ghArgs": {
@@ -2268,6 +2392,12 @@
           "docs": "20-service-settings.md#deploy",
           "icon": "rocket",
           "order": 3
+        },
+        "Egress": {
+          "description": "Where it may connect to on the internet (D89).",
+          "docs": "20-service-settings.md#egress",
+          "icon": "shield-check",
+          "order": 7.5
         },
         "Networking": {
           "description": "Private hostname, public domains, TCP and UDP ports.",

@@ -266,6 +266,9 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		if rt.Protocol != "tcp" && rt.Protocol != "udp" {
 			bad(p+"/protocol", "enum", `protocol must be "tcp" or "udp"`)
 		}
+		if rt.ProxyProtocol && rt.Protocol == "udp" {
+			bad(p+"/proxyProtocol", "unsupported", "the PROXY protocol header is sent on TCP ports only")
+		}
 	}
 	return d
 }
@@ -301,8 +304,23 @@ func (r *router) statuses(now time.Time) []*ingressv1.RouteStatus {
 		out = append(out, st)
 	}
 	for _, rt := range r.snapshot.L4Routes {
-		out = append(out, &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, UpstreamHealthy: hasActive(rt.Endpoints),
-			PublicUrls: []string{fmt.Sprintf("%s://0.0.0.0:%d", rt.Protocol, rt.Port)}})
+		// Simulated: the port "listens" on both stacks and every active endpoint answers.
+		n, ok := uint32(0), int64(0)
+		for _, e := range rt.Endpoints {
+			if e.State == ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE || e.State == ingressv1.EndpointState_ENDPOINT_STATE_ACTIVATOR {
+				n++
+			}
+		}
+		if n > 0 {
+			ok = r.firstSeen[rt.Id]
+		}
+		st := &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, UpstreamHealthy: n > 0,
+			PublicUrls: []string{fmt.Sprintf("%s://localhost:%d", rt.Protocol, rt.Port)},
+			L4:         &ingressv1.L4Status{Listening: true, ListenAddresses: []string{fmt.Sprintf("0.0.0.0:%d", rt.Port), fmt.Sprintf("[::]:%d", rt.Port)}, Endpoints: n, LastDialOkMs: ok}}
+		if n == 0 {
+			st.Message = "no running replica to send connections to"
+		}
+		out = append(out, st)
 	}
 	return out
 }
@@ -346,12 +364,18 @@ func (r *router) ApplyRoutes(_ context.Context, req *connect.Request[ingressv1.A
 		return connect.NewResponse(&ingressv1.ApplyRoutesResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses(now)}), nil
 	}
 	seen := map[string]int64{}
-	for _, rt := range s.HttpRoutes {
-		if t, ok := r.firstSeen[rt.Id]; ok {
-			seen[rt.Id] = t
+	note := func(id string) {
+		if t, ok := r.firstSeen[id]; ok {
+			seen[id] = t
 		} else {
-			seen[rt.Id] = now.UnixMilli()
+			seen[id] = now.UnixMilli()
 		}
+	}
+	for _, rt := range s.HttpRoutes {
+		note(rt.Id)
+	}
+	for _, rt := range s.L4Routes {
+		note(rt.Id)
 	}
 	r.snapshot, r.firstSeen = proto.Clone(s).(*ingressv1.RouteSnapshot), seen
 	if err := r.save(); err != nil {

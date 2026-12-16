@@ -45,6 +45,7 @@ type routeSync struct {
 
 	statusMu sync.Mutex              // guards errors for readers outside a sync
 	errors   map[string][]RouteError // resource id → what its routers can't serve (route_status.go)
+	ports    map[string][]RoutePort  // resource id → its public TCP/UDP ports' states (route_status.go)
 	errEnv   map[string]string       // resource id → its environment, for clearing events
 }
 
@@ -86,9 +87,11 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		return nil, nil, err
 	}
 	tables := map[string]*ingressv1.RouteSnapshot{}
+	exposures := map[string]bool{} // enabled exposures (D88, exposures.go)
 	for _, r := range routers {
 		if r.Enabled {
 			tables[r.ID] = &ingressv1.RouteSnapshot{} // also routers left with no routes: they must drop the old ones
+			exposures[r.ID] = IsExposure(r)
 		}
 	}
 	var deps []*domain.Deployment
@@ -137,7 +140,8 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 			}
 		}
 		e.addRoutes(tables[rid], d, &snap, addrs[nid], activators, ups)
-		meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource)}
+		meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource),
+			Sleeping: d.State == domain.DeploySleeping || meta[d.ResourceID].Sleeping}
 	}
 	for rid, d := range pending {
 		if m, ok := meta[rid]; ok { // something serves (or should: its replicas may be down)
@@ -200,6 +204,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	if DecorateRoutes != nil { // seam: router rules, pages, maintenance, uploaded certificates (core/router/edge)
 		DecorateRoutes(ctx, tables, meta, ups)
 	}
+	exposeRoutes(tables, exposures) // tunnel domains: the exposure gets its routes, decorated as on the router
 	if e.sleep.act != nil {
 		e.sleep.act.Retain(activators)
 	}
@@ -273,7 +278,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		if dm.Kind == "generated" && target == "" {
 			target = dm.Host
 		}
-		if dm.Kind == "tcp" || dm.Kind == "udp" || dm.Host == "" {
+		if dm.Kind == "tcp" || dm.Kind == "udp" || dm.Kind == DomainTunnel || dm.Host == "" {
 			continue
 		}
 		p := dm.TargetPort
@@ -312,6 +317,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		}
 		route.Endpoints = append(route.Endpoints, eps...)
 	}
+	e.addTunnelRoutes(t, d, snap, httpEps, endpoints) // hosts published through n/cf or n/ts (exposures.go)
 	if d.State != domain.DeployActive && d.State != domain.DeployDraining && d.State != domain.DeploySleeping {
 		return // on its way or failed: HTTP routes only, for the building or deploy failed page; TCP and UDP ports open once it serves
 	}
@@ -327,7 +333,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 			}
 		}
 		if route == nil {
-			route = &ingressv1.L4Route{Id: id, Protocol: dm.Kind, Port: uint32(dm.PublicPort), ResourceId: d.ResourceID}
+			route = &ingressv1.L4Route{Id: id, Protocol: dm.Kind, Port: uint32(dm.PublicPort), ResourceId: d.ResourceID, ProxyProtocol: dm.ProxyProtocol && dm.Kind == "tcp"}
 			t.L4Routes = append(t.L4Routes, route)
 		}
 		route.Endpoints = append(route.Endpoints, endpoints(dm.Port, dm.Kind)...)
@@ -349,6 +355,9 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 	var errs []error
 	for id, t := range tables {
 		in, err := e.comps.Ingress(id)
+		if err != nil { // not running, or gone: its routes must not look served
+			statuses = append(statuses, unreachable(id, t, err)...)
+		}
 		// The router keeps a newer table over a stale one (a clock that went back
 		// since a restart): resend above its generation, or the table never lands.
 		for try := 0; err == nil && try < 2; try++ {
@@ -357,7 +366,7 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 			var res *connect.Response[ingressv1.ApplyRoutesResponse]
 			res, err = in.ApplyRoutes(ctx, connect.NewRequest(&ingressv1.ApplyRoutesRequest{Snapshot: t}))
 			if err != nil || res.Msg.AppliedGeneration <= t.Generation { // not stale (that is retried): what it serves now
-				statuses = append(statuses, routerStatuses(ctx, res, err, func(ctx context.Context) (*connect.Response[ingressv1.GetStatusResponse], error) {
+				statuses = append(statuses, routerStatuses(ctx, id, t, res, err, func(ctx context.Context) (*connect.Response[ingressv1.GetStatusResponse], error) {
 					return in.GetStatus(ctx, connect.NewRequest(&ingressv1.GetStatusRequest{}))
 				})...)
 			}

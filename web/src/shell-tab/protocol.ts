@@ -65,6 +65,8 @@ export interface ShellOptions {
   ping: number;
   /** Where the page is served from; defaults to location.href. */
   base?: string;
+  /** The socket's path instead of the service shell's (a sandbox: /v1/sandboxes/{id}/terminal). */
+  path?: string;
   random?: () => number;
   now?: () => number;
 }
@@ -73,8 +75,8 @@ const OPEN = 1;
 /** Keystrokes typed while reconnecting are kept up to this many bytes and sent on reopen. */
 const PENDING_MAX = 4096;
 
-export function shellUrl(base: string, resourceId: string, p: { cols: number; rows: number; replica?: number; session?: string; offset?: number }): string {
-  const u = new URL(`/v1/resources/${encodeURIComponent(resourceId)}/shell`, base);
+export function shellUrl(base: string, resourceId: string, p: { cols: number; rows: number; replica?: number; session?: string; offset?: number }, path?: string): string {
+  const u = new URL(path ?? `/v1/resources/${encodeURIComponent(resourceId)}/shell`, base);
   u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
   u.searchParams.set("cols", String(p.cols));
   u.searchParams.set("rows", String(p.rows));
@@ -129,7 +131,7 @@ export class ShellSession {
     this.gotError = false;
     const { cols, rows, replica } = this.o;
     const session = this.snap.sessionId;
-    const url = shellUrl(this.o.base ?? location.href, this.o.resourceId, { cols, rows, replica, session, offset: session ? this.offset : undefined });
+    const url = shellUrl(this.o.base ?? location.href, this.o.resourceId, { cols, rows, replica, session, offset: session ? this.offset : undefined }, this.o.path);
     if (this.snap.phase !== "reconnecting") this.set({ phase: "connecting", problem: undefined, exitCode: undefined, reason: undefined });
     let ws: SocketLike;
     try {

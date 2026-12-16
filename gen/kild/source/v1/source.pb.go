@@ -238,6 +238,8 @@ type Capabilities struct {
 	// EVENT_TYPE_APPROVAL. Providers without it get no buttons; approvals then
 	// happen in Kild only.
 	ApprovalChecks bool `protobuf:"varint,10,opt,name=approval_checks,json=approvalChecks,proto3" json:"approval_checks,omitempty"`
+	// ProposeChange: commit files on a new branch and open a pull request.
+	ProposeChanges bool `protobuf:"varint,11,opt,name=propose_changes,json=proposeChanges,proto3" json:"propose_changes,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -338,6 +340,13 @@ func (x *Capabilities) GetUploads() bool {
 func (x *Capabilities) GetApprovalChecks() bool {
 	if x != nil {
 		return x.ApprovalChecks
+	}
+	return false
+}
+
+func (x *Capabilities) GetProposeChanges() bool {
+	if x != nil {
+		return x.ProposeChanges
 	}
 	return false
 }
@@ -1319,11 +1328,16 @@ func (x *IssueCloneCredentialsRequest) GetRepository() string {
 }
 
 type IssueCloneCredentialsResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CloneUrl      string                 `protobuf:"bytes,1,opt,name=clone_url,json=cloneUrl,proto3" json:"clone_url,omitempty"`
-	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
-	Password      string                 `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
-	ExpiresAtMs   int64                  `protobuf:"varint,4,opt,name=expires_at_ms,json=expiresAtMs,proto3" json:"expires_at_ms,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	CloneUrl    string                 `protobuf:"bytes,1,opt,name=clone_url,json=cloneUrl,proto3" json:"clone_url,omitempty"`
+	Username    string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
+	Password    string                 `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
+	ExpiresAtMs int64                  `protobuf:"varint,4,opt,name=expires_at_ms,json=expiresAtMs,proto3" json:"expires_at_ms,omitempty"`
+	// g/git over SSH: a deploy key (OpenSSH private key) instead of username
+	// and password, and the known_hosts lines the server's host key must match.
+	// clone_url is then ssh://user@host/path.
+	SshPrivateKey string `protobuf:"bytes,5,opt,name=ssh_private_key,json=sshPrivateKey,proto3" json:"ssh_private_key,omitempty"`
+	SshKnownHosts string `protobuf:"bytes,6,opt,name=ssh_known_hosts,json=sshKnownHosts,proto3" json:"ssh_known_hosts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1384,6 +1398,20 @@ func (x *IssueCloneCredentialsResponse) GetExpiresAtMs() int64 {
 		return x.ExpiresAtMs
 	}
 	return 0
+}
+
+func (x *IssueCloneCredentialsResponse) GetSshPrivateKey() string {
+	if x != nil {
+		return x.SshPrivateKey
+	}
+	return ""
+}
+
+func (x *IssueCloneCredentialsResponse) GetSshKnownHosts() string {
+	if x != nil {
+		return x.SshKnownHosts
+	}
+	return ""
 }
 
 type Check struct {
@@ -1847,11 +1875,264 @@ func (x *PollResponse) GetCursor() []byte {
 	return nil
 }
 
+// One file of a proposed change: its full new content, or deleted.
+type ChangedFile struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"` // relative to the repository root, forward slashes
+	Content       []byte                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	Deleted       bool                   `protobuf:"varint,3,opt,name=deleted,proto3" json:"deleted,omitempty"`
+	Executable    bool                   `protobuf:"varint,4,opt,name=executable,proto3" json:"executable,omitempty"` // mode 100755
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChangedFile) Reset() {
+	*x = ChangedFile{}
+	mi := &file_kild_source_v1_source_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChangedFile) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChangedFile) ProtoMessage() {}
+
+func (x *ChangedFile) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_source_v1_source_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChangedFile.ProtoReflect.Descriptor instead.
+func (*ChangedFile) Descriptor() ([]byte, []int) {
+	return file_kild_source_v1_source_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *ChangedFile) GetPath() string {
+	if x != nil {
+		return x.Path
+	}
+	return ""
+}
+
+func (x *ChangedFile) GetContent() []byte {
+	if x != nil {
+		return x.Content
+	}
+	return nil
+}
+
+func (x *ChangedFile) GetDeleted() bool {
+	if x != nil {
+		return x.Deleted
+	}
+	return false
+}
+
+func (x *ChangedFile) GetExecutable() bool {
+	if x != nil {
+		return x.Executable
+	}
+	return false
+}
+
+type ProposeChangeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Repository    string                 `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`                   // full name
+	BaseBranch    string                 `protobuf:"bytes,2,opt,name=base_branch,json=baseBranch,proto3" json:"base_branch,omitempty"` // empty: the default branch
+	Branch        string                 `protobuf:"bytes,3,opt,name=branch,proto3" json:"branch,omitempty"`                           // the new branch; refused when it exists
+	CommitMessage string                 `protobuf:"bytes,4,opt,name=commit_message,json=commitMessage,proto3" json:"commit_message,omitempty"`
+	Files         []*ChangedFile         `protobuf:"bytes,5,rep,name=files,proto3" json:"files,omitempty"`
+	Title         string                 `protobuf:"bytes,6,opt,name=title,proto3" json:"title,omitempty"` // the pull request's
+	Body          string                 `protobuf:"bytes,7,opt,name=body,proto3" json:"body,omitempty"`
+	Draft         bool                   `protobuf:"varint,8,opt,name=draft,proto3" json:"draft,omitempty"`
+	AuthorName    string                 `protobuf:"bytes,9,opt,name=author_name,json=authorName,proto3" json:"author_name,omitempty"` // commit author; empty: the provider's app identity
+	AuthorEmail   string                 `protobuf:"bytes,10,opt,name=author_email,json=authorEmail,proto3" json:"author_email,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProposeChangeRequest) Reset() {
+	*x = ProposeChangeRequest{}
+	mi := &file_kild_source_v1_source_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProposeChangeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProposeChangeRequest) ProtoMessage() {}
+
+func (x *ProposeChangeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_source_v1_source_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProposeChangeRequest.ProtoReflect.Descriptor instead.
+func (*ProposeChangeRequest) Descriptor() ([]byte, []int) {
+	return file_kild_source_v1_source_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *ProposeChangeRequest) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *ProposeChangeRequest) GetBaseBranch() string {
+	if x != nil {
+		return x.BaseBranch
+	}
+	return ""
+}
+
+func (x *ProposeChangeRequest) GetBranch() string {
+	if x != nil {
+		return x.Branch
+	}
+	return ""
+}
+
+func (x *ProposeChangeRequest) GetCommitMessage() string {
+	if x != nil {
+		return x.CommitMessage
+	}
+	return ""
+}
+
+func (x *ProposeChangeRequest) GetFiles() []*ChangedFile {
+	if x != nil {
+		return x.Files
+	}
+	return nil
+}
+
+func (x *ProposeChangeRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *ProposeChangeRequest) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *ProposeChangeRequest) GetDraft() bool {
+	if x != nil {
+		return x.Draft
+	}
+	return false
+}
+
+func (x *ProposeChangeRequest) GetAuthorName() string {
+	if x != nil {
+		return x.AuthorName
+	}
+	return ""
+}
+
+func (x *ProposeChangeRequest) GetAuthorEmail() string {
+	if x != nil {
+		return x.AuthorEmail
+	}
+	return ""
+}
+
+type ProposeChangeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Commit        string                 `protobuf:"bytes,1,opt,name=commit,proto3" json:"commit,omitempty"` // the new commit on branch
+	PrNumber      uint32                 `protobuf:"varint,2,opt,name=pr_number,json=prNumber,proto3" json:"pr_number,omitempty"`
+	PrUrl         string                 `protobuf:"bytes,3,opt,name=pr_url,json=prUrl,proto3" json:"pr_url,omitempty"`
+	BaseCommit    string                 `protobuf:"bytes,4,opt,name=base_commit,json=baseCommit,proto3" json:"base_commit,omitempty"` // the base branch head the commit was made on
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProposeChangeResponse) Reset() {
+	*x = ProposeChangeResponse{}
+	mi := &file_kild_source_v1_source_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProposeChangeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProposeChangeResponse) ProtoMessage() {}
+
+func (x *ProposeChangeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_source_v1_source_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProposeChangeResponse.ProtoReflect.Descriptor instead.
+func (*ProposeChangeResponse) Descriptor() ([]byte, []int) {
+	return file_kild_source_v1_source_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *ProposeChangeResponse) GetCommit() string {
+	if x != nil {
+		return x.Commit
+	}
+	return ""
+}
+
+func (x *ProposeChangeResponse) GetPrNumber() uint32 {
+	if x != nil {
+		return x.PrNumber
+	}
+	return 0
+}
+
+func (x *ProposeChangeResponse) GetPrUrl() string {
+	if x != nil {
+		return x.PrUrl
+	}
+	return ""
+}
+
+func (x *ProposeChangeResponse) GetBaseCommit() string {
+	if x != nil {
+		return x.BaseCommit
+	}
+	return ""
+}
+
 var File_kild_source_v1_source_proto protoreflect.FileDescriptor
 
 const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\n" +
-	"\x1bkild/source/v1/source.proto\x12\x0ekild.source.v1\x1a!kild/component/v1/component.proto\"\xc8\x02\n" +
+	"\x1bkild/source/v1/source.proto\x12\x0ekild.source.v1\x1a!kild/component/v1/component.proto\"\xf1\x02\n" +
 	"\fCapabilities\x12\x1a\n" +
 	"\bwebhooks\x18\x01 \x01(\bR\bwebhooks\x12\x18\n" +
 	"\apolling\x18\x02 \x01(\bR\apolling\x12\x19\n" +
@@ -1864,7 +2145,8 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\rpull_requests\x18\b \x01(\bR\fpullRequests\x12\x18\n" +
 	"\auploads\x18\t \x01(\bR\auploads\x12'\n" +
 	"\x0fapproval_checks\x18\n" +
-	" \x01(\bR\x0eapprovalChecks\"?\n" +
+	" \x01(\bR\x0eapprovalChecks\x12'\n" +
+	"\x0fpropose_changes\x18\v \x01(\bR\x0eproposeChanges\"?\n" +
 	"\x16GetCapabilitiesRequest\x12%\n" +
 	"\x0einclude_access\x18\x01 \x01(\bR\rincludeAccess\"\xb7\x01\n" +
 	"\x17GetCapabilitiesResponse\x12@\n" +
@@ -1951,12 +2233,14 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\x1cIssueCloneCredentialsRequest\x12\x1e\n" +
 	"\n" +
 	"repository\x18\x01 \x01(\tR\n" +
-	"repository\"\x98\x01\n" +
+	"repository\"\xe8\x01\n" +
 	"\x1dIssueCloneCredentialsResponse\x12\x1b\n" +
 	"\tclone_url\x18\x01 \x01(\tR\bcloneUrl\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x03 \x01(\tR\bpassword\x12\"\n" +
-	"\rexpires_at_ms\x18\x04 \x01(\x03R\vexpiresAtMs\"\\\n" +
+	"\rexpires_at_ms\x18\x04 \x01(\x03R\vexpiresAtMs\x12&\n" +
+	"\x0fssh_private_key\x18\x05 \x01(\tR\rsshPrivateKey\x12&\n" +
+	"\x0fssh_known_hosts\x18\x06 \x01(\tR\rsshKnownHosts\"\\\n" +
 	"\x05Check\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12-\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x17.kild.source.v1.CIStateR\x05state\x12\x10\n" +
@@ -1999,7 +2283,36 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\x06cursor\x18\x03 \x01(\fR\x06cursor\"[\n" +
 	"\fPollResponse\x123\n" +
 	"\x06events\x18\x01 \x03(\v2\x1b.kild.source.v1.SourceEventR\x06events\x12\x16\n" +
-	"\x06cursor\x18\x02 \x01(\fR\x06cursor*\xfb\x01\n" +
+	"\x06cursor\x18\x02 \x01(\fR\x06cursor\"u\n" +
+	"\vChangedFile\x12\x12\n" +
+	"\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\fR\acontent\x12\x18\n" +
+	"\adeleted\x18\x03 \x01(\bR\adeleted\x12\x1e\n" +
+	"\n" +
+	"executable\x18\x04 \x01(\bR\n" +
+	"executable\"\xcd\x02\n" +
+	"\x14ProposeChangeRequest\x12\x1e\n" +
+	"\n" +
+	"repository\x18\x01 \x01(\tR\n" +
+	"repository\x12\x1f\n" +
+	"\vbase_branch\x18\x02 \x01(\tR\n" +
+	"baseBranch\x12\x16\n" +
+	"\x06branch\x18\x03 \x01(\tR\x06branch\x12%\n" +
+	"\x0ecommit_message\x18\x04 \x01(\tR\rcommitMessage\x121\n" +
+	"\x05files\x18\x05 \x03(\v2\x1b.kild.source.v1.ChangedFileR\x05files\x12\x14\n" +
+	"\x05title\x18\x06 \x01(\tR\x05title\x12\x12\n" +
+	"\x04body\x18\a \x01(\tR\x04body\x12\x14\n" +
+	"\x05draft\x18\b \x01(\bR\x05draft\x12\x1f\n" +
+	"\vauthor_name\x18\t \x01(\tR\n" +
+	"authorName\x12!\n" +
+	"\fauthor_email\x18\n" +
+	" \x01(\tR\vauthorEmail\"\x84\x01\n" +
+	"\x15ProposeChangeResponse\x12\x16\n" +
+	"\x06commit\x18\x01 \x01(\tR\x06commit\x12\x1b\n" +
+	"\tpr_number\x18\x02 \x01(\rR\bprNumber\x12\x15\n" +
+	"\x06pr_url\x18\x03 \x01(\tR\x05prUrl\x12\x1f\n" +
+	"\vbase_commit\x18\x04 \x01(\tR\n" +
+	"baseCommit*\xfb\x01\n" +
 	"\tEventType\x12\x1a\n" +
 	"\x16EVENT_TYPE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fEVENT_TYPE_PUSH\x10\x01\x12\x18\n" +
@@ -2022,7 +2335,7 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\x19REPORT_KIND_COMMIT_STATUS\x10\x01\x12\x1a\n" +
 	"\x16REPORT_KIND_DEPLOYMENT\x10\x02\x12\x1a\n" +
 	"\x16REPORT_KIND_PR_COMMENT\x10\x03\x12\x1e\n" +
-	"\x1aREPORT_KIND_APPROVAL_CHECK\x10\x042\xd4\x06\n" +
+	"\x1aREPORT_KIND_APPROVAL_CHECK\x10\x042\xb2\a\n" +
 	"\rSourceService\x12b\n" +
 	"\x0fGetCapabilities\x12&.kild.source.v1.GetCapabilitiesRequest\x1a'.kild.source.v1.GetCapabilitiesResponse\x12M\n" +
 	"\bValidate\x12\x1f.kild.source.v1.ValidateRequest\x1a .kild.source.v1.ValidateResponse\x12e\n" +
@@ -2033,7 +2346,8 @@ const file_kild_source_v1_source_proto_rawDesc = "" +
 	"\n" +
 	"GetCIState\x12!.kild.source.v1.GetCIStateRequest\x1a\".kild.source.v1.GetCIStateResponse\x12Y\n" +
 	"\fReportStatus\x12#.kild.source.v1.ReportStatusRequest\x1a$.kild.source.v1.ReportStatusResponse\x12A\n" +
-	"\x04Poll\x12\x1b.kild.source.v1.PollRequest\x1a\x1c.kild.source.v1.PollResponseB7Z5github.com/lu2000luk/kild/gen/kild/source/v1;sourcev1b\x06proto3"
+	"\x04Poll\x12\x1b.kild.source.v1.PollRequest\x1a\x1c.kild.source.v1.PollResponse\x12\\\n" +
+	"\rProposeChange\x12$.kild.source.v1.ProposeChangeRequest\x1a%.kild.source.v1.ProposeChangeResponseB7Z5github.com/lu2000luk/kild/gen/kild/source/v1;sourcev1b\x06proto3"
 
 var (
 	file_kild_source_v1_source_proto_rawDescOnce sync.Once
@@ -2048,7 +2362,7 @@ func file_kild_source_v1_source_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_source_v1_source_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_kild_source_v1_source_proto_msgTypes = make([]protoimpl.MessageInfo, 25)
+var file_kild_source_v1_source_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_kild_source_v1_source_proto_goTypes = []any{
 	(EventType)(0),                        // 0: kild.source.v1.EventType
 	(CIState)(0),                          // 1: kild.source.v1.CIState
@@ -2077,16 +2391,19 @@ var file_kild_source_v1_source_proto_goTypes = []any{
 	(*ReportStatusResponse)(nil),          // 24: kild.source.v1.ReportStatusResponse
 	(*PollRequest)(nil),                   // 25: kild.source.v1.PollRequest
 	(*PollResponse)(nil),                  // 26: kild.source.v1.PollResponse
-	nil,                                   // 27: kild.source.v1.ParseWebhookRequest.HeadersEntry
-	(*v1.Diagnostics)(nil),                // 28: kild.component.v1.Diagnostics
+	(*ChangedFile)(nil),                   // 27: kild.source.v1.ChangedFile
+	(*ProposeChangeRequest)(nil),          // 28: kild.source.v1.ProposeChangeRequest
+	(*ProposeChangeResponse)(nil),         // 29: kild.source.v1.ProposeChangeResponse
+	nil,                                   // 30: kild.source.v1.ParseWebhookRequest.HeadersEntry
+	(*v1.Diagnostics)(nil),                // 31: kild.component.v1.Diagnostics
 }
 var file_kild_source_v1_source_proto_depIdxs = []int32{
 	3,  // 0: kild.source.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.source.v1.Capabilities
 	6,  // 1: kild.source.v1.GetCapabilitiesResponse.approval_checks_access:type_name -> kild.source.v1.ApprovalChecksAccess
 	7,  // 2: kild.source.v1.ApprovalChecksAccess.installations:type_name -> kild.source.v1.InstallationAccess
-	28, // 3: kild.source.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	31, // 3: kild.source.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
 	8,  // 4: kild.source.v1.ListRepositoriesResponse.repositories:type_name -> kild.source.v1.Repository
-	27, // 5: kild.source.v1.ParseWebhookRequest.headers:type_name -> kild.source.v1.ParseWebhookRequest.HeadersEntry
+	30, // 5: kild.source.v1.ParseWebhookRequest.headers:type_name -> kild.source.v1.ParseWebhookRequest.HeadersEntry
 	0,  // 6: kild.source.v1.SourceEvent.type:type_name -> kild.source.v1.EventType
 	1,  // 7: kild.source.v1.SourceEvent.ci_state:type_name -> kild.source.v1.CIState
 	14, // 8: kild.source.v1.ParseWebhookResponse.events:type_name -> kild.source.v1.SourceEvent
@@ -2095,29 +2412,32 @@ var file_kild_source_v1_source_proto_depIdxs = []int32{
 	20, // 11: kild.source.v1.GetCIStateResponse.checks:type_name -> kild.source.v1.Check
 	2,  // 12: kild.source.v1.ReportStatusRequest.kind:type_name -> kild.source.v1.ReportKind
 	14, // 13: kild.source.v1.PollResponse.events:type_name -> kild.source.v1.SourceEvent
-	4,  // 14: kild.source.v1.SourceService.GetCapabilities:input_type -> kild.source.v1.GetCapabilitiesRequest
-	9,  // 15: kild.source.v1.SourceService.Validate:input_type -> kild.source.v1.ValidateRequest
-	11, // 16: kild.source.v1.SourceService.ListRepositories:input_type -> kild.source.v1.ListRepositoriesRequest
-	13, // 17: kild.source.v1.SourceService.ParseWebhook:input_type -> kild.source.v1.ParseWebhookRequest
-	16, // 18: kild.source.v1.SourceService.ListChangedFiles:input_type -> kild.source.v1.ListChangedFilesRequest
-	18, // 19: kild.source.v1.SourceService.IssueCloneCredentials:input_type -> kild.source.v1.IssueCloneCredentialsRequest
-	21, // 20: kild.source.v1.SourceService.GetCIState:input_type -> kild.source.v1.GetCIStateRequest
-	23, // 21: kild.source.v1.SourceService.ReportStatus:input_type -> kild.source.v1.ReportStatusRequest
-	25, // 22: kild.source.v1.SourceService.Poll:input_type -> kild.source.v1.PollRequest
-	5,  // 23: kild.source.v1.SourceService.GetCapabilities:output_type -> kild.source.v1.GetCapabilitiesResponse
-	10, // 24: kild.source.v1.SourceService.Validate:output_type -> kild.source.v1.ValidateResponse
-	12, // 25: kild.source.v1.SourceService.ListRepositories:output_type -> kild.source.v1.ListRepositoriesResponse
-	15, // 26: kild.source.v1.SourceService.ParseWebhook:output_type -> kild.source.v1.ParseWebhookResponse
-	17, // 27: kild.source.v1.SourceService.ListChangedFiles:output_type -> kild.source.v1.ListChangedFilesResponse
-	19, // 28: kild.source.v1.SourceService.IssueCloneCredentials:output_type -> kild.source.v1.IssueCloneCredentialsResponse
-	22, // 29: kild.source.v1.SourceService.GetCIState:output_type -> kild.source.v1.GetCIStateResponse
-	24, // 30: kild.source.v1.SourceService.ReportStatus:output_type -> kild.source.v1.ReportStatusResponse
-	26, // 31: kild.source.v1.SourceService.Poll:output_type -> kild.source.v1.PollResponse
-	23, // [23:32] is the sub-list for method output_type
-	14, // [14:23] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	27, // 14: kild.source.v1.ProposeChangeRequest.files:type_name -> kild.source.v1.ChangedFile
+	4,  // 15: kild.source.v1.SourceService.GetCapabilities:input_type -> kild.source.v1.GetCapabilitiesRequest
+	9,  // 16: kild.source.v1.SourceService.Validate:input_type -> kild.source.v1.ValidateRequest
+	11, // 17: kild.source.v1.SourceService.ListRepositories:input_type -> kild.source.v1.ListRepositoriesRequest
+	13, // 18: kild.source.v1.SourceService.ParseWebhook:input_type -> kild.source.v1.ParseWebhookRequest
+	16, // 19: kild.source.v1.SourceService.ListChangedFiles:input_type -> kild.source.v1.ListChangedFilesRequest
+	18, // 20: kild.source.v1.SourceService.IssueCloneCredentials:input_type -> kild.source.v1.IssueCloneCredentialsRequest
+	21, // 21: kild.source.v1.SourceService.GetCIState:input_type -> kild.source.v1.GetCIStateRequest
+	23, // 22: kild.source.v1.SourceService.ReportStatus:input_type -> kild.source.v1.ReportStatusRequest
+	25, // 23: kild.source.v1.SourceService.Poll:input_type -> kild.source.v1.PollRequest
+	28, // 24: kild.source.v1.SourceService.ProposeChange:input_type -> kild.source.v1.ProposeChangeRequest
+	5,  // 25: kild.source.v1.SourceService.GetCapabilities:output_type -> kild.source.v1.GetCapabilitiesResponse
+	10, // 26: kild.source.v1.SourceService.Validate:output_type -> kild.source.v1.ValidateResponse
+	12, // 27: kild.source.v1.SourceService.ListRepositories:output_type -> kild.source.v1.ListRepositoriesResponse
+	15, // 28: kild.source.v1.SourceService.ParseWebhook:output_type -> kild.source.v1.ParseWebhookResponse
+	17, // 29: kild.source.v1.SourceService.ListChangedFiles:output_type -> kild.source.v1.ListChangedFilesResponse
+	19, // 30: kild.source.v1.SourceService.IssueCloneCredentials:output_type -> kild.source.v1.IssueCloneCredentialsResponse
+	22, // 31: kild.source.v1.SourceService.GetCIState:output_type -> kild.source.v1.GetCIStateResponse
+	24, // 32: kild.source.v1.SourceService.ReportStatus:output_type -> kild.source.v1.ReportStatusResponse
+	26, // 33: kild.source.v1.SourceService.Poll:output_type -> kild.source.v1.PollResponse
+	29, // 34: kild.source.v1.SourceService.ProposeChange:output_type -> kild.source.v1.ProposeChangeResponse
+	25, // [25:35] is the sub-list for method output_type
+	15, // [15:25] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_kild_source_v1_source_proto_init() }
@@ -2131,7 +2451,7 @@ func file_kild_source_v1_source_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_source_v1_source_proto_rawDesc), len(file_kild_source_v1_source_proto_rawDesc)),
 			NumEnums:      3,
-			NumMessages:   25,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

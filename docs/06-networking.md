@@ -61,7 +61,7 @@ Replicas leave the answer as soon as they start draining. No search domains are 
 Two roles under one kind:
 
 - **Router**: matches routes, terminates TLS, applies middleware, writes access logs. The built-in router is Caddy embedded in the server. `n/nginx`, `n/traefik` and `n/envoy` are alternative routers generated from a template folder the admin can edit.
-- **Exposure**: how traffic reaches a router. `n/regular` binds public ports and runs ACME. `n/cf` runs `cloudflared` pointed at the router. `n/ts` opens Tailscale listeners that forward to the router.
+- **Exposure**: how traffic reaches a router. `n/regular` binds public ports and runs ACME. `n/cf` runs `cloudflared` pointed at the router. `n/ts` asks the host's own tailscaled to serve names that forward to the router (D109).
 
 Only one process can own ports 80 and 443 on a node, so several exposures share one router.
 
@@ -86,7 +86,7 @@ TCP/UDP addresses are shown as `<host>:<public port>`. `*.localhost` names resol
 |---|---|
 | `n/regular` (P1) | Public IPv4 and IPv6. ACME over HTTP-01 and TLS-ALPN-01; DNS-01 for wildcards. On-demand TLS is always gated by an "is this a domain I know?" check. Certificates are persisted so restarts never hit rate limits |
 | `n/cf` (P3) | Tunnel configuration is managed remotely through the API. Generated names are flat (`svc-env.example.com`), because free Cloudflare certificates cover one subdomain level. A zone-scoped token; the apex and any name outside the configured base are refused; only records Kild created are touched; one record per hostname rather than a blanket wildcard. Raw TCP is reported as unsupported |
-| `n/ts` (P3) | Embeds `tsnet`. One Tailscale node per service by default, which also works with Headscale. Tailscale Services (one node, many names) as an option. Funnel is admin-only |
+| `n/ts` (P3) | Uses the host's own Tailscale (D109): `tailscale serve` for the machine's name, Tailscale Services for other names on the same machine. Funnel is admin-only and works for the machine's name only |
 
 ### Automatic domains
 
@@ -123,7 +123,13 @@ Sources: RFC 9110 (503 + Retry-After, Accept), [Render's free instances](https:/
 
 ### TCP and UDP ports
 
-Optional and only if the admin configures a port range. A port is allocated from the pool, kept sticky per service, and checked against ports already in use on the host. Implemented as destination NAT in Kild's table.
+A service's Domains settings can publish a TCP or UDP port (`domains[]` of kind `tcp`/`udp`, at most `ui.forms.domains.max_tcp`). A public port is allocated from the pool (`ui.forms.domains.tcp_port_min`–`tcp_port_max`, 10000–32767 by default: under Linux's ephemeral range 32768–60999), kept sticky per service, and checked at staging against other services' ports and programs on the host (both address families), then again at apply against ports another environment applied meanwhile (409 `port_taken`). D98.
+
+- **How it is served.** The router (`n/caddy`) listens on the port and splices each connection or UDP session to a replica in userspace; it is not destination NAT, so the app sees the router's address. A TCP port can turn on `proxyProtocol`: each connection starts with a PROXY protocol v2 header carrying the client's address (the app must expect it). Real DNAT is a follow-up.
+- **Both stacks.** Wildcard listeners open two sockets, `0.0.0.0:p` and `[::]:p` (IPv6-only), via `core/netx`. One dual-stack socket is reachable from Windows only at `::1` under WSL2's NAT relay. WSL NAT mode does not forward UDP at all: doctor `host.wsl.networking` and the port row say so and give the fix (`networkingMode=mirrored` in `.wslconfig`, then `wsl --shutdown`).
+- **State.** The router reports per port (`RouteStatus.l4`): listening addresses, replicas, last failed and last good connection, counters. Kild turns it into listening, no replica, asleep (UDP of a sleeping service), refusing (the app refused the last connection, e.g. it listens on 127.0.0.1) or error (port in use, no privilege, router unreachable), each with what, why and the fix. Resource views carry `routePorts` (live: `routes.status`); `GET /v1/resources/{id}/ports`; `POST /v1/resources/{id}/ports/{kind}/{port}/test` dials the port on 127.0.0.1 and ::1 and each replica (`net.ports.test_timeout`).
+- **Failures.** A refused dial tries the next replica; failures are written, rate-limited (`l4LogMillis`), into the service's logs; untried or failing replicas are probed every `l4ProbeMillis` (TCP connect). UDP sessions end on an upstream error, go when their replica goes, idle out, and are capped at `udpMaxSessions`; replies up to `udpBufferBytes`.
+- **Variables.** `KILD_TCP_PROXY_DOMAIN`/`_PORT`/`_APPLICATION_PORT` and the `KILD_UDP_*` set: the host is `ui.forms.domains.tcp_host`, else for a `.localhost` base the host of `server.public_url` (when it names this server to others) or `localhost`; IPv6 literals in brackets.
 
 ## Egress (`e/*`)
 
@@ -137,7 +143,7 @@ Policy lives in the core; components provide paths out.
 |---|---|---|
 | `e/direct` | Masquerade through the host, with the core policy | P1 |
 | `e/gateway` | WireGuard tunnel to a small VPS the user owns, which gives a stable source address | P3 |
-| `e/ts` | Routes to tailnet destinations and exit nodes; one tag per project so tailnet rules can scope it | P3 |
+| `e/ts` | Routes to tailnet destinations through the host's own Tailscale, and to the internet through the exit node the host uses (D109) | P3 |
 | `e/cf` | Cloudflare Mesh private routes. It reaches private destinations; on free plans it does not give a stable public address | P4 |
 
 A project can combine components by destination, for example `e/ts` for private ranges and `e/gateway` for everything else.
@@ -178,7 +184,62 @@ The **web terminal** is the same `Exec` stream over an authenticated WebSocket i
 | `e/direct` | `plugins/egress/direct` | A library until egress has a contract (P3): masquerade, plus the deny list (RFC 1918, RFC 6598, link-local and every cloud metadata address, special-purpose ranges, the host's own prefixes) with `egressAllow` exceptions |
 | Limits (D47) | `nft.go` | `limit rate over N bytes/second` per workload each way (policing: excess is dropped), `blocked` keeps only DNS. Shaping with `tc tbf`/`htb` would be gentler on TCP, but the WSL2 kernel has neither `sch_tbf` nor `act_police`; switch when the target hosts are known to have them. Quotas: the core diffs `Attachment.rx_bytes`/`tx_bytes` per period and answers with Attach(limits) — throttle lowers the rate, block sets `blocked` |
 | Traffic counters (D42) | `traffic.go` | Dynamic nft sets with a counter per element: `flowsN` (src . dst), `txN`, `rxN`. Inside a bridge this needs `net.bridge.bridge-nf-call-iptables=1` (br_netfilter); without it `traffic_counters` is reported false. `WatchTraffic` adds cumulative `a_to_b_bytes`/`b_to_a_bytes` to the rates |
-| `n/caddy` | `plugins/ingress/caddy` | Caddy embedded; every snapshot becomes one JSON config (`caddy.Load`, graceful). Internal suffixes (`.localhost` …) get certificates from Caddy's local CA (root at `<storage>/pki/authorities/local/root.crt`, never installed into the trust store unless `installTrust`), other hosts from ACME (`acmeCA`, Let's Encrypt by default; tested against Pebble in-process). Plays `n/regular`: it binds 80/443 itself. TCP proxies are plain splice listeners. Access logs come from a Caddy log-writer module, mapped to the fixed schema with the deployment and replica of the endpoint that answered |
+| `n/caddy` | `plugins/ingress/caddy` | Caddy embedded; every snapshot becomes one JSON config (`caddy.Load`, graceful). Internal suffixes (`.localhost` …) get certificates from Caddy's local CA (root at `<storage>/pki/authorities/local/root.crt`, never installed into the trust store unless `installTrust`), other hosts from ACME (`acmeCA`, Let's Encrypt by default; tested against Pebble in-process). Plays `n/regular`: it binds 80/443 itself. TCP and UDP ports are userspace splice listeners on both stacks (`0.0.0.0` and `[::]`), with per-port status, failover, PROXY protocol v2 and UDP session limits (D98). Access logs come from a Caddy log-writer module, mapped to the fixed schema with the deployment and replica of the endpoint that answered |
 | Custom-domain check | `core/certs` | CNAME to the generated domain, or ALIAS/ANAME/A records with the same addresses. The router reports it per host (`HostStatus`); `GET /v1/domains/check` runs the same check for the settings UI |
 
 Known gaps: hosts that run Docker Engine with `FORWARD` policy `DROP` drop Kild's routed egress in iptables' own chain — an accept in Kild's nftables chain does not override another base chain's drop, so the doctor must check it and the fix is one rule in `DOCKER-USER` (`iptables -I DOCKER-USER -i <prefix>b+ -j ACCEPT` and the reverse with `-o`). IPv6 egress needs `net.ipv6.conf.all.forwarding=1`, which Kild does not turn on by itself (it changes how the host accepts router advertisements). No SRV records and no `<environment>.<service>.internal` names yet (the spec carries ids, not names). Wildcard certificates (DNS-01) and on-demand TLS are refused with an explanation.
+
+## As built in P3 (net agent)
+
+### Exposures: Cloudflare Tunnel and Tailscale (D88)
+
+A service publishes a name through an exposure with a domain `{"kind":"tunnel","exposure":"<instance id>","host":"app.example.com"}` (Networking › Through a tunnel). The deploy engine gives the router that host as a TLS-off route carrying `exposure`, and sends the exposure a copy; the exposure forwards to the router's URL keeping `Host`, so rules, pages, maintenance and access logs work as on any route. No port opens on the host. `GET /v1/ingress/exposures` lists every exposure with the host suffixes it can publish and the state of each route (Certificates and pages › Tunnels).
+
+| Piece | Where | Notes |
+|---|---|---|
+| `n/cf` | `plugins/ingress/cf` | A zone-scoped API token. The zone lookup gives the account; Kild creates a remotely managed tunnel (`config_src: cloudflare`), and each apply replaces its ingress list (`PUT …/cfd_tunnel/<id>/configurations`) ending in the `http_status:404` catch-all. One proxied CNAME per host to `<tunnel>.cfargotunnel.com`, its comment "managed by Kild (n/cf <instance>)"; a record without that comment is never changed or deleted. The apex and names more than one level below the zone are refused (free certificates cover one level) unless `allowDeepNames`. `connector: process` runs `cloudflared tunnel run` with `TUNNEL_TOKEN` in its environment (never on the command line) and restarts it after `restartSeconds`; `external` leaves it to the admin. Failed applies retry every `retrySeconds`. |
+| `n/ts` | `plugins/ingress/ts` | The host's own tailscaled through the `tailscale` CLI (D109), no node of Kild's own. Hosts are `<label>.<tailnet>` (the tailnet's MagicDNS name, read from tailscaled; `tailnetDomain` overrides). The machine's own name: `tailscale serve --bg --https=443 <routerUrl>`, or `tailscale funnel` with `funnel` (public, admin-only setting). Other names: Tailscale Services, `tailscale serve --service=svc:<label>` (tagged machine; Service defined and approved in the admin console; no Funnel). tailscaled terminates TLS with the tailnet's certificate and keeps `Host`. Kild records the handlers it made in `serve.json`, never replaces one it didn't make, and reconciles every `retrySeconds`. Needs Kild's user to be the operator (`sudo tailscale set --operator=kild`). |
+| Shared base | `plugins/ingress/internal/base` | The ingress contract plumbing every non-Caddy component shares: stale-generation refusal, invalid routes dropped and reported (D78), routes persisted and restored after a restart, status watch, access-log stream. |
+| Host Tailscale | `core/tailscale` | The CLI client `n/ts`, `e/ts`, the doctor and the setup wizard share (`cliPath`, `socket`, `commandTimeoutSeconds`), with a fix for each usual failure: not installed, tailscaled down, not logged in, not the operator, socket refused, HTTPS certificates off, Funnel not allowed, untagged Service host. `core/tailscale/tailscaletest` is a fake CLI for tests. |
+
+Test fakes stand in for the Cloudflare API and edge (`plugins/ingress/cf/cf_test.go`) and for the host's tailscaled (the fake CLI, `plugins/ingress/ts/ts_test.go` and the parity item `exposures.tailscale`): both prove a service answers through the exposure while nothing listens publicly.
+
+### Egress policy, paths and accounting (D89)
+
+Settings (workspace, project and environment scope; Egress page `/p/<project>/egress` and `PUT /v1/projects/{id}/egress`):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `egress.mode` | `open` | `allowlist`: only listed destinations, plus DNS and the project's own services. |
+| `egress.allow` | `[]` | DNS names (`api.stripe.com`, `*.github.com`) and CIDR ranges. |
+| `egress.instance` | empty | Egress component instance the project leaves through; empty = this host (`e/direct`). |
+| `egress.check.url`, `egress.check.timeout` | `https://api.ipify.org`, 10 s | What "Check address" asks, from inside the environment's network. |
+| `egress.accounting.interval`, `egress.accounting.retention` | 1 min, 90 days | How often bytes out are read, and how long hourly rows are kept. |
+| `egress.path.cache`, `egress.call.timeout` | 1 min, 15 s | How long a path from the egress component is reused, and how long a call to it may take. |
+
+A service sets its own mode with `egressMode` and adds entries with `egressAllow` (see [20-service-settings.md](20-service-settings.md#egress)); the core deny list (metadata, private, link-local, host addresses) applies whatever the mode.
+
+- **Enforcement** (`net/bridge`): the policy rides on `AttachRequest.egress`. Allowed ranges go into per-workload nft sets; allowed names are learned from the bridge's own resolver answers, and only those addresses open (Cilium's `toFQDNs` approach), so a workload that bypasses the resolver gets nothing. An `l3` path is a WireGuard device (`<prefix>g<n>`) with its own routing table, fwmark rule and an unreachable default for the family it does not carry; an `l7` path is a DNAT of outbound TCP to the component's proxy port. While a path is down traffic fails rather than leaking out through the host.
+- **Accounting**: `egtx`/`egrx` nft counters per workload address, read every `egress.accounting.interval` into hourly `egress_usage` rows (migration 00010, SQLite, Postgres and MySQL). `GET /v1/projects/{id}/egress/usage?window=24h` sums them per service and per hour.
+- **Check address**: `POST /v1/projects/{id}/egress/check` runs an HTTP request inside the environment's network namespace (`network.v1 Probe`) and compares the address the check URL saw with the path's public address.
+
+| Component | Where | Notes |
+|---|---|---|
+| `e/gateway` | `plugins/egress/gateway` | WireGuard to a VPS the user owns. Kild makes the client key and preshared key and keeps them in its state; `GET /v1/egress/instances/{id}/setup` (admins; Egress page › ⋯ › Set up the gateway) gives the script to run as root on the VPS (wg-quick with the private key in a file, nft masquerade) and the public key it prints goes into `peerPublicKey`. |
+| `e/ts` | `plugins/egress/ts` | An `l7` proxy per project on `portBase`+n reads the original destination (`SO_ORIGINAL_DST`) and dials it from the host, so it takes the host's Tailscale routes (D109): tailnet destinations directly; internet destinations only through `exitNode`, and only while the host itself uses that exit node and it is online (else refused: fail closed; Ensure says `sudo tailscale set --exit-node=<it> --exit-node-allow-lan-access=true`). Kild changes the host's exit node only with `manageExitNode` on (off by default), because it carries all of the host's traffic; it then runs that command itself and never clears it. Every project shares the host's tailnet identity. Only redirected connections from private sources are accepted. |
+| `e/fake` | `plugins/egress/fake` | Conformance and tests: `l3` or `l7`, a fixed public address. |
+
+Not built yet: combining components by destination (one instance per project for now), per-node peers for `e/gateway` on multi-node installs (P4).
+
+### Template routers: nginx, Traefik, Envoy (D97)
+
+`n/nginx`, `n/traefik` and `n/envoy` serve the same routes and rules as `n/caddy`, rendered from Go templates (`plugins/ingress/internal/tmpl`). The templates are embedded and copied into `templateDir` when that folder is empty, so an admin can edit them; each apply renders into a staging folder, validates (`nginx -t`, `envoy --mode validate`), moves the files into `configDir` and reloads (`nginx -s reload`; Traefik's file provider and Envoy's watched directory pick the change up; a change to `traefik.yml` or `envoy.yaml` restarts the process). With `manage: true` Kild runs and supervises the binary.
+
+Rules and maintenance go through a small decision service in the component (`responder`), which evaluates them with the same code as the core's "Try a request": nginx `auth_request` (and `error_page` → `/render` for block, redirect and respond), Traefik ForwardAuth, Envoy `ext_authz`. Certificates: provided ones are written as files, `autoTls: acme` gets them with certmagic over HTTP-01 (the challenge is served by the decision service behind port 80), and internal suffixes and wildcards get a self-signed one.
+
+| | nginx | Traefik | Envoy |
+|---|---|---|---|
+| Rule actions | block, redirect, respond, rewrite, headers (no response-header remove), cache, route | block, redirect, respond, request headers | block, redirect, respond, headers (no response remove; one header name is request or response), cache, route |
+| Rule fields | path, host, method, query, header, cookie, ip, user_agent | same | same |
+
+`country` is not offered (no GeoIP in these routers); custom pages stay with `n/caddy`. Template data: `.Servers` (per host and TLS, with `.Locations` longest prefix first), `.Routes` (`.Upstreams`, `.Targets`, auth, request and response headers), the ports, folders and the decision service address; see `plugins/ingress/internal/tmpl/model.go`.

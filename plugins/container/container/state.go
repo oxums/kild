@@ -26,14 +26,11 @@ const (
 	labelCreated  = "kild.created-ms"
 	labelStarted  = "kild.started-ms"
 	labelOOM      = "kild.oom"
-	labelManaged  = "kild.managed-by" // = ID; List only shows these
+	labelManaged  = "kild.managed-by" // = the component id (b.id()); List only shows these
 	labelUser     = "kild.label."     // + the spec's own label keys
 	labelRunAs    = "kild.run-as"     // "uid:gid" the process runs as (Workload.user)
 	extSpec       = "kild.spec"
 )
-
-// managedFilter selects c/container's containers (keys with '-' and values with '/' must be quoted).
-const managedFilter = `labels."` + labelManaged + `"=="` + ID + `"`
 
 // containerd's container id grammar.
 var idGrammar = regexp.MustCompile(`^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$`)
@@ -139,6 +136,9 @@ func (b *backend) describe(ctx context.Context, c containerd.Container) (*contai
 			if w.OomKilled {
 				w.Message = "killed: out of memory (raise the memory limit)"
 			}
+			if cp := info.Labels[labelCheckpointed]; cp != "" {
+				w.Message = "paused: saved as checkpoint " + cp + " (Restore resumes it)"
+			}
 		default:
 			w.State, w.Message = containerv1.WorkloadState_WORKLOAD_STATE_FAILED, "containerd reports the task in state "+string(st.Status)
 		}
@@ -164,7 +164,7 @@ func (b *backend) load(ctx context.Context, cl *containerd.Client, handle string
 	if err != nil {
 		return nil, err
 	}
-	if labels[labelManaged] != ID {
+	if labels[labelManaged] != b.id() {
 		return nil, errdefs.ErrNotFound // someone else's container in our namespace: never touch it
 	}
 	return c, nil

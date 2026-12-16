@@ -11,6 +11,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -32,6 +33,9 @@ var (
 
 // instantApply reports whether none-impact changes p stages in e apply at once.
 func (s *Server) instantApply(ctx context.Context, p *auth.Principal, e *domain.Environment) bool {
+	if !authz.CanApply(p) { // stage-only credentials never apply anything (D99)
+		return false
+	}
 	ch := s.envChain(ctx, e)
 	if !setInstantApply.Get(s.cfg, ch) {
 		return false

@@ -1,0 +1,227 @@
+// UNSTABLE: may change without notice until Phase 3 freezes it.
+//
+// kild.function.v1 (docs/10-functions-sandboxes-ai.md "Function runners"): the
+// f/* contract. HTTP is the base layer: every trigger (an HTTP request, a
+// schedule, a queue message) reaches a function as an HTTP request, so
+// triggers never depend on the runner.
+//
+// Two tiers share it:
+//   - isolate (f/workerd, f/deno, f/fake): the runner hosts the function in
+//     its own runtime process. Deploy starts or replaces it; Invoke calls it.
+//   - process (f/oci, f/source): Deploy returns a ProcessPlan (an image, or an
+//     inline Dockerfile the existing builders build) that the core runs on the
+//     chosen container backend through kild.container.v1, with the router and
+//     the activator in front. Invoke answers FAILED_PRECONDITION: the core
+//     calls the workload over HTTP itself.
+//
+// Schedule and queue triggers arrive as a POST in CloudEvents binary mode
+// (ce-specversion, ce-id, ce-source, ce-type, ce-time headers; see
+// https://github.com/cloudevents/spec/blob/v1.0/http-protocol-binding.md),
+// plus x-kild-trigger (schedule | queue) and x-kild-trigger-token, the
+// deployment's trigger token, so a public HTTP route cannot fake one.
+syntax = "proto3";
+
+package kild.function.v1;
+
+import "kild/component/v1/component.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/function/v1;functionv1";
+
+service FunctionService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  // Checks a function against the runner's capabilities before it deploys.
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+  // Isolate tier: bundles and (re)starts the function; idempotent on
+  // manifest.version. Process tier: returns the plan, starts nothing.
+  rpc Deploy(DeployRequest) returns (DeployResponse);
+  // Isolate tier only: one call of a deployed function.
+  rpc Invoke(InvokeRequest) returns (InvokeResponse);
+  // Stops and forgets a function. Removing an unknown one is not an error.
+  rpc Remove(RemoveRequest) returns (RemoveResponse);
+  // The functions this runner hosts (the core reconciles them).
+  rpc List(ListRequest) returns (ListResponse);
+  // Recent runtime output of one function (console lines, crashes).
+  rpc Logs(LogsRequest) returns (LogsResponse);
+}
+
+enum Tier {
+  TIER_UNSPECIFIED = 0;
+  TIER_ISOLATE = 1;
+  TIER_PROCESS = 2;
+}
+
+enum Trigger {
+  TRIGGER_UNSPECIFIED = 0;
+  TRIGGER_HTTP = 1;
+  TRIGGER_SCHEDULE = 2;
+  TRIGGER_QUEUE = 3;
+}
+
+message Capabilities {
+  Tier tier = 1;
+  // Runtime and version this runner runs, e.g. "deno 2.6.8", "workerd 1.20251210.0", "node 22".
+  repeated string runtimes = 2;
+  repeated Trigger triggers = 3;
+  uint32 max_timeout_ms = 4; // 0: no limit of its own
+  uint64 max_memory_bytes = 5; // 0: no limit of its own
+  uint64 max_bundle_bytes = 6; // 0: no limit of its own
+  string concurrency = 7; // how invocations share a runtime: "event-loop", "instance"…
+  string isolation = 8; // "process per function", "container"…
+  bool permissions = 9; // honours Manifest.permissions (f/deno)
+  repeated string languages = 10; // "typescript", "javascript", "python"
+  // False when the runner cannot work on this host (a missing binary);
+  // unavailable_reason says what happened, why and the exact fix.
+  bool available = 11;
+  string unavailable_reason = 12;
+  // f/source presets ("node", "bun", "python"); empty for other runners.
+  repeated string presets = 13;
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message File {
+  string path = 1; // relative, slash-separated, no ".." ("index.ts", "lib/util.ts")
+  bytes content = 2;
+}
+
+// Permissions a function gets (f/deno maps them to --allow-* flags). Empty
+// lists grant nothing; "*" grants the whole category.
+message Permissions {
+  repeated string net = 1; // hosts, host:port
+  repeated string env = 2; // variable names
+  repeated string read = 3; // paths
+  repeated string write = 4; // paths
+}
+
+message Limits {
+  uint32 timeout_ms = 1; // per invocation
+  uint64 memory_bytes = 2;
+  uint32 concurrency = 3; // invocations at once; 0: the runner's default
+}
+
+message Manifest {
+  string function_id = 1; // stable: the resource id
+  string project_id = 2;
+  string environment_id = 3;
+  string name = 4; // display name, for messages
+  string entry = 5; // the main file, e.g. "index.ts"
+  string preset = 6; // f/source: node | bun | python
+  repeated File files = 7;
+  // Resolved variables: bindings in the isolate tier, the environment in the process tier.
+  map<string, string> env = 8;
+  Limits limits = 9;
+  Permissions permissions = 10;
+  string image = 11; // f/oci: the image that serves HTTP on port
+  uint32 port = 12; // process tier: the port the function listens on (0: 8080)
+  // Hosts the function may reach (net's egress seam; empty: the project policy, then the runner default).
+  repeated string egress_allow = 13;
+  string compatibility_date = 14; // f/workerd; empty: the runner's configured date
+  // Identifies this code and config (the deployment id); Deploy is idempotent on it.
+  string version = 15;
+  // The token trigger requests carry (x-kild-trigger-token). Set by the core.
+  string trigger_token = 16;
+}
+
+// ProcessPlan is what a process-tier runner asks the core to run.
+message ProcessPlan {
+  string image = 1; // run this image as is (f/oci)
+  // Build this Dockerfile with an empty context through the builders (f/source), then run it.
+  string dockerfile_inline = 2;
+  repeated string command = 3; // empty: the image's own
+  uint32 port = 4;
+  map<string, string> env = 5;
+}
+
+message Deployment {
+  string function_id = 1;
+  string version = 2;
+  string state = 3; // "running", "starting", "failed", "stopped"
+  string message = 4; // what happened, why, and the fix when failed
+  int64 deployed_at_ms = 5;
+  string runtime = 6; // the runtime that runs it, e.g. "deno 2.6.8"
+}
+
+message ValidateRequest {
+  Manifest manifest = 1;
+}
+
+message ValidateResponse {
+  kild.component.v1.Diagnostics diagnostics = 1;
+}
+
+message DeployRequest {
+  Manifest manifest = 1;
+}
+
+message DeployResponse {
+  Deployment deployment = 1;
+  ProcessPlan plan = 2; // process tier only
+}
+
+message Header {
+  string name = 1;
+  string value = 2;
+}
+
+message HttpRequest {
+  string method = 1;
+  string path = 2; // always starts with "/"
+  string query = 3; // raw, without "?"
+  repeated Header headers = 4;
+  bytes body = 5;
+}
+
+message InvokeRequest {
+  string function_id = 1;
+  string invocation_id = 2;
+  Trigger trigger = 3;
+  HttpRequest request = 4;
+  uint32 timeout_ms = 5; // 0: the manifest's limit
+  string traceparent = 6; // W3C trace context, passed through
+}
+
+message LogLine {
+  uint64 seq = 1;
+  int64 time_ms = 2;
+  string level = 3; // "info", "warn", "error"
+  string text = 4;
+  string function_id = 5;
+}
+
+message InvokeResponse {
+  uint32 status = 1;
+  repeated Header headers = 2;
+  bytes body = 3;
+  uint32 duration_ms = 4;
+  // Runtime output printed while the call ran (concurrent calls may interleave).
+  repeated LogLine logs = 5;
+  // Set when the call could not complete (timeout, crash); status is then 5xx.
+  string error = 6;
+}
+
+message RemoveRequest {
+  string function_id = 1;
+}
+
+message RemoveResponse {}
+
+message ListRequest {}
+
+message ListResponse {
+  repeated Deployment deployments = 1;
+}
+
+message LogsRequest {
+  string function_id = 1;
+  uint64 after_seq = 2;
+  uint32 limit = 3; // 0: the runner's default
+}
+
+message LogsResponse {
+  repeated LogLine lines = 1;
+  uint64 next_seq = 2; // pass as after_seq
+}

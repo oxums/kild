@@ -11,6 +11,7 @@ The components built into the `kild` binary, generated from each component's own
 
 | Component | Kind | What it does |
 |---|---|---|
+| [`ai/fake`](/reference/components/ai-fake/) | ai | Replays scripted replies and tool calls. For dev mode, UI work and tests; never calls a real model. |
 | [`bc/fake`](/reference/components/bc-fake/) | buildcache | Tracks pretend build caches per scope. For dev mode, UI work and tests. |
 | [`bc/local`](/reference/components/bc-local/) | buildcache | Keeps BuildKit caches on the build node's disk, per workspace, project, service and branch. Fastest; the default on one node. |
 | [`bc/none`](/reference/components/bc-none/) | buildcache | Builds from scratch every time, without reading or writing any cache. For reproducibility checks and untrusted builds. |
@@ -19,18 +20,37 @@ The components built into the `kild` binary, generated from each component's own
 | [`b/dockerfile`](/reference/components/b-dockerfile/) | builder | Builds the repository's Dockerfile with BuildKit and pushes the image to the registry. |
 | [`b/fake`](/reference/components/b-fake/) | builder | Pretends to build images, with streamed steps and logs. For dev mode, UI work and tests. |
 | [`b/gh`](/reference/components/b-gh/) | builder | Deploys what a GitHub Actions workflow built: waits for the run, takes its artifact and wraps the executable in an image. Failed runs skip the deployment. |
+| [`b/nixpacks`](/reference/components/b-nixpacks/) | builder | Builds with Nixpacks for projects that use a nixpacks.toml. Legacy: Railpack is its successor. |
 | [`b/railpack`](/reference/components/b-railpack/) | builder | Zero-config builds: detects the language and framework and builds an image without a Dockerfile. |
 | [`c/container`](/reference/components/c-container/) | container | Runs workloads as hardened containers with containerd and crun. The default backend. |
 | [`c/docker`](/reference/components/c-docker/) | container | Runs workloads on an existing Docker or Podman daemon over its API socket. Optional; c/container stays the default. |
 | [`c/fake`](/reference/components/c-fake/) | container | Runs pretend workloads in memory, with live logs and metrics. For dev mode, UI work and tests. |
+| [`c/gvisor`](/reference/components/c-gvisor/) | container | Runs workloads inside gVisor sandboxes (runsc): a user-space kernel between them and the host, no KVM needed. Pause, resume and snapshots through checkpoints. For untrusted code and Kild's sandboxes. |
+| [`e/fake`](/reference/components/e-fake/) | egress | Hands out egress paths without touching any machine. For dev mode, UI work and tests. |
+| [`e/gateway`](/reference/components/e-gateway/) | egress | Sends a project's outbound traffic through a WireGuard tunnel to a small VPS you own, so it leaves from that VPS's address. |
+| [`e/ts`](/reference/components/e-ts/) | egress | Sends a project's outbound traffic through this host's Tailscale: to tailnet machines directly, and out through the exit node the host uses. |
+| [`f/deno`](/reference/components/f-deno/) | function | Runs functions on Deno: TypeScript, npm: and jsr: imports, and permission flags per function. One deno process per function. |
+| [`f/fake`](/reference/components/f-fake/) | function | Pretends to run functions: echoes requests, acks queue messages. For dev mode, UI work and tests. |
+| [`f/oci`](/reference/components/f-oci/) | function | Runs a function from an OCI image that serves HTTP, on the chosen container backend, scaled to zero when idle. |
+| [`f/source`](/reference/components/f-source/) | function | Builds a Node, Bun or Python function from its files through the builders and runs it on the container backend, scaled to zero when idle. |
+| [`f/workerd`](/reference/components/f-workerd/) | function | Runs Workers-compatible functions on workerd, the open-source Cloudflare Workers runtime. One workerd process per function. |
 | [`n/caddy`](/reference/components/n-caddy/) | ingress | The built-in router: HTTPS with automatic certificates, TCP proxies, custom-domain checks and access logs. Also binds the public ports (n/regular). |
+| [`n/cf`](/reference/components/n-cf/) | ingress | Publishes services through a Cloudflare Tunnel: reachable from the internet with no open port on this host. |
+| [`n/envoy`](/reference/components/n-envoy/) | ingress | Kild's routes, rules and certificates served by Envoy, from templates you can edit. |
 | [`n/fake`](/reference/components/n-fake/) | ingress | Pretends to route traffic and issue certificates, with live access logs. For dev mode, UI work and tests. |
+| [`n/nginx`](/reference/components/n-nginx/) | ingress | Kild's routes, rules and certificates served by nginx, from templates you can edit. |
+| [`n/traefik`](/reference/components/n-traefik/) | ingress | Kild's routes, rules and certificates served by Traefik, from templates you can edit. |
+| [`n/ts`](/reference/components/n-ts/) | ingress | Publishes services on your tailnet (and optionally the internet with Funnel) through this host's Tailscale, with no open port on this host. |
 | [`net/bridge`](/reference/components/net-bridge/) | network | One Linux bridge per environment, a namespace per workload, internal DNS, isolation, egress, limits and per-wire traffic counters. |
 | [`net/fake`](/reference/components/net-fake/) | network | Allocates addresses in memory and reports pretend per-wire traffic. For dev mode, UI work and tests. |
 | [`g/fake`](/reference/components/g-fake/) | source | A pretend git forge with repositories, webhooks and CI. For dev mode, UI work and tests. |
+| [`g/git`](/reference/components/g-git/) | source | Any git server over HTTPS or SSH with a deploy key. No webhooks: branches are polled on an interval. |
+| [`g/gitea`](/reference/components/g-gitea/) | source | Gitea, Forgejo and Codeberg with an access token or OAuth: webhooks or polling, pull-request previews, commit statuses and PR comments. |
 | [`g/github`](/reference/components/g-github/) | source | GitHub and GitHub Enterprise Server through a GitHub App: webhooks or polling, wait for CI, statuses, deployments and PR comments. |
+| [`g/gitlab`](/reference/components/g-gitlab/) | source | GitLab.com and self-managed GitLab with an access token or OAuth: webhooks or polling, merge-request previews, pipelines, commit statuses and deployments. |
 | [`g/upload`](/reference/components/g-upload/) | source | Deploy a folder or a .tar.gz without a git forge: from the dashboard or `kild up`. |
 | [`s/fake`](/reference/components/s-fake/) | storage | Buckets kept in the component's state directory. For dev mode, UI work and tests. |
+| [`s/hf`](/reference/components/s-hf/) | storage | Hugging Face models and datasets mirrored into buckets on this node: downloaded once, served to services through the S3 gateway. |
 | [`s/local`](/reference/components/s-local/) | storage | S3 buckets stored as files on this node's disk. Fast and simple; data lives on one machine, so back it up. |
 | [`s/r2`](/reference/components/s-r2/) | storage | Buckets on Cloudflare R2: no egress fees, region auto. One R2 bucket per Kild bucket, or all in one shared bucket with a bucket-scoped token. |
 | [`s/s3`](/reference/components/s-s3/) | storage | Buckets on AWS S3 or any S3-compatible store (MinIO, Garage, Ceph, SeaweedFS…), one provider bucket per Kild bucket or all in one shared bucket. |
@@ -39,4 +59,69 @@ The components built into the `kild` binary, generated from each component's own
 | [`v/btrfs`](/reference/components/v-btrfs/) | volume | Volumes as btrfs subvolumes on this node, with instant snapshots, clones and restores. Sizes are enforced when quotas are on. Needs btrfs-progs and a btrfs filesystem. |
 | [`v/dir`](/reference/components/v-dir/) | volume | Volumes stored as directories on this node. Simple and fast; size groups use project quotas where the filesystem has them; no snapshots. |
 | [`v/fake`](/reference/components/v-fake/) | volume | Volumes kept in the component's state directory, with snapshots as full copies. For dev mode, UI work and tests. |
+| [`v/nfs`](/reference/components/v-nfs/) | volume | Volumes on an NFS export (a NAS or file server), one directory per volume. Data lives off this node; no snapshots or quotas. |
 | [`v/zfs`](/reference/components/v-zfs/) | volume | Volumes as ZFS datasets on this node, with instant snapshots, clones and restores, and enforced sizes (refquota). Needs zfsutils and the zfs kernel module. |
+
+## Support tiers
+
+Every component has a published tier, computed from where it comes from and the stability it declares. Drop-in packages get theirs when they load (Settings › Components › Packages).
+
+| Tier | Promise |
+|---|---|
+| Official | Made by Kild: tested in CI against the conformance suite for its kind, supported with each release. |
+| Verified | Signed by a publisher whose key this instance trusts. The publisher supports it; Kild checks its contracts when it loads. |
+| Community | Loaded without a trusted signature because unsigned packages are allowed. Nobody vouched for it. |
+| Experimental | Declared experimental by its author: may change or break between versions. |
+
+| Component | Tier |
+|---|---|
+| `ai/fake` | official |
+| `bc/fake` | official |
+| `bc/local` | official |
+| `bc/none` | official |
+| `bc/registry` | official |
+| `bc/s3` | official |
+| `b/dockerfile` | official |
+| `b/fake` | official |
+| `b/gh` | official |
+| `b/nixpacks` | official |
+| `b/railpack` | official |
+| `c/container` | official |
+| `c/docker` | official |
+| `c/fake` | official |
+| `c/gvisor` | official |
+| `e/fake` | official |
+| `e/gateway` | official |
+| `e/ts` | official |
+| `f/deno` | official |
+| `f/fake` | official |
+| `f/oci` | official |
+| `f/source` | official |
+| `f/workerd` | official |
+| `n/caddy` | official |
+| `n/cf` | official |
+| `n/envoy` | official |
+| `n/fake` | official |
+| `n/nginx` | official |
+| `n/traefik` | official |
+| `n/ts` | official |
+| `net/bridge` | official |
+| `net/fake` | official |
+| `g/fake` | official |
+| `g/git` | official |
+| `g/gitea` | official |
+| `g/github` | official |
+| `g/gitlab` | official |
+| `g/upload` | official |
+| `s/fake` | official |
+| `s/hf` | official |
+| `s/local` | official |
+| `s/r2` | official |
+| `s/s3` | official |
+| `o/fake` | official |
+| `o/victoria` | official |
+| `v/btrfs` | official |
+| `v/dir` | official |
+| `v/fake` | official |
+| `v/nfs` | official |
+| `v/zfs` | official |

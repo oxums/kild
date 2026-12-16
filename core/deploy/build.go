@@ -52,6 +52,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 			"Commit it to the repository and clear the service's inline Dockerfile, or raise that setting.", n, limit))
 		return "", err
 	}
+	id = e.namedBuilder(ctx, snap, id, cfg.Builder) // builder "nixpacks": b/nixpacks (core/deploy/builder_named.go)
 	id, toDockerfile := e.dockerfileBuilder(ctx, snap, id, cfg.Builder == "dockerfile" || cfg.Builder != "actions" && cfg.DockerfileInline != "")
 	b, err := e.comps.Builder(id)
 	if err != nil {
@@ -88,6 +89,10 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		BuildArgs: snap.BuildArgs,
 		Resources: &builderv1.BuildResources{TimeoutMs: uint32(min(timeout.Milliseconds(), 1<<31))},
 		ImageRef:  strings.ToLower(fmt.Sprintf("%s/%s/%s:%s", e.imageRepo(snap), snap.ProjectID, d.ResourceID, d.ID)),
+	}
+	if snap.Emulated { // build for the platform it runs on (D91); the host's needs no flag
+		req.Platforms = []string{"linux/" + snap.Architecture}
+		e.logs(d.ResourceID, d.ID, "build", "Building for linux/"+snap.Architecture+" (emulated on this "+runtime.GOARCH+" host: slower than a native build)")
 	}
 	if cfg.Builder == "dockerfile" && cfg.DockerfileInline == "" {
 		// A Dockerfile path is what tells another builder (b/railpack) to build the Dockerfile; b/dockerfile searches its names without one.
@@ -202,10 +207,10 @@ func (e *Engine) cacheFor(ctx context.Context, id string, d *domain.Deployment, 
 		e.logs(d.ResourceID, d.ID, "build", "Build cache skipped: cannot read the project ("+err.Error()+"); building without it")
 		return nil
 	}
-	// Single node: the builder runs on this host, so it builds for this architecture.
+	// The architecture the deployment runs on (arch.go): caches never mix platforms.
 	res, err := c.Resolve(ctx, connect.NewRequest(&buildcachev1.ResolveRequest{Scope: &buildcachev1.Scope{
 		WorkspaceId: p.WorkspaceID, ProjectId: snap.ProjectID, ServiceId: d.ResourceID, Branch: snap.Git.Branch,
-		DefaultBranch: firstOf(specOf(snap.Resource).Source.Branch, snap.Git.Branch), Architecture: runtime.GOARCH}}))
+		DefaultBranch: firstOf(specOf(snap.Resource).Source.Branch, snap.Git.Branch), Architecture: archOf(snap)}}))
 	if err != nil {
 		e.logs(d.ResourceID, d.ID, "build", "Build cache unavailable ("+connectMsg(err)+"); building without it")
 		return nil

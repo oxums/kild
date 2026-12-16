@@ -81,7 +81,7 @@ var instanceSchema = sim.WithChaos(`{
 
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
-	b := &backend{env: env, chaos: sim.NewChaotic(env), workloads: map[string]*workload{}, volumes: map[string]string{}, watchers: map[chan *containerv1.WatchResponse]watchFilter{}, stop: make(chan struct{})}
+	b := &backend{env: env, chaos: sim.NewChaotic(env), workloads: map[string]*workload{}, volumes: map[string]string{}, checkpoints: map[string]*checkpoint{}, watchers: map[chan *containerv1.WatchResponse]watchFilter{}, stop: make(chan struct{})}
 	if err := b.load(); err != nil {
 		return nil, err
 	}
@@ -112,13 +112,14 @@ type backend struct {
 	cfg   sdk.Config[Config]
 	chaos *sim.Chaotic
 
-	mu        sync.Mutex
-	workloads map[string]*workload // by handle
-	volumes   map[string]string    // volume id → owner "uid:gid", set on first writable mount
-	watchers  map[chan *containerv1.WatchResponse]watchFilter
-	ticking   bool
-	stop      chan struct{}
-	stopOnce  sync.Once
+	mu          sync.Mutex
+	workloads   map[string]*workload   // by handle
+	volumes     map[string]string      // volume id → owner "uid:gid", set on first writable mount
+	checkpoints map[string]*checkpoint // by id (checkpoint.go)
+	watchers    map[chan *containerv1.WatchResponse]watchFilter
+	ticking     bool
+	stop        chan struct{}
+	stopOnce    sync.Once
 }
 
 func (b *backend) configure(_ context.Context, raw json.RawMessage) error {
@@ -185,8 +186,9 @@ func (b *backend) statePath() string {
 }
 
 type persisted struct {
-	Workloads []json.RawMessage `json:"workloads"`
-	Volumes   map[string]string `json:"volumes,omitempty"` // volume id → "uid:gid" (volumes.go)
+	Workloads   []json.RawMessage      `json:"workloads"`
+	Volumes     map[string]string      `json:"volumes,omitempty"`     // volume id → "uid:gid" (volumes.go)
+	Checkpoints map[string]*checkpoint `json:"checkpoints,omitempty"` // checkpoint.go
 }
 
 func (b *backend) load() error {
@@ -207,6 +209,9 @@ func (b *backend) load() error {
 	}
 	for k, v := range p.Volumes {
 		b.volumes[k] = v
+	}
+	for k, v := range p.Checkpoints {
+		b.checkpoints[k] = v
 	}
 	now := time.Now()
 	for _, raw := range p.Workloads {
@@ -231,7 +236,7 @@ func (b *backend) save() error {
 	if path == "" {
 		return nil
 	}
-	p := persisted{Volumes: b.volumes}
+	p := persisted{Volumes: b.volumes, Checkpoints: b.checkpoints}
 	for _, w := range b.sorted() {
 		w.SpecJSON, _ = protojson.Marshal(w.spec)
 		raw, _ := json.Marshal(w)

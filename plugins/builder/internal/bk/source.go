@@ -51,6 +51,10 @@ func ValidateSource(c *Config, src *builderv1.Source) (string, string) {
 			if !c.AllowLocalSources {
 				return "/source/git/url", "file:// sources are off on this builder (allowLocalSources)"
 			}
+		case "ssh":
+			if k.Git.GetSshPrivateKey() == "" || k.Git.GetSshKnownHosts() == "" {
+				return "/source/git/url", "an ssh:// source needs a deploy key and the server's known host key: connect the repository through g/git"
+			}
 		default:
 			return "/source/git/url", "the git URL must be https:// or http:// (SSH needs a deploy key, which this builder does not take)"
 		}
@@ -134,9 +138,25 @@ func clone(ctx context.Context, c *Config, g *builderv1.GitSource, dir string, l
 	if c.AllowLocalSources {
 		protos += ":file"
 	}
+	var sshEnv []string
+	if key := g.GetSshPrivateKey(); key != "" { // g/git deploy key: strict host key checking, never a prompt
+		keyFile, khFile := filepath.Join(home, "id"), filepath.Join(home, "known_hosts")
+		if err := os.WriteFile(keyFile, []byte(strings.TrimSpace(key)+"\n"), 0o600); err != nil {
+			return "", diskHint(err)
+		}
+		if err := os.WriteFile(khFile, []byte(g.GetSshKnownHosts()), 0o600); err != nil {
+			return "", diskHint(err)
+		}
+		if _, err := exec.LookPath("ssh"); err != nil {
+			return "", errors.New("ssh is not installed on the build host, so this SSH repository cannot be cloned. Install it: sudo apt-get install -y openssh-client")
+		}
+		protos += ":ssh"
+		sshEnv = append(sshEnv, "GIT_SSH_COMMAND=ssh -F /dev/null -i '"+keyFile+"' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='"+khFile+"'")
+	}
 	env := []string{"HOME=" + home, "XDG_CONFIG_HOME=" + home, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull,
 		"GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS=true", "SSH_ASKPASS=true", "GIT_ALLOW_PROTOCOL=" + protos, "GIT_PROTOCOL_FROM_USER=0",
 		"GIT_LFS_SKIP_SMUDGE=1", "PATH=" + os.Getenv("PATH"), "LANG=C"}
+	env = append(env, sshEnv...)
 	cfg := [][2]string{{"core.hooksPath", os.DevNull}, {"core.symlinks", "true"}, {"advice.detachedHead", "false"},
 		{"protocol.file.allow", map[bool]string{true: "always", false: "never"}[c.AllowLocalSources]}}
 	if g.GetPassword() != "" {

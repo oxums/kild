@@ -11,3 +11,7 @@ plugins:
   - local: ["node", "web/node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es"]
     out: web/src/gen
     opt: target=ts
+  # The TypeScript component SDK (sdk/ts, D99): plain JS + .d.ts so node runs it without a build step.
+  - local: ["node", "web/node_modules/@bufbuild/protoc-gen-es/bin/protoc-gen-es"]
+    out: sdk/ts/src/gen
+    opt: [target=js+dts, import_extension=js]

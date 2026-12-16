@@ -1,0 +1,317 @@
+package functions
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+)
+
+// Triggers as they appear in records, events and the x-kild-trigger header.
+const (
+	TriggerHTTP     = "http"
+	TriggerSchedule = "schedule"
+	TriggerQueue    = "queue"
+	TriggerTest     = "test" // the editor's Test button: an HTTP request, always recorded
+)
+
+// RecordKind is the store record kind of invocations (scope "resource").
+const RecordKind = "function.invocation"
+
+// EventInvocation is the ephemeral event of each invocation on env.<id>.
+const EventInvocation = "function.invocation"
+
+// Request is one invocation.
+type Request struct {
+	Trigger string
+	Method  string
+	Path    string // starts with /
+	Query   string
+	Header  http.Header
+	Body    []byte
+	Timeout time.Duration // 0: the function's limit, else functions.invoke.timeout
+	Detail  string        // recorded: the schedule, or the queue and batch size
+}
+
+// Invocation is a finished invocation, as recorded and published.
+type Invocation struct {
+	ID           string    `json:"id"`
+	FunctionID   string    `json:"functionId"`
+	DeploymentID string    `json:"deploymentId,omitempty"`
+	Trigger      string    `json:"trigger" enum:"http,schedule,queue,test"`
+	Method       string    `json:"method,omitempty"`
+	Path         string    `json:"path,omitempty"`
+	Status       int       `json:"status" doc:"HTTP status the function answered; 0 when it could not be reached."`
+	DurationMs   int64     `json:"durationMs"`
+	Error        string    `json:"error,omitempty" doc:"Why it failed, and what to do."`
+	Logs         []string  `json:"logs,omitempty" doc:"Its first log lines (functions.invocations.log_lines)."`
+	Detail       string    `json:"detail,omitempty" doc:"Schedule: the cron expression; queue: the queue and message count."`
+	At           time.Time `json:"at"`
+}
+
+// Response is what the function answered.
+type Response struct {
+	Invocation
+	Header http.Header
+	Body   []byte
+}
+
+func (s *Service) chain(projectID, envID string) config.Chain {
+	return config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: projectID}, {Scope: config.ScopeEnvironment, ID: envID}}
+}
+
+// Serving is the function's serving deployment and its spec.
+func (s *Service) Serving(ctx context.Context, envID, resID string) (*domain.Deployment, *deploy.Snapshot, error) {
+	serving, err := s.Store.ServingDeployments(ctx, envID)
+	if err != nil {
+		return nil, nil, err
+	}
+	d := serving[resID]
+	if d == nil {
+		return nil, nil, fmt.Errorf("%w: %v", store.ErrConflict, ErrNotDeployed)
+	}
+	snap := deploy.ReadSnapshot(d)
+	if snap.Resource == nil || snap.Resource.Kind != domain.KindFunction {
+		return nil, nil, fmt.Errorf("%w: resource %s is not a function", store.ErrInvalid, resID)
+	}
+	return d, &snap, nil
+}
+
+// Invoke runs the function once, records the invocation and publishes it.
+// The error is for the caller's own trouble (not deployed); a function that
+// fails or cannot be reached answers a Response with Error set.
+func (s *Service) Invoke(ctx context.Context, envID, resID string, req Request) (*Response, error) {
+	d, snap, err := s.Serving(ctx, envID, resID)
+	if err != nil {
+		return nil, err
+	}
+	sp := Of(snap.Resource)
+	timeout := req.Timeout
+	if timeout <= 0 && sp.Limits.TimeoutMs > 0 {
+		timeout = time.Duration(sp.Limits.TimeoutMs) * time.Millisecond
+	}
+	if timeout <= 0 {
+		timeout = SetTimeout.Get(s.Config, s.chain(snap.ProjectID, envID))
+	}
+	timeout = min(timeout, SetMaxTimeout.Get(s.Config, config.Instance))
+	if req.Header == nil {
+		req.Header = http.Header{}
+	}
+	if req.Trigger == TriggerSchedule || req.Trigger == TriggerQueue {
+		req.Header.Set("x-kild-trigger", req.Trigger)
+		req.Header.Set("x-kild-trigger-token", s.Token(envID, resID))
+	}
+	start := time.Now()
+	var res *Response
+	if sp.Tier == TierIsolate {
+		res, err = s.invokeIsolate(ctx, d, snap, req, timeout)
+	} else {
+		res, err = s.invokeProcess(ctx, d, snap, req, timeout)
+	}
+	if err != nil {
+		res = &Response{Invocation: Invocation{Error: err.Error()}}
+	}
+	res.ID, res.FunctionID, res.DeploymentID, res.Trigger = domain.NewID("inv"), resID, d.ID, req.Trigger
+	res.Method, res.Path, res.At, res.Detail = req.Method, req.Path, start.UTC(), req.Detail
+	if res.DurationMs == 0 {
+		res.DurationMs = time.Since(start).Milliseconds()
+	}
+	if res.Error == "" && res.Status >= 500 {
+		res.Error = fmt.Sprintf("The function answered %d %s; its logs say why", res.Status, http.StatusText(res.Status))
+	}
+	s.finish(ctx, envID, &res.Invocation)
+	return res, nil
+}
+
+func (s *Service) invokeIsolate(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot, req Request, timeout time.Duration) (*Response, error) {
+	runner, err := s.Runner(ctx, nil, nil, snap.Resource)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.Client(runner)
+	if err != nil {
+		return nil, err
+	}
+	hr := &functionv1.HttpRequest{Method: req.Method, Path: req.Path, Query: req.Query, Body: req.Body}
+	for k, vs := range req.Header {
+		for _, v := range vs {
+			hr.Headers = append(hr.Headers, &functionv1.Header{Name: k, Value: v})
+		}
+	}
+	trig := map[string]functionv1.Trigger{TriggerSchedule: functionv1.Trigger_TRIGGER_SCHEDULE, TriggerQueue: functionv1.Trigger_TRIGGER_QUEUE}[req.Trigger]
+	if trig == functionv1.Trigger_TRIGGER_UNSPECIFIED {
+		trig = functionv1.Trigger_TRIGGER_HTTP
+	}
+	in := &functionv1.InvokeRequest{FunctionId: d.ResourceID, InvocationId: domain.NewID("inv"), Trigger: trig, Request: hr,
+		TimeoutMs: uint32(timeout.Milliseconds()), Traceparent: req.Header.Get("traceparent")} //nolint:gosec // bounded by max_timeout
+	call := func() (*connect.Response[functionv1.InvokeResponse], error) {
+		cctx, cancel := context.WithTimeout(ctx, timeout+5*time.Second) // the runner enforces timeout; this is the backstop
+		defer cancel()
+		return c.Invoke(cctx, connect.NewRequest(in))
+	}
+	out, err := call()
+	if connect.CodeOf(err) == connect.CodeNotFound { // the runner lost it: put the serving deployment back, once
+		s.Logs(d.ResourceID, d.ID, "system", "The runner "+runner+" did not have this deployment: deploying it there again")
+		if rerr := s.Redeploy(ctx, d); rerr != nil {
+			return nil, fmt.Errorf("the runner %s lost this function and deploying it again failed: %v. Redeploy it from its editor", runner, rerr)
+		}
+		out, err = call()
+	}
+	if err != nil {
+		switch connect.CodeOf(err) {
+		case connect.CodeResourceExhausted:
+			return &Response{Invocation: Invocation{Status: http.StatusTooManyRequests, Error: "Too many invocations at once: " + msgOf(err) + ". Raise limits.concurrency, or retry later"}}, nil
+		case connect.CodeDeadlineExceeded:
+			return &Response{Invocation: Invocation{Status: http.StatusGatewayTimeout, Error: fmt.Sprintf("Timed out after %s: make it faster or raise its timeout (limits.timeoutMs)", timeout)}}, nil
+		}
+		return nil, fmt.Errorf("the runner %s could not run it: %v", runner, err)
+	}
+	m := out.Msg
+	res := &Response{Invocation: Invocation{Status: int(m.Status), DurationMs: int64(m.DurationMs), Error: m.Error}, Header: http.Header{}, Body: m.Body}
+	for _, h := range m.Headers {
+		res.Header.Add(h.Name, h.Value)
+	}
+	for _, l := range m.Logs {
+		res.Logs = append(res.Logs, l.Text)
+	}
+	return res, nil
+}
+
+func (s *Service) invokeProcess(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot, req Request, timeout time.Duration) (*Response, error) {
+	if d.State == domain.DeploySleeping {
+		woke, err := s.Engine.WakeResource(ctx, d.EnvironmentID, d.ResourceID)
+		if err != nil {
+			return nil, fmt.Errorf("could not wake the function: %v", err)
+		}
+		d = woke
+	}
+	ep, err := s.Engine.Endpoint(ctx, d)
+	if err != nil {
+		return nil, fmt.Errorf("the function's container is not reachable: %v", err)
+	}
+	port := snap.Port
+	if port == 0 {
+		port = 8080
+	}
+	u := url.URL{Scheme: "http", Host: ep.IP + ":" + strconv.Itoa(port), Path: req.Path, RawQuery: req.Query}
+	cctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	method := req.Method
+	if method == "" {
+		method = http.MethodPost
+	}
+	hr, err := http.NewRequestWithContext(cctx, method, u.String(), bytes.NewReader(req.Body))
+	if err != nil {
+		return nil, err
+	}
+	hr.Header = req.Header.Clone()
+	start := time.Now()
+	resp, err := s.HTTP.Do(hr)
+	if err != nil {
+		if errors.Is(cctx.Err(), context.DeadlineExceeded) {
+			return &Response{Invocation: Invocation{Status: http.StatusGatewayTimeout, Error: fmt.Sprintf("Timed out after %s: make it faster or raise its timeout (limits.timeoutMs)", timeout)}}, nil
+		}
+		return nil, fmt.Errorf("the function did not answer: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := readLimited(resp.Body, SetMaxBody.Get(s.Config, config.Instance))
+	if err != nil {
+		return &Response{Invocation: Invocation{Status: http.StatusBadGateway, Error: "The function's response is " + err.Error()}}, nil
+	}
+	return &Response{Invocation: Invocation{Status: resp.StatusCode, DurationMs: time.Since(start).Milliseconds()}, Header: resp.Header, Body: body}, nil
+}
+
+// finish keeps the invocation (rate-limited for plain HTTP), publishes it and logs it.
+func (s *Service) finish(ctx context.Context, envID string, inv *Invocation) {
+	if n := SetLogLines.Get(s.Config, config.Instance); len(inv.Logs) > n {
+		inv.Logs = inv.Logs[:n]
+	}
+	line := fmt.Sprintf("%s %s %s → %d in %d ms", strings.ToUpper(inv.Trigger), inv.Method, inv.Path, inv.Status, inv.DurationMs)
+	if inv.Trigger != TriggerHTTP && inv.Trigger != TriggerTest {
+		line = fmt.Sprintf("%s %s → %d in %d ms", inv.Trigger, inv.Detail, inv.Status, inv.DurationMs)
+	}
+	if inv.Error != "" {
+		line += ": " + inv.Error
+	}
+	stream := "function"
+	if inv.Error != "" {
+		stream = "stderr"
+	}
+	s.Logs(inv.FunctionID, inv.DeploymentID, stream, append(inv.Logs, line)...)
+	s.Publish(domain.Event{Topic: domain.TopicEnv(envID), Kind: EventInvocation, SubjectID: inv.FunctionID, Time: inv.At, Data: inv})
+	if inv.Trigger == TriggerHTTP && inv.Error == "" && !s.allow(inv.FunctionID) {
+		return
+	}
+	data, _ := json.Marshal(inv)
+	if err := s.Store.PutRecord(ctx, &store.Record{Kind: RecordKind, ID: inv.ID, Scope: "resource", ScopeID: inv.FunctionID, Data: data}); err != nil {
+		s.Log.Warn("record invocation", "function", inv.FunctionID, "err", err)
+	}
+}
+
+// allow is the per-function rate limit of recorded HTTP invocations.
+func (s *Service) allow(fid string) bool {
+	limit := SetRecordRate.Get(s.Config, config.Instance)
+	now := time.Now().Unix()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w := s.rate[fid]
+	if w == nil || w.sec != now {
+		if len(s.rate) > 10_000 {
+			clear(s.rate)
+		}
+		w = &window{sec: now}
+		s.rate[fid] = w
+	}
+	w.n++
+	return w.n <= limit
+}
+
+// Invocations lists a function's recorded invocations, newest first.
+func (s *Service) Invocations(ctx context.Context, resID string, p store.Page) (store.List[*Invocation], error) {
+	l, err := s.Store.ListRecords(ctx, store.RecordFilter{Kind: RecordKind, Scope: "resource", ScopeIDs: []string{resID}, Newest: true}, p)
+	if err != nil {
+		return store.List[*Invocation]{}, err
+	}
+	out := store.List[*Invocation]{Next: l.Next, Items: make([]*Invocation, 0, len(l.Items))}
+	for _, r := range l.Items {
+		var inv Invocation
+		if json.Unmarshal(r.Data, &inv) == nil {
+			out.Items = append(out.Items, &inv)
+		}
+	}
+	return out, nil
+}
+
+// StripTriggerHeaders removes the headers only Kild may send, from a request
+// that came from outside.
+func StripTriggerHeaders(h http.Header) {
+	for k := range h {
+		if strings.HasPrefix(strings.ToLower(k), "x-kild-") {
+			delete(h, k)
+		}
+	}
+}
+
+// cloudEvent sets the CloudEvents binary-mode headers of a delivery.
+func cloudEvent(h http.Header, typ, source, id string, at time.Time) {
+	h.Set("ce-specversion", "1.0")
+	h.Set("ce-type", typ)
+	h.Set("ce-source", source)
+	h.Set("ce-id", id)
+	h.Set("ce-time", at.UTC().Format(time.RFC3339Nano))
+	h.Set("content-type", "application/json")
+}

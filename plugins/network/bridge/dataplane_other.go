@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/netip"
 	"runtime"
+	"time"
 )
 
 // errNotLinux explains why the component cannot run here.
@@ -39,3 +40,10 @@ func (unsupported) sweep(context.Context, string, map[string]bool, map[string]bo
 }
 func (unsupported) resolverAddr(netip.Addr) string { return "" }
 func (unsupported) countsBridgedTraffic() bool     { return false }
+
+func (unsupported) ensurePath(context.Context, pathSpec) error            { return errNotLinux }
+func (unsupported) deletePath(context.Context, pathSpec) error            { return errNotLinux }
+func (unsupported) allowLearned(context.Context, string, []learned) error { return errNotLinux }
+func (unsupported) probe(context.Context, string, netip.Addr, string, time.Duration, int) (int, string, error) {
+	return 0, "", errNotLinux
+}

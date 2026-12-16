@@ -1,0 +1,4 @@
+enabled
+interpreter /usr/bin/qemu-riscv64
+flags: OC
+offset 0

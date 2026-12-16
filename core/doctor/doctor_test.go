@@ -342,3 +342,42 @@ func TestAgentStateDir(t *testing.T) {
 		t.Fatalf("quote: %s", got)
 	}
 }
+
+// TestWSLNetworkingAndPoolFirewall: NAT mode warns that UDP doesn't reach
+// Windows (with the fix), mirrored is fine, and the ufw hint opens the port pool too.
+func TestWSLNetworkingAndPoolFirewall(t *testing.T) {
+	p := fakeProbe(map[string]string{"etc/ufw/ufw.conf": "ENABLED=yes\n"})
+	mode := "nat\n"
+	p.Command = func(_ context.Context, name string, _ ...string) (string, error) {
+		if name == "hostname" {
+			return "172.28.1.5 fd00::5\n", nil
+		}
+		return mode, nil
+	}
+	c := p.wslNet()[0]
+	if c.Status != Warn || !strings.Contains(c.Detail, "172.28.1.5") || !strings.Contains(c.Fix, "networkingMode=mirrored") {
+		t.Errorf("NAT: %+v", c)
+	}
+	mode = "mirrored"
+	if c := p.wslNet()[0]; c.Status != OK {
+		t.Errorf("mirrored: %+v", c)
+	}
+	p.Command = nil
+	if c := p.wslNet()[0]; c.Status != Skip {
+		t.Errorf("no wslinfo: %+v", c)
+	}
+	l := LimitsFrom(nil)
+	l.ProxyLo, l.ProxyHi = 20000, 32767
+	found := false
+	for _, c := range p.hostChecks(Host{OS: "linux", Arch: "amd64", Firewall: []string{"ufw"}}, l) {
+		if c.ID == "host.firewall" {
+			found = true
+			if !strings.Contains(c.Command, "sudo ufw allow 20000:32767/udp") {
+				t.Errorf("ufw hint misses the port pool: %q", c.Command)
+			}
+		}
+	}
+	if !found {
+		t.Error("no ufw check")
+	}
+}

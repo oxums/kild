@@ -19,7 +19,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/source/v1/source.proto.
  */
 export const file_kild_source_v1_source: GenFile = /*@__PURE__*/
-  fileDesc("ChtraWxkL3NvdXJjZS92MS9zb3VyY2UucHJvdG8SDmtpbGQuc291cmNlLnYxItYBCgxDYXBhYmlsaXRpZXMSEAoId2ViaG9va3MYASABKAgSDwoHcG9sbGluZxgCIAEoCBIQCghjaV9zdGF0ZRgDIAEoCBIVCg1jb21taXRfc3RhdHVzGAQgASgIEhMKC2RlcGxveW1lbnRzGAUgASgIEhMKC3ByX2NvbW1lbnRzGAYgASgIEg8KB3NpZ25faW4YByABKAgSFQoNcHVsbF9yZXF1ZXN0cxgIIAEoCBIPCgd1cGxvYWRzGAkgASgIEhcKD2FwcHJvdmFsX2NoZWNrcxgKIAEoCCIwChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0EhYKDmluY2x1ZGVfYWNjZXNzGAEgASgIIpMBChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRIyCgxjYXBhYmlsaXRpZXMYASABKAsyHC5raWxkLnNvdXJjZS52MS5DYXBhYmlsaXRpZXMSRAoWYXBwcm92YWxfY2hlY2tzX2FjY2VzcxgCIAEoCzIkLmtpbGQuc291cmNlLnYxLkFwcHJvdmFsQ2hlY2tzQWNjZXNzIrUBChRBcHByb3ZhbENoZWNrc0FjY2VzcxISCgpwZXJtaXNzaW9uGAEgASgJEhAKCGFwcF9uYW1lGAIgASgJEhMKC2FwcF9ncmFudGVkGAMgASgIEhgKEGFwcF9zZXR0aW5nc191cmwYBCABKAkSOQoNaW5zdGFsbGF0aW9ucxgFIAMoCzIiLmtpbGQuc291cmNlLnYxLkluc3RhbGxhdGlvbkFjY2VzcxINCgVlcnJvchgGIAEoCSKBAQoSSW5zdGFsbGF0aW9uQWNjZXNzEgoKAmlkGAEgASgJEg8KB2FjY291bnQYAiABKAkSFAoMb3JnYW5pemF0aW9uGAMgASgIEg8KB2dyYW50ZWQYBCABKAgSEQoJc3VzcGVuZGVkGAUgASgIEhQKDHNldHRpbmdzX3VybBgGIAEoCSJ4CgpSZXBvc2l0b3J5EgoKAmlkGAEgASgJEhEKCWZ1bGxfbmFtZRgCIAEoCRIRCgljbG9uZV91cmwYAyABKAkSFgoOZGVmYXVsdF9icmFuY2gYBCABKAkSDwoHcHJpdmF0ZRgFIAEoCBIPCgd3ZWJfdXJsGAYgASgJIjIKD1ZhbGlkYXRlUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEgsKA3JlZhgCIAEoCSJHChBWYWxpZGF0ZVJlc3BvbnNlEjMKC2RpYWdub3N0aWNzGAEgASgLMh4ua2lsZC5jb21wb25lbnQudjEuRGlhZ25vc3RpY3MiNwoXTGlzdFJlcG9zaXRvcmllc1JlcXVlc3QSDQoFcXVlcnkYASABKAkSDQoFbGltaXQYAiABKA0iTAoYTGlzdFJlcG9zaXRvcmllc1Jlc3BvbnNlEjAKDHJlcG9zaXRvcmllcxgBIAMoCzIaLmtpbGQuc291cmNlLnYxLlJlcG9zaXRvcnkilgEKE1BhcnNlV2ViaG9va1JlcXVlc3QSQQoHaGVhZGVycxgBIAMoCzIwLmtpbGQuc291cmNlLnYxLlBhcnNlV2ViaG9va1JlcXVlc3QuSGVhZGVyc0VudHJ5EgwKBGJvZHkYAiABKAwaLgoMSGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEi9QIKC1NvdXJjZUV2ZW50EicKBHR5cGUYASABKA4yGS5raWxkLnNvdXJjZS52MS5FdmVudFR5cGUSEgoKcmVwb3NpdG9yeRgCIAEoCRILCgNyZWYYAyABKAkSDgoGY29tbWl0GAQgASgJEg4KBmJlZm9yZRgFIAEoCRIRCglwcl9udW1iZXIYBiABKA0SFAoMcHJfZnJvbV9mb3JrGAcgASgIEg4KBmF1dGhvchgIIAEoCRIPCgdtZXNzYWdlGAkgASgJEikKCGNpX3N0YXRlGAogASgOMhcua2lsZC5zb3VyY2UudjEuQ0lTdGF0ZRITCgtkZWxpdmVyeV9pZBgLIAEoCRIOCgZmb3JjZWQYDCABKAgSDwoHY3JlYXRlZBgNIAEoCBITCgtleHRlcm5hbF9pZBgOIAEoCRIPCgdhcHByb3ZlGA8gASgIEhgKEHNlbmRlcl9jYW5fd3JpdGUYECABKAgSEQoJc2VuZGVyX2lkGBEgASgJIkMKFFBhcnNlV2ViaG9va1Jlc3BvbnNlEisKBmV2ZW50cxgBIAMoCzIbLmtpbGQuc291cmNlLnYxLlNvdXJjZUV2ZW50IkkKF0xpc3RDaGFuZ2VkRmlsZXNSZXF1ZXN0EhIKCnJlcG9zaXRvcnkYASABKAkSDAoEYmFzZRgCIAEoCRIMCgRoZWFkGAMgASgJIjwKGExpc3RDaGFuZ2VkRmlsZXNSZXNwb25zZRINCgVwYXRocxgBIAMoCRIRCgl0cnVuY2F0ZWQYAiABKAgiMgocSXNzdWVDbG9uZUNyZWRlbnRpYWxzUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJIm0KHUlzc3VlQ2xvbmVDcmVkZW50aWFsc1Jlc3BvbnNlEhEKCWNsb25lX3VybBgBIAEoCRIQCgh1c2VybmFtZRgCIAEoCRIQCghwYXNzd29yZBgDIAEoCRIVCg1leHBpcmVzX2F0X21zGAQgASgDIkoKBUNoZWNrEgwKBG5hbWUYASABKAkSJgoFc3RhdGUYAiABKA4yFy5raWxkLnNvdXJjZS52MS5DSVN0YXRlEgsKA3VybBgDIAEoCSJiChFHZXRDSVN0YXRlUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEg4KBmNvbW1pdBgCIAEoCRITCgtvbmx5X2NoZWNrcxgDIAMoCRIUCgxhY3Rpb25zX29ubHkYBCABKAgiYwoSR2V0Q0lTdGF0ZVJlc3BvbnNlEiYKBXN0YXRlGAEgASgOMhcua2lsZC5zb3VyY2UudjEuQ0lTdGF0ZRIlCgZjaGVja3MYAiADKAsyFS5raWxkLnNvdXJjZS52MS5DaGVjayLzAQoTUmVwb3J0U3RhdHVzUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEg4KBmNvbW1pdBgCIAEoCRIoCgRraW5kGAMgASgOMhoua2lsZC5zb3VyY2UudjEuUmVwb3J0S2luZBINCgVzdGF0ZRgEIAEoCRILCgN1cmwYBSABKAkSEwoLZGVzY3JpcHRpb24YBiABKAkSEQoJcHJfbnVtYmVyGAcgASgNEgwKBGJvZHkYCCABKAkSEwoLZW52aXJvbm1lbnQYCSABKAkSEwoLZXh0ZXJuYWxfaWQYCiABKAkSEgoKY2hlY2tfbmFtZRgLIAEoCSIiChRSZXBvcnRTdGF0dXNSZXNwb25zZRIKCgJpZBgBIAEoCSI/CgtQb2xsUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEgwKBHJlZnMYAiADKAkSDgoGY3Vyc29yGAMgASgMIksKDFBvbGxSZXNwb25zZRIrCgZldmVudHMYASADKAsyGy5raWxkLnNvdXJjZS52MS5Tb3VyY2VFdmVudBIOCgZjdXJzb3IYAiABKAwq+wEKCUV2ZW50VHlwZRIaChZFVkVOVF9UWVBFX1VOU1BFQ0lGSUVEEAASEwoPRVZFTlRfVFlQRV9QVVNIEAESGAoURVZFTlRfVFlQRV9QUl9PUEVORUQQAhIZChVFVkVOVF9UWVBFX1BSX1VQREFURUQQAxIYChRFVkVOVF9UWVBFX1BSX0NMT1NFRBAEEhoKFkVWRU5UX1RZUEVfQ0lfRklOSVNIRUQQBRIaChZFVkVOVF9UWVBFX1JFRl9ERUxFVEVEEAYSFwoTRVZFTlRfVFlQRV9BUFBST1ZBTBAHEh0KGUVWRU5UX1RZUEVfQUNDRVNTX0NIQU5HRUQQCCp4CgdDSVN0YXRlEhgKFENJX1NUQVRFX1VOU1BFQ0lGSUVEEAASEQoNQ0lfU1RBVEVfTk9ORRABEhQKEENJX1NUQVRFX1BFTkRJTkcQAhIUChBDSV9TVEFURV9TVUNDRVNTEAMSFAoQQ0lfU1RBVEVfRkFJTFVSRRAEKqABCgpSZXBvcnRLaW5kEhsKF1JFUE9SVF9LSU5EX1VOU1BFQ0lGSUVEEAASHQoZUkVQT1JUX0tJTkRfQ09NTUlUX1NUQVRVUxABEhoKFlJFUE9SVF9LSU5EX0RFUExPWU1FTlQQAhIaChZSRVBPUlRfS0lORF9QUl9DT01NRU5UEAMSHgoaUkVQT1JUX0tJTkRfQVBQUk9WQUxfQ0hFQ0sQBDLUBgoNU291cmNlU2VydmljZRJiCg9HZXRDYXBhYmlsaXRpZXMSJi5raWxkLnNvdXJjZS52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gicua2lsZC5zb3VyY2UudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USTQoIVmFsaWRhdGUSHy5raWxkLnNvdXJjZS52MS5WYWxpZGF0ZVJlcXVlc3QaIC5raWxkLnNvdXJjZS52MS5WYWxpZGF0ZVJlc3BvbnNlEmUKEExpc3RSZXBvc2l0b3JpZXMSJy5raWxkLnNvdXJjZS52MS5MaXN0UmVwb3NpdG9yaWVzUmVxdWVzdBooLmtpbGQuc291cmNlLnYxLkxpc3RSZXBvc2l0b3JpZXNSZXNwb25zZRJZCgxQYXJzZVdlYmhvb2sSIy5raWxkLnNvdXJjZS52MS5QYXJzZVdlYmhvb2tSZXF1ZXN0GiQua2lsZC5zb3VyY2UudjEuUGFyc2VXZWJob29rUmVzcG9uc2USZQoQTGlzdENoYW5nZWRGaWxlcxInLmtpbGQuc291cmNlLnYxLkxpc3RDaGFuZ2VkRmlsZXNSZXF1ZXN0Gigua2lsZC5zb3VyY2UudjEuTGlzdENoYW5nZWRGaWxlc1Jlc3BvbnNlEnQKFUlzc3VlQ2xvbmVDcmVkZW50aWFscxIsLmtpbGQuc291cmNlLnYxLklzc3VlQ2xvbmVDcmVkZW50aWFsc1JlcXVlc3QaLS5raWxkLnNvdXJjZS52MS5Jc3N1ZUNsb25lQ3JlZGVudGlhbHNSZXNwb25zZRJTCgpHZXRDSVN0YXRlEiEua2lsZC5zb3VyY2UudjEuR2V0Q0lTdGF0ZVJlcXVlc3QaIi5raWxkLnNvdXJjZS52MS5HZXRDSVN0YXRlUmVzcG9uc2USWQoMUmVwb3J0U3RhdHVzEiMua2lsZC5zb3VyY2UudjEuUmVwb3J0U3RhdHVzUmVxdWVzdBokLmtpbGQuc291cmNlLnYxLlJlcG9ydFN0YXR1c1Jlc3BvbnNlEkEKBFBvbGwSGy5raWxkLnNvdXJjZS52MS5Qb2xsUmVxdWVzdBocLmtpbGQuc291cmNlLnYxLlBvbGxSZXNwb25zZUI3WjVnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL3NvdXJjZS92MTtzb3VyY2V2MWIGcHJvdG8z", [file_kild_component_v1_component]);
+  fileDesc("ChtraWxkL3NvdXJjZS92MS9zb3VyY2UucHJvdG8SDmtpbGQuc291cmNlLnYxIu8BCgxDYXBhYmlsaXRpZXMSEAoId2ViaG9va3MYASABKAgSDwoHcG9sbGluZxgCIAEoCBIQCghjaV9zdGF0ZRgDIAEoCBIVCg1jb21taXRfc3RhdHVzGAQgASgIEhMKC2RlcGxveW1lbnRzGAUgASgIEhMKC3ByX2NvbW1lbnRzGAYgASgIEg8KB3NpZ25faW4YByABKAgSFQoNcHVsbF9yZXF1ZXN0cxgIIAEoCBIPCgd1cGxvYWRzGAkgASgIEhcKD2FwcHJvdmFsX2NoZWNrcxgKIAEoCBIXCg9wcm9wb3NlX2NoYW5nZXMYCyABKAgiMAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBIWCg5pbmNsdWRlX2FjY2VzcxgBIAEoCCKTAQoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USMgoMY2FwYWJpbGl0aWVzGAEgASgLMhwua2lsZC5zb3VyY2UudjEuQ2FwYWJpbGl0aWVzEkQKFmFwcHJvdmFsX2NoZWNrc19hY2Nlc3MYAiABKAsyJC5raWxkLnNvdXJjZS52MS5BcHByb3ZhbENoZWNrc0FjY2VzcyK1AQoUQXBwcm92YWxDaGVja3NBY2Nlc3MSEgoKcGVybWlzc2lvbhgBIAEoCRIQCghhcHBfbmFtZRgCIAEoCRITCgthcHBfZ3JhbnRlZBgDIAEoCBIYChBhcHBfc2V0dGluZ3NfdXJsGAQgASgJEjkKDWluc3RhbGxhdGlvbnMYBSADKAsyIi5raWxkLnNvdXJjZS52MS5JbnN0YWxsYXRpb25BY2Nlc3MSDQoFZXJyb3IYBiABKAkigQEKEkluc3RhbGxhdGlvbkFjY2VzcxIKCgJpZBgBIAEoCRIPCgdhY2NvdW50GAIgASgJEhQKDG9yZ2FuaXphdGlvbhgDIAEoCBIPCgdncmFudGVkGAQgASgIEhEKCXN1c3BlbmRlZBgFIAEoCBIUCgxzZXR0aW5nc191cmwYBiABKAkieAoKUmVwb3NpdG9yeRIKCgJpZBgBIAEoCRIRCglmdWxsX25hbWUYAiABKAkSEQoJY2xvbmVfdXJsGAMgASgJEhYKDmRlZmF1bHRfYnJhbmNoGAQgASgJEg8KB3ByaXZhdGUYBSABKAgSDwoHd2ViX3VybBgGIAEoCSIyCg9WYWxpZGF0ZVJlcXVlc3QSEgoKcmVwb3NpdG9yeRgBIAEoCRILCgNyZWYYAiABKAkiRwoQVmFsaWRhdGVSZXNwb25zZRIzCgtkaWFnbm9zdGljcxgBIAEoCzIeLmtpbGQuY29tcG9uZW50LnYxLkRpYWdub3N0aWNzIjcKF0xpc3RSZXBvc2l0b3JpZXNSZXF1ZXN0Eg0KBXF1ZXJ5GAEgASgJEg0KBWxpbWl0GAIgASgNIkwKGExpc3RSZXBvc2l0b3JpZXNSZXNwb25zZRIwCgxyZXBvc2l0b3JpZXMYASADKAsyGi5raWxkLnNvdXJjZS52MS5SZXBvc2l0b3J5IpYBChNQYXJzZVdlYmhvb2tSZXF1ZXN0EkEKB2hlYWRlcnMYASADKAsyMC5raWxkLnNvdXJjZS52MS5QYXJzZVdlYmhvb2tSZXF1ZXN0LkhlYWRlcnNFbnRyeRIMCgRib2R5GAIgASgMGi4KDEhlYWRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIvUCCgtTb3VyY2VFdmVudBInCgR0eXBlGAEgASgOMhkua2lsZC5zb3VyY2UudjEuRXZlbnRUeXBlEhIKCnJlcG9zaXRvcnkYAiABKAkSCwoDcmVmGAMgASgJEg4KBmNvbW1pdBgEIAEoCRIOCgZiZWZvcmUYBSABKAkSEQoJcHJfbnVtYmVyGAYgASgNEhQKDHByX2Zyb21fZm9yaxgHIAEoCBIOCgZhdXRob3IYCCABKAkSDwoHbWVzc2FnZRgJIAEoCRIpCghjaV9zdGF0ZRgKIAEoDjIXLmtpbGQuc291cmNlLnYxLkNJU3RhdGUSEwoLZGVsaXZlcnlfaWQYCyABKAkSDgoGZm9yY2VkGAwgASgIEg8KB2NyZWF0ZWQYDSABKAgSEwoLZXh0ZXJuYWxfaWQYDiABKAkSDwoHYXBwcm92ZRgPIAEoCBIYChBzZW5kZXJfY2FuX3dyaXRlGBAgASgIEhEKCXNlbmRlcl9pZBgRIAEoCSJDChRQYXJzZVdlYmhvb2tSZXNwb25zZRIrCgZldmVudHMYASADKAsyGy5raWxkLnNvdXJjZS52MS5Tb3VyY2VFdmVudCJJChdMaXN0Q2hhbmdlZEZpbGVzUmVxdWVzdBISCgpyZXBvc2l0b3J5GAEgASgJEgwKBGJhc2UYAiABKAkSDAoEaGVhZBgDIAEoCSI8ChhMaXN0Q2hhbmdlZEZpbGVzUmVzcG9uc2USDQoFcGF0aHMYASADKAkSEQoJdHJ1bmNhdGVkGAIgASgIIjIKHElzc3VlQ2xvbmVDcmVkZW50aWFsc1JlcXVlc3QSEgoKcmVwb3NpdG9yeRgBIAEoCSKfAQodSXNzdWVDbG9uZUNyZWRlbnRpYWxzUmVzcG9uc2USEQoJY2xvbmVfdXJsGAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhAKCHBhc3N3b3JkGAMgASgJEhUKDWV4cGlyZXNfYXRfbXMYBCABKAMSFwoPc3NoX3ByaXZhdGVfa2V5GAUgASgJEhcKD3NzaF9rbm93bl9ob3N0cxgGIAEoCSJKCgVDaGVjaxIMCgRuYW1lGAEgASgJEiYKBXN0YXRlGAIgASgOMhcua2lsZC5zb3VyY2UudjEuQ0lTdGF0ZRILCgN1cmwYAyABKAkiYgoRR2V0Q0lTdGF0ZVJlcXVlc3QSEgoKcmVwb3NpdG9yeRgBIAEoCRIOCgZjb21taXQYAiABKAkSEwoLb25seV9jaGVja3MYAyADKAkSFAoMYWN0aW9uc19vbmx5GAQgASgIImMKEkdldENJU3RhdGVSZXNwb25zZRImCgVzdGF0ZRgBIAEoDjIXLmtpbGQuc291cmNlLnYxLkNJU3RhdGUSJQoGY2hlY2tzGAIgAygLMhUua2lsZC5zb3VyY2UudjEuQ2hlY2si8wEKE1JlcG9ydFN0YXR1c1JlcXVlc3QSEgoKcmVwb3NpdG9yeRgBIAEoCRIOCgZjb21taXQYAiABKAkSKAoEa2luZBgDIAEoDjIaLmtpbGQuc291cmNlLnYxLlJlcG9ydEtpbmQSDQoFc3RhdGUYBCABKAkSCwoDdXJsGAUgASgJEhMKC2Rlc2NyaXB0aW9uGAYgASgJEhEKCXByX251bWJlchgHIAEoDRIMCgRib2R5GAggASgJEhMKC2Vudmlyb25tZW50GAkgASgJEhMKC2V4dGVybmFsX2lkGAogASgJEhIKCmNoZWNrX25hbWUYCyABKAkiIgoUUmVwb3J0U3RhdHVzUmVzcG9uc2USCgoCaWQYASABKAkiPwoLUG9sbFJlcXVlc3QSEgoKcmVwb3NpdG9yeRgBIAEoCRIMCgRyZWZzGAIgAygJEg4KBmN1cnNvchgDIAEoDCJLCgxQb2xsUmVzcG9uc2USKwoGZXZlbnRzGAEgAygLMhsua2lsZC5zb3VyY2UudjEuU291cmNlRXZlbnQSDgoGY3Vyc29yGAIgASgMIlEKC0NoYW5nZWRGaWxlEgwKBHBhdGgYASABKAkSDwoHY29udGVudBgCIAEoDBIPCgdkZWxldGVkGAMgASgIEhIKCmV4ZWN1dGFibGUYBCABKAgi6gEKFFByb3Bvc2VDaGFuZ2VSZXF1ZXN0EhIKCnJlcG9zaXRvcnkYASABKAkSEwoLYmFzZV9icmFuY2gYAiABKAkSDgoGYnJhbmNoGAMgASgJEhYKDmNvbW1pdF9tZXNzYWdlGAQgASgJEioKBWZpbGVzGAUgAygLMhsua2lsZC5zb3VyY2UudjEuQ2hhbmdlZEZpbGUSDQoFdGl0bGUYBiABKAkSDAoEYm9keRgHIAEoCRINCgVkcmFmdBgIIAEoCBITCgthdXRob3JfbmFtZRgJIAEoCRIUCgxhdXRob3JfZW1haWwYCiABKAkiXwoVUHJvcG9zZUNoYW5nZVJlc3BvbnNlEg4KBmNvbW1pdBgBIAEoCRIRCglwcl9udW1iZXIYAiABKA0SDgoGcHJfdXJsGAMgASgJEhMKC2Jhc2VfY29tbWl0GAQgASgJKvsBCglFdmVudFR5cGUSGgoWRVZFTlRfVFlQRV9VTlNQRUNJRklFRBAAEhMKD0VWRU5UX1RZUEVfUFVTSBABEhgKFEVWRU5UX1RZUEVfUFJfT1BFTkVEEAISGQoVRVZFTlRfVFlQRV9QUl9VUERBVEVEEAMSGAoURVZFTlRfVFlQRV9QUl9DTE9TRUQQBBIaChZFVkVOVF9UWVBFX0NJX0ZJTklTSEVEEAUSGgoWRVZFTlRfVFlQRV9SRUZfREVMRVRFRBAGEhcKE0VWRU5UX1RZUEVfQVBQUk9WQUwQBxIdChlFVkVOVF9UWVBFX0FDQ0VTU19DSEFOR0VEEAgqeAoHQ0lTdGF0ZRIYChRDSV9TVEFURV9VTlNQRUNJRklFRBAAEhEKDUNJX1NUQVRFX05PTkUQARIUChBDSV9TVEFURV9QRU5ESU5HEAISFAoQQ0lfU1RBVEVfU1VDQ0VTUxADEhQKEENJX1NUQVRFX0ZBSUxVUkUQBCqgAQoKUmVwb3J0S2luZBIbChdSRVBPUlRfS0lORF9VTlNQRUNJRklFRBAAEh0KGVJFUE9SVF9LSU5EX0NPTU1JVF9TVEFUVVMQARIaChZSRVBPUlRfS0lORF9ERVBMT1lNRU5UEAISGgoWUkVQT1JUX0tJTkRfUFJfQ09NTUVOVBADEh4KGlJFUE9SVF9LSU5EX0FQUFJPVkFMX0NIRUNLEAQysgcKDVNvdXJjZVNlcnZpY2USYgoPR2V0Q2FwYWJpbGl0aWVzEiYua2lsZC5zb3VyY2UudjEuR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBonLmtpbGQuc291cmNlLnYxLkdldENhcGFiaWxpdGllc1Jlc3BvbnNlEk0KCFZhbGlkYXRlEh8ua2lsZC5zb3VyY2UudjEuVmFsaWRhdGVSZXF1ZXN0GiAua2lsZC5zb3VyY2UudjEuVmFsaWRhdGVSZXNwb25zZRJlChBMaXN0UmVwb3NpdG9yaWVzEicua2lsZC5zb3VyY2UudjEuTGlzdFJlcG9zaXRvcmllc1JlcXVlc3QaKC5raWxkLnNvdXJjZS52MS5MaXN0UmVwb3NpdG9yaWVzUmVzcG9uc2USWQoMUGFyc2VXZWJob29rEiMua2lsZC5zb3VyY2UudjEuUGFyc2VXZWJob29rUmVxdWVzdBokLmtpbGQuc291cmNlLnYxLlBhcnNlV2ViaG9va1Jlc3BvbnNlEmUKEExpc3RDaGFuZ2VkRmlsZXMSJy5raWxkLnNvdXJjZS52MS5MaXN0Q2hhbmdlZEZpbGVzUmVxdWVzdBooLmtpbGQuc291cmNlLnYxLkxpc3RDaGFuZ2VkRmlsZXNSZXNwb25zZRJ0ChVJc3N1ZUNsb25lQ3JlZGVudGlhbHMSLC5raWxkLnNvdXJjZS52MS5Jc3N1ZUNsb25lQ3JlZGVudGlhbHNSZXF1ZXN0Gi0ua2lsZC5zb3VyY2UudjEuSXNzdWVDbG9uZUNyZWRlbnRpYWxzUmVzcG9uc2USUwoKR2V0Q0lTdGF0ZRIhLmtpbGQuc291cmNlLnYxLkdldENJU3RhdGVSZXF1ZXN0GiIua2lsZC5zb3VyY2UudjEuR2V0Q0lTdGF0ZVJlc3BvbnNlElkKDFJlcG9ydFN0YXR1cxIjLmtpbGQuc291cmNlLnYxLlJlcG9ydFN0YXR1c1JlcXVlc3QaJC5raWxkLnNvdXJjZS52MS5SZXBvcnRTdGF0dXNSZXNwb25zZRJBCgRQb2xsEhsua2lsZC5zb3VyY2UudjEuUG9sbFJlcXVlc3QaHC5raWxkLnNvdXJjZS52MS5Qb2xsUmVzcG9uc2USXAoNUHJvcG9zZUNoYW5nZRIkLmtpbGQuc291cmNlLnYxLlByb3Bvc2VDaGFuZ2VSZXF1ZXN0GiUua2lsZC5zb3VyY2UudjEuUHJvcG9zZUNoYW5nZVJlc3BvbnNlQjdaNWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvc291cmNlL3YxO3NvdXJjZXYxYgZwcm90bzM", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.source.v1.Capabilities
@@ -84,6 +84,13 @@ export type Capabilities = Message<"kild.source.v1.Capabilities"> & {
    * @generated from field: bool approval_checks = 10;
    */
   approvalChecks: boolean;
+
+  /**
+   * ProposeChange: commit files on a new branch and open a pull request.
+   *
+   * @generated from field: bool propose_changes = 11;
+   */
+  proposeChanges: boolean;
 };
 
 /**
@@ -619,6 +626,20 @@ export type IssueCloneCredentialsResponse = Message<"kild.source.v1.IssueCloneCr
    * @generated from field: int64 expires_at_ms = 4;
    */
   expiresAtMs: bigint;
+
+  /**
+   * g/git over SSH: a deploy key (OpenSSH private key) instead of username
+   * and password, and the known_hosts lines the server's host key must match.
+   * clone_url is then ssh://user@host/path.
+   *
+   * @generated from field: string ssh_private_key = 5;
+   */
+  sshPrivateKey: string;
+
+  /**
+   * @generated from field: string ssh_known_hosts = 6;
+   */
+  sshKnownHosts: string;
 };
 
 /**
@@ -865,6 +886,152 @@ export const PollResponseSchema: GenMessage<PollResponse> = /*@__PURE__*/
   messageDesc(file_kild_source_v1_source, 23);
 
 /**
+ * One file of a proposed change: its full new content, or deleted.
+ *
+ * @generated from message kild.source.v1.ChangedFile
+ */
+export type ChangedFile = Message<"kild.source.v1.ChangedFile"> & {
+  /**
+   * relative to the repository root, forward slashes
+   *
+   * @generated from field: string path = 1;
+   */
+  path: string;
+
+  /**
+   * @generated from field: bytes content = 2;
+   */
+  content: Uint8Array;
+
+  /**
+   * @generated from field: bool deleted = 3;
+   */
+  deleted: boolean;
+
+  /**
+   * mode 100755
+   *
+   * @generated from field: bool executable = 4;
+   */
+  executable: boolean;
+};
+
+/**
+ * Describes the message kild.source.v1.ChangedFile.
+ * Use `create(ChangedFileSchema)` to create a new message.
+ */
+export const ChangedFileSchema: GenMessage<ChangedFile> = /*@__PURE__*/
+  messageDesc(file_kild_source_v1_source, 24);
+
+/**
+ * @generated from message kild.source.v1.ProposeChangeRequest
+ */
+export type ProposeChangeRequest = Message<"kild.source.v1.ProposeChangeRequest"> & {
+  /**
+   * full name
+   *
+   * @generated from field: string repository = 1;
+   */
+  repository: string;
+
+  /**
+   * empty: the default branch
+   *
+   * @generated from field: string base_branch = 2;
+   */
+  baseBranch: string;
+
+  /**
+   * the new branch; refused when it exists
+   *
+   * @generated from field: string branch = 3;
+   */
+  branch: string;
+
+  /**
+   * @generated from field: string commit_message = 4;
+   */
+  commitMessage: string;
+
+  /**
+   * @generated from field: repeated kild.source.v1.ChangedFile files = 5;
+   */
+  files: ChangedFile[];
+
+  /**
+   * the pull request's
+   *
+   * @generated from field: string title = 6;
+   */
+  title: string;
+
+  /**
+   * @generated from field: string body = 7;
+   */
+  body: string;
+
+  /**
+   * @generated from field: bool draft = 8;
+   */
+  draft: boolean;
+
+  /**
+   * commit author; empty: the provider's app identity
+   *
+   * @generated from field: string author_name = 9;
+   */
+  authorName: string;
+
+  /**
+   * @generated from field: string author_email = 10;
+   */
+  authorEmail: string;
+};
+
+/**
+ * Describes the message kild.source.v1.ProposeChangeRequest.
+ * Use `create(ProposeChangeRequestSchema)` to create a new message.
+ */
+export const ProposeChangeRequestSchema: GenMessage<ProposeChangeRequest> = /*@__PURE__*/
+  messageDesc(file_kild_source_v1_source, 25);
+
+/**
+ * @generated from message kild.source.v1.ProposeChangeResponse
+ */
+export type ProposeChangeResponse = Message<"kild.source.v1.ProposeChangeResponse"> & {
+  /**
+   * the new commit on branch
+   *
+   * @generated from field: string commit = 1;
+   */
+  commit: string;
+
+  /**
+   * @generated from field: uint32 pr_number = 2;
+   */
+  prNumber: number;
+
+  /**
+   * @generated from field: string pr_url = 3;
+   */
+  prUrl: string;
+
+  /**
+   * the base branch head the commit was made on
+   *
+   * @generated from field: string base_commit = 4;
+   */
+  baseCommit: string;
+};
+
+/**
+ * Describes the message kild.source.v1.ProposeChangeResponse.
+ * Use `create(ProposeChangeResponseSchema)` to create a new message.
+ */
+export const ProposeChangeResponseSchema: GenMessage<ProposeChangeResponse> = /*@__PURE__*/
+  messageDesc(file_kild_source_v1_source, 26);
+
+/**
  * @generated from enum kild.source.v1.EventType
  */
 export enum EventType {
@@ -1094,6 +1261,20 @@ export const SourceService: GenService<{
     methodKind: "unary";
     input: typeof PollRequestSchema;
     output: typeof PollResponseSchema;
+  },
+  /**
+   * Coding tasks (core/coding, P3): commits files onto a new branch from a
+   * base branch and opens a pull request, through the forge's API with the
+   * provider's own credentials, so no write credential ever reaches the
+   * sandbox the change was made in. Providers without
+   * Capabilities.propose_changes answer UNIMPLEMENTED.
+   *
+   * @generated from rpc kild.source.v1.SourceService.ProposeChange
+   */
+  proposeChange: {
+    methodKind: "unary";
+    input: typeof ProposeChangeRequestSchema;
+    output: typeof ProposeChangeResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_source_v1_source, 0);

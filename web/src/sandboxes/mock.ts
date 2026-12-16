@@ -1,0 +1,243 @@
+// The in-browser sandboxes backend (?mock=1), faithful to core/sandbox: the
+// same states and transitions (creating → running → pausing → paused →
+// resuming → running), limits and errors (what/why/fix), and the live
+// events on env.<id>. Commands answer a few shell builtins.
+import { ApiError } from "@/api/api";
+import { jsonBytes } from "@/live/frames";
+import { mockServer } from "@/mock/index";
+import type { MockServer } from "@/mock/server";
+import type { ExecChunk, Sandbox, SandboxCreate, SandboxesApi, SandboxExec, SandboxExecResult, SandboxSnapshot } from "./api";
+
+const HOUR = 3_600_000;
+const MAX_PER_ENV = 20; // sandbox.max_per_environment
+const MAX_TIMEOUT_S = 24 * 3600; // sandbox.timeout_max
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const rid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 12)}`;
+
+let instance: SandboxesApi | null = null;
+export function mockSandboxes(): SandboxesApi {
+  if (instance) return instance;
+  const server = mockServer();
+  if (!server) throw new Error("The mock backend isn't running");
+  return (instance = createMockSandboxes(server));
+}
+
+/** Pretend output of a command line. */
+export function fakeRun(cmd: string, name: string): { out: string; code: number } {
+  const [word, ...args] = cmd.trim().split(/\s+/);
+  switch (word) {
+    case "echo":
+      return { out: args.join(" ") + "\n", code: 0 };
+    case "pwd":
+      return { out: "/root\n", code: 0 };
+    case "whoami":
+      return { out: "root\n", code: 0 };
+    case "hostname":
+      return { out: name + "\n", code: 0 };
+    case "uname":
+      return { out: "Linux\n", code: 0 };
+    case "ls":
+      return { out: "bin  etc  home  root  tmp  usr  var\n", code: 0 };
+    case "python3":
+    case "python":
+      return { out: "42\n", code: 0 };
+    case "true":
+    case "":
+      return { out: "", code: 0 };
+    case "false":
+      return { out: "", code: 1 };
+  }
+  return { out: `sh: ${word}: not found\n`, code: 127 };
+}
+
+export function createMockSandboxes(server: MockServer, opts: { latency?: number; boot?: number } = {}): SandboxesApi {
+  const holder = server.state as typeof server.state & { sandboxes?: Sandbox[]; sandboxSnapshots?: SandboxSnapshot[] };
+  const sbs = () => (holder.sandboxes ??= []);
+  const snaps = () => (holder.sandboxSnapshots ??= []);
+  const wait = () => sleep(opts.latency ?? 60 + Math.random() * 80);
+  const boot = opts.boot ?? 1600;
+  const env = (envId: string) => {
+    const e = server.state.environments.find((x) => x.id === envId);
+    if (!e) throw new ApiError(404, "Environment not found", `No environment ${envId}. It may have been deleted.`, "not_found");
+    return e;
+  };
+  const emit = (envId: string, kind: string, id: string, body: unknown) =>
+    server.publish(`env.${envId}`, kind, id, body === null ? { case: undefined } : { case: "json", value: jsonBytes(body) });
+  const find = (id: string) => {
+    const s = sbs().find((x) => x.id === id);
+    if (!s) throw new ApiError(404, "No such sandbox", `${id} does not exist: it was deleted, or its timeout deleted it (sandbox.timeout_action).`, "not_found");
+    return s;
+  };
+  const save = (s: Sandbox) => {
+    s.updatedAt = new Date().toISOString();
+    emit(s.environmentId, "sandbox.updated", s.id, s);
+    return clone(s);
+  };
+  const conflict = (title: string, detail: string) => new ApiError(409, title, detail, "conflict");
+  const ttl = (seconds?: number) => {
+    if (seconds && seconds > MAX_TIMEOUT_S) throw new ApiError(422, "Timeout too long", `Asked for ${seconds}s; sandbox.timeout_max allows 24h here.`, "too_long");
+    return new Date(Date.now() + (seconds ? seconds * 1000 : HOUR)).toISOString();
+  };
+  const running = (id: string) => {
+    const s = find(id);
+    if (s.state === "paused") throw new ApiError(409, "The sandbox is paused", `Resume it first (POST /v1/sandboxes/${id}/resume).`, "paused");
+    if (s.state !== "running") throw new ApiError(409, "The sandbox is not running", `It is ${s.state}.`, "not_running");
+    return s;
+  };
+  const after = (ms: number, f: () => void) => setTimeout(f, ms);
+
+  return {
+    async list(envId) {
+      await wait();
+      env(envId);
+      return clone(sbs().filter((s) => s.environmentId === envId)).reverse();
+    },
+    async create(envId, body: SandboxCreate, waitRun = true) {
+      await wait();
+      const e = env(envId);
+      if (sbs().filter((s) => s.environmentId === envId).length >= MAX_PER_ENV)
+        throw new ApiError(409, "Too many sandboxes", `This environment has ${MAX_PER_ENV} sandboxes, the most sandbox.max_per_environment allows. Delete some, or raise the setting.`, "limit");
+      const snap = body.snapshot ? snaps().find((x) => x.id === body.snapshot) : undefined;
+      if (body.snapshot && !snap) throw new ApiError(404, "No such snapshot", `${body.snapshot} does not exist (it was deleted).`, "not_found");
+      const now = new Date().toISOString();
+      const id = rid("sandbox");
+      const s: Sandbox = {
+        id,
+        environmentId: envId,
+        projectId: e.projectId,
+        name: body.name || id.slice(-6),
+        image: snap?.image ?? (body.image || "docker.io/library/ubuntu:24.04"),
+        state: "creating",
+        message: snap ? `Starting from snapshot ${snap.name}` : "Starting",
+        backend: "c/gvisor",
+        cpu: body.cpu || snap?.cpu || 1,
+        memoryBytes: body.memoryBytes || snap?.memoryBytes || 1 << 30,
+        network: body.network || (snap?.network as Sandbox["network"]) || "isolated",
+        metadata: body.metadata,
+        fromSnapshot: snap?.id,
+        canCheckpoint: true,
+        timeoutAt: ttl(body.timeoutSeconds),
+        createdBy: "usr_mock",
+        createdAt: now,
+        updatedAt: now,
+      };
+      sbs().push(s);
+      save(s);
+      const up = new Promise<void>((r) =>
+        after(boot, () => {
+          if (!sbs().includes(s)) return r();
+          s.state = "running";
+          s.message = "";
+          save(s);
+          r();
+        }),
+      );
+      if (waitRun) await up;
+      return clone(s);
+    },
+    async remove(id) {
+      await wait();
+      const s = find(id);
+      holder.sandboxes = sbs().filter((x) => x !== s);
+      emit(s.environmentId, "sandbox.deleted", id, { id });
+    },
+    async pause(id) {
+      await wait();
+      const s = find(id);
+      if (s.state === "paused") return clone(s);
+      if (s.state !== "running") throw conflict("Only a running sandbox can pause", `It is ${s.state}.`);
+      s.state = "pausing";
+      s.message = "Saving its memory and files";
+      save(s);
+      await sleep(700);
+      s.state = "paused";
+      s.message = "";
+      s.pausedAt = new Date().toISOString();
+      return save(s);
+    },
+    async resume(id, timeoutSeconds) {
+      await wait();
+      const s = find(id);
+      if (s.state === "running") {
+        s.timeoutAt = ttl(timeoutSeconds);
+        return save(s);
+      }
+      if (s.state !== "paused") throw conflict("Only a paused sandbox can resume", `It is ${s.state}.`);
+      s.state = "resuming";
+      s.message = "Restoring its memory and files";
+      save(s);
+      await sleep(600);
+      s.state = "running";
+      s.message = "";
+      s.pausedAt = undefined;
+      s.timeoutAt = ttl(timeoutSeconds);
+      return save(s);
+    },
+    async setTimeout(id, seconds) {
+      await wait();
+      const s = find(id);
+      s.timeoutAt = ttl(seconds);
+      return save(s);
+    },
+    async run(id, body: SandboxExec): Promise<SandboxExecResult> {
+      await wait();
+      const s = running(id);
+      const r = fakeRun(body.command ?? (body.args ?? []).join(" "), s.name);
+      return { exitCode: r.code, stdout: r.code === 127 ? "" : r.out, stderr: r.code === 127 ? r.out : "", durationMs: 12 };
+    },
+    async stream(id, body, onChunk: (c: ExecChunk) => void, signal) {
+      await wait();
+      const s = running(id);
+      const cmd = body.command ?? (body.args ?? []).join(" ");
+      if (/^(sleep|watch|tail -f|ping)\b/.test(cmd.trim())) {
+        for (let i = 1; i <= 5 && !signal?.aborted; i++) {
+          onChunk({ stdout: `tick ${i}\n` });
+          await sleep(400);
+        }
+        if (!signal?.aborted) onChunk({ exitCode: 0 });
+        return;
+      }
+      const r = fakeRun(cmd, s.name);
+      onChunk(r.code === 127 ? { stderr: r.out } : { stdout: r.out });
+      onChunk({ exitCode: r.code });
+    },
+    async snapshots(envId) {
+      await wait();
+      env(envId);
+      return clone(snaps().filter((x) => x.environmentId === envId)).reverse();
+    },
+    async snapshot(id, name) {
+      await wait();
+      const s = find(id);
+      if (s.state !== "running") throw conflict("Only a running sandbox can be snapshotted", `It is ${s.state}. Resume it first.`);
+      await sleep(500);
+      const now = new Date();
+      const snap: SandboxSnapshot = {
+        id: rid("sbsnap"),
+        sandboxId: s.id,
+        environmentId: s.environmentId,
+        projectId: s.projectId,
+        name: name || `${s.name} ${now.toISOString().slice(0, 16).replace("T", " ")}`,
+        image: s.image,
+        backend: s.backend,
+        cpu: s.cpu,
+        memoryBytes: s.memoryBytes,
+        network: s.network,
+        sizeBytes: 180_000_000 + Math.round(Math.random() * 60_000_000),
+        createdBy: "usr_mock",
+        createdAt: now.toISOString(),
+      };
+      snaps().push(snap);
+      emit(s.environmentId, "sandbox.snapshot.updated", snap.id, snap);
+      return clone(snap);
+    },
+    async removeSnapshot(id) {
+      await wait();
+      const snap = snaps().find((x) => x.id === id);
+      if (!snap) throw new ApiError(404, "No such snapshot", `${id} does not exist (it was deleted).`, "not_found");
+      holder.sandboxSnapshots = snaps().filter((x) => x !== snap);
+      emit(snap.environmentId, "sandbox.snapshot.deleted", id, { id });
+    },
+  };
+}

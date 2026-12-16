@@ -167,7 +167,7 @@ func (s *source) mustRepo(ref string) (string, error) {
 
 func (s *source) GetCapabilities(_ context.Context, req *connect.Request[sourcev1.GetCapabilitiesRequest]) (*connect.Response[sourcev1.GetCapabilitiesResponse], error) {
 	res := &sourcev1.GetCapabilitiesResponse{Capabilities: &sourcev1.Capabilities{
-		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true, ApprovalChecks: true,
+		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true, ApprovalChecks: true, ProposeChanges: true,
 	}}
 	if req.Msg.IncludeAccess {
 		res.ApprovalChecksAccess = s.access()
@@ -437,4 +437,33 @@ func (s *source) Poll(_ context.Context, req *connect.Request[sourcev1.PollReque
 	}
 	res.Cursor, _ = json.Marshal(now)
 	return connect.NewResponse(res), nil
+}
+
+// ProposeChange pretends to commit the files on a new branch and open a pull
+// request: the commit and number are derived from the change, so reruns of a
+// test get the same ones. The pull_request webhook is the caller's to send,
+// as with every other event of this forge.
+func (s *source) ProposeChange(_ context.Context, req *connect.Request[sourcev1.ProposeChangeRequest]) (*connect.Response[sourcev1.ProposeChangeResponse], error) {
+	m := req.Msg
+	name, err := s.mustRepo(m.Repository)
+	if err != nil {
+		return nil, err
+	}
+	if m.Branch == "" || len(m.Files) == 0 || m.Title == "" {
+		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New("a proposed change needs a branch, a title and at least one file"))
+	}
+	base := m.BaseBranch
+	if base == "" {
+		base = s.cfg.Get().DefaultBranch
+	}
+	h := sha256.New()
+	for _, f := range m.Files {
+		_, _ = fmt.Fprintf(h, "%s\x00%t\x00%s\x00", f.Path, f.Deleted, f.Content)
+	}
+	commit := fmt.Sprintf("%x", h.Sum([]byte(name+"|"+m.Branch)))[:40]
+	number := uint32(sim.Seed(name+"|"+m.Branch)%9000) + 1000
+	web := s.repository(name).WebUrl
+	s.env.Logger.Info("pull request proposed", "repository", name, "branch", m.Branch, "files", len(m.Files), "number", number)
+	return connect.NewResponse(&sourcev1.ProposeChangeResponse{Commit: commit, PrNumber: number,
+		PrUrl: fmt.Sprintf("%s/pull/%d", web, number), BaseCommit: s.head(name, "refs/heads/"+base)}), nil
 }

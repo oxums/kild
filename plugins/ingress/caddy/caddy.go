@@ -69,6 +69,11 @@ type Config struct {
 	StorageDir        string   `json:"storageDir"`
 	DialTimeoutMillis int      `json:"dialTimeoutMillis"`
 	UDPIdleMillis     int      `json:"udpIdleTimeoutMillis"`
+	UDPMaxSessions    int      `json:"udpMaxSessions"`
+	UDPBufferBytes    int      `json:"udpMaxDatagramBytes"`
+	L4ProbeMillis     int      `json:"l4ProbeMillis"`
+	L4LogMillis       int      `json:"l4LogMillis"`
+	GraceMillis       int      `json:"gracePeriodMillis"`
 	DNSCheckSeconds   int      `json:"dnsCheckSeconds"`
 	StatusMillis      int      `json:"statusIntervalMillis"`
 	Backlog           int      `json:"accessLogBacklog"`
@@ -99,6 +104,11 @@ var instanceSchema = []byte(`{
       "description": "Certificates and ACME accounts persist here, so restarts never hit rate limits. Empty: the component's state directory.", "x-ui": {"group": "Certificates", "order": 16, "advanced": true}},
     "dialTimeoutMillis": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 120000, "title": "Upstream connect timeout", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
     "udpIdleTimeoutMillis": {"type": "integer", "default": 60000, "minimum": 1000, "maximum": 3600000, "title": "UDP session idle timeout", "description": "A UDP client that sends and gets nothing for this long loses its session (and its pinned replica).", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
+    "udpMaxSessions": {"type": "integer", "default": 1024, "minimum": 1, "maximum": 1000000, "title": "UDP sessions per port", "description": "Each UDP client (address and port) holds a socket and a buffer while it talks. New clients past this are dropped and counted, so a flood of fake sources can't exhaust the server.", "x-ui": {"group": "Proxy", "order": 20, "advanced": true}},
+    "udpMaxDatagramBytes": {"type": "integer", "default": 16384, "minimum": 512, "maximum": 65535, "title": "UDP reply buffer", "description": "Largest reply datagram relayed whole (nginx's stream proxy_buffer_size; Envoy uses 1500). Larger ones are cut. Game and voice traffic stays under 1500.", "x-ui": {"group": "Proxy", "order": 20, "unit": "bytes", "advanced": true}},
+    "l4ProbeMillis": {"type": "integer", "default": 10000, "minimum": 0, "maximum": 3600000, "title": "TCP endpoint check interval", "description": "How often the router connects to a replica behind a TCP port that is failing or untried, to report whether the app listens. Replicas that answered are not checked again. 0: off.", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
+    "l4LogMillis": {"type": "integer", "default": 10000, "minimum": 0, "maximum": 3600000, "title": "TCP/UDP failure log interval", "description": "At most one line per port in this time in the service's logs when the router can't reach the app.", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
+    "gracePeriodMillis": {"type": "integer", "default": 30000, "minimum": 0, "maximum": 86400000, "title": "Reload grace period", "description": "After a route change, requests still running on the previous config get this long to finish before they are cut (Caddy's grace_period). 0: wait forever.", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
     "dnsCheckSeconds": {"type": "integer", "default": 30, "minimum": 5, "maximum": 86400, "title": "Custom domain DNS check interval", "x-ui": {"group": "Proxy", "order": 21, "unit": "s"}},
     "statusIntervalMillis": {"type": "integer", "default": 1000, "minimum": 100, "maximum": 60000, "title": "Status refresh", "description": "How often route status is recomputed for WatchStatus.", "x-ui": {"group": "Proxy", "order": 22, "unit": "ms", "advanced": true}},
     "accessLogBacklog": {"type": "integer", "default": 500, "minimum": 0, "maximum": 100000, "title": "Access-log entries kept", "description": "Replayed to a new AccessLogs stream.", "x-ui": {"group": "Logs", "order": 30, "advanced": true}},
@@ -221,10 +231,7 @@ func (r *router) reload() error {
 		}
 	}
 	r.endpoints.Store(&idx)
-	cfg, err := c.caddyJSON(r.snapshot, r.storage())
-	if err == nil {
-		err = caddyv2.Load(cfg, true)
-	}
+	// TCP/UDP first: they don't depend on Caddy (D78) and never wait for its reload.
 	var tcp, udp []*ingressv1.L4Route
 	for _, rt := range r.snapshot.L4Routes {
 		if rt.Protocol == "udp" {
@@ -233,8 +240,16 @@ func (r *router) reload() error {
 			tcp = append(tcp, rt)
 		}
 	}
-	r.l4.apply(c.BindHost, tcp, c.DialTimeoutMillis)
-	r.udp.apply(c.BindHost, udp, max(c.UDPIdleMillis, 1000))
+	o := l4Opts{bind: c.BindHost, dialMs: max(c.DialTimeoutMillis, 100), probeMs: c.L4ProbeMillis, logMs: c.L4LogMillis,
+		udpIdleMs: max(c.UDPIdleMillis, 1000), udpMax: max(c.UDPMaxSessions, 1), udpBuf: max(c.UDPBufferBytes, 512), log: r.record}
+	r.l4.apply(o, tcp)
+	r.udp.apply(o, udp)
+	cfg, err := c.caddyJSON(r.snapshot, r.storage())
+	if err == nil {
+		// Unchanged config: no reload (the 30 s resync sends the same table), so
+		// idle keep-alive connections and in-flight requests are left alone.
+		err = caddyv2.Load(cfg, false)
+	}
 	r.loadErr, r.loaded = explain(err, c), err == nil
 	return r.loadErr
 }
@@ -400,6 +415,9 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		if rt.Protocol != "tcp" && rt.Protocol != "udp" {
 			bad(p+"/protocol", "unsupported", `n/caddy proxies "tcp" and "udp" (TLS passthrough is not available yet)`)
 		}
+		if rt.ProxyProtocol && rt.Protocol == "udp" {
+			bad(p+"/proxyProtocol", "unsupported", "the PROXY protocol header is sent on TCP ports only: turn it off for this UDP port")
+		}
 	}
 	return d
 }
@@ -450,6 +468,32 @@ func (r *router) prune(s *ingressv1.RouteSnapshot) (*ingressv1.RouteSnapshot, ma
 		out.L4Routes = append(out.L4Routes, proto.Clone(rt).(*ingressv1.L4Route))
 	}
 	return out, why
+}
+
+// holdersFirst puts first, among L4 routes that share a public port, the one
+// serving it now, so prune drops the newcomer: two services that staged the
+// same port never move a running service's traffic to the other (the later
+// one gets the conflict error instead).
+func holdersFirst(s, cur *ingressv1.RouteSnapshot) *ingressv1.RouteSnapshot {
+	held := map[string]string{}
+	for _, rt := range cur.GetL4Routes() {
+		held[rt.Protocol+"/"+strconv.Itoa(int(rt.Port))] = rt.Id
+	}
+	holds := func(rt *ingressv1.L4Route) bool { return held[rt.Protocol+"/"+strconv.Itoa(int(rt.Port))] == rt.Id }
+	if !slices.ContainsFunc(s.GetL4Routes(), holds) {
+		return s
+	}
+	out := proto.Clone(s).(*ingressv1.RouteSnapshot)
+	slices.SortStableFunc(out.L4Routes, func(a, b *ingressv1.L4Route) int {
+		switch ha, hb := holds(a), holds(b); {
+		case ha && !hb:
+			return -1
+		case hb && !ha:
+			return 1
+		}
+		return 0
+	})
+	return out
 }
 
 // ---- status ----
@@ -529,25 +573,40 @@ func (r *router) statuses() []*ingressv1.RouteStatus {
 	}
 	c := r.cfg.Get()
 	for _, rt := range r.snapshot.L4Routes {
-		st := &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, UpstreamHealthy: len(liveEndpoints(rt.Endpoints)) > 0}
-		host := c.BindHost
-		if host == "" {
-			host = "0.0.0.0"
-		}
-		st.PublicUrls = []string{firstNonEmpty(rt.Protocol, "tcp") + "://" + net.JoinHostPort(host, strconv.Itoa(int(rt.Port)))}
-		msg := r.l4.status(rt.Id)
-		if rt.Protocol == "udp" {
-			msg = r.udp.status(rt.Id)
-		}
-		if msg != "" {
-			st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, msg
-		}
-		out = append(out, st)
+		out = append(out, l4Status(rt, c.BindHost, r.l4, r.udp))
 	}
 	for _, id := range slices.Sorted(maps.Keys(r.rejected)) {
 		out = append(out, &ingressv1.RouteStatus{RouteId: id, State: ingressv1.RouteState_ROUTE_STATE_ERROR, Message: r.rejected[id]})
 	}
 	return out
+}
+
+// l4Status is an L4 route's status: ERROR when its port can't be opened,
+// else READY with what the port saw (L4Status) and, when the app refused
+// the last connect, why.
+func l4Status(rt *ingressv1.L4Route, bind string, tcp *l4Set, udp *udpSet) *ingressv1.RouteStatus {
+	proto := firstNonEmpty(rt.Protocol, "tcp")
+	host := bind
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost" // every address of this host; the core shows the address people use
+	}
+	st := &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, UpstreamHealthy: len(liveEndpoints(rt.Endpoints)) > 0,
+		PublicUrls: []string{proto + "://" + net.JoinHostPort(host, strconv.Itoa(int(rt.Port)))}}
+	msg, l4 := tcp.status(rt.Id)
+	if proto == "udp" {
+		msg, l4 = udp.status(rt.Id)
+	}
+	st.L4 = l4
+	switch {
+	case msg != "":
+		st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_ERROR, msg
+	case !st.UpstreamHealthy:
+		st.Message = "no running replica to send connections to"
+	case l4 != nil && l4.LastDialErrorMs > l4.LastDialOkMs:
+		st.UpstreamHealthy = false
+		st.Message = fmt.Sprintf("the app at %s refused the last connection: %s", l4.LastDialErrorEndpoint, l4.LastDialError)
+	}
+	return st
 }
 
 // endpoint finds the endpoint behind an upstream address of a route.
@@ -625,7 +684,7 @@ func (r *router) ApplyRoutes(_ context.Context, req *connect.Request[ingressv1.A
 		return connect.NewResponse(&ingressv1.ApplyRoutesResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses()}), nil
 	}
 	// Invalid routes are left out and reported, the rest is served (D78).
-	s, rejected := r.prune(s)
+	s, rejected := r.prune(holdersFirst(s, r.snapshot))
 	for id, why := range rejected {
 		if r.rejected[id] != why {
 			r.env.Logger.Warn("route left out", "route", id, "why", why)

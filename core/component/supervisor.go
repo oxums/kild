@@ -341,6 +341,7 @@ func (in *instance) resetBackoff() {
 
 // failed records a failure and returns how long to wait before the next start.
 func (in *instance) failed(err error) time.Duration {
+	err = in.explain(err) // what, why and the fix for packages and native libraries (tier.go)
 	cfg := in.h.cfg
 	now := time.Now()
 	in.mu.Lock()
@@ -416,12 +417,19 @@ func componentClient(p *proc) componentv1connect.ComponentServiceClient {
 func (in *instance) boot(ctx context.Context) (*proc, error) {
 	h := in.h
 	in.setState(StateStarting, "")
+	if d, err := h.definition(in.def.ID); err == nil { // a package loaded or upgraded since (D99) applies at the next start
+		in.def = d
+		in.update(func(s *Snapshot) { s.Mode = d.Mode })
+	}
 	rec := in.record()
 	spec, err := h.startSpec(in.def, rec.ID, func(l LogLine) { in.addLog(l) })
 	if err != nil {
 		return nil, permanent(err)
 	}
 	if in.def.Mode == ModeProcess {
+		in.setState(StateHandshake, "")
+	}
+	if in.def.Mode == ModeNative {
 		in.setState(StateHandshake, "")
 	}
 	p, err := start(ctx, spec)

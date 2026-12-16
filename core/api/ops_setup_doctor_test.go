@@ -60,7 +60,7 @@ func TestSetupComponents(t *testing.T) {
 			t.Errorf("setup offers the development component %s", p.Component)
 		}
 	}
-	if defaults != 9 {
+	if defaults != 10 { // 9 + f/deno (P3 functions)
 		t.Fatalf("%d defaults: %+v", defaults, props)
 	}
 	for _, p := range props {

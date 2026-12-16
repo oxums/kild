@@ -41,12 +41,16 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/dr"
+	"github.com/lu2000luk/kild/core/egress"
 	"github.com/lu2000luk/kild/core/events"
+	"github.com/lu2000luk/kild/core/functions"
 	"github.com/lu2000luk/kild/core/gates"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/live"
 	"github.com/lu2000luk/kild/core/previews"
+	"github.com/lu2000luk/kild/core/queue"
 	"github.com/lu2000luk/kild/core/router/edge"
+	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/update"
@@ -133,13 +137,22 @@ type Server struct {
 
 	previews *previews.Manager // PR environments (ops_previews.go)
 	gates    *gates.Gates      // deploy gates: approvals, windows, schedules, dependencies (ops_gates.go)
+	egress   *egress.Service   // egress policy, address check and accounting (ops_egress.go, D89)
 	src      *sourcesState     // GitHub repository cache, shared with repoGate (ops_sources.go, ops_envs_sources.go)
 
 	updates *update.Checker // self-update status, checks and requests (ops_update.go)
 
+	sandboxes *sandbox.Manager // sandboxes on c/gvisor (ops_sandbox.go, D90)
+	aiP3      *aiP3            // model providers, assistant, coding tasks, MCP (ops_ai.go, ops_coding.go, ops_mcp.go)
+
+	fn    *functions.Service // functions: deploy seam, triggers, invocations (ops_functions.go)
+	queue *queue.Table       // message queues on the system database (ops_queue.go)
+
 	stop    context.CancelFunc
 	wg      sync.WaitGroup
 	compEvs chan component.Event
+
+	statusPage statusCache // the public status page's cache (ops_status.go)
 }
 
 // New builds the server and registers every operation.
@@ -204,6 +217,8 @@ func New(o Options) (*Server, error) {
 	s.initUpdate()
 	s.initObsP2()  // after initTelemetry (pipeline) and initAPIP2 (notify)
 	s.initRunops() // after initObsP2 (monitors)
+	// After initObsP2: chains deploy.WorkloadEnv (ops_functions.go).
+	s.initFunctions()
 	s.mux = http.NewServeMux()
 	s.api = s.newHuma()
 	s.register()
@@ -244,6 +259,11 @@ func (s *Server) Start(ctx context.Context) {
 	s.startData(ctx)    // database sizes and quota (ops_dbsize.go)
 	s.startRunops(ctx)  // cron ping cleanup, host memory pressure (ops_cronmon.go)
 	s.startRouter(ctx)  // uploaded certificate expiry warnings (ops_router.go)
+	s.startEgress(ctx)  // egress accounting (ops_egress.go, D89)
+	s.startSandboxes()  // sandbox timeouts (ops_sandbox.go, D90)
+	s.startAI(ctx)      // coding tasks: recover interrupted ones (ops_ai.go)
+	// Function triggers and runners (ops_functions.go).
+	s.startFunctions(ctx)
 	if s.host != nil {
 		cancel := s.host.OnEvent(func(e component.Event) {
 			select {
@@ -268,6 +288,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		s.stop()
 	}
 	s.deploy.Stop()
+	s.stopAI() // coding tasks, before their sandboxes (ops_ai.go)
+	s.stopSandboxes()
 	if s.iex != nil {
 		s.iex.Stop()
 	}
@@ -280,6 +302,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 // Handler is the root handler: middleware, API, live hub and web app.
 func (s *Server) Handler() http.Handler {
 	h := http.Handler(s.mux)
+	h = s.statusPageHandler(h) // the public status page at statuspage.path (ops_status.go)
 	h = s.idem.middleware(h)
 	h = s.authenticate(h)
 	cop := http.NewCrossOriginProtection() // Sec-Fetch-Site / Origin check against CSRF (Go 1.25)
@@ -288,6 +311,7 @@ func (s *Server) Handler() http.Handler {
 			s.log.Warn("ignoring trusted origin", "origin", o, "err", err)
 		}
 	}
+	cop.AddInsecureBypassPattern("/fn/") // public function triggers (ops_functions.go): anonymous, no cookie reaches them
 	cop.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusForbidden, "cross_origin", "Cross-origin request refused",
 			"This request came from another site. Add its origin to server.http.trusted_origins if it is yours.")

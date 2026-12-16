@@ -227,6 +227,9 @@ func (e *Engine) bindings(ctx context.Context, chain config.Chain, doc *domain.D
 			}
 			var enabled []*domain.ComponentInstance
 			for _, ci := range list {
+				if kind == KindIngress && IsExposure(ci) {
+					continue // an exposure fronts a router, it never is one (D88)
+				}
 				if ci.IsDefault {
 					id = ci.ID
 				}

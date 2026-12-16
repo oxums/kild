@@ -25,6 +25,9 @@ service NetworkService {
   rpc ListAttachments(ListAttachmentsRequest) returns (ListAttachmentsResponse);
   // Per-wire traffic samples, for the canvas hover bubble.
   rpc WatchTraffic(WatchTrafficRequest) returns (stream WatchTrafficResponse);
+  // Fetch a URL from inside the network, the way a workload with the given
+  // egress policy would (D89): "which address does the outside see?".
+  rpc Probe(ProbeRequest) returns (ProbeResponse);
 }
 
 enum AttachmentKind {
@@ -44,6 +47,11 @@ message Capabilities {
   bool traffic_counters = 7;
   bool cross_environment = 8; // "reachable from other environments"
   bool limits = 9; // honours Attach limits (rates, block) and reports per-attachment byte counters
+  // Egress (D89).
+  bool egress_allowlist = 10; // honours EgressPolicy.allowlist, allow_cidrs and allow_domains
+  bool egress_paths = 11; // honours EgressPolicy.path (WireGuard next hop, TCP redirect)
+  bool egress_counters = 12; // reports Attachment.egress_tx_bytes / egress_rx_bytes
+  bool probe = 13; // implements Probe
 }
 
 message GetCapabilitiesRequest {}
@@ -116,6 +124,50 @@ message AttachRequest {
   // Bandwidth limits (D47). Attach again with new limits to change them in
   // place; the address and namespace stay.
   Limits limits = 6;
+  // What the workload may reach outside its environment network and the
+  // path it takes (D89). Unset: the node's policy, out through the host.
+  // Attach again to change it in place.
+  EgressPolicy egress = 7;
+}
+
+// EgressPolicy is the core's egress policy for one workload (D89). The node's
+// deny list (metadata, private and special-purpose ranges) always applies
+// first; an allow-list cannot reopen what it denies.
+message EgressPolicy {
+  // Only allow_cidrs and the addresses allow_domains resolve to may be
+  // reached; DNS to the network's resolver always works.
+  bool allowlist = 1;
+  repeated string allow_cidrs = 2; // "203.0.113.0/24", "2001:db8::/32", "198.51.100.7"
+  // Names the workload may reach once it has resolved them through the
+  // network's resolver: "api.stripe.com", "*.github.com" (any depth below).
+  repeated string allow_domains = 3;
+  // The path out. Unset: masquerade through the host (e/direct).
+  EgressPath path = 4;
+}
+
+// EgressPath is how an egress component's traffic leaves (D89). Exactly one
+// of wireguard and redirect_tcp_port is set.
+message EgressPath {
+  // Stable per egress instance and project: workloads with the same id share
+  // one device or redirect.
+  string id = 1;
+  // l3: a WireGuard tunnel the network component brings up as its own
+  // device, with a routing table and a firewall mark for this path.
+  WireGuardPath wireguard = 2;
+  // l7: every TCP connection leaving is redirected to this port on the
+  // network's gateway address, where the egress component's transparent
+  // proxy reads the original destination. UDP other than DNS is refused.
+  uint32 redirect_tcp_port = 3;
+}
+
+message WireGuardPath {
+  string private_key = 1; // base64; travels only over the component socket
+  string address = 2; // the tunnel address with its prefix, "10.73.0.2/32"
+  string peer_public_key = 3;
+  string endpoint = 4; // "gw.example.com:51820"
+  uint32 mtu = 5; // 0: 1420
+  uint32 keepalive_seconds = 6; // 0: 25
+  string preshared_key = 7; // optional
 }
 
 // Limits apply to one attachment. Zero means unlimited.
@@ -141,6 +193,12 @@ message Attachment {
   // quotas; a value lower than the last one means the counter was reset.
   uint64 rx_bytes = 11;
   uint64 tx_bytes = 12;
+  EgressPolicy egress = 13;
+  // Bytes sent to (tx) and received from (rx) destinations outside the
+  // environment network since it was attached: what egress accounting bills
+  // (D89). Same reset rule as rx_bytes.
+  uint64 egress_tx_bytes = 14;
+  uint64 egress_rx_bytes = 15;
 }
 
 message AttachResponse {
@@ -186,4 +244,17 @@ message WireSample {
 message WatchTrafficResponse {
   int64 time_ms = 1;
   repeated WireSample wires = 2;
+}
+
+message ProbeRequest {
+  string network_id = 1;
+  string url = 2; // http or https
+  EgressPolicy egress = 3; // the policy to probe with; unset: the node's default
+  uint32 timeout_ms = 4; // 0: 10 seconds
+}
+
+message ProbeResponse {
+  uint32 status = 1; // HTTP status; 0 when the request failed
+  string body = 2; // the first 4 KiB
+  string error = 3; // why it failed, and how to fix it
 }

@@ -4,6 +4,54 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type AiModel = {
+    contextTokens: number;
+    default: boolean;
+    id: string;
+    maxOutputTokens: number;
+    name: string;
+};
+
+export type AiStatus = {
+    /**
+     * assistant.enabled here
+     */
+    assistant: boolean;
+    /**
+     * coding.enabled here
+     */
+    coding: boolean;
+    /**
+     * The model asked here (ai.model, else the provider's default).
+     */
+    model?: string;
+    models: Array<AiModel> | null;
+    /**
+     * ai.spend.monthly_tokens (0: none).
+     */
+    monthlyTokenLimit: number;
+    /**
+     * Why no model can be asked, and how to fix it.
+     */
+    problem?: string;
+    /**
+     * The provider caches the stable prefix of each request.
+     */
+    promptCaching: boolean;
+    /**
+     * The ai* instance in use.
+     */
+    provider?: string;
+    /**
+     * anthropic, openai-compat, fake…
+     */
+    providerKind?: string;
+    /**
+     * This workspace's tokens this month.
+     */
+    usage?: MonthUsage;
+};
+
 export type AcceptInBody = {
     /**
      * New account, when the invite names no email.
@@ -184,6 +232,26 @@ export type ApproveInBody = {
      * The head commit you reviewed. When set and the pull request moved on since, nothing is approved (409).
      */
     commit?: string;
+};
+
+export type AssistantList = {
+    items: Array<ConversationView> | null;
+};
+
+export type AssistantSend = {
+    /**
+     * Continue this conversation; empty starts one.
+     */
+    conversationId?: string;
+    /**
+     * The environment the user is looking at (its project, settings and spend apply).
+     */
+    environmentId?: string;
+    /**
+     * The project, when no environment is open.
+     */
+    projectId?: string;
+    text: string;
 };
 
 export type Attempt = {
@@ -766,6 +834,28 @@ export type CapOutBody = {
     supported: boolean;
 };
 
+export type CapRoverInput = {
+    /**
+     * The app's name ($$cap_appname); default app.
+     */
+    appName?: string;
+    branch?: string;
+    /**
+     * captain-definition (JSON) or a one-click app (YAML).
+     */
+    definition: string;
+    /**
+     * captain-definition: the app's git repository (https URL or owner/name).
+     */
+    repository?: string;
+    /**
+     * One-click variables by id ($$cap_db_pass or cap_db_pass); missing ones take their defaults.
+     */
+    values?: {
+        [key: string]: string;
+    };
+};
+
 export type Capability = {
     enabled: boolean;
     /**
@@ -1066,6 +1156,13 @@ export type CheckInBody = {
     token: string;
 };
 
+export type CheckInBody1 = {
+    /**
+     * The environment whose network the check runs in.
+     */
+    environmentId: string;
+};
+
 export type CheckOutBody = {
     /**
      * True when the token is the newest setup token and setup is not complete yet.
@@ -1114,6 +1211,62 @@ export type CloneInBody = {
     name?: string;
 };
 
+export type CodingTask = {
+    baseBranch: string;
+    branch: string;
+    /**
+     * Files the agent changed.
+     */
+    changed?: Array<string> | null;
+    createdAt: string;
+    createdBy: string;
+    environmentId: string;
+    finishedAt?: string;
+    /**
+     * Runs unattended and opens a pull request; false: a workspace that waits for messages.
+     */
+    headless: boolean;
+    /**
+     * code_… id.
+     */
+    id: string;
+    /**
+     * What it is doing, or what went wrong and how to fix it.
+     */
+    message?: string;
+    projectId: string;
+    prompt: string;
+    pullRequest?: OpenedPr;
+    /**
+     * owner/name
+     */
+    repository: string;
+    sandboxId?: string;
+    /**
+     * The source provider instance (g*) that clones and opens the pull request.
+     */
+    source: string;
+    state: 'queued' | 'booting' | 'cloning' | 'working' | 'idle' | 'proposing' | 'done' | 'failed' | 'cancelled';
+    title: string;
+    updatedAt: string;
+    usage?: TokenUsage;
+    workspaceId?: string;
+};
+
+export type CodingTaskList = {
+    items: Array<CodingTask> | null;
+};
+
+export type CodingTaskView = {
+    events: Array<LoopEvent> | null;
+    /**
+     * The preview environment of its pull request, once the forge's webhook created it.
+     */
+    previewEnvironmentId?: string;
+    previewState?: string;
+    task: CodingTask;
+};
+
 export type ComponentApplyResult = {
     component: string;
     /**
@@ -1143,6 +1296,7 @@ export type ComponentDefinition = {
     binary?: string;
     id: string;
     mode: string;
+    package?: ComponentPackageRef;
 };
 
 export type ComponentGrant = {
@@ -1168,10 +1322,13 @@ export type ComponentInfo = {
     kind: string;
     liveReload: boolean;
     mode: string;
+    package?: ComponentPackageRef;
     provides?: Array<string> | null;
     role?: string;
     schemaIssues?: Array<SchemaIssue> | null;
     secretPaths?: Array<string> | null;
+    stability?: string;
+    tier: string;
     version: string;
 };
 
@@ -1183,6 +1340,70 @@ export type ComponentLogLine = {
     msg: string;
     stream: string;
     time: string;
+};
+
+export type ComponentPackageRef = {
+    /**
+     * File name in the drop-in folder.
+     */
+    file: string;
+    /**
+     * minisign key id of the signature.
+     */
+    keyId?: string;
+    publisher?: string;
+    sha256: string;
+    /**
+     * Whose key signed it; empty: unsigned (or a key nobody trusts, loaded because unsigned packages are allowed).
+     */
+    signer?: string;
+    version: string;
+};
+
+export type ComponentPackageStatus = {
+    checkedAt: string;
+    contracts?: {
+        [key: string]: string;
+    };
+    description?: string;
+    /**
+     * Why it was refused and how to fix it.
+     */
+    error?: string;
+    /**
+     * File name in the drop-in folder.
+     */
+    file: string;
+    id?: string;
+    /**
+     * Instances of this component.
+     */
+    instances: number;
+    /**
+     * minisign key id of the signature.
+     */
+    keyId?: string;
+    kind?: string;
+    mode?: string;
+    /**
+     * This host's os/arch.
+     */
+    platform: string;
+    /**
+     * Builds the package carries.
+     */
+    platforms?: Array<string> | null;
+    publisher?: string;
+    sha256: string;
+    /**
+     * Whose key signed it; empty: unsigned (or a key nobody trusts, loaded because unsigned packages are allowed).
+     */
+    signer?: string;
+    size: number;
+    stability?: string;
+    state: string;
+    tier?: string;
+    version: string;
 };
 
 export type ComponentProposal = {
@@ -1276,11 +1497,19 @@ export type ComponentView = {
     mode: string;
     name: string;
     nextRetryAt?: string;
+    /**
+     * The drop-in package it runs from.
+     */
+    package?: ComponentPackageRef;
     restarts: number;
     secretsSet?: Array<string> | null;
     since: string;
     state: string;
     stateMessage?: string;
+    /**
+     * Published support tier: official, verified, community or experimental.
+     */
+    tier?: string;
     updatedAt: string;
     version?: string;
 };
@@ -1357,6 +1586,46 @@ export type ConnectedVar = {
     value: string;
 };
 
+export type Consumer = {
+    /**
+     * Messages per invocation (0: functions.queue.batch_size).
+     */
+    batchSize?: number;
+    /**
+     * Queue name in this environment.
+     */
+    queue: string;
+    /**
+     * How long a batch is hidden from other consumers while it runs (0: queue.default.visibility_timeout).
+     */
+    visibilityTimeoutMs?: number;
+};
+
+export type ConversationItem = {
+    role: 'user' | 'assistant';
+    text: string;
+    tools?: Array<ConversationTool> | null;
+};
+
+export type ConversationTool = {
+    id: string;
+    input?: unknown;
+    isError?: boolean;
+    name: string;
+    result?: string;
+};
+
+export type ConversationView = {
+    createdAt: string;
+    environmentId?: string;
+    id: string;
+    items?: Array<ConversationItem> | null;
+    pinned?: boolean;
+    projectId?: string;
+    title: string;
+    updatedAt: string;
+};
+
 export type CopyBucketObjectsResponse = {
     copied: number;
 };
@@ -1374,6 +1643,10 @@ export type CopyInBody = {
      * Destination key (or folder, ending in /).
      */
     to: string;
+};
+
+export type Count = {
+    count: number;
 };
 
 export type CountOutBody = {
@@ -1432,6 +1705,19 @@ export type CreateInBody = {
 };
 
 export type CreateInBody1 = {
+    /**
+     * The first update: what is happening, in plain words.
+     */
+    body: string;
+    impact: 'none' | 'minor' | 'major' | 'critical';
+    /**
+     * Default investigating.
+     */
+    status?: 'investigating' | 'identified' | 'monitoring' | 'resolved' | '';
+    title: string;
+};
+
+export type CreateInBody2 = {
     /**
      * The key stops working then; absent: never.
      */
@@ -1753,6 +2039,17 @@ export type Dependency = {
     service: string;
 };
 
+export type DeployKey = {
+    /**
+     * OpenSSH private key: paste it into the g/git instance's SSH private key field. Kild does not keep it.
+     */
+    privateKey: string;
+    /**
+     * Add it as a read-only deploy key on the repository's host.
+     */
+    publicKey: string;
+};
+
 export type DeployTemplateInput = {
     /**
      * A resource id: it gets the first service's connection variables (DATABASE_URL…), which draws the wire.
@@ -1817,12 +2114,20 @@ export type DeploymentTransition = {
 };
 
 export type DeploymentView = {
+    /**
+     * The CPU architecture it was built for and runs on (amd64, arm64, riscv64); empty on deployments made before architectures could be chosen (they ran on the host's).
+     */
+    architecture?: string;
     attempt: number;
     buildFinishedAt?: string;
     buildStartedAt?: string;
     commitSha?: string;
     containerBackend?: string;
     createdAt: string;
+    /**
+     * It runs under emulation (QEMU): its architecture is not the server's, so it runs several times slower (D91).
+     */
+    emulated?: boolean;
     environmentId: string;
     finishedAt?: string;
     id: string;
@@ -1901,9 +2206,9 @@ export type DetectInBody = {
      */
     branch?: string;
     /**
-     * The service's builder setting. Default auto: a Dockerfile if there is one, else Railpack. actions: b/gh (a GitHub Actions artifact).
+     * The service's builder setting. Default auto: a Dockerfile if there is one, else Nixpacks when a nixpacks.toml is there, else Railpack. actions: b/gh (a GitHub Actions artifact). nixpacks: b/nixpacks.
      */
-    builder?: 'auto' | 'dockerfile' | 'buildpacks' | 'railpack' | 'static' | 'actions';
+    builder?: 'auto' | 'dockerfile' | 'buildpacks' | 'railpack' | 'static' | 'actions' | 'nixpacks';
     commit?: string;
     dockerfilePath?: string;
     /**
@@ -2054,6 +2359,156 @@ export type DuplicateResult = {
      * mode apply or deploy: the revision holding the copy.
      */
     revision?: number;
+};
+
+export type Effective = {
+    /**
+     * Project (or environment) entries followed by the service's own; under a project allow-list, only the service's entries inside it (or the project's when it has none).
+     */
+    allow: Array<string> | null;
+    /**
+     * Service entries outside the project's allow-list: ignored, because that list is a hard limit. Add them in Project → Egress to allow them.
+     */
+    ignored?: Array<string> | null;
+    /**
+     * Egress component instance; empty: straight out through the host.
+     */
+    instance?: string;
+    mode: 'open' | 'allowlist';
+};
+
+export type EgressCheckResult = {
+    /**
+     * Why it failed and how to fix it.
+     */
+    error?: string;
+    /**
+     * The address the egress path should leave from, when known.
+     */
+    expected?: string;
+    /**
+     * Observed equals expected (false when nothing is expected).
+     */
+    match: boolean;
+    /**
+     * Network instance the probe ran in.
+     */
+    network: string;
+    /**
+     * The address the check URL saw.
+     */
+    observed?: string;
+    /**
+     * HTTP status of the check URL; 0 when it failed.
+     */
+    status: number;
+    tookMs: number;
+    url: string;
+};
+
+export type EgressInstanceView = {
+    /**
+     * e/gateway, e/ts, …
+     */
+    component: string;
+    enabled: boolean;
+    exitNode: boolean;
+    id: string;
+    /**
+     * l3 (a next hop) and/or l7 (a proxy).
+     */
+    kinds?: Array<string> | null;
+    /**
+     * What is wrong with this project's path and how to fix it.
+     */
+    message?: string;
+    name: string;
+    privateDest: boolean;
+    publicAddress?: string;
+    /**
+     * This project's path is up; absent when the project does not use it or it cannot say.
+     */
+    ready?: boolean;
+    stableIp: boolean;
+    /**
+     * Why the instance could not be asked (it is stopped or crashed).
+     */
+    unreachable?: string;
+};
+
+export type EgressPathView = {
+    /**
+     * What is wrong and how to fix it.
+     */
+    message?: string;
+    pathId: string;
+    projectId: string;
+    publicAddress?: string;
+    ready: boolean;
+};
+
+export type EgressSetupView = {
+    /**
+     * What to do with the script and its output.
+     */
+    help: string;
+    paths: Array<EgressPathView> | null;
+    /**
+     * Run once at the far end (e/gateway: as root on the VPS). Empty: nothing to set up.
+     */
+    script: string;
+};
+
+export type EgressUpdate = {
+    /**
+     * Names and address ranges; replaces the project's list.
+     */
+    allow?: Array<string>;
+    /**
+     * Egress component instance id; empty string: straight out through this host.
+     */
+    instance?: string;
+    mode?: 'open' | 'allowlist';
+    /**
+     * Setting keys to clear at project scope (inherit again): mode, allow, instance.
+     */
+    reset?: Array<string> | null;
+};
+
+export type EgressUsage = {
+    environmentId: string;
+    /**
+     * Start of the hour, UTC.
+     */
+    hour: string;
+    projectId: string;
+    resourceId: string;
+    /**
+     * Bytes received back.
+     */
+    rxBytes: number;
+    /**
+     * Bytes sent out.
+     */
+    txBytes: number;
+};
+
+export type EgressView = {
+    allow: Array<string> | null;
+    checkUrl: string;
+    /**
+     * Egress component instance; empty: straight out through this host (e/direct).
+     */
+    instance: string;
+    instances: Array<EgressInstanceView> | null;
+    mode: 'open' | 'allowlist';
+    projectId: string;
+    /**
+     * Per setting key: default, file, env or override, and the scope it came from.
+     */
+    sources: {
+        [key: string]: string;
+    };
 };
 
 export type EmptyBucketResponse = {
@@ -2325,6 +2780,37 @@ export type ExportView = {
     trigger: 'manual' | 'schedule';
 };
 
+export type ExposureRouteView = {
+    /**
+     * What is missing and how to fix it.
+     */
+    message?: string;
+    publicUrls: Array<string> | null;
+    resourceId?: string;
+    routeId: string;
+    state: 'pending' | 'ready' | 'error' | 'unknown';
+};
+
+export type ExposureView = {
+    /**
+     * n/cf or n/ts.
+     */
+    component: string;
+    enabled: boolean;
+    /**
+     * Hosts it can publish end in one of these (n/cf: the zone; n/ts: the tailnet's MagicDNS name). Empty: any, or not known yet.
+     */
+    hostSuffixes: Array<string> | null;
+    id: string;
+    isDefault: boolean;
+    name: string;
+    routes: Array<ExposureRouteView> | null;
+    /**
+     * Why it could not be asked (stopped, crashed, still starting).
+     */
+    unreachable?: string;
+};
+
 export type ExtView = {
     /**
      * The running image has it.
@@ -2351,6 +2837,14 @@ export type ExtendInBody = {
 export type FieldChange = {
     after: unknown;
     before: unknown;
+    path: string;
+};
+
+export type File = {
+    content: string;
+    /**
+     * Relative, slash-separated: index.ts, lib/util.ts.
+     */
     path: string;
 };
 
@@ -2556,6 +3050,241 @@ export type FixPermissionsResult = {
      * Entries that vanished or couldn't be read mid-walk.
      */
     skipped: number;
+};
+
+export type FlagView = {
+    default: boolean;
+    description?: string;
+    /**
+     * What applies: the project's value when asked for one, else the instance's.
+     */
+    enabled: boolean;
+    /**
+     * Value for the whole instance.
+     */
+    instance: boolean;
+    /**
+     * Config key, e.g. flags.assistant or sandbox.enabled.
+     */
+    key: string;
+    /**
+     * Env var or file that fixes the instance value.
+     */
+    locked?: string;
+    /**
+     * A project may override the instance value.
+     */
+    perProject: boolean;
+    /**
+     * The project's own override, when it has one.
+     */
+    project?: boolean;
+    /**
+     * Where Enabled comes from.
+     */
+    source: string;
+    stage: 'experimental' | 'beta' | 'stable';
+    title: string;
+};
+
+export type ForgeOAuthStatus = {
+    /**
+     * Signed in: the component holds a token pair and refreshes it.
+     */
+    connected: boolean;
+    /**
+     * The instance has an OAuth application (client id and secret).
+     */
+    enabled: boolean;
+    /**
+     * The account it is signed in as.
+     */
+    login: string;
+};
+
+export type FunctionCheck = {
+    errors: Array<string> | null;
+    tier?: string;
+    warnings: Array<string> | null;
+};
+
+export type FunctionInput = {
+    /**
+     * Deploy it at once (default true).
+     */
+    deploy?: boolean;
+    /**
+     * f/oci: the image to run (it serves HTTP on $PORT).
+     */
+    image?: string;
+    name: string;
+    /**
+     * Where it goes on the canvas.
+     */
+    position?: Position;
+    /**
+     * f/source: the language. Default node.
+     */
+    preset?: 'node' | 'bun' | 'python' | '';
+    /**
+     * Anyone may call it at /fn/{id}/.
+     */
+    public?: boolean;
+    /**
+     * Runner instance id; empty: functions.instance, the default runner, or the only one.
+     */
+    runner?: string;
+};
+
+export type FunctionRunnerView = {
+    /**
+     * Its runtime is installed and it can run functions.
+     */
+    available: boolean;
+    /**
+     * f/deno, f/workerd, f/source, f/oci…
+     */
+    component: string;
+    enabled: boolean;
+    /**
+     * Why it could not be asked (stopped, crashed).
+     */
+    error?: string;
+    id: string;
+    isDefault: boolean;
+    isolation?: string;
+    languages?: Array<string> | null;
+    maxTimeoutMs?: number;
+    name: string;
+    /**
+     * It enforces per-function permissions (hosts, variables, files).
+     */
+    permissions: boolean;
+    /**
+     * Languages it builds from files (f/source: node, bun, python).
+     */
+    presets?: Array<string> | null;
+    runtimes?: Array<string> | null;
+    /**
+     * isolate: runs the code in its own runtime; process: builds a container.
+     */
+    tier?: 'isolate' | 'process' | '';
+    /**
+     * Why not, and the exact command that fixes it.
+     */
+    unavailableReason?: string;
+};
+
+export type FunctionSave = {
+    /**
+     * The revision the editor loaded: a newer one is refused (someone else saved meanwhile) unless 0.
+     */
+    baseRevision?: number;
+    /**
+     * Deploy the saved code (default true).
+     */
+    deploy?: boolean;
+    /**
+     * The revision's message; default "Edit <name>".
+     */
+    message?: string;
+    /**
+     * Move it to another runner instance; empty: keep its runner.
+     */
+    runner?: string;
+    spec: Spec;
+};
+
+export type FunctionSaved = {
+    deployment?: DeploymentView;
+    function: FunctionView;
+    revision: number;
+    warnings: Array<string> | null;
+};
+
+export type FunctionTest = {
+    body?: string;
+    /**
+     * schedule: the cron expression the event carries (default: its first schedule).
+     */
+    cron?: string;
+    headers?: {
+        [key: string]: string;
+    };
+    /**
+     * queue: the message bodies of the test batch (nothing is sent to the real queue).
+     */
+    messages?: Array<unknown> | null;
+    /**
+     * Default GET (POST with a body).
+     */
+    method?: string;
+    /**
+     * Default /.
+     */
+    path?: string;
+    /**
+     * Without the ?.
+     */
+    query?: string;
+    /**
+     * Default http.
+     */
+    trigger?: 'http' | 'schedule' | 'queue' | '';
+};
+
+export type FunctionTestResult = {
+    /**
+     * The body is binary, base64-encoded.
+     */
+    base64: boolean;
+    body: string;
+    headers: {
+        [key: string]: string;
+    };
+    invocation: Invocation;
+    status: number;
+};
+
+export type FunctionView = {
+    bindings?: {
+        [key: string]: string;
+    };
+    deployedFromRevision?: number;
+    environmentId: string;
+    id: string;
+    /**
+     * Where members and API tokens reach it: /v1/functions/{id}/invoke/.
+     */
+    invokePath: string;
+    /**
+     * The newest deployment (it may still be deploying, or have failed).
+     */
+    latest?: DeploymentView;
+    name: string;
+    projectId: string;
+    /**
+     * Where anyone reaches it when http.public is on: /fn/{id}/.
+     */
+    publicPath: string;
+    /**
+     * The environment's head revision the spec is from.
+     */
+    revision: number;
+    /**
+     * Its runner instance id (empty: none is set up).
+     */
+    runner?: string;
+    /**
+     * Why no runner could be picked.
+     */
+    runnerError?: string;
+    schedules: Array<ScheduleView> | null;
+    /**
+     * The deployment that answers now.
+     */
+    serving?: DeploymentView;
+    spec: Spec;
 };
 
 export type GateApprovalRule = {
@@ -2931,6 +3660,13 @@ export type GroupMapping = {
     workspaceId?: string;
 };
 
+export type Http = {
+    /**
+     * Anyone may call /fn/{id}/…, without signing in. Off: only signed-in members and API tokens that may deploy, at /v1/functions/{id}/invoke/….
+     */
+    public: boolean;
+};
+
 export type HeaderOp = {
     name: string;
     /**
@@ -2947,6 +3683,23 @@ export type HeaderOp = {
 export type HealthResponse = {
     status: string;
     version: string;
+};
+
+export type HerokuInput = {
+    /**
+     * app.json.
+     */
+    appJson?: string;
+    branch?: string;
+    /**
+     * heroku config --json, or KEY=value lines (heroku config --shell).
+     */
+    configVars?: string;
+    procfile?: string;
+    /**
+     * The app's git repository (https URL or owner/name); empty: app.json's repository.
+     */
+    repository?: string;
 };
 
 export type HistoryEntry = {
@@ -3065,6 +3818,12 @@ export type HostMemoryView = {
      * Why the host counts as short of memory now; empty when it does not.
      */
     pressured?: string;
+};
+
+export type HourUsage = {
+    hour: string;
+    rxBytes: number;
+    txBytes: number;
 };
 
 export type HubStats = {
@@ -3399,6 +4158,40 @@ export type IdsInBody = {
     ids: Array<string> | null;
 };
 
+export type ImportInput = {
+    caprover?: CapRoverInput;
+    from: 'railway' | 'heroku' | 'caprover';
+    heroku?: HerokuInput;
+    railway?: RailwayImportInput;
+};
+
+export type ImportPreview = {
+    plan: TemplatePlan;
+    result: Result;
+};
+
+export type ImportStageInput = {
+    /**
+     * The preview's config: healthcheckPath, preDeployCommand and cronSchedule by service key.
+     */
+    config?: {
+        [key: string]: {
+            [key: string]: unknown;
+        };
+    };
+    envFiles?: {
+        [key: string]: string;
+    };
+    /**
+     * Service keys to leave out.
+     */
+    skip?: Array<string> | null;
+    /**
+     * The template from the preview (edit it if you like).
+     */
+    source: string;
+};
+
 export type InboxItem = {
     body?: string;
     createdAt: string;
@@ -3424,6 +4217,19 @@ export type InboxPage = {
      * Unread entries, counted up to notify.inbox.unread_cap.
      */
     unread: number;
+};
+
+export type Incident = {
+    createdAt: string;
+    id: string;
+    impact: 'none' | 'minor' | 'major' | 'critical';
+    resolvedAt?: string;
+    status: 'investigating' | 'identified' | 'monitoring' | 'resolved';
+    title: string;
+    /**
+     * Newest first.
+     */
+    updates: Array<Update> | null;
 };
 
 export type Info = {
@@ -3566,6 +4372,33 @@ export type InviteView = {
     workspaceRole?: string;
 };
 
+export type Invocation = {
+    at: string;
+    deploymentId?: string;
+    /**
+     * Schedule: the cron expression; queue: the queue and message count.
+     */
+    detail?: string;
+    durationMs: number;
+    /**
+     * Why it failed, and what to do.
+     */
+    error?: string;
+    functionId: string;
+    id: string;
+    /**
+     * Its first log lines (functions.invocations.log_lines).
+     */
+    logs?: Array<string> | null;
+    method?: string;
+    path?: string;
+    /**
+     * HTTP status the function answered; 0 when it could not be reached.
+     */
+    status: number;
+    trigger: 'http' | 'schedule' | 'queue' | 'test';
+};
+
 export type Item = {
     /**
      * Who caused it: a user id, or "system".
@@ -3689,12 +4522,22 @@ export type LifetimeViewPrDefaultStruct = {
     days: number;
 };
 
+export type Limits = {
+    concurrency?: number;
+    memoryMb?: number;
+    timeoutMs?: number;
+};
+
 export type ListBucketKeysResponse = {
     items: Array<BucketKeyView> | null;
 };
 
 export type ListBucketsResponse = {
     items: Array<BucketView> | null;
+};
+
+export type ListFlagsResponse = {
+    items: Array<FlagView> | null;
 };
 
 export type ListAuditEntry = {
@@ -3709,6 +4552,11 @@ export type ListBackup = {
 
 export type ListDeploymentView = {
     items: Array<DeploymentView> | null;
+    next?: string;
+};
+
+export type ListInvocation = {
+    items: Array<Invocation> | null;
     next?: string;
 };
 
@@ -3753,11 +4601,20 @@ export type ListOutBody5 = {
 };
 
 export type ListOutBody6 = {
-    items: Array<CronMonitorView> | null;
+    items: Array<ExposureView> | null;
 };
 
 export type ListOutBody7 = {
+    items: Array<CronMonitorView> | null;
+};
+
+export type ListOutBody8 = {
     items: Array<CanvasNote> | null;
+};
+
+export type ListQueueMessageView = {
+    items: Array<QueueMessageView> | null;
+    next?: string;
 };
 
 export type ListRestore = {
@@ -3852,6 +4709,20 @@ export type LogsOutBody = {
      * Pass as cursor for the next page.
      */
     next?: string;
+};
+
+export type LoopEvent = {
+    at: string;
+    input?: unknown;
+    isError?: boolean;
+    model?: string;
+    result?: string;
+    stopReason?: string;
+    text?: string;
+    tool?: string;
+    toolId?: string;
+    type: 'text' | 'tool_call' | 'tool_result' | 'turn' | 'error' | 'done' | 'user';
+    usage?: TokenUsage;
 };
 
 export type MaintInBody = {
@@ -4220,6 +5091,15 @@ export type Monitor = {
     windowSeconds?: number;
 };
 
+export type MonthUsage = {
+    cacheReadTokens: number;
+    inputTokens: number;
+    month: string;
+    outputTokens: number;
+    turns: number;
+    workspaceId: string;
+};
+
 export type Mount = {
     /**
      * volume or file
@@ -4231,6 +5111,10 @@ export type Mount = {
      * The volume resource's id.
      */
     volumeId?: string;
+};
+
+export type MsgInBody = {
+    text: string;
 };
 
 export type NewBucketKeyView = {
@@ -4274,6 +5158,33 @@ export type NewServiceInput = {
     name: string;
     position?: Position;
     source?: SourceView;
+};
+
+export type NewTask = {
+    /**
+     * Branch to start from and open the pull request against. Default: the repository's default branch.
+     */
+    baseBranch?: string;
+    /**
+     * true: run unattended and open a pull request. false: a workspace you talk to, which opens one when you ask.
+     */
+    headless: boolean;
+    /**
+     * What to do, as you would tell a colleague.
+     */
+    prompt: string;
+    /**
+     * owner/name of the repository.
+     */
+    repository: string;
+    /**
+     * Source provider instance (g*). Default: the one that can open pull requests.
+     */
+    source?: string;
+    /**
+     * Pull request title. Default: the prompt's first line.
+     */
+    title?: string;
 };
 
 export type Note = {
@@ -4445,6 +5356,13 @@ export type Occurrence = {
     until: string;
 };
 
+export type OpenedPr = {
+    baseCommit?: string;
+    commit: string;
+    number: number;
+    url: string;
+};
+
 export type OptionsOutBody = {
     limits: TokensLimits;
     scopes: Array<TokensScope> | null;
@@ -4476,6 +5394,45 @@ export type OtlpOutBody = {
     env: {
         [key: string]: string;
     };
+};
+
+export type PackageList = {
+    /**
+     * component.packages.allow_unsigned.
+     */
+    allowUnsigned: boolean;
+    /**
+     * The drop-in folder on the server.
+     */
+    dir: string;
+    items: Array<ComponentPackageStatus> | null;
+    /**
+     * This server's os/arch.
+     */
+    platform: string;
+    /**
+     * What each support tier promises.
+     */
+    tiers: Array<TierInfo> | null;
+    /**
+     * Keys in component.packages.trusted_keys.
+     */
+    trustedKeys: number;
+};
+
+export type Page = {
+    /**
+     * Open ones first, then resolved ones within statuspage.page.history_days.
+     */
+    incidents: Array<Incident> | null;
+    items: Array<StatuspageItem> | null;
+    overall: 'operational' | 'degraded' | 'partial_outage' | 'major_outage';
+    /**
+     * One line for the banner.
+     */
+    summary: string;
+    title: string;
+    updatedAt: string;
 };
 
 export type Pages = {
@@ -4552,11 +5509,29 @@ export type PasswordInBody = {
     password: string;
 };
 
+export type PatchInBody = {
+    pinned?: boolean;
+    title?: string;
+};
+
 export type PauseInBody = {
     /**
      * Shown on the webhook.
      */
     reason?: string;
+};
+
+export type Permissions = {
+    /**
+     * Extra environment variables it may read beyond its own.
+     */
+    env?: Array<string> | null;
+    /**
+     * Hosts it may connect to (host or host:port); * for any. Empty: the runner's default, within the project's egress policy.
+     */
+    net?: Array<string> | null;
+    read?: Array<string> | null;
+    write?: Array<string> | null;
 };
 
 export type PinInBody = {
@@ -4669,6 +5644,49 @@ export type PoolingView = {
      * The pooler resource.
      */
     resourceId?: string;
+};
+
+export type PortCheck = {
+    /**
+     * Why it failed or was skipped, and the fix.
+     */
+    detail?: string;
+    /**
+     * What was tried, e.g. "The router answers on 127.0.0.1:28221".
+     */
+    name: string;
+    result: 'ok' | 'failed' | 'skipped';
+};
+
+export type PortTest = {
+    at: string;
+    checks: Array<PortCheck> | null;
+    /**
+     * How to reach the port from elsewhere (WSL, firewalls).
+     */
+    hints?: Array<string> | null;
+    kind: 'tcp' | 'udp';
+    /**
+     * What is happening, why, and how to fix it.
+     */
+    message: string;
+    port: number;
+    /**
+     * The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port.
+     */
+    state: 'listening' | 'no_replica' | 'asleep' | 'refusing' | 'error' | 'not_running';
+    status?: RoutePort;
+};
+
+export type PortsOutBody = {
+    /**
+     * The service's public TCP/UDP ports a running deployment serves. A port of its settings that is missing is not deployed or not running.
+     */
+    items: Array<RoutePort> | null;
+    /**
+     * A route sync has run since the server started; false: states are not known yet.
+     */
+    synced: boolean;
 };
 
 export type PosInBody = {
@@ -5099,6 +6117,61 @@ export type QueryOutBody = {
     result: DbResult;
 };
 
+export type QueueConsumerView = {
+    batchSize?: number;
+    functionId: string;
+    name: string;
+};
+
+export type QueueMessageView = {
+    attempts: number;
+    /**
+     * The JSON it was sent with.
+     */
+    body: unknown;
+    createdAt: string;
+    id: string;
+    /**
+     * Why its last delivery failed.
+     */
+    lastError?: string;
+    maxAttempts: number;
+    state: 'ready' | 'inflight' | 'dead';
+    visibleAt: string;
+};
+
+export type QueueSendInput = {
+    /**
+     * Deliver them no sooner than this.
+     */
+    delaySeconds?: number;
+    /**
+     * Deliveries before a message is dead-lettered; 0: queue.default.max_attempts.
+     */
+    maxAttempts?: number;
+    /**
+     * Message bodies: any JSON value each.
+     */
+    messages: Array<unknown> | null;
+};
+
+export type QueueView = {
+    consumers: Array<QueueConsumerView> | null;
+    dead: number;
+    /**
+     * Ready but waiting for a retry delay.
+     */
+    delayed: number;
+    inflight: number;
+    name: string;
+    oldestReadyAt?: string;
+    queue: string;
+    /**
+     * Visible now.
+     */
+    ready: number;
+};
+
 export type QuietHours = {
     enabled: boolean;
     /**
@@ -5131,6 +6204,29 @@ export type QuotaReport = {
         [key: string]: number;
     };
     workspaceId: string;
+};
+
+export type RailwayImportInput = {
+    /**
+     * Without a token: railway.json or railway.toml (config as code) for one service.
+     */
+    config?: string;
+    /**
+     * Environment name or id; default production.
+     */
+    environment?: string;
+    /**
+     * With config: the service's name.
+     */
+    name?: string;
+    /**
+     * The project id (Project Settings › General, or the URL).
+     */
+    projectId?: string;
+    /**
+     * With config: the service's repository (https URL or owner/name).
+     */
+    repository?: string;
 };
 
 export type ReadInBody = {
@@ -5172,6 +6268,13 @@ export type RecoveryKeyView = {
      * The recovery file: the code with instructions.
      */
     text: string;
+};
+
+export type RedriveInBody = {
+    /**
+     * Dead messages to deliver again; empty: all of them.
+     */
+    ids?: Array<string> | null;
 };
 
 export type Ref = {
@@ -5464,6 +6567,10 @@ export type ResourceView = {
      */
     routeErrors?: Array<RouteError> | null;
     /**
+     * States of the public TCP/UDP ports a running deployment serves: listening, no running replica, asleep, the app refusing, or an error, with what the router saw. A port of the settings that is missing is not deployed or not running. Live: routes.status events.
+     */
+    routePorts?: Array<RoutePort> | null;
+    /**
      * Volumes: size, or the size group's max (shared).
      */
     sizeBytes?: number;
@@ -5564,35 +6671,30 @@ export type RestoreStep = {
 };
 
 export type Result = {
-    body?: string;
     /**
-     * The terminal rule's id.
+     * Service settings Compose has no field for (health check path, pre-deploy command, cron schedule), by service key; merged into the plan.
      */
-    decidedBy?: string;
-    location?: string;
-    outcome: 'service' | 'block' | 'redirect' | 'respond';
-    /**
-     * The path and query the service receives.
-     */
-    path: string;
-    /**
-     * Headers the service receives, after the rules.
-     */
-    requestHeaders?: {
+    config?: {
+        [key: string]: {
+            [key: string]: unknown;
+        };
+    };
+    envFiles?: {
         [key: string]: string;
     };
+    from: 'railway' | 'heroku' | 'caprover';
     /**
-     * Headers the rules put on the response (removed ones are empty).
+     * What was mapped with a caveat.
      */
-    responseHeaders?: {
-        [key: string]: string;
-    };
+    notes: Array<string> | null;
     /**
-     * Another service a route rule picked.
+     * The Kild template (Compose + x-kild). Edit it before staging if you like.
      */
-    service?: string;
-    status?: number;
-    steps: Array<RouterStep> | null;
+    source: string;
+    /**
+     * What could not be mapped, why, and the fix.
+     */
+    unmapped: Array<Unmapped> | null;
 };
 
 export type Revision = {
@@ -5693,6 +6795,60 @@ export type RouteError = {
     port: number;
 };
 
+export type RoutePort = {
+    /**
+     * Open TCP connections or UDP sessions now.
+     */
+    active: number;
+    checkedAt: string;
+    /**
+     * TCP connections or UDP sessions since the router started.
+     */
+    connections: number;
+    /**
+     * Running replicas behind the port.
+     */
+    endpoints: number;
+    kind: 'tcp' | 'udp';
+    /**
+     * The last failed connection from the router to the app.
+     */
+    lastError?: string;
+    lastErrorAt?: string;
+    /**
+     * The last connection the app accepted (or UDP reply).
+     */
+    lastOkAt?: string;
+    /**
+     * Where the router listens (0.0.0.0:p and [::]:p).
+     */
+    listenAddresses?: Array<string> | null;
+    /**
+     * What is happening, why, and how to fix it.
+     */
+    message: string;
+    /**
+     * The public port.
+     */
+    port: number;
+    /**
+     * Connections start with a PROXY protocol v2 header.
+     */
+    proxyProtocol?: boolean;
+    /**
+     * Connections or new UDP clients turned away (no replica, session limit).
+     */
+    refused: number;
+    /**
+     * The router instance serving it.
+     */
+    router: string;
+    /**
+     * listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); refusing: open, but the app refused the last connection; error: not open, or the router can't be reached.
+     */
+    state: 'listening' | 'no_replica' | 'asleep' | 'refusing' | 'error';
+};
+
 export type RouterError = {
     message: string;
     path: string;
@@ -5734,6 +6890,38 @@ export type RouterLimits = {
     maxPattern: number;
     maxRules: number;
     maxValues: number;
+};
+
+export type RouterResult = {
+    body?: string;
+    /**
+     * The terminal rule's id.
+     */
+    decidedBy?: string;
+    location?: string;
+    outcome: 'service' | 'block' | 'redirect' | 'respond';
+    /**
+     * The path and query the service receives.
+     */
+    path: string;
+    /**
+     * Headers the service receives, after the rules.
+     */
+    requestHeaders?: {
+        [key: string]: string;
+    };
+    /**
+     * Headers the rules put on the response (removed ones are empty).
+     */
+    responseHeaders?: {
+        [key: string]: string;
+    };
+    /**
+     * Another service a route rule picked.
+     */
+    service?: string;
+    status?: number;
+    steps: Array<RouterStep> | null;
 };
 
 export type RouterStep = {
@@ -5814,6 +7002,11 @@ export type RunInBody = {
      * Which source to run (its index in from); default: the first command source.
      */
     index?: number;
+};
+
+export type RunnerLog = {
+    lines: Array<V1LogLine> | null;
+    nextSeq: number;
 };
 
 export type SshInfo = {
@@ -5957,6 +7150,168 @@ export type SsoProviderView = {
     updatedAt: string;
 };
 
+export type Sandbox = {
+    /**
+     * The container backend instance it runs on.
+     */
+    backend: string;
+    /**
+     * Its backend can pause, resume and snapshot it.
+     */
+    canCheckpoint: boolean;
+    /**
+     * vCPUs.
+     */
+    cpu: number;
+    createdAt: string;
+    createdBy?: string;
+    environmentId: string;
+    /**
+     * The snapshot it started from.
+     */
+    fromSnapshot?: string;
+    /**
+     * sandbox_… id.
+     */
+    id: string;
+    image: string;
+    memoryBytes: number;
+    /**
+     * What it is doing, or what went wrong and how to fix it.
+     */
+    message?: string;
+    /**
+     * The caller's own key/values (E2B metadata).
+     */
+    metadata?: {
+        [key: string]: string;
+    };
+    name: string;
+    network: 'isolated' | 'private' | 'none';
+    pausedAt?: string;
+    projectId: string;
+    state: 'creating' | 'running' | 'pausing' | 'paused' | 'resuming' | 'stopped' | 'failed';
+    /**
+     * When sandbox.timeout_action happens unless setTimeout moves it.
+     */
+    timeoutAt: string;
+    updatedAt: string;
+};
+
+export type SandboxCreate = {
+    /**
+     * vCPUs. Default: sandbox.cpu.default; at most sandbox.cpu.max.
+     */
+    cpu?: number;
+    /**
+     * Environment variables of its main process and every command.
+     */
+    env?: {
+        [key: string]: string;
+    };
+    /**
+     * Image to start from. Default: sandbox.image. Ignored with snapshot.
+     */
+    image?: string;
+    /**
+     * Default: sandbox.memory.default; at most sandbox.memory.max.
+     */
+    memoryBytes?: number;
+    /**
+     * Your own key/values, returned as given.
+     */
+    metadata?: {
+        [key: string]: string;
+    };
+    /**
+     * Display name. Default: the id's last characters.
+     */
+    name?: string;
+    /**
+     * Default: sandbox.network.
+     */
+    network?: 'isolated' | 'private' | 'none' | '';
+    /**
+     * Start from this snapshot instead: its memory and files, exactly as they were.
+     */
+    snapshot?: string;
+    /**
+     * Lifetime before sandbox.timeout_action. Default: sandbox.timeout; at most sandbox.timeout_max.
+     */
+    timeoutSeconds?: number;
+};
+
+export type SandboxExec = {
+    /**
+     * Or the program and its arguments, run directly (no shell).
+     */
+    args?: Array<string> | null;
+    /**
+     * A shell command line, run with /bin/sh -c.
+     */
+    command?: string;
+    /**
+     * Working directory. Default: the image's.
+     */
+    cwd?: string;
+    env?: {
+        [key: string]: string;
+    };
+    /**
+     * Sent to its standard input, which is then closed.
+     */
+    stdin?: string;
+    /**
+     * Stop waiting after this long (exit code 124). Default: sandbox.exec.timeout.
+     */
+    timeoutMs?: number;
+};
+
+export type SandboxExecResult = {
+    durationMs: number;
+    exitCode: number;
+    stderr: string;
+    stdout: string;
+    /**
+     * It ran past its timeout; the exit code is 124.
+     */
+    timedOut?: boolean;
+    /**
+     * Output passed sandbox.exec.max_output_bytes and was cut.
+     */
+    truncated?: boolean;
+};
+
+export type SandboxList = {
+    items: Array<Sandbox> | null;
+};
+
+export type SandboxSnapshot = {
+    backend: string;
+    cpu: number;
+    createdAt: string;
+    createdBy?: string;
+    environmentId: string;
+    /**
+     * sbsnap_… id (the backend's checkpoint id).
+     */
+    id: string;
+    image: string;
+    memoryBytes: number;
+    name: string;
+    network: string;
+    projectId: string;
+    /**
+     * The sandbox it was taken from (it may be gone).
+     */
+    sandboxId: string;
+    sizeBytes: number;
+};
+
+export type SandboxSnapshotList = {
+    items: Array<SandboxSnapshot> | null;
+};
+
 export type Saved = {
     error?: string;
     id: string;
@@ -5994,6 +7349,37 @@ export type SchedInBody = {
      * IANA zone it was picked in (shown back); empty: UTC.
      */
     timeZone?: string;
+};
+
+export type Schedule = {
+    /**
+     * Five fields (minute hour day month weekday) or @hourly, @daily…
+     */
+    cron: string;
+    /**
+     * A firing missed while Kild was down: skip it (default) or run it once.
+     */
+    missed?: 'skip' | 'once';
+    /**
+     * IANA name, e.g. Europe/Rome. Empty: functions.schedule.timezone.
+     */
+    timezone?: string;
+};
+
+export type ScheduleView = {
+    /**
+     * Five fields (minute hour day month weekday) or @hourly, @daily…
+     */
+    cron: string;
+    /**
+     * A firing missed while Kild was down: skip it (default) or run it once.
+     */
+    missed?: 'skip' | 'once';
+    next?: string;
+    /**
+     * IANA name, e.g. Europe/Rome. Empty: functions.schedule.timezone.
+     */
+    timezone?: string;
 };
 
 export type SchemaIssue = {
@@ -6040,6 +7426,10 @@ export type SendInBody = {
     title: string;
 };
 
+export type Sent = {
+    ids: Array<string> | null;
+};
+
 export type Series = {
     cpu: Array<number> | null;
     mem: Array<number> | null;
@@ -6063,6 +7453,13 @@ export type SeriesView = {
         number,
         number
     ] | null> | null;
+};
+
+export type ServiceUsage = {
+    environmentId: string;
+    resourceId: string;
+    rxBytes: number;
+    txBytes: number;
 };
 
 export type SessionItem = {
@@ -6118,6 +7515,14 @@ export type SetInBody = {
      */
     confirm?: boolean;
     value: unknown;
+};
+
+export type SetInBody1 = {
+    enabled: boolean;
+    /**
+     * Set it for this project only. Empty: the whole instance (admins).
+     */
+    projectId?: string;
 };
 
 export type SetupInBody = {
@@ -6340,6 +7745,13 @@ export type SmtpInBody = {
     to?: string;
 };
 
+export type SnapInBody = {
+    /**
+     * Default: the sandbox's name and the time.
+     */
+    name?: string;
+};
+
 export type SnapshotView = {
     createdAt: string;
     createdBy?: string;
@@ -6404,6 +7816,39 @@ export type SpanView = {
     startUs: number;
     statusMessage?: string;
     traceId: string;
+};
+
+export type Spec = {
+    /**
+     * f/workerd: the Workers compatibility date (empty: the runner's).
+     */
+    compatibilityDate?: string;
+    /**
+     * The file that exports the handlers, e.g. index.ts.
+     */
+    entry?: string;
+    files?: Array<File> | null;
+    http?: Http;
+    /**
+     * f/oci: the image to run.
+     */
+    image?: string;
+    limits?: Limits;
+    permissions?: Permissions;
+    /**
+     * Process runners: the port the function listens on (0: the runner's default, 8080).
+     */
+    port?: number;
+    /**
+     * Process runners that build from files (f/source): node, bun or python.
+     */
+    preset?: string;
+    queues?: Array<Consumer> | null;
+    schedules?: Array<Schedule> | null;
+    /**
+     * isolate or process: set from the runner when the function is saved.
+     */
+    tier?: string;
 };
 
 export type SsoProviderBody = {
@@ -6480,6 +7925,13 @@ export type StagedTemplate = {
     plan: TemplatePlan;
 };
 
+export type StartOutBody = {
+    /**
+     * Open it in the browser; the forge sends the admin back to this server.
+     */
+    url: string;
+};
+
 export type State = {
     action: 'update' | 'rollback';
     agentRestarted?: boolean;
@@ -6522,6 +7974,15 @@ export type StatusView = {
     restarting: boolean;
     since: string;
     state: string;
+};
+
+export type StatuspageItem = {
+    /**
+     * Components, or the service's project and environment.
+     */
+    group: string;
+    health: 'operational' | 'degraded' | 'partial_outage' | 'major_outage';
+    name: string;
 };
 
 export type Step = {
@@ -7113,6 +8574,19 @@ export type TestResult = {
     ok: boolean;
 };
 
+export type TierInfo = {
+    promise: string;
+    tier: string;
+    title: string;
+};
+
+export type TimeoutInBody = {
+    /**
+     * From now. 0: sandbox.timeout.
+     */
+    timeoutSeconds?: number;
+};
+
 export type Token = {
     createdAt: string;
     environmentId?: string;
@@ -7161,6 +8635,13 @@ export type TokenOutBody = {
      */
     secret: string;
     token: Token;
+};
+
+export type TokenUsage = {
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+    inputTokens: number;
+    outputTokens: number;
 };
 
 export type TokensExchangeRequest = {
@@ -7389,7 +8870,7 @@ export type TryResult = {
      * Problems with the rules (JSON pointers under the rules array); nothing ran.
      */
     errors?: Array<RouterError> | null;
-    result?: Result;
+    result?: RouterResult;
     valid: boolean;
 };
 
@@ -7399,11 +8880,28 @@ export type Url = {
     url: string;
 };
 
+export type Unmapped = {
+    /**
+     * What it is, as the other platform names it.
+     */
+    item: string;
+    /**
+     * Why it was not carried over, and how to do it by hand.
+     */
+    why: string;
+};
+
 export type UnreadOutBody = {
     /**
      * Unread entries, counted up to notify.inbox.unread_cap.
      */
     unread: number;
+};
+
+export type Update = {
+    at: string;
+    body: string;
+    status: 'investigating' | 'identified' | 'monitoring' | 'resolved';
 };
 
 export type UpdateBody = {
@@ -7440,6 +8938,19 @@ export type UpdateEvent = {
      */
     saved?: Array<Saved> | null;
     to?: string;
+};
+
+export type UpdateInBody = {
+    body: string;
+    /**
+     * Change the impact; empty keeps it.
+     */
+    impact?: 'none' | 'minor' | 'major' | 'critical' | '';
+    status: 'investigating' | 'identified' | 'monitoring' | 'resolved';
+    /**
+     * Rename; empty keeps it.
+     */
+    title?: string;
 };
 
 export type UpdateLogLine = {
@@ -7596,6 +9107,24 @@ export type UpstreamInBody = {
     confirm: string;
 };
 
+export type Usage = {
+    /**
+     * Per hour, oldest first; hours without traffic are left out.
+     */
+    hours: Array<HourUsage> | null;
+    /**
+     * The raw rows, when asked for.
+     */
+    rows?: Array<EgressUsage> | null;
+    rxBytes: number;
+    /**
+     * Per service, most bytes sent first.
+     */
+    services: Array<ServiceUsage> | null;
+    since: string;
+    txBytes: number;
+};
+
 export type UserInBody = {
     email: string;
     name?: string;
@@ -7621,6 +9150,14 @@ export type UserView = {
     name: string;
     personalWorkspaceId?: string;
     role: 'owner' | 'admin' | 'user';
+};
+
+export type V1LogLine = {
+    function_id?: string;
+    level?: string;
+    seq?: number;
+    text?: string;
+    time_ms?: number;
 };
 
 export type Variable = {
@@ -8266,6 +9803,13 @@ export type GatesViewWritable = {
     workspaceWindows: Array<GateWindowWritable> | null;
 };
 
+export type ImportInputWritable = {
+    caprover?: CapRoverInput;
+    from: 'railway' | 'heroku' | 'caprover';
+    heroku?: HerokuInput;
+    railway?: RailwayImportInputWritable;
+};
+
 export type LifetimeWritable = {
     /**
      * What happens on expiry. sleep keeps everything and can be undone; delete removes the environment.
@@ -8342,7 +9886,7 @@ export type ListOutBody4Writable = {
     items: Array<DashboardWritable> | null;
 };
 
-export type ListOutBody6Writable = {
+export type ListOutBody7Writable = {
     items: Array<CronMonitorViewWritable> | null;
 };
 
@@ -8483,6 +10027,33 @@ export type PutInBodyWritable = {
     windows?: Array<GateWindowWritable> | null;
 };
 
+export type RailwayImportInputWritable = {
+    /**
+     * Without a token: railway.json or railway.toml (config as code) for one service.
+     */
+    config?: string;
+    /**
+     * Environment name or id; default production.
+     */
+    environment?: string;
+    /**
+     * With config: the service's name.
+     */
+    name?: string;
+    /**
+     * The project id (Project Settings › General, or the URL).
+     */
+    projectId?: string;
+    /**
+     * With config: the service's repository (https URL or owner/name).
+     */
+    repository?: string;
+    /**
+     * An account, workspace or project token (railway.com/account/tokens). Used for this request only, never stored.
+     */
+    token?: string;
+};
+
 export type SleepScheduleWritable = {
     enabled: boolean;
     environmentId: string;
@@ -8537,6 +10108,33 @@ export type WsPutInBodyWritable = {
     confirmWeaken?: boolean;
     windows: Array<GateWindowWritable> | null;
 };
+
+export type McpData = {
+    /**
+     * One JSON-RPC 2.0 message.
+     */
+    body: {
+        [key: string]: unknown;
+    };
+    path?: never;
+    query?: {
+        groups?: string;
+        read_only?: boolean;
+        project?: string;
+    };
+    url: '/mcp';
+};
+
+export type McpResponses = {
+    /**
+     * JSON-RPC response
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type McpResponse = McpResponses[keyof McpResponses];
 
 export type RunDoctorData = {
     body?: never;
@@ -9071,6 +10669,187 @@ export type RollbackUpdateResponses = {
 };
 
 export type RollbackUpdateResponse = RollbackUpdateResponses[keyof RollbackUpdateResponses];
+
+export type GetAiStatusData = {
+    body?: never;
+    path?: never;
+    query?: {
+        environmentId?: string;
+        projectId?: string;
+    };
+    url: '/v1/ai/status';
+};
+
+export type GetAiStatusErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetAiStatusError = GetAiStatusErrors[keyof GetAiStatusErrors];
+
+export type GetAiStatusResponses = {
+    /**
+     * OK
+     */
+    200: AiStatus;
+};
+
+export type GetAiStatusResponse = GetAiStatusResponses[keyof GetAiStatusResponses];
+
+export type ListAssistantConversationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/assistant/conversations';
+};
+
+export type ListAssistantConversationsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAssistantConversationsError = ListAssistantConversationsErrors[keyof ListAssistantConversationsErrors];
+
+export type ListAssistantConversationsResponses = {
+    /**
+     * OK
+     */
+    200: AssistantList;
+};
+
+export type ListAssistantConversationsResponse = ListAssistantConversationsResponses[keyof ListAssistantConversationsResponses];
+
+export type DeleteAssistantConversationData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/assistant/conversations/{id}';
+};
+
+export type DeleteAssistantConversationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteAssistantConversationError = DeleteAssistantConversationErrors[keyof DeleteAssistantConversationErrors];
+
+export type DeleteAssistantConversationResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteAssistantConversationResponse = DeleteAssistantConversationResponses[keyof DeleteAssistantConversationResponses];
+
+export type GetAssistantConversationData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/assistant/conversations/{id}';
+};
+
+export type GetAssistantConversationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetAssistantConversationError = GetAssistantConversationErrors[keyof GetAssistantConversationErrors];
+
+export type GetAssistantConversationResponses = {
+    /**
+     * OK
+     */
+    200: ConversationView;
+};
+
+export type GetAssistantConversationResponse = GetAssistantConversationResponses[keyof GetAssistantConversationResponses];
+
+export type UpdateAssistantConversationData = {
+    body: PatchInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/assistant/conversations/{id}';
+};
+
+export type UpdateAssistantConversationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateAssistantConversationError = UpdateAssistantConversationErrors[keyof UpdateAssistantConversationErrors];
+
+export type UpdateAssistantConversationResponses = {
+    /**
+     * OK
+     */
+    200: ConversationView;
+};
+
+export type UpdateAssistantConversationResponse = UpdateAssistantConversationResponses[keyof UpdateAssistantConversationResponses];
+
+export type SendAssistantMessageData = {
+    body: AssistantSend;
+    path?: never;
+    query?: never;
+    url: '/v1/assistant/messages';
+};
+
+export type SendAssistantMessageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SendAssistantMessageError = SendAssistantMessageErrors[keyof SendAssistantMessageErrors];
+
+export type SendAssistantMessageResponses = {
+    /**
+     * OK
+     */
+    200: ConversationView;
+};
+
+export type SendAssistantMessageResponse = SendAssistantMessageResponses[keyof SendAssistantMessageResponses];
+
+export type StreamAssistantMessageData = {
+    body: AssistantSend;
+    path?: never;
+    query?: never;
+    url: '/v1/assistant/messages/stream';
+};
+
+export type StreamAssistantMessageResponses = {
+    /**
+     * NDJSON events
+     */
+    200: string;
+};
+
+export type StreamAssistantMessageResponse = StreamAssistantMessageResponses[keyof StreamAssistantMessageResponses];
 
 export type ListAuditData = {
     body?: never;
@@ -9997,6 +11776,287 @@ export type RejectChangeRequestResponses = {
 
 export type RejectChangeRequestResponse = RejectChangeRequestResponses[keyof RejectChangeRequestResponses];
 
+export type DeleteCodingTaskData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/coding-tasks/{id}';
+};
+
+export type DeleteCodingTaskErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteCodingTaskError = DeleteCodingTaskErrors[keyof DeleteCodingTaskErrors];
+
+export type DeleteCodingTaskResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteCodingTaskResponse = DeleteCodingTaskResponses[keyof DeleteCodingTaskResponses];
+
+export type GetCodingTaskData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/coding-tasks/{id}';
+};
+
+export type GetCodingTaskErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetCodingTaskError = GetCodingTaskErrors[keyof GetCodingTaskErrors];
+
+export type GetCodingTaskResponses = {
+    /**
+     * OK
+     */
+    200: CodingTaskView;
+};
+
+export type GetCodingTaskResponse = GetCodingTaskResponses[keyof GetCodingTaskResponses];
+
+export type CancelCodingTaskData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/coding-tasks/{id}/cancel';
+};
+
+export type CancelCodingTaskErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CancelCodingTaskError = CancelCodingTaskErrors[keyof CancelCodingTaskErrors];
+
+export type CancelCodingTaskResponses = {
+    /**
+     * OK
+     */
+    200: CodingTask;
+};
+
+export type CancelCodingTaskResponse = CancelCodingTaskResponses[keyof CancelCodingTaskResponses];
+
+export type SendCodingMessageData = {
+    body: MsgInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/coding-tasks/{id}/messages';
+};
+
+export type SendCodingMessageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SendCodingMessageError = SendCodingMessageErrors[keyof SendCodingMessageErrors];
+
+export type SendCodingMessageResponses = {
+    /**
+     * OK
+     */
+    200: CodingTask;
+};
+
+export type SendCodingMessageResponse = SendCodingMessageResponses[keyof SendCodingMessageResponses];
+
+export type ProposeCodingTaskData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/coding-tasks/{id}/propose';
+};
+
+export type ProposeCodingTaskErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ProposeCodingTaskError = ProposeCodingTaskErrors[keyof ProposeCodingTaskErrors];
+
+export type ProposeCodingTaskResponses = {
+    /**
+     * OK
+     */
+    200: CodingTask;
+};
+
+export type ProposeCodingTaskResponse = ProposeCodingTaskResponses[keyof ProposeCodingTaskResponses];
+
+export type ListComponentPackagesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/component-packages';
+};
+
+export type ListComponentPackagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListComponentPackagesError = ListComponentPackagesErrors[keyof ListComponentPackagesErrors];
+
+export type ListComponentPackagesResponses = {
+    /**
+     * OK
+     */
+    200: PackageList;
+};
+
+export type ListComponentPackagesResponse = ListComponentPackagesResponses[keyof ListComponentPackagesResponses];
+
+export type RescanComponentPackagesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/component-packages/rescan';
+};
+
+export type RescanComponentPackagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RescanComponentPackagesError = RescanComponentPackagesErrors[keyof RescanComponentPackagesErrors];
+
+export type RescanComponentPackagesResponses = {
+    /**
+     * OK
+     */
+    200: PackageList;
+};
+
+export type RescanComponentPackagesResponse = RescanComponentPackagesResponses[keyof RescanComponentPackagesResponses];
+
+export type DeleteComponentPackageData = {
+    body?: never;
+    path: {
+        file: string;
+    };
+    query?: {
+        /**
+         * Must be true.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/component-packages/{file}';
+};
+
+export type DeleteComponentPackageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteComponentPackageError = DeleteComponentPackageErrors[keyof DeleteComponentPackageErrors];
+
+export type DeleteComponentPackageResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteComponentPackageResponse = DeleteComponentPackageResponses[keyof DeleteComponentPackageResponses];
+
+export type GetComponentPackageData = {
+    body?: never;
+    path: {
+        /**
+         * File name in the drop-in folder, e.g. hello-1.0.0.kpkg.
+         */
+        file: string;
+    };
+    query?: never;
+    url: '/v1/component-packages/{file}';
+};
+
+export type GetComponentPackageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetComponentPackageError = GetComponentPackageErrors[keyof GetComponentPackageErrors];
+
+export type GetComponentPackageResponses = {
+    /**
+     * OK
+     */
+    200: ComponentPackageStatus;
+};
+
+export type GetComponentPackageResponse = GetComponentPackageResponses[keyof GetComponentPackageResponses];
+
+export type UploadComponentPackageData = {
+    body: Blob | File;
+    path: {
+        file: string;
+    };
+    query?: {
+        replace?: boolean;
+    };
+    url: '/v1/component-packages/{file}';
+};
+
+export type UploadComponentPackageResponses = {
+    /**
+     * The package's status (PackageStatus).
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type UploadComponentPackageResponse = UploadComponentPackageResponses[keyof UploadComponentPackageResponses];
+
 export type ListComponentsData = {
     body?: never;
     path?: never;
@@ -10735,6 +12795,36 @@ export type CheckDomainDnsResponses = {
 
 export type CheckDomainDnsResponse = CheckDomainDnsResponses[keyof CheckDomainDnsResponses];
 
+export type GetEgressInstanceSetupData = {
+    body?: never;
+    path: {
+        /**
+         * Egress component instance id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/egress/instances/{id}/setup';
+};
+
+export type GetEgressInstanceSetupErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetEgressInstanceSetupError = GetEgressInstanceSetupErrors[keyof GetEgressInstanceSetupErrors];
+
+export type GetEgressInstanceSetupResponses = {
+    /**
+     * OK
+     */
+    200: EgressSetupView;
+};
+
+export type GetEgressInstanceSetupResponse = GetEgressInstanceSetupResponses[keyof GetEgressInstanceSetupResponses];
+
 export type ListBackupPoliciesData = {
     body?: never;
     path: {
@@ -10761,6 +12851,194 @@ export type ListBackupPoliciesResponses = {
 };
 
 export type ListBackupPoliciesResponse = ListBackupPoliciesResponses[keyof ListBackupPoliciesResponses];
+
+export type CreateFunctionData = {
+    body: FunctionInput;
+    path: {
+        envId: string;
+    };
+    query?: never;
+    url: '/v1/environments/{envId}/functions';
+};
+
+export type CreateFunctionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateFunctionError = CreateFunctionErrors[keyof CreateFunctionErrors];
+
+export type CreateFunctionResponses = {
+    /**
+     * Created
+     */
+    201: FunctionSaved;
+};
+
+export type CreateFunctionResponse = CreateFunctionResponses[keyof CreateFunctionResponses];
+
+export type ListQueuesData = {
+    body?: never;
+    path: {
+        envId: string;
+    };
+    query?: never;
+    url: '/v1/environments/{envId}/queues';
+};
+
+export type ListQueuesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListQueuesError = ListQueuesErrors[keyof ListQueuesErrors];
+
+export type ListQueuesResponses = {
+    /**
+     * OK
+     */
+    200: Array<QueueView> | null;
+};
+
+export type ListQueuesResponse = ListQueuesResponses[keyof ListQueuesResponses];
+
+export type PurgeQueueData = {
+    body?: never;
+    path: {
+        envId: string;
+        name: string;
+    };
+    query: {
+        /**
+         * Which messages to delete.
+         */
+        state: 'ready' | 'dead';
+        /**
+         * Must be the queue's name: purging cannot be undone.
+         */
+        confirm?: string;
+    };
+    url: '/v1/environments/{envId}/queues/{name}/messages';
+};
+
+export type PurgeQueueErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PurgeQueueError = PurgeQueueErrors[keyof PurgeQueueErrors];
+
+export type PurgeQueueResponses = {
+    /**
+     * OK
+     */
+    200: Count;
+};
+
+export type PurgeQueueResponse = PurgeQueueResponses[keyof PurgeQueueResponses];
+
+export type ListQueueMessagesData = {
+    body?: never;
+    path: {
+        envId: string;
+        name: string;
+    };
+    query?: {
+        /**
+         * Default: every state.
+         */
+        state?: 'ready' | 'inflight' | 'dead' | '';
+        /**
+         * Cursor: the next value of the previous page.
+         */
+        after?: string;
+        /**
+         * Page size (0 = server default).
+         */
+        limit?: number;
+    };
+    url: '/v1/environments/{envId}/queues/{name}/messages';
+};
+
+export type ListQueueMessagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListQueueMessagesError = ListQueueMessagesErrors[keyof ListQueueMessagesErrors];
+
+export type ListQueueMessagesResponses = {
+    /**
+     * OK
+     */
+    200: ListQueueMessageView;
+};
+
+export type ListQueueMessagesResponse = ListQueueMessagesResponses[keyof ListQueueMessagesResponses];
+
+export type SendQueueMessagesData = {
+    body: QueueSendInput;
+    path: {
+        envId: string;
+        name: string;
+    };
+    query?: never;
+    url: '/v1/environments/{envId}/queues/{name}/messages';
+};
+
+export type SendQueueMessagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SendQueueMessagesError = SendQueueMessagesErrors[keyof SendQueueMessagesErrors];
+
+export type SendQueueMessagesResponses = {
+    /**
+     * Accepted
+     */
+    202: Sent;
+};
+
+export type SendQueueMessagesResponse = SendQueueMessagesResponses[keyof SendQueueMessagesResponses];
+
+export type RedriveQueueData = {
+    body: RedriveInBody;
+    path: {
+        envId: string;
+        name: string;
+    };
+    query?: never;
+    url: '/v1/environments/{envId}/queues/{name}/redrive';
+};
+
+export type RedriveQueueErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RedriveQueueError = RedriveQueueErrors[keyof RedriveQueueErrors];
+
+export type RedriveQueueResponses = {
+    /**
+     * OK
+     */
+    200: Count;
+};
+
+export type RedriveQueueResponse = RedriveQueueResponses[keyof RedriveQueueResponses];
 
 export type ResetBackupPolicyData = {
     body?: never;
@@ -10994,7 +13272,7 @@ export type ListBucketKeysResponses = {
 export type ListBucketKeysResponse2 = ListBucketKeysResponses[keyof ListBucketKeysResponses];
 
 export type CreateBucketKeyData = {
-    body: CreateInBody1;
+    body: CreateInBody2;
     path: {
         env: string;
         id: string;
@@ -11873,6 +14151,63 @@ export type DiscardChangeResponses = {
 
 export type DiscardChangeResponse = DiscardChangeResponses[keyof DiscardChangeResponses];
 
+export type ListCodingTasksData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/coding-tasks';
+};
+
+export type ListCodingTasksErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListCodingTasksError = ListCodingTasksErrors[keyof ListCodingTasksErrors];
+
+export type ListCodingTasksResponses = {
+    /**
+     * OK
+     */
+    200: CodingTaskList;
+};
+
+export type ListCodingTasksResponse = ListCodingTasksResponses[keyof ListCodingTasksResponses];
+
+export type CreateCodingTaskData = {
+    body: NewTask;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/coding-tasks';
+};
+
+export type CreateCodingTaskErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateCodingTaskError = CreateCodingTaskErrors[keyof CreateCodingTaskErrors];
+
+export type CreateCodingTaskResponses = {
+    /**
+     * Created
+     */
+    201: CodingTask;
+};
+
+export type CreateCodingTaskResponse = CreateCodingTaskResponses[keyof CreateCodingTaskResponses];
+
 export type ConnectResourcesData = {
     body: ConnectInBody;
     path: {
@@ -12241,6 +14576,66 @@ export type RestoreHistoryResponses = {
 
 export type RestoreHistoryResponse = RestoreHistoryResponses[keyof RestoreHistoryResponses];
 
+export type PreviewImportData = {
+    body: ImportInputWritable;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/imports/preview';
+};
+
+export type PreviewImportErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PreviewImportError = PreviewImportErrors[keyof PreviewImportErrors];
+
+export type PreviewImportResponses = {
+    /**
+     * OK
+     */
+    200: ImportPreview;
+};
+
+export type PreviewImportResponse = PreviewImportResponses[keyof PreviewImportResponses];
+
+export type StageImportData = {
+    body: ImportStageInput;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/imports/stage';
+};
+
+export type StageImportErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StageImportError = StageImportErrors[keyof StageImportErrors];
+
+export type StageImportResponses = {
+    /**
+     * OK
+     */
+    200: StagedTemplate;
+};
+
+export type StageImportResponse = StageImportResponses[keyof StageImportResponses];
+
 export type RemoveLifetimeData = {
     body?: never;
     path: {
@@ -12407,7 +14802,7 @@ export type ListNotesResponses = {
     /**
      * OK
      */
-    200: ListOutBody7;
+    200: ListOutBody8;
 };
 
 export type ListNotesResponse = ListNotesResponses[keyof ListNotesResponses];
@@ -12641,6 +15036,98 @@ export type ListRevisionsResponses = {
 };
 
 export type ListRevisionsResponse = ListRevisionsResponses[keyof ListRevisionsResponses];
+
+export type ListSandboxSnapshotsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/sandbox-snapshots';
+};
+
+export type ListSandboxSnapshotsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSandboxSnapshotsError = ListSandboxSnapshotsErrors[keyof ListSandboxSnapshotsErrors];
+
+export type ListSandboxSnapshotsResponses = {
+    /**
+     * OK
+     */
+    200: SandboxSnapshotList;
+};
+
+export type ListSandboxSnapshotsResponse = ListSandboxSnapshotsResponses[keyof ListSandboxSnapshotsResponses];
+
+export type ListSandboxesData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/sandboxes';
+};
+
+export type ListSandboxesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSandboxesError = ListSandboxesErrors[keyof ListSandboxesErrors];
+
+export type ListSandboxesResponses = {
+    /**
+     * OK
+     */
+    200: SandboxList;
+};
+
+export type ListSandboxesResponse = ListSandboxesResponses[keyof ListSandboxesResponses];
+
+export type CreateSandboxData = {
+    body: SandboxCreate;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated.
+         */
+        wait?: boolean;
+    };
+    url: '/v1/environments/{id}/sandboxes';
+};
+
+export type CreateSandboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateSandboxError = CreateSandboxErrors[keyof CreateSandboxErrors];
+
+export type CreateSandboxResponses = {
+    /**
+     * Created
+     */
+    201: Sandbox;
+};
+
+export type CreateSandboxResponse = CreateSandboxResponses[keyof CreateSandboxResponses];
 
 export type ListSchedulesData = {
     body?: never;
@@ -13089,6 +15576,299 @@ export type ListEventsResponses = {
 
 export type ListEventsResponse = ListEventsResponses[keyof ListEventsResponses];
 
+export type ListFlagsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Also show this project's overrides and effective values.
+         */
+        projectId?: string;
+    };
+    url: '/v1/flags';
+};
+
+export type ListFlagsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListFlagsError = ListFlagsErrors[keyof ListFlagsErrors];
+
+export type ListFlagsResponses = {
+    /**
+     * OK
+     */
+    200: ListFlagsResponse;
+};
+
+export type ListFlagsResponse2 = ListFlagsResponses[keyof ListFlagsResponses];
+
+export type ResetFlagData = {
+    body?: never;
+    path: {
+        key: string;
+    };
+    query?: {
+        /**
+         * Remove this project's override. Empty: the instance override (admins).
+         */
+        projectId?: string;
+    };
+    url: '/v1/flags/{key}';
+};
+
+export type ResetFlagErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ResetFlagError = ResetFlagErrors[keyof ResetFlagErrors];
+
+export type ResetFlagResponses = {
+    /**
+     * OK
+     */
+    200: FlagView;
+};
+
+export type ResetFlagResponse = ResetFlagResponses[keyof ResetFlagResponses];
+
+export type SetFlagData = {
+    body: SetInBody1;
+    path: {
+        key: string;
+    };
+    query?: never;
+    url: '/v1/flags/{key}';
+};
+
+export type SetFlagErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetFlagError = SetFlagErrors[keyof SetFlagErrors];
+
+export type SetFlagResponses = {
+    /**
+     * OK
+     */
+    200: FlagView;
+};
+
+export type SetFlagResponse = SetFlagResponses[keyof SetFlagResponses];
+
+export type ListFunctionRunnersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/function-runners';
+};
+
+export type ListFunctionRunnersErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListFunctionRunnersError = ListFunctionRunnersErrors[keyof ListFunctionRunnersErrors];
+
+export type ListFunctionRunnersResponses = {
+    /**
+     * OK
+     */
+    200: Array<FunctionRunnerView> | null;
+};
+
+export type ListFunctionRunnersResponse = ListFunctionRunnersResponses[keyof ListFunctionRunnersResponses];
+
+export type GetFunctionData = {
+    body?: never;
+    path: {
+        /**
+         * The function's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}';
+};
+
+export type GetFunctionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetFunctionError = GetFunctionErrors[keyof GetFunctionErrors];
+
+export type GetFunctionResponses = {
+    /**
+     * OK
+     */
+    200: FunctionView;
+};
+
+export type GetFunctionResponse = GetFunctionResponses[keyof GetFunctionResponses];
+
+export type SaveFunctionData = {
+    body: FunctionSave;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}';
+};
+
+export type SaveFunctionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SaveFunctionError = SaveFunctionErrors[keyof SaveFunctionErrors];
+
+export type SaveFunctionResponses = {
+    /**
+     * OK
+     */
+    200: FunctionSaved;
+};
+
+export type SaveFunctionResponse = SaveFunctionResponses[keyof SaveFunctionResponses];
+
+export type CheckFunctionData = {
+    body: FunctionSave;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/check';
+};
+
+export type CheckFunctionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CheckFunctionError = CheckFunctionErrors[keyof CheckFunctionErrors];
+
+export type CheckFunctionResponses = {
+    /**
+     * OK
+     */
+    200: FunctionCheck;
+};
+
+export type CheckFunctionResponse = CheckFunctionResponses[keyof CheckFunctionResponses];
+
+export type ListFunctionInvocationsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Cursor: the next value of the previous page.
+         */
+        after?: string;
+        /**
+         * Page size (0 = server default).
+         */
+        limit?: number;
+    };
+    url: '/v1/functions/{id}/invocations';
+};
+
+export type ListFunctionInvocationsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListFunctionInvocationsError = ListFunctionInvocationsErrors[keyof ListFunctionInvocationsErrors];
+
+export type ListFunctionInvocationsResponses = {
+    /**
+     * OK
+     */
+    200: ListInvocation;
+};
+
+export type ListFunctionInvocationsResponse = ListFunctionInvocationsResponses[keyof ListFunctionInvocationsResponses];
+
+export type FunctionRunnerLogsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Lines after this sequence number.
+         */
+        after?: number;
+    };
+    url: '/v1/functions/{id}/runner-logs';
+};
+
+export type FunctionRunnerLogsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type FunctionRunnerLogsError = FunctionRunnerLogsErrors[keyof FunctionRunnerLogsErrors];
+
+export type FunctionRunnerLogsResponses = {
+    /**
+     * OK
+     */
+    200: RunnerLog;
+};
+
+export type FunctionRunnerLogsResponse = FunctionRunnerLogsResponses[keyof FunctionRunnerLogsResponses];
+
+export type TestFunctionData = {
+    body: FunctionTest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/test';
+};
+
+export type TestFunctionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TestFunctionError = TestFunctionErrors[keyof TestFunctionErrors];
+
+export type TestFunctionResponses = {
+    /**
+     * OK
+     */
+    200: FunctionTestResult;
+};
+
+export type TestFunctionResponse = TestFunctionResponses[keyof TestFunctionResponses];
+
 export type PreviewWindowsData = {
     body: PreviewInBodyWritable;
     path?: never;
@@ -13165,6 +15945,31 @@ export type ListImageUpdatesResponses = {
 };
 
 export type ListImageUpdatesResponse = ListImageUpdatesResponses[keyof ListImageUpdatesResponses];
+
+export type ListExposuresData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/ingress/exposures';
+};
+
+export type ListExposuresErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListExposuresError = ListExposuresErrors[keyof ListExposuresErrors];
+
+export type ListExposuresResponses = {
+    /**
+     * OK
+     */
+    200: ListOutBody6;
+};
+
+export type ListExposuresResponse = ListExposuresResponses[keyof ListExposuresResponses];
 
 export type ListInstanceExportsData = {
     body?: never;
@@ -15068,6 +17873,139 @@ export type DuplicateDashboardResponses = {
 
 export type DuplicateDashboardResponse = DuplicateDashboardResponses[keyof DuplicateDashboardResponses];
 
+export type GetProjectEgressData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/egress';
+};
+
+export type GetProjectEgressErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetProjectEgressError = GetProjectEgressErrors[keyof GetProjectEgressErrors];
+
+export type GetProjectEgressResponses = {
+    /**
+     * OK
+     */
+    200: EgressView;
+};
+
+export type GetProjectEgressResponse = GetProjectEgressResponses[keyof GetProjectEgressResponses];
+
+export type UpdateProjectEgressData = {
+    body: EgressUpdate;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/egress';
+};
+
+export type UpdateProjectEgressErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateProjectEgressError = UpdateProjectEgressErrors[keyof UpdateProjectEgressErrors];
+
+export type UpdateProjectEgressResponses = {
+    /**
+     * OK
+     */
+    200: EgressView;
+};
+
+export type UpdateProjectEgressResponse = UpdateProjectEgressResponses[keyof UpdateProjectEgressResponses];
+
+export type CheckProjectEgressData = {
+    body: CheckInBody1;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/egress/check';
+};
+
+export type CheckProjectEgressErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CheckProjectEgressError = CheckProjectEgressErrors[keyof CheckProjectEgressErrors];
+
+export type CheckProjectEgressResponses = {
+    /**
+     * OK
+     */
+    200: EgressCheckResult;
+};
+
+export type CheckProjectEgressResponse = CheckProjectEgressResponses[keyof CheckProjectEgressResponses];
+
+export type GetProjectEgressUsageData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * How far back.
+         */
+        window?: '1h' | '24h' | '7d' | '30d' | '90d';
+        /**
+         * Only this environment.
+         */
+        environmentId?: string;
+        /**
+         * Include the hourly rows per service.
+         */
+        raw?: boolean;
+    };
+    url: '/v1/projects/{id}/egress/usage';
+};
+
+export type GetProjectEgressUsageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetProjectEgressUsageError = GetProjectEgressUsageErrors[keyof GetProjectEgressUsageErrors];
+
+export type GetProjectEgressUsageResponses = {
+    /**
+     * OK
+     */
+    200: Usage;
+};
+
+export type GetProjectEgressUsageResponse = GetProjectEgressUsageResponses[keyof GetProjectEgressUsageResponses];
+
 export type ListEnvironmentsData = {
     body?: never;
     path: {
@@ -16644,7 +19582,7 @@ export type ListResourceCronMonitorsResponses = {
     /**
      * OK
      */
-    200: ListOutBody6;
+    200: ListOutBody7;
 };
 
 export type ListResourceCronMonitorsResponse = ListResourceCronMonitorsResponses[keyof ListResourceCronMonitorsResponses];
@@ -17002,6 +19940,36 @@ export type ListResourceDeploymentsResponses = {
 };
 
 export type ListResourceDeploymentsResponse = ListResourceDeploymentsResponses[keyof ListResourceDeploymentsResponses];
+
+export type GetResourceEgressData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/egress';
+};
+
+export type GetResourceEgressErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetResourceEgressError = GetResourceEgressErrors[keyof GetResourceEgressErrors];
+
+export type GetResourceEgressResponses = {
+    /**
+     * OK
+     */
+    200: Effective;
+};
+
+export type GetResourceEgressResponse = GetResourceEgressResponses[keyof GetResourceEgressResponses];
 
 export type ListResourceFilesData = {
     body?: never;
@@ -17859,6 +20827,71 @@ export type ServiceOtlpResponses = {
 
 export type ServiceOtlpResponse = ServiceOtlpResponses[keyof ServiceOtlpResponses];
 
+export type ListResourcePortsData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/ports';
+};
+
+export type ListResourcePortsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListResourcePortsError = ListResourcePortsErrors[keyof ListResourcePortsErrors];
+
+export type ListResourcePortsResponses = {
+    /**
+     * OK
+     */
+    200: PortsOutBody;
+};
+
+export type ListResourcePortsResponse = ListResourcePortsResponses[keyof ListResourcePortsResponses];
+
+export type TestResourcePortData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+        kind: 'tcp' | 'udp';
+        /**
+         * The public port.
+         */
+        port: number;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/ports/{kind}/{port}/test';
+};
+
+export type TestResourcePortErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TestResourcePortError = TestResourcePortErrors[keyof TestResourcePortErrors];
+
+export type TestResourcePortResponses = {
+    /**
+     * OK
+     */
+    200: PortTest;
+};
+
+export type TestResourcePortResponse = TestResourcePortResponses[keyof TestResourcePortResponses];
+
 export type RedeployResourceData = {
     body?: never;
     path: {
@@ -18502,6 +21535,272 @@ export type GetRouterFormatResponses = {
 
 export type GetRouterFormatResponse = GetRouterFormatResponses[keyof GetRouterFormatResponses];
 
+export type DeleteSandboxSnapshotData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandbox-snapshots/{id}';
+};
+
+export type DeleteSandboxSnapshotErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteSandboxSnapshotError = DeleteSandboxSnapshotErrors[keyof DeleteSandboxSnapshotErrors];
+
+export type DeleteSandboxSnapshotResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteSandboxSnapshotResponse = DeleteSandboxSnapshotResponses[keyof DeleteSandboxSnapshotResponses];
+
+export type DeleteSandboxData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}';
+};
+
+export type DeleteSandboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteSandboxError = DeleteSandboxErrors[keyof DeleteSandboxErrors];
+
+export type DeleteSandboxResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteSandboxResponse = DeleteSandboxResponses[keyof DeleteSandboxResponses];
+
+export type GetSandboxData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}';
+};
+
+export type GetSandboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetSandboxError = GetSandboxErrors[keyof GetSandboxErrors];
+
+export type GetSandboxResponses = {
+    /**
+     * OK
+     */
+    200: Sandbox;
+};
+
+export type GetSandboxResponse = GetSandboxResponses[keyof GetSandboxResponses];
+
+export type ExecSandboxData = {
+    body: SandboxExec;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/exec';
+};
+
+export type ExecSandboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ExecSandboxError = ExecSandboxErrors[keyof ExecSandboxErrors];
+
+export type ExecSandboxResponses = {
+    /**
+     * OK
+     */
+    200: SandboxExecResult;
+};
+
+export type ExecSandboxResponse = ExecSandboxResponses[keyof ExecSandboxResponses];
+
+export type ExecSandboxStreamData = {
+    body: SandboxExec;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/exec/stream';
+};
+
+export type ExecSandboxStreamResponses = {
+    /**
+     * NDJSON output
+     */
+    200: string;
+};
+
+export type ExecSandboxStreamResponse = ExecSandboxStreamResponses[keyof ExecSandboxStreamResponses];
+
+export type PauseSandboxData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/pause';
+};
+
+export type PauseSandboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PauseSandboxError = PauseSandboxErrors[keyof PauseSandboxErrors];
+
+export type PauseSandboxResponses = {
+    /**
+     * OK
+     */
+    200: Sandbox;
+};
+
+export type PauseSandboxResponse = PauseSandboxResponses[keyof PauseSandboxResponses];
+
+export type ResumeSandboxData = {
+    body: TimeoutInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/resume';
+};
+
+export type ResumeSandboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ResumeSandboxError = ResumeSandboxErrors[keyof ResumeSandboxErrors];
+
+export type ResumeSandboxResponses = {
+    /**
+     * OK
+     */
+    200: Sandbox;
+};
+
+export type ResumeSandboxResponse = ResumeSandboxResponses[keyof ResumeSandboxResponses];
+
+export type SnapshotSandboxData = {
+    body: SnapInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/snapshots';
+};
+
+export type SnapshotSandboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SnapshotSandboxError = SnapshotSandboxErrors[keyof SnapshotSandboxErrors];
+
+export type SnapshotSandboxResponses = {
+    /**
+     * Created
+     */
+    201: SandboxSnapshot;
+};
+
+export type SnapshotSandboxResponse = SnapshotSandboxResponses[keyof SnapshotSandboxResponses];
+
+export type SandboxTerminalData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        cols?: number;
+        rows?: number;
+        /**
+         * Resume this session.
+         */
+        session?: string;
+        /**
+         * With session: output bytes already received.
+         */
+        offset?: number;
+    };
+    url: '/v1/sandboxes/{id}/terminal';
+};
+
+export type SetSandboxTimeoutData = {
+    body: TimeoutInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/timeout';
+};
+
+export type SetSandboxTimeoutErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetSandboxTimeoutError = SetSandboxTimeoutErrors[keyof SetSandboxTimeoutErrors];
+
+export type SetSandboxTimeoutResponses = {
+    /**
+     * OK
+     */
+    200: Sandbox;
+};
+
+export type SetSandboxTimeoutResponse = SetSandboxTimeoutResponses[keyof SetSandboxTimeoutResponses];
+
 export type CancelScheduleData = {
     body?: never;
     path: {
@@ -18837,6 +22136,31 @@ export type ListSourceAccessResponses = {
 
 export type ListSourceAccessResponse = ListSourceAccessResponses[keyof ListSourceAccessResponses];
 
+export type CreateDeployKeyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/sources/deploy-keys';
+};
+
+export type CreateDeployKeyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateDeployKeyError = CreateDeployKeyErrors[keyof CreateDeployKeyErrors];
+
+export type CreateDeployKeyResponses = {
+    /**
+     * OK
+     */
+    200: DeployKey;
+};
+
+export type CreateDeployKeyResponse = CreateDeployKeyResponses[keyof CreateDeployKeyResponses];
+
 export type GetGithubSourcesData = {
     body?: never;
     path?: never;
@@ -18956,6 +22280,96 @@ export type ListGithubRepositoriesResponses = {
 
 export type ListGithubRepositoriesResponse = ListGithubRepositoriesResponses[keyof ListGithubRepositoriesResponses];
 
+export type GetSourceOauthData = {
+    body?: never;
+    path: {
+        /**
+         * A g/gitlab or g/gitea instance id.
+         */
+        instance: string;
+    };
+    query?: never;
+    url: '/v1/sources/{instance}/oauth';
+};
+
+export type GetSourceOauthErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetSourceOauthError = GetSourceOauthErrors[keyof GetSourceOauthErrors];
+
+export type GetSourceOauthResponses = {
+    /**
+     * OK
+     */
+    200: ForgeOAuthStatus;
+};
+
+export type GetSourceOauthResponse = GetSourceOauthResponses[keyof GetSourceOauthResponses];
+
+export type ForgetSourceOauthData = {
+    body?: never;
+    path: {
+        /**
+         * A g/gitlab or g/gitea instance id.
+         */
+        instance: string;
+    };
+    query?: never;
+    url: '/v1/sources/{instance}/oauth/forget';
+};
+
+export type ForgetSourceOauthErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ForgetSourceOauthError = ForgetSourceOauthErrors[keyof ForgetSourceOauthErrors];
+
+export type ForgetSourceOauthResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ForgetSourceOauthResponse = ForgetSourceOauthResponses[keyof ForgetSourceOauthResponses];
+
+export type StartSourceOauthData = {
+    body?: never;
+    path: {
+        /**
+         * A g/gitlab or g/gitea instance id.
+         */
+        instance: string;
+    };
+    query?: never;
+    url: '/v1/sources/{instance}/oauth/start';
+};
+
+export type StartSourceOauthErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartSourceOauthError = StartSourceOauthErrors[keyof StartSourceOauthErrors];
+
+export type StartSourceOauthResponses = {
+    /**
+     * OK
+     */
+    200: StartOutBody;
+};
+
+export type StartSourceOauthResponse = StartSourceOauthResponses[keyof StartSourceOauthResponses];
+
 export type GetSshData = {
     body?: never;
     path?: never;
@@ -19047,6 +22461,135 @@ export type SsoCallbackData = {
     };
     url: '/v1/sso/{key}/callback';
 };
+
+export type GetStatusPageData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/status-page';
+};
+
+export type GetStatusPageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetStatusPageError = GetStatusPageErrors[keyof GetStatusPageErrors];
+
+export type GetStatusPageResponses = {
+    /**
+     * OK
+     */
+    200: Page;
+};
+
+export type GetStatusPageResponse = GetStatusPageResponses[keyof GetStatusPageResponses];
+
+export type ListIncidentsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/status-page/incidents';
+};
+
+export type ListIncidentsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListIncidentsError = ListIncidentsErrors[keyof ListIncidentsErrors];
+
+export type ListIncidentsResponses = {
+    /**
+     * OK
+     */
+    200: Array<Incident> | null;
+};
+
+export type ListIncidentsResponse = ListIncidentsResponses[keyof ListIncidentsResponses];
+
+export type CreateIncidentData = {
+    body: CreateInBody1;
+    path?: never;
+    query?: never;
+    url: '/v1/status-page/incidents';
+};
+
+export type CreateIncidentErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateIncidentError = CreateIncidentErrors[keyof CreateIncidentErrors];
+
+export type CreateIncidentResponses = {
+    /**
+     * OK
+     */
+    200: Incident;
+};
+
+export type CreateIncidentResponse = CreateIncidentResponses[keyof CreateIncidentResponses];
+
+export type DeleteIncidentData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/status-page/incidents/{id}';
+};
+
+export type DeleteIncidentErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteIncidentError = DeleteIncidentErrors[keyof DeleteIncidentErrors];
+
+export type DeleteIncidentResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteIncidentResponse = DeleteIncidentResponses[keyof DeleteIncidentResponses];
+
+export type UpdateIncidentData = {
+    body: UpdateInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/status-page/incidents/{id}/updates';
+};
+
+export type UpdateIncidentErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateIncidentError = UpdateIncidentErrors[keyof UpdateIncidentErrors];
+
+export type UpdateIncidentResponses = {
+    /**
+     * OK
+     */
+    200: Incident;
+};
+
+export type UpdateIncidentResponse = UpdateIncidentResponses[keyof UpdateIncidentResponses];
 
 export type ListTeamUsersData = {
     body?: never;

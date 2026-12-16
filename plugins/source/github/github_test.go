@@ -530,7 +530,7 @@ func TestManifest(t *testing.T) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Name != "Kild acme" || m.Hook["url"] != "https://hooks.acme.test/webhooks/g/github" || m.Perms["statuses"] != "write" || m.Perms["contents"] != "read" ||
+	if m.Name != "Kild acme" || m.Hook["url"] != "https://hooks.acme.test/webhooks/g/github" || m.Perms["statuses"] != "write" || m.Perms["contents"] != "write" ||
 		m.Perms["actions"] != "read" || len(m.Perms) != 8 || strings.Join(m.Events, ",") != "push,pull_request,check_suite,check_run,status,workflow_run" || !m.SetupUpdate {
 		t.Fatalf("manifest %s", b)
 	}

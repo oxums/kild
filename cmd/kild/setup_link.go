@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // SetupLinkFile is where the server leaves the one-time setup link while no
@@ -27,4 +28,14 @@ func writeSetupLink(dataDir, base, token string) error {
 		return err
 	}
 	return os.Rename(tmp, p)
+}
+
+// readSetupToken returns the token from <data>/setup-link, or "" when there is none.
+func readSetupToken(dataDir string) string {
+	b, err := os.ReadFile(filepath.Join(dataDir, SetupLinkFile))
+	if err != nil {
+		return ""
+	}
+	_, tok, _ := strings.Cut(strings.TrimSpace(string(b)), "?token=")
+	return tok
 }

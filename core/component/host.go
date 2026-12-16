@@ -62,6 +62,7 @@ type Host struct {
 	infos     map[string]*componentv1.GetInfoResponse
 	instances map[string]*instance
 	probes    map[string]*probe
+	pkgs      packageSet // drop-in packages (packages.go)
 
 	subMu  sync.RWMutex
 	subs   map[int]func(Event)
@@ -233,6 +234,9 @@ type ComponentInfo struct {
 	LiveReload     bool                `json:"liveReload"`
 	Provides       []string            `json:"provides,omitempty"`
 	SchemaIssues   []schema.Issue      `json:"schemaIssues,omitempty"` // non-empty: the form may not render everything
+	Stability      string              `json:"stability,omitempty"`    // stable (or empty), beta, experimental
+	Tier           Tier                `json:"tier"`                   // published support tier (D99)
+	Package        *PackageRef         `json:"package,omitempty"`      // the drop-in package it came from
 }
 
 // Describe returns a component's info, asking it once (through a probe when no
@@ -270,6 +274,7 @@ func (h *Host) toInfo(def Definition, info *componentv1.GetInfoResponse) *Compon
 	for _, c := range info.Contracts {
 		out.Contracts[c.Name] = c.Versions
 	}
+	out.Stability, out.Tier, out.Package = info.Stability, tierOf(def, info.Stability), def.Package
 	lim := schema.Limits{MaxDepth: setSchemaDepth.Get(h.cfg, config.Instance)}
 	out.SchemaIssues = schema.Lint(out.InstanceSchema, lim)
 	if len(info.BindingSchema) > 0 {

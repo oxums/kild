@@ -67,6 +67,13 @@ type Config struct {
 	MinIntervalMs    int      `json:"minIntervalMillis"`
 	ManageSysctls    bool     `json:"manageSysctls"`
 	UnprivPortStart  int      `json:"unprivilegedPortStart"`
+	// Egress paths and allow-lists (D89, egress.go).
+	EgressTableBase  int `json:"egressTableBase"`
+	EgressMarkBase   int `json:"egressMarkBase"`
+	EgressRulePrio   int `json:"egressRulePriority"`
+	EgressDNSMinTTL  int `json:"egressDnsMinTtlSeconds"`
+	EgressDNSMaxTTL  int `json:"egressDnsMaxTtlSeconds"`
+	EgressProbeBytes int `json:"egressProbeMaxBytes"`
 }
 
 var instanceSchema = []byte(`{
@@ -106,7 +113,19 @@ var instanceSchema = []byte(`{
     "manageSysctls": {"type": "boolean", "default": true, "title": "Turn on IP forwarding",
       "description": "Set net.ipv4.ip_forward=1 when it is off. Without it workloads have no internet access.", "x-ui": {"group": "Host", "order": 42, "advanced": true}},
     "unprivilegedPortStart": {"type": "integer", "default": 0, "minimum": -1, "maximum": 65535, "title": "Lowest port any workload user may listen on",
-      "description": "net.ipv4.ip_unprivileged_port_start inside each workload's own network namespace. 0 (Docker's default) lets images like nginx listen on port 80 without root on the host: workloads run in a user namespace, so they have no say over a namespace the host owns. -1 keeps the kernel's 1024.", "x-ui": {"group": "Host", "order": 43, "advanced": true}}
+      "description": "net.ipv4.ip_unprivileged_port_start inside each workload's own network namespace. 0 (Docker's default) lets images like nginx listen on port 80 without root on the host: workloads run in a user namespace, so they have no say over a namespace the host owns. -1 keeps the kernel's 1024.", "x-ui": {"group": "Host", "order": 43, "advanced": true}},
+    "egressTableBase": {"type": "integer", "default": 7300, "minimum": 256, "maximum": 2147483000, "title": "Egress routing tables from",
+      "description": "Each egress path (e/gateway) gets its own routing table, numbered from here. Pick a range no other software on the host uses (check with: ip rule show).", "x-ui": {"group": "Egress paths", "order": 50, "advanced": true}},
+    "egressMarkBase": {"type": "integer", "default": 19216, "minimum": 1, "maximum": 2147483000, "title": "Egress firewall marks from",
+      "description": "Packets of a project bound to an egress path carry a firewall mark numbered from here (0x4b10). Pick a range other firewalls on the host do not use.", "x-ui": {"group": "Egress paths", "order": 51, "advanced": true}},
+    "egressRulePriority": {"type": "integer", "default": 7300, "minimum": 1, "maximum": 32765, "title": "Egress ip rule priority",
+      "description": "Priority of the ip rules that send marked packets to their path's table; lower than main's 32766.", "x-ui": {"group": "Egress paths", "order": 52, "advanced": true}},
+    "egressDnsMinTtlSeconds": {"type": "integer", "default": 60, "minimum": 1, "maximum": 86400, "title": "Allow-list: shortest address lifetime",
+      "description": "An address an allowed name resolved to stays allowed at least this long, even if the DNS answer's TTL is shorter (clients often reuse addresses past the TTL).", "x-ui": {"group": "Egress paths", "order": 53, "unit": "s", "advanced": true}},
+    "egressDnsMaxTtlSeconds": {"type": "integer", "default": 3600, "minimum": 1, "maximum": 604800, "title": "Allow-list: longest address lifetime",
+      "description": "An address learned from DNS is forgotten after this long at most, so an allow-list follows a name that moves.", "x-ui": {"group": "Egress paths", "order": 54, "unit": "s", "advanced": true}},
+    "egressProbeMaxBytes": {"type": "integer", "default": 4096, "minimum": 64, "maximum": 1048576, "title": "Address check: body kept",
+      "description": "How much of the check URL's answer is returned.", "x-ui": {"group": "Egress paths", "order": 55, "advanced": true}}
   }
 }`)
 
@@ -114,7 +133,7 @@ var instanceSchema = []byte(`{
 func New(env *sdk.Env) (*sdk.Plugin, error) { return newWith(env, newDataplane()) }
 
 func newNetwork(env *sdk.Env, dp dataplane) (*network, error) {
-	n := &network{env: env, dp: dp, nets: map[string]*netState{}, atts: map[string]*attState{}, stop: make(chan struct{})}
+	n := &network{env: env, dp: dp, nets: map[string]*netState{}, atts: map[string]*attState{}, paths: map[string]int{}, applied: map[string]string{}, stop: make(chan struct{})}
 	return n, n.load()
 }
 
@@ -130,7 +149,7 @@ func newWith(env *sdk.Env, dp dataplane) (*sdk.Plugin, error) {
 			DocsURL:        "https://github.com/lu2000luk/kild/blob/master/docs/06-networking.md",
 			Contracts:      map[string][]string{"network": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
-			Provides: []string{"netns", "ipv4", "ipv6", "dns", "traffic-counters", "limits", "egress.direct"},
+			Provides: []string{"netns", "ipv4", "ipv6", "dns", "traffic-counters", "limits", "egress.direct", "egress.allowlist", "egress.paths"},
 		},
 		Configure: n.configure,
 		Validate:  n.validateConfig,
@@ -163,8 +182,10 @@ type network struct {
 	nets     map[string]*netState // by spec id
 	atts     map[string]*attState // by attachment id
 	nextSeq  int
-	prefix   string // the prefix the saved state was built with
-	broken   error  // last reconcile failure, reported by Health
+	paths    map[string]int    // egress path id → index (device, table, mark); egress.go
+	applied  map[string]string // egress path id → config it was brought up with (this run)
+	prefix   string            // the prefix the saved state was built with
+	broken   error             // last reconcile failure, reported by Health
 	counters countersCache
 	stop     chan struct{}
 	stopOnce sync.Once
@@ -280,10 +301,11 @@ type savedAtt struct {
 }
 
 type persisted struct {
-	Prefix      string     `json:"prefix"`
-	NextSeq     int        `json:"nextSeq"`
-	Networks    []savedNet `json:"networks"`
-	Attachments []savedAtt `json:"attachments"`
+	Prefix      string         `json:"prefix"`
+	NextSeq     int            `json:"nextSeq"`
+	Networks    []savedNet     `json:"networks"`
+	Attachments []savedAtt     `json:"attachments"`
+	Paths       map[string]int `json:"paths,omitempty"` // egress path id → index (D89)
 }
 
 func (n *network) statePath() string {
@@ -310,6 +332,9 @@ func (n *network) load() error {
 		return fmt.Errorf("the saved network state %s is damaged (%w): restore it from a backup, or move it away to start empty (every bridge and namespace with the prefix is then removed)", path, err)
 	}
 	n.prefix, n.nextSeq = p.Prefix, p.NextSeq
+	for id, i := range p.Paths {
+		n.paths[id] = i
+	}
 	for _, s := range p.Networks {
 		nw := &networkv1.Network{}
 		if err := protojson.Unmarshal(s.Network, nw); err != nil {
@@ -334,7 +359,7 @@ func (n *network) save() error {
 	if path == "" {
 		return nil
 	}
-	p := persisted{Prefix: n.prefix, NextSeq: n.nextSeq}
+	p := persisted{Prefix: n.prefix, NextSeq: n.nextSeq, Paths: n.paths}
 	for _, ns := range n.sortedNets() {
 		raw, _ := protojson.Marshal(ns.nw)
 		p.Networks = append(p.Networks, savedNet{Network: raw, Index: ns.index})
@@ -480,6 +505,9 @@ func (n *network) reconcile(ctx context.Context) error {
 		keepLinks[n.vethName(as.seq)] = true
 		keepNS[n.nsName(as.seq)] = true
 	}
+	for _, i := range n.paths {
+		keepLinks[n.pathDev(i)] = true
+	}
 	if err := n.dp.sweep(ctx, n.prefix, keepLinks, keepNS); err != nil {
 		return err
 	}
@@ -497,6 +525,9 @@ func (n *network) reconcile(ctx context.Context) error {
 		if err := n.ensureAtt(ctx, ns, as); err != nil {
 			return err
 		}
+	}
+	if err := n.syncPaths(ctx); err != nil {
+		return err
 	}
 	if err := n.applyRules(ctx); err != nil {
 		return err
@@ -524,7 +555,7 @@ func (n *network) ensureNet(ctx context.Context, ns *netState) error {
 			continue
 		}
 		r, err := startResolver(n.dp.resolverAddr(gw.Addr()), lookup, n.upstreams, uint32(c.DNSTTLSeconds),
-			time.Duration(c.DNSTimeoutMillis)*time.Millisecond, n.env.Logger)
+			time.Duration(c.DNSTimeoutMillis)*time.Millisecond, n.env.Logger, n.learn)
 		if err != nil {
 			return fmt.Errorf("start the internal DNS resolver on %s: %w. Another program may hold port 53 on that address (check with: ss -lunp | grep ':53 ')", gw.Addr(), err)
 		}
@@ -637,8 +668,10 @@ func (n *network) applyRules(ctx context.Context) error {
 			continue
 		}
 		l := as.a.GetLimits()
-		in.Atts = append(in.Atts, ruleAtt{Bridge: n.bridgeName(ns.index), IP4: as.a.Ipv4, IP6: as.a.Ipv6, GW4: ns.nw.GatewayIpv4, GW6: ns.nw.GatewayIpv6,
-			In: l.GetIngressBps(), Out: l.GetEgressBps(), Blocked: l.GetBlocked()})
+		ra := ruleAtt{Bridge: n.bridgeName(ns.index), IP4: as.a.Ipv4, IP6: as.a.Ipv6, GW4: ns.nw.GatewayIpv4, GW6: ns.nw.GatewayIpv6,
+			In: l.GetIngressBps(), Out: l.GetEgressBps(), Blocked: l.GetBlocked()}
+		n.egressRule(&ra, as.a.GetEgress())
+		in.Atts = append(in.Atts, ra)
 	}
 	return n.dp.applyRules(ctx, n.table(), render(in))
 }
@@ -648,6 +681,7 @@ func (n *network) applyRules(ctx context.Context) error {
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, Dns: true, TrafficCounters: n.dp.countsBridgedTraffic(), CrossEnvironment: true, Limits: true,
+		EgressAllowlist: true, EgressPaths: true, EgressCounters: n.dp.countsBridgedTraffic(), Probe: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS},
 	}}), nil
 }
@@ -815,8 +849,11 @@ func (n *network) Attach(ctx context.Context, req *connect.Request[networkv1.Att
 		}
 		as = &attState{a: a, seq: n.nextSeq}
 	}
+	if err := checkEgressPolicy(r.GetEgress()); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
 	old := clone(as.a)
-	as.a.Aliases, as.a.Limits = append([]string(nil), r.Aliases...), clone(r.GetLimits())
+	as.a.Aliases, as.a.Limits, as.a.Egress = append([]string(nil), r.Aliases...), clone(r.GetLimits()), clone(r.GetEgress())
 	fail := func(err error) error {
 		if created {
 			_ = n.dp.deleteWorkload(ctx, n.nsName(as.seq), n.vethName(as.seq))
@@ -832,6 +869,9 @@ func (n *network) Attach(ctx context.Context, req *connect.Request[networkv1.Att
 	if created {
 		n.atts[as.a.Id] = as
 		n.nextSeq++
+	}
+	if err := n.syncPaths(ctx); err != nil {
+		return nil, fail(err)
 	}
 	if err := n.applyRules(ctx); err != nil {
 		return nil, fail(err)
@@ -874,6 +914,9 @@ func (n *network) Detach(ctx context.Context, req *connect.Request[networkv1.Det
 		return nil, internal(err)
 	}
 	if err := n.applyRules(ctx); err != nil {
+		return nil, internal(err)
+	}
+	if err := n.syncPaths(ctx); err != nil { // after the rules: no packet is marked for a path that is going
 		return nil, internal(err)
 	}
 	if err := n.save(); err != nil {

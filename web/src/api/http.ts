@@ -9,8 +9,10 @@ import * as sdk from "@/gen/api/sdk.gen";
 import type { CatalogKey as CatalogKeyView, ChangesetView, ComponentTransition as ComponentTransitionView, ComponentView, DeploymentView, Problem, ResourceView } from "@/gen/api/types.gen";
 import type { ResolvedSetting, SettingDef } from "@/settings/types";
 import { ApiError, type KildApi } from "./api";
+import { withAnsi } from "@/logs/ansi";
 
 import type {
+  PortTest,
   CatalogKey,
   Changeset,
   ComponentApplyResult,
@@ -44,6 +46,7 @@ export function toResource(r: ResourceView, schemas?: EnvironmentView["configSch
     appliedDomains: (r.appliedDomains ?? undefined) as Resource["appliedDomains"],
     dependsOn: r.dependsOn ?? undefined,
     routeErrors: r.routeErrors ?? undefined,
+    routePorts: (r.routePorts ?? undefined) as Resource["routePorts"],
     volumes: (r.volumes ?? []).map(({ volumeGroup, ...v }) => ({ ...v, ...(volumeGroup ? { sizeGroup: volumeGroup } : {}) })),
     // shortcut: cast until `bun run gen:api` has the file mount fields (D24).
     files: (r as { files?: FileView[] | null }).files ?? [],
@@ -67,6 +70,7 @@ export function toComponent(c: ComponentView): ComponentInstance {
     state: c.state as ComponentInstance["state"],
     config: (c.config ?? {}) as Record<string, unknown>,
     configSchema: (c.configSchema ?? {}) as JsonSchema,
+    tier: c.tier as ComponentInstance["tier"],
     // Negotiated contracts are what the instance can do: shown as capability chips.
     capabilities: c.contracts?.length ? Object.fromEntries(c.contracts.map((x) => [x.name, x.version])) : undefined,
   };
@@ -127,6 +131,7 @@ export function createHttpApi(base = ""): KildApi {
       const { data } = await sdk.checkDomainDns({ ...o, query: { host, target } });
       return { ready: data.ready, message: data.message, found: data.found ?? undefined };
     },
+    testPort: async (rid, kind, port) => (await sdk.testResourcePort({ ...o, path: { id: rid, kind, port } })).data as PortTest,
     signIn: async (email, password) => toSession((await sdk.signIn({ ...o, body: { email, password } })).data),
     signOut: async () => void (await sdk.signOut(o)),
     setup: async (input) => toSession((await sdk.setup({ ...o, body: input })).data),
@@ -291,7 +296,7 @@ export function createHttpApi(base = ""): KildApi {
         ...id(rid),
         query: { ...q, levels: q.levels?.length ? q.levels : undefined, since: q.since?.toString(), until: q.until?.toString() },
       });
-      return (data ?? []).map((l) => ({ seq: l.seq ?? 0, timeMs: l.time_ms ?? 0, stream: l.stream ?? "", text: l.text ?? "", deploymentId: l.deployment_id ?? "", traceId: l.trace_id || undefined, spanId: l.span_id || undefined, marker: l.marker || undefined }));
+      return (data ?? []).map((l) => withAnsi({ seq: l.seq ?? 0, timeMs: l.time_ms ?? 0, stream: l.stream ?? "", text: l.text ?? "", deploymentId: l.deployment_id ?? "", traceId: l.trace_id || undefined, spanId: l.span_id || undefined, marker: l.marker || undefined }));
     },
     // Raw bytes (Content-Disposition attachment), so plain fetch rather than the JSON client.
     async fileContent(rid, fid, q) {

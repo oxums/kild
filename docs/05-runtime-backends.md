@@ -87,6 +87,8 @@ A separate component (D11) that shares a runtime library with `c/container` and 
 
 It is the recommended backend for anything marked untrusted on hosts without `/dev/kvm`.
 
+As built (P3, D90): `c/gvisor` is c/container's runtime run with gVisor as the OCI runtime. The runc v2 shim runs a generated `runsc-kild` wrapper that adds the platform (`platform`, systrap by default, so no KVM is needed) and the other runsc flags. Checkpoint and restore go through containerd's task checkpoint with an image path (`Checkpoint`, `Restore`, `DeleteCheckpoint` in `kild.container.v1`, capability `checkpoint: MEMORY`); `WorkloadSpec.restore_from` starts a workload from a saved checkpoint. File reads and writes go through exec (`cat`, `tee`), because gVisor's root filesystem is not visible from the host. Backends that cannot checkpoint report `checkpoint: NONE` and refuse those calls with `Unimplemented`.
+
 ### `c/microvm` (P4)
 
 Upstream Firecracker, with the virtual machine monitor swappable (Cloud Hypervisor as the second option).
@@ -163,6 +165,8 @@ Workloads can be `amd64`, `arm64` or `riscv64`.
 | `c/kubernetes` | Whatever the cluster's nodes offer, selected by node label | None |
 | `c/docker` | The node's architecture | Whatever the daemon has registered |
 
+As built (P3, D91), single node: the switches are c/container's `emulation` (off by default) and `emulatedArchitectures` settings; the architecture is the service's `architecture` setting, else the project's `runtime.architecture`, else the host's. c/container reads `/proc/sys/fs/binfmt_misc` (`binfmtDir`) and reports as emulated only architectures with an enabled `qemu-<arch>` handler with the F flag; `Apply` of another architecture fails with what, why and the fix (turn on `emulation`, or run `docker run --privileged --rm tonistiigi/binfmt --install <arch>`).
+
 What follows from the choice:
 
 - **Images**: the image service pulls the manifest for the workload's architecture and refuses an image that does not have one.
@@ -181,7 +185,7 @@ Volumes are their own kind. Each backend declares which volume kinds it accepts 
 | `v/dir` | Host directory | No | P1 |
 | `v/btrfs`, `v/zfs` | Subvolume or dataset | Yes, cheap clones and quotas | P2 |
 | `v/image` | Raw image or LVM thin volume, for microVMs and VMs | Depends on backing | P4 |
-| `v/nfs` | Shared mount | No | P3 |
+| `v/nfs` | Shared mount | No | P3 (D92): v/dir's layout on an NFS export the node mounts (`server`, `export`, `version`, `options`); `mode: existing` uses an NFS mount you already manage at `mountPoint` |
 | `v/csi` | For `c/kubernetes` | Driver-dependent | P4 |
 | `v/bucket` | A volume stored in a bucket | Experimental | Not scheduled |
 

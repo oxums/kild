@@ -114,6 +114,25 @@ export const metricsRoute = createRoute({
   component: lazyRouteComponent(() => import("@/shell/routePages"), "MetricsRoute"),
 });
 
+export const sandboxesRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/e/$envId/sandboxes",
+  // sb: the open sandbox; pane: its view (default ui.sandboxes.default_tab). Not "tab": that is the canvas panel's.
+  validateSearch: (s: Record<string, unknown>): { sb?: string; pane?: "terminal" | "run" | "info" } => ({
+    sb: str(s.sb),
+    pane: s.pane === "terminal" || s.pane === "run" || s.pane === "info" ? s.pane : undefined,
+  }),
+  component: lazyRouteComponent(() => import("@/shell/routePages"), "SandboxesRoute"),
+});
+
+// Coding tasks (D107): task: the open task; new: the New task dialog is open.
+export const codingRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/e/$envId/coding",
+  validateSearch: (s: Record<string, unknown>): { task?: string; new?: true } => ({ task: str(s.task), new: s.new === true || s.new === "true" ? true : undefined }),
+  component: lazyRouteComponent(() => import("@/coding/CodingRoute"), "CodingRoute"),
+});
+
 export const settingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings",
@@ -207,6 +226,14 @@ export const auditRoute = createRoute({
   path: "/audit",
   validateSearch: parseAuditSearch,
   component: lazyRouteComponent(() => import("@/audit/AuditPage"), "AuditPage"),
+});
+
+/** Feature flags (web/src/flags, D100): ?project=<id> shows and changes one project's values. */
+const flagsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/flags",
+  validateSearch: (s: Record<string, unknown>): { project?: string } => ({ project: str(s.project) }),
+  component: lazyRouteComponent(() => import("@/flags/FlagsPage"), "FlagsPage"),
 });
 
 const doctorRoute = createRoute({
@@ -325,12 +352,19 @@ export const certificatesRoute = createRoute({
   component: lazyRouteComponent(() => import("@/router/CertificatesPage"), "CertificatesPage"),
 });
 
+/** A project's outbound policy, egress path, address check and usage (web/src/egress, D89). */
+export const egressRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/p/$projectId/egress",
+  component: lazyRouteComponent(() => import("@/egress/EgressPage"), "EgressPage"),
+});
+
 const routeTree = rootRoute.addChildren([
   signInRoute,
   setupRoute,
   galleryRoute,
   inviteRoute,
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute]),
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute]),
 ]);
 
 export const router = createRouter({

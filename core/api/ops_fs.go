@@ -80,6 +80,9 @@ type fsTarget struct {
 // fsFind authorises the caller and resolves the target. Reading needs
 // deploy, writing needs edit (docs/17 "read and write are separate").
 func (s *Server) fsFind(ctx context.Context, p *auth.Principal, id string, replica int, write bool) (*fsTarget, error) {
+	if isSandboxID(id) { // a sandbox's files (ops_sandbox.go, D90)
+		return s.sandboxFS(ctx, p, id, write)
+	}
 	act := authz.Deploy
 	if write {
 		act = authz.Edit

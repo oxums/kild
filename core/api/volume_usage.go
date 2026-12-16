@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"maps"
 	"sort"
 	"sync"
 	"time"
@@ -15,7 +14,7 @@ import (
 // Volume usage (D84): what the volume driver measures,
 // never a simulation. Views and the metrics producer read a per-environment
 // cache and never wait on the driver: a stale cache starts one background
-// refresh, and a refresh that changes anything is sent live as
+// refresh, and every refresh is sent live as
 // "volumes.usage" on env.<id>. A volume with no data on disk yet shows as
 // not deployed; one whose usage is not known yet as unknown ("Measuring…").
 
@@ -105,7 +104,10 @@ func (s *Server) refreshVolumeUsage(envID string) {
 	}
 	e.vols, e.at, e.busy = next, time.Now(), false
 	c.mu.Unlock()
-	if maps.Equal(prev, next) {
+	// Sent even when nothing changed: the first refresh races the view it was
+	// started by, and a client that got the view after this event would
+	// otherwise show "Measuring…" until a number changes. Clients skip no-ops.
+	if len(next) == 0 && len(prev) == 0 {
 		return
 	}
 	rows := make([]volumeUsageRow, 0, len(next))

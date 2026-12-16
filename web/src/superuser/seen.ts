@@ -1,6 +1,5 @@
-// Per-browser superuser card state, resource ids only, never values:
-// - seen: the canvas card shows a key badge until its setup card has been seen once;
-// - hidden: the setup card was hidden (Settings › "Show superuser info" brings it back).
+// Per-browser superuser card state, resource ids only, never values: the setup
+// card was hidden (Settings › "Show superuser info" brings it back).
 import { useSyncExternalStore } from "react";
 
 function idSet(key: string) {
@@ -40,10 +39,7 @@ function idSet(key: string) {
   return { set, use };
 }
 
-const seen = idSet("kild.superuser.seen");
 const hidden = idSet("kild.superuser.hidden");
 
-export const markSuperuserSeen = (resourceId: string) => seen.set(resourceId, true);
-export const useSuperuserSeen = (resourceId: string): boolean => seen.use(resourceId);
 export const setSuperuserHidden = (resourceId: string, on: boolean) => hidden.set(resourceId, on);
 export const useSuperuserHidden = (resourceId: string): boolean => hidden.use(resourceId);

@@ -233,6 +233,7 @@ c_help() {
 	rc_is 0
 	has '--uninstall'
 	has 'KILD_VERSION'
+	has '--with LIST'
 	inst --port abc
 	rc_is 2
 	has 'Port must be a number'
@@ -242,6 +243,9 @@ c_help() {
 	inst --bogus
 	rc_is 2
 	has 'Unknown option: --bogus'
+	inst --with tailscale,bogus
+	rc_is 2
+	has 'Unknown extra: bogus'
 	end
 }
 

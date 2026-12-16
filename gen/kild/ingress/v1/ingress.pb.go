@@ -260,8 +260,11 @@ type Capabilities struct {
 	CustomPages bool `protobuf:"varint,13,opt,name=custom_pages,json=customPages,proto3" json:"custom_pages,omitempty"`
 	// Honours Maintenance.bypass_secret (team members get through, D66).
 	MaintenanceTeamBypass bool `protobuf:"varint,14,opt,name=maintenance_team_bypass,json=maintenanceTeamBypass,proto3" json:"maintenance_team_bypass,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// Exposures (D88): the host suffixes this exposure can publish (n/cf: its
+	// zone; n/ts: the tailnet's MagicDNS suffix once known). Empty: any host.
+	HostSuffixes  []string `protobuf:"bytes,15,rep,name=host_suffixes,json=hostSuffixes,proto3" json:"host_suffixes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -390,6 +393,13 @@ func (x *Capabilities) GetMaintenanceTeamBypass() bool {
 		return x.MaintenanceTeamBypass
 	}
 	return false
+}
+
+func (x *Capabilities) GetHostSuffixes() []string {
+	if x != nil {
+		return x.HostSuffixes
+	}
+	return nil
 }
 
 type GetCapabilitiesRequest struct {
@@ -913,7 +923,13 @@ type HttpRoute struct {
 	Pages       *RoutePages  `protobuf:"bytes,16,opt,name=pages,proto3" json:"pages,omitempty"`
 	Maintenance *Maintenance `protobuf:"bytes,17,opt,name=maintenance,proto3" json:"maintenance,omitempty"`
 	// Upstreams the rules' route actions name, by resource id.
-	RuleTargets   map[string]*RuleTarget `protobuf:"bytes,18,rep,name=rule_targets,json=ruleTargets,proto3" json:"rule_targets,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	RuleTargets map[string]*RuleTarget `protobuf:"bytes,18,rep,name=rule_targets,json=ruleTargets,proto3" json:"rule_targets,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	// 19-21 are reserved for the proxy-and-headers plan (docs/27).
+	// The exposure instance (n/cf, n/ts) that publishes this route's hosts (D88).
+	// A router serves such a route over plain HTTP on its HTTP port, with no
+	// DNS check and no redirect to HTTPS: TLS ends at the exposure. The
+	// exposure gets the same route and forwards its hosts to its router.
+	Exposure      string `protobuf:"bytes,22,opt,name=exposure,proto3" json:"exposure,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1074,14 +1090,24 @@ func (x *HttpRoute) GetRuleTargets() map[string]*RuleTarget {
 	return nil
 }
 
+func (x *HttpRoute) GetExposure() string {
+	if x != nil {
+		return x.Exposure
+	}
+	return ""
+}
+
 type L4Route struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	Protocol      string                 `protobuf:"bytes,2,opt,name=protocol,proto3" json:"protocol,omitempty"` // "tcp" | "udp"
-	Port          uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
-	ServerName    string                 `protobuf:"bytes,4,opt,name=server_name,json=serverName,proto3" json:"server_name,omitempty"` // TLS passthrough by SNI
-	Endpoints     []*Endpoint            `protobuf:"bytes,5,rep,name=endpoints,proto3" json:"endpoints,omitempty"`
-	ResourceId    string                 `protobuf:"bytes,6,opt,name=resource_id,json=resourceId,proto3" json:"resource_id,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Protocol   string                 `protobuf:"bytes,2,opt,name=protocol,proto3" json:"protocol,omitempty"` // "tcp" | "udp"
+	Port       uint32                 `protobuf:"varint,3,opt,name=port,proto3" json:"port,omitempty"`
+	ServerName string                 `protobuf:"bytes,4,opt,name=server_name,json=serverName,proto3" json:"server_name,omitempty"` // TLS passthrough by SNI
+	Endpoints  []*Endpoint            `protobuf:"bytes,5,rep,name=endpoints,proto3" json:"endpoints,omitempty"`
+	ResourceId string                 `protobuf:"bytes,6,opt,name=resource_id,json=resourceId,proto3" json:"resource_id,omitempty"`
+	// TCP: open each upstream connection with a PROXY protocol v2 header that
+	// carries the client's address (HAProxy's spec). The app must expect it.
+	ProxyProtocol bool `protobuf:"varint,7,opt,name=proxy_protocol,json=proxyProtocol,proto3" json:"proxy_protocol,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1158,6 +1184,13 @@ func (x *L4Route) GetResourceId() string {
 	return ""
 }
 
+func (x *L4Route) GetProxyProtocol() bool {
+	if x != nil {
+		return x.ProxyProtocol
+	}
+	return false
+}
+
 type RouteSnapshot struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Generation    uint64                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"`
@@ -1227,8 +1260,10 @@ type RouteStatus struct {
 	PublicUrls       []string               `protobuf:"bytes,5,rep,name=public_urls,json=publicUrls,proto3" json:"public_urls,omitempty"`
 	Message          string                 `protobuf:"bytes,6,opt,name=message,proto3" json:"message,omitempty"`
 	Hosts            []*HostStatus          `protobuf:"bytes,7,rep,name=hosts,proto3" json:"hosts,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// L4 routes: what the router sees of the port. Absent: not reported.
+	L4            *L4Status `protobuf:"bytes,8,opt,name=l4,proto3" json:"l4,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RouteStatus) Reset() {
@@ -1310,6 +1345,139 @@ func (x *RouteStatus) GetHosts() []*HostStatus {
 	return nil
 }
 
+func (x *RouteStatus) GetL4() *L4Status {
+	if x != nil {
+		return x.L4
+	}
+	return nil
+}
+
+// The live state of an L4 route (a public TCP or UDP port), from the
+// router's own connections and its endpoint probes.
+type L4Status struct {
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	Listening             bool                   `protobuf:"varint,1,opt,name=listening,proto3" json:"listening,omitempty"`                                   // the public port is open
+	ListenAddresses       []string               `protobuf:"bytes,2,rep,name=listen_addresses,json=listenAddresses,proto3" json:"listen_addresses,omitempty"` // "0.0.0.0:28221", "[::]:28221"
+	Endpoints             uint32                 `protobuf:"varint,3,opt,name=endpoints,proto3" json:"endpoints,omitempty"`                                   // live endpoints (active or activator)
+	LastDialError         string                 `protobuf:"bytes,4,opt,name=last_dial_error,json=lastDialError,proto3" json:"last_dial_error,omitempty"`     // the last failed connect to an endpoint (a client's or a probe's)
+	LastDialErrorMs       int64                  `protobuf:"varint,5,opt,name=last_dial_error_ms,json=lastDialErrorMs,proto3" json:"last_dial_error_ms,omitempty"`
+	LastDialErrorEndpoint string                 `protobuf:"bytes,6,opt,name=last_dial_error_endpoint,json=lastDialErrorEndpoint,proto3" json:"last_dial_error_endpoint,omitempty"`
+	LastDialOkMs          int64                  `protobuf:"varint,7,opt,name=last_dial_ok_ms,json=lastDialOkMs,proto3" json:"last_dial_ok_ms,omitempty"` // the last successful connect to an endpoint
+	Connections           uint64                 `protobuf:"varint,8,opt,name=connections,proto3" json:"connections,omitempty"`                           // TCP: connections accepted; UDP: sessions started
+	DialFailures          uint64                 `protobuf:"varint,9,opt,name=dial_failures,json=dialFailures,proto3" json:"dial_failures,omitempty"`
+	Active                uint32                 `protobuf:"varint,10,opt,name=active,proto3" json:"active,omitempty"`   // open TCP connections or UDP sessions now
+	Refused               uint64                 `protobuf:"varint,11,opt,name=refused,proto3" json:"refused,omitempty"` // connections or new UDP clients turned away (no endpoint, session limit)
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *L4Status) Reset() {
+	*x = L4Status{}
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *L4Status) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*L4Status) ProtoMessage() {}
+
+func (x *L4Status) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use L4Status.ProtoReflect.Descriptor instead.
+func (*L4Status) Descriptor() ([]byte, []int) {
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *L4Status) GetListening() bool {
+	if x != nil {
+		return x.Listening
+	}
+	return false
+}
+
+func (x *L4Status) GetListenAddresses() []string {
+	if x != nil {
+		return x.ListenAddresses
+	}
+	return nil
+}
+
+func (x *L4Status) GetEndpoints() uint32 {
+	if x != nil {
+		return x.Endpoints
+	}
+	return 0
+}
+
+func (x *L4Status) GetLastDialError() string {
+	if x != nil {
+		return x.LastDialError
+	}
+	return ""
+}
+
+func (x *L4Status) GetLastDialErrorMs() int64 {
+	if x != nil {
+		return x.LastDialErrorMs
+	}
+	return 0
+}
+
+func (x *L4Status) GetLastDialErrorEndpoint() string {
+	if x != nil {
+		return x.LastDialErrorEndpoint
+	}
+	return ""
+}
+
+func (x *L4Status) GetLastDialOkMs() int64 {
+	if x != nil {
+		return x.LastDialOkMs
+	}
+	return 0
+}
+
+func (x *L4Status) GetConnections() uint64 {
+	if x != nil {
+		return x.Connections
+	}
+	return 0
+}
+
+func (x *L4Status) GetDialFailures() uint64 {
+	if x != nil {
+		return x.DialFailures
+	}
+	return 0
+}
+
+func (x *L4Status) GetActive() uint32 {
+	if x != nil {
+		return x.Active
+	}
+	return 0
+}
+
+func (x *L4Status) GetRefused() uint64 {
+	if x != nil {
+		return x.Refused
+	}
+	return 0
+}
+
 // One host of an HTTP route.
 type HostStatus struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
@@ -1323,7 +1491,7 @@ type HostStatus struct {
 
 func (x *HostStatus) Reset() {
 	*x = HostStatus{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[12]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1335,7 +1503,7 @@ func (x *HostStatus) String() string {
 func (*HostStatus) ProtoMessage() {}
 
 func (x *HostStatus) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[12]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1348,7 +1516,7 @@ func (x *HostStatus) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HostStatus.ProtoReflect.Descriptor instead.
 func (*HostStatus) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{12}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *HostStatus) GetHost() string {
@@ -1387,7 +1555,7 @@ type WatchStatusRequest struct {
 
 func (x *WatchStatusRequest) Reset() {
 	*x = WatchStatusRequest{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[13]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1399,7 +1567,7 @@ func (x *WatchStatusRequest) String() string {
 func (*WatchStatusRequest) ProtoMessage() {}
 
 func (x *WatchStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[13]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1412,7 +1580,7 @@ func (x *WatchStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchStatusRequest.ProtoReflect.Descriptor instead.
 func (*WatchStatusRequest) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{13}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{14}
 }
 
 type WatchStatusResponse struct {
@@ -1425,7 +1593,7 @@ type WatchStatusResponse struct {
 
 func (x *WatchStatusResponse) Reset() {
 	*x = WatchStatusResponse{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[14]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1437,7 +1605,7 @@ func (x *WatchStatusResponse) String() string {
 func (*WatchStatusResponse) ProtoMessage() {}
 
 func (x *WatchStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[14]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1450,7 +1618,7 @@ func (x *WatchStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchStatusResponse.ProtoReflect.Descriptor instead.
 func (*WatchStatusResponse) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{14}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *WatchStatusResponse) GetAppliedGeneration() uint64 {
@@ -1476,7 +1644,7 @@ type ValidateRequest struct {
 
 func (x *ValidateRequest) Reset() {
 	*x = ValidateRequest{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[15]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1488,7 +1656,7 @@ func (x *ValidateRequest) String() string {
 func (*ValidateRequest) ProtoMessage() {}
 
 func (x *ValidateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[15]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1501,7 +1669,7 @@ func (x *ValidateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateRequest.ProtoReflect.Descriptor instead.
 func (*ValidateRequest) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{15}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ValidateRequest) GetSnapshot() *RouteSnapshot {
@@ -1520,7 +1688,7 @@ type ValidateResponse struct {
 
 func (x *ValidateResponse) Reset() {
 	*x = ValidateResponse{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[16]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1532,7 +1700,7 @@ func (x *ValidateResponse) String() string {
 func (*ValidateResponse) ProtoMessage() {}
 
 func (x *ValidateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[16]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1545,7 +1713,7 @@ func (x *ValidateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateResponse.ProtoReflect.Descriptor instead.
 func (*ValidateResponse) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{16}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ValidateResponse) GetDiagnostics() *v1.Diagnostics {
@@ -1564,7 +1732,7 @@ type ApplyRoutesRequest struct {
 
 func (x *ApplyRoutesRequest) Reset() {
 	*x = ApplyRoutesRequest{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[17]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1576,7 +1744,7 @@ func (x *ApplyRoutesRequest) String() string {
 func (*ApplyRoutesRequest) ProtoMessage() {}
 
 func (x *ApplyRoutesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[17]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1589,7 +1757,7 @@ func (x *ApplyRoutesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyRoutesRequest.ProtoReflect.Descriptor instead.
 func (*ApplyRoutesRequest) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{17}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ApplyRoutesRequest) GetSnapshot() *RouteSnapshot {
@@ -1609,7 +1777,7 @@ type ApplyRoutesResponse struct {
 
 func (x *ApplyRoutesResponse) Reset() {
 	*x = ApplyRoutesResponse{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[18]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1621,7 +1789,7 @@ func (x *ApplyRoutesResponse) String() string {
 func (*ApplyRoutesResponse) ProtoMessage() {}
 
 func (x *ApplyRoutesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[18]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1634,7 +1802,7 @@ func (x *ApplyRoutesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApplyRoutesResponse.ProtoReflect.Descriptor instead.
 func (*ApplyRoutesResponse) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{18}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ApplyRoutesResponse) GetAppliedGeneration() uint64 {
@@ -1659,7 +1827,7 @@ type GetStatusRequest struct {
 
 func (x *GetStatusRequest) Reset() {
 	*x = GetStatusRequest{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[19]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1671,7 +1839,7 @@ func (x *GetStatusRequest) String() string {
 func (*GetStatusRequest) ProtoMessage() {}
 
 func (x *GetStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[19]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1684,7 +1852,7 @@ func (x *GetStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStatusRequest.ProtoReflect.Descriptor instead.
 func (*GetStatusRequest) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{19}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{20}
 }
 
 type GetStatusResponse struct {
@@ -1697,7 +1865,7 @@ type GetStatusResponse struct {
 
 func (x *GetStatusResponse) Reset() {
 	*x = GetStatusResponse{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[20]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1709,7 +1877,7 @@ func (x *GetStatusResponse) String() string {
 func (*GetStatusResponse) ProtoMessage() {}
 
 func (x *GetStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[20]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1722,7 +1890,7 @@ func (x *GetStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetStatusResponse.ProtoReflect.Descriptor instead.
 func (*GetStatusResponse) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{20}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *GetStatusResponse) GetAppliedGeneration() uint64 {
@@ -1749,7 +1917,7 @@ type AccessLogsRequest struct {
 
 func (x *AccessLogsRequest) Reset() {
 	*x = AccessLogsRequest{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[21]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1761,7 +1929,7 @@ func (x *AccessLogsRequest) String() string {
 func (*AccessLogsRequest) ProtoMessage() {}
 
 func (x *AccessLogsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[21]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1774,7 +1942,7 @@ func (x *AccessLogsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccessLogsRequest.ProtoReflect.Descriptor instead.
 func (*AccessLogsRequest) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{21}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *AccessLogsRequest) GetFollow() bool {
@@ -1816,7 +1984,7 @@ type AccessLogEntry struct {
 
 func (x *AccessLogEntry) Reset() {
 	*x = AccessLogEntry{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[22]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1828,7 +1996,7 @@ func (x *AccessLogEntry) String() string {
 func (*AccessLogEntry) ProtoMessage() {}
 
 func (x *AccessLogEntry) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[22]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1841,7 +2009,7 @@ func (x *AccessLogEntry) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccessLogEntry.ProtoReflect.Descriptor instead.
 func (*AccessLogEntry) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{22}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *AccessLogEntry) GetTimeMs() int64 {
@@ -1965,7 +2133,7 @@ type AccessLogsResponse struct {
 
 func (x *AccessLogsResponse) Reset() {
 	*x = AccessLogsResponse{}
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[23]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1977,7 +2145,7 @@ func (x *AccessLogsResponse) String() string {
 func (*AccessLogsResponse) ProtoMessage() {}
 
 func (x *AccessLogsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[23]
+	mi := &file_kild_ingress_v1_ingress_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1990,7 +2158,7 @@ func (x *AccessLogsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AccessLogsResponse.ProtoReflect.Descriptor instead.
 func (*AccessLogsResponse) Descriptor() ([]byte, []int) {
-	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{23}
+	return file_kild_ingress_v1_ingress_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *AccessLogsResponse) GetEntries() []*AccessLogEntry {
@@ -2004,7 +2172,7 @@ var File_kild_ingress_v1_ingress_proto protoreflect.FileDescriptor
 
 const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\x98\x04\n" +
+	"\x1dkild/ingress/v1/ingress.proto\x12\x0fkild.ingress.v1\x1a!kild/component/v1/component.proto\"\xbd\x04\n" +
 	"\fCapabilities\x12)\n" +
 	"\x04role\x18\x01 \x01(\x0e2\x15.kild.ingress.v1.RoleR\x04role\x125\n" +
 	"\ttls_modes\x18\x02 \x03(\x0e2\x18.kild.ingress.v1.TlsModeR\btlsModes\x12%\n" +
@@ -2025,7 +2193,8 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"ruleFields\x12!\n" +
 	"\frule_actions\x18\f \x03(\tR\vruleActions\x12!\n" +
 	"\fcustom_pages\x18\r \x01(\bR\vcustomPages\x126\n" +
-	"\x17maintenance_team_bypass\x18\x0e \x01(\bR\x15maintenanceTeamBypass\"\x18\n" +
+	"\x17maintenance_team_bypass\x18\x0e \x01(\bR\x15maintenanceTeamBypass\x12#\n" +
+	"\rhost_suffixes\x18\x0f \x03(\tR\fhostSuffixes\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.ingress.v1.CapabilitiesR\fcapabilities\"\xdd\x01\n" +
@@ -2064,7 +2233,7 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x1dbypass_cookie_max_age_seconds\x18\x05 \x01(\rR\x19bypassCookieMaxAgeSeconds\"E\n" +
 	"\n" +
 	"RuleTarget\x127\n" +
-	"\tendpoints\x18\x01 \x03(\v2\x19.kild.ingress.v1.EndpointR\tendpoints\"\x92\b\n" +
+	"\tendpoints\x18\x01 \x03(\v2\x19.kild.ingress.v1.EndpointR\tendpoints\"\xae\b\n" +
 	"\tHttpRoute\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05hosts\x18\x02 \x03(\tR\x05hosts\x12\x1f\n" +
@@ -2092,7 +2261,8 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"rules_json\x18\x0f \x01(\tR\trulesJson\x121\n" +
 	"\x05pages\x18\x10 \x01(\v2\x1b.kild.ingress.v1.RoutePagesR\x05pages\x12>\n" +
 	"\vmaintenance\x18\x11 \x01(\v2\x1c.kild.ingress.v1.MaintenanceR\vmaintenance\x12N\n" +
-	"\frule_targets\x18\x12 \x03(\v2+.kild.ingress.v1.HttpRoute.RuleTargetsEntryR\vruleTargets\x1aA\n" +
+	"\frule_targets\x18\x12 \x03(\v2+.kild.ingress.v1.HttpRoute.RuleTargetsEntryR\vruleTargets\x12\x1a\n" +
+	"\bexposure\x18\x16 \x01(\tR\bexposure\x1aA\n" +
 	"\x13RequestHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aB\n" +
@@ -2101,7 +2271,7 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a[\n" +
 	"\x10RuleTargetsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x121\n" +
-	"\x05value\x18\x02 \x01(\v2\x1b.kild.ingress.v1.RuleTargetR\x05value:\x028\x01\"\xc4\x01\n" +
+	"\x05value\x18\x02 \x01(\v2\x1b.kild.ingress.v1.RuleTargetR\x05value:\x028\x01\"\xeb\x01\n" +
 	"\aL4Route\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1a\n" +
 	"\bprotocol\x18\x02 \x01(\tR\bprotocol\x12\x12\n" +
@@ -2110,14 +2280,15 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"serverName\x127\n" +
 	"\tendpoints\x18\x05 \x03(\v2\x19.kild.ingress.v1.EndpointR\tendpoints\x12\x1f\n" +
 	"\vresource_id\x18\x06 \x01(\tR\n" +
-	"resourceId\"\xa3\x01\n" +
+	"resourceId\x12%\n" +
+	"\x0eproxy_protocol\x18\a \x01(\bR\rproxyProtocol\"\xa3\x01\n" +
 	"\rRouteSnapshot\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +
 	"generation\x12;\n" +
 	"\vhttp_routes\x18\x02 \x03(\v2\x1a.kild.ingress.v1.HttpRouteR\n" +
 	"httpRoutes\x125\n" +
-	"\tl4_routes\x18\x03 \x03(\v2\x18.kild.ingress.v1.L4RouteR\bl4Routes\"\xa1\x02\n" +
+	"\tl4_routes\x18\x03 \x03(\v2\x18.kild.ingress.v1.L4RouteR\bl4Routes\"\xcc\x02\n" +
 	"\vRouteStatus\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x121\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1b.kild.ingress.v1.RouteStateR\x05state\x12+\n" +
@@ -2126,7 +2297,21 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\vpublic_urls\x18\x05 \x03(\tR\n" +
 	"publicUrls\x12\x18\n" +
 	"\amessage\x18\x06 \x01(\tR\amessage\x121\n" +
-	"\x05hosts\x18\a \x03(\v2\x1b.kild.ingress.v1.HostStatusR\x05hosts\"\x84\x01\n" +
+	"\x05hosts\x18\a \x03(\v2\x1b.kild.ingress.v1.HostStatusR\x05hosts\x12)\n" +
+	"\x02l4\x18\b \x01(\v2\x19.kild.ingress.v1.L4StatusR\x02l4\"\x9f\x03\n" +
+	"\bL4Status\x12\x1c\n" +
+	"\tlistening\x18\x01 \x01(\bR\tlistening\x12)\n" +
+	"\x10listen_addresses\x18\x02 \x03(\tR\x0flistenAddresses\x12\x1c\n" +
+	"\tendpoints\x18\x03 \x01(\rR\tendpoints\x12&\n" +
+	"\x0flast_dial_error\x18\x04 \x01(\tR\rlastDialError\x12+\n" +
+	"\x12last_dial_error_ms\x18\x05 \x01(\x03R\x0flastDialErrorMs\x127\n" +
+	"\x18last_dial_error_endpoint\x18\x06 \x01(\tR\x15lastDialErrorEndpoint\x12%\n" +
+	"\x0flast_dial_ok_ms\x18\a \x01(\x03R\flastDialOkMs\x12 \n" +
+	"\vconnections\x18\b \x01(\x04R\vconnections\x12#\n" +
+	"\rdial_failures\x18\t \x01(\x04R\fdialFailures\x12\x16\n" +
+	"\x06active\x18\n" +
+	" \x01(\rR\x06active\x12\x18\n" +
+	"\arefused\x18\v \x01(\x04R\arefused\"\x84\x01\n" +
 	"\n" +
 	"HostStatus\x12\x12\n" +
 	"\x04host\x18\x01 \x01(\tR\x04host\x12\x1b\n" +
@@ -2221,7 +2406,7 @@ func file_kild_ingress_v1_ingress_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_ingress_v1_ingress_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_kild_ingress_v1_ingress_proto_msgTypes = make([]protoimpl.MessageInfo, 27)
+var file_kild_ingress_v1_ingress_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_kild_ingress_v1_ingress_proto_goTypes = []any{
 	(Role)(0),                       // 0: kild.ingress.v1.Role
 	(TlsMode)(0),                    // 1: kild.ingress.v1.TlsMode
@@ -2239,22 +2424,23 @@ var file_kild_ingress_v1_ingress_proto_goTypes = []any{
 	(*L4Route)(nil),                 // 13: kild.ingress.v1.L4Route
 	(*RouteSnapshot)(nil),           // 14: kild.ingress.v1.RouteSnapshot
 	(*RouteStatus)(nil),             // 15: kild.ingress.v1.RouteStatus
-	(*HostStatus)(nil),              // 16: kild.ingress.v1.HostStatus
-	(*WatchStatusRequest)(nil),      // 17: kild.ingress.v1.WatchStatusRequest
-	(*WatchStatusResponse)(nil),     // 18: kild.ingress.v1.WatchStatusResponse
-	(*ValidateRequest)(nil),         // 19: kild.ingress.v1.ValidateRequest
-	(*ValidateResponse)(nil),        // 20: kild.ingress.v1.ValidateResponse
-	(*ApplyRoutesRequest)(nil),      // 21: kild.ingress.v1.ApplyRoutesRequest
-	(*ApplyRoutesResponse)(nil),     // 22: kild.ingress.v1.ApplyRoutesResponse
-	(*GetStatusRequest)(nil),        // 23: kild.ingress.v1.GetStatusRequest
-	(*GetStatusResponse)(nil),       // 24: kild.ingress.v1.GetStatusResponse
-	(*AccessLogsRequest)(nil),       // 25: kild.ingress.v1.AccessLogsRequest
-	(*AccessLogEntry)(nil),          // 26: kild.ingress.v1.AccessLogEntry
-	(*AccessLogsResponse)(nil),      // 27: kild.ingress.v1.AccessLogsResponse
-	nil,                             // 28: kild.ingress.v1.HttpRoute.RequestHeadersEntry
-	nil,                             // 29: kild.ingress.v1.HttpRoute.ResponseHeadersEntry
-	nil,                             // 30: kild.ingress.v1.HttpRoute.RuleTargetsEntry
-	(*v1.Diagnostics)(nil),          // 31: kild.component.v1.Diagnostics
+	(*L4Status)(nil),                // 16: kild.ingress.v1.L4Status
+	(*HostStatus)(nil),              // 17: kild.ingress.v1.HostStatus
+	(*WatchStatusRequest)(nil),      // 18: kild.ingress.v1.WatchStatusRequest
+	(*WatchStatusResponse)(nil),     // 19: kild.ingress.v1.WatchStatusResponse
+	(*ValidateRequest)(nil),         // 20: kild.ingress.v1.ValidateRequest
+	(*ValidateResponse)(nil),        // 21: kild.ingress.v1.ValidateResponse
+	(*ApplyRoutesRequest)(nil),      // 22: kild.ingress.v1.ApplyRoutesRequest
+	(*ApplyRoutesResponse)(nil),     // 23: kild.ingress.v1.ApplyRoutesResponse
+	(*GetStatusRequest)(nil),        // 24: kild.ingress.v1.GetStatusRequest
+	(*GetStatusResponse)(nil),       // 25: kild.ingress.v1.GetStatusResponse
+	(*AccessLogsRequest)(nil),       // 26: kild.ingress.v1.AccessLogsRequest
+	(*AccessLogEntry)(nil),          // 27: kild.ingress.v1.AccessLogEntry
+	(*AccessLogsResponse)(nil),      // 28: kild.ingress.v1.AccessLogsResponse
+	nil,                             // 29: kild.ingress.v1.HttpRoute.RequestHeadersEntry
+	nil,                             // 30: kild.ingress.v1.HttpRoute.ResponseHeadersEntry
+	nil,                             // 31: kild.ingress.v1.HttpRoute.RuleTargetsEntry
+	(*v1.Diagnostics)(nil),          // 32: kild.component.v1.Diagnostics
 }
 var file_kild_ingress_v1_ingress_proto_depIdxs = []int32{
 	0,  // 0: kild.ingress.v1.Capabilities.role:type_name -> kild.ingress.v1.Role
@@ -2265,41 +2451,42 @@ var file_kild_ingress_v1_ingress_proto_depIdxs = []int32{
 	7,  // 5: kild.ingress.v1.RuleTarget.endpoints:type_name -> kild.ingress.v1.Endpoint
 	7,  // 6: kild.ingress.v1.HttpRoute.endpoints:type_name -> kild.ingress.v1.Endpoint
 	8,  // 7: kild.ingress.v1.HttpRoute.tls:type_name -> kild.ingress.v1.TlsPolicy
-	28, // 8: kild.ingress.v1.HttpRoute.request_headers:type_name -> kild.ingress.v1.HttpRoute.RequestHeadersEntry
-	29, // 9: kild.ingress.v1.HttpRoute.response_headers:type_name -> kild.ingress.v1.HttpRoute.ResponseHeadersEntry
+	29, // 8: kild.ingress.v1.HttpRoute.request_headers:type_name -> kild.ingress.v1.HttpRoute.RequestHeadersEntry
+	30, // 9: kild.ingress.v1.HttpRoute.response_headers:type_name -> kild.ingress.v1.HttpRoute.ResponseHeadersEntry
 	9,  // 10: kild.ingress.v1.HttpRoute.pages:type_name -> kild.ingress.v1.RoutePages
 	10, // 11: kild.ingress.v1.HttpRoute.maintenance:type_name -> kild.ingress.v1.Maintenance
-	30, // 12: kild.ingress.v1.HttpRoute.rule_targets:type_name -> kild.ingress.v1.HttpRoute.RuleTargetsEntry
+	31, // 12: kild.ingress.v1.HttpRoute.rule_targets:type_name -> kild.ingress.v1.HttpRoute.RuleTargetsEntry
 	7,  // 13: kild.ingress.v1.L4Route.endpoints:type_name -> kild.ingress.v1.Endpoint
 	12, // 14: kild.ingress.v1.RouteSnapshot.http_routes:type_name -> kild.ingress.v1.HttpRoute
 	13, // 15: kild.ingress.v1.RouteSnapshot.l4_routes:type_name -> kild.ingress.v1.L4Route
 	3,  // 16: kild.ingress.v1.RouteStatus.state:type_name -> kild.ingress.v1.RouteState
-	16, // 17: kild.ingress.v1.RouteStatus.hosts:type_name -> kild.ingress.v1.HostStatus
-	15, // 18: kild.ingress.v1.WatchStatusResponse.statuses:type_name -> kild.ingress.v1.RouteStatus
-	14, // 19: kild.ingress.v1.ValidateRequest.snapshot:type_name -> kild.ingress.v1.RouteSnapshot
-	31, // 20: kild.ingress.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
-	14, // 21: kild.ingress.v1.ApplyRoutesRequest.snapshot:type_name -> kild.ingress.v1.RouteSnapshot
-	15, // 22: kild.ingress.v1.ApplyRoutesResponse.statuses:type_name -> kild.ingress.v1.RouteStatus
-	15, // 23: kild.ingress.v1.GetStatusResponse.statuses:type_name -> kild.ingress.v1.RouteStatus
-	26, // 24: kild.ingress.v1.AccessLogsResponse.entries:type_name -> kild.ingress.v1.AccessLogEntry
-	11, // 25: kild.ingress.v1.HttpRoute.RuleTargetsEntry.value:type_name -> kild.ingress.v1.RuleTarget
-	5,  // 26: kild.ingress.v1.IngressService.GetCapabilities:input_type -> kild.ingress.v1.GetCapabilitiesRequest
-	19, // 27: kild.ingress.v1.IngressService.Validate:input_type -> kild.ingress.v1.ValidateRequest
-	21, // 28: kild.ingress.v1.IngressService.ApplyRoutes:input_type -> kild.ingress.v1.ApplyRoutesRequest
-	23, // 29: kild.ingress.v1.IngressService.GetStatus:input_type -> kild.ingress.v1.GetStatusRequest
-	17, // 30: kild.ingress.v1.IngressService.WatchStatus:input_type -> kild.ingress.v1.WatchStatusRequest
-	25, // 31: kild.ingress.v1.IngressService.AccessLogs:input_type -> kild.ingress.v1.AccessLogsRequest
-	6,  // 32: kild.ingress.v1.IngressService.GetCapabilities:output_type -> kild.ingress.v1.GetCapabilitiesResponse
-	20, // 33: kild.ingress.v1.IngressService.Validate:output_type -> kild.ingress.v1.ValidateResponse
-	22, // 34: kild.ingress.v1.IngressService.ApplyRoutes:output_type -> kild.ingress.v1.ApplyRoutesResponse
-	24, // 35: kild.ingress.v1.IngressService.GetStatus:output_type -> kild.ingress.v1.GetStatusResponse
-	18, // 36: kild.ingress.v1.IngressService.WatchStatus:output_type -> kild.ingress.v1.WatchStatusResponse
-	27, // 37: kild.ingress.v1.IngressService.AccessLogs:output_type -> kild.ingress.v1.AccessLogsResponse
-	32, // [32:38] is the sub-list for method output_type
-	26, // [26:32] is the sub-list for method input_type
-	26, // [26:26] is the sub-list for extension type_name
-	26, // [26:26] is the sub-list for extension extendee
-	0,  // [0:26] is the sub-list for field type_name
+	17, // 17: kild.ingress.v1.RouteStatus.hosts:type_name -> kild.ingress.v1.HostStatus
+	16, // 18: kild.ingress.v1.RouteStatus.l4:type_name -> kild.ingress.v1.L4Status
+	15, // 19: kild.ingress.v1.WatchStatusResponse.statuses:type_name -> kild.ingress.v1.RouteStatus
+	14, // 20: kild.ingress.v1.ValidateRequest.snapshot:type_name -> kild.ingress.v1.RouteSnapshot
+	32, // 21: kild.ingress.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	14, // 22: kild.ingress.v1.ApplyRoutesRequest.snapshot:type_name -> kild.ingress.v1.RouteSnapshot
+	15, // 23: kild.ingress.v1.ApplyRoutesResponse.statuses:type_name -> kild.ingress.v1.RouteStatus
+	15, // 24: kild.ingress.v1.GetStatusResponse.statuses:type_name -> kild.ingress.v1.RouteStatus
+	27, // 25: kild.ingress.v1.AccessLogsResponse.entries:type_name -> kild.ingress.v1.AccessLogEntry
+	11, // 26: kild.ingress.v1.HttpRoute.RuleTargetsEntry.value:type_name -> kild.ingress.v1.RuleTarget
+	5,  // 27: kild.ingress.v1.IngressService.GetCapabilities:input_type -> kild.ingress.v1.GetCapabilitiesRequest
+	20, // 28: kild.ingress.v1.IngressService.Validate:input_type -> kild.ingress.v1.ValidateRequest
+	22, // 29: kild.ingress.v1.IngressService.ApplyRoutes:input_type -> kild.ingress.v1.ApplyRoutesRequest
+	24, // 30: kild.ingress.v1.IngressService.GetStatus:input_type -> kild.ingress.v1.GetStatusRequest
+	18, // 31: kild.ingress.v1.IngressService.WatchStatus:input_type -> kild.ingress.v1.WatchStatusRequest
+	26, // 32: kild.ingress.v1.IngressService.AccessLogs:input_type -> kild.ingress.v1.AccessLogsRequest
+	6,  // 33: kild.ingress.v1.IngressService.GetCapabilities:output_type -> kild.ingress.v1.GetCapabilitiesResponse
+	21, // 34: kild.ingress.v1.IngressService.Validate:output_type -> kild.ingress.v1.ValidateResponse
+	23, // 35: kild.ingress.v1.IngressService.ApplyRoutes:output_type -> kild.ingress.v1.ApplyRoutesResponse
+	25, // 36: kild.ingress.v1.IngressService.GetStatus:output_type -> kild.ingress.v1.GetStatusResponse
+	19, // 37: kild.ingress.v1.IngressService.WatchStatus:output_type -> kild.ingress.v1.WatchStatusResponse
+	28, // 38: kild.ingress.v1.IngressService.AccessLogs:output_type -> kild.ingress.v1.AccessLogsResponse
+	33, // [33:39] is the sub-list for method output_type
+	27, // [27:33] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_kild_ingress_v1_ingress_proto_init() }
@@ -2313,7 +2500,7 @@ func file_kild_ingress_v1_ingress_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_ingress_v1_ingress_proto_rawDesc), len(file_kild_ingress_v1_ingress_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   27,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

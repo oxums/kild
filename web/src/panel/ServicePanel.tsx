@@ -38,8 +38,10 @@ import { RouterTab } from "@/router/RouterTab";
 // The Shell tab (wterm + its WASM core) loads on first open.
 const ShellTab = lazy(() => import("@/shell-tab/ShellTab").then((m) => ({ default: m.ShellTab })));
 import { FolderOpen } from "lucide-react";
+import { FileCode2 } from "lucide-react";
+const FunctionTab = lazy(() => import("@/functions/FunctionTab").then((m) => ({ default: m.FunctionTab })));
 
-type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "metrics" | "shell" | "settings";
+type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "metrics" | "shell" | "settings" | "code";
 
 const tabs = [
   { value: "deployments" as const, label: "Deployments", icon: GalleryVerticalEnd },
@@ -55,12 +57,14 @@ const tabs = [
   { value: "metrics" as const, label: "Metrics", icon: ChartSpline },
   { value: "shell" as const, label: "Shell", icon: SquareTerminal },
   { value: "settings" as const, label: "Settings", icon: Settings },
+  // Functions only: the code editor, Deploy, Test, invocations and triggers (web/src/functions).
+  { value: "code" as const, label: "Code", icon: FileCode2 },
 ];
 
 const loaded = () => true;
 
 /** The tabs this resource shows: Cron runs only for a scheduled service. */
-const tabsOf = (r: Resource | undefined) => tabs.filter((t) => (t.value !== "cron" || isCron(r)) && (t.value !== "router" || r?.kind === "service")).flatMap(dataTab(r));
+const tabsOf = (r: Resource | undefined) => tabs.filter((t) => (t.value !== "cron" || isCron(r)) && (t.value !== "router" || r?.kind === "service") && (t.value !== "code" || r?.kind === "function")).flatMap(dataTab(r));
 /** Data: databases only, disabled with the reason until the first deploy. */
 const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
   t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
@@ -168,6 +172,11 @@ export function ServicePanel({
             {current === "router" && <RouterTab envId={envId} resource={r} />}
             {current === "metrics" && <MetricsTab resourceId={r.id} />}
             {current === "settings" && <SettingsTab envId={envId} resource={r} />}
+            {current === "code" && (
+              <Suspense fallback={null}>
+                <FunctionTab envId={envId} resource={r} />
+              </Suspense>
+            )}
           </motion.div>
         </AnimatePresence>
       </div>

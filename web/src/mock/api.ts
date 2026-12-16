@@ -254,6 +254,24 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
     setupStatus: () => call(() => ({ setupComplete: s().setupComplete }), { auth: false }),
     checkSetupToken: (token) => call(() => !s().setupComplete && token.trim() === "kild-setup-demo", { auth: false }),
     users: () => call(() => [s().user, ...s().teammates]),
+    // The demo server's ports listen and the app answers; UDP can't be tested without its protocol.
+    testPort: (_id, kind, port) =>
+      call(() => ({
+        kind,
+        port,
+        state: "listening" as const,
+        message: `Open: the router listens on ${kind.toUpperCase()} port ${port} (0.0.0.0:${port}, [::]:${port}) and the app accepted its last connection.`,
+        checks:
+          kind === "tcp"
+            ? [
+                { name: `The router answers on 127.0.0.1:${port}`, result: "ok" as const },
+                { name: `The router answers on [::1]:${port}`, result: "ok" as const },
+                { name: "The app answers at 10.89.0.2:25565", result: "ok" as const },
+              ]
+            : [{ name: "The app answers", result: "skipped" as const, detail: "UDP has no handshake, so Kild can't tell whether the app listens without speaking its protocol." }],
+        hints: [`From another machine: the host's firewall must let ${kind.toUpperCase()} port ${port} in (ufw: \`sudo ufw allow ${port}/${kind}\`).`],
+        at: new Date().toISOString(),
+      })),
     // A custom domain "propagates" 20 s after its first check, so the row can be seen turning to Serving.
     checkDomainDns: (host, target) =>
       call(() => {

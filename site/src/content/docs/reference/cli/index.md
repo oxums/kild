@@ -79,6 +79,11 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild completion zsh`](/reference/cli/kild-completion-zsh/) | Generate the autocompletion script for zsh |
 | [`kild components`](/reference/cli/kild-components/) | Component instances: add the ones this build ships that are missing |
 | [`kild components add-missing`](/reference/cli/kild-components-add-missing/) | Create every component that works with its default settings and doesn't exist yet (safe to rerun) |
+| [`kild components pack`](/reference/cli/kild-components-pack/) | Pack a folder (manifest.yaml and the binaries it names) into a .kpkg |
+| [`kild components packages`](/reference/cli/kild-components-packages/) | Drop-in component packages: list, rescan, add, remove |
+| [`kild components packages add`](/reference/cli/kild-components-packages-add/) | Upload a package into the drop-in folder and load it |
+| [`kild components packages remove`](/reference/cli/kild-components-packages-remove/) | Delete a package file and unregister its component (refused while instances use it) |
+| [`kild components packages rescan`](/reference/cli/kild-components-packages-rescan/) | Read the drop-in folder again (new, changed and removed files) |
 | [`kild conformance`](/reference/cli/kild-conformance/) | Run a component's conformance suite |
 | [`kild context`](/reference/cli/kild-context/) | List saved logins, or switch to one |
 | [`kild cron`](/reference/cli/kild-cron/) | Show a cron service's schedule, next runs and recent runs |
@@ -102,6 +107,10 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild export`](/reference/cli/kild-export/) | Export the whole instance into one encrypted file |
 | [`kild files`](/reference/cli/kild-files/) | List the files mounted into a service |
 | [`kild files cat`](/reference/cli/kild-files-cat/) | Print a mounted file's content |
+| [`kild flags`](/reference/cli/kild-flags/) | Platform feature flags: list, turn on or off, reset |
+| [`kild flags off`](/reference/cli/kild-flags-off/) | Turn a flag off |
+| [`kild flags on`](/reference/cli/kild-flags-on/) | Turn a flag on |
+| [`kild flags reset`](/reference/cli/kild-flags-reset/) | Remove the override (inherit again) |
 | [`kild freeze`](/reference/cli/kild-freeze/) | Freeze and deploy windows of the linked environment |
 | [`kild freeze add`](/reference/cli/kild-freeze-add/) | Add a freeze (or, with --allow, a deploy window) |
 | [`kild freeze list`](/reference/cli/kild-freeze-list/) | List windows |

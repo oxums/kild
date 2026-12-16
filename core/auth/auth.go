@@ -199,14 +199,24 @@ func (s *Service) SetupPending(ctx context.Context) (bool, error) {
 }
 
 // EnsureSetupToken makes a fresh one-time setup token when setup is not done
-// and returns it (to print as a link). Each start replaces the previous token,
-// so only the newest printed link works. Returns "" once setup is complete.
+// and returns it (to print as a link), replacing the previous one. Returns ""
+// once setup is complete.
 func (s *Service) EnsureSetupToken(ctx context.Context) (string, error) {
+	return s.KeepSetupToken(ctx, "")
+}
+
+// KeepSetupToken is EnsureSetupToken that returns prev unchanged while it is
+// still the current token, so a restart doesn't break the link already printed.
+func (s *Service) KeepSetupToken(ctx context.Context, prev string) (string, error) {
 	var token string
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
 		in, err := tx.GetInstance(ctx)
 		if err != nil || in.SetupCompletedAt != nil {
 			return err
+		}
+		if prev != "" && in.SetupTokenHash != "" && subtle.ConstantTimeCompare([]byte(domain.HashSecret(prev)), []byte(in.SetupTokenHash)) == 1 {
+			token = prev
+			return nil
 		}
 		var hash string
 		token, hash = domain.NewSecret(domain.TokenSetup)

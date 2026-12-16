@@ -85,11 +85,8 @@ func validate(spec *containerv1.WorkloadSpec, c Config) *componentv1.Diagnostics
 		bad("/image/digest", "pattern", "digest must be sha256:<64 hex characters>")
 	}
 
-	// Architecture (D12): native placement only until emulation lands in P3.
-	if a := spec.Architecture; a != containerv1.Architecture_ARCHITECTURE_UNSPECIFIED && a != hostArch() {
-		bad("/architecture", "unsupported", fmt.Sprintf("this node is %s and c/container runs only its own architecture for now (emulation comes in Phase 3). "+
-			"Deploy to a %s node, or set the service's architecture to %s", ociArch(hostArch()), ociArch(a), ociArch(hostArch())))
-	}
+	// Architecture (D12, D91): native, or emulated when the instance allows it and the host can (emulation.go).
+	checkArch(spec.Architecture, c, emulators(c.BinfmtDir), bad, warn)
 
 	p := spec.GetProcess()
 	if u := p.GetUser(); u != "" && !userPattern.MatchString(u) {

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lu2000luk/kild/core/netx"
 	rules "github.com/lu2000luk/kild/core/router"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
@@ -333,7 +334,16 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 			}
 		}
 	}
-	listen := func(port int) []string { return []string{net.JoinHostPort(c.BindHost, strconv.Itoa(port))} }
+	listen := func(port int) []string {
+		if c.BindHost == "" { // two sockets, not one dual-stack [::]: WSL's relay mirrors that on ::1 only (core/netx)
+			out := []string{"tcp4/0.0.0.0:" + strconv.Itoa(port)}
+			if netx.HasIPv6() {
+				out = append(out, "tcp6/[::]:"+strconv.Itoa(port))
+			}
+			return out
+		}
+		return []string{net.JoinHostPort(c.BindHost, strconv.Itoa(port))}
+	}
 	servers := obj{}
 	if len(secure) > 0 {
 		srv := obj{"listen": listen(c.HTTPSPort), "routes": append(secure, notFound), "logs": obj{"default_logger_name": accessLogger}}
@@ -370,7 +380,11 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 		"pki": obj{"certificate_authorities": obj{"local": obj{"install_trust": c.InstallTrust, "name": "Kild Local CA"}}},
 	}
 	if len(servers) > 0 {
-		apps["http"] = obj{"http_port": c.HTTPPort, "https_port": c.HTTPSPort, "servers": servers}
+		h := obj{"http_port": c.HTTPPort, "https_port": c.HTTPSPort, "servers": servers}
+		if c.GraceMillis > 0 { // Caddy's default waits forever for requests of the previous config
+			h["grace_period"] = strconv.Itoa(c.GraceMillis) + "ms"
+		}
+		apps["http"] = h
 	}
 	if len(policies) > 0 || len(loaded) > 0 {
 		t := obj{}

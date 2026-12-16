@@ -1103,6 +1103,46 @@
       "issue": "-"
     },
     {
+      "id": "functions.http",
+      "title": "Function written in the dashboard answers HTTP: public at /fn/{id}/, private through /v1/functions/{id}/invoke, forged trigger headers dropped, test button and invocation history",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "functions",
+      "status": "active",
+      "issue": "P3 wave 1",
+      "go": "TestFunctionsHTTP"
+    },
+    {
+      "id": "functions.schedule",
+      "title": "Function schedule fires through the durable scheduler; the next firing is shown",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "functions",
+      "status": "active",
+      "issue": "P3 wave 1",
+      "go": "TestFunctionsSchedule"
+    },
+    {
+      "id": "functions.queue",
+      "title": "Queue message reaches a function: at-least-once, retries with backoff, dead-letter after max attempts, redrive and confirmed purge",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "functions",
+      "status": "active",
+      "issue": "P3 wave 1",
+      "go": "TestFunctionsQueue"
+    },
+    {
+      "id": "functions.runners",
+      "title": "The same function deploys on f/deno and f/workerd (each where its binary is installed)",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "functions",
+      "status": "active",
+      "issue": "P3 wave 1",
+      "go": "TestFunctionsRunners"
+    },
+    {
       "id": "p3.sandboxes",
       "title": "Sandboxes",
       "row": "Functions, sandboxes, agents",
@@ -1110,6 +1150,56 @@
       "area": "functions",
       "status": "out-of-scope",
       "issue": "-"
+    },
+    {
+      "id": "sandboxes.lifecycle",
+      "title": "Sandbox without KVM: created, runs a command (streamed too), files written and read, paused, resumed with its state, snapshotted, a new sandbox started from the snapshot, deleted",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "runtime",
+      "status": "active",
+      "issue": "P3 wave 1",
+      "go": "TestSandboxesLifecycle"
+    },
+    {
+      "id": "runtime.emulated-arch",
+      "title": "A project on another architecture builds and runs for that platform and its deployment is labelled emulated",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P3",
+      "area": "runtime",
+      "status": "active",
+      "issue": "P3 wave 1",
+      "go": "TestRuntimeEmulatedArch"
+    },
+    {
+      "id": "exposures.cloudflare-tunnel",
+      "title": "Service published through Cloudflare Tunnel with no public port: tunnel rule and proxied CNAME made, route ready, the public name reaches the router",
+      "row": "Private networks, automatic domains",
+      "phase": "P3",
+      "area": "net",
+      "status": "active",
+      "issue": "P3 wave 1",
+      "go": "TestExposureCloudflareTunnel"
+    },
+    {
+      "id": "exposures.tailscale",
+      "title": "Service published on the tailnet through this host's own Tailscale with no public port: tailscaled serves the machine's name to the router, route ready",
+      "row": "Private networks, automatic domains",
+      "phase": "P3",
+      "area": "net",
+      "status": "active",
+      "issue": "P3 wave 1",
+      "go": "TestExposureTailscale"
+    },
+    {
+      "id": "egress.gateway-address",
+      "title": "A project's outbound traffic leaves from its egress gateway's address, checked from outside, and back to the host's after a reset",
+      "row": "Private networks, automatic domains",
+      "phase": "P3",
+      "area": "net",
+      "status": "active",
+      "issue": "P3 wave 1",
+      "go": "TestEgressGatewayAddress"
     },
     {
       "id": "p3.agents",
@@ -1128,6 +1218,36 @@
       "area": "core",
       "status": "out-of-scope",
       "issue": "-"
+    },
+    {
+      "id": "flags.instance-project",
+      "title": "Feature flags declared in code are listed with their stage; one turned off for a project gates that project's surface (sandboxes refused) while others keep it; reset inherits the instance value",
+      "row": "Platform feature flags",
+      "phase": "P3",
+      "area": "components",
+      "status": "active",
+      "issue": "P3 wave 2",
+      "go": "TestFeatureFlags"
+    },
+    {
+      "id": "components.drop-in",
+      "title": "A component package dropped in (uploaded) loads: unsigned refused with the fix, signed with a trusted key loads as verified, its instance serves, a crash leaves kild serving and the instance restarted, removal refused while in use",
+      "row": "Extensible components: drop-in packages, native libraries, support tiers",
+      "phase": "P3",
+      "area": "components",
+      "status": "active",
+      "issue": "P3 wave 2",
+      "go": "TestComponentDropInPackage"
+    },
+    {
+      "id": "components.native-shim",
+      "title": "A native C library loads through the kild-shim host from a package; a segfault inside it and a kill of the shim leave kild serving and the component restarted, with the crash explained",
+      "row": "Extensible components: drop-in packages, native libraries, support tiers",
+      "phase": "P3",
+      "area": "components",
+      "status": "active",
+      "issue": "P3 wave 2",
+      "go": "TestComponentNativeShim"
     },
     {
       "id": "p4.database-ha",
@@ -1346,6 +1466,86 @@
       "status": "active",
       "issue": "OXU-641",
       "go": "TestTemplateGhost"
+    },
+    {
+      "id": "ai.assistant-changeset",
+      "title": "Assistant asked to add a database stages Postgres in the user's draft for review, and its apply attempt is refused (nothing applied)",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "ai",
+      "status": "active",
+      "issue": "P3 wave 2",
+      "go": "TestAIAssistantStagesNeverApplies"
+    },
+    {
+      "id": "ai.stage-scope",
+      "title": "A token with the stage scope stages but is refused apply, over the HTTP API and over MCP tools/call",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "ai",
+      "status": "active",
+      "issue": "P3 wave 2",
+      "go": "TestAIStageScopeCannotApply"
+    },
+    {
+      "id": "ai.coding-task-pr",
+      "title": "Headless coding task edits a checkout in a sandbox, opens a pull request through the source provider, and the pull request's preview environment deploys its commit",
+      "row": "Functions, sandboxes, agents",
+      "phase": "P3",
+      "area": "ai",
+      "status": "active",
+      "issue": "P3 wave 2",
+      "go": "TestAICodingTaskOpensPRWithPreview"
+    },
+    {
+      "id": "sources.gitlab-webhook",
+      "title": "GitLab source (gitlab.com or self-hosted): webhook secret verified, OAuth sign-in status",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P3",
+      "area": "sources",
+      "status": "active",
+      "issue": "P3 wave 2",
+      "go": "TestSourcesGitLabWebhook"
+    },
+    {
+      "id": "sources.git-deploy-key",
+      "title": "Plain git source: SSH deploy key generated for g/git",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P3",
+      "area": "sources",
+      "status": "active",
+      "issue": "P3 wave 2",
+      "go": "TestSourcesGitDeployKey"
+    },
+    {
+      "id": "imports.railway",
+      "title": "Import a Railway project over its API: preview with a report of what can't be mapped, staged as a draft",
+      "row": "Templates",
+      "phase": "P3",
+      "area": "imports",
+      "status": "active",
+      "issue": "P3 wave 2",
+      "go": "TestImportsRailway"
+    },
+    {
+      "id": "imports.heroku",
+      "title": "Import a Heroku app (app.json, Procfile, config vars, add-ons) as a reviewable draft",
+      "row": "Templates",
+      "phase": "P3",
+      "area": "imports",
+      "status": "active",
+      "issue": "P3 wave 2",
+      "go": "TestImportsHeroku"
+    },
+    {
+      "id": "statuspage.public",
+      "title": "Public status page with component and service health and incident notes",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P3",
+      "area": "statuspage",
+      "status": "active",
+      "issue": "P3 wave 2",
+      "go": "TestStatusPagePublic"
     }
   ]
 }

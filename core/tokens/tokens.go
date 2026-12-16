@@ -511,7 +511,7 @@ type Scope struct {
 	Description string `json:"description"`
 }
 
-var actions = []authz.Action{authz.Read, authz.Create, authz.Edit, authz.Deploy, authz.Manage}
+var actions = []authz.Action{authz.Read, authz.Create, authz.Edit, authz.Deploy, authz.Manage, authz.Stage}
 var kinds = []authz.Kind{authz.KindInstance, authz.KindWorkspace, authz.KindProject, authz.KindEnvironment, authz.KindComponent, authz.KindUser}
 
 // Scopes lists the scopes a token may carry, broadest first.
@@ -521,11 +521,13 @@ func Scopes() []Scope {
 		{"read", "Read", "See projects, environments, services, logs and metrics."},
 		{"deploy", "Deploy", "Deploy, redeploy, restart and roll back."},
 		{"edit", "Edit", "Stage and apply changes: services, variables, settings."},
+		{"stage", "Stage only", "Stage changes in the owner's draft for review; never apply them (what the assistant and AI agents get)."},
 		{"create", "Create", "Add projects and environments."},
 		{"manage", "Manage", "Members, protection and deletion. Never applies to project, deploy or federated tokens."},
 		{"environment:read", "Read environments", "Read, limited to environments."},
 		{"environment:deploy", "Deploy environments", "Deploy, limited to environments."},
 		{"environment:edit", "Edit environments", "Edit, limited to environments."},
+		{"environment:stage", "Stage in environments", "Stage only, limited to environments."},
 		{"project:read", "Read projects", "Read, limited to projects."},
 	}
 }
@@ -546,7 +548,7 @@ func NormalizeScopes(in []string) ([]string, error) {
 		okAct := act == "*" || slices.Contains(actions, authz.Action(act))
 		okKind := !hasKind || slices.Contains(kinds, authz.Kind(kind))
 		if !okAct || !okKind || (!hasKind && act == "*" && sc != "*") {
-			return nil, fmt.Errorf("%w: scope %q is not valid; use *, an action (read, create, edit, deploy, manage) or <kind>:<action> such as environment:deploy", store.ErrInvalid, raw)
+			return nil, fmt.Errorf("%w: scope %q is not valid; use *, an action (read, create, edit, stage, deploy, manage) or <kind>:<action> such as environment:deploy", store.ErrInvalid, raw)
 		}
 		if !slices.Contains(out, sc) {
 			out = append(out, sc)

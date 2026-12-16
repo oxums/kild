@@ -1,0 +1,168 @@
+package caddy
+
+import (
+	"bytes"
+	"encoding/binary"
+	"io"
+	"net"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+)
+
+func freeTCPPort(t *testing.T) uint32 {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	return uint32(l.Addr().(*net.TCPAddr).Port) //nolint:gosec // a port fits
+}
+
+// upstream accepts connections and hands each to f.
+func upstream(t *testing.T, f func(net.Conn)) net.Listener {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go f(c)
+		}
+	}()
+	t.Cleanup(func() { _ = l.Close() })
+	return l
+}
+
+func tcpRoute(port uint32, proxy bool, addrs ...string) []*ingressv1.L4Route {
+	rt := &ingressv1.L4Route{Id: "t", Protocol: "tcp", Port: port, ProxyProtocol: proxy}
+	for _, a := range addrs {
+		rt.Endpoints = append(rt.Endpoints, &ingressv1.Endpoint{Address: a, State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, DeploymentId: "d", Replica: "0"})
+	}
+	return []*ingressv1.L4Route{rt}
+}
+
+// TestTCPFailoverStatusAndLogs: a refusing endpoint is skipped for the next
+// one, the refusal is recorded (status) and written once to the service's
+// logs; a good connection is recorded too.
+func TestTCPFailoverStatusAndLogs(t *testing.T) {
+	good := upstream(t, func(c net.Conn) { _, _ = io.Copy(c, c); _ = c.Close() })
+	dead := upstream(t, func(net.Conn) {})
+	deadAddr := dead.Addr().String()
+	_ = dead.Close() // refuses from now on
+	port := freeTCPPort(t)
+	var mu sync.Mutex
+	var lines []*ingressv1.AccessLogEntry
+	o := testOpts("127.0.0.1")
+	o.logMs = 60_000
+	o.log = func(e *ingressv1.AccessLogEntry) { mu.Lock(); lines = append(lines, e); mu.Unlock() }
+	s := newL4Set()
+	defer s.close()
+	s.apply(o, tcpRoute(port, false, deadAddr, good.Addr().String()))
+	for i := range 4 { // round robin starts on each endpoint in turn: every connection still reaches the good one
+		c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = c.SetDeadline(time.Now().Add(3 * time.Second))
+		msg := []byte("ping" + strconv.Itoa(i))
+		_, _ = c.Write(msg)
+		buf := make([]byte, len(msg))
+		if _, err := io.ReadFull(c, buf); err != nil || !bytes.Equal(buf, msg) {
+			t.Fatalf("connection %d: %q %v", i, buf, err)
+		}
+		_ = c.Close()
+	}
+	msg, l4 := s.status("t")
+	if msg != "" || l4 == nil || !l4.Listening || l4.Endpoints != 2 || l4.Connections != 4 || l4.DialFailures == 0 || l4.LastDialOkMs == 0 || l4.LastDialErrorEndpoint != deadAddr {
+		t.Fatalf("status %q %v", msg, l4)
+	}
+	mu.Lock()
+	n := len(lines)
+	mu.Unlock()
+	if n != 1 || lines[0].DeploymentId != "d" || lines[0].Status != 502 {
+		t.Fatalf("want one failure line for the deployment within logMs, got %d: %v", n, lines)
+	}
+	st := l4Status(tcpRoute(port, false, deadAddr, good.Addr().String())[0], "", s, newUDPSet())
+	if st.State != ingressv1.RouteState_ROUTE_STATE_READY || st.L4 == nil || st.PublicUrls[0] != "tcp://localhost:"+strconv.Itoa(int(port)) {
+		t.Fatalf("route status %v", st)
+	}
+}
+
+// TestTCPProxyProtocolAndClose: with proxy_protocol the app reads a PROXY v2
+// header carrying the client's address first; closing the proxy closes
+// spliced connections too.
+func TestTCPProxyProtocolAndClose(t *testing.T) {
+	got := make(chan []byte, 1)
+	app := upstream(t, func(c net.Conn) {
+		hdr := make([]byte, 16+12)
+		if _, err := io.ReadFull(c, hdr); err == nil {
+			got <- hdr
+		}
+		_, _ = io.Copy(io.Discard, c) // hold the connection open until the proxy closes it
+		_ = c.Close()
+	})
+	port := freeTCPPort(t)
+	s := newL4Set()
+	s.apply(testOpts("127.0.0.1"), tcpRoute(port, true, app.Addr().String()))
+	c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	var hdr []byte
+	select {
+	case hdr = <-got:
+	case <-time.After(3 * time.Second):
+		t.Fatal("no PROXY header reached the app")
+	}
+	client := c.LocalAddr().(*net.TCPAddr)
+	if !bytes.Equal(hdr[:12], []byte("\r\n\r\n\x00\r\nQUIT\n")) || hdr[12] != 0x21 || hdr[13] != 0x11 || binary.BigEndian.Uint16(hdr[14:16]) != 12 ||
+		!net.IP(hdr[16:20]).Equal(client.IP) || int(binary.BigEndian.Uint16(hdr[24:26])) != client.Port || int(binary.BigEndian.Uint16(hdr[26:28])) != int(port) {
+		t.Fatalf("PROXY v2 header % x for client %v", hdr, client)
+	}
+	done := make(chan struct{})
+	go func() { s.close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("closing the proxy waited for an open spliced connection")
+	}
+	_ = c.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := c.Read(make([]byte, 1)); err == nil {
+		t.Fatal("the client's connection stayed open after the proxy closed")
+	}
+}
+
+func TestProxyHeaderIPv6AndLocal(t *testing.T) {
+	src := &net.TCPAddr{IP: net.ParseIP("2001:db8::1"), Port: 50000}
+	dst := &net.TCPAddr{IP: net.ParseIP("::"), Port: 25565}
+	h := proxyHeader(src, dst)
+	if h[13] != 0x21 || binary.BigEndian.Uint16(h[14:16]) != 36 || len(h) != 16+36 || !net.IP(h[16:32]).Equal(src.IP) {
+		t.Fatalf("IPv6 header % x", h)
+	}
+	if h := proxyHeader(nil, dst); h[12] != 0x20 || len(h) != 16 {
+		t.Fatalf("LOCAL header % x", h)
+	}
+}
+
+// TestHoldersFirst: of two routes on one public port, the one serving it now
+// keeps it whatever the ids' order; the newcomer is the one left out.
+func TestHoldersFirst(t *testing.T) {
+	cur := &ingressv1.RouteSnapshot{L4Routes: []*ingressv1.L4Route{{Id: "z:tcp:23456", Protocol: "tcp", Port: 23456}}}
+	next := &ingressv1.RouteSnapshot{L4Routes: []*ingressv1.L4Route{{Id: "a:tcp:23456", Protocol: "tcp", Port: 23456}, {Id: "z:tcp:23456", Protocol: "tcp", Port: 23456}}}
+	r := &router{}
+	kept, why := r.prune(holdersFirst(next, cur))
+	if len(kept.L4Routes) != 1 || kept.L4Routes[0].Id != "z:tcp:23456" || why["a:tcp:23456"] == "" {
+		t.Fatalf("kept %v, left out %v", kept.L4Routes, why)
+	}
+}

@@ -140,6 +140,9 @@ func validate(spec *containerv1.WorkloadSpec, c Config, e engineInfo) *component
 			"`docker run --privileged --rm tonistiigi/binfmt --install %s` (or apt-get install -y qemu-user-static binfmt-support), then list %s in emulatedArchitectures; "+
 			"or set the service's architecture to %s", e.Arch, archName(a), archName(a), archName(a), e.Arch))
 	}
+	if spec.RestoreFrom != "" { // P3 (D90): checkpoints are c/gvisor's
+		bad("/restoreFrom", "unsupported", "c/docker cannot start a workload from a checkpoint (capabilities.checkpoint is NONE). Use c/gvisor for sandboxes")
+	}
 
 	p := spec.GetProcess()
 	if u := p.GetUser(); u != "" && !userPattern.MatchString(u) {

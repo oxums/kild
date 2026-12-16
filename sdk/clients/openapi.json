@@ -1,0 +1,2211 @@
+{
+  "components": {
+    "schemas": {
+      "ChmodInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "description": "Permission bits, e.g. 493 for 0o755.",
+            "format": "int32",
+            "maximum": 4095,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "path": {
+            "minLength": 2,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "mode"
+        ],
+        "type": "object"
+      },
+      "Conflict": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {},
+          "head": {},
+          "mine": {},
+          "path": {
+            "type": "string"
+          },
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "base",
+          "head",
+          "mine"
+        ],
+        "type": "object"
+      },
+      "ErrorDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "location": {
+            "description": "Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'",
+            "type": "string"
+          },
+          "message": {
+            "description": "Error message text",
+            "type": "string"
+          },
+          "value": {
+            "description": "The value at the given location"
+          }
+        },
+        "type": "object"
+      },
+      "FileEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "gid": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "isDir": {
+            "type": "boolean"
+          },
+          "isLink": {
+            "type": "boolean"
+          },
+          "linkTarget": {
+            "type": "string"
+          },
+          "mode": {
+            "description": "Permission bits (0o755 is 493).",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "modeText": {
+            "description": "Like ls -l: drwxr-xr-x.",
+            "type": "string"
+          },
+          "modifiedMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "mount": {
+            "description": "volume or file when this path is where one is mounted.",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "persistent": {
+            "description": "Inside a volume or a file mount: survives a redeploy. Always true for a volume.",
+            "type": "boolean"
+          },
+          "sealed": {
+            "description": "A file mount holding a sealed secret: reading it needs the editor role.",
+            "type": "boolean"
+          },
+          "size": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "special": {
+            "description": "A device, socket, pipe or a /proc, /sys, /dev path: listed, never opened.",
+            "type": "boolean"
+          },
+          "uid": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "path",
+          "size",
+          "mode",
+          "modeText",
+          "modifiedMs",
+          "uid",
+          "gid",
+          "isDir",
+          "isLink",
+          "special",
+          "persistent"
+        ],
+        "type": "object"
+      },
+      "FileListing": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/FileEntry"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/FileTargetView"
+          },
+          "truncated": {
+            "description": "The folder has more entries than files.list_limit.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "entries",
+          "truncated",
+          "target"
+        ],
+        "type": "object"
+      },
+      "FileTargetView": {
+        "additionalProperties": false,
+        "properties": {
+          "database": {
+            "description": "These are a database's files: writing them while it runs corrupts it.",
+            "type": "boolean"
+          },
+          "ephemeral": {
+            "description": "What is written outside a mount is lost on the next deploy.",
+            "type": "boolean"
+          },
+          "kind": {
+            "description": "service or volume.",
+            "type": "string"
+          },
+          "maxEditBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxPreviewBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "maxUploadBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "mounts": {
+            "items": {
+              "$ref": "#/components/schemas/Mount"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "readOnly": {
+            "description": "Writes are off here (files.read_only, or no editor role).",
+            "type": "boolean"
+          },
+          "replica": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "replicas": {
+            "items": {
+              "$ref": "#/components/schemas/Replica"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "resourceId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "resourceId",
+          "name",
+          "database",
+          "ephemeral",
+          "readOnly",
+          "maxUploadBytes",
+          "maxEditBytes",
+          "maxPreviewBytes"
+        ],
+        "type": "object"
+      },
+      "FileView": {
+        "additionalProperties": false,
+        "properties": {
+          "binary": {
+            "type": "boolean"
+          },
+          "content": {
+            "description": "Text content when small enough (ui.files.inline_max_bytes) and not sealed or binary; else fetch get-file-content.",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mode": {
+            "description": "Octal, e.g. 0444.",
+            "type": "string"
+          },
+          "name": {
+            "description": "The file name (the path's last element).",
+            "type": "string"
+          },
+          "onChange": {
+            "description": "What a content change does (P2b live reload).",
+            "enum": [
+              "redeploy",
+              "signal",
+              "command"
+            ],
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "reloadCommand": {
+            "type": "string"
+          },
+          "reloadSignal": {
+            "type": "string"
+          },
+          "sealed": {
+            "type": "boolean"
+          },
+          "shared": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "description": "The stored content's size (a variable's: unknown until deploy, 0; a secret's: 0, not revealed).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "source": {
+            "enum": [
+              "text",
+              "upload",
+              "variable",
+              "shared"
+            ],
+            "type": "string"
+          },
+          "template": {
+            "type": "boolean"
+          },
+          "variable": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "path",
+          "name",
+          "source",
+          "template",
+          "sealed",
+          "binary",
+          "mode",
+          "sizeBytes",
+          "onChange"
+        ],
+        "type": "object"
+      },
+      "MkdirInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "parents": {
+            "description": "Create missing parents too (mkdir -p).",
+            "type": "boolean"
+          },
+          "path": {
+            "description": "The new folder's absolute path.",
+            "minLength": 2,
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "Mount": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "description": "volume or file",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "volumeId": {
+            "description": "The volume resource's id.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "kind",
+          "name"
+        ],
+        "type": "object"
+      },
+      "Problem": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "description": "Stable machine-readable error code, e.g. not_found, conflict, confirmation_required.",
+            "type": "string"
+          },
+          "conflicts": {
+            "description": "For changeset conflicts: each clashing JSON Pointer with base, head and mine values.",
+            "items": {
+              "$ref": "#/components/schemas/Conflict"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "detail": {
+            "description": "A human-readable explanation specific to this occurrence of the problem.",
+            "examples": [
+              "Property foo is required but is missing."
+            ],
+            "type": "string"
+          },
+          "errors": {
+            "description": "Optional list of individual error details",
+            "items": {
+              "$ref": "#/components/schemas/ErrorDetail"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "instance": {
+            "description": "A URI reference that identifies the specific occurrence of the problem.",
+            "examples": [
+              "https://example.com/error-log/abc123"
+            ],
+            "format": "uri",
+            "type": "string"
+          },
+          "retryAfterSeconds": {
+            "description": "When to retry (also sent as Retry-After).",
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "description": "HTTP status code",
+            "examples": [
+              400
+            ],
+            "format": "int64",
+            "type": "integer"
+          },
+          "title": {
+            "description": "A short, human-readable summary of the problem type. This value should not change between occurrences of the error.",
+            "examples": [
+              "Bad Request"
+            ],
+            "type": "string"
+          },
+          "type": {
+            "default": "about:blank",
+            "description": "A URI reference to human-readable documentation for the error.",
+            "examples": [
+              "https://example.com/errors/example"
+            ],
+            "format": "uri",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "RenameInBody1": {
+        "additionalProperties": false,
+        "properties": {
+          "from": {
+            "minLength": 2,
+            "type": "string"
+          },
+          "overwrite": {
+            "description": "Replace what is at to. Without it an existing target is a 409.",
+            "type": "boolean"
+          },
+          "to": {
+            "minLength": 2,
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "type": "object"
+      },
+      "Replica": {
+        "additionalProperties": false,
+        "properties": {
+          "handle": {
+            "description": "The container backend's handle.",
+            "type": "string"
+          },
+          "healthy": {
+            "type": "boolean"
+          },
+          "index": {
+            "description": "0-based replica number.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "startedMs": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "index",
+          "handle",
+          "healthy"
+        ],
+        "type": "object"
+      },
+      "Sandbox": {
+        "additionalProperties": false,
+        "properties": {
+          "backend": {
+            "description": "The container backend instance it runs on.",
+            "type": "string"
+          },
+          "canCheckpoint": {
+            "description": "Its backend can pause, resume and snapshot it.",
+            "type": "boolean"
+          },
+          "cpu": {
+            "description": "vCPUs.",
+            "format": "double",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "environmentId": {
+            "type": "string"
+          },
+          "fromSnapshot": {
+            "description": "The snapshot it started from.",
+            "type": "string"
+          },
+          "id": {
+            "description": "sandbox_… id.",
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "memoryBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "message": {
+            "description": "What it is doing, or what went wrong and how to fix it.",
+            "type": "string"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "The caller's own key/values (E2B metadata).",
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "network": {
+            "enum": [
+              "isolated",
+              "private",
+              "none"
+            ],
+            "type": "string"
+          },
+          "pausedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "creating",
+              "running",
+              "pausing",
+              "paused",
+              "resuming",
+              "stopped",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "timeoutAt": {
+            "description": "When sandbox.timeout_action happens unless setTimeout moves it.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "updatedAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "environmentId",
+          "projectId",
+          "name",
+          "image",
+          "state",
+          "backend",
+          "cpu",
+          "memoryBytes",
+          "network",
+          "canCheckpoint",
+          "timeoutAt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "type": "object"
+      },
+      "SandboxCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu": {
+            "description": "vCPUs. Default: sandbox.cpu.default; at most sandbox.cpu.max.",
+            "format": "double",
+            "minimum": 0,
+            "type": "number"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Environment variables of its main process and every command.",
+            "type": "object"
+          },
+          "image": {
+            "description": "Image to start from. Default: sandbox.image. Ignored with snapshot.",
+            "maxLength": 500,
+            "type": "string"
+          },
+          "memoryBytes": {
+            "description": "Default: sandbox.memory.default; at most sandbox.memory.max.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "metadata": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Your own key/values, returned as given.",
+            "type": "object"
+          },
+          "name": {
+            "description": "Display name. Default: the id's last characters.",
+            "maxLength": 63,
+            "type": "string"
+          },
+          "network": {
+            "description": "Default: sandbox.network.",
+            "enum": [
+              "isolated",
+              "private",
+              "none",
+              ""
+            ],
+            "type": "string"
+          },
+          "snapshot": {
+            "description": "Start from this snapshot instead: its memory and files, exactly as they were.",
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "description": "Lifetime before sandbox.timeout_action. Default: sandbox.timeout; at most sandbox.timeout_max.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SandboxExec": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "description": "Or the program and its arguments, run directly (no shell).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "command": {
+            "description": "A shell command line, run with /bin/sh -c.",
+            "maxLength": 100000,
+            "type": "string"
+          },
+          "cwd": {
+            "description": "Working directory. Default: the image's.",
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "stdin": {
+            "description": "Sent to its standard input, which is then closed.",
+            "type": "string"
+          },
+          "timeoutMs": {
+            "description": "Stop waiting after this long (exit code 124). Default: sandbox.exec.timeout.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "SandboxExecResult": {
+        "additionalProperties": false,
+        "properties": {
+          "durationMs": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "exitCode": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "stderr": {
+            "type": "string"
+          },
+          "stdout": {
+            "type": "string"
+          },
+          "timedOut": {
+            "description": "It ran past its timeout; the exit code is 124.",
+            "type": "boolean"
+          },
+          "truncated": {
+            "description": "Output passed sandbox.exec.max_output_bytes and was cut.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "exitCode",
+          "stdout",
+          "stderr",
+          "durationMs"
+        ],
+        "type": "object"
+      },
+      "SandboxList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/Sandbox"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "SandboxSnapshot": {
+        "additionalProperties": false,
+        "properties": {
+          "backend": {
+            "type": "string"
+          },
+          "cpu": {
+            "format": "double",
+            "type": "number"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "environmentId": {
+            "type": "string"
+          },
+          "id": {
+            "description": "sbsnap_… id (the backend's checkpoint id).",
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "memoryBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "network": {
+            "type": "string"
+          },
+          "projectId": {
+            "type": "string"
+          },
+          "sandboxId": {
+            "description": "The sandbox it was taken from (it may be gone).",
+            "type": "string"
+          },
+          "sizeBytes": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sandboxId",
+          "environmentId",
+          "projectId",
+          "name",
+          "image",
+          "backend",
+          "cpu",
+          "memoryBytes",
+          "network",
+          "sizeBytes",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "SandboxSnapshotList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SandboxSnapshot"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "SnapInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "description": "Default: the sandbox's name and the time.",
+            "maxLength": 63,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "TimeoutInBody": {
+        "additionalProperties": false,
+        "properties": {
+          "timeoutSeconds": {
+            "description": "From now. 0: sandbox.timeout.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "bearer": {
+        "description": "A personal or project token: kild_pat_… / kild_prj_…",
+        "scheme": "bearer",
+        "type": "http"
+      },
+      "session": {
+        "description": "The browser session cookie (named __Host-kild_session over HTTPS).",
+        "in": "cookie",
+        "name": "kild_session",
+        "type": "apiKey"
+      }
+    }
+  },
+  "info": {
+    "description": "Sandboxes on Kild (D90): create, run commands, files, pause and resume, snapshots, timeouts. Authenticate with `Authorization: Bearer kild_pat_…` (a token from Settings → Tokens). Generated from Kild's OpenAPI document; do not edit.",
+    "title": "Kild Sandboxes API",
+    "version": "dev"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/v1/environments/{id}/sandbox-snapshots": {
+      "get": {
+        "description": "Newest first. Live: sandbox.snapshot.updated and sandbox.snapshot.deleted on env.<id>.",
+        "operationId": "list-sandbox-snapshots",
+        "parameters": [
+          {
+            "description": "Object id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Object id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxSnapshotList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List sandbox snapshots",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/environments/{id}/sandboxes": {
+      "get": {
+        "description": "Newest first, with their live state (one query, one backend call). Live: sandbox.updated and sandbox.deleted on env.<id>.",
+        "operationId": "list-sandboxes",
+        "parameters": [
+          {
+            "description": "Object id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Object id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List sandboxes",
+        "tags": [
+          "Sandboxes"
+        ]
+      },
+      "post": {
+        "description": "Starts an isolated machine from an image (default sandbox.image) or a snapshot, on the sandbox backend (sandbox.backend; c/gvisor). Needs the editor role. It lives until its timeout (sandbox.timeout), then sandbox.timeout_action pauses or deletes it; setTimeout moves it.",
+        "operationId": "create-sandbox",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated.",
+            "explode": false,
+            "in": "query",
+            "name": "wait",
+            "schema": {
+              "default": true,
+              "description": "Answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sandbox"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create a sandbox",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/resources/{id}/files": {
+      "get": {
+        "description": "The same entries as the environment view's resources[].files (content inlined up to ui.files.inline_max_bytes, secrets never). Uses your draft unless head=true.",
+        "operationId": "list-resource-files",
+        "parameters": [
+          {
+            "description": "Resource id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Resource id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "List the deployed revision, not your draft.",
+            "explode": false,
+            "in": "query",
+            "name": "head",
+            "schema": {
+              "description": "List the deployed revision, not your draft.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FileView"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List a service's file mounts",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/v1/resources/{id}/files/{file}/content": {
+      "get": {
+        "description": "The file's content as stored (or rendered=true: as a deployment would mount it now). Uses your draft unless head=true. A sealed (secret) file is decrypted only for members who may edit the environment; rendered output masks secret values.",
+        "operationId": "get-file-content",
+        "parameters": [
+          {
+            "description": "Resource id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Resource id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "File id.",
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "description": "File id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "With ${{ }} references filled as a deployment would get them now (secrets masked).",
+            "explode": false,
+            "in": "query",
+            "name": "rendered",
+            "schema": {
+              "description": "With ${{ }} references filled as a deployment would get them now (secrets masked).",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Read the deployed revision, not your draft.",
+            "explode": false,
+            "in": "query",
+            "name": "head",
+            "schema": {
+              "description": "Read the deployed revision, not your draft.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "contentEncoding": "base64",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Download a mounted file",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/v1/resources/{id}/fs": {
+      "delete": {
+        "description": "Cannot be undone. Needs confirm=true (428 without), and recursive=true for a folder that is not empty.",
+        "operationId": "delete-file",
+        "parameters": [
+          {
+            "description": "Service or volume resource id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Service or volume resource id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Absolute path inside the service's filesystem or the volume. Default /.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Absolute path inside the service's filesystem or the volume. Default /.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Replica index of a service (default: the first running one).",
+            "explode": false,
+            "in": "query",
+            "name": "replica",
+            "schema": {
+              "default": -1,
+              "description": "Replica index of a service (default: the first running one).",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Delete a folder with everything in it.",
+            "explode": false,
+            "in": "query",
+            "name": "recursive",
+            "schema": {
+              "description": "Delete a folder with everything in it.",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Required: deleting cannot be undone.",
+            "explode": false,
+            "in": "query",
+            "name": "confirm",
+            "schema": {
+              "description": "Required: deleting cannot be undone.",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a file or folder",
+        "tags": [
+          "Files"
+        ]
+      },
+      "get": {
+        "description": "A running service's filesystem as its process sees it (volumes and file mounts included), or a volume's contents, attached or not. Needs the deployer role to read and the editor role to write. Entries are sorted by name; `persistent` marks what survives a redeploy.",
+        "operationId": "list-files",
+        "parameters": [
+          {
+            "description": "Service or volume resource id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Service or volume resource id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Absolute path inside the service's filesystem or the volume. Default /.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Absolute path inside the service's filesystem or the volume. Default /.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Replica index of a service (default: the first running one).",
+            "explode": false,
+            "in": "query",
+            "name": "replica",
+            "schema": {
+              "default": -1,
+              "description": "Replica index of a service (default: the first running one).",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "At most this many entries (capped by files.list_limit).",
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "description": "At most this many entries (capped by files.list_limit).",
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileListing"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List a folder of a service or volume",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/v1/resources/{id}/fs/chmod": {
+      "post": {
+        "operationId": "chmod-file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "replica",
+            "schema": {
+              "default": -1,
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChmodInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileEntry"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Change a file's permissions",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/v1/resources/{id}/fs/download": {
+      "get": {
+        "description": "Streams the file. A folder streams as a gzipped tar (stops at files.archive.max_bytes / max_files and then ends with KILD-TRUNCATED.txt). `inline=true` is for previews (no attachment header). `offset` and `length` read part of a file. Every response carries a sandboxing Content-Security-Policy. A file mount holding a sealed secret needs the editor role.",
+        "operationId": "download-file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Absolute path.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Replica index of a service.",
+            "in": "query",
+            "name": "replica",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "inline",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "length",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "contentMediaType": "application/octet-stream",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The content"
+          }
+        },
+        "summary": "Download a file, or a folder as .tar.gz",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/v1/resources/{id}/fs/mkdir": {
+      "post": {
+        "operationId": "make-folder",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "replica",
+            "schema": {
+              "default": -1,
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MkdirInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileEntry"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Create a folder",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/v1/resources/{id}/fs/rename": {
+      "post": {
+        "description": "Within the same service or volume. Moving across mounts may fail (the kernel refuses cross-device renames): download and upload instead.",
+        "operationId": "rename-file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "replica",
+            "schema": {
+              "default": -1,
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameInBody1"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileEntry"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Rename or move a file or folder",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/v1/resources/{id}/fs/stat": {
+      "get": {
+        "description": "Follows symlinks.",
+        "operationId": "stat-file",
+        "parameters": [
+          {
+            "description": "Service or volume resource id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Service or volume resource id.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Absolute path inside the service's filesystem or the volume. Default /.",
+            "explode": false,
+            "in": "query",
+            "name": "path",
+            "schema": {
+              "description": "Absolute path inside the service's filesystem or the volume. Default /.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Replica index of a service (default: the first running one).",
+            "explode": false,
+            "in": "query",
+            "name": "replica",
+            "schema": {
+              "default": -1,
+              "description": "Replica index of a service (default: the first running one).",
+              "format": "int64",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileEntry"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Describe one file or folder",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/v1/resources/{id}/fs/upload": {
+      "put": {
+        "description": "Writes the body to path (needs the editor role; files.max_upload_bytes caps the whole file). `offset=0` (default) creates or replaces the file; without `overwrite=true` an existing file is a 409. Big files go in chunks: send the next chunk with `offset` = the bytes written so far; a mismatch is a 409 whose Upload-Offset header says where to resume. `expectModifiedMs` (the editor's save) refuses with 412 when the file changed since it was read. Answers the file's new entry.",
+        "operationId": "upload-file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Absolute path.",
+            "in": "query",
+            "name": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Replica index of a service.",
+            "in": "query",
+            "name": "replica",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "overwrite",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expectModifiedMs",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The written file"
+          }
+        },
+        "summary": "Upload a file (the request body), in one go or in chunks",
+        "tags": [
+          "Files"
+        ]
+      }
+    },
+    "/v1/sandbox-snapshots/{id}": {
+      "delete": {
+        "description": "Deletes its saved memory and files for good. Sandboxes started from it keep running.",
+        "operationId": "delete-sandbox-snapshot",
+        "parameters": [
+          {
+            "description": "Object id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Object id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a sandbox snapshot",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/sandboxes/{id}": {
+      "delete": {
+        "description": "Stops it and deletes its files and saved state, for good. Its snapshots stay. Needs the editor role.",
+        "operationId": "delete-sandbox",
+        "parameters": [
+          {
+            "description": "Object id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Object id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a sandbox",
+        "tags": [
+          "Sandboxes"
+        ]
+      },
+      "get": {
+        "operationId": "get-sandbox",
+        "parameters": [
+          {
+            "description": "Object id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Object id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sandbox"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Get a sandbox",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/sandboxes/{id}/exec": {
+      "post": {
+        "description": "Runs it to the end and answers its exit code, stdout and stderr (kept up to sandbox.exec.max_output_bytes). A non-zero exit code is a normal answer, not an error. For output as it happens use POST /v1/sandboxes/{id}/exec/stream; for an interactive terminal, GET /v1/sandboxes/{id}/terminal.",
+        "operationId": "exec-sandbox",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxExec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxExecResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Run a command",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/sandboxes/{id}/exec/stream": {
+      "post": {
+        "description": "Takes the same body as POST /v1/sandboxes/{id}/exec and answers application/x-ndjson as the command runs: `{\"stdout\":\"…\"}` and `{\"stderr\":\"…\"}` lines, then `{\"exitCode\":0}` (with `\"timedOut\":true` past its timeout) last, or `{\"error\":{…problem…}}` if it could not run. Closing the request stops waiting.",
+        "operationId": "exec-sandbox-stream",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SandboxExec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-ndjson": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "NDJSON output"
+          }
+        },
+        "summary": "Run a command, streaming its output",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/sandboxes/{id}/pause": {
+      "post": {
+        "description": "Saves its memory and files (a checkpoint) and stops it: nothing runs, resume brings it back exactly where it was. Needs a backend that checkpoints (c/gvisor).",
+        "operationId": "pause-sandbox",
+        "parameters": [
+          {
+            "description": "Object id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Object id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sandbox"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Pause a sandbox",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/sandboxes/{id}/resume": {
+      "post": {
+        "description": "Restores a paused sandbox where it left off and gives it a new timeout. On a running one it only sets the timeout (E2B connect).",
+        "operationId": "resume-sandbox",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeoutInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sandbox"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Resume a sandbox",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/sandboxes/{id}/snapshots": {
+      "post": {
+        "description": "Saves its memory and files while it keeps running. Create a sandbox with `snapshot` to start from it. At most sandbox.snapshots.max_per_environment per environment.",
+        "operationId": "snapshot-sandbox",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SnapInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxSnapshot"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Snapshot a sandbox",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/sandboxes/{id}/terminal": {
+      "get": {
+        "description": "The same protocol as GET /v1/resources/{id}/shell (binary frames are terminal bytes; JSON control messages resize, ping, close; resume with session and offset). Needs the editor role and terminal.enabled.",
+        "operationId": "sandbox-terminal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cols",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "rows",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Resume this session.",
+            "in": "query",
+            "name": "session",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "With session: output bytes already received.",
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching protocols"
+          }
+        },
+        "summary": "Open a terminal in a sandbox (WebSocket)",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/sandboxes/{id}/timeout": {
+      "post": {
+        "description": "Its timeout becomes now + timeoutSeconds (at most sandbox.timeout_max), shorter or longer (E2B setTimeout).",
+        "operationId": "set-sandbox-timeout",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimeoutInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sandbox"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Set a sandbox's timeout",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    }
+  },
+  "security": [
+    {
+      "bearer": []
+    },
+    {
+      "session": []
+    }
+  ]
+}

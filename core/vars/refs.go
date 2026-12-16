@@ -388,6 +388,9 @@ var PlatformDefs = []PlatformVar{
 	{Name: "KILD_TCP_PROXY_DOMAIN", Alias: "RAILWAY_TCP_PROXY_DOMAIN", Description: "Public host of the service's TCP proxy"},
 	{Name: "KILD_TCP_PROXY_PORT", Alias: "RAILWAY_TCP_PROXY_PORT", Description: "Public port of the service's TCP proxy"},
 	{Name: "KILD_TCP_APPLICATION_PORT", Alias: "RAILWAY_TCP_APPLICATION_PORT", Description: "The internal port the TCP proxy forwards to"},
+	{Name: "KILD_UDP_PROXY_DOMAIN", Description: "Public host of the service's first UDP port"},
+	{Name: "KILD_UDP_PROXY_PORT", Description: "Public port of the service's first UDP port"},
+	{Name: "KILD_UDP_APPLICATION_PORT", Description: "The internal port the UDP port forwards to"},
 	{Name: "PORT", Description: "The service's HTTP port (yours wins if you set PORT)"},
 	{Name: "KILD_GIT_COMMIT_SHA", Alias: "RAILWAY_GIT_COMMIT_SHA", Description: "The deployed commit"},
 	{Name: "KILD_GIT_COMMIT_MESSAGE", Alias: "RAILWAY_GIT_COMMIT_MESSAGE", Description: "Message of the deployed commit"},
@@ -419,6 +422,8 @@ type Platform struct {
 	DefaultPort int
 	// TCPHost is ui.forms.domains.tcp_host: the host of TCP/UDP addresses ("" automatic, TCPHost).
 	TCPHost string
+	// PublicHost is the host of server.public_url when it names this server to other machines ("" otherwise, config.PublicHost).
+	PublicHost string
 	// Known once a deployment exists:
 	DeploymentID string
 	Git          Git
@@ -464,9 +469,10 @@ func PlatformVars(p Platform) []PlatformVar {
 		values["PORT"] = strconv.Itoa(port)
 	}
 	for _, d := range sp.Config.Domains {
-		if d.Kind == "tcp" && values["KILD_TCP_PROXY_DOMAIN"] == "" {
-			values["KILD_TCP_PROXY_DOMAIN"], values["KILD_TCP_APPLICATION_PORT"] = TCPHost(d.Host, p.TCPHost), itoa(d.Port)
-			values["KILD_TCP_PROXY_PORT"] = itoa(d.PublicPort)
+		if (d.Kind == "tcp" || d.Kind == "udp") && values["KILD_"+strings.ToUpper(d.Kind)+"_PROXY_DOMAIN"] == "" {
+			k := "KILD_" + strings.ToUpper(d.Kind)
+			values[k+"_PROXY_DOMAIN"], values[k+"_APPLICATION_PORT"] = BracketHost(TCPHost(d.Host, p.TCPHost, p.PublicHost)), itoa(d.Port)
+			values[k+"_PROXY_PORT"] = itoa(d.PublicPort)
 		}
 	}
 	if len(p.Volumes) > 0 {
@@ -484,18 +490,32 @@ func PlatformVars(p Platform) []PlatformVar {
 }
 
 // TCPHost is the host people connect to for a TCP/UDP port stored with
-// host: override (ui.forms.domains.tcp_host) when set; localhost for a
-// *.localhost name, which only browsers resolve (RFC 6761 lets resolvers
-// answer loopback, but Windows, Java and most clients don't, D78); else host.
-// web/src/forms/widgets/Domains.tsx tcpHost is the same rule.
-func TCPHost(host, override string) string {
+// host: override (ui.forms.domains.tcp_host) when set; for a *.localhost
+// name, which only browsers resolve (RFC 6761 lets resolvers answer
+// loopback, but Windows, Java and most clients don't, D78), public (the host
+// of server.public_url, when it names this server to other machines), else
+// localhost; else host. web/src/forms/widgets/Domains.tsx tcpHost is the
+// same rule, with the dashboard's own host for public.
+func TCPHost(host, override, public string) string {
 	if o := strings.TrimSpace(override); o != "" {
 		return o
 	}
 	if h := strings.ToLower(strings.TrimSuffix(host, ".")); h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		if public = strings.TrimSpace(public); public != "" {
+			return public
+		}
 		return "localhost"
 	}
 	return host
+}
+
+// BracketHost puts an IPv6 literal in brackets ([2001:db8::1]), as a URL
+// host, so "${host}:${port}" is a valid address; names and IPv4 stay as they are.
+func BracketHost(h string) string {
+	if strings.Contains(h, ":") && !strings.HasPrefix(h, "[") {
+		return "[" + h + "]"
+	}
+	return h
 }
 
 func itoa(n int) string {

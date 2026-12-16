@@ -34,6 +34,9 @@ type resolver struct {
 	ttl       uint32
 	timeout   time.Duration
 	log       *slog.Logger
+	// learn sees every forwarded answer before the client does, so egress
+	// allow-lists by name (D89) can open the answered addresses first.
+	learn func(client netip.Addr, resp []byte)
 
 	udp       net.PacketConn
 	tcp       net.Listener
@@ -43,7 +46,7 @@ type resolver struct {
 }
 
 // startResolver listens on addr ("10.89.0.1:53") over UDP and TCP.
-func startResolver(addr string, lookup lookupFunc, upstreams func() []string, ttl uint32, timeout time.Duration, log *slog.Logger) (*resolver, error) {
+func startResolver(addr string, lookup lookupFunc, upstreams func() []string, ttl uint32, timeout time.Duration, log *slog.Logger, learn func(netip.Addr, []byte)) (*resolver, error) {
 	// An instance restarted in-process after a crash finds its predecessor's
 	// resolver still bound (a crash runs no Close): take the address over.
 	running.Lock()
@@ -56,7 +59,7 @@ func startResolver(addr string, lookup lookupFunc, upstreams func() []string, tt
 	if err != nil {
 		return nil, err
 	}
-	r := &resolver{lookup: lookup, upstreams: upstreams, ttl: ttl, timeout: timeout, log: log, udp: udp, tcp: tcp, done: make(chan struct{})}
+	r := &resolver{lookup: lookup, upstreams: upstreams, ttl: ttl, timeout: timeout, log: log, learn: learn, udp: udp, tcp: tcp, done: make(chan struct{})}
 	r.wg.Add(2)
 	go r.serveUDP()
 	go r.serveTCP()
@@ -128,8 +131,9 @@ func (r *resolver) serveUDP() {
 			continue
 		}
 		q := append([]byte(nil), buf[:n]...)
+		client := addrOf(from)
 		go func() {
-			if resp := r.handle(q, "udp"); resp != nil {
+			if resp := r.handle(q, "udp", client); resp != nil {
 				_, _ = r.udp.WriteTo(resp, from)
 			}
 		}()
@@ -143,6 +147,7 @@ func (r *resolver) serveTCP() {
 		if err != nil {
 			return
 		}
+		client := addrOf(c.RemoteAddr())
 		go func() {
 			defer func() { _ = c.Close() }()
 			for {
@@ -151,7 +156,7 @@ func (r *resolver) serveTCP() {
 				if err != nil {
 					return
 				}
-				resp := r.handle(q, "tcp")
+				resp := r.handle(q, "tcp", client)
 				if resp == nil {
 					return
 				}
@@ -181,8 +186,17 @@ func writeFrame(c io.Writer, b []byte) error {
 	return err
 }
 
+// addrOf is a socket address's IP, unmapped.
+func addrOf(a net.Addr) netip.Addr {
+	ap, err := netip.ParseAddrPort(a.String())
+	if err != nil {
+		return netip.Addr{}
+	}
+	return ap.Addr().Unmap()
+}
+
 // handle answers .internal names and forwards the rest. nil means no answer.
-func (r *resolver) handle(q []byte, proto string) []byte {
+func (r *resolver) handle(q []byte, proto string, client netip.Addr) []byte {
 	var p dnsmessage.Parser
 	h, err := p.Start(q)
 	if err != nil || h.Response {
@@ -196,7 +210,11 @@ func (r *resolver) handle(q []byte, proto string) []byte {
 	if name == "internal." || strings.HasSuffix(name, ".internal.") {
 		return r.answer(h, question, strings.TrimSuffix(strings.TrimSuffix(name, "internal."), "."))
 	}
-	return r.forward(q, proto)
+	resp := r.forward(q, proto)
+	if r.learn != nil && resp != nil {
+		r.learn(client, resp)
+	}
+	return resp
 }
 
 func (r *resolver) answer(h dnsmessage.Header, q dnsmessage.Question, alias string) []byte {

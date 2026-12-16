@@ -1,0 +1,11 @@
+{
+  "name": "@kild/sandbox",
+  "version": "0.1.0",
+  "description": "Kild sandboxes client (create, run commands, files, pause/resume, snapshots), generated from Kild's OpenAPI document with @hey-api/openapi-ts. Regenerate with `just gen-sdk`.",
+  "type": "module",
+  "main": "src/gen/index.ts",
+  "types": "src/gen/index.ts",
+  "exports": { ".": "./src/gen/index.ts" },
+  "files": ["src"],
+  "license": "MIT"
+}

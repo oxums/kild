@@ -38,6 +38,7 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/filebrowser"
+	"github.com/lu2000luk/kild/core/netx"
 	"github.com/lu2000luk/kild/core/terminal"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
@@ -239,7 +240,7 @@ func (g *Gateway) Start(ctx context.Context) {
 		return
 	}
 	addr := SetListen.Get(g.o.Config, config.Instance)
-	ln, err := net.Listen("tcp", addr)
+	ln, err := netx.Listen("tcp", addr)
 	if err != nil {
 		g.mu.Lock()
 		g.lnErr = fmt.Errorf("cannot listen on %s (%w). Another program uses the port (check: ss -ltnp 'sport = %s'), or ports under 1024 need root. "+

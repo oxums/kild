@@ -3,7 +3,7 @@
 // opened many times a day (Emil Kowalski; Raycast does the same).
 import { useQueryClient } from "@tanstack/react-query";
 import { Command } from "cmdk";
-import { Box, FolderClosed, KeyRound, Search, SlidersHorizontal } from "lucide-react";
+import { Box, Flag, FolderClosed, KeyRound, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import { actionCtx, actionTitle, allActions, runAction, type Action } from "@/actions/registry";
 import { router } from "@/app/router";
@@ -217,6 +217,10 @@ function Palette() {
           <Command.Item value="components admin" onSelect={go(() => void router.navigate({ to: "/components" }))} className={itemCls}>
             <Box size={15} className="text-fg-subtle" aria-hidden />
             <span className="flex-1">Components</span>
+          </Command.Item>
+          <Command.Item value="feature flags experimental beta" onSelect={go(() => void router.navigate({ to: "/flags" }))} className={itemCls}>
+            <Flag size={15} className="text-fg-subtle" aria-hidden />
+            <span className="flex-1">Feature flags</span>
           </Command.Item>
         </Command.List>
       </Command>

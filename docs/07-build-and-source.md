@@ -2,10 +2,10 @@
 
 ## Flow
 
-```
-source (g/*) ──► builder (b/*) ──► registry ──► backend (c/*)
-                    ▲
-               build cache (bc/*)
+```mermaid
+flowchart LR
+    src["source (g/*)"] --> b["builder (b/*)"] --> reg[registry] --> c["backend (c/*)"]
+    bc["build cache (bc/*)"] --> b
 ```
 
 A builder's output is always an OCI image in a registry. Any backend on any node can then pull it. Builders do not "attach to a backend".
@@ -158,7 +158,7 @@ Cloning, path matching and deploy triggering are core code, so every provider be
 | `g/gitea` | Covers Forgejo; shares most parsing with GitHub | P3 |
 | `g/bitbucket` | Scoped API tokens only | Not scheduled |
 
-GitHub App permissions: contents read, metadata read, pull requests read and write, commit statuses read and write, deployments read and write, checks read, actions read, email read.
+GitHub App permissions: contents read and write (write only for coding tasks committing their branch, D107; clones still use read-only tokens), metadata read, pull requests read and write, commit statuses read and write, deployments read and write, checks read, actions read, email read.
 
 ### Webhooks without a public URL
 

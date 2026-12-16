@@ -1,0 +1,501 @@
+package sandbox
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+)
+
+// SandboxCreate makes a sandbox.
+type SandboxCreate struct {
+	Name           string            `json:"name,omitempty" maxLength:"63" doc:"Display name. Default: the id's last characters."`
+	Image          string            `json:"image,omitempty" maxLength:"500" doc:"Image to start from. Default: sandbox.image. Ignored with snapshot."`
+	Snapshot       string            `json:"snapshot,omitempty" doc:"Start from this snapshot instead: its memory and files, exactly as they were."`
+	CPU            float64           `json:"cpu,omitempty" minimum:"0" doc:"vCPUs. Default: sandbox.cpu.default; at most sandbox.cpu.max."`
+	MemoryBytes    int64             `json:"memoryBytes,omitempty" minimum:"0" doc:"Default: sandbox.memory.default; at most sandbox.memory.max."`
+	Network        string            `json:"network,omitempty" enum:"isolated,private,none," doc:"Default: sandbox.network."`
+	TimeoutSeconds int               `json:"timeoutSeconds,omitempty" minimum:"0" doc:"Lifetime before sandbox.timeout_action. Default: sandbox.timeout; at most sandbox.timeout_max."`
+	Env            map[string]string `json:"env,omitempty" doc:"Environment variables of its main process and every command."`
+	Metadata       map[string]string `json:"metadata,omitempty" doc:"Your own key/values, returned as given."`
+}
+
+var nameGrammar = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._-]{0,62}$`)
+
+// Create stores the sandbox and starts it in the background; wait blocks until it runs or fails.
+func (m *Manager) Create(ctx context.Context, env Env, actor string, req SandboxCreate, wait bool) (*Sandbox, error) {
+	chain := env.chain()
+	if !SetEnabled.Get(m.cfg, chain) {
+		return nil, problem(403, "sandboxes_disabled", "Sandboxes are off here", "sandbox.enabled is off for this environment. An admin can turn it on in Settings → Config.")
+	}
+	if req.Name != "" && !nameGrammar.MatchString(req.Name) {
+		return nil, problem(422, "invalid", "Name not valid", "Use 1-63 letters, digits, spaces, '.', '_' and '-', starting with a letter or digit.")
+	}
+	now := m.o.Now().UTC()
+	rec := &record{WorkspaceID: env.WorkspaceID, Sandbox: Sandbox{ID: domain.NewID("sandbox"), EnvironmentID: env.ID, ProjectID: env.ProjectID, Name: req.Name,
+		Image: strings.TrimSpace(req.Image), CPU: req.CPU, MemoryBytes: req.MemoryBytes, Network: req.Network, Metadata: req.Metadata, State: StateCreating,
+		Message: "Starting", CreatedBy: actor, CreatedAt: now}}
+	if req.Snapshot != "" {
+		snap, err := m.loadSnapshot(ctx, req.Snapshot)
+		if err != nil {
+			return nil, err
+		}
+		if snap.EnvironmentID != env.ID {
+			return nil, problem(404, "not_found", "No such snapshot here", req.Snapshot+" belongs to another environment.")
+		}
+		rec.Image, rec.Backend, rec.FromSnapshot = snap.Image, snap.Backend, snap.ID
+		rec.CPU, rec.MemoryBytes = firstNonZero(rec.CPU, snap.CPU), firstNonZero(rec.MemoryBytes, snap.MemoryBytes)
+		rec.Network = firstNonZero(rec.Network, snap.Network)
+		rec.Message = "Starting from snapshot " + snap.Name
+	} else {
+		b, err := m.backend(ctx, env)
+		if err != nil {
+			return nil, err
+		}
+		rec.Backend = b
+	}
+	if rec.Image == "" {
+		rec.Image = setImage.Get(m.cfg, chain)
+	}
+	if rec.Name == "" {
+		rec.Name = rec.ID[len(rec.ID)-6:]
+	}
+	if rec.Network == "" {
+		rec.Network = setNetwork.Get(m.cfg, chain)
+	}
+	rec.CPU = firstNonZero(rec.CPU, setCPU.Get(m.cfg, chain))
+	rec.MemoryBytes = firstNonZero(rec.MemoryBytes, int64(setMemory.Get(m.cfg, chain)))
+	if mx := setCPUMax.Get(m.cfg, chain); rec.CPU > mx {
+		return nil, problem(422, "too_large", "Too many vCPUs", fmt.Sprintf("Asked for %g vCPUs; sandbox.cpu.max allows %g here. Ask for less, or raise the setting.", rec.CPU, mx))
+	}
+	if mx := int64(setMemoryMax.Get(m.cfg, chain)); rec.MemoryBytes > mx {
+		return nil, problem(422, "too_large", "Too much memory", fmt.Sprintf("Asked for %d bytes; sandbox.memory.max allows %d here. Ask for less, or raise the setting.", rec.MemoryBytes, mx))
+	}
+	ttl, err := m.ttl(chain, req.TimeoutSeconds)
+	if err != nil {
+		return nil, err
+	}
+	rec.TimeoutAt = now.Add(ttl)
+	err = m.st.Tx(ctx, func(tx store.Tx) error {
+		have, err := all[record](ctx, tx, KindSandbox, []string{env.ID})
+		if err != nil {
+			return err
+		}
+		if mx := setMaxPerEnv.Get(m.cfg, chain); len(have) >= mx {
+			return problem(409, "limit", "Too many sandboxes", fmt.Sprintf("This environment has %d sandboxes, the most sandbox.max_per_environment allows. Delete some, or raise the setting.", len(have)))
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	rec.CanCheckpoint = m.checkpoints(ctx, rec.Backend)
+	if err := m.save(ctx, rec); err != nil {
+		return nil, err
+	}
+	done := m.boot(rec, req.Env, setCreateTimeout.Get(m.cfg, chain))
+	if wait {
+		select {
+		case <-done:
+			return m.Get(ctx, rec.ID)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	out := rec.Sandbox
+	return &out, nil
+}
+
+func firstNonZero[T comparable](a, b T) T {
+	var zero T
+	if a != zero {
+		return a
+	}
+	return b
+}
+
+// ttl is the requested lifetime, or the default, within sandbox.timeout_max.
+func (m *Manager) ttl(chain config.Chain, seconds int) (time.Duration, error) {
+	if seconds <= 0 {
+		return setTimeout.Get(m.cfg, chain), nil
+	}
+	d, mx := time.Duration(seconds)*time.Second, setTimeoutMax.Get(m.cfg, chain)
+	if d > mx {
+		return 0, problem(422, "too_long", "Timeout too long", fmt.Sprintf("Asked for %s; sandbox.timeout_max allows %s here.", d, mx))
+	}
+	return d, nil
+}
+
+// boot applies the workload in the background (an image pull can take minutes).
+func (m *Manager) boot(rec *record, env map[string]string, timeout time.Duration) <-chan struct{} {
+	done := make(chan struct{})
+	ctx, cancel := context.WithTimeout(m.ctx, timeout)
+	m.mu.Lock()
+	m.booting[rec.ID] = cancel
+	m.mu.Unlock()
+	m.wg.Add(1)
+	go func() {
+		defer m.wg.Done()
+		defer close(done)
+		defer func() {
+			m.mu.Lock()
+			delete(m.booting, rec.ID)
+			m.mu.Unlock()
+			cancel()
+		}()
+		unlock := m.lock(rec.ID)
+		defer unlock()
+		err := m.start(ctx, rec, env)
+		if ctx.Err() == context.Canceled && errors.Is(err, context.Canceled) {
+			return // deleted while starting: Delete cleans up
+		}
+		if err != nil {
+			rec.State, rec.Message = StateFailed, failMessage(err, timeout)
+		} else {
+			rec.State, rec.Message = StateRunning, ""
+		}
+		if err := m.save(context.WithoutCancel(ctx), rec); err != nil {
+			m.log.Warn("sandbox: saving state", "sandbox", rec.ID, "err", err)
+		}
+	}()
+	return done
+}
+
+func failMessage(err error, timeout time.Duration) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Sprintf("It did not start within %s (sandbox.create_timeout): the image pull or the start took too long. Try a smaller image, or raise the setting.", timeout)
+	}
+	var p *Problem
+	if errors.As(err, &p) {
+		return p.Title + ". " + p.Detail
+	}
+	return err.Error()
+}
+
+// start attaches the network and applies the workload.
+func (m *Manager) start(ctx context.Context, rec *record, env map[string]string) error {
+	c, err := m.comps.Container(rec.Backend)
+	if err != nil {
+		return backendErr("start a sandbox", rec.Backend, err)
+	}
+	join, err := m.attach(ctx, rec)
+	if err != nil {
+		return err
+	}
+	spec := &containerv1.WorkloadSpec{
+		WorkloadId:  rec.ID,
+		Image:       &containerv1.Image{Ref: rec.Image},
+		Env:         env,
+		Labels:      map[string]string{LabelSandbox: rec.ID, LabelEnv: rec.EnvironmentID},
+		Resources:   &containerv1.Resources{CpuMillis: uint32(rec.CPU * 1000), MemoryBytes: uint64(max(rec.MemoryBytes, 0))}, //nolint:gosec // bounded by config
+		Stop:        &containerv1.StopPolicy{Signal: "SIGTERM", GracePeriodMs: 5000},
+		Network:     join,
+		RestoreFrom: rec.FromSnapshot,
+	}
+	if cmd := setCommand.Get(m.cfg, rec.env().chain()); cmd != "" && rec.FromSnapshot == "" {
+		spec.Process = &containerv1.Process{Command: []string{"/bin/sh", "-c", cmd}}
+	}
+	res, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
+	if err != nil {
+		return backendErr("start the sandbox", rec.Backend, err)
+	}
+	rec.Handle = res.Msg.GetWorkload().GetHandle()
+	return m.waitRunning(ctx, c, rec, res.Msg.GetWorkload())
+}
+
+// waitRunning polls the backend until the sandbox's workload runs (an image
+// pull or a restore can take a while), or says why it stopped.
+func (m *Manager) waitRunning(ctx context.Context, c containerv1connect.ContainerServiceClient, rec *record, w *containerv1.Workload) error {
+	for every := setStartPoll.Get(m.cfg, rec.env().chain()); ; {
+		switch w.GetState() {
+		case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
+			return nil
+		case containerv1.WorkloadState_WORKLOAD_STATE_FAILED, containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
+			return fmt.Errorf("it stopped while starting (exit code %d): %s", w.GetExitCode(), w.GetMessage())
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(every):
+		}
+		lr, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelSandbox: rec.ID}}))
+		if err != nil {
+			return backendErr("start the sandbox", rec.Backend, err)
+		}
+		if len(lr.Msg.Workloads) == 0 {
+			return errors.New("its workload disappeared from " + rec.Backend + " while starting")
+		}
+		w = lr.Msg.Workloads[0]
+	}
+}
+
+// Pause checkpoints a running sandbox and stops it: nothing runs, memory and files are kept.
+func (m *Manager) Pause(ctx context.Context, id string) (*Sandbox, error) {
+	unlock := m.lock(id)
+	defer unlock()
+	rec, err := m.load(ctx, m.st, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.pause(ctx, rec); err != nil {
+		return nil, err
+	}
+	return &rec.Sandbox, nil
+}
+
+func (m *Manager) pause(ctx context.Context, rec *record) error {
+	if rec.State == StatePaused {
+		return nil
+	}
+	if rec.State != StateRunning {
+		return problem(409, "conflict", "Only a running sandbox can pause", "It is "+rec.State+".")
+	}
+	if !m.checkpoints(ctx, rec.Backend) {
+		return problem(409, "unsupported", "This backend cannot pause sandboxes",
+			rec.Backend+" does not checkpoint workloads. Use c/gvisor (set sandbox.backend), or delete the sandbox instead.")
+	}
+	c, err := m.comps.Container(rec.Backend)
+	if err != nil {
+		return backendErr("pause", rec.Backend, err)
+	}
+	rec.State, rec.Message = StatePausing, "Saving its memory and files"
+	if err := m.save(ctx, rec); err != nil {
+		return err
+	}
+	cp := rec.ID + "-pause-" + strconv.FormatInt(m.o.Now().UnixMilli(), 10)
+	_, err = c.Checkpoint(ctx, connect.NewRequest(&containerv1.CheckpointRequest{Handle: rec.Handle, CheckpointId: cp}))
+	if err != nil {
+		rec.State, rec.Message = StateRunning, ""
+		_ = m.save(context.WithoutCancel(ctx), rec)
+		return backendErr("pause", rec.Backend, err)
+	}
+	now := m.o.Now().UTC()
+	rec.State, rec.Message, rec.Checkpoint, rec.PausedAt = StatePaused, "", cp, &now
+	return m.save(context.WithoutCancel(ctx), rec)
+}
+
+// Resume restores a paused sandbox where it left off, with a fresh timeout.
+func (m *Manager) Resume(ctx context.Context, id string, timeoutSeconds int) (*Sandbox, error) {
+	unlock := m.lock(id)
+	defer unlock()
+	rec, err := m.load(ctx, m.st, id)
+	if err != nil {
+		return nil, err
+	}
+	ttl, err := m.ttl(rec.env().chain(), timeoutSeconds)
+	if err != nil {
+		return nil, err
+	}
+	if rec.State == StateRunning {
+		rec.TimeoutAt = m.o.Now().UTC().Add(ttl)
+		return &rec.Sandbox, m.save(ctx, rec)
+	}
+	if rec.State != StatePaused {
+		return nil, problem(409, "conflict", "Only a paused sandbox can resume", "It is "+rec.State+".")
+	}
+	c, err := m.comps.Container(rec.Backend)
+	if err != nil {
+		return nil, backendErr("resume", rec.Backend, err)
+	}
+	rec.State, rec.Message = StateResuming, "Restoring its memory and files"
+	if err := m.save(ctx, rec); err != nil {
+		return nil, err
+	}
+	rr, err := c.Restore(ctx, connect.NewRequest(&containerv1.RestoreRequest{Handle: rec.Handle, CheckpointId: rec.Checkpoint}))
+	if err != nil {
+		rec.State, rec.Message = StatePaused, ""
+		_ = m.save(context.WithoutCancel(ctx), rec)
+		return nil, backendErr("resume", rec.Backend, err)
+	}
+	if err := m.waitRunning(ctx, c, rec, rr.Msg.GetWorkload()); err != nil {
+		rec.State, rec.Message = StatePaused, "Resuming failed: "+err.Error()+". Its checkpoint is kept: resume again, or delete it."
+		_ = m.save(context.WithoutCancel(ctx), rec)
+		return nil, problem(502, "resume_failed", "The sandbox did not come back", err.Error())
+	}
+	if _, err := c.DeleteCheckpoint(ctx, connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: rec.Checkpoint})); err != nil {
+		m.log.Warn("sandbox: deleting its pause checkpoint", "sandbox", rec.ID, "checkpoint", rec.Checkpoint, "err", err)
+	}
+	rec.State, rec.Message, rec.Checkpoint, rec.PausedAt = StateRunning, "", "", nil
+	rec.TimeoutAt = m.o.Now().UTC().Add(ttl)
+	return &rec.Sandbox, m.save(context.WithoutCancel(ctx), rec)
+}
+
+// SetTimeout moves the deadline to now + seconds (E2B setTimeout).
+func (m *Manager) SetTimeout(ctx context.Context, id string, seconds int) (*Sandbox, error) {
+	unlock := m.lock(id)
+	defer unlock()
+	rec, err := m.load(ctx, m.st, id)
+	if err != nil {
+		return nil, err
+	}
+	ttl, err := m.ttl(rec.env().chain(), seconds)
+	if err != nil {
+		return nil, err
+	}
+	rec.TimeoutAt = m.o.Now().UTC().Add(ttl)
+	return &rec.Sandbox, m.save(ctx, rec)
+}
+
+// Delete stops and removes a sandbox and its pause checkpoint (snapshots stay).
+func (m *Manager) Delete(ctx context.Context, id string) error {
+	m.mu.Lock()
+	if cancel := m.booting[id]; cancel != nil {
+		cancel() // stop a start in progress; it lets go of the lock
+	}
+	m.mu.Unlock()
+	unlock := m.lock(id)
+	defer unlock()
+	rec, err := m.load(ctx, m.st, id)
+	if err != nil {
+		return err
+	}
+	if err := m.destroy(ctx, rec); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	delete(m.locks, id)
+	m.mu.Unlock()
+	return nil
+}
+
+func (m *Manager) destroy(ctx context.Context, rec *record) error {
+	c, err := m.comps.Container(rec.Backend)
+	if err != nil {
+		return backendErr("delete the sandbox", rec.Backend, err)
+	}
+	handle := rec.Handle
+	if handle == "" { // never answered Apply: find it by label
+		if res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelSandbox: rec.ID}})); err == nil && len(res.Msg.Workloads) > 0 {
+			handle = res.Msg.Workloads[0].GetHandle()
+		}
+	}
+	if handle != "" {
+		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			return backendErr("delete the sandbox", rec.Backend, err)
+		}
+	}
+	if rec.Checkpoint != "" {
+		if _, err := c.DeleteCheckpoint(ctx, connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: rec.Checkpoint})); err != nil {
+			m.log.Warn("sandbox: deleting its pause checkpoint", "sandbox", rec.ID, "checkpoint", rec.Checkpoint, "err", err)
+		}
+	}
+	m.detach(ctx, rec)
+	return m.remove(ctx, rec)
+}
+
+// ---- snapshots ----
+
+// TakeSnapshot saves a running sandbox's memory and files; it keeps running.
+func (m *Manager) TakeSnapshot(ctx context.Context, id, name, actor string) (*SandboxSnapshot, error) {
+	unlock := m.lock(id)
+	defer unlock()
+	rec, err := m.load(ctx, m.st, id)
+	if err != nil {
+		return nil, err
+	}
+	if rec.State != StateRunning {
+		return nil, problem(409, "conflict", "Only a running sandbox can be snapshotted", "It is "+rec.State+". Resume it first.")
+	}
+	if !m.checkpoints(ctx, rec.Backend) {
+		return nil, problem(409, "unsupported", "This backend cannot snapshot sandboxes", rec.Backend+" does not checkpoint workloads. Use c/gvisor (set sandbox.backend).")
+	}
+	if name != "" && !nameGrammar.MatchString(name) {
+		return nil, problem(422, "invalid", "Name not valid", "Use 1-63 letters, digits, spaces, '.', '_' and '-', starting with a letter or digit.")
+	}
+	chain := rec.env().chain()
+	have, err := all[SandboxSnapshot](ctx, m.st, KindSnapshot, []string{rec.EnvironmentID})
+	if err != nil {
+		return nil, err
+	}
+	if mx := setMaxSnapshots.Get(m.cfg, chain); len(have) >= mx {
+		return nil, problem(409, "limit", "Too many snapshots", fmt.Sprintf("This environment keeps %d snapshots, the most sandbox.snapshots.max_per_environment allows. Delete some, or raise the setting.", len(have)))
+	}
+	c, err := m.comps.Container(rec.Backend)
+	if err != nil {
+		return nil, backendErr("snapshot", rec.Backend, err)
+	}
+	snap := &SandboxSnapshot{ID: domain.NewID("sbsnap"), SandboxID: rec.ID, EnvironmentID: rec.EnvironmentID, ProjectID: rec.ProjectID, Name: name, Image: rec.Image,
+		Backend: rec.Backend, CPU: rec.CPU, MemoryBytes: rec.MemoryBytes, Network: rec.Network, CreatedBy: actor, CreatedAt: m.o.Now().UTC()}
+	if snap.Name == "" {
+		snap.Name = rec.Name + " " + snap.CreatedAt.Format("2006-01-02 15:04")
+	}
+	res, err := c.Checkpoint(ctx, connect.NewRequest(&containerv1.CheckpointRequest{Handle: rec.Handle, CheckpointId: snap.ID, LeaveRunning: true}))
+	if err != nil {
+		return nil, backendErr("snapshot", rec.Backend, err)
+	}
+	snap.SizeBytes = int64(res.Msg.GetCheckpoint().GetSizeBytes()) //nolint:gosec // sizes fit
+	err = m.st.Tx(ctx, func(tx store.Tx) error {
+		if err := tx.PutRecord(ctx, &store.Record{Kind: KindSnapshot, ID: snap.ID, Scope: "environment", ScopeID: snap.EnvironmentID, Data: mustJSON(snap)}); err != nil {
+			return err
+		}
+		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(snap.EnvironmentID), "sandbox.snapshot.updated", snap.ID, snap))
+	})
+	if err != nil {
+		_, _ = c.DeleteCheckpoint(context.WithoutCancel(ctx), connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: snap.ID}))
+		return nil, err
+	}
+	return snap, nil
+}
+
+func (m *Manager) loadSnapshot(ctx context.Context, id string) (*SandboxSnapshot, error) {
+	r, err := m.st.GetRecord(ctx, KindSnapshot, id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, problem(404, "not_found", "No such snapshot", id+" does not exist (it was deleted).")
+		}
+		return nil, err
+	}
+	var s SandboxSnapshot
+	if err := json.Unmarshal(r.Data, &s); err != nil {
+		return nil, err
+	}
+	return &s, nil
+}
+
+// GetSnapshot loads a snapshot (callers check access on its environment).
+func (m *Manager) GetSnapshot(ctx context.Context, id string) (*SandboxSnapshot, error) {
+	return m.loadSnapshot(ctx, id)
+}
+
+// Snapshots lists an environment's snapshots, newest first.
+func (m *Manager) Snapshots(ctx context.Context, envID string) ([]*SandboxSnapshot, error) {
+	list, err := all[SandboxSnapshot](ctx, m.st, KindSnapshot, []string{envID})
+	if err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(list)-1; i < j; i, j = i+1, j-1 {
+		list[i], list[j] = list[j], list[i]
+	}
+	return list, nil
+}
+
+// DeleteSnapshot deletes a snapshot and its checkpoint; sandboxes started from it keep running.
+func (m *Manager) DeleteSnapshot(ctx context.Context, id string) error {
+	snap, err := m.loadSnapshot(ctx, id)
+	if err != nil {
+		return err
+	}
+	if c, err := m.comps.Container(snap.Backend); err == nil {
+		if _, err := c.DeleteCheckpoint(ctx, connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: snap.ID})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+			return backendErr("delete the snapshot", snap.Backend, err)
+		}
+	}
+	return m.st.Tx(ctx, func(tx store.Tx) error {
+		if err := tx.DeleteRecord(ctx, KindSnapshot, id); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(snap.EnvironmentID), "sandbox.snapshot.deleted", id, map[string]string{"id": id}))
+	})
+}

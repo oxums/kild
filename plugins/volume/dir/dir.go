@@ -83,6 +83,14 @@ type Options struct {
 	ID          string
 	DisplayName string
 	Description string
+	// P3 (v/nfs, D92): the same driver on another directory.
+	Icon   string
+	Schema []byte // replaces v/dir's instance schema
+	// Root prepares and returns the volume directory (v/nfs mounts its export
+	// there) instead of the root setting. raw is the whole instance config.
+	Root         func(ctx context.Context, raw json.RawMessage, stateDir string) (string, error)
+	Health       func(ctx context.Context, root string) error
+	Capabilities func(*volumev1.Capabilities)
 }
 
 // New is v/dir's Factory.
@@ -95,11 +103,18 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 func NewWith(o Options) sdk.Factory {
 	return func(env *sdk.Env) (*sdk.Plugin, error) {
 		d := &driver{env: env, opts: o, usage: map[string]usageEntry{}}
+		schema, icon := instanceSchema, "hard-drive"
+		if o.Schema != nil {
+			schema = o.Schema
+		}
+		if o.Icon != "" {
+			icon = o.Icon
+		}
 		return &sdk.Plugin{
 			Info: sdk.Info{
-				ID: o.ID, Kind: "volume", Version: "0.1.0", DisplayName: o.DisplayName, Icon: "hard-drive",
+				ID: o.ID, Kind: "volume", Version: "0.1.0", DisplayName: o.DisplayName, Icon: icon,
 				Description: o.Description, Contracts: map[string][]string{"volume": {"1.0"}},
-				InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true, Provides: []string{"dir"},
+				InstanceSchema: schema, ConfigVersion: 1, LiveReload: true, Provides: []string{"dir"},
 			},
 			Configure: d.configure,
 			Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
@@ -145,12 +160,17 @@ type driver struct {
 	pqDetail  string
 }
 
-func (d *driver) configure(_ context.Context, raw json.RawMessage) error {
+func (d *driver) configure(ctx context.Context, raw json.RawMessage) error {
 	c, err := d.cfg.Set(raw)
 	if err != nil {
 		return err
 	}
 	root := c.Root
+	if d.opts.Root != nil {
+		if root, err = d.opts.Root(ctx, raw, d.env.StateDir); err != nil {
+			return err
+		}
+	}
 	if root == "" {
 		if d.env.StateDir == "" {
 			return errors.New("no volume directory: set root in the instance config")
@@ -185,6 +205,9 @@ func (d *driver) health(context.Context) error {
 	d.mu.Unlock()
 	if root == "" {
 		return nil
+	}
+	if d.opts.Health != nil {
+		return d.opts.Health(context.Background(), root)
 	}
 	if _, err := os.Stat(root); err != nil {
 		return fmt.Errorf("volume directory %s is gone: %w", root, err)
@@ -319,7 +342,11 @@ func validate(spec *volumev1.VolumeSpec, c Config) *componentv1.Diagnostics {
 // ---- service ----
 
 func (d *driver) GetCapabilities(context.Context, *connect.Request[volumev1.GetCapabilitiesRequest]) (*connect.Response[volumev1.GetCapabilitiesResponse], error) {
-	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Resize: true, SharedQuota: true, Files: true, SetOwner: ownersSupported}}), nil
+	caps := &volumev1.Capabilities{Kind: "dir", Resize: true, SharedQuota: true, Files: true, SetOwner: ownersSupported}
+	if d.opts.Capabilities != nil {
+		d.opts.Capabilities(caps)
+	}
+	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: caps}), nil
 }
 
 func (d *driver) Validate(_ context.Context, req *connect.Request[volumev1.ValidateRequest]) (*connect.Response[volumev1.ValidateResponse], error) {
@@ -586,3 +613,6 @@ func (d *driver) measure(root, id string, c Config) usageEntry {
 	d.usage[id] = cached
 	return cached
 }
+
+// InstanceSchema is v/dir's instance schema, for drivers that extend it (v/nfs).
+func InstanceSchema() []byte { return append([]byte(nil), instanceSchema...) }

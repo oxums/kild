@@ -2,6 +2,8 @@
 // Capacity is ui.live.log_buffer lines per resource.
 import { useSyncExternalStore } from "react";
 import { getSetting, subscribeSetting } from "@/settings/store";
+import type { Span } from "@/logs/colorize";
+import { withAnsi } from "@/logs/ansi";
 import { RingBuffer } from "./ring";
 
 export interface LogEntry {
@@ -15,6 +17,8 @@ export interface LogEntry {
   spanId?: string;
   /** The line's [kild:…] marker without brackets ("step", "red", "estimated_wait:30"…), taken out of text by the server. */
   marker?: string;
+  /** Colours from the line's ANSI escape codes, which are taken out of text on arrival (logs/ansi.ts). */
+  ansi?: Span[];
 }
 
 type Listener = () => void;
@@ -47,7 +51,7 @@ class LogStore {
     const last = r.last()?.seq ?? 0;
     const fresh = last ? lines.filter((l) => !l.seq || l.seq > last) : lines;
     if (!fresh.length) return;
-    r.pushMany(fresh);
+    r.pushMany(fresh.map(withAnsi));
     this.emit(resourceId);
   }
 

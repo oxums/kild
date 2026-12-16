@@ -1,0 +1,477 @@
+// Package sandbox runs sandboxes (D90, docs/10): short-lived, isolated
+// workloads created straight through the API, on a container backend that
+// checkpoints (c/gvisor; c/fake in development). Pause is a checkpoint that
+// stops the workload, resume restores it, a snapshot is a checkpoint that
+// leaves it running, and a new sandbox can start from a snapshot. Operations
+// follow E2B's SDK (create, commands.run, files, setTimeout, kill, list,
+// pause/resume) so an E2B-compatible layer can be added later (D21).
+//
+// Sandboxes are runtime objects, not canvas resources: records (kind
+// sandbox and sandbox.snapshot, scope environment), with sandbox.updated,
+// sandbox.deleted, sandbox.snapshot.updated and sandbox.snapshot.deleted on
+// env.<id>. Every limit is a sandbox.* config entry.
+package sandbox
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"sync"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
+)
+
+const (
+	KindSandbox  = "sandbox"
+	KindSnapshot = "sandbox.snapshot"
+
+	LabelSandbox = "kild.sandbox"             // the sandbox id
+	LabelEnv     = "kild.sandbox.environment" // its environment (one List per environment)
+
+	StateCreating = "creating"
+	StateRunning  = "running"
+	StatePausing  = "pausing"
+	StatePaused   = "paused"
+	StateResuming = "resuming"
+	StateStopped  = "stopped" // its process ended on its own
+	StateFailed   = "failed"
+
+	NetIsolated = "isolated"
+	NetPrivate  = "private"
+	NetNone     = "none"
+)
+
+var scopes = config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment)
+
+var (
+	SetEnabled = config.NewBool("sandbox.enabled", true,
+		config.Desc("Sandboxes", "Allow sandboxes: isolated machines created through the API or the Sandboxes tab, for running untrusted or generated code."), scopes)
+	setBackend = config.NewString("sandbox.backend", "",
+		config.Desc("Sandbox backend", "Container backend instance id sandboxes run on. Empty: the first c/gvisor instance, else the agent's \"agent:gvisor\", else c/fake (development). "+
+			"Pause, resume and snapshots need a backend that checkpoints (c/gvisor)."), scopes, config.IsAdvanced())
+	setImage = config.NewString("sandbox.image", "docker.io/library/ubuntu:24.04",
+		config.Desc("Default image", "The image a sandbox starts from when the request names none. It needs a shell and coreutils for files and commands."), scopes)
+	setCommand = config.NewString("sandbox.command", `trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done`,
+		config.Desc("Keep-alive command", "Runs as the sandbox's main process (through /bin/sh -c) so it stays up between commands. Empty: the image's own command."), scopes, config.IsAdvanced())
+	setNetwork = config.NewEnum("sandbox.network", NetIsolated, []string{NetIsolated, NetPrivate, NetNone},
+		config.Desc("Default network", "isolated: internet access under the project's egress policy, no route to the environment's services. "+
+			"private: also on the environment's private network. none: loopback only."), scopes)
+	setCPU = config.NewFloat("sandbox.cpu.default", 1,
+		config.Desc("Default CPU", "vCPUs a sandbox gets when the request asks for none."), config.Range(0.25, 64), config.StepOf(0.25), config.UnitOf("vCPU"), scopes)
+	setCPUMax = config.NewFloat("sandbox.cpu.max", 4,
+		config.Desc("Most CPU", "The most vCPUs one sandbox may ask for."), config.Range(0.25, 256), config.StepOf(0.25), config.UnitOf("vCPU"), scopes)
+	setMemory = config.NewInt("sandbox.memory.default", 1<<30,
+		config.Desc("Default memory", "Memory a sandbox gets when the request asks for none."), config.Range(64<<20, 1<<40), config.UnitOf("bytes"), scopes)
+	setMemoryMax = config.NewInt("sandbox.memory.max", 8<<30,
+		config.Desc("Most memory", "The most memory one sandbox may ask for."), config.Range(64<<20, 1<<42), config.UnitOf("bytes"), scopes)
+	setMaxPerEnv = config.NewInt("sandbox.max_per_environment", 20,
+		config.Desc("Sandboxes per environment", "How many sandboxes (running or paused) an environment may hold."), config.Range(1, 10000), scopes)
+	setTimeout = config.NewDuration("sandbox.timeout", time.Hour,
+		config.Desc("Default timeout", "How long a sandbox lives after it is created or resumed, unless the request or setTimeout says otherwise. Then sandbox.timeout_action happens."),
+		config.UnitOf("ms"), config.Range(10_000, 30*24*3_600_000), scopes)
+	setTimeoutMax = config.NewDuration("sandbox.timeout_max", 24*time.Hour,
+		config.Desc("Longest timeout", "The longest timeout a request or setTimeout may ask for."), config.UnitOf("ms"), config.Range(10_000, 365*24*3_600_000), scopes)
+	setTimeoutAction = config.NewEnum("sandbox.timeout_action", "pause", []string{"pause", "delete"},
+		config.Desc("On timeout", "pause: checkpoint it (resume brings it back exactly as it was; needs a backend that checkpoints, else it is deleted). delete: delete it and what it held."), scopes)
+	setPausedRetention = config.NewDuration("sandbox.paused_retention", 7*24*time.Hour,
+		config.Desc("Keep paused sandboxes", "A sandbox paused this long is deleted, with its saved memory and files. 0: keep them until deleted."),
+		config.UnitOf("ms"), config.Range(0, 365*24*3_600_000), scopes)
+	setCreateTimeout = config.NewDuration("sandbox.create_timeout", 5*time.Minute,
+		config.Desc("Start timeout", "How long pulling the image and starting a sandbox may take before it fails."), config.UnitOf("ms"), config.Range(5_000, 3_600_000), scopes)
+	setExecTimeout = config.NewDuration("sandbox.exec.timeout", time.Minute,
+		config.Desc("Command timeout", "How long a command may run when the request sets no timeoutMs. 0: no limit."), config.UnitOf("ms"), config.Range(0, 24*3_600_000), scopes)
+	setExecMaxOutput = config.NewInt("sandbox.exec.max_output_bytes", 10<<20,
+		config.Desc("Command output kept", "A command's stdout and stderr kept for a non-streamed answer; past it the output is cut and marked truncated. Streams send everything."),
+		config.Range(1024, 1<<30), config.UnitOf("bytes"), scopes)
+	setMaxSnapshots = config.NewInt("sandbox.snapshots.max_per_environment", 50,
+		config.Desc("Snapshots per environment", "How many sandbox snapshots an environment may keep."), config.Range(0, 10000), scopes)
+	setStartPoll = config.NewDuration("sandbox.start_poll_interval", 200*time.Millisecond,
+		config.Desc("Start check interval", "How often a starting sandbox is checked until it runs."), config.UnitOf("ms"), config.Range(10, 60_000), config.IsAdvanced())
+	setReapEvery = config.NewDuration("sandbox.reap_interval", 30*time.Second,
+		config.Desc("Timeout check interval", "How often sandboxes past their timeout or paused retention are handled."), config.UnitOf("ms"), config.Range(1000, 3_600_000), config.IsAdvanced())
+)
+
+// Sandbox is one sandbox as the API shows it.
+type Sandbox struct {
+	ID            string            `json:"id" doc:"sandbox_… id."`
+	EnvironmentID string            `json:"environmentId"`
+	ProjectID     string            `json:"projectId"`
+	Name          string            `json:"name"`
+	Image         string            `json:"image"`
+	State         string            `json:"state" enum:"creating,running,pausing,paused,resuming,stopped,failed"`
+	Message       string            `json:"message,omitempty" doc:"What it is doing, or what went wrong and how to fix it."`
+	Backend       string            `json:"backend" doc:"The container backend instance it runs on."`
+	CPU           float64           `json:"cpu" doc:"vCPUs."`
+	MemoryBytes   int64             `json:"memoryBytes"`
+	Network       string            `json:"network" enum:"isolated,private,none"`
+	Metadata      map[string]string `json:"metadata,omitempty" doc:"The caller's own key/values (E2B metadata)."`
+	FromSnapshot  string            `json:"fromSnapshot,omitempty" doc:"The snapshot it started from."`
+	CanCheckpoint bool              `json:"canCheckpoint" doc:"Its backend can pause, resume and snapshot it."`
+	TimeoutAt     time.Time         `json:"timeoutAt" doc:"When sandbox.timeout_action happens unless setTimeout moves it."`
+	PausedAt      *time.Time        `json:"pausedAt,omitempty"`
+	CreatedBy     string            `json:"createdBy,omitempty"`
+	CreatedAt     time.Time         `json:"createdAt"`
+	UpdatedAt     time.Time         `json:"updatedAt"`
+}
+
+// SandboxSnapshot is a saved sandbox (memory and files) new sandboxes can start from.
+type SandboxSnapshot struct {
+	ID            string    `json:"id" doc:"sbsnap_… id (the backend's checkpoint id)."`
+	SandboxID     string    `json:"sandboxId" doc:"The sandbox it was taken from (it may be gone)."`
+	EnvironmentID string    `json:"environmentId"`
+	ProjectID     string    `json:"projectId"`
+	Name          string    `json:"name"`
+	Image         string    `json:"image"`
+	Backend       string    `json:"backend"`
+	CPU           float64   `json:"cpu"`
+	MemoryBytes   int64     `json:"memoryBytes"`
+	Network       string    `json:"network"`
+	SizeBytes     int64     `json:"sizeBytes"`
+	CreatedBy     string    `json:"createdBy,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+// record is what is stored: the view plus the backend's handles.
+type record struct {
+	Sandbox
+	WorkspaceID string `json:"workspaceId,omitempty"`
+	Handle      string `json:"handle,omitempty"`
+	Checkpoint  string `json:"checkpoint,omitempty"` // the pause checkpoint while paused
+	NetInstance string `json:"netInstance,omitempty"`
+	Attachment  string `json:"attachment,omitempty"`
+}
+
+// Components is what the manager reaches (deploy.Components satisfies it).
+type Components interface {
+	Container(id string) (containerv1connect.ContainerServiceClient, error)
+	Network(id string) (networkv1connect.NetworkServiceClient, error)
+	Instances(ctx context.Context, kind string) ([]*domain.ComponentInstance, error)
+}
+
+// Options builds a Manager.
+type Options struct {
+	Store      store.Store
+	Config     *config.Resolver
+	Components Components
+	Logger     *slog.Logger
+	// Egress is the project's egress policy for a sandbox's network (the
+	// net agent's deploy.EgressPolicy with no resource). nil: the node's default.
+	Egress func(ctx context.Context, projectID, envID string) (*networkv1.EgressPolicy, error)
+	Now    func() time.Time
+}
+
+// Manager runs sandboxes.
+type Manager struct {
+	st    store.Store
+	cfg   *config.Resolver
+	comps Components
+	log   *slog.Logger
+	o     Options
+
+	mu      sync.Mutex
+	locks   map[string]*sync.Mutex
+	booting map[string]context.CancelFunc
+	caps    map[string]*containerv1.Capabilities
+
+	ctx  context.Context
+	stop context.CancelFunc
+	wg   sync.WaitGroup
+}
+
+// New builds a manager; Start runs its timeout loop.
+func New(o Options) *Manager {
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Manager{st: o.Store, cfg: o.Config, comps: o.Components, log: o.Logger, o: o,
+		locks: map[string]*sync.Mutex{}, booting: map[string]context.CancelFunc{}, caps: map[string]*containerv1.Capabilities{}, ctx: ctx, stop: cancel}
+}
+
+// Env is the environment a call works in.
+type Env struct{ ID, ProjectID, WorkspaceID string }
+
+func (e Env) chain() config.Chain {
+	c := config.Chain{{Scope: config.ScopeInstance}}
+	if e.WorkspaceID != "" {
+		c = append(c, config.Ref{Scope: config.ScopeWorkspace, ID: e.WorkspaceID})
+	}
+	return append(c, config.Ref{Scope: config.ScopeProject, ID: e.ProjectID}, config.Ref{Scope: config.ScopeEnvironment, ID: e.ID})
+}
+
+func (r *record) env() Env {
+	return Env{ID: r.EnvironmentID, ProjectID: r.ProjectID, WorkspaceID: r.WorkspaceID}
+}
+
+// Problem is an error a person can act on: what happened, why, how to fix it.
+type Problem struct {
+	Status              int
+	Code, Title, Detail string
+}
+
+func (p *Problem) Error() string                          { return p.Title + ": " + p.Detail }
+func (p *Problem) Problem() (int, string, string, string) { return p.Status, p.Code, p.Title, p.Detail }
+
+func problem(status int, code, title, detail string) *Problem {
+	return &Problem{Status: status, Code: code, Title: title, Detail: detail}
+}
+
+// backendErr explains a failed backend call.
+func backendErr(what, backend string, err error) error {
+	var p *Problem
+	if errors.As(err, &p) {
+		return err
+	}
+	switch connect.CodeOf(err) {
+	case connect.CodeUnimplemented:
+		return problem(409, "unsupported", "The backend cannot "+what,
+			fmt.Sprintf("%s does not support it (%v). Sandboxes that pause, resume and snapshot need c/gvisor: add one in Settings → Components and set sandbox.backend to its id.", backend, cmsg(err)))
+	case connect.CodeFailedPrecondition, connect.CodeAlreadyExists:
+		return problem(409, "conflict", "Cannot "+what+" now", cmsg(err))
+	case connect.CodeNotFound:
+		return problem(404, "not_found", "Not on the backend", cmsg(err)+". It may have been deleted on the host; delete the sandbox and create it again.")
+	case connect.CodeInvalidArgument:
+		return problem(422, "invalid", "Not valid", cmsg(err))
+	case connect.CodeUnavailable:
+		return problem(503, "backend_unavailable", "The sandbox backend is not running",
+			fmt.Sprintf("%s did not answer (%v). Check it in Settings → Components; it restarts on its own after a crash.", backend, cmsg(err)))
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return err
+	}
+	return problem(502, "backend", "The sandbox backend failed to "+what, fmt.Sprintf("%s: %v", backend, cmsg(err)))
+}
+
+// cmsg is a connect error's own message, without the code prefix.
+func cmsg(err error) string {
+	var ce *connect.Error
+	if errors.As(err, &ce) {
+		return ce.Message()
+	}
+	return err.Error()
+}
+
+// lock serialises the operations on one sandbox.
+func (m *Manager) lock(id string) func() {
+	m.mu.Lock()
+	l := m.locks[id]
+	if l == nil {
+		l = &sync.Mutex{}
+		m.locks[id] = l
+	}
+	m.mu.Unlock()
+	l.Lock()
+	return l.Unlock
+}
+
+// ---- records ----
+
+func (m *Manager) load(ctx context.Context, ops store.Ops, id string) (*record, error) {
+	r, err := ops.GetRecord(ctx, KindSandbox, id)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return nil, problem(404, "not_found", "No such sandbox", id+" does not exist: it was deleted, or its timeout deleted it (sandbox.timeout_action).")
+		}
+		return nil, err
+	}
+	var rec record
+	if err := json.Unmarshal(r.Data, &rec); err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+// Get loads a sandbox (callers check access on its environment).
+func (m *Manager) Get(ctx context.Context, id string) (*Sandbox, error) {
+	rec, err := m.load(ctx, m.st, id)
+	if err != nil {
+		return nil, err
+	}
+	m.live(ctx, rec.Backend, []*record{rec})
+	return &rec.Sandbox, nil
+}
+
+// save stores rec and tells the environment.
+func (m *Manager) save(ctx context.Context, rec *record) error {
+	rec.UpdatedAt = m.o.Now().UTC()
+	rec.CanCheckpoint = m.checkpoints(ctx, rec.Backend)
+	return m.st.Tx(ctx, func(tx store.Tx) error {
+		if err := tx.PutRecord(ctx, &store.Record{Kind: KindSandbox, ID: rec.ID, Scope: "environment", ScopeID: rec.EnvironmentID, Data: mustJSON(rec)}); err != nil {
+			return err
+		}
+		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(rec.EnvironmentID), "sandbox.updated", rec.ID, rec.Sandbox))
+	})
+}
+
+func (m *Manager) remove(ctx context.Context, rec *record) error {
+	return m.st.Tx(ctx, func(tx store.Tx) error {
+		if err := tx.DeleteRecord(ctx, KindSandbox, rec.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(rec.EnvironmentID), "sandbox.deleted", rec.ID, map[string]string{"id": rec.ID}))
+	})
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+// all lists every record of kind in the environments (nil: everywhere), page by page.
+func all[T any](ctx context.Context, ops store.Ops, kind string, envIDs []string) ([]*T, error) {
+	var out []*T
+	p := store.Page{Limit: 500}
+	for {
+		l, err := ops.ListRecords(ctx, store.RecordFilter{Kind: kind, Scope: "environment", ScopeIDs: envIDs}, p)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range l.Items {
+			v := new(T)
+			if err := json.Unmarshal(r.Data, v); err == nil {
+				out = append(out, v)
+			}
+		}
+		if l.Next == "" {
+			return out, nil
+		}
+		p.After = l.Next
+	}
+}
+
+// List lists an environment's sandboxes, newest first, with their live state (one backend call per backend).
+func (m *Manager) List(ctx context.Context, envID string) ([]*Sandbox, error) {
+	recs, err := all[record](ctx, m.st, KindSandbox, []string{envID})
+	if err != nil {
+		return nil, err
+	}
+	byBackend := map[string][]*record{}
+	for _, r := range recs {
+		byBackend[r.Backend] = append(byBackend[r.Backend], r)
+	}
+	for b, rs := range byBackend {
+		m.live(ctx, b, rs)
+	}
+	out := make([]*Sandbox, 0, len(recs))
+	for i := len(recs) - 1; i >= 0; i-- {
+		out = append(out, &recs[i].Sandbox)
+	}
+	return out, nil
+}
+
+// live overlays what the backend reports on running sandboxes: a process
+// that ended on its own shows as stopped (or failed) with why.
+func (m *Manager) live(ctx context.Context, backend string, recs []*record) {
+	c, err := m.comps.Container(backend)
+	if err != nil {
+		return
+	}
+	labels := map[string]string{LabelEnv: recs[0].EnvironmentID}
+	if len(recs) == 1 {
+		labels = map[string]string{LabelSandbox: recs[0].ID}
+	}
+	res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: labels}))
+	if err != nil {
+		return
+	}
+	byID := map[string]*containerv1.Workload{}
+	for _, w := range res.Msg.Workloads {
+		byID[w.GetSpec().GetLabels()[LabelSandbox]] = w
+	}
+	for _, r := range recs {
+		if r.State != StateRunning {
+			continue
+		}
+		w := byID[r.ID]
+		switch {
+		case w == nil:
+			r.State, r.Message = StateFailed, "Its workload is gone from "+r.Backend+" (deleted on the host, or the host was reset). Delete this sandbox and create another."
+		case w.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
+			r.State, r.Message = StateStopped, fmt.Sprintf("Its main process exited with code %d. Delete it, or check sandbox.command if it should have kept running.", w.ExitCode)
+		case w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED:
+			r.State, r.Message = StateFailed, w.Message
+		}
+	}
+}
+
+// ---- backends ----
+
+// backend is the instance sandboxes of env run on.
+func (m *Manager) backend(ctx context.Context, env Env) (string, error) {
+	if id := setBackend.Get(m.cfg, env.chain()); id != "" {
+		return id, nil
+	}
+	list, err := m.comps.Instances(ctx, "c")
+	if err != nil {
+		return "", err
+	}
+	fake, agent := "", false
+	for _, ci := range list {
+		if !ci.Enabled {
+			continue
+		}
+		switch ci.Component {
+		case "c/gvisor":
+			return ci.ID, nil
+		case "c/fake":
+			fake = ci.ID
+		}
+		agent = agent || len(ci.ID) > 6 && ci.ID[:6] == "agent:"
+	}
+	if agent { // the root agent may run a gVisor instance named "gvisor"
+		if c, err := m.comps.Container("agent:gvisor"); err == nil {
+			if _, err := c.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{})); err == nil {
+				return "agent:gvisor", nil
+			}
+		}
+	}
+	if fake != "" {
+		return fake, nil
+	}
+	return "", problem(409, "no_backend", "No sandbox backend",
+		"Sandboxes run on c/gvisor (gVisor's runsc, works without KVM). Install runsc (https://gvisor.dev/docs/user_guide/install/), add a c/gvisor instance in Settings → Components, "+
+			"or set sandbox.backend to a container backend instance id.")
+}
+
+// capabilities are a backend's, asked once.
+func (m *Manager) capabilities(ctx context.Context, backend string) *containerv1.Capabilities {
+	m.mu.Lock()
+	c := m.caps[backend]
+	m.mu.Unlock()
+	if c != nil {
+		return c
+	}
+	cl, err := m.comps.Container(backend)
+	if err != nil {
+		return &containerv1.Capabilities{}
+	}
+	res, err := cl.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
+	if err != nil {
+		return &containerv1.Capabilities{} // not cached: asked again once it answers
+	}
+	m.mu.Lock()
+	m.caps[backend] = res.Msg.GetCapabilities()
+	m.mu.Unlock()
+	return res.Msg.GetCapabilities()
+}
+
+func (m *Manager) checkpoints(ctx context.Context, backend string) bool {
+	return m.capabilities(ctx, backend).GetCheckpoint() > containerv1.Checkpoint_CHECKPOINT_NONE
+}

@@ -30,6 +30,12 @@ service SourceService {
   // the forge supports them, and returns the events a webhook would have sent
   // (push, ref deleted). The first call only records the heads: no events.
   rpc Poll(PollRequest) returns (PollResponse);
+  // Coding tasks (core/coding, P3): commits files onto a new branch from a
+  // base branch and opens a pull request, through the forge's API with the
+  // provider's own credentials, so no write credential ever reaches the
+  // sandbox the change was made in. Providers without
+  // Capabilities.propose_changes answer UNIMPLEMENTED.
+  rpc ProposeChange(ProposeChangeRequest) returns (ProposeChangeResponse);
 }
 
 message Capabilities {
@@ -51,6 +57,8 @@ message Capabilities {
   // EVENT_TYPE_APPROVAL. Providers without it get no buttons; approvals then
   // happen in Kild only.
   bool approval_checks = 10;
+  // ProposeChange: commit files on a new branch and open a pull request.
+  bool propose_changes = 11;
 }
 
 message GetCapabilitiesRequest {
@@ -188,6 +196,11 @@ message IssueCloneCredentialsResponse {
   string username = 2;
   string password = 3;
   int64 expires_at_ms = 4;
+  // g/git over SSH: a deploy key (OpenSSH private key) instead of username
+  // and password, and the known_hosts lines the server's host key must match.
+  // clone_url is then ssh://user@host/path.
+  string ssh_private_key = 5;
+  string ssh_known_hosts = 6;
 }
 
 enum CIState {
@@ -256,4 +269,32 @@ message PollRequest {
 message PollResponse {
   repeated SourceEvent events = 1;
   bytes cursor = 2; // pass back on the next call
+}
+
+// One file of a proposed change: its full new content, or deleted.
+message ChangedFile {
+  string path = 1; // relative to the repository root, forward slashes
+  bytes content = 2;
+  bool deleted = 3;
+  bool executable = 4; // mode 100755
+}
+
+message ProposeChangeRequest {
+  string repository = 1; // full name
+  string base_branch = 2; // empty: the default branch
+  string branch = 3; // the new branch; refused when it exists
+  string commit_message = 4;
+  repeated ChangedFile files = 5;
+  string title = 6; // the pull request's
+  string body = 7;
+  bool draft = 8;
+  string author_name = 9; // commit author; empty: the provider's app identity
+  string author_email = 10;
+}
+
+message ProposeChangeResponse {
+  string commit = 1; // the new commit on branch
+  uint32 pr_number = 2;
+  string pr_url = 3;
+  string base_commit = 4; // the base branch head the commit was made on
 }

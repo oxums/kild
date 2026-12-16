@@ -27,6 +27,8 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/netx"
+	"github.com/lu2000luk/kild/core/tailscale"
 )
 
 // Settings (the config system: nothing below is hard-coded).
@@ -137,6 +139,9 @@ type Limits struct {
 	IPURLs             []string
 	Timeout            time.Duration
 	IngressProcs       []string
+	Tailscale          tailscale.Client // the host's Tailscale (doctor.tailscale.*)
+	// ProxyLo, ProxyHi: the public TCP/UDP port pool (ui.forms.domains.tcp_port_min/max), for the firewall hint.
+	ProxyLo, ProxyHi int
 }
 
 // LimitsFrom reads the thresholds from the config system (nil: defaults).
@@ -147,7 +152,8 @@ func LimitsFrom(r *config.Resolver) Limits {
 	c := config.Instance
 	l := Limits{DiskWarn: uint64(SetDiskWarn.Get(r, c)), DiskFail: uint64(SetDiskFail.Get(r, c)),
 		MemWarn: uint64(SetMemWarn.Get(r, c)), MemFail: uint64(SetMemFail.Get(r, c)),
-		IPURLs: splitList(SetIPURLs.Get(r, c)), Timeout: SetNetTimeout.Get(r, c), IngressProcs: splitList(SetIngressProcs.Get(r, c))}
+		IPURLs: splitList(SetIPURLs.Get(r, c)), Timeout: SetNetTimeout.Get(r, c), IngressProcs: splitList(SetIngressProcs.Get(r, c)),
+		ProxyLo: config.UIDomainsTCPMin.Get(r, c), ProxyHi: config.UIDomainsTCPMax.Get(r, c), Tailscale: TailscaleClient(r)}
 	for _, p := range splitList(SetPorts.Get(r, c)) {
 		if n, err := strconv.Atoi(p); err == nil && n > 0 && n < 65536 {
 			l.Ports = append(l.Ports, n)
@@ -187,7 +193,7 @@ type Probe struct {
 // Default probes this machine.
 func Default() *Probe {
 	return &Probe{FS: os.DirFS("/"), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, NumCPU: runtime.NumCPU(),
-		DiskUsage: diskUsage, Listen: net.Listen, LookPath: exec.LookPath, HTTPGet: httpGet, LookupHost: net.DefaultResolver.LookupHost, Command: runCommand, User: currentUser(), Lstat: lstatOwner}
+		DiskUsage: diskUsage, Listen: netx.Listen, LookPath: exec.LookPath, HTTPGet: httpGet, LookupHost: net.DefaultResolver.LookupHost, Command: runCommand, User: currentUser(), Lstat: lstatOwner}
 }
 
 func httpGet(ctx context.Context, url string) (string, error) {
@@ -229,6 +235,7 @@ func (p *Probe) Run(ctx context.Context, o Options) Report {
 		if o.Domain != "" {
 			r.Checks = append(r.Checks, p.dnsChecks(ctx, o.Domain, ip, o.Limits)...)
 		}
+		r.Checks = append(r.Checks, p.tailscaleChecks(ctx, o.Limits.Tailscale)...)
 	}
 	return r
 }
@@ -427,6 +434,7 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 	case "wsl":
 		add(Check{ID: "host.container", Title: "Environment", Status: Warn, Value: "WSL",
 			Detail: "Fine for trying Kild. Ports are reachable from Windows only, and the distro stops when idle.", Fix: "For a server, install on a Linux VM or VPS."})
+		out = append(out, p.wslNet()...)
 	default:
 		add(Check{ID: "host.container", Title: "Environment", Status: Warn, Value: "inside " + h.Container,
 			Detail: "Inside a container, components that need namespaces, cgroups or KVM may be disabled.", Fix: "Install on the host or a VM instead of a container."})
@@ -436,8 +444,14 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 		add(Check{ID: "host.docker", Title: "Docker", Status: OK, Value: "found", Detail: "Kild doesn't need Docker and leaves it untouched; both can run side by side."})
 	}
 	if slices.Contains(h.Firewall, "ufw") && strings.Contains(p.read("etc/ufw/ufw.conf"), "ENABLED=yes") {
+		cmd, what := "sudo ufw allow 80/tcp && sudo ufw allow 443/tcp", "the web ports (80, 443)"
+		if l.ProxyLo > 0 && l.ProxyHi >= l.ProxyLo {
+			r := fmt.Sprintf("%d:%d", l.ProxyLo, l.ProxyHi)
+			cmd += " && sudo ufw allow " + r + "/tcp && sudo ufw allow " + r + "/udp"
+			what += fmt.Sprintf(" and the public TCP/UDP port pool (%d–%d, ui.forms.domains.tcp_port_min/max)", l.ProxyLo, l.ProxyHi)
+		}
 		add(Check{ID: "host.firewall", Title: "Firewall", Status: Warn, Value: "ufw active",
-			Detail: "ufw may block the ingress ports.", Fix: "Allow the ingress ports through ufw.", Command: "sudo ufw allow 80/tcp && sudo ufw allow 443/tcp"})
+			Detail: "ufw may block " + what + ", so other machines can't connect.", Fix: "Allow them through ufw.", Command: cmd})
 	} else if len(h.Firewall) > 0 {
 		add(Check{ID: "host.firewall", Title: "Firewall", Status: OK, Value: strings.Join(h.Firewall, ", ")})
 	} else {

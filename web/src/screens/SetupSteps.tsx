@@ -123,6 +123,41 @@ function RunError({ error, retry, className }: { error: unknown; retry(): Promis
   );
 }
 
+/** What the selected Tailscale check says, in one line. */
+function tailscaleLine(check: Check | undefined, loading: boolean): string {
+  if (!check) return loading ? "Checking this host's Tailscale…" : "Couldn't check this host's Tailscale";
+  switch (check.status) {
+    case "ok":
+      return `On your tailnet as ${check.value ?? "this host"}. Publish apps in Networking › Through a tunnel`;
+    case "skip":
+      return "Optional: apps on your tailnet with no open port. Rerun the installer with --with tailscale";
+    default:
+      return `${check.value ?? check.title}: hover the chip for the fix`;
+  }
+}
+
+/**
+ * This host's own Tailscale (D109), next to the reach options: whether it is
+ * installed and connected, with the fix and its command in the chip's
+ * popover and context menu. Not a radio: Tailscale is picked per service
+ * (Networking › Through a tunnel); n/ts and e/ts are offered in Components.
+ * The chip slot keeps its width while loading, so nothing moves.
+ */
+function TailscaleRow({ check, loading, rerun }: { check?: Check; loading: boolean; rerun: () => void }) {
+  return (
+    <div className="mb-3 flex items-center gap-3 rounded-lg px-3 py-2.5 shadow-[inset_0_0_0_1px_var(--color-line)]">
+      <span className="grid size-8 shrink-0 place-items-center rounded-md bg-surface-3 text-fg-muted">
+        <Waypoints size={15} strokeWidth={1.8} aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] text-fg">Tailscale</span>
+        <span className="block truncate text-xs text-fg-muted">{tailscaleLine(check, loading)}</span>
+      </span>
+      <span className="w-[168px] shrink-0">{check ? <CheckChip check={check} rerun={rerun} /> : <ChipSkeletons count={1} />}</span>
+    </div>
+  );
+}
+
 /** A choice row for a radio group: the native radio carries focus and arrow keys. Later options stay visible, disabled, with when. */
 function Option({
   name,
@@ -275,8 +310,8 @@ export function ReachStep({ wiz, setWiz, go, finish }: StepProps) {
       <div role="radiogroup" aria-label="How Kild is reached" className="mb-3 flex flex-col gap-1.5">
         <Option name="reach" checked icon={Network} title="Public address" sub={publicIp ? `This host answers at ${publicIp}` : "Ports 80 and 443 on this host's address"} onSelect={() => {}} />
         <Option name="reach" checked={false} later icon={Cloud} title="Cloudflare Tunnel" sub="No open ports; Cloudflare carries the traffic" />
-        <Option name="reach" checked={false} later icon={Waypoints} title="Tailscale" sub="Only devices on your tailnet can reach it" />
       </div>
+      <TailscaleRow check={(net.data?.checks ?? []).find((c) => c.id === "network.tailscale")} loading={!net.data && !net.error} rerun={() => void net.refetch()} />
       {/* Ports size to their content; the public address takes the rest. */}
       <div className="mb-3 grid min-h-8 grid-cols-[auto_auto_minmax(0,1fr)] gap-2">
         {net.error && !net.data ? (

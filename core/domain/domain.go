@@ -254,6 +254,17 @@ type WireTraffic struct {
 	BytesBToA     uint64    `json:"bytesBToA"`
 }
 
+// EgressUsage is the traffic one service sent to and received from outside
+// its environment network during one hour (D89, core/egress).
+type EgressUsage struct {
+	ProjectID     string    `json:"projectId"`
+	EnvironmentID string    `json:"environmentId"`
+	ResourceID    string    `json:"resourceId"`
+	Hour          time.Time `json:"hour" doc:"Start of the hour, UTC."`
+	TxBytes       uint64    `json:"txBytes" doc:"Bytes sent out."`
+	RxBytes       uint64    `json:"rxBytes" doc:"Bytes received back."`
+}
+
 // ---- revisions and changesets ----
 
 // Revision is one entry of an environment's append-only document chain.

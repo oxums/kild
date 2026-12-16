@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 
@@ -89,7 +90,7 @@ func ResolveSource(ctx context.Context, h Host, repo, ref, commit string) (*buil
 			return &builderv1.Source{Kind: &builderv1.Source_Archive{Archive: &builderv1.ArchiveSource{Url: creds.Msg.CloneUrl, Digest: "sha256:" + digest}}}, notes, nil
 		}
 		return &builderv1.Source{Kind: &builderv1.Source_Git{Git: &builderv1.GitSource{Url: creds.Msg.CloneUrl, Ref: ref, Commit: commit,
-			Username: creds.Msg.Username, Password: creds.Msg.Password}}}, notes, nil
+			Username: creds.Msg.Username, Password: creds.Msg.Password, SshPrivateKey: creds.Msg.SshPrivateKey, SshKnownHosts: creds.Msg.SshKnownHosts}}}, notes, nil
 	}
 	url := strings.TrimSuffix(repo, "/")
 	if !strings.Contains(url, "://") {
@@ -120,7 +121,7 @@ type DetectInput struct {
 	Commit         string            `json:"commit,omitempty"`
 	RootDirectory  string            `json:"rootDirectory,omitempty"`
 	DockerfilePath string            `json:"dockerfilePath,omitempty"`
-	Builder        string            `json:"builder,omitempty" enum:"auto,dockerfile,buildpacks,railpack,static,actions" doc:"The service's builder setting. Default auto: a Dockerfile if there is one, else Railpack. actions: b/gh (a GitHub Actions artifact)."`
+	Builder        string            `json:"builder,omitempty" enum:"auto,dockerfile,buildpacks,railpack,static,actions,nixpacks" doc:"The service's builder setting. Default auto: a Dockerfile if there is one, else Nixpacks when a nixpacks.toml is there, else Railpack. actions: b/gh (a GitHub Actions artifact). nixpacks: b/nixpacks."`
 	Options        map[string]string `json:"options,omitempty" doc:"The service's builder options (BuildRequest.options; b/gh: workflow, artifact, executable)."`
 }
 
@@ -153,8 +154,10 @@ func builderOrder(setting string) []string {
 		return []string{"b/railpack"}
 	case "actions":
 		return []string{"b/gh"}
+	case "nixpacks":
+		return []string{"b/nixpacks"}
 	}
-	return []string{"b/dockerfile", "b/railpack"}
+	return []string{"b/dockerfile", "b/nixpacks", "b/railpack"} // b/nixpacks matches only with a nixpacks.toml
 }
 
 // Detect asks the builders, in order, which fits the source and what it would build.
@@ -196,7 +199,15 @@ func Detect(ctx context.Context, h Host, in DetectInput) (*DetectResult, error) 
 		if b.Component == "b/railpack" {
 			s = &builderv1.Source{Kind: src.Kind, RootDir: src.RootDir} // a Dockerfile path means nothing to Railpack
 		}
-		d, err := c.Detect(ctx, connect.NewRequest(&builderv1.DetectRequest{Source: s, Options: in.Options}))
+		opts := in.Options
+		if b.Component == "b/nixpacks" && in.Builder == "nixpacks" {
+			opts = maps.Clone(opts)
+			if opts == nil {
+				opts = map[string]string{}
+			}
+			opts["nixpacks"] = "explicit" // asked for: match without a nixpacks.toml
+		}
+		d, err := c.Detect(ctx, connect.NewRequest(&builderv1.DetectRequest{Source: s, Options: opts}))
 		if err != nil {
 			res.Attempts = append(res.Attempts, Attempt{Builder: b.Component, Error: connectMessage(err)})
 			continue

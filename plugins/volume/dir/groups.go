@@ -167,6 +167,9 @@ func (d *driver) retag(root, id string, projid uint32) error {
 }
 
 func (d *driver) PutGroup(_ context.Context, req *connect.Request[volumev1.PutGroupRequest]) (*connect.Response[volumev1.PutGroupResponse], error) {
+	if err := d.groupsOff(); err != nil {
+		return nil, err
+	}
 	c, root, err := d.state()
 	if err != nil {
 		return nil, err
@@ -226,6 +229,9 @@ func nextProjectID(root string, base float64) (uint32, error) {
 }
 
 func (d *driver) GetGroup(_ context.Context, req *connect.Request[volumev1.GetGroupRequest]) (*connect.Response[volumev1.GetGroupResponse], error) {
+	if err := d.groupsOff(); err != nil {
+		return nil, err
+	}
 	c, root, err := d.state()
 	if err != nil {
 		return nil, err
@@ -240,6 +246,9 @@ func (d *driver) GetGroup(_ context.Context, req *connect.Request[volumev1.GetGr
 }
 
 func (d *driver) DeleteGroup(_ context.Context, req *connect.Request[volumev1.DeleteGroupRequest]) (*connect.Response[volumev1.DeleteGroupResponse], error) {
+	if err := d.groupsOff(); err != nil {
+		return nil, err
+	}
 	_, root, err := d.state()
 	if err != nil {
 		return nil, err
@@ -272,6 +281,9 @@ func (d *driver) DeleteGroup(_ context.Context, req *connect.Request[volumev1.De
 }
 
 func (d *driver) SetVolumeGroup(_ context.Context, req *connect.Request[volumev1.SetVolumeGroupRequest]) (*connect.Response[volumev1.SetVolumeGroupResponse], error) {
+	if err := d.groupsOff(); err != nil {
+		return nil, err
+	}
 	c, root, err := d.state()
 	if err != nil {
 		return nil, err
@@ -316,4 +328,18 @@ func (d *driver) SetVolumeGroup(_ context.Context, req *connect.Request[volumev1
 	}
 	d.env.Logger.Info("volume group changed", "volume", m.VolumeID, "group", gid)
 	return connect.NewResponse(&volumev1.SetVolumeGroupResponse{Volume: volumeProto(root, m)}), nil
+}
+
+// groupsOff refuses size groups on a driver whose capabilities hook turns
+// shared_quota off (v/nfs: project quotas do not apply over NFS).
+func (d *driver) groupsOff() error {
+	if d.opts.Capabilities == nil {
+		return nil
+	}
+	caps := &volumev1.Capabilities{SharedQuota: true}
+	d.opts.Capabilities(caps)
+	if caps.SharedQuota {
+		return nil
+	}
+	return connect.NewError(connect.CodeUnimplemented, fmt.Errorf("%s has no size groups: project quotas do not apply to its storage. Give each volume its own size, or use v/dir on XFS or ext4 for groups", d.opts.ID))
 }

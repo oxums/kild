@@ -1,0 +1,138 @@
+package functions
+
+import (
+	"context"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+)
+
+// Run reconciles until ctx ends: at start, after every deployment change
+// (Kick) and every functions.reconcile.interval.
+func (s *Service) Run(ctx context.Context) {
+	defer s.stopConsumers()
+	t := time.NewTimer(0)
+	defer t.Stop()
+	var pruned time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case <-s.kick:
+		}
+		if err := s.Reconcile(ctx); err != nil && ctx.Err() == nil {
+			s.Log.Warn("functions reconcile", "err", err)
+		}
+		if time.Since(pruned) > time.Hour {
+			pruned = time.Now()
+			if _, err := s.Store.PruneRecords(ctx, RecordKind, time.Now().Add(-SetRetention.Get(s.Config, config.Instance))); err != nil {
+				s.Log.Warn("prune function invocations", "err", err)
+			}
+		}
+		t.Reset(SetReconcile.Get(s.Config, config.Instance))
+	}
+}
+
+var live = []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping, domain.DeployQueued, domain.DeployWaiting, domain.DeployBuilding, domain.DeployDeploying}
+
+// Reconcile makes runners, schedules and queue consumers follow what is
+// deployed: every serving function deployment's schedules are booked and
+// its queues consumed; an isolate runner that lost a serving function gets
+// it back, and one that keeps a function nothing deploys any more drops it.
+func (s *Service) Reconcile(ctx context.Context) error {
+	type fn struct {
+		d    *domain.Deployment
+		snap deploy.Snapshot
+	}
+	serving := map[string]fn{} // env/res → newest active or sleeping
+	pending := map[string]bool{}
+	for after := ""; ; {
+		page, err := s.Store.ListDeployments(ctx, store.DeploymentFilter{States: live}, store.Page{After: after, Limit: 500})
+		if err != nil {
+			return err
+		}
+		for _, d := range page.Items {
+			snap := deploy.ReadSnapshot(d)
+			if snap.Resource == nil || snap.Resource.Kind != domain.KindFunction {
+				continue
+			}
+			pending[d.ResourceID] = true
+			k := d.EnvironmentID + "/" + d.ResourceID
+			if _, seen := serving[k]; !seen && (d.State == domain.DeployActive || d.State == domain.DeploySleeping) {
+				serving[k] = fn{d, snap} // newest first
+			}
+		}
+		if after = page.Next; after == "" {
+			break
+		}
+	}
+	consumers := map[string]consumerSpec{}
+	onRunner := map[string]map[string]*domain.Deployment{} // runner → function → serving deployment
+	for _, f := range serving {
+		sp := Of(f.snap.Resource)
+		for _, sc := range sp.Schedules {
+			if err := s.book(ctx, f.snap.ProjectID, f.d.EnvironmentID, f.d.ResourceID, sc, time.Now()); err != nil {
+				s.Log.Warn("book a schedule", "function", f.d.ResourceID, "cron", sc.Cron, "err", err)
+			}
+		}
+		for _, c := range sp.Queues {
+			cs := consumerSpec{Env: f.d.EnvironmentID, Res: f.d.ResourceID, Project: f.snap.ProjectID, Consumer: c}
+			consumers[cs.key()] = cs
+		}
+		if sp.Tier == TierIsolate && f.d.State == domain.DeployActive {
+			if runner, err := s.Runner(ctx, nil, nil, f.snap.Resource); err == nil {
+				if onRunner[runner] == nil {
+					onRunner[runner] = map[string]*domain.Deployment{}
+				}
+				onRunner[runner][f.d.ResourceID] = f.d
+			}
+		}
+	}
+	s.syncConsumers(context.WithoutCancel(ctx), consumers)
+	runners, err := s.Runners(ctx)
+	if err != nil {
+		return err
+	}
+	for _, ri := range runners {
+		if !ri.Enabled {
+			continue
+		}
+		c, err := s.Client(ri.ID)
+		if err != nil {
+			continue // stopped: nothing to sync until it runs
+		}
+		caps, err := c.GetCapabilities(ctx, connect.NewRequest(&functionv1.GetCapabilitiesRequest{}))
+		if err != nil || caps.Msg.Capabilities.GetTier() != functionv1.Tier_TIER_ISOLATE {
+			continue
+		}
+		list, err := c.List(ctx, connect.NewRequest(&functionv1.ListRequest{}))
+		if err != nil {
+			continue
+		}
+		has := map[string]bool{}
+		for _, dep := range list.Msg.Deployments {
+			has[dep.FunctionId] = true
+			if _, want := onRunner[ri.ID][dep.FunctionId]; !want && !pending[dep.FunctionId] {
+				if _, err := c.Remove(ctx, connect.NewRequest(&functionv1.RemoveRequest{FunctionId: dep.FunctionId})); err != nil {
+					s.Log.Warn("remove a function nothing deploys", "runner", ri.ID, "function", dep.FunctionId, "err", err)
+				}
+			}
+		}
+		// Only a missing function is put back: a different version is a deployment in flight.
+		for fid, d := range onRunner[ri.ID] {
+			if !has[fid] {
+				if err := s.Redeploy(ctx, d); err != nil {
+					s.Log.Warn("put a function back on its runner", "runner", ri.ID, "function", fid, "err", err)
+				}
+			}
+		}
+	}
+	return nil
+}

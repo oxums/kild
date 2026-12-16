@@ -11,7 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { envQuery } from "@/api/queries";
 import type { EnvironmentView, FileView, Volume } from "@/api/types";
 import { Skeleton } from "@/ui/skeleton";
-import { useReduce, useSpring } from "@/lib/motion";
+import { useSpring } from "@/lib/motion";
 import { useSetting } from "@/settings/store";
 import { openContextMenu } from "@/ui/context-menu";
 import { ServiceStatus, serviceStatus } from "@/ui/status";
@@ -27,10 +27,6 @@ import { rename } from "./ops";
 import { Sparklines } from "./Sparklines";
 import { BucketNode } from "@/buckets/BucketNode";
 import { FileTab, useFileDrop } from "@/panel/files/FileTab";
-import { KeyRound } from "lucide-react";
-import { showSuperuser } from "@/superuser/logic";
-import { openSuperuser } from "@/superuser/open";
-import { useSuperuserSeen } from "@/superuser/seen";
 
 function RenameInput({ envId, id, name }: { envId: string; id: string; name: string }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -193,8 +189,6 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const volumeH = useSetting("ui.canvas.node.volume_height");
   const spring = useSpring("bouncy");
   const drop = useFileDrop(envId, id, !!r && r.kind !== "volume" && r.kind !== "bucket");
-  const superuserSeen = useSuperuserSeen(id);
-  const reduce = useReduce();
 
   if (!r) return <div style={{ width, height }} />;
   if (r.kind === "bucket") return <BucketNode id={id} />;
@@ -228,27 +222,6 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
               {r.name}
             </span>
           )}
-          <AnimatePresence>
-            {!superuserSeen && showSuperuser(r) && (
-              // A setup nobody opened in this browser yet: one click shows the login or link.
-              <motion.button
-                key="superuser"
-                type="button"
-                aria-label="Superuser setup ready: open it"
-                title="Superuser setup ready: open it"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => (e.stopPropagation(), openSuperuser(id))}
-                className="grid size-5 shrink-0 place-items-center rounded-full bg-accent/14 text-accent outline-none transition-[background-color] duration-150 ease-out hover:bg-accent/24"
-                initial={{ scale: reduce ? 1 : 0.4, opacity: 0, rotate: reduce ? 0 : -45 }}
-                animate={{ scale: 1, opacity: 1, rotate: 0 }}
-                whileTap={reduce ? undefined : { scale: 0.88 }}
-                exit={{ scale: reduce ? 1 : 0.4, opacity: 0, transition: { duration: 0.14 } }}
-                transition={spring}
-              >
-                <KeyRound size={11} strokeWidth={2.4} aria-hidden />
-              </motion.button>
-            )}
-          </AnimatePresence>
         </div>
         <DomainLine links={cardLinks(r)} name={r.name} />
         {isVolume ? (

@@ -34,6 +34,10 @@ const (
 	Edit   Action = "edit"   // change it: stage and apply changes, rename, move nodes
 	Deploy Action = "deploy" // deploy, redeploy, restart, roll back
 	Manage Action = "manage" // members, protection, settings at this scope, delete
+	// Stage: put changes in your own draft, never apply them. Roles that may
+	// Edit may Stage; a token scoped to "stage" may only Stage, so it can
+	// propose a changeset for review but never apply one (the assistant, D106).
+	Stage Action = "stage"
 )
 
 // Kind is the type of resource.
@@ -67,6 +71,9 @@ func Decide(roles domain.Roles, p *auth.Principal, a Action, r Resource) bool {
 	}
 	if !tokenAllows(p.Token, a, r) {
 		return false
+	}
+	if a == Stage { // the roles that edit stage
+		a = Edit
 	}
 	if roles.Instance == domain.InstanceOwner || roles.Instance == domain.InstanceAdmin {
 		return true
@@ -164,6 +171,24 @@ func tokenAllows(t *domain.Token, a Action, r Resource) bool {
 	}
 	for _, s := range t.Scopes {
 		if s == "*" || s == string(a) || s == string(r.Kind)+":"+string(a) || s == string(r.Kind)+":*" {
+			return true
+		}
+		if a == Stage && (s == string(Edit) || s == string(r.Kind)+":"+string(Edit)) { // edit includes staging
+			return true
+		}
+	}
+	return false
+}
+
+// CanApply reports whether p's credential may ever apply changes: false for
+// a token scoped to staging only. Instant apply (D74) checks it, so a
+// stage-only caller's none-impact changes stay in the draft too.
+func CanApply(p *auth.Principal) bool {
+	if p == nil || p.Token == nil || len(p.Token.Scopes) == 0 {
+		return true
+	}
+	for _, s := range p.Token.Scopes {
+		if s == "*" || s == string(Edit) || strings.HasSuffix(s, ":"+string(Edit)) || strings.HasSuffix(s, ":*") {
 			return true
 		}
 	}

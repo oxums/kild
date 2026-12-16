@@ -166,6 +166,8 @@ type ResourceView struct {
 
 	// RouteErrors: what its router can't serve now (D78); live as routes.status on the environment's topic.
 	RouteErrors []deploy.RouteError `json:"routeErrors,omitempty" doc:"Routes of this service its router can't serve now: a TCP/UDP port that can't be opened (in use, no privilege), a route left out as invalid, web routes the router can't load. Each says what to do. Live: routes.status events."`
+	// RoutePorts: the states of its public TCP/UDP ports a running deployment serves (D98); live as routes.status.
+	RoutePorts []deploy.RoutePort `json:"routePorts,omitempty" doc:"States of the public TCP/UDP ports a running deployment serves: listening, no running replica, asleep, the app refusing, or an error, with what the router saw. A port of the settings that is missing is not deployed or not running. Live: routes.status events."`
 }
 
 // AppliedDomain is a web domain of a service's applied configuration.
@@ -300,6 +302,8 @@ type DeploymentView struct {
 	// ContainerBackend is the container component instance that runs it ("agent:container" when the agent hosts it).
 	ContainerBackend string `json:"containerBackend,omitempty"`
 	TriggeredByName  string `json:"triggeredByName,omitempty" doc:"The name of the user who started it, as it was then (triggeredBy is their id)."`
+	Architecture     string `json:"architecture,omitempty" doc:"The CPU architecture it was built for and runs on (amd64, arm64, riscv64); empty on deployments made before architectures could be chosen (they ran on the host's)."`
+	Emulated         bool   `json:"emulated,omitempty" doc:"It runs under emulation (QEMU): its architecture is not the server's, so it runs several times slower (D91)."`
 }
 
 // deploymentMeta is kept in the deployment snapshot next to the resource.
@@ -311,6 +315,8 @@ type deploymentMeta struct {
 	Node      string            `json:"node,omitempty"`
 	Bindings  map[string]string `json:"bindings,omitempty"`
 	ByName    string            `json:"triggeredByName,omitempty"`
+	Arch      string            `json:"architecture,omitempty"`
+	Emulated  bool              `json:"emulated,omitempty"`
 }
 
 // thisHost names this server in deployment views.
@@ -325,7 +331,8 @@ var thisHost = func() string {
 func deploymentView(d *domain.Deployment) DeploymentView {
 	var m deploymentMeta
 	_ = json.Unmarshal(d.Snapshot, &m)
-	v := DeploymentView{Deployment: *d, Title: m.Title, CommitSha: m.CommitSha, RepoURL: m.RepoURL, Node: m.Node, ContainerBackend: m.Bindings["container"], TriggeredByName: m.ByName}
+	v := DeploymentView{Deployment: *d, Title: m.Title, CommitSha: m.CommitSha, RepoURL: m.RepoURL, Node: m.Node, ContainerBackend: m.Bindings["container"], TriggeredByName: m.ByName,
+		Architecture: m.Arch, Emulated: m.Emulated}
 	if v.Node == "" {
 		v.Node = thisHost // shortcut: one node, so it ran here; record the node in the snapshot once placement exists
 	}
@@ -367,6 +374,7 @@ type viewCtx struct {
 	serving map[string]*domain.Deployment
 	restart func(resID string) bool                // restarting now (fake backend)
 	routes  func(resID string) []deploy.RouteError // what its router can't serve (D78)
+	ports   func(resID string) []deploy.RoutePort  // its public TCP/UDP ports' states (D98)
 	inline  int64                                  // file content up to this size comes with the view (ui.files.inline_max_bytes)
 	defPort int                                    // deploy.service.default_port: a service's PORT when it sets none
 
@@ -442,6 +450,9 @@ func (v *viewCtx) resource(id string, r *domain.Resource) ResourceView {
 	}
 	if v.routes != nil {
 		out.RouteErrors = v.routes(id)
+	}
+	if v.ports != nil {
+		out.RoutePorts = v.ports(id)
 	}
 	return out
 }
@@ -751,7 +762,7 @@ func (s *Server) loadView(ctx context.Context, p *auth.Principal, env *domain.En
 		}
 		e := *env
 		e.HeadRevision = head.Number
-		vc = &viewCtx{envID: env.ID, head: head.Number, doc: head.Document, applied: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, routes: s.deploy.RouteErrors, inline: s.inlineMax(), defPort: deploy.DefaultPort(s.cfg, env.ProjectID, env.ID),
+		vc = &viewCtx{envID: env.ID, head: head.Number, doc: head.Document, applied: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, routes: s.deploy.RouteErrors, ports: s.deploy.RoutePorts, inline: s.inlineMax(), defPort: deploy.DefaultPort(s.cfg, env.ProjectID, env.ID),
 			vols: s.volumeUsages(env.ID)}
 		out = &EnvironmentView{Environment: &e, Seq: seq}
 		var draft *domain.Document

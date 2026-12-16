@@ -65,6 +65,9 @@ const (
 	SourceServiceReportStatusProcedure = "/kild.source.v1.SourceService/ReportStatus"
 	// SourceServicePollProcedure is the fully-qualified name of the SourceService's Poll RPC.
 	SourceServicePollProcedure = "/kild.source.v1.SourceService/Poll"
+	// SourceServiceProposeChangeProcedure is the fully-qualified name of the SourceService's
+	// ProposeChange RPC.
+	SourceServiceProposeChangeProcedure = "/kild.source.v1.SourceService/ProposeChange"
 )
 
 // SourceServiceClient is a client for the kild.source.v1.SourceService service.
@@ -86,6 +89,12 @@ type SourceServiceClient interface {
 	// the forge supports them, and returns the events a webhook would have sent
 	// (push, ref deleted). The first call only records the heads: no events.
 	Poll(context.Context, *connect.Request[v1.PollRequest]) (*connect.Response[v1.PollResponse], error)
+	// Coding tasks (core/coding, P3): commits files onto a new branch from a
+	// base branch and opens a pull request, through the forge's API with the
+	// provider's own credentials, so no write credential ever reaches the
+	// sandbox the change was made in. Providers without
+	// Capabilities.propose_changes answer UNIMPLEMENTED.
+	ProposeChange(context.Context, *connect.Request[v1.ProposeChangeRequest]) (*connect.Response[v1.ProposeChangeResponse], error)
 }
 
 // NewSourceServiceClient constructs a client for the kild.source.v1.SourceService service. By
@@ -153,6 +162,12 @@ func NewSourceServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(sourceServiceMethods.ByName("Poll")),
 			connect.WithClientOptions(opts...),
 		),
+		proposeChange: connect.NewClient[v1.ProposeChangeRequest, v1.ProposeChangeResponse](
+			httpClient,
+			baseURL+SourceServiceProposeChangeProcedure,
+			connect.WithSchema(sourceServiceMethods.ByName("ProposeChange")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -167,6 +182,7 @@ type sourceServiceClient struct {
 	getCIState            *connect.Client[v1.GetCIStateRequest, v1.GetCIStateResponse]
 	reportStatus          *connect.Client[v1.ReportStatusRequest, v1.ReportStatusResponse]
 	poll                  *connect.Client[v1.PollRequest, v1.PollResponse]
+	proposeChange         *connect.Client[v1.ProposeChangeRequest, v1.ProposeChangeResponse]
 }
 
 // GetCapabilities calls kild.source.v1.SourceService.GetCapabilities.
@@ -214,6 +230,11 @@ func (c *sourceServiceClient) Poll(ctx context.Context, req *connect.Request[v1.
 	return c.poll.CallUnary(ctx, req)
 }
 
+// ProposeChange calls kild.source.v1.SourceService.ProposeChange.
+func (c *sourceServiceClient) ProposeChange(ctx context.Context, req *connect.Request[v1.ProposeChangeRequest]) (*connect.Response[v1.ProposeChangeResponse], error) {
+	return c.proposeChange.CallUnary(ctx, req)
+}
+
 // SourceServiceHandler is an implementation of the kild.source.v1.SourceService service.
 type SourceServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -233,6 +254,12 @@ type SourceServiceHandler interface {
 	// the forge supports them, and returns the events a webhook would have sent
 	// (push, ref deleted). The first call only records the heads: no events.
 	Poll(context.Context, *connect.Request[v1.PollRequest]) (*connect.Response[v1.PollResponse], error)
+	// Coding tasks (core/coding, P3): commits files onto a new branch from a
+	// base branch and opens a pull request, through the forge's API with the
+	// provider's own credentials, so no write credential ever reaches the
+	// sandbox the change was made in. Providers without
+	// Capabilities.propose_changes answer UNIMPLEMENTED.
+	ProposeChange(context.Context, *connect.Request[v1.ProposeChangeRequest]) (*connect.Response[v1.ProposeChangeResponse], error)
 }
 
 // NewSourceServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -296,6 +323,12 @@ func NewSourceServiceHandler(svc SourceServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(sourceServiceMethods.ByName("Poll")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sourceServiceProposeChangeHandler := connect.NewUnaryHandler(
+		SourceServiceProposeChangeProcedure,
+		svc.ProposeChange,
+		connect.WithSchema(sourceServiceMethods.ByName("ProposeChange")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.source.v1.SourceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SourceServiceGetCapabilitiesProcedure:
@@ -316,6 +349,8 @@ func NewSourceServiceHandler(svc SourceServiceHandler, opts ...connect.HandlerOp
 			sourceServiceReportStatusHandler.ServeHTTP(w, r)
 		case SourceServicePollProcedure:
 			sourceServicePollHandler.ServeHTTP(w, r)
+		case SourceServiceProposeChangeProcedure:
+			sourceServiceProposeChangeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -359,4 +394,8 @@ func (UnimplementedSourceServiceHandler) ReportStatus(context.Context, *connect.
 
 func (UnimplementedSourceServiceHandler) Poll(context.Context, *connect.Request[v1.PollRequest]) (*connect.Response[v1.PollResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.source.v1.SourceService.Poll is not implemented"))
+}
+
+func (UnimplementedSourceServiceHandler) ProposeChange(context.Context, *connect.Request[v1.ProposeChangeRequest]) (*connect.Response[v1.ProposeChangeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.source.v1.SourceService.ProposeChange is not implemented"))
 }

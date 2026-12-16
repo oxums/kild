@@ -85,6 +85,10 @@ Volumes made before this (owned by root) are fixed with **Fix volume permissions
 
 `replicas`, `cpuLimit` (vCPU, in steps of 0.25), `memoryLimit` and `sleepWhenIdle`. The fake metrics never exceed the CPU and memory limits.
 
+### Architecture
+
+`architecture` (P3, D91): `default` (the project's `runtime.architecture`, which is the server's own unless changed), `amd64`, `arm64` or `riscv64`. A service on another architecture than the server's is built for `linux/<arch>` (BuildKit gets the platform) and runs under QEMU user-mode emulation: c/container needs its `emulation` setting on and the architecture registered in `binfmt_misc` with the F flag (`docker run --privileged --rm tonistiigi/binfmt --install arm64`). Otherwise the deploy fails before it starts, saying which of the two is missing and the command that fixes it. Emulated deployments carry an "emulated" label in the deployment list and sheet, and their health-check timeouts are multiplied by `deploy.emulation.health_factor`.
+
 ### Memory priority
 
 `memoryPriority` (P2b): `auto` (the environment's `memory.priority.default`; previews take `memory.priority.preview`), `critical`, `normal` or `low`. It sets the workload's `oom_score_adj` (`memory.priority.<class>.oom_score_adj`, -900 / 0 / 800, as Kubernetes does for Guaranteed, Burstable and BestEffort pods) and protects part of its memory from reclaim with cgroup v2 `memory.low` (`memory.priority.<class>.protect_percent` of the limit, systemd's `MemoryLow`). When the host runs short (`/proc/meminfo` MemAvailable below `memory.pressure.available_percent`, or memory PSI "full" above `memory.pressure.psi_full_percent`, held for `memory.pressure.sustain`), Kild puts services to sleep in `memory.pressure.order` (over their limit first, then low, then normal; previews and the largest first inside a class; never critical services or cron jobs), one per `memory.pressure.cooldown`, and says why in the activity feed and a `memory.pressure` notification, like systemd-oomd. Kild itself keeps `memory.reserve.kild_oom_score_adj`.
@@ -117,6 +121,21 @@ The private hostname (`<hostname>.internal`) and `domains`, a list of public end
 A web domain (`generated` or `custom`) goes to the service's `PORT` unless it sets `targetPort` (1–65535; 0 or absent = `PORT`), like Railway's per-domain target port (D73). The router keeps one HTTP route per service and port, id `<resource>:<port>`, so every per-route feature (rules, pages, maintenance, sticky sessions, certificates, access logs) applies to each. The generated domain stays on `PORT` unless given its own. The service's `PORT` is its `PORT` variable, else the first web domain's legacy `port` (entries made before D73 carry one), else `deploy.service.default_port`; the Settings row shows `PORT 8080` when a domain follows it and `Port 9001` when it has its own. A target port nothing listens on answers with the router's upstream error page, as a wrong `PORT` does. `targetPort` on a `tcp`/`udp` entry is refused: those forward to `port`.
 
 Generated domains are `<service>-<random>.<ui.forms.domains.base>`. A service may have several (D75), each on `PORT` or its own `targetPort`, and any number of web domains may share a port; a second one gets another random suffix, or `<service>-2.<base>` when `ui.forms.domains.suffix_length` is 0, and a host may appear only once per service (the API refuses a repeat). A custom domain needs a CNAME to the service's first generated domain (ALIAS/ANAME at a root domain). Limits: `ui.forms.domains.max`, `max_generated`, `max_custom`, `max_tcp`. A template with several web domains (minio's API and console) gets a generated domain for each.
+
+A `tcp` or `udp` entry forwards public port `publicPort` to `port`; a `tcp` entry may set `"proxyProtocol": true` so each connection starts with a PROXY protocol v2 header carrying the client's address (refused on `udp`). Its row shows the port's live state (listening, no replica, asleep, refusing, error) and a Test connection action; see [networking](06-networking.md#tcp-and-udp-ports) and D98.
+
+## Egress
+
+Where the service may connect to (D89). The project sets the policy (Egress page, `egress.mode` and `egress.allow`); a service may set its own mode.
+
+| Key | Values | Notes |
+|---|---|---|
+| `egressMode` | `inherit` (default), `open`, `allowlist` | `allowlist` limits this service to its own entries (plus the project's list when the project is open); under a project allow-list, only its entries inside that list. `open` applies only under an open project: a project allow-list is a hard limit no service can widen. |
+| `egressAllow` | names and CIDR ranges, up to 256 | Under a project allow-list, a hard limit: with mode `allowlist` the service's entries inside it narrow it, entries outside it are ignored (the effective policy lists them as `ignored`). Under an open project, the service's own list. `*.example.com` matches any name below example.com, not example.com itself. |
+
+Both take effect on the next restart. Bytes sent and received per service are on the project's Egress page.
+
+Tunnel domains (D88) add one more `domains` kind: `{ "kind": "tunnel", "host": "app.example.com", "exposure": "<n/cf or n/ts instance id>" }`, published through Cloudflare Tunnel or Tailscale with no public port.
 
 ## Teardown
 

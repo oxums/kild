@@ -1,0 +1,4 @@
+# openapi-python-client settings for the Kild sandbox client (just gen-sdk).
+project_name_override: kild-sandbox
+package_name_override: kild_sandbox
+post_hooks: []

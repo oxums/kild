@@ -1,0 +1,758 @@
+package api
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"connectrpc.com/connect"
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lu2000luk/kild/core/activity"
+	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/functions"
+	"github.com/lu2000luk/kild/core/queue"
+	"github.com/lu2000luk/kild/core/store"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+)
+
+// Functions (P3, core/functions; docs/10): kind: function resources whose
+// code is edited in the dashboard, saved as a revision of the environment and
+// deployed on a runner (f/deno, f/workerd, f/source, f/oci). HTTP reaches
+// them at /fn/{id}/… (public functions) or /v1/functions/{id}/invoke/… (any
+// member or token that may deploy); schedules and queues trigger them too.
+
+func init() {
+	componentAspect[functions.Kind] = functions.Aspect // the runner binding, for component usage
+}
+
+// initFunctions wires core/functions: the deploy seam, the schedule job, the
+// queue on the system database, and the trigger token for containers
+// (chained after the OTLP variables, initObsP2).
+func (s *Server) initFunctions() {
+	s.queue = &queue.Table{Store: s.st, Config: s.cfg}
+	s.fn = functions.New(&functions.Service{Config: s.cfg, Store: s.st, Engine: s.deploy, Queue: s.queue, Log: s.log.With("area", "functions"),
+		Logs:    func(resID, depID, stream string, lines ...string) { s.logs.append(resID, depID, stream, lines...) },
+		Publish: s.bus.PublishEphemeral}, s.jobs)
+	prev := deploy.WorkloadEnv
+	deploy.WorkloadEnv = func(projectID, envID, resID, depID string, replica int, join *containerv1.NetworkJoin, env map[string]string) {
+		if prev != nil {
+			prev(projectID, envID, resID, depID, replica, join, env)
+		}
+		s.fn.WorkloadEnv(envID, resID, depID, env)
+	}
+}
+
+func (s *Server) startFunctions(ctx context.Context) {
+	if s.fn == nil {
+		return
+	}
+	s.fn.TokenKey()
+	s.wg.Add(1)
+	go func() { defer s.wg.Done(); s.fn.Run(ctx) }()
+}
+
+// ---- views ----
+
+// FunctionRunnerView is one runner instance and what it runs.
+type FunctionRunnerView struct {
+	ID                string   `json:"id"`
+	Name              string   `json:"name"`
+	Component         string   `json:"component" doc:"f/deno, f/workerd, f/source, f/oci…"`
+	IsDefault         bool     `json:"isDefault"`
+	Enabled           bool     `json:"enabled"`
+	Tier              string   `json:"tier,omitempty" enum:"isolate,process," doc:"isolate: runs the code in its own runtime; process: builds a container."`
+	Available         bool     `json:"available" doc:"Its runtime is installed and it can run functions."`
+	UnavailableReason string   `json:"unavailableReason,omitempty" doc:"Why not, and the exact command that fixes it."`
+	Runtimes          []string `json:"runtimes,omitempty"`
+	Presets           []string `json:"presets,omitempty" doc:"Languages it builds from files (f/source: node, bun, python)."`
+	Languages         []string `json:"languages,omitempty"`
+	Permissions       bool     `json:"permissions" doc:"It enforces per-function permissions (hosts, variables, files)."`
+	MaxTimeoutMs      uint32   `json:"maxTimeoutMs,omitempty"`
+	Isolation         string   `json:"isolation,omitempty"`
+	Error             string   `json:"error,omitempty" doc:"Why it could not be asked (stopped, crashed)."`
+}
+
+// ScheduleView is one schedule with its next firing.
+type ScheduleView struct {
+	functions.Schedule
+	Next *time.Time `json:"next,omitempty"`
+}
+
+// FunctionView is a function: its code, runner, triggers and deployments.
+type FunctionView struct {
+	ID              string            `json:"id"`
+	EnvironmentID   string            `json:"environmentId"`
+	ProjectID       string            `json:"projectId"`
+	Name            string            `json:"name"`
+	Revision        int64             `json:"revision" doc:"The environment's head revision the spec is from."`
+	Runner          string            `json:"runner,omitempty" doc:"Its runner instance id (empty: none is set up)."`
+	RunnerError     string            `json:"runnerError,omitempty" doc:"Why no runner could be picked."`
+	Spec            functions.Spec    `json:"spec"`
+	Serving         *DeploymentView   `json:"serving,omitempty" doc:"The deployment that answers now."`
+	Latest          *DeploymentView   `json:"latest,omitempty" doc:"The newest deployment (it may still be deploying, or have failed)."`
+	Schedules       []ScheduleView    `json:"schedules"`
+	PublicPath      string            `json:"publicPath" doc:"Where anyone reaches it when http.public is on: /fn/{id}/."`
+	InvokePath      string            `json:"invokePath" doc:"Where members and API tokens reach it: /v1/functions/{id}/invoke/."`
+	DeployedFromRev int64             `json:"deployedFromRevision,omitempty"`
+	Bindings        map[string]string `json:"bindings,omitempty"`
+}
+
+func (s *Server) functionView(ctx context.Context, e *domain.Environment, head *domain.Revision, id string, r *domain.Resource) (*FunctionView, error) {
+	v := &FunctionView{ID: id, EnvironmentID: e.ID, ProjectID: e.ProjectID, Name: r.Name, Revision: head.Number, Spec: *functions.Of(r),
+		PublicPath: "/fn/" + id + "/", InvokePath: "/v1/functions/" + id + "/invoke/", Bindings: r.Bindings, Schedules: []ScheduleView{}}
+	if v.Runner, _ = s.fn.Runner(ctx, s.envChain(ctx, e), head.Document, r); v.Runner == "" {
+		_, err := s.fn.Runner(ctx, s.envChain(ctx, e), head.Document, r)
+		v.RunnerError = err.Error()
+	}
+	serving, err := s.st.ServingDeployments(ctx, e.ID)
+	if err != nil {
+		return nil, err
+	}
+	if d := serving[id]; d != nil {
+		dv := deploymentView(d)
+		v.Serving, v.DeployedFromRev = &dv, d.Revision
+	}
+	if l, err := s.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: e.ID, ResourceID: id}, store.Page{Limit: 1}); err == nil && len(l.Items) > 0 {
+		dv := deploymentView(l.Items[0])
+		v.Latest = &dv
+	}
+	for _, sc := range v.Spec.Schedules {
+		sv := ScheduleView{Schedule: sc}
+		if next, err := s.fn.NextFiring(e.ProjectID, e.ID, sc, time.Now()); err == nil {
+			sv.Next = &next
+		}
+		v.Schedules = append(v.Schedules, sv)
+	}
+	return v, nil
+}
+
+// fnResource loads a function resource and checks act.
+func (s *Server) fnResource(ctx context.Context, p *auth.Principal, act authz.Action, id string) (*domain.Environment, *domain.Revision, *domain.Resource, error) {
+	e, _, head, r, err := s.resource(ctx, p, act, id)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if r.Kind != domain.KindFunction {
+		return nil, nil, nil, problem(http.StatusConflict, "not_a_function", "Not a function",
+			fmt.Sprintf("%s is a %s, not a function: these endpoints edit and call functions.", r.Name, r.Kind))
+	}
+	return e, head, r, nil
+}
+
+func cloneResource(r *domain.Resource) *domain.Resource {
+	var out domain.Resource
+	_ = json.Unmarshal(mustJSON(r), &out)
+	return &out
+}
+
+// FunctionCheck is what the runner said about a function.
+type FunctionCheck struct {
+	Errors   []string `json:"errors"`
+	Warnings []string `json:"warnings"`
+	Tier     string   `json:"tier,omitempty"`
+}
+
+// prepareFunction checks sp on runner and writes it, with the runner
+// binding and (process tier) the container plan, into a copy of r.
+func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, head *domain.Revision, id string, r *domain.Resource, sp functions.Spec, runner string) (*domain.Resource, FunctionCheck, error) {
+	chk := FunctionCheck{Errors: []string{}, Warnings: []string{}}
+	if err := sp.Check(functions.SetFilesMax.Get(s.cfg, config.Instance)); err != nil {
+		return nil, chk, err
+	}
+	var err error
+	if runner == "" {
+		if runner, err = s.fn.Runner(ctx, s.envChain(ctx, e), head.Document, r); err != nil {
+			return nil, chk, err
+		}
+	}
+	caps, err := s.fn.Capabilities(ctx, runner)
+	if err != nil {
+		return nil, chk, problem(http.StatusConflict, "runner_unreachable", "Runner not reachable", err.Error())
+	}
+	sp.Tier = functions.TierProcess
+	if caps.Tier == functionv1.Tier_TIER_ISOLATE {
+		sp.Tier = functions.TierIsolate
+	}
+	chk.Tier = sp.Tier
+	if !caps.Available {
+		chk.Warnings = append(chk.Warnings, "The runner cannot run functions now: "+caps.UnavailableReason)
+	}
+	nr := cloneResource(r)
+	if nr.Bindings == nil {
+		nr.Bindings = map[string]string{}
+	}
+	nr.Bindings[functions.Aspect] = runner
+	if err := functions.Put(nr, &sp); err != nil {
+		return nil, chk, err
+	}
+	m, err := s.fn.Manifest(ctx, e.ProjectID, e.ID, id, "check", nr, nil)
+	if err != nil {
+		chk.Errors = append(chk.Errors, "egress: "+err.Error())
+		return nr, chk, nil
+	}
+	errs, warns, err := s.fn.Validate(ctx, runner, m)
+	if err != nil {
+		return nil, chk, problem(http.StatusConflict, "runner_unreachable", "Runner not reachable", err.Error())
+	}
+	chk.Errors, chk.Warnings = append(chk.Errors, errs...), append(chk.Warnings, warns...)
+	if len(chk.Errors) > 0 || sp.Tier != functions.TierProcess {
+		return nr, chk, nil
+	}
+	if err := s.fn.PlanProcess(ctx, runner, m, nr); err != nil {
+		chk.Errors = append(chk.Errors, err.Error())
+		return nr, chk, nil
+	}
+	if err := s.checkConfig(domain.KindFunction, specOf(nr).Config); err != nil {
+		chk.Errors = append(chk.Errors, err.Error())
+	}
+	return nr, chk, nil
+}
+
+func checkProblem(chk FunctionCheck) error {
+	return problem(http.StatusUnprocessableEntity, "function_invalid", "The function has errors",
+		strings.Join(chk.Errors, "\n")+"\nFix them in the editor (the runner checks the code the way it will run it) and save again.")
+}
+
+// commitFunction writes r as resource id in a new revision of e (one
+// transaction) and, when deploy is set, deploys it.
+func (s *Server) commitFunction(ctx context.Context, p *auth.Principal, e *domain.Environment, id string, r *domain.Resource, msg string, deployIt bool, pos *Position) (*domain.Revision, *domain.Deployment, error) {
+	var rev *domain.Revision
+	var d *domain.Deployment
+	err := s.st.Tx(ctx, func(tx store.Tx) error {
+		head, err := tx.GetRevision(ctx, e.ID, 0)
+		if err != nil {
+			return err
+		}
+		doc := head.Document.Clone()
+		if err := uniqueName(doc, r.Name, id); err != nil {
+			return err
+		}
+		doc.Resources[id] = r
+		if rev, err = tx.AppendRevision(ctx, e.ID, head.Number, doc, msg); err != nil {
+			return err
+		}
+		if pos != nil {
+			if err := tx.SetPositions(ctx, e.ProjectID, map[string]domain.Position{id: {X: pos.X, Y: pos.Y}}); err != nil {
+				return err
+			}
+		}
+		if err := s.emitRevision(ctx, tx, p, e, head.Document, rev); err != nil {
+			return err
+		}
+		if err := tx.Emit(activity.Event(ctx, e.ProjectID, activity.Entry{Kind: activity.ChangesApplied, EnvironmentID: e.ID, Revision: rev.Number,
+			Text: msg + fmt.Sprintf(" (revision %d)", rev.Number), Message: msg})); err != nil {
+			return err
+		}
+		if deployIt {
+			d, err = s.createDeployment(ctx, tx, e, rev.Number, rev.Document, id, msg)
+		}
+		return err
+	})
+	return rev, d, err
+}
+
+// ---- operations ----
+
+// FunctionInput creates a function.
+type FunctionInput struct {
+	Name     string    `json:"name" minLength:"1" maxLength:"100"`
+	Runner   string    `json:"runner,omitempty" doc:"Runner instance id; empty: functions.instance, the default runner, or the only one."`
+	Preset   string    `json:"preset,omitempty" enum:"node,bun,python," doc:"f/source: the language. Default node."`
+	Image    string    `json:"image,omitempty" doc:"f/oci: the image to run (it serves HTTP on $PORT)."`
+	Public   bool      `json:"public,omitempty" doc:"Anyone may call it at /fn/{id}/."`
+	Deploy   *bool     `json:"deploy,omitempty" doc:"Deploy it at once (default true)."`
+	Position *Position `json:"position,omitempty" doc:"Where it goes on the canvas."`
+}
+
+// FunctionSave replaces a function's code and triggers.
+type FunctionSave struct {
+	Spec    functions.Spec `json:"spec"`
+	Runner  string         `json:"runner,omitempty" doc:"Move it to another runner instance; empty: keep its runner."`
+	Message string         `json:"message,omitempty" maxLength:"200" doc:"The revision's message; default \"Edit <name>\"."`
+	Deploy  *bool          `json:"deploy,omitempty" doc:"Deploy the saved code (default true)."`
+	BaseRev int64          `json:"baseRevision,omitempty" doc:"The revision the editor loaded: a newer one is refused (someone else saved meanwhile) unless 0."`
+}
+
+// FunctionSaved is the result of a save.
+type FunctionSaved struct {
+	Function   *FunctionView   `json:"function"`
+	Revision   int64           `json:"revision"`
+	Deployment *DeploymentView `json:"deployment,omitempty"`
+	Warnings   []string        `json:"warnings"`
+}
+
+// FunctionTest is a test invocation from the editor.
+type FunctionTest struct {
+	Trigger  string            `json:"trigger,omitempty" enum:"http,schedule,queue," doc:"Default http."`
+	Method   string            `json:"method,omitempty" doc:"Default GET (POST with a body)."`
+	Path     string            `json:"path,omitempty" doc:"Default /."`
+	Query    string            `json:"query,omitempty" doc:"Without the ?."`
+	Headers  map[string]string `json:"headers,omitempty"`
+	Body     string            `json:"body,omitempty"`
+	Messages []any             `json:"messages,omitempty" doc:"queue: the message bodies of the test batch (nothing is sent to the real queue)."`
+	Cron     string            `json:"cron,omitempty" doc:"schedule: the cron expression the event carries (default: its first schedule)."`
+}
+
+// FunctionTestResult is what the function answered.
+type FunctionTestResult struct {
+	Invocation functions.Invocation `json:"invocation"`
+	Status     int                  `json:"status"`
+	Headers    map[string]string    `json:"headers"`
+	Body       string               `json:"body"`
+	Base64     bool                 `json:"base64" doc:"The body is binary, base64-encoded."`
+}
+
+func (s *Server) registerFunctions() {
+	tags := []string{"Functions"}
+
+	huma.Register(s.api, huma.Operation{OperationID: "list-function-runners", Method: http.MethodGet, Path: "/v1/function-runners", Tags: tags,
+		Summary: "Function runners and what each runs", Description: "Every f/* instance with its capabilities: tier, languages, presets, and whether its runtime is installed (with the command that installs it when not)."},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body []FunctionRunnerView }, error) {
+			if _, err := me(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			list, err := s.fn.Runners(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out := make([]FunctionRunnerView, 0, len(list))
+			for _, ci := range list {
+				v := FunctionRunnerView{ID: ci.ID, Name: ci.Name, Component: ci.Component, IsDefault: ci.IsDefault, Enabled: ci.Enabled}
+				cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				caps, err := s.fn.Capabilities(cctx, ci.ID)
+				cancel()
+				if err != nil {
+					v.Error = err.Error()
+				} else {
+					v.Tier, v.Available, v.UnavailableReason = functions.TierProcess, caps.Available, caps.UnavailableReason
+					if caps.Tier == functionv1.Tier_TIER_ISOLATE {
+						v.Tier = functions.TierIsolate
+					}
+					v.Runtimes, v.Presets, v.Languages, v.Permissions, v.MaxTimeoutMs, v.Isolation = caps.Runtimes, caps.Presets, caps.Languages, caps.Permissions, caps.MaxTimeoutMs, caps.Isolation
+				}
+				out = append(out, v)
+			}
+			return &struct{ Body []FunctionRunnerView }{out}, nil
+		})
+
+	type createIn struct {
+		EnvID string `path:"envId"`
+		Body  FunctionInput
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "create-function", Method: http.MethodPost, Path: "/v1/environments/{envId}/functions", Tags: tags, DefaultStatus: http.StatusCreated,
+		Summary:     "Create a function",
+		Description: "Adds a function resource with a starter that answers HTTP, a schedule and a queue, on the chosen runner, as a revision of its own, and deploys it. Protected environments need an owner (or a change request)."},
+		func(ctx context.Context, in *createIn) (*struct{ Body FunctionSaved }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Deploy, in.EnvID)
+			if err == nil {
+				_, _, err = s.Authz.Env(ctx, p, authz.Edit, in.EnvID)
+			}
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if err := s.approvalGate(ctx, p, e); err != nil {
+				return nil, s.fail(err)
+			}
+			head, err := s.st.GetRevision(ctx, e.ID, 0)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			id := domain.NewID(domain.PrefixResource)
+			r := &domain.Resource{Kind: domain.KindFunction, Name: strings.TrimSpace(in.Body.Name), Icon: domain.Icon{Kind: domain.IconLucide, Value: "zap"}}
+			runner := in.Body.Runner
+			if runner == "" {
+				if runner, err = s.fn.Runner(ctx, s.envChain(ctx, e), head.Document, nil); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			caps, err := s.fn.Capabilities(ctx, runner)
+			if err != nil {
+				return nil, s.fail(problem(http.StatusConflict, "runner_unreachable", "Runner not reachable", err.Error()))
+			}
+			sp := functions.Starter(caps.Tier == functionv1.Tier_TIER_ISOLATE, in.Body.Preset, len(caps.Presets) > 0, in.Body.Image)
+			sp.HTTP.Public = in.Body.Public
+			nr, chk, err := s.prepareFunction(ctx, e, head, id, r, *sp, runner)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if len(chk.Errors) > 0 {
+				return nil, checkProblem(chk)
+			}
+			deployIt := in.Body.Deploy == nil || *in.Body.Deploy
+			rev, d, err := s.commitFunction(ctx, p, e, id, nr, "Add function "+nr.Name, deployIt, in.Body.Position)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return s.saved(ctx, e, rev, id, nr, d, chk.Warnings)
+		})
+
+	type idIn struct {
+		ID string `path:"id" doc:"The function's resource id."`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "get-function", Method: http.MethodGet, Path: "/v1/functions/{id}", Tags: tags,
+		Summary: "A function: code, runner, triggers, deployments"},
+		func(ctx context.Context, in *idIn) (*struct{ Body *FunctionView }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, head, r, err := s.fnResource(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			v, err := s.functionView(ctx, e, head, in.ID, r)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body *FunctionView }{v}, nil
+		})
+
+	type saveIn struct {
+		ID   string `path:"id"`
+		Body FunctionSave
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "check-function", Method: http.MethodPost, Path: "/v1/functions/{id}/check", Tags: tags,
+		Summary: "Check code without saving", Description: "The runner checks the code the way it would run it (bundling and imports for isolates, the build plan for containers). The editor calls it as you type."},
+		func(ctx context.Context, in *saveIn) (*struct{ Body FunctionCheck }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, head, r, err := s.fnResource(ctx, p, authz.Edit, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			_, chk, err := s.prepareFunction(ctx, e, head, in.ID, r, in.Body.Spec, in.Body.Runner)
+			if err != nil {
+				if errors.Is(err, store.ErrInvalid) {
+					chk.Errors = append(chk.Errors, strings.TrimPrefix(err.Error(), store.ErrInvalid.Error()+": "))
+					return &struct{ Body FunctionCheck }{chk}, nil
+				}
+				return nil, s.fail(err)
+			}
+			return &struct{ Body FunctionCheck }{chk}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "save-function", Method: http.MethodPut, Path: "/v1/functions/{id}", Tags: tags,
+		Summary:     "Save a function's code and triggers, and deploy",
+		Description: "Saves the spec as a new revision of the environment (its history is the function's version history; roll back like any deployment) and deploys it. Refused when the runner finds errors, or when someone saved a newer revision since baseRevision."},
+		func(ctx context.Context, in *saveIn) (*struct{ Body FunctionSaved }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, head, r, err := s.fnResource(ctx, p, authz.Deploy, in.ID)
+			if err == nil {
+				_, _, err = s.Authz.Env(ctx, p, authz.Edit, e.ID)
+			}
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if err := s.approvalGate(ctx, p, e); err != nil {
+				return nil, s.fail(err)
+			}
+			if in.Body.BaseRev > 0 && in.Body.BaseRev != head.Number && !reflectEqualJSON(functions.Of(r), functions.Of(s.resourceAt(ctx, e.ID, in.Body.BaseRev, in.ID))) {
+				return nil, problem(http.StatusConflict, "function_changed", "Changed since you opened it",
+					fmt.Sprintf("Someone saved %s after revision %d (now %d). Reload to see their version, then apply your edits again.", r.Name, in.Body.BaseRev, head.Number))
+			}
+			nr, chk, err := s.prepareFunction(ctx, e, head, in.ID, r, in.Body.Spec, in.Body.Runner)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if len(chk.Errors) > 0 {
+				return nil, checkProblem(chk)
+			}
+			msg := in.Body.Message
+			if msg == "" {
+				msg = "Edit " + r.Name
+			}
+			rev, d, err := s.commitFunction(ctx, p, e, in.ID, nr, msg, in.Body.Deploy == nil || *in.Body.Deploy, nil)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return s.saved(ctx, e, rev, in.ID, nr, d, chk.Warnings)
+		})
+
+	type testIn struct {
+		ID   string `path:"id"`
+		Body FunctionTest
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "test-function", Method: http.MethodPost, Path: "/v1/functions/{id}/test", Tags: tags,
+		Summary:     "Invoke a function from the editor",
+		Description: "Runs the serving deployment once: an HTTP request, a schedule firing, or a queue batch of the given messages (nothing goes through the real queue). Recorded as an invocation."},
+		func(ctx context.Context, in *testIn) (*struct{ Body FunctionTestResult }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, r, err := s.fnResource(ctx, p, authz.Deploy, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			req := testRequest(in.Body, functions.Of(r))
+			res, err := s.fn.Invoke(ctx, e.ID, in.ID, req)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out := FunctionTestResult{Invocation: res.Invocation, Status: res.Status, Headers: map[string]string{}}
+			for k := range res.Header {
+				out.Headers[strings.ToLower(k)] = res.Header.Get(k)
+			}
+			if utf8.Valid(res.Body) {
+				out.Body = string(res.Body)
+			} else {
+				out.Body, out.Base64 = base64.StdEncoding.EncodeToString(res.Body), true
+			}
+			return &struct{ Body FunctionTestResult }{out}, nil
+		})
+
+	type invIn struct {
+		ID string `path:"id"`
+		PageQuery
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "list-function-invocations", Method: http.MethodGet, Path: "/v1/functions/{id}/invocations", Tags: tags,
+		Summary:     "A function's invocations, newest first",
+		Description: "Kept for functions.invocations.retention. Every failure, schedule, queue batch and test is kept; plain HTTP calls up to functions.invocations.max_per_second. Live: function.invocation events on env.<id>."},
+		func(ctx context.Context, in *invIn) (*struct {
+			Body store.List[*functions.Invocation]
+		}, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.fnResource(ctx, p, authz.Read, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			l, err := s.fn.Invocations(ctx, in.ID, store.Page{After: in.After, Limit: in.Limit})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct {
+				Body store.List[*functions.Invocation]
+			}{l}, nil
+		})
+
+	type logsIn struct {
+		ID    string `path:"id"`
+		After uint64 `query:"after" doc:"Lines after this sequence number."`
+	}
+	type runnerLog struct {
+		Lines   []*functionv1.LogLine `json:"lines"`
+		NextSeq uint64                `json:"nextSeq"`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "function-runner-logs", Method: http.MethodGet, Path: "/v1/functions/{id}/runner-logs", Tags: tags,
+		Summary:     "The runner's own log of a function",
+		Description: "Isolate runners keep the runtime's output, including what happens outside invocations (a crash at start). Invocation logs are also in the resource's logs (GET /v1/resources/{id}/logs, live on resource.<id>)."},
+		func(ctx context.Context, in *logsIn) (*struct{ Body runnerLog }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, head, r, err := s.fnResource(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			runner, err := s.fn.Runner(ctx, s.envChain(ctx, e), head.Document, r)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			c, err := s.fn.Client(runner)
+			if err != nil {
+				return nil, s.fail(problem(http.StatusConflict, "runner_unreachable", "Runner not reachable", err.Error()))
+			}
+			res, err := c.Logs(ctx, connect.NewRequest(&functionv1.LogsRequest{FunctionId: in.ID, AfterSeq: in.After}))
+			switch connect.CodeOf(err) {
+			case connect.CodeNotFound, connect.CodeFailedPrecondition:
+				return &struct{ Body runnerLog }{runnerLog{Lines: []*functionv1.LogLine{}, NextSeq: in.After}}, nil
+			}
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body runnerLog }{runnerLog{Lines: res.Msg.Lines, NextSeq: res.Msg.NextSeq}}, nil
+		})
+
+	// HTTP triggers: any method, any path below the function.
+	s.mux.HandleFunc("/fn/{id}/{path...}", func(w http.ResponseWriter, r *http.Request) { s.serveFunction(w, r, true) })
+	s.mux.HandleFunc("/v1/functions/{id}/invoke/{path...}", func(w http.ResponseWriter, r *http.Request) { s.serveFunction(w, r, false) })
+}
+
+func (s *Server) saved(ctx context.Context, e *domain.Environment, rev *domain.Revision, id string, r *domain.Resource, d *domain.Deployment, warns []string) (*struct{ Body FunctionSaved }, error) {
+	v, err := s.functionView(ctx, e, rev, id, r)
+	if err != nil {
+		return nil, s.fail(err)
+	}
+	out := FunctionSaved{Function: v, Revision: rev.Number, Warnings: warns}
+	if d != nil {
+		dv := deploymentView(d)
+		out.Deployment = &dv
+	}
+	return &struct{ Body FunctionSaved }{out}, nil
+}
+
+func (s *Server) resourceAt(ctx context.Context, envID string, rev int64, id string) *domain.Resource {
+	r, err := s.st.GetRevision(ctx, envID, rev)
+	if err != nil || r.Document.Resources[id] == nil {
+		return &domain.Resource{}
+	}
+	return r.Document.Resources[id]
+}
+
+func reflectEqualJSON(a, b any) bool { return string(mustJSON(a)) == string(mustJSON(b)) }
+
+func testRequest(t FunctionTest, sp *functions.Spec) functions.Request {
+	req := functions.Request{Trigger: functions.TriggerTest, Method: t.Method, Path: t.Path, Query: strings.TrimPrefix(t.Query, "?"), Header: http.Header{}, Body: []byte(t.Body)}
+	for k, v := range t.Headers {
+		req.Header.Set(k, v)
+	}
+	functions.StripTriggerHeaders(req.Header)
+	if req.Path == "" || req.Path[0] != '/' {
+		req.Path = "/" + req.Path
+	}
+	if req.Method == "" {
+		req.Method = http.MethodGet
+		if t.Body != "" {
+			req.Method = http.MethodPost
+		}
+	}
+	switch t.Trigger {
+	case functions.TriggerSchedule:
+		cron := t.Cron
+		if cron == "" && len(sp.Schedules) > 0 {
+			cron = sp.Schedules[0].Cron
+		}
+		req.Trigger, req.Method, req.Path, req.Detail = functions.TriggerSchedule, http.MethodPost, "/", "test: "+cron
+		req.Body, _ = json.Marshal(map[string]any{"cron": cron, "scheduledTime": time.Now().UnixMilli()})
+	case functions.TriggerQueue:
+		name := "test"
+		if len(sp.Queues) > 0 {
+			name = sp.Queues[0].Queue
+		}
+		msgs := make([]map[string]any, len(t.Messages))
+		for i, b := range t.Messages {
+			msgs[i] = map[string]any{"id": fmt.Sprintf("test-%d", i+1), "body": b, "attempts": 1, "timestamp": time.Now().UnixMilli()}
+		}
+		req.Trigger, req.Method, req.Path, req.Detail = functions.TriggerQueue, http.MethodPost, "/", fmt.Sprintf("test batch of %d message(s)", len(msgs))
+		req.Body, _ = json.Marshal(map[string]any{"queue": name, "messages": msgs})
+	}
+	return req
+}
+
+// hop-by-hop headers are not passed on (RFC 9110 §7.6.1).
+var hopHeaders = []string{"Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Content-Length"}
+
+// serveFunction is the HTTP trigger: /fn/{id}/… for public functions (no
+// sign-in, so no cookies or tokens reach the function from Kild), and
+// /v1/functions/{id}/invoke/… for anyone who may deploy it (their Kild
+// credentials are removed before the request reaches the function).
+func (s *Server) serveFunction(w http.ResponseWriter, r *http.Request, public bool) {
+	ctx := r.Context()
+	id := r.PathValue("id")
+	envID, err := s.index.env(ctx, id)
+	if err != nil {
+		writeProblem(w, http.StatusNotFound, "not_found", "No such function", "There is no function "+id+". Check the id in the function's editor (its URL is shown under Triggers).")
+		return
+	}
+	if !public {
+		p := principalFrom(ctx)
+		if p == nil {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="kild"`)
+			writeProblem(w, http.StatusUnauthorized, "unauthenticated", "Not signed in",
+				"Call it with an API token that may deploy it (Authorization: Bearer …), or make the function public and call /fn/"+id+"/ instead.")
+			return
+		}
+		if _, _, err := s.Authz.Env(ctx, p, authz.Deploy, envID); err != nil {
+			writeProblem(w, http.StatusForbidden, "forbidden", "Not allowed", "Calling a private function needs the deploy right on its environment.")
+			return
+		}
+	}
+	_, snap, err := s.fn.Serving(ctx, envID, id)
+	if err != nil {
+		writeProblem(w, http.StatusServiceUnavailable, "not_deployed", "Not deployed", err.Error())
+		return
+	}
+	if public && !functions.Of(snap.Resource).HTTP.Public {
+		writeProblem(w, http.StatusNotFound, "not_public", "Not a public function",
+			"This function is private. Turn on Public in its Triggers to serve it here, or call /v1/functions/"+id+"/invoke/ with an API token.")
+		return
+	}
+	limit := functions.SetMaxBody.Get(s.cfg, config.Instance)
+	body, err := readAllLimited(r, limit)
+	if err != nil {
+		writeProblem(w, http.StatusRequestEntityTooLarge, "too_large", "Request too large",
+			fmt.Sprintf("Function requests are limited to %d bytes (functions.http.max_body).", limit))
+		return
+	}
+	h := r.Header.Clone()
+	functions.StripTriggerHeaders(h)
+	for _, k := range hopHeaders {
+		h.Del(k)
+	}
+	// /fn/ shares the dashboard's origin: its cookies are Kild's (the session), never the function's.
+	h.Del("Cookie")
+	if !public {
+		h.Del("Authorization")
+	}
+	h.Set("X-Forwarded-Host", r.Host)
+	if ip := s.clientIP(r); ip != "" {
+		h.Set("X-Forwarded-For", ip)
+	}
+	res, err := s.fn.Invoke(ctx, envID, id, functions.Request{Trigger: functions.TriggerHTTP, Method: r.Method, Path: "/" + r.PathValue("path"), Query: r.URL.RawQuery, Header: h, Body: body})
+	if err != nil {
+		writeProblem(w, http.StatusServiceUnavailable, "not_deployed", "Not deployed", err.Error())
+		return
+	}
+	if res.Status == 0 {
+		writeProblem(w, http.StatusBadGateway, "function_failed", "The function did not answer", res.Error)
+		return
+	}
+	for k, vs := range res.Header {
+		if !containsFold(hopHeaders, k) && !strings.EqualFold(k, "Set-Cookie") {
+			w.Header()[k] = vs
+		}
+	}
+	// What a function answers is user content on the dashboard's origin: a sandboxed, opaque origin
+	// keeps its scripts away from the dashboard's storage and API (CSP sandbox).
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-downloads")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(res.Status)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(res.Body)
+	}
+}
+
+func containsFold(list []string, s string) bool {
+	for _, x := range list {
+		if strings.EqualFold(x, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func readAllLimited(r *http.Request, limit int) ([]byte, error) {
+	if r.Body == nil {
+		return nil, nil
+	}
+	b, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
+	if err == nil && len(b) > limit {
+		err = errors.New("too large")
+	}
+	return b, err
+}

@@ -40,7 +40,7 @@ func (r ghRepository) proto() *sourcev1.Repository {
 
 func (s *source) GetCapabilities(ctx context.Context, req *connect.Request[sourcev1.GetCapabilitiesRequest]) (*connect.Response[sourcev1.GetCapabilitiesResponse], error) {
 	res := &sourcev1.GetCapabilitiesResponse{Capabilities: &sourcev1.Capabilities{
-		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true, ApprovalChecks: true,
+		Webhooks: true, Polling: true, CiState: true, CommitStatus: true, Deployments: true, PrComments: true, PullRequests: true, ApprovalChecks: true, ProposeChanges: true,
 	}}
 	if req.Msg.IncludeAccess {
 		res.ApprovalChecksAccess = s.approvalAccess(ctx, s.st())

@@ -76,6 +76,9 @@ message GetInfoResponse {
   uint32 config_version = 12; // current instance config version
   ConfigReload config_reload = 13;
   repeated string provides = 14; // capability tags matched against other manifests' requires
+  // Maturity the author declares: "stable" (or empty), "beta" or "experimental". With where the
+  // component comes from (built in, signed package, unsigned package) it gives its support tier (D99).
+  string stability = 15;
 }
 
 message ValidateConfigRequest {

@@ -231,7 +231,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
           value={draft}
           onChange={(v) => setDraft(v.sourceKind !== draft.sourceKind ? switchKind(v, v.sourceKind as SourceKind) : v)}
           showErrors={tried}
-          context={{ name: resource.name, httpPort: resource.httpPort, routeErrors: resource.routeErrors }}
+          context={{ name: resource.name, httpPort: resource.httpPort, routeErrors: resource.routeErrors, routePorts: resource.routePorts, resourceId: resource.id }}
           slots={{ Networking: { meta: NETWORKING, node: network, summary: netSummary } }}
         />
         </HintMode>

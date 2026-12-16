@@ -333,7 +333,7 @@ func (s *Server) registerTemplates() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			e, pr, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			e, pr, err := s.Authz.Env(ctx, p, authz.Stage, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}

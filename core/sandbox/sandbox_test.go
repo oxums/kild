@@ -1,0 +1,285 @@
+package sandbox_test
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/sandbox"
+	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/store/sqlite"
+	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
+
+	_ "github.com/lu2000luk/kild/plugins/container/fake"
+	_ "github.com/lu2000luk/kild/plugins/network/fake"
+)
+
+// comps lists the test host's instances (HostComponents lists the store's).
+type comps struct {
+	*deploy.HostComponents
+	inst []*domain.ComponentInstance
+}
+
+func (c *comps) Instances(_ context.Context, kind string) ([]*domain.ComponentInstance, error) {
+	var out []*domain.ComponentInstance
+	for _, ci := range c.inst {
+		if ci.Kind == kind {
+			out = append(out, ci)
+		}
+	}
+	return out, nil
+}
+
+type world struct {
+	ctx  context.Context
+	st   *sqlite.Store
+	cfg  *config.Resolver
+	c    *comps
+	m    *sandbox.Manager
+	env  sandbox.Env
+	now  time.Time
+	cont string
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+	ctx, cancel := context.WithCancel(store.WithActor(context.Background(), "usr_test"))
+	dir := t.TempDir()
+	master, _, _, err := secrets.LoadMasterKey(dir, func(string) string { return "" })
+	must(t, err)
+	keys, err := secrets.New(master)
+	must(t, err)
+	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(dir, "k.db"), Secrets: keys})
+	must(t, err)
+	cfg := config.NewResolver(st.ConfigStore(), nil)
+	must(t, cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sandbox.start_poll_interval", 10, ""))
+	h := component.New(component.Options{Store: component.NewMemStore(), Config: cfg, StateDir: filepath.Join(dir, "components"), Logger: slog.New(slog.DiscardHandler)})
+	h.RegisterBuiltins()
+	must(t, h.Start(ctx))
+	w := &world{ctx: ctx, st: st, cfg: cfg, now: time.Now()}
+	w.c = &comps{HostComponents: &deploy.HostComponents{Host: h, Store: st}}
+	for _, f := range []struct{ kind, cfg string }{
+		{"c", `{"pullSeconds":0.01,"startSeconds":0.05,"stopSeconds":0.02,"healthSeconds":0.1,"logLinesPerMinute":0,"tickMillis":20}`},
+		{"net", ``},
+	} {
+		var raw []byte
+		if f.cfg != "" {
+			raw = []byte(f.cfg)
+		}
+		snap, err := h.Create(ctx, component.CreateRequest{Component: f.kind + "/fake", Name: f.kind, Config: raw})
+		must(t, err)
+		w.c.inst = append(w.c.inst, &domain.ComponentInstance{ID: snap.ID, Kind: f.kind, Component: f.kind + "/fake", Enabled: true, IsDefault: true})
+		if f.kind == "c" {
+			w.cont = snap.ID
+		}
+	}
+	// The instances configure in the background: wait until they answer.
+	for _, in := range w.c.inst {
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if snap, err := h.Get(in.ID); err == nil && snap.State.Running() {
+				break
+			} else if time.Now().After(deadline) {
+				t.Fatalf("%s never ran: %+v %v", in.Component, snap, err)
+			}
+		}
+	}
+	ws := &domain.Workspace{Name: "Team"}
+	must(t, st.CreateWorkspace(ctx, ws, ""))
+	pr := &domain.Project{WorkspaceID: ws.ID, Name: "agents", Icon: domain.Icon{Kind: domain.IconEmoji, Value: "🤖"}}
+	must(t, st.CreateProject(ctx, pr))
+	e := &domain.Environment{ProjectID: pr.ID, Name: "production"}
+	must(t, st.CreateEnvironment(ctx, e, domain.NewDocument()))
+	w.env = sandbox.Env{ID: e.ID, ProjectID: pr.ID, WorkspaceID: ws.ID}
+	w.m = sandbox.New(sandbox.Options{Store: st, Config: cfg, Components: w.c, Logger: slog.New(slog.DiscardHandler), Now: func() time.Time { return w.now }})
+	t.Cleanup(func() {
+		w.m.Stop()
+		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer scancel()
+		_ = h.Close(sctx)
+		cancel()
+		_ = st.Close()
+	})
+	return w
+}
+
+func (w *world) write(t *testing.T, id, path, body string) {
+	t.Helper()
+	wl, _, err := w.m.Workload(w.ctx, id)
+	must(t, err)
+	st := wl.Backend.WriteFile(w.ctx)
+	must(t, st.Send(&filesv1.WriteFileRequest{Msg: &filesv1.WriteFileRequest_Start{Start: &filesv1.WriteStart{Target: wl.Replica.Handle, Path: path, Mode: 0o644, Truncate: true}}}))
+	must(t, st.Send(&filesv1.WriteFileRequest{Msg: &filesv1.WriteFileRequest_Data{Data: []byte(body)}}))
+	_, err = st.CloseAndReceive()
+	must(t, err)
+}
+
+func (w *world) read(t *testing.T, id, path string) string {
+	t.Helper()
+	wl, _, err := w.m.Workload(w.ctx, id)
+	must(t, err)
+	st, err := wl.Backend.ReadFile(w.ctx, connect.NewRequest(&filesv1.ReadFileRequest{Target: wl.Replica.Handle, Path: path}))
+	must(t, err)
+	var b strings.Builder
+	for st.Receive() {
+		b.Write(st.Msg().GetData())
+	}
+	must(t, st.Err())
+	return b.String()
+}
+
+// TestLifecycle is the P3 exit flow on a backend that checkpoints (c/fake
+// standing in for c/gvisor, which needs no KVM): create, run a command, pause,
+// resume, snapshot, create from the snapshot, time out, delete.
+func TestLifecycle(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.ctx
+
+	sb, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{Name: "agent-1", Metadata: map[string]string{"task": "t1"}}, true)
+	must(t, err)
+	if sb.State != sandbox.StateRunning || sb.Backend != w.cont || !sb.CanCheckpoint || sb.Network != sandbox.NetIsolated || sb.Image != "docker.io/library/ubuntu:24.04" {
+		t.Fatalf("created: %+v", sb)
+	}
+	if sb.TimeoutAt.Sub(w.now) != time.Hour {
+		t.Fatalf("timeout %s, want the default hour", sb.TimeoutAt.Sub(w.now))
+	}
+
+	res, err := w.m.Run(ctx, sb.ID, sandbox.SandboxExec{Command: "echo hello"})
+	must(t, err)
+	if res.ExitCode != 0 || res.Stdout != "hello\n" {
+		t.Fatalf("exec: %+v", res)
+	}
+	res, err = w.m.Run(ctx, sb.ID, sandbox.SandboxExec{Command: "nope"})
+	must(t, err)
+	if res.ExitCode != 127 {
+		t.Fatalf("unknown command: exit %d, want 127", res.ExitCode)
+	}
+	w.write(t, sb.ID, "/notes.txt", "state before pause")
+
+	p, err := w.m.Pause(ctx, sb.ID)
+	must(t, err)
+	if p.State != sandbox.StatePaused || p.PausedAt == nil {
+		t.Fatalf("paused: %+v", p)
+	}
+	var pe *sandbox.Problem
+	if _, err := w.m.Run(ctx, sb.ID, sandbox.SandboxExec{Command: "echo x"}); !errors.As(err, &pe) || pe.Code != "paused" {
+		t.Fatalf("exec while paused: %v", err)
+	}
+	if _, err := w.m.TakeSnapshot(ctx, sb.ID, "", "usr_test"); !errors.As(err, &pe) || pe.Status != 409 {
+		t.Fatalf("snapshot while paused: %v", err)
+	}
+
+	w.now = w.now.Add(10 * time.Minute)
+	r, err := w.m.Resume(ctx, sb.ID, 120)
+	must(t, err)
+	if r.State != sandbox.StateRunning || r.PausedAt != nil || r.TimeoutAt.Sub(w.now) != 2*time.Minute {
+		t.Fatalf("resumed: %+v", r)
+	}
+	if got := w.read(t, sb.ID, "/notes.txt"); got != "state before pause" {
+		t.Fatalf("file after resume: %q", got)
+	}
+
+	snap, err := w.m.TakeSnapshot(ctx, sb.ID, "warm", "usr_test")
+	must(t, err)
+	if snap.Name != "warm" || snap.Image != sb.Image || snap.Backend != w.cont {
+		t.Fatalf("snapshot: %+v", snap)
+	}
+	if got, _ := w.m.Get(ctx, sb.ID); got.State != sandbox.StateRunning {
+		t.Fatalf("a snapshot leaves it running: %s", got.State)
+	}
+
+	fork, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{Snapshot: snap.ID}, true)
+	must(t, err)
+	if fork.State != sandbox.StateRunning || fork.FromSnapshot != snap.ID {
+		t.Fatalf("from snapshot: %+v", fork)
+	}
+	if got := w.read(t, fork.ID, "/notes.txt"); got != "state before pause" {
+		t.Fatalf("file in the sandbox started from the snapshot: %q", got)
+	}
+
+	list, err := w.m.List(ctx, w.env.ID)
+	must(t, err)
+	if len(list) != 2 || list[0].ID != fork.ID {
+		t.Fatalf("list (newest first): %d items", len(list))
+	}
+
+	// Timeout: sandbox.timeout_action pause (default) pauses the first one.
+	w.now = w.now.Add(3 * time.Minute)
+	w.m.Reap(ctx)
+	if got, _ := w.m.Get(ctx, sb.ID); got.State != sandbox.StatePaused {
+		t.Fatalf("after its timeout: %s, want paused", got.State)
+	}
+	// Paused past sandbox.paused_retention: deleted.
+	w.now = w.now.Add(8 * 24 * time.Hour)
+	must(t, w.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sandbox.timeout_action", "delete", ""))
+	w.m.Reap(ctx)
+	if _, err := w.m.Get(ctx, sb.ID); !errors.As(err, &pe) || pe.Status != 404 {
+		t.Fatalf("paused past retention: %v", err)
+	}
+	if _, err := w.m.Get(ctx, fork.ID); !errors.As(err, &pe) || pe.Status != 404 {
+		t.Fatalf("timeout_action delete: %v", err)
+	}
+
+	must(t, w.m.DeleteSnapshot(ctx, snap.ID))
+	snaps, err := w.m.Snapshots(ctx, w.env.ID)
+	must(t, err)
+	if len(snaps) != 0 {
+		t.Fatalf("snapshots after delete: %d", len(snaps))
+	}
+}
+
+func TestLimitsAndErrors(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.ctx
+	must(t, w.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sandbox.max_per_environment", 1, ""))
+	var pe *sandbox.Problem
+	if _, err := w.m.Create(ctx, w.env, "", sandbox.SandboxCreate{CPU: 64}, true); !errors.As(err, &pe) || pe.Code != "too_large" || !strings.Contains(pe.Detail, "sandbox.cpu.max") {
+		t.Fatalf("too many vCPUs: %v", err)
+	}
+	if _, err := w.m.Create(ctx, w.env, "", sandbox.SandboxCreate{TimeoutSeconds: 365 * 24 * 3600}, true); !errors.As(err, &pe) || pe.Code != "too_long" {
+		t.Fatalf("timeout too long: %v", err)
+	}
+	sb, err := w.m.Create(ctx, w.env, "", sandbox.SandboxCreate{Network: sandbox.NetNone}, false)
+	must(t, err)
+	if sb.State != sandbox.StateCreating {
+		t.Fatalf("wait=false answers at once: %s", sb.State)
+	}
+	if _, err := w.m.Create(ctx, w.env, "", sandbox.SandboxCreate{}, true); !errors.As(err, &pe) || pe.Code != "limit" {
+		t.Fatalf("over sandbox.max_per_environment: %v", err)
+	}
+	must(t, w.m.Delete(ctx, sb.ID)) // also while it may still be starting
+	if _, err := w.m.Create(ctx, w.env, "", sandbox.SandboxCreate{Snapshot: "sbsnap_missing"}, true); !errors.As(err, &pe) || pe.Status != 404 {
+		t.Fatalf("missing snapshot: %v", err)
+	}
+	must(t, w.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sandbox.enabled", false, ""))
+	if _, err := w.m.Create(ctx, w.env, "", sandbox.SandboxCreate{}, true); !errors.As(err, &pe) || pe.Code != "sandboxes_disabled" {
+		t.Fatalf("sandbox.enabled off: %v", err)
+	}
+}
+
+// TestNoBackend explains how to get one.
+func TestNoBackend(t *testing.T) {
+	w := newWorld(t)
+	w.c.inst = nil
+	var pe *sandbox.Problem
+	if _, err := w.m.Create(w.ctx, w.env, "", sandbox.SandboxCreate{}, true); !errors.As(err, &pe) || pe.Code != "no_backend" || !strings.Contains(pe.Detail, "c/gvisor") {
+		t.Fatalf("no backend: %v", err)
+	}
+}

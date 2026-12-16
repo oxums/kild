@@ -209,12 +209,16 @@ func (x *GetCapabilitiesResponse) GetCapabilities() *Capabilities {
 }
 
 type GitSource struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Url           string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
-	Ref           string                 `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
-	Commit        string                 `protobuf:"bytes,3,opt,name=commit,proto3" json:"commit,omitempty"`
-	Username      string                 `protobuf:"bytes,4,opt,name=username,proto3" json:"username,omitempty"` // short-lived clone credentials from the source provider
-	Password      string                 `protobuf:"bytes,5,opt,name=password,proto3" json:"password,omitempty"`
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Url      string                 `protobuf:"bytes,1,opt,name=url,proto3" json:"url,omitempty"`
+	Ref      string                 `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
+	Commit   string                 `protobuf:"bytes,3,opt,name=commit,proto3" json:"commit,omitempty"`
+	Username string                 `protobuf:"bytes,4,opt,name=username,proto3" json:"username,omitempty"` // short-lived clone credentials from the source provider
+	Password string                 `protobuf:"bytes,5,opt,name=password,proto3" json:"password,omitempty"`
+	// An ssh:// URL: the deploy key (OpenSSH private key) and the known_hosts
+	// lines the server's host key must match (strict checking, never prompts).
+	SshPrivateKey string `protobuf:"bytes,6,opt,name=ssh_private_key,json=sshPrivateKey,proto3" json:"ssh_private_key,omitempty"`
+	SshKnownHosts string `protobuf:"bytes,7,opt,name=ssh_known_hosts,json=sshKnownHosts,proto3" json:"ssh_known_hosts,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -280,6 +284,20 @@ func (x *GitSource) GetUsername() string {
 func (x *GitSource) GetPassword() string {
 	if x != nil {
 		return x.Password
+	}
+	return ""
+}
+
+func (x *GitSource) GetSshPrivateKey() string {
+	if x != nil {
+		return x.SshPrivateKey
+	}
+	return ""
+}
+
+func (x *GitSource) GetSshKnownHosts() string {
+	if x != nil {
+		return x.SshKnownHosts
 	}
 	return ""
 }
@@ -1627,13 +1645,15 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\x06detect\x18\b \x01(\bR\x06detect\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
-	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.builder.v1.CapabilitiesR\fcapabilities\"\x7f\n" +
+	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.builder.v1.CapabilitiesR\fcapabilities\"\xcf\x01\n" +
 	"\tGitSource\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x16\n" +
 	"\x06commit\x18\x03 \x01(\tR\x06commit\x12\x1a\n" +
 	"\busername\x18\x04 \x01(\tR\busername\x12\x1a\n" +
-	"\bpassword\x18\x05 \x01(\tR\bpassword\"9\n" +
+	"\bpassword\x18\x05 \x01(\tR\bpassword\x12&\n" +
+	"\x0fssh_private_key\x18\x06 \x01(\tR\rsshPrivateKey\x12&\n" +
+	"\x0fssh_known_hosts\x18\a \x01(\tR\rsshKnownHosts\"9\n" +
 	"\rArchiveSource\x12\x10\n" +
 	"\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\"\xe5\x01\n" +

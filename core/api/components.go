@@ -173,6 +173,10 @@ type ComponentView struct {
 	UpdatedAt    time.Time            `json:"updatedAt"`
 	Agent        bool                 `json:"agent,omitempty" doc:"Run by the kild agent (root) on this host, id agent:<name>. Its lifecycle follows the agent (systemctl restart kild-agent); configure goes through the agent."`
 	ConfigNote   string               `json:"configNote,omitempty" doc:"Set when the config can't be changed here: why, and how to change it."`
+
+	// Support tier and origin (D99).
+	Tier    component.Tier        `json:"tier,omitempty" doc:"Published support tier: official, verified, community or experimental."`
+	Package *component.PackageRef `json:"package,omitempty" doc:"The drop-in package it runs from."`
 }
 
 var setCompHistory = config.NewInt("api.components.history", 50,
@@ -221,6 +225,9 @@ func (s *Server) componentView(ctx context.Context, snap component.Snapshot, rec
 	}
 	if info, err := s.host.Describe(ctx, snap.Component); err == nil && len(info.InstanceSchema) > 0 {
 		v.ConfigSchema = info.InstanceSchema
+	}
+	if info, err := s.host.Describe(ctx, snap.Component); err == nil { // cached after the first call
+		v.Tier, v.Package = info.Tier, info.Package
 	}
 	return v
 }

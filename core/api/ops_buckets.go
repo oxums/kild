@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/netx"
 	"github.com/lu2000luk/kild/core/s3gw"
 	"github.com/lu2000luk/kild/core/s3gw/buckets"
 	"github.com/lu2000luk/kild/core/store"
@@ -194,7 +194,7 @@ func (s *Server) ServeS3(ctx context.Context, publicURL string) error {
 		s.log.Info("S3 gateway off (s3.gateway.listen is empty)")
 		return nil
 	}
-	ln, err := net.Listen("tcp", addr)
+	ln, err := netx.Listen("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("the S3 gateway cannot listen on %s (%w): another program uses the port (find it with: ss -ltnp | grep %s). "+
 			"Set s3.gateway.listen to a free address (KILD_S3_GATEWAY_LISTEN=:7691), or empty to turn the gateway off", addr, err, strings.TrimPrefix(addr, ":"))

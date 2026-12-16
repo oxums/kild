@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/netip"
 	"strings"
@@ -28,6 +29,8 @@ type memDP struct {
 	script string
 	flows  map[[2]netip.Addr]uint64
 	avoid  []netip.Prefix
+	// egress (D89)
+	learned []learned
 }
 
 func newMem() *memDP {
@@ -99,6 +102,32 @@ func (m *memDP) sweep(_ context.Context, prefix string, keepLinks, keepNS map[st
 }
 func (m *memDP) resolverAddr(netip.Addr) string { return "127.0.0.1:0" }
 func (m *memDP) countsBridgedTraffic() bool     { return true }
+func (m *memDP) ensurePath(_ context.Context, p pathSpec) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.links[p.Dev] = true
+	return nil
+}
+func (m *memDP) deletePath(_ context.Context, p pathSpec) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.links, p.Dev)
+	return nil
+}
+func (m *memDP) allowLearned(_ context.Context, _ string, els []learned) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.learned = append(m.learned, els...)
+	return nil
+}
+func (m *memDP) probe(_ context.Context, ns string, _ netip.Addr, _ string, _ time.Duration, _ int) (int, string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.ns[ns] {
+		return 0, "", fmt.Errorf("no namespace %s", ns)
+	}
+	return 200, "203.0.113.7\n", nil
+}
 
 func TestConformance(t *testing.T) {
 	mem := newMem()

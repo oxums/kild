@@ -85,6 +85,12 @@ type Config struct {
 	RegistryAuth      string           `json:"registryAuth"`
 	EventRetryMs      int              `json:"eventRetryMs"`
 	HealthDefaults    HealthDefaults   `json:"healthDefaults"`
+	// P3 (D91, D92): emulated architectures, and more volume directories (v/nfs).
+	Emulation             bool     `json:"emulation"`
+	EmulatedArchitectures []string `json:"emulatedArchitectures"`
+	BinfmtDir             string   `json:"binfmtDir"`
+	VolumeRoots           []string `json:"volumeRoots"`
+	FilesListLimit        int      `json:"filesListLimit"`
 }
 
 // HealthDefaults fill probe fields a spec leaves at zero.
@@ -123,6 +129,8 @@ var instanceSchema = func() []byte {
     "cgroupParent": {"type": "string", "default": "/kild", "title": "cgroup parent", "x-ui": {"group": "Runtime", "order": 6, "advanced": true}},
     "volumeRoot": {"type": "string", "default": "/var/lib/kild-agent/volumes", "title": "v/dir volume directory",
       "description": "Where v/dir keeps volumes; mounts are resolved here and nowhere else.", "x-ui": {"group": "Volumes", "order": 10}},
+    "volumeRoots": {"type": "array", "items": {"type": "string"}, "default": ["/var/lib/kild-agent/nfs"], "title": "More volume directories",
+      "description": "Other volume drivers' directories with v/dir's layout, searched after the v/dir one: v/nfs mounts its export at its mount point (D92). Mounts are resolved under these and nowhere else.", "x-ui": {"group": "Volumes", "order": 10.5, "advanced": true}},
     "requireLease": {"type": "boolean", "default": true, "title": "Require a volume lease",
       "description": "Refuse a mount unless the volume is attached to this workload (single writer).", "x-ui": {"group": "Volumes", "order": 11, "advanced": true}},
     "maxMounts": {"type": "integer", "default": 3, "minimum": 1, "maximum": 16, "title": "Volumes per workload",
@@ -143,6 +151,8 @@ var instanceSchema = func() []byte {
     "defaultPids": {"type": "integer", "default": 4096, "minimum": 16, "maximum": 4194304, "title": "Default process limit", "description": "Used when a spec sets none.", "x-ui": {"group": "Limits", "order": 41}},
     "shmSizeMiB": {"type": "integer", "default": 64, "minimum": 1, "maximum": 65536, "title": "/dev/shm size", "x-ui": {"group": "Limits", "order": 42, "unit": "MiB", "advanced": true}},
     "maxFiles": {"type": "integer", "default": 64, "minimum": 0, "maximum": 1024, "title": "File mounts per workload", "x-ui": {"group": "Limits", "order": 43, "advanced": true}},
+    "filesListLimit": {"type": "integer", "default": 5000, "minimum": 1, "maximum": 1000000, "title": "Files listed per directory",
+      "description": "The file browser and the sandbox file API list at most this many entries of one directory when files are read through tools inside the workload (c/gvisor).", "x-ui": {"group": "Limits", "order": 43.5, "advanced": true}},
     "maxFileKiB": {"type": "integer", "default": 1024, "minimum": 1, "maximum": 65536, "title": "Largest file mount", "x-ui": {"group": "Limits", "order": 44, "unit": "KiB", "advanced": true}},
     "stopGraceMs": {"type": "integer", "default": 10000, "minimum": 0, "maximum": 3600000, "title": "Default stop grace period", "x-ui": {"group": "Limits", "order": 45, "unit": "ms"}},
     "logMaxMiB": {"type": "number", "default": 20, "minimum": 0.1, "maximum": 10240, "title": "Log file size", "description": "A workload's log file rotates at this size.", "x-ui": {"group": "Logs", "order": 50, "unit": "MiB"}},
@@ -161,6 +171,12 @@ var instanceSchema = func() []byte {
     "registryAuth": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Registry logins",
       "description": "A Docker config.json: run docker login <host> and paste ~/.docker/config.json, or write {\"auths\":{\"ghcr.io\":{\"username\":\"me\",\"password\":\"<token>\"}}}. Encrypted at rest.",
       "x-ui": {"group": "Images", "order": 65, "widget": "textarea"}},
+    "emulation": {"type": "boolean", "default": false, "title": "Allow emulation",
+      "description": "Run services set to another CPU architecture under QEMU user-mode emulation (several times slower). Needs QEMU registered with the kernel: docker run --privileged --rm tonistiigi/binfmt --install arm64, or apt-get install -y qemu-user-static binfmt-support.",
+      "x-ui": {"group": "Architectures", "order": 80}},
+    "emulatedArchitectures": {"type": "array", "items": {"type": "string", "enum": ["amd64", "arm64", "riscv64"]}, "uniqueItems": true, "default": ["amd64", "arm64", "riscv64"],
+      "title": "Architectures to emulate", "description": "Which foreign architectures may run emulated. This node's own is always native.", "x-ui": {"group": "Architectures", "order": 81}},
+    "binfmtDir": {"type": "string", "default": "/proc/sys/fs/binfmt_misc", "title": "binfmt_misc directory", "description": "Where the kernel lists registered interpreters.", "x-ui": {"group": "Architectures", "order": 82, "advanced": true}},
     "eventRetryMs": {"type": "integer", "default": 1000, "minimum": 50, "maximum": 60000, "title": "Event reconnect delay", "x-ui": {"group": "Runtime", "order": 7, "unit": "ms", "advanced": true}},
     "healthDefaults": {"type": "object", "title": "Health check defaults", "x-ui": {"group": "Health", "order": 70},
       "properties": {
@@ -204,6 +220,7 @@ type watchFilter map[string]bool
 type backend struct {
 	containerv1connect.UnimplementedContainerServiceHandler
 	env *sdk.Env
+	fl  Flavor // zero for c/container itself (flavor.go)
 	cfg sdk.Config[Config]
 
 	ctx    context.Context // ends on Close

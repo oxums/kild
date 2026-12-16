@@ -1,5 +1,6 @@
 // @ts-check
 import starlight from '@astrojs/starlight';
+import mermaid from 'astro-mermaid';
 import { defineConfig } from 'astro/config';
 import starlightLinksValidator from 'starlight-links-validator';
 import starlightLlmsTxt from 'starlight-llms-txt';
@@ -15,6 +16,8 @@ export default defineConfig({
 	base: env.KILD_SITE_BASE || '/',
 	trailingSlash: 'always',
 	integrations: [
+		// ```mermaid blocks, drawn in the browser in the dark theme. Must come before Starlight.
+		mermaid({ theme: 'dark', autoTheme: false }),
 		starlight({
 			title: 'Kild',
 			description: 'Kild is a modular, self-hosted deployment platform in one binary: paste a GitHub URL, get a running service with HTTPS.',

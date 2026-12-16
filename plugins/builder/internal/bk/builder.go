@@ -157,7 +157,7 @@ func (b *Builder) Detect(ctx context.Context, req *connect.Request[builderv1.Det
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
-	res, err := b.FE.Detect(ctx, b, co, src)
+	res, err := b.FE.Detect(context.WithValue(ctx, optionsKey{}, req.Msg.Options), b, co, src)
 	if err != nil {
 		return nil, err
 	}
@@ -334,4 +334,12 @@ func RandID() string {
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
+}
+
+type optionsKey struct{}
+
+// DetectOptions are the Detect request's builder options, for a frontend's Detect.
+func DetectOptions(ctx context.Context) map[string]string {
+	m, _ := ctx.Value(optionsKey{}).(map[string]string)
+	return m
 }

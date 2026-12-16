@@ -27,6 +27,7 @@ import { bucketAddRows } from "@/buckets/add";
 import { deployFolderTo } from "@/panel/upload";
 import { freeMountPath } from "./attach";
 import { StepForm } from "./add/StepForm";
+import { createFunction } from "@/functions/AddFunctionForm";
 import { detect } from "./detect";
 import { canvasHandle, type AddMode } from "./handle";
 import { NodeIcon } from "./NodeIcon";
@@ -341,7 +342,7 @@ function TypeStep({
     if (p.error || !n) return;
     let ids: string[];
     try {
-      ids = server ? await server.stage() : await stagePlan(envId, p.items);
+      ids = type === "function" ? [await createFunction(envId, draft, p.items[0]!)] : server ? await server.stage() : await stagePlan(envId, p.items);
     } catch {
       return; // ops showed why; stay open to retry
     }
@@ -391,7 +392,7 @@ function TypeStep({
           <Kbd keys={["escape"]} /> back
         </span>
         <span className="ml-auto flex items-center gap-1.5 truncate">
-          <Kbd keys={type === "compose" ? ["mod", "enter"] : ["enter"]} /> stages it until you deploy
+          <Kbd keys={type === "compose" ? ["mod", "enter"] : ["enter"]} /> {type === "function" ? "creates and deploys it" : "stages it until you deploy"}
         </span>
         <Button variant="primary" size="sm" disabled={!!p.error || !n} onClick={add}>
           {n > 1 ? `Add ${n} services` : "Add"}

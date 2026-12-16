@@ -53,7 +53,7 @@ func (b *backend) Stats(ctx context.Context, req *connect.Request[containerv1.St
 	prev := map[string]statSample{} // per stream, so two streams never skew each other's rates
 	sample := func() *containerv1.StatsResponse {
 		out := &containerv1.StatsResponse{TimeMs: time.Now().UnixMilli()}
-		cs, err := cl.Containers(ctx, managedFilter)
+		cs, err := cl.Containers(ctx, b.managedFilter())
 		if err != nil {
 			return out
 		}

@@ -22,6 +22,8 @@ import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
 import { AddComponentDialog } from "./AddComponentDialog";
+import { PackagesSection } from "@/components/PackagesSection";
+import { TierBadge } from "@/components/TierBadge";
 import { addMissingComponents, AgentPill, controlComponent, HealthBadge, kindLabel, setComponentEnabled } from "./component-state";
 
 const componentsQuery = { queryKey: qk.components, queryFn: () => api.components() };
@@ -86,6 +88,7 @@ export function ComponentsScreen() {
           ))}
         </div>
       )}
+      <PackagesSection />
     </div>
   );
 }
@@ -146,6 +149,7 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
       <div className={cn("pointer-events-none flex w-full items-center gap-2 font-mono text-[11px] text-fg-subtle transition-opacity duration-200", !c.enabled && "opacity-60")}>
         <span className="truncate">{c.component}</span>
         {c.version && <span className="rounded-full bg-tint/[0.05] px-1.5">v{c.version}</span>}
+        {c.package && <TierBadge tier={c.tier} pkg={c.package} className="font-sans" />}
         <span className="flex-1" />
         {c.restarts > 0 && <span className="text-warning">{c.restarts === 1 ? "1 restart" : `${c.restarts} restarts`}</span>}
       </div>

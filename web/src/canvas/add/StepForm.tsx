@@ -31,6 +31,7 @@ import { TemplateStep } from "@/templates/Gallery";
 import { QuickAddForm } from "@/templates/QuickAdd";
 import { cleanRootDir, type Draft, type Plan } from "./plan";
 import { repoRef } from "@/sources/logic";
+import { AddFunctionForm } from "@/functions/AddFunctionForm";
 
 export interface FormProps {
   type: AddTypeId;
@@ -54,6 +55,7 @@ export function StepForm(p: FormProps) {
       {p.type === "template" ? <TemplateStep draft={p.draft} set={p.set} switchTo={p.switchTo} /> : null}
       {p.type === "volume" ? <VolumeForm {...p} /> : null}
       {p.type === "folder" ? <FolderForm {...p} /> : null}
+      {p.type === "function" ? <AddFunctionForm draft={p.draft} set={p.set} /> : null}
       {p.type === "empty" ? (
         <Field label="Name" htmlFor="k-add-name" hint="Set its repository or image later, in Settings">
           <Input id="k-add-name" {...first} value={p.draft.name} placeholder="service" onChange={(e) => p.set({ name: e.target.value })} />

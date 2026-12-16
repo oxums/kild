@@ -3,6 +3,7 @@ package conformance
 import (
 	"context"
 	"crypto/tls"
+	"fmt"
 	"net"
 	"net/http"
 	"strings"
@@ -245,6 +246,45 @@ func init() {
 				}
 			}
 			t.Errorf("no access-log entry within the timeout: %v", stream.Err())
+		}},
+		Scenario{Name: "l4-status", Description: "a router that proxies TCP reports a TCP port's status: listening (L4Status) with its live endpoints and a public URL naming the port", Run: func(t *T) {
+			c := ingressClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetL4Tcp() {
+				t.Skipf("no TCP proxies")
+			}
+			probe, err := net.Listen("tcp", "127.0.0.1:0") // a port free on this host now
+			t.Must(err, "find a free port")
+			port := uint32(probe.Addr().(*net.TCPAddr).Port) //nolint:gosec // a port fits
+			_ = probe.Close()
+			rt := &ingressv1.L4Route{Id: "conf-l4-" + randID(), Protocol: "tcp", Port: port, ResourceId: "conf-res",
+				Endpoints: []*ingressv1.Endpoint{{Address: "10.0.3.7:25565", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1, DeploymentId: "conf-dep", Replica: "0"}}}
+			gen := ingressGen()
+			res, err := c.ApplyRoutes(t.Context(), connect.NewRequest(&ingressv1.ApplyRoutesRequest{Snapshot: &ingressv1.RouteSnapshot{Generation: gen, L4Routes: []*ingressv1.L4Route{rt}}}))
+			t.Must(err, "ApplyRoutes")
+			t.Cleanup(func() {
+				_, _ = c.ApplyRoutes(t.Context(), connect.NewRequest(&ingressv1.ApplyRoutesRequest{Snapshot: &ingressv1.RouteSnapshot{Generation: ingressGen()}}))
+			})
+			st := ingressStatus(res.Msg.Statuses, rt.Id)
+			if st == nil {
+				t.Fatalf("no status for L4 route %s", rt.Id)
+			}
+			if st.State == ingressv1.RouteState_ROUTE_STATE_ERROR {
+				t.Fatalf("port %d is free, yet the route is ERROR: %s", port, st.Message)
+			}
+			if len(st.PublicUrls) == 0 || !strings.HasSuffix(st.PublicUrls[0], fmt.Sprintf(":%d", port)) {
+				t.Errorf("public URLs %v do not name port %d", st.PublicUrls, port)
+			}
+			if st.L4 == nil {
+				t.Skipf("the router does not report L4Status (optional)")
+			}
+			if !st.L4.Listening || len(st.L4.ListenAddresses) == 0 {
+				t.Errorf("a READY L4 route must report listening with its addresses: %v", st.L4)
+			}
+			if st.L4.Endpoints != 1 {
+				t.Errorf("L4Status.endpoints %d, want the one active endpoint", st.L4.Endpoints)
+			}
 		}},
 		Scenario{Name: "survive-restart", Description: "the applied route table survives a component restart", Run: func(t *T) {
 			rt := ingressRoute("restart")

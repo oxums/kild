@@ -1,0 +1,81 @@
+// UNSTABLE: may change without notice until Phase 3 freezes it.
+//
+// kild.egress.v1: paths out of the platform (docs/06-networking.md "Egress",
+// D89). Policy lives in the core (allow-lists, accounting); an egress
+// component only provides a path. The core asks it for a project's path and
+// hands that to the network component, which realises it next to the
+// workloads: an l3 path is a WireGuard next hop, an l7 path a transparent TCP
+// redirect to the component's proxy.
+syntax = "proto3";
+
+package kild.egress.v1;
+
+import "kild/network/v1/network.proto";
+
+option go_package = "github.com/lu2000luk/kild/gen/kild/egress/v1;egressv1";
+
+service EgressService {
+  rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
+  // The path a project's traffic takes. Idempotent per project: the same
+  // project gets the same path (and keys) every time.
+  rpc Ensure(EnsureRequest) returns (EnsureResponse);
+  // The project no longer uses this component: forget its path.
+  rpc Release(ReleaseRequest) returns (ReleaseResponse);
+  // Every path's state: up, the address the outside sees, the last error.
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+}
+
+enum PathKind {
+  PATH_KIND_UNSPECIFIED = 0;
+  PATH_KIND_L3 = 1; // a next hop: a tunnel device and a routing table
+  PATH_KIND_L7 = 2; // a proxy: TCP is redirected to it
+}
+
+message Capabilities {
+  repeated PathKind kinds = 1;
+  bool stable_ip = 2; // traffic leaves from one known address
+  bool private_dest = 3; // reaches private destinations (a tailnet, a VPC)
+  bool exit_node = 4; // can send all traffic through another machine
+  bool ipv6 = 5;
+}
+
+message GetCapabilitiesRequest {}
+
+message GetCapabilitiesResponse {
+  Capabilities capabilities = 1;
+}
+
+message EnsureRequest {
+  string project_id = 1;
+}
+
+message EnsureResponse {
+  kild.network.v1.EgressPath path = 1;
+  // The address the outside should see for this path, when the component
+  // knows it ("203.0.113.9"); the core's check compares against it.
+  string public_address = 2;
+}
+
+message ReleaseRequest {
+  string project_id = 1;
+}
+
+message ReleaseResponse {}
+
+message GetStatusRequest {}
+
+message PathStatus {
+  string project_id = 1;
+  string path_id = 2;
+  bool ready = 3;
+  string public_address = 4;
+  string message = 5; // what is wrong and how to fix it; empty when ready
+}
+
+message GetStatusResponse {
+  repeated PathStatus paths = 1;
+  // A script to run once on the machine at the other end (e/gateway's VPS),
+  // and what to do with its output; empty when there is nothing to set up.
+  string setup_script = 2;
+  string setup_help = 3;
+}

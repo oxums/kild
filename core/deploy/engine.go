@@ -34,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -234,9 +235,9 @@ func (e *Engine) chain(projectID, envID string) config.Chain {
 
 func (e *Engine) healthTimeout(snap *Snapshot) time.Duration {
 	if t := specOf(snap.Resource).Config.HealthcheckTimeout; t > 0 {
-		return seconds(t)
+		return e.stretch(snap, seconds(t))
 	}
-	return setHealthTimeout.Get(e.cfg, e.chain(snap.ProjectID, ""))
+	return e.stretch(snap, setHealthTimeout.Get(e.cfg, e.chain(snap.ProjectID, "")))
 }
 
 func (e *Engine) prepareTimeout(snap *Snapshot) time.Duration {
@@ -311,6 +312,8 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 	}
 	defPort := setDefaultPort.Get(e.cfg, e.chain(req.Env.ProjectID, req.Env.ID))
 	snap.Port = vars.HTTPPort(r, defPort)
+	snap.Architecture = e.architecture(r, req.Env.ProjectID, req.Env.ID) // frozen with the deployment (arch.go, D91)
+	snap.Emulated = snap.Architecture != runtime.GOARCH
 	for _, va := range r.Volumes {
 		m := Mount{VolumeID: va.Volume, Name: va.Volume, MountPath: va.MountPath, ReadOnly: va.ReadOnly}
 		if vr := req.Doc.Resources[va.Volume]; vr != nil {
@@ -366,7 +369,7 @@ func (e *Engine) freezeVariables(ctx context.Context, tx store.Tx, req Request, 
 		if r == nil {
 			return nil
 		}
-		p := vars.Platform{Project: pr, Env: req.Env, ResourceID: id, Resource: r, Host: hosts[id], Version: e.version, DefaultPort: defPort, TCPHost: tcpHost}
+		p := vars.Platform{Project: pr, Env: req.Env, ResourceID: id, Resource: r, Host: hosts[id], Version: e.version, DefaultPort: defPort, TCPHost: tcpHost, PublicHost: config.PublicHost(e.cfg)}
 		if id == req.Resource {
 			p.DeploymentID, p.Git = depID, snap.Git
 			for _, m := range snap.Volumes {
@@ -774,6 +777,9 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 	if snap.Error != "" {
 		_, err := e.fail(ctx, d, domain.DeployFailed, snap.Error)
 		return true, err
+	}
+	if isolate(snap) { // an isolate-tier function: no build, no container (function_seam.go)
+		return e.stepIsolate(ctx, d, snap)
 	}
 	if snap.Bindings[KindContainer] == "" {
 		_, err := e.fail(ctx, d, domain.DeployFailed, missingBinding(KindContainer))

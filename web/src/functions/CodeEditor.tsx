@@ -1,0 +1,160 @@
+// The function code editor: CodeMirror 6 (D-entry "Function editor": about a
+// quarter of Monaco's size, lazy-loaded, mobile-friendly; see docs/01-decisions.md).
+// One EditorState per file is kept while the panel is open, so each file keeps
+// its own undo history, selection and scroll. Colours come from theme tokens.
+import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { javascript } from "@codemirror/lang-javascript";
+import { json } from "@codemirror/lang-json";
+import { python } from "@codemirror/lang-python";
+import { bracketMatching, foldGutter, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from "@codemirror/language";
+import { highlightSelectionMatches, searchKeymap } from "@codemirror/search";
+import { EditorState, type Extension } from "@codemirror/state";
+import { drawSelection, EditorView, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers, placeholder as ph } from "@codemirror/view";
+import { tags as t } from "@lezer/highlight";
+import { useEffect, useRef } from "react";
+import { useSetting } from "@/settings/store";
+import { langOf } from "./logic";
+
+const theme = EditorView.theme({
+  "&": { height: "100%", backgroundColor: "transparent", color: "var(--color-fg)" },
+  "&.cm-focused": { outline: "none" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.55" },
+  ".cm-content": { caretColor: "var(--color-accent)", padding: "8px 0" },
+  ".cm-cursor": { borderLeftColor: "var(--color-accent)", borderLeftWidth: "2px" },
+  ".cm-gutters": { backgroundColor: "transparent", color: "var(--color-fg-faint)", border: "none" },
+  ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--color-fg-muted)" },
+  ".cm-activeLine": { backgroundColor: "color-mix(in oklab, var(--color-tint) 4%, transparent)" },
+  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "color-mix(in oklab, var(--color-accent) 24%, transparent) !important" },
+  ".cm-selectionMatch": { backgroundColor: "color-mix(in oklab, var(--color-accent) 12%, transparent)" },
+  ".cm-matchingBracket": { backgroundColor: "color-mix(in oklab, var(--color-accent) 18%, transparent)", outline: "none" },
+  ".cm-tooltip": { backgroundColor: "var(--color-overlay)", border: "none", borderRadius: "8px", boxShadow: "0 0 0 1px var(--color-line), 0 8px 24px var(--color-shadow)" },
+  ".cm-tooltip-autocomplete > ul > li[aria-selected]": { backgroundColor: "var(--color-surface-3)", color: "var(--color-fg)" },
+  ".cm-panels": { backgroundColor: "var(--color-surface-2)", color: "var(--color-fg)" },
+  ".cm-placeholder": { color: "var(--color-fg-faint)" },
+});
+
+const highlight = HighlightStyle.define([
+  { tag: [t.keyword, t.controlKeyword, t.moduleKeyword, t.operatorKeyword], color: "var(--color-note-violet)" },
+  { tag: [t.string, t.special(t.string), t.regexp], color: "var(--color-note-green)" },
+  { tag: [t.number, t.bool, t.null, t.atom], color: "var(--color-note-orange)" },
+  { tag: [t.comment, t.lineComment, t.blockComment], color: "var(--color-fg-faint)", fontStyle: "italic" },
+  { tag: [t.function(t.variableName), t.function(t.propertyName)], color: "var(--color-note-blue)" },
+  { tag: [t.typeName, t.className, t.namespace], color: "var(--color-term-cyan)" },
+  { tag: [t.propertyName, t.attributeName], color: "var(--color-fg)" },
+  { tag: [t.definition(t.variableName)], color: "var(--color-fg)" },
+  { tag: [t.punctuation, t.bracket, t.operator], color: "var(--color-fg-muted)" },
+  { tag: t.invalid, color: "var(--color-danger)" },
+]);
+
+function langExt(path: string): Extension {
+  switch (langOf(path)) {
+    case "ts":
+      return javascript({ typescript: true });
+    case "js":
+      return javascript();
+    case "py":
+      return python();
+    case "json":
+      return json();
+    default:
+      return [];
+  }
+}
+
+export interface CodeEditorProps {
+  /** The file being edited: switching it swaps in that file's own state. */
+  path: string;
+  value: string;
+  onChange(value: string): void;
+  onSave(): void;
+  readOnly?: boolean;
+  className?: string;
+}
+
+export default function CodeEditor({ path, value, onChange, onSave, readOnly, className }: CodeEditorProps) {
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView | null>(null);
+  const states = useRef(new Map<string, EditorState>());
+  const cb = useRef({ onChange, onSave });
+  useEffect(() => {
+    cb.current = { onChange, onSave };
+  });
+  const fontSize = useSetting("ui.functions.editor.font_size");
+  const tabSize = useSetting("ui.functions.editor.tab_size");
+  const wrap = useSetting("ui.functions.editor.wrap");
+
+  const make = (p: string, doc: string) => {
+    const indent = langOf(p) === "py" ? 4 : tabSize;
+    return EditorState.create({
+      doc,
+      extensions: [
+        lineNumbers(),
+        highlightActiveLineGutter(),
+        foldGutter(),
+        history(),
+        drawSelection(),
+        indentOnInput(),
+        bracketMatching(),
+        closeBrackets(),
+        autocompletion(),
+        highlightActiveLine(),
+        highlightSelectionMatches(),
+        EditorState.tabSize.of(indent),
+        indentUnit.of(" ".repeat(indent)),
+        EditorState.readOnly.of(!!readOnly),
+        wrap ? EditorView.lineWrapping : [],
+        ph("Write your function here…"),
+        keymap.of([
+          { key: "Mod-s", preventDefault: true, run: () => (cb.current.onSave(), true) },
+          ...closeBracketsKeymap,
+          ...defaultKeymap,
+          ...searchKeymap,
+          ...historyKeymap,
+          ...completionKeymap,
+          indentWithTab,
+        ]),
+        langExt(p),
+        theme,
+        syntaxHighlighting(highlight),
+        EditorView.updateListener.of((u) => {
+          if (u.docChanged) cb.current.onChange(u.state.doc.toString());
+        }),
+      ],
+    });
+  };
+
+  // Settings change the extensions: start over (the text is kept, the undo history is not).
+  useEffect(() => {
+    if (!host.current) return;
+    states.current.clear();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- path and value are synced by the effect below
+    const v = new EditorView({ state: make(path, value), parent: host.current });
+    view.current = v;
+    return () => {
+      v.destroy();
+      view.current = null;
+    };
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- path and value are synced by the effect below
+  }, [tabSize, wrap, readOnly]);
+
+  // Another file: park the current state, bring back (or make) that file's own.
+  const shown = useRef(path);
+  useEffect(() => {
+    const v = view.current;
+    if (!v) return;
+    if (shown.current !== path) {
+      states.current.set(shown.current, v.state);
+      const kept = states.current.get(path);
+      v.setState(kept && kept.doc.toString() === value ? kept : make(path, value));
+      shown.current = path;
+      return;
+    }
+    // The text changed from outside (a reload, a discard): replace it, keeping the cursor in range.
+    const cur = v.state.doc.toString();
+    if (cur !== value) v.dispatch({ changes: { from: 0, to: cur.length, insert: value }, selection: { anchor: Math.min(v.state.selection.main.head, value.length) } });
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- make reads settings that the effect above handles
+  }, [path, value]);
+
+  return <div ref={host} className={className} style={{ fontSize }} />;
+}

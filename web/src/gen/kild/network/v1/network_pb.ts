@@ -19,7 +19,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/network/v1/network.proto.
  */
 export const file_kild_network_v1_network: GenFile = /*@__PURE__*/
-  fileDesc("Ch1raWxkL25ldHdvcmsvdjEvbmV0d29yay5wcm90bxIPa2lsZC5uZXR3b3JrLnYxItkBCgxDYXBhYmlsaXRpZXMSDAoEaXB2NBgBIAEoCBIMCgRpcHY2GAIgASgIEjkKEGF0dGFjaG1lbnRfa2luZHMYAyADKA4yHy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudEtpbmQSEgoKaG9zdF9wb3J0cxgEIAEoCBILCgNkbnMYBSABKAgSDAoEbWVzaBgGIAEoCBIYChB0cmFmZmljX2NvdW50ZXJzGAcgASgIEhkKEWNyb3NzX2Vudmlyb25tZW50GAggASgIEg4KBmxpbWl0cxgJIAEoCCIYChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Ik4KF0dldENhcGFiaWxpdGllc1Jlc3BvbnNlEjMKDGNhcGFiaWxpdGllcxgBIAEoCzIdLmtpbGQubmV0d29yay52MS5DYXBhYmlsaXRpZXMieQoLTmV0d29ya1NwZWMSCgoCaWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRIWCg5lbnZpcm9ubWVudF9pZBgDIAEoCRIMCgRpcHY0GAQgASgIEgwKBGlwdjYYBSABKAgSFgoOcmVhY2hhYmxlX2Zyb20YBiADKAkilAEKB05ldHdvcmsSKgoEc3BlYxgBIAEoCzIcLmtpbGQubmV0d29yay52MS5OZXR3b3JrU3BlYxIRCglpcHY0X2NpZHIYAiABKAkSEQoJaXB2Nl9jaWRyGAMgASgJEhQKDGdhdGV3YXlfaXB2NBgEIAEoCRIUCgxnYXRld2F5X2lwdjYYBSABKAkSCwoDZG5zGAYgASgJIj0KD1ZhbGlkYXRlUmVxdWVzdBIqCgRzcGVjGAEgASgLMhwua2lsZC5uZXR3b3JrLnYxLk5ldHdvcmtTcGVjIkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyJCChRFbnN1cmVOZXR3b3JrUmVxdWVzdBIqCgRzcGVjGAEgASgLMhwua2lsZC5uZXR3b3JrLnYxLk5ldHdvcmtTcGVjIkIKFUVuc3VyZU5ldHdvcmtSZXNwb25zZRIpCgduZXR3b3JrGAEgASgLMhgua2lsZC5uZXR3b3JrLnYxLk5ldHdvcmsiMQoURGVsZXRlTmV0d29ya1JlcXVlc3QSCgoCaWQYASABKAkSDQoFZm9yY2UYAiABKAgiFwoVRGVsZXRlTmV0d29ya1Jlc3BvbnNlIhUKE0xpc3ROZXR3b3Jrc1JlcXVlc3QiQgoUTGlzdE5ldHdvcmtzUmVzcG9uc2USKgoIbmV0d29ya3MYASADKAsyGC5raWxkLm5ldHdvcmsudjEuTmV0d29yayJHCghIb3N0UG9ydBIRCglob3N0X3BvcnQYASABKA0SFgoOY29udGFpbmVyX3BvcnQYAiABKA0SEAoIcHJvdG9jb2wYAyABKAki0AEKDUF0dGFjaFJlcXVlc3QSEgoKbmV0d29ya19pZBgBIAEoCRITCgt3b3JrbG9hZF9pZBgCIAEoCRIPCgdhbGlhc2VzGAMgAygJEi0KCmhvc3RfcG9ydHMYBCADKAsyGS5raWxkLm5ldHdvcmsudjEuSG9zdFBvcnQSLQoEa2luZBgFIAEoDjIfLmtpbGQubmV0d29yay52MS5BdHRhY2htZW50S2luZBInCgZsaW1pdHMYBiABKAsyFy5raWxkLm5ldHdvcmsudjEuTGltaXRzIkIKBkxpbWl0cxITCgtpbmdyZXNzX2JwcxgBIAEoBBISCgplZ3Jlc3NfYnBzGAIgASgEEg8KB2Jsb2NrZWQYAyABKAgikgIKCkF0dGFjaG1lbnQSCgoCaWQYASABKAkSEgoKbmV0d29ya19pZBgCIAEoCRITCgt3b3JrbG9hZF9pZBgDIAEoCRItCgRraW5kGAQgASgOMh8ua2lsZC5uZXR3b3JrLnYxLkF0dGFjaG1lbnRLaW5kEgwKBGlwdjQYBSABKAkSDAoEaXB2NhgGIAEoCRISCgpuZXRuc19wYXRoGAcgASgJEhIKCnRhcF9kZXZpY2UYCCABKAkSDwoHYWxpYXNlcxgJIAMoCRInCgZsaW1pdHMYCiABKAsyFy5raWxkLm5ldHdvcmsudjEuTGltaXRzEhAKCHJ4X2J5dGVzGAsgASgEEhAKCHR4X2J5dGVzGAwgASgEIkEKDkF0dGFjaFJlc3BvbnNlEi8KCmF0dGFjaG1lbnQYASABKAsyGy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudCImCg1EZXRhY2hSZXF1ZXN0EhUKDWF0dGFjaG1lbnRfaWQYASABKAkiEAoORGV0YWNoUmVzcG9uc2UiLAoWTGlzdEF0dGFjaG1lbnRzUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJIksKF0xpc3RBdHRhY2htZW50c1Jlc3BvbnNlEjAKC2F0dGFjaG1lbnRzGAEgAygLMhsua2lsZC5uZXR3b3JrLnYxLkF0dGFjaG1lbnQiHwoHV2lyZVJlZhIJCgFhGAEgASgJEgkKAWIYAiABKAkiZwoTV2F0Y2hUcmFmZmljUmVxdWVzdBISCgpuZXR3b3JrX2lkGAEgASgJEicKBXdpcmVzGAIgAygLMhgua2lsZC5uZXR3b3JrLnYxLldpcmVSZWYSEwoLaW50ZXJ2YWxfbXMYAyABKA0idgoKV2lyZVNhbXBsZRIJCgFhGAEgASgJEgkKAWIYAiABKAkSEgoKYV90b19iX2JwcxgDIAEoBBISCgpiX3RvX2FfYnBzGAQgASgEEhQKDGFfdG9fYl9ieXRlcxgFIAEoBBIUCgxiX3RvX2FfYnl0ZXMYBiABKAQiUwoUV2F0Y2hUcmFmZmljUmVzcG9uc2USDwoHdGltZV9tcxgBIAEoAxIqCgV3aXJlcxgCIAMoCzIbLmtpbGQubmV0d29yay52MS5XaXJlU2FtcGxlKoIBCg5BdHRhY2htZW50S2luZBIfChtBVFRBQ0hNRU5UX0tJTkRfVU5TUEVDSUZJRUQQABIZChVBVFRBQ0hNRU5UX0tJTkRfTkVUTlMQARIXChNBVFRBQ0hNRU5UX0tJTkRfVEFQEAISGwoXQVRUQUNITUVOVF9LSU5EX0ZPUkVJR04QAzK/BgoOTmV0d29ya1NlcnZpY2USZAoPR2V0Q2FwYWJpbGl0aWVzEicua2lsZC5uZXR3b3JrLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaKC5raWxkLm5ldHdvcmsudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USTwoIVmFsaWRhdGUSIC5raWxkLm5ldHdvcmsudjEuVmFsaWRhdGVSZXF1ZXN0GiEua2lsZC5uZXR3b3JrLnYxLlZhbGlkYXRlUmVzcG9uc2USXgoNRW5zdXJlTmV0d29yaxIlLmtpbGQubmV0d29yay52MS5FbnN1cmVOZXR3b3JrUmVxdWVzdBomLmtpbGQubmV0d29yay52MS5FbnN1cmVOZXR3b3JrUmVzcG9uc2USXgoNRGVsZXRlTmV0d29yaxIlLmtpbGQubmV0d29yay52MS5EZWxldGVOZXR3b3JrUmVxdWVzdBomLmtpbGQubmV0d29yay52MS5EZWxldGVOZXR3b3JrUmVzcG9uc2USWwoMTGlzdE5ldHdvcmtzEiQua2lsZC5uZXR3b3JrLnYxLkxpc3ROZXR3b3Jrc1JlcXVlc3QaJS5raWxkLm5ldHdvcmsudjEuTGlzdE5ldHdvcmtzUmVzcG9uc2USSQoGQXR0YWNoEh4ua2lsZC5uZXR3b3JrLnYxLkF0dGFjaFJlcXVlc3QaHy5raWxkLm5ldHdvcmsudjEuQXR0YWNoUmVzcG9uc2USSQoGRGV0YWNoEh4ua2lsZC5uZXR3b3JrLnYxLkRldGFjaFJlcXVlc3QaHy5raWxkLm5ldHdvcmsudjEuRGV0YWNoUmVzcG9uc2USZAoPTGlzdEF0dGFjaG1lbnRzEicua2lsZC5uZXR3b3JrLnYxLkxpc3RBdHRhY2htZW50c1JlcXVlc3QaKC5raWxkLm5ldHdvcmsudjEuTGlzdEF0dGFjaG1lbnRzUmVzcG9uc2USXQoMV2F0Y2hUcmFmZmljEiQua2lsZC5uZXR3b3JrLnYxLldhdGNoVHJhZmZpY1JlcXVlc3QaJS5raWxkLm5ldHdvcmsudjEuV2F0Y2hUcmFmZmljUmVzcG9uc2UwAUI5WjdnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL25ldHdvcmsvdjE7bmV0d29ya3YxYgZwcm90bzM", [file_kild_component_v1_component]);
+  fileDesc("Ch1raWxkL25ldHdvcmsvdjEvbmV0d29yay5wcm90bxIPa2lsZC5uZXR3b3JrLnYxIrECCgxDYXBhYmlsaXRpZXMSDAoEaXB2NBgBIAEoCBIMCgRpcHY2GAIgASgIEjkKEGF0dGFjaG1lbnRfa2luZHMYAyADKA4yHy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudEtpbmQSEgoKaG9zdF9wb3J0cxgEIAEoCBILCgNkbnMYBSABKAgSDAoEbWVzaBgGIAEoCBIYChB0cmFmZmljX2NvdW50ZXJzGAcgASgIEhkKEWNyb3NzX2Vudmlyb25tZW50GAggASgIEg4KBmxpbWl0cxgJIAEoCBIYChBlZ3Jlc3NfYWxsb3dsaXN0GAogASgIEhQKDGVncmVzc19wYXRocxgLIAEoCBIXCg9lZ3Jlc3NfY291bnRlcnMYDCABKAgSDQoFcHJvYmUYDSABKAgiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJOChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRIzCgxjYXBhYmlsaXRpZXMYASABKAsyHS5raWxkLm5ldHdvcmsudjEuQ2FwYWJpbGl0aWVzInkKC05ldHdvcmtTcGVjEgoKAmlkGAEgASgJEhIKCnByb2plY3RfaWQYAiABKAkSFgoOZW52aXJvbm1lbnRfaWQYAyABKAkSDAoEaXB2NBgEIAEoCBIMCgRpcHY2GAUgASgIEhYKDnJlYWNoYWJsZV9mcm9tGAYgAygJIpQBCgdOZXR3b3JrEioKBHNwZWMYASABKAsyHC5raWxkLm5ldHdvcmsudjEuTmV0d29ya1NwZWMSEQoJaXB2NF9jaWRyGAIgASgJEhEKCWlwdjZfY2lkchgDIAEoCRIUCgxnYXRld2F5X2lwdjQYBCABKAkSFAoMZ2F0ZXdheV9pcHY2GAUgASgJEgsKA2RucxgGIAEoCSI9Cg9WYWxpZGF0ZVJlcXVlc3QSKgoEc3BlYxgBIAEoCzIcLmtpbGQubmV0d29yay52MS5OZXR3b3JrU3BlYyJHChBWYWxpZGF0ZVJlc3BvbnNlEjMKC2RpYWdub3N0aWNzGAEgASgLMh4ua2lsZC5jb21wb25lbnQudjEuRGlhZ25vc3RpY3MiQgoURW5zdXJlTmV0d29ya1JlcXVlc3QSKgoEc3BlYxgBIAEoCzIcLmtpbGQubmV0d29yay52MS5OZXR3b3JrU3BlYyJCChVFbnN1cmVOZXR3b3JrUmVzcG9uc2USKQoHbmV0d29yaxgBIAEoCzIYLmtpbGQubmV0d29yay52MS5OZXR3b3JrIjEKFERlbGV0ZU5ldHdvcmtSZXF1ZXN0EgoKAmlkGAEgASgJEg0KBWZvcmNlGAIgASgIIhcKFURlbGV0ZU5ldHdvcmtSZXNwb25zZSIVChNMaXN0TmV0d29ya3NSZXF1ZXN0IkIKFExpc3ROZXR3b3Jrc1Jlc3BvbnNlEioKCG5ldHdvcmtzGAEgAygLMhgua2lsZC5uZXR3b3JrLnYxLk5ldHdvcmsiRwoISG9zdFBvcnQSEQoJaG9zdF9wb3J0GAEgASgNEhYKDmNvbnRhaW5lcl9wb3J0GAIgASgNEhAKCHByb3RvY29sGAMgASgJIv8BCg1BdHRhY2hSZXF1ZXN0EhIKCm5ldHdvcmtfaWQYASABKAkSEwoLd29ya2xvYWRfaWQYAiABKAkSDwoHYWxpYXNlcxgDIAMoCRItCgpob3N0X3BvcnRzGAQgAygLMhkua2lsZC5uZXR3b3JrLnYxLkhvc3RQb3J0Ei0KBGtpbmQYBSABKA4yHy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudEtpbmQSJwoGbGltaXRzGAYgASgLMhcua2lsZC5uZXR3b3JrLnYxLkxpbWl0cxItCgZlZ3Jlc3MYByABKAsyHS5raWxkLm5ldHdvcmsudjEuRWdyZXNzUG9saWN5IngKDEVncmVzc1BvbGljeRIRCglhbGxvd2xpc3QYASABKAgSEwoLYWxsb3dfY2lkcnMYAiADKAkSFQoNYWxsb3dfZG9tYWlucxgDIAMoCRIpCgRwYXRoGAQgASgLMhsua2lsZC5uZXR3b3JrLnYxLkVncmVzc1BhdGgiZgoKRWdyZXNzUGF0aBIKCgJpZBgBIAEoCRIxCgl3aXJlZ3VhcmQYAiABKAsyHi5raWxkLm5ldHdvcmsudjEuV2lyZUd1YXJkUGF0aBIZChFyZWRpcmVjdF90Y3BfcG9ydBgDIAEoDSKfAQoNV2lyZUd1YXJkUGF0aBITCgtwcml2YXRlX2tleRgBIAEoCRIPCgdhZGRyZXNzGAIgASgJEhcKD3BlZXJfcHVibGljX2tleRgDIAEoCRIQCghlbmRwb2ludBgEIAEoCRILCgNtdHUYBSABKA0SGQoRa2VlcGFsaXZlX3NlY29uZHMYBiABKA0SFQoNcHJlc2hhcmVkX2tleRgHIAEoCSJCCgZMaW1pdHMSEwoLaW5ncmVzc19icHMYASABKAQSEgoKZWdyZXNzX2JwcxgCIAEoBBIPCgdibG9ja2VkGAMgASgIIvMCCgpBdHRhY2htZW50EgoKAmlkGAEgASgJEhIKCm5ldHdvcmtfaWQYAiABKAkSEwoLd29ya2xvYWRfaWQYAyABKAkSLQoEa2luZBgEIAEoDjIfLmtpbGQubmV0d29yay52MS5BdHRhY2htZW50S2luZBIMCgRpcHY0GAUgASgJEgwKBGlwdjYYBiABKAkSEgoKbmV0bnNfcGF0aBgHIAEoCRISCgp0YXBfZGV2aWNlGAggASgJEg8KB2FsaWFzZXMYCSADKAkSJwoGbGltaXRzGAogASgLMhcua2lsZC5uZXR3b3JrLnYxLkxpbWl0cxIQCghyeF9ieXRlcxgLIAEoBBIQCgh0eF9ieXRlcxgMIAEoBBItCgZlZ3Jlc3MYDSABKAsyHS5raWxkLm5ldHdvcmsudjEuRWdyZXNzUG9saWN5EhcKD2VncmVzc190eF9ieXRlcxgOIAEoBBIXCg9lZ3Jlc3NfcnhfYnl0ZXMYDyABKAQiQQoOQXR0YWNoUmVzcG9uc2USLwoKYXR0YWNobWVudBgBIAEoCzIbLmtpbGQubmV0d29yay52MS5BdHRhY2htZW50IiYKDURldGFjaFJlcXVlc3QSFQoNYXR0YWNobWVudF9pZBgBIAEoCSIQCg5EZXRhY2hSZXNwb25zZSIsChZMaXN0QXR0YWNobWVudHNSZXF1ZXN0EhIKCm5ldHdvcmtfaWQYASABKAkiSwoXTGlzdEF0dGFjaG1lbnRzUmVzcG9uc2USMAoLYXR0YWNobWVudHMYASADKAsyGy5raWxkLm5ldHdvcmsudjEuQXR0YWNobWVudCIfCgdXaXJlUmVmEgkKAWEYASABKAkSCQoBYhgCIAEoCSJnChNXYXRjaFRyYWZmaWNSZXF1ZXN0EhIKCm5ldHdvcmtfaWQYASABKAkSJwoFd2lyZXMYAiADKAsyGC5raWxkLm5ldHdvcmsudjEuV2lyZVJlZhITCgtpbnRlcnZhbF9tcxgDIAEoDSJ2CgpXaXJlU2FtcGxlEgkKAWEYASABKAkSCQoBYhgCIAEoCRISCgphX3RvX2JfYnBzGAMgASgEEhIKCmJfdG9fYV9icHMYBCABKAQSFAoMYV90b19iX2J5dGVzGAUgASgEEhQKDGJfdG9fYV9ieXRlcxgGIAEoBCJTChRXYXRjaFRyYWZmaWNSZXNwb25zZRIPCgd0aW1lX21zGAEgASgDEioKBXdpcmVzGAIgAygLMhsua2lsZC5uZXR3b3JrLnYxLldpcmVTYW1wbGUicgoMUHJvYmVSZXF1ZXN0EhIKCm5ldHdvcmtfaWQYASABKAkSCwoDdXJsGAIgASgJEi0KBmVncmVzcxgDIAEoCzIdLmtpbGQubmV0d29yay52MS5FZ3Jlc3NQb2xpY3kSEgoKdGltZW91dF9tcxgEIAEoDSI8Cg1Qcm9iZVJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoDRIMCgRib2R5GAIgASgJEg0KBWVycm9yGAMgASgJKoIBCg5BdHRhY2htZW50S2luZBIfChtBVFRBQ0hNRU5UX0tJTkRfVU5TUEVDSUZJRUQQABIZChVBVFRBQ0hNRU5UX0tJTkRfTkVUTlMQARIXChNBVFRBQ0hNRU5UX0tJTkRfVEFQEAISGwoXQVRUQUNITUVOVF9LSU5EX0ZPUkVJR04QAzKHBwoOTmV0d29ya1NlcnZpY2USZAoPR2V0Q2FwYWJpbGl0aWVzEicua2lsZC5uZXR3b3JrLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaKC5raWxkLm5ldHdvcmsudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USTwoIVmFsaWRhdGUSIC5raWxkLm5ldHdvcmsudjEuVmFsaWRhdGVSZXF1ZXN0GiEua2lsZC5uZXR3b3JrLnYxLlZhbGlkYXRlUmVzcG9uc2USXgoNRW5zdXJlTmV0d29yaxIlLmtpbGQubmV0d29yay52MS5FbnN1cmVOZXR3b3JrUmVxdWVzdBomLmtpbGQubmV0d29yay52MS5FbnN1cmVOZXR3b3JrUmVzcG9uc2USXgoNRGVsZXRlTmV0d29yaxIlLmtpbGQubmV0d29yay52MS5EZWxldGVOZXR3b3JrUmVxdWVzdBomLmtpbGQubmV0d29yay52MS5EZWxldGVOZXR3b3JrUmVzcG9uc2USWwoMTGlzdE5ldHdvcmtzEiQua2lsZC5uZXR3b3JrLnYxLkxpc3ROZXR3b3Jrc1JlcXVlc3QaJS5raWxkLm5ldHdvcmsudjEuTGlzdE5ldHdvcmtzUmVzcG9uc2USSQoGQXR0YWNoEh4ua2lsZC5uZXR3b3JrLnYxLkF0dGFjaFJlcXVlc3QaHy5raWxkLm5ldHdvcmsudjEuQXR0YWNoUmVzcG9uc2USSQoGRGV0YWNoEh4ua2lsZC5uZXR3b3JrLnYxLkRldGFjaFJlcXVlc3QaHy5raWxkLm5ldHdvcmsudjEuRGV0YWNoUmVzcG9uc2USZAoPTGlzdEF0dGFjaG1lbnRzEicua2lsZC5uZXR3b3JrLnYxLkxpc3RBdHRhY2htZW50c1JlcXVlc3QaKC5raWxkLm5ldHdvcmsudjEuTGlzdEF0dGFjaG1lbnRzUmVzcG9uc2USXQoMV2F0Y2hUcmFmZmljEiQua2lsZC5uZXR3b3JrLnYxLldhdGNoVHJhZmZpY1JlcXVlc3QaJS5raWxkLm5ldHdvcmsudjEuV2F0Y2hUcmFmZmljUmVzcG9uc2UwARJGCgVQcm9iZRIdLmtpbGQubmV0d29yay52MS5Qcm9iZVJlcXVlc3QaHi5raWxkLm5ldHdvcmsudjEuUHJvYmVSZXNwb25zZUI5WjdnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL25ldHdvcmsvdjE7bmV0d29ya3YxYgZwcm90bzM", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.network.v1.Capabilities
@@ -75,6 +75,36 @@ export type Capabilities = Message<"kild.network.v1.Capabilities"> & {
    * @generated from field: bool limits = 9;
    */
   limits: boolean;
+
+  /**
+   * Egress (D89).
+   *
+   * honours EgressPolicy.allowlist, allow_cidrs and allow_domains
+   *
+   * @generated from field: bool egress_allowlist = 10;
+   */
+  egressAllowlist: boolean;
+
+  /**
+   * honours EgressPolicy.path (WireGuard next hop, TCP redirect)
+   *
+   * @generated from field: bool egress_paths = 11;
+   */
+  egressPaths: boolean;
+
+  /**
+   * reports Attachment.egress_tx_bytes / egress_rx_bytes
+   *
+   * @generated from field: bool egress_counters = 12;
+   */
+  egressCounters: boolean;
+
+  /**
+   * implements Probe
+   *
+   * @generated from field: bool probe = 13;
+   */
+  probe: boolean;
 };
 
 /**
@@ -409,6 +439,15 @@ export type AttachRequest = Message<"kild.network.v1.AttachRequest"> & {
    * @generated from field: kild.network.v1.Limits limits = 6;
    */
   limits?: Limits | undefined;
+
+  /**
+   * What the workload may reach outside its environment network and the
+   * path it takes (D89). Unset: the node's policy, out through the host.
+   * Attach again to change it in place.
+   *
+   * @generated from field: kild.network.v1.EgressPolicy egress = 7;
+   */
+  egress?: EgressPolicy | undefined;
 };
 
 /**
@@ -417,6 +456,151 @@ export type AttachRequest = Message<"kild.network.v1.AttachRequest"> & {
  */
 export const AttachRequestSchema: GenMessage<AttachRequest> = /*@__PURE__*/
   messageDesc(file_kild_network_v1_network, 14);
+
+/**
+ * EgressPolicy is the core's egress policy for one workload (D89). The node's
+ * deny list (metadata, private and special-purpose ranges) always applies
+ * first; an allow-list cannot reopen what it denies.
+ *
+ * @generated from message kild.network.v1.EgressPolicy
+ */
+export type EgressPolicy = Message<"kild.network.v1.EgressPolicy"> & {
+  /**
+   * Only allow_cidrs and the addresses allow_domains resolve to may be
+   * reached; DNS to the network's resolver always works.
+   *
+   * @generated from field: bool allowlist = 1;
+   */
+  allowlist: boolean;
+
+  /**
+   * "203.0.113.0/24", "2001:db8::/32", "198.51.100.7"
+   *
+   * @generated from field: repeated string allow_cidrs = 2;
+   */
+  allowCidrs: string[];
+
+  /**
+   * Names the workload may reach once it has resolved them through the
+   * network's resolver: "api.stripe.com", "*.github.com" (any depth below).
+   *
+   * @generated from field: repeated string allow_domains = 3;
+   */
+  allowDomains: string[];
+
+  /**
+   * The path out. Unset: masquerade through the host (e/direct).
+   *
+   * @generated from field: kild.network.v1.EgressPath path = 4;
+   */
+  path?: EgressPath | undefined;
+};
+
+/**
+ * Describes the message kild.network.v1.EgressPolicy.
+ * Use `create(EgressPolicySchema)` to create a new message.
+ */
+export const EgressPolicySchema: GenMessage<EgressPolicy> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 15);
+
+/**
+ * EgressPath is how an egress component's traffic leaves (D89). Exactly one
+ * of wireguard and redirect_tcp_port is set.
+ *
+ * @generated from message kild.network.v1.EgressPath
+ */
+export type EgressPath = Message<"kild.network.v1.EgressPath"> & {
+  /**
+   * Stable per egress instance and project: workloads with the same id share
+   * one device or redirect.
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * l3: a WireGuard tunnel the network component brings up as its own
+   * device, with a routing table and a firewall mark for this path.
+   *
+   * @generated from field: kild.network.v1.WireGuardPath wireguard = 2;
+   */
+  wireguard?: WireGuardPath | undefined;
+
+  /**
+   * l7: every TCP connection leaving is redirected to this port on the
+   * network's gateway address, where the egress component's transparent
+   * proxy reads the original destination. UDP other than DNS is refused.
+   *
+   * @generated from field: uint32 redirect_tcp_port = 3;
+   */
+  redirectTcpPort: number;
+};
+
+/**
+ * Describes the message kild.network.v1.EgressPath.
+ * Use `create(EgressPathSchema)` to create a new message.
+ */
+export const EgressPathSchema: GenMessage<EgressPath> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 16);
+
+/**
+ * @generated from message kild.network.v1.WireGuardPath
+ */
+export type WireGuardPath = Message<"kild.network.v1.WireGuardPath"> & {
+  /**
+   * base64; travels only over the component socket
+   *
+   * @generated from field: string private_key = 1;
+   */
+  privateKey: string;
+
+  /**
+   * the tunnel address with its prefix, "10.73.0.2/32"
+   *
+   * @generated from field: string address = 2;
+   */
+  address: string;
+
+  /**
+   * @generated from field: string peer_public_key = 3;
+   */
+  peerPublicKey: string;
+
+  /**
+   * "gw.example.com:51820"
+   *
+   * @generated from field: string endpoint = 4;
+   */
+  endpoint: string;
+
+  /**
+   * 0: 1420
+   *
+   * @generated from field: uint32 mtu = 5;
+   */
+  mtu: number;
+
+  /**
+   * 0: 25
+   *
+   * @generated from field: uint32 keepalive_seconds = 6;
+   */
+  keepaliveSeconds: number;
+
+  /**
+   * optional
+   *
+   * @generated from field: string preshared_key = 7;
+   */
+  presharedKey: string;
+};
+
+/**
+ * Describes the message kild.network.v1.WireGuardPath.
+ * Use `create(WireGuardPathSchema)` to create a new message.
+ */
+export const WireGuardPathSchema: GenMessage<WireGuardPath> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 17);
 
 /**
  * Limits apply to one attachment. Zero means unlimited.
@@ -451,7 +635,7 @@ export type Limits = Message<"kild.network.v1.Limits"> & {
  * Use `create(LimitsSchema)` to create a new message.
  */
 export const LimitsSchema: GenMessage<Limits> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 15);
+  messageDesc(file_kild_network_v1_network, 18);
 
 /**
  * @generated from message kild.network.v1.Attachment
@@ -520,6 +704,25 @@ export type Attachment = Message<"kild.network.v1.Attachment"> & {
    * @generated from field: uint64 tx_bytes = 12;
    */
   txBytes: bigint;
+
+  /**
+   * @generated from field: kild.network.v1.EgressPolicy egress = 13;
+   */
+  egress?: EgressPolicy | undefined;
+
+  /**
+   * Bytes sent to (tx) and received from (rx) destinations outside the
+   * environment network since it was attached: what egress accounting bills
+   * (D89). Same reset rule as rx_bytes.
+   *
+   * @generated from field: uint64 egress_tx_bytes = 14;
+   */
+  egressTxBytes: bigint;
+
+  /**
+   * @generated from field: uint64 egress_rx_bytes = 15;
+   */
+  egressRxBytes: bigint;
 };
 
 /**
@@ -527,7 +730,7 @@ export type Attachment = Message<"kild.network.v1.Attachment"> & {
  * Use `create(AttachmentSchema)` to create a new message.
  */
 export const AttachmentSchema: GenMessage<Attachment> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 16);
+  messageDesc(file_kild_network_v1_network, 19);
 
 /**
  * @generated from message kild.network.v1.AttachResponse
@@ -544,7 +747,7 @@ export type AttachResponse = Message<"kild.network.v1.AttachResponse"> & {
  * Use `create(AttachResponseSchema)` to create a new message.
  */
 export const AttachResponseSchema: GenMessage<AttachResponse> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 17);
+  messageDesc(file_kild_network_v1_network, 20);
 
 /**
  * @generated from message kild.network.v1.DetachRequest
@@ -561,7 +764,7 @@ export type DetachRequest = Message<"kild.network.v1.DetachRequest"> & {
  * Use `create(DetachRequestSchema)` to create a new message.
  */
 export const DetachRequestSchema: GenMessage<DetachRequest> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 18);
+  messageDesc(file_kild_network_v1_network, 21);
 
 /**
  * @generated from message kild.network.v1.DetachResponse
@@ -574,7 +777,7 @@ export type DetachResponse = Message<"kild.network.v1.DetachResponse"> & {
  * Use `create(DetachResponseSchema)` to create a new message.
  */
 export const DetachResponseSchema: GenMessage<DetachResponse> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 19);
+  messageDesc(file_kild_network_v1_network, 22);
 
 /**
  * @generated from message kild.network.v1.ListAttachmentsRequest
@@ -593,7 +796,7 @@ export type ListAttachmentsRequest = Message<"kild.network.v1.ListAttachmentsReq
  * Use `create(ListAttachmentsRequestSchema)` to create a new message.
  */
 export const ListAttachmentsRequestSchema: GenMessage<ListAttachmentsRequest> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 20);
+  messageDesc(file_kild_network_v1_network, 23);
 
 /**
  * @generated from message kild.network.v1.ListAttachmentsResponse
@@ -610,7 +813,7 @@ export type ListAttachmentsResponse = Message<"kild.network.v1.ListAttachmentsRe
  * Use `create(ListAttachmentsResponseSchema)` to create a new message.
  */
 export const ListAttachmentsResponseSchema: GenMessage<ListAttachmentsResponse> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 21);
+  messageDesc(file_kild_network_v1_network, 24);
 
 /**
  * @generated from message kild.network.v1.WireRef
@@ -634,7 +837,7 @@ export type WireRef = Message<"kild.network.v1.WireRef"> & {
  * Use `create(WireRefSchema)` to create a new message.
  */
 export const WireRefSchema: GenMessage<WireRef> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 22);
+  messageDesc(file_kild_network_v1_network, 25);
 
 /**
  * @generated from message kild.network.v1.WatchTrafficRequest
@@ -665,7 +868,7 @@ export type WatchTrafficRequest = Message<"kild.network.v1.WatchTrafficRequest">
  * Use `create(WatchTrafficRequestSchema)` to create a new message.
  */
 export const WatchTrafficRequestSchema: GenMessage<WatchTrafficRequest> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 23);
+  messageDesc(file_kild_network_v1_network, 26);
 
 /**
  * @generated from message kild.network.v1.WireSample
@@ -712,7 +915,7 @@ export type WireSample = Message<"kild.network.v1.WireSample"> & {
  * Use `create(WireSampleSchema)` to create a new message.
  */
 export const WireSampleSchema: GenMessage<WireSample> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 24);
+  messageDesc(file_kild_network_v1_network, 27);
 
 /**
  * @generated from message kild.network.v1.WatchTrafficResponse
@@ -734,7 +937,78 @@ export type WatchTrafficResponse = Message<"kild.network.v1.WatchTrafficResponse
  * Use `create(WatchTrafficResponseSchema)` to create a new message.
  */
 export const WatchTrafficResponseSchema: GenMessage<WatchTrafficResponse> = /*@__PURE__*/
-  messageDesc(file_kild_network_v1_network, 25);
+  messageDesc(file_kild_network_v1_network, 28);
+
+/**
+ * @generated from message kild.network.v1.ProbeRequest
+ */
+export type ProbeRequest = Message<"kild.network.v1.ProbeRequest"> & {
+  /**
+   * @generated from field: string network_id = 1;
+   */
+  networkId: string;
+
+  /**
+   * http or https
+   *
+   * @generated from field: string url = 2;
+   */
+  url: string;
+
+  /**
+   * the policy to probe with; unset: the node's default
+   *
+   * @generated from field: kild.network.v1.EgressPolicy egress = 3;
+   */
+  egress?: EgressPolicy | undefined;
+
+  /**
+   * 0: 10 seconds
+   *
+   * @generated from field: uint32 timeout_ms = 4;
+   */
+  timeoutMs: number;
+};
+
+/**
+ * Describes the message kild.network.v1.ProbeRequest.
+ * Use `create(ProbeRequestSchema)` to create a new message.
+ */
+export const ProbeRequestSchema: GenMessage<ProbeRequest> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 29);
+
+/**
+ * @generated from message kild.network.v1.ProbeResponse
+ */
+export type ProbeResponse = Message<"kild.network.v1.ProbeResponse"> & {
+  /**
+   * HTTP status; 0 when the request failed
+   *
+   * @generated from field: uint32 status = 1;
+   */
+  status: number;
+
+  /**
+   * the first 4 KiB
+   *
+   * @generated from field: string body = 2;
+   */
+  body: string;
+
+  /**
+   * why it failed, and how to fix it
+   *
+   * @generated from field: string error = 3;
+   */
+  error: string;
+};
+
+/**
+ * Describes the message kild.network.v1.ProbeResponse.
+ * Use `create(ProbeResponseSchema)` to create a new message.
+ */
+export const ProbeResponseSchema: GenMessage<ProbeResponse> = /*@__PURE__*/
+  messageDesc(file_kild_network_v1_network, 30);
 
 /**
  * @generated from enum kild.network.v1.AttachmentKind
@@ -848,6 +1122,17 @@ export const NetworkService: GenService<{
     methodKind: "server_streaming";
     input: typeof WatchTrafficRequestSchema;
     output: typeof WatchTrafficResponseSchema;
+  },
+  /**
+   * Fetch a URL from inside the network, the way a workload with the given
+   * egress policy would (D89): "which address does the outside see?".
+   *
+   * @generated from rpc kild.network.v1.NetworkService.Probe
+   */
+  probe: {
+    methodKind: "unary";
+    input: typeof ProbeRequestSchema;
+    output: typeof ProbeResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_network_v1_network, 0);

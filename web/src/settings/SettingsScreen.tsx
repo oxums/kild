@@ -8,10 +8,15 @@
 // edits at that scope. Changes preview live and save in the background
 // (sliders debounced by ui.settings.debounce), rolling back with a toast if the
 // server refuses.
+import { ForgeSourcesSection } from "@/sources/ForgeSourcesSection";
+import { ImportsCard } from "@/imports/ImportsCard";
+import { StatusPageCard } from "@/statuspage/StatusPageCard";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Activity,
+  Download,
+  GitBranch,
   Archive,
   SunMoon,
   Share2,
@@ -110,6 +115,9 @@ const GROUPS: Record<string, GroupMeta> = {
   "ui.mock": { title: "Demo data", icon: FlaskConical, blurb: "The in-browser backend used with ?mock=1." },
   "ui.components": { title: "Components", icon: Box, blurb: "Every mounted component. Open one to change its configuration; search finds their fields too.", preview: () => <ComponentsSettingsCard /> },
   "sources.github": { title: "Sources", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
+  "sources.forge": { title: "GitLab, Gitea & git", icon: GitBranch, blurb: "Sources besides GitHub: GitLab, Gitea, Forgejo and plain git with deploy keys.", preview: () => <ForgeSourcesSection /> },
+  "imports.api": { title: "Imports", icon: Download, blurb: "Bring a project over from Railway, Heroku or CapRover.", preview: () => <ImportsCard /> },
+  "statuspage.page": { title: "Status page", icon: Activity, blurb: "A public page with component and service health and your incident notes.", preview: () => <StatusPageCard /> },
   "ui.backups": { title: "Backups", icon: Archive, blurb: "Backups, restores and instance export. Destinations and every policy are on their own page.", preview: () => <BackupsSettingsCard /> },
   "ui.cache": { title: "Build cache", icon: HardDrive, blurb: "Build cache usage and hit rates, the registry's pull-through cache, and image auto-updates are on their own page.", preview: () => <CacheSettingsCard /> },
   "ui.updates": { title: "App updates", icon: RefreshCcwDot, blurb: "New versions of deployed images and templates, on their own page.", preview: () => <UpdatesSettingsCard /> },

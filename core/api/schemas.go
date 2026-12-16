@@ -57,6 +57,7 @@ var serviceGroups = x{
 	"Resources":  x{"icon": "cpu", "description": "Replicas, CPU and memory.", "docs": docs + "#resources", "order": 5},
 	"Bandwidth":  x{"icon": "arrow-down-up", "description": "Speed limits and a traffic quota.", "docs": docs + "#bandwidth", "order": 6},
 	"Networking": x{"icon": "globe", "description": "Private hostname, public domains, TCP and UDP ports.", "docs": docs + "#networking", "order": 7},
+	"Egress":     x{"icon": "shield-check", "description": "Where it may connect to on the internet (D89).", "docs": docs + "#egress", "order": 7.5},
 	"Teardown":   x{"icon": "power", "description": "What happens to the old deployment when a new one starts.", "docs": docs + "#teardown", "order": 8},
 	"Updates":    x{"icon": "refresh-ccw-dot", "description": "Follow the image's tag and pick up new versions (services deployed from an image).", "docs": docs + "#image-updates", "order": 9},
 	"Superuser":  superuserGroup(10),
@@ -120,12 +121,13 @@ var serviceSchema = mustJSON(map[string]any{
 		}}},
 		"ciCheckNames": x{"x-kild-impact": "none", "type": "array", "items": x{"type": "string"}, "title": "Check names", "description": "Check run or status names, exactly as GitHub shows them. Failed checks skip the push; skipped or neutral ones never block.", "x-ui": x{"widget": "stringlist", "placeholder": "Add a check, e.g. test", "group": "Source", "order": 7, "showIf": x{"repo": true, "waitForCi": true, "ciChecks": "named"}}},
 		// Build
-		"builder": x{"x-kild-impact": "deploy", "type": "string", "title": "Builder", "enum": []string{"auto", "dockerfile", "buildpacks", "static", "actions"}, "default": "auto", "x-ui": x{"widget": "richselect", "group": "Build", "order": 1, "options": []x{
+		"builder": x{"x-kild-impact": "deploy", "type": "string", "title": "Builder", "enum": []string{"auto", "dockerfile", "buildpacks", "static", "actions", "nixpacks"}, "default": "auto", "x-ui": x{"widget": "richselect", "group": "Build", "order": 1, "options": []x{
 			opt("auto", "Auto-detect", "Uses the Dockerfile if there is one, else buildpacks.", "Default", "accent", docs+"#builders", "sparkles"),
 			opt("dockerfile", "Dockerfile", "Builds your Dockerfile with BuildKit.", "", "", docs+"#builders", "svgl:docker"),
 			opt("buildpacks", "Buildpacks", "Detects the language and builds without a Dockerfile.", "", "", docs+"#builders", "layers"),
 			opt("static", "Static site", "Serves a folder of files with a small web server.", "", "", docs+"#builders", "globe"),
 			opt("actions", "GitHub Actions artifact", "Runs the executable your workflow uploaded; no build here (b/gh).", "", "", docs+"#builders", "svgl:github"),
+			opt("nixpacks", "Nixpacks", "For projects with a nixpacks.toml. Legacy: Railpack is its successor (b/nixpacks).", "Legacy", "", docs+"#builders", "snowflake"),
 		}}},
 		// Build: GitHub Actions artifact (b/gh, D9)
 		"ghWorkflow":     x{"x-kild-impact": "deploy", "type": "string", "title": "Workflow", "description": "Workflow file or name whose run uploads the artifact. A failed run skips the deploy.", "x-ui": x{"placeholder": "build.yml", "group": "Build", "order": 2, "showIf": x{"builder": "actions"}}},
@@ -189,10 +191,18 @@ var serviceSchema = mustJSON(map[string]any{
 		}}},
 		// Networking
 		"domains": x{"x-kild-impact": "restart", "type": "array", "title": "Public domains", "items": x{"type": "object", "properties": x{
-			"kind": x{"type": "string", "enum": []string{"generated", "custom", "tcp", "udp"}}, "host": x{"type": "string"},
+			"kind": x{"type": "string", "enum": []string{"generated", "custom", "tcp", "udp", "tunnel"}}, "host": x{"type": "string"}, "exposure": x{"type": "string", "description": "Tunnel domains (D88): the exposure instance (n/cf or n/ts) that publishes host, with no public port."},
 			"port": x{"type": "integer", "minimum": 1, "maximum": 65535}, "publicPort": x{"type": "integer", "minimum": 1, "maximum": 65535},
-			"targetPort": x{"type": "integer", "minimum": 0, "maximum": 65535, "description": "Generated and custom domains: the port inside the service this domain reaches. 0 or absent: the service's PORT (D73)."},
+			"targetPort":    x{"type": "integer", "minimum": 0, "maximum": 65535, "description": "Generated and custom domains: the port inside the service this domain reaches. 0 or absent: the service's PORT (D73)."},
+			"proxyProtocol": x{"type": "boolean", "description": "TCP ports: each connection reaches the app with a PROXY protocol v2 header carrying the client's address (D98). The app must expect it (Minecraft via Velocity/BungeeCord or a proxy-protocol plugin, nginx `proxy_protocol`, HAProxy `accept-proxy`)."},
 		}}, "x-ui": x{"widget": "domains", "group": "Networking", "order": 1}},
+		// Egress (D89, core/egress)
+		"egressMode": x{"x-kild-impact": "restart", "type": "string", "title": "Outbound connections", "enum": []string{"inherit", "open", "allowlist"}, "default": "inherit", "x-ui": x{"widget": "richselect", "group": "Egress", "order": 1, "options": []x{
+			opt("inherit", "Project's policy", "Follow egress.mode of the project (Project → Egress).", "Default", "accent"),
+			opt("open", "Anywhere public", "Any public address; private ranges and cloud metadata stay blocked. Not above a project allow-list: that is a hard limit."),
+			opt("allowlist", "Allow-list only", "Only the names and ranges below. Under a project allow-list, only those inside it.", "Strict", "warn"),
+		}}},
+		"egressAllow": x{"x-kild-impact": "restart", "type": "array", "items": x{"type": "string", "maxLength": 253}, "maxItems": 256, "title": "Allowed destinations", "description": "Names (api.stripe.com, *.github.com) and address ranges (203.0.113.0/24). Under a project allow-list they can only narrow it: entries outside it are ignored.", "x-ui": x{"widget": "stringlist", "placeholder": "Add a name or range, e.g. api.stripe.com", "group": "Egress", "order": 2, "showIf": x{"egressMode": []string{"inherit", "allowlist"}}, "help": "Used while an allow-list applies: this service's mode is Allow-list only, or it follows a project whose mode is."}},
 		// Teardown
 		"teardownEnabled": x{"x-kild-impact": "restart", "type": "boolean", "title": "Drain the old deployment", "description": "Keep the old deployment serving for a while after the new one is healthy, then stop it.", "default": false, "x-ui": x{"group": "Teardown", "order": 1}},
 		"drainingSeconds": x{"x-kild-impact": "restart", "type": "integer", "title": "Draining", "default": 10, "minimum": 0, "maximum": 3600, "x-ui": x{"unit": "s", "group": "Teardown", "order": 2, "help": "Old and new serve together this long.", "showIf": x{"teardownEnabled": true}}},
@@ -257,6 +267,9 @@ func checkConfig(k domain.ResourceKind, cfg map[string]any) error {
 	if len(set) == 0 {
 		return nil
 	}
+	if err := checkEgressConfig(set); err != nil { // egressAllow (ops_egress.go, D89)
+		return err
+	}
 	if checkRouterConfig != nil { // routerRules and errorPages (ops_router.go)
 		if err := checkRouterConfig(k, set); err != nil {
 			return err
@@ -271,7 +284,10 @@ func checkConfig(k domain.ResourceKind, cfg map[string]any) error {
 				return fmt.Errorf("%w: config.domains.%d.targetPort: a %s port forwards to its port; set port (the port inside the service) and leave targetPort out, it is for web domains only", store.ErrInvalid, i, kind)
 			}
 			host, _ := m["host"].(string)
-			if kind != "generated" && kind != "custom" || host == "" {
+			if exp, _ := m["exposure"].(string); kind == "tunnel" && (host == "" || exp == "") { // D88
+				return fmt.Errorf("%w: config.domains.%d: a tunnel domain needs host (the public name) and exposure (the Cloudflare Tunnel or Tailscale instance that publishes it); pick both in Networking → Add domain → Through a tunnel", store.ErrInvalid, i)
+			}
+			if kind != "generated" && kind != "custom" && kind != "tunnel" || host == "" {
 				continue
 			}
 			host = strings.ToLower(host)

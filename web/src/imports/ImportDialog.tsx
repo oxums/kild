@@ -1,0 +1,247 @@
+// Import a Railway, Heroku or CapRover project: fill in what the platform
+// gives you, preview what Kild would stage (and the report of what it can't
+// map, with the fix for each), then stage it in your draft. Nothing deploys
+// until the changeset is applied, so staging needs no confirmation.
+import { useQuery } from "@tanstack/react-query";
+import { AlertTriangle, ArrowRight, Boxes, Check, Code2, Database, Download, GitBranch, Globe, Info, Package } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useState } from "react";
+import { projectsQuery, qk } from "@/api/queries";
+import { queryClient } from "@/app/queryClient";
+import { useSpring } from "@/lib/motion";
+import { cn } from "@/lib/cn";
+import { errorText } from "@/panel/ops";
+import { Button } from "@/ui/button";
+import { Dialog } from "@/ui/dialog";
+import { Field, Input, Textarea } from "@/ui/input";
+import { Segmented } from "@/ui/segmented";
+import { Select } from "@/ui/select";
+import { toast } from "@/ui/toast";
+import { useContextMenu } from "@/ui/context-menu";
+import { importsApi, type ImportFrom, type ImportInput, type ImportPreview, type PlanResource } from "./api";
+
+const FROM: { value: ImportFrom; label: string; blurb: string }[] = [
+  { value: "railway", label: "Railway", blurb: "Reads the project over Railway's API with a token you paste (used once, never stored), or a railway.json." },
+  { value: "heroku", label: "Heroku", blurb: "From app.json, the Procfile and the app's config vars (heroku config --json). Add-on databases become Kild databases." },
+  { value: "caprover", label: "CapRover", blurb: "A captain-definition, or a one-click app (v4 YAML)." },
+];
+
+type Fields = Record<string, string>;
+
+function inputOf(from: ImportFrom, f: Fields): ImportInput {
+  if (from === "railway")
+    return { from, railway: { token: f.token, projectId: f.projectId, environment: f.environment, config: f.config, name: f.name, repository: f.repository } };
+  if (from === "heroku") return { from, heroku: { appJson: f.appJson, procfile: f.procfile, configVars: f.configVars, repository: f.repository, branch: f.branch } };
+  return { from, caprover: { definition: f.definition ?? "", appName: f.appName, repository: f.repository, branch: f.branch } };
+}
+
+export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: boolean; onOpenChange(o: boolean): void; envId?: string }) {
+  const [from, setFrom] = useState<ImportFrom>("railway");
+  const [fields, setFields] = useState<Fields>({});
+  const [envId, setEnvId] = useState(initialEnv ?? "");
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [skip, setSkip] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const spring = useSpring("snappy");
+  const projects = useQuery(projectsQuery).data;
+  const set = (k: string) => (e: { target: { value: string } }) => setFields((f) => ({ ...f, [k]: e.target.value }));
+  const envItems = (projects?.environments ?? []).map((e) => ({ value: e.id, label: `${projects?.projects.find((p) => p.id === e.projectId)?.name ?? "?"} · ${e.name}` }));
+
+  const run = async () => {
+    setError("");
+    try {
+      setPreview(await importsApi.preview(envId, inputOf(from, fields)));
+      setSkip([]);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  const stage = async () => {
+    if (!preview) return;
+    try {
+      const out = await importsApi.stage(envId, preview.result, skip);
+      await queryClient.invalidateQueries({ queryKey: qk.env(envId) });
+      toast({ tone: "success", title: `Staged ${Object.keys(out.ids).length} resources`, description: "They are in your draft. Review the changeset and apply it to deploy." });
+      onOpenChange(false);
+      setPreview(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const f = (k: string, label: string, hint?: string, opts: { area?: boolean; secret?: boolean; placeholder?: string } = {}) => (
+    <Field label={label} hint={hint} htmlFor={`imp-${k}`}>
+      {opts.area ? (
+        <Textarea id={`imp-${k}`} mono value={fields[k] ?? ""} onChange={set(k)} placeholder={opts.placeholder} className="max-h-48" />
+      ) : (
+        <Input id={`imp-${k}`} type={opts.secret ? "password" : "text"} autoComplete="off" value={fields[k] ?? ""} onChange={set(k)} placeholder={opts.placeholder} />
+      )}
+    </Field>
+  );
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onOpenChange}
+      size="lg"
+      title="Import a project"
+      description="Converts it to a Kild template you can check, then stages it in your draft. Nothing is applied automatically."
+      footer={
+        preview ? (
+          <>
+            <Button variant="ghost" onClick={() => setPreview(null)}>
+              Back
+            </Button>
+            <Button variant="primary" icon={Download} disabled={preview.plan.resources.length === skip.length} onClick={stage}>
+              Stage {preview.plan.resources.length - skip.length} in draft
+            </Button>
+          </>
+        ) : (
+          <Button variant="primary" iconRight={ArrowRight} disabled={!envId} onClick={run}>
+            Preview
+          </Button>
+        )
+      }
+    >
+      <AnimatePresence mode="popLayout" initial={false}>
+        {preview ? (
+          <motion.div key="preview" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={spring}>
+            <PreviewView p={preview} skip={skip} onSkip={setSkip} />
+          </motion.div>
+        ) : (
+          <motion.div key="form" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={spring} className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <Segmented aria-label="Platform" value={from} onChange={setFrom} items={FROM.map(({ value, label }) => ({ value, label }))} />
+              <Select aria-label="Environment" className="min-w-56 flex-1" placeholder="Into environment…" value={envId || null} onChange={setEnvId} items={envItems} />
+            </div>
+            <p className="text-xs text-fg-muted">{FROM.find((x) => x.value === from)?.blurb}</p>
+            {from === "railway" && (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  {f("token", "Token", "railway.com/account/tokens: an account or project token.", { secret: true })}
+                  {f("projectId", "Project id", "Project Settings › General.")}
+                </div>
+                {f("environment", "Environment", "Name or id.", { placeholder: "production" })}
+                <details className="text-xs text-fg-muted">
+                  <summary className="cursor-pointer select-none">No token? Paste a railway.json instead</summary>
+                  <div className="mt-2 flex flex-col gap-3">
+                    {f("config", "railway.json or railway.toml", undefined, { area: true })}
+                    <div className="grid grid-cols-2 gap-3">
+                      {f("name", "Service name", undefined, { placeholder: "app" })}
+                      {f("repository", "Repository", "https URL or owner/name.")}
+                    </div>
+                  </div>
+                </details>
+              </>
+            )}
+            {from === "heroku" && (
+              <>
+                {f("appJson", "app.json", undefined, { area: true })}
+                {f("procfile", "Procfile", undefined, { area: true, placeholder: "web: npm start" })}
+                {f("configVars", "Config vars", "heroku config --json, or KEY=value lines.", { area: true })}
+                <div className="grid grid-cols-2 gap-3">
+                  {f("repository", "Repository", "Empty: app.json's repository.")}
+                  {f("branch", "Branch", undefined, { placeholder: "main" })}
+                </div>
+              </>
+            )}
+            {from === "caprover" && (
+              <>
+                {f("definition", "captain-definition or one-click app", undefined, { area: true })}
+                <div className="grid grid-cols-3 gap-3">
+                  {f("appName", "App name", undefined, { placeholder: "app" })}
+                  {f("repository", "Repository", "captain-definition builds from it.")}
+                  {f("branch", "Branch")}
+                </div>
+              </>
+            )}
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence initial={false}>
+        {error && (
+          <motion.p
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={spring}
+            role="alert"
+            className="mt-3 flex gap-1.5 overflow-hidden text-xs text-danger"
+          >
+            <AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden />
+            {error}
+          </motion.p>
+        )}
+      </AnimatePresence>
+    </Dialog>
+  );
+}
+
+function PreviewView({ p, skip, onSkip }: { p: ImportPreview; skip: string[]; onSkip(s: string[]): void }) {
+  const [showSource, setShowSource] = useState(false);
+  const notes = [...p.result.notes, ...p.plan.notes.filter((n) => !p.result.notes.includes(n))];
+  return (
+    <div className="flex flex-col gap-4">
+      <section>
+        <h3 className="mb-1.5 text-xs font-medium text-fg-muted">What it stages</h3>
+        <ul className="flex flex-col divide-y divide-line rounded-md shadow-[0_0_0_1px_var(--color-line)]">
+          {p.plan.resources.map((r) => (
+            <ResourceRow key={r.key} r={r} skipped={skip.includes(r.key)} toggle={() => onSkip(skip.includes(r.key) ? skip.filter((k) => k !== r.key) : [...skip, r.key])} />
+          ))}
+        </ul>
+      </section>
+      {p.result.unmapped.length > 0 && (
+        <section>
+          <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-warning">
+            <AlertTriangle size={12} aria-hidden /> Not carried over ({p.result.unmapped.length})
+          </h3>
+          <ul className="flex flex-col gap-2">
+            {p.result.unmapped.map((u, i) => (
+              <li key={i} className="rounded-md bg-warning/8 px-3 py-2 text-xs">
+                <b className="font-medium text-fg">{u.item}</b>
+                <p className="mt-0.5 text-fg-muted">{u.why}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {notes.length > 0 && (
+        <section>
+          <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-fg-muted">
+            <Info size={12} aria-hidden /> Notes
+          </h3>
+          <ul className="list-disc pl-5 text-xs text-fg-muted">
+            {notes.map((n, i) => (
+              <li key={i}>{n}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <button type="button" onClick={() => setShowSource((s) => !s)} className="flex items-center gap-1.5 self-start text-xs text-accent hover:underline">
+        <Code2 size={12} aria-hidden /> {showSource ? "Hide" : "Show"} the template
+      </button>
+      {showSource && <pre className="max-h-64 overflow-auto rounded-md bg-surface-2 p-3 font-mono text-[11px] leading-4 text-fg-muted">{p.result.source}</pre>}
+    </div>
+  );
+}
+
+function ResourceRow({ r, skipped, toggle }: { r: PlanResource; skipped: boolean; toggle(): void }) {
+  const Icon = r.kind === "database" ? Database : r.kind === "volume" ? Package : Boxes;
+  const menu = useContextMenu(() => [{ kind: "item", label: skipped ? "Include" : "Leave out", icon: skipped ? Check : undefined, onSelect: toggle }]);
+  return (
+    <li>
+      <div onContextMenu={menu} className={cn("flex h-9 items-center gap-2.5 px-3 text-[13px] transition-opacity duration-150", skipped && "opacity-45")}>
+      <Icon size={14} className="shrink-0 text-fg-subtle" aria-hidden />
+      <span className={cn("truncate text-fg", skipped && "line-through")}>{r.name}</span>
+      <span className="truncate font-mono text-[11px] text-fg-faint">{r.git ? r.git.repo : r.image}</span>
+      {r.git && <GitBranch size={12} className="shrink-0 text-fg-faint" aria-label="Built from git" />}
+      {r.domains?.length ? <Globe size={12} className="shrink-0 text-fg-faint" aria-label="Public domain" /> : null}
+      {r.kind !== "volume" && (
+        <Button size="xs" variant="ghost" className="ml-auto" onClick={toggle}>
+          {skipped ? "Include" : "Leave out"}
+        </Button>
+      )}
+      </div>
+    </li>
+  );
+}

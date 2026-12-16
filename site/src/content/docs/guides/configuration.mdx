@@ -13,9 +13,13 @@ Every tunable value in Kild, from timeouts and limits to UI animation springs, i
 
 A value is resolved through layers. Each layer replaces the one before it:
 
-```text
-default → instance.yaml → KILD_* environment → stored overrides
-                                                instance → workspace → project → environment → user
+```mermaid
+flowchart LR
+    d[default] --> y[instance.yaml] --> e["KILD_* environment"] --> o
+    subgraph o [stored overrides]
+        direction LR
+        i[instance] --> w[workspace] --> p[project] --> en[environment] --> u[user]
+    end
 ```
 
 1. **Default**, built into the binary.

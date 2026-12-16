@@ -47,6 +47,7 @@ const (
 	ModeProcess  Mode = "process"
 	ModeInProc   Mode = "inproc"
 	ModeExternal Mode = "external" // reserved
+	ModeNative   Mode = "native"   // a C-ABI library run inside the kild-shim host process (D99)
 )
 
 // Record is the persisted instance. The database is the source of truth.

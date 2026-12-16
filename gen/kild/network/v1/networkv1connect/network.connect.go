@@ -64,6 +64,8 @@ const (
 	// NetworkServiceWatchTrafficProcedure is the fully-qualified name of the NetworkService's
 	// WatchTraffic RPC.
 	NetworkServiceWatchTrafficProcedure = "/kild.network.v1.NetworkService/WatchTraffic"
+	// NetworkServiceProbeProcedure is the fully-qualified name of the NetworkService's Probe RPC.
+	NetworkServiceProbeProcedure = "/kild.network.v1.NetworkService/Probe"
 )
 
 // NetworkServiceClient is a client for the kild.network.v1.NetworkService service.
@@ -80,6 +82,9 @@ type NetworkServiceClient interface {
 	ListAttachments(context.Context, *connect.Request[v1.ListAttachmentsRequest]) (*connect.Response[v1.ListAttachmentsResponse], error)
 	// Per-wire traffic samples, for the canvas hover bubble.
 	WatchTraffic(context.Context, *connect.Request[v1.WatchTrafficRequest]) (*connect.ServerStreamForClient[v1.WatchTrafficResponse], error)
+	// Fetch a URL from inside the network, the way a workload with the given
+	// egress policy would (D89): "which address does the outside see?".
+	Probe(context.Context, *connect.Request[v1.ProbeRequest]) (*connect.Response[v1.ProbeResponse], error)
 }
 
 // NewNetworkServiceClient constructs a client for the kild.network.v1.NetworkService service. By
@@ -147,6 +152,12 @@ func NewNetworkServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(networkServiceMethods.ByName("WatchTraffic")),
 			connect.WithClientOptions(opts...),
 		),
+		probe: connect.NewClient[v1.ProbeRequest, v1.ProbeResponse](
+			httpClient,
+			baseURL+NetworkServiceProbeProcedure,
+			connect.WithSchema(networkServiceMethods.ByName("Probe")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -161,6 +172,7 @@ type networkServiceClient struct {
 	detach          *connect.Client[v1.DetachRequest, v1.DetachResponse]
 	listAttachments *connect.Client[v1.ListAttachmentsRequest, v1.ListAttachmentsResponse]
 	watchTraffic    *connect.Client[v1.WatchTrafficRequest, v1.WatchTrafficResponse]
+	probe           *connect.Client[v1.ProbeRequest, v1.ProbeResponse]
 }
 
 // GetCapabilities calls kild.network.v1.NetworkService.GetCapabilities.
@@ -208,6 +220,11 @@ func (c *networkServiceClient) WatchTraffic(ctx context.Context, req *connect.Re
 	return c.watchTraffic.CallServerStream(ctx, req)
 }
 
+// Probe calls kild.network.v1.NetworkService.Probe.
+func (c *networkServiceClient) Probe(ctx context.Context, req *connect.Request[v1.ProbeRequest]) (*connect.Response[v1.ProbeResponse], error) {
+	return c.probe.CallUnary(ctx, req)
+}
+
 // NetworkServiceHandler is an implementation of the kild.network.v1.NetworkService service.
 type NetworkServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -222,6 +239,9 @@ type NetworkServiceHandler interface {
 	ListAttachments(context.Context, *connect.Request[v1.ListAttachmentsRequest]) (*connect.Response[v1.ListAttachmentsResponse], error)
 	// Per-wire traffic samples, for the canvas hover bubble.
 	WatchTraffic(context.Context, *connect.Request[v1.WatchTrafficRequest], *connect.ServerStream[v1.WatchTrafficResponse]) error
+	// Fetch a URL from inside the network, the way a workload with the given
+	// egress policy would (D89): "which address does the outside see?".
+	Probe(context.Context, *connect.Request[v1.ProbeRequest]) (*connect.Response[v1.ProbeResponse], error)
 }
 
 // NewNetworkServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -285,6 +305,12 @@ func NewNetworkServiceHandler(svc NetworkServiceHandler, opts ...connect.Handler
 		connect.WithSchema(networkServiceMethods.ByName("WatchTraffic")),
 		connect.WithHandlerOptions(opts...),
 	)
+	networkServiceProbeHandler := connect.NewUnaryHandler(
+		NetworkServiceProbeProcedure,
+		svc.Probe,
+		connect.WithSchema(networkServiceMethods.ByName("Probe")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.network.v1.NetworkService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case NetworkServiceGetCapabilitiesProcedure:
@@ -305,6 +331,8 @@ func NewNetworkServiceHandler(svc NetworkServiceHandler, opts ...connect.Handler
 			networkServiceListAttachmentsHandler.ServeHTTP(w, r)
 		case NetworkServiceWatchTrafficProcedure:
 			networkServiceWatchTrafficHandler.ServeHTTP(w, r)
+		case NetworkServiceProbeProcedure:
+			networkServiceProbeHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -348,4 +376,8 @@ func (UnimplementedNetworkServiceHandler) ListAttachments(context.Context, *conn
 
 func (UnimplementedNetworkServiceHandler) WatchTraffic(context.Context, *connect.Request[v1.WatchTrafficRequest], *connect.ServerStream[v1.WatchTrafficResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.network.v1.NetworkService.WatchTraffic is not implemented"))
+}
+
+func (UnimplementedNetworkServiceHandler) Probe(context.Context, *connect.Request[v1.ProbeRequest]) (*connect.Response[v1.ProbeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.network.v1.NetworkService.Probe is not implemented"))
 }

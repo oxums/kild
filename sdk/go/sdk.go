@@ -46,6 +46,9 @@ type Info struct {
 	ConfigVersion  uint32
 	LiveReload     bool // Configure may be called while running
 	Provides       []string
+	// Stability is "stable" (or empty), "beta" or "experimental"; with where the component
+	// comes from it gives its published support tier (D99).
+	Stability string
 }
 
 // Plugin is a running component: its info, its hooks and its kind services.

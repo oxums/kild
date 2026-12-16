@@ -74,4 +74,7 @@ var Supported = map[string][]string{
 	"telemetry":  {"1.0"},
 	"volume":     {"1.0"},
 	"storage":    {"1.0"},
+	"egress":     {"1.0"}, // D89
+	"function":   {"1.0"}, // P3 functions (f/*)
+	"ai":         {"1.0"}, // P3 model providers (ai/*, D105)
 }

@@ -261,7 +261,7 @@ func (s *Server) registerEnvs() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			e, _, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			e, _, err := s.Authz.Env(ctx, p, authz.Stage, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -280,7 +280,7 @@ func (s *Server) registerEnvs() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			e, _, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			e, _, err := s.Authz.Env(ctx, p, authz.Stage, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -295,7 +295,7 @@ func (s *Server) registerEnvs() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			e, _, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			e, _, err := s.Authz.Env(ctx, p, authz.Stage, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -332,6 +332,9 @@ func (s *Server) registerEnvs() {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
+			}
+			if !authz.CanApply(p) { // a stage-only token (the assistant, D99): a person applies
+				return nil, s.fail(fmt.Errorf("%w: this credential may only stage changes (token scope \"stage\"), never apply them. Open the Changes panel and apply the draft yourself, or use a token with the edit scope", authz.ErrForbidden))
 			}
 			act := authz.Edit
 			if in.Body.Deploy {
@@ -401,7 +404,7 @@ func (s *Server) viewCtxTx(ctx context.Context, ops store.Ops, e *domain.Environ
 	if err != nil {
 		return nil, err
 	}
-	return &viewCtx{envID: e.ID, head: head.Number, doc: head.Document, applied: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, routes: s.deploy.RouteErrors, inline: s.inlineMax(), defPort: deploy.DefaultPort(s.cfg, e.ProjectID, e.ID),
+	return &viewCtx{envID: e.ID, head: head.Number, doc: head.Document, applied: head.Document, layout: layout, latest: latest, serving: serving, restart: s.deploy.Restarting, routes: s.deploy.RouteErrors, ports: s.deploy.RoutePorts, inline: s.inlineMax(), defPort: deploy.DefaultPort(s.cfg, e.ProjectID, e.ID),
 		vols: s.volumeUsages(e.ID)}, nil
 }
 
@@ -745,6 +748,9 @@ func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environ
 			}
 		}
 		if rev, err = tx.ApplyChangeset(ctx, cs.ID); err != nil {
+			return err
+		}
+		if err := s.checkPortsAtDeploy(ctx, tx, e, head.Document, rev.Document); err != nil { // another environment took a staged port meanwhile (D98)
 			return err
 		}
 		if err := tx.Emit(store.NewEvent(ctx, domain.TopicEnv(e.ID), "changeset.updated", cs.ID, (*ChangesetView)(nil))); err != nil {

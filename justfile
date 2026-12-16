@@ -19,7 +19,7 @@ bin_dir := env("KILD_BIN_DIR", "bin")
 web_dir := "web"
 
 # Generated files and directories (checked by check-drift; add new generator outputs here)
-gen_paths := "gen " + web_dir / "src/gen " + web_dir / "src/settings/defs.gen.ts"
+gen_paths := "gen " + web_dir / "src/gen " + web_dir / "src/settings/defs.gen.ts" + " sdk/ts/src/gen"
 
 # Branch that contract changes are compared against (env KILD_BASE_REF)
 base_ref := env("KILD_BASE_REF", "origin/master")
@@ -82,6 +82,13 @@ gen-proto: _web-deps
 [group('codegen')]
 gen-web: _web-deps (_web "run" "--if-present" "gen")
 
+# Sandbox API clients in sdk/clients (TypeScript and Python, D90) from the OpenAPI document `gen` writes; needs uv
+[group('codegen')]
+gen-sdk: _web-deps
+    go run ./sdk/clients/gen
+    cd {{ web_dir }}/tools/api-client && ./node_modules/.bin/openapi-ts -i ../../../sdk/clients/openapi.json -o ../../../sdk/clients/typescript/src/gen -c @hey-api/client-fetch -p @hey-api/typescript @hey-api/sdk --no-log-file
+    uvx --from "openapi-python-client==0.28.*" openapi-python-client generate --path sdk/clients/openapi.json --output-path sdk/clients/python --overwrite --config sdk/clients/python-config.yaml
+
 # Regenerate and fail if any generated file changed (contracts edited without `just gen`)
 [group('codegen')]
 check-drift:
@@ -98,12 +105,15 @@ build: web-build build-go
 build-go:
     go build ./...
     go build -trimpath -o "{{ bin_dir }}/kild{{ exe }}" ./cmd/kild
+    # kild-shim hosts native-library components (D99); kild finds it next to its own binary
+    go build -trimpath -o "{{ bin_dir }}/kild-shim{{ exe }}" ./cmd/kild-shim
     @echo "✓ built {{ bin_dir }}/kild{{ exe }}"
 
 # Cross-compile a static Linux binary: `just build-linux` or `just build-linux arm64`
 [group('build')]
 build-linux arch="amd64": web-build
     GOOS=linux GOARCH={{ arch }} go build -trimpath -o "{{ bin_dir }}/kild-linux-{{ arch }}" ./cmd/kild
+    GOOS=linux GOARCH={{ arch }} go build -trimpath -o "{{ bin_dir }}/kild-shim-linux-{{ arch }}" ./cmd/kild-shim
     @echo "✓ built {{ bin_dir }}/kild-linux-{{ arch }}"
 
 # Build the web bundle (web/ `build` script); the Go embed package serves it

@@ -81,6 +81,8 @@ export interface Draft {
   sizeProblem: string;
   /** The folder picked or dropped for the Folder type (uploaded after the deploy that creates the service). */
   folder?: Folder;
+  /** A function: its runner and starter (web/src/functions/AddFunctionForm); the image is `image`. */
+  fn?: { runner: string; label: string; preset?: string; public: boolean; needsImage: boolean };
 }
 
 export const emptyDraft = (): Draft => ({
@@ -325,11 +327,26 @@ export function plan(type: AddTypeId, d: Draft, o: PlanDefaults): Plan {
         return folderPlan(d);
       case "empty":
         return { items: [{ name: d.name.trim() || "service", kind: "service", icon: { kind: "lucide", value: "box" } }], lines: ["No source yet: add a repository or an image in Settings"] };
+      case "function":
+        return functionPlan(d);
       default:
         return { items: [], lines: [], error: "Not available yet." };
     }
   })();
   return p;
+}
+
+/** A function is created and deployed at once (POST /v1/environments/{id}/functions), not staged. */
+function functionPlan(d: Draft): Plan {
+  const f = d.fn;
+  if (!f?.runner) return { items: [], lines: [], error: "Pick a runner. None listed? Set one up in Settings › Components (f/deno is the default)." };
+  if (f.needsImage && !d.image.trim()) return { items: [], lines: [], error: "Write the image to run, e.g. ghcr.io/you/hello:1 (it serves HTTP on $PORT)." };
+  const lines = [
+    f.needsImage ? `Runs ${d.image.trim()} on ${f.label}` : `Starts from a ${f.preset ? `${f.preset} ` : ""}starter that answers HTTP, a schedule and a queue`,
+    `Created and deployed at once on ${f.label}; edit it in its Code tab`,
+  ];
+  if (f.public) lines.push("Anyone can call it at /fn/<id>/");
+  return { items: [{ name: d.name.trim() || "function", kind: "function", icon: { kind: "lucide", value: "square-function" } }], lines };
 }
 
 /** Where pasted or typed text leads, prefilled ("infer, then confirm"). */

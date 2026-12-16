@@ -4,12 +4,15 @@
 
 Everything is OpenTelemetry (OTLP) inside Kild.
 
-```
-cgroup stats ─┐
-workload logs ─┤
-build logs ────┼─► core pipeline (tag, redact, rate-limit) ─► telemetry store (o/*)
-access logs ───┤                                           └► any number of OTLP exporters
-app OTLP ──────┘
+```mermaid
+flowchart LR
+    cg[cgroup stats] --> p
+    wl[workload logs] --> p
+    bl[build logs] --> p
+    al[access logs] --> p
+    ot[app OTLP] --> p
+    p["core pipeline<br/>(tag, redact, rate-limit)"] --> ts["telemetry store (o/*)"]
+    p --> ex[any number of OTLP exporters]
 ```
 
 | Source | How it is collected |

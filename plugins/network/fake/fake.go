@@ -42,6 +42,11 @@ type Config struct {
 	TrafficPeriodSeconds float64   `json:"trafficPeriodSeconds"`
 	MinIntervalMillis    int       `json:"minIntervalMillis"`
 	Chaos                sim.Chaos `json:"chaos"`
+	// Egress (D89, egress.go).
+	EgressKBps    float64 `json:"egressKBps"`
+	HostAddress   string  `json:"hostAddress"`
+	ExitAddress   string  `json:"exitAddress"`
+	ProbeBlockAll bool    `json:"probeBlockAll"`
 }
 
 var instanceSchema = sim.WithChaos(`{
@@ -58,14 +63,22 @@ var instanceSchema = sim.WithChaos(`{
     "trafficPeriodSeconds": {"type": "number", "default": 40, "minimum": 1, "maximum": 3600, "title": "Traffic wave period",
       "description": "How slowly simulated traffic rises and falls.", "x-ui": {"group": "Simulation", "order": 11, "unit": "s", "advanced": true}},
     "minIntervalMillis": {"type": "integer", "default": 100, "minimum": 10, "maximum": 60000, "title": "Fastest sample interval",
-      "x-ui": {"group": "Simulation", "order": 12, "unit": "ms", "advanced": true}}
+      "x-ui": {"group": "Simulation", "order": 12, "unit": "ms", "advanced": true}},
+    "egressKBps": {"type": "number", "default": 8, "minimum": 0, "maximum": 10000000, "title": "Typical egress per workload",
+      "description": "Pretend traffic each workload sends out of its network, for egress accounting.", "x-ui": {"group": "Egress", "order": 20, "unit": "KB/s"}},
+    "hostAddress": {"type": "string", "default": "203.0.113.10", "title": "This host's public address",
+      "description": "What an address check sees for traffic that leaves straight through the host.", "x-ui": {"group": "Egress", "order": 21}},
+    "exitAddress": {"type": "string", "default": "198.51.100.77", "title": "Exit node's public address",
+      "description": "What an address check sees for traffic redirected to an l7 egress path (e/ts).", "x-ui": {"group": "Egress", "order": 22, "advanced": true}},
+    "probeBlockAll": {"type": "boolean", "default": false, "title": "Probes fail",
+      "description": "Every address check fails as if the internet were down.", "x-ui": {"group": "Egress", "order": 23, "advanced": true}}
   }
 }`)
 
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
 	n := &network{env: env, chaos: sim.NewChaotic(env), networks: map[string]*networkv1.Network{},
-		attachments: map[string]*networkv1.Attachment{}, totals: map[string]*pairTotal{}, stop: make(chan struct{})}
+		attachments: map[string]*networkv1.Attachment{}, totals: map[string]*pairTotal{}, stop: make(chan struct{}), started: time.Now()}
 	if err := n.load(); err != nil {
 		return nil, err
 	}
@@ -97,6 +110,7 @@ type network struct {
 	networks    map[string]*networkv1.Network    // by spec id
 	attachments map[string]*networkv1.Attachment // by id
 	totals      map[string]*pairTotal            // "a|b" → bytes so far
+	started     time.Time                        // egress counters grow from here (egress.go)
 	stop        chan struct{}
 	stopOnce    sync.Once
 }
@@ -300,6 +314,7 @@ func validateSpec(s *networkv1.NetworkSpec) *componentv1.Diagnostics {
 func (n *network) GetCapabilities(context.Context, *connect.Request[networkv1.GetCapabilitiesRequest]) (*connect.Response[networkv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&networkv1.GetCapabilitiesResponse{Capabilities: &networkv1.Capabilities{
 		Ipv4: true, Ipv6: true, HostPorts: true, Dns: true, TrafficCounters: true, CrossEnvironment: true, Limits: true,
+		EgressAllowlist: true, EgressPaths: true, EgressCounters: true, Probe: true,
 		AttachmentKinds: []networkv1.AttachmentKind{networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS, networkv1.AttachmentKind_ATTACHMENT_KIND_TAP},
 	}}), nil
 }
@@ -417,7 +432,10 @@ func (n *network) Attach(_ context.Context, req *connect.Request[networkv1.Attac
 		}
 		n.attachments[a.Id] = a
 	}
-	a.Kind, a.Aliases, a.Limits = kind, append([]string(nil), r.Aliases...), clone(r.GetLimits())
+	if err := checkEgress(r.GetEgress()); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	a.Kind, a.Aliases, a.Limits, a.Egress = kind, append([]string(nil), r.Aliases...), clone(r.GetLimits()), clone(r.GetEgress())
 	a.NetnsPath, a.TapDevice = "/run/kild/netns/"+a.Id, ""
 	if kind == networkv1.AttachmentKind_ATTACHMENT_KIND_TAP {
 		a.TapDevice = "tap" + a.Id[len(a.Id)-8:]
@@ -445,7 +463,9 @@ func (n *network) ListAttachments(_ context.Context, req *connect.Request[networ
 	defer n.mu.Unlock()
 	out := &networkv1.ListAttachmentsResponse{}
 	for _, a := range n.sortedAttachments(req.Msg.NetworkId) {
-		out.Attachments = append(out.Attachments, clone(a))
+		c := clone(a)
+		n.egressCounters(c, time.Now())
+		out.Attachments = append(out.Attachments, c)
 	}
 	return connect.NewResponse(out), nil
 }

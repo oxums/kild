@@ -232,6 +232,14 @@ function Card({ d, envId }: { d: Deployment; envId: string }) {
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
+        {d.emulated && (
+          <span
+            className="inline-flex h-6 items-center rounded-full bg-warning/15 px-2 font-mono text-[10px] text-warning"
+            title={`Runs under emulation (QEMU) as ${d.architecture}: several times slower than the server's own architecture.`}
+          >
+            emulated
+          </span>
+        )}
         {d.node && tone !== "old" && (
           <span className="inline-flex h-6 items-center gap-1 rounded-full bg-tint/[0.05] px-2 font-mono text-[10px] text-fg-muted">
             <Server size={11} strokeWidth={1.8} aria-hidden />

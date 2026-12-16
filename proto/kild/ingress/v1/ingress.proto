@@ -58,6 +58,9 @@ message Capabilities {
   bool custom_pages = 13;
   // Honours Maintenance.bypass_secret (team members get through, D66).
   bool maintenance_team_bypass = 14;
+  // Exposures (D88): the host suffixes this exposure can publish (n/cf: its
+  // zone; n/ts: the tailnet's MagicDNS suffix once known). Empty: any host.
+  repeated string host_suffixes = 15;
 }
 
 message GetCapabilitiesRequest {}
@@ -167,6 +170,12 @@ message HttpRoute {
   Maintenance maintenance = 17;
   // Upstreams the rules' route actions name, by resource id.
   map<string, RuleTarget> rule_targets = 18;
+  // 19-21 are reserved for the proxy-and-headers plan (docs/27).
+  // The exposure instance (n/cf, n/ts) that publishes this route's hosts (D88).
+  // A router serves such a route over plain HTTP on its HTTP port, with no
+  // DNS check and no redirect to HTTPS: TLS ends at the exposure. The
+  // exposure gets the same route and forwards its hosts to its router.
+  string exposure = 22;
 }
 
 message L4Route {
@@ -176,6 +185,9 @@ message L4Route {
   string server_name = 4; // TLS passthrough by SNI
   repeated Endpoint endpoints = 5;
   string resource_id = 6;
+  // TCP: open each upstream connection with a PROXY protocol v2 header that
+  // carries the client's address (HAProxy's spec). The app must expect it.
+  bool proxy_protocol = 7;
 }
 
 message RouteSnapshot {
@@ -199,6 +211,24 @@ message RouteStatus {
   repeated string public_urls = 5;
   string message = 6;
   repeated HostStatus hosts = 7;
+  // L4 routes: what the router sees of the port. Absent: not reported.
+  L4Status l4 = 8;
+}
+
+// The live state of an L4 route (a public TCP or UDP port), from the
+// router's own connections and its endpoint probes.
+message L4Status {
+  bool listening = 1; // the public port is open
+  repeated string listen_addresses = 2; // "0.0.0.0:28221", "[::]:28221"
+  uint32 endpoints = 3; // live endpoints (active or activator)
+  string last_dial_error = 4; // the last failed connect to an endpoint (a client's or a probe's)
+  int64 last_dial_error_ms = 5;
+  string last_dial_error_endpoint = 6;
+  int64 last_dial_ok_ms = 7; // the last successful connect to an endpoint
+  uint64 connections = 8; // TCP: connections accepted; UDP: sessions started
+  uint64 dial_failures = 9;
+  uint32 active = 10; // open TCP connections or UDP sessions now
+  uint64 refused = 11; // connections or new UDP clients turned away (no endpoint, session limit)
 }
 
 // One host of an HTTP route.

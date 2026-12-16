@@ -163,6 +163,7 @@ func (c *componentService) GetInfo(context.Context, *connect.Request[componentv1
 		Description: in.Description, Icon: in.Icon, DocsUrl: in.DocsURL, Contracts: contracts,
 		InstanceSchema: in.InstanceSchema, BindingSchema: in.BindingSchema, ConfigVersion: in.ConfigVersion,
 		ConfigReload: reload, Provides: in.Provides,
+		Stability: in.Stability,
 	}), nil
 }
 

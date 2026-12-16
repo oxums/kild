@@ -2,9 +2,11 @@ package doctor
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"os/user"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -114,3 +116,73 @@ func currentUser() string {
 	}
 	return u.Username
 }
+
+// WSL 2 in NAT mode (its default) forwards Windows' localhost to the distro
+// for TCP only (wslrelay mirrors listening TCP sockets; UDP is not relayed):
+// UDP ports can't be reached from Windows at localhost. Mirrored mode
+// (networkingMode=mirrored, Windows 11 22H2 and WSL 2.0.0 or later) shares
+// Windows' addresses, UDP included. Microsoft Learn, "Accessing network
+// applications with WSL" and "Advanced settings configuration in WSL".
+
+// WSLFix is how to switch WSL to mirrored networking, for messages.
+const WSLFix = "On Windows, add networkingMode=mirrored under [wsl2] in %UserProfile%\\.wslconfig, then run `wsl --shutdown` in PowerShell and open the distro again (needs Windows 11 22H2 and WSL 2.0 or later)"
+
+// wslMode reads WSL's networking mode ("nat", "mirrored", … ; "" unknown) and the distro's first IPv4 address.
+func (p *Probe) wslMode(ctx context.Context) (mode, ip string) {
+	if p.Command == nil {
+		return "", ""
+	}
+	if out, err := p.Command(ctx, "wslinfo", "--networking-mode"); err == nil {
+		mode = strings.ToLower(strings.TrimSpace(out))
+	}
+	if out, err := p.Command(ctx, "hostname", "-I"); err == nil {
+		if f := strings.Fields(out); len(f) > 0 {
+			ip = f[0]
+		}
+	}
+	return mode, ip
+}
+
+func (p *Probe) wslNet() []Check {
+	mode, ip := p.wslMode(context.Background())
+	c := Check{ID: "host.wsl.networking", Group: GroupHost, Title: "WSL networking", Value: mode}
+	switch mode {
+	case "mirrored":
+		c.Status, c.Detail = OK, "Windows reaches this distro's TCP and UDP ports at localhost."
+	case "nat":
+		at := "the distro's address (hostname -I)"
+		if ip != "" {
+			at = ip
+		}
+		c.Status, c.Value = Warn, "NAT"
+		c.Detail = "Windows reaches this distro's TCP ports at localhost, but not its UDP ports: WSL forwards only TCP. Public UDP ports (game servers, voice, WebRTC media) " +
+			"answer from Windows at " + at + " instead, which changes when WSL restarts."
+		c.Fix = "Switch WSL to mirrored networking. " + WSLFix + "."
+	case "":
+		c.Status, c.Value, c.Detail = Skip, "unknown", "wslinfo is missing (WSL older than 2.0): if Windows can't reach a UDP port at localhost, use the distro's address, or update WSL (wsl --update) and switch to mirrored networking."
+	default:
+		c.Status, c.Detail = OK, "Mode "+mode+"."
+	}
+	return []Check{c}
+}
+
+// WSLNetworking reports, on WSL, its networking mode ("nat", "mirrored", …;
+// "" when unknown) and the distro's first IPv4 address. ok is false outside
+// WSL. Checked once: the mode only changes with a WSL restart, which restarts Kild.
+func WSLNetworking() (mode, ip string, ok bool) {
+	w := wslOnce()
+	return w.mode, w.ip, w.ok
+}
+
+var wslOnce = sync.OnceValue(func() (w struct {
+	mode, ip string
+	ok       bool
+}) {
+	b, err := os.ReadFile("/proc/sys/kernel/osrelease")
+	if err != nil || !strings.Contains(strings.ToLower(string(b)), "microsoft") {
+		return w
+	}
+	w.ok = true
+	w.mode, w.ip = Default().wslMode(context.Background())
+	return w
+})

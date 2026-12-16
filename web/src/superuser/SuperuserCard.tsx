@@ -21,7 +21,7 @@ import { SpinnerClassic } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
 import { superuserApi, superuserKey, type SuperuserSourceView, type SuperuserView } from "./api";
 import { MASK, problemOf, safeUrl } from "./logic";
-import { markSuperuserSeen, setSuperuserHidden, useSuperuserHidden } from "./seen";
+import { setSuperuserHidden, useSuperuserHidden } from "./seen";
 
 const TYPE_ICON: Record<string, LucideIcon> = { env: Variable, logs: ScrollText, command: SquareTerminal, value: Pin };
 const STATUS_DOT: Record<SuperuserSourceView["status"], string> = {
@@ -55,8 +55,6 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
   const [shown, setShown] = useState(false);
   const [runs, setRuns] = useState<Record<number, { ok: boolean; reason?: string }>>({});
   const inflight = useRef<Promise<SuperuserView> | null>(null);
-
-  useEffect(() => markSuperuserSeen(rid), [rid]);
 
   // "Superuser setup…" from the canvas or palette: scroll here and flash.
   const ref = useRef<HTMLElement>(null);

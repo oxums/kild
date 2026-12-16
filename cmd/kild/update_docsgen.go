@@ -18,6 +18,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
+	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
@@ -304,7 +305,12 @@ func genComponentDocs(dir string) error {
 	for _, id := range sdk.Builtins() {
 		f, _ := sdk.Builtin(id)
 		// Building a plugin only wires it up; nothing runs until Configure.
-		p, err := f(&sdk.Env{InstanceID: "docs", StateDir: filepath.Join(tmp, strings.ReplaceAll(id, "/", "-")), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
+		stateDir := filepath.Join(tmp, strings.ReplaceAll(id, "/", "-"))
+		// the component host creates state dirs before building a plugin (e/gateway writes its keys at once)
+		if err := os.MkdirAll(stateDir, 0o700); err != nil {
+			return err
+		}
+		p, err := f(&sdk.Env{InstanceID: "docs", StateDir: stateDir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 		if err != nil {
 			return fmt.Errorf("component %s: %w", id, err)
 		}
@@ -331,6 +337,15 @@ func genComponentDocs(dir string) error {
 			return err
 		}
 	}
+	// Support tiers (D99), generated from each component's declared stability.
+	idx.WriteString("\n## Support tiers\n\nEvery component has a published tier, computed from where it comes from and the stability it declares. Drop-in packages get theirs when they load (Settings › Components › Packages).\n\n| Tier | Promise |\n|---|---|\n")
+	for _, t := range component.Tiers {
+		fmt.Fprintf(&idx, "| %s | %s |\n", t.Title, esc(t.Promise))
+	}
+	idx.WriteString("\n| Component | Tier |\n|---|---|\n")
+	for _, in := range infos {
+		fmt.Fprintf(&idx, "| %s | %s |\n", code(in.ID), component.TierFor(nil, in.Stability))
+	}
 	return page(filepath.Join(dir, "index.md"), "Components reference", "Every built-in component, its kind and its config schema.", 0, idx.String())
 }
 
@@ -347,6 +362,7 @@ func componentPage(in sdk.Info) (string, error) {
 	if in.Version != "" {
 		fmt.Fprintf(&b, "| Version | %s |\n", in.Version)
 	}
+	fmt.Fprintf(&b, "| Support tier | %s |\n", component.TierFor(nil, in.Stability)) // D99
 	var contracts []string
 	for k, v := range in.Contracts {
 		contracts = append(contracts, k+" "+strings.Join(v, ", "))

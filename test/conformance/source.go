@@ -259,6 +259,26 @@ func init() {
 				t.Errorf("changed files %v, want [index.js]", files.Msg.Paths)
 			}
 		}},
+		Scenario{Name: "propose-change", Description: "ProposeChange opens a pull request on a new branch (writes to the forge); the same branch twice is refused; UNIMPLEMENTED without propose_changes", Run: func(t *T) {
+			c := sourceClient(t)
+			req := &sourcev1.ProposeChangeRequest{Repository: sourceRepo(t).FullName, Branch: "kild-conformance-" + randID(), Title: "Kild conformance",
+				Body: "Opened by the Kild conformance kit; close it.", Files: []*sourcev1.ChangedFile{{Path: "kild-conformance.txt", Content: []byte("ok\n")}}}
+			if !sourceCaps(t).GetProposeChanges() {
+				if _, err := c.ProposeChange(t.Context(), connect.NewRequest(req)); connect.CodeOf(err) != connect.CodeUnimplemented {
+					t.Errorf("without propose_changes, ProposeChange must answer UNIMPLEMENTED, got %v", err)
+				}
+				t.Skipf("no propose_changes capability")
+			}
+			res, err := c.ProposeChange(t.Context(), connect.NewRequest(req))
+			t.Must(err, "ProposeChange")
+			if res.Msg.PrNumber == 0 || res.Msg.Commit == "" || res.Msg.PrUrl == "" {
+				t.Errorf("incomplete answer: %v", res.Msg)
+			}
+			req.Files = nil
+			if _, err := c.ProposeChange(t.Context(), connect.NewRequest(req)); connect.CodeOf(err) != connect.CodeInvalidArgument {
+				t.Errorf("a change without files must be INVALID_ARGUMENT, got %v", err)
+			}
+		}},
 		Scenario{Name: "survive-restart", Description: "after a restart the provider serves again", Run: func(t *T) {
 			t.Restart()
 			sourceRepo(t)

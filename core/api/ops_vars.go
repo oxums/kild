@@ -32,7 +32,7 @@ type SharedVariableInput struct {
 func (s *Server) platform(pr *domain.Project, e *domain.Environment, doc *domain.Document, id string) vars.Platform {
 	return vars.Platform{Project: pr, Env: e, ResourceID: id, Resource: doc.Resources[id], Host: domain.EffectiveHostnames(doc)[id],
 		Version: s.version, DefaultPort: deploy.DefaultPort(s.cfg, e.ProjectID, e.ID),
-		TCPHost: config.UIDomainsTCPHost.Get(s.cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: e.ProjectID}, {Scope: config.ScopeEnvironment, ID: e.ID}})}
+		TCPHost: config.UIDomainsTCPHost.Get(s.cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: e.ProjectID}, {Scope: config.ScopeEnvironment, ID: e.ID}}), PublicHost: config.PublicHost(s.cfg)}
 }
 
 // prepareVariables checks variable names, generates template functions and

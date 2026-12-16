@@ -34,7 +34,7 @@ type ManifestOptions struct {
 
 // Permissions the App asks for (docs/07-build-and-source.md).
 var manifestPermissions = map[string]string{
-	"contents": "read", "metadata": "read", "pull_requests": "write", "statuses": "write",
+	"contents": "write", "metadata": "read", "pull_requests": "write", "statuses": "write", // contents write: coding tasks commit their branch (propose.go); clones still mint read-only tokens
 	"deployments": "write", "checks": "write", // write: approval check runs (approvals.go)
 	"actions": "read", "email_addresses": "read",
 }

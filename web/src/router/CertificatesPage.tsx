@@ -25,6 +25,7 @@ import { toast } from "@/ui/toast";
 import { cn } from "@/lib/cn";
 import { routerApi, type Certificate } from "./api";
 import { PagesEditor } from "./PagesEditor";
+import { ExposuresPanel } from "./Tunnels";
 import { SettingLink, SettingText } from "@/settings/SettingLink";
 
 const certsKey = (pid: string) => ["router.certs", pid] as const;
@@ -114,6 +115,8 @@ export function CertificatesPage() {
           </AnimatePresence>
         )}
       </section>
+
+      <ExposuresPanel />
 
       {pages.data && (
         <PagesEditor

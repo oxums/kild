@@ -41,14 +41,23 @@ func (b *backend) openTree(ctx context.Context, handle string) (*fsroot.Tree, er
 }
 
 func (b *backend) Files(ctx context.Context, req *connect.Request[filesv1.FilesRequest]) (*connect.Response[filesv1.FilesResponse], error) {
+	if b.fl.ExecFiles {
+		return b.execFiles(ctx, req)
+	}
 	return fsroot.Files(ctx, b.openTree, req)
 }
 
 func (b *backend) ReadFile(ctx context.Context, req *connect.Request[filesv1.ReadFileRequest], stream *connect.ServerStream[filesv1.ReadFileResponse]) error {
+	if b.fl.ExecFiles {
+		return b.execReadFile(ctx, req, stream)
+	}
 	return fsroot.ReadFile(ctx, b.openTree, req, stream)
 }
 
 func (b *backend) WriteFile(ctx context.Context, stream *connect.ClientStream[filesv1.WriteFileRequest]) (*connect.Response[filesv1.WriteFileResponse], error) {
+	if b.fl.ExecFiles {
+		return b.execWriteFile(ctx, stream)
+	}
 	return fsroot.WriteFile(ctx, b.openTree, stream)
 }
 

@@ -1,0 +1,251 @@
+// Triggers and limits of a function, edited into the draft (Deploy applies
+// them): HTTP (public or members only, with both URLs), schedules (cron, time
+// zone, missed firings, the next firing), queue consumers (with each queue's
+// depth, redrive and purge), limits and permissions.
+import { CalendarClock, Globe, Inbox, Plus, RotateCw, Send, Shield, Trash2, Undo2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import type { ReactNode } from "react";
+import { queryClient } from "@/app/queryClient";
+import { explainCron } from "@/forms/cron";
+import { useSpring } from "@/lib/motion";
+import { CopyButton } from "@/panel/CopyButton";
+import { errorText } from "@/panel/ops";
+import { Button, IconButton } from "@/ui/button";
+import { confirm } from "@/ui/confirm";
+import { useContextMenu } from "@/ui/context-menu";
+import { Field, Input } from "@/ui/input";
+import { Select } from "@/ui/select";
+import { Switch } from "@/ui/switch";
+import { toast } from "@/ui/toast";
+import { functionsApi, type FnConsumer, type FnSchedule, type FunctionRunnerView, type FunctionView, type QueueView, type Spec } from "./api";
+import { queueNameError } from "./logic";
+import { qkf, useQueues } from "./queries";
+
+interface Props {
+  envId: string;
+  fn: FunctionView;
+  spec: Spec;
+  setSpec(s: Spec): void;
+  runner: FunctionRunnerView | undefined;
+}
+
+export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
+  const schedules = spec.schedules ?? [];
+  const queues = spec.queues ?? [];
+  const setSchedule = (i: number, p: Partial<FnSchedule>) => setSpec({ ...spec, schedules: schedules.map((s, k) => (k === i ? { ...s, ...p } : s)) });
+  const setQueue = (i: number, p: Partial<FnConsumer>) => setSpec({ ...spec, queues: queues.map((q, k) => (k === i ? { ...q, ...p } : q)) });
+  const origin = location.origin;
+  const num = (v: string) => (v.trim() === "" ? undefined : Math.max(0, Math.floor(Number(v)) || 0));
+  const list = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
+
+  return (
+    <div className="flex flex-col gap-5">
+      <Section icon={Globe} title="HTTP">
+        <label htmlFor="k-fn-public" className="flex items-center gap-3 text-xs text-fg">
+          <Switch id="k-fn-public" checked={!!spec.http?.public} onCheckedChange={(v) => setSpec({ ...spec, http: { ...spec.http, public: v } })} aria-label="Public" />
+          <span className="flex-1">
+            Anyone can call it
+            <span className="block text-2xs text-fg-subtle">Off: only signed-in members and API tokens that may deploy.</span>
+          </span>
+        </label>
+        <UrlRow label="Public" url={`${origin}${fn.publicPath}`} off={!fn.spec.http?.public && "Turn on public and deploy"} />
+        <UrlRow label="Members" url={`${origin}${fn.invokePath}`} />
+      </Section>
+
+      <Section
+        icon={CalendarClock}
+        title="Schedules"
+        action={
+          <Button size="xs" variant="ghost" icon={Plus} onClick={() => setSpec({ ...spec, schedules: [...schedules, { cron: "*/15 * * * *" }] })}>
+            Add
+          </Button>
+        }
+      >
+        {!schedules.length && <p className="text-xs text-fg-subtle">No schedules. Add one and the function's scheduled() handler runs on it.</p>}
+        <AnimatedList>
+          {schedules.map((s, i) => {
+            const e = explainCron(s.cron);
+            const next = fn.schedules?.find((x) => x.cron === s.cron && (x.timezone ?? "") === (s.timezone ?? ""))?.next;
+            return (
+              <Item key={i}>
+                <div className="flex items-start gap-2">
+                  <Field className="flex-1" label="Cron" hint={e.ok ? e.text : s.cron.startsWith("@") ? "A descriptor: @hourly, @daily, @every 5m…" : e.text}>
+                    <Input mono value={s.cron} onChange={(ev) => setSchedule(i, { cron: ev.target.value })} />
+                  </Field>
+                  <Field className="w-36" label="Time zone" hint={next ? `Next ${new Date(next).toLocaleString()}` : "Empty: the server's"}>
+                    <Input value={s.timezone ?? ""} placeholder="UTC" onChange={(ev) => setSchedule(i, { timezone: ev.target.value || undefined })} />
+                  </Field>
+                  <Field className="w-32" label="If missed">
+                    <Select
+                      aria-label="Missed firings"
+                      value={s.missed ?? "skip"}
+                      onChange={(v) => setSchedule(i, { missed: v })}
+                      items={[
+                        { value: "skip", label: "Skip", description: "A firing missed while Kild was down is dropped" },
+                        { value: "once", label: "Run once", description: "It runs once when Kild is back" },
+                      ]}
+                    />
+                  </Field>
+                  <IconButton className="mt-6" label="Remove schedule" icon={Trash2} size="icon-sm" onClick={() => setSpec({ ...spec, schedules: schedules.filter((_, k) => k !== i) })} />
+                </div>
+              </Item>
+            );
+          })}
+        </AnimatedList>
+      </Section>
+
+      <Section
+        icon={Inbox}
+        title="Queues"
+        action={
+          <Button size="xs" variant="ghost" icon={Plus} onClick={() => setSpec({ ...spec, queues: [...queues, { queue: freeQueue(queues) }] })}>
+            Add
+          </Button>
+        }
+      >
+        {!queues.length && <p className="text-xs text-fg-subtle">No queues. Add one and the function's queue() handler gets its messages in batches, retried until it succeeds or they go dead.</p>}
+        <AnimatedList>
+          {queues.map((q, i) => (
+            <Item key={i}>
+              <QueueRow envId={envId} q={q} onChange={(p) => setQueue(i, p)} onRemove={() => setSpec({ ...spec, queues: queues.filter((_, k) => k !== i) })} />
+            </Item>
+          ))}
+        </AnimatedList>
+      </Section>
+
+      <Section icon={Shield} title="Limits and permissions">
+        <div className="grid grid-cols-3 gap-2">
+          <Field label="Timeout" hint="ms; empty: the server's">
+            <Input type="number" min={0} value={spec.limits?.timeoutMs ?? ""} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, timeoutMs: num(e.target.value) } })} />
+          </Field>
+          <Field label="Memory" hint="MB; empty: the runner's">
+            <Input type="number" min={0} value={spec.limits?.memoryMb ?? ""} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, memoryMb: num(e.target.value) } })} />
+          </Field>
+          <Field label="Concurrency" hint="At once; empty: no cap">
+            <Input type="number" min={0} value={spec.limits?.concurrency ?? ""} onChange={(e) => setSpec({ ...spec, limits: { ...spec.limits, concurrency: num(e.target.value) } })} />
+          </Field>
+        </div>
+        {runner && !runner.permissions ? (
+          <p className="text-xs text-fg-subtle">{runner.name} runs each function in its own container: the project's egress policy decides where it may connect.</p>
+        ) : (
+          <>
+            <Field label="Hosts it may reach" hint="Comma-separated host or host:port; * for any. Empty: the runner's default. Always within the project's egress policy.">
+              <Input mono value={(spec.permissions?.net ?? []).join(", ")} placeholder="api.stripe.com, *.example.com" onChange={(e) => setSpec({ ...spec, permissions: { ...spec.permissions, net: list(e.target.value) } })} />
+            </Field>
+            <Field label="Extra variables it may read" hint="Its own variables are always readable.">
+              <Input mono value={(spec.permissions?.env ?? []).join(", ")} onChange={(e) => setSpec({ ...spec, permissions: { ...spec.permissions, env: list(e.target.value) } })} />
+            </Field>
+          </>
+        )}
+      </Section>
+    </div>
+  );
+}
+
+function freeQueue(qs: readonly FnConsumer[]): string {
+  for (let i = 1; ; i++) {
+    const n = i === 1 ? "jobs" : `jobs-${i}`;
+    if (!qs.some((q) => q.queue === n)) return n;
+  }
+}
+
+function Section({ icon: I, title, action, children }: { icon: typeof Globe; title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-2.5">
+      <h3 className="flex h-6 items-center gap-1.5 text-xs font-medium text-fg">
+        <I size={13} aria-hidden className="text-fg-muted" />
+        {title}
+        <span className="flex-1" />
+        {action}
+      </h3>
+      {children}
+    </section>
+  );
+}
+
+function AnimatedList({ children }: { children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <AnimatePresence initial={false}>{children}</AnimatePresence>
+    </div>
+  );
+}
+
+function Item({ children }: { children: ReactNode }) {
+  const spring = useSpring("bouncy");
+  return (
+    <motion.div layout initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={spring} className="rounded-[10px] bg-surface p-2.5 shadow-[0_0_0_1px_var(--color-line)]">
+      {children}
+    </motion.div>
+  );
+}
+
+function UrlRow({ label, url, off }: { label: string; url: string; off?: string | false }) {
+  return (
+    <div className="flex h-7 items-center gap-2 text-xs">
+      <span className="w-16 shrink-0 text-fg-subtle">{label}</span>
+      <code className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-muted" title={off || url}>
+        {off ? <span className="text-fg-faint">{off}</span> : url}
+      </code>
+      {!off && <CopyButton text={url} what={`${label.toLowerCase()} URL`} />}
+    </div>
+  );
+}
+
+function QueueRow({ envId, q, onChange, onRemove }: { envId: string; q: FnConsumer; onChange(p: Partial<FnConsumer>): void; onRemove(): void }) {
+  const { data, refetch } = useQueues(envId);
+  const stats: QueueView | undefined = data?.find((x) => x.name === q.queue);
+  const err = queueNameError(q.queue);
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: qkf.queues(envId) });
+  const send = () =>
+    functionsApi.send(envId, q.queue, [{ hello: "world", at: new Date().toISOString() }]).then(
+      () => (toast({ title: `Sent a test message to ${q.queue}`, tone: "success" }), refresh()),
+      (e) => toast({ title: "Couldn't send", description: errorText(e), tone: "danger" }),
+    );
+  const redrive = () =>
+    functionsApi.redrive(envId, q.queue).then(
+      (r) => (toast({ title: `Moved ${r.count} dead messages back to ${q.queue}`, tone: "success" }), refresh()),
+      (e) => toast({ title: "Couldn't redrive", description: errorText(e), tone: "danger" }),
+    );
+  const purge = async (state: "ready" | "dead") => {
+    if (!(await confirm({ title: `Delete every ${state} message in ${q.queue}?`, body: "They are gone for good; nothing processes them.", confirmLabel: "Delete", danger: true, typeToConfirm: q.queue }))) return;
+    await functionsApi.purge(envId, q.queue, state).then(
+      (r) => (toast({ title: `Deleted ${r.count} messages`, tone: "success" }), refresh()),
+      (e) => toast({ title: "Couldn't purge", description: errorText(e), tone: "danger" }),
+    );
+  };
+  const onContextMenu = useContextMenu(() => [
+    { kind: "item", label: "Send a test message", icon: Send, disabled: err ? "Fix the queue name first" : false, onSelect: () => void send() },
+    { kind: "item", label: "Move dead messages back", icon: Undo2, disabled: stats?.dead ? false : "No dead messages", onSelect: () => void redrive() },
+    { kind: "item", label: "Refresh counts", icon: RotateCw, onSelect: () => void refetch() },
+    { kind: "separator" },
+    { kind: "item", label: "Purge ready messages…", icon: Trash2, danger: true, disabled: stats?.ready ? false : "Nothing waiting", onSelect: () => void purge("ready") },
+    { kind: "item", label: "Purge dead messages…", icon: Trash2, danger: true, disabled: stats?.dead ? false : "No dead messages", onSelect: () => void purge("dead") },
+  ]);
+  return (
+    <div onContextMenu={onContextMenu} className="flex flex-col gap-2">
+      <div className="flex items-start gap-2">
+        <Field className="flex-1" label="Queue" hint={err ? undefined : "In this environment; it is created on the first message."} error={err}>
+          <Input mono value={q.queue} onChange={(e) => onChange({ queue: e.target.value.toLowerCase() })} />
+        </Field>
+        <Field className="w-28" label="Batch" hint="Empty: the server's">
+          <Input type="number" min={1} value={q.batchSize ?? ""} onChange={(e) => onChange({ batchSize: e.target.value ? Math.max(1, Math.floor(Number(e.target.value)) || 1) : undefined })} />
+        </Field>
+        <IconButton className="mt-6" label="Remove consumer" icon={Trash2} size="icon-sm" onClick={onRemove} />
+      </div>
+      <div className="flex h-6 items-center gap-3 text-2xs text-fg-subtle tabular">
+        <span>{stats?.ready ?? 0} ready</span>
+        <span>{stats?.inflight ?? 0} in flight</span>
+        <span>{stats?.delayed ?? 0} delayed</span>
+        <span className={stats?.dead ? "text-danger" : undefined}>{stats?.dead ?? 0} dead</span>
+        <span className="flex-1" />
+        <Button size="xs" variant="ghost" icon={Send} disabled={!!err} onClick={send}>
+          Send test
+        </Button>
+        <Button size="xs" variant="ghost" icon={Undo2} disabled={!stats?.dead} onClick={redrive}>
+          Redrive
+        </Button>
+      </div>
+    </div>
+  );
+}

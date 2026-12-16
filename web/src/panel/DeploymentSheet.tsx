@@ -140,13 +140,26 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             )}
           </span>
         </Row>
-        {(d.node || d.containerBackend) && (
+        {(d.node || d.containerBackend || d.architecture) && (
           <Row k="Runtime">
             <span className="flex flex-wrap items-baseline gap-x-2 font-mono text-xs">
               {d.node && <span title="Server">{d.node}</span>}
               {d.containerBackend && (
                 <span className="text-fg-muted" title="Container backend">
                   {backendLabel(d.containerBackend, components)}
+                </span>
+              )}
+              {d.architecture && (
+                <span className="text-fg-muted" title="Architecture">
+                  {d.architecture}
+                </span>
+              )}
+              {d.emulated && (
+                <span
+                  className="self-center rounded-full bg-warning/15 px-1.5 font-sans text-[10px] leading-4 font-medium text-warning"
+                  title="Built for another architecture than the server's and run under emulation (QEMU): several times slower. Pick the server's architecture in the service's Resources settings to run it natively."
+                >
+                  emulated
                 </span>
               )}
             </span>

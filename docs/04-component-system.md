@@ -34,8 +34,8 @@ Each kind has one Protobuf package, for example `kild.container.v1`. All run mod
 | Mode | How it runs | Use |
 |---|---|---|
 | **Process** | The host spawns the binary and talks over a unix socket. A handshake line on stdout carries the protocol version and socket address. | The reference mode. All first-party components. |
-| **Drop-in package** | A `.kpkg` file (a tar holding the manifest and per-platform binaries) placed in `components/drop-in/`. The host verifies it, unpacks it and runs it in process mode. | "Put a file in a folder and it loads." |
-| **Native library** | A `.so` exporting a small C ABI (a versioned function table exchanging Protobuf buffers). A separate **shim host** process loads it and exposes the normal contract. | Authors who want to ship a library, in any language with a C ABI. Admin-only. |
+| **Drop-in package** | A `.kpkg` file (a tar holding the manifest, `SHA256SUMS`, an optional minisign signature and per-platform binaries) placed in the drop-in folder (`component.packages.dir`) or uploaded. The host verifies it, unpacks it and runs it in process mode (D99). | "Put a file in a folder and it loads." |
+| **Native library** | A `.so`/`.dll`/`.dylib` exporting a small C ABI (named, versioned exports exchanging Protobuf buffers; `sdk/native/kild_component.h`), shipped in a `.kpkg` with `run.mode: native`. A separate **shim host** process (`kild-shim`) loads it and exposes the normal contract (D99). | Authors who want to ship a library, in any language with a C ABI. Admin-only. |
 | **External** | A remote HTTPS endpoint, or several, speaking the same contract with mutual TLS or a bearer token. The host load-balances and health-checks them. | Shared or hosted components. |
 | **WASM** (P4) | A `.wasm` component run in a sandbox. | Untrusted third-party components that are pure logic. |
 
@@ -140,11 +140,39 @@ A component may declare containers it needs, for example `cloudflared` or a data
 | Privileges | Declared in the manifest and shown at install |
 | Isolation | Each process component runs as its own user with systemd sandboxing, and gets a per-component token for its socket |
 
+### Drop-in packages (built, D99)
+
+```
+hello-1.0.0.kpkg            tar, optionally gzipped
+├── manifest.yaml           format: 1, id, kind, version, publisher, stability,
+│                           contracts: {egress: ">=1.0 <2"}, run: {mode, binaries: {linux/amd64: bin/hello}}
+├── SHA256SUMS              every other file, `sha256  path`
+├── SHA256SUMS.minisig      optional: minisign (Ed25519, prehashed) signature of SHA256SUMS
+└── bin/hello …             one build per os/arch
+```
+
+`kild components pack <folder>` writes the sums and the archive (and keeps an existing signature only if it still matches). Sign with `minisign -S -m SHA256SUMS`; trust a publisher by adding their public key to `component.packages.trusted_keys`. Packages are loaded at start, on Rescan (`kild components packages rescan`, the Components screen) and on upload (`PUT /v1/component-packages/{file}`); a poll (`component.packages.watch`) is off by default. A refused package stays listed with its reason and fix. Instances of a package pick up a new version at their next restart.
+
+### Native libraries (built, D99)
+
+The library exports `kild_abi_version` (returns 1), `kild_v1_call(method, req, req_len, &resp, &resp_len)` (0 or a Connect code; the response is an encoded message, or an error message for a non-zero code) and `kild_v1_free`, plus optional `kild_v1_init` (instance id, state dir and log level as JSON), `kild_v1_flags` (bit 0: thread-safe, else calls are serialised) and `kild_v1_shutdown`. `method` is the full RPC path (`/kild.component.v1.ComponentService/GetInfo`, `/kild.egress.v1.EgressService/Ensure`), so the shim forwards every kind without knowing it. Unary calls only in ABI 1. The library must not unwind across the boundary, install signal handlers or write to stdout (the handshake line). A crash ends the shim, which the host restarts with backoff like any process component.
+
+### Support tiers (built, D99)
+
+| Tier | Meaning |
+|---|---|
+| Official | Built into Kild or signed with Kild's release key; tested in CI against the conformance suite |
+| Verified | Signed by a publisher key this instance trusts |
+| Community | Unsigned, loaded because `component.packages.allow_unsigned` is on |
+| Experimental | Declared `stability: experimental` by its author, whatever the signature |
+
+The tier is computed from where the component comes from and its declared stability, never set by hand. It shows on component cards and pages, on package rows and in the generated component docs.
+
 Helper binaries a component needs (crun, BuildKit, a proxy, a guest kernel) are downloaded when an admin enables the component, pinned by digest in a manifest signed with each release.
 
 ## SDKs and conformance
 
-- **SDKs** handle the handshake, health, typed config decoding, structured logs and the schema linter. Go first (P0), TypeScript (P3), Rust and Python later.
+- **SDKs** handle the handshake, health, typed config decoding, structured logs and the schema linter. Go first (P0), TypeScript (P3, `sdk/ts`: process mode on Node, Connect unary and server streaming; see its README), Rust and Python later.
 - **`kild conformance --kind <kind> <component>`** runs golden scenarios against a component. Every first-party component must pass in CI, and third parties get the same tool. For backends the suite includes "survive a restart with workloads running".
 - **Fake components** (`c/fake`, `net/fake`, `b/fake` and so on) implement each contract in memory. They power dev mode, UI work on Windows and the core's own tests.
 - **Support tiers** are published per component and per combination: tested in CI, expected to work, or experimental.

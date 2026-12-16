@@ -7,9 +7,13 @@ package parity
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
+
+	kvars "github.com/lu2000luk/kild/core/vars"
 )
 
 type tmplDomain struct {
@@ -90,8 +94,9 @@ func TestTemplateDomains(t *testing.T) {
 	if got := vars["KILD_PUBLIC_DOMAIN"].Value; got != ds[0].Host {
 		t.Errorf("KILD_PUBLIC_DOMAIN = %q, want %q", got, ds[0].Host)
 	}
-	if got := vars["KILD_TCP_PROXY_DOMAIN"].Value + ":" + vars["KILD_TCP_PROXY_PORT"].Value; got != fmt.Sprintf("%s:%d", staged[1].Host, staged[1].PublicPort) {
-		t.Errorf("the TCP proxy variables give %q, want %s:%d", got, staged[1].Host, staged[1].PublicPort)
+	// The stored host is the router's name for it; the variable is where a client connects (localhost for .localhost bases).
+	if host, got := kvars.TCPHost(staged[1].Host, "", ""), vars["KILD_TCP_PROXY_DOMAIN"].Value+":"+vars["KILD_TCP_PROXY_PORT"].Value; got != fmt.Sprintf("%s:%d", host, staged[1].PublicPort) {
+		t.Errorf("the TCP proxy variables give %q, want %s:%d", got, host, staged[1].PublicPort)
 	}
 }
 
@@ -181,8 +186,10 @@ func TestTemplateMinecraft(t *testing.T) {
 	p.apply(t, true, "parity: minecraft")
 	p.waitActive(t, id)
 	vars, _ := p.resolved(t, id)
-	if got, want := vars["MINECRAFT_ADDRESS"].Value, fmt.Sprintf("%s:%d", ds[0].Host, ds[0].PublicPort); got != want {
-		t.Errorf("MINECRAFT_ADDRESS = %q, want %q", got, want)
+	// The host is the instance's TCP host (D98: server.public_url's, so localhost on .localhost bases), the port the assigned one.
+	got := vars["MINECRAFT_ADDRESS"].Value
+	if h, port, err := net.SplitHostPort(got); err != nil || !tcpHost(h) || port != strconv.Itoa(ds[0].PublicPort) {
+		t.Errorf("MINECRAFT_ADDRESS = %q, want <tcp host>:%d", got, ds[0].PublicPort)
 	}
 }
 

@@ -42,6 +42,10 @@ type Snapshot struct {
 	Volumes   []Mount           `json:"volumes,omitempty"`
 	Files     []SnapFile        `json:"files,omitempty"` // rendered file mounts (D24)
 	Port      int               `json:"port,omitempty"`  // HTTP port, 0 = none
+	// Architecture is the one it builds for and runs on (arch.go, D91); Emulated:
+	// not the host's, so it runs under QEMU.
+	Architecture string `json:"architecture,omitempty"`
+	Emulated     bool   `json:"emulated,omitempty"`
 	// Trigger is what started it (Trigger* in deps_gate.go): approvals and
 	// freeze windows can apply to some triggers only (core/gates).
 	Trigger string `json:"trigger,omitempty"`
@@ -111,6 +115,9 @@ type settings struct {
 		Port       int    `json:"port"`
 		PublicPort int    `json:"publicPort"`
 		TargetPort int    `json:"targetPort"` // generated/custom: the container port this domain reaches; 0 = the service's PORT (D73)
+		Exposure   string `json:"exposure"`   // tunnel: the exposure instance (n/cf, n/ts) that publishes Host (D88)
+		// tcp: connections reach the app with a PROXY protocol v2 header carrying the client's address (D98)
+		ProxyProtocol bool `json:"proxyProtocol"`
 	} `json:"domains"`
 	SimulateCrash        bool `json:"simulateCrash"`
 	SimulateBuildFailure bool `json:"simulateBuildFailure"`
@@ -130,6 +137,8 @@ type settings struct {
 	// Volume ownership (D71).
 	RunAsUser   string `json:"runAsUser"`   // the process's user instead of the image's USER: name or uid, optionally :group
 	VolumeOwner string `json:"volumeOwner"` // uid[:gid] that owns a new volume's files instead of the image's owner or the user
+
+	Architecture string `json:"architecture"` // amd64 | arm64 | riscv64; empty or "default": runtime.architecture (D91)
 }
 
 type source struct {
@@ -207,6 +216,9 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 		Stop:         &containerv1.StopPolicy{Signal: "SIGTERM", GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())},
 		RuntimeHints: map[string]string{},
 		Network:      net,
+	}
+	if snap.Emulated { // the backend refuses it unless it can emulate it (c/container emulation, D91)
+		spec.Architecture = containerv1.Architecture(containerv1.Architecture_value["ARCHITECTURE_"+strings.ToUpper(snap.Architecture)])
 	}
 	if cmd := strings.TrimSpace(cfg.StartCommand); cmd != "" {
 		// A custom start command replaces the image's command and runs through a shell, as on Railway.

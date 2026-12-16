@@ -103,11 +103,25 @@ A **deployment** is an immutable snapshot of one resource: its fully resolved sp
 
 ### States
 
-```text
-queued ─► waiting ─► building ─► deploying ─► active ─► draining ─► removed
-   │         │           │           │           │
-   └─────────┴───────────┴───────────┴───────────┴──► failed | crashed | skipped | cancelled
-                                                 active ◄─► sleeping
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> queued
+    queued --> waiting
+    waiting --> building
+    building --> deploying
+    deploying --> active
+    active --> draining
+    draining --> removed
+    removed --> [*]
+    active --> sleeping
+    sleeping --> active
+    state "failed · crashed · skipped · cancelled" as ended
+    queued --> ended
+    waiting --> ended
+    building --> ended
+    deploying --> ended
+    active --> ended
 ```
 
 | State | Meaning |

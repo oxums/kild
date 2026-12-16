@@ -4,6 +4,7 @@ import { useAppContext } from "@/app/context";
 import { Segmented } from "@/ui/segmented";
 import { ProjectEnvSelector } from "./ProjectEnvSelector";
 import { InboxBell } from "@/notify/InboxBell";
+import { AssistantButton } from "@/assistant/AssistantButton";
 
 type Nav = "canvas" | "metrics" | "sandboxes" | "settings" | "none";
 
@@ -11,7 +12,7 @@ export function TopBar() {
   const ctx = useAppContext();
   const navigate = useNavigate();
   // Pages outside these sections (notifications, components, tokens…) select nothing, rather than claiming Canvas.
-  const value: Nav = ctx.view === "canvas" || ctx.view === "metrics" || ctx.view === "settings" ? ctx.view : "none";
+  const value: Nav = ctx.view === "canvas" || ctx.view === "metrics" || ctx.view === "sandboxes" || ctx.view === "settings" ? ctx.view : "none";
   const hasEnv = !!(ctx.projectId && ctx.envId);
 
   const go = (v: Nav) => {
@@ -19,6 +20,7 @@ export function TopBar() {
     if (!hasEnv) return void navigate({ to: "/" });
     const params = { projectId: ctx.projectId!, envId: ctx.envId! };
     if (v === "metrics") return void navigate({ to: "/p/$projectId/e/$envId/metrics", params });
+    if (v === "sandboxes") return void navigate({ to: "/p/$projectId/e/$envId/sandboxes", params });
     void navigate({ to: "/p/$projectId/e/$envId", params });
   };
 
@@ -38,10 +40,11 @@ export function TopBar() {
         items={[
           { value: "canvas", label: "Canvas", icon: Grip, title: "Canvas  (G then C)" },
           { value: "metrics", label: "Metrics", icon: ChartSpline, title: "Metrics  (G then M)", disabled: hasEnv ? undefined : "Open a project first" },
-          { value: "sandboxes", label: "Sandboxes", icon: Boxes, disabled: "Arrives in P3" },
+          { value: "sandboxes", label: "Sandboxes", icon: Boxes, title: "Sandboxes  (G then X)", disabled: hasEnv ? undefined : "Open a project first" },
           { value: "settings", label: "Settings", icon: Settings, title: "Settings  (G then S)" },
         ]}
       />
+      <AssistantButton />
       <InboxBell />
       <ProjectEnvSelector />
     </header>

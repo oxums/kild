@@ -1,5 +1,5 @@
 // Global actions: navigation, the shell's own overlays and undo / redo.
-import { Box, ChartSpline, Command, Grip, KeyRound, Keyboard, Link2, LogOut, Pencil, Plus, Smile, Redo2, RefreshCw, Settings, ArrowLeftRight, Stethoscope, Trash2, Undo2, BellRing } from "lucide-react";
+import { Box, Boxes, ChartSpline, Command, Grip, KeyRound, Keyboard, Link2, LogOut, Pencil, Plus, Smile, Redo2, RefreshCw, Settings, ArrowLeftRight, Stethoscope, Trash2, Undo2, BellRing } from "lucide-react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
@@ -48,8 +48,12 @@ import "@/traces/actions";
 import "@/dashboards/actions";
 import "@/monitors/actions";
 import "@/router/actions";
+// Egress page (nav.egress).
+import "@/egress/actions";
 // Themes (theme.*: dark, light, high contrast, match system, toggle).
 import "@/theme/actions";
+import "@/assistant/actions";
+import "@/coding/actions";
 
 const needEnv = (c: ActionCtx) => (c.projectId && c.envId ? false : "Open a project first");
 
@@ -203,7 +207,16 @@ registerActions([
   { id: "nav.settings.g", title: "Go to settings", group: "Navigate", icon: Settings, shortcut: ["g", "s"], when: () => false, run: () => void router.navigate({ to: "/settings" }) },
   { id: "nav.components", title: "Go to components", group: "Navigate", icon: Box, shortcut: ["g", "o"], run: () => void router.navigate({ to: "/components" }) },
   { id: "nav.doctor", title: "Open doctor", group: "Navigate", icon: Stethoscope, keywords: ["health", "diagnostics", "checks", "dns", "bundle"], run: () => void router.navigate({ to: "/doctor" }) },
-  { id: "nav.sandboxes", title: "Go to sandboxes", group: "Navigate", disabled: () => "Arrives in P3", run: () => {} },
+  {
+    id: "nav.sandboxes",
+    title: "Go to sandboxes",
+    group: "Navigate",
+    icon: Boxes,
+    shortcut: ["g", "x"],
+    keywords: ["sandbox", "exec", "code", "agent"],
+    disabled: needEnv,
+    run: (c) => void router.navigate({ to: "/p/$projectId/e/$envId/sandboxes", params: { projectId: c.projectId!, envId: c.envId! } }),
+  },
   { id: "project.new", title: "New project", group: "Project", icon: Plus, keywords: ["create"], run: () => void router.navigate({ to: "/new" }) },
   {
     id: "project.rename",

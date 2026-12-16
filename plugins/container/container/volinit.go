@@ -360,7 +360,8 @@ func (b *backend) initVolumes(ctx context.Context, cl *containerd.Client, c Conf
 		if m.ReadOnly { // never written: whoever mounts it writable initialises it
 			continue
 		}
-		rp, data := initRecordPath(c.VolumeRoot, m.VolumeId), dir.DataPath(c.VolumeRoot, m.VolumeId)
+		root := volumeRootFor(c, m.VolumeId)
+		rp, data := initRecordPath(root, m.VolumeId), dir.DataPath(root, m.VolumeId)
 		rec, err := readInit(rp)
 		if err != nil {
 			return fmt.Errorf("volume %s: %w", volName(m), err)

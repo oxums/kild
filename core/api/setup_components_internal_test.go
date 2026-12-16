@@ -1,10 +1,12 @@
 package api
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/lu2000luk/kild/core/doctor"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/tailscale"
 )
 
 // The wizard lists every shipped component under its kind's default: ready extras recommended, those needing
@@ -15,7 +17,7 @@ func TestBuildProposals(t *testing.T) {
 	host := doctor.Host{OS: "linux", CgroupV2: true}
 	got := map[string]ComponentProposal{}
 	var order []string
-	for _, p := range buildProposals(defs, insts, host, true, true) {
+	for _, p := range buildProposals(defs, insts, host, true, true, nil) {
 		got[p.Component] = p
 		order = append(order, p.Component)
 	}
@@ -40,9 +42,32 @@ func TestBuildProposals(t *testing.T) {
 	if order[1] != "b/railpack" || order[2] != "b/dockerfile" { // g/github, then the builder default before its extra
 		t.Errorf("order: %v", order)
 	}
-	for _, p := range buildProposals(defs, nil, host, false, false) {
+	for _, p := range buildProposals(defs, nil, host, false, false, nil) {
 		if !p.Default && p.Recommended {
 			t.Errorf("install_all off still recommends the extra %s", p.Component)
 		}
+	}
+}
+
+// n/ts and e/ts use the host's own Tailscale: offered once it is connected, else explained.
+func TestTailscaleProposals(t *testing.T) {
+	defs := []string{"n/caddy", "n/ts", "e/ts"}
+	host := doctor.Host{OS: "linux", CgroupV2: true}
+	for _, p := range buildProposals(defs, nil, host, false, true, nil) {
+		if (p.Component == "n/ts" || p.Component == "e/ts") && (!p.Available || !p.Recommended || p.NeedsSetup) {
+			t.Errorf("connected: %+v", p)
+		}
+	}
+	seen := 0
+	for _, p := range buildProposals(defs, nil, host, false, true, tailscale.Missing("tailscale", nil)) {
+		if p.Component == "n/ts" || p.Component == "e/ts" {
+			seen++
+			if p.Available || p.Recommended || !strings.Contains(p.Reason, "--with tailscale") {
+				t.Errorf("missing: %+v", p)
+			}
+		}
+	}
+	if seen != 2 {
+		t.Errorf("listed %d of n/ts, e/ts", seen)
 	}
 }

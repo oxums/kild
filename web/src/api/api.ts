@@ -4,6 +4,7 @@
 import type { LogEntry } from "@/live/logs";
 import type { ResolvedSetting, SettingDef, SettingScope } from "@/settings/types";
 import type {
+  PortTest,
   ActivityItem,
   Changeset,
   ComponentApplyResult,
@@ -153,6 +154,8 @@ export interface KildApi {
   checkSetupToken(token: string): Promise<boolean | null>;
   /** Whether a custom domain points at `target` (the service's generated domain); message says which record to create. */
   checkDomainDns(host: string, target: string): Promise<DnsCheck>;
+  /** Syncs the routes, then connects to a public TCP/UDP port and the replicas behind it (D98). */
+  testPort(resourceId: ID, kind: "tcp" | "udp", port: number): Promise<PortTest>;
   /** Everyone on the instance (admins only; others get 403). */
   users(): Promise<User[]>;
 

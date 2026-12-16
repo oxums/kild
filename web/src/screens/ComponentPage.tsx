@@ -34,6 +34,7 @@ import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { AgentPill, componentLabel, componentTone, controlComponent, HealthBadge, setComponentEnabled } from "./component-state";
 import { ComponentAccess } from "@/team/ComponentAccess";
+import { TierBadge } from "@/components/TierBadge";
 import { decodeHash } from "@/settings/links";
 
 export function ComponentPage({ id }: { id: string }) {
@@ -130,6 +131,7 @@ function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void 
           )}
           <HealthBadge state={c.state} enabled={c.enabled} />
           {c.agent && <AgentPill />}
+          <TierBadge tier={c.tier} pkg={c.package} />
         </div>
         <div className="mt-1 flex items-center gap-2 font-mono text-xs text-fg-subtle">
           <button type="button" onClick={() => copy(c.component, "component")} className="hover:text-fg">

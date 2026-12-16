@@ -41,4 +41,6 @@ kild components [flags]
 | Command | What it does |
 |---|---|
 | [`kild components add-missing`](/reference/cli/kild-components-add-missing/) | Create every component that works with its default settings and doesn't exist yet (safe to rerun) |
+| [`kild components pack`](/reference/cli/kild-components-pack/) | Pack a folder (manifest.yaml and the binaries it names) into a .kpkg |
+| [`kild components packages`](/reference/cli/kild-components-packages/) | Drop-in component packages: list, rescan, add, remove |
 

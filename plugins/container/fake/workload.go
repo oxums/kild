@@ -25,6 +25,7 @@ type workload struct {
 	LogEveryMs int64  `json:"logEveryMs"`
 	StopAt     int64  `json:"stopAt,omitempty"` // stop requested at
 	ExitCode   int32  `json:"exitCode,omitempty"`
+	Paused     string `json:"paused,omitempty"` // the checkpoint a pause saved (checkpoint.go)
 
 	spec       *containerv1.WorkloadSpec
 	lastState  containerv1.WorkloadState
@@ -120,6 +121,9 @@ func (w *workload) proto(t time.Time) *containerv1.Workload {
 		out.Message = fmt.Sprintf("exited with code %d", out.ExitCode)
 		if out.OomKilled {
 			out.Message = "out of memory: killed"
+		}
+		if w.Paused != "" {
+			out.Message = "paused: saved as checkpoint " + w.Paused + " (Restore resumes it)"
 		}
 	case containerv1.WorkloadState_WORKLOAD_STATE_FAILED:
 		out.Message = "pull access denied for " + w.spec.GetImage().GetRef()

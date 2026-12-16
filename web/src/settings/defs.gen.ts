@@ -27,6 +27,10 @@ export interface SettingValues {
   "ui.add.volume_size_min": number;
   "ui.add.volume_sizes": string;
   "ui.add.width": number;
+  "ui.assistant.enter_sends": boolean;
+  "ui.assistant.suggestions": string;
+  "ui.assistant.tool_preview_chars": number;
+  "ui.assistant.width": number;
   "ui.audit.page_size": number;
   "ui.audit.prefetch_rows": number;
   "ui.audit.row_height": number;
@@ -147,6 +151,8 @@ export interface SettingValues {
   "ui.canvas.zoom_max": number;
   "ui.canvas.zoom_min": number;
   "ui.canvas.zoom_step": number;
+  "ui.coding.slow_after": number;
+  "ui.coding.transcript_rows": number;
   "ui.color.accent": string;
   "ui.color.building": string;
   "ui.color.cpu": string;
@@ -195,6 +201,8 @@ export interface SettingValues {
   "ui.doctor.clock_tick": number;
   "ui.doctor.dns_check_delay": number;
   "ui.drafts.presence": boolean;
+  "ui.egress.usage_refresh": number;
+  "ui.egress.usage_window": "1h" | "24h" | "7d" | "30d" | "90d";
   "ui.emoji.fade_in": number;
   "ui.emoji.preload": boolean;
   "ui.emoji.preload_delay": number;
@@ -248,6 +256,12 @@ export interface SettingValues {
   "ui.forms.sections.collapsed": string;
   "ui.forms.sections.remember": boolean;
   "ui.forms.sections.summary": boolean;
+  "ui.functions.check_delay": number;
+  "ui.functions.editor.font_size": number;
+  "ui.functions.editor.height": number;
+  "ui.functions.editor.tab_size": number;
+  "ui.functions.editor.wrap": boolean;
+  "ui.functions.invocations.page": number;
   "ui.gates.freeze_hours": number;
   "ui.gates.preview_debounce": number;
   "ui.gates.upcoming": number;
@@ -334,6 +348,12 @@ export interface SettingValues {
   "ui.router.hits_refresh": number;
   "ui.router.try_debounce": number;
   "ui.router.try_url": string;
+  "ui.sandboxes.countdown_tick": number;
+  "ui.sandboxes.default_tab": "terminal" | "run" | "info";
+  "ui.sandboxes.extend_minutes": string;
+  "ui.sandboxes.history": number;
+  "ui.sandboxes.output_bytes": number;
+  "ui.sandboxes.timeout_warning": number;
   "ui.security.code_columns": number;
   "ui.security.code_stagger": number;
   "ui.settings.debounce": number;
@@ -772,6 +792,62 @@ export const settingDefs: readonly SettingDef[] = [
     "unit": "px",
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.assistant.enter_sends",
+    "kind": "bool",
+    "default": true,
+    "title": "Enter sends",
+    "description": "Enter sends the message and Shift+Enter starts a new line. Off: ⌘/Ctrl+Enter sends.",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.assistant.suggestions",
+    "kind": "string",
+    "default": "Add a Postgres database|Why did the last deploy fail?|What is using the most memory?|Add Redis and connect it to the web service",
+    "title": "Suggested questions",
+    "description": "Shown in an empty conversation, separated by |.",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.assistant.tool_preview_chars",
+    "kind": "int",
+    "default": 140,
+    "title": "Tool result preview",
+    "description": "Characters of a tool result shown before you expand it.",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "min": 40,
+    "max": 2000,
+    "step": 10,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.assistant.width",
+    "kind": "int",
+    "default": 400,
+    "title": "Assistant panel width",
+    "description": "Width of the assistant panel docked at the right.",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "min": 320,
+    "max": 720,
+    "step": 10,
+    "unit": "px",
+    "client": true
   },
   {
     "key": "ui.audit.page_size",
@@ -2596,6 +2672,39 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.coding.slow_after",
+    "kind": "duration",
+    "default": 120000,
+    "title": "Quiet task hint",
+    "description": "A working task that said nothing for this long shows a hint that it may be stuck.",
+    "group": "ui.coding",
+    "scopes": [
+      "user"
+    ],
+    "min": 10000,
+    "max": 3600000,
+    "step": 10000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.coding.transcript_rows",
+    "kind": "int",
+    "default": 300,
+    "title": "Transcript rows",
+    "description": "Most recent agent events a coding task shows.",
+    "group": "ui.coding",
+    "scopes": [
+      "user"
+    ],
+    "min": 20,
+    "max": 5000,
+    "step": 10,
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.color.accent",
     "kind": "color",
     "default": "#4d94f5",
@@ -3255,6 +3364,41 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.egress.usage_refresh",
+    "kind": "duration",
+    "default": 60000,
+    "title": "Egress usage refresh",
+    "description": "How often the Egress page refreshes the byte counts while open.",
+    "group": "ui.egress",
+    "scopes": [
+      "user"
+    ],
+    "min": 5000,
+    "max": 3600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.egress.usage_window",
+    "kind": "enum",
+    "default": "24h",
+    "title": "Egress usage window",
+    "description": "How far back the Egress page counts bytes sent and received when it opens.",
+    "group": "ui.egress",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "1h",
+      "24h",
+      "7d",
+      "30d",
+      "90d"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.emoji.fade_in",
     "kind": "duration",
     "default": 200,
@@ -3891,8 +4035,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.forms.domains.max_tcp",
     "kind": "int",
-    "default": 1,
-    "title": "TCP proxies per service",
+    "default": 5,
+    "title": "TCP/UDP ports per service",
+    "description": "Public TCP proxies and UDP ports together. A game server often needs a few (game, query, RCON, voice). Staging refuses more and says so (kild config set ui.forms.domains.max_tcp 10).",
     "group": "ui.forms",
     "scopes": [
       "workspace",
@@ -3900,7 +4045,7 @@ export const settingDefs: readonly SettingDef[] = [
       "environment"
     ],
     "min": 0,
-    "max": 20,
+    "max": 100,
     "client": true
   },
   {
@@ -3925,7 +4070,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "string",
     "default": "",
     "title": "TCP/UDP address host",
-    "description": "The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. Empty: automatic, localhost when the domain base is a .localhost name (only browsers resolve those; games, database clients and Windows don't), else tcp.\u003cdomain base\u003e. Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20).",
+    "description": "The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. Empty: automatic: tcp.\u003cdomain base\u003e (udp.\u003cdomain base\u003e); for a .localhost base (only browsers resolve those; games, database clients and Windows don't), the host of server.public_url when it isn't localhost, else localhost (the dashboard shows the address you opened it at). Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20).",
     "group": "ui.forms",
     "scopes": [
       "workspace",
@@ -3937,8 +4082,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.forms.domains.tcp_port_max",
     "kind": "int",
-    "default": 60000,
-    "title": "TCP proxy ports to",
+    "default": 32767,
+    "title": "Public TCP/UDP ports to",
+    "description": "Keep it below 32768: Linux gives ports from 32768 to outgoing connections (net.ipv4.ip_local_port_range), which can hold a public port when the router reopens it.",
     "group": "ui.forms",
     "scopes": [
       "workspace",
@@ -3954,8 +4100,8 @@ export const settingDefs: readonly SettingDef[] = [
     "key": "ui.forms.domains.tcp_port_min",
     "kind": "int",
     "default": 10000,
-    "title": "TCP proxy ports from",
-    "description": "Public TCP proxy ports are picked between this and the next setting.",
+    "title": "Public TCP/UDP ports from",
+    "description": "Public TCP and UDP ports are picked between this and the next setting.",
     "group": "ui.forms",
     "scopes": [
       "workspace",
@@ -4032,6 +4178,94 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "client": true
+  },
+  {
+    "key": "ui.functions.check_delay",
+    "kind": "duration",
+    "default": 700,
+    "title": "Check code after typing",
+    "description": "The editor asks the runner to check the code (bundling, imports, the build plan) once you stop typing for this long. 0 checks only on save.",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 10000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.functions.editor.font_size",
+    "kind": "int",
+    "default": 13,
+    "title": "Editor font size",
+    "description": "Text size in the function code editor.",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "min": 9,
+    "max": 24,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.functions.editor.height",
+    "kind": "int",
+    "default": 360,
+    "title": "Editor height",
+    "description": "Starting height of the code editor in the panel; drag its bottom edge to resize it for the session.",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "min": 160,
+    "max": 1600,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.functions.editor.tab_size",
+    "kind": "int",
+    "default": 2,
+    "title": "Editor indent width",
+    "description": "Spaces per indent level (Python files always use 4).",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 8,
+    "client": true
+  },
+  {
+    "key": "ui.functions.editor.wrap",
+    "kind": "bool",
+    "default": false,
+    "title": "Wrap long code lines",
+    "description": "Off keeps each line on one row and scrolls sideways.",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.functions.invocations.page",
+    "kind": "int",
+    "default": 50,
+    "title": "Invocations per page",
+    "description": "How many invocations the list loads at a time.",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 500,
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.gates.freeze_hours",
@@ -5347,6 +5581,96 @@ export const settingDefs: readonly SettingDef[] = [
     "scopes": [
       "user"
     ],
+    "client": true
+  },
+  {
+    "key": "ui.sandboxes.countdown_tick",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Countdown refresh",
+    "description": "How often the time left on sandboxes updates.",
+    "group": "ui.sandboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 250,
+    "max": 60000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.sandboxes.default_tab",
+    "kind": "enum",
+    "default": "terminal",
+    "title": "Opens on",
+    "description": "The tab a sandbox opens on.",
+    "group": "ui.sandboxes",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "terminal",
+      "run",
+      "info"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.sandboxes.extend_minutes",
+    "kind": "string",
+    "default": "15, 60, 240",
+    "title": "Timeout extensions",
+    "description": "The choices of \"Extend timeout\" on a sandbox, in minutes from now (comma-separated).",
+    "group": "ui.sandboxes",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.sandboxes.history",
+    "kind": "int",
+    "default": 50,
+    "title": "Command history",
+    "description": "Commands the Run view remembers per sandbox (Up and Down recall them).",
+    "group": "ui.sandboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 1000,
+    "client": true
+  },
+  {
+    "key": "ui.sandboxes.output_bytes",
+    "kind": "int",
+    "default": 1048576,
+    "title": "Command output kept",
+    "description": "How much of a command's output the Run view keeps on screen; older output scrolls away.",
+    "group": "ui.sandboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 4096,
+    "max": 67108864,
+    "unit": "bytes",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.sandboxes.timeout_warning",
+    "kind": "duration",
+    "default": 300000,
+    "title": "Timeout warning",
+    "description": "Time left below which a sandbox's countdown turns to a warning.",
+    "group": "ui.sandboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3600000,
+    "unit": "ms",
     "client": true
   },
   {

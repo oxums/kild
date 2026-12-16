@@ -1,0 +1,99 @@
+package functions
+
+// The starter of a new function: it answers HTTP, a schedule and a queue, so
+// every trigger works the moment it is deployed. The same Workers-style
+// module runs on every JavaScript runner (D13's shared bootstrap, and
+// f/source's shim).
+
+const starterTS = `// A Kild function. fetch answers HTTP (Triggers → HTTP shows its URL),
+// scheduled runs on its schedules, queue gets batches from its queues.
+// Variables you set on the function arrive in env.
+export default {
+  async fetch(request: Request, env: Record<string, string>): Promise<Response> {
+    const url = new URL(request.url);
+    const name = url.searchParams.get("name") ?? "world";
+    console.log(` + "`Hello ${name} from ${url.pathname}`" + `);
+    return Response.json({ message: ` + "`Hello, ${name}!`" + `, at: new Date().toISOString() });
+  },
+
+  async scheduled(event: { cron: string; scheduledTime: number }, env: Record<string, string>) {
+    console.log(` + "`Scheduled run (${event.cron}) at ${new Date(event.scheduledTime).toISOString()}`" + `);
+  },
+
+  async queue(batch: { queue: string; messages: { id: string; body: unknown; ack(): void; retry(): void }[] }, env: Record<string, string>) {
+    for (const message of batch.messages) {
+      console.log(` + "`${batch.queue}: ${JSON.stringify(message.body)}`" + `);
+      message.ack(); // message.retry() delivers it again later
+    }
+  },
+};
+`
+
+const starterJS = `// A Kild function. fetch answers HTTP (Triggers → HTTP shows its URL),
+// scheduled runs on its schedules, queue gets batches from its queues.
+// Variables you set on the function arrive in env.
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const name = url.searchParams.get("name") ?? "world";
+    console.log(` + "`Hello ${name} from ${url.pathname}`" + `);
+    return Response.json({ message: ` + "`Hello, ${name}!`" + `, at: new Date().toISOString() });
+  },
+
+  async scheduled(event, env) {
+    console.log(` + "`Scheduled run (${event.cron}) at ${new Date(event.scheduledTime).toISOString()}`" + `);
+  },
+
+  async queue(batch, env) {
+    for (const message of batch.messages) {
+      console.log(` + "`${batch.queue}: ${JSON.stringify(message.body)}`" + `);
+      message.ack(); // message.retry() delivers it again later
+    }
+  },
+};
+`
+
+const starterPy = `# A Kild function. fetch answers HTTP (Triggers -> HTTP shows its URL),
+# scheduled runs on its schedules, queue gets batches from its queues.
+# Variables you set on the function arrive in env. Functions may be async.
+from datetime import datetime, timezone
+from urllib.parse import parse_qs, urlsplit
+
+from kild import Response
+
+
+def fetch(request, env, ctx):
+    url = urlsplit(request.url)
+    name = parse_qs(url.query).get("name", ["world"])[0]
+    print(f"Hello {name} from {url.path}")
+    return Response.json({"message": f"Hello, {name}!", "at": datetime.now(timezone.utc).isoformat()})
+
+
+def scheduled(event, env, ctx):
+    print(f"Scheduled run ({event.cron})")
+
+
+def queue(batch, env, ctx):
+    for message in batch.messages:
+        print(f"{batch.queue}: {message.body}")
+        message.ack()  # message.retry() delivers it again later
+`
+
+// Starter is a new function's spec. builds: the runner builds from files
+// with presets (f/source); otherwise a process runner runs image (f/oci).
+func Starter(isolate bool, preset string, builds bool, image string) *Spec {
+	sp := &Spec{HTTP: HTTP{}, Schedules: []Schedule{}, Queues: []Consumer{}}
+	switch {
+	case isolate:
+		sp.Entry, sp.Files = "index.ts", []File{{Path: "index.ts", Content: starterTS}}
+	case builds && preset == "python":
+		sp.Preset, sp.Entry, sp.Files = "python", "main.py", []File{{Path: "main.py", Content: starterPy}}
+	case builds && preset == "bun":
+		sp.Preset, sp.Entry, sp.Files = "bun", "index.ts", []File{{Path: "index.ts", Content: starterTS}}
+	case builds:
+		sp.Preset, sp.Entry, sp.Files = "node", "index.js", []File{{Path: "index.js", Content: starterJS}}
+	default:
+		sp.Image = image
+	}
+	return sp
+}

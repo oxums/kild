@@ -27,6 +27,7 @@ import (
 	"github.com/lu2000luk/kild/core/events"
 	"github.com/lu2000luk/kild/core/helpers"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/netx"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
@@ -177,6 +178,7 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 	a.host = component.New(component.Options{Store: api.ComponentStore{St: st}, Config: a.cfg, Logger: log,
 		StateDir: filepath.Join(sc.DataDir, "components")})
 	a.host.RegisterBuiltins()
+	a.host.LoadPackages(ctx) // drop-in .kpkg packages (D99): before Start, so their stored instances find them
 
 	bundle := web.Bundle()
 	if dir := setWebDir.Get(a.cfg, config.Instance); dir != "" {
@@ -226,7 +228,7 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 			listen = ":" + p
 		}
 	}
-	if a.ln, err = net.Listen("tcp", listen); err != nil {
+	if a.ln, err = netx.Listen("tcp", listen); err != nil {
 		return nil, fmt.Errorf("listen on %s: %w (another kild running? set --listen or KILD_PORT)", listen, err)
 	}
 	_, port, _ := net.SplitHostPort(a.ln.Addr().String())
@@ -249,7 +251,7 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 			return nil, err
 		}
 	}
-	token, err := a.srv.Auth.EnsureSetupToken(ctx)
+	token, err := a.srv.Auth.KeepSetupToken(ctx, readSetupToken(sc.DataDir))
 	if err != nil {
 		return nil, err
 	}

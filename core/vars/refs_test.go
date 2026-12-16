@@ -162,3 +162,28 @@ func TestHTTPPortSkipsL4Domains(t *testing.T) {
 		t.Fatalf("PublicDomain = %q", got)
 	}
 }
+
+// TestL4Vars: TCP and UDP ports export where clients connect, IPv6 in brackets.
+func TestL4Vars(t *testing.T) {
+	r := &domain.Resource{Kind: domain.KindService, Spec: json.RawMessage(`{"config":{"domains":[{"kind":"tcp","host":"tcp.mc.localhost","port":25565,"publicPort":28221},{"kind":"udp","host":"udp.example.com","port":19132,"publicPort":28222}]}}`)}
+	get := func(p Platform) map[string]string {
+		m := map[string]string{}
+		for _, v := range PlatformVars(p) {
+			m[v.Name] = v.Value
+		}
+		return m
+	}
+	m := get(Platform{Resource: r})
+	for k, want := range map[string]string{"KILD_TCP_PROXY_DOMAIN": "localhost", "KILD_TCP_PROXY_PORT": "28221", "KILD_TCP_APPLICATION_PORT": "25565",
+		"KILD_UDP_PROXY_DOMAIN": "udp.example.com", "KILD_UDP_PROXY_PORT": "28222", "KILD_UDP_APPLICATION_PORT": "19132"} {
+		if m[k] != want {
+			t.Errorf("%s = %q, want %q", k, m[k], want)
+		}
+	}
+	if m := get(Platform{Resource: r, PublicHost: "2001:db8::1"}); m["KILD_TCP_PROXY_DOMAIN"] != "[2001:db8::1]" || m["KILD_UDP_PROXY_DOMAIN"] != "udp.example.com" {
+		t.Errorf("public host: %v", m)
+	}
+	if got := TCPHost("tcp.x.localhost", " 10.0.0.2 ", "pub"); got != "10.0.0.2" {
+		t.Errorf("override: %q", got)
+	}
+}

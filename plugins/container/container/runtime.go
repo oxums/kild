@@ -38,6 +38,9 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 		return errors.New("c/container needs a state directory for logs and file mounts; the host gave none")
 	}
 	rt, err := resolveRuntime(c.Runtime)
+	if b.fl.Runtime != nil {
+		rt, err = b.fl.Runtime(ctx, *c, raw, b.env.StateDir)
+	}
 	if err != nil {
 		return err
 	}
@@ -130,7 +133,7 @@ func (b *backend) adopt(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	cs, err := cl.Containers(ctx, managedFilter)
+	cs, err := cl.Containers(ctx, b.managedFilter())
 	if err != nil {
 		b.env.Logger.Warn("listing workloads to re-adopt", "err", err)
 	}

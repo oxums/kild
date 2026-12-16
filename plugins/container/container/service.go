@@ -23,13 +23,15 @@ import (
 
 func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.GetCapabilitiesRequest]) (*connect.Response[containerv1.GetCapabilitiesResponse], error) {
 	soft, why := softLimitSupport()
-	return connect.NewResponse(&containerv1.GetCapabilitiesResponse{Capabilities: &containerv1.Capabilities{
+	caps := &containerv1.Capabilities{
 		MemorySoftLimit: soft, MemorySoftLimitReason: why, LiveFileReload: true,
 		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_NONE,
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		NativeArchitectures: []containerv1.Architecture{hostArch()}, RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), //nolint:gosec // bounded by the schema
 		Files: true, PortForward: runtime.GOOS == "linux", VolumeInit: true,
-	}}), nil
+	}
+	b.extendCaps(caps) // emulation, checkpoints, the flavor (emulation.go)
+	return connect.NewResponse(&containerv1.GetCapabilitiesResponse{Capabilities: caps}), nil
 }
 
 func (b *backend) Fingerprint(ctx context.Context, _ *connect.Request[containerv1.FingerprintRequest]) (*connect.Response[containerv1.FingerprintResponse], error) {
@@ -60,7 +62,7 @@ func (b *backend) Fingerprint(ctx context.Context, _ *connect.Request[containerv
 }
 
 func (b *backend) Validate(_ context.Context, req *connect.Request[containerv1.ValidateRequest]) (*connect.Response[containerv1.ValidateResponse], error) {
-	return connect.NewResponse(&containerv1.ValidateResponse{Diagnostics: validate(req.Msg.Spec, *b.cfg.Get())}), nil
+	return connect.NewResponse(&containerv1.ValidateResponse{Diagnostics: b.validateSpec(req.Msg.Spec)}), nil
 }
 
 func (b *backend) Watch(ctx context.Context, req *connect.Request[containerv1.WatchRequest], stream *connect.ServerStream[containerv1.WatchResponse]) error {
@@ -322,7 +324,7 @@ func (b *backend) listAll(ctx context.Context, labels map[string]string) []*cont
 		return nil
 	}
 	byHandle := map[string]*containerv1.Workload{}
-	cs, err := cl.Containers(ctx, managedFilter)
+	cs, err := cl.Containers(ctx, b.managedFilter())
 	if err != nil {
 		b.env.Logger.Warn("listing containers", "err", err)
 	}

@@ -22,7 +22,7 @@ import (
 
 func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.GetCapabilitiesRequest]) (*connect.Response[containerv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&containerv1.GetCapabilitiesResponse{Capabilities: &containerv1.Capabilities{
-		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_NONE,
+		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_MEMORY, // P3: as c/gvisor (checkpoint.go)
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		HostPorts: true, NativeArchitectures: []containerv1.Architecture{containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64},
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), Files: true, PortForward: true,
@@ -153,9 +153,20 @@ func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.Appl
 	if w != nil && proto.Equal(w.spec, spec) {
 		return connect.NewResponse(&containerv1.ApplyResponse{Workload: w.proto(now)}), nil // idempotent
 	}
+	var from *checkpoint
+	if r := spec.RestoreFrom; r != "" {
+		if from = b.checkpoints[r]; from == nil {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("no checkpoint %s to start from", r))
+		}
+	}
 	if w == nil {
 		w = &workload{Handle: "fk-" + randHex(6), WorkloadID: spec.WorkloadId}
 		b.workloads[w.Handle] = w
+	}
+	if from != nil { // create from a snapshot: the new workload starts with the checkpoint's files
+		if _, err := copyTree(b.checkpointFiles(from.ID), b.filesDir(w.Handle)); err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
 	}
 	ms := func(s float64) int64 { return int64(s * 1000) }
 	w.spec, w.CreatedMs, w.StopAt, w.ExitCode = cloneSpec(spec), now.UnixMilli(), 0, 0

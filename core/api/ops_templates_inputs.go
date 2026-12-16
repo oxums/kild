@@ -28,7 +28,6 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/templates"
-	"github.com/lu2000luk/kild/core/vars"
 )
 
 var (
@@ -192,7 +191,7 @@ func (s *Server) planDomains(p *templates.Plan, chain config.Chain) error {
 				continue
 			}
 			if d.Kind != "http" {
-				d.Host = vars.TCPHost(d.Kind+"."+base, "") // the router's host, as the Domains settings name it (localhost for .localhost bases)
+				d.Host = d.Kind + "." + base // as the Domains settings store it; shown and exported through vars.TCPHost (localhost for .localhost bases)
 				continue
 			}
 			for n := 0; n < 8 && (d.Host == "" || taken[d.Host]); n++ {

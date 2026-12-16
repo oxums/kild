@@ -1,0 +1,435 @@
+package api
+
+// Sandboxes (D90, core/sandbox): isolated machines on c/gvisor created
+// straight through the API with a token, like E2B. Commands (one-shot,
+// streamed as NDJSON, or a live terminal on the shell's WebSocket protocol),
+// files (the Files API with the sandbox id), pause/resume, snapshots and
+// starting from one, timeouts. Live: sandbox.updated, sandbox.deleted,
+// sandbox.snapshot.updated and sandbox.snapshot.deleted on env.<id>.
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+
+	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/filebrowser"
+	"github.com/lu2000luk/kild/core/sandbox"
+	"github.com/lu2000luk/kild/core/terminal"
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+)
+
+func (s *Server) sbx() *sandbox.Manager { return s.sandboxes }
+
+// SandboxList is an environment's sandboxes.
+type SandboxList struct {
+	Items []*sandbox.Sandbox `json:"items"`
+}
+
+// SandboxSnapshotList is an environment's sandbox snapshots.
+type SandboxSnapshotList struct {
+	Items []*sandbox.SandboxSnapshot `json:"items"`
+}
+
+// sandboxAccess loads a sandbox and checks act on its environment.
+func (s *Server) sandboxAccess(ctx context.Context, p *auth.Principal, act authz.Action, id string) (*sandbox.Sandbox, *domain.Environment, *domain.Project, error) {
+	sb, err := s.sbx().Get(ctx, id)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	e, pr, err := s.Authz.Env(ctx, p, act, sb.EnvironmentID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return sb, e, pr, nil
+}
+
+func sbEnv(e *domain.Environment, pr *domain.Project) sandbox.Env {
+	return sandbox.Env{ID: e.ID, ProjectID: pr.ID, WorkspaceID: pr.WorkspaceID}
+}
+
+func (s *Server) registerSandboxes() {
+	m := sandbox.New(sandbox.Options{Store: s.st, Config: s.cfg, Components: s.deploy.Components(), Logger: s.log.With("area", "sandbox"),
+		Egress: func(ctx context.Context, projectID, envID string) (*networkv1.EgressPolicy, error) {
+			if deploy.EgressPolicy == nil { // the project's egress policy (core/egress, D89), read at call time
+				return nil, nil
+			}
+			return deploy.EgressPolicy(ctx, projectID, envID, nil)
+		}})
+	s.sandboxes = m
+	tags := []string{"Sandboxes"}
+	type sbOut struct{ Body *sandbox.Sandbox }
+	type snapOut struct{ Body *sandbox.SandboxSnapshot }
+
+	huma.Register(s.api, huma.Operation{OperationID: "list-sandboxes", Method: http.MethodGet, Path: "/v1/environments/{id}/sandboxes", Tags: tags,
+		Summary: "List sandboxes", Description: "Newest first, with their live state (one query, one backend call). Live: sandbox.updated and sandbox.deleted on env.<id>."},
+		func(ctx context.Context, in *idPath) (*struct{ Body SandboxList }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			items, err := m.List(ctx, e.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body SandboxList }{SandboxList{Items: items}}, nil
+		})
+
+	type createIn struct {
+		ID   string `path:"id"`
+		Wait bool   `query:"wait" default:"true" doc:"Answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated."`
+		Body sandbox.SandboxCreate
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "create-sandbox", Method: http.MethodPost, Path: "/v1/environments/{id}/sandboxes", Tags: tags, DefaultStatus: http.StatusCreated,
+		Summary: "Create a sandbox",
+		Description: "Starts an isolated machine from an image (default sandbox.image) or a snapshot, on the sandbox backend (sandbox.backend; c/gvisor). Needs the editor role. " +
+			"It lives until its timeout (sandbox.timeout), then sandbox.timeout_action pauses or deletes it; setTimeout moves it."},
+		func(ctx context.Context, in *createIn) (*sbOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, pr, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			sb, err := m.Create(ctx, sbEnv(e, pr), p.UserID(), in.Body, in.Wait)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			s.auditAccess(ctx, "sandbox.create", sb.ID, sb.Name, pr.ID, map[string]any{"environmentId": e.ID, "image": sb.Image, "snapshot": sb.FromSnapshot, "kind": "sandbox"})
+			return &sbOut{sb}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "get-sandbox", Method: http.MethodGet, Path: "/v1/sandboxes/{id}", Tags: tags, Summary: "Get a sandbox"},
+		func(ctx context.Context, in *idPath) (*sbOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			sb, _, _, err := s.sandboxAccess(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &sbOut{sb}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "delete-sandbox", Method: http.MethodDelete, Path: "/v1/sandboxes/{id}", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Summary: "Delete a sandbox", Description: "Stops it and deletes its files and saved state, for good. Its snapshots stay. Needs the editor role."},
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			sb, _, pr, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if err := m.Delete(ctx, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			s.auditAccess(ctx, "sandbox.delete", sb.ID, sb.Name, pr.ID, map[string]any{"environmentId": sb.EnvironmentID, "kind": "sandbox"})
+			return nil, nil
+		})
+
+	type timeoutIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			TimeoutSeconds int `json:"timeoutSeconds,omitempty" minimum:"0" doc:"From now. 0: sandbox.timeout."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "pause-sandbox", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/pause", Tags: tags,
+		Summary: "Pause a sandbox", Description: "Saves its memory and files (a checkpoint) and stops it: nothing runs, resume brings it back exactly where it was. Needs a backend that checkpoints (c/gvisor)."},
+		func(ctx context.Context, in *idPath) (*sbOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			sb, err := m.Pause(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &sbOut{sb}, nil
+		})
+	huma.Register(s.api, huma.Operation{OperationID: "resume-sandbox", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/resume", Tags: tags,
+		Summary: "Resume a sandbox", Description: "Restores a paused sandbox where it left off and gives it a new timeout. On a running one it only sets the timeout (E2B connect)."},
+		func(ctx context.Context, in *timeoutIn) (*sbOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			sb, err := m.Resume(ctx, in.ID, in.Body.TimeoutSeconds)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &sbOut{sb}, nil
+		})
+	huma.Register(s.api, huma.Operation{OperationID: "set-sandbox-timeout", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/timeout", Tags: tags,
+		Summary: "Set a sandbox's timeout", Description: "Its timeout becomes now + timeoutSeconds (at most sandbox.timeout_max), shorter or longer (E2B setTimeout)."},
+		func(ctx context.Context, in *timeoutIn) (*sbOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			sb, err := m.SetTimeout(ctx, in.ID, in.Body.TimeoutSeconds)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &sbOut{sb}, nil
+		})
+
+	type execIn struct {
+		ID   string `path:"id"`
+		Body sandbox.SandboxExec
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "exec-sandbox", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/exec", Tags: tags,
+		Summary: "Run a command",
+		Description: "Runs it to the end and answers its exit code, stdout and stderr (kept up to sandbox.exec.max_output_bytes). A non-zero exit code is a normal answer, not an error. " +
+			"For output as it happens use POST /v1/sandboxes/{id}/exec/stream; for an interactive terminal, GET /v1/sandboxes/{id}/terminal."},
+		func(ctx context.Context, in *execIn) (*struct{ Body *sandbox.SandboxExecResult }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			res, err := m.Run(ctx, in.ID, in.Body)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body *sandbox.SandboxExecResult }{res}, nil
+		})
+
+	s.mux.HandleFunc("POST /v1/sandboxes/{id}/exec/stream", s.serveSandboxExec)
+	idParam := &huma.Param{Name: "id", In: "path", Required: true, Schema: &huma.Schema{Type: "string"}}
+	s.api.OpenAPI().AddOperation(&huma.Operation{OperationID: "exec-sandbox-stream", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/exec/stream", Tags: tags,
+		Summary: "Run a command, streaming its output",
+		Description: "Takes the same body as POST /v1/sandboxes/{id}/exec and answers application/x-ndjson as the command runs: `{\"stdout\":\"…\"}` and `{\"stderr\":\"…\"}` lines, " +
+			"then `{\"exitCode\":0}` (with `\"timedOut\":true` past its timeout) last, or `{\"error\":{…problem…}}` if it could not run. Closing the request stops waiting.",
+		Parameters:  []*huma.Param{idParam},
+		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: &huma.Schema{Ref: "#/components/schemas/SandboxExec"}}}},
+		Responses:   map[string]*huma.Response{"200": {Description: "NDJSON output", Content: map[string]*huma.MediaType{"application/x-ndjson": {Schema: &huma.Schema{Type: "string"}}}}}})
+
+	s.mux.HandleFunc("GET /v1/sandboxes/{id}/terminal", s.serveSandboxTerminal)
+	s.api.OpenAPI().AddOperation(&huma.Operation{OperationID: "sandbox-terminal", Method: http.MethodGet, Path: "/v1/sandboxes/{id}/terminal", Tags: tags,
+		Summary:     "Open a terminal in a sandbox (WebSocket)",
+		Description: "The same protocol as GET /v1/resources/{id}/shell (binary frames are terminal bytes; JSON control messages resize, ping, close; resume with session and offset). Needs the editor role and terminal.enabled.",
+		Parameters: []*huma.Param{idParam,
+			{Name: "cols", In: "query", Schema: &huma.Schema{Type: "integer"}},
+			{Name: "rows", In: "query", Schema: &huma.Schema{Type: "integer"}},
+			{Name: "session", In: "query", Description: "Resume this session.", Schema: &huma.Schema{Type: "string"}},
+			{Name: "offset", In: "query", Description: "With session: output bytes already received.", Schema: &huma.Schema{Type: "integer"}}},
+		Responses: map[string]*huma.Response{"101": {Description: "Switching protocols"}}})
+
+	type snapIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			Name string `json:"name,omitempty" maxLength:"63" doc:"Default: the sandbox's name and the time."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "snapshot-sandbox", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/snapshots", Tags: tags, DefaultStatus: http.StatusCreated,
+		Summary: "Snapshot a sandbox", Description: "Saves its memory and files while it keeps running. Create a sandbox with `snapshot` to start from it. At most sandbox.snapshots.max_per_environment per environment."},
+		func(ctx context.Context, in *snapIn) (*snapOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			snap, err := m.TakeSnapshot(ctx, in.ID, in.Body.Name, p.UserID())
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &snapOut{snap}, nil
+		})
+	huma.Register(s.api, huma.Operation{OperationID: "list-sandbox-snapshots", Method: http.MethodGet, Path: "/v1/environments/{id}/sandbox-snapshots", Tags: tags,
+		Summary: "List sandbox snapshots", Description: "Newest first. Live: sandbox.snapshot.updated and sandbox.snapshot.deleted on env.<id>."},
+		func(ctx context.Context, in *idPath) (*struct{ Body SandboxSnapshotList }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, _, err := s.Authz.Env(ctx, p, authz.Read, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			items, err := m.Snapshots(ctx, e.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body SandboxSnapshotList }{SandboxSnapshotList{Items: items}}, nil
+		})
+	huma.Register(s.api, huma.Operation{OperationID: "delete-sandbox-snapshot", Method: http.MethodDelete, Path: "/v1/sandbox-snapshots/{id}", Tags: tags, DefaultStatus: http.StatusNoContent,
+		Summary: "Delete a sandbox snapshot", Description: "Deletes its saved memory and files for good. Sandboxes started from it keep running."},
+		func(ctx context.Context, in *idPath) (*empty, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			snap, err := m.GetSnapshot(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			_, pr, err := s.Authz.Env(ctx, p, authz.Edit, snap.EnvironmentID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if err := m.DeleteSnapshot(ctx, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			s.auditAccess(ctx, "sandbox.snapshot.delete", snap.SandboxID, snap.Name, pr.ID, map[string]any{"environmentId": snap.EnvironmentID, "snapshot": snap.ID, "kind": "sandbox"})
+			return nil, nil
+		})
+}
+
+func (s *Server) startSandboxes() { s.sbx().Start() }
+func (s *Server) stopSandboxes()  { s.sbx().Stop() }
+
+// serveSandboxExec streams a command's output as NDJSON.
+func (s *Server) serveSandboxExec(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	p := principalFrom(ctx)
+	if p == nil {
+		s.writeAccessErr(w, auth.ErrUnauthenticated)
+		return
+	}
+	id := r.PathValue("id")
+	if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, id); err != nil {
+		s.writeAccessErr(w, err)
+		return
+	}
+	var req sandbox.SandboxExec
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid", "Body not valid", "Send the command as JSON: {\"command\":\"ls -la\"} or {\"args\":[\"ls\",\"-la\"]}. "+err.Error())
+		return
+	}
+	fl, _ := w.(http.Flusher)
+	started := false
+	enc := json.NewEncoder(w)
+	begin := func() {
+		if !started {
+			started = true
+			w.Header().Set("Content-Type", "application/x-ndjson")
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("X-Accel-Buffering", "no")
+			w.WriteHeader(http.StatusOK)
+		}
+	}
+	code, timedOut, err := s.sbx().Exec(ctx, id, req, func(stream string, b []byte) error {
+		begin()
+		if err := enc.Encode(map[string]string{stream: string(b)}); err != nil {
+			return err
+		}
+		if fl != nil {
+			fl.Flush()
+		}
+		return nil
+	})
+	if err != nil {
+		if !started {
+			s.writeAccessErr(w, err)
+			return
+		}
+		var pr *Problem
+		if errors.As(s.fail(err), &pr) {
+			_ = enc.Encode(map[string]any{"error": pr})
+		}
+		return
+	}
+	begin()
+	out := map[string]any{"exitCode": code}
+	if timedOut {
+		out["timedOut"] = true
+	}
+	_ = enc.Encode(out)
+}
+
+// serveSandboxTerminal is the sandbox terminal WebSocket (the shell's protocol and session manager).
+func (s *Server) serveSandboxTerminal(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	params := terminal.ParseSocket(r)
+	ctx := r.Context()
+	p := principalFrom(ctx)
+	unauth := &terminal.Problem{Status: 401, Code: "unauthenticated", Title: "Not signed in", Detail: "Sign in again, then reopen the terminal."}
+	resume := func(sid string) (*terminal.Session, error) {
+		if p == nil {
+			return nil, unauth
+		}
+		ses, err := s.access.terms.Get(sid, p.User.ID)
+		if err != nil {
+			return nil, err
+		}
+		if ses.ResourceID != id {
+			return nil, &terminal.Problem{Status: 400, Code: "invalid", Title: "Wrong sandbox", Detail: "That session belongs to another sandbox."}
+		}
+		if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, id); err != nil {
+			return nil, s.shellErr(err)
+		}
+		return ses, nil
+	}
+	open := func(ctx context.Context) (*terminal.Session, error) {
+		if p == nil {
+			return nil, unauth
+		}
+		_, e, pr, err := s.sandboxAccess(ctx, p, authz.Edit, id)
+		if err != nil {
+			return nil, s.shellErr(err)
+		}
+		wl, sb, err := s.sbx().Workload(ctx, id)
+		if err != nil {
+			return nil, s.shellErr(err)
+		}
+		return s.access.terms.Start(ctx, terminal.StartParams{Owner: p.User.ID, OwnerName: p.User.Name, EnvID: e.ID, ProjectID: pr.ID, ResourceID: id,
+			ResName: sb.Name, Workload: wl, Chain: accessChain(e, pr), Cols: params.Cols, Rows: params.Rows, Source: "web", AuditCtx: context.WithoutCancel(ctx)})
+	}
+	s.access.terms.Serve(w, r, originHosts(s.origins), params, resume, open)
+}
+
+// sandboxFS is the Files API's target for a sandbox id (fsFind): reading needs deploy, writing edit.
+func (s *Server) sandboxFS(ctx context.Context, p *auth.Principal, id string, write bool) (*fsTarget, error) {
+	act := authz.Deploy
+	if write {
+		act = authz.Edit
+	}
+	_, e, pr, err := s.sandboxAccess(ctx, p, act, id)
+	if err != nil {
+		return nil, err
+	}
+	wl, sb, err := s.sbx().Workload(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !wl.Caps.GetFiles() {
+		return nil, problem(http.StatusConflict, "unsupported", "No file access on this backend", "The sandbox backend "+wl.BackendID+" does not offer file access. Run commands instead (cat, tee).")
+	}
+	canWrite := write
+	if !write {
+		canWrite, _ = s.Authz.Can(ctx, p, authz.Edit, authz.EnvResource(e, pr))
+	}
+	return &fsTarget{t: filebrowser.WorkloadTarget(wl, id, sb.Name), env: e, pr: pr, chain: accessChain(e, pr), write: canWrite}, nil
+}
+
+// isSandboxID tells a sandbox id from a resource id in the Files API's paths.
+func isSandboxID(id string) bool { return strings.HasPrefix(id, "sandbox_") }

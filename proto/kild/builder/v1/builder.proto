@@ -54,6 +54,10 @@ message GitSource {
   string commit = 3;
   string username = 4; // short-lived clone credentials from the source provider
   string password = 5;
+  // An ssh:// URL: the deploy key (OpenSSH private key) and the known_hosts
+  // lines the server's host key must match (strict checking, never prompts).
+  string ssh_private_key = 6;
+  string ssh_known_hosts = 7;
 }
 
 message ArchiveSource {

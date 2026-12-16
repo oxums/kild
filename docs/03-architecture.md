@@ -2,23 +2,26 @@
 
 ## Processes
 
-```
-                        ┌──────────────────────────── node ────────────────────────────┐
- browser / CLI / MCP    │                                                              │
-        │               │  kild server (unprivileged)        kild agent (root)         │
-        ▼               │  ┌──────────────────────┐          ┌──────────────────────┐  │
-   HTTPS (router) ─────►│  │ API, auth, events    │  agent   │ network (net/*)      │  │
-                        │  │ reconcilers, jobs    │◄────────►│ image service        │  │
-                        │  │ variable engine      │ protocol │ workload supervision │  │
-                        │  │ activator, router    │          │ SSH gateway          │  │
-                        │  └─────────┬────────────┘          └─────────┬────────────┘  │
-                        │            │ component contracts             │               │
-                        │   ┌────────┴─────────┐              ┌────────┴─────────┐     │
-                        │   │ b, bc, g, s, o,  │              │ c, net, v, e, f  │     │
-                        │   │ ai, n components │              │ components       │     │
-                        │   └──────────────────┘              └──────────────────┘     │
-                        │            system DB (SQLite or Postgres)                    │
-                        └──────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    client["browser / CLI / MCP"] --> router["HTTPS (router)"]
+    subgraph node [node]
+        direction LR
+        subgraph server ["kild server (unprivileged)"]
+            core["API, auth, events<br/>reconcilers, jobs<br/>variable engine<br/>activator, router"]
+            sc["b, bc, g, s, o,<br/>ai, n components"]
+            core -- component contracts --> sc
+        end
+        subgraph agent ["kild agent (root)"]
+            ag["network (net/*)<br/>image service<br/>workload supervision<br/>SSH gateway"]
+            ac["c, net, v, e, f<br/>components"]
+            ag -- component contracts --> ac
+        end
+        core <-- agent protocol --> ag
+        db[("system DB<br/>SQLite or Postgres")]
+        core --- db
+    end
+    router --> core
 ```
 
 - **`kild server`** runs unprivileged under systemd with sandboxing options. It owns the API, the database, desired state and every decision.
@@ -63,11 +66,25 @@ A deployment is an immutable snapshot: the fully resolved resource spec, resolve
 
 ### State machine
 
-```
-Queued ─► Waiting ─► Building ─► Deploying ─► Active ─► Draining ─► Removed
-   │         │           │           │           │
-   └─────────┴───────────┴───────────┴───────────┴──► Failed | Crashed | Skipped | Cancelled
-                                                 Active ◄─► Sleeping
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Queued
+    Queued --> Waiting
+    Waiting --> Building
+    Building --> Deploying
+    Deploying --> Active
+    Active --> Draining
+    Draining --> Removed
+    Removed --> [*]
+    Active --> Sleeping
+    Sleeping --> Active
+    state "Failed · Crashed · Skipped · Cancelled" as Ended
+    Queued --> Ended
+    Waiting --> Ended
+    Building --> Ended
+    Deploying --> Ended
+    Active --> Ended
 ```
 
 | State | Meaning |

@@ -318,7 +318,7 @@ func (l *linux) forgetCounters(ctx context.Context, table string, addrs []netip.
 	for _, set := range []struct {
 		name string
 		m    map[netip.Addr]uint64
-	}{{"tx", got.tx}, {"rx", got.rx}} {
+	}{{"tx", got.tx}, {"rx", got.rx}, {"egtx", got.egTx}, {"egrx", got.egRx}} {
 		for a := range set.m {
 			if drop[a] {
 				fmt.Fprintf(&b, "delete element inet %s %s%s { %s }\n", table, set.name, fam(a), a)
@@ -333,7 +333,7 @@ func (l *linux) forgetCounters(ctx context.Context, table string, addrs []netip.
 }
 
 func (l *linux) sweep(ctx context.Context, prefix string, keepLinks, keepNS map[string]bool) error {
-	mine := regexp.MustCompile(`^` + regexp.QuoteMeta(prefix) + `[bvw][0-9a-z]+$`)
+	mine := regexp.MustCompile(`^` + regexp.QuoteMeta(prefix) + `[bvwg][0-9a-z]+$`) // g: egress path devices (D89)
 	out, err := l.run(ctx, "", "ip", "-j", "link", "show")
 	if err != nil {
 		return err

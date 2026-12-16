@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"net/netip"
+	"time"
 )
 
 // dataplane is everything net/bridge asks of the host. The Linux one drives
@@ -26,6 +27,16 @@ type dataplane interface {
 	resolverAddr(gw netip.Addr) string
 	// countsBridgedTraffic reports whether traffic inside a bridge reaches nftables.
 	countsBridgedTraffic() bool
+
+	// Egress (D89, egress.go).
+	// ensurePath brings up an l3 egress path idempotently: a WireGuard device,
+	// its routing table and the ip rule sending its mark there.
+	ensurePath(ctx context.Context, p pathSpec) error
+	deletePath(ctx context.Context, p pathSpec) error
+	// allowLearned adds (workload, address) pairs to the DNS-learned allow set.
+	allowLearned(ctx context.Context, table string, els []learned) error
+	// probe fetches url from inside namespace ns, resolving through gw.
+	probe(ctx context.Context, ns string, gw netip.Addr, url string, timeout time.Duration, max int) (status int, body string, err error)
 }
 
 type workloadSpec struct {

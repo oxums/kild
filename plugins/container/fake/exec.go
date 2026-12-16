@@ -191,6 +191,8 @@ func (b *backend) run(w *workload, cmd string) (string, int32) {
 		return "", 0
 	case "exit", "logout":
 		return "", -1
+	case "cd", "git": // git: a clean checkout (coding tasks clone, then ask git status)
+		return "", 0
 	case "ls":
 		return "Dockerfile  node_modules  package.json  public  server.js  src\n", 0
 	case "pwd":

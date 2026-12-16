@@ -72,8 +72,7 @@ func (b *backend) saveOp(o *op) {
 
 func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.ApplyRequest]) (*connect.Response[containerv1.ApplyResponse], error) {
 	spec := req.Msg.Spec
-	c := b.cfg.Get()
-	if d := validate(spec, *c); len(d.Errors) > 0 {
+	if d := b.validateSpec(spec); len(d.Errors) > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(d.Errors[0].Path+": "+d.Errors[0].Message))
 	}
 	cl, err := b.conn()
@@ -210,7 +209,7 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	if err := writeDriverConfig(logDir, *c); err != nil {
 		return err
 	}
-	labels := map[string]string{labelManaged: ID, labelWorkload: o.spec.WorkloadId, labelHash: o.hash,
+	labels := map[string]string{labelManaged: b.id(), labelWorkload: o.spec.WorkloadId, labelHash: o.hash,
 		labelCreated: strconv.FormatInt(o.createdMs, 10), labelLogDir: logDir}
 	for k, v := range o.spec.Labels {
 		labels[labelUser+k] = v
@@ -279,7 +278,17 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		b.discard(ctr)
 		return fmt.Errorf("find this binary for the logging driver: %w", err)
 	}
-	task, err := ctr.NewTask(ctx, cio.BinaryIO(exe, map[string]string{LogDriverArg: logDir}))
+	var topts []containerd.NewTaskOpts
+	if r := o.spec.RestoreFrom; r != "" { // create from a snapshot (D90): resume the checkpointed process instead of starting the image's
+		dir, err := b.readCheckpoint(r)
+		if err != nil {
+			b.discard(ctr)
+			return err
+		}
+		topts = append(topts, containerd.WithRestoreImagePath(dir))
+		b.sysLog(o.handle, "starting from checkpoint "+r)
+	}
+	task, err := ctr.NewTask(ctx, cio.BinaryIO(exe, map[string]string{LogDriverArg: logDir}), topts...)
 	if err != nil {
 		b.discard(ctr)
 		return explainCreate(err)
@@ -340,12 +349,13 @@ func (b *backend) prepareMounts(o *op, c Config, idr *idRange) ([]bindMount, err
 		if !dir.ValidID(m.VolumeId) {
 			return nil, fmt.Errorf("mount %d: %q is not a volume id", i, m.VolumeId)
 		}
-		data := dir.DataPath(c.VolumeRoot, m.VolumeId)
+		root := volumeRootFor(c, m.VolumeId) // v/dir's, or one of volumeRoots (v/nfs, D92)
+		data := dir.DataPath(root, m.VolumeId)
 		for _, p := range []string{filepath.Dir(data), data} {
 			st, err := os.Lstat(p)
 			switch {
 			case errors.Is(err, fs.ErrNotExist):
-				return nil, fmt.Errorf("volume %s does not exist under %s: create it with the volume driver first", m.VolumeId, c.VolumeRoot)
+				return nil, fmt.Errorf("volume %s does not exist under %s: create it with the volume driver first. A v/nfs volume? Add its mount point to volumeRoots in this backend's settings", m.VolumeId, strings.Join(allVolumeRoots(c), ", "))
 			case err != nil:
 				return nil, err
 			case !st.IsDir() || st.Mode()&fs.ModeSymlink != 0:
@@ -353,7 +363,7 @@ func (b *backend) prepareMounts(o *op, c Config, idr *idRange) ([]bindMount, err
 			}
 		}
 		if c.RequireLease {
-			meta, err := dir.ReadMeta(c.VolumeRoot, m.VolumeId)
+			meta, err := dir.ReadMeta(root, m.VolumeId)
 			if err != nil {
 				return nil, fmt.Errorf("volume %s: %w", m.VolumeId, err)
 			}

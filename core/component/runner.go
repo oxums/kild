@@ -29,6 +29,8 @@ type Definition struct {
 	Binary  string      `json:"binary,omitempty"` // process mode
 	Args    []string    `json:"args,omitempty"`
 	Factory sdk.Factory `json:"-"` // in-process mode
+	// Package is the drop-in package it was loaded from (D99); nil for built-ins.
+	Package *PackageRef `json:"package,omitempty"`
 }
 
 // errDraining is returned for calls made to an instance that is stopping.
@@ -81,6 +83,9 @@ type startSpec struct {
 }
 
 func start(ctx context.Context, s startSpec) (*proc, error) {
+	if s.def.Mode == ModeNative { // the kild-shim host is a process-mode component (D99)
+		return startProcess(ctx, s)
+	}
 	switch s.def.Mode {
 	case ModeInProc:
 		return startInProc(s)
@@ -116,12 +121,16 @@ func startProcess(ctx context.Context, s startSpec) (*proc, error) {
 	if err != nil {
 		return nil, err
 	}
+	isolateTree(cmd) // a kill reaches what the component started (proctree_*.go)
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("spawn %s: %w", s.def.Binary, err)
 	}
 	p := &proc{mode: ModeProcess, pid: cmd.Process.Pid, done: make(chan struct{}), idle: make(chan struct{}, 1)}
 	p.stop = func() { _ = stdin.Close() }
 	p.kill = func() { _ = cmd.Process.Kill() }
+	var releaseTree func()
+	p.kill, releaseTree = treeKill(cmd)
+	go func() { <-p.done; releaseTree() }()
 
 	hs := make(chan string, 1)
 	var readers sync.WaitGroup

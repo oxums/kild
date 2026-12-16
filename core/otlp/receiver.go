@@ -27,6 +27,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/netx"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
@@ -163,7 +164,7 @@ func (r *Receiver) Run(ctx context.Context) {
 		if l.addr == "" {
 			continue
 		}
-		ln, err := net.Listen("tcp", l.addr)
+		ln, err := netx.Listen("tcp", l.addr)
 		if err != nil {
 			msg := fmt.Sprintf("the OTLP %s receiver could not listen on %s: %v. Another program (an OpenTelemetry Collector?) may hold the port: stop it, or set telemetry.otlp.%s_listen to a free address and restart Kild", l.name, l.addr, err, strings.ToLower(l.name))
 			r.Logger.Error(msg)

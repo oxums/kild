@@ -48,6 +48,9 @@ type fakeGH struct {
 	forbid      string                      // path substring answered 403 "Resource not accessible by integration"
 	appPerms    map[string]string           // GET /app permissions
 	instPerms   map[int64]map[string]string // the permissions each installation accepted
+	blobs       map[string]string           // Git Data API: sha → base64 content
+	trees       map[string][]any            // tree sha → entries
+	pulls       []map[string]any            // opened pull requests
 }
 
 type fakeRepo struct {
@@ -341,6 +344,81 @@ func newFakeGH(t *testing.T) *fakeGH {
 			}
 		}
 		f.json(w, 404, map[string]any{"message": "Not Found"})
+	})
+	// Git Data API and pull requests (ProposeChange).
+	inst("GET /repos/{o}/{r}/git/commits/{sha}", func(w http.ResponseWriter, r *http.Request) {
+		if f.repo(w, r) == nil {
+			return
+		}
+		f.json(w, 200, map[string]any{"sha": r.PathValue("sha"), "tree": map[string]any{"sha": "tree-" + r.PathValue("sha")}})
+	})
+	inst("POST /repos/{o}/{r}/git/blobs", func(w http.ResponseWriter, r *http.Request) {
+		if f.repo(w, r) == nil {
+			return
+		}
+		var b struct{ Content, Encoding string }
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		if b.Encoding != "base64" {
+			f.json(w, 422, map[string]any{"message": "encoding must be base64 here"})
+			return
+		}
+		if f.blobs == nil {
+			f.blobs = map[string]string{}
+		}
+		f.nextID++
+		sha := fmt.Sprintf("blob%036d", f.nextID)
+		f.blobs[sha] = b.Content
+		f.json(w, 201, map[string]any{"sha": sha})
+	})
+	inst("POST /repos/{o}/{r}/git/trees", func(w http.ResponseWriter, r *http.Request) {
+		if f.repo(w, r) == nil {
+			return
+		}
+		var b struct {
+			BaseTree string `json:"base_tree"`
+			Tree     []any  `json:"tree"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		if f.trees == nil {
+			f.trees = map[string][]any{}
+		}
+		f.nextID++
+		sha := fmt.Sprintf("tree%036d", f.nextID)
+		f.trees[sha] = b.Tree
+		f.json(w, 201, map[string]any{"sha": sha})
+	})
+	inst("POST /repos/{o}/{r}/git/commits", func(w http.ResponseWriter, r *http.Request) {
+		if f.repo(w, r) == nil {
+			return
+		}
+		f.nextID++
+		f.json(w, 201, map[string]any{"sha": fmt.Sprintf("c0mm%036d", f.nextID)})
+	})
+	inst("POST /repos/{o}/{r}/git/refs", func(w http.ResponseWriter, r *http.Request) {
+		rp := f.repo(w, r)
+		if rp == nil {
+			return
+		}
+		var b struct{ Ref, SHA string }
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		name := strings.TrimPrefix(b.Ref, "refs/")
+		if _, ok := rp.refs[name]; ok {
+			f.json(w, 422, map[string]any{"message": "Reference already exists"})
+			return
+		}
+		rp.refs[name] = b.SHA
+		f.json(w, 201, map[string]any{"ref": b.Ref, "object": map[string]any{"sha": b.SHA}})
+	})
+	inst("POST /repos/{o}/{r}/pulls", func(w http.ResponseWriter, r *http.Request) {
+		rp := f.repo(w, r)
+		if rp == nil {
+			return
+		}
+		var b map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		f.pulls = append(f.pulls, b)
+		n := len(f.pulls) + 41
+		f.json(w, 201, map[string]any{"number": n, "html_url": fmt.Sprintf("https://github.test/%s/pull/%d", rp.full, n)})
 	})
 	mux.HandleFunc("POST /app-manifests/{code}/conversions", func(w http.ResponseWriter, r *http.Request) {
 		if r.PathValue("code") != "good-code" {

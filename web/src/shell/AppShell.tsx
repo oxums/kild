@@ -1,4 +1,5 @@
 import { Outlet } from "@tanstack/react-router";
+import { AssistantHost } from "@/assistant/AssistantHost";
 import { BackupsHost } from "@/backups/BackupsHost";
 import { EnvsHost } from "@/envs/EnvsHost";
 import { FilesHost } from "@/files/FilesHost";
@@ -24,6 +25,8 @@ export function AppShell() {
       <GatesHost />
       {/* The file browser sheet (src/files, D26). */}
       <FilesHost />
+      {/* The assistant chat panel (src/assistant, D106), loaded on first open (mod+J). */}
+      <AssistantHost />
     </div>
   );
 }

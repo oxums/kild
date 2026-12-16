@@ -600,7 +600,7 @@ function markerClass(m: Marker): string | undefined {
 const tintCache = new WeakMap<LogEntry, Span[]>();
 function tintsOf(l: LogEntry): Span[] {
   let t = tintCache.get(l);
-  if (!t) tintCache.set(l, (t = colorize(l.text, l.stream)));
+  if (!t) tintCache.set(l, (t = l.ansi?.length ? l.ansi : colorize(l.text, l.stream))); // the app's own colours win
   return t;
 }
 

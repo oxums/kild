@@ -8,7 +8,7 @@
 import { ChevronRight, Eye, EyeOff, KeyRound, Plus, PlugZap, RotateCcw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { use, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { JsonSchema, RouteError, SchemaGroupMeta } from "@/api/types";
+import type { JsonSchema, RouteError, RoutePort, SchemaGroupMeta } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { revealAndFlash } from "@/settings/flash";
@@ -72,6 +72,10 @@ export interface FormContext {
   httpPort?: number;
   /** What its router can't serve now (D78), shown on the matching domain rows. */
   routeErrors?: RouteError[];
+  /** Its public TCP/UDP ports' states (D98), shown on the port rows. */
+  routePorts?: RoutePort[];
+  /** The resource, for actions such as Test connection. */
+  resourceId?: string;
 }
 
 export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErrors, className, context, slots, focus }: SchemaFormProps) {
@@ -301,7 +305,7 @@ function SchemaField({
     return (
       <div className="flex flex-col gap-1.5 pb-3">
         <span className="text-xs font-medium text-fg-muted">{label}</span>
-        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} disabled={readOnly} />
+        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} routePorts={context?.routePorts} resourceId={context?.resourceId} disabled={readOnly} />
       </div>
     );
 

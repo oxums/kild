@@ -1,43 +1,194 @@
 package caddy
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
+	"github.com/lu2000luk/kild/core/netx"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
 // TCP proxies (L4 routes) are plain listeners that splice each connection to
-// an endpoint, round robin. Caddy's own L4 app is a separate plugin
-// (mholt/caddy-l4); a TCP splice is a few lines and keeps the build lean.
-// Endpoint changes swap the list in place: no listener is reopened.
+// an endpoint, round robin, trying the next endpoint when one refuses.
+// Caddy's own L4 app is a separate plugin (mholt/caddy-l4); a TCP splice is a
+// few lines and keeps the build lean. Endpoint changes swap the route in
+// place: no listener is reopened. An empty bind host opens 0.0.0.0 and [::]
+// as two sockets (core/netx: WSL's relay mirrors a dual-stack socket on ::1 only).
+//
+// Each port keeps what it saw (l4Stats): connections, the last failed and
+// the last good connect to an endpoint, reported in RouteStatus.l4. Active
+// endpoints whose last connect failed, or that no connection has tried yet,
+// are probed with a bare connect every l4ProbeMillis (Envoy's and HAProxy's
+// TCP connect check); endpoints known good are not, so an app that logs every
+// connection (PostgreSQL's "incomplete startup packet") is not spammed, and
+// the activator is never probed (that would wake the service).
+
+// l4Opts are the router settings the proxies follow.
+type l4Opts struct {
+	bind      string
+	dialMs    int
+	probeMs   int
+	logMs     int
+	udpIdleMs int
+	udpMax    int
+	udpBuf    int
+	// log writes a line to the service's logs (as an access-log entry).
+	log func(*ingressv1.AccessLogEntry)
+}
+
+// l4Stats is what a public port saw, for its status.
+type l4Stats struct {
+	conns, failures, refused atomic.Uint64
+	active                   atomic.Int64
+
+	mu            sync.Mutex
+	errMsg, errEp string
+	errMs, okMs   int64
+	good          map[string]bool // endpoint → its last connect succeeded
+	logMs         int64           // the last failure line written
+	quiet         int             // failures not written since
+}
+
+// dialed records a connect to ep and, at most once per logMs, writes why it
+// failed to the service's logs.
+func (st *l4Stats) dialed(rt *ingressv1.L4Route, ep *ingressv1.Endpoint, client net.Addr, err error, o *l4Opts) {
+	now := time.Now().UnixMilli()
+	st.mu.Lock()
+	if st.good == nil {
+		st.good = map[string]bool{}
+	}
+	if err == nil {
+		st.okMs, st.good[ep.Address] = now, true
+		st.mu.Unlock()
+		return
+	}
+	st.failures.Add(1)
+	st.errMsg, st.errEp, st.errMs, st.good[ep.Address] = err.Error(), ep.Address, now, false
+	st.mu.Unlock()
+	quiet, ok := st.throttle(now, o)
+	if !ok {
+		return
+	}
+	from := "a probe"
+	if client != nil {
+		from = client.String()
+	}
+	msg := fmt.Sprintf(" from %s → %s: %v. Is the app listening on port %s on 0.0.0.0 (not 127.0.0.1)?", from, ep.Address, err, portOf(ep.Address))
+	if quiet > 0 {
+		msg += fmt.Sprintf(" (%d more failures since the last line)", quiet)
+	}
+	o.log(&ingressv1.AccessLogEntry{TimeMs: now, RouteId: rt.Id, DeploymentId: ep.DeploymentId, Replica: ep.Replica,
+		Method: "TCP", Host: rt.Protocol + "/" + strconv.Itoa(int(rt.Port)), Path: msg, Status: 502, RemoteAddr: addrString(client)})
+}
+
+// throttle allows one line per logMs: ok, and how many were held back since.
+func (st *l4Stats) throttle(now int64, o *l4Opts) (int, bool) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if o.log == nil || now-st.logMs < int64(max(o.logMs, 0)) {
+		st.quiet++
+		return 0, false
+	}
+	quiet := st.quiet
+	st.logMs, st.quiet = now, 0
+	return quiet, true
+}
+
+// limited writes, at most once per logMs, that a new UDP client was turned
+// away at the session limit (to the service's logs, through one of its endpoints).
+func (st *l4Stats) limited(rt *ingressv1.L4Route, ep *ingressv1.Endpoint, o *l4Opts) {
+	now := time.Now().UnixMilli()
+	if _, ok := st.throttle(now, o); !ok {
+		return
+	}
+	o.log(&ingressv1.AccessLogEntry{TimeMs: now, RouteId: rt.Id, DeploymentId: ep.DeploymentId, Replica: ep.Replica, Method: "UDP",
+		Host: "udp/" + strconv.Itoa(int(rt.Port)), Status: 503,
+		Path: fmt.Sprintf(" new client dropped: this port has %d UDP sessions, the limit. If these are real players, raise udpMaxSessions in the Caddy router's settings (Settings › Components › n/caddy)", o.udpMax)})
+}
+
+func (st *l4Stats) status(addrs []string, endpoints int) *ingressv1.L4Status {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return &ingressv1.L4Status{Listening: len(addrs) > 0, ListenAddresses: addrs, Endpoints: uint32(endpoints),
+		LastDialError: st.errMsg, LastDialErrorMs: st.errMs, LastDialErrorEndpoint: st.errEp, LastDialOkMs: st.okMs,
+		Connections: st.conns.Load(), DialFailures: st.failures.Load(), Active: uint32(max(st.active.Load(), 0)), Refused: st.refused.Load()}
+}
+
+// keep forgets endpoints that left the route.
+func (st *l4Stats) keep(eps []*ingressv1.Endpoint) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for a := range st.good {
+		if !hasAddress(eps, a) {
+			delete(st.good, a)
+		}
+	}
+}
+
+func (st *l4Stats) isGood(addr string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	return st.good[addr]
+}
+
+func hasAddress(eps []*ingressv1.Endpoint, a string) bool {
+	for _, e := range eps {
+		if e.Address == a {
+			return true
+		}
+	}
+	return false
+}
+
+func portOf(addr string) string {
+	_, p, _ := net.SplitHostPort(addr)
+	return p
+}
+
+func addrString(a net.Addr) string {
+	if a == nil {
+		return ""
+	}
+	return a.String()
+}
 
 type l4Proxy struct {
-	ln     net.Listener
-	eps    atomic.Pointer[[]string]
-	next   atomic.Uint64
-	dialMs atomic.Int64
-	wg     sync.WaitGroup
+	ln    net.Listener
+	addrs []string
+	route atomic.Pointer[ingressv1.L4Route]
+	opts  atomic.Pointer[l4Opts]
+	next  atomic.Uint64
+	st    l4Stats
+	done  chan struct{}
+	wg    sync.WaitGroup
+
+	mu     sync.Mutex
+	conns  map[net.Conn]struct{} // client and upstream sides, closed with the proxy
+	closed bool
 }
 
 type l4Set struct {
 	mu      sync.Mutex
+	bind    string
 	proxies map[uint32]*l4Proxy
+	byID    map[string]uint32 // route id → port
 	errs    map[string]string // route id → why it is not listening
 }
 
-func newL4Set() *l4Set { return &l4Set{proxies: map[uint32]*l4Proxy{}, errs: map[string]string{}} }
+func newL4Set() *l4Set {
+	return &l4Set{proxies: map[uint32]*l4Proxy{}, byID: map[string]uint32{}, errs: map[string]string{}}
+}
 
-// apply opens, updates and closes listeners to match routes.
-func (s *l4Set) apply(bind string, routes []*ingressv1.L4Route, dialMs int) {
+// apply opens, updates and closes listeners to match routes. A new bind host
+// reopens every listener.
+func (s *l4Set) apply(o l4Opts, routes []*ingressv1.L4Route) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	want := map[uint32]*ingressv1.L4Route{}
@@ -45,40 +196,48 @@ func (s *l4Set) apply(bind string, routes []*ingressv1.L4Route, dialMs int) {
 		want[rt.Port] = rt
 	}
 	for port, p := range s.proxies {
-		if want[port] == nil {
+		if want[port] == nil || o.bind != s.bind {
 			p.close()
 			delete(s.proxies, port)
 		}
 	}
-	s.errs = map[string]string{}
+	s.bind = o.bind
+	s.errs, s.byID = map[string]string{}, map[string]uint32{}
 	for port, rt := range want {
-		var addrs []string
-		for _, e := range liveEndpoints(rt.Endpoints) {
-			addrs = append(addrs, e.Address)
-		}
+		s.byID[rt.Id] = port
 		p := s.proxies[port]
 		if p == nil {
-			ln, err := net.Listen("tcp", net.JoinHostPort(bind, strconv.Itoa(int(port))))
+			ln, err := netx.Listen("tcp", net.JoinHostPort(o.bind, strconv.Itoa(int(port))))
 			if err != nil {
-				s.errs[rt.Id] = listenHint(port, err)
+				s.errs[rt.Id] = listenHint("tcp", port, err)
 				continue
 			}
-			p = &l4Proxy{ln: ln}
-			p.eps.Store(&addrs)
-			p.dialMs.Store(int64(dialMs))
+			p = &l4Proxy{ln: ln, addrs: netx.Addrs(ln), done: make(chan struct{}), conns: map[net.Conn]struct{}{}}
+			p.route.Store(rt)
+			p.opts.Store(&o)
 			s.proxies[port] = p
-			p.wg.Add(1)
+			p.wg.Add(2)
 			go p.serve()
+			go p.probe()
 		}
-		p.dialMs.Store(int64(dialMs))
-		p.eps.Store(&addrs)
+		p.opts.Store(&o)
+		p.route.Store(rt)
+		p.st.keep(rt.Endpoints)
 	}
 }
 
-func (s *l4Set) status(id string) string {
+// status is why the route isn't listening ("" when it is) and what its port saw.
+func (s *l4Set) status(id string) (string, *ingressv1.L4Status) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.errs[id]
+	if msg := s.errs[id]; msg != "" {
+		return msg, &ingressv1.L4Status{}
+	}
+	p := s.proxies[s.byID[id]]
+	if p == nil {
+		return "", nil
+	}
+	return "", p.st.status(p.addrs, len(liveEndpoints(p.route.Load().Endpoints)))
 }
 
 func (s *l4Set) close() {
@@ -90,33 +249,102 @@ func (s *l4Set) close() {
 	}
 }
 
+// close stops accepting, closes every spliced connection and waits for them.
 func (p *l4Proxy) close() {
+	close(p.done)
 	_ = p.ln.Close()
+	p.mu.Lock()
+	p.closed = true
+	for c := range p.conns {
+		_ = c.Close()
+	}
+	p.mu.Unlock()
 	p.wg.Wait()
 }
 
+// track registers c to be closed with the proxy; false once it is closing.
+func (p *l4Proxy) track(c net.Conn) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.closed {
+		return false
+	}
+	p.conns[c] = struct{}{}
+	return true
+}
+
+func (p *l4Proxy) untrack(c net.Conn) {
+	p.mu.Lock()
+	delete(p.conns, c)
+	p.mu.Unlock()
+	_ = c.Close()
+}
+
+// serve accepts until the listener closes. Other accept errors (EMFILE when
+// the process runs out of file descriptors) back off and retry, as net/http
+// does, so the port never silently stops answering.
 func (p *l4Proxy) serve() {
 	defer p.wg.Done()
+	var delay time.Duration
 	for {
 		c, err := p.ln.Accept()
 		if err != nil {
-			return
+			if errors.Is(err, net.ErrClosed) {
+				return
+			}
+			delay = min(max(2*delay, 5*time.Millisecond), time.Second)
+			select {
+			case <-p.done:
+				return
+			case <-time.After(delay):
+			}
+			continue
 		}
+		delay = 0
+		p.wg.Add(1)
 		go p.splice(c)
 	}
 }
 
 func (p *l4Proxy) splice(c net.Conn) {
-	defer func() { _ = c.Close() }()
-	eps := *p.eps.Load()
-	if len(eps) == 0 {
-		return // no running deployment: refuse by closing
-	}
-	up, err := net.DialTimeout("tcp", eps[p.next.Add(1)%uint64(len(eps))], time.Duration(p.dialMs.Load())*time.Millisecond)
-	if err != nil {
+	defer p.wg.Done()
+	if !p.track(c) {
+		_ = c.Close()
 		return
 	}
-	defer func() { _ = up.Close() }()
+	defer p.untrack(c)
+	p.st.conns.Add(1)
+	p.st.active.Add(1)
+	defer p.st.active.Add(-1)
+	rt, o := p.route.Load(), p.opts.Load()
+	eps := liveEndpoints(rt.Endpoints)
+	if len(eps) == 0 {
+		p.st.refused.Add(1)
+		return // no running deployment: refuse by closing
+	}
+	var up net.Conn
+	start := p.next.Add(1)
+	for i := range eps { // the next endpoint when one refuses or times out
+		ep := eps[(start+uint64(i))%uint64(len(eps))]
+		var err error
+		up, err = net.DialTimeout("tcp", ep.Address, time.Duration(o.dialMs)*time.Millisecond)
+		p.st.dialed(rt, ep, c.RemoteAddr(), err, o)
+		if err == nil {
+			break
+		}
+	}
+	if up == nil || !p.track(up) {
+		if up != nil {
+			_ = up.Close()
+		}
+		return
+	}
+	defer p.untrack(up)
+	if rt.ProxyProtocol && rt.Protocol != "udp" {
+		if _, err := up.Write(proxyHeader(c.RemoteAddr(), c.LocalAddr())); err != nil {
+			return
+		}
+	}
 	done := make(chan struct{}, 2)
 	cp := func(dst, src net.Conn) {
 		_, _ = io.Copy(dst, src)
@@ -131,14 +359,66 @@ func (p *l4Proxy) splice(c net.Conn) {
 	<-done
 }
 
-// listenHint explains a failed listen with the fix.
-func listenHint(port uint32, err error) string {
-	switch {
-	case errors.Is(err, syscall.EADDRINUSE) || strings.Contains(err.Error(), "Only one usage of each socket address"): // Linux, Windows
-		return fmt.Sprintf("port %d is already in use on this host, so the proxy can't listen there. Find the program with `ss -ltnp 'sport = :%d'` and stop it, "+
-			"or give the proxy another port: in the service's Settings › Networking, delete it and add it again (Kild picks a free port)", port, port)
-	case errors.Is(err, syscall.EACCES):
-		return fmt.Sprintf("port %d needs privileges: run Kild as root, or give it the right with `setcap cap_net_bind_service=+ep $(command -v kild)`, or use a port above 1023", port)
+// probe connects to active endpoints not known good, every probeMs.
+func (p *l4Proxy) probe() {
+	defer p.wg.Done()
+	for {
+		ms := p.opts.Load().probeMs
+		if ms <= 0 {
+			ms = 60_000 // probing off: look at the setting again later
+		}
+		select {
+		case <-p.done:
+			return
+		case <-time.After(time.Duration(ms) * time.Millisecond):
+		}
+		rt, o := p.route.Load(), p.opts.Load()
+		if o.probeMs <= 0 {
+			continue
+		}
+		for _, ep := range rt.Endpoints {
+			if ep.State != ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE || p.st.isGood(ep.Address) {
+				continue
+			}
+			c, err := net.DialTimeout("tcp", ep.Address, time.Duration(o.dialMs)*time.Millisecond)
+			if err == nil {
+				_ = c.Close()
+			}
+			p.st.dialed(rt, ep, nil, err, o)
+		}
 	}
-	return fmt.Sprintf("cannot listen on port %d: %v", port, err)
+}
+
+// proxyHeader is a PROXY protocol v2 header (haproxy.org, doc/proxy-protocol.txt
+// §2.2): the signature, the PROXY command over TCP, then the client's and the
+// proxy's addresses and ports. Unknown addresses send LOCAL (no address).
+func proxyHeader(src, dst net.Addr) []byte {
+	b := []byte("\r\n\r\n\x00\r\nQUIT\n")
+	s, ok1 := src.(*net.TCPAddr)
+	d, ok2 := dst.(*net.TCPAddr)
+	if !ok1 || !ok2 {
+		return append(b, 0x20, 0x00, 0, 0)
+	}
+	if s4, d4 := s.IP.To4(), d.IP.To4(); s4 != nil && d4 != nil {
+		b = append(b, 0x21, 0x11, 0, 12)
+		b = append(append(b, s4...), d4...)
+	} else {
+		b = append(b, 0x21, 0x21, 0, 36)
+		b = append(append(b, s.IP.To16()...), d.IP.To16()...)
+	}
+	b = binary.BigEndian.AppendUint16(b, uint16(s.Port)) //nolint:gosec // a port fits
+	return binary.BigEndian.AppendUint16(b, uint16(d.Port))
+}
+
+// listenHint explains a failed listen with the fix.
+func listenHint(proto string, port uint32, err error) string {
+	flag := map[string]string{"tcp": "-ltnp", "udp": "-lunp"}[proto]
+	switch {
+	case netx.InUse(err):
+		return fmt.Sprintf("%s port %d is already in use on this host, so the proxy can't listen there. Find the program with `sudo ss %s 'sport = :%d'` and stop it, "+
+			"or give the proxy another port: in the service's Settings › Networking, delete it and add it again (Kild picks a free port)", proto, port, flag, port)
+	case netx.Denied(err):
+		return fmt.Sprintf("port %d needs privileges: run Kild as root, or give it the right with `sudo setcap cap_net_bind_service=+ep $(command -v kild)`, or use a port above 1023", port)
+	}
+	return fmt.Sprintf("cannot listen on %s port %d: %v", proto, port, err)
 }

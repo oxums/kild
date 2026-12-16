@@ -315,8 +315,11 @@ type GetInfoResponse struct {
 	ConfigVersion  uint32                 `protobuf:"varint,12,opt,name=config_version,json=configVersion,proto3" json:"config_version,omitempty"`   // current instance config version
 	ConfigReload   ConfigReload           `protobuf:"varint,13,opt,name=config_reload,json=configReload,proto3,enum=kild.component.v1.ConfigReload" json:"config_reload,omitempty"`
 	Provides       []string               `protobuf:"bytes,14,rep,name=provides,proto3" json:"provides,omitempty"` // capability tags matched against other manifests' requires
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Maturity the author declares: "stable" (or empty), "beta" or "experimental". With where the
+	// component comes from (built in, signed package, unsigned package) it gives its support tier (D99).
+	Stability     string `protobuf:"bytes,15,opt,name=stability,proto3" json:"stability,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetInfoResponse) Reset() {
@@ -445,6 +448,13 @@ func (x *GetInfoResponse) GetProvides() []string {
 		return x.Provides
 	}
 	return nil
+}
+
+func (x *GetInfoResponse) GetStability() string {
+	if x != nil {
+		return x.Stability
+	}
+	return ""
 }
 
 type ValidateConfigRequest struct {
@@ -1233,7 +1243,7 @@ const file_kild_component_v1_component_proto_rawDesc = "" +
 	"\bwarnings\x18\x02 \x03(\v2\x1d.kild.component.v1.FieldErrorR\bwarnings\x12\x18\n" +
 	"\aignored\x18\x03 \x03(\tR\aignored\"[\n" +
 	"\x0eGetInfoRequest\x12I\n" +
-	"\x0ehost_contracts\x18\x01 \x03(\v2\".kild.component.v1.ContractVersionR\rhostContracts\"\xf2\x03\n" +
+	"\x0ehost_contracts\x18\x01 \x03(\v2\".kild.component.v1.ContractVersionR\rhostContracts\"\x90\x04\n" +
 	"\x0fGetInfoResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
@@ -1249,7 +1259,8 @@ const file_kild_component_v1_component_proto_rawDesc = "" +
 	"\x0ebinding_schema\x18\v \x01(\fR\rbindingSchema\x12%\n" +
 	"\x0econfig_version\x18\f \x01(\rR\rconfigVersion\x12D\n" +
 	"\rconfig_reload\x18\r \x01(\x0e2\x1f.kild.component.v1.ConfigReloadR\fconfigReload\x12\x1a\n" +
-	"\bprovides\x18\x0e \x03(\tR\bprovides\"p\n" +
+	"\bprovides\x18\x0e \x03(\tR\bprovides\x12\x1c\n" +
+	"\tstability\x18\x0f \x01(\tR\tstability\"p\n" +
 	"\x15ValidateConfigRequest\x12\x16\n" +
 	"\x06config\x18\x01 \x01(\fR\x06config\x12%\n" +
 	"\x0econfig_version\x18\x02 \x01(\rR\rconfigVersion\x12\x18\n" +

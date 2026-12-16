@@ -27,12 +27,14 @@ func TestFakesAsProcesses(t *testing.T) {
 		{"container", "c/fake", "plugins/container/fake/cmd/c-fake", "", json.RawMessage(`{"pullSeconds":0.05,"startSeconds":0.05,"stopSeconds":0.05,"healthSeconds":0.05,"tickMillis":20}`)},
 		{"network", "net/fake", "plugins/network/fake/cmd/net-fake", "^component/|restart", nil},
 		{"ingress", "n/fake", "plugins/ingress/fake/cmd/n-fake", "^component/|restart", nil},
+		{"egress", "e/fake", "plugins/egress/fake/cmd/e-fake", "^component/|restart", nil},
 		{"telemetry", "o/fake", "plugins/telemetry/fake/cmd/o-fake", "^component/|restart", nil},
 		{"builder", "b/fake", "plugins/builder/fake/cmd/b-fake", "^component/|restart", nil},
 		{"buildcache", "bc/fake", "plugins/buildcache/fake/cmd/bc-fake", "^component/|restart", nil},
 		{"source", "g/fake", "plugins/source/fake/cmd/g-fake", "^component/|restart", nil},
 		{"volume", "v/fake", "plugins/volume/fake/cmd/v-fake", "", nil},
 		{"storage", "s/fake", "plugins/storage/fake/cmd/s-fake", "", nil},
+		{"function", "f/fake", "plugins/function/fake/cmd/f-fake", "", nil},
 	}
 	dir := t.TempDir()
 	for _, f := range fakes {

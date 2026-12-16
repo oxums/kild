@@ -23,6 +23,9 @@ import (
 // Re-running it after a crash is safe: Apply and Attach are idempotent per
 // workload id, so it picks up the replicas that already exist.
 func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
+	if isolate(snap) { // runs on its function runner (function_seam.go)
+		return e.deployIsolate(ctx, d, snap)
+	}
 	cfg := specOf(snap.Resource).Config
 	if strings.TrimSpace(cfg.CronSchedule) != "" {
 		return e.schedule(ctx, d, snap)
@@ -126,6 +129,12 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 		return nil, "", err
 	}
 	cfg := specOf(snap.Resource).Config
+	var egress *networkv1.EgressPolicy
+	if EgressPolicy != nil { // seam: allow-lists and egress paths (core/egress, D89)
+		if egress, err = EgressPolicy(ctx, snap.ProjectID, d.EnvironmentID, snap.Resource); err != nil {
+			return nil, "", err
+		}
+	}
 	var nw *networkv1.Network
 	var att *networkv1.Attachment
 	err = retryUnavailable(ctx, e.retry(snap), func() error {
@@ -135,7 +144,7 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 			return err
 		}
 		nw = ens.Msg.Network
-		req := &networkv1.AttachRequest{NetworkId: d.EnvironmentID, WorkloadId: wid, Aliases: aliases, Kind: networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS}
+		req := &networkv1.AttachRequest{NetworkId: d.EnvironmentID, WorkloadId: wid, Aliases: aliases, Kind: networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS, Egress: egress}
 		if cfg.IngressLimit > 0 || cfg.EgressLimit > 0 {
 			req.Limits = &networkv1.Limits{IngressBps: uint64(max(cfg.IngressLimit, 0)), EgressBps: uint64(max(cfg.EgressLimit, 0))}
 		}

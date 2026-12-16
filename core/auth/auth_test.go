@@ -75,7 +75,15 @@ func TestSetupFlow(t *testing.T) {
 		t.Fatal("fresh instance should wait for setup")
 	}
 	tok1, _ := s.EnsureSetupToken(ctx)
-	tok2, _ := s.EnsureSetupToken(ctx) // a restart prints a new link; the old one stops working
+	tok2, _ := s.EnsureSetupToken(ctx) // a fresh token replaces the old one
+	if kept, _ := s.KeepSetupToken(ctx, tok2); kept != tok2 { // a restart keeps the printed link
+		t.Fatalf("restart replaced the current token: %q", kept)
+	}
+	if got, _ := s.KeepSetupToken(ctx, tok1); got == tok1 || got == tok2 { // a stale one is not revived
+		t.Fatalf("stale token kept: %q", got)
+	} else {
+		tok2 = got
+	}
 	if _, _, err := s.Setup(ctx, SetupInput{Token: tok1, Email: "a@b.c", Password: "correct horse battery"}, Meta{}); !errors.Is(err, ErrBadSetupToken) {
 		t.Fatalf("old token: %v", err)
 	}

@@ -18,6 +18,8 @@ import (
 type counters struct {
 	flows  map[[2]netip.Addr]uint64 // (src, dst) → bytes
 	tx, rx map[netip.Addr]uint64
+	// What left the environment networks and came back (D89); nil maps read as zero.
+	egTx, egRx map[netip.Addr]uint64
 }
 
 // countersCache reads the kernel at most once per minIntervalMillis, however
@@ -71,6 +73,8 @@ func (n *network) fillCounters(ctx context.Context, a *networkv1.Attachment) {
 	for _, ip := range addrsOf(a) {
 		a.RxBytes += got.rx[ip]
 		a.TxBytes += got.tx[ip]
+		a.EgressRxBytes += got.egRx[ip]
+		a.EgressTxBytes += got.egTx[ip]
 	}
 }
 
@@ -191,7 +195,8 @@ func parseCounters(data []byte) (counters, error) {
 			} `json:"set"`
 		} `json:"nftables"`
 	}
-	out := counters{flows: map[[2]netip.Addr]uint64{}, tx: map[netip.Addr]uint64{}, rx: map[netip.Addr]uint64{}}
+	out := counters{flows: map[[2]netip.Addr]uint64{}, tx: map[netip.Addr]uint64{}, rx: map[netip.Addr]uint64{},
+		egTx: map[netip.Addr]uint64{}, egRx: map[netip.Addr]uint64{}}
 	if err := json.Unmarshal(data, &doc); err != nil {
 		return out, fmt.Errorf("read nft counters: %w", err)
 	}
@@ -215,7 +220,7 @@ func parseCounters(data []byte) (counters, error) {
 				if err1 == nil && err2 == nil {
 					out.flows[[2]netip.Addr{s, d}] += b
 				}
-			case "tx4", "tx6", "rx4", "rx6":
+			case "tx4", "tx6", "rx4", "rx6", "egtx4", "egtx6", "egrx4", "egrx6":
 				var s string
 				if json.Unmarshal(e.Elem.Val, &s) != nil {
 					continue
@@ -224,11 +229,8 @@ func parseCounters(data []byte) (counters, error) {
 				if err != nil {
 					continue
 				}
-				if name[0] == 't' {
-					out.tx[a] += b
-				} else {
-					out.rx[a] += b
-				}
+				m := map[string]map[netip.Addr]uint64{"tx": out.tx, "rx": out.rx, "egtx": out.egTx, "egrx": out.egRx}[name[:len(name)-1]]
+				m[a] += b
 			}
 		}
 	}

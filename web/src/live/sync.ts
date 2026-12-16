@@ -12,7 +12,7 @@
 //                     changeset.updated (json Changeset|null, id = changeset; sent for EVERY
 //                     author's draft: yours lands in view.changeset, others' in view.otherDrafts),
 //                     wires.updated (json WireRef[]: the whole list, after a revision),
-//                     routes.status (json {resourceId, errors: RouteError[]}: what its router can't serve, D78),
+//                     routes.status (json {resourceId, errors: RouteError[], ports: RoutePort[]}: what its router can't serve, D78, and its TCP/UDP ports' states, D93),
 //                     wires.traffic (json TrafficPair[]: the env's live traffic pairs; D42),
 //                     volumes.usage (json VolumeUsageRow[]: every known volume's measured usage, after it changed),
 //                     deployment.created|updated (json Deployment or patch), variables.changed (id = resource)
@@ -33,6 +33,7 @@ import type {
   EnvironmentView,
   Resource,
   RouteError,
+  RoutePort,
   Session,
   TrafficPair,
   VolumeUsageState,
@@ -140,11 +141,14 @@ function applyOne(view: EnvironmentView, ev: Event, me: string | undefined): Env
     case "changeset.updated":
       return applyDraft(view, ev, me);
     case "routes.status": {
-      // What the router can't serve of a resource (D78); an empty list clears it.
-      const b = body<{ resourceId: string; errors: RouteError[] }>(ev, undefined);
+      // What the router can't serve of a resource (D78) and its TCP/UDP ports' states (D93); empty lists clear them.
+      const b = body<{ resourceId: string; errors: RouteError[]; ports?: RoutePort[] }>(ev, undefined);
       const r = b && view.resources.find((x) => x.id === (b.resourceId || ev.id));
       if (!b || !r) return view;
-      return { ...view, resources: upsert(view.resources, { ...r, routeErrors: b.errors?.length ? b.errors : undefined }) };
+      return {
+        ...view,
+        resources: upsert(view.resources, { ...r, routeErrors: b.errors?.length ? b.errors : undefined, routePorts: b.ports === undefined ? r.routePorts : b.ports.length ? b.ports : undefined }),
+      };
     }
     case "wires.updated": {
       const wires = body<WireRef[]>(ev, view.wires);

@@ -42,6 +42,7 @@ type proposalSpec struct {
 	kind, title, component, name, why string
 	linux                             bool   // needs Linux with cgroup v2
 	needs                             string // non-empty: what it needs first; never created by setup
+	tailscale                         bool   // uses the host's own Tailscale (D109): offered once it is installed and connected
 }
 
 // proposals are the defaults, one per kind, in the order a deployment needs them.
@@ -55,6 +56,7 @@ var proposals = []proposalSpec{
 	{kind: "o", title: "Telemetry", component: "o/victoria", name: "Logs and metrics", why: "Stores logs and metrics on this host (VictoriaLogs, VictoriaMetrics)."},
 	{kind: "v", title: "Volumes", component: "v/dir", name: "Local volumes", why: "Persistent storage as directories on this disk."},
 	{kind: "s", title: "Bucket storage", component: "s/local", name: "Local buckets", why: "S3-compatible buckets kept as files on this disk."},
+	{kind: "f", title: "Functions", component: "f/deno", name: "Deno functions", why: "Runs functions written in the dashboard as Deno isolates, each with its own permissions (D13). Needs the deno binary: the component says how to install it."},
 }
 
 // extras are the other components this build ships, listed under their kind's
@@ -75,6 +77,13 @@ var extras = []proposalSpec{
 	{kind: "v", component: "v/zfs", name: "ZFS volumes", needs: "Needs a ZFS pool: set the dataset volumes go under, e.g. tank/kild."},
 	{kind: "s", component: "s/s3", name: "S3 buckets", needs: "Needs an S3-compatible endpoint, a bucket and access keys."},
 	{kind: "s", component: "s/r2", name: "Cloudflare R2", needs: "Needs a Cloudflare account id and an R2 API token."},
+	{kind: "f", component: "f/source", name: "Source functions", why: "Builds Node, Bun or Python functions into containers that sleep when idle.", linux: true},
+	{kind: "f", component: "f/oci", name: "Image functions", why: "Runs a function from any image that serves HTTP, scaled to zero when idle.", linux: true},
+	{kind: "f", component: "f/workerd", name: "workerd functions", needs: "Needs the workerd binary (npm install -g workerd, or set its path in the component settings)."},
+	{kind: "n", component: "n/ts", name: "Tailscale", tailscale: true,
+		why: "Publishes services on your tailnet through this host's Tailscale (Funnel for the internet), with no open port."},
+	{kind: "e", component: "e/ts", name: "Tailscale egress", tailscale: true,
+		why: "Sends a project's traffic to tailnet machines, and out through the exit node this host uses."},
 }
 
 var setInstallAll = config.NewBool("component.setup.install_all", true,
@@ -87,7 +96,8 @@ func isFake(id string) bool { return strings.HasSuffix(id, "/fake") }
 
 // buildProposals is the wizard's list for a host: defaults in kind order, each followed by the extras of its kind
 // that this build ships, then components of kinds without a default. agent: the root agent runs the c, v and net defaults.
-func buildProposals(defs []string, insts []*domain.ComponentInstance, h doctor.Host, agent, installAll bool) []ComponentProposal {
+// tailscale: why the host's Tailscale can't be used (nil: installed and connected).
+func buildProposals(defs []string, insts []*domain.ComponentInstance, h doctor.Host, agent, installAll bool, tailscale error) []ComponentProposal {
 	known := map[string]bool{}
 	titles := map[string]string{}
 	for _, p := range proposals {
@@ -131,6 +141,8 @@ func buildProposals(defs []string, insts []*domain.ComponentInstance, h doctor.H
 			cp.Available, cp.Reason = false, "Needs Linux (this host runs "+h.OS+"). For development, kild dev starts fake components instead."
 		case p.linux && !h.CgroupV2:
 			cp.Available, cp.Reason = false, "Needs cgroup v2, which this host lacks. The doctor page shows how to enable it."
+		case p.tailscale && tailscale != nil:
+			cp.Available, cp.Reason = false, "Uses this host's own Tailscale, which isn't ready: "+tailscale.Error()+"."
 		case cp.NeedsSetup:
 			cp.Reason = p.needs + " Add it in Components once you have them."
 			if cp.Why == "" {
@@ -146,6 +158,11 @@ func buildProposals(defs []string, insts []*domain.ComponentInstance, h doctor.H
 		out = append(out, propose(p, true))
 		for _, x := range byKind[p.kind] {
 			out = append(out, propose(x, false))
+		}
+	}
+	for _, p := range extras { // extras of a kind with no default (e/ts)
+		if _, ok := titles[p.kind]; !ok && slices.Contains(defs, p.component) {
+			out = append(out, propose(p, false))
 		}
 	}
 	for _, p := range others {
@@ -165,7 +182,16 @@ func (s *Server) componentProposals(ctx context.Context) ([]ComponentProposal, e
 			defs = append(defs, d.ID)
 		}
 	}
-	return buildProposals(defs, insts, doctorProbe().Host(s.dataDir), s.agent != nil, setInstallAll.Get(s.cfg, config.Instance)), nil
+	probe := doctorProbe()
+	var ts error
+	if slices.Contains(defs, "n/ts") || slices.Contains(defs, "e/ts") {
+		st, err := probe.TailscaleStatus(ctx, doctor.TailscaleClient(s.cfg))
+		if err == nil {
+			err = st.Up()
+		}
+		ts = err
+	}
+	return buildProposals(defs, insts, probe.Host(s.dataDir), s.agent != nil, setInstallAll.Get(s.cfg, config.Instance), ts), nil
 }
 
 // ComponentApplyResult is what happened to one requested component.

@@ -92,8 +92,13 @@ type Capabilities struct {
 	TrafficCounters  bool                   `protobuf:"varint,7,opt,name=traffic_counters,json=trafficCounters,proto3" json:"traffic_counters,omitempty"`
 	CrossEnvironment bool                   `protobuf:"varint,8,opt,name=cross_environment,json=crossEnvironment,proto3" json:"cross_environment,omitempty"` // "reachable from other environments"
 	Limits           bool                   `protobuf:"varint,9,opt,name=limits,proto3" json:"limits,omitempty"`                                             // honours Attach limits (rates, block) and reports per-attachment byte counters
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Egress (D89).
+	EgressAllowlist bool `protobuf:"varint,10,opt,name=egress_allowlist,json=egressAllowlist,proto3" json:"egress_allowlist,omitempty"` // honours EgressPolicy.allowlist, allow_cidrs and allow_domains
+	EgressPaths     bool `protobuf:"varint,11,opt,name=egress_paths,json=egressPaths,proto3" json:"egress_paths,omitempty"`             // honours EgressPolicy.path (WireGuard next hop, TCP redirect)
+	EgressCounters  bool `protobuf:"varint,12,opt,name=egress_counters,json=egressCounters,proto3" json:"egress_counters,omitempty"`    // reports Attachment.egress_tx_bytes / egress_rx_bytes
+	Probe           bool `protobuf:"varint,13,opt,name=probe,proto3" json:"probe,omitempty"`                                            // implements Probe
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -185,6 +190,34 @@ func (x *Capabilities) GetCrossEnvironment() bool {
 func (x *Capabilities) GetLimits() bool {
 	if x != nil {
 		return x.Limits
+	}
+	return false
+}
+
+func (x *Capabilities) GetEgressAllowlist() bool {
+	if x != nil {
+		return x.EgressAllowlist
+	}
+	return false
+}
+
+func (x *Capabilities) GetEgressPaths() bool {
+	if x != nil {
+		return x.EgressPaths
+	}
+	return false
+}
+
+func (x *Capabilities) GetEgressCounters() bool {
+	if x != nil {
+		return x.EgressCounters
+	}
+	return false
+}
+
+func (x *Capabilities) GetProbe() bool {
+	if x != nil {
+		return x.Probe
 	}
 	return false
 }
@@ -852,7 +885,11 @@ type AttachRequest struct {
 	Kind       AttachmentKind         `protobuf:"varint,5,opt,name=kind,proto3,enum=kild.network.v1.AttachmentKind" json:"kind,omitempty"` // what the backend can take
 	// Bandwidth limits (D47). Attach again with new limits to change them in
 	// place; the address and namespace stay.
-	Limits        *Limits `protobuf:"bytes,6,opt,name=limits,proto3" json:"limits,omitempty"`
+	Limits *Limits `protobuf:"bytes,6,opt,name=limits,proto3" json:"limits,omitempty"`
+	// What the workload may reach outside its environment network and the
+	// path it takes (D89). Unset: the node's policy, out through the host.
+	// Attach again to change it in place.
+	Egress        *EgressPolicy `protobuf:"bytes,7,opt,name=egress,proto3" json:"egress,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -929,6 +966,250 @@ func (x *AttachRequest) GetLimits() *Limits {
 	return nil
 }
 
+func (x *AttachRequest) GetEgress() *EgressPolicy {
+	if x != nil {
+		return x.Egress
+	}
+	return nil
+}
+
+// EgressPolicy is the core's egress policy for one workload (D89). The node's
+// deny list (metadata, private and special-purpose ranges) always applies
+// first; an allow-list cannot reopen what it denies.
+type EgressPolicy struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only allow_cidrs and the addresses allow_domains resolve to may be
+	// reached; DNS to the network's resolver always works.
+	Allowlist  bool     `protobuf:"varint,1,opt,name=allowlist,proto3" json:"allowlist,omitempty"`
+	AllowCidrs []string `protobuf:"bytes,2,rep,name=allow_cidrs,json=allowCidrs,proto3" json:"allow_cidrs,omitempty"` // "203.0.113.0/24", "2001:db8::/32", "198.51.100.7"
+	// Names the workload may reach once it has resolved them through the
+	// network's resolver: "api.stripe.com", "*.github.com" (any depth below).
+	AllowDomains []string `protobuf:"bytes,3,rep,name=allow_domains,json=allowDomains,proto3" json:"allow_domains,omitempty"`
+	// The path out. Unset: masquerade through the host (e/direct).
+	Path          *EgressPath `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EgressPolicy) Reset() {
+	*x = EgressPolicy{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EgressPolicy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EgressPolicy) ProtoMessage() {}
+
+func (x *EgressPolicy) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EgressPolicy.ProtoReflect.Descriptor instead.
+func (*EgressPolicy) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *EgressPolicy) GetAllowlist() bool {
+	if x != nil {
+		return x.Allowlist
+	}
+	return false
+}
+
+func (x *EgressPolicy) GetAllowCidrs() []string {
+	if x != nil {
+		return x.AllowCidrs
+	}
+	return nil
+}
+
+func (x *EgressPolicy) GetAllowDomains() []string {
+	if x != nil {
+		return x.AllowDomains
+	}
+	return nil
+}
+
+func (x *EgressPolicy) GetPath() *EgressPath {
+	if x != nil {
+		return x.Path
+	}
+	return nil
+}
+
+// EgressPath is how an egress component's traffic leaves (D89). Exactly one
+// of wireguard and redirect_tcp_port is set.
+type EgressPath struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Stable per egress instance and project: workloads with the same id share
+	// one device or redirect.
+	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// l3: a WireGuard tunnel the network component brings up as its own
+	// device, with a routing table and a firewall mark for this path.
+	Wireguard *WireGuardPath `protobuf:"bytes,2,opt,name=wireguard,proto3" json:"wireguard,omitempty"`
+	// l7: every TCP connection leaving is redirected to this port on the
+	// network's gateway address, where the egress component's transparent
+	// proxy reads the original destination. UDP other than DNS is refused.
+	RedirectTcpPort uint32 `protobuf:"varint,3,opt,name=redirect_tcp_port,json=redirectTcpPort,proto3" json:"redirect_tcp_port,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *EgressPath) Reset() {
+	*x = EgressPath{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EgressPath) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EgressPath) ProtoMessage() {}
+
+func (x *EgressPath) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EgressPath.ProtoReflect.Descriptor instead.
+func (*EgressPath) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *EgressPath) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *EgressPath) GetWireguard() *WireGuardPath {
+	if x != nil {
+		return x.Wireguard
+	}
+	return nil
+}
+
+func (x *EgressPath) GetRedirectTcpPort() uint32 {
+	if x != nil {
+		return x.RedirectTcpPort
+	}
+	return 0
+}
+
+type WireGuardPath struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	PrivateKey       string                 `protobuf:"bytes,1,opt,name=private_key,json=privateKey,proto3" json:"private_key,omitempty"` // base64; travels only over the component socket
+	Address          string                 `protobuf:"bytes,2,opt,name=address,proto3" json:"address,omitempty"`                         // the tunnel address with its prefix, "10.73.0.2/32"
+	PeerPublicKey    string                 `protobuf:"bytes,3,opt,name=peer_public_key,json=peerPublicKey,proto3" json:"peer_public_key,omitempty"`
+	Endpoint         string                 `protobuf:"bytes,4,opt,name=endpoint,proto3" json:"endpoint,omitempty"`                                          // "gw.example.com:51820"
+	Mtu              uint32                 `protobuf:"varint,5,opt,name=mtu,proto3" json:"mtu,omitempty"`                                                   // 0: 1420
+	KeepaliveSeconds uint32                 `protobuf:"varint,6,opt,name=keepalive_seconds,json=keepaliveSeconds,proto3" json:"keepalive_seconds,omitempty"` // 0: 25
+	PresharedKey     string                 `protobuf:"bytes,7,opt,name=preshared_key,json=presharedKey,proto3" json:"preshared_key,omitempty"`              // optional
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *WireGuardPath) Reset() {
+	*x = WireGuardPath{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WireGuardPath) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WireGuardPath) ProtoMessage() {}
+
+func (x *WireGuardPath) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WireGuardPath.ProtoReflect.Descriptor instead.
+func (*WireGuardPath) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *WireGuardPath) GetPrivateKey() string {
+	if x != nil {
+		return x.PrivateKey
+	}
+	return ""
+}
+
+func (x *WireGuardPath) GetAddress() string {
+	if x != nil {
+		return x.Address
+	}
+	return ""
+}
+
+func (x *WireGuardPath) GetPeerPublicKey() string {
+	if x != nil {
+		return x.PeerPublicKey
+	}
+	return ""
+}
+
+func (x *WireGuardPath) GetEndpoint() string {
+	if x != nil {
+		return x.Endpoint
+	}
+	return ""
+}
+
+func (x *WireGuardPath) GetMtu() uint32 {
+	if x != nil {
+		return x.Mtu
+	}
+	return 0
+}
+
+func (x *WireGuardPath) GetKeepaliveSeconds() uint32 {
+	if x != nil {
+		return x.KeepaliveSeconds
+	}
+	return 0
+}
+
+func (x *WireGuardPath) GetPresharedKey() string {
+	if x != nil {
+		return x.PresharedKey
+	}
+	return ""
+}
+
 // Limits apply to one attachment. Zero means unlimited.
 type Limits struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -941,7 +1222,7 @@ type Limits struct {
 
 func (x *Limits) Reset() {
 	*x = Limits{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[15]
+	mi := &file_kild_network_v1_network_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -953,7 +1234,7 @@ func (x *Limits) String() string {
 func (*Limits) ProtoMessage() {}
 
 func (x *Limits) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[15]
+	mi := &file_kild_network_v1_network_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -966,7 +1247,7 @@ func (x *Limits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Limits.ProtoReflect.Descriptor instead.
 func (*Limits) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{15}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Limits) GetIngressBps() uint64 {
@@ -1005,15 +1286,21 @@ type Attachment struct {
 	// Bytes into (rx) and out of (tx) the workload since it was attached, through
 	// every path (other workloads, the host, egress). The core diffs these for
 	// quotas; a value lower than the last one means the counter was reset.
-	RxBytes       uint64 `protobuf:"varint,11,opt,name=rx_bytes,json=rxBytes,proto3" json:"rx_bytes,omitempty"`
-	TxBytes       uint64 `protobuf:"varint,12,opt,name=tx_bytes,json=txBytes,proto3" json:"tx_bytes,omitempty"`
+	RxBytes uint64        `protobuf:"varint,11,opt,name=rx_bytes,json=rxBytes,proto3" json:"rx_bytes,omitempty"`
+	TxBytes uint64        `protobuf:"varint,12,opt,name=tx_bytes,json=txBytes,proto3" json:"tx_bytes,omitempty"`
+	Egress  *EgressPolicy `protobuf:"bytes,13,opt,name=egress,proto3" json:"egress,omitempty"`
+	// Bytes sent to (tx) and received from (rx) destinations outside the
+	// environment network since it was attached: what egress accounting bills
+	// (D89). Same reset rule as rx_bytes.
+	EgressTxBytes uint64 `protobuf:"varint,14,opt,name=egress_tx_bytes,json=egressTxBytes,proto3" json:"egress_tx_bytes,omitempty"`
+	EgressRxBytes uint64 `protobuf:"varint,15,opt,name=egress_rx_bytes,json=egressRxBytes,proto3" json:"egress_rx_bytes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Attachment) Reset() {
 	*x = Attachment{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[16]
+	mi := &file_kild_network_v1_network_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1025,7 +1312,7 @@ func (x *Attachment) String() string {
 func (*Attachment) ProtoMessage() {}
 
 func (x *Attachment) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[16]
+	mi := &file_kild_network_v1_network_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1038,7 +1325,7 @@ func (x *Attachment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Attachment.ProtoReflect.Descriptor instead.
 func (*Attachment) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{16}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *Attachment) GetId() string {
@@ -1125,6 +1412,27 @@ func (x *Attachment) GetTxBytes() uint64 {
 	return 0
 }
 
+func (x *Attachment) GetEgress() *EgressPolicy {
+	if x != nil {
+		return x.Egress
+	}
+	return nil
+}
+
+func (x *Attachment) GetEgressTxBytes() uint64 {
+	if x != nil {
+		return x.EgressTxBytes
+	}
+	return 0
+}
+
+func (x *Attachment) GetEgressRxBytes() uint64 {
+	if x != nil {
+		return x.EgressRxBytes
+	}
+	return 0
+}
+
 type AttachResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Attachment    *Attachment            `protobuf:"bytes,1,opt,name=attachment,proto3" json:"attachment,omitempty"`
@@ -1134,7 +1442,7 @@ type AttachResponse struct {
 
 func (x *AttachResponse) Reset() {
 	*x = AttachResponse{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[17]
+	mi := &file_kild_network_v1_network_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1146,7 +1454,7 @@ func (x *AttachResponse) String() string {
 func (*AttachResponse) ProtoMessage() {}
 
 func (x *AttachResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[17]
+	mi := &file_kild_network_v1_network_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1159,7 +1467,7 @@ func (x *AttachResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachResponse.ProtoReflect.Descriptor instead.
 func (*AttachResponse) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{17}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *AttachResponse) GetAttachment() *Attachment {
@@ -1178,7 +1486,7 @@ type DetachRequest struct {
 
 func (x *DetachRequest) Reset() {
 	*x = DetachRequest{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[18]
+	mi := &file_kild_network_v1_network_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1190,7 +1498,7 @@ func (x *DetachRequest) String() string {
 func (*DetachRequest) ProtoMessage() {}
 
 func (x *DetachRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[18]
+	mi := &file_kild_network_v1_network_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1203,7 +1511,7 @@ func (x *DetachRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetachRequest.ProtoReflect.Descriptor instead.
 func (*DetachRequest) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{18}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *DetachRequest) GetAttachmentId() string {
@@ -1221,7 +1529,7 @@ type DetachResponse struct {
 
 func (x *DetachResponse) Reset() {
 	*x = DetachResponse{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[19]
+	mi := &file_kild_network_v1_network_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1233,7 +1541,7 @@ func (x *DetachResponse) String() string {
 func (*DetachResponse) ProtoMessage() {}
 
 func (x *DetachResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[19]
+	mi := &file_kild_network_v1_network_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1246,7 +1554,7 @@ func (x *DetachResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DetachResponse.ProtoReflect.Descriptor instead.
 func (*DetachResponse) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{19}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{22}
 }
 
 type ListAttachmentsRequest struct {
@@ -1258,7 +1566,7 @@ type ListAttachmentsRequest struct {
 
 func (x *ListAttachmentsRequest) Reset() {
 	*x = ListAttachmentsRequest{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[20]
+	mi := &file_kild_network_v1_network_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1270,7 +1578,7 @@ func (x *ListAttachmentsRequest) String() string {
 func (*ListAttachmentsRequest) ProtoMessage() {}
 
 func (x *ListAttachmentsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[20]
+	mi := &file_kild_network_v1_network_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1283,7 +1591,7 @@ func (x *ListAttachmentsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAttachmentsRequest.ProtoReflect.Descriptor instead.
 func (*ListAttachmentsRequest) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{20}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *ListAttachmentsRequest) GetNetworkId() string {
@@ -1302,7 +1610,7 @@ type ListAttachmentsResponse struct {
 
 func (x *ListAttachmentsResponse) Reset() {
 	*x = ListAttachmentsResponse{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[21]
+	mi := &file_kild_network_v1_network_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1314,7 +1622,7 @@ func (x *ListAttachmentsResponse) String() string {
 func (*ListAttachmentsResponse) ProtoMessage() {}
 
 func (x *ListAttachmentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[21]
+	mi := &file_kild_network_v1_network_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1327,7 +1635,7 @@ func (x *ListAttachmentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAttachmentsResponse.ProtoReflect.Descriptor instead.
 func (*ListAttachmentsResponse) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{21}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ListAttachmentsResponse) GetAttachments() []*Attachment {
@@ -1347,7 +1655,7 @@ type WireRef struct {
 
 func (x *WireRef) Reset() {
 	*x = WireRef{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[22]
+	mi := &file_kild_network_v1_network_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1359,7 +1667,7 @@ func (x *WireRef) String() string {
 func (*WireRef) ProtoMessage() {}
 
 func (x *WireRef) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[22]
+	mi := &file_kild_network_v1_network_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1372,7 +1680,7 @@ func (x *WireRef) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WireRef.ProtoReflect.Descriptor instead.
 func (*WireRef) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{22}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *WireRef) GetA() string {
@@ -1400,7 +1708,7 @@ type WatchTrafficRequest struct {
 
 func (x *WatchTrafficRequest) Reset() {
 	*x = WatchTrafficRequest{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[23]
+	mi := &file_kild_network_v1_network_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1412,7 +1720,7 @@ func (x *WatchTrafficRequest) String() string {
 func (*WatchTrafficRequest) ProtoMessage() {}
 
 func (x *WatchTrafficRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[23]
+	mi := &file_kild_network_v1_network_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1425,7 +1733,7 @@ func (x *WatchTrafficRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchTrafficRequest.ProtoReflect.Descriptor instead.
 func (*WatchTrafficRequest) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{23}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *WatchTrafficRequest) GetNetworkId() string {
@@ -1465,7 +1773,7 @@ type WireSample struct {
 
 func (x *WireSample) Reset() {
 	*x = WireSample{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[24]
+	mi := &file_kild_network_v1_network_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1477,7 +1785,7 @@ func (x *WireSample) String() string {
 func (*WireSample) ProtoMessage() {}
 
 func (x *WireSample) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[24]
+	mi := &file_kild_network_v1_network_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1490,7 +1798,7 @@ func (x *WireSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WireSample.ProtoReflect.Descriptor instead.
 func (*WireSample) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{24}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *WireSample) GetA() string {
@@ -1545,7 +1853,7 @@ type WatchTrafficResponse struct {
 
 func (x *WatchTrafficResponse) Reset() {
 	*x = WatchTrafficResponse{}
-	mi := &file_kild_network_v1_network_proto_msgTypes[25]
+	mi := &file_kild_network_v1_network_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1557,7 +1865,7 @@ func (x *WatchTrafficResponse) String() string {
 func (*WatchTrafficResponse) ProtoMessage() {}
 
 func (x *WatchTrafficResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_network_v1_network_proto_msgTypes[25]
+	mi := &file_kild_network_v1_network_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1570,7 +1878,7 @@ func (x *WatchTrafficResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WatchTrafficResponse.ProtoReflect.Descriptor instead.
 func (*WatchTrafficResponse) Descriptor() ([]byte, []int) {
-	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{25}
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *WatchTrafficResponse) GetTimeMs() int64 {
@@ -1587,11 +1895,139 @@ func (x *WatchTrafficResponse) GetWires() []*WireSample {
 	return nil
 }
 
+type ProbeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NetworkId     string                 `protobuf:"bytes,1,opt,name=network_id,json=networkId,proto3" json:"network_id,omitempty"`
+	Url           string                 `protobuf:"bytes,2,opt,name=url,proto3" json:"url,omitempty"`                               // http or https
+	Egress        *EgressPolicy          `protobuf:"bytes,3,opt,name=egress,proto3" json:"egress,omitempty"`                         // the policy to probe with; unset: the node's default
+	TimeoutMs     uint32                 `protobuf:"varint,4,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"` // 0: 10 seconds
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeRequest) Reset() {
+	*x = ProbeRequest{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeRequest) ProtoMessage() {}
+
+func (x *ProbeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeRequest.ProtoReflect.Descriptor instead.
+func (*ProbeRequest) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ProbeRequest) GetNetworkId() string {
+	if x != nil {
+		return x.NetworkId
+	}
+	return ""
+}
+
+func (x *ProbeRequest) GetUrl() string {
+	if x != nil {
+		return x.Url
+	}
+	return ""
+}
+
+func (x *ProbeRequest) GetEgress() *EgressPolicy {
+	if x != nil {
+		return x.Egress
+	}
+	return nil
+}
+
+func (x *ProbeRequest) GetTimeoutMs() uint32 {
+	if x != nil {
+		return x.TimeoutMs
+	}
+	return 0
+}
+
+type ProbeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Status        uint32                 `protobuf:"varint,1,opt,name=status,proto3" json:"status,omitempty"` // HTTP status; 0 when the request failed
+	Body          string                 `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`      // the first 4 KiB
+	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`    // why it failed, and how to fix it
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProbeResponse) Reset() {
+	*x = ProbeResponse{}
+	mi := &file_kild_network_v1_network_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProbeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProbeResponse) ProtoMessage() {}
+
+func (x *ProbeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_network_v1_network_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProbeResponse.ProtoReflect.Descriptor instead.
+func (*ProbeResponse) Descriptor() ([]byte, []int) {
+	return file_kild_network_v1_network_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ProbeResponse) GetStatus() uint32 {
+	if x != nil {
+		return x.Status
+	}
+	return 0
+}
+
+func (x *ProbeResponse) GetBody() string {
+	if x != nil {
+		return x.Body
+	}
+	return ""
+}
+
+func (x *ProbeResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 var File_kild_network_v1_network_proto protoreflect.FileDescriptor
 
 const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/network/v1/network.proto\x12\x0fkild.network.v1\x1a!kild/component/v1/component.proto\"\xb7\x02\n" +
+	"\x1dkild/network/v1/network.proto\x12\x0fkild.network.v1\x1a!kild/component/v1/component.proto\"\xc4\x03\n" +
 	"\fCapabilities\x12\x12\n" +
 	"\x04ipv4\x18\x01 \x01(\bR\x04ipv4\x12\x12\n" +
 	"\x04ipv6\x18\x02 \x01(\bR\x04ipv6\x12J\n" +
@@ -1602,7 +2038,12 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x04mesh\x18\x06 \x01(\bR\x04mesh\x12)\n" +
 	"\x10traffic_counters\x18\a \x01(\bR\x0ftrafficCounters\x12+\n" +
 	"\x11cross_environment\x18\b \x01(\bR\x10crossEnvironment\x12\x16\n" +
-	"\x06limits\x18\t \x01(\bR\x06limits\"\x18\n" +
+	"\x06limits\x18\t \x01(\bR\x06limits\x12)\n" +
+	"\x10egress_allowlist\x18\n" +
+	" \x01(\bR\x0fegressAllowlist\x12!\n" +
+	"\fegress_paths\x18\v \x01(\bR\vegressPaths\x12'\n" +
+	"\x0fegress_counters\x18\f \x01(\bR\x0eegressCounters\x12\x14\n" +
+	"\x05probe\x18\r \x01(\bR\x05probe\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.network.v1.CapabilitiesR\fcapabilities\"\xb2\x01\n" +
@@ -1639,7 +2080,7 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\bHostPort\x12\x1b\n" +
 	"\thost_port\x18\x01 \x01(\rR\bhostPort\x12%\n" +
 	"\x0econtainer_port\x18\x02 \x01(\rR\rcontainerPort\x12\x1a\n" +
-	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\x89\x02\n" +
+	"\bprotocol\x18\x03 \x01(\tR\bprotocol\"\xc0\x02\n" +
 	"\rAttachRequest\x12\x1d\n" +
 	"\n" +
 	"network_id\x18\x01 \x01(\tR\tnetworkId\x12\x1f\n" +
@@ -1649,13 +2090,34 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\n" +
 	"host_ports\x18\x04 \x03(\v2\x19.kild.network.v1.HostPortR\thostPorts\x123\n" +
 	"\x04kind\x18\x05 \x01(\x0e2\x1f.kild.network.v1.AttachmentKindR\x04kind\x12/\n" +
-	"\x06limits\x18\x06 \x01(\v2\x17.kild.network.v1.LimitsR\x06limits\"b\n" +
+	"\x06limits\x18\x06 \x01(\v2\x17.kild.network.v1.LimitsR\x06limits\x125\n" +
+	"\x06egress\x18\a \x01(\v2\x1d.kild.network.v1.EgressPolicyR\x06egress\"\xa3\x01\n" +
+	"\fEgressPolicy\x12\x1c\n" +
+	"\tallowlist\x18\x01 \x01(\bR\tallowlist\x12\x1f\n" +
+	"\vallow_cidrs\x18\x02 \x03(\tR\n" +
+	"allowCidrs\x12#\n" +
+	"\rallow_domains\x18\x03 \x03(\tR\fallowDomains\x12/\n" +
+	"\x04path\x18\x04 \x01(\v2\x1b.kild.network.v1.EgressPathR\x04path\"\x86\x01\n" +
+	"\n" +
+	"EgressPath\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12<\n" +
+	"\twireguard\x18\x02 \x01(\v2\x1e.kild.network.v1.WireGuardPathR\twireguard\x12*\n" +
+	"\x11redirect_tcp_port\x18\x03 \x01(\rR\x0fredirectTcpPort\"\xf2\x01\n" +
+	"\rWireGuardPath\x12\x1f\n" +
+	"\vprivate_key\x18\x01 \x01(\tR\n" +
+	"privateKey\x12\x18\n" +
+	"\aaddress\x18\x02 \x01(\tR\aaddress\x12&\n" +
+	"\x0fpeer_public_key\x18\x03 \x01(\tR\rpeerPublicKey\x12\x1a\n" +
+	"\bendpoint\x18\x04 \x01(\tR\bendpoint\x12\x10\n" +
+	"\x03mtu\x18\x05 \x01(\rR\x03mtu\x12+\n" +
+	"\x11keepalive_seconds\x18\x06 \x01(\rR\x10keepaliveSeconds\x12#\n" +
+	"\rpreshared_key\x18\a \x01(\tR\fpresharedKey\"b\n" +
 	"\x06Limits\x12\x1f\n" +
 	"\vingress_bps\x18\x01 \x01(\x04R\n" +
 	"ingressBps\x12\x1d\n" +
 	"\n" +
 	"egress_bps\x18\x02 \x01(\x04R\tegressBps\x12\x18\n" +
-	"\ablocked\x18\x03 \x01(\bR\ablocked\"\xf8\x02\n" +
+	"\ablocked\x18\x03 \x01(\bR\ablocked\"\xff\x03\n" +
 	"\n" +
 	"Attachment\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
@@ -1674,7 +2136,10 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x06limits\x18\n" +
 	" \x01(\v2\x17.kild.network.v1.LimitsR\x06limits\x12\x19\n" +
 	"\brx_bytes\x18\v \x01(\x04R\arxBytes\x12\x19\n" +
-	"\btx_bytes\x18\f \x01(\x04R\atxBytes\"M\n" +
+	"\btx_bytes\x18\f \x01(\x04R\atxBytes\x125\n" +
+	"\x06egress\x18\r \x01(\v2\x1d.kild.network.v1.EgressPolicyR\x06egress\x12&\n" +
+	"\x0fegress_tx_bytes\x18\x0e \x01(\x04R\regressTxBytes\x12&\n" +
+	"\x0fegress_rx_bytes\x18\x0f \x01(\x04R\regressRxBytes\"M\n" +
 	"\x0eAttachResponse\x12;\n" +
 	"\n" +
 	"attachment\x18\x01 \x01(\v2\x1b.kild.network.v1.AttachmentR\n" +
@@ -1708,12 +2173,23 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\fb_to_a_bytes\x18\x06 \x01(\x04R\tbToABytes\"b\n" +
 	"\x14WatchTrafficResponse\x12\x17\n" +
 	"\atime_ms\x18\x01 \x01(\x03R\x06timeMs\x121\n" +
-	"\x05wires\x18\x02 \x03(\v2\x1b.kild.network.v1.WireSampleR\x05wires*\x82\x01\n" +
+	"\x05wires\x18\x02 \x03(\v2\x1b.kild.network.v1.WireSampleR\x05wires\"\x95\x01\n" +
+	"\fProbeRequest\x12\x1d\n" +
+	"\n" +
+	"network_id\x18\x01 \x01(\tR\tnetworkId\x12\x10\n" +
+	"\x03url\x18\x02 \x01(\tR\x03url\x125\n" +
+	"\x06egress\x18\x03 \x01(\v2\x1d.kild.network.v1.EgressPolicyR\x06egress\x12\x1d\n" +
+	"\n" +
+	"timeout_ms\x18\x04 \x01(\rR\ttimeoutMs\"Q\n" +
+	"\rProbeResponse\x12\x16\n" +
+	"\x06status\x18\x01 \x01(\rR\x06status\x12\x12\n" +
+	"\x04body\x18\x02 \x01(\tR\x04body\x12\x14\n" +
+	"\x05error\x18\x03 \x01(\tR\x05error*\x82\x01\n" +
 	"\x0eAttachmentKind\x12\x1f\n" +
 	"\x1bATTACHMENT_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15ATTACHMENT_KIND_NETNS\x10\x01\x12\x17\n" +
 	"\x13ATTACHMENT_KIND_TAP\x10\x02\x12\x1b\n" +
-	"\x17ATTACHMENT_KIND_FOREIGN\x10\x032\xbf\x06\n" +
+	"\x17ATTACHMENT_KIND_FOREIGN\x10\x032\x87\a\n" +
 	"\x0eNetworkService\x12d\n" +
 	"\x0fGetCapabilities\x12'.kild.network.v1.GetCapabilitiesRequest\x1a(.kild.network.v1.GetCapabilitiesResponse\x12O\n" +
 	"\bValidate\x12 .kild.network.v1.ValidateRequest\x1a!.kild.network.v1.ValidateResponse\x12^\n" +
@@ -1723,7 +2199,8 @@ const file_kild_network_v1_network_proto_rawDesc = "" +
 	"\x06Attach\x12\x1e.kild.network.v1.AttachRequest\x1a\x1f.kild.network.v1.AttachResponse\x12I\n" +
 	"\x06Detach\x12\x1e.kild.network.v1.DetachRequest\x1a\x1f.kild.network.v1.DetachResponse\x12d\n" +
 	"\x0fListAttachments\x12'.kild.network.v1.ListAttachmentsRequest\x1a(.kild.network.v1.ListAttachmentsResponse\x12]\n" +
-	"\fWatchTraffic\x12$.kild.network.v1.WatchTrafficRequest\x1a%.kild.network.v1.WatchTrafficResponse0\x01B9Z7github.com/lu2000luk/kild/gen/kild/network/v1;networkv1b\x06proto3"
+	"\fWatchTraffic\x12$.kild.network.v1.WatchTrafficRequest\x1a%.kild.network.v1.WatchTrafficResponse0\x01\x12F\n" +
+	"\x05Probe\x12\x1d.kild.network.v1.ProbeRequest\x1a\x1e.kild.network.v1.ProbeResponseB9Z7github.com/lu2000luk/kild/gen/kild/network/v1;networkv1b\x06proto3"
 
 var (
 	file_kild_network_v1_network_proto_rawDescOnce sync.Once
@@ -1738,7 +2215,7 @@ func file_kild_network_v1_network_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_network_v1_network_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_kild_network_v1_network_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_kild_network_v1_network_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_kild_network_v1_network_proto_goTypes = []any{
 	(AttachmentKind)(0),             // 0: kild.network.v1.AttachmentKind
 	(*Capabilities)(nil),            // 1: kild.network.v1.Capabilities
@@ -1756,60 +2233,72 @@ var file_kild_network_v1_network_proto_goTypes = []any{
 	(*ListNetworksResponse)(nil),    // 13: kild.network.v1.ListNetworksResponse
 	(*HostPort)(nil),                // 14: kild.network.v1.HostPort
 	(*AttachRequest)(nil),           // 15: kild.network.v1.AttachRequest
-	(*Limits)(nil),                  // 16: kild.network.v1.Limits
-	(*Attachment)(nil),              // 17: kild.network.v1.Attachment
-	(*AttachResponse)(nil),          // 18: kild.network.v1.AttachResponse
-	(*DetachRequest)(nil),           // 19: kild.network.v1.DetachRequest
-	(*DetachResponse)(nil),          // 20: kild.network.v1.DetachResponse
-	(*ListAttachmentsRequest)(nil),  // 21: kild.network.v1.ListAttachmentsRequest
-	(*ListAttachmentsResponse)(nil), // 22: kild.network.v1.ListAttachmentsResponse
-	(*WireRef)(nil),                 // 23: kild.network.v1.WireRef
-	(*WatchTrafficRequest)(nil),     // 24: kild.network.v1.WatchTrafficRequest
-	(*WireSample)(nil),              // 25: kild.network.v1.WireSample
-	(*WatchTrafficResponse)(nil),    // 26: kild.network.v1.WatchTrafficResponse
-	(*v1.Diagnostics)(nil),          // 27: kild.component.v1.Diagnostics
+	(*EgressPolicy)(nil),            // 16: kild.network.v1.EgressPolicy
+	(*EgressPath)(nil),              // 17: kild.network.v1.EgressPath
+	(*WireGuardPath)(nil),           // 18: kild.network.v1.WireGuardPath
+	(*Limits)(nil),                  // 19: kild.network.v1.Limits
+	(*Attachment)(nil),              // 20: kild.network.v1.Attachment
+	(*AttachResponse)(nil),          // 21: kild.network.v1.AttachResponse
+	(*DetachRequest)(nil),           // 22: kild.network.v1.DetachRequest
+	(*DetachResponse)(nil),          // 23: kild.network.v1.DetachResponse
+	(*ListAttachmentsRequest)(nil),  // 24: kild.network.v1.ListAttachmentsRequest
+	(*ListAttachmentsResponse)(nil), // 25: kild.network.v1.ListAttachmentsResponse
+	(*WireRef)(nil),                 // 26: kild.network.v1.WireRef
+	(*WatchTrafficRequest)(nil),     // 27: kild.network.v1.WatchTrafficRequest
+	(*WireSample)(nil),              // 28: kild.network.v1.WireSample
+	(*WatchTrafficResponse)(nil),    // 29: kild.network.v1.WatchTrafficResponse
+	(*ProbeRequest)(nil),            // 30: kild.network.v1.ProbeRequest
+	(*ProbeResponse)(nil),           // 31: kild.network.v1.ProbeResponse
+	(*v1.Diagnostics)(nil),          // 32: kild.component.v1.Diagnostics
 }
 var file_kild_network_v1_network_proto_depIdxs = []int32{
 	0,  // 0: kild.network.v1.Capabilities.attachment_kinds:type_name -> kild.network.v1.AttachmentKind
 	1,  // 1: kild.network.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.network.v1.Capabilities
 	4,  // 2: kild.network.v1.Network.spec:type_name -> kild.network.v1.NetworkSpec
 	4,  // 3: kild.network.v1.ValidateRequest.spec:type_name -> kild.network.v1.NetworkSpec
-	27, // 4: kild.network.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	32, // 4: kild.network.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
 	4,  // 5: kild.network.v1.EnsureNetworkRequest.spec:type_name -> kild.network.v1.NetworkSpec
 	5,  // 6: kild.network.v1.EnsureNetworkResponse.network:type_name -> kild.network.v1.Network
 	5,  // 7: kild.network.v1.ListNetworksResponse.networks:type_name -> kild.network.v1.Network
 	14, // 8: kild.network.v1.AttachRequest.host_ports:type_name -> kild.network.v1.HostPort
 	0,  // 9: kild.network.v1.AttachRequest.kind:type_name -> kild.network.v1.AttachmentKind
-	16, // 10: kild.network.v1.AttachRequest.limits:type_name -> kild.network.v1.Limits
-	0,  // 11: kild.network.v1.Attachment.kind:type_name -> kild.network.v1.AttachmentKind
-	16, // 12: kild.network.v1.Attachment.limits:type_name -> kild.network.v1.Limits
-	17, // 13: kild.network.v1.AttachResponse.attachment:type_name -> kild.network.v1.Attachment
-	17, // 14: kild.network.v1.ListAttachmentsResponse.attachments:type_name -> kild.network.v1.Attachment
-	23, // 15: kild.network.v1.WatchTrafficRequest.wires:type_name -> kild.network.v1.WireRef
-	25, // 16: kild.network.v1.WatchTrafficResponse.wires:type_name -> kild.network.v1.WireSample
-	2,  // 17: kild.network.v1.NetworkService.GetCapabilities:input_type -> kild.network.v1.GetCapabilitiesRequest
-	6,  // 18: kild.network.v1.NetworkService.Validate:input_type -> kild.network.v1.ValidateRequest
-	8,  // 19: kild.network.v1.NetworkService.EnsureNetwork:input_type -> kild.network.v1.EnsureNetworkRequest
-	10, // 20: kild.network.v1.NetworkService.DeleteNetwork:input_type -> kild.network.v1.DeleteNetworkRequest
-	12, // 21: kild.network.v1.NetworkService.ListNetworks:input_type -> kild.network.v1.ListNetworksRequest
-	15, // 22: kild.network.v1.NetworkService.Attach:input_type -> kild.network.v1.AttachRequest
-	19, // 23: kild.network.v1.NetworkService.Detach:input_type -> kild.network.v1.DetachRequest
-	21, // 24: kild.network.v1.NetworkService.ListAttachments:input_type -> kild.network.v1.ListAttachmentsRequest
-	24, // 25: kild.network.v1.NetworkService.WatchTraffic:input_type -> kild.network.v1.WatchTrafficRequest
-	3,  // 26: kild.network.v1.NetworkService.GetCapabilities:output_type -> kild.network.v1.GetCapabilitiesResponse
-	7,  // 27: kild.network.v1.NetworkService.Validate:output_type -> kild.network.v1.ValidateResponse
-	9,  // 28: kild.network.v1.NetworkService.EnsureNetwork:output_type -> kild.network.v1.EnsureNetworkResponse
-	11, // 29: kild.network.v1.NetworkService.DeleteNetwork:output_type -> kild.network.v1.DeleteNetworkResponse
-	13, // 30: kild.network.v1.NetworkService.ListNetworks:output_type -> kild.network.v1.ListNetworksResponse
-	18, // 31: kild.network.v1.NetworkService.Attach:output_type -> kild.network.v1.AttachResponse
-	20, // 32: kild.network.v1.NetworkService.Detach:output_type -> kild.network.v1.DetachResponse
-	22, // 33: kild.network.v1.NetworkService.ListAttachments:output_type -> kild.network.v1.ListAttachmentsResponse
-	26, // 34: kild.network.v1.NetworkService.WatchTraffic:output_type -> kild.network.v1.WatchTrafficResponse
-	26, // [26:35] is the sub-list for method output_type
-	17, // [17:26] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	19, // 10: kild.network.v1.AttachRequest.limits:type_name -> kild.network.v1.Limits
+	16, // 11: kild.network.v1.AttachRequest.egress:type_name -> kild.network.v1.EgressPolicy
+	17, // 12: kild.network.v1.EgressPolicy.path:type_name -> kild.network.v1.EgressPath
+	18, // 13: kild.network.v1.EgressPath.wireguard:type_name -> kild.network.v1.WireGuardPath
+	0,  // 14: kild.network.v1.Attachment.kind:type_name -> kild.network.v1.AttachmentKind
+	19, // 15: kild.network.v1.Attachment.limits:type_name -> kild.network.v1.Limits
+	16, // 16: kild.network.v1.Attachment.egress:type_name -> kild.network.v1.EgressPolicy
+	20, // 17: kild.network.v1.AttachResponse.attachment:type_name -> kild.network.v1.Attachment
+	20, // 18: kild.network.v1.ListAttachmentsResponse.attachments:type_name -> kild.network.v1.Attachment
+	26, // 19: kild.network.v1.WatchTrafficRequest.wires:type_name -> kild.network.v1.WireRef
+	28, // 20: kild.network.v1.WatchTrafficResponse.wires:type_name -> kild.network.v1.WireSample
+	16, // 21: kild.network.v1.ProbeRequest.egress:type_name -> kild.network.v1.EgressPolicy
+	2,  // 22: kild.network.v1.NetworkService.GetCapabilities:input_type -> kild.network.v1.GetCapabilitiesRequest
+	6,  // 23: kild.network.v1.NetworkService.Validate:input_type -> kild.network.v1.ValidateRequest
+	8,  // 24: kild.network.v1.NetworkService.EnsureNetwork:input_type -> kild.network.v1.EnsureNetworkRequest
+	10, // 25: kild.network.v1.NetworkService.DeleteNetwork:input_type -> kild.network.v1.DeleteNetworkRequest
+	12, // 26: kild.network.v1.NetworkService.ListNetworks:input_type -> kild.network.v1.ListNetworksRequest
+	15, // 27: kild.network.v1.NetworkService.Attach:input_type -> kild.network.v1.AttachRequest
+	22, // 28: kild.network.v1.NetworkService.Detach:input_type -> kild.network.v1.DetachRequest
+	24, // 29: kild.network.v1.NetworkService.ListAttachments:input_type -> kild.network.v1.ListAttachmentsRequest
+	27, // 30: kild.network.v1.NetworkService.WatchTraffic:input_type -> kild.network.v1.WatchTrafficRequest
+	30, // 31: kild.network.v1.NetworkService.Probe:input_type -> kild.network.v1.ProbeRequest
+	3,  // 32: kild.network.v1.NetworkService.GetCapabilities:output_type -> kild.network.v1.GetCapabilitiesResponse
+	7,  // 33: kild.network.v1.NetworkService.Validate:output_type -> kild.network.v1.ValidateResponse
+	9,  // 34: kild.network.v1.NetworkService.EnsureNetwork:output_type -> kild.network.v1.EnsureNetworkResponse
+	11, // 35: kild.network.v1.NetworkService.DeleteNetwork:output_type -> kild.network.v1.DeleteNetworkResponse
+	13, // 36: kild.network.v1.NetworkService.ListNetworks:output_type -> kild.network.v1.ListNetworksResponse
+	21, // 37: kild.network.v1.NetworkService.Attach:output_type -> kild.network.v1.AttachResponse
+	23, // 38: kild.network.v1.NetworkService.Detach:output_type -> kild.network.v1.DetachResponse
+	25, // 39: kild.network.v1.NetworkService.ListAttachments:output_type -> kild.network.v1.ListAttachmentsResponse
+	29, // 40: kild.network.v1.NetworkService.WatchTraffic:output_type -> kild.network.v1.WatchTrafficResponse
+	31, // 41: kild.network.v1.NetworkService.Probe:output_type -> kild.network.v1.ProbeResponse
+	32, // [32:42] is the sub-list for method output_type
+	22, // [22:32] is the sub-list for method input_type
+	22, // [22:22] is the sub-list for extension type_name
+	22, // [22:22] is the sub-list for extension extendee
+	0,  // [0:22] is the sub-list for field type_name
 }
 
 func init() { file_kild_network_v1_network_proto_init() }
@@ -1823,7 +2312,7 @@ func file_kild_network_v1_network_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_network_v1_network_proto_rawDesc), len(file_kild_network_v1_network_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   26,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

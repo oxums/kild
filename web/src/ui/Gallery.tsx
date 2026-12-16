@@ -181,7 +181,7 @@ export function UIGallery() {
             items={[
               { value: "canvas", label: "Canvas", icon: LayoutGrid },
               { value: "metrics", label: "Metrics", icon: Activity },
-              { value: "sandboxes", label: "Sandboxes", icon: Box, disabled: "Arrives in P3" },
+              { value: "sandboxes", label: "Sandboxes", icon: Box },
               { value: "settings", label: "Settings", icon: Settings },
             ]}
           />

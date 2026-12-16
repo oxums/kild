@@ -34,6 +34,11 @@ type ruleAtt struct {
 	GW4, GW6 string
 	In, Out  uint64 // bytes per second into and out of the workload; 0 = unlimited
 	Blocked  bool
+	// Egress (D89, egress.go).
+	Strict   bool     // allow-list: only Cidrs and addresses learned from DNS
+	Cidrs    []string // allowed ranges, both families
+	Mark     uint32   // l3 path: packets leaving are marked for its routing table
+	Redirect uint16   // l7 path: TCP leaving is redirected to this port on the gateway
 }
 
 type ruleInput struct {
@@ -87,6 +92,22 @@ func render(in ruleInput) string {
 		w("add set %s flows%s { type %s . %s; size %d; flags dynamic; }", t, f.suffix, f.addr, f.addr, in.SetSize)
 		w("add set %s tx%s { type %s; size %d; flags dynamic; }", t, f.suffix, f.addr, in.SetSize)
 		w("add set %s rx%s { type %s; size %d; flags dynamic; }", t, f.suffix, f.addr, in.SetSize)
+		// Egress (D89): per-workload allow-lists (static ranges, and addresses
+		// learned from DNS answers with a timeout, never flushed) and counters
+		// of what leaves the environment networks.
+		w("add set %s egtx%s { type %s; size %d; flags dynamic; }", t, f.suffix, f.addr, in.SetSize)
+		w("add set %s egrx%s { type %s; size %d; flags dynamic; }", t, f.suffix, f.addr, in.SetSize)
+		w("add set %s egdns%s { type %s . %s; size %d; flags timeout; }", t, f.suffix, f.addr, f.addr, in.SetSize)
+		w("add set %s egcidr%s { type %s . %s; flags interval; }", t, f.suffix, f.addr, f.addr)
+		w("flush set %s egcidr%s", t, f.suffix)
+		w("add set %s egstrict%s { type %s; }", t, f.suffix, f.addr)
+		w("flush set %s egstrict%s", t, f.suffix)
+		if el := egressElements(in.Atts, f); len(el.strict) > 0 {
+			w("add element %s egstrict%s { %s }", t, f.suffix, strings.Join(el.strict, ", "))
+			if len(el.cidrs) > 0 {
+				w("add element %s egcidr%s { %s }", t, f.suffix, strings.Join(el.cidrs, ", "))
+			}
+		}
 		for _, name := range []string{"deny", "allow"} {
 			w("add set %s %s%s { type %s; flags interval; auto-merge; }", t, name, f.suffix, f.addr)
 			w("flush set %s %s%s", t, name, f.suffix)
@@ -104,6 +125,8 @@ func render(in ruleInput) string {
 		{"forward", fmt.Sprintf("type filter hook forward priority %d; policy accept;", in.Priority)},
 		{"output", fmt.Sprintf("type filter hook output priority %d; policy accept;", in.Priority)},
 		{"postrouting", "type nat hook postrouting priority 90; policy accept;"},
+		{"eg_mark", "type filter hook prerouting priority -150; policy accept;"}, // l3 egress paths: mark before routing
+		{"eg_pre", "type nat hook prerouting priority -100; policy accept;"},     // l7 egress paths: redirect to the proxy
 	}
 	for _, c := range base {
 		w("add chain %s %s { %s }", t, c.name, c.spec)
@@ -119,6 +142,12 @@ func render(in ruleInput) string {
 	r("input", "iifname %s jump host_in", glob)
 	r("forward", "iifname %s jump wl_out", glob)
 	r("forward", "oifname %s jump wl_in", glob)
+	for _, f := range families { // egress accounting: what leaves (and comes back to) the environment networks
+		if p := f.cidrs(in); p != "" {
+			r("forward", "iifname %s oifname != %s %s saddr %s add @egtx%s { %s saddr counter }", glob, glob, f.ip, p, f.suffix, f.ip)
+			r("forward", "oifname %s iifname != %s %s daddr %s add @egrx%s { %s daddr counter }", glob, glob, f.ip, p, f.suffix, f.ip)
+		}
+	}
 	r("forward", "jump count")
 	r("output", "oifname %s jump lim_in", glob)
 	r("output", "oifname %s jump count", glob)
@@ -137,6 +166,7 @@ func render(in ruleInput) string {
 		}
 	}
 	r("host_in", "meta l4proto ipv6-icmp accept") // neighbour discovery
+	renderRedirectIn(r, in)                       // l7 egress paths: the proxy port on the gateway (egress.go)
 	if len(in.HostPorts) > 0 {
 		ports := make([]string, len(in.HostPorts))
 		for i, p := range in.HostPorts {
@@ -150,6 +180,7 @@ func render(in ruleInput) string {
 	r("wl_out", "jump lim_out")
 	r("wl_out", "oifname %s goto wl_peer", glob)
 	r("wl_out", "ct state established,related return")
+	renderEgressOut(r, in, reject) // allow-lists before the node's own allow and deny lists (egress.go)
 	if !in.Egress.Enabled {
 		r("wl_out", "%s", reject)
 	} else {
@@ -200,6 +231,8 @@ func render(in ruleInput) string {
 			}
 		}
 	}
+
+	renderEgressPaths(r, in) // marks for l3 paths, redirects for l7 paths (egress.go)
 
 	// Counters: per workload each way, and per pair (D42's traffic wires).
 	for _, f := range families {

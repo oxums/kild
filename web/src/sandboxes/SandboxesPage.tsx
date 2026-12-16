@@ -1,0 +1,360 @@
+// Sandboxes tab (docs/10, D90): the environment's sandboxes on the left with
+// their state and time left, the chosen one on the right as a live terminal,
+// a Run view or its details, and the snapshots new sandboxes start from.
+// Every row has a context menu with the primary actions; every action is
+// also a button. Booting shows loading.dev's trace spinner (CLAUDE.md).
+import { Boxes, Camera, Clock, Copy, Info, MoreHorizontal, Pause, Play, Plus, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useState } from "react";
+import { ago, bytes } from "@/lib/format";
+import { cn } from "@/lib/cn";
+import { useSpring } from "@/lib/motion";
+import { useSetting } from "@/settings/store";
+import { errText } from "@/traces/http";
+import { Button, IconButton } from "@/ui/button";
+import { openContextMenu, useContextMenu } from "@/ui/context-menu";
+import { DropdownMenu } from "@/ui/dropdown";
+import { EmptyState } from "@/ui/empty-state";
+import type { MenuEntry } from "@/ui/menu-types";
+import { Skeleton } from "@/ui/skeleton";
+import { SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
+import { toneText } from "@/ui/status";
+import { Tabs } from "@/ui/tabs";
+import type { Sandbox, SandboxSnapshot } from "./api";
+import { copy, deleteSandbox, deleteSnapshot, extendSandbox, pauseSandbox, resumeSandbox, sandboxMenu, snapshotSandbox } from "./actions";
+import { CreateDialog } from "./CreateDialog";
+import { busy, can, minutesLabel, parseMinutes, sandboxTone, stateLabel, timeLeft } from "./logic";
+import { useSandboxes, useSandboxesLive, useSandboxSnapshots } from "./queries";
+import { RunView } from "./RunView";
+import { SandboxTerminal } from "./SandboxTerminal";
+
+export type SandboxTab = "terminal" | "run" | "info";
+
+/** Now, refreshed every `tick` ms while mounted (the countdowns). */
+function useNow(tick: number) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), Math.max(250, tick));
+    return () => clearInterval(t);
+  }, [tick]);
+  return now;
+}
+
+function StateMark({ s }: { s: Sandbox }) {
+  if (s.state === "creating") return <SpinnerTrace size={14} className="text-building" />;
+  if (busy(s.state)) return <SpinnerClassic size={14} className={toneText[sandboxTone(s.state)]} />;
+  return (
+    <span className="grid size-3.5 place-items-center">
+      <span className={cn("size-1.5 rounded-full bg-current transition-colors duration-[calc(300ms*var(--k-dur,1))]", toneText[sandboxTone(s.state)])} />
+    </span>
+  );
+}
+
+function Countdown({ s, now }: { s: Sandbox; now: number }) {
+  const warn = useSetting("ui.sandboxes.timeout_warning");
+  if (s.state === "failed" || s.state === "stopped") return <span className="text-fg-subtle">—</span>;
+  const left = timeLeft(s.timeoutAt, now);
+  return (
+    <span title={`Times out ${new Date(s.timeoutAt).toLocaleString()}`} className={cn("tabular-nums", left.ms < warn ? "text-warning" : "text-fg-subtle")}>
+      {left.text}
+    </span>
+  );
+}
+
+export function SandboxesPage({
+  envId,
+  selected,
+  tab,
+  onSelect,
+}: {
+  projectId: string;
+  envId: string;
+  selected?: string;
+  tab?: SandboxTab;
+  onSelect(id: string | undefined, tab?: SandboxTab): void;
+}) {
+  useSandboxesLive(envId);
+  const list = useSandboxes(envId);
+  const snaps = useSandboxSnapshots(envId);
+  const [creating, setCreating] = useState<{ from?: string } | null>(null);
+  const now = useNow(useSetting("ui.sandboxes.countdown_tick"));
+  const defaultTab = useSetting("ui.sandboxes.default_tab");
+  const sandboxes = list.data ?? [];
+  const current = sandboxes.find((s) => s.id === selected) ?? (selected ? undefined : sandboxes[0]);
+  const open = (s: Sandbox, t?: SandboxTab) => onSelect(s.id, t);
+
+  return (
+    <div className="flex h-full flex-col gap-5 overflow-hidden px-2 pt-5 pb-4">
+      <header className="flex items-center justify-between gap-4">
+        <div className="flex items-baseline gap-3">
+          <h1 className="font-display text-2xl font-semibold">Sandboxes</h1>
+          <span className="text-[13px] text-fg-subtle tabular-nums">{list.data ? `${sandboxes.length} in this environment` : " "}</span>
+        </div>
+        <Button variant="primary" size="sm" icon={Plus} onClick={() => setCreating({})}>
+          New sandbox
+        </Button>
+      </header>
+
+      {list.isPending ? (
+        <div className="flex flex-col gap-1.5" aria-busy>
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-12 w-80 rounded-md" />
+          ))}
+        </div>
+      ) : list.error ? (
+        <EmptyState icon={Boxes} title="Couldn't load sandboxes" body={errText(list.error)} action={<Button size="sm" onClick={() => list.refetch()}>Try again</Button>} />
+      ) : sandboxes.length === 0 ? (
+        <EmptyState
+          icon={Boxes}
+          title="No sandboxes yet"
+          body="A sandbox is an isolated machine for running untrusted or AI-generated code: run commands, pause it, snapshot it, start others from the snapshot. Apps create them through the API (sdk/clients)."
+          action={
+            <Button variant="primary" size="sm" icon={Plus} onClick={() => setCreating({})}>
+              New sandbox
+            </Button>
+          }
+        />
+      ) : (
+        <div className="flex min-h-0 flex-1 gap-4">
+          <aside className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto pb-12">
+            <ul className="flex flex-col gap-1" aria-label="Sandboxes">
+              <AnimatePresence initial={false}>
+                {sandboxes.map((s) => (
+                  <Row key={s.id} s={s} now={now} active={current?.id === s.id} onOpen={(t) => open(s, t)} />
+                ))}
+              </AnimatePresence>
+            </ul>
+            <Snapshots snaps={snaps.data ?? []} pending={snaps.isPending} onStart={(id) => setCreating({ from: id })} />
+          </aside>
+          <section className="flex min-w-0 flex-1 flex-col overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
+            {current ? (
+              <Detail key={current.id} s={current} now={now} tab={tab ?? defaultTab} onTab={(t) => open(current, t)} onGone={() => onSelect(undefined)} />
+            ) : (
+              <EmptyState icon={Boxes} title="This sandbox is gone" body="It was deleted, maybe by its timeout. Pick another one on the left." />
+            )}
+          </section>
+        </div>
+      )}
+
+      <CreateDialog
+        envId={envId}
+        open={!!creating}
+        onOpenChange={(o) => !o && setCreating(null)}
+        snapshots={snaps.data ?? []}
+        from={creating?.from}
+        onCreated={(s) => open(s, "terminal")}
+      />
+    </div>
+  );
+}
+
+function Row({ s, now, active, onOpen }: { s: Sandbox; now: number; active: boolean; onOpen(t?: SandboxTab): void }) {
+  const spring = useSpring("snappy");
+  const menu = useContextMenu(() => sandboxMenu(s, onOpen));
+  return (
+    <motion.li layout="position" initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={spring}>
+      <button
+        type="button"
+        onClick={() => onOpen()}
+        onContextMenu={menu}
+        aria-current={active || undefined}
+        className={cn(
+          "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left outline-none transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-accent",
+          active ? "bg-surface-2 shadow-[0_0_0_1px_var(--color-line)]" : "hover:bg-tint/[0.04]",
+        )}
+      >
+        <StateMark s={s} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] font-medium text-fg">{s.name}</span>
+          <span className="block truncate font-mono text-2xs text-fg-subtle">{s.image}</span>
+        </span>
+        <span className="flex w-20 shrink-0 flex-col items-end text-2xs leading-4">
+          <span className={toneText[sandboxTone(s.state)]}>{stateLabel[s.state]}</span>
+          <Countdown s={s} now={now} />
+        </span>
+      </button>
+    </motion.li>
+  );
+}
+
+function Snapshots({ snaps, pending, onStart }: { snaps: SandboxSnapshot[]; pending: boolean; onStart(id: string): void }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <h2 className="px-2.5 text-xs font-medium text-fg-muted">Snapshots</h2>
+      {pending ? (
+        <Skeleton className="mx-2.5 h-4 w-40" />
+      ) : snaps.length === 0 ? (
+        <p className="px-2.5 text-2xs text-pretty text-fg-subtle">None yet. Snapshot a running sandbox to start new ones exactly where it was.</p>
+      ) : (
+        <ul className="flex flex-col gap-0.5">
+          <AnimatePresence initial={false}>
+            {snaps.map((x) => (
+              <SnapshotRow key={x.id} x={x} onStart={() => onStart(x.id)} />
+            ))}
+          </AnimatePresence>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function SnapshotRow({ x, onStart }: { x: SandboxSnapshot; onStart(): void }) {
+  const spring = useSpring("snappy");
+  const entries = (): MenuEntry[] => [
+    { kind: "item", label: "New sandbox from it…", icon: Play, onSelect: onStart },
+    { kind: "item", label: "Copy ID", icon: Copy, onSelect: () => copy(x.id, "Snapshot ID") },
+    { kind: "separator" },
+    { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteSnapshot(x).catch(() => {}) },
+  ];
+  const menu = useContextMenu(entries);
+  return (
+    <motion.li layout="position" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.97 }} transition={spring}>
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is also a button */}
+      <div onContextMenu={menu} className="group flex items-center gap-2 rounded-md px-2.5 py-1.5 hover:bg-tint/[0.04]">
+        <Camera size={14} className="shrink-0 text-fg-subtle" />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13px] text-fg">{x.name}</span>
+          <span className="block truncate text-2xs text-fg-subtle">
+            {ago(x.createdAt)} · {bytes(x.sizeBytes)}
+          </span>
+        </span>
+        <IconButton label="New sandbox from it" size="icon-sm" icon={Play} onClick={onStart} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+        <IconButton label="More" size="icon-sm" icon={MoreHorizontal} onClick={(e) => openContextMenu({ clientX: e.clientX, clientY: e.clientY, currentTarget: e.currentTarget }, entries())} />
+      </div>
+    </motion.li>
+  );
+}
+
+function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: SandboxTab; onTab(t: SandboxTab): void; onGone(): void }) {
+  const c = can(s);
+  const extend = parseMinutes(useSetting("ui.sandboxes.extend_minutes"));
+  // The terminal stays mounted once opened, so switching tabs never drops the session.
+  const [termSeen, setTermSeen] = useState(tab === "terminal");
+  if (tab === "terminal" && !termSeen) setTermSeen(true);
+  const extendEntries: MenuEntry[] = extend.length
+    ? extend.map((m) => ({ kind: "item", label: `${minutesLabel(m)} from now`, onSelect: () => void extendSandbox(s, m).catch(() => {}) }))
+    : [{ kind: "label", label: "No choices in ui.sandboxes.extend_minutes" }];
+  return (
+    <>
+      <header className="flex items-center gap-3 px-4 pt-3">
+        <StateMark s={s} />
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate font-display text-[15px] font-semibold">{s.name}</h2>
+          <p className="truncate text-2xs text-fg-subtle">
+            <span className={toneText[sandboxTone(s.state)]}>{stateLabel[s.state]}</span> · {s.message || `${s.cpu} vCPU · ${bytes(s.memoryBytes)} · ${s.network} network`} · <Countdown s={s} now={now} />
+          </p>
+        </div>
+        {s.state === "paused" ? (
+          <Button size="sm" icon={Play} onClick={() => resumeSandbox(s).catch(() => {})}>
+            Resume
+          </Button>
+        ) : (
+          <Button size="sm" icon={Pause} disabled={!!c.pause} title={c.pause || "Save its memory and stop it; Resume continues where it was"} onClick={() => pauseSandbox(s).catch(() => {})}>
+            Pause
+          </Button>
+        )}
+        <Button size="sm" icon={Camera} disabled={!!c.snapshot} title={c.snapshot || "Save it as a snapshot new sandboxes can start from"} onClick={() => snapshotSandbox(s)}>
+          Snapshot
+        </Button>
+        <DropdownMenu align="end" entries={extendEntries} trigger={<IconButton label={c.extend || "Extend timeout"} size="icon-sm" icon={Clock} disabled={!!c.extend} />} />
+        <IconButton label="Delete" size="icon-sm" icon={Trash2} onClick={() => deleteSandbox(s).then((gone) => gone && onGone(), () => {})} />
+      </header>
+      <Tabs<SandboxTab>
+        aria-label="Sandbox views"
+        className="mx-4 mt-2"
+        value={tab}
+        onChange={onTab}
+        items={[
+          { value: "terminal", label: "Terminal", icon: SquareTerminal },
+          { value: "run", label: "Run", icon: TerminalSquare },
+          { value: "info", label: "Info", icon: Info },
+        ]}
+      />
+      <div className="relative min-h-0 flex-1">
+        {termSeen && (
+          <div className={cn("absolute inset-0", tab !== "terminal" && "invisible")}>
+            {c.exec ? <Waiting s={s} /> : <SandboxTerminal id={s.id} name={s.name} />}
+          </div>
+        )}
+        {tab === "run" && <div className="absolute inset-0 k-rise">{c.exec ? <Waiting s={s} /> : <RunView s={s} />}</div>}
+        {tab === "info" && (
+          <div className="absolute inset-0 overflow-y-auto k-rise">
+            <InfoView s={s} />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/** What the terminal or Run view shows while the sandbox cannot run commands. */
+function Waiting({ s }: { s: Sandbox }) {
+  if (s.state === "creating")
+    return (
+      <div className="grid h-full place-items-center">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <SpinnerTrace size={28} className="text-building" />
+          <div className="text-[13px] text-fg-muted">Booting {s.name}…</div>
+          {s.message && <div className="max-w-80 text-2xs text-fg-subtle">{s.message}</div>}
+        </div>
+      </div>
+    );
+  if (s.state === "paused")
+    return (
+      <EmptyState
+        icon={Pause}
+        title="Paused"
+        body="Its memory and files are saved and nothing runs. Resume brings it back exactly where it was."
+        action={
+          <Button size="sm" variant="primary" icon={Play} onClick={() => resumeSandbox(s).catch(() => {})}>
+            Resume
+          </Button>
+        }
+      />
+    );
+  if (busy(s.state))
+    return (
+      <div className="grid h-full place-items-center">
+        <SpinnerClassic size={20} className="text-fg-muted" />
+      </div>
+    );
+  return <EmptyState icon={Boxes} title={s.state === "failed" ? "It failed" : "It stopped"} body={s.message || "Delete it and create another."} />;
+}
+
+function InfoView({ s }: { s: Sandbox }) {
+  const rows: [string, string][] = [
+    ["ID", s.id],
+    ["Image", s.image],
+    ["Backend", s.backend],
+    ["Resources", `${s.cpu} vCPU · ${bytes(s.memoryBytes)}`],
+    ["Network", s.network],
+    ["Checkpoints", s.canCheckpoint ? "Pause, resume and snapshot" : "Not on this backend (use c/gvisor)"],
+    ["Created", `${new Date(s.createdAt).toLocaleString()}${s.createdBy ? ` by ${s.createdBy}` : ""}`],
+    ["Times out", new Date(s.timeoutAt).toLocaleString()],
+    ...(s.fromSnapshot ? ([["From snapshot", s.fromSnapshot]] as [string, string][]) : []),
+    ...Object.entries(s.metadata ?? {}).map(([k, v]): [string, string] => [k, v]),
+  ];
+  const curl = `curl -X POST "$KILD_URL/v1/sandboxes/${s.id}/exec" \\\n  -H "Authorization: Bearer $KILD_TOKEN" \\\n  -d '{"command":"echo","args":["hi"]}'`;
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      <dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-1.5 text-[13px]">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-fg-subtle">{k}</dt>
+            <dd className="min-w-0 truncate font-mono text-xs leading-5 text-fg" title={v}>
+              {v}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <div className="flex flex-col gap-1.5">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-medium text-fg-muted">From code</h3>
+          <IconButton label="Copy" size="icon-sm" icon={Copy} onClick={() => copy(curl, "Command")} />
+        </div>
+        <pre className="overflow-x-auto rounded-md bg-surface-2 p-3 font-mono text-2xs leading-4 text-fg-muted">{curl}</pre>
+        <p className="text-2xs text-fg-subtle">Typed clients for TypeScript and Python are in sdk/clients.</p>
+      </div>
+    </div>
+  );
+}

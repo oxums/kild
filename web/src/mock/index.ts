@@ -4,6 +4,7 @@
 import type { KildApi } from "@/api/api";
 import type { LiveSocket } from "@/live/socket";
 import { getSetting } from "@/settings/store";
+import { seedAiComponents } from "@/settings/ai/mock";
 import { createMockApi } from "./api";
 import { MockServer, STORAGE_KEY } from "./server";
 import { MockSocket } from "./socket";
@@ -37,6 +38,7 @@ export function startMock(): { api: KildApi; socketFactory: () => LiveSocket } {
     latency: () => [getSetting("ui.mock.latency_min"), getSetting("ui.mock.latency_max")],
     failureRate: () => getSetting("ui.mock.api_failure_rate"),
   });
+  seedAiComponents(server);
   server.start();
   running = { api, socketFactory: () => new MockSocket(server), server };
   if (typeof window !== "undefined") {

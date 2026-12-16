@@ -144,3 +144,15 @@ export function pretty(v: unknown): string {
   }
   return JSON.stringify(v ?? {}, null, 2);
 }
+
+/** The @mention being typed just before the caret ("@" at the start or after a space), or null. */
+export function mentionAt(text: string, caret: number): { start: number; query: string } | null {
+  const m = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
+  return m ? { start: caret - m[2]!.length - 1, query: m[2]! } : null;
+}
+
+/** Replaces the @mention being typed with `@name `; returns the new text and caret. */
+export function insertMention(text: string, start: number, caret: number, name: string): { text: string; caret: number } {
+  const ins = `@${name} `;
+  return { text: text.slice(0, start) + ins + text.slice(caret), caret: start + ins.length };
+}

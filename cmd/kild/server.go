@@ -32,6 +32,7 @@ import (
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/lu2000luk/kild/plugins/ai/openai"
 	"github.com/lu2000luk/kild/web"
 )
 
@@ -190,6 +191,12 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 		return nil, err
 	}
 	a.runner.Start(ctx)
+	// ai/openai-compat was removed (D110): its instances become ai/openai with Chat Completions, before the host loads them.
+	if n, err := (api.ComponentStore{St: st}).Replace(ctx, openai.CompatID, openai.ID, openai.FromCompat); err != nil {
+		return nil, fmt.Errorf("move ai/openai-compat instances to ai/openai: %w (nothing was changed; Kild did not start so the instances are not half-moved: restart to retry)", err)
+	} else if n > 0 {
+		log.Info("ai/openai-compat was removed: its instances are now ai/openai with API set to Chat Completions; base URL, key and models are kept", "instances", n)
+	}
 	if err := a.host.Start(ctx); err != nil {
 		return nil, err
 	}

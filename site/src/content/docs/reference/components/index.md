@@ -11,7 +11,11 @@ The components built into the `kild` binary, generated from each component's own
 
 | Component | Kind | What it does |
 |---|---|---|
+| [`ai/anthropic`](/reference/components/ai-anthropic/) | ai | Claude through the Messages API: streaming, tool use, prompt caching, server-side fallbacks, live model list. |
 | [`ai/fake`](/reference/components/ai-fake/) | ai | Replays scripted replies and tool calls. For dev mode, UI work and tests; never calls a real model. |
+| [`ai/gemini`](/reference/components/ai-gemini/) | ai | Google's Gemini models through the Gemini API: streaming, tool calling with thought signatures, thinking levels, exact token counts. |
+| [`ai/openai`](/reference/components/ai-openai/) | ai | GPT models through the Responses API, or any OpenAI-compatible server (Ollama, vLLM, LM Studio, LiteLLM) with a custom API URL. |
+| [`ai/openrouter`](/reference/components/ai-openrouter/) | ai | Hundreds of models from every major lab through one key, with provider routing, fallbacks and per-model prices. |
 | [`bc/fake`](/reference/components/bc-fake/) | buildcache | Tracks pretend build caches per scope. For dev mode, UI work and tests. |
 | [`bc/local`](/reference/components/bc-local/) | buildcache | Keeps BuildKit caches on the build node's disk, per workspace, project, service and branch. Fastest; the default on one node. |
 | [`bc/none`](/reference/components/bc-none/) | buildcache | Builds from scratch every time, without reading or writing any cache. For reproducibility checks and untrusted builds. |
@@ -75,7 +79,11 @@ Every component has a published tier, computed from where it comes from and the 
 
 | Component | Tier |
 |---|---|
+| `ai/anthropic` | official |
 | `ai/fake` | official |
+| `ai/gemini` | official |
+| `ai/openai` | official |
+| `ai/openrouter` | official |
 | `bc/fake` | official |
 | `bc/local` | official |
 | `bc/none` | official |

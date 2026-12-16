@@ -32,6 +32,7 @@ export function TopBar() {
         Kild
       </Link>
       <div className="flex-1" />
+      <AssistantButton />
       <Segmented<Nav>
         value={value}
         onChange={go}
@@ -44,7 +45,6 @@ export function TopBar() {
           { value: "settings", label: "Settings", icon: Settings, title: "Settings  (G then S)" },
         ]}
       />
-      <AssistantButton />
       <InboxBell />
       <ProjectEnvSelector />
     </header>

@@ -11,7 +11,9 @@ import (
 	"testing"
 
 	"github.com/lu2000luk/kild/core/component"
+	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
 	"github.com/lu2000luk/kild/plugins/ai/anthropic"
+	"github.com/lu2000luk/kild/plugins/ai/internal/aitest"
 	"github.com/lu2000luk/kild/test/conformance"
 )
 
@@ -30,6 +32,11 @@ func (e *emulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("x-api-key") != "test-key" && r.Header.Get("Authorization") != "Bearer test-key" {
 		w.WriteHeader(401)
 		_, _ = w.Write([]byte(`{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`))
+		return
+	}
+	if r.URL.Path == "/v1/models" {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(modelList))
 		return
 	}
 	var body map[string]any
@@ -89,6 +96,14 @@ func (e *emulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	send("message_stop", `{"type":"message_stop"}`)
 }
 
+// modelList is GET /v1/models: one model with every effort level, one without effort.
+const modelList = `{"data":[
+ {"id":"claude-opus-5-5","type":"model","display_name":"Claude Opus 5.5","created_at":"2026-01-01T00:00:00Z","max_input_tokens":1000000,"max_tokens":128000,"lifecycle":"active",
+  "capabilities":{"effort":{"supported":true,"low":{"supported":true},"medium":{"supported":true},"high":{"supported":true},"xhigh":{"supported":true},"max":{"supported":true}}}},
+ {"id":"claude-mini-1","type":"model","display_name":"Claude Mini","created_at":"2025-01-01T00:00:00Z","max_input_tokens":200000,"max_tokens":8192,"lifecycle":"deprecated",
+  "capabilities":{"effort":{"supported":false,"low":{"supported":false},"medium":{"supported":false},"high":{"supported":false},"xhigh":{"supported":false},"max":{"supported":false}}}}
+],"has_more":false,"first_id":"claude-opus-5-5","last_id":"claude-mini-1"}`
+
 func TestConformance(t *testing.T) {
 	em := &emulator{}
 	srv := httptest.NewServer(em)
@@ -138,4 +153,43 @@ func TestUnavailableWithoutKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	conformance.Report(t, results)
+}
+
+func TestLiveModelsAndErrors(t *testing.T) {
+	em := &emulator{}
+	srv := httptest.NewServer(em)
+	defer srv.Close()
+	c, p := aitest.Start(t, anthropic.New, map[string]any{"apiKey": "test-key", "baseUrl": srv.URL, "maxRetries": 0})
+	caps := aitest.Caps(t, c, true, "")
+	if !caps.Available || !caps.ModelsLive || len(caps.Models) != 2 || caps.Models[0].ContextTokens != 1_000_000 {
+		t.Fatalf("refresh: %v", caps)
+	}
+	if fmt.Sprint(caps.EffortLevels) != "[low medium high xhigh max]" || caps.DefaultEffort != "" {
+		t.Errorf("effort: %v / %q", caps.EffortLevels, caps.DefaultEffort)
+	}
+	// Per model: the price from the built-in table (the API gives none), the lifecycle, the levels.
+	if m := caps.Models[0]; m.Note != "$4/M in · $20/M out" || fmt.Sprint(m.EffortLevels) != "[low medium high xhigh max]" {
+		t.Errorf("claude-opus-5-5: %v", m)
+	}
+	if m := caps.Models[1]; m.Note != "deprecated" || len(m.EffortLevels) != 0 {
+		t.Errorf("claude-mini-1: %v", m)
+	}
+	bad := aitest.Caps(t, c, true, "sk-ant-wrong")
+	if bad.Available || !strings.Contains(bad.UnavailableReason, "refused the API key") || strings.Contains(bad.UnavailableReason, "sk-ant-wrong") {
+		t.Errorf("bad key: %v", bad)
+	}
+	// claude-mini-1 has no effort control: none is sent.
+	if _, err := aitest.Stream(c, &aiv1.StreamRequest{Model: "claude-mini-1", Messages: []*aiv1.Message{aitest.User("hi")}, Effort: "max"}); err != nil {
+		t.Fatal(err)
+	}
+	em.mu.Lock()
+	last := em.bodies[len(em.bodies)-1]
+	em.mu.Unlock()
+	if _, ok := last["output_config"]; ok {
+		t.Errorf("effort sent to a model without it: %v", last["output_config"])
+	}
+	res := p.Test(context.Background(), []byte(`{"apiKey":"test-key","baseUrl":"`+srv.URL+`","maxRetries":0}`))
+	if !res.Ok || len(res.Steps) != 4 {
+		t.Errorf("test connection: %v", res)
+	}
 }

@@ -102,16 +102,19 @@ function Shell({ skeleton, toolbar, children }: { skeleton?: boolean; toolbar?: 
 function Unavailable({ reason, detail, onRetry, onSsh }: { reason: string; detail?: string; onRetry?: () => void; onSsh: () => void }) {
   return (
     <Shell toolbar={<Pill tone="old" label="Unavailable" />}>
-      <Card icon={SquareTerminal} title="No shell right now" body={detail ? `${reason} ${detail}` : reason} testId="shell-unavailable">
-        {onRetry && (
-          <Button size="sm" icon={RotateCcw} onClick={onRetry}>
-            Try again
+      <div className="absolute inset-0 grid place-items-center p-6">
+        {/* The reason is a title ("x is not running"): end it before the detail. */}
+        <Card icon={SquareTerminal} title="No shell right now" body={detail ? `${reason.replace(/[^.!?]$/, "$&.")} ${detail}` : reason} testId="shell-unavailable">
+          {onRetry && (
+            <Button size="sm" icon={RotateCcw} onClick={onRetry}>
+              Try again
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" icon={KeyRound} onClick={onSsh}>
+            SSH access
           </Button>
-        )}
-        <Button size="sm" variant="ghost" icon={KeyRound} onClick={onSsh}>
-          SSH access
-        </Button>
-      </Card>
+        </Card>
+      </div>
     </Shell>
   );
 }

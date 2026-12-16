@@ -27,7 +27,12 @@ export interface SettingValues {
   "ui.add.volume_size_min": number;
   "ui.add.volume_sizes": string;
   "ui.add.width": number;
+  "ui.ai.health_interval": number;
   "ui.assistant.enter_sends": boolean;
+  "ui.assistant.expanded_width": number;
+  "ui.assistant.height": number;
+  "ui.assistant.motion.bounce": number;
+  "ui.assistant.motion.duration": number;
   "ui.assistant.suggestions": string;
   "ui.assistant.tool_preview_chars": number;
   "ui.assistant.width": number;
@@ -219,6 +224,7 @@ export interface SettingValues {
   "ui.export.theme": "current" | "dark" | "light" | "hc";
   "ui.feedback.copied_duration": number;
   "ui.feedback.hold_confirm": number;
+  "ui.feedback.result_duration": number;
   "ui.feedback.spinner_delay": number;
   "ui.feedback.toast_duration": number;
   "ui.feedback.toast_expand": boolean;
@@ -794,6 +800,24 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.ai.health_interval",
+    "kind": "duration",
+    "default": 60000,
+    "title": "Provider check interval",
+    "description": "How often Settings → AI tests each model provider again while you look at it (staggered). 0: only when you press Test.",
+    "group": "ui.ai",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3600000,
+    "step": 5000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true,
+    "zero": "Only on Test"
+  },
+  {
     "key": "ui.assistant.enter_sends",
     "kind": "bool",
     "default": true,
@@ -804,6 +828,71 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "client": true
+  },
+  {
+    "key": "ui.assistant.expanded_width",
+    "kind": "int",
+    "default": 720,
+    "title": "Expanded panel width",
+    "description": "Width of the assistant panel once expanded to full height.",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "min": 400,
+    "max": 1600,
+    "step": 10,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.assistant.height",
+    "kind": "int",
+    "default": 640,
+    "title": "Assistant panel height",
+    "description": "Height of the floating assistant panel; it never grows past the window.",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "min": 360,
+    "max": 1400,
+    "step": 10,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.assistant.motion.bounce",
+    "kind": "float",
+    "default": 0.38,
+    "title": "Panel spring bounce",
+    "description": "0 is no overshoot, 0.9 is very bouncy.",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 0.9,
+    "step": 0.01,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.assistant.motion.duration",
+    "kind": "float",
+    "default": 0.32,
+    "title": "Panel spring duration",
+    "description": "Perceived duration of the spring the assistant panel opens, resizes and pops in with (scaled by ui.motion.speed).",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "min": 0.1,
+    "max": 1.5,
+    "step": 0.01,
+    "unit": "s",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.assistant.suggestions",
@@ -836,9 +925,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.assistant.width",
     "kind": "int",
-    "default": 400,
+    "default": 420,
     "title": "Assistant panel width",
-    "description": "Width of the assistant panel docked at the right.",
+    "description": "Width of the assistant panel that opens under the agent button.",
     "group": "ui.assistant",
     "scopes": [
       "user"
@@ -3624,6 +3713,22 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 300,
     "max": 5000,
+    "step": 100,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.feedback.result_duration",
+    "kind": "duration",
+    "default": 1800,
+    "title": "Check result",
+    "description": "How long a check button (Check, Test connection) shows its tick or cross before going back to its icon.",
+    "group": "ui.feedback",
+    "scopes": [
+      "user"
+    ],
+    "min": 300,
+    "max": 10000,
     "step": 100,
     "unit": "ms",
     "client": true

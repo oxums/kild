@@ -111,7 +111,7 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
 
   const hide = () => {
     setSuperuserHidden(rid, true);
-    toast({ title: `${title} hidden`, description: "Bring it back in Settings › Show superuser info.", action: { label: "Undo", onClick: () => setSuperuserHidden(rid, false) } });
+    toast({ title: `${title} hidden`, description: "Bring it back in Settings › Show superuser info.", undo: () => setSuperuserHidden(rid, false) });
   };
 
   const toggleShown = async () => {

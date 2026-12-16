@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ndjsonLines, type StreamLine } from "./api";
-import { applyLine, changedDraft, preview, suggestionsOf, toolLabel, type ItemUI } from "./logic";
+import { applyLine, changedDraft, insertMention, mentionAt, preview, suggestionsOf, toolLabel, type ItemUI } from "./logic";
 
 const at = "2026-12-16T00:00:00Z";
 
@@ -63,5 +63,15 @@ describe("words", () => {
     const r = ndjsonLines('{"type":"text","text":"a","at":""}\n{"type":"te');
     expect(r.lines).toHaveLength(1);
     expect(r.rest).toBe('{"type":"te');
+  });
+});
+
+describe("mentions", () => {
+  it("finds the @token before the caret and replaces it", () => {
+    expect(mentionAt("hi @we", 6)).toEqual({ start: 3, query: "we" });
+    expect(mentionAt("@", 1)).toEqual({ start: 0, query: "" });
+    expect(mentionAt("mail a@b", 8)).toBeNull();
+    expect(mentionAt("hi @web now", 11)).toBeNull();
+    expect(insertMention("hi @we and", 3, 6, "web")).toEqual({ text: "hi @web  and", caret: 8 });
   });
 });

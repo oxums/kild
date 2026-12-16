@@ -1,18 +1,26 @@
 // One control per setting kind for the Settings screen.
-import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useRef, useState } from "react";
 import { formatDuration } from "@/forms/validate";
+import { cn } from "@/lib/cn";
+import { useSpring } from "@/lib/motion";
 import { Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Slider } from "@/ui/slider";
 import { Switch } from "@/ui/switch";
+import { Tip } from "@/ui/tooltip";
+import { AiWidget } from "./ai/controls";
+import { exactHuman, formatHuman, humanUnit, parseHuman } from "./number-format";
 import type { SettingDef } from "./types";
 
 export type Change = (value: unknown, opts?: { debounce?: boolean }) => void;
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
-export function SettingControl({ def, value, onChange, id }: { def: SettingDef; value: unknown; onChange: Change; id: string }) {
+/** scope: the raw ?scope= the screen edits at (the AI widgets list what resolves there). */
+export function SettingControl({ def, value, onChange, id, scope }: { def: SettingDef; value: unknown; onChange: Change; id: string; scope?: string }) {
+  if (def.widget?.startsWith("ai-")) return <AiWidget def={def} value={value} onChange={onChange} id={id} scope={scope} />;
   switch (def.kind) {
     case "bool":
       return <Switch id={id} aria-label={def.title} checked={!!value} onCheckedChange={(v) => onChange(v)} />;
@@ -29,7 +37,11 @@ export function SettingControl({ def, value, onChange, id }: { def: SettingDef; 
     case "int":
     case "float":
     case "duration":
-      return <NumberControl id={id} def={def} value={Number(value)} onChange={onChange} />;
+      return def.zero || humanUnit(def.unit) ? (
+        <FriendlyNumberControl id={id} def={def} value={Number(value)} onChange={onChange} />
+      ) : (
+        <NumberControl id={id} def={def} value={Number(value)} onChange={onChange} />
+      );
     case "json":
       return (
         <JsonControl id={id} value={value} onChange={onChange} />
@@ -91,6 +103,106 @@ function NumberControl({ def, value, onChange, id }: { def: SettingDef; value: n
       {def.kind === "duration" && value >= 1000 && (
         <span className="w-12 shrink-0 font-mono text-[10px] text-fg-subtle tabular">{formatDuration(value)}</span>
       )}
+    </div>
+  );
+}
+
+/**
+ * A number shown the way people read it (16k tokens, 48 KB) with the exact value on
+ * hover and while editing; suffixes can be typed back ("16k", "1.5m", "64kb"). When 0
+ * means something (def.zero: "No limit", "Provider default"), a chip says so instead
+ * of a slider parked at 0; pressing it opens the field to type a value.
+ */
+function FriendlyNumberControl({ def, value, onChange, id }: { def: SettingDef; value: number; onChange: Change; id: string }) {
+  const unit = humanUnit(def.unit);
+  const spring = useSpring("bouncy");
+  const input = useRef<HTMLInputElement>(null);
+  const cancelled = useRef(false);
+  const [text, setText] = useState<string | null>(null);
+  const [focused, setFocused] = useState(false);
+  // The chip was turned off: the field shows, empty, until a value is typed.
+  const [opening, setOpening] = useState(false);
+  const isZero = !!def.zero && value === 0 && !opening;
+  const fmt = (n: number) => (unit ? formatHuman(n, unit) : String(n));
+  const parse = (t: string) => {
+    if (unit) return parseHuman(t, unit);
+    const n = Number(t);
+    return t.trim() && Number.isFinite(n) ? n : undefined;
+  };
+  const commit = (t: string) => {
+    setText(null);
+    setOpening(false);
+    let n = parse(t);
+    if (n === undefined) return; // not a number: back to the stored value
+    if (def.kind !== "float") n = Math.round(n);
+    if (def.min !== undefined) n = Math.max(def.min, n);
+    if (def.max !== undefined) n = Math.min(def.max, n);
+    if (n !== value) onChange(n);
+  };
+  const shown = text ?? (focused ? (value === 0 && opening ? "" : String(value)) : value === 0 && def.zero ? "" : fmt(value));
+  const exact = unit ? exactHuman(value, unit) : `${value}${def.unit ? ` ${def.unit}` : ""}`;
+  return (
+    <div className="flex w-full items-center justify-end gap-2">
+      {def.zero && (
+        <Tip content={isZero ? `Set a value instead of “${def.zero}”` : `Use “${def.zero}” (0)`}>
+          <button
+            type="button"
+            aria-pressed={isZero}
+            onClick={() => {
+              if (isZero) {
+                setOpening(true);
+                requestAnimationFrame(() => input.current?.focus());
+              } else {
+                setOpening(false);
+                setText(null);
+                if (value !== 0) onChange(0);
+              }
+            }}
+            className={cn(
+              "h-7 shrink-0 rounded-full px-2.5 text-xs font-medium whitespace-nowrap transition-[background-color,color,box-shadow,scale] duration-150 ease-out active:scale-95 k-ring",
+              isZero ? "bg-accent/15 text-accent" : "text-fg-subtle shadow-[0_0_0_1px_var(--color-line)] hover:text-fg",
+            )}
+          >
+            {def.zero}
+          </button>
+        </Tip>
+      )}
+      <AnimatePresence initial={false} mode="popLayout">
+        {!isZero && (
+          <motion.div key="field" className="relative shrink-0" initial={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }} animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }} exit={{ opacity: 0, scale: 0.9, filter: "blur(2px)" }} transition={spring}>
+            <Tip content={focused ? undefined : exact}>
+              <Input
+                ref={input}
+                id={id}
+                inputMode="decimal"
+                spellCheck={false}
+                autoComplete="off"
+                aria-label={def.title}
+                placeholder={unit === "tokens" ? "e.g. 100k" : unit === "B" ? "e.g. 64 KB" : undefined}
+                className={cn("h-7 w-28 text-right font-mono text-xs tabular", unit === "tokens" && "pr-14")}
+                value={shown}
+                onFocus={() => setFocused(true)}
+                onChange={(e) => setText(e.target.value)}
+                onBlur={(e) => {
+                  setFocused(false);
+                  if (cancelled.current) cancelled.current = false;
+                  else commit(e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commit(e.currentTarget.value);
+                  if (e.key === "Escape") {
+                    cancelled.current = true;
+                    setText(null);
+                    setOpening(false);
+                    e.currentTarget.blur();
+                  }
+                }}
+              />
+            </Tip>
+            {unit === "tokens" && <span className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 font-mono text-[10px] text-fg-subtle">tokens</span>}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

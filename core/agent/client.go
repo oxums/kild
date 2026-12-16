@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -65,6 +66,30 @@ func (c *Client) PutComponent(ctx context.Context, name, component string, cfg [
 		return nil, err
 	}
 	return res.Msg.Component, nil
+}
+
+// Images lists the node's pulled images, with whether a workload uses each.
+func (c *Client) Images(ctx context.Context) ([]*agentv1.Image, error) {
+	res, err := c.Agent.ListImages(ctx, connect.NewRequest(&agentv1.ListImagesRequest{}))
+	if err != nil {
+		return nil, err
+	}
+	return res.Msg.Images, nil
+}
+
+// PruneImages removes the images no workload uses that are older than minAge.
+func (c *Client) PruneImages(ctx context.Context, minAge time.Duration, dryRun bool) (*agentv1.PruneImagesResponse, error) {
+	res, err := c.Agent.PruneImages(ctx, connect.NewRequest(&agentv1.PruneImagesRequest{MinAgeMs: max(1, minAge.Milliseconds()), DryRun: dryRun}))
+	if err != nil {
+		return nil, err
+	}
+	return res.Msg, nil
+}
+
+// RemoveImage removes one image no workload uses.
+func (c *Client) RemoveImage(ctx context.Context, ref string) error {
+	_, err := c.Agent.RemoveImage(ctx, connect.NewRequest(&agentv1.RemoveImageRequest{Ref: ref}))
+	return err
 }
 
 // Conn reaches a host-side component instance by name ("container", "dir").

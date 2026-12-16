@@ -645,6 +645,23 @@ Width of the Add picker.
 | Scopes | instance, user |
 | Environment | `KILD_UI_ADD_WIDTH` |
 
+## ui.ai
+
+### `ui.ai.health_interval`
+
+**Provider check interval** · _advanced, visible to the dashboard_
+
+How often Settings → AI tests each model provider again while you look at it (staggered). 0: only when you press Test.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 0 – 3.6e+06 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_AI_HEALTH_INTERVAL` |
+
 ## ui.assistant
 
 ### `ui.assistant.enter_sends`
@@ -659,6 +676,65 @@ Enter sends the message and Shift+Enter starts a new line. Off: ⌘/Ctrl+Enter s
 | Default | `true` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_ASSISTANT_ENTER_SENDS` |
+
+### `ui.assistant.expanded_width`
+
+**Expanded panel width** · _visible to the dashboard_
+
+Width of the assistant panel once expanded to full height.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `720` |
+| Unit | px |
+| Range | 400 – 1600 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ASSISTANT_EXPANDED_WIDTH` |
+
+### `ui.assistant.height`
+
+**Assistant panel height** · _visible to the dashboard_
+
+Height of the floating assistant panel; it never grows past the window.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `640` |
+| Unit | px |
+| Range | 360 – 1400 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ASSISTANT_HEIGHT` |
+
+### `ui.assistant.motion.bounce`
+
+**Panel spring bounce** · _advanced, visible to the dashboard_
+
+0 is no overshoot, 0.9 is very bouncy.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0.38` |
+| Range | 0 – 0.9 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ASSISTANT_MOTION_BOUNCE` |
+
+### `ui.assistant.motion.duration`
+
+**Panel spring duration** · _advanced, visible to the dashboard_
+
+Perceived duration of the spring the assistant panel opens, resizes and pops in with (scaled by ui.motion.speed).
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0.32` |
+| Unit | s |
+| Range | 0.1 – 1.5 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ASSISTANT_MOTION_DURATION` |
 
 ### `ui.assistant.suggestions`
 
@@ -691,12 +767,12 @@ Characters of a tool result shown before you expand it.
 
 **Assistant panel width** · _visible to the dashboard_
 
-Width of the assistant panel docked at the right.
+Width of the assistant panel that opens under the agent button.
 
 | | |
 |---|---|
 | Type | `int` |
-| Default | `400` |
+| Default | `420` |
 | Unit | px |
 | Range | 320 – 720 |
 | Scopes | instance, user |
@@ -3294,6 +3370,21 @@ How long to hold a dangerous button before it fires.
 | Range | 300 – 5000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_FEEDBACK_HOLD_CONFIRM` |
+
+### `ui.feedback.result_duration`
+
+**Check result** · _visible to the dashboard_
+
+How long a check button (Check, Test connection) shows its tick or cross before going back to its icon.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1800` |
+| Unit | ms |
+| Range | 300 – 10000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FEEDBACK_RESULT_DURATION` |
 
 ### `ui.feedback.spinner_delay`
 

@@ -9,17 +9,55 @@ sidebar:
 
 ## AI
 
+### `ai.coding.effort`
+
+**Coding tasks: effort**
+
+How hard the model thinks in coding tasks. Empty: ai.effort when coding tasks use the assistant's provider, else the provider's setting.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_AI_CODING_EFFORT` |
+
+### `ai.coding.instance`
+
+**Coding tasks: provider**
+
+The provider coding tasks ask. Empty: the same as the assistant (ai.instance).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_AI_CODING_INSTANCE` |
+
+### `ai.coding.model`
+
+**Coding tasks: model**
+
+The model coding tasks ask. Empty: ai.model when coding tasks use the assistant's provider, else that provider's default model.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_AI_CODING_MODEL` |
+
 ### `ai.effort`
 
 **Effort**
 
-How hard the model thinks. Empty: the provider's setting.
+How hard the model thinks, in the provider's own levels (low, medium, high…). Empty: the provider's setting.
 
 | | |
 |---|---|
-| Type | `enum` |
+| Type | `string` |
 | Default | `""` |
-| Options | ``, `low`, `medium`, `high`, `xhigh`, `max` |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_AI_EFFORT` |
 
@@ -27,7 +65,7 @@ How hard the model thinks. Empty: the provider's setting.
 
 **Model provider**
 
-The ai/* instance (Anthropic, an OpenAI-compatible endpoint) the assistant and coding tasks use. Empty: the instance marked default, or the only one.
+The provider the assistant (and coding tasks, unless ai.coding.instance says otherwise) asks: an ai/* instance from Settings → AI → Providers. Empty: the provider marked default, or the only one turned on.
 
 | | |
 |---|---|
@@ -54,7 +92,7 @@ A request stops after this many model turns (each tool round trip is one), so a 
 
 **Model**
 
-The model to ask, e.g. claude-opus-5-5. Empty: the provider's default model (its Default model setting).
+The model to ask, from the provider's list or typed by name, e.g. claude-opus-5-5. Empty: the provider's default model.
 
 | | |
 |---|---|
@@ -62,6 +100,21 @@ The model to ask, e.g. claude-opus-5-5. Empty: the provider's default model (its
 | Default | `""` |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_AI_MODEL` |
+
+### `ai.providers.test_timeout`
+
+**Provider check timeout** · _advanced_
+
+How long Test connection (and checking a key you add) waits for a provider's API before saying it did not answer.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `20000` |
+| Unit | ms |
+| Range | 1000 – 300000 |
+| Scopes | instance |
+| Environment | `KILD_AI_PROVIDERS_TEST_TIMEOUT` |
 
 ### `ai.spend.monthly_tokens`
 
@@ -110,9 +163,9 @@ max_tokens of each model turn. 0: the provider's setting.
 
 ### `ai.user_key`
 
-**Your own API key** · _secret_
+**Your own API key (any provider)** · _secret, advanced_
 
-Bring your own key: your requests use it instead of the instance's key. Stored sealed, never shown again or logged.
+Deprecated: set your own key per provider in Settings → AI → Providers instead. This one is sent to whichever provider answers when you have no key of your own for it. Stored sealed, never shown again or logged.
 
 | | |
 |---|---|

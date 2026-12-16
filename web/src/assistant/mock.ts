@@ -19,7 +19,7 @@ export function mockAssistant(): AssistantApi {
     provider: "ai/fake",
     providerKind: "fake",
     model: "fake-1",
-    models: [{ id: "fake-1", name: "Fake model", contextTokens: 200000, maxOutputTokens: 8192, default: true }],
+    models: [{ id: "fake-1", name: "Fake model", contextTokens: 200000, maxOutputTokens: 8192, default: true, effortLevels: [] }],
     promptCaching: false,
     monthlyTokenLimit: 0,
     usage: { workspaceId: "ws", month: now().slice(0, 7), inputTokens: 1820, outputTokens: 412, cacheReadTokens: 0, turns: 6 },

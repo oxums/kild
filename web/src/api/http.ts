@@ -358,6 +358,9 @@ export function createHttpApi(base = ""): KildApi {
           : [],
       ),
     createComponent: async (body) => toComponent((await sdk.createComponent({ ...o, body })).data),
+    setDefaultComponent: async (cid) => toComponent((await sdk.setDefaultComponent(id(cid))).data.instance),
+    renameComponent: async (cid, name) => toComponent((await sdk.renameComponent({ ...id(cid), body: { name } })).data.instance),
+    deleteComponent: async (cid, confirmName) => void (await sdk.deleteComponent({ ...id(cid), query: { confirm: confirmName } })),
     addMissingComponents: async () => ((await sdk.addMissingComponents(o)).data ?? []).map((r) => ({ ...r, status: r.status as ComponentApplyResult["status"] })),
 
     // ---- settings ----

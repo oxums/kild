@@ -17,7 +17,7 @@ This is the heart of Kild. Everything else is built on it, so it is designed and
 | `v` | Volume driver | Volume | `dir`, `btrfs`, `zfs`, `image`, `nfs`, `csi` |
 | `g` | Source provider | Resource | `github`, `gitlab`, `gitea`, `git`, `upload` |
 | `o` | Telemetry store | Instance (one active, many exporters) | `victoria` |
-| `ai` | Model provider | Instance or user | `anthropic`, `openai-compat` |
+| `ai` | Model provider | Instance or user | `openai` (also any OpenAI-compatible server), `openrouter`, `anthropic`, `gemini` (D110) |
 | `dns` | DNS provider (P3b) | Domain or project | `cloudflare`, `route53`, `hetzner`, `digitalocean`, `rfc2136` |
 | `chat` | Chat platform for commands, approvals and notifications (P3b) | Workspace or project | `discord`, `slack` |
 | `q` | Queue store for queue resources (P3b) | Queue resource | `builtin`, `nats`, `redis` |

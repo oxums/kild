@@ -10,6 +10,7 @@ export const ck = {
   usage: (projectId: string) => ["cache", "usage", projectId] as const,
   mirrors: (items: boolean) => ["cache", "mirrors", items] as const,
   hosts: ["cache", "mirrors", "hosts"] as const,
+  images: ["cache", "images"] as const,
   updates: (projectId: string) => ["cache", "updates", projectId] as const,
   update: (resourceId: string) => ["cache", "update", resourceId] as const,
 };
@@ -18,6 +19,12 @@ export const ck = {
 export function useCacheUsage(projectId = "") {
   const every = useSetting("ui.cache.refresh_interval");
   return useQuery({ queryKey: ck.usage(projectId), queryFn: () => cache.usage(projectId || undefined), refetchInterval: every, staleTime: 10_000 });
+}
+
+/** The node's pulled images (agent image store). */
+export function useNodeImages() {
+  const every = useSetting("ui.cache.refresh_interval");
+  return useQuery({ queryKey: ck.images, queryFn: () => cache.images(), refetchInterval: every, staleTime: 10_000 });
 }
 
 export function useMirrors(items = false) {

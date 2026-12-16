@@ -18,7 +18,9 @@
 //     models listed in fallbackModels;
 //   - assistant blocks are replayed exactly as the API returned them (Block.raw,
 //     from the SDK's ToParam), because thinking blocks are bound to the model
-//     and the conversation.
+//     and the conversation;
+//   - models are listed live (GET /v1/models: context, max output and effort
+//     levels per model), with the built-in list as fallback.
 package anthropic
 
 import (
@@ -38,6 +40,8 @@ import (
 
 	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
 	"github.com/lu2000luk/kild/gen/kild/ai/v1/aiv1connect"
+	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	"github.com/lu2000luk/kild/plugins/ai/internal/kit"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
@@ -48,10 +52,17 @@ const (
 
 // ModelConf is one model the instance offers.
 type ModelConf struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	ContextTokens   uint64 `json:"contextTokens"`
-	MaxOutputTokens uint64 `json:"maxOutputTokens"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	ContextTokens   uint64   `json:"contextTokens"`
+	MaxOutputTokens uint64   `json:"maxOutputTokens"`
+	EffortLevels    []string `json:"effortLevels"`
+}
+
+// Header is one extra request header.
+type Header struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
 }
 
 // Config is the instance config.
@@ -66,13 +77,29 @@ type Config struct {
 	PromptCaching      *bool       `json:"promptCaching"`
 	RequestTimeoutSecs int         `json:"requestTimeoutSeconds"`
 	MaxRetries         *int        `json:"maxRetries"`
+	Headers            []Header    `json:"headers"`
+	ListModels         *bool       `json:"listModels"`
+	ModelCacheMinutes  int         `json:"modelCacheMinutes"`
+	ListTimeoutSecs    int         `json:"listTimeoutSeconds"`
 }
 
-// DefaultModels is the Claude 5.5 family (D105); the default model is a setting.
+// Levels is the effort scale of the Messages API (output_config.effort).
+var Levels = []string{"low", "medium", "high", "xhigh", "max"}
+
+// DefaultModels is the Claude 5.5 family (D105), the fallback when the
+// model list cannot be had; the default model is a setting.
+// Notes are the prices of the models above (platform.claude.com pricing,
+// December 2026), which the models API does not give.
+var Notes = map[string]string{
+	"claude-opus-5-5":   "$4/M in · $20/M out",
+	"claude-sonnet-5-5": "$2/M in · $10/M out",
+	"claude-haiku-5-5":  "$0.10/M in · $0.50/M out",
+}
+
 var DefaultModels = []ModelConf{
-	{ID: "claude-opus-5-5", Name: "Claude Opus 5.5", ContextTokens: 1_000_000, MaxOutputTokens: 128_000},
-	{ID: "claude-sonnet-5-5", Name: "Claude Sonnet 5.5", ContextTokens: 1_000_000, MaxOutputTokens: 128_000},
-	{ID: "claude-haiku-5-5", Name: "Claude Haiku 5.5", ContextTokens: 1_000_000, MaxOutputTokens: 128_000},
+	{ID: "claude-opus-5-5", Name: "Claude Opus 5.5", ContextTokens: 1_000_000, MaxOutputTokens: 128_000, EffortLevels: Levels},
+	{ID: "claude-sonnet-5-5", Name: "Claude Sonnet 5.5", ContextTokens: 1_000_000, MaxOutputTokens: 128_000, EffortLevels: Levels},
+	{ID: "claude-haiku-5-5", Name: "Claude Haiku 5.5", ContextTokens: 1_000_000, MaxOutputTokens: 128_000, EffortLevels: Levels},
 }
 
 var instanceSchema = []byte(`{
@@ -80,36 +107,48 @@ var instanceSchema = []byte(`{
   "type": "object",
   "title": "Anthropic",
   "properties": {
-    "apiKey": {"type": "string", "writeOnly": true, "x-secret": true, "title": "API key",
+    "apiKey": {"type": "string", "writeOnly": true, "x-secret": true, "title": "API key", "x-action": "test",
       "description": "An Anthropic API key (console.anthropic.com → API keys). Stored sealed. People can also bring their own key in Settings → AI.",
-      "x-ui": {"group": "Anthropic", "order": 1, "widget": "password"}},
+      "x-ui": {"group": "Connection", "order": 1, "widget": "password"}},
+    "baseUrl": {"type": "string", "default": "https://api.anthropic.com", "pattern": "^https?://", "title": "API URL",
+      "description": "Without /v1. Change it for a gateway or proxy that speaks the Messages API.", "x-ui": {"group": "Connection", "order": 2, "widget": "url"}},
+    "headers": {"type": "array", "default": [], "title": "Extra headers",
+      "items": {"type": "object", "properties": {"name": {"type": "string"}, "value": {"type": "string"}}, "required": ["name"]},
+      "description": "Added to every request, e.g. for a gateway.", "x-ui": {"group": "Connection", "order": 3, "advanced": true}},
+    "requestTimeoutSeconds": {"type": "integer", "default": 600, "minimum": 5, "maximum": 3600, "title": "Turn timeout",
+      "x-ui": {"group": "Connection", "order": 4, "unit": "s", "advanced": true}},
+    "maxRetries": {"type": "integer", "default": 2, "minimum": 0, "maximum": 10, "title": "Retries",
+      "description": "Retries of rate-limited or overloaded requests, with the SDK's backoff.", "x-ui": {"group": "Connection", "order": 5, "advanced": true}},
     "defaultModel": {"type": "string", "default": "claude-opus-5-5", "title": "Default model",
-      "description": "Used when the assistant or a coding task names no model.", "x-ui": {"group": "Models", "order": 10}},
-    "models": {"type": "array", "title": "Models offered", "description": "Empty: Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5.",
+      "description": "Used when the assistant or a coding task names no model.",
+      "x-options": {"rpc": "models", "dependsOn": ["baseUrl", "apiKey"]}, "x-ui": {"group": "Models", "order": 10}},
+    "listModels": {"type": "boolean", "default": true, "title": "List models live",
+      "description": "Ask GET /v1/models for the models this key may use, with their sizes and effort levels.", "x-ui": {"group": "Models", "order": 11, "advanced": true}},
+    "models": {"type": "array", "title": "Models offered", "default": [], "description": "Empty: the live list (or Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5). Set: exactly these.",
       "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"},
-        "contextTokens": {"type": "integer", "minimum": 1}, "maxOutputTokens": {"type": "integer", "minimum": 1}}, "required": ["id"]},
-      "x-ui": {"group": "Models", "order": 11, "advanced": true}},
+        "contextTokens": {"type": "integer", "minimum": 1}, "maxOutputTokens": {"type": "integer", "minimum": 1},
+        "effortLevels": {"type": "array", "items": {"type": "string"}}}, "required": ["id"]},
+      "x-ui": {"group": "Models", "order": 12, "advanced": true}},
+    "modelCacheMinutes": {"type": "integer", "default": 60, "minimum": 1, "maximum": 10080, "title": "Model list cache",
+      "x-ui": {"group": "Models", "order": 13, "unit": "min", "advanced": true}},
+    "listTimeoutSeconds": {"type": "integer", "default": 15, "minimum": 1, "maximum": 300, "title": "Model list timeout",
+      "x-ui": {"group": "Models", "order": 14, "unit": "s", "advanced": true}},
     "maxTokens": {"type": "integer", "default": 64000, "minimum": 256, "maximum": 128000, "title": "Longest reply",
-      "description": "max_tokens of each turn when the caller sets none.", "x-ui": {"group": "Models", "order": 12, "unit": "tokens"}},
+      "description": "max_tokens of each turn when the caller sets none.", "x-ui": {"group": "Generation", "order": 20, "unit": "tokens"}},
     "effort": {"type": "string", "default": "high", "enum": ["", "low", "medium", "high", "xhigh", "max"], "title": "Effort",
-      "description": "How hard the model thinks (output_config.effort) when the caller sets none. Empty: the model's own default.", "x-ui": {"group": "Models", "order": 13}},
+      "description": "How hard the model thinks (output_config.effort) when the caller sets none. Empty: the model's own default. Mapped to the nearest level the model has.", "x-ui": {"group": "Generation", "order": 21}},
     "fallbackModels": {"type": "array", "items": {"type": "string"}, "default": ["claude-opus-5-5", "claude-sonnet-5-5"], "title": "Server-side fallbacks for",
       "description": "Models whose refusals are re-served by Anthropic's default fallback model in the same call. Models without server-side fallbacks must not be listed.",
-      "x-ui": {"group": "Models", "order": 14, "advanced": true}},
+      "x-ui": {"group": "Generation", "order": 22, "advanced": true}},
     "promptCaching": {"type": "boolean", "default": true, "title": "Prompt caching",
-      "description": "Cache the tools, system prompt and conversation prefix between turns (cheaper, faster).", "x-ui": {"group": "Models", "order": 15, "advanced": true}},
-    "baseUrl": {"type": "string", "default": "https://api.anthropic.com", "pattern": "^https?://", "title": "API URL",
-      "x-ui": {"group": "Connection", "order": 20, "widget": "url", "advanced": true}},
-    "requestTimeoutSeconds": {"type": "integer", "default": 600, "minimum": 5, "maximum": 3600, "title": "Turn timeout",
-      "x-ui": {"group": "Connection", "order": 21, "unit": "s", "advanced": true}},
-    "maxRetries": {"type": "integer", "default": 2, "minimum": 0, "maximum": 10, "title": "Retries",
-      "description": "Retries of rate-limited or overloaded requests, with the SDK's backoff.", "x-ui": {"group": "Connection", "order": 22, "advanced": true}}
+      "description": "Cache the tools, system prompt and conversation prefix between turns (cheaper, faster).", "x-ui": {"group": "Generation", "order": 23, "advanced": true}}
   }
 }`)
 
 type adapter struct {
 	aiv1connect.UnimplementedAIServiceHandler
 	cfg sdk.Config[Config]
+	cat kit.Catalog
 }
 
 // New is the Factory.
@@ -117,8 +156,9 @@ func New(_ *sdk.Env) (*sdk.Plugin, error) {
 	a := &adapter{}
 	return &sdk.Plugin{
 		Info: sdk.Info{
-			ID: ID, Kind: "ai", Version: "0.1.0", DisplayName: "Anthropic", Icon: "sparkles",
-			Description:    "Claude through the Messages API: streaming, tool use, prompt caching, server-side fallbacks.",
+			ID: ID, Kind: "ai", Version: "0.2.0", DisplayName: "Anthropic", Icon: "svgl:anthropic_white",
+			Description:    "Claude through the Messages API: streaming, tool use, prompt caching, server-side fallbacks, live model list.",
+			DocsURL:        "docs/10-functions-sandboxes-ai.md#model-providers",
 			Contracts:      map[string][]string{"ai": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
 		},
@@ -129,16 +169,27 @@ func New(_ *sdk.Env) (*sdk.Plugin, error) {
 		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
 			mux.Handle(aiv1connect.NewAIServiceHandler(a, opts...))
 		},
+		Test: func(ctx context.Context, raw json.RawMessage) *componentv1.TestConfigResponse {
+			c, _ := sdk.Decode[Config](raw)
+			return a.cat.Test(ctx, a.source(fill(c)))
+		},
+		ResolveOptions: func(ctx context.Context, req *componentv1.ResolveOptionsRequest) ([]*componentv1.Option, error) {
+			if req.Rpc != "models" {
+				return nil, connect.NewError(connect.CodeNotFound, errors.New("unknown options rpc "+req.Rpc+": this component offers \"models\""))
+			}
+			c, _ := sdk.Decode[Config](req.Config)
+			return a.cat.Options(ctx, a.source(fill(c)), req.Query), nil
+		},
 	}, nil
 }
 
-func (a *adapter) conf() Config {
-	c := *a.cfg.Get()
+func init() { sdk.Register(ID, New) }
+
+func (a *adapter) conf() Config { return fill(*a.cfg.Get()) }
+
+func fill(c Config) Config {
 	if c.BaseURL == "" {
 		c.BaseURL = "https://api.anthropic.com"
-	}
-	if len(c.Models) == 0 {
-		c.Models = DefaultModels
 	}
 	if c.DefaultModel == "" {
 		c.DefaultModel = "claude-opus-5-5"
@@ -149,7 +200,72 @@ func (a *adapter) conf() Config {
 	if c.RequestTimeoutSecs == 0 {
 		c.RequestTimeoutSecs = 600
 	}
+	if c.ListModels == nil {
+		t := true
+		c.ListModels = &t
+	}
+	if c.ModelCacheMinutes == 0 {
+		c.ModelCacheMinutes = 60
+	}
+	if c.ListTimeoutSecs == 0 {
+		c.ListTimeoutSecs = 15
+	}
 	return c
+}
+
+func where(c *Config) kit.Where {
+	return kit.Where{Kind: ID, Name: "Anthropic", Base: c.BaseURL, DefaultBase: "https://api.anthropic.com",
+		BillingURL: "https://console.anthropic.com/settings/billing", TimeoutSecs: c.RequestTimeoutSecs}
+}
+
+func (a *adapter) source(c Config) kit.Source {
+	s := kit.Source{Where: where(&c), Provider: provider, DefaultModel: c.DefaultModel, DefaultEffort: c.Effort, Levels: Levels,
+		NeedsKey: true, NoKey: noKey, NoModel: "no model is set: pick one in Default model on this ai/anthropic instance", Key: c.APIKey,
+		TTL: time.Duration(c.ModelCacheMinutes) * time.Minute, ListTimeout: time.Duration(c.ListTimeoutSecs) * time.Second,
+		Context: 200_000, MaxOut: 64_000, PromptCaching: true, ExactCount: true, Pinned: len(c.Models) > 0}
+	models := c.Models
+	if len(models) == 0 {
+		models = DefaultModels
+	}
+	for _, m := range models {
+		s.Static = append(s.Static, kit.Model{ID: m.ID, Name: m.Name, Context: m.ContextTokens, MaxOut: m.MaxOutputTokens, Effort: m.EffortLevels, Note: Notes[m.ID]})
+	}
+	if *c.ListModels {
+		s.List = func(ctx context.Context, key string) ([]kit.Model, error) {
+			if key == "" {
+				key = c.APIKey
+			}
+			cl := a.client(c, key)
+			var out []kit.Model
+			pager := cl.Models.ListAutoPaging(ctx, sdkai.ModelListParams{Limit: param.NewOpt[int64](1000)})
+			for pager.Next() {
+				m := pager.Current()
+				km := kit.Model{ID: m.ID, Name: m.DisplayName, Context: u64(m.MaxInputTokens), MaxOut: u64(m.MaxTokens), Note: Notes[m.ID]}
+				if m.Lifecycle == sdkai.ModelInfoLifecycleDeprecated {
+					km.Note = strings.TrimPrefix(km.Note+" · deprecated", " · ")
+				}
+				if e := m.Capabilities.Effort; e.JSON.Supported.Valid() {
+					km.Effort = []string{}
+					if e.Supported {
+						for _, l := range []struct {
+							name string
+							ok   bool
+						}{{"low", e.Low.Supported}, {"medium", e.Medium.Supported}, {"high", e.High.Supported}, {"xhigh", e.Xhigh.Supported}, {"max", e.Max.Supported}} {
+							if l.ok {
+								km.Effort = append(km.Effort, l.name)
+							}
+						}
+					}
+				}
+				out = append(out, km)
+			}
+			if err := pager.Err(); err != nil {
+				return nil, kitError(err, c, "")
+			}
+			return out, nil
+		}
+	}
+	return s
 }
 
 func (a *adapter) client(c Config, key string) sdkai.Client {
@@ -161,21 +277,18 @@ func (a *adapter) client(c Config, key string) sdkai.Client {
 	if c.MaxRetries != nil {
 		opts = append(opts, option.WithMaxRetries(*c.MaxRetries))
 	}
+	for _, h := range c.Headers {
+		if h.Name != "" {
+			opts = append(opts, option.WithHeader(h.Name, h.Value))
+		}
+	}
 	return sdkai.NewClient(opts...)
 }
 
 const noKey = "no Anthropic API key: add one to this ai/anthropic instance (Settings → Components → Anthropic → API key), or bring your own in Settings → AI (ai.user_key)"
 
-func (a *adapter) GetCapabilities(context.Context, *connect.Request[aiv1.GetCapabilitiesRequest]) (*connect.Response[aiv1.GetCapabilitiesResponse], error) {
-	c := a.conf()
-	caps := &aiv1.Capabilities{Provider: provider, DefaultModel: c.DefaultModel, Available: c.APIKey != "", PromptCaching: true, ExactTokenCount: true}
-	if !caps.Available {
-		caps.UnavailableReason = noKey
-	}
-	for _, m := range c.Models {
-		caps.Models = append(caps.Models, &aiv1.Model{Id: m.ID, DisplayName: firstOf(m.Name, m.ID), ContextTokens: firstNZ(m.ContextTokens, 200_000),
-			MaxOutputTokens: firstNZ(m.MaxOutputTokens, 64_000), Tools: true, IsDefault: m.ID == c.DefaultModel})
-	}
+func (a *adapter) GetCapabilities(ctx context.Context, req *connect.Request[aiv1.GetCapabilitiesRequest]) (*connect.Response[aiv1.GetCapabilitiesResponse], error) {
+	caps := a.cat.Caps(ctx, a.source(a.conf()), req.Msg.Refresh, req.Msg.ApiKey)
 	return connect.NewResponse(&aiv1.GetCapabilitiesResponse{Capabilities: caps}), nil
 }
 
@@ -268,7 +381,7 @@ func (a *adapter) params(c Config, req *aiv1.StreamRequest) (sdkai.BetaMessageNe
 	if c.PromptCaching == nil || *c.PromptCaching {
 		p.CacheControl = sdkai.NewBetaCacheControlEphemeralParam()
 	}
-	if e := firstOf(req.Effort, c.Effort); e != "" {
+	if e := a.cat.Effort(a.source(c), model, req.Effort); e != "" {
 		p.OutputConfig = sdkai.BetaOutputConfigParam{Effort: sdkai.BetaOutputConfigEffort(e)}
 	}
 	if req.User != "" {
@@ -281,7 +394,7 @@ func (a *adapter) params(c Config, req *aiv1.StreamRequest) (sdkai.BetaMessageNe
 	return p, nil
 }
 
-func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRequest], st *connect.ServerStream[aiv1.StreamEvent]) error {
+func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRequest], st *connect.ServerStream[aiv1.StreamResponse]) error {
 	c := a.conf()
 	if c.APIKey == "" && req.Msg.ApiKey == "" {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New(noKey))
@@ -303,7 +416,7 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 		switch ev.Type {
 		case "content_block_delta":
 			if ev.Delta.Type == "text_delta" && ev.Delta.Text != "" {
-				if err := st.Send(&aiv1.StreamEvent{Event: &aiv1.StreamEvent_Text{Text: &aiv1.TextDelta{Text: ev.Delta.Text}}}); err != nil {
+				if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: ev.Delta.Text}}}); err != nil {
 					return err
 				}
 			}
@@ -314,14 +427,14 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 				if b.Type != "tool_use" {
 					continue
 				}
-				if err := st.Send(&aiv1.StreamEvent{Event: &aiv1.StreamEvent_ToolUse{ToolUse: block(b)}}); err != nil {
+				if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ToolUse{ToolUse: block(b)}}); err != nil {
 					return err
 				}
 			}
 		}
 	}
 	if err := stream.Err(); err != nil {
-		return apiError(err, string(p.Model))
+		return kit.Connect(kitError(err, c, string(p.Model)))
 	}
 	done := &aiv1.Done{Message: &aiv1.Message{Role: "assistant"}, StopReason: string(acc.StopReason), Model: string(acc.Model),
 		Usage: &aiv1.Usage{InputTokens: u64(acc.Usage.InputTokens), OutputTokens: u64(acc.Usage.OutputTokens),
@@ -332,7 +445,7 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 	for _, b := range acc.Content {
 		done.Message.Content = append(done.Message.Content, block(b))
 	}
-	return st.Send(&aiv1.StreamEvent{Event: &aiv1.StreamEvent_Done{Done: done}})
+	return st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Done{Done: done}})
 }
 
 func u64(n int64) uint64 { return uint64(max(n, 0)) }
@@ -357,30 +470,31 @@ func block(b sdkai.BetaContentBlockUnion) *aiv1.Block {
 	return out
 }
 
-// apiError says what the API answered, why and the fix.
-func apiError(err error, model string) error {
+// kitError explains an SDK error (what, why, the fix) the way every provider does.
+func kitError(err error, c Config, model string) error {
+	w := where(&c)
 	var ae *sdkai.Error
 	if !errors.As(err, &ae) {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return connect.NewError(connect.CodeDeadlineExceeded, fmt.Errorf("the turn was stopped before Anthropic finished (%v): raise requestTimeoutSeconds on the ai/anthropic instance if turns are long", err))
-		}
-		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("could not reach Anthropic (%v): check the server's internet access and the instance's API URL", err))
+		return w.Transport(err)
 	}
-	msg := ae.Error()
-	switch ae.StatusCode {
-	case http.StatusUnauthorized, http.StatusForbidden:
-		return connect.NewError(connect.CodePermissionDenied, fmt.Errorf("the Anthropic API refused the API key (%s): check the key on the ai/anthropic instance or in Settings → AI", msg))
-	case http.StatusNotFound:
-		return connect.NewError(connect.CodeNotFound, fmt.Errorf("the Anthropic API has no model %q (%s): pick one of the instance's models, or fix its model list", model, msg))
-	case http.StatusTooManyRequests, 529:
-		return connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("the Anthropic API is rate limiting or overloaded (%s): wait a moment and retry, or raise your organization's limits", msg))
-	case http.StatusBadRequest:
-		if strings.Contains(msg, "credit") {
-			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the Anthropic API refused the request for billing (%s): add credits to the organization", msg))
+	body := ae.Message
+	if body == "" {
+		body = ae.Error()
+		if strings.Contains(strings.ToLower(body), "<html") {
+			body = "<html>"
 		}
-		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("the Anthropic API refused the request for %s (%s)", model, msg))
+	} else {
+		b, _ := json.Marshal(map[string]any{"error": map[string]string{"message": body + " (" + string(ae.Type()) + ")"}})
+		body = string(b)
 	}
-	return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the Anthropic API answered %d (%s): retry later", ae.StatusCode, msg))
+	var after time.Duration
+	if ae.Response != nil {
+		after = kit.RetryAfter(ae.Response.Header)
+	}
+	if ae.StatusCode == http.StatusBadRequest && strings.Contains(body, "credit") {
+		return w.HTTP(http.StatusPaymentRequired, body, model, after)
+	}
+	return w.HTTP(ae.StatusCode, body, model, after)
 }
 
 func (a *adapter) CountTokens(ctx context.Context, req *connect.Request[aiv1.CountTokensRequest]) (*connect.Response[aiv1.CountTokensResponse], error) {
@@ -403,7 +517,7 @@ func (a *adapter) CountTokens(ctx context.Context, req *connect.Request[aiv1.Cou
 	cl := a.client(c, req.Msg.ApiKey)
 	res, err := cl.Beta.Messages.CountTokens(ctx, p)
 	if err != nil {
-		return nil, apiError(err, model)
+		return nil, kit.Connect(kitError(err, c, model))
 	}
 	return connect.NewResponse(&aiv1.CountTokensResponse{InputTokens: u64(res.InputTokens), Exact: true}), nil
 }

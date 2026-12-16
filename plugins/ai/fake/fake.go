@@ -209,7 +209,7 @@ func pick(scenarios []Scenario, msgs []*aiv1.Message) (*Turn, bool) {
 	return nil, false
 }
 
-func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRequest], st *connect.ServerStream[aiv1.StreamEvent]) error {
+func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRequest], st *connect.ServerStream[aiv1.StreamResponse]) error {
 	c := p.conf()
 	if req.Msg.Model != "" && req.Msg.Model != c.Model {
 		return connect.NewError(connect.CodeNotFound, fmt.Errorf("model %q is not one of this provider's models (%s): pick it in Settings → AI, or leave the model empty for the default", req.Msg.Model, c.Model))
@@ -240,7 +240,7 @@ func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamR
 				case <-time.After(delay):
 				}
 			}
-			if err := st.Send(&aiv1.StreamEvent{Event: &aiv1.StreamEvent_Text{Text: &aiv1.TextDelta{Text: w}}}); err != nil {
+			if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: w}}}); err != nil {
 				return err
 			}
 		}
@@ -257,7 +257,7 @@ func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamR
 		// A scripted call to a tool the request does not offer is still made:
 		// the caller must refuse it (that is what the assistant's tests check).
 		b := &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_USE, Id: fmt.Sprintf("toolu_fake_%d_%d", len(req.Msg.Messages), i), Name: tc.Name, Input: []byte(in)}
-		if err := st.Send(&aiv1.StreamEvent{Event: &aiv1.StreamEvent_ToolUse{ToolUse: b}}); err != nil {
+		if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ToolUse{ToolUse: b}}); err != nil {
 			return err
 		}
 		msg.Content = append(msg.Content, b)
@@ -267,5 +267,5 @@ func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamR
 		stop = "tool_use"
 	}
 	usage := &aiv1.Usage{InputTokens: estimate.Tokens(req.Msg.System, req.Msg.Messages, req.Msg.Tools), OutputTokens: uint64(len(turn.Text)/4 + 1)} //nolint:gosec // non-negative
-	return st.Send(&aiv1.StreamEvent{Event: &aiv1.StreamEvent_Done{Done: &aiv1.Done{Message: msg, StopReason: stop, Usage: usage, Model: c.Model}}})
+	return st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Done{Done: &aiv1.Done{Message: msg, StopReason: stop, Usage: usage, Model: c.Model}}})
 }

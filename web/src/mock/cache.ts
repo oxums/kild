@@ -8,7 +8,7 @@
 // whose name contains "flaky" rolls back after Deploy.
 import { ApiError } from "@/api/api";
 import type { CacheApi } from "@/cache/api";
-import type { CacheProjectUsage, MirrorUpstream, UpdateEvent, UpdateState } from "@/cache/types";
+import type { CacheProjectUsage, MirrorUpstream, NodeImage, UpdateEvent, UpdateState } from "@/cache/types";
 import { mockServer } from "./index";
 
 const MB = 2 ** 20;
@@ -29,6 +29,7 @@ interface State {
   cleared: Record<string, true>;
   upstreams: MirrorUpstream[];
   updates: Record<string, UpdateState>;
+  images: NodeImage[];
 }
 
 let instance: CacheApi | null = null;
@@ -54,6 +55,14 @@ function createMockCache(): CacheApi {
     cleared: {},
     upstreams: [up("docker.io", "https://registry-1.docker.io", 14, 412, 61, 3), up("ghcr.io", "https://ghcr.io", 4, 88, 12), up("quay.io", "https://quay.io", 0, 0, 0)],
     updates: {},
+    images: [
+      ["docker.io/library/postgres:17", 438, true],
+      ["docker.io/library/redis:7-alpine", 41, true],
+      ["ghcr.io/acme/web:main", 212, true],
+      ["docker.io/library/node:22", 1130, false],
+      ["docker.io/library/nginx:1.27", 192, false],
+      ["ghcr.io/acme/web:old-3f2a", 208, false],
+    ].map(([ref, mb, inUse]) => ({ ref: ref as string, digest: digest(ref as string), sizeBytes: (mb as number) * MB, createdAt: iso(now - rnd(ref as string) * 30 * 24 * H), inUse: inUse as boolean })),
   };
 
   const s = () => server.state;
@@ -167,6 +176,26 @@ function createMockCache(): CacheApi {
       await sleep(300);
       if (name === "quay.io") return { reachable: false, latencyMs: 30_000, error: "dial tcp: lookup quay.io: i/o timeout" };
       return { reachable: true, status: 401, latencyMs: 40 + Math.round(rnd(name) * 120) };
+    },
+    async images() {
+      await sleep(250);
+      const images = [...st.images].sort((a, b) => b.sizeBytes - a.sizeBytes);
+      const sum = (xs: NodeImage[]) => xs.reduce((n, x) => n + x.sizeBytes, 0);
+      const unused = images.filter((i) => !i.inUse);
+      return clone({ images, totalBytes: sum(images), inUseBytes: sum(images) - sum(unused), unusedBytes: sum(unused), unused: unused.length });
+    },
+    async pruneImages() {
+      await sleep(600);
+      const gone = st.images.filter((i) => !i.inUse);
+      st.images = st.images.filter((i) => i.inUse);
+      return { removed: gone.map((i) => i.ref), reclaimedBytes: gone.reduce((n, x) => n + x.sizeBytes, 0) };
+    },
+    async removeImage(ref) {
+      await sleep(250);
+      const im = st.images.find((i) => i.ref === ref);
+      if (!im) throw fail(404, "Image not found", "It was already removed; refresh the list.", "image_not_found");
+      if (im.inUse) throw fail(409, "Image in use", "A workload still uses this image. Stop or redeploy that service first.", "image_in_use");
+      st.images = st.images.filter((i) => i !== im);
     },
     async mirrorHosts() {
       await sleep(150);

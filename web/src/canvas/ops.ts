@@ -256,23 +256,36 @@ export async function deleteSizeGroup(envId: ID, groupId: ID) {
   void refreshEnv(envId);
 }
 
-/** Delete a volume (staged); typed confirmation when it holds data. Detaches it first, in the same draft. */
+/**
+ * Delete a volume (staged), with Undo, like services: nothing is erased until Deploy, which asks
+ * for the typed confirmation (panel/ops applyOrConfirm). Detaches it first, in the same draft.
+ */
 export async function deleteVolume(envId: ID, volumeId: ID) {
   const cur = volumeOf(envId, volumeId);
   if (!cur) return;
   const { volume, owner } = cur;
-  const ok = await confirm({
-    title: `Delete ${volume.name}?`,
-    body: `${owner ? `It is detached from ${owner.name} and ` : ""}its data is erased when you deploy. Staged, so you can still discard it in Review.`,
-    confirmLabel: "Delete volume",
-    danger: true,
-    typeToConfirm: volume.usedBytes > 0 && getSetting("ui.feedback.typed_confirm") ? volume.name : undefined,
+  let cs: Changeset;
+  try {
+    cs = await staged(envId, `Couldn't delete ${volume.name}`, () => api.stageDelete(envId, volumeId), (v) => ({
+      ...v,
+      resources: v.resources.map((r) => (r.volumes.some((x) => x.id === volumeId) ? { ...r, volumes: r.volumes.filter((x) => x.id !== volumeId) } : r)),
+    }));
+  } catch {
+    return;
+  }
+  const changeIds = cs.changes.filter((c) => c.op === "delete" && c.resourceId === volumeId).map((c) => c.id);
+  toast({
+    title: `${volume.name} will be deleted`,
+    description: `${owner ? `Detached from ${owner.name}. ` : ""}Its data is erased when you deploy.`,
+    undo: changeIds.length
+      ? async () => {
+          let back: Changeset | null = null;
+          for (const c of changeIds) back = await api.discardChange(envId, c);
+          setChangeset(envId, back);
+          void queryClient.invalidateQueries({ queryKey: qk.env(envId) });
+        }
+      : undefined,
   });
-  if (!ok) return;
-  await staged(envId, `Couldn't delete ${volume.name}`, () => api.stageDelete(envId, volumeId), (v) => ({
-    ...v,
-    resources: v.resources.map((r) => (r.volumes.some((x) => x.id === volumeId) ? { ...r, volumes: r.volumes.filter((x) => x.id !== volumeId) } : r)),
-  })).catch(() => {});
 }
 
 /** Stage a new volume; attached to a service when given. Resolves to its id. */

@@ -67,7 +67,7 @@ type AIStatus struct {
 	Assistant    bool           `json:"assistant" doc:"assistant.enabled here"`
 	Coding       bool           `json:"coding" doc:"coding.enabled here"`
 	Provider     string         `json:"provider,omitempty" doc:"The ai/* instance in use."`
-	ProviderKind string         `json:"providerKind,omitempty" doc:"anthropic, openai-compat, fake…"`
+	ProviderKind string         `json:"providerKind,omitempty" doc:"openai, openrouter, anthropic, gemini, fake…"`
 	Problem      string         `json:"problem,omitempty" doc:"Why no model can be asked, and how to fix it."`
 	Model        string         `json:"model,omitempty" doc:"The model asked here (ai.model, else the provider's default)."`
 	Models       []AIModel      `json:"models"`
@@ -78,11 +78,13 @@ type AIStatus struct {
 
 // AIModel is one model a provider offers.
 type AIModel struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	ContextTokens   uint64 `json:"contextTokens"`
-	MaxOutputTokens uint64 `json:"maxOutputTokens"`
-	Default         bool   `json:"default"`
+	ID              string   `json:"id"`
+	Name            string   `json:"name"`
+	ContextTokens   uint64   `json:"contextTokens"`
+	MaxOutputTokens uint64   `json:"maxOutputTokens"`
+	Default         bool     `json:"default"`
+	EffortLevels    []string `json:"effortLevels" doc:"This model's effort values, lowest first; empty: it has no effort setting."`
+	Note            string   `json:"note,omitempty" doc:"A short note from the provider: price per million tokens in and out, deprecated, preview."`
 }
 
 // AssistantList is the caller's conversations.
@@ -229,6 +231,7 @@ func (s *Server) registerAI() {
 	type statusIn struct {
 		EnvironmentID string `query:"environmentId"`
 		ProjectID     string `query:"projectId"`
+		WorkspaceID   string `query:"workspaceId" doc:"A workspace, when no environment or project is given (its spend and limit)."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-ai-status", Method: http.MethodGet, Path: "/v1/ai/status", Tags: tags,
 		Summary: "Model provider status", Description: "Whether the assistant and coding tasks are on where you are, the model provider in use with its models, and the workspace's token use this month."},
@@ -237,7 +240,7 @@ func (s *Server) registerAI() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			chain, pr, _, err := s.aiScope(ctx, p, in.EnvironmentID, in.ProjectID)
+			chain, ws, err := s.aiScopeAt(ctx, p, in.EnvironmentID, in.ProjectID, in.WorkspaceID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -254,11 +257,11 @@ func (s *Server) registerAI() {
 					out.Model = caps.DefaultModel
 				}
 				for _, m := range caps.Models {
-					out.Models = append(out.Models, AIModel{ID: m.Id, Name: m.DisplayName, ContextTokens: m.ContextTokens, MaxOutputTokens: m.MaxOutputTokens, Default: m.Id == caps.DefaultModel})
+					out.Models = append(out.Models, aiModel(m, caps.DefaultModel))
 				}
 			}
-			if pr != nil && pr.WorkspaceID != "" {
-				out.Usage, _ = st.ai.Spend(ctx, pr.WorkspaceID)
+			if ws != "" {
+				out.Usage, _ = st.ai.Spend(ctx, ws)
 				out.Limit = ai.SetMonthlyTokens.Get(s.cfg, chain)
 			}
 			return &struct{ Body AIStatus }{out}, nil
@@ -353,6 +356,7 @@ func (s *Server) registerAI() {
 		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: &huma.Schema{Ref: "#/components/schemas/AssistantSend"}}}},
 		Responses:   map[string]*huma.Response{"200": {Description: "NDJSON events", Content: map[string]*huma.MediaType{"application/x-ndjson": {Schema: &huma.Schema{Type: "string"}}}}}})
 
+	s.registerAIProviders()
 	s.registerCoding()
 	s.registerMCP()
 }

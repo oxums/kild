@@ -259,6 +259,11 @@ export interface KildApi {
   createComponent(input: { component: string; name?: string; config?: Record<string, unknown>; isDefault?: boolean }): Promise<ComponentInstance>;
   /** Creates every component this build ships that works with its defaults and doesn't exist yet (idempotent; D76). */
   addMissingComponents(): Promise<ComponentApplyResult[]>;
+  /** Makes it the default instance of its kind. */
+  setDefaultComponent(id: ID): Promise<ComponentInstance>;
+  renameComponent(id: ID, name: string): Promise<ComponentInstance>;
+  /** Drains, stops and deletes it; confirmName is its exact name (the server's ?confirm=). */
+  deleteComponent(id: ID, confirmName: string): Promise<void>;
 
   // settings (core/config over REST)
   /** all: server settings too (admins; others get the dashboard's). The ids add those scopes' overrides to the chain. */

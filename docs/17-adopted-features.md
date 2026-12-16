@@ -490,7 +490,7 @@ Offered only where the backend declares the `gpu` capability.
 - Resource field: count, vendor and optional model. Whole devices first; sharing one device between services later.
 - Admins enable GPUs per backend and grant them to projects with a quota. The scheduler tracks the inventory per node.
 - Utilisation and memory metrics per device.
-- Templates for local model servers. `ai/openai-compat` can point at one, so the assistant can run on the owner's own hardware.
+- Templates for local model servers. `ai/openai` with API set to Chat Completions can point at one, so the assistant can run on the owner's own hardware.
 
 ### Static sites (P3b)
 

@@ -16,9 +16,13 @@ export interface AssistantState {
   draft: string;
   /** Bumped to focus the composer. */
   focus: number;
+  /** Folded back into the top bar button (a dot shows); the conversation keeps going. */
+  minimized: boolean;
+  /** Full height and ui.assistant.expanded_width wide. */
+  expanded: boolean;
 }
 
-let st: AssistantState = { open: false, items: [], streaming: false, draft: "", focus: 0 };
+let st: AssistantState = { open: false, items: [], streaming: false, draft: "", focus: 0, minimized: false, expanded: false };
 let ctl: AbortController | null = null;
 const subs = new Set<() => void>();
 const set = (patch: Partial<AssistantState>) => {
@@ -41,21 +45,24 @@ export function useAssistant(): AssistantState {
 }
 
 export function openAssistant(prefill?: string) {
-  set({ open: true, focus: st.focus + 1, ...(prefill !== undefined ? { draft: prefill } : {}) });
+  set({ open: true, minimized: false, focus: st.focus + 1, ...(prefill !== undefined ? { draft: prefill } : {}) });
 }
-export const closeAssistant = () => set({ open: false });
-export const toggleAssistant = () => (st.open ? closeAssistant() : openAssistant());
+export const closeAssistant = () => set({ open: false, minimized: false });
+/** A minimized panel comes back rather than closing. */
+export const toggleAssistant = () => (st.open && !st.minimized ? closeAssistant() : openAssistant());
+export const setMinimized = (minimized: boolean) => set(minimized ? { minimized } : { minimized, focus: st.focus + 1 });
+export const toggleExpanded = () => set({ expanded: !st.expanded });
 export const setDraft = (draft: string) => set({ draft });
 
 /** Starts an empty conversation (the current one stays in the list). */
 export function newConversation() {
   if (st.streaming) stop();
-  set({ conversationId: undefined, title: undefined, items: [], open: true, focus: st.focus + 1 });
+  set({ conversationId: undefined, title: undefined, items: [], open: true, minimized: false, focus: st.focus + 1 });
 }
 
 export async function loadConversation(id: string) {
   if (st.streaming) stop();
-  set({ conversationId: id, open: true });
+  set({ conversationId: id, open: true, minimized: false });
   const v = await assistantApi.get(id);
   if (st.conversationId === id) set({ title: v.title, items: itemsOf(v) });
 }

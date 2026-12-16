@@ -1,0 +1,13 @@
+[2026-12-16T19:20:30.424Z] Error: UNKNOWN: unknown error, open 'C:\Users\lu2000luk\.t3\projects\kild\web\src\gen\api\client\index.ts'
+Stack:
+Error: UNKNOWN: unknown error, open 'C:\Users\lu2000luk\.t3\projects\kild\web\src\gen\api\client\index.ts'
+    at Object.writeFileSync (node:fs:3031:20)
+    at replaceImports (file:///C:/Users/lu2000luk/.t3/projects/kild/web/tools/api-client/node_modules/@hey-api/openapi-ts/dist/init-D6Y8JFUS.mjs:7103:5)
+    at generateClientBundle (file:///C:/Users/lu2000luk/.t3/projects/kild/web/tools/api-client/node_modules/@hey-api/openapi-ts/dist/init-D6Y8JFUS.mjs:7145:35)
+    at generateOutput (file:///C:/Users/lu2000luk/.t3/projects/kild/web/tools/api-client/node_modules/@hey-api/openapi-ts/dist/src-CI9riJdm.mjs:24:115)
+    at createClient$1 (file:///C:/Users/lu2000luk/.t3/projects/kild/web/tools/api-client/node_modules/@hey-api/openapi-ts/dist/src-CI9riJdm.mjs:153:31)
+    at async file:///C:/Users/lu2000luk/.t3/projects/kild/web/tools/api-client/node_modules/@hey-api/openapi-ts/dist/src-CI9riJdm.mjs:213:12
+    at async Promise.all (index 0)
+    at async createClient (file:///C:/Users/lu2000luk/.t3/projects/kild/web/tools/api-client/node_modules/@hey-api/openapi-ts/dist/src-CI9riJdm.mjs:211:21)
+    at async Command.<anonymous> (file:///C:/Users/lu2000luk/.t3/projects/kild/web/tools/api-client/node_modules/@hey-api/openapi-ts/dist/run.mjs:35:8)
+    at async Command.parseAsync (file:///C:/Users/lu2000luk/.t3/projects/kild/web/tools/api-client/node_modules/commander/lib/command.js:1113:5)

@@ -1,0 +1,73 @@
+// Shared state of Settings → AI: the providers at the edited scope, each
+// provider's health (a test re-run every ui.ai.health_interval while the page
+// is visible), and the setting values the pickers depend on.
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { parseScope } from "../links";
+import { settingDef, useResolvedSetting, useSetting } from "../store";
+import { aiApi, aiKeys, type AIProvider, type AIProviders, type AIScope, type AITestResult } from "./api";
+import { pickProvider } from "./logic";
+
+/** ?scope=workspace:<id> → the chain the providers endpoint resolves selections for. */
+export function chainOf(scope: string | undefined): AIScope {
+  const s = parseScope(scope);
+  if (!s?.id) return {};
+  return s.scope === "workspace" ? { workspaceId: s.id } : s.scope === "project" ? { projectId: s.id } : s.scope === "environment" ? { environmentId: s.id } : {};
+}
+
+export function useAiProviders(scope: string | undefined) {
+  const chain = chainOf(scope);
+  return useQuery({ queryKey: aiKeys.providers(chain), queryFn: () => aiApi.providers(chain), staleTime: 30_000, retry: false });
+}
+
+/** A setting's value as a string ("" when unset); works before the server's defs arrive. */
+export function useStringSetting(key: string): string {
+  const r = useResolvedSetting(key);
+  const v = r?.value !== undefined ? r.value : settingDef(key)?.default;
+  return typeof v === "string" ? v : "";
+}
+
+/** A numeric setting that may not be in this build's generated defs yet. */
+export function useNumberSetting(key: string, fallback: number): number {
+  const r = useResolvedSetting(key);
+  const v = r?.value !== undefined ? r.value : settingDef(key)?.default;
+  return typeof v === "number" ? v : fallback;
+}
+
+/** ai.coding.* settings fall back to the assistant's; this says which family a key belongs to. */
+export const isCoding = (key: string) => key.startsWith("ai.coding.");
+
+/** The provider the assistant (or coding tasks) asks at this scope, as the settings resolve now. */
+export function useSelectedProvider(items: readonly AIProvider[] | undefined, coding: boolean): AIProvider | undefined {
+  const assistant = useStringSetting("ai.instance");
+  const code = useStringSetting("ai.coding.instance");
+  return items && pickProvider(items, coding ? code || assistant : assistant);
+}
+
+/** Puts a fresh provider view (from a test or key change) into every cached providers list. */
+export function putProvider(qc: QueryClient, p: AIProvider) {
+  qc.setQueriesData<AIProviders>({ queryKey: [...aiKeys.all, "providers"] }, (d) => d && { ...d, items: d.items.map((x) => (x.id === p.id ? p : x)) });
+}
+
+/**
+ * The provider's last test. Runs on its own every ui.ai.health_interval (0: only
+ * when you press Test) while the tab is visible; `ready` staggers the first runs,
+ * one provider after the other, so opening the page doesn't fire them all at once.
+ */
+export function useHealth(p: AIProvider, ready: boolean) {
+  const qc = useQueryClient();
+  const interval = useSetting("ui.ai.health_interval");
+  const auto = interval > 0 && p.enabled;
+  const q = useQuery<AITestResult>({
+    queryKey: aiKeys.health(p.id),
+    queryFn: () => aiApi.test(p.id),
+    enabled: ready && auto,
+    refetchInterval: auto ? interval : false,
+    staleTime: auto ? interval : Infinity,
+    retry: false,
+  });
+  useEffect(() => {
+    if (q.data) putProvider(qc, q.data.provider);
+  }, [q.data, qc]);
+  return q;
+}

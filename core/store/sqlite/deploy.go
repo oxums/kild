@@ -239,8 +239,8 @@ func (c *conn) UpdateComponentInstance(ctx context.Context, ci *domain.Component
 	}
 	return c.write(ctx, func(c *conn) error {
 		ci.UpdatedAt = now()
-		if err := mustAffect(c.db.ExecContext(ctx, `UPDATE component_instances SET version = ?, name = ?, config = ?, config_version = ?, node_id = ?, enabled = ?, updated_at = ? WHERE id = ?`,
-			ci.Version, ci.Name, rawOrNil(ci.Config), ci.ConfigVersion, ci.NodeID, boolInt(ci.Enabled), ms(ci.UpdatedAt), ci.ID)); err != nil {
+		if err := mustAffect(c.db.ExecContext(ctx, `UPDATE component_instances SET component = ?, version = ?, name = ?, config = ?, config_version = ?, node_id = ?, enabled = ?, updated_at = ? WHERE id = ?`,
+			ci.Component, ci.Version, ci.Name, rawOrNil(ci.Config), ci.ConfigVersion, ci.NodeID, boolInt(ci.Enabled), ms(ci.UpdatedAt), ci.ID)); err != nil {
 			return err
 		}
 		return c.componentEvent(ctx, "component.updated", ci.ID, ci)

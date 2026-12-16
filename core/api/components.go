@@ -15,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/ai"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
@@ -132,8 +133,56 @@ func (c ComponentStore) SealPlaintextSecrets(ctx context.Context, paths func(ctx
 	return n, nil
 }
 
+// Replace turns every stored instance of the removed component from into
+// one of to (same kind), its config rewritten by migrate, in one transaction,
+// before the host loads them. Ids, names, secrets (sealed to the instance id
+// and pointer, which stay) and everything pointing at the instances are kept.
+// Idempotent: it returns how many it turned.
+func (c ComponentStore) Replace(ctx context.Context, from, to string, migrate func(json.RawMessage) (json.RawMessage, error)) (int, error) {
+	n := 0
+	err := c.St.Tx(ctx, func(tx store.Tx) error {
+		kind, _, _ := strings.Cut(from, "/")
+		list, err := tx.ListComponentInstances(ctx, kind)
+		if err != nil {
+			return err
+		}
+		for _, ci := range list {
+			if ci.Component != from {
+				continue
+			}
+			cfg, err := migrate(ci.Config)
+			if err != nil {
+				return fmt.Errorf("instance %s (%s): %w", ci.ID, ci.Name, err)
+			}
+			ci.Component, ci.Config = to, cfg
+			if err := tx.UpdateComponentInstance(ctx, ci); err != nil {
+				return err
+			}
+			n++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// DeleteInstance deletes the record; for a model provider (ai/*) also
+// everyone's own key for it (D110), in the same transaction.
 func (c ComponentStore) DeleteInstance(ctx context.Context, id string) error {
-	err := c.St.DeleteComponentInstance(ctx, id)
+	err := c.St.Tx(ctx, func(tx store.Tx) error {
+		ci, err := tx.GetComponentInstance(ctx, id)
+		if err != nil {
+			return err
+		}
+		if ci.Kind == "ai" {
+			if _, err := ai.DeleteInstanceKeys(ctx, tx, id); err != nil {
+				return fmt.Errorf("delete people's own keys for %s: %w", ci.Name, err)
+			}
+		}
+		return tx.DeleteComponentInstance(ctx, id)
+	})
 	if errors.Is(err, store.ErrNotFound) {
 		return nil
 	}
@@ -839,7 +888,7 @@ func (s *Server) registerComponents() {
 		Confirm string `query:"confirm" doc:"The instance's exact name."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "delete-component", Method: http.MethodDelete, Path: "/v1/components/{id}", Tags: tags,
-		Summary: "Drain, stop and delete a component instance", Description: "Needs ?confirm=<instance name>.", DefaultStatus: http.StatusNoContent},
+		Summary: "Drain, stop and delete a component instance", Description: "Needs ?confirm=<instance name>. Deleting a model provider (ai/*) also deletes every person's own key for it (PUT /v1/ai/providers/{id}/key), in the same transaction; GET /v1/ai/providers shows admins how many (ownKeyCount).", DefaultStatus: http.StatusNoContent},
 		func(ctx context.Context, in *delIn) (*empty, error) {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)

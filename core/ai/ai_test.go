@@ -104,3 +104,60 @@ func TestLoopStopsAtMaxTurns(t *testing.T) {
 		t.Fatalf("want the max turns error, got %v", err)
 	}
 }
+
+func TestChoiceCodingOverrides(t *testing.T) {
+	_, cfg, _ := newService(t)
+	ws := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: "ws1"}}
+	set := func(key string, v any) {
+		t.Helper()
+		if err := cfg.Set(config.Ref{Scope: config.ScopeWorkspace, ID: "ws1"}, key, v, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("ai.instance", "cmp_a")
+	set("ai.model", "m-a")
+	set("ai.effort", "high")
+	if i, m, e := ai.Choice(cfg, ws, true); i != "cmp_a" || m != "m-a" || e != "high" {
+		t.Fatalf("coding without overrides = %q %q %q, want the assistant's", i, m, e)
+	}
+	set("ai.coding.instance", "cmp_b")
+	if i, m, e := ai.Choice(cfg, ws, true); i != "cmp_b" || m != "" || e != "" {
+		t.Fatalf("coding on another provider = %q %q %q, want its defaults", i, m, e)
+	}
+	set("ai.coding.model", "m-b")
+	if _, m, _ := ai.Choice(cfg, ws, true); m != "m-b" {
+		t.Fatalf("coding model = %q, want m-b", m)
+	}
+	if i, m, _ := ai.Choice(cfg, ws, false); i != "cmp_a" || m != "m-a" {
+		t.Fatalf("assistant = %q %q, want unchanged", i, m)
+	}
+}
+
+func TestOwnKeysPerProvider(t *testing.T) {
+	s, _, ctx := newService(t)
+	if err := s.SetOwnKey(ctx, "usr_1", "cmp_a", "sk-test-a"); err != nil {
+		t.Fatal(err)
+	}
+	if k, err := s.OwnKey(ctx, "usr_1", "cmp_a"); err != nil || k != "sk-test-a" {
+		t.Fatalf("own key = %q, %v", k, err)
+	}
+	if k, _ := s.OwnKey(ctx, "usr_1", "cmp_b"); k != "" {
+		t.Fatalf("key for another provider = %q, want none", k)
+	}
+	if k, _ := s.OwnKey(ctx, "usr_2", "cmp_a"); k != "" {
+		t.Fatalf("another user's key leaked: %q", k)
+	}
+	own, err := s.OwnKeys(ctx, "usr_1")
+	if err != nil || !own["cmp_a"] || len(own) != 1 {
+		t.Fatalf("own keys = %v, %v", own, err)
+	}
+	if err := s.DeleteOwnKey(ctx, "usr_1", "cmp_a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteOwnKey(ctx, "usr_1", "cmp_a"); err != nil {
+		t.Fatalf("second delete: %v", err)
+	}
+	if k, _ := s.OwnKey(ctx, "usr_1", "cmp_a"); k != "" {
+		t.Fatalf("deleted key still used: %q", k)
+	}
+}

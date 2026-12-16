@@ -342,7 +342,7 @@ func (s *Service) Submit(ctx context.Context, env Env, actor string, in NewTask)
 	if !repoName.MatchString(in.Repository) {
 		return nil, fmt.Errorf("%w: repository %q: give it as owner/name, e.g. acme/web", store.ErrInvalid, in.Repository)
 	}
-	if _, err := s.AI.Provider(ctx, chain); err != nil {
+	if _, err := s.AI.ProviderFor(ctx, chain, true); err != nil {
 		return nil, err
 	}
 	src, err := s.source(ctx, in.Source)
@@ -889,7 +889,7 @@ func (s *Service) loop(ctx context.Context, env Env, r *record, text string) err
 	}
 	msgs = append(msgs, ai.UserText(text))
 	var mu sync.Mutex
-	l := &ai.Loop{Chain: env.chain(), WorkspaceID: env.WorkspaceID, UserID: r.CreatedBy, System: System, Tools: Tools, Messages: msgs,
+	l := &ai.Loop{Chain: env.chain(), Coding: true, WorkspaceID: env.WorkspaceID, UserID: r.CreatedBy, System: System, Tools: Tools, Messages: msgs,
 		Exec: func(ctx context.Context, call *aiv1.Block) (string, bool) { return s.tool(ctx, env, r, call) },
 		Emit: func(e ai.LoopEvent) {
 			if raw, err := json.Marshal(e); err == nil {

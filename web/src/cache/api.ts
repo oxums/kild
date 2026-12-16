@@ -6,7 +6,7 @@
 import { ApiError } from "@/api/api";
 import { toApiError } from "@/api/http";
 import { bootMode } from "@/app/boot";
-import type { CacheFreed, CacheUsage, MirrorCheck, MirrorFreed, MirrorHost, MirrorsView, UpdateState } from "./types";
+import type { CacheFreed, CacheUsage, ImagesPruned, MirrorCheck, MirrorFreed, MirrorHost, MirrorsView, NodeImages, UpdateState } from "./types";
 
 export interface PruneInput {
   projectId: string;
@@ -27,6 +27,10 @@ export interface CacheApi {
   purgeMirror(upstream: string, confirm: string): Promise<MirrorFreed>;
   checkMirror(upstream: string): Promise<MirrorCheck>;
   mirrorHosts(): Promise<MirrorHost[]>;
+
+  images(): Promise<NodeImages>;
+  pruneImages(): Promise<ImagesPruned>;
+  removeImage(ref: string): Promise<void>;
 
   updates(projectId: string): Promise<UpdateState[]>;
   update(resourceId: string): Promise<UpdateState | null>;
@@ -74,6 +78,10 @@ const live: CacheApi = {
   purgeMirror: (upstream, confirm) => post(`/v1/cache/mirrors/${enc(upstream)}/purge`, { confirm }),
   checkMirror: (upstream) => post(`/v1/cache/mirrors/${enc(upstream)}/check`),
   mirrorHosts: async () => (await get<MirrorHost[] | null>("/v1/cache/mirrors/hosts")) ?? [],
+
+  images: () => get("/v1/cache/images"),
+  pruneImages: () => post("/v1/cache/images/prune"),
+  removeImage: async (ref) => void (await call(`/v1/cache/images?ref=${enc(ref)}`, { method: "DELETE" })),
 
   updates: async (projectId) => (await get<UpdateState[] | null>(`/v1/image-updates?projectId=${enc(projectId)}`)) ?? [],
   update: (id) => get(`/v1/resources/${enc(id)}/image-update`),

@@ -99,8 +99,15 @@ type Model struct {
 	MaxOutputTokens uint64                 `protobuf:"varint,4,opt,name=max_output_tokens,json=maxOutputTokens,proto3" json:"max_output_tokens,omitempty"`
 	Tools           bool                   `protobuf:"varint,5,opt,name=tools,proto3" json:"tools,omitempty"`
 	IsDefault       bool                   `protobuf:"varint,6,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The effort values this model accepts (StreamRequest.effort), lowest
+	// first; empty: the model has no effort setting. Capabilities.effort_levels
+	// is the default model's, for models a caller names that are not listed.
+	EffortLevels []string `protobuf:"bytes,7,rep,name=effort_levels,json=effortLevels,proto3" json:"effort_levels,omitempty"`
+	// A short note shown next to the model: price per million tokens in and
+	// out ("$3/M in · $15/M out", "free"), "deprecated", "preview". Empty: none.
+	Note          string `protobuf:"bytes,8,opt,name=note,proto3" json:"note,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Model) Reset() {
@@ -175,6 +182,20 @@ func (x *Model) GetIsDefault() bool {
 	return false
 }
 
+func (x *Model) GetEffortLevels() []string {
+	if x != nil {
+		return x.EffortLevels
+	}
+	return nil
+}
+
+func (x *Model) GetNote() string {
+	if x != nil {
+		return x.Note
+	}
+	return ""
+}
+
 type Capabilities struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Models       []*Model               `protobuf:"bytes,1,rep,name=models,proto3" json:"models,omitempty"`
@@ -185,9 +206,16 @@ type Capabilities struct {
 	UnavailableReason string `protobuf:"bytes,4,opt,name=unavailable_reason,json=unavailableReason,proto3" json:"unavailable_reason,omitempty"`
 	PromptCaching     bool   `protobuf:"varint,5,opt,name=prompt_caching,json=promptCaching,proto3" json:"prompt_caching,omitempty"`
 	ExactTokenCount   bool   `protobuf:"varint,6,opt,name=exact_token_count,json=exactTokenCount,proto3" json:"exact_token_count,omitempty"` // CountTokens asks the provider; otherwise it estimates
-	Provider          string `protobuf:"bytes,7,opt,name=provider,proto3" json:"provider,omitempty"`                                         // "anthropic", "openai-compat", "fake"
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	Provider          string `protobuf:"bytes,7,opt,name=provider,proto3" json:"provider,omitempty"`                                         // "anthropic", "openai", "openrouter", "gemini", "fake"
+	// The effort values the provider accepts (StreamRequest.effort), lowest
+	// first; empty when it has no such control.
+	EffortLevels  []string `protobuf:"bytes,8,rep,name=effort_levels,json=effortLevels,proto3" json:"effort_levels,omitempty"`
+	DefaultEffort string   `protobuf:"bytes,9,opt,name=default_effort,json=defaultEffort,proto3" json:"default_effort,omitempty"` // the instance's own effort setting; empty: the model's
+	// True when models came from the provider's API (GET /models or the like),
+	// false when they are the instance's configured or built-in fallback list.
+	ModelsLive    bool `protobuf:"varint,10,opt,name=models_live,json=modelsLive,proto3" json:"models_live,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -269,8 +297,35 @@ func (x *Capabilities) GetProvider() string {
 	return ""
 }
 
+func (x *Capabilities) GetEffortLevels() []string {
+	if x != nil {
+		return x.EffortLevels
+	}
+	return nil
+}
+
+func (x *Capabilities) GetDefaultEffort() string {
+	if x != nil {
+		return x.DefaultEffort
+	}
+	return ""
+}
+
+func (x *Capabilities) GetModelsLive() bool {
+	if x != nil {
+		return x.ModelsLive
+	}
+	return false
+}
+
 type GetCapabilitiesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Ask the provider's API now (models, key) instead of answering from the
+	// config and a cached model list: the "Test connection" path. A failure
+	// comes back as available false with the reason, not as an error.
+	Refresh bool `protobuf:"varint,1,opt,name=refresh,proto3" json:"refresh,omitempty"`
+	// A user's own key: check it and list what it may use. Never logged.
+	ApiKey        string `protobuf:"bytes,2,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -303,6 +358,20 @@ func (x *GetCapabilitiesRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use GetCapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*GetCapabilitiesRequest) Descriptor() ([]byte, []int) {
 	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *GetCapabilitiesRequest) GetRefresh() bool {
+	if x != nil {
+		return x.Refresh
+	}
+	return false
+}
+
+func (x *GetCapabilitiesRequest) GetApiKey() string {
+	if x != nil {
+		return x.ApiKey
+	}
+	return ""
 }
 
 type GetCapabilitiesResponse struct {
@@ -862,32 +931,32 @@ func (x *Done) GetModel() string {
 	return ""
 }
 
-type StreamEvent struct {
+type StreamResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Types that are valid to be assigned to Event:
 	//
-	//	*StreamEvent_Text
-	//	*StreamEvent_ToolUse
-	//	*StreamEvent_Done
-	Event         isStreamEvent_Event `protobuf_oneof:"event"`
+	//	*StreamResponse_Text
+	//	*StreamResponse_ToolUse
+	//	*StreamResponse_Done
+	Event         isStreamResponse_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
-func (x *StreamEvent) Reset() {
-	*x = StreamEvent{}
+func (x *StreamResponse) Reset() {
+	*x = StreamResponse{}
 	mi := &file_kild_ai_v1_ai_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *StreamEvent) String() string {
+func (x *StreamResponse) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*StreamEvent) ProtoMessage() {}
+func (*StreamResponse) ProtoMessage() {}
 
-func (x *StreamEvent) ProtoReflect() protoreflect.Message {
+func (x *StreamResponse) ProtoReflect() protoreflect.Message {
 	mi := &file_kild_ai_v1_ai_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -899,66 +968,66 @@ func (x *StreamEvent) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use StreamEvent.ProtoReflect.Descriptor instead.
-func (*StreamEvent) Descriptor() ([]byte, []int) {
+// Deprecated: Use StreamResponse.ProtoReflect.Descriptor instead.
+func (*StreamResponse) Descriptor() ([]byte, []int) {
 	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{11}
 }
 
-func (x *StreamEvent) GetEvent() isStreamEvent_Event {
+func (x *StreamResponse) GetEvent() isStreamResponse_Event {
 	if x != nil {
 		return x.Event
 	}
 	return nil
 }
 
-func (x *StreamEvent) GetText() *TextDelta {
+func (x *StreamResponse) GetText() *TextDelta {
 	if x != nil {
-		if x, ok := x.Event.(*StreamEvent_Text); ok {
+		if x, ok := x.Event.(*StreamResponse_Text); ok {
 			return x.Text
 		}
 	}
 	return nil
 }
 
-func (x *StreamEvent) GetToolUse() *Block {
+func (x *StreamResponse) GetToolUse() *Block {
 	if x != nil {
-		if x, ok := x.Event.(*StreamEvent_ToolUse); ok {
+		if x, ok := x.Event.(*StreamResponse_ToolUse); ok {
 			return x.ToolUse
 		}
 	}
 	return nil
 }
 
-func (x *StreamEvent) GetDone() *Done {
+func (x *StreamResponse) GetDone() *Done {
 	if x != nil {
-		if x, ok := x.Event.(*StreamEvent_Done); ok {
+		if x, ok := x.Event.(*StreamResponse_Done); ok {
 			return x.Done
 		}
 	}
 	return nil
 }
 
-type isStreamEvent_Event interface {
-	isStreamEvent_Event()
+type isStreamResponse_Event interface {
+	isStreamResponse_Event()
 }
 
-type StreamEvent_Text struct {
+type StreamResponse_Text struct {
 	Text *TextDelta `protobuf:"bytes,1,opt,name=text,proto3,oneof"`
 }
 
-type StreamEvent_ToolUse struct {
+type StreamResponse_ToolUse struct {
 	ToolUse *Block `protobuf:"bytes,2,opt,name=tool_use,json=toolUse,proto3,oneof"` // a complete tool call
 }
 
-type StreamEvent_Done struct {
+type StreamResponse_Done struct {
 	Done *Done `protobuf:"bytes,3,opt,name=done,proto3,oneof"`
 }
 
-func (*StreamEvent_Text) isStreamEvent_Event() {}
+func (*StreamResponse_Text) isStreamResponse_Event() {}
 
-func (*StreamEvent_ToolUse) isStreamEvent_Event() {}
+func (*StreamResponse_ToolUse) isStreamResponse_Event() {}
 
-func (*StreamEvent_Done) isStreamEvent_Event() {}
+func (*StreamResponse_Done) isStreamResponse_Event() {}
 
 type CountTokensRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1093,7 +1162,7 @@ var File_kild_ai_v1_ai_proto protoreflect.FileDescriptor
 const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\n" +
 	"\x13kild/ai/v1/ai.proto\x12\n" +
-	"kild.ai.v1\"\xc2\x01\n" +
+	"kild.ai.v1\"\xfb\x01\n" +
 	"\x05Model\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12%\n" +
@@ -1101,7 +1170,9 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\x11max_output_tokens\x18\x04 \x01(\x04R\x0fmaxOutputTokens\x12\x14\n" +
 	"\x05tools\x18\x05 \x01(\bR\x05tools\x12\x1d\n" +
 	"\n" +
-	"is_default\x18\x06 \x01(\bR\tisDefault\"\x9a\x02\n" +
+	"is_default\x18\x06 \x01(\bR\tisDefault\x12#\n" +
+	"\reffort_levels\x18\a \x03(\tR\feffortLevels\x12\x12\n" +
+	"\x04note\x18\b \x01(\tR\x04note\"\x87\x03\n" +
 	"\fCapabilities\x12)\n" +
 	"\x06models\x18\x01 \x03(\v2\x11.kild.ai.v1.ModelR\x06models\x12#\n" +
 	"\rdefault_model\x18\x02 \x01(\tR\fdefaultModel\x12\x1c\n" +
@@ -1109,8 +1180,15 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\x12unavailable_reason\x18\x04 \x01(\tR\x11unavailableReason\x12%\n" +
 	"\x0eprompt_caching\x18\x05 \x01(\bR\rpromptCaching\x12*\n" +
 	"\x11exact_token_count\x18\x06 \x01(\bR\x0fexactTokenCount\x12\x1a\n" +
-	"\bprovider\x18\a \x01(\tR\bprovider\"\x18\n" +
-	"\x16GetCapabilitiesRequest\"W\n" +
+	"\bprovider\x18\a \x01(\tR\bprovider\x12#\n" +
+	"\reffort_levels\x18\b \x03(\tR\feffortLevels\x12%\n" +
+	"\x0edefault_effort\x18\t \x01(\tR\rdefaultEffort\x12\x1f\n" +
+	"\vmodels_live\x18\n" +
+	" \x01(\bR\n" +
+	"modelsLive\"K\n" +
+	"\x16GetCapabilitiesRequest\x12\x18\n" +
+	"\arefresh\x18\x01 \x01(\bR\arefresh\x12\x17\n" +
+	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\"W\n" +
 	"\x17GetCapabilitiesResponse\x12<\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x18.kild.ai.v1.CapabilitiesR\fcapabilities\"_\n" +
 	"\x04Tool\x12\x12\n" +
@@ -1153,8 +1231,8 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"stopReason\x12'\n" +
 	"\x05usage\x18\x03 \x01(\v2\x11.kild.ai.v1.UsageR\x05usage\x12\x18\n" +
 	"\arefusal\x18\x04 \x01(\tR\arefusal\x12\x14\n" +
-	"\x05model\x18\x05 \x01(\tR\x05model\"\x9b\x01\n" +
-	"\vStreamEvent\x12+\n" +
+	"\x05model\x18\x05 \x01(\tR\x05model\"\x9e\x01\n" +
+	"\x0eStreamResponse\x12+\n" +
 	"\x04text\x18\x01 \x01(\v2\x15.kild.ai.v1.TextDeltaH\x00R\x04text\x12.\n" +
 	"\btool_use\x18\x02 \x01(\v2\x11.kild.ai.v1.BlockH\x00R\atoolUse\x12&\n" +
 	"\x04done\x18\x03 \x01(\v2\x10.kild.ai.v1.DoneH\x00R\x04doneB\a\n" +
@@ -1173,10 +1251,10 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\x0fBLOCK_TYPE_TEXT\x10\x01\x12\x17\n" +
 	"\x13BLOCK_TYPE_TOOL_USE\x10\x02\x12\x1a\n" +
 	"\x16BLOCK_TYPE_TOOL_RESULT\x10\x03\x12\x15\n" +
-	"\x11BLOCK_TYPE_OPAQUE\x10\x042\xf7\x01\n" +
+	"\x11BLOCK_TYPE_OPAQUE\x10\x042\xfa\x01\n" +
 	"\tAIService\x12Z\n" +
-	"\x0fGetCapabilities\x12\".kild.ai.v1.GetCapabilitiesRequest\x1a#.kild.ai.v1.GetCapabilitiesResponse\x12>\n" +
-	"\x06Stream\x12\x19.kild.ai.v1.StreamRequest\x1a\x17.kild.ai.v1.StreamEvent0\x01\x12N\n" +
+	"\x0fGetCapabilities\x12\".kild.ai.v1.GetCapabilitiesRequest\x1a#.kild.ai.v1.GetCapabilitiesResponse\x12A\n" +
+	"\x06Stream\x12\x19.kild.ai.v1.StreamRequest\x1a\x1a.kild.ai.v1.StreamResponse0\x01\x12N\n" +
 	"\vCountTokens\x12\x1e.kild.ai.v1.CountTokensRequest\x1a\x1f.kild.ai.v1.CountTokensResponseB/Z-github.com/lu2000luk/kild/gen/kild/ai/v1;aiv1b\x06proto3"
 
 var (
@@ -1206,7 +1284,7 @@ var file_kild_ai_v1_ai_proto_goTypes = []any{
 	(*Usage)(nil),                   // 9: kild.ai.v1.Usage
 	(*TextDelta)(nil),               // 10: kild.ai.v1.TextDelta
 	(*Done)(nil),                    // 11: kild.ai.v1.Done
-	(*StreamEvent)(nil),             // 12: kild.ai.v1.StreamEvent
+	(*StreamResponse)(nil),          // 12: kild.ai.v1.StreamResponse
 	(*CountTokensRequest)(nil),      // 13: kild.ai.v1.CountTokensRequest
 	(*CountTokensResponse)(nil),     // 14: kild.ai.v1.CountTokensResponse
 }
@@ -1219,16 +1297,16 @@ var file_kild_ai_v1_ai_proto_depIdxs = []int32{
 	5,  // 5: kild.ai.v1.StreamRequest.tools:type_name -> kild.ai.v1.Tool
 	7,  // 6: kild.ai.v1.Done.message:type_name -> kild.ai.v1.Message
 	9,  // 7: kild.ai.v1.Done.usage:type_name -> kild.ai.v1.Usage
-	10, // 8: kild.ai.v1.StreamEvent.text:type_name -> kild.ai.v1.TextDelta
-	6,  // 9: kild.ai.v1.StreamEvent.tool_use:type_name -> kild.ai.v1.Block
-	11, // 10: kild.ai.v1.StreamEvent.done:type_name -> kild.ai.v1.Done
+	10, // 8: kild.ai.v1.StreamResponse.text:type_name -> kild.ai.v1.TextDelta
+	6,  // 9: kild.ai.v1.StreamResponse.tool_use:type_name -> kild.ai.v1.Block
+	11, // 10: kild.ai.v1.StreamResponse.done:type_name -> kild.ai.v1.Done
 	7,  // 11: kild.ai.v1.CountTokensRequest.messages:type_name -> kild.ai.v1.Message
 	5,  // 12: kild.ai.v1.CountTokensRequest.tools:type_name -> kild.ai.v1.Tool
 	3,  // 13: kild.ai.v1.AIService.GetCapabilities:input_type -> kild.ai.v1.GetCapabilitiesRequest
 	8,  // 14: kild.ai.v1.AIService.Stream:input_type -> kild.ai.v1.StreamRequest
 	13, // 15: kild.ai.v1.AIService.CountTokens:input_type -> kild.ai.v1.CountTokensRequest
 	4,  // 16: kild.ai.v1.AIService.GetCapabilities:output_type -> kild.ai.v1.GetCapabilitiesResponse
-	12, // 17: kild.ai.v1.AIService.Stream:output_type -> kild.ai.v1.StreamEvent
+	12, // 17: kild.ai.v1.AIService.Stream:output_type -> kild.ai.v1.StreamResponse
 	14, // 18: kild.ai.v1.AIService.CountTokens:output_type -> kild.ai.v1.CountTokensResponse
 	16, // [16:19] is the sub-list for method output_type
 	13, // [13:16] is the sub-list for method input_type
@@ -1243,9 +1321,9 @@ func file_kild_ai_v1_ai_proto_init() {
 		return
 	}
 	file_kild_ai_v1_ai_proto_msgTypes[11].OneofWrappers = []any{
-		(*StreamEvent_Text)(nil),
-		(*StreamEvent_ToolUse)(nil),
-		(*StreamEvent_Done)(nil),
+		(*StreamResponse_Text)(nil),
+		(*StreamResponse_ToolUse)(nil),
+		(*StreamResponse_Done)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{

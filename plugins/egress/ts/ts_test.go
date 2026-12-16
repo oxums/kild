@@ -147,8 +147,9 @@ func TestSetsHostExitNodeWhenAllowed(t *testing.T) {
 	if got := f.Get(t).Set; got["exit-node"] != "exit" || got["exit-node-allow-lan-access"] != "true" {
 		t.Fatalf("set %v", got)
 	}
-	f.Put(t, tailscaletest.Running())
-	f.Edit(t, func(s *tailscaletest.State) { s.Deny = true })
+	denied := tailscaletest.Running()
+	denied.Deny = true
+	f.Put(t, denied)
 	if _, err := ensure(serveEgress(t, raw), "p2"); !strings.Contains(fmt.Sprint(err), "--operator=") {
 		t.Fatalf("not the operator: %v", err)
 	}

@@ -86,14 +86,52 @@ export async function purgeMirror(u: Pick<MirrorUpstream, "name" | "images" | "b
   void refresh();
 }
 
-export async function checkMirror(name: string) {
+/** True when the upstream answered (the Check button morphs to a tick or a cross). */
+export async function checkMirror(name: string): Promise<boolean> {
   try {
     const r = await cache.checkMirror(name);
     if (r.reachable) toast({ title: `${name} is reachable`, description: `${r.latencyMs} ms round trip${r.status ? ` (HTTP ${r.status}${r.status === 401 ? ", asks for a token as expected" : ""})` : ""}.`, tone: "success", duration: 3000 });
     else toast({ title: `Can't reach ${name}`, description: `${r.error ?? "No answer."} Cached images are still served${r.error?.includes("timeout") ? "; raise registry.mirror.upstream_timeout if the link is slow" : ""}. Check this host's internet access and DNS (curl -I of the upstream URL).`, tone: "danger", duration: 10_000 });
+    return r.reachable;
   } catch (err) {
     toastProblem(err, `Couldn't check ${name}`);
+    return false;
   }
+}
+
+/** Removes every image no workload uses (keeps ones pulled within cache.images.prune_min_age). */
+export async function pruneImages(unused: number, unusedBytes: number) {
+  const ok = await confirm({
+    title: `Remove ${unused} unused ${unused === 1 ? "image" : "images"}?`,
+    body: `Frees about ${bytes(unusedBytes)}. Images a service runs stay. Rolling back to a removed image pulls it again (through the pull-through cache when it has a copy).`,
+    confirmLabel: "Prune unused",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    const r = await cache.pruneImages();
+    toast({
+      title: r.removed.length ? `Removed ${r.removed.length} ${r.removed.length === 1 ? "image" : "images"}` : "Nothing to remove",
+      description: r.removed.length ? `About ${bytes(r.reclaimedBytes)} freed.` : "Every unused image was pulled in the last few moments (cache.images.prune_min_age); try again shortly.",
+      tone: "success",
+    });
+  } catch (err) {
+    toastProblem(err, "Couldn't prune the images");
+  }
+  void refresh();
+}
+
+/** Removes one image no workload uses. */
+export async function removeImage(ref: string, size: number) {
+  const ok = await confirm({ title: `Remove ${ref}?`, body: `Frees about ${bytes(size)}. A deploy or rollback that needs it pulls it again.`, confirmLabel: "Remove image", danger: true });
+  if (!ok) return;
+  try {
+    await cache.removeImage(ref);
+    toast({ title: "Image removed", description: `${ref} · ${bytes(size)} freed.`, tone: "success" });
+  } catch (err) {
+    toastProblem(err, `Couldn't remove ${ref}`);
+  }
+  void refresh();
 }
 
 export async function copyHosts(upstream?: string) {

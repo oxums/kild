@@ -64,7 +64,7 @@ type AIServiceClient interface {
 	// provider error (bad key, rate limit, model refused the request shape)
 	// ends the stream with a connect error whose message says what happened,
 	// why and the fix.
-	Stream(context.Context, *connect.Request[v1.StreamRequest]) (*connect.ServerStreamForClient[v1.StreamEvent], error)
+	Stream(context.Context, *connect.Request[v1.StreamRequest]) (*connect.ServerStreamForClient[v1.StreamResponse], error)
 	CountTokens(context.Context, *connect.Request[v1.CountTokensRequest]) (*connect.Response[v1.CountTokensResponse], error)
 }
 
@@ -85,7 +85,7 @@ func NewAIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 			connect.WithSchema(aIServiceMethods.ByName("GetCapabilities")),
 			connect.WithClientOptions(opts...),
 		),
-		stream: connect.NewClient[v1.StreamRequest, v1.StreamEvent](
+		stream: connect.NewClient[v1.StreamRequest, v1.StreamResponse](
 			httpClient,
 			baseURL+AIServiceStreamProcedure,
 			connect.WithSchema(aIServiceMethods.ByName("Stream")),
@@ -103,7 +103,7 @@ func NewAIServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...c
 // aIServiceClient implements AIServiceClient.
 type aIServiceClient struct {
 	getCapabilities *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
-	stream          *connect.Client[v1.StreamRequest, v1.StreamEvent]
+	stream          *connect.Client[v1.StreamRequest, v1.StreamResponse]
 	countTokens     *connect.Client[v1.CountTokensRequest, v1.CountTokensResponse]
 }
 
@@ -113,7 +113,7 @@ func (c *aIServiceClient) GetCapabilities(ctx context.Context, req *connect.Requ
 }
 
 // Stream calls kild.ai.v1.AIService.Stream.
-func (c *aIServiceClient) Stream(ctx context.Context, req *connect.Request[v1.StreamRequest]) (*connect.ServerStreamForClient[v1.StreamEvent], error) {
+func (c *aIServiceClient) Stream(ctx context.Context, req *connect.Request[v1.StreamRequest]) (*connect.ServerStreamForClient[v1.StreamResponse], error) {
 	return c.stream.CallServerStream(ctx, req)
 }
 
@@ -130,7 +130,7 @@ type AIServiceHandler interface {
 	// provider error (bad key, rate limit, model refused the request shape)
 	// ends the stream with a connect error whose message says what happened,
 	// why and the fix.
-	Stream(context.Context, *connect.Request[v1.StreamRequest], *connect.ServerStream[v1.StreamEvent]) error
+	Stream(context.Context, *connect.Request[v1.StreamRequest], *connect.ServerStream[v1.StreamResponse]) error
 	CountTokens(context.Context, *connect.Request[v1.CountTokensRequest]) (*connect.Response[v1.CountTokensResponse], error)
 }
 
@@ -180,7 +180,7 @@ func (UnimplementedAIServiceHandler) GetCapabilities(context.Context, *connect.R
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.ai.v1.AIService.GetCapabilities is not implemented"))
 }
 
-func (UnimplementedAIServiceHandler) Stream(context.Context, *connect.Request[v1.StreamRequest], *connect.ServerStream[v1.StreamEvent]) error {
+func (UnimplementedAIServiceHandler) Stream(context.Context, *connect.Request[v1.StreamRequest], *connect.ServerStream[v1.StreamResponse]) error {
 	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.ai.v1.AIService.Stream is not implemented"))
 }
 

@@ -110,7 +110,7 @@ One stack that works end to end with zero configuration.
 | Sources and storage | `g/gitlab`, `g/gitea`, `g/git`; `s/hf`; `b/nixpacks` |
 | Functions | `f/oci`; `f/source` with Node, Bun and Python presets; both isolate runners, `f/workerd` and `f/deno`; the scheduler and queue; the in-dashboard editor |
 | Sandboxes | The sandbox API on `c/gvisor`; generated clients |
-| AI | `ai/anthropic`, `ai/openai-compat`; the MCP server; the assistant; coding workspaces and headless tasks |
+| AI | `ai/anthropic`, `ai/openai` (with `ai/openrouter`, `ai/gemini`, D110); the MCP server; the assistant; coding workspaces and headless tasks |
 | Components | Drop-in packages; the native-library shim host; the TypeScript SDK; published support tiers |
 | Other | Platform feature flags; the Sandboxes tab enabled; imports from Railway, then Heroku and CapRover; an instance status page |
 

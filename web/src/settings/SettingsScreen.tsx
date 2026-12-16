@@ -22,8 +22,10 @@ import {
   Share2,
   HardDrive,
   Asterisk,
+  Bot,
   Box,
   ChartSpline,
+  Code2,
   Command,
   FlaskConical,
   FolderGit2,
@@ -65,6 +67,7 @@ import { EmptyState } from "@/ui/empty-state";
 import { SearchInput } from "@/ui/input";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
+import { AiProvidersCard } from "./ai/ProvidersCard";
 import { ComponentFieldRow, ComponentsSettingsCard, componentsQuery, type ComponentField } from "./components-card";
 import { revealAndFlash } from "./flash";
 import { SettingLink } from "./SettingLink";
@@ -89,7 +92,13 @@ interface GroupMeta {
   title: string;
   icon: LucideIcon;
   blurb?: string;
-  preview?: () => ReactNode;
+  /** A card above the rows; ctx is the scope the screen edits at. */
+  preview?: (ctx: PreviewContext) => ReactNode;
+}
+
+interface PreviewContext {
+  scope?: string;
+  onScopeChange(scope: string | undefined): void;
 }
 
 const GROUPS: Record<string, GroupMeta> = {
@@ -113,6 +122,13 @@ const GROUPS: Record<string, GroupMeta> = {
   "ui.settings": { title: "This screen", icon: Settings2 },
   "ui.auth": { title: "Sign-in & setup", icon: KeyRound },
   "ui.mock": { title: "Demo data", icon: FlaskConical, blurb: "The in-browser backend used with ?mock=1." },
+  AI: {
+    title: "AI",
+    icon: Bot,
+    blurb: "The providers the assistant and coding tasks ask, which model and effort they use here, and how many tokens they may spend. Add several providers, also of one type, each with its own base URL and key.",
+    preview: (ctx) => <AiProvidersCard {...ctx} />,
+  },
+  Coding: { title: "Coding tasks", icon: Code2, blurb: "Agents that change your repositories in a sandbox. Which model they ask is under AI." },
   "ui.components": { title: "Components", icon: Box, blurb: "Every mounted component. Open one to change its configuration; search finds their fields too.", preview: () => <ComponentsSettingsCard /> },
   "sources.github": { title: "Sources", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
   "sources.forge": { title: "GitLab, Gitea & git", icon: GitBranch, blurb: "Sources besides GitHub: GitLab, Gitea, Forgejo and plain git with deploy keys.", preview: () => <ForgeSourcesSection /> },
@@ -487,7 +503,7 @@ export function SettingsScreen({
                 {m.blurb && !searching && <p className="mb-3 text-xs text-fg-subtle">{m.blurb}</p>}
                 <div className="overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
                   {m.preview && (!searching || (g === "ui.security" && securityHit)) && (
-                    <div className={cn((basic.length > 0 || (adv.length > 0 && showAdv)) && "border-b border-line")}>{m.preview()}</div>
+                    <div className={cn((basic.length > 0 || (adv.length > 0 && showAdv)) && "border-b border-line")}>{m.preview({ scope, onScopeChange })}</div>
                   )}
                   {basic.map((r, i) => (
                     <Fragment key={r.def.key}>
@@ -721,7 +737,7 @@ const Row = memo(function Row({ def, hit, scope }: { def: SettingDef; hit: Searc
           <span className={cn("rounded-full px-1.5 text-[10px] leading-4 font-medium transition-colors duration-200", sourceStyle[source])}>{locked ? "locked" : source}</span>
         </Tip>
         <fieldset disabled={!!locked} className={cn("flex min-w-0 items-center", (def.kind === "int" || def.kind === "float" || def.kind === "duration") && def.min !== undefined && "w-72")}>
-          <SettingControl id={id} def={def} value={value} onChange={(v, o) => void change(def, v, at, o?.debounce)} />
+          <SettingControl id={id} def={def} value={value} scope={scope} onChange={(v, o) => void change(def, v, at, o?.debounce)} />
         </fieldset>
       </div>
     </div>

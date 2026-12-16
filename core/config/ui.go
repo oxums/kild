@@ -25,6 +25,7 @@ var (
 
 	// ---- feedback ----
 	UISpinnerDelay  = NewDuration("ui.feedback.spinner_delay", 300*time.Millisecond, ui(Desc("Button spinner delay", "A button shows its spinner only when the request takes longer than this, so fast actions never flicker."), Range(0, 2000), StepOf(50), UnitOf("ms"))...)
+	UIResultHold    = NewDuration("ui.feedback.result_duration", 1800*time.Millisecond, ui(Desc("Check result", "How long a check button (Check, Test connection) shows its tick or cross before going back to its icon."), Range(300, 10_000), StepOf(100), UnitOf("ms"))...)
 	UIToastDuration = NewDuration("ui.feedback.toast_duration", 4*time.Second, ui(Desc("Toast duration", "How long a toast stays before it leaves. Hovering pauses it."), Range(1000, 30000), StepOf(500), UnitOf("ms"))...)
 	UIUndoDuration  = NewDuration("ui.feedback.undo_duration", 8*time.Second, ui(Desc("Undo window", "How long a toast with an Undo button stays."), Range(2000, 60000), StepOf(500), UnitOf("ms"))...)
 	UIToastMax      = NewInt("ui.feedback.toast_max", 3, ui(Desc("Visible toasts", "Toasts beyond this number stack behind the newest."), Range(1, 10))...)

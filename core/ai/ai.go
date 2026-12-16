@@ -24,6 +24,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
 	"github.com/lu2000luk/kild/gen/kild/ai/v1/aiv1connect"
@@ -35,26 +36,54 @@ const Kind = "ai"
 var scoped = config.In(config.ScopeWorkspace, config.ScopeProject)
 
 var (
-	SetInstance = config.NewString("ai.instance", "", scoped, config.GroupOf("AI"),
-		config.Desc("Model provider", "The ai/* instance (Anthropic, an OpenAI-compatible endpoint) the assistant and coding tasks use. Empty: the instance marked default, or the only one."))
-	SetModel = config.NewString("ai.model", "", scoped, config.GroupOf("AI"),
-		config.Desc("Model", "The model to ask, e.g. claude-opus-5-5. Empty: the provider's default model (its Default model setting)."))
-	SetEffort = config.NewEnum("ai.effort", "", []string{"", "low", "medium", "high", "xhigh", "max"}, scoped, config.GroupOf("AI"),
-		config.Desc("Effort", "How hard the model thinks. Empty: the provider's setting."))
-	SetUserKey = config.NewString("ai.user_key", "", config.In(config.ScopeUser), config.IsSecret(), config.GroupOf("AI"),
-		config.Desc("Your own API key", "Bring your own key: your requests use it instead of the instance's key. Stored sealed, never shown again or logged."))
-	SetMonthlyTokens = config.NewInt("ai.spend.monthly_tokens", 0, config.In(config.ScopeWorkspace), config.Range(0, 1e12), config.UnitOf("tokens"), config.GroupOf("AI"),
+	SetInstance = config.NewString("ai.instance", "", scoped, config.GroupOf("AI"), config.WidgetOf("ai-provider"),
+		config.Desc("Model provider", "The provider the assistant (and coding tasks, unless ai.coding.instance says otherwise) asks: an ai/* instance from Settings → AI → Providers. Empty: the provider marked default, or the only one turned on."))
+	SetModel = config.NewString("ai.model", "", scoped, config.GroupOf("AI"), config.WidgetOf("ai-model"),
+		config.Desc("Model", "The model to ask, from the provider's list or typed by name, e.g. claude-opus-5-5. Empty: the provider's default model."))
+	SetEffort = config.NewString("ai.effort", "", scoped, config.GroupOf("AI"), config.WidgetOf("ai-effort"),
+		config.Desc("Effort", "How hard the model thinks, in the provider's own levels (low, medium, high…). Empty: the provider's setting."))
+	SetCodingInstance = config.NewString("ai.coding.instance", "", scoped, config.GroupOf("AI"), config.WidgetOf("ai-provider"),
+		config.Desc("Coding tasks: provider", "The provider coding tasks ask. Empty: the same as the assistant (ai.instance)."))
+	SetCodingModel = config.NewString("ai.coding.model", "", scoped, config.GroupOf("AI"), config.WidgetOf("ai-model"),
+		config.Desc("Coding tasks: model", "The model coding tasks ask. Empty: ai.model when coding tasks use the assistant's provider, else that provider's default model."))
+	SetCodingEffort = config.NewString("ai.coding.effort", "", scoped, config.GroupOf("AI"), config.WidgetOf("ai-effort"),
+		config.Desc("Coding tasks: effort", "How hard the model thinks in coding tasks. Empty: ai.effort when coding tasks use the assistant's provider, else the provider's setting."))
+	SetUserKey = config.NewString("ai.user_key", "", config.In(config.ScopeUser), config.IsSecret(), config.GroupOf("AI"), config.IsAdvanced(),
+		config.Desc("Your own API key (any provider)", "Deprecated: set your own key per provider in Settings → AI → Providers instead. This one is sent to whichever provider answers when you have no key of your own for it. Stored sealed, never shown again or logged."))
+	SetMonthlyTokens = config.NewInt("ai.spend.monthly_tokens", 0, config.In(config.ScopeWorkspace), config.Range(0, 1e12), config.UnitOf("tokens"), config.ZeroMeans("No limit"), config.GroupOf("AI"),
 		config.Desc("Monthly token limit", "Input plus output tokens a workspace may use per calendar month (UTC) across the assistant and coding tasks. 0: no limit."))
 	SetMaxTurns = config.NewInt("ai.loop.max_turns", 40, scoped, config.Range(1, 1000), config.GroupOf("AI"),
 		config.Desc("Model turns per request", "A request stops after this many model turns (each tool round trip is one), so a confused model cannot loop forever."))
-	SetMaxTokens = config.NewInt("ai.turn.max_tokens", 0, scoped, config.Range(0, 1_000_000), config.UnitOf("tokens"), config.GroupOf("AI"),
+	SetMaxTokens = config.NewInt("ai.turn.max_tokens", 0, scoped, config.Range(0, 1_000_000), config.UnitOf("tokens"), config.ZeroMeans("Provider default"), config.GroupOf("AI"),
 		config.Desc("Longest reply", "max_tokens of each model turn. 0: the provider's setting."))
 	SetToolResultMax = config.NewInt("ai.tool_result.max_bytes", 48<<10, config.Range(1024, 10<<20), config.UnitOf("B"), config.GroupOf("AI"), config.IsAdvanced(),
 		config.Desc("Tool result size", "Longer tool results are cut (the model is told so), to keep turns inside the context window."))
+	SetTestTimeout = config.NewDuration("ai.providers.test_timeout", 20*time.Second, config.UnitOf("ms"), config.Range(1000, 300_000), config.GroupOf("AI"), config.IsAdvanced(),
+		config.Desc("Provider check timeout", "How long Test connection (and checking a key you add) waits for a provider's API before saying it did not answer."))
 )
 
+// Choice is what a scope picks for the assistant or for coding tasks: the
+// provider setting (empty: the default instance), model and effort.
+func Choice(cfg *config.Resolver, chain config.Chain, coding bool) (instance, model, effort string) {
+	instance, model, effort = SetInstance.Get(cfg, chain), SetModel.Get(cfg, chain), SetEffort.Get(cfg, chain)
+	if !coding {
+		return instance, model, effort
+	}
+	if ci := SetCodingInstance.Get(cfg, chain); ci != "" && ci != instance {
+		// Another provider: the assistant's model and effort may not exist there.
+		instance, model, effort = ci, "", ""
+	}
+	if m := SetCodingModel.Get(cfg, chain); m != "" {
+		model = m
+	}
+	if e := SetCodingEffort.Get(cfg, chain); e != "" {
+		effort = e
+	}
+	return instance, model, effort
+}
+
 // ErrNoProvider says how to set one up.
-var ErrNoProvider = errors.New("no model provider is set up: add ai/anthropic (Claude) or ai/openai-compat in Settings → Components, then pick it in Settings → AI (ai.instance)")
+var ErrNoProvider = errors.New("no model provider is set up: add one (OpenAI, OpenRouter, Anthropic or Gemini) in Settings → AI → Providers, or turn on one that is off")
 
 // Components reaches component instances (deploy.Components satisfies it).
 type Components interface {
@@ -87,13 +116,19 @@ func New(s *Service) *Service {
 	return s
 }
 
-// Provider resolves the provider instance for chain: ai.instance, the
-// default instance, or the only enabled one.
+// Provider resolves the assistant's provider instance for chain: ai.instance,
+// the default instance, or the only enabled one.
 func (s *Service) Provider(ctx context.Context, chain config.Chain) (string, error) {
+	return s.ProviderFor(ctx, chain, false)
+}
+
+// ProviderFor resolves the provider instance of the assistant or (coding) of
+// coding tasks.
+func (s *Service) ProviderFor(ctx context.Context, chain config.Chain, coding bool) (string, error) {
 	if chain == nil {
 		chain = config.Instance
 	}
-	if id := SetInstance.Get(s.Config, chain); id != "" {
+	if id, _, _ := Choice(s.Config, chain, coding); id != "" {
 		return id, nil
 	}
 	list, err := s.Components.Instances(ctx, Kind)
@@ -115,7 +150,7 @@ func (s *Service) Provider(ctx context.Context, chain config.Chain) (string, err
 	case 1:
 		return enabled[0].ID, nil
 	}
-	return "", fmt.Errorf("%w: several model providers and none is the default: mark one default in Settings → Components, or set ai.instance in Settings → AI", store.ErrInvalid)
+	return "", fmt.Errorf("%w: several model providers are on and none is the default: mark one default in Settings → AI → Providers, or pick one in Settings → AI (ai.instance)", store.ErrInvalid)
 }
 
 // Client reaches a provider instance.
@@ -134,21 +169,148 @@ func (s *Service) Client(id string) (aiv1connect.AIServiceClient, error) {
 	return c, nil
 }
 
-// Capabilities asks the provider of chain what it offers.
+// Capabilities asks the assistant's provider of chain what it offers.
 func (s *Service) Capabilities(ctx context.Context, chain config.Chain) (string, *aiv1.Capabilities, error) {
 	id, err := s.Provider(ctx, chain)
 	if err != nil {
 		return "", nil, err
 	}
+	caps, err := s.ProviderCaps(ctx, id, false, "")
+	return id, caps, err
+}
+
+// ProviderCaps asks one provider instance what it offers; refresh asks its
+// API now (the connection test), key checks a user's own key.
+func (s *Service) ProviderCaps(ctx context.Context, id string, refresh bool, key string) (*aiv1.Capabilities, error) {
 	c, err := s.Client(id)
 	if err != nil {
-		return id, nil, err
+		return nil, err
 	}
-	res, err := c.GetCapabilities(ctx, connect.NewRequest(&aiv1.GetCapabilitiesRequest{}))
+	res, err := c.GetCapabilities(ctx, connect.NewRequest(&aiv1.GetCapabilitiesRequest{Refresh: refresh, ApiKey: key}))
 	if err != nil {
-		return id, nil, fmt.Errorf("model provider %s: %w", id, err)
+		return nil, fmt.Errorf("model provider %s: %s", id, connectMessage(err))
 	}
-	return id, res.Msg.Capabilities, nil
+	return res.Msg.Capabilities, nil
+}
+
+// ---- users' own keys, one per provider instance ----
+
+// RecordUserKey is the kind of a user's own key for one provider instance
+// (id "<user>:<instance>", the key sealed in data.key).
+const RecordUserKey = "ai.user_key"
+
+type userKey struct {
+	Instance string    `json:"instance"`
+	Key      string    `json:"key"` // sealed
+	SetAt    time.Time `json:"setAt"`
+}
+
+func userKeyID(user, instance string) string { return user + ":" + instance }
+
+// SetOwnKey stores user's own key for a provider instance, sealed.
+func (s *Service) SetOwnKey(ctx context.Context, user, instance, key string) error {
+	id := userKeyID(user, instance)
+	sealed, err := s.Store.Sealer().Seal(ctx, s.Store, secrets.Instance, RecordUserKey+":"+id, []byte(key))
+	if err != nil {
+		return err
+	}
+	data, _ := json.Marshal(userKey{Instance: instance, Key: sealed, SetAt: s.Now().UTC()})
+	return s.Store.PutRecord(ctx, &store.Record{Kind: RecordUserKey, ID: id, Scope: "user", ScopeID: user, Data: data})
+}
+
+// DeleteOwnKey forgets it (no error when there was none).
+func (s *Service) DeleteOwnKey(ctx context.Context, user, instance string) error {
+	err := s.Store.DeleteRecord(ctx, RecordUserKey, userKeyID(user, instance))
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	return err
+}
+
+// eachUserKey calls fn for every stored own key (users nil: everyone's), a
+// page of 500 per query.
+func eachUserKey(ctx context.Context, ops store.Ops, users []string, fn func(id string, k userKey) error) error {
+	f := store.RecordFilter{Kind: RecordUserKey}
+	if users != nil {
+		f.Scope, f.ScopeIDs = "user", users
+	}
+	page := store.Page{Limit: 500}
+	for {
+		l, err := ops.ListRecords(ctx, f, page)
+		if err != nil {
+			return err
+		}
+		for _, r := range l.Items {
+			var k userKey
+			if json.Unmarshal(r.Data, &k) == nil && k.Instance != "" {
+				if err := fn(r.ID, k); err != nil {
+					return err
+				}
+			}
+		}
+		if l.Next == "" {
+			return nil
+		}
+		page.After = l.Next
+	}
+}
+
+// OwnKeys lists the provider instances user has a key of their own for (one query).
+func (s *Service) OwnKeys(ctx context.Context, user string) (map[string]bool, error) {
+	out := map[string]bool{}
+	err := eachUserKey(ctx, s.Store, []string{user}, func(_ string, k userKey) error { out[k.Instance] = true; return nil })
+	return out, err
+}
+
+// OwnKeyCounts is how many people stored their own key, per provider instance.
+func OwnKeyCounts(ctx context.Context, ops store.Ops) (map[string]int, error) {
+	out := map[string]int{}
+	err := eachUserKey(ctx, ops, nil, func(_ string, k userKey) error { out[k.Instance]++; return nil })
+	return out, err
+}
+
+// DeleteInstanceKeys deletes everyone's own key for a provider instance that
+// is being deleted; pass the transaction that deletes it. It returns how many.
+func DeleteInstanceKeys(ctx context.Context, ops store.Ops, instance string) (int, error) {
+	var ids []string
+	if err := eachUserKey(ctx, ops, nil, func(id string, k userKey) error {
+		if k.Instance == instance {
+			ids = append(ids, id)
+		}
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	for _, id := range ids {
+		if err := ops.DeleteRecord(ctx, RecordUserKey, id); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return 0, err
+		}
+	}
+	return len(ids), nil
+}
+
+// OwnKey is user's key for instance: theirs for it, else the deprecated
+// ai.user_key, else "".
+func (s *Service) OwnKey(ctx context.Context, user, instance string) (string, error) {
+	if user == "" {
+		return "", nil
+	}
+	rec, err := s.Store.GetRecord(ctx, RecordUserKey, userKeyID(user, instance))
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return SetUserKey.Reveal(s.Config, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeUser, ID: user}}), nil
+	case err != nil:
+		return "", err
+	}
+	var k userKey
+	if err := json.Unmarshal(rec.Data, &k); err != nil {
+		return "", err
+	}
+	plain, err := s.Store.Sealer().Open(ctx, s.Store, RecordUserKey+":"+rec.ID, k.Key)
+	if err != nil {
+		return "", fmt.Errorf("your own key for %s could not be unsealed (%v): set it again in Settings → AI → Providers", instance, err)
+	}
+	return string(plain), nil
 }
 
 // ---- spend ----
@@ -283,6 +445,8 @@ type Loop struct {
 	Emit func(LoopEvent)
 	// MaxTurns overrides ai.loop.max_turns when > 0.
 	MaxTurns int
+	// Coding: use the coding tasks' provider, model and effort (ai.coding.*).
+	Coding bool
 }
 
 // Run turns until the model stops asking for tools, a limit, or an error
@@ -298,10 +462,11 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		emit(LoopEvent{Type: "error", Text: err.Error()})
 		return "error", err
 	}
-	id, err := s.Provider(ctx, l.Chain)
+	id, err := s.ProviderFor(ctx, l.Chain, l.Coding)
 	if err != nil {
 		return fail(err)
 	}
+	_, model, effort := Choice(s.Config, l.Chain, l.Coding)
 	c, err := s.Client(id)
 	if err != nil {
 		return fail(err)
@@ -310,9 +475,9 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 	if maxTurns <= 0 {
 		maxTurns = SetMaxTurns.Get(s.Config, l.Chain)
 	}
-	key := ""
-	if l.UserID != "" {
-		key = SetUserKey.Reveal(s.Config, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeUser, ID: l.UserID}})
+	key, err := s.OwnKey(ctx, l.UserID, id)
+	if err != nil {
+		return fail(err)
 	}
 	limit := SetToolResultMax.Get(s.Config, l.Chain)
 	stop := ""
@@ -320,8 +485,8 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		if err := s.checkSpend(ctx, l.Chain, l.WorkspaceID); err != nil {
 			return fail(err)
 		}
-		req := &aiv1.StreamRequest{Model: SetModel.Get(s.Config, l.Chain), System: l.System, Messages: l.Messages, Tools: l.Tools,
-			MaxTokens: uint32(max(SetMaxTokens.Get(s.Config, l.Chain), 0)), Effort: SetEffort.Get(s.Config, l.Chain), ApiKey: key, User: l.UserID} //nolint:gosec // ranged
+		req := &aiv1.StreamRequest{Model: model, System: l.System, Messages: l.Messages, Tools: l.Tools,
+			MaxTokens: uint32(max(SetMaxTokens.Get(s.Config, l.Chain), 0)), Effort: effort, ApiKey: key, User: l.UserID} //nolint:gosec // ranged
 		done, err := s.turn(ctx, c, req, emit)
 		if err != nil {
 			return fail(fmt.Errorf("model provider %s: %w", id, err))
@@ -373,11 +538,11 @@ func (s *Service) turn(ctx context.Context, c aiv1connect.AIServiceClient, req *
 	var done *aiv1.Done
 	for st.Receive() {
 		switch ev := st.Msg().Event.(type) {
-		case *aiv1.StreamEvent_Text:
+		case *aiv1.StreamResponse_Text:
 			emit(LoopEvent{Type: "text", Text: ev.Text.Text})
-		case *aiv1.StreamEvent_ToolUse:
+		case *aiv1.StreamResponse_ToolUse:
 			emit(LoopEvent{Type: "tool_call", ToolID: ev.ToolUse.Id, Tool: ev.ToolUse.Name, Input: json.RawMessage(ev.ToolUse.Input)})
-		case *aiv1.StreamEvent_Done:
+		case *aiv1.StreamResponse_Done:
 			done = ev.Done
 		}
 	}

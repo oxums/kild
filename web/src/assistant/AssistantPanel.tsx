@@ -1,19 +1,22 @@
-// The assistant panel (docs/10 "Assistant", D106): docked at the right over
-// any screen, it never blocks the canvas. Replies stream in; each tool call
-// is one compact chip that expands to its input and result. The assistant
-// can stage changes but never apply them, which the header says and the
-// server enforces; when it staged something, a callout opens the review.
-// Context menus on messages, chips and conversations carry the primary
-// actions, which are also buttons. Springs from ui.motion.*.
+// The assistant panel (docs/10 "Assistant", D106), shaped like Linear's
+// agent panel: a card that drops down from the top bar's agent button over any
+// screen (it never blocks the canvas); minimize folds it back into the button
+// and expand makes it full height.
+// Replies stream in as plain text with Copy / Answer again / Reply under
+// them; each tool call is one compact chip that expands to its input and
+// result. The assistant can stage changes but never apply them, which the
+// empty state says and the server enforces; when it staged something, a
+// callout opens the review. Context menus on messages, chips and the header
+// carry the primary actions, which are also buttons. Springs from ui.motion.*.
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUp, ChevronDown, Copy, FileStack, MessageSquarePlus, MoreHorizontal, Pencil, Pin, PinOff, RotateCcw, ShieldCheck, Sparkles, Square, Trash2, X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Copy, FileStack, History, Maximize2, MessageSquarePlus, Minimize2, Minus, MoreHorizontal, Pencil, Pin, PinOff, Reply, RotateCcw, ShieldCheck, Trash2, X } from "lucide-react";
+import { AnimatePresence, motion, type Transition } from "motion/react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { runAction } from "@/actions/registry";
 import { useAppContext } from "@/app/context";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
-import { useSpring } from "@/lib/motion";
+import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/sandboxes/actions";
 import { useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
@@ -24,10 +27,13 @@ import { DropdownMenu } from "@/ui/dropdown";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
 import { assistantApi, type ConversationView } from "./api";
+import { AgentIcon } from "./AgentIcon";
+import { ASSISTANT_BUTTON_ID } from "./AssistantButton";
+import { Composer } from "./Composer";
 import { changedDraft, suggestionsOf, type ItemUI } from "./logic";
 import { Markdown } from "./Markdown";
 import { ToolChip } from "./ToolChip";
-import { closeAssistant, forget, loadConversation, newConversation, qks, renamed, send, setDraft, stop, useAssistant } from "./store";
+import { closeAssistant, forget, loadConversation, newConversation, openAssistant, qks, renamed, send, setMinimized, toggleExpanded, useAssistant } from "./store";
 
 function useWhere() {
   const c = useAppContext();
@@ -67,39 +73,77 @@ async function pin(v: ConversationView, pinned: boolean) {
   }
 }
 
-function conversationEntries(list: ConversationView[], current?: string): MenuEntry[] {
-  const out: MenuEntry[] = [{ kind: "item", label: "New conversation", icon: MessageSquarePlus, onSelect: newConversation }];
-  if (list.length) out.push({ kind: "separator" }, { kind: "label", label: "Recent" });
-  for (const v of list.slice(0, 30)) {
-    out.push({
-      kind: "submenu",
-      label: (v.pinned ? "📌 " : "") + v.title,
-      items: [
-        { kind: "item", label: "Open", checked: v.id === current, onSelect: () => void loadConversation(v.id) },
-        v.pinned ? { kind: "item", label: "Unpin", icon: PinOff, onSelect: () => void pin(v, false) } : { kind: "item", label: "Pin", icon: Pin, onSelect: () => void pin(v, true) },
-        { kind: "separator" },
-        { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteConversation(v) },
-      ],
-    });
-  }
-  return out;
+/** Other conversations, newest first, each with its own actions. */
+function recentEntries(list: ConversationView[], current?: string): MenuEntry[] {
+  const out: MenuEntry[] = list.slice(0, 30).map((v) => ({
+    kind: "submenu",
+    label: (v.pinned ? "📌 " : "") + v.title,
+    items: [
+      { kind: "item", label: "Open", checked: v.id === current, onSelect: () => void loadConversation(v.id) },
+      v.pinned ? { kind: "item", label: "Unpin", icon: PinOff, onSelect: () => void pin(v, false) } : { kind: "item", label: "Pin", icon: Pin, onSelect: () => void pin(v, true) },
+      { kind: "separator" },
+      { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteConversation(v) },
+    ],
+  }));
+  return out.length ? out : [{ kind: "label", label: "No chats yet" }];
 }
 
-function Message({ it, last, streaming, onRetry }: { it: ItemUI; last: boolean; streaming: boolean; onRetry(): void }) {
+/** "Today 21:03", "Yesterday 09:12", or "Mon 14 Dec 21:03". */
+function when(iso: string | undefined, now = new Date()): string {
+  const d = iso ? new Date(iso) : now;
+  const time = d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86_400_000);
+  if (diff === 0) return `Today ${time}`;
+  if (diff === 1) return `Yesterday ${time}`;
+  return `${d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" })} ${time}`;
+}
+
+/** The panel's own spring (ui.assistant.motion.*): quicker and bouncier than the shared "gentle" one. */
+function usePanelSpring(reduce: boolean): Transition {
+  const duration = useSetting("ui.assistant.motion.duration");
+  const bounce = useSetting("ui.assistant.motion.bounce");
+  const speed = useSetting("ui.motion.speed");
+  return reduce ? { type: "tween", duration: 0.15 / speed, ease: "easeOut" } : { type: "spring", duration: duration / speed, bounce };
+}
+
+/**
+ * Where the top bar's agent button is, and the window's size, live ("left,bottom,vw,vh"
+ * as a string so the snapshot is stable): the panel drops down from the button.
+ */
+function useAnchor(): { left: number; top: number; vw: number; vh: number } {
+  const snap = useSyncExternalStore(
+    (f) => (window.addEventListener("resize", f), () => window.removeEventListener("resize", f)),
+    () => {
+      const r = document.getElementById(ASSISTANT_BUTTON_ID)?.getBoundingClientRect();
+      return `${r?.left ?? window.innerWidth},${r?.bottom ?? 48},${window.innerWidth},${window.innerHeight}`;
+    },
+  );
+  const [left, top, vw, vh] = snap.split(",").map(Number) as [number, number, number, number];
+  return { left, top, vw, vh };
+}
+
+function Message({ it, prev, last, streaming, onRetry, onQuote }: { it: ItemUI; prev?: ItemUI; last: boolean; streaming: boolean; onRetry(text: string): void; onQuote(text: string): void }) {
   const spring = useSpring("bouncy");
-  const menu = useContextMenu((): MenuEntry[] => [
+  const ask = prev?.role === "user" ? prev.text : "";
+  const entries = (): MenuEntry[] => [
     { kind: "item", label: "Copy text", icon: Copy, disabled: it.text ? false : "Nothing to copy", onSelect: () => copy(it.text, "Text") },
-    ...(it.role === "user" ? [{ kind: "item", label: "Ask again", icon: RotateCcw, disabled: streaming ? "Wait for the answer" : false, onSelect: onRetry } satisfies MenuEntry] : []),
-  ]);
+    { kind: "item", label: "Reply to this", icon: Reply, disabled: it.text ? false : "Nothing to quote", onSelect: () => onQuote(it.text) },
+    it.role === "user"
+      ? { kind: "item", label: "Ask again", icon: RotateCcw, disabled: streaming ? "Wait for the answer" : false, onSelect: () => onRetry(it.text) }
+      : { kind: "item", label: "Answer again", icon: RotateCcw, disabled: streaming ? "Wait for the answer" : ask ? false : "No question to ask again", onSelect: () => onRetry(ask) },
+  ];
+  const menu = useContextMenu(entries);
   if (it.role === "user") {
     return (
-      <motion.div initial={{ opacity: 0, y: 8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring} className="flex justify-end" onContextMenu={menu}>
-        <div className="max-w-[85%] rounded-[14px] rounded-br-[5px] bg-surface-3 px-3 py-1.5 whitespace-pre-wrap text-fg">{it.text}</div>
+      <motion.div initial={{ opacity: 0, y: 8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring} style={{ originX: 1 }} className="flex justify-end" onContextMenu={menu}>
+        <div className="max-w-[85%] rounded-[12px] bg-surface-3 px-3 py-2 whitespace-pre-wrap text-fg">{it.text}</div>
       </motion.div>
     );
   }
+  const busy = last && streaming;
   return (
-    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="space-y-2 text-fg-muted" onContextMenu={menu}>
+    <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="group/msg space-y-2" onContextMenu={menu}>
       {it.tools.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
           {it.tools.map((t) => (
@@ -108,56 +152,25 @@ function Message({ it, last, streaming, onRetry }: { it: ItemUI; last: boolean; 
         </div>
       )}
       {it.text && (
-        <div className="leading-[1.55] text-fg">
+        <div className="leading-[1.6] text-fg">
           <Markdown text={it.text} />
         </div>
       )}
-      {last && streaming && !it.text && it.tools.every((t) => !t.pending) && <span className="inline-block size-1.5 animate-pulse rounded-full bg-fg-subtle" aria-label="Thinking" />}
+      {busy && !it.text && it.tools.every((t) => !t.pending) && <span className="inline-block size-1.5 animate-pulse rounded-full bg-fg-subtle" aria-label="Thinking" />}
       {it.error && (
-        <div role="alert" className="rounded-md border border-crashed/30 bg-crashed/[0.08] px-2.5 py-1.5 text-[12px] text-crashed">
+        <div role="alert" className="rounded-[10px] border border-crashed/30 bg-crashed/[0.08] px-2.5 py-1.5 text-[12px] text-crashed">
           {it.error}
         </div>
       )}
+      {/* Always the same height once the reply is done, so nothing below moves. */}
+      {!busy && it.text && (
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={spring} className="-ml-1.5 flex gap-0.5 text-fg-subtle [&_button]:size-7 [&_svg]:size-[14px]">
+          <IconButton label="Copy" icon={Copy} size="icon-sm" onClick={() => copy(it.text, "Text")} />
+          <IconButton label="Answer again" icon={RotateCcw} size="icon-sm" disabled={!ask || streaming} onClick={() => onRetry(ask)} />
+          <IconButton label="Reply to this" icon={Reply} size="icon-sm" onClick={() => onQuote(it.text)} />
+        </motion.div>
+      )}
     </motion.div>
-  );
-}
-
-function Composer({ disabled }: { disabled: string | false }) {
-  const s = useAssistant();
-  const w = useWhere();
-  const enterSends = useSetting("ui.assistant.enter_sends");
-  const ref = useRef<HTMLTextAreaElement>(null);
-  // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- focus whenever the store asks to
-  useEffect(() => ref.current?.focus(), [s.focus]);
-  const submit = () => void send(s.draft, w);
-  const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-    if (enterSends ? !e.shiftKey : e.metaKey || e.ctrlKey) {
-      e.preventDefault();
-      submit();
-    }
-  };
-  return (
-    <div className="border-t border-line p-3">
-      <div className="flex items-end gap-2 rounded-[14px] border border-line bg-surface-2 py-1.5 pr-1.5 pl-3 transition-[border-color] duration-[calc(160ms*var(--k-dur,1))] focus-within:border-line-strong">
-        <textarea
-          ref={ref}
-          rows={1}
-          value={s.draft}
-          disabled={!!disabled}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={onKey}
-          placeholder={disabled || (w.environmentId ? "Ask, or say what to change…" : "Ask about your projects…")}
-          aria-label="Message the assistant"
-          className="field-sizing-content max-h-[180px] min-h-[24px] flex-1 resize-none bg-transparent py-1 text-[13px] text-fg outline-none placeholder:text-fg-subtle disabled:cursor-not-allowed"
-        />
-        {s.streaming ? (
-          <IconButton label="Stop" icon={Square} variant="secondary" size="icon-sm" onClick={stop} className="rounded-full" />
-        ) : (
-          <IconButton label="Send" icon={ArrowUp} variant="primary" size="icon-sm" disabled={!s.draft.trim() || !!disabled} onClick={submit} className="rounded-full" />
-        )}
-      </div>
-    </div>
   );
 }
 
@@ -166,13 +179,18 @@ export function AssistantPanel() {
   const c = useAppContext();
   const w = useWhere();
   const width = useSetting("ui.assistant.width");
+  const height = useSetting("ui.assistant.height");
+  const wide = useSetting("ui.assistant.expanded_width");
   const suggestions = suggestionsOf(useSetting("ui.assistant.suggestions"));
-  const gentle = useSpring("gentle");
+  const reduce = useReduce();
+  const pop = usePanelSpring(reduce);
+  const anchor = useAnchor();
   const status = useQuery({ queryKey: qks.status(w.environmentId, w.projectId), queryFn: () => assistantApi.status(w), staleTime: 30_000, enabled: s.open });
   const list = useQuery({ queryKey: qks.list, queryFn: () => assistantApi.list(), staleTime: 30_000, enabled: s.open });
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [renaming, setRenaming] = useState(false);
+  const [started] = useState(() => new Date().toISOString());
 
   useEffect(() => {
     const el = scroller.current;
@@ -184,49 +202,60 @@ export function AssistantPanel() {
   const disabled: string | false = problem ? "Set up a model provider first" : false;
   const current = list.data?.find((v) => v.id === s.conversationId);
   const lastUser = [...s.items].reverse().find((i) => i.role === "user");
+  const title = s.title ?? "New chat";
+  // Just under the agent button, its left edge on the button's (kept 12px inside the window).
+  const top = anchor.top + 8;
+  const room = Math.max(320, anchor.vh - top - 12);
+  const size = s.expanded ? { width: Math.min(wide, anchor.vw - 24), height: room } : { width: Math.min(width, anchor.vw - 24), height: Math.min(height, room) };
+  const left = Math.max(12, Math.min(anchor.left, anchor.vw - size.width - 12));
 
   const headerEntries = (): MenuEntry[] => [
-    { kind: "item", label: "New conversation", icon: MessageSquarePlus, onSelect: newConversation },
+    { kind: "item", label: "New chat", icon: MessageSquarePlus, onSelect: newConversation },
     { kind: "item", label: "Rename…", icon: Pencil, disabled: s.conversationId ? false : "Send a message first", onSelect: () => setRenaming(true) },
     ...(current ? [current.pinned ? { kind: "item" as const, label: "Unpin", icon: PinOff, onSelect: () => void pin(current, false) } : { kind: "item" as const, label: "Pin", icon: Pin, onSelect: () => void pin(current, true) }] : []),
+    { kind: "submenu", label: "Recent chats", icon: History, items: recentEntries(list.data ?? [], s.conversationId) },
     { kind: "separator" },
-    { kind: "item", label: "Delete conversation…", icon: Trash2, danger: true, disabled: s.conversationId ? false : "Nothing to delete", onSelect: () => void deleteConversation({ id: s.conversationId!, title: s.title ?? "this conversation" }) },
-    { kind: "item", label: "Close", icon: X, shortcut: ["mod", "j"], onSelect: closeAssistant },
+    { kind: "item", label: "Delete chat…", icon: Trash2, danger: true, disabled: s.conversationId ? false : "Nothing to delete", onSelect: () => void deleteConversation({ id: s.conversationId!, title }) },
+    ...(status.data?.model ? [{ kind: "separator" as const }, { kind: "label" as const, label: `Model: ${status.data.model}` }] : []),
   ];
   const headerMenu = useContextMenu(headerEntries);
 
-  const saveTitle = async (title: string) => {
+  const saveTitle = async (next: string) => {
     setRenaming(false);
-    if (!s.conversationId || !title.trim() || title === s.title) return;
+    if (!s.conversationId || !next.trim() || next === s.title) return;
     try {
-      renamed(await assistantApi.update(s.conversationId, { title: title.trim() }));
+      renamed(await assistantApi.update(s.conversationId, { title: next.trim() }));
       void queryClient.invalidateQueries({ queryKey: qks.list });
     } catch (e) {
       toast({ title: "Couldn't rename it", description: errText(e), tone: "danger" });
     }
   };
+  const quote = (text: string) => {
+    const q = text.trim().split("\n").slice(0, 6).map((l) => `> ${l}`).join("\n");
+    openAssistant(`${q}\n\n${s.draft}`);
+  };
 
   return (
     <AnimatePresence>
-      {s.open && (
+      {s.open && !s.minimized && (
         <motion.aside
           key="assistant"
-          initial={{ x: width + 24, opacity: 0.6 }}
-          animate={{ x: 0, opacity: 1 }}
-          exit={{ x: width + 24, opacity: 0 }}
-          transition={gentle}
-          style={{ width }}
+          initial={{ opacity: 0, y: reduce ? 0 : -8, scale: reduce ? 1 : 0.94, ...size }}
+          animate={{ opacity: 1, y: 0, scale: 1, ...size }}
+          exit={{ opacity: 0, y: reduce ? 0 : -6, scale: reduce ? 1 : 0.96, transition: { duration: 0.1 } }}
+          transition={pop}
+          // Grows out of the agent button.
+          style={{ top, left, originX: Math.min(1, Math.max(0, (anchor.left + 18 - left) / size.width)), originY: 0 }}
           onKeyDown={(e) => e.key === "Escape" && !e.defaultPrevented && closeAssistant()}
           aria-label="Assistant"
-          className="fixed top-14 right-2 bottom-2 z-40 flex flex-col overflow-hidden rounded-lg border border-line bg-surface text-[13px] shadow-float"
+          className="fixed z-40 flex flex-col overflow-hidden rounded-[16px] bg-surface text-[13px] shadow-float"
         >
-          <header className="flex h-11 shrink-0 items-center gap-1 border-b border-line pr-1.5 pl-3" onContextMenu={headerMenu}>
-            <Sparkles size={15} className="shrink-0 text-accent" aria-hidden />
+          <header className="flex h-12 shrink-0 items-center gap-1 pr-2 pl-4" onContextMenu={headerMenu}>
             {renaming ? (
               <input
                 autoFocus
                 defaultValue={s.title}
-                aria-label="Conversation title"
+                aria-label="Chat title"
                 onBlur={(e) => void saveTitle(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") void saveTitle(e.currentTarget.value);
@@ -235,29 +264,23 @@ export function AssistantPanel() {
                     setRenaming(false);
                   }
                 }}
-                className="k-ring min-w-0 flex-1 rounded-xs bg-surface-2 px-1.5 py-0.5 font-medium text-fg outline-none"
+                className="k-ring min-w-0 flex-1 rounded-xs bg-surface-2 px-1.5 py-0.5 text-[14px] font-semibold text-fg outline-none"
               />
             ) : (
-              <DropdownMenu
-                entries={conversationEntries(list.data ?? [], s.conversationId)}
-                trigger={
-                  <button type="button" className="k-ring flex min-w-0 flex-1 items-center gap-1 rounded-xs px-1.5 py-0.5 text-left font-medium text-fg hover:bg-tint/[0.05]">
-                    <span className="truncate">{s.title ?? "Assistant"}</span>
-                    <ChevronDown size={13} className="shrink-0 text-fg-subtle" />
-                  </button>
-                }
-              />
+              <span
+                className="min-w-0 truncate text-[14px] font-semibold text-fg"
+                onDoubleClick={() => s.conversationId && setRenaming(true)}
+                title={s.conversationId ? "Double-click to rename" : undefined}
+              >
+                {title}
+              </span>
             )}
-            <IconButton label="New conversation" icon={MessageSquarePlus} size="icon-sm" onClick={newConversation} />
-            <DropdownMenu align="end" entries={headerEntries()} trigger={<IconButton label="More" icon={MoreHorizontal} size="icon-sm" />} />
+            {!renaming && <DropdownMenu entries={headerEntries()} trigger={<IconButton label="Chat options" icon={MoreHorizontal} size="icon-sm" />} />}
+            <div className="flex-1" />
+            <IconButton label="Minimize" icon={Minus} size="icon-sm" onClick={() => setMinimized(true)} />
+            <IconButton label={s.expanded ? "Shrink" : "Expand"} icon={s.expanded ? Minimize2 : Maximize2} size="icon-sm" onClick={toggleExpanded} />
             <IconButton label="Close" shortcut={["mod", "j"]} icon={X} size="icon-sm" onClick={closeAssistant} />
           </header>
-
-          <div className="flex shrink-0 items-center gap-1.5 border-b border-line px-3 py-1.5 text-[11.5px] text-fg-subtle">
-            <ShieldCheck size={12} className="text-live" aria-hidden />
-            <span title="It acts as you through a credential that can read and stage, never apply. The server refuses anything else.">Stages changes for your review, never applies them</span>
-            {status.data?.model && <span className="ml-auto truncate font-mono">{status.data.model}</span>}
-          </div>
 
           <div
             ref={scroller}
@@ -265,26 +288,35 @@ export function AssistantPanel() {
               const el = e.currentTarget;
               stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
             }}
-            className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 py-3"
+            className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pt-1 pb-4"
           >
             {problem && (
-              <div role="alert" className="rounded-md border border-warning/30 bg-warning/[0.08] px-3 py-2 text-[12.5px] text-fg">
+              <div role="alert" className="rounded-[10px] border border-warning/30 bg-warning/[0.08] px-3 py-2 text-[12.5px] text-fg">
                 {problem}
               </div>
             )}
             {s.items.length === 0 && !problem && (
-              <div className="pt-6">
-                <div className="mb-3 text-center text-[12.5px] text-fg-subtle">{c.envId ? "Ask about this environment, or say what to add." : "Ask anything about your projects."}</div>
-                <div className="flex flex-col gap-1.5">
+              <div className="flex min-h-full flex-col justify-end gap-3 pb-1">
+                <div className="flex flex-col items-center gap-2 pb-2 text-center">
+                  <span className="grid size-10 place-items-center rounded-full bg-accent/[0.12] text-accent">
+                    <AgentIcon size={20} aria-hidden />
+                  </span>
+                  <div className="text-[14px] font-semibold text-fg">{c.envId ? "What should we work on?" : "Ask about your projects"}</div>
+                  <div className="flex items-center gap-1.5 text-[12px] text-fg-subtle" title="It acts as you through a credential that can read and stage, never apply. The server refuses anything else.">
+                    <ShieldCheck size={12} className="text-live" aria-hidden />
+                    Stages changes for your review, never applies them
+                  </div>
+                </div>
+                <div className="flex flex-col gap-1">
                   {suggestions.map((q, i) => (
                     <motion.button
                       key={q}
                       type="button"
                       initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
-                      transition={{ ...gentle, delay: i * 0.04 }}
+                      transition={{ ...pop, delay: i * 0.03 }}
                       onClick={() => void send(q, w)}
-                      className="k-ring rounded-md border border-line px-3 py-2 text-left text-fg-muted transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-surface-2 hover:text-fg active:scale-[0.98]"
+                      className="k-ring rounded-[10px] px-3 py-2 text-left text-fg-muted transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.05] hover:text-fg active:scale-[0.98]"
                     >
                       {q}
                     </motion.button>
@@ -292,8 +324,17 @@ export function AssistantPanel() {
                 </div>
               </div>
             )}
+            {s.items.length > 0 && <div className="pt-1 text-center text-[12px] text-fg-subtle">{when(current?.createdAt ?? started)}</div>}
             {s.items.map((it, i) => (
-              <Message key={i} it={it} last={i === s.items.length - 1} streaming={s.streaming} onRetry={() => void send(it.text, w)} />
+              <Message
+                key={i}
+                it={it}
+                prev={s.items[i - 1]}
+                last={i === s.items.length - 1}
+                streaming={s.streaming}
+                onRetry={(text) => void send(text, w)}
+                onQuote={quote}
+              />
             ))}
           </div>
 
@@ -303,8 +344,8 @@ export function AssistantPanel() {
                 initial={{ opacity: 0, y: 12, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.98 }}
-                transition={gentle}
-                className="mx-3 mb-1 flex items-center gap-2 rounded-md border border-staged/40 bg-staged/[0.08] px-3 py-2"
+                transition={pop}
+                className="mx-2.5 mb-2 flex items-center gap-2 rounded-[12px] border border-staged/40 bg-staged/[0.08] px-3 py-2"
               >
                 <FileStack size={14} className="shrink-0 text-staged" aria-hidden />
                 <span className="flex-1 text-[12.5px] text-fg">Changes are staged in your draft.</span>
@@ -315,14 +356,14 @@ export function AssistantPanel() {
             )}
           </AnimatePresence>
 
-          <Composer disabled={disabled} />
           {lastUser && !s.streaming && s.items[s.items.length - 1]?.error && (
-            <div className="-mt-2 px-3 pb-2">
+            <div className="px-3 pb-1.5">
               <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => send(lastUser.text, w)}>
                 Try again
               </Button>
             </div>
           )}
+          <Composer disabled={disabled} where={w} />
         </motion.aside>
       )}
     </AnimatePresence>

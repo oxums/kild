@@ -7,7 +7,7 @@ import { resourceOf } from "@/canvas/ops";
 import type { MenuEntry } from "@/ui/menu-types";
 import { cannotApply, updateBusy } from "./logic";
 import * as ops from "./ops";
-import type { CacheProjectUsage, CacheServiceUsage, MirrorUpstream, UpdateState } from "./types";
+import type { CacheProjectUsage, CacheServiceUsage, MirrorUpstream, NodeImage, UpdateState } from "./types";
 
 const sep: MenuEntry = { kind: "separator" };
 
@@ -35,6 +35,15 @@ export function serviceMenu(projectId: string, s: CacheServiceUsage): MenuEntry[
     { kind: "item", label: "Copy id", icon: Fingerprint, onSelect: () => void ops.copy(s.id, "service id") },
     sep,
     { kind: "item", label: "Clear build cache…", icon: Eraser, danger: true, disabled: s.bytes || s.entries ? false : "Nothing cached", onSelect: () => void ops.clearCache(projectId, s.name, s.id) },
+  ];
+}
+
+export function imageMenu(im: NodeImage): MenuEntry[] {
+  return [
+    { kind: "item", label: "Copy reference", icon: ClipboardCopy, onSelect: () => void ops.copy(im.ref, "image reference") },
+    { kind: "item", label: "Copy digest", icon: Fingerprint, disabled: im.digest ? false : "No digest", onSelect: () => void ops.copy(im.digest, "digest") },
+    sep,
+    { kind: "item", label: "Remove image…", icon: Trash2, danger: true, disabled: im.inUse ? "A service runs it" : false, onSelect: () => void ops.removeImage(im.ref, im.sizeBytes) },
   ];
 }
 

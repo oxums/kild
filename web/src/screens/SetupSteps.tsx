@@ -151,9 +151,10 @@ function TailscaleRow({ check, loading, rerun }: { check?: Check; loading: boole
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[13px] text-fg">Tailscale</span>
-        <span className="block truncate text-xs text-fg-muted">{tailscaleLine(check, loading)}</span>
+        {/* Two lines reserved, so the loading line and the answer have one height. */}
+        <span className="line-clamp-2 min-h-8 text-xs text-pretty text-fg-muted">{tailscaleLine(check, loading)}</span>
       </span>
-      <span className="w-[168px] shrink-0">{check ? <CheckChip check={check} rerun={rerun} /> : <ChipSkeletons count={1} />}</span>
+      <span className="w-[148px] shrink-0">{check ? <CheckChip check={check} rerun={rerun} bare /> : <ChipSkeletons count={1} />}</span>
     </div>
   );
 }

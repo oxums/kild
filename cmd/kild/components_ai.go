@@ -1,9 +1,12 @@
 package main
 
-// P3 model providers (D99): ai/anthropic (Claude through the Messages API)
-// and ai/openai-compat (any Chat Completions endpoint). ai/fake is in
-// conformance.go with the other fakes.
+// Model providers (D105, D110): ai/openai (Responses API, or any
+// OpenAI-compatible server through Chat Completions), ai/openrouter,
+// ai/anthropic (Messages API) and ai/gemini (Gemini API). Each registers
+// itself in init. ai/fake is in conformance.go with the other fakes.
 import (
 	_ "github.com/lu2000luk/kild/plugins/ai/anthropic"
-	_ "github.com/lu2000luk/kild/plugins/ai/openaicompat"
+	_ "github.com/lu2000luk/kild/plugins/ai/gemini"
+	_ "github.com/lu2000luk/kild/plugins/ai/openai"
+	_ "github.com/lu2000luk/kild/plugins/ai/openrouter"
 )

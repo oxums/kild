@@ -236,8 +236,14 @@ export function Surface(props: SurfaceProps) {
       m.style.height = `${r.h}px`;
       const z = store.vp.zoom;
       const wr = { x: (r.x - store.vp.x) / z, y: (r.y - store.vp.y) / z, w: r.w / z, h: r.h / z };
-      const hits = marqueeHits(store.rects(), wr, getSetting("ui.canvas.marquee.mode") === "enclose" ? "enclose" : "touch");
-      store.setSelected([...g.base, ...hits]);
+      const mode = getSetting("ui.canvas.marquee.mode") === "enclose" ? "enclose" : "touch";
+      const hits = marqueeHits(store.rects(), wr, mode);
+      // Attachment tabs (attached volumes) aren't nodes: hit-test their boxes on screen.
+      const tabs = [...(root.current?.querySelectorAll<HTMLElement>("[data-select-id]") ?? [])].map((el) => {
+        const box = el.getBoundingClientRect();
+        return { id: el.dataset.selectId!, rect: { x: box.left - store.origin.x, y: box.top - store.origin.y, w: box.width, h: box.height } };
+      });
+      store.setSelected([...g.base, ...hits, ...marqueeHits(tabs, r, mode)]);
       return;
     }
     if (g.kind === "press") {

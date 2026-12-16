@@ -170,7 +170,8 @@ export const popupClass = cn(
 );
 
 /** A host/network chip: glyph, title, value. Hover or click shows the detail popover. */
-export function CheckChip({ check, index = 0, rerun, celebrate }: { check: Check; index?: number; rerun?: () => void; celebrate?: number }) {
+/** `bare` drops the label, for a row that already names the check. */
+export function CheckChip({ check, index = 0, rerun, celebrate, bare }: { check: Check; index?: number; rerun?: () => void; celebrate?: number; bare?: boolean }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const delay = useSetting("ui.feedback.tooltip_delay");
@@ -203,7 +204,7 @@ export function CheckChip({ check, index = 0, rerun, celebrate }: { check: Check
         >
           {celebrate ? <Shine key={celebrate} delay={index * stagger} /> : null}
           <StatusGlyph status={check.status} size={13} />
-          <span className="shrink-0 text-fg">{chipLabel(check)}</span>
+          {!bare && <span className="shrink-0 text-fg">{chipLabel(check)}</span>}
           <span className="ml-auto min-w-0 truncate font-mono text-[11px] text-fg-muted">{check.value ?? statusWord[check.status]}</span>
         </Popover.Trigger>
         <Popover.Portal>

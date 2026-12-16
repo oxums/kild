@@ -98,6 +98,30 @@ export interface MirrorsView {
   problems?: string[];
 }
 
+/** One image in the node's image store (GET /v1/cache/images). */
+export interface NodeImage {
+  ref: string;
+  digest: string;
+  sizeBytes: number;
+  createdAt?: string;
+  /** A workload references it; pruning keeps it. */
+  inUse: boolean;
+}
+
+export interface NodeImages {
+  /** Largest first. */
+  images: NodeImage[];
+  totalBytes: number;
+  inUseBytes: number;
+  unusedBytes: number;
+  unused: number;
+}
+
+export interface ImagesPruned {
+  removed: string[];
+  reclaimedBytes: number;
+}
+
 export interface MirrorHost {
   upstream: string;
   mirror: string;

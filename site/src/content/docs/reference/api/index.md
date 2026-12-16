@@ -31,19 +31,22 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 
 | Group | Operations |
 |---|---|
+| [AI](/reference/api/ai/) | 5 |
 | [Activity](/reference/api/activity/) | 1 |
 | [Admin](/reference/api/admin/) | 2 |
+| [Assistant](/reference/api/assistant/) | 6 |
 | [Audit](/reference/api/audit/) | 3 |
 | [Auth](/reference/api/auth/) | 10 |
 | [Automatic updates](/reference/api/automatic-updates/) | 7 |
 | [Backups](/reference/api/backups/) | 31 |
 | [Buckets](/reference/api/buckets/) | 13 |
-| [Build cache](/reference/api/build-cache/) | 3 |
+| [Build cache](/reference/api/build-cache/) | 6 |
 | [Builds](/reference/api/builds/) | 5 |
 | [Canvas](/reference/api/canvas/) | 7 |
 | [Certificates](/reference/api/certificates/) | 5 |
 | [Changes](/reference/api/changes/) | 5 |
-| [Components](/reference/api/components/) | 14 |
+| [Coding](/reference/api/coding/) | 7 |
+| [Components](/reference/api/components/) | 19 |
 | [Cron](/reference/api/cron/) | 3 |
 | [Cron monitoring](/reference/api/cron-monitoring/) | 3 |
 | [Cron monitoring: pings](/reference/api/cron-monitoring-pings/) | 4 |
@@ -52,26 +55,34 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Deploy gates](/reference/api/deploy-gates/) | 10 |
 | [Deployments](/reference/api/deployments/) | 10 |
 | [Doctor](/reference/api/doctor/) | 2 |
+| [Egress](/reference/api/egress/) | 6 |
 | [Environments](/reference/api/environments/) | 35 |
+| [Feature flags](/reference/api/feature-flags/) | 3 |
 | [Files](/reference/api/files/) | 10 |
+| [Functions](/reference/api/functions/) | 8 |
+| [Imports](/reference/api/imports/) | 2 |
 | [Infrastructure as code](/reference/api/infrastructure-as-code/) | 4 |
 | [Live](/reference/api/live/) | 3 |
+| [MCP](/reference/api/mcp/) | 1 |
 | [Memory](/reference/api/memory/) | 1 |
 | [Meta](/reference/api/meta/) | 1 |
 | [Monitors](/reference/api/monitors/) | 13 |
-| [Networking](/reference/api/networking/) | 1 |
+| [Networking](/reference/api/networking/) | 3 |
 | [Notifications](/reference/api/notifications/) | 22 |
 | [Observability](/reference/api/observability/) | 11 |
 | [Previews](/reference/api/previews/) | 3 |
 | [Projects](/reference/api/projects/) | 5 |
+| [Queues](/reference/api/queues/) | 5 |
 | [Registry cache](/reference/api/registry-cache/) | 5 |
-| [Router](/reference/api/router/) | 8 |
+| [Router](/reference/api/router/) | 9 |
+| [Sandboxes](/reference/api/sandboxes/) | 13 |
 | [Security](/reference/api/security/) | 4 |
 | [Settings](/reference/api/settings/) | 4 |
 | [Setup](/reference/api/setup/) | 2 |
 | [Shell](/reference/api/shell/) | 7 |
 | [Single sign-on](/reference/api/single-sign-on/) | 13 |
-| [Sources](/reference/api/sources/) | 3 |
+| [Sources](/reference/api/sources/) | 7 |
+| [Status page](/reference/api/status-page/) | 5 |
 | [Superuser setup](/reference/api/superuser-setup/) | 2 |
 | [Team](/reference/api/team/) | 17 |
 | [Templates](/reference/api/templates/) | 5 |
@@ -84,4 +95,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-382 operations in all.
+458 operations in all.

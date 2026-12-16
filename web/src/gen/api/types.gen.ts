@@ -7,9 +7,113 @@ export type ClientOptions = {
 export type AiModel = {
     contextTokens: number;
     default: boolean;
+    /**
+     * This model's effort values, lowest first; empty: it has no effort setting.
+     */
+    effortLevels: Array<string> | null;
     id: string;
     maxOutputTokens: number;
     name: string;
+    /**
+     * A short note from the provider: price per million tokens in and out, deprecated, preview.
+     */
+    note?: string;
+};
+
+export type AiProvider = {
+    /**
+     * It can answer now.
+     */
+    available: boolean;
+    /**
+     * Its API URL (admins only).
+     */
+    baseUrl?: string;
+    /**
+     * ai/openai, ai/openrouter, ai/anthropic, ai/gemini…
+     */
+    component: string;
+    defaultEffort?: string;
+    defaultModel?: string;
+    /**
+     * The component's name, e.g. OpenAI.
+     */
+    displayName: string;
+    /**
+     * The effort values it accepts, lowest first; empty: no effort control.
+     */
+    effortLevels: Array<string> | null;
+    enabled: boolean;
+    /**
+     * A Lucide name, or svgl:<slug> for a logo.
+     */
+    icon?: string;
+    id: string;
+    isDefault: boolean;
+    models: Array<AiModel> | null;
+    /**
+     * The models came from the provider's API, not the configured or built-in list.
+     */
+    modelsLive: boolean;
+    name: string;
+    /**
+     * You stored a key of your own for it.
+     */
+    ownKey: boolean;
+    /**
+     * How many people stored their own key for it (admins only). Deleting the provider deletes those keys too.
+     */
+    ownKeyCount?: number;
+    /**
+     * Why it can't answer, and the fix.
+     */
+    problem?: string;
+    promptCaching: boolean;
+    state: string;
+    stateMessage?: string;
+    /**
+     * The provider kind it reports: openai, openrouter, anthropic, gemini, fake.
+     */
+    type: string;
+};
+
+export type AiProviderTest = {
+    latencyMs: number;
+    /**
+     * What happened; on failure why and the fix.
+     */
+    message: string;
+    ok: boolean;
+    provider: AiProvider;
+};
+
+export type AiProviders = {
+    assistant: AiSelection;
+    /**
+     * You may add, configure and remove providers (the components API).
+     */
+    canManage: boolean;
+    coding: AiSelection;
+    items: Array<AiProvider> | null;
+};
+
+export type AiSelection = {
+    /**
+     * The effort asked (the setting, else the provider's).
+     */
+    effort?: string;
+    /**
+     * The model asked (the setting, else the provider's default).
+     */
+    model?: string;
+    /**
+     * Why no provider resolves here, and the fix.
+     */
+    problem?: string;
+    /**
+     * The instance asked.
+     */
+    provider?: string;
 };
 
 export type AiStatus = {
@@ -43,7 +147,7 @@ export type AiStatus = {
      */
     provider?: string;
     /**
-     * anthropic, openai-compat, fake…
+     * openai, openrouter, anthropic, gemini, fake…
      */
     providerKind?: string;
     /**
@@ -1995,6 +2099,8 @@ export type Def = {
     step?: number;
     title: string;
     unit?: string;
+    widget?: string;
+    zero?: string;
 };
 
 export type DelInBody = {
@@ -4427,6 +4533,13 @@ export type Item = {
     time: string;
 };
 
+export type KeyInBody = {
+    /**
+     * Your API key for this provider. Stored sealed, never shown again or logged.
+     */
+    key: string;
+};
+
 export type LayoutInBody = {
     /**
      * Note id → new place (and size).
@@ -5185,6 +5298,37 @@ export type NewTask = {
      * Pull request title. Default: the prompt's first line.
      */
     title?: string;
+};
+
+export type NodeImage = {
+    createdAt?: string;
+    digest: string;
+    /**
+     * A workload references it; pruning keeps it.
+     */
+    inUse: boolean;
+    /**
+     * Normalised reference, e.g. docker.io/library/nginx:alpine.
+     */
+    ref: string;
+    /**
+     * Unpacked size for this node's platform.
+     */
+    sizeBytes: number;
+};
+
+export type NodeImages = {
+    /**
+     * Largest first.
+     */
+    images: Array<NodeImage> | null;
+    inUseBytes: number;
+    totalBytes: number;
+    /**
+     * Images no workload uses.
+     */
+    unused: number;
+    unusedBytes: number;
 };
 
 export type Note = {
@@ -5963,6 +6107,21 @@ export type PruneInBody = {
      * Only this service's scopes.
      */
     serviceId?: string;
+};
+
+export type PruneInBody1 = {
+    /**
+     * Only report what would go.
+     */
+    dryRun?: boolean;
+};
+
+export type PruneOutBody = {
+    /**
+     * Estimate: the removed images' sizes.
+     */
+    reclaimedBytes: number;
+    removed: Array<string> | null;
 };
 
 export type PublicOutBody = {
@@ -10670,12 +10829,135 @@ export type RollbackUpdateResponses = {
 
 export type RollbackUpdateResponse = RollbackUpdateResponses[keyof RollbackUpdateResponses];
 
+export type ListAiProvidersData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Resolve the choice for this workspace.
+         */
+        workspaceId?: string;
+        projectId?: string;
+        environmentId?: string;
+    };
+    url: '/v1/ai/providers';
+};
+
+export type ListAiProvidersErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAiProvidersError = ListAiProvidersErrors[keyof ListAiProvidersErrors];
+
+export type ListAiProvidersResponses = {
+    /**
+     * OK
+     */
+    200: AiProviders;
+};
+
+export type ListAiProvidersResponse = ListAiProvidersResponses[keyof ListAiProvidersResponses];
+
+export type DeleteAiProviderKeyData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/ai/providers/{id}/key';
+};
+
+export type DeleteAiProviderKeyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteAiProviderKeyError = DeleteAiProviderKeyErrors[keyof DeleteAiProviderKeyErrors];
+
+export type DeleteAiProviderKeyResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteAiProviderKeyResponse = DeleteAiProviderKeyResponses[keyof DeleteAiProviderKeyResponses];
+
+export type SetAiProviderKeyData = {
+    body: KeyInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/ai/providers/{id}/key';
+};
+
+export type SetAiProviderKeyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetAiProviderKeyError = SetAiProviderKeyErrors[keyof SetAiProviderKeyErrors];
+
+export type SetAiProviderKeyResponses = {
+    /**
+     * OK
+     */
+    200: AiProviderTest;
+};
+
+export type SetAiProviderKeyResponse = SetAiProviderKeyResponses[keyof SetAiProviderKeyResponses];
+
+export type TestAiProviderData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/ai/providers/{id}/test';
+};
+
+export type TestAiProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TestAiProviderError = TestAiProviderErrors[keyof TestAiProviderErrors];
+
+export type TestAiProviderResponses = {
+    /**
+     * OK
+     */
+    200: AiProviderTest;
+};
+
+export type TestAiProviderResponse = TestAiProviderResponses[keyof TestAiProviderResponses];
+
 export type GetAiStatusData = {
     body?: never;
     path?: never;
     query?: {
         environmentId?: string;
         projectId?: string;
+        /**
+         * A workspace, when no environment or project is given (its spend and limit).
+         */
+        workspaceId?: string;
     };
     url: '/v1/ai/status';
 };
@@ -11379,6 +11661,86 @@ export type DetectBuildPlanResponses = {
 };
 
 export type DetectBuildPlanResponse = DetectBuildPlanResponses[keyof DetectBuildPlanResponses];
+
+export type RemoveNodeImageData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The image reference, as listed.
+         */
+        ref: string;
+    };
+    url: '/v1/cache/images';
+};
+
+export type RemoveNodeImageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemoveNodeImageError = RemoveNodeImageErrors[keyof RemoveNodeImageErrors];
+
+export type RemoveNodeImageResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveNodeImageResponse = RemoveNodeImageResponses[keyof RemoveNodeImageResponses];
+
+export type ListNodeImagesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/cache/images';
+};
+
+export type ListNodeImagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListNodeImagesError = ListNodeImagesErrors[keyof ListNodeImagesErrors];
+
+export type ListNodeImagesResponses = {
+    /**
+     * OK
+     */
+    200: NodeImages;
+};
+
+export type ListNodeImagesResponse = ListNodeImagesResponses[keyof ListNodeImagesResponses];
+
+export type PruneNodeImagesData = {
+    body: PruneInBody1;
+    path?: never;
+    query?: never;
+    url: '/v1/cache/images/prune';
+};
+
+export type PruneNodeImagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PruneNodeImagesError = PruneNodeImagesErrors[keyof PruneNodeImagesErrors];
+
+export type PruneNodeImagesResponses = {
+    /**
+     * OK
+     */
+    200: PruneOutBody;
+};
+
+export type PruneNodeImagesResponse = PruneNodeImagesResponses[keyof PruneNodeImagesResponses];
 
 export type ListMirrorsData = {
     body?: never;

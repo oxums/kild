@@ -18,6 +18,8 @@ export interface SelectItem<T extends string> {
   badgeTone?: "accent" | "warn" | "neutral";
   /** Trailing content of the description line, e.g. a Docs link. Clicks on it don't select the row. */
   extra?: ReactNode;
+  /** Shown but not selectable (say why in description). */
+  disabled?: boolean;
 }
 
 const tones = {
@@ -117,10 +119,11 @@ export function Select<T extends string>({
                 <Base.Item
                   key={it.value}
                   value={it.value}
+                  disabled={it.disabled}
                   className={cn(
                     "group flex cursor-default items-center gap-2 rounded-sm pr-2 pl-1.5 text-[13px] outline-none select-none",
                     rich ? "py-1" : density === "comfortable" ? "h-[30px]" : "h-[26px]",
-                    "data-highlighted:bg-tint/[0.08] data-selected:bg-accent/[0.14] data-selected:data-highlighted:bg-accent/[0.22]",
+                    "data-highlighted:bg-tint/[0.08] data-selected:bg-accent/[0.14] data-selected:data-highlighted:bg-accent/[0.22] data-disabled:opacity-45",
                   )}
                 >
                   {/* One slot: the check takes the icon's place on the selected row (as in context menus). */}

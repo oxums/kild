@@ -24,7 +24,7 @@ import type { Message as Message$1 } from "@bufbuild/protobuf";
  * Describes the file kild/ai/v1/ai.proto.
  */
 export const file_kild_ai_v1_ai: GenFile = /*@__PURE__*/
-  fileDesc("ChNraWxkL2FpL3YxL2FpLnByb3RvEgpraWxkLmFpLnYxIn8KBU1vZGVsEgoKAmlkGAEgASgJEhQKDGRpc3BsYXlfbmFtZRgCIAEoCRIWCg5jb250ZXh0X3Rva2VucxgDIAEoBBIZChFtYXhfb3V0cHV0X3Rva2VucxgEIAEoBBINCgV0b29scxgFIAEoCBISCgppc19kZWZhdWx0GAYgASgIIrwBCgxDYXBhYmlsaXRpZXMSIQoGbW9kZWxzGAEgAygLMhEua2lsZC5haS52MS5Nb2RlbBIVCg1kZWZhdWx0X21vZGVsGAIgASgJEhEKCWF2YWlsYWJsZRgDIAEoCBIaChJ1bmF2YWlsYWJsZV9yZWFzb24YBCABKAkSFgoOcHJvbXB0X2NhY2hpbmcYBSABKAgSGQoRZXhhY3RfdG9rZW5fY291bnQYBiABKAgSEAoIcHJvdmlkZXIYByABKAkiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJJChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRIuCgxjYXBhYmlsaXRpZXMYASABKAsyGC5raWxkLmFpLnYxLkNhcGFiaWxpdGllcyI/CgRUb29sEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSFAoMaW5wdXRfc2NoZW1hGAMgASgMIqkBCgVCbG9jaxIjCgR0eXBlGAEgASgOMhUua2lsZC5haS52MS5CbG9ja1R5cGUSDAoEdGV4dBgCIAEoCRIKCgJpZBgDIAEoCRIMCgRuYW1lGAQgASgJEg0KBWlucHV0GAUgASgMEhMKC3Rvb2xfdXNlX2lkGAYgASgJEhAKCGlzX2Vycm9yGAcgASgIEgsKA3JhdxgIIAEoDBIQCghwcm92aWRlchgJIAEoCSI7CgdNZXNzYWdlEgwKBHJvbGUYASABKAkSIgoHY29udGVudBgCIAMoCzIRLmtpbGQuYWkudjEuQmxvY2siuQEKDVN0cmVhbVJlcXVlc3QSDQoFbW9kZWwYASABKAkSDgoGc3lzdGVtGAIgASgJEiUKCG1lc3NhZ2VzGAMgAygLMhMua2lsZC5haS52MS5NZXNzYWdlEh8KBXRvb2xzGAQgAygLMhAua2lsZC5haS52MS5Ub29sEhIKCm1heF90b2tlbnMYBSABKA0SDgoGZWZmb3J0GAYgASgJEg8KB2FwaV9rZXkYByABKAkSDAoEdXNlchgIIAEoCSJrCgVVc2FnZRIUCgxpbnB1dF90b2tlbnMYASABKAQSFQoNb3V0cHV0X3Rva2VucxgCIAEoBBIZChFjYWNoZV9yZWFkX3Rva2VucxgDIAEoBBIaChJjYWNoZV93cml0ZV90b2tlbnMYBCABKAQiGQoJVGV4dERlbHRhEgwKBHRleHQYASABKAkigwEKBERvbmUSJAoHbWVzc2FnZRgBIAEoCzITLmtpbGQuYWkudjEuTWVzc2FnZRITCgtzdG9wX3JlYXNvbhgCIAEoCRIgCgV1c2FnZRgDIAEoCzIRLmtpbGQuYWkudjEuVXNhZ2USDwoHcmVmdXNhbBgEIAEoCRINCgVtb2RlbBgFIAEoCSKGAQoLU3RyZWFtRXZlbnQSJQoEdGV4dBgBIAEoCzIVLmtpbGQuYWkudjEuVGV4dERlbHRhSAASJQoIdG9vbF91c2UYAiABKAsyES5raWxkLmFpLnYxLkJsb2NrSAASIAoEZG9uZRgDIAEoCzIQLmtpbGQuYWkudjEuRG9uZUgAQgcKBWV2ZW50IowBChJDb3VudFRva2Vuc1JlcXVlc3QSDQoFbW9kZWwYASABKAkSDgoGc3lzdGVtGAIgASgJEiUKCG1lc3NhZ2VzGAMgAygLMhMua2lsZC5haS52MS5NZXNzYWdlEh8KBXRvb2xzGAQgAygLMhAua2lsZC5haS52MS5Ub29sEg8KB2FwaV9rZXkYBSABKAkiOgoTQ291bnRUb2tlbnNSZXNwb25zZRIUCgxpbnB1dF90b2tlbnMYASABKAQSDQoFZXhhY3QYAiABKAgqiAEKCUJsb2NrVHlwZRIaChZCTE9DS19UWVBFX1VOU1BFQ0lGSUVEEAASEwoPQkxPQ0tfVFlQRV9URVhUEAESFwoTQkxPQ0tfVFlQRV9UT09MX1VTRRACEhoKFkJMT0NLX1RZUEVfVE9PTF9SRVNVTFQQAxIVChFCTE9DS19UWVBFX09QQVFVRRAEMvcBCglBSVNlcnZpY2USWgoPR2V0Q2FwYWJpbGl0aWVzEiIua2lsZC5haS52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0GiMua2lsZC5haS52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRI+CgZTdHJlYW0SGS5raWxkLmFpLnYxLlN0cmVhbVJlcXVlc3QaFy5raWxkLmFpLnYxLlN0cmVhbUV2ZW50MAESTgoLQ291bnRUb2tlbnMSHi5raWxkLmFpLnYxLkNvdW50VG9rZW5zUmVxdWVzdBofLmtpbGQuYWkudjEuQ291bnRUb2tlbnNSZXNwb25zZUIvWi1naXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL2FpL3YxO2FpdjFiBnByb3RvMw");
+  fileDesc("ChNraWxkL2FpL3YxL2FpLnByb3RvEgpraWxkLmFpLnYxIqQBCgVNb2RlbBIKCgJpZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSFgoOY29udGV4dF90b2tlbnMYAyABKAQSGQoRbWF4X291dHB1dF90b2tlbnMYBCABKAQSDQoFdG9vbHMYBSABKAgSEgoKaXNfZGVmYXVsdBgGIAEoCBIVCg1lZmZvcnRfbGV2ZWxzGAcgAygJEgwKBG5vdGUYCCABKAkigAIKDENhcGFiaWxpdGllcxIhCgZtb2RlbHMYASADKAsyES5raWxkLmFpLnYxLk1vZGVsEhUKDWRlZmF1bHRfbW9kZWwYAiABKAkSEQoJYXZhaWxhYmxlGAMgASgIEhoKEnVuYXZhaWxhYmxlX3JlYXNvbhgEIAEoCRIWCg5wcm9tcHRfY2FjaGluZxgFIAEoCBIZChFleGFjdF90b2tlbl9jb3VudBgGIAEoCBIQCghwcm92aWRlchgHIAEoCRIVCg1lZmZvcnRfbGV2ZWxzGAggAygJEhYKDmRlZmF1bHRfZWZmb3J0GAkgASgJEhMKC21vZGVsc19saXZlGAogASgIIjoKFkdldENhcGFiaWxpdGllc1JlcXVlc3QSDwoHcmVmcmVzaBgBIAEoCBIPCgdhcGlfa2V5GAIgASgJIkkKF0dldENhcGFiaWxpdGllc1Jlc3BvbnNlEi4KDGNhcGFiaWxpdGllcxgBIAEoCzIYLmtpbGQuYWkudjEuQ2FwYWJpbGl0aWVzIj8KBFRvb2wSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIUCgxpbnB1dF9zY2hlbWEYAyABKAwiqQEKBUJsb2NrEiMKBHR5cGUYASABKA4yFS5raWxkLmFpLnYxLkJsb2NrVHlwZRIMCgR0ZXh0GAIgASgJEgoKAmlkGAMgASgJEgwKBG5hbWUYBCABKAkSDQoFaW5wdXQYBSABKAwSEwoLdG9vbF91c2VfaWQYBiABKAkSEAoIaXNfZXJyb3IYByABKAgSCwoDcmF3GAggASgMEhAKCHByb3ZpZGVyGAkgASgJIjsKB01lc3NhZ2USDAoEcm9sZRgBIAEoCRIiCgdjb250ZW50GAIgAygLMhEua2lsZC5haS52MS5CbG9jayK5AQoNU3RyZWFtUmVxdWVzdBINCgVtb2RlbBgBIAEoCRIOCgZzeXN0ZW0YAiABKAkSJQoIbWVzc2FnZXMYAyADKAsyEy5raWxkLmFpLnYxLk1lc3NhZ2USHwoFdG9vbHMYBCADKAsyEC5raWxkLmFpLnYxLlRvb2wSEgoKbWF4X3Rva2VucxgFIAEoDRIOCgZlZmZvcnQYBiABKAkSDwoHYXBpX2tleRgHIAEoCRIMCgR1c2VyGAggASgJImsKBVVzYWdlEhQKDGlucHV0X3Rva2VucxgBIAEoBBIVCg1vdXRwdXRfdG9rZW5zGAIgASgEEhkKEWNhY2hlX3JlYWRfdG9rZW5zGAMgASgEEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgEIAEoBCIZCglUZXh0RGVsdGESDAoEdGV4dBgBIAEoCSKDAQoERG9uZRIkCgdtZXNzYWdlGAEgASgLMhMua2lsZC5haS52MS5NZXNzYWdlEhMKC3N0b3BfcmVhc29uGAIgASgJEiAKBXVzYWdlGAMgASgLMhEua2lsZC5haS52MS5Vc2FnZRIPCgdyZWZ1c2FsGAQgASgJEg0KBW1vZGVsGAUgASgJIokBCg5TdHJlYW1SZXNwb25zZRIlCgR0ZXh0GAEgASgLMhUua2lsZC5haS52MS5UZXh0RGVsdGFIABIlCgh0b29sX3VzZRgCIAEoCzIRLmtpbGQuYWkudjEuQmxvY2tIABIgCgRkb25lGAMgASgLMhAua2lsZC5haS52MS5Eb25lSABCBwoFZXZlbnQijAEKEkNvdW50VG9rZW5zUmVxdWVzdBINCgVtb2RlbBgBIAEoCRIOCgZzeXN0ZW0YAiABKAkSJQoIbWVzc2FnZXMYAyADKAsyEy5raWxkLmFpLnYxLk1lc3NhZ2USHwoFdG9vbHMYBCADKAsyEC5raWxkLmFpLnYxLlRvb2wSDwoHYXBpX2tleRgFIAEoCSI6ChNDb3VudFRva2Vuc1Jlc3BvbnNlEhQKDGlucHV0X3Rva2VucxgBIAEoBBINCgVleGFjdBgCIAEoCCqIAQoJQmxvY2tUeXBlEhoKFkJMT0NLX1RZUEVfVU5TUEVDSUZJRUQQABITCg9CTE9DS19UWVBFX1RFWFQQARIXChNCTE9DS19UWVBFX1RPT0xfVVNFEAISGgoWQkxPQ0tfVFlQRV9UT09MX1JFU1VMVBADEhUKEUJMT0NLX1RZUEVfT1BBUVVFEAQy+gEKCUFJU2VydmljZRJaCg9HZXRDYXBhYmlsaXRpZXMSIi5raWxkLmFpLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaIy5raWxkLmFpLnYxLkdldENhcGFiaWxpdGllc1Jlc3BvbnNlEkEKBlN0cmVhbRIZLmtpbGQuYWkudjEuU3RyZWFtUmVxdWVzdBoaLmtpbGQuYWkudjEuU3RyZWFtUmVzcG9uc2UwARJOCgtDb3VudFRva2VucxIeLmtpbGQuYWkudjEuQ291bnRUb2tlbnNSZXF1ZXN0Gh8ua2lsZC5haS52MS5Db3VudFRva2Vuc1Jlc3BvbnNlQi9aLWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvYWkvdjE7YWl2MWIGcHJvdG8z");
 
 /**
  * @generated from message kild.ai.v1.Model
@@ -61,6 +61,23 @@ export type Model = Message$1<"kild.ai.v1.Model"> & {
    * @generated from field: bool is_default = 6;
    */
   isDefault: boolean;
+
+  /**
+   * The effort values this model accepts (StreamRequest.effort), lowest
+   * first; empty: the model has no effort setting. Capabilities.effort_levels
+   * is the default model's, for models a caller names that are not listed.
+   *
+   * @generated from field: repeated string effort_levels = 7;
+   */
+  effortLevels: string[];
+
+  /**
+   * A short note shown next to the model: price per million tokens in and
+   * out ("$3/M in · $15/M out", "free"), "deprecated", "preview". Empty: none.
+   *
+   * @generated from field: string note = 8;
+   */
+  note: string;
 };
 
 /**
@@ -110,11 +127,34 @@ export type Capabilities = Message$1<"kild.ai.v1.Capabilities"> & {
   exactTokenCount: boolean;
 
   /**
-   * "anthropic", "openai-compat", "fake"
+   * "anthropic", "openai", "openrouter", "gemini", "fake"
    *
    * @generated from field: string provider = 7;
    */
   provider: string;
+
+  /**
+   * The effort values the provider accepts (StreamRequest.effort), lowest
+   * first; empty when it has no such control.
+   *
+   * @generated from field: repeated string effort_levels = 8;
+   */
+  effortLevels: string[];
+
+  /**
+   * the instance's own effort setting; empty: the model's
+   *
+   * @generated from field: string default_effort = 9;
+   */
+  defaultEffort: string;
+
+  /**
+   * True when models came from the provider's API (GET /models or the like),
+   * false when they are the instance's configured or built-in fallback list.
+   *
+   * @generated from field: bool models_live = 10;
+   */
+  modelsLive: boolean;
 };
 
 /**
@@ -128,6 +168,21 @@ export const CapabilitiesSchema: GenMessage<Capabilities> = /*@__PURE__*/
  * @generated from message kild.ai.v1.GetCapabilitiesRequest
  */
 export type GetCapabilitiesRequest = Message$1<"kild.ai.v1.GetCapabilitiesRequest"> & {
+  /**
+   * Ask the provider's API now (models, key) instead of answering from the
+   * config and a cached model list: the "Test connection" path. A failure
+   * comes back as available false with the reason, not as an error.
+   *
+   * @generated from field: bool refresh = 1;
+   */
+  refresh: boolean;
+
+  /**
+   * A user's own key: check it and list what it may use. Never logged.
+   *
+   * @generated from field: string api_key = 2;
+   */
+  apiKey: string;
 };
 
 /**
@@ -443,11 +498,11 @@ export const DoneSchema: GenMessage<Done> = /*@__PURE__*/
   messageDesc(file_kild_ai_v1_ai, 10);
 
 /**
- * @generated from message kild.ai.v1.StreamEvent
+ * @generated from message kild.ai.v1.StreamResponse
  */
-export type StreamEvent = Message$1<"kild.ai.v1.StreamEvent"> & {
+export type StreamResponse = Message$1<"kild.ai.v1.StreamResponse"> & {
   /**
-   * @generated from oneof kild.ai.v1.StreamEvent.event
+   * @generated from oneof kild.ai.v1.StreamResponse.event
    */
   event: {
     /**
@@ -473,10 +528,10 @@ export type StreamEvent = Message$1<"kild.ai.v1.StreamEvent"> & {
 };
 
 /**
- * Describes the message kild.ai.v1.StreamEvent.
- * Use `create(StreamEventSchema)` to create a new message.
+ * Describes the message kild.ai.v1.StreamResponse.
+ * Use `create(StreamResponseSchema)` to create a new message.
  */
-export const StreamEventSchema: GenMessage<StreamEvent> = /*@__PURE__*/
+export const StreamResponseSchema: GenMessage<StreamResponse> = /*@__PURE__*/
   messageDesc(file_kild_ai_v1_ai, 11);
 
 /**
@@ -602,7 +657,7 @@ export const AIService: GenService<{
   stream: {
     methodKind: "server_streaming";
     input: typeof StreamRequestSchema;
-    output: typeof StreamEventSchema;
+    output: typeof StreamResponseSchema;
   },
   /**
    * @generated from rpc kild.ai.v1.AIService.CountTokens

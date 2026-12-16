@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/lu2000luk/kild/core/tailscale"
 )
@@ -66,33 +67,54 @@ func New(t testing.TB, st State) *Fake {
 }
 
 // Get reads the current state.
-func (f *Fake) Get(t testing.TB) State {
+func (f *Fake) Get(t testing.TB) (st State) {
 	t.Helper()
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	st, err := load(f.Path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	f.Edit(t, func(s *State) { st = *s })
 	return st
 }
 
 // Put replaces the state.
 func (f *Fake) Put(t testing.TB, st State) {
 	t.Helper()
+	f.Edit(t, func(s *State) { *s = st })
+}
+
+// Edit changes the state in place, under the lock the fake CLI's processes
+// take too, so a component's background refresh never loses the change.
+func (f *Fake) Edit(t testing.TB, fn func(*State)) {
+	t.Helper()
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	unlock, err := lock(f.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	st, err := load(f.Path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	fn(&st)
 	if err := save(f.Path, st); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// Edit changes the state in place.
-func (f *Fake) Edit(t testing.TB, fn func(*State)) {
-	t.Helper()
-	st := f.Get(t)
-	fn(&st)
-	f.Put(t, st)
+// lock serialises the read-change-write of the state file across processes
+// (the CLI runs as many processes at once): a lock file made with O_EXCL.
+func lock(path string) (func(), error) {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		f, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_ = f.Close()
+			return func() { _ = os.Remove(path + ".lock") }, nil
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("state file %s stayed locked for 10s: %w", path, err)
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 }
 
 // Main turns this process into the fake CLI when KILD_FAKE_TAILSCALE is set,
@@ -123,6 +145,12 @@ func save(path string, st State) error {
 // Run is the CLI: it answers args against the state file at path and
 // returns the exit code.
 func Run(path string, args []string) int {
+	unlock, err := lock(path)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "fake tailscale:", err)
+		return 2
+	}
+	defer unlock()
 	st, err := load(path)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "fake tailscale:", err)

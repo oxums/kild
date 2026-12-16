@@ -105,7 +105,7 @@ function dismissWithUndo(a: SourceAccess) {
   toast({
     title: "Hidden for now",
     description: "It comes back while approvals from GitHub are on and the permission is still missing, or as soon as something changes.",
-    action: { label: "Undo", onClick: () => undismiss(a.instanceId) },
+    undo: () => undismiss(a.instanceId),
     duration: 4000,
   });
 }

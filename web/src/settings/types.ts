@@ -20,6 +20,10 @@ export interface SettingDef {
   restart?: boolean;
   advanced?: boolean;
   dangerous?: boolean;
+  /** What 0 means, shown instead of "0" (e.g. "No limit", "Provider default"). */
+  zero?: string;
+  /** A custom control for the Settings screen (e.g. "ai-provider", "ai-model", "ai-effort"). */
+  widget?: string;
 }
 
 /** Mirrors config.Resolved. Source "override" carries ref.scope. */

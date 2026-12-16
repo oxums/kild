@@ -6,6 +6,7 @@ import { ApiError, type KildApi, type ResourcePatch } from "@/api/api";
 import type { ComponentInstance, Icon, JsonSchema, Project, Resource, StagedChange, Volume } from "@/api/types";
 import { dnsLabelError } from "@/lib/dns";
 import { compileQuery, inRange, levelOf, testLine, type Level } from "@/logs/filter";
+import { aiCatalogItems, aiMockDefs, aiTemplate } from "@/settings/ai/mock";
 import { getSetting, settingDef } from "@/settings/store";
 import type { ResolvedSetting } from "@/settings/types";
 import { componentUsageOf, handOverDefault, mockRecoveryKey, newRecoveryCode } from "./security";
@@ -682,10 +683,12 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
             .components.filter((c) => !c.agent)
             .map((c) => [c.component, { component: c.component, displayName: c.name, schema: c.configSchema, defaults: { ...c.config } }]),
         ).values(),
-      ]),
+      ]
+        .filter((c) => !c.component.startsWith("ai/"))
+        .concat(aiCatalogItems)),
     createComponent: (input) =>
       call(() => {
-        const like = s().components.find((c) => c.component === input.component);
+        const like = s().components.find((c) => c.component === input.component) ?? aiTemplate(input.component);
         if (!like) throw new ApiError(404, "Unknown component", `${input.component} isn't in this demo's catalog. Pick one from Components › Add.`);
         const kind = input.component.split("/")[0]!;
         const c: ComponentInstance = {
@@ -709,12 +712,41 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       }),
     // The demo ships every component it shows already.
     addMissingComponents: () => call(() => []),
+    setDefaultComponent: (id) =>
+      call(() => {
+        const c = s().components.find((x) => x.id === id);
+        if (!c) throw new ApiError(404, "Component not found");
+        for (const o of s().components) if (o.kind === c.kind) o.isDefault = o.id === id;
+        server.persist();
+        return publicInstance(c);
+      }),
+    renameComponent: (id, name) =>
+      call(() => {
+        const c = s().components.find((x) => x.id === id);
+        if (!c) throw new ApiError(404, "Component not found");
+        if (!name.trim()) throw new ApiError(422, "The name is empty", "Give the instance a name, e.g. “OpenAI 2”.");
+        if (s().components.some((x) => x.id !== id && x.name.toLowerCase() === name.trim().toLowerCase()))
+          throw new ApiError(409, "That name is taken", `Another component is called “${name.trim()}”. Pick another name.`, "name_taken");
+        c.name = name.trim();
+        server.persist();
+        return publicInstance(c);
+      }),
+    deleteComponent: (id, confirmName) =>
+      call(() => {
+        const c = s().components.find((x) => x.id === id);
+        if (!c) throw new ApiError(404, "Component not found");
+        if (confirmName !== c.name) throw new ApiError(409, "Confirmation required", `Deleting component “${c.name}” needs ?confirm=${c.name} (the instance name).`, "confirmation_required");
+        s().components = s().components.filter((x) => x.id !== id);
+        delete s().transitions[id];
+        delete s().secrets[id];
+        server.persist();
+      }),
 
     // ---- settings ----
     settings: () =>
       call(
         () => ({
-          defs: [],
+          defs: aiMockDefs,
           values: s().signedIn ? Object.entries(s().settings).map(([key, value]): ResolvedSetting => ({ key, value, source: "override", ref: { scope: "user" } })) : [],
         }),
         { auth: false },

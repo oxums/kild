@@ -59,6 +59,23 @@ export declare type Model = Message$1<"kild.ai.v1.Model"> & {
    * @generated from field: bool is_default = 6;
    */
   isDefault: boolean;
+
+  /**
+   * The effort values this model accepts (StreamRequest.effort), lowest
+   * first; empty: the model has no effort setting. Capabilities.effort_levels
+   * is the default model's, for models a caller names that are not listed.
+   *
+   * @generated from field: repeated string effort_levels = 7;
+   */
+  effortLevels: string[];
+
+  /**
+   * A short note shown next to the model: price per million tokens in and
+   * out ("$3/M in · $15/M out", "free"), "deprecated", "preview". Empty: none.
+   *
+   * @generated from field: string note = 8;
+   */
+  note: string;
 };
 
 /**
@@ -107,11 +124,34 @@ export declare type Capabilities = Message$1<"kild.ai.v1.Capabilities"> & {
   exactTokenCount: boolean;
 
   /**
-   * "anthropic", "openai-compat", "fake"
+   * "anthropic", "openai", "openrouter", "gemini", "fake"
    *
    * @generated from field: string provider = 7;
    */
   provider: string;
+
+  /**
+   * The effort values the provider accepts (StreamRequest.effort), lowest
+   * first; empty when it has no such control.
+   *
+   * @generated from field: repeated string effort_levels = 8;
+   */
+  effortLevels: string[];
+
+  /**
+   * the instance's own effort setting; empty: the model's
+   *
+   * @generated from field: string default_effort = 9;
+   */
+  defaultEffort: string;
+
+  /**
+   * True when models came from the provider's API (GET /models or the like),
+   * false when they are the instance's configured or built-in fallback list.
+   *
+   * @generated from field: bool models_live = 10;
+   */
+  modelsLive: boolean;
 };
 
 /**
@@ -124,6 +164,21 @@ export declare const CapabilitiesSchema: GenMessage<Capabilities>;
  * @generated from message kild.ai.v1.GetCapabilitiesRequest
  */
 export declare type GetCapabilitiesRequest = Message$1<"kild.ai.v1.GetCapabilitiesRequest"> & {
+  /**
+   * Ask the provider's API now (models, key) instead of answering from the
+   * config and a cached model list: the "Test connection" path. A failure
+   * comes back as available false with the reason, not as an error.
+   *
+   * @generated from field: bool refresh = 1;
+   */
+  refresh: boolean;
+
+  /**
+   * A user's own key: check it and list what it may use. Never logged.
+   *
+   * @generated from field: string api_key = 2;
+   */
+  apiKey: string;
 };
 
 /**
@@ -430,11 +485,11 @@ export declare type Done = Message$1<"kild.ai.v1.Done"> & {
 export declare const DoneSchema: GenMessage<Done>;
 
 /**
- * @generated from message kild.ai.v1.StreamEvent
+ * @generated from message kild.ai.v1.StreamResponse
  */
-export declare type StreamEvent = Message$1<"kild.ai.v1.StreamEvent"> & {
+export declare type StreamResponse = Message$1<"kild.ai.v1.StreamResponse"> & {
   /**
-   * @generated from oneof kild.ai.v1.StreamEvent.event
+   * @generated from oneof kild.ai.v1.StreamResponse.event
    */
   event: {
     /**
@@ -460,10 +515,10 @@ export declare type StreamEvent = Message$1<"kild.ai.v1.StreamEvent"> & {
 };
 
 /**
- * Describes the message kild.ai.v1.StreamEvent.
- * Use `create(StreamEventSchema)` to create a new message.
+ * Describes the message kild.ai.v1.StreamResponse.
+ * Use `create(StreamResponseSchema)` to create a new message.
  */
-export declare const StreamEventSchema: GenMessage<StreamEvent>;
+export declare const StreamResponseSchema: GenMessage<StreamResponse>;
 
 /**
  * @generated from message kild.ai.v1.CountTokensRequest
@@ -585,7 +640,7 @@ export declare const AIService: GenService<{
   stream: {
     methodKind: "server_streaming";
     input: typeof StreamRequestSchema;
-    output: typeof StreamEventSchema;
+    output: typeof StreamResponseSchema;
   },
   /**
    * @generated from rpc kild.ai.v1.AIService.CountTokens

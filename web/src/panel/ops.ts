@@ -83,7 +83,7 @@ async function applyOrConfirm(envId: string, input: { message?: string; deploy: 
     const raw = (queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.changeset?.changes ?? []).filter((c) => c.op === "delete").map((c) => c.resourceName);
     const names = raw.map((n) => `“${n}”`);
     const ok = await confirm({
-      title: names.length === 1 ? `Delete ${names[0]}?` : `Delete ${names.length || "these"} services?`,
+      title: names.length === 1 ? `Delete ${names[0]}?` : `Delete ${names.length || "these"} items?`,
       body: `${names.length > 1 ? `${names.join(", ")} are` : "It is"} removed when the changes apply: deployments stop and attached data is gone for good.`,
       confirmLabel: input.deploy ? "Delete and deploy" : "Delete and apply",
       danger: true,

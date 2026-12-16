@@ -1,11 +1,12 @@
 // Settings › Build cache: the build cache instances, usage per project and
 // service with hit rates (prune and clear with typed confirmation), the
 // registry's pull-through cache per upstream (stats, check, empty, the
-// containerd / BuildKit config). Image updates moved to Settings › App updates (web/src/updates).
+// containerd / BuildKit config), and the node's pulled images (disk in use
+// and unused, prune unused, remove one). Image updates moved to Settings › App updates (web/src/updates).
 // Layout follows macOS System Settings like the rest of Settings: inset cards
 // of rows; every row has a context menu with the same actions as its buttons.
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Boxes, ChevronDown, Cloud, CloudOff, HardDrive, MoreHorizontal, Scissors, Server, Wifi, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Boxes, ChevronDown, Cloud, CloudOff, HardDrive, MoreHorizontal, Package, Scissors, Server, Wifi, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { setAppContext } from "@/app/context";
@@ -18,6 +19,7 @@ import { useSpring } from "@/lib/motion";
 import { CopyButton } from "@/panel/CopyButton";
 import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
+import { CheckButton } from "@/ui/check-button";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
 import { Dialog } from "@/ui/dialog";
 import { Segmented } from "@/ui/segmented";
@@ -25,10 +27,10 @@ import { Skeleton } from "@/ui/skeleton";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Tip } from "@/ui/tooltip";
 import { capPct, hitColor, hitTone, mirrorHitRate, sortUsage } from "./logic";
-import { projectMenu, serviceMenu, upstreamMenu } from "./menus";
+import { imageMenu, projectMenu, serviceMenu, upstreamMenu } from "./menus";
 import * as ops from "./ops";
-import { useCacheUsage, useMirrorHosts, useMirrors } from "./queries";
-import type { CacheInstance, CacheProjectUsage, CacheServiceUsage, MirrorUpstream } from "./types";
+import { useCacheUsage, useMirrorHosts, useMirrors, useNodeImages } from "./queries";
+import type { CacheInstance, CacheProjectUsage, CacheServiceUsage, MirrorUpstream, NodeImage } from "./types";
 
 export function CachePage() {
   const navigate = useNavigate();
@@ -43,6 +45,7 @@ export function CachePage() {
       </div>
       <Usage />
       <Mirrors />
+      <Images />
     </div>
   );
 }
@@ -309,6 +312,100 @@ function Mirrors() {
   );
 }
 
+// ---------------------------------------------------------------- pulled images
+
+function Images() {
+  const q = useNodeImages();
+  const v = q.data;
+  const spring = useSpring("bouncy");
+  const pct = (n: number) => (v?.totalBytes ? (n / v.totalBytes) * 100 : 0);
+  return (
+    <Section
+      title="Pulled images"
+      icon={Package}
+      blurb="Images this node pulled to run your services, largest first. Ones no service runs only take disk: prune them, and a rollback that needs one pulls it again."
+      action={
+        v && (
+          <span className="flex items-center gap-3">
+            <span className="font-mono text-xs text-fg-muted tabular">{bytes(v.totalBytes)} total</span>
+            <Button size="sm" icon={Scissors} disabled={!v.unused} onClick={() => ops.pruneImages(v.unused, v.unusedBytes)}>
+              Prune unused
+            </Button>
+          </span>
+        )
+      }
+    >
+      {q.isPending ? (
+        <SkeletonRows n={3} />
+      ) : q.isError ? (
+        <Failed error={q.error} retry={() => q.refetch()} />
+      ) : !v?.images.length ? (
+        <Empty>No images pulled yet. The first deploy from an image fills this list.</Empty>
+      ) : (
+        <>
+          <div className="px-4 pt-3.5 pb-3">
+            {/* In use, then unused, side by side; each segment springs to its share (scaleX, nothing reflows). */}
+            <span className="relative block h-2 overflow-hidden rounded-full bg-tint/[0.06]">
+              <motion.span className="absolute inset-y-0 left-0 w-full origin-left rounded-l-full bg-live" initial={{ scaleX: 0 }} animate={{ scaleX: pct(v.inUseBytes) / 100 }} transition={spring} />
+              <motion.span
+                className="absolute inset-y-0 w-full origin-left bg-warning/70"
+                style={{ left: `${pct(v.inUseBytes)}%` }}
+                initial={{ scaleX: 0 }}
+                animate={{ scaleX: pct(v.unusedBytes) / 100 }}
+                transition={{ ...spring, delay: 0.05 }}
+              />
+            </span>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-2xs text-fg-subtle">
+              <span className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-live" />
+                In use <span className="font-mono text-fg-muted tabular">{bytes(v.inUseBytes)}</span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="size-2 rounded-full bg-warning/70" />
+                Unused <span className="font-mono text-fg-muted tabular">{bytes(v.unusedBytes)}</span>
+                {v.unused > 0 && <>({v.unused} {v.unused === 1 ? "image" : "images"})</>}
+              </span>
+            </div>
+          </div>
+          <Divider />
+          {v.images.map((im, i) => (
+            <ImageRow key={im.ref} im={im} first={i === 0} />
+          ))}
+        </>
+      )}
+    </Section>
+  );
+}
+
+function ImageRow({ im, first }: { im: NodeImage; first: boolean }) {
+  const menu = useContextMenu(() => imageMenu(im));
+  const at = im.ref.lastIndexOf(":");
+  const [name, tag] = at > im.ref.lastIndexOf("/") ? [im.ref.slice(0, at), im.ref.slice(at + 1)] : [im.ref, ""];
+  return (
+    <>
+      {!first && <Divider />}
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is also a button */}
+      <div className={rowCls} onContextMenu={menu}>
+        <span className={cn("grid size-7 shrink-0 place-items-center rounded-md bg-surface-3", im.inUse ? "text-live" : "text-fg-subtle")}>
+          <Package size={14} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[13px] text-fg" title={im.ref}>
+            {name}
+            {tag && <span className="text-fg-subtle">:{tag}</span>}
+          </div>
+          <div className="truncate text-2xs text-fg-subtle">
+            {im.inUse ? <span className="text-live">In use</span> : "Unused"}
+            {im.createdAt && ` · pulled ${ago(im.createdAt)}`}
+          </div>
+        </div>
+        <span className="w-20 text-right font-mono text-xs text-fg-muted tabular">{bytes(im.sizeBytes)}</span>
+        <More menu={() => imageMenu(im)} />
+      </div>
+    </>
+  );
+}
+
 function UpstreamRow({ u, first, onHosts }: { u: MirrorUpstream; first: boolean; onHosts(): void }) {
   const menu = useContextMenu(() => upstreamMenu(u, onHosts));
   const rate = mirrorHitRate(u.stats);
@@ -337,9 +434,9 @@ function UpstreamRow({ u, first, onHosts }: { u: MirrorUpstream; first: boolean;
         </div>
         <HitRate rate={rate} builds={requests} title={requests ? `${Math.round(rate * 100)}% of ${requests} requests answered without downloading from ${u.name}` : "No pulls yet"} />
         <span className="w-20 text-right font-mono text-xs text-fg-muted tabular">{bytes(u.bytes)}</span>
-        <Button size="sm" icon={Wifi} onClick={() => ops.checkMirror(u.name)}>
+        <CheckButton icon={Wifi} run={() => ops.checkMirror(u.name)}>
           Check
-        </Button>
+        </CheckButton>
         <More menu={() => upstreamMenu(u, onHosts)} />
       </div>
     </>

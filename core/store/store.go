@@ -219,7 +219,7 @@ type Ops interface {
 	CreateComponentInstance(ctx context.Context, c *domain.ComponentInstance) error
 	GetComponentInstance(ctx context.Context, id string) (*domain.ComponentInstance, error)
 	ListComponentInstances(ctx context.Context, kind string) ([]*domain.ComponentInstance, error) // kind "" = all
-	UpdateComponentInstance(ctx context.Context, c *domain.ComponentInstance) error               // not IsDefault
+	UpdateComponentInstance(ctx context.Context, c *domain.ComponentInstance) error               // not IsDefault or Kind; Component only to a replacement of the same kind
 	DeleteComponentInstance(ctx context.Context, id string) error
 	SetDefaultComponentInstance(ctx context.Context, kind, id string) error // unsets the previous default
 	PutComponentGrant(ctx context.Context, g *domain.ComponentGrant) error

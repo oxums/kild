@@ -58,11 +58,11 @@ func aiStream(t *T, req *aiv1.StreamRequest) *aiTurn {
 			t.Errorf("an event came after done: %v", st.Msg())
 		}
 		switch ev := st.Msg().Event.(type) {
-		case *aiv1.StreamEvent_Text:
+		case *aiv1.StreamResponse_Text:
 			out.text.WriteString(ev.Text.Text)
-		case *aiv1.StreamEvent_ToolUse:
+		case *aiv1.StreamResponse_ToolUse:
 			out.tools = append(out.tools, ev.ToolUse)
-		case *aiv1.StreamEvent_Done:
+		case *aiv1.StreamResponse_Done:
 			out.done, out.dones = ev.Done, out.dones+1
 		}
 	}
@@ -121,6 +121,9 @@ func init() {
 				found = found || m.Id == caps.DefaultModel
 				if m.ContextTokens == 0 {
 					t.Errorf("model %s has no context size", m.Id)
+				}
+				if m.Id == caps.DefaultModel && strings.Join(m.EffortLevels, ",") != strings.Join(caps.EffortLevels, ",") {
+					t.Errorf("effort_levels %v differ from the default model %s's %v: they must be the default model's", caps.EffortLevels, m.Id, m.EffortLevels)
 				}
 			}
 			if !found {

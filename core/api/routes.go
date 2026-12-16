@@ -55,6 +55,7 @@ func (s *Server) register() {
 	s.registerInstanceExports() // instance export/import (ops_backup_instance.go)
 	s.registerBackups()         // volume and database backups, restores (ops_backup.go)
 	s.registerCache()           // build cache usage, pull-through cache, image updates (ops_cache.go)
+	s.registerImages()          // the node's pulled images: disk use, prune unused (ops_images.go)
 	s.registerTraces()          // traces, telemetry queries, OTLP variables (ops_traces.go)
 	s.registerMonitors()        // monitors and alerts (ops_monitors.go)
 	s.registerDashboards()      // dashboards (ops_monitors_dashboards.go)

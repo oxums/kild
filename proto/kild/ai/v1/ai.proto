@@ -24,7 +24,7 @@ service AIService {
   // provider error (bad key, rate limit, model refused the request shape)
   // ends the stream with a connect error whose message says what happened,
   // why and the fix.
-  rpc Stream(StreamRequest) returns (stream StreamEvent);
+  rpc Stream(StreamRequest) returns (stream StreamResponse);
   rpc CountTokens(CountTokensRequest) returns (CountTokensResponse);
 }
 
@@ -35,6 +35,13 @@ message Model {
   uint64 max_output_tokens = 4;
   bool tools = 5;
   bool is_default = 6;
+  // The effort values this model accepts (StreamRequest.effort), lowest
+  // first; empty: the model has no effort setting. Capabilities.effort_levels
+  // is the default model's, for models a caller names that are not listed.
+  repeated string effort_levels = 7;
+  // A short note shown next to the model: price per million tokens in and
+  // out ("$3/M in · $15/M out", "free"), "deprecated", "preview". Empty: none.
+  string note = 8;
 }
 
 message Capabilities {
@@ -46,10 +53,24 @@ message Capabilities {
   string unavailable_reason = 4;
   bool prompt_caching = 5;
   bool exact_token_count = 6; // CountTokens asks the provider; otherwise it estimates
-  string provider = 7; // "anthropic", "openai-compat", "fake"
+  string provider = 7; // "anthropic", "openai", "openrouter", "gemini", "fake"
+  // The effort values the provider accepts (StreamRequest.effort), lowest
+  // first; empty when it has no such control.
+  repeated string effort_levels = 8;
+  string default_effort = 9; // the instance's own effort setting; empty: the model's
+  // True when models came from the provider's API (GET /models or the like),
+  // false when they are the instance's configured or built-in fallback list.
+  bool models_live = 10;
 }
 
-message GetCapabilitiesRequest {}
+message GetCapabilitiesRequest {
+  // Ask the provider's API now (models, key) instead of answering from the
+  // config and a cached model list: the "Test connection" path. A failure
+  // comes back as available false with the reason, not as an error.
+  bool refresh = 1;
+  // A user's own key: check it and list what it may use. Never logged.
+  string api_key = 2;
+}
 
 message GetCapabilitiesResponse {
   Capabilities capabilities = 1;
@@ -122,7 +143,7 @@ message Done {
   string model = 5; // the model that answered (a fallback may differ)
 }
 
-message StreamEvent {
+message StreamResponse {
   oneof event {
     TextDelta text = 1;
     Block tool_use = 2; // a complete tool call

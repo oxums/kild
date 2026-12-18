@@ -58,7 +58,7 @@ jobs:
       - name: Install web dependencies
         run: just web-install --frozen-lockfile
       - uses: anchore/sbom-action/download-syft@v0 # SBOMs (`sboms` in .goreleaser.yaml)
-      - uses: sigstore/cosign-installer@v4 # signatures (`signs` in .goreleaser.yaml)
+      - uses: sigstore/cosign-installer@v4.1.4 # signatures (`signs` in .goreleaser.yaml)
 
       - name: Check the R2 settings
         if: github.ref_type == 'tag'

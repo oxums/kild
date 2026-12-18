@@ -124,6 +124,7 @@ export function ExportDialog({ envId, store }: { envId: string; store: CanvasSto
   const theme: ThemeName = themeOpt === "current" ? current : (themeOpt as ThemeName);
   const set = (k: Parameters<typeof writeSetting>[0], v: unknown) => void writeSetting(k, v);
 
+  // store-read-ok: the canvas as it is when the dialog opens (it can't change behind the modal)
   const model = useMemo(() => (open ? gather(envId, store, hasSelection && onlySelected) : null), [open, envId, store, hasSelection, onlySelected]);
   const pal = useMemo(() => (open ? palette(theme) : null), [open, theme]);
   const svg = model && pal ? toSvg(model, o, pal) : null;

@@ -23,7 +23,8 @@ func TestSchema(t *testing.T) {
 	if err := json.Unmarshal(instanceSchema, &sc); err != nil {
 		t.Fatal(err)
 	}
-	for _, k := range []string{"runsc", "platform", "overlay", "network", "containerdAddress", "filesListLimit"} {
+	for _, k := range []string{"runsc", "platform", "overlay", "network", "containerdAddress", "filesListLimit", "debugLogs", "debugLogCommands", "debugLogKeep", "startLogLines",
+		"bootCheck", "bootCheckTimeoutMs", "bootCheckCacheSeconds", "bootCheckMemoryMiB", "keepNetworkAddresses", "networkRestoreTimeoutMs"} {
 		if sc.Properties[k] == nil {
 			t.Errorf("schema lacks %s", k)
 		}
@@ -39,10 +40,10 @@ func TestSchema(t *testing.T) {
 }
 
 func TestPlatformAndFlags(t *testing.T) {
-	if platform("auto", false) != "systrap" || platform("auto", true) != "kvm" || platform("ptrace", true) != "ptrace" {
-		t.Error("platform resolution: auto must pick kvm only when it can be opened, else systrap")
+	if platform("auto") != "systrap" || platform("") != "systrap" || platform("kvm") != "kvm" || platform("ptrace") != "ptrace" {
+		t.Error("platform resolution: auto must pick systrap; kvm only when chosen")
 	}
-	got := flags(Config{Platform: "auto", Overlay: "root:memory", Network: "none", RunscFlags: []string{"--debug", "not-a-flag", "--debug"}}, false)
+	got := flags(Config{Platform: "auto", Overlay: "root:memory", Network: "none", RunscFlags: []string{"--debug", "not-a-flag", "--debug"}})
 	want := []string{"--platform=systrap", "--overlay2=root:memory", "--network=none", "--debug"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Errorf("flags = %v, want %v", got, want)
@@ -87,9 +88,29 @@ func TestRuntimeWithFakeRunsc(t *testing.T) {
 	if !strings.Contains(string(data), "'--platform=systrap' '--overlay2=root:self' '--network=sandbox'") {
 		t.Errorf("wrapper does not pass the flags:\n%s", data)
 	}
+	// runsc keeps its logs (D139): the flags come first, were tried on this runsc, and the start hooks know the directory.
+	logs := filepath.Join(state, logDirName)
+	if set := g.s.Load(); set == nil || set.logDir != logs || set.noLogs != "" || !strings.Contains(string(data), "'--debug-log="+logs+"/' '--debug-command="+defaultLogCommands+"' '--platform=systrap'") {
+		t.Errorf("runsc's logs are not kept: %+v\n%s", set, data)
+	}
+	if st, err := os.Stat(logs); err != nil || !st.IsDir() {
+		t.Errorf("log directory: %v", err)
+	}
 	calls, _ := os.ReadFile(log)
-	if !strings.Contains(string(calls), "--version") {
-		t.Errorf("runsc --version was not checked: %q", calls)
+	if !strings.Contains(string(calls), "--debug-command="+defaultLogCommands+" --platform=systrap --overlay2=root:self --network=sandbox --version") {
+		t.Errorf("runsc's flags were not checked with --version: %q", calls)
+	}
+	// Turned off: no flags, no reason to report.
+	raw, _ = json.Marshal(map[string]any{"runsc": bin, "platform": "systrap", "debugLogs": false})
+	if wrapper, err = g.runtime(context.Background(), container.Config{}, raw, state); err != nil {
+		t.Fatal(err)
+	}
+	if off, _ := os.ReadFile(wrapper); strings.Contains(string(off), "--debug-log") || g.s.Load().logDir != "" {
+		t.Errorf("debugLogs off still passes the flags:\n%s", off)
+	}
+	raw, _ = json.Marshal(map[string]any{"runsc": bin, "platform": "systrap", "overlay": "root:self", "network": "sandbox"})
+	if wrapper, err = g.runtime(context.Background(), container.Config{}, raw, state); err != nil {
+		t.Fatal(err)
 	}
 	if runtime.GOOS != "linux" {
 		return // the wrapper is a POSIX shell script

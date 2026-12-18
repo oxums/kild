@@ -75,6 +75,7 @@ type Collector struct {
 
 	mu      sync.Mutex
 	tasks   map[string]context.CancelFunc
+	listErr map[string]bool              // instance → its last List failed (logged once)
 	labels  map[string]map[string]string // instance/handle → labels
 	marks   map[string]map[string]*mark  // instance/handle → stream → watermark
 	started time.Time
@@ -111,6 +112,7 @@ func serving(s component.State) bool {
 func (c *Collector) Run(ctx context.Context) {
 	c.mu.Lock()
 	c.tasks, c.labels, c.marks, c.started = map[string]context.CancelFunc{}, map[string]map[string]string{}, map[string]map[string]*mark{}, time.Now()
+	c.listErr = map[string]bool{}
 	c.mu.Unlock()
 	for {
 		c.discover(ctx)
@@ -167,10 +169,22 @@ func (c *Collector) discover(ctx context.Context) {
 			lctx, cancel := context.WithTimeout(ctx, setCallTimeout.Get(c.Config, config.Instance))
 			res, err := cl.List(lctx, connect.NewRequest(&containerv1.ListRequest{}))
 			cancel()
+			c.mu.Lock()
+			wasFailing := c.listErr[s.ID]
+			c.listErr[s.ID] = err != nil
+			c.mu.Unlock()
 			if err != nil {
-				c.Log.Debug("listing workloads", "instance", s.ID, "err", err)
+				if wasFailing {
+					c.Log.Debug("listing workloads", "instance", s.ID, "err", err)
+				} else {
+					c.Log.Warn("listing workloads failed, so new workloads on this backend get no logs or stats until it answers; check the component in Settings → Components, "+
+						"and for agent:* instances the kild agent (sudo kild agent status; sudo journalctl -u kild-agent)", "instance", s.ID, "err", err)
+				}
 				c.keepPrefix(want, "logs/"+s.ID+"/") // a failed List must not stop followers
 				continue
+			}
+			if wasFailing {
+				c.Log.Info("listing workloads works again", "instance", s.ID)
 			}
 			for _, w := range res.Msg.Workloads {
 				lb := sandboxLabels(w.GetSpec().GetLabels())
@@ -315,9 +329,10 @@ func (c *Collector) follow(ctx context.Context, hk, handle string, lb map[string
 }
 
 // retry runs f until ctx ends, waiting with doubling backoff after failures.
-// f returns true when it made progress (the backoff resets).
-func (c *Collector) retry(ctx context.Context, what string, f func() (progress bool, err error)) {
-	wait := time.Second
+// f returns true when it made progress (the backoff resets). The first failure
+// in a row is a warning, repeats are debug, and the recovery is info.
+func (c *Collector) retry(ctx context.Context, what, from string, f func() (progress bool, err error)) {
+	wait, failing := time.Second, false
 	for {
 		progress, err := f()
 		if ctx.Err() != nil {
@@ -330,9 +345,18 @@ func (c *Collector) retry(ctx context.Context, what string, f func() (progress b
 		}
 		if progress {
 			wait = time.Second
+			if failing {
+				c.Log.Info(what+" stream is back", "from", from)
+			}
+			failing = false
 		}
-		if err != nil {
-			c.Log.Debug(what+" stream failed; reconnecting", "err", err, "in", wait)
+		switch {
+		case err != nil && !failing:
+			c.Log.Warn(what+" stream failed, so what it carries stops until it reconnects; check the component in Settings → Components, "+
+				"and for agent:* instances the kild agent (sudo kild agent status; sudo journalctl -u kild-agent)", "from", from, "err", err, "retry_in", wait)
+			failing = true
+		case err != nil:
+			c.Log.Debug(what+" stream failed; reconnecting", "from", from, "err", err, "in", wait)
 		}
 		select {
 		case <-ctx.Done():
@@ -344,7 +368,7 @@ func (c *Collector) retry(ctx context.Context, what string, f func() (progress b
 }
 
 func (c *Collector) stats(ctx context.Context, inst string, cl containerv1connect.ContainerServiceClient) {
-	c.retry(ctx, "stats", func() (bool, error) {
+	c.retry(ctx, "stats", inst, func() (bool, error) {
 		stream, err := cl.Stats(ctx, connect.NewRequest(&containerv1.StatsRequest{IntervalMs: uint32(setStatsEvery.Get(c.Config, config.Instance).Milliseconds())}))
 		if err != nil {
 			return false, err
@@ -381,7 +405,7 @@ func (c *Collector) stats(ctx context.Context, inst string, cl containerv1connec
 
 // traffic follows one network's per-pair traffic (the canvas wire bubble and D42's traffic wires).
 func (c *Collector) traffic(ctx context.Context, network string, cl networkv1connect.NetworkServiceClient) {
-	c.retry(ctx, "traffic", func() (bool, error) {
+	c.retry(ctx, "traffic", network, func() (bool, error) {
 		stream, err := cl.WatchTraffic(ctx, connect.NewRequest(&networkv1.WatchTrafficRequest{NetworkId: network,
 			IntervalMs: uint32(setStatsEvery.Get(c.Config, config.Instance).Milliseconds())}))
 		if err != nil {
@@ -419,7 +443,7 @@ func (c *Collector) access(ctx context.Context, inst string, cl ingressv1connect
 	// the server was down are lost; resume from the store's newest http line per router when that matters.
 	lastMs := c.started.UnixMilli()
 	atLast := map[accessKey]bool{}
-	c.retry(ctx, "access log", func() (bool, error) {
+	c.retry(ctx, "access log", inst, func() (bool, error) {
 		stream, err := cl.AccessLogs(ctx, connect.NewRequest(&ingressv1.AccessLogsRequest{Follow: true}))
 		if err != nil {
 			return false, err

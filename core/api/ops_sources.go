@@ -78,8 +78,9 @@ type GitHubSources struct {
 	CanManage         bool           `json:"canManage" doc:"You may create and delete GitHub Apps (instance admins)."`
 	CanUse            bool           `json:"canUse" doc:"You may list and deploy the Apps' repositories (sources.github.share)."`
 	Share             string         `json:"share" enum:"members,admins,grants"`
-	WebhooksReachable bool           `json:"webhooksReachable" doc:"False: GitHub cannot reach this server (build.public_url), so Kild polls for pushes instead of receiving webhooks."`
-	PublicURL         string         `json:"publicUrl" doc:"The address GitHub uses for this server."`
+	WebhooksReachable bool           `json:"webhooksReachable" doc:"False: forges cannot reach the webhook address (build.webhook_url, else build.public_url), so Kild polls for pushes instead of receiving webhooks."`
+	PublicURL         string         `json:"publicUrl" doc:"The webhook address in effect: forges deliver to <publicUrl>/webhooks/<instance>."`
+	CallbackURL       string         `json:"callbackUrl" doc:"The callback address in effect (build.callback_url, else build.public_url, else this request's address)."`
 	ConnectURL        string         `json:"connectUrl" doc:"Open it to connect your GitHub account (single sign-on's link flow). Empty: no GitHub sign-in provider is set up yet (an admin adds one in Team → Single sign-on)."`
 	Apps              []GitHubApp    `json:"apps"`
 	Account           *GitHubAccount `json:"account" doc:"Your connected GitHub account; null when not connected."`
@@ -150,7 +151,8 @@ func (s *Server) registerSources() {
 			}
 			share, _ := s.cfg.Resolve("sources.github.share", config.Instance).Value.(string)
 			out := &GitHubSources{Share: share, Apps: []GitHubApp{}}
-			out.PublicURL = s.publicBase(ctx)
+			out.PublicURL = s.forgeWebhookBase(ctx)
+			out.CallbackURL = s.forgeCallbackBase(ctx)
 			out.WebhooksReachable = isPublicURL(out.PublicURL)
 			out.CanManage = s.isAdmin(ctx, p)
 			for _, snap := range s.githubInstances() {

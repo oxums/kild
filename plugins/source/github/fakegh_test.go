@@ -51,6 +51,8 @@ type fakeGH struct {
 	blobs       map[string]string           // Git Data API: sha → base64 content
 	trees       map[string][]any            // tree sha → entries
 	pulls       []map[string]any            // opened pull requests
+	hook        map[string]any              // GET/PATCH /app/hook/config; nil answers 404
+	appEvents   []string                    // GET /app events
 }
 
 type fakeRepo struct {
@@ -104,7 +106,26 @@ func newFakeGH(t *testing.T) *fakeGH {
 
 	app("GET /app", func(w http.ResponseWriter, r *http.Request) {
 		f.json(w, 200, map[string]any{"name": "Kild Test", "slug": "kild-test", "html_url": "https://github.test/apps/kild-test",
-			"owner": map[string]any{"login": "acme", "type": "Organization"}, "permissions": f.appPerms})
+			"owner": map[string]any{"login": "acme", "type": "Organization"}, "permissions": f.appPerms,
+			"external_url": "https://old.acme.test", "events": f.appEvents})
+	})
+	app("GET /app/hook/config", func(w http.ResponseWriter, r *http.Request) {
+		if f.hook == nil {
+			f.json(w, 404, map[string]any{"message": "Not Found"})
+			return
+		}
+		f.json(w, 200, f.hook)
+	})
+	app("PATCH /app/hook/config", func(w http.ResponseWriter, r *http.Request) {
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if f.hook == nil {
+			f.hook = map[string]any{"insecure_ssl": "0", "content_type": "form"}
+		}
+		for k, v := range in {
+			f.hook[k] = v
+		}
+		f.json(w, 200, f.hook)
 	})
 	app("GET /app/installations", func(w http.ResponseWriter, r *http.Request) {
 		f.paged(w, r, []any{

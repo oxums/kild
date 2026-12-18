@@ -86,6 +86,7 @@ type Config struct {
 	Registries        []image.Registry `json:"registries"`
 	RegistryAuth      string           `json:"registryAuth"`
 	EventRetryMs      int              `json:"eventRetryMs"`
+	CleanupTimeoutMs  int              `json:"cleanupTimeoutMs"` // the runtime's forced delete (taskend.go, D147)
 	HealthDefaults    HealthDefaults   `json:"healthDefaults"`
 	// P3 (D91, D92): emulated architectures, and more volume directories (v/nfs).
 	Emulation             bool     `json:"emulation"`
@@ -180,6 +181,8 @@ var instanceSchema = func() []byte {
       "title": "Architectures to emulate", "description": "Which foreign architectures may run emulated. This node's own is always native.", "x-ui": {"group": "Architectures", "order": 81}},
     "binfmtDir": {"type": "string", "default": "/proc/sys/fs/binfmt_misc", "title": "binfmt_misc directory", "description": "Where the kernel lists registered interpreters.", "x-ui": {"group": "Architectures", "order": 82, "advanced": true}},
     "eventRetryMs": {"type": "integer", "default": 1000, "minimum": 50, "maximum": 60000, "title": "Event reconnect delay", "x-ui": {"group": "Runtime", "order": 7, "unit": "ms", "advanced": true}},
+    "cleanupTimeoutMs": {"type": "integer", "default": 20000, "minimum": 1000, "maximum": 600000, "title": "Runtime cleanup timeout",
+      "description": "When a workload is deleted and containerd cannot delete its task (its runtime died), the OCI runtime's own forced delete clears what is left. How long that may take.", "x-ui": {"group": "Runtime", "order": 8, "unit": "ms", "advanced": true}},
     "healthDefaults": {"type": "object", "title": "Health check defaults", "x-ui": {"group": "Health", "order": 70},
       "properties": {
         "intervalMs": {"type": "integer", "default": 10000, "minimum": 100, "maximum": 3600000, "title": "Interval", "x-ui": {"unit": "ms"}},
@@ -241,6 +244,8 @@ type backend struct {
 	probes   map[string]*prober
 	samples  map[string]statSample
 	started  bool
+
+	statErrs sync.Map // handle → the last stats error warned about (stats.go)
 }
 
 func (b *backend) close() {

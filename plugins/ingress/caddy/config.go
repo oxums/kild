@@ -116,6 +116,9 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 		obj{"handler": "log_append", "key": "kild_upstream_ms", "value": "{http.reverse_proxy.upstream.latency_ms}"},
 		obj{"handler": "log_append", "key": "kild_trace", "value": "{http.request.header.traceparent}"},
 	}
+	if rt.ExposureToken != "" { // before the rules: kild-exposure-strip removes the token
+		handle = append(handle, visitorHandler(rt.ExposureToken))
+	}
 	if m := maintenanceHandler(rt); m != nil {
 		handle = append(handle, m)
 	}
@@ -137,7 +140,7 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 			"headers": obj{"Location": []string{strings.TrimSuffix(rt.RedirectTo, "/") + "{http.request.uri}"}}})
 		return obj{"match": []any{match}, "handle": handle, "terminal": true}
 	}
-	final := c.upstream(rt, eps)
+	final := c.upstream(rt, eps, nil)
 	if len(rt.RuleTargets) > 0 { // route rules (rules.go) pick another service's upstream
 		ids := make([]string, 0, len(rt.RuleTargets))
 		for id := range rt.RuleTargets {
@@ -146,18 +149,8 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 		sort.Strings(ids)
 		var routes []any
 		for _, id := range ids {
-			up := c.upstream(rt, liveEndpoints(rt.RuleTargets[id].GetEndpoints()))
-			if th := rt.RuleTargets[id].GetRequestHeaders(); len(th) > 0 && up["handler"] == "reverse_proxy" {
-				// The target's own headers (an isolate function's X-Kild-Function, D126) replace the route's and the client's.
-				set := obj{}
-				for k, v := range rt.RequestHeaders {
-					set[k] = []string{v}
-				}
-				for k, v := range th {
-					set[k] = []string{v}
-				}
-				up["headers"] = obj{"request": obj{"set": set}}
-			}
+			// The target's own headers (an isolate function's X-Kild-Function, D126) replace the route's and the client's.
+			up := c.upstream(rt, liveEndpoints(rt.RuleTargets[id].GetEndpoints()), rt.RuleTargets[id].GetRequestHeaders())
 			routes = append(routes, obj{"match": []any{obj{"vars": obj{ruleVar: []string{id}}}},
 				"handle": []any{up}, "terminal": true})
 		}
@@ -167,8 +160,58 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 	return obj{"match": []any{match}, "handle": handle, "terminal": true}
 }
 
-// upstream is where a request ends: the endpoints, or a page when there are none.
-func (c *Config) upstream(rt *ingressv1.HttpRoute, eps []*ingressv1.Endpoint) obj {
+// Vars visitorHandler sets for the upstream's forwarding headers.
+const (
+	visitorIPVar    = "kild_visitor_ip"
+	visitorProtoVar = "kild_visitor_proto"
+)
+
+// visitorHandler keeps, for the upstream's headers, the visitor's address and
+// scheme (D142): the peer's, like Caddy's own X-Forwarded-For, unless the
+// request carries the route's exposure token, then the ones the exposure's
+// origin front reported (X-Kild-Client-Ip, X-Forwarded-Proto). Without the
+// token those headers are never read, so a request sent straight to the
+// router can't choose its address.
+func visitorHandler(token string) obj {
+	valid := rules.Cond{Field: "header", Key: rules.ExposureHeader, Op: "equals", Value: token}
+	when := func(c rules.Cond) []any {
+		return []any{obj{"expression": celCond(rules.Cond{All: []rules.Cond{valid, c}})}}
+	}
+	return obj{"handler": "subroute", "routes": []any{
+		obj{"handle": []any{obj{"handler": "vars", visitorIPVar: "{http.request.remote.host}", visitorProtoVar: "{http.request.scheme}"}}},
+		obj{"match": when(rules.Cond{Field: "header", Key: rules.ClientIPHeader, Op: "exists"}),
+			"handle": []any{obj{"handler": "vars", visitorIPVar: "{http.request.header." + rules.ClientIPHeader + "}"}}},
+		obj{"match": when(rules.Cond{Field: "header", Key: "X-Forwarded-Proto", Op: "in", Values: []string{"http", "https"}}),
+			"handle": []any{obj{"handler": "vars", visitorProtoVar: "{http.request.header.X-Forwarded-Proto}"}}},
+	}}
+}
+
+// upstreamHeaders is what the proxy changes on the request: on an exposure
+// route the visitor's forwarding headers (visitorHandler; reverse_proxy's
+// header_up runs after it sets its own, so these win), then the route's
+// headers, then extra. Nil: nothing.
+func upstreamHeaders(rt *ingressv1.HttpRoute, extra map[string]string) obj {
+	req, set := obj{}, obj{}
+	if rt.ExposureToken != "" {
+		ip := []string{"{http.vars." + visitorIPVar + "}"}
+		set["X-Forwarded-For"], set["X-Real-Ip"], set["X-Forwarded-Proto"] = ip, ip, []string{"{http.vars." + visitorProtoVar + "}"}
+		req["delete"] = []string{rules.ClientIPHeader, rules.ExposureHeader}
+	}
+	for _, m := range []map[string]string{rt.RequestHeaders, extra} {
+		for k, v := range m {
+			set[k] = []string{v}
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	req["set"] = set
+	return obj{"request": req}
+}
+
+// upstream is where a request ends: the endpoints, or a page when there are
+// none. extra: request headers that replace the route's.
+func (c *Config) upstream(rt *ingressv1.HttpRoute, eps []*ingressv1.Endpoint, extra map[string]string) obj {
 	if len(eps) == 0 {
 		if p := rt.GetPages(); p.GetBuildingHtml() != "" || p.GetFailedHtml() != "" || p.GetDeployingHtml() != "" {
 			return startingResponse(p)
@@ -197,12 +240,8 @@ func (c *Config) upstream(rt *ingressv1.HttpRoute, eps []*ingressv1.Endpoint) ob
 	default:
 		rp["load_balancing"] = obj{"selection_policy": obj{"policy": "round_robin"}}
 	}
-	if len(rt.RequestHeaders) > 0 {
-		set := obj{}
-		for k, v := range rt.RequestHeaders {
-			set[k] = []string{v}
-		}
-		rp["headers"] = obj{"request": obj{"set": set}}
+	if h := upstreamHeaders(rt, extra); h != nil {
+		rp["headers"] = h
 	}
 	return rp
 }

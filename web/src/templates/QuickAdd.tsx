@@ -2,10 +2,9 @@
 // logos), the version from the template's options, and "Connect to", which
 // stages the connection variable on that service in the same step.
 import { motion } from "motion/react";
+import type { EnvironmentView } from "@/api/types";
 import type { Draft } from "@/canvas/add/plan";
-import { canvasHandle } from "@/canvas/handle";
 import { NodeIcon } from "@/canvas/NodeIcon";
-import * as ops from "@/canvas/ops";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { errorText } from "@/panel/ops";
@@ -13,19 +12,18 @@ import { Field } from "@/ui/input";
 import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { inputDefault, templateIcon, versionInput } from "./logic";
-import { quickAdds, resolveConnectTo } from "./picker";
+import { quickAdds, useConnectTo } from "./picker";
 import { useTemplates } from "./queries";
 
-export function QuickAddForm({ draft, set }: { draft: Draft; set(patch: Partial<Draft>): void }) {
+export function QuickAddForm({ envId, view, draft, set }: { envId: string; view?: EnvironmentView; draft: Draft; set(patch: Partial<Draft>): void }) {
   const spring = useSpring("bouncy");
   const q = useTemplates();
   const list = quickAdds(q.data);
   const t = list.find((x) => x.id === draft.engine) ?? list[0];
   const vi = versionInput(t);
   const version = draft.version || (vi ? inputDefault(vi) : "");
-  const envId = canvasHandle.get()?.envId ?? "";
-  const connect = resolveConnectTo(envId, draft);
-  const clients = (ops.view(envId)?.resources ?? []).filter((r) => r.kind !== "database" && r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
+  const connect = useConnectTo(envId, draft, view);
+  const clients = (view?.resources ?? []).filter((r) => r.kind !== "database" && r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
   const cols = Math.max(3, Math.min(6, list.length || 6));
   return (
     <>

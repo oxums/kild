@@ -7,10 +7,12 @@ export interface GitHubSources {
   /** May list and deploy repositories (sources.github.share). */
   canUse: boolean;
   share: "members" | "admins" | "grants";
-  /** False: GitHub can't reach build.public_url, so Kild polls for pushes instead of getting webhooks. */
+  /** False: forges can't reach the webhook address (build.webhook_url, else build.public_url), so Kild polls for pushes instead of getting webhooks. */
   webhooksReachable: boolean;
-  /** The address GitHub would use. */
+  /** The webhook address in effect: forges deliver to `${publicUrl}/webhooks/<instance>`. */
   publicUrl: string;
+  /** The callback address in effect (build.callback_url, else build.public_url, else this address). */
+  callbackUrl: string;
   apps: GitHubApp[];
   /** This user's GitHub account, linked through single sign-on. */
   account: GitHubAccount | null;
@@ -119,4 +121,45 @@ export interface GitHubManifest {
   manifest: string;
   state: string;
   webhooksReachable: boolean;
+  urls: GitHubURLs;
+}
+
+/** An address this server is known at (GitHubURLs.choices). */
+export interface AddressChoice {
+  url: string;
+  label: string;
+  source: "build.public_url" | "server.public_url" | "tunnel" | "request" | "browser";
+  /** Who can reach it; webhooks need internet. */
+  reach: "internet" | "tailnet" | "local";
+}
+
+/** The addresses a GitHub App is given (GET /v1/sources/github/urls). */
+export interface GitHubURLs {
+  callbackBase: string;
+  webhookBase: string;
+  homepageUrl: string;
+  redirectUrl: string;
+  setupUrl: string;
+  callbackUrls: string[];
+  /** Empty: the webhook address isn't public, so the App gets no webhook and Kild polls. */
+  webhookUrl: string;
+  webhooksReachable: boolean;
+  choices: AddressChoice[];
+}
+
+/** The chosen addresses; empty means the setting. */
+export interface Addresses {
+  callbackUrl?: string;
+  webhookUrl?: string;
+}
+
+/** An existing App's addresses on GitHub against the configured ones (GET /v1/sources/github/{instance}/urls). */
+export interface GitHubHookView {
+  current: { url: string; homepageUrl: string; events: string[]; settingsUrl: string };
+  want: GitHubURLs;
+  webhookDiffers: boolean;
+  homepageDiffers: boolean;
+  /** The App's webhook was off when it was created: tick Active on GitHub and subscribe to wantEvents. */
+  noEvents: boolean;
+  wantEvents: string[];
 }

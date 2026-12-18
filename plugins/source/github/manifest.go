@@ -23,13 +23,13 @@ import (
 
 // ManifestOptions are the URLs the core serves for the new App.
 type ManifestOptions struct {
-	Name        string // App name on GitHub (unique, at most 34 characters)
-	HomepageURL string // the Kild instance
-	WebhookURL  string // public /webhooks/... URL; empty: no webhooks, polling only
-	RedirectURL string // where GitHub sends the code after the App is created
-	SetupURL    string // where GitHub sends people after installing the App; optional
-	CallbackURL string // user sign-in (user-to-server OAuth) callback; optional
-	Public      bool   // installable by other accounts
+	Name         string   // App name on GitHub (unique, at most 34 characters)
+	HomepageURL  string   // the Kild instance
+	WebhookURL   string   // public /webhooks/... URL; empty: no webhooks, polling only
+	RedirectURL  string   // where GitHub sends the code after the App is created
+	SetupURL     string   // where GitHub sends people after installing the App; optional
+	CallbackURLs []string // user sign-in (user-to-server OAuth) callbacks, at most 10 (GitHub's limit); optional
+	Public       bool     // installable by other accounts
 }
 
 // Permissions the App asks for (docs/07-build-and-source.md).
@@ -40,6 +40,9 @@ var manifestPermissions = map[string]string{
 }
 
 var manifestEvents = []string{"push", "pull_request", "check_suite", "check_run", "status", "workflow_run"}
+
+// Events are the webhook events a new App subscribes to.
+func Events() []string { return append([]string{}, manifestEvents...) }
 
 // Manifest builds the App manifest JSON.
 func Manifest(o ManifestOptions) ([]byte, error) {
@@ -63,11 +66,16 @@ func Manifest(o ManifestOptions) ([]byte, error) {
 		m["setup_url"] = o.SetupURL
 		m["setup_on_update"] = true
 	}
-	if o.CallbackURL != "" {
-		if !isHTTPURL(o.CallbackURL) {
-			return nil, fmt.Errorf("the callback URL %q must be an absolute http(s) URL", o.CallbackURL)
+	if len(o.CallbackURLs) > 10 {
+		return nil, fmt.Errorf("GitHub takes at most 10 callback URLs, not %d", len(o.CallbackURLs))
+	}
+	for _, u := range o.CallbackURLs {
+		if !isHTTPURL(u) {
+			return nil, fmt.Errorf("the callback URL %q must be an absolute http(s) URL", u)
 		}
-		m["callback_urls"] = []string{o.CallbackURL}
+	}
+	if len(o.CallbackURLs) > 0 {
+		m["callback_urls"] = o.CallbackURLs
 	}
 	if o.WebhookURL != "" {
 		if !isHTTPURL(o.WebhookURL) {

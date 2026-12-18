@@ -13,6 +13,7 @@ import type { Icon, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
+import { useSettingReader } from "@/settings/store";
 import { IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
@@ -192,10 +193,12 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
   const [renaming, setRenaming] = useState(false);
   const [picking, setPicking] = useState(false);
   const staged = useStagedIds(envId).has(r.id);
+  const get = useSettingReader(); // the tabs' shortcuts follow ui.shortcuts.panel_tab_*
   useOnSignal("panel.rename", () => setRenaming(true));
   useOnSignal("panel.icon", () => setPicking(true));
   // A "Change icon" from the canvas that arrived before this resource was shown.
   const [served, setServed] = useState<string | null>(null);
+  // store-read-ok: only asked when r.id changes; a later request arrives as the panel.icon signal
   if (served !== r.id && iconRequested(r.id)) {
     setServed(r.id);
     setPicking(true);
@@ -246,7 +249,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
           aria-label="Service sections"
           value={tab}
           onChange={(t) => onTabChange(t)}
-          items={tabsOf(r).map((t) => ({ ...t, shortcut: panelTabShortcut(t.value) }))}
+          items={tabsOf(r).map((t) => ({ ...t, shortcut: panelTabShortcut(t.value, get) }))}
         />
       </div>
     </header>

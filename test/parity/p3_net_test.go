@@ -228,8 +228,18 @@ func TestExposureTailscale(t *testing.T) {
 	if b, err := os.ReadFile(stateFile); err != nil || json.Unmarshal(b, &st) != nil {
 		t.Fatalf("read the fake tailscaled: %v", err)
 	}
-	if got := tailscale.Root(st.Serve.Web, host+":443"); got != "proxy "+router {
-		t.Fatalf("tailscaled serves %q at %s, want the router (calls: %q)", got, host, st.Calls)
+	// D140: tailscaled proxies to the exposure's origin front on loopback, which forwards to the router.
+	got := tailscale.Root(st.Serve.Web, host+":443")
+	front, ok := strings.CutPrefix(got, "proxy ")
+	if !ok || !strings.HasPrefix(front, "http://127.0.0.1:") {
+		t.Fatalf("tailscaled serves %q at %s, want the exposure's origin front on loopback (calls: %q)", got, host, st.Calls)
+	}
+	req, _ := http.NewRequest(http.MethodGet, front+"/", nil)
+	req.Host = host
+	if res, err := http.DefaultClient.Do(req); err != nil {
+		t.Fatalf("the origin front at %s does not answer: %v", front, err)
+	} else {
+		_ = res.Body.Close()
 	}
 	v := p.view(t).res(t, id)
 	if raw := fmt.Sprint(v.Config["domains"]); strings.Contains(raw, "publicPort") {

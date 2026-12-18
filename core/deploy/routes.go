@@ -214,9 +214,11 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		SandboxRoutes(ctx, tables)
 	}
 	claimRoutes(tables, exposures, e.claims(ctx, routers)) // hosts under an exposure's base go through it (D126, publish.go)
+	e.addSelfRoutes(ctx, tables, exposures, meta)          // Kild's own dashboard through an exposure (self.go, D138)
 	e.guardExposureRoutes(tables, exposures)               // exposure routes answer only the exposure (net.publish.exposure_only)
 	e.functionRuleTargets(tables, fnIDs)                   // rules that route to an isolate function name it (function_seam.go)
 	exposeRoutes(tables, exposures)                        // tunnel domains: the exposure gets its routes, decorated as on the router
+	e.tokenExposures(tables, exposures)                    // each exposure's token for the router (D140, publish.go)
 	if e.sleep.act != nil {
 		e.sleep.act.Retain(activators)
 	}

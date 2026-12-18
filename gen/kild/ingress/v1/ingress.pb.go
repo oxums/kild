@@ -951,7 +951,15 @@ type HttpRoute struct {
 	// A router serves such a route over plain HTTP on its HTTP port, with no
 	// DNS check and no redirect to HTTPS: TLS ends at the exposure. The
 	// exposure gets the same route and forwards its hosts to its router.
-	Exposure      string `protobuf:"bytes,22,opt,name=exposure,proto3" json:"exposure,omitempty"`
+	Exposure string `protobuf:"bytes,22,opt,name=exposure,proto3" json:"exposure,omitempty"`
+	// On an exposure route (D142, net.publish.pass_visitor): the token of the
+	// route's exposure. On a request that carries it in X-Kild-Exposure, the
+	// router sends the upstream the visitor's address the exposure's origin
+	// front reported (X-Kild-Client-Ip) as X-Forwarded-For and X-Real-IP, and
+	// its X-Forwarded-Proto; on any other request, the peer's address. Either
+	// way X-Kild-Client-Ip and X-Kild-Exposure never reach the upstream.
+	// Empty: the router's own forwarding headers.
+	ExposureToken string `protobuf:"bytes,23,opt,name=exposure_token,json=exposureToken,proto3" json:"exposure_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1119,6 +1127,13 @@ func (x *HttpRoute) GetExposure() string {
 	return ""
 }
 
+func (x *HttpRoute) GetExposureToken() string {
+	if x != nil {
+		return x.ExposureToken
+	}
+	return ""
+}
+
 type L4Route struct {
 	state      protoimpl.MessageState `protogen:"open.v1"`
 	Id         string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -1214,10 +1229,15 @@ func (x *L4Route) GetProxyProtocol() bool {
 }
 
 type RouteSnapshot struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Generation    uint64                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"`
-	HttpRoutes    []*HttpRoute           `protobuf:"bytes,2,rep,name=http_routes,json=httpRoutes,proto3" json:"http_routes,omitempty"`
-	L4Routes      []*L4Route             `protobuf:"bytes,3,rep,name=l4_routes,json=l4Routes,proto3" json:"l4_routes,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Generation uint64                 `protobuf:"varint,1,opt,name=generation,proto3" json:"generation,omitempty"`
+	HttpRoutes []*HttpRoute           `protobuf:"bytes,2,rep,name=http_routes,json=httpRoutes,proto3" json:"http_routes,omitempty"`
+	L4Routes   []*L4Route             `protobuf:"bytes,3,rep,name=l4_routes,json=l4Routes,proto3" json:"l4_routes,omitempty"`
+	// For an exposure (n/cf, n/ts; D140): the token its origin front sends the
+	// router in X-Kild-Exposure on every request. The router's
+	// kild-exposure-only rule refuses the exposure's routes without it, so a
+	// request for its hosts that came through another connector is refused.
+	ExposureToken string `protobuf:"bytes,4,opt,name=exposure_token,json=exposureToken,proto3" json:"exposure_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1271,6 +1291,13 @@ func (x *RouteSnapshot) GetL4Routes() []*L4Route {
 		return x.L4Routes
 	}
 	return nil
+}
+
+func (x *RouteSnapshot) GetExposureToken() string {
+	if x != nil {
+		return x.ExposureToken
+	}
+	return ""
 }
 
 type RouteStatus struct {
@@ -2000,6 +2027,15 @@ type ExposureStatus struct {
 	// Base names it makes generated names under, one label below each
 	// (n/cf: the wildcard without "*."; n/ts: the tailnet's MagicDNS name).
 	GeneratedBases []string `protobuf:"bytes,9,rep,name=generated_bases,json=generatedBases,proto3" json:"generated_bases,omitempty"`
+	// n/cf: the CNAME target every published name points at
+	// ("<tunnel id>.cfargotunnel.com"); empty until the tunnel exists.
+	RecordTarget string `protobuf:"bytes,10,opt,name=record_target,json=recordTarget,proto3" json:"record_target,omitempty"`
+	// n/cf in DNS-free mode (D137: the admin made the * record, Kild never
+	// touches DNS): the wildcard's record as Cloudflare shows it: "ok" (a
+	// proxied CNAME to record_target), "missing", "wrong" (points elsewhere or
+	// not proxied), "unknown" (the token can't read the zone's DNS; problems
+	// say why). Empty outside DNS-free mode.
+	WildcardRecord string `protobuf:"bytes,11,opt,name=wildcard_record,json=wildcardRecord,proto3" json:"wildcard_record,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -2095,6 +2131,20 @@ func (x *ExposureStatus) GetGeneratedBases() []string {
 		return x.GeneratedBases
 	}
 	return nil
+}
+
+func (x *ExposureStatus) GetRecordTarget() string {
+	if x != nil {
+		return x.RecordTarget
+	}
+	return ""
+}
+
+func (x *ExposureStatus) GetWildcardRecord() string {
+	if x != nil {
+		return x.WildcardRecord
+	}
+	return ""
 }
 
 // A problem with what happened, why, and how to fix it.
@@ -2522,7 +2572,7 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x0frequest_headers\x18\x02 \x03(\v2/.kild.ingress.v1.RuleTarget.RequestHeadersEntryR\x0erequestHeaders\x1aA\n" +
 	"\x13RequestHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xae\b\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd5\b\n" +
 	"\tHttpRoute\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05hosts\x18\x02 \x03(\tR\x05hosts\x12\x1f\n" +
@@ -2551,7 +2601,8 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x05pages\x18\x10 \x01(\v2\x1b.kild.ingress.v1.RoutePagesR\x05pages\x12>\n" +
 	"\vmaintenance\x18\x11 \x01(\v2\x1c.kild.ingress.v1.MaintenanceR\vmaintenance\x12N\n" +
 	"\frule_targets\x18\x12 \x03(\v2+.kild.ingress.v1.HttpRoute.RuleTargetsEntryR\vruleTargets\x12\x1a\n" +
-	"\bexposure\x18\x16 \x01(\tR\bexposure\x1aA\n" +
+	"\bexposure\x18\x16 \x01(\tR\bexposure\x12%\n" +
+	"\x0eexposure_token\x18\x17 \x01(\tR\rexposureToken\x1aA\n" +
 	"\x13RequestHeadersEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1aB\n" +
@@ -2570,14 +2621,15 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\tendpoints\x18\x05 \x03(\v2\x19.kild.ingress.v1.EndpointR\tendpoints\x12\x1f\n" +
 	"\vresource_id\x18\x06 \x01(\tR\n" +
 	"resourceId\x12%\n" +
-	"\x0eproxy_protocol\x18\a \x01(\bR\rproxyProtocol\"\xa3\x01\n" +
+	"\x0eproxy_protocol\x18\a \x01(\bR\rproxyProtocol\"\xca\x01\n" +
 	"\rRouteSnapshot\x12\x1e\n" +
 	"\n" +
 	"generation\x18\x01 \x01(\x04R\n" +
 	"generation\x12;\n" +
 	"\vhttp_routes\x18\x02 \x03(\v2\x1a.kild.ingress.v1.HttpRouteR\n" +
 	"httpRoutes\x125\n" +
-	"\tl4_routes\x18\x03 \x03(\v2\x18.kild.ingress.v1.L4RouteR\bl4Routes\"\xcc\x02\n" +
+	"\tl4_routes\x18\x03 \x03(\v2\x18.kild.ingress.v1.L4RouteR\bl4Routes\x12%\n" +
+	"\x0eexposure_token\x18\x04 \x01(\tR\rexposureToken\"\xcc\x02\n" +
 	"\vRouteStatus\x12\x19\n" +
 	"\broute_id\x18\x01 \x01(\tR\arouteId\x121\n" +
 	"\x05state\x18\x02 \x01(\x0e2\x1b.kild.ingress.v1.RouteStateR\x05state\x12+\n" +
@@ -2629,7 +2681,7 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x11internal_suffixes\x18\x04 \x03(\tR\x10internalSuffixes\x12!\n" +
 	"\fall_internal\x18\x05 \x01(\bR\vallInternal\x12.\n" +
 	"\x13plain_http_suffixes\x18\x06 \x03(\tR\x11plainHttpSuffixes\x12;\n" +
-	"\bexposure\x18\a \x01(\v2\x1f.kild.ingress.v1.ExposureStatusR\bexposure\"\x82\x03\n" +
+	"\bexposure\x18\a \x01(\v2\x1f.kild.ingress.v1.ExposureStatusR\bexposure\"\xd0\x03\n" +
 	"\x0eExposureStatus\x12\x1a\n" +
 	"\bwildcard\x18\x01 \x01(\tR\bwildcard\x12 \n" +
 	"\vcertificate\x18\x02 \x01(\tR\vcertificate\x12\x1f\n" +
@@ -2640,7 +2692,10 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x11certificate_limit\x18\x06 \x01(\rR\x10certificateLimit\x12.\n" +
 	"\x13next_certificate_ms\x18\a \x01(\x03R\x11nextCertificateMs\x124\n" +
 	"\bproblems\x18\b \x03(\v2\x18.kild.ingress.v1.ProblemR\bproblems\x12'\n" +
-	"\x0fgenerated_bases\x18\t \x03(\tR\x0egeneratedBases\"\x9f\x01\n" +
+	"\x0fgenerated_bases\x18\t \x03(\tR\x0egeneratedBases\x12#\n" +
+	"\rrecord_target\x18\n" +
+	" \x01(\tR\frecordTarget\x12'\n" +
+	"\x0fwildcard_record\x18\v \x01(\tR\x0ewildcardRecord\"\x9f\x01\n" +
 	"\aProblem\x12\x12\n" +
 	"\x04code\x18\x01 \x01(\tR\x04code\x12\x1a\n" +
 	"\bseverity\x18\x02 \x01(\tR\bseverity\x12\x12\n" +

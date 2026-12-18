@@ -100,8 +100,9 @@ func TestPublishThroughHostTailscale(t *testing.T) {
 	rt := apply(t, x, 1, self, "app."+tailnet)
 	wait(t, "ready", func() bool { return x.Status(rt).State == ingressv1.RouteState_ROUTE_STATE_READY })
 	st := f.Get(t)
-	if got := tailscale.Root(st.Serve.Web, self+":443"); got != "proxy "+router {
-		t.Errorf("machine name serves %q", got)
+	// tailscaled proxies to the origin front (D140), which forwards to the router.
+	if front := x.front.URL(); !strings.HasPrefix(front, "http://127.0.0.1:") || tailscale.Root(st.Serve.Web, self+":443") != "proxy "+front {
+		t.Errorf("machine name serves %q, want the origin front %s", tailscale.Root(st.Serve.Web, self+":443"), front)
 	}
 	if st.Serve.Services["svc:app"] == nil {
 		t.Errorf("app is not a Tailscale Service: %+v", st.Serve.Services)

@@ -1,11 +1,13 @@
 // The Add picker's server-side types: a quick-add database, a gallery template
 // and a pasted Compose file are rendered by the server (a live, debounced
 // preview) and staged with deploy-template. Other types keep the client plan.
-import { getAppContext } from "@/app/context";
+import { useQuery } from "@tanstack/react-query";
+import { useAppContext } from "@/app/context";
+import { envQuery } from "@/api/queries";
 import type { Plan, Draft } from "@/canvas/add/plan";
 import { place } from "@/canvas/add/stage";
 import { engines, type AddTypeId } from "@/canvas/add/catalog";
-import type { Icon } from "@/api/types";
+import type { EnvironmentView, Icon } from "@/api/types";
 import { canvasHandle } from "@/canvas/handle";
 import * as ops from "@/canvas/ops";
 import { errorText } from "@/panel/ops";
@@ -28,12 +30,13 @@ export const quickAdds = (list: TemplateView[] | undefined) => (list ?? []).filt
 /** Can this resource take a connection variable? */
 const isClient = (kind?: string) => !!kind && kind !== "database" && kind !== "volume" && kind !== "bucket";
 
-/** Database "Connect to": the draft's choice, else (ui.templates.connect_selected) the one selected service. */
-export function resolveConnectTo(envId: string, d: Draft): string {
+/** Database "Connect to": the draft's choice, else (ui.templates.connect_selected) the one selected service of `v`. */
+export function useConnectTo(envId: string, d: Draft, v: EnvironmentView | undefined): string {
+  const on = useSetting("ui.templates.connect_selected");
+  const sel = useAppContext().selection;
   if (d.connectTo !== undefined) return d.connectTo;
-  if (!getSetting("ui.templates.connect_selected")) return "";
-  const sel = getAppContext().selection;
-  const r = sel.length === 1 ? ops.resourceOf(envId, sel[0]!) : undefined;
+  if (!on) return "";
+  const r = sel.length === 1 ? ops.resourceOf(envId, sel[0]!, v) : undefined;
   return r && isClient(r.kind) ? r.id : "";
 }
 
@@ -77,11 +80,13 @@ export function useServerPlan(envId: string, type: AddTypeId, d: Draft, local: P
   const req = inputFor(type, d, list.data ?? (list.error ? [] : undefined));
   const input = req && "input" in req ? req.input : null;
   const q = useTemplatePreview(envId, input);
+  const v = useQuery({ ...envQuery(envId), enabled: !!envId }).data;
+  const connectTo = useConnectTo(envId, d, v);
   if (!req) return null;
   if ("error" in req) return { plan: { items: [], lines: [], error: list.error ? errorText(list.error) : req.error, loading: req.loading }, stage: () => Promise.resolve([]) };
 
-  const connect = type === "database" ? resolveConnectTo(envId, d) : "";
-  const target = connect ? ops.resourceOf(envId, connect) : undefined;
+  const connect = type === "database" ? connectTo : "";
+  const target = connect ? ops.resourceOf(envId, connect, v) : undefined;
   const busy = q.isFetching || q.settling;
   const data: TemplatePlan | undefined = q.data;
   const current = !!data && !busy && !q.isPlaceholderData;

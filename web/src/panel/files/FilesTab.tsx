@@ -56,7 +56,8 @@ export function FilesTab({ envId, resource }: { envId: string; resource: Resourc
   const snappy = useSpring("snappy");
   const [compose, setCompose] = useState<FileSource | null>(() => takeCompose(resource.id) ?? null);
   useOnSignal("files.compose", () => setCompose(takeCompose(resource.id) ?? compose ?? "text"));
-  const no = cannotMount(envId, resource.id);
+  const env = useQuery(envQuery(envId)).data; // limits and this service as they change
+  const no = cannotMount(envId, resource.id, env);
   // Mounts: the volumes and files Kild mounts (staged). Browse: the running service's filesystem (live).
   const [view, setView] = useState<"mounts" | "browse">("mounts");
   const switcher = (
@@ -88,7 +89,7 @@ export function FilesTab({ envId, resource }: { envId: string; resource: Resourc
       <section className="flex flex-col gap-2">
         <div className="flex h-7 items-center justify-between">
           <h3 className="text-xs font-medium text-fg-muted">
-            Files <span className="font-mono text-fg-subtle tabular">{files.length}/{fileLimit(envId)}</span>
+            Files <span className="font-mono text-fg-subtle tabular">{files.length}/{fileLimit(envId, env)}</span>
           </h3>
           <Tip content={no || undefined}>
             <span>
@@ -175,7 +176,8 @@ function VolumesSection({ envId, resource }: { envId: string; resource: Resource
           .map((r) => ({ id: r.id, name: r.name, sizeBytes: r.sizeBytes ?? 0 }))
           .sort((a, b) => a.name.localeCompare(b.name)),
     }).data ?? [];
-  const no = cannotAttach(envId, resource.id);
+  const env = useQuery(envQuery(envId)).data;
+  const no = cannotAttach(envId, resource.id, env);
   const attach: MenuEntry[] = [
     ...(free.length ? [{ kind: "label", label: "Unattached" } as MenuEntry] : []),
     ...free.map((v): MenuEntry => ({ kind: "item", label: v.sizeBytes ? `${v.name} · ${bytes(v.sizeBytes)}` : v.name, icon: HardDrive, onSelect: () => void attachVolume(envId, resource.id, v.id) })),
@@ -188,7 +190,7 @@ function VolumesSection({ envId, resource }: { envId: string; resource: Resource
     <section className="flex flex-col gap-2">
       <div className="flex h-7 items-center justify-between">
         <h3 className="text-xs font-medium text-fg-muted">
-          Volumes <span className="font-mono text-fg-subtle tabular">{vols.length}/{volumeLimit(envId)}</span>
+          Volumes <span className="font-mono text-fg-subtle tabular">{vols.length}/{volumeLimit(envId, env)}</span>
         </h3>
         {no ? (
           <Tip content={no}>
@@ -282,7 +284,8 @@ function Composer({ envId, resource, source, onSource, onDone }: { envId: string
   const vars = useVariables(resource.id).data;
   const freshProblem = fresh ? sharedNameError(fresh, allShared.map((s) => s.name)) : undefined;
   const name = source === "variable" && pick ? pick.toLowerCase() : source === "shared" ? pick || fresh || "untitled.conf" : "untitled.conf";
-  const auto = freeFilePath(resource, name, fileDir(envId));
+  const env = useQuery(envQuery(envId)).data;
+  const auto = freeFilePath(resource, name, fileDir(envId, env));
   const at = path ?? auto;
   const problem = path !== null ? pathProblem(resource, at) : undefined;
   const ready = !problem && (source === "text" || source === "upload" || (source === "shared" ? !!pick || (!!fresh && !freshProblem) : !!pick));

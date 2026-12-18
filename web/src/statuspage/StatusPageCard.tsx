@@ -16,7 +16,7 @@ import { Field, Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
-import { getSetting } from "@/settings/store";
+import { useSetting } from "@/settings/store";
 import { call } from "@/imports/http";
 
 type Health = "operational" | "degraded" | "partial_outage" | "major_outage";
@@ -48,7 +48,7 @@ export function StatusPageCard() {
   const incidents = useQuery({ queryKey: [...KEY, "incidents"], queryFn: () => call<Incident[]>("/v1/status-page/incidents"), retry: false });
   const [editing, setEditing] = useState<Incident | "new" | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: KEY });
-  const path = String(getSetting("statuspage.page.path" as never) ?? "/status");
+  const path = String(useSetting("statuspage.page.path" as never) ?? "/status");
   const url = `${location.origin}/${path.replace(/^\/+/, "")}`;
   const open = (incidents.data ?? []).filter((i) => i.status !== "resolved");
   return (

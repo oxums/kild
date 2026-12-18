@@ -54,6 +54,8 @@
 #   KILD_INSTALL_FAIL_AT=<step>       stop as if killed when <step> starts; steps:
 #                                     user dirs snapshot binary units start health
 #   KILD_INSTALL_NO_TTY=1             never prompt, as if there is no terminal
+#   KILD_NO_RUN_FIXES=1               (a real option, --no-run-fixes) keeps the
+#                                     e2e cases from installing packages on the host
 #   KILD_INSTALL_DEMO=1               print fixed sample output (golden test)
 #
 # ---- Exit codes: 0 ok, 1 failed (message says why), 2 bad usage, 130 interrupted
@@ -93,6 +95,14 @@
 #     docs give for Linux), and its operator setting (tailscale.com/docs/reference/
 #     troubleshooting/linux/linux-operator-permission: `tailscale set --operator`)
 #     lets the service user manage it without root.
+#   Offering to run a suggested fix (D149): Ubuntu's command-not-found
+#     (COMMAND_NOT_FOUND_INSTALL_PROMPT: shows "sudo apt install X", then
+#     "Do you want to install it?") and git's help.autocorrect=prompt: show the
+#     exact command, then ask. --yes runs only the safe kind, like k3s installing
+#     k3s-selinux unasked (INSTALL_K3S_SKIP_SELINUX_RPM opts out), get.docker.com
+#     installing its prerequisites, and apt-get -y, which still refuses the risky
+#     cases (held or essential packages); clig.dev: never prompt without a TTY.
+#     Each call site names its kind (fixit); nothing is guessed from the text.
 
 set -u
 
@@ -139,6 +149,7 @@ NO_AGENT=$(flag_env "${KILD_NO_AGENT:-}")
 NO_SYSTEMD=$(flag_env "${KILD_NO_SYSTEMD:-}")
 DRY=$(flag_env "${KILD_DRY_RUN:-}")
 YES=$(flag_env "${KILD_YES:-}")
+NO_RUN_FIXES=$(flag_env "${KILD_NO_RUN_FIXES:-}")
 FORCE=$(flag_env "${KILD_FORCE:-}")
 UNINSTALL=$(flag_env "${KILD_UNINSTALL:-}")
 PURGE=$(flag_env "${KILD_PURGE:-}")
@@ -341,9 +352,11 @@ confirm() {
 	[ "$TTY" = 1 ] && printf '%s[1A\r%s[K' "$ESC" "$ESC"
 	_c_word=no
 	[ "$_c_yes" = y ] && _c_word=yes
-	printf '%s%6s%s %s%s%s %s %s%s%s\n' "$DIM" "$1" "$RST" "$DIM" "$G_DONE" "$RST" "$2" "$DIM" "$_c_word" "$RST"
+	answered "$1" "$2" "$_c_word"
 	[ "$_c_yes" = y ]
 }
+# answered LABEL QUESTION ANSWER: the ◇ row an answered prompt leaves behind.
+answered() { printf '%s%6s%s %s%s%s %s %s%s%s\n' "$DIM" "$1" "$RST" "$DIM" "$G_DONE" "$RST" "$2" "$DIM" "$3" "$RST"; }
 
 # ask_typed LABEL PROMPT EXPECTED: the person must type EXPECTED exactly.
 ask_typed() {
@@ -351,6 +364,75 @@ ask_typed() {
 	printf '%6s %s%s%s ' "" "$DIM" "$G_BAR" "$RST"
 	IFS= read -r _t_ans </dev/tty || _t_ans=
 	[ "$_t_ans" = "$3" ]
+}
+
+# fixit LABEL KIND CMD…: offer to run the fix command(s) just printed, in order,
+# stopping at the first failure. Returns 0 only when every one ran and exited 0.
+# KIND, chosen at each call site (never guessed from the text):
+#   safe   asked (default yes); --yes runs it unasked (a missing package)
+#   ask    asked (default yes); never run by --yes (changes system policy, disk)
+#   risky  asked (default no); never run by --yes (stops someone else's service)
+#   live   like ask, but runs on the terminal (it prints a login link and waits)
+# Never offered: in a dry run, with --no-run-fixes, or without a terminal unless
+# --yes and safe. A command's "sudo" means $SUDO: nothing as root, doas where
+# that is in use.
+fixit() {
+	_f_label=$1 _f_kind=$2
+	shift 2
+	{ [ "$DRY" = 1 ] || [ "$NO_RUN_FIXES" = 1 ] || [ $# = 0 ]; } && return 1
+	if can_prompt; then
+		_f_def=y
+		[ "$_f_kind" = risky ] && _f_def=n
+		_f_q='Run it now?'
+		[ $# -gt 1 ] && _f_q='Run them now, in order?'
+		confirm "$_f_label" "$_f_q" "$_f_def" || return 1
+	elif [ "$YES" = 1 ] && [ "$_f_kind" = safe ]; then
+		info "$_f_label" "Running the fix (--yes; --no-run-fixes only prints it)"
+	else
+		return 1
+	fi
+	# sudo asks for a password on the terminal, which a spinner would draw over.
+	if [ "$SUDO" = sudo ] && ! sudo -n true 2>/dev/null; then
+		can_prompt && sudo -v </dev/tty
+	fi
+	for _f_c in "$@"; do
+		: >"$STAGE/fix.log"
+		if [ "$_f_kind" = live ]; then
+			info "$_f_label" "Running it; follow what it prints"
+			fix_sh "$_f_c" </dev/tty
+		else
+			spin "$_f_label" "Running: $_f_c" fix_log "$_f_c"
+		fi
+		_f_rc=$?
+		if [ "$_f_rc" != 0 ]; then
+			warn "$_f_label" "The fix failed (exit $_f_rc)$(tail -n 1 "$STAGE/fix.log" 2>/dev/null | sed 's/^/: /' | cut -c1-200)"
+			tail -n 6 "$STAGE/fix.log" 2>/dev/null | sed '$d' | while IFS= read -r _f_l; do detail "$_f_l"; done
+			detail "Fix what it says, then run it yourself:"
+			cmdl "$_f_c"
+			return 1
+		fi
+	done
+	ok "$_f_label" "Done (exit 0)"
+}
+# fix_sh CMD: run one suggested command line with sudo bound to $SUDO
+# ("command" skips this function, so sudo here is the real one).
+fix_sh() { sh -c "sudo() { command $SUDO \"\$@\"; }; $1"; }
+fix_log() { fix_sh "$1" >"$STAGE/fix.log" 2>&1 </dev/null; }
+
+# pkg_fix LABEL CMD…: offer to install the packages for the missing CMDs
+# (safe kind), then check again. 0 when every CMD is there afterwards.
+pkg_fix() {
+	_pf_label=$1
+	shift
+	[ -n "$PKG" ] || return 1 # no known package manager: the hint is prose
+	fixit "$_pf_label" safe "$(pkg_cmd "$@")" || return 1
+	_pf_miss=''
+	for _pf_c in "$@"; do have "$_pf_c" || _pf_miss="$_pf_miss $_pf_c"; done
+	if [ -n "$_pf_miss" ]; then
+		warn "$_pf_label" "Still missing after the install:$_pf_miss"
+		return 1
+	fi
+	ok "$_pf_label" "Installed: $*"
 }
 
 # ---------------------------------------------------------------- helpers ----
@@ -434,7 +516,10 @@ Options (environment twin in brackets; flags win):
                                                                [KILD_WITH]
   --require-signature fail when the cosign signature cannot be checked [KILD_REQUIRE_SIGNATURE]
   --dry-run           print every action, change nothing       [KILD_DRY_RUN]
-  -y, --yes           never ask; take the safe default         [KILD_YES]
+  -y, --yes           never ask; take the safe default (also runs the safe
+                      suggested fixes, e.g. installing a missing package) [KILD_YES]
+  --no-run-fixes      only print suggested fix commands; never offer or run
+                      them (otherwise a terminal is asked "Run it now?") [KILD_NO_RUN_FIXES]
   --force             reinstall even if this version is there  [KILD_FORCE]
   --uninstall         remove units and binary, keep data       [KILD_UNINSTALL]
   --purge             with --uninstall: also delete the data   [KILD_PURGE]
@@ -480,6 +565,7 @@ parse_args() {
 		--require-signature) REQUIRE_SIG=1 ;;
 		--dry-run) DRY=1 ;;
 		-y | --yes) YES=1 ;;
+		--no-run-fixes) NO_RUN_FIXES=1 ;;
 		--force) FORCE=1 ;;
 		--uninstall) UNINSTALL=1 ;;
 		--purge) PURGE=1 ;;
@@ -941,7 +1027,7 @@ pkg_cmd() {
 	yum) printf 'sudo yum install -y %s' "$_pk" ;;
 	zypper) printf 'sudo zypper install -y %s' "$_pk" ;;
 	apk) printf 'sudo apk add %s' "$_pk" ;;
-	pacman) printf 'sudo pacman -S --needed %s' "$_pk" ;;
+	pacman) printf 'sudo pacman -S --needed --noconfirm %s' "$_pk" ;;
 	*) printf 'install with your package manager: %s' "$_pk" ;;
 	esac
 }
@@ -1064,9 +1150,16 @@ check_deps() {
 	_missing=${_missing# }
 	if [ -n "$_missing" ]; then
 		# shellcheck disable=SC2086 # word splitting of the command list is intended
-		fail deps missing-deps "Missing commands: $_missing" \
+		print_error deps missing-deps "Missing commands: $_missing" \
 			"The installer needs curl (or wget) to download and health-check, sha256sum to verify, tar and gzip to unpack, and useradd to create the service user." \
 			"Install them, then rerun:" "$(pkg_cmd $_missing)"
+		# shellcheck disable=SC2086 # word list
+		if [ -z "${DEPS_FIXED:-}" ] && pkg_fix deps $_missing; then
+			DEPS_FIXED=1
+			check_deps
+			return
+		fi
+		exit 1
 	fi
 	_d="$DL $DOT $(if have sha256sum; then printf sha256sum; else printf shasum; fi)"
 	[ "$_tar" = 1 ] && _d="$_d $DOT tar $DOT gzip"
@@ -1080,6 +1173,8 @@ check_deps() {
 		detail "Install them (now or later, then restart $NAME):"
 		# shellcheck disable=SC2086 # word list
 		cmdl "$(pkg_cmd $_netmiss)"
+		# shellcheck disable=SC2086 # word list
+		pkg_fix deps $_netmiss
 	fi
 	# Rootless BuildKit (builds) needs these; again only a warning.
 	_bmiss=''
@@ -1089,12 +1184,23 @@ check_deps() {
 		detail "Install them (now or later):"
 		# shellcheck disable=SC2086 # word list
 		cmdl "$(pkg_cmd $_bmiss)"
+		# shellcheck disable=SC2086 # word list
+		pkg_fix deps $_bmiss
 	fi
 	_aa=${KILD_INSTALL_USERNS_RESTRICT:-$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)}
 	if [ "$_aa" = 1 ]; then
 		warn deps "AppArmor blocks unprivileged user namespaces (Ubuntu 23.10+ default): builds (rootless BuildKit) will fail"
 		detail "Allow them (moby/buildkit docs/rootless.md), now and after reboots:"
-		cmdl "echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-kild-userns.conf && sudo sysctl --system"
+		_aa_fix="echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-kild-userns.conf && sudo sysctl --system"
+		cmdl "$_aa_fix"
+		# ask, not safe: it relaxes a security default, so --yes never does it.
+		if fixit deps ask "$_aa_fix"; then
+			if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+				warn deps "AppArmor still blocks unprivileged user namespaces: builds will fail until it allows them"
+			else
+				ok deps "AppArmor allows unprivileged user namespaces (rootless builds work)"
+			fi
+		fi
 	fi
 }
 
@@ -1102,14 +1208,32 @@ check_resources() {
 	CUR=disk
 	_dir=$DATA_DIR
 	while [ ! -d "$_dir" ]; do _dir=$(dirname "$_dir"); done
-	_free=$(df -Pk "$_dir" 2>/dev/null | awk 'NR==2{print int($4/1024)}')
+	_free=$(disk_free "$_dir")
 	if [ -n "$_free" ]; then
 		if [ "$_free" -lt "$MIN_DISK_MB" ]; then
-			fail disk low-disk "Only $(human_mb "$_free") free on $_dir; Kild needs at least $(human_mb "$MIN_DISK_MB")" \
+			# The cleanup commands for this host: the journal, then the package cache.
+			set --
+			have journalctl && set -- "sudo journalctl --vacuum-size=200M"
+			case $PKG in
+			apt) set -- "$@" "sudo apt-get clean" ;;
+			dnf | yum) set -- "$@" "sudo $PKG clean all" ;;
+			zypper) set -- "$@" "sudo zypper clean --all" ;;
+			pacman) set -- "$@" "sudo pacman -Sc --noconfirm" ;;
+			esac
+			print_error disk low-disk "Only $(human_mb "$_free") free on $_dir; Kild needs at least $(human_mb "$MIN_DISK_MB")" \
 				"The binary, database, build cache and images live under $DATA_DIR." \
 				"Free space (see what is big: du -xh $_dir | sort -h | tail), pick a bigger disk with --data-dir, or lower the floor:" \
-				"sudo journalctl --vacuum-size=200M; sudo apt-get clean" "KILD_INSTALL_MIN_DISK_MB=512 sh install.sh"
-		elif [ "$_free" -lt "$REC_DISK_MB" ]; then
+				"$@" "KILD_INSTALL_MIN_DISK_MB=512 sh install.sh"
+			# ask, not safe: it deletes old logs and cached packages.
+			fixit disk ask "$@" || exit 1
+			_free=$(disk_free "$_dir")
+			[ "${_free:-0}" -ge "$MIN_DISK_MB" ] ||
+				fail disk low-disk "Still only $(human_mb "${_free:-0}") free on $_dir after the cleanup; Kild needs $(human_mb "$MIN_DISK_MB")" \
+					"The binary, database, build cache and images live under $DATA_DIR." \
+					"Free more space (see what is big: du -xh $_dir | sort -h | tail), pick a bigger disk with --data-dir, or lower the floor:" \
+					"KILD_INSTALL_MIN_DISK_MB=512 sh install.sh"
+		fi
+		if [ "$_free" -lt "$REC_DISK_MB" ]; then
 			warn disk "$(human_mb "$_free") free on $_dir; $(human_mb "$REC_DISK_MB")+ is recommended for builds and images"
 		else
 			ok disk "$(human_mb "$_free") free on $_dir"
@@ -1126,12 +1250,22 @@ check_resources() {
 				"Use a bigger machine, or add swap (it helps builds, not speed) and lower the floor:" "$_swapfix" "KILD_INSTALL_MIN_MEM_MB=256 sh install.sh"
 		elif [ "$_mem" -lt "$REC_MEM_MB" ]; then
 			warn mem "$(human_mb "$_mem") RAM, ${_swap:-0} MB swap; $(human_mb "$REC_MEM_MB")+ is recommended"
-			[ "${_swap:-0}" = 0 ] && detail "No swap: builds may be killed when memory runs out. Add 2 GB of swap:" && cmdl "$_swapfix"
+			if [ "${_swap:-0}" = 0 ]; then
+				detail "No swap: builds may be killed when memory runs out. Add 2 GB of swap:"
+				cmdl "$_swapfix"
+				# Not offered where it cannot work or could clobber a file: WSL and
+				# containers get swap from outside, and an existing /swapfile is someone's.
+				if ! is_wsl && ! is_container && [ ! -e /swapfile ] && fixit mem ask "$_swapfix"; then
+					ok mem "$(awk '/^SwapTotal:/{print int($2/1024)}' /proc/meminfo) MB swap now (kept after reboots in /etc/fstab)"
+				fi
+			fi
 		else
 			ok mem "$(human_mb "$_mem") RAM $DOT ${_swap:-0} MB swap"
 		fi
 	fi
 }
+
+disk_free() { df -Pk "$1" 2>/dev/null | awk 'NR==2{print int($4/1024)}'; }
 
 # port_user PORT: "name pid" of the listener, "? ?" when unknown, empty when free.
 port_user() {
@@ -1145,7 +1279,7 @@ check_ports() {
 	CUR=ports
 	if ! have ss; then
 		warn ports "Cannot check ports (ss from iproute2 is missing): $(pkg_cmd ss)"
-		return
+		pkg_fix ports ss || return
 	fi
 	_pt=$(port_user "$PORT")
 	if [ -n "$_pt" ]; then
@@ -1185,6 +1319,14 @@ check_ports() {
 		warn ports "Port $_pp is used by $_pw_name${_pw_pid:+ (pid $_pw_pid)}: Kild's router cannot serve HTTPS until it is free"
 		detail "Kild works without it (dashboard on :$PORT). To let Kild route your apps, stop the other web server:"
 		cmdl "sudo systemctl disable --now $_pw_unit"
+		# risky: it stops a web server that may be serving sites; default no, never --yes.
+		if fixit ports risky "sudo systemctl disable --now $_pw_unit"; then
+			if [ -z "$(port_user "$_pp")" ]; then
+				ok ports "Port $_pp is free now"
+			else
+				warn ports "Port $_pp is still in use: another unit or a socket holds it (see: sudo ss -ltnp 'sport = :$_pp')"
+			fi
+		fi
 	done
 }
 
@@ -1658,6 +1800,11 @@ extra_tailscale() {
 		TS_NEXT="sudo tailscale up --operator=$_ts_op"
 		warn extras "Tailscale is installed but not logged in${_ts_state:+ ($_ts_state)}: log in to finish"
 		cmdl "$TS_NEXT"
+		# live: it prints a login link and waits for the browser, so it needs the terminal.
+		if fixit extras live "$TS_NEXT" && [ "$(ts_field BackendState tailscale status --json)" = Running ]; then
+			TS_NEXT=''
+			ok extras "On the tailnet as $(ts_field DNSName tailscale status --json | sed 's/\.$//')"
+		fi
 	fi
 	detail "For HTTPS names and Funnel, turn on MagicDNS and HTTPS Certificates in the admin console: https://login.tailscale.com/admin/dns"
 }
@@ -2165,6 +2312,9 @@ demo() {
 	warn ports "Port 80 is used by nginx (pid 812): Kild's router cannot serve HTTPS until it is free"
 	detail "Kild works without it (dashboard on :7680). To let Kild route your apps, stop the other web server:"
 	cmdl "sudo systemctl disable --now nginx"
+	answered ports "Run it now?" yes
+	ok ports "Done (exit 0)"
+	ok ports "Port 80 is free now"
 	rail
 	print_error fetch network-unreachable "Cannot reach the release server" \
 		"The connection to github.com timed out after 5s: no internet route, or a firewall drops the traffic." \

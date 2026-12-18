@@ -22,6 +22,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { componentsQuery } from "@/settings/components-card";
+import { useGitHubSources } from "./queries";
 
 const KINDS = [
   { component: "g/gitlab", label: "GitLab", oauth: true },
@@ -127,7 +128,8 @@ function ForgeRow({ c, oauth }: { c: ComponentInstance; oauth: boolean }) {
     enabled: oauth && c.state === "serving",
     retry: false,
   });
-  const hook = `${location.origin}/webhooks/${c.id}`;
+  const base = useGitHubSources().data?.publicUrl || location.origin; // build.webhook_url, else build.public_url (D141)
+  const hook = `${base}/webhooks/${c.id}`;
   const configure = () => void navigate({ to: "/components/$id", params: { id: c.id }, hash: "configure" });
   const signIn = async () => {
     try {

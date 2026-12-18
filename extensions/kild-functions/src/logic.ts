@@ -178,3 +178,11 @@ export function applySettings(spec: Spec, text: string): Spec {
 
 /** A spec's files plus its settings file, as the editor shows them. */
 export const withSettings = (spec: Spec | undefined, schema?: string): FnFile[] => (spec ? [...(spec.files ?? []), { path: SETTINGS, content: settingsText(spec, schema) }] : []);
+
+/** How to reach Kild on localhost, where webviews get an isolated origin (D144): an ssh port forward. */
+export function tunnelHint(server: string): { command: string; open: string } {
+  const u = new URL(server);
+  const port = u.port || "<Kild's port>";
+  const local = u.port && +u.port >= 1024 ? u.port : "8080"; // a port anyone may listen on
+  return { command: `ssh -L ${local}:localhost:${port} you@${u.hostname}`, open: `http://localhost:${local}` };
+}

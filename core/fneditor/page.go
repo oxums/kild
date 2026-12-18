@@ -56,7 +56,9 @@ type Workbench struct {
 	Dark       bool
 	Gallery    string // Open VSX gallery URL (…/vscode/gallery), or empty
 	ItemURL    string
-	Webview    string // functions.editor.webview_origin: empty (Kild, on <hash>.<host>), an origin with {{uuid}}, or cdn
+	Webview    string // functions.editor.webview_origin: empty (Kild, on <hash>.<host>), an origin with {{uuid}}, same, or cdn
+	SamePath   string // the same-origin webview host, /editor/webview/<key> (D144)
+	ProbeMs    int    // functions.editor.webview_probe_timeout
 }
 
 // product is VS Code's construction options (IWorkbenchConstructionOptions
@@ -149,24 +151,27 @@ var workbenchTpl = template.Must(template.New("wb").Parse(`<!DOCTYPE html>
 <style>html,body{height:100%;margin:0;background:{{if .Dark}}#1f1f1f{{else}}#f8f8f8{{end}}}</style>
 </head>
 <body aria-label="">
+<script src="{{.ExtPath}}/media/boot.js"></script>
 <script>
 (function () {
-	const product = {{.Product}}, base = {{.Base}}, webview = {{.Webview}};
+	const product = {{.Product}}, base = {{.Base}}, webview = {{.Webview}}, boot = globalThis.kildBoot;
 	const q = new URLSearchParams(location.search);
 	// The page's own origin, so a proxy in front of Kild needs no setting.
 	product.additionalBuiltinExtensions = [{ scheme: location.protocol.slice(0, -1), authority: location.host, path: {{.ExtPath}} }];
 	product.configurationDefaults["kild.server"] = location.origin;
 	// ?file=: the file to open first (the extension checks it exists).
 	if (q.get("file")) product.configurationDefaults["kild.openFile"] = q.get("file").slice(0, 1024);
-	// Webviews need an origin of their own, <hash>.<host> (VS Code checks the hash).
-	const pre = new URL(base + "/{{.Pre}}", location.origin).pathname;
-	const h = location.hostname, port = location.port ? ":" + location.port : "";
-	let origin = "";
-	if (webview && webview !== "cdn") origin = webview;
-	else if (!webview && (h === "localhost" || h.endsWith(".localhost") || h === "127.0.0.1" || h === "[::1]")) origin = location.protocol + "//{{"{{"}}uuid{{"}}"}}.localhost" + port;
-	else if (!webview && !/^[\d.]+$/.test(h) && !h.startsWith("[")) origin = location.protocol + "//{{"{{"}}uuid{{"}}"}}." + location.host;
-	product.webviewEndpoint = origin ? origin.replace(/\/+$/, "") + pre : "https://{{"{{"}}uuid{{"}}"}}.vscode-cdn.net/stable/{{"{{"}}commit{{"}}"}}/{{.Pre}}";
-	product.configurationDefaults["kild.webviewEndpoint"] = product.webviewEndpoint;
+	// VS Code names webview origins with crypto.subtle, which plain HTTP lacks (D144).
+	boot.installSubtle();
+	// Webviews: an origin of their own (<hash>.<host>) when the page is secure and it answers, else Kild's own address (D144).
+	const cfg = product.configurationDefaults;
+	window.kildWebview = boot.resolveWebview({ location: location, secure: window.isSecureContext, setting: webview, pre: new URL(base + "/{{.Pre}}", location.origin).pathname, same: {{.SamePath}},
+		cdn: {{if eq .Webview "cdn"}}"https://{{"{{"}}uuid{{"}}"}}.vscode-cdn.net/stable/{{"{{"}}commit{{"}}"}}/{{.Pre}}"{{else}}""{{end}} }, {{.ProbeMs}}, fetch).then(function (p) {
+		product.webviewEndpoint = p.endpoint;
+		cfg["kild.webviewEndpoint"] = p.endpoint;
+		cfg["kild.webviewMode"] = p.mode;
+		cfg["kild.webviewTried"] = p.tried || "";
+	});
 	globalThis._VSCODE_FILE_ROOT = new URL(base + "/out/", location.origin).toString();
 	window.product = product;
 })();
@@ -175,6 +180,7 @@ var workbenchTpl = template.Must(template.New("wb").Parse(`<!DOCTYPE html>
 <script type="module">
 const base = new URL({{.Base}}, location.origin).toString();
 const { create, URI } = await import(base + "/out/vs/workbench/workbench.web.main.internal.js");
+await window.kildWebview;
 const config = window.product;
 create(document.body, {
 	...config,
@@ -203,7 +209,13 @@ create(document.body, {
 </script>
 <script src="{{.Base}}/out/vs/workbench/workbench.web.main.nls.js"></script>
 <script src="{{.Base}}/out/vs/workbench/workbench.web.main.js"></script>
-<script src="{{.Base}}/out/vs/code/browser/workbench/workbench.js"></script>{{end}}
+<script>
+window.kildWebview.then(function () {
+	const s = document.createElement("script");
+	s.src = {{.Base}} + "/out/vs/code/browser/workbench/workbench.js";
+	document.body.appendChild(s);
+});
+</script>{{end}}
 </body>
 </html>`))
 
@@ -228,7 +240,7 @@ type Notice struct {
 	Error    bool   // a failure: an error icon and Copy error
 	Status   string // the status endpoint to poll; empty: no polling (a final error)
 	Retry    string // the endpoint that starts the download again, optional
-	Back     string // the dashboard URL
+	Back     string // the dashboard URL; empty: no Back to Kild (inside a webview)
 	Dark     bool
 	HTTPCode int
 }
@@ -279,7 +291,7 @@ a.btn:active,button:active{transform:scale(.97)}
 {{if .Error}}<p>Kild could not set up the editor:</p><p class="errtext" id="e">{{.Body}}</p>{{else}}<p id="b">{{.Body}}</p><p class="errtext" id="e" hidden></p>{{end}}
 <p id="fix"{{if not .Fix}} hidden{{end}}>{{.Fix}}</p>
 {{if and .Status (not .Error)}}<div id="prog"><div class="bar"><i id="p"></i></div><div class="meta" id="m"></div></div>{{end}}
-<div class="row">{{if .Retry}}<button class="primary" id="r" type="button"{{if and .Status (not .Error)}} hidden{{end}}>Try again</button>{{end}}<button type="button" id="c"{{if not .Error}} hidden{{end}}>Copy error</button><a class="btn" href="{{.Back}}">Back to Kild</a></div>
+<div class="row">{{if .Retry}}<button class="primary" id="r" type="button"{{if and .Status (not .Error)}} hidden{{end}}>Try again</button>{{end}}<button type="button" id="c"{{if not .Error}} hidden{{end}}>Copy error</button>{{if .Back}}<a class="btn" href="{{.Back}}">Back to Kild</a>{{end}}</div>
 </main>
 <script>
 (function () {

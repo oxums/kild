@@ -265,7 +265,9 @@ func (m *Manager) waitRunning(ctx context.Context, c containerv1connect.Containe
 		switch w.GetState() {
 		case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
 			return nil
-		case containerv1.WorkloadState_WORKLOAD_STATE_FAILED, containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
+		case containerv1.WorkloadState_WORKLOAD_STATE_FAILED: // never ran, so it has no exit code
+			return fmt.Errorf("it could not start: %s", w.GetMessage())
+		case containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
 			return fmt.Errorf("it stopped while starting (exit code %d): %s", w.GetExitCode(), w.GetMessage())
 		}
 		select {
@@ -393,6 +395,18 @@ func (m *Manager) SetTimeout(ctx context.Context, id string, seconds int) (*Sand
 
 // Delete stops and removes a sandbox and its pause checkpoint (snapshots stay).
 func (m *Manager) Delete(ctx context.Context, id string) error {
+	_, err := m.delete(ctx, id, false)
+	return err
+}
+
+// Forget deletes a sandbox like Delete, and removes Kild's record even when its
+// backend cannot delete it (D147). left is what the backend answered then: what
+// is still on the host, with the commands that remove it.
+func (m *Manager) Forget(ctx context.Context, id string) (left string, err error) {
+	return m.delete(ctx, id, true)
+}
+
+func (m *Manager) delete(ctx context.Context, id string, force bool) (string, error) {
 	m.mu.Lock()
 	if cancel := m.booting[id]; cancel != nil {
 		cancel() // stop a start in progress; it lets go of the lock
@@ -402,28 +416,56 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 	defer unlock()
 	rec, err := m.load(ctx, m.st, id)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if err := m.destroy(ctx, rec); err != nil {
-		return err
+	left, err := m.destroy(ctx, rec, force)
+	if err != nil {
+		return "", err
 	}
 	m.mu.Lock()
 	delete(m.locks, id)
 	m.mu.Unlock()
-	return nil
+	return left, nil
 }
 
-func (m *Manager) destroy(ctx context.Context, rec *record) error {
+// destroy deletes the sandbox on its backend, then its network attachment and
+// its record. A backend that cannot delete it stops there, unless force.
+func (m *Manager) destroy(ctx context.Context, rec *record, force bool) (left string, err error) {
 	c, err := m.comps.Container(rec.Backend)
 	if errors.Is(err, component.ErrNotFound) {
 		// The instance is gone, so nothing can run on it: forget the record.
 		m.log.Warn("sandbox: its backend no longer exists; deleting only the record", "sandbox", rec.ID, "backend", rec.Backend)
 		m.detach(ctx, rec)
-		return m.remove(ctx, rec)
+		return "", m.remove(ctx, rec)
+	}
+	if err == nil {
+		err = m.deleteWorkload(ctx, c, rec)
 	}
 	if err != nil {
-		return backendErr("delete the sandbox", rec.Backend, err)
+		err = backendErr("delete the sandbox", rec.Backend, err)
+		if !force {
+			return "", removable(err)
+		}
+		left = err.Error()
+		m.log.Warn("sandbox: removed from Kild although its backend could not delete it; what the error names is still on the host",
+			"sandbox", rec.ID, "backend", rec.Backend, "handle", rec.Handle, "err", err)
 	}
+	m.detach(ctx, rec)
+	return left, m.remove(ctx, rec)
+}
+
+// removable marks a failed delete as one Forget gets past, and says so.
+func removable(err error) error {
+	var p *Problem
+	if !errors.As(err, &p) {
+		return err
+	}
+	return problem(p.Status, "delete_failed", p.Title, p.Detail+" If that cannot be fixed, remove it from Kild anyway (Remove anyway; in the API, DELETE with ?force=true): "+
+		"Kild forgets the sandbox, and what the backend could not delete stays on the host until it is removed there.")
+}
+
+// deleteWorkload deletes the sandbox's workload and pause checkpoint on its backend.
+func (m *Manager) deleteWorkload(ctx context.Context, c containerv1connect.ContainerServiceClient, rec *record) error {
 	handle := rec.Handle
 	if handle == "" { // never answered Apply: find it by label
 		if res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelSandbox: rec.ID}})); err == nil && len(res.Msg.Workloads) > 0 {
@@ -432,7 +474,7 @@ func (m *Manager) destroy(ctx context.Context, rec *record) error {
 	}
 	if handle != "" {
 		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
-			return backendErr("delete the sandbox", rec.Backend, err)
+			return err
 		}
 	}
 	if rec.Checkpoint != "" {
@@ -440,8 +482,7 @@ func (m *Manager) destroy(ctx context.Context, rec *record) error {
 			m.log.Warn("sandbox: deleting its pause checkpoint", "sandbox", rec.ID, "checkpoint", rec.Checkpoint, "err", err)
 		}
 	}
-	m.detach(ctx, rec)
-	return m.remove(ctx, rec)
+	return nil
 }
 
 // ---- snapshots ----

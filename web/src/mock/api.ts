@@ -15,6 +15,8 @@ import { buildCatalog } from "./catalog";
 import { mockReport, mockRequirementItems } from "@/components/requirements-mock";
 import { applyShared, checkFiles, contentOf, mountsOf, setMounts, sharedOf, type MockMount } from "./files";
 import { platformVars, VOLUME_LIMIT, volumeSize, type MockServer } from "./server";
+import { checkMockBindings, mockBackends } from "./backends";
+import { mergeBindings } from "@/panel/backend-logic";
 
 const gibs = (n: number) => `${+(n / 2 ** 30).toFixed(2)} GiB`;
 
@@ -130,6 +132,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       }
     }
 
+    if (patch.bindings) checkMockBindings(s().components, resource, patch.bindings);
     const volumes = patch.volumes && checkVolumes(envId, resource, patch.volumes);
     const files = patch.files && checkFiles(s(), envId, resource, patch.files, (volumes ?? resource.volumes).map((v) => v.mountPath), () => server.newId("file"));
     if (patch.config?.sizeBytes !== undefined && resource.kind === "volume" && Number(patch.config.sizeBytes) < volumeSize(resource))
@@ -146,6 +149,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       if (files) setMounts(after, files);
       if (patch.config) after.config = { ...after.config, ...patch.config };
       if (patch.dependsOn !== undefined) after.dependsOn = patch.dependsOn;
+      if (patch.bindings) after.bindings = mergeBindings(after.bindings, patch.bindings);
       created.resourceName = after.name;
       created.summary = `Add ${after.kind} “${after.name}”`;
     } else {
@@ -156,6 +160,8 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       if (hostname !== undefined) up("hostname", head.hostname, hostname, hostname ? `Change hostname to ${hostname}` : `Derive the hostname of ${name} from its name`);
       if (patch.icon !== undefined) up("icon", head.icon, patch.icon, `Change the icon of ${name}`);
       if (patch.dependsOn !== undefined) up("dependsOn", head.dependsOn ?? [], patch.dependsOn, `Change what ${name} starts after`);
+      for (const [k, v] of Object.entries(patch.bindings ?? {}))
+        up(`bindings.${k}`, head.bindings?.[k], v || undefined, v ? `Run on container backend ${v}` : "Container backend back to the default");
       if (volumes) {
         const ids = (vs: Volume[]) => vs.map((v) => v.id);
         const added = volumes.filter((v) => !ids(head.volumes).includes(v.id));
@@ -629,6 +635,8 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         throw new ApiError(503, "Uploads need a Kild server", "The in-browser demo data can't publish to paste services. Copy or download the log instead.", "unavailable");
       }),
 
+    backends: (rid) => call(() => mockBackends(s().components, server.findResource(rid).resource)),
+
     // ---- components ----
     components: () => call(() => s().components.map(publicInstance)),
     component: (id) =>
@@ -637,10 +645,18 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         if (!instance) throw new ApiError(404, "Component not found");
         return { instance: { ...publicInstance(instance), requirements: mockReport(instance.component) }, transitions: s().transitions[id] ?? [] };
       }),
-    configureComponent: (id, config) =>
+    configureComponent: (id, config, confirm) =>
       call(() => {
         const c = s().components.find((x) => x.id === id);
         if (!c) throw new ApiError(404, "Component not found");
+        // core/api dnsFreeConfirm (D137): the server asks only when names outside the wildcard would stop; the mock always asks.
+        if (c.component === "n/cf" && config.dnsFree === true && c.config.dnsFree !== true && !confirm)
+          throw new ApiError(
+            428,
+            "Confirmation required",
+            `Turning DNS-free on for ${c.name} stops publishing the names its wildcard doesn't cover. Kild publishes only names one label under the wildcard in DNS-free mode. Repeat the request with ?confirm=true to go ahead.`,
+            "confirmation_required",
+          );
         const { plain, secrets } = splitSecrets(c.configSchema, config);
         const missing = (c.configSchema.required ?? []).filter((k) => plain[k] === undefined || plain[k] === "");
         if (missing.length) throw new ApiError(422, "Some fields are required", `Fill in ${missing.join(", ")}.`);

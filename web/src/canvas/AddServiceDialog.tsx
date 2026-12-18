@@ -8,9 +8,12 @@
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { Command } from "cmdk";
 import { ChevronLeft, ChevronRight, Search, Sparkles } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import { useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
-import { useSvglList } from "@/panel/icons";
-import { getSetting, useSetting } from "@/settings/store";
+import { envQuery } from "@/api/queries";
+import type { EnvironmentView } from "@/api/types";
+import { useSvglList, type SvglList } from "@/panel/icons";
+import { getSetting, useSetting, useSettingReader } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { Kbd } from "@/ui/kbd";
 import { Pages } from "@/ui/pages";
@@ -21,7 +24,7 @@ import { ImportEnvHost } from "@/templates/ImportEnvDialog";
 import { templateIcon } from "@/templates/logic";
 import { useServerPlan } from "@/templates/picker";
 import { useTemplates } from "@/templates/queries";
-import { emptyDraft, fromDetected, plan as planOf, score, strong, type Draft } from "./add/plan";
+import { emptyDraft, fromDetected, plan as planOf, score, strong, type Draft, type PlanDefaults } from "./add/plan";
 import { stagePlan } from "./add/stage";
 import { bucketAddRows } from "@/buckets/add";
 import { deployFolderTo } from "@/panel/upload";
@@ -37,28 +40,32 @@ const LAST_KEY = "kild.add.last";
 /** A page's first field: the list's search box, or a form's first control. */
 const focusable = ".k-add [cmdk-input], .k-add [data-back]:not([tabindex='-1'])";
 
-const defaults = () => ({
-  branch: getSetting("ui.add.default_branch"),
-  tag: getSetting("ui.add.default_tag"),
+/**
+ * What a plan starts from: settings (through `get`, useSettingReader), the environment `v` and the
+ * logo list, all read by hooks in TypeStep, so the plan is worked out again when any of them changes.
+ */
+const defaults = (envId: string, v: EnvironmentView | undefined, get: typeof getSetting, svgl: SvglList | null): PlanDefaults => ({
+  branch: get("ui.add.default_branch"),
+  tag: get("ui.add.default_tag"),
   version: (id: string) => {
     const e = engines.find((x) => x.id === id);
-    return (e && versionList(getSetting(e.versions))[0]) || "latest";
+    return (e && versionList(get(e.versions))[0]) || "latest";
   },
-  maxCompose: getSetting("ui.add.compose_max_services"),
-  volumeSize: getSetting("ui.add.volume_size") * 2 ** 30,
+  maxCompose: get("ui.add.compose_max_services"),
+  volumeSize: get("ui.add.volume_size") * 2 ** 30,
   service: (id: string) => {
-    const envId = canvasHandle.get()?.envId ?? "";
-    const r = ops.resourceOf(envId, id);
-    const mounts = r?.volumes.map((v) => v.mountPath) ?? [];
-    return r && { name: r.name, cannot: ops.cannotAttach(envId, id), mounts, freePath: freeMountPath(mounts, getSetting("ui.canvas.attach.mount_path")) };
+    const r = ops.resourceOf(envId, id, v);
+    const mounts = r?.volumes.map((x) => x.mountPath) ?? [];
+    return r && { name: r.name, cannot: ops.cannotAttach(envId, id, v), mounts, freePath: freeMountPath(mounts, get("ui.canvas.attach.mount_path")) };
   },
   group: (id: string) => {
-    const g = ops.sizeGroups(canvasHandle.get()?.envId ?? "")?.find((x) => x.id === id);
+    const g = v?.sizeGroups?.find((x) => x.id === id);
     return g && { name: g.name, maxBytes: g.maxBytes, usedBytes: g.usedBytes, volumes: g.volumes.length };
   },
-  groupMax: getSetting("ui.add.size_group_max") * 2 ** 30,
-  groupNames: ops.sizeGroups(canvasHandle.get()?.envId ?? "")?.map((g) => g.name),
-  names: (ops.view(canvasHandle.get()?.envId ?? "")?.resources ?? []).flatMap((r) => [r.name, ...r.volumes.map((v) => v.name)]),
+  groupMax: get("ui.add.size_group_max") * 2 ** 30,
+  groupNames: v?.sizeGroups?.map((g) => g.name),
+  names: (v?.resources ?? []).flatMap((r) => [r.name, ...r.volumes.map((x) => x.name)]),
+  svgl,
 });
 
 const enabled = (id: AddMode): id is AddTypeId => id !== "any" && !typeOf(id).disabled;
@@ -79,6 +86,7 @@ export function AddServiceDialog({
 }) {
   const width = useSetting("ui.add.width");
   const height = useSetting("ui.add.height");
+  const rememberLast = useSetting("ui.add.remember_last");
   useSvglList(); // loads the logo list, so guessIcon can match any SVGL logo by name (re-plans once it arrives)
   const [step, setStep] = useState<AddTypeId | null>(null);
   const [dir, setDir] = useState<1 | -1>(1);
@@ -95,7 +103,7 @@ export function AddServiceDialog({
       setDir(1);
       setQuery("");
       setDraft({ ...emptyDraft(), ...prefill });
-      const last = getSetting("ui.add.remember_last") ? localStorage.getItem(LAST_KEY) : null;
+      const last = rememberLast ? localStorage.getItem(LAST_KEY) : null;
       setSelected(mode === "any" && last ? `type ${last}` : "");
     }
   }
@@ -331,7 +339,10 @@ function TypeStep({
   height: number;
 }) {
   const t = typeOf(type);
-  const local = planOf(type, draft, defaults());
+  const view = useQuery({ ...envQuery(envId), enabled: !!envId }).data;
+  const get = useSettingReader();
+  const svgl = useSvglList();
+  const local = planOf(type, draft, defaults(envId, view, get, svgl));
   // Databases, templates and Compose files are rendered and staged by the server (templates/picker).
   const server = useServerPlan(envId, type, draft, local);
   const p = server?.plan ?? local;
@@ -385,7 +396,7 @@ function TypeStep({
         <span className="ml-2 truncate text-xs text-fg-subtle">{t.hint}</span>
       </div>
       <div style={{ height }} className="overflow-y-auto overscroll-contain px-4 pt-3 pb-4 text-[13px]">
-        <StepForm type={type} draft={draft} set={set} plan={p} switchTo={onSwitch} />
+        <StepForm envId={envId} view={view} type={type} draft={draft} set={set} plan={p} switchTo={onSwitch} />
       </div>
       <Footer>
         <span className="flex items-center gap-1.5">

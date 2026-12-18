@@ -2,7 +2,8 @@
 // manage, refresh, remove) and your own GitHub account. Admins manage the app;
 // everyone sees what it can reach and can grant it more on GitHub.
 import { Link } from "@tanstack/react-router";
-import { AlertCircle, Copy, ExternalLink, MoreHorizontal, Plus, RefreshCw, Settings2, ShieldAlert, ShieldCheck, Trash2, Webhook } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { AlertCircle, Copy, ExternalLink, Link2, MoreHorizontal, Plus, RefreshCw, Settings2, ShieldAlert, ShieldCheck, Trash2, Webhook } from "lucide-react";
 import { useEffect } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { copy, errorText } from "@/panel/ops";
@@ -16,11 +17,14 @@ import { Tip } from "@/ui/tooltip";
 import { Button, IconButton } from "@/ui/button";
 import { AccessPrompt, accessEntries } from "./AccessPrompt";
 import { addRepositories, deleteGitHubApp, openOnGitHub, refreshApps } from "./actions";
+import { sources } from "./api";
+import { appUrlsKey, openUpdateUrls } from "./AppUrls";
 import { reposLabel } from "./logic";
 import { AccountChip, Avatar, CreateAppButton, GitHubMark, WebhookNote } from "./parts";
 import { checkAccessAgain, seenAccess, useAccessLive, useGitHubSources } from "./queries";
 import type { GitHubApp, GitHubInstallation, GitHubSources, SourceAccess } from "./types";
 import { SettingText } from "@/settings/SettingLink";
+import { useSetting } from "@/settings/store";
 
 // sources.github.share as set for the instance; a workspace can override it.
 const SHARE: Record<GitHubSources["share"], string> = {
@@ -102,6 +106,7 @@ function appEntries(app: GitHubApp, canManage: boolean): MenuEntry[] {
   return [
     { kind: "item", label: "Install on another account…", icon: Plus, onSelect: () => addRepositories(app) },
     { kind: "item", label: "Manage on GitHub", icon: ExternalLink, onSelect: () => openOnGitHub(app.settingsUrl) },
+    { kind: "item", label: "Update URLs…", icon: Link2, disabled: canManage ? false : "Only admins can change the GitHub App's URLs", onSelect: () => openUpdateUrls(app) },
     { kind: "item", label: "Refresh", icon: RefreshCw, onSelect: () => void refreshApps() },
     app.access && !app.access.ready
       ? { kind: "submenu", label: "Fix approve from GitHub", icon: ShieldAlert, items: accessEntries(app.access) }
@@ -112,8 +117,27 @@ function appEntries(app: GitHubApp, canManage: boolean): MenuEntry[] {
   ];
 }
 
+/** Admins: whether the App's webhook or homepage on GitHub differ from the configured addresses (read every ui.sources.urls_recheck). */
+function useUrlsOff(app: GitHubApp, canManage: boolean): string | null {
+  const recheck = useSetting("ui.sources.urls_recheck");
+  const { data: v } = useQuery({
+    queryKey: appUrlsKey(app.instanceId),
+    queryFn: () => sources.appUrls(app.instanceId),
+    enabled: canManage && app.running && !app.problem,
+    staleTime: recheck,
+    retry: false,
+  });
+  if (!v) return null;
+  if (v.webhookDiffers) return `GitHub delivers webhooks to ${v.current.url || "nowhere"}, not ${v.want.webhookUrl}.`;
+  if (v.noEvents && v.want.webhookUrl) return "The App's webhook is off on GitHub, so pushes are polled.";
+  if (v.homepageDiffers) return `The App's homepage on GitHub is ${v.current.homepageUrl || "empty"}, not ${v.want.homepageUrl}.`;
+  return null;
+}
+
 function AppCard({ app, s }: { app: GitHubApp; s: GitHubSources }) {
   const menu = useContextMenu(() => appEntries(app, s.canManage));
+  const off = useUrlsOff(app, s.canManage);
+  const spring = useSpring("bouncy");
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every action is also a button
     <div onContextMenu={menu} className="flex flex-col gap-2.5">
@@ -139,6 +163,24 @@ function AppCard({ app, s }: { app: GitHubApp; s: GitHubSources }) {
                 </span>
               </Tip>
             )}
+            <AnimatePresence initial={false}>
+              {off && (
+                <Tip content={`${off} Update URLs to fix it.`}>
+                  <motion.button
+                    type="button"
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.8 }}
+                    transition={spring}
+                    onClick={() => openUpdateUrls(app)}
+                    className="inline-flex items-center gap-1 rounded-full bg-warning/15 px-1.5 text-[10px] leading-4 text-warning transition-[filter] duration-150 hover:brightness-110"
+                  >
+                    <Link2 size={10} aria-hidden />
+                    URLs differ
+                  </motion.button>
+                </Tip>
+              )}
+            </AnimatePresence>
           </div>
           <div className="truncate text-xs text-fg-subtle">
             {app.problem ? <span className="text-danger">{app.problem}</span> : `${reposLabel([app])} · ${SHARE[s.share]}`}

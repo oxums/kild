@@ -14,11 +14,14 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/lu2000luk/kild/core/fixes"
 )
 
 // Flags shared by every command that talks to a server.
@@ -316,11 +319,12 @@ func isRefused(err error) bool {
 
 // problemDoc is an RFC 9457 problem as Kild sends it.
 type problemDoc struct {
-	Title      string `json:"title"`
-	Detail     string `json:"detail"`
-	Status     int    `json:"status"`
-	Code       string `json:"code"`
-	RetryAfter int    `json:"retryAfterSeconds"`
+	Title      string      `json:"title"`
+	Detail     string      `json:"detail"`
+	Status     int         `json:"status"`
+	Code       string      `json:"code"`
+	RetryAfter int         `json:"retryAfterSeconds"`
+	Hint       *fixes.Hint `json:"hint"`
 	Errors     []struct {
 		Message  string `json:"message"`
 		Location string `json:"location"`
@@ -384,6 +388,22 @@ func (c *apiClient) problemErr(res *http.Response) error {
 		e.Fix = "Try again. If it keeps failing, read the server's logs (journalctl -u kild) or run: kild doctor --remote"
 	case "timeout":
 		e.Fix = "Try again; the server may be busy."
+	}
+	if h := p.Hint; h != nil { // a known failure (D146): its cause and steps, the first command on its own line
+		e.Why = strings.TrimSpace(e.Why + "\n" + h.Title + ": " + h.Why)
+		var fix []string
+		for _, st := range h.Steps {
+			switch {
+			case st.Command != "" && e.Cmd == "":
+				e.Cmd = st.Command
+				fix = append(fix, st.Text)
+			case st.Command != "":
+				fix = append(fix, strings.TrimSpace(st.Text+": "+st.Command))
+			default:
+				fix = append(fix, st.Text)
+			}
+		}
+		e.Fix = strings.Join(slices.DeleteFunc(fix, func(s string) bool { return s == "" }), ". ")
 	}
 	return e
 }

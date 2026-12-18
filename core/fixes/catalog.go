@@ -1,0 +1,488 @@
+package fixes
+
+// The built-in catalog. Order matters: the first match wins, so specific
+// patterns come before generic ones (inotify before disk full, a missing OCI
+// runtime before a missing entrypoint). Sources for the messages and fixes are
+// in docs/01-decisions.md (D146); the samples each pattern must match, and the
+// texts it must not, are in fixes_test.go.
+
+const (
+	restartAgent = "sudo systemctl restart kild-agent"
+	agentLogs    = "sudo journalctl -u kild-agent -n 100 --no-pager"
+)
+
+// distro is one command per distribution family.
+func distro(deb, rpm string) []Step {
+	return []Step{{Text: "Debian / Ubuntu", Command: deb}, {Text: "Fedora / RHEL", Command: rpm}}
+}
+
+func steps(s ...[]Step) []Step {
+	var out []Step
+	for _, x := range s {
+		out = append(out, x...)
+	}
+	return out
+}
+
+func do(text string, command ...string) []Step {
+	if len(command) == 0 {
+		return []Step{{Text: text}}
+	}
+	out := []Step{{Text: text, Command: command[0]}}
+	for _, c := range command[1:] {
+		out = append(out, Step{Command: c})
+	}
+	return out
+}
+
+var builtin = []Pattern{
+	// ---- the OCI runtime (runc, crun) creating the container ----
+	{Match: `mounting "?sysfs"? to rootfs at "?/sys"?[^\n]*(operation not permitted|permission denied)`, Hint: Hint{
+		Code: "sysfs_mount_denied", Title: "The container runtime could not mount /sys",
+		Why: "runc may only mount a fresh sysfs when the container owns its network namespace. A workload with a user namespace in a network namespace the host made (net/bridge) is refused. Kild binds the host's /sys read-only there since D135; an older Kild, or runc inside an unprivileged LXC/Incus container, still hits it.",
+		Steps: steps(
+			do("Update Kild, then deploy again", "sudo kild update"),
+			do("Or switch to crun, which Kild prefers when it is installed, and restart the agent"),
+			distro("sudo apt-get install -y crun && "+restartAgent, "sudo dnf install -y crun && "+restartAgent),
+		),
+		Docs: "https://github.com/opencontainers/runc/issues/2826",
+	}},
+	{Match: `mounting "?proc"? to rootfs at "?/proc"?[^\n]*(operation not permitted|permission denied)`, Hint: Hint{
+		Code: "proc_mount_denied", Title: "The container runtime could not mount /proc",
+		Why: "The kernel refused a new /proc for the container. This happens when Kild's agent itself runs inside a container (LXC, Incus, Docker) that does not allow nesting, or with a /proc that has parts hidden by the outer container.",
+		Steps: steps(
+			do("Incus/LXD host: allow nesting for the container Kild runs in, then restart it", "incus config set <container> security.nesting=true && incus restart <container>"),
+			do("Proxmox: turn on Options › Features › Nesting for the CT and restart it. Or run Kild's agent on the host or a VM."),
+		),
+	}},
+	{Match: `exec: "(runc|crun|runsc)": executable file not found|\b(runc|crun|runsc): (executable file not found|not found|no such file)|unknown or invalid runtime name|(containerd-shim-[a-z0-9-]+|failed to start shim)[^\n]*(executable file not found|not found|no such file)`, Hint: Hint{
+		Code: "oci_runtime_missing", Title: "The container runtime is not installed",
+		Why: "containerd (or Docker) was told to start containers with an OCI runtime or shim that is not on this node.",
+		Steps: steps(
+			do("Install runc and crun, then restart the agent"),
+			distro("sudo apt-get update && sudo apt-get install -y runc crun && "+restartAgent, "sudo dnf install -y runc crun && "+restartAgent),
+			do("Using gVisor? Install runsc from gvisor.dev/docs/user_guide/install and run Settings › Doctor again."),
+		),
+	}},
+	{Match: `(containerd\.sock|/run/containerd/)[^\n]*(connection refused|no such file or directory)|failed to dial "?/run/containerd`, Hint: Hint{
+		Code: "containerd_down", Title: "containerd is not running",
+		Why: "The container backend talks to containerd over its socket and nothing answers there: containerd is stopped, crashed, or not installed.",
+		Steps: steps(
+			do("Start it and keep it on at boot", "sudo systemctl enable --now containerd"),
+			do("If it does not stay up, read why", "sudo journalctl -u containerd -n 100 --no-pager"),
+		),
+	}},
+	{Match: `sandbox is not running`, Hint: Hint{
+		Code: "gvisor_sandbox_dead", Title: "This gVisor sandbox's process is already gone",
+		Why: "gVisor's sandbox process died (a failed start or a crash), so runsc can no longer signal it and the stop-then-delete fails. Kild before 0.1.2 gave up there instead of deleting the task as it is (D147).",
+		Steps: steps(
+			do("Update Kild: it then deletes dead gVisor tasks by itself", "sudo kild update"),
+			do("Or remove the dead tasks of starts that never ran, then delete again in Kild", `sudo sh -c 'ns=kild-gvisor; for id in $(ctr -n "$ns" tasks ls | awk "NR>1 && \$3==\"STOPPED\" {print \$1}"); do ctr -n "$ns" containers info "$id" | grep -q "\"kild.started-ms\"" && continue; ctr -n "$ns" tasks delete "$id"; done'`),
+		),
+	}},
+	{Match: `Cannot connect to the Docker daemon|(docker|podman)\.sock[^\n]*(connection refused|no such file|permission denied)`, Hint: Hint{
+		Code: "docker_down", Title: "Docker or Podman is not reachable",
+		Why: "The c/docker backend cannot reach the daemon's socket: the daemon is stopped, or Kild's user may not use the socket.",
+		Steps: steps(
+			do("Docker: start it", "sudo systemctl enable --now docker"),
+			do("Podman: start its API socket", "sudo systemctl enable --now podman.socket"),
+			do("Permission denied: let Kild's user use the socket, then restart Kild", "sudo usermod -aG docker kild && sudo systemctl restart kild"),
+		),
+		Docs: "https://docs.docker.com/engine/install/linux-postinstall/",
+	}},
+	{Match: `(newuidmap|newgidmap|uid_map|gid_map|setgroups)[^\n]*(operation not permitted|permission denied)|userns_create|unshare[^\n]*operation not permitted|user namespaces? (are|is) (not (permitted|allowed|enabled|supported)|disabled)|max_user_namespaces`, Hint: Hint{
+		Code: "userns_denied", Title: "User namespaces are blocked on this host",
+		Why: "Kild runs workloads in user namespaces (root in the container is not root on the host). Ubuntu 23.10+ blocks unprivileged user namespaces through AppArmor (kernel.apparmor_restrict_unprivileged_userns=1), some hosts set user.max_user_namespaces=0, and nested containers often forbid them.",
+		Steps: steps(
+			do("See which one applies", "sysctl kernel.apparmor_restrict_unprivileged_userns user.max_user_namespaces; sudo dmesg | grep -i userns | tail -n 5"),
+			do("Allow user namespaces again (the setting is kept across reboots)", "printf 'user.max_user_namespaces=15000\\nkernel.apparmor_restrict_unprivileged_userns=0\\n' | sudo tee /etc/sysctl.d/60-kild-userns.conf && sudo sysctl --system"),
+			do("Then restart the agent", restartAgent),
+		),
+		Docs: "https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007",
+	}},
+	{Match: `no subuid ranges|cannot find mappings for user|not enough (uids|gids)|insufficient (uids|gids)|/etc/sub[ug]id`, Hint: Hint{
+		Code: "subuid_missing", Title: "No subordinate user IDs for the container user",
+		Why: "Rootless containers map their users onto a range of the host's user IDs listed in /etc/subuid and /etc/subgid. The user running them has no range, or one too small.",
+		Steps: steps(
+			do("Give the user a 65536-ID range (replace USER)", "sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 USER"),
+			do("Podman: then apply it", "podman system migrate"),
+		),
+		Docs: "https://docs.docker.com/engine/security/rootless/troubleshoot/",
+	}},
+	{Match: `apparmor="?DENIED|apparmor failed to apply profile|error loading seccomp filter|seccomp[^\n]*(not supported|invalid argument|failed)`, Hint: Hint{
+		Code: "lsm_denied", Title: "AppArmor or seccomp blocked the container",
+		Why: "The runtime could not apply the container's security profile, or the profile denied what the workload did. Common in nested containers, where the outer one hides /proc/self/attr, and on kernels built without seccomp.",
+		Steps: steps(
+			do("Read the denial", "sudo journalctl -k --no-pager | grep -iE 'apparmor|seccomp' | tail -n 20"),
+			do("Make sure AppArmor runs on the host", "sudo systemctl enable --now apparmor"),
+			do("Nested container: run Kild's agent on the host or in a VM, or allow nesting in the outer container."),
+		),
+	}},
+	{Match: `cgroup mountpoint does not exist|no cgroup mount found|cgroups? v1[^\n]*not supported|requires cgroup v2|cgroup2[^\n]*not mounted`, Hint: Hint{
+		Code: "cgroup_v1", Title: "This host uses cgroup v1",
+		Why: "Kild's resource limits need the unified cgroup v2 hierarchy, which every current distribution uses by default. This host boots with cgroup v1 (or a hybrid layout).",
+		Steps: steps(
+			do("Check: this prints cgroup2fs on a v2 host", "stat -fc %T /sys/fs/cgroup"),
+			do("Fedora / RHEL: switch to v2 and reboot", "sudo grubby --update-kernel=ALL --args=systemd.unified_cgroup_hierarchy=1 && sudo reboot"),
+			do("Debian / Ubuntu: add systemd.unified_cgroup_hierarchy=1 to GRUB_CMDLINE_LINUX in /etc/default/grub, then", "sudo update-grub && sudo reboot"),
+		),
+		Docs: "https://docs.kernel.org/admin-guide/cgroup-v2.html",
+	}},
+	{Match: `(memory\.max|memory\.limit_in_bytes|pids\.max|cpu\.max|cgroup\.subtree_control)[^\n]*(no such file|permission denied|operation not permitted|invalid argument|device or resource busy)|cannot set (memory|pids|cpu) limit|controller "?(memory|cpu|pids|io|cpuset)"?[^\n]*not (available|enabled|supported)|kernel does not support (memory|swap|cpu)`, Hint: Hint{
+		Code: "cgroup_controller", Title: "A cgroup controller Kild needs is off",
+		Why: "Kild sets memory, CPU and process limits through cgroup controllers. One is not enabled on this kernel (Raspberry Pi OS turns the memory controller off by default) or not delegated to the cgroup Kild's agent runs in.",
+		Steps: steps(
+			do("See which controllers are on (memory, cpu and pids are needed)", "cat /sys/fs/cgroup/cgroup.controllers"),
+			do("Raspberry Pi: turn the memory controller on and reboot", "sudo sed -i '1 s/$/ cgroup_enable=memory cgroup_memory=1/' /boot/firmware/cmdline.txt && sudo reboot"),
+			do("Inside a container or a systemd slice: delegate the controllers to it (Delegate=yes), or run the agent on the host."),
+		),
+		Docs: "https://docs.kernel.org/admin-guide/cgroup-v2.html#controllers",
+	}},
+
+	// ---- the workload's own start ----
+	{Match: `exec format error`, Hint: Hint{
+		Code: "exec_format", Title: "The image is for another CPU architecture",
+		Why: "The start command is a program built for a different CPU (an amd64 image on an arm64 server, or the reverse), or a script without a #! line.",
+		Steps: steps(
+			do("Compare the server's CPU with the image's", "uname -m"),
+			do("Pick an image (or tag) built for this CPU, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings and install QEMU"),
+			distro("sudo apt-get install -y qemu-user-static binfmt-support", "sudo dnf install -y qemu-user-static"),
+			do("A script? Its first line must be an interpreter, such as #!/bin/sh"),
+		),
+		Docs: "https://forums.docker.com/t/standard-init-linux-go-190-exec-user-process-caused-exec-format-error/49368",
+	}},
+	{Match: `executable file [^\n]*not found in \$PATH|exec: "[^"]+": stat [^\n]*no such file or directory|starting container process caused: exec: `, Hint: Hint{
+		Code: "exec_not_found", Title: "The start command is not in the image",
+		Why: "The image has no program by that name: a typo in the custom start command, a program the image does not install, or a PATH that does not include it.",
+		Steps: steps(
+			do("Check the service's start command (Settings › Deploy) or the image's entrypoint and command"),
+			do("Use the program's full path, or install it in the image (RUN apt-get install …)"),
+		),
+	}},
+	{Match: `exec [^\s:]+: no such file or directory|exec user process caused: no such file or directory|/bin/sh\^M|bad interpreter`, Hint: Hint{
+		Code: "interpreter_missing", Title: "The start command's interpreter or loader is missing",
+		Why: "The file exists but what it needs to run does not: a script saved with Windows line endings (its #! line ends in \\r), a #! naming a shell the image lacks (bash on Alpine), or a binary built for glibc on a musl image.",
+		Steps: steps(
+			do("Windows line endings: convert the script (or add a .gitattributes with *.sh text eol=lf)", "sed -i 's/\\r$//' path/to/script.sh"),
+			do("Check what the binary needs", "file path/to/binary"),
+			do("Build Go binaries static (CGO_ENABLED=0), or use a glibc base image such as debian:stable-slim"),
+		),
+	}},
+	{Match: `\bexec\b[^\n]*permission denied|permission denied[^\n]*\bexec\b|exit (code|status):? 126\b`, Hint: Hint{
+		Code: "exec_permission", Title: "The start command may not be run",
+		Why: "The file is not executable for the workload's user, or it lives on a volume mounted with noexec.",
+		Steps: steps(
+			do("Make it executable in the Dockerfile", "RUN chmod +x /path/to/entrypoint.sh"),
+			do("Or start it through its interpreter in the start command, e.g. sh /path/to/entrypoint.sh"),
+		),
+	}},
+	{Match: `exit (code|status):? 127\b|: command not found|\bsh: (\d+: )?[^\n]*: not found`, Hint: Hint{
+		Code: "command_not_found", Title: "A command the workload runs was not found",
+		Why: "The shell started but a command it was told to run is not installed in the image (exit code 127).",
+		Steps: steps(
+			do("Read the line above in the logs: it names the command"),
+			do("Install it in the image, or fix its name in the start command"),
+		),
+	}},
+	{Match: `OOMKilled|oom[- ]?kill|killed by the kernel for using too much memory|exit (code|status):? 137\b|out of memory: kill`, Hint: Hint{
+		Code: "oom_killed", Title: "The workload ran out of memory",
+		Why: "It used more memory than its limit and the kernel killed it (exit code 137). A leak, a cache with no bound, or a limit too small for the work.",
+		Steps: steps(
+			do("Raise Memory limit in the service's Settings › Resources, then deploy"),
+			do("Or make it use less: cap caches and heaps (Node --max-old-space-size, JVM -Xmx, Go GOMEMLIMIT) below the limit"),
+		),
+	}},
+	{Match: `fork[^\n]*resource temporarily unavailable|cannot fork|pthread_create[^\n]*(resource temporarily unavailable|EAGAIN)|can't start new thread`, Hint: Hint{
+		Code: "pids_limit", Title: "The workload hit its process limit",
+		Why: "It started more processes or threads than its limit allows (or the host's kernel.pid_max/threads-max is reached).",
+		Steps: steps(
+			do("Look for a process or thread leak in the workload's logs"),
+			do("Check the host's limits", "sysctl kernel.pid_max kernel.threads-max"),
+		),
+	}},
+
+	// ---- files, disks and kernel limits ----
+	{Match: `inotify[^\n]*(limit|watch|instances|no space left)|too many (inotify|watches)|ENOSPC[^\n]*watch|fs\.inotify`, Hint: Hint{
+		Code: "inotify_limit", Title: "The host ran out of file watches",
+		Why: "Programs that watch files (dev servers, log shippers, builders) share a per-user inotify limit; the kernel's default is low for a server running many of them. The kernel reports it as \"no space left on device\" even with free disk.",
+		Steps: steps(
+			do("Raise the limits now and at every boot", "printf 'fs.inotify.max_user_watches=524288\\nfs.inotify.max_user_instances=1024\\n' | sudo tee /etc/sysctl.d/60-kild-inotify.conf && sudo sysctl --system"),
+		),
+		Docs: "https://man7.org/linux/man-pages/man7/inotify.7.html",
+	}},
+	{Match: `no space left on device|\bENOSPC\b|disk quota exceeded|not enough (free )?disk space`, Hint: Hint{
+		Code: "disk_full", Title: "The disk is full",
+		Why: "Images, build caches, logs or volumes filled the disk (or its inodes), so nothing new can be written.",
+		Steps: steps(
+			do("See what is full (space and inodes)", "df -h / /var/lib && df -i / /var/lib"),
+			do("Remove images no workload uses", "sudo kild agent images prune"),
+			do("Trim the system journal", "sudo journalctl --vacuum-size=200M"),
+			do("Docker backend: remove unused data", "docker system prune"),
+		),
+	}},
+	{Match: `too many open files|\bEMFILE\b|\bENFILE\b`, Hint: Hint{
+		Code: "too_many_files", Title: "Too many open files",
+		Why: "A process reached its open-file limit (ulimit -n). The default 1024 is too low for busy servers and for Kild's agent with many workloads.",
+		Steps: steps(
+			do("Raise it for Kild's agent and server", "sudo mkdir -p /etc/systemd/system/kild-agent.service.d && printf '[Service]\\nLimitNOFILE=1048576\\n' | sudo tee /etc/systemd/system/kild-agent.service.d/nofile.conf && sudo systemctl daemon-reload && "+restartAgent),
+			do("A workload: look for a leak of connections or files in it"),
+		),
+	}},
+	{Match: `read-only file system|\bEROFS\b`, Hint: Hint{
+		Code: "read_only_fs", Title: "Writing to a read-only file system",
+		Why: "The workload wrote to a path that is read-only: the image's files when its root is read-only, a file mount (always read-only), or a host disk the kernel remounted read-only after errors.",
+		Steps: steps(
+			do("In the workload: write data under a volume's mount path (add a volume in Settings › Volumes)"),
+			do("On the host: check whether a disk was remounted read-only", "sudo dmesg | grep -iE 'remount|EXT4-fs error|I/O error' | tail -n 20"),
+		),
+	}},
+	{Match: `bind source path does not exist|mount source path[^\n]*does not exist|special device [^\n]* does not exist|error mounting "[^"]+" to rootfs at "[^"]+"[^\n]*no such file or directory`, Hint: Hint{
+		Code: "mount_source_missing", Title: "A volume's folder is missing on the host",
+		Why: "The container was to mount a host folder that is not there: a volume deleted outside Kild, a network share (v/nfs) not mounted, or a disk not attached after a reboot.",
+		Steps: steps(
+			do("Check that network shares and disks are mounted", "findmnt -t nfs,nfs4,ext4,xfs"),
+			do("Deploy again: Kild recreates missing local volume folders (empty)"),
+		),
+	}},
+	{Match: `(overlay|overlayfs)[^\n]*(not supported|invalid argument|no such device)|unknown filesystem type '?overlay|failed to mount overlay|upperdir[^\n]*not supported`, Hint: Hint{
+		Code: "overlay_unsupported", Title: "OverlayFS is not available here",
+		Why: "Image layers are stacked with OverlayFS. The overlay kernel module is not loaded, or Kild's data sits on a file system that cannot hold an overlay (an overlay inside another one, as in a nested container, NFS, some ZFS setups).",
+		Steps: steps(
+			do("Load the module now and at boot", "sudo modprobe overlay && echo overlay | sudo tee /etc/modules-load.d/kild-overlay.conf"),
+			do("Nested container or unusual file system: set Snapshotter to native in the container backend's settings (slower, uses more disk), then restart the agent"),
+		),
+		Docs: "https://github.com/containerd/containerd/discussions/6140",
+	}},
+	{Match: `max depth exceeded|(too many|maximum) (image )?layers`, Hint: Hint{
+		Code: "too_many_layers", Title: "The image has too many layers",
+		Why: "OverlayFS stacks at most about 125 layers; this image has more.",
+		Steps: steps(
+			do("Merge RUN steps in the Dockerfile, or use a multi-stage build that copies the result into a fresh base image"),
+		),
+	}},
+
+	// ---- images and registries ----
+	{Match: `toomanyrequests|pull rate limit`, Hint: Hint{
+		Code: "registry_rate_limited", Title: "The registry rate-limited pulls",
+		Why: "Docker Hub limits pulls without a login (per address, over 6 hours); other registries limit too.",
+		Steps: steps(
+			do("Add a login for the registry in the container backend's Registry logins (a free Docker Hub account raises the limit)"),
+			do("Or pull through Kild's pull-through cache (Settings › Cache), or wait and deploy again"),
+		),
+		Docs: "https://docs.docker.com/docker-hub/usage/pulls/",
+	}},
+	{Match: `no matching manifest for|no match for platform|does not match the specified platform|image with reference [^\n]* was found but does not match`, Hint: Hint{
+		Code: "image_platform_missing", Title: "The image has no build for this CPU",
+		Why: "The registry has the image, but not for this server's architecture (for example amd64 only, on an arm64 server).",
+		Steps: steps(
+			do("See this server's CPU", "uname -m"),
+			do("Pick a tag built for it, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings"),
+		),
+	}},
+	{Match: `pull access denied|requested access to the resource is denied|insufficient_scope|(pull|fetch|resolv|registry|manifest|token)[^\n]*(401 Unauthorized|403 Forbidden|unauthorized|authentication required)`, Hint: Hint{
+		Code: "registry_unauthorized", Title: "The registry refused the pull",
+		Why: "The image is private and no login for its registry is set, the login cannot read this repository, or the name is wrong (Docker Hub answers \"access denied\" for images that do not exist).",
+		Steps: steps(
+			do("Check the image name and tag for typos"),
+			do("Add a login (a read-only token is enough) in the container backend's Registry logins, then deploy again"),
+		),
+	}},
+	{Match: `manifest unknown|manifest for [^\n]* not found|repository does not exist|name unknown|not found: not found|failed to resolve reference[^\n]*not found`, Hint: Hint{
+		Code: "image_not_found", Title: "The image or tag does not exist",
+		Why: "The registry has no image by that name, or no such tag (tags get deleted, and latest is not always published).",
+		Steps: steps(
+			do("Check the name and tag on the registry's page, then change the service's image and deploy"),
+		),
+	}},
+	{Match: `server gave HTTP response to HTTPS client`, Hint: Hint{
+		Code: "registry_plain_http", Title: "The registry speaks plain HTTP",
+		Why: "Kild pulls over HTTPS by default, and this registry answered without TLS.",
+		Steps: steps(
+			do("Add its host to Registries (plain HTTP) in the container backend's settings, or put TLS in front of the registry"),
+		),
+	}},
+	{Match: `certificate has expired or is not yet valid|not yet valid|clock skew|issued in the future|token used before issued`, Hint: Hint{
+		Code: "clock_skew", Title: "A certificate or token is outside its dates",
+		Why: "Certificates and tokens are only valid between two dates. Usually this server's clock is off, so valid ones look expired or not yet valid; otherwise the other side's certificate really expired.",
+		Steps: steps(
+			do("Check the clock and whether it syncs", "timedatectl status"),
+			do("Turn time sync on", "sudo timedatectl set-ntp true"),
+		),
+	}},
+	{Match: `x509: |tls: failed to verify certificate|certificate verify failed|certificate signed by unknown authority`, Hint: Hint{
+		Code: "tls_untrusted", Title: "A TLS certificate is not trusted",
+		Why: "The other side's certificate is self-signed or from a private CA this server does not trust, a proxy inspects TLS, or the CA bundle is missing.",
+		Steps: steps(
+			distro("sudo apt-get install -y ca-certificates && sudo update-ca-certificates", "sudo dnf install -y ca-certificates && sudo update-ca-trust"),
+			do("A private CA: copy it to /usr/local/share/ca-certificates/ (Debian / Ubuntu) or /etc/pki/ca-trust/source/anchors/ (Fedora / RHEL), run the command above again, and restart the agent", restartAgent),
+		),
+	}},
+	{Match: `no such host|temporary failure in name resolution|server misbehaving|could not resolve host|\bEAI_AGAIN\b|getaddrinfo ENOTFOUND`, Hint: Hint{
+		Code: "dns_failure", Title: "A host name could not be looked up",
+		Why: "DNS did not answer: this server has no internet or no working DNS server, or the name is misspelled.",
+		Steps: steps(
+			do("See which DNS servers are used and try a lookup", "resolvectl status; getent hosts registry-1.docker.io"),
+			do("Check that the server reaches the internet", "ping -c 3 1.1.1.1"),
+		),
+	}},
+	{Match: `dial tcp (\S+):(\d+): [^\n]*(i/o timeout|connection refused|no route to host|network is unreachable)`, Hint: Hint{
+		Code: "network_unreachable", Title: "Could not connect to {1} port {2}",
+		Why: "Nothing answered at {1}:{2}: the program there is down or listens on another port, a firewall drops the traffic, this server has no internet, or it needs a proxy that is not set.",
+		Steps: steps(
+			do("Test the connection from this server", "curl -v --max-time 5 telnet://{1}:{2}"),
+			do("Behind a proxy: give it to the agent (HTTPS_PROXY), then restart it", "sudo systemctl edit kild-agent"),
+		),
+	}},
+	{Match: `TLS handshake timeout|network is unreachable|no route to host`, Hint: Hint{
+		Code: "network_unreachable", Title: "The server could not connect",
+		Why: "The other host did not answer: no internet, a firewall dropping the traffic, a proxy that is needed but not set, or the other side is down.",
+		Steps: steps(
+			do("Test the connection", "curl -sSI https://registry-1.docker.io/v2/"),
+			do("Behind a proxy: give it to the agent (HTTPS_PROXY), then restart it", "sudo systemctl edit kild-agent"),
+		),
+	}},
+	{Match: `(layer|blob|pull|fetch|copy|extract)[^\n]*unexpected EOF|failed to (extract|register) layer|archive/tar: invalid tar header|digest mismatch|failed size validation|unexpected commit digest`, Hint: Hint{
+		Code: "image_corrupt", Title: "An image download broke off or is corrupt",
+		Why: "A layer arrived incomplete or does not match its checksum: a dropped connection, a proxy that cut the download, or a damaged local copy.",
+		Steps: steps(
+			do("Remove the partial images and deploy again", "sudo kild agent images prune"),
+		),
+	}},
+
+	// ---- networking ----
+	{Match: `:(\d{2,5})(: bind: address already in use| failed: port is already allocated)`, Hint: Hint{
+		Code: "port_in_use", Title: "Port {1} is already in use",
+		Why: "Another program on this server listens on port {1}: another workload, a leftover process, or Kild itself started twice.",
+		Steps: steps(
+			do("See what listens on it", "sudo ss -ltnup 'sport = :{1}'"),
+			do("Stop that program, or pick another port (for Kild's own address: server.http.listen)"),
+		),
+	}},
+	{Match: `address already in use|port is already allocated|\bEADDRINUSE\b`, Hint: Hint{
+		Code: "port_in_use", Title: "A port is already in use",
+		Why: "Another program on this server listens on the port this needs.",
+		Steps: steps(
+			do("See what listens on which port", "sudo ss -ltnup"),
+			do("Stop that program, or pick another port (for Kild's own address: server.http.listen)"),
+		),
+	}},
+	{Match: `(iptables|ip6tables|nftables|\bnft\b)[^\n]*(not found|No chain/target/match|can't initialize|Protocol not supported|Table does not exist|Could not fetch rule set|failed)`, Hint: Hint{
+		Code: "firewall_unavailable", Title: "The packet filter (iptables/nftables) could not be set up",
+		Why: "Kild's networking writes firewall rules. The iptables tools are missing, or the kernel modules for nftables and bridge filtering are not loaded (minimal kernels, some VPS and WSL kernels).",
+		Steps: steps(
+			distro("sudo apt-get install -y iptables nftables", "sudo dnf install -y iptables-nft nftables"),
+			do("Load the modules now and at boot", "sudo modprobe -a nf_tables br_netfilter && printf 'nf_tables\\nbr_netfilter\\n' | sudo tee /etc/modules-load.d/kild-net.conf"),
+			do("Then restart the agent", restartAgent),
+		),
+	}},
+	{Match: `failed to (create|set up|add) (bridge|veth)|veth[^\n]*(operation not supported|file exists)|bridge[^\n]*(operation not supported|no such device)|RTNETLINK answers: (operation not supported|file exists)`, Hint: Hint{
+		Code: "bridge_failed", Title: "The workload's network could not be created",
+		Why: "Making the bridge or veth pair failed: the kernel lacks the veth or bridge module, or a leftover interface with the same name exists from a crash.",
+		Steps: steps(
+			do("Load the modules", "sudo modprobe -a veth bridge br_netfilter"),
+			do("Restart the agent: it removes interfaces left from a crash", restartAgent),
+		),
+	}},
+	{Match: `(open )?/dev/kvm[^\n]*(no such file|permission denied)|kvm[^\n]*not available|KVM is not supported`, Hint: Hint{
+		Code: "kvm_unavailable", Title: "Hardware virtualisation (KVM) is not available",
+		Why: "This needs /dev/kvm: virtualisation is off in the BIOS, the host is a VM without nested virtualisation, or the user may not open /dev/kvm.",
+		Steps: steps(
+			do("Check that the CPU offers it (more than 0)", "grep -cE 'vmx|svm' /proc/cpuinfo"),
+			do("Load the module", "sudo modprobe -a kvm kvm_intel kvm_amd; ls -l /dev/kvm"),
+			do("A VM: turn on nested virtualisation for it. gVisor works without KVM on its default systrap platform."),
+		),
+	}},
+
+	// ---- builds ----
+	{Match: `failed to (read|solve)[^\n]*dockerfile[^\n]*(no such file|not found)|open Dockerfile: no such file|Dockerfile[^\n]*: no such file or directory`, Hint: Hint{
+		Code: "dockerfile_missing", Title: "No Dockerfile where the build looked",
+		Why: "The build looked for a Dockerfile in the service's root directory and found none: the root directory or Dockerfile path is wrong, or the file is not committed.",
+		Steps: steps(
+			do("Set Root directory and Dockerfile path in the service's Settings › Build, or commit the Dockerfile"),
+		),
+	}},
+	{Match: `failed to compute cache key[^\n]*not found|"/[^"]+": not found`, Hint: Hint{
+		Code: "build_copy_missing", Title: "A file the Dockerfile copies is missing",
+		Why: "COPY or ADD names a path that is not in the build context: it is listed in .dockerignore, not committed, or outside the root directory.",
+		Steps: steps(
+			do("Check .dockerignore and the service's Root directory (Settings › Build); paths in COPY are relative to it"),
+		),
+	}},
+	{Match: `did not complete successfully: exit code: (\d+)`, Hint: Hint{
+		Code: "build_step_failed", Title: "A build step failed (exit code {1})",
+		Why: "A command in the Dockerfile (a RUN step) exited with code {1}. Its own output, just above this line in the build log, says why.",
+		Steps: steps(
+			do("Read the step's output in the build log above"),
+			do("Try the build on your machine to fix it faster", "docker build ."),
+		),
+	}},
+	{Match: `could not read Username|Authentication failed for '|Permission denied \(publickey\)|Host key verification failed|Repository not found`, Hint: Hint{
+		Code: "git_auth", Title: "Git could not read the repository",
+		Why: "The repository is private and Kild has no access to it: the GitHub App is not installed on it, a deploy key is missing, or a token expired.",
+		Steps: steps(
+			do("Connect the repository's forge in Settings › Sources (GitHub App, GitLab/Gitea sign-in, or a g/git deploy key), then build again"),
+		),
+	}},
+
+	// ---- Kild's own server ----
+	{Match: `database is locked|SQLITE_BUSY|database table is locked`, Hint: Hint{
+		Code: "db_locked", Title: "Kild's database is locked",
+		Why: "Another process holds Kild's SQLite file: a second Kild server on the same data directory, a backup tool, or a sqlite3 shell left open.",
+		Steps: steps(
+			do("See who has it open", "sudo lsof /var/lib/kild/kild.db*"),
+			do("Stop the other process (only one Kild server may use a data directory), then restart Kild", "sudo systemctl restart kild"),
+		),
+	}},
+	{Match: `attempt to write a readonly database|SQLITE_READONLY|readonly database`, Hint: Hint{
+		Code: "db_readonly", Title: "Kild may not write its database",
+		Why: "The database file or its folder belongs to another user (often root, after running kild with sudo), or the disk is read-only.",
+		Steps: steps(
+			do("Give the data directory back to Kild's user", "sudo chown -R kild:kild /var/lib/kild && sudo systemctl restart kild"),
+		),
+	}},
+	{Match: `database disk image is malformed|SQLITE_CORRUPT|file is not a database`, Hint: Hint{
+		Code: "db_corrupt", Title: "Kild's database file is damaged",
+		Why: "The SQLite file was cut short or overwritten: a full disk, a power loss without a journal, or a copy taken while Kild was writing.",
+		Steps: steps(
+			do("Check it (with Kild stopped)", "sudo systemctl stop kild && sudo sqlite3 /var/lib/kild/kild.db 'PRAGMA integrity_check'"),
+			do("Restore the latest instance backup (Settings › Backups), or ask for help with the output above"),
+		),
+	}},
+	{Match: `password authentication failed for user|Access denied for user '`, Hint: Hint{
+		Code: "db_auth", Title: "The database refused the login",
+		Why: "The user name or password in the database address is wrong, or the user may not connect from this host.",
+		Steps: steps(
+			do("Check the user and password in the connection address (Kild's own database: server.database.url), and the server's pg_hba.conf or GRANTs"),
+		),
+	}},
+	{Match: `too many clients already|Too many connections|remaining connection slots are reserved`, Hint: Hint{
+		Code: "db_too_many_connections", Title: "The database has no free connections",
+		Why: "Every connection slot is in use: a pool set larger than the server's max_connections, or connections leaked by an app.",
+		Steps: steps(
+			do("Lower the app's pool size, or raise max_connections on the database (Settings › Resources for a Kild database) and restart it"),
+		),
+	}},
+	{Match: `Dirty database version|migration[^\n]*(failed|dirty)|failed to (run|apply) migrations?`, Hint: Hint{
+		Code: "migration_failed", Title: "A database migration did not finish",
+		Why: "Changing the database's schema stopped halfway, or the database was changed by a newer version of the program than the one running now.",
+		Steps: steps(
+			do("Read the first error above: it names the migration and the statement"),
+			do("Do not downgrade after an upgrade: run the newer version again, or restore the backup taken before the update (Settings › Backups)"),
+		),
+	}},
+	{Match: `cannot allocate memory|\bENOMEM\b|runtime: out of memory|fatal error: out of memory`, Hint: Hint{
+		Code: "host_out_of_memory", Title: "The server is out of memory",
+		Why: "The host itself has no free memory left (not only one workload's limit).",
+		Steps: steps(
+			do("See what uses it", "free -h && ps -eo pid,comm,rss --sort=-rss | head -n 15"),
+			do("Stop or put to sleep services you don't need, lower their memory limits, or add swap", "sudo fallocate -l 2G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile && sudo swapon /swapfile"),
+		),
+	}},
+	{Match: `(open|mkdir|create|write|remove|rename)[^\n]*(/var/lib/kild|/etc/kild|/run/kild)[^\n]*permission denied`, Hint: Hint{
+		Code: "state_dir_permission", Title: "Kild may not write its own files",
+		Why: "Files in Kild's data directory belong to another user, usually root after running a kild command with sudo.",
+		Steps: steps(
+			do("Give them back to Kild's user", "sudo chown -R kild:kild /var/lib/kild && sudo systemctl restart kild"),
+		),
+	}},
+}

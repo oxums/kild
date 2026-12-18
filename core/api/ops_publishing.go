@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -54,6 +55,8 @@ type PublisherView struct {
 	Certificate       string           `json:"certificate,omitempty" enum:"ok,missing,unknown,override," doc:"n/cf: Cloudflare's edge certificate for the wildcard."`
 	DNSRecords        int              `json:"dnsRecords,omitempty" doc:"n/cf: DNS records in the zone (Free zones hold 200)."`
 	DNSRecordsKild    int              `json:"dnsRecordsKild,omitempty" doc:"n/cf: of those, Kild's."`
+	RecordTarget      string           `json:"recordTarget,omitempty" doc:"n/cf: the CNAME target its names point at, <tunnel id>.cfargotunnel.com (empty until the tunnel exists)."`
+	WildcardRecord    string           `json:"wildcardRecord,omitempty" enum:"ok,missing,wrong,unknown," doc:"n/cf in DNS-free mode: the * record you made, as Cloudflare shows it (unknown: the token can't read the zone's DNS; problems say why)."`
 	CertificatesWeek  int              `json:"certificatesWeek,omitempty" doc:"n/ts: new Tailscale Services (each one certificate) in the last 7 days."`
 	CertificateLimit  int              `json:"certificateLimit,omitempty" doc:"n/ts: Let's Encrypt's weekly limit per tailnet, as configured."`
 	NextCertificateAt *time.Time       `json:"nextCertificateAt,omitempty" doc:"n/ts: when the next certificate slot frees, at the limit."`
@@ -100,6 +103,7 @@ type PublishExposureEdit struct {
 	Wildcard              *string `json:"wildcard,omitempty" maxLength:"253" doc:"*.apps.example.com; empty removes it (names go back to one record each)."`
 	ReplaceWildcardRecord *bool   `json:"replaceWildcardRecord,omitempty" doc:"Replace a * record Kild didn't make with the tunnel's. Needs confirm."`
 	HaveCertificate       *bool   `json:"haveCertificate,omitempty" doc:"The token can't read certificate packs, and you have a certificate for the wildcard."`
+	DNSFree               *bool   `json:"dnsFree,omitempty" doc:"DNS-free mode (D137): you made the * record; Kild never creates, changes or deletes DNS records, and publishes only names one label under the wildcard. Turning it on runs the checks (it needs a wildcard). Records Kild made before stay."`
 }
 
 func (s *Server) registerPublishing() {
@@ -131,6 +135,7 @@ func (s *Server) registerPublishing() {
 			Create          *PublishCreate `json:"create,omitempty" doc:"Check an instance not made yet."`
 			Wildcard        *string        `json:"wildcard,omitempty" doc:"n/cf: check with this wildcard instead of its own."`
 			HaveCertificate *bool          `json:"haveCertificate,omitempty"`
+			DNSFree         *bool          `json:"dnsFree,omitempty" doc:"n/cf: check as if DNS-free mode were on (or off)."`
 		}
 	}
 	type checkOut struct {
@@ -148,7 +153,7 @@ func (s *Server) registerPublishing() {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			checks, err := s.publishChecks(ctx, in.Body.Via, in.Body.Create, in.Body.Wildcard, in.Body.HaveCertificate)
+			checks, err := s.publishChecks(ctx, in.Body.Via, in.Body.Create, in.Body.Wildcard, in.Body.HaveCertificate, in.Body.DNSFree)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -165,7 +170,7 @@ func (s *Server) registerPublishing() {
 			SandboxVia *string              `json:"sandboxVia,omitempty" doc:"net.publish.sandbox_ports (empty: as via)."`
 			Create     *PublishCreate       `json:"create,omitempty"`
 			Exposure   *PublishExposureEdit `json:"exposure,omitempty"`
-			Confirm    bool                 `json:"confirm,omitempty" doc:"Required with replaceWildcardRecord: true."`
+			Confirm    bool                 `json:"confirm,omitempty" doc:"Required with replaceWildcardRecord: true, and to turn dnsFree on for an n/cf that publishes names outside its wildcard (they stop being published)."`
 		}
 	}
 	type putOut struct {
@@ -197,7 +202,7 @@ func (s *Server) registerPublishing() {
 				if b.Create.Component != "n/cf" && b.Create.Component != "n/ts" {
 					return nil, problem(http.StatusUnprocessableEntity, "invalid", "Not a publisher", "create.component is n/cf (Cloudflare Tunnel) or n/ts (Tailscale).")
 				}
-				if checks, err = s.publishChecks(ctx, "", b.Create, nil, nil); err != nil {
+				if checks, err = s.publishChecks(ctx, "", b.Create, nil, nil, nil); err != nil {
 					return nil, s.fail(err)
 				}
 				if failed(checks) {
@@ -214,7 +219,7 @@ func (s *Server) registerPublishing() {
 				created = snap.ID
 			}
 			if b.Exposure != nil {
-				if checks, err = s.editExposure(ctx, b.Exposure); err != nil {
+				if checks, err = s.editExposure(ctx, b.Exposure, b.Confirm); err != nil {
 					return nil, s.fail(err)
 				}
 			}
@@ -537,7 +542,7 @@ func (s *Server) fillPublisher(ctx context.Context, pv *PublisherView, admin boo
 		return
 	}
 	if pv.Kind == "cf" {
-		pv.Certificate = x.Certificate
+		pv.Certificate, pv.RecordTarget, pv.WildcardRecord = x.Certificate, x.RecordTarget, x.WildcardRecord
 	}
 	pv.DNSRecords, pv.DNSRecordsKild = int(x.DnsRecords), int(x.DnsRecordsKild)
 	pv.CertificatesWeek, pv.CertificateLimit = int(x.CertificatesWeek), int(x.CertificateLimit)
@@ -573,7 +578,7 @@ func (s *Server) exposureStatus(ctx context.Context, id string) (*ingressv1.Expo
 
 // publishChecks runs a publisher's checks: the router's here, an exposure's
 // through its Test (a dry run in the component).
-func (s *Server) publishChecks(ctx context.Context, via string, create *PublishCreate, wildcard *string, haveCert *bool) ([]PublishCheck, error) {
+func (s *Server) publishChecks(ctx context.Context, via string, create *PublishCreate, wildcard *string, haveCert, dnsFree *bool) ([]PublishCheck, error) {
 	ctx, cancel := context.WithTimeout(ctx, deploy.SetPublishCheckTimeout.Get(s.cfg, config.Instance))
 	defer cancel()
 	if create == nil && (via == "" || via == deploy.PublishRouter) {
@@ -598,7 +603,7 @@ func (s *Server) publishChecks(ctx context.Context, via string, create *PublishC
 				fmt.Sprintf("%q is neither router nor an n/cf or n/ts instance. Pick one from GET /v1/publishing.", via))
 		}
 	}
-	cfg, err := withKeys(cfg, map[string]any{"wildcard": wildcard, "haveCertificate": haveCert})
+	cfg, err := withKeys(cfg, map[string]any{"wildcard": wildcard, "haveCertificate": haveCert, "dnsFree": dnsFree})
 	if err != nil {
 		return nil, err
 	}
@@ -685,7 +690,7 @@ func withKeys(raw json.RawMessage, kv map[string]any) (json.RawMessage, error) {
 // refused when its checks fail (the owner's D5: a wildcard deeper than the
 // zone needs a certificate Kild can see, or the "I have a certificate"
 // override when it can't look).
-func (s *Server) editExposure(ctx context.Context, ed *PublishExposureEdit) ([]PublishCheck, error) {
+func (s *Server) editExposure(ctx context.Context, ed *PublishExposureEdit, confirm bool) ([]PublishCheck, error) {
 	insts, err := s.deploy.Components().Instances(ctx, deploy.KindIngress)
 	if err != nil {
 		return nil, err
@@ -699,13 +704,17 @@ func (s *Server) editExposure(ctx context.Context, ed *PublishExposureEdit) ([]P
 	if ci == nil || deploy.PublishKind(ci) != "cf" {
 		return nil, problem(http.StatusNotFound, "not_found", "No such Cloudflare Tunnel", fmt.Sprintf("%q is not an n/cf instance. GET /v1/publishing lists them.", ed.ID))
 	}
-	cfg, err := withKeys(ci.Config, map[string]any{"wildcard": ed.Wildcard, "replaceWildcardRecord": ed.ReplaceWildcardRecord, "haveCertificate": ed.HaveCertificate})
+	cfg, err := withKeys(ci.Config, map[string]any{"wildcard": ed.Wildcard, "replaceWildcardRecord": ed.ReplaceWildcardRecord, "haveCertificate": ed.HaveCertificate, "dnsFree": ed.DNSFree})
 	if err != nil {
 		return nil, err
 	}
+	if err := s.dnsFreeConfirm(ctx, ci, cfg, confirm, `"confirm": true`); err != nil {
+		return nil, err
+	}
 	var checks []PublishCheck
-	if ed.Wildcard != nil && strings.TrimSpace(*ed.Wildcard) != "" {
-		if checks, err = s.publishChecks(ctx, ci.ID, nil, ed.Wildcard, ed.HaveCertificate); err != nil {
+	// A new wildcard, or turning DNS-free on (it needs one), is checked first; turning DNS-free off needs no check.
+	if ed.Wildcard != nil && strings.TrimSpace(*ed.Wildcard) != "" || ed.DNSFree != nil && *ed.DNSFree {
+		if checks, err = s.publishChecks(ctx, ci.ID, nil, ed.Wildcard, ed.HaveCertificate, ed.DNSFree); err != nil {
 			return nil, err
 		}
 		if failed(checks) {
@@ -716,4 +725,66 @@ func (s *Server) editExposure(ctx context.Context, ed *PublishExposureEdit) ([]P
 		return checks, err
 	}
 	return checks, nil
+}
+
+// dnsFreeConfirm guards turning DNS-free mode on for an n/cf (D137): the
+// names it publishes outside the wildcard stop being published, so without
+// confirm it answers 428 listing them (one error per name, value = the name).
+// Turning it off, or on for a tunnel with no such names, needs no confirmation.
+func (s *Server) dnsFreeConfirm(ctx context.Context, ci *domain.ComponentInstance, next json.RawMessage, confirm bool, how string) error {
+	type cf struct {
+		DNSFree  bool   `json:"dnsFree"`
+		Wildcard string `json:"wildcard"`
+	}
+	var was, will cf
+	_ = json.Unmarshal(ci.Config, &was) // unreadable: as if off
+	if confirm || ci.Component != "n/cf" || was.DNSFree || json.Unmarshal(next, &will) != nil || !will.DNSFree {
+		return nil
+	}
+	ev := ExposureView{ID: ci.ID}
+	s.fillExposure(ctx, &ev)
+	return dnsFreeProblem(ci.Name, will.Wildcard, ev.Routes, how)
+}
+
+// dnsFreeProblem is the 428 for turning DNS-free on when routes publish names
+// outside the wildcard (nil when none would stop).
+func dnsFreeProblem(name, wildcard string, routes []ExposureRouteView, how string) error {
+	base := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(wildcard), "*."))
+	var outside []string
+	seen := map[string]bool{}
+	for _, r := range routes {
+		for _, u := range r.PublicURLs {
+			h := hostOf(u)
+			if h == "" || seen[h] || underWildcard(h, base) {
+				continue
+			}
+			seen[h] = true
+			outside = append(outside, h)
+		}
+	}
+	if len(outside) == 0 {
+		return nil
+	}
+	p := problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required",
+		fmt.Sprintf("Turning DNS-free on for %s stops publishing %d name(s) the wildcard *.%s doesn't cover: %s. Kild publishes only names one label under the wildcard in DNS-free mode. "+
+			"Move generated names under the wildcard first (POST /v1/publishing/migrate), or repeat the request with %s to go ahead.", name, len(outside), base, strings.Join(outside, ", "), how))
+	for _, h := range outside {
+		p.Errors = append(p.Errors, &huma.ErrorDetail{Message: "stops being published", Location: "host", Value: h})
+	}
+	return p
+}
+
+// hostOf is the host name of a URL ("" when it has none).
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
+
+// underWildcard reports a name exactly one label under base (web/src/publishing/logic.ts).
+func underWildcard(host, base string) bool {
+	label, ok := strings.CutSuffix(host, "."+base)
+	return base != "" && ok && label != "" && !strings.ContainsAny(label, ".*")
 }

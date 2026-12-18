@@ -84,6 +84,11 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild components packages add`](/reference/cli/kild-components-packages-add/) | Upload a package into the drop-in folder and load it |
 | [`kild components packages remove`](/reference/cli/kild-components-packages-remove/) | Delete a package file and unregister its component (refused while instances use it) |
 | [`kild components packages rescan`](/reference/cli/kild-components-packages-rescan/) | Read the drop-in folder again (new, changed and removed files) |
+| [`kild config`](/reference/cli/kild-config/) | Read and change the server's settings (the same as Settings in the dashboard) |
+| [`kild config get`](/reference/cli/kild-config-get/) | A setting's value, where it comes from, and what it does |
+| [`kild config list`](/reference/cli/kild-config-list/) | Settings and their values, with where each value comes from |
+| [`kild config reset`](/reference/cli/kild-config-reset/) | Remove an override; the value from the next level applies again |
+| [`kild config set`](/reference/cli/kild-config-set/) | Change a setting (validated by the server) |
 | [`kild conformance`](/reference/cli/kild-conformance/) | Run a component's conformance suite |
 | [`kild context`](/reference/cli/kild-context/) | List saved logins, or switch to one |
 | [`kild cron`](/reference/cli/kild-cron/) | Show a cron service's schedule, next runs and recent runs |
@@ -166,6 +171,8 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild preview enable`](/reference/cli/kild-preview-enable/) | Create PR environments for the linked project's new pull requests |
 | [`kild preview list`](/reference/cli/kild-preview-list/) | List the linked project's PR environments |
 | [`kild preview remove`](/reference/cli/kild-preview-remove/) | Stop a PR environment now and delete it |
+| [`kild publish`](/reference/cli/kild-publish/) | Publishing through Cloudflare Tunnel or Tailscale |
+| [`kild publish kild`](/reference/cli/kild-publish-kild/) | Show or set where Kild itself is served through a tunnel (admins) |
 | [`kild pull`](/reference/cli/kild-pull/) | Write the live environments to the project file |
 | [`kild redeploy`](/reference/cli/kild-redeploy/) | Deploy the service's current revision again and follow it |
 | [`kild reject`](/reference/cli/kild-reject/) | Reject a change request or a waiting deploy |
@@ -188,6 +195,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild snapshots restore`](/reference/cli/kild-snapshots-restore/) | Make a volume from a snapshot and stage it (--replace: the service uses it at the same path) |
 | [`kild snapshots take`](/reference/cli/kild-snapshots-take/) | Take a snapshot now |
 | [`kild sources`](/reference/cli/kild-sources/) | GitHub Apps, where they are installed, and whether approve-from-GitHub works |
+| [`kild sources urls`](/reference/cli/kild-sources-urls/) | Compare a GitHub App's URLs with the configured addresses, and point its webhook here |
 | [`kild ssh`](/reference/cli/kild-ssh/) | SSH into a service through Kild's SSH gateway |
 | [`kild ssh-key`](/reference/cli/kild-ssh-key/) | Manage the public keys the SSH gateway accepts for you |
 | [`kild ssh-key add`](/reference/cli/kild-ssh-key-add/) | Add a public key (default: ~/.ssh/id_ed25519.pub, id_ecdsa.pub or id_rsa.pub) |

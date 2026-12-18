@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accessSig, accessSteps, filterRepos, hideAccess, parseHidden, moveActive, pickerQuery, pickerState, promptVisible, repoRef, reposLabel, scrollFor, since, sortRepos } from "./logic";
+import { accessSig, accessSteps, addressReach, filterRepos, sameAddress, withBrowser, hideAccess, parseHidden, moveActive, pickerQuery, pickerState, promptVisible, repoRef, reposLabel, scrollFor, since, sortRepos } from "./logic";
 import type { GitHubApp, GitHubRepo, SourceAccess } from "./types";
 
 const repo = (fullName: string, p: Partial<GitHubRepo> = {}): GitHubRepo => {
@@ -156,5 +156,25 @@ describe("approve-from-GitHub prompt", () => {
     expect(parseHidden('{"g1":{"sig":"x","until":5},"bad":{"until":"soon"}}')).toEqual({ g1: { sig: "x", until: 5 } });
     const next = hideAccess({ old: { sig: "y", until: 10 }, live: { sig: "z", until: 500 } }, access({}), 100, 60);
     expect(next).toEqual({ live: { sig: "z", until: 500 }, g1: { sig: accessSig(access({})), until: 160 } });
+  });
+});
+
+describe("forge addresses", () => {
+  it("judges reach as the server does: local names and private ranges get no webhooks", () => {
+    expect(addressReach("https://kild.example.com")).toBe("internet");
+    expect(addressReach("http://localhost:8080")).toBe("local");
+    expect(addressReach("http://app.localhost")).toBe("local");
+    expect(addressReach("http://192.168.1.4:8080")).toBe("local");
+    expect(addressReach("http://[::1]:8080")).toBe("local");
+    expect(addressReach("not a url")).toBe("local");
+  });
+
+  it("adds this browser's address once", () => {
+    const tunnel = { url: "https://kild.acme.dev", label: "Tunnel", source: "tunnel" as const, reach: "internet" as const };
+    expect(sameAddress("https://KILD.acme.dev/", "https://kild.acme.dev")).toBe(true);
+    expect(withBrowser([tunnel], "https://kild.acme.dev")).toEqual([tunnel]);
+    const out = withBrowser([tunnel], "http://localhost:5173");
+    expect(out).toHaveLength(2);
+    expect(out[1]).toMatchObject({ url: "http://localhost:5173", source: "browser", reach: "local" });
   });
 });

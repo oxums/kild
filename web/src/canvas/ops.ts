@@ -16,8 +16,10 @@ import { dependentsFirst, dependentsOf } from "./dependents";
 import { confirmDependents } from "./DependentsPrompt";
 import { sizeChoices } from "./volume-sizes";
 
+// Reads of the cached view. Called in render, pass `v` from a query hook (useEnvironmentView): the
+// React Compiler memoizes a call by its arguments, so without it the answer would never change.
 export const view = (envId: ID) => queryClient.getQueryData<EnvironmentView>(qk.env(envId));
-export const resourceOf = (envId: ID, id: ID) => view(envId)?.resources.find((r) => r.id === id);
+export const resourceOf = (envId: ID, id: ID, v = view(envId)) => v?.resources.find((r) => r.id === id);
 // volumeIn: an attached volume (a tab, not a resource of the view) still has a name.
 const names = (envId: ID, ids: ID[]) => ids.map((id) => resourceOf(envId, id)?.name ?? volumeIn(view(envId), id)?.volume.name ?? id);
 
@@ -72,7 +74,7 @@ export function setIcon(envId: ID, id: ID, icon: Icon) {
 
 const DEFAULT_VOLUME_LIMIT = 3;
 /** limits.service.volumes, as the server sent it with the view. */
-export const volumeLimit = (envId: ID) => view(envId)?.limits?.serviceVolumes ?? DEFAULT_VOLUME_LIMIT;
+export const volumeLimit = (envId: ID, v = view(envId)) => v?.limits?.serviceVolumes ?? DEFAULT_VOLUME_LIMIT;
 const mounts = (vs: Volume[]) => vs.map((v) => ({ volume: v.id, mountPath: v.mountPath }));
 
 /** The service a volume is attached to, with the volume as that service shows it. */
@@ -82,14 +84,14 @@ export function attachedVolume(envId: ID, volumeId: ID): { owner: Resource; volu
 }
 
 /** A volume as the panel shows it: attached (with its service) or standalone (a node of its own). */
-export const volumeOf = (envId: ID, volumeId: ID) => volumeIn(view(envId), volumeId);
+export const volumeOf = (envId: ID, volumeId: ID, v = view(envId)) => volumeIn(v, volumeId);
 
 /** Why a service can't take another volume, or false. */
-export function cannotAttach(envId: ID, serviceId: ID): string | false {
-  const r = resourceOf(envId, serviceId);
+export function cannotAttach(envId: ID, serviceId: ID, v = view(envId)): string | false {
+  const r = resourceOf(envId, serviceId, v);
   if (!r) return "Select a service first";
   if (r.kind === "volume" || r.kind === "bucket") return `A ${r.kind} can't have volumes`;
-  const max = volumeLimit(envId);
+  const max = volumeLimit(envId, v);
   return r.volumes.length >= max ? `At the limit of ${max} volumes` : false;
 }
 

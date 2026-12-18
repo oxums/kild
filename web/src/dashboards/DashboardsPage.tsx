@@ -28,7 +28,7 @@ import type { Dashboard } from "./types";
 /** The old /dashboards address: dashboards live on the Metrics page now (its Dashboards tab). */
 export function DashboardsPage() {
   const { projectId } = dashboardsRoute.useParams();
-  const ctx = getAppContext();
+  const ctx = getAppContext(); // store-read-ok: where to redirect, decided once on arrival (the list below rewrites the context)
   const envId = (ctx.projectId === projectId && ctx.envId) || lastLocation().envByProject[projectId];
   if (envId) return <Navigate to="/p/$projectId/e/$envId/metrics" params={{ projectId, envId }} search={{ section: "dashboards" }} replace />;
   return <DashboardsList projectId={projectId} />;

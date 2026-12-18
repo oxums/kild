@@ -29,6 +29,11 @@ func TestRulesServe(t *testing.T) {
 	main, other := echo("main"), echo("other")
 	defer main.Close()
 	defer other.Close()
+	tokenEcho := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "token="+r.Header.Get("X-Kild-Exposure")+" cip="+r.Header.Get("X-Kild-Client-Ip")+
+			" xff="+strings.Join(r.Header.Values("X-Forwarded-For"), "|")+" xri="+r.Header.Get("X-Real-Ip")+" xfp="+r.Header.Get("X-Forwarded-Proto"))
+	}))
+	defer tokenEcho.Close()
 	ep := func(s *httptest.Server) []*ingressv1.Endpoint {
 		return []*ingressv1.Endpoint{{Address: strings.TrimPrefix(s.URL, "http://"), State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1}}
 	}
@@ -47,10 +52,19 @@ func TestRulesServe(t *testing.T) {
 	  {"id":"route","when":{"all":[{"field":"header","key":"X-Route","op":"exists"},{"field":"method","op":"in","values":["GET","HEAD"]}]},"then":{"type":"route","service":"res_other"}},
 	  {"id":"bot","when":{"any":[{"field":"user_agent","op":"contains","value":"BadBot"},{"field":"ip","op":"cidr","values":["192.0.2.0/24"]}]},"then":{"type":"block","status":429}}
 	]`
+	// The exposure guard and token strip core/deploy puts first on an exposure route (D126, D140).
+	guard := `[
+	  {"id":"kild-exposure-only","when":{"not":true,"all":[{"field":"ip","op":"cidr","values":["127.0.0.1/32","::1/128"]},{"field":"header","key":"X-Kild-Exposure","op":"equals","value":"tok-cf"}]},"then":{"type":"block","status":421,"body":"not through the tunnel"}},
+	  {"id":"kild-exposure-strip","then":{"type":"headers","headers":[{"where":"request","op":"remove","name":"X-Kild-Exposure"}]}}
+	]`
 	page := "<p>{{service}} down {{status}} {{request_id}}</p>"
 	snap := &ingressv1.RouteSnapshot{Generation: 1, HttpRoutes: []*ingressv1.HttpRoute{
 		{Id: "rules", Hosts: []string{"rules.localhost"}, Tls: off, Endpoints: ep(main), RulesJson: rules,
 			RuleTargets: map[string]*ingressv1.RuleTarget{"res_other": {Endpoints: ep(other), RequestHeaders: map[string]string{"X-Test": "target"}}}},
+		{Id: "guarded", Hosts: []string{"guarded.localhost"}, Tls: off, RulesJson: guard, Exposure: "cf", ExposureToken: "tok-cf", Endpoints: ep(tokenEcho)},
+		// net.publish.exposure_only off: no guard, only the strip; the visitor's address still needs the token (D142).
+		{Id: "unguarded", Hosts: []string{"unguarded.localhost"}, Tls: off, RulesJson: `[{"id":"kild-exposure-strip","then":{"type":"headers","headers":[{"where":"request","op":"remove","name":"X-Kild-Exposure"}]}}]`, Exposure: "cf", ExposureToken: "tok-cf", Endpoints: ep(tokenEcho)},
+		{Id: "no-pass", Hosts: []string{"no-pass.localhost"}, Tls: off, RulesJson: guard, Exposure: "cf", Endpoints: ep(tokenEcho)},
 		{Id: "maint", Hosts: []string{"maint.localhost"}, Tls: off, Endpoints: ep(main),
 			Maintenance: &ingressv1.Maintenance{Active: true, RetryAfterSeconds: 120}, Pages: &ingressv1.RoutePages{MaintenanceHtml: "<h1>Back soon</h1>"}},
 		{Id: "bypass", Hosts: []string{"bypass.localhost"}, Tls: off, Endpoints: ep(main),
@@ -192,6 +206,31 @@ func TestRulesServe(t *testing.T) {
 	}
 	if res, body := get("nobody.localhost", "/", nil); res.StatusCode != 404 || !strings.HasPrefix(body, "Kild: no service is published at nobody.localhost") {
 		t.Errorf("not found, no Accept: %d %q", res.StatusCode, body)
+	}
+	// D140: only the route's own exposure's token passes, and the service never sees it.
+	// D142: through the front (the token), the visitor's address and scheme reach the service in place of the front's; the front's headers don't.
+	front := map[string]string{"X-Kild-Exposure": "tok-cf", "X-Kild-Client-Ip": "203.0.113.9", "X-Forwarded-For": "203.0.113.9", "X-Forwarded-Proto": "https", "X-Real-Ip": "6.6.6.6"}
+	const visitor = "token= cip= xff=203.0.113.9 xri=203.0.113.9 xfp=https"
+	for _, host := range []string{"guarded.localhost", "unguarded.localhost"} {
+		if res, body := get(host, "/", front); res.StatusCode != 200 || body != visitor {
+			t.Errorf("%s, own token: %d %q, want 200, %q", host, res.StatusCode, body, visitor)
+		}
+	}
+	// Without the token (straight to the router), forged addresses are never read: the service sees the peer.
+	for _, tok := range []string{"tok-ts", ""} {
+		forged := map[string]string{"X-Kild-Exposure": tok, "X-Kild-Client-Ip": "6.6.6.6", "X-Forwarded-For": "6.6.6.6", "X-Forwarded-Proto": "https", "X-Real-Ip": "6.6.6.6"}
+		if res, body := get("unguarded.localhost", "/", forged); res.StatusCode != 200 || body != "token= cip= xff=127.0.0.1 xri=127.0.0.1 xfp=http" {
+			t.Errorf("no guard, token %q: %d %q, want the peer's address and the headers removed", tok, res.StatusCode, body)
+		}
+	}
+	// net.publish.pass_visitor off: the router's own headers, as before D142.
+	if res, body := get("no-pass.localhost", "/", front); res.StatusCode != 200 || body != "token= cip=203.0.113.9 xff=127.0.0.1 xri=6.6.6.6 xfp=http" {
+		t.Errorf("pass_visitor off: %d %q", res.StatusCode, body)
+	}
+	for _, tok := range []string{"tok-ts", ""} {
+		if res, body := get("guarded.localhost", "/", map[string]string{"X-Kild-Exposure": tok}); res.StatusCode != 421 || body != "not through the tunnel" {
+			t.Errorf("exposure guard, token %q: %d %q, want 421", tok, res.StatusCode, body)
+		}
 	}
 }
 

@@ -297,6 +297,6 @@ export function mockMetrics(s: Pick<Sandbox, "id" | "state" | "createdAt" | "mem
     out.ioWrite!.push(on ? Math.round(60_000 * wave(t, 23_000, 9)) : 0);
     out.pids!.push(on ? Math.round(6 + 30 * load) : 0);
   }
-  if (!out.live) out.reason = s.state === "paused" ? "It is paused: nothing runs until it is resumed." : undefined;
+  if (!out.live) out.reason = s.state === "paused" ? "It is paused: nothing runs, so it reports no stats, and none were stored in this range. Resume it and readings start within telemetry.collect.stats_interval." : undefined;
   return out;
 }

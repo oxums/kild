@@ -4,10 +4,16 @@
 // edits there (settings/links.ts targetOf).
 import { api, ApiError } from "@/api/api";
 import { toast } from "@/ui/toast";
-import type { ScopeRef } from "./links";
-import { putResolved, resolvedSetting } from "./store";
+import { targetOf, type ScopeRef } from "./links";
+import { putResolved, resolvedSetting, settingDef } from "./store";
 
 const YOU: ScopeRef = { scope: "user" };
+
+/** Yours when the setting may be set per user, else the instance's (update.channel, server-wide keys). */
+function mine(key: string): ScopeRef {
+  const def = settingDef(key);
+  return def ? targetOf(def, undefined) : YOU;
+}
 
 function why(e: unknown) {
   if (e instanceof ApiError) return e.detail ?? e.message;
@@ -24,11 +30,11 @@ function shadowed(key: string, ref: ScopeRef, prev = resolvedSetting(key)) {
 }
 
 /** Shows value at once without saving (debounced callers save later). */
-export function previewSetting(key: string, value: unknown, ref: ScopeRef = YOU) {
+export function previewSetting(key: string, value: unknown, ref: ScopeRef = mine(key)) {
   if (!shadowed(key, ref)) putResolved({ key, value, source: "override", ref });
 }
 
-export async function writeSetting(key: string, value: unknown, prev = resolvedSetting(key), ref: ScopeRef = YOU, confirmed = false): Promise<boolean> {
+export async function writeSetting(key: string, value: unknown, prev = resolvedSetting(key), ref: ScopeRef = mine(key), confirmed = false): Promise<boolean> {
   const hidden = shadowed(key, ref, prev);
   previewSetting(key, value, ref);
   try {
@@ -42,7 +48,7 @@ export async function writeSetting(key: string, value: unknown, prev = resolvedS
   }
 }
 
-export async function resetSetting(key: string, ref: ScopeRef = YOU): Promise<boolean> {
+export async function resetSetting(key: string, ref: ScopeRef = mine(key)): Promise<boolean> {
   const prev = resolvedSetting(key);
   const hidden = shadowed(key, ref, prev);
   if (!hidden) putResolved({ key, source: "default" });

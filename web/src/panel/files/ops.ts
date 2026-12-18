@@ -47,18 +47,19 @@ export function fileIn(v: EnvironmentView | undefined, fileId: ID): { file: File
 
 export const fileOf = (envId: ID, fileId: ID) => fileIn(view(envId), fileId);
 export const sharedFiles = (envId: ID) => view(envId)?.sharedFiles ?? [];
-export const fileLimit = (envId: ID) => view(envId)?.limits?.serviceFiles ?? DEFAULT_FILE_LIMIT;
-export const fileDir = (envId: ID) => view(envId)?.limits?.fileDefaultDir || DEFAULT_DIR;
+// In render pass `v` from useEnvironmentView (see canvas/ops view).
+export const fileLimit = (envId: ID, v = view(envId)) => v?.limits?.serviceFiles ?? DEFAULT_FILE_LIMIT;
+export const fileDir = (envId: ID, v = view(envId)) => v?.limits?.fileDefaultDir || DEFAULT_DIR;
 export const fileMaxBytes = (envId: ID) => view(envId)?.limits?.fileMaxBytes ?? DEFAULT_FILE_MAX_BYTES;
 const nameOf = (envId: ID, id: ID) => resourceOf(envId, id)?.name ?? "a service";
 
 /** Why a service can't mount another file, or false. */
-export function cannotMount(envId: ID, rid: ID): string | false {
-  const r = resourceOf(envId, rid);
+export function cannotMount(envId: ID, rid: ID, v = view(envId)): string | false {
+  const r = resourceOf(envId, rid, v);
   if (!r) return "Select a service first";
   if (r.kind === "volume" || r.kind === "bucket") return `A ${r.kind} has no process to mount files into`;
   if (!r.files) return "This server doesn't support file mounts yet: update Kild (P2)";
-  const max = fileLimit(envId);
+  const max = fileLimit(envId, v);
   return r.files.length >= max ? `At the limit of ${max} files (limits.service.files)` : false;
 }
 

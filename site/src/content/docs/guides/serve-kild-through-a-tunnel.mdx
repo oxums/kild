@@ -1,0 +1,96 @@
+---
+title: Serve Kild through a tunnel
+description: Reach Kild's own dashboard and API through Cloudflare Tunnel or Tailscale at a name you pick, what that opens, and how sign-in, cookies and client addresses behave there.
+sidebar:
+  order: 8
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Kild's dashboard and API normally answer only on the address the server listens on (`server.http.listen`). **Also serve Kild through Cloudflare Tunnel / Tailscale** publishes them at one more name, through an exposure you already set up, with no port opened on the host. Kild's own address keeps working.
+
+## Turn it on
+
+1. Set up Cloudflare Tunnel (`n/cf`) or Tailscale (`n/ts`) in **Settings › Networking › Publishing** first.
+2. In the same card, under **Kild itself**, turn on **Also serve Kild through Cloudflare Tunnel** (or **Tailscale**).
+3. Pick the name. The name is checked as you type, and nothing is saved until you confirm.
+4. Press **Serve Kild here…**. The dialog says who can reach the sign-in page from then on. The pill turns **Live** once the name answers.
+
+| Through | Names you can pick | Who reaches it |
+|---|---|---|
+| Cloudflare Tunnel | A name in the tunnel's zone. Under the wildcard (`kild.apps.example.com`) it needs no DNS record of its own; elsewhere in the zone (`kild.example.com`) Kild adds one record. In DNS-free mode only names under the wildcard work. | Anyone on the internet who has the address |
+| Tailscale | A name on the tailnet. This machine's own name (`kild-host.tail1234.ts.net`) needs no setup; any other name is a Tailscale Service (a tagged host, defined and approved). | Devices on your tailnet that your access rules allow; the internet if that `n/ts` uses Funnel |
+
+The row shows the address with copy and open; right-click it for the same actions plus **Check again**, **Change name…**, **Use in links** and **Turn off**. A name already used by a service, a function or a sandbox port is refused, with what uses it.
+
+<Aside type="caution" title="Put Cloudflare Access in front">
+Through Cloudflare Tunnel the sign-in page and the API are on the internet: accounts, passwords and API tokens are the only lock. In **Cloudflare Zero Trust › Access › Applications** add a self-hosted application for the name, and turn on **Protect with Access** on the tunnel's published application so cloudflared refuses requests that didn't pass Access. Scripts and the `kild` CLI then need an Access service token. Kild does not check the Access token itself.
+</Aside>
+
+## Without the dashboard
+
+With the kild CLI (an admin's login or token):
+
+```sh
+kild publish kild                                    # every tunnel, Kild's name through it, its state
+kild publish kild --via cloudflare --host kild.apps.example.com   # checks, says who can reach it, asks to confirm
+kild publish kild --via tailscale --host my-server.tail1234.ts.net --use-in-links
+kild publish kild --via cloudflare --off
+```
+
+`--via` takes the instance id or its name. The name is checked first (a dry run, the same checks as the dashboard); `--yes` skips the prompt. With the API:
+
+```sh
+# what is served where, with each exposure's suggested name and state
+curl -H "Authorization: Bearer $KILD_TOKEN" https://kild.example.internal/v1/publishing/kild
+
+# check a name only
+curl -X PUT -H "Authorization: Bearer $KILD_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"via":"<exposure instance id>","host":"kild.apps.example.com","dryRun":true}' \
+  https://kild.example.internal/v1/publishing/kild
+
+# turn it on ("confirm": true is required when the name changes); "host": "" turns it off
+curl -X PUT -H "Authorization: Bearer $KILD_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"via":"<exposure instance id>","host":"kild.apps.example.com","confirm":true}' \
+  https://kild.example.internal/v1/publishing/kild
+```
+
+The setting behind it is `net.publish.kild.hosts` (`<exposure instance id>=<name>`, comma-separated, one name per exposure). `kild config set net.publish.kild.hosts …` works too but skips the name check: a name the exposure can't publish is then left out, and the row says why.
+
+## What changes at the tunnel's name
+
+- **Sign-in.** A session belongs to one address (the cookie is host-only), so you sign in again at the new name. Both addresses stay signed in separately.
+- **Cookies.** Requests through the tunnel are HTTPS at the visitor's end, so the session cookie there is `Secure` with the `__Host-` prefix, even though the last hop to Kild is plain HTTP on loopback.
+- **Cross-site protection and live updates** work unchanged: the tunnel and the router keep the name the browser asked for, so same-origin checks and the WebSocket see the right host. `server.http.trusted_origins` needs no entry.
+- **Single sign-on and links.** Callback addresses and the links in notifications follow `server.public_url` when it is set. If it points at another address, SSO started from the tunnel's name returns to that other address. **Use in links** sets `server.public_url` to the tunnel's name (register the new callback with your identity provider first). It is not set automatically, because TCP and UDP addresses and the S3 endpoint also follow it and a tunnel carries HTTPS only. Turning the name off resets `server.public_url` if it pointed there.
+- **Client addresses.** Rate limits, the audit log and session lists use the visitor's address as Cloudflare (`CF-Connecting-IP`) or Tailscale (the tailnet address tailscaled reports) gives it, read only from the connector the request really came through. Those headers are ignored on Kild's own address, so nobody can forge an address by sending them directly, and a tailnet visitor can't claim a Cloudflare address.
+- **Git webhooks and GitHub's callbacks** use `build.webhook_url` and `build.callback_url` (else `build.public_url`). The Create GitHub App dialog and **Update URLs** offer the tunnel's name; see [Connect GitHub](/guides/github-app/). Don't use a name behind Cloudflare Access (GitHub can't pass it) or a tailnet name for webhooks.
+
+## How it is wired
+
+cloudflared or tailscaled sends the request to its exposure's **origin front**, a small proxy on its own loopback port (the instance's `originListen`). The front answers only its own tunnel's names, reads the visitor's address from its own connector only, and passes the request to Kild's router with that tunnel's token (`X-Kild-Exposure`). The router forwards Kild's name to a **tunnel door**: a listener of the Kild server on loopback (`net.publish.kild.bind`, a free port). The door answers only the names in `net.publish.kild.hosts`, and only with the token of the tunnel that publishes that name: a request that came straight to the router or the door, or through the other tunnel (for example a tailnet member sending the Cloudflare name through `tailscale serve`), gets `421`. The route also carries the router's `kild-exposure-only` guard (`net.publish.exposure_only`), which checks the same token for every published name.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `net.publish.kild.hosts` | empty | Where Kild is also served |
+| `net.publish.kild.bind` | `127.0.0.1` | Address the tunnel door listens on |
+| `net.publish.exposure_key` | generated | Signs each tunnel's token; changing it hands out new tokens at the next route sync |
+| `originListen` (on the n/cf or n/ts instance) | `127.0.0.1:0` | Where the instance's origin front listens; port 0 is a free port kept across restarts |
+| `net.publish.kild.timeout` | `0` (router default) | Request timeout of the router on Kild's route |
+| `ui.publishing.kild_label` | `kild` | First label the name picker suggests |
+| `ui.publishing.kild_check_debounce` | `400ms` | Pause after typing before the name is checked |
+| `ui.publishing.kild_poll` | `3s` | How often the page re-reads the state while a name is being published |
+
+## Limits
+
+- A process on this host can connect to an origin front directly and act as that tunnel's connector (it is on loopback for that reason), and one that can read the router's configuration can read the tokens. Don't bind the fronts or the door to a public address.
+- While an n/cf or n/ts instance restarts, its connector gets connection errors for a moment (the front runs in the instance).
+- Access logs of Kild's own route are not stored (it belongs to no deployment).
+
+## Sources
+
+- Cloudflare: [HTTP headers](https://developers.cloudflare.com/fundamentals/reference/http-headers/) and [Restoring original visitor IPs](https://developers.cloudflare.com/support/troubleshooting/restoring-visitor-ips/restoring-original-visitor-ips/) (`CF-Connecting-IP` is the visitor; trust it only from Cloudflare)
+- Cloudflare One: [Publish a self-hosted application](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/) and [origin parameters](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/cloudflared-parameters/origin-parameters/) (Protect with Access)
+- Tailscale: [Serve](https://tailscale.com/docs/features/tailscale-serve) (the backend stays on localhost; the proxy sets `X-Forwarded-For` and keeps `Host`; identity headers are the only ones it adds)
+- Cloudflare: [origin parameters](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/cloudflared-parameters/origin-parameters/) (cloudflared can set the `Host` but no header of its own, hence the origin front)
+- OWASP: [Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) (host-only `Secure` cookies, the `__Host-` prefix)

@@ -86,7 +86,23 @@ type Check struct {
 	Fix    string `json:"fix,omitempty" doc:"How to fix it, as prose; may name a setting. The runnable part is in command."`
 	// Command is never prose: the UI's and CLI's copy actions copy only this.
 	Command string `json:"command,omitempty" doc:"The exact shell command that fixes it, nothing else; copy buttons copy only this."`
+	// Offer is set where the check is made, never guessed from Command, and
+	// never sent: only this machine's own report may run its commands (D149).
+	Offer Offer `json:"-"`
 }
+
+// Offer says whether kild doctor may offer to run a check's Command on this machine.
+type Offer int
+
+const (
+	// OfferNone: print it only. It needs editing first, a reboot or another
+	// machine, only shows something, deletes something, or may clash.
+	OfferNone Offer = iota
+	// OfferYes: ask, Yes preselected.
+	OfferYes
+	// OfferNo: ask, No preselected (it stops something someone else runs).
+	OfferNo
+)
 
 // Host is what the host is, for the setup wizard's chips.
 type Host struct {
@@ -328,6 +344,26 @@ func meminfo(s string) (total, avail uint64) {
 	return total, avail
 }
 
+// aptOffer: the apt-get commands run only where apt-get is.
+func (p *Probe) aptOffer() Offer {
+	if p.LookPath == nil {
+		return OfferNone
+	}
+	if _, err := p.LookPath("apt-get"); err != nil {
+		return OfferNone
+	}
+	return OfferYes
+}
+
+// swapOffer: not in WSL or a container (swap comes from outside), and never
+// over an existing /swapfile.
+func (p *Probe) swapOffer(h Host) Offer {
+	if h.OS != "linux" || h.Container != "" || p.exists("swapfile") {
+		return OfferNone
+	}
+	return OfferYes
+}
+
 func existingParent(p string) string {
 	for {
 		if _, err := os.Stat(p); err == nil {
@@ -374,11 +410,11 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 	case h.MemTotal < l.MemFail:
 		add(Check{ID: "host.memory", Title: "Memory", Status: Fail, Value: Bytes(h.MemTotal),
 			Detail: fmt.Sprintf("Kild needs at least %s to run the server and a build.", Bytes(l.MemFail)),
-			Fix:    "Use a host with more memory, or add a 2 GB swap file with the command.", Command: swapCmd})
+			Fix:    "Use a host with more memory, or add a 2 GB swap file with the command.", Command: swapCmd, Offer: p.swapOffer(h)})
 	case h.MemTotal < l.MemWarn:
 		add(Check{ID: "host.memory", Title: "Memory", Status: Warn, Value: Bytes(h.MemTotal),
 			Detail: "Builds may run out of memory below " + Bytes(l.MemWarn) + ".",
-			Fix:    "Add a 2 GB swap file with the command, or raise the host's memory. Threshold: doctor.memory.warn_total.", Command: swapCmd})
+			Fix:    "Add a 2 GB swap file with the command, or raise the host's memory. Threshold: doctor.memory.warn_total.", Command: swapCmd, Offer: p.swapOffer(h)})
 	default:
 		add(Check{ID: "host.memory", Title: "Memory", Status: OK, Value: Bytes(h.MemTotal), Detail: Bytes(h.MemAvailable) + " available"})
 	}
@@ -390,7 +426,7 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 		add(Check{ID: "host.disk", Title: "Disk", Status: Fail, Value: Bytes(h.DiskFree) + " free",
 			Detail:  fmt.Sprintf("%s has less than %s free: builds, images and the database will fail to write.", h.DataDir, Bytes(l.DiskFail)),
 			Fix:     "Free space: the command removes images no workload uses and shrinks the system journal. Or move the data directory to a larger disk (KILD_DATA_DIR).",
-			Command: "sudo kild agent images prune && sudo journalctl --vacuum-size=200M"})
+			Command: "sudo kild agent images prune && sudo journalctl --vacuum-size=200M", Offer: OfferYes})
 	case h.DiskFree < l.DiskWarn:
 		add(Check{ID: "host.disk", Title: "Disk", Status: Warn, Value: Bytes(h.DiskFree) + " free",
 			Detail: fmt.Sprintf("%s has less than %s free; images and build caches grow quickly.", h.DataDir, Bytes(l.DiskWarn)),
@@ -416,7 +452,7 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 		add(Check{ID: "host.kvm", Title: "KVM", Status: Warn, Value: "not available",
 			Detail:  "No /dev/kvm: microVM runtimes are disabled; containers work as usual.",
 			Fix:     "Only needed for microVMs: enable nested virtualisation on the VM, or use a bare-metal host. Where the CPU supports it, the command loads the KVM module.",
-			Command: "sudo modprobe kvm_intel || sudo modprobe kvm_amd"})
+			Command: "sudo modprobe kvm_intel || sudo modprobe kvm_amd", Offer: OfferYes})
 	}
 	if h.Systemd {
 		add(Check{ID: "host.systemd", Title: "systemd", Status: OK, Value: "running"})
@@ -451,13 +487,13 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 			what += fmt.Sprintf(" and the public TCP/UDP port pool (%d–%d, ui.forms.domains.tcp_port_min/max)", l.ProxyLo, l.ProxyHi)
 		}
 		add(Check{ID: "host.firewall", Title: "Firewall", Status: Warn, Value: "ufw active",
-			Detail: "ufw may block " + what + ", so other machines can't connect.", Fix: "Allow them through ufw.", Command: cmd})
+			Detail: "ufw may block " + what + ", so other machines can't connect.", Fix: "Allow them through ufw.", Command: cmd, Offer: OfferYes})
 	} else if len(h.Firewall) > 0 {
 		add(Check{ID: "host.firewall", Title: "Firewall", Status: OK, Value: strings.Join(h.Firewall, ", ")})
 	} else {
 		add(Check{ID: "host.firewall", Title: "Firewall", Status: Warn, Value: "no tools",
 			Detail: "Neither nft nor iptables was found; the network component needs one of them.",
-			Fix:    "Install nftables. The command is for Debian and Ubuntu; on Fedora or RHEL use sudo dnf install -y nftables.", Command: "sudo apt-get install -y nftables"})
+			Fix:    "Install nftables. The command is for Debian and Ubuntu; on Fedora or RHEL use sudo dnf install -y nftables.", Command: "sudo apt-get install -y nftables", Offer: p.aptOffer()})
 	}
 	return out
 }
@@ -485,6 +521,7 @@ func (p *Probe) portChecks(l Limits) []Check {
 				c.Detail = fmt.Sprintf("%s listens on port %d, so the ingress can't serve your apps there.", owner, port)
 				c.Fix = fmt.Sprintf("Stop and disable %s with the command, or move it to another port.", name)
 				c.Command = "sudo systemctl disable --now " + shellQuote(name)
+				c.Offer = OfferNo
 			} else {
 				c.Detail = fmt.Sprintf("Another program listens on port %d, so the ingress can't serve your apps there.", port)
 				c.Fix = "The command shows which program it is; then stop it or move it to another port."

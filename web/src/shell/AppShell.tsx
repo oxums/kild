@@ -6,6 +6,7 @@ import { FilesHost } from "@/files/FilesHost";
 import { GatesHost } from "@/gates/GatesHost";
 import { ComponentDialogHost } from "@/screens/component-disable";
 import { RecoveryKeyDialogHost } from "@/settings/security";
+import { GitHubUrlsHost } from "@/sources/AppUrls";
 import { TopBar } from "./TopBar";
 
 /** Signed-in frame: top bar over a full-height work area. Desktop only (D30). */
@@ -18,6 +19,8 @@ export function AppShell() {
       </main>
       <RecoveryKeyDialogHost />
       <ComponentDialogHost />
+      {/* Create GitHub App and Update URLs: the addresses GitHub is given (src/sources/AppUrls.tsx, D141). */}
+      <GitHubUrlsHost />
       <BackupsHost />
       {/* Duplicate, sync, protection, change requests and PR environments (src/envs, src/previews). */}
       <EnvsHost />

@@ -65,8 +65,11 @@ export function budgetOf(p: Pick<PublisherView, "certificatesWeek" | "certificat
 /** The DNS record a publisher needs, to copy: the tunnel's * CNAME, or the router's wildcard A record. */
 export function dnsRecordOf(p: PublisherView | undefined, o: { tunnelId?: string; serverAddress?: string } = {}): { text: string } | { why: string } {
   if (!p?.base) return { why: p?.why || "It makes no names yet, so it needs no record." };
-  if (p.kind === "cf")
-    return o.tunnelId ? { text: `*.${p.base} CNAME ${o.tunnelId}.cfargotunnel.com (proxied)` } : { why: "Kild makes this record itself; the tunnel's id isn't known here yet." };
+  if (p.kind === "cf") {
+    const target = p.recordTarget || (o.tunnelId ? `${o.tunnelId}.cfargotunnel.com` : "");
+    if (target) return { text: `*.${p.base} CNAME ${target} (proxied)` };
+    return { why: p.dnsFree ? "The tunnel isn't made yet: once it is, its record shows here." : "Kild makes this record itself; the tunnel's id isn't known here yet." };
+  }
   if (p.kind === "ts") return { why: "Tailscale names need no DNS record: MagicDNS answers them on the tailnet." };
   if (p.base === "localhost" || p.base.endsWith(".localhost")) return { why: "*.localhost names reach this machine in browsers without any record." };
   return { text: `*.${p.base} A ${o.serverAddress || "<this server's public IP>"}` };
@@ -97,4 +100,38 @@ export function wildcardError(base: string, zone?: string): string | null {
   if (!/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(base)) return "Use a name like apps.example.com (letters, digits, “-”, dots)";
   if (zone && base !== zone && !base.endsWith(`.${zone}`)) return `It must be ${zone} or a name under it`;
   return null;
+}
+
+/** The * record a DNS-free tunnel (D137) needs, field by field as Cloudflare's "Add record" form asks: the name relative to the zone. */
+export function wildcardRecordFields(p: Pick<PublisherView, "base" | "recordTarget"> | undefined, zone?: string): { type: "CNAME"; name: string; fullName: string; target: string; text: string } | undefined {
+  if (!p?.base || !p.recordTarget) return undefined;
+  const fullName = `*.${p.base}`;
+  const name = zone && p.base === zone ? "*" : zone && p.base.endsWith(`.${zone}`) ? `*.${p.base.slice(0, -zone.length - 1)}` : fullName;
+  return { type: "CNAME", name, fullName, target: p.recordTarget, text: `${fullName} CNAME ${p.recordTarget} (proxied)` };
+}
+
+/** How the * record a DNS-free tunnel checks looks, in a word and a tone. */
+export const RECORD_STATE: Record<"ok" | "missing" | "wrong" | "unknown", { label: string; tone: "ok" | "bad" | "warn"; tip: string }> = {
+  ok: { label: "Verified", tone: "ok", tip: "Cloudflare has this record, proxied, pointing at the tunnel." },
+  missing: { label: "Not found", tone: "bad", tip: "Cloudflare has no record at this name yet: names under it don't reach the tunnel." },
+  wrong: { label: "Points elsewhere", tone: "bad", tip: "A record is there, but it isn't a proxied CNAME to the tunnel." },
+  unknown: { label: "Unverified", tone: "warn", tip: "The token can't read the zone's DNS, so Kild can't look. Names are published as long as the record is there." },
+};
+
+/** Whether host is exactly one label under base (what a * record at base serves). */
+export const underWildcard = (host: string, base: string) => {
+  const h = host.toLowerCase();
+  const b = base.toLowerCase();
+  return !!b && h.endsWith(`.${b}`) && !!h.slice(0, -b.length - 1) && !/[.*]/.test(h.slice(0, -b.length - 1));
+};
+
+/** The same first label under base: app.example.com → app.apps.example.com. */
+export const suggestUnder = (host: string, base: string) => `${host.split(".")[0]?.replace(/\*/g, "") || "app"}.${base}`;
+
+/** Why a DNS-free tunnel (D137) can't publish host, or null: it publishes only names one label under its wildcard. */
+export function dnsFreeHostError(host: string, x: { name: string; wildcard?: string }): string | null {
+  const base = wildcardBase(x.wildcard);
+  if (!base) return `${x.name} is DNS-free but has no wildcard yet: set one in Settings › Networking › Publishing.`;
+  if (underWildcard(host, base)) return null;
+  return `${x.name} is DNS-free: Kild makes no DNS records there, so it publishes only names one label under *.${base} (the record you made), like ${suggestUnder(host, base)}. Or turn DNS-free off in Settings › Networking › Publishing.`;
 }

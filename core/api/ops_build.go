@@ -24,7 +24,6 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/sso"
 	"github.com/lu2000luk/kild/core/store"
 	sourcev1 "github.com/lu2000luk/kild/gen/kild/source/v1"
 	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
@@ -60,6 +59,7 @@ type githubState struct {
 	webURL  string
 	apiURL  string
 	userID  string
+	origin  string // the address the admin started from: GitHub's redirect is sent back there when it lands elsewhere without a session
 }
 
 func (s *Server) sourceClient(id string) (sourcev1connect.SourceServiceClient, error) {
@@ -124,39 +124,42 @@ func (s *Server) registerBuild() {
 		})
 
 	type manifestIn struct {
-		Org    string `query:"org" doc:"Create the app under this organization; empty: your personal account."`
-		WebURL string `query:"webUrl" doc:"GitHub Enterprise Server address; empty: https://github.com."`
+		Org         string `query:"org" doc:"Create the app under this organization; empty: your personal account."`
+		WebURL      string `query:"webUrl" doc:"GitHub Enterprise Server address; empty: https://github.com."`
+		CallbackURL string `query:"callbackUrl" doc:"The address GitHub sends people back to (redirect, setup and sign-in callback URLs); empty: build.callback_url, else build.public_url, else this request's address. Absolute https (http only for a local address)."`
+		WebhookURL  string `query:"webhookUrl" doc:"The address GitHub delivers webhooks to; empty: build.webhook_url, else build.public_url, else this request's address. A local address gives the App no webhook (Kild polls)."`
 	}
 	type manifestOut struct {
 		Body struct {
-			PostURL  string `json:"postUrl" doc:"POST a form with one field, manifest, to this URL (GitHub then asks the user to confirm)."`
-			Manifest string `json:"manifest" doc:"The GitHub App manifest (JSON)."`
-			State    string `json:"state"`
-			Public   bool   `json:"webhooksReachable" doc:"False: build.public_url is not set or is a local address, so GitHub cannot deliver webhooks and Kild polls instead."`
+			PostURL  string     `json:"postUrl" doc:"POST a form with one field, manifest, to this URL (GitHub then asks the user to confirm)."`
+			Manifest string     `json:"manifest" doc:"The GitHub App manifest (JSON)."`
+			State    string     `json:"state"`
+			Public   bool       `json:"webhooksReachable" doc:"False: the webhook address is a local address, so GitHub cannot deliver webhooks and Kild polls instead."`
+			URLs     GitHubURLs `json:"urls" doc:"The URLs the manifest gives GitHub (as GET /v1/sources/github/urls)."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "github-app-manifest", Method: http.MethodGet, Path: "/v1/sources/github/manifest", Tags: tags,
 		Summary: "Start the one-click GitHub App setup (admins)",
 		Description: "Returns GitHub's app manifest flow form (docs.github.com: Registering a GitHub App from a manifest). " +
-			"After the user confirms on GitHub, GitHub redirects to /v1/sources/github/callback, which creates the g/github instance."},
+			"After the user confirms on GitHub, GitHub redirects to /v1/sources/github/callback under the callback address, which creates the g/github instance. " +
+			"callbackUrl and webhookUrl choose the addresses for this App only; to keep them, set build.callback_url and build.webhook_url."},
 		func(ctx context.Context, in *manifestIn) (*manifestOut, error) {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
 			p, _ := me(ctx)
-			base := s.publicBase(ctx)
+			urls, err := s.githubURLs(ctx, in.CallbackURL, in.WebhookURL, "")
+			if err != nil {
+				return nil, s.fail(err)
+			}
 			web := strings.TrimRight(firstNonEmpty(in.WebURL, "https://github.com"), "/")
 			api := "https://api.github.com"
 			if web != "https://github.com" {
 				api = web + "/api/v3"
 			}
-			reachable := isPublicURL(base)
-			opts := github.ManifestOptions{Name: setGitHubAppName.Get(s.cfg, config.Instance), HomepageURL: base,
-				RedirectURL: base + "/v1/sources/github/callback", SetupURL: base + setGitHubReturn.Get(s.cfg, config.Instance),
-				CallbackURL: base + sso.CallbackPath(sso.GitHubKey)} // GitHub sign-in and "Connect GitHub" (core/sso)
-			if reachable {
-				opts.WebhookURL = base + "/webhooks/github" // the instance id is not known yet: see serveWebhook
-			}
+			opts := github.ManifestOptions{Name: setGitHubAppName.Get(s.cfg, config.Instance), HomepageURL: urls.HomepageURL,
+				RedirectURL: urls.RedirectURL, SetupURL: urls.SetupURL, WebhookURL: urls.WebhookURL,
+				CallbackURLs: urls.CallbackURLs} // GitHub sign-in and "Connect GitHub" (core/sso)
 			m, err := github.Manifest(opts)
 			if err != nil {
 				return nil, s.fail(err)
@@ -168,10 +171,12 @@ func (s *Server) registerBuild() {
 					delete(b.states, k)
 				}
 			}
-			b.states[state] = githubState{expires: time.Now().Add(setGitHubState.Get(s.cfg, config.Instance)), webURL: web, apiURL: api, userID: p.User.ID}
+			b.states[state] = githubState{expires: time.Now().Add(setGitHubState.Get(s.cfg, config.Instance)), webURL: web, apiURL: api, userID: p.User.ID,
+				origin: requestBase(ctx)}
 			b.mu.Unlock()
 			out := &manifestOut{}
-			out.Body.PostURL, out.Body.Manifest, out.Body.State, out.Body.Public = github.NewAppURL(web, in.Org, state), string(m), state, reachable
+			out.Body.PostURL, out.Body.Manifest, out.Body.State, out.Body.Public = github.NewAppURL(web, in.Org, state), string(m), state, urls.WebhooksReachable
+			out.Body.URLs = urls
 			return out, nil
 		})
 
@@ -281,6 +286,11 @@ func (s *Server) githubCallback(w http.ResponseWriter, r *http.Request) {
 	state, code := r.URL.Query().Get("state"), r.URL.Query().Get("code")
 	s.builds.mu.Lock()
 	st, ok := s.builds.states[state]
+	if to := sessionOrigin(r, st.origin); ok && to != "" {
+		s.builds.mu.Unlock()
+		http.Redirect(w, r, to+r.URL.RequestURI(), http.StatusFound) // the state stays for the session that started it
+		return
+	}
 	delete(s.builds.states, state)
 	s.builds.mu.Unlock()
 	if !ok || time.Now().After(st.expires) {

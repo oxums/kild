@@ -17,20 +17,26 @@
 //   proxied * CNAME; deeper wildcards need an advanced certificate.
 // - Tailscale Services (kb/1552): tagged host, autoApprovers, 50 certificates
 //   a week per tailnet, so the budget is shown before it runs out.
+// - DNS-free mode (D137): Cloudflare's "Add record" form (Type, Name relative
+//   to the zone, Target, Proxy status) is mirrored field by field with a copy
+//   button each, like Vercel's and Netlify's "add this record" panels; the
+//   state pill (Verified / Not found / Points elsewhere / Unverified) follows
+//   Vercel's domain status, rechecked every ui.publishing.record_poll.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, Check, Copy, ExternalLink, Info, MoveRight, Plus, RotateCw, Undo2, Activity } from "lucide-react";
+import { ArrowRight, Check, CircleCheck, CircleHelp, Copy, ExternalLink, Info, MoveRight, Plus, RotateCw, TriangleAlert, Undo2, Activity } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { ApiError } from "@/api/api";
 import { projectsQuery, sessionQuery } from "@/api/queries";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy, errorText } from "@/panel/ops";
 import { CopyButton } from "@/panel/CopyButton";
+import { useExposures } from "@/router/Tunnels";
 import { componentsQuery } from "@/settings/components-card";
 import { parseScope, targetOf, type ScopeRef } from "@/settings/links";
 import { writeSetting } from "@/settings/screen-write";
-import { putResolved, settingDef, useResolvedSetting, useSetting } from "@/settings/store";
+import { putResolved, useResolvedSetting, useSetting, useSettingDef } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
@@ -46,11 +52,12 @@ import { Tip } from "@/ui/tooltip";
 import { publishingApi, publishingKeys, type PublishCheck, type PublishCheckBody, type PublisherView, type PublishingView, type PublishSetBody } from "./api";
 import { CheckList } from "./Checks";
 import { usePublishing } from "./hooks";
-import { budgetOf, certificateUnknown, chainOf, dnsRecordOf, foreignRecord, KIND_LABEL, publisherOf, wildcardBase, wildcardError, type PublisherKind } from "./logic";
+import { KILD_KEY, KildServeSection } from "./KildServe";
+import { budgetOf, certificateUnknown, chainOf, dnsRecordOf, foreignRecord, KIND_LABEL, publisherOf, RECORD_STATE, underWildcard, wildcardBase, wildcardError, wildcardRecordFields, type PublisherKind } from "./logic";
 import { KIND_ICON } from "./PublisherChip";
 
 /** The settings this card edits in place (GroupMeta.covers). */
-export const PUBLISH_KEYS = ["net.publish.via", "net.publish.sandbox_ports"] as const;
+export const PUBLISH_KEYS = ["net.publish.via", "net.publish.sandbox_ports", "net.publish.kild.hosts"] as const;
 
 export interface PublishingCardProps {
   scope?: string;
@@ -95,7 +102,7 @@ export function PublishingCard({ scope, onScopeChange, focus }: PublishingCardPr
   const sel = tab === "router" ? "router" : selOf(tab);
   const shown = tab === "router" ? of("router")[0] : publisherOf(v, sel);
   // The new-instance forms and the wildcard edit of an existing tunnel.
-  const [cfNew, setCfNew] = useState({ token: "", zone: "", wildcard: "" });
+  const [cfNew, setCfNew] = useState<CfForm>({ token: "", zone: "", wildcard: "", dnsFree: false, accountId: "" });
   const [wildEdit, setWildEdit] = useState<Record<string, string>>({});
   const [haveCert, setHaveCert] = useState(false);
   const [tsAuth, setTsAuth] = useState<TsAuth>("oauth");
@@ -115,7 +122,19 @@ export function PublishingCard({ scope, onScopeChange, focus }: PublishingCardPr
     if (tab === "router") return { via: "router" };
     if (tab === "cf")
       return sel === NEW
-        ? { create: { component: "n/cf", config: { apiToken: cfNew.token.trim(), zone: cfNew.zone.trim().toLowerCase(), wildcard: `*.${fullWild}`, haveCertificate: haveCert || undefined } }, haveCertificate: haveCert || undefined }
+        ? {
+            create: {
+              component: "n/cf",
+              config: {
+                apiToken: cfNew.token.trim(),
+                zone: cfNew.zone.trim().toLowerCase(),
+                wildcard: `*.${fullWild}`,
+                haveCertificate: haveCert || undefined,
+                ...(cfNew.dnsFree && { dnsFree: true, ...(cfNew.accountId.trim() && { accountId: cfNew.accountId.trim() }) }),
+              },
+            },
+            haveCertificate: haveCert || undefined,
+          }
         : { via: sel, ...(wildChanged && { wildcard: fullWild ? `*.${fullWild}` : "" }), haveCertificate: haveCert || undefined };
     return sel === NEW ? { create: { component: "n/ts", config: tsConfig() } } : { via: sel };
   };
@@ -188,6 +207,56 @@ export function PublishingCard({ scope, onScopeChange, focus }: PublishingCardPr
     if (ok) await set({ exposure: { id: sel, replaceWildcardRecord: true }, confirm: true }, "The * record now points at the tunnel");
   };
 
+  // DNS-free (D137): an existing tunnel's switch saves at once; while it saves it shows the new position.
+  const exposures = useExposures();
+  const [dnsBusy, setDnsBusy] = useState<boolean | null>(null);
+  const dnsFree = tab !== "cf" ? false : sel === NEW ? cfNew.dnsFree : (dnsBusy ?? !!shown?.dnsFree);
+  const toggleDnsFree = async (next: boolean) => {
+    if (sel === NEW) return setCfNew((f) => ({ ...f, dnsFree: next }));
+    if (!shown || dnsBusy !== null) return;
+    if (next) {
+      const base = wildcardBase(shown.wildcard);
+      const x = exposures.data?.find((e) => e.id === sel);
+      const outside = [...new Set((x?.routes ?? []).flatMap((r) => (r.publicUrls ?? []).map((u) => new URL(u).hostname)))].filter((h) => !base || !underWildcard(h, base));
+      const ok = await confirm({
+        title: "Make the DNS record yourself?",
+        body: (
+          <span className="flex flex-col gap-2">
+            <span>
+              Kild stops creating, changing and deleting DNS records for {shown.name}. You create one record (shown once this is on), and it publishes only names one label under{" "}
+              <span className="font-mono">*.{base || "…"}</span>.
+            </span>
+            {outside.length > 0 && (
+              <span className="flex flex-col gap-1">
+                <span className="text-danger">{outside.length === 1 ? "This name stops" : `These ${outside.length} names stop`} being published (the wildcard doesn't cover them):</span>
+                <code className="block rounded-sm bg-bg/70 px-2.5 py-2 font-mono text-xs break-all text-fg">
+                  {outside.slice(0, 5).join(", ")}
+                  {outside.length > 5 && ` and ${outside.length - 5} more`}
+                </code>
+              </span>
+            )}
+            <span className="text-xs text-fg-subtle">Records Kild made before stay in Cloudflare; delete them there when you're ready. Turning this off makes Kild manage DNS again.</span>
+          </span>
+        ),
+        confirmLabel: "Turn on DNS-free",
+        danger: outside.length > 0,
+      });
+      if (!ok) return;
+    }
+    setDnsBusy(next);
+    await set({ exposure: { id: sel, dnsFree: next }, ...(next && { confirm: true }) }, next ? `${shown.name} is DNS-free: Kild no longer touches its DNS` : `Kild manages ${shown.name}'s DNS records again`);
+    setDnsBusy(null);
+  };
+  // While the * record is missing or wrong, ask again now and then so it turns Verified soon after it is made.
+  const recordPoll = useSetting("ui.publishing.record_poll");
+  const recordPending = tab === "cf" && !!shown?.dnsFree && (shown.wildcardRecord === "missing" || shown.wildcardRecord === "wrong");
+  const { refetch } = q;
+  useEffect(() => {
+    if (!recordPending || !recordPoll) return;
+    const t = setInterval(() => void refetch(), recordPoll);
+    return () => clearInterval(t);
+  }, [recordPending, recordPoll, refetch]);
+
   const [moving, setMoving] = useState(false);
   const sandboxRaw = useResolvedSetting("net.publish.sandbox_ports");
   const sandboxSetting = typeof sandboxRaw?.value === "string" ? sandboxRaw.value : "";
@@ -208,6 +277,13 @@ export function PublishingCard({ scope, onScopeChange, focus }: PublishingCardPr
       onSelect: () => window.open("https://dash.cloudflare.com/", "_blank", "noopener"),
     },
     { kind: "item", label: "Copy DNS record", icon: Copy, disabled: "text" in record ? false : record.why, onSelect: () => "text" in record && void copy(record.text, "DNS record") },
+    {
+      kind: "item",
+      label: "I made the * record myself",
+      checked: dnsFree,
+      disabled: tab !== "cf" ? "Pick Cloudflare Tunnel first" : notAdmin || (dnsBusy !== null ? "Saving…" : false),
+      onSelect: () => void toggleDnsFree(!dnsFree),
+    },
     { kind: "separator" },
     {
       kind: "item",
@@ -299,6 +375,9 @@ export function PublishingCard({ scope, onScopeChange, focus }: PublishingCardPr
               zone={zone}
               wildError={wild ? wildcardError(fullWild, zone) : null}
               admin={admin}
+              dnsFree={dnsFree}
+              dnsBusy={dnsBusy !== null}
+              onDnsFree={(on) => void toggleDnsFree(on)}
             />
           )}
           {tab === "ts" && <TailscalePanel p={sel === NEW ? undefined : shown} isNew={sel === NEW} auth={tsAuth} onAuth={setTsAuth} form={tsNew} onForm={setTsNew} admin={admin} />}
@@ -354,6 +433,9 @@ export function PublishingCard({ scope, onScopeChange, focus }: PublishingCardPr
 
       <div className="h-px bg-line" />
       <SandboxRow v={v} value={sandboxSetting} onChange={setSandbox} admin={admin} focused={!!focus?.has("net.publish.sandbox_ports")} />
+
+      <div className="h-px bg-line" />
+      <KildServeSection focused={!!focus?.has(KILD_KEY)} />
 
       <AnimatePresence initial={false}>
         {!!v.stale?.count && (
@@ -438,7 +520,7 @@ function RouterPanel({ p, scope, admin, record }: { p?: PublisherView; scope?: S
   const saved = useSetting("ui.forms.domains.base");
   const [draft, setDraft] = useState<string | null>(null);
   const value = draft ?? saved;
-  const def = settingDef("ui.forms.domains.base");
+  const def = useSettingDef("ui.forms.domains.base");
   const err = value.trim() && !/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(value.trim().toLowerCase()) ? "Use a domain like apps.example.com" : null;
   const save = async () => {
     const v = value.trim().toLowerCase().replace(/\.$/, "");
@@ -496,6 +578,28 @@ function WildcardInput({ value, onChange, zone, invalid, disabled }: { value: st
   );
 }
 
+interface CfForm {
+  token: string;
+  zone: string;
+  wildcard: string;
+  /** D137: the admin makes the * record; Kild never touches DNS. */
+  dnsFree: boolean;
+  accountId: string;
+}
+
+/** A hint that crossfades when its text changes, so the swap reads as one line changing. */
+function SwapHint({ children }: { children: string }) {
+  const spring = useSpring("snappy");
+  const reduce = useReduce();
+  return (
+    <AnimatePresence initial={false} mode="popLayout">
+      <motion.span key={children} className="block" initial={{ opacity: 0, filter: reduce ? "none" : "blur(2px)" }} animate={{ opacity: 1, filter: "blur(0px)" }} exit={{ opacity: 0, filter: reduce ? "none" : "blur(2px)" }} transition={spring}>
+        {children}
+      </motion.span>
+    </AnimatePresence>
+  );
+}
+
 function CloudflarePanel({
   p,
   isNew,
@@ -506,24 +610,42 @@ function CloudflarePanel({
   zone,
   wildError,
   admin,
+  dnsFree,
+  dnsBusy,
+  onDnsFree,
 }: {
   p?: PublisherView;
   isNew: boolean;
-  form: { token: string; zone: string; wildcard: string };
-  onForm(f: (x: { token: string; zone: string; wildcard: string }) => { token: string; zone: string; wildcard: string }): void;
+  form: CfForm;
+  onForm(f: (x: CfForm) => CfForm): void;
   wild: string;
   onWild(w: string): void;
   zone?: string;
   wildError: string | null;
   admin: boolean;
+  dnsFree: boolean;
+  dnsBusy: boolean;
+  onDnsFree(v: boolean): void;
 }) {
   const id = useId();
   const cert = p?.certificate;
+  const spring = useSpring("gentle");
+  const reduce = useReduce();
+  const grow = { initial: { height: 0, opacity: 0 }, animate: { height: "auto", opacity: 1 }, exit: { height: 0, opacity: 0 }, transition: reduce ? { duration: 0 } : spring };
   return (
     <>
       {isNew && (
         <>
-          <Field label="API token" hint="Zone › DNS › Edit, Zone › SSL and Certificates › Read, Account › Cloudflare Tunnel › Edit (dash.cloudflare.com › My Profile › API Tokens).">
+          <Field
+            label="API token"
+            hint={
+              <SwapHint>
+                {dnsFree
+                  ? "Account › Cloudflare Tunnel › Edit is enough; add Zone › Zone › Read and Zone › DNS › Read so Kild can check your record (dash.cloudflare.com › My Profile › API Tokens)."
+                  : "Zone › DNS › Edit, Zone › SSL and Certificates › Read, Account › Cloudflare Tunnel › Edit (dash.cloudflare.com › My Profile › API Tokens)."}
+              </SwapHint>
+            }
+          >
             <Input id={`${id}-t`} type="password" autoComplete="off" spellCheck={false} aria-label="Cloudflare API token" value={form.token} disabled={!admin} onChange={(e) => onForm((f) => ({ ...f, token: e.target.value }))} className="w-72 max-w-full" />
           </Field>
           <Field label="Zone" hint="The domain in your Cloudflare account, like example.com.">
@@ -540,6 +662,34 @@ function CloudflarePanel({
       >
         <WildcardInput value={wild} onChange={onWild} zone={zone} invalid={!!wildError} disabled={!admin} />
       </Field>
+      <Field
+        label="DNS"
+        hint={<SwapHint>{dnsFree ? "DNS-free: Kild never creates, changes or deletes DNS records, and publishes only names one label under the wildcard." : "Kild makes and removes the DNS records it needs (one for the wildcard)."}</SwapHint>}
+      >
+        <div className="flex h-7 w-fit items-center gap-2 text-xs text-fg">
+          <Switch id={`${id}-dns`} checked={dnsFree} onCheckedChange={onDnsFree} disabled={!admin || dnsBusy} aria-label="I made the * record myself (DNS-free)" />
+          <label htmlFor={`${id}-dns`} className={cn("flex items-center gap-2", admin && !dnsBusy && "cursor-pointer")}>
+            I made the * record myself
+            <span className="rounded-full bg-tint/[0.06] px-1.5 text-2xs leading-4 text-fg-subtle">DNS-free</span>
+          </label>
+        </div>
+      </Field>
+      <AnimatePresence initial={false}>
+        {dnsFree && isNew && (
+          <motion.div key="acct" {...grow} className="overflow-hidden">
+            <Field label="Account ID" hint="Optional: only when the token can't read the zone and sees several accounts (the id after dash.cloudflare.com/ in the address).">
+              <Input mono aria-label="Cloudflare account ID" spellCheck={false} autoComplete="off" placeholder="Found from the token" value={form.accountId} disabled={!admin} onChange={(e) => onForm((f) => ({ ...f, accountId: e.target.value.trim() }))} className="w-72 max-w-full" />
+            </Field>
+          </motion.div>
+        )}
+        {dnsFree && !isNew && p && (
+          <motion.div key="rec" {...grow} className="overflow-hidden">
+            <Field label="Record" hint="Name is relative to the zone, as Cloudflare's form asks; the full name works too.">
+              <WildcardRecord p={p} zone={zone} />
+            </Field>
+          </motion.div>
+        )}
+      </AnimatePresence>
       {p && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 pl-[5.5rem] text-2xs text-fg-subtle">
           {cert && (
@@ -557,6 +707,61 @@ function CloudflarePanel({
         </div>
       )}
     </>
+  );
+}
+
+const TONE = { ok: "bg-live/12 text-live", bad: "bg-danger/12 text-danger", warn: "bg-warning/14 text-warning" } as const;
+const TONE_ICON = { ok: CircleCheck, bad: TriangleAlert, warn: CircleHelp } as const;
+
+/** The * record a DNS-free tunnel needs, as Cloudflare's Add record form asks for it, with its live state. */
+function WildcardRecord({ p, zone }: { p: PublisherView; zone?: string }) {
+  const bouncy = useSpring("bouncy");
+  const reduce = useReduce();
+  const f = wildcardRecordFields(p, zone);
+  if (!f) return <p className="pt-1.5 text-xs text-fg-subtle">{p.base ? "The tunnel isn't made yet: its record shows here as soon as n/cf has created it." : "Set a wildcard first."}</p>;
+  const state = (p.wildcardRecord || "unknown") as keyof typeof RECORD_STATE;
+  const st = RECORD_STATE[state];
+  const Icon = TONE_ICON[st.tone];
+  const why = p.problems?.find((x) => x.code.startsWith("wildcard_record_"));
+  const rows: [string, string, boolean][] = [
+    ["Type", f.type, false],
+    ["Name", f.name, true],
+    ["Target", f.target, true],
+    ["Proxy", "Proxied", false],
+  ];
+  return (
+    <div className="flex w-full max-w-md flex-col rounded-[10px] bg-bg/60 py-1 shadow-[0_0_0_1px_var(--color-line)]">
+      <div className="flex h-6 items-center gap-1.5 pr-1.5 pl-2.5">
+        <span className="min-w-0 truncate text-2xs text-fg-subtle">Cloudflare › DNS › Records › Add record</span>
+        <span className="flex-1" />
+        <Tip content={why ? [why.what, why.why, why.fix].filter(Boolean).join(" ") : st.tip}>
+          <span aria-live="polite" className={cn("inline-flex h-5 shrink-0 items-center overflow-hidden rounded-full px-1.5 text-2xs font-medium transition-[background-color,color] duration-200", TONE[st.tone])}>
+            <AnimatePresence initial={false} mode="popLayout">
+              <motion.span
+                key={state}
+                className="inline-flex items-center gap-1"
+                initial={reduce ? { opacity: 0 } : { scale: 0.6, opacity: 0, filter: "blur(2px)" }}
+                animate={{ scale: 1, opacity: 1, filter: "blur(0px)" }}
+                exit={reduce ? { opacity: 0 } : { scale: 0.6, opacity: 0, filter: "blur(2px)" }}
+                transition={bouncy}
+              >
+                <Icon size={11} aria-hidden />
+                {st.label}
+              </motion.span>
+            </AnimatePresence>
+          </span>
+        </Tip>
+      </div>
+      {rows.map(([k, v, copyable]) => (
+        <div key={k} className="grid h-7 grid-cols-[3.5rem_1fr_auto] items-center gap-2 pr-0.5 pl-2.5">
+          <span className="text-2xs text-fg-subtle">{k}</span>
+          <code className="min-w-0 truncate font-mono text-xs text-fg" title={v}>
+            {v}
+          </code>
+          {copyable ? <CopyButton text={v} what={k === "Name" ? "Record name" : "Record target"} /> : <span aria-hidden className="size-6" />}
+        </div>
+      ))}
+    </div>
   );
 }
 

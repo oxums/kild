@@ -25,6 +25,7 @@ import { outcomeLabel, STATUS_LABEL, STATUSES, type DeliveryFilter } from "./log
 import { deliveryMenu, resendItems } from "./menus";
 import { StatusChip, useNow } from "./parts";
 import { errText, redeliver, useDeliveries, useEventTypes } from "./queries";
+import { useHookSetting } from "./settings";
 import type { DeliveryStatus, Webhook, WebhookDeliverySummary } from "./types";
 
 const ROW_H = 40;
@@ -47,6 +48,7 @@ export function DeliveryLog({
   onExpand: (id: string | undefined) => void;
 }) {
   const q = useDeliveries(projectId, webhook?.id ?? "", filter);
+  const presets = useHookSetting("ui.webhooks.resend_presets");
   const items = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
   const names = useMemo(() => new Map(hooks.map((h) => [h.id, h.name])), [hooks]);
   const types = useEventTypes().data;
@@ -88,7 +90,7 @@ export function DeliveryLog({
             ]}
           />
           {webhook && (
-            <DropdownMenu align="end" trigger={<Button size="sm" variant="ghost" icon={RotateCw}>Resend failed</Button>} entries={[{ kind: "label", label: "Failed deliveries since" }, ...resendItems(webhook)]} />
+            <DropdownMenu align="end" trigger={<Button size="sm" variant="ghost" icon={RotateCw}>Resend failed</Button>} entries={[{ kind: "label", label: "Failed deliveries since" }, ...resendItems(webhook, presets)]} />
           )}
         </div>
       </div>

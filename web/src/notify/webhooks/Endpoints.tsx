@@ -207,6 +207,7 @@ const rowCls = (active: boolean) =>
 /** The selected webhook: what it is, its state and every action (each also in its context menu). */
 export function EndpointHeader({ w }: { w: Webhook }) {
   const qc = useQueryClient();
+  const presets = useHookSetting("ui.webhooks.resend_presets");
   const test = useHookUi((s) => s.tests[w.id]);
   const now = useNow(60_000);
   const until = w.prevSecretUntil && Date.parse(w.prevSecretUntil) > now ? w.prevSecretUntil : null;
@@ -250,7 +251,7 @@ export function EndpointHeader({ w }: { w: Webhook }) {
           <DropdownMenu
             align="end"
             trigger={<IconButton label="More" icon={Ellipsis} size="icon-sm" variant="secondary" />}
-            entries={[{ kind: "submenu", label: "Resend failed since", icon: RotateCw, items: resendItems(w) }, { kind: "separator" }, ...endpointMenu(qc, w).filter((e) => e.kind !== "submenu")]}
+            entries={[{ kind: "submenu", label: "Resend failed since", icon: RotateCw, items: resendItems(w, presets) }, { kind: "separator" }, ...endpointMenu(qc, w, { presets }).filter((e) => e.kind !== "submenu")]}
           />
         </div>
       </div>

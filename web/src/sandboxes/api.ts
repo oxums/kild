@@ -24,7 +24,8 @@ export interface SandboxesApi {
   defaults(envId: string): Promise<SandboxDefaults>;
   /** wait=false answers at once with state "creating"; the rest arrives as sandbox.updated. */
   create(envId: string, body: SandboxCreate, wait?: boolean): Promise<Sandbox>;
-  remove(id: string): Promise<void>;
+  /** force: forget it even when its backend cannot delete it (after a delete answered delete_failed). */
+  remove(id: string, force?: boolean): Promise<void>;
   pause(id: string): Promise<Sandbox>;
   resume(id: string, timeoutSeconds?: number): Promise<Sandbox>;
   setTimeout(id: string, timeoutSeconds: number): Promise<Sandbox>;
@@ -64,7 +65,7 @@ const live: SandboxesApi = {
   list: async (env) => arr((await sdk.listSandboxes({ ...o, path: { id: env } })).data.items),
   defaults: async (env) => (await sdk.listSandboxes({ ...o, path: { id: env } })).data.defaults as SandboxDefaults,
   create: async (env, body, wait = true) => (await sdk.createSandbox({ ...o, path: { id: env }, query: { wait: wait ? "true" : "false" }, body })).data,
-  remove: async (id) => void (await sdk.deleteSandbox({ ...o, path: { id } })),
+  remove: async (id, force) => void (await sdk.deleteSandbox({ ...o, path: { id }, query: force ? { force: true } : undefined })),
   pause: async (id) => (await sdk.pauseSandbox({ ...o, path: { id } })).data,
   resume: async (id, timeoutSeconds) => (await sdk.resumeSandbox({ ...o, path: { id }, body: { timeoutSeconds } })).data,
   setTimeout: async (id, timeoutSeconds) => (await sdk.setSandboxTimeout({ ...o, path: { id }, body: { timeoutSeconds } })).data,

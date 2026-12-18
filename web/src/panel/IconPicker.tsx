@@ -492,11 +492,12 @@ function LucideGrid({ q, value, color, onPick, randomRef, pickFirstRef }: { q: s
   const needle = q.trim().toLowerCase();
   const names = pack?.names ?? [];
   const matches = needle && pack ? names.filter((_, i) => pack.words[i]!.includes(needle)) : names;
+  // store-read-ok: lucideSvg reads only the pack, and these run again when it changes
   const recent = pack ? readRecent().filter((r) => r.kind === "lucide" && lucideSvg(r.value)) : [];
   const toItem = (n: string) => ({ key: n, title: words(n), icon: { kind: "lucide" as const, value: n } });
   const sections: Section[] = [
     { id: "recent", label: "Recent", icon: Clock, items: needle ? [] : recent.map((r) => ({ ...toItem(r.value), key: `r${r.value}` })) },
-    { id: "suggested", label: "Suggested", icon: Sparkles, items: needle || !pack ? [] : SUGGESTED.filter((n) => lucideSvg(n)).map(toItem) },
+    { id: "suggested", label: "Suggested", icon: Sparkles, items: needle || !pack ? [] : SUGGESTED.filter((n) => lucideSvg(n)).map(toItem) }, // store-read-ok: as above
     { id: "all", label: needle ? `${matches.length} matches` : "All icons", icon: Shapes, items: matches.map(toItem) },
   ];
   useEffect(() => {

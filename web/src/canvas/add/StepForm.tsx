@@ -6,6 +6,7 @@ import { AlertCircle, Check, Database, FolderOpen, FolderUp, Hammer, Info, Lock,
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { api, type BuildPlanResult } from "@/api/api";
 import { qk } from "@/api/queries";
+import type { EnvironmentView } from "@/api/types";
 import { errorText } from "@/panel/ops";
 import { alwaysIgnored, pickFolder, prepare, type Folder } from "@/panel/upload";
 import { bytes } from "@/lib/format";
@@ -20,7 +21,6 @@ import { Select } from "@/ui/select";
 import { Tip } from "@/ui/tooltip";
 import { useRepoPicker } from "@/sources/RepoPicker";
 import { detect, parseCompose, registryLabel, splitImage } from "../detect";
-import { canvasHandle } from "../handle";
 import { NodeIcon } from "../NodeIcon";
 import * as ops from "../ops";
 import { freeMountPath, mountPathError } from "../attach";
@@ -34,6 +34,9 @@ import { repoRef } from "@/sources/logic";
 import { AddFunctionForm } from "@/functions/AddFunctionForm";
 
 export interface FormProps {
+  envId: string;
+  /** The environment, as it changes (from its query). */
+  view?: EnvironmentView;
   type: AddTypeId;
   draft: Draft;
   set(patch: Partial<Draft>): void;
@@ -50,7 +53,7 @@ export function StepForm(p: FormProps) {
     <div className="flex flex-col gap-1">
       {p.type === "repo" || p.type === "git" ? <RepoForm {...p} /> : null}
       {p.type === "image" ? <ImageForm {...p} /> : null}
-      {p.type === "database" ? <QuickAddForm draft={p.draft} set={p.set} /> : null}
+      {p.type === "database" ? <QuickAddForm envId={p.envId} view={p.view} draft={p.draft} set={p.set} /> : null}
       {p.type === "compose" ? <ComposeForm {...p} /> : null}
       {p.type === "template" ? <TemplateStep draft={p.draft} set={p.set} switchTo={p.switchTo} /> : null}
       {p.type === "volume" ? <VolumeForm {...p} /> : null}
@@ -79,9 +82,9 @@ function Soon({ label, phase, icon: I = Lock }: { label: string; phase: string; 
   );
 }
 
-function RepoForm({ type, draft, set }: FormProps) {
+function RepoForm({ type, draft, set, view }: FormProps) {
   const branch = useSetting("ui.add.default_branch");
-  const projectId = ops.view(canvasHandle.get()?.envId ?? "")?.environment.projectId ?? "";
+  const projectId = view?.environment.projectId ?? "";
   // GitHub: the Repository field doubles as the search of every repository the instance's GitHub App can see.
   const picker = useRepoPicker({ enabled: type === "repo", value: draft.repo, projectId, onPick: (r) => set({ repo: repoRef(r), repoBranch: r.defaultBranch }) });
   const root = cleanRootDir(draft.rootDir);
@@ -122,13 +125,13 @@ function RepoForm({ type, draft, set }: FormProps) {
           />
         </Field>
       </div>
-      <BuildPlanCard repo={draft.repo} branch={draft.branch || draft.repoBranch || branch} rootDir={root.error ? "" : root.dir} />
+      <BuildPlanCard projectId={projectId} repo={draft.repo} branch={draft.branch || draft.repoBranch || branch} rootDir={root.error ? "" : root.dir} />
     </>
   );
 }
 
 /** The detected build plan (docs/12-ui-ux.md #7): what the first build will do, before anything is staged. */
-function BuildPlanCard({ repo, branch, rootDir }: { repo: string; branch: string; rootDir: string }) {
+function BuildPlanCard({ projectId, repo, branch, rootDir }: { projectId: string; repo: string; branch: string; rootDir: string }) {
   const spring = useSpring("snappy");
   const d = detect(repo);
   const target = d.kind === "repo" ? d.repo : "";
@@ -137,7 +140,6 @@ function BuildPlanCard({ repo, branch, rootDir }: { repo: string; branch: string
     const t = setTimeout(() => setSettled(target), getSetting("ui.add.plan_delay"));
     return () => clearTimeout(t);
   }, [target]);
-  const projectId = ops.view(canvasHandle.get()?.envId ?? "")?.environment.projectId ?? "";
   const q = useQuery({
     queryKey: [...qk.buildPlan(projectId, settled, branch), rootDir],
     queryFn: () => api.detectBuildPlan({ projectId, repo: settled, branch, rootDirectory: rootDir || undefined }),
@@ -326,20 +328,18 @@ function ImageForm({ draft, set, switchTo }: FormProps) {
   );
 }
 
-function VolumeForm({ draft, set }: FormProps) {
+function VolumeForm({ envId, view: v, draft, set }: FormProps) {
   const fallback = useSetting("ui.add.volume_size") * 2 ** 30;
   const groupMax = useSetting("ui.add.size_group_max") * 2 ** 30;
   const base = useSetting("ui.canvas.attach.mount_path");
   const spring = useSpring("snappy");
-  const envId = canvasHandle.get()?.envId ?? "";
-  const v = ops.view(envId);
   const groups = v?.sizeGroups;
   const services = (v?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
   const size = draft.size || fallback;
   const attachItems = [
     { value: "", label: "Nothing yet", description: "Drop it onto a service later" },
     ...services.map((r) => {
-      const no = ops.cannotAttach(envId, r.id);
+      const no = ops.cannotAttach(envId, r.id, v);
       return { value: r.id, label: r.name, icon: <NodeIcon icon={r.icon} name={r.name} size={16} />, description: no || `${r.volumes.length} attached`, badge: no ? "Full" : undefined, badgeTone: "warn" as const };
     }),
   ];
@@ -377,7 +377,7 @@ function VolumeForm({ draft, set }: FormProps) {
             <SizeField id="k-add-size" hint="Grows later, never shrinks" value={size} onChange={(b) => set({ size: b })} onProblem={(why) => set({ sizeProblem: why })} />
           )}
         </div>
-        <Field label="Attach to" hint={`Up to ${ops.volumeLimit(envId)} volumes a service`}>
+        <Field label="Attach to" hint={`Up to ${ops.volumeLimit(envId, v)} volumes a service`}>
           <Select aria-label="Attach to" value={draft.attachTo} items={attachItems} onChange={(id) => set({ attachTo: id, mountPath: "" })} className="w-full" />
         </Field>
       </div>

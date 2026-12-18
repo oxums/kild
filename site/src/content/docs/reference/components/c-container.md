@@ -61,6 +61,7 @@ Set on the component instance (Settings › Components).
 | `allowedRuntimes` | array | `["crun","runc"]` | Runtimes workloads may pick: Values the container/runtime hint may name (binary names or absolute paths). (advanced) |
 | `cgroupParent` | string | `"/kild"` | cgroup parent (advanced) |
 | `eventRetryMs` | integer | `1000` | Event reconnect delay (unit ms; range 50 – 60000; advanced) |
+| `cleanupTimeoutMs` | integer | `20000` | Runtime cleanup timeout: When a workload is deleted and containerd cannot delete its task (its runtime died), the OCI runtime's own forced delete clears what is left. How long that may take. (unit ms; range 1000 – 600000; advanced) |
 | `userNamespaces` | boolean | `true` | User namespace per workload: Root inside a workload is an unprivileged user on the host. |
 | `idBase` | integer | `1000000` | First host ID for workloads (range 65536 – 4e+09; advanced) |
 | `idRanges` | integer | `4096` | ID ranges: Each workload gets 65536 IDs; this many ranges are available. (range 1 – 60000; advanced) |

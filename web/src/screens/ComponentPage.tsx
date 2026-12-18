@@ -11,7 +11,7 @@ import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { ArrowLeft, Boxes, Ellipsis, Power, PowerOff, RotateCcw, Settings2, Star, Trash2, Wrench, Zap } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { api } from "@/api/api";
+import { api, ApiError } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { ComponentInstance, ComponentState, ComponentTransition, JsonSchema } from "@/api/types";
 import { SchemaForm } from "@/forms/SchemaForm";
@@ -37,6 +37,7 @@ import { ComponentAccess } from "@/team/ComponentAccess";
 import { TierBadge } from "@/components/TierBadge";
 import { decodeHash } from "@/settings/links";
 import { RequirementsPanel } from "@/components/RequirementsPanel";
+import { FixHint } from "@/fixes/FixHint";
 
 export function ComponentPage({ id }: { id: string }) {
   useTopic(`component.${id}`);
@@ -91,6 +92,7 @@ export function ComponentPage({ id }: { id: string }) {
               </div>
             </section>
           )}
+          {!data.instance.fix && BRANCH.includes(data.instance.state) && <FixHint message={data.instance.lastError || data.instance.stateMessage} />}
           {data.instance.requirements && !!data.instance.requirements.missing && BRANCH.includes(data.instance.state) && <RequirementsPanel report={data.instance.requirements} />}
           <div className="grid grid-cols-[1fr_280px] gap-6">
             <Timeline transitions={data.transitions} agent={data.instance.agent} />
@@ -448,7 +450,14 @@ function Configure({ c, open, onOpenChange, focus }: { c: ComponentInstance; ope
     )
       return;
     try {
-      const instance = await api.configureComponent(c.id, draft);
+      const instance = await api.configureComponent(c.id, draft).catch(async (e: unknown) => {
+        // A change the server wants confirmed (n/cf DNS-free dropping names, D137): say what it said, then send it again.
+        if (!(e instanceof ApiError && e.code === "confirmation_required")) throw e;
+        const ok = await confirm({ title: `Apply ${c.name}'s configuration?`, body: e.detail ?? e.message, confirmLabel: "Apply anyway", danger: true });
+        if (!ok) return null;
+        return api.configureComponent(c.id, draft, true);
+      });
+      if (!instance) return;
       qc.setQueryData<{ instance: ComponentInstance; transitions: ComponentTransition[] }>(qk.component(c.id), (v) => (v ? { ...v, instance } : v));
       void qc.invalidateQueries({ queryKey: qk.components });
       toast({ title: `${c.name} reconfigured`, tone: "success" });

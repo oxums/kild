@@ -41,6 +41,7 @@ func (p *Probe) agentStateCheck(dir string) Check {
 		c.Detail = dir + " must be owned by root with mode 0700: anyone else who can write to it could change what the root agent reads and runs."
 		c.Fix = "Give it back to root and remove group and other access."
 		c.Command = "sudo chown root:root " + q + " && sudo chmod 0700 " + q
+		c.Offer = OfferYes
 	default:
 		c.Status, c.Value = OK, "root, 0700"
 		c.Detail = dir

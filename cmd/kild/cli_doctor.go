@@ -8,7 +8,9 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -22,7 +24,7 @@ import (
 
 func init() {
 	var dataDir, domain, bundle string
-	var remote bool
+	var remote, noRunFixes bool
 	var groups []string
 	var remoteTimeout time.Duration
 	cmd := &cobra.Command{
@@ -33,6 +35,8 @@ space for the data directory, cgroup v2, KVM, systemd, firewall, the ingress por
 the public address and, with --domain, that the domain's DNS points here. Every check
 that isn't ok says why and how to fix it; a fix that is a shell command is printed
 alone on the next line, so it can be copied as is (or read from --json: .command).
+On a terminal, doctor then offers to run the fixes it knows are safe to run here,
+one at a time, and checks again; --yes, --json, --no-run-fixes and a pipe only print.
 
 --remote also asks the server for its own report (instance admins only), including
 the health of its components. --bundle writes a redacted plain-text file for support.
@@ -45,7 +49,7 @@ Exit code: 0 when everything is ok, 1 when a check failed, 2 when there are only
   kild doctor --json | jq '.local.checks[] | select(.status != "ok")'`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runDoctor(cmd, dataDir, domain, bundle, remote, groups, remoteTimeout)
+			return runDoctor(cmd, dataDir, domain, bundle, remote, groups, remoteTimeout, noRunFixes)
 		},
 	}
 	f := cmd.Flags()
@@ -53,13 +57,14 @@ Exit code: 0 when everything is ok, 1 when a check failed, 2 when there are only
 	f.StringVar(&domain, "domain", "", "also check that this domain and *.domain resolve to this host")
 	f.StringVar(&bundle, "bundle", "", "write a redacted diagnostic bundle to this file (the server's, with --remote)")
 	f.BoolVar(&remote, "remote", false, "also run the server's doctor (needs a login as an instance admin)")
+	f.BoolVar(&noRunFixes, "no-run-fixes", false, "only print fix commands; never offer to run them; env KILD_NO_RUN_FIXES")
 	f.StringSliceVar(&groups, "group", nil, "only these check groups: host, network (and components, remote only)")
 	f.DurationVar(&remoteTimeout, "remote-timeout", 2*time.Minute, "how long the server's doctor may take; env KILD_REMOTE_TIMEOUT")
 	_ = cmd.RegisterFlagCompletionFunc("group", cobra.FixedCompletions([]string{"host", "network", "components"}, cobra.ShellCompDirectiveNoFileComp))
 	root.AddCommand(cli(clientFlags(cmd)))
 }
 
-func runDoctor(cmd *cobra.Command, dataDir, domain, bundle string, remote bool, groups []string, remoteTimeout time.Duration) error {
+func runDoctor(cmd *cobra.Command, dataDir, domain, bundle string, remote bool, groups []string, remoteTimeout time.Duration, noRunFixes bool) error {
 	ctx := cmd.Context()
 	if !flagJSON {
 		stderr.brand("Doctor")
@@ -75,9 +80,12 @@ func runDoctor(cmd *cobra.Command, dataDir, domain, bundle string, remote bool, 
 		}
 	}
 	cfg := config.NewResolver(nil, file)
-	sp := stderr.spin("check", "Checking this computer…")
-	local := doctor.Default().Run(ctx, doctor.Options{DataDir: dataDir, Groups: localGroups, Domain: domain, Limits: doctor.LimitsFrom(cfg), AgentStateDir: agent.StateDir(cfg)})
-	sp.end(gNone, "")
+	runLocal := func(text string) doctor.Report {
+		sp := stderr.spin("check", text)
+		defer sp.end(gNone, "")
+		return doctor.Default().Run(ctx, doctor.Options{DataDir: dataDir, Groups: localGroups, Domain: domain, Limits: doctor.LimitsFrom(cfg), AgentStateDir: agent.StateDir(cfg)})
+	}
+	local := runLocal("Checking this computer…")
 	out := map[string]any{"local": local}
 	worst := local.Worst()
 
@@ -133,6 +141,25 @@ func runDoctor(cmd *cobra.Command, dataDir, domain, bundle string, remote bool, 
 			stdout.blank()
 			stdout.step("bundle", gOK, "Wrote "+shortPath(bundle)+stdout.paint(rDim, stdout.dot()+"secrets are redacted; read it before sharing"))
 		}
+		// Only this computer's fixes: the server's commands are for the server.
+		if runtime.GOOS == "linux" && interactive() && !noRunFixes {
+			stderr.blank()
+			ran, err := offerFixes(ctx, local.Checks, confirm, runFix)
+			if err != nil {
+				return err
+			}
+			if ran > 0 {
+				local = runLocal("Checking this computer again…")
+				stdout.blank()
+				renderReport(stdout, "This computer, after the fixes", local)
+				worst = local.Worst()
+				if rem != nil {
+					if w := rem.Worst(); w == doctor.Fail || (w == doctor.Warn && worst == doctor.OK) {
+						worst = w
+					}
+				}
+			}
+		}
 	}
 	switch worst {
 	case doctor.Fail:
@@ -181,6 +208,53 @@ func writeBundle(ctx context.Context, c *apiClient, file string, local doctor.Re
 		return &cliError{What: "Can't write the bundle", Why: err.Error(), Fix: "Pick a writable path:", Cmd: "kild doctor --bundle ~/kild-diagnostics.txt", Code: "bundle_unwritable"}
 	}
 	return nil
+}
+
+// offerFixes asks, one check at a time, to run the fix commands the checks
+// mark as runnable here (doctor.Offer), showing each command first; a failed
+// one says its exit code and the run goes on. It returns how many succeeded.
+func offerFixes(ctx context.Context, checks []doctor.Check, ask func(label, title string, def bool) (bool, error), run func(context.Context, string) (int, error)) (int, error) {
+	ran := 0
+	for _, c := range checks {
+		if c.Offer == doctor.OfferNone || c.Command == "" || (c.Status != doctor.Warn && c.Status != doctor.Fail) {
+			continue
+		}
+		stderr.printf("%s   %s\n", stderr.label(""), stderr.paint(rAccent, c.Command))
+		yes, err := ask("fix", "Run the fix for "+c.Title+" now?", c.Offer == doctor.OfferYes)
+		if err != nil {
+			return ran, err
+		}
+		if !yes {
+			continue
+		}
+		code, err := run(ctx, c.Command)
+		switch {
+		case err != nil:
+			stderr.step("fix", gWarn, "Couldn't start it: "+err.Error()+". Run it yourself (the command is above).")
+		case code != 0:
+			stderr.step("fix", gWarn, fmt.Sprintf("It failed (exit %d). Fix what it printed, then run it yourself (the command is above).", code))
+		default:
+			stderr.step("fix", gOK, "Done (exit 0)")
+			ran++
+		}
+	}
+	return ran, nil
+}
+
+// runFix runs a fix command on the terminal, so sudo can ask for a password.
+// As root there may be no sudo, so "sudo" then just runs the command.
+func runFix(ctx context.Context, command string) (int, error) {
+	if os.Geteuid() == 0 {
+		command = `sudo() { command "$@"; }; ` + command
+	}
+	cmd := exec.CommandContext(ctx, "sh", "-c", command) //nolint:gosec // a doctor check's own fix, shown and confirmed first
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stderr, os.Stderr
+	err := cmd.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return ee.ExitCode(), nil
+	}
+	return 0, err
 }
 
 var statusGlyph = map[doctor.Status]glyph{doctor.OK: gOK, doctor.Warn: gWarn, doctor.Fail: gFail, doctor.Skip: gInfo}

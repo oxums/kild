@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Sandbox } from "./api";
 import { ndjson } from "./api";
-import { can, clip, minutesLabel, parseMinutes, pushHistory, sandboxTone, timeLeft } from "./logic";
+import { can, clip, messageParts, minutesLabel, parseMinutes, pushHistory, sandboxTone, timeLeft } from "./logic";
 import { fakeRun } from "./mock";
 
 const sb = (p: Partial<Sandbox>): Sandbox =>
@@ -47,6 +47,16 @@ describe("sandboxes logic", () => {
     expect(b.lines).toEqual([{ stderr: "x" }, { exitCode: 2 }]);
     expect(b.rest).toBe("");
     expect(ndjson('{"error":{"title":"T","detail":"D"}}\n').error).toEqual({ title: "T", detail: "D" });
+  });
+  it("splits a message into prose and its commands", () => {
+    expect(messageParts("It died. To test, run `sudo sh -c 'runsc do true'`. runsc said: reset")).toEqual([
+      { text: "It died. To test, run" },
+      { text: "sudo sh -c 'runsc do true'", command: true },
+      { text: "runsc said: reset" },
+    ]);
+    expect(messageParts("Set `sandbox.command` back, or raise sandbox.create_timeout.")).toEqual([{ text: "Set `sandbox.command` back, or raise sandbox.create_timeout." }]);
+    expect(messageParts("an unclosed ` quote stays")).toEqual([{ text: "an unclosed ` quote stays" }]);
+    expect(messageParts("")).toEqual([]);
   });
   it("mock commands answer like a shell", () => {
     expect(fakeRun("echo hi there", "a")).toEqual({ out: "hi there\n", code: 0 });

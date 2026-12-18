@@ -58,6 +58,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
   const maxRef = useRef<HTMLDivElement>(null);
   const groups = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => v.sizeGroups }).data;
   const softQuota = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => quotaNote(v.limits?.sharedQuota) }).data;
+  const env = useQuery(envQuery(envId)).data; // services and their volume counts as they change
   const defaultMax = useSetting("ui.add.size_group_max") * 2 ** 30;
   const [mount, setMount] = useState<string | null>(null);
   const [mountError, setMountError] = useState<string | undefined>();
@@ -128,7 +129,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
       if (volume.sizeGroup) void ops.leaveSizeGroup(envId, volumeId, ops.sizeToHold(volume.usedBytes));
     }
   };
-  const services = (ops.view(envId)?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
+  const services = (env?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
 
   const saveMount = async () => {
     if (mount === null || mount === volume.mountPath) return setMount(null);
@@ -355,7 +356,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
           />
         </Field>
       ) : (
-        <Field label="Attach to" hint={`Up to ${ops.volumeLimit(envId)} volumes a service. Or drag the card onto a service.`}>
+        <Field label="Attach to" hint={`Up to ${ops.volumeLimit(envId, env)} volumes a service. Or drag the card onto a service.`}>
           <div className="flex gap-2">
             <Select
               aria-label="Service"
@@ -364,11 +365,11 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
               onChange={setAttachTo}
               className="flex-1"
               items={services.map((r) => {
-                const no = ops.cannotAttach(envId, r.id);
+                const no = ops.cannotAttach(envId, r.id, env);
                 return { value: r.id, label: r.name, icon: <NodeIcon icon={r.icon} name={r.name} size={16} />, description: no || `${r.volumes.length} attached`, badge: no ? "Full" : undefined, badgeTone: "warn" as const };
               })}
             />
-            <Button icon={Link2} disabled={!attachTo || !!ops.cannotAttach(envId, attachTo)} onClick={() => ops.attachVolume(envId, attachTo, volumeId)}>
+            <Button icon={Link2} disabled={!attachTo || !!ops.cannotAttach(envId, attachTo, env)} onClick={() => ops.attachVolume(envId, attachTo, volumeId)}>
               Attach
             </Button>
           </div>

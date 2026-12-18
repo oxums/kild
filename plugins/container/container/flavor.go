@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -35,6 +36,17 @@ type Flavor struct {
 	// Checkpoints: Checkpoint, Restore, DeleteCheckpoint and
 	// WorkloadSpec.restore_from work (checkpoint.go).
 	Checkpoints bool
+	// Starting runs right before a workload's task is created: on every start,
+	// retry and restore. netns is the network namespace it joins ("": none).
+	// The lines it returns go into the workload's log.
+	Starting func(handle, netns string) []string
+	// Fingerprint adds the flavor's own attributes to the Fingerprint answer
+	// (kild.selftest: a self-test the Doctor shows, core/doctor SelfTest).
+	Fingerprint func(ctx context.Context, attrs map[string]string)
+	// StartFailed explains a task that was not created or did not start: what
+	// the runtime itself logged about the workload since the attempt began
+	// (appended to the workload's log) and the error to report in err's place.
+	StartFailed func(handle string, since time.Time, err error) (log []string, out error)
 }
 
 // NewFlavor is the Factory of a backend built on this runtime library.

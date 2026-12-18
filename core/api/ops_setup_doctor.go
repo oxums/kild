@@ -3,19 +3,24 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/doctor"
 	"github.com/lu2000luk/kild/core/gates"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
 // doctorProbe inspects the host; tests replace it with a fake.
@@ -63,8 +68,58 @@ func (s *Server) doctorReport(ctx context.Context, groups []string, domain strin
 			used = true // cannot tell: warn rather than hide a broken feature
 		}
 		r.Checks = append(r.Checks, accessChecks(s.gates.AllAccess(ctx, false), names, used)...)
+		r.Checks = append(r.Checks, s.selfTestChecks(ctx)...)
 	}
 	return r
+}
+
+var setSelfTestTimeout = config.NewDuration("doctor.selftest.timeout", 60*time.Second,
+	config.Desc("Component self-test timeout", "How long the doctor waits for all container backends to answer with their own check of the host (c/gvisor boots throwaway sandboxes; it reuses a passing result for its bootCheckCacheSeconds)."),
+	config.UnitOf("ms"), config.Range(100, 600_000), config.GroupOf("doctor"), config.IsAdvanced())
+
+// selfTestChecks asks every running container backend for its own check of
+// the host (doctor.SelfTestAttr in its fingerprint: c/gvisor's boot check,
+// D143). A backend that reports none adds nothing.
+func (s *Server) selfTestChecks(ctx context.Context) []doctor.Check {
+	limit := setSelfTestTimeout.Get(s.cfg, config.Instance)
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	defer cancel()
+	var ids [][2]string // id, name
+	for _, snap := range s.host.List() {
+		if strings.HasPrefix(snap.Component, deploy.KindContainer+"/") && (snap.State == component.StateHealthy || snap.State == component.StateServing) {
+			ids = append(ids, [2]string{snap.ID, snap.Name})
+		}
+	}
+	if ac, ok := s.agent.(agentComponents); ok {
+		list, _ := ac.Components(ctx) // unreachable: the agent's own checks say so
+		for _, ci := range list {
+			if strings.HasPrefix(ci.Component, deploy.KindContainer+"/") {
+				ids = append(ids, [2]string{deploy.AgentPrefix + ci.Name, ci.Name})
+			}
+		}
+	}
+	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent}
+	out := []doctor.Check{}
+	for _, in := range ids {
+		c, err := comps.Container(in[0])
+		if err != nil {
+			continue
+		}
+		res, err := c.Fingerprint(ctx, connect.NewRequest(&containerv1.FingerprintRequest{}))
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			out = append(out, doctor.Check{ID: "component." + in[0] + ".selftest", Group: doctor.GroupComponents, Title: in[1] + ": boot check", Status: doctor.Skip, Value: "no answer in time",
+				Detail: fmt.Sprintf("%s did not finish its own check of the host within %s (doctor.selftest.timeout).", in[1], limit),
+				Fix:    "Run the doctor again (a passing result is reused), or raise doctor.selftest.timeout in Settings."})
+			break
+		}
+		if err != nil {
+			continue // not running or older than this server: its component check says so
+		}
+		if chk, ok := doctor.SelfTest(in[0], in[1], res.Msg.GetAttributes()[doctor.SelfTestAttr]); ok {
+			out = append(out, chk)
+		}
+	}
+	return out
 }
 
 // accessChecks reports approve-from-GitHub's permission per source provider

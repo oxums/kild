@@ -27,7 +27,7 @@ import type { Session } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { focusOnMount } from "@/panel/ops";
-import { getSetting } from "@/settings/store";
+import { getSetting, useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { Field, Input } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
@@ -355,7 +355,7 @@ function StepDots({ step, onJump }: { step: Step; onJump(s: Step): void }) {
 function RecoveryStep({ onDone, onError }: { onDone(): Promise<void>; onError(title: string, detail?: string): void }) {
   const qc = useQueryClient();
   const [saved, setSaved] = useState(false);
-  const rows = Math.ceil(13 / getSetting("ui.security.code_columns"));
+  const rows = Math.ceil(13 / useSetting("ui.security.code_columns"));
   // Never cached past this screen: the key is the most sensitive thing Kild has.
   const key = useQuery({ queryKey: ["setup-recovery-key"], queryFn: () => api.setupRecoveryKey(), staleTime: Infinity, gcTime: 0, retry: 1 });
   const alreadySaved = key.error instanceof ApiError && key.error.code === "recovery_key_saved";
@@ -478,6 +478,7 @@ function RetryHint({ at, onDone }: { at: number; onDone(): void }) {
 /** The verdict's fixed slot inside the field: spinner (only after ui.feedback.spinner_delay), check or cross. */
 function TokenVerdict({ verdict }: { verdict: Verdict }) {
   const spring = useSpring("bouncy");
+  const spinnerDelay = useSetting("ui.feedback.spinner_delay");
   const reduce = useReduce();
   const show = { opacity: 1, scale: 1, filter: "blur(0px)" };
   const hide = { opacity: 0, scale: reduce ? 1 : 0.5, filter: reduce ? "none" : "blur(2px)" };
@@ -488,7 +489,7 @@ function TokenVerdict({ verdict }: { verdict: Verdict }) {
           <motion.span
             key={verdict}
             initial={hide}
-            animate={{ ...show, transition: { ...spring, delay: verdict === "checking" ? getSetting("ui.feedback.spinner_delay") / 1000 : 0 } }}
+            animate={{ ...show, transition: { ...spring, delay: verdict === "checking" ? spinnerDelay / 1000 : 0 } }}
             exit={{ ...hide, transition: { duration: 0.12 } }}
             className={cn("grid place-items-center", verdict === "valid" ? "text-live" : verdict === "invalid" ? "text-danger" : "text-fg-subtle")}
           >

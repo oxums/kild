@@ -81,6 +81,8 @@ export function mockEgress(): EgressApi {
         enabled: true,
         isDefault: true,
         hostSuffixes: ["example.com"],
+        wildcard: "*.apps.example.com",
+        dnsFree: false,
         routes: [{ routeId: "res_api_0", resourceId: "res_api", state: "ready", publicUrls: ["https://api.example.com"] }],
       },
     ],

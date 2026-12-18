@@ -45,7 +45,14 @@ var (
 	SetGalleryItem = config.NewString("functions.editor.extensions_item_url", "https://open-vsx.org/vscode/item", group, config.IsAdvanced(),
 		config.Desc("Extension page URL", "With an extension marketplace: where an extension's page is (Open VSX: https://open-vsx.org/vscode/item)."))
 	SetWebview = config.NewString("functions.editor.webview_origin", "", group, config.IsAdvanced(),
-		config.Desc("Webview origin", "Where VS Code loads webviews (the Kild Test and Ask agent views, extension views) from. VS Code requires each webview on its own origin, <hash>.<host>, so it cannot reach the editor's cookies or storage. "+
-			"Empty: Kild serves them itself on <hash>.<the editor's host> (on localhost this needs nothing; on a domain, point a wildcard DNS record and certificate *.<host> at Kild). "+
-			"An origin with {{uuid}} (https://{{uuid}}.webview.example.com) to serve them from another wildcard host that reaches Kild, or cdn for Microsoft's vscode-cdn.net (only for builds of a Microsoft release tag; the browser then fetches those files from Microsoft)."))
+		config.Desc("Webview origin", "Where VS Code loads webviews (the Kild Test and Ask agent views, Markdown preview, extension pages) from. VS Code wants each webview on an origin of its own, <hash>.<host>, so it cannot reach the editor's cookies or storage. "+
+			"Empty: Kild serves them on <hash>.<the editor's host> when the page is HTTPS (or localhost) and that address answers (on localhost this needs nothing; on a domain, point a wildcard DNS record and certificate *.<host> at Kild), and otherwise on its own address (see Same-origin webviews). "+
+			"An origin with {{uuid}} (https://{{uuid}}.webview.example.com) to serve them from another wildcard host that reaches Kild (it must answer, or Kild's own address is used), "+
+			"same to always use Kild's own address, or cdn for Microsoft's vscode-cdn.net (only for builds of a Microsoft release tag, only over HTTPS; the browser then fetches those files from Microsoft)."))
+	SetSameOrigin = config.NewString("functions.editor.webview_same_origin", "all", group, config.IsAdvanced(), config.IsDangerous(),
+		config.Desc("Same-origin webviews", "Whose webviews may run on Kild's own address when no isolated webview origin can be had (plain HTTP, a tunnel, an IP address, a domain without a wildcard record). "+
+			"Such a webview runs with the signed-in Kild session, like the editor's extensions themselves. all (the default), or extension ids separated by commas (kild.kild-functions, vscode.markdown-language-features) and vscode for VS Code's own views (extension pages, release notes). "+
+			"Empty: none; their views then say how to get an isolated origin (HTTPS with a wildcard DNS record, or ssh -L <port>:localhost:<port> to open Kild on localhost)."))
+	SetProbeTimeout = config.NewDuration("functions.editor.webview_probe_timeout", 2*time.Second, config.UnitOf("ms"), config.Range(200, 30_000), group, config.IsAdvanced(),
+		config.Desc("Webview origin check timeout", "How long the editor page waits for the isolated webview origin to answer before it uses Kild's own address instead."))
 )

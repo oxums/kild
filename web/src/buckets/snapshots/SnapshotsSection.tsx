@@ -229,6 +229,7 @@ function RestoreDialog({
   const [mode, setMode] = useState<"new" | "replace">("new");
   const [name, setName] = useState("");
   const [error, setError] = useState<string | undefined>();
+  const vol = useQuery({ ...envQuery(envId), select: (v: EnvironmentView) => volumeIn(v, volumeId)?.volume }).data;
   // Each opening starts fresh (adjusting state while rendering, like the Add dialog).
   const [was, setWas] = useState(open);
   if (open !== was) {
@@ -240,7 +241,6 @@ function RestoreDialog({
     }
   }
   if (!snapshot) return null;
-  const vol = canvasOps.volumeOf(envId, volumeId)?.volume;
   const submit = async () => {
     const err = await restoreSnapshot(envId, volumeId, snapshot, mode, name);
     if (err) return setError(err);

@@ -62,7 +62,9 @@ export function MonitorsPage() {
   const editorOpen = !!search.new || !!editing;
   const newMonitor = (k: MonitorKind) => go({ new: k });
 
+  const presets = useObsSetting("ui.monitors.silence_presets");
   const menu = (m: Monitor): MenuEntry[] => monitorMenu(m, {
+    presets,
     edit: () => setEditing(m),
     silence: () => setSilencing(m),
     test: () => go({ monitor: m.id }),
@@ -194,7 +196,7 @@ function Fade({ children }: { children: React.ReactNode }) {
 
 // ---------------------------------------------------------------- menu
 
-function monitorMenu(m: Monitor, a: { edit: () => void; silence: () => void; test: () => void; del: () => void; qc: ReturnType<typeof useQueryClient> }): MenuEntry[] {
+function monitorMenu(m: Monitor, a: { presets: string; edit: () => void; silence: () => void; test: () => void; del: () => void; qc: ReturnType<typeof useQueryClient> }): MenuEntry[] {
   const silenced = isSilenced(m);
   return [
     { kind: "item", label: "Edit…", icon: Pencil, shortcut: ["e"], onSelect: a.edit },
@@ -210,7 +212,7 @@ function monitorMenu(m: Monitor, a: { edit: () => void; silence: () => void; tes
           label: "Silence",
           icon: BellOff,
           items: [
-            ...silencePresets().map((p): MenuEntry => ({ kind: "item", label: `For ${p.label}`, onSelect: () => void silenceMonitor(a.qc, m, { durationSeconds: p.seconds }, `for ${p.label}`) })),
+            ...silencePresets(a.presets).map((p): MenuEntry => ({ kind: "item", label: `For ${p.label}`, onSelect: () => void silenceMonitor(a.qc, m, { durationSeconds: p.seconds }, `for ${p.label}`) })),
             { kind: "separator" },
             { kind: "item", label: "Until…", onSelect: a.silence },
           ],
@@ -284,6 +286,7 @@ function MonitorList({ monitors, selected, onSelect, menu, onEdit }: { monitors:
 function MonitorDetail({ m, menu, onEdit, onSilence }: { m: Monitor; menu: MenuEntry[]; onEdit: () => void; onSilence: () => void }) {
   const qc = useQueryClient();
   const now = useNow(useObsSetting("ui.monitors.clock"));
+  const presets = useObsSetting("ui.monitors.silence_presets");
   const st = stateOf(m);
   const [test, setTest] = useState<{ r?: CheckResult; error?: string; at: number } | null>(null);
   const runTest = async () => {
@@ -360,7 +363,7 @@ function MonitorDetail({ m, menu, onEdit, onSilence }: { m: Monitor; menu: MenuE
           ) : (
             <DropdownMenu
               entries={[
-                ...silencePresets().map((p): MenuEntry => ({ kind: "item", label: `For ${p.label}`, onSelect: () => void silenceMonitor(qc, m, { durationSeconds: p.seconds }, `for ${p.label}`) })),
+                ...silencePresets(presets).map((p): MenuEntry => ({ kind: "item", label: `For ${p.label}`, onSelect: () => void silenceMonitor(qc, m, { durationSeconds: p.seconds }, `for ${p.label}`) })),
                 { kind: "separator" },
                 { kind: "item", label: "Until…", onSelect: onSilence },
               ]}

@@ -116,6 +116,8 @@ Each component instance has its own logs: **Components** › the instance › **
 
 ## Common problems
 
+Kild recognises about fifty common failures (disk full, an image for another CPU, a port in use, user namespaces blocked, registry rate limits, a locked database and more): under such an error the dashboard shows **How to fix**, with the cause and the exact commands to copy, and keeps the raw error under *Show the error*. The CLI prints the same fix, and API errors carry it as `hint`. To explain any message yourself, send it to `POST /v1/fixes/explain`; `GET /v1/fixes` lists every pattern.
+
 ### The dashboard does not open
 
 | Check | Fix |
@@ -204,6 +206,17 @@ sudo kild agent images prune && sudo journalctl --vacuum-size=200M
 | A TLS certificate error | The server uses a certificate your computer does not trust. Pass its CA: `--ca-file ca.pem` (env `KILD_CA_FILE`). Avoid `--insecure` |
 | The setup is not finished | Open the setup link first (`cat /var/lib/kild/setup-link` on the server), then `kild login` |
 | Requests time out | Raise `--timeout` (env `KILD_TIMEOUT`) or check the network |
+
+### Views in the VS Code editor say they need their own address, or show no images
+
+VS Code shows webviews (Kild's Test and Ask agent views, Markdown preview, extension pages) from an address of their own, `<hash>.<host>`, so they can't reach your Kild session. Browsers allow that only over HTTPS or on localhost, and only when the address answers. Otherwise Kild serves them from its own address, with your session, and the editor says so once per browser.
+
+| What you see | Why | Fix |
+|---|---|---|
+| A view says "This view needs an address of its own" | `functions.editor.webview_same_origin` doesn't list that extension | Open Kild over HTTPS with a wildcard DNS record and certificate `*.<host>`, or on localhost: `ssh -L 8080:localhost:<Kild's port> you@<host>`, then open `http://localhost:8080`. Or allow it: `kild config set functions.editor.webview_same_origin all` |
+| Images or files from the function don't show in a Markdown preview on plain HTTP | They reach a webview only through a service worker, which browsers allow only over HTTPS | The same: HTTPS or the ssh tunnel to localhost |
+| "Webviews can't run on Kild's own address with this VS Code" | `functions.editor.vscode.url` points at a VS Code build whose webview host Kild does not recognise | Set `functions.editor.vscode.url`, `.integrity` and `.root` back to their defaults in Settings › Function editor |
+| Over HTTPS, views run on Kild's own address though you set up `*.<host>` | `<hash>.<host>` didn't answer within `functions.editor.webview_probe_timeout` | Check the wildcard DNS record and certificate (`curl -I https://0000000000000000000000000000000000000000000000000000.<host>/`), or raise the timeout |
 
 ### An upgrade went wrong
 

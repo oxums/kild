@@ -31,7 +31,7 @@ import { Tip } from "@/ui/tooltip";
 import { parseScope, settingPath, targetOf } from "../links";
 import { resetSetting, writeSetting } from "../screen-write";
 import { sourceStyle, sourceTip } from "../source-style";
-import { resolvedSetting, settingDef, sourceOf, useResolvedSetting, useSettingsVersion } from "../store";
+import { resolvedSetting, settingDef, sourceOf, useResolvedSetting, useSettingDef } from "../store";
 import type { AIProviders } from "./api";
 import { setProviderEnabled } from "./actions";
 import { ProviderLogo } from "./AddProviderDialog";
@@ -45,10 +45,13 @@ const LABELS = ["Provider", "Model", "Effort"] as const;
 /** The settings these cards edit (SettingsScreen lists no rows for them). */
 export const AI_CHOICE_KEYS: readonly string[] = [...ASSISTANT, ...CODING];
 
-/** Where key is written from this screen, and whether it is set right there (so Reset applies). */
-function placeOf(key: string, scope: string | undefined) {
-  const def = settingDef(key);
-  const r = resolvedSetting(key);
+/**
+ * Where key is written from this screen, and whether it is set right there (so Reset applies).
+ * In render, pass r and def from their hooks: the React Compiler caches this call by its
+ * arguments, so a store read in here kept the value from the first render (the control
+ * snapped back after every change).
+ */
+function placeOf(key: string, scope: string | undefined, r = resolvedSetting(key), def = settingDef(key)) {
   const at = def ? targetOf(def, parseScope(scope)) : undefined;
   const here = !!at && r?.source === "override" && r.ref?.scope === at.scope && (!at.id || r.ref.id === at.id);
   return { def, r, at, here, value: r?.value !== undefined ? r.value : def?.default };
@@ -188,9 +191,9 @@ function ChoiceCard({ coding = false, data, scope, focus, onAdd, onFix }: { codi
 /** One setting edited in the card: label, control, and (fixed width, so nothing shifts) reset plus where its value comes from. */
 function Field({ k, label, scope, marked }: { k: string; label: string; scope?: string; marked: boolean }) {
   const r = useResolvedSetting(k); // re-renders on change
-  useSettingsVersion(); // and when the defs arrive
+  const d = useSettingDef(k); // and when the defs arrive
   const spring = useSpring("bouncy");
-  const { def, at, here, value } = placeOf(k, scope);
+  const { def, at, here, value } = placeOf(k, scope, r, d);
   if (!def || !at) return null;
   const source = sourceOf(r);
   const locked = r?.locked;

@@ -29,6 +29,9 @@ PIDS=/var/lib/kild-install-release.pids
 SVC=kild-install-svc
 V1=0.0.1-t V2=0.0.2-t V3=0.0.3-t VBAD=0.0.9-t
 PASS=0 FAILN=0 FAILED=''
+# Suggested fixes install packages and change sysctls: never on this shared
+# host, except in fix-missing-deps, which overrides it with a fake apt-get.
+export KILD_NO_RUN_FIXES=1
 
 # ------------------------------------------------------------------ helpers --
 # Exactly what this harness creates, nothing else with the prefix: another
@@ -807,6 +810,24 @@ c_failures() {
 		PATH=$p fails missing-deps missing-deps 1 $D
 		has 'Missing commands: tar gzip'
 		has 'sudo apt-get update && sudo apt-get install -y tar gzip'
+		hasnt 'Running the fix'
+		# --yes runs a safe fix and the install goes on: a fake apt-get (no
+		# real one on this PATH) links tar and gzip back in.
+		begin fix-missing-deps
+		p=$(path_without tar gzip apt-get)
+		cat >"$p/apt-get" <<EOS
+#!/bin/sh
+[ "\$1" = install ] || exit 0
+ln -sf $(command -v tar) $p/tar && ln -sf $(command -v gzip) $p/gzip
+EOS
+		chmod 755 "$p/apt-get"
+		PATH=$p KILD_NO_RUN_FIXES=0 KILD_INSTALL_FAIL_AT=user inst $D
+		rc_is 130
+		has '(missing-deps)'
+		has 'Running the fix (--yes'
+		has 'Installed: tar gzip'
+		has "Simulated interruption at step 'user'"
+		end
 		p=$(path_without curl wget)
 		PATH=$p fails missing-downloader missing-deps 1 $D
 		has 'Missing commands: curl'

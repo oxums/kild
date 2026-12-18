@@ -90,25 +90,66 @@ func (s *Server) initTelemetry() {
 	s.logs.ship = s.shipLine
 	s.logs.history = s.logHistory
 	if s.host != nil {
-		s.obs.coll = &telemetry.Collector{Host: collectorHost{&deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent}}, Config: s.cfg, Log: s.log.With("area", "telemetry"),
+		s.obs.coll = &telemetry.Collector{Host: &collectorHost{HostComponents: &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent}, cfg: s.cfg}, Config: s.cfg, Log: s.log.With("area", "telemetry"),
 			OnLog: s.collectedLine, OnStats: s.collectedStats, Since: s.collectedSince, Deployment: s.deploymentLabels,
 			Networks: s.index.envIDs, OnTraffic: s.collectedTraffic}
 	}
 }
 
-// collectorHost is the component host plus, with an agent, its container
-// backend and network: workloads the agent runs have logs and stats too.
-type collectorHost struct{ *deploy.HostComponents }
+// collectorHost is the component host plus, with an agent, the container
+// backends and networks the agent runs (agent:container, agent:gvisor…):
+// workloads the agent runs have logs and stats too (D148).
+type collectorHost struct {
+	*deploy.HostComponents
+	cfg *config.Resolver
 
-func (h collectorHost) List() []component.Snapshot {
+	mu    sync.Mutex
+	agent []component.Snapshot // the agent's last answer; nil: it never answered
+}
+
+// agentKinds maps an agent component's prefix to the collector's kind (the
+// agent's own Kind field varies between versions, so it isn't trusted).
+var agentKinds = map[string]string{deploy.KindContainer: "container", deploy.KindNetwork: "network"}
+
+func (h *collectorHost) List() []component.Snapshot {
 	out := h.HostComponents.List()
 	if h.Agent == nil {
 		return out
 	}
-	for _, k := range [][3]string{{deploy.KindContainer, "container", "c/container"}, {deploy.KindNetwork, "network", "net/bridge"}} {
-		if id, ok := deploy.AgentInstance(k[0]); ok {
-			// Assumed serving: when the agent is down the collector's calls fail and it retries.
-			out = append(out, component.Snapshot{ID: id, Kind: k[1], Component: k[2], Name: strings.TrimPrefix(id, deploy.AgentPrefix), State: component.StateServing})
+	return append(out, h.agentList()...)
+}
+
+// agentList asks the agent what it runs. Not answering, the last answer
+// stands (followers keep retrying); never answered, its default container
+// backend and network, assumed serving.
+func (h *collectorHost) agentList() []component.Snapshot {
+	if ac, ok := h.Agent.(agentComponents); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), setAgentTimeout.Get(h.cfg, config.Instance))
+		list, err := ac.Components(ctx)
+		cancel()
+		if err == nil {
+			snaps := []component.Snapshot{}
+			for _, ci := range list {
+				prefix, _, _ := strings.Cut(ci.Component, "/")
+				if kind, ok := agentKinds[prefix]; ok {
+					snaps = append(snaps, component.Snapshot{ID: deploy.AgentPrefix + ci.Name, Kind: kind, Component: ci.Component, Name: ci.Name, State: component.State(ci.State)})
+				}
+			}
+			h.mu.Lock()
+			h.agent = snaps
+			h.mu.Unlock()
+			return snaps
+		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.agent != nil {
+		return h.agent
+	}
+	var out []component.Snapshot
+	for _, k := range []string{deploy.KindContainer, deploy.KindNetwork} {
+		if id, ok := deploy.AgentInstance(k); ok {
+			out = append(out, component.Snapshot{ID: id, Kind: agentKinds[k], Component: deploy.AgentComponent(k), Name: strings.TrimPrefix(id, deploy.AgentPrefix), State: component.StateServing})
 		}
 	}
 	return out

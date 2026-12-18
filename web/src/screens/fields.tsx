@@ -1,4 +1,6 @@
 // Inputs shared by the sign-in and setup screens.
+import { FixCard } from "@/fixes/FixHint";
+import type { FixHint } from "@/fixes/logic";
 import { Eye, EyeOff, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
@@ -62,14 +64,14 @@ export function PasswordField({
 }
 
 /** What went wrong, in words: the problem's title and its detail. */
-export function problemOf(e: unknown): { title: string; detail?: string } {
-  if (e instanceof ApiError) return { title: e.message, detail: e.detail };
+export function problemOf(e: unknown): { title: string; detail?: string; hint?: FixHint } {
+  if (e instanceof ApiError) return { title: e.message, detail: e.detail, ...(e.hint ? { hint: e.hint } : {}) };
   if (e instanceof TypeError) return { title: "Can't reach the Kild server", detail: "Check that it is running and that this address is right." };
   return { title: e instanceof Error ? e.message : String(e) };
 }
 
 /** An error banner that springs in and shakes on each new failure. */
-export function FormError({ error, attempt }: { error: { title: string; detail?: string } | null; attempt: number }) {
+export function FormError({ error, attempt }: { error: { title: string; detail?: string; hint?: FixHint } | null; attempt: number }) {
   const spring = useSpring("bouncy");
   return (
     <AnimatePresence initial={false}>
@@ -88,6 +90,7 @@ export function FormError({ error, attempt }: { error: { title: string; detail?:
               {error.detail && <div className="mt-0.5 text-xs text-fg-muted">{error.detail}</div>}
             </div>
           </div>
+          {error.hint && <FixCard hint={error.hint} className="mb-4 -mt-2" />}
         </motion.div>
       )}
     </AnimatePresence>

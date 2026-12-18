@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ago, applySettings, childrenOf, deploySummary, diffFiles, fileBytes, fileOf, filesUnder, isDev, SETTINGS, settingsText, withSettings, kindOf, parseDiag, parseMessages, prepend, relPath, serial } from "./logic";
+import { ago, applySettings, childrenOf, deploySummary, diffFiles, fileBytes, fileOf, filesUnder, isDev, SETTINGS, settingsText, withSettings, kindOf, parseDiag, parseMessages, prepend, relPath, serial, tunnelHint } from "./logic";
 
 const files = [
   { path: "index.ts", content: "a" },
@@ -129,4 +129,10 @@ test("serial: a failed job does not block the next", async () => {
   const queue = serial();
   await expect(queue(() => Promise.reject(new Error("no")))).rejects.toThrow("no");
   expect(await queue(async () => 7)).toBe(7);
+});
+
+test("tunnelHint", () => {
+  expect(tunnelHint("http://10.0.0.5:7780")).toEqual({ command: "ssh -L 7780:localhost:7780 you@10.0.0.5", open: "http://localhost:7780" });
+  expect(tunnelHint("http://kild.lan")).toEqual({ command: "ssh -L 8080:localhost:<Kild's port> you@kild.lan", open: "http://localhost:8080" });
+  expect(tunnelHint("http://kild.lan:81").command).toBe("ssh -L 8080:localhost:81 you@kild.lan");
 });

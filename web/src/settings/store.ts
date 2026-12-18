@@ -14,18 +14,21 @@ const resolved = new Map<string, ResolvedSetting>();
 const listeners = new Map<string, Set<Listener>>();
 const anyListeners = new Set<Listener>();
 let version = 0;
+let defList: SettingDef[] | null = null;
 
 export function settingDef(key: string): SettingDef | undefined {
   return defsByKey.get(key);
 }
 
-export function allDefs(): SettingDef[] {
-  return [...defsByKey.values()];
+/** Every def; the same array until defs are merged, so it works as a store snapshot. */
+export function allDefs(): readonly SettingDef[] {
+  return (defList ??= [...defsByKey.values()]);
 }
 
 /** Adds server-only defs (non-ui.* client settings) so the Settings screen lists them too. */
 export function mergeDefs(defs: SettingDef[]) {
   for (const d of defs) if (!defsByKey.has(d.key)) defsByKey.set(d.key, d);
+  defList = null;
   bump();
 }
 
@@ -71,8 +74,12 @@ export function resolvedSetting(key: string): ResolvedSetting | undefined {
   return resolved.get(key);
 }
 
+// getSetting under a new identity after every change (useSettingReader).
+let reader: typeof getSetting = (k) => getSetting(k);
+
 function bump(keys?: string[]) {
   version++;
+  reader = (k) => getSetting(k);
   if (keys) for (const k of keys) listeners.get(k)?.forEach((f) => f());
   else listeners.forEach((s) => s.forEach((f) => f()));
   anyListeners.forEach((f) => f());
@@ -117,6 +124,26 @@ export function useResolvedSetting(key: string): ResolvedSetting | undefined {
     (f) => subscribeSetting(key, f),
     () => resolved.get(key),
   );
+}
+
+/** A setting's def, re-rendering when the defs arrive (mergeDefs). Use this, not settingDef(), in render. */
+export function useSettingDef(key: string): SettingDef | undefined {
+  return useSyncExternalStore(subscribeAll, () => defsByKey.get(key));
+}
+
+/** Every def, re-rendering when server defs arrive (mergeDefs). Use this, not allDefs(), in render. */
+export function useAllDefs(): readonly SettingDef[] {
+  return useSyncExternalStore(subscribeAll, allDefs);
+}
+
+/**
+ * getSetting for keys known only at run time (a series' colour, an engine's
+ * versions): a function whose identity changes with every settings change. Pass
+ * it to the helper (`colorOf(s, get)`) so the React Compiler, which memoizes a
+ * call by its arguments, runs it again.
+ */
+export function useSettingReader(): typeof getSetting {
+  return useSyncExternalStore(subscribeAll, () => reader);
 }
 
 /** Re-renders on any settings change (Settings screen only). */

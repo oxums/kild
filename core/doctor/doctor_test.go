@@ -151,6 +151,24 @@ func TestComponentChecks(t *testing.T) {
 	}
 }
 
+func TestSelfTest(t *testing.T) {
+	c, ok := SelfTest("agent:gvisor", "gvisor", `{"status":"warn","value":"gVisor does not boot with a network interface on this host","detail":"why","fix":"how","command":"sudo sh /state/bin/kild-gvisor-check","step":"network"}`)
+	if !ok || c.ID != "component.agent:gvisor.selftest" || c.Group != GroupComponents || c.Title != "gvisor: boot check" || c.Status != Warn || c.Detail != "why" || c.Fix != "how" || c.Command != "sudo sh /state/bin/kild-gvisor-check" {
+		t.Fatalf("%+v %v", c, ok)
+	}
+	if c, _ := SelfTest("i", "n", `{"status":"ok","value":"boots a sandbox"}`); c.Status != OK {
+		t.Errorf("ok: %+v", c)
+	}
+	if c, _ := SelfTest("i", "n", `{"status":"fail"}`); c.Status != Warn { // never worse than a warning
+		t.Errorf("fail: %+v", c)
+	}
+	for _, none := range []string{"", "not json"} {
+		if _, ok := SelfTest("i", "n", none); ok {
+			t.Errorf("%q gave a check", none)
+		}
+	}
+}
+
 func TestRedact(t *testing.T) {
 	code := secrets.RecoveryCode(make([]byte, 32))
 	in := strings.Join([]string{

@@ -163,6 +163,8 @@ type ResourceView struct {
 
 	// DependsOn: what it waits for when it starts (core/gates); the canvas draws it as its own arrow.
 	DependsOn []domain.Dependency `json:"dependsOn,omitempty"`
+	// Bindings: its own component instance choices (D136); an aspect it leaves out inherits the default.
+	Bindings map[string]string `json:"bindings,omitempty" doc:"Its own bindings, aspect → component instance id (backend: the container backend). Absent aspects inherit the environment's or the instance default; GET /v1/resources/{id}/backends says which."`
 
 	// RouteErrors: what its router can't serve now (D78); live as routes.status on the environment's topic.
 	RouteErrors []deploy.RouteError `json:"routeErrors,omitempty" doc:"Routes of this service its router can't serve now: a TCP/UDP port that can't be opened (in use, no privilege), a route left out as invalid, web routes the router can't load. Each says what to do. Live: routes.status events."`
@@ -331,7 +333,7 @@ var thisHost = func() string {
 func deploymentView(d *domain.Deployment) DeploymentView {
 	var m deploymentMeta
 	_ = json.Unmarshal(d.Snapshot, &m)
-	v := DeploymentView{Deployment: *d, Title: m.Title, CommitSha: m.CommitSha, RepoURL: m.RepoURL, Node: m.Node, ContainerBackend: m.Bindings["container"], TriggeredByName: m.ByName,
+	v := DeploymentView{Deployment: *d, Title: m.Title, CommitSha: m.CommitSha, RepoURL: m.RepoURL, Node: m.Node, ContainerBackend: m.Bindings[deploy.KindContainer], TriggeredByName: m.ByName,
 		Architecture: m.Arch, Emulated: m.Emulated}
 	if v.Node == "" {
 		v.Node = thisHost // shortcut: one node, so it ran here; record the node in the snapshot once placement exists
@@ -444,6 +446,7 @@ func (v *viewCtx) resource(id string, r *domain.Resource) ResourceView {
 	}
 	out.Files = fileViews(v.doc, r, v.inline)
 	out.DependsOn = r.DependsOn
+	out.Bindings = r.Bindings
 	out.Status = resourceStatus(v.latest[id], v.serving[id], v.restart != nil && v.restart(id))
 	if out.Status != nil {
 		out.Status.BlockedBy = blockedBy(v.latest[id], v.latest, v.serving)
@@ -537,18 +540,18 @@ func changesetView(cs *domain.Changeset, base, draft *domain.Document, diff doma
 	return out
 }
 
-// varFields splits a change of the whole variables map (the first variable
-// added, the last removed) into one field per variable, so each gets its own
-// review row and the variables table can show it.
+// varFields splits a change of the whole variables (or bindings) map (the
+// first one added, the last removed) into one field per key, so each gets its
+// own review row and the variables table can show it.
 func varFields(fields []domain.FieldChange, base, draft any) []domain.FieldChange {
 	out := make([]domain.FieldChange, 0, len(fields))
 	for _, f := range fields {
-		if f.Path != "/variables" {
+		if f.Path != "/variables" && f.Path != "/bindings" {
 			out = append(out, f)
 			continue
 		}
-		b, _ := atPointer(base, "/variables")
-		d, _ := atPointer(draft, "/variables")
+		b, _ := atPointer(base, f.Path)
+		d, _ := atPointer(draft, f.Path)
 		bm, _ := b.(map[string]any)
 		dm, _ := d.(map[string]any)
 		keys := map[string]bool{}
@@ -561,7 +564,7 @@ func varFields(fields []domain.FieldChange, base, draft any) []domain.FieldChang
 		esc := strings.NewReplacer("~", "~0", "/", "~1")
 		for _, k := range sortedKeys(keys) {
 			if !reflect.DeepEqual(bm[k], dm[k]) {
-				out = append(out, domain.FieldChange{Path: "/variables/" + esc.Replace(k), Before: bm[k], After: dm[k]})
+				out = append(out, domain.FieldChange{Path: f.Path + "/" + esc.Replace(k), Before: bm[k], After: dm[k]})
 			}
 		}
 	}
@@ -622,8 +625,8 @@ func uiPathOf(ptr string) (uiPath, prefix string) {
 		return b.String()
 	}
 	switch {
-	case parts[0] == "variables" && len(parts) >= 2:
-		return "variables." + parts[1], join(2)
+	case (parts[0] == "variables" || parts[0] == "bindings") && len(parts) >= 2:
+		return parts[0] + "." + parts[1], join(2)
 	case parts[0] == "spec" && len(parts) >= 3 && parts[1] == "config":
 		return "config." + parts[2], join(3)
 	case parts[0] == "spec" && len(parts) >= 2:
@@ -651,6 +654,10 @@ func summarize(path string, before, after any) string {
 		return "Leave its size group"
 	case path == "volumeGroup":
 		return "Join a size group"
+	case path == "bindings.backend" && after == nil:
+		return "Container backend back to the default"
+	case path == "bindings.backend":
+		return fmt.Sprintf("Run on container backend %v", after)
 	case strings.HasPrefix(path, "variables."):
 		k := strings.TrimPrefix(path, "variables.")
 		switch {

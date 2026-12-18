@@ -12,6 +12,8 @@ rm -rf "$out.tmp" && mkdir -p "$out.tmp/media"
 # The extension runs in VS Code's web worker extension host: one CommonJS file, vscode external.
 bun build "$src/src/extension.ts" --target=browser --format=cjs --external=vscode --minify --outfile="$out.tmp/extension.js"
 bun build "$src/src/webview/main.ts" --target=browser --format=iife --minify --outfile="$out.tmp/media/panel.js"
+# The editor page runs it before VS Code: where webviews load from, and SHA digests on plain HTTP (D144).
+bun build "$src/src/boot.ts" --target=browser --format=iife --minify --outfile="$out.tmp/media/boot.js"
 cp "$src/media/panel.css" "$src/media/kild.svg" "$out.tmp/media/"
 # .kild/function.json's schema (triggers and limits), from the API's own OpenAPI document (just gen writes it).
 mkdir -p "$out.tmp/schemas"

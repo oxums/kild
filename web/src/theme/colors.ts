@@ -2,12 +2,33 @@
 // bakes colours into a file (uPlot charts, exports): CSS custom properties
 // hold unresolved text such as color-mix(), so each token is resolved once
 // per theme through the browser itself and cached.
+import { useSyncExternalStore } from "react";
 import { subscribeAll } from "@/settings/store";
 import { currentTheme, subscribeTheme, type ThemeName } from "./theme";
 
 const cache = new Map<string, string>();
-subscribeTheme(() => cache.clear());
-subscribeAll(() => cache.clear()); // ui.color.* and the light-theme colour depth feed the tokens
+// themedColor under a new identity whenever its answers may change (useThemedColor).
+let themed: typeof themedColor = (hex) => themedColor(hex);
+const renew = () => {
+  cache.clear();
+  themed = (hex) => themedColor(hex);
+};
+subscribeTheme(renew);
+subscribeAll(renew); // ui.color.* and the light-theme colour depth feed the tokens
+
+function subscribeThemed(f: () => void) {
+  const offs = [subscribeTheme(f), subscribeAll(f)];
+  return () => offs.forEach((off) => off());
+}
+
+/**
+ * themedColor for render (a legend of many colours): a function whose identity
+ * changes with the theme and settings. Call it in place of themedColor, so the
+ * React Compiler, which memoizes a call by its arguments, runs it again.
+ */
+export function useThemedColor(): typeof themedColor {
+  return useSyncExternalStore(subscribeThemed, () => themed);
+}
 
 let probe: HTMLElement | null = null;
 let ctx: CanvasRenderingContext2D | null = null;

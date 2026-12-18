@@ -92,7 +92,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			Description:    "Runs pretend workloads in memory, with live logs and metrics. For dev mode, UI work and tests.",
 			Contracts:      map[string][]string{"container": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
-			Provides: []string{"netns", "exec.tty", "restart-survival"},
+			Provides: []string{"netns", "exec.tty", "restart-survival", "volume.dir"}, // volume.dir: it mounts (pretend) volumes as c/container does
 		},
 		Configure: b.configure,
 		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {

@@ -83,6 +83,22 @@
           "default": "",
           "description": "Set by the editor page: where VS Code loads webviews from (for the panel's error message)."
         },
+        "kild.webviewMode": {
+          "type": "string",
+          "enum": [
+            "",
+            "isolated",
+            "same",
+            "cdn"
+          ],
+          "default": "",
+          "description": "Set by the editor page: whether webviews have an origin of their own (isolated), run on Kild's own address (same) or come from Microsoft's CDN."
+        },
+        "kild.webviewTried": {
+          "type": "string",
+          "default": "",
+          "description": "Set by the editor page: the isolated webview address that did not answer, when webviews run on Kild's own address."
+        },
         "kild.galleryEnabled": {
           "type": "boolean",
           "default": false,

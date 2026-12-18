@@ -22,6 +22,7 @@ import { groupLabel } from "./VolumeSize";
 import { mountFileMenu } from "@/panel/files/menus";
 import { dataMenu } from "@/data/menus";
 import { runtimeMenu } from "@/panel/runtime/menus";
+import { backendMenu } from "@/panel/backend-menu";
 import { nodeConnectMenu } from "@/templates/actions";
 import { functionEditorMenu } from "@/functions/editor-actions";
 import { obsMenu } from "@/monitors/menus";
@@ -153,6 +154,7 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     actionItem("service.restart", t),
     actionItem("service.upload", t),
     ...runtimeMenu(envId, id),
+    ...backendMenu(envId, id),
     sep,
     ...[nodeConnectMenu(envId, id)].filter((m): m is MenuEntry => !!m),
     ...obsMenu(id),

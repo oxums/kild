@@ -2,12 +2,15 @@
 // keyboard: each confirms what is dangerous, updates the cache from the
 // answer and explains failures with the server's what/why/fix.
 import { Camera, Clock, Copy, KeyRound, Pause, Play, Plug, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { createElement } from "react";
+import { ApiError } from "@/api/api";
 import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
 import { sandboxesApi, type Sandbox, type SandboxSnapshot } from "./api";
-import { can, minutesLabel, parseMinutes } from "./logic";
+import { BackendMessage } from "./BackendMessage";
+import { can, messageParts, minutesLabel, parseMinutes } from "./logic";
 import { dropSandbox, dropSnapshot, putSandbox, putSnapshot } from "./queries";
 import { openSandboxSsh } from "./SandboxSsh";
 
@@ -56,10 +59,45 @@ export async function deleteSandbox(s: Sandbox): Promise<boolean> {
     hold: s.state === "running" || s.state === "paused",
   });
   if (!ok) return false;
-  await toast.promise(sandboxesApi.remove(s.id), {
-    loading: `Deleting ${s.name}…`,
-    success: () => (dropSandbox(s.environmentId, s.id), { title: `${s.name} deleted` }),
-    error: `Couldn't delete ${s.name}`,
+  try {
+    await toast.promise(sandboxesApi.remove(s.id), {
+      loading: `Deleting ${s.name}…`,
+      success: () => (dropSandbox(s.environmentId, s.id), { title: `${s.name} deleted` }),
+      error: `Couldn't delete ${s.name}`,
+    });
+  } catch (e) {
+    // Its backend could not delete it (delete_failed): offer to forget it.
+    if (e instanceof ApiError && e.code === "delete_failed") return removeAnyway(s, e.detail ?? e.message);
+    throw e;
+  }
+  return true;
+}
+
+/** Forgets a sandbox its backend cannot delete, after saying what stays on the host and how to remove it there. */
+async function removeAnyway(s: Sandbox, why: string): Promise<boolean> {
+  const ok = await confirm({
+    title: `Remove ${s.name} from Kild anyway?`,
+    body: createElement(BackendMessage, { lead: "Its backend could not delete it. Kild forgets the sandbox; whatever is left of it stays on the host until you remove it there.", text: why }),
+    confirmLabel: "Remove anyway",
+    danger: true,
+    hold: true,
+  });
+  if (!ok) return false;
+  const commands = messageParts(why)
+    .filter((p) => p.command)
+    .map((p) => p.text)
+    .join("\n");
+  await toast.promise(sandboxesApi.remove(s.id, true), {
+    loading: `Removing ${s.name}…`,
+    success: () => (
+      dropSandbox(s.environmentId, s.id),
+      {
+        title: `${s.name} removed from Kild`,
+        description: "What its backend could not delete is still on the host.",
+        action: commands ? { label: "Copy cleanup commands", onClick: () => copy(commands, "Cleanup commands") } : undefined,
+      }
+    ),
+    error: `Couldn't remove ${s.name}`,
   });
   return true;
 }

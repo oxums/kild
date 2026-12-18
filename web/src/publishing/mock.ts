@@ -23,6 +23,8 @@ interface MockPublisher extends PublisherView {
   /** The * record Kild didn't make (n/cf), until replaced. */
   foreign?: string;
   haveCertificate?: boolean;
+  /** DNS-free (D137): when the admin's * record "appears" (the mock verifies it then). */
+  recordAt?: number;
 }
 
 interface State {
@@ -54,6 +56,7 @@ const seed = (): State => ({
       certificate: "ok",
       dnsRecords: 41,
       dnsRecordsKild: 3,
+      recordTarget: "6f1c2a9e-4b7d-4e0a-9a51-3c2d8e7f1b04.cfargotunnel.com",
       problems: [],
     },
     {
@@ -92,7 +95,28 @@ const view = (chain: { projectId?: string; environmentId?: string } = {}): Publi
     sandboxVia: state.sandboxVia || state.via,
     exposureOnly: true,
     stale,
-    publishers: state.publishers.map(({ zone: _z, foreign: _f, haveCertificate: _h, ...p }) => p),
+    publishers: state.publishers.map(({ zone: _z, foreign: _f, haveCertificate: _h, recordAt, ...p }) => {
+      if (!p.dnsFree) return p;
+      // DNS-free: the admin's record "appears" a little after the switch, so the card shows Not found → Verified.
+      const made = recordAt !== undefined && Date.now() >= recordAt;
+      return {
+        ...p,
+        wildcardRecord: made ? "ok" : "missing",
+        problems: made
+          ? p.problems
+          : [
+              ...(p.problems ?? []),
+              {
+                code: "wildcard_record_missing",
+                severity: "error",
+                what: `Cloudflare has no *.${p.base} record`,
+                why: "DNS-free mode: Kild makes no DNS records, so names under the wildcard don't reach the tunnel until you create it.",
+                fix: `In Cloudflare › DNS › Records, add: Type CNAME, Name *.${p.base}, Target ${p.recordTarget}, Proxy status Proxied.`,
+                command: `*.${p.base} CNAME ${p.recordTarget} (proxied)`,
+              },
+            ],
+      };
+    }),
   });
 };
 
@@ -219,7 +243,7 @@ function checksFor(via: string | undefined, create: PublishCreate | undefined, w
     const c = cfg(create);
     const zone = (c.zone ?? "").trim().toLowerCase();
     if (!zone) throw new ApiError(422, "Which zone?", "Type the Cloudflare zone (the domain), like example.com.", "invalid");
-    return cfChecks({ token: c.apiToken ?? "", zone, wildcard: c.wildcard ?? "", foreign: zone === "example.org" ? undefined : `*.${wildcardBase(c.wildcard)} A 203.0.113.7`, haveCertificate, existing: false });
+    return cfChecks({ token: c.apiToken ?? "", zone, wildcard: c.wildcard ?? "", foreign: zone === "example.org" || c.dnsFree ? undefined : `*.${wildcardBase(c.wildcard)} A 203.0.113.7`, haveCertificate, existing: false });
   }
   if (create?.component === "n/ts") {
     const c = cfg(create);
@@ -274,7 +298,15 @@ export function mockPublishingApi(checkDelay = 900): PublishingApi {
           example: `https://web-ab12.${base}`,
           problems: [],
           ...(cf
-            ? { wildcard: `*.${base}`, zone: c.zone, certificate: base === c.zone ? "ok" : "unknown", dnsRecords: 12, dnsRecordsKild: 1, foreign: `*.${base} A 203.0.113.7` }
+            ? {
+                wildcard: `*.${base}`,
+                zone: c.zone,
+                certificate: base === c.zone ? "ok" : "unknown",
+                dnsRecords: 12,
+                dnsRecordsKild: c.dnsFree ? 0 : 1,
+                recordTarget: "0b9e7d4c-2f1a-4c3b-8e6d-5a4f3e2d1c0b.cfargotunnel.com",
+                ...(c.dnsFree ? { dnsFree: true, recordAt: Date.now() + 20_000 } : { foreign: `*.${base} A 203.0.113.7` }),
+              }
             : { certificatesWeek: 0, certificateLimit: 50 }),
         });
       }
@@ -294,6 +326,20 @@ export function mockPublishingApi(checkDelay = 900): PublishingApi {
             p.haveCertificate = e.haveCertificate;
             if (p.certificate !== "ok") p.certificate = e.haveCertificate ? "override" : "unknown";
           }
+        }
+        if (e.dnsFree !== undefined) {
+          // The server asks only when names outside the wildcard would stop; the mock's tunnel always has one (api.example.com).
+          if (e.dnsFree && !p.dnsFree && !body.confirm)
+            throw new ApiError(
+              428,
+              "Confirmation required",
+              `Turning DNS-free on for ${p.name} stops publishing 1 name(s) the wildcard *.${p.base} doesn't cover: api.example.com. Kild publishes only names one label under the wildcard in DNS-free mode. Move generated names under the wildcard first (POST /v1/publishing/migrate), or repeat the request with "confirm": true to go ahead.`,
+              "confirmation_required",
+            );
+          if (e.dnsFree && !p.base) throw new ApiError(409, "DNS-free mode needs a wildcard", "Kild publishes only names under the * record you made, and none is set. Set a wildcard first.", "wildcard_shape");
+          p.dnsFree = e.dnsFree || undefined;
+          p.recordAt = e.dnsFree ? Date.now() + 20_000 : undefined;
+          if (e.dnsFree) p.foreign = undefined; // the admin's own record replaces it
         }
         if (e.replaceWildcardRecord) {
           p.foreign = undefined;

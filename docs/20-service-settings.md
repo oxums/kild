@@ -59,6 +59,23 @@ When a deployment's source (commit and root directory) matches an image already 
 | `runAsUser` | The user the process runs as instead of the image's `USER`: a name or uid, optionally `:group` (Compose's `user:`, Railway's `RAILWAY_RUN_UID`). See [Volume permissions](#volume-permissions). |
 | `volumeOwner` | `uid` or `uid:gid` that owns a new volume's files. See [Volume permissions](#volume-permissions). |
 
+### Container backend
+
+The picker at the top of Deploy chooses the container backend instance the service runs on (services, databases and cron jobs; functions choose a runner instead). **Default** names the instance it resolves to now and where that comes from: the environment's `backend` binding, `deploy.instance.c`, the instance marked default, or the only enabled one. Each other row is an instance with its component's icon and what it trades: `c/container` is fastest and shares the host's kernel; `c/gvisor` puts a user-space kernel in between (strongest isolation, slower system calls and disk I/O); `c/docker` runs on an existing Docker or Podman daemon with its own networks and named volumes. The card's context menu has the same choices under **Container backend ›**.
+
+A backend that can't run the service is listed but disabled, with why and how to fix it:
+
+| Reason | Fix |
+|---|---|
+| The instance is turned off | Turn it on in Settings → Components, or pick another |
+| An admin restricted it to other projects | Ask for access in Settings → Components → the instance → Access |
+| It can't join the environment's private network (it lacks `netns`: `c/docker` next to `net/bridge`) | Pick `c/container` or `c/gvisor` |
+| It can't mount volumes and the service has some | Detach them, or pick a backend with volume support |
+
+The API refuses the same choices (422 `backend_unusable`, `backend_unknown`). A choice that works but has consequences asks first: moving a service with volumes between backends that keep volume data differently (`c/container` and `c/gvisor` share the volume driver's directories; `c/docker` keeps Docker named volumes) starts it on empty volumes there, so back them up and restore them after the switch.
+
+The change is staged with the other settings (the line under the picker says what moves and when) and needs a deploy. That deploy starts the new replicas on the new backend; the old deployment is stopped on the backend it ran on (its snapshot records it), after the overlap, or first when the service has a volume. Logs, metrics, the shell and the file browser follow the deployment that serves, so they move with it. `GET /v1/resources/{id}/backends` lists the choices with `usable`, `reason` and `warnings`; stage `{"op": "update", "resourceId": "…", "patch": {"bindings": {"backend": "agent:gvisor"}}}` to bind one, `null` to return to Default.
+
 ### Liveness checks
 
 Without them the health check only gates a new deployment. With them it keeps running, and a service that stops answering `livenessThreshold` times in a row is restarted.

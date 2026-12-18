@@ -1,11 +1,13 @@
 // THE REST SEAM. Every REST call the UI makes goes through `KildApi`.
 // `http.ts` implements it against the Go server with the OpenAPI-generated
 // client (src/gen/api); `mock/api.ts` implements it in the browser.
+import type { FixHint } from "@/fixes/logic";
 import type { LogEntry } from "@/live/logs";
 import type { ResolvedSetting, SettingDef, SettingScope } from "@/settings/types";
 import type {
   PortTest,
   ActivityItem,
+  BackendChoices,
   Changeset,
   ComponentApplyResult,
   ComponentCatalogItem,
@@ -63,6 +65,8 @@ export interface ResourcePatch {
   files?: FileMountInput[];
   /** Replaces the services it starts after ([] clears them); the server refuses cycles. */
   dependsOn?: Dependency[];
+  /** Binding edits, aspect → component instance id; null returns it to the default. Only `backend` (D136). */
+  bindings?: Record<string, string | null>;
 }
 
 export interface LogQuery {
@@ -243,10 +247,14 @@ export interface KildApi {
   /** Uploads log text to a paste service through the server (dryRun: only counts what would be sent). */
   shareLogs(resourceId: ID, input: { provider: string; text: string; title?: string; redact: boolean; dryRun?: boolean }): Promise<ShareResult>;
 
+  /** The container backends a resource can run on, each usable or not with the reason (D136). Not admin-only. */
+  backends(resourceId: ID): Promise<BackendChoices>;
+
   // components (admin)
   components(): Promise<ComponentInstance[]>;
   component(id: ID): Promise<{ instance: ComponentInstance; transitions: ComponentTransition[] }>;
-  configureComponent(id: ID, config: Record<string, unknown>): Promise<ComponentInstance>;
+  /** `confirm`: go ahead with a change the server asked to confirm (428 confirmation_required, e.g. n/cf DNS-free dropping names). */
+  configureComponent(id: ID, config: Record<string, unknown>, confirm?: boolean): Promise<ComponentInstance>;
   testComponent(id: ID, config: Record<string, unknown>): Promise<{ ok: boolean; message: string }>;
   /**
    * Enable (start and keep running) or disable (stop and keep stopped). Disabling the default of a kind
@@ -286,12 +294,15 @@ export class ApiError extends Error {
   readonly code?: string;
   /** Seconds until a rate-limited request may be retried (429: problem retryAfterSeconds or Retry-After). */
   readonly retryAfter?: number;
-  constructor(status: number, title: string, detail?: string, code?: string, retryAfter?: number) {
+  /** A known failure (D146, problem `hint`): what it is, why, and the steps that fix it. */
+  readonly hint?: FixHint;
+  constructor(status: number, title: string, detail?: string, code?: string, retryAfter?: number, hint?: FixHint) {
     super(title);
     this.status = status;
     this.detail = detail;
     this.code = code;
     this.retryAfter = retryAfter;
+    this.hint = hint;
   }
 }
 

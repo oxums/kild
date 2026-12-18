@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -37,6 +38,7 @@ import (
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
 	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/plugins/ingress/internal/base"
+	"github.com/lu2000luk/kild/plugins/ingress/internal/front"
 	"github.com/lu2000luk/kild/plugins/internal/reclaim"
 	"github.com/lu2000luk/kild/plugins/internal/state"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -45,28 +47,37 @@ import (
 
 const ID = "n/cf"
 
+var accountIDRe = regexp.MustCompile(`^[0-9a-fA-F]{32}$`)
+
 func init() { sdk.Register(ID, New) }
 
 // Config is the instance config.
 type Config struct {
-	APIToken       string `json:"apiToken"`
-	Zone           string `json:"zone"`
-	RouterURL      string `json:"routerUrl"`
-	Connector      string `json:"connector"`
-	Cloudflared    string `json:"cloudflaredPath"`
-	TunnelName     string `json:"tunnelName"`
-	DeepNames      bool   `json:"allowDeepNames"`
-	APIBase        string `json:"apiBase"`
-	RetrySeconds   int    `json:"retrySeconds"`
-	TimeoutSeconds int    `json:"requestTimeoutSeconds"`
-	RestartSeconds int    `json:"restartSeconds"`
-	StatusMillis   int    `json:"statusMillis"`
+	APIToken  string `json:"apiToken"`
+	Zone      string `json:"zone"`
+	RouterURL string `json:"routerUrl"`
+	Connector string `json:"connector"`
+	// D140: the origin front cloudflared sends requests to.
+	OriginListen   string   `json:"originListen"`
+	OriginSources  []string `json:"originSources"`
+	OriginHeader   int      `json:"originHeaderSeconds"`
+	Cloudflared    string   `json:"cloudflaredPath"`
+	TunnelName     string   `json:"tunnelName"`
+	DeepNames      bool     `json:"allowDeepNames"`
+	APIBase        string   `json:"apiBase"`
+	RetrySeconds   int      `json:"retrySeconds"`
+	TimeoutSeconds int      `json:"requestTimeoutSeconds"`
+	RestartSeconds int      `json:"restartSeconds"`
+	StatusMillis   int      `json:"statusMillis"`
 	// D126: generated names under one wildcard ("*.apps.example.com").
 	Wildcard        string `json:"wildcard"`
 	ReplaceWildcard bool   `json:"replaceWildcardRecord"`
 	HaveCertificate bool   `json:"haveCertificate"`
 	CertCheckMins   int    `json:"certCheckMinutes"`
 	RecordWarn      int    `json:"recordWarn"`
+	// D137: the admin made the * record; Kild never writes DNS.
+	DNSFree   bool   `json:"dnsFree"`
+	AccountID string `json:"accountId"`
 }
 
 var instanceSchema = []byte(`{
@@ -80,12 +91,23 @@ var instanceSchema = []byte(`{
     "zone": {"type": "string", "default": "", "title": "Zone",
       "description": "The domain on Cloudflare that services are published under, like example.com. Services get names one level below it (app.example.com).",
       "x-ui": {"group": "Cloudflare", "order": 2, "placeholder": "example.com"}},
+    "accountId": {"type": "string", "default": "", "title": "Account ID",
+      "description": "Only needed in DNS-free mode when the token can't read the zone and sees more than one account: the 32-character id in the dashboard's address (dash.cloudflare.com/<account id>) or on the zone's Overview page. Empty: Kild takes it from the zone, or from the only account the token sees.",
+      "x-ui": {"group": "Cloudflare", "order": 3, "advanced": true, "placeholder": "0123456789abcdef0123456789abcdef"}},
     "connector": {"type": "string", "enum": ["process", "external"], "default": "process", "title": "Connector",
       "description": "process: Kild runs cloudflared itself. external: you run cloudflared (or the Cloudflare container) with the tunnel token yourself.",
       "x-ui": {"group": "Tunnel", "order": 10, "widget": "radio"}},
     "routerUrl": {"type": "string", "default": "http://127.0.0.1:80", "title": "Router address",
-      "description": "Where the tunnel sends requests: the router's plain-HTTP side on this host. The Host header is kept, so the router picks the service.",
+      "description": "Where the tunnel's origin front forwards requests: the router's plain-HTTP side on this host. The Host header is kept, so the router picks the service.",
       "x-ui": {"group": "Tunnel", "order": 11, "advanced": true}},
+    "originListen": {"type": "string", "default": "127.0.0.1:0", "title": "Origin front address",
+      "description": "Where this tunnel's origin front listens: cloudflared sends every request here, and the front alone forwards them to the router with this tunnel's token, so a request counts as Cloudflare's only if cloudflared sent it. Port 0: a free port, kept across restarts. With an external connector on another machine, use an address of this host that machine reaches (like 10.0.0.2:8443) and add the machine to originSources.",
+      "x-ui": {"group": "Tunnel", "order": 15, "advanced": true, "placeholder": "127.0.0.1:0"}},
+    "originSources": {"type": "array", "items": {"type": "string"}, "default": ["127.0.0.1/32", "::1/128"], "title": "cloudflared connects from",
+      "description": "Addresses (CIDR) allowed to reach the origin front: this host by default. Add the address of an external cloudflared.",
+      "x-ui": {"group": "Tunnel", "order": 16, "advanced": true}},
+    "originHeaderSeconds": {"type": "integer", "default": 30, "minimum": 1, "maximum": 600, "title": "Origin front header timeout",
+      "description": "How long the origin front waits for a request's headers from cloudflared.", "x-ui": {"group": "Timing", "order": 25, "unit": "s", "advanced": true}},
     "cloudflaredPath": {"type": "string", "default": "cloudflared", "title": "cloudflared command",
       "description": "Install it from developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads (Debian or Ubuntu: the pkg.cloudflare.com apt repository).",
       "x-ui": {"group": "Tunnel", "order": 12, "advanced": true}},
@@ -97,6 +119,9 @@ var instanceSchema = []byte(`{
     "wildcard": {"type": "string", "default": "", "title": "Wildcard for generated names",
       "description": "One name pattern like *.apps.example.com (or *.example.com). Kild keeps one DNS record and one tunnel rule for every name under it, so a new generated name needs no Cloudflare call; names take one label (web-ab12.apps.example.com). A pattern deeper than the zone needs a Cloudflare certificate that covers it (Advanced Certificate Manager). Empty: one DNS record per name.",
       "x-ui": {"group": "Generated names", "order": 30, "placeholder": "*.apps.example.com"}},
+    "dnsFree": {"type": "boolean", "default": false, "title": "I made the * record myself (DNS-free)",
+      "description": "Kild never creates, changes or deletes DNS records: you create one proxied CNAME for the wildcard (like *.apps.example.com → <tunnel id>.cfargotunnel.com; Settings › Networking › Publishing shows the exact record), and Kild publishes only names one label under it. The token then needs only Account → Cloudflare Tunnel → Edit; add Zone → Zone → Read and Zone → DNS → Read so Kild can check the record. Records Kild made before stay until you delete them; turning this off makes Kild manage them again.",
+      "x-ui": {"group": "Generated names", "order": 29}},
     "replaceWildcardRecord": {"type": "boolean", "default": false, "title": "Replace a wildcard record Kild didn't make",
       "description": "Turn a * record that already exists at the wildcard (one Kild didn't make, like an A record from before the tunnel) into the tunnel's record. Set from the confirm dialog in Settings › Networking › Publishing, which shows the record. Off: Kild leaves it alone and gives each name its own record.",
       "x-ui": {"group": "Generated names", "order": 31, "advanced": true}},
@@ -132,15 +157,18 @@ type persisted struct {
 
 type exposure struct {
 	*base.Base
-	env  *sdk.Env
-	cfg  sdk.Config[Config]
-	file state.File
-	conn *connector
+	env   *sdk.Env
+	cfg   sdk.Config[Config]
+	file  state.File
+	conn  *connector
+	front *front.Front // the only address cloudflared sends to (D140)
 
 	mu          sync.Mutex
 	st          persisted
 	hostErr     map[string]string // host → why it is not published
 	hostOK      map[string]bool   // host → its DNS record points at the tunnel
+	hostNote    map[string]string // host → what to know though it is published (DNS-free: unverified)
+	wildRecord  string            // DNS-free: the * record's state (ok, missing, wrong, unknown)
 	tunnelState string            // the tunnel's status as Cloudflare reports it
 	cert        certCheck         // the wildcard's certificate, last checked
 	dnsProblems []*ingressv1.Problem
@@ -170,7 +198,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 }
 
 func newExposure(env *sdk.Env) (*exposure, error) {
-	x := &exposure{env: env, file: state.New(env.StateDir, "tunnel.json"), hostErr: map[string]string{}, hostOK: map[string]bool{},
+	x := &exposure{env: env, file: state.New(env.StateDir, "tunnel.json"), hostErr: map[string]string{}, hostOK: map[string]bool{}, hostNote: map[string]string{},
 		kick: make(chan struct{}, 1), stop: make(chan struct{})}
 	x.life, x.endLife = context.WithCancel(context.Background())
 	if err := x.file.Load(&x.st); err != nil {
@@ -184,6 +212,7 @@ func newExposure(env *sdk.Env) (*exposure, error) {
 	}
 	x.Base = b
 	x.conn = newConnector(env.Logger)
+	x.front = front.New(front.Cloudflare, env.StateDir, env.Logger)
 	return x, nil
 }
 
@@ -226,8 +255,16 @@ func validateConfig(raw json.RawMessage) *componentv1.Diagnostics {
 	if u, err := url.Parse(c.RouterURL); c.RouterURL != "" && (err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "") {
 		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/routerUrl", Code: "format", Message: "the router address is a URL like http://127.0.0.1:80"})
 	}
+	d.Errors = append(d.Errors, front.ValidateConfig(c.OriginListen, c.OriginSources)...)
 	if code, msg := checkWildcard(c.Wildcard, c.Zone); code != "" {
 		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/wildcard", Code: code, Message: msg})
+	} else if c.DNSFree && wildcardBase(c.Wildcard) == "" {
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/wildcard", Code: "required", Message: fmt.Sprintf(
+			"DNS-free mode (\"I made the * record myself\") needs a wildcard: Kild publishes only names under the * record you made. Set \"Wildcard for generated names\" (like *.apps.%s), or turn DNS-free off so Kild makes a record per name", zoneOr(c.Zone))})
+	}
+	if id := strings.TrimSpace(c.AccountID); id != "" && !accountIDRe.MatchString(id) {
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/accountId", Code: "format", Message: fmt.Sprintf(
+			"%q is not a Cloudflare account ID: it is 32 letters a-f and digits, the part after dash.cloudflare.com/ in the dashboard's address. Leave it empty to let Kild find it", id)})
 	}
 	return d
 }
@@ -235,6 +272,12 @@ func validateConfig(raw json.RawMessage) *componentv1.Diagnostics {
 func (x *exposure) configure(ctx context.Context, raw json.RawMessage) error {
 	c, err := x.cfg.Set(raw)
 	if err != nil {
+		return err
+	}
+	if err := x.front.Configure(c.RouterURL, c.OriginSources); err != nil {
+		return err
+	}
+	if err := x.front.Listen(c.OriginListen, time.Duration(max(1, c.OriginHeader))*time.Second); err != nil {
 		return err
 	}
 	x.mu.Lock()
@@ -271,6 +314,7 @@ func (x *exposure) close() {
 		<-done
 	}
 	x.conn.stop()
+	x.front.Close()
 	x.Close()
 }
 
@@ -292,7 +336,8 @@ func (x *exposure) loop() {
 		case <-x.kick:
 			apply = true
 		case <-time.After(wait):
-			apply = x.Err() != nil || x.certDue() // only a failed table (or a due certificate check) is sent again; Cloudflare rate-limits its API
+			// only a failed table, a due certificate check or a DNS-free * record still missing is sent again; Cloudflare rate-limits its API
+			apply = x.Err() != nil || x.certDue() || x.recordDue()
 		}
 		ctx, cancel := context.WithTimeout(x.life, 2*time.Minute)
 		if apply {
@@ -359,6 +404,8 @@ func (x *exposure) Check(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 				// One label under the wildcard: its record and rule are the wildcard's.
 				// The certificate is checked in Apply and shown per host, so a fixed
 				// certificate needs no new table.
+			case c.DNSFree:
+				d.Errors = append(d.Errors, &componentv1.FieldError{Path: hp, Code: "dns_free", Message: outsideWildcard(h, wb)})
 			case !c.DeepNames && strings.Count(strings.TrimSuffix(h, "."+zone), ".") > 0:
 				d.Errors = append(d.Errors, &componentv1.FieldError{Path: hp, Code: "depth", Message: fmt.Sprintf("%s is two or more levels below %s, which Cloudflare's free certificate does not cover: use one level (like %s.%s), or turn on \"Allow deeper names\" if you have Advanced Certificate Manager", h, zone, strings.ReplaceAll(strings.TrimSuffix(h, "."+zone), ".", "-"), zone)})
 			}
@@ -387,20 +434,35 @@ func (x *exposure) tag() string { return "managed by Kild (" + ID + " " + x.env.
 
 // Apply publishes s: the tunnel, its ingress rules, the DNS records and the connector.
 func (x *exposure) Apply(ctx context.Context, s *ingressv1.RouteSnapshot) error {
+	x.front.Set(x.hosts(s), s.GetExposureToken()) // first, so the front serves the new names as soon as Cloudflare does
 	c := x.cfg.Get()
 	if c.APIToken == "" || c.Zone == "" {
 		return errors.New("n/cf is not set up: set \"API token\" and \"Zone\" in Settings → Components → n/cf (" + tokenHelp + ")")
+	}
+	if c.DNSFree && wildcardBase(c.Wildcard) == "" {
+		return fmt.Errorf("n/cf is in DNS-free mode (\"I made the * record myself\") but has no wildcard, so it can publish nothing: set one in Settings › Networking › Publishing (like *.apps.%s), or turn DNS-free off", zoneOr(c.Zone))
 	}
 	a := x.api()
 	x.mu.Lock()
 	st := x.st
 	x.mu.Unlock()
+	zoneWhy := "" // DNS-free with a token that can't see the zone: why
 	if st.ZoneID == "" || st.AccountID == "" {
 		z, err := a.zone(ctx, c.Zone)
-		if err != nil {
+		switch {
+		case err == nil:
+			st.ZoneName, st.ZoneID, st.AccountID = c.Zone, z.ID, z.Account.ID
+		case c.DNSFree && zoneHidden(err):
+			// D137: a tunnel-only token sees no zone; the tunnel needs only the account.
+			acc, aerr := resolveAccount(ctx, a, c, err)
+			if aerr != nil {
+				return aerr
+			}
+			st.ZoneName, st.ZoneID, st.AccountID = c.Zone, "", acc
+			zoneWhy = fmt.Sprintf("the token can't see the zone %s (it has no Zone → Zone → Read on it)", c.Zone)
+		default:
 			return err
 		}
-		st.ZoneName, st.ZoneID, st.AccountID = c.Zone, z.ID, z.Account.ID
 	}
 	if st.TunnelID != "" {
 		if _, err := a.getTunnel(ctx, st.AccountID, st.TunnelID); err != nil && strings.Contains(err.Error(), "HTTP 404") {
@@ -429,16 +491,24 @@ func (x *exposure) Apply(ctx context.Context, s *ingressv1.RouteSnapshot) error 
 
 	wb := wildcardBase(c.Wildcard)
 	var others, cov []string
+	var outside []string // DNS-free: names the * record can't serve (Check refuses them first)
 	for _, h := range x.hosts(s) {
-		if covered(h, wb) {
+		switch {
+		case covered(h, wb):
 			cov = append(cov, h)
-		} else {
+		case c.DNSFree:
+			outside = append(outside, h)
+		default:
 			others = append(others, h)
 		}
 	}
+	origin := x.front.URL()
+	if origin == "" {
+		return errors.New("n/cf's origin front is not listening, so cloudflared would have nowhere to send requests; its config was not applied: open n/cf in Settings › Components for the reason (originListen)")
+	}
 	rules := make([]ingressRule, 0, len(others)+2)
 	for _, h := range others {
-		r := ingressRule{Hostname: h, Service: c.RouterURL}
+		r := ingressRule{Hostname: h, Service: origin}
 		if !strings.HasPrefix(h, "*.") {
 			r.OriginRequest = map[string]any{"httpHostHeader": h}
 		}
@@ -447,7 +517,7 @@ func (x *exposure) Apply(ctx context.Context, s *ingressv1.RouteSnapshot) error 
 	if wb != "" {
 		// Sent even with no name under it yet, so a new generated name needs no
 		// Cloudflare call. No httpHostHeader: cloudflared keeps the visitor's Host.
-		rules = append(rules, ingressRule{Hostname: "*." + wb, Service: c.RouterURL})
+		rules = append(rules, ingressRule{Hostname: "*." + wb, Service: origin})
 	}
 	rules = append(rules, ingressRule{Service: "http_status:404"}) // the catch-all Cloudflare requires
 	if err := x.putRules(ctx, a, st, rules); err != nil {
@@ -456,8 +526,13 @@ func (x *exposure) Apply(ctx context.Context, s *ingressv1.RouteSnapshot) error 
 	if wb != "" && x.certDue() {
 		x.checkCert(ctx, a, st.ZoneID, wb)
 	}
-	res, err := x.syncDNS(ctx, a, st, others, cov, wb, c.ReplaceWildcard)
-	if err != nil {
+	var res dnsResult
+	if c.DNSFree {
+		res = x.verifyDNS(ctx, a, st, cov, wb, zoneWhy)
+		for _, h := range outside {
+			res.hostErr[h] = outsideWildcard(h, wb)
+		}
+	} else if res, err = x.syncDNS(ctx, a, st, others, cov, wb, c.ReplaceWildcard); err != nil {
 		return err
 	}
 	if msg := x.certHostError(); msg != "" {
@@ -469,6 +544,7 @@ func (x *exposure) Apply(ctx context.Context, s *ingressv1.RouteSnapshot) error 
 	}
 	x.mu.Lock()
 	x.hostErr, x.hostOK, x.dnsProblems, x.recTotal, x.recKild = res.hostErr, res.hostOK, res.problems, res.total, res.kild
+	x.hostNote, x.wildRecord = res.hostNote, res.wildcard
 	x.mu.Unlock()
 
 	if c.Connector == "process" {
@@ -514,8 +590,10 @@ type dnsResult struct {
 	hostErr  map[string]string // host → why it is not published
 	hostOK   map[string]bool   // host → its DNS record (or the wildcard's) points at the tunnel
 	problems []*ingressv1.Problem
-	total    int // records in the zone
-	kild     int // of those, Kild's
+	total    int               // records in the zone
+	kild     int               // of those, Kild's
+	hostNote map[string]string // DNS-free: published but unverified, and why
+	wildcard string            // DNS-free: the * record's state
 }
 
 // syncDNS makes one proxied CNAME per name in others, plus one for the
@@ -591,6 +669,9 @@ func (x *exposure) syncDNS(ctx context.Context, a *api, st persisted, others, co
 		mine, foreign := split(wn)
 		wildOK := false
 		switch {
+		case mine == nil && len(foreign) == 1 && pointsAt(foreign[0], target):
+			// The admin's own record (D137: left from DNS-free mode) already serves the tunnel: keep it as it is.
+			wildOK = true
 		case len(foreign) > 0 && !replace:
 			// Kild never changes it unasked: exact records beat a wildcard, so each covered name gets one.
 			exact, fallback = append(append([]string{}, others...), cov...), true
@@ -682,11 +763,11 @@ func (x *exposure) Status(rt *ingressv1.HttpRoute) *ingressv1.RouteStatus {
 	st := &ingressv1.RouteStatus{State: ingressv1.RouteState_ROUTE_STATE_READY, CertificateReady: true, UpstreamHealthy: rt.RedirectTo != "" || live(rt)}
 	for _, h := range rt.Hosts {
 		h = strings.ToLower(h)
-		hs := &ingressv1.HostStatus{Host: h, DnsReady: x.hostOK[h], CertificateReady: true, Message: x.hostErr[h]}
+		hs := &ingressv1.HostStatus{Host: h, DnsReady: x.hostOK[h], CertificateReady: true, Message: cmp.Or(x.hostErr[h], x.hostNote[h])}
 		if !hs.DnsReady && hs.Message == "" {
 			hs.Message = "publishing the DNS record"
 		}
-		if hs.Message != "" && st.Message == "" {
+		if (!hs.DnsReady || x.hostErr[h] != "") && st.Message == "" { // a note alone keeps the route ready
 			st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_PENDING, h+": "+hs.Message
 			if x.hostErr[h] != "" {
 				st.State = ingressv1.RouteState_ROUTE_STATE_ERROR

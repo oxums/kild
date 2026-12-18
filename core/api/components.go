@@ -766,12 +766,24 @@ func (s *Server) registerComponents() {
 			Config json.RawMessage `json:"config" doc:"The new config. Secrets left out keep their stored value; null clears one."`
 		}
 	}
+	type configureIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			Config json.RawMessage `json:"config" doc:"The new config. Secrets left out keep their stored value; null clears one."`
+		}
+		Confirm bool `query:"confirm" doc:"Required to turn dnsFree on for an n/cf that publishes names outside its wildcard (they stop being published; the 428 lists them)."`
+	}
 	huma.Register(s.api, huma.Operation{OperationID: "configure-component", Method: http.MethodPut, Path: "/v1/components/{id}/config", Tags: tags,
 		Summary: "Configure a component instance", Description: "Validates, then reconfigures live or restarts, as the component supports. A rejected config keeps the old one. " +
 			"An agent:<name> instance is reconfigured through the kild agent."},
-		func(ctx context.Context, in *configIn) (*struct{ Body ComponentView }, error) {
+		func(ctx context.Context, in *configureIn) (*struct{ Body ComponentView }, error) {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
+			}
+			if rec, err := s.st.GetComponentInstance(ctx, in.ID); err == nil {
+				if err := s.dnsFreeConfirm(ctx, rec, in.Body.Config, in.Confirm, "?confirm=true"); err != nil { // D137
+					return nil, err
+				}
 			}
 			if strings.HasPrefix(in.ID, deploy.AgentPrefix) {
 				v, err := s.configureAgent(ctx, in.ID, in.Body.Config)

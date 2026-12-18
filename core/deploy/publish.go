@@ -2,8 +2,13 @@ package deploy
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/netip"
 	"slices"
 	"strings"
@@ -45,8 +50,16 @@ var (
 		config.Desc("Tunnel names only through the tunnel", "Names published through Cloudflare Tunnel or Tailscale answer only connections from the tunnel (net.publish.exposure_sources), "+
 			"never a request sent straight to this server's router with a forged Host, which would skip Cloudflare Access or tailnet access controls. The router answers those with 421."))
 	SetExposureSources = config.NewString("net.publish.exposure_sources", "127.0.0.1/32, ::1/128", config.GroupOf("Networking"), config.IsAdvanced(),
-		config.Desc("Where tunnels connect from", "Addresses (CIDR, separated by commas) cloudflared and tailscaled connect to the router from. "+
-			"Add the address of a cloudflared you run on another machine (n/cf Connector: external), e.g. kild config set net.publish.exposure_sources \"127.0.0.1/32, ::1/128, 10.0.0.5/32\"."))
+		config.Desc("Where tunnels connect from", "Addresses (CIDR, separated by commas) the exposures' origin fronts connect to the router from: this host, where n/cf and n/ts run. "+
+			"A cloudflared you run on another machine (n/cf Connector: external) connects to n/cf's origin front instead: add its address to that instance's originSources. "+
+			"Add an address here only when the router runs on another machine than Kild, e.g. kild config set net.publish.exposure_sources \"127.0.0.1/32, ::1/128, 10.0.0.5/32\"."))
+	SetExposureKey = config.NewString("net.publish.exposure_key", "", config.IsSecret(), config.IsAdvanced(), config.GroupOf("Networking"),
+		config.Desc("Tunnel origin key", "Signs the token each exposure's origin front sends the router (X-Kild-Exposure), so a request counts as coming through Cloudflare Tunnel only if cloudflared sent it, "+
+			"and through Tailscale only if tailscaled did. Generated on first use. Changing it changes every token; the next route sync hands the routers and exposures the new ones."))
+	SetPassVisitor = config.NewBool("net.publish.pass_visitor", true, config.GroupOf("Networking"),
+		config.Desc("Pass the visitor's address to services", "On names published through Cloudflare Tunnel or Tailscale, services get the visitor's address in X-Forwarded-For and X-Real-IP "+
+			"(and X-Forwarded-Proto as the visitor used it), taken only from requests that carry the tunnel's token. Off: they get the router's usual headers, where the visitor is 127.0.0.1 (the tunnel's origin front), "+
+			"and X-Kild-Client-Ip as D140 left it. Turn it off only for a service that reads X-Kild-Client-Ip itself. Caddy (n/caddy) only, for now."))
 	SetPublishCheckTimeout = config.NewDuration("net.publish.check_timeout", 20*time.Second, config.GroupOf("Networking"), config.IsAdvanced(), config.UnitOf("ms"), config.Range(1000, 300_000),
 		config.Desc("Publishing check timeout", "How long Check in Settings › Networking › Publishing may take (it asks Cloudflare or Tailscale)."))
 	SetPublishCapsTimeout = config.NewDuration("net.publish.capabilities_timeout", 2*time.Second, config.GroupOf("Networking"), config.IsAdvanced(), config.UnitOf("ms"), config.Range(100, 60_000),
@@ -62,6 +75,7 @@ type Publisher struct {
 	Enabled   bool   `json:"enabled"`
 	Base      string `json:"base" doc:"New names are <label>.<base>. Empty: it can't make names now (see why)."`
 	Wildcard  string `json:"wildcard,omitempty" doc:"n/cf: its wildcard, like *.apps.example.com."`
+	DNSFree   bool   `json:"dnsFree,omitempty" doc:"n/cf in DNS-free mode (D137): the admin made the * record; Kild never touches DNS and publishes only names one label under the wildcard."`
 	Why       string `json:"why,omitempty" doc:"Why it can't make names now and how to fix it."`
 }
 
@@ -70,6 +84,7 @@ type publishState struct {
 	mu        sync.Mutex
 	tsBase    map[string]string   // n/ts instance → its tailnet's MagicDNS name, last known
 	ruleHosts map[string][]string // isolate function resource id → hosts whose router rules route to it
+	self      map[string]string   // exposure id → why Kild's own route was left out of the last sync (self.go, D138)
 }
 
 // PublishKind is the kind of publisher an instance is ("" when it is none).
@@ -95,6 +110,14 @@ func CFWildcardBase(ci *domain.ComponentInstance) string {
 		return ""
 	}
 	return normalBase(c.Wildcard)
+}
+
+// CFDNSFree: the n/cf instance is in DNS-free mode (D137, its dnsFree setting).
+func CFDNSFree(ci *domain.ComponentInstance) bool {
+	var c struct {
+		DNSFree bool `json:"dnsFree"`
+	}
+	return ci != nil && json.Unmarshal(ci.Config, &c) == nil && c.DNSFree
 }
 
 func normalBase(w string) string {
@@ -140,7 +163,7 @@ func (e *Engine) publisher(ctx context.Context, ci *domain.ComponentInstance) Pu
 	case !ci.Enabled:
 		p.Why = fmt.Sprintf("%s %s is disabled, so it can't publish new names. Enable it in Settings › Components, or publish through another.", ci.Component, ci.Name)
 	case p.Kind == "cf":
-		p.Base = CFWildcardBase(ci)
+		p.Base, p.DNSFree = CFWildcardBase(ci), CFDNSFree(ci)
 		if p.Base != "" {
 			p.Wildcard = "*." + p.Base
 		} else {
@@ -321,11 +344,79 @@ func claimRoutes(tables map[string]*ingressv1.RouteSnapshot, exposures map[strin
 // ExposureGuardID is the rule that keeps exposure routes to the exposure.
 const ExposureGuardID = "kild-exposure-only"
 
+// ExposureStripID is the rule that removes the exposure's token before a
+// request reaches a service.
+const ExposureStripID = "kild-exposure-strip"
+
+var exposureKey struct {
+	sync.Mutex
+	mem string // the key when it couldn't be stored, so tokens stay the same until a restart
+}
+
+// ExposureToken is the token exposure id's origin front sends the router in
+// X-Kild-Exposure (D140): HMAC-SHA256 of the id under net.publish.exposure_key,
+// which is generated on first use.
+func ExposureToken(cfg *config.Resolver, id string) string {
+	exposureKey.Lock()
+	k := SetExposureKey.Reveal(cfg, config.Instance)
+	if k == "" {
+		if exposureKey.mem == "" {
+			b := make([]byte, 32)
+			_, _ = rand.Read(b)
+			exposureKey.mem = hex.EncodeToString(b)
+			if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, SetExposureKey.Key, exposureKey.mem, "system"); err != nil {
+				slog.Warn("could not store net.publish.exposure_key; exposure tokens change at the next restart", "err", err)
+			}
+		}
+		k = exposureKey.mem
+	}
+	exposureKey.Unlock()
+	m := hmac.New(sha256.New, []byte(k))
+	m.Write([]byte("kild-exposure:" + id))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// tokenExposures gives every enabled exposure its token (RouteSnapshot.exposure_token).
+func (e *Engine) tokenExposures(tables map[string]*ingressv1.RouteSnapshot, exposures map[string]bool) {
+	for id, on := range exposures {
+		if !on {
+			continue
+		}
+		if tables[id] == nil {
+			tables[id] = &ingressv1.RouteSnapshot{}
+		}
+		tables[id].ExposureToken = ExposureToken(e.cfg, id)
+	}
+}
+
 // guardExposureRoutes puts the exposure-only rule first on every route that
 // carries an exposure (net.publish.exposure_only): a request that reaches the
-// router's plain-HTTP port from anywhere but the exposures' addresses gets
-// 421, so a forged Host can't skip Cloudflare Access or the tailnet.
+// router's plain-HTTP port from anywhere but the exposures' addresses, or
+// without the token of the route's own exposure (D140: it came through
+// another connector, or straight to the router), gets 421, so a forged Host
+// can't skip Cloudflare Access or the tailnet. Then, on every exposure route
+// but Kild's own (whose tunnel door checks the token itself), a rule removes
+// the token so services never see it. With net.publish.pass_visitor (D142)
+// those routes also carry their exposure's token, so the router passes the
+// visitor's address on only for requests that came through the exposure.
 func (e *Engine) guardExposureRoutes(tables map[string]*ingressv1.RouteSnapshot, exposures map[string]bool) {
+	strip := router.Rule{ID: ExposureStripID, Name: "Remove the tunnel's token",
+		Then: router.Action{Type: "headers", Headers: []router.HeaderOp{{Where: "request", Op: "remove", Name: router.ExposureHeader}}}}
+	pass := SetPassVisitor.Get(e.cfg, config.Instance)
+	for id, t := range tables {
+		if exposures[id] {
+			continue
+		}
+		for _, r := range t.HttpRoutes {
+			if r.Exposure == "" || strings.HasPrefix(r.Id, SelfRouteID("")) {
+				continue
+			}
+			r.RulesJson = prependRule(r.RulesJson, strip)
+			if pass {
+				r.ExposureToken = ExposureToken(e.cfg, r.Exposure)
+			}
+		}
+	}
 	if !SetExposureOnly.Get(e.cfg, config.Instance) {
 		return
 	}
@@ -358,20 +449,29 @@ func (e *Engine) guardExposureRoutes(tables map[string]*ingressv1.RouteSnapshot,
 				host = r.Hosts[0]
 			}
 			guard := router.Rule{ID: ExposureGuardID, Name: "Only through the tunnel",
-				When: &router.Cond{Not: true, Field: "ip", Op: "cidr", Values: cidrs},
-				Then: router.Action{Type: "block", Status: 421, Body: "Kild: " + host + " is published through " + r.Exposure + " (Cloudflare Tunnel or Tailscale); this server's router does not serve it directly. " +
-					"Open https://" + host + " instead. If your tunnel connector runs on another machine, add its address to net.publish.exposure_sources.\n"}}
-			var rs []router.Rule
-			if r.RulesJson != "" {
-				if err := json.Unmarshal([]byte(r.RulesJson), &rs); err != nil {
-					rs = nil // unreadable rules are refused by the router anyway; the guard still goes on
-				}
-			}
-			if len(rs) > 0 && rs[0].ID == ExposureGuardID {
-				continue
-			}
-			raw, _ := json.Marshal(append([]router.Rule{guard}, rs...))
-			r.RulesJson = string(raw)
+				When: &router.Cond{Not: true, All: []router.Cond{
+					{Field: "ip", Op: "cidr", Values: cidrs},
+					{Field: "header", Key: router.ExposureHeader, Op: "equals", Value: ExposureToken(e.cfg, r.Exposure)},
+				}},
+				Then: router.Action{Type: "block", Status: 421, Body: "Kild: " + host + " is published through " + r.Exposure + " (Cloudflare Tunnel or Tailscale), and this request did not come through it: " +
+					"it came straight to this server's router, or through another tunnel. Open https://" + host + " instead. " +
+					"If your tunnel's origin front runs on another machine, add its address to net.publish.exposure_sources.\n"}}
+			r.RulesJson = prependRule(r.RulesJson, guard)
 		}
 	}
+}
+
+// prependRule puts rule first in a route's rules, unless they have it already.
+func prependRule(rulesJSON string, rule router.Rule) string {
+	var rs []router.Rule
+	if rulesJSON != "" {
+		if err := json.Unmarshal([]byte(rulesJSON), &rs); err != nil {
+			rs = nil // unreadable rules are refused by the router anyway; the guard still goes on
+		}
+	}
+	if slices.ContainsFunc(rs, func(r router.Rule) bool { return r.ID == rule.ID }) {
+		return rulesJSON
+	}
+	raw, _ := json.Marshal(append([]router.Rule{rule}, rs...))
+	return string(raw)
 }

@@ -137,7 +137,8 @@ func TestFetchFromFile(t *testing.T) {
 
 func TestWorkbenchPage(t *testing.T) {
 	var buf bytes.Buffer
-	err := WriteWorkbench(&buf, Workbench{Base: "/editor/vscode/abc", ExtPath: "/editor/ext/123", FunctionID: "res_1", Name: `</script><script>alert(1)</script>`, Dashboard: "/p/x", Dark: true})
+	err := WriteWorkbench(&buf, Workbench{Base: "/editor/vscode/abc", ExtPath: "/editor/ext/123", FunctionID: "res_1", Name: `</script><script>alert(1)</script>`, Dashboard: "/p/x", Dark: true,
+		SamePath: "/editor/webview/abc", ProbeMs: 2000})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +146,8 @@ func TestWorkbenchPage(t *testing.T) {
 	if strings.Contains(page, "<script>alert(1)") {
 		t.Fatal("the function name was not escaped")
 	}
-	for _, want := range []string{`"kild.functionId":"res_1"`, "/editor/vscode/abc/out/vs/loader.js", "Default Dark Modern", `"scheme":"kildfn"`, "webviewEndpoint", "{{uuid}}.localhost"} {
+	for _, want := range []string{`"kild.functionId":"res_1"`, "/editor/vscode/abc/out/vs/loader.js", "Default Dark Modern", `"scheme":"kildfn"`, "webviewEndpoint",
+		`<script src="/editor/ext/123/media/boot.js"></script>`, "boot.installSubtle()", `same: "/editor/webview/abc"`, " 2000 , fetch)", `s.src = "/editor/vscode/abc" + "/out/vs/code/browser/workbench/workbench.js"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %s", want)
 		}
@@ -163,6 +165,16 @@ func TestWorkbenchPage(t *testing.T) {
 	}
 	if strings.Contains(page, "loader.js") {
 		t.Error("ESM page loads the AMD loader")
+	}
+	if !strings.Contains(page, "await window.kildWebview;\nconst config") {
+		t.Error("the ESM page starts VS Code before it knows where webviews load from")
+	}
+	if strings.Contains(page, "vscode-cdn.net") {
+		t.Error("the page names Microsoft's CDN without functions.editor.webview_origin cdn")
+	}
+	buf.Reset()
+	if err := WriteWorkbench(&buf, Workbench{Base: "/b", ESM: true, ExtPath: "/e", FunctionID: "res_1", Name: "fn", Webview: "cdn"}); err != nil || !strings.Contains(buf.String(), "vscode-cdn.net/stable/{{commit}}/") {
+		t.Errorf("cdn: %v", err)
 	}
 	rec := httptest.NewRecorder()
 	WriteNotice(rec, Notice{Title: "T", Body: "<b>", Status: "/v1/function-editor", Back: "/"})

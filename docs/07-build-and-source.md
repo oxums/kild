@@ -160,6 +160,19 @@ Cloning, path matching and deploy triggering are core code, so every provider be
 
 GitHub App permissions: contents read and write (write only for coding tasks committing their branch, D107; clones still use read-only tokens), metadata read, pull requests read and write, commit statuses read and write, deployments read and write, checks read, actions read, email read.
 
+### The addresses forges are given (D141)
+
+Two instance settings, each defaulting to `build.public_url`, else the address the browser used:
+
+- `build.callback_url`, the callback address: the GitHub App's homepage, redirect URL (the manifest code), setup URL and sign-in callback, and the GitLab/Gitea OAuth redirect. It only has to open in the admin's browser.
+- `build.webhook_url`, the webhook address: `/webhooks/<instance>` for every forge. It must be reachable from the internet; a local address gives a new App no webhook (polling only).
+
+Both take an absolute `https://` address (`http://` only for a local test address); a path is kept, a query or fragment is refused. The Create GitHub App dialog picks them per App (the manifest operation takes `callbackUrl` and `webhookUrl`), suggests `build.public_url`, `server.public_url`, Kild's tunnel names (D138) and the browser's address, lists every URL GitHub will be given, and offers to save the choice as the settings. The manifest's `callback_urls` also carries single sign-on's own callback (`sso.redirect_base_url`, `server.public_url`) when it differs, since GitHub refuses a sign-in `redirect_uri` it wasn't given (at most 10).
+
+When GitHub's redirect lands at the callback address and the browser has no Kild session there, the server sends it on (state kept) to the address the admin started from, so the session that started the flow finishes it; the same holds for the GitLab/Gitea OAuth callback.
+
+An existing App: **Update URLs** sets its webhook URL through GitHub's API (`PATCH /app/hook/config` with the App JWT, content type `json`; the secret is kept). GitHub's API can't read or change the homepage, callback, setup and redirect URLs, so they are listed to paste on the App's settings page. `GET /app` gives the homepage (`external_url`) and the subscribed events: none means the webhook was inactive at creation, which only GitHub's page can turn on. Settings › Sources marks an App whose webhook or homepage differ. CLI: `kild sources urls [--apply]`.
+
 ### Webhooks without a public URL
 
 Offered in this order:

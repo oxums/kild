@@ -35,6 +35,7 @@ import type { Deployment, EnvironmentView, Variable } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { bindingOf } from "@/lib/binding";
 import type { SettingKey } from "@/settings/defs.gen";
+import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { cardLinks, openUrl } from "@/canvas/domains";
@@ -85,10 +86,10 @@ export const panelTabs = [
 
 const tabKey = (n: number) => `ui.shortcuts.panel_tab_${n}` as SettingKey;
 
-/** The live binding of a panel tab, for its tooltip. */
-export const panelTabShortcut = (tab: string) => {
+/** The live binding of a panel tab, for its tooltip (in render pass `get` from useSettingReader). */
+export const panelTabShortcut = (tab: string, get = getSetting) => {
   const i = panelTabs.findIndex((t) => t.tab === tab);
-  return i < 0 ? undefined : bindingOf(tabKey(i + 1));
+  return i < 0 ? undefined : bindingOf(tabKey(i + 1), get);
 };
 
 const tabActions: Action[] = panelTabs.map((t, i) => ({

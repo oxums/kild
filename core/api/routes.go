@@ -26,6 +26,7 @@ func (s *Server) register() {
 	s.registerBuild()
 	s.registerSources()        // GitHub App status, repository picker, connect your account (ops_sources.go)
 	s.registerSourcesForge()   // GitLab/Gitea OAuth sign-in, g/git deploy keys (ops_sources_forge.go)
+	s.registerGitHubURLs()     // the addresses forges call back and deliver webhooks on (ops_github_urls.go)
 	s.registerEnvsCopy()       // duplicate and sync environments (ops_envs_copy.go)
 	s.registerEnvsProtection() // change requests for protected environments (ops_envs_protection.go)
 	s.registerPreviews()       // PR environments (ops_previews.go); after registerBuild
@@ -46,6 +47,7 @@ func (s *Server) register() {
 	s.registerStatusPage() // public status page and incidents (ops_status.go)
 	s.registerDatabase()
 	s.registerDatabaseImage() // ops_db_image.go: image switches and type changes (D113)
+	s.registerBackends()      // ops_backends.go: the container backend a resource runs on (D136)
 	s.registerTeam()
 	s.registerSSO()
 	s.registerAudit()
@@ -78,6 +80,7 @@ func (s *Server) register() {
 	s.registerPackages()        // drop-in component packages (ops_packages.go, D99)
 	s.registerFlags()           // platform feature flags (ops_flags.go, D100)
 	s.registerAI()              // model providers, assistant, coding tasks, MCP (ops_ai.go); after registerSandboxes
+	s.registerFixes()           // known failures and their fixes (ops_fixes.go, D146)
 	s.registerEvents()
 	s.registerUpdate()
 	s.registerLive()

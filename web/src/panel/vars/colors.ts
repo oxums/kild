@@ -12,13 +12,14 @@ export const TONE = {
   problem: "var(--color-danger)",
 } as const;
 
-export const resourceColor = (r: CatalogResource) => brandColor(r.icon, r.name);
+// In render pass `color` from useBrandColors, so a list follows theme and logo changes.
+export const resourceColor = (r: CatalogResource, color = brandColor) => color(r.icon, r.name);
 
-export function refColor(a: Analyzed, selfId: string): string {
+export function refColor(a: Analyzed, selfId: string, color = brandColor): string {
   if (a.problem) return TONE.problem;
   if (a.token.kind === "fn") return TONE.fn;
   if (a.target?.shared) return TONE.shared;
-  if (a.target?.resource && a.target.resource.id !== selfId) return resourceColor(a.target.resource);
+  if (a.target?.resource && a.target.resource.id !== selfId) return resourceColor(a.target.resource, color);
   return TONE.own;
 }
 

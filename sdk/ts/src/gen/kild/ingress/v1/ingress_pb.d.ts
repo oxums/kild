@@ -512,6 +512,19 @@ export declare type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
    * @generated from field: string exposure = 22;
    */
   exposure: string;
+
+  /**
+   * On an exposure route (D142, net.publish.pass_visitor): the token of the
+   * route's exposure. On a request that carries it in X-Kild-Exposure, the
+   * router sends the upstream the visitor's address the exposure's origin
+   * front reported (X-Kild-Client-Ip) as X-Forwarded-For and X-Real-IP, and
+   * its X-Forwarded-Proto; on any other request, the peer's address. Either
+   * way X-Kild-Client-Ip and X-Kild-Exposure never reach the upstream.
+   * Empty: the router's own forwarding headers.
+   *
+   * @generated from field: string exposure_token = 23;
+   */
+  exposureToken: string;
 };
 
 /**
@@ -591,6 +604,16 @@ export declare type RouteSnapshot = Message<"kild.ingress.v1.RouteSnapshot"> & {
    * @generated from field: repeated kild.ingress.v1.L4Route l4_routes = 3;
    */
   l4Routes: L4Route[];
+
+  /**
+   * For an exposure (n/cf, n/ts; D140): the token its origin front sends the
+   * router in X-Kild-Exposure on every request. The router's
+   * kild-exposure-only rule refuses the exposure's routes without it, so a
+   * request for its hosts that came through another connector is refused.
+   *
+   * @generated from field: string exposure_token = 4;
+   */
+  exposureToken: string;
 };
 
 /**
@@ -1015,6 +1038,25 @@ export declare type ExposureStatus = Message<"kild.ingress.v1.ExposureStatus"> &
    * @generated from field: repeated string generated_bases = 9;
    */
   generatedBases: string[];
+
+  /**
+   * n/cf: the CNAME target every published name points at
+   * ("<tunnel id>.cfargotunnel.com"); empty until the tunnel exists.
+   *
+   * @generated from field: string record_target = 10;
+   */
+  recordTarget: string;
+
+  /**
+   * n/cf in DNS-free mode (D137: the admin made the * record, Kild never
+   * touches DNS): the wildcard's record as Cloudflare shows it: "ok" (a
+   * proxied CNAME to record_target), "missing", "wrong" (points elsewhere or
+   * not proxied), "unknown" (the token can't read the zone's DNS; problems
+   * say why). Empty outside DNS-free mode.
+   *
+   * @generated from field: string wildcard_record = 11;
+   */
+  wildcardRecord: string;
 };
 
 /**

@@ -73,6 +73,8 @@ type Def struct {
 	Dangerous   bool     `json:"dangerous,omitempty"` // changing it needs confirmation in the UI
 	Zero        string   `json:"zero,omitempty"`      // what 0 means, shown instead of it: "No limit"
 	Widget      string   `json:"widget,omitempty"`    // a custom control in the UI: "ai-provider", "instance:<kind>" (a component instance picker)
+	// Check validates a String value beyond its kind; its error says what is wrong and the fix.
+	Check func(string) error `json:"-"`
 }
 
 // EnvName is the environment variable that sets this key.
@@ -135,6 +137,11 @@ func (d *Def) Normalize(v any) (any, error) {
 		}
 		if d.Kind == Color && !isHexColor(s) {
 			return fail("want #rrggbb or #rrggbbaa")
+		}
+		if d.Check != nil {
+			if err := d.Check(s); err != nil {
+				return fail("%v", err)
+			}
 		}
 		return s, nil
 	case JSON:
@@ -237,18 +244,19 @@ type Option func(*Def)
 func Desc(title, description string) Option {
 	return func(d *Def) { d.Title, d.Description = title, description }
 }
-func Range(lo, hi float64) Option   { return func(d *Def) { d.Min, d.Max = &lo, &hi } }
-func StepOf(s float64) Option       { return func(d *Def) { d.Step = &s } }
-func UnitOf(u string) Option        { return func(d *Def) { d.Unit = u } }
-func In(scopes ...Scope) Option     { return func(d *Def) { d.Scopes = scopes } }
-func GroupOf(g string) Option       { return func(d *Def) { d.Group = g } }
-func ClientVisible() Option         { return func(d *Def) { d.Client = true } }
-func IsSecret() Option              { return func(d *Def) { d.Secret = true } }
-func NeedsRestart() Option          { return func(d *Def) { d.Restart = true } }
-func IsAdvanced() Option            { return func(d *Def) { d.Advanced = true } }
-func IsDangerous() Option           { return func(d *Def) { d.Dangerous = true } }
-func ZeroMeans(label string) Option { return func(d *Def) { d.Zero = label } }
-func WidgetOf(w string) Option      { return func(d *Def) { d.Widget = w } }
+func Range(lo, hi float64) Option           { return func(d *Def) { d.Min, d.Max = &lo, &hi } }
+func StepOf(s float64) Option               { return func(d *Def) { d.Step = &s } }
+func UnitOf(u string) Option                { return func(d *Def) { d.Unit = u } }
+func In(scopes ...Scope) Option             { return func(d *Def) { d.Scopes = scopes } }
+func GroupOf(g string) Option               { return func(d *Def) { d.Group = g } }
+func ClientVisible() Option                 { return func(d *Def) { d.Client = true } }
+func IsSecret() Option                      { return func(d *Def) { d.Secret = true } }
+func NeedsRestart() Option                  { return func(d *Def) { d.Restart = true } }
+func IsAdvanced() Option                    { return func(d *Def) { d.Advanced = true } }
+func IsDangerous() Option                   { return func(d *Def) { d.Dangerous = true } }
+func ZeroMeans(label string) Option         { return func(d *Def) { d.Zero = label } }
+func WidgetOf(w string) Option              { return func(d *Def) { d.Widget = w } }
+func CheckedBy(f func(string) error) Option { return func(d *Def) { d.Check = f } }
 
 func define(key string, k Kind, def any, opts []Option) *Def {
 	d := Def{Key: key, Kind: k, Default: def}

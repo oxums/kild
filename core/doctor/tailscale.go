@@ -96,7 +96,7 @@ func (p *Probe) tailscaleChecks(ctx context.Context, c tailscale.Client) []Check
 			out = append(out, Check{ID: id + ".operator", Group: GroupNetwork, Title: "Tailscale operator", Status: Warn, Value: "not " + u,
 				Detail:  "tailscaled lets only root and its operator change settings. Kild runs as " + u + ", so n/ts can't publish anything until it is the operator.",
 				Fix:     "Make " + u + " the operator once; it survives restarts.",
-				Command: "sudo tailscale set --operator=" + u})
+				Command: "sudo tailscale set --operator=" + u, Offer: OfferYes})
 		}
 	}
 	if err := st.HTTPS(); err != nil {

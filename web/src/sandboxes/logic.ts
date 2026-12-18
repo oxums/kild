@@ -90,3 +90,29 @@ export function clip(text: string, max: number): string {
   const nl = cut.indexOf("\n");
   return nl >= 0 && nl < 200 ? cut.slice(nl + 1) : cut;
 }
+
+/**
+ * A backend's message as prose and the commands it quotes in backticks, so a
+ * command gets its own line and copy button. Only quotes with a space are
+ * commands: `sandbox.command` and other names stay in the prose.
+ */
+export function messageParts(text: string): { text: string; command?: true }[] {
+  const out: { text: string; command?: true }[] = [];
+  let prose = "";
+  const flush = () => {
+    // After a command, the sentence's own ". " or ": " would start the line.
+    const t = (out.length ? prose.replace(/^[\s.,;:]+/, "") : prose).trim();
+    if (t) out.push({ text: t });
+    prose = "";
+  };
+  const bits = text.split("`");
+  bits.forEach((bit, i) => {
+    const quoted = i % 2 === 1 && i < bits.length - 1; // an odd bit with no closing backtick is prose
+    if (quoted && /\s/.test(bit.trim())) {
+      flush();
+      out.push({ text: bit.trim(), command: true });
+    } else prose += i % 2 === 1 ? "`" + bit + (quoted ? "`" : "") : bit;
+  });
+  flush();
+  return out;
+}

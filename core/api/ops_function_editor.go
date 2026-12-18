@@ -16,11 +16,13 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -607,6 +609,7 @@ func (s *Server) registerFunctionEditor() {
 
 	s.mux.HandleFunc("GET /editor/functions/{id}", s.serveEditorPage)
 	s.mux.HandleFunc("GET /editor/vscode/{key}/{path...}", s.serveEditorBuild)
+	s.mux.HandleFunc("GET /editor/webview/{key}/{file}", s.serveEditorWebview)
 	s.mux.HandleFunc("GET /editor/ext/{hash}/{path...}", s.serveEditorExt)
 	s.registerFunctionDev()
 }
@@ -692,7 +695,8 @@ func (s *Server) serveEditorPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	dir, _ := s.editorCache().Path(st.Key)
 	if err := fneditor.WriteWorkbench(w, fneditor.Workbench{Base: "/editor/vscode/" + st.Key, ESM: fneditor.ESM(dir), ExtPath: "/editor/ext/" + hash, FunctionID: id, Name: res.Name, Dashboard: back, Dark: dark,
-		Gallery: gallery, ItemURL: fneditor.SetGalleryItem.Get(s.cfg, config.Instance), Webview: strings.TrimSpace(fneditor.SetWebview.Get(s.cfg, config.Instance))}); err != nil {
+		Gallery: gallery, ItemURL: fneditor.SetGalleryItem.Get(s.cfg, config.Instance), Webview: strings.TrimSpace(fneditor.SetWebview.Get(s.cfg, config.Instance)),
+		SamePath: "/editor/webview/" + st.Key, ProbeMs: int(fneditor.SetProbeTimeout.Get(s.cfg, config.Instance) / time.Millisecond)}); err != nil {
 		s.log.Warn("function editor page", "err", err)
 	}
 }
@@ -712,7 +716,67 @@ func (s *Server) serveEditorBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable") // the key changes with the pinned build
+	if strings.HasPrefix(r.PathValue("path"), fneditor.WebviewPre) {
+		w.Header().Set("Access-Control-Allow-Origin", "*") // the editor page checks that the webview origin answers (D144)
+	}
 	http.StripPrefix("/editor/vscode/"+r.PathValue("key"), http.FileServer(http.Dir(dir))).ServeHTTP(w, r)
+}
+
+// serveEditorWebview is the same-origin webview host (D144): VS Code's
+// webview host page, patched to run on Kild's own address, for browsers that
+// cannot have an isolated webview origin (plain HTTP, a tunnel, an IP, a
+// domain without a wildcard record). Only extensions that
+// functions.editor.webview_same_origin allows get it.
+func (s *Server) serveEditorWebview(w http.ResponseWriter, r *http.Request) {
+	file := r.PathValue("file")
+	if fneditor.IsWebviewHost(r.Host) || !fneditor.WebviewFiles[file] {
+		writeProblem(w, http.StatusNotFound, "not_found", "Not a webview file", "Kild's own address serves only VS Code's webview host files here (index.html, fake.html, service-worker.js).")
+		return
+	}
+	dir, ok := s.editorCache().Path(r.PathValue("key"))
+	if !ok {
+		writeProblem(w, http.StatusNotFound, "not_found", "No such editor build", "Kild was updated or VS Code was downloaded again: reload the editor page.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
+	path := filepath.Join(dir, filepath.FromSlash(fneditor.WebviewPre), file)
+	if file != "index.html" && file != "index-no-csp.html" {
+		http.ServeFile(w, r, path)
+		return
+	}
+	host, port, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host, port = r.Host, "<Kild's port>"
+	}
+	local := port
+	if p, _ := strconv.Atoi(port); p < 1024 {
+		local = "8080" // a port anyone may listen on
+	}
+	tunnel := "ssh -L " + local + ":localhost:" + port + " you@" + host + " and open http://localhost:" + local
+	if ext := r.URL.Query().Get("extensionId"); !fneditor.SameOriginAllowed(fneditor.SetSameOrigin.Get(s.cfg, config.Instance), ext) {
+		name := cmp.Or(ext, "vscode")
+		if len(name) > 128 {
+			name = name[:128]
+		}
+		fneditor.WriteNotice(w, fneditor.Notice{Title: "This view needs an address of its own", Dark: true, HTTPCode: http.StatusForbidden,
+			Body: "This browser can't give " + name + "'s views an isolated address (the editor is on plain HTTP, behind a tunnel, or on a domain without a wildcard record), and functions.editor.webview_same_origin doesn't let them run on Kild's own address, where they would have your Kild session.",
+			Fix:  "Open Kild over HTTPS with a wildcard DNS record and certificate *." + host + " pointing at Kild, or reach it on localhost: " + tunnel + ". Or an admin allows it: kild config set functions.editor.webview_same_origin all (or add " + name + " to the list)."})
+		return
+	}
+	page, err := os.ReadFile(path)
+	if err == nil {
+		page, err = fneditor.PatchWebviewHost(page)
+	}
+	if err != nil {
+		s.log.Warn("same-origin webview host", "file", file, "err", err)
+		fneditor.WriteNotice(w, fneditor.Notice{Title: "Webviews can't run on Kild's own address with this VS Code", Body: err.Error(), Error: true, Dark: true, HTTPCode: http.StatusInternalServerError,
+			Fix: "Kild patches VS Code's webview host to run it on its own address, and does not recognise this build's. Set functions.editor.vscode.url, .integrity and .root back to their defaults (Settings → Function editor), " +
+				"or give webviews an isolated address: HTTPS with a wildcard DNS record *." + host + ", or " + tunnel + "."})
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	_, _ = w.Write(page)
 }
 
 // serveEditorExt serves Kild's VS Code extension (embedded).

@@ -136,7 +136,7 @@ Where Kild downloads the browser build of VS Code OSS (MIT) on first use: an htt
 
 **Webview origin** · _advanced_
 
-Where VS Code loads webviews (the Kild Test and Ask agent views, extension views) from. VS Code requires each webview on its own origin, &lt;hash>.&lt;host>, so it cannot reach the editor's cookies or storage. Empty: Kild serves them itself on &lt;hash>.&lt;the editor's host> (on localhost this needs nothing; on a domain, point a wildcard DNS record and certificate *.&lt;host> at Kild). An origin with {{uuid}} (https://{{uuid}}.webview.example.com) to serve them from another wildcard host that reaches Kild, or cdn for Microsoft's vscode-cdn.net (only for builds of a Microsoft release tag; the browser then fetches those files from Microsoft).
+Where VS Code loads webviews (the Kild Test and Ask agent views, Markdown preview, extension pages) from. VS Code wants each webview on an origin of its own, &lt;hash>.&lt;host>, so it cannot reach the editor's cookies or storage. Empty: Kild serves them on &lt;hash>.&lt;the editor's host> when the page is HTTPS (or localhost) and that address answers (on localhost this needs nothing; on a domain, point a wildcard DNS record and certificate *.&lt;host> at Kild), and otherwise on its own address (see Same-origin webviews). An origin with {{uuid}} (https://{{uuid}}.webview.example.com) to serve them from another wildcard host that reaches Kild (it must answer, or Kild's own address is used), same to always use Kild's own address, or cdn for Microsoft's vscode-cdn.net (only for builds of a Microsoft release tag, only over HTTPS; the browser then fetches those files from Microsoft).
 
 | | |
 |---|---|
@@ -144,6 +144,34 @@ Where VS Code loads webviews (the Kild Test and Ask agent views, extension views
 | Default | `""` |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_EDITOR_WEBVIEW_ORIGIN` |
+
+### `functions.editor.webview_probe_timeout`
+
+**Webview origin check timeout** · _advanced_
+
+How long the editor page waits for the isolated webview origin to answer before it uses Kild's own address instead.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 200 – 30000 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_EDITOR_WEBVIEW_PROBE_TIMEOUT` |
+
+### `functions.editor.webview_same_origin`
+
+**Same-origin webviews** · _dangerous, advanced_
+
+Whose webviews may run on Kild's own address when no isolated webview origin can be had (plain HTTP, a tunnel, an IP address, a domain without a wildcard record). Such a webview runs with the signed-in Kild session, like the editor's extensions themselves. all (the default), or extension ids separated by commas (kild.kild-functions, vscode.markdown-language-features) and vscode for VS Code's own views (extension pages, release notes). Empty: none; their views then say how to get an isolated origin (HTTPS with a wildcard DNS record, or ssh -L &lt;port>:localhost:&lt;port> to open Kild on localhost).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"all"` |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_EDITOR_WEBVIEW_SAME_ORIGIN` |
 
 ## Functions
 

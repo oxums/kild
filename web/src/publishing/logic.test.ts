@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PublisherView } from "./api";
-import { budgetOf, certificateUnknown, dnsRecordOf, publisherForHost, relabel, wildcardError } from "./logic";
+import { budgetOf, certificateUnknown, dnsFreeHostError, dnsRecordOf, publisherForHost, relabel, suggestUnder, underWildcard, wildcardError, wildcardRecordFields } from "./logic";
 
 const p = (x: Partial<PublisherView>): PublisherView => ({ via: "router", kind: "router", name: "Router", enabled: true, base: "", problems: [], ...x });
 
@@ -40,5 +40,35 @@ describe("publishing logic", () => {
     expect(dnsRecordOf(p({ base: "apps.example.com" }), { serverAddress: "203.0.113.7" })).toEqual({ text: "*.apps.example.com A 203.0.113.7" });
     expect("why" in dnsRecordOf(p({ base: "kild.localhost" }))).toBe(true);
     expect(dnsRecordOf(p({ kind: "cf", base: "apps.example.com" }), { tunnelId: "abc" })).toEqual({ text: "*.apps.example.com CNAME abc.cfargotunnel.com (proxied)" });
+  });
+
+  it("shows a DNS-free tunnel's * record as Cloudflare's form asks for it (D137)", () => {
+    const target = "abc.cfargotunnel.com";
+    expect(wildcardRecordFields(p({ kind: "cf", base: "apps.example.com", recordTarget: target }), "example.com")).toEqual({
+      type: "CNAME",
+      name: "*.apps",
+      fullName: "*.apps.example.com",
+      target,
+      text: "*.apps.example.com CNAME abc.cfargotunnel.com (proxied)",
+    });
+    expect(wildcardRecordFields(p({ kind: "cf", base: "example.com", recordTarget: target }), "example.com")?.name).toBe("*");
+    expect(wildcardRecordFields(p({ kind: "cf", base: "apps.example.com", recordTarget: target }))?.name).toBe("*.apps.example.com");
+    expect(wildcardRecordFields(p({ kind: "cf", base: "apps.example.com" }), "example.com")).toBeUndefined();
+    expect(dnsRecordOf(p({ kind: "cf", base: "apps.example.com", recordTarget: target }))).toEqual({ text: "*.apps.example.com CNAME abc.cfargotunnel.com (proxied)" });
+    expect(dnsRecordOf(p({ kind: "cf", base: "apps.example.com", dnsFree: true }))).toEqual({ why: expect.stringContaining("isn't made yet") });
+  });
+
+  it("lets a DNS-free tunnel publish only names one label under its wildcard", () => {
+    expect(underWildcard("web.apps.example.com", "apps.example.com")).toBe(true);
+    expect(underWildcard("WEB.apps.example.com", "apps.example.com")).toBe(true);
+    for (const h of ["apps.example.com", "a.b.apps.example.com", "app.example.com", "xapps.example.com"]) expect(underWildcard(h, "apps.example.com")).toBe(false);
+    expect(suggestUnder("app.example.com", "apps.example.com")).toBe("app.apps.example.com");
+    const x = { name: "Cloudflare", wildcard: "*.apps.example.com" };
+    expect(dnsFreeHostError("web.apps.example.com", x)).toBeNull();
+    const err = dnsFreeHostError("app.example.com", x)!;
+    expect(err).toContain("*.apps.example.com");
+    expect(err).toContain("app.apps.example.com");
+    expect(err).toContain("turn DNS-free off");
+    expect(dnsFreeHostError("web.example.com", { name: "Cloudflare" })).toContain("no wildcard");
   });
 });

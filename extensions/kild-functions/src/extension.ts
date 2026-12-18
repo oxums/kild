@@ -10,7 +10,7 @@
 import * as vscode from "vscode";
 import { Api, ApiError, type Invocation, type LogLine, type TestBody, type TestResult } from "./api";
 import { KildFS, SCHEME, Snapshots } from "./fs";
-import { ago, deploySummary, diffFiles, isDev, parseDiag, relPath, withSettings } from "./logic";
+import { ago, deploySummary, diffFiles, isDev, parseDiag, relPath, tunnelHint, withSettings } from "./logic";
 import { PanelProvider } from "./panel";
 import type { FromPanel, PanelState } from "./protocol";
 import { Session } from "./session";
@@ -107,25 +107,50 @@ export async function activate(ctx: vscode.ExtensionContext) {
   const onStuck = () => {
     if (warned) return;
     warned = true;
-    const endpoint = vscode.workspace.getConfiguration("kild").get<string>("webviewEndpoint", "");
+    const kc = vscode.workspace.getConfiguration("kild");
+    const endpoint = kc.get<string>("webviewEndpoint", "");
+    const mode = kc.get<string>("webviewMode", "");
     const host = endpoint ? new URL(endpoint.replace("{{uuid}}", "x")).host.replace(/^x\./, "<id>.") : "its own origin";
-    out.error(`The Kild webviews did not load from ${endpoint || "VS Code's default webview host"}`);
-    void vscode.window
-      .showWarningMessage(
-        `The Test and Ask agent views didn't load. VS Code shows them from a separate address (${host}) so they cannot reach your Kild session, and this browser could not load it.`,
-        {
-          modal: false,
-          detail:
-            "On a domain, point a wildcard DNS record and certificate *.<Kild's host> at Kild, or set functions.editor.webview_origin (Settings → Function editor → Webview origin) to a wildcard host that reaches Kild, or to cdn. " +
-            "Changes, Invocations and Logs still work, and every action is in the command palette: F1 → Kild.",
-        },
-        "Show commands",
-        "Reload window",
-      )
-      .then((p) => {
-        if (p === "Show commands") void vscode.commands.executeCommand("workbench.action.quickOpen", ">Kild: ");
-        if (p === "Reload window") void vscode.commands.executeCommand("workbench.action.reloadWindow");
-      });
+    out.error(`The Kild webviews did not load from ${endpoint || "VS Code's default webview host"} (${mode || "unknown"} mode)`);
+    const [message, detail] =
+      mode === "same"
+        ? [
+            `The Test and Ask agent views didn't load from Kild's own address (${endpoint}).`,
+            "Open that address in a new tab: an error there says why. If an admin limited functions.editor.webview_same_origin, it must include kild.kild-functions; if VS Code was changed (functions.editor.vscode.url), set it back to its default. " +
+              "Changes, Invocations and Logs still work, and every action is in the command palette: F1 → Kild.",
+          ]
+        : [
+            `The Test and Ask agent views didn't load. VS Code shows them from a separate address (${host}) so they cannot reach your Kild session, and this browser could not load it.`,
+            "On a domain, point a wildcard DNS record and certificate *.<Kild's host> at Kild, or set functions.editor.webview_origin (Settings → Function editor → Webview origin) to a wildcard host that reaches Kild, or to same (Kild's own address). " +
+              "Changes, Invocations and Logs still work, and every action is in the command palette: F1 → Kild.",
+          ];
+    void vscode.window.showWarningMessage(message, { modal: false, detail }, "Show commands", "Reload window").then((p) => {
+      if (p === "Show commands") void vscode.commands.executeCommand("workbench.action.quickOpen", ">Kild: ");
+      if (p === "Reload window") void vscode.commands.executeCommand("workbench.action.reloadWindow");
+    });
+  };
+  // Once per browser and kind of address: webviews run on Kild's own address, with the user's session (D144).
+  const sameOriginNotice = (server: string) => {
+    const kc = vscode.workspace.getConfiguration("kild");
+    if (kc.get<string>("webviewMode", "") !== "same") return;
+    const http = server.startsWith("http:");
+    const key = http ? "http" : "https";
+    if (ctx.globalState.get<string>("kild.sameOriginNotice") === key) return;
+    void ctx.globalState.update("kild.sameOriginNotice", key);
+    const hint = http ? tunnelHint(server) : { command: "", open: "" };
+    const tried = kc.get<string>("webviewTried", "");
+    const triedHost = tried ? new URL(tried.replace("{{uuid}}", "x")).host.replace(/^x\./, "<id>.") : "";
+    const views = "Webviews (Kild's Test and Ask agent views, Markdown preview, extension pages)";
+    const message = http
+      ? `${views} run on Kild's own address, with your Kild session, because this editor is on plain HTTP, where browsers give them no isolated address. They work, but they can't show this function's own files (images in a Markdown preview, for example): that needs a service worker, which browsers allow only over HTTPS.`
+      : `${views} run on Kild's own address, with your Kild session, ${triedHost ? `because ${triedHost} did not answer (no wildcard DNS record or certificate, or a tunnel that forwards only Kild's own name)` : "as Kild is set up here"}. Everything in them works.`;
+    const detail = http
+      ? `For full isolation open Kild over HTTPS with a wildcard DNS record *.<its host>, or on localhost: ${hint.command}, then open ${hint.open}. An admin chooses whose views may run like this: functions.editor.webview_same_origin.`
+      : "For isolation point a wildcard DNS record and certificate *.<Kild's host> at Kild, or set functions.editor.webview_origin to a wildcard host that reaches Kild. An admin chooses whose views may run like this: functions.editor.webview_same_origin.";
+    const actions = http ? ["Copy ssh command", "OK"] : ["OK"];
+    void vscode.window.showInformationMessage(message, { modal: false, detail }, ...actions).then((p) => {
+      if (p === "Copy ssh command") void vscode.env.clipboard.writeText(hint.command).then(() => vscode.window.showInformationMessage(`Copied: ${hint.command}`));
+    });
   };
   const testPanel = new PanelProvider("test", ctx.extensionUri, state, onPanel, onStuck);
   const agentPanel = new PanelProvider("agent", ctx.extensionUri, state, onPanel, onStuck);
@@ -673,8 +698,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
         )
         .then((p) => p === "Browse extensions" && vscode.commands.executeCommand("workbench.view.extensions"));
     }
-    if (!globalThis.isSecureContext)
-      void vscode.window.showWarningMessage("This editor is served over plain HTTP, so the Test and Ask agent views (webviews) may not load. Changes, Invocations and Logs still work, and every action is in the command palette: Kild: …");
+    sameOriginNotice(server);
   } catch (e) {
     fail("Couldn't open the function", e);
   }

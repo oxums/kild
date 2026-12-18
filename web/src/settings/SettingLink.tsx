@@ -16,7 +16,7 @@ import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { findSettingKeys, settingPath, type ScopeRef } from "./links";
 import { resetSetting } from "./screen-write";
-import { ensureAllDefs, settingDef, sourceOf, useResolvedSetting, useSettingsVersion } from "./store";
+import { allDefs, ensureAllDefs, sourceOf, useAllDefs, useResolvedSetting, useSettingDef } from "./store";
 import type { SettingDef } from "./types";
 
 // Not panel/ops' copy: toasts render SettingText, and this file stays free of the panel's imports.
@@ -39,7 +39,7 @@ export function formatSettingValue(def: SettingDef, v: unknown): string {
 }
 
 export function SettingLink({ k, scope, className }: { k: string; scope?: string; className?: string }) {
-  const def = settingDef(k);
+  const def = useSettingDef(k);
   const r = useResolvedSetting(k);
   const value = r?.value !== undefined ? r.value : def?.default;
   const source = sourceOf(r);
@@ -105,9 +105,9 @@ async function resetWithConfirm(def: SettingDef | undefined, key: string, ref: S
   if (ok) await resetSetting(key, ref);
 }
 
-/** Plain text with every known setting key as a SettingLink. Pure: re-render when defs load (SettingText does). */
-export function linkifySettings(text: string, opts: { scope?: string } = {}): ReactNode {
-  const parts = findSettingKeys(text, (k) => !!settingDef(k));
+/** Plain text with every known setting key as a SettingLink. Pass `defs` from useAllDefs() in render, so keys become links when defs load. */
+export function linkifySettings(text: string, opts: { scope?: string } = {}, defs = allDefs()): ReactNode {
+  const parts = findSettingKeys(text, (k) => defs.some((d) => d.key === k));
   if (parts.length === 1 && typeof parts[0] === "string") return text;
   return parts.map((p, i) => (typeof p === "string" ? p : <SettingLink key={i} k={p.key} scope={opts.scope} />));
 }
@@ -118,13 +118,13 @@ export function linkifySettings(text: string, opts: { scope?: string } = {}): Re
  * error is a link even on a page that never opened Settings.
  */
 export function SettingText({ text, scope }: { text: string | null | undefined; scope?: string }) {
-  useSettingsVersion();
+  const defs = useAllDefs(); // re-renders when they arrive
   const maybe = !!text && /[a-z0-9_]\.[a-z0-9_]/.test(text);
   useEffect(() => {
     if (maybe) void ensureAllDefs();
   }, [maybe]);
   if (!text) return null;
-  return <>{linkifySettings(text, { scope })}</>;
+  return <>{linkifySettings(text, { scope }, defs)}</>;
 }
 
 /** ReactNode props (hints, bodies, toasts) that are often plain strings: linkify strings, pass the rest through. */

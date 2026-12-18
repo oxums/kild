@@ -1,6 +1,7 @@
 // The Add picker's logic, kept free of React so it is tested on its own:
 // what pasted text means (infer), and what each form would stage (confirm).
 import type { Icon, Resource } from "@/api/types";
+import type { SvglList } from "@/panel/icons";
 import type { Folder } from "@/panel/upload";
 import { cleanMountPath, mountPathError } from "../attach";
 import { detect, guessIcon, joinImage, parseCompose, parseDockerRun, registryLabel, splitImage, type Detected } from "../detect";
@@ -128,6 +129,8 @@ export interface PlanDefaults {
   groupNames?: string[];
   /** Names in the environment (services and volumes), so a default name doesn't clash. */
   names?: string[];
+  /** The SVGL logo list icons are guessed against (null while it loads; omitted: the loaded one). */
+  svgl?: SvglList | null;
 }
 
 const short = (url: string) => url.replace(/^https?:\/\//, "").replace(/\.git$/, "");
@@ -164,7 +167,7 @@ function repoPlan(type: "repo" | "git", d: Draft, o: PlanDefaults): Plan {
   const lines = [branch ? `Builds ${short(repo)} from the ${branch} branch` : `Builds ${short(repo)} from its default branch`, "Builder picked on the first build: the repo's Dockerfile, or Railpack"];
   if (root.dir) lines.splice(1, 0, `Builds from /${root.dir}`);
   if (type === "git" || !repo.includes("github.com")) lines.push("Public repositories only for now: GitLab and Gitea connections arrive in P3");
-  const item: StageItem = { name: n, kind: "service", icon: guessIcon(`${n} ${repo}`), source: { repo, branch } };
+  const item: StageItem = { name: n, kind: "service", icon: guessIcon(`${n} ${repo}`, o.svgl), source: { repo, branch } };
   if (root.dir) item.config = { rootDirectory: root.dir };
   return { items: [item], lines };
 }
@@ -177,7 +180,7 @@ function imagePlan(d: Draft, o: PlanDefaults): Plan {
   if (detect(image).kind !== "image") return { items: [], lines: [], error: "That isn't a valid image reference." };
   const n = d.name.trim() || s.path.split("/").pop()!;
   return {
-    items: [{ name: n, kind: "service", icon: guessIcon(`${n} ${image}`), source: { image } }],
+    items: [{ name: n, kind: "service", icon: guessIcon(`${n} ${image}`, o.svgl), source: { image } }],
     lines: [`Pulls ${image} from ${registryLabel(s.registry)}`, "Runs the image's own command; change it in Settings after adding"],
   };
 }
@@ -195,7 +198,7 @@ const MARKERS: [RegExp, string][] = [
   [/^package\.json$/, "node"],
 ];
 
-function folderPlan(d: Draft): Plan {
+function folderPlan(d: Draft, o: PlanDefaults): Plan {
   const f = d.folder;
   if (!f) return { items: [], lines: [], error: "Choose or drop a folder." };
   const top = new Set(f.files.filter((x) => !x.path.includes("/")).map((x) => x.path));
@@ -203,10 +206,10 @@ function folderPlan(d: Draft): Plan {
   const n = d.name.trim() || f.name;
   const lines = [`Uploads ${f.name} when you deploy, leaving out what .gitignore and .kildignore do`];
   lines.push(top.has("Dockerfile") ? "Builds with the folder's Dockerfile" : "Builder picked on the first build: Railpack reads the folder");
-  return { items: [{ name: n, kind: "service", icon: marker ? guessIcon(`${marker} ${n}`) : guessIcon(n) }], lines };
+  return { items: [{ name: n, kind: "service", icon: guessIcon(marker ? `${marker} ${n}` : n, o.svgl) }], lines };
 }
 
-const iconFor = (name: string, image = "") => guessIcon(`${name} ${image}`);
+const iconFor = (name: string, image: string | undefined, o: PlanDefaults) => guessIcon(`${name} ${image ?? ""}`, o.svgl);
 
 function composePlan(text: string, d: Draft, o: PlanDefaults): Plan {
   const t = text.trim();
@@ -220,7 +223,7 @@ function composePlan(text: string, d: Draft, o: PlanDefaults): Plan {
     if (vars) lines.push(`Carries over ${vars} variable${vars === 1 ? "" : "s"}`);
     if (run.command) lines.push(`Command “${run.command}”: set it as the start command in Settings`);
     if (run.ignored.length) lines.push(`Not carried over yet: ${run.ignored.join(", ")}`);
-    return { items: [{ name, kind: "service", icon: iconFor(name, run.image), source: { image: run.image }, variables: vars ? run.env : undefined }], lines };
+    return { items: [{ name, kind: "service", icon: iconFor(name, run.image, o), source: { image: run.image }, variables: vars ? run.env : undefined }], lines };
   }
   const c = parseCompose(t);
   if (c.error && !c.services.length) return { items: [], lines: [], error: c.error };
@@ -233,7 +236,7 @@ function composePlan(text: string, d: Draft, o: PlanDefaults): Plan {
     return {
       name: s.name,
       kind: db ? "database" : "service",
-      icon: db?.icon ?? iconFor(s.name, s.image),
+      icon: db?.icon ?? iconFor(s.name, s.image, o),
       source: s.image ? { image: s.image } : undefined,
       variables: Object.keys(s.env).length ? s.env : undefined,
       dependsOn: s.dependsOn.filter((x) => names.has(x)),
@@ -324,7 +327,7 @@ export function plan(type: AddTypeId, d: Draft, o: PlanDefaults): Plan {
       case "volume":
         return volumePlan(d, o);
       case "folder":
-        return folderPlan(d);
+        return folderPlan(d, o);
       case "empty":
         return { items: [{ name: d.name.trim() || "service", kind: "service", icon: { kind: "lucide", value: "box" } }], lines: ["No source yet: add a repository or an image in Settings"] };
       case "function":

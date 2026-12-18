@@ -57,6 +57,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Doctor](/reference/api/doctor/) | 2 |
 | [Egress](/reference/api/egress/) | 6 |
 | [Environments](/reference/api/environments/) | 35 |
+| [Errors](/reference/api/errors/) | 2 |
 | [Feature flags](/reference/api/feature-flags/) | 3 |
 | [Files](/reference/api/files/) | 10 |
 | [Functions](/reference/api/functions/) | 21 |
@@ -67,13 +68,14 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Memory](/reference/api/memory/) | 1 |
 | [Meta](/reference/api/meta/) | 1 |
 | [Monitors](/reference/api/monitors/) | 13 |
-| [Networking](/reference/api/networking/) | 7 |
+| [Networking](/reference/api/networking/) | 9 |
 | [Notifications](/reference/api/notifications/) | 22 |
 | [Observability](/reference/api/observability/) | 11 |
 | [Previews](/reference/api/previews/) | 3 |
 | [Projects](/reference/api/projects/) | 5 |
 | [Queues](/reference/api/queues/) | 5 |
 | [Registry cache](/reference/api/registry-cache/) | 5 |
+| [Resources](/reference/api/resources/) | 1 |
 | [Router](/reference/api/router/) | 11 |
 | [Sandboxes](/reference/api/sandboxes/) | 18 |
 | [Security](/reference/api/security/) | 4 |
@@ -81,7 +83,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Setup](/reference/api/setup/) | 2 |
 | [Shell](/reference/api/shell/) | 7 |
 | [Single sign-on](/reference/api/single-sign-on/) | 13 |
-| [Sources](/reference/api/sources/) | 7 |
+| [Sources](/reference/api/sources/) | 10 |
 | [Status page](/reference/api/status-page/) | 5 |
 | [Superuser setup](/reference/api/superuser-setup/) | 2 |
 | [Team](/reference/api/team/) | 17 |
@@ -95,4 +97,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-496 operations in all.
+504 operations in all.

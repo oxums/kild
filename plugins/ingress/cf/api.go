@@ -36,7 +36,8 @@ type envelope struct {
 }
 
 // errPermission explains what the token needs.
-const tokenHelp = "create an API token at dash.cloudflare.com → My Profile → API Tokens with Zone → Zone → Read, Zone → DNS → Edit (for this zone) and Account → Cloudflare Tunnel → Edit (plus Zone → SSL and Certificates → Read to check a wildcard's certificate), and paste it into the n/cf settings"
+const tokenHelp = "create an API token at dash.cloudflare.com → My Profile → API Tokens with Zone → Zone → Read, Zone → DNS → Edit (for this zone) and Account → Cloudflare Tunnel → Edit (plus Zone → SSL and Certificates → Read to check a wildcard's certificate), and paste it into the n/cf settings. " +
+	"In DNS-free mode (\"I made the * record myself\") Account → Cloudflare Tunnel → Edit is all it needs; Zone → Zone → Read and Zone → DNS → Read let Kild check the * record"
 
 func (a *api) do(ctx context.Context, method, path string, body, out any) (*envelope, error) {
 	var rd io.Reader
@@ -96,9 +97,22 @@ func (a *api) zone(ctx context.Context, name string) (zone, error) {
 		return zone{}, err
 	}
 	if len(zs) == 0 {
-		return zone{}, fmt.Errorf("the API token cannot see the zone %q: add the domain to Cloudflare, or give the token Zone → Zone → Read on it", name)
+		return zone{}, &zoneHiddenError{fmt.Sprintf("the API token cannot see the zone %q: add the domain to Cloudflare, or give the token Zone → Zone → Read on it", name)}
 	}
 	return zs[0], nil
+}
+
+type account struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// accounts lists the accounts the token can reach (DNS-free mode finds the
+// tunnel's account this way when the token can't read the zone).
+func (a *api) accounts(ctx context.Context) ([]account, error) {
+	var out []account
+	_, err := a.do(ctx, http.MethodGet, "/accounts?per_page=50", nil, &out)
+	return out, err
 }
 
 type tunnel struct {

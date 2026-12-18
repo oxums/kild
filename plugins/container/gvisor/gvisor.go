@@ -12,9 +12,11 @@
 // dedicated io.containerd.runsc.v1 shim does not implement Checkpoint (gVisor
 // issue #11810). Sandboxes use it for pause, resume and snapshots (core/sandbox).
 //
-// Platform: systrap by default, which needs no virtualisation and works on
-// any VPS; kvm when /dev/kvm opens and the platform is auto (faster
-// syscalls on bare metal). Files go through tools inside the sandbox, since
+// Platform: systrap by default (gVisor's own default), which needs no
+// virtualisation and works on any VPS; kvm only when chosen. auto used to pick
+// kvm whenever /dev/kvm opened, but kvm's sentry panics "filling address space
+// failed" on hosts where it can't reserve its address space (an Ubuntu 26.04 /
+// Linux 7.0 bare-metal host did, D145), so it is opt-in. Files go through tools inside the sandbox, since
 // its root filesystem lives in the sentry, not on the host.
 package gvisor
 
@@ -23,12 +25,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
@@ -52,20 +56,48 @@ type Config struct {
 	Network        string   `json:"network"`  // sandbox | host | none
 	RunscFlags     []string `json:"runscFlags"`
 	VersionTimeout int      `json:"versionTimeoutMs"`
+	// Why a start failed (diagnose.go, D139).
+	DebugLogs        *bool  `json:"debugLogs"` // nil: on
+	DebugLogCommands string `json:"debugLogCommands"`
+	DebugLogKeep     int    `json:"debugLogKeep"`
+	StartLogLines    int    `json:"startLogLines"`
+	// The addresses runsc takes away (netns.go) and the boot check (check.go), D143.
+	KeepNetwork        *bool  `json:"keepNetworkAddresses"` // nil: on
+	NetworkTimeout     int    `json:"networkRestoreTimeoutMs"`
+	BootCheck          string `json:"bootCheck"` // full | boot | off
+	BootCheckTimeout   int    `json:"bootCheckTimeoutMs"`
+	BootCheckCache     *int   `json:"bootCheckCacheSeconds"` // nil: the default; 0: never reuse a result
+	BootCheckMemoryMiB int    `json:"bootCheckMemoryMiB"`
 }
 
 // gvisorProps are added to c/container's schema.
 const gvisorProps = `{
   "runsc": {"type": "string", "default": "runsc", "title": "runsc binary", "description": "Name on PATH or absolute path of gVisor's runsc. Install it with the command the add form shows for this host (gVisor's apt repository on Debian and Ubuntu, its release binary elsewhere): https://gvisor.dev/docs/user_guide/install/", "x-ui": {"group": "gVisor", "order": 1}},
   "platform": {"type": "string", "default": "auto", "enum": ["auto", "systrap", "kvm", "ptrace"], "title": "Platform",
-    "description": "How the sandbox intercepts system calls. auto: kvm when /dev/kvm can be opened, else systrap (works on any VPS, no virtualisation needed). ptrace is the slow fallback for old kernels.", "x-ui": {"group": "gVisor", "order": 2}},
+    "description": "How the sandbox intercepts system calls. auto: systrap, which works on any VPS with no virtualisation. kvm can be faster on bare metal with /dev/kvm, but fails on some hosts (\"filling address space failed\"); choose it only after a sandbox starts with it. ptrace is the slow fallback for old kernels.", "x-ui": {"group": "gVisor", "order": 2}},
   "overlay": {"type": "string", "default": "root:self", "enum": ["root:self", "root:memory", "none"], "title": "Root filesystem overlay",
     "description": "Where writes to the root filesystem go (runsc --overlay2). root:self: a file next to the root filesystem (default, saved by checkpoints); root:memory: sandbox memory (counts against its memory limit); none: straight to the host (checkpoints then miss them).", "x-ui": {"group": "gVisor", "order": 3, "advanced": true}},
   "network": {"type": "string", "default": "sandbox", "enum": ["sandbox", "host", "none"], "title": "Network stack",
     "description": "sandbox: gVisor's own network stack (strongest isolation; HTTP health checks and port forwarding cannot reach it, use a command health check). host: the host kernel's stack inside the workload's network namespace. none: loopback only.", "x-ui": {"group": "gVisor", "order": 4}},
   "runscFlags": {"type": "array", "items": {"type": "string", "pattern": "^--[a-z0-9-]+(=.*)?$"}, "default": [], "title": "More runsc flags",
     "description": "Passed to every runsc command, e.g. --directfs=false or --debug. See runsc flags.", "x-ui": {"group": "gVisor", "order": 5, "advanced": true, "widget": "stringlist"}},
-  "versionTimeoutMs": {"type": "integer", "default": 10000, "minimum": 100, "maximum": 600000, "title": "runsc check timeout", "description": "How long runsc --version may take when the component starts.", "x-ui": {"group": "gVisor", "order": 6, "unit": "ms", "advanced": true}}
+  "versionTimeoutMs": {"type": "integer", "default": 10000, "minimum": 100, "maximum": 600000, "title": "runsc check timeout", "description": "How long runsc --version may take when the component starts.", "x-ui": {"group": "gVisor", "order": 6, "unit": "ms", "advanced": true}},
+  "debugLogs": {"type": "boolean", "default": true, "title": "Keep runsc's logs",
+    "description": "runsc writes its own log and its sandbox's into this instance's state directory (runsc --debug-log). When a workload does not start, the sandbox's last lines go into the workload's log and the error names the cause. Off: runsc discards them, and a sandbox that dies while it boots leaves no reason. For full detail add --debug under More runsc flags.", "x-ui": {"group": "Diagnostics", "order": 90}},
+  "debugLogCommands": {"type": "string", "default": "boot,gofer,create,start,restore,checkpoint", "pattern": "^!?[a-z-]+(,[a-z-]+)*$", "title": "runsc commands logged",
+    "description": "Which runsc commands keep a log (runsc --debug-command). The default is everything a start runs; state and events run all the time and would push those out. A leading ! means every command except the ones listed.", "x-ui": {"group": "Diagnostics", "order": 91, "advanced": true}},
+  "debugLogKeep": {"type": "integer", "default": 200, "minimum": 10, "maximum": 100000, "title": "runsc log files kept",
+    "description": "Each start writes about four small files; the oldest are deleted when a workload starts.", "x-ui": {"group": "Diagnostics", "order": 92, "advanced": true}},
+  "startLogLines": {"type": "integer", "default": 30, "minimum": 1, "maximum": 500, "title": "Sandbox log lines on a failed start",
+    "description": "How many of the sandbox's last log lines are copied into the workload's log when it does not start.", "x-ui": {"group": "Diagnostics", "order": 93, "advanced": true}},
+  "bootCheck": {"type": "string", "default": "full", "enum": ["full", "boot", "off"], "title": "Boot check",
+    "description": "When the component starts, and when the Doctor or a failed start asks, c/gvisor boots throwaway sandboxes on this host and reports which step fails: an empty sandbox; this instance's root filesystem overlay; a network namespace with an interface; a cgroup with limits. It only warns (the component's log, the Doctor), and removes everything it makes (named kild-diag-*). boot: the first step only. off: never.", "x-ui": {"group": "Diagnostics", "order": 94}},
+  "bootCheckTimeoutMs": {"type": "integer", "default": 20000, "minimum": 1000, "maximum": 600000, "title": "Boot check step timeout", "description": "How long each step of the boot check may take before it counts as failed.", "x-ui": {"group": "Diagnostics", "order": 95, "unit": "ms", "advanced": true}},
+  "bootCheckCacheSeconds": {"type": "integer", "default": 600, "minimum": 0, "maximum": 86400, "title": "Boot check result kept for", "description": "A failed start reuses a boot check result this recent instead of running it again; the Doctor reuses one that passed. 0: always run it.", "x-ui": {"group": "Diagnostics", "order": 96, "unit": "s", "advanced": true}},
+  "bootCheckMemoryMiB": {"type": "integer", "default": 1024, "minimum": 64, "maximum": 1048576, "title": "Boot check memory limit", "description": "The memory limit of the boot check's last step (its process limit is the default process limit). Set it to what your smallest sandbox or service gets.", "x-ui": {"group": "Diagnostics", "order": 97, "unit": "MiB", "advanced": true}},
+  "keepNetworkAddresses": {"type": "boolean", "default": true, "title": "Put network addresses back before each start",
+    "description": "gVisor's network stack takes the addresses off the interface in a workload's network namespace every time it starts, and never returns them, so a second start in the same namespace (a retry, a resume from a pause, a restore) would have loopback only. On: c/gvisor remembers them and puts them back before each start. Needs the ip command (iproute2).", "x-ui": {"group": "gVisor", "order": 7, "advanced": true}},
+  "networkRestoreTimeoutMs": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 120000, "title": "Network restore timeout", "description": "How long reading and putting back a namespace's addresses may take before a start goes on without it.", "x-ui": {"group": "gVisor", "order": 8, "unit": "ms", "advanced": true}}
 }`
 
 // dropped are c/container settings that mean nothing here.
@@ -104,7 +136,7 @@ var instanceSchema = func() []byte {
 
 // New is the Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
-	g := &gv{}
+	g := &gv{log: env.Logger, auto: true}
 	return container.NewFlavor(container.Flavor{
 		Info: sdk.Info{
 			ID: ID, Kind: "container", Version: "0.1.0", DisplayName: "gVisor sandboxes", Icon: "shield",
@@ -120,15 +152,36 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 		Validate:     g.validate,
 		ExecFiles:    true,
 		Checkpoints:  true,
+		Starting:     g.starting,
+		StartFailed:  g.startFailed,
+		Fingerprint:  g.fingerprint,
 	})(env)
 }
 
 type gv struct {
 	cfg sdk.Config[Config]
+	hooks
+	log  *slog.Logger
+	auto bool // run the boot check when the runtime is resolved (New sets it)
+
+	checkMu sync.Mutex
+	checked *checkResult // the boot check's last verdict
+}
+
+func (g *gv) logger() *slog.Logger {
+	if g.log != nil {
+		return g.log
+	}
+	return slog.Default()
+}
+
+// startFailed is container.Flavor.StartFailed, with the boot check's verdict.
+func (g *gv) startFailed(handle string, since time.Time, err error) ([]string, error) {
+	return g.hooks.startFailed(handle, since, err, func() *checkResult { return g.bootCheck(context.Background(), false) })
 }
 
 // runtime checks runsc and writes the wrapper the runc shim executes.
-func (g *gv) runtime(ctx context.Context, _ container.Config, raw json.RawMessage, stateDir string) (string, error) {
+func (g *gv) runtime(ctx context.Context, cc container.Config, raw json.RawMessage, stateDir string) (string, error) {
 	c, err := g.cfg.Set(raw)
 	if err != nil {
 		return "", err
@@ -155,9 +208,46 @@ func (g *gv) runtime(ctx context.Context, _ container.Config, raw json.RawMessag
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
+	// runsc keeps its logs when this release takes the flags; every flag is checked now, not by the first workload.
+	set := &setup{runsc: runsc, keep: firstInt(c.DebugLogKeep, defaultLogKeep), lines: firstInt(c.StartLogLines, defaultStartLines), stateDir: stateDir,
+		network: firstOf(c.Network, "sandbox"), keepNet: c.KeepNetwork == nil || *c.KeepNetwork, netTimeout: time.Duration(firstInt(c.NetworkTimeout, defaultNetTimeoutMs)) * time.Millisecond,
+		mode: firstOf(c.BootCheck, "full"), stepTimeout: time.Duration(firstInt(c.BootCheckTimeout, defaultCheckTimeoutMs)) * time.Millisecond,
+		cacheFor: defaultCheckCacheSecs * time.Second, memMiB: firstInt(c.BootCheckMemoryMiB, defaultCheckMemoryMiB), pids: cc.DefaultPids}
+	if c.BootCheckCache != nil {
+		set.cacheFor = time.Duration(max(0, *c.BootCheckCache)) * time.Second
+	}
+	base := flags(*c)
+	check := func(fl []string) (string, error) {
+		out, err := exec.CommandContext(vctx, runsc, append(slices.Clone(fl), "--version")...).CombinedOutput() //nolint:gosec // the configured runsc and its configured flags
+		return strings.TrimSpace(string(out)), err
+	}
+	logDir := filepath.Join(stateDir, logDirName)
+	if dbg := debugFlags(*c, logDir); dbg == nil {
+		set.flags = base
+	} else if err := os.MkdirAll(logDir, 0o700); err != nil {
+		set.flags, set.noLogs = base, fmt.Sprintf("%s could not be created (%v)", logDir, err)
+	} else if out, err := check(append(dbg, base...)); err != nil {
+		set.flags, set.noLogs = base, fmt.Sprintf("this runsc does not take --debug-log and --debug-command (%s); update runsc, or correct debugLogCommands in the c/gvisor settings", firstLine(out))
+	} else {
+		set.flags, set.logDir = append(dbg, base...), logDir
+	}
+	if set.logDir == "" {
+		if out, err := check(base); err != nil {
+			return "", fmt.Errorf("%s does not accept the flags c/gvisor passes it (%s): %s. Correct platform, overlay, network and More runsc flags in the c/gvisor settings (%s --help lists the flags of this release), or update runsc",
+				runsc, strings.Join(base, " "), firstLine(out), runsc)
+		}
+	}
+	set.check = writeCheck(set, dir)
+	g.s.Store(set)
+	g.checkMu.Lock()
+	g.checked = nil // the settings may have changed
+	g.checkMu.Unlock()
+	if g.auto && set.mode != "off" {
+		go g.autoCheck()
+	}
 	wrapper := filepath.Join(dir, "runsc-kild")
 	tmp := wrapper + ".tmp"
-	if err := os.WriteFile(tmp, []byte(wrapperScript(runsc, flags(*c, kvmUsable()))), 0o755); err != nil { //nolint:gosec // an executable the shim runs
+	if err := os.WriteFile(tmp, []byte(wrapperScript(runsc, set.flags)), 0o755); err != nil { //nolint:gosec // an executable the shim runs
 		return "", err
 	}
 	if err := os.Chmod(tmp, 0o755); err != nil { //nolint:gosec // as above
@@ -169,21 +259,18 @@ func (g *gv) runtime(ctx context.Context, _ container.Config, raw json.RawMessag
 	return wrapper, nil
 }
 
-// platform resolves auto: kvm when it can be used, else systrap.
-func platform(want string, kvm bool) string {
+// platform resolves auto to systrap; kvm is opt-in (see the package comment).
+func platform(want string) string {
 	switch want {
 	case "systrap", "kvm", "ptrace":
 		return want
-	}
-	if kvm {
-		return "kvm"
 	}
 	return "systrap"
 }
 
 // flags are the runsc global flags every command gets.
-func flags(c Config, kvm bool) []string {
-	out := []string{"--platform=" + platform(c.Platform, kvm), "--overlay2=" + firstOf(c.Overlay, "root:self"), "--network=" + firstOf(c.Network, "sandbox")}
+func flags(c Config) []string {
+	out := []string{"--platform=" + platform(c.Platform), "--overlay2=" + firstOf(c.Overlay, "root:self"), "--network=" + firstOf(c.Network, "sandbox")}
 	for _, f := range c.RunscFlags {
 		if f = strings.TrimSpace(f); strings.HasPrefix(f, "--") && !slices.Contains(out, f) {
 			out = append(out, f)
@@ -213,14 +300,16 @@ func firstOf(a, b string) string {
 	return b
 }
 
-// kvmUsable: /dev/kvm exists and this process may open it.
-func kvmUsable() bool {
-	f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
-	if err != nil {
-		return false
+func firstInt(a, b int) int {
+	if a > 0 {
+		return a
 	}
-	_ = f.Close()
-	return true
+	return b
+}
+
+func firstLine(s string) string {
+	l, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return l
 }
 
 func (g *gv) capabilities(caps *containerv1.Capabilities) {

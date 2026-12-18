@@ -2,7 +2,9 @@ package container
 
 import (
 	"context"
+	"errors"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,17 +30,33 @@ func (b *backend) sampleOne(ctx context.Context, c containerd.Container) (*conta
 		return nil, statSample{}, false
 	}
 	spec, err := c.Spec(ctx)
-	if err != nil || spec.Linux == nil {
+	if err == nil && spec.Linux == nil {
+		err = errors.New("its OCI spec has no linux section, so it names no cgroup")
+	}
+	if err != nil {
+		b.statFailed(c.ID(), "reading its spec", "", err)
 		return nil, statSample{}, false
 	}
 	cg, err := cgroup.Read(spec.Linux.CgroupsPath)
 	if err != nil {
+		b.statFailed(c.ID(), "reading its cgroup", spec.Linux.CgroupsPath, err)
 		return nil, statSample{}, false
 	}
 	net, _ := cgroup.NetDev(int(t.Pid()))
 	return &containerv1.WorkloadStats{Handle: c.ID(), MemoryBytes: cg.MemoryBytes, MemoryLimitBytes: cg.MemoryLimitBytes,
 		Pids: uint32(cg.Pids), OomKills: cg.OOMKills, CpuThrottledUs: cg.CPUThrottledUsec, //nolint:gosec // pid counts fit
 		MemoryHighBytes: cg.MemoryHighBytes, MemoryHighEvents: cg.MemoryHighEvents, MemoryPressure: cg.MemoryPressure}, statSample{cg: cg, net: net}, true
+}
+
+// statFailed warns once per workload and distinct error that a running
+// workload reports no stats (every stats stream samples each interval).
+func (b *backend) statFailed(handle, step, cgroupPath string, err error) {
+	if prev, ok := b.statErrs.Swap(handle, err.Error()); ok && prev == err.Error() {
+		return
+	}
+	b.env.Logger.Warn("a running workload reports no CPU, memory or I/O stats: "+step+" failed. "+
+		"Check its cgroup exists (ls /sys/fs/cgroup<cgroup>; with the systemd cgroup driver it is a slice name), and the backend's runtime log",
+		"handle", handle, "cgroup", cgroupPath, "err", err)
 }
 
 func (b *backend) Stats(ctx context.Context, req *connect.Request[containerv1.StatsRequest], stream *connect.ServerStream[containerv1.StatsResponse]) error {
@@ -58,6 +76,12 @@ func (b *backend) Stats(ctx context.Context, req *connect.Request[containerv1.St
 			return out
 		}
 		seen := map[string]bool{}
+		b.statErrs.Range(func(h, _ any) bool { // forget warnings about deleted workloads
+			if !slices.ContainsFunc(cs, func(c containerd.Container) bool { return c.ID() == h }) {
+				b.statErrs.Delete(h)
+			}
+			return true
+		})
 		for _, c := range cs {
 			if len(want) > 0 && !want[c.ID()] {
 				continue

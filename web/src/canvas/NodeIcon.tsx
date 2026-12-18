@@ -98,8 +98,8 @@ export function iconColor(icon: Icon | undefined, name: string): string {
 
 /** A Lucide icon from the pack, stroked with currentColor; an empty box of the same size while the pack loads. */
 export function LucideGlyph({ name, size, strokeWidth = 2, className, style }: { name: string; size: number; strokeWidth?: number; className?: string; style?: React.CSSProperties }) {
-  useLucidePack();
-  const inner = lucideSvg(name);
+  const pack = useLucidePack();
+  const inner = pack ? lucideSvg(name) : undefined; // store-read-ok: keyed on pack, the only state lucideSvg reads
   return (
     <svg
       aria-hidden

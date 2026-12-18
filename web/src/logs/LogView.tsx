@@ -147,7 +147,7 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, dep
   const lastStep = useMemo(() => (markersOn ? all.findLast((l) => markerOf(l)?.kind === "step") : undefined), [all, markersOn]);
 
   // ---- filtering (debounced and deferred so typing never waits for a long log) ----
-  const q = useDeferredValue(useDebounced(f.q, getSetting("ui.logs.search_debounce")));
+  const q = useDeferredValue(useDebounced(f.q, useSetting("ui.logs.search_debounce")));
   const query = useMemo(() => compileQuery(q, f.regex, f.caseSensitive), [q, f.regex, f.caseSensitive]);
   const liveQuery = compileQuery(f.q, f.regex, f.caseSensitive); // the error shows at once
   const deferredAll = useDeferredValue(all);

@@ -7,12 +7,17 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/sandbox"
 )
 
 // SandboxMetrics is a sandbox's metric history.
@@ -24,10 +29,10 @@ type SandboxMetrics struct {
 	Tx       []uint64  `json:"tx" doc:"Network bytes/s sent."`
 	IORead   []uint64  `json:"ioRead" doc:"Disk bytes/s read."`
 	IOWrite  []uint64  `json:"ioWrite" doc:"Disk bytes/s written."`
-	Pids     []uint32  `json:"pids" doc:"Processes and threads."`
+	Pids     []uint32  `json:"pids" doc:"Processes and threads (gVisor: the host threads of its sandbox kernel, not the processes inside)."`
 	MemLimit uint64    `json:"memLimit" doc:"Its memory limit, bytes (0: not reported yet)."`
 	Live     bool      `json:"live" doc:"It reported stats within telemetry.live.max_age."`
-	Reason   string    `json:"reason,omitempty" doc:"Why there is no history, and what to do."`
+	Reason   string    `json:"reason,omitempty" doc:"Why there is no history, and what to do; commands to run are in backticks."`
 }
 
 func (s *Server) registerSandboxMetrics() {
@@ -37,7 +42,7 @@ func (s *Server) registerSandboxMetrics() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "sandbox-metrics", Method: http.MethodGet, Path: "/v1/sandboxes/{id}/metrics", Tags: []string{"Sandboxes"},
 		Summary:     "Metric history of a sandbox",
-		Description: "CPU, memory, network, disk I/O and processes, 120 points over the range, from the telemetry store. Live samples arrive every telemetry.collect.stats_interval on env.<id>.metrics (resource id: the sandbox id)."},
+		Description: "CPU, memory, network, disk I/O and processes (on gVisor: the sandbox kernel's host threads), 120 points over the range, from the telemetry store (also for a paused sandbox, after a server restart). Live samples arrive every telemetry.collect.stats_interval on env.<id>.metrics (resource id: the sandbox id)."},
 		func(ctx context.Context, in *in) (*struct{ Body SandboxMetrics }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -59,9 +64,10 @@ func (s *Server) registerSandboxMetrics() {
 				out.MemLimit = uint64(sb.MemoryBytes) //nolint:gosec // sizes are positive
 			}
 			const points = 120
-			t, v, ok := s.storedSeries(ctx, sb.ID, span, points, "cpu", "memory", "net_rx_bps", "net_tx_bps", "io_read_bps", "io_write_bps", "pids")
+			// The store, not the in-memory live state: after a server restart a paused sandbox keeps its chart.
+			t, v, ok := s.querySeries(ctx, sb.ID, span, points, "cpu", "memory", "net_rx_bps", "net_tx_bps", "io_read_bps", "io_write_bps", "pids")
 			switch {
-			case ok:
+			case ok && (real || slices.ContainsFunc(v["memory"], func(x float64) bool { return x > 0 })): // a sample always has memory in use
 				out.T, out.CPU = t, v["cpu"]
 				for i := range t {
 					out.Mem = append(out.Mem, uint64(v["memory"][i]))
@@ -72,10 +78,29 @@ func (s *Server) registerSandboxMetrics() {
 					out.Pids = append(out.Pids, uint32(v["pids"][i]))
 				}
 			case !real:
-				out.Reason = "It has not reported stats since the server started. A running sandbox reports within telemetry.collect.discover_interval; a paused one reports nothing until it is resumed."
+				out.Reason = noStatsReason(sb)
 			default:
 				out.Reason = "No telemetry store (o/*) answered, so there is no history: only live samples are shown. Add one in Settings → Components, or check telemetry.instance."
 			}
 			return &struct{ Body SandboxMetrics }{out}, nil
 		})
+}
+
+// noStatsReason says why a sandbox has neither live stats nor stored history in
+// the range, by its state, and what to do; commands are in backticks (the UI
+// gives each a copy button).
+func noStatsReason(sb *sandbox.Sandbox) string {
+	switch sb.State {
+	case sandbox.StatePaused, sandbox.StatePausing:
+		return "It is paused: nothing runs, so it reports no stats, and none were stored in this range. Resume it and readings start within telemetry.collect.stats_interval."
+	case sandbox.StateStopped, sandbox.StateFailed:
+		return "It has " + sb.State + ": its workload no longer runs, so it reports no stats, and none were stored in this range. Create another sandbox to measure one."
+	case sandbox.StateCreating, sandbox.StateResuming:
+		return "It is starting: its first reading arrives within telemetry.collect.discover_interval once it runs."
+	}
+	why := fmt.Sprintf("It is running on %s, but %s has sent no stats since the server started, so there is nothing to chart. ", sb.Backend, sb.Backend)
+	if strings.HasPrefix(sb.Backend, deploy.AgentPrefix) {
+		return why + "The kild agent runs that backend; check that it lists " + sb.Backend + " as serving: `sudo kild agent status`. Its log says why it sends nothing: `sudo journalctl -u kild-agent -n 200`. The server logs each failed stats stream: `sudo journalctl -u kild -n 200`."
+	}
+	return why + "Check " + sb.Backend + " in Settings → Components (its state and log). The server logs each failed stats stream: `sudo journalctl -u kild -n 200`."
 }

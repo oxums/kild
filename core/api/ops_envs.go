@@ -50,6 +50,9 @@ type ResourcePatch struct {
 	// DependsOn: service dependencies (core/gates).
 	DependsOn *[]domain.Dependency `json:"dependsOn,omitempty" doc:"Replaces the services it waits for when it starts ([] none). Cycles are refused here (ops_gates.go)."`
 
+	// Bindings: component instances it runs on (D136); for now only backend.
+	Bindings map[string]*string `json:"bindings,omitempty" doc:"Binding edits, aspect → component instance id; null or \"\" returns that aspect to the default. Only backend (the container backend of a service, database or cron job) can be set: an instance GET /v1/resources/{id}/backends lists as usable. Takes effect with the next deploy."`
+
 	files []domain.FileMount // Files, validated and sealed by prepareFiles
 	// template replaces spec.template (a database switching product, ops_db_image.go); not in the API.
 	template map[string]any
@@ -424,6 +427,13 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 		return nil, err
 	}
 	instant := in.Body.Op == "update" && s.instantApply(ctx, p, e) // before the transaction: it reads settings and rights (D74)
+	var backends *backendCheck
+	if in.Body.Op == "update" {
+		var err error
+		if backends, err = s.prepareBackends(ctx, e, in.Body.Patch); err != nil { // before the transaction: it asks the agent and the components
+			return nil, err
+		}
+	}
 	var out *ChangesetView
 	var applied *domain.Revision
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
@@ -485,6 +495,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 				return err
 			}
 			if err := s.prepareFiles(ctx, tx, e, draft, in.Body.ResourceID, in.Body.Patch); err != nil {
+				return err
+			}
+			if err := s.checkBindings(ctx, tx, p, e, in.Body.ResourceID, cur, in.Body.Patch, backends); err != nil {
 				return err
 			}
 			name := cur.Name
@@ -675,6 +688,9 @@ func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *R
 	}
 	if len(spec) > 0 {
 		mp["spec"] = spec
+	}
+	if len(rp.Bindings) > 0 {
+		mp["bindings"] = bindingsPatch(rp.Bindings) // checked by checkBindings
 	}
 	if rp.Variables != nil || rp.SealedVariables != nil {
 		vs := map[string]any{}

@@ -286,10 +286,11 @@ func (b *backend) Restore(ctx context.Context, req *connect.Request[containerv1.
 // startTask creates and starts the container's task with the logging driver,
 // from a checkpoint directory when one is given.
 func (b *backend) startTask(ctx context.Context, ctr containerd.Container, checkpoint string) error {
-	labels, err := ctr.Labels(ctx)
+	info, err := ctr.Info(ctx)
 	if err != nil {
 		return err
 	}
+	labels := info.Labels
 	exe, err := os.Executable()
 	if err == nil {
 		exe, err = filepath.EvalSymlinks(exe)
@@ -301,13 +302,16 @@ func (b *backend) startTask(ctx context.Context, ctr containerd.Container, check
 	if checkpoint != "" {
 		opts = append(opts, containerd.WithRestoreImagePath(checkpoint))
 	}
+	begun := b.starting(ctr.ID(), specOf(info).GetNetwork().GetNetnsPath())
 	task, err := ctr.NewTask(ctx, cio.BinaryIO(exe, map[string]string{LogDriverArg: labels[labelLogDir]}), opts...)
 	if err != nil {
-		return explainCreate(err)
+		return b.startFailed(ctr.ID(), begun, err)
 	}
 	if err := task.Start(ctx); err != nil {
-		_, _ = task.Delete(context.WithoutCancel(ctx), containerd.WithProcessKill)
-		return explainCreate(err)
+		if cl, cerr := b.conn(); cerr == nil {
+			b.dropTask(ctx, cl, ctr, task)
+		}
+		return b.startFailed(ctr.ID(), begun, err)
 	}
 	return nil
 }

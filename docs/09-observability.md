@@ -58,7 +58,7 @@ Other stores (a Grafana stack, ClickHouse, GreptimeDB, a hosted vendor) are eith
 
 - **Log explorer**: one query box across build, deploy and HTTP logs. JSON lines become structured fields. Levels are coloured. Time range, live tail, "view in context", download, and a shareable link that preserves the query.
 - **Metrics**: per service and per replica, with deploy markers on every chart. Request count, error rate and latency from the router.
-- **Sandbox metrics** (D117): sandboxes are collected like services (their workload labels map to the sandbox id); CPU, memory against the limit, network, disk I/O and processes, live on `env.<id>.metrics` and as history from `GET /v1/sandboxes/{id}/metrics`.
+- **Sandbox metrics** (D117): sandboxes are collected like services (their workload labels map to the sandbox id); CPU, memory against the limit, network, disk I/O and processes, live on `env.<id>.metrics` and as history from `GET /v1/sandboxes/{id}/metrics`. The collector follows every container backend and network the kild agent lists (`agent:gvisor` included, D148), keeping the agent's last answer while it is down; a stream's first failure is a warning in the server log. On gVisor the processes count is the host threads of the sandbox's kernel (the Sentry).
 - **Traces**: a waterfall view, searchable. The router starts a span for every request and returns the trace id in a response header.
 - **Dashboards**: per environment, built from the same queries.
 - **Tracing without code changes**: an optional per-service toggle that runs OpenTelemetry's eBPF instrumentation on the host. Off by default. It needs host privileges and does not work for gVisor or microVM workloads.

@@ -108,7 +108,7 @@ GET /v1/sources/github/manifest
 
 Operation id `github-app-manifest` · token or session
 
-Returns GitHub's app manifest flow form (docs.github.com: Registering a GitHub App from a manifest). After the user confirms on GitHub, GitHub redirects to /v1/sources/github/callback, which creates the g/github instance.
+Returns GitHub's app manifest flow form (docs.github.com: Registering a GitHub App from a manifest). After the user confirms on GitHub, GitHub redirects to /v1/sources/github/callback under the callback address, which creates the g/github instance. callbackUrl and webhookUrl choose the addresses for this App only; to keep them, set build.callback_url and build.webhook_url.
 
 ### Parameters
 
@@ -116,6 +116,8 @@ Returns GitHub's app manifest flow form (docs.github.com: Registering a GitHub A
 |---|---|---|---|---|
 | `org` | query | `string` |  | Create the app under this organization; empty: your personal account. |
 | `webUrl` | query | `string` |  | GitHub Enterprise Server address; empty: https://github.com. |
+| `callbackUrl` | query | `string` |  | The address GitHub sends people back to (redirect, setup and sign-in callback URLs); empty: build.callback_url, else build.public_url, else this request's address. Absolute https (http only for a local address). |
+| `webhookUrl` | query | `string` |  | The address GitHub delivers webhooks to; empty: build.webhook_url, else build.public_url, else this request's address. A local address gives the App no webhook (Kild polls). |
 
 ### Responses
 
@@ -128,7 +130,8 @@ Returns GitHub's app manifest flow form (docs.github.com: Registering a GitHub A
 | `manifest` | `string` | yes | The GitHub App manifest (JSON). |
 | `postUrl` | `string` | yes | POST a form with one field, manifest, to this URL (GitHub then asks the user to confirm). |
 | `state` | `string` | yes |  |
-| `webhooksReachable` | `boolean` | yes | False: build.public_url is not set or is a local address, so GitHub cannot deliver webhooks and Kild polls instead. |
+| `urls` | `GitHubURLs` | yes | The URLs the manifest gives GitHub (as GET /v1/sources/github/urls). |
+| `webhooksReachable` | `boolean` | yes | False: the webhook address is a local address, so GitHub cannot deliver webhooks and Kild polls instead. |
 
 ## Forge webhook receiver
 

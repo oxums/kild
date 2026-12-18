@@ -1,0 +1,342 @@
+[
+  {
+    "text": "failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error mounting \"sysfs\" to rootfs at \"/sys\": mount sysfs:/sys (via /proc/self/fd/7), flags: 0xf: operation not permitted: unknown",
+    "code": "sysfs_mount_denied"
+  },
+  {
+    "text": "OCI runtime create failed: runc create failed: unable to start container process: error during container init: error mounting \"proc\" to rootfs at \"/proc\": mount proc:/proc (via /proc/self/fd/6), flags: 0xe: permission denied",
+    "code": "proc_mount_denied"
+  },
+  {
+    "text": "exec: \"runc\": executable file not found in $PATH",
+    "code": "oci_runtime_missing"
+  },
+  {
+    "text": "Error response from daemon: unknown or invalid runtime name: runsc",
+    "code": "oci_runtime_missing"
+  },
+  {
+    "text": "failed to start shim: start failed: containerd-shim-runsc-v1: exec: \"containerd-shim-runsc-v1\": executable file not found in $PATH: unknown",
+    "code": "oci_runtime_missing"
+  },
+  {
+    "text": "containerd is not running at /run/containerd/containerd.sock: dial unix /run/containerd/containerd.sock: connect: connection refused",
+    "code": "containerd_down"
+  },
+  {
+    "text": "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?",
+    "code": "docker_down"
+  },
+  {
+    "text": "failed to kill task: unknown error after kill: /var/lib/kild/agent/c/gvisor/bin/runsc-kild did not terminate successfully: exit status 128: sandbox is not running",
+    "code": "gvisor_sandbox_dead"
+  },
+  {
+    "text": "newuidmap: write to uid_map failed: Operation not permitted",
+    "code": "userns_denied"
+  },
+  {
+    "text": "audit: type=1400 apparmor=\"DENIED\" operation=\"userns_create\" class=\"namespace\" profile=\"unprivileged_userns\"",
+    "code": "userns_denied"
+  },
+  {
+    "text": "cannot clone: Operation not permitted: user namespaces are not enabled in /proc/sys/user/max_user_namespaces",
+    "code": "userns_denied"
+  },
+  {
+    "text": "Error: cannot find mappings for user kild: no subuid ranges found for user \"kild\" in /etc/subuid",
+    "code": "subuid_missing"
+  },
+  {
+    "text": "apparmor failed to apply profile: write /proc/self/attr/apparmor/exec: no such file or directory",
+    "code": "lsm_denied"
+  },
+  {
+    "text": "error loading seccomp filter into kernel: error loading seccomp filter: errno 22",
+    "code": "lsm_denied"
+  },
+  {
+    "text": "runc run failed: cgroup mountpoint does not exist",
+    "code": "cgroup_v1"
+  },
+  {
+    "text": "unable to apply cgroup configuration: failed to write 536870912: write /sys/fs/cgroup/kild/x/memory.max: no such file or directory",
+    "code": "cgroup_controller"
+  },
+  {
+    "text": "Your kernel does not support memory limit capabilities or the cgroup is not mounted. Limitation discarded.",
+    "code": "cgroup_controller"
+  },
+  {
+    "text": "exec /usr/local/bin/docker-entrypoint.sh: exec format error",
+    "code": "exec_format"
+  },
+  {
+    "text": "standard_init_linux.go:228: exec user process caused: exec format error",
+    "code": "exec_format"
+  },
+  {
+    "text": "failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: exec: \"nodee\": executable file not found in $PATH: unknown",
+    "code": "exec_not_found"
+  },
+  {
+    "text": "crun: executable file `nodee` not found in $PATH: No such file or directory: OCI runtime attempted to invoke a command that was not found",
+    "code": "exec_not_found"
+  },
+  {
+    "text": "exec /app/start.sh: no such file or directory",
+    "code": "interpreter_missing"
+  },
+  {
+    "text": "/usr/bin/env: 'bash\\r': No such file or directory: bad interpreter",
+    "code": "interpreter_missing"
+  },
+  {
+    "text": "runc create failed: unable to start container process: exec: \"/app/run.sh\": permission denied: unknown",
+    "code": "exec_permission"
+  },
+  {
+    "text": "it exited with exit code 126",
+    "code": "exec_permission"
+  },
+  {
+    "text": "/bin/sh: 1: yarnn: not found",
+    "code": "command_not_found"
+  },
+  {
+    "text": "it crashed (exit code 127)",
+    "code": "command_not_found"
+  },
+  {
+    "text": "it was killed by the kernel for using too much memory (OOMKilled)",
+    "code": "oom_killed"
+  },
+  {
+    "text": "container exited with exit code 137",
+    "code": "oom_killed"
+  },
+  {
+    "text": "fork: retry: Resource temporarily unavailable",
+    "code": "pids_limit"
+  },
+  {
+    "text": "RuntimeError: can't start new thread",
+    "code": "pids_limit"
+  },
+  {
+    "text": "Error: ENOSPC: System limit for number of file watchers reached, watch '/app/src'",
+    "code": "inotify_limit"
+  },
+  {
+    "text": "failed to create fsnotify watcher: too many open files",
+    "code": "too_many_files"
+  },
+  {
+    "text": "failed to register layer: write /var/lib/containerd/x: no space left on device",
+    "code": "disk_full"
+  },
+  {
+    "text": "open /var/log/app.log: read-only file system",
+    "code": "read_only_fs"
+  },
+  {
+    "text": "Error response from daemon: invalid mount config for type \"bind\": bind source path does not exist: /srv/data",
+    "code": "mount_source_missing"
+  },
+  {
+    "text": "failed to mount /tmp/containerd-mount123: mount source: \"overlay\", target: \"/tmp/containerd-mount123\", fstype: overlay, flags: 0, data: \"workdir=…\": invalid argument",
+    "code": "overlay_unsupported"
+  },
+  {
+    "text": "failed to register layer: max depth exceeded",
+    "code": "too_many_layers"
+  },
+  {
+    "text": "toomanyrequests: You have reached your pull rate limit. You may increase the limit by authenticating and upgrading: https://www.docker.com/increase-rate-limit",
+    "code": "registry_rate_limited"
+  },
+  {
+    "text": "no matching manifest for linux/arm64/v8 in the manifest list entries",
+    "code": "image_platform_missing"
+  },
+  {
+    "text": "pull docker.io/library/foo:latest: no match for platform in manifest: not found",
+    "code": "image_platform_missing"
+  },
+  {
+    "text": "Error response from daemon: pull access denied for kild/private, repository does not exist or may require 'docker login': denied: requested access to the resource is denied",
+    "code": "registry_unauthorized"
+  },
+  {
+    "text": "failed to resolve reference \"ghcr.io/acme/api:1.2\": failed to authorize: failed to fetch anonymous token: unexpected status from GET request to https://ghcr.io/token: 401 Unauthorized",
+    "code": "registry_unauthorized"
+  },
+  {
+    "text": "failed to resolve reference \"docker.io/library/nginx:1.99\": docker.io/library/nginx:1.99: not found",
+    "code": "image_not_found"
+  },
+  {
+    "text": "manifest for nginx:1.99 not found: manifest unknown: manifest unknown",
+    "code": "image_not_found"
+  },
+  {
+    "text": "http: server gave HTTP response to HTTPS client",
+    "code": "registry_plain_http"
+  },
+  {
+    "text": "x509: certificate has expired or is not yet valid: current time 2019-01-01T00:00:00Z is before 2026-01-01T00:00:00Z",
+    "code": "clock_skew"
+  },
+  {
+    "text": "tls: failed to verify certificate: x509: certificate signed by unknown authority",
+    "code": "tls_untrusted"
+  },
+  {
+    "text": "dial tcp: lookup registry-1.docker.io on 127.0.0.53:53: no such host",
+    "code": "dns_failure"
+  },
+  {
+    "text": "dial tcp: lookup ghcr.io: Temporary failure in name resolution",
+    "code": "dns_failure"
+  },
+  {
+    "text": "Get \"https://registry-1.docker.io/v2/\": dial tcp 54.1.2.3:443: i/o timeout",
+    "code": "network_unreachable"
+  },
+  {
+    "text": "net/http: TLS handshake timeout",
+    "code": "network_unreachable"
+  },
+  {
+    "text": "failed to copy: httpReadSeeker: failed open: failed to do request: Get \"https://production.cloudflare.docker.com/registry-v2/docker/registry/v2/blobs/sha256/ab/abc/data\": unexpected EOF",
+    "code": "image_corrupt"
+  },
+  {
+    "text": "failed to extract layer sha256:abc: archive/tar: invalid tar header",
+    "code": "image_corrupt"
+  },
+  {
+    "text": "listen tcp 0.0.0.0:8080: bind: address already in use",
+    "code": "port_in_use"
+  },
+  {
+    "text": "Error starting userland proxy: Bind for 0.0.0.0:5432 failed: port is already allocated",
+    "code": "port_in_use"
+  },
+  {
+    "text": "Error: listen EADDRINUSE: address already in use :::3000",
+    "code": "port_in_use"
+  },
+  {
+    "text": "iptables v1.8.7 (legacy): can't initialize iptables table `nat': Table does not exist (do you need to insmod?)",
+    "code": "firewall_unavailable"
+  },
+  {
+    "text": "failed to create veth pair: operation not supported",
+    "code": "bridge_failed"
+  },
+  {
+    "text": "Could not access KVM kernel module: No such file or directory; open /dev/kvm: no such file or directory",
+    "code": "kvm_unavailable"
+  },
+  {
+    "text": "ERROR: failed to solve: failed to read dockerfile: open Dockerfile: no such file or directory",
+    "code": "dockerfile_missing"
+  },
+  {
+    "text": "ERROR: failed to solve: failed to compute cache key: failed to calculate checksum of ref abc::def: \"/package.json\": not found",
+    "code": "build_copy_missing"
+  },
+  {
+    "text": "ERROR: failed to solve: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1",
+    "code": "build_step_failed"
+  },
+  {
+    "text": "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
+    "code": "git_auth"
+  },
+  {
+    "text": "git@github.com: Permission denied (publickey).",
+    "code": "git_auth"
+  },
+  {
+    "text": "database is locked (5) (SQLITE_BUSY)",
+    "code": "db_locked"
+  },
+  {
+    "text": "attempt to write a readonly database (8)",
+    "code": "db_readonly"
+  },
+  {
+    "text": "database disk image is malformed (11)",
+    "code": "db_corrupt"
+  },
+  {
+    "text": "FATAL: password authentication failed for user \"kild\" (SQLSTATE 28P01)",
+    "code": "db_auth"
+  },
+  {
+    "text": "FATAL: sorry, too many clients already (SQLSTATE 53300)",
+    "code": "db_too_many_connections"
+  },
+  {
+    "text": "Dirty database version 12. Fix and force version.",
+    "code": "migration_failed"
+  },
+  {
+    "text": "fatal error: runtime: out of memory",
+    "code": "host_out_of_memory"
+  },
+  {
+    "text": "open /var/lib/kild/kild.db: permission denied",
+    "code": "state_dir_permission"
+  },
+  {
+    "text": "Not found",
+    "code": ""
+  },
+  {
+    "text": "The service was deleted.",
+    "code": ""
+  },
+  {
+    "text": "Sign in, or send a token as Authorization: Bearer kild_pat_….",
+    "code": ""
+  },
+  {
+    "text": "webhook answered 429 Too Many Requests",
+    "code": ""
+  },
+  {
+    "text": "the process exited with code 1",
+    "code": ""
+  },
+  {
+    "text": "permission denied: you may not edit this project",
+    "code": ""
+  },
+  {
+    "text": "containerd: task abc not found",
+    "code": ""
+  },
+  {
+    "text": "unexpected EOF",
+    "code": ""
+  },
+  {
+    "text": "it stopped (exit code 0)",
+    "code": ""
+  },
+  {
+    "text": "connection reset by peer",
+    "code": ""
+  },
+  {
+    "text": "12:34:56 started; listening on :8080",
+    "code": ""
+  },
+  {
+    "text": "the executable was updated",
+    "code": ""
+  }
+]

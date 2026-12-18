@@ -34,6 +34,7 @@ type ghFake struct {
 	tokens   map[string]int64           // installation token → installation
 	scoped   [][]string                 // repositories of each scoped token minted
 	userCode string
+	hook     map[string]any // the App's webhook configuration (GET/PATCH /app/hook/config)
 }
 
 func newGHFake(t *testing.T) *ghFake {
@@ -88,6 +89,11 @@ func newGHFake(t *testing.T) *ghFake {
 			"owner": map[string]any{"login": "acme", "type": "Organization"}})
 	})
 	h("GET /api/v3/app/installations", func(w http.ResponseWriter, r *http.Request) { js(w, 200, f.insts) })
+	h("GET /api/v3/app/hook/config", func(w http.ResponseWriter, r *http.Request) { js(w, 200, f.hook) })
+	h("PATCH /api/v3/app/hook/config", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&f.hook)
+		js(w, 200, f.hook)
+	})
 	h("POST /api/v3/app/installations/{id}/access_tokens", func(w http.ResponseWriter, r *http.Request) {
 		var id int64
 		_, _ = fmt.Sscan(r.PathValue("id"), &id)
@@ -264,6 +270,39 @@ func TestGitHubSourcesEndToEnd(t *testing.T) {
 	if !strings.HasSuffix(manifest["setup_url"].(string), "/settings?section=sources.github") || manifest["hook_attributes"] != nil {
 		t.Fatalf("manifest setup_url/hook %v %v", manifest["setup_url"], manifest["hook_attributes"])
 	}
+	// GitHub's redirect landing at another address (the callback address) with no session there goes back to where the admin started, state kept.
+	bounce, _ := http.NewRequest(http.MethodGet, h.srv.URL+"/v1/sources/github/callback?code=good-code&state="+m.State, nil)
+	bounce.Host = "kild.tunnel.test"
+	res, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(bounce)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if loc := res.Header.Get("Location"); res.StatusCode != 302 || loc != h.srv.URL+"/v1/sources/github/callback?code=good-code&state="+m.State {
+		t.Fatalf("bounce %d %q", res.StatusCode, loc)
+	}
+	// Chosen addresses for one App: GitHub comes back to the callback address, webhooks go to the webhook address.
+	var m2 struct {
+		Manifest string
+		URLs     struct{ CallbackURLs []string }
+	}
+	owner.ok("GET", "/v1/sources/github/manifest?callbackUrl="+url.QueryEscape("https://kild.tunnel.test/")+"&webhookUrl="+url.QueryEscape("https://hooks.example.test"), nil, &m2)
+	var man2 map[string]any
+	if err := json.Unmarshal([]byte(m2.Manifest), &man2); err != nil {
+		t.Fatal(err)
+	}
+	hook, _ := man2["hook_attributes"].(map[string]any)
+	setup, _ := man2["setup_url"].(string)
+	if man2["redirect_url"] != "https://kild.tunnel.test/v1/sources/github/callback" || man2["url"] != "https://kild.tunnel.test" ||
+		!strings.HasPrefix(setup, "https://kild.tunnel.test/settings") || hook["url"] != "https://hooks.example.test/webhooks/github" ||
+		len(m2.URLs.CallbackURLs) != 2 || m2.URLs.CallbackURLs[0] != "https://kild.tunnel.test/v1/sso/github/callback" {
+		t.Fatalf("manifest with chosen addresses %s %+v", m2.Manifest, m2.URLs)
+	}
+	owner.fails(422, "bad_address", "GET", "/v1/sources/github/manifest?webhookUrl="+url.QueryEscape("http://hooks.example.test"), nil)
+	owner.fails(422, "bad_address", "GET", "/v1/sources/github/urls?callbackUrl=kild.example.test", nil)
+	member.fails(403, "", "GET", "/v1/sources/github/urls", nil)
+	owner.ok("PUT", "/v1/config/instance/build.callback_url", map[string]any{"value": "http://localhost:8080"}, nil) // http on a local address: for testing
+	owner.ok("DELETE", "/v1/config/instance/build.callback_url", nil, nil)
 	if code, loc := owner.location(h.srv.URL + "/v1/sources/github/callback?code=good-code&state=" + m.State); code != 302 || loc != gh.srv.URL+"/apps/kild-test/installations/new" {
 		t.Fatalf("callback %d %q", code, loc)
 	}
@@ -279,6 +318,40 @@ func TestGitHubSourcesEndToEnd(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	app := src.Apps[0]
+
+	// Update URLs on an existing App: the webhook through GitHub's API, the rest listed to paste on its settings page.
+	var hv struct {
+		Current struct {
+			URL, HomepageURL, SettingsURL string
+			Events                        []string
+		}
+		Want struct {
+			WebhookURL, SetupURL string
+			CallbackURLs         []string
+		}
+		WebhookDiffers, HomepageDiffers, NoEvents bool
+	}
+	owner.fails(409, "webhook_unreachable", "POST", "/v1/sources/github/"+app.InstanceID+"/urls", map[string]any{})
+	owner.fails(404, "no_github_app", "GET", "/v1/sources/github/g-nope/urls", nil)
+	member.fails(403, "", "POST", "/v1/sources/github/"+app.InstanceID+"/urls", map[string]any{"webhookUrl": "https://hooks.example.test"})
+	if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "build.webhook_url", "https://hooks.example.test", ""); err != nil {
+		t.Fatal(err)
+	}
+	owner.ok("GET", "/v1/sources/github/"+app.InstanceID+"/urls", nil, &hv)
+	if !hv.WebhookDiffers || !hv.NoEvents || hv.Want.WebhookURL != "https://hooks.example.test/webhooks/"+app.InstanceID {
+		t.Fatalf("before update %+v", hv)
+	}
+	owner.ok("POST", "/v1/sources/github/"+app.InstanceID+"/urls", map[string]any{}, &hv)
+	gh.mu.Lock()
+	got := fmt.Sprint(gh.hook["url"], " ", gh.hook["content_type"])
+	gh.mu.Unlock()
+	if hv.WebhookDiffers || hv.Current.URL != hv.Want.WebhookURL || got != hv.Want.WebhookURL+" json" {
+		t.Fatalf("after update %+v, GitHub has %s", hv, got)
+	}
+	owner.fails(422, "invalid", "PUT", "/v1/config/instance/build.callback_url", map[string]any{"value": "http://kild.example.test"})
+	if err := h.cfg.Reset(config.Ref{Scope: config.ScopeInstance}, "build.webhook_url"); err != nil {
+		t.Fatal(err)
+	}
 	// Creating the App also created its GitHub provider with sign-in off (account linking only), once.
 	var pvs []struct {
 		ID, Kind, SourceInstanceID string

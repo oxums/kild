@@ -6,15 +6,21 @@
 import { ApiError } from "@/api/api";
 import { toApiError } from "@/api/http";
 import { bootMode } from "@/app/boot";
-import type { GitHubManifest, GitHubRepoList, GitHubSources, SourceAccess } from "./types";
+import type { Addresses, GitHubHookView, GitHubManifest, GitHubRepoList, GitHubSources, GitHubURLs, SourceAccess } from "./types";
 
 export interface SourcesApi {
   /** refresh: re-read the apps and installations from GitHub instead of the server's cache. */
   github(refresh?: boolean): Promise<GitHubSources>;
   /** Every repository across the app's installations; refresh skips the server's cache. */
   repos(q: { projectId?: string; refresh?: boolean }): Promise<GitHubRepoList>;
-  /** Admins: the form to post to GitHub to create the app (under `org` if given). */
-  manifest(org?: string): Promise<GitHubManifest>;
+  /** Admins: the form to post to GitHub to create the app (under `org` if given), with the chosen addresses. */
+  manifest(org?: string, addrs?: Addresses): Promise<GitHubManifest>;
+  /** Admins: the URLs a new app would get for these addresses, and the addresses to choose from. */
+  urls(addrs?: Addresses): Promise<GitHubURLs>;
+  /** Admins: an existing app's URLs on GitHub against the configured (or given) addresses. */
+  appUrls(instanceId: string, addrs?: Addresses): Promise<GitHubHookView>;
+  /** Admins: points the app's webhook at the webhook address through GitHub's API; returns the comparison afterwards. */
+  updateAppUrls(instanceId: string, addrs?: Addresses): Promise<GitHubHookView>;
   /** Where to send the browser to connect this user's GitHub account (single sign-on's link flow, `connectUrl`); it comes back to `returnTo`. */
   connect(input: { connectUrl: string; returnTo: string }): Promise<{ url: string }>;
   /** Unlinks the account (DELETE /v1/me/identities/{providerId}). */
@@ -64,7 +70,10 @@ const live: SourcesApi = {
     const r = await call<GitHubRepoList>(`/v1/sources/github/repositories${qs({ projectId: q.projectId, refresh: q.refresh })}`);
     return { items: r.items ?? [], problems: r.problems ?? [] };
   },
-  manifest: (org) => call(`/v1/sources/github/manifest${qs({ org })}`),
+  manifest: (org, a) => call(`/v1/sources/github/manifest${qs({ org, callbackUrl: a?.callbackUrl, webhookUrl: a?.webhookUrl })}`),
+  urls: (a) => call(`/v1/sources/github/urls${qs({ callbackUrl: a?.callbackUrl, webhookUrl: a?.webhookUrl })}`),
+  appUrls: (id, a) => call(`/v1/sources/github/${encodeURIComponent(id)}/urls${qs({ callbackUrl: a?.callbackUrl, webhookUrl: a?.webhookUrl })}`),
+  updateAppUrls: (id, a) => call(`/v1/sources/github/${encodeURIComponent(id)}/urls`, { method: "POST", json: { callbackUrl: a?.callbackUrl || undefined, webhookUrl: a?.webhookUrl || undefined } }),
   connect: async ({ connectUrl, returnTo }) => {
     const u = new URL(connectUrl, location.origin);
     u.searchParams.set("redirect", returnTo);

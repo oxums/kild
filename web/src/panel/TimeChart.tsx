@@ -8,7 +8,7 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { cn } from "@/lib/cn";
 import type { SettingKey } from "@/settings/defs.gen";
-import { getSetting, useSetting } from "@/settings/store";
+import { useSetting, useSettingReader } from "@/settings/store";
 import { tokenColor } from "@/theme/colors";
 import { useThemeVersion } from "@/theme/theme";
 
@@ -64,11 +64,8 @@ export function TimeChart({
   // Re-create when a series colour changes (canvas needs real colour strings).
   // Colours come from the theme's tokens (themes adjust the user's colours), resolved per theme.
   const theme = useThemeVersion();
-  const colors = series.map((s) => getSetting(s.color)).join() + theme;
-  useSetting("ui.color.cpu");
-  useSetting("ui.color.ram");
-  useSetting("ui.color.net_in");
-  useSetting("ui.color.net_out");
+  const get = useSettingReader(); // any series' colour, not just the four the chart started with
+  const colors = series.map((s) => get(s.color)).join() + theme;
   const dataRef = useRef(data);
   const seriesRef = useRef(series);
   useLayoutEffect(() => {

@@ -16,7 +16,7 @@ Runs pretend workloads in memory, with live logs and metrics. For dev mode, UI w
 | Version | 0.1.0 |
 | Support tier | official |
 | Contracts | container 1.0 |
-| Provides | `netns`, `exec.tty`, `restart-survival` |
+| Provides | `netns`, `exec.tty`, `restart-survival`, `volume.dir` |
 | Live reload | yes: config changes apply without a restart |
 
 ## Configuration

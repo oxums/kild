@@ -17,7 +17,7 @@ import { VolumePanel } from "@/panel/VolumePanel";
 import { BucketPanel, useIsBucket } from "@/buckets/BucketPanel";
 import { FilePanel } from "@/panel/files/FilePanel";
 import { fileIn } from "@/panel/files/ops";
-import { getSetting, settingDef } from "@/settings/store";
+import { getSetting, useSetting, useSettingDef } from "@/settings/store";
 import { writeSetting } from "@/settings/screen-write";
 import { SelectionPanel } from "./SelectionPanel";
 
@@ -110,7 +110,8 @@ export function CanvasPage() {
 // on release); double-click resets it; arrow keys step it when focused. While
 // dragging only the CSS variable moves, so nothing re-renders.
 function PanelResizer() {
-  const def = settingDef("ui.layout.panel_width");
+  const def = useSettingDef("ui.layout.panel_width");
+  const width = useSetting("ui.layout.panel_width");
   const [min, max] = [Number(def?.min ?? 320), Number(def?.max ?? 900)];
   const clamp = (w: number) => Math.round(Math.min(max, Math.max(min, w)));
   const show = (w: number) => document.documentElement.style.setProperty("--k-panel-w", `${w}px`);
@@ -150,7 +151,7 @@ function PanelResizer() {
       aria-label="Resize the panel"
       aria-valuemin={min}
       aria-valuemax={max}
-      aria-valuenow={getSetting("ui.layout.panel_width")}
+      aria-valuenow={width}
       tabIndex={0}
       title="Drag to resize · double-click to reset"
       onPointerDown={onPointerDown}

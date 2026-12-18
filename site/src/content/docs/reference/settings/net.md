@@ -39,6 +39,19 @@ How long Check in Settings › Networking › Publishing may take (it asks Cloud
 | Scopes | instance |
 | Environment | `KILD_NET_PUBLISH_CHECK_TIMEOUT` |
 
+### `net.publish.exposure_key`
+
+**Tunnel origin key** · _secret, advanced_
+
+Signs the token each exposure's origin front sends the router (X-Kild-Exposure), so a request counts as coming through Cloudflare Tunnel only if cloudflared sent it, and through Tailscale only if tailscaled did. Generated on first use. Changing it changes every token; the next route sync hands the routers and exposures the new ones.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | _hidden (secret)_ |
+| Scopes | instance |
+| Environment | `KILD_NET_PUBLISH_EXPOSURE_KEY` |
+
 ### `net.publish.exposure_only`
 
 **Tunnel names only through the tunnel**
@@ -56,7 +69,7 @@ Names published through Cloudflare Tunnel or Tailscale answer only connections f
 
 **Where tunnels connect from** · _advanced_
 
-Addresses (CIDR, separated by commas) cloudflared and tailscaled connect to the router from. Add the address of a cloudflared you run on another machine (n/cf Connector: external), e.g. kild config set net.publish.exposure_sources "127.0.0.1/32, ::1/128, 10.0.0.5/32".
+Addresses (CIDR, separated by commas) the exposures' origin fronts connect to the router from: this host, where n/cf and n/ts run. A cloudflared you run on another machine (n/cf Connector: external) connects to n/cf's origin front instead: add its address to that instance's originSources. Add an address here only when the router runs on another machine than Kild, e.g. kild config set net.publish.exposure_sources "127.0.0.1/32, ::1/128, 10.0.0.5/32".
 
 | | |
 |---|---|
@@ -64,6 +77,60 @@ Addresses (CIDR, separated by commas) cloudflared and tailscaled connect to the 
 | Default | `"127.0.0.1/32, ::1/128"` |
 | Scopes | instance |
 | Environment | `KILD_NET_PUBLISH_EXPOSURE_SOURCES` |
+
+### `net.publish.kild.bind`
+
+**Tunnel door address** · _advanced_
+
+Address Kild's tunnel door listens on (on a free port): the router sends the names of net.publish.kild.hosts here, and only requests arriving on it are treated as coming through a tunnel (HTTPS cookies, the visitor's address from Cloudflare or Tailscale). Change it only when the router runs on another machine: it must be reachable from the router and from nothing else.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"127.0.0.1"` |
+| Scopes | instance |
+| Environment | `KILD_NET_PUBLISH_KILD_BIND` |
+
+### `net.publish.kild.hosts`
+
+**Also serve Kild through** · _dangerous_
+
+Where Kild's own dashboard and API are served besides server.http.listen: &lt;exposure instance id>=&lt;name>, separated by commas (an n/cf instance and a name in its zone, like kild.apps.example.com; an n/ts instance and a name on the tailnet, like kild-host.tail1234.ts.net). The sign-in page is then reachable from wherever that exposure is: the internet for Cloudflare Tunnel (put Cloudflare Access in front), the tailnet for Tailscale (the internet with Funnel). Set it in Settings › Networking › Publishing, which checks the name first. Empty: Kild answers only on its own address.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_NET_PUBLISH_KILD_HOSTS` |
+
+### `net.publish.kild.timeout`
+
+**Tunnel door upstream timeout** · _advanced_
+
+Request timeout the router applies to Kild's own dashboard and API served through a tunnel. 0: the router's default. Raise it if log streams stop early.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `0` |
+| Unit | ms |
+| Range | 0 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_NET_PUBLISH_KILD_TIMEOUT` |
+
+### `net.publish.pass_visitor`
+
+**Pass the visitor's address to services**
+
+On names published through Cloudflare Tunnel or Tailscale, services get the visitor's address in X-Forwarded-For and X-Real-IP (and X-Forwarded-Proto as the visitor used it), taken only from requests that carry the tunnel's token. Off: they get the router's usual headers, where the visitor is 127.0.0.1 (the tunnel's origin front), and X-Kild-Client-Ip as D140 left it. Turn it off only for a service that reads X-Kild-Client-Ip itself. Caddy (n/caddy) only, for now.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_NET_PUBLISH_PASS_VISITOR` |
 
 ### `net.publish.sandbox_ports`
 

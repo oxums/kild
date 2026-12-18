@@ -512,7 +512,8 @@ func TestParseRepo(t *testing.T) {
 
 func TestManifest(t *testing.T) {
 	b, err := Manifest(ManifestOptions{Name: "Kild acme", HomepageURL: "https://kild.acme.test", WebhookURL: "https://hooks.acme.test/webhooks/g/github",
-		RedirectURL: "https://kild.acme.test/setup/github/callback", SetupURL: "https://kild.acme.test/setup/github/installed"})
+		RedirectURL: "https://kild.acme.test/setup/github/callback", SetupURL: "https://kild.acme.test/setup/github/installed",
+		CallbackURLs: []string{"https://kild.acme.test/v1/sso/github/callback", "https://tunnel.acme.test/v1/sso/github/callback"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -526,13 +527,18 @@ func TestManifest(t *testing.T) {
 		Events      []string          `json:"default_events"`
 		SetupURL    string            `json:"setup_url"`
 		SetupUpdate bool              `json:"setup_on_update"`
+		Callbacks   []string          `json:"callback_urls"`
 	}
 	if err := json.Unmarshal(b, &m); err != nil {
 		t.Fatal(err)
 	}
 	if m.Name != "Kild acme" || m.Hook["url"] != "https://hooks.acme.test/webhooks/g/github" || m.Perms["statuses"] != "write" || m.Perms["contents"] != "write" ||
-		m.Perms["actions"] != "read" || len(m.Perms) != 8 || strings.Join(m.Events, ",") != "push,pull_request,check_suite,check_run,status,workflow_run" || !m.SetupUpdate {
+		m.Perms["actions"] != "read" || len(m.Perms) != 8 || strings.Join(m.Events, ",") != "push,pull_request,check_suite,check_run,status,workflow_run" || !m.SetupUpdate ||
+		len(m.Callbacks) != 2 || m.Callbacks[1] != "https://tunnel.acme.test/v1/sso/github/callback" {
 		t.Fatalf("manifest %s", b)
+	}
+	if _, err := Manifest(ManifestOptions{Name: "K", HomepageURL: "https://a", RedirectURL: "https://a", CallbackURLs: []string{"ftp://a"}}); err == nil {
+		t.Fatal("non-http callback accepted")
 	}
 	noHook, _ := Manifest(ManifestOptions{Name: "K", HomepageURL: "http://localhost:8080", RedirectURL: "http://localhost:8080/cb"})
 	if strings.Contains(string(noHook), "hook_attributes") || strings.Contains(string(noHook), "default_events") {
@@ -575,6 +581,30 @@ func TestManifest(t *testing.T) {
 	}
 	if got := webFromAPI("https://ghe.test/api/v3"); got != "https://ghe.test" {
 		t.Errorf("webFromAPI GHES %s", got)
+	}
+}
+
+// The App's webhook URL is read and changed with the App JWT (PATCH /app/hook/config, content type json).
+func TestHook(t *testing.T) {
+	f := newFakeGH(t)
+	s := newTestSource(t, f, nil)
+	ctx := context.Background()
+	h, err := s.hook(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.URL != "" || h.HomepageURL != "https://old.acme.test" || len(h.Events) != 0 || !strings.HasSuffix(h.SettingsURL, "/organizations/acme/settings/apps/kild-test") {
+		t.Fatalf("no webhook yet: %+v", h)
+	}
+	f.appEvents = []string{"push"}
+	if h, err = s.setHook(ctx, "https://hooks.acme.test/webhooks/g-github-1"); err != nil {
+		t.Fatal(err)
+	}
+	if h.URL != "https://hooks.acme.test/webhooks/g-github-1" || f.hook["content_type"] != "json" || len(h.Events) != 1 {
+		t.Fatalf("after update: %+v, fake %v", h, f.hook)
+	}
+	if _, err := s.setHook(ctx, "/webhooks/x"); connect.CodeOf(err) != connect.CodeInvalidArgument {
+		t.Fatalf("relative URL: %v", err)
 	}
 }
 

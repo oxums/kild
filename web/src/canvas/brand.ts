@@ -319,6 +319,23 @@ export function useBrandColor(icon: Icon | undefined, name: string): string {
   return useSyncExternalStore(subscribe, () => brandColor(icon, name));
 }
 
+// brandColor under a new identity whenever a colour may have changed (useBrandColors).
+let lookup: typeof brandColor = (icon, name) => brandColor(icon, name);
+const subscribeLookup = (f: () => void) =>
+  subscribe(() => {
+    lookup = (icon, name) => brandColor(icon, name);
+    f();
+  });
+
+/**
+ * brandColor for lists (one hook, many services): a function whose identity
+ * changes with any colour. Pass it to the helper (`refColor(a, id, color)`) so
+ * the React Compiler, which memoizes a call by its arguments, runs it again.
+ */
+export function useBrandColors(): typeof brandColor {
+  return useSyncExternalStore(subscribeLookup, () => lookup);
+}
+
 // ---- Colour menu ----
 
 const swatches = new Map<string, LucideIcon>();

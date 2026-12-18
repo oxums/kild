@@ -36,6 +36,12 @@ var (
 	_ = config.NewString("ui.sources.access_prompt_hidden", "", sourcesUI(
 		config.Desc("Permission prompt: hidden", "Which approve-from-GitHub permission prompts you hid, and until when (JSON, written by “Hide for now”). Reset it to show them again at once."),
 		config.IsAdvanced())...)
+	_ = config.NewDuration("ui.sources.address_check_delay", 350*time.Millisecond, sourcesUI(
+		config.Desc("Address check delay", "While you type a callback or webhook address in Create GitHub App or Update URLs, wait this long after the last key before showing the URLs GitHub will be given."),
+		config.Range(0, 3000), config.StepOf(50), config.UnitOf("ms"), config.IsAdvanced())...)
+	_ = config.NewDuration("ui.sources.urls_recheck", 5*time.Minute, sourcesUI(
+		config.Desc("App URLs recheck", "How long Settings › Sources trusts what it last read of a GitHub App's webhook URL and homepage before asking GitHub again (to show “URLs differ”). Update URLs always reads them fresh."),
+		config.Range(0, 3_600_000), config.StepOf(10_000), config.UnitOf("ms"), config.IsAdvanced())...)
 	_ = config.NewDuration("ui.sources.highlight_duration", 1600*time.Millisecond, sourcesUI(
 		config.Desc("Deep-link highlight", "How long a Settings section opened from a link (e.g. /settings?section=sources.github) stays highlighted."),
 		config.Range(0, 10000), config.StepOf(100), config.UnitOf("ms"), config.IsAdvanced())...)

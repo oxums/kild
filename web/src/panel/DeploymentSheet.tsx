@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getAction, runAction } from "@/actions/registry";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/api";
-import { qk } from "@/api/queries";
+import { qk, useResource } from "@/api/queries";
 import type { ComponentInstance, Deployment } from "@/api/types";
 import { ago, duration } from "@/lib/format";
 import { useTopic } from "@/live/LiveProvider";
@@ -27,8 +27,8 @@ import { StatusLine } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
 import { closeDeployment, openDeployment, useDeploymentSheet, type LogTab, type SheetTab } from "./panel-store";
+import { FixHint } from "@/fixes/FixHint";
 import { DeploymentDiff } from "./DeploymentDiff";
-import { resourceOf } from "@/canvas/ops";
 import { fixPermissions, permHintVolume } from "./volume-perms";
 import { StatusText } from "./DeploymentsTab";
 import { PullCard } from "./PullCard";
@@ -89,7 +89,8 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const why = (d.state === "failed" || d.state === "crashed") && d.message ? d.message : "";
   const hint = permHintVolume(d.message);
   const runnerFix = runnerFixOf(why);
-  const hintVolume = hint && resourceOf(d.environmentId, d.resourceId)?.volumes.find((v) => v.mountPath === hint.path)?.id;
+  const resource = useResource(d.environmentId, d.resourceId);
+  const hintVolume = hint && resource?.volumes.find((v) => v.mountPath === hint.path)?.id;
   return (
     <div className="flex flex-col gap-5">
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
@@ -113,6 +114,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           </div>
         )}
         {why && runnerFix && <RunnerFix {...runnerFix} />}
+        {why && !runnerFix && !hintVolume && <FixHint message={why} raw={false} className="col-span-2" />}
         {d.state === "paused" && (
           // Who paused it, and the one surprise: a new deploy builds but doesn't start either.
           <div role="note" className="col-span-2 -mt-0.5 flex gap-2 rounded-sm bg-paused/8 px-2.5 py-2 text-xs leading-[18px] text-pretty">

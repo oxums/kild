@@ -211,41 +211,72 @@ func (h *HostComponents) Instances(ctx context.Context, kind string) ([]*domain.
 func (e *Engine) bindings(ctx context.Context, chain config.Chain, doc *domain.Document, r *domain.Resource) (map[string]string, error) {
 	out := map[string]string{}
 	for kind := range setInstance {
-		id := ""
-		if a := aspects[kind]; a != "" {
-			if id = r.Bindings[a]; id == "" && doc != nil {
-				id = doc.Bindings[a]
-			}
-		}
-		if id == "" {
-			id = setInstance[kind].Get(e.cfg, chain)
-		}
-		if id == "" {
-			list, err := e.comps.Instances(ctx, kind)
-			if err != nil {
-				return nil, err
-			}
-			var enabled []*domain.ComponentInstance
-			for _, ci := range list {
-				if kind == KindIngress && IsExposure(ci) {
-					continue // an exposure fronts a router, it never is one (D88)
-				}
-				if ci.IsDefault {
-					id = ci.ID
-				}
-				if ci.Enabled {
-					enabled = append(enabled, ci)
-				}
-			}
-			if id == "" && len(enabled) == 1 {
-				id = enabled[0].ID
-			}
+		id, _, err := e.resolve(ctx, chain, doc, r, kind)
+		if err != nil {
+			return nil, err
 		}
 		if id != "" {
 			out[kind] = id
 		}
 	}
 	return out, nil
+}
+
+// Where a resolved binding came from (Binding).
+const (
+	FromResource    = "resource"
+	FromEnvironment = "environment"
+	FromSetting     = "setting"
+	FromDefault     = "default"
+	FromOnly        = "only"
+)
+
+// resolve picks kind's instance for r and says where the choice came from; "" when there is none.
+func (e *Engine) resolve(ctx context.Context, chain config.Chain, doc *domain.Document, r *domain.Resource, kind string) (string, string, error) {
+	if a := aspects[kind]; a != "" {
+		if id := r.Bindings[a]; id != "" {
+			return id, FromResource, nil
+		}
+		if doc != nil && doc.Bindings[a] != "" {
+			return doc.Bindings[a], FromEnvironment, nil
+		}
+	}
+	if id := setInstance[kind].Get(e.cfg, chain); id != "" {
+		return id, FromSetting, nil
+	}
+	list, err := e.comps.Instances(ctx, kind)
+	if err != nil {
+		return "", "", err
+	}
+	var enabled []*domain.ComponentInstance
+	def := ""
+	for _, ci := range list {
+		if kind == KindIngress && IsExposure(ci) {
+			continue // an exposure fronts a router, it never is one (D88)
+		}
+		if ci.IsDefault {
+			def = ci.ID // the last wins: the store's own default over the agent's (Instances lists the agent's first)
+		}
+		if ci.Enabled {
+			enabled = append(enabled, ci)
+		}
+	}
+	if def != "" {
+		return def, FromDefault, nil
+	}
+	if len(enabled) == 1 {
+		return enabled[0].ID, FromOnly, nil
+	}
+	return "", "", nil
+}
+
+// Binding resolves one kind's instance for r in env (nil r: what a resource
+// that binds nothing inherits), and where it came from (From*).
+func (e *Engine) Binding(ctx context.Context, env *domain.Environment, doc *domain.Document, r *domain.Resource, kind string) (string, string, error) {
+	if r == nil {
+		r = &domain.Resource{}
+	}
+	return e.resolve(ctx, e.chain(env.ProjectID, env.ID), doc, r, kind)
 }
 
 // missingBinding explains a kind with no instance, and how to fix it.

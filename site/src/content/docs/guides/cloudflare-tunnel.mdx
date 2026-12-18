@@ -1,0 +1,69 @@
+---
+title: Cloudflare Tunnel
+description: Publish services through a Cloudflare Tunnel with no open port, with one wildcard record for every generated name, and the DNS-free mode where you make that record yourself.
+sidebar:
+  order: 7
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+The `n/cf` component publishes your services through a [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/): visitors reach them through Cloudflare, and no port opens on this host. Set it up in **Settings › Networking › Publishing**, on the **Cloudflare Tunnel** tab.
+
+## Set it up
+
+1. In Cloudflare, create an API token (**dash.cloudflare.com › My Profile › API Tokens**). Which permissions it needs depends on the mode below.
+2. In **Settings › Networking › Publishing › Cloudflare Tunnel**, pick **New tunnel…**, paste the token, type your zone (the domain, like `example.com`) and a wildcard (like `*.apps.example.com`).
+3. Press **Check** to run every check without changing anything, then **Set up and use it**.
+
+New services then get names like `web-ab12.apps.example.com`, all served by one wildcard record and one tunnel rule, so a new name needs no Cloudflare call.
+
+## Who makes the DNS record
+
+| Mode | Kild does | The token needs |
+|---|---|---|
+| Kild manages DNS (default) | Creates and keeps one proxied `*` CNAME for the wildcard, plus one record per name outside it. It only ever changes records it made (their comment says `managed by Kild`). | Zone → Zone → Read, Zone → DNS → Edit, Account → Cloudflare Tunnel → Edit (and Zone → SSL and Certificates → Read to check the certificate) |
+| **DNS-free** ("I made the * record myself") | Never creates, changes or deletes a DNS record. Keeps the tunnel's rules and checks your `*` record. | Account → Cloudflare Tunnel → Edit only. Add Zone → Zone → Read and Zone → DNS → Read so Kild can check your record. |
+
+### DNS-free mode
+
+Turn on **I made the * record myself** in the Cloudflare Tunnel tab (or set `dnsFree: true` on the `n/cf` instance). Kild then shows the record to create, field by field as Cloudflare's **DNS › Records › Add record** form asks for it, each with a copy button:
+
+| Field | Value |
+|---|---|
+| Type | `CNAME` |
+| Name | `*.apps` (the wildcard without the zone; `*` for a wildcard on the zone itself) |
+| Target | `<tunnel id>.cfargotunnel.com` |
+| Proxy status | Proxied (orange cloud) |
+
+The state next to it updates on its own (every `ui.publishing.record_poll` in the page; the tunnel itself looks again every `retrySeconds`):
+
+| State | Means |
+|---|---|
+| Verified | Cloudflare has a proxied CNAME at the wildcard pointing at this tunnel. |
+| Not found | No record at the wildcard yet: names under it don't reach the tunnel until you create it. |
+| Points elsewhere | A record is there, but it isn't a proxied CNAME to the tunnel (a CNAME to `cfargotunnel.com` only works proxied). |
+| Unverified | The token can't read the zone's DNS, so Kild can't look. Names are still published; give the token Zone → Zone → Read and Zone → DNS → Read to let Kild check. |
+
+In this mode Kild publishes only names **one label under the wildcard** (`web.apps.example.com`, not `app.example.com` or `a.b.apps.example.com`), because no other name has a record. A tunnel domain outside it is refused with the reason and a suggested name under the wildcard. An exact record at a name under the wildcard wins over it, so Kild flags any such record that doesn't point at the tunnel.
+
+**A token with no zone permission at all** works: Kild finds the tunnel's account from the only account the token can see. If it sees several, set **Account ID** (in the new-tunnel form, or `accountId` in Settings › Components › n/cf): the 32-character id after `dash.cloudflare.com/` in the dashboard's address.
+
+<Aside type="caution" title="Switching modes">
+Turning DNS-free **on** never deletes anything: records Kild made before stay in Cloudflare, and Kild lists them (a `kild_records_left` warning) so you can delete them. Names outside the wildcard stop being published, and the confirm dialog lists them first. Through the API, `PUT /v1/publishing` with `"exposure": {"id": "…", "dnsFree": true}` answers `428 confirmation_required` listing those names until you add `"confirm": true` (`PUT /v1/components/{id}/config` takes `?confirm=true`). Turning it **off** makes Kild manage DNS again: it keeps your `*` record when it already points at the tunnel, and removes only records it made that no route uses.
+</Aside>
+
+## The visitor's address
+
+Your services see the visitor's address in `X-Forwarded-For` and `X-Real-IP`, and the scheme they used in `X-Forwarded-Proto` (`https` through Cloudflare), the same way on Tailscale names. The address comes from Cloudflare's `CF-Connecting-IP` (Tailscale: the tailnet address), and the router uses it only on requests that carry the tunnel's token, so a request sent straight to this server can't pick its address: it gets the address it really came from. To give services the router's plain headers instead (`127.0.0.1`, plus `X-Kild-Client-Ip` with the visitor), run `kild config set net.publish.pass_visitor false`. This works with the Caddy router (n/caddy); with Envoy, nginx or Traefik, services still see `127.0.0.1` and can read `X-Kild-Client-Ip`.
+
+## Kild's own dashboard
+
+The tunnel can also serve Kild itself at a name you pick: see [Serve Kild through a tunnel](/guides/serve-kild-through-a-tunnel/).
+
+## Sources
+
+- Caddy: [reverse_proxy › Defaults and Headers](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults) (incoming `X-Forwarded-*` are ignored from untrusted clients; `header_up` changes what the upstream gets)
+
+- Cloudflare: [Tunnel DNS records](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/routing-to-tunnel/dns/) (a proxied CNAME to `<UUID>.cfargotunnel.com`, which serves records in the same account only)
+- Cloudflare: [Wildcard DNS records](https://developers.cloudflare.com/dns/manage-dns-records/reference/wildcard-dns-records/) (exact records win; the apex is not covered)
+- Cloudflare: [API token permissions](https://developers.cloudflare.com/fundamentals/api/reference/permissions/) (Cloudflare Tunnel is an account permission; DNS and Zone are zone permissions)

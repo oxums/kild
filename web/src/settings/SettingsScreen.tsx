@@ -92,7 +92,7 @@ import { UpdatesCard } from "@/update/UpdatesCard";
 import { TokensSettingsCard } from "@/tokens/SettingsCard";
 import { TeamNavLink } from "@/team/TeamNavLink";
 import { AuditSettingsCard } from "@/audit/SettingsCard";
-import { allDefs, getSetting, loadResolved, mergeDefs, resolvedSetting, settingDef, sourceOf, useResolvedSetting, useSettingsVersion } from "./store";
+import { getSetting, loadResolved, mergeDefs, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting, useSettingsVersion } from "./store";
 import type { SettingDef } from "./types";
 
 interface GroupMeta {
@@ -202,10 +202,14 @@ function chainOf(s: ScopeRef | undefined) {
   return s.scope === "workspace" ? { workspaceId: s.id } : s.scope === "project" ? { projectId: s.id } : s.scope === "environment" ? { environmentId: s.id } : {};
 }
 
-/** Loads every setting the caller may see and its value (with the linked scope's overrides), cached a minute. */
-function useServerSettings(scope: ScopeRef | undefined) {
+/**
+ * Loads every setting the caller may see and its value (with the linked scope's overrides).
+ * Never from the query cache (gcTime 0): writes and live events change the store, not the
+ * cached list, so a cached list loaded on the way back to Settings put old values over them.
+ */
+export function useServerSettings(scope: ScopeRef | undefined) {
   const chain = chainOf(scope);
-  const q = useQuery({ queryKey: ["settings", "all", chain], queryFn: () => api.settings({ all: true, ...chain }), staleTime: 60_000 });
+  const q = useQuery({ queryKey: ["settings", "all", chain], queryFn: () => api.settings({ all: true, ...chain }), gcTime: 0 });
   useEffect(() => {
     if (!q.data) return;
     mergeDefs(q.data.defs);
@@ -284,15 +288,16 @@ export function SettingsScreen({
   const deferred = useDeferredValue(query);
   const searching = deferred.trim().length > 0;
 
-  // Lowercased once per defs change (version bumps on merges and writes), not per keystroke.
+  // Lowercased once per defs change (a new array when server defs merge), not per keystroke.
   // A scoped link (?scope=project:…) lists only what can be set there, like VS Code's Workspace tab.
+  const defs = useAllDefs();
   const index = useMemo(
     () =>
-      allDefs()
+      defs
         .filter((d) => !scope || allows(d, parseScope(scope)?.scope ?? "instance"))
         .map((d) => ({ def: d, doc: prepareDoc({ key: d.key, title: d.title, description: d.description ?? "", group: metaOf(groupOf(d)).title }) })),
-    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- version is the store's change signal; scope is scopeRef's source
-    [version, scope],
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- scope is scopeRef's source
+    [defs, scope],
   );
   // Component config fields, searchable as "<instance>:<field>" (and by component name, c/container).
   const comps = useQuery({ ...componentsQuery, enabled: !scopeRef });
@@ -681,7 +686,8 @@ function Marked({ text, at }: { text: string; at: number[] }) {
 
 /** A description: search matches highlighted, other settings it names as links (not its own key). */
 function MarkedLinks({ text, at, self }: { text: string; at: number[]; self: string }) {
-  const parts = findSettingKeys(text, (k) => k !== self && !!settingDef(k));
+  const defs = useAllDefs(); // keys become links when server defs arrive
+  const parts = findSettingKeys(text, (k) => k !== self && defs.some((d) => d.key === k));
   const starts = parts.map((_, i) => parts.slice(0, i).reduce((n, p) => n + (typeof p === "string" ? p : p.key).length, 0));
   return (
     <>

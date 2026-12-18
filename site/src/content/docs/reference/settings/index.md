@@ -19,7 +19,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`auth`](/reference/settings/auth/) | 14 |
 | [`autoupdate`](/reference/settings/autoupdate/) | 17 |
 | [`backup`](/reference/settings/backup/) | 36 |
-| [`build`](/reference/settings/build/) | 14 |
+| [`build`](/reference/settings/build/) | 16 |
 | [`cache`](/reference/settings/cache/) | 7 |
 | [`coding`](/reference/settings/coding/) | 14 |
 | [`component`](/reference/settings/component/) | 37 |
@@ -28,12 +28,12 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`dashboards`](/reference/settings/dashboards/) | 2 |
 | [`db`](/reference/settings/db/) | 12 |
 | [`deploy`](/reference/settings/deploy/) | 59 |
-| [`doctor`](/reference/settings/doctor/) | 12 |
+| [`doctor`](/reference/settings/doctor/) | 13 |
 | [`egress`](/reference/settings/egress/) | 9 |
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`functions`](/reference/settings/functions/) | 39 |
+| [`functions`](/reference/settings/functions/) | 41 |
 | [`gates`](/reference/settings/gates/) | 14 |
 | [`helpers`](/reference/settings/helpers/) | 24 |
 | [`iac`](/reference/settings/iac/) | 2 |
@@ -46,7 +46,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`mcp`](/reference/settings/mcp/) | 5 |
 | [`memory`](/reference/settings/memory/) | 25 |
 | [`monitors`](/reference/settings/monitors/) | 12 |
-| [`net`](/reference/settings/net/) | 11 |
+| [`net`](/reference/settings/net/) | 16 |
 | [`notify`](/reference/settings/notify/) | 23 |
 | [`outbound`](/reference/settings/outbound/) | 4 |
 | [`previews`](/reference/settings/previews/) | 11 |
@@ -71,7 +71,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`terminal`](/reference/settings/terminal/) | 16 |
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 483 |
+| [`ui`](/reference/settings/ui/) | 491 |
 | [`update`](/reference/settings/update/) | 21 |
 | [`vars`](/reference/settings/vars/) | 1 |
 | [`volumes`](/reference/settings/volumes/) | 7 |

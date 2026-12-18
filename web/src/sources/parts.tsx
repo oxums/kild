@@ -8,7 +8,8 @@ import { useSpring } from "@/lib/motion";
 import { useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
-import { connectGitHub, createGitHubApp, disconnectGitHub } from "./actions";
+import { connectGitHub, disconnectGitHub } from "./actions";
+import { openCreateApp } from "./AppUrls";
 import type { GitHubAccount } from "./types";
 
 /** GitHub's mark (Lucide dropped brand icons). Sized like a Lucide icon. */
@@ -54,8 +55,8 @@ export function Avatar({ src, login, org, size }: { src?: string; login: string;
 }
 
 /**
- * One click: fetch the manifest, post it to GitHub. "Under an organization…" reveals a field for
- * the org's login (GitHub's /organizations/<org>/settings/apps/new); empty means your account.
+ * Opens Create GitHub App (the addresses GitHub gets, then the manifest post). "Under an organization…"
+ * reveals a field for the org's login (GitHub's /organizations/<org>/settings/apps/new); empty means your account.
  */
 export function CreateAppButton({ size = "sm", disabled }: { size?: "xs" | "sm" | "md"; disabled?: string }) {
   const spring = useSpring("snappy");
@@ -63,7 +64,7 @@ export function CreateAppButton({ size = "sm", disabled }: { size?: "xs" | "sm" 
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <Button variant="primary" size={size} disabled={!!disabled} onClick={() => createGitHubApp(org ?? undefined)}>
+        <Button variant="primary" size={size} disabled={!!disabled} onClick={() => openCreateApp(org ?? undefined)}>
           <GitHubMark size={size === "md" ? 15 : 13} />
           {org?.trim() ? `Create GitHub App for ${org.trim()}` : "Create GitHub App"}
         </Button>
@@ -94,7 +95,7 @@ export function CreateAppButton({ size = "sm", disabled }: { size?: "xs" | "sm" 
                   if (e.key !== "Enter") return;
                   e.preventDefault();
                   e.stopPropagation();
-                  void createGitHubApp(org);
+                  openCreateApp(org);
                 }}
                 className="h-7"
               />
@@ -116,10 +117,10 @@ export function WebhookNote({ reachable, publicUrl, className }: { reachable: bo
       <span>
         GitHub can't reach {publicUrl ? <span className="font-mono text-[11px] text-fg-muted">{publicUrl}</span> : "this address"}, so Kild checks for pushes every minute instead of
         instantly. Set{" "}
-        <Link to="/settings" search={{ q: "build.public_url" }} className="font-mono text-[11px] text-accent hover:underline">
-          build.public_url
+        <Link to="/settings" search={{ q: "build.webhook_url" }} className="font-mono text-[11px] text-accent hover:underline">
+          build.webhook_url
         </Link>{" "}
-        to a public https address to get instant deploys.
+        to a public https address (a tunnel name works), then use Update URLs on the App to get instant deploys.
       </span>
     </p>
   );

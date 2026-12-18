@@ -13,6 +13,7 @@ import { withAnsi } from "@/logs/ansi";
 
 import type {
   PortTest,
+  BackendChoices,
   CatalogKey,
   Changeset,
   ComponentApplyResult,
@@ -31,6 +32,7 @@ import type {
   SharedFileView,
   WireRef,
 } from "./types";
+import type { FixHint } from "@/fixes/logic";
 
 // ---- server shapes → UI shapes ----
 
@@ -100,7 +102,7 @@ export function toApiError(err: unknown, res: Response | undefined): unknown {
   const fields = (p.errors ?? []).map((e) => e.message).filter(Boolean);
   if (fields.length) detail = [detail, ...fields].filter(Boolean).join(" · ");
   const retry = p.retryAfterSeconds ?? (Number(res.headers.get("Retry-After")) || undefined);
-  return new ApiError(p.status ?? res.status, p.title ?? (res.statusText || `Request failed (${res.status})`), detail, p.code, retry);
+  return new ApiError(p.status ?? res.status, p.title ?? (res.statusText || `Request failed (${res.status})`), detail, p.code, retry, (p as { hint?: FixHint }).hint ?? undefined);
 }
 
 // ---- the client ----
@@ -314,13 +316,23 @@ export function createHttpApi(base = ""): KildApi {
     shareProviders: async () => (await sdk.logShareProviders(o)).data ?? [],
     shareLogs: async (rid, body) => (await sdk.shareResourceLogs({ ...id(rid), body })).data,
 
+    async backends(rid) {
+      const d = (await sdk.listResourceBackends(id(rid))).data;
+      return {
+        ...d,
+        default: { ...d.default, from: (d.default.from || undefined) as BackendChoices["default"]["from"] },
+        options: (d.options ?? []).map((x) => ({ ...x, provides: x.provides ?? [], warnings: x.warnings ?? [] })),
+      };
+    },
+
     // ---- components ----
     components: async () => ((await sdk.listComponents(o)).data ?? []).map(toComponent),
     async component(cid) {
       const { data } = await sdk.getComponent(id(cid));
       return { instance: toComponent(data.instance), transitions: (data.transitions ?? []).map(toTransition) };
     },
-    configureComponent: async (cid, config) => toComponent((await sdk.configureComponent({ ...id(cid), body: { config } })).data),
+    configureComponent: async (cid, config, confirm) =>
+      toComponent((await sdk.configureComponent({ ...id(cid), body: { config }, ...(confirm && { query: { confirm } }) })).data),
     testComponent: async (cid, config) => (await sdk.testComponent({ ...id(cid), body: { config } })).data,
     setComponentEnabled: async (cid, enabled, opts) =>
       toComponent(

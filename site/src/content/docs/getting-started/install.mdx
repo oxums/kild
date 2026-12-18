@@ -103,7 +103,8 @@ Every flag has an environment-variable twin; when both are set, the flag wins. R
 | `--no-docker-forward` | `KILD_DOCKER_FORWARD=0` | | Never add those rules |
 | `--require-signature` | `KILD_REQUIRE_SIGNATURE` | | Fail when the cosign signature cannot be checked |
 | `--dry-run` | `KILD_DRY_RUN` | | Print every action, change nothing |
-| `-y`, `--yes` | `KILD_YES` | | Never ask; take the safe default |
+| `-y`, `--yes` | `KILD_YES` | | Never ask; take the safe default (this also runs the safe suggested fixes, such as installing a missing package) |
+| `--no-run-fixes` | `KILD_NO_RUN_FIXES` | | Only print suggested fix commands; never offer or run them |
 | `--force` | `KILD_FORCE` | | Reinstall even if this version is already there |
 | `--uninstall` | `KILD_UNINSTALL` | | Remove the units and binary, keep the data |
 | `--purge` | `KILD_PURGE` | | With `--uninstall`: also delete the data |
@@ -229,6 +230,10 @@ curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
 ```
 
 It must be the key the instance was created with.
+
+### Suggested fixes
+
+When a check finds something the installer can fix with one command (a missing package, AppArmor blocking rootless builds, no swap, a full disk, another web server on port 80, a Tailscale login), it prints the exact command and, on a terminal, asks `Run it now?`. It runs it, says whether it worked (with the exit code and the command's last lines when it didn't), checks again and carries on. Stopping another program's service is asked with No preselected. Without a terminal it only prints the command; `--yes` runs the safe ones (installing a missing package) and never the rest. `--no-run-fixes` turns the offer off. Commands that need editing first, a reboot, another machine or a rerun of the installer are only printed.
 
 ### Docker hosts
 

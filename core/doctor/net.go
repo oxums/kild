@@ -37,7 +37,7 @@ func (p *Probe) netChecks(h Host) []Check {
 		add(Check{ID: "host.net.tools", Title: "Network tools", Status: Fail, Value: "missing " + strings.Join(missing, ", "),
 			Detail:  "The bridge network component creates bridges with ip and isolates services with nftables.",
 			Fix:     "Install them. The command is for Debian and Ubuntu; on Fedora or RHEL use sudo dnf install -y iproute nftables.",
-			Command: "sudo apt-get install -y " + strings.Join(missing, " ")})
+			Command: "sudo apt-get install -y " + strings.Join(missing, " "), Offer: p.aptOffer()})
 	} else if p.LookPath != nil {
 		add(Check{ID: "host.net.tools", Title: "Network tools", Status: OK, Value: "ip, nft"})
 	}
@@ -49,7 +49,7 @@ func (p *Probe) netChecks(h Host) []Check {
 		add(Check{ID: "host.net.ip_forward", Title: "IP forwarding", Status: Warn, Value: "off",
 			Detail:  "Services need it to reach the internet. The bridge component turns it on at start when its manageSysctls setting is on (the default), but it is lost on reboot until then.",
 			Fix:     "Turn it on now and on every boot.",
-			Command: "echo net.ipv4.ip_forward=1 | sudo tee /etc/sysctl.d/90-kild.conf && sudo sysctl --system"})
+			Command: "echo net.ipv4.ip_forward=1 | sudo tee /etc/sysctl.d/90-kild.conf && sudo sysctl --system", Offer: OfferYes})
 	}
 
 	switch p.read("proc/sys/net/bridge/bridge-nf-call-iptables") {
@@ -59,7 +59,7 @@ func (p *Probe) netChecks(h Host) []Check {
 		add(Check{ID: "host.net.br_netfilter", Title: "Bridge netfilter", Status: Warn, Value: "off",
 			Detail:  "Without br_netfilter, traffic between services on one bridge isn't counted, so wires show no traffic (net/bridge reports traffic_counters=false).",
 			Fix:     "Load br_netfilter now and on every boot, and turn on bridge-nf-call-iptables.",
-			Command: "sudo modprobe br_netfilter && sudo sysctl -w net.bridge.bridge-nf-call-iptables=1 && echo br_netfilter | sudo tee /etc/modules-load.d/kild.conf"})
+			Command: "sudo modprobe br_netfilter && sudo sysctl -w net.bridge.bridge-nf-call-iptables=1 && echo br_netfilter | sudo tee /etc/modules-load.d/kild.conf", Offer: OfferYes})
 	}
 
 	// Rootless BuildKit maps the build's users into the server user's subordinate ID range.

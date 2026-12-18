@@ -13,16 +13,16 @@ import { openEditor, setHookUi } from "./store";
 import type { Webhook, WebhookDeliverySummary } from "./types";
 import { toast } from "@/ui/toast";
 
-/** "Resend failed since…" choices from ui.webhooks.resend_presets. */
-export function resendItems(w: Webhook): MenuEntry[] {
-  const spans = parseDurations(hookSetting("ui.webhooks.resend_presets"));
+/** "Resend failed since…" choices from ui.webhooks.resend_presets. In render pass `presets` from useHookSetting. */
+export function resendItems(w: Webhook, presets = hookSetting("ui.webhooks.resend_presets")): MenuEntry[] {
+  const spans = parseDurations(presets);
   return (spans.length ? spans : [86_400_000]).map((ms) => {
     const label = spanLabel(ms);
     return { kind: "item", label: `Last ${label}`, onSelect: () => void resendFailed(w, ms, label) };
   });
 }
 
-export function endpointMenu(qc: QueryClient, w: Webhook, opts: { select?: () => void } = {}): MenuEntry[] {
+export function endpointMenu(qc: QueryClient, w: Webhook, opts: { select?: () => void; presets?: string } = {}): MenuEntry[] {
   return [
     ...(opts.select ? [{ kind: "item", label: "Show deliveries", icon: History, onSelect: opts.select } as MenuEntry] : []),
     { kind: "item", label: "Send test", icon: Send, shortcut: ["t"], onSelect: () => void sendTest(qc, w) },
@@ -33,7 +33,7 @@ export function endpointMenu(qc: QueryClient, w: Webhook, opts: { select?: () =>
     w.paused
       ? { kind: "item", label: "Resume", icon: Play, shortcut: ["p"], onSelect: () => void resumeWebhook(qc, w) }
       : { kind: "item", label: "Pause…", icon: Pause, shortcut: ["p"], onSelect: () => setHookUi({ pausing: w }) },
-    { kind: "submenu", label: "Resend failed since", icon: RotateCw, items: resendItems(w) },
+    { kind: "submenu", label: "Resend failed since", icon: RotateCw, items: resendItems(w, opts.presets) },
     { kind: "separator" },
     { kind: "item", label: "Show signing secret…", icon: Eye, onSelect: () => void revealSecret(w) },
     { kind: "item", label: "Rotate secret…", icon: KeyRound, onSelect: () => void rotateSecret(qc, w) },

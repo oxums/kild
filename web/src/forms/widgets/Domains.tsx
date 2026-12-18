@@ -104,8 +104,8 @@ export function tcpHost(host: string, override = getSetting("ui.forms.domains.tc
 }
 /** host:port, with an IPv6 literal in brackets ([2001:db8::1]:25565). */
 export const hostPort = (host: string, port: number | string) => `${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${port}`;
-/** `localhost:23817`, `udp://tcp.example.com:23818`; before the server assigned the public port, `…:…`. */
-export const label = (d: PublicDomain) => (isPort(d) ? `${d.kind === "udp" ? "udp://" : ""}${hostPort(tcpHost(d.host), d.publicPort || "…")}` : d.host);
+/** `localhost:23817`, `udp://tcp.example.com:23818`; before the server assigned the public port, `…:…`. In render pass `override` from useSetting. */
+export const label = (d: PublicDomain, override = getSetting("ui.forms.domains.tcp_host")) => (isPort(d) ? `${d.kind === "udp" ? "udp://" : ""}${hostPort(tcpHost(d.host, override), d.publicPort || "…")}` : d.host);
 /** The state of a TCP/UDP port entry from the server (D98), if a running deployment serves it. */
 export const portStateOf = (d: PublicDomain, ports: RoutePort[] | undefined) =>
   isPort(d) && d.publicPort ? ports?.find((p) => p.kind === d.kind && p.port === d.publicPort) : undefined;
@@ -570,6 +570,7 @@ function DomainRow({
   onDone: (next?: PublicDomain) => void;
   onDelete: () => void;
 }) {
+  const tcpOverride = useSetting("ui.forms.domains.tcp_host");
   const [dns, setDns] = useState(false);
   const spring = useSpring("snappy");
   const bouncy = useSpring("bouncy");
@@ -668,8 +669,8 @@ function DomainRow({
             </AnimatePresence>
           </span>
         </Tip>
-        <span className={cn("min-w-0 flex-1 truncate text-xs", pending ? "text-fg-subtle" : "font-mono text-fg")} title={pending ? status : label(d)}>
-          {pending ? `${isPort(d) ? portName(d) : "Generated domain"}, waiting for an address` : label(d)}
+        <span className={cn("min-w-0 flex-1 truncate text-xs", pending ? "text-fg-subtle" : "font-mono text-fg")} title={pending ? status : label(d, tcpOverride)}>
+          {pending ? `${isPort(d) ? portName(d) : "Generated domain"}, waiting for an address` : label(d, tcpOverride)}
         </span>
         {pending && onFill && (
           <Button size="xs" icon={Zap} disabled={disabled} onClick={onFill}>
@@ -677,7 +678,7 @@ function DomainRow({
           </Button>
         )}
         <span className="flex shrink-0 items-center opacity-60 transition-opacity duration-150 group-focus-within/dom:opacity-100 group-hover/dom:opacity-100">
-          <CopyButton text={label(d)} what={isPort(d) ? "address" : "domain"} />
+          <CopyButton text={label(d, tcpOverride)} what={isPort(d) ? "address" : "domain"} />
           {isP && (
             <IconButton
               label={!resourceId ? "Test connection (save the service first)" : !d.publicPort ? "Test connection (the public port is assigned when you save)" : testOpen ? "Test again" : "Test connection"}
@@ -756,7 +757,7 @@ function DomainRow({
             <div className="mt-1.5 flex flex-col gap-1.5 rounded-xs bg-bg/60 p-2 text-2xs">
               <output className="flex flex-col gap-1.5" aria-live="polite" aria-busy={test.isFetching || undefined}>
                 {test.isPending ? (
-                  <span className="text-fg-subtle">Testing {label(d)}: syncing the routes, then connecting to the port and the app behind it…</span>
+                  <span className="text-fg-subtle">Testing {label(d, tcpOverride)}: syncing the routes, then connecting to the port and the app behind it…</span>
                 ) : test.error ? (
                   <span className="text-danger">Couldn't run the test: {errorText(test.error)}</span>
                 ) : (
@@ -862,6 +863,7 @@ function AddForm({
   onAdd: (host: string, port: number | undefined, proxyProtocol?: boolean) => void;
   onCancel: () => void;
 }) {
+  const tcpOverride = useSetting("ui.forms.domains.tcp_host");
   // Web domains: the port is optional (empty = the service's PORT); TCP/UDP need one.
   const web = kind === "generated" || kind === "custom";
   const noPort = web && !!fn;
@@ -898,7 +900,7 @@ function AddForm({
           <Input autoFocus mono value={host} placeholder="api.example.com" aria-label="Domain" aria-invalid={!!(tried && hErr) || undefined} spellCheck={false} autoComplete="off" onChange={(e) => setHost(e.target.value)} onKeyDown={keys} className="min-w-0 flex-1" />
         ) : (
           <span className="min-w-0 flex-1 truncate text-xs text-fg-muted" title={kind === "tcp" || kind === "udp" ? `Kild picks a free public ${kind.toUpperCase()} port when you save, and keeps it.` : undefined}>
-            {kind === "tcp" || kind === "udp" ? (initial?.publicPort ? label(initial) : `Public ${kind.toUpperCase()} port, picked on save`) : (initial?.host ?? "")}
+            {kind === "tcp" || kind === "udp" ? (initial?.publicPort ? label(initial, tcpOverride) : `Public ${kind.toUpperCase()} port, picked on save`) : (initial?.host ?? "")}
           </span>
         )}
         <ArrowRight size={12} className="shrink-0 text-fg-subtle" aria-hidden />

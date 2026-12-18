@@ -1271,6 +1271,11 @@ export function setPath(r: Resource, path: string, value: unknown): void {
     if (value === undefined || value === null) delete cfg[k];
     else cfg[k] = value;
     r.config = cfg;
+  } else if (path.startsWith("bindings.")) {
+    const b = { ...r.bindings };
+    if (value === undefined || value === null || value === "") delete b[path.slice(9)];
+    else b[path.slice(9)] = String(value);
+    r.bindings = Object.keys(b).length ? b : undefined;
   } else if (path === "hostname") {
     r.hostname = String(value);
     r.internalHost = `${r.hostname}.internal`;

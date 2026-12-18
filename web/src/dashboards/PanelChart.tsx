@@ -7,7 +7,7 @@ import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { cn } from "@/lib/cn";
 import { useSetting } from "@/settings/store";
-import { themedColor, tokenColor } from "@/theme/colors";
+import { themedColor, tokenColor, useThemedColor } from "@/theme/colors";
 import { useThemeVersion } from "@/theme/theme";
 
 export interface PanelSeries {
@@ -53,6 +53,7 @@ export function PanelChart({
   });
   // The plot is rebuilt only when the series' colours or labels change; values flow through setData.
   const theme = useThemeVersion(); // palette colours and axes are re-resolved per theme
+  const themed = useThemedColor(); // the legend's dots, likewise
   const colors = series.map((s) => s.color).join("\u0000");
   const labels = series.map((s) => s.label).join("\u0000");
 
@@ -139,7 +140,7 @@ export function PanelChart({
         <span className="flex-1" />
         {series.slice(0, 6).map((s, k) => (
           <span key={`${s.label}-${k}`} className="inline-flex min-w-0 items-center gap-1">
-            <span className="size-1.5 shrink-0 rounded-full" style={{ background: themedColor(s.color) }} />
+            <span className="size-1.5 shrink-0 rounded-full" style={{ background: themed(s.color) }} />
             {series.length > 1 && <span className="max-w-24 truncate text-fg-subtle">{s.label}</span>}
             <span
               ref={(n) => {

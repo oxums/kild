@@ -21,8 +21,12 @@ import { EmptyState } from "@/ui/empty-state";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
+import { Tip } from "@/ui/tooltip";
+import { CommandLine } from "@/screens/doctor-parts";
+import { SettingText } from "@/settings/SettingLink";
 import { resumeSandbox } from "./actions";
 import { sandboxesApi, type Sandbox, type SandboxMetricsRange } from "./api";
+import { messageParts } from "./logic";
 import { append, emptySeries, fromApi, metricsView, share, windowed, type SbSeries } from "./metrics";
 
 const RANGES: SandboxMetricsRange[] = ["1m", "5m", "10m", "30m", "1h"];
@@ -83,6 +87,7 @@ function Charts({ s, range, onRange, paused }: { s: Sandbox; range: SandboxMetri
   const last = series && series.t.length ? series.t.length - 1 : -1;
   const v = (col: keyof SbSeries) => (last >= 0 && !paused ? series![col][last]! : undefined);
   const sync = `sb-${s.id}`;
+  const pids = pidsLabel(s.backend);
   return (
     <div className="flex h-full flex-col gap-4 overflow-y-auto p-4">
       {paused ? (
@@ -97,14 +102,19 @@ function Charts({ s, range, onRange, paused }: { s: Sandbox; range: SandboxMetri
           Paused: nothing runs, so there are no new readings. The history up to the pause is below.
         </Notice>
       ) : (
-        !liveNow && reason && <Notice icon={<span className="size-1.5 animate-pulse rounded-full bg-building" />}>{reason}</Notice>
+        !liveNow &&
+        reason && (
+          <Notice icon={<span className="size-1.5 animate-pulse rounded-full bg-building" />}>
+            <Reason text={reason} />
+          </Notice>
+        )
       )}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
         <Tile label="CPU" value={v("cpu") === undefined ? undefined : cores(v("cpu")!)} sub={`of ${s.cpu} vCPU`} bar={share(v("cpu") ?? 0, s.cpu)} color="var(--color-cpu)" />
         <Tile label="Memory" value={v("mem") === undefined ? undefined : bytes(v("mem")!)} sub={`of ${bytes(memLimit)}`} bar={share(v("mem") ?? 0, memLimit)} color="var(--color-ram)" />
         <Tile label="Network" value={v("rx") === undefined ? undefined : `↓ ${rate(v("rx")!)}`} sub={v("tx") === undefined ? "in · out" : `↑ ${rate(v("tx")!)}`} />
         <Tile label="Disk" value={v("ioRead") === undefined ? undefined : `R ${rate(v("ioRead")!)}`} sub={v("ioWrite") === undefined ? "read · write" : `W ${rate(v("ioWrite")!)}`} />
-        <Tile label="Processes" value={v("pids") === undefined ? undefined : String(v("pids"))} sub="and threads" />
+        <Tile label={pids.label} value={v("pids") === undefined ? undefined : String(v("pids"))} sub={pids.sub} title={pids.title} />
       </div>
       <div className="flex items-center justify-between">
         <span className="text-xs text-fg-subtle">Last {range}</span>
@@ -133,31 +143,61 @@ function Charts({ s, range, onRange, paused }: { s: Sandbox; range: SandboxMetri
           <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={sync} />
           <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={sync} />
           <TimeChart title="Disk I/O" data={[series.t, series.ioRead, series.ioWrite] as uPlot.AlignedData} series={diskSeries} height={height} syncKey={sync} />
-          <TimeChart title="Processes" data={[series.t, series.pids] as uPlot.AlignedData} series={pidSeries} height={height} syncKey={sync} />
+          <TimeChart title={pids.label} data={[series.t, series.pids] as uPlot.AlignedData} series={pidSeries} height={height} syncKey={sync} />
         </>
       )}
     </div>
   );
 }
 
+/**
+ * What the pids count means: on gVisor it is the host threads of the sandbox's
+ * own kernel (the Sentry), not the processes inside it (D148).
+ */
+function pidsLabel(backend: string): { label: string; sub: string; title?: string } {
+  // shortcut: guessed from the backend instance id (agent:gvisor, c-gvisor…); use the backend's component once the sandbox view carries it.
+  if (/gvisor/i.test(backend))
+    return { label: "Threads", sub: "gVisor host threads", title: "On gVisor this counts the host threads of the sandbox's own kernel (the Sentry), not the processes inside the sandbox." };
+  return { label: "Processes", sub: "and threads" };
+}
+
+/** A reason as prose and the commands it quotes in backticks, each command on its own line with a copy button. */
+function Reason({ text }: { text: string }) {
+  return (
+    <span className="flex flex-col gap-1.5">
+      {messageParts(text).map((p, i) =>
+        p.command ? (
+          <CommandLine key={i} command={p.text} />
+        ) : (
+          <span key={i} className="select-text">
+            <SettingText text={p.text} />
+          </span>
+        ),
+      )}
+    </span>
+  );
+}
+
 /** One live readout: fixed height and tabular digits, so a new reading never moves anything. */
-function Tile({ label, value, sub, bar, color }: { label: string; value?: string; sub: string; bar?: number; color?: string }) {
+function Tile({ label, value, sub, bar, color, title }: { label: string; value?: string; sub: string; bar?: number; color?: string; title?: string }) {
   const spring = useSpring("snappy");
   return (
-    <div className="flex h-[4.25rem] flex-col justify-between rounded-md bg-surface-2 px-3 py-2 shadow-[0_0_0_1px_var(--color-line)]">
-      <span className="flex items-baseline justify-between gap-2 text-2xs text-fg-subtle">
-        {label}
-        {bar !== undefined && <span className="truncate tabular-nums">{sub}</span>}
-      </span>
-      <span className="truncate font-mono text-[13px] text-fg tabular-nums">{value ?? "—"}</span>
-      {bar !== undefined ? (
-        <span className="relative h-1 overflow-hidden rounded-full bg-tint/[0.08]">
-          <motion.span className="absolute inset-0 origin-left rounded-full" style={{ background: color }} initial={false} animate={{ scaleX: value === undefined ? 0 : bar }} transition={spring} />
+    <Tip content={title} disabled={!title}>
+      <div className="flex h-[4.25rem] flex-col justify-between rounded-md bg-surface-2 px-3 py-2 shadow-[0_0_0_1px_var(--color-line)]">
+        <span className="flex items-baseline justify-between gap-2 text-2xs text-fg-subtle">
+          {label}
+          {bar !== undefined && <span className="truncate tabular-nums">{sub}</span>}
         </span>
-      ) : (
-        <span className="truncate text-2xs text-fg-subtle tabular-nums">{sub}</span>
-      )}
-    </div>
+        <span className="truncate font-mono text-[13px] text-fg tabular-nums">{value ?? "—"}</span>
+        {bar !== undefined ? (
+          <span className="relative h-1 overflow-hidden rounded-full bg-tint/[0.08]">
+            <motion.span className="absolute inset-0 origin-left rounded-full" style={{ background: color }} initial={false} animate={{ scaleX: value === undefined ? 0 : bar }} transition={spring} />
+          </span>
+        ) : (
+          <span className="truncate text-2xs text-fg-subtle tabular-nums">{sub}</span>
+        )}
+      </div>
+    </Tip>
   );
 }
 

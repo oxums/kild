@@ -19,6 +19,9 @@
 //
 // An isolate function (f/deno, f/workerd) has no network attachment, so no
 // <name>.internal: the section says so and gives its invoke path instead.
+//
+// Services, databases and cron jobs pick their container backend at the top of
+// Deploy (BackendPicker, D136); it is part of the same draft.
 import { Check, Info, KeyRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
@@ -44,12 +47,17 @@ import { toast } from "@/ui/toast";
 import { ImageSection } from "@/data/ImageSection";
 import { CopyButton } from "./CopyButton";
 import { stage } from "./ops";
+import { BackendPicker } from "./BackendPicker";
+import { DEFAULT as DEFAULT_BACKEND } from "./backend-logic";
 
 /** The Networking section when the schema doesn't describe one (databases): the hostname lives there too. */
 const NETWORKING: SchemaGroupMeta = { icon: "globe", description: "Private hostname other services reach it at.", docs: "20-service-settings.md#networking", order: 7 };
 
 /** A database's Image section (data/ImageSection): what it runs, switching it, changing the type. */
 const IMAGE: SchemaGroupMeta = { icon: "box", description: "The image it runs: switch it within the engine, or change the database type.", docs: "08-data-and-storage.md#image-and-type", order: 0 };
+
+/** Databases have no Deploy section in their schema: the backend picker brings one. */
+const DEPLOY: SchemaGroupMeta = { icon: "rocket", description: "Where it runs.", docs: "20-service-settings.md#container-backend", order: 3.5 };
 
 /** Errors the user may be about to fix by typing on. */
 const settling = (s: string) => !s || s.endsWith("-");
@@ -73,11 +81,14 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const [host, setHost] = useState(savedHost);
   const [hostBase, setHostBase] = useState(savedHost);
   const [settled, setSettled] = useState(savedHost);
+  const savedBackend = resource.bindings?.backend || DEFAULT_BACKEND;
+  const [backend, setBackend] = useState(savedBackend);
+  const [backendBase, setBackendBase] = useState(savedBackend);
   const [tried, setTried] = useState(false);
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const superuserHidden = useSuperuserHidden(resource.id);
-  const staged = (useChangeset(envId)?.changes ?? []).filter((c) => c.resourceId === resource.id && (c.path.startsWith("config") || c.path.startsWith("source") || c.path === "hostname")).length;
+  const staged = (useChangeset(envId)?.changes ?? []).filter((c) => c.resourceId === resource.id && (c.path.startsWith("config") || c.path.startsWith("source") || c.path === "hostname" || c.path.startsWith("bindings."))).length;
   const envView = useEnvironmentView(envId).data;
   const others = envView?.resources;
   const clash = host ? others?.find((r) => r.id !== resource.id && r.hostname === host) : undefined;
@@ -90,6 +101,10 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   if (savedHost !== hostBase) {
     setHostBase(savedHost);
     if (host === hostBase) setHost(savedHost);
+  }
+  if (savedBackend !== backendBase) {
+    setBackendBase(savedBackend);
+    if (backend === backendBase) setBackend(savedBackend);
   }
 
   useEffect(() => {
@@ -116,9 +131,15 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const shownHost = host || autoHost;
   const hostError = auto ? null : (dnsLabelError(host) ?? (clash ? `${host}.internal is used by “${clash.name}”` : null));
   const showHostError = hostError && (tried || !settling(host) || settled === host) ? hostError : null;
-  const count = dirty.length + (hostDirty ? 1 : 0);
-  // Source fields always deploy; a hostname moves the network alias (restart).
-  const impact = maxImpact([...dirty.map((k) => (SOURCE_KEYS.includes(k) ? "deploy" : configImpact(resource.configSchema, k))), hostDirty ? "restart" : undefined]);
+  const runsOnBackend = resource.kind === "service" || resource.kind === "database" || resource.kind === "cron";
+  const backendDirty = runsOnBackend && backend !== savedBackend;
+  const count = dirty.length + (hostDirty ? 1 : 0) + (backendDirty ? 1 : 0);
+  // Source fields always deploy; a hostname moves the network alias (restart); another backend redeploys.
+  const impact = maxImpact([
+    ...dirty.map((k) => (SOURCE_KEYS.includes(k) ? "deploy" : configImpact(resource.configSchema, k))),
+    hostDirty ? "restart" : undefined,
+    backendDirty ? "deploy" : undefined,
+  ]);
   const instant = !!envView?.instantApply && count > 0 && impact === "none";
 
   const save = async () => {
@@ -130,14 +151,17 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
       ...(dirty.some((k) => !SOURCE_KEYS.includes(k)) ? { config } : {}),
       ...(dirty.some((k) => SOURCE_KEYS.includes(k)) ? { source } : {}),
       ...(hostDirty ? { hostname: host } : {}),
+      ...(backendDirty ? { bindings: { backend: backend === DEFAULT_BACKEND ? null : backend } } : {}),
     };
-    const cs = await stage(envId, resource.id, patch, hostDirty && !dirty.length ? "hostname" : "settings");
+    const only = hostDirty && !dirty.length && !backendDirty ? "hostname" : backendDirty && !dirty.length && !hostDirty ? "container backend" : "settings";
+    const cs = await stage(envId, resource.id, patch, only);
     setTried(false);
     if (cs !== null && instant) toast({ title: "Applied", description: "Nothing needed a restart, so it took effect at once.", tone: "success", duration: 2500 });
   };
   const revert = () => {
     setDraft(saved);
     setHost(savedHost);
+    setBackend(savedBackend);
     setTried(false);
   };
 
@@ -227,6 +251,8 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
     </div>
   );
 
+  const backendPicker = <BackendPicker resourceId={resource.id} value={backend} saved={savedBackend} onChange={setBackend} />;
+
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- ⌘S shortcut; the Stage button does the same
     <form
@@ -269,12 +295,14 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
             Networking: { meta: NETWORKING, node: network, summary: netSummary },
             ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : {}),
             ...(resource.kind === "database" ? { Image: { meta: IMAGE, node: <ImageSection envId={envId} resource={resource} />, summary: src?.image } } : {}),
+            ...(runsOnBackend ? { Deploy: { ...(resource.kind === "database" ? { meta: DEPLOY } : {}), node: backendPicker } } : {}),
           }}
         />
         </HintMode>
       ) : (
         <>
           {network}
+          {runsOnBackend && backendPicker}
           <p className="text-xs text-fg-subtle">This service's components don't have other options yet.</p>
         </>
       )}

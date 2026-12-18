@@ -137,6 +137,21 @@ Comma-separated URLs that answer with the caller's address in plain text, tried 
 | Scopes | instance |
 | Environment | `KILD_DOCTOR_PUBLIC_IP_URLS` |
 
+### `doctor.selftest.timeout`
+
+**Component self-test timeout** · _advanced_
+
+How long the doctor waits for all container backends to answer with their own check of the host (c/gvisor boots throwaway sandboxes; it reuses a passing result for its bootCheckCacheSeconds).
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 100 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_DOCTOR_SELFTEST_TIMEOUT` |
+
 ### `doctor.tailscale.cli`
 
 **tailscale program** · _advanced_

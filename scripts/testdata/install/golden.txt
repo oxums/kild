@@ -7,6 +7,9 @@
          Kild works without it (dashboard on :7680). To let Kild route
          your apps, stop the other web server:
            sudo systemctl disable --now nginx
+ ports ◇ Run it now? yes
+ ports ✔ Done (exit 0)
+ ports ✔ Port 80 is free now
        │
  fetch ✖ Cannot reach the release server (network-unreachable)
          why  The connection to github.com timed out after 5s: no
@@ -31,6 +34,9 @@
          Kild works without it (dashboard on :7680). To let Kild route
          your apps, stop the other web server:
            sudo systemctl disable --now nginx
+ ports o Run it now? yes
+ ports + Done (exit 0)
+ ports + Port 80 is free now
        |
  fetch x Cannot reach the release server (network-unreachable)
          why  The connection to github.com timed out after 5s: no

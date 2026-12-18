@@ -11,6 +11,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"sort"
@@ -34,6 +35,16 @@ const (
 var internalSuffixes = []string{"localhost", "internal", "local", "lan", "home.arpa"}
 
 const tokenFix = "Create a token at dash.cloudflare.com → My Profile → API Tokens with Zone:Read, DNS:Edit, Cloudflare Tunnel:Edit (and SSL and Certificates:Read to check certificates), then paste it in Settings › Networking › Publishing."
+
+// tokenFixDNSFree is tokenFix for DNS-free mode (D137): Kild writes no DNS, so the tunnel permission is enough.
+const tokenFixDNSFree = "Create a token at dash.cloudflare.com → My Profile → API Tokens with Account → Cloudflare Tunnel → Edit (add Zone → Zone → Read and Zone → DNS → Read so Kild can check the * record, and SSL and Certificates → Read for the certificate), then paste it in Settings › Networking › Publishing."
+
+func tokenFixFor(c *Config) string {
+	if c.DNSFree {
+		return tokenFixDNSFree
+	}
+	return tokenFix
+}
 
 // wildcardBase is the name the wildcard sits on: "*.apps.example.com" and a
 // bare "apps.example.com" both give "apps.example.com"; "" gives "".
@@ -122,9 +133,14 @@ type certCheck struct {
 	state string    // ok, missing, unknown
 	why   string    // for unknown: why it could not be checked
 	at    time.Time // zero: check again at the next chance
+	// noZone: checked without the zone (DNS-free, tunnel-only token); look again once the zone is visible
+	noZone bool
 }
 
 func lookupCert(ctx context.Context, a *api, zoneID, wb string) certCheck {
+	if zoneID == "" {
+		return certCheck{base: wb, at: time.Now(), state: "unknown", noZone: true, why: "the token can't see the zone (no Zone → Zone → Read), so Kild can't list its certificates"}
+	}
 	packs, err := a.certPacks(ctx, zoneID)
 	cc := certCheck{base: wb, at: time.Now()}
 	switch {
@@ -204,7 +220,7 @@ func (x *exposure) certDue() bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	every := time.Duration(max(1, cmp.Or(c.CertCheckMins, defaultCertMins))) * time.Minute
-	return x.cert.base != wb || x.cert.at.IsZero() || time.Since(x.cert.at) >= every
+	return x.cert.base != wb || x.cert.at.IsZero() || time.Since(x.cert.at) >= every || x.cert.noZone && x.st.ZoneID != ""
 }
 
 func (x *exposure) checkCert(ctx context.Context, a *api, zoneID, wb string) {
@@ -233,6 +249,12 @@ func (x *exposure) ExposureStatus() *ingressv1.ExposureStatus {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	es := &ingressv1.ExposureStatus{DnsRecords: uint32(max(0, x.recTotal)), DnsRecordsKild: uint32(max(0, x.recKild))}
+	if x.st.TunnelID != "" {
+		es.RecordTarget = x.st.TunnelID + ".cfargotunnel.com"
+	}
+	if c.DNSFree {
+		es.WildcardRecord = cmp.Or(x.wildRecord, "unknown")
+	}
 	if wb := wildcardBase(c.Wildcard); wb != "" {
 		es.Wildcard, es.Certificate, es.GeneratedBases = "*."+wb, certState(x.cert, c), []string{wb}
 		if p := certProblem(x.cert, c); p != nil {
@@ -281,23 +303,30 @@ func (x *exposure) test(ctx context.Context, raw json.RawMessage) *componentv1.T
 	// token: user tokens verify at /user/tokens/verify; account-owned ones
 	// only at /accounts/{id}/tokens/verify, so try that once the zone names the account.
 	var z zone
-	var zerr error
+	var zerr, accErr error
 	looked := false
+	// account resolves the tunnel's account when the token can't see the zone (DNS-free only).
+	account := func() {
+		if zerr != nil && c.DNSFree && zoneHidden(zerr) && z.Account.ID == "" {
+			z.Account.ID, accErr = resolveAccount(ctx, a, &c, zerr)
+		}
+	}
 	tv, terr := a.verifyToken(ctx, "/user/tokens/verify")
 	if terr != nil && zoneName != "" {
 		z, zerr = a.zone(ctx, zoneName)
 		looked = true
-		if zerr == nil {
+		account()
+		if z.Account.ID != "" {
 			tv, terr = a.verifyToken(ctx, "/accounts/"+z.Account.ID+"/tokens/verify")
 		}
 	}
 	switch {
 	case c.APIToken == "":
-		s.add("token", "error", "No API token", "n/cf needs a Cloudflare API token to manage the tunnel and DNS.", tokenFix, "")
+		s.add("token", "error", "No API token", "n/cf needs a Cloudflare API token to manage the tunnel and DNS.", tokenFixFor(&c), "")
 	case terr != nil:
-		s.add("token", "error", "Cloudflare does not accept the API token", terr.Error(), tokenFix, "")
+		s.add("token", "error", "Cloudflare does not accept the API token", terr.Error(), tokenFixFor(&c), "")
 	case tv.Status != "active":
-		s.add("token", "error", "The API token is "+tv.Status, fmt.Sprintf("Cloudflare says this API token is %s (GET /user/tokens/verify).", tv.Status), tokenFix, "")
+		s.add("token", "error", "The API token is "+tv.Status, fmt.Sprintf("Cloudflare says this API token is %s (GET /user/tokens/verify).", tv.Status), tokenFixFor(&c), "")
 	default:
 		s.add("token", "ok", "The API token is active", "", "", "")
 	}
@@ -310,17 +339,25 @@ func (x *exposure) test(ctx context.Context, raw json.RawMessage) *componentv1.T
 
 	if !looked && zoneName != "" {
 		z, zerr = a.zone(ctx, zoneName)
+		account()
 	}
+	zoneVisible := zoneName != "" && zerr == nil
 	switch {
 	case zoneName == "":
 		s.add("zone", "error", "No zone set", "n/cf publishes names under one Cloudflare zone, like example.com.", "Set \"Zone\" in Settings › Networking › Publishing (or Settings › Components › n/cf).", "zone")
+	case zerr != nil && accErr != nil:
+		s.add("zone", "error", "Kild can't find the Cloudflare account", accErr.Error(), "Set \"Account ID\" (Settings › Components › n/cf), or give the token Zone → Zone → Read on "+zoneName+".", "accountId")
+	case zerr != nil && z.Account.ID != "":
+		s.add("zone", "warn", "The token can't see the zone "+zoneName,
+			"DNS-free mode needs no zone permission: Kild makes no DNS records and found the account ("+z.Account.ID+"). It just can't check the * record or the certificate.",
+			"To let Kild check them, give the token Zone → Zone → Read and Zone → DNS → Read on "+zoneName+".", "")
 	case zerr != nil:
 		s.add("zone", "error", "Cloudflare doesn't show the zone "+zoneName, zerr.Error(), "Add the domain to Cloudflare, or give the token Zone → Zone → Read on it.", "")
 	default:
 		s.add("zone", "ok", "Zone "+zoneName+" is visible", "", "", "")
 	}
 	if s.out[1].State == "error" {
-		s.skip("Needs the zone.", rest[1:]...)
+		s.skip(map[bool]string{true: "Needs the account.", false: "Needs the zone."}[c.DNSFree], rest[1:]...)
 		x.testCloudflared(s, &c)
 		return summary(s)
 	}
@@ -332,7 +369,9 @@ func (x *exposure) test(ctx context.Context, raw json.RawMessage) *componentv1.T
 	}
 
 	shapeOK := false
-	if wb == "" {
+	if wb == "" && c.DNSFree {
+		s.add("wildcard_shape", "error", "DNS-free mode needs a wildcard", "Kild publishes only names under the * record you made, and none is set.", "Set a wildcard like *.apps."+zoneName+", or turn DNS-free off so Kild makes a record per name.", "wildcard")
+	} else if wb == "" {
 		s.add("wildcard_shape", "skipped", "No wildcard set", "Each name gets its own DNS record, and every record counts against the zone's quota (200 on Free).", "Set a wildcard like *.apps."+zoneName+" or *."+zoneName+" to publish generated names with one record.", "wildcard")
 	} else if code, msg := checkWildcard(c.Wildcard, c.Zone); code != "" {
 		s.add("wildcard_shape", "error", "The wildcard can't be used", msg, "Use *."+zoneName+" or *.<name>."+zoneName+".", "wildcard")
@@ -341,10 +380,20 @@ func (x *exposure) test(ctx context.Context, raw json.RawMessage) *componentv1.T
 		s.add("wildcard_shape", "ok", "*."+wb+" is a wildcard Cloudflare accepts", "", "", "")
 	}
 
-	recs, rerr := a.records(ctx, z.ID)
+	var recs []record
+	rerr := errors.New("the token can't see the zone")
+	if zoneVisible {
+		recs, rerr = a.records(ctx, z.ID)
+	}
 	switch {
 	case !shapeOK:
 		s.skip("Needs a valid wildcard.", "wildcard_record", "exact_records")
+	case c.DNSFree:
+		zoneWhy := ""
+		if !zoneVisible {
+			zoneWhy = "the token can't see the zone " + zoneName + " (no Zone → Zone → Read)"
+		}
+		x.testDNSFree(s, &c, recs, rerr, wb, zoneWhy)
 	case rerr != nil:
 		s.add("wildcard_record", "error", "Couldn't read the zone's DNS records", rerr.Error(), "Give the token Zone → DNS → Edit on "+zoneName+".", "")
 		s.skip("Needs the zone's DNS records.", "exact_records")
@@ -366,7 +415,9 @@ func (x *exposure) test(ctx context.Context, raw json.RawMessage) *componentv1.T
 		}
 	}
 
-	if rerr != nil {
+	if c.DNSFree {
+		s.add("records", "skipped", "Kild adds no DNS records", "DNS-free mode: the zone's record quota is yours to manage.", "", "")
+	} else if rerr != nil {
 		s.skip("Needs the zone's DNS records.", "records")
 	} else if warn := cmp.Or(c.RecordWarn, defaultRecordWarn); len(recs) >= warn {
 		s.add("records", "warn", fmt.Sprintf("The zone holds %d DNS records", len(recs)), fmt.Sprintf("That is at or above the warning level (%d); Cloudflare caps records per zone (200 on Free, 3,500 on Pro and above), and at the cap no new name can be published.", warn), quotaFix(wb), "recordWarn")
@@ -379,13 +430,17 @@ func (x *exposure) test(ctx context.Context, raw json.RawMessage) *componentv1.T
 
 func (x *exposure) testRecords(s *steps, c *Config, recs []record, wb string) {
 	tag, wn := x.tag(), "*."+wb
+	x.mu.Lock()
+	target := x.st.TunnelID + ".cfargotunnel.com"
+	known := x.st.TunnelID != ""
+	x.mu.Unlock()
 	var foreign []record
 	mine := false
 	shadow := map[string]bool{}
 	for _, r := range recs {
 		n := strings.ToLower(r.Name)
 		switch {
-		case n == wn && r.Comment == tag:
+		case n == wn && (r.Comment == tag || known && pointsAt(r, target)):
 			mine = true
 		case n == wn:
 			foreign = append(foreign, r)
@@ -421,6 +476,50 @@ func (x *exposure) testRecords(s *steps, c *Config, recs []record, wb string) {
 	s.add("exact_records", "warn", fmt.Sprintf("%d names under %s have records Kild didn't make", len(names), wn),
 		"An exact record wins over the wildcard, so these names never reach the tunnel: "+shown+".",
 		"Delete the ones Kild should serve in Cloudflare (DNS › Records); a generated name that lands on one of them shows this error on its domain.", "")
+}
+
+// testDNSFree is testRecords for DNS-free mode: it checks the record the admin made.
+func (x *exposure) testDNSFree(s *steps, c *Config, recs []record, err error, wb, zoneWhy string) {
+	x.mu.Lock()
+	tunnelID := x.st.TunnelID
+	x.mu.Unlock()
+	wn := "*." + wb
+	if tunnelID == "" {
+		s.add("wildcard_record", "ok", "The tunnel is made when you save", "Then Settings › Networking › Publishing shows the exact "+wn+" record to create (a proxied CNAME to <tunnel id>.cfargotunnel.com).", "", "")
+		s.skip("Needs the tunnel.", "exact_records")
+		return
+	}
+	target := tunnelID + ".cfargotunnel.com"
+	v := judgeWildcard(recs, err, wn, target, zoneWhy)
+	zone := strings.ToLower(strings.Trim(c.Zone, "."))
+	if p := wildcardRecordProblem(v, wb, target, zone); p != nil {
+		// A warning, not an error: the record can come after this is saved.
+		s.add("wildcard_record", "warn", p.What, p.Why, p.Fix, p.Command)
+	} else {
+		s.add("wildcard_record", "ok", wn+" points at the tunnel", wildcardRecordText(wb, target), "", "")
+	}
+	if v.state == "unknown" {
+		s.skip("Needs the zone's DNS records.", "exact_records")
+		return
+	}
+	var shadow []string
+	for _, r := range recs {
+		if n := strings.ToLower(r.Name); n != wn && covered(n, wb) && !pointsAt(r, target) {
+			shadow = append(shadow, n)
+		}
+	}
+	if len(shadow) == 0 {
+		s.add("exact_records", "ok", "No record under "+wn+" bypasses the tunnel", "", "", "")
+		return
+	}
+	sort.Strings(shadow)
+	shown := strings.Join(shadow[:min(5, len(shadow))], ", ")
+	if len(shadow) > 5 {
+		shown += fmt.Sprintf(" and %d more", len(shadow)-5)
+	}
+	s.add("exact_records", "warn", fmt.Sprintf("%d names under %s have their own records", len(shadow), wn),
+		"An exact record wins over the wildcard, so these names never reach the tunnel: "+shown+".",
+		"Delete the ones Kild should serve in Cloudflare (DNS › Records).", "")
 }
 
 func (x *exposure) testCloudflared(s *steps, c *Config) {

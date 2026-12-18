@@ -58,6 +58,9 @@ func (b *backend) Fingerprint(ctx context.Context, _ *connect.Request[containerv
 	if h, err := os.Hostname(); err == nil {
 		res.Attributes["hostname"] = h
 	}
+	if b.fl.Fingerprint != nil {
+		b.fl.Fingerprint(ctx, res.Attributes)
+	}
 	return connect.NewResponse(res), nil
 }
 
@@ -161,7 +164,7 @@ func (b *backend) Stop(ctx context.Context, req *connect.Request[containerv1.Sto
 			b.stopping[ctr.ID()] = true
 			b.mu.Unlock()
 			b.sysLog(ctr.ID(), fmt.Sprintf("stopping: sent %s, killing after %s", sigName(sig), grace))
-			if err := t.Kill(ctx, sig); err != nil && !errdefs.IsNotFound(err) {
+			if err := t.Kill(ctx, sig); err != nil && !errdefs.IsNotFound(err) && !runtimeGone(err) { // already dead: nothing to stop
 				return nil, connect.NewError(connect.CodeInternal, err)
 			}
 			go b.killAfter(t, grace)
@@ -247,7 +250,12 @@ func (b *backend) Delete(ctx context.Context, req *connect.Request[containerv1.D
 		return nil, err
 	}
 	if ctr, err := b.load(ctx, cl, h); err == nil {
-		last, _ = b.describe(ctx, ctr)
+		// A container whose task cannot be read (its runtime died) is still there to remove.
+		if w, err := b.describe(ctx, ctr); err == nil {
+			last = w
+		} else if last == nil {
+			last = &containerv1.Workload{Handle: h, State: containerv1.WorkloadState_WORKLOAD_STATE_FAILED, Message: err.Error()}
+		}
 	}
 	if last == nil {
 		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("no workload %q", h))

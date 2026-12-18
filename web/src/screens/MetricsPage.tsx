@@ -3,7 +3,8 @@
 // across all of them, and a basic log explorer: one service's logs at a time in
 // the same LogView as a deployment's (search, levels, time, share).
 // shortcut: one service at a time; a merged all-services view needs a cross-resource log query API.
-import { ChartSpline, Cpu, EyeOff, MemoryStick, Network, ScrollText, SlidersHorizontal } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ChartSpline, Cpu, EyeOff, MemoryStick, Network, RefreshCw, ScrollText, SlidersHorizontal } from "lucide-react";
 import { useEffect, useState } from "react";
 import type uPlot from "uplot";
 import { api } from "@/api/api";
@@ -23,7 +24,7 @@ import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { DashboardsList } from "@/dashboards/DashboardsPage";
 import { MetricsTabs } from "./MetricsTabs";
-import { Button } from "@/ui/button";
+import { Button, IconButton } from "@/ui/button";
 import { DropdownMenu } from "@/ui/dropdown";
 import type { MenuEntry } from "@/ui/menu-types";
 
@@ -89,6 +90,9 @@ export function MetricsPage({ projectId, envId, tab }: { projectId: string; envI
   ];
 
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const queryClient = useQueryClient();
+  // Re-reads every chart's history on the page; the live tail keeps streaming meanwhile.
+  const refresh = () => queryClient.refetchQueries({ queryKey: ["metrics"], type: "active" });
 
   return (
     <div className="flex h-full flex-col gap-5 overflow-y-auto px-2 pt-5 pb-16">
@@ -100,6 +104,7 @@ export function MetricsPage({ projectId, envId, tab }: { projectId: string; envI
             <div ref={setSlot} className="flex items-center gap-2" />
           ) : (
             <>
+              {shown.length > 0 && <IconButton label="Refresh charts" size="icon-sm" icon={RefreshCw} onClick={refresh} />}
               {resources.length > 0 && (
                 <DropdownMenu
                   align="end"

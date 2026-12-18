@@ -43,6 +43,7 @@ import (
 	"github.com/lu2000luk/kild/core/dr"
 	"github.com/lu2000luk/kild/core/egress"
 	"github.com/lu2000luk/kild/core/events"
+	"github.com/lu2000luk/kild/core/fixes"
 	"github.com/lu2000luk/kild/core/functions"
 	"github.com/lu2000luk/kild/core/gates"
 	"github.com/lu2000luk/kild/core/jobs"
@@ -126,6 +127,7 @@ type Server struct {
 	iex     *dr.Service     // instance exports (ops_backup_instance.go); nil without a keyring
 	access  accessP2        // web terminal, file browser, SSH gateway (ops_shell.go)
 	su      suState         // superuser setups: raw log captures (ops_superuser.go)
+	door    selfDoor        // the tunnel door: Kild's own names through an exposure (ops_publish_kild.go, D138)
 	backups *backup.Service // volume and database backups (ops_backup.go)
 	cache   cacheState      // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
 	obs2    *obsP2          // OTLP receiver and exporters, traces, monitors, dashboards (ops_traces.go)
@@ -288,7 +290,8 @@ func (s *Server) Shutdown(ctx context.Context) error {
 		s.stop()
 	}
 	s.deploy.Stop()
-	s.stopAI() // coding tasks, before their sandboxes (ops_ai.go)
+	s.stopDoor() // the tunnel door, after the last route sync could reopen it (ops_publish_kild.go)
+	s.stopAI()   // coding tasks, before their sandboxes (ops_ai.go)
 	s.stopSandboxes()
 	if s.iex != nil {
 		s.iex.Stop()
@@ -485,6 +488,7 @@ type Problem struct {
 	Conflicts  []domain.Conflict `json:"conflicts,omitempty" doc:"For changeset conflicts: each clashing JSON Pointer with base, head and mine values."`
 	RetryAfter int               `json:"retryAfterSeconds,omitempty" doc:"When to retry (also sent as Retry-After)."`
 	Dependents []Dependent       `json:"dependents,omitempty" doc:"For has_dependents: the resources that wait for the one being deleted (dependsOn)."`
+	Hint       *fixes.Hint       `json:"hint,omitempty" doc:"A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error."`
 }
 
 func newProblem(status int, msg string, errs ...error) huma.StatusError {
@@ -504,6 +508,7 @@ func newProblem(status int, msg string, errs ...error) huma.StatusError {
 		p.Code = "validation_failed"
 	}
 	p.Type = "urn:kild:problem:" + p.Code
+	p.Hint = fixes.Explain(msg)
 	return p
 }
 
@@ -613,7 +618,9 @@ func (s *Server) fail(err error) error {
 		return problem(504, "timeout", "Timed out", "The operation took too long. Try again.")
 	}
 	s.log.Error("request failed", "err", err)
-	return problem(500, "internal", "Internal error", "Something went wrong on the server. It has been logged.")
+	p := problem(500, "internal", "Internal error", "Something went wrong on the server. It has been logged.")
+	p.Hint = fixes.Explain(err.Error()) // the cause, not the raw error (it may hold internals)
+	return p
 }
 
 // confirmRequired answers 428 with instructions an agent or script can follow.

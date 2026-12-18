@@ -26,13 +26,31 @@ import (
 //   - https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app
 //   - https://docs.github.com/en/rest/apps/installations#list-app-installations-accessible-to-the-user-access-token
 //   - https://docs.github.com/en/rest/apps/installations#list-repositories-accessible-to-the-user-access-token
+//   - https://docs.github.com/en/rest/apps/webhooks (get and update the App's webhook configuration, App JWT)
+//   - https://docs.github.com/en/rest/apps/apps#get-the-authenticated-app (external_url, events)
 
 // Paths of the routes, relative to the component socket.
 const (
 	PathStatus       = "/github/status"
 	PathRepositories = "/github/repositories"
 	PathUserRepos    = "/github/user-repositories"
+	PathHook         = "/github/hook"
 )
+
+// Hook is what GitHub's API tells of the App's addresses (GET and PATCH
+// PathHook). Only the webhook URL can be changed through the API; the
+// callback, setup and redirect URLs are edited on SettingsURL.
+type Hook struct {
+	URL         string   `json:"url"`         // where GitHub delivers webhooks; empty: none set
+	HomepageURL string   `json:"homepageUrl"` // the App's homepage (external_url)
+	Events      []string `json:"events"`      // subscribed events; none: the webhook was off when the App was created
+	SettingsURL string   `json:"settingsUrl"` // the App's settings page on GitHub
+}
+
+// HookUpdate is PATCH PathHook's body: the new webhook URL.
+type HookUpdate struct {
+	URL string `json:"url"`
+}
 
 // AppStatus is the App and where it is installed (GET PathStatus).
 type AppStatus struct {
@@ -112,6 +130,55 @@ func (s *source) mountHTTP(mux *http.ServeMux) {
 		out, err := s.userRepos(r.Context(), in.Token)
 		reply(w, out, err)
 	})
+	mux.HandleFunc("GET "+PathHook, func(w http.ResponseWriter, r *http.Request) {
+		out, err := s.hook(r.Context())
+		reply(w, out, err)
+	})
+	mux.HandleFunc("PATCH "+PathHook, func(w http.ResponseWriter, r *http.Request) {
+		var in HookUpdate
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&in); err != nil {
+			reply(w, nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("bad request body: %w", err)))
+			return
+		}
+		out, err := s.setHook(r.Context(), in.URL)
+		reply(w, out, err)
+	})
+}
+
+func (s *source) hook(ctx context.Context) (*Hook, error) {
+	st := s.st()
+	var app struct {
+		Slug        string    `json:"slug"`
+		ExternalURL string    `json:"external_url"`
+		Events      []string  `json:"events"`
+		Owner       ghAccount `json:"owner"`
+	}
+	if _, err := st.appDo(ctx, call{method: http.MethodGet, path: "/app", out: &app, what: "read the GitHub App"}); err != nil {
+		return nil, err
+	}
+	var cfg struct {
+		URL string `json:"url"`
+	}
+	_, err := st.appDo(ctx, call{method: http.MethodGet, path: "/app/hook/config", out: &cfg, what: "read the GitHub App's webhook"})
+	if err != nil && connect.CodeOf(err) != connect.CodeNotFound { // shortcut: GitHub doesn't document an App without a webhook; 404 is read as none
+		return nil, err
+	}
+	return &Hook{URL: cfg.URL, HomepageURL: app.ExternalURL, Events: append([]string{}, app.Events...), SettingsURL: appPage(st.cfg.WebURL, app.Owner, app.Slug)}, nil
+}
+
+// setHook points the App's webhook at u. GitHub keeps the secret, and an
+// inactive webhook stays inactive: the API has no field for that.
+func (s *source) setHook(ctx context.Context, u string) (*Hook, error) {
+	if !isHTTPURL(u) {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("the webhook URL %q is not an absolute http(s) URL; send one like https://kild.example.com/webhooks/github", u))
+	}
+	st := s.st()
+	// content_type: GitHub's default is form; Kild reads JSON (webhook.go).
+	if _, err := st.appDo(ctx, call{method: http.MethodPatch, path: "/app/hook/config", body: map[string]string{"url": u, "content_type": "json"},
+		what: "change the GitHub App's webhook URL"}); err != nil {
+		return nil, err
+	}
+	return s.hook(ctx)
 }
 
 func reply(w http.ResponseWriter, v any, err error) {

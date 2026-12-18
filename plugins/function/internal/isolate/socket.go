@@ -96,13 +96,14 @@ func (a *Adapter) Socket(ctx context.Context, open *functionv1.SocketOpen, recv 
 			acc.Headers = append(acc.Headers, &functionv1.Header{Name: strings.ToLower(k), Value: v})
 		}
 	}
+	// tracked before the core hears "accepted", so a drain right after it still sees this session
+	s := &sock{conn: conn, grace: time.Duration(open.DrainGraceMs) * time.Millisecond, done: make(chan struct{})}
+	f.addSock(s)
+	defer f.dropSock(s)
 	if err := send(&functionv1.SocketResponse{Msg: &functionv1.SocketResponse_Accepted{Accepted: acc}}); err != nil {
 		_ = conn.CloseNow()
 		return err
 	}
-	s := &sock{conn: conn, grace: time.Duration(open.DrainGraceMs) * time.Millisecond, done: make(chan struct{})}
-	f.addSock(s)
-	defer f.dropSock(s)
 
 	read := make(chan struct{})
 	go func() { // the function → the core

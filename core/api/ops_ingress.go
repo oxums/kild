@@ -25,6 +25,7 @@ import (
 type ExposureRouteView struct {
 	RouteID    string   `json:"routeId"`
 	ResourceID string   `json:"resourceId,omitempty"`
+	Kild       bool     `json:"kild,omitempty" doc:"Kild's own dashboard and API served through this exposure (PUT /v1/publishing/kild), not a service."`
 	State      string   `json:"state" enum:"pending,ready,error,unknown"`
 	PublicURLs []string `json:"publicUrls"`
 	Message    string   `json:"message,omitempty" doc:"What is missing and how to fix it."`
@@ -44,6 +45,7 @@ type ExposureView struct {
 	Wildcard    string           `json:"wildcard,omitempty" doc:"n/cf: the wildcard generated names go under (*.apps.example.com)."`
 	Certificate string           `json:"certificate,omitempty" enum:"ok,missing,unknown,override," doc:"n/cf: Cloudflare's edge certificate for the wildcard."`
 	Bases       []string         `json:"bases" doc:"Bases it makes generated names under, one label below each."`
+	DNSFree     bool             `json:"dnsFree,omitempty" doc:"n/cf in DNS-free mode (D137): it publishes only names one label under its wildcard, and never touches DNS."`
 	Problems    []PublishProblem `json:"problems" doc:"What is wrong or worth knowing, with the fix."`
 }
 
@@ -60,7 +62,7 @@ func (s *Server) exposureViews(ctx context.Context) ([]ExposureView, error) {
 			continue
 		}
 		v := ExposureView{ID: ci.ID, Name: ci.Name, Component: ci.Component, Enabled: ci.Enabled, IsDefault: ci.IsDefault, HostSuffixes: []string{}, Routes: []ExposureRouteView{},
-			Bases: []string{}, Problems: []PublishProblem{}}
+			Bases: []string{}, Problems: []PublishProblem{}, DNSFree: deploy.PublishKind(ci) == "cf" && deploy.CFDNSFree(ci)}
 		if ci.Enabled {
 			s.fillExposure(ctx, &v)
 		}
@@ -100,7 +102,9 @@ func (s *Server) fillExposure(ctx context.Context, v *ExposureView) {
 		if rv.PublicURLs == nil {
 			rv.PublicURLs = []string{}
 		}
-		if i := strings.IndexByte(r.RouteId, ':'); i > 0 {
+		if r.RouteId == deploy.SelfRouteID(v.ID) {
+			rv.Kild = true // Kild's own dashboard, not a service (D138)
+		} else if i := strings.IndexByte(r.RouteId, ':'); i > 0 {
 			rv.ResourceID = r.RouteId[:i]
 		}
 		v.Routes = append(v.Routes, rv)
@@ -108,6 +112,7 @@ func (s *Server) fillExposure(ctx context.Context, v *ExposureView) {
 }
 
 func (s *Server) registerIngress() {
+	s.registerPublishKild() // Kild itself through an exposure (ops_publish_kild.go, D138)
 	tags := []string{"Router"}
 	type listOut struct {
 		Body struct {

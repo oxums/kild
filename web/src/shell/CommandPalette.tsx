@@ -10,7 +10,7 @@ import { router } from "@/app/router";
 import { useAppContext } from "@/app/context";
 import { qk } from "@/api/queries";
 import type { EnvironmentView, Environment, Project } from "@/api/types";
-import { allDefs, ensureAllDefs, getSetting, useSettingsVersion } from "@/settings/store";
+import { ensureAllDefs, useAllDefs, useSetting } from "@/settings/store";
 import { Kbd } from "@/ui/kbd";
 import { setOverlay, useOverlay } from "./overlays";
 import { ResourceIcon } from "@/panel/ResourceIcon";
@@ -39,7 +39,7 @@ const itemCls =
 const rowValue = (a: Action, c: ReturnType<typeof actionCtx>) => `${a.id} ${actionTitle(a, c)}`;
 
 function ActionRow({ a, onRun }: { a: Action; onRun(): void }) {
-  const c = actionCtx();
+  const c = actionCtx(); // store-read-ok: the palette mounts on open, and the context can't change while it is open
   const reason = a.disabled?.(c) || "";
   const Icon = a.icon;
   return (
@@ -72,7 +72,7 @@ export function CommandPalette() {
 function Palette() {
   const [query, setQuery] = useState("");
   // Server settings (admins) load the first time a search could list them; the list re-renders when they land.
-  useSettingsVersion(); // re-render when server settings land
+  const defs = useAllDefs(); // re-renders when server settings land
   const settingSearch = query.length > 1;
   useEffect(() => {
     if (settingSearch) void ensureAllDefs();
@@ -83,6 +83,7 @@ function Palette() {
 
   // The context can't change while the palette is open: work the action list out once per open.
   const [c] = useState(actionCtx);
+  const recentMax = useSetting("ui.palette.recent");
   const { groups, recentActions } = useMemo(() => {
     const actions = allActions().filter((a) => !a.when || a.when(c));
     const byId = new Map(actions.map((a) => [a.id, a]));
@@ -95,17 +96,18 @@ function Palette() {
     const recents = recent()
       .map((id) => byId.get(id))
       .filter((a): a is Action => !!a)
-      .slice(0, getSetting("ui.palette.recent"));
+      .slice(0, recentMax);
     return { groups: [...byGroup], recentActions: recents };
-  }, [c]);
+  }, [c, recentMax]);
   // Ranked on the live query: cmdk picks the first row when the query changes, so a lagging order would make Enter run the wrong action.
   const ranked = useMemo(() => rankGroups(groups, query, (a) => ({ value: rowValue(a, c), keywords: a.keywords, disabled: !!a.disabled?.(c) })), [groups, query, c]);
-  const settingsLimit = getSetting("ui.palette.settings_limit");
+  const settingsLimit = useSetting("ui.palette.settings_limit");
   // ~500 short fuzzy scores per keystroke is cheap; mounting every setting was the slow part.
-  const settingHits = topSettings(allDefs(), query, settingsLimit);
+  const settingHits = topSettings(defs, query, settingsLimit);
 
+  // store-read-ok: the palette mounts on open; what it lists is what was there then
   const view = ctx.envId ? qc.getQueryData<EnvironmentView>(qk.env(ctx.envId)) : undefined;
-  const projects = qc.getQueryData<{ projects: Project[]; environments: Environment[] }>(qk.projects);
+  const projects = qc.getQueryData<{ projects: Project[]; environments: Environment[] }>(qk.projects); // store-read-ok: as above
 
   const go = (fn: () => void) => () => {
     close();

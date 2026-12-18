@@ -1,6 +1,6 @@
 // The repo picker's logic, free of React so it is tested on its own: what the
 // typed text means, order, filter, keyboard moves and labels.
-import type { GitHubApp, GitHubRepo, SourceAccess } from "./types";
+import type { AddressChoice, GitHubApp, GitHubRepo, SourceAccess } from "./types";
 
 /**
  * What the Repository field's text means for the picker: a GitHub URL selects
@@ -159,4 +159,29 @@ export function parseHidden(raw: string): Record<string, Dismissal> {
 export function hideAccess(all: Record<string, Dismissal>, a: SourceAccess, now: number, snooze: number): Record<string, Dismissal> {
   const kept = Object.fromEntries(Object.entries(all).filter(([, d]) => d.until > now));
   return { ...kept, [a.instanceId]: { sig: accessSig(a), until: now + snooze } };
+}
+
+// ---- the addresses forges are given (D141) ----
+
+/** Who can reach an address, as the server judges it (core/api isPublicURL): local hosts and private ranges can't get webhooks. */
+export function addressReach(url: string): "internet" | "local" {
+  let h: string;
+  try {
+    h = new URL(url).hostname.replace(/^\[|\]$/g, "");
+  } catch {
+    return "local";
+  }
+  const local = !h || h === "localhost" || h.endsWith(".localhost") || h.startsWith("127.") || h.startsWith("10.") || h.startsWith("192.168.") || h === "::1";
+  return local ? "local" : "internet";
+}
+
+/** Same address, ignoring case and a trailing slash. */
+export function sameAddress(a: string, b: string): boolean {
+  return a.trim().replace(/\/+$/, "").toLowerCase() === b.trim().replace(/\/+$/, "").toLowerCase();
+}
+
+/** The server's choices, then this browser's own address when it isn't one of them (the server may sit behind a proxy). */
+export function withBrowser(choices: readonly AddressChoice[], origin: string): AddressChoice[] {
+  if (!origin || choices.some((c) => sameAddress(c.url, origin))) return [...choices];
+  return [...choices, { url: origin, label: "This browser's address", source: "browser", reach: addressReach(origin) }];
 }

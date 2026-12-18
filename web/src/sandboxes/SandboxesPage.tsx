@@ -9,6 +9,8 @@ import { useEffect, useState } from "react";
 import { ago, bytes } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
+import { CommandLine } from "@/screens/doctor-parts";
+import { SettingText } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { Button, IconButton } from "@/ui/button";
@@ -24,7 +26,9 @@ import type { Sandbox, SandboxSnapshot } from "./api";
 import { copy, deleteSandbox, extendSandbox, pauseSandbox, resumeSandbox, sandboxMenu, snapshotMenu, snapshotSandbox } from "./actions";
 import { CreateDialog } from "./CreateDialog";
 import { EmptySnapshots } from "./EmptySnapshots";
-import { busy, can, minutesLabel, parseMinutes, sandboxTone, stateLabel, timeLeft } from "./logic";
+import { FixCard } from "@/fixes/FixHint";
+import { useFixHint } from "@/fixes/api";
+import { busy, can, messageParts, minutesLabel, parseMinutes, sandboxTone, stateLabel, timeLeft } from "./logic";
 import { useSandboxes, useSandboxesLive, useSandboxSnapshots } from "./queries";
 import { PortsView } from "./PortsView";
 import { RunView } from "./RunView";
@@ -333,7 +337,40 @@ function Waiting({ s }: { s: Sandbox }) {
         <SpinnerClassic size={20} className="text-fg-muted" />
       </div>
     );
-  return <EmptyState icon={Boxes} title={s.state === "failed" ? "It failed" : "It stopped"} body={s.message || "Delete it and create another."} />;
+  const title = s.state === "failed" ? "It failed" : "It stopped";
+  const parts = messageParts(s.message ?? "");
+  if (!parts.some((p) => p.command)) return <Failed title={title} message={s.message} />;
+  // A message with a command to run: read left to right, each command on its own line with a copy button.
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="k-rise mx-auto flex min-h-full max-w-xl flex-col justify-center gap-2 px-6 py-6">
+        <div className="font-display text-[15px] text-fg">{title}</div>
+        {parts.map((p, i) =>
+          p.command ? (
+            <CommandLine key={i} command={p.text} />
+          ) : (
+            <p key={i} className="text-[13px] text-pretty text-fg-muted select-text">
+              <SettingText text={p.text} />
+            </p>
+          ),
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** A failure that quotes no fix of its own: the catalog's "How to fix" (D146) when it knows the error, else the message. */
+function Failed({ title, message }: { title: string; message?: string | null }) {
+  const hint = useFixHint(message);
+  if (!hint) return <EmptyState icon={Boxes} title={title} body={message || "Delete it and create another."} />;
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto flex min-h-full max-w-xl flex-col justify-center gap-3 px-6 py-6">
+        <div className="k-rise font-display text-[15px] text-fg">{title}</div>
+        <FixCard hint={hint} raw={message ?? ""} />
+      </div>
+    </div>
+  );
 }
 
 function InfoView({ s }: { s: Sandbox }) {

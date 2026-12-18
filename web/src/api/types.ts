@@ -318,6 +318,40 @@ export interface Resource {
   routeErrors?: RouteError[];
   /** States of the public TCP/UDP ports a running deployment serves (D98). A port of the settings that is missing is not deployed or not running. Live: routes.status events. */
   routePorts?: RoutePort[];
+  /** Its own bindings, aspect → component instance id (D136); `backend` is the container backend. An absent aspect inherits the default. */
+  bindings?: Record<string, string>;
+}
+
+/** GET /v1/resources/{id}/backends (D136): the container backends a resource can run on. */
+export interface BackendChoices {
+  /** Its own binding (your draft); absent: it inherits the default. */
+  bound?: ID;
+  /** What it runs on when it binds none, and where that comes from. */
+  default: { id?: ID; name?: string; from?: "environment" | "setting" | "default" | "only" };
+  /** The instance its serving deployment runs on. */
+  serving?: ID;
+  options: BackendOption[];
+}
+
+export interface BackendOption {
+  id: ID;
+  name: string;
+  /** c/container, c/gvisor, c/docker… */
+  component: string;
+  /** The component's display name, e.g. "gVisor sandboxes". */
+  title?: string;
+  description?: string;
+  icon?: string;
+  provides: string[];
+  state?: string;
+  enabled: boolean;
+  isDefault: boolean;
+  agent?: boolean;
+  /** It can run this resource; otherwise `reason` says why and how to fix it. */
+  usable: boolean;
+  reason?: string;
+  /** It can run it, but switching has consequences worth knowing first. */
+  warnings: string[];
 }
 
 /** The state of a public TCP or UDP port a running deployment serves, from the last route sync (D98). */

@@ -351,12 +351,13 @@ Validates, then reconfigures live or restarts, as the component supports. A reje
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | `string` | yes |  |
+| `confirm` | query | `boolean` |  | Required to turn dnsFree on for an n/cf that publishes names outside its wildcard (they stop being published; the 428 lists them). |
 
 ### Request body
 
 `application/json`
 
-`ConfigInBody`
+`ConfigureInBody`
 
 | Field | Type | Required | Description |
 |---|---|---|---|

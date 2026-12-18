@@ -76,6 +76,8 @@ export interface ExposureRoute {
   state: "pending" | "ready" | "error" | "unknown";
   publicUrls: string[] | null;
   message?: string;
+  /** Kild's own dashboard served through this exposure (D138). */
+  kild?: boolean;
 }
 
 export interface Exposure {
@@ -87,6 +89,10 @@ export interface Exposure {
   hostSuffixes: string[] | null;
   routes: ExposureRoute[] | null;
   unreachable?: string;
+  /** n/cf: the wildcard generated names go under (*.apps.example.com). */
+  wildcard?: string;
+  /** n/cf in DNS-free mode (D137): it publishes only names one label under its wildcard. */
+  dnsFree?: boolean;
 }
 
 export interface EgressApi {

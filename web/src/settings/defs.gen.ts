@@ -255,6 +255,8 @@ export interface SettingValues {
   "ui.files.typed_delete_threshold": number;
   "ui.files.upload_chunk_bytes": number;
   "ui.files.upload_concurrency": number;
+  "ui.fixes.enabled": boolean;
+  "ui.fixes.raw_open": boolean;
   "ui.forms.bytes.snap": number;
   "ui.forms.cron.presets": string;
   "ui.forms.cron.preview_count": number;
@@ -369,6 +371,10 @@ export interface SettingValues {
   "ui.panel.history_limit": number;
   "ui.panel.history_open": boolean;
   "ui.publishing.check_stagger": number;
+  "ui.publishing.kild_check_debounce": number;
+  "ui.publishing.kild_label": string;
+  "ui.publishing.kild_poll": number;
+  "ui.publishing.record_poll": number;
   "ui.pull.layers_open": boolean;
   "ui.pull.linger": number;
   "ui.router.cert_warn_days": number;
@@ -405,10 +411,12 @@ export interface SettingValues {
   "ui.snapshots.undo_window": number;
   "ui.sources.access_prompt_hidden": string;
   "ui.sources.access_prompt_snooze": number;
+  "ui.sources.address_check_delay": number;
   "ui.sources.avatar_size": number;
   "ui.sources.highlight_duration": number;
   "ui.sources.picker_rows": number;
   "ui.sources.refresh_interval": number;
+  "ui.sources.urls_recheck": number;
   "ui.sources.virtualize_after": number;
   "ui.sources.yours_first": boolean;
   "ui.team.invite_presets": string;
@@ -4193,6 +4201,31 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.fixes.enabled",
+    "kind": "bool",
+    "default": true,
+    "title": "Explain known errors",
+    "description": "Under an error Kild recognises (disk full, image for another CPU, port in use…), show what it means and the steps that fix it, with commands to copy. The raw error is always one click away.",
+    "group": "ui.fixes",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.fixes.raw_open",
+    "kind": "bool",
+    "default": false,
+    "title": "Show the raw error",
+    "description": "Open the raw error text under a “How to fix” block from the start, instead of behind “Show the error”.",
+    "group": "ui.fixes",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.forms.bytes.snap",
     "kind": "int",
     "default": 500000000,
@@ -5921,6 +5954,70 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.publishing.kild_check_debounce",
+    "kind": "duration",
+    "default": 400,
+    "title": "Kild name check delay",
+    "description": "After you stop typing the name Kild is served at through a tunnel, wait this long before asking the server whether it can be used.",
+    "group": "ui.publishing",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.publishing.kild_label",
+    "kind": "string",
+    "default": "kild",
+    "title": "Suggested name for Kild",
+    "description": "The first label offered when you serve Kild itself through Cloudflare Tunnel, as in kild.apps.example.com.",
+    "group": "ui.publishing",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.publishing.kild_poll",
+    "kind": "duration",
+    "default": 3000,
+    "title": "Kild name status refresh",
+    "description": "While the name Kild is served at through a tunnel is still being published, how often its state is read again. 0: only when you reopen the page.",
+    "group": "ui.publishing",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 60000,
+    "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.publishing.record_poll",
+    "kind": "duration",
+    "default": 10000,
+    "title": "DNS-free record recheck",
+    "description": "While a DNS-free Cloudflare Tunnel's * record is missing or points elsewhere, how often Settings › Networking › Publishing asks again, so it turns Verified soon after you create it. The tunnel itself looks every \"Retry after a failure\" (n/cf retrySeconds). 0: only when you press Check.",
+    "group": "ui.publishing",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 300000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.pull.layers_open",
     "kind": "bool",
     "default": false,
@@ -6453,6 +6550,23 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.sources.address_check_delay",
+    "kind": "duration",
+    "default": 350,
+    "title": "Address check delay",
+    "description": "While you type a callback or webhook address in Create GitHub App or Update URLs, wait this long after the last key before showing the URLs GitHub will be given.",
+    "group": "sources.github",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.sources.avatar_size",
     "kind": "int",
     "default": 18,
@@ -6514,6 +6628,23 @@ export const settingDefs: readonly SettingDef[] = [
     "step": 1000,
     "unit": "ms",
     "client": true
+  },
+  {
+    "key": "ui.sources.urls_recheck",
+    "kind": "duration",
+    "default": 300000,
+    "title": "App URLs recheck",
+    "description": "How long Settings › Sources trusts what it last read of a GitHub App's webhook URL and homepage before asking GitHub again (to show “URLs differ”). Update URLs always reads them fresh.",
+    "group": "sources.github",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3600000,
+    "step": 10000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.sources.virtualize_after",

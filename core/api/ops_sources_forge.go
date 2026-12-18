@@ -39,8 +39,8 @@ var (
 const forgeCallbackPath = "/v1/sources/oauth/callback"
 
 type forgeOAuthState struct {
-	instance, userID, redirect string
-	expires                    time.Time
+	instance, userID, redirect, origin string
+	expires                            time.Time
 }
 
 type forgeOAuth struct {
@@ -88,14 +88,14 @@ func (s *Server) registerSourcesForge() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "start-source-oauth", Method: http.MethodPost, Path: "/v1/sources/{instance}/oauth/start", Tags: tags,
 		Summary:     "Start signing a forge source in with OAuth",
-		Description: "Returns the forge's consent page. Register this server's callback (" + forgeCallbackPath + " under build.public_url) as the OAuth application's redirect URI."},
+		Description: "Returns the forge's consent page. Register this server's callback (" + forgeCallbackPath + " under build.callback_url, else build.public_url) as the OAuth application's redirect URI."},
 		func(ctx context.Context, in *instIn) (*startOut, error) {
 			if err := s.forgeInstance(ctx, in.Instance); err != nil {
 				return nil, s.fail(err)
 			}
 			p, _ := me(ctx)
 			state := randHex(24)
-			redirect := s.publicBase(ctx) + forgeCallbackPath
+			redirect := s.forgeCallbackBase(ctx) + forgeCallbackPath
 			var res struct {
 				URL string `json:"url"`
 			}
@@ -109,7 +109,8 @@ func (s *Server) registerSourcesForge() {
 					delete(fo.states, k)
 				}
 			}
-			fo.states[state] = forgeOAuthState{instance: in.Instance, userID: p.User.ID, redirect: redirect, expires: now.Add(setForgeOAuthStateTTL.Get(s.cfg, config.Instance))}
+			fo.states[state] = forgeOAuthState{instance: in.Instance, userID: p.User.ID, redirect: redirect, origin: requestBase(ctx),
+				expires: now.Add(setForgeOAuthStateTTL.Get(s.cfg, config.Instance))}
 			fo.mu.Unlock()
 			out := &startOut{}
 			out.Body.URL = res.URL
@@ -132,6 +133,11 @@ func (s *Server) registerSourcesForge() {
 		q := r.URL.Query()
 		fo.mu.Lock()
 		st, ok := fo.states[q.Get("state")]
+		if to := sessionOrigin(r, st.origin); ok && to != "" {
+			fo.mu.Unlock()
+			http.Redirect(w, r, to+r.URL.RequestURI(), http.StatusFound) // landed at the callback address: finish in the session that started it
+			return
+		}
 		delete(fo.states, q.Get("state"))
 		fo.mu.Unlock()
 		if !ok || time.Now().After(st.expires) {

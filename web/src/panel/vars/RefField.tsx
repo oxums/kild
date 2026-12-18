@@ -17,6 +17,7 @@ import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type Poin
 import { createPortal } from "react-dom";
 import type { ID, VariableCatalog } from "@/api/types";
 import { cn } from "@/lib/cn";
+import { useBrandColors, type brandColor } from "@/canvas/brand";
 import { useReduce, useSpring } from "@/lib/motion";
 import { getSetting, useSetting } from "@/settings/store";
 import { Input, Textarea } from "@/ui/input";
@@ -344,12 +345,13 @@ function Backdrop({
   backRef: { current: HTMLDivElement | null };
   className?: string;
 }) {
+  const color = useBrandColors();
   const parts: ReactNode[] = [];
   let at = 0;
   for (const a of analyzed) {
     if (a.token.kind === "text") continue;
     if (a.token.start > at) parts.push(value.slice(at, a.token.start));
-    const c = refColor(a, selfId);
+    const c = refColor(a, selfId, color);
     parts.push(
       <span
         key={a.token.start}
@@ -581,8 +583,8 @@ function Hl({ text, hits }: { text: string; hits: number[] }) {
   );
 }
 
-const toneColor = (it: Extract<SuggestItem, { kind: "key" }>) =>
-  it.tone === "shared" ? TONE.shared : it.tone === "platform" ? "var(--color-fg-subtle)" : it.resource && !it.insert.startsWith("${{ shared.") && it.insert.includes(".") ? resourceColor(it.resource) : TONE.own;
+const toneColor = (it: Extract<SuggestItem, { kind: "key" }>, color: typeof brandColor) =>
+  it.tone === "shared" ? TONE.shared : it.tone === "platform" ? "var(--color-fg-subtle)" : it.resource && !it.insert.startsWith("${{ shared.") && it.insert.includes(".") ? resourceColor(it.resource, color) : TONE.own;
 
 function Row(p: {
   id: string;
@@ -596,6 +598,7 @@ function Row(p: {
   onLeave?(ev: ReactPointerEvent): void;
   onPick(item: Pickable): void;
 }) {
+  const color = useBrandColors();
   const it = p.item;
   if (it.kind === "label")
     return (
@@ -640,7 +643,7 @@ function Row(p: {
         ) : it.sealed ? (
           <Lock size={11} />
         ) : (
-          <span className="size-1.5 rounded-full" style={{ background: toneColor(it) }} />
+          <span className="size-1.5 rounded-full" style={{ background: toneColor(it, color) }} />
         )}
       </span>
       <span className={cn("min-w-0 truncate py-1", it.kind !== "group" && "font-mono text-xs", "text-fg-muted")}>

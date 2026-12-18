@@ -4,7 +4,7 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { parseScope } from "../links";
-import { settingDef, useResolvedSetting, useSetting } from "../store";
+import { useResolvedSetting, useSetting, useSettingDef } from "../store";
 import { aiApi, aiKeys, type AIProvider, type AIProviders, type AIScope, type AITestResult } from "./api";
 import { pickProvider } from "./logic";
 
@@ -23,14 +23,16 @@ export function useAiProviders(scope: string | undefined) {
 /** A setting's value as a string ("" when unset); works before the server's defs arrive. */
 export function useStringSetting(key: string): string {
   const r = useResolvedSetting(key);
-  const v = r?.value !== undefined ? r.value : settingDef(key)?.default;
+  const def = useSettingDef(key);
+  const v = r?.value !== undefined ? r.value : def?.default;
   return typeof v === "string" ? v : "";
 }
 
 /** A numeric setting that may not be in this build's generated defs yet. */
 export function useNumberSetting(key: string, fallback: number): number {
   const r = useResolvedSetting(key);
-  const v = r?.value !== undefined ? r.value : settingDef(key)?.default;
+  const def = useSettingDef(key);
+  const v = r?.value !== undefined ? r.value : def?.default;
   return typeof v === "number" ? v : fallback;
 }
 

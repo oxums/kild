@@ -26,6 +26,14 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `debugLogs` | boolean | `true` | Keep runsc's logs: runsc writes its own log and its sandbox's into this instance's state directory (runsc --debug-log). When a workload does not start, the sandbox's last lines go into the workload's log and the error names the cause. Off: runsc discards them, and a sandbox that dies while it boots leaves no reason. For full detail add --debug under More runsc flags. |
+| `debugLogCommands` | string | `"boot,gofer,create,start,restore,checkpoint"` | runsc commands logged: Which runsc commands keep a log (runsc --debug-command). The default is everything a start runs; state and events run all the time and would push those out. A leading ! means every command except the ones listed. (advanced) |
+| `debugLogKeep` | integer | `200` | runsc log files kept: Each start writes about four small files; the oldest are deleted when a workload starts. (range 10 – 100000; advanced) |
+| `startLogLines` | integer | `30` | Sandbox log lines on a failed start: How many of the sandbox's last log lines are copied into the workload's log when it does not start. (range 1 – 500; advanced) |
+| `bootCheck` | string | `"full"` | Boot check: When the component starts, and when the Doctor or a failed start asks, c/gvisor boots throwaway sandboxes on this host and reports which step fails: an empty sandbox; this instance's root filesystem overlay; a network namespace with an interface; a cgroup with limits. It only warns (the component's log, the Doctor), and removes everything it makes (named kild-diag-*). boot: the first step only. off: never. (one of `full`, `boot`, `off`) |
+| `bootCheckTimeoutMs` | integer | `20000` | Boot check step timeout: How long each step of the boot check may take before it counts as failed. (unit ms; range 1000 – 600000; advanced) |
+| `bootCheckCacheSeconds` | integer | `600` | Boot check result kept for: A failed start reuses a boot check result this recent instead of running it again; the Doctor reuses one that passed. 0: always run it. (unit s; range 0 – 86400; advanced) |
+| `bootCheckMemoryMiB` | integer | `1024` | Boot check memory limit: The memory limit of the boot check's last step (its process limit is the default process limit). Set it to what your smallest sandbox or service gets. (unit MiB; range 64 – 1.048576e+06; advanced) |
 | `healthDefaults` | object | — | Health check defaults |
 | `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3.6e+06) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
@@ -57,6 +65,7 @@ Set on the component instance (Settings › Components).
 | `snapshotter` | string | `"overlayfs"` | Snapshotter (advanced) |
 | `cgroupParent` | string | `"/kild"` | cgroup parent (advanced) |
 | `eventRetryMs` | integer | `1000` | Event reconnect delay (unit ms; range 50 – 60000; advanced) |
+| `cleanupTimeoutMs` | integer | `20000` | Runtime cleanup timeout: When a workload is deleted and containerd cannot delete its task (its runtime died), the OCI runtime's own forced delete clears what is left. How long that may take. (unit ms; range 1000 – 600000; advanced) |
 | `userNamespaces` | boolean | `false` | User namespace per workload: Off by default: the gVisor sandbox is the isolation boundary, and its sentry already runs unprivileged. |
 | `idBase` | integer | `1000000` | First host ID for workloads (range 65536 – 4e+09; advanced) |
 | `idRanges` | integer | `4096` | ID ranges: Each workload gets 65536 IDs; this many ranges are available. (range 1 – 60000; advanced) |
@@ -68,9 +77,11 @@ Set on the component instance (Settings › Components).
 | `maxMounts` | integer | `3` | Volumes per workload: Keep in step with limits.service.volumes. (range 1 – 16) |
 | `copyUpMaxMiB` | integer | `10240` | Largest image copy into a new volume: A new volume gets the image's files at its mount path, like Docker (D71). Above this size the start fails with how to proceed instead of filling the disk (0: no limit). Turn copying off with volumes.copy_up. (unit MiB; range 0 – 1.048576e+06; advanced) |
 | `runsc` | string | `"runsc"` | runsc binary: Name on PATH or absolute path of gVisor's runsc. Install it with the command the add form shows for this host (gVisor's apt repository on Debian and Ubuntu, its release binary elsewhere): https://gvisor.dev/docs/user_guide/install/ |
-| `platform` | string | `"auto"` | Platform: How the sandbox intercepts system calls. auto: kvm when /dev/kvm can be opened, else systrap (works on any VPS, no virtualisation needed). ptrace is the slow fallback for old kernels. (one of `auto`, `systrap`, `kvm`, `ptrace`) |
+| `platform` | string | `"auto"` | Platform: How the sandbox intercepts system calls. auto: systrap, which works on any VPS with no virtualisation. kvm can be faster on bare metal with /dev/kvm, but fails on some hosts ("filling address space failed"); choose it only after a sandbox starts with it. ptrace is the slow fallback for old kernels. (one of `auto`, `systrap`, `kvm`, `ptrace`) |
 | `overlay` | string | `"root:self"` | Root filesystem overlay: Where writes to the root filesystem go (runsc --overlay2). root:self: a file next to the root filesystem (default, saved by checkpoints); root:memory: sandbox memory (counts against its memory limit); none: straight to the host (checkpoints then miss them). (one of `root:self`, `root:memory`, `none`; advanced) |
 | `network` | string | `"sandbox"` | Network stack: sandbox: gVisor's own network stack (strongest isolation; HTTP health checks and port forwarding cannot reach it, use a command health check). host: the host kernel's stack inside the workload's network namespace. none: loopback only. (one of `sandbox`, `host`, `none`) |
 | `runscFlags` | array | `[]` | More runsc flags: Passed to every runsc command, e.g. --directfs=false or --debug. See runsc flags. (advanced) |
 | `versionTimeoutMs` | integer | `10000` | runsc check timeout: How long runsc --version may take when the component starts. (unit ms; range 100 – 600000; advanced) |
+| `keepNetworkAddresses` | boolean | `true` | Put network addresses back before each start: gVisor's network stack takes the addresses off the interface in a workload's network namespace every time it starts, and never returns them, so a second start in the same namespace (a retry, a resume from a pause, a restore) would have loopback only. On: c/gvisor remembers them and puts them back before each start. Needs the ip command (iproute2). (advanced) |
+| `networkRestoreTimeoutMs` | integer | `5000` | Network restore timeout: How long reading and putting back a namespace's addresses may take before a start goes on without it. (unit ms; range 100 – 120000; advanced) |
 

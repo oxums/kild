@@ -17,8 +17,8 @@ export function parseBinding(s: string): string[] | undefined {
   return keys.length ? keys : undefined;
 }
 
-/** The current binding of a string setting, parsed. */
-export function bindingOf(key: SettingKey): string[] | undefined {
-  const v = getSetting(key);
+/** The current binding of a string setting, parsed. In render pass `get` from useSettingReader. */
+export function bindingOf(key: SettingKey, get: typeof getSetting = getSetting): string[] | undefined {
+  const v = get(key);
   return typeof v === "string" ? parseBinding(v) : undefined;
 }

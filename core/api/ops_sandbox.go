@@ -128,9 +128,14 @@ func (s *Server) registerSandboxes() {
 			return &sbOut{sb}, nil
 		})
 
+	type deleteIn struct {
+		ID    string `path:"id" doc:"Object id."`
+		Force bool   `query:"force" doc:"Remove it from Kild even when its backend cannot delete it (a delete that answered delete_failed). What the backend could not delete stays on the host; the failed delete's detail names the commands that remove it, and the audit entry keeps it."`
+	}
 	huma.Register(s.api, huma.Operation{OperationID: "delete-sandbox", Method: http.MethodDelete, Path: "/v1/sandboxes/{id}", Tags: tags, DefaultStatus: http.StatusNoContent,
-		Summary: "Delete a sandbox", Description: "Stops it and deletes its files and saved state, for good. Its snapshots stay. Needs the editor role."},
-		func(ctx context.Context, in *idPath) (*empty, error) {
+		Summary: "Delete a sandbox", Description: "Stops it and deletes its files and saved state, for good. Its snapshots stay. Needs the editor role. " +
+			"When its backend cannot delete it the answer has the code delete_failed and says what to fix; force=true then removes it from Kild anyway."},
+		func(ctx context.Context, in *deleteIn) (*empty, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
@@ -139,10 +144,19 @@ func (s *Server) registerSandboxes() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			if err := m.Delete(ctx, in.ID); err != nil {
+			meta := map[string]any{"environmentId": sb.EnvironmentID, "kind": "sandbox"}
+			if in.Force {
+				left, err := m.Forget(ctx, in.ID)
+				if err != nil {
+					return nil, s.fail(err)
+				}
+				if left != "" {
+					meta["forced"], meta["leftOnHost"] = true, left
+				}
+			} else if err := m.Delete(ctx, in.ID); err != nil {
 				return nil, s.fail(err)
 			}
-			s.auditAccess(ctx, "sandbox.delete", sb.ID, sb.Name, pr.ID, map[string]any{"environmentId": sb.EnvironmentID, "kind": "sandbox"})
+			s.auditAccess(ctx, "sandbox.delete", sb.ID, sb.Name, pr.ID, meta)
 			return nil, nil
 		})
 

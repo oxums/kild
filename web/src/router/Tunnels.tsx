@@ -12,6 +12,7 @@ import { egressApi, type Exposure } from "@/egress/api";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy, errorText } from "@/panel/ops";
+import { dnsFreeHostError, suggestUnder, underWildcard, wildcardBase } from "@/publishing/logic";
 import { Button, IconButton } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { Input } from "@/ui/input";
@@ -30,6 +31,7 @@ export function tunnelHostError(host: string, x: Exposure | undefined, taken: st
   if (!hostRe.test(host)) return "Use a DNS name like app.example.com (letters, digits and hyphens; no wildcard)";
   if (taken.includes(host)) return `${host} is already on this service`;
   if (!x) return "Pick the tunnel that publishes it";
+  if (x.dnsFree) return dnsFreeHostError(host, x);
   const suf = x.hostSuffixes ?? [];
   if (suf.length && !suf.some((s) => host.endsWith(`.${s}`))) return `${x.name} publishes names under ${suf.join(", ")}; pick one of those or another tunnel`;
   return null;
@@ -45,6 +47,9 @@ export function TunnelDomainForm({ initial, taken, onAdd, onCancel }: { initial?
   const x = list.find((e) => e.id === id);
   const h = host.trim().toLowerCase();
   const err = tunnelHostError(h, x, taken);
+  // DNS-free (D137): only names one label under the wildcard work; offer the closest one.
+  const dnsBase = x?.dnsFree ? wildcardBase(x.wildcard) : "";
+  const suggestion = dnsBase && h && !underWildcard(h, dnsBase) ? suggestUnder(h, dnsBase) : null;
   const submit = () => {
     setTried(true);
     if (!err) onAdd({ ...initial, kind: "tunnel", host: h, exposure: id });
@@ -65,11 +70,20 @@ export function TunnelDomainForm({ initial, taken, onAdd, onCancel }: { initial?
         No tunnel yet. Add an n/cf instance (Cloudflare Tunnel: an API token and your zone) or an n/ts instance (Tailscale: this host's own, installed with the installer's --with tailscale and logged in) under Settings › Components, then come back.
       </p>
     );
-  const note = tried && err ? err : ex.error ? `Couldn't list the tunnels: ${errorText(ex.error)}` : x ? `No port opens on this host: ${kindName(x.component)} carries the traffic.` : null;
+  const note =
+    tried && err
+      ? err
+      : ex.error
+        ? `Couldn't list the tunnels: ${errorText(ex.error)}`
+        : x
+          ? dnsBase
+            ? `Names one label under *.${dnsBase}: the record you made covers them, so no DNS change is needed.`
+            : `No port opens on this host: ${kindName(x.component)} carries the traffic.`
+          : null;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
-        <Input autoFocus mono value={host} placeholder={x?.hostSuffixes?.[0] ? `app.${x.hostSuffixes[0]}` : "app.example.com"} aria-label="Public name" aria-invalid={!!(tried && err) || undefined} spellCheck={false} autoComplete="off" onChange={(e) => setHost(e.target.value)} onKeyDown={keys} className="min-w-0 flex-1" />
+        <Input autoFocus mono value={host} placeholder={dnsBase ? `app.${dnsBase}` : x?.hostSuffixes?.[0] ? `app.${x.hostSuffixes[0]}` : "app.example.com"} aria-label="Public name" aria-invalid={!!(tried && err) || undefined} spellCheck={false} autoComplete="off" onChange={(e) => setHost(e.target.value)} onKeyDown={keys} className="min-w-0 flex-1" />
         <Select
           aria-label="Tunnel"
           className="w-44 shrink-0"
@@ -88,6 +102,11 @@ export function TunnelDomainForm({ initial, taken, onAdd, onCancel }: { initial?
       {note && (
         <span className={cn("text-2xs", tried && err ? "text-danger" : "text-fg-subtle")} role={tried && err ? "alert" : undefined}>
           {note}
+          {suggestion && tried && err && suggestion !== h && !taken.includes(suggestion) && (
+            <button type="button" className="ml-1.5 rounded-xs font-mono text-accent underline-offset-2 transition-transform duration-150 hover:underline active:scale-[0.97] k-ring" onClick={() => setHost(suggestion)}>
+              Use {suggestion}
+            </button>
+          )}
         </span>
       )}
     </div>
@@ -219,6 +238,7 @@ function ExposureCard({ x }: { x: Exposure }) {
           >
             <span className={cn("size-1.5 shrink-0 rounded-full", r.state === "ready" ? "bg-live" : r.state === "error" ? "bg-danger" : "bg-warning")} />
             <span className="truncate font-mono">{r.publicUrls?.join(", ") || r.routeId}</span>
+            {r.kild && <span className="shrink-0 rounded-full bg-tint/[0.06] px-1.5 text-2xs leading-4 text-fg-muted">Kild</span>}
             {r.message && <Truncated className="text-2xs text-fg-muted">{r.message}</Truncated>}
           </div>
         ))

@@ -216,6 +216,19 @@ export type Action = {
     type: 'block' | 'redirect' | 'respond' | 'rewrite' | 'headers' | 'cache' | 'route';
 };
 
+export type AddressChoice = {
+    label: string;
+    /**
+     * Who can reach it. Webhooks need internet.
+     */
+    reach: 'internet' | 'tailnet' | 'local';
+    /**
+     * Where it comes from: a setting, a name Kild is served at through a tunnel (net.publish.kild.hosts), or the address of this request.
+     */
+    source: 'build.public_url' | 'server.public_url' | 'tunnel' | 'request';
+    url: string;
+};
+
 export type AdminOutBody = {
     /**
      * Records dropped because the export queue was full.
@@ -467,6 +480,84 @@ export type AuthorView = {
      */
     initials: string;
     name: string;
+};
+
+export type BackendChoices = {
+    /**
+     * The resource's own binding (your draft); empty: it inherits the default.
+     */
+    bound?: string;
+    /**
+     * What it runs on when it binds none.
+     */
+    default: BackendDefault;
+    /**
+     * Every container backend instance: the server's, then the kild agent's.
+     */
+    options: Array<BackendOption> | null;
+    /**
+     * The instance its serving deployment runs on; empty when nothing runs.
+     */
+    serving?: string;
+};
+
+export type BackendDefault = {
+    /**
+     * The environment's binding, deploy.instance.c, the instance marked default, or the only enabled one.
+     */
+    from?: 'environment' | 'setting' | 'default' | 'only';
+    /**
+     * Empty: no container backend is set up.
+     */
+    id?: string;
+    name?: string;
+};
+
+export type BackendOption = {
+    /**
+     * Run by the kild agent as root on this host.
+     */
+    agent?: boolean;
+    /**
+     * e.g. c/container, c/gvisor, c/docker.
+     */
+    component: string;
+    /**
+     * The component's own description.
+     */
+    description?: string;
+    enabled: boolean;
+    /**
+     * Lucide icon name the component declares.
+     */
+    icon?: string;
+    id: string;
+    isDefault: boolean;
+    name: string;
+    /**
+     * Capabilities the component declares (netns, volume.dir, volume.named, checkpoint, sandbox…).
+     */
+    provides: Array<string> | null;
+    /**
+     * Why it can't run this resource, and how to fix that.
+     */
+    reason?: string;
+    /**
+     * Lifecycle state (running, crashed, stopped…).
+     */
+    state?: string;
+    /**
+     * The component's display name, e.g. gVisor sandboxes.
+     */
+    title?: string;
+    /**
+     * It can run this resource; staging it is refused otherwise.
+     */
+    usable: boolean;
+    /**
+     * It can run it, but switching to it has consequences worth knowing first.
+     */
+    warnings: Array<string> | null;
 };
 
 export type Backup = {
@@ -1333,6 +1424,10 @@ export type CheckInBody2 = {
      * Check an instance not made yet.
      */
     create?: PublishCreate;
+    /**
+     * n/cf: check as if DNS-free mode were on (or off).
+     */
+    dnsFree?: boolean;
     haveCertificate?: boolean;
     /**
      * router or an instance id; empty with create.
@@ -1739,6 +1834,13 @@ export type Cond = {
 };
 
 export type ConfigInBody = {
+    /**
+     * The new config. Secrets left out keep their stored value; null clears one.
+     */
+    config: unknown;
+};
+
+export type ConfigureInBody = {
     /**
      * The new config. Secrets left out keep their stored value; null clears one.
      */
@@ -3022,6 +3124,20 @@ export type ExpireInBody = {
     confirm?: string;
 };
 
+export type ExplainInBody = {
+    /**
+     * A raw error text, such as a deployment's message.
+     */
+    text: string;
+};
+
+export type ExplainOutBody = {
+    /**
+     * The fix, or null when the text is not a known failure.
+     */
+    hint: Hint;
+};
+
 export type ExportView = {
     createdAt: string;
     /**
@@ -3070,6 +3186,10 @@ export type ExportView = {
 
 export type ExposureRouteView = {
     /**
+     * Kild's own dashboard and API served through this exposure (PUT /v1/publishing/kild), not a service.
+     */
+    kild?: boolean;
+    /**
      * What is missing and how to fix it.
      */
     message?: string;
@@ -3092,6 +3212,10 @@ export type ExposureView = {
      * n/cf or n/ts.
      */
     component: string;
+    /**
+     * n/cf in DNS-free mode (D137): it publishes only names one label under its wildcard, and never touches DNS.
+     */
+    dnsFree?: boolean;
     enabled: boolean;
     /**
      * Hosts it can publish end in one of these (n/cf: the zone; n/ts: the tailnet's MagicDNS name). Empty: any, or not known yet.
@@ -3329,6 +3453,13 @@ export type FileView = {
     source: 'text' | 'upload' | 'variable' | 'shared';
     template: boolean;
     variable?: string;
+};
+
+export type FixCatalog = {
+    /**
+     * Tried in order; the first whose match fits the raw error text wins. Replace {1}…{9} in a hint with the match's groups.
+     */
+    patterns: Array<Pattern> | null;
 };
 
 export type FixInBody = {
@@ -4152,6 +4283,30 @@ export type GitHubApp = {
     webUrl: string;
 };
 
+export type GitHubHookView = {
+    /**
+     * What GitHub's API reports: the webhook URL, the homepage and the subscribed events.
+     */
+    current: Hook;
+    /**
+     * The homepage differs; change it on the App's settings page (GitHub's API can't).
+     */
+    homepageDiffers: boolean;
+    /**
+     * The App subscribes to no events: its webhook was off when it was created. Tick Active under Webhook and subscribe to wantEvents on the settings page.
+     */
+    noEvents: boolean;
+    /**
+     * The URLs the App should have, for this App's instance.
+     */
+    want: GitHubUrls;
+    wantEvents: Array<string> | null;
+    /**
+     * GitHub delivers webhooks somewhere else than want.webhookUrl. Update URLs fixes it.
+     */
+    webhookDiffers: boolean;
+};
+
 export type GitHubRepo = {
     defaultBranch: string;
     description: string;
@@ -4178,6 +4333,10 @@ export type GitHubSources = {
     account: GitHubAccount;
     apps: Array<GitHubApp> | null;
     /**
+     * The callback address in effect (build.callback_url, else build.public_url, else this request's address).
+     */
+    callbackUrl: string;
+    /**
      * You may create and delete GitHub Apps (instance admins).
      */
     canManage: boolean;
@@ -4190,13 +4349,49 @@ export type GitHubSources = {
      */
     connectUrl: string;
     /**
-     * The address GitHub uses for this server.
+     * The webhook address in effect: forges deliver to <publicUrl>/webhooks/<instance>.
      */
     publicUrl: string;
     share: 'members' | 'admins' | 'grants';
     /**
-     * False: GitHub cannot reach this server (build.public_url), so Kild polls for pushes instead of receiving webhooks.
+     * False: forges cannot reach the webhook address (build.webhook_url, else build.public_url), so Kild polls for pushes instead of receiving webhooks.
      */
+    webhooksReachable: boolean;
+};
+
+export type GitHubUrls = {
+    /**
+     * The callback address in effect: the request's callbackUrl, else build.callback_url, else the address Kild is known at (build.public_url, a tunnel name, server.public_url, this request's address).
+     */
+    callbackBase: string;
+    /**
+     * User sign-in callbacks (GitHub sign-in and Connect GitHub). Includes the address single sign-on uses (sso.redirect_base_url, server.public_url) when it differs.
+     */
+    callbackUrls: Array<string> | null;
+    /**
+     * Addresses this server is known at, to pick from.
+     */
+    choices: Array<AddressChoice> | null;
+    /**
+     * The App's homepage.
+     */
+    homepageUrl: string;
+    /**
+     * Where GitHub sends the one-time code after the App is created (only used while creating it).
+     */
+    redirectUrl: string;
+    /**
+     * Where GitHub sends people after they install the App or change an installation.
+     */
+    setupUrl: string;
+    /**
+     * The webhook address in effect: the request's webhookUrl, else build.webhook_url, else the address Kild is known at (build.public_url, an internet-reachable tunnel name, server.public_url, this request's address).
+     */
+    webhookBase: string;
+    /**
+     * Where GitHub delivers webhooks. Empty: the webhook address is not reachable from the internet, so the App gets no webhook and Kild polls.
+     */
+    webhookUrl: string;
     webhooksReachable: boolean;
 };
 
@@ -4273,6 +4468,29 @@ export type HerokuInput = {
     repository?: string;
 };
 
+export type Hint = {
+    /**
+     * Stable id of the failure, e.g. disk_full, exec_format, port_in_use.
+     */
+    code: string;
+    /**
+     * Where to read more.
+     */
+    docs?: string;
+    /**
+     * How to fix it, in order; commands are exact.
+     */
+    steps: Array<Step> | null;
+    /**
+     * What happened, in a few words.
+     */
+    title: string;
+    /**
+     * The likely causes.
+     */
+    why: string;
+};
+
 export type HistoryEntry = {
     /**
      * The author's name; empty for system changes.
@@ -4326,6 +4544,13 @@ export type HistoryPoint = {
         [key: string]: DomainPosition;
     };
     revision: HistoryEntry;
+};
+
+export type Hook = {
+    events: Array<string> | null;
+    homepageUrl: string;
+    settingsUrl: string;
+    url: string;
 };
 
 export type Host = {
@@ -5077,6 +5302,99 @@ export type KeyInBody = {
     key: string;
 };
 
+export type KildPutInBody = {
+    /**
+     * Required to turn it on or change the name: the sign-in page becomes reachable there.
+     */
+    confirm?: boolean;
+    /**
+     * Check the name only; change nothing.
+     */
+    dryRun?: boolean;
+    /**
+     * The name to serve Kild at through it (kild.apps.example.com). Empty: stop serving Kild through it.
+     */
+    host: string;
+    /**
+     * Also set server.public_url to https://<host>, so links in notifications and sign-in (SSO) callbacks use it.
+     */
+    setPublicUrl?: boolean;
+    /**
+     * The n/cf or n/ts instance id.
+     */
+    via: string;
+};
+
+export type KildPutOutBody = {
+    /**
+     * What happened to server.public_url: set to the new address, reset because it pointed at the name just turned off, or locked (set by instance.yaml or the environment, so not changed).
+     */
+    publicUrlChange?: 'set' | 'reset' | 'locked' | '';
+    serving: KildServing;
+};
+
+export type KildServe = {
+    /**
+     * n/cf or n/ts.
+     */
+    component: string;
+    enabled: boolean;
+    /**
+     * The name Kild is served at through it; empty: off.
+     */
+    host: string;
+    /**
+     * server.public_url is this address: links in notifications and sign-in callbacks use it.
+     */
+    isPublicUrl: boolean;
+    kind: 'cf' | 'ts';
+    /**
+     * What is missing and how to fix it.
+     */
+    message?: string;
+    name: string;
+    /**
+     * Who can open the sign-in page once it is on: the internet (Cloudflare Tunnel, Tailscale Funnel) or devices on the tailnet.
+     */
+    reach: 'internet' | 'tailnet';
+    state: 'off' | 'pending' | 'ready' | 'error' | 'unknown';
+    /**
+     * Names it can publish end in one of these (n/cf: the zone; n/ts: the tailnet's MagicDNS name). Empty: not known yet.
+     */
+    suffixes: Array<string> | null;
+    /**
+     * A name to offer: kild under the wildcard or the zone; on Tailscale this machine's own name, which needs no Tailscale Service.
+     */
+    suggested?: string;
+    /**
+     * https://<host>.
+     */
+    url?: string;
+    /**
+     * The exposure instance id.
+     */
+    via: string;
+    /**
+     * n/cf: the base of its wildcard (apps.example.com); a name one label under it needs no DNS record of its own.
+     */
+    wildcard?: string;
+};
+
+export type KildServing = {
+    /**
+     * net.publish.exposure_only: services' tunnel names answer only through their tunnel. Kild's own names always do (its tunnel door checks the exposure's token itself).
+     */
+    exposureOnly: boolean;
+    /**
+     * Every n/cf and n/ts instance.
+     */
+    items: Array<KildServe> | null;
+    /**
+     * server.public_url in effect; empty: links use the address a request came to.
+     */
+    publicUrl: string;
+};
+
 export type LayoutInBody = {
     /**
      * Note id → new place (and size).
@@ -5514,7 +5832,11 @@ export type ManifestOutBody = {
     postUrl: string;
     state: string;
     /**
-     * False: build.public_url is not set or is a local address, so GitHub cannot deliver webhooks and Kild polls instead.
+     * The URLs the manifest gives GitHub (as GET /v1/sources/github/urls).
+     */
+    urls: GitHubUrls;
+    /**
+     * False: the webhook address is a local address, so GitHub cannot deliver webhooks and Kild polls instead.
      */
     webhooksReachable: boolean;
 };
@@ -6303,6 +6625,33 @@ export type PatchInBody = {
     title?: string;
 };
 
+export type Pattern = {
+    /**
+     * Stable id of the failure, e.g. disk_full, exec_format, port_in_use.
+     */
+    code: string;
+    /**
+     * Where to read more.
+     */
+    docs?: string;
+    /**
+     * Regular expression in the syntax RE2 and JavaScript share; matched case-insensitively against the raw error text.
+     */
+    match: string;
+    /**
+     * How to fix it, in order; commands are exact.
+     */
+    steps: Array<Step> | null;
+    /**
+     * What happened, in a few words.
+     */
+    title: string;
+    /**
+     * The likely causes.
+     */
+    why: string;
+};
+
 export type PauseInBody = {
     /**
      * Shown on the webhook.
@@ -6345,7 +6694,7 @@ export type Plan = {
     };
     ports?: Array<number> | null;
     start_command?: string;
-    steps?: Array<Step> | null;
+    steps?: Array<V1Step> | null;
     warnings?: Array<string> | null;
 };
 
@@ -6701,6 +7050,10 @@ export type Problem = {
      */
     errors?: Array<ErrorDetail> | null;
     /**
+     * A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error.
+     */
+    hint?: Hint;
+    /**
      * A URI reference that identifies the specific occurrence of the problem.
      */
     instance?: string;
@@ -6857,6 +7210,10 @@ export type PublishCreate = {
 
 export type PublishExposureEdit = {
     /**
+     * DNS-free mode (D137): you made the * record; Kild never creates, changes or deletes DNS records, and publishes only names one label under the wildcard. Turning it on runs the checks (it needs a wildcard). Records Kild made before stay.
+     */
+    dnsFree?: boolean;
+    /**
      * The token can't read certificate packs, and you have a certificate for the wildcard.
      */
     haveCertificate?: boolean;
@@ -6935,6 +7292,10 @@ export type PublisherView = {
      */
     component?: string;
     /**
+     * n/cf in DNS-free mode (D137): the admin made the * record; Kild never touches DNS and publishes only names one label under the wildcard.
+     */
+    dnsFree?: boolean;
+    /**
      * n/cf: DNS records in the zone (Free zones hold 200).
      */
     dnsRecords?: number;
@@ -6955,6 +7316,10 @@ export type PublisherView = {
     nextCertificateAt?: string;
     problems: Array<PublishProblem> | null;
     /**
+     * n/cf: the CNAME target its names point at, <tunnel id>.cfargotunnel.com (empty until the tunnel exists).
+     */
+    recordTarget?: string;
+    /**
      * Why it could not be asked (stopped, crashed, still starting).
      */
     unreachable?: string;
@@ -6970,6 +7335,10 @@ export type PublisherView = {
      * n/cf: its wildcard, like *.apps.example.com.
      */
     wildcard?: string;
+    /**
+     * n/cf in DNS-free mode: the * record you made, as Cloudflare shows it (unknown: the token can't read the zone's DNS; problems say why).
+     */
+    wildcardRecord?: 'ok' | 'missing' | 'wrong' | 'unknown' | '';
 };
 
 export type PublishingView = {
@@ -7115,7 +7484,7 @@ export type PutInBody1 = {
 
 export type PutInBody2 = {
     /**
-     * Required with replaceWildcardRecord: true.
+     * Required with replaceWildcardRecord: true, and to turn dnsFree on for an n/cf that publishes names outside its wildcard (they stop being published).
      */
     confirm?: boolean;
     create?: PublishCreate;
@@ -7679,6 +8048,12 @@ export type ResourceDiff = {
 
 export type ResourcePatch = {
     /**
+     * Binding edits, aspect → component instance id; null or "" returns that aspect to the default. Only backend (the container backend of a service, database or cron job) can be set: an instance GET /v1/resources/{id}/backends lists as usable. Takes effect with the next deploy.
+     */
+    bindings?: {
+        [key: string]: string | null;
+    };
+    /**
      * Merged into the config; a null value resets that key.
      */
     config?: {
@@ -7730,6 +8105,12 @@ export type ResourceView = {
      * Services: the web domains it answers on in the applied configuration (the head revision, not staged edits): generated first, then custom, each in Settings order. TCP and UDP ports are left out. The canvas card links them (D75).
      */
     appliedDomains?: Array<AppliedDomain> | null;
+    /**
+     * Its own bindings, aspect → component instance id (backend: the container backend). Absent aspects inherit the environment's or the instance default; GET /v1/resources/{id}/backends says which.
+     */
+    bindings?: {
+        [key: string]: string;
+    };
     config?: {
         [key: string]: unknown;
     };
@@ -8526,11 +8907,11 @@ export type SandboxMetrics = {
      */
     memLimit: number;
     /**
-     * Processes and threads.
+     * Processes and threads (gVisor: the host threads of its sandbox kernel, not the processes inside).
      */
     pids: Array<number> | null;
     /**
-     * Why there is no history, and what to do.
+     * Why there is no history, and what to do; commands to run are in backticks.
      */
     reason?: string;
     /**
@@ -8892,13 +9273,24 @@ export type SetExtOutBody = {
 
 export type SetInBody = {
     /**
+     * Callback address the listed URLs are built from; empty: build.callback_url.
+     */
+    callbackUrl?: string;
+    /**
+     * Webhook address; empty: build.webhook_url.
+     */
+    webhookUrl?: string;
+};
+
+export type SetInBody1 = {
+    /**
      * Required for settings marked dangerous.
      */
     confirm?: boolean;
     value: unknown;
 };
 
-export type SetInBody1 = {
+export type SetInBody2 = {
     enabled: boolean;
     /**
      * Set it for this project only. Empty: the whole instance (admins).
@@ -9416,9 +9808,14 @@ export type StatuspageItem = {
 };
 
 export type Step = {
+    /**
+     * A command to run as is (copy button in the dashboard).
+     */
     command?: string;
-    id?: string;
-    name?: string;
+    /**
+     * What to do, or for whom the command is ("Debian / Ubuntu").
+     */
+    text?: string;
 };
 
 export type StoreInfo = {
@@ -10657,6 +11054,12 @@ export type V1LogLine = {
     text?: string;
     time_ms?: number;
     trace_id?: string;
+};
+
+export type V1Step = {
+    command?: string;
+    id?: string;
+    name?: string;
 };
 
 export type Variable = {
@@ -14409,11 +14812,16 @@ export type RenameComponentResponses = {
 export type RenameComponentResponse = RenameComponentResponses[keyof RenameComponentResponses];
 
 export type ConfigureComponentData = {
-    body: ConfigInBody;
+    body: ConfigureInBody;
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Required to turn dnsFree on for an n/cf that publishes names outside its wildcard (they stop being published; the 428 lists them).
+         */
+        confirm?: boolean;
+    };
     url: '/v1/components/{id}/config';
 };
 
@@ -14774,7 +15182,7 @@ export type ResetSettingResponses = {
 export type ResetSettingResponse = ResetSettingResponses[keyof ResetSettingResponses];
 
 export type SetSettingData = {
-    body: SetInBody;
+    body: SetInBody1;
     path: {
         scope: 'instance' | 'workspace' | 'project' | 'environment' | 'user';
         key: string;
@@ -17738,6 +18146,56 @@ export type ListEventsResponses = {
 
 export type ListEventsResponse = ListEventsResponses[keyof ListEventsResponses];
 
+export type ListFixesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/fixes';
+};
+
+export type ListFixesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListFixesError = ListFixesErrors[keyof ListFixesErrors];
+
+export type ListFixesResponses = {
+    /**
+     * OK
+     */
+    200: FixCatalog;
+};
+
+export type ListFixesResponse = ListFixesResponses[keyof ListFixesResponses];
+
+export type ExplainErrorData = {
+    body: ExplainInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/fixes/explain';
+};
+
+export type ExplainErrorErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ExplainErrorError = ExplainErrorErrors[keyof ExplainErrorErrors];
+
+export type ExplainErrorResponses = {
+    /**
+     * OK
+     */
+    200: ExplainOutBody;
+};
+
+export type ExplainErrorResponse = ExplainErrorResponses[keyof ExplainErrorResponses];
+
 export type ListFlagsData = {
     body?: never;
     path?: never;
@@ -17801,7 +18259,7 @@ export type ResetFlagResponses = {
 export type ResetFlagResponse = ResetFlagResponses[keyof ResetFlagResponses];
 
 export type SetFlagData = {
-    body: SetInBody1;
+    body: SetInBody2;
     path: {
         key: string;
     };
@@ -22181,6 +22639,56 @@ export type CheckPublishingResponses = {
 
 export type CheckPublishingResponse = CheckPublishingResponses[keyof CheckPublishingResponses];
 
+export type GetPublishingKildData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/publishing/kild';
+};
+
+export type GetPublishingKildErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetPublishingKildError = GetPublishingKildErrors[keyof GetPublishingKildErrors];
+
+export type GetPublishingKildResponses = {
+    /**
+     * OK
+     */
+    200: KildServing;
+};
+
+export type GetPublishingKildResponse = GetPublishingKildResponses[keyof GetPublishingKildResponses];
+
+export type SetPublishingKildData = {
+    body: KildPutInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/publishing/kild';
+};
+
+export type SetPublishingKildErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetPublishingKildError = SetPublishingKildErrors[keyof SetPublishingKildErrors];
+
+export type SetPublishingKildResponses = {
+    /**
+     * OK
+     */
+    200: KildPutOutBody;
+};
+
+export type SetPublishingKildResponse = SetPublishingKildResponses[keyof SetPublishingKildResponses];
+
 export type MigratePublishingData = {
     body: MigrateInBody;
     path?: never;
@@ -22205,6 +22713,36 @@ export type MigratePublishingResponses = {
 };
 
 export type MigratePublishingResponse = MigratePublishingResponses[keyof MigratePublishingResponses];
+
+export type ListResourceBackendsData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/backends';
+};
+
+export type ListResourceBackendsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListResourceBackendsError = ListResourceBackendsErrors[keyof ListResourceBackendsErrors];
+
+export type ListResourceBackendsResponses = {
+    /**
+     * OK
+     */
+    200: BackendChoices;
+};
+
+export type ListResourceBackendsResponse = ListResourceBackendsResponses[keyof ListResourceBackendsResponses];
 
 export type GetResourceCronData = {
     body?: never;
@@ -24402,7 +24940,12 @@ export type DeleteSandboxData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Remove it from Kild even when its backend cannot delete it (a delete that answered delete_failed). What the backend could not delete stays on the host; the failed delete's detail names the commands that remove it, and the audit entry keeps it.
+         */
+        force?: boolean;
+    };
     url: '/v1/sandboxes/{id}';
 };
 
@@ -25196,6 +25739,14 @@ export type GithubAppManifestData = {
          * GitHub Enterprise Server address; empty: https://github.com.
          */
         webUrl?: string;
+        /**
+         * The address GitHub sends people back to (redirect, setup and sign-in callback URLs); empty: build.callback_url, else build.public_url, else this request's address. Absolute https (http only for a local address).
+         */
+        callbackUrl?: string;
+        /**
+         * The address GitHub delivers webhooks to; empty: build.webhook_url, else build.public_url, else this request's address. A local address gives the App no webhook (Kild polls).
+         */
+        webhookUrl?: string;
     };
     url: '/v1/sources/github/manifest';
 };
@@ -25255,6 +25806,100 @@ export type ListGithubRepositoriesResponses = {
 };
 
 export type ListGithubRepositoriesResponse = ListGithubRepositoriesResponses[keyof ListGithubRepositoriesResponses];
+
+export type GithubAppUrlsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Use this callback address instead of build.callback_url.
+         */
+        callbackUrl?: string;
+        /**
+         * Use this webhook address instead of build.webhook_url.
+         */
+        webhookUrl?: string;
+    };
+    url: '/v1/sources/github/urls';
+};
+
+export type GithubAppUrlsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GithubAppUrlsError = GithubAppUrlsErrors[keyof GithubAppUrlsErrors];
+
+export type GithubAppUrlsResponses = {
+    /**
+     * OK
+     */
+    200: GitHubUrls;
+};
+
+export type GithubAppUrlsResponse = GithubAppUrlsResponses[keyof GithubAppUrlsResponses];
+
+export type GetGithubAppUrlsData = {
+    body?: never;
+    path: {
+        /**
+         * The g/github instance id.
+         */
+        instance: string;
+    };
+    query?: never;
+    url: '/v1/sources/github/{instance}/urls';
+};
+
+export type GetGithubAppUrlsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetGithubAppUrlsError = GetGithubAppUrlsErrors[keyof GetGithubAppUrlsErrors];
+
+export type GetGithubAppUrlsResponses = {
+    /**
+     * OK
+     */
+    200: GitHubHookView;
+};
+
+export type GetGithubAppUrlsResponse = GetGithubAppUrlsResponses[keyof GetGithubAppUrlsResponses];
+
+export type UpdateGithubAppUrlsData = {
+    body: SetInBody;
+    path: {
+        /**
+         * The g/github instance id.
+         */
+        instance: string;
+    };
+    query?: never;
+    url: '/v1/sources/github/{instance}/urls';
+};
+
+export type UpdateGithubAppUrlsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateGithubAppUrlsError = UpdateGithubAppUrlsErrors[keyof UpdateGithubAppUrlsErrors];
+
+export type UpdateGithubAppUrlsResponses = {
+    /**
+     * OK
+     */
+    200: GitHubHookView;
+};
+
+export type UpdateGithubAppUrlsResponse = UpdateGithubAppUrlsResponses[keyof UpdateGithubAppUrlsResponses];
 
 export type GetSourceOauthData = {
     body?: never;

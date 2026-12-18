@@ -2,7 +2,7 @@
 // chosen range. History comes from api.metrics; new 1 s samples from the live
 // metrics store are appended as they arrive (ui.metrics.live_tail).
 import { useQuery } from "@tanstack/react-query";
-import { ChartSpline, RotateCw } from "lucide-react";
+import { ChartSpline, RefreshCw, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type uPlot from "uplot";
 import { api } from "@/api/api";
@@ -11,7 +11,7 @@ import { bytes, cores, rate } from "@/lib/format";
 import { metricsStore } from "@/live/stores";
 import type { SettingValues } from "@/settings/defs.gen";
 import { useSetting } from "@/settings/store";
-import { Button } from "@/ui/button";
+import { Button, IconButton } from "@/ui/button";
 import { EmptyState } from "@/ui/empty-state";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
@@ -95,13 +95,16 @@ export function MetricsTab({ resourceId }: { resourceId: string }) {
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <span className="text-xs text-fg-subtle">Last {range}</span>
-        <Segmented
-          size="sm"
-          aria-label="Range"
-          value={range}
-          onChange={setRange}
-          items={RANGES.map((r) => ({ value: r, label: r }))}
-        />
+        <div className="flex items-center gap-1">
+          <IconButton label="Refresh charts" size="icon-sm" icon={RefreshCw} disabled={!series} onClick={() => query.refetch()} />
+          <Segmented
+            size="sm"
+            aria-label="Range"
+            value={range}
+            onChange={setRange}
+            items={RANGES.map((r) => ({ value: r, label: r }))}
+          />
+        </div>
       </div>
       {query.error ? (
         <EmptyState

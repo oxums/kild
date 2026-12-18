@@ -82,9 +82,12 @@ func TestClaimOf(t *testing.T) {
 }
 
 // TestGuardExposureRoutes: every exposure route gets the exposure-only rule
-// first, once, keeping its own rules; router routes get none.
+// first, once, then the rule that removes the exposure's token, keeping its
+// own rules; router routes get none. The guard wants the loopback address and
+// the token of the route's own exposure (D140), so a request for a Cloudflare
+// name that came through Tailscale's origin front (with ts's token) is refused.
 func TestGuardExposureRoutes(t *testing.T) {
-	e := &Engine{cfg: config.NewResolver(nil, nil), log: slog.Default()}
+	e := &Engine{cfg: config.NewResolver(config.NewMemStore(), nil), log: slog.Default()}
 	private := `[{"id":"kild-sandbox-private","then":{"type":"block","status":401}}]`
 	tables := map[string]*ingressv1.RouteSnapshot{"caddy": {HttpRoutes: []*ingressv1.HttpRoute{
 		{Id: "a:x:cf", Hosts: []string{"a.apps.example.com"}, Exposure: "cf", RulesJson: private},
@@ -96,19 +99,55 @@ func TestGuardExposureRoutes(t *testing.T) {
 	if err := json.Unmarshal([]byte(tables["caddy"].HttpRoutes[0].RulesJson), &rs); err != nil {
 		t.Fatal(err)
 	}
-	if len(rs) != 2 || rs[0].ID != ExposureGuardID || rs[1].ID != "kild-sandbox-private" {
-		t.Fatalf("rules %+v: want the guard once, then the route's own", rs)
+	if len(rs) != 3 || rs[0].ID != ExposureGuardID || rs[1].ID != ExposureStripID || rs[2].ID != "kild-sandbox-private" {
+		t.Fatalf("rules %+v: want the guard and the strip once, then the route's own", rs)
 	}
 	g := rs[0]
-	if !g.When.Not || g.When.Field != "ip" || g.When.Op != "cidr" || !slices.Equal(g.When.Values, []string{"127.0.0.1/32", "::1/128"}) || g.Then.Status != 421 ||
-		!strings.Contains(g.Then.Body, "net.publish.exposure_sources") {
-		t.Errorf("guard %+v", g)
+	if !g.When.Not || len(g.When.All) != 2 || g.Then.Status != 421 || !strings.Contains(g.Then.Body, "net.publish.exposure_sources") {
+		t.Fatalf("guard %+v", g)
+	}
+	if ip := g.When.All[0]; ip.Field != "ip" || ip.Op != "cidr" || !slices.Equal(ip.Values, []string{"127.0.0.1/32", "::1/128"}) {
+		t.Errorf("guard address %+v", ip)
+	}
+	if tok := g.When.All[1]; tok.Field != "header" || tok.Key != router.ExposureHeader || tok.Op != "equals" || tok.Value != ExposureToken(e.cfg, "cf") || tok.Value == ExposureToken(e.cfg, "ts") {
+		t.Errorf("guard token %+v: want cf's own token", tok)
+	}
+	if st := rs[1].Then; st.Type != "headers" || len(st.Headers) != 1 || st.Headers[0].Op != "remove" || st.Headers[0].Name != router.ExposureHeader {
+		t.Errorf("strip %+v", st)
+	}
+	// What the router decides (core/router evaluates rules as the routers do).
+	for _, c := range []struct {
+		ip, token string
+		blocked   bool
+	}{{"127.0.0.1", ExposureToken(e.cfg, "cf"), false}, {"127.0.0.1", ExposureToken(e.cfg, "ts"), true}, {"127.0.0.1", "", true}, {"203.0.113.7", ExposureToken(e.cfg, "cf"), true}} {
+		res, err := router.Evaluate(rs[:2], router.Request{URL: "http://a.apps.example.com/", IP: c.ip, Headers: map[string]string{router.ExposureHeader: c.token}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if blocked := res.Outcome == "block"; blocked != c.blocked || !blocked && res.RequestHeaders[router.ExposureHeader] != "" {
+			t.Errorf("from %s with token %.8s…: %+v, want blocked %v (passed: the token removed)", c.ip, c.token, res, c.blocked)
+		}
+	}
+	if tok := ExposureToken(e.cfg, "cf"); tok != ExposureToken(e.cfg, "cf") || len(tok) != 64 {
+		t.Errorf("the token must be stable for an exposure")
 	}
 	if err := router.Validate(rs, router.Limits{}, router.Caps{}, nil); err != nil {
 		t.Errorf("the guard must be a valid rule: %v", err)
 	}
-	if tables["caddy"].HttpRoutes[1].RulesJson != "" {
-		t.Errorf("router routes get no guard")
+	if tables["caddy"].HttpRoutes[1].RulesJson != "" || tables["caddy"].HttpRoutes[1].ExposureToken != "" {
+		t.Errorf("router routes get no guard and no exposure token")
+	}
+	// D142: the router passes the visitor's address on for requests with this token.
+	if got := tables["caddy"].HttpRoutes[0].ExposureToken; got != ExposureToken(e.cfg, "cf") {
+		t.Errorf("exposure route token %.8s…: want cf's own", got)
+	}
+	if err := e.cfg.Set(config.Ref{Scope: config.ScopeInstance}, SetPassVisitor.Key, false, "test"); err != nil {
+		t.Fatal(err)
+	}
+	off := map[string]*ingressv1.RouteSnapshot{"caddy": {HttpRoutes: []*ingressv1.HttpRoute{{Id: "a:x:cf", Hosts: []string{"a.apps.example.com"}, Exposure: "cf"}}}}
+	e.guardExposureRoutes(off, map[string]bool{"cf": true})
+	if off["caddy"].HttpRoutes[0].ExposureToken != "" {
+		t.Errorf("net.publish.pass_visitor off: the route must carry no token")
 	}
 }
 

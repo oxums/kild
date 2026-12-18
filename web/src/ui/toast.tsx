@@ -16,8 +16,9 @@ import { ApiError } from "@/api/api";
 import { cn } from "@/lib/cn";
 import { forgetUndo, pushUndo, type UndoEntry } from "@/lib/undo";
 import { useReduce, useSpring } from "@/lib/motion";
+import { CopyButton } from "@/panel/CopyButton";
 import { SettingText } from "@/settings/SettingLink";
-import { getSetting, useSetting } from "@/settings/store";
+import { useSetting } from "@/settings/store";
 import { useBusy } from "./button";
 import { SpinnerFill } from "./spinners";
 import "./ui.css";
@@ -226,7 +227,9 @@ function ToastItem({
   const reduce = useReduce();
   const inner = useRef<HTMLDivElement>(null);
   const [exitX, setExitX] = useState(0);
-  const duration = t.duration ?? (t.undo ? getSetting("ui.feedback.undo_duration") : getSetting("ui.feedback.toast_duration"));
+  const undoDuration = useSetting("ui.feedback.undo_duration");
+  const toastDuration = useSetting("ui.feedback.toast_duration");
+  const duration = t.duration ?? (t.undo ? undoDuration : toastDuration);
   const remaining = useRef({ version: -1, ms: duration });
   const swipe = useSetting("ui.feedback.toast_swipe");
   const undo = useBusy();
@@ -350,6 +353,10 @@ function ToastItem({
           >
             {t.action.label}
           </button>
+        )}
+        {t.tone === "danger" && (
+          // errors are often pasted into a bug report or a chat: title and what/why/fix in one go
+          <CopyButton text={t.description ? `${t.title}\n${t.description}` : t.title} what="error" className="-my-0.5" />
         )}
         <button
           type="button"

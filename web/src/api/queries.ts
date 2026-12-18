@@ -17,6 +17,8 @@ export const qk = {
   deploymentSpec: (deploymentId: ID) => ["deployment-spec", deploymentId] as const,
   deploymentPull: (deploymentId: ID) => ["deployment-pull", deploymentId] as const,
   components: ["components"] as const,
+  /** GET /v1/resources/{id}/backends (D136). */
+  backends: (resourceId: ID) => ["backends", resourceId] as const,
   component: (id: ID) => ["component", id] as const,
 };
 
@@ -58,6 +60,9 @@ export function useChangeset(envId: ID) {
 export function useDeployments(resourceId: ID, enabled = true) {
   return useQuery({ queryKey: qk.deployments(resourceId), queryFn: () => api.deployments(resourceId), enabled });
 }
+
+/** The container backends a resource can run on (D136); refetched on mount and after a binding is staged. */
+export const backendsQuery = (resourceId: ID) => queryOptions({ queryKey: qk.backends(resourceId), queryFn: () => api.backends(resourceId) });
 
 export function useVariables(resourceId: ID) {
   return useQuery({ queryKey: qk.variables(resourceId), queryFn: () => api.variables(resourceId) });

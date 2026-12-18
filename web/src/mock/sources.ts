@@ -5,9 +5,11 @@
 // set({ canManage: false }), set({ apps: [] }), set({ canUse: false }), set({ webhooksReachable: true }).
 // Approve-from-GitHub's permission starts missing (an App made before it was asked for);
 // each Check again finishes one step, as if done on GitHub: set({ accessStage: 0 | 1 | 2 }).
+// Addresses (D141): the App was made without a webhook; Kild is also served at a
+// tunnel name, so "Update URLs" can point the webhook there: set({ hookUrl: "…" }).
 import { ApiError } from "@/api/api";
 import type { SourcesApi } from "@/sources/api";
-import type { GitHubApp, GitHubRepo, GitHubSources, SourceAccess } from "@/sources/types";
+import type { Addresses, GitHubApp, GitHubHookView, GitHubRepo, GitHubSources, GitHubURLs, SourceAccess } from "@/sources/types";
 import { getSetting } from "@/settings/store";
 
 declare global {
@@ -20,6 +22,35 @@ interface State extends GitHubSources {
   repos: GitHubRepo[];
   /** 0: the App lacks checks: write, 1: acme hasn't accepted it, 2: ready. */
   accessStage?: number;
+  /** The App's webhook URL on GitHub; "" none. */
+  hookUrl?: string;
+}
+
+const TUNNEL = "https://kild.acme-tunnel.dev";
+const isLocal = (u: string) => /^https?:\/\/(localhost|127\.|10\.|192\.168\.|\[::1\])/.test(u);
+
+/** As core/api/ops_github_urls.go githubURLs, for the mock's one instance. */
+function mockUrls(s: State, a: Addresses | undefined, instance: string): GitHubURLs {
+  for (const u of [a?.callbackUrl, a?.webhookUrl])
+    if (u && !(/^https:\/\/[^/?#\s]+(\/[^?#\s]*)?$/.test(u) || (/^http:\/\/[^/?#\s]+(\/[^?#\s]*)?$/.test(u) && isLocal(u))))
+      throw new ApiError(422, "Unusable address", `"${u}" is not an absolute https address. Write it as https://kild.example.com; http works only for a local test address such as http://localhost:8080.`, "bad_address");
+  const cb = (a?.callbackUrl || s.callbackUrl || s.publicUrl).replace(/\/+$/, "");
+  const wh = (a?.webhookUrl || s.publicUrl).replace(/\/+$/, "");
+  const reachable = !isLocal(wh);
+  return {
+    callbackBase: cb,
+    webhookBase: wh,
+    homepageUrl: cb,
+    redirectUrl: `${cb}/v1/sources/github/callback`,
+    setupUrl: `${cb}/settings?section=sources.github`,
+    callbackUrls: [`${cb}/v1/sso/github/callback`, ...(cb === s.publicUrl ? [] : [`${s.publicUrl}/v1/sso/github/callback`])],
+    webhookUrl: reachable ? `${wh}/webhooks/${instance || "github"}` : "",
+    webhooksReachable: reachable,
+    choices: [
+      { url: TUNNEL, label: "Tunnel: Cloudflare (acme)", source: "tunnel", reach: "internet" },
+      { url: s.publicUrl, label: "This address", source: "request", reach: isLocal(s.publicUrl) ? "local" : "internet" },
+    ],
+  };
 }
 
 function access(stage: number): SourceAccess {
@@ -71,6 +102,8 @@ function seed(): State {
     share: "members",
     webhooksReachable: false,
     publicUrl: "http://localhost:8080",
+    callbackUrl: "http://localhost:8080",
+    hookUrl: "",
     connectUrl: "/v1/sso/sso_github/start?link=true",
     account: null,
     apps: [app(repos)],
@@ -128,9 +161,23 @@ const wait = () => {
   return new Promise((r) => setTimeout(r, lo + Math.random() * Math.max(0, hi - lo)));
 };
 const pub = (s: State): GitHubSources => {
-  const { repos: _, accessStage: stage = 0, ...rest } = s;
+  const { repos: _, accessStage: stage = 0, hookUrl: _hook, ...rest } = s;
   return structuredClone({ ...rest, apps: rest.apps.map((a) => ({ ...a, access: access(stage) })) });
 };
+
+function hookView(s: State, id: string, a: Addresses | undefined): GitHubHookView {
+  const want = mockUrls(s, a, id);
+  const hook = s.hookUrl ?? "";
+  const current = { url: hook, homepageUrl: s.publicUrl, events: hook ? ["push", "pull_request"] : [], settingsUrl: "https://github.com/organizations/acme/settings/apps/kild-acme" };
+  return {
+    current,
+    want,
+    webhookDiffers: !!want.webhookUrl && hook !== want.webhookUrl,
+    homepageDiffers: current.homepageUrl !== want.homepageUrl,
+    noEvents: !hook,
+    wantEvents: ["push", "pull_request", "check_suite", "check_run", "status", "workflow_run"],
+  };
+}
 
 export function mockSources(): SourcesApi {
   state ??= load();
@@ -172,11 +219,30 @@ export function mockSources(): SourcesApi {
       const login = s().account?.login;
       return { items: structuredClone(s().repos).map((r) => ({ ...r, yours: !!login && r.owner === login })), problems: [] };
     },
-    async manifest() {
+    async manifest(_org, a) {
       await wait();
       if (!s().canManage) throw new ApiError(403, "Only admins can create the GitHub App", "Ask an instance admin to create it in Settings → Sources.", "forbidden");
-      put({ ...s(), apps: [app(s().repos)] });
-      return { postUrl: "mock:", manifest: "{}", state: "mock", webhooksReachable: s().webhooksReachable };
+      const urls = mockUrls(s(), a, "");
+      put({ ...s(), apps: [app(s().repos)], hookUrl: urls.webhookUrl });
+      return { postUrl: "mock:", manifest: "{}", state: "mock", webhooksReachable: urls.webhooksReachable, urls };
+    },
+    async urls(a) {
+      await wait();
+      return mockUrls(s(), a, "");
+    },
+    async appUrls(id, a) {
+      await wait();
+      return hookView(s(), id, a);
+    },
+    async updateAppUrls(id, a) {
+      const want = mockUrls(s(), a, id);
+      if (!want.webhookUrl) {
+        await wait();
+        throw new ApiError(409, "GitHub can't reach that address", `${want.webhookBase} is a local address, so GitHub couldn't deliver webhooks there and Kild keeps polling. Pick a public https address, such as the tunnel ${TUNNEL}.`, "webhook_unreachable");
+      }
+      await wait();
+      put({ ...s(), hookUrl: want.webhookUrl });
+      return hookView(s(), id, a);
     },
     async connect({ returnTo }) {
       await wait();

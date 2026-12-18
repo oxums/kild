@@ -138,6 +138,21 @@ Which approve-from-GitHub permission prompts you hid, and until when (JSON, writ
 | Scopes | instance, user |
 | Environment | `KILD_UI_SOURCES_ACCESS_PROMPT_SNOOZE` |
 
+### `ui.sources.address_check_delay`
+
+**Address check delay** · _advanced, visible to the dashboard_
+
+While you type a callback or webhook address in Create GitHub App or Update URLs, wait this long after the last key before showing the URLs GitHub will be given.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `350` |
+| Unit | ms |
+| Range | 0 – 3000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SOURCES_ADDRESS_CHECK_DELAY` |
+
 ### `ui.sources.avatar_size`
 
 **Owner avatar size** · _advanced, visible to the dashboard_
@@ -196,6 +211,21 @@ While the repository picker is open, re-read the repositories this often, so one
 | Range | 0 – 300000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SOURCES_REFRESH_INTERVAL` |
+
+### `ui.sources.urls_recheck`
+
+**App URLs recheck** · _advanced, visible to the dashboard_
+
+How long Settings › Sources trusts what it last read of a GitHub App's webhook URL and homepage before asking GitHub again (to show “URLs differ”). Update URLs always reads them fresh.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 0 – 3.6e+06 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SOURCES_URLS_RECHECK` |
 
 ### `ui.sources.virtualize_after`
 
@@ -3837,6 +3867,34 @@ How many files the file browser uploads at the same time.
 | Scopes | instance, user |
 | Environment | `KILD_UI_FILES_UPLOAD_CONCURRENCY` |
 
+## ui.fixes
+
+### `ui.fixes.enabled`
+
+**Explain known errors** · _visible to the dashboard_
+
+Under an error Kild recognises (disk full, image for another CPU, port in use…), show what it means and the steps that fix it, with commands to copy. The raw error is always one click away.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FIXES_ENABLED` |
+
+### `ui.fixes.raw_open`
+
+**Show the raw error** · _advanced, visible to the dashboard_
+
+Open the raw error text under a “How to fix” block from the start, instead of behind “Show the error”.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FIXES_RAW_OPEN` |
+
 ## ui.forms
 
 ### `ui.forms.bytes.snap`
@@ -5432,6 +5490,64 @@ Delay between one row springing in and the next in Settings › Networking › P
 | Range | 0 – 300 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_PUBLISHING_CHECK_STAGGER` |
+
+### `ui.publishing.kild_check_debounce`
+
+**Kild name check delay** · _advanced, visible to the dashboard_
+
+After you stop typing the name Kild is served at through a tunnel, wait this long before asking the server whether it can be used.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `400` |
+| Unit | ms |
+| Range | 0 – 3000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_PUBLISHING_KILD_CHECK_DEBOUNCE` |
+
+### `ui.publishing.kild_label`
+
+**Suggested name for Kild** · _advanced, visible to the dashboard_
+
+The first label offered when you serve Kild itself through Cloudflare Tunnel, as in kild.apps.example.com.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"kild"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_PUBLISHING_KILD_LABEL` |
+
+### `ui.publishing.kild_poll`
+
+**Kild name status refresh** · _advanced, visible to the dashboard_
+
+While the name Kild is served at through a tunnel is still being published, how often its state is read again. 0: only when you reopen the page.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3000` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_PUBLISHING_KILD_POLL` |
+
+### `ui.publishing.record_poll`
+
+**DNS-free record recheck** · _advanced, visible to the dashboard_
+
+While a DNS-free Cloudflare Tunnel's * record is missing or points elsewhere, how often Settings › Networking › Publishing asks again, so it turns Verified soon after you create it. The tunnel itself looks every "Retry after a failure" (n/cf retrySeconds). 0: only when you press Check.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 0 – 300000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_PUBLISHING_RECORD_POLL` |
 
 ## ui.pull
 

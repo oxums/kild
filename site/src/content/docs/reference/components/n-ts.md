@@ -28,12 +28,14 @@ Set on the component instance (Settings › Components).
 |---|---|---|---|
 | `certificatesPerWeek` | integer | `50` | Certificates a week: Each new Service name needs its own HTTPS certificate from Let's Encrypt, which issues 50 a week per registered domain; ts.net is a public suffix, so that is 50 per tailnet, shared with every machine in it. At this many new names in 7 days Kild refuses more (published names keep working). Raise it only if Let's Encrypt raised your tailnet's limit. (range 1 – 10000; advanced) |
 | `certificateWarn` | integer | `40` | Warn at: Warn once this many new Service names were published in 7 days. (range 1 – 10000; advanced) |
-| `routerUrl` | string | `"http://127.0.0.1:80"` | Router address: Where tailscaled sends requests: the router's plain-HTTP side on this host. (advanced) |
+| `routerUrl` | string | `"http://127.0.0.1:80"` | Router address: Where the origin front forwards requests: the router's plain-HTTP side on this host. (advanced) |
 | `cliPath` | string | `"tailscale"` | tailscale program: The tailscale CLI: a name on PATH or a full path. (advanced) |
 | `socket` | string | `""` | tailscaled socket: Empty: the CLI's default (/var/run/tailscale/tailscaled.sock on Linux). (advanced) |
 | `commandTimeoutSeconds` | integer | `15` | Command timeout (unit s; range 1 – 600; advanced) |
 | `retrySeconds` | integer | `30` | Check every: How often Kild checks what tailscaled serves and fixes what drifted or failed. (unit s; range 5 – 3600; advanced) |
+| `originListen` | string | `"127.0.0.1:0"` | Origin front address: Where this instance's origin front listens on this host: tailscaled sends every request here, and the front alone forwards them to the router with this instance's token and the tailnet visitor's address, so a request counts as Tailscale's only if tailscaled sent it. Port 0: a free port, kept across restarts. (advanced) |
 | `statusMillis` | integer | `1000` | Status refresh (unit ms; range 100 – 60000; advanced) |
+| `originHeaderSeconds` | integer | `30` | Origin front header timeout: How long the origin front waits for a request's headers from tailscaled. (unit s; range 1 – 600; advanced) |
 | `funnel` | boolean | `false` | Public through Funnel: Also publish this machine's own name to the whole internet with Tailscale Funnel. Needs HTTPS certificates and the funnel attribute in the tailnet's access controls. Other names are Tailscale Services, which can't use Funnel. |
 | `tailnetDomain` | string | `""` | Tailnet DNS name: Empty: read from this host's Tailscale. Set it only to override, like tail1234.ts.net (Tailscale admin console › DNS › Tailnet DNS name). (advanced) |
 | `oauthClientId` | string | `""` | OAuth client ID: Lets Kild define a Tailscale Service for each name it publishes, and delete it when no longer needed. Without credentials, an admin defines and approves each Service by hand. Create an OAuth client (preferred: it doesn't expire) in the admin console › Settings › Trust credentials with the scope services (write); add policy_file:read to let Kild check autoApprovers, and devices:core to let it check this host's approval. |

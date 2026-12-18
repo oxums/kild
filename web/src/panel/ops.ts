@@ -8,6 +8,7 @@ import { slugLabel } from "@/lib/dns";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { flushPendingUploads } from "./upload";
+import { mergeBindings } from "./backend-logic";
 import { askApproval } from "@/envs/store";
 
 export function errorText(e: unknown): string {
@@ -34,6 +35,7 @@ export async function stage(envId: string, resourceId: string, patch: ResourcePa
   if (patch.config !== undefined) visible.config = patch.config;
   // "Starts after" reads resource.dependsOn: without this the list didn't change until a refetch.
   if (patch.dependsOn !== undefined) visible.dependsOn = patch.dependsOn;
+  if (patch.bindings !== undefined && before) visible.bindings = mergeBindings(before.bindings, patch.bindings);
   if (patch.hostname) Object.assign(visible, { hostname: patch.hostname, hostnameAuto: false, internalHost: `${patch.hostname}.internal` });
   else if (patch.hostname === "" && before) {
     // Back to auto; best guess until the server's event (it may add a -2 suffix on a clash).
@@ -48,6 +50,7 @@ export async function stage(envId: string, resourceId: string, patch: ResourcePa
   try {
     const cs = await api.stageUpdate(envId, resourceId, patch);
     setChangeset(envId, cs);
+    if (patch.bindings !== undefined) void queryClient.invalidateQueries({ queryKey: qk.backends(resourceId) });
     return cs;
   } catch (e) {
     if (before && Object.keys(visible).length)
@@ -139,6 +142,7 @@ export function restage(envId: string, c: StagedChange) {
   if (root === "name") return stage(envId, c.resourceId, { name: String(c.after) }, "name");
   if (root === "hostname") return stage(envId, c.resourceId, { hostname: String(c.after ?? "") }, "hostname");
   if (root === "icon") return stage(envId, c.resourceId, { icon: c.after as never }, "icon");
+  if (root === "bindings" && sub) return stage(envId, c.resourceId, { bindings: { [sub]: c.after == null ? null : String(c.after) } }, "container backend");
   if (root === "config") {
     const cur = queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources.find((r) => r.id === c.resourceId)?.config ?? {};
     return stage(envId, c.resourceId, { config: sub ? { ...cur, [sub]: c.after } : (c.after as Record<string, unknown>) }, "setting");

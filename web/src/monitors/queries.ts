@@ -131,9 +131,9 @@ export async function unsilenceMonitor(qc: QueryClient, m: Monitor): Promise<voi
   }
 }
 
-/** Silence presets from ui.monitors.silence_presets (hours). */
-export const silencePresets = () =>
-  obsSetting("ui.monitors.silence_presets")
+/** Silence presets from ui.monitors.silence_presets (hours). In render pass `s` from useObsSetting. */
+export const silencePresets = (s = obsSetting("ui.monitors.silence_presets")) =>
+  s
     .split(",")
     .map((x) => Number(x.trim()))
     .filter((h) => Number.isFinite(h) && h > 0)

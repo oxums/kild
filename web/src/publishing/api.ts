@@ -5,8 +5,8 @@
 // ?mock=1 uses ./mock.ts.
 import * as sdk from "@/gen/api/sdk.gen";
 import type {
-  CheckInBody2,
-  MigrateInBody,
+  CheckPublishingData,
+  MigratePublishingData,
   PublishCheck,
   PublishCreate,
   PublisherView,
@@ -14,14 +14,15 @@ import type {
   PublishMove,
   PublishProblem,
   PublishStale,
-  PutInBody2,
+  SetPublishingData,
 } from "@/gen/api/types.gen";
 import { arr, backendOf, o } from "@/traces/http";
 
 export type { PublishCheck, PublishCreate, PublisherView, PublishingView, PublishMove, PublishProblem, PublishStale };
-export type PublishCheckBody = CheckInBody2;
-export type PublishSetBody = PutInBody2;
-export type PublishMigrateBody = MigrateInBody;
+// Named by operation, not by hey-api's numbered body types (PutInBody2…), which shift when another operation is added.
+export type PublishCheckBody = CheckPublishingData["body"];
+export type PublishSetBody = SetPublishingData["body"];
+export type PublishMigrateBody = MigratePublishingData["body"];
 
 /** The scope the defaults are read at (the query of GET /v1/publishing). */
 export interface PublishChain {

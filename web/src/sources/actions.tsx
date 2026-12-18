@@ -8,7 +8,7 @@
 // GitHub" then "Update Repositories"; Vercel's "Configure GitHub App" link next to
 // its repo search and its advice to search again after granting access, which
 // here happens by itself when the window regains focus.
-import { FolderGit2, KeyRound, Plug, ShieldAlert, ShieldCheck } from "lucide-react";
+import { FolderGit2, KeyRound, Link2, Plug, ShieldAlert, ShieldCheck } from "lucide-react";
 import { registerActions } from "@/actions/registry";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
@@ -16,14 +16,15 @@ import { errorText } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { sources } from "./api";
+import { openCreateApp, openUpdateUrls } from "./AppUrls";
 import { checkAccessAgain, refreshGitHub, sk } from "./queries";
-import type { GitHubApp, GitHubRepoList, GitHubSources } from "./types";
+import type { Addresses, GitHubApp, GitHubRepoList, GitHubSources } from "./types";
 
-/** Posts GitHub's app-manifest form in this tab. The server's callback stores the app, then sends the admin on to install it. */
-export async function createGitHubApp(org?: string) {
+/** Posts GitHub's app-manifest form in this tab, with the chosen addresses (Create GitHub App dialog, AppUrls.tsx). The server's callback stores the app, then sends the admin on to install it. */
+export async function createGitHubApp(org?: string, addrs?: Addresses) {
   let m;
   try {
-    m = await sources.manifest(org?.trim() || undefined);
+    m = await sources.manifest(org?.trim() || undefined, addrs);
   } catch (err) {
     toast({ tone: "danger", title: "Couldn't start creating the GitHub App", description: errorText(err) });
     return;
@@ -198,7 +199,24 @@ registerActions([
     icon: FolderGit2,
     keywords: ["github", "connect", "repositories", "private", "source", "app", "webhooks"],
     disabled: () => (cached() && !cached()!.canManage ? "Only admins can create the GitHub App" : false),
-    run: () => createGitHubApp(),
+    run: () => openCreateApp(),
+  },
+  {
+    id: "sources.github.urls",
+    title: "Update GitHub App URLs…",
+    group: "Sources",
+    icon: Link2,
+    keywords: ["github", "webhook", "callback", "redirect", "setup", "url", "address", "tunnel", "public url"],
+    disabled: () => {
+      const s = cached();
+      if (s && !s.canManage) return "Only admins can change the GitHub App's URLs";
+      return s && s.apps.length === 0 ? "No GitHub App yet: create one first" : false;
+    },
+    run: () => {
+      const apps = cached()?.apps ?? [];
+      if (apps.length === 1) openUpdateUrls(apps[0]!);
+      else settings();
+    },
   },
   {
     id: "sources.github.connect",

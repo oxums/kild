@@ -53,6 +53,7 @@ import (
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
 	"github.com/lu2000luk/kild/plugins/ingress/internal/base"
+	"github.com/lu2000luk/kild/plugins/ingress/internal/front"
 	"github.com/lu2000luk/kild/plugins/internal/reclaim"
 	"github.com/lu2000luk/kild/plugins/internal/state"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -67,6 +68,8 @@ type Config struct {
 	TailnetDomain string `json:"tailnetDomain"`
 	Funnel        bool   `json:"funnel"`
 	RouterURL     string `json:"routerUrl"`
+	OriginListen  string `json:"originListen"`        // D140: the origin front tailscaled sends requests to
+	OriginHeader  int    `json:"originHeaderSeconds"` // its header timeout
 	CLIPath       string `json:"cliPath"`
 	Socket        string `json:"socket"`
 	CmdSeconds    int    `json:"commandTimeoutSeconds"`
@@ -148,7 +151,12 @@ var instanceSchema = []byte(`{
       "description": "Empty: read from this host's Tailscale. Set it only to override, like tail1234.ts.net (Tailscale admin console › DNS › Tailnet DNS name).",
       "x-ui": {"group": "Tailnet", "order": 2, "placeholder": "tail1234.ts.net", "advanced": true}},
     "routerUrl": {"type": "string", "default": "http://127.0.0.1:80", "title": "Router address",
-      "description": "Where tailscaled sends requests: the router's plain-HTTP side on this host.", "x-ui": {"group": "Host", "order": 10, "advanced": true}},
+      "description": "Where the origin front forwards requests: the router's plain-HTTP side on this host.", "x-ui": {"group": "Host", "order": 10, "advanced": true}},
+    "originListen": {"type": "string", "default": "127.0.0.1:0", "title": "Origin front address",
+      "description": "Where this instance's origin front listens on this host: tailscaled sends every request here, and the front alone forwards them to the router with this instance's token and the tailnet visitor's address, so a request counts as Tailscale's only if tailscaled sent it. Port 0: a free port, kept across restarts.",
+      "x-ui": {"group": "Host", "order": 15, "advanced": true, "placeholder": "127.0.0.1:0"}},
+    "originHeaderSeconds": {"type": "integer", "default": 30, "minimum": 1, "maximum": 600, "title": "Origin front header timeout",
+      "description": "How long the origin front waits for a request's headers from tailscaled.", "x-ui": {"group": "Host", "order": 16, "unit": "s", "advanced": true}},
     "cliPath": {"type": "string", "default": "tailscale", "title": "tailscale program",
       "description": "The tailscale CLI: a name on PATH or a full path.", "x-ui": {"group": "Host", "order": 11, "advanced": true}},
     "socket": {"type": "string", "default": "", "title": "tailscaled socket",
@@ -210,9 +218,10 @@ type persisted struct {
 
 type exposure struct {
 	*base.Base
-	env  *sdk.Env
-	cfg  sdk.Config[Config]
-	file state.File
+	env   *sdk.Env
+	cfg   sdk.Config[Config]
+	file  state.File
+	front *front.Front // the only address tailscaled sends to (D140)
 
 	mu     sync.Mutex
 	st     persisted
@@ -262,6 +271,7 @@ func newExposure(env *sdk.Env) (*exposure, error) {
 		return nil, err
 	}
 	x.Base = b
+	x.front = front.New(front.Tailscale, env.StateDir, env.Logger)
 	return x, nil
 }
 
@@ -308,6 +318,7 @@ func validateConfig(raw json.RawMessage) *componentv1.Diagnostics {
 	if u, err := url.Parse(c.RouterURL); c.RouterURL != "" && (err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "") {
 		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/routerUrl", Code: "format", Message: "the router address is a URL like http://127.0.0.1:80"})
 	}
+	d.Errors = append(d.Errors, front.ValidateConfig(c.OriginListen, nil)...)
 	if u, err := url.Parse(c.APIBase); c.APIBase != "" && (err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "") {
 		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/apiBase", Code: "format", Message: "the Tailscale API address is a URL like " + defaultAPIBase})
 	}
@@ -331,7 +342,14 @@ func validateConfig(raw json.RawMessage) *componentv1.Diagnostics {
 }
 
 func (x *exposure) configure(ctx context.Context, raw json.RawMessage) error {
-	if _, err := x.cfg.Set(raw); err != nil {
+	c, err := x.cfg.Set(raw)
+	if err != nil {
+		return err
+	}
+	if err := x.front.Configure(c.RouterURL, nil); err != nil { // tailscaled is always on this host
+		return err
+	}
+	if err := x.front.Listen(c.OriginListen, time.Duration(max(1, c.OriginHeader))*time.Second); err != nil {
 		return err
 	}
 	x.mu.Lock()
@@ -378,8 +396,9 @@ func (x *exposure) tsAPI() *api {
 	return x.api
 }
 
+// router is what tailscale serve proxies to: the origin front (D140).
 func (x *exposure) router() string {
-	return strings.TrimSuffix(strings.TrimSpace(x.cfg.Get().RouterURL), "/")
+	return x.front.URL()
 }
 
 // worker reconciles on every Apply and every retrySeconds: it notices drift
@@ -398,6 +417,7 @@ func (x *exposure) worker() {
 
 func (x *exposure) close() {
 	x.once.Do(func() { close(x.stop) })
+	x.front.Close()
 	x.Close()
 	// The serve handlers stay: tailscaled keeps serving them (--bg) while
 	// Kild restarts; an instance's deletion sends an empty table first.
@@ -475,6 +495,7 @@ func (x *exposure) Apply(_ context.Context, s *ingressv1.RouteSnapshot) error {
 			want[strings.ToLower(h)] = true
 		}
 	}
+	x.front.Set(slices.Collect(maps.Keys(want)), s.GetExposureToken())
 	x.mu.Lock()
 	x.want = want
 	for h := range x.errs {
@@ -519,6 +540,9 @@ func (x *exposure) reconcile() {
 	}
 	svcs, certs := maps.Clone(x.st.Services), maps.Clone(x.st.Certificates)
 	x.mu.Unlock()
+	if err == nil && target == "" {
+		err = errors.New("n/ts's origin front is not listening, so tailscaled would have nowhere to send requests: open n/ts in Settings › Components for the reason (originListen)")
+	}
 	if err != nil {
 		x.setAll(want, err)
 		return

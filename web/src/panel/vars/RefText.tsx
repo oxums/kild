@@ -5,6 +5,7 @@ import { TriangleAlert } from "lucide-react";
 import type { ID } from "@/api/types";
 import { useSetting } from "@/settings/store";
 import { Tip } from "@/ui/tooltip";
+import { useBrandColors } from "@/canvas/brand";
 import { refColor, wash } from "./colors";
 import { analyze, problemsOf, type CatalogIndex } from "./refs";
 import "./vars.css";
@@ -12,12 +13,13 @@ import "./vars.css";
 export function RefText({ value, idx, selfId, selfKey }: { value: string; idx: CatalogIndex | null; selfId: ID; selfKey?: string }) {
   const on = useSetting("ui.vars.highlight");
   const depth = useSetting("ui.vars.preview_depth");
+  const color = useBrandColors();
   if (!on || !idx || !value.includes("${{")) return <>{value}</>;
   return (
     <>
       {analyze(idx, selfId, value, selfKey, depth).map((a) => {
         if (a.token.kind === "text") return <span key={a.token.start}>{a.token.text}</span>;
-        const c = refColor(a, selfId);
+        const c = refColor(a, selfId, color);
         const label = a.token.raw.slice(3, -2).trim();
         return (
           <Tip

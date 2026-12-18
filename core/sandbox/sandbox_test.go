@@ -19,6 +19,8 @@ import (
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
 
 	_ "github.com/lu2000luk/kild/plugins/container/fake"
@@ -28,7 +30,26 @@ import (
 // comps lists the test host's instances (HostComponents lists the store's).
 type comps struct {
 	*deploy.HostComponents
-	inst []*domain.ComponentInstance
+	inst      []*domain.ComponentInstance
+	deleteErr error // what the container backend answers Delete with (nil: it deletes)
+}
+
+// Container is the host's client, whose Delete fails while deleteErr is set.
+func (c *comps) Container(id string) (containerv1connect.ContainerServiceClient, error) {
+	cl, err := c.HostComponents.Container(id)
+	if err != nil || c.deleteErr == nil {
+		return cl, err
+	}
+	return stuckBackend{cl, c.deleteErr}, nil
+}
+
+type stuckBackend struct {
+	containerv1connect.ContainerServiceClient
+	err error
+}
+
+func (b stuckBackend) Delete(context.Context, *connect.Request[containerv1.DeleteRequest]) (*connect.Response[containerv1.DeleteResponse], error) {
+	return nil, b.err
 }
 
 func (c *comps) Instances(_ context.Context, kind string) ([]*domain.ComponentInstance, error) {
@@ -304,5 +325,38 @@ func TestDeleteWithMissingBackend(t *testing.T) {
 	must(t, w.m.Delete(w.ctx, sb.ID))
 	if _, err := w.m.Get(w.ctx, sb.ID); err == nil {
 		t.Fatal("the sandbox is still there after delete")
+	}
+}
+
+// A backend that cannot delete a sandbox (its runtime died, D147) keeps Kild's
+// record and says how to get past it; Forget removes the record and hands back
+// what the backend said is left on the host.
+func TestForgetWhenTheBackendCannotDelete(t *testing.T) {
+	w := newWorld(t)
+	sb, err := w.m.Create(w.ctx, w.env, "usr_test", sandbox.SandboxCreate{}, true)
+	must(t, err)
+	const cmd = "`sudo ctr -n kild-gvisor tasks delete k-x`"
+	w.c.deleteErr = connect.NewError(connect.CodeInternal, errors.New("containerd could not delete the task of k-x, which is not running: boom. Delete it on the host with "+cmd))
+	var pe *sandbox.Problem
+	if err := w.m.Delete(w.ctx, sb.ID); !errors.As(err, &pe) || pe.Code != "delete_failed" || !strings.Contains(pe.Detail, cmd) || !strings.Contains(pe.Detail, "force=true") {
+		t.Fatalf("a failed delete names the backend's fix and the way past it: %v", err)
+	}
+	if _, err := w.m.Get(w.ctx, sb.ID); err != nil {
+		t.Fatalf("a failed delete keeps the record: %v", err)
+	}
+	left, err := w.m.Forget(w.ctx, sb.ID)
+	must(t, err)
+	if !strings.Contains(left, cmd) {
+		t.Fatalf("Forget hands back what is left on the host: %q", left)
+	}
+	if _, err := w.m.Get(w.ctx, sb.ID); err == nil {
+		t.Fatal("the sandbox is still there after Forget")
+	}
+	// With a backend that deletes, Forget is a plain delete with nothing left.
+	w.c.deleteErr = nil
+	sb, err = w.m.Create(w.ctx, w.env, "usr_test", sandbox.SandboxCreate{}, true)
+	must(t, err)
+	if left, err := w.m.Forget(w.ctx, sb.ID); err != nil || left != "" {
+		t.Fatalf("Forget on a healthy backend: left %q, err %v", left, err)
 	}
 }

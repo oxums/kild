@@ -31,11 +31,13 @@ export class PanelProvider implements vscode.WebviewViewProvider {
     const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
     const js = view.webview.asWebviewUri(vscode.Uri.joinPath(media, "panel.js"));
     const css = view.webview.asWebviewUri(vscode.Uri.joinPath(media, "panel.css"));
+    // On the web the extension's files are http(s) URLs, which asWebviewUri keeps: allow their origin, whatever origin the webview has (D144).
+    const own = /^https?$/.test(this.ext.scheme) ? ` ${this.ext.scheme}://${this.ext.authority}` : "";
     view.webview.html = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${view.webview.cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src ${view.webview.cspSource} data:;">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${view.webview.cspSource}${own} 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src ${view.webview.cspSource}${own} data:;">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="${css}">
 <style nonce="${nonce}">html,body{background:var(--vscode-sideBar-background,var(--vscode-editor-background));color:var(--vscode-foreground)}</style>

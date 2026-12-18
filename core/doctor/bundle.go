@@ -43,6 +43,25 @@ func ComponentChecks(snaps []component.Snapshot) []Check {
 	return out
 }
 
+// SelfTestAttr is the fingerprint attribute a component reports its own check
+// of the host in (c/gvisor's boot check, D143), as JSON:
+// {"status":"ok|warn|skip","value":…,"detail":…,"fix":…,"command":…}.
+const SelfTestAttr = "kild.selftest"
+
+// SelfTest turns that attribute into the instance's check; false when the
+// component reports none or it cannot be read.
+func SelfTest(id, name, attr string) (Check, bool) {
+	var v struct{ Status, Value, Detail, Fix, Command string }
+	if attr == "" || json.Unmarshal([]byte(attr), &v) != nil {
+		return Check{}, false
+	}
+	c := Check{ID: "component." + id + ".selftest", Group: GroupComponents, Title: name + ": boot check", Status: Status(v.Status), Value: v.Value, Detail: v.Detail, Fix: v.Fix, Command: v.Command}
+	if c.Status != OK && c.Status != Skip {
+		c.Status = Warn // a component's own check never fails the doctor: its workloads may still run
+	}
+	return c, true
+}
+
 func firstNonEmpty(s ...string) string {
 	for _, v := range s {
 		if v != "" {

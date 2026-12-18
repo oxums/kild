@@ -315,15 +315,16 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		topts = append(topts, containerd.WithRestoreImagePath(b.checkpointDir(saved.ID)))
 		b.sysLog(o.handle, "starting from checkpoint "+saved.ID)
 	}
+	begun := b.starting(o.handle, o.spec.GetNetwork().GetNetnsPath())
 	task, err := ctr.NewTask(ctx, cio.BinaryIO(exe, map[string]string{LogDriverArg: logDir}), topts...)
 	if err != nil {
 		b.discard(ctr)
-		return explainCreate(err)
+		return b.startFailed(o.handle, begun, err)
 	}
 	if err := task.Start(ctx); err != nil {
-		_, _ = task.Delete(context.WithoutCancel(ctx), containerd.WithProcessKill)
+		b.dropTask(ctx, cl, ctr, task)
 		b.discard(ctr)
-		return explainCreate(err)
+		return b.startFailed(o.handle, begun, err)
 	}
 	_, _ = ctr.SetLabels(context.WithoutCancel(ctx), map[string]string{labelStarted: strconv.FormatInt(time.Now().UnixMilli(), 10), labelRunAs: runAs})
 	b.sysLog(o.handle, fmt.Sprintf("started (pid %d, runtime %s)", task.Pid(), filepath.Base(rt)))
@@ -349,6 +350,30 @@ var remapLocks sync.Map
 
 func (b *backend) discard(ctr containerd.Container) {
 	_ = ctr.Delete(context.WithoutCancel(b.ctx), containerd.WithSnapshotCleanup)
+}
+
+// starting tells the flavor a task is about to be created in netns, and returns when.
+func (b *backend) starting(handle, netns string) time.Time {
+	if b.fl.Starting != nil {
+		for _, l := range b.fl.Starting(handle, netns) {
+			b.sysLog(handle, l)
+		}
+	}
+	return time.Now()
+}
+
+// startFailed explains a task that was not created or did not start, adding
+// what the flavor's runtime logged about it to the workload's log.
+func (b *backend) startFailed(handle string, since time.Time, err error) error {
+	err = explainCreate(err)
+	if b.fl.StartFailed == nil {
+		return err
+	}
+	lines, out := b.fl.StartFailed(handle, since, err)
+	for _, l := range lines {
+		b.sysLog(handle, l)
+	}
+	return out
 }
 
 func explainCreate(err error) error {
@@ -497,14 +522,20 @@ func (b *backend) remove(ctx context.Context, handle string, all bool) error {
 	if err != nil {
 		return err
 	}
-	labels, _ := ctr.Labels(ctx)
+	info, _ := ctr.Info(ctx, containerd.WithoutRefreshedMetadata)
+	labels := info.Labels
+	ns := b.cfg.Get().Namespace
 	if task, err := ctr.Task(ctx, nil); err == nil {
-		if _, err := task.Delete(ctx, containerd.WithProcessKill); err != nil && !errdefs.IsNotFound(err) {
-			return fmt.Errorf("delete task: %w", err)
+		if running, err := b.taskEnd(cl, task, info).end(ctx); err != nil {
+			return taskLeft(handle, ns, running, err)
 		}
 	}
+	// A shim that died leaves the runtime's state behind, and the next start of this workload would find its id taken.
+	if err := b.runtimeDelete(ctx, info, handle); err != nil {
+		b.env.Logger.Warn("clearing the runtime's state of a deleted workload", "handle", handle, "err", err)
+	}
 	if err := ctr.Delete(ctx, containerd.WithSnapshotCleanup); err != nil && !errdefs.IsNotFound(err) {
-		return fmt.Errorf("delete container: %w", err)
+		return fmt.Errorf("containerd could not delete the container %s: %w. Remove it on the host with `sudo ctr -n %s containers delete %s`, then try again", handle, err, ns, handle)
 	}
 	if all {
 		if d := labels[labelLogDir]; d != "" && strings.HasPrefix(d, filepath.Join(b.env.StateDir, "logs")) {
@@ -513,6 +544,16 @@ func (b *backend) remove(ctx context.Context, handle string, all bool) error {
 		_ = os.RemoveAll(filepath.Join(b.env.StateDir, "files", handle))
 	}
 	return nil
+}
+
+// taskLeft explains a task that could not be deleted, with the command for the host.
+func taskLeft(handle, ns string, running bool, err error) error {
+	if running {
+		return fmt.Errorf("containerd could not kill the task of %s: %w. Its process is stuck: kill it on the host with `sudo ctr -n %s tasks kill --signal SIGKILL --all %s`, then delete it here again",
+			handle, err, ns, handle)
+	}
+	return fmt.Errorf("containerd could not delete the task of %s, which is not running or cannot be read: %w. Delete it on the host with `sudo ctr -n %s tasks delete %s`, then delete it here again",
+		handle, err, ns, handle)
 }
 
 // resumeApplies restarts applies persisted by a previous run.

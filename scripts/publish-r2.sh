@@ -18,7 +18,10 @@
 #   KILD_DOWNLOAD_URL       public URL of the bucket (e.g. https://dl.example.com), no trailing /
 #   R2_BUCKET, R2_ACCOUNT_ID
 #   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   an R2 API token with Object Read & Write on the bucket
-#   DRY_RUN=1               print the uploads instead of doing them
+#   KEEP_STABLE=3, KEEP_BETA=1, KEEP_NIGHTLY=1
+#                           how many releases of each channel to keep (the newest; any a <channel>.txt
+#                           names stays too); older ones leave the bucket and releases.json
+#   DRY_RUN=1               print the uploads and deletions instead of doing them
 set -eu
 
 die() { printf 'publish-r2: %s\n' "$*" >&2; exit 1; }
@@ -31,6 +34,11 @@ for v in VERSION KILD_DOWNLOAD_URL R2_BUCKET R2_ACCOUNT_ID; do
 	eval "[ -n \"\${$v:-}\" ]" || die "$v is not set. Set it in the repository (Settings → Secrets and variables → Actions); see site/src/content/docs/guides/releasing.mdx."
 done
 VERSION=${VERSION#v}
+KEEP_STABLE=${KEEP_STABLE:-3} KEEP_BETA=${KEEP_BETA:-1} KEEP_NIGHTLY=${KEEP_NIGHTLY:-1}
+for v in KEEP_STABLE KEEP_BETA KEEP_NIGHTLY; do
+	eval "n=\$$v"
+	case $n in '' | *[!0-9]* | 0) die "$v=$n must be a whole number of at least 1 (the repository variable KILD_$v)." ;; esac
+done
 URL=${KILD_DOWNLOAD_URL%/}
 PFX=$(printf '%s' "$URL" | sed -E 's#^[a-zA-Z]+://[^/]*/?##')
 PFX=${PFX:+$PFX/}
@@ -56,12 +64,19 @@ put() { # put <file> <key> <cache-control> [content-type]
 	aws s3 cp "$1" "s3://$R2_BUCKET/$PFX$2" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
 		--cache-control "$3" ${4:+--content-type "$4"} --only-show-errors
 }
+get() { # get <key> <file>: an empty file when the key is missing
+	if [ "${DRY_RUN:-0}" = 1 ]; then
+		curl -fsS "$URL/$1?date=$(date +%s)" 2>/dev/null >"$2" || : >"$2"
+	else
+		aws s3 cp "s3://$R2_BUCKET/$PFX$1" "$2" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --only-show-errors 2>/dev/null || : >"$2"
+	fi
+}
 IMMUTABLE="public, max-age=31536000, immutable"
 FRESH="public, max-age=60"
 
 # Release notes the dashboard shows: the commits since the previous tag.
 NOTES=$(mktemp)
-trap 'rm -f "$NOTES" "$NOTES.sh" "$NOTES.json"' EXIT
+trap 'rm -f "$NOTES" "$NOTES.sh" "$NOTES.json" "$NOTES.keep" "$NOTES.ch"' EXIT
 PREV=$(git describe --tags --abbrev=0 "v$VERSION^" 2>/dev/null || true)
 {
 	printf '# Kild %s\n\n' "$VERSION"
@@ -75,22 +90,44 @@ for f in dist/*.tar.gz dist/*.zip dist/*.deb dist/*.rpm dist/*.sbom.json dist/SH
 done
 put "$NOTES" "v$VERSION/NOTES.md" "$IMMUTABLE" "text/markdown; charset=utf-8"
 
-# 2. The release history (a re-run keeps a release's first time, so its wait doesn't restart).
-S3="s3://$R2_BUCKET/${PFX}releases.json"
-if [ "${DRY_RUN:-0}" = 1 ]; then
-	curl -fsS "$URL/releases.json" 2>/dev/null >"$NOTES.json" || : >"$NOTES.json"
-else
-	aws s3 cp "$S3" "$NOTES.json" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --only-show-errors 2>/dev/null || : >"$NOTES.json"
-fi
-python3 - "$NOTES.json" "$VERSION" <<'PY'
+# 2. The release history (a re-run keeps a release's first time, so its wait doesn't restart),
+#    trimmed to the versions kept: the newest KEEP_<CHANNEL> of each channel, this one, and every
+#    channel's pointer.
+get releases.json "$NOTES.json"
+: >"$NOTES.ch"
+for ch in stable beta nightly; do
+	[ "$ch" = "$CHANNEL" ] && continue # its pointer becomes this version
+	get "$ch.txt" "$NOTES"
+	head -n 1 "$NOTES" | tr -d '[:space:]' >>"$NOTES.ch"
+	echo >>"$NOTES.ch"
+done
+python3 - "$NOTES.json" "$VERSION" "$NOTES.ch" "$NOTES.keep" "$KEEP_STABLE" "$KEEP_BETA" "$KEEP_NIGHTLY" <<'PY'
 import json, sys, datetime
-path, version = sys.argv[1], sys.argv[2]
+path, version, pointers, out = sys.argv[1:5]
+keep = dict(zip(("stable", "beta", "nightly"), map(int, sys.argv[5:8])))
 raw = open(path).read().strip()
 doc = json.loads(raw) if raw else {"releases": []}
 if not any(r.get("version") == version for r in doc["releases"]):
     now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     doc["releases"].append({"version": version, "published": now})
+
+def order(v):  # semver precedence: a prerelease sorts before its release
+    core, _, pre = v.partition("-")
+    nums = [int(x) if x.isdigit() else 0 for x in (core.split(".") + ["0", "0"])[:3]]
+    parts = [(0, int(p), "") if p.isdigit() else (1, 0, p) for p in pre.split(".")] if pre else []
+    return (nums, 1 if not pre else 0, parts)
+
+def channel(v):  # as core/update (Version.Channel)
+    pre = v.partition("-")[2]
+    return "nightly" if pre.startswith("nightly") else "beta" if pre else "stable"
+
+names = sorted({r["version"] for r in doc["releases"]}, key=order, reverse=True)
+kept = {version} | {p for p in open(pointers).read().split() if p}
+for ch, n in keep.items():
+    kept |= set([v for v in names if channel(v) == ch][:n])
+doc["releases"] = sorted((r for r in doc["releases"] if r["version"] in kept), key=lambda r: order(r["version"]))
 open(path, "w").write(json.dumps(doc, indent=1) + "\n")
+open(out, "w").write("".join(v + "\n" for v in sorted(kept)))
 PY
 put "$NOTES.json" releases.json "$FRESH" "application/json"
 
@@ -108,3 +145,15 @@ fi
 printf '%s\n' "$VERSION" >"$NOTES"
 put "$NOTES" "$CHANNEL.txt" "$FRESH" "text/plain; charset=utf-8"
 printf 'published kild %s to %s (%s channel)\n' "$VERSION" "$URL" "$CHANNEL"
+
+# 5. Retention: remove release directories that are no longer kept (after the pointer moved).
+if [ "${DRY_RUN:-0}" = 1 ]; then
+	printf 'would keep: %s\n' "$(tr '\n' ' ' <"$NOTES.keep")"
+	exit 0
+fi
+aws s3 ls "s3://$R2_BUCKET/${PFX}" --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" |
+	sed -n 's#^ *PRE v\(.*\)/$#\1#p' | while read -r old; do
+	grep -qxF "$old" "$NOTES.keep" && continue
+	aws s3 rm "s3://$R2_BUCKET/${PFX}v$old/" --recursive --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --only-show-errors
+	printf 'removed kild %s (keeping %s stable, %s beta, %s nightly)\n' "$old" "$KEEP_STABLE" "$KEEP_BETA" "$KEEP_NIGHTLY"
+done

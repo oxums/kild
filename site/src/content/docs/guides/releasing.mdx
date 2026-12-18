@@ -23,7 +23,7 @@ v0.3.1/SHA256SUMS.sigstore.json
 v0.3.1/NOTES.md              the commits since the previous tag; the dashboard shows them
 ```
 
-`<channel>.txt` is uploaded last, so a host never sees a version whose files are still uploading. The release's files are cached for a year (they never change); `install.sh` and `<channel>.txt` for 60 seconds. Instances also add `?date=` when they read `releases.json` or `<channel>.txt`, so no CDN cache can hide a release for long: automatic checks use the day (one fresh read a day), **Check now** and `kild update` the minute.
+`<channel>.txt` is uploaded last, so a host never sees a version whose files are still uploading. The release's files are cached for a year (they never change); `install.sh` and `<channel>.txt` for 60 seconds. Only the newest releases stay: 3 stable, 1 beta and 1 nightly by default (`KILD_KEEP_*` below). Instances also add `?date=` when they read `releases.json` or `<channel>.txt`, so no CDN cache can hide a release for long: automatic checks use the day (one fresh read a day), **Check now** and `kild update` the minute.
 
 The binaries know the bucket's URL, because it is built into them. An instance installed from it checks the bucket for updates and installs patch releases by itself (`update.auto`, see [Updating](/guides/updating/#automatic-updates)).
 
@@ -59,6 +59,7 @@ The binaries know the bucket's URL, because it is built into them. An instance i
    | `KILD_DOWNLOAD_URL` | `https://dl.example.com` (your domain from step 4, no trailing `/`). A path puts the release in that folder of the bucket: `https://cdn.example.com/kild` uploads to `kild/` |
    | `R2_BUCKET` | `kild-releases` |
    | `R2_ACCOUNT_ID` | the Account ID from step 5 |
+   | `KILD_KEEP_STABLE`, `KILD_KEEP_BETA`, `KILD_KEEP_NIGHTLY` | optional: how many releases of each channel stay in the bucket (default 3, 1 and 1). Older ones are deleted after each release, along with their `releases.json` entries; a version a `<channel>.txt` names is always kept |
 
    On the **Secrets** tab, add:
 
@@ -109,5 +110,5 @@ Instances on the stable channel pick the release up at their first check (every 
 | A wrong release went out | — | Within 48 hours no stable instance has it yet: delete its entry from `releases.json` and put the previous version back in `stable.txt` (Cloudflare dashboard → bucket → the files → upload the edited ones), so new installs don't get it either. Instances that already updated stay on it: roll them back with **Settings › Updates** → **Roll back**, or `sudo kild update rollback` |
 
 <Aside>
-Pull requests that touch the release setup build a snapshot of every artifact on Blacksmith and attach it to the run. Nothing is signed or published, so you can check a change to `.goreleaser.yaml` before tagging.
+Pull requests and pushes to `master` that touch the release setup build a snapshot of every artifact on Blacksmith, so you can check a change to `.goreleaser.yaml` before tagging. Nothing is signed, published or attached to the run. The master builds also keep the Go and bun caches warm: a tag's run can only restore caches saved on the default branch, so releases build from a warm cache.
 </Aside>

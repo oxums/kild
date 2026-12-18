@@ -22,6 +22,11 @@
 set -eu
 
 die() { printf 'publish-r2: %s\n' "$*" >&2; exit 1; }
+# Values pasted into the GitHub settings often carry a trailing newline; none of these may hold whitespace.
+for v in VERSION KILD_DOWNLOAD_URL R2_BUCKET R2_ACCOUNT_ID AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY; do
+	eval "[ -z \"\${$v+x}\" ] || $v=\$(printf '%s' \"\$$v\" | tr -d '[:space:]')"
+done
+export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY 2>/dev/null || :
 for v in VERSION KILD_DOWNLOAD_URL R2_BUCKET R2_ACCOUNT_ID; do
 	eval "[ -n \"\${$v:-}\" ]" || die "$v is not set. Set it in the repository (Settings → Secrets and variables → Actions); see site/src/content/docs/guides/releasing.mdx."
 done

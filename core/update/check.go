@@ -118,7 +118,7 @@ func (c *Checker) Run(ctx context.Context) {
 			time.Since(c.last.CheckedAt) >= SetCheckInterval.Get(c.Cfg, config.Instance)
 		c.mu.Unlock()
 		if due {
-			_, _ = c.Check(ctx)
+			_, _ = c.Check(Scheduled(ctx))
 		}
 		select {
 		case <-ctx.Done():

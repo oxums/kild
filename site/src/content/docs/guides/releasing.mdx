@@ -23,7 +23,7 @@ v0.3.1/SHA256SUMS.sigstore.json
 v0.3.1/NOTES.md              the commits since the previous tag; the dashboard shows them
 ```
 
-`<channel>.txt` is uploaded last, so a host never sees a version whose files are still uploading. The release's files are cached for a year (they never change); `install.sh` and `<channel>.txt` for 60 seconds.
+`<channel>.txt` is uploaded last, so a host never sees a version whose files are still uploading. The release's files are cached for a year (they never change); `install.sh` and `<channel>.txt` for 60 seconds. Instances also add `?date=` when they read `releases.json` or `<channel>.txt`, so no CDN cache can hide a release for long: automatic checks use the day (one fresh read a day), **Check now** and `kild update` the minute.
 
 The binaries know the bucket's URL, because it is built into them. An instance installed from it checks the bucket for updates and installs patch releases by itself (`update.auto`, see [Updating](/guides/updating/#automatic-updates)).
 

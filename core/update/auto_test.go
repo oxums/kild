@@ -70,3 +70,13 @@ func TestLatestAgedHoldsNewStableReleases(t *testing.T) {
 		t.Errorf("all held: got %v, want CodeHeld", err)
 	}
 }
+
+func TestPointerURLBustsCDNCache(t *testing.T) {
+	now := time.Date(2026, 12, 18, 18, 30, 59, 0, time.UTC)
+	if got, want := pointerURL(context.Background(), "x/stable.txt", now), fmt.Sprintf("x/stable.txt?date=%d", now.Truncate(time.Minute).Unix()); got != want {
+		t.Errorf("manual: got %s, want %s", got, want)
+	}
+	if got, want := pointerURL(Scheduled(context.Background()), "x/stable.txt", now), "x/stable.txt?date=2026-12-18"; got != want {
+		t.Errorf("scheduled: got %s, want %s", got, want)
+	}
+}

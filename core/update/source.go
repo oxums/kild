@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -125,7 +126,7 @@ func (s *Source) LatestAged(ctx context.Context, channel string, minAge time.Dur
 		for _, r := range rels {
 			consider(r)
 		}
-	} else if list, err := s.history(ctx); err == nil {
+	} else if list, err := s.history(ctx, now); err == nil {
 		for _, r := range list {
 			r.URL = s.Dir(strings.TrimPrefix(r.Version, "v"))
 			consider(r)
@@ -137,7 +138,7 @@ func (s *Source) LatestAged(ctx context.Context, channel string, minAge time.Dur
 			if !channelAllows(channel, ch) {
 				continue
 			}
-			b, err := s.fetch(ctx, s.Base+"/"+ch+".txt", 1<<10)
+			b, err := s.fetch(ctx, pointerURL(ctx, s.Base+"/"+ch+".txt", now), 1<<10)
 			if IsCode(err, CodeNoRelease) {
 				continue // a mirror need not publish every channel
 			}
@@ -175,9 +176,27 @@ func (s *Source) LatestAged(ctx context.Context, channel string, minAge time.Dur
 
 func mustVersion(s string) Version { v, _ := ParseVersion(s); return v }
 
+type scheduledKey struct{}
+
+// Scheduled marks ctx as an automatic check (see pointerURL).
+func Scheduled(ctx context.Context) context.Context {
+	return context.WithValue(ctx, scheduledKey{}, true)
+}
+
+// pointerURL adds ?date= to a file that changes between releases, so a CDN cache
+// cannot hide a new one: scheduled checks use the UTC day (one fresh copy a day),
+// manual ones the Unix time rounded down to the minute.
+func pointerURL(ctx context.Context, u string, now time.Time) string {
+	d := strconv.FormatInt(now.Truncate(time.Minute).Unix(), 10)
+	if auto, _ := ctx.Value(scheduledKey{}).(bool); auto {
+		d = now.UTC().Format("2006-01-02")
+	}
+	return u + "?date=" + d
+}
+
 // history reads <base>/releases.json; CodeNoRelease when the mirror has none.
-func (s *Source) history(ctx context.Context) ([]Release, error) {
-	b, err := s.fetch(ctx, s.Base+"/releases.json", 4<<20)
+func (s *Source) history(ctx context.Context, now time.Time) ([]Release, error) {
+	b, err := s.fetch(ctx, pointerURL(ctx, s.Base+"/releases.json", now), 4<<20)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,8 @@ buf = "1.76.0"                # protobuf lint, breaking checks, codegen
 just = "1.48.1"               # task runner (see justfile)
 golangci-lint = "2.16.0"      # Go lint (default "standard" linter set; add .golangci.yml to tune)
 goreleaser = "2.20.6"         # `just release-snapshot`
+syft = "1.42.3"               # SBOMs in releases (`sboms` in .goreleaser.yaml)
+cosign = "3.1.5"              # keyless signatures in releases (`signs` in .goreleaser.yaml)
 
 # Codegen plugins: keep these equal to the runtime versions in go.mod,
 # or generated code and its runtime library drift apart.

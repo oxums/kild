@@ -9,6 +9,7 @@ import (
 
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
 )
 
@@ -84,11 +85,8 @@ func archOf(name string) containerv1.Architecture {
 	return containerv1.Architecture_ARCHITECTURE_UNSPECIFIED
 }
 
-// installHint is how to register QEMU for arch, as one line.
-func installHint(arch string) string {
-	return "docker run --privileged --rm tonistiigi/binfmt --install " + arch + " (lasts until reboot), or install your distribution's package, which registers it at boot: " +
-		"apt-get install -y qemu-user-static binfmt-support (Debian/Ubuntu) or dnf install -y qemu-user-static (Fedora/RHEL)"
-}
+// installHint is how to register QEMU on this host (hostreq.Qemu, D114); arch is the one missing.
+func installHint(string) string { return hostreq.Qemu.Fix() }
 
 // checkArch refuses an architecture this backend cannot run, naming the
 // missing switch or host piece and the fix; an emulated one is a warning.

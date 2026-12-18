@@ -484,6 +484,7 @@ type Problem struct {
 	Code       string            `json:"code,omitempty" doc:"Stable machine-readable error code, e.g. not_found, conflict, confirmation_required."`
 	Conflicts  []domain.Conflict `json:"conflicts,omitempty" doc:"For changeset conflicts: each clashing JSON Pointer with base, head and mine values."`
 	RetryAfter int               `json:"retryAfterSeconds,omitempty" doc:"When to retry (also sent as Retry-After)."`
+	Dependents []Dependent       `json:"dependents,omitempty" doc:"For has_dependents: the resources that wait for the one being deleted (dependsOn)."`
 }
 
 func newProblem(status int, msg string, errs ...error) huma.StatusError {

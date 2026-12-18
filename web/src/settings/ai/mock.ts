@@ -9,7 +9,7 @@ import { mockServer } from "@/mock";
 import type { MockServer } from "@/mock/server";
 import { getSetting } from "@/settings/store";
 import type { SettingDef } from "@/settings/types";
-import type { AiApi, AIModel, AIProvider, AISelection, AITestResult } from "./api";
+import type { AiApi, AIModel, AIPriceStatus, AIProvider, AISelection, AITestResult } from "./api";
 import { BASE_URL_PRESETS, pickProvider, typeOf } from "./logic";
 
 const m = (id: string, name: string, ctx: number, out: number, effortLevels: string[], note?: string, def = false): AIModel => ({ id, name, contextTokens: ctx, maxOutputTokens: out, default: def, effortLevels, note });
@@ -137,6 +137,8 @@ export const aiMockDefs: SettingDef[] = [
   { key: "ai.loop.max_turns", kind: "int", default: 25, title: "Model turns per request", description: "How many times the assistant may call the model (and its tools) to answer one message.", group: "AI", scopes: ["workspace", "project"], client: false, min: 1, max: 1000 },
   { key: "ai.spend.monthly_tokens", kind: "int", default: 0, title: "Monthly token limit", description: "Tokens a workspace may use per calendar month (UTC); the assistant stops when it is reached.", group: "AI", scopes: ["workspace"], client: false, min: 0, max: 10_000_000_000, unit: "tokens", zero: "No limit" },
   { key: "ai.tool_result.max_bytes", kind: "int", default: 49152, title: "Tool result size", description: "Longest tool output sent back to the model; the rest is cut.", group: "AI", scopes: null, client: false, min: 1024, max: 4 * 1024 * 1024, unit: "B", advanced: true },
+  { key: "ai.prices.url", kind: "string", default: "https://models.dev/api.json", title: "Model prices source", description: "Where the price notes in the model pickers come from: models.dev's catalog or a mirror of it. Empty: never fetched. In the demo, a URL without \"models.dev\" fails, to try that path.", group: "AI", scopes: null, client: false, advanced: true },
+  { key: "ai.prices.refresh", kind: "enum", default: "off", options: ["off", "daily", "weekly"], title: "Model prices refresh", description: "Fetch the price catalog again on its own. off: only when Kild first starts and on Refresh prices.", group: "AI", scopes: null, client: false, advanced: true },
   { key: "ai.user_key", kind: "string", default: "", title: "Your own API key (old)", description: "Deprecated: set your own key per provider in Settings → AI → Providers instead.", group: "AI", scopes: ["user"], client: false, secret: true, advanced: true },
 ];
 
@@ -149,6 +151,9 @@ async function wait(extra = 0) {
 
 /** Your own keys, per provider (kept only for this page load). */
 const ownKeys = new Map<string, string>();
+/** The demo's price catalog: fetched three hours before the page loaded. */
+let prices: AIPriceStatus = { source: "https://models.dev/api.json", fetchedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), providers: 118, models: 2_412, fetching: false };
+
 /** Other people's own keys, so Delete can say whose keys go with it. */
 const othersKeys: Record<string, number> = { cmp_ai_openai: 2 };
 
@@ -227,7 +232,7 @@ export function mockAiApi(): AiApi {
       const items = instances().map(view);
       const assistant = selection(items, setting("ai.instance"), setting("ai.model"), setting("ai.effort"));
       const coding = selection(items, setting("ai.coding.instance") || setting("ai.instance"), setting("ai.coding.model"), setting("ai.coding.effort"), assistant);
-      return { items, assistant, coding, canManage: server().state.user.role !== "user" };
+      return { items, assistant, coding, canManage: server().state.user.role !== "user", prices };
     },
     test,
     async setKey(id, key) {
@@ -238,6 +243,16 @@ export function mockAiApi(): AiApi {
     async removeKey(id) {
       await wait();
       ownKeys.delete(id);
+    },
+    async refreshPrices() {
+      if (server().state.user.role === "user") throw new ApiError(403, "Only admins can refresh the prices", "Ask an admin of this instance, or turn on ai.prices.refresh (daily or weekly).");
+      await wait(400 + Math.random() * 900);
+      const url = (server().state.settings["ai.prices.url"] as string | undefined) ?? "https://models.dev/api.json";
+      const at = new Date().toISOString();
+      if (!url) prices = { ...prices, source: prices.fetchedAt ? prices.source : "", error: "ai.prices.url is empty, so model prices are off: set it to https://models.dev/api.json (or a mirror) in Settings → AI.", failedAt: at };
+      else if (!url.includes("models.dev")) prices = { ...prices, error: `could not reach ${url} (no such host): check the server's internet access and DNS, set HTTPS_PROXY if it needs a proxy, or point ai.prices.url at a mirror.`, failedAt: at };
+      else prices = { source: url, fetchedAt: at, providers: 118, models: 2_412 + Math.round(Math.random() * 20), fetching: false };
+      return prices;
     },
     async status() {
       await wait();

@@ -3,7 +3,9 @@
 // opens a shell in a service's running container, runs commands, serves
 // SFTP (scp, sftp, rsync over sftp) against its filesystem or a volume, and
 // forwards local ports (-L) into the environment's network, dialled from
-// inside the workload.
+// inside the workload. `ssh <sandbox-id>@<host> -p 2222` does the same in a
+// sandbox (D90). Interactive sessions run the image's own shell (core/terminal
+// Manager.Open); `ssh host cmd` runs /bin/sh -c cmd.
 //
 // Login is with a Kild token as the password, or a public key registered in
 // Kild (`ssh.authorized_keys`, `kild ssh-key add`). Access is checked on
@@ -87,6 +89,10 @@ type Target struct {
 	Chain                              config.Chain
 	// IsVolume: only SFTP works (a volume runs nothing).
 	IsVolume bool
+	// Sandbox: ResourceID is a sandbox (D90), reached by its id as the user name.
+	Sandbox bool
+	// Shell replaces the detected shell for interactive sessions (sandbox.shell); "": auto.
+	Shell string
 }
 
 // Backend connects the gateway to Kild (core/api implements it).
@@ -630,7 +636,7 @@ func (g *Gateway) startExec(ctx context.Context, p *auth.Principal, user string,
 	if err != nil {
 		return nil, err
 	}
-	shells, env, probe := g.o.Terminals.ShellParams(t.Chain)
+	_, env, probe := g.o.Terminals.ShellParams(t.Chain)
 	tty, cols, rows := pty != nil, uint32(80), uint32(24)
 	if pty != nil {
 		if pty.Cols > 0 && pty.Rows > 0 {
@@ -640,15 +646,24 @@ func (g *Gateway) startExec(ctx context.Context, p *auth.Principal, user string,
 			env["TERM"] = pty.Term
 		}
 	}
-	if cmd != nil {
-		shells = [][]string{cmd}
+	var (
+		s     *connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse]
+		msgs  <-chan terminal.Recv
+		shell string
+	)
+	if cmd != nil { // ssh host cmd: exactly /bin/sh -c cmd, as OpenSSH runs it
+		s, msgs, shell, err = terminal.OpenShell(ctx, wl, [][]string{cmd}, tty, cols, rows, env, probe)
+	} else { // the image's own shell, as the web terminal picks it
+		s, msgs, shell, err = g.o.Terminals.Open(ctx, wl, t.Chain, t.Shell, tty, cols, rows, env)
 	}
-	s, msgs, shell, err := terminal.OpenShell(ctx, wl, shells, tty, cols, rows, env, probe)
 	if err != nil {
 		return nil, err
 	}
 	what := "shell"
 	meta := map[string]any{"replica": wl.Replica.Index, "tty": tty, "shell": shell}
+	if t.Sandbox {
+		meta["kind"] = "sandbox"
+	}
 	if cmd != nil {
 		what = "exec"
 		meta["command"] = cmd[2]

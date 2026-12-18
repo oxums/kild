@@ -10,7 +10,7 @@ import { Aside, Steps, Tabs, TabItem, FileTree } from '@astrojs/starlight/compon
 The installer is one POSIX shell script. It checks the host, downloads and verifies the release, creates a service user and the data directory, writes two systemd units (server and agent), starts them, waits until the server is healthy and prints the one-time setup link.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
 ```
 
 Reruns are safe. The same command finishes a half-done run, upgrades to a newer release, or only repairs what is missing.
@@ -53,13 +53,13 @@ The installer detects Debian, Ubuntu, Raspbian, Mint, Pop!_OS, Fedora, RHEL, Cen
 1. Run the installer as a user with sudo, or as root:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh
+   curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
    ```
 
    To pass flags through the pipe, put them after `sh -s --`:
 
    ```sh
-   curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --port 8080
+   curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --port 8080
    ```
 
 2. Read the plan it prints (version, data directory, port, user, unit name) and confirm. Without a terminal, or with `--yes`, it goes ahead with the safe default.
@@ -135,14 +135,14 @@ Exit codes: `0` done, `1` failed (the message says why), `2` bad usage, `130` in
 <TabItem label="Pin a version">
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --version 0.2.0
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --version 0.2.0
 ```
 
 </TabItem>
 <TabItem label="Beta channel">
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --channel beta
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --channel beta
 ```
 
 </TabItem>
@@ -225,7 +225,7 @@ By default the server generates `/var/lib/kild/keys/master.key` on first start. 
 sudo systemctl stop kild
 sudo mkdir -p /etc/kild
 sudo mv /var/lib/kild/keys/master.key /etc/kild/master.key
-curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
 ```
 
 It must be the key the instance was created with.
@@ -239,7 +239,7 @@ Docker sets the iptables `FORWARD` policy to `DROP`, which also drops your Kild 
 Rerun the installer. It installs the newest release on your channel, or the one you name:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --version 0.3.0
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --version 0.3.0
 ```
 
 Repeat any `--name`, `--prefix` or `--data-dir` you installed with, so it finds the same install.
@@ -266,7 +266,7 @@ For the built-in updater, release channels and the dashboard's one-click update,
 Install the previous version with the installer:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --version 0.2.0
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --version 0.2.0
 ```
 
 Or put the kept binary back, and if needed the pre-upgrade database snapshot:
@@ -286,7 +286,7 @@ The installer records its progress in `/var/lib/kild/.install-state`. If a run i
 ## Uninstall
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --uninstall
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --uninstall
 ```
 
 This stops and removes the units, the binary and the subordinate ID ranges the installer added. The data directory stays, so a later install picks it up again. It asks for confirmation; without a terminal, add `--yes`.
@@ -294,7 +294,7 @@ This stops and removes the units, the binary and the subordinate ID ranges the i
 To delete everything, including the database, secrets and build cache:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --uninstall --purge
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --uninstall --purge
 ```
 
 Purge asks you to type `delete /var/lib/kild` to confirm (or takes `--yes`), then removes the data directory, `/etc/kild`, `/var/lib/kild-agent`, and the `kild` user if the installer created it. It refuses to delete system directories such as `/`, `/var` or `/usr`.

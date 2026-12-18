@@ -96,7 +96,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	}
 	var deps []*domain.Deployment
 	for page := (store.Page{Limit: 500}); ; {
-		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployActive, domain.DeployDraining, domain.DeploySleeping,
+		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployActive, domain.DeployDraining, domain.DeploySleeping, domain.DeployPaused,
 			domain.DeployQueued, domain.DeployWaiting, domain.DeployBuilding, domain.DeployDeploying}}, page)
 		if err != nil {
 			return nil, nil, err
@@ -124,6 +124,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	activators := map[activator.Key]bool{}    // sleeping deployments' targets in use
 	meta := map[string]RouteMeta{}            // resource id → where it lives (router rules, router_seam.go)
 	ups := map[string][]*ingressv1.Endpoint{} // resource id → HTTP endpoints, public or not (route rules' targets)
+	fnIDs := map[string]string{}              // isolate function resource id → its FunctionHeader value (function_seam.go)
 	for _, d := range deps {
 		snap := ReadSnapshot(d)
 		rid := snap.Bindings[KindIngress]
@@ -140,8 +141,11 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 			}
 		}
 		e.addRoutes(tables[rid], d, &snap, addrs[nid], activators, ups)
+		if isolate(&snap) {
+			fnIDs[d.ResourceID] = d.EnvironmentID + "/" + d.ResourceID
+		}
 		meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource),
-			Sleeping: d.State == domain.DeploySleeping || meta[d.ResourceID].Sleeping}
+			Sleeping: d.State == domain.DeploySleeping || meta[d.ResourceID].Sleeping, Paused: d.State == domain.DeployPaused || meta[d.ResourceID].Paused}
 	}
 	for rid, d := range pending {
 		if m, ok := meta[rid]; ok { // something serves (or should: its replicas may be down)
@@ -160,14 +164,15 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		e.addRoutes(tables[ing], d, &snap, nil, activators, ups) // routes without endpoints
 		meta[rid] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: rid, Name: resourceName(snap.Resource), Pending: d.State}
 	}
-	// Services whose newest deployment failed and that nothing serves: a route
-	// without endpoints, for the deploy failed page (D86) instead of the
-	// router's "nothing is published here". Deleted services are left out
+	// Services whose newest deployment failed or crashed and that nothing
+	// serves: a route without endpoints, for the deploy failed or crashed page
+	// (D86) instead of the router's "nothing is published here" (and, without
+	// a route, no certificate: a TLS alert). Deleted services are left out
 	// (one head revision per environment).
 	// shortcut: scans the failed deployments each sync (no index on state for finished rows); add a partial index if syncs get slow.
 	heads := map[string]*domain.Document{}
 	for page := (store.Page{Limit: 500}); ; {
-		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployFailed}, Latest: true}, page)
+		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployFailed, domain.DeployCrashed}, Latest: true}, page)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -194,7 +199,8 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 				tables[ing] = &ingressv1.RouteSnapshot{}
 			}
 			e.addRoutes(tables[ing], d, &snap, nil, activators, ups)
-			meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource), Failed: true}
+			meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource), Failed: true,
+				Crashed: d.State == domain.DeployCrashed}
 		}
 		if list.Next == "" {
 			break
@@ -204,7 +210,13 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	if DecorateRoutes != nil { // seam: router rules, pages, maintenance, uploaded certificates (core/router/edge)
 		DecorateRoutes(ctx, tables, meta, ups)
 	}
-	exposeRoutes(tables, exposures) // tunnel domains: the exposure gets its routes, decorated as on the router
+	if SandboxRoutes != nil { // seam: sandboxes' exposed ports (core/sandbox)
+		SandboxRoutes(ctx, tables)
+	}
+	claimRoutes(tables, exposures, e.claims(ctx, routers)) // hosts under an exposure's base go through it (D126, publish.go)
+	e.guardExposureRoutes(tables, exposures)               // exposure routes answer only the exposure (net.publish.exposure_only)
+	e.functionRuleTargets(tables, fnIDs)                   // rules that route to an isolate function name it (function_seam.go)
+	exposeRoutes(tables, exposures)                        // tunnel domains: the exposure gets its routes, decorated as on the router
 	if e.sleep.act != nil {
 		e.sleep.act.Retain(activators)
 	}
@@ -244,6 +256,9 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		deadline = d.UpdatedAt.Add(e.stopGrace(snap)).UnixMilli()
 	}
 	endpoints := func(port int, proto string) []*ingressv1.Endpoint {
+		if d.State == domain.DeployPaused {
+			return nil // nothing wakes it: the router answers the Paused page
+		}
 		if d.State == domain.DeploySleeping {
 			// Asleep: the activator takes the traffic and wakes it (sleep.go). UDP has none.
 			k := activator.Key{Deployment: d.ID, Port: port, Proto: proto}
@@ -268,6 +283,10 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 				Weight: 1, DeploymentId: d.ID, Replica: strconv.Itoa(i)})
 		}
 		return out
+	}
+	if isolate(snap) { // no port and no container: every domain goes to the function gateway
+		e.addFunctionRoutes(t, d, snap, functionEndpoints(d, state, deadline), ups)
+		return
 	}
 	// Web domains are grouped by target port (D73): each its own, else the
 	// service's PORT. The PORT route keeps its id (resource:PORT).

@@ -45,7 +45,7 @@ func TestRender(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"auth_request /__kild_auth;", "server_name app.example.com;", "listen 443 ssl http2;", "return 308 \"https://app.example.com$request_uri\";", "proxy_set_header X-Env \"prod ${kild_dollar}1 100%\";", "hash $remote_addr consistent;", "return 503", "location ^~ /api/ {"} {
+	for _, want := range []string{"auth_request /__kild_auth;", "server_name app.example.com;", "listen 443 ssl http2;", "return 308 \"https://app.example.com$request_uri\";", "proxy_set_header X-Env \"prod ${kild_dollar}1 100%\";", "hash $remote_addr consistent;", "proxy_pass http://kild_decide;", "location ^~ /api/ {"} {
 		if !strings.Contains(all.String(), want) {
 			t.Errorf("rendered files lack %q", want)
 		}

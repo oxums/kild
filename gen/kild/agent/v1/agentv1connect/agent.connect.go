@@ -65,6 +65,12 @@ const (
 	// AgentServicePutComponentProcedure is the fully-qualified name of the AgentService's PutComponent
 	// RPC.
 	AgentServicePutComponentProcedure = "/kild.agent.v1.AgentService/PutComponent"
+	// AgentServiceDeleteComponentProcedure is the fully-qualified name of the AgentService's
+	// DeleteComponent RPC.
+	AgentServiceDeleteComponentProcedure = "/kild.agent.v1.AgentService/DeleteComponent"
+	// AgentServiceCheckRequirementsProcedure is the fully-qualified name of the AgentService's
+	// CheckRequirements RPC.
+	AgentServiceCheckRequirementsProcedure = "/kild.agent.v1.AgentService/CheckRequirements"
 )
 
 // AgentServiceClient is a client for the kild.agent.v1.AgentService service.
@@ -74,15 +80,22 @@ type AgentServiceClient interface {
 	// ---- host image service ----
 	// Pull (or confirm) an image for one architecture; progress, then the image.
 	PullImage(context.Context, *connect.Request[v1.PullImageRequest]) (*connect.ServerStreamForClient[v1.PullImageResponse], error)
+	// The agent's namespace and those of its c/container-flavoured instances (c/gvisor).
 	ListImages(context.Context, *connect.Request[v1.ListImagesRequest]) (*connect.Response[v1.ListImagesResponse], error)
 	// Refuses an image a workload uses (FailedPrecondition).
 	RemoveImage(context.Context, *connect.Request[v1.RemoveImageRequest]) (*connect.Response[v1.RemoveImageResponse], error)
-	// Deletes images no workload uses, not listed in keep, older than min_age.
+	// Deletes images no workload uses, not listed in keep, older than min_age, in every namespace ListImages lists.
 	PruneImages(context.Context, *connect.Request[v1.PruneImagesRequest]) (*connect.Response[v1.PruneImagesResponse], error)
 	// ---- host-side components ----
 	ListComponents(context.Context, *connect.Request[v1.ListComponentsRequest]) (*connect.Response[v1.ListComponentsResponse], error)
 	// Create or reconfigure a host-side component instance by name.
 	PutComponent(context.Context, *connect.Request[v1.PutComponentRequest]) (*connect.Response[v1.PutComponentResponse], error)
+	// Stop and delete one; refuses the default instances (container, dir, bridge) with FailedPrecondition.
+	DeleteComponent(context.Context, *connect.Request[v1.DeleteComponentRequest]) (*connect.Response[v1.DeleteComponentResponse], error)
+	// Whether this host has the programs its host-side components declare (D114): host facts, and per
+	// component each requirement found or not. Only components the agent runs, from their own declarations;
+	// it looks programs up and runs a declared version check, never a command the caller sent.
+	CheckRequirements(context.Context, *connect.Request[v1.CheckRequirementsRequest]) (*connect.Response[v1.CheckRequirementsResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the kild.agent.v1.AgentService service. By default,
@@ -138,18 +151,32 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("PutComponent")),
 			connect.WithClientOptions(opts...),
 		),
+		deleteComponent: connect.NewClient[v1.DeleteComponentRequest, v1.DeleteComponentResponse](
+			httpClient,
+			baseURL+AgentServiceDeleteComponentProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("DeleteComponent")),
+			connect.WithClientOptions(opts...),
+		),
+		checkRequirements: connect.NewClient[v1.CheckRequirementsRequest, v1.CheckRequirementsResponse](
+			httpClient,
+			baseURL+AgentServiceCheckRequirementsProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("CheckRequirements")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // agentServiceClient implements AgentServiceClient.
 type agentServiceClient struct {
-	getInfo        *connect.Client[v1.GetInfoRequest, v1.GetInfoResponse]
-	pullImage      *connect.Client[v1.PullImageRequest, v1.PullImageResponse]
-	listImages     *connect.Client[v1.ListImagesRequest, v1.ListImagesResponse]
-	removeImage    *connect.Client[v1.RemoveImageRequest, v1.RemoveImageResponse]
-	pruneImages    *connect.Client[v1.PruneImagesRequest, v1.PruneImagesResponse]
-	listComponents *connect.Client[v1.ListComponentsRequest, v1.ListComponentsResponse]
-	putComponent   *connect.Client[v1.PutComponentRequest, v1.PutComponentResponse]
+	getInfo           *connect.Client[v1.GetInfoRequest, v1.GetInfoResponse]
+	pullImage         *connect.Client[v1.PullImageRequest, v1.PullImageResponse]
+	listImages        *connect.Client[v1.ListImagesRequest, v1.ListImagesResponse]
+	removeImage       *connect.Client[v1.RemoveImageRequest, v1.RemoveImageResponse]
+	pruneImages       *connect.Client[v1.PruneImagesRequest, v1.PruneImagesResponse]
+	listComponents    *connect.Client[v1.ListComponentsRequest, v1.ListComponentsResponse]
+	putComponent      *connect.Client[v1.PutComponentRequest, v1.PutComponentResponse]
+	deleteComponent   *connect.Client[v1.DeleteComponentRequest, v1.DeleteComponentResponse]
+	checkRequirements *connect.Client[v1.CheckRequirementsRequest, v1.CheckRequirementsResponse]
 }
 
 // GetInfo calls kild.agent.v1.AgentService.GetInfo.
@@ -187,6 +214,16 @@ func (c *agentServiceClient) PutComponent(ctx context.Context, req *connect.Requ
 	return c.putComponent.CallUnary(ctx, req)
 }
 
+// DeleteComponent calls kild.agent.v1.AgentService.DeleteComponent.
+func (c *agentServiceClient) DeleteComponent(ctx context.Context, req *connect.Request[v1.DeleteComponentRequest]) (*connect.Response[v1.DeleteComponentResponse], error) {
+	return c.deleteComponent.CallUnary(ctx, req)
+}
+
+// CheckRequirements calls kild.agent.v1.AgentService.CheckRequirements.
+func (c *agentServiceClient) CheckRequirements(ctx context.Context, req *connect.Request[v1.CheckRequirementsRequest]) (*connect.Response[v1.CheckRequirementsResponse], error) {
+	return c.checkRequirements.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the kild.agent.v1.AgentService service.
 type AgentServiceHandler interface {
 	// Version, host facts and what is ready (containerd, runtimes, cgroup v2).
@@ -194,15 +231,22 @@ type AgentServiceHandler interface {
 	// ---- host image service ----
 	// Pull (or confirm) an image for one architecture; progress, then the image.
 	PullImage(context.Context, *connect.Request[v1.PullImageRequest], *connect.ServerStream[v1.PullImageResponse]) error
+	// The agent's namespace and those of its c/container-flavoured instances (c/gvisor).
 	ListImages(context.Context, *connect.Request[v1.ListImagesRequest]) (*connect.Response[v1.ListImagesResponse], error)
 	// Refuses an image a workload uses (FailedPrecondition).
 	RemoveImage(context.Context, *connect.Request[v1.RemoveImageRequest]) (*connect.Response[v1.RemoveImageResponse], error)
-	// Deletes images no workload uses, not listed in keep, older than min_age.
+	// Deletes images no workload uses, not listed in keep, older than min_age, in every namespace ListImages lists.
 	PruneImages(context.Context, *connect.Request[v1.PruneImagesRequest]) (*connect.Response[v1.PruneImagesResponse], error)
 	// ---- host-side components ----
 	ListComponents(context.Context, *connect.Request[v1.ListComponentsRequest]) (*connect.Response[v1.ListComponentsResponse], error)
 	// Create or reconfigure a host-side component instance by name.
 	PutComponent(context.Context, *connect.Request[v1.PutComponentRequest]) (*connect.Response[v1.PutComponentResponse], error)
+	// Stop and delete one; refuses the default instances (container, dir, bridge) with FailedPrecondition.
+	DeleteComponent(context.Context, *connect.Request[v1.DeleteComponentRequest]) (*connect.Response[v1.DeleteComponentResponse], error)
+	// Whether this host has the programs its host-side components declare (D114): host facts, and per
+	// component each requirement found or not. Only components the agent runs, from their own declarations;
+	// it looks programs up and runs a declared version check, never a command the caller sent.
+	CheckRequirements(context.Context, *connect.Request[v1.CheckRequirementsRequest]) (*connect.Response[v1.CheckRequirementsResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -254,6 +298,18 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("PutComponent")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceDeleteComponentHandler := connect.NewUnaryHandler(
+		AgentServiceDeleteComponentProcedure,
+		svc.DeleteComponent,
+		connect.WithSchema(agentServiceMethods.ByName("DeleteComponent")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceCheckRequirementsHandler := connect.NewUnaryHandler(
+		AgentServiceCheckRequirementsProcedure,
+		svc.CheckRequirements,
+		connect.WithSchema(agentServiceMethods.ByName("CheckRequirements")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.agent.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceGetInfoProcedure:
@@ -270,6 +326,10 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceListComponentsHandler.ServeHTTP(w, r)
 		case AgentServicePutComponentProcedure:
 			agentServicePutComponentHandler.ServeHTTP(w, r)
+		case AgentServiceDeleteComponentProcedure:
+			agentServiceDeleteComponentHandler.ServeHTTP(w, r)
+		case AgentServiceCheckRequirementsProcedure:
+			agentServiceCheckRequirementsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -305,4 +365,12 @@ func (UnimplementedAgentServiceHandler) ListComponents(context.Context, *connect
 
 func (UnimplementedAgentServiceHandler) PutComponent(context.Context, *connect.Request[v1.PutComponentRequest]) (*connect.Response[v1.PutComponentResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.PutComponent is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) DeleteComponent(context.Context, *connect.Request[v1.DeleteComponentRequest]) (*connect.Response[v1.DeleteComponentResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.DeleteComponent is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) CheckRequirements(context.Context, *connect.Request[v1.CheckRequirementsRequest]) (*connect.Response[v1.CheckRequirementsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.CheckRequirements is not implemented"))
 }

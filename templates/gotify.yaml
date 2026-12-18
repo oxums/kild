@@ -1,0 +1,71 @@
+# Gotify: a server for sending and receiving push notifications over a REST API and WebSocket, with a web UI and an Android app.
+# Followed the official docs:
+#   https://gotify.net/docs/install   (image gotify/server, port 80, /app/data to back up)
+#   https://gotify.net/docs/config    (GOTIFY_* variables: DEFAULTUSER_NAME/PASS set only when the database is created,
+#                                      REGISTRATION, PASSSTRENGTH, SQLite in data/gotify.db by default)
+#   https://github.com/gotify/server/blob/v3.2.0/docker/Dockerfile   (Debian with curl; healthcheck on /health)
+# Choices: SQLite in the data volume (the default; enough for one server), with uploaded images and plugins beside it.
+# The admin login is generated and shown on the superuser card; change the password in the web UI afterwards
+# (changing the variables later does nothing, they apply only on first start).
+services:
+  gotify:
+    image: gotify/server:${VERSION}
+    environment:
+      GOTIFY_SERVER_PORT: "80"
+      GOTIFY_DEFAULTUSER_NAME: ${ADMIN_USER}
+      GOTIFY_DEFAULTUSER_PASS: ${{ secret(24) }}
+      GOTIFY_REGISTRATION: "${REGISTRATION}"
+      TZ: ${TZ}
+    ports: ["80"]
+    volumes: ["data:/app/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:80/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    x-kild:
+      name: Gotify
+      icon: { kind: lucide, value: bell-ring, color: "#3f8fd2" }
+      superuser:
+        title: Gotify admin
+        kind: credentials
+        hint: 'Sign in at this service''s address. The login is created on first start only: after changing the password in the web UI, this card shows the old one.'
+        from:
+          - env: { user: GOTIFY_DEFAULTUSER_NAME, password: GOTIFY_DEFAULTUSER_PASS }
+      domains:
+        - port: 80
+volumes:
+  data:
+    x-kild: { size: 1GiB, backup: true }
+x-kild:
+  version: 1
+  id: gotify
+  title: Gotify
+  description: Push notification server with a REST API, WebSocket stream, web UI and Android app, on SQLite.
+  category: tool
+  tags: [notifications, push, alerts, websocket]
+  icon: { kind: lucide, value: bell-ring, color: "#3f8fd2" }
+  docs: https://gotify.net/docs/install
+  order: 54
+  inputs:
+    - name: ADMIN_USER
+      title: Admin user name
+      default: admin
+      pattern: '[A-Za-z0-9._-]+'
+      description: The first account; its password is generated and shown on the superuser card.
+    - name: REGISTRATION
+      title: Open sign-ups
+      type: boolean
+      default: "false"
+      description: Anyone who finds the address can create an account. Off, only the admin creates users.
+    - name: TZ
+      title: Time zone
+      default: UTC
+      pattern: '[A-Za-z_]+(/[A-Za-z0-9_+-]+)*'
+      description: An IANA zone such as Europe/Rome, for message times in the logs.
+    - name: VERSION
+      title: Version
+      default: 3.2.0
+      group: Advanced
+      description: Tag of gotify/server. A major line (3) follows its releases.

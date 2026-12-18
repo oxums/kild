@@ -1,0 +1,156 @@
+# KasmVNC: a Linux desktop (or a single app such as a browser) in your browser tab, streamed by KasmVNC,
+# from Kasm Technologies' own workspace images.
+# Followed the official docs:
+#   https://github.com/kasmtech/KasmVNC                                           (what KasmVNC is: a VNC server with a web client)
+#   https://hub.docker.com/r/kasmweb/ubuntu-noble-desktop                         (standalone use: port 6901, VNC_PW, user kasm_user,
+#                                                                                  --shm-size=512m in the example)
+#   https://github.com/kasmtech/workspaces-core-images/blob/release/1.19.0/dockerfile-kasm-core
+#                                                                                 (HOME /home/kasm-user, uid 1000, VNC_VIEW_ONLY_PW, the
+#                                                                                  startup scripts)
+#   https://github.com/kasmtech/workspaces-core-images/blob/release/1.19.0/src/common/startup_scripts/vnc_startup.sh
+#                                                                                 (KasmVNC runs with -sslOnly and a self-signed
+#                                                                                  certificate; logins kasm_user and kasm_viewer)
+# Why Kasm's images and not linuxserver/webtop: webtop moved from KasmVNC to Selkies in June 2025, and its
+# last KasmVNC tag (ubuntu-xfce-kasm) stopped getting updates in July 2026. Kasm's images are rebuilt
+# with each Kasm release.
+# KasmVNC only serves HTTPS, with its own certificate, so a small Caddy proxy (the public entry) talks
+# to it over TLS without checking that certificate, on the private network only. The browser asks for
+# the login (basic auth) on first visit.
+# The home directory is a volume, so files, browser profiles and settings survive redeploys; the image
+# copies its default profile into it on the first start.
+# Doesn't work on Kild, and why:
+#   - shm_size: /dev/shm stays at Docker's 64 MB. The desktop runs, but browsers inside (Chrome, Brave,
+#     Firefox) can crash tabs on heavy pages; Chrome-based ones cope better when started with
+#     --disable-dev-shm-usage.
+#   - Sound, microphone, file upload and download through the side panel, printing, gamepads, webcam and
+#     smart cards: in these images they need Kasm Workspaces' own proxy, so their services are turned off
+#     (KASM_SVC_*=0, START_PULSEAUDIO=0); PulseAudio would otherwise stop the start. Copy and paste works.
+#   - GPU acceleration (/dev/dri): no devices on Kild; rendering is in software.
+services:
+  desktop:
+    image: kasmweb/${IMAGE}:${VERSION}
+    environment:
+      VNC_PW: ${{ secret(24) }}
+      # The view-only login (kasm_viewer) would keep the image's documented default otherwise.
+      VNC_VIEW_ONLY_PW: ${{ secret(24) }}
+      VNC_USER: kasm_user
+      MAX_FRAME_RATE: ${FRAME_RATE}
+      TZ: ${TZ}
+      # The Kasm services below need Kasm Workspaces' own proxy, so they can't reach the browser here.
+      # Audio also crashes the start: PulseAudio can't create /var/run/pulse ("Permission denied"),
+      # and vnc_startup.sh (set -e) exits with it. Off, the desktop starts without them.
+      START_PULSEAUDIO: "0"
+      KASM_SVC_AUDIO: "0"
+      KASM_SVC_AUDIO_INPUT: "0"
+      KASM_SVC_UPLOADS: "0"
+      KASM_SVC_GAMEPAD: "0"
+      KASM_SVC_WEBCAM: "0"
+      KASM_SVC_PRINTER: "0"
+      KASM_SVC_SMARTCARD: "0"
+    ports: ["6901"]
+    volumes: ["home:/home/kasm-user"]
+    deploy:
+      resources:
+        limits:
+          memory: ${MEMORY}G
+    healthcheck:
+      # Judged by the status code, not curl's exit code: KasmVNC ends its TLS connections without a
+      # close_notify, which curl reports as a failure (exit 56) although the page answered. 401 is the
+      # login prompt, so the server is up.
+      test: ["CMD-SHELL", "code=$$(curl -ks -o /dev/null -w %{http_code} https://127.0.0.1:6901/); case $$code in 200|401) exit 0;; esac; echo KasmVNC answered HTTP $$code; exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    x-kild:
+      name: Desktop
+      icon: { kind: lucide, value: monitor, color: "#2563EB" }
+      superuser:
+        title: Desktop login
+        kind: credentials
+        hint: 'Your browser asks for it on the first visit. Change it by editing VNC_PW in the Variables tab and redeploying.'
+        from:
+          - env: { user: VNC_USER, password: VNC_PW }
+  web:
+    image: caddy:2-alpine
+    command: >-
+      sh -c 'printf "%s" "$$CADDYFILE" > /etc/caddy/Caddyfile && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile'
+    environment:
+      UPSTREAM: ${{ desktop.KILD_PRIVATE_DOMAIN }}:6901
+      # Written to /etc/caddy/Caddyfile at start; {$$NAME} are this service's variables.
+      CADDYFILE: |
+        {
+        	admin off
+        	auto_https off
+        }
+        :8080 {
+        	reverse_proxy https://{$$UPSTREAM} {
+        		transport http {
+        			# KasmVNC's self-signed certificate, on the private network.
+        			tls_insecure_skip_verify
+        		}
+        	}
+        }
+    ports: ["8080"]
+    depends_on:
+      desktop: { condition: service_started }
+    x-kild:
+      name: Desktop web
+      icon: { kind: lucide, value: monitor, color: "#2563EB" }
+      domains:
+        - port: 8080
+volumes:
+  home:
+    x-kild: { size: 20GiB, backup: true }
+x-kild:
+  version: 1
+  id: kasmvnc
+  title: KasmVNC desktop
+  description: A Linux desktop or a single app (Chrome, Firefox, VS Code…) in your browser through KasmVNC, from Kasm's images, behind a generated login, with the home directory on a volume.
+  category: tool
+  tags: [desktop, vnc, remote, browser, linux, kasm]
+  icon: { kind: lucide, value: monitor, color: "#2563EB" }
+  docs: https://hub.docker.com/r/kasmweb/ubuntu-noble-desktop
+  order: 81
+  inputs:
+    - name: IMAGE
+      title: Desktop or app
+      default: ubuntu-noble-desktop
+      options:
+        - { value: ubuntu-noble-desktop, label: Ubuntu 24.04 desktop (XFCE, with apps) }
+        - { value: debian-trixie-desktop, label: Debian 13 desktop }
+        - { value: fedora-42-desktop, label: Fedora 42 desktop }
+        - { value: core-ubuntu-noble, label: Minimal Ubuntu 24.04 desktop }
+        - { value: chrome, label: Google Chrome only }
+        - { value: firefox, label: Firefox only }
+        - { value: brave, label: Brave only }
+        - { value: vs-code, label: VS Code only }
+        - { value: libre-office, label: LibreOffice only }
+      description: The kasmweb image. Full desktops are several GB to pull, so the first deploy takes a while.
+    - name: MEMORY
+      title: Memory
+      type: number
+      min: 1
+      max: 64
+      unit: GiB
+      default: "4"
+      description: The container's memory limit. A desktop with a browser open needs about 2 GiB.
+    - name: FRAME_RATE
+      title: Frame rate
+      type: number
+      min: 5
+      max: 60
+      unit: fps
+      default: "24"
+      group: Advanced
+      description: The most frames a second KasmVNC sends. Higher is smoother and uses more CPU and bandwidth.
+    - name: TZ
+      title: Time zone
+      default: Etc/UTC
+      placeholder: Europe/Rome
+      group: Advanced
+    - name: VERSION
+      title: Version
+      default: 1.19.0
+      group: Advanced
+      description: Tag of the kasmweb image (the Kasm Workspaces release).

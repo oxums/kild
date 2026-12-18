@@ -4,7 +4,7 @@ import { serviceStatus, stateLabel, stateTone } from "./status";
 
 describe("stateTone", () => {
   const cases: [DeploymentState, string][] = [
-    ["active", "live"], ["sleeping", "live"],
+    ["active", "live"], ["sleeping", "live"], ["paused", "paused"],
     ["queued", "queued"], ["waiting", "queued"], ["building", "building"], ["deploying", "building"],
     ["failed", "crashed"], ["crashed", "crashed"],
     ["removed", "old"], ["skipped", "old"], ["cancelled", "old"], ["draining", "old"],
@@ -31,6 +31,11 @@ describe("serviceStatus", () => {
   it("labels a restart as restarting with the restarting tone, though the state stays active", () => {
     expect(serviceStatus({ state: "active", deploymentId: "d1", message: "Restarting", since, restarting: true })).toMatchObject({ state: "active", label: "Restarting…", tone: "restarting", restarting: true });
     expect(serviceStatus({ state: "deploying", deploymentId: "d2", since })).toMatchObject({ label: "Deploying…", tone: "building", restarting: false });
+  });
+  it("labels paused yellow, and Resuming… while it starts", () => {
+    expect(stateLabel("paused")).toBe("Paused");
+    expect(serviceStatus({ state: "paused", deploymentId: "d1", message: "Paused by Ada", since })).toMatchObject({ label: "Paused", tone: "paused" });
+    expect(serviceStatus({ state: "paused", deploymentId: "d1", message: "Resuming: starting its replicas", since })).toMatchObject({ label: "Resuming…", tone: "building" });
   });
   it("reads only the flags, never the message text", () => {
     expect(serviceStatus({ state: "active", deploymentId: "d1", message: "Latest deployment failed", since })).toMatchObject({ lastDeployFailed: false });

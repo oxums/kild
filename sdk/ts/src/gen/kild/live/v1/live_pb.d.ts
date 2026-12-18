@@ -511,6 +511,25 @@ export declare type ResourceMetrics = Message<"kild.live.v1.ResourceMetrics"> & 
    * @generated from field: uint64 disk_limit_bytes = 8;
    */
   diskLimitBytes: bigint;
+
+  /**
+   * processes and threads (0: not reported)
+   *
+   * @generated from field: uint32 pids = 9;
+   */
+  pids: number;
+
+  /**
+   * block I/O bytes per second
+   *
+   * @generated from field: uint64 io_read_bps = 10;
+   */
+  ioReadBps: bigint;
+
+  /**
+   * @generated from field: uint64 io_write_bps = 11;
+   */
+  ioWriteBps: bigint;
 };
 
 /**
@@ -520,7 +539,8 @@ export declare type ResourceMetrics = Message<"kild.live.v1.ResourceMetrics"> & 
 export declare const ResourceMetricsSchema: GenMessage<ResourceMetrics>;
 
 /**
- * One sample per resource per tick for a whole environment.
+ * One sample per resource per tick for a whole environment; running
+ * sandboxes (resource_id sandbox_…) are in it too.
  *
  * @generated from message kild.live.v1.MetricsSample
  */

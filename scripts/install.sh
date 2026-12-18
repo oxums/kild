@@ -1,7 +1,7 @@
 #!/bin/sh
 # shellcheck shell=sh
 #
-# Kild installer.  curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh
+# Kild installer.  curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
 #                  curl -fsSL … | sh -s -- --version 0.2.0 --port 8080
 #                  sh install.sh --help
 #
@@ -17,13 +17,14 @@
 #   <base>/v<version>/SHA256SUMS.sigstore.json             cosign sign-blob --bundle (keyless)
 #     (older cosign: SHA256SUMS.sig + SHA256SUMS.pem; both forms are verified)
 #   arch: amd64 | arm64 | riscv64 (experimental)
-#   default <base>: https://github.com/lu2000luk/kild/releases/download
-#   "latest": stable  = the tag github.com/lu2000luk/kild/releases/latest redirects
+#   default <base>: https://cdn.lu2000luk.com/kild (the R2 bucket release.yml publishes to)
+#   "latest" there and on any other <base> (mirror, file:// for offline/tests):
+#   <base>/<channel>.txt holds the version (e.g. "0.2.0").
+#   With --base-url https://github.com/oxums/kild/releases/download (GitHub releases):
+#             stable  = the tag github.com/oxums/kild/releases/latest redirects
 #                       to (no API call, so no 60/hour rate limit)
 #             beta    = newest tag with -beta or -rc     (GitHub API, rate limited)
 #             nightly = newest tag with -nightly         (GitHub API, rate limited)
-#   any other <base> (mirror, file:// for offline/tests): <base>/<channel>.txt
-#   holds the version (e.g. "0.2.0").
 #   GoReleaser config: archives.name_template "{{.ProjectName}}_{{.Version}}_{{.Os}}_{{.Arch}}",
 #   checksum.name_template "SHA256SUMS", signs: artifacts: checksum,
 #   cmd: cosign, args: [sign-blob, --bundle=${artifact}.sigstore.json, ${artifact}, --yes].
@@ -96,9 +97,12 @@
 set -u
 
 # ---------------------------------------------------------------- constants --
-REPO=lu2000luk/kild
-DEFAULT_BASE_URL="https://github.com/$REPO/releases/download"
-SCRIPT_URL=${KILD_SCRIPT_URL:-https://raw.githubusercontent.com/$REPO/master/scripts/install.sh}
+REPO=oxums/kild
+# The release workflow (scripts/publish-r2.sh) rewrites the two "kild-release" lines in the copy it
+# publishes, so a fork's copy defaults to the download site it sits on.
+GITHUB_BASE_URL="https://github.com/$REPO/releases/download"
+DEFAULT_BASE_URL=https://cdn.lu2000luk.com/kild # kild-release: base
+SCRIPT_URL=${KILD_SCRIPT_URL:-https://cdn.lu2000luk.com/kild/install.sh} # kild-release: script
 API_URL=${KILD_API_URL:-https://api.github.com/repos/$REPO/releases}
 COSIGN_IDENTITY=${KILD_COSIGN_IDENTITY:-^https://github.com/$REPO/\.github/workflows/release\.ya?ml@refs/tags/v.*\$}
 COSIGN_ISSUER=${KILD_COSIGN_ISSUER:-https://token.actions.githubusercontent.com}
@@ -686,7 +690,7 @@ EOF
 # update_env: the release source for the self-updater (core/update). Root
 # trusts only the units for it, so it lives here, not in instance.yaml.
 update_env() {
-	[ "$BASE_URL" != "$DEFAULT_BASE_URL" ] && printf '\nEnvironment=KILD_UPDATE_BASE_URL=%s' "$BASE_URL"
+	[ "$BASE_URL" != "$GITHUB_BASE_URL" ] && printf '\nEnvironment=KILD_UPDATE_BASE_URL=%s' "$BASE_URL"
 	return 0
 }
 
@@ -1213,7 +1217,7 @@ check_net() {
 resolve_version() {
 	CUR=fetch
 	[ "$VERSION" != latest ] && return 0
-	if [ "$BASE_URL" = "$DEFAULT_BASE_URL" ] && [ "$CHANNEL" = stable ]; then
+	if [ "$BASE_URL" = "$GITHUB_BASE_URL" ] && [ "$CHANNEL" = stable ]; then
 		# The /releases/latest page redirects to /releases/tag/v<version>: no API, no rate limit.
 		_rv_url=https://github.com/$REPO/releases/latest
 		: >"$STAGE/dl.code"
@@ -1225,7 +1229,7 @@ resolve_version() {
 			[ -n "$_rv_loc" ] || { wget -q --spider -T "$NET_TIMEOUT" "$_rv_url" 2>"$STAGE/dl.err"; net_fail fetch "Cannot find the latest kild release" "$_rv_url" 4; }
 		fi
 		case $_rv_loc in */tag/*) VERSION=${_rv_loc##*/tag/} ;; *) VERSION='' ;; esac
-	elif [ "$BASE_URL" = "$DEFAULT_BASE_URL" ]; then
+	elif [ "$BASE_URL" = "$GITHUB_BASE_URL" ]; then
 		_rv_url="$API_URL?per_page=30"
 		if ! download "$_rv_url" "$STAGE/latest.json"; then
 			_rv_rc=$?

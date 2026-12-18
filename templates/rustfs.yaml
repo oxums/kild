@@ -1,0 +1,90 @@
+# RustFS: S3-compatible object storage written in Rust (Apache 2.0), with a web console.
+# Followed the official docs:
+#   https://github.com/rustfs/rustfs/blob/1.0.7/README.md                    (image rustfs/rustfs, ports 9000 and 9001, /data and /logs)
+#   https://github.com/rustfs/rustfs/blob/1.0.7/docker-compose-simple.yml    (RUSTFS_ADDRESS, RUSTFS_CONSOLE_ADDRESS, RUSTFS_CONSOLE_ENABLE,
+#                                                                            RUSTFS_ACCESS_KEY/SECRET_KEY, the /health and
+#                                                                            /rustfs/console/health checks)
+#   https://github.com/rustfs/rustfs/blob/1.0.7/Dockerfile                   (runs as uid 10001, RUSTFS_VOLUMES=/data, curl in the image)
+#   https://docs.rustfs.com/en/developer/integration/reverse-proxy           (separate hostnames for the S3 API and the console;
+#                                                                            the API at the root of its host)
+# Choices:
+#   - One node, one drive (/data), as in the README's docker run; the official compose's four volumes on one
+#     disk add no safety on Kild, where they would share the same storage.
+#   - Two public domains, like the MinIO template (D73): the S3 API on 9000 (the service's PORT) and the console
+#     on 9001. RUSTFS_SERVER_DOMAINS names the API's domain, so virtual-host style requests work too.
+#   - The root keys are generated (the image's default rustfsadmin/rustfsadmin is public).
+#   - Log files go to /logs inside the container, the image's default, and are not kept across restarts.
+# For an app's own storage inside a project, a Kild bucket needs no service; use this for a standalone S3.
+services:
+  rustfs:
+    image: rustfs/rustfs:${VERSION}
+    environment:
+      RUSTFS_ADDRESS: 0.0.0.0:9000
+      RUSTFS_CONSOLE_ADDRESS: 0.0.0.0:9001
+      RUSTFS_CONSOLE_ENABLE: "true"
+      RUSTFS_ACCESS_KEY: ${ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${{ secret(40) }}
+      RUSTFS_SERVER_DOMAINS: ${{ KILD_PUBLIC_DOMAIN }}
+      RUSTFS_OBS_LOGGER_LEVEL: ${LOG_LEVEL}
+    ports: ["9000", "9001"]
+    volumes: ["data:/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:9000/health && curl -fsS -o /dev/null http://127.0.0.1:9001/rustfs/console/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+    x-kild:
+      name: RustFS
+      icon: { kind: lucide, value: hard-drive, color: "#d8501c" }
+      superuser:
+        title: RustFS root user
+        kind: credentials
+        hint: 'Sign in to the console on its 9001 domain (Settings › Networking). The same keys reach the S3 API; create users with narrower policies for your apps.'
+        from:
+          - env: { user: RUSTFS_ACCESS_KEY, password: RUSTFS_SECRET_KEY }
+      # One domain per web port (D73): the S3 API (9000, PORT) and the console (9001).
+      domains:
+        - port: 9000
+        - { port: 9001, when: "${CONSOLE_DOMAIN}" }
+      exports:
+        S3_ENDPOINT: http://${{ KILD_PRIVATE_DOMAIN }}:9000
+        S3_PUBLIC_ENDPOINT: https://${{ KILD_PUBLIC_DOMAIN }}
+        S3_REGION: us-east-1
+        S3_ACCESS_KEY_ID: ${{ RUSTFS_ACCESS_KEY }}
+        S3_SECRET_ACCESS_KEY: ${{ RUSTFS_SECRET_KEY }}
+      connect: [S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY]
+volumes:
+  data:
+    x-kild: { size: 20GiB, backup: true }
+x-kild:
+  version: 1
+  id: rustfs
+  title: RustFS
+  description: S3-compatible object storage written in Rust; the S3 API and the web console each get a public domain.
+  category: tool
+  tags: [s3, storage, objects, minio]
+  icon: { kind: lucide, value: hard-drive, color: "#d8501c" }
+  docs: https://docs.rustfs.com/
+  order: 64
+  inputs:
+    - name: ACCESS_KEY
+      title: Root access key
+      default: rustfsadmin
+      pattern: '[A-Za-z0-9._-]{3,64}'
+      description: The root user's name (access key). Its secret key is generated.
+    - name: CONSOLE_DOMAIN
+      title: Public console
+      type: boolean
+      default: "true"
+      description: A public domain for the web console. Off, the console is reachable only on the private network; the S3 API stays public.
+    - name: LOG_LEVEL
+      title: Log level
+      default: warn
+      group: Advanced
+      options: [error, warn, info, debug]
+    - name: VERSION
+      title: Version
+      default: 1.0.7
+      group: Advanced
+      description: Tag of rustfs/rustfs. Use a -glibc tag (1.0.7-glibc) for the glibc build.

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -49,6 +51,8 @@ type ResourcePatch struct {
 	DependsOn *[]domain.Dependency `json:"dependsOn,omitempty" doc:"Replaces the services it waits for when it starts ([] none). Cycles are refused here (ops_gates.go)."`
 
 	files []domain.FileMount // Files, validated and sealed by prepareFiles
+	// template replaces spec.template (a database switching product, ops_db_image.go); not in the API.
+	template map[string]any
 }
 
 type changeIn struct {
@@ -61,6 +65,8 @@ type changeIn struct {
 		Shared     map[string]*SharedVariableInput `json:"shared,omitempty" doc:"For shared: the environment's shared variables to set (null removes one)."`
 		Group      *VolumeGroupChange              `json:"group,omitempty" doc:"For group: create, edit or delete a volume size group."`
 		Files      map[string]*SharedFileInput     `json:"files,omitempty" doc:"For files: the environment's shared files to set (null removes one and unmounts it everywhere)."`
+
+		RemoveDependencies bool `json:"removeDependencies,omitempty" doc:"For delete: also drop the deleted resource from the dependsOn of every resource that waits for it, staged in the same draft. Without it, deleting a resource others depend on answers 409 has_dependents, listing them in dependents."`
 	}
 }
 
@@ -255,7 +261,11 @@ func (s *Server) registerEnvs() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "stage-change", Method: http.MethodPost, Path: "/v1/environments/{id}/changeset/changes", Tags: []string{"Changes"},
-		Summary: "Stage a change", Description: "Adds, edits or deletes a resource in your draft. Nothing runs until you apply. Returns the draft (204 when it became empty)."},
+		Summary: "Stage a change", Description: "Adds, edits or deletes a resource in your draft. Nothing runs until you apply. Returns the draft (204 when it became empty). " +
+			"Deleting a resource that others wait for (dependsOn) answers 409 has_dependents with them listed in dependents; " +
+			"send removeDependencies: true to drop those dependencies in the same draft. " +
+			"To give a service a public address, put {\"kind\": \"generated\"} (no host) in config.domains: it gets a generated host, <name>-<random>.<ui.forms.domains.base>, " +
+			"as Generate domain in its Settings › Networking does, returned in the draft."},
 		func(ctx context.Context, in *changeIn) (*changesetOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -447,6 +457,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if err := s.checkConfig(ni.Kind, cfg); err != nil {
 				return err
 			}
+			if err := s.fillGeneratedHosts(ctx, e, r.Name, cfg); err != nil {
+				return err
+			}
 			if err := s.preparePorts(ctx, tx, e, draft, id, &ResourcePatch{Config: cfg}); err != nil {
 				return err
 			}
@@ -472,6 +485,13 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 				return err
 			}
 			if err := s.prepareFiles(ctx, tx, e, draft, in.Body.ResourceID, in.Body.Patch); err != nil {
+				return err
+			}
+			name := cur.Name
+			if in.Body.Patch.Name != nil {
+				name = *in.Body.Patch.Name
+			}
+			if err := s.fillGeneratedHosts(ctx, e, name, in.Body.Patch.Config); err != nil {
 				return err
 			}
 			if err := s.preparePorts(ctx, tx, e, draft, in.Body.ResourceID, in.Body.Patch); err != nil {
@@ -516,6 +536,16 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 				return fmt.Errorf("resource %s: %w", in.Body.ResourceID, store.ErrNotFound)
 			}
 			patch = domain.Patch{ResourceID: in.Body.ResourceID, Op: domain.PatchDelete}
+			// Resources that wait for it (dependsOn) would fail validation at Deploy: refuse, or drop the dependency with removeDependencies.
+			dp, err := dependentPatches(draft, in.Body.ResourceID, in.Body.RemoveDependencies)
+			if err != nil {
+				return err
+			}
+			for _, p := range dp {
+				if cs, err = tx.AddPatch(ctx, cs.ID, p); err != nil {
+					return err
+				}
+			}
 			// A deleted volume is detached from its service in the same draft.
 			for _, p := range detachPatches(draft, in.Body.ResourceID) {
 				if cs, err = tx.AddPatch(ctx, cs.ID, p); err != nil {
@@ -602,6 +632,9 @@ func mergePatchOf(draft *domain.Document, id string, cur *domain.Resource, rp *R
 	}
 	if rp.Source != nil {
 		spec["source"] = rp.Source
+	}
+	if rp.template != nil {
+		spec["template"] = rp.template
 	}
 	leaving := rp.VolumeGroup != nil && *rp.VolumeGroup == "" && cur.VolumeGroup != ""
 	if rp.Config != nil && !leaving {
@@ -795,14 +828,12 @@ func (s *Server) emitRevision(ctx context.Context, tx store.Tx, p *auth.Principa
 	vc.doc, vc.applied = rev.Document, rev.Document
 	topic := domain.TopicEnv(e.ID)
 	var evs []domain.Event
-	for _, rd := range domain.Diff(before, rev.Document).Resources {
-		switch rd.Change {
-		case domain.ResourceRemoved:
-			evs = append(evs, store.NewEvent(ctx, topic, "resource.deleted", rd.ID, map[string]string{"id": rd.ID}))
-		case domain.ResourceAdded:
-			evs = append(evs, store.NewEvent(ctx, topic, "resource.created", rd.ID, vc.resource(rd.ID, rev.Document.Resources[rd.ID])))
+	for _, nc := range nodeChanges(before, rev.Document) {
+		switch nc.kind {
+		case "resource.deleted":
+			evs = append(evs, store.NewEvent(ctx, topic, nc.kind, nc.id, map[string]string{"id": nc.id}))
 		default:
-			evs = append(evs, store.NewEvent(ctx, topic, "resource.updated", rd.ID, vc.resource(rd.ID, rev.Document.Resources[rd.ID])))
+			evs = append(evs, store.NewEvent(ctx, topic, nc.kind, nc.id, vc.resource(nc.id, rev.Document.Resources[nc.id])))
 		}
 	}
 	if !equalJSON(varWires(before), varWires(rev.Document)) {
@@ -821,6 +852,56 @@ func (s *Server) emitRevision(ctx context.Context, tx store.Tx, p *auth.Principa
 		return nil
 	}
 	return tx.Emit(evs...)
+}
+
+type nodeChange struct{ kind, id string }
+
+// nodeChanges is how the canvas nodes (viewCtx.resources) change between two
+// documents, as resource events. An attached volume is no node of its own:
+// its card is on its service, so attaching one deletes its node, detaching
+// creates it, and a change to it updates the services that mount it.
+func nodeChanges(before, after *domain.Document) []nodeChange {
+	attachedIn := func(d *domain.Document) map[string]bool {
+		m := map[string]bool{}
+		for _, r := range d.Resources {
+			for _, va := range r.Volumes {
+				m[va.Volume] = true
+			}
+		}
+		return m
+	}
+	ab, aa := attachedIn(before), attachedIn(after)
+	node := func(d *domain.Document, att map[string]bool, id string) bool {
+		r := d.Resources[id]
+		return r != nil && (r.Kind != domain.KindVolume || !att[id])
+	}
+	changed := map[string]bool{}
+	for _, rd := range domain.Diff(before, after).Resources {
+		changed[rd.ID] = true
+	}
+	ids := make([]string, 0, len(before.Resources)+len(after.Resources))
+	for id := range before.Resources {
+		ids = append(ids, id)
+	}
+	for id := range after.Resources {
+		if before.Resources[id] == nil {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	var out []nodeChange
+	for _, id := range ids {
+		was, is := node(before, ab, id), node(after, aa, id)
+		switch {
+		case was && !is:
+			out = append(out, nodeChange{"resource.deleted", id})
+		case !was && is:
+			out = append(out, nodeChange{"resource.created", id})
+		case is && (changed[id] || slices.ContainsFunc(after.Resources[id].Volumes, func(va domain.VolumeAttachment) bool { return changed[va.Volume] })):
+			out = append(out, nodeChange{"resource.updated", id})
+		}
+	}
+	return out
 }
 
 func equalJSON(a, b any) bool {

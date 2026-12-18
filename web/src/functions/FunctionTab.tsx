@@ -1,15 +1,19 @@
-// The Code tab of a function: the runner, the files and the editor, Deploy
-// (⌘S), the runner's check as you type, then Test, Invocations, Logs and
-// Config below. Edits are a draft kept per function while the page is open;
+// The Code tab of a function: the runner, the files (edited in VS Code, D122),
+// Deploy (⌘S), the runner's check as code syncs in, then Test, Invocations,
+// Logs and Config below. Edits are a draft kept per function while the page is open;
 // Deploy saves them as a revision and deploys it (PUT /v1/functions/{id}).
 // Patterns: a single save-and-deploy action with the check inline (Cloudflare
 // Workers quick editor, Val Town), test-invoke beside the code (AWS Lambda
 // console test events), an invocations list with replay (Vercel/Netlify logs).
-import { Braces, CircleAlert, CircleCheck, FileCode2, FilePlus2, History, Play, ScrollText, Settings2, Star, Trash2, Undo2, Upload } from "lucide-react";
-import { lazy, Suspense, useEffect, useRef, useState, type PointerEvent } from "react";
+import { Braces, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Download, FileCode2, FileDigit, FilePlus2, FileUp, History, Play, ScrollText, Settings2, Star, Trash2, Undo2, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api";
+import { brandIcon } from "@/canvas/NodeIcon";
 import type { Resource } from "@/api/types";
+import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/cn";
+import { bytes } from "@/lib/format";
+import { useSpring } from "@/lib/motion";
 import { copyText } from "@/panel/CopyButton";
 import { errorText } from "@/panel/ops";
 import { openDeployment } from "@/panel/panel-store";
@@ -29,12 +33,15 @@ import { Tip } from "@/ui/tooltip";
 import { functionsApi, type FunctionCheck, type FunctionRunnerView, type FunctionView, type Spec } from "./api";
 import { ConfigPanel } from "./ConfigPanel";
 import { InvocationsPanel } from "./InvocationsPanel";
-import { BUSY_STATES, freshName, isDirty, pathError, removeFile, renameFile, setContent } from "./logic";
+import { downloadFnFile } from "./BinaryFile";
+import { addFiles, BUSY_STATES, fileOf, fileSize, freshName, isBinary, isDirty, pathError, removeFile, renameFile, sourceKind } from "./logic";
+import { FetchedCode } from "./FetchedCode";
+
+const VSCodeIcon = brandIcon("vscode");
 import { FunctionLogs } from "./FunctionLogs";
 import { putFunction, useFunction, useFunctionLive, useRunners } from "./queries";
 import { TestPanel, emptyTest, type TestState } from "./TestPanel";
-
-const CodeEditor = lazy(() => import("./CodeEditor"));
+import { openFunctionEditor, useWorkcopySync } from "./workcopy";
 
 type Sub = "test" | "invocations" | "logs" | "config";
 const subs = [
@@ -80,11 +87,12 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
   const [draft, setDraft] = useState<Spec>(kept?.spec ?? fn.spec);
   const [base, setBase] = useState(kept?.base ?? fn.revision);
   const [runner, setRunner] = useState<string | undefined>(kept?.runner);
-  const [file, setFile] = useState(() => draft.entry || draft.files?.[0]?.path || "");
   const [sub, setSub] = useState<Sub>("test");
+  const [toolsOpen, setToolsOpen] = useState(() => getSetting("ui.functions.tools_open"));
+  const toolsSpring = useSpring("snappy");
   const [test, setTest] = useState<TestState>(emptyTest);
   const [check, setCheck] = useState<Check>({ state: "idle" });
-  const [height, setHeight] = useState(() => getSetting("ui.functions.editor.height"));
+  const height = useSetting("ui.functions.editor.height");
   const checkDelay = useSetting("ui.functions.check_delay");
   const runners = useRunners().data;
 
@@ -98,6 +106,8 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
     }
   }
   const dirty = isDirty(draft, fn.spec) || (!!runner && runner !== fn.runner);
+  // The draft is also your working copy on the server: the VS Code editor shows and edits the same code (D122).
+  const workcopy = useWorkcopySync(envId, fn, draft, setDraft);
 
   useEffect(() => {
     if (dirty) drafts.set(fn.id, { spec: draft, base, runner });
@@ -123,7 +133,6 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
 
   const shownCheck: Check = dirty && checkDelay > 0 ? check : { state: "idle" };
   const files = draft.files ?? [];
-  const current = files.find((f) => f.path === file) ?? files[0];
   const runnerId = runner ?? fn.runner;
   const runnerView = runners?.find((r) => r.id === runnerId);
   const latest = fn.latest;
@@ -159,14 +168,28 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
     drafts.delete(fn.id);
   };
 
-  // Drag the editor's bottom edge to resize it (for this session).
-  const drag = useRef<{ y: number; h: number } | null>(null);
-  const onGrip = (e: PointerEvent<HTMLDivElement>) => {
-    drag.current = { y: e.clientY, h: height };
-    e.currentTarget.setPointerCapture(e.pointerId);
+  const openVSCode = (path?: string) => void openFunctionEditor(fn.id, workcopy.flush, path);
+
+  // Upload files (button, drop on the code, or Replace on a binary file): anything not text is kept as bytes (D121).
+  const picker = useRef<HTMLInputElement>(null);
+  const replacing = useRef<string | undefined>(undefined);
+  const pickFiles = (replace?: string) => {
+    replacing.current = replace;
+    picker.current?.click();
   };
-  const onGripMove = (e: PointerEvent<HTMLDivElement>) => {
-    if (drag.current) setHeight(Math.max(160, Math.min(1600, drag.current.h + e.clientY - drag.current.y)));
+  const upload = async (list: readonly File[], replace?: string) => {
+    if (!list.length) return;
+    const named = list.map((f, i) => ({ f, path: replace && i === 0 ? replace : f.name }));
+    const bad = named.map((n) => n.path && pathError(n.path, files.filter((f) => f.path !== n.path))).find(Boolean);
+    if (bad) return void toast({ title: "Couldn't add the file", description: bad, tone: "danger" });
+    const over = replace ? [] : named.filter((n) => files.some((f) => f.path === n.path)).map((n) => n.path);
+    if (over.length && !(await confirm({ title: over.length === 1 ? `Replace ${over[0]}?` : `Replace ${over.length} files?`, body: `${over.join(", ")} ${over.length === 1 ? "is" : "are"} replaced by the upload with your next deploy.`, confirmLabel: "Replace", danger: true }))) return;
+    try {
+      const added = await Promise.all(named.map(async (n) => fileOf(n.path, new Uint8Array(await n.f.arrayBuffer()))));
+      setDraft((d) => addFiles(d, added));
+    } catch (e) {
+      toast({ title: "Couldn't read the file", description: `${errorText(e)}. Check that the file still exists and can be read, then upload it again.`, tone: "danger" });
+    }
   };
 
   return (
@@ -180,9 +203,8 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
         }
       }}
     >
-      <div className="flex h-8 items-center gap-2">
+      <div className="flex min-h-8 items-center gap-2">
         <RunnerSelect runners={runners} value={runnerId} onChange={(id) => setRunner(id === fn.runner ? undefined : id)} />
-        <DeployState fn={fn} busy={busy} />
         <span className="flex-1" />
         <IconButton label="Discard edits" icon={Undo2} size="icon-sm" disabled={!dirty} onClick={discard} />
         <Tip content={dirty ? "Save as a revision and deploy" : "Nothing to deploy: edit the code or a trigger first"} shortcut={dirty ? ["mod", "s"] : undefined}>
@@ -196,41 +218,73 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
         <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">{runnerView.unavailableReason}</p>
       )}
 
-      {draft.image && !files.length ? (
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        onChange={(e) => {
+          void upload([...(e.target.files ?? [])], replacing.current);
+          e.target.value = "";
+        }}
+      />
+      {sourceKind(draft.source) !== "manual" ? (
+        // Code from a repository or a build (D121): what the deployment fetched, read-only.
+        <FetchedCode
+          fn={fn}
+          height={height}
+          onEditCopy={(copied, entry) => setDraft({ ...draft, source: { ...draft.source, kind: "manual" }, files: copied, entry })}
+          onManual={() => setDraft({ ...draft, source: { ...draft.source, kind: "manual" } })}
+        />
+      ) : draft.image && !files.length ? (
         <Field label="Image" htmlFor="k-fn-image" hint="It serves HTTP on $PORT (8080 unless set). Kild calls it for every trigger.">
           <Input id="k-fn-image" mono value={draft.image} onChange={(e) => setDraft({ ...draft, image: e.target.value })} />
         </Field>
       ) : (
-        <section className="overflow-hidden rounded-[12px] bg-surface shadow-[0_0_0_1px_var(--color-line)]" aria-label="Code">
-          <FileStrip
-            spec={draft}
-            current={current?.path}
-            onPick={setFile}
-            onChange={(s, pick) => {
-              setDraft(s);
-              if (pick) setFile(pick);
-            }}
-          />
-          <div style={{ height }} className="relative">
-            <Suspense fallback={<Skeleton className="absolute inset-2 rounded-md" />}>
-              {current && (
-                <CodeEditor className="h-full" path={current.path} value={current.content} onChange={(v) => setDraft((d) => setContent(d, current.path, v))} onSave={() => dirty && void deploy()} />
-              )}
-            </Suspense>
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- dropping files is a shortcut; Upload files is the keyboard path
+        <section
+          className="overflow-hidden rounded-[12px] bg-surface shadow-[0_0_0_1px_var(--color-line)]"
+          aria-label="Code"
+          onDragOver={(e) => e.dataTransfer.types.includes("Files") && e.preventDefault()}
+          onDrop={(e) => {
+            if (!e.dataTransfer.files.length) return;
+            e.preventDefault();
+            void upload([...e.dataTransfer.files]);
+          }}
+        >
+          <FileList spec={draft} onOpen={openVSCode} onUpload={pickFiles} onChange={setDraft} />
+          <div className="border-t border-line p-2">
+            <Button variant="primary" size="lg" icon={VSCodeIcon} onClick={() => openVSCode()} className="w-full">
+              Open in VS Code
+            </Button>
           </div>
-          {/* Pointer-only grip; the keyboard path is the ui.functions.editor.height setting. */}
-          <div
-            aria-hidden
-            onPointerDown={onGrip}
-            onPointerMove={onGripMove}
-            onPointerUp={() => (drag.current = null)}
-            className="h-1.5 cursor-row-resize bg-transparent transition-colors hover:bg-tint/[0.06]"
-          />
-          <CheckBar check={shownCheck} dirty={dirty} fn={fn} />
+          <CheckBar check={shownCheck} dirty={dirty} fn={fn} busy={busy} />
         </section>
       )}
 
-      <Tabs value={sub} onChange={setSub} items={subs} aria-label="Function tools" />
+      <div className="flex items-center gap-1">
+        <Tabs
+          value={sub}
+          onChange={(v) => {
+            setSub(v);
+            setToolsOpen(true);
+          }}
+          items={subs}
+          aria-label="Function tools"
+          className="min-w-0 flex-1"
+        />
+        <IconButton
+          label={toolsOpen ? "Collapse the tools" : "Show the tools"}
+          icon={ChevronDown}
+          size="icon-sm"
+          aria-expanded={toolsOpen}
+          onClick={() => setToolsOpen((o) => !o)}
+          className={cn("shrink-0 transition-transform duration-200", !toolsOpen && "-rotate-90")}
+        />
+      </div>
+      <AnimatePresence initial={false}>
+        {toolsOpen && (
+          <motion.div key="tools" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={toolsSpring} className="-mx-1 overflow-hidden px-1">
       {sub === "test" && <TestPanel fn={fn} spec={draft} dirty={dirty} state={test} setState={setTest} />}
       {sub === "invocations" && (
         <InvocationsPanel
@@ -244,6 +298,9 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
       )}
       {sub === "logs" && <FunctionLogs fn={fn} />}
       {sub === "config" && <ConfigPanel envId={envId} fn={fn} spec={draft} setSpec={setDraft} runner={runnerView} />}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -256,28 +313,29 @@ function RunnerSelect({ runners, value, onChange }: { runners: FunctionRunnerVie
     badge: r.error ? "down" : !r.available ? "not installed" : r.isDefault ? "default" : undefined,
     badgeTone: r.error || !r.available ? ("warn" as const) : ("neutral" as const),
   }));
-  return <Select aria-label="Runner" className="w-56" value={value} onChange={onChange} items={items} placeholder={runners ? "No runner set up" : "Loading runners…"} />;
+  return <Select aria-label="Runner" className="w-56 min-w-0 shrink" value={value} onChange={onChange} items={items} placeholder={runners ? "No runner set up" : "Loading runners…"} />;
 }
 
+/** The deployed state, in the editor's status bar: opens the deployment. */
 function DeployState({ fn, busy }: { fn: FunctionView; busy: boolean }) {
   const d = fn.latest;
-  if (!d) return <span className="text-xs text-fg-subtle">Not deployed yet</span>;
+  if (!d) return <span className="min-w-0 flex-1 truncate text-fg-subtle">Not deployed yet</span>;
   const failed = d.state === "failed" || d.state === "crashed";
   return (
     <button
       type="button"
       onClick={() => openDeployment(fn.id, d.id)}
-      className={cn("k-ring flex h-7 items-center gap-1.5 rounded-sm px-2 text-xs transition-colors hover:bg-tint/[0.05]", failed ? "text-danger" : busy ? "text-building" : "text-fg-muted")}
+      className={cn("k-ring -mx-1 flex h-5 min-w-0 items-center gap-1.5 rounded-xs px-1 transition-colors hover:bg-tint/[0.05]", failed ? "text-danger" : busy ? "text-building" : "text-fg-subtle")}
     >
-      {busy ? <SpinnerClassic size={12} /> : failed ? <CircleAlert size={13} aria-hidden /> : <CircleCheck size={13} aria-hidden className="text-live" />}
-      <span className="tabular">
+      {busy ? <SpinnerClassic size={11} /> : failed ? <CircleAlert size={12} aria-hidden /> : <CircleCheck size={12} aria-hidden className="text-live" />}
+      <span className="truncate tabular">
         {busy ? `Deploying revision ${d.revision}…` : failed ? `Revision ${d.revision} failed` : `Revision ${fn.serving?.revision ?? d.revision} serving`}
       </span>
     </button>
   );
 }
 
-function CheckBar({ check, dirty, fn }: { check: Check; dirty: boolean; fn: FunctionView }) {
+function CheckBar({ check, dirty, fn, busy }: { check: Check; dirty: boolean; fn: FunctionView; busy: boolean }) {
   const errs = check.result?.errors ?? [];
   const warns = check.result?.warnings ?? [];
   const all = [...errs.map((m) => `Error: ${m}`), ...warns.map((m) => `Warning: ${m}`), ...(check.error ? [`Couldn't check: ${check.error}`] : [])];
@@ -297,6 +355,12 @@ function CheckBar({ check, dirty, fn }: { check: Check; dirty: boolean; fn: Func
               ? "No problems found"
               : "Edited";
   const tone = errs.length || check.error ? "text-danger" : warns.length ? "text-warning" : "text-fg-subtle";
+  if (!dirty)
+    return (
+      <div className="flex h-7 items-center gap-2 border-t border-line px-3 text-2xs">
+        <DeployState fn={fn} busy={busy} />
+      </div>
+    );
   return (
     <div className="flex h-7 items-center gap-2 border-t border-line px-3 text-2xs">
       <span className="grid size-3 place-items-center" aria-hidden>
@@ -310,81 +374,111 @@ function CheckBar({ check, dirty, fn }: { check: Check; dirty: boolean; fn: Func
   );
 }
 
-function FileStrip({ spec, current, onPick, onChange }: { spec: Spec; current: string | undefined; onPick(p: string): void; onChange(s: Spec, pick?: string): void }) {
+// The function's files as a Finder-style list. Editing happens in VS Code
+// (D122): a row opens it at that file; the menu renames, sets the entry,
+// downloads, replaces or deletes.
+function FileList({ spec, onOpen, onChange, onUpload }: { spec: Spec; onOpen(path?: string): void; onChange(s: Spec): void; onUpload(replace?: string): void }) {
   const files = spec.files ?? [];
+  const spring = useSpring("snappy");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [name, setName] = useState("");
   const err = renaming !== null ? pathError(name, files, renaming || undefined) : undefined;
+  const total = files.reduce((n, f) => n + fileSize(f), 0);
 
   const add = () => {
     const p = freshName(files, spec.entry);
-    onChange({ ...spec, files: [...files, { path: p, content: "" }], entry: spec.entry || p }, p);
+    onChange({ ...spec, files: [...files, { path: p, content: "" }], entry: spec.entry || p });
     setRenaming(p);
     setName(p);
   };
   const commit = () => {
     if (err && name.trim() !== renaming) toast({ title: "Kept the old name", description: err, tone: "info" });
-    if (renaming && !err && name.trim() !== renaming) onChange(renameFile(spec, renaming, name.trim()), name.trim());
+    if (renaming && !err && name.trim() !== renaming) onChange(renameFile(spec, renaming, name.trim()));
     setRenaming(null);
   };
   const remove = async (p: string) => {
     if (files.length <= 1) return toast({ title: "A function needs at least one file", description: "Add another file first, then delete this one.", tone: "info" });
     if (!(await confirm({ title: `Delete ${p}?`, body: "It is removed from the function with your next deploy.", confirmLabel: "Delete", danger: true }))) return;
-    const next = removeFile(spec, p);
-    onChange(next, next.files?.[0]?.path);
+    onChange(removeFile(spec, p));
   };
-  const menu = (p: string): MenuEntry[] => [
-    { kind: "item", label: "Rename", icon: FileCode2, onSelect: () => (setRenaming(p), setName(p)) },
-    { kind: "item", label: "Make it the entry file", icon: Star, disabled: spec.entry === p ? "It is the entry file" : false, onSelect: () => onChange({ ...spec, entry: p }) },
-    { kind: "item", label: "Copy contents", icon: Braces, onSelect: () => void copyText(files.find((f) => f.path === p)?.content ?? "", p) },
-    { kind: "separator" },
-    { kind: "item", label: "Delete", icon: Trash2, danger: true, onSelect: () => void remove(p) },
-  ];
+  const menu = (f: (typeof files)[number]): MenuEntry[] => {
+    const p = f.path;
+    const bin = isBinary(f);
+    return [
+      { kind: "item", label: "Open in VS Code", icon: VSCodeIcon, onSelect: () => onOpen(p) },
+      { kind: "separator" },
+      { kind: "item", label: "Rename", icon: FileCode2, onSelect: () => (setRenaming(p), setName(p)) },
+      { kind: "item", label: "Make it the entry file", icon: Star, disabled: spec.entry === p ? "It is the entry file" : bin ? "A binary file can't be the entry: import it from a .ts or .js file" : false, onSelect: () => onChange({ ...spec, entry: p }) },
+      bin
+        ? { kind: "item", label: "Download", icon: Download, onSelect: () => downloadFnFile(f) }
+        : { kind: "item", label: "Copy contents", icon: Braces, onSelect: () => void copyText(f.content, p) },
+      { kind: "item", label: bin ? "Replace with an upload…" : "Upload files…", icon: FileUp, onSelect: () => onUpload(bin ? p : undefined) },
+      { kind: "separator" },
+      { kind: "item", label: "Delete", icon: Trash2, danger: true, onSelect: () => void remove(p) },
+    ];
+  };
 
   return (
-    <div className="flex h-9 items-center gap-0.5 overflow-x-auto border-b border-line px-1.5" role="tablist" aria-label="Files">
-      {files.map((f) =>
-        renaming === f.path ? (
-            <input
-              key={f.path}
-              autoFocus
-              title={err}
-              aria-label="File name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onBlur={commit}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") commit();
-                if (e.key === "Escape") setRenaming(null);
-              }}
-              className={cn("k-ring h-6 w-36 rounded-xs bg-surface-2 px-2 font-mono text-[11px] text-fg outline-none", err && "shadow-[0_0_0_1px_var(--color-danger)]")}
-            />
-        ) : (
-          <FileChip key={f.path} path={f.path} entry={spec.entry === f.path} active={current === f.path} onPick={() => onPick(f.path)} onRename={() => (setRenaming(f.path), setName(f.path))} menu={() => menu(f.path)} />
-        ),
-      )}
-      <IconButton label="New file" icon={FilePlus2} size="icon-sm" onClick={add} />
+    <div>
+      <div className="flex h-9 items-center gap-1 border-b border-line pr-1.5 pl-3">
+        <span className="text-xs font-medium text-fg">Files</span>
+        <span className="text-2xs text-fg-subtle tabular">
+          {files.length} · {bytes(total, 1)}
+        </span>
+        <span className="flex-1" />
+        <IconButton label="New file" icon={FilePlus2} size="icon-sm" onClick={add} />
+        <Tip content="Upload files: binary files (.wasm, data) are kept as they are. You can also drop files here.">
+          <IconButton label="Upload files" icon={FileUp} size="icon-sm" onClick={() => onUpload()} />
+        </Tip>
+      </div>
+      <ul className="flex max-h-64 flex-col overflow-y-auto p-1" aria-label="Files">
+        <AnimatePresence initial={false}>
+          {files.map((f) => (
+            <motion.li key={f.path} layout="position" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} transition={spring}>
+              {renaming === f.path ? (
+                <input
+                  autoFocus
+                  title={err}
+                  aria-label="File name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  onBlur={commit}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commit();
+                    if (e.key === "Escape") setRenaming(null);
+                  }}
+                  className={cn("k-ring h-8 w-full rounded-sm bg-surface-2 px-2.5 font-mono text-xs text-fg outline-none", err && "shadow-[0_0_0_1px_var(--color-danger)]")}
+                />
+              ) : (
+                <FileRow path={f.path} size={bytes(fileSize(f), 1)} binary={isBinary(f)} entry={spec.entry === f.path} onOpen={() => onOpen(f.path)} onRename={() => (setRenaming(f.path), setName(f.path))} menu={() => menu(f)} />
+              )}
+            </motion.li>
+          ))}
+        </AnimatePresence>
+      </ul>
     </div>
   );
 }
 
-function FileChip({ path, entry, active, onPick, onRename, menu }: { path: string; entry: boolean; active: boolean; onPick(): void; onRename(): void; menu: () => MenuEntry[] }) {
+function FileRow({ path, size, binary, entry, onOpen, onRename, menu }: { path: string; size: string; binary: boolean; entry: boolean; onOpen(): void; onRename(): void; menu: () => MenuEntry[] }) {
   const onContextMenu = useContextMenu(menu);
+  const Icon = binary ? FileDigit : FileCode2;
   return (
     <button
       type="button"
-      role="tab"
-      aria-selected={active}
-      onClick={onPick}
+      onClick={onOpen}
       onDoubleClick={onRename}
       onContextMenu={onContextMenu}
-      className={cn(
-        "k-ring flex h-6 shrink-0 items-center gap-1.5 rounded-xs px-2 font-mono text-[11px] transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] active:scale-[0.97]",
-        active ? "bg-surface-3 text-fg" : "text-fg-muted hover:bg-tint/[0.05] hover:text-fg",
-      )}
+      title={binary ? `${path}: binary, kept as it is` : `Open ${path} in VS Code`}
+      className="k-ring group flex h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-left transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] hover:bg-tint/[0.05] active:scale-[0.99]"
     >
-      {entry && <Star size={10} aria-label="entry file" className="fill-current text-accent" />}
-      {path}
+      <Icon size={14} className={cn("shrink-0", entry ? "text-accent" : "text-fg-subtle")} aria-hidden />
+      <span className="min-w-0 truncate font-mono text-xs text-fg">{path}</span>
+      {entry && <span className="shrink-0 rounded-full bg-accent/12 px-1.5 py-px text-[10px] font-medium text-accent">entry</span>}
+      {binary && <span className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 py-px text-[10px] font-medium text-fg-muted">binary</span>}
+      <span className="flex-1" />
+      <span className="shrink-0 text-2xs text-fg-subtle tabular">{size}</span>
+      <ChevronRight size={13} aria-hidden className="shrink-0 -translate-x-1 text-fg-faint opacity-0 transition-[opacity,translate] duration-[calc(160ms*var(--k-dur,1))] group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:translate-x-0 group-focus-visible:opacity-100" />
     </button>
   );
 }

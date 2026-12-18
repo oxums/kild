@@ -38,6 +38,14 @@ func input(in []*aiv1.Message, tag string, store bool) []any {
 				if b.Text != "" {
 					out = append(out, map[string]any{"role": m.Role, "content": b.Text})
 				}
+			case aiv1.BlockType_BLOCK_TYPE_IMAGE:
+				if len(b.Data) > 0 {
+					out = append(out, map[string]any{"role": "user", "content": []any{map[string]any{"type": "input_image", "image_url": DataURL(b)}}})
+				}
+			case aiv1.BlockType_BLOCK_TYPE_DOCUMENT:
+				if len(b.Data) > 0 {
+					out = append(out, map[string]any{"role": "user", "content": []any{map[string]any{"type": "input_file", "filename": b.Name, "file_data": DataURL(b)}}})
+				}
 			case aiv1.BlockType_BLOCK_TYPE_TOOL_USE:
 				args := string(b.Input)
 				if args == "" {
@@ -163,6 +171,11 @@ func (a *adapter) streamResponses(ctx context.Context, t *turn, req *aiv1.Stream
 		var ev respEvent
 		if json.Unmarshal([]byte(data), &ev) != nil {
 			return nil
+		}
+		if ev.Type != "response.output_text.delta" { // reasoning, tool arguments…: an empty delta is Kild's sign of life (ai.turn.idle_timeout)
+			if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{}}}); err != nil {
+				return err
+			}
 		}
 		switch ev.Type {
 		case "response.output_text.delta":

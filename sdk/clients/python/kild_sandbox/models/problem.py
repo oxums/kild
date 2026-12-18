@@ -13,6 +13,7 @@ from typing import cast
 
 if TYPE_CHECKING:
   from ..models.conflict import Conflict
+  from ..models.dependent import Dependent
   from ..models.error_detail import ErrorDetail
 
 
@@ -30,6 +31,8 @@ class Problem:
             code (str | Unset): Stable machine-readable error code, e.g. not_found, conflict, confirmation_required.
             conflicts (list[Conflict] | None | Unset): For changeset conflicts: each clashing JSON Pointer with base, head
                 and mine values.
+            dependents (list[Dependent] | None | Unset): For has_dependents: the resources that wait for the one being
+                deleted (dependsOn).
             detail (str | Unset): A human-readable explanation specific to this occurrence of the problem.
             errors (list[ErrorDetail] | None | Unset): Optional list of individual error details
             instance (str | Unset): A URI reference that identifies the specific occurrence of the problem.
@@ -42,6 +45,7 @@ class Problem:
 
     code: str | Unset = UNSET
     conflicts: list[Conflict] | None | Unset = UNSET
+    dependents: list[Dependent] | None | Unset = UNSET
     detail: str | Unset = UNSET
     errors: list[ErrorDetail] | None | Unset = UNSET
     instance: str | Unset = UNSET
@@ -56,6 +60,7 @@ class Problem:
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.conflict import Conflict
+        from ..models.dependent import Dependent
         from ..models.error_detail import ErrorDetail
         code = self.code
 
@@ -71,6 +76,19 @@ class Problem:
 
         else:
             conflicts = self.conflicts
+
+        dependents: list[dict[str, Any]] | None | Unset
+        if isinstance(self.dependents, Unset):
+            dependents = UNSET
+        elif isinstance(self.dependents, list):
+            dependents = []
+            for dependents_type_0_item_data in self.dependents:
+                dependents_type_0_item = dependents_type_0_item_data.to_dict()
+                dependents.append(dependents_type_0_item)
+
+
+        else:
+            dependents = self.dependents
 
         detail = self.detail
 
@@ -106,6 +124,8 @@ class Problem:
             field_dict["code"] = code
         if conflicts is not UNSET:
             field_dict["conflicts"] = conflicts
+        if dependents is not UNSET:
+            field_dict["dependents"] = dependents
         if detail is not UNSET:
             field_dict["detail"] = detail
         if errors is not UNSET:
@@ -128,6 +148,7 @@ class Problem:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.conflict import Conflict
+        from ..models.dependent import Dependent
         from ..models.error_detail import ErrorDetail
         d = dict(src_dict)
         code = d.pop("code", UNSET)
@@ -155,6 +176,31 @@ class Problem:
             return cast(list[Conflict] | None | Unset, data)
 
         conflicts = _parse_conflicts(d.pop("conflicts", UNSET))
+
+
+        def _parse_dependents(data: object) -> list[Dependent] | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                dependents_type_0 = []
+                _dependents_type_0 = data
+                for dependents_type_0_item_data in (_dependents_type_0):
+                    dependents_type_0_item = Dependent.from_dict(dependents_type_0_item_data)
+
+
+
+                    dependents_type_0.append(dependents_type_0_item)
+
+                return dependents_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[Dependent] | None | Unset, data)
+
+        dependents = _parse_dependents(d.pop("dependents", UNSET))
 
 
         detail = d.pop("detail", UNSET)
@@ -197,6 +243,7 @@ class Problem:
         problem = cls(
             code=code,
             conflicts=conflicts,
+            dependents=dependents,
             detail=detail,
             errors=errors,
             instance=instance,

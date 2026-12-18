@@ -15,6 +15,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/ai"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/component"
@@ -25,6 +26,7 @@ import (
 	"github.com/lu2000luk/kild/core/store"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	"github.com/lu2000luk/kild/plugins/source/github"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 // ---- component.Store over core/store ----
@@ -222,6 +224,9 @@ type ComponentView struct {
 	UpdatedAt    time.Time            `json:"updatedAt"`
 	Agent        bool                 `json:"agent,omitempty" doc:"Run by the kild agent (root) on this host, id agent:<name>. Its lifecycle follows the agent (systemctl restart kild-agent); configure goes through the agent."`
 	ConfigNote   string               `json:"configNote,omitempty" doc:"Set when the config can't be changed here: why, and how to change it."`
+	Fix          string               `json:"fix,omitempty" doc:"Set when this instance can't work where it runs: why, and the steps that fix it."`
+	// Requirements is filled by GET /v1/components/{id} only (D114).
+	Requirements *require.RequirementReport `json:"requirements,omitempty" doc:"The programs its component needs on the host it runs on, checked there, with the install commands. GET /v1/components/{id} only."`
 
 	// Support tier and origin (D99).
 	Tier    component.Tier        `json:"tier,omitempty" doc:"Published support tier: official, verified, community or experimental."`
@@ -278,7 +283,22 @@ func (s *Server) componentView(ctx context.Context, snap component.Snapshot, rec
 	if info, err := s.host.Describe(ctx, snap.Component); err == nil { // cached after the first call
 		v.Tier, v.Package = info.Tier, info.Package
 	}
+	if _, ok := s.agent.(agentComponents); ok && slices.Contains(agent.HostSide, snap.Component) {
+		v.Fix = fmt.Sprintf("%s needs root (containerd's socket, mounts, namespaces), but this instance runs inside the unprivileged Kild server. "+
+			"Delete it and add %s again in Settings → Components: with the kild agent running, Kild now creates it under the agent (as agent:%s).", snap.Component, snap.Component, agentName(snap.Component, nil))
+	}
 	return v
+}
+
+// agentName is a free name on the agent for a new instance of component: its short id ("gvisor"), then "gvisor-2"…
+// Sandboxes find the agent's gVisor as agent:gvisor without setting sandbox.backend.
+func agentName(componentID string, taken []*agentv1.ComponentInstance) string {
+	_, base, _ := strings.Cut(componentID, "/")
+	name := base
+	for n := 2; slices.ContainsFunc(taken, func(ci *agentv1.ComponentInstance) bool { return ci.Name == name }); n++ {
+		name = fmt.Sprintf("%s-%d", base, n)
+	}
+	return name
 }
 
 // ---- components the kild agent runs ----
@@ -287,6 +307,7 @@ func (s *Server) componentView(ctx context.Context, snap component.Snapshot, rec
 type agentComponents interface {
 	Components(ctx context.Context) ([]*agentv1.ComponentInstance, error)
 	PutComponent(ctx context.Context, name, component string, cfg []byte) (*agentv1.ComponentInstance, error)
+	DeleteComponent(ctx context.Context, name string) error
 }
 
 var setAgentTimeout = config.NewDuration("api.components.agent_timeout", 3*time.Second,
@@ -388,6 +409,24 @@ func (s *Server) configureAgent(ctx context.Context, id string, cfg json.RawMess
 			err.Error()+". Nothing changed; fix the field it names and save again.")
 	}
 	return s.agentView(ctx, id)
+}
+
+// createOnAgent creates a host-side component (c/gvisor, v/nfs…) under the root agent: in the unprivileged server it
+// couldn't reach containerd or mount anything.
+func (s *Server) createOnAgent(ctx context.Context, ac agentComponents, componentID string, cfg json.RawMessage) (ComponentView, error) {
+	cctx, cancel := context.WithTimeout(ctx, setAgentTimeout.Get(s.cfg, config.Instance))
+	list, err := ac.Components(cctx)
+	cancel()
+	if err != nil {
+		return ComponentView{}, problem(http.StatusServiceUnavailable, "agent_unreachable", "The kild agent isn't answering",
+			componentID+" needs root, so it runs under the kild agent, which didn't answer ("+err.Error()+"). Check it: sudo systemctl status kild-agent; start it: sudo systemctl start kild-agent")
+	}
+	name := agentName(componentID, list)
+	if _, err := ac.PutComponent(ctx, name, componentID, cfg); err != nil {
+		return ComponentView{}, problem(http.StatusUnprocessableEntity, "invalid_config", "The agent refused this component",
+			err.Error()+". Nothing was created; fix the field it names and try again.")
+	}
+	return s.agentView(ctx, deploy.AgentPrefix+name)
 }
 
 // bridgeComponents turns host events into live events: state changes are
@@ -592,6 +631,7 @@ func (s *Server) handOverDefault(ctx context.Context, id, newDefault string) err
 
 func (s *Server) registerComponents() {
 	tags := []string{"Components"}
+	s.registerRequirements()
 	huma.Register(s.api, huma.Operation{OperationID: "list-components", Method: http.MethodGet, Path: "/v1/components", Tags: tags,
 		Summary: "Component instances (admins)", Description: "The server's instances, then (with an agent) the ones the kild agent runs as root: agent:container, agent:bridge, agent:dir (`agent` set)."},
 		func(ctx context.Context, _ *empty) (*struct{ Body []ComponentView }, error) {
@@ -615,12 +655,13 @@ func (s *Server) registerComponents() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "list-component-catalog", Method: http.MethodGet, Path: "/v1/components/catalog", Tags: tags,
-		Summary: "Components that can be instantiated", Description: "Each with its config schema and defaults for the create form."},
+		Summary: "Components that can be instantiated", Description: "Each with its config schema and defaults for the create form, and what it needs from the host it would run on (requirements, D114): " +
+			"each program met or missing with the complete install command for that host. GET /v1/components/catalog/requirements checks one again."},
 		func(ctx context.Context, _ *empty) (*struct{ Body []component.CatalogEntry }, error) {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body []component.CatalogEntry }{s.host.Catalog(ctx)}, nil
+			return &struct{ Body []component.CatalogEntry }{s.withRequirements(ctx, s.host.Catalog(ctx))}, nil
 		})
 
 	type createIn struct {
@@ -632,10 +673,18 @@ func (s *Server) registerComponents() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-component", Method: http.MethodPost, Path: "/v1/components", Tags: tags,
-		Summary: "Create a component instance", Description: "Validates the config, stores the instance and starts it. Invalid config answers 422 with each field error.", DefaultStatus: http.StatusCreated},
+		Summary: "Create a component instance", Description: "Validates the config, stores the instance and starts it. Invalid config answers 422 with each field error. " +
+			"Components that need root (c/gvisor, v/nfs and the rest the agent runs) are created under the kild agent when one runs, as agent:<short id> (agent:gvisor, then agent:gvisor-2…).", DefaultStatus: http.StatusCreated},
 		func(ctx context.Context, in *createIn) (*struct{ Body ComponentView }, error) {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
+			}
+			if ac, ok := s.agent.(agentComponents); ok && slices.Contains(agent.HostSide, in.Body.Component) {
+				v, err := s.createOnAgent(ctx, ac, in.Body.Component, in.Body.Config)
+				if err != nil {
+					return nil, s.fail(err)
+				}
+				return &struct{ Body ComponentView }{v}, nil
 			}
 			snap, err := s.host.Create(ctx, component.CreateRequest{ID: domain.NewID(domain.PrefixComponent), Component: in.Body.Component, Name: in.Body.Name, Config: in.Body.Config})
 			if err != nil {
@@ -666,6 +715,7 @@ func (s *Server) registerComponents() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			v.Requirements, _ = s.componentRequirements(ctx, v.Component, false)
 			out := &detail{}
 			out.Body.Instance, out.Body.Transitions = v, []ComponentTransition{}
 			return out, nil
@@ -677,6 +727,7 @@ func (s *Server) registerComponents() {
 		rec, _ := s.st.GetComponentInstance(ctx, id)
 		out := &detail{}
 		out.Body.Instance, out.Body.Transitions = s.componentView(ctx, snap, rec), s.comps.list(id)
+		out.Body.Instance.Requirements, _ = s.componentRequirements(ctx, snap.Component, false)
 		return out, nil
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-component", Method: http.MethodGet, Path: "/v1/components/{id}", Tags: tags,
@@ -739,8 +790,9 @@ func (s *Server) registerComponents() {
 
 	type testOut struct {
 		Body struct {
-			OK      bool   `json:"ok"`
-			Message string `json:"message"`
+			OK      bool           `json:"ok"`
+			Message string         `json:"message"`
+			Steps   []PublishCheck `json:"steps" doc:"Each check the component ran, with its fix when it failed (components that report steps)."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "test-component", Method: http.MethodPost, Path: "/v1/components/{id}/test", Tags: tags,
@@ -758,11 +810,16 @@ func (s *Server) registerComponents() {
 			}
 			res, err := s.host.TestConfig(ctx, snap.Component, in.ID, in.Body.Config)
 			out := &testOut{}
+			out.Body.Steps = []PublishCheck{}
 			if err != nil {
 				out.Body.Message = err.Error()
 				return out, nil
 			}
 			out.Body.OK, out.Body.Message = res.GetOk(), res.GetMessage()
+			out.Body.Steps = []PublishCheck{}
+			if len(res.GetSteps()) > 0 {
+				out.Body.Steps = stepsToChecks(res)
+			}
 			return out, nil
 		})
 
@@ -888,13 +945,28 @@ func (s *Server) registerComponents() {
 		Confirm string `query:"confirm" doc:"The instance's exact name."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "delete-component", Method: http.MethodDelete, Path: "/v1/components/{id}", Tags: tags,
-		Summary: "Drain, stop and delete a component instance", Description: "Needs ?confirm=<instance name>. Deleting a model provider (ai/*) also deletes every person's own key for it (PUT /v1/ai/providers/{id}/key), in the same transaction; GET /v1/ai/providers shows admins how many (ownKeyCount).", DefaultStatus: http.StatusNoContent},
+		Summary: "Drain, stop and delete a component instance", Description: "Needs ?confirm=<instance name>. An agent:<name> instance added this way is deleted through the agent; its defaults (agent:container, agent:bridge, agent:dir) can't be. Deleting a model provider (ai/*) also deletes every person's own key for it (PUT /v1/ai/providers/{id}/key), in the same transaction; GET /v1/ai/providers shows admins how many (ownKeyCount).", DefaultStatus: http.StatusNoContent},
 		func(ctx context.Context, in *delIn) (*empty, error) {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			if err := agentManaged(in.ID, "delete"); err != nil {
-				return nil, s.fail(err)
+			if name, ok := strings.CutPrefix(in.ID, deploy.AgentPrefix); ok {
+				for _, k := range deploy.AgentKinds { // the defaults deployments run on: they follow the agent
+					if def, _ := deploy.AgentInstance(k); def == in.ID {
+						return nil, s.fail(agentManaged(in.ID, "delete"))
+					}
+				}
+				if in.Confirm != name {
+					return nil, confirmRequired(fmt.Sprintf("Deleting component “%s”", name), fmt.Sprintf("?confirm=%s (the instance name)", name))
+				}
+				ac, ok := s.agent.(agentComponents)
+				if !ok {
+					return nil, s.fail(agentManaged(in.ID, "delete"))
+				}
+				if err := ac.DeleteComponent(ctx, name); err != nil {
+					return nil, problem(http.StatusBadGateway, "agent_refused", "The kild agent didn't delete it", err.Error())
+				}
+				return nil, nil
 			}
 			snap, err := s.host.Get(in.ID)
 			if err != nil {

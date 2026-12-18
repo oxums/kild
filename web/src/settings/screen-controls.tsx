@@ -11,6 +11,7 @@ import { Slider } from "@/ui/slider";
 import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
 import { AiWidget } from "./ai/controls";
+import { InstanceControl } from "./instance-control";
 import { exactHuman, formatHuman, humanUnit, parseHuman } from "./number-format";
 import type { SettingDef } from "./types";
 
@@ -21,6 +22,8 @@ const HEX = /^#[0-9a-f]{6}$/i;
 /** scope: the raw ?scope= the screen edits at (the AI widgets list what resolves there). */
 export function SettingControl({ def, value, onChange, id, scope }: { def: SettingDef; value: unknown; onChange: Change; id: string; scope?: string }) {
   if (def.widget?.startsWith("ai-")) return <AiWidget def={def} value={value} onChange={onChange} id={id} scope={scope} />;
+  if (def.widget?.startsWith("instance:"))
+    return <InstanceControl def={def} value={value} onChange={onChange} id={id} fallback={<TextControl id={id} value={String(value ?? "")} onChange={onChange} />} />;
   switch (def.kind) {
     case "bool":
       return <Switch id={id} aria-label={def.title} checked={!!value} onCheckedChange={(v) => onChange(v)} />;

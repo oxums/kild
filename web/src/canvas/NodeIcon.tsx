@@ -3,6 +3,7 @@
 // inline (it takes the colour), SVGL as the logo image. A logo SVGL doesn't have
 // (or a resource without an icon) is a brand-tinted monogram tile; the `brands`
 // table also feeds wire colours (brand.ts).
+import type { LucideIcon } from "lucide-react";
 import { useEffect, useSyncExternalStore } from "react";
 import type { Icon } from "@/api/types";
 import { cn } from "@/lib/cn";
@@ -141,6 +142,19 @@ export function NodeIcon({ icon, name, size = 20, className }: { icon: Icon | un
   if (kind === "upload")
     return <img alt="" src={icon!.value} width={size} height={size} className={cn("shrink-0 rounded-[22%] object-cover", className)} />;
   return <Tile icon={icon} name={name} size={size} className={className} />;
+}
+
+const brandIcons = new Map<string, LucideIcon>();
+/** A brand logo drawn like a menu row's or button's icon (as emojiIcon does for emojis). Lucide-only props are ignored. */
+export function brandIcon(slug: string): LucideIcon {
+  let C = brandIcons.get(slug);
+  if (!C) {
+    const Logo = ({ size = 14 }: { size?: number }) => <NodeIcon icon={{ kind: "svgl", value: slug }} name={brands[slug]?.name ?? slug} size={size + 2} />;
+    Logo.displayName = `Brand(${slug})`;
+    C = Logo as unknown as LucideIcon;
+    brandIcons.set(slug, C);
+  }
+  return C;
 }
 
 function SvglIcon({ icon, name, size, className }: { icon: Icon; name: string; size: number; className?: string }) {

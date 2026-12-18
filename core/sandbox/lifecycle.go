@@ -12,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
@@ -24,11 +25,11 @@ type SandboxCreate struct {
 	Name           string            `json:"name,omitempty" maxLength:"63" doc:"Display name. Default: the id's last characters."`
 	Image          string            `json:"image,omitempty" maxLength:"500" doc:"Image to start from. Default: sandbox.image. Ignored with snapshot."`
 	Snapshot       string            `json:"snapshot,omitempty" doc:"Start from this snapshot instead: its memory and files, exactly as they were."`
-	CPU            float64           `json:"cpu,omitempty" minimum:"0" doc:"vCPUs. Default: sandbox.cpu.default; at most sandbox.cpu.max."`
-	MemoryBytes    int64             `json:"memoryBytes,omitempty" minimum:"0" doc:"Default: sandbox.memory.default; at most sandbox.memory.max."`
-	Network        string            `json:"network,omitempty" enum:"isolated,private,none," doc:"Default: sandbox.network."`
+	CPU            float64           `json:"cpu,omitempty" minimum:"0" doc:"vCPUs. Default: sandbox.cpu.default (with snapshot: the snapshot's); at most sandbox.cpu.max."`
+	MemoryBytes    int64             `json:"memoryBytes,omitempty" minimum:"0" doc:"Default: sandbox.memory.default (with snapshot: the snapshot's, and never less); at most sandbox.memory.max."`
+	Network        string            `json:"network,omitempty" enum:"isolated,private,none," doc:"Default: sandbox.network (with snapshot: the snapshot's; a snapshot saved with none cannot start networked, nor the other way round)."`
 	TimeoutSeconds int               `json:"timeoutSeconds,omitempty" minimum:"0" doc:"Lifetime before sandbox.timeout_action. Default: sandbox.timeout; at most sandbox.timeout_max."`
-	Env            map[string]string `json:"env,omitempty" doc:"Environment variables of its main process and every command."`
+	Env            map[string]string `json:"env,omitempty" doc:"Environment variables of its main process and every command. With snapshot: every command gets them, but the restored main process keeps the environment it was saved with."`
 	Metadata       map[string]string `json:"metadata,omitempty" doc:"Your own key/values, returned as given."`
 }
 
@@ -55,7 +56,10 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 		if snap.EnvironmentID != env.ID {
 			return nil, problem(404, "not_found", "No such snapshot here", req.Snapshot+" belongs to another environment.")
 		}
-		rec.Image, rec.Backend, rec.FromSnapshot = snap.Image, snap.Backend, snap.ID
+		if err := m.restorable(snap, req); err != nil {
+			return nil, err
+		}
+		rec.Image, rec.Backend, rec.FromSnapshot, rec.Command = snap.Image, snap.Backend, snap.ID, snap.Command
 		rec.CPU, rec.MemoryBytes = firstNonZero(rec.CPU, snap.CPU), firstNonZero(rec.MemoryBytes, snap.MemoryBytes)
 		rec.Network = firstNonZero(rec.Network, snap.Network)
 		rec.Message = "Starting from snapshot " + snap.Name
@@ -177,11 +181,42 @@ func failMessage(err error, timeout time.Duration) string {
 	if errors.Is(err, context.DeadlineExceeded) {
 		return fmt.Sprintf("It did not start within %s (sandbox.create_timeout): the image pull or the start took too long. Try a smaller image, or raise the setting.", timeout)
 	}
+	if msg, ok := restoreMismatch(err.Error()); ok {
+		return msg
+	}
 	var p *Problem
 	if errors.As(err, &p) {
 		return p.Title + ". " + p.Detail
 	}
 	return err.Error()
+}
+
+// runsc's restore spec validation: `"Args" does not match: checkpoint [...], restore [...]`.
+var reMismatch = regexp.MustCompile(`"([A-Za-z.]+)" does not match: checkpoint (.*?), restore (.*)$`)
+
+// restoreMismatch turns runsc's restore validation error into what, why and the fix.
+func restoreMismatch(msg string) (string, bool) {
+	m := reMismatch.FindStringSubmatch(msg)
+	if m == nil {
+		return "", false
+	}
+	fix := "Change it back, or start a new sandbox from the image instead."
+	switch m[1] {
+	case "Args":
+		fix = "Set sandbox.command back to what it was when the snapshot was taken, or start from the image instead."
+	case "Mounts":
+		fix = "Start it with the snapshot's network (none and isolated/private mount different files), and keep shmSizeMiB and the network component as they were; or start from the image instead."
+	case "Cwd", "User":
+		fix = "The image changed under its tag since the snapshot: start from the image instead."
+	case "Rlimits":
+		fix = "Set noFile in the backend's settings back to what it was, or start from the image instead."
+	case "Capabilities", "ApparmorProfile", "NoNewPrivileges":
+		fix = "Set capabilities and apparmorProfile in the backend's settings back to what they were, or start from the image instead."
+	case "UIDMappings", "GIDMappings":
+		fix = "Turn off userNamespaces in the backend's settings (each sandbox gets its own ID range, so none ever matches), or start from the image instead."
+	}
+	return fmt.Sprintf("This snapshot was saved with different sandbox settings (%s: saved %s, now %s), and gVisor only restores into an identical sandbox. %s",
+		m[1], strings.TrimSpace(m[2]), strings.TrimSpace(m[3]), fix), true
 }
 
 // start attaches the network and applies the workload.
@@ -204,8 +239,16 @@ func (m *Manager) start(ctx context.Context, rec *record, env map[string]string)
 		Network:     join,
 		RestoreFrom: rec.FromSnapshot,
 	}
-	if cmd := setCommand.Get(m.cfg, rec.env().chain()); cmd != "" && rec.FromSnapshot == "" {
-		spec.Process = &containerv1.Process{Command: []string{"/bin/sh", "-c", cmd}}
+	// A restore must repeat the saved argv (runsc rejects any other), so it comes
+	// from the snapshot; older snapshots without one fall back to sandbox.command.
+	if rec.Command == nil {
+		rec.Command = []string{}
+		if cmd := setCommand.Get(m.cfg, rec.env().chain()); cmd != "" {
+			rec.Command = []string{"/bin/sh", "-c", cmd}
+		}
+	}
+	if len(rec.Command) > 0 {
+		spec.Process = &containerv1.Process{Command: rec.Command}
 	}
 	res, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
 	if err != nil {
@@ -372,6 +415,12 @@ func (m *Manager) Delete(ctx context.Context, id string) error {
 
 func (m *Manager) destroy(ctx context.Context, rec *record) error {
 	c, err := m.comps.Container(rec.Backend)
+	if errors.Is(err, component.ErrNotFound) {
+		// The instance is gone, so nothing can run on it: forget the record.
+		m.log.Warn("sandbox: its backend no longer exists; deleting only the record", "sandbox", rec.ID, "backend", rec.Backend)
+		m.detach(ctx, rec)
+		return m.remove(ctx, rec)
+	}
 	if err != nil {
 		return backendErr("delete the sandbox", rec.Backend, err)
 	}
@@ -426,8 +475,8 @@ func (m *Manager) TakeSnapshot(ctx context.Context, id, name, actor string) (*Sa
 	if err != nil {
 		return nil, backendErr("snapshot", rec.Backend, err)
 	}
-	snap := &SandboxSnapshot{ID: domain.NewID("sbsnap"), SandboxID: rec.ID, EnvironmentID: rec.EnvironmentID, ProjectID: rec.ProjectID, Name: name, Image: rec.Image,
-		Backend: rec.Backend, CPU: rec.CPU, MemoryBytes: rec.MemoryBytes, Network: rec.Network, CreatedBy: actor, CreatedAt: m.o.Now().UTC()}
+	snap := &snapRecord{SandboxSnapshot: SandboxSnapshot{ID: domain.NewID("sbsnap"), SandboxID: rec.ID, EnvironmentID: rec.EnvironmentID, ProjectID: rec.ProjectID, Name: name, Image: rec.Image,
+		Backend: rec.Backend, CPU: rec.CPU, MemoryBytes: rec.MemoryBytes, Network: rec.Network, CreatedBy: actor, CreatedAt: m.o.Now().UTC()}, Command: rec.Command}
 	if snap.Name == "" {
 		snap.Name = rec.Name + " " + snap.CreatedAt.Format("2006-01-02 15:04")
 	}
@@ -436,20 +485,40 @@ func (m *Manager) TakeSnapshot(ctx context.Context, id, name, actor string) (*Sa
 		return nil, backendErr("snapshot", rec.Backend, err)
 	}
 	snap.SizeBytes = int64(res.Msg.GetCheckpoint().GetSizeBytes()) //nolint:gosec // sizes fit
+	snap.ImageDigest = res.Msg.GetCheckpoint().GetImageDigest()
 	err = m.st.Tx(ctx, func(tx store.Tx) error {
 		if err := tx.PutRecord(ctx, &store.Record{Kind: KindSnapshot, ID: snap.ID, Scope: "environment", ScopeID: snap.EnvironmentID, Data: mustJSON(snap)}); err != nil {
 			return err
 		}
-		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(snap.EnvironmentID), "sandbox.snapshot.updated", snap.ID, snap))
+		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(snap.EnvironmentID), "sandbox.snapshot.updated", snap.ID, snap.SandboxSnapshot))
 	})
 	if err != nil {
 		_, _ = c.DeleteCheckpoint(context.WithoutCancel(ctx), connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: snap.ID}))
 		return nil, err
 	}
-	return snap, nil
+	return &snap.SandboxSnapshot, nil
 }
 
-func (m *Manager) loadSnapshot(ctx context.Context, id string) (*SandboxSnapshot, error) {
+// restorable refuses, up front, a start from snap that cannot work: its
+// backend is gone, or the request asks for less memory or another mount set
+// than gVisor saved (it only restores into an identical sandbox).
+func (m *Manager) restorable(snap *snapRecord, req SandboxCreate) error {
+	if _, err := m.comps.Container(snap.Backend); errors.Is(err, component.ErrNotFound) {
+		return problem(409, "snapshot_unreachable", "This snapshot's backend is gone",
+			fmt.Sprintf("Snapshot %s was saved on %s, which no longer exists, so its saved memory and files cannot be reached. Delete the snapshot, and take a new one from a sandbox on a current backend.", snap.Name, snap.Backend))
+	}
+	if req.MemoryBytes > 0 && req.MemoryBytes < snap.MemoryBytes {
+		return problem(422, "too_small", "Less memory than the snapshot",
+			fmt.Sprintf("Snapshot %s was saved with %d MiB of memory, and its saved memory needs at least that. Ask for %d bytes or more, or leave memory empty to use the snapshot's.", snap.Name, snap.MemoryBytes>>20, snap.MemoryBytes))
+	}
+	if req.Network != "" && (req.Network == NetNone) != (snap.Network == NetNone) {
+		return problem(422, "network_mismatch", "This snapshot cannot change its network",
+			fmt.Sprintf("Snapshot %s was saved with network %s. gVisor only restores into a sandbox with the same mounts, and a networked sandbox has an /etc/resolv.conf a sandbox without network lacks. Leave network empty to use the snapshot's, or start from the image instead.", snap.Name, snap.Network))
+	}
+	return nil
+}
+
+func (m *Manager) loadSnapshot(ctx context.Context, id string) (*snapRecord, error) {
 	r, err := m.st.GetRecord(ctx, KindSnapshot, id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -457,7 +526,7 @@ func (m *Manager) loadSnapshot(ctx context.Context, id string) (*SandboxSnapshot
 		}
 		return nil, err
 	}
-	var s SandboxSnapshot
+	var s snapRecord
 	if err := json.Unmarshal(r.Data, &s); err != nil {
 		return nil, err
 	}
@@ -466,7 +535,11 @@ func (m *Manager) loadSnapshot(ctx context.Context, id string) (*SandboxSnapshot
 
 // GetSnapshot loads a snapshot (callers check access on its environment).
 func (m *Manager) GetSnapshot(ctx context.Context, id string) (*SandboxSnapshot, error) {
-	return m.loadSnapshot(ctx, id)
+	s, err := m.loadSnapshot(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &s.SandboxSnapshot, nil
 }
 
 // Snapshots lists an environment's snapshots, newest first.

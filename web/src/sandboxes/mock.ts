@@ -6,7 +6,8 @@ import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
-import type { ExecChunk, Sandbox, SandboxCreate, SandboxesApi, SandboxExec, SandboxExecResult, SandboxSnapshot } from "./api";
+import type { ExecChunk, Sandbox, SandboxCreate, SandboxesApi, SandboxExec, SandboxExecResult, SandboxMetrics, SandboxMetricsRange, SandboxSnapshot } from "./api";
+import { mockPorts, refreshPorts } from "./ports-mock";
 
 const HOUR = 3_600_000;
 const MAX_PER_ENV = 20; // sandbox.max_per_environment
@@ -71,6 +72,7 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
   };
   const save = (s: Sandbox) => {
     s.updatedAt = new Date().toISOString();
+    refreshPorts(s); // exposed ports follow the sandbox (ports-mock.ts)
     emit(s.environmentId, "sandbox.updated", s.id, s);
     return clone(s);
   };
@@ -88,6 +90,31 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
   const after = (ms: number, f: () => void) => setTimeout(f, ms);
 
   return {
+    ...mockPorts({ find, save, wait }),
+    async defaults(envId) {
+      await wait();
+      env(envId);
+      const box = (tag: string) => `cr.hf.co/lu2000luk/boxes:${tag}`;
+      return {
+        presets: [
+          { name: "Alpine", image: box("base-alpine") },
+          { name: "Ubuntu", image: box("base-ubuntu") },
+          { name: "Debian", image: box("base-debian") },
+          { name: "Nix", image: box("base-nix") },
+        ],
+        morePresets: [
+          { name: "AI · Ubuntu", image: box("ai-ubuntu") },
+          { name: "AI · Debian", image: box("ai-debian") },
+          { name: "AI · NixOS", image: box("ai-nixos") },
+          { name: "Build · Debian", image: box("build-debian") },
+        ],
+        image: box("base-alpine"),
+        cpu: 1,
+        memoryBytes: 2 ** 30,
+        network: "isolated",
+        timeoutSeconds: 3600,
+      };
+    },
     async list(envId) {
       await wait();
       env(envId);
@@ -107,7 +134,7 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
         environmentId: envId,
         projectId: e.projectId,
         name: body.name || id.slice(-6),
-        image: snap?.image ?? (body.image || "docker.io/library/ubuntu:24.04"),
+        image: snap?.image ?? (body.image || "cr.hf.co/lu2000luk/boxes:base-alpine"),
         state: "creating",
         message: snap ? `Starting from snapshot ${snap.name}` : "Starting",
         backend: "c/gvisor",
@@ -225,6 +252,7 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
         memoryBytes: s.memoryBytes,
         network: s.network,
         sizeBytes: 180_000_000 + Math.round(Math.random() * 60_000_000),
+        imageDigest: `sha256:${Array.from({ length: 64 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("")}`,
         createdBy: "usr_mock",
         createdAt: now.toISOString(),
       };
@@ -239,5 +267,36 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
       holder.sandboxSnapshots = snaps().filter((x) => x !== snap);
       emit(snap.environmentId, "sandbox.snapshot.deleted", id, { id });
     },
+    async metrics(id, range) {
+      await wait();
+      return mockMetrics(find(id), range, Date.now());
+    },
   };
+}
+
+const RANGE_MS: Record<SandboxMetricsRange, number> = { "1m": 6e4, "5m": 3e5, "10m": 6e5, "30m": 18e5, "1h": 36e5 };
+
+/** 120 plausible points over the range: zero before it booted, flat while it isn't running. */
+export function mockMetrics(s: Pick<Sandbox, "id" | "state" | "createdAt" | "memoryBytes" | "cpu">, range: SandboxMetricsRange, now: number): SandboxMetrics {
+  const n = 120;
+  const span = RANGE_MS[range];
+  const born = Date.parse(s.createdAt);
+  const seed = [...s.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const wave = (t: number, p: number, k: number) => 0.5 + 0.5 * Math.sin(t / p + ((seed >> k) & 63));
+  const out: SandboxMetrics = { t: [], cpu: [], mem: [], rx: [], tx: [], ioRead: [], ioWrite: [], pids: [], memLimit: s.memoryBytes, live: s.state === "running" };
+  for (let i = 0; i < n; i++) {
+    const t = Math.round(now - span + (span * (i + 1)) / n);
+    const on = t >= born && s.state === "running";
+    const load = on ? wave(t, 41_000, 1) * wave(t, 7_000, 3) : 0;
+    out.t!.push(t);
+    out.cpu!.push(on ? s.cpu * (0.03 + 0.6 * load) : 0);
+    out.mem!.push(on ? Math.round(s.memoryBytes * (0.18 + 0.25 * wave(t, 90_000, 5))) : 0);
+    out.rx!.push(on ? Math.round(2_000 + 400_000 * load) : 0);
+    out.tx!.push(on ? Math.round(800 + 90_000 * load) : 0);
+    out.ioRead!.push(on ? Math.round(150_000 * load * wave(t, 13_000, 7)) : 0);
+    out.ioWrite!.push(on ? Math.round(60_000 * wave(t, 23_000, 9)) : 0);
+    out.pids!.push(on ? Math.round(6 + 30 * load) : 0);
+  }
+  if (!out.live) out.reason = s.state === "paused" ? "It is paused: nothing runs until it is resumed." : undefined;
+  return out;
 }

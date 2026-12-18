@@ -132,6 +132,8 @@ func init() {
 	for _, verb := range []struct{ use, short, done string }{
 		{"sleep", "Put a running service to sleep now; the next request wakes it", "is asleep. The next request or TCP connection wakes it."},
 		{"wake", "Wake a sleeping service and wait until it serves", "is awake and serving."},
+		{"pause", "Pause a running service or function until you resume it (nothing wakes it on a request)", "is paused. Its domains show the Paused page; new deploys stay paused. Resume: kild resume"},
+		{"resume", "Resume a paused service or function and wait until it serves", "is running again."},
 	} {
 		root.AddCommand(cli(clientFlags(&cobra.Command{
 			Use: verb.use + " [service]", Short: verb.short,
@@ -140,6 +142,11 @@ func init() {
 				s, err := resolveService(cmd, first(args))
 				if err != nil {
 					return err
+				}
+				if verb.use == "pause" {
+					if ok, err := mustConfirm("pause", "Pause "+s.name+"? It stops serving until you resume it.", "kild pause "+s.name); err != nil || !ok {
+						return err
+					}
 				}
 				var d json.RawMessage
 				if err := s.c.do(cmd.Context(), http.MethodPost, resPath(s, "/"+verb.use), nil, nil, &d); err != nil {

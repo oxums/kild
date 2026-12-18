@@ -55,6 +55,7 @@ const linkMenu = (l: CardLink) => [
 ];
 
 export function DomainLine({ links, name }: { links: CardLink[]; name: string }) {
+  // Custom domains are served by the router, so their CNAME fallback is the router's base, as in the domains widget (D126).
   const base = useSetting("ui.forms.domains.base");
   const spring = useSpring("bouncy");
   const reduce = useReduce();

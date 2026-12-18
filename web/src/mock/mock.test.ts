@@ -209,6 +209,25 @@ describe("mock backend", () => {
     expect(v.resources.find((r) => r.id === "res_api")?.volumes).toEqual([]);
   });
 
+  it("refuses deleting a resource others wait for, unless removeDependencies (has_dependents)", async () => {
+    const { api } = startMock();
+    const run = async <T,>(p: Promise<T>) => {
+      const r = p.then((v) => v, (e: unknown) => Promise.reject(e));
+      await vi.advanceTimersByTimeAsync(10);
+      return r;
+    };
+    const fails = async (p: Promise<unknown>) => {
+      const r = p.then(() => undefined, (e: { code?: string }) => e.code);
+      await vi.advanceTimersByTimeAsync(10);
+      return r;
+    };
+    await run(api.stageUpdate("env_staging", "res_worker", { dependsOn: [{ service: "res_api", condition: "healthy" }] }));
+    expect(await fails(api.stageDelete("env_staging", "res_api"))).toBe("has_dependents");
+    await run(api.stageDelete("env_staging", "res_api", { removeDependencies: true }));
+    const v = await run(api.environmentView("env_staging"));
+    expect(v.resources.find((r) => r.id === "res_worker")?.dependsOn).toEqual([]);
+  });
+
   it("shares a size group's max between volumes and guards it (D48)", async () => {
     const { api } = startMock();
     const run = async <T,>(p: Promise<T>) => {

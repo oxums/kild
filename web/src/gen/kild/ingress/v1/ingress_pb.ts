@@ -19,7 +19,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/ingress/v1/ingress.proto.
  */
 export const file_kild_ingress_v1_ingress: GenFile = /*@__PURE__*/
-  fileDesc("Ch1raWxkL2luZ3Jlc3MvdjEvaW5ncmVzcy5wcm90bxIPa2lsZC5pbmdyZXNzLnYxIoEDCgxDYXBhYmlsaXRpZXMSIwoEcm9sZRgBIAEoDjIVLmtpbGQuaW5ncmVzcy52MS5Sb2xlEisKCXRsc19tb2RlcxgCIAMoDjIYLmtpbGQuaW5ncmVzcy52MS5UbHNNb2RlEhYKDndpbGRjYXJkX2hvc3RzGAMgASgIEhIKCndlYnNvY2tldHMYBCABKAgSFwoPc3RpY2t5X3Nlc3Npb25zGAUgASgIEg4KBmw0X3RjcBgGIAEoCBIOCgZsNF91ZHAYByABKAgSFwoPdGxzX3Bhc3N0aHJvdWdoGAggASgIEhMKC2FjY2Vzc19sb2dzGAkgASgIEhMKC3JhdGVfbGltaXRzGAogASgIEhMKC3J1bGVfZmllbGRzGAsgAygJEhQKDHJ1bGVfYWN0aW9ucxgMIAMoCRIUCgxjdXN0b21fcGFnZXMYDSABKAgSHwoXbWFpbnRlbmFuY2VfdGVhbV9ieXBhc3MYDiABKAgSFQoNaG9zdF9zdWZmaXhlcxgPIAMoCSIYChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Ik4KF0dldENhcGFiaWxpdGllc1Jlc3BvbnNlEjMKDGNhcGFiaWxpdGllcxgBIAEoCzIdLmtpbGQuaW5ncmVzcy52MS5DYXBhYmlsaXRpZXMinQEKCEVuZHBvaW50Eg8KB2FkZHJlc3MYASABKAkSLQoFc3RhdGUYAiABKA4yHi5raWxkLmluZ3Jlc3MudjEuRW5kcG9pbnRTdGF0ZRIZChFkcmFpbl9kZWFkbGluZV9tcxgDIAEoAxIOCgZ3ZWlnaHQYBCABKA0SFQoNZGVwbG95bWVudF9pZBgFIAEoCRIPCgdyZXBsaWNhGAYgASgJIpQBCglUbHNQb2xpY3kSJgoEbW9kZRgBIAEoDjIYLmtpbGQuaW5ncmVzcy52MS5UbHNNb2RlEhQKDGRuc19wcm92aWRlchgCIAEoCRIXCg9jZXJ0aWZpY2F0ZV9yZWYYAyABKAkSFwoPY2VydGlmaWNhdGVfcGVtGAQgASgJEhcKD3ByaXZhdGVfa2V5X3BlbRgFIAEoCSLmAQoKUm91dGVQYWdlcxIbChN1cHN0cmVhbV9lcnJvcl9odG1sGAEgASgJEhYKDmRlcGxveWluZ19odG1sGAIgASgJEhMKC3dha2luZ19odG1sGAMgASgJEhgKEG1haW50ZW5hbmNlX2h0bWwYBCABKAkSFQoNYnVpbGRpbmdfaHRtbBgFIAEoCRIWCg5idWlsZGluZ19zdGF0ZRgGIAEoCRIbChNyZXRyeV9hZnRlcl9zZWNvbmRzGAcgASgNEhMKC2ZhaWxlZF9odG1sGAggASgJEhMKC2FsbF9jbGllbnRzGAkgASgIIo4BCgtNYWludGVuYW5jZRIOCgZhY3RpdmUYASABKAgSFAoMYnlwYXNzX2NpZHJzGAIgAygJEhsKE3JldHJ5X2FmdGVyX3NlY29uZHMYAyABKA0SFQoNYnlwYXNzX3NlY3JldBgEIAEoCRIlCh1ieXBhc3NfY29va2llX21heF9hZ2Vfc2Vjb25kcxgFIAEoDSI6CgpSdWxlVGFyZ2V0EiwKCWVuZHBvaW50cxgBIAMoCzIZLmtpbGQuaW5ncmVzcy52MS5FbmRwb2ludCK8BgoJSHR0cFJvdXRlEgoKAmlkGAEgASgJEg0KBWhvc3RzGAIgAygJEhMKC3BhdGhfcHJlZml4GAMgASgJEiwKCWVuZHBvaW50cxgEIAMoCzIZLmtpbGQuaW5ncmVzcy52MS5FbmRwb2ludBInCgN0bHMYBSABKAsyGi5raWxkLmluZ3Jlc3MudjEuVGxzUG9saWN5EhIKCndlYnNvY2tldHMYBiABKAgSDgoGc3RpY2t5GAcgASgIEkcKD3JlcXVlc3RfaGVhZGVycxgIIAMoCzIuLmtpbGQuaW5ncmVzcy52MS5IdHRwUm91dGUuUmVxdWVzdEhlYWRlcnNFbnRyeRJJChByZXNwb25zZV9oZWFkZXJzGAkgAygLMi8ua2lsZC5pbmdyZXNzLnYxLkh0dHBSb3V0ZS5SZXNwb25zZUhlYWRlcnNFbnRyeRISCgp0aW1lb3V0X21zGAogASgNEhMKC3JlZGlyZWN0X3RvGAsgASgJEhYKDnJhdGVfbGltaXRfcnBzGAwgASgNEhMKC3Jlc291cmNlX2lkGA0gASgJEhIKCmRuc190YXJnZXQYDiABKAkSEgoKcnVsZXNfanNvbhgPIAEoCRIqCgVwYWdlcxgQIAEoCzIbLmtpbGQuaW5ncmVzcy52MS5Sb3V0ZVBhZ2VzEjEKC21haW50ZW5hbmNlGBEgASgLMhwua2lsZC5pbmdyZXNzLnYxLk1haW50ZW5hbmNlEkEKDHJ1bGVfdGFyZ2V0cxgSIAMoCzIrLmtpbGQuaW5ncmVzcy52MS5IdHRwUm91dGUuUnVsZVRhcmdldHNFbnRyeRIQCghleHBvc3VyZRgWIAEoCRo1ChNSZXF1ZXN0SGVhZGVyc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaNgoUUmVzcG9uc2VIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARpPChBSdWxlVGFyZ2V0c0VudHJ5EgsKA2tleRgBIAEoCRIqCgV2YWx1ZRgCIAEoCzIbLmtpbGQuaW5ncmVzcy52MS5SdWxlVGFyZ2V0OgI4ASKlAQoHTDRSb3V0ZRIKCgJpZBgBIAEoCRIQCghwcm90b2NvbBgCIAEoCRIMCgRwb3J0GAMgASgNEhMKC3NlcnZlcl9uYW1lGAQgASgJEiwKCWVuZHBvaW50cxgFIAMoCzIZLmtpbGQuaW5ncmVzcy52MS5FbmRwb2ludBITCgtyZXNvdXJjZV9pZBgGIAEoCRIWCg5wcm94eV9wcm90b2NvbBgHIAEoCCKBAQoNUm91dGVTbmFwc2hvdBISCgpnZW5lcmF0aW9uGAEgASgEEi8KC2h0dHBfcm91dGVzGAIgAygLMhoua2lsZC5pbmdyZXNzLnYxLkh0dHBSb3V0ZRIrCglsNF9yb3V0ZXMYAyADKAsyGC5raWxkLmluZ3Jlc3MudjEuTDRSb3V0ZSL5AQoLUm91dGVTdGF0dXMSEAoIcm91dGVfaWQYASABKAkSKgoFc3RhdGUYAiABKA4yGy5raWxkLmluZ3Jlc3MudjEuUm91dGVTdGF0ZRIZChFjZXJ0aWZpY2F0ZV9yZWFkeRgDIAEoCBIYChB1cHN0cmVhbV9oZWFsdGh5GAQgASgIEhMKC3B1YmxpY191cmxzGAUgAygJEg8KB21lc3NhZ2UYBiABKAkSKgoFaG9zdHMYByADKAsyGy5raWxkLmluZ3Jlc3MudjEuSG9zdFN0YXR1cxIlCgJsNBgIIAEoCzIZLmtpbGQuaW5ncmVzcy52MS5MNFN0YXR1cyKHAgoITDRTdGF0dXMSEQoJbGlzdGVuaW5nGAEgASgIEhgKEGxpc3Rlbl9hZGRyZXNzZXMYAiADKAkSEQoJZW5kcG9pbnRzGAMgASgNEhcKD2xhc3RfZGlhbF9lcnJvchgEIAEoCRIaChJsYXN0X2RpYWxfZXJyb3JfbXMYBSABKAMSIAoYbGFzdF9kaWFsX2Vycm9yX2VuZHBvaW50GAYgASgJEhcKD2xhc3RfZGlhbF9va19tcxgHIAEoAxITCgtjb25uZWN0aW9ucxgIIAEoBBIVCg1kaWFsX2ZhaWx1cmVzGAkgASgEEg4KBmFjdGl2ZRgKIAEoDRIPCgdyZWZ1c2VkGAsgASgEIlkKCkhvc3RTdGF0dXMSDAoEaG9zdBgBIAEoCRIRCglkbnNfcmVhZHkYAiABKAgSGQoRY2VydGlmaWNhdGVfcmVhZHkYAyABKAgSDwoHbWVzc2FnZRgEIAEoCSIUChJXYXRjaFN0YXR1c1JlcXVlc3QiYQoTV2F0Y2hTdGF0dXNSZXNwb25zZRIaChJhcHBsaWVkX2dlbmVyYXRpb24YASABKAQSLgoIc3RhdHVzZXMYAiADKAsyHC5raWxkLmluZ3Jlc3MudjEuUm91dGVTdGF0dXMiQwoPVmFsaWRhdGVSZXF1ZXN0EjAKCHNuYXBzaG90GAEgASgLMh4ua2lsZC5pbmdyZXNzLnYxLlJvdXRlU25hcHNob3QiRwoQVmFsaWRhdGVSZXNwb25zZRIzCgtkaWFnbm9zdGljcxgBIAEoCzIeLmtpbGQuY29tcG9uZW50LnYxLkRpYWdub3N0aWNzIkYKEkFwcGx5Um91dGVzUmVxdWVzdBIwCghzbmFwc2hvdBgBIAEoCzIeLmtpbGQuaW5ncmVzcy52MS5Sb3V0ZVNuYXBzaG90ImEKE0FwcGx5Um91dGVzUmVzcG9uc2USGgoSYXBwbGllZF9nZW5lcmF0aW9uGAEgASgEEi4KCHN0YXR1c2VzGAIgAygLMhwua2lsZC5pbmdyZXNzLnYxLlJvdXRlU3RhdHVzIhIKEEdldFN0YXR1c1JlcXVlc3QiXwoRR2V0U3RhdHVzUmVzcG9uc2USGgoSYXBwbGllZF9nZW5lcmF0aW9uGAEgASgEEi4KCHN0YXR1c2VzGAIgAygLMhwua2lsZC5pbmdyZXNzLnYxLlJvdXRlU3RhdHVzIjYKEUFjY2Vzc0xvZ3NSZXF1ZXN0Eg4KBmZvbGxvdxgBIAEoCBIRCglyb3V0ZV9pZHMYAiADKAkisgIKDkFjY2Vzc0xvZ0VudHJ5Eg8KB3RpbWVfbXMYASABKAMSEAoIcm91dGVfaWQYAiABKAkSFQoNZGVwbG95bWVudF9pZBgDIAEoCRIPCgdyZXBsaWNhGAQgASgJEg4KBm1ldGhvZBgFIAEoCRIMCgRob3N0GAYgASgJEgwKBHBhdGgYByABKAkSDgoGc3RhdHVzGAggASgNEhAKCGJ5dGVzX2luGAkgASgEEhEKCWJ5dGVzX291dBgKIAEoBBITCgtkdXJhdGlvbl9tcxgLIAEoDRITCgt1cHN0cmVhbV9tcxgMIAEoDRIQCgh0cmFjZV9pZBgNIAEoCRITCgtyZW1vdGVfYWRkchgOIAEoCRISCgp1c2VyX2FnZW50GA8gASgJEg8KB3J1bGVfaWQYECABKAkiRgoSQWNjZXNzTG9nc1Jlc3BvbnNlEjAKB2VudHJpZXMYASADKAsyHy5raWxkLmluZ3Jlc3MudjEuQWNjZXNzTG9nRW50cnkqQAoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDwoLUk9MRV9ST1VURVIQARIRCg1ST0xFX0VYUE9TVVJFEAIqiwEKB1Rsc01vZGUSGAoUVExTX01PREVfVU5TUEVDSUZJRUQQABIRCg1UTFNfTU9ERV9BVVRPEAESEgoOVExTX01PREVfRE5TMDEQAhIWChJUTFNfTU9ERV9PTl9ERU1BTkQQAxIVChFUTFNfTU9ERV9QUk9WSURFRBAEEhAKDFRMU19NT0RFX09GRhAFKoUBCg1FbmRwb2ludFN0YXRlEh4KGkVORFBPSU5UX1NUQVRFX1VOU1BFQ0lGSUVEEAASGQoVRU5EUE9JTlRfU1RBVEVfQUNUSVZFEAESGwoXRU5EUE9JTlRfU1RBVEVfRFJBSU5JTkcQAhIcChhFTkRQT0lOVF9TVEFURV9BQ1RJVkFUT1IQAypwCgpSb3V0ZVN0YXRlEhsKF1JPVVRFX1NUQVRFX1VOU1BFQ0lGSUVEEAASFwoTUk9VVEVfU1RBVEVfUEVORElORxABEhUKEVJPVVRFX1NUQVRFX1JFQURZEAISFQoRUk9VVEVfU1RBVEVfRVJST1IQAzKqBAoOSW5ncmVzc1NlcnZpY2USZAoPR2V0Q2FwYWJpbGl0aWVzEicua2lsZC5pbmdyZXNzLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaKC5raWxkLmluZ3Jlc3MudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USTwoIVmFsaWRhdGUSIC5raWxkLmluZ3Jlc3MudjEuVmFsaWRhdGVSZXF1ZXN0GiEua2lsZC5pbmdyZXNzLnYxLlZhbGlkYXRlUmVzcG9uc2USWAoLQXBwbHlSb3V0ZXMSIy5raWxkLmluZ3Jlc3MudjEuQXBwbHlSb3V0ZXNSZXF1ZXN0GiQua2lsZC5pbmdyZXNzLnYxLkFwcGx5Um91dGVzUmVzcG9uc2USUgoJR2V0U3RhdHVzEiEua2lsZC5pbmdyZXNzLnYxLkdldFN0YXR1c1JlcXVlc3QaIi5raWxkLmluZ3Jlc3MudjEuR2V0U3RhdHVzUmVzcG9uc2USWgoLV2F0Y2hTdGF0dXMSIy5raWxkLmluZ3Jlc3MudjEuV2F0Y2hTdGF0dXNSZXF1ZXN0GiQua2lsZC5pbmdyZXNzLnYxLldhdGNoU3RhdHVzUmVzcG9uc2UwARJXCgpBY2Nlc3NMb2dzEiIua2lsZC5pbmdyZXNzLnYxLkFjY2Vzc0xvZ3NSZXF1ZXN0GiMua2lsZC5pbmdyZXNzLnYxLkFjY2Vzc0xvZ3NSZXNwb25zZTABQjlaN2dpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvaW5ncmVzcy92MTtpbmdyZXNzdjFiBnByb3RvMw", [file_kild_component_v1_component]);
+  fileDesc("Ch1raWxkL2luZ3Jlc3MvdjEvaW5ncmVzcy5wcm90bxIPa2lsZC5pbmdyZXNzLnYxIoEDCgxDYXBhYmlsaXRpZXMSIwoEcm9sZRgBIAEoDjIVLmtpbGQuaW5ncmVzcy52MS5Sb2xlEisKCXRsc19tb2RlcxgCIAMoDjIYLmtpbGQuaW5ncmVzcy52MS5UbHNNb2RlEhYKDndpbGRjYXJkX2hvc3RzGAMgASgIEhIKCndlYnNvY2tldHMYBCABKAgSFwoPc3RpY2t5X3Nlc3Npb25zGAUgASgIEg4KBmw0X3RjcBgGIAEoCBIOCgZsNF91ZHAYByABKAgSFwoPdGxzX3Bhc3N0aHJvdWdoGAggASgIEhMKC2FjY2Vzc19sb2dzGAkgASgIEhMKC3JhdGVfbGltaXRzGAogASgIEhMKC3J1bGVfZmllbGRzGAsgAygJEhQKDHJ1bGVfYWN0aW9ucxgMIAMoCRIUCgxjdXN0b21fcGFnZXMYDSABKAgSHwoXbWFpbnRlbmFuY2VfdGVhbV9ieXBhc3MYDiABKAgSFQoNaG9zdF9zdWZmaXhlcxgPIAMoCSIYChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Ik4KF0dldENhcGFiaWxpdGllc1Jlc3BvbnNlEjMKDGNhcGFiaWxpdGllcxgBIAEoCzIdLmtpbGQuaW5ncmVzcy52MS5DYXBhYmlsaXRpZXMinQEKCEVuZHBvaW50Eg8KB2FkZHJlc3MYASABKAkSLQoFc3RhdGUYAiABKA4yHi5raWxkLmluZ3Jlc3MudjEuRW5kcG9pbnRTdGF0ZRIZChFkcmFpbl9kZWFkbGluZV9tcxgDIAEoAxIOCgZ3ZWlnaHQYBCABKA0SFQoNZGVwbG95bWVudF9pZBgFIAEoCRIPCgdyZXBsaWNhGAYgASgJIpQBCglUbHNQb2xpY3kSJgoEbW9kZRgBIAEoDjIYLmtpbGQuaW5ncmVzcy52MS5UbHNNb2RlEhQKDGRuc19wcm92aWRlchgCIAEoCRIXCg9jZXJ0aWZpY2F0ZV9yZWYYAyABKAkSFwoPY2VydGlmaWNhdGVfcGVtGAQgASgJEhcKD3ByaXZhdGVfa2V5X3BlbRgFIAEoCSL8AQoKUm91dGVQYWdlcxIbChN1cHN0cmVhbV9lcnJvcl9odG1sGAEgASgJEhYKDmRlcGxveWluZ19odG1sGAIgASgJEhMKC3dha2luZ19odG1sGAMgASgJEhgKEG1haW50ZW5hbmNlX2h0bWwYBCABKAkSFQoNYnVpbGRpbmdfaHRtbBgFIAEoCRIWCg5idWlsZGluZ19zdGF0ZRgGIAEoCRIbChNyZXRyeV9hZnRlcl9zZWNvbmRzGAcgASgNEhMKC2ZhaWxlZF9odG1sGAggASgJEhMKC2FsbF9jbGllbnRzGAkgASgIEhQKDGZhaWxlZF9zdGF0ZRgKIAEoCSKOAQoLTWFpbnRlbmFuY2USDgoGYWN0aXZlGAEgASgIEhQKDGJ5cGFzc19jaWRycxgCIAMoCRIbChNyZXRyeV9hZnRlcl9zZWNvbmRzGAMgASgNEhUKDWJ5cGFzc19zZWNyZXQYBCABKAkSJQodYnlwYXNzX2Nvb2tpZV9tYXhfYWdlX3NlY29uZHMYBSABKA0iuwEKClJ1bGVUYXJnZXQSLAoJZW5kcG9pbnRzGAEgAygLMhkua2lsZC5pbmdyZXNzLnYxLkVuZHBvaW50EkgKD3JlcXVlc3RfaGVhZGVycxgCIAMoCzIvLmtpbGQuaW5ncmVzcy52MS5SdWxlVGFyZ2V0LlJlcXVlc3RIZWFkZXJzRW50cnkaNQoTUmVxdWVzdEhlYWRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIrwGCglIdHRwUm91dGUSCgoCaWQYASABKAkSDQoFaG9zdHMYAiADKAkSEwoLcGF0aF9wcmVmaXgYAyABKAkSLAoJZW5kcG9pbnRzGAQgAygLMhkua2lsZC5pbmdyZXNzLnYxLkVuZHBvaW50EicKA3RscxgFIAEoCzIaLmtpbGQuaW5ncmVzcy52MS5UbHNQb2xpY3kSEgoKd2Vic29ja2V0cxgGIAEoCBIOCgZzdGlja3kYByABKAgSRwoPcmVxdWVzdF9oZWFkZXJzGAggAygLMi4ua2lsZC5pbmdyZXNzLnYxLkh0dHBSb3V0ZS5SZXF1ZXN0SGVhZGVyc0VudHJ5EkkKEHJlc3BvbnNlX2hlYWRlcnMYCSADKAsyLy5raWxkLmluZ3Jlc3MudjEuSHR0cFJvdXRlLlJlc3BvbnNlSGVhZGVyc0VudHJ5EhIKCnRpbWVvdXRfbXMYCiABKA0SEwoLcmVkaXJlY3RfdG8YCyABKAkSFgoOcmF0ZV9saW1pdF9ycHMYDCABKA0SEwoLcmVzb3VyY2VfaWQYDSABKAkSEgoKZG5zX3RhcmdldBgOIAEoCRISCgpydWxlc19qc29uGA8gASgJEioKBXBhZ2VzGBAgASgLMhsua2lsZC5pbmdyZXNzLnYxLlJvdXRlUGFnZXMSMQoLbWFpbnRlbmFuY2UYESABKAsyHC5raWxkLmluZ3Jlc3MudjEuTWFpbnRlbmFuY2USQQoMcnVsZV90YXJnZXRzGBIgAygLMisua2lsZC5pbmdyZXNzLnYxLkh0dHBSb3V0ZS5SdWxlVGFyZ2V0c0VudHJ5EhAKCGV4cG9zdXJlGBYgASgJGjUKE1JlcXVlc3RIZWFkZXJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARo2ChRSZXNwb25zZUhlYWRlcnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGk8KEFJ1bGVUYXJnZXRzRW50cnkSCwoDa2V5GAEgASgJEioKBXZhbHVlGAIgASgLMhsua2lsZC5pbmdyZXNzLnYxLlJ1bGVUYXJnZXQ6AjgBIqUBCgdMNFJvdXRlEgoKAmlkGAEgASgJEhAKCHByb3RvY29sGAIgASgJEgwKBHBvcnQYAyABKA0SEwoLc2VydmVyX25hbWUYBCABKAkSLAoJZW5kcG9pbnRzGAUgAygLMhkua2lsZC5pbmdyZXNzLnYxLkVuZHBvaW50EhMKC3Jlc291cmNlX2lkGAYgASgJEhYKDnByb3h5X3Byb3RvY29sGAcgASgIIoEBCg1Sb3V0ZVNuYXBzaG90EhIKCmdlbmVyYXRpb24YASABKAQSLwoLaHR0cF9yb3V0ZXMYAiADKAsyGi5raWxkLmluZ3Jlc3MudjEuSHR0cFJvdXRlEisKCWw0X3JvdXRlcxgDIAMoCzIYLmtpbGQuaW5ncmVzcy52MS5MNFJvdXRlIvkBCgtSb3V0ZVN0YXR1cxIQCghyb3V0ZV9pZBgBIAEoCRIqCgVzdGF0ZRgCIAEoDjIbLmtpbGQuaW5ncmVzcy52MS5Sb3V0ZVN0YXRlEhkKEWNlcnRpZmljYXRlX3JlYWR5GAMgASgIEhgKEHVwc3RyZWFtX2hlYWx0aHkYBCABKAgSEwoLcHVibGljX3VybHMYBSADKAkSDwoHbWVzc2FnZRgGIAEoCRIqCgVob3N0cxgHIAMoCzIbLmtpbGQuaW5ncmVzcy52MS5Ib3N0U3RhdHVzEiUKAmw0GAggASgLMhkua2lsZC5pbmdyZXNzLnYxLkw0U3RhdHVzIocCCghMNFN0YXR1cxIRCglsaXN0ZW5pbmcYASABKAgSGAoQbGlzdGVuX2FkZHJlc3NlcxgCIAMoCRIRCgllbmRwb2ludHMYAyABKA0SFwoPbGFzdF9kaWFsX2Vycm9yGAQgASgJEhoKEmxhc3RfZGlhbF9lcnJvcl9tcxgFIAEoAxIgChhsYXN0X2RpYWxfZXJyb3JfZW5kcG9pbnQYBiABKAkSFwoPbGFzdF9kaWFsX29rX21zGAcgASgDEhMKC2Nvbm5lY3Rpb25zGAggASgEEhUKDWRpYWxfZmFpbHVyZXMYCSABKAQSDgoGYWN0aXZlGAogASgNEg8KB3JlZnVzZWQYCyABKAQiWQoKSG9zdFN0YXR1cxIMCgRob3N0GAEgASgJEhEKCWRuc19yZWFkeRgCIAEoCBIZChFjZXJ0aWZpY2F0ZV9yZWFkeRgDIAEoCBIPCgdtZXNzYWdlGAQgASgJIhQKEldhdGNoU3RhdHVzUmVxdWVzdCJhChNXYXRjaFN0YXR1c1Jlc3BvbnNlEhoKEmFwcGxpZWRfZ2VuZXJhdGlvbhgBIAEoBBIuCghzdGF0dXNlcxgCIAMoCzIcLmtpbGQuaW5ncmVzcy52MS5Sb3V0ZVN0YXR1cyJDCg9WYWxpZGF0ZVJlcXVlc3QSMAoIc25hcHNob3QYASABKAsyHi5raWxkLmluZ3Jlc3MudjEuUm91dGVTbmFwc2hvdCJHChBWYWxpZGF0ZVJlc3BvbnNlEjMKC2RpYWdub3N0aWNzGAEgASgLMh4ua2lsZC5jb21wb25lbnQudjEuRGlhZ25vc3RpY3MiRgoSQXBwbHlSb3V0ZXNSZXF1ZXN0EjAKCHNuYXBzaG90GAEgASgLMh4ua2lsZC5pbmdyZXNzLnYxLlJvdXRlU25hcHNob3QiYQoTQXBwbHlSb3V0ZXNSZXNwb25zZRIaChJhcHBsaWVkX2dlbmVyYXRpb24YASABKAQSLgoIc3RhdHVzZXMYAiADKAsyHC5raWxkLmluZ3Jlc3MudjEuUm91dGVTdGF0dXMiEgoQR2V0U3RhdHVzUmVxdWVzdCL2AQoRR2V0U3RhdHVzUmVzcG9uc2USGgoSYXBwbGllZF9nZW5lcmF0aW9uGAEgASgEEi4KCHN0YXR1c2VzGAIgAygLMhwua2lsZC5pbmdyZXNzLnYxLlJvdXRlU3RhdHVzEhQKDGxvY2FsX2NhX3BlbRgDIAEoCRIZChFpbnRlcm5hbF9zdWZmaXhlcxgEIAMoCRIUCgxhbGxfaW50ZXJuYWwYBSABKAgSGwoTcGxhaW5faHR0cF9zdWZmaXhlcxgGIAMoCRIxCghleHBvc3VyZRgHIAEoCzIfLmtpbGQuaW5ncmVzcy52MS5FeHBvc3VyZVN0YXR1cyL+AQoORXhwb3N1cmVTdGF0dXMSEAoId2lsZGNhcmQYASABKAkSEwoLY2VydGlmaWNhdGUYAiABKAkSEwoLZG5zX3JlY29yZHMYAyABKA0SGAoQZG5zX3JlY29yZHNfa2lsZBgEIAEoDRIZChFjZXJ0aWZpY2F0ZXNfd2VlaxgFIAEoDRIZChFjZXJ0aWZpY2F0ZV9saW1pdBgGIAEoDRIbChNuZXh0X2NlcnRpZmljYXRlX21zGAcgASgDEioKCHByb2JsZW1zGAggAygLMhgua2lsZC5pbmdyZXNzLnYxLlByb2JsZW0SFwoPZ2VuZXJhdGVkX2Jhc2VzGAkgAygJInAKB1Byb2JsZW0SDAoEY29kZRgBIAEoCRIQCghzZXZlcml0eRgCIAEoCRIMCgR3aGF0GAMgASgJEgsKA3doeRgEIAEoCRILCgNmaXgYBSABKAkSDwoHY29tbWFuZBgGIAEoCRIMCgRob3N0GAcgASgJIjYKEUFjY2Vzc0xvZ3NSZXF1ZXN0Eg4KBmZvbGxvdxgBIAEoCBIRCglyb3V0ZV9pZHMYAiADKAkisgIKDkFjY2Vzc0xvZ0VudHJ5Eg8KB3RpbWVfbXMYASABKAMSEAoIcm91dGVfaWQYAiABKAkSFQoNZGVwbG95bWVudF9pZBgDIAEoCRIPCgdyZXBsaWNhGAQgASgJEg4KBm1ldGhvZBgFIAEoCRIMCgRob3N0GAYgASgJEgwKBHBhdGgYByABKAkSDgoGc3RhdHVzGAggASgNEhAKCGJ5dGVzX2luGAkgASgEEhEKCWJ5dGVzX291dBgKIAEoBBITCgtkdXJhdGlvbl9tcxgLIAEoDRITCgt1cHN0cmVhbV9tcxgMIAEoDRIQCgh0cmFjZV9pZBgNIAEoCRITCgtyZW1vdGVfYWRkchgOIAEoCRISCgp1c2VyX2FnZW50GA8gASgJEg8KB3J1bGVfaWQYECABKAkiRgoSQWNjZXNzTG9nc1Jlc3BvbnNlEjAKB2VudHJpZXMYASADKAsyHy5raWxkLmluZ3Jlc3MudjEuQWNjZXNzTG9nRW50cnkqQAoEUm9sZRIUChBST0xFX1VOU1BFQ0lGSUVEEAASDwoLUk9MRV9ST1VURVIQARIRCg1ST0xFX0VYUE9TVVJFEAIqiwEKB1Rsc01vZGUSGAoUVExTX01PREVfVU5TUEVDSUZJRUQQABIRCg1UTFNfTU9ERV9BVVRPEAESEgoOVExTX01PREVfRE5TMDEQAhIWChJUTFNfTU9ERV9PTl9ERU1BTkQQAxIVChFUTFNfTU9ERV9QUk9WSURFRBAEEhAKDFRMU19NT0RFX09GRhAFKoUBCg1FbmRwb2ludFN0YXRlEh4KGkVORFBPSU5UX1NUQVRFX1VOU1BFQ0lGSUVEEAASGQoVRU5EUE9JTlRfU1RBVEVfQUNUSVZFEAESGwoXRU5EUE9JTlRfU1RBVEVfRFJBSU5JTkcQAhIcChhFTkRQT0lOVF9TVEFURV9BQ1RJVkFUT1IQAypwCgpSb3V0ZVN0YXRlEhsKF1JPVVRFX1NUQVRFX1VOU1BFQ0lGSUVEEAASFwoTUk9VVEVfU1RBVEVfUEVORElORxABEhUKEVJPVVRFX1NUQVRFX1JFQURZEAISFQoRUk9VVEVfU1RBVEVfRVJST1IQAzKqBAoOSW5ncmVzc1NlcnZpY2USZAoPR2V0Q2FwYWJpbGl0aWVzEicua2lsZC5pbmdyZXNzLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaKC5raWxkLmluZ3Jlc3MudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USTwoIVmFsaWRhdGUSIC5raWxkLmluZ3Jlc3MudjEuVmFsaWRhdGVSZXF1ZXN0GiEua2lsZC5pbmdyZXNzLnYxLlZhbGlkYXRlUmVzcG9uc2USWAoLQXBwbHlSb3V0ZXMSIy5raWxkLmluZ3Jlc3MudjEuQXBwbHlSb3V0ZXNSZXF1ZXN0GiQua2lsZC5pbmdyZXNzLnYxLkFwcGx5Um91dGVzUmVzcG9uc2USUgoJR2V0U3RhdHVzEiEua2lsZC5pbmdyZXNzLnYxLkdldFN0YXR1c1JlcXVlc3QaIi5raWxkLmluZ3Jlc3MudjEuR2V0U3RhdHVzUmVzcG9uc2USWgoLV2F0Y2hTdGF0dXMSIy5raWxkLmluZ3Jlc3MudjEuV2F0Y2hTdGF0dXNSZXF1ZXN0GiQua2lsZC5pbmdyZXNzLnYxLldhdGNoU3RhdHVzUmVzcG9uc2UwARJXCgpBY2Nlc3NMb2dzEiIua2lsZC5pbmdyZXNzLnYxLkFjY2Vzc0xvZ3NSZXF1ZXN0GiMua2lsZC5pbmdyZXNzLnYxLkFjY2Vzc0xvZ3NSZXNwb25zZTABQjlaN2dpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvaW5ncmVzcy92MTtpbmdyZXNzdjFiBnByb3RvMw", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.ingress.v1.Capabilities
@@ -299,8 +299,9 @@ export type RoutePages = Message<"kild.ingress.v1.RoutePages"> & {
   retryAfterSeconds: number;
 
   /**
-   * No endpoints, nothing on its way and the newest deployment failed (D86):
-   * served instead of deploying_html, 503 without Retry-After.
+   * No endpoints, nothing on its way and the newest deployment failed (D86),
+   * crashed or was paused (failed_state): served instead of deploying_html,
+   * 503 without Retry-After.
    *
    * @generated from field: string failed_html = 8;
    */
@@ -313,6 +314,15 @@ export type RoutePages = Message<"kild.ingress.v1.RoutePages"> & {
    * @generated from field: bool all_clients = 9;
    */
   allClients: boolean;
+
+  /**
+   * What failed_html says, for the answers to programs: "" or "failed" (the
+   * newest deploy failed), "crashed" (it exited while starting, or its
+   * restarts gave up) or "paused" (stopped until someone resumes it).
+   *
+   * @generated from field: string failed_state = 10;
+   */
+  failedState: string;
 };
 
 /**
@@ -379,6 +389,14 @@ export type RuleTarget = Message<"kild.ingress.v1.RuleTarget"> & {
    * @generated from field: repeated kild.ingress.v1.Endpoint endpoints = 1;
    */
   endpoints: Endpoint[];
+
+  /**
+   * Headers to set on requests a rule sends here, replacing any value the
+   * client sent (an isolate function's X-Kild-Function, D126).
+   *
+   * @generated from field: map<string, string> request_headers = 2;
+   */
+  requestHeaders: { [key: string]: string };
 };
 
 /**
@@ -907,6 +925,43 @@ export type GetStatusResponse = Message<"kild.ingress.v1.GetStatusResponse"> & {
    * @generated from field: repeated kild.ingress.v1.RouteStatus statuses = 2;
    */
   statuses: RouteStatus[];
+
+  /**
+   * The router's local CA, for hosts it doesn't get public certificates for
+   * (n/caddy: <storage>/pki/authorities/local/root.crt). Browsers trust its
+   * certificates once this root is installed. Empty: the router has none.
+   *
+   * @generated from field: string local_ca_pem = 3;
+   */
+  localCaPem: string;
+
+  /**
+   * Hosts ending in these get certificates from the local CA.
+   *
+   * @generated from field: repeated string internal_suffixes = 4;
+   */
+  internalSuffixes: string[];
+
+  /**
+   * Every host gets its certificate from the local CA (n/caddy publicIssuer: internal).
+   *
+   * @generated from field: bool all_internal = 5;
+   */
+  allInternal: boolean;
+
+  /**
+   * Hosts ending in these are also served over plain HTTP, with no redirect to HTTPS.
+   *
+   * @generated from field: repeated string plain_http_suffixes = 6;
+   */
+  plainHttpSuffixes: string[];
+
+  /**
+   * Exposures (D126): the state of the exposure as a whole. Absent: not reported.
+   *
+   * @generated from field: kild.ingress.v1.ExposureStatus exposure = 7;
+   */
+  exposure?: ExposureStatus | undefined;
 };
 
 /**
@@ -915,6 +970,141 @@ export type GetStatusResponse = Message<"kild.ingress.v1.GetStatusResponse"> & {
  */
 export const GetStatusResponseSchema: GenMessage<GetStatusResponse> = /*@__PURE__*/
   messageDesc(file_kild_ingress_v1_ingress, 21);
+
+/**
+ * What an exposure reports about itself (D126), beyond its routes.
+ *
+ * @generated from message kild.ingress.v1.ExposureStatus
+ */
+export type ExposureStatus = Message<"kild.ingress.v1.ExposureStatus"> & {
+  /**
+   * n/cf: the wildcard it publishes generated names under ("*.apps.example.com"); empty: none.
+   *
+   * @generated from field: string wildcard = 1;
+   */
+  wildcard: string;
+
+  /**
+   * n/cf: Cloudflare's edge certificate for the wildcard: "ok" (an active
+   * certificate pack covers it), "missing", "unknown" (the token can't read
+   * certificate packs), "override" (unknown, and the admin said they have one).
+   *
+   * @generated from field: string certificate = 2;
+   */
+  certificate: string;
+
+  /**
+   * n/cf: DNS records in the zone (all of them, Kild's or not); 0: not known.
+   *
+   * @generated from field: uint32 dns_records = 3;
+   */
+  dnsRecords: number;
+
+  /**
+   * n/cf: of those, the ones Kild made.
+   *
+   * @generated from field: uint32 dns_records_kild = 4;
+   */
+  dnsRecordsKild: number;
+
+  /**
+   * n/ts: new Tailscale Services (each needs its own certificate) Kild
+   * published in the last 7 days, the limit it keeps under, and when the
+   * oldest of them leaves the window (unix ms; 0: not at the limit).
+   *
+   * @generated from field: uint32 certificates_week = 5;
+   */
+  certificatesWeek: number;
+
+  /**
+   * @generated from field: uint32 certificate_limit = 6;
+   */
+  certificateLimit: number;
+
+  /**
+   * @generated from field: int64 next_certificate_ms = 7;
+   */
+  nextCertificateMs: bigint;
+
+  /**
+   * What is wrong or worth knowing, each with what, why and the fix.
+   *
+   * @generated from field: repeated kild.ingress.v1.Problem problems = 8;
+   */
+  problems: Problem[];
+
+  /**
+   * Base names it makes generated names under, one label below each
+   * (n/cf: the wildcard without "*."; n/ts: the tailnet's MagicDNS name).
+   *
+   * @generated from field: repeated string generated_bases = 9;
+   */
+  generatedBases: string[];
+};
+
+/**
+ * Describes the message kild.ingress.v1.ExposureStatus.
+ * Use `create(ExposureStatusSchema)` to create a new message.
+ */
+export const ExposureStatusSchema: GenMessage<ExposureStatus> = /*@__PURE__*/
+  messageDesc(file_kild_ingress_v1_ingress, 22);
+
+/**
+ * A problem with what happened, why, and how to fix it.
+ *
+ * @generated from message kild.ingress.v1.Problem
+ */
+export type Problem = Message<"kild.ingress.v1.Problem"> & {
+  /**
+   * stable id, e.g. "wildcard_cert"
+   *
+   * @generated from field: string code = 1;
+   */
+  code: string;
+
+  /**
+   * "error" or "warning"
+   *
+   * @generated from field: string severity = 2;
+   */
+  severity: string;
+
+  /**
+   * @generated from field: string what = 3;
+   */
+  what: string;
+
+  /**
+   * @generated from field: string why = 4;
+   */
+  why: string;
+
+  /**
+   * @generated from field: string fix = 5;
+   */
+  fix: string;
+
+  /**
+   * a command or setting to copy; may be empty
+   *
+   * @generated from field: string command = 6;
+   */
+  command: string;
+
+  /**
+   * the host it is about; empty: the exposure
+   *
+   * @generated from field: string host = 7;
+   */
+  host: string;
+};
+
+/**
+ * Describes the message kild.ingress.v1.Problem.
+ * Use `create(ProblemSchema)` to create a new message.
+ */
+export const ProblemSchema: GenMessage<Problem> = /*@__PURE__*/
+  messageDesc(file_kild_ingress_v1_ingress, 23);
 
 /**
  * @generated from message kild.ingress.v1.AccessLogsRequest
@@ -938,7 +1128,7 @@ export type AccessLogsRequest = Message<"kild.ingress.v1.AccessLogsRequest"> & {
  * Use `create(AccessLogsRequestSchema)` to create a new message.
  */
 export const AccessLogsRequestSchema: GenMessage<AccessLogsRequest> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 22);
+  messageDesc(file_kild_ingress_v1_ingress, 24);
 
 /**
  * The fixed access-log schema (docs/09-observability.md).
@@ -1034,7 +1224,7 @@ export type AccessLogEntry = Message<"kild.ingress.v1.AccessLogEntry"> & {
  * Use `create(AccessLogEntrySchema)` to create a new message.
  */
 export const AccessLogEntrySchema: GenMessage<AccessLogEntry> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 23);
+  messageDesc(file_kild_ingress_v1_ingress, 25);
 
 /**
  * @generated from message kild.ingress.v1.AccessLogsResponse
@@ -1051,7 +1241,7 @@ export type AccessLogsResponse = Message<"kild.ingress.v1.AccessLogsResponse"> &
  * Use `create(AccessLogsResponseSchema)` to create a new message.
  */
 export const AccessLogsResponseSchema: GenMessage<AccessLogsResponse> = /*@__PURE__*/
-  messageDesc(file_kild_ingress_v1_ingress, 24);
+  messageDesc(file_kild_ingress_v1_ingress, 26);
 
 /**
  * @generated from enum kild.ingress.v1.Role

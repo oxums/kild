@@ -3,6 +3,7 @@ package isolate
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -24,6 +25,9 @@ func Plugin(env *sdk.Env, rt *Runtime, info sdk.Info) (*sdk.Plugin, error) {
 	a := New(rt, env.StateDir, env.Logger, cfg.Get)
 	s := &service{a: a, rt: rt}
 	restored := false
+	if len(rt.Requirement.Binaries) > 0 {
+		info.Requirements = append(info.Requirements, rt.Requirement)
+	}
 	return &sdk.Plugin{
 		Info: info,
 		Configure: func(ctx context.Context, raw json.RawMessage) error {
@@ -70,6 +74,7 @@ func (s *service) caps() *functionv1.Capabilities {
 		Permissions:    s.rt.Permissions,
 		Languages:      s.rt.Language,
 		Available:      true,
+		Websocket:      true,
 	}
 	if _, v, err := s.a.Binary(); err != nil {
 		c.Available, c.UnavailableReason = false, err.Error()
@@ -95,7 +100,7 @@ func (s *service) validate(m *functionv1.Manifest) *manifest.Diag {
 	if !s.rt.Permissions && (len(m.GetPermissions().GetRead()) > 0 || len(m.GetPermissions().GetWrite()) > 0) {
 		d.Warn("/permissions", "ignored", "%s has no file system: read and write permissions are ignored", s.rt.Name)
 	}
-	b, err := Build(m.Files, m.Entry, sortedKeys(m.Env))
+	b, err := BuildWith(m.Files, m.Entry, sortedKeys(m.Env), s.rt.Assets)
 	if err != nil {
 		d.Error("/files", "build", "%s", err)
 		return d
@@ -156,6 +161,18 @@ func (s *service) Invoke(ctx context.Context, req *connect.Request[functionv1.In
 		return nil, err
 	}
 	return connect.NewResponse(res), nil
+}
+
+func (s *service) Socket(ctx context.Context, st *connect.BidiStream[functionv1.SocketRequest, functionv1.SocketResponse]) error {
+	first, err := st.Receive()
+	if err != nil {
+		return err
+	}
+	open := first.GetOpen()
+	if open == nil {
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("a socket's first message must be open"))
+	}
+	return s.a.Socket(ctx, open, st.Receive, st.Send)
 }
 
 func (s *service) Remove(_ context.Context, req *connect.Request[functionv1.RemoveRequest]) (*connect.Response[functionv1.RemoveResponse], error) {

@@ -194,7 +194,7 @@ sudo modprobe br_netfilter && sudo sysctl -w net.bridge.bridge-nf-call-iptables=
 sudo kild agent images prune && sudo journalctl --vacuum-size=200M
 ```
 
-`kild agent images prune` removes images no workload uses. To move the data to a bigger disk, stop Kild, copy `/var/lib/kild`, and reinstall with `--data-dir`.
+`kild agent images prune` removes images no service or sandbox uses, sandboxes' images included, and lists the ones it kept and who uses them. To move the data to a bigger disk, stop Kild, copy `/var/lib/kild`, and reinstall with `--data-dir`.
 
 ### The CLI cannot connect
 

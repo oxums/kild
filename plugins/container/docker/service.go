@@ -93,7 +93,8 @@ func (b *backend) fromInspect(d inspectDoc) *containerv1.Workload {
 		created = tsMs(d.Created)
 	}
 	w := &containerv1.Workload{Handle: handle, WorkloadId: spec.WorkloadId, Spec: spec, CreatedAtMs: created,
-		StartedAtMs: tsMs(d.State.StartedAt), OomKilled: d.State.OOMKilled, ExitCode: int32(d.State.ExitCode)} //nolint:gosec // exit codes fit
+		StartedAtMs: tsMs(d.State.StartedAt), OomKilled: d.State.OOMKilled, ExitCode: int32(d.State.ExitCode), //nolint:gosec // exit codes fit
+		ImageCommand: decodeImageCmd(l[labelImageCmd])}
 	// The daemon's limits are the truth (Update changes them; labels are immutable).
 	r := proto.Clone(spec.GetResources()).(*containerv1.Resources)
 	if r == nil {
@@ -380,6 +381,14 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	}
 	b.setOp(o, containerv1.WorkloadState_WORKLOAD_STATE_STARTING, "")
 	body := buildCreate(o.spec, p, *c, o.hash, time.UnixMilli(o.createdMs))
+	var img struct {
+		Config struct{ Entrypoint, Cmd []string } `json:"Config"`
+	}
+	if cl.do(ctx, "GET", "/images/"+ref+"/json", nil, nil, &img) == nil {
+		if v := encodeImageCmd(append(img.Config.Entrypoint, img.Config.Cmd...)); v != "" {
+			body.Labels[labelImageCmd] = v
+		}
+	}
 	q := url.Values{"name": {o.handle}}
 	if arch != "" {
 		q.Set("platform", "linux/"+arch)
@@ -895,4 +904,25 @@ func (b *backend) Recover(ctx context.Context, _ *connect.Request[containerv1.Re
 		return nil, err
 	}
 	return connect.NewResponse(&containerv1.RecoverResponse{Workloads: b.listAll(ctx, nil)}), nil
+}
+
+// encodeImageCmd is the label value for an image's own command: "" when it
+// has none or it is too long for a label (terminals then fall back).
+func encodeImageCmd(cmd []string) string {
+	if len(cmd) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(cmd)
+	if err != nil || len(b) > 2048 {
+		return ""
+	}
+	return string(b)
+}
+
+func decodeImageCmd(v string) []string {
+	var cmd []string
+	if v != "" {
+		_ = json.Unmarshal([]byte(v), &cmd)
+	}
+	return cmd
 }

@@ -270,6 +270,7 @@ type ServiceExt struct {
 	Extensions []Extension       `yaml:"extensions" json:"extensions,omitempty" doc:"Postgres extensions that need another image."`
 	Backup     *Backup           `yaml:"backup" json:"backup,omitempty"`
 	Images     []string          `yaml:"images" json:"images,omitempty" doc:"Other image repositories that are the same engine (Compose imports adopt this template for them)."`
+	ImageNotes map[string]string `yaml:"imageNotes" json:"imageNotes,omitempty" doc:"What each image repository adds, by repository: shown when switching a database's image."`
 	Hidden     bool              `yaml:"hidden" json:"hidden,omitempty"`
 	Domains    []DomainSpec      `yaml:"domains" json:"domains,omitempty" doc:"Public domains and TCP proxies created with it."`
 	When       string            `yaml:"when" json:"when,omitempty" doc:"Include the service only when this condition holds."`
@@ -719,7 +720,7 @@ func (t *Template) expand(values, env map[string]string, strict bool) ([]Service
 }
 
 var knownServiceKeys = []string{"image", "build", "environment", "env_file", "ports", "expose", "volumes", "depends_on", "command", "entrypoint",
-	"restart", "hostname", "deploy", "x-kild", "container_name", "healthcheck"}
+	"restart", "hostname", "user", "deploy", "x-kild", "container_name", "healthcheck"}
 
 func decodeService(key string, n *yaml.Node) (Service, error) {
 	if !domain.IsDNSLabel(strings.ToLower(key)) && !validName(key) {

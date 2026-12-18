@@ -49,7 +49,7 @@ func init() {
 		setInstance[k] = config.NewString("deploy.instance."+k, "",
 			config.Desc("Default "+names[k], "Component instance id deployments use for the "+names[k]+" when the resource and environment bind none. "+
 				"Empty: the instance marked default for its kind, or the only one."),
-			config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment), config.IsAdvanced())
+			config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment), config.IsAdvanced(), config.WidgetOf("instance:"+k))
 	}
 }
 

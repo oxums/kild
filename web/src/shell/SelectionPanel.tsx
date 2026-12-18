@@ -9,6 +9,8 @@ import { ResourceIcon } from "@/panel/ResourceIcon";
 export function SelectionPanel({ envId, ids, onClear }: { envId: string; ids: string[]; onClear(): void }) {
   const { data } = useEnvironmentView(envId);
   const picked = data?.resources.filter((r) => ids.includes(r.id)) ?? [];
+  // Attached volumes are tabs under their service, not resources of the view (D46).
+  const volumes = data?.resources.flatMap((r) => r.volumes.filter((v) => ids.includes(v.id)).map((v) => ({ v, owner: r.name }))) ?? [];
   return (
     <div className="flex h-full flex-col gap-4 pt-4">
       <div className="flex items-center justify-between">
@@ -21,6 +23,13 @@ export function SelectionPanel({ envId, ids, onClear }: { envId: string; ids: st
             <ResourceIcon icon={r.icon} name={r.name} />
             <span className="min-w-0 flex-1 truncate">{r.name}</span>
             <StatusDot state={r.status?.state ?? "unknown"} />
+          </li>
+        ))}
+        {volumes.map(({ v, owner }) => (
+          <li key={v.id} className="flex h-9 items-center gap-2.5 rounded-md bg-surface px-3">
+            <ResourceIcon icon={{ kind: "lucide", value: "hard-drive" }} name={v.name} />
+            <span className="min-w-0 flex-1 truncate">{v.name}</span>
+            <span className="shrink-0 truncate text-xs text-fg-subtle">on {owner}</span>
           </li>
         ))}
       </ul>

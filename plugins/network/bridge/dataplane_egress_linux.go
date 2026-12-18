@@ -5,7 +5,6 @@ package bridge
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -19,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"golang.org/x/sys/unix"
 )
 
@@ -30,7 +30,7 @@ import (
 // out of the main table.
 func (l *linux) ensurePath(ctx context.Context, p pathSpec) error {
 	if _, err := exec.LookPath("wg"); err != nil {
-		return errors.New("WireGuard egress paths need the `wg` command, which is not installed: on Debian or Ubuntu run `apt-get install -y wireguard-tools`, on Fedora or RHEL `dnf install -y wireguard-tools`")
+		return fmt.Errorf("WireGuard egress paths need the `wg` command, which is not installed. %s", hostreq.WireGuard.Fix())
 	}
 	wg := p.WG
 	addr, err := netip.ParsePrefix(wg.Address)

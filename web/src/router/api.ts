@@ -61,6 +61,12 @@ export interface Pages {
   building?: string;
   /** Nothing serves, nothing is on its way and the newest deploy failed. */
   failed?: string;
+  /** A sandbox's exposed port while the sandbox is paused (503); it answers again once resumed (D126). */
+  offline?: string;
+  /** Nothing serves, nothing is on its way and the newest deployment crashed (exited while starting, or its restarts gave up). */
+  crashed?: string;
+  /** The service's deployment is paused: stopped until someone resumes it. */
+  paused?: string;
 }
 
 export interface RouterFormat {

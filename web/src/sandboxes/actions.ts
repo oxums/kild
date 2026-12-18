@@ -1,7 +1,7 @@
 // Sandbox operations shared by the context menus, the toolbar and the
 // keyboard: each confirms what is dangerous, updates the cache from the
 // answer and explains failures with the server's what/why/fix.
-import { Camera, Clock, Copy, Pause, Play, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { Camera, Clock, Copy, KeyRound, Pause, Play, Plug, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
 import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -9,6 +9,7 @@ import { toast } from "@/ui/toast";
 import { sandboxesApi, type Sandbox, type SandboxSnapshot } from "./api";
 import { can, minutesLabel, parseMinutes } from "./logic";
 import { dropSandbox, dropSnapshot, putSandbox, putSnapshot } from "./queries";
+import { openSandboxSsh } from "./SandboxSsh";
 
 export async function pauseSandbox(s: Sandbox) {
   await toast.promise(sandboxesApi.pause(s.id), {
@@ -73,6 +74,24 @@ export async function deleteSnapshot(s: SandboxSnapshot) {
   });
 }
 
+/** The context menu of a snapshot (its row in the list and the empty page's card). */
+export function snapshotMenu(x: SandboxSnapshot, start: () => void): MenuEntry[] {
+  return [
+    { kind: "item", label: "New sandbox from it…", icon: Play, onSelect: start },
+    { kind: "item", label: "Copy ID", icon: Copy, onSelect: () => copy(x.id, "Snapshot ID") },
+    { kind: "item", label: "Copy image", icon: Copy, onSelect: () => copy(x.image, "Image") },
+    {
+      kind: "item",
+      label: "Copy digest",
+      icon: Copy,
+      disabled: x.imageDigest ? false : "Not known: this snapshot was saved before Kild kept its image digest",
+      onSelect: () => x.imageDigest && copy(x.imageDigest, "Image digest"),
+    },
+    { kind: "separator" },
+    { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteSnapshot(x).catch(() => {}) },
+  ];
+}
+
 export const copy = (text: string, what: string) =>
   void navigator.clipboard?.writeText(text).then(
     () => toast({ title: `${what} copied`, description: text, tone: "success" }),
@@ -80,12 +99,14 @@ export const copy = (text: string, what: string) =>
   );
 
 /** The context menu of a sandbox: the primary actions first. */
-export function sandboxMenu(s: Sandbox, open: (tab: "terminal" | "run" | "info") => void): MenuEntry[] {
+export function sandboxMenu(s: Sandbox, open: (tab: "terminal" | "run" | "info" | "ports") => void): MenuEntry[] {
   const c = can(s);
   const extend = parseMinutes(getSetting("ui.sandboxes.extend_minutes"));
   return [
     { kind: "item", label: "Open terminal", icon: SquareTerminal, disabled: c.exec, onSelect: () => open("terminal") },
     { kind: "item", label: "Run a command…", icon: TerminalSquare, disabled: c.exec, onSelect: () => open("run") },
+    { kind: "item", label: s.ports?.length ? `Ports (${s.ports.length} exposed)…` : "Expose a port…", icon: Plug, onSelect: () => open("ports") },
+    { kind: "item", label: "Connect via SSH…", icon: KeyRound, onSelect: () => openSandboxSsh(s.id) },
     { kind: "separator" },
     s.state === "paused"
       ? { kind: "item", label: "Resume", icon: Play, onSelect: () => void resumeSandbox(s).catch(() => {}) }

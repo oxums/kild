@@ -30,7 +30,7 @@ func stateGlyph(state string) glyph {
 		return gActive
 	case "failed", "crashed":
 		return gFail
-	case "draining":
+	case "draining", "paused":
 		return gWarn
 	}
 	return gInfo
@@ -39,7 +39,7 @@ func stateGlyph(state string) glyph {
 // terminal: the deployment will not change state on its own any more.
 func terminal(state string) bool {
 	switch state {
-	case "active", "sleeping", "failed", "crashed", "removed", "skipped", "cancelled":
+	case "active", "sleeping", "paused", "failed", "crashed", "removed", "skipped", "cancelled":
 		return true
 	}
 	return false

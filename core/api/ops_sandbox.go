@@ -30,7 +30,8 @@ func (s *Server) sbx() *sandbox.Manager { return s.sandboxes }
 
 // SandboxList is an environment's sandboxes.
 type SandboxList struct {
-	Items []*sandbox.Sandbox `json:"items"`
+	Items    []*sandbox.Sandbox `json:"items"`
+	Defaults sandbox.Defaults   `json:"defaults" doc:"What a create that names nothing gets here (sandbox.image, sandbox.cpu.default, sandbox.memory.default, sandbox.network, sandbox.timeout)."`
 }
 
 // SandboxSnapshotList is an environment's sandbox snapshots.
@@ -64,6 +65,7 @@ func (s *Server) registerSandboxes() {
 			return deploy.EgressPolicy(ctx, projectID, envID, nil)
 		}})
 	s.sandboxes = m
+	s.registerSandboxPorts(m) // exposed ports (ops_sandbox_ports.go)
 	tags := []string{"Sandboxes"}
 	type sbOut struct{ Body *sandbox.Sandbox }
 	type snapOut struct{ Body *sandbox.SandboxSnapshot }
@@ -75,7 +77,7 @@ func (s *Server) registerSandboxes() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			e, _, err := s.Authz.Env(ctx, p, authz.Read, in.ID)
+			e, pr, err := s.Authz.Env(ctx, p, authz.Read, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -83,12 +85,13 @@ func (s *Server) registerSandboxes() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body SandboxList }{SandboxList{Items: items}}, nil
+			return &struct{ Body SandboxList }{SandboxList{Items: items, Defaults: m.Defaults(sbEnv(e, pr))}}, nil
 		})
 
 	type createIn struct {
-		ID   string `path:"id"`
-		Wait bool   `query:"wait" default:"true" doc:"Answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated."`
+		ID string `path:"id"`
+		// A string: huma puts a bool's default back over an explicit false (it checks IsZero).
+		Wait string `query:"wait" enum:"true,false" default:"true" doc:"true: answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated."`
 		Body sandbox.SandboxCreate
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "create-sandbox", Method: http.MethodPost, Path: "/v1/environments/{id}/sandboxes", Tags: tags, DefaultStatus: http.StatusCreated,
@@ -104,7 +107,7 @@ func (s *Server) registerSandboxes() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			sb, err := m.Create(ctx, sbEnv(e, pr), p.UserID(), in.Body, in.Wait)
+			sb, err := m.Create(ctx, sbEnv(e, pr), p.UserID(), in.Body, in.Wait != "false")
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -402,7 +405,8 @@ func (s *Server) serveSandboxTerminal(w http.ResponseWriter, r *http.Request) {
 			return nil, s.shellErr(err)
 		}
 		return s.access.terms.Start(ctx, terminal.StartParams{Owner: p.User.ID, OwnerName: p.User.Name, EnvID: e.ID, ProjectID: pr.ID, ResourceID: id,
-			ResName: sb.Name, Workload: wl, Chain: accessChain(e, pr), Cols: params.Cols, Rows: params.Rows, Source: "web", AuditCtx: context.WithoutCancel(ctx)})
+			ResName: sb.Name, Workload: wl, Chain: accessChain(e, pr), Cols: params.Cols, Rows: params.Rows, Source: "web", AuditCtx: context.WithoutCancel(ctx),
+			Shell: sandbox.SetShell.Get(s.cfg, accessChain(e, pr))})
 	}
 	s.access.terms.Serve(w, r, originHosts(s.origins), params, resume, open)
 }

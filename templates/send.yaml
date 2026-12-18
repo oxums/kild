@@ -1,0 +1,127 @@
+# Send: share files with end-to-end encryption and links that expire after a time or a number of
+# downloads. timvisee's maintained fork of Firefox Send.
+# Followed the official docs:
+#   https://github.com/timvisee/send/blob/master/docs/docker.md                (image registry.gitlab.com/timvisee/send, port 1443, FILE_DIR /uploads,
+#                                                                              BASE_URL, REDIS_*, upload and expiry limits, the DMCA footer)
+#   https://github.com/timvisee/send/blob/master/server/config.js              (every variable and its default)
+#   https://github.com/timvisee/send-docker-compose                            (Send with Redis, NODE_ENV=production, the Redis
+#                                                                              healthcheck, gc.cron for files Send leaves behind)
+#   https://github.com/timvisee/send/blob/master/server/routes/index.js        (/__lbheartbeat__ for the healthcheck)
+# Choices:
+#   - Uploads (already encrypted in the browser) are files in a volume. Send forgets expired uploads in
+#     Redis but can leave their files behind, so the start command runs the official gc.cron cleanup every
+#     hour: a file whose name starts with its lifetime in days is deleted a little after that lifetime.
+#   - The longest expiry and the most downloads offered are the last values of their lists, so the
+#     server's limits (MAX_EXPIRE_SECONDS, MAX_DOWNLOADS) always match the choices in the form.
+#   - The image runs as user app (1000) but a new volume belongs to root, so the start command gives
+#     /uploads to app and then starts Send as app.
+#   - There are no accounts: anyone with the address can upload. The docs warn that a public Send is used to
+#     host malware and copyrighted files; set a DMCA contact page and keep the limits modest.
+services:
+  send:
+    image: registry.gitlab.com/timvisee/send:${VERSION}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        export MAX_EXPIRE_SECONDS="$${EXPIRE_TIMES_SECONDS##*,}" MAX_DOWNLOADS="$${DOWNLOAD_COUNTS##*,}"
+        (while true; do
+          for f in "$$FILE_DIR"/*-*; do
+            [ -f "$$f" ] || continue
+            days="$${f##*/}"; days="$${days%%-*}"
+            case "$$days" in ''|*[!0-9]*) continue ;; esac
+            find "$$f" -mmin +$$((days * 1440 + 60)) -exec rm -f {} + 2>/dev/null
+          done
+          sleep 3600
+        done) &
+        chown app:app "$$FILE_DIR"
+        command -v su >/dev/null && exec su -p -s /bin/sh app -c 'exec node server/bin/prod.js'
+        exec node server/bin/prod.js
+    # Starts as root only to hand the new volume to the image's app user, then runs Send as that user.
+    user: root
+    environment:
+      NODE_ENV: production
+      BASE_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      PORT: "1443"
+      FILE_DIR: /uploads
+      REDIS_HOST: ${{ redis.REDISHOST }}
+      REDIS_PORT: ${{ redis.REDISPORT }}
+      REDIS_USER: ${{ redis.REDISUSER }}
+      REDIS_PASSWORD: ${{ redis.REDISPASSWORD }}
+      MAX_FILE_SIZE: ${MAX_FILE_SIZE}
+      EXPIRE_TIMES_SECONDS: ${EXPIRE_TIMES_SECONDS}
+      DEFAULT_EXPIRE_SECONDS: "86400"
+      DOWNLOAD_COUNTS: ${DOWNLOAD_COUNTS}
+      DEFAULT_DOWNLOADS: "1"
+      SEND_FOOTER_DMCA_URL: ${DMCA_URL}
+      CUSTOM_TITLE: ${TITLE}
+    ports: ["1443"]
+    volumes: ["uploads:/uploads"]
+    depends_on:
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:1443/__lbheartbeat__"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    x-kild:
+      name: Send
+      icon: { kind: lucide, value: send, color: "#0a84ff" }
+      domains:
+        - port: 1443
+  redis:
+    image: redis:8-alpine
+volumes:
+  uploads:
+    # Uploads expire; restoring old ones from a backup brings back nothing Send can still serve.
+    x-kild: { size: 20GiB, backup: false }
+x-kild:
+  version: 1
+  id: send
+  title: Send
+  description: End-to-end encrypted file sharing with links that expire after a time or a number of downloads (timvisee's Firefox Send fork), with Redis.
+  category: tool
+  tags: [file-sharing, encryption, privacy, upload]
+  icon: { kind: lucide, value: send, color: "#0a84ff" }
+  docs: https://github.com/timvisee/send/blob/master/docs/docker.md
+  order: 66
+  inputs:
+    - name: MAX_FILE_SIZE
+      title: Largest upload
+      default: "2684354560"
+      options:
+        - { value: "1073741824", label: 1 GiB }
+        - { value: "2684354560", label: 2.5 GiB }
+        - { value: "5368709120", label: 5 GiB }
+        - { value: "10737418240", label: 10 GiB }
+        - { value: "21474836480", label: 20 GiB }
+      description: Per upload. Make sure the uploads volume can hold a few of them.
+    - name: EXPIRE_TIMES_SECONDS
+      title: Expiry choices
+      default: 300,3600,86400,604800
+      options:
+        - { value: "300,3600,86400", label: Up to 1 day }
+        - { value: "300,3600,86400,604800", label: Up to 7 days }
+        - { value: "300,3600,86400,604800,2592000", label: Up to 30 days }
+        - { value: "3600,86400,604800,2592000,31536000", label: Up to 1 year }
+      description: What uploaders can pick; the last one is the longest the server allows. Long expiries invite abuse on a public server.
+    - name: DOWNLOAD_COUNTS
+      title: Download limit choices
+      default: 1,2,3,4,5,20,50,100
+      options:
+        - { value: "1,2,3,4,5,20,50,100", label: Up to 100 downloads }
+        - { value: "1,2,5,10,25,50,100,1000", label: Up to 1000 downloads }
+      description: What uploaders can pick; the last one is the most the server allows.
+    - name: DMCA_URL
+      title: DMCA contact page
+      placeholder: https://example.com/dmca
+      description: Optional. A link in the footer where people can report files; recommended on a public server.
+    - name: TITLE
+      title: Site title
+      default: Send
+      group: Advanced
+    - name: VERSION
+      title: Version
+      default: v3.5.2
+      group: Advanced
+      description: Tag of registry.gitlab.com/timvisee/send.

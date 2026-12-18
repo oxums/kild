@@ -108,7 +108,8 @@ func (e *Engine) Supervise(ctx context.Context) error {
 func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, ws []*containerv1.Workload) error {
 	snap := ReadSnapshot(d)
 	cfg := specOf(snap.Resource).Config
-	if cfg.CronSchedule != "" || e.Restarting(d.ResourceID) {
+	// An isolate function has no container: its runner keeps it (core/functions puts it back).
+	if cfg.CronSchedule != "" || e.Restarting(d.ResourceID) || isolate(&snap) {
 		return nil
 	}
 	e.mu.Lock()
@@ -131,7 +132,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		var reason string
 		switch {
 		case w == nil:
-			e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Replica %d is gone from the backend: starting it again", i+1))
+			e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Replica %d is gone from the backend: starting it again", i+1)))
 			if err := e.applyReplica(ctx, c, d, &snap, i); err != nil {
 				return err
 			}

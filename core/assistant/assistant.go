@@ -43,13 +43,14 @@ var (
 		config.Desc("Assistant", "The dashboard's chat panel: asks the model about the platform and stages changes for you to review. It can never apply them."))
 	SetTools = config.NewString("assistant.tools",
 		"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,"+
-			"list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity",
+			"list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity,"+
+			"get-function,check-function,stage-function,list-function-invocations",
 		config.GroupOf("AI"), config.IsAdvanced(),
-		config.Desc("Assistant tools", "API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template), with a credential that cannot apply."))
+		config.Desc("Assistant tools", "API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template, stage-function, check-function), with a credential that cannot apply."))
 	SetInstructions = config.NewString("assistant.instructions", "", scoped, config.GroupOf("AI"),
 		config.Desc("Extra instructions", "Added to the assistant's system prompt, e.g. naming conventions or which regions to use."))
-	SetKeep = config.NewInt("assistant.history.max", 50, config.Range(1, 10_000), config.GroupOf("AI"),
-		config.Desc("Conversations kept", "Each person's most recent conversations are kept; older ones are deleted."))
+	SetKeep = config.NewInt("assistant.history.max", 10, config.Range(1, 10_000), config.GroupOf("AI"),
+		config.Desc("Conversations kept", "Each person's most recent conversations are kept; older ones are deleted (pinned ones are kept)."))
 	SetMaxMessages = config.NewInt("assistant.history.max_messages", 400, config.Range(10, 100_000), config.GroupOf("AI"), config.IsAdvanced(),
 		config.Desc("Longest conversation", "A conversation with more messages than this asks you to start a new one, so it stays inside the model's context."))
 )
@@ -93,17 +94,25 @@ type Conversation struct {
 	WorkspaceID   string            `json:"workspaceId,omitempty"`
 	ProjectID     string            `json:"projectId,omitempty"`
 	EnvironmentID string            `json:"environmentId,omitempty"`
-	Messages      []json.RawMessage `json:"messages"` // aiv1.Message, protojson
-	Pinned        bool              `json:"pinned,omitempty"`
-	CreatedAt     time.Time         `json:"createdAt"`
-	UpdatedAt     time.Time         `json:"updatedAt"`
+	Messages      []json.RawMessage `json:"messages"`         // aiv1.Message, protojson
+	Models        map[int]string    `json:"models,omitempty"` // message index → the model that wrote it (assistant messages)
+	Took          map[int]int64     `json:"took,omitempty"`   // last message index of an answer → how long it took, ms
+	// user message index → the files sent with it (attachments.go)
+	Attachments map[int][]*Attachment `json:"attachments,omitempty"`
+	Pinned      bool                  `json:"pinned,omitempty"`
+	CreatedAt   time.Time             `json:"createdAt"`
+	UpdatedAt   time.Time             `json:"updatedAt"`
 }
 
 // ConversationItem is one thing the panel shows.
 type ConversationItem struct {
-	Role  string             `json:"role" enum:"user,assistant"`
-	Text  string             `json:"text"`
-	Tools []ConversationTool `json:"tools,omitempty"`
+	Role   string             `json:"role" enum:"user,assistant"`
+	Text   string             `json:"text"`
+	Tools  []ConversationTool `json:"tools,omitempty"`
+	Model  string             `json:"model,omitempty" doc:"The model id that served this answer, as the provider reported it."`
+	TookMs int64              `json:"tookMs,omitempty" doc:"How long the answer took, tool calls included, in milliseconds."`
+	// Attachments are the files sent with a user message (their content at GET /v1/assistant/attachments/{id}/content).
+	Attachments []*Attachment `json:"attachments,omitempty"`
 }
 
 // ConversationTool is a tool call with its result, compact.
@@ -231,7 +240,11 @@ func (s *Service) Delete(ctx context.Context, userID, id string) error {
 	if _, err := s.Get(ctx, userID, id); err != nil {
 		return err
 	}
-	return s.Store.DeleteRecord(ctx, RecordKind, id)
+	if err := s.Store.DeleteRecord(ctx, RecordKind, id); err != nil {
+		return err
+	}
+	s.dropConversationAttachments(ctx, userID, id)
+	return nil
 }
 
 // Update renames or pins a conversation.
@@ -264,8 +277,8 @@ func (s *Service) prune(ctx context.Context, userID string) {
 	}
 	keep := SetKeep.Get(s.Config, config.Instance)
 	for i := keep; i < len(all); i++ {
-		if !all[i].Pinned {
-			_ = s.Store.DeleteRecord(ctx, RecordKind, all[i].ID)
+		if !all[i].Pinned && s.Store.DeleteRecord(ctx, RecordKind, all[i].ID) == nil {
+			s.dropConversationAttachments(ctx, userID, all[i].ID)
 		}
 	}
 }
@@ -283,13 +296,61 @@ func Decode(c *Conversation) ([]*aiv1.Message, error) {
 	return out, nil
 }
 
+// encode stores messages without the bytes of images and documents (hydrate
+// fills them in again).
 func encode(msgs []*aiv1.Message) []json.RawMessage {
 	out := make([]json.RawMessage, 0, len(msgs))
 	for _, m := range msgs {
-		b, _ := protojson.Marshal(m)
-		out = append(out, b)
+		var data [][]byte
+		for _, b := range m.Content {
+			data = append(data, b.Data)
+			b.Data = nil
+		}
+		raw, _ := protojson.Marshal(m)
+		for i, b := range m.Content {
+			b.Data = data[i]
+		}
+		out = append(out, raw)
 	}
 	return out
+}
+
+// hydrate fills in the bytes of the images and documents in msgs, in one
+// query; a file that is gone becomes a note saying so.
+func (s *Service) hydrate(ctx context.Context, msgs []*aiv1.Message) error {
+	var ids []string
+	for _, m := range msgs {
+		for _, b := range m.Content {
+			if isFile(b) && len(b.Data) == 0 {
+				ids = append(ids, b.Id)
+			}
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	got, err := s.contents(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for _, m := range msgs {
+		for i, b := range m.Content {
+			if !isFile(b) || len(b.Data) > 0 {
+				continue
+			}
+			if d := got[b.Id]; d != nil && len(d.Data) > 0 {
+				b.Data = d.Data
+				continue
+			}
+			m.Content[i] = &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TEXT,
+				Text: fmt.Sprintf("[The user attached %s here; it was deleted or expired since (assistant.attachments.retention), so you can no longer see it.]", b.Name)}
+		}
+	}
+	return nil
+}
+
+func isFile(b *aiv1.Block) bool {
+	return b.Type == aiv1.BlockType_BLOCK_TYPE_IMAGE || b.Type == aiv1.BlockType_BLOCK_TYPE_DOCUMENT
 }
 
 var ctxBlock = "<context>\n"
@@ -309,9 +370,9 @@ func ViewOf(c *Conversation) ConversationView {
 	v := ConversationView{ID: c.ID, Title: c.Title, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, Pinned: c.Pinned, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
 	msgs, _ := Decode(c)
 	where := map[string][2]int{} // tool id → item, tool index
-	for _, m := range msgs {
+	for i, m := range msgs {
 		if m.Role == "assistant" {
-			it := ConversationItem{Role: "assistant", Text: ai.Text(m)}
+			it := ConversationItem{Role: "assistant", Text: ai.Text(m), Model: c.Models[i], TookMs: c.Took[i]}
 			for _, b := range m.Content {
 				if b.Type == aiv1.BlockType_BLOCK_TYPE_TOOL_USE {
 					where[b.Id] = [2]int{len(v.Items), len(it.Tools)}
@@ -331,6 +392,12 @@ func ViewOf(c *Conversation) ConversationView {
 				}
 				prev.Text += it.Text
 				prev.Tools = append(prev.Tools, it.Tools...)
+				if it.Model != "" {
+					prev.Model = it.Model
+				}
+				if it.TookMs != 0 {
+					prev.TookMs = it.TookMs
+				}
 				continue
 			}
 			v.Items = append(v.Items, it)
@@ -340,6 +407,9 @@ func ViewOf(c *Conversation) ConversationView {
 		for _, b := range m.Content {
 			switch b.Type {
 			case aiv1.BlockType_BLOCK_TYPE_TEXT:
+				if strings.HasPrefix(b.Text, attachTag) || strings.HasPrefix(b.Text, "[The user attached ") {
+					continue // an attachment, shown as a chip
+				}
 				text += b.Text
 			case aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT:
 				if at, ok := where[b.ToolUseId]; ok {
@@ -348,8 +418,8 @@ func ViewOf(c *Conversation) ConversationView {
 				}
 			}
 		}
-		if text != "" {
-			v.Items = append(v.Items, ConversationItem{Role: "user", Text: stripContext(text)})
+		if text != "" || len(c.Attachments[i]) > 0 {
+			v.Items = append(v.Items, ConversationItem{Role: "user", Text: stripContext(text), Attachments: c.Attachments[i]})
 		}
 	}
 	return v
@@ -361,9 +431,14 @@ type Chat struct {
 	ConversationID                                string // empty: a new conversation
 	Text                                          string
 	Context                                       map[string]string // key: value lines for the context block
-	Chain                                         config.Chain
-	Tools                                         Tools
-	Emit                                          func(ai.LoopEvent)
+	// Attachments are ids of files uploaded with Upload; Model and Inputs say
+	// what the model takes (Inputs nil: unknown, images and PDFs are sent).
+	Attachments []string
+	Model       string
+	Inputs      []string
+	Chain       config.Chain
+	Tools       Tools
+	Emit        func(ai.LoopEvent)
 	// Started is called once the conversation (new or loaded) is locked for this exchange.
 	Started func(c *Conversation)
 }
@@ -371,13 +446,16 @@ type Chat struct {
 // Send runs one exchange and stores it (also when it fails part way).
 func (s *Service) Send(ctx context.Context, in Chat) (*Conversation, error) {
 	text := strings.TrimSpace(in.Text)
-	if text == "" {
+	if text == "" && len(in.Attachments) == 0 {
 		return nil, fmt.Errorf("%w: the message is empty", store.ErrInvalid)
 	}
 	now := time.Now().UTC()
 	var c *Conversation
 	if in.ConversationID == "" {
 		title := text
+		if title == "" {
+			title = "Attached files"
+		}
 		if r := []rune(title); len(r) > 60 {
 			title = string(r[:60]) + "…"
 		}
@@ -404,8 +482,15 @@ func (s *Service) Send(ctx context.Context, in Chat) (*Conversation, error) {
 		in.Started(c)
 	}
 
+	files, fileBlocks, err := s.attach(ctx, in.UserID, c.ID, in.Attachments, in.Model, in.Inputs)
+	if err != nil {
+		return nil, err
+	}
 	msgs, err := Decode(c)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.hydrate(ctx, msgs); err != nil {
 		return nil, err
 	}
 	var sb strings.Builder
@@ -421,23 +506,91 @@ func (s *Service) Send(ctx context.Context, in Chat) (*Conversation, error) {
 		}
 	}
 	sb.WriteString("</context>\n" + text)
-	msgs = append(msgs, ai.UserText(sb.String()))
+	user := ai.UserText(sb.String())
+	user.Content = append(user.Content, fileBlocks...)
+	if err := s.hydrate(ctx, []*aiv1.Message{user}); err != nil {
+		return nil, err
+	}
+	if len(files) > 0 {
+		if c.Attachments == nil {
+			c.Attachments = map[int][]*Attachment{}
+		}
+		c.Attachments[len(msgs)] = files
+	}
+	msgs = append(msgs, user)
+	tools := in.Tools.List(ctx)
+	if hasLongText(c) {
+		lim := s.readLimits()
+		tools = append(tools, readToolDef(lim.lines, lim.matches, lim.context))
+	}
 	system := System
 	if extra := strings.TrimSpace(SetInstructions.Get(s.Config, in.Chain)); extra != "" {
 		system += "\n\nInstructions from this Kild's administrators:\n" + extra
 	}
-	loop := &ai.Loop{Chain: in.Chain, WorkspaceID: in.WorkspaceID, UserID: in.UserID, System: system, Tools: in.Tools.List(ctx), Messages: msgs, Emit: in.Emit,
-		Exec: func(ctx context.Context, call *aiv1.Block) (string, bool) { return in.Tools.Call(ctx, c.ID, call) }}
+	model := "" // the last turn's model, recorded on this answer's messages
+	emit := func(e ai.LoopEvent) {
+		if e.Type == "turn" && e.Model != "" {
+			model = e.Model
+		}
+		if in.Emit != nil {
+			in.Emit(e)
+		}
+	}
+	loop := &ai.Loop{Chain: in.Chain, WorkspaceID: in.WorkspaceID, UserID: in.UserID, System: system, Tools: tools, Messages: msgs, Emit: emit,
+		Exec: func(ctx context.Context, call *aiv1.Block) (string, bool) {
+			if call.Name == ReadTool && hasLongText(c) {
+				return s.read(ctx, c, call.Input)
+			}
+			return in.Tools.Call(ctx, c.ID, call)
+		}}
+	began := time.Now()
 	_, runErr := s.AI.Run(ctx, loop)
+	if n := len(loop.Messages) - 1; n >= len(msgs) && loop.Messages[n].Role == "assistant" {
+		if c.Took == nil {
+			c.Took = map[int]int64{}
+		}
+		c.Took[n] = time.Since(began).Milliseconds()
+	}
+	if model != "" {
+		if c.Models == nil {
+			c.Models = map[int]string{}
+		}
+		for i := len(msgs); i < len(loop.Messages); i++ {
+			if loop.Messages[i].Role == "assistant" {
+				c.Models[i] = model
+			}
+		}
+	}
 	c.Messages = encode(loop.Messages)
 	c.UpdatedAt = time.Now().UTC()
 	if c.EnvironmentID == "" {
 		c.ProjectID, c.EnvironmentID = in.ProjectID, in.EnvironmentID
 	}
 	sctx := context.WithoutCancel(ctx)
+	for _, a := range files { // bound to the conversation: kept with it, not as an unsent upload
+		a.ConversationID = c.ID
+	}
 	if err := s.save(sctx, c); err != nil {
 		return nil, err
 	}
+	for _, a := range files {
+		if err := s.putAttachment(sctx, s.Store, a); err != nil {
+			s.Log.Warn("assistant attachments", "err", err)
+		}
+	}
 	s.prune(sctx, in.UserID)
 	return c, runErr
+}
+
+// hasLongText reports whether c has a text attachment too long to inline,
+// which the model reads with read_attachment.
+func hasLongText(c *Conversation) bool {
+	for _, list := range c.Attachments {
+		for _, a := range list {
+			if a.Kind == KindText && !a.Inline {
+				return true
+			}
+		}
+	}
+	return false
 }

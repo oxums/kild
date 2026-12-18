@@ -192,6 +192,7 @@ var serviceSchema = mustJSON(map[string]any{
 		// Networking
 		"domains": x{"x-kild-impact": "restart", "type": "array", "title": "Public domains", "items": x{"type": "object", "properties": x{
 			"kind": x{"type": "string", "enum": []string{"generated", "custom", "tcp", "udp", "tunnel"}}, "host": x{"type": "string"}, "exposure": x{"type": "string", "description": "Tunnel domains (D88): the exposure instance (n/cf or n/ts) that publishes host, with no public port."},
+			"via":  x{"type": "string", "description": "Generated domains (D126): the publisher the name was made for: router, or an n/cf or n/ts instance id. Staged with no host, the name is made under that publisher's base (default net.publish.via). Where it is served follows from the host: names one label under an n/cf's wildcard or an n/ts's tailnet go through it."},
 			"port": x{"type": "integer", "minimum": 1, "maximum": 65535}, "publicPort": x{"type": "integer", "minimum": 1, "maximum": 65535},
 			"targetPort":    x{"type": "integer", "minimum": 0, "maximum": 65535, "description": "Generated and custom domains: the port inside the service this domain reaches. 0 or absent: the service's PORT (D73)."},
 			"proxyProtocol": x{"type": "boolean", "description": "TCP ports: each connection reaches the app with a PROXY protocol v2 header carrying the client's address (D98). The app must expect it (Minecraft via Velocity/BungeeCord or a proxy-protocol plugin, nginx `proxy_protocol`, HAProxy `accept-proxy`)."},

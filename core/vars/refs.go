@@ -462,7 +462,7 @@ func PlatformVars(p Platform) []PlatformVar {
 	if p.Env != nil {
 		values["KILD_ENVIRONMENT_NAME"], values["KILD_ENVIRONMENT_ID"] = p.Env.Name, p.Env.ID
 	}
-	if p.Host != "" {
+	if p.Host != "" && !isolateFunction(p.Resource) { // an isolate function has no network attachment, so no private name (yet)
 		values["KILD_PRIVATE_DOMAIN"] = p.Host + ".internal"
 	}
 	if port := HTTPPort(p.Resource, p.DefaultPort); port > 0 {
@@ -576,7 +576,10 @@ type spec struct {
 		Repo   string `json:"repo,omitempty"`
 		Branch string `json:"branch,omitempty"`
 	} `json:"source,omitempty"`
-	URL    string `json:"url,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Function *struct {
+		Tier string `json:"tier"`
+	} `json:"function,omitempty"`
 	Config struct {
 		Domains []struct {
 			Kind       string `json:"kind"`
@@ -585,6 +588,13 @@ type spec struct {
 			PublicPort int    `json:"publicPort"`
 		} `json:"domains"`
 	} `json:"config"`
+}
+
+// isolateFunction reports whether r is a function that runs in its runner's
+// runtime (f/deno, f/workerd), not in a container (core/functions TierIsolate).
+func isolateFunction(r *domain.Resource) bool {
+	f := specOf(r).Function
+	return r != nil && r.Kind == domain.KindFunction && f != nil && f.Tier == "isolate"
 }
 
 func specOf(r *domain.Resource) spec {

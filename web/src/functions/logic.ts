@@ -1,6 +1,6 @@
 // Pure helpers of the function editor: file names and languages, what changed,
 // test-invoke inputs, invocation tones and the curl line. Tested in logic.test.ts.
-import type { FnFile, FunctionView, Invocation, Spec, Trigger } from "./api";
+import type { FnFile, FnSource, FunctionView, Invocation, Origin, Spec, Trigger } from "./api";
 
 export type Lang = "ts" | "js" | "py" | "json" | "text";
 
@@ -37,10 +37,11 @@ export function freshName(files: readonly FnFile[], entry: string | undefined): 
 /** What a save compares: the fields a person edits (tier is the server's). */
 export function specKey(s: Spec | undefined): string {
   if (!s) return "";
-  const { tier: _t, ...rest } = s;
+  const { tier: _t, origin: _o, ...rest } = s;
   const list = <T>(v: T[] | null | undefined) => (v?.length ? v : undefined);
   return JSON.stringify({
     ...rest,
+    source: sourceKind(rest.source) === "manual" ? undefined : rest.source,
     files: list(rest.files),
     schedules: list(rest.schedules),
     queues: list(rest.queues),
@@ -58,11 +59,53 @@ export function renameFile(s: Spec, from: string, to: string): Spec {
 
 export function removeFile(s: Spec, path: string): Spec {
   const files = (s.files ?? []).filter((f) => f.path !== path);
-  return { ...s, files, entry: s.entry === path ? files[0]?.path : s.entry };
+  return { ...s, files, entry: s.entry === path ? (files.find((f) => !isBinary(f)) ?? files[0])?.path : s.entry };
 }
 
 export function setContent(s: Spec, path: string, content: string): Spec {
-  return { ...s, files: (s.files ?? []).map((f) => (f.path === path ? { ...f, content } : f)) };
+  return { ...s, files: (s.files ?? []).map((f) => (f.path === path && !isBinary(f) ? { ...f, content } : f)) };
+}
+
+/** A binary file (.wasm, data): its content is base64 (D121). Shown with its size, never in the editor. */
+export function isBinary(f: Pick<FnFile, "encoding">): boolean {
+  return f.encoding === "base64";
+}
+
+/** The file's bytes (base64 decoded, or the text as UTF-8). */
+export function fileBytes(f: FnFile): Uint8Array<ArrayBuffer> {
+  if (!isBinary(f)) return new TextEncoder().encode(f.content);
+  const s = atob(f.content);
+  const out = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+  return out;
+}
+
+/** The size in bytes, without decoding: base64 is 4 characters per 3 bytes, less its padding. */
+export function fileSize(f: FnFile): number {
+  if (!isBinary(f)) return new TextEncoder().encode(f.content).length;
+  const pad = f.content.endsWith("==") ? 2 : f.content.endsWith("=") ? 1 : 0;
+  return Math.max(0, (f.content.length / 4) * 3 - pad);
+}
+
+/** An uploaded file: text when it is valid UTF-8 without NUL bytes (it opens in the editor), base64 otherwise. */
+export function fileOf(path: string, bytes: Uint8Array): FnFile {
+  if (!bytes.includes(0)) {
+    try {
+      return { path, content: new TextDecoder("utf-8", { fatal: true }).decode(bytes) };
+    } catch {
+      // not UTF-8: binary
+    }
+  }
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return { path, content: btoa(s), encoding: "base64" };
+}
+
+/** Adds files, replacing those with the same path; the first text file becomes the entry when there is none. */
+export function addFiles(s: Spec, added: readonly FnFile[]): Spec {
+  const paths = new Set(added.map((f) => f.path));
+  const files = [...(s.files ?? []).filter((f) => !paths.has(f.path)), ...added];
+  return { ...s, files, entry: s.entry || files.find((f) => !isBinary(f))?.path };
 }
 
 /** "Content-Type: text/plain" lines → headers; lines without a colon are ignored. */
@@ -142,4 +185,40 @@ export function queueNameError(name: string): string | undefined {
   if (!name) return "Name the queue, e.g. emails.";
   if (!/^[a-z0-9][a-z0-9._-]{0,62}$/.test(name)) return "Use lowercase letters, digits, . _ and -, starting with a letter or digit (at most 63).";
   return undefined;
+}
+
+// ---- Sources (D121): where a function's code comes from ----
+
+export type SourceKind = "manual" | "git" | "build";
+
+export const sourceKind = (s: FnSource | null | undefined): SourceKind => (s?.kind === "git" || s?.kind === "build" ? s.kind : "manual");
+
+/** The same rules as the server (core/functions Source check): what is wrong with each field, and how to write it. */
+export function sourceErrors(s: FnSource): { repo?: string; path?: string; entry?: string; rootDirectory?: string } {
+  const kind = sourceKind(s);
+  if (kind === "manual") return {};
+  const out: ReturnType<typeof sourceErrors> = {};
+  if (!s.repo?.trim()) out.repo = "Pick the repository the code comes from, e.g. github.com/acme/edge.";
+  const odd = /[*?[\\"\n]/;
+  const p = (s.path ?? "").replace(/^\/+|\/+$/g, "");
+  if (odd.test(s.path ?? "")) out.path = "Name the file or folder itself: no * ? [ \\ or quotes.";
+  else if (kind === "git" && p.split("/").some((x) => x === ".." || (p !== "" && (x === "" || x === "."))))
+    out.path = "Write a clean path in the repository, like workers/hello.ts (no .. or //).";
+  else if (kind === "build" && !p) out.path = "Name the file or folder of the build's result that is the function, e.g. dist/worker.js or dist.";
+  if (odd.test(s.rootDirectory ?? "")) out.rootDirectory = "Name the folder itself: no * ? [ \\ or quotes.";
+  const e = s.entry ?? "";
+  if (e && (e.startsWith("/") || e.split("/").some((x) => x === "" || x === "." || x === "..")))
+    out.entry = "Write it relative to the fetched files, like index.ts or src/main.ts.";
+  return out;
+}
+
+/** "github.com/acme/edge@1a2b3c4: workers/hello.ts": where a deployment's fetched code came from. */
+export function originLabel(o: Origin): string {
+  const at = o.commit ? o.commit.slice(0, 7) : o.branch || "default branch";
+  return `${o.repo.replace(/^https?:\/\//, "")}@${at}: ${o.path || "/"}`;
+}
+
+/** The draft after switching the source's kind: the repository fields are kept, so switching back loses nothing. */
+export function switchSource(s: FnSource | null | undefined, kind: SourceKind): FnSource {
+  return { ...s, kind };
 }

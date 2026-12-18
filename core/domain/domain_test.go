@@ -41,8 +41,10 @@ func TestTokenRoundTrip(t *testing.T) {
 }
 
 func TestCanTransition(t *testing.T) {
-	ok := [][2]DeploymentState{{DeployQueued, DeployBuilding}, {DeployBuilding, DeployDeploying}, {DeployActive, DeploySleeping}, {DeploySleeping, DeployActive}, {DeployActive, DeployDraining}, {DeployDraining, DeployRemoved}, {DeployBuilding, DeployCancelled}}
-	bad := [][2]DeploymentState{{DeployActive, DeployQueued}, {DeployRemoved, DeployActive}, {DeployFailed, DeployQueued}, {DeployDraining, DeploySkipped}, {DeployQueued, DeployQueued}}
+	ok := [][2]DeploymentState{{DeployQueued, DeployBuilding}, {DeployBuilding, DeployDeploying}, {DeployActive, DeploySleeping}, {DeploySleeping, DeployActive}, {DeployActive, DeployDraining}, {DeployDraining, DeployRemoved}, {DeployBuilding, DeployCancelled},
+		{DeployActive, DeployPaused}, {DeploySleeping, DeployPaused}, {DeployDeploying, DeployPaused}, {DeployPaused, DeployActive}, {DeployPaused, DeployDraining}, {DeployPaused, DeployRemoved}, {DeployPaused, DeployCrashed}}
+	bad := [][2]DeploymentState{{DeployActive, DeployQueued}, {DeployRemoved, DeployActive}, {DeployFailed, DeployQueued}, {DeployDraining, DeploySkipped}, {DeployQueued, DeployQueued},
+		{DeployPaused, DeploySleeping}, {DeployPaused, DeployPaused}, {DeployBuilding, DeployPaused}, {DeployDraining, DeployPaused}, {DeployCrashed, DeployPaused}}
 	for _, c := range ok {
 		if !CanTransition(c[0], c[1]) {
 			t.Errorf("%s → %s should be allowed", c[0], c[1])

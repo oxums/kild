@@ -1,0 +1,113 @@
+---
+title: Publishing releases
+description: How Kild releases are built on Blacksmith, signed, and published to a Cloudflare R2 bucket that the installer and the self-updater read — the one-time setup and how to cut a release.
+sidebar:
+  order: 9
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+This page is for whoever publishes Kild (or a fork of it). Pushing a `v*` tag runs `.github/workflows/release.yml` on a Blacksmith runner. The workflow builds every artifact with GoReleaser, signs the checksums with cosign (keyless, through GitHub's OIDC token), and uploads everything to an R2 bucket. `install.sh` and every instance's self-updater read that bucket.
+
+CI (`.github/workflows/ci.yml`) stays on GitHub-hosted runners.
+
+## What ends up in the bucket
+
+```
+install.sh                   the installer; its default download site is this bucket
+stable.txt                   "0.3.1": the newest stable version (beta.txt, nightly.txt likewise)
+releases.json                every release and when it came out (instances on stable wait 48 h)
+v0.3.1/kild_0.3.1_linux_amd64.tar.gz, …_arm64.tar.gz, .deb, .rpm
+v0.3.1/SHA256SUMS            checksums, signed:
+v0.3.1/SHA256SUMS.sigstore.json
+v0.3.1/NOTES.md              the commits since the previous tag; the dashboard shows them
+```
+
+`<channel>.txt` is uploaded last, so a host never sees a version whose files are still uploading. The release's files are cached for a year (they never change); `install.sh` and `<channel>.txt` for 60 seconds.
+
+The binaries know the bucket's URL, because it is built into them. An instance installed from it checks the bucket for updates and installs patch releases by itself (`update.auto`, see [Updating](/guides/updating/#automatic-updates)).
+
+## One-time setup
+
+<Steps>
+
+1. **Put the repository in a GitHub organization.** Blacksmith only runs jobs for organizations, not personal accounts. Create one (github.com → your avatar → **Your organizations** → **New organization**, the free plan is enough), then move the repository: **Settings** → **General** → **Danger Zone** → **Transfer ownership**.
+
+   Moving the repository changes the identity cosign signs with. Set `REPO` at the top of `scripts/install.sh`, and the defaults of `update.github.repo` and `update.cosign.identity` in `core/update/settings.go`, to the new `org/kild` before your first release.
+
+2. **Connect Blacksmith.** Sign in at [app.blacksmith.sh](https://app.blacksmith.sh) with GitHub and install the Blacksmith GitHub App on the organization, with access to the `kild` repository. Nothing else is needed: the workflow already asks for `runs-on: blacksmith-4vcpu-ubuntu-2404`.
+
+3. **Create the R2 bucket.** In the Cloudflare dashboard, open **R2 Object Storage** → **Create bucket**. Name it, for example, `kild-releases`, and keep the default location.
+
+4. **Give the bucket a public address.** Open the bucket → **Settings** → **Custom Domains** → **Add**, and enter a subdomain of a domain that is on Cloudflare, for example `dl.example.com`. Wait until the status is **Active**.
+
+   The `r2.dev` development URL also works for a first try, but Cloudflare rate-limits it and doesn't cache it, so use a custom domain for real releases.
+
+5. **Create an API token for the workflow.** Go back to **R2 Object Storage** → **API** → **Manage API tokens** → **Create API token**.
+   - **Permissions:** Object Read & Write
+   - **Specify bucket(s):** Apply to specific buckets only, and choose `kild-releases`
+   - **TTL:** Forever, or a date you'll remember to renew
+
+   Create it. Copy the **Access Key ID** and the **Secret Access Key** now; Cloudflare doesn't show the secret again. Also note your **Account ID**: it's in the S3 endpoint shown on the same page, `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`.
+
+6. **Give the values to GitHub.** In the repository, open **Settings** → **Secrets and variables** → **Actions**.
+
+   On the **Variables** tab, add:
+
+   | Name | Value |
+   |---|---|
+   | `KILD_DOWNLOAD_URL` | `https://dl.example.com` (your domain from step 4, no trailing `/`). A path puts the release in that folder of the bucket: `https://cdn.example.com/kild` uploads to `kild/` |
+   | `R2_BUCKET` | `kild-releases` |
+   | `R2_ACCOUNT_ID` | the Account ID from step 5 |
+
+   On the **Secrets** tab, add:
+
+   | Name | Value |
+   |---|---|
+   | `R2_ACCESS_KEY_ID` | the Access Key ID |
+   | `R2_SECRET_ACCESS_KEY` | the Secret Access Key |
+
+</Steps>
+
+## Cut a release
+
+<Steps>
+
+1. Make sure `master` is green in CI.
+
+2. Tag and push:
+
+   ```sh
+   git tag -a v0.3.1 -m "Kild 0.3.1"
+   git push origin v0.3.1
+   ```
+
+   A tag with a prerelease part goes to another channel: `v0.4.0-beta.1` or `v0.4.0-rc.1` to **beta**, and `v0.4.0-nightly.20261218` to **nightly**. Only stable releases replace `install.sh`.
+
+3. Watch **Actions** → **release**. It takes a few minutes. The last step checks that the files can be downloaded, and the run's summary prints the install command.
+
+4. Check it from any Linux machine:
+
+   ```sh
+   curl -fsSL https://dl.example.com/stable.txt          # 0.3.1
+   curl -fsSL https://dl.example.com/install.sh | sh     # installs it
+   ```
+
+</Steps>
+
+Instances on the stable channel pick the release up at their first check (every 24 hours by default) once it has been out 48 hours; beta and nightly ones at their next check. To see it at once, use **Settings › Updates** → **Check now**, or `kild update check`.
+
+## When something goes wrong
+
+| What you see | Why | Fix |
+|---|---|---|
+| The job waits forever at "Waiting for a runner" | The Blacksmith app can't reach the repository, or the repository isn't in an organization | Steps 1 and 2 above; in Blacksmith, check the app's repository access |
+| `Not set: variable:KILD_DOWNLOAD_URL …` | A variable or secret is missing or misspelled | Step 6; then **Re-run jobs** |
+| `An error occurred (AccessDenied)` while uploading | The token has no write access to this bucket | Create the token again with Object Read & Write on this bucket (step 5) |
+| `… is not reachable: is public access on for the bucket` | The bucket has no public address, or `KILD_DOWNLOAD_URL` doesn't match it | Step 4; the variable must be the custom domain exactly |
+| The installer says the signature doesn't match | The repository moved but `REPO`/`update.cosign.identity` still name the old one | Step 1's second paragraph, then release again |
+| A wrong release went out | — | Within 48 hours no stable instance has it yet: delete its entry from `releases.json` and put the previous version back in `stable.txt` (Cloudflare dashboard → bucket → the files → upload the edited ones), so new installs don't get it either. Instances that already updated stay on it: roll them back with **Settings › Updates** → **Roll back**, or `sudo kild update rollback` |
+
+<Aside>
+Pull requests that touch the release setup build a snapshot of every artifact on Blacksmith and attach it to the run. Nothing is signed or published, so you can check a change to `.goreleaser.yaml` before tagging.
+</Aside>

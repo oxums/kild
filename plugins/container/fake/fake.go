@@ -7,7 +7,8 @@
 //
 // Runtime hints for tests and demos: fake/exitAfter=5s, fake/exitCode=1,
 // fake/oomAfter=30s, fake/failPull=true, fake/imageUser=1000:1000 (the
-// image's USER, for volume initialisation: volumes.go).
+// image's USER, for volume initialisation: volumes.go), fake/lastWords=text
+// (lines written to stderr as it exits).
 package fake
 
 import (

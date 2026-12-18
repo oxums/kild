@@ -64,6 +64,22 @@ describe("mergePatch (RFC 7386)", () => {
 });
 
 describe("applyEnvEvents", () => {
+  it("never shows an attached volume as a node of its own (it is a card on its service)", () => {
+    const vol = res("v", { kind: "volume" });
+    const mount = { id: "v", name: "v", usedBytes: 0, sizeBytes: 0, mountPath: "/data" };
+    // A volume created with its service, events in either order.
+    const v1 = applyEnvEvents(view(), [
+      ev({ seq: 11n, kind: "resource.created", id: "v", payload: json(vol) }),
+      ev({ seq: 12n, kind: "resource.created", id: "db", payload: json(res("db", { volumes: [mount] })) }),
+      ev({ seq: 13n, kind: "resource.updated", id: "v", payload: json(vol) }),
+    ]);
+    expect(v1.resources.map((r) => r.id)).toEqual(["a", "b", "db"]);
+    // A stray node from before heals when its service's next update arrives.
+    const stray = { ...view(), resources: [...view().resources, vol] };
+    const v2 = applyEnvEvents(stray, [ev({ seq: 11n, kind: "resource.updated", id: "a", payload: patch({ volumes: [mount] }) })]);
+    expect(v2.resources.map((r) => r.id)).toEqual(["a", "b"]);
+  });
+
   it("creates, patches and deletes resources, keeping untouched ones identical", () => {
     const v0 = view();
     const v = applyEnvEvents(v0, [

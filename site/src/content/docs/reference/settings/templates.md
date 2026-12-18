@@ -141,7 +141,7 @@ How long fetching a template input's options may take before its fallback option
 
 **Template source User-Agent** · _advanced_
 
-User-Agent sent when fetching input options. Empty: Kild/&lt;version> (+https://github.com/lu2000luk/kild). Some APIs (PaperMC) refuse generic agents.
+User-Agent sent when fetching input options. Empty: Kild/&lt;version> (+https://github.com/oxums/kild). Some APIs (PaperMC) refuse generic agents.
 
 | | |
 |---|---|

@@ -3,7 +3,7 @@
 # Written by scripts/install.sh; the copy for default paths is deploy/systemd/kild-update.service.
 [Unit]
 Description=Kild updater (dashboard update requests)
-Documentation=https://github.com/lu2000luk/kild
+Documentation=https://github.com/oxums/kild
 Wants=network-online.target
 After=network-online.target
 

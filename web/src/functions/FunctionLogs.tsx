@@ -12,7 +12,6 @@ export function FunctionLogs({ fn }: { fn: FunctionView }) {
   const { lines } = useLogLines(fn.id);
   return (
     <LogView
-      className="h-[420px]"
       viewKey={`fn:${fn.id}`}
       lines={lines}
       resourceId={fn.id}

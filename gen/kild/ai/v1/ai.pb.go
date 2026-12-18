@@ -44,6 +44,12 @@ const (
 	BlockType_BLOCK_TYPE_TOOL_RESULT BlockType = 3
 	// Provider-private content (reasoning) shown to nobody and replayed as raw.
 	BlockType_BLOCK_TYPE_OPAQUE BlockType = 4
+	// An image in a user message: media_type and data; id is the attachment id
+	// and name the file name.
+	BlockType_BLOCK_TYPE_IMAGE BlockType = 5
+	// A document the model reads natively (today application/pdf), in a user
+	// message: like an image.
+	BlockType_BLOCK_TYPE_DOCUMENT BlockType = 6
 )
 
 // Enum value maps for BlockType.
@@ -54,6 +60,8 @@ var (
 		2: "BLOCK_TYPE_TOOL_USE",
 		3: "BLOCK_TYPE_TOOL_RESULT",
 		4: "BLOCK_TYPE_OPAQUE",
+		5: "BLOCK_TYPE_IMAGE",
+		6: "BLOCK_TYPE_DOCUMENT",
 	}
 	BlockType_value = map[string]int32{
 		"BLOCK_TYPE_UNSPECIFIED": 0,
@@ -61,6 +69,8 @@ var (
 		"BLOCK_TYPE_TOOL_USE":    2,
 		"BLOCK_TYPE_TOOL_RESULT": 3,
 		"BLOCK_TYPE_OPAQUE":      4,
+		"BLOCK_TYPE_IMAGE":       5,
+		"BLOCK_TYPE_DOCUMENT":    6,
 	}
 )
 
@@ -105,7 +115,11 @@ type Model struct {
 	EffortLevels []string `protobuf:"bytes,7,rep,name=effort_levels,json=effortLevels,proto3" json:"effort_levels,omitempty"`
 	// A short note shown next to the model: price per million tokens in and
 	// out ("$3/M in · $15/M out", "free"), "deprecated", "preview". Empty: none.
-	Note          string `protobuf:"bytes,8,opt,name=note,proto3" json:"note,omitempty"`
+	Note string `protobuf:"bytes,8,opt,name=note,proto3" json:"note,omitempty"`
+	// What the model takes as input, as models.dev names it: "text", "image",
+	// "pdf" (audio and video may appear). Empty: unknown, so a caller may send
+	// an image or a PDF and let the provider refuse it.
+	Inputs        []string `protobuf:"bytes,9,rep,name=inputs,proto3" json:"inputs,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -194,6 +208,13 @@ func (x *Model) GetNote() string {
 		return x.Note
 	}
 	return ""
+}
+
+func (x *Model) GetInputs() []string {
+	if x != nil {
+		return x.Inputs
+	}
+	return nil
 }
 
 type Capabilities struct {
@@ -482,15 +503,19 @@ type Block struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Type      BlockType              `protobuf:"varint,1,opt,name=type,proto3,enum=kild.ai.v1.BlockType" json:"type,omitempty"`
 	Text      string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`                              // text; a tool result's content
-	Id        string                 `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`                                  // tool_use id
-	Name      string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`                              // tool_use name
+	Id        string                 `protobuf:"bytes,3,opt,name=id,proto3" json:"id,omitempty"`                                  // tool_use id; image and document: the attachment id
+	Name      string                 `protobuf:"bytes,4,opt,name=name,proto3" json:"name,omitempty"`                              // tool_use name; image and document: the file name
 	Input     []byte                 `protobuf:"bytes,5,opt,name=input,proto3" json:"input,omitempty"`                            // tool_use input (JSON object)
 	ToolUseId string                 `protobuf:"bytes,6,opt,name=tool_use_id,json=toolUseId,proto3" json:"tool_use_id,omitempty"` // tool_result
 	IsError   bool                   `protobuf:"varint,7,opt,name=is_error,json=isError,proto3" json:"is_error,omitempty"`        // tool_result
 	// The provider's own JSON for this block. When `provider` matches the
 	// provider answering, it sends raw instead of rebuilding the block.
-	Raw           []byte `protobuf:"bytes,8,opt,name=raw,proto3" json:"raw,omitempty"`
-	Provider      string `protobuf:"bytes,9,opt,name=provider,proto3" json:"provider,omitempty"`
+	Raw       []byte `protobuf:"bytes,8,opt,name=raw,proto3" json:"raw,omitempty"`
+	Provider  string `protobuf:"bytes,9,opt,name=provider,proto3" json:"provider,omitempty"`
+	MediaType string `protobuf:"bytes,10,opt,name=media_type,json=mediaType,proto3" json:"media_type,omitempty"` // image and document: "image/png", "application/pdf"
+	// Image and document: the file's bytes. Kild stores conversations without
+	// them and fills them in from the attachment before each request.
+	Data          []byte `protobuf:"bytes,11,opt,name=data,proto3" json:"data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -586,6 +611,20 @@ func (x *Block) GetProvider() string {
 		return x.Provider
 	}
 	return ""
+}
+
+func (x *Block) GetMediaType() string {
+	if x != nil {
+		return x.MediaType
+	}
+	return ""
+}
+
+func (x *Block) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
 }
 
 type Message struct {
@@ -1162,7 +1201,7 @@ var File_kild_ai_v1_ai_proto protoreflect.FileDescriptor
 const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\n" +
 	"\x13kild/ai/v1/ai.proto\x12\n" +
-	"kild.ai.v1\"\xfb\x01\n" +
+	"kild.ai.v1\"\x93\x02\n" +
 	"\x05Model\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12%\n" +
@@ -1172,7 +1211,8 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\n" +
 	"is_default\x18\x06 \x01(\bR\tisDefault\x12#\n" +
 	"\reffort_levels\x18\a \x03(\tR\feffortLevels\x12\x12\n" +
-	"\x04note\x18\b \x01(\tR\x04note\"\x87\x03\n" +
+	"\x04note\x18\b \x01(\tR\x04note\x12\x16\n" +
+	"\x06inputs\x18\t \x03(\tR\x06inputs\"\x87\x03\n" +
 	"\fCapabilities\x12)\n" +
 	"\x06models\x18\x01 \x03(\v2\x11.kild.ai.v1.ModelR\x06models\x12#\n" +
 	"\rdefault_model\x18\x02 \x01(\tR\fdefaultModel\x12\x1c\n" +
@@ -1194,7 +1234,7 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\x04Tool\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12 \n" +
 	"\vdescription\x18\x02 \x01(\tR\vdescription\x12!\n" +
-	"\finput_schema\x18\x03 \x01(\fR\vinputSchema\"\xe9\x01\n" +
+	"\finput_schema\x18\x03 \x01(\fR\vinputSchema\"\x9c\x02\n" +
 	"\x05Block\x12)\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x15.kild.ai.v1.BlockTypeR\x04type\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x0e\n" +
@@ -1204,7 +1244,11 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\vtool_use_id\x18\x06 \x01(\tR\ttoolUseId\x12\x19\n" +
 	"\bis_error\x18\a \x01(\bR\aisError\x12\x10\n" +
 	"\x03raw\x18\b \x01(\fR\x03raw\x12\x1a\n" +
-	"\bprovider\x18\t \x01(\tR\bprovider\"J\n" +
+	"\bprovider\x18\t \x01(\tR\bprovider\x12\x1d\n" +
+	"\n" +
+	"media_type\x18\n" +
+	" \x01(\tR\tmediaType\x12\x12\n" +
+	"\x04data\x18\v \x01(\fR\x04data\"J\n" +
 	"\aMessage\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12+\n" +
 	"\acontent\x18\x02 \x03(\v2\x11.kild.ai.v1.BlockR\acontent\"\xfa\x01\n" +
@@ -1245,13 +1289,15 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\aapi_key\x18\x05 \x01(\tR\x06apiKey\"N\n" +
 	"\x13CountTokensResponse\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x04R\vinputTokens\x12\x14\n" +
-	"\x05exact\x18\x02 \x01(\bR\x05exact*\x88\x01\n" +
+	"\x05exact\x18\x02 \x01(\bR\x05exact*\xb7\x01\n" +
 	"\tBlockType\x12\x1a\n" +
 	"\x16BLOCK_TYPE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fBLOCK_TYPE_TEXT\x10\x01\x12\x17\n" +
 	"\x13BLOCK_TYPE_TOOL_USE\x10\x02\x12\x1a\n" +
 	"\x16BLOCK_TYPE_TOOL_RESULT\x10\x03\x12\x15\n" +
-	"\x11BLOCK_TYPE_OPAQUE\x10\x042\xfa\x01\n" +
+	"\x11BLOCK_TYPE_OPAQUE\x10\x04\x12\x14\n" +
+	"\x10BLOCK_TYPE_IMAGE\x10\x05\x12\x17\n" +
+	"\x13BLOCK_TYPE_DOCUMENT\x10\x062\xfa\x01\n" +
 	"\tAIService\x12Z\n" +
 	"\x0fGetCapabilities\x12\".kild.ai.v1.GetCapabilitiesRequest\x1a#.kild.ai.v1.GetCapabilitiesResponse\x12A\n" +
 	"\x06Stream\x12\x19.kild.ai.v1.StreamRequest\x1a\x1a.kild.ai.v1.StreamResponse0\x01\x12N\n" +

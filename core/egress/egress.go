@@ -55,7 +55,7 @@ var (
 	SetAllow = config.Register(config.Def{Key: "egress.allow", Kind: config.JSON, Default: []any{}, Scopes: []config.Scope{config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment},
 		Client: true, Title: "Allowed destinations",
 		Description: `Names ("api.stripe.com", "*.github.com") and address ranges ("203.0.113.0/24") every service may reach while an allow-list applies. A JSON list of strings.`})
-	SetInstance = config.NewString("egress.instance", "", scopes, config.ClientVisible(),
+	SetInstance = config.NewString("egress.instance", "", scopes, config.ClientVisible(), config.WidgetOf("instance:e"),
 		config.Desc("Egress path", "The egress component instance (e/gateway, e/ts) the project's traffic leaves through. Empty: straight out through this host (e/direct). A service's \"egress\" binding overrides it."))
 	setPathTTL = config.NewDuration("egress.path.cache", time.Minute, config.UnitOf("ms"), config.Range(0, 3_600_000), config.IsAdvanced(),
 		config.Desc("Egress path cache", "How long the path an egress component returned for a project is reused before it is asked again. 0: ask on every attach."))

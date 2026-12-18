@@ -53,7 +53,7 @@ func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Eve
 			continue
 		}
 		m := p.s.sampleAt(id, r, now, running(latest[id]))
-		rm := &livev1.ResourceMetrics{ResourceId: id, Cpu: float32(m.CPU), MemoryBytes: m.Mem, MemoryLimitBytes: m.MemLimit, NetRxBps: m.Rx, NetTxBps: m.Tx}
+		rm := liveMetrics(id, m)
 		for _, va := range r.Volumes {
 			if v := doc.Resources[va.Volume]; v != nil {
 				rm.DiskLimitBytes += uint64(volumeCapacity(doc, v)) //nolint:gosec // sizes are positive
@@ -62,6 +62,7 @@ func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Eve
 		}
 		out.Resources = append(out.Resources, rm)
 	}
+	out.Resources = append(out.Resources, p.s.sandboxMetrics(envID, now)...)
 	return &domain.Event{Topic: topic, Kind: "metrics", SubjectID: envID, Time: now, Data: out}, nil
 }
 

@@ -1,0 +1,73 @@
+# Excalidraw: a virtual whiteboard for hand-drawn-style diagrams, with live collaboration.
+# Followed the official docs:
+#   https://github.com/excalidraw/excalidraw#self-hosting                  (image excalidraw/excalidraw, nginx on port 80)
+#   https://github.com/excalidraw/excalidraw/blob/master/Dockerfile        (static build served by nginx:stable-alpine-slim, wget healthcheck)
+#   https://github.com/excalidraw/excalidraw/blob/master/.env.production   (VITE_APP_WS_SERVER_URL=https://oss-collab.excalidraw.com, baked into the build)
+#   https://github.com/excalidraw/excalidraw-room                          (the collaboration server: image excalidraw/excalidraw-room, port 80, PORT, CORS_ORIGIN)
+# Choices:
+#   - Live collaboration runs on this stack's own excalidraw-room. The image has the official collaboration
+#     server's URL compiled in, so the web service replaces it with the room's address in the built files at
+#     start, then runs nginx. Drawings are encrypted in the browser either way.
+#   - Only the latest tag is published for both images, so the version input pins latest by digest.
+# Left out: "Share link" export and saving collaboration scenes still use excalidraw.com's own backend (json.excalidraw.com
+# and its Firebase), as compiled into the image; both store only encrypted data. There are no accounts and nothing is
+# stored on this server: drawings stay in each browser until shared or exported. The room image is amd64 only.
+services:
+  excalidraw:
+    image: excalidraw/excalidraw:${VERSION}
+    command:
+      - sh
+      - -c
+      - grep -rl https://oss-collab.excalidraw.com /usr/share/nginx/html | xargs -r sed -i "s#https://oss-collab.excalidraw.com#$$COLLAB_URL#g" && exec nginx -g 'daemon off;'
+    environment:
+      COLLAB_URL: https://${{ room.KILD_PUBLIC_DOMAIN }}
+    ports: ["80"]
+    depends_on:
+      room: { condition: service_started }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    x-kild:
+      name: Excalidraw
+      icon: { kind: lucide, value: pen-tool, color: "#6965db" }
+      domains:
+        - port: 80
+  room:
+    image: excalidraw/excalidraw-room:${ROOM_VERSION}
+    environment:
+      PORT: "80"
+      CORS_ORIGIN: https://${{ excalidraw.KILD_PUBLIC_DOMAIN }}
+    ports: ["80"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:80/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    x-kild:
+      name: Excalidraw room
+      icon: { kind: lucide, value: users, color: "#6965db" }
+      domains:
+        - port: 80
+x-kild:
+  version: 1
+  id: excalidraw
+  title: Excalidraw
+  description: Hand-drawn-style whiteboard with live collaboration through its own collaboration server (excalidraw-room).
+  category: tool
+  tags: [whiteboard, diagrams, drawing, collaboration]
+  icon: { kind: lucide, value: pen-tool, color: "#6965db" }
+  docs: https://github.com/excalidraw/excalidraw#self-hosting
+  order: 53
+  inputs:
+    - name: VERSION
+      title: Version
+      default: latest@sha256:f7ee194addd607bf831d2af0f0a34463dd4225e426cf35199ef0b12a803398e9
+      group: Advanced
+      description: Tag of excalidraw/excalidraw. Only latest is published; the digest pins the build of 2026-05-06. Use plain latest to follow new builds on each redeploy.
+    - name: ROOM_VERSION
+      title: Collaboration server version
+      default: latest@sha256:2fe999f9be4379e3ee282fc45d75d84a691a6383dde33544514cc395287c7a70
+      group: Advanced
+      description: Tag of excalidraw/excalidraw-room (amd64 only). Only latest is published; the digest pins it.

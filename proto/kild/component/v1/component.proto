@@ -79,6 +79,38 @@ message GetInfoResponse {
   // Maturity the author declares: "stable" (or empty), "beta" or "experimental". With where the
   // component comes from (built in, signed package, unsigned package) it gives its support tier (D99).
   string stability = 15;
+  // Programs the component needs on the host it runs on, each with complete install commands (D114).
+  // The host checks them where the component runs, shows the missing ones with the command for that
+  // host when adding an instance and on a degraded one, and may run a recipe that needs no root.
+  repeated Requirement requirements = 16;
+}
+
+// A program a component needs on its host (D114).
+message Requirement {
+  string name = 1; // what to install, as people call it: "runsc (gVisor)"
+  string why = 2; // what the component uses it for; for an optional one, when it is needed
+  repeated string binaries = 3; // any one of these on PATH meets it: ["crun", "runc"]
+  repeated string paths = 4; // also found here off PATH (the component looks there too): absolute, or ~/… in its user's home
+  repeated string version_args = 5; // <binary> <version_args…> prints its version; empty: not checked
+  string min_version = 6; // lowest acceptable "major.minor[.patch]"; needs version_args
+  bool optional = 7; // only some configurations need it; why says which
+  string docs_url = 8; // the official install page
+  repeated InstallRecipe recipes = 9; // in order of preference: the host picks the first that fits it
+}
+
+// One complete way to install a requirement on one kind of host.
+message InstallRecipe {
+  string id = 1; // unique within the requirement: "apt", "dnf", "apk", "brew", "script"
+  string label = 2; // "Debian / Ubuntu"
+  repeated string os = 3; // os-release ID or ID_LIKE values it fits ("debian", "fedora", "alpine"); empty: any
+  repeated string goos = 4; // "linux", "darwin"; empty: any
+  repeated string arch = 5; // GOARCH values ("amd64", "arm64"); empty: any
+  string manager = 6; // the program the command runs, which must exist: "apt-get", "dnf", "brew", "curl", "npm"
+  // The COMPLETE command as one shell line: prerequisites, signing key, repository, index update and
+  // install, so pasting it once is enough. Never "first enable X, then run this".
+  string command = 7;
+  bool needs_root = 8; // the command uses sudo; Kild never runs those
+  string docs_url = 9;
 }
 
 message ValidateConfigRequest {
@@ -108,6 +140,12 @@ message TestStep {
   bool ok = 2;
   string message = 3;
   int64 duration_ms = 4;
+  // Optional detail (D126): a stable id, "ok", "warn", "error" or "skipped"
+  // (empty: from ok), the fix and a command to copy.
+  string id = 5;
+  string state = 6;
+  string fix = 7;
+  string command = 8;
 }
 
 message TestConfigResponse {

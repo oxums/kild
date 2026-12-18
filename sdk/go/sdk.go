@@ -23,6 +23,7 @@ import (
 	"connectrpc.com/connect"
 
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 // ComponentContract is the component.v1 version this SDK speaks.
@@ -49,6 +50,9 @@ type Info struct {
 	// Stability is "stable" (or empty), "beta" or "experimental"; with where the component
 	// comes from it gives its published support tier (D99).
 	Stability string
+	// Requirements are the programs it needs on its host, with complete install commands (D114).
+	// Use the same values in the component's own errors: Requirement.Fix().
+	Requirements []require.Requirement
 }
 
 // Plugin is a running component: its info, its hooks and its kind services.

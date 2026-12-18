@@ -9,16 +9,21 @@ import { bootMode } from "@/app/boot";
 import type {
   BrowseRequest,
   Classification,
+  DatabaseImages,
   DatabaseView,
   DbObject,
   Extension,
   QueryInput,
   QueryOutput,
+  ReplaceInput,
+  ReplaceOutput,
   Result,
   SetExtensionInput,
   SetExtensionOutput,
   SetPoolingInput,
   SetPoolingOutput,
+  SwitchImageInput,
+  SwitchImageOutput,
 } from "./types";
 
 export interface DatabaseApi {
@@ -30,6 +35,9 @@ export interface DatabaseApi {
   extensions(id: string): Promise<Extension[]>;
   setExtension(id: string, name: string, input: SetExtensionInput): Promise<SetExtensionOutput>;
   setPooling(id: string, input: SetPoolingInput): Promise<SetPoolingOutput>;
+  images(id: string): Promise<DatabaseImages>;
+  switchImage(id: string, input: SwitchImageInput): Promise<SwitchImageOutput>;
+  replace(id: string, input: ReplaceInput): Promise<ReplaceOutput>;
 }
 
 // ---- live ----
@@ -77,6 +85,9 @@ const live: DatabaseApi = {
   extensions: async (id) => (await get<Extension[] | null>(`${base(id)}/extensions`)) ?? [],
   setExtension: (id, name, input) => send("PUT", `${base(id)}/extensions/${enc(name)}`, input),
   setPooling: (id, input) => send("PUT", `${base(id)}/pooling`, input),
+  images: (id) => get(`${base(id)}/images`),
+  switchImage: (id, input) => send("POST", `${base(id)}/image`, input),
+  replace: (id, input) => send("POST", `${base(id)}/replace`, input),
 };
 
 // ---- pick the backend ----

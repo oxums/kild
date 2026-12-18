@@ -18,6 +18,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -59,11 +61,20 @@ var (
 		config.Desc("Sandboxes", "Allow sandboxes: isolated machines created through the API or the Sandboxes tab, for running untrusted or generated code."), scopes)
 	setBackend = config.NewString("sandbox.backend", "",
 		config.Desc("Sandbox backend", "Container backend instance id sandboxes run on. Empty: the first c/gvisor instance, else the agent's \"agent:gvisor\", else c/fake (development). "+
-			"Pause, resume and snapshots need a backend that checkpoints (c/gvisor)."), scopes, config.IsAdvanced())
-	setImage = config.NewString("sandbox.image", "docker.io/library/ubuntu:24.04",
+			"Pause, resume and snapshots need a backend that checkpoints (c/gvisor)."), scopes, config.IsAdvanced(), config.WidgetOf("instance:c"))
+	setImage = config.NewString("sandbox.image", "cr.hf.co/lu2000luk/boxes:base-alpine",
 		config.Desc("Default image", "The image a sandbox starts from when the request names none. It needs a shell and coreutils for files and commands."), scopes)
+	setPresets = config.Register(config.Def{Key: "sandbox.image.presets", Kind: config.JSON, Default: json.RawMessage(defaultPresets),
+		Title: "Image presets", Group: "sandbox", Scopes: []config.Scope{config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment},
+		Description: `Images the create dialog offers in one click: [{"name":"Alpine","image":"cr.hf.co/lu2000luk/boxes:base-alpine"}]. Any image still works when typed.`})
+	setMorePresets = config.Register(config.Def{Key: "sandbox.image.more_presets", Kind: config.JSON, Default: json.RawMessage(defaultMorePresets),
+		Title: "More image presets", Group: "sandbox", Scopes: []config.Scope{config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment},
+		Description: `Images listed under "View other presets" in the create dialog, same shape as sandbox.image.presets.`})
 	setCommand = config.NewString("sandbox.command", `trap 'exit 0' TERM INT; while :; do sleep 3600 & wait $!; done`,
 		config.Desc("Keep-alive command", "Runs as the sandbox's main process (through /bin/sh -c) so it stays up between commands. Empty: the image's own command."), scopes, config.IsAdvanced())
+	// SetShell is the terminal and SSH shell in sandboxes (core/terminal picks it when empty).
+	SetShell = config.NewString("sandbox.shell", "",
+		config.Desc("Sandbox shell", "The program a sandbox's terminal and SSH sessions run, e.g. /bin/zsh. Empty: terminal.shell, else the image's own (its user's login shell, then $SHELL, then terminal.shells). Commands (exec) always run with /bin/sh -c."), scopes)
 	setNetwork = config.NewEnum("sandbox.network", NetIsolated, []string{NetIsolated, NetPrivate, NetNone},
 		config.Desc("Default network", "isolated: internet access under the project's egress policy, no route to the environment's services. "+
 			"private: also on the environment's private network. none: loopback only."), scopes)
@@ -123,6 +134,7 @@ type Sandbox struct {
 	CreatedBy     string            `json:"createdBy,omitempty"`
 	CreatedAt     time.Time         `json:"createdAt"`
 	UpdatedAt     time.Time         `json:"updatedAt"`
+	Ports         []SandboxPort     `json:"ports,omitempty" doc:"Its exposed ports (POST /v1/sandboxes/{id}/ports)."`
 }
 
 // SandboxSnapshot is a saved sandbox (memory and files) new sandboxes can start from.
@@ -138,18 +150,31 @@ type SandboxSnapshot struct {
 	MemoryBytes   int64     `json:"memoryBytes"`
 	Network       string    `json:"network"`
 	SizeBytes     int64     `json:"sizeBytes"`
+	ImageDigest   string    `json:"imageDigest,omitempty" doc:"The image it was saved with (sha256:…), which a sandbox started from it runs even when the tag moved. Empty when the backend did not report it (older snapshots)."`
 	CreatedBy     string    `json:"createdBy,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
+}
+
+// snapRecord is what is stored for a snapshot: the view plus what a restore
+// must repeat exactly (gVisor validates the restored spec against the saved one).
+type snapRecord struct {
+	SandboxSnapshot
+	Command []string `json:"command"` // see record.Command
 }
 
 // record is what is stored: the view plus the backend's handles.
 type record struct {
 	Sandbox
-	WorkspaceID string `json:"workspaceId,omitempty"`
-	Handle      string `json:"handle,omitempty"`
-	Checkpoint  string `json:"checkpoint,omitempty"` // the pause checkpoint while paused
-	NetInstance string `json:"netInstance,omitempty"`
-	Attachment  string `json:"attachment,omitempty"`
+	// Command is its main process's argv as started: [] means the image's own,
+	// nil means not known (started before Kild stored it; sandbox.command then).
+	// A snapshot keeps it, so a sandbox started from it restores with the same argv.
+	Command     []string `json:"command"`
+	WorkspaceID string   `json:"workspaceId,omitempty"`
+	Handle      string   `json:"handle,omitempty"`
+	Checkpoint  string   `json:"checkpoint,omitempty"` // the pause checkpoint while paused
+	NetInstance string   `json:"netInstance,omitempty"`
+	Attachment  string   `json:"attachment,omitempty"`
+	AccessToken string   `json:"accessToken,omitempty"` // lets requests into its private ports (ports.go)
 }
 
 // Components is what the manager reaches (deploy.Components satisfies it).
@@ -169,6 +194,8 @@ type Options struct {
 	// net agent's deploy.EgressPolicy with no resource). nil: the node's default.
 	Egress func(ctx context.Context, projectID, envID string) (*networkv1.EgressPolicy, error)
 	Now    func() time.Time
+	// Routing reaches the routers for exposed ports (ports.go; UseRouting).
+	Routing Routing
 }
 
 // Manager runs sandboxes.
@@ -204,6 +231,56 @@ func New(o Options) *Manager {
 
 // Env is the environment a call works in.
 type Env struct{ ID, ProjectID, WorkspaceID string }
+
+// defaultPresets are the image presets offered out of the box: shells with coreutils, ready for agents.
+const defaultPresets = `[
+  {"name": "Alpine", "image": "cr.hf.co/lu2000luk/boxes:base-alpine"},
+  {"name": "Ubuntu", "image": "cr.hf.co/lu2000luk/boxes:base-ubuntu"},
+  {"name": "Debian", "image": "cr.hf.co/lu2000luk/boxes:base-debian"},
+  {"name": "Nix", "image": "cr.hf.co/lu2000luk/boxes:base-nix"}
+]`
+
+// defaultMorePresets are the other tags of the same boxes repository: AI tooling and build toolchains.
+const defaultMorePresets = `[
+  {"name": "AI · Ubuntu", "image": "cr.hf.co/lu2000luk/boxes:ai-ubuntu"},
+  {"name": "AI · Debian", "image": "cr.hf.co/lu2000luk/boxes:ai-debian"},
+  {"name": "AI · NixOS", "image": "cr.hf.co/lu2000luk/boxes:ai-nixos"},
+  {"name": "Build · Debian", "image": "cr.hf.co/lu2000luk/boxes:build-debian"}
+]`
+
+// ImagePreset is one entry of sandbox.image.presets.
+type ImagePreset struct {
+	Name  string `json:"name"`
+	Image string `json:"image"`
+}
+
+// Defaults are what a create that names nothing gets in an environment.
+type Defaults struct {
+	Presets        []ImagePreset `json:"presets" doc:"sandbox.image.presets: images offered in one click."`
+	MorePresets    []ImagePreset `json:"morePresets" doc:"sandbox.image.more_presets: images listed under View other presets."`
+	Image          string        `json:"image"`
+	CPU            float64       `json:"cpu"`
+	MemoryBytes    int64         `json:"memoryBytes"`
+	Network        string        `json:"network"`
+	TimeoutSeconds int           `json:"timeoutSeconds"`
+}
+
+// presets reads a list of {name, image} setting; a broken one offers none (and says so in the log).
+func (m *Manager) presets(key string, c config.Chain) []ImagePreset {
+	var out []ImagePreset
+	raw, _ := json.Marshal(m.cfg.Resolve(key, c).Value)
+	if err := json.Unmarshal(raw, &out); err != nil {
+		m.log.Warn("sandbox: "+key+" is not a list of {name, image}; offering none", "err", err)
+	}
+	return slices.DeleteFunc(out, func(p ImagePreset) bool { return strings.TrimSpace(p.Image) == "" })
+}
+
+// Defaults resolves env's sandbox.* defaults (the create dialog shows them as placeholders).
+func (m *Manager) Defaults(env Env) Defaults {
+	c := env.chain()
+	return Defaults{Presets: m.presets(setPresets.Key, c), MorePresets: m.presets(setMorePresets.Key, c), Image: setImage.Get(m.cfg, c), CPU: setCPU.Get(m.cfg, c), MemoryBytes: int64(setMemory.Get(m.cfg, c)),
+		Network: setNetwork.Get(m.cfg, c), TimeoutSeconds: int(setTimeout.Get(m.cfg, c) / time.Second)}
+}
 
 func (e Env) chain() config.Chain {
 	c := config.Chain{{Scope: config.ScopeInstance}}
@@ -309,21 +386,34 @@ func (m *Manager) Get(ctx context.Context, id string) (*Sandbox, error) {
 func (m *Manager) save(ctx context.Context, rec *record) error {
 	rec.UpdatedAt = m.o.Now().UTC()
 	rec.CanCheckpoint = m.checkpoints(ctx, rec.Backend)
-	return m.st.Tx(ctx, func(tx store.Tx) error {
+	rec.refreshPorts()
+	err := m.st.Tx(ctx, func(tx store.Tx) error {
 		if err := tx.PutRecord(ctx, &store.Record{Kind: KindSandbox, ID: rec.ID, Scope: "environment", ScopeID: rec.EnvironmentID, Data: mustJSON(rec)}); err != nil {
 			return err
 		}
 		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(rec.EnvironmentID), "sandbox.updated", rec.ID, rec.Sandbox))
 	})
+	m.portsMoved(rec, err)
+	return err
+}
+
+// portsMoved asks the routers for a sync when a sandbox with exposed ports
+// changed (paused, resumed, gone), so its routes go or come back at once.
+func (m *Manager) portsMoved(rec *record, err error) {
+	if err == nil && len(rec.Ports) > 0 && m.o.Routing.Resync != nil {
+		m.o.Routing.Resync()
+	}
 }
 
 func (m *Manager) remove(ctx context.Context, rec *record) error {
-	return m.st.Tx(ctx, func(tx store.Tx) error {
+	err := m.st.Tx(ctx, func(tx store.Tx) error {
 		if err := tx.DeleteRecord(ctx, KindSandbox, rec.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 		return tx.Emit(store.NewEvent(ctx, domain.TopicEnv(rec.EnvironmentID), "sandbox.deleted", rec.ID, map[string]string{"id": rec.ID}))
 	})
+	m.portsMoved(rec, err)
+	return err
 }
 
 func mustJSON(v any) json.RawMessage {
@@ -408,6 +498,7 @@ func (m *Manager) live(ctx context.Context, backend string, recs []*record) {
 		case w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED:
 			r.State, r.Message = StateFailed, w.Message
 		}
+		r.refreshPorts()
 	}
 }
 

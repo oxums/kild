@@ -26,6 +26,28 @@ update:
 
 The server checks for a newer release every `update.check.interval` (default 24 hours; `update.check.enabled: false` turns it off) and tells the instance admins once per version, through your notification channels and the in-app inbox. Development builds never check in the background; **Check now** still works.
 
+### Waiting period on stable
+
+On the `stable` channel, a release is offered, and installed automatically, only once it has been out for 48 hours (`update.stable_delay`), so problems that slip through are found and fixed first. Each release waits its own time: if `0.3.1` comes out at hour 0 and `0.3.2` at hour 10, instances get `0.3.1` at hour 48 and `0.3.2` at hour 58. `beta` and `nightly` get every release straight away. To take a release early, name it: `sudo kild update --version 0.3.2`.
+
+### Automatic updates
+
+When the check finds a newer release, Kild also installs it by itself if `update.auto` allows it, with the same health check and automatic rollback as **Update now**:
+
+| `update.auto` | Installs by itself |
+|---|---|
+| `off` | Nothing: it only tells you |
+| `patch` | Fixes within your version (`0.3.1` → `0.3.2`). The default |
+| `minor` | Also new minor versions (`0.3.2` → `0.4.0`) |
+| `all` | Also new major versions (`0.9.0` → `1.0.0`) |
+
+A release that failed and was rolled back is not tried again; the next release is. Automatic updates need the `kild-update.path` unit, like the **Update now** button.
+
+```yaml
+update:
+  auto: minor
+```
+
 ### Mirrors and private buckets
 
 `update.base_url` points the updater at a mirror, for example an S3 or Cloudflare R2 bucket, instead of GitHub. The mirror uses the same layout as the installer's `--base-url`: a `<channel>.txt` holding the version, and one `v<version>/` directory per release with the archive, `SHA256SUMS`, its signature and an optional `NOTES.md`. See [Install › Mirror](/getting-started/install/#examples).
@@ -96,7 +118,7 @@ The updater refuses, and says how to proceed, when the release is older than wha
 Rerunning the installer upgrades an existing install. It works today, and it is the way to upgrade a host where the server does not start:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
 ```
 
 Add `--version 0.3.0` to pick a version, or `--channel beta` for the newest beta. Repeat any `--name`, `--prefix` or `--data-dir` you installed with. The installer:

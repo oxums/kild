@@ -45,7 +45,7 @@ func (m *Manager) running(ctx context.Context, id string) (*record, error) {
 	case StateRunning:
 		return rec, nil
 	case StatePaused:
-		return nil, problem(409, "paused", "The sandbox is paused", "Resume it first (POST /v1/sandboxes/"+id+"/resume).")
+		return nil, problem(409, "paused", "The sandbox is paused", "Its memory is saved and nothing runs. Resume it first: Resume on its Sandboxes tab, or POST /v1/sandboxes/"+id+"/resume.")
 	case StateCreating, StateResuming:
 		return nil, problem(409, "starting", "The sandbox is still starting", "Try again in a moment, or create it with wait=true.")
 	}
@@ -166,5 +166,6 @@ func (m *Manager) Workload(ctx context.Context, id string) (*terminal.Workload, 
 		return nil, nil, backendErr("reach the sandbox", rec.Backend, err)
 	}
 	r := terminal.Replica{Handle: rec.Handle, Healthy: true, StartedMs: rec.CreatedAt.UnixMilli()}
-	return &terminal.Workload{Backend: c, BackendID: rec.Backend, Caps: m.capabilities(ctx, rec.Backend), Replica: r, Replicas: []terminal.Replica{r}}, &rec.Sandbox, nil
+	return &terminal.Workload{Backend: c, BackendID: rec.Backend, Caps: m.capabilities(ctx, rec.Backend), Replica: r, Replicas: []terminal.Replica{r},
+		Find: map[string]string{LabelSandbox: rec.ID}}, &rec.Sandbox, nil
 }

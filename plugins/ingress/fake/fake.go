@@ -43,6 +43,7 @@ type Config struct {
 	Backlog             int       `json:"backlog"`
 	TickMillis          int       `json:"tickMillis"`
 	PrivateSuffixes     []string  `json:"privateSuffixes"`
+	LocalCAPem          string    `json:"localCaPem"`
 	Chaos               sim.Chaos `json:"chaos"`
 }
 
@@ -61,7 +62,10 @@ var instanceSchema = sim.WithChaos(`{
       "x-ui": {"group": "Simulation", "order": 4, "unit": "ms", "advanced": true}},
     "privateSuffixes": {"type": "array", "items": {"type": "string"}, "default": [".internal", ".local", ".localhost", ".test"],
       "title": "Private host suffixes", "description": "Hosts ending in these are not public, so TLS off is not warned about.",
-      "x-ui": {"group": "Validation", "order": 10, "widget": "tags", "advanced": true}}
+      "x-ui": {"group": "Validation", "order": 10, "widget": "tags", "advanced": true}},
+    "localCaPem": {"type": "string", "default": "", "title": "Local CA certificate",
+      "description": "A PEM root to report as the router's local CA (for the trust hint on private hosts). Empty: none, as with routers that self-sign.",
+      "x-ui": {"group": "Validation", "order": 11, "widget": "textarea", "advanced": true}}
   }
 }`)
 
@@ -388,7 +392,9 @@ func (r *router) ApplyRoutes(_ context.Context, req *connect.Request[ingressv1.A
 func (r *router) GetStatus(context.Context, *connect.Request[ingressv1.GetStatusRequest]) (*connect.Response[ingressv1.GetStatusResponse], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return connect.NewResponse(&ingressv1.GetStatusResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses(time.Now())}), nil
+	c := r.cfg.Get()
+	return connect.NewResponse(&ingressv1.GetStatusResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses(time.Now()),
+		LocalCaPem: c.LocalCAPem, InternalSuffixes: c.PrivateSuffixes}), nil
 }
 
 func (r *router) WatchStatus(ctx context.Context, _ *connect.Request[ingressv1.WatchStatusRequest], stream *connect.ServerStream[ingressv1.WatchStatusResponse]) error {

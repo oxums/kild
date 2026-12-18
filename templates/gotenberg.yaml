@@ -1,0 +1,78 @@
+# Gotenberg: an HTTP API that turns HTML, Markdown, URLs and Office files into PDFs (Chromium and
+# LibreOffice inside), and merges, splits and converts PDFs.
+# Followed the official docs:
+#   https://gotenberg.dev/docs/getting-started/installation   (image gotenberg/gotenberg, port 3000, /health, runs as UID 1001)
+#   https://gotenberg.dev/docs/configuration                  (every flag is also a variable: API_TIMEOUT, API_ENABLE_BASIC_AUTH
+#                                                              with GOTENBERG_API_BASIC_AUTH_USERNAME/PASSWORD, LOG_LEVEL…)
+#   https://github.com/gotenberg/gotenberg/blob/v9.15.0/build/Dockerfile (curl is in the image for health checks)
+# It is stateless: no volume. By default it stays private, as the docs advise, and other services
+# call it at GOTENBERG_URL (http://<private host>:3000). A public domain is optional; with it, basic
+# auth is turned on with a generated login, since Gotenberg has no other access control.
+# Chromium uses /dev/shm; Kild can't raise shm_size, and Gotenberg starts Chromium with
+# --disable-dev-shm-usage, so large pages use /tmp instead.
+services:
+  gotenberg:
+    image: gotenberg/gotenberg:${VERSION}
+    environment:
+      API_TIMEOUT: ${API_TIMEOUT}
+      API_ENABLE_BASIC_AUTH: "${PUBLIC ? true : false}"
+      GOTENBERG_API_BASIC_AUTH_USERNAME: gotenberg
+      GOTENBERG_API_BASIC_AUTH_PASSWORD: ${{ secret(32) }}
+      CHROMIUM_RESTART_AFTER: ${CHROMIUM_RESTART_AFTER}
+      LOG_LEVEL: info
+    ports: ["3000"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    x-kild:
+      name: Gotenberg
+      icon: { kind: lucide, value: file-output, color: "#2f6fde" }
+      superuser:
+        title: Gotenberg API login
+        kind: credentials
+        when: ${PUBLIC}
+        hint: 'Basic auth for every request to the public domain, e.g. curl -u gotenberg:<password> https://<domain>/forms/chromium/convert/url -F url=https://example.com -o out.pdf'
+        from:
+          - env: { user: GOTENBERG_API_BASIC_AUTH_USERNAME, password: GOTENBERG_API_BASIC_AUTH_PASSWORD }
+      domains:
+        - { port: 3000, when: "${PUBLIC}" }
+      exports:
+        # What other services call, e.g. http://<host>:3000/forms/chromium/convert/html
+        GOTENBERG_URL: http://${{ KILD_PRIVATE_DOMAIN }}:3000
+x-kild:
+  version: 1
+  id: gotenberg
+  title: Gotenberg
+  description: A document-to-PDF API (Chromium and LibreOffice) for HTML, Markdown, URLs and Office files, private by default with optional basic-auth public access.
+  category: tool
+  tags: [pdf, documents, conversion, api, chromium, libreoffice]
+  icon: { kind: lucide, value: file-output, color: "#2f6fde" }
+  docs: https://gotenberg.dev/docs/getting-started/introduction
+  order: 58
+  inputs:
+    - name: PUBLIC
+      title: Public domain
+      type: boolean
+      default: "false"
+      description: Off, only your other services reach it (GOTENBERG_URL). On, it gets a public domain and basic auth with a generated login, because anyone who can reach Gotenberg can make it fetch URLs and burn CPU.
+    - name: API_TIMEOUT
+      title: Request timeout
+      default: 30s
+      pattern: '[0-9]+(ms|s|m|h)'
+      description: How long one conversion may take (a Go duration like 30s or 2m). Raise it for large Office files.
+    - name: CHROMIUM_RESTART_AFTER
+      title: Restart Chromium after
+      type: number
+      default: "100"
+      min: 0
+      unit: conversions
+      group: Advanced
+      description: Chromium is restarted after this many conversions to free leaked memory; 0 never restarts it.
+    - name: VERSION
+      title: Version
+      default: 9.15.0
+      group: Advanced
+      description: Tag of gotenberg/gotenberg. A major tag (9) follows its releases; a new major can change the API.

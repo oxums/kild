@@ -52,6 +52,7 @@ func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 	go func() {
 		began := time.Now()
 		fails := uint32(0)
+		lastErr := ""
 		for {
 			select {
 			case <-ctx.Done():
@@ -59,6 +60,14 @@ func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 			case <-time.After(interval):
 			}
 			err := b.probeOnce(ctx, handle, h, timeout)
+			// Say why a check fails as soon as the reason changes, not only once the start period is
+			// over: a check that can never pass otherwise looks like a slow start.
+			if err == nil {
+				lastErr = ""
+			} else if err.Error() != lastErr {
+				lastErr = err.Error()
+				b.sysLog(handle, "health check failed: "+lastErr)
+			}
 			next := p.current()
 			switch {
 			case err == nil:

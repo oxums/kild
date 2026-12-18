@@ -13,17 +13,18 @@ import { Skeleton } from "@/ui/skeleton";
 import { shellApi, type SshInfo } from "./api";
 import { sshVariants } from "./ssh";
 
-export function SshDialog({ open, onOpenChange, resourceId }: { open: boolean; onOpenChange(o: boolean): void; resourceId: string }) {
+export function SshDialog({ open, onOpenChange, resourceId, kind = "service" }: { open: boolean; onOpenChange(o: boolean): void; resourceId: string; kind?: "service" | "sandbox" }) {
   const q = useQuery({ queryKey: ["shell", "ssh", resourceId], queryFn: () => shellApi.ssh(resourceId), enabled: open });
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="SSH access" description="Reach this service from your own terminal, editor or file manager." size="lg">
-      {q.data ? <Body info={q.data} /> : q.isError ? <p className="text-[13px] text-danger">{(q.error as Error).message}</p> : <Skeleton className="h-40 w-full" />}
+    <Dialog open={open} onOpenChange={onOpenChange} title="SSH access" description={`Reach this ${kind} from your own terminal, editor or file manager.`} size="lg">
+      {q.data ? <Body info={q.data} kind={kind} /> : q.isError ? <p className="text-[13px] text-danger">{(q.error as Error).message}</p> : <Skeleton className="h-40 w-full" />}
     </Dialog>
   );
 }
 
-function Body({ info }: { info: SshInfo }) {
-  const v = sshVariants(info);
+function Body({ info, kind }: { info: SshInfo; kind: "service" | "sandbox" }) {
+  // A sandbox's working directory depends on its image: copy into the login user's home.
+  const v = sshVariants(info, kind === "sandbox" ? "" : "/app/");
   return (
     <div className="flex flex-col gap-4 text-[13px]">
       {!info.listening && (
@@ -34,9 +35,19 @@ function Body({ info }: { info: SshInfo }) {
       {v ? (
         <section className="flex flex-col gap-1.5">
           <Line label="Shell" text={v.ssh} what="the ssh command" />
-          <Line label="Forward a port" text={v.forward} what="the port-forward command" hint="Then open localhost:8080 for the service's port 3000 (change both numbers)." />
+          <Line label="Forward a port" text={v.forward} what="the port-forward command" hint={`Then open localhost:8080 for the ${kind}'s port 3000 (change both numbers).`} />
           <Line label="Copy a file" text={v.scp} what="the scp command" />
           <Line label="Browse files" text={v.sftp} what="the sftp command" />
+          <div className="flex flex-col gap-0.5">
+            <span className="flex items-center justify-between text-xs text-fg-subtle">
+              ~/.ssh/config
+              <CopyButton text={v.config} what="the ssh config entry" />
+            </span>
+            <pre className="overflow-x-auto rounded-sm bg-surface-2 px-2.5 py-2 font-mono text-[12px] leading-5 text-fg shadow-[0_0_0_1px_var(--color-line)] select-all">{v.config}</pre>
+            <span className="text-xs text-pretty text-fg-subtle">
+              Then <code className="font-mono">ssh {v.alias}</code> works, and VS Code's Remote-SSH lists {v.alias} under Connect to Host.
+            </span>
+          </div>
         </section>
       ) : null}
       <p className="text-pretty text-fg-muted">

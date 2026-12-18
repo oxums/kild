@@ -4,8 +4,10 @@ const UNITS = ["b", "kb", "mb", "gb", "tb"] as const;
 /** 50 * 2**30 → "50gb". Lowercase, no space, like the design. Sizes use binary steps labelled gb/mb (as Railway does); pass base 1000 for rates. */
 export function bytes(n: number, digits = 0, base = 1024): string {
   if (!Number.isFinite(n) || n <= 0) return "0b";
-  const i = Math.min(UNITS.length - 1, Math.floor(Math.log(n) / Math.log(base)));
+  // Clamp at 0: below one byte (a chart's 0.5 tick on an empty series) log goes negative and UNITS[-1] is undefined.
+  const i = Math.max(0, Math.min(UNITS.length - 1, Math.floor(Math.log(n) / Math.log(base))));
   const v = n / base ** i;
+  if (v < 1) return `${+v.toFixed(Math.max(digits, 1))}${UNITS[i]}`;
   return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(v < 10 ? Math.max(digits, 1) : digits)}${UNITS[i]}`;
 }
 

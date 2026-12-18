@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -153,6 +154,12 @@ func (c *conn) UpdateDeploymentProgress(ctx context.Context, d *domain.Deploymen
 		}
 		*d = *cur
 		return c.deployEvent(ctx, "deployment.progress", d)
+	})
+}
+
+func (c *conn) SetDeploymentSnapshot(ctx context.Context, id string, snapshot json.RawMessage) error {
+	return c.write(ctx, func(c *conn) error {
+		return mustAffect(c.db.ExecContext(ctx, `UPDATE deployments SET snapshot = ?, updated_at = ? WHERE id = ? AND finished_at IS NULL`, rawOrNil(snapshot), ms(now()), id))
 	})
 }
 

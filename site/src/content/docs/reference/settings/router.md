@@ -179,6 +179,21 @@ While a service has nothing serving and a deployment is on its way (queued, buil
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_ROUTER_PAGES_BUILDING` |
 
+### `router.pages.crashed_retry`
+
+**Crashed page: retry every** · _advanced_
+
+Seconds the crashed page counts down before it checks again (a new deploy then shows the building page, a fixed service its app). 0: no countdown.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `30` |
+| Unit | s |
+| Range | 0 – 86400 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_PAGES_CRASHED_RETRY` |
+
 ### `router.pages.deploying_retry`
 
 **Building and starting pages: retry every**
@@ -238,6 +253,21 @@ The largest custom error or maintenance page (HTML). Larger assets belong at a U
 | Range | 1024 – 1.048576e+06 |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ROUTER_PAGES_MAX_BYTES` |
+
+### `router.pages.paused_retry`
+
+**Paused page: retry every** · _advanced_
+
+Seconds the paused page counts down before it checks again, so it shows the app soon after someone resumes it. 0: no countdown.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `30` |
+| Unit | s |
+| Range | 0 – 86400 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ROUTER_PAGES_PAUSED_RETRY` |
 
 ## router.rules
 

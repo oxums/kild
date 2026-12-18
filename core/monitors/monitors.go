@@ -60,6 +60,18 @@ var (
 )
 
 // Monitor is one alert rule.
+// UnmarshalJSON defaults enabled and notify to true when they are left out.
+// Not a default:"true" tag: huma then turns an explicit false back into true.
+func (m *Monitor) UnmarshalJSON(b []byte) error {
+	type plain Monitor
+	p := plain{Enabled: true, Notify: true}
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	*m = Monitor(p)
+	return nil
+}
+
 type Monitor struct {
 	ID            string `json:"id" readOnly:"true"`
 	ProjectID     string `json:"projectId" readOnly:"true"`
@@ -91,8 +103,8 @@ type Monitor struct {
 	RepeatSeconds        int `json:"repeatSeconds,omitempty" minimum:"-1" doc:"Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never."`
 
 	Severity string `json:"severity,omitempty" enum:"critical,warning,info" doc:"Default warning."`
-	Enabled  bool   `json:"enabled" required:"false" default:"true" doc:"Default true. Off: not evaluated (state paused)."`
-	Notify   bool   `json:"notify" required:"false" default:"true" doc:"Default true. Send notifications on firing and resolving (the activity feed always records them)."`
+	Enabled  bool   `json:"enabled" required:"false" doc:"Default true. Off: not evaluated (state paused)."`
+	Notify   bool   `json:"notify" required:"false" doc:"Default true. Send notifications on firing and resolving (the activity feed always records them)."`
 
 	CreatedBy string      `json:"createdBy,omitempty" readOnly:"true"`
 	CreatedAt time.Time   `json:"createdAt" readOnly:"true"`

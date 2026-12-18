@@ -732,6 +732,8 @@ func (e *Engine) follow(ctx context.Context, s Service, st *UpdateState, now tim
 		giveUp(StatusFailed, "failed", short(st.Target)+" crashed after going live. The version is skipped from now on; turn on Roll back on failure to roll back automatically.")
 	case domain.DeployFailed:
 		giveUp(StatusFailed, "failed", short(st.Target)+" failed to deploy (see its deployment's logs); the previous deployment kept serving. The version is skipped from now on."+e.revert(ctx, s, st))
+	case domain.DeployPaused:
+		// The service is paused (D128): the update waits, and soaks once someone resumes it.
 	case domain.DeploySkipped, domain.DeployCancelled, domain.DeployRemoved, domain.DeployDraining:
 		// Superseded or aborted by someone: let the next check decide again.
 		st.Status, st.Target, st.TargetImage, st.DeploymentID = StatusAvailable, "", "", ""

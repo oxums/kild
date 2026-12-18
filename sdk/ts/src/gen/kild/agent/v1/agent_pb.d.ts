@@ -220,6 +220,23 @@ export declare type Image = Message<"kild.agent.v1.Image"> & {
    * @generated from field: bool in_use = 6;
    */
   inUse: boolean;
+
+  /**
+   * The containerd namespace it is in: empty for the agent's own
+   * (agent.containerd.namespace), else a c/gvisor (or other c/container-
+   * flavoured) instance's, such as kild-gvisor where sandboxes run.
+   *
+   * @generated from field: string namespace = 7;
+   */
+  namespace: string;
+
+  /**
+   * Workload ids (the kild.workload-id label) of the containers that use it;
+   * a sandbox's workload id is its sandbox id.
+   *
+   * @generated from field: repeated string workloads = 8;
+   */
+  workloads: string[];
 };
 
 /**
@@ -299,6 +316,13 @@ export declare type RemoveImageRequest = Message<"kild.agent.v1.RemoveImageReque
    * @generated from field: string ref = 1;
    */
   ref: string;
+
+  /**
+   * as ListImages reports it; empty: the agent's own. Only namespaces ListImages lists.
+   *
+   * @generated from field: string namespace = 2;
+   */
+  namespace: string;
 };
 
 /**
@@ -364,6 +388,13 @@ export declare type PruneImagesResponse = Message<"kild.agent.v1.PruneImagesResp
    * @generated from field: uint64 reclaimed_bytes = 2;
    */
   reclaimedBytes: bigint;
+
+  /**
+   * Kept because a workload (a service's or a sandbox's) uses them; namespace and workloads set.
+   *
+   * @generated from field: repeated kild.agent.v1.Image in_use = 3;
+   */
+  inUse: Image[];
 };
 
 /**
@@ -508,6 +539,219 @@ export declare type PutComponentResponse = Message<"kild.agent.v1.PutComponentRe
 export declare const PutComponentResponseSchema: GenMessage<PutComponentResponse>;
 
 /**
+ * @generated from message kild.agent.v1.DeleteComponentRequest
+ */
+export declare type DeleteComponentRequest = Message<"kild.agent.v1.DeleteComponentRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message kild.agent.v1.DeleteComponentRequest.
+ * Use `create(DeleteComponentRequestSchema)` to create a new message.
+ */
+export declare const DeleteComponentRequestSchema: GenMessage<DeleteComponentRequest>;
+
+/**
+ * @generated from message kild.agent.v1.DeleteComponentResponse
+ */
+export declare type DeleteComponentResponse = Message<"kild.agent.v1.DeleteComponentResponse"> & {
+};
+
+/**
+ * Describes the message kild.agent.v1.DeleteComponentResponse.
+ * Use `create(DeleteComponentResponseSchema)` to create a new message.
+ */
+export declare const DeleteComponentResponseSchema: GenMessage<DeleteComponentResponse>;
+
+/**
+ * @generated from message kild.agent.v1.CheckRequirementsRequest
+ */
+export declare type CheckRequirementsRequest = Message<"kild.agent.v1.CheckRequirementsRequest"> & {
+  /**
+   * host-side component ids; empty: every one the agent runs
+   *
+   * @generated from field: repeated string components = 1;
+   */
+  components: string[];
+
+  /**
+   * skip the agent's short cache (component.requirements.cache_ttl)
+   *
+   * @generated from field: bool fresh = 2;
+   */
+  fresh: boolean;
+};
+
+/**
+ * Describes the message kild.agent.v1.CheckRequirementsRequest.
+ * Use `create(CheckRequirementsRequestSchema)` to create a new message.
+ */
+export declare const CheckRequirementsRequestSchema: GenMessage<CheckRequirementsRequest>;
+
+/**
+ * What decides which install recipe fits this host.
+ *
+ * @generated from message kild.agent.v1.HostFacts
+ */
+export declare type HostFacts = Message<"kild.agent.v1.HostFacts"> & {
+  /**
+   * @generated from field: string goos = 1;
+   */
+  goos: string;
+
+  /**
+   * GOARCH
+   *
+   * @generated from field: string arch = 2;
+   */
+  arch: string;
+
+  /**
+   * os-release ID: "debian", "ubuntu", "fedora", "alpine"
+   *
+   * @generated from field: string os_id = 3;
+   */
+  osId: string;
+
+  /**
+   * os-release ID_LIKE
+   *
+   * @generated from field: repeated string os_like = 4;
+   */
+  osLike: string[];
+
+  /**
+   * PRETTY_NAME
+   *
+   * @generated from field: string os_name = 5;
+   */
+  osName: string;
+
+  /**
+   * VERSION_ID
+   *
+   * @generated from field: string os_version = 6;
+   */
+  osVersion: string;
+
+  /**
+   * the checking process runs as root
+   *
+   * @generated from field: bool root = 7;
+   */
+  root: boolean;
+
+  /**
+   * package managers and installers on PATH: "apt-get", "dnf", "brew", "curl"…
+   *
+   * @generated from field: repeated string managers = 8;
+   */
+  managers: string[];
+};
+
+/**
+ * Describes the message kild.agent.v1.HostFacts.
+ * Use `create(HostFactsSchema)` to create a new message.
+ */
+export declare const HostFactsSchema: GenMessage<HostFacts>;
+
+/**
+ * @generated from message kild.agent.v1.RequirementFound
+ */
+export declare type RequirementFound = Message<"kild.agent.v1.RequirementFound"> & {
+  /**
+   * the requirement's name
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: bool met = 2;
+   */
+  met: boolean;
+
+  /**
+   * where it was found
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * when the requirement checks one
+   *
+   * @generated from field: string version = 4;
+   */
+  version: string;
+
+  /**
+   * when not met: what is wrong ("not on PATH", "1.2 is older than 1.4")
+   *
+   * @generated from field: string problem = 5;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message kild.agent.v1.RequirementFound.
+ * Use `create(RequirementFoundSchema)` to create a new message.
+ */
+export declare const RequirementFoundSchema: GenMessage<RequirementFound>;
+
+/**
+ * @generated from message kild.agent.v1.ComponentRequirements
+ */
+export declare type ComponentRequirements = Message<"kild.agent.v1.ComponentRequirements"> & {
+  /**
+   * @generated from field: string component = 1;
+   */
+  component: string;
+
+  /**
+   * @generated from field: repeated kild.agent.v1.RequirementFound found = 2;
+   */
+  found: RequirementFound[];
+
+  /**
+   * the component could not be described, so nothing was checked
+   *
+   * @generated from field: string error = 3;
+   */
+  error: string;
+};
+
+/**
+ * Describes the message kild.agent.v1.ComponentRequirements.
+ * Use `create(ComponentRequirementsSchema)` to create a new message.
+ */
+export declare const ComponentRequirementsSchema: GenMessage<ComponentRequirements>;
+
+/**
+ * @generated from message kild.agent.v1.CheckRequirementsResponse
+ */
+export declare type CheckRequirementsResponse = Message<"kild.agent.v1.CheckRequirementsResponse"> & {
+  /**
+   * @generated from field: kild.agent.v1.HostFacts facts = 1;
+   */
+  facts?: HostFacts | undefined;
+
+  /**
+   * @generated from field: repeated kild.agent.v1.ComponentRequirements components = 2;
+   */
+  components: ComponentRequirements[];
+};
+
+/**
+ * Describes the message kild.agent.v1.CheckRequirementsResponse.
+ * Use `create(CheckRequirementsResponseSchema)` to create a new message.
+ */
+export declare const CheckRequirementsResponseSchema: GenMessage<CheckRequirementsResponse>;
+
+/**
  * @generated from service kild.agent.v1.AgentService
  */
 export declare const AgentService: GenService<{
@@ -533,6 +777,8 @@ export declare const AgentService: GenService<{
     output: typeof PullImageResponseSchema;
   },
   /**
+   * The agent's namespace and those of its c/container-flavoured instances (c/gvisor).
+   *
    * @generated from rpc kild.agent.v1.AgentService.ListImages
    */
   listImages: {
@@ -551,7 +797,7 @@ export declare const AgentService: GenService<{
     output: typeof RemoveImageResponseSchema;
   },
   /**
-   * Deletes images no workload uses, not listed in keep, older than min_age.
+   * Deletes images no workload uses, not listed in keep, older than min_age, in every namespace ListImages lists.
    *
    * @generated from rpc kild.agent.v1.AgentService.PruneImages
    */
@@ -579,6 +825,28 @@ export declare const AgentService: GenService<{
     methodKind: "unary";
     input: typeof PutComponentRequestSchema;
     output: typeof PutComponentResponseSchema;
+  },
+  /**
+   * Stop and delete one; refuses the default instances (container, dir, bridge) with FailedPrecondition.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.DeleteComponent
+   */
+  deleteComponent: {
+    methodKind: "unary";
+    input: typeof DeleteComponentRequestSchema;
+    output: typeof DeleteComponentResponseSchema;
+  },
+  /**
+   * Whether this host has the programs its host-side components declare (D114): host facts, and per
+   * component each requirement found or not. Only components the agent runs, from their own declarations;
+   * it looks programs up and runs a declared version check, never a command the caller sent.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.CheckRequirements
+   */
+  checkRequirements: {
+    methodKind: "unary";
+    input: typeof CheckRequirementsRequestSchema;
+    output: typeof CheckRequirementsResponseSchema;
   },
 }>;
 

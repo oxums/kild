@@ -1,0 +1,176 @@
+# Immich: self-hosted photo and video backup with mobile apps, face recognition, smart search and shared albums.
+# Followed the official docs:
+#   https://docs.immich.app/install/docker-compose                                  (the guide: use the release's own compose file)
+#   https://github.com/immich-app/immich/releases/download/v3.4.3/docker-compose.yml  (images, port 2283, /data, /cache, Valkey 9,
+#                                                                                      ghcr.io/immich-app/postgres, --data-checksums,
+#                                                                                      MACHINE_LEARNING_MODEL_REVISION v2)
+#   https://github.com/immich-app/immich/releases/download/v3.4.3/example.env         (DB_USERNAME postgres, DB_DATABASE_NAME immich,
+#                                                                                      a password of A-Za-z0-9 only)
+#   https://docs.immich.app/install/environment-variables                           (DB_*, REDIS_*, IMMICH_TRUSTED_PROXIES, TZ)
+#   https://github.com/immich-app/immich/blob/v3.4.3/server/src/dtos/config.dto.ts  (IMMICH_MACHINE_LEARNING_URL sets the default ML URL)
+#   https://github.com/immich-app/base-images/tree/main/postgres                    (the database image: entrypoint, CMD, healthcheck)
+# Choices:
+#   - The database is Immich's own Postgres 14 build (VectorChord and pgvecto.rs), declared here with its exports
+#     and backup like any Kild database, since it isn't the bundled postgres image.
+#   - The official file gives the database shm_size 128mb, which Kild can't set. Postgres is started with
+#     dynamic_shared_memory_type=mmap instead, so parallel queries use files in the data folder rather than
+#     /dev/shm and never hit "could not resize shared memory segment".
+#   - The library (/data: originals, thumbnails, encoded video) is one volume, sized by an input and backed up.
+# Left out: hardware transcoding and ML acceleration (they need /dev/dri or GPUs, which Kild can't pass through),
+# so video is transcoded and models run on the CPU. External libraries on host folders need bind mounts: not available.
+services:
+  immich:
+    image: ghcr.io/immich-app/immich-server:${VERSION}
+    environment:
+      DB_HOSTNAME: ${{ database.PGHOST }}
+      DB_PORT: ${{ database.PGPORT }}
+      DB_USERNAME: ${{ database.PGUSER }}
+      DB_PASSWORD: ${{ database.PGPASSWORD }}
+      DB_DATABASE_NAME: ${{ database.PGDATABASE }}
+      REDIS_HOSTNAME: ${{ redis.REDISHOST }}
+      REDIS_PORT: ${{ redis.REDISPORT }}
+      REDIS_PASSWORD: ${{ redis.REDISPASSWORD }}
+      IMMICH_MACHINE_LEARNING_URL: http://${{ ml.KILD_PRIVATE_DOMAIN }}:3003
+      # Kild's proxy is on the private network: trust it, so logs and sessions show the real client address.
+      IMMICH_TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      TZ: ${TZ}
+    ports: ["2283"]
+    volumes: ["library:/data"]
+    depends_on:
+      database: { condition: service_healthy }
+      redis: { condition: service_started }
+    restart: always
+    healthcheck:
+      test: ["CMD", "immich-healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    x-kild:
+      name: Immich
+      icon: { kind: lucide, value: images, color: "#4250af" }
+      superuser:
+        title: Immich admin
+        kind: url
+        hint: 'The first account created on this page becomes the admin. Create it right after the first deploy; later users are added by the admin (Administration › Users). In the mobile app, sign in with this service''s https address.'
+        from:
+          - value: { url: /auth/register }
+      domains:
+        - port: 2283
+  ml:
+    image: ghcr.io/immich-app/immich-machine-learning:${VERSION}
+    environment:
+      MACHINE_LEARNING_MODEL_REVISION: v2
+      # Unload models after this many idle seconds, to give the memory back.
+      MACHINE_LEARNING_MODEL_TTL: "${ML_MODEL_TTL}"
+    ports: ["3003"]
+    volumes: ["model-cache:/cache"]
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "python3 healthcheck.py"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    x-kild:
+      name: Immich ML
+      icon: { kind: lucide, value: sparkles, color: "#4250af" }
+  redis:
+    image: valkey/valkey:9
+  database:
+    image: ghcr.io/immich-app/postgres:${DB_VERSION}
+    entrypoint: ["/usr/local/bin/immich-docker-entrypoint.sh"]
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf", "-c", "dynamic_shared_memory_type=mmap"]
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${{ secret(32) }}
+      POSTGRES_DB: immich
+      POSTGRES_INITDB_ARGS: --data-checksums
+      PGDATA: /var/lib/postgresql/data/pgdata
+      DB_STORAGE_TYPE: ${DB_STORAGE_TYPE}
+    volumes: ["db:/var/lib/postgresql/data"]
+    restart: always
+    # Over TCP: the image's first-start init listens on the socket only.
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    x-kild:
+      name: Immich Postgres
+      kind: database
+      icon: { kind: svgl, value: postgresql }
+      engine: postgres
+      port: 5432
+      superuser:
+        title: Postgres root login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; use it for your own client.'
+        from:
+          - env: { user: POSTGRES_USER, password: POSTGRES_PASSWORD }
+      exports:
+        PGHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        PGPORT: "5432"
+        PGUSER: ${{ POSTGRES_USER }}
+        PGPASSWORD: ${{ POSTGRES_PASSWORD }}
+        PGDATABASE: ${{ POSTGRES_DB }}
+        DATABASE_URL: postgresql://${{ POSTGRES_USER }}:${{ POSTGRES_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:5432/${{ POSTGRES_DB }}
+      backup:
+        dump: [sh, -c, 'pg_dump --format=custom -U "$$POSTGRES_USER" "$$POSTGRES_DB"']
+        restore: [sh, -c, 'pg_restore --clean --if-exists -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+volumes:
+  library:
+    x-kild: { size: "${LIBRARY_SIZE}", backup: true }
+  model-cache:
+    x-kild: { size: 10GiB }
+  db:
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: immich
+  title: Immich
+  description: Photo and video backup with mobile apps, face recognition and smart search, on Immich's Postgres (VectorChord) and Valkey.
+  category: starter
+  tags: [photos, videos, backup, gallery, media]
+  icon: { kind: lucide, value: images, color: "#4250af" }
+  docs: https://docs.immich.app/install/docker-compose
+  order: 52
+  inputs:
+    - name: LIBRARY_SIZE
+      title: Library size
+      default: 100GiB
+      pattern: '[0-9]+(GiB|TiB)'
+      description: Size of the volume for originals, thumbnails and encoded video. Thumbnails and transcodes add about a third to the originals.
+    - name: TZ
+      title: Time zone
+      default: UTC
+      pattern: '[A-Za-z_]+(/[A-Za-z0-9_+-]+)*'
+      description: An IANA zone such as Europe/Rome. Used for dates of photos that carry no time zone.
+    - name: ML_MODEL_TTL
+      title: Unload models after
+      type: number
+      default: "300"
+      min: 0
+      max: 3600
+      unit: s
+      group: Advanced
+      description: Idle seconds before the machine-learning service unloads its models and frees memory (it can use 1-3 GB while loaded). 0 keeps them loaded.
+    - name: VERSION
+      title: Version
+      default: v3.4.3
+      group: Advanced
+      description: Tag of immich-server and immich-machine-learning (both must match). Read the release notes before a new major; migrations run on start.
+    - name: DB_VERSION
+      title: Database image
+      default: 14-vectorchord0.4.3-pgvectors0.2.0
+      group: Advanced
+      description: Tag of ghcr.io/immich-app/postgres, as in the release's docker-compose.yml. Change it only when a release note says so.
+    - name: DB_STORAGE_TYPE
+      title: Database disk
+      default: SSD
+      options:
+        - { value: SSD, label: SSD }
+        - { value: HDD, label: Hard disk }
+      group: Advanced
+      description: Tunes Postgres for the disk the volumes live on. Pick Hard disk only when the server stores volumes on spinning disks.

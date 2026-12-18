@@ -54,7 +54,18 @@ const open = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
  * repositories). When this window regains focus the list is read again past the cache,
  * and a toast says what changed.
  */
-export function addRepositories(app: Pick<GitHubApp, "installUrl">, projectId?: string) {
+export function addRepositories(app: Pick<GitHubApp, "installUrl" | "problem">, projectId?: string) {
+  // An app the server couldn't read has no install link: window.open("") would show about:blank.
+  if (!/^https?:\/\//.test(app.installUrl)) {
+    toast({
+      tone: "danger",
+      title: "Couldn't open GitHub's install page",
+      description:
+        app.problem ??
+        "Kild couldn't read this GitHub App, so it has no install link. Open Components, check that the GitHub source instance is running, and fix its App ID and private key.",
+    });
+    return;
+  }
   open(app.installUrl);
   const before = repoTotal();
   const back = () => {

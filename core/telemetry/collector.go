@@ -173,17 +173,20 @@ func (c *Collector) discover(ctx context.Context) {
 				continue
 			}
 			for _, w := range res.Msg.Workloads {
-				lb := w.GetSpec().GetLabels()
+				lb := sandboxLabels(w.GetSpec().GetLabels())
 				if lb[LabelResource] == "" {
 					continue // not a Kild workload
 				}
 				hk := s.ID + "/" + w.Handle
 				c.mu.Lock()
 				c.labels[hk] = lb
+				unseen := c.marks[hk] == nil
 				c.mu.Unlock()
 				key := "logs/" + hk
 				want[key] = true // listed in any state: let a follower drain to the end
-				if st := w.State; st == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || st == containerv1.WorkloadState_WORKLOAD_STATE_STARTING {
+				// One that exited between two passes is read once: what it printed before it died.
+				if st := w.State; st == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || st == containerv1.WorkloadState_WORKLOAD_STATE_STARTING ||
+					st == containerv1.WorkloadState_WORKLOAD_STATE_EXITED && unseen {
 					handle := w.Handle
 					c.start(ctx, key, func(ctx context.Context) { c.follow(ctx, hk, handle, lb, cl) })
 				}
@@ -218,6 +221,21 @@ func (c *Collector) discover(ctx context.Context) {
 			delete(c.marks, hk)
 		}
 	}
+}
+
+// Sandbox workloads (core/sandbox, D90) carry their own labels.
+const (
+	labelSandbox    = "kild.sandbox"
+	labelSandboxEnv = "kild.sandbox.environment"
+)
+
+// sandboxLabels gives a sandbox's workload the resource labels (the sandbox
+// id is its resource), so its stats and logs are collected like a service's.
+func sandboxLabels(lb map[string]string) map[string]string {
+	if lb[LabelResource] != "" || lb[labelSandbox] == "" {
+		return lb
+	}
+	return withLabel(withLabel(lb, LabelResource, lb[labelSandbox]), LabelEnvironment, lb[labelSandboxEnv])
 }
 
 // keepPrefix marks every running task under prefix as wanted.

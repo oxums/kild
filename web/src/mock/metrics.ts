@@ -15,6 +15,10 @@ export interface Sample {
   tx: number;
   diskUsed: number;
   diskLimit: number;
+  /** Sandboxes only (their backend reports them): processes, disk bytes/s. */
+  pids?: number;
+  ioRead?: number;
+  ioWrite?: number;
 }
 
 export interface GenState {

@@ -15,6 +15,11 @@ type RouteMeta struct {
 	Pending domain.DeploymentState
 	// Failed: nothing serves or is on its way and its newest deployment failed.
 	Failed bool
+	// Crashed: as Failed, but the newest deployment crashed (exited while
+	// starting, or its restarts gave up).
+	Crashed bool
+	// Paused: the resource's deployment is paused (D128): no endpoints, the Paused page.
+	Paused bool
 	// Sleeping: a deployment of the resource is asleep (its UDP ports have no endpoint, D98).
 	Sleeping bool
 }
@@ -24,6 +29,11 @@ type RouteMeta struct {
 // and ups are keyed by resource id; ups holds every HTTP service's endpoints,
 // public or not, for rules that route to another service.
 var DecorateRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]RouteMeta, ups map[string][]*ingressv1.Endpoint)
+
+// SandboxRoutes, when set, adds sandboxes' exposed ports (core/sandbox
+// ports.go, D119) to the computed route tables, after the services' routes:
+// a host a service routes stays the service's.
+var SandboxRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot)
 
 // ResyncRoutes sends every router its table again soon (rules, maintenance or
 // a certificate changed).

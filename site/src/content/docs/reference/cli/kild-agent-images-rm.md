@@ -12,8 +12,14 @@ Remove an image no workload uses
 ## Usage
 
 ```sh
-kild agent images rm <ref>
+kild agent images rm <ref> [flags]
 ```
+
+## Flags
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--namespace` | `string` | — | the containerd namespace `ls` shows (a sandbox image's); default: the agent's own |
 
 ## Global flags
 

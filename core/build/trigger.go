@@ -405,6 +405,17 @@ type spec struct {
 		CIChecks      string   `json:"ciChecks"`
 		CICheckNames  []string `json:"ciCheckNames"`
 	} `json:"config"`
+	// A function whose code comes from a repository or a build (core/functions Source, D121).
+	Function *struct {
+		Source *struct {
+			Kind          string `json:"kind"`
+			Repo          string `json:"repo"`
+			Branch        string `json:"branch"`
+			Path          string `json:"path"`
+			RootDirectory string `json:"rootDirectory"`
+			AutoDeploy    *bool  `json:"autoDeploy"`
+		} `json:"source"`
+	} `json:"function"`
 }
 
 func targetOf(r *domain.Resource) (Target, bool) {
@@ -412,7 +423,20 @@ func targetOf(r *domain.Resource) (Target, bool) {
 		return Target{}, false
 	}
 	var s spec
-	if json.Unmarshal(r.Spec, &s) != nil || s.Source == nil || s.Source.Repo == "" {
+	if json.Unmarshal(r.Spec, &s) != nil {
+		return Target{}, false
+	}
+	if f := s.Function; r.Kind == domain.KindFunction && f != nil && f.Source != nil && f.Source.Repo != "" && (f.Source.Kind == "git" || f.Source.Kind == "build") {
+		fs := f.Source
+		tg := Target{Repo: fs.Repo, Branch: fs.Branch, AutoDeploy: fs.AutoDeploy == nil || *fs.AutoDeploy}
+		if p := strings.Trim(fs.Path, "/"); fs.Kind == "git" && p != "" && p != "." {
+			tg.WatchPaths = []string{"/" + p} // a file pushed elsewhere in the repository changes nothing the function runs
+		} else if fs.Kind == "build" {
+			tg.RootDirectory = fs.RootDirectory
+		}
+		return tg, true
+	}
+	if s.Source == nil || s.Source.Repo == "" {
 		return Target{}, false
 	}
 	return Target{Repo: s.Source.Repo, Branch: s.Source.Branch, AutoDeploy: s.Config.AutoDeploy == nil || *s.Config.AutoDeploy,

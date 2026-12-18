@@ -1,0 +1,89 @@
+# ConvertX: a web file converter for over a thousand formats (FFmpeg, ImageMagick, LibreOffice,
+# Pandoc, Calibre, Inkscape and more), with accounts and a conversion history.
+# Followed the official docs:
+#   https://github.com/C4illin/ConvertX#docker   (image ghcr.io/c4illin/convertx, port 3000, /app/data, JWT_SECRET,
+#                                                 ACCOUNT_REGISTRATION, HTTP_ALLOWED, ALLOW_UNAUTHENTICATED,
+#                                                 AUTO_DELETE_EVERY_N_HOURS, MAX_CONVERT_PROCESS, PUID)
+#   https://github.com/C4illin/ConvertX/blob/v0.20.0/src/pages/user.tsx   (/setup creates the first account while there are no users)
+#   https://github.com/C4illin/ConvertX/blob/v0.20.0/Dockerfile           (curl in the image, /healthcheck route)
+# JWT_SECRET is generated once, so sessions survive restarts (the app makes a new one each start
+# without it). Kild serves it over HTTPS, so HTTP_ALLOWED stays off. Uploads and results are kept
+# in the volume with the accounts database (SQLite) and deleted after AUTO_DELETE_EVERY_N_HOURS. PUID 1000 runs it as the image's
+# convertx user instead of root. Hardware-accelerated FFmpeg (/dev/dri) isn't available on Kild.
+services:
+  convertx:
+    image: ghcr.io/c4illin/convertx:${VERSION}
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+      JWT_SECRET: ${{ secret(48) }}
+      ACCOUNT_REGISTRATION: ${ACCOUNT_REGISTRATION}
+      HTTP_ALLOWED: "false"
+      ALLOW_UNAUTHENTICATED: "false"
+      AUTO_DELETE_EVERY_N_HOURS: ${AUTO_DELETE_EVERY_N_HOURS}
+      MAX_CONVERT_PROCESS: ${MAX_CONVERT_PROCESS}
+      HIDE_HISTORY: "false"
+      LANGUAGE: ${LANGUAGE}
+    ports: ["3000"]
+    volumes: ["data:/app/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:3000/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    x-kild:
+      name: ConvertX
+      icon: { kind: lucide, value: arrow-left-right, color: "#7c3aed" }
+      superuser:
+        title: ConvertX first account
+        kind: url
+        hint: 'While there are no users, anyone who opens the address can create the first account. Create yours right after the first deploy.'
+        from:
+          - value: { url: /setup }
+      domains:
+        - port: 3000
+volumes:
+  data:
+    # Also holds the accounts database (mydb.sqlite).
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: convertx
+  title: ConvertX
+  description: A web file converter for over a thousand formats (FFmpeg, ImageMagick, LibreOffice, Pandoc, Calibre), with accounts and automatic cleanup.
+  category: tool
+  tags: [files, conversion, media, documents, images]
+  icon: { kind: lucide, value: arrow-left-right, color: "#7c3aed" }
+  docs: https://github.com/C4illin/ConvertX
+  order: 59
+  inputs:
+    - name: ACCOUNT_REGISTRATION
+      title: Allow sign-ups
+      type: boolean
+      default: "false"
+      description: Off, only the first account (created at /setup) exists; turn it on to let others register. The docs warn not to leave it on for a public address.
+    - name: AUTO_DELETE_EVERY_N_HOURS
+      title: Delete files after
+      type: number
+      default: "24"
+      min: 0
+      unit: hours
+      description: Uploaded and converted files older than this are deleted; 0 keeps them until you delete them.
+    - name: MAX_CONVERT_PROCESS
+      title: Parallel conversions
+      type: number
+      default: "0"
+      min: 0
+      group: Advanced
+      description: Most conversions running at once; 0 is no limit. Set 1 or 2 on a small server, since LibreOffice and FFmpeg use a lot of memory.
+    - name: LANGUAGE
+      title: Date language
+      default: en
+      group: Advanced
+      description: A BCP 47 tag (en, de, fr-FR) used to format dates.
+    - name: VERSION
+      title: Version
+      default: v0.20.0
+      group: Advanced
+      description: Tag of ghcr.io/c4illin/convertx (with the leading v).

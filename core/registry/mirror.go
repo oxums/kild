@@ -55,7 +55,8 @@ const defaultUpstreams = `[
   {"name": "gcr.io", "url": "https://gcr.io", "enabled": true},
   {"name": "registry.k8s.io", "url": "https://registry.k8s.io", "enabled": true},
   {"name": "mcr.microsoft.com", "url": "https://mcr.microsoft.com", "enabled": true},
-  {"name": "public.ecr.aws", "url": "https://public.ecr.aws", "enabled": true}
+  {"name": "public.ecr.aws", "url": "https://public.ecr.aws", "enabled": true},
+  {"name": "cr.hf.co", "url": "https://cr.hf.co", "enabled": true}
 ]`
 
 var (

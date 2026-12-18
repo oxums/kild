@@ -159,6 +159,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild notifications smtp-test`](/reference/cli/kild-notifications-smtp-test/) | Send a test email with the SMTP settings (admins) |
 | [`kild openapi`](/reference/cli/kild-openapi/) | Print the API's OpenAPI 3.1 document |
 | [`kild otel`](/reference/cli/kild-otel/) | OTEL_* variables to send telemetry as a service from your machine |
+| [`kild pause`](/reference/cli/kild-pause/) | Pause a running service or function until you resume it (nothing wakes it on a request) |
 | [`kild plan`](/reference/cli/kild-plan/) | Show what kild apply would change |
 | [`kild preview`](/reference/cli/kild-preview/) | PR environments: list, approve fork PRs, remove |
 | [`kild preview approve`](/reference/cli/kild-preview-approve/) | Build a fork PR's current commit (without secrets or build cache) |
@@ -168,6 +169,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild pull`](/reference/cli/kild-pull/) | Write the live environments to the project file |
 | [`kild redeploy`](/reference/cli/kild-redeploy/) | Deploy the service's current revision again and follow it |
 | [`kild reject`](/reference/cli/kild-reject/) | Reject a change request or a waiting deploy |
+| [`kild resume`](/reference/cli/kild-resume/) | Resume a paused service or function and wait until it serves |
 | [`kild router`](/reference/cli/kild-router/) | Router rules of a service (edit them in the dashboard or the IaC file) |
 | [`kild router try`](/reference/cli/kild-router-try/) | Try a request against a service's router rules |
 | [`kild run`](/reference/cli/kild-run/) | Run a local command with the service's variables |

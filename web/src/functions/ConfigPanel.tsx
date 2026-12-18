@@ -1,8 +1,8 @@
 // Triggers and limits of a function, edited into the draft (Deploy applies
 // them): HTTP (public or members only, with both URLs), schedules (cron, time
 // zone, missed firings, the next firing), queue consumers (with each queue's
-// depth, redrive and purge), limits and permissions.
-import { CalendarClock, Globe, Inbox, Plus, RotateCw, Send, Shield, Trash2, Undo2 } from "lucide-react";
+// depth, redrive and purge), limits and permissions, and telemetry (D130).
+import { CalendarClock, Globe, Inbox, Plus, RotateCw, Send, Shield, Trash2, Undo2, Waypoints } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { queryClient } from "@/app/queryClient";
@@ -138,7 +138,54 @@ export function ConfigPanel({ envId, fn, spec, setSpec, runner }: Props) {
           </>
         )}
       </Section>
+
+      <Section icon={Waypoints} title="Telemetry">
+        <TelemetryRows spec={spec} setSpec={setSpec} />
+      </Section>
     </div>
+  );
+}
+
+// Unset fields follow functions.telemetry.* (on, every trace kept), so the
+// switches show those defaults until changed.
+function TelemetryRows({ spec, setSpec }: { spec: Spec; setSpec(s: Spec): void }) {
+  const t = spec.telemetry ?? {};
+  const on = t.enabled ?? true;
+  const set = (p: Partial<NonNullable<Spec["telemetry"]>>) => setSpec({ ...spec, telemetry: { ...t, ...p } });
+  const pct = t.sampleRatio === undefined ? "" : String(Math.round(t.sampleRatio * 1000) / 10);
+  return (
+    <>
+      <label htmlFor="k-fn-tel" className="flex items-center gap-3 text-xs text-fg">
+        <Switch id="k-fn-tel" checked={on} onCheckedChange={(v) => set({ enabled: v })} aria-label="Telemetry" />
+        <span className="flex-1">
+          Trace requests and tag logs
+          <span className="block text-2xs text-fg-subtle">Every call, fetch and kild.trace() becomes a span; kild.log lines link to it. No import needed.</span>
+        </span>
+      </label>
+      <div className={`grid grid-cols-4 items-end gap-2 transition-opacity ${on ? "" : "pointer-events-none opacity-50"}`} aria-disabled={!on}>
+        {(["traces", "logs", "metrics"] as const).map((k) => (
+          <label key={k} className="flex h-8 items-center gap-2 text-xs capitalize text-fg">
+            <Switch checked={t[k] ?? true} onCheckedChange={(v) => set({ [k]: v })} aria-label={`Send ${k}`} disabled={!on} />
+            {k}
+          </label>
+        ))}
+        <Field label="Kept" hint="% of traces; empty: the server's">
+          <Input
+            type="number"
+            min={0}
+            max={100}
+            step={1}
+            value={pct}
+            placeholder="100"
+            disabled={!on}
+            onChange={(e) => {
+              const v = e.target.value.trim();
+              set({ sampleRatio: v === "" ? undefined : Math.min(100, Math.max(0, Number(v) || 0)) / 100 });
+            }}
+          />
+        </Field>
+      </div>
+    </>
   );
 }
 

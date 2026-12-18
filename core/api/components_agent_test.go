@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/lu2000luk/kild/core/api"
@@ -13,8 +14,9 @@ import (
 
 // fakeAgent stands in for *agent.Client: one container backend, reconfigurable.
 type fakeAgent struct {
-	down bool
-	cfg  []byte
+	down  bool
+	cfg   []byte
+	added []*agentv1.ComponentInstance // instances created through the API (c/gvisor…)
 }
 
 func (a *fakeAgent) Conn(string) component.Conn {
@@ -25,12 +27,44 @@ func (a *fakeAgent) Components(context.Context) ([]*agentv1.ComponentInstance, e
 	if a.down {
 		return nil, errors.New("the kild agent is not reachable")
 	}
-	return []*agentv1.ComponentInstance{{Name: "container", Component: "c/container", Kind: "c", State: "serving", Healthy: true, Config: a.cfg}}, nil
+	return append([]*agentv1.ComponentInstance{{Name: "container", Component: "c/container", Kind: "c", State: "serving", Healthy: true, Config: a.cfg}}, a.added...), nil
 }
 
-func (a *fakeAgent) PutComponent(_ context.Context, _, _ string, cfg []byte) (*agentv1.ComponentInstance, error) {
-	a.cfg = cfg
-	return nil, nil
+func (a *fakeAgent) PutComponent(_ context.Context, name, comp string, cfg []byte) (*agentv1.ComponentInstance, error) {
+	if name == "container" {
+		a.cfg = cfg
+		return nil, nil
+	}
+	ci := &agentv1.ComponentInstance{Name: name, Component: comp, Kind: "c", State: "serving", Healthy: true, Config: cfg}
+	a.added = append(a.added, ci)
+	return ci, nil
+}
+
+func (a *fakeAgent) DeleteComponent(_ context.Context, name string) error {
+	a.added = slices.DeleteFunc(a.added, func(ci *agentv1.ComponentInstance) bool { return ci.Name == name })
+	return nil
+}
+
+// Components that need root are created under the agent, named by their short id, and deleted through it; the defaults are kept.
+func TestHostSideComponentsCreatedOnAgent(t *testing.T) {
+	ag := &fakeAgent{}
+	h := newHarness(t, func(o *api.Options) { o.Agent = ag })
+	owner := h.setupOwner()
+	var v struct{ ID, Component string }
+	owner.ok("POST", "/v1/components", map[string]any{"component": "c/gvisor", "name": "gVisor sandboxes"}, &v)
+	if v.ID != "agent:gvisor" || v.Component != "c/gvisor" {
+		t.Fatalf("created %+v, want agent:gvisor", v)
+	}
+	owner.ok("POST", "/v1/components", map[string]any{"component": "c/gvisor"}, &v)
+	if v.ID != "agent:gvisor-2" {
+		t.Fatalf("second: %+v, want agent:gvisor-2", v)
+	}
+	owner.fails(428, "confirmation_required", "DELETE", "/v1/components/agent:gvisor", nil)
+	owner.ok("DELETE", "/v1/components/agent:gvisor?confirm=gvisor", nil, nil)
+	if len(ag.added) != 1 || ag.added[0].Name != "gvisor-2" {
+		t.Fatalf("after delete: %+v", ag.added)
+	}
+	owner.fails(409, "agent_managed", "DELETE", "/v1/components/agent:container?confirm=container", nil)
 }
 
 // The components the agent runs are listed with the server's own, configurable through the agent, and refuse lifecycle actions.

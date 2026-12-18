@@ -66,7 +66,8 @@ Upgrade failures are a recurring complaint about comparable tools, so this is de
 
 | Need | Tool |
 |---|---|
-| Binaries and packages | GoReleaser |
+| Binaries and packages | GoReleaser, on Blacksmith runners (`release.yml`; CI stays on GitHub-hosted runners) |
+| Distribution | A Cloudflare R2 bucket: `install.sh`, `<channel>.txt`, `v<version>/` (`scripts/publish-r2.sh`). Its URL is built into the binary as the updater's default; instances install patch releases by themselves (`update.auto`). Setup: `site/…/guides/releasing.mdx` |
 | Signatures | cosign |
 | Software bill of materials | syft |
 | Changelog and versioning | release-please |

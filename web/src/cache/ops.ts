@@ -99,15 +99,16 @@ export async function checkMirror(name: string): Promise<boolean> {
   }
 }
 
-/** Removes every image no workload uses (keeps ones pulled within cache.images.prune_min_age). */
-export async function pruneImages(unused: number, unusedBytes: number) {
+/** Removes every image nothing uses (keeps ones pulled within cache.images.prune_min_age). `onStart` runs once confirmed; progress arrives as images.prune events. */
+export async function pruneImages(unused: number, unusedBytes: number, onStart?: () => void) {
   const ok = await confirm({
     title: `Remove ${unused} unused ${unused === 1 ? "image" : "images"}?`,
-    body: `Frees about ${bytes(unusedBytes)}. Images a service runs stay. Rolling back to a removed image pulls it again (through the pull-through cache when it has a copy).`,
+    body: `Frees about ${bytes(unusedBytes)}. Images a service or sandbox runs stay. Rolling back to a removed image pulls it again (through the pull-through cache when it has a copy).`,
     confirmLabel: "Prune unused",
     danger: true,
   });
   if (!ok) return;
+  onStart?.();
   try {
     const r = await cache.pruneImages();
     toast({
@@ -121,12 +122,12 @@ export async function pruneImages(unused: number, unusedBytes: number) {
   void refresh();
 }
 
-/** Removes one image no workload uses. */
-export async function removeImage(ref: string, size: number) {
-  const ok = await confirm({ title: `Remove ${ref}?`, body: `Frees about ${bytes(size)}. A deploy or rollback that needs it pulls it again.`, confirmLabel: "Remove image", danger: true });
+/** Removes one image nothing uses (`namespace`: a sandbox image's, as listed). */
+export async function removeImage(ref: string, size: number, namespace?: string) {
+  const ok = await confirm({ title: `Remove ${ref}?`, body: `Frees about ${bytes(size)}. A deploy, rollback or sandbox that needs it pulls it again.`, confirmLabel: "Remove image", danger: true });
   if (!ok) return;
   try {
-    await cache.removeImage(ref);
+    await cache.removeImage(ref, namespace);
     toast({ title: "Image removed", description: `${ref} · ${bytes(size)} freed.`, tone: "success" });
   } catch (err) {
     toastProblem(err, `Couldn't remove ${ref}`);

@@ -55,7 +55,7 @@ export function RouterTab({ envId, resource }: { envId: string; resource: Resour
 
   const env = useEnvironmentView(envId).data;
   const projectId = env?.environment.projectId;
-  const services = useMemo(() => (env?.resources ?? []).filter((r) => r.kind === "service" && r.id !== resource.id), [env, resource.id]);
+  const services = useMemo(() => (env?.resources ?? []).filter((r) => (r.kind === "service" || r.kind === "function") && r.id !== resource.id), [env, resource.id]);
   const hitsHours = useSetting("ui.router.hits_hours");
   const hitsRefresh = useSetting("ui.router.hits_refresh");
   const hits = useQuery({
@@ -97,12 +97,9 @@ export function RouterTab({ envId, resource }: { envId: string; resource: Resour
 
       <section aria-labelledby="rules-h" className="flex flex-col gap-3">
         <header className="flex items-center justify-between gap-3">
-          <div>
-            <h3 id="rules-h" className="text-sm font-semibold">
-              Router rules
-            </h3>
-            <p className="text-xs text-fg-muted">Run top to bottom on every request; the first one that answers decides. Applying them needs no deploy.</p>
-          </div>
+          <h3 id="rules-h" className="text-sm font-semibold">
+            Router rules
+          </h3>
           <Segmented
             size="sm"
             aria-label="Rules view"
@@ -152,7 +149,7 @@ export function RouterTab({ envId, resource }: { envId: string; resource: Resour
 
       <PagesEditor
         title="Error pages"
-        description="Shown by the router while this service can't answer. Empty: the project's default, then Kild's page."
+        description="Shown while this service can't answer."
         pages={(resource.config?.errorPages as Record<string, string> | undefined) ?? {}}
         builtin={format.data?.builtinPages}
         maxBytes={format.data?.limits.maxPageBytes}
@@ -197,7 +194,7 @@ function BuildingCard({ envId, resource, projectId, building }: { envId: string;
         <p className="text-xs text-fg-muted">
           {effective === false
             ? "Off: while nothing serves, visitors get the error page."
-            : `While nothing serves and a deploy is on its way, visitors get a page that checks again every ${building?.retryAfter ?? 5} s; API clients get a 503 with Retry-After.`}{" "}
+            : `A page that refreshes every ${building?.retryAfter ?? 5} s while a deploy is on its way.`}{" "}
           <SettingLink k="router.pages.building" scope={projectId ? `project:${projectId}` : undefined} />
         </p>
       </div>
@@ -430,7 +427,7 @@ function JsonEditor({ rules, onChange }: { rules: Rule[]; onChange(r: Rule[]): v
         }}
         className="field-sizing-content min-h-48 resize-y rounded-[10px] bg-surface-2 p-3 font-mono text-xs leading-5 shadow-[0_0_0_1px_var(--color-line)] outline-none focus-visible:shadow-[0_0_0_2px_var(--color-accent)]"
       />
-      <p className={cn("h-4 text-2xs", err ? "text-danger" : "text-fg-subtle")}>{err ? <SettingText text={err} /> : "The router-neutral format (core/router). Valid JSON updates the cards and the check below as you type."}</p>
+      <p className={cn("h-4 text-2xs", err ? "text-danger" : "text-fg-subtle")}>{err ? <SettingText text={err} /> : null}</p>
     </div>
   );
 }

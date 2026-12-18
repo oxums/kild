@@ -26,10 +26,10 @@ const ID = "ai/openrouter"
 
 // Builtin is the fallback list when the model list cannot be had.
 var Builtin = []kit.Model{
-	{ID: "anthropic/claude-sonnet-5.5", Name: "Anthropic: Claude Sonnet 5.5", Context: 1_000_000, MaxOut: 128_000},
-	{ID: "anthropic/claude-opus-5.5", Name: "Anthropic: Claude Opus 5.5", Context: 1_000_000, MaxOut: 128_000},
-	{ID: "openai/gpt-6.3-astra", Name: "OpenAI: GPT-6.3 Astra", Context: 1_050_000, MaxOut: 128_000},
-	{ID: "google/gemini-4-hydrogen", Name: "Google: Gemini 4 Hydrogen", Context: 1_048_576, MaxOut: 65_536},
+	{ID: "anthropic/claude-sonnet-5.5", Name: "Anthropic: Claude Sonnet 5.5", Context: 1_000_000, MaxOut: 128_000, Inputs: kit.Multimodal},
+	{ID: "anthropic/claude-opus-5.5", Name: "Anthropic: Claude Opus 5.5", Context: 1_000_000, MaxOut: 128_000, Inputs: kit.Multimodal},
+	{ID: "openai/gpt-6.3-astra", Name: "OpenAI: GPT-6.3 Astra", Context: 1_050_000, MaxOut: 128_000, Inputs: kit.Multimodal},
+	{ID: "google/gemini-4-hydrogen", Name: "Google: Gemini 4 Hydrogen", Context: 1_048_576, MaxOut: 65_536, Inputs: kit.Multimodal},
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -44,7 +44,7 @@ var instanceSchema = []byte(`{
       "x-ui": {"group": "Connection", "order": 1, "widget": "password"}},
     "baseUrl": {"type": "string", "default": "https://openrouter.ai/api/v1", "pattern": "^https?://", "title": "API URL",
       "description": "Up to and including /api/v1.", "x-ui": {"group": "Connection", "order": 2, "widget": "url"}},
-    "appUrl": {"type": "string", "default": "https://github.com/lu2000luk/kild", "title": "App URL",
+    "appUrl": {"type": "string", "default": "https://github.com/oxums/kild", "title": "App URL",
       "description": "Sent as HTTP-Referer: who the requests come from in OpenRouter's rankings and your activity. Empty: not sent.", "x-ui": {"group": "Connection", "order": 3, "widget": "url", "advanced": true}},
     "appName": {"type": "string", "default": "Kild", "title": "App name",
       "description": "Sent as X-OpenRouter-Title (and X-Title). Empty: not sent.", "x-ui": {"group": "Connection", "order": 4, "advanced": true}},
@@ -112,7 +112,7 @@ func Spec() *chat.Spec {
 		Defaults: chat.Config{BaseURL: "https://openrouter.ai/api/v1", API: chat.ChatAPI, DefaultModel: "anthropic/claude-sonnet-5.5",
 			ListModels: ptr(true), ModelCacheMinutes: 60, ContextTokens: 128_000, MaxTokens: 32_000, MaxTokensField: "max_tokens",
 			ReasoningEffort: ptr(true), EffortLevels: kit.Scale, IncludeUsage: ptr(true), IncludeReasoning: ptr(false), RequestTimeoutSecs: 600,
-			ListTimeoutSecs: 15, MaxRetries: ptr(2), RetryBackoffMs: 1000, AppURL: "https://github.com/lu2000luk/kild", AppName: ptr("Kild"),
+			ListTimeoutSecs: 15, MaxRetries: ptr(2), RetryBackoffMs: 1000, AppURL: "https://github.com/oxums/kild", AppName: ptr("Kild"),
 			ToolsOnly: ptr(true), ShowPricing: ptr(true), AllowFallbacks: ptr(true), DataCollection: "allow"},
 		Builtin:  Builtin,
 		NeedsKey: func(*chat.Config) bool { return true },

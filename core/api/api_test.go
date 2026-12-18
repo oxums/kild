@@ -76,6 +76,7 @@ func newHarness(t *testing.T, opts ...func(*api.Options)) *harness {
 		"live.flush.interval": 5, "jobs.poll.interval": 50,
 		"component.supervisor.backoff.base": 20, "component.supervisor.backoff.max": 200,
 		"telemetry.otlp.grpc_listen": "127.0.0.1:0", "telemetry.otlp.http_listen": "127.0.0.1:0", // never :4317/:4318 in tests
+		"ai.prices.url": "", // never fetch models.dev in tests
 	} {
 		if err := cfg.Set(inst, k, v, ""); err != nil {
 			t.Fatal(k, err)

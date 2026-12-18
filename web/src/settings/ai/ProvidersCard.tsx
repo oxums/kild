@@ -30,6 +30,7 @@ import {
   Settings2,
   Sparkles,
   Star,
+  Tag,
   Trash2,
   X,
 } from "lucide-react";
@@ -47,20 +48,25 @@ import { Skeleton } from "@/ui/skeleton";
 import { SpinnerFill } from "@/ui/spinners";
 import { SwapLabel } from "@/ui/swap-label";
 import { Switch } from "@/ui/switch";
+import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { parseScope } from "../links";
 import { getSetting, useSetting } from "../store";
 import { formatHuman } from "../number-format";
-import { aiApi, aiKeys, type AIProvider, type AIProviders } from "./api";
+import { aiApi, aiKeys, type AIPriceStatus, type AIProvider, type AIProviders } from "./api";
 import { deleteProvider, pickProviderHere, refreshAi, removeOwnKey, setDefaultProvider, setProviderEnabled } from "./actions";
 import { AddProviderDialog, ProviderLogo } from "./AddProviderDialog";
+import { ChoiceCards } from "./ChoiceCards";
+import { onAddRequest, takeAddRequest } from "./add-request";
 import { AiDialogHost, openAiDialog } from "./dialogs";
-import { chainOf, putProvider, useAiProviders, useHealth, useNumberSetting, useStringSetting } from "./hooks";
-import { hostOf, pickProvider, sortProviders } from "./logic";
+import { chainOf, putProvider, useAiProviders, useHealth, useNumberSetting } from "./hooks";
+import { hostOf, pricesLine, sortProviders } from "./logic";
 
 export interface AiCardContext {
   scope?: string;
   onScopeChange(scope: string | undefined): void;
+  /** ai.* settings a search or #key link points at (the choice cards mark them). */
+  focus?: ReadonlySet<string>;
 }
 
 
@@ -78,9 +84,11 @@ function useDelayed(on: boolean, ms: number) {
   return on && late;
 }
 
-export function AiProvidersCard({ scope, onScopeChange }: AiCardContext) {
+export function AiProvidersCard({ scope, onScopeChange, focus }: AiCardContext) {
   const q = useAiProviders(scope);
-  const [adding, setAdding] = useState(false);
+  // "Add provider" from the assistant opens the dialog (add-request.ts).
+  const [adding, setAdding] = useState(takeAddRequest);
+  useEffect(() => onAddRequest(() => setAdding(true)), []);
   const [settled, setSettled] = useState<ReadonlySet<string>>(() => new Set());
   const spring = useSpring("bouncy");
   const qc = useQueryClient();
@@ -157,7 +165,8 @@ export function AiProvidersCard({ scope, onScopeChange }: AiCardContext) {
           </AnimatePresence>
         </ul>
       )}
-      <Selection data={data} canManage={data.canManage} onAdd={() => setAdding(true)} onFix={() => refreshAi(qc)} />
+      {data.prices && <Prices status={data.prices} canManage={data.canManage} />}
+      <ChoiceCards data={data} scope={scope} focus={focus} onAdd={() => setAdding(true)} onFix={() => refreshAi(qc)} />
       <Usage scope={scope} onScopeChange={onScopeChange} />
       <AddProviderDialog open={adding} onOpenChange={setAdding} names={names} firstProvider={!list.some((p) => p.enabled)} />
       <AiDialogHost />
@@ -385,61 +394,55 @@ function ProviderRow({
   );
 }
 
-/** "Assistant → OpenAI · gpt-5 · medium", resolved from the settings at this scope, with the fix when it can't answer. */
-function Selection({ data, canManage, onAdd, onFix }: { data: AIProviders; canManage: boolean; onAdd(): void; onFix(): void }) {
+/**
+ * Where the models' price notes come from (models.dev, D120), how old they
+ * are, and Refresh prices for admins. A failed fetch keeps the old prices and
+ * says why under the line; right-click for the same actions.
+ */
+function Prices({ status, canManage }: { status: AIPriceStatus; canManage: boolean }) {
   const qc = useQueryClient();
-  const inst = useStringSetting("ai.instance");
-  const model = useStringSetting("ai.model");
-  const effort = useStringSetting("ai.effort");
-  const cInst = useStringSetting("ai.coding.instance");
-  const cModel = useStringSetting("ai.coding.model");
-  const cEffort = useStringSetting("ai.coding.effort");
-  const a = pickProvider(data.items, inst);
-  const c = pickProvider(data.items, cInst || inst);
-  const same = c?.id === a?.id;
-  const rows = [
-    { icon: Bot, label: "Assistant", id: inst, p: a, model: model || a?.defaultModel, effort: effort || a?.defaultEffort },
-    { icon: Code2, label: "Coding tasks", id: cInst || inst, p: c, model: cModel || (same ? model : "") || c?.defaultModel, effort: cEffort || (same ? effort : "") || c?.defaultEffort },
-  ];
-  if (!data.items.length) return null;
+  const navigate = useNavigate();
+  const spring = useSpring("gentle");
+  const line = pricesLine(status);
+  const refresh = async () => {
+    try {
+      const s = await aiApi.refreshPrices();
+      qc.setQueriesData<AIProviders>({ queryKey: [...aiKeys.all, "providers"] }, (d) => d && { ...d, prices: s });
+      if (!s.error) await refreshAi(qc); // the model lists carry the new notes
+    } catch (e) {
+      toast({ title: "Couldn't refresh the prices", description: errorText(e), tone: "danger" });
+    }
+  };
+  const admin = canManage ? false : "Only admins can refresh the prices";
+  const menu = useContextMenu((): MenuEntry[] => [
+    { kind: "item", label: "Refresh prices", icon: RotateCw, disabled: admin, onSelect: () => void refresh() },
+    { kind: "separator" },
+    { kind: "item", label: "Copy source URL", icon: Copy, disabled: status.source ? false : "No source is set (ai.prices.url)", onSelect: () => void copy(status.source, "URL") },
+    { kind: "item", label: "Price settings", icon: Settings2, onSelect: () => void navigate({ to: "/settings", hash: "ai.prices.url" }) },
+  ]);
   return (
-    <div className="mx-4 mb-3 grid grid-cols-2 gap-2">
-      {rows.map((r) => {
-        const problem = !r.p ? (r.id ? `The picked provider (${r.id}) doesn't exist any more. Pick another below.` : "No provider is on: turn one on, or add one.") : !r.p.enabled ? `${r.p.name} is off.` : r.p.available ? undefined : r.p.problem;
-        return (
-          <div key={r.label} className="flex min-w-0 flex-col gap-1 rounded-md bg-surface-2 px-3 py-2 shadow-[0_0_0_1px_var(--color-line)]">
-            <span className="flex items-center gap-1.5 text-2xs font-medium tracking-wide text-fg-subtle uppercase">
-              <r.icon size={11} aria-hidden /> {r.label}
-            </span>
-            <span className="flex min-w-0 items-center gap-2 text-[13px] text-fg">
-              {r.p && <ProviderLogo icon={r.p.icon} name={r.p.displayName} size={18} />}
-              <span className="truncate">{r.p?.name ?? "Nothing"}</span>
-              {r.model && <span className="truncate font-mono text-2xs text-fg-muted">{r.model}</span>}
-              {r.effort && <span className="shrink-0 rounded-full bg-tint/[0.06] px-1.5 text-2xs leading-4 text-fg-muted">{r.effort}</span>}
-            </span>
-            {problem && (
-              <span className="flex items-center gap-2 text-2xs text-pretty text-danger">
-                <span className="min-w-0 flex-1">{problem}</span>
-                {canManage && r.p && !r.p.enabled && (
-                  <Button size="xs" variant="ghost" icon={Power} onClick={() => void setProviderEnabled(qc, r.p!, true)}>
-                    Turn on
-                  </Button>
-                )}
-                {canManage && !r.p && (
-                  <Button size="xs" variant="ghost" icon={Plus} onClick={onAdd}>
-                    Add
-                  </Button>
-                )}
-                {r.p?.enabled && (
-                  <Button size="xs" variant="ghost" icon={RotateCw} onClick={onFix}>
-                    Check again
-                  </Button>
-                )}
-              </span>
-            )}
-          </div>
-        );
-      })}
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; Refresh prices is also a button
+    <div onContextMenu={menu} className="mx-4 mb-2">
+      <div className="flex h-7 items-center gap-2 text-2xs text-fg-subtle">
+        <Tag size={11} aria-hidden className="shrink-0" />
+        <Tip content={line.detail ?? "Shown next to each model in the pickers, per million tokens in and out. Turn them off per provider with Show prices (showPricing)."}>
+          <span className="min-w-0 flex-1 truncate tabular">{line.text}</span>
+        </Tip>
+        {canManage && (
+          <Tip content="Fetch the price catalog again now (ai.prices.url)">
+            <Button size="xs" variant="ghost" icon={RotateCw} onClick={refresh} className="-mr-1.5">
+              Refresh prices
+            </Button>
+          </Tip>
+        )}
+      </div>
+      <AnimatePresence initial={false}>
+        {line.problem && (
+          <motion.div key="problem" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+            <p className="mt-0.5 rounded-sm bg-danger/8 px-2.5 py-1.5 text-xs text-pretty text-fg">{line.problem}</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

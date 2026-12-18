@@ -18,8 +18,8 @@ export const qkf = {
   queues: (envId: string) => ["queues", envId] as const,
 };
 
-export const useFunction = (id: string) => useQuery({ queryKey: qkf.fn(id), queryFn: () => functionsApi.get(id), staleTime: 10_000 });
-export const useRunners = () => useQuery({ queryKey: qkf.runners, queryFn: functionsApi.runners, staleTime: 30_000 });
+export const useFunction = (id: string, enabled = true) => useQuery({ queryKey: qkf.fn(id), queryFn: () => functionsApi.get(id), staleTime: 10_000, enabled });
+export const useRunners = (enabled = true) => useQuery({ queryKey: qkf.runners, queryFn: functionsApi.runners, staleTime: 30_000, enabled });
 /** Each function's cursor to its next older page of invocations ("" when there is none). */
 export const olderCursor = new Map<string, string>();
 export const useInvocations = (id: string) =>

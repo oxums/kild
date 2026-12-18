@@ -8,6 +8,10 @@
 // x-kild-trigger: schedule | queue and the deployment's trigger token calls
 // the module's scheduled() or queue() handler; any other request goes to its
 // fetch(). The token keeps a public HTTP route from faking a trigger.
+//
+// The telemetry prelude (telemetry.ts, D130) is imported first: it installs
+// the global `kild` API and traces requests, triggers and console output.
+import * as telemetry from "kild:telemetry";
 import * as user from "kild:user";
 
 type Env = Record<string, unknown>;
@@ -40,10 +44,14 @@ function denoEnv(): Env {
   return out;
 }
 
+// Kild's own variables never reach the handler's env: the trigger token, and
+// the telemetry ones the prelude reads (the kild global is their API).
+const OWN = (k: string) => k === TOKEN || k === "KILD_TELEMETRY" || k === "KILD_OTLP" || k.startsWith("OTEL_");
+
 function split(raw: Env): { env: Env; token: string } {
-  const env: Env = { ...raw };
-  const token = typeof env[TOKEN] === "string" ? (env[TOKEN] as string) : "";
-  delete env[TOKEN];
+  const env: Env = {};
+  for (const [k, v] of Object.entries(raw)) if (!OWN(k)) env[k] = v;
+  const token = typeof raw[TOKEN] === "string" ? (raw[TOKEN] as string) : "";
   return { env, token };
 }
 
@@ -69,7 +77,7 @@ async function trigger(kind: string, req: Request, env: Env, ctx: Ctx): Promise<
       scheduledTime: Number(body.scheduledTime ?? Date.now()),
       noRetry: () => void (retry = false),
     };
-    await handlers.scheduled(event, env, ctx);
+    await telemetry.api.trace("scheduled", { "faas.trigger": "timer", "faas.cron": event.cron }, () => handlers.scheduled!(event, env, ctx));
     return new Response(null, { status: 204, headers: { "x-kild-retry": String(retry) } });
   }
   if (kind === "queue") {
@@ -95,7 +103,9 @@ async function trigger(kind: string, req: Request, env: Env, ctx: Ctx): Promise<
       ackAll: () => retry.clear(),
       retryAll: () => messages.forEach((m) => retry.add(m.id)),
     };
-    await handlers.queue(batch, env, ctx);
+    await telemetry.api.trace(`queue ${batch.queue}`, { "faas.trigger": "pubsub", "messaging.destination.name": batch.queue, "messaging.batch.message_count": messages.length }, () =>
+      handlers.queue!(batch, env, ctx),
+    );
     return new Response(JSON.stringify({ retry: [...retry] }), { status: 200, headers: { "content-type": "application/json" } });
   }
   return problem(400, "Unknown trigger", `x-kild-trigger ${kind} is not one of schedule, queue.`);
@@ -103,28 +113,38 @@ async function trigger(kind: string, req: Request, env: Env, ctx: Ctx): Promise<
 
 export default {
   async fetch(req: Request, second: unknown, third?: Ctx): Promise<Response> {
-    const { env, token } = split(isDeno ? denoEnv() : ((second ?? {}) as Env));
+    const raw = isDeno ? denoEnv() : ((second ?? {}) as Env);
+    telemetry.configure(raw);
+    const { env, token } = split(raw);
     const ctx = third ?? context();
     try {
-      const kind = req.headers.get("x-kild-trigger");
-      if (kind && token !== "" && req.headers.get("x-kild-trigger-token") === token) {
-        return await trigger(kind, req, env, ctx);
-      }
-      if (!handlers.fetch) {
-        return problem(501, "No fetch handler", "This function exports no fetch(request, env, ctx), so it cannot answer HTTP. Export one from the default export: export default { fetch(req) { return new Response(\"hi\") } }.");
-      }
-      if (kind) {
-        // A trigger header without the token is someone else's request: hide it from the handler.
-        const headers = new Headers(req.headers);
-        headers.delete("x-kild-trigger");
-        headers.delete("x-kild-trigger-token");
-        req = new Request(req, { headers });
-      }
-      return await handlers.fetch(req, env, ctx);
-    } catch (e) {
-      const err = e instanceof Error ? e : new Error(String(e));
-      console.error(err.stack ?? err.message);
-      return problem(500, "The function threw", `${err.name}: ${err.message}. The stack trace is in the function's logs.`);
+      return await telemetry.serve(req, () => handle(req, env, ctx, token));
+    } finally {
+      ctx.waitUntil(telemetry.flush()); // workerd: send this invocation's spans after the response
     }
   },
 };
+
+async function handle(req: Request, env: Env, ctx: Ctx, token: string): Promise<Response> {
+  try {
+    const kind = req.headers.get("x-kild-trigger");
+    if (kind && token !== "" && req.headers.get("x-kild-trigger-token") === token) {
+      return await trigger(kind, req, env, ctx);
+    }
+    if (!handlers.fetch) {
+      return problem(501, "No fetch handler", "This function exports no fetch(request, env, ctx), so it cannot answer HTTP. Export one from the default export: export default { fetch(req) { return new Response(\"hi\") } }.");
+    }
+    if (kind) {
+      // A trigger header without the token is someone else's request: hide it from the handler.
+      const headers = new Headers(req.headers);
+      headers.delete("x-kild-trigger");
+      headers.delete("x-kild-trigger-token");
+      req = new Request(req, { headers });
+    }
+    return await handlers.fetch(req, env, ctx);
+  } catch (e) {
+    const err = e instanceof Error ? e : new Error(String(e));
+    console.error(err.stack ?? err.message);
+    return problem(500, "The function threw", `${err.name}: ${err.message}. The stack trace is in the function's logs.`);
+  }
+}

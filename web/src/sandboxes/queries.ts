@@ -11,9 +11,13 @@ import { sandboxesApi, type Sandbox, type SandboxSnapshot } from "./api";
 export const qks = {
   list: (envId: string) => ["sandboxes", envId] as const,
   snapshots: (envId: string) => ["sandbox-snapshots", envId] as const,
+  defaults: (envId: string) => ["sandbox-defaults", envId] as const,
 };
 
 export const useSandboxes = (envId: string) => useQuery({ queryKey: qks.list(envId), queryFn: () => sandboxesApi.list(envId), staleTime: Infinity });
+/** The environment's sandbox.* defaults, shown as the create dialog's placeholders. */
+export const useSandboxDefaults = (envId: string, enabled: boolean) =>
+  useQuery({ queryKey: qks.defaults(envId), queryFn: () => sandboxesApi.defaults(envId), staleTime: 30_000, enabled });
 export const useSandboxSnapshots = (envId: string) => useQuery({ queryKey: qks.snapshots(envId), queryFn: () => sandboxesApi.snapshots(envId), staleTime: Infinity });
 
 /** Puts a sandbox into the cached list (newest first), replacing the old copy. */

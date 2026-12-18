@@ -7,6 +7,7 @@ import (
 
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 )
 
 func TestEmulators(t *testing.T) {
@@ -49,7 +50,7 @@ func TestCheckArch(t *testing.T) {
 		c    Config
 		want string
 	}{
-		"emulation off":         {arm, Config{EmulatedArchitectures: all}, "tonistiigi/binfmt --install arm64"},
+		"emulation off":         {arm, Config{EmulatedArchitectures: all}, hostreq.Qemu.Fix()},
 		"not listed":            {arm, Config{Emulation: true, EmulatedArchitectures: []string{"riscv64"}}, "emulatedArchitectures"},
 		"no F flag":             {rv, Config{Emulation: true, EmulatedArchitectures: all}, "F (fix-binary)"},
 		"no handler registered": {arm, Config{Emulation: true, EmulatedArchitectures: all, BinfmtDir: "/nowhere"}, "no QEMU handler"},

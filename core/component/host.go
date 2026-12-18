@@ -35,6 +35,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 	"github.com/lu2000luk/kild/sdk/go/schema"
 )
 
@@ -63,6 +64,7 @@ type Host struct {
 	instances map[string]*instance
 	probes    map[string]*probe
 	pkgs      packageSet // drop-in packages (packages.go)
+	reqs      reqCache   // requirement checks (requirements.go)
 
 	subMu  sync.RWMutex
 	subs   map[int]func(Event)
@@ -237,6 +239,8 @@ type ComponentInfo struct {
 	Stability      string              `json:"stability,omitempty"`    // stable (or empty), beta, experimental
 	Tier           Tier                `json:"tier"`                   // published support tier (D99)
 	Package        *PackageRef         `json:"package,omitempty"`      // the drop-in package it came from
+	// Requirements are the programs it declares it needs (D114); the API shows them checked, as require.RequirementStatus.
+	Requirements []require.Requirement `json:"-"`
 }
 
 // Describe returns a component's info, asking it once (through a probe when no
@@ -275,6 +279,7 @@ func (h *Host) toInfo(def Definition, info *componentv1.GetInfoResponse) *Compon
 		out.Contracts[c.Name] = c.Versions
 	}
 	out.Stability, out.Tier, out.Package = info.Stability, tierOf(def, info.Stability), def.Package
+	out.Requirements = require.FromProto(info.Requirements)
 	lim := schema.Limits{MaxDepth: setSchemaDepth.Get(h.cfg, config.Instance)}
 	out.SchemaIssues = schema.Lint(out.InstanceSchema, lim)
 	if len(info.BindingSchema) > 0 {
@@ -302,6 +307,8 @@ type CatalogEntry struct {
 	Definition Definition     `json:"definition"`
 	Info       *ComponentInfo `json:"info,omitempty"`
 	Error      string         `json:"error,omitempty"`
+	// Requirements is what it needs from the host it would run on, checked there (D114); the API fills it.
+	Requirements *require.RequirementReport `json:"requirements,omitempty"`
 }
 
 // Catalog describes every registered component, in parallel.

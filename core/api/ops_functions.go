@@ -6,8 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,14 +18,17 @@ import (
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/build"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/functions"
 	"github.com/lu2000luk/kild/core/queue"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/telemetry"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
 // Functions (P3, core/functions; docs/10): kind: function resources whose
@@ -44,7 +47,8 @@ func init() {
 func (s *Server) initFunctions() {
 	s.queue = &queue.Table{Store: s.st, Config: s.cfg}
 	s.fn = functions.New(&functions.Service{Config: s.cfg, Store: s.st, Engine: s.deploy, Queue: s.queue, Log: s.log.With("area", "functions"),
-		Logs:    func(resID, depID, stream string, lines ...string) { s.logs.append(resID, depID, stream, lines...) },
+		Logs:     func(resID, depID, stream string, lines ...string) { s.logs.append(resID, depID, stream, lines...) },
+		LogLines: s.functionLogLines, OTEL: s.isolateOTEL, Spans: s.functionSpans,
 		Publish: s.bus.PublishEphemeral}, s.jobs)
 	prev := deploy.WorkloadEnv
 	deploy.WorkloadEnv = func(projectID, envID, resID, depID string, replica int, join *containerv1.NetworkJoin, env map[string]string) {
@@ -55,6 +59,44 @@ func (s *Server) initFunctions() {
 	}
 }
 
+// functionLogLines keeps a function's output with each line's tag (level, trace, attributes; D130).
+func (s *Server) functionLogLines(resID, depID, stream string, lines []functions.LogLine) {
+	texts := make([]string, len(lines))
+	m := logMeta{each: make([]logMeta, len(lines))}
+	for i, l := range lines {
+		texts[i] = l.Text
+		m.each[i] = logMeta{level: l.Level, attrs: l.Attrs, trace: l.TraceID, span: l.SpanID}
+	}
+	s.logs.appendAt(resID, depID, stream, time.Time{}, m, texts...)
+}
+
+// isolateOTEL is the OTEL_* variables of an isolate function: the workload
+// ones (telemetry.otlp.inject, .endpoint) with the receiver on this host's
+// loopback, where the runner's processes run.
+func (s *Server) isolateOTEL(projectID, envID, resID, depID, name string) map[string]string {
+	if s.obs2 == nil || s.obs2.receiver == nil || len(s.obs2.key) == 0 {
+		return nil
+	}
+	port := s.obs2.receiver.Port()
+	if port == 0 || !setInject.Get(s.cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: projectID}}) {
+		return nil
+	}
+	ep := setWorkloadEndpoint.Get(s.cfg, config.Instance)
+	if ep == "" {
+		ep = "http://{gateway}:" + strconv.Itoa(port)
+	}
+	// shortcut: assumes the isolate runner runs on this server's host; a remote runner needs telemetry.otlp.endpoint set to an address it reaches.
+	ep = strings.ReplaceAll(ep, "{gateway}", "127.0.0.1")
+	return s.otelVars(projectID, envID, resID, depID, "", ep, map[string]string{"KILD_SERVICE_NAME": name})
+}
+
+// functionSpans sends Kild's invocation spans to the telemetry pipeline.
+func (s *Server) functionSpans(sp ...*telemetryv1.Span) {
+	if s.obs != nil && s.obs.pipe != nil {
+		s.obs.pipe.Spans(sp...)
+	}
+}
+
 func (s *Server) startFunctions(ctx context.Context) {
 	if s.fn == nil {
 		return
@@ -62,6 +104,32 @@ func (s *Server) startFunctions(ctx context.Context) {
 	s.fn.TokenKey()
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); s.fn.Run(ctx) }()
+	s.wg.Add(1)
+	go func() { defer s.wg.Done(); s.storeInvocationCounts(ctx) }()
+}
+
+// storeInvocationCounts writes every function's running invocation totals to
+// the telemetry store each telemetry.metrics.store_interval, as counters
+// (invocations_total, invocation_errors_total): the resource metrics answer
+// turns them into invocations per step. In-memory totals restart at 0 with the
+// server; the reader treats a drop as a reset, like Prometheus' increase().
+func (s *Server) storeInvocationCounts(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(setStoreEvery.Get(s.cfg, config.Instance)):
+		}
+		if s.obs == nil || s.obs.pipe == nil {
+			continue
+		}
+		now := time.Now().UnixMilli()
+		for id, c := range s.fn.Counts() {
+			labels := map[string]string{telemetry.KeyService: id, telemetry.KeyEnvironment: c.EnvironmentID, telemetry.KeyProject: s.projectOf(ctx, c.EnvironmentID)}
+			s.obs.pipe.Metrics(&telemetryv1.MetricPoint{Name: "invocations_total", Labels: labels, TimeMs: now, Value: float64(c.Total)},
+				&telemetryv1.MetricPoint{Name: "invocation_errors_total", Labels: labels, TimeMs: now, Value: float64(c.Failed)})
+		}
+	}
 }
 
 // ---- views ----
@@ -108,6 +176,16 @@ type FunctionView struct {
 	InvokePath      string            `json:"invokePath" doc:"Where members and API tokens reach it: /v1/functions/{id}/invoke/."`
 	DeployedFromRev int64             `json:"deployedFromRevision,omitempty"`
 	Bindings        map[string]string `json:"bindings,omitempty"`
+	Code            *FunctionCode     `json:"code,omitempty" doc:"When the source is git or build: the files the serving deployment (else the newest one that fetched) runs, read-only. Edit them in the repository, or switch the source to manual."`
+}
+
+// FunctionCode is the code a deployment of a git or build function fetched (D121).
+type FunctionCode struct {
+	DeploymentID string           `json:"deploymentId"`
+	Revision     int64            `json:"revision"`
+	Entry        string           `json:"entry"`
+	Files        []functions.File `json:"files"`
+	Origin       functions.Origin `json:"origin"`
 }
 
 func (s *Server) functionView(ctx context.Context, e *domain.Environment, head *domain.Revision, id string, r *domain.Resource) (*FunctionView, error) {
@@ -121,6 +199,7 @@ func (s *Server) functionView(ctx context.Context, e *domain.Environment, head *
 	if err != nil {
 		return nil, err
 	}
+	ran := []*domain.Deployment{serving[id]}
 	if d := serving[id]; d != nil {
 		dv := deploymentView(d)
 		v.Serving, v.DeployedFromRev = &dv, d.Revision
@@ -128,6 +207,16 @@ func (s *Server) functionView(ctx context.Context, e *domain.Environment, head *
 	if l, err := s.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: e.ID, ResourceID: id}, store.Page{Limit: 1}); err == nil && len(l.Items) > 0 {
 		dv := deploymentView(l.Items[0])
 		v.Latest = &dv
+		ran = append(ran, l.Items[0])
+	}
+	for _, d := range ran {
+		if d == nil || !v.Spec.Fetched() {
+			continue
+		}
+		if fs := functions.Of(deploy.ReadSnapshot(d).Resource); fs.Origin != nil {
+			v.Code = &FunctionCode{DeploymentID: d.ID, Revision: d.Revision, Entry: fs.Entry, Files: fs.Files, Origin: *fs.Origin}
+			break
+		}
 	}
 	for _, sc := range v.Spec.Schedules {
 		sv := ScheduleView{Schedule: sc}
@@ -169,6 +258,7 @@ type FunctionCheck struct {
 // binding and (process tier) the container plan, into a copy of r.
 func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, head *domain.Revision, id string, r *domain.Resource, sp functions.Spec, runner string) (*domain.Resource, FunctionCheck, error) {
 	chk := FunctionCheck{Errors: []string{}, Warnings: []string{}}
+	sp.Origin = nil // Kild's own, on deployments only
 	if err := sp.Check(functions.SetFilesMax.Get(s.cfg, config.Instance)); err != nil {
 		return nil, chk, err
 	}
@@ -190,6 +280,10 @@ func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, hea
 	if !caps.Available {
 		chk.Warnings = append(chk.Warnings, "The runner cannot run functions now: "+caps.UnavailableReason)
 	}
+	if sp.Fetched() && sp.Tier != functions.TierIsolate {
+		return nil, chk, problem(http.StatusUnprocessableEntity, "source_needs_isolate", "This runner cannot fetch code",
+			fmt.Sprintf("%s builds a container from the function's own files, so its code cannot come from a repository or a build. Pick an isolate runner (f/deno, f/workerd) for this function, set the source back to Manual, or deploy the repository as a service instead.", runner))
+	}
 	nr := cloneResource(r)
 	if nr.Bindings == nil {
 		nr.Bindings = map[string]string{}
@@ -201,6 +295,9 @@ func (s *Server) prepareFunction(ctx context.Context, e *domain.Environment, hea
 	m, err := s.fn.Manifest(ctx, e.ProjectID, e.ID, id, "check", nr, nil)
 	if err != nil {
 		chk.Errors = append(chk.Errors, "egress: "+err.Error())
+		return nr, chk, nil
+	}
+	if sp.Fetched() { // the code is fetched at deploy: the runner checks it then, and a refusal fails that deployment with its reason
 		return nr, chk, nil
 	}
 	errs, warns, err := s.fn.Validate(ctx, runner, m)
@@ -268,13 +365,14 @@ func (s *Server) commitFunction(ctx context.Context, p *auth.Principal, e *domai
 
 // FunctionInput creates a function.
 type FunctionInput struct {
-	Name     string    `json:"name" minLength:"1" maxLength:"100"`
-	Runner   string    `json:"runner,omitempty" doc:"Runner instance id; empty: functions.instance, the default runner, or the only one."`
-	Preset   string    `json:"preset,omitempty" enum:"node,bun,python," doc:"f/source: the language. Default node."`
-	Image    string    `json:"image,omitempty" doc:"f/oci: the image to run (it serves HTTP on $PORT)."`
-	Public   bool      `json:"public,omitempty" doc:"Anyone may call it at /fn/{id}/."`
-	Deploy   *bool     `json:"deploy,omitempty" doc:"Deploy it at once (default true)."`
-	Position *Position `json:"position,omitempty" doc:"Where it goes on the canvas."`
+	Name     string            `json:"name" minLength:"1" maxLength:"100"`
+	Runner   string            `json:"runner,omitempty" doc:"Runner instance id; empty: functions.instance, the default runner, or the only one."`
+	Preset   string            `json:"preset,omitempty" enum:"node,bun,python," doc:"f/source: the language. Default node."`
+	Image    string            `json:"image,omitempty" doc:"f/oci: the image to run (it serves HTTP on $PORT)."`
+	Public   bool              `json:"public,omitempty" doc:"Anyone may call it at /fn/{id}/."`
+	Source   *functions.Source `json:"source,omitempty" doc:"Where its code comes from (empty: manual, the starter). git and build fetch it at every deploy; isolate runners only."`
+	Deploy   *bool             `json:"deploy,omitempty" doc:"Deploy it at once (default true)."`
+	Position *Position         `json:"position,omitempty" doc:"Where it goes on the canvas."`
 }
 
 // FunctionSave replaces a function's code and triggers.
@@ -386,8 +484,13 @@ func (s *Server) registerFunctions() {
 			if err != nil {
 				return nil, s.fail(problem(http.StatusConflict, "runner_unreachable", "Runner not reachable", err.Error()))
 			}
-			sp := functions.Starter(caps.Tier == functionv1.Tier_TIER_ISOLATE, in.Body.Preset, len(caps.Presets) > 0, in.Body.Image)
+			sp := functions.Starter(in.Body.Name, caps.Tier == functionv1.Tier_TIER_ISOLATE, in.Body.Preset, len(caps.Presets) > 0, in.Body.Image)
 			sp.HTTP.Public = in.Body.Public
+			if sp.Source = in.Body.Source; functions.SourceRepo(sp) != "" {
+				if err := s.repoGate(ctx, p, e.ProjectID, []string{sp.Source.Repo}); err != nil {
+					return nil, s.fail(err)
+				}
+			}
 			nr, chk, err := s.prepareFunction(ctx, e, head, id, r, *sp, runner)
 			if err != nil {
 				return nil, s.fail(err)
@@ -451,8 +554,10 @@ func (s *Server) registerFunctions() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "save-function", Method: http.MethodPut, Path: "/v1/functions/{id}", Tags: tags,
-		Summary:     "Save a function's code and triggers, and deploy",
-		Description: "Saves the spec as a new revision of the environment (its history is the function's version history; roll back like any deployment) and deploys it. Refused when the runner finds errors, or when someone saved a newer revision since baseRevision."},
+		Summary: "Save a function's code and triggers, and deploy",
+		Description: "Saves the spec as a new revision of the environment (its history is the function's version history; roll back like any deployment) and deploys it. Refused when the runner finds errors, or when someone saved a newer revision since baseRevision. " +
+			"spec.source picks where the code comes from: manual (spec.files), git (a file or folder of a repository) or build (a file or folder of the repository's build); git and build fetch the code at every deploy, a push to the branch redeploys, and each deployment keeps the files it fetched (code, in GET /v1/functions/{id}). " +
+			"To fetch again without changing anything, POST /v1/resources/{id}/redeploy."},
 		func(ctx context.Context, in *saveIn) (*struct{ Body FunctionSaved }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -467,6 +572,11 @@ func (s *Server) registerFunctions() {
 			}
 			if err := s.approvalGate(ctx, p, e); err != nil {
 				return nil, s.fail(err)
+			}
+			if repo := functions.SourceRepo(&in.Body.Spec); repo != "" && !build.SameRepo(repo, resourceRepo(r)) {
+				if err := s.repoGate(ctx, p, e.ProjectID, []string{repo}); err != nil {
+					return nil, s.fail(err) // sources.github.share, as for a service's repository
+				}
 			}
 			if in.Body.BaseRev > 0 && in.Body.BaseRev != head.Number && !reflectEqualJSON(functions.Of(r), functions.Of(s.resourceAt(ctx, e.ID, in.Body.BaseRev, in.ID))) {
 				return nil, problem(http.StatusConflict, "function_changed", "Changed since you opened it",
@@ -488,6 +598,57 @@ func (s *Server) registerFunctions() {
 				return nil, s.fail(err)
 			}
 			return s.saved(ctx, e, rev, in.ID, nr, d, chk.Warnings)
+		})
+
+	type stageIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			Spec   functions.Spec `json:"spec" doc:"The whole function: files, entry, triggers and limits (read it with get-function, change what you need)."`
+			Runner string         `json:"runner,omitempty" doc:"Move it to another runner instance; empty: keep its runner."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "stage-function", Method: http.MethodPost, Path: "/v1/functions/{id}/stage", Tags: tags,
+		Summary: "Stage a function's code into your draft",
+		Description: "Checks the spec with the runner like save-function, then stages it into your draft instead of deploying: review it in Changes and apply it there. " +
+			"Refused (422 function_invalid) when the runner finds errors. Returns the draft; the check's warnings come back as the X-Kild-Warnings header."},
+		func(ctx context.Context, in *stageIn) (*struct {
+			Warnings string `header:"X-Kild-Warnings"`
+			Body     *ChangesetView
+		}, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			e, head, r, err := s.fnResource(ctx, p, authz.Stage, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			nr, chk, err := s.prepareFunction(ctx, e, head, in.ID, r, in.Body.Spec, in.Body.Runner)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if len(chk.Errors) > 0 {
+				return nil, checkProblem(chk)
+			}
+			var out *ChangesetView
+			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				cs, err := tx.OpenChangeset(ctx, e.ID, p.User.ID)
+				if err != nil {
+					return err
+				}
+				if cs, err = tx.AddPatch(ctx, cs.ID, domain.Patch{ResourceID: in.ID, Op: domain.PatchPut, Value: mustJSON(nr)}); err != nil {
+					return err
+				}
+				out, err = s.publishDraft(ctx, tx, e, cs)
+				return err
+			})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct {
+				Warnings string `header:"X-Kild-Warnings"`
+				Body     *ChangesetView
+			}{strings.Join(chk.Warnings, "\n"), out}, nil
 		})
 
 	type testIn struct {
@@ -591,6 +752,7 @@ func (s *Server) registerFunctions() {
 	// HTTP triggers: any method, any path below the function.
 	s.mux.HandleFunc("/fn/{id}/{path...}", func(w http.ResponseWriter, r *http.Request) { s.serveFunction(w, r, true) })
 	s.mux.HandleFunc("/v1/functions/{id}/invoke/{path...}", func(w http.ResponseWriter, r *http.Request) { s.serveFunction(w, r, false) })
+	s.registerFunctionSocket() // the Test tab's WebSocket bridge (ops_functions_socket.go)
 }
 
 func (s *Server) saved(ctx context.Context, e *domain.Environment, rev *domain.Revision, id string, r *domain.Resource, d *domain.Deployment, warns []string) (*struct{ Body FunctionSaved }, error) {
@@ -654,9 +816,6 @@ func testRequest(t FunctionTest, sp *functions.Spec) functions.Request {
 	return req
 }
 
-// hop-by-hop headers are not passed on (RFC 9110 §7.6.1).
-var hopHeaders = []string{"Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade", "Content-Length"}
-
 // serveFunction is the HTTP trigger: /fn/{id}/… for public functions (no
 // sign-in, so no cookies or tokens reach the function from Kild), and
 // /v1/functions/{id}/invoke/… for anyone who may deploy it (their Kild
@@ -692,67 +851,9 @@ func (s *Server) serveFunction(w http.ResponseWriter, r *http.Request, public bo
 			"This function is private. Turn on Public in its Triggers to serve it here, or call /v1/functions/"+id+"/invoke/ with an API token.")
 		return
 	}
-	limit := functions.SetMaxBody.Get(s.cfg, config.Instance)
-	body, err := readAllLimited(r, limit)
-	if err != nil {
-		writeProblem(w, http.StatusRequestEntityTooLarge, "too_large", "Request too large",
-			fmt.Sprintf("Function requests are limited to %d bytes (functions.http.max_body).", limit))
-		return
-	}
-	h := r.Header.Clone()
-	functions.StripTriggerHeaders(h)
-	for _, k := range hopHeaders {
-		h.Del(k)
-	}
-	// /fn/ shares the dashboard's origin: its cookies are Kild's (the session), never the function's.
-	h.Del("Cookie")
+	call := functions.HTTPCall{Path: "/" + r.PathValue("path"), ClientIP: s.clientIP(r), StripAuth: !public}
 	if !public {
-		h.Del("Authorization")
+		call.Origins = originHosts(s.origins) // a session cookie may authorise a WebSocket only from Kild's own origins
 	}
-	h.Set("X-Forwarded-Host", r.Host)
-	if ip := s.clientIP(r); ip != "" {
-		h.Set("X-Forwarded-For", ip)
-	}
-	res, err := s.fn.Invoke(ctx, envID, id, functions.Request{Trigger: functions.TriggerHTTP, Method: r.Method, Path: "/" + r.PathValue("path"), Query: r.URL.RawQuery, Header: h, Body: body})
-	if err != nil {
-		writeProblem(w, http.StatusServiceUnavailable, "not_deployed", "Not deployed", err.Error())
-		return
-	}
-	if res.Status == 0 {
-		writeProblem(w, http.StatusBadGateway, "function_failed", "The function did not answer", res.Error)
-		return
-	}
-	for k, vs := range res.Header {
-		if !containsFold(hopHeaders, k) && !strings.EqualFold(k, "Set-Cookie") {
-			w.Header()[k] = vs
-		}
-	}
-	// What a function answers is user content on the dashboard's origin: a sandboxed, opaque origin
-	// keeps its scripts away from the dashboard's storage and API (CSP sandbox).
-	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-popups allow-downloads")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(res.Status)
-	if r.Method != http.MethodHead {
-		_, _ = w.Write(res.Body)
-	}
-}
-
-func containsFold(list []string, s string) bool {
-	for _, x := range list {
-		if strings.EqualFold(x, s) {
-			return true
-		}
-	}
-	return false
-}
-
-func readAllLimited(r *http.Request, limit int) ([]byte, error) {
-	if r.Body == nil {
-		return nil, nil
-	}
-	b, err := io.ReadAll(io.LimitReader(r.Body, int64(limit)+1))
-	if err == nil && len(b) > limit {
-		err = errors.New("too large")
-	}
-	return b, err
+	s.fn.ServeTrigger(w, r, envID, id, call)
 }

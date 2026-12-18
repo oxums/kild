@@ -8,7 +8,7 @@
 import type { StateTone } from "@/ui/status";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, Boxes, Ellipsis, Power, PowerOff, RotateCcw, Settings2, Star, Zap } from "lucide-react";
+import { ArrowLeft, Boxes, Ellipsis, Power, PowerOff, RotateCcw, Settings2, Star, Trash2, Wrench, Zap } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { api } from "@/api/api";
@@ -31,15 +31,16 @@ import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
-import { Tip } from "@/ui/tooltip";
-import { AgentPill, componentLabel, componentTone, controlComponent, HealthBadge, setComponentEnabled } from "./component-state";
+import { Tip, Truncated } from "@/ui/tooltip";
+import { AgentPill, componentLabel, componentTone, agentPoll, canDeleteComponent, controlComponent, deleteComponent, HealthBadge, setComponentEnabled } from "./component-state";
 import { ComponentAccess } from "@/team/ComponentAccess";
 import { TierBadge } from "@/components/TierBadge";
 import { decodeHash } from "@/settings/links";
+import { RequirementsPanel } from "@/components/RequirementsPanel";
 
 export function ComponentPage({ id }: { id: string }) {
   useTopic(`component.${id}`);
-  const { data, isPending, error } = useQuery({ queryKey: qk.component(id), queryFn: () => api.component(id) });
+  const { data, isPending, error } = useQuery({ queryKey: qk.component(id), queryFn: () => api.component(id), refetchInterval: (q) => agentPoll([q.state.data?.instance]) });
   // #configure opens Configure; #<field> (a setting link, /settings#<id>:<field>) also lights that field up.
   const hash = decodeHash(useRouterState({ select: (s) => s.location.hash }));
   const field = hash && hash !== "configure" ? hash : undefined;
@@ -81,6 +82,16 @@ export function ComponentPage({ id }: { id: string }) {
         <>
           <Header c={data.instance} onConfigure={() => onConfiguring(true)} />
           <Lifecycle state={data.instance.state} enabled={data.instance.enabled} message={data.instance.stateMessage} />
+          {data.instance.fix && (
+            <section className="flex gap-3 rounded-xl bg-warning/10 px-4 py-3 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-warning)_25%,transparent)]">
+              <Wrench size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+              <div className="flex flex-col gap-1">
+                <h2 className="text-xs font-medium text-fg">How to fix</h2>
+                <p className="text-xs text-pretty text-fg-muted">{data.instance.fix}</p>
+              </div>
+            </section>
+          )}
+          {data.instance.requirements && !!data.instance.requirements.missing && BRANCH.includes(data.instance.state) && <RequirementsPanel report={data.instance.requirements} />}
           <div className="grid grid-cols-[1fr_280px] gap-6">
             <Timeline transitions={data.transitions} agent={data.instance.agent} />
             <aside className="flex flex-col gap-5">
@@ -97,12 +108,16 @@ export function ComponentPage({ id }: { id: string }) {
 }
 
 /** Shared by the header's More menu and the page's context menu. */
-function componentActions(c: ComponentInstance, qc: QueryClient, onConfigure: () => void): MenuEntry[] {
+function componentActions(c: ComponentInstance, qc: QueryClient, onConfigure: () => void, onDeleted: () => void): MenuEntry[] {
+  const del: MenuEntry[] = canDeleteComponent(c)
+    ? [{ kind: "separator" }, { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteComponent(qc, c).then((ok) => ok && onDeleted()) }]
+    : [];
   if (c.agent)
     return [
       { kind: "item", label: c.configNote ? "View configuration" : "Configure…", icon: Settings2, onSelect: onConfigure },
       { kind: "item", label: "Copy restart command", icon: RotateCcw, onSelect: () => void copy("sudo systemctl restart kild-agent", "command") },
       { kind: "item", label: "Copy logs command", icon: Boxes, onSelect: () => void copy("journalctl -u kild-agent -f", "command") },
+      ...del,
     ];
   return [
     { kind: "item", label: "Configure…", icon: Settings2, onSelect: onConfigure },
@@ -112,12 +127,15 @@ function componentActions(c: ComponentInstance, qc: QueryClient, onConfigure: ()
       : { kind: "item", label: "Enable", icon: Power, onSelect: () => void setComponentEnabled(qc, c, true) },
     { kind: "separator" },
     { kind: "item", label: "Crash to test recovery…", icon: Zap, danger: true, disabled: !c.enabled && "Disabled: nothing to crash", onSelect: () => void controlComponent(c, "crash") },
+    ...del,
   ];
 }
 
 function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void }) {
   const qc = useQueryClient();
-  const menu = useContextMenu(() => componentActions(c, qc, onConfigure));
+  const navigate = useNavigate();
+  const onDeleted = () => void navigate({ to: "/components" });
+  const menu = useContextMenu(() => componentActions(c, qc, onConfigure, onDeleted));
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- every entry is also in the More menu
     <header className="flex items-start gap-4" onContextMenu={menu}>
@@ -164,7 +182,7 @@ function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void 
       <DropdownMenu
         align="end"
         trigger={<IconButton label="More actions" icon={Ellipsis} variant="secondary" />}
-        entries={componentActions(c, qc, onConfigure)}
+        entries={componentActions(c, qc, onConfigure, onDeleted)}
       />
       <Button variant="primary" icon={Settings2} onClick={onConfigure}>
         {c.configNote ? "View configuration" : "Configure"}
@@ -204,6 +222,7 @@ const toneColor: Record<StateTone, string> = {
   live: "var(--color-live)",
   building: "var(--color-building)",
   restarting: "var(--color-restarting)",
+  paused: "var(--color-paused)",
   queued: "var(--color-queued)",
   crashed: "var(--color-crashed)",
   old: "var(--color-old)",
@@ -328,7 +347,7 @@ function Timeline({ transitions, agent }: { transitions: ComponentTransition[]; 
                   <div className="text-[13px] text-fg">
                     <span className="text-fg-subtle">{componentLabel[t.from]}</span> → {componentLabel[t.to]}
                   </div>
-                  {t.message && <div className="truncate text-2xs text-fg-muted">{t.message}</div>}
+                  {t.message && <Truncated as="div" className="text-2xs text-fg-muted">{t.message}</Truncated>}
                 </div>
                 <time dateTime={t.at} title={new Date(t.at).toLocaleString()} className="shrink-0 font-mono text-2xs text-fg-subtle">
                   {ago(t.at)}

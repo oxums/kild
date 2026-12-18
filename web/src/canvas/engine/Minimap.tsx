@@ -1,6 +1,9 @@
 // Optional minimap (ui.canvas.minimap, off by default): every card as a
 // rounded block, the view as a frame. Drawn on one 2-D canvas at most once a
-// frame; click or drag in it to move the view there.
+// frame; click in it to centre the view there, drag to move the view by the
+// pointer's travel × ui.canvas.minimap.sensitivity. The map's scale is frozen
+// for a drag: it fits the view too, so it would rescale under the pointer
+// and run away (the usual minimap feedback loop).
 import { subscribeTheme } from "@/theme/theme";
 import { motion } from "motion/react";
 import { useLayoutEffect, useRef } from "react";
@@ -14,7 +17,9 @@ export function Minimap({ store }: { store: CanvasStore }) {
   const w = useSetting("ui.canvas.minimap.width");
   const h = useSetting("ui.canvas.minimap.height");
   const spring = useSpring("bouncy");
+  const sens = useSetting("ui.canvas.minimap.sensitivity");
   const map = useRef({ s: 1, ox: 0, oy: 0 });
+  const drag = useRef<{ x: number; y: number; s: number; c: { x: number; y: number } } | null>(null);
 
   useLayoutEffect(() => {
     const c = ref.current!;
@@ -71,6 +76,13 @@ export function Minimap({ store }: { store: CanvasStore }) {
     const { s, ox, oy } = map.current;
     const world = { x: (e.clientX - r.left - ox) / s, y: (e.clientY - r.top - oy) / s };
     store.setVp(centreOn(world, store.vp.zoom, store.size));
+    drag.current = { x: e.clientX, y: e.clientY, s, c: world };
+  };
+  const move = (e: React.PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const k = sens / d.s;
+    store.setVp(centreOn({ x: d.c.x + (e.clientX - d.x) * k, y: d.c.y + (e.clientY - d.y) * k }, store.vp.zoom, store.size));
   };
 
   return (
@@ -89,7 +101,9 @@ export function Minimap({ store }: { store: CanvasStore }) {
         e.currentTarget.setPointerCapture(e.pointerId);
         jump(e);
       }}
-      onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && jump(e)}
+      onPointerMove={(e) => e.currentTarget.hasPointerCapture(e.pointerId) && move(e)}
+      onPointerUp={() => (drag.current = null)}
+      onPointerCancel={() => (drag.current = null)}
       data-scroll
     />
   );

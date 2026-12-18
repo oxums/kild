@@ -55,6 +55,7 @@ type Config struct {
 	API                string      `json:"api"`
 	DefaultModel       string      `json:"defaultModel"`
 	Models             []ModelConf `json:"models"`
+	ModelsFallback     bool        `json:"modelsFallback"` // Models only stand in when the live list can't be had
 	ListModels         *bool       `json:"listModels"`
 	ModelCacheMinutes  int         `json:"modelCacheMinutes"`
 	HideModels         *string     `json:"hideModels"`
@@ -99,6 +100,8 @@ type Spec struct {
 	ListQuery   func(c *Config) string                             // appended to GET /models
 	CheckKey    bool                                               // GET /key proves the key (OpenRouter's /models is public)
 	PromptCache bool
+	// Migrate upgrades a stored config to Info.ConfigVersion (nil: none needed).
+	Migrate func(ctx context.Context, from uint32, cfg json.RawMessage) (json.RawMessage, []string, error)
 }
 
 func bp(b bool) *bool { return &b }
@@ -176,7 +179,8 @@ func Factory(spec *Spec) sdk.Factory {
 	return func(_ *sdk.Env) (*sdk.Plugin, error) {
 		a := &adapter{spec: spec}
 		return &sdk.Plugin{
-			Info: spec.Info,
+			Info:    spec.Info,
+			Migrate: spec.Migrate,
 			Configure: func(_ context.Context, raw json.RawMessage) error {
 				c, err := sdk.Decode[Config](raw)
 				if err != nil {
@@ -255,7 +259,7 @@ func (a *adapter) source(c Config) kit.Source {
 		s.Levels, s.DefaultEffort = []string{}, ""
 	}
 	if len(c.Models) > 0 {
-		s.Pinned = true
+		s.Pinned = !c.ModelsFallback
 		for _, m := range c.Models {
 			s.Static = append(s.Static, kit.Model{ID: m.ID, Name: m.Name, Context: m.ContextTokens, MaxOut: m.MaxOutputTokens, Effort: m.EffortLevels})
 		}

@@ -11,6 +11,7 @@ export const dk = {
   objects: (id: string) => ["database", id, "objects"] as const,
   browse: (id: string, req: BrowseRequest) => ["database", id, "browse", req.schema ?? "", req.name ?? "", req.key ?? "", req.pattern ?? ""] as const,
   extensions: (id: string) => ["database", id, "extensions"] as const,
+  images: (id: string) => ["database", id, "images"] as const,
 };
 
 // A database answer is an answer: retrying a refused login or a syntax error only delays the message.
@@ -39,4 +40,8 @@ export function useBrowse(id: string, req: BrowseRequest | null) {
 
 export function useExtensions(id: string, enabled: boolean) {
   return useQuery({ queryKey: dk.extensions(id), queryFn: () => db.extensions(id), enabled, ...once });
+}
+
+export function useDatabaseImages(id: string) {
+  return useQuery({ queryKey: dk.images(id), queryFn: () => db.images(id), staleTime: 30_000, ...once });
 }

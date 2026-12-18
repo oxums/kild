@@ -3,7 +3,7 @@
 // and runtime logs streamed live in the shared LogView, and the diff against
 // the previous (or live) deployment. The open deployment, its tab and the log
 // filter are in the URL (?dep=…&logs=…), so a link reopens the same view.
-import { AlertTriangle, ArrowUpRight, Ban, Copy, History, RotateCcw, RotateCw, UserCog } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Ban, Copy, History, Pause, RotateCcw, RotateCw, UserCog } from "lucide-react";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getAction, runAction } from "@/actions/registry";
@@ -32,6 +32,9 @@ import { resourceOf } from "@/canvas/ops";
 import { fixPermissions, permHintVolume } from "./volume-perms";
 import { StatusText } from "./DeploymentsTab";
 import { PullCard } from "./PullCard";
+import { RunnerFix, runnerFixOf } from "./runner-fix";
+import { pausedNote } from "./runtime/logic";
+import { PauseButton } from "./runtime/PauseButton";
 
 export function DeploymentSheet() {
   const open = useDeploymentSheet();
@@ -85,6 +88,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   // A failure's reason, shown as its own callout under the status.
   const why = (d.state === "failed" || d.state === "crashed") && d.message ? d.message : "";
   const hint = permHintVolume(d.message);
+  const runnerFix = runnerFixOf(why);
   const hintVolume = hint && resourceOf(d.environmentId, d.resourceId)?.volumes.find((v) => v.mountPath === hint.path)?.id;
   return (
     <div className="flex flex-col gap-5">
@@ -106,6 +110,14 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           <div role="note" className="col-span-2 -mt-0.5 flex gap-2 rounded-sm bg-danger/8 px-2.5 py-2 text-xs leading-[18px] text-pretty">
             <AlertTriangle aria-hidden size={14} className="mt-0.5 shrink-0 text-danger" />
             <p className="min-w-0 text-fg-muted select-text">{why}</p>
+          </div>
+        )}
+        {why && runnerFix && <RunnerFix {...runnerFix} />}
+        {d.state === "paused" && (
+          // Who paused it, and the one surprise: a new deploy builds but doesn't start either.
+          <div role="note" className="col-span-2 -mt-0.5 flex gap-2 rounded-sm bg-paused/8 px-2.5 py-2 text-xs leading-[18px] text-pretty">
+            <Pause aria-hidden size={14} fill="currentColor" className="mt-0.5 shrink-0 text-paused" />
+            <p className="min-w-0 text-fg-muted select-text">{pausedNote(d.message)}</p>
           </div>
         )}
         <Row k="Revision">
@@ -178,6 +190,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             </Button>
           </span>
         </Tip>
+        <PauseButton d={d} />
         <Tip content={can("deployment.rollback")}>
           <span>
             <Button size="sm" icon={History} disabled={!!can("deployment.rollback")} onClick={act("deployment.rollback")}>

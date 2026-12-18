@@ -18,6 +18,7 @@ import (
 
 	rules "github.com/lu2000luk/kild/core/router"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/plugins/ingress/internal/tmpl"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
@@ -43,7 +44,7 @@ func rule(host, prefix string) string {
 
 // Flavor is n/traefik's definition.
 var Flavor = &tmpl.Flavor{
-	ID: ID, DisplayName: "Traefik", Icon: "server", Binary: "traefik", Router: "traefik",
+	ID: ID, DisplayName: "Traefik", Icon: "server", Binary: "traefik", Requirement: hostreq.Traefik, Router: "traefik",
 	Description: "Kild's routes, rules and certificates served by Traefik, from templates you can edit.",
 	Templates:   templates,
 	Funcs: template.FuncMap{"rule": rule, "str": strconv.Itoa, "path": func(a, b string) string { return filepath.Join(a, b) },

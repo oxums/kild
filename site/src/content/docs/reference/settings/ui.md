@@ -664,6 +664,35 @@ How often Settings → AI tests each model provider again while you look at it (
 
 ## ui.assistant
 
+### `ui.assistant.attachments.image_max_px`
+
+**Attached image size** · _advanced, visible to the dashboard_
+
+Photos and screenshots larger than this (longer side) are scaled down in the browser before upload. Providers scale them down anyway (Claude to 2576 px, OpenAI's high detail to 2048 px), so this only saves upload time and storage. GIFs are sent as they are.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2048` |
+| Unit | px |
+| Range | 256 – 8000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ASSISTANT_ATTACHMENTS_IMAGE_MAX_PX` |
+
+### `ui.assistant.attachments.image_quality`
+
+**Attached image quality** · _advanced, visible to the dashboard_
+
+JPEG and WebP quality of an image scaled down before upload (1 is best).
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0.9` |
+| Range | 0.5 – 1 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ASSISTANT_ATTACHMENTS_IMAGE_QUALITY` |
+
 ### `ui.assistant.enter_sends`
 
 **Enter sends** · _visible to the dashboard_
@@ -762,6 +791,21 @@ Characters of a tool result shown before you expand it.
 | Range | 40 – 2000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_ASSISTANT_TOOL_PREVIEW_CHARS` |
+
+### `ui.assistant.tool_spinner_duration`
+
+**Tool spinner** · _advanced, visible to the dashboard_
+
+When the assistant starts a tool, its Thinking spinner flips to that tool's kind (staging, listing, variables, logs) for this long; a newer tool call restarts it. 0 keeps the Thinking spinner.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `500` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ASSISTANT_TOOL_SPINNER_DURATION` |
 
 ### `ui.assistant.width`
 
@@ -1852,6 +1896,21 @@ Show a minimap in the corner of the canvas.
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_MINIMAP_HEIGHT` |
 
+### `ui.canvas.minimap.sensitivity`
+
+**Minimap drag sensitivity** · _advanced, visible to the dashboard_
+
+How far the view moves when you drag in the minimap: 1 follows the pointer exactly, lower moves it less for finer control.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0.5` |
+| Unit | × |
+| Range | 0.1 – 2 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_MINIMAP_SENSITIVITY` |
+
 ### `ui.canvas.minimap.width`
 
 **Minimap width** · _advanced, visible to the dashboard_
@@ -2556,6 +2615,54 @@ Focus rings, primary buttons and links.
 | Scopes | instance, user |
 | Environment | `KILD_UI_COLOR_CRASHED` |
 
+### `ui.color.disk_read`
+
+**Disk read** · _visible to the dashboard_
+
+Disk I/O charts (sandboxes).
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#5ec8d8"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_COLOR_DISK_READ` |
+
+### `ui.color.disk_write`
+
+**Disk write** · _visible to the dashboard_
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#e879a6"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_COLOR_DISK_WRITE` |
+
+### `ui.color.invocation_errors`
+
+**Failed invocations** · _visible to the dashboard_
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#f26b6b"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_COLOR_INVOCATION_ERRORS` |
+
+### `ui.color.invocations`
+
+**Invocations** · _visible to the dashboard_
+
+Function invocation charts.
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#5ed37f"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_COLOR_INVOCATIONS` |
+
 ### `ui.color.live`
 
 **Live / built** · _visible to the dashboard_
@@ -2601,6 +2708,19 @@ Sparklines, wire bubble and charts.
 | Default | `"#8b8b90"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_COLOR_OLD` |
+
+### `ui.color.paused`
+
+**Paused** · _visible to the dashboard_
+
+A deployment stopped by hand until Resume.
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#f5c451"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_COLOR_PAUSED` |
 
 ### `ui.color.queued`
 
@@ -2677,6 +2797,21 @@ Total data stored, on bucket cards and charts.
 | Environment | `KILD_UI_COLOR_STORAGE` |
 
 ## ui.components
+
+### `ui.components.agent_poll`
+
+**Agent component refresh** · _advanced, visible to the dashboard_
+
+Components the kild agent runs send no live updates, so while one is starting or backing off its page and lists ask again this often, until it settles.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1500` |
+| Unit | ms |
+| Range | 250 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_COMPONENTS_AGENT_POLL` |
 
 ### `ui.components.usage_preview`
 
@@ -2780,6 +2915,19 @@ List installed Postgres extensions above the rest.
 | Default | `true` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_DATA_EXTENSIONS_INSTALLED_FIRST` |
+
+### `ui.data.fresh_volume_on_risky`
+
+**Fresh volume for risky image switches** · _visible to the dashboard_
+
+When a database image switch may not read the old data files (another major version or product), start on an empty volume by default and keep the old one detached with its data. The switch can still turn it off.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_DATA_FRESH_VOLUME_ON_RISKY` |
 
 ### `ui.data.history_size`
 
@@ -2895,6 +3043,21 @@ Height of one row in the results grid.
 | Range | 18 – 48 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_DATA_ROW_HEIGHT` |
+
+## ui.deployments
+
+### `ui.deployments.glow_motion`
+
+**Moving deployment glow** · _visible to the dashboard_
+
+The glow along the bottom of active deployment cards drifts slowly like smoke. Off keeps it still.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_DEPLOYMENTS_GLOW_MOTION` |
 
 ## ui.diff
 
@@ -3061,7 +3224,7 @@ Where the Docs and Learn more links in forms point. Relative links in schemas ar
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"https://github.com/lu2000luk/kild/blob/master/docs/"` |
+| Default | `"https://github.com/oxums/kild/blob/master/docs/"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_DOCS_BASE_URL` |
 
@@ -3869,6 +4032,34 @@ Public TCP and UDP ports are picked between this and the next setting.
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_UI_FORMS_DOMAINS_TCP_PORT_MIN` |
 
+### `ui.forms.domains.trust_hint`
+
+**Untrusted certificate hint** · _visible to the dashboard_
+
+On domains whose certificate comes from Kild's local CA (.localhost and other internal names), check whether this browser trusts it and, when not, offer the certificate and the commands that trust it.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FORMS_DOMAINS_TRUST_HINT` |
+
+### `ui.forms.domains.trust_probe_timeout`
+
+**Certificate check timeout** · _advanced, visible to the dashboard_
+
+How long the dashboard waits for a local-CA domain to answer over HTTPS before it says the certificate isn't trusted yet.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3000` |
+| Unit | ms |
+| Range | 500 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FORMS_DOMAINS_TRUST_PROBE_TIMEOUT` |
+
 ### `ui.forms.error_delay`
 
 **Typing grace before errors** · _advanced, visible to the dashboard_
@@ -3970,9 +4161,9 @@ Text size in the function code editor.
 
 ### `ui.functions.editor.height`
 
-**Editor height** · _visible to the dashboard_
+**Code view height** · _visible to the dashboard_
 
-Starting height of the code editor in the panel; drag its bottom edge to resize it for the session.
+Height of the read-only code view for code fetched from a repository or a build. Other code is edited in VS Code.
 
 | | |
 |---|---|
@@ -4023,6 +4214,75 @@ How many invocations the list loads at a time.
 | Range | 10 – 500 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_FUNCTIONS_INVOCATIONS_PAGE` |
+
+### `ui.functions.tools_open`
+
+**Show the tools under the editor** · _visible to the dashboard_
+
+Test, Invocations, Logs and Triggers open below the code editor; off starts them collapsed (the chevron beside their tabs toggles them).
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FUNCTIONS_TOOLS_OPEN` |
+
+### `ui.functions.vscode.new_tab`
+
+**Open VS Code in a new tab** · _visible to the dashboard_
+
+Open in VS Code opens the editor in a new browser tab. Off opens it in this tab (Back to Kild returns).
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FUNCTIONS_VSCODE_NEW_TAB` |
+
+### `ui.functions.websocket.history`
+
+**Remembered WebSocket messages** · _visible to the dashboard_
+
+How many sent messages the Test tab's WebSocket mode remembers per function, in this browser (its Recent menu, and ↑ in an empty composer). 0 remembers none.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Range | 0 – 200 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FUNCTIONS_WEBSOCKET_HISTORY` |
+
+### `ui.functions.websocket.transcript`
+
+**WebSocket transcript length** · _advanced, visible to the dashboard_
+
+Rows kept in the Test tab's WebSocket transcript; older ones are dropped.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `500` |
+| Range | 50 – 10000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FUNCTIONS_WEBSOCKET_TRANSCRIPT` |
+
+### `ui.functions.workcopy.sync_delay`
+
+**Sync the Code tab with VS Code after** · _advanced, visible to the dashboard_
+
+The Code tab saves your edits to your working copy (what the VS Code editor shows) once you stop typing for this long.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `500` |
+| Unit | ms |
+| Range | 100 – 10000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FUNCTIONS_WORKCOPY_SYNC_DELAY` |
 
 ## ui.gates
 
@@ -4862,6 +5122,21 @@ How long a wire drawn from observed traffic stays without new traffic in the dem
 
 ## ui.motion
 
+### `ui.motion.app_open_scale`
+
+**Popup open size** · _visible to the dashboard_
+
+How small the assistant and notification popups start when they grow out of their button, like an app opening on macOS. 1 turns the effect off.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0.2` |
+| Unit | × |
+| Range | 0.05 – 1 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_MOTION_APP_OPEN_SCALE` |
+
 ### `ui.motion.bouncy.bounce`
 
 **Bouncy spring bounce** · _advanced, visible to the dashboard_
@@ -5083,6 +5358,20 @@ How many recent commands the palette lists first.
 | Scopes | instance, user |
 | Environment | `KILD_UI_PALETTE_RECENT` |
 
+### `ui.palette.settings_limit`
+
+**Settings in search** · _visible to the dashboard_
+
+How many matching settings the palette lists; the Settings screen's search shows them all.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `12` |
+| Range | 1 – 100 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_PALETTE_SETTINGS_LIMIT` |
+
 ## ui.panel
 
 ### `ui.panel.elapsed_tick`
@@ -5126,6 +5415,23 @@ Failed and old deployments are listed under the divider. Toggling the history in
 | Default | `true` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_PANEL_HISTORY_OPEN` |
+
+## ui.publishing
+
+### `ui.publishing.check_stagger`
+
+**Check rows stagger** · _advanced, visible to the dashboard_
+
+Delay between one row springing in and the next in Settings › Networking › Publishing: the checks, problems and the Move generated domains list. 0 shows them at once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `40` |
+| Unit | ms |
+| Range | 0 – 300 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_PUBLISHING_CHECK_STAGGER` |
 
 ## ui.pull
 
@@ -5259,7 +5565,7 @@ The tab a sandbox opens on.
 |---|---|
 | Type | `enum` |
 | Default | `"terminal"` |
-| Options | `terminal`, `run`, `info` |
+| Options | `terminal`, `run`, `metrics`, `info` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SANDBOXES_DEFAULT_TAB` |
 
@@ -5290,6 +5596,20 @@ Commands the Run view remembers per sandbox (Up and Down recall them).
 | Scopes | instance, user |
 | Environment | `KILD_UI_SANDBOXES_HISTORY` |
 
+### `ui.sandboxes.metrics_range`
+
+**Metrics range** · _visible to the dashboard_
+
+How far back a sandbox's Metrics tab looks when it opens.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"5m"` |
+| Options | `1m`, `5m`, `10m`, `30m`, `1h` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SANDBOXES_METRICS_RANGE` |
+
 ### `ui.sandboxes.output_bytes`
 
 **Command output kept** · _advanced, visible to the dashboard_
@@ -5304,6 +5624,21 @@ How much of a command's output the Run view keeps on screen; older output scroll
 | Range | 4096 – 6.7108864e+07 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SANDBOXES_OUTPUT_BYTES` |
+
+### `ui.sandboxes.ports_poll`
+
+**Listening ports check** · _advanced, visible to the dashboard_
+
+How often the Ports tab looks for ports listening inside a running sandbox, to suggest exposing them. 0: only when the tab opens.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3000` |
+| Unit | ms |
+| Range | 0 – 600000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SANDBOXES_PORTS_POLL` |
 
 ### `ui.sandboxes.timeout_warning`
 
@@ -6046,7 +6381,7 @@ The shell command the generated GitHub Actions workflow uses to install the kild
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"gh release download --repo lu2000luk/kild --pattern 'kild_*_linux_amd64.tar.gz' -O - | sudo tar -xz -C /usr/local/bin kild"` |
+| Default | `"v=$(curl -fsSL https://cdn.lu2000luk.com/kild/stable.txt) \u0026\u0026 curl -fsSL \"https://cdn.lu2000luk.com/kild/v$v/kild_${v}_linux_amd64.tar.gz\" | sudo tar -xz -C /usr/local/bin kild"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_TOKENS_CI_INSTALL` |
 

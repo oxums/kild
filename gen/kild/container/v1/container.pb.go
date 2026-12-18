@@ -1787,7 +1787,9 @@ type WorkloadSpec struct {
 	// Start from this checkpoint (CheckpointResponse.checkpoint.id) instead of
 	// running the image's process: the workload resumes where the checkpointed
 	// one was (create from snapshot). The spec must match the checkpointed
-	// workload's in image, architecture and mounts. Only sent to backends whose
+	// workload's in image, architecture, process (its argv) and mounts (gVisor
+	// restores only into an identical spec). Backends that keep the image digest
+	// with the checkpoint start that digest when the tag moved. Only sent to backends whose
 	// capabilities.checkpoint is not NONE.
 	RestoreFrom   string `protobuf:"bytes,16,opt,name=restore_from,json=restoreFrom,proto3" json:"restore_from,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -1958,7 +1960,11 @@ type Workload struct {
 	// core sees how it ended even when it polls after the apply finished.
 	// Unset when the backend does not report pulls. Backends refresh it at most
 	// every pull progress interval (their own setting).
-	Pull          *ImagePull `protobuf:"bytes,13,opt,name=pull,proto3" json:"pull,omitempty"`
+	Pull *ImagePull `protobuf:"bytes,13,opt,name=pull,proto3" json:"pull,omitempty"`
+	// The image's own entrypoint then command (its config), whatever the spec
+	// runs instead. Empty when unknown. Terminals start it when it is a shell
+	// (CMD ["zsh"]), before the user's login shell.
+	ImageCommand  []string `protobuf:"bytes,14,rep,name=image_command,json=imageCommand,proto3" json:"image_command,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2080,6 +2086,13 @@ func (x *Workload) GetUser() string {
 func (x *Workload) GetPull() *ImagePull {
 	if x != nil {
 		return x.Pull
+	}
+	return nil
+}
+
+func (x *Workload) GetImageCommand() []string {
+	if x != nil {
+		return x.ImageCommand
 	}
 	return nil
 }
@@ -4090,7 +4103,8 @@ type CheckpointInfo struct {
 	Kind          Checkpoint             `protobuf:"varint,3,opt,name=kind,proto3,enum=kild.container.v1.Checkpoint" json:"kind,omitempty"` // CHECKPOINT_MEMORY or CHECKPOINT_FS
 	SizeBytes     uint64                 `protobuf:"varint,4,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`        // on the node's disk
 	CreatedAtMs   int64                  `protobuf:"varint,5,opt,name=created_at_ms,json=createdAtMs,proto3" json:"created_at_ms,omitempty"`
-	DurationMs    int64                  `protobuf:"varint,6,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"` // how long saving took (the workload was frozen meanwhile)
+	DurationMs    int64                  `protobuf:"varint,6,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`   // how long saving took (the workload was frozen meanwhile)
+	ImageDigest   string                 `protobuf:"bytes,7,opt,name=image_digest,json=imageDigest,proto3" json:"image_digest,omitempty"` // the image the workload ran (sha256:…); empty when the backend does not know it
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4165,6 +4179,13 @@ func (x *CheckpointInfo) GetDurationMs() int64 {
 		return x.DurationMs
 	}
 	return 0
+}
+
+func (x *CheckpointInfo) GetImageDigest() string {
+	if x != nil {
+		return x.ImageDigest
+	}
+	return ""
 }
 
 type CheckpointRequest struct {
@@ -4605,7 +4626,7 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xed\x03\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x92\x04\n" +
 	"\bWorkload\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x1f\n" +
 	"\vworkload_id\x18\x02 \x01(\tR\n" +
@@ -4622,7 +4643,8 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	" \x01(\x03R\ffinishedAtMs\x123\n" +
 	"\x04spec\x18\v \x01(\v2\x1f.kild.container.v1.WorkloadSpecR\x04spec\x12\x12\n" +
 	"\x04user\x18\f \x01(\tR\x04user\x120\n" +
-	"\x04pull\x18\r \x01(\v2\x1c.kild.container.v1.ImagePullR\x04pull\"\xe1\x01\n" +
+	"\x04pull\x18\r \x01(\v2\x1c.kild.container.v1.ImagePullR\x04pull\x12#\n" +
+	"\rimage_command\x18\x0e \x03(\tR\fimageCommand\"\xe1\x01\n" +
 	"\tImagePull\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\tR\x03ref\x12\x14\n" +
 	"\x05phase\x18\x02 \x01(\tR\x05phase\x124\n" +
@@ -4755,7 +4777,7 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\x0fmemory_pressure\x18\x0e \x01(\x01R\x0ememoryPressure\"`\n" +
 	"\rStatsResponse\x12\x17\n" +
 	"\atime_ms\x18\x01 \x01(\x03R\x06timeMs\x126\n" +
-	"\x05stats\x18\x02 \x03(\v2 .kild.container.v1.WorkloadStatsR\x05stats\"\xcf\x01\n" +
+	"\x05stats\x18\x02 \x03(\v2 .kild.container.v1.WorkloadStatsR\x05stats\"\xf2\x01\n" +
 	"\x0eCheckpointInfo\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06handle\x18\x02 \x01(\tR\x06handle\x121\n" +
@@ -4764,7 +4786,8 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"size_bytes\x18\x04 \x01(\x04R\tsizeBytes\x12\"\n" +
 	"\rcreated_at_ms\x18\x05 \x01(\x03R\vcreatedAtMs\x12\x1f\n" +
 	"\vduration_ms\x18\x06 \x01(\x03R\n" +
-	"durationMs\"u\n" +
+	"durationMs\x12!\n" +
+	"\fimage_digest\x18\a \x01(\tR\vimageDigest\"u\n" +
 	"\x11CheckpointRequest\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12#\n" +
 	"\rcheckpoint_id\x18\x02 \x01(\tR\fcheckpointId\x12#\n" +

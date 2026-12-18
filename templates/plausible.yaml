@@ -1,0 +1,198 @@
+# Plausible Community Edition: privacy-friendly web analytics without cookies, on PostgreSQL and
+# ClickHouse.
+# Followed the official docs:
+#   https://github.com/plausible/community-edition                       (compose.yml: image ghcr.io/plausible/community-edition,
+#                                                                           start command "db createdb, db migrate, run", data in
+#                                                                           /var/lib/plausible with TMPDIR there, ClickHouse 24.12-alpine
+#                                                                           and its four config files; BASE_URL, SECRET_KEY_BASE)
+#   https://github.com/plausible/community-edition/wiki/configuration    (HTTP_PORT 8000, DISABLE_REGISTRATION true/false/invite_only,
+#                                                                           TOTP_VAULT_KEY derived from SECRET_KEY_BASE when unset,
+#                                                                           DATABASE_URL, CLICKHOUSE_DATABASE_URL, MAXMIND_LICENSE_KEY,
+#                                                                           MAILER_EMAIL, SMTP_HOST_ADDR, SMTP_HOST_PORT, SMTP_USER_NAME,
+#                                                                           SMTP_USER_PWD, SMTP_HOST_SSL_ENABLED)
+# Kild's TLS stands in for Plausible's own Let's Encrypt (HTTPS_PORT is not set); it serves plain
+# HTTP on 8000. ClickHouse is declared like the bundled ClickHouse template (a user and generated
+# password instead of CLICKHOUSE_SKIP_USER_SETUP, the same exports, a backed-up volume), since its
+# image isn't adopted on its own, and gets CE's low-resource and quiet-logging config files, written
+# from variables when it starts, since Kild has no bind mounts. Left out: ipv4-only.xml (it only
+# silences IPv6 warnings, and would break an IPv6 private network), the ClickHouse log volume
+# (logs go to the console) and the ulimits (not supported; Docker's default is enough for a small
+# site). With no users yet, anyone can register the first account; after that sign-ups follow
+# DISABLE_REGISTRATION (invite only by default).
+services:
+  plausible:
+    image: ghcr.io/plausible/community-edition:${VERSION}
+    # Plausible reads an empty variable as set (an empty SMTP relay, a MaxMind download with no
+    # key), so the optional ones left empty are unset first; then CE's start command.
+    command:
+      - sh
+      - -c
+      - for v in MAXMIND_LICENSE_KEY MAILER_EMAIL SMTP_HOST_ADDR SMTP_HOST_PORT SMTP_USER_NAME SMTP_USER_PWD; do [ -n "$$(printenv $$v)" ] || unset $$v; done; /entrypoint.sh db createdb && /entrypoint.sh db migrate && exec /entrypoint.sh run
+    environment:
+      TMPDIR: /var/lib/plausible/tmp
+      BASE_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      SECRET_KEY_BASE: ${{ secret(64) }}
+      HTTP_PORT: "8000"
+      DATABASE_URL: ${{ postgres.DATABASE_URL }}
+      CLICKHOUSE_DATABASE_URL: ${{ clickhouse.CLICKHOUSE_URL }}
+      DISABLE_REGISTRATION: ${DISABLE_REGISTRATION}
+      ENABLE_EMAIL_VERIFICATION: "${SMTP_HOST ? true : false}"
+      MAXMIND_LICENSE_KEY: ${MAXMIND_LICENSE_KEY}
+      MAXMIND_EDITION: GeoLite2-City
+      MAILER_EMAIL: ${SMTP_FROM}
+      SMTP_HOST_ADDR: ${SMTP_HOST}
+      SMTP_HOST_PORT: ${SMTP_PORT}
+      SMTP_USER_NAME: ${SMTP_USER}
+      SMTP_USER_PWD: ${SMTP_PASSWORD}
+      SMTP_HOST_SSL_ENABLED: "${SMTP_PORT == 465 ? true : false}"
+    ports: ["8000"]
+    volumes: ["data:/var/lib/plausible"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8000/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    x-kild:
+      name: Plausible
+      icon: { kind: svgl, value: plausible }
+      superuser:
+        title: Plausible owner account
+        kind: url
+        hint: 'With no users yet, anyone who opens it can register the first account. Register it soon after the first deploy; later accounts need an invitation (DISABLE_REGISTRATION).'
+        from:
+          - value: { url: /register }
+      domains:
+        - port: 8000
+      exports:
+        # Add to every page you track: <script defer data-domain="example.com" src="$PLAUSIBLE_SCRIPT_URL"></script>
+        PLAUSIBLE_SCRIPT_URL: https://${{ KILD_PUBLIC_DOMAIN }}/js/script.js
+  postgres:
+    image: postgres:17
+  clickhouse:
+    image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION}
+    # CE's config files, written where the image reads them, then the image's own entrypoint.
+    command:
+      - sh
+      - -c
+      - printf '%s' "$$LOGS_XML" > /etc/clickhouse-server/config.d/logs.xml && printf '%s' "$$LOW_RESOURCES_XML" > /etc/clickhouse-server/config.d/low-resources.xml && printf '%s' "$$PROFILE_XML" > /etc/clickhouse-server/users.d/default-profile-low-resources-overrides.xml && exec /entrypoint.sh
+    environment:
+      CLICKHOUSE_USER: plausible
+      CLICKHOUSE_PASSWORD: ${{ secret(32) }}
+      CLICKHOUSE_DB: plausible_events_db
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      LOGS_XML: |
+        <clickhouse>
+            <logger>
+                <level>warning</level>
+                <console>true</console>
+            </logger>
+            <query_log replace="1">
+                <database>system</database>
+                <table>query_log</table>
+                <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+                <engine>
+                    ENGINE = MergeTree
+                    PARTITION BY event_date
+                    ORDER BY (event_time)
+                    TTL event_date + interval 30 day
+                    SETTINGS ttl_only_drop_parts=1
+                </engine>
+            </query_log>
+            <metric_log remove="remove" />
+            <asynchronous_metric_log remove="remove" />
+            <query_thread_log remove="remove" />
+            <text_log remove="remove" />
+            <trace_log remove="remove" />
+            <session_log remove="remove" />
+            <part_log remove="remove" />
+        </clickhouse>
+      LOW_RESOURCES_XML: |
+        <clickhouse>
+            <mark_cache_size>524288000</mark_cache_size>
+        </clickhouse>
+      PROFILE_XML: |
+        <clickhouse>
+            <profiles>
+                <default>
+                    <max_threads>1</max_threads>
+                    <max_block_size>8192</max_block_size>
+                    <max_download_threads>1</max_download_threads>
+                    <input_format_parallel_parsing>0</input_format_parallel_parsing>
+                    <output_format_parallel_formatting>0</output_format_parallel_formatting>
+                </default>
+            </profiles>
+        </clickhouse>
+    ports: ["8123", "9000"]
+    volumes: ["events:/var/lib/clickhouse"]
+    healthcheck: # CE's
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 -O - http://127.0.0.1:8123/ping || exit 1"]
+      start_period: 1m
+    x-kild:
+      name: ClickHouse
+      kind: database
+      icon: { kind: svgl, value: clickhouse }
+      port: 8123
+      superuser:
+        title: ClickHouse login
+        kind: credentials
+        hint: 'Use it with clickhouse-client in the Shell tab.'
+        from:
+          - env: { user: CLICKHOUSE_USER, password: CLICKHOUSE_PASSWORD }
+      exports:
+        CLICKHOUSE_HOST: ${{ KILD_PRIVATE_DOMAIN }}
+        CLICKHOUSE_PORT: "8123"
+        CLICKHOUSE_NATIVE_PORT: "9000"
+        CLICKHOUSE_DATABASE: ${{ CLICKHOUSE_DB }}
+        CLICKHOUSE_URL: http://${{ CLICKHOUSE_USER }}:${{ CLICKHOUSE_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:8123/${{ CLICKHOUSE_DB }}
+volumes:
+  data:
+    x-kild: { size: 1GiB, backup: true }
+  events:
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: plausible
+  title: Plausible Analytics
+  description: Privacy-friendly web analytics without cookies (Community Edition), on PostgreSQL 17 and a low-memory ClickHouse.
+  category: starter
+  tags: [analytics, privacy, web, stats]
+  icon: { kind: svgl, value: plausible }
+  docs: https://github.com/plausible/community-edition
+  order: 73
+  inputs:
+    - name: DISABLE_REGISTRATION
+      title: Sign-ups
+      default: invite_only
+      options:
+        - { value: invite_only, label: Invitation only }
+        - { value: "false", label: Open to anyone }
+        - { value: "true", label: Closed }
+      description: Who can create an account after the first one (DISABLE_REGISTRATION). The first account can always register.
+    - name: MAXMIND_LICENSE_KEY
+      title: MaxMind license key
+      type: secret
+      link: https://www.maxmind.com/en/geolite2/signup
+      description: Optional. Free GeoLite2 key for city-level locations; without it Plausible uses its bundled country database.
+    - name: SMTP_HOST
+      title: SMTP host
+      group: Email
+      placeholder: smtp.example.com
+      description: Optional. For invitations, password resets and email reports; turns on email verification.
+    - { name: SMTP_PORT, title: SMTP port, group: Email, type: number, default: "587", description: "465 turns on SMTPS.", when: "${SMTP_HOST}" }
+    - { name: SMTP_USER, title: SMTP user, group: Email, when: "${SMTP_HOST}" }
+    - { name: SMTP_PASSWORD, title: SMTP password, group: Email, type: secret, when: "${SMTP_HOST}" }
+    - { name: SMTP_FROM, title: From address, group: Email, placeholder: plausible@example.com, when: "${SMTP_HOST}" }
+    - name: VERSION
+      title: Version
+      default: v3.2.2
+      group: Advanced
+      description: Tag of ghcr.io/plausible/community-edition. Migrations run on start; back up both databases before a major upgrade.
+    - name: CLICKHOUSE_VERSION
+      title: ClickHouse version
+      default: 24.12-alpine
+      group: Advanced
+      description: Tag of clickhouse/clickhouse-server, as in CE's compose.yml. Move it only when a Plausible release notes say so.

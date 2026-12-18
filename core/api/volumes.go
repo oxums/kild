@@ -47,17 +47,22 @@ func checkVolumes(draft *domain.Document, id string, cur *domain.Resource, mount
 	}
 	out := make([]domain.VolumeAttachment, 0, len(mounts))
 	paths := map[string]string{}
-	listed := map[string]bool{}
+	listed := map[string]string{} // volume → its first mount path
 	keep := map[string]domain.VolumeAttachment{}
 	for _, va := range cur.Volumes {
 		keep[va.Volume] = va
 	}
 	for _, m := range mounts {
-		if listed[m.Volume] {
-			return nil, fmt.Errorf("%w: volume %s is listed twice", store.ErrInvalid, m.Volume)
-		}
-		listed[m.Volume] = true
 		v := draft.Resources[m.Volume]
+		if at, dup := listed[m.Volume]; dup {
+			name := m.Volume
+			if v != nil {
+				name = v.Name
+			}
+			return nil, problem(http.StatusConflict, "volume_listed_twice", "Volume already attached",
+				fmt.Sprintf("“%s” is already attached to this service at %s; a volume mounts once per service. Keep one entry, or change its mount path in the service's Volumes tab.", name, at))
+		}
+		listed[m.Volume] = strings.TrimSpace(m.MountPath)
 		if v == nil || v.Kind != domain.KindVolume {
 			return nil, fmt.Errorf("%w: %s is not a volume of this environment", store.ErrInvalid, m.Volume)
 		}

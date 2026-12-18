@@ -9,11 +9,18 @@ import type { ComponentInstance, ComponentState, ComponentTransition } from "@/a
 import { cn } from "@/lib/cn";
 import { errorText } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
+import { getSetting } from "@/settings/store";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { SpinnerClassic } from "@/ui/spinners";
 import { explainInUse, pickNewDefault } from "./component-disable";
 import type { StateTone } from "@/ui/status";
+
+/** Components the kild agent runs send no live events (they follow the agent's host), so their views poll while they settle. */
+const SETTLING = new Set<ComponentState>(["created", "starting", "handshake", "negotiating", "configuring", "reconfiguring", "draining", "backoff"]);
+export const settling = (c: ComponentInstance) => !!c.agent && c.enabled && SETTLING.has(c.state);
+/** refetchInterval for a list or one instance: the poll interval while an agent component settles, else off. */
+export const agentPoll = (cs: (ComponentInstance | undefined)[] | undefined): number | false => (cs?.some((c) => c && settling(c)) ? getSetting("ui.components.agent_poll") : false);
 
 export function componentTone(s: ComponentState): StateTone {
   switch (s) {
@@ -81,6 +88,7 @@ const tones: Record<StateTone, string> = {
   live: "bg-live/12 text-live",
   building: "bg-building/12 text-building",
   restarting: "bg-restarting/12 text-restarting",
+  paused: "bg-paused/12 text-paused",
   queued: "bg-tint/[0.06] text-queued",
   crashed: "bg-crashed/12 text-crashed",
   old: "bg-tint/[0.06] text-fg-muted",
@@ -225,5 +233,32 @@ export async function setComponentEnabled(qc: QueryClient, c: ComponentInstance,
     qc.setQueryData(qk.components, before.list);
     for (const [id, d] of before.details) qc.setQueryData(qk.component(id), d);
     toast({ title: enabled ? `Couldn't enable ${c.name}` : `Couldn't disable ${c.name}`, description: errorText(e), tone: "danger" });
+  }
+}
+
+/** The agent's default instances (core/deploy agentInstances): deployments run on them, so the server refuses to delete them. */
+const AGENT_DEFAULTS = new Set(["agent:container", "agent:dir", "agent:bridge"]);
+
+export const canDeleteComponent = (c: ComponentInstance) => !AGENT_DEFAULTS.has(c.id);
+
+/** Delete an instance after typing its name; true when it is gone. */
+export async function deleteComponent(qc: QueryClient, c: ComponentInstance): Promise<boolean> {
+  const ok = await confirm({
+    title: `Delete ${c.name}?`,
+    body: `${c.name} stops and its configuration is deleted${c.agent ? " from the kild agent" : ""}. Anything that runs on it fails until you pick or add another ${c.kind} component.`,
+    confirmLabel: "Delete",
+    danger: true,
+    typeToConfirm: c.name,
+  });
+  if (!ok) return false;
+  try {
+    await api.deleteComponent(c.id, c.name);
+    toast({ title: `${c.name} deleted`, tone: "success" });
+    qc.removeQueries({ queryKey: qk.component(c.id) });
+    void qc.invalidateQueries({ queryKey: qk.components });
+    return true;
+  } catch (e) {
+    toast({ title: `Couldn't delete ${c.name}`, description: errorText(e), tone: "danger" });
+    return false;
   }
 }

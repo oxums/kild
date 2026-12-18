@@ -1,0 +1,480 @@
+{
+  "name": "kild-functions",
+  "displayName": "Kild Functions",
+  "description": "Edit a Kild function's working copy, test it before it deploys, ask the assistant to change it, and deploy it.",
+  "version": "0.1.0",
+  "publisher": "kild",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "browser": "./extension.js",
+  "activationEvents": [
+    "onFileSystem:kildfn",
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "jsonValidation": [
+      {
+        "fileMatch": "/.kild/function.json",
+        "url": "./schemas/function-settings.json"
+      }
+    ],
+    "configuration": {
+      "title": "Kild",
+      "properties": {
+        "kild.server": {
+          "type": "string",
+          "default": "",
+          "description": "The Kild server this editor talks to (set by the editor page; empty: this page's origin)."
+        },
+        "kild.functionId": {
+          "type": "string",
+          "default": "",
+          "description": "The function this editor is open on (set by the editor page)."
+        },
+        "kild.check.delay": {
+          "type": "number",
+          "default": 600,
+          "minimum": 0,
+          "description": "Milliseconds after a save before the runner checks the working copy (0: only when you deploy)."
+        },
+        "kild.invocations.limit": {
+          "type": "number",
+          "default": 25,
+          "minimum": 5,
+          "maximum": 200,
+          "description": "How many recent invocations the Invocations view shows."
+        },
+        "kild.test.target": {
+          "type": "string",
+          "enum": [
+            "development",
+            "deployed"
+          ],
+          "default": "development",
+          "description": "What Test runs by default: your working copy (a development copy beside the deployed one) or the deployed version."
+        },
+        "kild.agent.reviewAfterEdit": {
+          "type": "boolean",
+          "default": true,
+          "description": "Open a diff of what the assistant changed as soon as it is done."
+        },
+        "kild.dev.pollInterval": {
+          "type": "number",
+          "default": 1000,
+          "minimum": 250,
+          "description": "Milliseconds between checks while a process runner (f/source, f/oci) builds your working copy's development copy."
+        },
+        "kild.panel.loadTimeout": {
+          "type": "number",
+          "default": 8000,
+          "minimum": 1000,
+          "description": "Milliseconds the Kild panel may take to load before the editor explains what is wrong."
+        },
+        "kild.openFile": {
+          "type": "string",
+          "default": "",
+          "description": "Set by the editor page (its ?file=): the file to open first. Ignored when the function has no such file."
+        },
+        "kild.webviewEndpoint": {
+          "type": "string",
+          "default": "",
+          "description": "Set by the editor page: where VS Code loads webviews from (for the panel's error message)."
+        },
+        "kild.galleryEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Set by the editor page: whether an extension marketplace is on (functions.editor.extensions_gallery)."
+        },
+        "kild.network.spinnerDelay": {
+          "type": "number",
+          "default": 300,
+          "minimum": 0,
+          "description": "Milliseconds a request may take before its button shows a spinner."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "kild.deploy",
+        "title": "Deploy Working Copy…",
+        "category": "Kild",
+        "icon": "$(cloud-upload)",
+        "enablement": "kild.dirty && !kild.deploying"
+      },
+      {
+        "command": "kild.test",
+        "title": "Test Working Copy",
+        "category": "Kild",
+        "icon": "$(play)"
+      },
+      {
+        "command": "kild.testDeployed",
+        "title": "Test Deployed Version",
+        "category": "Kild",
+        "icon": "$(play-circle)"
+      },
+      {
+        "command": "kild.askAgent",
+        "title": "Ask Agent to Edit…",
+        "category": "Kild",
+        "icon": "$(sparkle)"
+      },
+      {
+        "command": "kild.reviewChanges",
+        "title": "Review All Changes",
+        "category": "Kild",
+        "icon": "$(diff-multiple)",
+        "enablement": "kild.dirty"
+      },
+      {
+        "command": "kild.discard",
+        "title": "Discard Working Copy…",
+        "category": "Kild",
+        "icon": "$(discard)",
+        "enablement": "kild.dirty"
+      },
+      {
+        "command": "kild.openChange",
+        "title": "Open Changes",
+        "category": "Kild",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "kild.openFile",
+        "title": "Open File",
+        "category": "Kild",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "kild.showLogs",
+        "title": "Show Development Logs in Output",
+        "category": "Kild",
+        "icon": "$(output)"
+      },
+      {
+        "command": "kild.refreshLogs",
+        "title": "Refresh Development Logs",
+        "category": "Kild",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "kild.reload",
+        "title": "Reload Working Copy",
+        "category": "Kild",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "kild.openDashboard",
+        "title": "Open in Kild Dashboard",
+        "category": "Kild",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "kild.openPanel",
+        "title": "Show Kild",
+        "category": "Kild",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "kild.invocation.replay",
+        "title": "Replay",
+        "category": "Kild",
+        "icon": "$(debug-rerun)"
+      },
+      {
+        "command": "kild.invocation.curl",
+        "title": "Copy as curl",
+        "category": "Kild",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "kild.invocation.logs",
+        "title": "Open Logs",
+        "category": "Kild",
+        "icon": "$(output)"
+      },
+      {
+        "command": "kild.refreshInvocations",
+        "title": "Refresh Invocations",
+        "category": "Kild",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "kild.newConversation",
+        "title": "New Conversation",
+        "category": "Kild",
+        "icon": "$(add)"
+      },
+      {
+        "command": "kild.cancelTest",
+        "title": "Cancel Test",
+        "category": "Kild",
+        "icon": "$(debug-stop)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "kild.test",
+          "group": "navigation@1",
+          "when": "resourceScheme == kildfn"
+        },
+        {
+          "command": "kild.askAgent",
+          "group": "navigation@2",
+          "when": "resourceScheme == kildfn"
+        },
+        {
+          "command": "kild.deploy",
+          "group": "navigation@3",
+          "when": "resourceScheme == kildfn && kild.dirty"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "kild.askAgent",
+          "group": "1_kild@1",
+          "when": "resourceScheme == kildfn"
+        },
+        {
+          "command": "kild.test",
+          "group": "1_kild@2",
+          "when": "resourceScheme == kildfn"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "kild.reviewChanges",
+          "group": "1_kild@1",
+          "when": "resourceScheme == kildfn && kild.dirty"
+        },
+        {
+          "command": "kild.askAgent",
+          "group": "1_kild@2",
+          "when": "resourceScheme == kildfn"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "kild.deploy",
+          "group": "navigation@1",
+          "when": "view == kild.changes"
+        },
+        {
+          "command": "kild.reviewChanges",
+          "group": "navigation@2",
+          "when": "view == kild.changes"
+        },
+        {
+          "command": "kild.discard",
+          "group": "navigation@3",
+          "when": "view == kild.changes"
+        },
+        {
+          "command": "kild.reload",
+          "group": "1_more@1",
+          "when": "view == kild.changes"
+        },
+        {
+          "command": "kild.openDashboard",
+          "group": "1_more@2",
+          "when": "view == kild.changes"
+        },
+        {
+          "command": "kild.cancelTest",
+          "group": "navigation@1",
+          "when": "view == kild.test && kild.testing"
+        },
+        {
+          "command": "kild.testDeployed",
+          "group": "navigation@2",
+          "when": "view == kild.test"
+        },
+        {
+          "command": "kild.newConversation",
+          "group": "navigation@1",
+          "when": "view == kild.agent"
+        },
+        {
+          "command": "kild.refreshInvocations",
+          "group": "navigation@1",
+          "when": "view == kild.invocations"
+        },
+        {
+          "command": "kild.refreshLogs",
+          "group": "navigation@1",
+          "when": "view == kild.logs"
+        },
+        {
+          "command": "kild.showLogs",
+          "group": "navigation@2",
+          "when": "view == kild.logs"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "kild.openChange",
+          "group": "inline@1",
+          "when": "view == kild.changes && viewItem =~ /^change/"
+        },
+        {
+          "command": "kild.openFile",
+          "group": "inline@2",
+          "when": "view == kild.changes && viewItem == change.modified"
+        },
+        {
+          "command": "kild.openChange",
+          "group": "1_open@1",
+          "when": "view == kild.changes && viewItem =~ /^change/"
+        },
+        {
+          "command": "kild.openFile",
+          "group": "1_open@2",
+          "when": "view == kild.changes && viewItem =~ /^change\\.(modified|added)/"
+        },
+        {
+          "command": "kild.invocation.replay",
+          "group": "inline@1",
+          "when": "view == kild.invocations && viewItem == invocation.replayable"
+        },
+        {
+          "command": "kild.invocation.replay",
+          "group": "1_run@1",
+          "when": "view == kild.invocations && viewItem == invocation.replayable"
+        },
+        {
+          "command": "kild.invocation.curl",
+          "group": "2_copy@1",
+          "when": "view == kild.invocations && viewItem == invocation.replayable"
+        },
+        {
+          "command": "kild.invocation.logs",
+          "group": "3_logs@1",
+          "when": "view == kild.invocations && viewItem =~ /^invocation/"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "kild.openChange",
+          "when": "false"
+        },
+        {
+          "command": "kild.openFile",
+          "when": "false"
+        },
+        {
+          "command": "kild.invocation.replay",
+          "when": "false"
+        },
+        {
+          "command": "kild.invocation.curl",
+          "when": "false"
+        },
+        {
+          "command": "kild.invocation.logs",
+          "when": "false"
+        },
+        {
+          "command": "kild.cancelTest",
+          "when": "kild.testing"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "kild.test",
+        "key": "ctrl+alt+t",
+        "mac": "cmd+alt+t"
+      },
+      {
+        "command": "kild.askAgent",
+        "key": "ctrl+alt+i",
+        "mac": "cmd+alt+i"
+      },
+      {
+        "command": "kild.deploy",
+        "key": "ctrl+alt+enter",
+        "mac": "cmd+alt+enter"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "kild",
+          "title": "Kild",
+          "icon": "media/kild.svg"
+        }
+      ]
+    },
+    "views": {
+      "kild": [
+        {
+          "id": "kild.changes",
+          "name": "Changes",
+          "icon": "$(git-compare)",
+          "contextualTitle": "Kild"
+        },
+        {
+          "type": "webview",
+          "id": "kild.test",
+          "name": "Test",
+          "icon": "$(beaker)",
+          "contextualTitle": "Kild"
+        },
+        {
+          "type": "webview",
+          "id": "kild.agent",
+          "name": "Ask Agent",
+          "icon": "$(sparkle)",
+          "contextualTitle": "Kild"
+        },
+        {
+          "id": "kild.invocations",
+          "name": "Invocations",
+          "icon": "$(pulse)",
+          "contextualTitle": "Kild"
+        },
+        {
+          "id": "kild.logs",
+          "name": "Development Logs",
+          "icon": "$(output)",
+          "contextualTitle": "Kild",
+          "visibility": "collapsed"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "kild.changes",
+        "contents": "Your working copy is the deployed code.",
+        "when": "kild.loaded && !kild.dirty"
+      },
+      {
+        "view": "kild.changes",
+        "contents": "Loading the function…",
+        "when": "!kild.loaded"
+      },
+      {
+        "view": "kild.invocations",
+        "contents": "No invocations yet.\n[$(play) Test Working Copy](command:kild.test)",
+        "when": "kild.loaded"
+      },
+      {
+        "view": "kild.logs",
+        "contents": "No log lines yet: test your working copy to start it.",
+        "when": "kild.loaded"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "sh ../../scripts/build-vscode-ext.sh",
+    "typecheck": "../../web/node_modules/.bin/tsc -p .",
+    "test": "bun test"
+  },
+  "devDependencies": {
+    "@types/vscode": "1.91.0"
+  }
+}

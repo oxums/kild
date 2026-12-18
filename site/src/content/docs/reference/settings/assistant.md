@@ -9,6 +9,194 @@ sidebar:
 
 ## AI
 
+### `assistant.attachments.inline_max_chars`
+
+**Longest inlined text file**
+
+A text file up to this many characters goes into the message whole. A longer one goes in as a summary with its first lines, and the model reads the rest with the read_attachment tool, so a big log never fills the context.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20000` |
+| Unit | chars |
+| Range | 0 – 2e+06 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_INLINE_MAX_CHARS` |
+
+### `assistant.attachments.line_max_chars`
+
+**read_attachment: longest line** · _advanced_
+
+Longer lines are cut in read_attachment answers (minified files have very long lines).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2000` |
+| Unit | chars |
+| Range | 80 – 1e+06 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_LINE_MAX_CHARS` |
+
+### `assistant.attachments.max_bytes`
+
+**Largest attachment**
+
+Biggest file you can attach to a message. Providers have their own limits too (Anthropic: 10 MB an image; OpenAI: 50 MB of files a request).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10485760` |
+| Unit | B |
+| Range | 1024 – 5.36870912e+08 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_MAX_BYTES` |
+
+### `assistant.attachments.max_files`
+
+**Attachments per message**
+
+Most files one message can carry.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Range | 1 – 100 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_MAX_FILES` |
+
+### `assistant.attachments.preview_lines`
+
+**Lines shown of a large file** · _advanced_
+
+First lines of a text file too long to inline that the model sees in its summary.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Range | 0 – 500 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_PREVIEW_LINES` |
+
+### `assistant.attachments.read_max_chars`
+
+**read_attachment: characters per read** · _advanced_
+
+Most characters one read_attachment call returns, whatever the line count.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `24000` |
+| Unit | chars |
+| Range | 1000 – 1e+06 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_READ_MAX_CHARS` |
+
+### `assistant.attachments.read_max_context`
+
+**read_attachment: context lines** · _advanced_
+
+Most lines of context the model may ask for around each match.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Range | 0 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_READ_MAX_CONTEXT` |
+
+### `assistant.attachments.read_max_lines`
+
+**read_attachment: lines per read** · _advanced_
+
+Most lines one read_attachment call returns; the model asks again from where it stopped.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `400` |
+| Range | 10 – 100000 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_READ_MAX_LINES` |
+
+### `assistant.attachments.read_max_matches`
+
+**read_attachment: matches per search** · _advanced_
+
+Most matching lines one regex or search returns (each with its context lines).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Range | 1 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_READ_MAX_MATCHES` |
+
+### `assistant.attachments.retention`
+
+**Keep attachments for**
+
+Sent attachments are deleted this long after upload (and always with their conversation). The conversation keeps its text; the model is told the file is gone.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2592000000` |
+| Unit | ms |
+| Range | 0 – 3.1536e+11 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_RETENTION` |
+
+### `assistant.attachments.types`
+
+**Attachable file types** · _advanced_
+
+Extensions (comma-separated) that may be attached; a file without one is matched by its whole name (dockerfile, makefile). Images: png, jpg, jpeg, gif, webp. Documents: pdf, docx (its text). Anything else listed must be UTF-8 text.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"png,jpg,jpeg,gif,webp,pdf,docx,txt,text,md,markdown,mdx,rst,adoc,tex,log,out,csv,tsv,json,jsonl,ndjson,yaml,yml,toml,ini,cfg,conf,env,properties,xml,html,htm,css,scss,sass,less,svg,js,jsx,mjs,cjs,ts,tsx,mts,cts,vue,svelte,astro,go,mod,sum,py,pyi,rb,rs,java,kt,kts,scala,groovy,gradle,c,h,cc,cpp,hpp,cs,fs,swift,m,dart,php,pl,lua,r,jl,ex,exs,erl,hrl,clj,hs,ml,zig,nim,nix,sh,bash,zsh,fish,ps1,bat,cmd,sql,graphql,gql,proto,prisma,tf,tfvars,hcl,dockerfile,containerfile,makefile,justfile,procfile,caddyfile,diff,patch,lock,gitignore,dockerignore,editorconfig,http"` |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_TYPES` |
+
+### `assistant.attachments.unsent_ttl`
+
+**Keep unsent attachments for** · _advanced_
+
+Files uploaded but never sent (the composer was closed, the message dropped) are deleted after this long.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `86400000` |
+| Unit | ms |
+| Range | 60000 – 3.1536e+10 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_UNSENT_TTL` |
+
+### `assistant.attachments.user_max_bytes`
+
+**Attachment storage per person** · _advanced_
+
+Total size of the attachments one person keeps (sent and unsent). Uploads past it are refused until old ones expire or their conversations are deleted.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `524288000` |
+| Unit | B |
+| Range | 1.048576e+06 – 1.099511627776e+12 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_ATTACHMENTS_USER_MAX_BYTES` |
+
 ### `assistant.enabled`
 
 **Assistant**
@@ -26,12 +214,12 @@ The dashboard's chat panel: asks the model about the platform and stages changes
 
 **Conversations kept**
 
-Each person's most recent conversations are kept; older ones are deleted.
+Each person's most recent conversations are kept; older ones are deleted (pinned ones are kept).
 
 | | |
 |---|---|
 | Type | `int` |
-| Default | `50` |
+| Default | `10` |
 | Range | 1 – 10000 |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_HISTORY_MAX` |
@@ -67,12 +255,12 @@ Added to the assistant's system prompt, e.g. naming conventions or which regions
 
 **Assistant tools** · _advanced_
 
-API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template), with a credential that cannot apply.
+API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template, stage-function, check-function), with a credential that cannot apply.
 
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity"` |
+| Default | `"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity,get-function,check-function,stage-function,list-function-invocations"` |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_TOOLS` |
 

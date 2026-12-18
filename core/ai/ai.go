@@ -58,6 +58,9 @@ var (
 		config.Desc("Longest reply", "max_tokens of each model turn. 0: the provider's setting."))
 	SetToolResultMax = config.NewInt("ai.tool_result.max_bytes", 48<<10, config.Range(1024, 10<<20), config.UnitOf("B"), config.GroupOf("AI"), config.IsAdvanced(),
 		config.Desc("Tool result size", "Longer tool results are cut (the model is told so), to keep turns inside the context window."))
+	SetIdleTimeout = config.NewDuration("ai.turn.idle_timeout", 5*time.Minute, scoped, config.UnitOf("ms"), config.Range(0, 3_600_000), config.StepOf(10_000),
+		config.ZeroMeans("Wait as long as the provider allows"), config.GroupOf("AI"), config.IsAdvanced(),
+		config.Desc("Stalled reply timeout", "A model turn is stopped with an error when the provider sends nothing for this long (providers send a sign of life while the model thinks or writes a tool call). 0: wait as long as the provider's own request timeout."))
 	SetTestTimeout = config.NewDuration("ai.providers.test_timeout", 20*time.Second, config.UnitOf("ms"), config.Range(1000, 300_000), config.GroupOf("AI"), config.IsAdvanced(),
 		config.Desc("Provider check timeout", "How long Test connection (and checking a key you add) waits for a provider's API before saying it did not answer."))
 )
@@ -98,6 +101,8 @@ type Service struct {
 	Components Components
 	Log        *slog.Logger
 	Now        func() time.Time
+	// Prices are the models.dev price notes (prices.go); New makes one.
+	Prices *Prices
 
 	mu      sync.Mutex
 	clients map[string]aiv1connect.AIServiceClient
@@ -113,6 +118,9 @@ func New(s *Service) *Service {
 		s.Now = time.Now
 	}
 	s.clients = map[string]aiv1connect.AIServiceClient{}
+	if s.Prices == nil {
+		s.Prices = &Prices{Config: s.Config, Store: s.Store, Log: s.Log.With("part", "prices"), Now: s.Now}
+	}
 	return s
 }
 
@@ -146,7 +154,7 @@ func (s *Service) ProviderFor(ctx context.Context, chain config.Chain, coding bo
 	}
 	switch len(enabled) {
 	case 0:
-		return "", fmt.Errorf("%w: %v", store.ErrInvalid, ErrNoProvider)
+		return "", fmt.Errorf("%w: %w", store.ErrInvalid, ErrNoProvider)
 	case 1:
 		return enabled[0].ID, nil
 	}
@@ -398,6 +406,7 @@ func (s *Service) addSpend(ctx context.Context, ws string, us *aiv1.Usage) {
 type LoopEvent struct {
 	Type       string          `json:"type" enum:"text,tool_call,tool_result,turn,error,done,user"` // user: a follow-up message (coding workspaces)
 	Text       string          `json:"text,omitempty"`
+	Code       string          `json:"code,omitempty" doc:"On error: a stable code the UI can act on (no_provider: none is set up)."`
 	ToolID     string          `json:"toolId,omitempty"`
 	Tool       string          `json:"tool,omitempty"`
 	Input      json.RawMessage `json:"input,omitempty"`
@@ -459,7 +468,11 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		}
 	}
 	fail := func(err error) (string, error) {
-		emit(LoopEvent{Type: "error", Text: err.Error()})
+		e := LoopEvent{Type: "error", Text: err.Error()}
+		if errors.Is(err, ErrNoProvider) {
+			e.Code = "no_provider"
+		}
+		emit(e)
 		return "error", err
 	}
 	id, err := s.ProviderFor(ctx, l.Chain, l.Coding)
@@ -487,7 +500,7 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		}
 		req := &aiv1.StreamRequest{Model: model, System: l.System, Messages: l.Messages, Tools: l.Tools,
 			MaxTokens: uint32(max(SetMaxTokens.Get(s.Config, l.Chain), 0)), Effort: effort, ApiKey: key, User: l.UserID} //nolint:gosec // ranged
-		done, err := s.turn(ctx, c, req, emit)
+		done, err := s.turn(ctx, c, req, SetIdleTimeout.Get(s.Config, l.Chain), emit)
 		if err != nil {
 			return fail(fmt.Errorf("model provider %s: %w", id, err))
 		}
@@ -529,17 +542,40 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 	return fail(fmt.Errorf("stopped after %d model turns (ai.loop.max_turns): ask for a smaller step, or raise the limit in Settings → AI", maxTurns))
 }
 
-func (s *Service) turn(ctx context.Context, c aiv1connect.AIServiceClient, req *aiv1.StreamRequest, emit func(LoopEvent)) (*aiv1.Done, error) {
+// errStalled cancels a turn whose provider went quiet for ai.turn.idle_timeout.
+var errStalled = errors.New("stalled")
+
+// turn runs one model turn. An empty text delta is a provider's sign of life
+// (the model thinks or writes a tool call): it only resets the idle timer.
+func (s *Service) turn(ctx context.Context, c aiv1connect.AIServiceClient, req *aiv1.StreamRequest, idle time.Duration, emit func(LoopEvent)) (*aiv1.Done, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	alive := func() {}
+	if idle > 0 {
+		t := time.AfterFunc(idle, func() { cancel(errStalled) })
+		defer t.Stop()
+		alive = func() { t.Reset(idle) }
+	}
+	stalled := func(err error) error {
+		if errors.Is(context.Cause(ctx), errStalled) {
+			return fmt.Errorf("the model sent nothing for %s, so Kild stopped waiting (ai.turn.idle_timeout): the provider may be overloaded or the connection stuck. "+
+				"Send your message again; if it keeps happening, check the provider's status page and its logs in Settings → Components, or raise ai.turn.idle_timeout in Settings → AI", idle)
+		}
+		return err
+	}
 	st, err := c.Stream(ctx, connect.NewRequest(req))
 	if err != nil {
-		return nil, err
+		return nil, stalled(err)
 	}
 	defer func() { _ = st.Close() }()
 	var done *aiv1.Done
 	for st.Receive() {
+		alive()
 		switch ev := st.Msg().Event.(type) {
 		case *aiv1.StreamResponse_Text:
-			emit(LoopEvent{Type: "text", Text: ev.Text.Text})
+			if ev.Text.Text != "" {
+				emit(LoopEvent{Type: "text", Text: ev.Text.Text})
+			}
 		case *aiv1.StreamResponse_ToolUse:
 			emit(LoopEvent{Type: "tool_call", ToolID: ev.ToolUse.Id, Tool: ev.ToolUse.Name, Input: json.RawMessage(ev.ToolUse.Input)})
 		case *aiv1.StreamResponse_Done:
@@ -547,7 +583,7 @@ func (s *Service) turn(ctx context.Context, c aiv1connect.AIServiceClient, req *
 		}
 	}
 	if err := st.Err(); err != nil {
-		return nil, errors.New(connectMessage(err))
+		return nil, stalled(errors.New(connectMessage(err)))
 	}
 	if done == nil || done.Message == nil {
 		return nil, errors.New("the provider ended the turn without a reply: retry, and check its component logs if it keeps happening")

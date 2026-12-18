@@ -1,7 +1,8 @@
 // Pure parts of the assistant panel: folding streamed events into the
 // conversation, naming tool calls in a few words, and what the panel offers
 // next. Tested in logic.test.ts.
-import type { ConversationView, StreamLine } from "./api";
+import type { PixelKind } from "@/ui/spinners";
+import type { Attachment, ConversationView, StreamLine } from "./api";
 
 export interface ToolUI {
   id: string;
@@ -19,11 +20,26 @@ export interface ItemUI {
   tools: ToolUI[];
   /** What went wrong in this exchange, with the server's fix. */
   error?: string;
+  /** The model id that served this answer (assistant items, once stored). */
+  model?: string;
+  /** How long the answer took, tool calls included (assistant items, once stored). */
+  tookMs?: number;
+  /** The error's stable code, when the panel can offer the fix itself (no_provider). */
+  errorCode?: string;
+  /** Files sent with a user message. */
+  attachments?: Attachment[];
 }
 
 /** The server's conversation as panel items. */
 export function itemsOf(v: ConversationView | undefined): ItemUI[] {
-  return (v?.items ?? []).map((it) => ({ role: it.role, text: it.text, tools: (it.tools ?? []).map((t) => ({ ...t, pending: false })) }));
+  return (v?.items ?? []).map((it) => ({
+    role: it.role,
+    text: it.text,
+    tools: (it.tools ?? []).map((t) => ({ ...t, pending: false })),
+    model: (it as { model?: string }).model,
+    tookMs: (it as { tookMs?: number }).tookMs,
+    ...(it.attachments?.length ? { attachments: it.attachments } : {}),
+  }));
 }
 
 function lastAssistant(items: ItemUI[]): [ItemUI[], ItemUI] {
@@ -57,6 +73,7 @@ export function applyLine(items: ItemUI[], l: StreamLine): ItemUI[] {
     case "error": {
       const [next, a] = lastAssistant(items);
       a.error = l.text;
+      a.errorCode = (l as { code?: string }).code;
       a.tools = a.tools.map((t) => (t.pending ? { ...t, pending: false, isError: true, result: t.result ?? "Stopped before it answered." } : t));
       return next;
     }
@@ -64,9 +81,11 @@ export function applyLine(items: ItemUI[], l: StreamLine): ItemUI[] {
       if (!("conversation" in l)) return items; // the model loop's own done event; the server's comes last
       const done = itemsOf(l.conversation);
       // Keep an error the stream reported: the stored conversation has no place for it.
-      const err = items[items.length - 1]?.error;
+      const { error: err, errorCode } = items[items.length - 1] ?? {};
       const last = done[done.length - 1];
-      if (err && last?.role === "assistant") done[done.length - 1] = { ...last, error: err };
+      if (err && last?.role === "assistant") done[done.length - 1] = { ...last, error: err, errorCode };
+      // Failed before the model's first reply: the stored conversation ends with the question, so the error gets its own bubble.
+      else if (err) done.push({ role: "assistant", text: "", tools: [], error: err, errorCode });
       return done;
     }
   }
@@ -118,6 +137,22 @@ const staging = new Set(["stage-change", "deploy-template", "discard-change", "d
 export function changedDraft(items: ItemUI[]): boolean {
   const last = items[items.length - 1];
   return last?.role === "assistant" && last.tools.some((t) => staging.has(t.name) && !t.isError && !t.pending);
+}
+
+// What the Thinking spinner turns into for a moment when a tool starts, by
+// operation id (assistant.tools; any API operation can be listed there), first
+// match wins: logs before lists (search-project-logs), anything else stays stencil.
+const toolKinds: [RegExp, PixelKind, string][] = [
+  [/(^|[-_])logs?([-_]|$)/, "knot", "Reading logs"],
+  [/variable|secret/, "vault", "Reading variables"],
+  [/^(stage|discard|propose)-|^deploy-template$/, "beacon", "Staging a change"],
+  [/^(list|search)[-_]/, "lenticular", "Listing"],
+];
+
+/** The spinner and the words for screen readers while a tool call starts. */
+export function toolSpinner(name: string | undefined): { kind: PixelKind; label: string } {
+  const hit = name ? toolKinds.find(([re]) => re.test(name)) : undefined;
+  return hit ? { kind: hit[1], label: hit[2] } : { kind: "stencil", label: "Thinking" };
 }
 
 /** Suggestions from ui.assistant.suggestions ("a|b|c"). */

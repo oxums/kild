@@ -189,10 +189,14 @@ func (l Limits) Spans(c Claims, rss []*tracepb.ResourceSpans) ([]*telemetryv1.Sp
 		lb := labels(c, rs.Resource)
 		svc := resourceService(rs.Resource)
 		res := l.attrs(rs.Resource.GetAttributes(), l.MaxAttributes, func(k string) bool { return k == "service.name" || strings.HasPrefix(k, "kild.") })
+		ratio := sampleRatio(rs.Resource)
 		for _, ss := range rs.ScopeSpans {
 			for _, s := range ss.Spans {
 				if len(s.TraceId) != 16 || len(s.SpanId) != 8 || s.Name == "" {
 					rejected++
+					continue
+				}
+				if !Sampled(s.TraceId, ratio) { // dropped on purpose (AttrSampleRatio), not rejected
 					continue
 				}
 				start := int64(s.StartTimeUnixNano / 1000)

@@ -64,7 +64,7 @@ var scoped = config.In(config.ScopeWorkspace, config.ScopeProject)
 var (
 	SetEnabled = config.NewBool("coding.enabled", true, scoped, config.GroupOf("Coding"),
 		config.Desc("Coding tasks", "Coding workspaces and headless tasks: an agent edits a repository in a sandbox and opens a pull request."))
-	SetImage = config.NewString("coding.image", "docker.io/library/buildpack-deps:bookworm", scoped, config.GroupOf("Coding"),
+	SetImage = config.NewString("coding.image", "cr.hf.co/lu2000luk/boxes:build-debian", scoped, config.GroupOf("Coding"),
 		config.Desc("Workspace image", "The sandbox image of coding workspaces. It needs git and a shell; add the languages your repositories build with."))
 	SetSetup = config.NewString("coding.setup", "", scoped, config.GroupOf("Coding"),
 		config.Desc("Setup command", "A shell command run in the checkout before the agent starts, e.g. npm ci. Empty: none."))

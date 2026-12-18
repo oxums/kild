@@ -157,8 +157,8 @@ func TestModelsLiveFallbackAndKeys(t *testing.T) {
 	if caps.Models[0].ContextTokens != 1_050_000 {
 		t.Errorf("built-in sizes not merged: %v", caps.Models[0])
 	}
-	// GET /models gives no levels or prices: known ids take the table's, others the instance's levels.
-	if m := caps.Models[0]; m.Note != "$8/M in · $40/M out" || fmt.Sprint(m.EffortLevels) != "[low medium high xhigh max]" {
+	// GET /models gives no levels: known ids take the table's, others the instance's levels (prices are Kild's, from models.dev).
+	if m := caps.Models[0]; m.Note != "" || fmt.Sprint(m.EffortLevels) != "[low medium high xhigh max]" {
 		t.Errorf("per-model note and effort: %q %v", m.Note, m.EffortLevels)
 	}
 	for _, m := range caps.Models {
@@ -188,6 +188,17 @@ func TestModelsLiveFallbackAndKeys(t *testing.T) {
 	fb := aitest.Caps(t, c3, false, "")
 	if !fb.Available || fb.ModelsLive || len(fb.Models) != len(openai.Builtin) {
 		t.Errorf("fallback: %v", fb)
+	}
+
+	// modelsFallback (turned ai/openai-compat instances): the configured models only stand in while listing fails.
+	mine := map[string]any{"models": []map[string]any{{"id": "qwen3-coder"}}, "modelsFallback": true, "defaultModel": "qwen3-coder"}
+	c4, _ := aitest.Start(t, openai.New, cfg(base, mine))
+	if fb := aitest.Caps(t, c4, false, ""); fb.ModelsLive || len(fb.Models) != 1 || fb.Models[0].Id != "qwen3-coder" {
+		t.Errorf("configured fallback while listing fails: %v", fb)
+	}
+	em.failModels.Store(false)
+	if lv := aitest.Caps(t, c4, true, ""); !lv.ModelsLive || !strings.Contains(fmt.Sprint(lv.Models), "gpt-custom") {
+		t.Errorf("live list over the configured fallback: %v", lv)
 	}
 }
 

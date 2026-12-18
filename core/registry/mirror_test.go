@@ -188,13 +188,13 @@ func TestMirrorPruneAndRetention(t *testing.T) {
 func TestMirrorHostsAndChallenge(t *testing.T) {
 	r, _ := newReg(t)
 	hs := MirrorHosts(r.cfg, "127.0.0.1:5100")
-	if len(hs) != 7 || hs[0].Upstream != "docker.io" || !strings.Contains(hs[0].HostsTOML, `[host."http://127.0.0.1:5100/v2/mirror/docker.io"]`) ||
+	if len(hs) != 8 || hs[0].Upstream != "docker.io" || !strings.Contains(hs[0].HostsTOML, `[host."http://127.0.0.1:5100/v2/mirror/docker.io"]`) ||
 		!strings.Contains(hs[0].HostsTOML, "override_path = true") || !strings.Contains(hs[0].Buildkit, `mirrors = ["127.0.0.1:5100/mirror/docker.io"]`) {
 		t.Fatalf("hosts %+v", hs[0])
 	}
 	// One document: every [registry."…"] table at most once, or buildkitd refuses to start.
 	tm := BuildkitTOML(r.cfg, "127.0.0.1:5100", true)
-	if strings.Count(tm, `[registry."127.0.0.1:5100"]`) != 1 || strings.Count(tm, `[registry."docker.io"]`) != 1 || strings.Count(tm, "mirrors = ") != 7 {
+	if strings.Count(tm, `[registry."127.0.0.1:5100"]`) != 1 || strings.Count(tm, `[registry."docker.io"]`) != 1 || strings.Count(tm, "mirrors = ") != 8 {
 		t.Fatalf("buildkitd.toml:\n%s", tm)
 	}
 	if strings.Contains(BuildkitTOML(r.cfg, "127.0.0.1:5100", false), "http = true") {
@@ -204,7 +204,7 @@ func TestMirrorHostsAndChallenge(t *testing.T) {
 	if s != "bearer" || p["realm"] != "https://auth.docker.io/token" || p["service"] != "registry.docker.io" || p["scope"] != "repository:library/nginx:pull" {
 		t.Fatalf("challenge %s %v", s, p)
 	}
-	if ups, errs := Upstreams(r.cfg); len(ups) != 7 || len(errs) != 0 {
+	if ups, errs := Upstreams(r.cfg); len(ups) != 8 || len(errs) != 0 {
 		t.Fatalf("default upstreams %v %v", ups, errs)
 	}
 	_ = time.Second

@@ -8,7 +8,8 @@
 // whose name contains "flaky" rolls back after Deploy.
 import { ApiError } from "@/api/api";
 import type { CacheApi } from "@/cache/api";
-import type { CacheProjectUsage, MirrorUpstream, NodeImage, UpdateEvent, UpdateState } from "@/cache/types";
+import type { CacheProjectUsage, ImagePruneProgress, MirrorUpstream, NodeImage, UpdateEvent, UpdateState } from "@/cache/types";
+import { jsonBytes } from "@/live/frames";
 import { mockServer } from "./index";
 
 const MB = 2 ** 20;
@@ -64,6 +65,12 @@ function createMockCache(): CacheApi {
       ["ghcr.io/acme/web:old-3f2a", 208, false],
     ].map(([ref, mb, inUse]) => ({ ref: ref as string, digest: digest(ref as string), sizeBytes: (mb as number) * MB, createdAt: iso(now - rnd(ref as string) * 30 * 24 * H), inUse: inUse as boolean })),
   };
+  // Sandbox images live in c/gvisor's namespace: one a sandbox runs, one left behind by a deleted sandbox.
+  const env0 = server.state.environments[0];
+  st.images.push(
+    { ref: "cr.hf.co/lu2000luk/boxes:base-alpine", digest: digest("box-alpine"), sizeBytes: 96 * MB, createdAt: iso(now - 3 * H), inUse: true, namespace: "kild-gvisor", sandboxes: env0 ? [{ id: "sandbox_mock1", name: "scratch", projectId: env0.projectId, environmentId: env0.id }] : [] },
+    { ref: "docker.io/library/python:3.13", digest: digest("box-python"), sizeBytes: 1020 * MB, createdAt: iso(now - 5 * 24 * H), inUse: false, namespace: "kild-gvisor" },
+  );
 
   const s = () => server.state;
   const services = (projectId: string) =>
@@ -185,16 +192,31 @@ function createMockCache(): CacheApi {
       return clone({ images, totalBytes: sum(images), inUseBytes: sum(images) - sum(unused), unusedBytes: sum(unused), unused: unused.length });
     },
     async pruneImages() {
-      await sleep(600);
+      // As the server: count what goes, then remove one by one, sending images.prune progress (bigger images take longer).
+      await sleep(500);
       const gone = st.images.filter((i) => !i.inUse);
-      st.images = st.images.filter((i) => i.inUse);
-      return { removed: gone.map((i) => i.ref), reclaimedBytes: gone.reduce((n, x) => n + x.sizeBytes, 0) };
+      const p: ImagePruneProgress = { id: `imgprune_${Date.now().toString(36)}`, state: "running", total: gone.length, done: 0, totalBytes: gone.reduce((n, x) => n + x.sizeBytes, 0), doneBytes: 0 };
+      const emit = () => server.publish("instance", "images.prune", p.id, { case: "json", value: jsonBytes(p) }, false);
+      for (const im of gone) {
+        p.current = im.ref;
+        emit();
+        await sleep(300 + im.sizeBytes / MB);
+        st.images = st.images.filter((i) => i !== im);
+        p.done++;
+        p.doneBytes += im.sizeBytes;
+      }
+      if (gone.length) {
+        Object.assign(p, { state: "done", current: undefined });
+        emit();
+      }
+      return { removed: gone.map((i) => i.ref), reclaimedBytes: p.doneBytes };
     },
-    async removeImage(ref) {
+    async removeImage(ref, namespace) {
       await sleep(250);
-      const im = st.images.find((i) => i.ref === ref);
+      const im = st.images.find((i) => i.ref === ref && (i.namespace ?? "") === (namespace ?? ""));
       if (!im) throw fail(404, "Image not found", "It was already removed; refresh the list.", "image_not_found");
-      if (im.inUse) throw fail(409, "Image in use", "A workload still uses this image. Stop or redeploy that service first.", "image_in_use");
+      if (im.inUse)
+        throw fail(409, "Image in use", "A service or sandbox still runs from this image, and removing it would break that. Redeploy the service onto another image or delete the sandbox, then remove the image. Prune unused skips images in use.", "image_in_use");
       st.images = st.images.filter((i) => i !== im);
     },
     async mirrorHosts() {

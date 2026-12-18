@@ -71,6 +71,8 @@ const (
 	FunctionServiceListProcedure = "/kild.function.v1.FunctionService/List"
 	// FunctionServiceLogsProcedure is the fully-qualified name of the FunctionService's Logs RPC.
 	FunctionServiceLogsProcedure = "/kild.function.v1.FunctionService/Logs"
+	// FunctionServiceSocketProcedure is the fully-qualified name of the FunctionService's Socket RPC.
+	FunctionServiceSocketProcedure = "/kild.function.v1.FunctionService/Socket"
 )
 
 // FunctionServiceClient is a client for the kild.function.v1.FunctionService service.
@@ -89,6 +91,14 @@ type FunctionServiceClient interface {
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
 	// Recent runtime output of one function (console lines, crashes).
 	Logs(context.Context, *connect.Request[v1.LogsRequest]) (*connect.Response[v1.LogsResponse], error)
+	// Isolate tier (capabilities.websocket): one WebSocket session with a
+	// deployed function. The first request is open (the handshake as an HTTP
+	// request); the first response is accepted, or refused with what the
+	// function answered instead of 101. Then frames flow both ways until a
+	// close in either direction; the runner ends the stream after it sends
+	// close. A new version of the function closes the old one's sessions with
+	// 1012 after open.drain_grace_ms.
+	Socket(context.Context) *connect.BidiStreamForClient[v1.SocketRequest, v1.SocketResponse]
 }
 
 // NewFunctionServiceClient constructs a client for the kild.function.v1.FunctionService service. By
@@ -144,6 +154,12 @@ func NewFunctionServiceClient(httpClient connect.HTTPClient, baseURL string, opt
 			connect.WithSchema(functionServiceMethods.ByName("Logs")),
 			connect.WithClientOptions(opts...),
 		),
+		socket: connect.NewClient[v1.SocketRequest, v1.SocketResponse](
+			httpClient,
+			baseURL+FunctionServiceSocketProcedure,
+			connect.WithSchema(functionServiceMethods.ByName("Socket")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -156,6 +172,7 @@ type functionServiceClient struct {
 	remove          *connect.Client[v1.RemoveRequest, v1.RemoveResponse]
 	list            *connect.Client[v1.ListRequest, v1.ListResponse]
 	logs            *connect.Client[v1.LogsRequest, v1.LogsResponse]
+	socket          *connect.Client[v1.SocketRequest, v1.SocketResponse]
 }
 
 // GetCapabilities calls kild.function.v1.FunctionService.GetCapabilities.
@@ -193,6 +210,11 @@ func (c *functionServiceClient) Logs(ctx context.Context, req *connect.Request[v
 	return c.logs.CallUnary(ctx, req)
 }
 
+// Socket calls kild.function.v1.FunctionService.Socket.
+func (c *functionServiceClient) Socket(ctx context.Context) *connect.BidiStreamForClient[v1.SocketRequest, v1.SocketResponse] {
+	return c.socket.CallBidiStream(ctx)
+}
+
 // FunctionServiceHandler is an implementation of the kild.function.v1.FunctionService service.
 type FunctionServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -209,6 +231,14 @@ type FunctionServiceHandler interface {
 	List(context.Context, *connect.Request[v1.ListRequest]) (*connect.Response[v1.ListResponse], error)
 	// Recent runtime output of one function (console lines, crashes).
 	Logs(context.Context, *connect.Request[v1.LogsRequest]) (*connect.Response[v1.LogsResponse], error)
+	// Isolate tier (capabilities.websocket): one WebSocket session with a
+	// deployed function. The first request is open (the handshake as an HTTP
+	// request); the first response is accepted, or refused with what the
+	// function answered instead of 101. Then frames flow both ways until a
+	// close in either direction; the runner ends the stream after it sends
+	// close. A new version of the function closes the old one's sessions with
+	// 1012 after open.drain_grace_ms.
+	Socket(context.Context, *connect.BidiStream[v1.SocketRequest, v1.SocketResponse]) error
 }
 
 // NewFunctionServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -260,6 +290,12 @@ func NewFunctionServiceHandler(svc FunctionServiceHandler, opts ...connect.Handl
 		connect.WithSchema(functionServiceMethods.ByName("Logs")),
 		connect.WithHandlerOptions(opts...),
 	)
+	functionServiceSocketHandler := connect.NewBidiStreamHandler(
+		FunctionServiceSocketProcedure,
+		svc.Socket,
+		connect.WithSchema(functionServiceMethods.ByName("Socket")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.function.v1.FunctionService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case FunctionServiceGetCapabilitiesProcedure:
@@ -276,6 +312,8 @@ func NewFunctionServiceHandler(svc FunctionServiceHandler, opts ...connect.Handl
 			functionServiceListHandler.ServeHTTP(w, r)
 		case FunctionServiceLogsProcedure:
 			functionServiceLogsHandler.ServeHTTP(w, r)
+		case FunctionServiceSocketProcedure:
+			functionServiceSocketHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -311,4 +349,8 @@ func (UnimplementedFunctionServiceHandler) List(context.Context, *connect.Reques
 
 func (UnimplementedFunctionServiceHandler) Logs(context.Context, *connect.Request[v1.LogsRequest]) (*connect.Response[v1.LogsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.function.v1.FunctionService.Logs is not implemented"))
+}
+
+func (UnimplementedFunctionServiceHandler) Socket(context.Context, *connect.BidiStream[v1.SocketRequest, v1.SocketResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.function.v1.FunctionService.Socket is not implemented"))
 }

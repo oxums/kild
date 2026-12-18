@@ -209,6 +209,9 @@ type Ops interface {
 	TransitionDeployment(ctx context.Context, id string, from, to domain.DeploymentState, step, message string) (*domain.Deployment, error)
 	// UpdateDeploymentProgress sets step, attempt, lease and message without a state change.
 	UpdateDeploymentProgress(ctx context.Context, d *domain.Deployment) error
+	// SetDeploymentSnapshot replaces an unfinished deployment's snapshot: a
+	// function's code, fetched while it builds (D121). Nothing else changes it.
+	SetDeploymentSnapshot(ctx context.Context, id string, snapshot json.RawMessage) error
 	ListDeploymentTransitions(ctx context.Context, deploymentID string) ([]*domain.DeploymentTransition, error)
 	// LatestDeployments returns the newest deployment per resource of an environment, one query.
 	LatestDeployments(ctx context.Context, envID string) (map[string]*domain.Deployment, error)

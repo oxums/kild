@@ -88,7 +88,7 @@ export function Select<T extends string>({
               <Base.Value className={cn("min-w-0 truncate", !cur && "text-fg-subtle")}>{() => cur?.label ?? placeholder}</Base.Value>
               {cur && <Badge it={cur} />}
             </span>
-            {cur?.description && <span className="truncate text-2xs text-fg-subtle">{cur.description}</span>}
+            {cur?.description && <span className="truncate text-2xs leading-4 text-fg-subtle">{cur.description}</span>}
           </span>
         ) : (
           <Base.Value className={cn("min-w-0 flex-1 truncate", !cur && "text-fg-subtle")}>{() => cur?.label ?? placeholder}</Base.Value>

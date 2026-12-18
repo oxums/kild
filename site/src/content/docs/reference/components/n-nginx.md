@@ -37,6 +37,7 @@ Set on the component instance (Settings › Components).
 | `acmeEmail` | string | `""` | ACME e-mail: Where the CA sends expiry warnings. Optional. |
 | `acmeCa` | string | `"https://acme-v02.api.letsencrypt.org/directory"` | ACME directory (advanced) |
 | `internalSuffixes` | array | `[".localhost",".internal",".local",".test",".home.arpa"]` | Internal suffixes: Names ending in these get a self-signed certificate, never ACME. (advanced) |
+| `plainHttpSuffixes` | array | `[".localhost"]` | Also over plain HTTP: Names ending in these are served over plain HTTP too, with no redirect to HTTPS, so they open before their certificate is trusted. Browsers treat http://*.localhost as a secure context. Empty: always redirect. (advanced) |
 | `httpPort` | integer | `80` | HTTP port (range 1 – 65535) |
 | `httpsPort` | integer | `443` | HTTPS port (range 1 – 65535) |
 | `bindHost` | string | `""` | Listen address: Empty: every address of this host. (advanced) |

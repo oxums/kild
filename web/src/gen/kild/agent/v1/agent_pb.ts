@@ -26,7 +26,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/agent/v1/agent.proto.
  */
 export const file_kild_agent_v1_agent: GenFile = /*@__PURE__*/
-  fileDesc("ChlraWxkL2FnZW50L3YxL2FnZW50LnByb3RvEg1raWxkLmFnZW50LnYxIj4KBUNoZWNrEgwKBG5hbWUYASABKAkSCgoCb2sYAiABKAgSDgoGZGV0YWlsGAMgASgJEgsKA2ZpeBgEIAEoCSIQCg5HZXRJbmZvUmVxdWVzdCLGAQoPR2V0SW5mb1Jlc3BvbnNlEg8KB3ZlcnNpb24YASABKAkSCgoCb3MYAiABKAkSDgoGa2VybmVsGAMgASgJEjUKDGFyY2hpdGVjdHVyZRgEIAEoDjIfLmtpbGQuY29udGFpbmVyLnYxLkFyY2hpdGVjdHVyZRIQCghob3N0bmFtZRgFIAEoCRIkCgZjaGVja3MYBiADKAsyFC5raWxkLmFnZW50LnYxLkNoZWNrEhcKD2ltYWdlX25hbWVzcGFjZRgHIAEoCSIyCgxSZWdpc3RyeUF1dGgSEAoIdXNlcm5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkigQEKEFB1bGxJbWFnZVJlcXVlc3QSCwoDcmVmGAEgASgJEjUKDGFyY2hpdGVjdHVyZRgCIAEoDjIfLmtpbGQuY29udGFpbmVyLnYxLkFyY2hpdGVjdHVyZRIpCgRhdXRoGAMgASgLMhsua2lsZC5hZ2VudC52MS5SZWdpc3RyeUF1dGgilwEKBUltYWdlEgsKA3JlZhgBIAEoCRIOCgZkaWdlc3QYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBBIVCg1jcmVhdGVkX2F0X21zGAQgASgDEjYKDWFyY2hpdGVjdHVyZXMYBSADKA4yHy5raWxkLmNvbnRhaW5lci52MS5BcmNoaXRlY3R1cmUSDgoGaW5fdXNlGAYgASgIInEKEVB1bGxJbWFnZVJlc3BvbnNlEg4KBnN0YXR1cxgBIAEoCRISCgpkb25lX2J5dGVzGAIgASgEEhMKC3RvdGFsX2J5dGVzGAMgASgEEiMKBWltYWdlGAQgASgLMhQua2lsZC5hZ2VudC52MS5JbWFnZSITChFMaXN0SW1hZ2VzUmVxdWVzdCI6ChJMaXN0SW1hZ2VzUmVzcG9uc2USJAoGaW1hZ2VzGAEgAygLMhQua2lsZC5hZ2VudC52MS5JbWFnZSIhChJSZW1vdmVJbWFnZVJlcXVlc3QSCwoDcmVmGAEgASgJIhUKE1JlbW92ZUltYWdlUmVzcG9uc2UiRwoSUHJ1bmVJbWFnZXNSZXF1ZXN0EgwKBGtlZXAYASADKAkSEgoKbWluX2FnZV9tcxgCIAEoAxIPCgdkcnlfcnVuGAMgASgIIj8KE1BydW5lSW1hZ2VzUmVzcG9uc2USDwoHcmVtb3ZlZBgBIAMoCRIXCg9yZWNsYWltZWRfYnl0ZXMYAiABKAQilwEKEUNvbXBvbmVudEluc3RhbmNlEgwKBG5hbWUYASABKAkSEQoJY29tcG9uZW50GAIgASgJEg0KBXN0YXRlGAMgASgJEg4KBnJlYXNvbhgEIAEoCRIPCgdoZWFsdGh5GAUgASgIEgwKBGtpbmQYBiABKAkSDgoGY29uZmlnGAcgASgMEhMKC3NlY3JldHNfc2V0GAggAygJIhcKFUxpc3RDb21wb25lbnRzUmVxdWVzdCJOChZMaXN0Q29tcG9uZW50c1Jlc3BvbnNlEjQKCmNvbXBvbmVudHMYASADKAsyIC5raWxkLmFnZW50LnYxLkNvbXBvbmVudEluc3RhbmNlIkYKE1B1dENvbXBvbmVudFJlcXVlc3QSDAoEbmFtZRgBIAEoCRIRCgljb21wb25lbnQYAiABKAkSDgoGY29uZmlnGAMgASgMIksKFFB1dENvbXBvbmVudFJlc3BvbnNlEjMKCWNvbXBvbmVudBgBIAEoCzIgLmtpbGQuYWdlbnQudjEuQ29tcG9uZW50SW5zdGFuY2Uy4QQKDEFnZW50U2VydmljZRJICgdHZXRJbmZvEh0ua2lsZC5hZ2VudC52MS5HZXRJbmZvUmVxdWVzdBoeLmtpbGQuYWdlbnQudjEuR2V0SW5mb1Jlc3BvbnNlElAKCVB1bGxJbWFnZRIfLmtpbGQuYWdlbnQudjEuUHVsbEltYWdlUmVxdWVzdBogLmtpbGQuYWdlbnQudjEuUHVsbEltYWdlUmVzcG9uc2UwARJRCgpMaXN0SW1hZ2VzEiAua2lsZC5hZ2VudC52MS5MaXN0SW1hZ2VzUmVxdWVzdBohLmtpbGQuYWdlbnQudjEuTGlzdEltYWdlc1Jlc3BvbnNlElQKC1JlbW92ZUltYWdlEiEua2lsZC5hZ2VudC52MS5SZW1vdmVJbWFnZVJlcXVlc3QaIi5raWxkLmFnZW50LnYxLlJlbW92ZUltYWdlUmVzcG9uc2USVAoLUHJ1bmVJbWFnZXMSIS5raWxkLmFnZW50LnYxLlBydW5lSW1hZ2VzUmVxdWVzdBoiLmtpbGQuYWdlbnQudjEuUHJ1bmVJbWFnZXNSZXNwb25zZRJdCg5MaXN0Q29tcG9uZW50cxIkLmtpbGQuYWdlbnQudjEuTGlzdENvbXBvbmVudHNSZXF1ZXN0GiUua2lsZC5hZ2VudC52MS5MaXN0Q29tcG9uZW50c1Jlc3BvbnNlElcKDFB1dENvbXBvbmVudBIiLmtpbGQuYWdlbnQudjEuUHV0Q29tcG9uZW50UmVxdWVzdBojLmtpbGQuYWdlbnQudjEuUHV0Q29tcG9uZW50UmVzcG9uc2VCNVozZ2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9hZ2VudC92MTthZ2VudHYxYgZwcm90bzM", [file_kild_container_v1_container]);
+  fileDesc("ChlraWxkL2FnZW50L3YxL2FnZW50LnByb3RvEg1raWxkLmFnZW50LnYxIj4KBUNoZWNrEgwKBG5hbWUYASABKAkSCgoCb2sYAiABKAgSDgoGZGV0YWlsGAMgASgJEgsKA2ZpeBgEIAEoCSIQCg5HZXRJbmZvUmVxdWVzdCLGAQoPR2V0SW5mb1Jlc3BvbnNlEg8KB3ZlcnNpb24YASABKAkSCgoCb3MYAiABKAkSDgoGa2VybmVsGAMgASgJEjUKDGFyY2hpdGVjdHVyZRgEIAEoDjIfLmtpbGQuY29udGFpbmVyLnYxLkFyY2hpdGVjdHVyZRIQCghob3N0bmFtZRgFIAEoCRIkCgZjaGVja3MYBiADKAsyFC5raWxkLmFnZW50LnYxLkNoZWNrEhcKD2ltYWdlX25hbWVzcGFjZRgHIAEoCSIyCgxSZWdpc3RyeUF1dGgSEAoIdXNlcm5hbWUYASABKAkSEAoIcGFzc3dvcmQYAiABKAkigQEKEFB1bGxJbWFnZVJlcXVlc3QSCwoDcmVmGAEgASgJEjUKDGFyY2hpdGVjdHVyZRgCIAEoDjIfLmtpbGQuY29udGFpbmVyLnYxLkFyY2hpdGVjdHVyZRIpCgRhdXRoGAMgASgLMhsua2lsZC5hZ2VudC52MS5SZWdpc3RyeUF1dGgivQEKBUltYWdlEgsKA3JlZhgBIAEoCRIOCgZkaWdlc3QYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBBIVCg1jcmVhdGVkX2F0X21zGAQgASgDEjYKDWFyY2hpdGVjdHVyZXMYBSADKA4yHy5raWxkLmNvbnRhaW5lci52MS5BcmNoaXRlY3R1cmUSDgoGaW5fdXNlGAYgASgIEhEKCW5hbWVzcGFjZRgHIAEoCRIRCgl3b3JrbG9hZHMYCCADKAkicQoRUHVsbEltYWdlUmVzcG9uc2USDgoGc3RhdHVzGAEgASgJEhIKCmRvbmVfYnl0ZXMYAiABKAQSEwoLdG90YWxfYnl0ZXMYAyABKAQSIwoFaW1hZ2UYBCABKAsyFC5raWxkLmFnZW50LnYxLkltYWdlIhMKEUxpc3RJbWFnZXNSZXF1ZXN0IjoKEkxpc3RJbWFnZXNSZXNwb25zZRIkCgZpbWFnZXMYASADKAsyFC5raWxkLmFnZW50LnYxLkltYWdlIjQKElJlbW92ZUltYWdlUmVxdWVzdBILCgNyZWYYASABKAkSEQoJbmFtZXNwYWNlGAIgASgJIhUKE1JlbW92ZUltYWdlUmVzcG9uc2UiRwoSUHJ1bmVJbWFnZXNSZXF1ZXN0EgwKBGtlZXAYASADKAkSEgoKbWluX2FnZV9tcxgCIAEoAxIPCgdkcnlfcnVuGAMgASgIImUKE1BydW5lSW1hZ2VzUmVzcG9uc2USDwoHcmVtb3ZlZBgBIAMoCRIXCg9yZWNsYWltZWRfYnl0ZXMYAiABKAQSJAoGaW5fdXNlGAMgAygLMhQua2lsZC5hZ2VudC52MS5JbWFnZSKXAQoRQ29tcG9uZW50SW5zdGFuY2USDAoEbmFtZRgBIAEoCRIRCgljb21wb25lbnQYAiABKAkSDQoFc3RhdGUYAyABKAkSDgoGcmVhc29uGAQgASgJEg8KB2hlYWx0aHkYBSABKAgSDAoEa2luZBgGIAEoCRIOCgZjb25maWcYByABKAwSEwoLc2VjcmV0c19zZXQYCCADKAkiFwoVTGlzdENvbXBvbmVudHNSZXF1ZXN0Ik4KFkxpc3RDb21wb25lbnRzUmVzcG9uc2USNAoKY29tcG9uZW50cxgBIAMoCzIgLmtpbGQuYWdlbnQudjEuQ29tcG9uZW50SW5zdGFuY2UiRgoTUHV0Q29tcG9uZW50UmVxdWVzdBIMCgRuYW1lGAEgASgJEhEKCWNvbXBvbmVudBgCIAEoCRIOCgZjb25maWcYAyABKAwiSwoUUHV0Q29tcG9uZW50UmVzcG9uc2USMwoJY29tcG9uZW50GAEgASgLMiAua2lsZC5hZ2VudC52MS5Db21wb25lbnRJbnN0YW5jZSImChZEZWxldGVDb21wb25lbnRSZXF1ZXN0EgwKBG5hbWUYASABKAkiGQoXRGVsZXRlQ29tcG9uZW50UmVzcG9uc2UiPQoYQ2hlY2tSZXF1aXJlbWVudHNSZXF1ZXN0EhIKCmNvbXBvbmVudHMYASADKAkSDQoFZnJlc2gYAiABKAgijAEKCUhvc3RGYWN0cxIMCgRnb29zGAEgASgJEgwKBGFyY2gYAiABKAkSDQoFb3NfaWQYAyABKAkSDwoHb3NfbGlrZRgEIAMoCRIPCgdvc19uYW1lGAUgASgJEhIKCm9zX3ZlcnNpb24YBiABKAkSDAoEcm9vdBgHIAEoCBIQCghtYW5hZ2VycxgIIAMoCSJdChBSZXF1aXJlbWVudEZvdW5kEgwKBG5hbWUYASABKAkSCwoDbWV0GAIgASgIEgwKBHBhdGgYAyABKAkSDwoHdmVyc2lvbhgEIAEoCRIPCgdwcm9ibGVtGAUgASgJImkKFUNvbXBvbmVudFJlcXVpcmVtZW50cxIRCgljb21wb25lbnQYASABKAkSLgoFZm91bmQYAiADKAsyHy5raWxkLmFnZW50LnYxLlJlcXVpcmVtZW50Rm91bmQSDQoFZXJyb3IYAyABKAkifgoZQ2hlY2tSZXF1aXJlbWVudHNSZXNwb25zZRInCgVmYWN0cxgBIAEoCzIYLmtpbGQuYWdlbnQudjEuSG9zdEZhY3RzEjgKCmNvbXBvbmVudHMYAiADKAsyJC5raWxkLmFnZW50LnYxLkNvbXBvbmVudFJlcXVpcmVtZW50czKrBgoMQWdlbnRTZXJ2aWNlEkgKB0dldEluZm8SHS5raWxkLmFnZW50LnYxLkdldEluZm9SZXF1ZXN0Gh4ua2lsZC5hZ2VudC52MS5HZXRJbmZvUmVzcG9uc2USUAoJUHVsbEltYWdlEh8ua2lsZC5hZ2VudC52MS5QdWxsSW1hZ2VSZXF1ZXN0GiAua2lsZC5hZ2VudC52MS5QdWxsSW1hZ2VSZXNwb25zZTABElEKCkxpc3RJbWFnZXMSIC5raWxkLmFnZW50LnYxLkxpc3RJbWFnZXNSZXF1ZXN0GiEua2lsZC5hZ2VudC52MS5MaXN0SW1hZ2VzUmVzcG9uc2USVAoLUmVtb3ZlSW1hZ2USIS5raWxkLmFnZW50LnYxLlJlbW92ZUltYWdlUmVxdWVzdBoiLmtpbGQuYWdlbnQudjEuUmVtb3ZlSW1hZ2VSZXNwb25zZRJUCgtQcnVuZUltYWdlcxIhLmtpbGQuYWdlbnQudjEuUHJ1bmVJbWFnZXNSZXF1ZXN0GiIua2lsZC5hZ2VudC52MS5QcnVuZUltYWdlc1Jlc3BvbnNlEl0KDkxpc3RDb21wb25lbnRzEiQua2lsZC5hZ2VudC52MS5MaXN0Q29tcG9uZW50c1JlcXVlc3QaJS5raWxkLmFnZW50LnYxLkxpc3RDb21wb25lbnRzUmVzcG9uc2USVwoMUHV0Q29tcG9uZW50EiIua2lsZC5hZ2VudC52MS5QdXRDb21wb25lbnRSZXF1ZXN0GiMua2lsZC5hZ2VudC52MS5QdXRDb21wb25lbnRSZXNwb25zZRJgCg9EZWxldGVDb21wb25lbnQSJS5raWxkLmFnZW50LnYxLkRlbGV0ZUNvbXBvbmVudFJlcXVlc3QaJi5raWxkLmFnZW50LnYxLkRlbGV0ZUNvbXBvbmVudFJlc3BvbnNlEmYKEUNoZWNrUmVxdWlyZW1lbnRzEicua2lsZC5hZ2VudC52MS5DaGVja1JlcXVpcmVtZW50c1JlcXVlc3QaKC5raWxkLmFnZW50LnYxLkNoZWNrUmVxdWlyZW1lbnRzUmVzcG9uc2VCNVozZ2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9hZ2VudC92MTthZ2VudHYxYgZwcm90bzM", [file_kild_container_v1_container]);
 
 /**
  * @generated from message kild.agent.v1.Check
@@ -228,6 +228,23 @@ export type Image = Message<"kild.agent.v1.Image"> & {
    * @generated from field: bool in_use = 6;
    */
   inUse: boolean;
+
+  /**
+   * The containerd namespace it is in: empty for the agent's own
+   * (agent.containerd.namespace), else a c/gvisor (or other c/container-
+   * flavoured) instance's, such as kild-gvisor where sandboxes run.
+   *
+   * @generated from field: string namespace = 7;
+   */
+  namespace: string;
+
+  /**
+   * Workload ids (the kild.workload-id label) of the containers that use it;
+   * a sandbox's workload id is its sandbox id.
+   *
+   * @generated from field: repeated string workloads = 8;
+   */
+  workloads: string[];
 };
 
 /**
@@ -311,6 +328,13 @@ export type RemoveImageRequest = Message<"kild.agent.v1.RemoveImageRequest"> & {
    * @generated from field: string ref = 1;
    */
   ref: string;
+
+  /**
+   * as ListImages reports it; empty: the agent's own. Only namespaces ListImages lists.
+   *
+   * @generated from field: string namespace = 2;
+   */
+  namespace: string;
 };
 
 /**
@@ -379,6 +403,13 @@ export type PruneImagesResponse = Message<"kild.agent.v1.PruneImagesResponse"> &
    * @generated from field: uint64 reclaimed_bytes = 2;
    */
   reclaimedBytes: bigint;
+
+  /**
+   * Kept because a workload (a service's or a sandbox's) uses them; namespace and workloads set.
+   *
+   * @generated from field: repeated kild.agent.v1.Image in_use = 3;
+   */
+  inUse: Image[];
 };
 
 /**
@@ -529,6 +560,226 @@ export const PutComponentResponseSchema: GenMessage<PutComponentResponse> = /*@_
   messageDesc(file_kild_agent_v1_agent, 17);
 
 /**
+ * @generated from message kild.agent.v1.DeleteComponentRequest
+ */
+export type DeleteComponentRequest = Message<"kild.agent.v1.DeleteComponentRequest"> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message kild.agent.v1.DeleteComponentRequest.
+ * Use `create(DeleteComponentRequestSchema)` to create a new message.
+ */
+export const DeleteComponentRequestSchema: GenMessage<DeleteComponentRequest> = /*@__PURE__*/
+  messageDesc(file_kild_agent_v1_agent, 18);
+
+/**
+ * @generated from message kild.agent.v1.DeleteComponentResponse
+ */
+export type DeleteComponentResponse = Message<"kild.agent.v1.DeleteComponentResponse"> & {
+};
+
+/**
+ * Describes the message kild.agent.v1.DeleteComponentResponse.
+ * Use `create(DeleteComponentResponseSchema)` to create a new message.
+ */
+export const DeleteComponentResponseSchema: GenMessage<DeleteComponentResponse> = /*@__PURE__*/
+  messageDesc(file_kild_agent_v1_agent, 19);
+
+/**
+ * @generated from message kild.agent.v1.CheckRequirementsRequest
+ */
+export type CheckRequirementsRequest = Message<"kild.agent.v1.CheckRequirementsRequest"> & {
+  /**
+   * host-side component ids; empty: every one the agent runs
+   *
+   * @generated from field: repeated string components = 1;
+   */
+  components: string[];
+
+  /**
+   * skip the agent's short cache (component.requirements.cache_ttl)
+   *
+   * @generated from field: bool fresh = 2;
+   */
+  fresh: boolean;
+};
+
+/**
+ * Describes the message kild.agent.v1.CheckRequirementsRequest.
+ * Use `create(CheckRequirementsRequestSchema)` to create a new message.
+ */
+export const CheckRequirementsRequestSchema: GenMessage<CheckRequirementsRequest> = /*@__PURE__*/
+  messageDesc(file_kild_agent_v1_agent, 20);
+
+/**
+ * What decides which install recipe fits this host.
+ *
+ * @generated from message kild.agent.v1.HostFacts
+ */
+export type HostFacts = Message<"kild.agent.v1.HostFacts"> & {
+  /**
+   * @generated from field: string goos = 1;
+   */
+  goos: string;
+
+  /**
+   * GOARCH
+   *
+   * @generated from field: string arch = 2;
+   */
+  arch: string;
+
+  /**
+   * os-release ID: "debian", "ubuntu", "fedora", "alpine"
+   *
+   * @generated from field: string os_id = 3;
+   */
+  osId: string;
+
+  /**
+   * os-release ID_LIKE
+   *
+   * @generated from field: repeated string os_like = 4;
+   */
+  osLike: string[];
+
+  /**
+   * PRETTY_NAME
+   *
+   * @generated from field: string os_name = 5;
+   */
+  osName: string;
+
+  /**
+   * VERSION_ID
+   *
+   * @generated from field: string os_version = 6;
+   */
+  osVersion: string;
+
+  /**
+   * the checking process runs as root
+   *
+   * @generated from field: bool root = 7;
+   */
+  root: boolean;
+
+  /**
+   * package managers and installers on PATH: "apt-get", "dnf", "brew", "curl"…
+   *
+   * @generated from field: repeated string managers = 8;
+   */
+  managers: string[];
+};
+
+/**
+ * Describes the message kild.agent.v1.HostFacts.
+ * Use `create(HostFactsSchema)` to create a new message.
+ */
+export const HostFactsSchema: GenMessage<HostFacts> = /*@__PURE__*/
+  messageDesc(file_kild_agent_v1_agent, 21);
+
+/**
+ * @generated from message kild.agent.v1.RequirementFound
+ */
+export type RequirementFound = Message<"kild.agent.v1.RequirementFound"> & {
+  /**
+   * the requirement's name
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: bool met = 2;
+   */
+  met: boolean;
+
+  /**
+   * where it was found
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+
+  /**
+   * when the requirement checks one
+   *
+   * @generated from field: string version = 4;
+   */
+  version: string;
+
+  /**
+   * when not met: what is wrong ("not on PATH", "1.2 is older than 1.4")
+   *
+   * @generated from field: string problem = 5;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message kild.agent.v1.RequirementFound.
+ * Use `create(RequirementFoundSchema)` to create a new message.
+ */
+export const RequirementFoundSchema: GenMessage<RequirementFound> = /*@__PURE__*/
+  messageDesc(file_kild_agent_v1_agent, 22);
+
+/**
+ * @generated from message kild.agent.v1.ComponentRequirements
+ */
+export type ComponentRequirements = Message<"kild.agent.v1.ComponentRequirements"> & {
+  /**
+   * @generated from field: string component = 1;
+   */
+  component: string;
+
+  /**
+   * @generated from field: repeated kild.agent.v1.RequirementFound found = 2;
+   */
+  found: RequirementFound[];
+
+  /**
+   * the component could not be described, so nothing was checked
+   *
+   * @generated from field: string error = 3;
+   */
+  error: string;
+};
+
+/**
+ * Describes the message kild.agent.v1.ComponentRequirements.
+ * Use `create(ComponentRequirementsSchema)` to create a new message.
+ */
+export const ComponentRequirementsSchema: GenMessage<ComponentRequirements> = /*@__PURE__*/
+  messageDesc(file_kild_agent_v1_agent, 23);
+
+/**
+ * @generated from message kild.agent.v1.CheckRequirementsResponse
+ */
+export type CheckRequirementsResponse = Message<"kild.agent.v1.CheckRequirementsResponse"> & {
+  /**
+   * @generated from field: kild.agent.v1.HostFacts facts = 1;
+   */
+  facts?: HostFacts | undefined;
+
+  /**
+   * @generated from field: repeated kild.agent.v1.ComponentRequirements components = 2;
+   */
+  components: ComponentRequirements[];
+};
+
+/**
+ * Describes the message kild.agent.v1.CheckRequirementsResponse.
+ * Use `create(CheckRequirementsResponseSchema)` to create a new message.
+ */
+export const CheckRequirementsResponseSchema: GenMessage<CheckRequirementsResponse> = /*@__PURE__*/
+  messageDesc(file_kild_agent_v1_agent, 24);
+
+/**
  * @generated from service kild.agent.v1.AgentService
  */
 export const AgentService: GenService<{
@@ -554,6 +805,8 @@ export const AgentService: GenService<{
     output: typeof PullImageResponseSchema;
   },
   /**
+   * The agent's namespace and those of its c/container-flavoured instances (c/gvisor).
+   *
    * @generated from rpc kild.agent.v1.AgentService.ListImages
    */
   listImages: {
@@ -572,7 +825,7 @@ export const AgentService: GenService<{
     output: typeof RemoveImageResponseSchema;
   },
   /**
-   * Deletes images no workload uses, not listed in keep, older than min_age.
+   * Deletes images no workload uses, not listed in keep, older than min_age, in every namespace ListImages lists.
    *
    * @generated from rpc kild.agent.v1.AgentService.PruneImages
    */
@@ -600,6 +853,28 @@ export const AgentService: GenService<{
     methodKind: "unary";
     input: typeof PutComponentRequestSchema;
     output: typeof PutComponentResponseSchema;
+  },
+  /**
+   * Stop and delete one; refuses the default instances (container, dir, bridge) with FailedPrecondition.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.DeleteComponent
+   */
+  deleteComponent: {
+    methodKind: "unary";
+    input: typeof DeleteComponentRequestSchema;
+    output: typeof DeleteComponentResponseSchema;
+  },
+  /**
+   * Whether this host has the programs its host-side components declare (D114): host facts, and per
+   * component each requirement found or not. Only components the agent runs, from their own declarations;
+   * it looks programs up and runs a declared version check, never a command the caller sent.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.CheckRequirements
+   */
+  checkRequirements: {
+    methodKind: "unary";
+    input: typeof CheckRequirementsRequestSchema;
+    output: typeof CheckRequirementsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_agent_v1_agent, 0);

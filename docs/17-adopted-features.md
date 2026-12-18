@@ -79,6 +79,7 @@ Off by default.
 - Used for start order when an environment is applied, booted, woken or restored, and reversed for stopping.
 - A sleeping dependency is woken first.
 - Cycles are rejected when the change is staged.
+- Deleting a resource others wait for is caught when the delete is staged, not at Deploy: the API answers 409 `has_dependents` with the waiting resources in `dependents`, and `removeDependencies: true` (on the delete or the bulk delete) drops the dependency from them in the same draft. The dashboard asks first, listing each one and what it waits for ("Remove the dependency and delete"); Undo restores both. A multi-delete runs dependents first, so a set that waits on itself needs no prompt.
 - A dependency that failed with nothing of it running fails its waiting dependents at once, transitively, naming it ("MinIO failed, so this didn't start"); the card shows "MinIO failed". When it runs again, they redeploy by themselves (D80). `gates.dependencies.on_failure: wait` keeps waiting instead; `gates.dependencies.redeploy` off leaves redeploying to you.
 - Drawn as its own arrow style on the canvas. A variable reference to another service suggests the dependency with one click.
 

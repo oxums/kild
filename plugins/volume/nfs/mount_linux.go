@@ -3,6 +3,7 @@ package nfs
 import (
 	"context"
 	"fmt"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"os"
 	"os/exec"
 )
@@ -23,7 +24,7 @@ func mountAt(mp string) (fstype, source string, ok bool) {
 func mountNFS(ctx context.Context, c Config, mp string) error {
 	if _, err := exec.LookPath("mount.nfs"); err != nil {
 		if _, err2 := os.Stat("/sbin/mount.nfs"); err2 != nil {
-			return fmt.Errorf("the NFS client is not installed (no mount.nfs). Install it: apt-get install -y nfs-common (Debian/Ubuntu) or dnf install -y nfs-utils (Fedora/RHEL), then save these settings again")
+			return fmt.Errorf("the NFS client is not installed (no mount.nfs). %s; then save these settings again", hostreq.NFS.Fix())
 		}
 	}
 	if err := os.MkdirAll(mp, 0o755); err != nil {

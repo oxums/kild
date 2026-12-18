@@ -87,7 +87,7 @@ The sandbox image of coding workspaces. It needs git and a shell; add the langua
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"docker.io/library/buildpack-deps:bookworm"` |
+| Default | `"cr.hf.co/lu2000luk/boxes:build-debian"` |
 | Scopes | instance, workspace, project |
 | Environment | `KILD_CODING_IMAGE` |
 

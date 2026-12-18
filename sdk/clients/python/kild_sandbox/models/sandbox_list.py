@@ -11,6 +11,7 @@ from ..types import UNSET, Unset
 from typing import cast
 
 if TYPE_CHECKING:
+  from ..models.defaults import Defaults
   from ..models.sandbox import Sandbox
 
 
@@ -25,9 +26,11 @@ T = TypeVar("T", bound="SandboxList")
 class SandboxList:
     """ 
         Attributes:
+            defaults (Defaults):
             items (list[Sandbox] | None):
      """
 
+    defaults: Defaults
     items: list[Sandbox] | None
 
 
@@ -35,7 +38,10 @@ class SandboxList:
 
 
     def to_dict(self) -> dict[str, Any]:
+        from ..models.defaults import Defaults
         from ..models.sandbox import Sandbox
+        defaults = self.defaults.to_dict()
+
         items: list[dict[str, Any]] | None
         if isinstance(self.items, list):
             items = []
@@ -51,6 +57,7 @@ class SandboxList:
         field_dict: dict[str, Any] = {}
 
         field_dict.update({
+            "defaults": defaults,
             "items": items,
         })
 
@@ -60,8 +67,14 @@ class SandboxList:
 
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
+        from ..models.defaults import Defaults
         from ..models.sandbox import Sandbox
         d = dict(src_dict)
+        defaults = Defaults.from_dict(d.pop("defaults"))
+
+
+
+
         def _parse_items(data: object) -> list[Sandbox] | None:
             if data is None:
                 return data
@@ -86,6 +99,7 @@ class SandboxList:
 
 
         sandbox_list = cls(
+            defaults=defaults,
             items=items,
         )
 

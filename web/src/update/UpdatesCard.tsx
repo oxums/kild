@@ -28,7 +28,7 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
 import { SpinnerAtom, SpinnerClassic } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
-import { Tip } from "@/ui/tooltip";
+import { Tip, Truncated } from "@/ui/tooltip";
 import { updates } from "./api";
 import { commandOf, notesPreview, previousVersion, progressOf, STEPS, stepIndex, viewOf } from "./logic";
 import type { Channel, UpdateError, UpdateStatus } from "./types";
@@ -397,7 +397,7 @@ function HistoryList({ s }: { s: UpdateStatus }) {
           </span>
           {h.error && (
             <Tip content={[h.error.what, h.error.why].filter(Boolean).join(": ")}>
-              <span className="truncate">{h.error.what}</span>
+              <Truncated>{h.error.what}</Truncated>
             </Tip>
           )}
           <span className="flex-1" />

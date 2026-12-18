@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"strings"
 
 	"connectrpc.com/connect"
 
@@ -62,7 +63,7 @@ func (m *Manager) attach(ctx context.Context, rec *record) (*containerv1.Network
 	if err != nil {
 		return nil, backendErr("create the sandbox network", id, err)
 	}
-	att, err := n.Attach(ctx, connect.NewRequest(&networkv1.AttachRequest{NetworkId: netID, WorkloadId: rec.ID, Aliases: []string{rec.ID},
+	att, err := n.Attach(ctx, connect.NewRequest(&networkv1.AttachRequest{NetworkId: netID, WorkloadId: rec.ID, Aliases: []string{rec.ID, hostname(rec.ID)},
 		Kind: networkv1.AttachmentKind_ATTACHMENT_KIND_NETNS, Egress: egress}))
 	if err != nil {
 		return nil, backendErr("attach the network", id, err)
@@ -72,7 +73,7 @@ func (m *Manager) attach(ctx context.Context, rec *record) (*containerv1.Network
 	if path == "" {
 		return nil, nil
 	}
-	join := &containerv1.NetworkJoin{NetnsPath: path, Hostname: rec.ID}
+	join := &containerv1.NetworkJoin{NetnsPath: path, Hostname: hostname(rec.ID)}
 	nw := ens.Msg.GetNetwork()
 	if nw.GetDns() != "" {
 		join.DnsServers = []string{nw.GetDns()}
@@ -99,3 +100,6 @@ func (m *Manager) detach(ctx context.Context, rec *record) {
 		m.log.Warn("sandbox: detaching its network", "sandbox", rec.ID, "attachment", rec.Attachment, "err", err)
 	}
 }
+
+// hostname is id as a valid hostname: ids carry "_", which hostnames may not.
+func hostname(id string) string { return strings.ReplaceAll(id, "_", "-") }

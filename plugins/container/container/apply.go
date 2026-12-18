@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -162,6 +163,26 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	if err != nil {
 		return err
 	}
+	var saved *checkpointRecord // create from a snapshot (D90): fail before the pull when it cannot restore
+	pinned := false
+	if r := o.spec.RestoreFrom; r != "" {
+		if saved, err = b.loadCheckpoint(r); err != nil {
+			return err
+		}
+		if c.UserNamespaces {
+			return fmt.Errorf("this backend cannot start a workload from checkpoint %s while userNamespaces is on: each workload gets its own ID range, so the restored one never matches the saved one. "+
+				"Turn off userNamespaces in this backend's settings, or start from the image instead", r)
+		}
+		// Its tag moved, or the image was pruned: start the image the checkpoint ran, not what the tag names now.
+		if d := saved.ImageDigest; d != "" && o.spec.GetImage().GetDigest() == "" {
+			if have, err := cl.GetImage(ctx, ref); err != nil || have.Target().Digest.String() != d {
+				if ref, err = image.WithDigest(ref, d); err != nil {
+					return err
+				}
+				pinned = true
+			}
+		}
+	}
 	b.mu.Lock()
 	imgs, rt, ids := b.images, b.runtime, b.ids
 	b.mu.Unlock()
@@ -170,6 +191,10 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	img, err := imgs.Ensure(ctx, ref, ociArch(o.spec.Architecture), nil, func(p image.Progress) { b.setPull(o.handle, pullOf(ref, start, p), false) })
 	if err != nil {
 		b.failPull(o.handle, err)
+		if pinned {
+			return fmt.Errorf("the image %s changed since this snapshot, and the one it was saved with (%s) is not on this node and could not be pulled: %w. "+
+				"If the registry no longer has it, start from the image instead", o.spec.GetImage().GetRef(), saved.ImageDigest, err)
+		}
 		return err
 	}
 	b.sysLog(o.handle, fmt.Sprintf("image %s ready (%s, %s)", ref, platforms.Format(image.Platform(ociArch(o.spec.Architecture))), time.Since(start).Round(time.Millisecond)))
@@ -213,6 +238,9 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		labelCreated: strconv.FormatInt(o.createdMs, 10), labelLogDir: logDir}
 	for k, v := range o.spec.Labels {
 		labels[labelUser+k] = v
+	}
+	if v := encodeImageCmd(append(slices.Clone(imgSpec.Config.Entrypoint), imgSpec.Config.Cmd...)); v != "" {
+		labels[labelImageCmd] = v
 	}
 	in := buildInput{Spec: o.spec, Handle: o.handle, Image: imgSpec.Config, Cfg: *c, Binds: binds, IDs: idr,
 		CgroupsPath: cgroupPathFor(c.CgroupParent, o.handle)}
@@ -279,14 +307,13 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		return fmt.Errorf("find this binary for the logging driver: %w", err)
 	}
 	var topts []containerd.NewTaskOpts
-	if r := o.spec.RestoreFrom; r != "" { // create from a snapshot (D90): resume the checkpointed process instead of starting the image's
-		dir, err := b.readCheckpoint(r)
-		if err != nil {
+	if saved != nil { // create from a snapshot (D90): resume the checkpointed process instead of starting the image's
+		if err := restoreCheck(ctx, ctr, saved, rt); err != nil {
 			b.discard(ctr)
 			return err
 		}
-		topts = append(topts, containerd.WithRestoreImagePath(dir))
-		b.sysLog(o.handle, "starting from checkpoint "+r)
+		topts = append(topts, containerd.WithRestoreImagePath(b.checkpointDir(saved.ID)))
+		b.sysLog(o.handle, "starting from checkpoint "+saved.ID)
 	}
 	task, err := ctr.NewTask(ctx, cio.BinaryIO(exe, map[string]string{LogDriverArg: logDir}), topts...)
 	if err != nil {

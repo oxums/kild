@@ -60,12 +60,16 @@
   --color-net-out: var(--k-net-out, #f2a65a);
   --color-ram: var(--k-ram, #a372f6);
   --color-cpu: var(--k-cpu, #4d94f5);
+  --color-disk-read: var(--k-disk-read, #5ec8d8);
+  --color-disk-write: var(--k-disk-write, #e879a6);
 
   /* State colours. */
   --color-live: var(--k-live, #5ed37f);
   --color-building: var(--k-building, #8f86f7);
   --color-crashed: var(--k-crashed, #f26b6b);
   --color-restarting: var(--k-restarting, #f5c451);
+  /* A paused deployment (settings: ui.color.paused once the server has it; the warning yellow until then). */
+  --color-paused: var(--k-paused, #f5c451);
   --color-queued: var(--k-queued, #ededed);
   --color-old: var(--k-old, #8b8b90);
   --color-selected: var(--k-selected, #ffffff);
@@ -198,8 +202,10 @@ body {
 @media (prefers-reduced-motion: reduce) {
   :root:not([data-motion="full"]) {
     --k-reduce: 1;
+    --k-open-scale: 1 !important;
   }
 }
 :root[data-motion="reduce"] {
   --k-reduce: 1;
+  --k-open-scale: 1 !important;
 }

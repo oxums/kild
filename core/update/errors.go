@@ -23,6 +23,7 @@ const (
 	CodeUpToDate        Code = "up_to_date"
 	CodeDowngrade       Code = "downgrade"
 	CodeNoRelease       Code = "no_release"
+	CodeHeld            Code = "held" // every newer stable release is younger than update.stable_delay
 	CodeNetwork         Code = "network"
 	CodeChecksum        Code = "checksum_mismatch"
 	CodeSignature       Code = "signature_invalid"

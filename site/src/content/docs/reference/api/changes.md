@@ -111,7 +111,7 @@ POST /v1/environments/{id}/changeset/changes
 
 Operation id `stage-change` · token or session
 
-Adds, edits or deletes a resource in your draft. Nothing runs until you apply. Returns the draft (204 when it became empty).
+Adds, edits or deletes a resource in your draft. Nothing runs until you apply. Returns the draft (204 when it became empty). Deleting a resource that others wait for (dependsOn) answers 409 has_dependents with them listed in dependents; send removeDependencies: true to drop those dependencies in the same draft. To give a service a public address, put {"kind": "generated"} (no host) in config.domains: it gets a generated host, &lt;name>-&lt;random>.&lt;ui.forms.domains.base>, as Generate domain in its Settings › Networking does, returned in the draft.
 
 ### Parameters
 
@@ -132,6 +132,7 @@ Adds, edits or deletes a resource in your draft. Nothing runs until you apply. R
 | `input` | `NewServiceInput` |  | For create. |
 | `op` | `"create" \| "update" \| "delete" \| "shared" \| "group" \| "files"` | yes |  |
 | `patch` | `ResourcePatch` |  | For update. |
+| `removeDependencies` | `boolean` |  | For delete: also drop the deleted resource from the dependsOn of every resource that waits for it, staged in the same draft. Without it, deleting a resource others depend on answers 409 has_dependents, listing them in dependents. |
 | `resourceId` | `string` |  | For update and delete. |
 | `shared` | `object` |  | For shared: the environment's shared variables to set (null removes one). |
 

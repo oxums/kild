@@ -95,12 +95,12 @@ const (
 // Builtin is the fallback list (ai.google.dev models and thinking pages,
 // December 2026) with each model's thinking levels.
 var Builtin = []kit.Model{
-	{ID: "gemini-4-hydrogen", Name: "Gemini 4 Hydrogen", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"low", "medium", "high", "xhigh"}},
-	{ID: "gemini-4-carbon", Name: "Gemini 4 Carbon", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"low", "medium", "high"}},
-	{ID: "gemini-4-neon", Name: "Gemini 4 Neon", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"low", "medium", "high", "xhigh"}},
-	{ID: "gemini-3.8-flash", Name: "Gemini 3.8 Flash", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"low", "medium", "high"}},
-	{ID: "gemini-3.6-flash", Name: "Gemini 3.6 Flash", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"minimal", "low", "medium", "high"}},
-	{ID: "gemini-3.5-flash-lite", Name: "Gemini 3.5 Flash-Lite", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"minimal", "low", "medium", "high"}},
+	{ID: "gemini-4-hydrogen", Name: "Gemini 4 Hydrogen", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"low", "medium", "high", "xhigh"}, Inputs: kit.Multimodal},
+	{ID: "gemini-4-carbon", Name: "Gemini 4 Carbon", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"low", "medium", "high"}, Inputs: kit.Multimodal},
+	{ID: "gemini-4-neon", Name: "Gemini 4 Neon", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"low", "medium", "high", "xhigh"}, Inputs: kit.Multimodal},
+	{ID: "gemini-3.8-flash", Name: "Gemini 3.8 Flash", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"low", "medium", "high"}, Inputs: kit.Multimodal},
+	{ID: "gemini-3.6-flash", Name: "Gemini 3.6 Flash", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"minimal", "low", "medium", "high"}, Inputs: kit.Multimodal},
+	{ID: "gemini-3.5-flash-lite", Name: "Gemini 3.5 Flash-Lite", Context: 1_048_576, MaxOut: 65_536, Effort: []string{"minimal", "low", "medium", "high"}, Inputs: kit.Multimodal},
 }
 
 var instanceSchema = []byte(`{
@@ -326,6 +326,7 @@ func (a *adapter) list(ctx context.Context, c *Config, key string) ([]kit.Model,
 			km.Note = stage(id)
 			if b, ok := known[id]; ok {
 				km.Effort = b.Effort
+				km.Inputs = b.Inputs
 				km.Name = firstOf(km.Name, b.Name)
 				out = append(out, km)
 				continue
@@ -394,6 +395,10 @@ func contents(in []*aiv1.Message) []map[string]any {
 			case aiv1.BlockType_BLOCK_TYPE_TEXT:
 				if b.Text != "" {
 					parts = append(parts, map[string]any{"text": b.Text})
+				}
+			case aiv1.BlockType_BLOCK_TYPE_IMAGE, aiv1.BlockType_BLOCK_TYPE_DOCUMENT:
+				if len(b.Data) > 0 {
+					parts = append(parts, map[string]any{"inlineData": map[string]any{"mimeType": b.MediaType, "data": b.Data}}) // []byte marshals as base64
 				}
 			case aiv1.BlockType_BLOCK_TYPE_TOOL_USE:
 				args := json.RawMessage(b.Input)

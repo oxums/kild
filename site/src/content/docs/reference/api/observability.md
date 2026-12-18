@@ -332,6 +332,8 @@ Operation id `resource-metrics` · token or session
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `cpu` | `number (double)[]` | yes |  |
+| `invocationErrors` | `integer (int64)[]` |  | Functions: failed invocations (an error, or a 5xx answer) in each step. |
+| `invocations` | `integer (int64)[]` |  | Functions: invocations in each step (tests excluded). |
 | `mem` | `integer (int64)[]` | yes |  |
 | `rx` | `integer (int64)[]` | yes |  |
 | `t` | `integer (int64)[]` | yes | Sample times, ms since epoch. |

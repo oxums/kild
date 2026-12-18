@@ -12,6 +12,10 @@ export type AiModel = {
      */
     effortLevels: Array<string> | null;
     id: string;
+    /**
+     * What the model takes: text, image, pdf (as models.dev names them). Empty: unknown (images and PDFs are sent and the provider may refuse them).
+     */
+    inputs: Array<string> | null;
     maxOutputTokens: number;
     name: string;
     /**
@@ -95,6 +99,10 @@ export type AiProviders = {
     canManage: boolean;
     coding: AiSelection;
     items: Array<AiProvider> | null;
+    /**
+     * Where the models' price notes come from (models.dev, D120). Admins refresh them with POST /v1/ai/prices/refresh.
+     */
+    prices: PriceStatus;
 };
 
 export type AiSelection = {
@@ -338,11 +346,19 @@ export type ApproveInBody = {
     commit?: string;
 };
 
+export type AssistantAttachments = {
+    items: Array<Attachment> | null;
+};
+
 export type AssistantList = {
     items: Array<ConversationView> | null;
 };
 
 export type AssistantSend = {
+    /**
+     * Ids from POST /v1/assistant/attachments (assistant.attachments.max_files per message).
+     */
+    attachments?: Array<string> | null;
     /**
      * Continue this conversation; empty starts one.
      */
@@ -355,7 +371,44 @@ export type AssistantSend = {
      * The project, when no environment is open.
      */
     projectId?: string;
+    /**
+     * May be empty when attachments are given.
+     */
     text: string;
+};
+
+export type Attachment = {
+    /**
+     * Text: its length in characters.
+     */
+    chars?: number;
+    /**
+     * The conversation it was sent in; empty: not sent yet.
+     */
+    conversationId?: string;
+    createdAt: string;
+    id: string;
+    /**
+     * Text: short enough to go into the message whole; a longer one the model reads with read_attachment.
+     */
+    inline?: boolean;
+    /**
+     * image and pdf go to the model natively; text (and .docx, as its text) as text.
+     */
+    kind: 'image' | 'pdf' | 'text';
+    /**
+     * Text: its line count.
+     */
+    lines?: number;
+    /**
+     * image/png, application/pdf, text/plain…
+     */
+    mediaType: string;
+    name: string;
+    /**
+     * Bytes uploaded.
+     */
+    size: number;
 };
 
 export type Attempt = {
@@ -723,6 +776,10 @@ export type BulkInBody = {
      * Required for stop and delete.
      */
     confirm?: boolean;
+    /**
+     * delete: also drop each deleted resource from the dependsOn of resources outside the set that wait for it (see stage-change). Without it those deletes fail with has_dependents.
+     */
+    removeDependencies?: boolean;
     /**
      * The resources to act on, in this environment.
      */
@@ -1092,6 +1149,10 @@ export type ChangeInBody = {
      */
     patch?: ResourcePatch;
     /**
+     * For delete: also drop the deleted resource from the dependsOn of every resource that waits for it, staged in the same draft. Without it, deleting a resource others depend on answers 409 has_dependents, listing them in dependents.
+     */
+    removeDependencies?: boolean;
+    /**
      * For update and delete.
      */
     resourceId?: string;
@@ -1267,6 +1328,22 @@ export type CheckInBody1 = {
     environmentId: string;
 };
 
+export type CheckInBody2 = {
+    /**
+     * Check an instance not made yet.
+     */
+    create?: PublishCreate;
+    haveCertificate?: boolean;
+    /**
+     * router or an instance id; empty with create.
+     */
+    via?: string;
+    /**
+     * n/cf: check with this wildcard instead of its own.
+     */
+    wildcard?: string;
+};
+
 export type CheckOutBody = {
     /**
      * True when the token is the newest setup token and setup is not complete yet.
@@ -1282,6 +1359,14 @@ export type CheckOutBody1 = {
      * HTTP status of GET /v2/ (401 is normal: it asks for a token).
      */
     status?: number;
+};
+
+export type CheckOutBody2 = {
+    checks: Array<PublishCheck> | null;
+    /**
+     * No check failed.
+     */
+    ok: boolean;
 };
 
 export type CheckResult = {
@@ -1388,6 +1473,7 @@ export type ComponentCatalogEntry = {
     definition: ComponentDefinition;
     error?: string;
     info?: ComponentInfo;
+    requirements?: RequirementReport;
 };
 
 export type ComponentContract = {
@@ -1593,6 +1679,10 @@ export type ComponentView = {
     configSchema: unknown;
     contracts?: Array<ComponentContract> | null;
     enabled: boolean;
+    /**
+     * Set when this instance can't work where it runs: why, and the steps that fix it.
+     */
+    fix?: string;
     healthy: boolean;
     id: string;
     isDefault: boolean;
@@ -1605,6 +1695,10 @@ export type ComponentView = {
      * The drop-in package it runs from.
      */
     package?: ComponentPackageRef;
+    /**
+     * The programs its component needs on the host it runs on, checked there, with the install commands. GET /v1/components/{id} only.
+     */
+    requirements?: RequirementReport;
     restarts: number;
     secretsSet?: Array<string> | null;
     since: string;
@@ -1706,8 +1800,17 @@ export type Consumer = {
 };
 
 export type ConversationItem = {
+    attachments?: Array<Attachment> | null;
+    /**
+     * The model id that served this answer, as the provider reported it.
+     */
+    model?: string;
     role: 'user' | 'assistant';
     text: string;
+    /**
+     * How long the answer took, tool calls included, in milliseconds.
+     */
+    tookMs?: number;
     tools?: Array<ConversationTool> | null;
 };
 
@@ -1969,6 +2072,19 @@ export type DbObject = {
     schema?: string;
 };
 
+export type DbReference = {
+    /**
+     * The database's variable it reads.
+     */
+    key: string;
+    /**
+     * Its name.
+     */
+    resource: string;
+    resourceId: string;
+    variable: string;
+};
+
 export type DbResult = {
     affected?: number;
     columns: Array<DbColumn> | null;
@@ -2023,6 +2139,37 @@ export type Dashboard = {
      */
     shared?: boolean;
     readonly updatedAt?: string;
+};
+
+export type DatabaseImages = {
+    engine?: string;
+    image: string;
+    /**
+     * Same engine: switching keeps the data where the files are compatible.
+     */
+    images: Array<ImageChoice> | null;
+    /**
+     * The major version in the tag.
+     */
+    major?: string;
+    /**
+     * Variables of other services that read this database.
+     */
+    references: Array<DbReference> | null;
+    repo: string;
+    tag?: string;
+    /**
+     * The bundled database template whose image it runs; empty when Kild doesn't know the image.
+     */
+    templateId?: string;
+    /**
+     * Other engines: changing type starts from an empty database.
+     */
+    types: Array<TypeChoice> | null;
+    /**
+     * Names of the volumes it mounts: a fresh start or a type change leaves them detached, data intact.
+     */
+    volumes: Array<string> | null;
 };
 
 export type DatabaseView = {
@@ -2103,6 +2250,22 @@ export type Def = {
     zero?: string;
 };
 
+export type Defaults = {
+    cpu: number;
+    image: string;
+    memoryBytes: number;
+    /**
+     * sandbox.image.more_presets: images listed under View other presets.
+     */
+    morePresets: Array<ImagePreset> | null;
+    network: string;
+    /**
+     * sandbox.image.presets: images offered in one click.
+     */
+    presets: Array<ImagePreset> | null;
+    timeoutSeconds: number;
+};
+
 export type DelInBody = {
     confirm?: boolean;
     /**
@@ -2143,6 +2306,17 @@ export type Dependency = {
      * Resource id of the dependency.
      */
     service: string;
+};
+
+export type Dependent = {
+    /**
+     * What it waits for: started, healthy or completed (empty: healthy).
+     */
+    condition?: string;
+    icon?: Icon;
+    id: string;
+    kind: string;
+    name: string;
 };
 
 export type DeployKey = {
@@ -2368,6 +2542,14 @@ export type Detected = {
      * Why, in one sentence.
      */
     reason: string;
+};
+
+export type DevLog = {
+    lines: Array<FunctionDevLogLine> | null;
+    /**
+     * Send it back as after for the next lines.
+     */
+    nextSeq: number;
 };
 
 export type DimInfo = {
@@ -2899,6 +3081,14 @@ export type ExposureRouteView = {
 
 export type ExposureView = {
     /**
+     * Bases it makes generated names under, one label below each.
+     */
+    bases: Array<string> | null;
+    /**
+     * n/cf: Cloudflare's edge certificate for the wildcard.
+     */
+    certificate?: 'ok' | 'missing' | 'unknown' | 'override' | '';
+    /**
      * n/cf or n/ts.
      */
     component: string;
@@ -2910,11 +3100,19 @@ export type ExposureView = {
     id: string;
     isDefault: boolean;
     name: string;
+    /**
+     * What is wrong or worth knowing, with the fix.
+     */
+    problems: Array<PublishProblem> | null;
     routes: Array<ExposureRouteView> | null;
     /**
      * Why it could not be asked (stopped, crashed, still starting).
      */
     unreachable?: string;
+    /**
+     * n/cf: the wildcard generated names go under (*.apps.example.com).
+     */
+    wildcard?: string;
 };
 
 export type ExtView = {
@@ -2947,7 +3145,14 @@ export type FieldChange = {
 };
 
 export type File = {
+    /**
+     * The text; with encoding base64, the file's bytes in standard base64.
+     */
     content: string;
+    /**
+     * base64: a binary file (e.g. add.wasm), its content base64-encoded. Empty or utf8: text.
+     */
+    encoding?: 'utf8' | 'base64' | '';
     /**
      * Relative, slash-separated: index.ts, lib/util.ts.
      */
@@ -3193,6 +3398,34 @@ export type FlagView = {
     title: string;
 };
 
+export type FneditorStatus = {
+    /**
+     * Downloaded so far.
+     */
+    doneBytes: number;
+    /**
+     * Why the last try failed, and how to fix it.
+     */
+    error?: string;
+    /**
+     * The build's folder under /editor/vscode/ (changes with the URL and checksum).
+     */
+    key?: string;
+    state: 'missing' | 'downloading' | 'ready' | 'failed';
+    /**
+     * The download's size, when the server said.
+     */
+    totalBytes?: number;
+    /**
+     * functions.editor.vscode.url
+     */
+    url: string;
+    /**
+     * The VS Code version, once unpacked.
+     */
+    version?: string;
+};
+
 export type ForgeOAuthStatus = {
     /**
      * Signed in: the component holds a token pair and refreshes it.
@@ -3208,10 +3441,127 @@ export type ForgeOAuthStatus = {
     login: string;
 };
 
+export type FunctionAgentAsk = {
+    /**
+     * Continue this conversation; empty starts one.
+     */
+    conversationId?: string;
+    /**
+     * The file the user is looking at, for context.
+     */
+    file?: string;
+    /**
+     * What to change.
+     */
+    text: string;
+};
+
+export type FunctionAgentResult = {
+    after: FunctionWorkcopy;
+    /**
+     * The working copy before: put it back (PUT spec) to undo.
+     */
+    before: FunctionWorkcopy;
+    /**
+     * Paths the assistant added, changed or removed.
+     */
+    changed: Array<string> | null;
+    conversation: ConversationView;
+};
+
 export type FunctionCheck = {
     errors: Array<string> | null;
     tier?: string;
     warnings: Array<string> | null;
+};
+
+export type FunctionCode = {
+    deploymentId: string;
+    entry: string;
+    files: Array<File> | null;
+    origin: Origin;
+    revision: number;
+};
+
+export type FunctionDevCopy = {
+    /**
+     * It runs your current working copy (with the current variables): tests reach this code once state is ready. False: start it again (POST).
+     */
+    current: boolean;
+    /**
+     * Its deployment (the resource <function id>-dev).
+     */
+    deploymentId?: string;
+    /**
+     * Where it is, or why it failed and what to do.
+     */
+    message?: string;
+    /**
+     * Built and run as a container (process runners f/source, f/oci). False: an isolate runner starts the copy at each test, nothing to wait for.
+     */
+    process: boolean;
+    /**
+     * When its deployment was created.
+     */
+    startedAt?: string;
+    /**
+     * none: there is none (never started, stopped, or removed after functions.editor.dev_idle without tests); waiting: queued or held by a deploy gate; building: its image builds; starting: its container starts and is health-checked; ready: tests reach it; failed: the build or start failed (message says why, its logs say more); cancelled: stopped, replaced by a newer test or past functions.editor.dev_start_timeout.
+     */
+    state: 'none' | 'waiting' | 'building' | 'starting' | 'ready' | 'failed' | 'cancelled';
+    /**
+     * What it runs: a hash of the prepared code, variables and bindings.
+     */
+    version?: string;
+};
+
+export type FunctionDevLogLine = {
+    /**
+     * error, warn, info or debug, when known.
+     */
+    level?: string;
+    seq: number;
+    /**
+     * build: its image build; stdout and stderr: what it printed; system: Kild's notes (start, health check, stop).
+     */
+    stream?: 'build' | 'stdout' | 'stderr' | 'system' | '';
+    text: string;
+    timeMs: number;
+};
+
+export type FunctionEditorStatus = {
+    /**
+     * Downloaded so far.
+     */
+    doneBytes: number;
+    /**
+     * functions.editor.enabled for the function's environment (true without one).
+     */
+    enabled: boolean;
+    /**
+     * Why the last try failed, and how to fix it.
+     */
+    error?: string;
+    /**
+     * The build's folder under /editor/vscode/ (changes with the URL and checksum).
+     */
+    key?: string;
+    /**
+     * With a function: the editor page to open.
+     */
+    path?: string;
+    state: 'missing' | 'downloading' | 'ready' | 'failed';
+    /**
+     * The download's size, when the server said.
+     */
+    totalBytes?: number;
+    /**
+     * functions.editor.vscode.url
+     */
+    url: string;
+    /**
+     * The VS Code version, once unpacked.
+     */
+    version?: string;
 };
 
 export type FunctionInput = {
@@ -3240,6 +3590,10 @@ export type FunctionInput = {
      * Runner instance id; empty: functions.instance, the default runner, or the only one.
      */
     runner?: string;
+    /**
+     * Where its code comes from (empty: manual, the starter). git and build fetch it at every deploy; isolate runners only.
+     */
+    source?: FunctionsSource;
 };
 
 export type FunctionRunnerView = {
@@ -3356,6 +3710,10 @@ export type FunctionView = {
     bindings?: {
         [key: string]: string;
     };
+    /**
+     * When the source is git or build: the files the serving deployment (else the newest one that fetched) runs, read-only. Edit them in the repository, or switch the source to manual.
+     */
+    code?: FunctionCode;
     deployedFromRevision?: number;
     environmentId: string;
     id: string;
@@ -3391,6 +3749,113 @@ export type FunctionView = {
      */
     serving?: DeploymentView;
     spec: Spec;
+};
+
+export type FunctionWorkcopy = {
+    /**
+     * The revision the working copy started from: send it as baseRevision when deploying (PUT /v1/functions/{id}).
+     */
+    baseRevision: number;
+    /**
+     * What saved it last: vscode, dashboard, assistant or api.
+     */
+    client?: string;
+    /**
+     * It differs from the head revision's code.
+     */
+    dirty: boolean;
+    environmentId: string;
+    functionId: string;
+    /**
+     * The environment's head revision now.
+     */
+    head: number;
+    /**
+     * The session id the last save sent (an editor ignores its own saves' events).
+     */
+    session?: string;
+    spec: Spec;
+    /**
+     * Someone saved different code after baseRevision: deploying is refused (409 function_changed) until you overwrite theirs or discard yours.
+     */
+    stale: boolean;
+    updatedAt?: string;
+    /**
+     * Changes with every save; send it back as baseVersion. 0: you have no working copy (it is the head's code).
+     */
+    version: number;
+};
+
+export type FunctionWorkcopyPut = {
+    /**
+     * The version you edited. If it changed since (another tab, the dashboard, the agent), your save still goes through when it touches other files than theirs (they merge); when the same file changed on both sides it is refused with 409 workcopy_changed. Omit to overwrite. A save that changes nothing succeeds without a new version.
+     */
+    baseVersion?: number;
+    /**
+     * Who saves (shown to the other editors).
+     */
+    client?: 'vscode' | 'dashboard' | 'assistant' | 'api' | '';
+    /**
+     * Paths of files to remove.
+     */
+    delete?: Array<string> | null;
+    /**
+     * The new entry file.
+     */
+    entry?: string;
+    /**
+     * Files to add or replace, by path; the others stay.
+     */
+    files?: Array<File> | null;
+    /**
+     * Old path → new path (the entry follows its file).
+     */
+    rename?: {
+        [key: string]: string;
+    };
+    /**
+     * A random id per editor tab: saves with the same session never conflict with each other, and the editor can ignore its own events.
+     */
+    session?: string;
+    /**
+     * The whole new spec (code, entry, triggers, limits).
+     */
+    spec?: Spec;
+};
+
+export type FunctionsSource = {
+    /**
+     * git, build: a push to the branch redeploys the function (default true). git sources redeploy only when the push changes the path.
+     */
+    autoDeploy?: boolean;
+    /**
+     * Empty: the repository's default branch.
+     */
+    branch?: string;
+    /**
+     * build: the builder, as a service's Builder setting (empty or auto: the default builder).
+     */
+    builder?: 'auto' | 'dockerfile' | 'buildpacks' | 'nixpacks' | '';
+    /**
+     * The entry file among the fetched files (relative to the path). Empty: the only file, or the first of functions.source.entry_names.
+     */
+    entry?: string;
+    /**
+     * manual (default): the files, edited in the Code tab. git: a file or folder of a repository, fetched at every deploy. build: the repository is built by a builder (b*) and a file or folder of the result is the code. A push to the branch redeploys git and build functions.
+     */
+    kind?: 'manual' | 'git' | 'build' | '';
+    /**
+     * git: the file or folder in the repository (empty: its root), e.g. workers/hello.ts. build: the file or folder in the built image, relative to its working directory (dist/worker.js) or absolute (/app/dist).
+     */
+    path?: string;
+    /**
+     * git, build: the repository, as source providers name it (github.com/owner/name) or a clone URL. Private repositories need a source provider that reaches them (Settings → Components → g/github).
+     */
+    repo?: string;
+    /**
+     * build: the folder the build runs in (monorepos).
+     */
+    rootDirectory?: string;
 };
 
 export type GateApprovalRule = {
@@ -3893,6 +4358,35 @@ export type Host = {
     systemd: boolean;
 };
 
+export type HostFacts = {
+    arch: string;
+    goos: string;
+    /**
+     * Package managers and installers found on PATH.
+     */
+    managers: Array<string> | null;
+    /**
+     * os-release ID: debian, ubuntu, fedora, alpine.
+     */
+    osId?: string;
+    /**
+     * os-release ID_LIKE.
+     */
+    osLike?: Array<string> | null;
+    /**
+     * os-release PRETTY_NAME.
+     */
+    osName?: string;
+    /**
+     * os-release VERSION_ID.
+     */
+    osVersion?: string;
+    /**
+     * The checking process runs as root.
+     */
+    root: boolean;
+};
+
 export type HostMemory = {
     availableBytes: number;
     /**
@@ -4264,6 +4758,40 @@ export type IdsInBody = {
     ids: Array<string> | null;
 };
 
+export type ImageChoice = {
+    /**
+     * The repository it runs now.
+     */
+    current?: boolean;
+    /**
+     * A reference to stage: it keeps the running major version where the image has it.
+     */
+    image: string;
+    /**
+     * What it adds.
+     */
+    note?: string;
+    repo: string;
+    /**
+     * none: the same data files. major: another major version, which may not read them (Postgres never does). product: another product of the engine (MySQL and MariaDB; Redis, Valkey and Dragonfly), whose files may not carry over. unknown: an image Kild doesn't know.
+     */
+    risk: 'none' | 'major' | 'product' | 'unknown';
+    templateId: string;
+    title: string;
+};
+
+export type ImagePreset = {
+    image: string;
+    name: string;
+};
+
+export type ImageSandbox = {
+    environmentId: string;
+    id: string;
+    name: string;
+    projectId: string;
+};
+
 export type ImportInput = {
     caprover?: CapRoverInput;
     from: 'railway' | 'heroku' | 'caprover';
@@ -4482,7 +5010,7 @@ export type Invocation = {
     at: string;
     deploymentId?: string;
     /**
-     * Schedule: the cron expression; queue: the queue and message count.
+     * Schedule: the cron expression; queue: the queue and message count; WebSocket: its messages and close.
      */
     detail?: string;
     durationMs: number;
@@ -4499,10 +5027,19 @@ export type Invocation = {
     method?: string;
     path?: string;
     /**
+     * Kild's span of the invocation in that trace.
+     */
+    spanId?: string;
+    /**
      * HTTP status the function answered; 0 when it could not be reached.
      */
     status: number;
+    /**
+     * Its trace (W3C trace id, 32 hex) when it was traced (functions.telemetry.*): open it in Traces.
+     */
+    traceId?: string;
     trigger: 'http' | 'schedule' | 'queue' | 'test';
+    websocket?: SocketStats;
 };
 
 export type Item = {
@@ -4513,7 +5050,7 @@ export type Item = {
     deploymentId?: string;
     environmentId?: string;
     /**
-     * What happened: changes.applied, deploy.started, deploy.succeeded, deploy.failed, deploy.crashed, deploy.cancelled, deploy.restarted, deploy.removed, cron.ran.
+     * What happened: changes.applied, deploy.started, deploy.succeeded, deploy.failed, deploy.crashed, deploy.cancelled, deploy.restarted, deploy.removed, deploy.paused, deploy.resumed, cron.ran.
      */
     kind: string;
     /**
@@ -4760,6 +5297,47 @@ export type ListWorkspace = {
     next?: string;
 };
 
+export type ListeningPort = {
+    exposed: boolean;
+    /**
+     * Only on 127.0.0.1 or ::1: the router cannot reach it. Make the app listen on 0.0.0.0 (e.g. --host 0.0.0.0).
+     */
+    loopback: boolean;
+    port: number;
+};
+
+export type LocalCa = {
+    /**
+     * Every host gets its certificate from the local CA (n/caddy publicIssuer: internal).
+     */
+    allInternal: boolean;
+    /**
+     * A router has a local CA to download.
+     */
+    available: boolean;
+    /**
+     * Where its root certificate downloads, without sign-in.
+     */
+    certificateUrl: string;
+    /**
+     * Hosts ending in these get certificates from the local CA.
+     */
+    internalSuffixes: Array<string> | null;
+    /**
+     * When there is none: why, and what to do.
+     */
+    message?: string;
+    /**
+     * Hosts ending in these are also served over plain HTTP, with no redirect.
+     */
+    plainHttpSuffixes: Array<string> | null;
+    routerId?: string;
+    /**
+     * The root's SHA-256 fingerprint (AB:CD:…), to check what you install.
+     */
+    sha256?: string;
+};
+
 export type LogLine = {
     deployment_id?: string;
     level?: string;
@@ -4826,6 +5404,10 @@ export type LogsOutBody = {
 
 export type LoopEvent = {
     at: string;
+    /**
+     * On error: a stable code the UI can act on (no_provider: none is set up).
+     */
+    code?: string;
     input?: unknown;
     isError?: boolean;
     model?: string;
@@ -4968,6 +5550,30 @@ export type Membership = {
 
 export type MetricsOutBody = {
     series: Array<SeriesView> | null;
+};
+
+export type MigrateInBody = {
+    /**
+     * List the changes; stage nothing.
+     */
+    dryRun?: boolean;
+    environmentId?: string;
+    /**
+     * Every environment of the project.
+     */
+    projectId?: string;
+    /**
+     * Move them to this publisher's base. Default: net.publish.via there.
+     */
+    via?: string;
+};
+
+export type MigrateOutBody = {
+    changes: Array<PublishMove> | null;
+    /**
+     * Environments whose draft got the moves: review and apply them there (protected environments ask for approval as usual).
+     */
+    staged: Array<string> | null;
 };
 
 export type MirrorFreedBody = {
@@ -5308,9 +5914,17 @@ export type NodeImage = {
      */
     inUse: boolean;
     /**
+     * The containerd namespace it is in when not the agent's own: a c/gvisor instance's, where sandboxes run. Pass it to DELETE.
+     */
+    namespace?: string;
+    /**
      * Normalised reference, e.g. docker.io/library/nginx:alpine.
      */
     ref: string;
+    /**
+     * The sandboxes that run from it.
+     */
+    sandboxes?: Array<ImageSandbox> | null;
     /**
      * Unpacked size for this node's platform.
      */
@@ -5523,6 +6137,25 @@ export type OrderOutBody = {
     stop: Array<Array<string> | null> | null;
 };
 
+export type Origin = {
+    branch?: string;
+    /**
+     * The pushed commit; empty for a deploy from the dashboard (the branch's head then).
+     */
+    commit?: string;
+    fetchedAt: string;
+    /**
+     * The image the fetch built.
+     */
+    image?: string;
+    kind: 'git' | 'build';
+    /**
+     * As the source names it.
+     */
+    path?: string;
+    repo: string;
+};
+
 export type OtlpOutBody = {
     /**
      * False when the receiver is off (telemetry.otlp.enabled).
@@ -5585,6 +6218,10 @@ export type Pages = {
      */
     building?: string;
     /**
+     * Nothing serves, nothing is on its way and the newest deployment crashed: it exited while starting, or its restarts gave up (503).
+     */
+    crashed?: string;
+    /**
      * No deployment is running yet (503).
      */
     deploying?: string;
@@ -5596,6 +6233,14 @@ export type Pages = {
      * Maintenance mode is on (503).
      */
     maintenance?: string;
+    /**
+     * A sandbox's exposed port while the sandbox is paused (503); it answers again once resumed (D126).
+     */
+    offline?: string;
+    /**
+     * The service's deployment is paused: stopped until someone resumes it (503).
+     */
+    paused?: string;
     /**
      * The app refused the connection, crashed or timed out (502/504).
      */
@@ -5802,6 +6447,25 @@ export type PortCheck = {
     result: 'ok' | 'failed' | 'skipped';
 };
 
+export type PortExpose = {
+    /**
+     * Also serve it on this custom domain (CNAME it to the generated host).
+     */
+    domain?: string;
+    /**
+     * The port the app listens on inside the sandbox (on 0.0.0.0 or ::, not 127.0.0.1).
+     */
+    port: number;
+    /**
+     * Default: sandbox.ports.visibility (private).
+     */
+    public?: boolean;
+    /**
+     * Publish it through router, an n/cf instance (a name under its wildcard, through Cloudflare Tunnel) or an n/ts instance (a Tailscale Service on your tailnet). Default: net.publish.sandbox_ports, else net.publish.via. Exposing an exposed port again with another via moves it.
+     */
+    via?: string;
+};
+
 export type PortTest = {
     at: string;
     checks: Array<PortCheck> | null;
@@ -5987,6 +6651,34 @@ export type PreviewView = {
     urls: Array<Url> | null;
 };
 
+export type PriceStatus = {
+    /**
+     * Why the last fetch failed, and the fix. Prices fetched before stay in use.
+     */
+    error?: string;
+    failedAt?: string;
+    /**
+     * When they were fetched; absent: never (no price notes yet).
+     */
+    fetchedAt?: string;
+    /**
+     * A fetch is running now.
+     */
+    fetching: boolean;
+    /**
+     * Priced models.
+     */
+    models: number;
+    /**
+     * Providers with at least one priced model.
+     */
+    providers: number;
+    /**
+     * Where the prices in use came from; before the first fetch, ai.prices.url.
+     */
+    source: string;
+};
+
 export type Problem = {
     /**
      * Stable machine-readable error code, e.g. not_found, conflict, confirmation_required.
@@ -5996,6 +6688,10 @@ export type Problem = {
      * For changeset conflicts: each clashing JSON Pointer with base, head and mine values.
      */
     conflicts?: Array<Conflict> | null;
+    /**
+     * For has_dependents: the resources that wait for the one being deleted (dependsOn).
+     */
+    dependents?: Array<Dependent> | null;
     /**
      * A human-readable explanation specific to this occurrence of the problem.
      */
@@ -6138,6 +6834,167 @@ export type PublicProvider = {
     name: string;
 };
 
+export type PublishCheck = {
+    command?: string;
+    fix?: string;
+    id: string;
+    state: 'ok' | 'warn' | 'error' | 'skipped';
+    what: string;
+    why?: string;
+};
+
+export type PublishCreate = {
+    component: 'n/cf' | 'n/ts';
+    /**
+     * Its instance config (n/cf: apiToken, zone, wildcard…; n/ts: OAuth client or API key…).
+     */
+    config: unknown;
+    /**
+     * Default: Cloudflare or Tailscale.
+     */
+    name?: string;
+};
+
+export type PublishExposureEdit = {
+    /**
+     * The token can't read certificate packs, and you have a certificate for the wildcard.
+     */
+    haveCertificate?: boolean;
+    /**
+     * The n/cf instance.
+     */
+    id: string;
+    /**
+     * Replace a * record Kild didn't make with the tunnel's. Needs confirm.
+     */
+    replaceWildcardRecord?: boolean;
+    /**
+     * *.apps.example.com; empty removes it (names go back to one record each).
+     */
+    wildcard?: string;
+};
+
+export type PublishMove = {
+    environmentId: string;
+    from: string;
+    resourceId: string;
+    resourceName: string;
+    to: string;
+};
+
+export type PublishProblem = {
+    code: string;
+    /**
+     * A command or setting to copy.
+     */
+    command?: string;
+    fix?: string;
+    /**
+     * The name it is about; empty: the publisher.
+     */
+    host?: string;
+    severity: 'error' | 'warning';
+    what: string;
+    why?: string;
+};
+
+export type PublishStale = {
+    /**
+     * The default publisher's base.
+     */
+    base: string;
+    /**
+     * Generated domains whose host is not under base (they keep working where their DNS points).
+     */
+    count: number;
+    /**
+     * The bases they are on.
+     */
+    from: Array<string> | null;
+};
+
+export type PublisherView = {
+    /**
+     * New names are <label>.<base>. Empty: it can't make names now (see why).
+     */
+    base: string;
+    /**
+     * n/cf: Cloudflare's edge certificate for the wildcard.
+     */
+    certificate?: 'ok' | 'missing' | 'unknown' | 'override' | '';
+    /**
+     * n/ts: Let's Encrypt's weekly limit per tailnet, as configured.
+     */
+    certificateLimit?: number;
+    /**
+     * n/ts: new Tailscale Services (each one certificate) in the last 7 days.
+     */
+    certificatesWeek?: number;
+    /**
+     * n/cf or n/ts; empty for the router.
+     */
+    component?: string;
+    /**
+     * n/cf: DNS records in the zone (Free zones hold 200).
+     */
+    dnsRecords?: number;
+    /**
+     * n/cf: of those, Kild's.
+     */
+    dnsRecordsKild?: number;
+    enabled: boolean;
+    /**
+     * What a new name looks like: https://web-ab12.<base>.
+     */
+    example?: string;
+    kind: 'router' | 'cf' | 'ts';
+    name: string;
+    /**
+     * n/ts: when the next certificate slot frees, at the limit.
+     */
+    nextCertificateAt?: string;
+    problems: Array<PublishProblem> | null;
+    /**
+     * Why it could not be asked (stopped, crashed, still starting).
+     */
+    unreachable?: string;
+    /**
+     * router, or the exposure instance id.
+     */
+    via: string;
+    /**
+     * Why it can't make names now and how to fix it.
+     */
+    why?: string;
+    /**
+     * n/cf: its wildcard, like *.apps.example.com.
+     */
+    wildcard?: string;
+};
+
+export type PublishingView = {
+    /**
+     * net.publish.exposure_only: tunnel names answer only through the tunnel.
+     */
+    exposureOnly: boolean;
+    /**
+     * The router first, then every n/cf and n/ts.
+     */
+    publishers: Array<PublisherView> | null;
+    /**
+     * Where sandbox ports get names by default (net.publish.sandbox_ports, else net.publish.via).
+     */
+    sandboxVia: string;
+    /**
+     * With environmentId or projectId: generated domains still on another base.
+     */
+    stale?: PublishStale;
+    /**
+     * net.publish.via in effect: where Generate makes names by default.
+     */
+    via: string;
+};
+
 export type PullLayer = {
     /**
      * Bytes downloaded; while extracting, bytes extracted.
@@ -6254,6 +7111,33 @@ export type PutInBody1 = {
     days: number;
     finalBackup?: boolean;
     mode: 'fixed' | 'idle';
+};
+
+export type PutInBody2 = {
+    /**
+     * Required with replaceWildcardRecord: true.
+     */
+    confirm?: boolean;
+    create?: PublishCreate;
+    exposure?: PublishExposureEdit;
+    /**
+     * net.publish.sandbox_ports (empty: as via).
+     */
+    sandboxVia?: string;
+    /**
+     * Where via and sandboxVia are set. Default instance.
+     */
+    scope?: 'instance' | 'workspace' | 'project' | 'environment';
+    scopeId?: string;
+    /**
+     * net.publish.via: router, an instance id, or "new" for the instance create makes.
+     */
+    via?: string;
+};
+
+export type PutOutBody = {
+    checks: Array<PublishCheck> | null;
+    publishing: PublishingView;
 };
 
 export type QueryInBody = {
@@ -6409,6 +7293,58 @@ export type ReceiverStats = {
     Unauthorized: number;
 };
 
+export type RecipeChoice = {
+    /**
+     * Fits the host's OS and architecture.
+     */
+    applies: boolean;
+    /**
+     * GOARCH values (amd64, arm64). Empty: any.
+     */
+    arch?: Array<string> | null;
+    /**
+     * The complete one-line shell command: prerequisites, signing key, repository, index update and install.
+     */
+    command: string;
+    docsUrl?: string;
+    /**
+     * linux, darwin. Empty: any.
+     */
+    goos?: Array<string> | null;
+    /**
+     * Unique within the requirement: apt, dnf, apk, brew, script…
+     */
+    id: string;
+    /**
+     * Who it is for: Debian / Ubuntu.
+     */
+    label: string;
+    /**
+     * The program the command runs, which must exist on the host.
+     */
+    manager?: string;
+    /**
+     * Its manager is not installed on the host.
+     */
+    managerMissing?: boolean;
+    /**
+     * Uses sudo. Kild never runs these; run them on the host as root.
+     */
+    needsRoot: boolean;
+    /**
+     * Why Kild won't run it, and what to do instead.
+     */
+    notRunnable?: string;
+    /**
+     * os-release ID or ID_LIKE values it fits (debian, fedora, alpine). Empty: any.
+     */
+    os?: Array<string> | null;
+    /**
+     * Kild may run it for you (POST /v1/components/requirements/install).
+     */
+    runnable: boolean;
+};
+
 export type RecoveryKeyView = {
     at: string;
     /**
@@ -6473,6 +7409,50 @@ export type RenameInBody1 = {
      */
     overwrite?: boolean;
     to: string;
+};
+
+export type ReplaceInBody = {
+    /**
+     * This database's name, typed.
+     */
+    confirm?: string;
+    /**
+     * The new database's name; empty keeps this one's, so ${{ name.KEY }} references keep resolving where the new type exports KEY.
+     */
+    name?: string;
+    /**
+     * A database template of another engine (GET …/database/images lists them as types).
+     */
+    templateId: string;
+    /**
+     * The template's inputs (VERSION…); missing ones take their defaults.
+     */
+    values?: {
+        [key: string]: string;
+    };
+};
+
+export type ReplaceOut = {
+    /**
+     * References that stop resolving: the new type doesn't export their key.
+     */
+    breaks: Array<DbReference> | null;
+    changeset: ChangesetView;
+    /**
+     * Volumes of the old database, left in the environment, detached, with their data.
+     */
+    detached: Array<string> | null;
+    /**
+     * Resource id by plan key.
+     */
+    ids: {
+        [key: string]: string;
+    };
+    notes: Array<string> | null;
+    /**
+     * The new database.
+     */
+    resourceId: string;
 };
 
 export type Replica = {
@@ -6553,6 +7533,69 @@ export type Request = {
      * A full URL (https://app.example.com/a?b=1) or a path.
      */
     url: string;
+};
+
+export type RequirementInstall = {
+    /**
+     * Component id, e.g. b/nixpacks.
+     */
+    component: string;
+    /**
+     * The id of one of its recipes that is runnable here (recipes[].runnable).
+     */
+    recipe: string;
+    /**
+     * The requirement's name, as the report lists it.
+     */
+    requirement: string;
+};
+
+export type RequirementReport = {
+    component: string;
+    /**
+     * The checked host; absent when it could not be asked.
+     */
+    facts?: HostFacts;
+    /**
+     * Where the component runs, so where it was checked: the server's host, or the kild agent's (root).
+     */
+    host: 'server' | 'agent';
+    /**
+     * Required (not optional) requirements that are not met.
+     */
+    missing: number;
+    requirements: Array<RequirementStatus> | null;
+};
+
+export type RequirementStatus = {
+    binaries: Array<string> | null;
+    /**
+     * False when the host could not be asked; problem says why.
+     */
+    checked: boolean;
+    docsUrl?: string;
+    met: boolean;
+    minVersion?: string;
+    name: string;
+    optional?: boolean;
+    /**
+     * Where it was found.
+     */
+    path?: string;
+    /**
+     * When not met: what is wrong.
+     */
+    problem?: string;
+    /**
+     * The id of the recipe chosen for this host; empty when none fits.
+     */
+    recipe?: string;
+    /**
+     * Every recipe, the chosen one first.
+     */
+    recipes: Array<RecipeChoice> | null;
+    version?: string;
+    why?: string;
 };
 
 export type ResendInBody = {
@@ -7208,7 +8251,7 @@ export type SshInfo = {
      */
     publicKey: string;
     /**
-     * For resourceId: the SSH user name (service.environment.project).
+     * For resourceId: the SSH user name (service.environment.project, or the sandbox id).
      */
     user?: string;
 };
@@ -7348,6 +8391,10 @@ export type Sandbox = {
     name: string;
     network: 'isolated' | 'private' | 'none';
     pausedAt?: string;
+    /**
+     * Its exposed ports (POST /v1/sandboxes/{id}/ports).
+     */
+    ports?: Array<SandboxPort> | null;
     projectId: string;
     state: 'creating' | 'running' | 'pausing' | 'paused' | 'resuming' | 'stopped' | 'failed';
     /**
@@ -7359,11 +8406,11 @@ export type Sandbox = {
 
 export type SandboxCreate = {
     /**
-     * vCPUs. Default: sandbox.cpu.default; at most sandbox.cpu.max.
+     * vCPUs. Default: sandbox.cpu.default (with snapshot: the snapshot's); at most sandbox.cpu.max.
      */
     cpu?: number;
     /**
-     * Environment variables of its main process and every command.
+     * Environment variables of its main process and every command. With snapshot: every command gets them, but the restored main process keeps the environment it was saved with.
      */
     env?: {
         [key: string]: string;
@@ -7373,7 +8420,7 @@ export type SandboxCreate = {
      */
     image?: string;
     /**
-     * Default: sandbox.memory.default; at most sandbox.memory.max.
+     * Default: sandbox.memory.default (with snapshot: the snapshot's, and never less); at most sandbox.memory.max.
      */
     memoryBytes?: number;
     /**
@@ -7387,7 +8434,7 @@ export type SandboxCreate = {
      */
     name?: string;
     /**
-     * Default: sandbox.network.
+     * Default: sandbox.network (with snapshot: the snapshot's; a snapshot saved with none cannot start networked, nor the other way round).
      */
     network?: 'isolated' | 'private' | 'none' | '';
     /**
@@ -7442,7 +8489,170 @@ export type SandboxExecResult = {
 };
 
 export type SandboxList = {
+    /**
+     * What a create that names nothing gets here (sandbox.image, sandbox.cpu.default, sandbox.memory.default, sandbox.network, sandbox.timeout).
+     */
+    defaults: Defaults;
     items: Array<Sandbox> | null;
+};
+
+export type SandboxListening = {
+    items: Array<ListeningPort> | null;
+};
+
+export type SandboxMetrics = {
+    /**
+     * Cores in use.
+     */
+    cpu: Array<number> | null;
+    /**
+     * Disk bytes/s read.
+     */
+    ioRead: Array<number> | null;
+    /**
+     * Disk bytes/s written.
+     */
+    ioWrite: Array<number> | null;
+    /**
+     * It reported stats within telemetry.live.max_age.
+     */
+    live: boolean;
+    /**
+     * Memory in use, bytes.
+     */
+    mem: Array<number> | null;
+    /**
+     * Its memory limit, bytes (0: not reported yet).
+     */
+    memLimit: number;
+    /**
+     * Processes and threads.
+     */
+    pids: Array<number> | null;
+    /**
+     * Why there is no history, and what to do.
+     */
+    reason?: string;
+    /**
+     * Network bytes/s received.
+     */
+    rx: Array<number> | null;
+    /**
+     * Sample times, ms since epoch (120 over the range).
+     */
+    t: Array<number> | null;
+    /**
+     * Network bytes/s sent.
+     */
+    tx: Array<number> | null;
+};
+
+export type SandboxPort = {
+    createdAt: string;
+    createdBy?: string;
+    /**
+     * A custom domain that serves it too. It needs a CNAME record to host; the router gets its certificate as for a service's custom domain.
+     */
+    domain?: string;
+    /**
+     * What the router reported when it was last provisioned.
+     */
+    error?: string;
+    /**
+     * Its generated host: sandbox.ports.host_pattern under the base of the publisher it was made for (via).
+     */
+    host: string;
+    /**
+     * What is wrong and how to fix it, or what it waits for.
+     */
+    message?: string;
+    port: number;
+    /**
+     * false: requests need the sandbox's access token.
+     */
+    public: boolean;
+    /**
+     * The router (ingress instance) that serves it.
+     */
+    router: string;
+    /**
+     * ready: the router serves it. paused: the sandbox is paused and the URL shows an Offline page. provisioning: it opens once the sandbox runs.
+     */
+    state: 'provisioning' | 'ready' | 'paused' | 'error';
+    /**
+     * https://<host>.
+     */
+    url: string;
+    /**
+     * The publisher its host was made for (D126): router, or an n/cf or n/ts instance id. Empty: router (made before D126).
+     */
+    via?: string;
+};
+
+export type SandboxPortExposed = {
+    /**
+     * Private ports: send it in the X-Kild-Access-Token header.
+     */
+    accessToken?: string;
+    createdAt: string;
+    createdBy?: string;
+    /**
+     * A custom domain that serves it too. It needs a CNAME record to host; the router gets its certificate as for a service's custom domain.
+     */
+    domain?: string;
+    /**
+     * What the router reported when it was last provisioned.
+     */
+    error?: string;
+    /**
+     * Its generated host: sandbox.ports.host_pattern under the base of the publisher it was made for (via).
+     */
+    host: string;
+    /**
+     * What is wrong and how to fix it, or what it waits for.
+     */
+    message?: string;
+    /**
+     * The URL to open in a browser: for a private port it carries ?kild_token=, which sets a cookie and lets that browser in.
+     */
+    openUrl: string;
+    port: number;
+    /**
+     * false: requests need the sandbox's access token.
+     */
+    public: boolean;
+    /**
+     * The router (ingress instance) that serves it.
+     */
+    router: string;
+    /**
+     * ready: the router serves it. paused: the sandbox is paused and the URL shows an Offline page. provisioning: it opens once the sandbox runs.
+     */
+    state: 'provisioning' | 'ready' | 'paused' | 'error';
+    /**
+     * https://<host>.
+     */
+    url: string;
+    /**
+     * The publisher its host was made for (D126): router, or an n/cf or n/ts instance id. Empty: router (made before D126).
+     */
+    via?: string;
+};
+
+export type SandboxPortList = {
+    /**
+     * Private ports let in requests with this in the X-Kild-Access-Token header, or browsers that opened <url>?kild_token=<this> once (it sets a cookie).
+     */
+    accessToken?: string;
+    /**
+     * sandbox.ports.visibility is public: a port exposed without public is public.
+     */
+    defaultPublic: boolean;
+    items: Array<SandboxPort> | null;
+    /**
+     * sandbox.ports.max_per_sandbox.
+     */
+    max: number;
 };
 
 export type SandboxSnapshot = {
@@ -7456,6 +8666,10 @@ export type SandboxSnapshot = {
      */
     id: string;
     image: string;
+    /**
+     * The image it was saved with (sha256:…), which a sandbox started from it runs even when the tag moved. Empty when the backend did not report it (older snapshots).
+     */
+    imageDigest?: string;
     memoryBytes: number;
     name: string;
     network: string;
@@ -7591,6 +8805,14 @@ export type Sent = {
 
 export type Series = {
     cpu: Array<number> | null;
+    /**
+     * Functions: failed invocations (an error, or a 5xx answer) in each step.
+     */
+    invocationErrors?: Array<number> | null;
+    /**
+     * Functions: invocations in each step (tests excluded).
+     */
+    invocations?: Array<number> | null;
     mem: Array<number> | null;
     rx: Array<number> | null;
     /**
@@ -7931,6 +9153,32 @@ export type SnapshotView = {
     volumeId: string;
 };
 
+export type SocketStats = {
+    bytesIn: number;
+    bytesOut: number;
+    /**
+     * RFC 6455 close code: 1000 normal, 1001 going away, 1005 none given, 1006 the connection dropped, 1009 message too big, 1011 internal error, 1012 restart.
+     */
+    closeCode: number;
+    closeReason?: string;
+    /**
+     * Who closed it; kild: a limit (functions.websocket.*) or the server stopping.
+     */
+    closedBy: 'client' | 'function' | 'kild';
+    /**
+     * Messages the client sent the function.
+     */
+    messagesIn: number;
+    /**
+     * Messages the function sent the client.
+     */
+    messagesOut: number;
+    /**
+     * The subprotocol the function picked.
+     */
+    protocol?: string;
+};
+
 export type SourceView = {
     branch?: string;
     image?: string;
@@ -7993,6 +9241,10 @@ export type Spec = {
      */
     image?: string;
     limits?: Limits;
+    /**
+     * Set by Kild on a deployment's copy of the spec: where its fetched files came from. Ignored when saving.
+     */
+    readonly origin?: Origin;
     permissions?: Permissions;
     /**
      * Process runners: the port the function listens on (0: the runner's default, 8080).
@@ -8004,6 +9256,14 @@ export type Spec = {
     preset?: string;
     queues?: Array<Consumer> | null;
     schedules?: Array<Schedule> | null;
+    /**
+     * Where the code comes from (empty: manual, the files above). git and build fetch it at every deploy (isolate runners: f/deno, f/workerd).
+     */
+    source?: FunctionsSource;
+    /**
+     * Tracing, log correlation and metrics for this function (D130); unset fields follow functions.telemetry.*.
+     */
+    telemetry?: Telemetry;
     /**
      * isolate or process: set from the runner when the function is saved.
      */
@@ -8045,6 +9305,17 @@ export type SsoProviderBody = {
      */
     sourceInstanceId?: string;
     syncRemove?: boolean;
+};
+
+export type StageInBody = {
+    /**
+     * Move it to another runner instance; empty: keep its runner.
+     */
+    runner?: string;
+    /**
+     * The whole function: files, entry, triggers and limits (read it with get-function, change what you need).
+     */
+    spec: Spec;
 };
 
 export type StagedChange = {
@@ -8275,6 +9546,31 @@ export type SwapResult = {
     restore: Restore;
 };
 
+export type SwitchInBody = {
+    /**
+     * The database's name: needed when the switch is risky (another major version, another product, or an image Kild doesn't know).
+     */
+    confirm?: string;
+    /**
+     * Start on empty volumes (same paths and sizes); the current ones stay in the environment, detached, with their data. For a new major version or another product: restore a backup into it after the deploy.
+     */
+    freshVolume?: boolean;
+    /**
+     * The image to run, repository:tag. Another engine's image is refused: change the type instead.
+     */
+    image: string;
+};
+
+export type SwitchOutBody = {
+    changeset: ChangesetView;
+    /**
+     * Volumes left detached (freshVolume).
+     */
+    detached: Array<string> | null;
+    image: string;
+    risk: 'none' | 'major' | 'product' | 'unknown';
+};
+
 export type SyncInBody = {
     /**
      * This environment's name. Required when the sync removes resources here or this environment is protected.
@@ -8348,6 +9644,29 @@ export type TeamUser = {
     name: string;
     personalWorkspaceId?: string;
     role: 'owner' | 'admin' | 'user';
+};
+
+export type Telemetry = {
+    /**
+     * Off: no traces, no kild API data, plain log lines (functions.telemetry.enabled).
+     */
+    enabled?: boolean;
+    /**
+     * Tag log lines with level, trace and attributes (functions.telemetry.logs).
+     */
+    logs?: boolean;
+    /**
+     * Send kild.metric values and runtime metrics (functions.telemetry.metrics).
+     */
+    metrics?: boolean;
+    /**
+     * Share of traces kept, 0 to 1 (functions.telemetry.sample_ratio).
+     */
+    sampleRatio?: number;
+    /**
+     * Send spans (functions.telemetry.traces).
+     */
+    traces?: boolean;
 };
 
 export type TemplateBackup = {
@@ -8726,6 +10045,10 @@ export type TemplateView = {
 export type TestOutBody = {
     message: string;
     ok: boolean;
+    /**
+     * Each check the component ran, with its fix when it failed (components that report steps).
+     */
+    steps: Array<PublishCheck> | null;
 };
 
 export type TestResult = {
@@ -9033,6 +10356,18 @@ export type TryResult = {
     valid: boolean;
 };
 
+export type TypeChoice = {
+    /**
+     * References to this database the new type doesn't export: they stop resolving.
+     */
+    breaks: Array<DbReference> | null;
+    description?: string;
+    engine?: string;
+    icon?: Icon;
+    templateId: string;
+    title: string;
+};
+
 export type Url = {
     name: string;
     resourceId: string;
@@ -9312,11 +10647,16 @@ export type UserView = {
 };
 
 export type V1LogLine = {
+    attrs?: {
+        [key: string]: string;
+    };
     function_id?: string;
     level?: string;
     seq?: number;
+    span_id?: string;
     text?: string;
     time_ms?: number;
+    trace_id?: string;
 };
 
 export type Variable = {
@@ -9870,6 +11210,163 @@ export type DashboardWritable = {
     shared?: boolean;
 };
 
+export type FunctionAgentResultWritable = {
+    after: FunctionWorkcopyWritable;
+    /**
+     * The working copy before: put it back (PUT spec) to undo.
+     */
+    before: FunctionWorkcopyWritable;
+    /**
+     * Paths the assistant added, changed or removed.
+     */
+    changed: Array<string> | null;
+    conversation: ConversationView;
+};
+
+export type FunctionSaveWritable = {
+    /**
+     * The revision the editor loaded: a newer one is refused (someone else saved meanwhile) unless 0.
+     */
+    baseRevision?: number;
+    /**
+     * Deploy the saved code (default true).
+     */
+    deploy?: boolean;
+    /**
+     * The revision's message; default "Edit <name>".
+     */
+    message?: string;
+    /**
+     * Move it to another runner instance; empty: keep its runner.
+     */
+    runner?: string;
+    spec: SpecWritable;
+};
+
+export type FunctionSavedWritable = {
+    deployment?: DeploymentView;
+    function: FunctionViewWritable;
+    revision: number;
+    warnings: Array<string> | null;
+};
+
+export type FunctionViewWritable = {
+    bindings?: {
+        [key: string]: string;
+    };
+    /**
+     * When the source is git or build: the files the serving deployment (else the newest one that fetched) runs, read-only. Edit them in the repository, or switch the source to manual.
+     */
+    code?: FunctionCode;
+    deployedFromRevision?: number;
+    environmentId: string;
+    id: string;
+    /**
+     * Where members and API tokens reach it: /v1/functions/{id}/invoke/.
+     */
+    invokePath: string;
+    /**
+     * The newest deployment (it may still be deploying, or have failed).
+     */
+    latest?: DeploymentView;
+    name: string;
+    projectId: string;
+    /**
+     * Where anyone reaches it when http.public is on: /fn/{id}/.
+     */
+    publicPath: string;
+    /**
+     * The environment's head revision the spec is from.
+     */
+    revision: number;
+    /**
+     * Its runner instance id (empty: none is set up).
+     */
+    runner?: string;
+    /**
+     * Why no runner could be picked.
+     */
+    runnerError?: string;
+    schedules: Array<ScheduleView> | null;
+    /**
+     * The deployment that answers now.
+     */
+    serving?: DeploymentView;
+    spec: SpecWritable;
+};
+
+export type FunctionWorkcopyWritable = {
+    /**
+     * The revision the working copy started from: send it as baseRevision when deploying (PUT /v1/functions/{id}).
+     */
+    baseRevision: number;
+    /**
+     * What saved it last: vscode, dashboard, assistant or api.
+     */
+    client?: string;
+    /**
+     * It differs from the head revision's code.
+     */
+    dirty: boolean;
+    environmentId: string;
+    functionId: string;
+    /**
+     * The environment's head revision now.
+     */
+    head: number;
+    /**
+     * The session id the last save sent (an editor ignores its own saves' events).
+     */
+    session?: string;
+    spec: SpecWritable;
+    /**
+     * Someone saved different code after baseRevision: deploying is refused (409 function_changed) until you overwrite theirs or discard yours.
+     */
+    stale: boolean;
+    updatedAt?: string;
+    /**
+     * Changes with every save; send it back as baseVersion. 0: you have no working copy (it is the head's code).
+     */
+    version: number;
+};
+
+export type FunctionWorkcopyPutWritable = {
+    /**
+     * The version you edited. If it changed since (another tab, the dashboard, the agent), your save still goes through when it touches other files than theirs (they merge); when the same file changed on both sides it is refused with 409 workcopy_changed. Omit to overwrite. A save that changes nothing succeeds without a new version.
+     */
+    baseVersion?: number;
+    /**
+     * Who saves (shown to the other editors).
+     */
+    client?: 'vscode' | 'dashboard' | 'assistant' | 'api' | '';
+    /**
+     * Paths of files to remove.
+     */
+    delete?: Array<string> | null;
+    /**
+     * The new entry file.
+     */
+    entry?: string;
+    /**
+     * Files to add or replace, by path; the others stay.
+     */
+    files?: Array<File> | null;
+    /**
+     * Old path → new path (the entry follows its file).
+     */
+    rename?: {
+        [key: string]: string;
+    };
+    /**
+     * A random id per editor tab: saves with the same session never conflict with each other, and the editor can ignore its own events.
+     */
+    session?: string;
+    /**
+     * The whole new spec (code, entry, triggers, limits).
+     */
+    spec?: SpecWritable;
+};
+
 export type GatePolicyWritable = {
     /**
      * Deploys that need approval. Off when absent or disabled.
@@ -10253,6 +11750,58 @@ export type SleepViewWritable = {
      * Deployments sleeping now (by the schedule, idle sleep or by hand).
      */
     sleeping: number;
+};
+
+export type SpecWritable = {
+    /**
+     * f/workerd: the Workers compatibility date (empty: the runner's).
+     */
+    compatibilityDate?: string;
+    /**
+     * The file that exports the handlers, e.g. index.ts.
+     */
+    entry?: string;
+    files?: Array<File> | null;
+    http?: Http;
+    /**
+     * f/oci: the image to run.
+     */
+    image?: string;
+    limits?: Limits;
+    permissions?: Permissions;
+    /**
+     * Process runners: the port the function listens on (0: the runner's default, 8080).
+     */
+    port?: number;
+    /**
+     * Process runners that build from files (f/source): node, bun or python.
+     */
+    preset?: string;
+    queues?: Array<Consumer> | null;
+    schedules?: Array<Schedule> | null;
+    /**
+     * Where the code comes from (empty: manual, the files above). git and build fetch it at every deploy (isolate runners: f/deno, f/workerd).
+     */
+    source?: FunctionsSource;
+    /**
+     * Tracing, log correlation and metrics for this function (D130); unset fields follow functions.telemetry.*.
+     */
+    telemetry?: Telemetry;
+    /**
+     * isolate or process: set from the runner when the function is saved.
+     */
+    tier?: string;
+};
+
+export type StageInBodyWritable = {
+    /**
+     * Move it to another runner instance; empty: keep its runner.
+     */
+    runner?: string;
+    /**
+     * The whole function: files, entry, triggers and limits (read it with get-function, change what you need).
+     */
+    spec: SpecWritable;
 };
 
 export type WsOutBodyWritable = {
@@ -10829,6 +12378,56 @@ export type RollbackUpdateResponses = {
 
 export type RollbackUpdateResponse = RollbackUpdateResponses[keyof RollbackUpdateResponses];
 
+export type GetAiPricesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/ai/prices';
+};
+
+export type GetAiPricesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetAiPricesError = GetAiPricesErrors[keyof GetAiPricesErrors];
+
+export type GetAiPricesResponses = {
+    /**
+     * OK
+     */
+    200: PriceStatus;
+};
+
+export type GetAiPricesResponse = GetAiPricesResponses[keyof GetAiPricesResponses];
+
+export type RefreshAiPricesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/ai/prices/refresh';
+};
+
+export type RefreshAiPricesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RefreshAiPricesError = RefreshAiPricesErrors[keyof RefreshAiPricesErrors];
+
+export type RefreshAiPricesResponses = {
+    /**
+     * OK
+     */
+    200: PriceStatus;
+};
+
+export type RefreshAiPricesResponse = RefreshAiPricesResponses[keyof RefreshAiPricesResponses];
+
 export type ListAiProvidersData = {
     body?: never;
     path?: never;
@@ -10979,6 +12578,146 @@ export type GetAiStatusResponses = {
 };
 
 export type GetAiStatusResponse = GetAiStatusResponses[keyof GetAiStatusResponses];
+
+export type ListAssistantAttachmentsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/assistant/attachments';
+};
+
+export type ListAssistantAttachmentsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAssistantAttachmentsError = ListAssistantAttachmentsErrors[keyof ListAssistantAttachmentsErrors];
+
+export type ListAssistantAttachmentsResponses = {
+    /**
+     * OK
+     */
+    200: AssistantAttachments;
+};
+
+export type ListAssistantAttachmentsResponse = ListAssistantAttachmentsResponses[keyof ListAssistantAttachmentsResponses];
+
+export type UploadAssistantAttachmentData = {
+    body: Blob | File;
+    path?: never;
+    query: {
+        /**
+         * The file name, e.g. notes.md
+         */
+        name: string;
+    };
+    url: '/v1/assistant/attachments';
+};
+
+export type UploadAssistantAttachmentErrors = {
+    /**
+     * Over assistant.attachments.max_bytes, or your attachments are over assistant.attachments.user_max_bytes
+     */
+    413: unknown;
+    /**
+     * A type that can't be attached, an empty file, or content that does not match its name
+     */
+    422: unknown;
+};
+
+export type UploadAssistantAttachmentResponses = {
+    /**
+     * The attachment
+     */
+    201: Attachment;
+};
+
+export type UploadAssistantAttachmentResponse = UploadAssistantAttachmentResponses[keyof UploadAssistantAttachmentResponses];
+
+export type DeleteAssistantAttachmentData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/assistant/attachments/{id}';
+};
+
+export type DeleteAssistantAttachmentErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteAssistantAttachmentError = DeleteAssistantAttachmentErrors[keyof DeleteAssistantAttachmentErrors];
+
+export type DeleteAssistantAttachmentResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteAssistantAttachmentResponse = DeleteAssistantAttachmentResponses[keyof DeleteAssistantAttachmentResponses];
+
+export type GetAssistantAttachmentData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/assistant/attachments/{id}';
+};
+
+export type GetAssistantAttachmentErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetAssistantAttachmentError = GetAssistantAttachmentErrors[keyof GetAssistantAttachmentErrors];
+
+export type GetAssistantAttachmentResponses = {
+    /**
+     * OK
+     */
+    200: Attachment;
+};
+
+export type GetAssistantAttachmentResponse = GetAssistantAttachmentResponses[keyof GetAssistantAttachmentResponses];
+
+export type GetAssistantAttachmentContentData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/assistant/attachments/{id}/content';
+};
+
+export type GetAssistantAttachmentContentErrors = {
+    /**
+     * No such attachment, or it expired
+     */
+    404: unknown;
+};
+
+export type GetAssistantAttachmentContentResponses = {
+    /**
+     * The content
+     */
+    200: unknown;
+};
 
 export type ListAssistantConversationsData = {
     body?: never;
@@ -11670,6 +13409,10 @@ export type RemoveNodeImageData = {
          * The image reference, as listed.
          */
         ref: string;
+        /**
+         * Its namespace, as listed (a sandbox image's). Empty: the agent's own.
+         */
+        namespace?: string;
     };
     url: '/v1/cache/images';
 };
@@ -12518,6 +14261,63 @@ export type ListComponentCatalogResponses = {
 };
 
 export type ListComponentCatalogResponse = ListComponentCatalogResponses[keyof ListComponentCatalogResponses];
+
+export type ComponentRequirementsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Component id, e.g. c/gvisor.
+         */
+        component: string;
+        /**
+         * Look again instead of using the short cache (component.requirements.cache_ttl).
+         */
+        fresh?: boolean;
+    };
+    url: '/v1/components/catalog/requirements';
+};
+
+export type ComponentRequirementsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ComponentRequirementsError = ComponentRequirementsErrors[keyof ComponentRequirementsErrors];
+
+export type ComponentRequirementsResponses = {
+    /**
+     * OK
+     */
+    200: RequirementReport;
+};
+
+export type ComponentRequirementsResponse = ComponentRequirementsResponses[keyof ComponentRequirementsResponses];
+
+export type InstallComponentRequirementData = {
+    body: RequirementInstall;
+    path?: never;
+    query?: never;
+    url: '/v1/components/catalog/requirements/install';
+};
+
+export type InstallComponentRequirementErrors = {
+    /**
+     * Not runnable here: the problem says why and what to do instead.
+     */
+    409: unknown;
+};
+
+export type InstallComponentRequirementResponses = {
+    /**
+     * NDJSON output
+     */
+    200: string;
+};
+
+export type InstallComponentRequirementResponse = InstallComponentRequirementResponses[keyof InstallComponentRequirementResponses];
 
 export type DeleteComponentData = {
     body?: never;
@@ -15466,9 +17266,9 @@ export type CreateSandboxData = {
     };
     query?: {
         /**
-         * Answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated.
+         * true: answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated.
          */
-        wait?: boolean;
+        wait?: 'true' | 'false';
     };
     url: '/v1/environments/{id}/sandboxes';
 };
@@ -16027,6 +17827,61 @@ export type SetFlagResponses = {
 
 export type SetFlagResponse = SetFlagResponses[keyof SetFlagResponses];
 
+export type GetFunctionEditorStatusData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A function id: also report functions.editor.enabled there.
+         */
+        function?: string;
+    };
+    url: '/v1/function-editor';
+};
+
+export type GetFunctionEditorStatusErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetFunctionEditorStatusError = GetFunctionEditorStatusErrors[keyof GetFunctionEditorStatusErrors];
+
+export type GetFunctionEditorStatusResponses = {
+    /**
+     * OK
+     */
+    200: FunctionEditorStatus;
+};
+
+export type GetFunctionEditorStatusResponse = GetFunctionEditorStatusResponses[keyof GetFunctionEditorStatusResponses];
+
+export type PrepareFunctionEditorData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/function-editor/prepare';
+};
+
+export type PrepareFunctionEditorErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PrepareFunctionEditorError = PrepareFunctionEditorErrors[keyof PrepareFunctionEditorErrors];
+
+export type PrepareFunctionEditorResponses = {
+    /**
+     * OK
+     */
+    200: FneditorStatus;
+};
+
+export type PrepareFunctionEditorResponse = PrepareFunctionEditorResponses[keyof PrepareFunctionEditorResponses];
+
 export type ListFunctionRunnersData = {
     body?: never;
     path?: never;
@@ -16083,7 +17938,7 @@ export type GetFunctionResponses = {
 export type GetFunctionResponse = GetFunctionResponses[keyof GetFunctionResponses];
 
 export type SaveFunctionData = {
-    body: FunctionSave;
+    body: FunctionSaveWritable;
     path: {
         id: string;
     };
@@ -16110,7 +17965,7 @@ export type SaveFunctionResponses = {
 export type SaveFunctionResponse = SaveFunctionResponses[keyof SaveFunctionResponses];
 
 export type CheckFunctionData = {
-    body: FunctionSave;
+    body: FunctionSaveWritable;
     path: {
         id: string;
     };
@@ -16204,6 +18059,33 @@ export type FunctionRunnerLogsResponses = {
 
 export type FunctionRunnerLogsResponse = FunctionRunnerLogsResponses[keyof FunctionRunnerLogsResponses];
 
+export type StageFunctionData = {
+    body: StageInBodyWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/stage';
+};
+
+export type StageFunctionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StageFunctionError = StageFunctionErrors[keyof StageFunctionErrors];
+
+export type StageFunctionResponses = {
+    /**
+     * OK
+     */
+    200: ChangesetView;
+};
+
+export type StageFunctionResponse = StageFunctionResponses[keyof StageFunctionResponses];
+
 export type TestFunctionData = {
     body: FunctionTest;
     path: {
@@ -16230,6 +18112,278 @@ export type TestFunctionResponses = {
 };
 
 export type TestFunctionResponse = TestFunctionResponses[keyof TestFunctionResponses];
+
+export type TestFunctionSocketData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/test-socket';
+};
+
+export type DiscardFunctionWorkcopyData = {
+    body?: never;
+    path: {
+        /**
+         * The function's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/workcopy';
+};
+
+export type DiscardFunctionWorkcopyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DiscardFunctionWorkcopyError = DiscardFunctionWorkcopyErrors[keyof DiscardFunctionWorkcopyErrors];
+
+export type DiscardFunctionWorkcopyResponses = {
+    /**
+     * OK
+     */
+    200: FunctionWorkcopy;
+};
+
+export type DiscardFunctionWorkcopyResponse = DiscardFunctionWorkcopyResponses[keyof DiscardFunctionWorkcopyResponses];
+
+export type GetFunctionWorkcopyData = {
+    body?: never;
+    path: {
+        /**
+         * The function's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/workcopy';
+};
+
+export type GetFunctionWorkcopyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetFunctionWorkcopyError = GetFunctionWorkcopyErrors[keyof GetFunctionWorkcopyErrors];
+
+export type GetFunctionWorkcopyResponses = {
+    /**
+     * OK
+     */
+    200: FunctionWorkcopy;
+};
+
+export type GetFunctionWorkcopyResponse = GetFunctionWorkcopyResponses[keyof GetFunctionWorkcopyResponses];
+
+export type PutFunctionWorkcopyData = {
+    body: FunctionWorkcopyPutWritable;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/workcopy';
+};
+
+export type PutFunctionWorkcopyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PutFunctionWorkcopyError = PutFunctionWorkcopyErrors[keyof PutFunctionWorkcopyErrors];
+
+export type PutFunctionWorkcopyResponses = {
+    /**
+     * OK
+     */
+    200: FunctionWorkcopy;
+};
+
+export type PutFunctionWorkcopyResponse = PutFunctionWorkcopyResponses[keyof PutFunctionWorkcopyResponses];
+
+export type AskFunctionAgentData = {
+    body: FunctionAgentAsk;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/workcopy/agent';
+};
+
+export type AskFunctionAgentErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AskFunctionAgentError = AskFunctionAgentErrors[keyof AskFunctionAgentErrors];
+
+export type AskFunctionAgentResponses = {
+    /**
+     * OK
+     */
+    200: FunctionAgentResult;
+};
+
+export type AskFunctionAgentResponse = AskFunctionAgentResponses[keyof AskFunctionAgentResponses];
+
+export type StopFunctionDevCopyData = {
+    body?: never;
+    path: {
+        /**
+         * The function's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/workcopy/dev';
+};
+
+export type StopFunctionDevCopyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StopFunctionDevCopyError = StopFunctionDevCopyErrors[keyof StopFunctionDevCopyErrors];
+
+export type StopFunctionDevCopyResponses = {
+    /**
+     * OK
+     */
+    200: FunctionDevCopy;
+};
+
+export type StopFunctionDevCopyResponse = StopFunctionDevCopyResponses[keyof StopFunctionDevCopyResponses];
+
+export type GetFunctionDevCopyData = {
+    body?: never;
+    path: {
+        /**
+         * The function's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/workcopy/dev';
+};
+
+export type GetFunctionDevCopyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetFunctionDevCopyError = GetFunctionDevCopyErrors[keyof GetFunctionDevCopyErrors];
+
+export type GetFunctionDevCopyResponses = {
+    /**
+     * OK
+     */
+    200: FunctionDevCopy;
+};
+
+export type GetFunctionDevCopyResponse = GetFunctionDevCopyResponses[keyof GetFunctionDevCopyResponses];
+
+export type StartFunctionDevCopyData = {
+    body?: never;
+    path: {
+        /**
+         * The function's resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/workcopy/dev';
+};
+
+export type StartFunctionDevCopyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartFunctionDevCopyError = StartFunctionDevCopyErrors[keyof StartFunctionDevCopyErrors];
+
+export type StartFunctionDevCopyResponses = {
+    /**
+     * OK
+     */
+    200: FunctionDevCopy;
+};
+
+export type StartFunctionDevCopyResponse = StartFunctionDevCopyResponses[keyof StartFunctionDevCopyResponses];
+
+export type FunctionWorkcopyLogsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Lines after this sequence number.
+         */
+        after?: number;
+    };
+    url: '/v1/functions/{id}/workcopy/logs';
+};
+
+export type FunctionWorkcopyLogsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type FunctionWorkcopyLogsError = FunctionWorkcopyLogsErrors[keyof FunctionWorkcopyLogsErrors];
+
+export type FunctionWorkcopyLogsResponses = {
+    /**
+     * OK
+     */
+    200: DevLog;
+};
+
+export type FunctionWorkcopyLogsResponse = FunctionWorkcopyLogsResponses[keyof FunctionWorkcopyLogsResponses];
+
+export type TestFunctionWorkcopyData = {
+    body: FunctionTest;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/functions/{id}/workcopy/test';
+};
+
+export type TestFunctionWorkcopyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TestFunctionWorkcopyError = TestFunctionWorkcopyErrors[keyof TestFunctionWorkcopyErrors];
+
+export type TestFunctionWorkcopyResponses = {
+    /**
+     * OK
+     */
+    200: FunctionTestResult;
+};
+
+export type TestFunctionWorkcopyResponse = TestFunctionWorkcopyResponses[keyof TestFunctionWorkcopyResponses];
 
 export type PreviewWindowsData = {
     body: PreviewInBodyWritable;
@@ -16332,6 +18486,56 @@ export type ListExposuresResponses = {
 };
 
 export type ListExposuresResponse = ListExposuresResponses[keyof ListExposuresResponses];
+
+export type GetLocalCaData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/ingress/local-ca';
+};
+
+export type GetLocalCaErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetLocalCaError = GetLocalCaErrors[keyof GetLocalCaErrors];
+
+export type GetLocalCaResponses = {
+    /**
+     * OK
+     */
+    200: LocalCa;
+};
+
+export type GetLocalCaResponse = GetLocalCaResponses[keyof GetLocalCaResponses];
+
+export type GetLocalCaCertificateData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/ingress/local-ca.crt';
+};
+
+export type GetLocalCaCertificateErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetLocalCaCertificateError = GetLocalCaCertificateErrors[keyof GetLocalCaCertificateErrors];
+
+export type GetLocalCaCertificateResponses = {
+    /**
+     * OK
+     */
+    200: string;
+};
+
+export type GetLocalCaCertificateResponse = GetLocalCaCertificateResponses[keyof GetLocalCaCertificateResponses];
 
 export type ListInstanceExportsData = {
     body?: never;
@@ -19889,6 +22093,119 @@ export type CreateWebhookResponses = {
 
 export type CreateWebhookResponse = CreateWebhookResponses[keyof CreateWebhookResponses];
 
+export type GetPublishingData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Include this workspace's overrides.
+         */
+        workspaceId?: string;
+        /**
+         * Include this project's overrides.
+         */
+        projectId?: string;
+        /**
+         * Include this environment's overrides.
+         */
+        environmentId?: string;
+    };
+    url: '/v1/publishing';
+};
+
+export type GetPublishingErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetPublishingError = GetPublishingErrors[keyof GetPublishingErrors];
+
+export type GetPublishingResponses = {
+    /**
+     * OK
+     */
+    200: PublishingView;
+};
+
+export type GetPublishingResponse = GetPublishingResponses[keyof GetPublishingResponses];
+
+export type SetPublishingData = {
+    body: PutInBody2;
+    path?: never;
+    query?: never;
+    url: '/v1/publishing';
+};
+
+export type SetPublishingErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetPublishingError = SetPublishingErrors[keyof SetPublishingErrors];
+
+export type SetPublishingResponses = {
+    /**
+     * OK
+     */
+    200: PutOutBody;
+};
+
+export type SetPublishingResponse = SetPublishingResponses[keyof SetPublishingResponses];
+
+export type CheckPublishingData = {
+    body: CheckInBody2;
+    path?: never;
+    query?: never;
+    url: '/v1/publishing/check';
+};
+
+export type CheckPublishingErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CheckPublishingError = CheckPublishingErrors[keyof CheckPublishingErrors];
+
+export type CheckPublishingResponses = {
+    /**
+     * OK
+     */
+    200: CheckOutBody2;
+};
+
+export type CheckPublishingResponse = CheckPublishingResponses[keyof CheckPublishingResponses];
+
+export type MigratePublishingData = {
+    body: MigrateInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/publishing/migrate';
+};
+
+export type MigratePublishingErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MigratePublishingError = MigratePublishingErrors[keyof MigratePublishingErrors];
+
+export type MigratePublishingResponses = {
+    /**
+     * OK
+     */
+    200: MigrateOutBody;
+};
+
+export type MigratePublishingResponse = MigratePublishingResponses[keyof MigratePublishingResponses];
+
 export type GetResourceCronData = {
     body?: never;
     path: {
@@ -20180,6 +22497,66 @@ export type SetDatabaseExtensionResponses = {
 
 export type SetDatabaseExtensionResponse = SetDatabaseExtensionResponses[keyof SetDatabaseExtensionResponses];
 
+export type SwitchDatabaseImageData = {
+    body: SwitchInBody;
+    path: {
+        /**
+         * The database.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/database/image';
+};
+
+export type SwitchDatabaseImageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SwitchDatabaseImageError = SwitchDatabaseImageErrors[keyof SwitchDatabaseImageErrors];
+
+export type SwitchDatabaseImageResponses = {
+    /**
+     * OK
+     */
+    200: SwitchOutBody;
+};
+
+export type SwitchDatabaseImageResponse = SwitchDatabaseImageResponses[keyof SwitchDatabaseImageResponses];
+
+export type ListDatabaseImagesData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/database/images';
+};
+
+export type ListDatabaseImagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListDatabaseImagesError = ListDatabaseImagesErrors[keyof ListDatabaseImagesErrors];
+
+export type ListDatabaseImagesResponses = {
+    /**
+     * OK
+     */
+    200: DatabaseImages;
+};
+
+export type ListDatabaseImagesResponse = ListDatabaseImagesResponses[keyof ListDatabaseImagesResponses];
+
 export type ListDatabaseObjectsData = {
     body?: never;
     path: {
@@ -20266,6 +22643,36 @@ export type QueryDatabaseResponses = {
 };
 
 export type QueryDatabaseResponse = QueryDatabaseResponses[keyof QueryDatabaseResponses];
+
+export type ReplaceDatabaseData = {
+    body: ReplaceInBody;
+    path: {
+        /**
+         * The database.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/database/replace';
+};
+
+export type ReplaceDatabaseErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ReplaceDatabaseError = ReplaceDatabaseErrors[keyof ReplaceDatabaseErrors];
+
+export type ReplaceDatabaseResponses = {
+    /**
+     * OK
+     */
+    200: ReplaceOut;
+};
+
+export type ReplaceDatabaseResponse = ReplaceDatabaseResponses[keyof ReplaceDatabaseResponses];
 
 export type ListResourceDeploymentsData = {
     body?: never;
@@ -21189,6 +23596,36 @@ export type ServiceOtlpResponses = {
 
 export type ServiceOtlpResponse = ServiceOtlpResponses[keyof ServiceOtlpResponses];
 
+export type PauseResourceData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/pause';
+};
+
+export type PauseResourceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PauseResourceError = PauseResourceErrors[keyof PauseResourceErrors];
+
+export type PauseResourceResponses = {
+    /**
+     * OK
+     */
+    200: DeploymentView;
+};
+
+export type PauseResourceResponse = PauseResourceResponses[keyof PauseResourceResponses];
+
 export type ListResourcePortsData = {
     body?: never;
     path: {
@@ -21341,6 +23778,36 @@ export type RestartResourceResponses = {
      */
     202: unknown;
 };
+
+export type ResumeResourceData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/resume';
+};
+
+export type ResumeResourceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ResumeResourceError = ResumeResourceErrors[keyof ResumeResourceErrors];
+
+export type ResumeResourceResponses = {
+    /**
+     * OK
+     */
+    200: DeploymentView;
+};
+
+export type ResumeResourceResponse = ResumeResourceResponses[keyof ResumeResourceResponses];
 
 export type RouterRuleHitsData = {
     body?: never;
@@ -22032,6 +24499,38 @@ export type ExecSandboxStreamResponses = {
 
 export type ExecSandboxStreamResponse = ExecSandboxStreamResponses[keyof ExecSandboxStreamResponses];
 
+export type SandboxMetricsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * How far back.
+         */
+        range?: '1m' | '5m' | '10m' | '30m' | '1h';
+    };
+    url: '/v1/sandboxes/{id}/metrics';
+};
+
+export type SandboxMetricsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SandboxMetricsError = SandboxMetricsErrors[keyof SandboxMetricsErrors];
+
+export type SandboxMetricsResponses = {
+    /**
+     * OK
+     */
+    200: SandboxMetrics;
+};
+
+export type SandboxMetricsResponse = SandboxMetricsResponses[keyof SandboxMetricsResponses];
+
 export type PauseSandboxData = {
     body?: never;
     path: {
@@ -22061,6 +24560,121 @@ export type PauseSandboxResponses = {
 };
 
 export type PauseSandboxResponse = PauseSandboxResponses[keyof PauseSandboxResponses];
+
+export type ListSandboxPortsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/ports';
+};
+
+export type ListSandboxPortsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSandboxPortsError = ListSandboxPortsErrors[keyof ListSandboxPortsErrors];
+
+export type ListSandboxPortsResponses = {
+    /**
+     * OK
+     */
+    200: SandboxPortList;
+};
+
+export type ListSandboxPortsResponse = ListSandboxPortsResponses[keyof ListSandboxPortsResponses];
+
+export type ExposeSandboxPortData = {
+    body: PortExpose;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/ports';
+};
+
+export type ExposeSandboxPortErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ExposeSandboxPortError = ExposeSandboxPortErrors[keyof ExposeSandboxPortErrors];
+
+export type ExposeSandboxPortResponses = {
+    /**
+     * OK
+     */
+    200: SandboxPortExposed;
+};
+
+export type ExposeSandboxPortResponse = ExposeSandboxPortResponses[keyof ExposeSandboxPortResponses];
+
+export type ListSandboxListeningPortsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/ports/listening';
+};
+
+export type ListSandboxListeningPortsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSandboxListeningPortsError = ListSandboxListeningPortsErrors[keyof ListSandboxListeningPortsErrors];
+
+export type ListSandboxListeningPortsResponses = {
+    /**
+     * OK
+     */
+    200: SandboxListening;
+};
+
+export type ListSandboxListeningPortsResponse = ListSandboxListeningPortsResponses[keyof ListSandboxListeningPortsResponses];
+
+export type UnexposeSandboxPortData = {
+    body?: never;
+    path: {
+        id: string;
+        port: number;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/ports/{port}';
+};
+
+export type UnexposeSandboxPortErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UnexposeSandboxPortError = UnexposeSandboxPortErrors[keyof UnexposeSandboxPortErrors];
+
+export type UnexposeSandboxPortResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type UnexposeSandboxPortResponse = UnexposeSandboxPortResponses[keyof UnexposeSandboxPortResponses];
 
 export type ResumeSandboxData = {
     body: TimeoutInBody;
@@ -22737,7 +25351,7 @@ export type GetSshData = {
     path?: never;
     query?: {
         /**
-         * A service or volume to build the command for.
+         * A service, volume or sandbox (sandbox_…) to build the command for.
          */
         resourceId?: string;
     };

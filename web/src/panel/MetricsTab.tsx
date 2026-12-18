@@ -30,6 +30,10 @@ export interface Series {
   tx: number[];
 }
 
+export const callSeries: ChartSeries[] = [
+  { label: "Invocations", color: "ui.color.invocations", fmt: (v) => `${Math.round(v)}` },
+  { label: "Failed", color: "ui.color.invocation_errors", fmt: (v) => `${Math.round(v)}` },
+];
 export const cpuSeries: ChartSeries[] = [{ label: "CPU", color: "ui.color.cpu", fmt: cores }];
 export const memSeries: ChartSeries[] = [{ label: "RAM", color: "ui.color.ram", fmt: (v) => bytes(v) }];
 export const netSeries: ChartSeries[] = [
@@ -114,6 +118,15 @@ export function MetricsTab({ resourceId }: { resourceId: string }) {
         ))
       ) : (
         <>
+          {query.data?.invocations && (
+            <TimeChart
+              title="Invocations"
+              data={[query.data.t, query.data.invocations, query.data.invocationErrors ?? query.data.invocations.map(() => 0)] as uPlot.AlignedData}
+              series={callSeries}
+              height={height}
+              syncKey={`m-${resourceId}`}
+            />
+          )}
           <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={`m-${resourceId}`} />
           <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={`m-${resourceId}`} />
           <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={`m-${resourceId}`} />

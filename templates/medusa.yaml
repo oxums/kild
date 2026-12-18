@@ -1,0 +1,142 @@
+# Medusa: the headless commerce framework (API, admin dashboard and workers in one Node server),
+# built from your Medusa project's git repository, with PostgreSQL 17 and Redis.
+# Followed the official docs:
+#   https://docs.medusajs.com/learn/deployment/general   (medusa build into .medusa/server, npm install there, medusa db:migrate
+#                                                         before start, port 9000, /health, admin at /app, DATABASE_URL, REDIS_URL,
+#                                                         JWT_SECRET, COOKIE_SECRET, STORE_CORS, ADMIN_CORS, AUTH_CORS,
+#                                                         MEDUSA_WORKER_MODE, DISABLE_MEDUSA_ADMIN, MEDUSA_BACKEND_URL,
+#                                                         admin user with "medusa user -e -p")
+#   https://docs.medusajs.com/learn/installation/docker  (node:22-alpine, Node 22.22 or later; starters are a monorepo with the
+#                                                         backend in apps/backend; pnpm, yarn or npm by lockfile)
+# Medusa publishes no runnable image (the Docker guide builds your own project, which holds your
+# customisations), so it builds from your repository (input) with a production Dockerfile inlined
+# here (build.dockerfile_inline, D72): it installs with the package manager your lockfile names,
+# runs your backend's build script (medusa build) in apps/backend when that exists, else the root
+# or the folder you give, then installs the built server on its own, as the deployment guide does.
+# One instance runs in "shared" mode (API, admin and background jobs together); the guide's split
+# into a server and a worker instance is left out to keep the stack small.
+# On every start it runs the migrations, then creates the admin user from ADMIN_EMAIL and a
+# generated password (an existing user is left as it is, so a changed password stays changed).
+# Redis is wired as REDIS_URL; Medusa uses it for sessions only if medusa-config.ts reads it
+# (projectConfig.redisUrl), and the Redis event bus, workflow engine, caching and locking modules
+# need adding to medusa-config.ts (deployment guide, "Production modules"). Uploads from the
+# local file provider are kept in a volume at /server/static. The storefront is not included:
+# deploy it as its own service and add its address to STORE_CORS.
+services:
+  medusa:
+    build:
+      context: "${REPO}#${BRANCH}"
+      dockerfile_inline: |
+        # Build stage: install the workspace, then build the backend into .medusa/server.
+        FROM node:22-alpine AS build
+        RUN apk add --no-cache python3 make g++ git libc6-compat && corepack enable
+        ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
+        WORKDIR /repo
+        COPY . .
+        RUN if [ -f pnpm-lock.yaml ]; then pnpm install --frozen-lockfile; \
+            elif [ -f yarn.lock ]; then yarn install; \
+            elif [ -f package-lock.json ]; then npm ci --legacy-peer-deps; \
+            else npm install --legacy-peer-deps; fi
+        RUN set -e; dir="${FOLDER}"; \
+            if [ -z "$$dir" ] && [ ! -f medusa-config.ts ] && [ ! -f medusa-config.js ] && [ -d apps/backend ]; then dir=apps/backend; fi; \
+            cd "/repo/$$dir"; \
+            if [ ! -f medusa-config.ts ] && [ ! -f medusa-config.js ]; then echo "No medusa-config.ts in /$$dir: set the Folder input to where your Medusa backend is (apps/backend in a starter)." >&2; exit 1; fi; \
+            NODE_ENV=production npm run build; \
+            mv .medusa/server /out
+
+        # Production stage: the built server with its own dependencies.
+        FROM node:22-alpine
+        RUN apk add --no-cache libc6-compat
+        WORKDIR /server
+        COPY --from=build /out ./
+        RUN npm install --legacy-peer-deps && npm cache clean --force
+        ENV NODE_ENV=production
+        EXPOSE 9000
+        CMD ["npx", "medusa", "start"]
+    command:
+      - sh
+      - -c
+      - npx medusa db:migrate && (npx medusa user -e "$$MEDUSA_ADMIN_EMAIL" -p "$$MEDUSA_ADMIN_PASSWORD" || echo "Admin user not created (it may exist already).") && exec npx medusa start
+    environment:
+      NODE_ENV: production
+      PORT: "9000"
+      DATABASE_URL: ${{ postgres.DATABASE_URL }}
+      REDIS_URL: ${{ redis.REDIS_URL }}
+      JWT_SECRET: ${{ secret(64) }}
+      COOKIE_SECRET: ${{ secret(64) }}
+      MEDUSA_WORKER_MODE: shared
+      DISABLE_MEDUSA_ADMIN: "false"
+      MEDUSA_BACKEND_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      STORE_CORS: ${STORE_CORS}
+      ADMIN_CORS: https://${{ KILD_PUBLIC_DOMAIN }}
+      AUTH_CORS: https://${{ KILD_PUBLIC_DOMAIN }},${STORE_CORS}
+      MEDUSA_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      MEDUSA_ADMIN_PASSWORD: ${{ secret(24) }}
+      MEDUSA_DISABLE_TELEMETRY: "true"
+    ports: ["9000"]
+    volumes: ["static:/server/static"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9000/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    x-kild:
+      name: Medusa
+      icon: { kind: svgl, value: medusa }
+      superuser:
+        title: Medusa admin
+        kind: credentials
+        hint: 'Sign in to the admin dashboard at /app. The user is created on start from these variables; if it is missing, check the deploy logs (the migrations must pass first).'
+        from:
+          - env: { user: MEDUSA_ADMIN_EMAIL, password: MEDUSA_ADMIN_PASSWORD }
+      domains:
+        - port: 9000
+  postgres:
+    image: postgres:17
+  redis:
+    image: redis:8-alpine
+volumes:
+  static:
+    x-kild: { size: 5GiB, backup: true }
+x-kild:
+  version: 1
+  id: medusa
+  title: Medusa
+  description: Headless commerce API and admin dashboard built from your Medusa project's repository, with PostgreSQL 17, Redis and the first admin created for you.
+  category: starter
+  tags: [commerce, ecommerce, headless, api, node]
+  icon: { kind: svgl, value: medusa }
+  docs: https://docs.medusajs.com/learn/deployment/general
+  order: 72
+  inputs:
+    - name: REPO
+      title: Repository
+      description: "Your Medusa project's git URL (create one with npx create-medusa-app). It builds with a Dockerfile inlined in this template, so it needs none of its own."
+      placeholder: https://github.com/you/my-store.git
+      required: true
+      pattern: '(https://|git@)\S+'
+      link: https://docs.medusajs.com/learn/installation
+    - name: BRANCH
+      title: Branch
+      default: main
+      pattern: '[^\s:#]+'
+    - name: ADMIN_EMAIL
+      title: Admin email
+      description: The first admin user's email; its password is generated and shown on the service's Deployments tab.
+      placeholder: you@example.com
+      required: true
+      pattern: '\S+@\S+'
+    - name: STORE_CORS
+      title: Storefront origins
+      default: http://localhost:8000
+      description: Comma-separated origins of your storefronts, allowed to call the store API (STORE_CORS). The default is the Next.js starter on your machine.
+    - name: FOLDER
+      title: Backend folder
+      group: Advanced
+      placeholder: apps/backend
+      pattern: '[^\s:#]*'
+      description: Where medusa-config.ts is inside the repository. Empty finds it at the root or in apps/backend (the starter monorepo).

@@ -217,6 +217,28 @@ export function createMockRuntime(server: MockServer): RuntimeApi {
       server.pushLogs(rid, [{ stream: "system", text: `Awake in ${took}s: serving the requests that waited`, deploymentId: d.id }]);
       return clone(d);
     },
+    async pause(rid) {
+      await latency();
+      const r = head(rid);
+      if (r.kind !== "service" && r.kind !== "function") throw new ApiError(400, "Can't pause this", `Only services and functions can be paused; ${r.name} is a ${r.kind}.`, "invalid");
+      const d = serving(rid, "active") ?? serving(rid, "sleeping");
+      if (!d) throw new ApiError(409, "Nothing is running", "The service has no running deployment to pause. Deploy it, or wait for the current deploy to finish.", "conflict");
+      server.setDeployment(d, "paused", `Paused by ${server.state.user.name}`);
+      server.pushLogs(rid, [{ stream: "system", text: "Paused by hand: replicas stopped; requests get the “Paused” page until Resume", deploymentId: d.id }]);
+      return clone(d);
+    },
+    async resume(rid) {
+      const d = serving(rid, "paused");
+      if (!d) throw new ApiError(409, "Not paused", "The service isn't paused, so there is nothing to resume.", "conflict");
+      const t0 = Date.now();
+      server.setDeployment(d, "paused", "Resuming: starting its replicas");
+      await sleep(900 + Math.random() * 1200);
+      if (d.state !== "paused") throw new ApiError(409, "Could not resume it", `Its deployment is ${d.state} now (replaced or removed); retry to reach the current one. Open its deploy logs for the reason.`, "resume_failed");
+      const took = ((Date.now() - t0) / 1000).toFixed(1);
+      server.setDeployment(d, "active", `Running (resumed in ${took}s)`);
+      server.pushLogs(rid, [{ stream: "system", text: `Resumed in ${took}s: serving again`, deploymentId: d.id }]);
+      return clone(d);
+    },
   };
 }
 

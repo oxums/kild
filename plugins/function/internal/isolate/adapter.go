@@ -31,6 +31,7 @@ import (
 	"connectrpc.com/connect"
 
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 // Config is a runner instance's config (its JSON Schema lives with each runner).
@@ -85,8 +86,8 @@ type Runtime struct {
 	ID       string // "f/deno"
 	Name     string // "deno"
 	Language []string
-	// Install is the exact fix when the binary is missing (shown in errors and capabilities).
-	Install     string
+	// Requirement declares the binary and how to install it (D114): shown in errors and the add form.
+	Requirement require.Requirement
 	Permissions bool
 	// VersionArgs prints the version (first line, e.g. "deno 2.6.8 (stable…)").
 	VersionArgs []string
@@ -94,6 +95,8 @@ type Runtime struct {
 	Prepare func(cfg *Config, dir string, port int, m *functionv1.Manifest, env map[string]string) (Launch, error)
 	// Check adds runtime-specific diagnostics (imports it cannot load, permissions).
 	Check func(cfg *Config, m *functionv1.Manifest, b *Bundle) (errs, warns []string)
+	// Assets is how imports of binary files reach the code (bundle.go).
+	Assets Assets
 }
 
 // Adapter hosts functions for one runner instance.
@@ -125,6 +128,8 @@ type fn struct {
 	sem     chan struct{}
 	logs    *ring
 	mu      sync.Mutex // start/stop of this function's process
+	smu     sync.Mutex
+	socks   map[*sock]struct{} // open WebSocket sessions (socket.go)
 }
 
 // New makes an adapter keeping its files under stateDir.
@@ -152,16 +157,19 @@ func (a *Adapter) Binary() (string, string, error) {
 		name = a.rt.Name
 	}
 	p, err := exec.LookPath(name)
+	if err != nil && name == a.rt.Name && len(a.rt.Requirement.Binaries) > 0 {
+		p, err = a.rt.Requirement.Find() // the default also where the no-root installs put it
+	}
 	if err != nil {
-		a.binErr = fmt.Errorf("%s was not found (looked for %q%s). %s Then restart this runner, or set its binary path in Settings → Components → %s",
-			a.rt.Name, name, onPath(name), a.rt.Install, a.rt.ID)
+		a.binErr = fmt.Errorf("%s was not found (looked for %q%s). %s. Then restart this runner, or set its binary path in Settings → Components → %s",
+			a.rt.Name, name, onPath(name), a.rt.Requirement.FixFor(require.LocalFacts()), a.rt.ID)
 		return "", "", a.binErr
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, p, a.rt.VersionArgs...).Output()
 	if err != nil {
-		a.binErr = fmt.Errorf("%s at %s does not run (%v): it may be for another OS or CPU architecture. Reinstall it for this host. %s", a.rt.Name, p, err, a.rt.Install)
+		a.binErr = fmt.Errorf("%s at %s does not run (%v): it may be for another OS or CPU architecture. Reinstall it for this host. %s", a.rt.Name, p, err, a.rt.Requirement.Fix())
 		return "", "", a.binErr
 	}
 	line, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
@@ -208,7 +216,7 @@ func (a *Adapter) Deploy(ctx context.Context, m *functionv1.Manifest) (*function
 		return old.view(version), nil
 	}
 	cfg := a.conf()
-	b, err := Build(m.Files, m.Entry, sortedKeys(m.Env))
+	b, err := BuildWith(m.Files, m.Entry, sortedKeys(m.Env), a.rt.Assets)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -217,6 +225,10 @@ func (a *Adapter) Deploy(ctx context.Context, m *functionv1.Manifest) (*function
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("create %s: %w (is the runner's state directory writable?)", dir, err))
 	}
 	if err := os.WriteFile(filepath.Join(dir, "worker.js"), b.Code, 0o600); err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	if err := WriteAssets(dir, m.Files); err != nil { // binary files next to the bundle (D121)
+		_ = os.RemoveAll(dir)
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	f := &fn{m: m, dir: dir, logs: newRing(cfg.LogLines), sem: make(chan struct{}, concurrency(m, cfg)), at: time.Now()}
@@ -229,8 +241,12 @@ func (a *Adapter) Deploy(ctx context.Context, m *functionv1.Manifest) (*function
 	a.fns[m.FunctionId] = f
 	a.mu.Unlock()
 	if old != nil {
-		old.stop()
-		_ = os.RemoveAll(old.dir)
+		retire := func() { old.stop(); _ = os.RemoveAll(old.dir) }
+		if old.sockets() == 0 {
+			retire()
+		} else {
+			go func() { old.drain(); retire() }() // its WebSocket sessions get their grace, then 1012
+		}
 	}
 	if err := a.persist(f); err != nil {
 		a.log.Warn("could not save the function for restarts", "function", m.FunctionId, "err", err)
@@ -383,27 +399,41 @@ func (f *fn) view(runtime string) *functionv1.Deployment {
 	return &functionv1.Deployment{FunctionId: f.m.FunctionId, Version: f.m.Version, State: f.state, Message: f.message, DeployedAtMs: f.at.UnixMilli(), Runtime: runtime}
 }
 
-// Invoke calls a deployed function over HTTP on its loopback port.
-func (a *Adapter) Invoke(ctx context.Context, req *functionv1.InvokeRequest) (*functionv1.InvokeResponse, error) {
+// ready is the deployed function fid with its process running (started again if it had stopped).
+func (a *Adapter) ready(ctx context.Context, fid string) (*fn, *Config, error) {
 	a.mu.Lock()
-	f := a.fns[req.FunctionId]
+	f := a.fns[fid]
 	a.mu.Unlock()
 	if f == nil {
-		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("function %s is not deployed on this runner: deploy it first", req.FunctionId))
+		return nil, nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("function %s is not deployed on this runner: deploy it first", fid))
 	}
 	cfg := a.conf()
 	if !f.alive() {
 		bin, _, err := a.Binary()
 		if err != nil {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+			return nil, nil, connect.NewError(connect.CodeFailedPrecondition, err)
 		}
 		f.logs.add("warn", "the runtime process had stopped: starting it again (cold start)", f.m.FunctionId)
 		if err := a.start(ctx, f, bin, cfg); err != nil {
-			return nil, connect.NewError(connect.CodeUnavailable, err)
+			return nil, nil, connect.NewError(connect.CodeUnavailable, err)
 		}
 	}
-	timeout := time.Duration(firstNonZero(req.TimeoutMs, f.m.GetLimits().GetTimeoutMs(), uint32(cfg.DefaultTimeoutMs))) * time.Millisecond
-	timeout = min(timeout, time.Duration(cfg.MaxTimeoutMs)*time.Millisecond)
+	return f, cfg, nil
+}
+
+// timeoutOf is one call's limit: the request's, the function's, else the runner default, up to maxTimeoutMs.
+func timeoutOf(req *functionv1.InvokeRequest, f *fn, cfg *Config) time.Duration {
+	t := time.Duration(firstNonZero(req.GetTimeoutMs(), f.m.GetLimits().GetTimeoutMs(), uint32(cfg.DefaultTimeoutMs))) * time.Millisecond //nolint:gosec // config range
+	return min(t, time.Duration(cfg.MaxTimeoutMs)*time.Millisecond)
+}
+
+// Invoke calls a deployed function over HTTP on its loopback port.
+func (a *Adapter) Invoke(ctx context.Context, req *functionv1.InvokeRequest) (*functionv1.InvokeResponse, error) {
+	f, cfg, err := a.ready(ctx, req.FunctionId)
+	if err != nil {
+		return nil, err
+	}
+	timeout := timeoutOf(req, f, cfg)
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	select {

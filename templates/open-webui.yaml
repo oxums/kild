@@ -1,0 +1,145 @@
+# Open WebUI: a self-hosted chat interface for LLMs, for OpenAI-compatible APIs and Ollama, with
+# accounts, chat history, knowledge bases (RAG), web search and tools.
+# Followed the official docs:
+#   https://github.com/open-webui/open-webui/blob/main/docker-compose.yaml       (images ghcr.io/open-webui/open-webui and ollama/ollama,
+#                                                                                port 8080, /app/backend/data, /root/.ollama, OLLAMA_BASE_URL)
+#   https://docs.openwebui.com/reference/env-configuration                        (WEBUI_URL, WEBUI_SECRET_KEY, ENABLE_SIGNUP, DEFAULT_USER_ROLE,
+#                                                                                OPENAI_API_BASE_URL, OPENAI_API_KEY, ENABLE_OLLAMA_API,
+#                                                                                WEBUI_ADMIN_EMAIL/PASSWORD, ENABLE_PERSISTENT_CONFIG)
+#   https://github.com/ollama/ollama/blob/main/docs/docker.md                    (CPU-only run, port 11434, the models volume)
+# Choices:
+#   - The admin account is created on first start from ADMIN_EMAIL and a generated password
+#     (WEBUI_ADMIN_EMAIL/PASSWORD), so nobody can claim the instance before you; Open WebUI then turns
+#     sign-ups off. Turn them on in Admin Panel › Settings › General; new users wait as "pending" until approved.
+#   - Data (SQLite database, uploads, the vector store, cached embedding models) lives in one volume.
+#   - Ollama is optional and CPU-only (Kild has no GPUs): fine for small models (1B to 8B), slow for larger ones.
+#     It stays private; only Open WebUI talks to it. A model can be pulled on its first start.
+#   - Settings from these variables are saved on first start (ENABLE_PERSISTENT_CONFIG); after that,
+#     change them in the Admin Panel, which wins over the variables.
+services:
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:${VERSION}
+    environment:
+      WEBUI_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      CORS_ALLOW_ORIGIN: https://${{ KILD_PUBLIC_DOMAIN }}
+      WEBUI_SECRET_KEY: ${{ secret(48) }}
+      WEBUI_ADMIN_EMAIL: ${ADMIN_EMAIL}
+      WEBUI_ADMIN_PASSWORD: ${{ secret(24) }}
+      WEBUI_ADMIN_NAME: Admin
+      DEFAULT_USER_ROLE: pending
+      ENABLE_OPENAI_API: "true"
+      OPENAI_API_BASE_URL: ${OPENAI_API_BASE_URL}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      ENABLE_OLLAMA_API: "${OLLAMA ? true : false}"
+      # The bare service name becomes Ollama's private address when it runs.
+      OLLAMA_BASE_URL: http://ollama:11434
+    ports: ["8080"]
+    volumes: ["data:/app/backend/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    x-kild:
+      name: Open WebUI
+      icon: { kind: svgl, value: openwebui }
+      superuser:
+        title: Open WebUI admin
+        kind: credentials
+        hint: 'Sign in with this email and password. It is created on the first start only; change the password in Settings › Account afterwards.'
+        from:
+          - env: { user: WEBUI_ADMIN_EMAIL, password: WEBUI_ADMIN_PASSWORD }
+      domains:
+        - port: 8080
+  ollama:
+    image: ollama/ollama:${OLLAMA_VERSION}
+    # Serve, then pull the chosen model once Ollama answers (skipped when it is already there).
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        /bin/ollama serve &
+        pid=$$!
+        if [ -n "$$OLLAMA_PULL" ]; then
+          until /bin/ollama list >/dev/null 2>&1; do sleep 1; done
+          /bin/ollama pull "$$OLLAMA_PULL" || echo "Could not pull $$OLLAMA_PULL: check the model name on https://ollama.com/library and the internet access, then pull it from Open WebUI's Admin Panel › Settings › Models."
+        fi
+        wait $$pid
+    environment:
+      OLLAMA_PULL: ${OLLAMA_MODEL}
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE}
+    expose: ["11434"]
+    volumes: ["models:/root/.ollama"]
+    healthcheck:
+      test: ["CMD", "/bin/ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    x-kild:
+      name: Ollama
+      icon: { kind: svgl, value: ollama }
+      when: "${OLLAMA}"
+volumes:
+  data:
+    x-kild: { size: 10GiB, backup: true }
+  models:
+    # Models can be downloaded again, so they are not backed up.
+    x-kild: { size: 30GiB, backup: false }
+x-kild:
+  version: 1
+  id: open-webui
+  title: Open WebUI
+  description: A chat interface for LLMs with accounts, history, knowledge bases and web search, for any OpenAI-compatible API, with an optional CPU-only Ollama.
+  category: tool
+  tags: [ai, chat, llm, ollama, openai, rag]
+  icon: { kind: svgl, value: openwebui }
+  docs: https://docs.openwebui.com/
+  order: 63
+  inputs:
+    - name: ADMIN_EMAIL
+      title: Admin email
+      required: true
+      placeholder: you@example.com
+      pattern: '[^@\s]+@[^@\s]+\.[^@\s]+'
+      description: The admin account's sign-in email. Its password is generated and shown on the service's Deployments tab.
+    - name: OPENAI_API_BASE_URL
+      title: OpenAI-compatible API URL
+      default: https://api.openai.com/v1
+      group: Models
+      description: Any OpenAI-compatible endpoint (OpenAI, OpenRouter https://openrouter.ai/api/v1, a LiteLLM or vLLM server). Add more in Admin Panel › Settings › Connections.
+    - name: OPENAI_API_KEY
+      title: API key
+      type: secret
+      group: Models
+      description: The key for that URL. Empty, models from it fail until you add a key in Admin Panel › Settings › Connections.
+    - name: OLLAMA
+      title: Run Ollama
+      type: boolean
+      default: "false"
+      group: Models
+      description: Adds an Ollama service for local models, on the CPU (no GPU on Kild). Small models (1B to 8B) need 2 to 8 GiB of memory and answer slowly.
+    - name: OLLAMA_MODEL
+      title: Model to pull
+      default: llama3.2:3b
+      group: Models
+      when: "${OLLAMA}"
+      description: Downloaded on Ollama's first start (a name from https://ollama.com/library). Empty pulls nothing; pull more from the Admin Panel.
+    - name: OLLAMA_KEEP_ALIVE
+      title: Keep models loaded for
+      default: 5m
+      group: Models
+      when: "${OLLAMA}"
+      pattern: '-?[0-9]+(ms|s|m|h)?'
+      description: How long a model stays in memory after a request (5m, 1h; -1 keeps it loaded).
+    - name: VERSION
+      title: Version
+      default: v0.14.1
+      group: Advanced
+      description: Tag of ghcr.io/open-webui/open-webui. Migrations run on start; back up the data volume before upgrading.
+    - name: OLLAMA_VERSION
+      title: Ollama version
+      default: 0.40.23
+      group: Advanced
+      when: "${OLLAMA}"
+      description: Tag of ollama/ollama.

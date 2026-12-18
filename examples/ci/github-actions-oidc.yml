@@ -54,9 +54,8 @@ jobs:
       # Kild releases are published (or copy the binary from your server).
       - name: Install kild
         run: |
-          curl -fsSL -o /usr/local/bin/kild \
-            "https://github.com/lu2000luk/kild/releases/latest/download/kild-linux-amd64"
-          chmod +x /usr/local/bin/kild
+          v=$(curl -fsSL https://cdn.lu2000luk.com/kild/stable.txt)
+          curl -fsSL "https://cdn.lu2000luk.com/kild/v$v/kild_${v}_linux_amd64.tar.gz" | sudo tar -xz -C /usr/local/bin kild
           kild version
 
       # With KILD_TRUST_ID set and no KILD_TOKEN, every kild command exchanges

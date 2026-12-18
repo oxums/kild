@@ -27,6 +27,8 @@ builds:
     # ignores -X for variables that do not exist, so this is safe before then.
     ldflags:
       - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .CommitDate }}
+      # The download site the release workflow publishes to (R2); the self-updater defaults to it. Empty: GitHub releases.
+      - -X github.com/lu2000luk/kild/core/update.DefaultBaseURL={{ envOrDefault "KILD_DOWNLOAD_URL" "" }}
     mod_timestamp: "{{ .CommitTimestamp }}" # reproducible builds
 
 archives:
@@ -47,7 +49,7 @@ nfpms:
     package_name: kild
     file_name_template: "{{ .ConventionalFileName }}"
     vendor: Kild
-    homepage: https://github.com/lu2000luk/kild
+    homepage: https://github.com/oxums/kild
     maintainer: Kild maintainers # TODO(owner): "Name <email>" for the deb Maintainer field
     description: A modular, self-hosted deployment platform.
     license: Apache-2.0
@@ -71,7 +73,7 @@ sboms:
 # Keyless cosign signature of the checksum file (which covers every artifact),
 # using GitHub's OIDC identity. Verify with:
 #   cosign verify-blob --bundle SHA256SUMS.sigstore.json \
-#     --certificate-identity-regexp 'https://github.com/lu2000luk/kild/' \
+#     --certificate-identity-regexp 'https://github.com/oxums/kild/' \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com SHA256SUMS
 signs:
   - cmd: cosign

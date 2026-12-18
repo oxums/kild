@@ -294,3 +294,12 @@ func walk(b []byte, fn func(path string, v []byte)) {
 	}
 	rec(b, "", 0)
 }
+
+func TestSampled(t *testing.T) {
+	low, high := make([]byte, 16), make([]byte, 16)
+	high[8] = 0xff // the last 56 bits decide: 0xff… is past any ratio below 1
+	high[9] = 0xff
+	if !Sampled(low, 0.01) || Sampled(high, 0.5) || !Sampled(high, 1) || Sampled(low, 0) || Sampled(low[:8], 0.5) {
+		t.Error("TraceIdRatioBased over the low 56 bits")
+	}
+}

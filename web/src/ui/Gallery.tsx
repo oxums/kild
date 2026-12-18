@@ -54,7 +54,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-const states: DeploymentState[] = ["active", "sleeping", "queued", "waiting", "building", "deploying", "failed", "crashed", "draining", "removed", "skipped", "cancelled"];
+const states: DeploymentState[] = ["active", "sleeping", "paused", "queued", "waiting", "building", "deploying", "failed", "crashed", "draining", "removed", "skipped", "cancelled"];
 
 export function UIGallery() {
   const [seg, setSeg] = useState<"canvas" | "metrics" | "sandboxes" | "settings">("canvas");
@@ -148,7 +148,7 @@ export function UIGallery() {
         </Section>
 
         <Section title="Spinners (loading.dev)">
-          {(["classic", "fill", "scan", "atom", "trace"] as SpinnerKind[]).map((k) => (
+          {(["classic", "fill", "scan", "atom", "trace", "stencil", "beacon", "lenticular", "vault", "knot", "umbra"] as SpinnerKind[]).map((k) => (
             <div key={k} className="flex w-28 flex-col items-center gap-2 rounded-md bg-surface-2 py-4 text-fg">
               <div className="flex items-end gap-3">
                 <Spinner kind={k} size={12} />

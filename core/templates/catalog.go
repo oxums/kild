@@ -1,11 +1,15 @@
 package templates
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/lu2000luk/kild/core/domain"
 )
 
 // Catalog is a set of loaded templates: the bundled gallery.
@@ -13,6 +17,7 @@ type Catalog struct {
 	list    []*Template
 	byID    map[string]*Template
 	byImage map[string]engineEntry // image repository → the database template that runs it
+	dbs     []engineEntry          // the database templates (category database) and the database each runs
 }
 
 type engineEntry struct {
@@ -57,13 +62,18 @@ func NewCatalog(fsys fs.FS) (*Catalog, error) {
 		}
 		for i := range svcs {
 			s := &svcs[i]
-			if s.Ext.Engine == "" || s.Image == "" {
+			// Every database is adopted by its image, with an explorer engine or not (ClickHouse, ScyllaDB).
+			if s.Kind != domain.KindDatabase || s.Image == "" {
 				continue
 			}
 			for _, img := range append([]string{s.Image}, s.Ext.Images...) {
-				if _, dup := c.byImage[Repo(img)]; !dup {
+				// The quick-add database template wins over an app stack that runs the same image.
+				if e, dup := c.byImage[Repo(img)]; !dup || e.t.Category != "database" && t.Category == "database" {
 					c.byImage[Repo(img)] = engineEntry{t, s}
 				}
+			}
+			if t.Category == "database" && (len(c.dbs) == 0 || c.dbs[len(c.dbs)-1].t != t) {
+				c.dbs = append(c.dbs, engineEntry{t, s})
 			}
 		}
 	}
@@ -102,6 +112,26 @@ func (c *Catalog) Adopt(image string) (*Template, *Service) {
 	}
 	s := *e.s
 	return e.t, &s
+}
+
+// Database is a database template and the database service it runs.
+type Database struct {
+	Template *Template
+	Service  *Service
+}
+
+// Databases is every database template (category database) with its
+// database service, in gallery order: what a database can be changed to.
+func (c *Catalog) Databases() []Database {
+	out := make([]Database, 0, len(c.dbs))
+	for _, e := range c.dbs {
+		s := *e.s
+		out = append(out, Database{e.t, &s})
+	}
+	slices.SortStableFunc(out, func(a, b Database) int {
+		return cmp.Or(cmp.Compare(a.Template.Order, b.Template.Order), cmp.Compare(a.Template.Title, b.Template.Title))
+	})
+	return out
 }
 
 // EngineOf is the explorer engine of an image (postgres, mysql, redis, mongo), or "".

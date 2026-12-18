@@ -18,6 +18,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/image"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 )
 
 func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
@@ -45,8 +46,7 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 		return err
 	}
 	if _, err := exec.LookPath("containerd-shim-runc-v2"); err != nil {
-		return errors.New("containerd-shim-runc-v2 is not on PATH, so containerd cannot start workloads. It ships with containerd: " +
-			"apt-get install -y containerd (Debian/Ubuntu) or dnf install -y containerd")
+		return fmt.Errorf("containerd-shim-runc-v2 is not on PATH, so containerd cannot start workloads. It ships with containerd. %s", hostreq.Containerd.Fix())
 	}
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -110,16 +110,16 @@ func resolveRuntime(want string) (string, error) {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("no OCI runtime found (looked for %s on PATH). Install crun (preferred) or runc: apt-get install -y crun", strings.Join(try, ", "))
+	return "", fmt.Errorf("no OCI runtime found (looked for %s on PATH). %s", strings.Join(try, ", "), hostreq.OCIRuntime.Fix())
 }
 
 func explainConnect(addr string, err error) error {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "no such file") || strings.Contains(msg, "connection refused"):
-		return fmt.Errorf("containerd is not running at %s: %w. Install and start it: apt-get install -y containerd && systemctl enable --now containerd (or set containerdAddress)", addr, err)
+		return fmt.Errorf("containerd is not running at %s: %w. If it is installed, start it: sudo systemctl enable --now containerd; if not: %s (or set containerdAddress)", addr, err, hostreq.Containerd.Fix())
 	case strings.Contains(msg, "permission denied"):
-		return fmt.Errorf("no permission to use containerd at %s: %w. c/container must run under the root `kild agent`, not the unprivileged server", addr, err)
+		return fmt.Errorf("no permission to use containerd at %s: %w. Its socket is root-only, so this component must run under the root `kild agent`, not the unprivileged server: delete this instance and add it again in Settings → Components, and Kild creates it under the agent (sudo systemctl status kild-agent checks the agent)", addr, err)
 	case strings.Contains(msg, "deadline exceeded"):
 		return fmt.Errorf("containerd at %s did not answer within 10s: %w. Check `systemctl status containerd` and `journalctl -u containerd`", addr, err)
 	}

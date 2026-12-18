@@ -16,15 +16,15 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { colourMenu } from "./brand";
 import { canvasHandle } from "./handle";
 import { cardLinks, openUrl } from "./domains";
-import { brands } from "./NodeIcon";
+import { brandIcon, brands } from "./NodeIcon";
 import * as ops from "./ops";
 import { groupLabel } from "./VolumeSize";
 import { mountFileMenu } from "@/panel/files/menus";
 import { dataMenu } from "@/data/menus";
 import { runtimeMenu } from "@/panel/runtime/menus";
 import { nodeConnectMenu } from "@/templates/actions";
+import { functionEditorMenu } from "@/functions/editor-actions";
 import { obsMenu } from "@/monitors/menus";
-import { themeMenu } from "@/theme/actions";
 import { maintenanceMenu } from "@/router/menus";
 import { showSuperuser } from "@/superuser/logic";
 
@@ -38,7 +38,6 @@ export function paneMenu(): MenuEntry[] {
     actionItem("canvas.addVolume"),
     actionItem("canvas.addBucket"),
     actionItem("canvas.fromTemplate"),
-    actionItem("variables.importShared"),
     sep,
     actionItem("canvas.paste"),
     actionItem("canvas.selectAll"),
@@ -51,7 +50,6 @@ export function paneMenu(): MenuEntry[] {
     sep,
     actionItem("canvas.addNote"),
     actionItem("canvas.export"),
-    themeMenu(),
     sep,
     actionItem("nav.webhooks", undefined, "Project webhooks"),
     actionItem("nav.traces", undefined, "Project traces"),
@@ -85,7 +83,7 @@ function iconMenu(envId: string, id: string): MenuEntry {
       ...presets.map((p): MenuEntry => ({ kind: "item", label: p.label, icon: emojiIcon(p.icon.value), onSelect: () => pick(p.icon) })),
       sep,
       { kind: "label", label: "Logos" },
-      ...brandPresets.map((b): MenuEntry => ({ kind: "item", label: brands[b]!.name, onSelect: () => pick({ kind: "svgl", value: b }) })),
+      ...brandPresets.map((b): MenuEntry => ({ kind: "item", label: brands[b]!.name, icon: brandIcon(b), onSelect: () => pick({ kind: "svgl", value: b }) })),
       sep,
       actionItem("service.changeIcon", { targets: [id] }, "More icons…"),
     ],
@@ -136,6 +134,7 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
   return [
     // The primary action first when there is an address to open (D75); without one it stays, disabled, by Copy.
     ...(url.any ? [url.open, sep] : []),
+    ...functionEditorMenu(envId, id),
     ...dataMenu(envId, id),
     ...(showSuperuser(ops.resourceOf(envId, id)) ? [actionItem("service.superuser", t)] : []),
     actionItem("service.rename", t),

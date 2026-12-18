@@ -739,10 +739,16 @@ func (s *Server) setPooling(ctx context.Context, p *auth.Principal, e *domain.En
 			}
 		}
 	case pr != nil: // off
+		waiting := dependentsOf(doc, pid) // services that start after the pooler start after the database instead
 		ch := &changeIn{ID: e.ID}
-		ch.Body.Op, ch.Body.ResourceID = "delete", pid
+		ch.Body.Op, ch.Body.ResourceID, ch.Body.RemoveDependencies = "delete", pid, true
 		if _, err := s.stage(ctx, p, e, ch); err != nil {
 			return nil, err
+		}
+		if cs, failed := s.repoint(ctx, p, e, doc, waiting, []string{pid}, id); len(failed) > 0 {
+			return nil, problem(http.StatusConflict, "pooler_dependents", "Some services lost their start order", "The pooler's removal is staged, and the services that started after it no longer wait for anything: "+strings.Join(failed, "; ")+".")
+		} else if cs != nil {
+			out.Changeset = cs
 		}
 		if hasUnpooled {
 			direct := unpooled.Value

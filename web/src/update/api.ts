@@ -59,7 +59,7 @@ function mockApi(): UpdateApi {
     },
     history: [{ id: "upd_0", action: "update", from: "0.1.0", to: "0.2.0", phase: "done", startedAt: "2026-12-01T10:00:00Z", finishedAt: "2026-12-01T10:01:02Z" }],
     dashboard: { enabled: true, unit: "kild-update.service" },
-    source: "https://github.com/lu2000luk/kild/releases/download",
+    source: "https://cdn.lu2000luk.com/kild",
     signature: "auto",
   };
   const order: [Step, string][] = [

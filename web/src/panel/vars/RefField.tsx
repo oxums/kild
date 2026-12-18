@@ -310,7 +310,8 @@ export function RefField(p: RefFieldProps) {
 
 function analyzeField(idx: CatalogIndex, selfId: ID, value: string, selfKey: string | undefined, multiline: boolean | undefined, depth: number): Analyzed[] {
   if (!value.includes("${{")) return [];
-  if (!multiline) return analyze(idx, selfId, value, selfKey, depth);
+  // One value (multi-line or not, its key given); otherwise the raw .env editor.
+  if (!multiline || selfKey !== undefined) return analyze(idx, selfId, value, selfKey, depth);
   // Raw .env editor: analyse each line's value with its own key, offsets kept in the whole text.
   const out: Analyzed[] = [];
   let at = 0;

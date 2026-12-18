@@ -143,6 +143,7 @@ export function SearchInput({
   onChange,
   shortcut,
   className,
+  ref: outer,
   ...rest
 }: Omit<InputProps, "value" | "onChange"> & {
   value: string;
@@ -154,7 +155,11 @@ export function SearchInput({
     <div className={cn("group/search relative", className)}>
       <Search aria-hidden size={14} className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-fg-subtle" />
       <Input
-        ref={ref}
+        ref={(el) => {
+          ref.current = el; // the clear button refocuses it; a caller's ref gets it too
+          if (typeof outer === "function") outer(el);
+          else if (outer) outer.current = el;
+        }}
         type="search"
         {...rest}
         value={value}
@@ -187,7 +192,7 @@ export function SearchInput({
         {shortcut && (
           <Kbd
             keys={shortcut}
-            className={cn("absolute right-0 transition-opacity duration-[calc(140ms*var(--k-dur,1))]", value && "opacity-0")}
+            className={cn("pointer-events-none absolute right-0 transition-opacity duration-[calc(140ms*var(--k-dur,1))]", value && "opacity-0")}
           />
         )}
       </div>

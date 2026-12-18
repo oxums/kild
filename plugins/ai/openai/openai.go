@@ -25,13 +25,13 @@ const ID = "ai/openai"
 
 // Builtin is the fallback model list (developers.openai.com/api/docs/models,
 // December 2026), used when the API cannot be listed. GET /models gives no
-// levels or prices, so live entries with these ids take theirs from here.
-// Prices: list prices up to 272K input tokens (developers.openai.com/api/docs/pricing, December 2026).
+// levels or sizes, so live entries with these ids take theirs from here.
+// Prices are not here: Kild adds them from models.dev (D120).
 var Builtin = []kit.Model{
-	{ID: "gpt-6.3-astra", Name: "GPT-6.3 Astra", Context: 1_050_000, MaxOut: 128_000, Effort: []string{"low", "medium", "high", "xhigh", "max"}, Note: "$8/M in · $40/M out"},
-	{ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol", Context: 1_050_000, MaxOut: 128_000, Effort: []string{"low", "medium", "high", "xhigh", "max"}, Note: "$2/M in · $10/M out"},
-	{ID: "gpt-6.1-terra", Name: "GPT-6.1 Terra", Context: 1_050_000, MaxOut: 128_000, Effort: []string{"none", "low", "medium", "high", "xhigh", "max"}, Note: "$1/M in · $5/M out"},
-	{ID: "gpt-6-luna", Name: "GPT-6 Luna", Context: 1_050_000, MaxOut: 128_000, Effort: []string{"none", "low", "medium", "high", "xhigh", "max"}},
+	{ID: "gpt-6.3-astra", Name: "GPT-6.3 Astra", Context: 1_050_000, MaxOut: 128_000, Effort: []string{"low", "medium", "high", "xhigh", "max"}, Inputs: kit.Multimodal},
+	{ID: "gpt-6.2-sol", Name: "GPT-6.2 Sol", Context: 1_050_000, MaxOut: 128_000, Effort: []string{"low", "medium", "high", "xhigh", "max"}, Inputs: kit.Multimodal},
+	{ID: "gpt-6.1-terra", Name: "GPT-6.1 Terra", Context: 1_050_000, MaxOut: 128_000, Effort: []string{"none", "low", "medium", "high", "xhigh", "max"}, Inputs: kit.Multimodal},
+	{ID: "gpt-6-luna", Name: "GPT-6 Luna", Context: 1_050_000, MaxOut: 128_000, Effort: []string{"none", "low", "medium", "high", "xhigh", "max"}, Inputs: kit.Multimodal},
 }
 
 // HideModels hides what cannot chat with tools from the live list.
@@ -75,13 +75,17 @@ var instanceSchema = []byte(`{
       "items": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"},
         "contextTokens": {"type": "integer", "minimum": 1}, "maxOutputTokens": {"type": "integer", "minimum": 1},
         "effortLevels": {"type": "array", "items": {"type": "string"}}}, "required": ["id"]},
-      "description": "Empty: the live list (or GPT-6.3 Astra, 6.2 Sol, 6.1 Terra, 6 Luna). Set: exactly these.", "x-ui": {"group": "Models", "order": 12, "advanced": true}},
+      "description": "Empty: the live list (or GPT-6.3 Astra, 6.2 Sol, 6.1 Terra, 6 Luna). Set: exactly these, unless Only when listing fails is on.", "x-ui": {"group": "Models", "order": 12, "advanced": true}},
+    "modelsFallback": {"type": "boolean", "default": false, "title": "Only when listing fails",
+      "description": "On: the live list is offered, and Models offered only stands in when it can't be had (listing off, or the server has no GET /models). Off: exactly the models in Models offered.", "x-ui": {"group": "Models", "order": 12.5, "advanced": true}},
     "hideModels": {"type": "string", "default": "embed|tts|whisper|dall-e|image|audio|realtime|transcri|moderation|davinci|babbage|sora|live|voice", "title": "Hide models matching",
       "description": "A regular expression: live-listed models whose id matches are not offered (they cannot chat with tools).", "x-ui": {"group": "Models", "order": 13, "advanced": true}},
     "modelCacheMinutes": {"type": "integer", "default": 60, "minimum": 1, "maximum": 10080, "title": "Model list cache",
       "description": "How long a live model list is reused before it is asked again (in the background).", "x-ui": {"group": "Models", "order": 14, "unit": "min", "advanced": true}},
     "listTimeoutSeconds": {"type": "integer", "default": 15, "minimum": 1, "maximum": 300, "title": "Model list timeout",
       "x-ui": {"group": "Models", "order": 15, "unit": "s", "advanced": true}},
+    "showPricing": {"type": "boolean", "default": true, "title": "Show prices",
+      "description": "Show each model's price per million tokens in the model picker, from models.dev (Settings → AI → Refresh prices), for OpenAI and the compatible providers it knows.", "x-ui": {"group": "Models", "order": 15.5, "advanced": true}},
     "contextTokens": {"type": "integer", "default": 128000, "minimum": 1024, "maximum": 100000000, "title": "Context of unknown models",
       "description": "The context size assumed for models whose size nobody states.", "x-ui": {"group": "Models", "order": 16, "unit": "tokens", "advanced": true}},
     "maxTokens": {"type": "integer", "default": 32000, "minimum": 64, "maximum": 1000000, "title": "Longest reply",
@@ -110,13 +114,13 @@ func Spec() *chat.Spec {
 			ID: ID, Kind: "ai", Version: "0.2.0", DisplayName: "OpenAI", Icon: "svgl:openai",
 			Description: "GPT models through the Responses API, or any OpenAI-compatible server (Ollama, vLLM, LM Studio, LiteLLM) with a custom API URL.",
 			DocsURL:     "docs/10-functions-sandboxes-ai.md#model-providers",
-			Contracts:   map[string][]string{"ai": {"1.0"}}, InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
+			Contracts:   map[string][]string{"ai": {"1.0"}}, InstanceSchema: instanceSchema, ConfigVersion: 2, LiveReload: true,
 		},
 		Provider: "openai", Name: "OpenAI", BillingURL: "https://platform.openai.com/settings/organization/billing",
 		Defaults: chat.Config{BaseURL: "https://api.openai.com/v1", API: chat.Responses, DefaultModel: "gpt-6.3-astra",
 			ListModels: ptr(true), ModelCacheMinutes: 60, HideModels: ptr(HideModels), ContextTokens: 128_000, MaxTokens: 32_000,
 			MaxTokensField: "max_completion_tokens", ReasoningEffort: ptr(true), EffortLevels: kit.Scale, IncludeUsage: ptr(true),
-			IncludeReasoning: ptr(true), RequestTimeoutSecs: 600, ListTimeoutSecs: 15, MaxRetries: ptr(2), RetryBackoffMs: 1000},
+			IncludeReasoning: ptr(true), RequestTimeoutSecs: 600, ListTimeoutSecs: 15, MaxRetries: ptr(2), RetryBackoffMs: 1000, ShowPricing: ptr(true)},
 		Builtin:  Builtin,
 		NeedsKey: func(c *chat.Config) bool { return strings.Contains(c.BaseURL, "api.openai.com") },
 		Header: func(c *chat.Config, r *http.Request) {
@@ -128,6 +132,7 @@ func Spec() *chat.Spec {
 			}
 		},
 		PromptCache: true,
+		Migrate:     Migrate,
 	}
 }
 

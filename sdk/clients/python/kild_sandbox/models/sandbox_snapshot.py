@@ -39,6 +39,8 @@ class SandboxSnapshot:
             sandbox_id (str): The sandbox it was taken from (it may be gone).
             size_bytes (int):
             created_by (str | Unset):
+            image_digest (str | Unset): The image it was saved with (sha256:…), which a sandbox started from it runs even
+                when the tag moved. Empty when the backend did not report it (older snapshots).
      """
 
     backend: str
@@ -54,6 +56,7 @@ class SandboxSnapshot:
     sandbox_id: str
     size_bytes: int
     created_by: str | Unset = UNSET
+    image_digest: str | Unset = UNSET
 
 
 
@@ -86,6 +89,8 @@ class SandboxSnapshot:
 
         created_by = self.created_by
 
+        image_digest = self.image_digest
+
 
         field_dict: dict[str, Any] = {}
 
@@ -105,6 +110,8 @@ class SandboxSnapshot:
         })
         if created_by is not UNSET:
             field_dict["createdBy"] = created_by
+        if image_digest is not UNSET:
+            field_dict["imageDigest"] = image_digest
 
         return field_dict
 
@@ -142,6 +149,8 @@ class SandboxSnapshot:
 
         created_by = d.pop("createdBy", UNSET)
 
+        image_digest = d.pop("imageDigest", UNSET)
+
         sandbox_snapshot = cls(
             backend=backend,
             cpu=cpu,
@@ -156,6 +165,7 @@ class SandboxSnapshot:
             sandbox_id=sandbox_id,
             size_bytes=size_bytes,
             created_by=created_by,
+            image_digest=image_digest,
         )
 
         return sandbox_snapshot

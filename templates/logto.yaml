@@ -1,0 +1,100 @@
+# Logto: an identity provider (OpenID Connect and OAuth 2.1) with sign-in pages, social and enterprise
+# SSO connectors, MFA, organizations and roles, managed from its Admin Console, on PostgreSQL.
+# Followed the official docs:
+#   https://docs.logto.io/logto-oss/get-started-with-oss                (image svhd/logto, ports 3001 and 3002, DB_URL, the
+#                                                                        first Admin Console account)
+#   https://docs.logto.io/concepts/core-service/configuration          (ENDPOINT, ADMIN_ENDPOINT, TRUST_PROXY_HEADER,
+#                                                                        SECRET_VAULT_KEK: base64 of 32 bytes)
+#   https://github.com/logto-io/logto/blob/master/docker-compose.yml   (seed the database and deploy alterations before start)
+#   https://github.com/logto-io/logto/blob/master/Dockerfile           (node alpine: busybox wget for the healthcheck)
+# Logto serves the sign-in endpoint on 3001 and the Admin Console on 3002, each on its own public
+# domain. ${{ KILD_PUBLIC_DOMAIN }} is a service's first domain only, so the console's domain is on a
+# small Caddy proxy (console) in front of port 3002: that way ADMIN_ENDPOINT can name its host.
+# The database is seeded and upgraded (alterations) each time the app starts, instead of the official
+# file's separate one-shot migrate service; both steps do nothing when there is nothing to do.
+services:
+  logto:
+    image: svhd/logto:${VERSION}
+    entrypoint: ["sh", "-c"]
+    command: ["npm run cli db seed -- --swe && npm run alteration deploy latest && exec npm start"]
+    environment:
+      DB_URL: ${{ postgres.DATABASE_URL }}
+      ENDPOINT: https://${{ KILD_PUBLIC_DOMAIN }}
+      ADMIN_ENDPOINT: https://${{ console.KILD_PUBLIC_DOMAIN }}
+      TRUST_PROXY_HEADER: "1"
+      # Encrypts the tokens Logto keeps for social and SSO connectors (the Secret Vault).
+      SECRET_VAULT_KEK: ${{ secret(43, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") }}=
+      CASE_SENSITIVE_USERNAME: ${CASE_SENSITIVE_USERNAME}
+      ADMIN_CONSOLE_URL: https://${{ console.KILD_PUBLIC_DOMAIN }}/console
+    ports: ["3001", "3002"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3001/api/status"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    x-kild:
+      name: Logto
+      icon: { kind: lucide, value: key-round, color: "#5D34F2" }
+      superuser:
+        title: Logto Admin Console
+        kind: url
+        hint: 'The first account created in the Admin Console owns it. Create it right after the first deploy: until then anyone who opens the console can.'
+        from:
+          - env: { url: ADMIN_CONSOLE_URL }
+      domains:
+        - port: 3001
+  console:
+    image: caddy:2-alpine
+    command: >-
+      sh -c 'printf "%s" "$$CADDYFILE" > /etc/caddy/Caddyfile && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile'
+    environment:
+      UPSTREAM: ${{ logto.KILD_PRIVATE_DOMAIN }}:3002
+      # Written to /etc/caddy/Caddyfile at start; {$$NAME} are this service's variables. Kild's proxy is
+      # trusted, so Logto sees the browser's https scheme and address.
+      CADDYFILE: |
+        {
+        	admin off
+        	auto_https off
+        	servers {
+        		trusted_proxies static private_ranges
+        	}
+        }
+        :8080 {
+        	reverse_proxy {$$UPSTREAM}
+        }
+    ports: ["8080"]
+    depends_on:
+      logto: { condition: service_started }
+    x-kild:
+      name: Logto Admin Console
+      icon: { kind: lucide, value: key-round, color: "#5D34F2" }
+      domains:
+        - port: 8080
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: logto
+x-kild:
+  version: 1
+  id: logto
+  title: Logto
+  description: Sign-in, OpenID Connect and OAuth for your apps, with SSO, MFA and organizations; the endpoint and the Admin Console each get a domain, on PostgreSQL 17.
+  category: starter
+  tags: [auth, identity, oidc, oauth, sso, login]
+  icon: { kind: lucide, value: key-round, color: "#5D34F2" }
+  docs: https://docs.logto.io/logto-oss/get-started-with-oss
+  order: 78
+  inputs:
+    - name: CASE_SENSITIVE_USERNAME
+      title: Case-sensitive usernames
+      type: boolean
+      default: "true"
+      description: Off, "Alice" and "alice" are the same user. Choose before people sign up; changing it later doesn't update existing accounts.
+    - name: VERSION
+      title: Version
+      default: 1.47.0
+      group: Advanced
+      description: Tag of svhd/logto. Database alterations for a newer release run when the app starts.

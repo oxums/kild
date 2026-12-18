@@ -157,7 +157,7 @@ function AppCard({ app, s }: { app: GitHubApp; s: GitHubSources }) {
             <InstallationRow key={i.id} i={i} first={n === 0} access={app.access} />
           ))}
         </ul>
-      ) : (
+      ) : app.problem ? null : (
         <div className="flex items-center gap-3 rounded-md px-3 py-2.5 text-xs text-fg-subtle shadow-[0_0_0_1px_var(--color-line)]">
           <span className="flex-1">Not installed anywhere yet: install it on an account or organization to pick its repositories.</span>
           <Button size="xs" variant="primary" onClick={() => addRepositories(app)}>

@@ -109,7 +109,7 @@ func FromDeployment(state string) (Health, bool) {
 		return Operational, true // the previous deployment serves until a new one is live
 	case "failed":
 		return Degraded, true // the new version failed; the old one may still serve
-	case "crashed":
+	case "crashed", "paused": // paused: down on purpose, but down for visitors
 		return MajorOutage, true
 	}
 	return "", false // removed: not shown

@@ -28,9 +28,11 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/plugins/volume/cow"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 const ID = "v/zfs"
@@ -57,15 +59,13 @@ var instanceSchema = cow.Schema("ZFS volumes",
 
 // New is v/zfs's Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
-	return cow.New(cow.Options{ID: ID, DisplayName: "ZFS volumes", Schema: instanceSchema, Open: open,
+	return cow.New(cow.Options{ID: ID, DisplayName: "ZFS volumes", Schema: instanceSchema, Open: open, Requirements: []require.Requirement{hostreq.ZFS},
 		Description: "Volumes as ZFS datasets on this node, with instant snapshots, clones and restores, and enforced sizes (refquota). Needs zfsutils and the zfs kernel module."})(env)
 }
 
 var datasetPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:-]*(/[A-Za-z0-9][A-Za-z0-9_.:-]*)*$`)
 
-func installFix() string {
-	return cow.InstallHint("zfsutils-linux", "zfs (after adding the OpenZFS repository: https://openzfs.github.io/openzfs-docs/Getting%20Started/)", "zfs-utils (from the archzfs repository)")
-}
+func installFix() string { return hostreq.ZFS.Fix() }
 
 func open(ctx context.Context, _ *sdk.Env, c cow.Common, raw json.RawMessage) (cow.Backend, error) {
 	cfg, err := sdk.Decode[Config](raw)
@@ -103,7 +103,7 @@ func (b *backend) host() error {
 	}
 	for _, tool := range []string{"zfs", "zpool"} {
 		if _, err := b.look(tool); err != nil {
-			return fmt.Errorf("the %s command is missing: install the ZFS tools (%s), then reconfigure this instance", tool, installFix())
+			return fmt.Errorf("the %s command is missing. %s; then reconfigure this instance", tool, installFix())
 		}
 	}
 	return nil

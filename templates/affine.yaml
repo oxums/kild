@@ -1,0 +1,136 @@
+# AFFiNE: docs, whiteboards and a wiki in one workspace, with real-time collaboration (self-hosted server).
+# Followed the official docs:
+#   https://docs.affine.pro/self-host-affine/install/docker-compose-recommend          (port 3010, /root/.affine/storage and
+#                                                                                       /root/.affine/config, first admin in the browser)
+#   https://github.com/toeverything/AFFiNE/releases/download/v0.27.4/docker-compose.yml (image ghcr.io/toeverything/affine, the
+#                                                                                       migration job, pgvector Postgres, Redis, AFFINE_INDEXER_ENABLED=false)
+#   https://github.com/toeverything/AFFiNE/blob/v0.27.4/packages/backend/server/scripts/self-host-predeploy.js (what the job runs:
+#                                                                                       migrations, plus config/private.key)
+#   https://github.com/toeverything/AFFiNE/blob/v0.27.4/packages/backend/server/src/core/config/config.ts      (AFFINE_SERVER_EXTERNAL_URL,
+#                                                                                       AFFINE_SERVER_HTTPS, AFFINE_SERVER_HOST)
+#   https://github.com/toeverything/AFFiNE/blob/v0.27.4/packages/backend/server/src/base/redis/config.ts       (REDIS_SERVER_*)
+#   https://github.com/toeverything/AFFiNE/blob/v0.27.4/packages/backend/server/src/core/mail/config.ts        (MAILER_*)
+#   https://github.com/toeverything/AFFiNE/blob/v0.27.4/packages/backend/server/src/core/selfhost/setup.ts     (/admin/setup)
+# The migration job runs the official predeploy script before the server starts, as in the official file.
+# The server owns both volumes (Kild attaches a volume to one service only), so the server writes its
+# own signing key (config/private.key, the same EC P-256 key the predeploy script makes) on its first
+# start; the key the job writes stays in the job and is unused.
+# The full-text indexer is off, as in the official release file (it needs a Manticore server).
+# The image has no curl or wget, so the health check uses Node's fetch on /info.
+# Mail is optional: without it, invite people with a link.
+services:
+  affine:
+    image: ghcr.io/toeverything/affine:${VERSION}
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /root/.affine/config
+        [ -s /root/.affine/config/private.key ] || node -e "require('fs').writeFileSync('/root/.affine/config/private.key', require('crypto').generateKeyPairSync('ec', {namedCurve: 'prime256v1'}).privateKey.export({type: 'sec1', format: 'pem'}))"
+        exec node ./dist/main.js
+    environment:
+      AFFINE_SERVER_EXTERNAL_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      AFFINE_SERVER_HOST: ${{ KILD_PUBLIC_DOMAIN }}
+      AFFINE_SERVER_HTTPS: "true"
+      AFFINE_SERVER_PORT: "3010"
+      DATABASE_URL: ${{ postgres.DATABASE_URL }}
+      REDIS_SERVER_HOST: ${{ redis.REDISHOST }}
+      REDIS_SERVER_PORT: ${{ redis.REDISPORT }}
+      REDIS_SERVER_PASSWORD: ${{ redis.REDISPASSWORD }}
+      AFFINE_INDEXER_ENABLED: "false"
+      MAILER_HOST: ${SMTP_HOST}
+      MAILER_PORT: ${SMTP_PORT}
+      MAILER_USER: ${SMTP_USER}
+      MAILER_PASSWORD: ${SMTP_PASSWORD}
+      MAILER_SENDER: ${SMTP_FROM}
+    ports: ["3010"]
+    volumes:
+      - storage:/root/.affine/storage
+      - config:/root/.affine/config
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+      migration: { condition: service_completed_successfully }
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3010/info').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    x-kild:
+      name: AFFiNE
+      icon: { kind: lucide, value: notebook-pen, color: "#1E96EB" }
+      superuser:
+        title: AFFiNE admin
+        kind: url
+        hint: 'Until an admin exists, every page sends you to this setup form, and whoever fills it in first owns the server. Create the admin right after the first deploy. Server settings are then at /admin.'
+        from:
+          - value: { url: /admin/setup }
+      domains:
+        - port: 3010
+  migration:
+    image: ghcr.io/toeverything/affine:${VERSION}
+    command: ["sh", "-c", "node ./scripts/self-host-predeploy.js"]
+    environment:
+      DATABASE_URL: ${{ postgres.DATABASE_URL }}
+      REDIS_SERVER_HOST: ${{ redis.REDISHOST }}
+      REDIS_SERVER_PORT: ${{ redis.REDISPORT }}
+      REDIS_SERVER_PASSWORD: ${{ redis.REDISPASSWORD }}
+      AFFINE_INDEXER_ENABLED: "false"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    restart: "no"
+    x-kild:
+      name: AFFiNE migrations
+      icon: { kind: lucide, value: notebook-pen, color: "#1E96EB" }
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_INITDB_ARGS: --data-checksums
+  redis:
+    image: redis:8-alpine
+volumes:
+  storage:
+    x-kild: { size: 10GiB, backup: true }
+  config:
+    x-kild: { size: 1GiB, backup: true }
+x-kild:
+  version: 1
+  id: affine
+  title: AFFiNE
+  description: Docs, whiteboards and a wiki in one collaborative workspace, with its migration job, PostgreSQL with pgvector and Redis.
+  category: starter
+  tags: [docs, wiki, whiteboard, notes, knowledge-base]
+  icon: { kind: lucide, value: notebook-pen, color: "#1E96EB" }
+  docs: https://docs.affine.pro/self-host-affine/install/docker-compose-recommend
+  order: 67
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "0.27.4"
+      description: Tag of ghcr.io/toeverything/affine (stable follows the newest release). The migration job upgrades the database on every deploy; back it up before a new minor version.
+    - name: SMTP_HOST
+      title: SMTP host
+      group: Email
+      placeholder: smtp.example.com
+      description: Optional. For invitations, password resets and sign-in links by email. Empty turns mail off.
+    - name: SMTP_PORT
+      title: SMTP port
+      type: number
+      default: "465"
+      group: Email
+      description: 465 for TLS, 587 for STARTTLS.
+    - name: SMTP_USER
+      title: SMTP user
+      group: Email
+    - name: SMTP_PASSWORD
+      title: SMTP password
+      type: secret
+      group: Email
+    - name: SMTP_FROM
+      title: Sender
+      group: Email
+      placeholder: AFFiNE <noreply@example.com>
+      description: The From address of the mail AFFiNE sends.

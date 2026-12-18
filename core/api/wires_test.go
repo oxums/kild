@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -138,6 +140,37 @@ func volDoc() *domain.Document {
 	return d
 }
 
+// Revision events follow the canvas nodes: an attached volume shows on its
+// service, so it never arrives as a node of its own (a template staging a
+// service with its volume left free-standing duplicates on the canvas).
+func TestNodeChanges(t *testing.T) {
+	before := volDoc()
+	before.Resources["res_web"].Volumes = []domain.VolumeAttachment{{Volume: "res_v3", MountPath: "/old"}}
+	after := volDoc()
+	after.Resources["res_db"] = &domain.Resource{Kind: domain.KindService, Name: "DB"}
+	after.Resources["res_dbdata"] = &domain.Resource{Kind: domain.KindVolume, Name: "db-data", VolumeGroup: "g"}
+	after.Resources["res_db"].Volumes = []domain.VolumeAttachment{{Volume: "res_dbdata", MountPath: "/var/lib/postgresql/data"}}
+	after.Resources["res_api"].Volumes = []domain.VolumeAttachment{{Volume: "res_v1", MountPath: "/data"}} // attach a free volume
+	after.Resources["res_web"].Volumes = []domain.VolumeAttachment{{Volume: "res_v3", MountPath: "/old"}}
+	after.Resources["res_v3"].VolumeGroup = "g" // an attached volume changes: its service's card does
+	delete(after.Resources, "res_v4")
+	got := nodeChanges(before, after)
+	want := []nodeChange{
+		{"resource.updated", "res_api"},
+		{"resource.created", "res_db"},
+		{"resource.deleted", "res_v1"},
+		{"resource.deleted", "res_v4"},
+		{"resource.updated", "res_web"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v\nwant %v", got, want)
+	}
+	// Detaching brings the volume back as a node.
+	if got := nodeChanges(after, before); !slices.Contains(got, nodeChange{"resource.created", "res_v1"}) || slices.Contains(got, nodeChange{"resource.created", "res_v3"}) {
+		t.Errorf("detach: %v", got)
+	}
+}
+
 func TestCheckVolumes(t *testing.T) {
 	d := volDoc()
 	api := d.Resources["res_api"]
@@ -161,6 +194,10 @@ func TestCheckVolumes(t *testing.T) {
 		if _, err := checkVolumes(d, "res_api", api, mounts, 3); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+	_, err = checkVolumes(d, "res_api", api, []VolumeMount{m("res_v1", "/a"), m("res_v1", "/b")}, 3)
+	if err == nil || !strings.Contains(err.Error(), "already attached to this service at /a") {
+		t.Errorf("listed twice: %v, want where it is mounted and what to do", err)
 	}
 	// Single writer: a volume attached elsewhere is refused.
 	d.Resources["res_web"].Volumes = []domain.VolumeAttachment{{Volume: "res_v1", MountPath: "/data"}}

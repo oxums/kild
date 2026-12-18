@@ -1,0 +1,284 @@
+# World Monitor: a real-time global intelligence dashboard. A 3D globe and map with live layers
+# (conflicts, earthquakes, fires, flights, ships and chokepoints, outages, weather), news digests,
+# markets and country risk, plus a REST API and an MCP server.
+# Followed the official docs:
+#   https://github.com/koala73/worldmonitor/blob/main/SELF_HOSTING.md     (the stack, the four required secrets, API keys,
+#                                                                         seeding, WM_TRUSTED_PROXY_CIDRS, WORLDMONITOR_PUBLIC_HTTPS,
+#                                                                         MCP at /api/mcp with WORLDMONITOR_VALID_KEYS)
+#   https://github.com/koala73/worldmonitor/blob/v2.11.11/docker-compose.yml (images ghcr.io/koala73/worldmonitor-selfhosted,
+#                                                                         -ais-relay, -redis-rest, their environment, port 8080)
+#   https://github.com/koala73/worldmonitor/blob/main/Dockerfile.seeders  (the seeders container, mirrored below)
+#   https://github.com/koala73/worldmonitor/blob/main/Dockerfile          (the healthcheck: wget /api/sidecar-health)
+# The dashboard (nginx plus the API sidecar) reads its data from Redis through an Upstash-compatible
+# REST proxy (redis-rest); the relay streams ship positions (AIS) and fills some feeds itself.
+# Seeders fill Redis from the upstream sources every 30 minutes. The official seeders image only has
+# a `main` tag, so this builds it from the same release tag as the other images, with the Dockerfile
+# of the official one inlined.
+# Changes from the official file, and why:
+#   - redis-rest listens on 8079 (its PORT) instead of 80: the official file lets the non-root process
+#     bind 80 with a sysctl, which Kild doesn't set.
+#   - The REST token, relay secret and relay key are generated once (x-kild.generate) and shared.
+#   - One operator key (wm_…) is generated for the API and MCP server; the superuser card shows it.
+# There are no accounts: anyone with the address sees the dashboard (as on worldmonitor.app). Pro panels
+# need each user's own desktop key from worldmonitor.app; the LLM briefs are capped at 50 a day per IP.
+services:
+  worldmonitor:
+    image: ghcr.io/koala73/worldmonitor-selfhosted:${VERSION}
+    environment:
+      UPSTASH_REDIS_REST_URL: http://${{ redis-rest.KILD_PRIVATE_DOMAIN }}:8079
+      UPSTASH_REDIS_REST_TOKEN: ${REDIS_TOKEN}
+      WM_SESSION_SECRET: ${{ secret(64, "0123456789abcdef") }}
+      INCIDENTS_CURSOR_SECRET: ${{ secret(64, "0123456789abcdef") }}
+      LOCAL_API_PORT: "46123"
+      LOCAL_API_MODE: docker
+      LOCAL_API_CLOUD_FALLBACK: "false"
+      # Kild's proxy reaches the app from the private network: trust its X-Forwarded-For, so per-IP limits
+      # see the visitor.
+      WM_TRUSTED_PROXY_CIDRS: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
+      WS_RELAY_URL: http://${{ ais-relay.KILD_PRIVATE_DOMAIN }}:3004
+      RELAY_SHARED_SECRET: ${RELAY_SHARED_SECRET}
+      WORLDMONITOR_RELAY_KEY: ${RELAY_KEY}
+      WORLDMONITOR_VALID_KEYS: wm_${{ secret(40, "0123456789abcdef") }}
+      WORLDMONITOR_SELFHOST_RELAY: "${DESKTOP_KEYS ? on : off}"
+      WORLDMONITOR_PUBLIC_HTTPS: "1"
+      LLM_API_URL: ${LLM_API_URL}
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_MODEL: ${LLM_MODEL}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      AISSTREAM_API_KEY: ${AISSTREAM_API_KEY}
+      FINNHUB_API_KEY: ${FINNHUB_API_KEY}
+      ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY}
+      EIA_API_KEY: ${EIA_API_KEY}
+      FRED_API_KEY: ${FRED_API_KEY}
+      ACLED_EMAIL: ${ACLED_EMAIL}
+      ACLED_PASSWORD: ${ACLED_PASSWORD}
+      NASA_FIRMS_API_KEY: ${NASA_FIRMS_API_KEY}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN}
+      AVIATIONSTACK_API: ${AVIATIONSTACK_API}
+    ports: ["8080"]
+    depends_on:
+      redis-rest: { condition: service_started }
+      ais-relay: { condition: service_started }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/api/sidecar-health >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    x-kild:
+      name: World Monitor
+      icon: { kind: lucide, value: earth, color: "#10B981" }
+      superuser:
+        title: World Monitor API and MCP key
+        kind: credentials
+        hint: 'The dashboard needs no login. This operator key opens the API and the MCP server at /api/mcp: send it in the X-WorldMonitor-Key header. Add more keys, comma-separated, in WORLDMONITOR_VALID_KEYS.'
+        from:
+          - env: { password: WORLDMONITOR_VALID_KEYS }
+      domains:
+        - port: 8080
+  ais-relay:
+    image: ghcr.io/koala73/worldmonitor-ais-relay:${VERSION}
+    environment:
+      RELAY_SHARED_SECRET: ${RELAY_SHARED_SECRET}
+      AISSTREAM_API_KEY: ${AISSTREAM_API_KEY}
+      FINNHUB_API_KEY: ${FINNHUB_API_KEY}
+      MARKET_YAHOO_REFRESH_INTERVAL_MS: "900000"
+      UPSTASH_REDIS_REST_URL: http://${{ redis-rest.KILD_PRIVATE_DOMAIN }}:8079
+      UPSTASH_REDIS_REST_TOKEN: ${REDIS_TOKEN}
+      UPSTASH_ALLOW_INSECURE_HTTP: "true"
+      UCDP_ACCESS_TOKEN: ${UCDP_ACCESS_TOKEN}
+      # The relay's classify job reads this install's news digest.
+      API_BASE_URL: http://${{ worldmonitor.KILD_PRIVATE_DOMAIN }}:8080
+      WORLDMONITOR_RELAY_KEY: ${RELAY_KEY}
+      PORT: "3004"
+    ports: ["3004"]
+    depends_on:
+      redis-rest: { condition: service_started }
+    x-kild:
+      name: World Monitor relay
+      icon: { kind: lucide, value: earth, color: "#10B981" }
+  redis-rest:
+    image: ghcr.io/koala73/worldmonitor-redis-rest:${VERSION}
+    environment:
+      PORT: "8079"
+      SRH_TOKEN: ${REDIS_TOKEN}
+      SRH_CONNECTION_STRING: ${{ redis.REDIS_URL }}
+    ports: ["8079"]
+    depends_on:
+      redis: { condition: service_started }
+    deploy:
+      resources:
+        limits:
+          # It buffers each request body in full (up to 16 MB); the official file caps it the same way.
+          memory: 512M
+    x-kild:
+      name: World Monitor Redis REST
+      icon: { kind: lucide, value: earth, color: "#10B981" }
+  seeders:
+    build:
+      context: https://github.com/koala73/worldmonitor.git#v${VERSION}
+      dockerfile_inline: |
+        FROM node:24-alpine
+        # run-seeders.sh caps each seeder with GNU timeout(1).
+        RUN apk add --no-cache coreutils
+        WORKDIR /app
+        ENV npm_config_install_links=true NODE_OPTIONS=--dns-result-order=ipv4first
+        COPY scripts/package.json scripts/package-lock.json ./scripts/
+        COPY scripts/vendor/deepmerge/ ./scripts/vendor/deepmerge/
+        RUN npm ci --prefix scripts --omit=dev --ignore-scripts
+        COPY --chown=node:node . .
+        USER node
+    # A pass, then a wait of SEED_INTERVAL_SECONDS from when it began (passes never overlap).
+    command: >-
+      sh -c 'while :; do s=$$(date +%s); /app/scripts/run-seeders.sh; e=$$(( $$(date +%s) - s )); [ "$$e" -lt "$$SEED_INTERVAL_SECONDS" ] && sleep $$(( SEED_INTERVAL_SECONDS - e )); done'
+    environment:
+      UPSTASH_REDIS_REST_URL: http://${{ redis-rest.KILD_PRIVATE_DOMAIN }}:8079
+      REDIS_TOKEN: ${REDIS_TOKEN}
+      SEED_INTERVAL_SECONDS: ${SEED_INTERVAL}
+      SEED_TIMEOUT: "1800"
+      NASA_FIRMS_API_KEY: ${NASA_FIRMS_API_KEY}
+      AISSTREAM_API_KEY: ${AISSTREAM_API_KEY}
+      FRED_API_KEY: ${FRED_API_KEY}
+      FINNHUB_API_KEY: ${FINNHUB_API_KEY}
+      EIA_API_KEY: ${EIA_API_KEY}
+      ALPHA_VANTAGE_API_KEY: ${ALPHA_VANTAGE_API_KEY}
+      ACLED_EMAIL: ${ACLED_EMAIL}
+      ACLED_PASSWORD: ${ACLED_PASSWORD}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN}
+      AVIATIONSTACK_API: ${AVIATIONSTACK_API}
+      UCDP_ACCESS_TOKEN: ${UCDP_ACCESS_TOKEN}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY}
+      LLM_API_URL: ${LLM_API_URL}
+      LLM_API_KEY: ${LLM_API_KEY}
+      LLM_MODEL: ${LLM_MODEL}
+    depends_on:
+      redis-rest: { condition: service_started }
+    x-kild:
+      name: World Monitor seeders
+      icon: { kind: lucide, value: earth, color: "#10B981" }
+      when: ${SEEDERS}
+  redis:
+    image: redis:7-alpine
+    # The official limits: a cache, so the least recently used keys go first when it is full.
+    command: redis-server --requirepass "$$REDIS_PASSWORD" --maxmemory ${REDIS_MEMORY}mb --maxmemory-policy allkeys-lru --save 60 1 --dir /data
+x-kild:
+  version: 1
+  id: worldmonitor
+  title: World Monitor
+  description: A real-time global intelligence dashboard (conflicts, disasters, flights, ships, markets, country risk) with a REST API and MCP server, on Redis, with seeders that keep it filled.
+  category: starter
+  tags: [dashboard, osint, geopolitics, maps, news, mcp]
+  icon: { kind: lucide, value: earth, color: "#10B981" }
+  docs: https://github.com/koala73/worldmonitor/blob/main/SELF_HOSTING.md
+  order: 80
+  generate:
+    - { name: REDIS_TOKEN, secret: 64, alphabet: "0123456789abcdef" }
+    - { name: RELAY_SHARED_SECRET, secret: 64, alphabet: "0123456789abcdef" }
+    - { name: RELAY_KEY, secret: 64, alphabet: "0123456789abcdef" }
+  inputs:
+    - name: SEEDERS
+      title: Seeders
+      type: boolean
+      default: "true"
+      description: Fill Redis from the upstream sources on a schedule; most panels stay empty without them. Builds a small image from the release on the first deploy.
+    - name: SEED_INTERVAL
+      title: Seed every
+      type: number
+      min: 300
+      max: 86400
+      unit: seconds
+      default: "1800"
+      when: ${SEEDERS}
+      description: Time from the start of one pass to the start of the next.
+    - name: DESKTOP_KEYS
+      title: Pro panels with a desktop key
+      type: boolean
+      default: "true"
+      description: Each visitor can enter their own worldmonitor.app desktop key in Settings; their Pro requests are forwarded to World Monitor with it. Off, the setting is hidden and nothing leaves your install.
+    - name: OPENROUTER_API_KEY
+      title: OpenRouter API key
+      type: secret
+      group: AI
+      link: https://openrouter.ai/keys
+      description: Optional. Intelligence assessments and country briefs. Usage is billed by OpenRouter.
+    - name: LLM_API_URL
+      title: OpenAI-compatible endpoint
+      group: AI
+      placeholder: https://api.example.com/v1/chat/completions
+      description: Optional, instead of OpenRouter (Ollama, LM Studio, vLLM…). Set the model too, or it is skipped.
+    - name: LLM_API_KEY
+      title: Endpoint API key
+      type: secret
+      group: AI
+    - name: LLM_MODEL
+      title: Endpoint model
+      group: AI
+    - name: NASA_FIRMS_API_KEY
+      title: NASA FIRMS key (fires)
+      type: secret
+      group: Data sources
+      link: https://firms.modaps.eosdis.nasa.gov/api/
+      description: Free. Every key here is optional; a source without its key is skipped.
+    - name: AISSTREAM_API_KEY
+      title: AISStream key (ships)
+      type: secret
+      group: Data sources
+      link: https://aisstream.io
+      description: Free. Live vessel positions.
+    - name: ACLED_EMAIL
+      title: ACLED email (conflicts)
+      group: Data sources
+      link: https://acleddata.com
+    - name: ACLED_PASSWORD
+      title: ACLED password
+      type: secret
+      group: Data sources
+    - name: UCDP_ACCESS_TOKEN
+      title: UCDP token (conflicts)
+      type: secret
+      group: Data sources
+      link: https://ucdp.uu.se/apidocs/
+    - name: CLOUDFLARE_API_TOKEN
+      title: Cloudflare Radar token (outages)
+      type: secret
+      group: Data sources
+      description: Free account, a token with Radar read access.
+    - name: FINNHUB_API_KEY
+      title: Finnhub key (markets)
+      type: secret
+      group: Data sources
+      link: https://finnhub.io
+    - name: ALPHA_VANTAGE_API_KEY
+      title: Alpha Vantage key (markets)
+      type: secret
+      group: Data sources
+      link: https://www.alphavantage.co/support/#api-key
+    - name: FRED_API_KEY
+      title: FRED key (economy)
+      type: secret
+      group: Data sources
+      link: https://fred.stlouisfed.org/docs/api/api_key.html
+    - name: EIA_API_KEY
+      title: EIA key (energy)
+      type: secret
+      group: Data sources
+      link: https://www.eia.gov/opendata/
+    - name: AVIATIONSTACK_API
+      title: Aviationstack key (flights)
+      type: secret
+      group: Data sources
+      link: https://aviationstack.com
+    - name: REDIS_MEMORY
+      title: Redis memory
+      type: number
+      min: 64
+      max: 8192
+      unit: MB
+      default: "256"
+      group: Advanced
+      description: Redis's maxmemory. When full, the least recently used keys are dropped; raise it if panels lose data between seeder passes.
+    - name: VERSION
+      title: Version
+      default: 2.11.11
+      group: Advanced
+      description: Tag of the World Monitor images (no leading v); the seeders build from the matching git tag. Keep them on one release.

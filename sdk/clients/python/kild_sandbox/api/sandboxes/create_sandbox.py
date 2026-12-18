@@ -8,6 +8,7 @@ from ...client import AuthenticatedClient, Client
 from ...types import Response, UNSET
 from ... import errors
 
+from ...models.create_sandbox_wait import CreateSandboxWait
 from ...models.problem import Problem
 from ...models.sandbox import Sandbox
 from ...models.sandbox_create import SandboxCreate
@@ -20,7 +21,7 @@ def _get_kwargs(
     id: str,
     *,
     body: SandboxCreate,
-    wait: bool | Unset = True,
+    wait: CreateSandboxWait | Unset = CreateSandboxWait.TRUE,
 
 ) -> dict[str, Any]:
     headers: dict[str, Any] = {}
@@ -30,7 +31,11 @@ def _get_kwargs(
 
     params: dict[str, Any] = {}
 
-    params["wait"] = wait
+    json_wait: str | Unset = UNSET
+    if not isinstance(wait, Unset):
+        json_wait = wait.value
+
+    params["wait"] = json_wait
 
 
     params = {k: v for k, v in params.items() if v is not UNSET and v is not None}
@@ -82,7 +87,7 @@ def sync_detailed(
     *,
     client: AuthenticatedClient | Client,
     body: SandboxCreate,
-    wait: bool | Unset = True,
+    wait: CreateSandboxWait | Unset = CreateSandboxWait.TRUE,
 
 ) -> Response[Problem | Sandbox]:
     """ Create a sandbox
@@ -93,8 +98,9 @@ def sync_detailed(
 
     Args:
         id (str):
-        wait (bool | Unset): Answer once it runs (or failed to start). false: answer at once with
-            state creating; follow sandbox.updated. Default: True.
+        wait (CreateSandboxWait | Unset): true: answer once it runs (or failed to start). false:
+            answer at once with state creating; follow sandbox.updated. Default:
+            CreateSandboxWait.TRUE.
         body (SandboxCreate):
 
     Raises:
@@ -124,7 +130,7 @@ def sync(
     *,
     client: AuthenticatedClient | Client,
     body: SandboxCreate,
-    wait: bool | Unset = True,
+    wait: CreateSandboxWait | Unset = CreateSandboxWait.TRUE,
 
 ) -> Problem | Sandbox | None:
     """ Create a sandbox
@@ -135,8 +141,9 @@ def sync(
 
     Args:
         id (str):
-        wait (bool | Unset): Answer once it runs (or failed to start). false: answer at once with
-            state creating; follow sandbox.updated. Default: True.
+        wait (CreateSandboxWait | Unset): true: answer once it runs (or failed to start). false:
+            answer at once with state creating; follow sandbox.updated. Default:
+            CreateSandboxWait.TRUE.
         body (SandboxCreate):
 
     Raises:
@@ -161,7 +168,7 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient | Client,
     body: SandboxCreate,
-    wait: bool | Unset = True,
+    wait: CreateSandboxWait | Unset = CreateSandboxWait.TRUE,
 
 ) -> Response[Problem | Sandbox]:
     """ Create a sandbox
@@ -172,8 +179,9 @@ async def asyncio_detailed(
 
     Args:
         id (str):
-        wait (bool | Unset): Answer once it runs (or failed to start). false: answer at once with
-            state creating; follow sandbox.updated. Default: True.
+        wait (CreateSandboxWait | Unset): true: answer once it runs (or failed to start). false:
+            answer at once with state creating; follow sandbox.updated. Default:
+            CreateSandboxWait.TRUE.
         body (SandboxCreate):
 
     Raises:
@@ -203,7 +211,7 @@ async def asyncio(
     *,
     client: AuthenticatedClient | Client,
     body: SandboxCreate,
-    wait: bool | Unset = True,
+    wait: CreateSandboxWait | Unset = CreateSandboxWait.TRUE,
 
 ) -> Problem | Sandbox | None:
     """ Create a sandbox
@@ -214,8 +222,9 @@ async def asyncio(
 
     Args:
         id (str):
-        wait (bool | Unset): Answer once it runs (or failed to start). false: answer at once with
-            state creating; follow sandbox.updated. Default: True.
+        wait (CreateSandboxWait | Unset): true: answer once it runs (or failed to start). false:
+            answer at once with state creating; follow sandbox.updated. Default:
+            CreateSandboxWait.TRUE.
         body (SandboxCreate):
 
     Raises:

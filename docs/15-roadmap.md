@@ -147,7 +147,7 @@ One stack that works end to end with zero configuration.
 | Multi-node | Agent join, the WireGuard mesh, placement, replicas across nodes, regions, registry access for other nodes |
 | Databases | Postgres high availability and conversion; point-in-time recovery; guided major upgrades |
 | More backends | `c/kvm` through Incus; `c/kubernetes` with `v/csi`; PVM as an experimental option |
-| More components | `e/cf`; `f/wasm`; the remaining `f/source` presets |
+| More components | `e/cf`; `f/wasm` (WASM functions, phases W0 to W5 below, D123); the remaining `f/source` presets |
 | Ecosystem | The component index, signing and trust tiers; WASM components; Rust and Python SDKs |
 | AI | Automations: trigger, prompt and workspace template |
 | IaC | The TypeScript SDK |
@@ -160,6 +160,31 @@ One stack that works end to end with zero configuration.
 - A sandbox resumes from a snapshot in well under a second on a warm node.
 - A third-party signed component installs from the index, and an unsigned one is refused without the admin setting.
 - With an arm64 node joined to an amd64 instance, an arm64 project is placed on it natively.
+- A Rust, a Go, a JavaScript and a Python WASM function each answer an HTTP request, a schedule and a queue message on `f/wasm`, on amd64 and on arm64.
+
+### WASM functions (`f/wasm`, D123)
+
+Part of P4. The phases run in order; W1 to W3 can overlap once W0 is in. The design is in [10-functions-sandboxes-ai.md](10-functions-sandboxes-ai.md#wasm-functions-fwasm-p4-d123).
+
+| Phase | Scope |
+|---|---|
+| **W0: contract** | Binary function files already landed (D121's follow-up, `encoding: base64`). Still to do: an artifact reference (OCI digest) in `function.v1` `Manifest` and in the deployment snapshot. New Capabilities: languages, `wasi-http@0.2` and `@0.3`, binary artifacts, `http_stream`. The streaming path: the runner serves HTTP on a unix socket and the router proxies to it with signed invocation headers. Every `f/wasm` setting is declared as a config entry, with its JSON Schema |
+| **W1: runner** | The Rust `f-wasm` process, one per node: Wasmtime pinned to an LTS, Cranelift, `wasi:http` incoming handler for WASI 0.2 and 0.3, a fresh instance per request (pooling allocator, copy-on-write heaps, `InstancePre`), epoch timeouts, memory limits, the compile cache, logs, environment variables and `wasi:config`, outbound `wasi:http` checked against the egress policy and routed through `e/gateway`, the trigger token, restart survival. Unprivileged, with seccomp and Landlock. Sources: upload a `.wasm`, an OCI reference, a Git file. Conformance tests like the other runners. CI builds amd64 and arm64 |
+| **W2: Kild world and limits** | `kild:function` with typed `scheduled()` and `queue()` exports. Optional fuel per function (a second engine). Opt-in warm instance reuse. Pool back-pressure and the 503 with its setting. Long timeouts as an opt-in per function, up to 30 minutes (the default stays 30 s; `functions.invoke.max_timeout` moves to 30 minutes), with the queue visibility timeout extended while a long batch runs. The `c/gvisor` wrap (`functions.wasm.gvisor`), suggested on arm64. `functions.wasm.allow_precompiled` (dangerous, off) |
+| **W3: Kild services** | A token minted per function, scoped to the resources connected on the canvas, short-lived and handed over through `wasi:config` and `KILD_TOKEN`. The Kild API is always reachable. A function-facing SQL-over-HTTP endpoint for databases, which ships only after a security review. Starters show KV, bucket, queue and SQL calls in each language |
+| **W4: languages and editor** | Inline Dockerfile presets for Rust, Go, JS/TS and Python on the existing builders, used by Build output and by the editor's server-side compile (Code tab and VS Code, D122). A button per language pulls that language's pinned builder image, with requirement-style status, progress and errors, and the compile runs inside the builder, never on the host. OCI artifacts in Kild's registry. The read-only WIT imports and exports panel, and refusing a component with an import the runner lacks |
+| **W5: later** | Importing Spin apps (`spin.toml`: components, routes, variables). Sharing the compile cache between nodes. Reusing the host crate for the WASM component run mode ([04-component-system.md](04-component-system.md)) |
+
+**Exit criteria**
+
+- The four launch languages each deploy from the dashboard editor, from Build output and from an uploaded `.wasm`, and answer HTTP, a schedule and a queue message (W4).
+- A component exporting `kild:function` gets typed schedule and queue calls; one without it gets them as HTTP POSTs (W2).
+- A request to a host outside the egress allow-list is refused with a message that names the policy; with egress through a gateway, an outbound call leaves from the gateway's address (W1).
+- A guest in an infinite loop stops at its timeout, and one over its memory limit fails with a message naming the setting, while other functions on the node keep serving (W1).
+- A response streams to the client before the function finishes (W0).
+- A function reads a KV value and writes a bucket object through the Kild API with its injected token, and the same token is refused outside its scopes (W3).
+- A `.cwasm` upload is refused until the dangerous setting is on (W2).
+- Rolling back restores the earlier artifact by digest, with no rebuild.
 
 ### Second wave (P4b)
 

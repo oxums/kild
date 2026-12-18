@@ -1,5 +1,5 @@
 // Pure helpers for the cache screens (tested in logic.test.ts).
-import type { CacheProjectUsage, MirrorStats, UpdateState, UpdateStatus } from "./types";
+import type { CacheProjectUsage, ImagePruneProgress, MirrorStats, UpdateState, UpdateStatus } from "./types";
 
 export type HitTone = "good" | "fair" | "poor" | "none";
 
@@ -11,6 +11,12 @@ export function hitTone(rate: number, builds: number, good: number): HitTone {
 }
 
 export const hitColor: Record<HitTone, string> = { good: "bg-live", fair: "bg-warning", poor: "bg-crashed", none: "bg-old" };
+
+/** A running prune's whole percent: by bytes, by images when no size is known. Holds 99 until it is done (a bar that sits at 100% looks stuck). */
+export function prunePct(p: Pick<ImagePruneProgress, "done" | "total" | "doneBytes" | "totalBytes">): number {
+  const f = p.totalBytes > 0 ? p.doneBytes / p.totalBytes : p.total > 0 ? p.done / p.total : 0;
+  return Math.max(0, Math.min(99, Math.floor(f * 100)));
+}
 
 /** Share of mirror requests answered without fetching content upstream. */
 export function mirrorHitRate(s: MirrorStats): number {

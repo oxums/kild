@@ -12,7 +12,9 @@ var (
 	UIFormsBytesSnap = NewInt("ui.forms.bytes.snap", 500_000_000, ui(Desc("Size slider snapping", "Size sliders such as memory and disk limits snap to multiples of this. Hold Alt while dragging for fine control. 0 turns snapping off."), Range(0, 1e12), UnitOf("bytes"))...)
 	UIFormsRateSteps = NewString("ui.forms.rate.steps", "0, 1mb, 2mb, 5mb, 10mb, 25mb, 50mb, 100mb, 250mb, 500mb, 1gb", ui(Desc("Speed limit steps", "Stops of speed-limit sliders (per second), separated by commas; 0 is unlimited. Type an exact value in the field next to the slider."), IsAdvanced())...)
 
-	UIFormsDNSPoll = NewDuration("ui.forms.domains.dns_poll", 10*time.Second, ui(Desc("DNS check interval", "How often a custom domain that isn't pointing at its service yet is checked again, while its row is on screen."), Range(2000, 600000), StepOf(1000), UnitOf("ms"))...)
+	UIFormsDNSPoll    = NewDuration("ui.forms.domains.dns_poll", 10*time.Second, ui(Desc("DNS check interval", "How often a custom domain that isn't pointing at its service yet is checked again, while its row is on screen."), Range(2000, 600000), StepOf(1000), UnitOf("ms"))...)
+	UIFormsTrustHint  = NewBool("ui.forms.domains.trust_hint", true, ui(Desc("Untrusted certificate hint", "On domains whose certificate comes from Kild's local CA (.localhost and other internal names), check whether this browser trusts it and, when not, offer the certificate and the commands that trust it."))...)
+	UIFormsTrustProbe = NewDuration("ui.forms.domains.trust_probe_timeout", 3*time.Second, ui(Desc("Certificate check timeout", "How long the dashboard waits for a local-CA domain to answer over HTTPS before it says the certificate isn't trusted yet."), Range(500, 60000), StepOf(500), UnitOf("ms"), IsAdvanced())...)
 
 	UIFormsCronPresets = NewString("ui.forms.cron.presets", "*/15 * * * *, 0 * * * *, 0 3 * * *, 0 3 * * 1, 0 3 1 * *", ui(Desc("Schedule presets", "Cron expressions offered under a schedule field, separated by commas. Their names are written from the expression."))...)
 	UIFormsCronPreview = NewInt("ui.forms.cron.preview_count", 3, ui(Desc("Upcoming runs shown", "How many next run times a schedule field lists."), Range(0, 10))...)
@@ -21,7 +23,7 @@ var (
 	UIFormsSectionsRemember = NewBool("ui.forms.sections.remember", true, ui(Desc("Remember folded sections", "Keep each form section open or folded the way you left it, in this browser."))...)
 	UIFormsSectionsSummary  = NewBool("ui.forms.sections.summary", true, ui(Desc("Summaries on folded sections", "A folded section shows its main values next to its title."))...)
 
-	UIDocsBaseURL = NewString("ui.docs.base_url", "https://github.com/lu2000luk/kild/blob/master/docs/", ui(Desc("Documentation address", "Where the Docs and Learn more links in forms point. Relative links in schemas are resolved against it."), IsAdvanced())...)
+	UIDocsBaseURL = NewString("ui.docs.base_url", "https://github.com/oxums/kild/blob/master/docs/", ui(Desc("Documentation address", "Where the Docs and Learn more links in forms point. Relative links in schemas are resolved against it."), IsAdvanced())...)
 )
 
 // Public networking. Limits are enforced by the router in P1 (D47); until then

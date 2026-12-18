@@ -100,7 +100,10 @@ func TestBundledTemplatesLoadAndRender(t *testing.T) {
 	for _, id := range []string{"typebot", "librechat", "instatic", "itsaplan", "twenty", "cap", "nocodb", "odoo", "calcom", "spacetimedb", "imagor", "pocketbase", "strapi",
 		"wordpress", "gitea", "forgejo", "gitlab", "code-server", "grafana", "mediawiki", "metube", "searxng", "privatebin",
 		"meilisearch", "rabbitmq", "elasticsearch", "github-runner", "livekit", "zero", "convex", "hermes-agent", "lobechat",
-		"supabase", "appwrite"} {
+		"supabase", "appwrite",
+		"immich", "excalidraw", "gotify", "wastebin", "yourls", "posthog", "gotenberg", "convertx", "glance", "gogs",
+		"penpot", "open-webui", "rustfs", "copyparty", "send", "affine", "jellyfin", "kener", "sftpgo", "archivebox",
+		"medusa", "plausible", "activepieces", "neko", "rsshub", "windmill", "logto", "fluxer", "worldmonitor", "kasmvnc"} {
 		if c.Get(id) == nil {
 			t.Errorf("%s: not in the bundled gallery", id)
 		}
@@ -127,6 +130,31 @@ func TestBundledTemplatesLoadAndRender(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A database without an explorer engine is adopted by its image too: Appwrite's bare ClickHouse gets
+// the bundled one's password, exports and data volume; Plausible's, which declares itself, is kept.
+func TestAdoptsEngineLessDatabase(t *testing.T) {
+	c := catalog(t)
+	find := func(id, key string) templates.Resource {
+		p, err := templates.Render(c.Get(id), templates.RenderInput{Adopt: c.Adopt})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range p.Resources {
+			if r.Key == key {
+				return r
+			}
+		}
+		t.Fatalf("%s: no %s in the plan", id, key)
+		return templates.Resource{}
+	}
+	if r := find("appwrite", "clickhouse"); r.Kind != domain.KindDatabase || r.Variables["CLICKHOUSE_PASSWORD"] == "" || r.Variables["CLICKHOUSE_USER"] != "appwrite" || len(r.Mounts) == 0 {
+		t.Errorf("appwrite clickhouse not adopted: %+v", r)
+	}
+	if r := find("plausible", "clickhouse"); r.Variables["CLICKHOUSE_USER"] != "plausible" || r.Variables["LOGS_XML"] == "" {
+		t.Errorf("plausible clickhouse changed: %+v", r.Variables)
 	}
 }
 

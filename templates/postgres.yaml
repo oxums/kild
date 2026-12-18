@@ -30,6 +30,12 @@ services:
       pooler: pgbouncer
       connect: [DATABASE_URL]
       images: [pgvector/pgvector, postgis/postgis, timescale/timescaledb, ghcr.io/railwayapp-templates/postgres-ssl]
+      imageNotes:
+        postgres: The official image.
+        pgvector/pgvector: Adds pgvector, vector similarity search for embeddings.
+        postgis/postgis: Adds PostGIS, geographic types, indexes and functions.
+        timescale/timescaledb: Adds TimescaleDB, time-series hypertables and compression.
+        ghcr.io/railwayapp-templates/postgres-ssl: Railway's image, with TLS on and a self-signed certificate.
       exports:
         PGHOST: ${{ KILD_PRIVATE_DOMAIN }}
         PGPORT: "5432"

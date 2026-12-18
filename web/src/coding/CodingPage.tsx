@@ -227,7 +227,7 @@ function Transcript({ v }: { v: CodingTaskView }) {
       <Bubble text={t.prompt} />
       {blocks.map((b, i) =>
         b.kind === "tools" ? (
-          <div key={i} className="flex flex-wrap gap-1.5">
+          <div key={i} className="-mx-1.5 flex min-w-0 flex-col">
             {b.tools.map((x) => (
               <ToolChip key={x.id} t={x} />
             ))}

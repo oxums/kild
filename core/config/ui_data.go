@@ -21,4 +21,5 @@ var (
 	UIDataJSONDepth     = NewInt("ui.data.json_open_depth", 1, ui(Desc("JSON open depth", "How many levels of a document or JSON value start expanded."), Range(0, 10))...)
 	UIDataNullText      = NewString("ui.data.null_text", "NULL", ui(Desc("NULL shown as", "Text shown, dimmed, for a NULL value in results."), IsAdvanced())...)
 	UIDataExtFirst      = NewBool("ui.data.extensions_installed_first", true, ui(Desc("Installed extensions first", "List installed Postgres extensions above the rest."))...)
+	UIDataFreshVolume   = NewBool("ui.data.fresh_volume_on_risky", true, ui(Desc("Fresh volume for risky image switches", "When a database image switch may not read the old data files (another major version or product), start on an empty volume by default and keep the old one detached with its data. The switch can still turn it off."))...)
 )

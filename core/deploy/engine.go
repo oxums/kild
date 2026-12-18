@@ -139,6 +139,9 @@ type Options struct {
 	// Pull, when set, receives a starting deployment's image pull progress
 	// (pull.go) to publish live; called from the deploy step, keep it quick.
 	Pull func(envID string, p PullState)
+	// Redact, when set, masks secrets in a workload's output before it is
+	// quoted in a deployment's message (the log lines are masked by Logs).
+	Redact func(resourceID, text string) string
 }
 
 // Engine is the deploy engine. Build with New, call Start and Stop.
@@ -161,10 +164,12 @@ type Engine struct {
 	backoff    map[string]time.Time               // workload id → earliest next restart
 	pulls      map[string]*pullTracker            // deployment id → its image pull (pull.go)
 	onPull     func(envID string, p PullState)
+	redact     func(resourceID, text string) string
 
 	routes routeSync
-	lb     lbState    // replicas out of rotation (lb.go)
-	sleep  sleepState // scale to zero (sleep.go)
+	lb     lbState      // replicas out of rotation (lb.go)
+	sleep  sleepState   // scale to zero (sleep.go)
+	pub    publishState // publishers' bases and function rule hosts (publish.go)
 	stop   context.CancelFunc
 	wg     sync.WaitGroup
 }
@@ -178,7 +183,7 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	e.routes.kick = make(chan struct{}, 1)
 	// Every deployment created or moved resyncs the routes (coalesced): the
@@ -439,7 +444,7 @@ func (e *Engine) Rollback(ctx context.Context, tx store.Tx, target *domain.Deplo
 	}
 	if img := firstOf(target.ImageDigest, snap.Image); img != "" {
 		snap.Image = img
-	} else {
+	} else if !isolate(&snap) || fetchPlan(&snap) != nil { // an isolate function's snapshot holds its code (once fetched): no image needed
 		return nil, fmt.Errorf("%w: deployment %s never produced an image (it is %s), so there is nothing to roll back to; pick a deployment that went live",
 			store.ErrInvalid, target.ID, target.State)
 	}
@@ -502,7 +507,7 @@ func (e *Engine) Teardown(ctx context.Context, tx store.Tx, envID, resID string)
 	}
 	for _, d := range list.Items {
 		switch d.State {
-		case domain.DeployActive, domain.DeploySleeping:
+		case domain.DeployActive, domain.DeploySleeping, domain.DeployPaused:
 			if err := e.retire(ctx, tx, d, 0, "Removed with its resource"); err != nil {
 				return err
 			}
@@ -593,6 +598,9 @@ func (e *Engine) transitionTx(ctx context.Context, tx store.Tx, d *domain.Deploy
 	}
 	snap := ReadSnapshot(out)
 	if a, ok := outcome(out, &snap); ok {
+		if d.State == domain.DeployPaused && to == domain.DeployActive {
+			a.Kind, a.Text, a.ActorID = activity.DeployResumed, "Resumed "+resName(&snap), ""
+		}
 		evs = append(evs, activity.Event(ctx, snap.ProjectID, a))
 	}
 	if to == domain.DeployActive { // dependents its failure had stopped redeploy now (deps_gate.go)
@@ -616,6 +624,8 @@ func outcome(d *domain.Deployment, snap *Snapshot) (activity.Entry, bool) {
 		a.Kind, a.Text, a.Message, a.ActorID = activity.DeployCrashed, fmt.Sprintf("%s crashed", name), d.Message, "system"
 	case domain.DeployCancelled:
 		a.Kind, a.Text, a.Message, a.ActorID = activity.DeployCancelled, fmt.Sprintf("Deploy of %s cancelled", name), d.Message, ""
+	case domain.DeployPaused:
+		a.Kind, a.Text, a.Message, a.ActorID = activity.DeployPaused, "Paused "+name, d.Message, ""
 	default:
 		return a, false
 	}
@@ -629,7 +639,7 @@ func (e *Engine) transition(ctx context.Context, d *domain.Deployment, to domain
 		out, err = e.transitionTx(ctx, tx, d, to, step, msg)
 		return err
 	})
-	if err == nil && (to == domain.DeployActive || to.Terminal() || to == domain.DeployDraining) {
+	if err == nil && (to == domain.DeployActive || to.Terminal() || to == domain.DeployDraining || to == domain.DeployPaused) {
 		e.routes.request()
 	}
 	return out, err
@@ -739,6 +749,9 @@ func (e *Engine) step(ctx context.Context, d *domain.Deployment, snap *Snapshot)
 	case domain.DeployQueued, domain.DeployWaiting:
 		return e.stepQueued(ctx, d, snap)
 	case domain.DeployBuilding:
+		if isolate(snap) { // an isolate function fetching its code (function_seam.go)
+			return e.fetchIsolate(ctx, d, snap)
+		}
 		img, err := e.build(ctx, d, snap)
 		if err != nil {
 			return true, err
@@ -799,9 +812,9 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 			return false, err
 		}
 		if snap.repo() == "" {
-			e.logs(d.ResourceID, d.ID, "build", "Building the inline Dockerfile (no repository: an empty build context)")
+			e.logs(d.ResourceID, d.ID, "build", logmark.Step("Building the inline Dockerfile (no repository: an empty build context)"))
 		} else {
-			e.logs(d.ResourceID, d.ID, "build", "Building "+snap.repo()+"@"+firstOf(snap.Git.Branch, "default branch"))
+			e.logs(d.ResourceID, d.ID, "build", logmark.Step("Building "+snap.repo()+"@"+firstOf(snap.Git.Branch, "default branch")))
 		}
 		_, err := e.transition(ctx, d, domain.DeployBuilding, "build", "Building")
 		return false, err

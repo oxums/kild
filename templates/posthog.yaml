@@ -1,0 +1,1351 @@
+# PostHog: product analytics with session replay, feature flags, experiments, surveys, web analytics,
+# heatmaps and a data pipeline (CDP), from the official self-hosted "hobby" deployment.
+# Followed the official docs:
+#   https://posthog.com/docs/self-host                                   (4 vCPU, 16 GB RAM, 30 GB disk; the first user is a staff user;
+#                                                                         self-hosting is "officially unsupported" by PostHog)
+#   https://github.com/PostHog/posthog/blob/master/docker-compose.hobby.yml  (every service, its environment and start order)
+#   https://github.com/PostHog/posthog/blob/master/docker-compose.base.yml   (images, ports, the Caddy routes, Redpanda flags,
+#                                                                         PersonHog, ingestion consumers and processors)
+#   https://github.com/PostHog/posthog/blob/master/bin/deploy-hobby          (generated secrets, compose/start = migrate then
+#                                                                         docker-server, the GeoLite2 download feature-flags needs)
+#   https://github.com/PostHog/posthog/blob/master/.env.services             (connection settings web and the workers load)
+#   https://github.com/PostHog/posthog/tree/master/docker                    (ClickHouse config, Kafka topics, Postgres init scripts)
+# How it maps to Kild:
+#   - The hobby file mounts config from a checkout of the repository. Here ClickHouse and kafka-init
+#     are built (dockerfile_inline) with those files fetched from the same commit as VERSION.
+#     ClickHouse's own hostname in its cluster config becomes localhost and ZooKeeper's comes from
+#     ZOOKEEPER_HOST, because Kild's private hostnames are not the Compose service names.
+#   - Postgres (15, as the hobby file) is the bundled template with a generated password, instead of
+#     posthog/posthog. db-init creates the extra databases the hobby init scripts make.
+#   - Redis and Valkey run without a password on the private network, as in the hobby file: several
+#     PostHog services take a Redis host and port with no password setting.
+#   - Object storage is two Kild buckets instead of SeaweedFS: files (exports, uploads, symbol sets,
+#     the flags cache; browsers use presigned URLs to the bucket's own endpoint) and recordings
+#     (session replay, only the replay services and web/worker get its keys, like the hobby's scoped key).
+#   - Caddy keeps the hobby routes on one domain: capture, replay, flags, surveys, remote config,
+#     webhooks, and the app. It listens on 8000 behind Kild's TLS.
+#   - feature-flags and the analytics processor are built with the GeoLite2 database from PostHog's
+#     CDN baked in (deploy-hobby downloads it to ./share; feature-flags exits without it).
+#   - Secrets are generated once (x-kild.generate) with the formats deploy-hobby uses.
+# Left out, to fit Kild (ui.add.compose_max_services is 40; this stack is 39) or because Kild can't run it:
+#   - LLM analytics (capture-ai, ingestion-ai, property-defs-ai), logs and traces (capture-logs,
+#     ingestion-logs, ingestion-traces) and error tracking (cymbal, cymbal-resolution,
+#     ingestion-error-tracking): their capture paths answer 404 with a message.
+#   - Client ingestion warnings (two services), the live events stream (livestream), Temporal UI
+#     and admin tools.
+#   - browserless: the hobby file isolates it on its own network, which Kild can't do, and it
+#     loads arbitrary pages; without it PNG exports of insights and heatmap screenshots fail.
+#   - Redpanda's ulimits (nofile) and the hobby logging limits; Temporal uses its image's built-in
+#     development-sql dynamic config instead of PostHog's mounted one.
+# The Rust and Node images are only published as :master (as in the hobby file), so they follow
+# PostHog's main branch; the app image and the config files are pinned to VERSION.
+services:
+  proxy:
+    image: caddy:2-alpine
+    command: >-
+      sh -c 'printf "%s" "$$CADDYFILE" > /etc/caddy/Caddyfile && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile'
+    environment:
+      WEB_UPSTREAM: ${{ web.KILD_PRIVATE_DOMAIN }}:8000
+      CAPTURE_UPSTREAM: ${{ capture.KILD_PRIVATE_DOMAIN }}:3000
+      REPLAY_UPSTREAM: ${{ replay-capture.KILD_PRIVATE_DOMAIN }}:3000
+      FLAGS_UPSTREAM: ${{ feature-flags.KILD_PRIVATE_DOMAIN }}:3001
+      HYPERCACHE_UPSTREAM: ${{ hypercache-server.KILD_PRIVATE_DOMAIN }}:3002
+      WEBHOOKS_UPSTREAM: ${{ plugins.KILD_PRIVATE_DOMAIN }}:6738
+      # Written to /etc/caddy/Caddyfile at start; {$$NAME} are this service's variables.
+      # The routes are the hobby proxy's (docker-compose.base.yml), minus object storage.
+      CADDYFILE: |
+        {
+        	admin off
+        	auto_https off
+        	servers {
+        		trusted_proxies static private_ranges
+        	}
+        }
+        :8000 {
+        	@capture-ai path /i/v0/ai /i/v0/ai/ /i/v0/ai/* /i/v1/ai/events /i/v1/ai/events/
+        	@capture-logs path /i/v1/logs /i/v1/logs/ /i/v1/logs/* /i/v1/traces /i/v1/traces/ /i/v1/traces/* /i/v1/metrics /i/v1/metrics/ /i/v1/metrics/*
+        	@replay-capture path /s /s/ /s/*
+        	@capture path /e /e/ /e/* /i/v0 /i/v0/ /i/v0/* /i/v1/analytics/events /i/v1/analytics/events/ /batch /batch/ /batch/* /capture /capture/ /capture/*
+        	@flags path /flags /flags/ /flags/* /api/feature_flag/local_evaluation /api/feature_flag/local_evaluation/ /api/feature_flag/local_evaluation/*
+        	@surveys path /surveys /surveys/ /api/surveys /api/surveys/
+        	@remote-config path /array/*
+        	@webhooks path /public/webhooks /public/webhooks/ /public/webhooks/* /public/m/ /public/m/*
+
+        	handle @capture-ai {
+        		respond "LLM analytics capture isn't part of the Kild PostHog template (capture-ai and ingestion-ai were left out to fit the service limit)." 404
+        	}
+        	handle @capture-logs {
+        		respond "Logs, traces and metrics capture isn't part of the Kild PostHog template (capture-logs was left out to fit the service limit)." 404
+        	}
+        	handle @replay-capture {
+        		reverse_proxy {$$REPLAY_UPSTREAM}
+        	}
+        	handle @capture {
+        		reverse_proxy {$$CAPTURE_UPSTREAM}
+        	}
+        	handle @flags {
+        		reverse_proxy {$$FLAGS_UPSTREAM}
+        	}
+        	handle @surveys {
+        		reverse_proxy {$$HYPERCACHE_UPSTREAM}
+        	}
+        	handle @remote-config {
+        		reverse_proxy {$$HYPERCACHE_UPSTREAM}
+        	}
+        	handle @webhooks {
+        		reverse_proxy {$$WEBHOOKS_UPSTREAM}
+        	}
+        	handle {
+        		reverse_proxy {$$WEB_UPSTREAM}
+        	}
+        }
+    ports: ["8000"]
+    restart: always
+    depends_on: [web, capture, feature-flags]
+    healthcheck:
+      # Caddy answers this path itself (404), so the check doesn't wait for web's first migrations.
+      test: ["CMD-SHELL", "wget -S -O /dev/null http://127.0.0.1:8000/i/v1/logs 2>&1 | grep -q ' 404 '"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    x-kild:
+      name: PostHog
+      icon: { kind: svgl, value: posthog }
+      superuser:
+        title: PostHog first account
+        kind: url
+        hint: 'With no users yet, the sign-up page creates the organization and its first user, who becomes a staff user (Instance status at /instance/status). Anyone who finds the address can do it first, so sign up right after the first deploy. Migrations run on the first start and take several minutes.'
+        from:
+          - value: { url: /signup }
+      domains:
+        - port: 8000
+      exports:
+        # The api_host for posthog-js and the server SDKs.
+        POSTHOG_HOST: https://${{ KILD_PUBLIC_DOMAIN }}
+
+  web:
+    image: posthog/posthog:${VERSION}
+    # compose/start from bin/deploy-hobby: migrate Postgres and ClickHouse, then serve.
+    command: ["/bin/bash", "-c", "./bin/migrate && exec ./bin/docker-server"]
+    environment:
+      GRANIAN_WORKERS: ${GRANIAN_WORKERS}
+      POSTHOG_GRANIAN_PRELOAD: "true"
+      GRANIAN_WORKERS_LIFETIME: "21600"
+      GRANIAN_WORKERS_KILL_TIMEOUT: "60"
+      POSTHOG_GRANIAN_SHARED_SOCKET: "true"
+      FLAGS_BILLING_COUNTERS_ENABLED: "false"
+      OTEL_SERVICE_NAME: posthog
+      OTEL_EXPORTER_OTLP_ENDPOINT: ""
+      CSP_REPORT_ENDPOINT: ""
+      SITE_URL: https://${{ proxy.KILD_PUBLIC_DOMAIN }}
+      SECRET_KEY: ${POSTHOG_SECRET}
+      DEPLOYMENT: hobby
+      IS_BEHIND_PROXY: "true"
+      DISABLE_SECURE_SSL_REDIRECT: "true"
+      OPT_OUT_CAPTURE: ${OPT_OUT_CAPTURE}
+      OTEL_SDK_DISABLED: "true"
+      API_QUERIES_PER_TEAM: '{"1": 100}'
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      PGHOST: ${{ db.PGHOST }}
+      PGUSER: ${{ db.PGUSER }}
+      PGPASSWORD: ${{ db.PGPASSWORD }}
+      PERSONS_DB_WRITER_URL: ${{ db.DATABASE_URL }}
+      PERSONS_DB_READER_URL: ${{ db.DATABASE_URL }}
+      CLICKHOUSE_HOST: ${{ clickhouse.CLICKHOUSE_HOST }}
+      CLICKHOUSE_DATABASE: posthog
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      CLICKHOUSE_API_USER: api
+      CLICKHOUSE_API_PASSWORD: apipass
+      CLICKHOUSE_APP_USER: app
+      CLICKHOUSE_APP_PASSWORD: apppass
+      CLICKHOUSE_BILLING_USER: billing
+      CLICKHOUSE_BILLING_PASSWORD: billingpass
+      CLICKHOUSE_DICT_READER_USER: dict_reader
+      CLICKHOUSE_DICT_READER_PASSWORD: dictreaderpass
+      CLICKHOUSE_SIGNALS_USER: signals
+      CLICKHOUSE_SIGNALS_PASSWORD: signalspass
+      CLICKHOUSE_LOGS_CLUSTER_HOST: ${{ clickhouse.CLICKHOUSE_HOST }}
+      CLICKHOUSE_LOGS_CLUSTER_SECURE: "false"
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      OBJECT_STORAGE_ENABLED: "true"
+      OBJECT_STORAGE_ENDPOINT: ${{ files.ENDPOINT }}
+      OBJECT_STORAGE_PUBLIC_ENDPOINT: ${{ files.ENDPOINT }}
+      OBJECT_STORAGE_REGION: ${{ files.REGION }}
+      OBJECT_STORAGE_BUCKET: ${{ files.BUCKET }}
+      OBJECT_STORAGE_ACCESS_KEY_ID: ${{ files.ACCESS_KEY_ID }}
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: ${{ files.SECRET_ACCESS_KEY }}
+      OBJECT_STORAGE_FORCE_PATH_STYLE: "true"
+      SESSION_RECORDING_V2_S3_ENDPOINT: ${{ recordings.ENDPOINT }}
+      SESSION_RECORDING_V2_S3_REGION: ${{ recordings.REGION }}
+      SESSION_RECORDING_V2_S3_BUCKET: ${{ recordings.BUCKET }}
+      SESSION_RECORDING_V2_S3_ACCESS_KEY_ID: ${{ recordings.ACCESS_KEY_ID }}
+      SESSION_RECORDING_V2_S3_SECRET_ACCESS_KEY: ${{ recordings.SECRET_ACCESS_KEY }}
+      RECORDING_API_URL: http://${{ recording-api.KILD_PRIVATE_DOMAIN }}:6738
+      INTERNAL_API_SECRET: ${POSTHOG_SECRET}
+      RECORDING_API_JWT_SECRET: ${RECORDING_API_JWT_SECRET}
+      ENCRYPTION_SALT_KEYS: ${ENCRYPTION_SALT_KEYS}
+      PERSONHOG_ADDR: ${{ personhog-router.KILD_PRIVATE_DOMAIN }}:50052
+      PERSONHOG_WRITE_PATH: leader
+      PERSONHOG_LIFECYCLE_ADDR: ${{ personhog-router-leader.KILD_PRIVATE_DOMAIN }}:50054
+      PERSONHOG_ENABLED: "true"
+      TEMPORAL_HOST: ${{ temporal.KILD_PRIVATE_DOMAIN }}
+      TEMPORAL_USE_SINGLE_TASK_QUEUE: "true"
+      BATCH_EXPORTS_ENABLED: ${BATCH_EXPORTS}
+      CDP_API_URL: http://${{ plugins.KILD_PRIVATE_DOMAIN }}:6738
+      CAPTURE_INTERNAL_URL: http://${{ capture.KILD_PRIVATE_DOMAIN }}:3000
+      CAPTURE_REPLAY_INTERNAL_URL: http://${{ replay-capture.KILD_PRIVATE_DOMAIN }}:3000
+      FEATURE_FLAGS_SERVICE_URL: http://${{ feature-flags.KILD_PRIVATE_DOMAIN }}:3001
+      INTERNAL_REQUEST_TOKEN: ${INTERNAL_REQUEST_TOKEN}
+      EMAIL_ENABLED: "${SMTP_HOST ? true : false}"
+      EMAIL_HOST: ${SMTP_HOST}
+      EMAIL_PORT: ${SMTP_PORT}
+      EMAIL_HOST_USER: ${SMTP_USER}
+      EMAIL_HOST_PASSWORD: ${SMTP_PASSWORD}
+      EMAIL_USE_TLS: ${SMTP_TLS}
+      EMAIL_DEFAULT_FROM: ${SMTP_FROM}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_BASE_URL: https://api.openai.com/v1
+    restart: always
+    depends_on:
+      db: { condition: service_healthy }
+      db-init: { condition: service_completed_successfully }
+      redis7: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+      personhog-router: { condition: service_started }
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/_health', timeout=5)\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      # The first start runs every Postgres and ClickHouse migration.
+      start_period: 900s
+    x-kild:
+      name: PostHog web
+      icon: { kind: svgl, value: posthog }
+
+  worker:
+    image: posthog/posthog:${VERSION}
+    # Hobby runs one worker, so the scheduler runs inside it.
+    command: ["./bin/docker-worker-celery", "--with-embedded-scheduler"]
+    environment:
+      WEB_CONCURRENCY: ${CELERY_WORKER_CONCURRENCY}
+      GC_FREEZE_BEFORE_POOL_FORK: "true"
+      CELERY_MAX_TASKS_PER_CHILD: "1000"
+      SITE_URL: https://${{ proxy.KILD_PUBLIC_DOMAIN }}
+      SECRET_KEY: ${POSTHOG_SECRET}
+      DEPLOYMENT: hobby
+      IS_BEHIND_PROXY: "true"
+      DISABLE_SECURE_SSL_REDIRECT: "true"
+      OPT_OUT_CAPTURE: ${OPT_OUT_CAPTURE}
+      OTEL_SDK_DISABLED: "true"
+      API_QUERIES_PER_TEAM: '{"1": 100}'
+      POSTHOG_SKIP_MIGRATION_CHECKS: "1"
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      PGHOST: ${{ db.PGHOST }}
+      PGUSER: ${{ db.PGUSER }}
+      PGPASSWORD: ${{ db.PGPASSWORD }}
+      PERSONS_DB_WRITER_URL: ${{ db.DATABASE_URL }}
+      PERSONS_DB_READER_URL: ${{ db.DATABASE_URL }}
+      CLICKHOUSE_HOST: ${{ clickhouse.CLICKHOUSE_HOST }}
+      CLICKHOUSE_DATABASE: posthog
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      CLICKHOUSE_API_USER: api
+      CLICKHOUSE_API_PASSWORD: apipass
+      CLICKHOUSE_APP_USER: app
+      CLICKHOUSE_APP_PASSWORD: apppass
+      CLICKHOUSE_BILLING_USER: billing
+      CLICKHOUSE_BILLING_PASSWORD: billingpass
+      CLICKHOUSE_DICT_READER_USER: dict_reader
+      CLICKHOUSE_DICT_READER_PASSWORD: dictreaderpass
+      CLICKHOUSE_SIGNALS_USER: signals
+      CLICKHOUSE_SIGNALS_PASSWORD: signalspass
+      CLICKHOUSE_LOGS_CLUSTER_HOST: ${{ clickhouse.CLICKHOUSE_HOST }}
+      CLICKHOUSE_LOGS_CLUSTER_SECURE: "false"
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      OBJECT_STORAGE_ENABLED: "true"
+      OBJECT_STORAGE_ENDPOINT: ${{ files.ENDPOINT }}
+      OBJECT_STORAGE_PUBLIC_ENDPOINT: ${{ files.ENDPOINT }}
+      OBJECT_STORAGE_REGION: ${{ files.REGION }}
+      OBJECT_STORAGE_BUCKET: ${{ files.BUCKET }}
+      OBJECT_STORAGE_ACCESS_KEY_ID: ${{ files.ACCESS_KEY_ID }}
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: ${{ files.SECRET_ACCESS_KEY }}
+      OBJECT_STORAGE_FORCE_PATH_STYLE: "true"
+      SESSION_RECORDING_V2_S3_ENDPOINT: ${{ recordings.ENDPOINT }}
+      SESSION_RECORDING_V2_S3_REGION: ${{ recordings.REGION }}
+      SESSION_RECORDING_V2_S3_BUCKET: ${{ recordings.BUCKET }}
+      SESSION_RECORDING_V2_S3_ACCESS_KEY_ID: ${{ recordings.ACCESS_KEY_ID }}
+      SESSION_RECORDING_V2_S3_SECRET_ACCESS_KEY: ${{ recordings.SECRET_ACCESS_KEY }}
+      RECORDING_API_URL: http://${{ recording-api.KILD_PRIVATE_DOMAIN }}:6738
+      INTERNAL_API_SECRET: ${POSTHOG_SECRET}
+      RECORDING_API_JWT_SECRET: ${RECORDING_API_JWT_SECRET}
+      ENCRYPTION_SALT_KEYS: ${ENCRYPTION_SALT_KEYS}
+      PERSONHOG_ADDR: ${{ personhog-router.KILD_PRIVATE_DOMAIN }}:50052
+      PERSONHOG_WRITE_PATH: leader
+      PERSONHOG_LIFECYCLE_ADDR: ${{ personhog-router-leader.KILD_PRIVATE_DOMAIN }}:50054
+      PERSONHOG_ENABLED: "true"
+      TEMPORAL_HOST: ${{ temporal.KILD_PRIVATE_DOMAIN }}
+      TEMPORAL_USE_SINGLE_TASK_QUEUE: "true"
+      BATCH_EXPORTS_ENABLED: ${BATCH_EXPORTS}
+      CDP_API_URL: http://${{ plugins.KILD_PRIVATE_DOMAIN }}:6738
+      CAPTURE_INTERNAL_URL: http://${{ capture.KILD_PRIVATE_DOMAIN }}:3000
+      CAPTURE_REPLAY_INTERNAL_URL: http://${{ replay-capture.KILD_PRIVATE_DOMAIN }}:3000
+      FEATURE_FLAGS_SERVICE_URL: http://${{ feature-flags.KILD_PRIVATE_DOMAIN }}:3001
+      INTERNAL_REQUEST_TOKEN: ${INTERNAL_REQUEST_TOKEN}
+      EMAIL_ENABLED: "${SMTP_HOST ? true : false}"
+      EMAIL_HOST: ${SMTP_HOST}
+      EMAIL_PORT: ${SMTP_PORT}
+      EMAIL_HOST_USER: ${SMTP_USER}
+      EMAIL_HOST_PASSWORD: ${SMTP_PASSWORD}
+      EMAIL_USE_TLS: ${SMTP_TLS}
+      EMAIL_DEFAULT_FROM: ${SMTP_FROM}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_BASE_URL: https://api.openai.com/v1
+    restart: always
+    depends_on:
+      db: { condition: service_healthy }
+      redis7: { condition: service_healthy }
+      clickhouse: { condition: service_started }
+      kafka: { condition: service_healthy }
+      web: { condition: service_started }
+      personhog-router: { condition: service_started }
+    x-kild:
+      name: PostHog worker
+
+  temporal-django-worker:
+    image: posthog/posthog:${VERSION}
+    command: ["./bin/temporal-django-worker"]
+    environment:
+      TEMPORAL_PRELOAD_ALL_DATA_IMPORT_SOURCES: "false"
+      SITE_URL: https://${{ proxy.KILD_PUBLIC_DOMAIN }}
+      SECRET_KEY: ${POSTHOG_SECRET}
+      DEPLOYMENT: hobby
+      IS_BEHIND_PROXY: "true"
+      DISABLE_SECURE_SSL_REDIRECT: "true"
+      OPT_OUT_CAPTURE: ${OPT_OUT_CAPTURE}
+      OTEL_SDK_DISABLED: "true"
+      API_QUERIES_PER_TEAM: '{"1": 100}'
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      PGHOST: ${{ db.PGHOST }}
+      PGUSER: ${{ db.PGUSER }}
+      PGPASSWORD: ${{ db.PGPASSWORD }}
+      PERSONS_DB_WRITER_URL: ${{ db.DATABASE_URL }}
+      PERSONS_DB_READER_URL: ${{ db.DATABASE_URL }}
+      CLICKHOUSE_HOST: ${{ clickhouse.CLICKHOUSE_HOST }}
+      CLICKHOUSE_DATABASE: posthog
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      CLICKHOUSE_API_USER: api
+      CLICKHOUSE_API_PASSWORD: apipass
+      CLICKHOUSE_APP_USER: app
+      CLICKHOUSE_APP_PASSWORD: apppass
+      CLICKHOUSE_BILLING_USER: billing
+      CLICKHOUSE_BILLING_PASSWORD: billingpass
+      CLICKHOUSE_DICT_READER_USER: dict_reader
+      CLICKHOUSE_DICT_READER_PASSWORD: dictreaderpass
+      CLICKHOUSE_SIGNALS_USER: signals
+      CLICKHOUSE_SIGNALS_PASSWORD: signalspass
+      CLICKHOUSE_LOGS_CLUSTER_HOST: ${{ clickhouse.CLICKHOUSE_HOST }}
+      CLICKHOUSE_LOGS_CLUSTER_SECURE: "false"
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      OBJECT_STORAGE_ENABLED: "true"
+      OBJECT_STORAGE_ENDPOINT: ${{ files.ENDPOINT }}
+      OBJECT_STORAGE_PUBLIC_ENDPOINT: ${{ files.ENDPOINT }}
+      OBJECT_STORAGE_REGION: ${{ files.REGION }}
+      OBJECT_STORAGE_BUCKET: ${{ files.BUCKET }}
+      OBJECT_STORAGE_ACCESS_KEY_ID: ${{ files.ACCESS_KEY_ID }}
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: ${{ files.SECRET_ACCESS_KEY }}
+      OBJECT_STORAGE_FORCE_PATH_STYLE: "true"
+      SESSION_RECORDING_V2_S3_ENDPOINT: ${{ recordings.ENDPOINT }}
+      SESSION_RECORDING_V2_S3_REGION: ${{ recordings.REGION }}
+      SESSION_RECORDING_V2_S3_BUCKET: ${{ recordings.BUCKET }}
+      SESSION_RECORDING_V2_S3_ACCESS_KEY_ID: ${{ recordings.ACCESS_KEY_ID }}
+      SESSION_RECORDING_V2_S3_SECRET_ACCESS_KEY: ${{ recordings.SECRET_ACCESS_KEY }}
+      RECORDING_API_URL: http://${{ recording-api.KILD_PRIVATE_DOMAIN }}:6738
+      INTERNAL_API_SECRET: ${POSTHOG_SECRET}
+      RECORDING_API_JWT_SECRET: ${RECORDING_API_JWT_SECRET}
+      ENCRYPTION_SALT_KEYS: ${ENCRYPTION_SALT_KEYS}
+      PERSONHOG_ADDR: ${{ personhog-router.KILD_PRIVATE_DOMAIN }}:50052
+      PERSONHOG_WRITE_PATH: leader
+      PERSONHOG_LIFECYCLE_ADDR: ${{ personhog-router-leader.KILD_PRIVATE_DOMAIN }}:50054
+      PERSONHOG_ENABLED: "true"
+      TEMPORAL_HOST: ${{ temporal.KILD_PRIVATE_DOMAIN }}
+      TEMPORAL_USE_SINGLE_TASK_QUEUE: "true"
+      BATCH_EXPORTS_ENABLED: ${BATCH_EXPORTS}
+      CDP_API_URL: http://${{ plugins.KILD_PRIVATE_DOMAIN }}:6738
+      CAPTURE_INTERNAL_URL: http://${{ capture.KILD_PRIVATE_DOMAIN }}:3000
+      CAPTURE_REPLAY_INTERNAL_URL: http://${{ replay-capture.KILD_PRIVATE_DOMAIN }}:3000
+      FEATURE_FLAGS_SERVICE_URL: http://${{ feature-flags.KILD_PRIVATE_DOMAIN }}:3001
+      INTERNAL_REQUEST_TOKEN: ${INTERNAL_REQUEST_TOKEN}
+      EMAIL_ENABLED: "${SMTP_HOST ? true : false}"
+      EMAIL_HOST: ${SMTP_HOST}
+      EMAIL_PORT: ${SMTP_PORT}
+      EMAIL_HOST_USER: ${SMTP_USER}
+      EMAIL_HOST_PASSWORD: ${SMTP_PASSWORD}
+      EMAIL_USE_TLS: ${SMTP_TLS}
+      EMAIL_DEFAULT_FROM: ${SMTP_FROM}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+      OPENAI_BASE_URL: https://api.openai.com/v1
+    restart: always
+    depends_on:
+      db: { condition: service_healthy }
+      redis7: { condition: service_started }
+      clickhouse: { condition: service_started }
+      kafka: { condition: service_started }
+      temporal: { condition: service_healthy }
+      personhog-router: { condition: service_started }
+    x-kild:
+      name: PostHog Temporal worker
+
+  plugins:
+    image: ghcr.io/posthog/posthog-node:${SERVICES_TAG}
+    command: ["node", "nodejs/dist/index.js"]
+    environment:
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      PERSONS_DATABASE_URL: ${{ db.DATABASE_URL }}
+      BEHAVIORAL_COHORTS_DATABASE_URL: ${{ db.DATABASE_URL }}
+      CYCLOTRON_NODE_DATABASE_URL: postgres://${{ db.PGUSER }}:${{ db.PGPASSWORD }}@${{ db.PGHOST }}:5432/cyclotron_node
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      KAFKA_CONSUMER_FETCH_WAIT_MAX_MS: "1000"
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      CLICKHOUSE_HOST: ${{ clickhouse.CLICKHOUSE_HOST }}
+      CLICKHOUSE_DATABASE: posthog
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      CAPTURE_INTERNAL_URL: http://${{ capture.KILD_PRIVATE_DOMAIN }}:3000/capture
+      SITE_URL: https://${{ proxy.KILD_PUBLIC_DOMAIN }}
+      SECRET_KEY: ${POSTHOG_SECRET}
+      TEMPORAL_SECRET_KEY: ${POSTHOG_SECRET}
+      OBJECT_STORAGE_ENABLED: "true"
+      OBJECT_STORAGE_ENDPOINT: ${{ files.ENDPOINT }}
+      OBJECT_STORAGE_PUBLIC_ENDPOINT: ${{ files.ENDPOINT }}
+      OBJECT_STORAGE_REGION: ${{ files.REGION }}
+      OBJECT_STORAGE_BUCKET: ${{ files.BUCKET }}
+      OBJECT_STORAGE_ACCESS_KEY_ID: ${{ files.ACCESS_KEY_ID }}
+      OBJECT_STORAGE_SECRET_ACCESS_KEY: ${{ files.SECRET_ACCESS_KEY }}
+      CDP_REDIS_HOST: ${{ redis7.REDISHOST }}
+      CDP_REDIS_PORT: "6379"
+      FEATURE_FLAGS_SERVICE_URL: http://${{ feature-flags.KILD_PRIVATE_DOMAIN }}:3001
+      LOGS_REDIS_HOST: ${{ redis7.REDISHOST }}
+      LOGS_REDIS_PORT: "6379"
+      LOGS_REDIS_TLS: "false"
+      TRACES_REDIS_HOST: ${{ redis7.REDISHOST }}
+      TRACES_REDIS_PORT: "6379"
+      TRACES_REDIS_TLS: "false"
+      CDP_VALKEY_HOST: ${{ valkey.REDISHOST }}
+      CDP_VALKEY_PORT: "6379"
+      ENCRYPTION_SALT_KEYS: ${ENCRYPTION_SALT_KEYS}
+      CDP_SEALED_STATE_KEYS: ${CDP_SEALED_STATE_KEYS}
+      CDP_DLQ_ENABLED: "true"
+      PERSONHOG_ADDR: ${{ personhog-router.KILD_PRIVATE_DOMAIN }}:50052
+      PERSONHOG_ENABLED: "true"
+      UV_THREADPOOL_SIZE: "128"
+      OTEL_EXPORTER_OTLP_ENDPOINT: ""
+    restart: always
+    depends_on:
+      db: { condition: service_started }
+      redis7: { condition: service_started }
+      valkey: { condition: service_started }
+      clickhouse: { condition: service_started }
+      kafka: { condition: service_started }
+      personhog-router: { condition: service_started }
+      cyclotron-node-migrate: { condition: service_completed_successfully }
+    x-kild:
+      name: PostHog plugins
+
+  # Creates the CDP job database and applies its migrations; each upgrade applies new ones.
+  cyclotron-node-migrate:
+    image: ghcr.io/posthog/posthog/sqlx-migrate:${SERVICES_TAG}
+    command: ["cyclotron-node"]
+    environment:
+      CYCLOTRON_NODE_DATABASE_URL: postgres://${{ db.PGUSER }}:${{ db.PGPASSWORD }}@${{ db.PGHOST }}:5432/cyclotron_node
+    restart: "no"
+    depends_on:
+      db-init: { condition: service_completed_successfully }
+
+  # The databases the hobby Postgres init scripts create (docker/postgres-init-scripts), and one
+  # per product in products/db_routing.yaml at VERSION. Idempotent.
+  db-init:
+    build:
+      dockerfile_inline: |
+        FROM alpine:3.22
+        RUN apk add --no-cache postgresql17-client
+        ADD --chmod=644 https://raw.githubusercontent.com/PostHog/posthog/${VERSION}/products/db_routing.yaml /products/db_routing.yaml
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        until psql -tAc 'SELECT 1' >/dev/null 2>&1; do echo "Waiting for Postgres at $$PGHOST"; sleep 2; done
+        PRODUCTS=$$(awk -F': ' '/^[[:space:]]*database:/{print "posthog_" $$2}' /products/db_routing.yaml | tr -d "\"'")
+        for d in cyclotron cyclotron_node behavioral_cohorts posthog_persons flags_read_store agent_runtime_queue $$PRODUCTS; do
+          case "$$d" in *[!a-z0-9_]*) echo "Skipping invalid database name $$d"; continue ;; esac
+          if [ -z "$$(psql -tAc "SELECT 1 FROM pg_database WHERE datname='$$d'")" ]; then
+            psql -c "CREATE DATABASE $$d" && echo "Created database $$d"
+          fi
+        done
+    environment:
+      PGHOST: ${{ db.PGHOST }}
+      PGPORT: ${{ db.PGPORT }}
+      PGUSER: ${{ db.PGUSER }}
+      PGPASSWORD: ${{ db.PGPASSWORD }}
+      PGDATABASE: ${{ db.PGDATABASE }}
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  # Waits until web's persons migrations create the tables PersonHog and the ingestion
+  # processors read at boot (they exit when one is missing).
+  personhog-tables-ready:
+    build:
+      dockerfile_inline: |
+        FROM alpine:3.22
+        RUN apk add --no-cache postgresql17-client
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        until psql -tAc "SELECT to_regclass('lifecycle_op_person') IS NOT NULL AND to_regclass('person_publish_outbox') IS NOT NULL" 2>/dev/null | grep -q t; do
+          echo "Waiting for the persons migrations (web runs them on its first start)"
+          sleep 5
+        done
+    environment:
+      PGHOST: ${{ db.PGHOST }}
+      PGPORT: ${{ db.PGPORT }}
+      PGUSER: ${{ db.PGUSER }}
+      PGPASSWORD: ${{ db.PGPASSWORD }}
+      PGDATABASE: ${{ db.PGDATABASE }}
+    restart: "no"
+    depends_on:
+      db: { condition: service_healthy }
+
+  ingestion-analytics-processor:
+    build:
+      dockerfile_inline: |
+        FROM alpine:3.22 AS geoip
+        RUN apk add --no-cache curl brotli \
+         && curl -fL --retry 10 --retry-connrefused --connect-timeout 10 -o /tmp/GeoLite2-City.mmdb.br https://mmdbcdn.posthog.net/ \
+         && brotli --decompress --output=/GeoLite2-City.mmdb /tmp/GeoLite2-City.mmdb.br
+        FROM ghcr.io/posthog/posthog-node:${SERVICES_TAG}
+        COPY --from=geoip /GeoLite2-City.mmdb /share/GeoLite2-City.mmdb
+    command: ["node", "nodejs/dist/index.js"]
+    environment:
+      PLUGIN_SERVER_MODE: ingestion-api
+      INGESTION_PIPELINE: analytics
+      PERSONHOG_ADDR: ${{ personhog-router-leader.KILD_PRIVATE_DOMAIN }}:50054
+      PERSONHOG_IDENTITY_ADDR: ${{ personhog-router-leader.KILD_PRIVATE_DOMAIN }}:50054
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      PERSONS_DATABASE_URL: ${{ db.DATABASE_URL }}
+      BEHAVIORAL_COHORTS_DATABASE_URL: ${{ db.DATABASE_URL }}
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      CLICKHOUSE_HOST: ${{ clickhouse.CLICKHOUSE_HOST }}
+      CLICKHOUSE_DATABASE: posthog
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      COOKIELESS_REDIS_HOST: ${{ redis7.REDISHOST }}
+      COOKIELESS_REDIS_PORT: "6379"
+      CDP_REDIS_HOST: ${{ redis7.REDISHOST }}
+      ENCRYPTION_SALT_KEYS: ${ENCRYPTION_SALT_KEYS}
+    restart: always
+    depends_on:
+      db: { condition: service_started }
+      redis7: { condition: service_started }
+      clickhouse: { condition: service_started }
+      kafka: { condition: service_started }
+      personhog-router-leader: { condition: service_started }
+      personhog-leader: { condition: service_started }
+      personhog-identity: { condition: service_started }
+      personhog-tables-ready: { condition: service_completed_successfully }
+
+  ingestion-heatmaps-processor:
+    image: ghcr.io/posthog/posthog-node:${SERVICES_TAG}
+    command: ["node", "nodejs/dist/index.js"]
+    environment:
+      PLUGIN_SERVER_MODE: ingestion-api
+      INGESTION_PIPELINE: heatmaps
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      PERSONS_DATABASE_URL: ${{ db.DATABASE_URL }}
+      BEHAVIORAL_COHORTS_DATABASE_URL: ${{ db.DATABASE_URL }}
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      CLICKHOUSE_HOST: ${{ clickhouse.CLICKHOUSE_HOST }}
+      CLICKHOUSE_DATABASE: posthog
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      COOKIELESS_REDIS_HOST: ${{ redis7.REDISHOST }}
+      COOKIELESS_REDIS_PORT: "6379"
+      CDP_REDIS_HOST: ${{ redis7.REDISHOST }}
+      ENCRYPTION_SALT_KEYS: ${ENCRYPTION_SALT_KEYS}
+    restart: always
+    depends_on:
+      db: { condition: service_started }
+      redis7: { condition: service_started }
+      clickhouse: { condition: service_started }
+      kafka: { condition: service_started }
+      personhog-tables-ready: { condition: service_completed_successfully }
+
+  # One Rust consumer per topic reads Kafka and feeds its Node processor over gRPC (port 6738).
+  ingestion-analytics-main-consumer:
+    image: ghcr.io/posthog/posthog/ingestion-consumer:${SERVICES_TAG}
+    environment:
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      KAFKA_CONSUMER_AUTO_OFFSET_RESET: earliest
+      KAFKA_CONSUMER_FETCH_WAIT_MAX_MS: "1000"
+      CONSUMER_PARTITION_BUDGET_EVENTS: "10000"
+      CONSUMER_PARTITION_BUDGET_BYTES: "33554432"
+      CONSUMER_IN_FLIGHT_EVENTS: "100000"
+      CONSUMER_IN_FLIGHT_BYTES: "67108864"
+      RUST_LOG: info
+      INGESTION_CONSUMER_CONSUME_TOPIC: events_plugin_ingestion
+      INGESTION_CONSUMER_GROUP_ID: clickhouse-ingestion
+      WORKER_ADDRESSES: http://${{ ingestion-analytics-processor.KILD_PRIVATE_DOMAIN }}:6738
+    restart: always
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      ingestion-analytics-processor: { condition: service_started }
+
+  ingestion-analytics-historical-consumer:
+    image: ghcr.io/posthog/posthog/ingestion-consumer:${SERVICES_TAG}
+    environment:
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      KAFKA_CONSUMER_AUTO_OFFSET_RESET: earliest
+      KAFKA_CONSUMER_FETCH_WAIT_MAX_MS: "1000"
+      CONSUMER_PARTITION_BUDGET_EVENTS: "10000"
+      CONSUMER_PARTITION_BUDGET_BYTES: "33554432"
+      CONSUMER_IN_FLIGHT_EVENTS: "100000"
+      CONSUMER_IN_FLIGHT_BYTES: "67108864"
+      RUST_LOG: info
+      INGESTION_CONSUMER_CONSUME_TOPIC: events_plugin_ingestion_historical
+      INGESTION_CONSUMER_GROUP_ID: clickhouse-ingestion-historical
+      WORKER_ADDRESSES: http://${{ ingestion-analytics-processor.KILD_PRIVATE_DOMAIN }}:6738
+    restart: always
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      ingestion-analytics-processor: { condition: service_started }
+
+  ingestion-analytics-overflow-consumer:
+    image: ghcr.io/posthog/posthog/ingestion-consumer:${SERVICES_TAG}
+    environment:
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      KAFKA_CONSUMER_AUTO_OFFSET_RESET: earliest
+      KAFKA_CONSUMER_FETCH_WAIT_MAX_MS: "1000"
+      CONSUMER_PARTITION_BUDGET_EVENTS: "10000"
+      CONSUMER_PARTITION_BUDGET_BYTES: "33554432"
+      CONSUMER_IN_FLIGHT_EVENTS: "100000"
+      CONSUMER_IN_FLIGHT_BYTES: "67108864"
+      RUST_LOG: info
+      INGESTION_CONSUMER_CONSUME_TOPIC: events_plugin_ingestion_overflow
+      INGESTION_CONSUMER_GROUP_ID: clickhouse-ingestion-overflow
+      WORKER_ADDRESSES: http://${{ ingestion-analytics-processor.KILD_PRIVATE_DOMAIN }}:6738
+    restart: always
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      ingestion-analytics-processor: { condition: service_started }
+
+  ingestion-heatmaps-consumer:
+    image: ghcr.io/posthog/posthog/ingestion-consumer:${SERVICES_TAG}
+    environment:
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      KAFKA_CONSUMER_AUTO_OFFSET_RESET: earliest
+      KAFKA_CONSUMER_FETCH_WAIT_MAX_MS: "1000"
+      CONSUMER_PARTITION_BUDGET_EVENTS: "10000"
+      CONSUMER_PARTITION_BUDGET_BYTES: "33554432"
+      CONSUMER_IN_FLIGHT_EVENTS: "100000"
+      CONSUMER_IN_FLIGHT_BYTES: "67108864"
+      RUST_LOG: info
+      INGESTION_CONSUMER_CONSUME_TOPIC: heatmaps_ingestion
+      INGESTION_CONSUMER_GROUP_ID: heatmaps_ingestion
+      WORKER_ADDRESSES: http://${{ ingestion-heatmaps-processor.KILD_PRIVATE_DOMAIN }}:6738
+    restart: always
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      ingestion-heatmaps-processor: { condition: service_started }
+
+  ingestion-sessionreplay:
+    image: ghcr.io/posthog/posthog-node:${SERVICES_TAG}
+    command: ["node", "nodejs/dist/index.js"]
+    environment:
+      PLUGIN_SERVER_MODE: recordings-blob-ingestion-v2
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      KAFKA_CONSUMER_FETCH_WAIT_MAX_MS: "1000"
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      SESSION_RECORDING_V2_S3_ENDPOINT: ${{ recordings.ENDPOINT }}
+      SESSION_RECORDING_V2_S3_REGION: ${{ recordings.REGION }}
+      SESSION_RECORDING_V2_S3_BUCKET: ${{ recordings.BUCKET }}
+      SESSION_RECORDING_V2_S3_ACCESS_KEY_ID: ${{ recordings.ACCESS_KEY_ID }}
+      SESSION_RECORDING_V2_S3_SECRET_ACCESS_KEY: ${{ recordings.SECRET_ACCESS_KEY }}
+      SESSION_RECORDING_V2_S3_TIMEOUT_MS: "120000"
+      ENCRYPTION_SALT_KEYS: ${ENCRYPTION_SALT_KEYS}
+    restart: always
+    depends_on:
+      db: { condition: service_started }
+      redis7: { condition: service_started }
+      kafka: { condition: service_started }
+    x-kild:
+      name: Replay ingestion
+
+  # Read side of session recordings: web asks it for a recording with a team-scoped token.
+  recording-api:
+    image: ghcr.io/posthog/posthog-node:${SERVICES_TAG}
+    command: ["node", "nodejs/dist/index.js"]
+    environment:
+      PLUGIN_SERVER_MODE: recording-api
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      CLICKHOUSE_HOST: ${{ clickhouse.CLICKHOUSE_HOST }}
+      CLICKHOUSE_DATABASE: posthog
+      CLICKHOUSE_SECURE: "false"
+      CLICKHOUSE_VERIFY: "false"
+      SESSION_RECORDING_API_REDIS_HOST: ${{ redis7.REDISHOST }}
+      SESSION_RECORDING_API_REDIS_PORT: "6379"
+      KAFKA_CONSUMER_FETCH_WAIT_MAX_MS: "1000"
+      SESSION_RECORDING_V2_S3_ENDPOINT: ${{ recordings.ENDPOINT }}
+      SESSION_RECORDING_V2_S3_REGION: ${{ recordings.REGION }}
+      SESSION_RECORDING_V2_S3_BUCKET: ${{ recordings.BUCKET }}
+      SESSION_RECORDING_V2_S3_ACCESS_KEY_ID: ${{ recordings.ACCESS_KEY_ID }}
+      SESSION_RECORDING_V2_S3_SECRET_ACCESS_KEY: ${{ recordings.SECRET_ACCESS_KEY }}
+      ENCRYPTION_SALT_KEYS: ${ENCRYPTION_SALT_KEYS}
+      RECORDING_API_JWT_SECRET: ${RECORDING_API_JWT_SECRET}
+      INTERNAL_API_SECRET: ${POSTHOG_SECRET}
+    restart: always
+    depends_on: [db, redis7, clickhouse]
+
+  capture:
+    image: ghcr.io/posthog/posthog/capture:${SERVICES_TAG}
+    environment:
+      ADDRESS: 0.0.0.0:3000
+      KAFKA_TOPIC: events_plugin_ingestion
+      CAPTURE_OUTPUT_ANALYTICS_MAIN_TOPIC: events_plugin_ingestion
+      KAFKA_ERROR_TRACKING_TOPIC: ingestion-errortracking-main
+      CAPTURE_OUTPUT_ERROR_TRACKING_TOPIC: ingestion-errortracking-main
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      KAFKA_INGESTION_PRODUCER_METADATA_BROKER_LIST: ${{ kafka.KAFKA_HOSTS }}
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      CAPTURE_MODE: events
+      RUST_LOG: info,rdkafka=warn
+    restart: always
+    depends_on: [kafka, redis7]
+    x-kild:
+      name: Capture
+
+  replay-capture:
+    image: ghcr.io/posthog/posthog/capture:${SERVICES_TAG}
+    environment:
+      ADDRESS: 0.0.0.0:3000
+      KAFKA_TOPIC: session_recording_snapshot_item_events
+      CAPTURE_OUTPUT_SESSION_REPLAY_MAIN_TOPIC: session_recording_snapshot_item_events
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      KAFKA_INGESTION_PRODUCER_METADATA_BROKER_LIST: ${{ kafka.KAFKA_HOSTS }}
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      CAPTURE_MODE: recordings
+    restart: always
+    depends_on: [kafka, redis7]
+    x-kild:
+      name: Replay capture
+
+  property-defs-rs:
+    image: ghcr.io/posthog/posthog/property-defs-rs:${SERVICES_TAG}
+    environment:
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      SKIP_WRITES: "false"
+      SKIP_READS: "false"
+      FILTER_MODE: opt-out
+    restart: always
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      db: { condition: service_healthy }
+
+  feature-flags:
+    # deploy-hobby downloads GeoLite2 to ./share because this service exits without it; here it is baked in.
+    build:
+      dockerfile_inline: |
+        FROM alpine:3.22 AS geoip
+        RUN apk add --no-cache curl brotli \
+         && curl -fL --retry 10 --retry-connrefused --connect-timeout 10 -o /tmp/GeoLite2-City.mmdb.br https://mmdbcdn.posthog.net/ \
+         && brotli --decompress --output=/GeoLite2-City.mmdb /tmp/GeoLite2-City.mmdb.br
+        FROM ghcr.io/posthog/posthog/feature-flags:${SERVICES_TAG}
+        COPY --from=geoip /GeoLite2-City.mmdb /share/GeoLite2-City.mmdb
+    environment:
+      WRITE_DATABASE_URL: ${{ db.DATABASE_URL }}
+      READ_DATABASE_URL: ${{ db.DATABASE_URL }}
+      PERSONS_WRITE_DATABASE_URL: ${{ db.DATABASE_URL }}
+      PERSONS_READ_DATABASE_URL: ${{ db.DATABASE_URL }}
+      MAXMIND_DB_PATH: /share/GeoLite2-City.mmdb
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      ADDRESS: 0.0.0.0:3001
+      RUST_LOG: info
+      COOKIELESS_REDIS_HOST: ${{ redis7.REDISHOST }}
+      COOKIELESS_REDIS_PORT: "6379"
+      # The HyperCache S3 tier: without an endpoint the AWS SDK dials real S3 on every Redis miss.
+      OBJECT_STORAGE_ENDPOINT: ${{ files.ENDPOINT }}
+      OBJECT_STORAGE_BUCKET: ${{ files.BUCKET }}
+      OBJECT_STORAGE_REGION: ${{ files.REGION }}
+      AWS_REGION: ${{ files.REGION }}
+      AWS_ACCESS_KEY_ID: ${{ files.ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ files.SECRET_ACCESS_KEY }}
+      INTERNAL_REQUEST_TOKEN: ${INTERNAL_REQUEST_TOKEN}
+      FLAGS_BILLING_COUNTERS_ENABLED: "false"
+    restart: always
+    depends_on:
+      db: { condition: service_started }
+      redis7: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/_readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    x-kild:
+      name: Feature flags
+
+  # Serves surveys and remote config from Redis, with the S3 tier on the files bucket.
+  hypercache-server:
+    image: ghcr.io/posthog/posthog/hypercache-server:${SERVICES_TAG}
+    environment:
+      REDIS_URL: ${{ redis7.REDIS_URL }}
+      ADDRESS: 0.0.0.0:3002
+      RUST_LOG: info
+      OBJECT_STORAGE_ENDPOINT: ${{ files.ENDPOINT }}
+      OBJECT_STORAGE_BUCKET: ${{ files.BUCKET }}
+      OBJECT_STORAGE_REGION: ${{ files.REGION }}
+      AWS_REGION: ${{ files.REGION }}
+      AWS_ACCESS_KEY_ID: ${{ files.ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ files.SECRET_ACCESS_KEY }}
+    restart: always
+    depends_on:
+      redis7: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3002/_readiness"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  # PersonHog: the person store service (replica reads, leader writes, routed through etcd).
+  personhog-replica:
+    image: ghcr.io/posthog/posthog/personhog-replica:${SERVICES_TAG}
+    environment:
+      GRPC_ADDRESS: 0.0.0.0:50051
+      PRIMARY_DATABASE_URL: ${{ db.DATABASE_URL }}
+      RUST_LOG: info
+      METRICS_PORT: "9100"
+    restart: always
+    depends_on:
+      db: { condition: service_healthy }
+
+  personhog-router:
+    image: ghcr.io/posthog/posthog/personhog-router:${SERVICES_TAG}
+    environment:
+      GRPC_ADDRESS: 0.0.0.0:50052
+      REPLICA_URL: http://${{ personhog-replica.KILD_PRIVATE_DOMAIN }}:50051
+      BACKEND_TIMEOUT_MS: "5000"
+      RUST_LOG: info
+      METRICS_PORT: "9101"
+    restart: always
+    depends_on: [personhog-replica]
+
+  personhog-router-leader:
+    image: ghcr.io/posthog/posthog/personhog-router:${SERVICES_TAG}
+    environment:
+      GRPC_ADDRESS: 0.0.0.0:50054
+      REPLICA_URL: http://${{ personhog-replica.KILD_PRIVATE_DOMAIN }}:50051
+      ROUTER_MODE: leader
+      IDENTITY_ENABLED: "true"
+      IDENTITY_URL: http://${{ personhog-identity.KILD_PRIVATE_DOMAIN }}:50055
+      ETCD_ENDPOINTS: http://${{ etcd.KILD_PRIVATE_DOMAIN }}:2379
+      ETCD_PREFIX: /personhog/
+      BACKEND_TIMEOUT_MS: "5000"
+      RUST_LOG: info
+      METRICS_PORT: "9104"
+    restart: always
+    depends_on:
+      etcd: { condition: service_healthy }
+      personhog-replica: { condition: service_started }
+
+  personhog-leader:
+    image: ghcr.io/posthog/posthog/personhog-leader:${SERVICES_TAG}
+    # It advertises its own IP in etcd for the routers to dial.
+    entrypoint: ["/bin/sh", "-c", "POD_IP=$$(hostname -i) exec /usr/local/bin/personhog-leader"]
+    environment:
+      GRPC_ADDRESS: 0.0.0.0:50053
+      CACHE_MEMORY_CAPACITY: "100000"
+      ETCD_ENDPOINTS: http://${{ etcd.KILD_PRIVATE_DOMAIN }}:2379
+      ETCD_PREFIX: /personhog/
+      POD_NAME: personhog-leader
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      FALLBACK_DATABASE_URL: ${{ db.DATABASE_URL }}
+      FALLBACK_TABLE: posthog_person
+      RUST_LOG: info
+      METRICS_PORT: "9102"
+    restart: always
+    depends_on:
+      db: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+      personhog-etcd-init: { condition: service_completed_successfully }
+      personhog-tables-ready: { condition: service_completed_successfully }
+
+  personhog-writer:
+    image: ghcr.io/posthog/posthog/personhog-writer:${SERVICES_TAG}
+    environment:
+      DATABASE_URL: ${{ db.DATABASE_URL }}
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      ETCD_ENDPOINTS: http://${{ etcd.KILD_PRIVATE_DOMAIN }}:2379
+      ETCD_PREFIX: /personhog/
+      KAFKA_CONSUMER_GROUP: personhog-writer
+      PG_TARGET_TABLE: posthog_person
+      FLUSH_INTERVAL_MS: "5000"
+      FLUSH_BUFFER_SIZE: "1000"
+      BUFFER_CAPACITY: "50000"
+      RUST_LOG: info
+      METRICS_PORT: "9103"
+    restart: always
+    depends_on:
+      db: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+      personhog-etcd-init: { condition: service_completed_successfully }
+
+  personhog-identity:
+    image: ghcr.io/posthog/posthog/personhog-identity:${SERVICES_TAG}
+    environment:
+      PERSON_TABLE: posthog_person
+      PERSON_DISTINCT_ID_TABLE: posthog_persondistinctid
+      FF_HASH_KEY_OVERRIDE_TABLE: posthog_featureflaghashkeyoverride
+      LIFECYCLE_OP_TABLE: lifecycle_op
+      LIFECYCLE_OP_PERSON_TABLE: lifecycle_op_person
+      PERSON_PUBLISH_OUTBOX_TABLE: person_publish_outbox
+      GRPC_ADDRESS: 0.0.0.0:50055
+      PRIMARY_DATABASE_URL: ${{ db.DATABASE_URL }}
+      ROUTER_URL: http://${{ personhog-router-leader.KILD_PRIVATE_DOMAIN }}:50054
+      ETCD_ENDPOINTS: http://${{ etcd.KILD_PRIVATE_DOMAIN }}:2379
+      ETCD_PREFIX: /personhog/
+      LIFECYCLE_OUTBOX_ENABLED: "true"
+      RUST_LOG: info
+      METRICS_PORT: "9108"
+    restart: always
+    depends_on:
+      db: { condition: service_healthy }
+      personhog-router-leader: { condition: service_started }
+      personhog-tables-ready: { condition: service_completed_successfully }
+
+  personhog-publisher:
+    image: ghcr.io/posthog/posthog/personhog-publisher:${SERVICES_TAG}
+    environment:
+      PERSON_TABLE: posthog_person
+      PERSON_DISTINCT_ID_TABLE: posthog_persondistinctid
+      FF_HASH_KEY_OVERRIDE_TABLE: posthog_featureflaghashkeyoverride
+      LIFECYCLE_OP_TABLE: lifecycle_op
+      LIFECYCLE_OP_PERSON_TABLE: lifecycle_op_person
+      PERSON_PUBLISH_OUTBOX_TABLE: person_publish_outbox
+      PRIMARY_DATABASE_URL: ${{ db.DATABASE_URL }}
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      PERSON_DISTINCT_ID_TOPIC: clickhouse_person_distinct_id
+      RUST_LOG: info
+      METRICS_PORT: "9109"
+    restart: always
+    depends_on:
+      db: { condition: service_healthy }
+      kafka-init: { condition: service_completed_successfully }
+
+  personhog-changelog-relay:
+    image: ghcr.io/posthog/posthog/personhog-changelog-relay:${SERVICES_TAG}
+    environment:
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      OUTPUT_KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      ETCD_ENDPOINTS: http://${{ etcd.KILD_PRIVATE_DOMAIN }}:2379
+      ETCD_PREFIX: /personhog/
+      RUST_LOG: info
+      METRICS_PORT: "9111"
+    restart: always
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      personhog-etcd-init: { condition: service_completed_successfully }
+
+  etcd:
+    image: quay.io/coreos/etcd:v3.6.8
+    environment:
+      ETCD_NAME: etcd0
+      ETCD_DATA_DIR: /etcd-data
+      ETCD_ADVERTISE_CLIENT_URLS: http://${{ KILD_PRIVATE_DOMAIN }}:2379
+      ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
+    volumes: ["etcd-data:/etcd-data"]
+    restart: always
+    healthcheck:
+      test: ["CMD", "etcdctl", "endpoint", "health"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Seeds the changelog config PersonHog reads at boot; one partition, like the topic kafka-init makes.
+  personhog-etcd-init:
+    image: quay.io/coreos/etcd:v3.6.8
+    entrypoint:
+      - etcdctl
+      - put
+      - /personhog/config/changelog
+      - '{"topic":"personhog_updates","partitions":1,"epoch":1,"writer_group":"personhog-writer","retire_groups":["personhog-changelog-relay"],"draining":[]}'
+    environment:
+      ETCDCTL_ENDPOINTS: http://${{ etcd.KILD_PRIVATE_DOMAIN }}:2379
+    restart: "no"
+    depends_on:
+      etcd: { condition: service_healthy }
+
+  temporal:
+    image: temporalio/auto-setup:1.26.2
+    environment:
+      DB: postgres12
+      DB_PORT: "5432"
+      POSTGRES_USER: ${{ db.PGUSER }}
+      POSTGRES_PWD: ${{ db.PGPASSWORD }}
+      POSTGRES_SEEDS: ${{ db.PGHOST }}
+      DYNAMIC_CONFIG_FILE_PATH: config/dynamicconfig/development-sql.yaml
+      ENABLE_ES: "false"
+      TEMPORAL_VERSION_CHECK_DISABLED: "1"
+    restart: always
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z $$(hostname) 7233"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 300s
+
+  kafka:
+    image: docker.io/redpandadata/redpanda:${REDPANDA_VERSION}
+    # The hobby flags, with this service's private hostname advertised instead of "kafka".
+    entrypoint:
+      - /bin/bash
+      - -c
+      - >-
+        exec /entrypoint.sh redpanda start
+        --kafka-addr internal://0.0.0.0:9092
+        --advertise-kafka-addr internal://$$ADVERTISED_HOST:9092
+        --pandaproxy-addr internal://0.0.0.0:8082
+        --advertise-pandaproxy-addr internal://$$ADVERTISED_HOST:8082
+        --schema-registry-addr internal://0.0.0.0:8081
+        --rpc-addr 0.0.0.0:33145
+        --advertise-rpc-addr $$ADVERTISED_HOST:33145
+        --mode dev-container
+        --smp 1
+        --memory $$REDPANDA_MEMORY
+        --reserve-memory 500M
+        --overprovisioned
+        --set redpanda.empty_seed_starts_cluster=false
+        --seeds $$ADVERTISED_HOST:33145
+        --set redpanda.auto_create_topics_enabled=true
+    environment:
+      ADVERTISED_HOST: ${{ KILD_PRIVATE_DOMAIN }}
+      REDPANDA_MEMORY: ${REDPANDA_MEMORY}
+      ALLOW_PLAINTEXT_LISTENER: "true"
+    volumes: ["redpanda-data:/var/lib/redpanda/data"]
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:9644/v1/status/ready || exit 1"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+    x-kild:
+      name: Redpanda
+      exports:
+        KAFKA_HOSTS: ${{ KILD_PRIVATE_DOMAIN }}:9092
+
+  # Creates the topics from docker/kafka/topics.txt at VERSION and sets the retention limits.
+  kafka-init:
+    build:
+      dockerfile_inline: |
+        FROM docker.io/redpandadata/redpanda:${REDPANDA_VERSION}
+        ADD --chmod=644 https://raw.githubusercontent.com/PostHog/posthog/${VERSION}/docker/kafka/topics.txt /topics.txt
+    entrypoint:
+      - /bin/bash
+      - -c
+      - |
+        B="$$KAFKA_HOSTS"
+        A="$$KAFKA_ADMIN"
+        ELAPSED=0
+        until rpk topic list --brokers "$$B" >/dev/null 2>&1; do
+          echo "Waiting for Redpanda at $$B ($${ELAPSED}s)"
+          sleep 2
+          ELAPSED=$$((ELAPSED + 2))
+          if [ $$ELAPSED -ge 120 ]; then echo "Redpanda at $$B didn't answer in 120s: check the Redpanda service's logs."; exit 1; fi
+        done
+        # Per partition; each topic has one, so a topic keeps at most this many bytes or hours.
+        rpk cluster config set log_retention_ms $$((RETENTION_HOURS * 3600000)) -X admin.hosts="$$A" \
+          || echo "WARNING: could not set log_retention_ms, topics keep the Redpanda default"
+        rpk cluster config set retention_bytes 1073741824 -X admin.hosts="$$A" \
+          || echo "WARNING: could not set retention_bytes, topics have no size limit"
+        for topic in $$(grep -vE '^[[:space:]]*#|^[[:space:]]*$$' /topics.txt); do
+          if rpk topic create "$$topic" --brokers "$$B" -p 1 -r 1 >/dev/null 2>&1; then
+            echo "Topic $$topic created"
+          elif rpk topic list --brokers "$$B" | awk '{print $$1}' | grep -qx "$$topic"; then
+            echo "Topic $$topic already exists"
+          else
+            echo "Failed to create topic $$topic"
+            exit 1
+          fi
+        done
+        rpk topic alter-config personhog_updates --set cleanup.policy=compact,delete --brokers "$$B" \
+          || echo "WARNING: could not set cleanup.policy on personhog_updates"
+        echo "Topics ready"
+    environment:
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      KAFKA_ADMIN: ${{ kafka.KILD_PRIVATE_DOMAIN }}:9644
+      RETENTION_HOURS: ${KAFKA_RETENTION_HOURS}
+    restart: "no"
+    depends_on:
+      kafka: { condition: service_healthy }
+
+  zookeeper:
+    image: zookeeper:3.7.0
+    environment:
+      ZOO_AUTOPURGE_PURGEINTERVAL: "1"
+      ZOO_AUTOPURGE_SNAPRETAINCOUNT: "3"
+    volumes:
+      - zookeeper-data:/data
+      - zookeeper-datalog:/datalog
+    restart: always
+
+  clickhouse:
+    # PostHog's ClickHouse build with the hobby config from the repository at VERSION (the hobby
+    # file mounts these): config.xml, config.d/default.xml and hobby.xml, users.xml, the UDFs and
+    # the Kafka message schemas.
+    build:
+      dockerfile_inline: |
+        FROM alpine:3.22 AS src
+        RUN apk add --no-cache git \
+         && git init -q /src && cd /src \
+         && git remote add origin https://github.com/PostHog/posthog.git \
+         && git sparse-checkout set docker/clickhouse posthog/idl posthog/user_scripts \
+         && git fetch -q --depth 1 --filter=blob:none origin ${VERSION} \
+         && git checkout -q FETCH_HEAD
+        FROM ghcr.io/posthog/clickhouse-posthog:${CLICKHOUSE_VERSION}
+        COPY --from=src /src/docker/clickhouse/config.xml /src/docker/clickhouse/users.xml /src/docker/clickhouse/user_defined_function.xml /etc/clickhouse-server/
+        COPY --from=src /src/docker/clickhouse/config.d/default.xml /src/docker/clickhouse/config.d/hobby.xml /etc/clickhouse-server/config.d/
+        COPY --from=src /src/posthog/idl /opt/posthog/format_schemas
+        COPY --from=src /src/posthog/user_scripts /opt/posthog/user_scripts
+        RUN sed -i 's#<host>clickhouse</host>#<host>localhost</host>#g' /etc/clickhouse-server/config.d/default.xml \
+         && sed -i 's#<host>zookeeper</host>#<host from_env="ZOOKEEPER_HOST"/>#' /etc/clickhouse-server/config.xml \
+         && printf '<clickhouse>\n    <user_scripts_path>/opt/posthog/user_scripts/</user_scripts_path>\n    <format_schema_path>/opt/posthog/format_schemas/</format_schema_path>\n</clickhouse>\n' > /etc/clickhouse-server/config.d/kild.xml
+    environment:
+      CLICKHOUSE_SKIP_USER_SETUP: "1"
+      KAFKA_HOSTS: ${{ kafka.KAFKA_HOSTS }}
+      ZOOKEEPER_HOST: ${{ zookeeper.KILD_PRIVATE_DOMAIN }}
+    volumes: ["clickhouse-data:/var/lib/clickhouse"]
+    restart: always
+    depends_on: [kafka, zookeeper]
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8123/ping || exit 1"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    x-kild:
+      name: ClickHouse
+      kind: database
+      icon: { kind: svgl, value: clickhouse }
+      port: 8123
+      exports:
+        CLICKHOUSE_HOST: ${{ KILD_PRIVATE_DOMAIN }}
+        CLICKHOUSE_PORT: "8123"
+        CLICKHOUSE_NATIVE_PORT: "9000"
+        CLICKHOUSE_DATABASE: posthog
+
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: posthog
+      POSTGRES_DB: posthog
+
+  # No password, as in the hobby file: several services take only a Redis host and port.
+  redis7:
+    image: redis:7.2-alpine
+    command: redis-server --maxmemory-policy allkeys-lru --maxmemory ${REDIS_MAXMEMORY}
+    volumes: ["redis7-data:/data"]
+    restart: always
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+    x-kild:
+      name: Redis
+      kind: database
+      icon: { kind: svgl, value: redis }
+      engine: redis
+      port: 6379
+      exports:
+        REDISHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        REDISPORT: "6379"
+        REDIS_URL: redis://${{ KILD_PRIVATE_DOMAIN }}:6379/
+
+  # The CDP services dual-write to it next to Redis; mirror data is disposable, so no volume.
+  valkey:
+    image: valkey/valkey:8.1-alpine
+    command: valkey-server --maxmemory-policy allkeys-lru --maxmemory ${REDIS_MAXMEMORY}
+    restart: always
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      timeout: 10s
+      retries: 10
+    x-kild:
+      name: Valkey
+      kind: database
+      icon: { kind: svgl, value: redis }
+      engine: redis
+      port: 6379
+      exports:
+        REDISHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        REDISPORT: "6379"
+        REDIS_URL: redis://${{ KILD_PRIVATE_DOMAIN }}:6379/
+volumes:
+  clickhouse-data:
+    x-kild: { size: 30GiB, backup: true }
+  redpanda-data:
+    x-kild: { size: 10GiB }
+  zookeeper-data:
+    x-kild: { size: 1GiB, backup: true }
+  zookeeper-datalog:
+    x-kild: { size: 1GiB }
+  etcd-data:
+    x-kild: { size: 1GiB, backup: true }
+  redis7-data:
+    x-kild: { size: 1GiB }
+x-kild:
+  version: 1
+  id: posthog
+  title: PostHog
+  description: Product analytics with session replay, feature flags, experiments, surveys and a data pipeline, from the official hobby stack (ClickHouse, Redpanda, PostgreSQL, Redis, Temporal) with Kild buckets for files and recordings.
+  category: starter
+  tags: [analytics, product-analytics, session-replay, feature-flags, experiments, clickhouse]
+  icon: { kind: svgl, value: posthog }
+  docs: https://posthog.com/docs/self-host
+  order: 57
+  buckets:
+    files: { name: PostHog files }
+    recordings: { name: PostHog recordings }
+  generate:
+    # The formats bin/deploy-hobby makes.
+    - { name: POSTHOG_SECRET, secret: 56, alphabet: "0123456789abcdef" }
+    - { name: ENCRYPTION_SALT_KEYS, secret: 32, alphabet: "0123456789abcdef" }
+    - { name: CDP_SEALED_STATE_KEYS, secret: 32, alphabet: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" }
+    - { name: INTERNAL_REQUEST_TOKEN, secret: 64, alphabet: "0123456789abcdef" }
+    - { name: RECORDING_API_JWT_SECRET, secret: 64, alphabet: "0123456789abcdef" }
+  inputs:
+    - name: SMTP_HOST
+      title: SMTP host
+      group: Email
+      placeholder: smtp.example.com
+      description: Optional. For invites and password resets; you can also set it later in Instance settings.
+    - name: SMTP_PORT
+      title: SMTP port
+      type: number
+      default: "587"
+      group: Email
+    - name: SMTP_USER
+      title: SMTP user
+      group: Email
+      when: ${SMTP_HOST}
+    - name: SMTP_PASSWORD
+      title: SMTP password
+      type: secret
+      group: Email
+      when: ${SMTP_HOST}
+    - name: SMTP_FROM
+      title: From address
+      default: posthog@example.com
+      group: Email
+    - name: SMTP_TLS
+      title: STARTTLS
+      type: boolean
+      default: "true"
+      group: Email
+    - name: ANTHROPIC_API_KEY
+      title: Anthropic API key
+      type: secret
+      group: AI
+      description: Optional. Turns on PostHog AI features.
+    - name: OPENAI_API_KEY
+      title: OpenAI API key
+      type: secret
+      group: AI
+      description: Optional.
+    - name: BATCH_EXPORTS
+      title: Batch exports
+      type: boolean
+      default: "false"
+      description: Exports to warehouses (S3, BigQuery, Snowflake…). Off by default, like the hobby file, because their SDKs cost the Temporal worker memory.
+    - name: OPT_OUT_CAPTURE
+      title: Don't send usage data to PostHog
+      type: boolean
+      default: "false"
+      description: The documented telemetry opt-out for self-hosted instances.
+    - name: VERSION
+      title: Version
+      default: 91bf421c3992a75773e7b2a5194978f76b57fa22
+      pattern: '[0-9a-f]{40}'
+      group: Advanced
+      link: https://hub.docker.com/r/posthog/posthog/tags
+      description: A full commit hash, the tag of posthog/posthog (PostHog no longer makes releases). The ClickHouse config, Kafka topics and product databases are fetched from the same commit. Migrations run on start; back up before moving to a newer commit.
+    - name: SERVICES_TAG
+      title: Rust and Node images tag
+      default: master
+      group: Advanced
+      description: Tag of the ghcr.io/posthog Rust and Node images (capture, flags, PersonHog, ingestion, plugins). PostHog only publishes master, as the hobby file uses, so they follow its main branch on each rebuild.
+    - name: CLICKHOUSE_VERSION
+      title: ClickHouse image tag
+      default: 26.9.5.2-posthog-c73aad4ad67d
+      group: Advanced
+      description: Tag of ghcr.io/posthog/clickhouse-posthog, the one docker-compose.base.yml names at VERSION.
+    - name: REDPANDA_VERSION
+      title: Redpanda version
+      default: v25.1.9
+      group: Advanced
+      description: Tag of redpandadata/redpanda (the Kafka-compatible broker).
+    - name: REDPANDA_MEMORY
+      title: Redpanda memory
+      default: 3G
+      pattern: '[0-9]+[MG]'
+      group: Advanced
+      description: Memory Redpanda reserves (--memory). 3G as in the hobby file; 1G works for a small site.
+    - name: KAFKA_RETENTION_HOURS
+      title: Kafka retention
+      type: number
+      default: "24"
+      min: 1
+      unit: hours
+      group: Advanced
+      description: How long Redpanda keeps processed messages (each topic also stops at 1 GiB).
+    - name: REDIS_MAXMEMORY
+      title: Redis memory
+      default: 200mb
+      pattern: '[0-9]+(kb|mb|gb)'
+      group: Advanced
+      description: Cap for Redis and Valkey; the oldest keys are evicted past it (allkeys-lru), as in the hobby file.
+    - name: GRANIAN_WORKERS
+      title: Web workers
+      type: number
+      default: "2"
+      min: 1
+      max: 16
+      group: Advanced
+      description: Each loads all of Django (several hundred MB). Raise it on a larger server.
+    - name: CELERY_WORKER_CONCURRENCY
+      title: Worker processes
+      type: number
+      default: "2"
+      min: 1
+      max: 16
+      group: Advanced
+      description: Celery pool size of the worker; each process loads all of Django.

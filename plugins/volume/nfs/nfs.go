@@ -21,8 +21,10 @@ import (
 	"time"
 
 	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 const ID = "v/nfs"
@@ -79,7 +81,7 @@ var instanceSchema = func() []byte {
 // New is the Factory.
 var New = dir.NewWith(dir.Options{ID: ID, DisplayName: "NFS volumes", Icon: "server",
 	Description: "Volumes on an NFS export (a NAS or file server), one directory per volume. Data lives off this node; no snapshots or quotas.",
-	Schema:      instanceSchema, Root: root, Health: health,
+	Schema:      instanceSchema, Root: root, Health: health, Requirements: []require.Requirement{hostreq.NFS},
 	Capabilities: func(c *volumev1.Capabilities) { c.SharedQuota = false }})
 
 func decode(raw json.RawMessage) (Config, error) {

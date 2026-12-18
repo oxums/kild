@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { ChmodFileData, ChmodFileErrors, ChmodFileResponses, CreateSandboxData, CreateSandboxErrors, CreateSandboxResponses, DeleteFileData, DeleteFileErrors, DeleteFileResponses, DeleteSandboxData, DeleteSandboxErrors, DeleteSandboxResponses, DeleteSandboxSnapshotData, DeleteSandboxSnapshotErrors, DeleteSandboxSnapshotResponses, DownloadFileData, DownloadFileResponses, ExecSandboxData, ExecSandboxErrors, ExecSandboxResponses, ExecSandboxStreamData, ExecSandboxStreamResponses, GetFileContentData, GetFileContentErrors, GetFileContentResponses, GetSandboxData, GetSandboxErrors, GetSandboxResponses, ListFilesData, ListFilesErrors, ListFilesResponses, ListResourceFilesData, ListResourceFilesErrors, ListResourceFilesResponses, ListSandboxesData, ListSandboxesErrors, ListSandboxesResponses, ListSandboxSnapshotsData, ListSandboxSnapshotsErrors, ListSandboxSnapshotsResponses, MakeFolderData, MakeFolderErrors, MakeFolderResponses, PauseSandboxData, PauseSandboxErrors, PauseSandboxResponses, RenameFileData, RenameFileErrors, RenameFileResponses, ResumeSandboxData, ResumeSandboxErrors, ResumeSandboxResponses, SandboxTerminalData, SetSandboxTimeoutData, SetSandboxTimeoutErrors, SetSandboxTimeoutResponses, SnapshotSandboxData, SnapshotSandboxErrors, SnapshotSandboxResponses, StatFileData, StatFileErrors, StatFileResponses, UploadFileData, UploadFileResponses } from './types.gen';
+import type { ChmodFileData, ChmodFileErrors, ChmodFileResponses, CreateSandboxData, CreateSandboxErrors, CreateSandboxResponses, DeleteFileData, DeleteFileErrors, DeleteFileResponses, DeleteSandboxData, DeleteSandboxErrors, DeleteSandboxResponses, DeleteSandboxSnapshotData, DeleteSandboxSnapshotErrors, DeleteSandboxSnapshotResponses, DownloadFileData, DownloadFileResponses, ExecSandboxData, ExecSandboxErrors, ExecSandboxResponses, ExecSandboxStreamData, ExecSandboxStreamResponses, ExposeSandboxPortData, ExposeSandboxPortErrors, ExposeSandboxPortResponses, GetFileContentData, GetFileContentErrors, GetFileContentResponses, GetSandboxData, GetSandboxErrors, GetSandboxResponses, ListFilesData, ListFilesErrors, ListFilesResponses, ListResourceFilesData, ListResourceFilesErrors, ListResourceFilesResponses, ListSandboxesData, ListSandboxesErrors, ListSandboxesResponses, ListSandboxListeningPortsData, ListSandboxListeningPortsErrors, ListSandboxListeningPortsResponses, ListSandboxPortsData, ListSandboxPortsErrors, ListSandboxPortsResponses, ListSandboxSnapshotsData, ListSandboxSnapshotsErrors, ListSandboxSnapshotsResponses, MakeFolderData, MakeFolderErrors, MakeFolderResponses, PauseSandboxData, PauseSandboxErrors, PauseSandboxResponses, RenameFileData, RenameFileErrors, RenameFileResponses, ResumeSandboxData, ResumeSandboxErrors, ResumeSandboxResponses, SandboxMetricsData, SandboxMetricsErrors, SandboxMetricsResponses, SandboxTerminalData, SetSandboxTimeoutData, SetSandboxTimeoutErrors, SetSandboxTimeoutResponses, SnapshotSandboxData, SnapshotSandboxErrors, SnapshotSandboxResponses, StatFileData, StatFileErrors, StatFileResponses, UnexposeSandboxPortData, UnexposeSandboxPortErrors, UnexposeSandboxPortResponses, UploadFileData, UploadFileResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -312,6 +312,21 @@ export const execSandboxStream = <ThrowOnError extends boolean = false>(options:
 });
 
 /**
+ * Metric history of a sandbox
+ *
+ * CPU, memory, network, disk I/O and processes, 120 points over the range, from the telemetry store. Live samples arrive every telemetry.collect.stats_interval on env.<id>.metrics (resource id: the sandbox id).
+ */
+export const sandboxMetrics = <ThrowOnError extends boolean = false>(options: Options<SandboxMetricsData, ThrowOnError>): RequestResult<SandboxMetricsResponses, SandboxMetricsErrors, ThrowOnError> => (options.client ?? client).get<SandboxMetricsResponses, SandboxMetricsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/sandboxes/{id}/metrics',
+    ...options
+});
+
+/**
  * Pause a sandbox
  *
  * Saves its memory and files (a checkpoint) and stops it: nothing runs, resume brings it back exactly where it was. Needs a backend that checkpoints (c/gvisor).
@@ -323,6 +338,70 @@ export const pauseSandbox = <ThrowOnError extends boolean = false>(options: Opti
             type: 'apiKey'
         }],
     url: '/v1/sandboxes/{id}/pause',
+    ...options
+});
+
+/**
+ * List a sandbox's exposed ports
+ *
+ * Each with its URL and state, and the sandbox's access token for private ones. Live: sandbox.updated on env.<id> carries the ports (not the token).
+ */
+export const listSandboxPorts = <ThrowOnError extends boolean = false>(options: Options<ListSandboxPortsData, ThrowOnError>): RequestResult<ListSandboxPortsResponses, ListSandboxPortsErrors, ThrowOnError> => (options.client ?? client).get<ListSandboxPortsResponses, ListSandboxPortsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/sandboxes/{id}/ports',
+    ...options
+});
+
+/**
+ * Expose a sandbox port
+ *
+ * Puts the port on https://<sandbox.ports.host_pattern>.<ui.forms.domains.base> (E2B's getHost) and answers once the router serves it: no deploy. Exposing an exposed port again changes its domain and access. Private (the default, sandbox.ports.visibility) needs the access token: header X-Kild-Access-Token, or open openUrl in a browser once. The route goes while the sandbox is paused and comes back on resume. At most sandbox.ports.max_per_sandbox. Needs the editor role.
+ */
+export const exposeSandboxPort = <ThrowOnError extends boolean = false>(options: Options<ExposeSandboxPortData, ThrowOnError>): RequestResult<ExposeSandboxPortResponses, ExposeSandboxPortErrors, ThrowOnError> => (options.client ?? client).post<ExposeSandboxPortResponses, ExposeSandboxPortErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/sandboxes/{id}/ports',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * List the ports listening inside a sandbox
+ *
+ * TCP ports something listens on (read from /proc/net/tcp and tcp6 with a command), whether only on loopback (the router cannot reach those) and whether they are exposed. The Ports tab suggests exposing them. Needs the editor role (it runs a command).
+ */
+export const listSandboxListeningPorts = <ThrowOnError extends boolean = false>(options: Options<ListSandboxListeningPortsData, ThrowOnError>): RequestResult<ListSandboxListeningPortsResponses, ListSandboxListeningPortsErrors, ThrowOnError> => (options.client ?? client).get<ListSandboxListeningPortsResponses, ListSandboxListeningPortsErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/sandboxes/{id}/ports/listening',
+    ...options
+});
+
+/**
+ * Stop exposing a sandbox port
+ *
+ * Takes it off its host (and custom domain) now. The app inside keeps running. Needs the editor role.
+ */
+export const unexposeSandboxPort = <ThrowOnError extends boolean = false>(options: Options<UnexposeSandboxPortData, ThrowOnError>): RequestResult<UnexposeSandboxPortResponses, UnexposeSandboxPortErrors, ThrowOnError> => (options.client ?? client).delete<UnexposeSandboxPortResponses, UnexposeSandboxPortErrors, ThrowOnError>({
+    security: [{ scheme: 'bearer', type: 'http' }, {
+            in: 'cookie',
+            name: 'kild_session',
+            type: 'apiKey'
+        }],
+    url: '/v1/sandboxes/{id}/ports/{port}',
     ...options
 });
 

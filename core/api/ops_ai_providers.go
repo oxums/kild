@@ -65,10 +65,11 @@ type AISelection struct {
 
 // AIProviders is the AI settings' view of the providers.
 type AIProviders struct {
-	Items     []AIProvider `json:"items"`
-	Assistant AISelection  `json:"assistant"`
-	Coding    AISelection  `json:"coding"`
-	CanManage bool         `json:"canManage" doc:"You may add, configure and remove providers (the components API)."`
+	Items     []AIProvider   `json:"items"`
+	Assistant AISelection    `json:"assistant"`
+	Coding    AISelection    `json:"coding"`
+	CanManage bool           `json:"canManage" doc:"You may add, configure and remove providers (the components API)."`
+	Prices    ai.PriceStatus `json:"prices" doc:"Where the models' price notes come from (models.dev, D120). Admins refresh them with POST /v1/ai/prices/refresh."`
 }
 
 // AIProviderTest is a connection test's answer.
@@ -115,7 +116,7 @@ func (s *Server) aiKeyCounts(ctx context.Context, admin bool) map[string]int {
 // aiModel is one model of caps as the API shows it.
 func aiModel(m *aiv1.Model, def string) AIModel {
 	return AIModel{ID: m.Id, Name: m.DisplayName, ContextTokens: m.ContextTokens, MaxOutputTokens: m.MaxOutputTokens, Default: m.Id == def,
-		EffortLevels: append([]string{}, m.EffortLevels...), Note: m.Note}
+		EffortLevels: append([]string{}, m.EffortLevels...), Note: m.Note, Inputs: append([]string{}, m.Inputs...)}
 }
 
 // aiProvider builds one view; caps nil means it was not asked (off or not running).
@@ -149,6 +150,7 @@ func (s *Server) aiProvider(ctx context.Context, snap component.Snapshot, rec *d
 	case capsErr != nil:
 		v.Problem = capsErr.Error()
 	case caps != nil:
+		s.aiPrices(ctx, snap, caps)
 		v.Type, v.Available, v.Problem = caps.Provider, caps.Available, caps.UnavailableReason
 		v.DefaultModel, v.ModelsLive, v.PromptCaching, v.DefaultEffort = caps.DefaultModel, caps.ModelsLive, caps.PromptCaching, caps.DefaultEffort
 		v.EffortLevels = append(v.EffortLevels, caps.EffortLevels...)
@@ -157,6 +159,17 @@ func (s *Server) aiProvider(ctx context.Context, snap component.Snapshot, rec *d
 		}
 	}
 	return v
+}
+
+// aiPrices adds models.dev price notes (and names) to the models of caps,
+// those of instance snap, unless it turned showPricing off (D120).
+func (s *Server) aiPrices(ctx context.Context, snap component.Snapshot, caps *aiv1.Capabilities) {
+	if s.host == nil {
+		return
+	}
+	if c, err := s.host.Config(ctx, snap.ID); err == nil {
+		s.aiState().ai.Prices.Annotate(snap.Component, c.Config, caps)
+	}
 }
 
 // aiAsk reports whether a provider is worth asking (on and taking calls).
@@ -241,7 +254,7 @@ func (s *Server) registerAIProviders() {
 			}
 			admin := s.isAdmin(ctx, p)
 			keys := s.aiKeyCounts(ctx, admin)
-			out := AIProviders{Items: make([]AIProvider, len(snaps)), CanManage: admin}
+			out := AIProviders{Items: make([]AIProvider, len(snaps)), CanManage: admin, Prices: st.ai.Prices.Status()}
 			var wg sync.WaitGroup // in-process calls answered from each provider's cache: ask them side by side
 			for i, sn := range snaps {
 				wg.Go(func() {
@@ -373,5 +386,31 @@ func (s *Server) registerAIProviders() {
 				return nil, s.fail(err)
 			}
 			return nil, s.fail(st.ai.DeleteOwnKey(ctx, p.User.ID, in.ID))
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "get-ai-prices", Method: http.MethodGet, Path: "/v1/ai/prices", Tags: tags,
+		Summary: "Model price catalog status",
+		Description: "Where the price notes of the models come from (ai.prices.url, models.dev by default), when they were fetched, how many models are priced, and why the last fetch failed if it did. " +
+			"Notes are added for Anthropic, OpenAI, Gemini, OpenRouter and OpenAI-compatible providers models.dev knows, unless the instance turns showPricing off."},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body ai.PriceStatus }, error) {
+			if _, err := me(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body ai.PriceStatus }{st.ai.Prices.Status()}, nil
+		})
+	huma.Register(s.api, huma.Operation{OperationID: "refresh-ai-prices", Method: http.MethodPost, Path: "/v1/ai/prices/refresh", Tags: tags,
+		Summary: "Fetch model prices again",
+		Description: "Admins: downloads ai.prices.url now (within ai.prices.timeout) and stores it; the model lists show the new prices at once. " +
+			"A failed fetch is not an error: the prices in use stay, and error says why and how to fix it."},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body ai.PriceStatus }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if err := s.Authz.Check(ctx, p, authz.Manage, authz.Resource{Kind: authz.KindComponent}); err != nil {
+				return nil, s.fail(err)
+			}
+			res, _ := st.ai.Prices.Refresh(ctx) // the failure is in res.Error
+			return &struct{ Body ai.PriceStatus }{res}, nil
 		})
 }

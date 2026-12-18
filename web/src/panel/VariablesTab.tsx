@@ -5,7 +5,7 @@
 // Kild's KILD_ variables sit in their own collapsible group with Reference.
 import { Asterisk, Cable, ChevronRight, Copy, Eye, EyeOff, Lock, Plus, Trash2, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type KeyboardEvent } from "react";
 import { actionItem } from "@/actions/registry";
 import { ApiError } from "@/api/api";
 import { useChangeset, useVariables } from "@/api/queries";
@@ -281,6 +281,9 @@ function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: st
   ]);
   const deleting = row.change?.op === "delete";
   const canReveal = !row.sealed && !deleting;
+  // A multi-line value (a PEM key, a JSON blob) shows its first line; revealing it pinned shows every line.
+  const lines = row.sealed ? 1 : (row.value ?? "").split("\n").length;
+  const expanded = pinned && lines > 1 && !editing;
 
   return (
     <motion.li
@@ -291,7 +294,8 @@ function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: st
       transition={spring}
       onContextMenu={menu}
       className={cn(
-        "group/row relative flex h-9 items-center gap-3 rounded-sm px-2.5 transition-colors duration-150",
+        "group/row relative flex min-h-9 gap-3 rounded-sm px-2.5 transition-colors duration-150",
+        expanded ? "items-start py-2.5" : "items-center",
         row.change ? "bg-staged/[0.07] hover:bg-staged/[0.1]" : "hover:bg-tint/[0.04]",
       )}
     >
@@ -339,12 +343,17 @@ function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: st
               </span>
               <span
                 className={cn(
-                  "col-start-1 row-start-1 truncate text-fg-muted opacity-0 transition-opacity duration-150",
+                  "col-start-1 row-start-1 text-fg-muted opacity-0 transition-opacity duration-150",
+                  expanded ? "max-h-72 overflow-auto break-all whitespace-pre-wrap" : "truncate",
                   hover && canReveal && "group-hover/row:opacity-100",
                   pinned && "opacity-100",
                 )}
               >
-                {row.value ? <RefText value={row.value} idx={refs.idx} selfId={refs.selfId} selfKey={row.name} /> : <span className="text-fg-faint italic">empty</span>}
+                {row.value ? (
+                  <RefText value={expanded ? row.value : row.value.split("\n", 1)[0]!} idx={refs.idx} selfId={refs.selfId} selfKey={row.name} />
+                ) : (
+                  <span className="text-fg-faint italic">empty</span>
+                )}
               </span>
             </>
           )}
@@ -353,6 +362,16 @@ function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: st
       {!editing && (
         <div className="flex shrink-0 items-center gap-0.5">
           {!row.sealed && !deleting && <RefProblems value={row.value} idx={refs.idx} selfId={refs.selfId} selfKey={row.name} />}
+          {lines > 1 && (
+            <button
+              type="button"
+              onClick={() => setPinned((p) => !p)}
+              title={pinned ? "Show the first line only" : "Show every line"}
+              className="shrink-0 rounded-full bg-tint/[0.06] px-1.5 font-mono text-[10px] leading-4 text-fg-subtle transition-[background-color,scale] duration-150 hover:bg-tint/[0.1] active:scale-95"
+            >
+              {lines} lines
+            </button>
+          )}
           {row.change && <StagedBadge change={row.change} />}
           <div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/row:opacity-100 group-hover/row:opacity-100">
             {canReveal && (
@@ -368,24 +387,65 @@ function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: st
   );
 }
 
+/**
+ * One value. It becomes a textarea for a value with line breaks, on Shift+Enter or on pasting
+ * several lines (an <input> drops line breaks); Enter saves, Shift+Enter adds a line.
+ * A sealed multi-line value is typed masked (text-security).
+ */
 function ValueEditor({ initial, sealed, name, refs, onSave, onCancel }: { initial: string; sealed: boolean; name: string; refs: Refs; onSave(v: string): void; onCancel(): void }) {
   const [v, setV] = useState(initial);
+  const [multi, setMulti] = useState(initial.includes("\n"));
+  const caret = useRef<number | null>(null);
+  const switching = useRef(false); // the input is swapped for a textarea: its blur isn't the user leaving
+  const mount = useCallback((el: HTMLInputElement | HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.focus();
+    if (caret.current !== null) el.setSelectionRange(caret.current, caret.current);
+    caret.current = null;
+    switching.current = false;
+  }, []);
+  const breakAt = (el: HTMLInputElement | HTMLTextAreaElement, insert: string) => {
+    const a = el.selectionStart ?? v.length;
+    const b = el.selectionEnd ?? a;
+    caret.current = a + insert.length;
+    switching.current = true;
+    setV(v.slice(0, a) + insert + v.slice(b));
+    setMulti(true);
+  };
   return (
     <div className="flex min-w-0 flex-1 items-center gap-1.5">
       <RefField
-        fieldRef={focusOnMount}
-        className="h-7"
+        key={multi ? "multi" : "one"}
+        multiline={multi}
+        fieldRef={mount}
+        className={multi ? cn("max-h-72 min-h-20 leading-5", sealed && "[-webkit-text-security:disc]") : "h-7"}
         value={v}
         catalog={refs.catalog}
         selfId={refs.selfId}
         selfKey={name}
-        type={sealed ? "password" : "text"}
+        type={sealed && !multi ? "password" : "text"}
         placeholder={sealed ? "New sealed value" : "Value, or ${{ to reference"}
-        onFocus={(e) => e.currentTarget.select()}
+        onFocus={(e) => !multi && e.currentTarget.select()}
         onChange={setV}
-        onBlur={() => (v === initial ? onCancel() : onSave(v))}
+        onPaste={(e) => {
+          const text = e.clipboardData.getData("text");
+          if (multi || !text.includes("\n")) return;
+          e.preventDefault();
+          breakAt(e.currentTarget, text.replace(/\r\n?/g, "\n"));
+        }}
+        onBlur={() => !switching.current && (v === initial ? onCancel() : onSave(v))}
         onKeyDown={(e) => {
-          if (e.key === "Enter") onSave(v);
+          if (e.key === "Enter" && e.shiftKey) {
+            if (!multi) {
+              e.preventDefault();
+              breakAt(e.currentTarget, "\n");
+            }
+            return; // a textarea adds the line itself
+          }
+          if (e.key === "Enter") {
+            e.preventDefault();
+            onSave(v);
+          }
           if (e.key === "Escape") {
             e.preventDefault();
             e.stopPropagation();

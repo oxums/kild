@@ -1,0 +1,96 @@
+# Kener: a status page with monitors (HTTP, TCP, DNS, ping, SSL and more), incidents and alerts.
+# Followed the official docs:
+#   https://github.com/rajnandan1/kener/blob/v4.2.3/docker-compose.yml   (image rajnandan1/kener, port 3000, /app/database,
+#                                                                         Redis for queues and the scheduler)
+#   https://github.com/rajnandan1/kener/blob/v4.2.3/Dockerfile           (curl and the /healthcheck endpoint; runs as user node)
+#   https://kener.ing/docs/v4/setup/environment-variables                 (KENER_SECRET_KEY, ORIGIN, REDIS_URL, DATABASE_URL,
+#                                                                         SMTP_* and RESEND_*)
+#   https://github.com/rajnandan1/kener/blob/v4.2.3/src/routes/(account)/account/signin/+page.server.ts (with no users, the
+#                                                                         sign-in page creates the first admin)
+# The database is SQLite in the data volume, the official default. Kener also runs on PostgreSQL or
+# MySQL: add one and set DATABASE_URL (postgresql://... or mysql://...) on the Kener service.
+# ORIGIN is the generated domain, so sign-in and the admin forms pass SvelteKit's CSRF check.
+# Email alerts are optional (SMTP below, or RESEND_API_KEY and RESEND_SENDER_EMAIL as variables).
+services:
+  kener:
+    image: rajnandan1/kener:${VERSION}
+    environment:
+      KENER_SECRET_KEY: ${{ secret(48) }}
+      ORIGIN: https://${{ KILD_PUBLIC_DOMAIN }}
+      REDIS_URL: ${{ redis.REDIS_URL }}
+      DATABASE_URL: sqlite://./database/kener.sqlite.db
+      SMTP_HOST: ${SMTP_HOST}
+      SMTP_PORT: ${SMTP_PORT}
+      SMTP_USER: ${SMTP_USER}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
+      SMTP_SENDER: ${SMTP_FROM}
+      SMTP_SECURE: "${SMTP_SECURE ? 1 : 0}"
+    ports: ["3000"]
+    volumes: ["data:/app/database"]
+    depends_on:
+      redis: { condition: service_started }
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:3000/healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    x-kild:
+      name: Kener
+      icon: { kind: lucide, value: activity, color: "#16A34A" }
+      superuser:
+        title: Kener admin
+        kind: url
+        hint: 'With no users yet, the sign-in page asks for a name, email and password and makes that account the admin. Anyone who finds the address first can do it, so create it right after the first deploy. The status page itself stays public.'
+        from:
+          - value: { url: /account/signin }
+      domains:
+        - port: 3000
+  redis:
+    image: redis:7-alpine
+volumes:
+  data:
+    x-kild: { size: 2GiB, backup: true }
+x-kild:
+  version: 1
+  id: kener
+  title: Kener
+  description: A status page with monitors, incidents and email alerts, on SQLite with Redis for its job queue.
+  category: tool
+  tags: [status-page, monitoring, uptime, incidents]
+  icon: { kind: lucide, value: activity, color: "#16A34A" }
+  docs: https://kener.ing/docs/v4/setup/environment-variables
+  order: 69
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "4.2.3"
+      description: Tag of rajnandan1/kener (add -alpine for the smaller image). Migrations run on start; back up the data volume before a major upgrade.
+    - name: SMTP_HOST
+      title: SMTP host
+      group: Email
+      placeholder: smtp.example.com
+      description: Optional. For email alerts, invitations and password resets. Empty turns SMTP off.
+    - name: SMTP_PORT
+      title: SMTP port
+      type: number
+      default: "587"
+      group: Email
+    - name: SMTP_SECURE
+      title: Implicit TLS
+      type: boolean
+      default: "false"
+      group: Email
+      description: On for port 465. Off uses STARTTLS when the server offers it (port 587).
+    - name: SMTP_USER
+      title: SMTP user
+      group: Email
+    - name: SMTP_PASSWORD
+      title: SMTP password
+      type: secret
+      group: Email
+    - name: SMTP_FROM
+      title: Sender
+      group: Email
+      placeholder: status@example.com

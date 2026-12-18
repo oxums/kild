@@ -26,6 +26,8 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
+| `certificatesPerWeek` | integer | `50` | Certificates a week: Each new Service name needs its own HTTPS certificate from Let's Encrypt, which issues 50 a week per registered domain; ts.net is a public suffix, so that is 50 per tailnet, shared with every machine in it. At this many new names in 7 days Kild refuses more (published names keep working). Raise it only if Let's Encrypt raised your tailnet's limit. (range 1 – 10000; advanced) |
+| `certificateWarn` | integer | `40` | Warn at: Warn once this many new Service names were published in 7 days. (range 1 – 10000; advanced) |
 | `routerUrl` | string | `"http://127.0.0.1:80"` | Router address: Where tailscaled sends requests: the router's plain-HTTP side on this host. (advanced) |
 | `cliPath` | string | `"tailscale"` | tailscale program: The tailscale CLI: a name on PATH or a full path. (advanced) |
 | `socket` | string | `""` | tailscaled socket: Empty: the CLI's default (/var/run/tailscale/tailscaled.sock on Linux). (advanced) |
@@ -34,4 +36,12 @@ Set on the component instance (Settings › Components).
 | `statusMillis` | integer | `1000` | Status refresh (unit ms; range 100 – 60000; advanced) |
 | `funnel` | boolean | `false` | Public through Funnel: Also publish this machine's own name to the whole internet with Tailscale Funnel. Needs HTTPS certificates and the funnel attribute in the tailnet's access controls. Other names are Tailscale Services, which can't use Funnel. |
 | `tailnetDomain` | string | `""` | Tailnet DNS name: Empty: read from this host's Tailscale. Set it only to override, like tail1234.ts.net (Tailscale admin console › DNS › Tailnet DNS name). (advanced) |
+| `oauthClientId` | string | `""` | OAuth client ID: Lets Kild define a Tailscale Service for each name it publishes, and delete it when no longer needed. Without credentials, an admin defines and approves each Service by hand. Create an OAuth client (preferred: it doesn't expire) in the admin console › Settings › Trust credentials with the scope services (write); add policy_file:read to let Kild check autoApprovers, and devices:core to let it check this host's approval. |
+| `oauthClientSecret` | string | _secret_ | OAuth client secret: The OAuth client's secret (tskey-client-…). Shown once when you create the client. |
+| `apiKey` | string | _secret_ | API access token: Instead of an OAuth client: an API access token (tskey-api-…) from the admin console › Settings › Keys. It acts as its owner and expires after 1 to 90 days, so Kild stops defining Services when it does. (advanced) |
+| `serviceTags` | array | `["tag:kild"]` | Service tags: Tags Kild puts on the Services it defines. Each must be in the policy file's tagOwners, owned by the OAuth client's tags or the token's owner. Use one in autoApprovers.services, like {"tag:kild": ["tag:kild"]}, so this host is approved for every name without an admin. |
+| `tailnet` | string | `"-"` | Tailnet ID: "-": the tailnet the credentials belong to. Set it only for a credential that reaches several tailnets (admin console › Settings › General › Tailnet ID). (advanced) |
+| `deleteServices` | boolean | `true` | Delete unused Services: Delete the Service definitions Kild created once no route needs them. Kild never deletes a Service it didn't create. (advanced) |
+| `apiBase` | string | `"https://api.tailscale.com"` | Tailscale API address (advanced) |
+| `apiTimeoutSeconds` | integer | `15` | API timeout (unit s; range 1 – 300; advanced) |
 

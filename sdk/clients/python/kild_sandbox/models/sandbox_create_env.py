@@ -20,7 +20,8 @@ T = TypeVar("T", bound="SandboxCreateEnv")
 
 @_attrs_define
 class SandboxCreateEnv:
-    """ Environment variables of its main process and every command.
+    """ Environment variables of its main process and every command. With snapshot: every command gets them, but the
+    restored main process keeps the environment it was saved with.
 
      """
 

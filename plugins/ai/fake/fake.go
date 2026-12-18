@@ -162,7 +162,8 @@ func (p *provider) conf() *Config {
 func (p *provider) GetCapabilities(context.Context, *connect.Request[aiv1.GetCapabilitiesRequest]) (*connect.Response[aiv1.GetCapabilitiesResponse], error) {
 	c := p.conf()
 	return connect.NewResponse(&aiv1.GetCapabilitiesResponse{Capabilities: &aiv1.Capabilities{Provider: "fake", Available: true, DefaultModel: c.Model,
-		Models: []*aiv1.Model{{Id: c.Model, DisplayName: "Fake model", ContextTokens: 200_000, MaxOutputTokens: 64_000, Tools: true, IsDefault: true}}}}), nil
+		Models: []*aiv1.Model{{Id: c.Model, DisplayName: "Fake model", ContextTokens: 200_000, MaxOutputTokens: 64_000, Tools: true, IsDefault: true,
+			Inputs: []string{"text", "image", "pdf"}}}}}), nil
 }
 
 func (p *provider) CountTokens(_ context.Context, req *connect.Request[aiv1.CountTokensRequest]) (*connect.Response[aiv1.CountTokensResponse], error) {

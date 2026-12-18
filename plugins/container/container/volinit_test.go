@@ -121,6 +121,47 @@ func TestFillPathNotInImage(t *testing.T) {
 	}
 }
 
+// A mount path through a link resolves inside the image, like runc's
+// securejoin: the official Mastodon image links /mastodon to /opt/mastodon and
+// its compose file mounts /mastodon/public/system.
+func TestFillFollowsLinksInsideTheImage(t *testing.T) {
+	watchChown(t)
+	base := t.TempDir()
+	img, data := filepath.Join(base, "img"), t.TempDir()
+	write(t, filepath.Join(img, "opt/mastodon/public/system/keep"), "k", 0o644)
+	write(t, filepath.Join(base, "outside/secret"), "host file", 0o644)
+	if err := os.Symlink("/opt/mastodon", filepath.Join(img, "mastodon")); err != nil {
+		t.Skipf("no symbolic links here: %v", err)
+	}
+	r, err := fill(context.Background(), fillJob{image: openRoot(t, img), path: "/mastodon/public/system", data: data, mapID: shift})
+	if err != nil || !r.copied {
+		t.Fatalf("absolute link inside the image: %+v, %v", r, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(data, "keep")); string(b) != "k" {
+		t.Errorf("keep = %q, want the image's /opt/mastodon/public/system copied", b)
+	}
+
+	// Links that point out of the image stay in it: ".." stops at its root, so
+	// they name a path the image lacks and the volume starts empty.
+	_ = os.Symlink("../outside", filepath.Join(img, "up"))
+	_ = os.Symlink("/../../outside", filepath.Join(img, "abs"))
+	for _, p := range []string{"/up", "/abs", "/mastodon/../../outside"} {
+		data := t.TempDir()
+		r, err := fill(context.Background(), fillJob{image: openRoot(t, img), path: p, data: data, mapID: shift})
+		if err != nil || r.copied {
+			t.Errorf("%s: %+v, %v; want skipped quietly", p, r, err)
+		}
+		if _, err := os.Stat(filepath.Join(data, "secret")); err == nil {
+			t.Errorf("%s: copied a file from outside the image", p)
+		}
+	}
+
+	_ = os.Symlink("/loop", filepath.Join(img, "loop"))
+	if _, err := fill(context.Background(), fillJob{image: openRoot(t, img), path: "/loop/x", data: t.TempDir(), mapID: shift}); err == nil || !strings.Contains(err.Error(), "symbolic links") {
+		t.Errorf("link loop: %v, want it named", err)
+	}
+}
+
 func TestFillOwnerOverrideAndNoCopy(t *testing.T) {
 	c := watchChown(t)
 	img, data := t.TempDir(), t.TempDir()

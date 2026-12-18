@@ -28,6 +28,8 @@ export interface SettingValues {
   "ui.add.volume_sizes": string;
   "ui.add.width": number;
   "ui.ai.health_interval": number;
+  "ui.assistant.attachments.image_max_px": number;
+  "ui.assistant.attachments.image_quality": number;
   "ui.assistant.enter_sends": boolean;
   "ui.assistant.expanded_width": number;
   "ui.assistant.height": number;
@@ -35,6 +37,7 @@ export interface SettingValues {
   "ui.assistant.motion.duration": number;
   "ui.assistant.suggestions": string;
   "ui.assistant.tool_preview_chars": number;
+  "ui.assistant.tool_spinner_duration": number;
   "ui.assistant.width": number;
   "ui.audit.page_size": number;
   "ui.audit.prefetch_rows": number;
@@ -112,6 +115,7 @@ export interface SettingValues {
   "ui.canvas.marquee.mode": "touch" | "enclose";
   "ui.canvas.minimap": boolean;
   "ui.canvas.minimap.height": number;
+  "ui.canvas.minimap.sensitivity": number;
   "ui.canvas.minimap.width": number;
   "ui.canvas.node.height": number;
   "ui.canvas.node.status_ring": number;
@@ -162,16 +166,22 @@ export interface SettingValues {
   "ui.color.building": string;
   "ui.color.cpu": string;
   "ui.color.crashed": string;
+  "ui.color.disk_read": string;
+  "ui.color.disk_write": string;
+  "ui.color.invocation_errors": string;
+  "ui.color.invocations": string;
   "ui.color.live": string;
   "ui.color.net_in": string;
   "ui.color.net_out": string;
   "ui.color.old": string;
+  "ui.color.paused": string;
   "ui.color.queued": string;
   "ui.color.ram": string;
   "ui.color.restarting": string;
   "ui.color.selected": string;
   "ui.color.staged": string;
   "ui.color.storage": string;
+  "ui.components.agent_poll": number;
   "ui.components.usage_preview": number;
   "ui.danger.skip_confirm": boolean;
   "ui.dashboards.list_limit": number;
@@ -183,6 +193,7 @@ export interface SettingValues {
   "ui.data.column_min_width": number;
   "ui.data.console_rows": number;
   "ui.data.extensions_installed_first": boolean;
+  "ui.data.fresh_volume_on_risky": boolean;
   "ui.data.history_size": number;
   "ui.data.json_open_depth": number;
   "ui.data.key_search_debounce": number;
@@ -191,6 +202,7 @@ export interface SettingValues {
   "ui.data.page_size": number;
   "ui.data.result_height": number;
   "ui.data.row_height": number;
+  "ui.deployments.glow_motion": boolean;
   "ui.diff.context": number;
   "ui.diff.font_size": number;
   "ui.diff.highlight": boolean;
@@ -257,6 +269,8 @@ export interface SettingValues {
   "ui.forms.domains.tcp_host": string;
   "ui.forms.domains.tcp_port_max": number;
   "ui.forms.domains.tcp_port_min": number;
+  "ui.forms.domains.trust_hint": boolean;
+  "ui.forms.domains.trust_probe_timeout": number;
   "ui.forms.error_delay": number;
   "ui.forms.rate.steps": string;
   "ui.forms.sections.collapsed": string;
@@ -268,6 +282,11 @@ export interface SettingValues {
   "ui.functions.editor.tab_size": number;
   "ui.functions.editor.wrap": boolean;
   "ui.functions.invocations.page": number;
+  "ui.functions.tools_open": boolean;
+  "ui.functions.vscode.new_tab": boolean;
+  "ui.functions.websocket.history": number;
+  "ui.functions.websocket.transcript": number;
+  "ui.functions.workcopy.sync_delay": number;
   "ui.gates.freeze_hours": number;
   "ui.gates.preview_debounce": number;
   "ui.gates.upcoming": number;
@@ -329,6 +348,7 @@ export interface SettingValues {
   "ui.monitors.clock": number;
   "ui.monitors.history_page": number;
   "ui.monitors.silence_presets": string;
+  "ui.motion.app_open_scale": number;
   "ui.motion.bouncy.bounce": number;
   "ui.motion.bouncy.duration": number;
   "ui.motion.gentle.bounce": number;
@@ -344,9 +364,11 @@ export interface SettingValues {
   "ui.notify.toast": "off" | "critical" | "all";
   "ui.notify.toast_duration": number;
   "ui.palette.recent": number;
+  "ui.palette.settings_limit": number;
   "ui.panel.elapsed_tick": number;
   "ui.panel.history_limit": number;
   "ui.panel.history_open": boolean;
+  "ui.publishing.check_stagger": number;
   "ui.pull.layers_open": boolean;
   "ui.pull.linger": number;
   "ui.router.cert_warn_days": number;
@@ -355,10 +377,12 @@ export interface SettingValues {
   "ui.router.try_debounce": number;
   "ui.router.try_url": string;
   "ui.sandboxes.countdown_tick": number;
-  "ui.sandboxes.default_tab": "terminal" | "run" | "info";
+  "ui.sandboxes.default_tab": "terminal" | "run" | "metrics" | "info";
   "ui.sandboxes.extend_minutes": string;
   "ui.sandboxes.history": number;
+  "ui.sandboxes.metrics_range": "1m" | "5m" | "10m" | "30m" | "1h";
   "ui.sandboxes.output_bytes": number;
+  "ui.sandboxes.ports_poll": number;
   "ui.sandboxes.timeout_warning": number;
   "ui.security.code_columns": number;
   "ui.security.code_stagger": number;
@@ -818,6 +842,39 @@ export const settingDefs: readonly SettingDef[] = [
     "zero": "Only on Test"
   },
   {
+    "key": "ui.assistant.attachments.image_max_px",
+    "kind": "int",
+    "default": 2048,
+    "title": "Attached image size",
+    "description": "Photos and screenshots larger than this (longer side) are scaled down in the browser before upload. Providers scale them down anyway (Claude to 2576 px, OpenAI's high detail to 2048 px), so this only saves upload time and storage. GIFs are sent as they are.",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "min": 256,
+    "max": 8000,
+    "step": 16,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.assistant.attachments.image_quality",
+    "kind": "float",
+    "default": 0.9,
+    "title": "Attached image quality",
+    "description": "JPEG and WebP quality of an image scaled down before upload (1 is best).",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "min": 0.5,
+    "max": 1,
+    "step": 0.01,
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.assistant.enter_sends",
     "kind": "bool",
     "default": true,
@@ -919,6 +976,23 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 40,
     "max": 2000,
     "step": 10,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.assistant.tool_spinner_duration",
+    "kind": "duration",
+    "default": 500,
+    "title": "Tool spinner",
+    "description": "When the assistant starts a tool, its Thinking spinner flips to that tool's kind (staging, listing, variables, logs) for this long; a newer tool call restarts it. 0 keeps the Thinking spinner.",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 50,
+    "unit": "ms",
     "client": true,
     "advanced": true
   },
@@ -2075,6 +2149,23 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.canvas.minimap.sensitivity",
+    "kind": "float",
+    "default": 0.5,
+    "title": "Minimap drag sensitivity",
+    "description": "How far the view moves when you drag in the minimap: 1 follows the pointer exactly, lower moves it less for finer control.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0.1,
+    "max": 2,
+    "step": 0.05,
+    "unit": "×",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.canvas.minimap.width",
     "kind": "int",
     "default": 200,
@@ -2839,6 +2930,52 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.color.disk_read",
+    "kind": "color",
+    "default": "#5ec8d8",
+    "title": "Disk read",
+    "description": "Disk I/O charts (sandboxes).",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.color.disk_write",
+    "kind": "color",
+    "default": "#e879a6",
+    "title": "Disk write",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.color.invocation_errors",
+    "kind": "color",
+    "default": "#f26b6b",
+    "title": "Failed invocations",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.color.invocations",
+    "kind": "color",
+    "default": "#5ed37f",
+    "title": "Invocations",
+    "description": "Function invocation charts.",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.color.live",
     "kind": "color",
     "default": "#5ed37f",
@@ -2877,6 +3014,18 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "color",
     "default": "#8b8b90",
     "title": "Old / inactive",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.color.paused",
+    "kind": "color",
+    "default": "#f5c451",
+    "title": "Paused",
+    "description": "A deployment stopped by hand until Resume.",
     "group": "ui.color",
     "scopes": [
       "user"
@@ -2952,6 +3101,22 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "client": true
+  },
+  {
+    "key": "ui.components.agent_poll",
+    "kind": "duration",
+    "default": 1500,
+    "title": "Agent component refresh",
+    "description": "Components the kild agent runs send no live updates, so while one is starting or backing off its page and lists ask again this often, until it settles.",
+    "group": "ui.components",
+    "scopes": [
+      "user"
+    ],
+    "min": 250,
+    "max": 60000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.components.usage_preview",
@@ -3112,6 +3277,18 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.data.fresh_volume_on_risky",
+    "kind": "bool",
+    "default": true,
+    "title": "Fresh volume for risky image switches",
+    "description": "When a database image switch may not read the old data files (another major version or product), start on an empty volume by default and keep the old one detached with its data. The switch can still turn it off.",
+    "group": "ui.data",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.data.history_size",
     "kind": "int",
     "default": 100,
@@ -3227,6 +3404,18 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 18,
     "max": 48,
     "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.deployments.glow_motion",
+    "kind": "bool",
+    "default": true,
+    "title": "Moving deployment glow",
+    "description": "The glow along the bottom of active deployment cards drifts slowly like smoke. Off keeps it still.",
+    "group": "ui.deployments",
+    "scopes": [
+      "user"
+    ],
     "client": true
   },
   {
@@ -3396,7 +3585,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.docs.base_url",
     "kind": "string",
-    "default": "https://github.com/lu2000luk/kild/blob/master/docs/",
+    "default": "https://github.com/oxums/kild/blob/master/docs/",
     "title": "Documentation address",
     "description": "Where the Docs and Learn more links in forms point. Relative links in schemas are resolved against it.",
     "group": "ui.docs",
@@ -4219,6 +4408,35 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.forms.domains.trust_hint",
+    "kind": "bool",
+    "default": true,
+    "title": "Untrusted certificate hint",
+    "description": "On domains whose certificate comes from Kild's local CA (.localhost and other internal names), check whether this browser trusts it and, when not, offer the certificate and the commands that trust it.",
+    "group": "ui.forms",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.forms.domains.trust_probe_timeout",
+    "kind": "duration",
+    "default": 3000,
+    "title": "Certificate check timeout",
+    "description": "How long the dashboard waits for a local-CA domain to answer over HTTPS before it says the certificate isn't trusted yet.",
+    "group": "ui.forms",
+    "scopes": [
+      "user"
+    ],
+    "min": 500,
+    "max": 60000,
+    "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.forms.error_delay",
     "kind": "duration",
     "default": 700,
@@ -4320,8 +4538,8 @@ export const settingDefs: readonly SettingDef[] = [
     "key": "ui.functions.editor.height",
     "kind": "int",
     "default": 360,
-    "title": "Editor height",
-    "description": "Starting height of the code editor in the panel; drag its bottom edge to resize it for the session.",
+    "title": "Code view height",
+    "description": "Height of the read-only code view for code fetched from a repository or a build. Other code is edited in VS Code.",
     "group": "ui.functions",
     "scopes": [
       "user"
@@ -4369,6 +4587,76 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 10,
     "max": 500,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.functions.tools_open",
+    "kind": "bool",
+    "default": true,
+    "title": "Show the tools under the editor",
+    "description": "Test, Invocations, Logs and Triggers open below the code editor; off starts them collapsed (the chevron beside their tabs toggles them).",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.functions.vscode.new_tab",
+    "kind": "bool",
+    "default": true,
+    "title": "Open VS Code in a new tab",
+    "description": "Open in VS Code opens the editor in a new browser tab. Off opens it in this tab (Back to Kild returns).",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.functions.websocket.history",
+    "kind": "int",
+    "default": 20,
+    "title": "Remembered WebSocket messages",
+    "description": "How many sent messages the Test tab's WebSocket mode remembers per function, in this browser (its Recent menu, and ↑ in an empty composer). 0 remembers none.",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 200,
+    "client": true
+  },
+  {
+    "key": "ui.functions.websocket.transcript",
+    "kind": "int",
+    "default": 500,
+    "title": "WebSocket transcript length",
+    "description": "Rows kept in the Test tab's WebSocket transcript; older ones are dropped.",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "min": 50,
+    "max": 10000,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.functions.workcopy.sync_delay",
+    "kind": "duration",
+    "default": 500,
+    "title": "Sync the Code tab with VS Code after",
+    "description": "The Code tab saves your edits to your working copy (what the VS Code editor shows) once you stop typing for this long.",
+    "group": "ui.functions",
+    "scopes": [
+      "user"
+    ],
+    "min": 100,
+    "max": 10000,
+    "step": 50,
+    "unit": "ms",
     "client": true,
     "advanced": true
   },
@@ -5301,6 +5589,22 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.motion.app_open_scale",
+    "kind": "float",
+    "default": 0.2,
+    "title": "Popup open size",
+    "description": "How small the assistant and notification popups start when they grow out of their button, like an app opening on macOS. 1 turns the effect off.",
+    "group": "ui.motion",
+    "scopes": [
+      "user"
+    ],
+    "min": 0.05,
+    "max": 1,
+    "step": 0.05,
+    "unit": "×",
+    "client": true
+  },
+  {
     "key": "ui.motion.bouncy.bounce",
     "kind": "float",
     "default": 0.3,
@@ -5543,6 +5847,20 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.palette.settings_limit",
+    "kind": "int",
+    "default": 12,
+    "title": "Settings in search",
+    "description": "How many matching settings the palette lists; the Settings screen's search shows them all.",
+    "group": "ui.palette",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100,
+    "client": true
+  },
+  {
     "key": "ui.panel.elapsed_tick",
     "kind": "duration",
     "default": 1000,
@@ -5584,6 +5902,23 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "client": true
+  },
+  {
+    "key": "ui.publishing.check_stagger",
+    "kind": "duration",
+    "default": 40,
+    "title": "Check rows stagger",
+    "description": "Delay between one row springing in and the next in Settings › Networking › Publishing: the checks, problems and the Move generated domains list. 0 shows them at once.",
+    "group": "ui.publishing",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 300,
+    "step": 5,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.pull.layers_open",
@@ -5717,6 +6052,7 @@ export const settingDefs: readonly SettingDef[] = [
     "options": [
       "terminal",
       "run",
+      "metrics",
       "info"
     ],
     "client": true
@@ -5748,6 +6084,25 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.sandboxes.metrics_range",
+    "kind": "enum",
+    "default": "5m",
+    "title": "Metrics range",
+    "description": "How far back a sandbox's Metrics tab looks when it opens.",
+    "group": "ui.sandboxes",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "1m",
+      "5m",
+      "10m",
+      "30m",
+      "1h"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.sandboxes.output_bytes",
     "kind": "int",
     "default": 1048576,
@@ -5760,6 +6115,22 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 4096,
     "max": 67108864,
     "unit": "bytes",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.sandboxes.ports_poll",
+    "kind": "duration",
+    "default": 3000,
+    "title": "Listening ports check",
+    "description": "How often the Ports tab looks for ports listening inside a running sandbox, to suggest exposing them. 0: only when the tab opens.",
+    "group": "ui.sandboxes",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "unit": "ms",
     "client": true,
     "advanced": true
   },
@@ -6628,7 +6999,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.tokens.ci_install",
     "kind": "string",
-    "default": "gh release download --repo lu2000luk/kild --pattern 'kild_*_linux_amd64.tar.gz' -O - | sudo tar -xz -C /usr/local/bin kild",
+    "default": "v=$(curl -fsSL https://cdn.lu2000luk.com/kild/stable.txt) \u0026\u0026 curl -fsSL \"https://cdn.lu2000luk.com/kild/v$v/kild_${v}_linux_amd64.tar.gz\" | sudo tar -xz -C /usr/local/bin kild",
     "title": "CLI install step in workflows",
     "description": "The shell command the generated GitHub Actions workflow uses to install the kild CLI (GH_TOKEN is set for it).",
     "group": "ui.tokens",

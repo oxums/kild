@@ -65,6 +65,7 @@ type Config struct {
 	ACMEEmail         string   `json:"acmeEmail"`
 	ACMETrustedRoots  string   `json:"acmeTrustedRoots"`
 	InternalSuffixes  []string `json:"internalSuffixes"`
+	PlainHTTPSuffixes []string `json:"plainHttpSuffixes"`
 	InstallTrust      bool     `json:"installTrust"`
 	StorageDir        string   `json:"storageDir"`
 	DialTimeoutMillis int      `json:"dialTimeoutMillis"`
@@ -98,6 +99,8 @@ var instanceSchema = []byte(`{
     "acmeTrustedRoots": {"type": "string", "default": "", "title": "ACME CA root (PEM file)", "description": "Only for a private ACME CA such as Pebble or step-ca.", "x-ui": {"group": "Certificates", "order": 13, "advanced": true}},
     "internalSuffixes": {"type": "array", "items": {"type": "string"}, "default": [".localhost", ".internal", ".test", ".local", ".lan", ".home.arpa"],
       "title": "Internal domain suffixes", "description": "Hosts ending in these get certificates from Kild's local CA, never from ACME.", "x-ui": {"group": "Certificates", "order": 14, "widget": "tags"}},
+    "plainHttpSuffixes": {"type": "array", "items": {"type": "string"}, "default": [".localhost"],
+      "title": "Also over plain HTTP", "description": "Hosts ending in these are served over plain HTTP too, with no redirect to HTTPS, so they open before the local CA is trusted. Browsers treat http://*.localhost as a secure context. Empty: always redirect to HTTPS.", "x-ui": {"group": "Certificates", "order": 14, "widget": "tags"}},
     "installTrust": {"type": "boolean", "default": false, "title": "Trust the local CA on this host",
       "description": "Install the local CA's root into this machine's trust store. Off: browsers warn until you trust <storage>/pki/authorities/local/root.crt yourself.", "x-ui": {"group": "Certificates", "order": 15, "advanced": true}},
     "storageDir": {"type": "string", "default": "", "title": "Certificate storage",
@@ -137,7 +140,7 @@ func (r *router) plugin() *sdk.Plugin {
 		Info: sdk.Info{
 			ID: ID, Kind: "ingress", Role: "router", Version: "0.1.0", DisplayName: "Caddy router", Icon: "globe",
 			Description:    "The built-in router: HTTPS with automatic certificates, TCP proxies, custom-domain checks and access logs. Also binds the public ports (n/regular).",
-			DocsURL:        "https://github.com/lu2000luk/kild/blob/master/docs/06-networking.md",
+			DocsURL:        "https://github.com/oxums/kild/blob/master/docs/06-networking.md",
 			Contracts:      map[string][]string{"ingress": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
 			Provides: []string{"tls.auto", "tls.internal", "websockets", "sticky", "l4.tcp", "l4.udp", "access-logs", "exposure.regular"},
@@ -716,7 +719,14 @@ func (r *router) ApplyRoutes(_ context.Context, req *connect.Request[ingressv1.A
 func (r *router) GetStatus(context.Context, *connect.Request[ingressv1.GetStatusRequest]) (*connect.Response[ingressv1.GetStatusResponse], error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return connect.NewResponse(&ingressv1.GetStatusResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses()}), nil
+	c := r.cfg.Get()
+	res := &ingressv1.GetStatusResponse{AppliedGeneration: r.snapshot.Generation, Statuses: r.statuses(),
+		InternalSuffixes: c.InternalSuffixes, AllInternal: c.PublicIssuer == "internal", PlainHttpSuffixes: c.PlainHTTPSuffixes}
+	// Caddy creates the root when it first loads a config (the pki app); none yet: empty.
+	if pem, err := os.ReadFile(filepath.Join(r.storage(), "pki", "authorities", "local", "root.crt")); err == nil {
+		res.LocalCaPem = string(pem)
+	}
+	return connect.NewResponse(res), nil
 }
 
 func (r *router) WatchStatus(ctx context.Context, _ *connect.Request[ingressv1.WatchStatusRequest], stream *connect.ServerStream[ingressv1.WatchStatusResponse]) error {

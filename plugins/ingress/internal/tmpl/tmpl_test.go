@@ -127,3 +127,73 @@ func TestTail(t *testing.T) {
 	_ = f.Close()
 	want("two")
 }
+
+// TestTargetHeaders (D126): a rule target's own headers (an isolate
+// function's X-Kild-Function) are set by the decision service when a rule
+// picks that target, and removed from every other request, so a client
+// can't forge them.
+func TestTargetHeaders(t *testing.T) {
+	s := SampleTable()
+	s.HttpRoutes[0].RuleTargets["svc2"].RequestHeaders = map[string]string{"x-kild-function": "env_1/res_fn"}
+	m := build(s, Model{}, func(*ingressv1.HttpRoute, string) (string, string) { return "c", "k" })
+	if web := m.Routes[0]; len(web.ReqHeaders) != 2 || web.ReqHeaders[1] != "X-Kild-Function" {
+		t.Fatalf("request headers: %v", web.ReqHeaders)
+	}
+	d := &responder{}
+	d.set(s, m)
+	if w := decide(t, d, "envoy", "app.example.com", "/v2/items", map[string]string{"X-Kild-Function": "forged"}); w.Header().Get("X-Kild-Function") != "env_1/res_fn" {
+		t.Errorf("routed to the function: %v", w.Header())
+	}
+	w := decide(t, d, "envoy", "app.example.com", "/", map[string]string{"X-Kild-Function": "env_1/other"})
+	if w.Header().Get("X-Kild-Function") != "" || !strings.Contains(w.Header().Get("X-Envoy-Auth-Headers-To-Remove"), "x-kild-function") {
+		t.Errorf("not routed there: the header must go: %v", w.Header())
+	}
+	if w := decide(t, d, "nginx", "app.example.com", "/v2/items", nil); w.Header().Get("X-Kild-Req-1") != "env_1/res_fn" {
+		t.Errorf("nginx: %v", w.Header())
+	}
+}
+
+// TestNoEndpointPages: a route with no endpoints is sent to the decision
+// service, which answers its page like n/caddy: the crashed page to a
+// browser (503, no Retry-After), JSON and text to programs, and the
+// starting page with Retry-After when nothing else applies.
+func TestNoEndpointPages(t *testing.T) {
+	s := SampleTable()
+	for _, rt := range s.HttpRoutes {
+		if rt.Id == "empty:80" {
+			rt.Pages = &ingressv1.RoutePages{DeployingHtml: "<p>starting {{status}}</p>", FailedHtml: "<p>crashed {{status}} {{request_id}}</p>", FailedState: "crashed", RetryAfterSeconds: 7}
+		}
+	}
+	d := &responder{}
+	d.set(s, build(s, Model{}, func(*ingressv1.HttpRoute, string) (string, string) { return "c", "k" }))
+	get := func(h map[string]string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, "/x", nil)
+		r.Host = "empty.example.com"
+		r.Header.Set("X-Request-Id", "rid1")
+		for k, v := range h {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		d.ServeHTTP(w, r)
+		return w
+	}
+	w := get(map[string]string{"User-Agent": "Mozilla/5.0 Firefox", "Accept": "text/html"})
+	if w.Code != 503 || w.Body.String() != "<p>crashed 503 rid1</p>" || w.Header().Get("Retry-After") != "" {
+		t.Errorf("browser: %d %q %v", w.Code, w.Body, w.Header())
+	}
+	if w := get(map[string]string{"Accept": "application/json"}); w.Code != 503 || !strings.Contains(w.Body.String(), `"crashed"`) {
+		t.Errorf("json: %d %q", w.Code, w.Body)
+	}
+	if w := get(nil); !strings.Contains(w.Body.String(), "empty.example.com has no running deployment: it crashed") {
+		t.Errorf("text: %q", w.Body)
+	}
+	for _, rt := range s.HttpRoutes {
+		if rt.Id == "empty:80" {
+			rt.Pages.FailedHtml = ""
+		}
+	}
+	d.set(s, build(s, Model{}, func(*ingressv1.HttpRoute, string) (string, string) { return "c", "k" }))
+	if w := get(map[string]string{"User-Agent": "Mozilla/5.0", "Accept": "text/html"}); w.Body.String() != "<p>starting 503</p>" || w.Header().Get("Retry-After") != "7" {
+		t.Errorf("starting: %q %v", w.Body, w.Header())
+	}
+}

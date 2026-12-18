@@ -221,6 +221,8 @@ describe("sshVariants", () => {
       forward: "ssh -N -L 8080:localhost:3000 web.prod.shop@kild.example -p 2222",
       scp: "scp -P 2222 ./file.txt web.prod.shop@kild.example:/app/",
       sftp: "sftp -P 2222 web.prod.shop@kild.example",
+      config: "Host kild-web-prod-shop\n  HostName kild.example\n  Port 2222\n  User web.prod.shop",
+      alias: "kild-web-prod-shop",
     });
     expect(sshVariants({ command: "ssh a@h", user: "a", port: 22 })?.sftp).toBe("sftp a@h");
     expect(sshVariants({ port: 22 })).toBeNull();

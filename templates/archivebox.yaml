@@ -1,0 +1,112 @@
+# ArchiveBox: saves web pages you give it (HTML, screenshots, PDFs, media, text) into your own searchable archive.
+# Followed the official docs:
+#   https://github.com/ArchiveBox/ArchiveBox/blob/v0.9.77/docker-compose.yml   (image archivebox/archivebox, port 5797, /data,
+#                                                                              BASE_URL, SERVER_SECURITY_MODE, ADMIN_USERNAME and
+#                                                                              ADMIN_PASSWORD, PUBLIC_ADD_VIEW, ARCHIVEDOTORG_ENABLED)
+#   https://github.com/ArchiveBox/ArchiveBox/blob/v0.9.77/Dockerfile           (curl health check on /health/, CHROME_SANDBOX=false,
+#                                                                              Sonic built into the image)
+#   https://github.com/ArchiveBox/ArchiveBox/blob/v0.9.77/archivebox/config/common.py (security modes, PERMISSIONS, SECRET_KEY)
+#   https://github.com/ArchiveBox/ArchiveBox/blob/v0.9.77/docs/Setting-up-Search.md   (SEARCH_BACKEND_ENGINE: sonic, ripgrep, sqlite)
+#   https://github.com/ArchiveBox/abx-plugins/blob/main/abx_plugins/plugins/chrome/chrome_utils.js (Chromium always starts with
+#                                                                              --disable-dev-shm-usage; CHROME_ENABLED)
+#   https://github.com/ArchiveBox/ArchiveBox/wiki/Docker
+# Changes from the official file:
+#   - No shm_size or pids_limit (Kild has neither). Chromium writes its shared memory to /tmp instead
+#     of /dev/shm (--disable-dev-shm-usage), so it works without a bigger /dev/shm, a little slower.
+#   - SERVER_SECURITY_MODE is safe-onedomain-nojsreplay: the subdomain mode needs a wildcard domain,
+#     which a generated domain doesn't have. Archived pages replay without their JavaScript, which
+#     keeps an archived page from acting on the admin UI.
+#   - The admin login is generated (ADMIN_USERNAME, ADMIN_PASSWORD), so there is no setup page to claim.
+#   - Sonic search runs inside the container (the 0.9 image starts it); no separate Sonic service.
+#   - No tmp volume: it only lets several ArchiveBox containers share one orchestrator.
+# Add URLs in the web UI (/add/), through the REST API (/api/), or with `archivebox add <url>` in the
+# service's shell.
+services:
+  archivebox:
+    image: archivebox/archivebox:${VERSION}
+    environment:
+      BASE_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      CSRF_TRUSTED_ORIGINS: https://${{ KILD_PUBLIC_DOMAIN }}
+      SERVER_SECURITY_MODE: safe-onedomain-nojsreplay
+      SECRET_KEY: ${{ secret(50) }}
+      ADMIN_USERNAME: ${ADMIN_USER}
+      ADMIN_PASSWORD: ${{ secret(24) }}
+      PERMISSIONS: ${PERMISSIONS}
+      PUBLIC_ADD_VIEW: "${PUBLIC_ADD ? True : False}"
+      ARCHIVEDOTORG_ENABLED: "${ARCHIVEDOTORG ? True : False}"
+      SEARCH_BACKEND_ENGINE: ${SEARCH}
+      CHROME_ENABLED: "${CHROME ? True : False}"
+    ports: ["5797"]
+    volumes: ["data:/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 5 http://admin.archivebox.localhost:5797/health/ | grep -q OK"]
+      interval: 30s
+      timeout: 20s
+      retries: 15
+      start_period: 60s
+    x-kild:
+      name: ArchiveBox
+      icon: { kind: lucide, value: archive, color: "#7C5CFF" }
+      superuser:
+        title: ArchiveBox admin
+        kind: credentials
+        hint: 'Sign in at /admin/. More users and API keys are made there too.'
+        from:
+          - env: { user: ADMIN_USERNAME, password: ADMIN_PASSWORD }
+      domains:
+        - port: 5797
+volumes:
+  data:
+    x-kild: { size: 50GiB, backup: true }
+x-kild:
+  version: 1
+  id: archivebox
+  title: ArchiveBox
+  description: A self-hosted web archive that saves pages as HTML, screenshots, PDFs and media, with built-in Sonic search and headless Chromium.
+  category: tool
+  tags: [archive, bookmarks, web-archiving, search]
+  icon: { kind: lucide, value: archive, color: "#7C5CFF" }
+  docs: https://github.com/ArchiveBox/ArchiveBox/wiki/Docker
+  order: 71
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "0.9.77"
+      description: Tag of archivebox/archivebox. The collection is migrated on start; back up the data volume before upgrading.
+    - name: ADMIN_USER
+      title: Admin username
+      default: admin
+      pattern: '[A-Za-z0-9@.+_-]+'
+      description: The admin account created on first start, with a generated password.
+    - name: PERMISSIONS
+      title: Who can see snapshots
+      default: private
+      options:
+        - { value: private, label: Private (signed-in users only) }
+        - { value: unlisted, label: Unlisted (direct links work, no public list) }
+        - { value: public, label: Public (anyone can browse the archive) }
+      description: Default visibility of new snapshots. Public lists your archive, and the pages you saved, to anyone with the address.
+    - name: PUBLIC_ADD
+      title: Anyone can add URLs
+      type: boolean
+      default: "false"
+      description: Lets visitors who aren't signed in submit URLs at /add/. Dangerous on a public address; strangers can fill your disk and make the server fetch any page.
+    - name: SEARCH
+      title: Search backend
+      default: sonic
+      options:
+        - { value: sonic, label: Sonic (fast index, built in) }
+        - { value: ripgrep, label: ripgrep (no index, slower on big archives) }
+        - { value: sqlite, label: SQLite FTS5 }
+      description: Full-text search over archived pages.
+    - name: CHROME
+      title: Chromium
+      type: boolean
+      default: "true"
+      description: Screenshots, PDFs and rendered DOM with headless Chromium. Off uses much less memory and CPU; pages are still saved by the extractors that don't need a browser (plain HTML, headers, media).
+    - name: ARCHIVEDOTORG
+      title: Also submit to Archive.org
+      type: boolean
+      default: "true"
+      description: Sends each URL you archive to the Internet Archive's Wayback Machine as well, as the official setup does. Turn it off for private or internal pages.

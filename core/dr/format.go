@@ -284,7 +284,7 @@ func ReadHeader(r io.Reader) (*Header, []byte, *bufio.Reader, error) {
 
 // upgradeCmd is the install command for at least version v.
 func upgradeCmd(v string) string {
-	return "curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --version " + v
+	return "curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --version " + v
 }
 
 // ---- payload: chunked AEAD (age's STREAM construction, with AES-GCM) ----

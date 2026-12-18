@@ -18,7 +18,7 @@
 # workload before the agent.
 [Unit]
 Description=Kild agent (containers, networks, volumes on this node)
-Documentation=https://github.com/lu2000luk/kild
+Documentation=https://github.com/oxums/kild
 Wants=network-online.target
 After=network-online.target
 StartLimitIntervalSec=300

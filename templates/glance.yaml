@@ -1,0 +1,178 @@
+# Glance: a self-hosted dashboard that puts feeds, weather, markets, releases, videos, calendars
+# and service monitors on one fast page.
+# Followed the official docs:
+#   https://github.com/glanceapp/glance#installation                       (image glanceapp/glance, port 8080, config in /app/config/glance.yml)
+#   https://github.com/glanceapp/glance/blob/v0.8.8/docs/configuration.md  (auth with secret-key and users, server.proxied, ${ENV} in the config)
+#   https://github.com/glanceapp/glance/blob/v0.8.8/docs/glance.yml        (the starter pages, used as the default here)
+#   https://github.com/glanceapp/glance/blob/v0.8.8/internal/glance/auth.go (the secret key is 64 bytes, base64)
+# The config file is written at start from variables, so you edit the dashboard in the service's
+# Variables (GLANCE_PAGES holds the pages: section) and redeploy; nothing to mount. Before it, the
+# start command adds server.proxied (Kild's proxy sends X-Forwarded-For, which the login's brute-force
+# block needs) and, when sign-in is on, the auth block with a generated password and secret key.
+# Glance keeps no data, so there is no volume. The image is Alpine, so busybox wget does the health check.
+services:
+  glance:
+    image: glanceapp/glance:${VERSION}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        F=/app/config/glance.yml
+        mkdir -p /app/config
+        printf 'server:\n  proxied: true\n' > "$$F"
+        if [ "$$GLANCE_AUTH" = "true" ]; then
+          printf 'auth:\n  secret-key: "%s"\n  users:\n    %s:\n      password: "%s"\n' "$$GLANCE_SECRET_KEY" "$$GLANCE_USER" "$$GLANCE_PASSWORD" >> "$$F"
+        fi
+        printf '%s\n' "$$GLANCE_PAGES" >> "$$F"
+        exec /app/glance --config "$$F"
+    environment:
+      GLANCE_AUTH: "${AUTH ? true : false}"
+      GLANCE_USER: ${USERNAME}
+      GLANCE_PASSWORD: ${{ secret(24) }}
+      GLANCE_SECRET_KEY: ${{ secret(86, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/") }}==
+      # The pages: section of glance.yml (see the configuration docs for every widget). Don't add
+      # server: or auth: here; the start command writes them.
+      GLANCE_PAGES: |
+        pages:
+          - name: Home
+            columns:
+              - size: small
+                widgets:
+                  - type: calendar
+                    first-day-of-week: monday
+
+                  - type: rss
+                    limit: 10
+                    collapse-after: 3
+                    cache: 12h
+                    feeds:
+                      - url: https://selfh.st/rss/
+                        title: selfh.st
+                        limit: 4
+                      - url: https://ciechanow.ski/atom.xml
+                      - url: https://www.joshwcomeau.com/rss.xml
+                        title: Josh Comeau
+                      - url: https://samwho.dev/rss.xml
+                      - url: https://ishadeed.com/feed.xml
+                        title: Ahmad Shadeed
+
+                  - type: twitch-channels
+                    channels:
+                      - theprimeagen
+                      - j_blow
+                      - giantwaffle
+                      - cohhcarnage
+                      - christitustech
+                      - EJ_SA
+
+              - size: full
+                widgets:
+                  - type: group
+                    widgets:
+                      - type: hacker-news
+                      - type: lobsters
+
+                  - type: videos
+                    channels:
+                      - UCXuqSBlHAE6Xw-yeJA0Tunw # Linus Tech Tips
+                      - UCR-DXc1voovS8nhAvccRZhg # Jeff Geerling
+                      - UCsBjURrPoezykLs9EqgamOA # Fireship
+                      - UCBJycsmduvYEL83R_U4JriQ # Marques Brownlee
+                      - UCHnyfMqiRRG1u-2MsSQLbXA # Veritasium
+
+                  - type: group
+                    widgets:
+                      - type: reddit
+                        subreddit: technology
+                        show-thumbnails: true
+                      - type: reddit
+                        subreddit: selfhosted
+                        show-thumbnails: true
+
+              - size: small
+                widgets:
+                  - type: weather
+                    location: ${WEATHER_LOCATION}
+                    units: ${UNITS}
+                    hour-format: ${HOUR_FORMAT}
+
+                  - type: markets
+                    markets:
+                      - symbol: SPY
+                        name: S&P 500
+                      - symbol: BTC-USD
+                        name: Bitcoin
+                      - symbol: NVDA
+                        name: NVIDIA
+                      - symbol: AAPL
+                        name: Apple
+                      - symbol: MSFT
+                        name: Microsoft
+
+                  - type: releases
+                    cache: 1d
+                    # Without a token GitHub allows 60 requests an hour; add token: with a read-only one to raise it.
+                    repositories:
+                      - glanceapp/glance
+                      - go-gitea/gitea
+                      - immich-app/immich
+                      - syncthing/syncthing
+    ports: ["8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/api/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    x-kild:
+      name: Glance
+      icon: { kind: lucide, value: layout-dashboard, color: "#e0a526" }
+      superuser:
+        title: Glance login
+        kind: credentials
+        when: ${AUTH}
+        hint: 'Sign in on the dashboard. Add more users by editing the start command, or change this password in GLANCE_PASSWORD and redeploy.'
+        from:
+          - env: { user: GLANCE_USER, password: GLANCE_PASSWORD }
+      domains:
+        - port: 8080
+x-kild:
+  version: 1
+  id: glance
+  title: Glance
+  description: A fast self-hosted dashboard for feeds, weather, markets, releases, videos and service monitors, configured from a variable, with a generated login.
+  category: tool
+  tags: [dashboard, homepage, rss, startpage, monitoring]
+  icon: { kind: lucide, value: layout-dashboard, color: "#e0a526" }
+  docs: https://github.com/glanceapp/glance/blob/main/docs/configuration.md
+  order: 60
+  inputs:
+    - name: AUTH
+      title: Require sign-in
+      type: boolean
+      default: "true"
+      description: On, the dashboard asks for a login (generated password). Off, anyone with the address sees it, including any internal links and monitors you add.
+    - name: USERNAME
+      title: Username
+      default: admin
+      pattern: '[A-Za-z0-9_.-]+'
+      when: ${AUTH}
+      description: The login's user name.
+    - name: WEATHER_LOCATION
+      title: Weather location
+      default: London, United Kingdom
+      description: City and country for the weather widget, as Open-Meteo knows it.
+    - name: UNITS
+      title: Units
+      default: metric
+      options: [metric, imperial]
+    - name: HOUR_FORMAT
+      title: Hour format
+      default: 24h
+      options: [24h, 12h]
+    - name: VERSION
+      title: Version
+      default: v0.8.8
+      group: Advanced
+      description: Tag of glanceapp/glance (with the leading v). Read the release notes before a new minor; config keys sometimes change.

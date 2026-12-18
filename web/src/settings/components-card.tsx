@@ -9,7 +9,7 @@
 // "agent" (D76); "Add missing" creates the shipped ones an older install lacks.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Boxes, ChevronRight, Copy, Link2, PackagePlus, Settings2, Star } from "lucide-react";
+import { Boxes, ChevronRight, Copy, Link2, PackagePlus, Plus, Settings2, Star } from "lucide-react";
 import { motion } from "motion/react";
 import type { ReactNode } from "react";
 import { api } from "@/api/api";
@@ -19,24 +19,23 @@ import { secretIsSet } from "@/forms/validate";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
-import { addMissingComponents, AgentPill, componentStateLabel, componentTone, kindLabel } from "@/screens/component-state";
+import { addMissingComponents, AgentPill, agentPoll, componentStateLabel, componentTone, kindLabel } from "@/screens/component-state";
 import { Button } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
 import { settingPath } from "./links";
 
-export const componentsQuery = { queryKey: qk.components, queryFn: () => api.components(), retry: false };
+export const componentsQuery = { queryKey: qk.components, queryFn: () => api.components(), retry: false, refetchInterval: (q: { state: { data?: ComponentInstance[] } }) => agentPoll(q.state.data) };
 
 const dot = (c: ComponentInstance) => (c.enabled ? `var(--color-${componentTone(c.state)})` : "var(--color-old)");
 
 export function ComponentsSettingsCard() {
   const { data, isPending, error } = useQuery(componentsQuery);
   const navigate = useNavigate();
-  const qc = useQueryClient();
-  const addMissing = (
-    <Button size="xs" variant="ghost" icon={PackagePlus} onClick={() => addMissingComponents(qc)}>
-      Add missing
+  const add = (
+    <Button size="xs" variant="ghost" icon={Plus} onClick={() => void navigate({ to: "/components", hash: "add" })}>
+      Add component
     </Button>
   );
   if (isPending)
@@ -50,8 +49,8 @@ export function ComponentsSettingsCard() {
   if (!data?.length)
     return (
       <div className="flex items-center gap-3 px-4 py-2.5">
-        <p className="flex-1 text-xs text-fg-subtle">No component instances yet. Add the ones this build ships that work out of the box.</p>
-        {addMissing}
+        <p className="flex-1 text-xs text-fg-subtle">No component instances yet.</p>
+        {add}
       </div>
     );
   return (
@@ -67,9 +66,7 @@ export function ComponentsSettingsCard() {
         >
           <Boxes size={13} /> All components, lifecycles and defaults <ChevronRight size={13} className="ml-auto" />
         </button>
-        <Tip content="Create every component this build ships that works with its defaults and isn't set up yet (builders, sources, caches…). Safe to repeat.">
-          {addMissing}
-        </Tip>
+        {add}
       </div>
     </div>
   );

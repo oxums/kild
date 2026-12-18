@@ -24,7 +24,7 @@ import { addMember, removeMember, setRole } from "./ops";
 import { card, Chip, Person, RoleSelect, Rows, Section, SkeletonRows } from "./parts";
 import { useMembers, useTeamUsers } from "./queries";
 
-const grid = "grid grid-cols-[minmax(0,1fr)_128px_96px_28px] items-center gap-3";
+const grid = "grid grid-cols-[minmax(0,1fr)_200px_96px_28px] items-center gap-3";
 
 export function MembersTab({ workspaceId, workspaceName, isAdmin, onInvite }: { workspaceId: string; workspaceName: string; isAdmin: boolean; onInvite(): void }) {
   const projects = (useQuery(projectsQuery).data?.projects ?? []).filter((p) => p.workspaceId === workspaceId);
@@ -48,8 +48,11 @@ export function MembersTab({ workspaceId, workspaceName, isAdmin, onInvite }: { 
       title="Members"
       icon={Users}
       headless
-      action={
-        <div className="flex items-center gap-2">
+    >
+      <div className="mb-2 flex items-center gap-2">
+        <span className="text-xs text-fg-subtle tabular">{q.data ? `${q.data.length} ${q.data.length === 1 ? "member" : "members"}` : " "}</span>
+        <span className="flex-1" />
+        <SearchInput value={query} onChange={setQuery} placeholder="Search name or email" aria-label="Search members" className="w-60" />
           <Select
             value={projectId}
             onChange={setProjectId}
@@ -67,13 +70,6 @@ export function MembersTab({ workspaceId, workspaceName, isAdmin, onInvite }: { 
           <Button size="sm" variant="primary" onClick={onInvite} disabled={!canManage}>
             Invite
           </Button>
-        </div>
-      }
-    >
-      <div className="mb-2 flex items-center gap-2">
-        <span className="text-xs text-fg-subtle tabular">{q.data ? `${q.data.length} ${q.data.length === 1 ? "member" : "members"}` : " "}</span>
-        <span className="flex-1" />
-        <SearchInput value={query} onChange={setQuery} placeholder="Search name or email" aria-label="Search members" className="w-60" />
       </div>
       <div className={card}>
         <div className={cn(grid, "h-8 border-b border-line px-4 text-2xs text-fg-subtle")}>

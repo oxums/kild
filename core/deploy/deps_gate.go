@@ -19,6 +19,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -121,7 +122,7 @@ func (e *Engine) checkGate(ctx context.Context, d *domain.Deployment, snap *Snap
 		return true, nil // it moved meanwhile (cancelled, superseded): nothing to wait for here
 	}
 	if err == nil && (first || d.Message != v.Reason) {
-		e.logs(d.ResourceID, d.ID, "system", "Waiting: "+v.Reason)
+		e.logs(d.ResourceID, d.ID, "system", logmark.Step(v.Reason)) // a step: its stopwatch shows how long each wait lasted
 	}
 	return true, err
 }

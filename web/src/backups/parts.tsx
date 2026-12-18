@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { SpinnerClassic } from "@/ui/spinners";
-import { Tip } from "@/ui/tooltip";
+import { Tip, Truncated } from "@/ui/tooltip";
 import { STEP_LABEL, testRunning, toneBg, type Tone } from "./logic";
 import type { Backup, Problem, StepState } from "./types";
 
@@ -160,7 +160,7 @@ export function Stepper({ steps }: { steps: { name: string; state: StepState; me
                 <span className="h-4 font-mono text-2xs text-fg-subtle tabular">{took !== null ? duration(took) : s.state === "running" ? "…" : ""}</span>
               </div>
               {/* The message line is reserved so steps never jump when one arrives. */}
-              <p className="h-4 truncate text-2xs text-fg-subtle">{s.message ?? ""}</p>
+              <Truncated as="p" className="h-4 text-2xs text-fg-subtle">{s.message ?? ""}</Truncated>
             </div>
           </li>
         );

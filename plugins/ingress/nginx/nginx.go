@@ -14,6 +14,7 @@ import (
 
 	rules "github.com/lu2000luk/kild/core/router"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/plugins/ingress/internal/tmpl"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
@@ -36,7 +37,7 @@ func nqv(s, raw string) string {
 
 // Flavor is n/nginx's definition.
 var Flavor = &tmpl.Flavor{
-	ID: ID, DisplayName: "nginx", Icon: "server", Binary: "nginx", Router: "nginx",
+	ID: ID, DisplayName: "nginx", Icon: "server", Binary: "nginx", Requirement: hostreq.Nginx, Router: "nginx",
 	Description: "Kild's routes, rules and certificates served by nginx, from templates you can edit.",
 	Templates:   templates,
 	Funcs: template.FuncMap{"nq": nq, "nqv": nqv,

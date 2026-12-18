@@ -19,7 +19,7 @@ import (
 
 func TestSpecRoundTripKeepsTheServiceSpec(t *testing.T) {
 	r := &domain.Resource{Kind: domain.KindFunction, Spec: json.RawMessage(`{"config":{"cpuLimit":1}}`)}
-	sp := Starter(true, "", false, "")
+	sp := Starter("hello", true, "", false, "")
 	sp.Schedules = []Schedule{{Cron: "*/5 * * * *"}}
 	if err := Put(r, sp); err != nil {
 		t.Fatal(err)
@@ -28,7 +28,7 @@ func TestSpecRoundTripKeepsTheServiceSpec(t *testing.T) {
 		t.Errorf("Put dropped the rest of the spec: %s", r.Spec)
 	}
 	got := Of(r)
-	if got.Entry != "index.ts" || len(got.Files) != 1 || got.Schedules[0].Cron != "*/5 * * * *" {
+	if got.Entry != "index.ts" || len(got.Files) != 3 || got.Schedules[0].Cron != "*/5 * * * *" {
 		t.Errorf("round trip: %+v", got)
 	}
 	if Of(&domain.Resource{}).Tier != "" {
@@ -122,16 +122,16 @@ func TestTokenAndSchedule(t *testing.T) {
 }
 
 func TestStarters(t *testing.T) {
-	if sp := Starter(true, "", false, ""); sp.Entry != "index.ts" || !strings.Contains(sp.Files[0].Content, "async scheduled") {
+	if sp := Starter("hello", true, "", false, ""); sp.Entry != "index.ts" || !strings.Contains(sp.Files[0].Content, "async scheduled") {
 		t.Errorf("isolate starter %+v", sp)
 	}
-	if sp := Starter(false, "python", true, ""); sp.Preset != "python" || sp.Entry != "main.py" || !strings.Contains(sp.Files[0].Content, "from kild import Response") {
+	if sp := Starter("hello", false, "python", true, ""); sp.Preset != "python" || sp.Entry != "main.py" || !strings.Contains(sp.Files[0].Content, "from kild import Response") {
 		t.Errorf("python starter %+v", sp)
 	}
-	if sp := Starter(false, "", true, ""); sp.Preset != "node" || sp.Entry != "index.js" {
+	if sp := Starter("hello", false, "", true, ""); sp.Preset != "node" || sp.Entry != "index.js" {
 		t.Errorf("default source starter %+v", sp)
 	}
-	if sp := Starter(false, "", false, "ghcr.io/a/b:1"); sp.Image != "ghcr.io/a/b:1" || len(sp.Files) != 0 {
+	if sp := Starter("hello", false, "", false, "ghcr.io/a/b:1"); sp.Image != "ghcr.io/a/b:1" || len(sp.Files) != 0 {
 		t.Errorf("image starter %+v", sp)
 	}
 }

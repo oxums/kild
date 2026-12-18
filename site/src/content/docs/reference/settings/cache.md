@@ -28,7 +28,7 @@ sidebar:
 
 **Image store timeout** · _advanced_
 
-How long listing or pruning the node's images may take before the request gives up.
+How long listing the node's images, or removing one of them, may take before Kild gives up.
 
 | | |
 |---|---|

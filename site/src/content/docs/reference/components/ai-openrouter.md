@@ -27,7 +27,7 @@ Set on the component instance (Settings › Components).
 |---|---|---|---|
 | `apiKey` | string | _secret_ | API key: An OpenRouter key (openrouter.ai/keys). Stored sealed. People can also bring their own key in Settings → AI. |
 | `baseUrl` | string | `"https://openrouter.ai/api/v1"` | API URL: Up to and including /api/v1. |
-| `appUrl` | string | `"https://github.com/lu2000luk/kild"` | App URL: Sent as HTTP-Referer: who the requests come from in OpenRouter's rankings and your activity. Empty: not sent. (advanced) |
+| `appUrl` | string | `"https://github.com/oxums/kild"` | App URL: Sent as HTTP-Referer: who the requests come from in OpenRouter's rankings and your activity. Empty: not sent. (advanced) |
 | `appName` | string | `"Kild"` | App name: Sent as X-OpenRouter-Title (and X-Title). Empty: not sent. (advanced) |
 | `headers` | array | `[]` | Extra headers (advanced) |
 | `headers[].name` | string | — |  |

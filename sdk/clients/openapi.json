@@ -43,6 +43,86 @@
         ],
         "type": "object"
       },
+      "Defaults": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu": {
+            "format": "double",
+            "type": "number"
+          },
+          "image": {
+            "type": "string"
+          },
+          "memoryBytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "morePresets": {
+            "description": "sandbox.image.more_presets: images listed under View other presets.",
+            "items": {
+              "$ref": "#/components/schemas/ImagePreset"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "network": {
+            "type": "string"
+          },
+          "presets": {
+            "description": "sandbox.image.presets: images offered in one click.",
+            "items": {
+              "$ref": "#/components/schemas/ImagePreset"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "timeoutSeconds": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "presets",
+          "morePresets",
+          "image",
+          "cpu",
+          "memoryBytes",
+          "network",
+          "timeoutSeconds"
+        ],
+        "type": "object"
+      },
+      "Dependent": {
+        "additionalProperties": false,
+        "properties": {
+          "condition": {
+            "description": "What it waits for: started, healthy or completed (empty: healthy).",
+            "type": "string"
+          },
+          "icon": {
+            "$ref": "#/components/schemas/Icon"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
       "ErrorDetail": {
         "additionalProperties": false,
         "properties": {
@@ -324,6 +404,60 @@
         ],
         "type": "object"
       },
+      "Icon": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "ImagePreset": {
+        "additionalProperties": false,
+        "properties": {
+          "image": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "image"
+        ],
+        "type": "object"
+      },
+      "ListeningPort": {
+        "additionalProperties": false,
+        "properties": {
+          "exposed": {
+            "type": "boolean"
+          },
+          "loopback": {
+            "description": "Only on 127.0.0.1 or ::1: the router cannot reach it. Make the app listen on 0.0.0.0 (e.g. --host 0.0.0.0).",
+            "type": "boolean"
+          },
+          "port": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "port",
+          "loopback",
+          "exposed"
+        ],
+        "type": "object"
+      },
       "MkdirInBody": {
         "additionalProperties": false,
         "properties": {
@@ -367,6 +501,36 @@
         ],
         "type": "object"
       },
+      "PortExpose": {
+        "additionalProperties": false,
+        "properties": {
+          "domain": {
+            "description": "Also serve it on this custom domain (CNAME it to the generated host).",
+            "maxLength": 253,
+            "type": "string"
+          },
+          "port": {
+            "description": "The port the app listens on inside the sandbox (on 0.0.0.0 or ::, not 127.0.0.1).",
+            "format": "int64",
+            "maximum": 65535,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "public": {
+            "description": "Default: sandbox.ports.visibility (private).",
+            "type": "boolean"
+          },
+          "via": {
+            "description": "Publish it through router, an n/cf instance (a name under its wildcard, through Cloudflare Tunnel) or an n/ts instance (a Tailscale Service on your tailnet). Default: net.publish.sandbox_ports, else net.publish.via. Exposing an exposed port again with another via moves it.",
+            "maxLength": 128,
+            "type": "string"
+          }
+        },
+        "required": [
+          "port"
+        ],
+        "type": "object"
+      },
       "Problem": {
         "additionalProperties": false,
         "properties": {
@@ -378,6 +542,16 @@
             "description": "For changeset conflicts: each clashing JSON Pointer with base, head and mine values.",
             "items": {
               "$ref": "#/components/schemas/Conflict"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "dependents": {
+            "description": "For has_dependents: the resources that wait for the one being deleted (dependsOn).",
+            "items": {
+              "$ref": "#/components/schemas/Dependent"
             },
             "type": [
               "array",
@@ -557,6 +731,16 @@
             "format": "date-time",
             "type": "string"
           },
+          "ports": {
+            "description": "Its exposed ports (POST /v1/sandboxes/{id}/ports).",
+            "items": {
+              "$ref": "#/components/schemas/SandboxPort"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "projectId": {
             "type": "string"
           },
@@ -604,7 +788,7 @@
         "additionalProperties": false,
         "properties": {
           "cpu": {
-            "description": "vCPUs. Default: sandbox.cpu.default; at most sandbox.cpu.max.",
+            "description": "vCPUs. Default: sandbox.cpu.default (with snapshot: the snapshot's); at most sandbox.cpu.max.",
             "format": "double",
             "minimum": 0,
             "type": "number"
@@ -613,7 +797,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Environment variables of its main process and every command.",
+            "description": "Environment variables of its main process and every command. With snapshot: every command gets them, but the restored main process keeps the environment it was saved with.",
             "type": "object"
           },
           "image": {
@@ -622,7 +806,7 @@
             "type": "string"
           },
           "memoryBytes": {
-            "description": "Default: sandbox.memory.default; at most sandbox.memory.max.",
+            "description": "Default: sandbox.memory.default (with snapshot: the snapshot's, and never less); at most sandbox.memory.max.",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -640,7 +824,7 @@
             "type": "string"
           },
           "network": {
-            "description": "Default: sandbox.network.",
+            "description": "Default: sandbox.network (with snapshot: the snapshot's; a snapshot saved with none cannot start networked, nor the other way round).",
             "enum": [
               "isolated",
               "private",
@@ -740,6 +924,10 @@
       "SandboxList": {
         "additionalProperties": false,
         "properties": {
+          "defaults": {
+            "$ref": "#/components/schemas/Defaults",
+            "description": "What a create that names nothing gets here (sandbox.image, sandbox.cpu.default, sandbox.memory.default, sandbox.network, sandbox.timeout)."
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/Sandbox"
@@ -751,7 +939,330 @@
           }
         },
         "required": [
+          "items",
+          "defaults"
+        ],
+        "type": "object"
+      },
+      "SandboxListening": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ListeningPort"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
           "items"
+        ],
+        "type": "object"
+      },
+      "SandboxMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "cpu": {
+            "description": "Cores in use.",
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "ioRead": {
+            "description": "Disk bytes/s read.",
+            "items": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "ioWrite": {
+            "description": "Disk bytes/s written.",
+            "items": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "live": {
+            "description": "It reported stats within telemetry.live.max_age.",
+            "type": "boolean"
+          },
+          "mem": {
+            "description": "Memory in use, bytes.",
+            "items": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "memLimit": {
+            "description": "Its memory limit, bytes (0: not reported yet).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pids": {
+            "description": "Processes and threads.",
+            "items": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Why there is no history, and what to do.",
+            "type": "string"
+          },
+          "rx": {
+            "description": "Network bytes/s received.",
+            "items": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "t": {
+            "description": "Sample times, ms since epoch (120 over the range).",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tx": {
+            "description": "Network bytes/s sent.",
+            "items": {
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "t",
+          "cpu",
+          "mem",
+          "rx",
+          "tx",
+          "ioRead",
+          "ioWrite",
+          "pids",
+          "memLimit",
+          "live"
+        ],
+        "type": "object"
+      },
+      "SandboxPort": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "domain": {
+            "description": "A custom domain that serves it too. It needs a CNAME record to host; the router gets its certificate as for a service's custom domain.",
+            "type": "string"
+          },
+          "error": {
+            "description": "What the router reported when it was last provisioned.",
+            "type": "string"
+          },
+          "host": {
+            "description": "Its generated host: sandbox.ports.host_pattern under the base of the publisher it was made for (via).",
+            "type": "string"
+          },
+          "message": {
+            "description": "What is wrong and how to fix it, or what it waits for.",
+            "type": "string"
+          },
+          "port": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "public": {
+            "description": "false: requests need the sandbox's access token.",
+            "type": "boolean"
+          },
+          "router": {
+            "description": "The router (ingress instance) that serves it.",
+            "type": "string"
+          },
+          "state": {
+            "description": "ready: the router serves it. paused: the sandbox is paused and the URL shows an Offline page. provisioning: it opens once the sandbox runs.",
+            "enum": [
+              "provisioning",
+              "ready",
+              "paused",
+              "error"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "https://<host>.",
+            "type": "string"
+          },
+          "via": {
+            "description": "The publisher its host was made for (D126): router, or an n/cf or n/ts instance id. Empty: router (made before D126).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "port",
+          "host",
+          "url",
+          "public",
+          "state",
+          "router",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "SandboxPortExposed": {
+        "additionalProperties": false,
+        "properties": {
+          "accessToken": {
+            "description": "Private ports: send it in the X-Kild-Access-Token header.",
+            "type": "string"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "domain": {
+            "description": "A custom domain that serves it too. It needs a CNAME record to host; the router gets its certificate as for a service's custom domain.",
+            "type": "string"
+          },
+          "error": {
+            "description": "What the router reported when it was last provisioned.",
+            "type": "string"
+          },
+          "host": {
+            "description": "Its generated host: sandbox.ports.host_pattern under the base of the publisher it was made for (via).",
+            "type": "string"
+          },
+          "message": {
+            "description": "What is wrong and how to fix it, or what it waits for.",
+            "type": "string"
+          },
+          "openUrl": {
+            "description": "The URL to open in a browser: for a private port it carries ?kild_token=, which sets a cookie and lets that browser in.",
+            "type": "string"
+          },
+          "port": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "public": {
+            "description": "false: requests need the sandbox's access token.",
+            "type": "boolean"
+          },
+          "router": {
+            "description": "The router (ingress instance) that serves it.",
+            "type": "string"
+          },
+          "state": {
+            "description": "ready: the router serves it. paused: the sandbox is paused and the URL shows an Offline page. provisioning: it opens once the sandbox runs.",
+            "enum": [
+              "provisioning",
+              "ready",
+              "paused",
+              "error"
+            ],
+            "type": "string"
+          },
+          "url": {
+            "description": "https://<host>.",
+            "type": "string"
+          },
+          "via": {
+            "description": "The publisher its host was made for (D126): router, or an n/cf or n/ts instance id. Empty: router (made before D126).",
+            "type": "string"
+          }
+        },
+        "required": [
+          "openUrl",
+          "port",
+          "host",
+          "url",
+          "public",
+          "state",
+          "router",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "SandboxPortList": {
+        "additionalProperties": false,
+        "properties": {
+          "accessToken": {
+            "description": "Private ports let in requests with this in the X-Kild-Access-Token header, or browsers that opened <url>?kild_token=<this> once (it sets a cookie).",
+            "type": "string"
+          },
+          "defaultPublic": {
+            "description": "sandbox.ports.visibility is public: a port exposed without public is public.",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/SandboxPort"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "max": {
+            "description": "sandbox.ports.max_per_sandbox.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "max",
+          "defaultPublic"
         ],
         "type": "object"
       },
@@ -780,6 +1291,10 @@
             "type": "string"
           },
           "image": {
+            "type": "string"
+          },
+          "imageDigest": {
+            "description": "The image it was saved with (sha256:…), which a sandbox started from it runs even when the tag moved. Empty when the backend did not report it (older snapshots).",
             "type": "string"
           },
           "memoryBytes": {
@@ -983,14 +1498,18 @@
             }
           },
           {
-            "description": "Answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated.",
+            "description": "true: answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated.",
             "explode": false,
             "in": "query",
             "name": "wait",
             "schema": {
-              "default": true,
-              "description": "Answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated.",
-              "type": "boolean"
+              "default": "true",
+              "description": "true: answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated.",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "type": "string"
             }
           }
         ],
@@ -1944,6 +2463,66 @@
         ]
       }
     },
+    "/v1/sandboxes/{id}/metrics": {
+      "get": {
+        "description": "CPU, memory, network, disk I/O and processes, 120 points over the range, from the telemetry store. Live samples arrive every telemetry.collect.stats_interval on env.<id>.metrics (resource id: the sandbox id).",
+        "operationId": "sandbox-metrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "How far back.",
+            "explode": false,
+            "in": "query",
+            "name": "range",
+            "schema": {
+              "default": "5m",
+              "description": "How far back.",
+              "enum": [
+                "1m",
+                "5m",
+                "10m",
+                "30m",
+                "1h"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxMetrics"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Metric history of a sandbox",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
     "/v1/sandboxes/{id}/pause": {
       "post": {
         "description": "Saves its memory and files (a checkpoint) and stops it: nothing runs, resume brings it back exactly where it was. Needs a backend that checkpoints (c/gvisor).",
@@ -1983,6 +2562,190 @@
           }
         },
         "summary": "Pause a sandbox",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/sandboxes/{id}/ports": {
+      "get": {
+        "description": "Each with its URL and state, and the sandbox's access token for private ones. Live: sandbox.updated on env.<id> carries the ports (not the token).",
+        "operationId": "list-sandbox-ports",
+        "parameters": [
+          {
+            "description": "Object id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Object id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxPortList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List a sandbox's exposed ports",
+        "tags": [
+          "Sandboxes"
+        ]
+      },
+      "post": {
+        "description": "Puts the port on https://<sandbox.ports.host_pattern>.<ui.forms.domains.base> (E2B's getHost) and answers once the router serves it: no deploy. Exposing an exposed port again changes its domain and access. Private (the default, sandbox.ports.visibility) needs the access token: header X-Kild-Access-Token, or open openUrl in a browser once. The route goes while the sandbox is paused and comes back on resume. At most sandbox.ports.max_per_sandbox. Needs the editor role.",
+        "operationId": "expose-sandbox-port",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PortExpose"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxPortExposed"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Expose a sandbox port",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/sandboxes/{id}/ports/listening": {
+      "get": {
+        "description": "TCP ports something listens on (read from /proc/net/tcp and tcp6 with a command), whether only on loopback (the router cannot reach those) and whether they are exposed. The Ports tab suggests exposing them. Needs the editor role (it runs a command).",
+        "operationId": "list-sandbox-listening-ports",
+        "parameters": [
+          {
+            "description": "Object id.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "description": "Object id.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxListening"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "List the ports listening inside a sandbox",
+        "tags": [
+          "Sandboxes"
+        ]
+      }
+    },
+    "/v1/sandboxes/{id}/ports/{port}": {
+      "delete": {
+        "description": "Takes it off its host (and custom domain) now. The app inside keeps running. Needs the editor role.",
+        "operationId": "unexpose-sandbox-port",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "port",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Stop exposing a sandbox port",
         "tags": [
           "Sandboxes"
         ]

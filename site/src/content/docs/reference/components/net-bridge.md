@@ -18,7 +18,7 @@ One Linux bridge per environment, a namespace per workload, internal DNS, isolat
 | Contracts | network 1.0 |
 | Provides | `netns`, `ipv4`, `ipv6`, `dns`, `traffic-counters`, `limits`, `egress.direct`, `egress.allowlist`, `egress.paths` |
 | Live reload | yes: config changes apply without a restart |
-| Docs | <https://github.com/lu2000luk/kild/blob/master/docs/06-networking.md> |
+| Docs | <https://github.com/oxums/kild/blob/master/docs/06-networking.md> |
 
 ## Configuration
 

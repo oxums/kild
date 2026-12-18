@@ -98,11 +98,12 @@ export function RunView({ s }: { s: Sandbox }) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
+    <div className="flex h-full min-h-0 flex-col gap-2 p-3">
+      <div className="relative flex min-h-0 flex-1 flex-col">
       <pre
         ref={out}
         aria-live="polite"
-        className="k-term min-h-0 flex-1 overflow-auto rounded-[12px] bg-bg p-3 font-mono text-[12.5px] leading-[1.45] whitespace-pre-wrap shadow-[0_0_0_1px_var(--color-line)]"
+        className="k-term min-h-0 flex-1 overflow-auto rounded-[12px] bg-bg p-3 pb-9 font-mono text-[12.5px] leading-[1.45] whitespace-pre-wrap shadow-[0_0_0_1px_var(--color-line)]"
         data-testid="sandbox-run-output"
       >
         {parts.length === 0 && !running ? (
@@ -115,11 +116,11 @@ export function RunView({ s }: { s: Sandbox }) {
           ))
         )}
       </pre>
-      {/* The result line keeps its height: the exit badge and the error swap in place, nothing below moves. */}
-      <div className="flex h-6 items-center gap-2 text-[12px]">
+      {/* The result floats in the output's corner: the badge and the error swap in place, nothing moves. */}
+      <div className="pointer-events-none absolute right-2 bottom-2 flex max-w-[70%] items-center gap-2 text-[12px] [&>*]:pointer-events-auto">
         <AnimatePresence mode="popLayout" initial={false}>
           {running ? (
-            <motion.span key="run" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={spring} className="flex items-center gap-1.5 text-fg-muted">
+            <motion.span key="run" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0 }} transition={spring} className="flex items-center gap-1.5 rounded-full bg-surface-3 px-2 leading-5 text-fg-muted">
               <SpinnerScan size={13} /> Running…
             </motion.span>
           ) : exit ? (
@@ -134,11 +135,12 @@ export function RunView({ s }: { s: Sandbox }) {
               {exit.timedOut ? "timed out (124)" : `exit ${exit.code}`} · {Math.round(exit.ms)} ms
             </motion.span>
           ) : error ? (
-            <motion.span key="err" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="truncate text-danger" title={error}>
+            <motion.span key="err" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="truncate rounded-full bg-surface-3 px-2 leading-5 text-danger shadow-pop" title={error}>
               {error}
             </motion.span>
           ) : null}
         </AnimatePresence>
+      </div>
       </div>
       <form
         className="flex items-center gap-2"
@@ -147,7 +149,7 @@ export function RunView({ s }: { s: Sandbox }) {
           void run();
         }}
       >
-        <div className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg bg-surface px-3 font-mono text-[13px] shadow-[0_0_0_1px_var(--color-line)] focus-within:shadow-[0_0_0_2px_var(--color-accent)]">
+        <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md bg-surface px-3 font-mono text-[13px] shadow-[0_0_0_1px_var(--color-line)] focus-within:shadow-[0_0_0_2px_var(--color-accent)]">
           <span className="text-fg-subtle select-none">$</span>
           <input
             aria-label="Command"
@@ -168,11 +170,11 @@ export function RunView({ s }: { s: Sandbox }) {
           />
         </div>
         {running ? (
-          <Button size="sm" icon={Square} onClick={() => abort.current?.abort()}>
+          <Button size="md" icon={Square} onClick={() => abort.current?.abort()}>
             Stop
           </Button>
         ) : (
-          <Button size="sm" variant="primary" type="submit" icon={CornerDownLeft} disabled={!cmd.trim() || !!blocked}>
+          <Button size="md" variant="primary" type="submit" icon={CornerDownLeft} disabled={!cmd.trim() || !!blocked}>
             Run
           </Button>
         )}

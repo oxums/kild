@@ -12,11 +12,14 @@ import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { cleanMountPath, freeMountPath, mountPathError, volumeIn } from "./attach";
+import { dependentsFirst, dependentsOf } from "./dependents";
+import { confirmDependents } from "./DependentsPrompt";
 import { sizeChoices } from "./volume-sizes";
 
 export const view = (envId: ID) => queryClient.getQueryData<EnvironmentView>(qk.env(envId));
 export const resourceOf = (envId: ID, id: ID) => view(envId)?.resources.find((r) => r.id === id);
-const names = (envId: ID, ids: ID[]) => ids.map((id) => resourceOf(envId, id)?.name ?? id);
+// volumeIn: an attached volume (a tab, not a resource of the view) still has a name.
+const names = (envId: ID, ids: ID[]) => ids.map((id) => resourceOf(envId, id)?.name ?? volumeIn(view(envId), id)?.volume.name ?? id);
 
 function patch(envId: ID, f: (v: EnvironmentView) => EnvironmentView) {
   queryClient.setQueryData<EnvironmentView>(qk.env(envId), (v) => (v ? f(v) : v));
@@ -98,6 +101,8 @@ export async function attachVolume(envId: ID, serviceId: ID, volumeId: ID, at?: 
   const r = resourceOf(envId, serviceId);
   const v = resourceOf(envId, volumeId);
   if (!r || v?.kind !== "volume") return;
+  const has = r.volumes.find((x) => x.id === volumeId);
+  if (has) return void toast({ title: `${v.name} is already attached to ${r.name}`, description: `Mounted at ${has.mountPath}. Nothing to change.`, tone: "info" });
   const no = cannotAttach(envId, serviceId);
   if (no) return void toast({ title: `Can't attach ${v.name}`, description: no, tone: "danger" });
   const mountPath =
@@ -298,27 +303,37 @@ export async function createVolume(envId: ID, o: { name: string; sizeBytes: numb
 /**
  * Stage deleting resources, with Undo. No confirmation here: nothing is lost
  * until Deploy, which asks for the typed confirmation (panel/ops applyOrConfirm).
+ * When others wait for one of them (dependsOn), asks first whether to drop that
+ * dependency too (else the deploy would fail); Undo restores both.
  */
 export async function remove(envId: ID, ids: ID[]) {
   if (!ids.length) return;
   const list = names(envId, ids);
   const one = ids.length === 1;
+  const resources = view(envId)?.resources ?? [];
+  const dependents = dependentsOf(resources, ids);
+  if (dependents.length && !(await confirmDependents(list, dependents))) return;
   let last: Changeset | null = null;
-  for (const id of ids) {
+  for (const id of dependentsFirst(resources, ids)) {
     try {
-      last = await staged(envId, "Couldn't stage the delete", () => api.stageDelete(envId, id));
+      last = await staged(envId, "Couldn't stage the delete", () => api.stageDelete(envId, id, { removeDependencies: dependents.length > 0 }));
     } catch {
       return;
     }
   }
   const changeIds = (last?.changes ?? []).filter((c) => c.op === "delete" && ids.includes(c.resourceId)).map((c) => c.id);
+  const n = dependents.length;
+  // Their dependency arrows go; a deleted attached volume is detached from its service server-side.
+  if (n || ids.some((id) => attachedVolume(envId, id))) void queryClient.invalidateQueries({ queryKey: qk.env(envId) });
   toast({
     title: one ? `${list[0]} will be deleted` : `${ids.length} services will be deleted`,
-    description: "Staged. Deploy to apply.",
+    description: n ? `${n === 1 ? dependents[0]!.resource.name : `${n} services`} no longer ${n === 1 ? "waits" : "wait"} for ${one ? "it" : "them"}. Staged. Deploy to apply.` : "Staged. Deploy to apply.",
     undo: changeIds.length
       ? async () => {
           let cs: Changeset | null = null;
           for (const c of changeIds) cs = await api.discardChange(envId, c);
+          // Then the dependencies, as they were (their targets exist again).
+          for (const d of dependents) cs = await api.stageUpdate(envId, d.resource.id, { dependsOn: d.before });
           setChangeset(envId, cs);
           void queryClient.invalidateQueries({ queryKey: qk.env(envId) }); // the draft is merged into resources: refetch them too
         }
@@ -416,7 +431,7 @@ export function restart(envId: ID, ids: ID[]) {
   });
 }
 
-const wasLive = new Set(["active", "removed", "draining", "sleeping"]);
+const wasLive = new Set(["active", "removed", "draining", "sleeping", "paused"]);
 
 export async function rollback(envId: ID, id: ID) {
   const r = resourceOf(envId, id);

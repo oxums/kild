@@ -1,0 +1,171 @@
+# Activepieces: no-code automation (a Zapier alternative) with hundreds of pieces, AI agents and
+# MCP servers, on PostgreSQL (pgvector) and Redis.
+# Followed the official docs:
+#   https://github.com/activepieces/activepieces/blob/main/docker-compose.yml   (image ghcr.io/activepieces/activepieces, port 80,
+#                                                                                 pgvector/pgvector Postgres, Redis, cache in
+#                                                                                 /usr/src/app/cache, AP_CONTAINER_TYPE)
+#   https://github.com/activepieces/activepieces/blob/main/.env.example         (AP_ENGINE_EXECUTABLE_PATH, AP_ENVIRONMENT, timeouts,
+#                                                                                 poll interval, templates source)
+#   https://www.activepieces.com/docs/install/configuration/environment-variables
+#                                                                                (AP_FRONTEND_URL, AP_ENCRYPTION_KEY and AP_JWT_SECRET
+#                                                                                 as 32 hex characters, AP_POSTGRES_URL, AP_REDIS_URL,
+#                                                                                 AP_EXECUTION_MODE, AP_WORKER_CONCURRENCY, AP_SMTP_*)
+#   https://github.com/activepieces/activepieces/blob/main/Dockerfile           (curl is in the image, for the healthcheck)
+# One container runs the app and the worker (AP_CONTAINER_TYPE WORKER_AND_APP, the default)
+# instead of the compose file's app plus five worker replicas; AP_WORKER_CONCURRENCY sets how many
+# flows it runs at once (5, like the five workers). Postgres is pgvector on PostgreSQL 17 (the
+# compose file uses pg14) so the vector extension is there.
+#   https://www.activepieces.com/docs/install/architecture/sandboxing          (SANDBOX_CODE_ONLY: V8 isolates, no privileges)
+# Code steps run in V8 isolates (SANDBOX_CODE_ONLY, the mode that page recommends) rather than
+# .env.example's UNSANDBOXED; the process sandboxes need CAP_SYS_ADMIN, which Kild doesn't grant.
+# The first account registered becomes the platform admin.
+services:
+  activepieces:
+    image: ghcr.io/activepieces/activepieces:${VERSION}
+    environment:
+      AP_CONTAINER_TYPE: WORKER_AND_APP
+      AP_ENGINE_EXECUTABLE_PATH: dist/packages/engine/main.js
+      AP_ENVIRONMENT: prod
+      AP_FRONTEND_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      AP_ENCRYPTION_KEY: ${{ secret(32, "0123456789abcdef") }}
+      AP_JWT_SECRET: ${{ secret(32, "0123456789abcdef") }}
+      AP_POSTGRES_URL: ${{ postgres.DATABASE_URL }}
+      AP_REDIS_URL: ${{ redis.REDIS_URL }}
+      AP_EXECUTION_MODE: ${EXECUTION_MODE}
+      AP_WORKER_CONCURRENCY: ${CONCURRENCY}
+      AP_FLOW_TIMEOUT_SECONDS: ${FLOW_TIMEOUT}
+      AP_WEBHOOK_TIMEOUT_SECONDS: "30"
+      AP_TRIGGER_DEFAULT_POLL_INTERVAL: "5"
+      AP_TELEMETRY_ENABLED: ${TELEMETRY}
+      AP_TEMPLATES_SOURCE_URL: https://cloud.activepieces.com/api/v1/flow-templates
+      AP_SMTP_HOST: ${SMTP_HOST}
+      AP_SMTP_PORT: ${SMTP_PORT}
+      AP_SMTP_USERNAME: ${SMTP_USER}
+      AP_SMTP_PASSWORD: ${SMTP_PASSWORD}
+      AP_SMTP_SENDER_EMAIL: ${SMTP_FROM}
+      AP_SMTP_SENDER_NAME: Activepieces
+    ports: ["80"]
+    volumes: ["cache:/usr/src/app/cache"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:80/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 90s
+    x-kild:
+      name: Activepieces
+      icon: { kind: lucide, value: workflow, color: "#8142e3" }
+      superuser:
+        title: Activepieces platform admin
+        kind: url
+        hint: 'The first account registered becomes the platform admin. Register it soon after the first deploy: until then anyone who finds the address can.'
+        from:
+          - value: { url: /sign-up }
+      domains:
+        - port: 80
+      exports:
+        # Webhook triggers are called at <this>/api/v1/webhooks/<flow id>.
+        ACTIVEPIECES_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+  postgres:
+    image: pgvector/pgvector:${PGVECTOR_VERSION}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${{ secret(32) }}
+      POSTGRES_DB: activepieces
+      PGDATA: /var/lib/postgresql/data/pgdata
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      start_period: 30s
+    x-kild:
+      name: Postgres
+      kind: database
+      icon: { kind: svgl, value: postgresql }
+      engine: postgres
+      port: 5432
+      superuser:
+        title: Postgres root login
+        kind: credentials
+        hint: 'The Data tab signs in with it already; use it for your own client.'
+        from:
+          - env: { user: POSTGRES_USER, password: POSTGRES_PASSWORD }
+      exports:
+        PGHOST: ${{ KILD_PRIVATE_DOMAIN }}
+        PGPORT: "5432"
+        PGUSER: ${{ POSTGRES_USER }}
+        PGPASSWORD: ${{ POSTGRES_PASSWORD }}
+        PGDATABASE: ${{ POSTGRES_DB }}
+        DATABASE_URL: postgresql://${{ POSTGRES_USER }}:${{ POSTGRES_PASSWORD }}@${{ KILD_PRIVATE_DOMAIN }}:5432/${{ POSTGRES_DB }}
+      backup:
+        dump: [sh, -c, 'pg_dump --format=custom --no-owner -U "$$POSTGRES_USER" "$$POSTGRES_DB"']
+        restore: [sh, -c, 'pg_restore --clean --if-exists --no-owner -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+  redis:
+    image: redis:8-alpine
+volumes:
+  cache:
+    x-kild: { size: 5GiB }
+  db:
+    x-kild: { backup: true }
+x-kild:
+  version: 1
+  id: activepieces
+  title: Activepieces
+  description: No-code automation with hundreds of pieces, AI agents and MCP servers, on PostgreSQL 17 (pgvector) and Redis.
+  category: starter
+  tags: [automation, workflow, no-code, ai, mcp, zapier]
+  icon: { kind: lucide, value: workflow, color: "#8142e3" }
+  docs: https://www.activepieces.com/docs/install/options/docker-compose
+  order: 74
+  inputs:
+    - name: CONCURRENCY
+      title: Flows at once
+      type: number
+      min: 1
+      max: 50
+      default: "5"
+      description: How many flow runs the worker processes in parallel (AP_WORKER_CONCURRENCY). Each takes memory; raise the service's memory with it.
+    - name: EXECUTION_MODE
+      title: Code step sandbox
+      default: SANDBOX_CODE_ONLY
+      options:
+        - { value: SANDBOX_CODE_ONLY, label: V8 isolate (recommended) }
+        - { value: UNSANDBOXED, label: None (code steps see the server) }
+      description: 'In an isolate, code steps get 128 MB and no require(), so no npm packages. Unsandboxed code steps can use packages but can read this container''s variables and files: choose it only when everyone who builds flows is trusted.'
+      link: https://www.activepieces.com/docs/install/architecture/sandboxing
+    - name: SMTP_HOST
+      title: SMTP host
+      group: Email
+      placeholder: smtp.example.com
+      description: Optional. For invitations, password resets and flow failure alerts. Mail is sent only when host, port, user and password are all set.
+    - { name: SMTP_PORT, title: SMTP port, group: Email, type: number, default: "587", when: "${SMTP_HOST}" }
+    - { name: SMTP_USER, title: SMTP user, group: Email, when: "${SMTP_HOST}" }
+    - { name: SMTP_PASSWORD, title: SMTP password, group: Email, type: secret, when: "${SMTP_HOST}" }
+    - { name: SMTP_FROM, title: From address, group: Email, placeholder: automations@example.com, when: "${SMTP_HOST}" }
+    - name: FLOW_TIMEOUT
+      title: Flow timeout
+      type: number
+      min: 30
+      max: 86400
+      unit: s
+      default: "600"
+      group: Advanced
+      description: Longest a single flow run may take (AP_FLOW_TIMEOUT_SECONDS).
+    - name: TELEMETRY
+      title: Send usage analytics
+      type: boolean
+      default: "false"
+      group: Advanced
+      description: Product analytics sent to Activepieces (AP_TELEMETRY_ENABLED).
+    - name: VERSION
+      title: Version
+      default: 0.95.0
+      group: Advanced
+      description: Tag of ghcr.io/activepieces/activepieces. Migrations run on start; back up the database before upgrading.
+    - name: PGVECTOR_VERSION
+      title: pgvector version
+      default: 1.0.0-pg17
+      group: Advanced
+      description: Tag of pgvector/pgvector. Keep the -pg17 suffix; a new Postgres major needs a dump and restore.

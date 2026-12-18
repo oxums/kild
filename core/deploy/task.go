@@ -94,7 +94,9 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		spec.Labels[LabelCron], spec.Labels[LabelTask] = "1", t.Kind
 		spec.Health, spec.Ports = nil, nil
 		if t.Command != "" {
-			spec.Process = &containerv1.Process{Command: []string{"/bin/sh", "-c", t.Command}}
+			p := shellProcess(t.Command)
+			p.User = spec.GetProcess().GetUser() // keep runAsUser
+			spec.Process = p
 		}
 		// The fake backend runs nothing: make its one-off runs end like a
 		// short command would ("exit N" at the end sets the code). Real

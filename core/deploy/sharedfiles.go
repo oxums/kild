@@ -18,6 +18,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/vars"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -320,7 +321,7 @@ func (e *Engine) LiveFilesJob(ctx context.Context, job *domain.Job) error {
 		return err
 	}
 	name := resName(&snap)
-	e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Revision %d changed %s: rewriting in place and reloading (no redeploy)", a.Revision, strings.Join(lf.Changed, ", ")))
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Revision %d changed %s: rewriting in place and reloading (no redeploy)", a.Revision, strings.Join(lf.Changed, ", "))))
 	var problems []string
 	for _, w := range lr.Msg.Workloads {
 		if w.Spec.GetLabels()[LabelCron] != "" || w.State != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {

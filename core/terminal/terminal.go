@@ -42,7 +42,7 @@ var (
 		config.Desc("Shell access", "Allow the web terminal, `kild shell` and SSH shells and commands in this scope's services. Turn off to keep everyone out of running containers (e.g. production); the file browser has its own switch."),
 		config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment))
 	setShells = config.NewString("terminal.shells", "/bin/bash,/bin/ash,/bin/sh",
-		config.Desc("Shells to try", "Comma-separated programs a new session tries in order; the first one the image has wins. Images without any shell need a debug container (not yet supported)."),
+		config.Desc("Fallback shells", "Comma-separated programs a new session tries in order after the image's own shell (its user's login shell, then $SHELL; see terminal.shell); the first one the image has wins. Images without any shell need a debug container (not yet supported)."),
 		config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment), config.IsAdvanced())
 	setTerm = config.NewString("terminal.term", "xterm-256color",
 		config.Desc("TERM", "The TERM variable sessions get. The web terminal (wterm) speaks xterm-256color."), config.IsAdvanced())
@@ -115,6 +115,8 @@ type Manager struct {
 	log   *slog.Logger
 	audit func(s *Session, event, detail string)
 
+	shells shellCache // the shell found per workload (shell.go)
+
 	mu       sync.Mutex
 	sessions map[string]*Session
 	stop     chan struct{}
@@ -165,6 +167,7 @@ type StartParams struct {
 	Cols, Rows                            uint32
 	Source                                string
 	AuditCtx                              context.Context // kept for the "closed" entry; nil: background
+	Shell                                 string          // run this instead of terminal.shell or the detected one (sandbox.shell); "": auto
 }
 
 // Start opens a shell in the workload's replica.
@@ -194,8 +197,8 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (*Session, error) {
 		p.Cols, p.Rows = 80, 24
 	}
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	shells, env, _ := m.ShellParams(p.Chain)
-	stream, msgs, shell, err := OpenShell(sctx, p.Workload, shells, true, p.Cols, p.Rows, env, setProbe.Get(m.cfg, config.Instance))
+	_, env, _ := m.ShellParams(p.Chain)
+	stream, msgs, shell, err := m.Open(sctx, p.Workload, p.Chain, p.Shell, true, p.Cols, p.Rows, env)
 	if err != nil {
 		cancel()
 		return nil, err

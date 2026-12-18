@@ -24,7 +24,7 @@ export interface User {
 /** Who did what in a project (GET /v1/projects/{id}/activity; live as "activity" on project.<id>). */
 export interface ActivityItem {
   seq: number;
-  /** changes.applied, deploy.started, deploy.succeeded, deploy.failed, deploy.crashed, deploy.cancelled, deploy.restarted, deploy.removed, cron.ran */
+  /** changes.applied, deploy.started, deploy.succeeded, deploy.failed, deploy.crashed, deploy.cancelled, deploy.restarted, deploy.paused, deploy.resumed, deploy.removed, cron.ran */
   kind: string;
   /** One readable sentence, e.g. "Deployed web-app (revision 4)". */
   text: string;
@@ -92,6 +92,8 @@ export type DeploymentState =
   | "deploying"
   | "active"
   | "sleeping"
+  /** Stopped by hand (Pause); only Resume starts it, a request never does. */
+  | "paused"
   | "draining"
   | "removed"
   | "failed"
@@ -538,10 +540,14 @@ export interface ComponentInstance {
   agent?: boolean;
   /** Set when the config can't be changed here: why, and how to change it. */
   configNote?: string;
+  /** Set when this instance can't work where it runs: why, and the steps that fix it. */
+  fix?: string;
   /** Published support tier (D99): official, verified, community or experimental. */
   tier?: import("@/components/api").Tier;
   /** The drop-in package it runs from; absent for built-in components. */
   package?: import("@/components/api").PackageRef | null;
+  /** What its component needs on the host it runs on, checked there (D114); only on GET /v1/components/{id}. */
+  requirements?: import("@/components/requirements").RequirementReport;
 }
 
 /** A component that can be added: Components › Add builds its form from the schema. */
@@ -554,6 +560,8 @@ export interface ComponentCatalogItem {
   docsUrl?: string;
   schema: JsonSchema;
   defaults: Record<string, unknown>;
+  /** What it needs on the host it would run on, checked there, with install commands (D114). */
+  requirements?: import("@/components/requirements").RequirementReport;
 }
 
 /** What happened to one component setup or "Add missing" asked for. */
@@ -670,6 +678,8 @@ export interface PublicDomain {
   exposure?: string;
   /** tcp: connections reach the app with a PROXY protocol v2 header carrying the client's address (D98). */
   proxyProtocol?: boolean;
+  /** generated: the publisher the name was made under (D126): "router" or an n/cf or n/ts instance id. Staged with no host, the server makes the name under its base. */
+  via?: string;
 }
 
 export interface ApiProblem {

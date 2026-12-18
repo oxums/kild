@@ -13,8 +13,10 @@ func ui(o ...Option) []Option { return append([]Option{ClientVisible(), In(Scope
 
 var (
 	// ---- motion ----
-	UIMotionSpeed  = NewFloat("ui.motion.speed", 1, ui(Desc("Animation speed", "Multiplies every animation's speed. 2 is twice as fast; 0.5 is slow motion for checking details."), Range(0.25, 4), StepOf(0.05), UnitOf("×"))...)
-	UIMotionReduce = NewEnum("ui.motion.reduce", "system", []string{"system", "always", "never"}, ui(Desc("Reduce motion", "Follow the system setting, always use gentle fades, or always use full motion."))...)
+	UIMotionSpeed      = NewFloat("ui.motion.speed", 1, ui(Desc("Animation speed", "Multiplies every animation's speed. 2 is twice as fast; 0.5 is slow motion for checking details."), Range(0.25, 4), StepOf(0.05), UnitOf("×"))...)
+	UIMotionOpenScale  = NewFloat("ui.motion.app_open_scale", 0.2, ui(Desc("Popup open size", "How small the assistant and notification popups start when they grow out of their button, like an app opening on macOS. 1 turns the effect off."), Range(0.05, 1), StepOf(0.05), UnitOf("×"))...)
+	UIDeployGlowMotion = NewBool("ui.deployments.glow_motion", true, ui(Desc("Moving deployment glow", "The glow along the bottom of active deployment cards drifts slowly like smoke. Off keeps it still."))...)
+	UIMotionReduce     = NewEnum("ui.motion.reduce", "system", []string{"system", "always", "never"}, ui(Desc("Reduce motion", "Follow the system setting, always use gentle fades, or always use full motion."))...)
 
 	UISpringSnappyDuration = NewFloat("ui.motion.snappy.duration", 0.3, ui(Desc("Snappy spring duration", "Perceived duration of the snappy spring used by buttons, tabs and menus."), Range(0.05, 2), StepOf(0.01), UnitOf("s"), IsAdvanced())...)
 	UISpringSnappyBounce   = NewFloat("ui.motion.snappy.bounce", 0.15, ui(Desc("Snappy spring bounce", "0 is no overshoot, 1 is very bouncy."), Range(0, 0.9), StepOf(0.01), IsAdvanced())...)
@@ -76,9 +78,14 @@ var (
 	UIColorNetOut     = NewColor("ui.color.net_out", "#f2a65a", ui(Desc("Network out", ""))...)
 	UIColorRAM        = NewColor("ui.color.ram", "#a372f6", ui(Desc("Memory", ""))...)
 	UIColorCPU        = NewColor("ui.color.cpu", "#4d94f5", ui(Desc("CPU", ""))...)
+	UIColorCalls      = NewColor("ui.color.invocations", "#5ed37f", ui(Desc("Invocations", "Function invocation charts."))...)
+	UIColorCallErrors = NewColor("ui.color.invocation_errors", "#f26b6b", ui(Desc("Failed invocations", ""))...)
+	UIColorDiskRead   = NewColor("ui.color.disk_read", "#5ec8d8", ui(Desc("Disk read", "Disk I/O charts (sandboxes)."))...)
+	UIColorDiskWrite  = NewColor("ui.color.disk_write", "#e879a6", ui(Desc("Disk write", ""))...)
 	UIColorLive       = NewColor("ui.color.live", "#5ed37f", ui(Desc("Live / built", ""))...)
 	UIColorBuilding   = NewColor("ui.color.building", "#8f86f7", ui(Desc("Building", ""))...)
 	UIColorRestarting = NewColor("ui.color.restarting", "#f5c451", ui(Desc("Restarting", "A running service being restarted."))...)
+	UIColorPaused     = NewColor("ui.color.paused", "#f5c451", ui(Desc("Paused", "A deployment stopped by hand until Resume."))...)
 	UIColorQueued     = NewColor("ui.color.queued", "#ededed", ui(Desc("Queued", "A deployment waiting for its turn."))...)
 	UIColorCrashed    = NewColor("ui.color.crashed", "#f26b6b", ui(Desc("Crashed / failed", ""))...)
 	UIColorOld        = NewColor("ui.color.old", "#8b8b90", ui(Desc("Old / inactive", ""))...)
@@ -97,9 +104,10 @@ var (
 	UIMetricsRange = NewEnum("ui.metrics.default_range", "1h", []string{"15m", "1h", "6h", "24h", "7d"}, ui(Desc("Default chart range", ""))...)
 
 	// ---- palette and shortcuts ----
-	UIPaletteRecent  = NewInt("ui.palette.recent", 6, ui(Desc("Recent commands", "How many recent commands the palette lists first."), Range(0, 20))...)
-	UISequenceWindow = NewDuration("ui.shortcuts.sequence_window", 1200*time.Millisecond, ui(Desc("Two-key shortcut window", "Time allowed between the keys of a two-key shortcut like G then C."), Range(300, 5000), StepOf(100), UnitOf("ms"), IsAdvanced())...)
-	UIShortcutsOn    = NewBool("ui.shortcuts.enabled", true, ui(Desc("Single-key shortcuts", "Shortcuts without a modifier (like R to redeploy). Turn off if they get in your way."))...)
+	UIPaletteSettings = NewInt("ui.palette.settings_limit", 12, ui(Desc("Settings in search", "How many matching settings the palette lists; the Settings screen's search shows them all."), Range(1, 100))...)
+	UIPaletteRecent   = NewInt("ui.palette.recent", 6, ui(Desc("Recent commands", "How many recent commands the palette lists first."), Range(0, 20))...)
+	UISequenceWindow  = NewDuration("ui.shortcuts.sequence_window", 1200*time.Millisecond, ui(Desc("Two-key shortcut window", "Time allowed between the keys of a two-key shortcut like G then C."), Range(300, 5000), StepOf(100), UnitOf("ms"), IsAdvanced())...)
+	UIShortcutsOn     = NewBool("ui.shortcuts.enabled", true, ui(Desc("Single-key shortcuts", "Shortcuts without a modifier (like R to redeploy). Turn off if they get in your way."))...)
 
 	// ---- dangerous ----
 	UIConfirmSkip = NewBool("ui.danger.skip_confirm", false, ui(Desc("Skip confirmations", "Dangerous actions run without asking. Not recommended."), IsDangerous())...)

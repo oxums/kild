@@ -2,11 +2,15 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 
 	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/pkg/namespaces"
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/image"
@@ -57,4 +61,44 @@ func (s *imageService) close() {
 	if s.client != nil {
 		_ = s.client.Close()
 	}
+}
+
+// imageNamespaces are the other containerd namespaces that hold Kild's
+// images: those of the agent's c/container-flavoured instances on the same
+// containerd (c/gvisor keeps sandboxes in kild-gvisor). Never Docker's or
+// Kubernetes': only namespaces an instance of this agent is configured with.
+func (a *Agent) imageNamespaces(ctx context.Context) []string {
+	own, addr := setNamespace.Get(a.cfg, config.Instance), setContainerd.Get(a.cfg, config.Instance)
+	var out []string
+	for _, snap := range a.host.List() {
+		if snap.Component != "c/container" && snap.Component != "c/gvisor" {
+			continue
+		}
+		rc, err := a.host.Config(ctx, snap.ID)
+		if err != nil {
+			continue
+		}
+		var c struct {
+			Namespace         string `json:"namespace"`
+			ContainerdAddress string `json:"containerdAddress"`
+		}
+		if json.Unmarshal(rc.Config, &c) != nil || c.Namespace == "" || c.Namespace == own ||
+			c.ContainerdAddress != "" && c.ContainerdAddress != addr || slices.Contains(out, c.Namespace) {
+			continue
+		}
+		out = append(out, c.Namespace)
+	}
+	return out
+}
+
+// inImageNamespace scopes ctx to ns, one ListImages reports ("": the agent's own).
+func (a *Agent) inImageNamespace(ctx context.Context, ns string) (context.Context, error) {
+	if ns == "" || ns == setNamespace.Get(a.cfg, config.Instance) {
+		return ctx, nil
+	}
+	if !slices.Contains(a.imageNamespaces(ctx), ns) {
+		return ctx, fmt.Errorf("containerd namespace %q holds no Kild images: no c/container or c/gvisor instance of this agent uses it. "+
+			"List the images and their namespaces with `kild agent images ls`", ns)
+	}
+	return namespaces.WithNamespace(ctx, ns), nil
 }

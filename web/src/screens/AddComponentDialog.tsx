@@ -39,6 +39,8 @@ import { Tip } from "@/ui/tooltip";
 import { kindDefault, kindOf, pickerGroups, pickerRow, type PickerRow } from "./component-picker";
 import { kindLabel } from "./component-state";
 import { proposalsQuery } from "./doctor-api";
+import { RequirementsPanel } from "@/components/RequirementsPanel";
+import { hostLabel, missingLabel } from "@/components/requirements";
 
 /** A page's first field: the list's search box, or the form's name. */
 const focusable = "[cmdk-input], [data-autofocus]";
@@ -161,6 +163,11 @@ function Badges({ row }: { row: PickerRow }) {
       {row.needsSetup && (
         <Tip content={row.needsSetup}>
           <Pill tone="warning">Needs setup</Pill>
+        </Tip>
+      )}
+      {missingLabel(row.item.requirements) && (
+        <Tip content={`Not installed on ${hostLabel(row.item.requirements!)}. Pick it to see the install command.`}>
+          <Pill tone="warning">{missingLabel(row.item.requirements)}</Pill>
         </Tip>
       )}
     </>
@@ -409,6 +416,7 @@ function ComponentStep({ item, row, defaultName, onBack }: { item: ComponentCata
         ) : row.needsSetup ? (
           <p className="mb-3 rounded-md bg-warning/10 px-2.5 py-2 text-xs text-pretty text-warning">{row.needsSetup}</p>
         ) : null}
+        {item.requirements && <RequirementsPanel report={item.requirements} className="mb-3" />}
         <Field label="Name" htmlFor="k-add-component-name" hint={row.installed ? `${row.installed === 1 ? "One already exists" : `${row.installed} already exist`}: give this one a name that tells them apart.` : "How it shows in Components and in project settings."}>
           <Input id="k-add-component-name" data-autofocus autoFocus spellCheck={false} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} placeholder={item.displayName} />
         </Field>

@@ -233,6 +233,15 @@ export declare type GetInfoResponse = Message<"kild.component.v1.GetInfoResponse
    * @generated from field: string stability = 15;
    */
   stability: string;
+
+  /**
+   * Programs the component needs on the host it runs on, each with complete install commands (D114).
+   * The host checks them where the component runs, shows the missing ones with the command for that
+   * host when adding an instance and on a degraded one, and may run a recipe that needs no root.
+   *
+   * @generated from field: repeated kild.component.v1.Requirement requirements = 16;
+   */
+  requirements: Requirement[];
 };
 
 /**
@@ -240,6 +249,157 @@ export declare type GetInfoResponse = Message<"kild.component.v1.GetInfoResponse
  * Use `create(GetInfoResponseSchema)` to create a new message.
  */
 export declare const GetInfoResponseSchema: GenMessage<GetInfoResponse>;
+
+/**
+ * A program a component needs on its host (D114).
+ *
+ * @generated from message kild.component.v1.Requirement
+ */
+export declare type Requirement = Message<"kild.component.v1.Requirement"> & {
+  /**
+   * what to install, as people call it: "runsc (gVisor)"
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * what the component uses it for; for an optional one, when it is needed
+   *
+   * @generated from field: string why = 2;
+   */
+  why: string;
+
+  /**
+   * any one of these on PATH meets it: ["crun", "runc"]
+   *
+   * @generated from field: repeated string binaries = 3;
+   */
+  binaries: string[];
+
+  /**
+   * also found here off PATH (the component looks there too): absolute, or ~/… in its user's home
+   *
+   * @generated from field: repeated string paths = 4;
+   */
+  paths: string[];
+
+  /**
+   * <binary> <version_args…> prints its version; empty: not checked
+   *
+   * @generated from field: repeated string version_args = 5;
+   */
+  versionArgs: string[];
+
+  /**
+   * lowest acceptable "major.minor[.patch]"; needs version_args
+   *
+   * @generated from field: string min_version = 6;
+   */
+  minVersion: string;
+
+  /**
+   * only some configurations need it; why says which
+   *
+   * @generated from field: bool optional = 7;
+   */
+  optional: boolean;
+
+  /**
+   * the official install page
+   *
+   * @generated from field: string docs_url = 8;
+   */
+  docsUrl: string;
+
+  /**
+   * in order of preference: the host picks the first that fits it
+   *
+   * @generated from field: repeated kild.component.v1.InstallRecipe recipes = 9;
+   */
+  recipes: InstallRecipe[];
+};
+
+/**
+ * Describes the message kild.component.v1.Requirement.
+ * Use `create(RequirementSchema)` to create a new message.
+ */
+export declare const RequirementSchema: GenMessage<Requirement>;
+
+/**
+ * One complete way to install a requirement on one kind of host.
+ *
+ * @generated from message kild.component.v1.InstallRecipe
+ */
+export declare type InstallRecipe = Message<"kild.component.v1.InstallRecipe"> & {
+  /**
+   * unique within the requirement: "apt", "dnf", "apk", "brew", "script"
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * "Debian / Ubuntu"
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * os-release ID or ID_LIKE values it fits ("debian", "fedora", "alpine"); empty: any
+   *
+   * @generated from field: repeated string os = 3;
+   */
+  os: string[];
+
+  /**
+   * "linux", "darwin"; empty: any
+   *
+   * @generated from field: repeated string goos = 4;
+   */
+  goos: string[];
+
+  /**
+   * GOARCH values ("amd64", "arm64"); empty: any
+   *
+   * @generated from field: repeated string arch = 5;
+   */
+  arch: string[];
+
+  /**
+   * the program the command runs, which must exist: "apt-get", "dnf", "brew", "curl", "npm"
+   *
+   * @generated from field: string manager = 6;
+   */
+  manager: string;
+
+  /**
+   * The COMPLETE command as one shell line: prerequisites, signing key, repository, index update and
+   * install, so pasting it once is enough. Never "first enable X, then run this".
+   *
+   * @generated from field: string command = 7;
+   */
+  command: string;
+
+  /**
+   * the command uses sudo; Kild never runs those
+   *
+   * @generated from field: bool needs_root = 8;
+   */
+  needsRoot: boolean;
+
+  /**
+   * @generated from field: string docs_url = 9;
+   */
+  docsUrl: string;
+};
+
+/**
+ * Describes the message kild.component.v1.InstallRecipe.
+ * Use `create(InstallRecipeSchema)` to create a new message.
+ */
+export declare const InstallRecipeSchema: GenMessage<InstallRecipe>;
 
 /**
  * @generated from message kild.component.v1.ValidateConfigRequest
@@ -362,6 +522,29 @@ export declare type TestStep = Message<"kild.component.v1.TestStep"> & {
    * @generated from field: int64 duration_ms = 4;
    */
   durationMs: bigint;
+
+  /**
+   * Optional detail (D126): a stable id, "ok", "warn", "error" or "skipped"
+   * (empty: from ok), the fix and a command to copy.
+   *
+   * @generated from field: string id = 5;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string state = 6;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string fix = 7;
+   */
+  fix: string;
+
+  /**
+   * @generated from field: string command = 8;
+   */
+  command: string;
 };
 
 /**

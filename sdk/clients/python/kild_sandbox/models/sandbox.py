@@ -17,6 +17,7 @@ import datetime
 
 if TYPE_CHECKING:
   from ..models.sandbox_metadata import SandboxMetadata
+  from ..models.sandbox_port import SandboxPort
 
 
 
@@ -49,6 +50,7 @@ class Sandbox:
             message (str | Unset): What it is doing, or what went wrong and how to fix it.
             metadata (SandboxMetadata | Unset): The caller's own key/values (E2B metadata).
             paused_at (datetime.datetime | Unset):
+            ports (list[SandboxPort] | None | Unset): Its exposed ports (POST /v1/sandboxes/{id}/ports).
      """
 
     backend: str
@@ -70,6 +72,7 @@ class Sandbox:
     message: str | Unset = UNSET
     metadata: SandboxMetadata | Unset = UNSET
     paused_at: datetime.datetime | Unset = UNSET
+    ports: list[SandboxPort] | None | Unset = UNSET
 
 
 
@@ -77,6 +80,7 @@ class Sandbox:
 
     def to_dict(self) -> dict[str, Any]:
         from ..models.sandbox_metadata import SandboxMetadata
+        from ..models.sandbox_port import SandboxPort
         backend = self.backend
 
         can_checkpoint = self.can_checkpoint
@@ -119,6 +123,19 @@ class Sandbox:
         if not isinstance(self.paused_at, Unset):
             paused_at = self.paused_at.isoformat()
 
+        ports: list[dict[str, Any]] | None | Unset
+        if isinstance(self.ports, Unset):
+            ports = UNSET
+        elif isinstance(self.ports, list):
+            ports = []
+            for ports_type_0_item_data in self.ports:
+                ports_type_0_item = ports_type_0_item_data.to_dict()
+                ports.append(ports_type_0_item)
+
+
+        else:
+            ports = self.ports
+
 
         field_dict: dict[str, Any] = {}
 
@@ -148,6 +165,8 @@ class Sandbox:
             field_dict["metadata"] = metadata
         if paused_at is not UNSET:
             field_dict["pausedAt"] = paused_at
+        if ports is not UNSET:
+            field_dict["ports"] = ports
 
         return field_dict
 
@@ -156,6 +175,7 @@ class Sandbox:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         from ..models.sandbox_metadata import SandboxMetadata
+        from ..models.sandbox_port import SandboxPort
         d = dict(src_dict)
         backend = d.pop("backend")
 
@@ -226,6 +246,31 @@ class Sandbox:
 
 
 
+        def _parse_ports(data: object) -> list[SandboxPort] | None | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            try:
+                if not isinstance(data, list):
+                    raise TypeError()
+                ports_type_0 = []
+                _ports_type_0 = data
+                for ports_type_0_item_data in (_ports_type_0):
+                    ports_type_0_item = SandboxPort.from_dict(ports_type_0_item_data)
+
+
+
+                    ports_type_0.append(ports_type_0_item)
+
+                return ports_type_0
+            except (TypeError, ValueError, AttributeError, KeyError):
+                pass
+            return cast(list[SandboxPort] | None | Unset, data)
+
+        ports = _parse_ports(d.pop("ports", UNSET))
+
+
         sandbox = cls(
             backend=backend,
             can_checkpoint=can_checkpoint,
@@ -246,6 +291,7 @@ class Sandbox:
             message=message,
             metadata=metadata,
             paused_at=paused_at,
+            ports=ports,
         )
 
         return sandbox

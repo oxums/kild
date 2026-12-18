@@ -5,17 +5,23 @@
 // uses ./mock.ts, loaded on first use.
 import { toApiError } from "@/api/http";
 import * as sdk from "@/gen/api/sdk.gen";
-import type { Sandbox, SandboxCreate, SandboxExec, SandboxExecResult, SandboxSnapshot } from "@/gen/api/types.gen";
+import type { ListeningPort, PortExpose, Sandbox, SandboxCreate, SandboxExec, SandboxExecResult, SandboxPort, SandboxPortExposed, SandboxPortList, SandboxSnapshot } from "@/gen/api/types.gen";
+import type { SandboxMetrics } from "@/gen/api/types.gen";
 import { arr, backendOf, o } from "@/traces/http";
 
-export type { Sandbox, SandboxCreate, SandboxExec, SandboxExecResult, SandboxSnapshot };
+export type { ListeningPort, PortExpose, Sandbox, SandboxCreate, SandboxExec, SandboxExecResult, SandboxPort, SandboxPortExposed, SandboxPortList, SandboxSnapshot };
 export type SandboxState = Sandbox["state"];
+export type { SandboxMetrics };
+export type SandboxMetricsRange = "1m" | "5m" | "10m" | "30m" | "1h";
+/** What a create that names nothing gets in an environment (its sandbox.* settings). */
+export type SandboxDefaults = { presets: { name: string; image: string }[]; morePresets?: { name: string; image: string }[]; image: string; cpu: number; memoryBytes: number; network: string; timeoutSeconds: number };
 
 /** One piece of a streamed command: output as it comes, then the exit. */
 export type ExecChunk = { stdout: string } | { stderr: string } | { exitCode: number; timedOut?: boolean };
 
 export interface SandboxesApi {
   list(envId: string): Promise<Sandbox[]>;
+  defaults(envId: string): Promise<SandboxDefaults>;
   /** wait=false answers at once with state "creating"; the rest arrives as sandbox.updated. */
   create(envId: string, body: SandboxCreate, wait?: boolean): Promise<Sandbox>;
   remove(id: string): Promise<void>;
@@ -28,6 +34,13 @@ export interface SandboxesApi {
   snapshots(envId: string): Promise<SandboxSnapshot[]>;
   snapshot(id: string, name?: string): Promise<SandboxSnapshot>;
   removeSnapshot(id: string): Promise<void>;
+  /** Metric history over a range (GET /v1/sandboxes/{id}/metrics); live samples ride env.<id>.metrics. */
+  metrics(id: string, range: SandboxMetricsRange): Promise<SandboxMetrics>;
+  /** Exposed ports (D119): the list with the access token, expose (answers once the router serves it), remove, and what listens inside. */
+  ports(id: string): Promise<SandboxPortList>;
+  expose(id: string, body: PortExpose): Promise<SandboxPortExposed>;
+  unexpose(id: string, port: number): Promise<void>;
+  listening(id: string): Promise<ListeningPort[]>;
 }
 
 /** Splits an NDJSON stream into chunks; `rest` is an unfinished last line. */
@@ -49,7 +62,8 @@ const enc = encodeURIComponent;
 
 const live: SandboxesApi = {
   list: async (env) => arr((await sdk.listSandboxes({ ...o, path: { id: env } })).data.items),
-  create: async (env, body, wait = true) => (await sdk.createSandbox({ ...o, path: { id: env }, query: { wait }, body })).data,
+  defaults: async (env) => (await sdk.listSandboxes({ ...o, path: { id: env } })).data.defaults as SandboxDefaults,
+  create: async (env, body, wait = true) => (await sdk.createSandbox({ ...o, path: { id: env }, query: { wait: wait ? "true" : "false" }, body })).data,
   remove: async (id) => void (await sdk.deleteSandbox({ ...o, path: { id } })),
   pause: async (id) => (await sdk.pauseSandbox({ ...o, path: { id } })).data,
   resume: async (id, timeoutSeconds) => (await sdk.resumeSandbox({ ...o, path: { id }, body: { timeoutSeconds } })).data,
@@ -98,6 +112,11 @@ const live: SandboxesApi = {
   snapshots: async (env) => arr((await sdk.listSandboxSnapshots({ ...o, path: { id: env } })).data.items),
   snapshot: async (id, name) => (await sdk.snapshotSandbox({ ...o, path: { id }, body: { name } })).data,
   removeSnapshot: async (id) => void (await sdk.deleteSandboxSnapshot({ ...o, path: { id } })),
+  metrics: async (id, range) => (await sdk.sandboxMetrics({ ...o, path: { id }, query: { range } })).data,
+  ports: async (id) => (await sdk.listSandboxPorts({ ...o, path: { id } })).data,
+  expose: async (id, body) => (await sdk.exposeSandboxPort({ ...o, path: { id }, body })).data,
+  unexpose: async (id, port) => void (await sdk.unexposeSandboxPort({ ...o, path: { id, port } })),
+  listening: async (id) => arr((await sdk.listSandboxListeningPorts({ ...o, path: { id } })).data.items),
 };
 
 const b = backendOf<SandboxesApi>(live, () => import("./mock").then((m) => m.mockSandboxes()));

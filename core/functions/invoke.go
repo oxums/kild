@@ -59,8 +59,21 @@ type Invocation struct {
 	DurationMs   int64     `json:"durationMs"`
 	Error        string    `json:"error,omitempty" doc:"Why it failed, and what to do."`
 	Logs         []string  `json:"logs,omitempty" doc:"Its first log lines (functions.invocations.log_lines)."`
-	Detail       string    `json:"detail,omitempty" doc:"Schedule: the cron expression; queue: the queue and message count."`
+	Detail       string    `json:"detail,omitempty" doc:"Schedule: the cron expression; queue: the queue and message count; WebSocket: its messages and close."`
+	TraceID      string    `json:"traceId,omitempty" doc:"Its trace (W3C trace id, 32 hex) when it was traced (functions.telemetry.*): open it in Traces."`
+	SpanID       string    `json:"spanId,omitempty" doc:"Kild's span of the invocation in that trace."`
 	At           time.Time `json:"at"`
+	// WebSocket is set for a WebSocket session (status 101): one invocation from handshake to close.
+	WebSocket *SocketStats `json:"websocket,omitempty"`
+
+	lines []LogLine // Logs with each line's level, trace and attributes, when the runner tagged them
+}
+
+// LogLine is one line a function printed, with what its tag said (D130).
+type LogLine struct {
+	Text, Level     string
+	TraceID, SpanID string
+	Attrs           map[string]string
 }
 
 // Response is what the function answered.
@@ -82,6 +95,9 @@ func (s *Service) Serving(ctx context.Context, envID, resID string) (*domain.Dep
 	}
 	d := serving[resID]
 	if d == nil {
+		if p, err := s.Store.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, ResourceID: resID, States: []domain.DeploymentState{domain.DeployPaused}}, store.Page{Limit: 1}); err == nil && len(p.Items) > 0 {
+			return nil, nil, fmt.Errorf("%w: %v", store.ErrConflict, ErrPaused)
+		}
 		return nil, nil, fmt.Errorf("%w: %v", store.ErrConflict, ErrNotDeployed)
 	}
 	snap := deploy.ReadSnapshot(d)
@@ -100,14 +116,7 @@ func (s *Service) Invoke(ctx context.Context, envID, resID string, req Request) 
 		return nil, err
 	}
 	sp := Of(snap.Resource)
-	timeout := req.Timeout
-	if timeout <= 0 && sp.Limits.TimeoutMs > 0 {
-		timeout = time.Duration(sp.Limits.TimeoutMs) * time.Millisecond
-	}
-	if timeout <= 0 {
-		timeout = SetTimeout.Get(s.Config, s.chain(snap.ProjectID, envID))
-	}
-	timeout = min(timeout, SetMaxTimeout.Get(s.Config, config.Instance))
+	timeout := s.callTimeout(req, sp, s.chain(snap.ProjectID, envID))
 	if req.Header == nil {
 		req.Header = http.Header{}
 	}
@@ -115,6 +124,7 @@ func (s *Service) Invoke(ctx context.Context, envID, resID string, req Request) 
 		req.Header.Set("x-kild-trigger", req.Trigger)
 		req.Header.Set("x-kild-trigger-token", s.Token(envID, resID))
 	}
+	trace := s.traceInvocation(snap.ProjectID, envID, sp, req.Header)
 	start := time.Now()
 	var res *Response
 	if sp.Tier == TierIsolate {
@@ -133,8 +143,21 @@ func (s *Service) Invoke(ctx context.Context, envID, resID string, req Request) 
 	if res.Error == "" && res.Status >= 500 {
 		res.Error = fmt.Sprintf("The function answered %d %s; its logs say why", res.Status, http.StatusText(res.Status))
 	}
+	s.endInvocation(trace, snap.ProjectID, envID, d.ID, &res.Invocation)
 	s.finish(ctx, envID, &res.Invocation)
 	return res, nil
+}
+
+// callTimeout is one call's limit: the request's, the function's, else functions.invoke.timeout, up to functions.invoke.max_timeout.
+func (s *Service) callTimeout(req Request, sp *Spec, chain config.Chain) time.Duration {
+	timeout := req.Timeout
+	if timeout <= 0 && sp.Limits.TimeoutMs > 0 {
+		timeout = time.Duration(sp.Limits.TimeoutMs) * time.Millisecond
+	}
+	if timeout <= 0 {
+		timeout = SetTimeout.Get(s.Config, chain)
+	}
+	return min(timeout, SetMaxTimeout.Get(s.Config, config.Instance))
 }
 
 func (s *Service) invokeIsolate(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot, req Request, timeout time.Duration) (*Response, error) {
@@ -185,10 +208,16 @@ func (s *Service) invokeIsolate(ctx context.Context, d *domain.Deployment, snap 
 	for _, h := range m.Headers {
 		res.Header.Add(h.Name, h.Value)
 	}
-	for _, l := range m.Logs {
-		res.Logs = append(res.Logs, l.Text)
-	}
+	res.addLogs(m.Logs)
 	return res, nil
+}
+
+// addLogs keeps a runner's output lines with their tags.
+func (inv *Invocation) addLogs(ls []*functionv1.LogLine) {
+	for _, l := range ls {
+		inv.Logs = append(inv.Logs, l.Text)
+		inv.lines = append(inv.lines, LogLine{Text: l.Text, Level: l.Level, TraceID: l.TraceId, SpanID: l.SpanId, Attrs: l.Attrs})
+	}
 }
 
 func (s *Service) invokeProcess(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot, req Request, timeout time.Duration) (*Response, error) {
@@ -239,10 +268,13 @@ func (s *Service) invokeProcess(ctx context.Context, d *domain.Deployment, snap 
 func (s *Service) finish(ctx context.Context, envID string, inv *Invocation) {
 	if n := SetLogLines.Get(s.Config, config.Instance); len(inv.Logs) > n {
 		inv.Logs = inv.Logs[:n]
+		inv.lines = inv.lines[:min(n, len(inv.lines))]
 	}
 	line := fmt.Sprintf("%s %s %s → %d in %d ms", strings.ToUpper(inv.Trigger), inv.Method, inv.Path, inv.Status, inv.DurationMs)
 	if inv.Trigger != TriggerHTTP && inv.Trigger != TriggerTest {
 		line = fmt.Sprintf("%s %s → %d in %d ms", inv.Trigger, inv.Detail, inv.Status, inv.DurationMs)
+	} else if inv.WebSocket != nil {
+		line += " (" + inv.Detail + ")"
 	}
 	if inv.Error != "" {
 		line += ": " + inv.Error
@@ -251,7 +283,25 @@ func (s *Service) finish(ctx context.Context, envID string, inv *Invocation) {
 	if inv.Error != "" {
 		stream = "stderr"
 	}
-	s.Logs(inv.FunctionID, inv.DeploymentID, stream, append(inv.Logs, line)...)
+	if s.LogLines != nil {
+		lines := inv.lines
+		if len(lines) != len(inv.Logs) { // untagged (a process runner): the texts as they are
+			lines = make([]LogLine, len(inv.Logs))
+			for i, t := range inv.Logs {
+				lines[i] = LogLine{Text: t}
+			}
+		}
+		level := ""
+		if inv.Error != "" {
+			level = "error"
+		}
+		s.LogLines(inv.FunctionID, inv.DeploymentID, stream, append(lines, LogLine{Text: line, Level: level, TraceID: inv.TraceID, SpanID: inv.SpanID}))
+	} else {
+		s.Logs(inv.FunctionID, inv.DeploymentID, stream, append(inv.Logs, line)...)
+	}
+	if inv.Trigger != TriggerTest {
+		s.count(inv.FunctionID, envID, inv.Error != "" || inv.Status >= 500)
+	}
 	s.Publish(domain.Event{Topic: domain.TopicEnv(envID), Kind: EventInvocation, SubjectID: inv.FunctionID, Time: inv.At, Data: inv})
 	if inv.Trigger == TriggerHTTP && inv.Error == "" && !s.allow(inv.FunctionID) {
 		return

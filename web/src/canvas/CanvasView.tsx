@@ -322,7 +322,8 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         const t = cameraTarget(store);
         void animateTo(store, zoomAt(t, { x: store.size.w / 2, y: store.size.h / 2 }, 1, 0, Infinity), latest.current.reduce);
       },
-      selectAll: () => select([...store.ids]),
+      // Attached volumes are tabs, not nodes (D46), but selectable like the marquee picks them.
+      selectAll: () => select([...store.ids, ...(ops.view(envId)?.resources.flatMap((r) => r.volumes.map((v) => v.id)) ?? [])]),
       select,
       nudge: (dx, dy) => {
         const before: Positions = {};

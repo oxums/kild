@@ -185,7 +185,11 @@ export interface KildApi {
   // staged changes: every edit lands in the draft changeset
   stageCreate(input: NewServiceInput): Promise<Changeset>;
   stageUpdate(environmentId: ID, resourceId: ID, patch: ResourcePatch): Promise<Changeset>;
-  stageDelete(environmentId: ID, resourceId: ID): Promise<Changeset>;
+  /**
+   * Stage a delete. When others wait for it (dependsOn) the server answers 409 has_dependents;
+   * `removeDependencies` drops the dependency from them in the same draft.
+   */
+  stageDelete(environmentId: ID, resourceId: ID, o?: { removeDependencies?: boolean }): Promise<Changeset>;
   /**
    * Size groups (D48), staged like any change: no id creates one; `delete` with `confirm`
    * removes one that still has volumes (each keeps the group's max as its own size).
@@ -225,7 +229,8 @@ export interface KildApi {
   rollback(deploymentId: ID): Promise<Deployment>;
   abort(deploymentId: ID): Promise<void>;
   /** Series for the Metrics tab: [timesMs, cpu, memBytes, rxBps, txBps]. */
-  metrics(resourceId: ID, range: string): Promise<{ t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[] }>;
+  /** invocations / invocationErrors: functions only, runs per step. */
+  metrics(resourceId: ID, range: string): Promise<{ t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[] }>;
   /** Kept log lines, oldest first, filtered on the server (older lines for scrolling back: beforeSeq). */
   logs(resourceId: ID, query: LogQuery): Promise<LogEntry[]>;
   /**

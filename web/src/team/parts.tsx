@@ -17,7 +17,7 @@ export const card = "overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var
 export function Section({ title, icon: Icon, blurb, action, headless, children }: { title: string; icon: LucideIcon; blurb?: ReactNode; action?: ReactNode; headless?: boolean; children: ReactNode }) {
   return (
     <section className="mb-10" aria-label={headless ? title : undefined}>
-      <header className="mb-2 flex min-h-7 items-center gap-2.5">
+      {(!headless || action) && <header className="mb-2 flex min-h-7 items-center gap-2.5">
         {!headless && (
           <>
             <span className="grid size-6 place-items-center rounded-[7px] bg-surface-3 text-fg">
@@ -28,7 +28,7 @@ export function Section({ title, icon: Icon, blurb, action, headless, children }
         )}
         <span className="flex-1" />
         {action}
-      </header>
+      </header>}
       {blurb && <p className="mb-3 text-xs text-pretty text-fg-subtle">{blurb}</p>}
       {children}
     </section>

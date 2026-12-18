@@ -1,5 +1,5 @@
 // Notion-style icon picker (docs/18-ui-design.md "Icon picker",
-// docs/ui/icon-picker-reference.png): tabs Emoji / Icons / Logos / Upload with
+// docs/ui/icon-picker-reference.png): tabs Emoji / Icons / Logos with
 // Remove on the right, a filter box with random and skin-tone buttons, a Recent
 // row, grouped results and a category bar along the bottom.
 //
@@ -68,7 +68,7 @@ import { loadLucidePack, loadSvglList, lucideSvg, preloadSvgl, useLucidePack, us
 import { focusOnMount } from "./ops";
 import { emojiIcon, Twemoji } from "./Twemoji";
 
-type Tab = "emoji" | "lucide" | "svgl" | "upload";
+type Tab = "emoji" | "lucide" | "svgl";
 
 export function IconPicker({
   value,
@@ -202,7 +202,6 @@ function PickerBody({ value, onPick }: { value?: Icon; onPick: (icon: Icon | nul
             { value: "emoji", label: "Emoji" },
             { value: "lucide", label: "Icons" },
             { value: "svgl", label: "Logos" },
-            { value: "upload", label: "Upload", disabled: "Arrives in P1" },
           ]}
         />
         <button

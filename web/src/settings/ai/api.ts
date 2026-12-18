@@ -61,11 +61,28 @@ export interface AISelection {
   problem?: string;
 }
 
+/** Where the models' price notes come from (models.dev by default, D120). */
+export interface AIPriceStatus {
+  /** The catalog URL in use (ai.prices.url before the first fetch). */
+  source: string;
+  /** ISO time; absent: never fetched, so no price notes yet. */
+  fetchedAt?: string;
+  providers: number;
+  models: number;
+  /** A fetch is running now. */
+  fetching: boolean;
+  /** Why the last fetch failed, and the fix; prices fetched before stay in use. */
+  error?: string;
+  failedAt?: string;
+}
+
 export interface AIProviders {
   items: AIProvider[];
   assistant: AISelection;
   coding: AISelection;
   canManage: boolean;
+  /** Absent from older servers. */
+  prices?: AIPriceStatus;
 }
 
 export interface AITestResult {
@@ -104,6 +121,8 @@ export interface AiApi {
   setKey(id: string, key: string): Promise<AITestResult>;
   removeKey(id: string): Promise<void>;
   status(scope: AIScope): Promise<AIStatus>;
+  /** Admins: fetches the price catalog (ai.prices.url) now. A failed fetch comes back with `error`, not as a throw. */
+  refreshPrices(): Promise<AIPriceStatus>;
 }
 
 const qs = (scope: AIScope) => {
@@ -122,6 +141,7 @@ const live: AiApi = {
   setKey: (id, key) => call("PUT", `/v1/ai/providers/${enc(id)}/key`, { key }),
   removeKey: (id) => call("DELETE", `/v1/ai/providers/${enc(id)}/key`),
   status: (scope) => call("GET", `/v1/ai/status${qs(scope)}`),
+  refreshPrices: () => call("POST", "/v1/ai/prices/refresh"),
 };
 
 const b = backendOf<AiApi>(live, () => import("./mock").then((m) => m.mockAiApi()));

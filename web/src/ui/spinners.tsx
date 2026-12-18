@@ -1,13 +1,17 @@
-// The five loading indicators from loading.dev, recreated faithfully from the
+// The loading indicators from loading.dev, recreated faithfully from the
 // site's own markup and CSS (https://loading.dev/spinners/<name>):
 //   classic → building, fill → network wait on buttons, scan → fetching logs,
-//   atom → reconnecting the socket, trace → booting a sandbox.
+//   atom → reconnecting the socket, trace → booting a sandbox,
+//   stencil → the assistant thinking, and while one of its tools starts:
+//   beacon → staging a change, lenticular → listing, vault → variables,
+//   knot → logs. umbra is spare. The pixel ones' films are in ui.css.
 // All draw in currentColor and take a pixel size.
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/cn";
 import "./ui.css";
 
-export type SpinnerKind = "classic" | "fill" | "scan" | "atom" | "trace";
+export type PixelKind = "stencil" | "beacon" | "lenticular" | "vault" | "knot" | "umbra";
+export type SpinnerKind = "classic" | "fill" | "scan" | "atom" | "trace" | PixelKind;
 interface P {
   size?: number;
   className?: string;
@@ -80,12 +84,37 @@ export function SpinnerTrace({ size = 16, className }: P) {
   );
 }
 
+/** A pixel film spinner (loading.dev's PixelSpinner): one markup, the film per kind in ui.css. */
+function pixel(kind: PixelKind) {
+  return function SpinnerPixel({ size = 16, className }: P) {
+    return (
+      <span aria-hidden className={cn("ld-pix", `ld-${kind}`, className)} style={sz(size)}>
+        <span className="ld-pix-drawing">
+          <span />
+        </span>
+      </span>
+    );
+  };
+}
+export const SpinnerStencil = pixel("stencil");
+export const SpinnerBeacon = pixel("beacon");
+export const SpinnerLenticular = pixel("lenticular");
+export const SpinnerVault = pixel("vault");
+export const SpinnerKnot = pixel("knot");
+export const SpinnerUmbra = pixel("umbra");
+
 const byKind = {
   classic: SpinnerClassic,
   fill: SpinnerFill,
   scan: SpinnerScan,
   atom: SpinnerAtom,
   trace: SpinnerTrace,
+  stencil: SpinnerStencil,
+  beacon: SpinnerBeacon,
+  lenticular: SpinnerLenticular,
+  vault: SpinnerVault,
+  knot: SpinnerKnot,
+  umbra: SpinnerUmbra,
 } as const;
 
 export function Spinner({ kind, size, className }: P & { kind: SpinnerKind }) {

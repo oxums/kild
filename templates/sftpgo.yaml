@@ -1,0 +1,87 @@
+# SFTPGo: an SFTP, WebDAV and HTTP file server with users, groups, quotas and a web admin and client.
+# Followed the official docs:
+#   https://docs.sftpgo.com/latest/docker/        (image drakkan/sftpgo, SFTP on 2022, web UI on 8080, /srv/sftpgo for user
+#                                                  files and backups, /var/lib/sftpgo for the database and host keys, UID 1000)
+#   https://docs.sftpgo.com/latest/config-file/   (data_provider.create_default_admin with SFTPGO_DEFAULT_ADMIN_USERNAME and
+#                                                  SFTPGO_DEFAULT_ADMIN_PASSWORD; webdavd.bindings port 0 turns it off;
+#                                                  proxy_allowed and client_ip_proxy_header)
+#   https://docs.sftpgo.com/latest/env-vars/      (SFTPGO_SECTION__KEY and SFTPGO_SECTION__LIST__0__KEY variables)
+#   https://github.com/drakkan/sftpgo/blob/v2.8.0/Dockerfile.alpine (busybox wget for the health check on /healthz)
+# The admin is created on first start from a generated password, so there is no setup page to claim.
+# SFTP gets a public TCP port; the web admin, the web client and WebDAV (optional) get HTTPS domains.
+# The web and WebDAV bindings trust X-Forwarded-For from private addresses, so logs show the real
+# client. SFTP comes through Kild's TCP proxy, so SFTP logs show the proxy's address; for that reason
+# the defender (automatic IP bans) is left off, as it would ban the proxy.
+# FTP is left out: passive mode needs a public port range and the server's public IP, which a shared
+# TCP proxy can't give.
+services:
+  sftpgo:
+    image: drakkan/sftpgo:${VERSION}
+    environment:
+      SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN: "true"
+      SFTPGO_DEFAULT_ADMIN_USERNAME: ${ADMIN_USER}
+      SFTPGO_DEFAULT_ADMIN_PASSWORD: ${{ secret(24) }}
+      SFTPGO_SFTPD__BINDINGS__0__PORT: "2022"
+      SFTPGO_HTTPD__BINDINGS__0__PORT: "8080"
+      SFTPGO_HTTPD__BINDINGS__0__PROXY_ALLOWED: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
+      SFTPGO_HTTPD__BINDINGS__0__CLIENT_IP_PROXY_HEADER: X-Forwarded-For
+      SFTPGO_WEBDAVD__BINDINGS__0__PORT: "${WEBDAV ? 10080 : 0}"
+      SFTPGO_WEBDAVD__BINDINGS__0__PROXY_ALLOWED: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7
+      SFTPGO_WEBDAVD__BINDINGS__0__CLIENT_IP_PROXY_HEADER: X-Forwarded-For
+    ports: ["8080", "2022", "10080"]
+    volumes:
+      - data:/srv/sftpgo
+      - home:/var/lib/sftpgo
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    x-kild:
+      name: SFTPGo
+      icon: { kind: lucide, value: folder-lock, color: "#2563EB" }
+      superuser:
+        title: SFTPGo admin
+        kind: credentials
+        hint: 'Sign in to the web admin at /web/admin and create users there; users sign in to the web client at /web/client or over SFTP (SFTP_ADDRESS). Turn on two-factor auth for the admin in its profile.'
+        from:
+          - env: { user: SFTPGO_DEFAULT_ADMIN_USERNAME, password: SFTPGO_DEFAULT_ADMIN_PASSWORD }
+      domains:
+        - port: 8080
+        - { kind: tcp, port: 2022 }
+        - { port: 10080, when: "${WEBDAV}" }
+      exports:
+        # sftp -P <port> user@<host>, or any SFTP client with this host and port.
+        SFTP_ADDRESS: ${{ KILD_TCP_PROXY_DOMAIN }}:${{ KILD_TCP_PROXY_PORT }}
+volumes:
+  data:
+    x-kild: { size: 20GiB, backup: true }
+  home:
+    x-kild: { size: 1GiB, backup: true }
+x-kild:
+  version: 1
+  id: sftpgo
+  title: SFTPGo
+  description: An SFTP, WebDAV and web file server with users, quotas and a web admin, with SFTP on a public TCP port.
+  category: tool
+  tags: [sftp, webdav, files, file-transfer, storage]
+  icon: { kind: lucide, value: folder-lock, color: "#2563EB" }
+  docs: https://docs.sftpgo.com/latest/docker/
+  order: 70
+  inputs:
+    - name: VERSION
+      title: Version
+      default: v2.8.0-alpine
+      description: Tag of drakkan/sftpgo. Keep an -alpine tag (the health check uses its wget). The database schema is upgraded on start.
+    - name: ADMIN_USER
+      title: Admin username
+      default: admin
+      pattern: '[A-Za-z0-9._-]+'
+      description: The web admin account created on first start, with a generated password. Changing it later has no effect once an admin exists.
+    - name: WEBDAV
+      title: WebDAV
+      type: boolean
+      default: "false"
+      description: Serve users' files over WebDAV on its own HTTPS domain (mount it in Finder, Windows Explorer or a WebDAV client).

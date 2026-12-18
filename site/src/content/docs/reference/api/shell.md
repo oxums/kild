@@ -176,7 +176,7 @@ The gateway's state, host key fingerprint and your keys; with resourceId, the ex
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
-| `resourceId` | query | `string` |  | A service or volume to build the command for. |
+| `resourceId` | query | `string` |  | A service, volume or sandbox (sandbox_…) to build the command for. |
 
 ### Responses
 
@@ -197,5 +197,5 @@ The gateway's state, host key fingerprint and your keys; with resourceId, the ex
 | `listening` | `boolean` | yes |  |
 | `port` | `integer (int64)` | yes | The port for commands (sshgw.public_port, else the listening port). |
 | `publicKey` | `string` | yes | The host key in authorized_keys form, for known_hosts. |
-| `user` | `string` |  | For resourceId: the SSH user name (service.environment.project). |
+| `user` | `string` |  | For resourceId: the SSH user name (service.environment.project, or the sandbox id). |
 

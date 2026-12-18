@@ -317,7 +317,11 @@ type GetInfoResponse struct {
 	Provides       []string               `protobuf:"bytes,14,rep,name=provides,proto3" json:"provides,omitempty"` // capability tags matched against other manifests' requires
 	// Maturity the author declares: "stable" (or empty), "beta" or "experimental". With where the
 	// component comes from (built in, signed package, unsigned package) it gives its support tier (D99).
-	Stability     string `protobuf:"bytes,15,opt,name=stability,proto3" json:"stability,omitempty"`
+	Stability string `protobuf:"bytes,15,opt,name=stability,proto3" json:"stability,omitempty"`
+	// Programs the component needs on the host it runs on, each with complete install commands (D114).
+	// The host checks them where the component runs, shows the missing ones with the command for that
+	// host when adding an instance and on a degraded one, and may run a recipe that needs no root.
+	Requirements  []*Requirement `protobuf:"bytes,16,rep,name=requirements,proto3" json:"requirements,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -457,6 +461,233 @@ func (x *GetInfoResponse) GetStability() string {
 	return ""
 }
 
+func (x *GetInfoResponse) GetRequirements() []*Requirement {
+	if x != nil {
+		return x.Requirements
+	}
+	return nil
+}
+
+// A program a component needs on its host (D114).
+type Requirement struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`                                  // what to install, as people call it: "runsc (gVisor)"
+	Why           string                 `protobuf:"bytes,2,opt,name=why,proto3" json:"why,omitempty"`                                    // what the component uses it for; for an optional one, when it is needed
+	Binaries      []string               `protobuf:"bytes,3,rep,name=binaries,proto3" json:"binaries,omitempty"`                          // any one of these on PATH meets it: ["crun", "runc"]
+	Paths         []string               `protobuf:"bytes,4,rep,name=paths,proto3" json:"paths,omitempty"`                                // also found here off PATH (the component looks there too): absolute, or ~/… in its user's home
+	VersionArgs   []string               `protobuf:"bytes,5,rep,name=version_args,json=versionArgs,proto3" json:"version_args,omitempty"` // <binary> <version_args…> prints its version; empty: not checked
+	MinVersion    string                 `protobuf:"bytes,6,opt,name=min_version,json=minVersion,proto3" json:"min_version,omitempty"`    // lowest acceptable "major.minor[.patch]"; needs version_args
+	Optional      bool                   `protobuf:"varint,7,opt,name=optional,proto3" json:"optional,omitempty"`                         // only some configurations need it; why says which
+	DocsUrl       string                 `protobuf:"bytes,8,opt,name=docs_url,json=docsUrl,proto3" json:"docs_url,omitempty"`             // the official install page
+	Recipes       []*InstallRecipe       `protobuf:"bytes,9,rep,name=recipes,proto3" json:"recipes,omitempty"`                            // in order of preference: the host picks the first that fits it
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Requirement) Reset() {
+	*x = Requirement{}
+	mi := &file_kild_component_v1_component_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Requirement) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Requirement) ProtoMessage() {}
+
+func (x *Requirement) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_component_v1_component_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Requirement.ProtoReflect.Descriptor instead.
+func (*Requirement) Descriptor() ([]byte, []int) {
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *Requirement) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Requirement) GetWhy() string {
+	if x != nil {
+		return x.Why
+	}
+	return ""
+}
+
+func (x *Requirement) GetBinaries() []string {
+	if x != nil {
+		return x.Binaries
+	}
+	return nil
+}
+
+func (x *Requirement) GetPaths() []string {
+	if x != nil {
+		return x.Paths
+	}
+	return nil
+}
+
+func (x *Requirement) GetVersionArgs() []string {
+	if x != nil {
+		return x.VersionArgs
+	}
+	return nil
+}
+
+func (x *Requirement) GetMinVersion() string {
+	if x != nil {
+		return x.MinVersion
+	}
+	return ""
+}
+
+func (x *Requirement) GetOptional() bool {
+	if x != nil {
+		return x.Optional
+	}
+	return false
+}
+
+func (x *Requirement) GetDocsUrl() string {
+	if x != nil {
+		return x.DocsUrl
+	}
+	return ""
+}
+
+func (x *Requirement) GetRecipes() []*InstallRecipe {
+	if x != nil {
+		return x.Recipes
+	}
+	return nil
+}
+
+// One complete way to install a requirement on one kind of host.
+type InstallRecipe struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Id      string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`           // unique within the requirement: "apt", "dnf", "apk", "brew", "script"
+	Label   string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`     // "Debian / Ubuntu"
+	Os      []string               `protobuf:"bytes,3,rep,name=os,proto3" json:"os,omitempty"`           // os-release ID or ID_LIKE values it fits ("debian", "fedora", "alpine"); empty: any
+	Goos    []string               `protobuf:"bytes,4,rep,name=goos,proto3" json:"goos,omitempty"`       // "linux", "darwin"; empty: any
+	Arch    []string               `protobuf:"bytes,5,rep,name=arch,proto3" json:"arch,omitempty"`       // GOARCH values ("amd64", "arm64"); empty: any
+	Manager string                 `protobuf:"bytes,6,opt,name=manager,proto3" json:"manager,omitempty"` // the program the command runs, which must exist: "apt-get", "dnf", "brew", "curl", "npm"
+	// The COMPLETE command as one shell line: prerequisites, signing key, repository, index update and
+	// install, so pasting it once is enough. Never "first enable X, then run this".
+	Command       string `protobuf:"bytes,7,opt,name=command,proto3" json:"command,omitempty"`
+	NeedsRoot     bool   `protobuf:"varint,8,opt,name=needs_root,json=needsRoot,proto3" json:"needs_root,omitempty"` // the command uses sudo; Kild never runs those
+	DocsUrl       string `protobuf:"bytes,9,opt,name=docs_url,json=docsUrl,proto3" json:"docs_url,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *InstallRecipe) Reset() {
+	*x = InstallRecipe{}
+	mi := &file_kild_component_v1_component_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *InstallRecipe) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*InstallRecipe) ProtoMessage() {}
+
+func (x *InstallRecipe) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_component_v1_component_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use InstallRecipe.ProtoReflect.Descriptor instead.
+func (*InstallRecipe) Descriptor() ([]byte, []int) {
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *InstallRecipe) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *InstallRecipe) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *InstallRecipe) GetOs() []string {
+	if x != nil {
+		return x.Os
+	}
+	return nil
+}
+
+func (x *InstallRecipe) GetGoos() []string {
+	if x != nil {
+		return x.Goos
+	}
+	return nil
+}
+
+func (x *InstallRecipe) GetArch() []string {
+	if x != nil {
+		return x.Arch
+	}
+	return nil
+}
+
+func (x *InstallRecipe) GetManager() string {
+	if x != nil {
+		return x.Manager
+	}
+	return ""
+}
+
+func (x *InstallRecipe) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
+func (x *InstallRecipe) GetNeedsRoot() bool {
+	if x != nil {
+		return x.NeedsRoot
+	}
+	return false
+}
+
+func (x *InstallRecipe) GetDocsUrl() string {
+	if x != nil {
+		return x.DocsUrl
+	}
+	return ""
+}
+
 type ValidateConfigRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Config        []byte                 `protobuf:"bytes,1,opt,name=config,proto3" json:"config,omitempty"`
@@ -468,7 +699,7 @@ type ValidateConfigRequest struct {
 
 func (x *ValidateConfigRequest) Reset() {
 	*x = ValidateConfigRequest{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[5]
+	mi := &file_kild_component_v1_component_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -480,7 +711,7 @@ func (x *ValidateConfigRequest) String() string {
 func (*ValidateConfigRequest) ProtoMessage() {}
 
 func (x *ValidateConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[5]
+	mi := &file_kild_component_v1_component_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -493,7 +724,7 @@ func (x *ValidateConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateConfigRequest.ProtoReflect.Descriptor instead.
 func (*ValidateConfigRequest) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{5}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ValidateConfigRequest) GetConfig() []byte {
@@ -526,7 +757,7 @@ type ValidateConfigResponse struct {
 
 func (x *ValidateConfigResponse) Reset() {
 	*x = ValidateConfigResponse{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[6]
+	mi := &file_kild_component_v1_component_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -538,7 +769,7 @@ func (x *ValidateConfigResponse) String() string {
 func (*ValidateConfigResponse) ProtoMessage() {}
 
 func (x *ValidateConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[6]
+	mi := &file_kild_component_v1_component_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -551,7 +782,7 @@ func (x *ValidateConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateConfigResponse.ProtoReflect.Descriptor instead.
 func (*ValidateConfigResponse) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{6}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ValidateConfigResponse) GetDiagnostics() *Diagnostics {
@@ -572,7 +803,7 @@ type ConfigureRequest struct {
 
 func (x *ConfigureRequest) Reset() {
 	*x = ConfigureRequest{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[7]
+	mi := &file_kild_component_v1_component_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -584,7 +815,7 @@ func (x *ConfigureRequest) String() string {
 func (*ConfigureRequest) ProtoMessage() {}
 
 func (x *ConfigureRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[7]
+	mi := &file_kild_component_v1_component_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -597,7 +828,7 @@ func (x *ConfigureRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureRequest.ProtoReflect.Descriptor instead.
 func (*ConfigureRequest) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{7}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ConfigureRequest) GetConfig() []byte {
@@ -629,7 +860,7 @@ type ConfigureResponse struct {
 
 func (x *ConfigureResponse) Reset() {
 	*x = ConfigureResponse{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[8]
+	mi := &file_kild_component_v1_component_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -641,7 +872,7 @@ func (x *ConfigureResponse) String() string {
 func (*ConfigureResponse) ProtoMessage() {}
 
 func (x *ConfigureResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[8]
+	mi := &file_kild_component_v1_component_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -654,7 +885,7 @@ func (x *ConfigureResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfigureResponse.ProtoReflect.Descriptor instead.
 func (*ConfigureResponse) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{8}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{10}
 }
 
 type TestConfigRequest struct {
@@ -666,7 +897,7 @@ type TestConfigRequest struct {
 
 func (x *TestConfigRequest) Reset() {
 	*x = TestConfigRequest{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[9]
+	mi := &file_kild_component_v1_component_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -678,7 +909,7 @@ func (x *TestConfigRequest) String() string {
 func (*TestConfigRequest) ProtoMessage() {}
 
 func (x *TestConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[9]
+	mi := &file_kild_component_v1_component_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -691,7 +922,7 @@ func (x *TestConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestConfigRequest.ProtoReflect.Descriptor instead.
 func (*TestConfigRequest) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{9}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *TestConfigRequest) GetConfig() []byte {
@@ -702,18 +933,24 @@ func (x *TestConfigRequest) GetConfig() []byte {
 }
 
 type TestStep struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Ok            bool                   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
-	Message       string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
-	DurationMs    int64                  `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Name       string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Ok         bool                   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
+	Message    string                 `protobuf:"bytes,3,opt,name=message,proto3" json:"message,omitempty"`
+	DurationMs int64                  `protobuf:"varint,4,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	// Optional detail (D126): a stable id, "ok", "warn", "error" or "skipped"
+	// (empty: from ok), the fix and a command to copy.
+	Id            string `protobuf:"bytes,5,opt,name=id,proto3" json:"id,omitempty"`
+	State         string `protobuf:"bytes,6,opt,name=state,proto3" json:"state,omitempty"`
+	Fix           string `protobuf:"bytes,7,opt,name=fix,proto3" json:"fix,omitempty"`
+	Command       string `protobuf:"bytes,8,opt,name=command,proto3" json:"command,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *TestStep) Reset() {
 	*x = TestStep{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[10]
+	mi := &file_kild_component_v1_component_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -725,7 +962,7 @@ func (x *TestStep) String() string {
 func (*TestStep) ProtoMessage() {}
 
 func (x *TestStep) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[10]
+	mi := &file_kild_component_v1_component_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -738,7 +975,7 @@ func (x *TestStep) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestStep.ProtoReflect.Descriptor instead.
 func (*TestStep) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{10}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *TestStep) GetName() string {
@@ -769,6 +1006,34 @@ func (x *TestStep) GetDurationMs() int64 {
 	return 0
 }
 
+func (x *TestStep) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *TestStep) GetState() string {
+	if x != nil {
+		return x.State
+	}
+	return ""
+}
+
+func (x *TestStep) GetFix() string {
+	if x != nil {
+		return x.Fix
+	}
+	return ""
+}
+
+func (x *TestStep) GetCommand() string {
+	if x != nil {
+		return x.Command
+	}
+	return ""
+}
+
 type TestConfigResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Ok            bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
@@ -780,7 +1045,7 @@ type TestConfigResponse struct {
 
 func (x *TestConfigResponse) Reset() {
 	*x = TestConfigResponse{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[11]
+	mi := &file_kild_component_v1_component_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -792,7 +1057,7 @@ func (x *TestConfigResponse) String() string {
 func (*TestConfigResponse) ProtoMessage() {}
 
 func (x *TestConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[11]
+	mi := &file_kild_component_v1_component_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -805,7 +1070,7 @@ func (x *TestConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestConfigResponse.ProtoReflect.Descriptor instead.
 func (*TestConfigResponse) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{11}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *TestConfigResponse) GetOk() bool {
@@ -841,7 +1106,7 @@ type ResolveOptionsRequest struct {
 
 func (x *ResolveOptionsRequest) Reset() {
 	*x = ResolveOptionsRequest{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[12]
+	mi := &file_kild_component_v1_component_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -853,7 +1118,7 @@ func (x *ResolveOptionsRequest) String() string {
 func (*ResolveOptionsRequest) ProtoMessage() {}
 
 func (x *ResolveOptionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[12]
+	mi := &file_kild_component_v1_component_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -866,7 +1131,7 @@ func (x *ResolveOptionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveOptionsRequest.ProtoReflect.Descriptor instead.
 func (*ResolveOptionsRequest) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{12}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *ResolveOptionsRequest) GetPath() string {
@@ -911,7 +1176,7 @@ type Option struct {
 
 func (x *Option) Reset() {
 	*x = Option{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[13]
+	mi := &file_kild_component_v1_component_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -923,7 +1188,7 @@ func (x *Option) String() string {
 func (*Option) ProtoMessage() {}
 
 func (x *Option) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[13]
+	mi := &file_kild_component_v1_component_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -936,7 +1201,7 @@ func (x *Option) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Option.ProtoReflect.Descriptor instead.
 func (*Option) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{13}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Option) GetValue() string {
@@ -990,7 +1255,7 @@ type ResolveOptionsResponse struct {
 
 func (x *ResolveOptionsResponse) Reset() {
 	*x = ResolveOptionsResponse{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[14]
+	mi := &file_kild_component_v1_component_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1002,7 +1267,7 @@ func (x *ResolveOptionsResponse) String() string {
 func (*ResolveOptionsResponse) ProtoMessage() {}
 
 func (x *ResolveOptionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[14]
+	mi := &file_kild_component_v1_component_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1015,7 +1280,7 @@ func (x *ResolveOptionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResolveOptionsResponse.ProtoReflect.Descriptor instead.
 func (*ResolveOptionsResponse) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{14}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ResolveOptionsResponse) GetOptions() []*Option {
@@ -1035,7 +1300,7 @@ type MigrateConfigRequest struct {
 
 func (x *MigrateConfigRequest) Reset() {
 	*x = MigrateConfigRequest{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[15]
+	mi := &file_kild_component_v1_component_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1047,7 +1312,7 @@ func (x *MigrateConfigRequest) String() string {
 func (*MigrateConfigRequest) ProtoMessage() {}
 
 func (x *MigrateConfigRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[15]
+	mi := &file_kild_component_v1_component_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1060,7 +1325,7 @@ func (x *MigrateConfigRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MigrateConfigRequest.ProtoReflect.Descriptor instead.
 func (*MigrateConfigRequest) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{15}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *MigrateConfigRequest) GetConfig() []byte {
@@ -1088,7 +1353,7 @@ type MigrateConfigResponse struct {
 
 func (x *MigrateConfigResponse) Reset() {
 	*x = MigrateConfigResponse{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[16]
+	mi := &file_kild_component_v1_component_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1100,7 +1365,7 @@ func (x *MigrateConfigResponse) String() string {
 func (*MigrateConfigResponse) ProtoMessage() {}
 
 func (x *MigrateConfigResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[16]
+	mi := &file_kild_component_v1_component_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1113,7 +1378,7 @@ func (x *MigrateConfigResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MigrateConfigResponse.ProtoReflect.Descriptor instead.
 func (*MigrateConfigResponse) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{16}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *MigrateConfigResponse) GetConfig() []byte {
@@ -1146,7 +1411,7 @@ type ReconcileRequest struct {
 
 func (x *ReconcileRequest) Reset() {
 	*x = ReconcileRequest{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[17]
+	mi := &file_kild_component_v1_component_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1158,7 +1423,7 @@ func (x *ReconcileRequest) String() string {
 func (*ReconcileRequest) ProtoMessage() {}
 
 func (x *ReconcileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[17]
+	mi := &file_kild_component_v1_component_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1171,7 +1436,7 @@ func (x *ReconcileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconcileRequest.ProtoReflect.Descriptor instead.
 func (*ReconcileRequest) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{17}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ReconcileRequest) GetDesired() []byte {
@@ -1190,7 +1455,7 @@ type ReconcileResponse struct {
 
 func (x *ReconcileResponse) Reset() {
 	*x = ReconcileResponse{}
-	mi := &file_kild_component_v1_component_proto_msgTypes[18]
+	mi := &file_kild_component_v1_component_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1202,7 +1467,7 @@ func (x *ReconcileResponse) String() string {
 func (*ReconcileResponse) ProtoMessage() {}
 
 func (x *ReconcileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_component_v1_component_proto_msgTypes[18]
+	mi := &file_kild_component_v1_component_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1215,7 +1480,7 @@ func (x *ReconcileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReconcileResponse.ProtoReflect.Descriptor instead.
 func (*ReconcileResponse) Descriptor() ([]byte, []int) {
-	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{18}
+	return file_kild_component_v1_component_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ReconcileResponse) GetActions() []string {
@@ -1243,7 +1508,7 @@ const file_kild_component_v1_component_proto_rawDesc = "" +
 	"\bwarnings\x18\x02 \x03(\v2\x1d.kild.component.v1.FieldErrorR\bwarnings\x12\x18\n" +
 	"\aignored\x18\x03 \x03(\tR\aignored\"[\n" +
 	"\x0eGetInfoRequest\x12I\n" +
-	"\x0ehost_contracts\x18\x01 \x03(\v2\".kild.component.v1.ContractVersionR\rhostContracts\"\x90\x04\n" +
+	"\x0ehost_contracts\x18\x01 \x03(\v2\".kild.component.v1.ContractVersionR\rhostContracts\"\xd4\x04\n" +
 	"\x0fGetInfoResponse\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
@@ -1260,7 +1525,30 @@ const file_kild_component_v1_component_proto_rawDesc = "" +
 	"\x0econfig_version\x18\f \x01(\rR\rconfigVersion\x12D\n" +
 	"\rconfig_reload\x18\r \x01(\x0e2\x1f.kild.component.v1.ConfigReloadR\fconfigReload\x12\x1a\n" +
 	"\bprovides\x18\x0e \x03(\tR\bprovides\x12\x1c\n" +
-	"\tstability\x18\x0f \x01(\tR\tstability\"p\n" +
+	"\tstability\x18\x0f \x01(\tR\tstability\x12B\n" +
+	"\frequirements\x18\x10 \x03(\v2\x1e.kild.component.v1.RequirementR\frequirements\"\x9c\x02\n" +
+	"\vRequirement\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n" +
+	"\x03why\x18\x02 \x01(\tR\x03why\x12\x1a\n" +
+	"\bbinaries\x18\x03 \x03(\tR\bbinaries\x12\x14\n" +
+	"\x05paths\x18\x04 \x03(\tR\x05paths\x12!\n" +
+	"\fversion_args\x18\x05 \x03(\tR\vversionArgs\x12\x1f\n" +
+	"\vmin_version\x18\x06 \x01(\tR\n" +
+	"minVersion\x12\x1a\n" +
+	"\boptional\x18\a \x01(\bR\boptional\x12\x19\n" +
+	"\bdocs_url\x18\b \x01(\tR\adocsUrl\x12:\n" +
+	"\arecipes\x18\t \x03(\v2 .kild.component.v1.InstallRecipeR\arecipes\"\xdb\x01\n" +
+	"\rInstallRecipe\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\x0e\n" +
+	"\x02os\x18\x03 \x03(\tR\x02os\x12\x12\n" +
+	"\x04goos\x18\x04 \x03(\tR\x04goos\x12\x12\n" +
+	"\x04arch\x18\x05 \x03(\tR\x04arch\x12\x18\n" +
+	"\amanager\x18\x06 \x01(\tR\amanager\x12\x18\n" +
+	"\acommand\x18\a \x01(\tR\acommand\x12\x1d\n" +
+	"\n" +
+	"needs_root\x18\b \x01(\bR\tneedsRoot\x12\x19\n" +
+	"\bdocs_url\x18\t \x01(\tR\adocsUrl\"p\n" +
 	"\x15ValidateConfigRequest\x12\x16\n" +
 	"\x06config\x18\x01 \x01(\fR\x06config\x12%\n" +
 	"\x0econfig_version\x18\x02 \x01(\rR\rconfigVersion\x12\x18\n" +
@@ -1274,13 +1562,17 @@ const file_kild_component_v1_component_proto_rawDesc = "" +
 	"instanceId\"\x13\n" +
 	"\x11ConfigureResponse\"+\n" +
 	"\x11TestConfigRequest\x12\x16\n" +
-	"\x06config\x18\x01 \x01(\fR\x06config\"i\n" +
+	"\x06config\x18\x01 \x01(\fR\x06config\"\xbb\x01\n" +
 	"\bTestStep\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x0e\n" +
 	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x18\n" +
 	"\amessage\x18\x03 \x01(\tR\amessage\x12\x1f\n" +
 	"\vduration_ms\x18\x04 \x01(\x03R\n" +
-	"durationMs\"q\n" +
+	"durationMs\x12\x0e\n" +
+	"\x02id\x18\x05 \x01(\tR\x02id\x12\x14\n" +
+	"\x05state\x18\x06 \x01(\tR\x05state\x12\x10\n" +
+	"\x03fix\x18\a \x01(\tR\x03fix\x12\x18\n" +
+	"\acommand\x18\b \x01(\tR\acommand\"q\n" +
 	"\x12TestConfigResponse\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x12\x18\n" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x121\n" +
@@ -1337,7 +1629,7 @@ func file_kild_component_v1_component_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_component_v1_component_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_kild_component_v1_component_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
+var file_kild_component_v1_component_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
 var file_kild_component_v1_component_proto_goTypes = []any{
 	(ConfigReload)(0),              // 0: kild.component.v1.ConfigReload
 	(*ContractVersion)(nil),        // 1: kild.component.v1.ContractVersion
@@ -1345,20 +1637,22 @@ var file_kild_component_v1_component_proto_goTypes = []any{
 	(*Diagnostics)(nil),            // 3: kild.component.v1.Diagnostics
 	(*GetInfoRequest)(nil),         // 4: kild.component.v1.GetInfoRequest
 	(*GetInfoResponse)(nil),        // 5: kild.component.v1.GetInfoResponse
-	(*ValidateConfigRequest)(nil),  // 6: kild.component.v1.ValidateConfigRequest
-	(*ValidateConfigResponse)(nil), // 7: kild.component.v1.ValidateConfigResponse
-	(*ConfigureRequest)(nil),       // 8: kild.component.v1.ConfigureRequest
-	(*ConfigureResponse)(nil),      // 9: kild.component.v1.ConfigureResponse
-	(*TestConfigRequest)(nil),      // 10: kild.component.v1.TestConfigRequest
-	(*TestStep)(nil),               // 11: kild.component.v1.TestStep
-	(*TestConfigResponse)(nil),     // 12: kild.component.v1.TestConfigResponse
-	(*ResolveOptionsRequest)(nil),  // 13: kild.component.v1.ResolveOptionsRequest
-	(*Option)(nil),                 // 14: kild.component.v1.Option
-	(*ResolveOptionsResponse)(nil), // 15: kild.component.v1.ResolveOptionsResponse
-	(*MigrateConfigRequest)(nil),   // 16: kild.component.v1.MigrateConfigRequest
-	(*MigrateConfigResponse)(nil),  // 17: kild.component.v1.MigrateConfigResponse
-	(*ReconcileRequest)(nil),       // 18: kild.component.v1.ReconcileRequest
-	(*ReconcileResponse)(nil),      // 19: kild.component.v1.ReconcileResponse
+	(*Requirement)(nil),            // 6: kild.component.v1.Requirement
+	(*InstallRecipe)(nil),          // 7: kild.component.v1.InstallRecipe
+	(*ValidateConfigRequest)(nil),  // 8: kild.component.v1.ValidateConfigRequest
+	(*ValidateConfigResponse)(nil), // 9: kild.component.v1.ValidateConfigResponse
+	(*ConfigureRequest)(nil),       // 10: kild.component.v1.ConfigureRequest
+	(*ConfigureResponse)(nil),      // 11: kild.component.v1.ConfigureResponse
+	(*TestConfigRequest)(nil),      // 12: kild.component.v1.TestConfigRequest
+	(*TestStep)(nil),               // 13: kild.component.v1.TestStep
+	(*TestConfigResponse)(nil),     // 14: kild.component.v1.TestConfigResponse
+	(*ResolveOptionsRequest)(nil),  // 15: kild.component.v1.ResolveOptionsRequest
+	(*Option)(nil),                 // 16: kild.component.v1.Option
+	(*ResolveOptionsResponse)(nil), // 17: kild.component.v1.ResolveOptionsResponse
+	(*MigrateConfigRequest)(nil),   // 18: kild.component.v1.MigrateConfigRequest
+	(*MigrateConfigResponse)(nil),  // 19: kild.component.v1.MigrateConfigResponse
+	(*ReconcileRequest)(nil),       // 20: kild.component.v1.ReconcileRequest
+	(*ReconcileResponse)(nil),      // 21: kild.component.v1.ReconcileResponse
 }
 var file_kild_component_v1_component_proto_depIdxs = []int32{
 	2,  // 0: kild.component.v1.Diagnostics.errors:type_name -> kild.component.v1.FieldError
@@ -1366,28 +1660,30 @@ var file_kild_component_v1_component_proto_depIdxs = []int32{
 	1,  // 2: kild.component.v1.GetInfoRequest.host_contracts:type_name -> kild.component.v1.ContractVersion
 	1,  // 3: kild.component.v1.GetInfoResponse.contracts:type_name -> kild.component.v1.ContractVersion
 	0,  // 4: kild.component.v1.GetInfoResponse.config_reload:type_name -> kild.component.v1.ConfigReload
-	3,  // 5: kild.component.v1.ValidateConfigResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
-	11, // 6: kild.component.v1.TestConfigResponse.steps:type_name -> kild.component.v1.TestStep
-	14, // 7: kild.component.v1.ResolveOptionsResponse.options:type_name -> kild.component.v1.Option
-	4,  // 8: kild.component.v1.ComponentService.GetInfo:input_type -> kild.component.v1.GetInfoRequest
-	6,  // 9: kild.component.v1.ComponentService.ValidateConfig:input_type -> kild.component.v1.ValidateConfigRequest
-	8,  // 10: kild.component.v1.ComponentService.Configure:input_type -> kild.component.v1.ConfigureRequest
-	10, // 11: kild.component.v1.ComponentService.TestConfig:input_type -> kild.component.v1.TestConfigRequest
-	13, // 12: kild.component.v1.ComponentService.ResolveOptions:input_type -> kild.component.v1.ResolveOptionsRequest
-	16, // 13: kild.component.v1.ComponentService.MigrateConfig:input_type -> kild.component.v1.MigrateConfigRequest
-	18, // 14: kild.component.v1.ComponentService.Reconcile:input_type -> kild.component.v1.ReconcileRequest
-	5,  // 15: kild.component.v1.ComponentService.GetInfo:output_type -> kild.component.v1.GetInfoResponse
-	7,  // 16: kild.component.v1.ComponentService.ValidateConfig:output_type -> kild.component.v1.ValidateConfigResponse
-	9,  // 17: kild.component.v1.ComponentService.Configure:output_type -> kild.component.v1.ConfigureResponse
-	12, // 18: kild.component.v1.ComponentService.TestConfig:output_type -> kild.component.v1.TestConfigResponse
-	15, // 19: kild.component.v1.ComponentService.ResolveOptions:output_type -> kild.component.v1.ResolveOptionsResponse
-	17, // 20: kild.component.v1.ComponentService.MigrateConfig:output_type -> kild.component.v1.MigrateConfigResponse
-	19, // 21: kild.component.v1.ComponentService.Reconcile:output_type -> kild.component.v1.ReconcileResponse
-	15, // [15:22] is the sub-list for method output_type
-	8,  // [8:15] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	6,  // 5: kild.component.v1.GetInfoResponse.requirements:type_name -> kild.component.v1.Requirement
+	7,  // 6: kild.component.v1.Requirement.recipes:type_name -> kild.component.v1.InstallRecipe
+	3,  // 7: kild.component.v1.ValidateConfigResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	13, // 8: kild.component.v1.TestConfigResponse.steps:type_name -> kild.component.v1.TestStep
+	16, // 9: kild.component.v1.ResolveOptionsResponse.options:type_name -> kild.component.v1.Option
+	4,  // 10: kild.component.v1.ComponentService.GetInfo:input_type -> kild.component.v1.GetInfoRequest
+	8,  // 11: kild.component.v1.ComponentService.ValidateConfig:input_type -> kild.component.v1.ValidateConfigRequest
+	10, // 12: kild.component.v1.ComponentService.Configure:input_type -> kild.component.v1.ConfigureRequest
+	12, // 13: kild.component.v1.ComponentService.TestConfig:input_type -> kild.component.v1.TestConfigRequest
+	15, // 14: kild.component.v1.ComponentService.ResolveOptions:input_type -> kild.component.v1.ResolveOptionsRequest
+	18, // 15: kild.component.v1.ComponentService.MigrateConfig:input_type -> kild.component.v1.MigrateConfigRequest
+	20, // 16: kild.component.v1.ComponentService.Reconcile:input_type -> kild.component.v1.ReconcileRequest
+	5,  // 17: kild.component.v1.ComponentService.GetInfo:output_type -> kild.component.v1.GetInfoResponse
+	9,  // 18: kild.component.v1.ComponentService.ValidateConfig:output_type -> kild.component.v1.ValidateConfigResponse
+	11, // 19: kild.component.v1.ComponentService.Configure:output_type -> kild.component.v1.ConfigureResponse
+	14, // 20: kild.component.v1.ComponentService.TestConfig:output_type -> kild.component.v1.TestConfigResponse
+	17, // 21: kild.component.v1.ComponentService.ResolveOptions:output_type -> kild.component.v1.ResolveOptionsResponse
+	19, // 22: kild.component.v1.ComponentService.MigrateConfig:output_type -> kild.component.v1.MigrateConfigResponse
+	21, // 23: kild.component.v1.ComponentService.Reconcile:output_type -> kild.component.v1.ReconcileResponse
+	17, // [17:24] is the sub-list for method output_type
+	10, // [10:17] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_kild_component_v1_component_proto_init() }
@@ -1401,7 +1697,7 @@ func file_kild_component_v1_component_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_component_v1_component_proto_rawDesc), len(file_kild_component_v1_component_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   19,
+			NumMessages:   21,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

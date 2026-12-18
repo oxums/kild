@@ -37,8 +37,10 @@ import (
 
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	"github.com/lu2000luk/kild/gen/kild/source/v1/sourcev1connect"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/plugins/internal/forge"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 const ID = "g/git"
@@ -104,6 +106,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			DocsURL:        "docs/29-p3-sources.md#plain-git",
 			Contracts:      map[string][]string{"source": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
+			Requirements: []require.Requirement{hostreq.Git, hostreq.SSH},
 		},
 		Configure: func(_ context.Context, raw json.RawMessage) error { return s.configure(raw) },
 		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
@@ -364,7 +367,7 @@ func scanHostKey(ctx context.Context, addr string, timeout time.Duration) (line,
 // environment rather than the command line.
 func (s *source) git(ctx context.Context, c Config, r remote, dir string, args ...string) (string, error) {
 	if _, err := exec.LookPath("git"); err != nil {
-		return "", connect.NewError(connect.CodeFailedPrecondition, errors.New("git is not installed on this machine. Install it: sudo apt-get install -y git (Fedora: sudo dnf install -y git)"))
+		return "", connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("git is not installed on this machine. %s", hostreq.Git.Fix()))
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.GitTimeoutSeconds)*time.Second)
 	defer cancel()
@@ -381,7 +384,7 @@ func (s *source) git(ctx context.Context, c Config, r remote, dir string, args .
 	switch {
 	case r.SSH:
 		if _, err := exec.LookPath("ssh"); err != nil {
-			return "", connect.NewError(connect.CodeFailedPrecondition, errors.New("ssh is not installed on this machine, so SSH remotes cannot be read. Install it: sudo apt-get install -y openssh-client"))
+			return "", connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("ssh is not installed on this machine, so SSH remotes cannot be read. %s", hostreq.SSH.Fix()))
 		}
 		if c.SSHPrivateKey == "" {
 			return "", connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("%s is an SSH remote but no deploy key is set. Generate one in Settings → Sources → Git and add its public key to the repository", r.URL))

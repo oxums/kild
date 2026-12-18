@@ -378,7 +378,7 @@ func (a *Authorizer) Event(ctx context.Context, p *auth.Principal, ev *domain.Ev
 	if ev.Topic == domain.TopicInstance && strings.HasPrefix(ev.Kind, "component.") {
 		return a.Topic(ctx, p, domain.TopicComponent(ev.SubjectID))
 	}
-	if ev.Topic == domain.TopicInstance && (strings.HasPrefix(ev.Kind, "secrets.") || strings.HasPrefix(ev.Kind, "instance_export.")) { // master key audit, instance exports: admins only
+	if ev.Topic == domain.TopicInstance && (strings.HasPrefix(ev.Kind, "secrets.") || strings.HasPrefix(ev.Kind, "instance_export.") || strings.HasPrefix(ev.Kind, "images.")) { // master key audit, instance exports, node image prunes: admins only
 		allowed, err := a.Can(ctx, p, Manage, Resource{Kind: KindInstance})
 		return err == nil && allowed
 	}

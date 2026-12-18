@@ -19,7 +19,7 @@ The built-in router: HTTPS with automatic certificates, TCP proxies, custom-doma
 | Contracts | ingress 1.0 |
 | Provides | `tls.auto`, `tls.internal`, `websockets`, `sticky`, `l4.tcp`, `l4.udp`, `access-logs`, `exposure.regular` |
 | Live reload | yes: config changes apply without a restart |
-| Docs | <https://github.com/lu2000luk/kild/blob/master/docs/06-networking.md> |
+| Docs | <https://github.com/oxums/kild/blob/master/docs/06-networking.md> |
 
 ## Configuration
 
@@ -32,6 +32,7 @@ Set on the component instance (Settings › Components).
 | `acmeEmail` | string | `""` | ACME account email: Let's Encrypt writes here before a certificate expires unrenewed. |
 | `acmeTrustedRoots` | string | `""` | ACME CA root (PEM file): Only for a private ACME CA such as Pebble or step-ca. (advanced) |
 | `internalSuffixes` | array | `[".localhost",".internal",".test",".local",".lan",".home.arpa"]` | Internal domain suffixes: Hosts ending in these get certificates from Kild's local CA, never from ACME. |
+| `plainHttpSuffixes` | array | `[".localhost"]` | Also over plain HTTP: Hosts ending in these are served over plain HTTP too, with no redirect to HTTPS, so they open before the local CA is trusted. Browsers treat http://*.localhost as a secure context. Empty: always redirect to HTTPS. |
 | `installTrust` | boolean | `false` | Trust the local CA on this host: Install the local CA's root into this machine's trust store. Off: browsers warn until you trust &lt;storage>/pki/authorities/local/root.crt yourself. (advanced) |
 | `storageDir` | string | `""` | Certificate storage: Certificates and ACME accounts persist here, so restarts never hit rate limits. Empty: the component's state directory. (advanced) |
 | `accessLogBacklog` | integer | `500` | Access-log entries kept: Replayed to a new AccessLogs stream. (range 0 – 100000; advanced) |

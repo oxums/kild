@@ -2,7 +2,8 @@
 // picker options, the order of the Add provider tiles, names like "OpenAI 2",
 // and which config fields of a provider component hold the base URL, key and model.
 import type { ComponentCatalogItem, JsonSchema } from "@/api/types";
-import type { AIModel, AIProvider } from "./api";
+import { ago } from "@/lib/format";
+import type { AIModel, AIPriceStatus, AIProvider } from "./api";
 
 /** The built-in provider types, in the order Add provider shows them. */
 export const PROVIDER_TYPES = ["ai/openai", "ai/openrouter", "ai/anthropic", "ai/gemini"] as const;
@@ -187,4 +188,19 @@ export function contextLabel(m: AIModel): string | undefined {
   if (!m.contextTokens) return undefined;
   const k = m.contextTokens / 1000;
   return k >= 1000 ? `${+(k / 1000).toFixed(1)}M context` : `${Math.round(k)}k context`;
+}
+
+/** The prices line under the providers: where they come from and how old they are, the details for its tooltip, and the problem (what, why, fix). */
+export function pricesLine(s: AIPriceStatus, now = Date.now()): { text: string; detail?: string; problem?: string } {
+  const host = hostOf(s.source) || "no source (ai.prices.url is empty)";
+  if (!s.fetchedAt)
+    return {
+      text: s.fetching ? `Fetching model prices from ${host}…` : `No model prices yet · ${host}`,
+      problem: s.fetching ? undefined : s.error,
+    };
+  return {
+    text: `Prices from ${host} · ${s.fetching ? "refreshing…" : `updated ${ago(s.fetchedAt, now)}`}`,
+    detail: `${s.models.toLocaleString()} priced models from ${s.providers} providers, fetched ${new Date(s.fetchedAt).toLocaleString()} from ${s.source}`,
+    problem: s.error && !s.fetching ? `Couldn't refresh the prices: ${s.error} The prices from ${ago(s.fetchedAt, now)} stay in use.` : undefined,
+  };
 }

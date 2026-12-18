@@ -32,6 +32,11 @@ Local copies are in `.claude/skills/<name>/` (SKILL.md plus its reference files)
 | Fetching logs | https://loading.dev/spinners/scan |
 | Reconnecting to the socket | https://loading.dev/spinners/atom |
 | Booting a sandbox | https://loading.dev/spinners/trace |
+| The assistant thinking (with a shimmering "Thinking" beside it) | https://loading.dev/spinners/stencil |
+| The assistant starting a tool that stages changes (for `ui.assistant.tool_spinner_duration`, flipping like a trapdoor) | https://loading.dev/spinners/beacon |
+| The assistant starting a list tool | https://loading.dev/spinners/lenticular |
+| The assistant starting a variables tool | https://loading.dev/spinners/vault |
+| The assistant starting a logs tool | https://loading.dev/spinners/knot |
 
 ## Server
 - Stability first, then modularity, then performance.

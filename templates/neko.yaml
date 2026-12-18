@@ -1,0 +1,134 @@
+# neko: a browser (or desktop app) in a container that several people watch and control together
+# over WebRTC, for watch parties, shared browsing and remote sessions.
+# Followed the official docs:
+#   https://github.com/m1k1o/neko/blob/master/docker-compose.yaml        (images ghcr.io/m1k1o/neko/<app>, port 8080, NEKO_DESKTOP_SCREEN,
+#                                                                         NEKO_MEMBER_MULTIUSER_USER_PASSWORD / _ADMIN_PASSWORD,
+#                                                                         NEKO_WEBRTC_NAT1TO1, shm_size 2gb)
+#   https://neko.m1k1o.net/docs/v3/configuration/webrtc                 (NEKO_WEBRTC_UDPMUX / TCPMUX: one port for all peers instead
+#                                                                         of the EPR range; without NAT1TO1 the public IP is found
+#                                                                         through ip_retrieval_url)
+#   https://neko.m1k1o.net/docs/v3/configuration/authentication         (multiuser provider: the admin password signs in as admin,
+#                                                                         the user password as a guest; cookie secure by default;
+#                                                                         server.proxy behind a TLS proxy)
+#   https://neko.m1k1o.net/docs/v3/installation/docker-images            (the app images)
+#   https://github.com/m1k1o/neko/blob/master/runtime/Dockerfile          (supervisord start command, wget, /health)
+# The web client goes through the generated HTTPS domain. Media takes one UDP port (UDPMUX instead of
+# the compose file's 52000-52100 range, since Kild publishes single ports), published on the same
+# number (x-kild.domains publicPort, D82) because neko tells clients that port. A TCP port for
+# networks that block UDP is optional, as in the LiveKit template. neko finds its public IP itself;
+# behind NAT, forward the ports or set the public IP (NAT1TO1).
+# Kild has no shm_size, so /dev/shm keeps the runtime's small default: Chromium-based browsers are
+# started with --disable-dev-shm-usage (added to their start line before supervisord runs), and
+# Firefox may crash on heavy pages. The browser profile is not kept: each restart starts clean.
+# Left out: GPU acceleration (no devices on Kild) and a TURN server.
+services:
+  neko:
+    image: ghcr.io/m1k1o/neko/${BROWSER}:${VERSION}
+    command:
+      - sh
+      - -c
+      - sed -i 's/--no-sandbox$$/--no-sandbox --disable-dev-shm-usage/' /etc/neko/supervisord/*.conf 2>/dev/null; exec /usr/bin/supervisord -c /etc/neko/supervisord.conf
+    environment:
+      NEKO_SERVER_PROXY: "true"
+      NEKO_DESKTOP_SCREEN: ${SCREEN}
+      NEKO_MEMBER_PROVIDER: multiuser
+      NEKO_MEMBER_MULTIUSER_USER_PASSWORD: ${{ secret(16) }}
+      NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD: ${{ secret(24) }}
+      NEKO_WEBRTC_UDPMUX: ${UDP_PORT}
+      NEKO_WEBRTC_TCPMUX: "${TCP_FALLBACK ? ${TCP_PORT} : ''}"
+      NEKO_WEBRTC_NAT1TO1: ${PUBLIC_IP}
+    ports: ["8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    x-kild:
+      name: neko
+      icon: { kind: lucide, value: cat, color: "#19bd9c" }
+      superuser:
+        title: neko admin password
+        kind: credentials
+        hint: 'Sign in with any display name and this password to join as an admin. Guests use NEKO_MEMBER_MULTIUSER_USER_PASSWORD (Variables tab).'
+        from:
+          - env: { password: NEKO_MEMBER_MULTIUSER_ADMIN_PASSWORD }
+      domains:
+        - port: 8080
+        - kind: udp
+          port: ${UDP_PORT}
+          publicPort: ${UDP_PORT}
+        - kind: tcp
+          port: ${TCP_PORT}
+          publicPort: ${TCP_PORT}
+          when: ${TCP_FALLBACK}
+x-kild:
+  version: 1
+  id: neko
+  title: neko
+  description: A shared virtual browser in a container that several people watch and control together over WebRTC, with media on a public UDP port.
+  category: tool
+  tags: [browser, webrtc, remote, watch-party, streaming]
+  icon: { kind: lucide, value: cat, color: "#19bd9c" }
+  docs: https://neko.m1k1o.net/docs/v3/installation/docker-images
+  order: 75
+  inputs:
+    - name: BROWSER
+      title: Browser or app
+      default: firefox
+      options:
+        - { value: firefox, label: Firefox }
+        - { value: chromium, label: Chromium }
+        - { value: google-chrome, label: Google Chrome }
+        - { value: ungoogled-chromium, label: Ungoogled Chromium }
+        - { value: brave, label: Brave }
+        - { value: microsoft-edge, label: Microsoft Edge }
+        - { value: vivaldi, label: Vivaldi }
+        - { value: opera, label: Opera }
+        - { value: waterfox, label: Waterfox }
+        - { value: tor-browser, label: Tor Browser }
+        - { value: vlc, label: VLC }
+        - { value: xfce, label: Xfce desktop }
+        - { value: kde, label: KDE desktop }
+      description: The neko image to run (ghcr.io/m1k1o/neko/<app>). Some are amd64 only; see the images page.
+      link: https://neko.m1k1o.net/docs/v3/installation/docker-images
+    - name: SCREEN
+      title: Screen
+      default: 1920x1080@30
+      options:
+        - { value: 1280x720@30, label: 1280x720 at 30 Hz }
+        - { value: 1920x1080@30, label: 1920x1080 at 30 Hz }
+        - { value: 1920x1080@60, label: 1920x1080 at 60 Hz }
+        - { value: 2560x1440@30, label: 2560x1440 at 30 Hz }
+      description: Resolution and refresh rate of the virtual desktop. Higher takes more CPU to encode; admins can change it in the app.
+    - name: UDP_PORT
+      title: Media UDP port
+      type: number
+      min: 1024
+      max: 65535
+      default: "52000"
+      description: Public and inside, the same number (clients are told it). The server's firewall must allow it.
+    - name: TCP_FALLBACK
+      title: TCP fallback
+      type: boolean
+      default: "false"
+      description: A second public port for viewers whose network blocks UDP. Needs ui.forms.domains.max_tcp set to 2 or more.
+    - name: TCP_PORT
+      title: Media TCP port
+      type: number
+      min: 1024
+      max: 65535
+      default: "52001"
+      when: ${TCP_FALLBACK}
+      description: Public and inside, the same number. The server's firewall must allow it.
+    - name: PUBLIC_IP
+      title: Public IP
+      group: Advanced
+      placeholder: Found automatically
+      pattern: '[0-9a-fA-F.:]*'
+      description: The address viewers send media to (NEKO_WEBRTC_NAT1TO1). Leave empty to discover it; set it when the server is behind NAT or has several addresses.
+    - name: VERSION
+      title: Version
+      default: "3.2"
+      group: Advanced
+      description: Tag of the neko image; a minor line (3.2) follows its patch releases.

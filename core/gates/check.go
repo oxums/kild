@@ -103,7 +103,7 @@ func (g *Gates) Check(ctx context.Context, d *domain.Deployment, snap *deploy.Sn
 				return deploy.GateVerdict{Fail: fail}, nil
 			}
 			if r != nil {
-				reasons = append(reasons, fmt.Sprintf("Waits for approval (%d of %d so far): approve it in Change requests, with `kild approve %s`, or on GitHub",
+				reasons = append(reasons, fmt.Sprintf("Waiting for approval (%d of %d so far): approve it in Change requests, with `kild approve %s`, or on GitHub",
 					len(r.Approvals), max(r.Required, 1), r.ID))
 				if r.Source != "" && SetGitHubApprovals.Get(g.o.Config, chainOf(e, proj.WorkspaceID)) {
 					// Cached (gates.github.access_recheck): at most one forge read per interval.
@@ -193,32 +193,34 @@ func (g *Gates) dependencies(ctx context.Context, d *domain.Deployment, snap *de
 			continue // never deployed: nothing will come to wait for
 		}
 		name := depName(l)
-		ok, why := false, ""
+		ok, why := false, "" // why: the dependency's state, in brackets after "<name> to be healthy"
 		switch l.State {
 		case domain.DeployActive:
 			ok = true
 		case domain.DeployRemoved:
-			ok, why = cond == domain.DependCompleted, name+" was removed"
+			ok, why = cond == domain.DependCompleted, "it was removed"
 		case domain.DeployDeploying:
-			ok, why = cond == domain.DependStarted, name+" is starting"
+			ok, why = cond == domain.DependStarted, "starting"
 		case domain.DeploySleeping:
-			why = name + " is asleep and is being woken"
+			why = "asleep, waking it"
 			if _, err := g.o.Deploy.WakeResource(ctx, e.ID, dep.Service); err != nil {
-				why = fmt.Sprintf("%s is asleep and could not be woken (%v); wake it from its panel", name, err)
+				why = fmt.Sprintf("asleep and could not be woken: %v; wake it from its panel", err)
 			}
+		case domain.DeployPaused:
+			why = "paused: resume it to let this deploy go on"
 		case domain.DeployQueued, domain.DeployWaiting, domain.DeployBuilding:
-			why = fmt.Sprintf("%s is %s", name, l.State)
+			why = string(l.State)
 		default: // failed, crashed, cancelled, skipped: an older version may still run
 			if s := serving[dep.Service]; s != nil && s.State == domain.DeployActive {
 				ok = true
 			} else if failFast {
 				failedNames, fail.deps = append(failedNames, name), append(fail.deps, dep.Service)
 			} else {
-				why = fmt.Sprintf("%s is %s and nothing of it runs; redeploy it or remove the dependency", name, l.State)
+				why = fmt.Sprintf("%s and nothing of it runs: redeploy it or remove the dependency", l.State)
 			}
 		}
 		if !ok && why != "" {
-			waits = append(waits, fmt.Sprintf("%s (%s)", why, cond))
+			waits = append(waits, fmt.Sprintf("%s to %s (%s)", name, condGoal(cond), why))
 		}
 	}
 	if len(failedNames) > 0 {
@@ -236,12 +238,23 @@ func (g *Gates) dependencies(ctx context.Context, d *domain.Deployment, snap *de
 	}
 	limit := SetDepsTimeout.Get(g.o.Config, chain)
 	if time.Since(d.CreatedAt) > limit {
-		fail.msg = fmt.Sprintf("Waited %s for the services it depends on, which did not get there: %s. "+
+		fail.msg = fmt.Sprintf("Waited %s for %s, which did not happen. "+
 			"Fix the dependency and redeploy, remove it in the service's Settings › Depends on, or raise gates.dependencies.timeout.",
-			limit.Round(time.Second), strings.Join(waits, "; "))
+			limit.Round(time.Second), joinNames(waits))
 		return "", fail, nil
 	}
-	return "Waits for the services it depends on: " + strings.Join(waits, "; "), fail, nil
+	return "Waiting for " + joinNames(waits), fail, nil
+}
+
+// condGoal is a dependsOn condition as the end of "waiting for mysql to …".
+func condGoal(cond string) string {
+	switch cond {
+	case domain.DependStarted:
+		return "start"
+	case domain.DependCompleted:
+		return "complete"
+	}
+	return "be healthy"
 }
 
 // joinNames is "A", "A and B", "A, B and C".

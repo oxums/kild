@@ -51,7 +51,11 @@ import {
   ScrollText,
   RefreshCcwDot,
   Server,
+  SlidersHorizontal,
+  ChevronLeft,
+  ChevronRight,
   X,
+  Waypoints,
   type LucideIcon,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -67,7 +71,10 @@ import { EmptyState } from "@/ui/empty-state";
 import { SearchInput } from "@/ui/input";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
+import { AI_CHOICE_KEYS } from "./ai/ChoiceCards";
+import { PUBLISH_KEYS, PublishingCard } from "@/publishing/PublishingCard";
 import { AiProvidersCard } from "./ai/ProvidersCard";
+import { sourceStyle, sourceTip } from "./source-style";
 import { ComponentFieldRow, ComponentsSettingsCard, componentsQuery, type ComponentField } from "./components-card";
 import { revealAndFlash } from "./flash";
 import { SettingLink } from "./SettingLink";
@@ -94,15 +101,35 @@ interface GroupMeta {
   blurb?: string;
   /** A card above the rows; ctx is the scope the screen edits at. */
   preview?: (ctx: PreviewContext) => ReactNode;
+  /** Settings the card edits in place: their rows are not listed, a search hit shows the card, and a #key link reveals the card's control (marked data-setting). */
+  covers?: readonly string[];
 }
 
 interface PreviewContext {
   scope?: string;
   onScopeChange(scope: string | undefined): void;
+  /** Covered settings the search or the #key link points at: the card shows and marks their controls. */
+  focus?: ReadonlySet<string>;
 }
 
 const GROUPS: Record<string, GroupMeta> = {
+  "ui.components": { title: "Components", icon: Box, blurb: "Every mounted component. Open one to change its configuration; search finds their fields too.", preview: () => <ComponentsSettingsCard /> },
   "ui.theme": { title: "Appearance", icon: SunMoon, blurb: "Dark, light or high contrast, or follow the system. Also in the command palette and the canvas menu." },
+  AI: {
+    title: "AI",
+    icon: Bot,
+    blurb: "The providers the assistant and coding tasks ask, which model and effort they use here, and how many tokens they may spend. Add several providers, also of one type, each with its own base URL and key.",
+    preview: (ctx) => <AiProvidersCard {...ctx} />,
+    covers: AI_CHOICE_KEYS,
+  },
+  Networking: {
+    title: "Networking",
+    icon: Waypoints,
+    blurb: "How Kild publishes the names it makes: through this server's router, Cloudflare Tunnel (one wildcard) or Tailscale (each name a Service). A domain or sandbox port can pick another when you add it.",
+    preview: (ctx) => <PublishingCard {...ctx} />,
+    covers: PUBLISH_KEYS,
+  },
+  "ui.cache": { title: "Build cache", icon: HardDrive, blurb: "Build cache usage and hit rates, the registry's pull-through cache, and image auto-updates are on their own page.", preview: () => <CacheSettingsCard /> },
   "ui.motion": { title: "Motion", icon: Sparkles, blurb: "How things move. Springs are Apple-style: a duration and a bounce.", preview: () => <MotionPreview /> },
   "ui.layout": { title: "Layout", icon: LayoutPanelLeft, blurb: "Size and shape of the interface." },
   "ui.export": { title: "Architecture export", icon: Share2, blurb: "Defaults of the Export architecture dialog (⇧⌘E on the canvas). The dialog remembers your last choices here." },
@@ -122,22 +149,14 @@ const GROUPS: Record<string, GroupMeta> = {
   "ui.settings": { title: "This screen", icon: Settings2 },
   "ui.auth": { title: "Sign-in & setup", icon: KeyRound },
   "ui.mock": { title: "Demo data", icon: FlaskConical, blurb: "The in-browser backend used with ?mock=1." },
-  AI: {
-    title: "AI",
-    icon: Bot,
-    blurb: "The providers the assistant and coding tasks ask, which model and effort they use here, and how many tokens they may spend. Add several providers, also of one type, each with its own base URL and key.",
-    preview: (ctx) => <AiProvidersCard {...ctx} />,
-  },
   Coding: { title: "Coding tasks", icon: Code2, blurb: "Agents that change your repositories in a sandbox. Which model they ask is under AI." },
-  "ui.components": { title: "Components", icon: Box, blurb: "Every mounted component. Open one to change its configuration; search finds their fields too.", preview: () => <ComponentsSettingsCard /> },
   "sources.github": { title: "Sources", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
   "sources.forge": { title: "GitLab, Gitea & git", icon: GitBranch, blurb: "Sources besides GitHub: GitLab, Gitea, Forgejo and plain git with deploy keys.", preview: () => <ForgeSourcesSection /> },
   "imports.api": { title: "Imports", icon: Download, blurb: "Bring a project over from Railway, Heroku or CapRover.", preview: () => <ImportsCard /> },
   "statuspage.page": { title: "Status page", icon: Activity, blurb: "A public page with component and service health and your incident notes.", preview: () => <StatusPageCard /> },
   "ui.backups": { title: "Backups", icon: Archive, blurb: "Backups, restores and instance export. Destinations and every policy are on their own page.", preview: () => <BackupsSettingsCard /> },
-  "ui.cache": { title: "Build cache", icon: HardDrive, blurb: "Build cache usage and hit rates, the registry's pull-through cache, and image auto-updates are on their own page.", preview: () => <CacheSettingsCard /> },
   "ui.updates": { title: "App updates", icon: RefreshCcwDot, blurb: "New versions of deployed images and templates, on their own page.", preview: () => <UpdatesSettingsCard /> },
-  update: { title: "Updates", icon: RotateCw, blurb: "Which releases this instance gets, and one-click updates with automatic rollback.", preview: () => <UpdatesCard /> },
+  update: { title: "Updates", icon: RotateCw, blurb: "Which releases this instance gets, and one-click updates with automatic rollback.", preview: () => <UpdatesCard />, covers: ["update.channel"] },
   "ui.security": { title: "Security", icon: ShieldCheck, blurb: "The master key that encrypts every secret on this instance.", preview: () => <SecuritySection /> },
   "ui.tokens": { title: "API tokens", icon: KeyRound, blurb: "Tokens for the CLI, scripts and CI, and trust rules that let GitHub Actions deploy without a stored secret, are on their own page.", preview: () => <TokensSettingsCard /> },
   "audit.retention": { title: "Audit log", icon: ScrollText, blurb: "How long audit entries are kept and how often old ones are pruned. The log itself is on its own page.", preview: () => <AuditSettingsCard /> },
@@ -152,6 +171,13 @@ const SECURITY_ROWS = prepareDoc({
   group: "Security",
 });
 const ORDER = Object.keys(GROUPS);
+/** Groups under "Advanced settings": fine-tuning most people never touch, every group without a card of its own, and all server groups. */
+const ADVANCED = new Set(["ui.mock", "ui.feedback", "ui.canvas", "ui.panel", "ui.variables", "ui.icons", "ui.metrics", "ui.auth", "ui.settings", "ui.live", "ui.motion", "ui.palette", "audit.value", "audit.export", "ui.danger", "ui.menu", "ui.emoji"]);
+const isAdvancedGroup = (g: string) => ADVANCED.has(g) || !GROUPS[g];
+/** Groups with a card of their own (Components, Build cache, Backups…): searching their name or blurb shows the card. */
+const PAGE_DOCS = Object.entries(GROUPS)
+  .filter(([, m]) => m.preview)
+  .map(([g, m]) => ({ g, doc: prepareDoc({ key: g, title: m.title, description: m.blurb ?? "", group: m.title }) }));
 /** Server settings (admins) group by their first key segment, after the dashboard's own. */
 const SERVER = "server:";
 const SERVER_TITLES: Record<string, string> = { api: "API", db: "Databases", envs: "Environments", iac: "Infrastructure as code", s3: "S3 storage", sshgw: "SSH gateway", sso: "Single sign-on", cronmon: "Cron monitoring" };
@@ -249,7 +275,10 @@ export function SettingsScreen({
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const [active, setActive] = useState(ORDER[0]!);
+  const navSpring = useSpring("snappy");
   const [advanced, setAdvanced] = useState<Set<string>>(() => new Set());
+  // The sidebar shows the main groups or, as a subview, the advanced ones; a search spans both.
+  const [view, setView] = useState<"main" | "advanced">("main");
   // Typing updates the field at once; filtering ~400 rows renders at lower priority
   // and is dropped when the next keystroke lands (React's useDeferredValue).
   const deferred = useDeferredValue(query);
@@ -277,7 +306,7 @@ export function SettingsScreen({
       ),
     [comps.data],
   );
-  const { groups, ordered, securityHit, compHits, exactKey } = useMemo(() => {
+  const { groups, ordered, securityHit, pageHits, compHits, exactKey } = useMemo(() => {
     const words = splitQuery(deferred);
     const groups = new Map<string, { def: SettingDef; hit: SearchHit }[]>();
     const hits: { def: SettingDef; hit: SearchHit }[] = [];
@@ -306,19 +335,29 @@ export function SettingsScreen({
     const compHits = compAll.filter((h) => !exact || !h.hit.fuzzy).sort((a, b) => Number(!!b.hit.exact) - Number(!!a.hit.exact));
     if (compHits.length && !groups.has("ui.components")) groups.set("ui.components", []);
     const securityHit = words.length > 0 && !!matchWords(SECURITY_ROWS, words);
+    const pageHits = new Set<string>();
+    if (words.length && !scopeRef)
+      for (const { g, doc } of PAGE_DOCS) {
+        const hit = matchWords(doc, words);
+        if (hit && (!exact || !hit.fuzzy)) pageHits.add(g);
+      }
+    for (const g of pageHits) if (!groups.has(g)) groups.set(g, []);
     if ((securityHit || !words.length) && !scopeRef && !groups.has("ui.security")) groups.set("ui.security", []);
-    const first = exactHit ? groupOf(exactHit.def) : compHits[0]?.hit.exact ? "ui.components" : undefined;
+    // A group named outright ("components", "build cache") leads; then a pasted key's group.
+    const named = [...pageHits].find((g) => metaOf(g).title.toLowerCase() === words.join(" ").toLowerCase());
+    const first = named ?? (exactHit ? groupOf(exactHit.def) : compHits[0]?.hit.exact ? "ui.components" : undefined);
     const ordered = [...groups.keys()].sort((a, b) => Number(b === first) - Number(a === first) || rank(a) - rank(b) || a.localeCompare(b));
-    return { groups, ordered, securityHit, compHits, exactKey: exactHit?.def.key ?? (compHits[0]?.hit.exact ? compHits[0].doc.key : undefined) };
+    return { groups, ordered, securityHit, pageHits, compHits, exactKey: exactHit?.def.key ?? (compHits[0]?.hit.exact ? compHits[0].doc.key : undefined) };
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- scopeRef follows index (both from scope)
   }, [index, compIndex, deferred]);
-  const total = [...groups.values()].reduce((n, l) => n + l.length, 0) + (securityHit ? 1 : 0) + compHits.length;
+  const shown = searching ? ordered : ordered.filter((g) => isAdvancedGroup(g) === (view === "advanced"));
+  const total = [...groups.values()].reduce((n, l) => n + l.length, 0) + (securityHit ? 1 : 0) + compHits.length + [...pageHits].filter((g) => g !== "ui.security").length;
 
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
-    let cur = ordered[0] ?? "";
-    for (const g of ordered) {
+    let cur = shown[0] ?? "";
+    for (const g of shown) {
       const s = el.querySelector<HTMLElement>(`[data-group="${g}"]`);
       if (s && s.offsetTop - el.offsetTop - 80 <= el.scrollTop) cur = g;
     }
@@ -336,6 +375,7 @@ export function SettingsScreen({
   if (section !== flashFor) {
     setFlashFor(section);
     setFlash(section ?? null);
+    if (section) setView(isAdvancedGroup(section) ? "advanced" : "main");
   }
   useEffect(() => {
     if (!section) return;
@@ -391,6 +431,8 @@ export function SettingsScreen({
     // oxlint-disable-next-line react/set-state-in-effect
     if (def.advanced) setAdvanced((s) => (s.has(groupOf(def)) ? s : new Set(s).add(groupOf(def))));
     // oxlint-disable-next-line react/set-state-in-effect
+    setView(isAdvancedGroup(groupOf(def)) ? "advanced" : "main");
+    // oxlint-disable-next-line react/set-state-in-effect
     setActive(groupOf(def));
     reveal.current = def.key;
     // Runs again as settings (version) and components arrive; handled keeps it to once per link.
@@ -425,14 +467,22 @@ export function SettingsScreen({
             const row = exactKey && scroller.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(exactKey)}"]`);
             if (exact) exact.focus();
             else if (row) row.focus();
-            else if (ordered[0]) jump(ordered[0]);
+            else if (shown[0]) jump(shown[0]);
           }}
         />
-        <ul className="flex flex-col gap-px overflow-y-auto pb-6">
-          {ordered.map((g, i) => {
+        <AnimatePresence mode="popLayout" initial={false}>
+        <motion.ul
+          key={searching ? "all" : view}
+          initial={{ opacity: 0, x: view === "advanced" ? 24 : -24 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: view === "advanced" ? -24 : 24 }}
+          transition={navSpring}
+          className="flex min-h-0 flex-1 flex-col gap-px overflow-y-auto pb-6"
+        >
+          {shown.map((g, i) => {
             const m = metaOf(g);
             const on = active === g;
-            const serverStart = g.startsWith(SERVER) && !ordered[i - 1]?.startsWith(SERVER);
+            const serverStart = g.startsWith(SERVER) && !shown[i - 1]?.startsWith(SERVER);
             return (
               <li key={g}>
                 {serverStart && (
@@ -459,8 +509,39 @@ export function SettingsScreen({
               </li>
             );
           })}
-        </ul>
-        <TeamNavLink />
+        </motion.ul>
+        </AnimatePresence>
+        {view === "main" ? (
+          <div className="flex flex-col gap-px">
+            <button
+              type="button"
+              onClick={() => {
+                setView("advanced");
+                scroller.current?.scrollTo({ top: 0 });
+              }}
+              className="k-ring group relative flex h-8 w-full shrink-0 items-center gap-2.5 rounded-sm px-2 text-[13px] text-fg-muted transition-[color,background-color,scale] duration-150 hover:bg-tint/[0.04] hover:text-fg active:scale-[0.98]"
+            >
+              <span className="grid size-5 place-items-center rounded-[6px] bg-surface-3 text-fg-muted">
+                <SlidersHorizontal size={12} strokeWidth={2} />
+              </span>
+              <span className="flex-1 truncate text-left">Advanced settings</span>
+              <ChevronRight size={13} className="text-fg-subtle transition-transform duration-200 ease-out group-hover:translate-x-0.5" aria-hidden />
+            </button>
+            <TeamNavLink />
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              setView("main");
+              scroller.current?.scrollTo({ top: 0 });
+            }}
+            className="k-ring group relative flex h-8 w-full shrink-0 items-center gap-2.5 rounded-sm px-2 text-[13px] text-fg-muted transition-[color,background-color,scale] duration-150 hover:bg-tint/[0.04] hover:text-fg active:scale-[0.98]"
+          >
+            <ChevronLeft size={14} className="text-fg-subtle transition-transform duration-200 ease-out group-hover:-translate-x-0.5" aria-hidden />
+            <span className="flex-1 truncate text-left">Back</span>
+          </button>
+        )}
       </nav>
 
       <div ref={scroller} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto pb-24" style={{ scrollbarGutter: "stable" }}>
@@ -469,19 +550,24 @@ export function SettingsScreen({
           {scopeRef && <ScopeChip scope={scopeRef} onClear={() => onScopeChange(undefined)} />}
           <span className="flex-1" />
           <span className="text-xs text-fg-subtle tabular">
-            {searching ? `${total} ${total === 1 ? "result" : "results"}` : "Changes apply instantly and follow you to every device."}
+            {searching ? `${total} ${total === 1 ? "result" : "results"}` : ""}
           </span>
         </div>
-        {ordered.length === 0 ? (
+        {shown.length === 0 ? (
           <EmptyState
             icon={Settings2}
             title={scopeRef && !searching ? `Nothing can be set for this ${scopeRef.scope}` : `No settings match “${deferred}”`}
             body={scopeRef && !searching ? "Its settings apply to the whole instance or to you. Clear the scope to see them." : "Try a shorter word, a key like ui.motion.speed, or part of one like progress_interval."}
           />
         ) : (
-          ordered.map((g) => {
+          shown.map((g) => {
             const m = metaOf(g);
-            const rows = groups.get(g)!;
+            const all = groups.get(g)!;
+            // Settings the card edits in place are not listed again; a search hit on one shows the card instead.
+            const coveredHits = m.covers ? all.filter((r) => m.covers!.includes(r.def.key)) : [];
+            const rows = coveredHits.length ? all.filter((r) => !m.covers!.includes(r.def.key)) : all;
+            const focus = new Set(searching ? coveredHits.map((r) => r.def.key) : []);
+            if (target && m.covers?.includes(target)) focus.add(target);
             const basic = searching ? rows : rows.filter((r) => !r.def.advanced);
             const adv = searching ? [] : rows.filter((r) => r.def.advanced);
             const showAdv = advanced.has(g);
@@ -502,8 +588,8 @@ export function SettingsScreen({
                 </header>
                 {m.blurb && !searching && <p className="mb-3 text-xs text-fg-subtle">{m.blurb}</p>}
                 <div className="overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
-                  {m.preview && (!searching || (g === "ui.security" && securityHit)) && (
-                    <div className={cn((basic.length > 0 || (adv.length > 0 && showAdv)) && "border-b border-line")}>{m.preview({ scope, onScopeChange })}</div>
+                  {m.preview && (!searching || (g === "ui.security" && securityHit) || pageHits.has(g) || coveredHits.length > 0) && (
+                    <div className={cn((basic.length > 0 || (adv.length > 0 && showAdv)) && "border-b border-line")}>{m.preview({ scope, onScopeChange, focus })}</div>
                   )}
                   {basic.map((r, i) => (
                     <Fragment key={r.def.key}>
@@ -660,15 +746,6 @@ async function change(def: SettingDef, value: unknown, at: ScopeRef, debounce?: 
   });
 }
 
-const sourceStyle = {
-  default: "text-fg-faint",
-  instance: "bg-cpu/12 text-cpu",
-  you: "bg-accent/15 text-accent",
-  workspace: "bg-ram/12 text-ram",
-  project: "bg-ram/12 text-ram",
-  environment: "bg-ram/12 text-ram",
-} as const;
-const sourceTip = { default: "Kild's default", instance: "Set for the whole instance", you: "Your setting", workspace: "Set for this workspace", project: "Set for this project", environment: "Set for this environment" } as const;
 
 // Memoised: a row re-renders only when its own hit changes; its value comes from useResolvedSetting.
 // scope is the raw ?scope= string, so memo compares it by value.

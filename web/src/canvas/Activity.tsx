@@ -3,7 +3,7 @@
 // arrive live ("activity" events on project.<id>) and link to their deployment (logs, diff).
 import { Popover } from "@base-ui/react/popover";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, CircleCheck, CircleSlash, CircleX, Clock, Copy, GitCommitHorizontal, Hammer, History, Rocket, RotateCw, ScrollText, Trash2, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, CircleCheck, CircleSlash, CircleX, Clock, Copy, GitCommitHorizontal, Hammer, History, CirclePause, CirclePlay, Rocket, RotateCw, ScrollText, Trash2, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { api } from "@/api/api";
@@ -22,6 +22,7 @@ import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { SpinnerScan } from "@/ui/spinners";
 import { SettingText } from "@/settings/SettingLink";
+import { Truncated } from "@/ui/tooltip";
 
 const KIND: Record<string, { icon: LucideIcon; tone: string }> = {
   "changes.applied": { icon: GitCommitHorizontal, tone: "text-accent" },
@@ -31,6 +32,8 @@ const KIND: Record<string, { icon: LucideIcon; tone: string }> = {
   "deploy.crashed": { icon: CircleX, tone: "text-crashed" },
   "deploy.cancelled": { icon: CircleSlash, tone: "text-fg-subtle" },
   "deploy.restarted": { icon: RotateCw, tone: "text-fg-muted" },
+  "deploy.paused": { icon: CirclePause, tone: "text-paused" },
+  "deploy.resumed": { icon: CirclePlay, tone: "text-live" },
   "deploy.removed": { icon: Trash2, tone: "text-fg-subtle" },
   "cron.ran": { icon: Clock, tone: "text-fg-muted" },
 };
@@ -162,7 +165,7 @@ function Entry({ a, envId, envName, onOpen }: { a: ActivityItem; envId: string; 
       <I size={14} className={cn("mt-0.5 shrink-0", tone)} aria-hidden />
       <span className="min-w-0 flex-1">
         <span className="block text-[13px] leading-5 text-fg">{a.text}</span>
-        {a.message && <span className="block truncate text-2xs text-fg-subtle">{a.message}</span>}
+        {a.message && <Truncated className="block text-2xs text-fg-subtle">{a.message}</Truncated>}
         <span className="block text-2xs text-fg-faint">
           {ago(a.time)}
           {a.actorId && a.actorId !== "system" ? ` · ${a.actorId}` : ""}

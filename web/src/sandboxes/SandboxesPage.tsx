@@ -3,7 +3,7 @@
 // a Run view or its details, and the snapshots new sandboxes start from.
 // Every row has a context menu with the primary actions; every action is
 // also a button. Booting shows loading.dev's trace spinner (CLAUDE.md).
-import { Boxes, Camera, Clock, Copy, Info, MoreHorizontal, Pause, Play, Plus, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { Boxes, Camera, ChartSpline, Clock, Copy, Info, KeyRound, MoreHorizontal, Plug, Pause, Play, Plus, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { ago, bytes } from "@/lib/format";
@@ -21,14 +21,19 @@ import { SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import type { Sandbox, SandboxSnapshot } from "./api";
-import { copy, deleteSandbox, deleteSnapshot, extendSandbox, pauseSandbox, resumeSandbox, sandboxMenu, snapshotSandbox } from "./actions";
+import { copy, deleteSandbox, extendSandbox, pauseSandbox, resumeSandbox, sandboxMenu, snapshotMenu, snapshotSandbox } from "./actions";
 import { CreateDialog } from "./CreateDialog";
+import { EmptySnapshots } from "./EmptySnapshots";
 import { busy, can, minutesLabel, parseMinutes, sandboxTone, stateLabel, timeLeft } from "./logic";
 import { useSandboxes, useSandboxesLive, useSandboxSnapshots } from "./queries";
+import { PortsView } from "./PortsView";
 import { RunView } from "./RunView";
 import { SandboxTerminal } from "./SandboxTerminal";
+import { SandboxMetrics } from "./SandboxMetrics";
+import { openSandboxSsh, SandboxSshHost } from "./SandboxSsh";
+import { Truncated } from "@/ui/tooltip";
 
-export type SandboxTab = "terminal" | "run" | "info";
+export type SandboxTab = "terminal" | "run" | "info" | "ports" | "metrics";
 
 /** Now, refreshed every `tick` ms while mounted (the countdowns). */
 function useNow(tick: number) {
@@ -88,7 +93,6 @@ export function SandboxesPage({
       <header className="flex items-center justify-between gap-4">
         <div className="flex items-baseline gap-3">
           <h1 className="font-display text-2xl font-semibold">Sandboxes</h1>
-          <span className="text-[13px] text-fg-subtle tabular-nums">{list.data ? `${sandboxes.length} in this environment` : " "}</span>
         </div>
         <Button variant="primary" size="sm" icon={Plus} onClick={() => setCreating({})}>
           New sandbox
@@ -104,16 +108,18 @@ export function SandboxesPage({
       ) : list.error ? (
         <EmptyState icon={Boxes} title="Couldn't load sandboxes" body={errText(list.error)} action={<Button size="sm" onClick={() => list.refetch()}>Try again</Button>} />
       ) : sandboxes.length === 0 ? (
-        <EmptyState
-          icon={Boxes}
-          title="No sandboxes yet"
-          body="A sandbox is an isolated machine for running untrusted or AI-generated code: run commands, pause it, snapshot it, start others from the snapshot. Apps create them through the API (sdk/clients)."
-          action={
-            <Button variant="primary" size="sm" icon={Plus} onClick={() => setCreating({})}>
-              New sandbox
-            </Button>
-          }
-        />
+        <div className="min-h-0 overflow-y-auto">
+          <EmptyState
+            icon={Boxes}
+            title="No sandboxes yet"
+            action={
+              <Button variant="primary" size="sm" icon={Plus} onClick={() => setCreating({})}>
+                New sandbox
+              </Button>
+            }
+          />
+          <EmptySnapshots snaps={snaps.data ?? []} onStart={(id) => setCreating({ from: id })} />
+        </div>
       ) : (
         <div className="flex min-h-0 flex-1 gap-4">
           <aside className="flex w-80 shrink-0 flex-col gap-4 overflow-y-auto pb-12">
@@ -136,6 +142,7 @@ export function SandboxesPage({
         </div>
       )}
 
+      <SandboxSshHost />
       <CreateDialog
         envId={envId}
         open={!!creating}
@@ -200,12 +207,7 @@ function Snapshots({ snaps, pending, onStart }: { snaps: SandboxSnapshot[]; pend
 
 function SnapshotRow({ x, onStart }: { x: SandboxSnapshot; onStart(): void }) {
   const spring = useSpring("snappy");
-  const entries = (): MenuEntry[] => [
-    { kind: "item", label: "New sandbox from it…", icon: Play, onSelect: onStart },
-    { kind: "item", label: "Copy ID", icon: Copy, onSelect: () => copy(x.id, "Snapshot ID") },
-    { kind: "separator" },
-    { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteSnapshot(x).catch(() => {}) },
-  ];
+  const entries = () => snapshotMenu(x, onStart);
   const menu = useContextMenu(entries);
   return (
     <motion.li layout="position" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.97 }} transition={spring}>
@@ -240,9 +242,9 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
         <StateMark s={s} />
         <div className="min-w-0 flex-1">
           <h2 className="truncate font-display text-[15px] font-semibold">{s.name}</h2>
-          <p className="truncate text-2xs text-fg-subtle">
+          <Truncated as="p" className="text-2xs text-fg-subtle">
             <span className={toneText[sandboxTone(s.state)]}>{stateLabel[s.state]}</span> · {s.message || `${s.cpu} vCPU · ${bytes(s.memoryBytes)} · ${s.network} network`} · <Countdown s={s} now={now} />
-          </p>
+          </Truncated>
         </div>
         {s.state === "paused" ? (
           <Button size="sm" icon={Play} onClick={() => resumeSandbox(s).catch(() => {})}>
@@ -257,6 +259,7 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
           Snapshot
         </Button>
         <DropdownMenu align="end" entries={extendEntries} trigger={<IconButton label={c.extend || "Extend timeout"} size="icon-sm" icon={Clock} disabled={!!c.extend} />} />
+        <IconButton label="Connect via SSH" size="icon-sm" icon={KeyRound} onClick={() => openSandboxSsh(s.id)} />
         <IconButton label="Delete" size="icon-sm" icon={Trash2} onClick={() => deleteSandbox(s).then((gone) => gone && onGone(), () => {})} />
       </header>
       <Tabs<SandboxTab>
@@ -267,6 +270,8 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
         items={[
           { value: "terminal", label: "Terminal", icon: SquareTerminal },
           { value: "run", label: "Run", icon: TerminalSquare },
+          { value: "metrics", label: "Metrics", icon: ChartSpline },
+          { value: "ports", label: "Ports", icon: Plug },
           { value: "info", label: "Info", icon: Info },
         ]}
       />
@@ -277,6 +282,16 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
           </div>
         )}
         {tab === "run" && <div className="absolute inset-0 k-rise">{c.exec ? <Waiting s={s} /> : <RunView s={s} />}</div>}
+        {tab === "metrics" && (
+          <div className="absolute inset-0 k-rise">
+            <SandboxMetrics s={s} />
+          </div>
+        )}
+        {tab === "ports" && (
+          <div className="absolute inset-0 overflow-y-auto k-rise">
+            <PortsView s={s} />
+          </div>
+        )}
         {tab === "info" && (
           <div className="absolute inset-0 overflow-y-auto k-rise">
             <InfoView s={s} />

@@ -45,10 +45,13 @@
   --color-net-out: color-mix(in oklab, var(--k-net-out, #f2a65a) var(--k-light-mix, 72%), black);
   --color-ram: color-mix(in oklab, var(--k-ram, #a372f6) var(--k-light-mix, 72%), black);
   --color-cpu: color-mix(in oklab, var(--k-cpu, #4d94f5) var(--k-light-mix, 72%), black);
+  --color-disk-read: color-mix(in oklab, var(--k-disk-read, #5ec8d8) var(--k-light-mix, 72%), black);
+  --color-disk-write: color-mix(in oklab, var(--k-disk-write, #e879a6) var(--k-light-mix, 72%), black);
   --color-live: color-mix(in oklab, var(--k-live, #5ed37f) var(--k-light-mix, 72%), black);
   --color-building: color-mix(in oklab, var(--k-building, #8f86f7) var(--k-light-mix, 72%), black);
   --color-crashed: color-mix(in oklab, var(--k-crashed, #f26b6b) var(--k-light-mix, 72%), black);
   --color-restarting: color-mix(in oklab, var(--k-restarting, #f5c451) var(--k-light-mix, 72%), black);
+  --color-paused: color-mix(in oklab, var(--k-paused, #f5c451) var(--k-light-mix, 72%), black);
   --color-staged: color-mix(in oklab, var(--k-staged, #f5c451) var(--k-light-mix, 72%), black);
   --color-accent: color-mix(in oklab, var(--k-accent, #4d94f5) var(--k-light-mix, 72%), black);
   --color-danger: color-mix(in oklab, var(--k-crashed, #f26b6b) var(--k-light-mix, 72%), black);
@@ -101,10 +104,13 @@
   --color-net-out: color-mix(in oklab, var(--k-net-out, #f2a65a) 70%, white);
   --color-ram: color-mix(in oklab, var(--k-ram, #a372f6) 70%, white);
   --color-cpu: color-mix(in oklab, var(--k-cpu, #4d94f5) 70%, white);
+  --color-disk-read: color-mix(in oklab, var(--k-disk-read, #5ec8d8) 70%, white);
+  --color-disk-write: color-mix(in oklab, var(--k-disk-write, #e879a6) 70%, white);
   --color-live: color-mix(in oklab, var(--k-live, #5ed37f) 70%, white);
   --color-building: color-mix(in oklab, var(--k-building, #8f86f7) 70%, white);
   --color-crashed: color-mix(in oklab, var(--k-crashed, #f26b6b) 70%, white);
   --color-restarting: color-mix(in oklab, var(--k-restarting, #f5c451) 70%, white);
+  --color-paused: color-mix(in oklab, var(--k-paused, #f5c451) 70%, white);
   --color-staged: color-mix(in oklab, var(--k-staged, #f5c451) 70%, white);
   --color-danger: color-mix(in oklab, var(--k-crashed, #f26b6b) 70%, white);
   --color-warning: #ffe08a;

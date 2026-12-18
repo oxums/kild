@@ -46,14 +46,16 @@ Set on the component instance (Settings › Components).
 | `store` | boolean | `false` | Store responses at OpenAI: Responses: let OpenAI keep responses (store true). Off: Kild keeps the history and OpenAI stores nothing. (advanced) |
 | `defaultModel` | string | `"gpt-6.3-astra"` | Default model: Used when the assistant or a coding task names no model. Pick from the list or type any model the server knows. |
 | `listModels` | boolean | `true` | List models live: Ask GET /models for the models this key may use. Turn off for servers without it; the configured or built-in list is used. |
-| `models` | array | `[]` | Models offered: Empty: the live list (or GPT-6.3 Astra, 6.2 Sol, 6.1 Terra, 6 Luna). Set: exactly these. (advanced) |
+| `models` | array | `[]` | Models offered: Empty: the live list (or GPT-6.3 Astra, 6.2 Sol, 6.1 Terra, 6 Luna). Set: exactly these, unless Only when listing fails is on. (advanced) |
 | `models[].contextTokens` | integer | — |  (range 1 – …) |
 | `models[].effortLevels` | array | — |  |
 | `models[].id` | string | — |  |
 | `models[].maxOutputTokens` | integer | — |  (range 1 – …) |
 | `models[].name` | string | — |  |
+| `modelsFallback` | boolean | `false` | Only when listing fails: On: the live list is offered, and Models offered only stands in when it can't be had (listing off, or the server has no GET /models). Off: exactly the models in Models offered. (advanced) |
 | `hideModels` | string | `"embed|tts|whisper|dall-e|image|audio|realtime|transcri|moderation|davinci|babbage|sora|live|voice"` | Hide models matching: A regular expression: live-listed models whose id matches are not offered (they cannot chat with tools). (advanced) |
 | `modelCacheMinutes` | integer | `60` | Model list cache: How long a live model list is reused before it is asked again (in the background). (unit min; range 1 – 10080; advanced) |
 | `listTimeoutSeconds` | integer | `15` | Model list timeout (unit s; range 1 – 300; advanced) |
+| `showPricing` | boolean | `true` | Show prices: Show each model's price per million tokens in the model picker, from models.dev (Settings → AI → Refresh prices), for OpenAI and the compatible providers it knows. (advanced) |
 | `contextTokens` | integer | `128000` | Context of unknown models: The context size assumed for models whose size nobody states. (unit tokens; range 1024 – 1e+08; advanced) |
 

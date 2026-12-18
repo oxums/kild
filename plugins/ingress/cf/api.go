@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -35,7 +36,7 @@ type envelope struct {
 }
 
 // errPermission explains what the token needs.
-const tokenHelp = "create an API token at dash.cloudflare.com → My Profile → API Tokens with Zone → Zone → Read, Zone → DNS → Edit (for this zone) and Account → Cloudflare Tunnel → Edit, and paste it into the n/cf settings"
+const tokenHelp = "create an API token at dash.cloudflare.com → My Profile → API Tokens with Zone → Zone → Read, Zone → DNS → Edit (for this zone) and Account → Cloudflare Tunnel → Edit (plus Zone → SSL and Certificates → Read to check a wildcard's certificate), and paste it into the n/cf settings"
 
 func (a *api) do(ctx context.Context, method, path string, body, out any) (*envelope, error) {
 	var rd io.Reader
@@ -71,7 +72,7 @@ func (a *api) do(ctx context.Context, method, path string, body, out any) (*enve
 		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
 			msg += ". The API token is wrong or lacks a permission: " + tokenHelp
 		}
-		return &env, fmt.Errorf("%s", msg)
+		return &env, &cfError{status: res.StatusCode, msg: msg}
 	}
 	if out != nil && len(env.Result) > 0 {
 		if err := json.Unmarshal(env.Result, out); err != nil {
@@ -176,6 +177,80 @@ func (a *api) updateRecord(ctx context.Context, zoneID string, r record) error {
 func (a *api) deleteRecord(ctx context.Context, zoneID, id string) error {
 	_, err := a.do(ctx, http.MethodDelete, "/zones/"+zoneID+"/dns_records/"+id, nil, nil)
 	return err
+}
+
+// cfError is a refusal from Cloudflare; status is the HTTP status.
+type cfError struct {
+	status int
+	msg    string
+}
+
+func (e *cfError) Error() string { return e.msg }
+
+// httpStatus is the HTTP status of a Cloudflare refusal, 0 for other errors.
+func httpStatus(err error) int {
+	var e *cfError
+	if errors.As(err, &e) {
+		return e.status
+	}
+	return 0
+}
+
+// denied: the token lacks a permission (or is not valid at all).
+func denied(err error) bool {
+	s := httpStatus(err)
+	return s == http.StatusUnauthorized || s == http.StatusForbidden
+}
+
+// overQuota: Cloudflare refused a new record because the zone (or account)
+// is at its DNS record quota. shortcut: matched on the message, because
+// Cloudflare documents no error code for it; pin the code once seen live.
+func overQuota(err error) bool {
+	return httpStatus(err) != 0 && strings.Contains(strings.ToLower(err.Error()), "quota")
+}
+
+type tokenStatus struct {
+	ID     string `json:"id"`
+	Status string `json:"status"` // active, disabled, expired
+}
+
+// verifyToken asks Cloudflare whether the token is valid: path is
+// /user/tokens/verify for user tokens, /accounts/{id}/tokens/verify for
+// account-owned ones.
+func (a *api) verifyToken(ctx context.Context, path string) (tokenStatus, error) {
+	var t tokenStatus
+	_, err := a.do(ctx, http.MethodGet, path, nil, &t)
+	return t, err
+}
+
+// listTunnels proves the token may read the account's tunnels.
+func (a *api) listTunnels(ctx context.Context, account string) error {
+	_, err := a.do(ctx, http.MethodGet, "/accounts/"+account+"/cfd_tunnel?per_page=1&is_deleted=false", nil, nil)
+	return err
+}
+
+type certPack struct {
+	ID     string   `json:"id"`
+	Type   string   `json:"type"` // universal, advanced, total_tls, sni_custom…
+	Hosts  []string `json:"hosts"`
+	Status string   `json:"status"` // active, pending_validation…
+}
+
+// certPacks lists the zone's edge certificate packs, every status
+// (needs Zone → SSL and Certificates → Read).
+func (a *api) certPacks(ctx context.Context, zoneID string) ([]certPack, error) {
+	var all []certPack
+	for page := 1; ; page++ {
+		var ps []certPack
+		env, err := a.do(ctx, http.MethodGet, fmt.Sprintf("/zones/%s/ssl/certificate_packs?status=all&per_page=50&page=%d", zoneID, page), nil, &ps)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, ps...)
+		if env.ResultInfo == nil || page >= env.ResultInfo.TotalPages || len(ps) == 0 {
+			return all, nil
+		}
+	}
 }
 
 func newAPI(base, token string, timeout time.Duration) *api {

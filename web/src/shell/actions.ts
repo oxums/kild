@@ -54,6 +54,8 @@ import "@/egress/actions";
 import "@/theme/actions";
 import "@/assistant/actions";
 import "@/coding/actions";
+// Open a function in VS Code for the Web (function.openEditor, D122).
+import "@/functions/editor-actions";
 
 const needEnv = (c: ActionCtx) => (c.projectId && c.envId ? false : "Open a project first");
 

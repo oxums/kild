@@ -2,21 +2,28 @@
 // timeout. Empty fields take the environment's defaults (sandbox.* config),
 // so the dialog is one click for the common case. It answers at once
 // (wait=false); the card boots in the list with the trace spinner.
-import { Boxes, Camera, Globe, Lock, Network } from "lucide-react";
+import { Boxes, Camera, ChevronDown, Globe, Lock, Network } from "lucide-react";
 import { useState } from "react";
+import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { errText } from "@/traces/http";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
+import { DropdownMenu } from "@/ui/dropdown";
 import { Field, Input } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { sandboxesApi, type Sandbox, type SandboxCreate, type SandboxSnapshot } from "./api";
-import { putSandbox } from "./queries";
+import { putSandbox, useSandboxDefaults } from "./queries";
 
 type Source = "image" | "snapshot";
 type Net = "default" | "isolated" | "private" | "none";
-const MEMORY = [0, 512 << 20, 1 << 30, 2 << 30, 4 << 30, 8 << 30];
+// Multiplied, not shifted: `<<` is 32-bit in JS, so 2 << 30 is negative and 4 << 30 is 0.
+const MiB = 2 ** 20;
+const MEMORY = [0, 512 * MiB, 1024 * MiB, 2048 * MiB, 4096 * MiB, 8192 * MiB];
+const memLabel = (m: number) => (m < 1024 * MiB ? `${m / MiB} MiB` : `${m / (1024 * MiB)} GiB`);
+/** "Default (1 GiB)" once the environment's default is known. */
+const dflt = (v: string | undefined) => (v ? `Default (${v})` : "Default");
 const CPU = [0, 0.5, 1, 2, 4];
 
 export function CreateDialog({
@@ -45,6 +52,7 @@ export function CreateDialog({
   const [minutes, setMinutes] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [seenFrom, setSeenFrom] = useState(from);
+  const d = useSandboxDefaults(envId, open).data;
   if (seenFrom !== from) {
     // opened again from another snapshot's menu (react.dev "adjusting state when a prop changes")
     setSeenFrom(from);
@@ -53,6 +61,14 @@ export function CreateDialog({
       setSnap(from);
     }
   }
+  // gVisor restores only into the same mounts and at least the saved memory:
+  // choices a snapshot cannot take are disabled, and dropped when it is picked.
+  const picked = source === "snapshot" ? snapshots.find((x) => x.id === snap) : undefined;
+  const netBlocked = (n: Net) => !!picked && n !== "default" && (n === "none") !== (picked.network === "none");
+  const memBlocked = (m: number) => !!picked && m > 0 && m < picked.memoryBytes;
+  if (netBlocked(network)) setNetwork("default");
+  if (memBlocked(Number(mem))) setMem("0");
+  const netWhy = picked && (picked.network === "none" ? "Not with this snapshot: it was saved without network" : "Not with this snapshot: it was saved with network");
 
   const submit = async () => {
     setError(null);
@@ -115,7 +131,53 @@ export function CreateDialog({
         />
         {source === "image" ? (
           <Field label="Image" hint="Empty: the environment's default (sandbox.image). It needs a shell and coreutils.">
-            <Input mono value={image} onChange={(e) => setImage(e.target.value)} placeholder="docker.io/library/ubuntu:24.04" />
+            <div className="flex flex-col gap-1.5">
+              <Input mono value={image} onChange={(e) => setImage(e.target.value)} placeholder={d?.image ?? "cr.hf.co/lu2000luk/boxes:base-alpine"} />
+              {/* sandbox.image.presets: one click; the default one leaves the field empty so it follows the setting. */}
+              <fieldset aria-label="Image presets" className="flex h-6 min-w-0 flex-wrap gap-1 overflow-hidden">
+                {(d?.presets ?? []).map((p) => {
+                  const on = (image.trim() || d?.image) === p.image;
+                  return (
+                    <button
+                      key={p.image}
+                      type="button"
+                      title={p.image}
+                      aria-pressed={on}
+                      onClick={() => setImage(p.image === d?.image ? "" : p.image)}
+                      className={cn(
+                        "h-6 rounded-full px-2.5 text-2xs font-medium transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.96]",
+                        on ? "bg-accent/14 text-accent" : "bg-tint/[0.06] text-fg-muted hover:bg-tint/[0.1] hover:text-fg",
+                      )}
+                    >
+                      {p.name}
+                      {p.image === d?.image && <span className="ml-1 opacity-60">· default</span>}
+                    </button>
+                  );
+                })}
+                {!!d?.morePresets?.length && (
+                  <DropdownMenu
+                    entries={d.morePresets.map((p) => ({
+                      kind: "item" as const,
+                      label: p.name,
+                      checked: (image.trim() || d.image) === p.image,
+                      onSelect: () => setImage(p.image === d.image ? "" : p.image),
+                    }))}
+                    trigger={
+                      <button
+                        type="button"
+                        className={cn(
+                          "flex h-6 items-center gap-0.5 rounded-full px-2.5 text-2xs font-medium transition-[background-color,color,scale] duration-150 ease-out active:scale-[0.96]",
+                          d.morePresets.some((p) => (image.trim() || d.image) === p.image) ? "bg-accent/14 text-accent" : "text-fg-muted hover:bg-tint/[0.06] hover:text-fg",
+                        )}
+                      >
+                        {d.morePresets.find((p) => (image.trim() || d.image) === p.image)?.name ?? "View other presets"}
+                        <ChevronDown size={12} />
+                      </button>
+                    }
+                  />
+                )}
+              </fieldset>
+            </div>
           </Field>
         ) : (
           <Field label="Snapshot" hint="It starts exactly where the snapshot was taken: memory, processes and files.">
@@ -129,25 +191,36 @@ export function CreateDialog({
         )}
         <div className="grid grid-cols-2 gap-3">
           <Field label="CPU">
-            <Select<string> value={cpu} onChange={setCpu} items={CPU.map((c) => ({ value: String(c), label: c ? `${c} vCPU` : "Default" }))} />
+            <Select<string> value={cpu} onChange={setCpu} items={CPU.map((c) => ({ value: String(c), label: c ? `${c} vCPU` : picked ? `Snapshot's (${picked.cpu} vCPU)` : dflt(d && `${d.cpu} vCPU`) }))} />
           </Field>
           <Field label="Memory">
-            <Select<string> value={mem} onChange={setMem} items={MEMORY.map((m) => ({ value: String(m), label: m ? bytes(m) : "Default" }))} />
+            <Select<string>
+              value={mem}
+              onChange={setMem}
+              items={MEMORY.map((m) => ({
+                value: String(m),
+                label: m ? memLabel(m) : picked ? `Snapshot's (${bytes(picked.memoryBytes)})` : dflt(d && memLabel(d.memoryBytes)),
+                disabled: memBlocked(m),
+                hint: memBlocked(m) ? "below snapshot" : undefined, // a description would make the select two-line and move the form
+              }))}
+            />
           </Field>
           <Field label="Network">
             <Select<Net>
               value={network}
               onChange={setNetwork}
               items={[
-                { value: "default", label: "Default", description: "sandbox.network" },
-                { value: "isolated", label: "Isolated", description: "Internet under the project's egress policy", icon: <Globe size={14} /> },
-                { value: "private", label: "Private", description: "Also reaches this environment's services", icon: <Network size={14} /> },
-                { value: "none", label: "None", description: "Loopback only", icon: <Lock size={14} /> },
+                picked
+                  ? { value: "default", label: `Snapshot's (${picked.network.charAt(0).toUpperCase() + picked.network.slice(1)})`, description: "As it was saved" }
+                  : { value: "default", label: dflt(d?.network && d.network.charAt(0).toUpperCase() + d.network.slice(1)), description: "sandbox.network" },
+                { value: "isolated", label: "Isolated", description: netBlocked("isolated") ? netWhy : "Internet under the project's egress policy", icon: <Globe size={14} />, disabled: netBlocked("isolated") },
+                { value: "private", label: "Private", description: netBlocked("private") ? netWhy : "Also reaches this environment's services", icon: <Network size={14} />, disabled: netBlocked("private") },
+                { value: "none", label: "None", description: netBlocked("none") ? netWhy : "Loopback only", icon: <Lock size={14} />, disabled: netBlocked("none") },
               ]}
             />
           </Field>
           <Field label="Timeout" hint="Minutes. Empty: sandbox.timeout.">
-            <Input type="number" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder="60" />
+            <Input type="number" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder={String(d ? Math.round(d.timeoutSeconds / 60) : 60)} />
           </Field>
         </div>
         {/* One line kept for the error: showing it never moves the form. */}

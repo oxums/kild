@@ -7,14 +7,18 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/containerd/containerd/api/types/runc/options"
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/pkg/cio"
+	specs "github.com/opencontainers/runtime-spec/specs-go"
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
@@ -39,6 +43,96 @@ type checkpointRecord struct {
 	CreatedMs  int64  `json:"createdMs"`
 	DurationMs int64  `json:"durationMs"`
 	SizeBytes  uint64 `json:"sizeBytes"`
+	// What a restore into a new container (restore_from) must repeat; empty
+	// on checkpoints saved before Kild kept them (runsc then checks alone).
+	ImageDigest string            `json:"imageDigest,omitempty"` // the image the workload ran, whatever its tag names later
+	Runtime     string            `json:"runtime,omitempty"`     // runtimeID
+	Spec        map[string]string `json:"spec,omitempty"`        // restoreKey
+}
+
+// restoreFields are the spec fields runsc's restore validation compares
+// (gVisor runsc/container restore spec validation), by its names, in the
+// order Kild checks them; sources, env, hostname and namespaces are not compared.
+var restoreFields = []string{"Args", "Mounts", "Cwd", "User", "Rlimits", "Capabilities", "ApparmorProfile", "UIDMappings"}
+
+// restoreKey is restoreFields of s as comparable strings.
+func restoreKey(s *specs.Spec) map[string]string {
+	k := map[string]string{}
+	if p := s.Process; p != nil {
+		k["Args"], k["Cwd"], k["User"] = fmt.Sprintf("%q", p.Args), p.Cwd, fmt.Sprintf("%d:%d", p.User.UID, p.User.GID)
+		k["Rlimits"], k["ApparmorProfile"] = fmt.Sprint(p.Rlimits), p.ApparmorProfile
+		if p.Capabilities != nil {
+			k["Capabilities"] = fmt.Sprint(p.Capabilities.Bounding)
+		}
+	}
+	var ms []string
+	for _, m := range s.Mounts {
+		ms = append(ms, m.Destination+" ("+strings.Join(m.Options, ",")+")")
+	}
+	slices.Sort(ms)
+	k["Mounts"] = "[" + strings.Join(ms, ", ") + "]"
+	if s.Linux != nil {
+		k["UIDMappings"] = fmt.Sprint(s.Linux.UIDMappings)
+	}
+	return k
+}
+
+// runtimeID names the OCI runtime as checkpoints depend on it: its version
+// and, for a wrapper script (c/gvisor's runsc-kild), the flags it adds.
+func runtimeID(ctx context.Context, rt string) string {
+	if rt == "" {
+		return ""
+	}
+	out, _ := exec.CommandContext(ctx, rt, "--version").Output()
+	id, _, _ := strings.Cut(strings.TrimSpace(string(out)), "\n")
+	if data, err := os.ReadFile(rt); err == nil && len(data) < 64<<10 && strings.HasPrefix(string(data), "#!") {
+		lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+		id += " | " + lines[len(lines)-1]
+	}
+	return id
+}
+
+// loadCheckpoint reads a checkpoint's meta file, or NotFound.
+func (b *backend) loadCheckpoint(id string) (*checkpointRecord, error) {
+	dir, err := b.readCheckpoint(id)
+	if err != nil {
+		return nil, err
+	}
+	data, err := os.ReadFile(filepath.Join(dir, checkpointMeta))
+	if err != nil {
+		return nil, err
+	}
+	var rec checkpointRecord
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return nil, fmt.Errorf("checkpoint %s: its %s is damaged (%w); delete the snapshot and take a new one", id, checkpointMeta, err)
+	}
+	rec.ID = id
+	return &rec, nil
+}
+
+// restoreCheck fails a restore runsc would reject, before runsc, naming the
+// cause: another runtime version or flags, or a spec field that differs.
+func restoreCheck(ctx context.Context, ctr containerd.Container, saved *checkpointRecord, rt string) error {
+	if saved.Runtime != "" {
+		if now := runtimeID(ctx, rt); now != saved.Runtime {
+			return fmt.Errorf("checkpoint %s was saved with runtime %q, and this node now runs %q. gVisor restores a checkpoint only with the same runsc version and flags (platform, overlay, network): "+
+				"reinstall that runsc version or set the c/gvisor settings back, or delete the snapshot and take a new one", saved.ID, saved.Runtime, now)
+		}
+	}
+	if len(saved.Spec) == 0 {
+		return nil
+	}
+	sp, err := ctr.Spec(ctx)
+	if err != nil {
+		return err
+	}
+	now := restoreKey(sp)
+	for _, f := range restoreFields {
+		if saved.Spec[f] != now[f] { // runsc's own wording, which the core explains (core/sandbox restoreMismatch)
+			return fmt.Errorf("restore spec validation failed (checked by Kild before runsc): %q does not match: checkpoint %s, restore %s", f, saved.Spec[f], now[f])
+		}
+	}
+	return nil
 }
 
 func (b *backend) checkpointDir(id string) string {
@@ -109,6 +203,16 @@ func (b *backend) Checkpoint(ctx context.Context, req *connect.Request[container
 	}
 	rec := checkpointRecord{ID: m.CheckpointId, Handle: m.Handle, CreatedMs: start.UnixMilli(), DurationMs: time.Since(start).Milliseconds()}
 	rec.SizeBytes = dirSize(dir)
+	if sp, err := ctr.Spec(ctx); err == nil {
+		rec.Spec = restoreKey(sp)
+	}
+	if img, err := ctr.Image(ctx); err == nil {
+		rec.ImageDigest = img.Target().Digest.String()
+	}
+	b.mu.Lock()
+	rt := b.runtime
+	b.mu.Unlock()
+	rec.Runtime = runtimeID(ctx, rt)
 	data, _ := json.Marshal(rec)
 	if err := os.WriteFile(filepath.Join(dir, checkpointMeta), data, 0o600); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, err)
@@ -129,7 +233,7 @@ func (b *backend) Checkpoint(ctx context.Context, req *connect.Request[container
 
 func (r checkpointRecord) proto() *containerv1.CheckpointInfo {
 	return &containerv1.CheckpointInfo{Id: r.ID, Handle: r.Handle, Kind: containerv1.Checkpoint_CHECKPOINT_MEMORY, SizeBytes: r.SizeBytes,
-		CreatedAtMs: r.CreatedMs, DurationMs: r.DurationMs}
+		CreatedAtMs: r.CreatedMs, DurationMs: r.DurationMs, ImageDigest: r.ImageDigest}
 }
 
 // readCheckpoint returns a checkpoint's directory, or NotFound.
@@ -139,7 +243,7 @@ func (b *backend) readCheckpoint(id string) (string, error) {
 	}
 	dir := b.checkpointDir(id)
 	if _, err := os.Stat(filepath.Join(dir, checkpointMeta)); err != nil {
-		return "", connect.NewError(connect.CodeNotFound, fmt.Errorf("no checkpoint %s on this node (it was deleted, or taken on another node)", id))
+		return "", connect.NewError(connect.CodeNotFound, fmt.Errorf("no checkpoint %s on this node (it was deleted, or taken on another node). Checkpoints live on the node that took them (%s): delete this snapshot and take a new one", id, b.id()))
 	}
 	return dir, nil
 }

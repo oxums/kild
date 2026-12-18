@@ -1,0 +1,209 @@
+# Penpot: the open-source design and prototyping tool (an alternative to Figma), with real-time
+# collaboration, an admin console and an MCP server for AI agents.
+# Followed the official docs:
+#   https://github.com/penpot/penpot/blob/2.20.0/docker/images/docker-compose.yaml   (images penpotapp/frontend, backend, exporter,
+#                                                                                       admin-console and mcp; ports 8080, 6060, 6061,
+#                                                                                       3000, 4401/4402; Postgres, Valkey with
+#                                                                                       --maxmemory 128mb volatile-lfu; every variable)
+#   https://github.com/penpot/penpot/blob/2.20.0/docker/images/files/nginx-entrypoint.sh (PENPOT_BACKEND_URI, PENPOT_EXPORTER_URI,
+#                                                                                       PENPOT_ADMIN_CONSOLE_URI, PENPOT_MCP_URI: where the
+#                                                                                       frontend's nginx proxies /api, /export, /admin-console, /mcp)
+#   https://help.penpot.app/technical-guide/configuration/                              (flags, S3 storage, SMTP, PENPOT_SECRET_KEY)
+#   https://help.penpot.app/technical-guide/getting-started/docker/                     (2.20 needs a stable secret key; manage.py create-profile)
+# Changes from the official file, and why:
+#   - Assets (images, fonts, thumbnails) go to a Kild bucket instead of a volume shared by the frontend
+#     and backend (Kild attaches a volume to one service only). The backend answers asset requests with
+#     a redirect to a presigned URL, and the frontend's nginx fetches it server-side, so the bucket stays private.
+#   - No Mailpit: with SMTP_HOST empty, emails (invitations, password resets) are written to the backend's
+#     logs (log-emails, log-invitation-tokens) and email verification is off. Set SMTP_HOST for real email.
+#   - Secure session cookies stay on (Kild serves HTTPS), unlike the official localhost example.
+#   - The MCP server runs as in the official file (enable-mcp): AI agents connect to /mcp/stream with a
+#     user's access token (Your account › Integrations).
+#   - PostgreSQL 17 instead of 15 (Penpot supports 13 and later); PENPOT_SECRET_KEY is generated once.
+# The frontend is the only public service; it proxies the API, exports, the admin console and MCP.
+services:
+  frontend:
+    image: penpotapp/frontend:${VERSION}
+    environment:
+      PENPOT_FLAGS: "enable-login-with-password enable-prepl-server enable-mcp ${REGISTRATION ? enable-registration : disable-registration} ${SMTP_HOST ? enable-smtp : 'enable-log-emails enable-log-invitation-tokens'} ${SMTP_HOST ? enable-email-verification : disable-email-verification}"
+      PENPOT_PUBLIC_URI: https://${{ KILD_PUBLIC_DOMAIN }}
+      PENPOT_HTTP_SERVER_MAX_BODY_SIZE: "367001600"
+      PENPOT_BACKEND_URI: http://${{ backend.KILD_PRIVATE_DOMAIN }}:6060
+      PENPOT_EXPORTER_URI: http://${{ exporter.KILD_PRIVATE_DOMAIN }}:6061
+      PENPOT_ADMIN_CONSOLE_URI: http://${{ admin.KILD_PRIVATE_DOMAIN }}:3000
+      PENPOT_MCP_URI: http://${{ mcp.KILD_PRIVATE_DOMAIN }}:4401
+      PENPOT_MCP_URI_WS: http://${{ mcp.KILD_PRIVATE_DOMAIN }}:4402
+    ports: ["8080"]
+    depends_on:
+      backend: { condition: service_healthy }
+      exporter: { condition: service_started }
+      admin: { condition: service_started }
+    # The image has bash but no curl or wget.
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    x-kild:
+      name: Penpot
+      icon: { kind: svgl, value: penpot }
+      superuser:
+        title: Penpot account
+        kind: url
+        hint: 'Penpot has no built-in admin: register your account here, then invite your team from it. With sign-ups off, create accounts in the backend shell: python3 manage.py create-profile -e you@example.com -n "Your Name" -p "a-password".'
+        from:
+          - value: { url: /#/auth/register }
+      domains:
+        - port: 8080
+  backend:
+    image: penpotapp/backend:${VERSION}
+    environment:
+      PENPOT_FLAGS: "enable-login-with-password enable-prepl-server enable-mcp ${REGISTRATION ? enable-registration : disable-registration} ${SMTP_HOST ? enable-smtp : 'enable-log-emails enable-log-invitation-tokens'} ${SMTP_HOST ? enable-email-verification : disable-email-verification}"
+      PENPOT_PUBLIC_URI: https://${{ frontend.KILD_PUBLIC_DOMAIN }}
+      PENPOT_HTTP_SERVER_MAX_BODY_SIZE: "367001600"
+      PENPOT_SECRET_KEY: ${SECRET_KEY}
+      PENPOT_DATABASE_URI: postgresql://${{ postgres.PGHOST }}:${{ postgres.PGPORT }}/${{ postgres.PGDATABASE }}
+      PENPOT_DATABASE_USERNAME: ${{ postgres.PGUSER }}
+      PENPOT_DATABASE_PASSWORD: ${{ postgres.PGPASSWORD }}
+      PENPOT_ADMIN_CONSOLE_URI: http://${{ admin.KILD_PRIVATE_DOMAIN }}:3000
+      PENPOT_REDIS_URI: ${{ valkey.REDIS_URL }}/0
+      PENPOT_OBJECTS_STORAGE_BACKEND: s3
+      PENPOT_OBJECTS_STORAGE_S3_ENDPOINT: ${{ assets.ENDPOINT }}
+      PENPOT_OBJECTS_STORAGE_S3_BUCKET: ${{ assets.BUCKET }}
+      PENPOT_OBJECTS_STORAGE_S3_REGION: ${{ assets.REGION }}
+      AWS_ACCESS_KEY_ID: ${{ assets.ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ assets.SECRET_ACCESS_KEY }}
+      PENPOT_TELEMETRY_ENABLED: "${TELEMETRY ? true : false}"
+      PENPOT_TELEMETRY_REFERER: compose
+      PENPOT_SMTP_DEFAULT_FROM: ${SMTP_FROM}
+      PENPOT_SMTP_DEFAULT_REPLY_TO: ${SMTP_FROM}
+      PENPOT_SMTP_HOST: ${SMTP_HOST}
+      PENPOT_SMTP_PORT: ${SMTP_PORT}
+      PENPOT_SMTP_USERNAME: ${SMTP_USER}
+      PENPOT_SMTP_PASSWORD: ${SMTP_PASSWORD}
+      PENPOT_SMTP_TLS: "${SMTP_TLS ? true : false}"
+      PENPOT_SMTP_SSL: "false"
+    expose: ["6060"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      valkey: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:6060/readyz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    x-kild:
+      name: Penpot backend
+      icon: { kind: svgl, value: penpot }
+  exporter:
+    image: penpotapp/exporter:${VERSION}
+    environment:
+      PENPOT_FLAGS: "enable-login-with-password enable-prepl-server enable-mcp ${REGISTRATION ? enable-registration : disable-registration} ${SMTP_HOST ? enable-smtp : 'enable-log-emails enable-log-invitation-tokens'} ${SMTP_HOST ? enable-email-verification : disable-email-verification}"
+      PENPOT_PUBLIC_URI: https://${{ frontend.KILD_PUBLIC_DOMAIN }}
+      PENPOT_SECRET_KEY: ${SECRET_KEY}
+      PENPOT_INTERNAL_URI: http://${{ frontend.KILD_PRIVATE_DOMAIN }}:8080
+      PENPOT_REDIS_URI: ${{ valkey.REDIS_URL }}/0
+    expose: ["6061"]
+    depends_on:
+      valkey: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:6061/readyz"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    x-kild:
+      name: Penpot exporter
+      icon: { kind: svgl, value: penpot }
+  admin:
+    image: penpotapp/admin-console:${VERSION}
+    environment:
+      PENPOT_PUBLIC_URI: https://${{ frontend.KILD_PUBLIC_DOMAIN }}
+      PENPOT_SECRET_KEY: ${SECRET_KEY}
+      PENPOT_DATABASE_URI: postgresql://${{ postgres.PGHOST }}:${{ postgres.PGPORT }}/${{ postgres.PGDATABASE }}
+      PENPOT_DATABASE_USERNAME: ${{ postgres.PGUSER }}
+      PENPOT_DATABASE_PASSWORD: ${{ postgres.PGPASSWORD }}
+      PENPOT_INTERNAL_URI: http://${{ frontend.KILD_PRIVATE_DOMAIN }}:8080
+    expose: ["3000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    x-kild:
+      name: Penpot admin console
+      icon: { kind: svgl, value: penpot }
+  mcp:
+    image: penpotapp/mcp:${VERSION}
+    expose: ["4401", "4402"]
+    x-kild:
+      name: Penpot MCP
+      icon: { kind: svgl, value: penpot }
+  postgres:
+    image: postgres:17
+  valkey:
+    image: valkey/valkey:8
+    # As in the official file: Valkey only carries notifications and export jobs, so it stays small.
+    command: valkey-server --requirepass "$$REDIS_PASSWORD" --maxmemory 128mb --maxmemory-policy volatile-lfu
+x-kild:
+  version: 1
+  id: penpot
+  title: Penpot
+  description: The open-source design and prototyping tool with real-time collaboration, on PostgreSQL, Valkey and a Kild bucket for assets, with the exporter, admin console and MCP server.
+  category: starter
+  tags: [design, prototyping, figma, ui, collaboration]
+  icon: { kind: svgl, value: penpot }
+  docs: https://help.penpot.app/technical-guide/getting-started/docker/
+  order: 62
+  buckets:
+    assets: { name: Penpot assets }
+  generate:
+    # PENPOT_SECRET_KEY: the master key sessions and invitations derive from (512 bits). Keep it across upgrades.
+    - { name: SECRET_KEY, secret: 86 }
+  inputs:
+    - name: REGISTRATION
+      title: Allow sign-ups
+      type: boolean
+      default: "true"
+      description: Anyone who finds the address can create an account. Turn it off once your team is in; invitation links still work.
+    - name: TELEMETRY
+      title: Send anonymous usage data
+      type: boolean
+      default: "true"
+      description: Penpot's telemetry, on in the official setup. Turn it off to send nothing to Penpot.
+    - name: SMTP_HOST
+      title: SMTP host
+      group: Email
+      placeholder: smtp.example.com
+      description: Optional. Empty, emails (invitations, password resets) are written to the backend's logs instead and email verification is off.
+    - name: SMTP_PORT
+      title: SMTP port
+      type: number
+      default: "587"
+      group: Email
+      when: "${SMTP_HOST}"
+    - name: SMTP_USER
+      title: SMTP user
+      group: Email
+      when: "${SMTP_HOST}"
+    - name: SMTP_PASSWORD
+      title: SMTP password
+      type: secret
+      group: Email
+      when: "${SMTP_HOST}"
+    - name: SMTP_FROM
+      title: From address
+      default: no-reply@example.com
+      group: Email
+      when: "${SMTP_HOST}"
+      description: The sender and reply-to of Penpot's emails, for example Penpot <no-reply@example.com>.
+    - name: SMTP_TLS
+      title: STARTTLS
+      type: boolean
+      default: "true"
+      group: Email
+      when: "${SMTP_HOST}"
+    - name: VERSION
+      title: Version
+      default: "2.20"
+      group: Advanced
+      description: Tag of the penpotapp images (all five use the same one). A minor line (2.20) follows its patch releases; read the upgrade notes before moving to a new one, as migrations run on start.

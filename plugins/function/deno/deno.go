@@ -11,10 +11,12 @@ package deno
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 	"github.com/lu2000luk/kild/plugins/function/internal/isolate"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
@@ -28,7 +30,7 @@ var instanceSchema = []byte(`{
   "title": "Deno functions",
   "properties": {
     "binary": {"type": "string", "default": "deno", "title": "Deno binary",
-      "description": "Path to deno, or a name looked up on PATH. Install: curl -fsSL https://deno.land/install.sh | sh (Linux, macOS) or irm https://deno.land/install.ps1 | iex (Windows).", "x-ui": {"group": "Runtime", "order": 1, "placeholder": "/usr/local/bin/deno"}},
+      "description": "Path to deno, or a name looked up on PATH (deno is also found in ~/.deno/bin). The add form shows the install command for this host.", "x-ui": {"group": "Runtime", "order": 1, "placeholder": "/usr/local/bin/deno"}},
     "cacheDir": {"type": "string", "default": "", "title": "Module cache (DENO_DIR)",
       "description": "Where Deno keeps downloaded npm: and jsr: modules. Empty: inside this runner's state directory.", "x-ui": {"group": "Runtime", "order": 2}},
     "extraFlags": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": [], "title": "Extra flags",
@@ -57,15 +59,16 @@ var instanceSchema = []byte(`{
 // Runtime is f/deno's half of the shared adapter.
 var Runtime = &isolate.Runtime{
 	ID: ID, Name: "deno", Language: []string{"typescript", "javascript"}, Permissions: true, VersionArgs: []string{"--version"},
-	Install: "Install Deno: curl -fsSL https://deno.land/install.sh | sh on Linux and macOS, or irm https://deno.land/install.ps1 | iex in PowerShell on Windows (docs.deno.com/runtime/getting_started/installation).",
-	Prepare: prepare,
-	Check:   check,
+	Requirement: hostreq.Deno,
+	Prepare:     prepare,
+	Check:       check,
 }
 
 // Flags are the permission flags for m serving on port (tested on their own).
 // With a host list, the function's own loopback port is granted too, so
 // deno serve may listen; with the internet ("*"), --allow-net is bare.
-func Flags(cfg *isolate.Config, m *functionv1.Manifest, envKeys []string, port int) []string {
+// reads are files the function may read besides its permissions (its assets).
+func Flags(cfg *isolate.Config, m *functionv1.Manifest, envKeys []string, port int, reads ...string) []string {
 	keys := append(append([]string(nil), envKeys...), "KILD_TRIGGER_TOKEN")
 	keys = append(keys, m.GetPermissions().GetEnv()...)
 	out := []string{"--allow-env=" + strings.Join(dedupe(keys), ",")}
@@ -77,7 +80,7 @@ func Flags(cfg *isolate.Config, m *functionv1.Manifest, envKeys []string, port i
 	if len(cfg.DenyNet) > 0 {
 		out = append(out, "--deny-net="+strings.Join(cfg.DenyNet, ","))
 	}
-	if r := m.GetPermissions().GetRead(); len(r) > 0 {
+	if r := dedupe(append(append([]string(nil), m.GetPermissions().GetRead()...), reads...)); len(r) > 0 {
 		out = append(out, "--allow-read="+strings.Join(r, ","))
 	}
 	if w := m.GetPermissions().GetWrite(); len(w) > 0 {
@@ -107,7 +110,17 @@ func prepare(cfg *isolate.Config, dir string, port int, m *functionv1.Manifest, 
 		keys = append(keys, k)
 	}
 	args := []string{"serve", "--host", "127.0.0.1", "--port", fmt.Sprint(port), "--no-prompt", "--no-config", "--no-check"}
-	args = append(args, Flags(cfg, m, keys, port)...)
+	var assets []string // binary files next to worker.js (D121), read by the bundle's loaders
+	for _, f := range m.Files {
+		if isolate.IsAsset(f.Path) {
+			p, err := filepath.Abs(filepath.Join(dir, filepath.FromSlash(f.Path))) // deno runs in dir: no relative grants
+			if err != nil {
+				return isolate.Launch{}, err
+			}
+			assets = append(assets, p)
+		}
+	}
+	args = append(args, Flags(cfg, m, keys, port, assets...)...)
 	args = append(args, cfg.ExtraFlags...)
 	args = append(args, "worker.js")
 	e := isolate.BaseEnv()
@@ -116,12 +129,33 @@ func prepare(cfg *isolate.Config, dir string, port int, m *functionv1.Manifest, 
 	}
 	e["NO_COLOR"] = "1"
 	e["DENO_NO_UPDATE_CHECK"] = "1"
+	otel(e, isolate.SignalsOf(env))
 	if cfg.CacheDir != "" {
 		e["DENO_DIR"] = cfg.CacheDir
 	} else {
 		e["DENO_DIR"] = filepath.Join(dir, "..", "..", "..", "deno-cache") // <state>/deno-cache, shared by its functions
 	}
 	return isolate.Launch{Args: args, Env: e}, nil
+}
+
+// otel turns on Deno's built-in OpenTelemetry for the signals Kild asked for
+// (D130; docs.deno.com/runtime/fundamentals/open_telemetry): Deno.serve and
+// fetch spans, the runtime's metrics, exported to the OTEL_EXPORTER_OTLP_*
+// receiver Kild set. Console output is not exported (OTEL_DENO_CONSOLE=ignore):
+// it reaches Kild through the process's output, tagged with its trace by
+// the bootstrap, so a line is never stored twice. Exporting needs no
+// --allow-net: Deno's exporter is outside its permission system. Variables
+// the function sets itself win.
+func otel(e map[string]string, s isolate.Signals) {
+	if !s.Traces && !s.Metrics || e["OTEL_EXPORTER_OTLP_ENDPOINT"] == "" {
+		return
+	}
+	for k, v := range map[string]string{"OTEL_DENO": "true", "OTEL_DENO_CONSOLE": "ignore",
+		"OTEL_DENO_TRACING": strconv.FormatBool(s.Traces), "OTEL_DENO_METRICS": strconv.FormatBool(s.Metrics)} {
+		if _, set := e[k]; !set {
+			e[k] = v
+		}
+	}
 }
 
 func check(_ *isolate.Config, _ *functionv1.Manifest, b *isolate.Bundle) (errs, warns []string) {

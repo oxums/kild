@@ -85,6 +85,7 @@ type AIModel struct {
 	Default         bool     `json:"default"`
 	EffortLevels    []string `json:"effortLevels" doc:"This model's effort values, lowest first; empty: it has no effort setting."`
 	Note            string   `json:"note,omitempty" doc:"A short note from the provider: price per million tokens in and out, deprecated, preview."`
+	Inputs          []string `json:"inputs" doc:"What the model takes: text, image, pdf (as models.dev names them). Empty: unknown (images and PDFs are sent and the provider may refuse them)."`
 }
 
 // AssistantList is the caller's conversations.
@@ -94,10 +95,11 @@ type AssistantList struct {
 
 // AssistantSend is one message to the assistant.
 type AssistantSend struct {
-	ConversationID string `json:"conversationId,omitempty" doc:"Continue this conversation; empty starts one."`
-	EnvironmentID  string `json:"environmentId,omitempty" doc:"The environment the user is looking at (its project, settings and spend apply)."`
-	ProjectID      string `json:"projectId,omitempty" doc:"The project, when no environment is open."`
-	Text           string `json:"text" minLength:"1" maxLength:"20000"`
+	ConversationID string   `json:"conversationId,omitempty" doc:"Continue this conversation; empty starts one."`
+	EnvironmentID  string   `json:"environmentId,omitempty" doc:"The environment the user is looking at (its project, settings and spend apply)."`
+	ProjectID      string   `json:"projectId,omitempty" doc:"The project, when no environment is open."`
+	Text           string   `json:"text" maxLength:"20000" doc:"May be empty when attachments are given."`
+	Attachments    []string `json:"attachments,omitempty" maxItems:"100" doc:"Ids from POST /v1/assistant/attachments (assistant.attachments.max_files per message)."`
 }
 
 func (s *Server) initAI() {
@@ -136,7 +138,7 @@ func (s *Server) aiScope(ctx context.Context, p *auth.Principal, envID, projectI
 // whatever assistant.tools lists: they change nothing but the caller's draft.
 // Defence in depth over the stage-only credential, since a few operations
 // check the instance role alone.
-var assistantWrites = []string{"stage-change", "discard-change", "discard-changeset", "render-template", "deploy-template"}
+var assistantWrites = []string{"stage-change", "discard-change", "discard-changeset", "render-template", "deploy-template", "stage-function", "check-function"}
 
 func assistantMay(op *opTool, id string) bool {
 	return op != nil && (op.method == http.MethodGet || slices.Contains(assistantWrites, id))
@@ -210,7 +212,10 @@ func (s *Server) chat(ctx context.Context, p *auth.Principal, outer *http.Reques
 		}
 	}
 	c := assistant.Chat{UserID: p.User.ID, ConversationID: in.ConversationID, Text: in.Text, Chain: chain, Context: map[string]string{},
-		Tools: &assistantTools{s: s, p: p, outer: outer, ids: ids, pr: pr}}
+		Tools: &assistantTools{s: s, p: p, outer: outer, ids: ids, pr: pr}, Attachments: in.Attachments}
+	if len(in.Attachments) > 0 {
+		c.Model, c.Inputs = s.assistantModel(ctx, chain)
+	}
 	if pr != nil {
 		c.WorkspaceID, c.ProjectID = pr.WorkspaceID, pr.ID
 		c.Context["projectId"], c.Context["projectName"] = pr.ID, pr.Name
@@ -255,6 +260,9 @@ func (s *Server) registerAI() {
 				out.Model = ai.SetModel.Get(s.cfg, chain)
 				if out.Model == "" {
 					out.Model = caps.DefaultModel
+				}
+				if sn, err := s.hostSnapshot(id); err == nil {
+					s.aiPrices(ctx, sn, caps)
 				}
 				for _, m := range caps.Models {
 					out.Models = append(out.Models, aiModel(m, caps.DefaultModel))
@@ -342,7 +350,7 @@ func (s *Server) registerAI() {
 				return nil, s.fail(err)
 			}
 			if err != nil && !errors.Is(err, context.Canceled) {
-				s.log.Info("assistant exchange ended with an error", "conversation", conv.ID, "err", err)
+				s.log.Warn("assistant exchange ended with an error", "conversation", conv.ID, "err", err)
 			}
 			return &struct{ Body assistant.ConversationView }{assistant.ViewOf(conv)}, nil
 		})
@@ -357,6 +365,7 @@ func (s *Server) registerAI() {
 		Responses:   map[string]*huma.Response{"200": {Description: "NDJSON events", Content: map[string]*huma.MediaType{"application/x-ndjson": {Schema: &huma.Schema{Type: "string"}}}}}})
 
 	s.registerAIProviders()
+	s.registerAssistantAttachments()
 	s.registerCoding()
 	s.registerMCP()
 }
@@ -369,8 +378,8 @@ func (s *Server) serveAssistantStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in AssistantSend
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil || strings.TrimSpace(in.Text) == "" {
-		writeProblem(w, http.StatusBadRequest, "invalid", "Body not valid", `Send {"text":"…","environmentId":"…"} (conversationId to continue one).`)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil || (strings.TrimSpace(in.Text) == "" && len(in.Attachments) == 0) {
+		writeProblem(w, http.StatusBadRequest, "invalid", "Body not valid", `Send {"text":"…","environmentId":"…"} (conversationId to continue one; attachments: ids from POST /v1/assistant/attachments).`)
 		return
 	}
 	c, err := s.chat(ctx, p, r, in)
@@ -401,6 +410,13 @@ func (s *Server) serveAssistantStream(w http.ResponseWriter, r *http.Request) {
 	}
 	c.Emit = func(e ai.LoopEvent) { send(e) }
 	conv, err := s.aiState().assistant.Send(ctx, c)
+	if err != nil && !errors.Is(err, context.Canceled) { // canceled: the user pressed Stop or left
+		id := in.ConversationID
+		if conv != nil {
+			id = conv.ID
+		}
+		s.log.Warn("assistant exchange ended with an error", "conversation", id, "streamed", true, "err", err)
+	}
 	if conv == nil {
 		if !started {
 			s.writeAccessErr(w, err)
@@ -409,13 +425,26 @@ func (s *Server) serveAssistantStream(w http.ResponseWriter, r *http.Request) {
 		send(map[string]any{"type": "error", "text": err.Error()})
 		return
 	}
+	// The loop already streamed its error event; the done line carries the stored conversation.
 	send(map[string]any{"type": "done", "conversation": assistant.ViewOf(conv)})
 }
 
 func (s *Server) startAI(ctx context.Context) {
-	if st := s.aiState(); st.coding != nil {
+	st := s.aiState()
+	if st.coding != nil {
 		st.coding.Start(ctx)
 	}
+	if st.ai != nil && s.host != nil { // model prices (D120): fetched in the background, never blocking startup
+		s.wg.Go(func() { st.ai.Prices.Run(ctx) })
+	}
+}
+
+// hostSnapshot is a component instance's snapshot (an error without a host).
+func (s *Server) hostSnapshot(id string) (component.Snapshot, error) {
+	if s.host == nil {
+		return component.Snapshot{}, errors.New("no component host in this process")
+	}
+	return s.host.Get(id)
 }
 
 func (s *Server) stopAI() {

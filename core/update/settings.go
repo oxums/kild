@@ -18,7 +18,13 @@ var (
 		config.Desc("Release channel", "Which releases this instance is offered. stable: tested releases. beta: release candidates and stable releases, whichever is newer. nightly: every build. Switching to a more stable channel never downgrades: you stay on your version until that channel passes it."),
 		config.GroupOf("update"))
 	SetCheckEnabled = config.NewBool("update.check.enabled", true,
-		config.Desc("Check for updates", "Look for a newer release in the background and show a notice. Nothing is installed without an admin's click."),
+		config.Desc("Check for updates", "Look for a newer release in the background and show a notice. Whether it is also installed by itself is update.auto."),
+		config.GroupOf("update"))
+	SetStableDelay = config.NewDuration("update.stable_delay", 48*time.Hour,
+		config.Desc("Wait before offering a stable release", "On the stable channel, a release is offered (and installed automatically, see update.auto) only once it has been out this long, so early problems are found and fixed first. If two come out close together, each waits its own time: the older one is offered first. The beta and nightly channels get every release at once. 0: no wait."),
+		config.Range(0, float64((30*24*time.Hour).Milliseconds())), config.UnitOf("ms"), config.GroupOf("update"))
+	SetAuto = config.NewEnum("update.auto", "patch", []string{"off", "patch", "minor", "all"},
+		config.Desc("Install updates automatically", "Which newer releases the background check installs by itself, with the same health check and automatic rollback as the Update button. off: only notify. patch: x.y.Z fixes only. minor: also x.Y.0 releases. all: also new major versions. A release that failed and was rolled back is not retried."),
 		config.GroupOf("update"))
 	SetCheckInterval = config.NewDuration("update.check.interval", 24*time.Hour,
 		config.Desc("Check interval", "How often to look for a newer release."),
@@ -31,9 +37,9 @@ var (
 		config.Range(1000, float64((10*time.Minute).Milliseconds())), config.UnitOf("ms"), config.GroupOf("update"), config.IsAdvanced())
 
 	SetBaseURL = config.NewString("update.base_url", "",
-		config.Desc("Release base URL", "Where releases are downloaded from: <base>/v<version>/kild_<version>_linux_<arch>.tar.gz with SHA256SUMS next to it, and <base>/<channel>.txt naming each channel's version. Empty: GitHub releases. Point it at a mirror or an R2/S3 bucket."+trusted),
+		config.Desc("Release base URL", "Where releases are downloaded from: <base>/v<version>/kild_<version>_linux_<arch>.tar.gz with SHA256SUMS next to it, and <base>/<channel>.txt naming each channel's version. Empty: the download site this build was published to (GitHub releases for builds without one). Point it at a mirror or an R2/S3 bucket."+trusted),
 		config.GroupOf("update"), config.IsAdvanced())
-	SetGitHubRepo = config.NewString("update.github.repo", "lu2000luk/kild",
+	SetGitHubRepo = config.NewString("update.github.repo", "oxums/kild",
 		config.Desc("GitHub repository", "owner/name of the repository whose releases are used when update.base_url is empty."+trusted),
 		config.GroupOf("update"), config.IsAdvanced())
 	SetGitHubAPI = config.NewString("update.github.api", "https://api.github.com",
@@ -48,7 +54,7 @@ var (
 	SetCosignKey = config.NewString("update.cosign.key", "",
 		config.Desc("cosign public key", "Path to a cosign public key for releases signed with a key (a self-hosted mirror). Empty: keyless, checked against the identity and issuer below."+trusted),
 		config.GroupOf("update"), config.IsAdvanced())
-	SetCosignIdentity = config.NewString("update.cosign.identity", `^https://github.com/lu2000luk/kild/\.github/workflows/release\.ya?ml@refs/tags/v.*$`,
+	SetCosignIdentity = config.NewString("update.cosign.identity", `^https://github.com/oxums/kild/\.github/workflows/release\.ya?ml@refs/tags/v.*$`,
 		config.Desc("Signer identity", "Regular expression the keyless signing certificate's identity must match."+trusted),
 		config.GroupOf("update"), config.IsAdvanced())
 	SetCosignIssuer = config.NewString("update.cosign.issuer", "https://token.actions.githubusercontent.com",

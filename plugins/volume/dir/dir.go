@@ -37,6 +37,7 @@ import (
 	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
 	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 const ID = "v/dir"
@@ -91,6 +92,7 @@ type Options struct {
 	Root         func(ctx context.Context, raw json.RawMessage, stateDir string) (string, error)
 	Health       func(ctx context.Context, root string) error
 	Capabilities func(*volumev1.Capabilities)
+	Requirements []require.Requirement // host programs it needs (D114)
 }
 
 // New is v/dir's Factory.
@@ -114,7 +116,7 @@ func NewWith(o Options) sdk.Factory {
 			Info: sdk.Info{
 				ID: o.ID, Kind: "volume", Version: "0.1.0", DisplayName: o.DisplayName, Icon: icon,
 				Description: o.Description, Contracts: map[string][]string{"volume": {"1.0"}},
-				InstanceSchema: schema, ConfigVersion: 1, LiveReload: true, Provides: []string{"dir"},
+				InstanceSchema: schema, ConfigVersion: 1, LiveReload: true, Provides: []string{"dir"}, Requirements: o.Requirements,
 			},
 			Configure: d.configure,
 			Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {

@@ -1,0 +1,104 @@
+---
+title: Tracing and logs in functions
+description: Every Deno and workerd function is traced and its logs are linked to its traces with no import and no setup. Add your own spans, structured log lines and metrics with the global kild API.
+sidebar:
+  order: 6
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Functions on **f/deno** and **f/workerd** are traced from the first deploy. You install nothing and import nothing: Kild puts a global `kild` object in every function, traces each invocation, and tags every log line with the trace it belongs to.
+
+- The **Traces** tab shows one trace per invocation: Kild's own span for the call, the runtime's span for the request, a span for each outgoing `fetch()`, and the spans you add.
+- The **Logs** tab shows every `console.*` and `kild.log` line with its level and attributes. A line written during a traced call has **Open trace** in its menu.
+- The **Invocations** tab shows each call's trace id. Open trace is in the row's menu and in its details.
+
+## The kild API
+
+```ts
+export default {
+  async fetch(req: Request, env: Record<string, string>): Promise<Response> {
+    const id = new URL(req.url).searchParams.get("id") ?? "";
+
+    // A span around any work, sync or async. It ends when the work does, and
+    // records the error if it throws.
+    const user = await kild.trace("load user", { id }, () => loadUser(id));
+
+    // A structured log line: the level, the attributes and the trace are kept with it.
+    kild.log.info("Loaded user", { id, plan: user.plan });
+
+    // A value in the metrics store (a gauge, with optional attributes).
+    kild.metric("users.loaded", 1, { plan: user.plan });
+
+    // The current trace id, for error pages and support tickets.
+    return Response.json({ user, traceId: kild.traceId });
+  },
+};
+```
+
+| Member | What it does |
+|---|---|
+| `kild.trace(name, fn)` / `kild.trace(name, attrs, fn)` | Runs `fn` in a new child span and returns what it returns (a promise too). An error marks the span failed and is rethrown. |
+| `kild.span(name, attrs?)` | Starts a span you end yourself: `setAttribute`, `addEvent`, `recordException`, `setStatus`, `end()`. |
+| `kild.log.debug/info/warn/error(msg, attrs?)` | Writes a log line with that level and those attributes, linked to the current span (also an event on it). |
+| `kild.metric(name, value, attrs?)` | Records a gauge value. |
+| `kild.traceId` | The current trace id (32 hex characters), or `undefined` outside a traced call. |
+| `kild.enabled` | Which signals are on: `{ traces, logs, metrics }`. |
+
+The API never throws because telemetry is off: with traces off, `kild.trace` just runs `fn`, and `kild.log` still writes the line.
+
+### Editor types
+
+New functions get `.kild/kild.d.ts`, which declares the global `kild` and the handler types (`KildHandlers`, `KildEnv`, `KildScheduledEvent`, `KildMessageBatch`). The starter `index.ts` references it on its first line, and ends with `satisfies KildHandlers`, so your editor completes and checks the handlers. The file is for editors only: Kild never bundles it, and it is read-only in VS Code. To add it to an older function, create `.kild/kild.d.ts` from a new function's copy and add the line:
+
+```ts
+/// <reference path="./.kild/kild.d.ts" />
+```
+
+## What is traced for you
+
+| | f/deno | f/workerd |
+|---|---|---|
+| Each call | Kild's invocation span, with Deno's `Deno.serve` span under it | Kild's invocation span, with a server span under it |
+| Incoming `traceparent` | Continued: the call joins the caller's trace | Continued |
+| Outgoing `fetch()` | A client span, `traceparent` sent on | A client span, `traceparent` sent on |
+| Schedules and queue batches | A `scheduled` or `queue <name>` span | The same |
+| `console.*` lines | Tagged with level and trace | Tagged with level and trace |
+| Runtime metrics | Deno's built-in metrics | Only `kild.metric` values |
+| How spans leave | Deno's built-in OpenTelemetry exporter, straight to Kild's receiver | Sent by Kild's prelude after each call, through a service binding to the receiver only |
+
+On **f/deno**, Kild turns on Deno's built-in OpenTelemetry (`OTEL_DENO=true`), so Deno itself traces `Deno.serve` and `fetch` and exports to Kild. `kild.trace` uses Deno's own tracer (`Deno.telemetry`), so your spans nest under Deno's. Console output is not exported by Deno (`OTEL_DENO_CONSOLE=ignore`): Kild already keeps every line, so they are not stored twice. A variable you set on the function yourself, such as `OTEL_DENO_METRICS=false`, wins over Kild's.
+
+On **f/workerd**, Kild's prelude is the tracer. It keeps the current span in `AsyncLocalStorage` (Kild adds the `nodejs_als` compatibility flag unless the function already has `nodejs_compat`) and sends the spans of a call as OTLP/HTTP JSON when it ends, through a `KILD_OTLP` service binding that can reach the telemetry receiver and nothing else. The function's egress rules do not change.
+
+<Aside type="note">
+Process-tier functions (f/source: Node, Bun, Python, images) run in a container. They get the standard `OTEL_*` variables instead, so any OpenTelemetry SDK you add reports to Kild with no configuration, and Kild's invocation span is their parent through `traceparent`.
+</Aside>
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `functions.telemetry.enabled` | on | Off: no spans, no metrics, plain log lines. `kild` still exists and does nothing. |
+| `functions.telemetry.traces` | on | Send spans. |
+| `functions.telemetry.logs` | on | Tag log lines with level, trace and attributes. |
+| `functions.telemetry.metrics` | on | Send `kild.metric` values and the runtime's metrics. |
+| `functions.telemetry.sample_ratio` | 1 | Share of traces kept, from 0 to 1. |
+
+They are set for the instance, a project or an environment (Settings), and each function can override them in **Triggers & limits → Telemetry** (or `telemetry` in `.kild/function.json`). Traces also need Kild's OTLP receiver (`telemetry.otlp.enabled`); without it, log lines are still tagged with their level and attributes.
+
+### Sampling
+
+A ratio below 1 keeps that share of traces. The decision is OpenTelemetry's `TraceIdRatioBased` rule on the trace id, so Kild's invocation span, the runtime's spans and every service the trace reaches keep or drop the same traces, never half of one. Deno always records every span, so for f/deno the receiver drops the rest. Log lines are always kept, whether or not their trace is.
+
+## Limits
+
+- A call's spans are sent when it ends (workerd) or in Deno's batches. Spans of a call still running are not in Traces yet.
+- On workerd, spans that cannot be sent are dropped and the function logs one warning a minute that says why.
+- Spans, attributes and metric points have the receiver's limits (`telemetry.otlp.*`).
+
+## Sources
+
+- Deno: [OpenTelemetry](https://docs.deno.com/runtime/fundamentals/open_telemetry/) and [`Deno.telemetry`](https://docs.deno.com/api/deno/~/Deno.telemetry).
+- workerd: [`workerd.capnp`](https://github.com/cloudflare/workerd/blob/main/src/workerd/server/workerd.capnp) (service bindings, compatibility flags) and [AsyncLocalStorage on Workers](https://developers.cloudflare.com/workers/runtime-apis/nodejs/asynclocalstorage/).
+- [W3C Trace Context](https://www.w3.org/TR/trace-context/), [OTLP/HTTP](https://opentelemetry.io/docs/specs/otlp/#otlphttp), [TraceIdRatioBased sampling](https://opentelemetry.io/docs/specs/otel/trace/sdk/#traceidratiobased), and the semantic conventions for [HTTP](https://opentelemetry.io/docs/specs/semconv/http/http-spans/) and [FaaS](https://opentelemetry.io/docs/specs/semconv/faas/faas-spans/).

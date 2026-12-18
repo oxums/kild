@@ -312,7 +312,7 @@ Registries the cache mirrors: [{"name":"docker.io","url":"https://registry-1.doc
 | | |
 |---|---|
 | Type | `json` |
-| Default | `[{"enabled":true,"name":"docker.io","url":"https://registry-1.docker.io"},{"enabled":true,"name":"ghcr.io","url":"https://ghcr.io"},{"enabled":true,"name":"quay.io","url":"https://quay.io"},{"enabled":true,"name":"gcr.io","url":"https://gcr.io"},{"enabled":true,"name":"registry.k8s.io","url":"https://registry.k8s.io"},{"enabled":true,"name":"mcr.microsoft.com","url":"https://mcr.microsoft.com"},{"enabled":true,"name":"public.ecr.aws","url":"https://public.ecr.aws"}]` |
+| Default | `[{"enabled":true,"name":"docker.io","url":"https://registry-1.docker.io"},{"enabled":true,"name":"ghcr.io","url":"https://ghcr.io"},{"enabled":true,"name":"quay.io","url":"https://quay.io"},{"enabled":true,"name":"gcr.io","url":"https://gcr.io"},{"enabled":true,"name":"registry.k8s.io","url":"https://registry.k8s.io"},{"enabled":true,"name":"mcr.microsoft.com","url":"https://mcr.microsoft.com"},{"enabled":true,"name":"public.ecr.aws","url":"https://public.ecr.aws"},{"enabled":true,"name":"cr.hf.co","url":"https://cr.hf.co"}]` |
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_MIRROR_UPSTREAMS` |
 

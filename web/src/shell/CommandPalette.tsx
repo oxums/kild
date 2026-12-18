@@ -4,7 +4,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Command } from "cmdk";
 import { Box, Flag, FolderClosed, KeyRound, Search, SlidersHorizontal } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { actionCtx, actionTitle, allActions, runAction, type Action } from "@/actions/registry";
 import { router } from "@/app/router";
 import { useAppContext } from "@/app/context";
@@ -14,7 +14,7 @@ import { allDefs, ensureAllDefs, getSetting, useSettingsVersion } from "@/settin
 import { Kbd } from "@/ui/kbd";
 import { setOverlay, useOverlay } from "./overlays";
 import { ResourceIcon } from "@/panel/ResourceIcon";
-import { rankGroups } from "./palette-rank";
+import { rankGroups, topSettings } from "./palette-rank";
 import { showSuperuser } from "@/superuser/logic";
 import { openSuperuser } from "@/superuser/open";
 
@@ -72,7 +72,7 @@ export function CommandPalette() {
 function Palette() {
   const [query, setQuery] = useState("");
   // Server settings (admins) load the first time a search could list them; the list re-renders when they land.
-  useSettingsVersion();
+  useSettingsVersion(); // re-render when server settings land
   const settingSearch = query.length > 1;
   useEffect(() => {
     if (settingSearch) void ensureAllDefs();
@@ -81,14 +81,28 @@ function Palette() {
   const qc = useQueryClient();
   const close = () => setOverlay(null);
 
-  const c = actionCtx();
-  const actions = allActions().filter((a) => !a.when || a.when(c));
-  const byGroup = new Map<string, Action[]>();
-  for (const a of actions) byGroup.set(a.group, [...(byGroup.get(a.group) ?? []), a]);
-  const recentActions = recent()
-    .map((id) => actions.find((a) => a.id === id))
-    .filter((a): a is Action => !!a)
-    .slice(0, getSetting("ui.palette.recent"));
+  // The context can't change while the palette is open: work the action list out once per open.
+  const [c] = useState(actionCtx);
+  const { groups, recentActions } = useMemo(() => {
+    const actions = allActions().filter((a) => !a.when || a.when(c));
+    const byId = new Map(actions.map((a) => [a.id, a]));
+    const byGroup = new Map<string, Action[]>();
+    for (const a of actions) {
+      const list = byGroup.get(a.group);
+      if (list) list.push(a);
+      else byGroup.set(a.group, [a]);
+    }
+    const recents = recent()
+      .map((id) => byId.get(id))
+      .filter((a): a is Action => !!a)
+      .slice(0, getSetting("ui.palette.recent"));
+    return { groups: [...byGroup], recentActions: recents };
+  }, [c]);
+  // Ranked on the live query: cmdk picks the first row when the query changes, so a lagging order would make Enter run the wrong action.
+  const ranked = useMemo(() => rankGroups(groups, query, (a) => ({ value: rowValue(a, c), keywords: a.keywords, disabled: !!a.disabled?.(c) })), [groups, query, c]);
+  const settingsLimit = getSetting("ui.palette.settings_limit");
+  // ~500 short fuzzy scores per keystroke is cheap; mounting every setting was the slow part.
+  const settingHits = topSettings(allDefs(), query, settingsLimit);
 
   const view = ctx.envId ? qc.getQueryData<EnvironmentView>(qk.env(ctx.envId)) : undefined;
   const projects = qc.getQueryData<{ projects: Project[]; environments: Environment[] }>(qk.projects);
@@ -171,7 +185,7 @@ function Palette() {
                 ))}
             </Command.Group>
           )}
-          {rankGroups([...byGroup], query, (a) => ({ value: rowValue(a, c), keywords: a.keywords, disabled: !!a.disabled?.(c) })).map(([group, list]) => (
+          {ranked.map(([group, list]) => (
             <Command.Group key={group} heading={group}>
               {list.map((a) => (
                 <ActionRow key={a.id} a={a} onRun={close} />
@@ -198,12 +212,13 @@ function Palette() {
               })}
             </Command.Group>
           )}
-          {query.length > 1 && (
+          {settingHits.length > 0 && (
             <Command.Group heading="Settings">
-              {allDefs().map((d) => (
+              {settingHits.map((d) => (
                 <Command.Item
                   key={d.key}
-                  value={`setting ${d.title} ${d.key} ${d.description ?? ""}`}
+                  value={`setting ${d.title} ${d.key}`}
+                  keywords={d.description ? [d.description] : undefined}
                   onSelect={go(() => void router.navigate({ to: "/settings", hash: d.key }))}
                   className={itemCls}
                 >

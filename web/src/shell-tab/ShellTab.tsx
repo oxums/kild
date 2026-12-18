@@ -71,7 +71,9 @@ export function ShellTab({ resource: r }: { envId: string; resource: Resource })
       : q.data && !q.data.replicas.length
         ? r.status.state === "sleeping"
           ? "It is sleeping. Wake it (right-click the node → Wake now) and the shell opens."
-          : "No replica is running right now. Check its deployment and runtime logs, then come back."
+          : r.status.state === "paused"
+            ? "It is paused. Resume it (right-click the node → Resume) and the shell opens."
+            : "No replica is running right now. Check its deployment and runtime logs, then come back."
         : undefined;
 
   return (

@@ -5,7 +5,7 @@
 // wizard's "needs setup" rows link), Add missing the ones that need nothing.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
-import { Boxes, Copy, PackagePlus, Plus, Power, PowerOff, RotateCcw, RotateCw, Settings2, Star, Zap } from "lucide-react";
+import { Boxes, Copy, PackagePlus, Plus, Power, PowerOff, RotateCcw, RotateCw, Settings2, Star, Trash2, Zap } from "lucide-react";
 import { useState } from "react";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
@@ -24,9 +24,10 @@ import { Tip } from "@/ui/tooltip";
 import { AddComponentDialog } from "./AddComponentDialog";
 import { PackagesSection } from "@/components/PackagesSection";
 import { TierBadge } from "@/components/TierBadge";
-import { addMissingComponents, AgentPill, controlComponent, HealthBadge, kindLabel, setComponentEnabled } from "./component-state";
+import type { MenuEntry } from "@/ui/menu-types";
+import { addMissingComponents, AgentPill, agentPoll, canDeleteComponent, controlComponent, deleteComponent, HealthBadge, kindLabel, setComponentEnabled } from "./component-state";
 
-const componentsQuery = { queryKey: qk.components, queryFn: () => api.components() };
+const componentsQuery = { queryKey: qk.components, queryFn: () => api.components(), refetchInterval: (q: { state: { data?: ComponentInstance[] } }) => agentPoll(q.state.data) };
 
 export function ComponentsScreen() {
   useTopic("instance");
@@ -46,11 +47,8 @@ export function ComponentsScreen() {
 
   return (
     <div className="mx-auto flex h-full max-w-4xl flex-col gap-6 overflow-y-auto px-2 pt-6 pb-16">
-      <header className="flex items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl font-semibold">Components</h1>
-          <p className="text-[13px] text-fg-muted">The pieces Kild runs your apps on. Each kind has one default; open one to see its lifecycle or change its configuration.</p>
-        </div>
+      <header className="flex items-center justify-between gap-4">
+        <h1 className="font-display text-2xl font-semibold">Components</h1>
         <div className="flex shrink-0 items-center gap-2">
           <SearchInput value={q} onChange={setQ} placeholder="Filter components" className="w-56" />
           <Tip content="Create every component this build ships that works with its defaults and isn't set up yet. Safe to repeat.">
@@ -97,6 +95,7 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const open = (configure?: boolean) => navigate({ to: "/components/$id", params: { id: c.id }, hash: configure ? "configure" : undefined });
+  const del: MenuEntry[] = canDeleteComponent(c) ? [{ kind: "separator" }, { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteComponent(qc, c) }] : [];
   const menu = useContextMenu(() =>
     c.agent
       ? [
@@ -106,6 +105,7 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
           { kind: "separator" },
           { kind: "item", label: "Copy id", icon: Copy, onSelect: () => void copy(c.id, "id") },
           { kind: "item", label: "Copy component", icon: Copy, onSelect: () => void copy(c.component, "component") },
+          ...del,
         ]
       : [
     { kind: "item", label: "Open", onSelect: () => void open() },
@@ -118,6 +118,7 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
     { kind: "separator" },
     { kind: "item", label: "Copy id", icon: Copy, onSelect: () => void copy(c.id, "id") },
     { kind: "item", label: "Copy component", icon: Copy, onSelect: () => void copy(c.component, "component") },
+    ...del,
   ]);
   // Stretched-button card: the whole card opens the component, the switch sits above it (no button-in-button).
   return (

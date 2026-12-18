@@ -1,9 +1,12 @@
 // Query keys and hooks for the cache screens.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+import { parseJsonBytes } from "@/live/frames";
+import { useTopic } from "@/live/LiveProvider";
 import { useSetting } from "@/settings/store";
 import { cache } from "./api";
 import { updateBusy } from "./logic";
-import type { UpdateState } from "./types";
+import type { ImagePruneProgress, UpdateState } from "./types";
 
 export const ck = {
   all: ["cache"] as const,
@@ -25,6 +28,23 @@ export function useCacheUsage(projectId = "") {
 export function useNodeImages() {
   const every = useSetting("ui.cache.refresh_interval");
   return useQuery({ queryKey: ck.images, queryFn: () => cache.images(), refetchInterval: every, staleTime: 10_000 });
+}
+
+/**
+ * The node's image prune as it runs (images.prune events on the instance
+ * topic, whoever started it), or the last one's end. Its end refetches the list.
+ */
+export function useImagePrune(): ImagePruneProgress | null {
+  const qc = useQueryClient();
+  const [p, setP] = useState<ImagePruneProgress | null>(null);
+  useTopic("instance", (ev) => {
+    if (ev.kind !== "images.prune" || ev.payload.case !== "json") return;
+    const next = parseJsonBytes<ImagePruneProgress>(ev.payload.value);
+    if (!next) return;
+    setP(next);
+    if (next.state !== "running") void qc.invalidateQueries({ queryKey: ck.images });
+  });
+  return p;
 }
 
 export function useMirrors(items = false) {

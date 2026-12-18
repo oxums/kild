@@ -726,6 +726,7 @@ export class MockServer implements MockHub {
       failed: ["deploy.failed", `${n} failed to deploy`],
       crashed: ["deploy.crashed", `${n} crashed`],
       cancelled: ["deploy.cancelled", `Cancelled the deployment of ${n}`],
+      paused: ["deploy.paused", `Paused ${n}`],
     };
     const a = done[state];
     if (a) this.recordActivity(d.environmentId, { kind: a[0], text: a[1], actorId: d.triggeredBy, resourceId: d.resourceId, deploymentId: d.id, revision: d.revision, message: message ?? d.title });
@@ -782,6 +783,7 @@ export class MockServer implements MockHub {
         return;
       }
       case "deploying":
+        if (this.landPaused(d)) return;
         if (this.pullImage(d)) return;
         if (this.preDeploy(d)) return;
         at("deploying", rand(900, 1500), (x) =>
@@ -805,6 +807,16 @@ export class MockServer implements MockHub {
         });
         return;
     }
+  }
+
+  /** Like the server: while the service is paused a new deploy builds but doesn't start; it replaces the paused one and stays paused until Resume. */
+  private landPaused(d: Deployment): boolean {
+    const paused = this.state.deployments.find((o) => o !== d && o.resourceId === d.resourceId && o.state === "paused");
+    if (!paused) return false;
+    this.setDeployment(paused, "removed", "Replaced by a newer deployment");
+    this.pushLogs(d.resourceId, [{ stream: "system", text: "The service is paused: built, not started. Resume it to start this deployment.", deploymentId: d.id }]);
+    this.setDeployment(d, "paused", "Paused: built but not started, because the service is paused. Resume it to start this deployment.");
+    return true;
   }
 
   /**
@@ -886,7 +898,7 @@ export class MockServer implements MockHub {
     let next: Resource["status"];
     if (force) next = force;
     else if (latest) {
-      const live = deps.find((d) => d.state === "active" || d.state === "sleeping");
+      const live = deps.find((d) => d.state === "active" || d.state === "sleeping" || d.state === "paused");
       const d = INFLIGHT.includes(latest.state) || !live ? latest : live;
       // Like the server: a failed newest deploy while an older one serves is a flag on the serving one.
       const failed = d === live && (latest.state === "failed" || latest.state === "crashed") ? latest : undefined;
@@ -993,6 +1005,16 @@ export class MockServer implements MockHub {
       if (!g) this.gens.set(r.id, (g = newGen(r)));
       res.set(r.id, step(g, r, t, dt, this.running(r.id), this.building(r.id)));
     }
+    // Running sandboxes ride the same topic (core/api sandboxMetrics), simulated like a service.
+    const sbs = (this.state as { sandboxes?: { id: string; name: string; environmentId: string; state: string; memoryBytes: number }[] }).sandboxes ?? [];
+    for (const s of sbs) {
+      if (s.environmentId !== envId || s.state !== "running") continue;
+      const r = { id: s.id, name: s.name, kind: "service", config: { memoryLimit: s.memoryBytes }, volumes: [] } as unknown as Resource;
+      let g = this.gens.get(s.id);
+      if (!g) this.gens.set(s.id, (g = newGen(r)));
+      const k = step(g, r, t, dt, true, false);
+      res.set(s.id, { ...k, pids: Math.round(6 + k.cpu * 40), ioRead: k.rx * 0.4, ioWrite: k.tx * 0.15 });
+    }
     return { t, res };
   }
 
@@ -1026,6 +1048,9 @@ export class MockServer implements MockHub {
             netTxBps: BigInt(Math.round(s.tx)),
             diskUsedBytes: BigInt(Math.round(s.diskUsed)),
             diskLimitBytes: BigInt(Math.round(s.diskLimit)),
+            pids: s.pids ?? 0,
+            ioReadBps: BigInt(Math.round(s.ioRead ?? 0)),
+            ioWriteBps: BigInt(Math.round(s.ioWrite ?? 0)),
           })),
         },
       },
@@ -1085,7 +1110,7 @@ export class MockServer implements MockHub {
   }
 
   /** Series for the Metrics tab over `range` ("5m", "1h", "24h", "7d"…). */
-  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[] } {
+  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[] } {
     const { envId, resource } = this.findResource(rid);
     const span = parseRange(range);
     const h = this.ensureHistory(envId);
@@ -1111,7 +1136,10 @@ export class MockServer implements MockHub {
       }
     }
     for (const k of h) if (k.t >= now - span) add(k.t, k.res.get(rid));
-    return out;
+    if (resource.kind !== "function") return out;
+    // Demo invocations: a steady trickle that follows the CPU, a failure now and then.
+    const invocations = out.cpu.map((c) => Math.round(c * 40));
+    return { ...out, invocations, invocationErrors: invocations.map((n, i) => (i % 17 === 0 ? Math.min(n, 1) : 0)) };
   }
 
   // ---- components ----
@@ -1246,7 +1274,7 @@ export function setPath(r: Resource, path: string, value: unknown): void {
   } else if (path === "hostname") {
     r.hostname = String(value);
     r.internalHost = `${r.hostname}.internal`;
-  } else if (path === "name" || path === "icon" || path === "volumes" || path === "position" || path === "source" || path === "url") {
+  } else if (path === "name" || path === "icon" || path === "volumes" || path === "position" || path === "source" || path === "url" || path === "dependsOn") {
     (r as unknown as Record<string, unknown>)[path] = value;
   }
 }

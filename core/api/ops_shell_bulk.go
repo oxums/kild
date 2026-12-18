@@ -45,6 +45,8 @@ func (s *Server) registerBulk() {
 			Action      string   `json:"action" enum:"redeploy,restart,stop,delete" doc:"redeploy and restart need the deployer role; stop and delete the editor role."`
 			ResourceIDs []string `json:"resourceIds" minItems:"1" doc:"The resources to act on, in this environment."`
 			Confirm     bool     `json:"confirm,omitempty" doc:"Required for stop and delete."`
+
+			RemoveDependencies bool `json:"removeDependencies,omitempty" doc:"delete: also drop each deleted resource from the dependsOn of resources outside the set that wait for it (see stage-change). Without it those deletes fail with has_dependents."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "bulk-resources", Method: http.MethodPost, Path: "/v1/environments/{id}/bulk", Tags: []string{"Deployments"},
@@ -52,6 +54,7 @@ func (s *Server) registerBulk() {
 		Description: "Runs one action on each resource and reports each result; one failure does not stop the rest. " +
 			"redeploy deploys each resource's current revision again; restart restarts running deployments; stop takes running deployments down " +
 			"(the resource stays: redeploy brings it back); delete stages the removals in your draft, to review and apply like any change. " +
+			"Deletes run dependents first, so a set whose members wait for each other stages cleanly. " +
 			"stop and delete need confirm=true (428 without). At most api.bulk.max_resources per call."},
 		func(ctx context.Context, in *bulkIn) (*struct{ Body BulkOut }, error) {
 			p, err := me(ctx)
@@ -79,6 +82,13 @@ func (s *Server) registerBulk() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			if act == "delete" {
+				doc, err := s.draftOrHead(ctx, p, e)
+				if err != nil {
+					return nil, s.fail(err)
+				}
+				ids = dependentsFirst(doc, ids)
+			}
 			out := BulkOut{Action: act, Results: make([]BulkResult, 0, len(ids))}
 			for _, id := range ids {
 				res := BulkResult{ResourceID: id}
@@ -97,7 +107,7 @@ func (s *Server) registerBulk() {
 						err = s.bulkStop(ctx, e, id, r)
 					case "delete":
 						ch := &changeIn{ID: e.ID}
-						ch.Body.Op, ch.Body.ResourceID = "delete", id
+						ch.Body.Op, ch.Body.ResourceID, ch.Body.RemoveDependencies = "delete", id, in.Body.RemoveDependencies
 						out.Changeset, err = s.stage(ctx, p, e, ch)
 					}
 					if err != nil {

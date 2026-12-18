@@ -35,6 +35,7 @@ import (
 	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 // Backend is the filesystem work for one driver instance. Paths are absolute
@@ -93,6 +94,8 @@ type Options struct {
 	// Open checks the host for config raw (c is its common part, Root resolved)
 	// and returns the backend. Errors name the fix; Configure keeps the old config.
 	Open func(ctx context.Context, env *sdk.Env, c Common, raw json.RawMessage) (Backend, error)
+	// Requirements are the host programs it needs (D114).
+	Requirements []require.Requirement
 }
 
 // New builds the Factory for o.
@@ -103,7 +106,7 @@ func New(o Options) sdk.Factory {
 			Info: sdk.Info{
 				ID: o.ID, Kind: "volume", Version: "0.1.0", DisplayName: o.DisplayName, Icon: "hard-drive",
 				Description: o.Description, Contracts: map[string][]string{"volume": {"1.0"}},
-				InstanceSchema: o.Schema, ConfigVersion: 1, LiveReload: true, Provides: []string{"dir"},
+				InstanceSchema: o.Schema, ConfigVersion: 1, LiveReload: true, Provides: []string{"dir"}, Requirements: o.Requirements,
 			},
 			Configure: d.Configure,
 			Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {

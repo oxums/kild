@@ -17,7 +17,7 @@ func TestFromCompatKeepsBehaviour(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{"api": "chat-completions", "baseUrl": "http://gpu:8000/v1", "defaultModel": "qwen3-coder", "maxTokens": 8000.0,
-		"maxTokensField": "max_tokens", "listModels": false, "reasoningEffort": false, "maxRetries": 0.0}
+		"maxTokensField": "max_tokens", "listModels": true, "modelsFallback": true, "reasoningEffort": false, "maxRetries": 0.0}
 	for k, v := range want {
 		if got[k] != v {
 			t.Errorf("%s = %v, want %v", k, got[k], v)
@@ -48,5 +48,28 @@ func TestFromCompatEmpty(t *testing.T) {
 	_ = json.Unmarshal(out, &got)
 	if got["baseUrl"] != "http://localhost:11434/v1" || got["api"] != "chat-completions" || got["models"] != nil {
 		t.Errorf("got %v", got)
+	}
+}
+
+func TestMigrateListsCompatInstancesLive(t *testing.T) {
+	// What FromCompat wrote before models were listed live.
+	old := `{"api":"chat-completions","baseUrl":"http://gpu:8000/v1","defaultModel":"qwen3-coder","models":[{"id":"qwen3-coder"}],` +
+		`"listModels":false,"maxTokensField":"max_tokens","reasoningEffort":false,"effortLevels":["low","medium","high"],"maxRetries":0,"maxTokens":16000}`
+	out, notes, err := Migrate(context.Background(), 1, json.RawMessage(old))
+	if err != nil || len(notes) != 1 {
+		t.Fatalf("migrate: %v %v", err, notes)
+	}
+	var got map[string]any
+	_ = json.Unmarshal(out, &got)
+	if got["listModels"] != true || got["modelsFallback"] != true || got["baseUrl"] != "http://gpu:8000/v1" {
+		t.Errorf("got %v", got)
+	}
+	// A native instance that turned listing off keeps it off; a new FromCompat config needs nothing.
+	native := `{"api":"chat-completions","listModels":false,"maxTokensField":"max_tokens"}`
+	fresh, _ := FromCompat(json.RawMessage(`{"defaultModel":"m"}`))
+	for _, in := range []string{native, string(fresh)} {
+		if out, notes, _ := Migrate(context.Background(), 1, json.RawMessage(in)); string(out) != in || notes != nil {
+			t.Errorf("changed %s into %s", in, out)
+		}
 	}
 }

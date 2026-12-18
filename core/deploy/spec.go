@@ -63,6 +63,8 @@ type Snapshot struct {
 	// Error, when set, fails the deployment at its first step with this
 	// explanation (variables that could not be resolved, a missing backend).
 	Error string `json:"error,omitempty"`
+
+	hint string // added to a failed build's message (a function's code fetch, function_seam.go)
 }
 
 // Mount is one attached volume.
@@ -221,8 +223,7 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 		spec.Architecture = containerv1.Architecture(containerv1.Architecture_value["ARCHITECTURE_"+strings.ToUpper(snap.Architecture)])
 	}
 	if cmd := strings.TrimSpace(cfg.StartCommand); cmd != "" {
-		// A custom start command replaces the image's command and runs through a shell, as on Railway.
-		spec.Process = &containerv1.Process{Command: []string{"/bin/sh", "-c", cmd}}
+		spec.Process = shellProcess(cmd)
 	}
 	if u := strings.TrimSpace(cfg.RunAsUser); u != "" { // Railway's RAILWAY_RUN_UID, Compose's user:
 		if spec.Process == nil {
@@ -266,6 +267,7 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 	// Dev/test switches for the fake backend (namespaced: real backends ignore fake/*).
 	if cfg.SimulateCrash {
 		spec.RuntimeHints["fake/exitAfter"], spec.RuntimeHints["fake/exitCode"] = "1ms", "1"
+		spec.RuntimeHints["fake/lastWords"] = "Error: simulated crash (simulateCrash is on in this service's settings)"
 	}
 	if cfg.SimulateBuildFailure && d.RollbackOf == "" {
 		spec.RuntimeHints["fake/failPull"] = "true"
@@ -330,4 +332,13 @@ func gitOf(repo string) (owner, name string) {
 		return parts[len(parts)-2], parts[len(parts)-1]
 	}
 	return "", ""
+}
+
+// shellProcess runs a start or task command through a shell in place of the
+// image's ENTRYPOINT and CMD, as on Railway ("the start command overrides the
+// image's ENTRYPOINT") and as docs/templates.md promises: keeping the
+// entrypoint would hand "/bin/sh -c …" to it as arguments (copyparty's
+// cpp.sh passes them to copyparty, which exits 2 on unknown arguments).
+func shellProcess(cmd string) *containerv1.Process {
+	return &containerv1.Process{Entrypoint: []string{"/bin/sh", "-c"}, Command: []string{cmd}}
 }

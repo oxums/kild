@@ -157,6 +157,51 @@ How often a deployment step retries a component that answers "unavailable" (rest
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_COMPONENT_RETRY_INTERVAL` |
 
+## deploy.crash
+
+### `deploy.crash.message_chars`
+
+**Output quoted in a crash message**
+
+How many characters of a replica's last output the deployment's crash message quotes. 0: none.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `240` |
+| Range | 0 – 4000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_CRASH_MESSAGE_CHARS` |
+
+### `deploy.crash.tail_lines`
+
+**Output kept from a replica that dies while starting**
+
+How many of its last output lines (stdout and stderr) are copied into the deploy logs when a replica exits before it is ready. 0: none.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `30` |
+| Range | 0 – 2000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_CRASH_TAIL_LINES` |
+
+### `deploy.crash.tail_timeout`
+
+**Reading a crashed replica's output** · _advanced_
+
+How long the deploy waits for the container backend to return a crashed replica's last lines.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3000` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_CRASH_TAIL_TIMEOUT` |
+
 ## deploy.cron
 
 ### `deploy.cron.history`
@@ -483,6 +528,23 @@ A workload whose deployment is gone or finished is deleted once it is at least t
 | Range | 0 – 8.64e+07 |
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_ORPHANS_GRACE` |
+
+## deploy.pause
+
+### `deploy.pause.resume_timeout`
+
+**Resume wait** · _advanced_
+
+How long Resume (the API call and the button) waits for the service to serve again before answering that it is still starting; the start goes on.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `120000` |
+| Unit | ms |
+| Range | 1000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_PAUSE_RESUME_TIMEOUT` |
 
 ## deploy.predeploy
 

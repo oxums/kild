@@ -47,7 +47,8 @@ func iacServer(t *testing.T) string {
 		t.Fatal(err)
 	}
 	cfg := config.NewResolver(st.ConfigStore(), nil)
-	for k, v := range map[string]any{"auth.argon2.memory": 8 * 1024, "auth.argon2.time": 1, "live.flush.interval": 5, "jobs.poll.interval": 50} {
+	for k, v := range map[string]any{"auth.argon2.memory": 8 * 1024, "auth.argon2.time": 1, "live.flush.interval": 5, "jobs.poll.interval": 50,
+		"ai.prices.url": ""} { // never fetch models.dev in tests
 		if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, k, v, ""); err != nil {
 			t.Fatal(k, err)
 		}

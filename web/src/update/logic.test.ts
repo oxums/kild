@@ -9,7 +9,7 @@ const base: UpdateStatus = {
   available: false,
   history: [],
   dashboard: { enabled: true },
-  source: "https://github.com/lu2000luk/kild/releases/download",
+  source: "https://cdn.lu2000luk.com/kild",
   signature: "auto",
 };
 

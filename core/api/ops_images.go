@@ -2,45 +2,61 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/sandbox"
+	"github.com/lu2000luk/kild/core/store"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 )
 
-// The node's pulled images (the kild agent's containerd store): how much disk
-// they take, which ones a workload uses, and pruning the rest. Settings ›
-// Build cache shows them under the pull-through cache.
+// The node's pulled images (the kild agent's containerd store, and the
+// namespaces of its c/gvisor instances where sandboxes run): how much disk
+// they take, which ones a service or sandbox uses, and pruning the rest.
+// Settings › Build cache shows them under the pull-through cache.
 
 var setImagesPruneAge = config.NewDuration("cache.images.prune_min_age", time.Minute,
 	config.Desc("Keep fresh images", "\"Prune unused\" keeps images pulled more recently than this, so a deploy that is still pulling is not undone."),
 	config.UnitOf("ms"), config.Range(1, 30*24*60*60*1000))
 
 var setImagesTimeout = config.NewDuration("cache.images.timeout", 30*time.Second,
-	config.Desc("Image store timeout", "How long listing or pruning the node's images may take before the request gives up."),
+	config.Desc("Image store timeout", "How long listing the node's images, or removing one of them, may take before Kild gives up."),
 	config.UnitOf("ms"), config.Range(1000, 10*60*1000), config.IsAdvanced())
 
 // agentImages is the agent connection's image store (*agent.Client).
 type agentImages interface {
 	Images(ctx context.Context) ([]*agentv1.Image, error)
-	PruneImages(ctx context.Context, minAge time.Duration, dryRun bool) (*agentv1.PruneImagesResponse, error)
-	RemoveImage(ctx context.Context, ref string) error
+	RemoveImage(ctx context.Context, ref, namespace string) error
 }
 
 // NodeImage is one pulled image.
 type NodeImage struct {
-	Ref       string `json:"ref" doc:"Normalised reference, e.g. docker.io/library/nginx:alpine."`
-	Digest    string `json:"digest"`
-	SizeBytes int64  `json:"sizeBytes" doc:"Unpacked size for this node's platform."`
-	CreatedAt string `json:"createdAt,omitempty" format:"date-time"`
-	InUse     bool   `json:"inUse" doc:"A workload references it; pruning keeps it."`
+	Ref       string         `json:"ref" doc:"Normalised reference, e.g. docker.io/library/nginx:alpine."`
+	Digest    string         `json:"digest"`
+	SizeBytes int64          `json:"sizeBytes" doc:"Unpacked size for this node's platform."`
+	CreatedAt string         `json:"createdAt,omitempty" format:"date-time"`
+	InUse     bool           `json:"inUse" doc:"A workload references it; pruning keeps it."`
+	Namespace string         `json:"namespace,omitempty" doc:"The containerd namespace it is in when not the agent's own: a c/gvisor instance's, where sandboxes run. Pass it to DELETE."`
+	Sandboxes []ImageSandbox `json:"sandboxes,omitempty" doc:"The sandboxes that run from it."`
+}
+
+// ImageSandbox is a sandbox that runs from an image.
+type ImageSandbox struct {
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	ProjectID     string `json:"projectId"`
+	EnvironmentID string `json:"environmentId"`
 }
 
 // NodeImages is the node's image store.
@@ -71,7 +87,10 @@ func imageErr(err error) error {
 		return problem(http.StatusServiceUnavailable, "agent_unreachable", "Can't reach the image store",
 			"The kild agent or its containerd did not answer ("+err.Error()+"). Check them: systemctl status kild-agent containerd.")
 	case connect.CodeFailedPrecondition:
-		return problem(http.StatusConflict, "image_in_use", "Image in use", "A workload still uses this image. Stop or redeploy that service first.")
+		return problem(http.StatusConflict, "image_in_use", "Image in use",
+			"A service or sandbox still runs from this image, and removing it would break that. Redeploy the service onto another image or delete the sandbox, then remove the image. Prune unused skips images in use.")
+	case connect.CodeInvalidArgument:
+		return problem(http.StatusUnprocessableEntity, "invalid", "Not an image store of this node", err.Error())
 	case connect.CodeNotFound:
 		return problem(http.StatusNotFound, "image_not_found", "Image not found", "It was already removed; refresh the list.")
 	}
@@ -81,10 +100,40 @@ func imageErr(err error) error {
 	return err
 }
 
-func toNodeImages(list []*agentv1.Image) NodeImages {
+// imageSandboxes maps the sandbox ids among the images' workloads to their
+// sandboxes, in one query (none when no image has a workload).
+func (s *Server) imageSandboxes(ctx context.Context, list []*agentv1.Image) (map[string]ImageSandbox, error) {
+	if !slices.ContainsFunc(list, func(im *agentv1.Image) bool { return len(im.Workloads) > 0 }) {
+		return nil, nil
+	}
+	out := map[string]ImageSandbox{}
+	for p := (store.Page{Limit: 1000}); ; {
+		l, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: sandbox.KindSandbox}, p)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range l.Items {
+			var sb sandbox.Sandbox
+			if json.Unmarshal(r.Data, &sb) == nil {
+				out[sb.ID] = ImageSandbox{ID: sb.ID, Name: sb.Name, ProjectID: sb.ProjectID, EnvironmentID: sb.EnvironmentID}
+			}
+		}
+		if l.Next == "" {
+			return out, nil
+		}
+		p.After = l.Next
+	}
+}
+
+func toNodeImages(list []*agentv1.Image, sandboxes map[string]ImageSandbox) NodeImages {
 	out := NodeImages{Images: make([]NodeImage, 0, len(list))}
 	for _, im := range list {
-		n := NodeImage{Ref: im.Ref, Digest: im.Digest, SizeBytes: int64(im.SizeBytes), InUse: im.InUse}
+		n := NodeImage{Ref: im.Ref, Digest: im.Digest, SizeBytes: int64(im.SizeBytes), InUse: im.InUse, Namespace: im.Namespace}
+		for _, w := range im.Workloads {
+			if sb, ok := sandboxes[w]; ok {
+				n.Sandboxes = append(n.Sandboxes, sb)
+			}
+		}
 		if im.CreatedAtMs > 0 {
 			n.CreatedAt = time.UnixMilli(im.CreatedAtMs).UTC().Format(time.RFC3339)
 		}
@@ -119,7 +168,11 @@ func (s *Server) registerImages() {
 			if err != nil {
 				return nil, imageErr(err)
 			}
-			return &struct{ Body NodeImages }{toNodeImages(list)}, nil
+			sbx, err := s.imageSandboxes(ctx, list)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body NodeImages }{toNodeImages(list, sbx)}, nil
 		})
 
 	type pruneIn struct {
@@ -134,7 +187,10 @@ func (s *Server) registerImages() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "prune-node-images", Method: http.MethodPost, Path: "/v1/cache/images/prune", Tags: tags,
-		Summary: "Remove every image no workload uses", Description: "Keeps images a workload uses and those pulled within cache.images.prune_min_age. Rolling back to a removed image pulls it again."},
+		Summary: "Remove every image no workload uses",
+		Description: "Keeps images a service or sandbox uses and those pulled within cache.images.prune_min_age. Rolling back to a removed image pulls it again. " +
+			"It lists what goes first, then removes the images one by one: each step is sent as an " + eventImagesPrune + " event (ImagePruneProgress) on the instance topic, to admins. " +
+			"One prune runs at a time (409 prune_running); it carries on if the request is closed."},
 		func(ctx context.Context, in *pruneIn) (*pruneOut, error) {
 			if err := s.mirrorAdmin(ctx); err != nil {
 				return nil, s.fail(err)
@@ -143,22 +199,27 @@ func (s *Server) registerImages() {
 			if err != nil {
 				return nil, err
 			}
-			ctx, cancel := context.WithTimeout(ctx, setImagesTimeout.Get(s.cfg, config.Instance))
-			defer cancel()
-			res, err := st.PruneImages(ctx, setImagesPruneAge.Get(s.cfg, config.Instance), in.Body.DryRun)
+			if !imagePruning.CompareAndSwap(false, true) {
+				return nil, problem(http.StatusConflict, "prune_running", "A prune is already running",
+					"Someone else's Prune unused is removing images on this node right now (its progress shows on the button). Wait for it to finish, then prune again if anything is left.")
+			}
+			defer imagePruning.Store(false)
+			ctx = context.WithoutCancel(ctx)
+			res, err := pruneImages(ctx, st, setImagesPruneAge.Get(s.cfg, config.Instance), setImagesTimeout.Get(s.cfg, config.Instance), in.Body.DryRun,
+				func(pr ImagePruneProgress) {
+					s.bus.PublishEphemeral(store.NewEvent(ctx, domain.TopicInstance, eventImagesPrune, pr.ID, pr))
+				})
 			if err != nil {
-				return nil, imageErr(err)
+				return nil, err
 			}
 			out := &pruneOut{}
-			out.Body.Removed, out.Body.ReclaimedBytes = res.Removed, int64(res.ReclaimedBytes)
-			if out.Body.Removed == nil {
-				out.Body.Removed = []string{}
-			}
+			out.Body.Removed, out.Body.ReclaimedBytes = res.Removed, res.ReclaimedBytes
 			return out, nil
 		})
 
 	type removeIn struct {
-		Ref string `query:"ref" required:"true" doc:"The image reference, as listed."`
+		Ref       string `query:"ref" required:"true" doc:"The image reference, as listed."`
+		Namespace string `query:"namespace" doc:"Its namespace, as listed (a sandbox image's). Empty: the agent's own."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "remove-node-image", Method: http.MethodDelete, Path: "/v1/cache/images", Tags: tags,
 		Summary: "Remove one image no workload uses", DefaultStatus: http.StatusNoContent},
@@ -175,9 +236,93 @@ func (s *Server) registerImages() {
 			}
 			ctx, cancel := context.WithTimeout(ctx, setImagesTimeout.Get(s.cfg, config.Instance))
 			defer cancel()
-			if err := st.RemoveImage(ctx, in.Ref); err != nil {
+			if err := st.RemoveImage(ctx, in.Ref, in.Namespace); err != nil {
 				return nil, imageErr(err)
 			}
 			return nil, nil
 		})
+}
+
+// eventImagesPrune is the kind of the instance-topic events a running prune sends.
+const eventImagesPrune = "images.prune"
+
+// imagePruning: one prune at a time per server, so every open Cache page
+// shows the same progress. shortcut: per process, not per node; fine while
+// one server drives one agent.
+var imagePruning atomic.Bool
+
+// ImagePruneProgress is a running "Prune unused" (images.prune events on the
+// instance topic, admins only): what it removes is counted before the first
+// image goes, so the percentage is known from the start.
+type ImagePruneProgress struct {
+	ID         string `json:"id" doc:"This prune."`
+	State      string `json:"state" enum:"running,done,failed"`
+	Total      int    `json:"total" doc:"Images it removes."`
+	Done       int    `json:"done"`
+	TotalBytes int64  `json:"totalBytes" doc:"Their sizes."`
+	DoneBytes  int64  `json:"doneBytes"`
+	Current    string `json:"current,omitempty" doc:"The image being removed."`
+	Error      string `json:"error,omitempty" doc:"Why it stopped (state failed)."`
+}
+
+type prunedImages struct {
+	Removed        []string
+	ReclaimedBytes int64
+}
+
+// pruneImages removes the images nothing uses, older than minAge, one by
+// one, sending progress before each and at the end. An image that got used
+// meanwhile is skipped (the agent refuses it); another failure stops the
+// prune with what was removed so far kept. timeout bounds each agent call.
+func pruneImages(ctx context.Context, st agentImages, minAge, timeout time.Duration, dryRun bool, send func(ImagePruneProgress)) (prunedImages, error) {
+	lctx, cancel := context.WithTimeout(ctx, timeout)
+	list, err := st.Images(lctx)
+	cancel()
+	if err != nil {
+		return prunedImages{}, imageErr(err)
+	}
+	out := prunedImages{Removed: []string{}}
+	pr := ImagePruneProgress{ID: domain.NewID("imgprune"), State: "running"}
+	var todo []*agentv1.Image
+	for _, im := range list {
+		if im.InUse || time.Since(time.UnixMilli(im.CreatedAtMs)) < minAge {
+			continue
+		}
+		todo = append(todo, im)
+		pr.Total++
+		pr.TotalBytes += int64(im.SizeBytes)
+	}
+	if dryRun {
+		for _, im := range todo {
+			out.Removed = append(out.Removed, im.Ref)
+		}
+		out.ReclaimedBytes = pr.TotalBytes
+		return out, nil
+	}
+	for _, im := range todo {
+		pr.Current = im.Ref
+		send(pr)
+		rctx, cancel := context.WithTimeout(ctx, timeout)
+		err := st.RemoveImage(rctx, im.Ref, im.Namespace)
+		cancel()
+		switch {
+		case err == nil:
+			out.Removed = append(out.Removed, im.Ref)
+			out.ReclaimedBytes += int64(im.SizeBytes)
+		case connect.CodeOf(err) == connect.CodeFailedPrecondition, connect.CodeOf(err) == connect.CodeNotFound:
+			// started meanwhile, or already gone: nothing to do
+		default:
+			e := imageErr(err)
+			pr.State, pr.Current, pr.Error = "failed", "", problemText(e)
+			send(pr)
+			return out, e
+		}
+		pr.Done++
+		pr.DoneBytes += int64(im.SizeBytes)
+	}
+	if len(todo) > 0 {
+		pr.State, pr.Current = "done", ""
+		send(pr)
+	}
+	return out, nil
 }

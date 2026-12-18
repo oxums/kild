@@ -22,7 +22,7 @@ import { Button, IconButton } from "@/ui/button";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
 import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
-import { Tip } from "@/ui/tooltip";
+import { Tip, Truncated } from "@/ui/tooltip";
 import { BEFORE_LABEL, MODE_LABEL, STATUS_LABEL, cannotApply, hasUpdate, inFlight, showVersion, sortUpdates, statusTone, summarize, toneBg } from "./logic";
 import { updateMenu } from "./menus";
 import * as ops from "./ops";
@@ -264,7 +264,7 @@ function SavedLine({ s }: { s: Saved }) {
       <span className="w-16 shrink-0">{s.kind}</span>
       <span className="min-w-0 truncate">{s.name || s.id}</span>
       <span className="font-mono text-fg-subtle">{s.id}</span>
-      {s.error && <span className="truncate text-crashed">{s.error}</span>}
+      {s.error && <Truncated className="text-crashed">{s.error}</Truncated>}
     </div>
   );
 }

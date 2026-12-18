@@ -106,6 +106,29 @@ export interface NodeImage {
   createdAt?: string;
   /** A workload references it; pruning keeps it. */
   inUse: boolean;
+  /** Its containerd namespace when not the agent's own: a c/gvisor instance's, where sandboxes run. */
+  namespace?: string;
+  /** The sandboxes that run from it. */
+  sandboxes?: ImageSandbox[];
+}
+
+export interface ImageSandbox {
+  id: string;
+  name: string;
+  projectId: string;
+  environmentId: string;
+}
+
+/** A running "Prune unused" (images.prune events on the instance topic). The totals are counted before the first image goes. */
+export interface ImagePruneProgress {
+  id: string;
+  state: "running" | "done" | "failed";
+  total: number;
+  done: number;
+  totalBytes: number;
+  doneBytes: number;
+  current?: string;
+  error?: string;
 }
 
 export interface NodeImages {

@@ -22,18 +22,20 @@ import { Skeleton } from "@/ui/skeleton";
 import { showSuperuser } from "@/superuser/logic";
 import { SuperuserCard } from "@/superuser/SuperuserCard";
 import { stateLabel, stateTone, toneText, type StateTone } from "@/ui/status";
+import { pauseMenu } from "./runtime/menus";
 import { errorText } from "./ops";
 import { FolderDrop } from "./FolderDrop";
 import { openDeployment } from "./panel-store";
 import { deployFolderTo } from "./upload";
 
-const ACTIVE = new Set(["active", "sleeping", "queued", "waiting", "building", "deploying", "draining"]);
+const ACTIVE = new Set(["active", "sleeping", "paused", "queued", "waiting", "building", "deploying", "draining"]);
 const IN_PROGRESS = new Set(["queued", "waiting", "building", "deploying"]);
 
 const toneVar: Record<StateTone, string> = {
   live: "var(--color-live)",
   building: "var(--color-building)",
   restarting: "var(--color-restarting)",
+  paused: "var(--color-paused)",
   queued: "var(--color-queued)",
   crashed: "var(--color-crashed)",
   old: "var(--color-old)",
@@ -197,12 +199,14 @@ function Card({ d, envId }: { d: Deployment; envId: string }) {
     actionItem("deployment.redeploy", { subject }),
     actionItem("deployment.rollback", { subject }),
     actionItem("deployment.abort", { subject }),
+    ...pauseMenu(envId, d),
     { kind: "separator" },
     actionItem("deployment.copy_sha", { subject }),
     actionItem("deployment.open_commit", { subject }),
     actionItem("deployment.diff", { subject }),
   ]);
   const open = () => openDeployment(d.resourceId, d.id);
+  const glowMotion = useSetting("ui.deployments.glow_motion");
   return (
     <motion.li
       layout="position"
@@ -217,14 +221,16 @@ function Card({ d, envId }: { d: Deployment; envId: string }) {
       aria-label={`${d.title}, ${stateLabel(d.state)}`}
       style={{ "--tone": toneVar[tone] } as CSSProperties}
       className={cn(
-        "group relative flex min-h-[62px] cursor-default items-center gap-3 rounded-[14px] px-4 py-2.5 outline-none",
+        "group relative isolate flex min-h-[62px] cursor-default items-center gap-3 overflow-hidden rounded-[14px] px-4 py-2.5 outline-none",
         "border-2 border-[color-mix(in_oklab,var(--tone)_72%,transparent)] bg-[color-mix(in_oklab,var(--color-bg),var(--color-canvas)_50%)]",
-        "shadow-[inset_0_-14px_22px_-16px_color-mix(in_oklab,var(--tone)_60%,transparent),inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]",
+        "shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]",
         "transition-[border-color,box-shadow,background-color] duration-[calc(300ms*var(--k-dur,1))] ease-out",
         "hover:bg-canvas focus-visible:ring-2 focus-visible:ring-accent/60",
         tone === "old" && "border-[color-mix(in_oklab,var(--tone)_45%,transparent)] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]",
       )}
     >
+      {/* The state colour's glow drifts like smoke along the bottom edge (ui.css .k-smoke; still with reduced motion or ui.deployments.glow_motion off). */}
+      {tone !== "old" && <span aria-hidden className={cn("k-smoke", !glowMotion && "k-smoke-still")} />}
       <div className="min-w-0 flex-1">
         <div className="truncate text-[14px] leading-5 text-fg">{d.title || `Deployment #${d.revision}`}</div>
         <div className={cn("mt-0.5 truncate font-mono text-[11px] leading-4 tabular", toneText[tone], tone === "old" && "text-fg-subtle")}>
@@ -298,6 +304,9 @@ export function statusDetail(d: Deployment, now: number): string {
     case "sleeping":
     case "skipped":
       return "";
+    case "paused":
+      // The sheet shows the message in its own callout.
+      return ago(d.updatedAt, now);
     default:
       return statusText(d, now);
   }
@@ -330,6 +339,8 @@ export function statusText(d: Deployment, now: number): string {
       return "Draining...";
     case "sleeping":
       return "Sleeping";
+    case "paused":
+      return d.message || "Paused";
     default:
       return built !== undefined ? `Built in ${duration(built)}` : `Deployed ${ago(d.finishedAt ?? d.updatedAt, now)}`;
   }

@@ -65,6 +65,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 |---|---|---|---|
 | `code` | `string` |  | Stable machine-readable error code, e.g. not_found, conflict, confirmation_required. |
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
+| `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -81,6 +82,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 |---|---|---|---|
 | `code` | `string` |  | Stable machine-readable error code, e.g. not_found, conflict, confirmation_required. |
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
+| `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -97,6 +99,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 |---|---|---|---|
 | `code` | `string` |  | Stable machine-readable error code, e.g. not_found, conflict, confirmation_required. |
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
+| `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -113,6 +116,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 |---|---|---|---|
 | `code` | `string` |  | Stable machine-readable error code, e.g. not_found, conflict, confirmation_required. |
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
+| `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -129,6 +133,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 |---|---|---|---|
 | `code` | `string` |  | Stable machine-readable error code, e.g. not_found, conflict, confirmation_required. |
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
+| `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -193,6 +198,7 @@ Read-only: what applying the file would add, change and remove in each of its en
 |---|---|---|---|
 | `code` | `string` |  | Stable machine-readable error code, e.g. not_found, conflict, confirmation_required. |
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
+| `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -209,6 +215,7 @@ Read-only: what applying the file would add, change and remove in each of its en
 |---|---|---|---|
 | `code` | `string` |  | Stable machine-readable error code, e.g. not_found, conflict, confirmation_required. |
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
+| `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -225,6 +232,7 @@ Read-only: what applying the file would add, change and remove in each of its en
 |---|---|---|---|
 | `code` | `string` |  | Stable machine-readable error code, e.g. not_found, conflict, confirmation_required. |
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
+| `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |

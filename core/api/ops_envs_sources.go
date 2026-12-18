@@ -11,6 +11,7 @@ import (
 	"github.com/lu2000luk/kild/core/build"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/functions"
 	"github.com/lu2000luk/kild/plugins/source/github"
 )
 
@@ -81,6 +82,9 @@ func resourceRepo(r *domain.Resource) string {
 		} `json:"source"`
 	}
 	_ = json.Unmarshal(r.Spec, &sp)
+	if sp.Source.Repo == "" && r.Kind == domain.KindFunction {
+		return functions.SourceRepo(functions.Of(r)) // a git or build function's repository (D121)
+	}
 	return sp.Source.Repo
 }
 

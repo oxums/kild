@@ -58,6 +58,7 @@ Other stores (a Grafana stack, ClickHouse, GreptimeDB, a hosted vendor) are eith
 
 - **Log explorer**: one query box across build, deploy and HTTP logs. JSON lines become structured fields. Levels are coloured. Time range, live tail, "view in context", download, and a shareable link that preserves the query.
 - **Metrics**: per service and per replica, with deploy markers on every chart. Request count, error rate and latency from the router.
+- **Sandbox metrics** (D117): sandboxes are collected like services (their workload labels map to the sandbox id); CPU, memory against the limit, network, disk I/O and processes, live on `env.<id>.metrics` and as history from `GET /v1/sandboxes/{id}/metrics`.
 - **Traces**: a waterfall view, searchable. The router starts a span for every request and returns the trace id in a response header.
 - **Dashboards**: per environment, built from the same queries.
 - **Tracing without code changes**: an optional per-service toggle that runs OpenTelemetry's eBPF instrumentation on the host. Off by default. It needs host privileges and does not work for gVisor or microVM workloads.
@@ -71,7 +72,7 @@ A log line can start with a marker that sets how the log view draws it (D85). Th
 | Marker | Draws |
 |---|---|
 | `[kild:blue]` `red` `green` `yellow` `purple` `orange` `cyan` `pink` `gray` | The line in that colour |
-| `[kild:step]` | Purple, with a spinner and a stopwatch at the end until the next line; the stopwatch then keeps the step's time |
+| `[kild:step]` | Purple, with a spinner and a stopwatch at the end until the next line; the stopwatch then keeps the step's time and the line turns gray. Only the newest step of a running deployment is purple |
 | `[kild:estimated_wait:30]` | A countdown from 30 s at the end; past 0 a spinner until the next line, which hides it |
 | `[kild:healthcheck:300]`, `[kild:healthcheck:240/300]` | Yellow, with a bar of the time left (300 s, or 240 s left of 300 s) until the next line |
 | `[kild:killed]` | Dark red, with a skull at the start |

@@ -54,8 +54,56 @@ const COMMON: Rule[] = [
 
 const RULES: Rule[] = [...LEVEL, ...BUILD, ...COMMON];
 
+// Request lines Kild writes itself, parsed whole: the method as a tinted pill
+// (Swagger UI's palette: GET blue, POST green, PUT/PATCH amber, DELETE red),
+// the status by class, the timing muted. Class strings stay literal for Tailwind.
+const PILL = "rounded-[3px] px-[3px] font-medium ";
+const METHOD: Record<string, string> = {
+  GET: PILL + "bg-[color-mix(in_oklab,var(--color-accent)_18%,transparent)] text-accent",
+  POST: PILL + "bg-[color-mix(in_oklab,var(--color-live)_18%,transparent)] text-live",
+  PUT: PILL + "bg-[color-mix(in_oklab,var(--color-warning)_18%,transparent)] text-warning",
+  PATCH: PILL + "bg-[color-mix(in_oklab,var(--color-warning)_18%,transparent)] text-warning",
+  DELETE: PILL + "bg-[color-mix(in_oklab,var(--color-crashed)_18%,transparent)] text-crashed",
+};
+const OTHER_METHOD = PILL + "bg-tint/[0.08] text-fg-muted"; // HEAD, OPTIONS and the rest
+const MUTED = "text-fg-subtle tabular";
+const method = (m: string) => METHOD[m] ?? OTHER_METHOD;
+function status(s: string): string {
+  const n = Number(s);
+  if (n >= 500 || n < 100) return "text-crashed font-medium tabular"; // 0: the target never answered
+  if (n >= 400) return "text-warning tabular";
+  if (n >= 300 || n < 200) return "text-accent tabular";
+  return "text-live tabular";
+}
+
+/** One anchored regex per format (`d` flag for group offsets); parts[i] colours group i+1. */
+const SHAPES: { re: RegExp; parts: (string | ((g: string) => string))[] }[] = [
+  // Function runner: `HTTP GET /api?x=1 → 200 in 17 ms` plus an optional `: error`.
+  { re: /^(HTTP|TEST) ([A-Z]+) ([^\s?]+)(\?\S*)? (→) (\d{1,3}) (in \d+ ms)(?=:|$)/d, parts: ["text-fg-subtle", method, "text-fg", "text-fg-muted", "text-fg-subtle", status, MUTED] },
+  // Function runner, other triggers: `schedule */5 * * * * → 204 in 3 ms`, `queue orders (3 messages) → 200 in 4 ms`.
+  { re: /^([a-z]+) (.+?) (→) (\d{1,3}) (in \d+ ms)(?=:|$)/d, parts: ["text-fg-subtle", "text-fg", "text-fg-subtle", status, MUTED] },
+  // Router access log: `GET app.kild.localhost/x 200 67ms 1.2 kB`.
+  { re: /^([A-Z]+) ([^\s?]+)(\?\S*)? (\d{1,3}) (\d+ms) (\d+(?:\.\d+)? [kM]?B)$/d, parts: [method, "text-fg", "text-fg-muted", status, MUTED, MUTED] },
+];
+
+function request(text: string): Span[] | null {
+  for (const { re, parts } of SHAPES) {
+    const m = re.exec(text);
+    if (!m?.indices) continue;
+    const out: Span[] = [];
+    parts.forEach((p, i) => {
+      const at = m.indices![i + 1];
+      if (at) out.push([at[0], at[1], typeof p === "string" ? p : p(m[i + 1]!)]);
+    });
+    return out;
+  }
+  return null;
+}
+
 /** Non-overlapping coloured spans of text, sorted by start. */
 export function colorize(text: string, stream: string): Span[] {
+  const req = request(text);
+  if (req) return req;
   const taken: Span[] = [];
   for (const r of RULES) {
     if (r.streams && !r.streams.includes(stream)) continue;

@@ -3,8 +3,11 @@
 // environment's services, the project's environments and your projects.
 // The menu is a WAI-ARIA combobox listbox: focus stays in the textarea,
 // Up/Down move, Enter or Tab picks, Esc closes (and only the menu).
+// Files attach from "+" › Attach files…, by pasting (an image from the
+// clipboard), or by dropping them anywhere on the panel; their chips sit
+// above the text (AttachmentChips.tsx).
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUp, AtSign, Layers, Lightbulb, MessageSquarePlus, Plus, Square } from "lucide-react";
+import { ArrowUp, AtSign, Layers, MessageSquarePlus, Paperclip, Plus, Square } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { envQuery, useProjects } from "@/api/queries";
@@ -15,8 +18,10 @@ import { useSetting } from "@/settings/store";
 import { IconButton } from "@/ui/button";
 import { DropdownMenu } from "@/ui/dropdown";
 import type { MenuEntry } from "@/ui/menu-types";
-import { insertMention, mentionAt, suggestionsOf } from "./logic";
-import { newConversation, send, setDraft, stop, useAssistant } from "./store";
+import { filesOf, sendBlock } from "./attachments";
+import { DraftChips } from "./AttachmentChips";
+import { insertMention, mentionAt } from "./logic";
+import { attachFiles, newConversation, send, setDraft, stop, useAssistant } from "./store";
 
 type Where = { environmentId?: string; projectId?: string };
 interface Mentionable {
@@ -103,11 +108,11 @@ function MentionMenu({ id, items, active, query, onHover, onPick }: { id: string
   );
 }
 
-export function Composer({ disabled, where }: { disabled: string | false; where: Where }) {
+export function Composer({ disabled, where, model, inputs }: { disabled: string | false; where: Where; model?: string; inputs?: readonly string[] | null }) {
   const s = useAssistant();
   const enterSends = useSetting("ui.assistant.enter_sends");
-  const suggestions = suggestionsOf(useSetting("ui.assistant.suggestions"));
   const ref = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const listId = useId();
   const all = useMentionables(where);
   const [at, setAt] = useState<{ start: number; query: string } | null>(null);
@@ -146,9 +151,12 @@ export function Composer({ disabled, where }: { disabled: string | false; where:
     setActive(0);
     caretTo(caret + ins.length);
   };
+  const block = sendBlock(s.drafts, inputs, model);
+  const hasFiles = s.drafts.some((d) => d.status === "ready");
+  const ready = (!!s.draft.trim() || hasFiles) && !disabled && !block;
   const submit = () => {
     setAt(null);
-    void send(s.draft, where);
+    if (ready) void send(s.draft, where);
   };
 
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -181,24 +189,29 @@ export function Composer({ disabled, where }: { disabled: string | false; where:
 
   const plus: MenuEntry[] = [
     { kind: "item", label: "Mention…", icon: AtSign, shortcut: ["@"], disabled: all.length ? false : "Nothing to mention yet", onSelect: startMention },
-    {
-      kind: "submenu",
-      label: "Suggestions",
-      icon: Lightbulb,
-      disabled: suggestions.length ? false : "None set (ui.assistant.suggestions)",
-      items: suggestions.map((q) => ({ kind: "item" as const, label: q, onSelect: () => (setDraft(q), caretTo(q.length)) })),
-    },
+    { kind: "item", label: "Attach files…", icon: Paperclip, onSelect: () => picker.current?.click() },
     { kind: "separator" },
     { kind: "item", label: "New chat", icon: MessageSquarePlus, onSelect: newConversation },
   ];
-  const ready = !!s.draft.trim() && !disabled;
 
   return (
     <div className="relative shrink-0 px-2.5 pb-2.5">
       <AnimatePresence>
         {menuOpen && <MentionMenu id={listId} items={items} active={active} query={at!.query} onHover={setActive} onPick={pick} />}
       </AnimatePresence>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        tabIndex={-1}
+        onChange={(e) => {
+          attachFiles(e.target.files);
+          e.target.value = ""; // picking the same file again still fires
+        }}
+      />
       <div className="rounded-[12px] bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line)] transition-[box-shadow] duration-[calc(160ms*var(--k-dur,1))] focus-within:shadow-[inset_0_0_0_1px_var(--color-line-strong)]">
+        <DraftChips drafts={s.drafts} inputs={inputs} model={model} />
         <textarea
           ref={ref}
           rows={2}
@@ -208,6 +221,13 @@ export function Composer({ disabled, where }: { disabled: string | false; where:
           onSelect={(e) => menuOpen && track(e.currentTarget.value, e.currentTarget.selectionStart)}
           onBlur={() => setAt(null)}
           onKeyDown={onKey}
+          onPaste={(e) => {
+            // Files alone (a screenshot): attach them. With text too (a cell from a spreadsheet), the text wins.
+            const files = filesOf(e.clipboardData.files);
+            if (!files.length || e.clipboardData.getData("text/plain")) return;
+            e.preventDefault();
+            attachFiles(files);
+          }}
           placeholder={disabled || (s.items.length ? "Reply…" : "What would you like to work on or ask about?")}
           aria-label="Message the assistant"
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a multi-line combobox: the @ menu
@@ -224,8 +244,8 @@ export function Composer({ disabled, where }: { disabled: string | false; where:
             <IconButton label="Stop" icon={Square} variant="secondary" size="icon-sm" onClick={stop} className="rounded-full [&_svg]:size-3" />
           ) : (
             <IconButton
-              label="Send"
-              shortcut={enterSends ? ["enter"] : ["mod", "enter"]}
+              label={block || "Send"}
+              shortcut={block ? undefined : enterSends ? ["enter"] : ["mod", "enter"]}
               icon={ArrowUp}
               size="icon-sm"
               disabled={!ready}

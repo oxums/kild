@@ -32,7 +32,8 @@ const (
 	labelWorkload    = "kild.workload-id"
 	labelHash        = "kild.spec-hash"
 	labelCreated     = "kild.created-ms"
-	labelSpec        = "kild.spec" // base64 protobuf, file contents stripped
+	labelSpec        = "kild.spec"      // base64 protobuf, file contents stripped
+	labelImageCmd    = "kild.image-cmd" // the image's entrypoint+cmd, JSON (Workload.image_command)
 	labelUser        = "kild.label."
 	labelEnvironment = "kild.environment" // also a spec label key (core/deploy)
 	labelVolume      = "kild.volume-id"

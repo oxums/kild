@@ -50,7 +50,7 @@ func TestRulesServe(t *testing.T) {
 	page := "<p>{{service}} down {{status}} {{request_id}}</p>"
 	snap := &ingressv1.RouteSnapshot{Generation: 1, HttpRoutes: []*ingressv1.HttpRoute{
 		{Id: "rules", Hosts: []string{"rules.localhost"}, Tls: off, Endpoints: ep(main), RulesJson: rules,
-			RuleTargets: map[string]*ingressv1.RuleTarget{"res_other": {Endpoints: ep(other)}}},
+			RuleTargets: map[string]*ingressv1.RuleTarget{"res_other": {Endpoints: ep(other), RequestHeaders: map[string]string{"X-Test": "target"}}}},
 		{Id: "maint", Hosts: []string{"maint.localhost"}, Tls: off, Endpoints: ep(main),
 			Maintenance: &ingressv1.Maintenance{Active: true, RetryAfterSeconds: 120}, Pages: &ingressv1.RoutePages{MaintenanceHtml: "<h1>Back soon</h1>"}},
 		{Id: "bypass", Hosts: []string{"bypass.localhost"}, Tls: off, Endpoints: ep(main),
@@ -108,6 +108,10 @@ func TestRulesServe(t *testing.T) {
 	}
 	if res, _ := get("rules.localhost", "/site.css", nil); res.Header.Get("Cache-Control") != "public, max-age=60" {
 		t.Errorf("cache: %q", res.Header.Get("Cache-Control"))
+	}
+	// D126: a target's own headers (an isolate function's X-Kild-Function) replace the client's and the rules'.
+	if _, body := get("rules.localhost", "/x", map[string]string{"X-Route": "1", "X-Test": "forged"}); !strings.HasSuffix(body, "xtest=target") {
+		t.Errorf("rule target headers: %q", body)
 	}
 	if _, body := get("rules.localhost", "/x", map[string]string{"X-Route": "1"}); !strings.HasPrefix(body, "other ") {
 		t.Errorf("route: %q", body)

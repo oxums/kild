@@ -12,7 +12,8 @@
 import { ApiError } from "@/api/api";
 import type { Resource } from "@/api/types";
 import type { DatabaseApi } from "@/data/api";
-import type { BrowseRequest, Classification, Column, DatabaseView, DbObject, Engine, Extension, PoolingView, QueryOutput, Result } from "@/data/types";
+import { majorOf, repoOf, riskOf, validImage } from "@/data/image-switch";
+import type { BrowseRequest, Classification, Column, DatabaseImages, DatabaseView, DBReference, DbObject, Engine, Extension, ImageChoice, PoolingView, QueryOutput, Result, TypeChoice } from "@/data/types";
 import { getSetting } from "@/settings/store";
 import { mockServer } from "./index";
 import type { MockServer } from "./server";
@@ -401,6 +402,46 @@ export function engineOfImage(image: string | undefined): Engine {
 
 const tag = (img: string) => (/:([^@/]+)(@|$)/.exec(img)?.[1] ?? "latest");
 
+// The bundled database templates the image switch knows (templates/*.yaml): engine, repositories, notes, what they export.
+const DB_TEMPLATES = [
+  { id: "postgres", title: "PostgreSQL", engine: "postgres", icon: "postgresql", image: "postgres:17", repos: { postgres: "The official image.", "pgvector/pgvector": "Adds pgvector, vector similarity search for embeddings.", "postgis/postgis": "Adds PostGIS, geographic types, indexes and functions.", "timescale/timescaledb": "Adds TimescaleDB, time-series hypertables and compression." } as Record<string, string>, keys: ["PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE", "DATABASE_URL", "DATABASE_UNPOOLED_URL", "POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"] },
+  { id: "redis", title: "Redis", engine: "redis", icon: "redis", image: "redis:8", repos: { redis: "In-memory key-value store for caches, queues and sessions." }, keys: ["REDISHOST", "REDISPORT", "REDISUSER", "REDISPASSWORD", "REDIS_URL", "REDIS_PASSWORD"] },
+  { id: "mysql", title: "MySQL", engine: "mysql", icon: "mysql", image: "mysql:8.4", repos: { mysql: "The popular open-source relational database." }, keys: ["MYSQLHOST", "MYSQLPORT", "MYSQLUSER", "MYSQLPASSWORD", "MYSQLDATABASE", "MYSQL_URL", "DATABASE_URL", "MYSQL_ROOT_PASSWORD", "MYSQL_DATABASE"] },
+  { id: "mariadb", title: "MariaDB", engine: "mysql", icon: "mariadb", image: "mariadb:12.3", repos: { mariadb: "The community-developed fork of MySQL." }, keys: ["MYSQLHOST", "MYSQLPORT", "MYSQLUSER", "MYSQLPASSWORD", "MYSQLDATABASE", "MYSQL_URL", "DATABASE_URL", "MARIADB_ROOT_PASSWORD", "MARIADB_DATABASE"] },
+  { id: "valkey", title: "Valkey", engine: "redis", icon: "", image: "valkey/valkey:8", repos: { "valkey/valkey": "Open-source (BSD) Redis fork; the same protocol and REDIS_URL." }, keys: ["REDISHOST", "REDISPORT", "REDISUSER", "REDISPASSWORD", "REDIS_URL", "REDIS_PASSWORD"] },
+  { id: "mongo", title: "MongoDB", engine: "mongo", icon: "mongodb", image: "mongo:8", repos: { mongo: "The document database." }, keys: ["MONGOHOST", "MONGOPORT", "MONGOUSER", "MONGOPASSWORD", "MONGO_URL"] },
+];
+const extImage = (repo: string, cur: string) => VARIANTS.find((x) => x.repo === repo)?.image.replace("${MAJOR}", majorOf(cur) || "17");
+
+/** What GET …/database/images answers for a resource (mirrors core/api/ops_db_image.go). */
+export function mockImages(r: Resource, others: { id: string; name: string; vars: { name: string; value?: string }[] }[]): DatabaseImages {
+  const cur = r.source?.image ?? "";
+  const repo = repoOf(cur);
+  const own = DB_TEMPLATES.find((t) => repo in t.repos);
+  const engine = own?.engine ?? engineOfImage(cur);
+  const references: DBReference[] = [];
+  const quoted = r.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const ref = new RegExp(String.raw`\$\{\{\s*` + quoted + String.raw`\.([A-Za-z_][A-Za-z0-9_]*)\s*\}\}`, "gi");
+  for (const o of others) for (const v of o.vars) for (const m of (v.value ?? "").matchAll(ref)) references.push({ resourceId: o.id, resource: o.name, variable: v.name, key: m[1]! });
+  const images: ImageChoice[] = [];
+  if (own) {
+    for (const [rp, note] of Object.entries(own.repos)) {
+      const current = rp === repo;
+      const image = current ? cur : (extImage(rp, cur) ?? `${rp}:${majorOf(cur) || tag(own.image)}`);
+      images.push({ image, repo: rp, templateId: own.id, title: own.title, note, current, risk: majorOf(image) === majorOf(cur) ? "none" : "major" });
+    }
+    for (const t of DB_TEMPLATES) if (t !== own && t.engine === engine) images.push({ image: t.image, repo: repoOf(t.image), templateId: t.id, title: t.title, note: Object.values(t.repos)[0], risk: "product" });
+  }
+  const types: TypeChoice[] = DB_TEMPLATES.filter((t) => t.engine !== engine).map((t) => ({
+    templateId: t.id,
+    title: t.title,
+    engine: t.engine,
+    icon: t.icon ? { kind: "svgl", value: t.icon } : { kind: "lucide", value: "database-zap", color: "#6983ff" },
+    breaks: references.filter((x) => !t.keys.includes(x.key) && !x.key.startsWith("KILD_") && !x.key.startsWith("RAILWAY_")),
+  }));
+  return { image: cur, repo, tag: tag(cur), major: majorOf(cur), templateId: own?.id, engine, images, types, references, volumes: (r.volumes ?? []).map((v) => v.name) };
+}
+
 let instance: DatabaseApi | null = null;
 
 export function mockDatabase(): DatabaseApi {
@@ -692,7 +733,57 @@ export function createMockDatabase(server: MockServer): DatabaseApi {
         save();
         return { pooling: pooling(envId, id), changeset: server.finish(envId) ?? undefined };
       }),
+
+    images: (id) => call(() => imagesOf(id)),
+
+    switchImage: (id, input) =>
+      call(() => {
+        const { envId, r } = find(id);
+        const image = input.image.trim();
+        if (!validImage(image)) throw fail(422, "invalid", "That isn't an image reference", `image "${image}" is not an image reference: write it as repository:tag, like postgres:17 or ghcr.io/owner/image:tag.`);
+        const v = imagesOf(id);
+        if (image === v.image) throw fail(409, "image_unchanged", `${r.name} already runs ${image}`, "Pick another image or tag.");
+        const other = engineOfImage(image);
+        if (other && v.engine && other !== v.engine) throw fail(422, "engine_mismatch", `${repoOf(image)} is another kind of database`, `${image} is a ${other} database; this one is ${v.engine}. An image switch keeps the data files, which another engine can't read. Change the type instead (Settings › Image › Change type).`);
+        const risk = riskOf(v, image);
+        if (risk !== "none" && input.confirm !== r.name)
+          throw fail(428, "confirmation_required", `Back up ${r.name} before this switch`, `${r.name} runs ${v.image}; ${image} may not read its data files. Take a backup first (Backups › Back up now), then switch with freshVolume. To confirm, send confirm: "${r.name}".`);
+        server.mutateEnv(envId, () => server.stage(envId, { resourceId: id, resourceName: r.name, op: "update", path: "source", before: r.source, after: { ...r.source, image }, summary: `Switch ${r.name} to ${image}` }));
+        save();
+        // shortcut: the mock doesn't stage the empty volumes freshVolume makes; it reports the ones the server would detach.
+        return { image, risk, detached: input.freshVolume ? v.volumes : [], changeset: server.finish(envId) ?? undefined };
+      }),
+
+    replace: (id, input) =>
+      call(() => {
+        const { envId, r } = find(id);
+        const v = imagesOf(id);
+        const t = DB_TEMPLATES.find((x) => x.id === input.templateId);
+        if (!t) throw fail(404, "not_found", "No such template", `template "${input.templateId}" isn't bundled. GET /v1/resources/{id}/database/images lists the types.`);
+        const type = v.types.find((x) => x.templateId === t.id);
+        if (!type) throw fail(422, "same_engine", `${t.title} is the same kind of database`, `${r.name} already runs a ${v.engine} database, so switch its image instead: that keeps the data.`);
+        if (input.confirm !== r.name) throw fail(428, "confirmation_required", "Type the database's name to change its type", `${r.name} becomes an empty ${t.title} database: its data is not converted. To confirm, send confirm: "${r.name}".`);
+        const nid = server.newId("res");
+        const name = input.name?.trim() || r.name;
+        server.mutateEnv(envId, () => {
+          const created = server.stagedCreate(envId, id);
+          if (created) server.discard(envId, created.id);
+          else server.stage(envId, { resourceId: id, resourceName: r.name, op: "delete", path: "", before: server.headResource(id), summary: `Delete “${r.name}”` });
+          const hostname = name.toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+          const next: Resource = { ...r, id: nid, name, icon: type.icon as Resource["icon"], source: { image: t.image }, hostname: "", internalHost: `${hostname}.internal`, references: [], volumes: [], status: undefined };
+          server.stage(envId, { resourceId: nid, resourceName: name, op: "create", path: "", after: next, summary: `Add database “${name}” (${t.title}, in place of ${r.name})` });
+          server.finish(envId);
+        });
+        save();
+        return { resourceId: nid, ids: { [t.id]: nid }, detached: v.volumes, breaks: type.breaks, notes: [], changeset: server.finish(envId) ?? undefined };
+      }),
   };
+
+  function imagesOf(id: string): DatabaseImages {
+    const { envId, r } = find(id);
+    const others = server.draftResources(envId).filter((x) => x.id !== id).map((x) => ({ id: x.id, name: x.name, vars: server.draftVariables(x.id) }));
+    return mockImages(r, others);
+  }
 
   // ---------------------------------------------------------------- statements
 

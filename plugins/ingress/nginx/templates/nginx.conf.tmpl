@@ -121,7 +121,12 @@ http {
 {{- if $r.RedirectTo}}
       return 308 {{nqv $r.RedirectTo "$request_uri"}};
 {{- else if not $r.Upstreams}}
-      return 503 "Kild: this service has no running deployment yet.\n";
+      # Nothing to serve: the decision service answers with the route's building, failed, crashed, paused or starting page.
+      proxy_pass http://kild_decide;
+      proxy_set_header Host $host;
+      proxy_set_header X-Request-Id $request_id;
+      proxy_set_header Connection "";
+{{- template "forwarded"}}
 {{- else}}
 {{- if $r.Auth}}
       auth_request /__kild_auth;

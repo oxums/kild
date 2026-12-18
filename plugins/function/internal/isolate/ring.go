@@ -2,6 +2,7 @@ package isolate
 
 import (
 	"bufio"
+	"encoding/json"
 	"io"
 	"strings"
 	"sync"
@@ -38,6 +39,10 @@ func (r *ring) read(rd io.Reader, level, fid string) {
 }
 
 func (r *ring) add(level, text, fid string) {
+	t, text := untag(text)
+	if t.Level != "" {
+		level = t.Level
+	}
 	text = strings.TrimRight(stripANSI(text), "\r")
 	if len(text) > maxLine {
 		text = text[:maxLine] + "…"
@@ -45,7 +50,8 @@ func (r *ring) add(level, text, fid string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.next++
-	r.lines = append(r.lines, &functionv1.LogLine{Seq: r.next, TimeMs: time.Now().UnixMilli(), Level: level, Text: text, FunctionId: fid})
+	r.lines = append(r.lines, &functionv1.LogLine{Seq: r.next, TimeMs: time.Now().UnixMilli(), Level: level, Text: text, FunctionId: fid,
+		TraceId: t.Trace, SpanId: t.Span, Attrs: t.Attrs})
 	if len(r.lines) > r.max {
 		r.lines = r.lines[len(r.lines)-r.max:]
 	}
@@ -85,6 +91,48 @@ func (r *ring) tail(n int) string {
 		return "(nothing)"
 	}
 	return strings.Join(parts, " | ")
+}
+
+// tag is what the bootstrap's telemetry prelude (telemetry.ts) puts before a
+// console or kild.log line: "\x1e" + JSON + "\x1f", then one space.
+type tag struct {
+	Level string            `json:"l"`
+	Trace string            `json:"t"`
+	Span  string            `json:"s"`
+	Attrs map[string]string `json:"a"`
+}
+
+var levels = map[string]bool{"debug": true, "info": true, "warn": true, "error": true}
+
+// untag takes a line's tag out of it; a line without a valid one comes back as is.
+func untag(line string) (tag, string) {
+	if !strings.HasPrefix(line, "\x1e") {
+		return tag{}, line
+	}
+	end := strings.IndexByte(line, 0x1f)
+	var t tag
+	if end < 0 || json.Unmarshal([]byte(line[1:end]), &t) != nil {
+		return tag{}, line
+	}
+	if !levels[t.Level] {
+		t.Level = ""
+	}
+	if !isHex(t.Trace, 32) || !isHex(t.Span, 16) {
+		t.Trace, t.Span = "", ""
+	}
+	return t, strings.TrimPrefix(line[end+1:], " ")
+}
+
+func isHex(s string, n int) bool {
+	if len(s) != n {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // stripANSI removes terminal colour codes (Deno colours its errors).

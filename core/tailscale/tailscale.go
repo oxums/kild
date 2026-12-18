@@ -26,7 +26,7 @@ import (
 
 // InstallCommand installs Tailscale with Kild's installer, which also makes
 // Kild's service user the operator (scripts/install.sh --with tailscale).
-const InstallCommand = "curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh -s -- --with tailscale"
+const InstallCommand = "curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --with tailscale"
 
 // AdminDNS is where MagicDNS and HTTPS certificates are turned on.
 const AdminDNS = "https://login.tailscale.com/admin/dns"

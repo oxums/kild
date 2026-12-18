@@ -13,6 +13,7 @@ import (
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/container/container"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 )
 
 func TestSchema(t *testing.T) {
@@ -107,7 +108,7 @@ func TestRuntimeWithFakeRunsc(t *testing.T) {
 func TestRuntimeExplainsMissingRunsc(t *testing.T) {
 	g := &gv{}
 	_, err := g.runtime(context.Background(), container.Config{}, json.RawMessage(`{"runsc":"kild-no-such-runsc"}`), t.TempDir())
-	if err == nil || !strings.Contains(err.Error(), "apt-get install -y runsc") || !strings.Contains(err.Error(), "gvisor.dev/docs/user_guide/install") {
+	if err == nil || !strings.Contains(err.Error(), hostreq.Runsc.Fix()) || !strings.Contains(err.Error(), "gvisor.dev/docs/user_guide/install") {
 		t.Errorf("missing runsc: %v", err)
 	}
 }

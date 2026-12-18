@@ -562,6 +562,9 @@ func follow(ctx context.Context, s *service, d apiDeployment, poll time.Duration
 	case "active", "sleeping":
 		stderr.step("deploy", gOK, "Live"+stderr.paint(rDim, stderr.dot()+time.Since(start).Round(time.Second).String()+stderr.dot()+d.ID))
 		return nil
+	case "paused":
+		stderr.step("deploy", gWarn, "Built but not started: "+s.name+" is paused. Start it with: kild resume "+s.name)
+		return nil
 	case "failed", "crashed":
 		var lines []logLine
 		q := url.Values{"deploymentId": {d.ID}, "limit": {"15"}}

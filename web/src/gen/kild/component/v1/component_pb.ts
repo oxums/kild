@@ -19,7 +19,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/component/v1/component.proto.
  */
 export const file_kild_component_v1_component: GenFile = /*@__PURE__*/
-  fileDesc("CiFraWxkL2NvbXBvbmVudC92MS9jb21wb25lbnQucHJvdG8SEWtpbGQuY29tcG9uZW50LnYxIjEKD0NvbnRyYWN0VmVyc2lvbhIMCgRuYW1lGAEgASgJEhAKCHZlcnNpb25zGAIgAygJIjkKCkZpZWxkRXJyb3ISDAoEcGF0aBgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgwKBGNvZGUYAyABKAkifgoLRGlhZ25vc3RpY3MSLQoGZXJyb3JzGAEgAygLMh0ua2lsZC5jb21wb25lbnQudjEuRmllbGRFcnJvchIvCgh3YXJuaW5ncxgCIAMoCzIdLmtpbGQuY29tcG9uZW50LnYxLkZpZWxkRXJyb3ISDwoHaWdub3JlZBgDIAMoCSJMCg5HZXRJbmZvUmVxdWVzdBI6Cg5ob3N0X2NvbnRyYWN0cxgBIAMoCzIiLmtpbGQuY29tcG9uZW50LnYxLkNvbnRyYWN0VmVyc2lvbiLyAgoPR2V0SW5mb1Jlc3BvbnNlEgoKAmlkGAEgASgJEgwKBGtpbmQYAiABKAkSDAoEcm9sZRgDIAEoCRIPCgd2ZXJzaW9uGAQgASgJEhQKDGRpc3BsYXlfbmFtZRgFIAEoCRITCgtkZXNjcmlwdGlvbhgGIAEoCRIMCgRpY29uGAcgASgJEhAKCGRvY3NfdXJsGAggASgJEjUKCWNvbnRyYWN0cxgJIAMoCzIiLmtpbGQuY29tcG9uZW50LnYxLkNvbnRyYWN0VmVyc2lvbhIXCg9pbnN0YW5jZV9zY2hlbWEYCiABKAwSFgoOYmluZGluZ19zY2hlbWEYCyABKAwSFgoOY29uZmlnX3ZlcnNpb24YDCABKA0SNgoNY29uZmlnX3JlbG9hZBgNIAEoDjIfLmtpbGQuY29tcG9uZW50LnYxLkNvbmZpZ1JlbG9hZBIQCghwcm92aWRlcxgOIAMoCRIRCglzdGFiaWxpdHkYDyABKAkiUAoVVmFsaWRhdGVDb25maWdSZXF1ZXN0Eg4KBmNvbmZpZxgBIAEoDBIWCg5jb25maWdfdmVyc2lvbhgCIAEoDRIPCgdiaW5kaW5nGAMgASgIIk0KFlZhbGlkYXRlQ29uZmlnUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyJPChBDb25maWd1cmVSZXF1ZXN0Eg4KBmNvbmZpZxgBIAEoDBIWCg5jb25maWdfdmVyc2lvbhgCIAEoDRITCgtpbnN0YW5jZV9pZBgDIAEoCSITChFDb25maWd1cmVSZXNwb25zZSIjChFUZXN0Q29uZmlnUmVxdWVzdBIOCgZjb25maWcYASABKAwiSgoIVGVzdFN0ZXASDAoEbmFtZRgBIAEoCRIKCgJvaxgCIAEoCBIPCgdtZXNzYWdlGAMgASgJEhMKC2R1cmF0aW9uX21zGAQgASgDIl0KElRlc3RDb25maWdSZXNwb25zZRIKCgJvaxgBIAEoCBIPCgdtZXNzYWdlGAIgASgJEioKBXN0ZXBzGAMgAygLMhsua2lsZC5jb21wb25lbnQudjEuVGVzdFN0ZXAiUQoVUmVzb2x2ZU9wdGlvbnNSZXF1ZXN0EgwKBHBhdGgYASABKAkSCwoDcnBjGAIgASgJEg4KBmNvbmZpZxgDIAEoDBINCgVxdWVyeRgEIAEoCSJ1CgZPcHRpb24SDQoFdmFsdWUYASABKAkSDQoFbGFiZWwYAiABKAkSEwoLZGVzY3JpcHRpb24YAyABKAkSDQoFZ3JvdXAYBCABKAkSEAoIZGlzYWJsZWQYBSABKAgSFwoPZGlzYWJsZWRfcmVhc29uGAYgASgJIkQKFlJlc29sdmVPcHRpb25zUmVzcG9uc2USKgoHb3B0aW9ucxgBIAMoCzIZLmtpbGQuY29tcG9uZW50LnYxLk9wdGlvbiI8ChRNaWdyYXRlQ29uZmlnUmVxdWVzdBIOCgZjb25maWcYASABKAwSFAoMZnJvbV92ZXJzaW9uGAIgASgNIk4KFU1pZ3JhdGVDb25maWdSZXNwb25zZRIOCgZjb25maWcYASABKAwSFgoOY29uZmlnX3ZlcnNpb24YAiABKA0SDQoFbm90ZXMYAyADKAkiIwoQUmVjb25jaWxlUmVxdWVzdBIPCgdkZXNpcmVkGAEgASgMIiQKEVJlY29uY2lsZVJlc3BvbnNlEg8KB2FjdGlvbnMYASADKAkqYAoMQ29uZmlnUmVsb2FkEh0KGUNPTkZJR19SRUxPQURfVU5TUEVDSUZJRUQQABIWChJDT05GSUdfUkVMT0FEX0xJVkUQARIZChVDT05GSUdfUkVMT0FEX1JFU1RBUlQQAjKhBQoQQ29tcG9uZW50U2VydmljZRJQCgdHZXRJbmZvEiEua2lsZC5jb21wb25lbnQudjEuR2V0SW5mb1JlcXVlc3QaIi5raWxkLmNvbXBvbmVudC52MS5HZXRJbmZvUmVzcG9uc2USZQoOVmFsaWRhdGVDb25maWcSKC5raWxkLmNvbXBvbmVudC52MS5WYWxpZGF0ZUNvbmZpZ1JlcXVlc3QaKS5raWxkLmNvbXBvbmVudC52MS5WYWxpZGF0ZUNvbmZpZ1Jlc3BvbnNlElYKCUNvbmZpZ3VyZRIjLmtpbGQuY29tcG9uZW50LnYxLkNvbmZpZ3VyZVJlcXVlc3QaJC5raWxkLmNvbXBvbmVudC52MS5Db25maWd1cmVSZXNwb25zZRJZCgpUZXN0Q29uZmlnEiQua2lsZC5jb21wb25lbnQudjEuVGVzdENvbmZpZ1JlcXVlc3QaJS5raWxkLmNvbXBvbmVudC52MS5UZXN0Q29uZmlnUmVzcG9uc2USZQoOUmVzb2x2ZU9wdGlvbnMSKC5raWxkLmNvbXBvbmVudC52MS5SZXNvbHZlT3B0aW9uc1JlcXVlc3QaKS5raWxkLmNvbXBvbmVudC52MS5SZXNvbHZlT3B0aW9uc1Jlc3BvbnNlEmIKDU1pZ3JhdGVDb25maWcSJy5raWxkLmNvbXBvbmVudC52MS5NaWdyYXRlQ29uZmlnUmVxdWVzdBooLmtpbGQuY29tcG9uZW50LnYxLk1pZ3JhdGVDb25maWdSZXNwb25zZRJWCglSZWNvbmNpbGUSIy5raWxkLmNvbXBvbmVudC52MS5SZWNvbmNpbGVSZXF1ZXN0GiQua2lsZC5jb21wb25lbnQudjEuUmVjb25jaWxlUmVzcG9uc2VCPVo7Z2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9jb21wb25lbnQvdjE7Y29tcG9uZW50djFiBnByb3RvMw");
+  fileDesc("CiFraWxkL2NvbXBvbmVudC92MS9jb21wb25lbnQucHJvdG8SEWtpbGQuY29tcG9uZW50LnYxIjEKD0NvbnRyYWN0VmVyc2lvbhIMCgRuYW1lGAEgASgJEhAKCHZlcnNpb25zGAIgAygJIjkKCkZpZWxkRXJyb3ISDAoEcGF0aBgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgwKBGNvZGUYAyABKAkifgoLRGlhZ25vc3RpY3MSLQoGZXJyb3JzGAEgAygLMh0ua2lsZC5jb21wb25lbnQudjEuRmllbGRFcnJvchIvCgh3YXJuaW5ncxgCIAMoCzIdLmtpbGQuY29tcG9uZW50LnYxLkZpZWxkRXJyb3ISDwoHaWdub3JlZBgDIAMoCSJMCg5HZXRJbmZvUmVxdWVzdBI6Cg5ob3N0X2NvbnRyYWN0cxgBIAMoCzIiLmtpbGQuY29tcG9uZW50LnYxLkNvbnRyYWN0VmVyc2lvbiKoAwoPR2V0SW5mb1Jlc3BvbnNlEgoKAmlkGAEgASgJEgwKBGtpbmQYAiABKAkSDAoEcm9sZRgDIAEoCRIPCgd2ZXJzaW9uGAQgASgJEhQKDGRpc3BsYXlfbmFtZRgFIAEoCRITCgtkZXNjcmlwdGlvbhgGIAEoCRIMCgRpY29uGAcgASgJEhAKCGRvY3NfdXJsGAggASgJEjUKCWNvbnRyYWN0cxgJIAMoCzIiLmtpbGQuY29tcG9uZW50LnYxLkNvbnRyYWN0VmVyc2lvbhIXCg9pbnN0YW5jZV9zY2hlbWEYCiABKAwSFgoOYmluZGluZ19zY2hlbWEYCyABKAwSFgoOY29uZmlnX3ZlcnNpb24YDCABKA0SNgoNY29uZmlnX3JlbG9hZBgNIAEoDjIfLmtpbGQuY29tcG9uZW50LnYxLkNvbmZpZ1JlbG9hZBIQCghwcm92aWRlcxgOIAMoCRIRCglzdGFiaWxpdHkYDyABKAkSNAoMcmVxdWlyZW1lbnRzGBAgAygLMh4ua2lsZC5jb21wb25lbnQudjEuUmVxdWlyZW1lbnQiywEKC1JlcXVpcmVtZW50EgwKBG5hbWUYASABKAkSCwoDd2h5GAIgASgJEhAKCGJpbmFyaWVzGAMgAygJEg0KBXBhdGhzGAQgAygJEhQKDHZlcnNpb25fYXJncxgFIAMoCRITCgttaW5fdmVyc2lvbhgGIAEoCRIQCghvcHRpb25hbBgHIAEoCBIQCghkb2NzX3VybBgIIAEoCRIxCgdyZWNpcGVzGAkgAygLMiAua2lsZC5jb21wb25lbnQudjEuSW5zdGFsbFJlY2lwZSKaAQoNSW5zdGFsbFJlY2lwZRIKCgJpZBgBIAEoCRINCgVsYWJlbBgCIAEoCRIKCgJvcxgDIAMoCRIMCgRnb29zGAQgAygJEgwKBGFyY2gYBSADKAkSDwoHbWFuYWdlchgGIAEoCRIPCgdjb21tYW5kGAcgASgJEhIKCm5lZWRzX3Jvb3QYCCABKAgSEAoIZG9jc191cmwYCSABKAkiUAoVVmFsaWRhdGVDb25maWdSZXF1ZXN0Eg4KBmNvbmZpZxgBIAEoDBIWCg5jb25maWdfdmVyc2lvbhgCIAEoDRIPCgdiaW5kaW5nGAMgASgIIk0KFlZhbGlkYXRlQ29uZmlnUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyJPChBDb25maWd1cmVSZXF1ZXN0Eg4KBmNvbmZpZxgBIAEoDBIWCg5jb25maWdfdmVyc2lvbhgCIAEoDRITCgtpbnN0YW5jZV9pZBgDIAEoCSITChFDb25maWd1cmVSZXNwb25zZSIjChFUZXN0Q29uZmlnUmVxdWVzdBIOCgZjb25maWcYASABKAwigwEKCFRlc3RTdGVwEgwKBG5hbWUYASABKAkSCgoCb2sYAiABKAgSDwoHbWVzc2FnZRgDIAEoCRITCgtkdXJhdGlvbl9tcxgEIAEoAxIKCgJpZBgFIAEoCRINCgVzdGF0ZRgGIAEoCRILCgNmaXgYByABKAkSDwoHY29tbWFuZBgIIAEoCSJdChJUZXN0Q29uZmlnUmVzcG9uc2USCgoCb2sYASABKAgSDwoHbWVzc2FnZRgCIAEoCRIqCgVzdGVwcxgDIAMoCzIbLmtpbGQuY29tcG9uZW50LnYxLlRlc3RTdGVwIlEKFVJlc29sdmVPcHRpb25zUmVxdWVzdBIMCgRwYXRoGAEgASgJEgsKA3JwYxgCIAEoCRIOCgZjb25maWcYAyABKAwSDQoFcXVlcnkYBCABKAkidQoGT3B0aW9uEg0KBXZhbHVlGAEgASgJEg0KBWxhYmVsGAIgASgJEhMKC2Rlc2NyaXB0aW9uGAMgASgJEg0KBWdyb3VwGAQgASgJEhAKCGRpc2FibGVkGAUgASgIEhcKD2Rpc2FibGVkX3JlYXNvbhgGIAEoCSJEChZSZXNvbHZlT3B0aW9uc1Jlc3BvbnNlEioKB29wdGlvbnMYASADKAsyGS5raWxkLmNvbXBvbmVudC52MS5PcHRpb24iPAoUTWlncmF0ZUNvbmZpZ1JlcXVlc3QSDgoGY29uZmlnGAEgASgMEhQKDGZyb21fdmVyc2lvbhgCIAEoDSJOChVNaWdyYXRlQ29uZmlnUmVzcG9uc2USDgoGY29uZmlnGAEgASgMEhYKDmNvbmZpZ192ZXJzaW9uGAIgASgNEg0KBW5vdGVzGAMgAygJIiMKEFJlY29uY2lsZVJlcXVlc3QSDwoHZGVzaXJlZBgBIAEoDCIkChFSZWNvbmNpbGVSZXNwb25zZRIPCgdhY3Rpb25zGAEgAygJKmAKDENvbmZpZ1JlbG9hZBIdChlDT05GSUdfUkVMT0FEX1VOU1BFQ0lGSUVEEAASFgoSQ09ORklHX1JFTE9BRF9MSVZFEAESGQoVQ09ORklHX1JFTE9BRF9SRVNUQVJUEAIyoQUKEENvbXBvbmVudFNlcnZpY2USUAoHR2V0SW5mbxIhLmtpbGQuY29tcG9uZW50LnYxLkdldEluZm9SZXF1ZXN0GiIua2lsZC5jb21wb25lbnQudjEuR2V0SW5mb1Jlc3BvbnNlEmUKDlZhbGlkYXRlQ29uZmlnEigua2lsZC5jb21wb25lbnQudjEuVmFsaWRhdGVDb25maWdSZXF1ZXN0Gikua2lsZC5jb21wb25lbnQudjEuVmFsaWRhdGVDb25maWdSZXNwb25zZRJWCglDb25maWd1cmUSIy5raWxkLmNvbXBvbmVudC52MS5Db25maWd1cmVSZXF1ZXN0GiQua2lsZC5jb21wb25lbnQudjEuQ29uZmlndXJlUmVzcG9uc2USWQoKVGVzdENvbmZpZxIkLmtpbGQuY29tcG9uZW50LnYxLlRlc3RDb25maWdSZXF1ZXN0GiUua2lsZC5jb21wb25lbnQudjEuVGVzdENvbmZpZ1Jlc3BvbnNlEmUKDlJlc29sdmVPcHRpb25zEigua2lsZC5jb21wb25lbnQudjEuUmVzb2x2ZU9wdGlvbnNSZXF1ZXN0Gikua2lsZC5jb21wb25lbnQudjEuUmVzb2x2ZU9wdGlvbnNSZXNwb25zZRJiCg1NaWdyYXRlQ29uZmlnEicua2lsZC5jb21wb25lbnQudjEuTWlncmF0ZUNvbmZpZ1JlcXVlc3QaKC5raWxkLmNvbXBvbmVudC52MS5NaWdyYXRlQ29uZmlnUmVzcG9uc2USVgoJUmVjb25jaWxlEiMua2lsZC5jb21wb25lbnQudjEuUmVjb25jaWxlUmVxdWVzdBokLmtpbGQuY29tcG9uZW50LnYxLlJlY29uY2lsZVJlc3BvbnNlQj1aO2dpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvY29tcG9uZW50L3YxO2NvbXBvbmVudHYxYgZwcm90bzM");
 
 /**
  * A contract and the versions ("major.minor") a party speaks.
@@ -239,6 +239,15 @@ export type GetInfoResponse = Message<"kild.component.v1.GetInfoResponse"> & {
    * @generated from field: string stability = 15;
    */
   stability: string;
+
+  /**
+   * Programs the component needs on the host it runs on, each with complete install commands (D114).
+   * The host checks them where the component runs, shows the missing ones with the command for that
+   * host when adding an instance and on a degraded one, and may run a recipe that needs no root.
+   *
+   * @generated from field: repeated kild.component.v1.Requirement requirements = 16;
+   */
+  requirements: Requirement[];
 };
 
 /**
@@ -247,6 +256,159 @@ export type GetInfoResponse = Message<"kild.component.v1.GetInfoResponse"> & {
  */
 export const GetInfoResponseSchema: GenMessage<GetInfoResponse> = /*@__PURE__*/
   messageDesc(file_kild_component_v1_component, 4);
+
+/**
+ * A program a component needs on its host (D114).
+ *
+ * @generated from message kild.component.v1.Requirement
+ */
+export type Requirement = Message<"kild.component.v1.Requirement"> & {
+  /**
+   * what to install, as people call it: "runsc (gVisor)"
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * what the component uses it for; for an optional one, when it is needed
+   *
+   * @generated from field: string why = 2;
+   */
+  why: string;
+
+  /**
+   * any one of these on PATH meets it: ["crun", "runc"]
+   *
+   * @generated from field: repeated string binaries = 3;
+   */
+  binaries: string[];
+
+  /**
+   * also found here off PATH (the component looks there too): absolute, or ~/… in its user's home
+   *
+   * @generated from field: repeated string paths = 4;
+   */
+  paths: string[];
+
+  /**
+   * <binary> <version_args…> prints its version; empty: not checked
+   *
+   * @generated from field: repeated string version_args = 5;
+   */
+  versionArgs: string[];
+
+  /**
+   * lowest acceptable "major.minor[.patch]"; needs version_args
+   *
+   * @generated from field: string min_version = 6;
+   */
+  minVersion: string;
+
+  /**
+   * only some configurations need it; why says which
+   *
+   * @generated from field: bool optional = 7;
+   */
+  optional: boolean;
+
+  /**
+   * the official install page
+   *
+   * @generated from field: string docs_url = 8;
+   */
+  docsUrl: string;
+
+  /**
+   * in order of preference: the host picks the first that fits it
+   *
+   * @generated from field: repeated kild.component.v1.InstallRecipe recipes = 9;
+   */
+  recipes: InstallRecipe[];
+};
+
+/**
+ * Describes the message kild.component.v1.Requirement.
+ * Use `create(RequirementSchema)` to create a new message.
+ */
+export const RequirementSchema: GenMessage<Requirement> = /*@__PURE__*/
+  messageDesc(file_kild_component_v1_component, 5);
+
+/**
+ * One complete way to install a requirement on one kind of host.
+ *
+ * @generated from message kild.component.v1.InstallRecipe
+ */
+export type InstallRecipe = Message<"kild.component.v1.InstallRecipe"> & {
+  /**
+   * unique within the requirement: "apt", "dnf", "apk", "brew", "script"
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * "Debian / Ubuntu"
+   *
+   * @generated from field: string label = 2;
+   */
+  label: string;
+
+  /**
+   * os-release ID or ID_LIKE values it fits ("debian", "fedora", "alpine"); empty: any
+   *
+   * @generated from field: repeated string os = 3;
+   */
+  os: string[];
+
+  /**
+   * "linux", "darwin"; empty: any
+   *
+   * @generated from field: repeated string goos = 4;
+   */
+  goos: string[];
+
+  /**
+   * GOARCH values ("amd64", "arm64"); empty: any
+   *
+   * @generated from field: repeated string arch = 5;
+   */
+  arch: string[];
+
+  /**
+   * the program the command runs, which must exist: "apt-get", "dnf", "brew", "curl", "npm"
+   *
+   * @generated from field: string manager = 6;
+   */
+  manager: string;
+
+  /**
+   * The COMPLETE command as one shell line: prerequisites, signing key, repository, index update and
+   * install, so pasting it once is enough. Never "first enable X, then run this".
+   *
+   * @generated from field: string command = 7;
+   */
+  command: string;
+
+  /**
+   * the command uses sudo; Kild never runs those
+   *
+   * @generated from field: bool needs_root = 8;
+   */
+  needsRoot: boolean;
+
+  /**
+   * @generated from field: string docs_url = 9;
+   */
+  docsUrl: string;
+};
+
+/**
+ * Describes the message kild.component.v1.InstallRecipe.
+ * Use `create(InstallRecipeSchema)` to create a new message.
+ */
+export const InstallRecipeSchema: GenMessage<InstallRecipe> = /*@__PURE__*/
+  messageDesc(file_kild_component_v1_component, 6);
 
 /**
  * @generated from message kild.component.v1.ValidateConfigRequest
@@ -275,7 +437,7 @@ export type ValidateConfigRequest = Message<"kild.component.v1.ValidateConfigReq
  * Use `create(ValidateConfigRequestSchema)` to create a new message.
  */
 export const ValidateConfigRequestSchema: GenMessage<ValidateConfigRequest> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 5);
+  messageDesc(file_kild_component_v1_component, 7);
 
 /**
  * @generated from message kild.component.v1.ValidateConfigResponse
@@ -292,7 +454,7 @@ export type ValidateConfigResponse = Message<"kild.component.v1.ValidateConfigRe
  * Use `create(ValidateConfigResponseSchema)` to create a new message.
  */
 export const ValidateConfigResponseSchema: GenMessage<ValidateConfigResponse> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 6);
+  messageDesc(file_kild_component_v1_component, 8);
 
 /**
  * @generated from message kild.component.v1.ConfigureRequest
@@ -319,7 +481,7 @@ export type ConfigureRequest = Message<"kild.component.v1.ConfigureRequest"> & {
  * Use `create(ConfigureRequestSchema)` to create a new message.
  */
 export const ConfigureRequestSchema: GenMessage<ConfigureRequest> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 7);
+  messageDesc(file_kild_component_v1_component, 9);
 
 /**
  * @generated from message kild.component.v1.ConfigureResponse
@@ -332,7 +494,7 @@ export type ConfigureResponse = Message<"kild.component.v1.ConfigureResponse"> &
  * Use `create(ConfigureResponseSchema)` to create a new message.
  */
 export const ConfigureResponseSchema: GenMessage<ConfigureResponse> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 8);
+  messageDesc(file_kild_component_v1_component, 10);
 
 /**
  * @generated from message kild.component.v1.TestConfigRequest
@@ -349,7 +511,7 @@ export type TestConfigRequest = Message<"kild.component.v1.TestConfigRequest"> &
  * Use `create(TestConfigRequestSchema)` to create a new message.
  */
 export const TestConfigRequestSchema: GenMessage<TestConfigRequest> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 9);
+  messageDesc(file_kild_component_v1_component, 11);
 
 /**
  * @generated from message kild.component.v1.TestStep
@@ -374,6 +536,29 @@ export type TestStep = Message<"kild.component.v1.TestStep"> & {
    * @generated from field: int64 duration_ms = 4;
    */
   durationMs: bigint;
+
+  /**
+   * Optional detail (D126): a stable id, "ok", "warn", "error" or "skipped"
+   * (empty: from ok), the fix and a command to copy.
+   *
+   * @generated from field: string id = 5;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string state = 6;
+   */
+  state: string;
+
+  /**
+   * @generated from field: string fix = 7;
+   */
+  fix: string;
+
+  /**
+   * @generated from field: string command = 8;
+   */
+  command: string;
 };
 
 /**
@@ -381,7 +566,7 @@ export type TestStep = Message<"kild.component.v1.TestStep"> & {
  * Use `create(TestStepSchema)` to create a new message.
  */
 export const TestStepSchema: GenMessage<TestStep> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 10);
+  messageDesc(file_kild_component_v1_component, 12);
 
 /**
  * @generated from message kild.component.v1.TestConfigResponse
@@ -408,7 +593,7 @@ export type TestConfigResponse = Message<"kild.component.v1.TestConfigResponse">
  * Use `create(TestConfigResponseSchema)` to create a new message.
  */
 export const TestConfigResponseSchema: GenMessage<TestConfigResponse> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 11);
+  messageDesc(file_kild_component_v1_component, 13);
 
 /**
  * @generated from message kild.component.v1.ResolveOptionsRequest
@@ -448,7 +633,7 @@ export type ResolveOptionsRequest = Message<"kild.component.v1.ResolveOptionsReq
  * Use `create(ResolveOptionsRequestSchema)` to create a new message.
  */
 export const ResolveOptionsRequestSchema: GenMessage<ResolveOptionsRequest> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 12);
+  messageDesc(file_kild_component_v1_component, 14);
 
 /**
  * @generated from message kild.component.v1.Option
@@ -490,7 +675,7 @@ export type Option = Message<"kild.component.v1.Option"> & {
  * Use `create(OptionSchema)` to create a new message.
  */
 export const OptionSchema: GenMessage<Option> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 13);
+  messageDesc(file_kild_component_v1_component, 15);
 
 /**
  * @generated from message kild.component.v1.ResolveOptionsResponse
@@ -507,7 +692,7 @@ export type ResolveOptionsResponse = Message<"kild.component.v1.ResolveOptionsRe
  * Use `create(ResolveOptionsResponseSchema)` to create a new message.
  */
 export const ResolveOptionsResponseSchema: GenMessage<ResolveOptionsResponse> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 14);
+  messageDesc(file_kild_component_v1_component, 16);
 
 /**
  * @generated from message kild.component.v1.MigrateConfigRequest
@@ -529,7 +714,7 @@ export type MigrateConfigRequest = Message<"kild.component.v1.MigrateConfigReque
  * Use `create(MigrateConfigRequestSchema)` to create a new message.
  */
 export const MigrateConfigRequestSchema: GenMessage<MigrateConfigRequest> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 15);
+  messageDesc(file_kild_component_v1_component, 17);
 
 /**
  * @generated from message kild.component.v1.MigrateConfigResponse
@@ -558,7 +743,7 @@ export type MigrateConfigResponse = Message<"kild.component.v1.MigrateConfigResp
  * Use `create(MigrateConfigResponseSchema)` to create a new message.
  */
 export const MigrateConfigResponseSchema: GenMessage<MigrateConfigResponse> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 16);
+  messageDesc(file_kild_component_v1_component, 18);
 
 /**
  * @generated from message kild.component.v1.ReconcileRequest
@@ -577,7 +762,7 @@ export type ReconcileRequest = Message<"kild.component.v1.ReconcileRequest"> & {
  * Use `create(ReconcileRequestSchema)` to create a new message.
  */
 export const ReconcileRequestSchema: GenMessage<ReconcileRequest> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 17);
+  messageDesc(file_kild_component_v1_component, 19);
 
 /**
  * @generated from message kild.component.v1.ReconcileResponse
@@ -596,7 +781,7 @@ export type ReconcileResponse = Message<"kild.component.v1.ReconcileResponse"> &
  * Use `create(ReconcileResponseSchema)` to create a new message.
  */
 export const ReconcileResponseSchema: GenMessage<ReconcileResponse> = /*@__PURE__*/
-  messageDesc(file_kild_component_v1_component, 18);
+  messageDesc(file_kild_component_v1_component, 20);
 
 /**
  * @generated from enum kild.component.v1.ConfigReload

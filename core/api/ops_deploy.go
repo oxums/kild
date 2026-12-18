@@ -235,7 +235,7 @@ func (s *Server) registerDeploy() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			if d.State.Terminal() || d.State == domain.DeployActive || d.State == domain.DeploySleeping || d.State == domain.DeployDraining {
+			if d.State.Terminal() || d.State == domain.DeployActive || d.State == domain.DeploySleeping || d.State == domain.DeployDraining || d.State == domain.DeployPaused {
 				return nil, problem(http.StatusConflict, "finished", "Already finished", fmt.Sprintf("The deployment is %s.", d.State))
 			}
 			d, err = s.deploy.Abort(ctx, d, p.User.Name)
@@ -289,6 +289,9 @@ func (s *Server) registerDeploy() {
 		Mem []uint64  `json:"mem"`
 		Rx  []uint64  `json:"rx"`
 		Tx  []uint64  `json:"tx"`
+		// Functions only: runs per step, from invocations_total (every invocation, recorded or not).
+		Invocations []uint64 `json:"invocations,omitempty" doc:"Functions: invocations in each step (tests excluded)."`
+		Failures    []uint64 `json:"invocationErrors,omitempty" doc:"Functions: failed invocations (an error, or a 5xx answer) in each step."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "resource-metrics", Method: http.MethodGet, Path: "/v1/resources/{id}/metrics", Tags: []string{"Observability"},
 		Summary: "Metric history of a resource", Description: "120 points over the range. Live samples arrive on env.<id>.metrics."},
@@ -318,8 +321,23 @@ func (s *Server) registerDeploy() {
 				since = d.CreatedAt
 			}
 			const points = 120
+			calls := func(out *series) {
+				if r.Kind != domain.KindFunction {
+					return
+				}
+				t, v, ok := s.querySeries(ctx, in.ID, span, points, "invocations_total", "invocation_errors_total")
+				if !ok {
+					return
+				}
+				if len(out.T) == 0 {
+					out.T = t
+				}
+				out.Invocations, out.Failures = increases(v["invocations_total"]), increases(v["invocation_errors_total"])
+			}
 			if h, ok := s.storedMetrics(ctx, in.ID, span, points); ok { // real workloads: from the telemetry store
-				return &struct{ Body series }{series(h)}, nil
+				out := series{T: h.T, CPU: h.CPU, Mem: h.Mem, Rx: h.Rx, Tx: h.Tx}
+				calls(&out)
+				return &struct{ Body series }{out}, nil
 			}
 			now := time.Now()
 			out := series{}
@@ -329,6 +347,7 @@ func (s *Server) registerDeploy() {
 				out.T = append(out.T, t.UnixMilli())
 				out.CPU, out.Mem, out.Rx, out.Tx = append(out.CPU, m.CPU), append(out.Mem, m.Mem), append(out.Rx, m.Rx), append(out.Tx, m.Tx)
 			}
+			calls(&out)
 			return &struct{ Body series }{out}, nil
 		})
 

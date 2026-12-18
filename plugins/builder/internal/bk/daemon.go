@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -265,7 +266,7 @@ func lastLine(s string) string {
 func rootlessReady() error {
 	for _, b := range []string{"newuidmap", "newgidmap"} {
 		if _, err := exec.LookPath(b); err != nil {
-			return fmt.Errorf("rootless BuildKit needs %s, which is not installed. Install it (Debian/Ubuntu: apt-get install -y uidmap; Fedora: dnf install shadow-utils), or run kild as root", b)
+			return fmt.Errorf("rootless BuildKit needs %s, which is not installed. %s; or run kild as root", b, hostreq.UIDMap.Fix())
 		}
 	}
 	if b, err := os.ReadFile("/proc/sys/kernel/apparmor_restrict_unprivileged_userns"); err == nil && bytes.Equal(bytes.TrimSpace(b), []byte("1")) {

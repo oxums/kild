@@ -38,6 +38,12 @@ func (s *Server) newEngine() *deploy.Engine {
 		Logs:       s.logs.append,
 		Admit:      s.admitDeployment, // quotas and component grants (ops_team_init.go)
 		Pull:       s.publishPull,
+		Redact: func(resID, text string) string { // set once telemetry is wired (telemetry.go)
+			if s.logs.redact == nil {
+				return text
+			}
+			return s.logs.redact(resID, text)
+		},
 		Events: func(ctx context.Context, tx store.Tx, kind string, d *domain.Deployment) ([]domain.Event, error) {
 			st, err := s.statusEvent(ctx, tx, d.EnvironmentID, d.ResourceID)
 			if err != nil {
@@ -133,6 +139,8 @@ type sample struct {
 	Mem, MemLimit       uint64
 	Rx, Tx              uint64
 	DiskUsed, DiskLimit uint64
+	Pids                uint32 // real stats only (the simulation leaves them 0)
+	IORead, IOWrite     uint64
 }
 
 func metricsAt(resID string, r *domain.Resource, t time.Time, running bool) sample {

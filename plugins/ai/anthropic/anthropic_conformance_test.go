@@ -138,6 +138,20 @@ func TestConformance(t *testing.T) {
 	if first["fallbacks"] != "default" {
 		t.Errorf("fallbacks %v, want default for claude-opus-5-5", first["fallbacks"])
 	}
+	// A tool call replayed on the next turn carries the arguments streamed as
+	// input_json_delta, not content_block_start's empty "{}".
+	replayed := false
+	for _, b := range em.bodies {
+		if strings.Contains(fmt.Sprint(b["messages"]), "tool_use") {
+			replayed = true
+			if !strings.Contains(fmt.Sprint(b["messages"]), "zone:UTC") {
+				t.Errorf("tool_use replayed without its streamed input: %v", b["messages"])
+			}
+		}
+	}
+	if !replayed {
+		t.Error("no turn replayed a tool_use block")
+	}
 	if _, ok := first["thinking"]; ok {
 		t.Errorf("thinking set (%v); Claude 5 models think adaptively when it is omitted", first["thinking"])
 	}
@@ -167,8 +181,8 @@ func TestLiveModelsAndErrors(t *testing.T) {
 	if fmt.Sprint(caps.EffortLevels) != "[low medium high xhigh max]" || caps.DefaultEffort != "" {
 		t.Errorf("effort: %v / %q", caps.EffortLevels, caps.DefaultEffort)
 	}
-	// Per model: the price from the built-in table (the API gives none), the lifecycle, the levels.
-	if m := caps.Models[0]; m.Note != "$4/M in · $20/M out" || fmt.Sprint(m.EffortLevels) != "[low medium high xhigh max]" {
+	// Per model: the lifecycle and the levels (prices are Kild's, from models.dev: core/ai/prices.go).
+	if m := caps.Models[0]; m.Note != "" || fmt.Sprint(m.EffortLevels) != "[low medium high xhigh max]" {
 		t.Errorf("claude-opus-5-5: %v", m)
 	}
 	if m := caps.Models[1]; m.Note != "deprecated" || len(m.EffortLevels) != 0 {

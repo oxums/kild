@@ -82,7 +82,7 @@ class FakeShellSocket implements SocketLike {
     const resumed = !!s;
     if (!s) {
       const id = `tsn_${Math.random().toString(36).slice(2, 10)}`;
-      s = { info: { id, resourceId: rid, resourceName: "app", environmentId: "", replica, shell: "/bin/sh", source: "web", startedMs: Date.now() }, out: [], bytes: 0, line: "", cwd: "/app", sock: null };
+      s = { info: { id, resourceId: rid, resourceName: "app", environmentId: "", replica, shell: rid.startsWith("sandbox_") ? "/bin/zsh" : "/bin/sh", source: "web", startedMs: Date.now() }, out: [], bytes: 0, line: "", cwd: "/app", sock: null };
       sessions.set(id, s);
     }
     if (s.sock && s.sock !== this) s.sock.kick();
@@ -188,18 +188,21 @@ export function mockShellApi(): ShellApi {
       s.sock?.send(JSON.stringify({ type: "close" }));
       sessions.delete(id);
     },
-    ssh: async (rid) => ({
-      enabled: true,
-      listening: true,
-      port: 2222,
-      host: location.hostname,
-      fingerprint: "SHA256:mOcKk1ldH0stK3yF1ngerpr1ntAbCdEfGhIjKlMnOp",
-      publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKildHostKeyMockKildHostKey",
-      command: rid ? `ssh app.production.demo@${location.hostname} -p 2222` : undefined,
-      user: rid ? "app.production.demo" : undefined,
-      knownHosts: `[${location.hostname}]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKildHostKeyMockKildHostKey`,
-      keys,
-    }),
+    ssh: async (rid) => {
+      const user = rid?.startsWith("sandbox_") ? rid : rid ? "app.production.demo" : undefined; // a sandbox is reached by its id
+      return {
+        enabled: true,
+        listening: true,
+        port: 2222,
+        host: location.hostname,
+        fingerprint: "SHA256:mOcKk1ldH0stK3yF1ngerpr1ntAbCdEfGhIjKlMnOp",
+        publicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKildHostKeyMockKildHostKey",
+        command: user ? `ssh ${user}@${location.hostname} -p 2222` : undefined,
+        user,
+        knownHosts: `[${location.hostname}]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMockKildHostKeyMockKildHostKey`,
+        keys,
+      };
+    },
     setSshKeys: async (text) => {
       const out: SshKey[] = [];
       text.split("\n").forEach((raw, i) => {

@@ -140,7 +140,7 @@ func Render(t *Template, in RenderInput) (*Plan, error) {
 	names := map[string]string{} // service key → resource name
 	for i := range svcs {
 		s := &svcs[i]
-		if in.Adopt != nil && s.Ext.Engine == "" && s.Image != "" {
+		if in.Adopt != nil && s.Ext.Engine == "" && s.Kind != domain.KindDatabase && s.Image != "" { // a database it declares itself is kept as written
 			if bt, bs := in.Adopt(s.Image); bs != nil {
 				adopt(s, bt, bs, vols)
 				p.Notes = append(p.Notes, fmt.Sprintf("%s runs %s: Kild adds its generated password, connection variables and explorer", s.Key, firstOf(bt.Title, bt.ID)))

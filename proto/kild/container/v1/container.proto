@@ -290,7 +290,9 @@ message WorkloadSpec {
   // Start from this checkpoint (CheckpointResponse.checkpoint.id) instead of
   // running the image's process: the workload resumes where the checkpointed
   // one was (create from snapshot). The spec must match the checkpointed
-  // workload's in image, architecture and mounts. Only sent to backends whose
+  // workload's in image, architecture, process (its argv) and mounts (gVisor
+  // restores only into an identical spec). Backends that keep the image digest
+  // with the checkpoint start that digest when the tag moved. Only sent to backends whose
   // capabilities.checkpoint is not NONE.
   string restore_from = 16;
 }
@@ -335,6 +337,10 @@ message Workload {
   // Unset when the backend does not report pulls. Backends refresh it at most
   // every pull progress interval (their own setting).
   ImagePull pull = 13;
+  // The image's own entrypoint then command (its config), whatever the spec
+  // runs instead. Empty when unknown. Terminals start it when it is a shell
+  // (CMD ["zsh"]), before the user's login shell.
+  repeated string image_command = 14;
 }
 
 message ImagePull {
@@ -551,6 +557,7 @@ message CheckpointInfo {
   uint64 size_bytes = 4; // on the node's disk
   int64 created_at_ms = 5;
   int64 duration_ms = 6; // how long saving took (the workload was frozen meanwhile)
+  string image_digest = 7; // the image the workload ran (sha256:…); empty when the backend does not know it
 }
 
 message CheckpointRequest {

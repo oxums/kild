@@ -4,7 +4,7 @@
 # `systemctl edit kild` (a drop-in survives reinstalls; this file does not).
 [Unit]
 Description=Kild server (dashboard, API, deploy engine)
-Documentation=https://github.com/lu2000luk/kild
+Documentation=https://github.com/oxums/kild
 Wants=network-online.target
 After=network-online.target kild-agent.service
 StartLimitIntervalSec=300

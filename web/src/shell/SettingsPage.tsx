@@ -8,7 +8,9 @@ import { SettingsScreen } from "@/settings/SettingsScreen";
 export function SettingsPage() {
   const { q, section, scope } = settingsRoute.useSearch();
   // The hash names one setting (/settings#ui.motion.speed, settings/links.ts).
-  const hash = useRouterState({ select: (s) => s.location.hash });
+  // Only while on /settings: leaving for /components/<id>#configure updates the location before this page
+  // unmounts, and reading that hash as a setting name sent the navigation back here (?q=configure).
+  const hash = useRouterState({ select: (s) => (s.location.pathname === settingsRoute.fullPath ? s.location.hash : "") });
   const navigate = useNavigate({ from: settingsRoute.fullPath });
   useEffect(() => setAppContext({ view: "settings", selection: [] }), []);
   return (

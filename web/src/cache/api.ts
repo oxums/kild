@@ -30,7 +30,8 @@ export interface CacheApi {
 
   images(): Promise<NodeImages>;
   pruneImages(): Promise<ImagesPruned>;
-  removeImage(ref: string): Promise<void>;
+  /** `namespace`: as listed (a sandbox image's); omitted for the agent's own. */
+  removeImage(ref: string, namespace?: string): Promise<void>;
 
   updates(projectId: string): Promise<UpdateState[]>;
   update(resourceId: string): Promise<UpdateState | null>;
@@ -81,7 +82,7 @@ const live: CacheApi = {
 
   images: () => get("/v1/cache/images"),
   pruneImages: () => post("/v1/cache/images/prune"),
-  removeImage: async (ref) => void (await call(`/v1/cache/images?ref=${enc(ref)}`, { method: "DELETE" })),
+  removeImage: async (ref, namespace) => void (await call(`/v1/cache/images?ref=${enc(ref)}${namespace ? `&namespace=${enc(namespace)}` : ""}`, { method: "DELETE" })),
 
   updates: async (projectId) => (await get<UpdateState[] | null>(`/v1/image-updates?projectId=${enc(projectId)}`)) ?? [],
   update: (id) => get(`/v1/resources/${enc(id)}/image-update`),

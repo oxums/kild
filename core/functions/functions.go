@@ -46,16 +46,18 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/queue"
+	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 	"github.com/lu2000luk/kild/gen/kild/function/v1/functionv1connect"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
 var scoped = config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment)
 
 var (
-	SetInstance = config.NewString("functions.instance", "", scoped, config.GroupOf("Functions"),
+	SetInstance = config.NewString("functions.instance", "", scoped, config.GroupOf("Functions"), config.WidgetOf("instance:f"),
 		config.Desc("Default function runner", "The runner instance (f/deno, f/workerd, f/source, f/oci) new functions use when they pick none. Empty: the runner marked default, or the only one."))
 	SetFilesMax = config.NewInt("functions.files.max_bytes", 1<<20, config.UnitOf("B"), config.Range(1024, 64<<20), config.GroupOf("Functions"),
 		config.Desc("Function code size", "The largest a function's files may add up to. Larger assets belong in a bucket."))
@@ -86,19 +88,31 @@ var (
 // Errors with what to do about them.
 var (
 	ErrNoRunner    = errors.New("no function runner is set up: add one in Settings → Components (f/deno runs TypeScript in isolates; f/source builds Node, Bun or Python)")
+	ErrPaused      = errors.New("the function is paused: it runs nothing until it is resumed (Resume in its deployment's menu, or POST /v1/resources/{id}/resume); scheduled firings are skipped meanwhile and queue messages wait")
 	ErrNotDeployed = errors.New("the function has no running deployment: deploy it first (Deploy in its editor, or POST /v1/functions/{id}/deploy)")
 )
 
 // Service is the functions runtime of one server.
 type Service struct {
-	Config  *config.Resolver
-	Store   store.Store
-	Engine  *deploy.Engine
-	Queue   queue.Queue
-	Log     *slog.Logger
-	Logs    func(resID, depID, stream string, lines ...string) // the server's log buffer (live and HTTP streams)
-	Publish func(domain.Event)                                 // ephemeral events
-	HTTP    *http.Client                                       // to process-tier functions; nil: a default
+	Config *config.Resolver
+	Store  store.Store
+	Engine *deploy.Engine
+	Queue  queue.Queue
+	Log    *slog.Logger
+	Logs   func(resID, depID, stream string, lines ...string) // the server's log buffer (live and HTTP streams)
+	// LogLines is Logs with each line's own level, trace and attributes (a
+	// function's tagged output, D130); nil: Logs with the texts.
+	LogLines func(resID, depID, stream string, lines []LogLine)
+	// OTEL is the OTEL_* variables of the OTLP receiver for an isolate
+	// function on this host (nil: the receiver is off or not injected).
+	OTEL func(projectID, envID, resID, depID, name string) map[string]string
+	// Spans takes Kild's invocation spans (the telemetry pipeline); nil: none are sent.
+	Spans   func(sp ...*telemetryv1.Span)
+	Publish func(domain.Event) // ephemeral events
+	HTTP    *http.Client       // to process-tier functions; nil: a default
+	// ImageFiles reads a fetched function's code out of the image its fetch
+	// built (registry.Registry.ImageFiles); nil: the registry is off (source.go).
+	ImageFiles func(ctx context.Context, ref, dir, arch string, lim registry.FileLimits) ([]registry.ImageFile, string, []string, error)
 
 	key    []byte
 	kick   chan struct{}
@@ -107,7 +121,44 @@ type Service struct {
 	cons   map[string]*consumer // queue consumers by key
 	fires  map[string]bool      // schedule firings running here
 	rate   map[string]*window   // recorded HTTP invocations per function this second
+	counts map[string]*Count    // every invocation since this server started, per function
 	booked map[string]bool      // schedule firings this server has booked
+	gw     gateway              // isolate functions' domains (gateway.go)
+}
+
+// Count is how many times a function ran since this server started (every
+// invocation, recorded or not): the Metrics tab's invocation chart.
+type Count struct {
+	EnvironmentID string
+	Total, Failed uint64
+}
+
+// Counts is a copy of every function's Count.
+func (s *Service) Counts() map[string]Count {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make(map[string]Count, len(s.counts))
+	for id, c := range s.counts {
+		out[id] = *c
+	}
+	return out
+}
+
+func (s *Service) count(fid, envID string, failed bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.counts == nil {
+		s.counts = map[string]*Count{}
+	}
+	c := s.counts[fid]
+	if c == nil {
+		c = &Count{EnvironmentID: envID}
+		s.counts[fid] = c
+	}
+	c.Total++
+	if failed {
+		c.Failed++
+	}
 }
 
 type window struct {
@@ -134,6 +185,8 @@ func New(s *Service, runner *jobs.Runner) *Service {
 	s.conns, s.cons, s.fires, s.rate, s.booked = map[string]functionv1connect.FunctionServiceClient{}, map[string]*consumer{}, map[string]bool{}, map[string]*window{}, map[string]bool{}
 	deploy.IsolateFunction = func(r *domain.Resource) bool { return Of(r).Tier == TierIsolate }
 	deploy.DeployIsolate = s.deployIsolate
+	deploy.FetchFunction, deploy.FetchedFunction = plan, s.fetched
+	deploy.FunctionEndpoint = func(*domain.Deployment) string { return s.gatewayEndpoint() }
 	if runner != nil {
 		runner.Handle(JobSchedule, s.scheduleJob)
 	}
@@ -261,7 +314,11 @@ func (s *Service) Manifest(ctx context.Context, projectID, envID, resID, version
 		Limits:       &functionv1.Limits{TimeoutMs: uint32(max(sp.Limits.TimeoutMs, 0)), MemoryBytes: uint64(max(sp.Limits.MemoryMb, 0)) << 20, Concurrency: uint32(max(sp.Limits.Concurrency, 0))}, //nolint:gosec // checked range
 		Permissions:  &functionv1.Permissions{Net: sp.Permissions.Net, Env: sp.Permissions.Env, Read: sp.Permissions.Read, Write: sp.Permissions.Write}}
 	for _, f := range sp.Files {
-		m.Files = append(m.Files, &functionv1.File{Path: f.Path, Content: []byte(f.Content)})
+		b, err := f.Bytes()
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s is not valid base64: %v", store.ErrInvalid, f.Path, err)
+		}
+		m.Files = append(m.Files, &functionv1.File{Path: f.Path, Content: b})
 	}
 	if deploy.EgressPolicy != nil && sp.Tier == TierIsolate {
 		pol, err := deploy.EgressPolicy(ctx, projectID, envID, r)
@@ -355,7 +412,8 @@ func ApplyPlan(r *domain.Resource, p *functionv1.ProcessPlan) error {
 
 // WorkloadEnv adds a process-tier function's own variables to its containers
 // (chained onto deploy.WorkloadEnv): KILD_FUNCTION_ID and the trigger token.
-// KILD_ names are reserved in documents, so they come from here.
+// KILD_ names are reserved in documents, so they come from here. A
+// development copy (devproc.go) gets the real function's.
 func (s *Service) WorkloadEnv(envID, resID, depID string, env map[string]string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
@@ -363,8 +421,12 @@ func (s *Service) WorkloadEnv(envID, resID, depID string, env map[string]string)
 	if err != nil {
 		return
 	}
-	if snap := deploy.ReadSnapshot(d); snap.Resource == nil || snap.Resource.Kind != domain.KindFunction {
+	snap := deploy.ReadSnapshot(d)
+	if snap.Resource == nil || snap.Resource.Kind != domain.KindFunction {
 		return
+	}
+	if isDevCopy(resID, snap.Title) {
+		resID = strings.TrimSuffix(resID, devSuffix)
 	}
 	env["KILD_FUNCTION_ID"] = resID
 	env["KILD_TRIGGER_TOKEN"] = s.Token(envID, resID)
@@ -388,6 +450,7 @@ func (s *Service) deployIsolate(ctx context.Context, d *domain.Deployment, r *do
 	if err != nil {
 		return err.Error(), nil
 	}
+	env = s.telemetryEnv(snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, r.Name, Of(r), env)
 	m, err := s.Manifest(ctx, snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, r, env)
 	if err != nil {
 		return "Egress: " + err.Error(), nil

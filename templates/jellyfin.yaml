@@ -1,0 +1,74 @@
+# Jellyfin: a media server for your films, shows, music and photos, streamed to browsers, phones and TVs.
+# Followed the official docs:
+#   https://jellyfin.org/docs/general/installation/container            (image jellyfin/jellyfin, port 8096, /config, /cache and
+#                                                                         /media, JELLYFIN_PublishedServerUrl)
+#   https://github.com/jellyfin/jellyfin-packaging/blob/master/docker/Dockerfile (curl in the image, the /health endpoint)
+#   https://jellyfin.org/docs/general/post-install/setup-wizard         (the first visit runs the setup wizard, which creates the admin)
+# Left out, because Kild can't give a container what they need:
+#   - Hardware transcoding (VAAPI, QSV, NVENC): there is no /dev/dri or GPU passthrough, so Jellyfin
+#     transcodes on the CPU. Give clients "Direct play" where they can, or lower the max streaming
+#     bitrate, and set a CPU limit in the service's settings if transcoding starves other apps.
+#   - Local network discovery (UDP 7359) and DLNA (UDP 1900): they only reach devices on the same LAN.
+#     Apps connect with the server's address instead.
+# Media lives in the media volume: copy files into it (Kild's volume tools, or any job that downloads
+# into /media), then add /media as a library in the wizard. Metadata and the database are in config;
+# cache holds transcodes and images that can be rebuilt. Neither cache nor media is backed up:
+# media is large and usually has another copy (turn backups on in the volume's settings if not).
+services:
+  jellyfin:
+    image: jellyfin/jellyfin:${VERSION}
+    environment:
+      JELLYFIN_PublishedServerUrl: https://${{ KILD_PUBLIC_DOMAIN }}
+    ports: ["8096"]
+    volumes:
+      - config:/config
+      - cache:/cache
+      - media:/media
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8096/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    x-kild:
+      name: Jellyfin
+      icon: { kind: lucide, value: clapperboard, color: "#AA5CC3" }
+      superuser:
+        title: Jellyfin setup wizard
+        kind: url
+        hint: 'The first visit opens the setup wizard, which creates the admin account. Anyone who finds the address before you can claim it, so run it right after the first deploy. Add /media as a library there.'
+        from:
+          - value: { url: / }
+      domains:
+        - port: 8096
+volumes:
+  config:
+    x-kild: { size: 5GiB, backup: true }
+  cache:
+    x-kild: { size: 10GiB }
+  media:
+    x-kild: { size: "${MEDIA_SIZE}GiB" }
+x-kild:
+  version: 1
+  id: jellyfin
+  title: Jellyfin
+  description: A media server for films, shows, music and photos, with its library, config and media on volumes (CPU transcoding only).
+  category: starter
+  tags: [media, streaming, video, music, movies]
+  icon: { kind: lucide, value: clapperboard, color: "#AA5CC3" }
+  docs: https://jellyfin.org/docs/general/installation/container
+  order: 68
+  inputs:
+    - name: VERSION
+      title: Version
+      default: "12.4"
+      description: Tag of jellyfin/jellyfin. The database is upgraded on start and can't be downgraded; back up the config volume first.
+    - name: MEDIA_SIZE
+      title: Media volume size
+      type: number
+      default: "100"
+      min: 10
+      max: 4000
+      unit: GiB
+      description: Room for your films, shows and music. It can be grown later in the volume's settings.

@@ -16,14 +16,19 @@
 // An empty hostname is automatic (derived from the name, follows renames): the
 // field is then empty with the derived value as its placeholder and an "Auto"
 // badge; typing overrides it, clearing it returns to auto (stages "").
-import { Check, KeyRound } from "lucide-react";
+//
+// An isolate function (f/deno, f/workerd) has no network attachment, so no
+// <name>.internal: the section says so and gives its invoke path instead.
+import { Check, Info, KeyRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { useChangeset, useEnvironmentView } from "@/api/queries";
 import type { Resource, SchemaGroupMeta } from "@/api/types";
 import { SchemaForm } from "@/forms/SchemaForm";
 import { changedKeys, rebaseDraft, validateAll } from "@/forms/validate";
-import { deriveKind, switchKind, withSourceSwitch, type SourceKind } from "./source-kind";
+import { deriveKind, switchKind, withoutServiceSource, withSourceSwitch, type SourceKind } from "./source-kind";
+import { FunctionSourceSection } from "@/functions/SourceSection";
+import { useFunction, useRunners } from "@/functions/queries";
 import { DNS_LABEL_MAX, dnsLabelError, normalizeLabel, slugLabel } from "@/lib/dns";
 import { useReduce, useSpring } from "@/lib/motion";
 import { DependsOnField } from "@/gates/DependsOnField";
@@ -36,11 +41,15 @@ import { showSuperuser } from "@/superuser/logic";
 import { setSuperuserHidden, useSuperuserHidden } from "@/superuser/seen";
 import { SwapLabel } from "@/ui/swap-label";
 import { toast } from "@/ui/toast";
+import { ImageSection } from "@/data/ImageSection";
 import { CopyButton } from "./CopyButton";
 import { stage } from "./ops";
 
 /** The Networking section when the schema doesn't describe one (databases): the hostname lives there too. */
 const NETWORKING: SchemaGroupMeta = { icon: "globe", description: "Private hostname other services reach it at.", docs: "20-service-settings.md#networking", order: 7 };
+
+/** A database's Image section (data/ImageSection): what it runs, switching it, changing the type. */
+const IMAGE: SchemaGroupMeta = { icon: "box", description: "The image it runs: switch it within the engine, or change the database type.", docs: "08-data-and-storage.md#image-and-type", order: 0 };
 
 /** Errors the user may be about to fix by typing on. */
 const settling = (s: string) => !s || s.endsWith("-");
@@ -90,7 +99,15 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
 
   const hasSchema = !!resource.configSchema?.properties && Object.keys(resource.configSchema.properties).length > 0;
   const dirty = changedKeys(saved, draft).filter((k) => k !== "sourceKind");
-  const schema = useMemo(() => resource.configSchema && withSourceSwitch(resource.configSchema, draft.sourceKind as SourceKind), [resource.configSchema, draft.sourceKind]);
+  const fn = resource.kind === "function"; // a function's Source is its own (functions/SourceSection.tsx, D121)
+  const fnView = useFunction(resource.id, fn).data;
+  const runner = useRunners(fn).data?.find((r) => r.id === fnView?.runner);
+  const isolate = fn && (runner?.tier || fnView?.spec.tier) === "isolate";
+  const invokePath = fnView?.invokePath ?? `/v1/functions/${resource.id}/invoke/`;
+  const schema = useMemo(
+    () => resource.configSchema && (fn ? withoutServiceSource(resource.configSchema) : withSourceSwitch(resource.configSchema, draft.sourceKind as SourceKind)),
+    [resource.configSchema, draft.sourceKind, fn],
+  );
   const errors = hasSchema ? validateAll(resource.configSchema!, draft) : {};
   const hostDirty = host !== savedHost;
   const auto = !host;
@@ -125,8 +142,16 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   };
 
   const publicCount = Array.isArray(draft.domains) ? draft.domains.length : 0;
-  const netSummary = `${shownHost}.internal${publicCount ? ` · ${publicCount} public` : ""}`;
-  const network = (
+  const netSummary = isolate ? (publicCount ? `${publicCount} public` : "No private hostname yet") : `${shownHost}.internal${publicCount ? ` · ${publicCount} public` : ""}`;
+  const network = isolate ? (
+    <div className="mb-3 flex min-h-7 items-center gap-2 text-xs">
+      <Info size={13} className="shrink-0 text-fg-subtle" aria-hidden />
+      <span className="min-w-0 flex-1 text-fg-subtle">
+        Isolate functions have no private hostname yet: call the public domain or <span className="font-mono text-[11px] break-all text-fg-muted select-all">{invokePath}</span>.
+      </span>
+      <CopyButton text={invokePath} what="invoke path" />
+    </div>
+  ) : (
     <div className="mb-3 flex flex-col gap-1">
       <Field
         label="Hostname"
@@ -231,8 +256,20 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
           value={draft}
           onChange={(v) => setDraft(v.sourceKind !== draft.sourceKind ? switchKind(v, v.sourceKind as SourceKind) : v)}
           showErrors={tried}
-          context={{ name: resource.name, httpPort: resource.httpPort, routeErrors: resource.routeErrors, routePorts: resource.routePorts, resourceId: resource.id }}
-          slots={{ Networking: { meta: NETWORKING, node: network, summary: netSummary } }}
+          context={{
+            name: resource.name,
+            httpPort: resource.httpPort,
+            routeErrors: resource.routeErrors,
+            routePorts: resource.routePorts,
+            resourceId: resource.id,
+            envId,
+            ...(fn ? { target: "function" as const, runner: runner?.component, isolate } : {}),
+          }}
+          slots={{
+            Networking: { meta: NETWORKING, node: network, summary: netSummary },
+            ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : {}),
+            ...(resource.kind === "database" ? { Image: { meta: IMAGE, node: <ImageSection envId={envId} resource={resource} />, summary: src?.image } } : {}),
+          }}
         />
         </HintMode>
       ) : (

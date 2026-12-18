@@ -147,3 +147,24 @@ func TestPlanOptions(t *testing.T) {
 		t.Fatal("no options should be nil")
 	}
 }
+
+func TestTargetOfFunctionSource(t *testing.T) {
+	git := &domain.Resource{Kind: domain.KindFunction, Name: "fn", Spec: []byte(`{"function":{"source":{"kind":"git","repo":"acme/fns","branch":"prod","path":"workers/hello.ts/"}}}`)}
+	tg, ok := targetOf(git)
+	if !ok || tg.Repo != "acme/fns" || tg.Branch != "prod" || !tg.AutoDeploy || len(tg.WatchPaths) != 1 || tg.WatchPaths[0] != "/workers/hello.ts" {
+		t.Fatalf("git function target %+v", tg)
+	}
+	ch := Changes{Paths: []string{"README.md"}}
+	if d := Decide(&sourcev1.SourceEvent{Type: sourcev1.EventType_EVENT_TYPE_PUSH, Ref: "refs/heads/prod", Commit: "abc"}, tg, "main", ch, nil); d.Deploy {
+		t.Errorf("a push that does not touch the function's path deployed it: %s", d.Reason)
+	}
+	off := &domain.Resource{Kind: domain.KindFunction, Spec: []byte(`{"function":{"source":{"kind":"build","repo":"acme/fns","rootDirectory":"edge","autoDeploy":false}}}`)}
+	if tg, ok := targetOf(off); !ok || tg.AutoDeploy || tg.RootDirectory != "edge" {
+		t.Fatalf("build function target %+v", tg)
+	}
+	for _, spec := range []string{`{"function":{"source":{"kind":"manual","repo":"acme/fns"}}}`, `{"function":{"files":[]}}`} {
+		if _, ok := targetOf(&domain.Resource{Kind: domain.KindFunction, Spec: []byte(spec)}); ok {
+			t.Errorf("%s follows a repository", spec)
+		}
+	}
+}

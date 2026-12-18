@@ -8,10 +8,13 @@ const colorVars: [string, Parameters<typeof getSetting>[0]][] = [
   ["--k-net-out", "ui.color.net_out"],
   ["--k-ram", "ui.color.ram"],
   ["--k-cpu", "ui.color.cpu"],
+  ["--k-disk-read", "ui.color.disk_read"],
+  ["--k-disk-write", "ui.color.disk_write"],
   ["--k-live", "ui.color.live"],
   ["--k-building", "ui.color.building"],
   ["--k-crashed", "ui.color.crashed"],
   ["--k-restarting", "ui.color.restarting"],
+  ["--k-paused", "ui.color.paused"],
   ["--k-queued", "ui.color.queued"],
   ["--k-old", "ui.color.old"],
   ["--k-selected", "ui.color.selected"],
@@ -25,6 +28,7 @@ function apply() {
   root.style.setProperty("--k-scale", String(getSetting("ui.layout.scale")));
   root.style.setProperty("--k-radius", String(getSetting("ui.layout.radius")));
   root.style.setProperty("--k-dur", String(1 / getSetting("ui.motion.speed")));
+  root.style.setProperty("--k-open-scale", String(getSetting("ui.motion.app_open_scale")));
   root.style.setProperty("--k-status-ring", `${getSetting("ui.canvas.node.status_ring")}px`);
   // Themes (P2b, src/styles/themes.css).
   root.style.setProperty("--k-light-mix", `${Math.round(getSetting("ui.theme.light.color_strength") * 100)}%`);

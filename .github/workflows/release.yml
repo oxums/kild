@@ -1,9 +1,15 @@
-# Releases with GoReleaser (.goreleaser.yaml).
+# Releases: built on Blacksmith, published to Cloudflare R2 (scripts/publish-r2.sh).
 #   pull request → snapshot build of every artifact, uploaded to the run (nothing published, unsigned)
-#   tag v*       → real release: binaries, .deb/.rpm, checksums, SBOMs (syft), keyless signature (cosign)
+#   tag v*       → real release: binaries, .deb/.rpm, checksums, SBOMs (syft), keyless signature
+#                  (cosign), uploaded to R2; installs and the self-updater pick it up from there.
 #
-# Versioning and the changelog move to release-please later (docs/14-dev-release.md); it will
-# create the v* tags this workflow reacts to.
+# The file name matters: install.sh and core/update verify signatures against
+# ".github/workflows/release.yml@refs/tags/v*". Don't rename it.
+#
+# Repository settings (Settings → Secrets and variables → Actions); how to get each:
+# site/src/content/docs/guides/releasing.mdx
+#   Variables: KILD_DOWNLOAD_URL (public bucket URL, e.g. https://dl.example.com), R2_BUCKET, R2_ACCOUNT_ID
+#   Secrets:   R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
 name: release
 
 on:
@@ -13,6 +19,7 @@ on:
     paths:
       - .goreleaser.yaml
       - .github/workflows/release.yml
+      - scripts/publish-r2.sh
       - cmd/**
       - go.mod
       - go.sum
@@ -36,30 +43,70 @@ defaults:
 
 jobs:
   goreleaser:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 30
     permissions:
-      contents: write # create the GitHub release
+      contents: read
       id-token: write # cosign keyless signing through GitHub's OIDC token
+    env:
+      KILD_DOWNLOAD_URL: ${{ vars.KILD_DOWNLOAD_URL }} # baked into the binary (.goreleaser.yaml ldflags)
     steps:
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # GoReleaser reads tags and history
+          fetch-depth: 0 # GoReleaser and the release notes read tags and history
       - uses: jdx/mise-action@v5 # go, bun, node, just and goreleaser at the pinned versions
       - name: Install web dependencies
-        if: hashFiles('web/package.json') != ''
         run: just web-install --frozen-lockfile
       - uses: anchore/sbom-action/download-syft@v0 # SBOMs (`sboms` in .goreleaser.yaml)
       - uses: sigstore/cosign-installer@v4 # signatures (`signs` in .goreleaser.yaml)
 
+      - name: Check the R2 settings
+        if: github.ref_type == 'tag'
+        env:
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          HAS_KEY: ${{ secrets.R2_ACCESS_KEY_ID != '' && secrets.R2_SECRET_ACCESS_KEY != '' }}
+        run: |
+          missing=""
+          [ -n "$KILD_DOWNLOAD_URL" ] || missing="$missing variable:KILD_DOWNLOAD_URL"
+          [ -n "$R2_BUCKET" ] || missing="$missing variable:R2_BUCKET"
+          [ -n "$R2_ACCOUNT_ID" ] || missing="$missing variable:R2_ACCOUNT_ID"
+          [ "$HAS_KEY" = true ] || missing="$missing secrets:R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY"
+          if [ -n "$missing" ]; then
+            echo "::error::Not set:$missing. Add them under Settings → Secrets and variables → Actions (site/src/content/docs/guides/releasing.mdx), then re-run this job."
+            exit 1
+          fi
+
       - name: Snapshot
         if: github.ref_type != 'tag'
         run: just release-snapshot
-      - name: Release
+      - name: Build and sign
         if: github.ref_type == 'tag'
-        run: goreleaser release --clean
+        run: goreleaser release --clean --skip=publish
+
+      - name: Publish to R2
+        if: github.ref_type == 'tag'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ github.ref_name }}
+          R2_BUCKET: ${{ vars.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          command -v aws >/dev/null || { curl -fsSL https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip -o /tmp/awscli.zip && unzip -q /tmp/awscli.zip -d /tmp && sudo /tmp/aws/install; }
+          sh scripts/publish-r2.sh
+
+      - name: Check the published release
+        if: github.ref_type == 'tag'
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          v=${VERSION#v}
+          for f in "v$v/SHA256SUMS" "v$v/kild_${v}_linux_amd64.tar.gz"; do
+            curl -fsSI "$KILD_DOWNLOAD_URL/$f" >/dev/null || { echo "::error::$KILD_DOWNLOAD_URL/$f is not reachable: is public access on for the bucket (R2 → bucket → Settings → Public access / Custom domain)?"; exit 1; }
+          done
+          echo "### Released kild $v" >> "$GITHUB_STEP_SUMMARY"
+          echo "Install: \`curl -fsSL $KILD_DOWNLOAD_URL/install.sh | sh\`" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v7

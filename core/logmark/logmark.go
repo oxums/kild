@@ -4,7 +4,7 @@
 // the line's marker field, so search, copy and export never see it.
 //
 //	[kild:blue] … [kild:gray]       the line's colour (Colors)
-//	[kild:step]                     purple, spinner and stopwatch until the next line
+//	[kild:step]                     purple, spinner and stopwatch until the next line, then gray
 //	[kild:estimated_wait:30]        countdown from 30 s, a spinner past 0, hidden by the next line
 //	[kild:healthcheck:300]          yellow, a bar of the 300 s left, hidden by the next line
 //	[kild:healthcheck:240/300]      the same, 240 s left of a 300 s budget

@@ -22,9 +22,15 @@
 // no running replica, asleep, the app refusing, an error, or not open because
 // no running deployment has it. Test connection (row button and context
 // menu) syncs the routes and connects to the port and the replicas behind it.
+//
+// Functions (target "function"): web domains go to the function's fetch
+// handler, not a port, so rows say "→ Function <runner>" and the forms have no
+// port field; isolate functions (f/deno, f/workerd) can't take TCP/UDP ports,
+// and their route errors come with port 0. Local-CA domains (.localhost…)
+// get the "isn't trusted yet" hint and Trust certificate… (./TrustCert.tsx).
 // shortcut: polls REST; switch to ingress.v1 RouteStatus.hosts once the router status is relayed live.
 import { useQuery } from "@tanstack/react-query";
-import { Activity, ArrowRight, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, Clock3, Copy, EthernetPort, ExternalLink, Info, Link, Pencil, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
+import { Activity, ArrowRight, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, Clock3, Copy, EthernetPort, ExternalLink, Globe, Info, Link, LockKeyhole, Pencil, Route, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useId, useState } from "react";
 import { api } from "@/api/api";
@@ -44,6 +50,13 @@ import { Switch } from "@/ui/switch";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Tip } from "@/ui/tooltip";
 import { TunnelDomainForm, TunnelDomainRow } from "@/router/Tunnels";
+import { DropdownMenu } from "@/ui/dropdown";
+import type { PublisherView } from "@/publishing/api";
+import { usePublishers } from "@/publishing/hooks";
+import { publisherOfEntry, relabel } from "@/publishing/logic";
+import { KIND_ICON, PublisherChip } from "@/publishing/PublisherChip";
+import { isInternalHost, isPlainHttpHost, showTrustHint, useLocalCa, useTrustProbe, type LocalCa } from "./local-ca";
+import { TrustChip, TrustPanel } from "./TrustCert";
 
 const HOST_RE = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
@@ -109,10 +122,13 @@ const STATE_WORD: Record<PortTest["state"], string> = { listening: "open", no_re
 const NOT_RUNNING = "Not open: no running deployment has this port. Deploy the change to open it; if it is deployed, the service is building, failed or stopped (see its Deployments). Test connection says which.";
 const PROXY_TIP =
   "PROXY protocol v2: each connection starts with a header carrying the player's real address, so the app sees it instead of the router's. Only for apps that expect it (Velocity, BungeeCord, nginx proxy_protocol, HAProxy accept-proxy): others reject the connection.";
-/** What the router says it can't serve of this entry (D78), if anything. */
-export function routeErrorOf(d: PublicDomain, errors: RouteError[] | undefined, servicePort?: number): string | undefined {
-  return errors?.find((e) => (isPort(d) ? e.kind === d.kind && e.port === d.publicPort : e.kind === "http" && e.port === (d.targetPort || servicePort)))?.message;
+/** What the router says it can't serve of this entry (D78), if anything. A function's web domains have no port: their errors come with port 0 (a process-tier function's may still carry its PORT). */
+export function routeErrorOf(d: PublicDomain, errors: RouteError[] | undefined, servicePort?: number, fn = false): string | undefined {
+  const to = d.targetPort || servicePort;
+  return errors?.find((e) => (isPort(d) ? e.kind === d.kind && e.port === d.publicPort : e.kind === "http" && (fn ? e.port === 0 || (!!to && e.port === to) : e.port === to)))?.message;
 }
+const FN_TIP = "Requests go to the function's fetch handler; functions have no port.";
+const FN_BUFFERED = " Requests are buffered: no streaming or WebSockets yet.";
 const urlOf = (d: PublicDomain) => (isPort(d) ? undefined : `https://${d.host.replace(/^\*\./, "")}`);
 const portName = (d: PublicDomain) => (d.kind === "udp" ? "UDP port" : "TCP proxy");
 /** A web domain sent to port, or following the service's PORT (no targetPort) when port is undefined. */
@@ -131,6 +147,19 @@ const portTitle = (d: PublicDomain, servicePort?: number) =>
       : `Follows the service's PORT${servicePort ? ` (${servicePort})` : ""}: set PORT in Variables to move it, or click to send this domain to another port.`;
 
 type Adding = null | "custom" | "tcp" | "udp" | "tunnel";
+/** A function's domains: its runner component (f/deno) and whether it is an isolate (buffered requests). */
+type FnTarget = { runner?: string; isolate?: boolean };
+
+/** "Function f/deno" where a service's row says "PORT 8080". */
+function FnTargetLabel({ fn }: { fn: FnTarget }) {
+  return (
+    <Tip content={FN_TIP + (fn.isolate ? FN_BUFFERED : "")}>
+      <span className="flex items-center gap-1">
+        Function{fn.runner && <span className="font-mono text-fg-muted">{fn.runner}</span>}
+      </span>
+    </Tip>
+  );
+}
 
 export function Domains({
   value,
@@ -140,11 +169,23 @@ export function Domains({
   routeErrors,
   routePorts,
   resourceId,
+  target,
+  runner,
+  isolate,
+  envId,
   disabled,
 }: {
   value: unknown;
   onChange: (v: PublicDomain[] | undefined) => void;
   serviceName: string;
+  /** The environment, for the publishers and their bases at its scope (D126). */
+  envId?: string;
+  /** "function": web domains go to its fetch handler, never a port. */
+  target?: "function";
+  /** The function's runner component (f/deno), shown on its rows. */
+  runner?: string;
+  /** An isolate function (f/deno, f/workerd): no TCP/UDP ports. */
+  isolate?: boolean;
   /** The service's PORT, where web domains without a target port go (undefined: older server). */
   servicePort?: number;
   /** What the router can't serve now (D78): shown on the matching rows. */
@@ -156,7 +197,14 @@ export function Domains({
   disabled?: boolean;
 }) {
   const list = Array.isArray(value) ? (value as PublicDomain[]) : [];
-  const base = useSetting("ui.forms.domains.base");
+  // Generate makes names under a publisher's base (D126): the default's unless the split menu picks another.
+  // Before GET /v1/publishing answers, the router's base (ui.forms.domains.base) stands in.
+  const pubs = usePublishers(envId ? { environmentId: envId } : {});
+  const base = pubs.base;
+  // TCP/UDP ports and custom domains stay on this server's router, whatever publishes generated names.
+  const routerBase = useSetting("ui.forms.domains.base");
+  const pubOf = (via?: string) => (via ? pubs.publishers.find((p) => p.via === via) : undefined);
+  const baseOf = (via?: string) => (via && pubs.loaded ? (pubOf(via)?.base ?? "") : base);
   const max = useSetting("ui.forms.domains.max");
   const maxCustom = useSetting("ui.forms.domains.max_custom");
   const maxGen = useSetting("ui.forms.domains.max_generated");
@@ -201,42 +249,90 @@ export function Domains({
     });
     if (ok) commit(list.filter((_, j) => j !== i));
   };
-  const newHost = () => {
+  const newHost = (under = base) => {
     const taken = new Set(list.map((d) => d.host));
     let host = "";
-    for (let n = 0; n < 8 && (!host || taken.has(host)); n++) host = generateDomain(serviceName, base, getSetting("ui.forms.domains.suffix_length"));
+    for (let n = 0; n < 8 && (!host || taken.has(host)); n++) host = generateDomain(serviceName, under, getSetting("ui.forms.domains.suffix_length"));
     return uniqueHost(host, taken); // also with no random suffix, a second generated domain gets its own host
   };
+  // The via a new generated domain carries: the picked publisher, else the default once the server said which (D126).
+  const viaFor = (via?: string): Pick<PublicDomain, "via"> => (via ? { via } : pubs.loaded ? { via: pubs.via } : {});
   // A template can add a domain before the server has a domain base: it waits with no host until filled here.
-  const fill = (i: number) => {
+  const fill = (i: number, via = list[i]!.via) => {
     const d = list[i]!;
-    put(i, { ...d, host: isPort(d) ? `${d.kind}.${base}` : newHost() }); // a port's host is shown through tcpHost, never stored resolved
+    // a port's host is shown through tcpHost, never stored resolved
+    put(i, isPort(d) ? { ...d, host: `${d.kind}.${routerBase}` } : { ...d, ...viaFor(via), host: newHost(baseOf(via)) });
   };
-  const generate = () => {
+  const generate = (via?: string) => {
     const pending = list.findIndex((d) => d.kind === "generated" && !d.host);
-    if (pending >= 0) return fill(pending);
-    commit([...list, { kind: "generated", host: newHost() }]);
+    if (pending >= 0) return fill(pending, via ?? list[pending]!.via);
+    commit([...list, { kind: "generated", host: newHost(baseOf(via)), ...viaFor(via) }]);
+  };
+  // "Publish via ▸": the same first label under another publisher's base; the old name stops answering once deployed.
+  const move = async (i: number, p: PublisherView) => {
+    const d = list[i]!;
+    const taken = new Set(list.filter((_, j) => j !== i).map((x) => x.host));
+    const host = uniqueHost(relabel(d.host, p.base), taken);
+    const ok = await confirm({
+      title: `Publish ${d.host.split(".")[0]} through ${p.name}?`,
+      body: `It becomes ${host}. ${d.host} stops answering once this change is deployed, so update any links, OAuth callbacks or webhooks that use it.`,
+      confirmLabel: `Move to ${p.name}`,
+      danger: true,
+    });
+    if (ok) put(i, { ...d, host, via: p.via });
   };
   // No publicPort: the server picks a free one from its pool and keeps it.
   const addPort = (kind: "tcp" | "udp", port: number, proxyProtocol?: boolean) => {
-    commit([...list, withProxy({ kind, host: `${kind}.${base}`, port }, !!proxyProtocol)]);
+    commit([...list, withProxy({ kind, host: `${kind}.${routerBase}`, port }, !!proxyProtocol)]);
     setAdding(null);
   };
+  /** The publishers as menu rows: the default ticked, those that can't make names disabled with why. */
+  const publisherEntries = (onPick: (p: PublisherView) => void, current?: string): MenuEntry[] =>
+    pubs.publishers.map((p) => ({
+      kind: "item" as const,
+      label: `${p.name}${p.via === pubs.via ? " (default)" : ""}`,
+      icon: KIND_ICON[p.kind],
+      checked: p.via === (current ?? pubs.via),
+      disabled: !p.base ? p.why || `${p.name} can't make names yet: set it up in Settings › Networking › Publishing.` : p.via === current ? "Already published through it" : !p.enabled ? `${p.name} is off: turn it on in Components first.` : ro,
+      onSelect: () => onPick(p),
+    }));
   const [testing, setTesting] = useState<number | null>(null); // the row whose connection test is open
+  const [trusting, setTrusting] = useState<number | null>(null); // the row whose Trust certificate panel is open
+  const fn = target === "function";
+  const ca = useLocalCa(list.some((d) => !isPort(d) && d.kind !== "tunnel")).data;
 
   const menu = (i: number): MenuEntry[] => {
     const d = list[i]!;
     const url = urlOf(d);
+    const site = !isPort(d) && d.kind !== "tunnel" && !!d.host;
+    const trust: MenuEntry[] = [
+      ...(site && isInternalHost(d.host, ca) && !d.host.startsWith("*.") ? [{ kind: "item" as const, label: "Trust certificate…", icon: LockKeyhole, onSelect: () => setTrusting(i) }] : []),
+      ...(site && isPlainHttpHost(d.host, ca) ? [{ kind: "item" as const, label: "Open over HTTP", icon: Globe, onSelect: () => window.open(`http://${d.host}`, "_blank", "noreferrer") }] : []),
+    ];
     const proxy: MenuEntry[] = d.kind === "tcp" ? [{ kind: "item", label: "PROXY protocol", icon: ShieldCheck, checked: !!d.proxyProtocol, disabled: ro, onSelect: () => put(i, withProxy(d, !d.proxyProtocol)) }] : [];
     const second: MenuEntry[] = isPort(d)
       ? [
           { kind: "item", label: "Test connection", icon: Activity, disabled: !resourceId ? "Save the service first" : !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => setTesting(i) },
           ...proxy,
         ]
-      : [{ kind: "item", label: "Open", icon: ExternalLink, disabled: url ? false : `A ${portName(d)} has no web page`, onSelect: () => window.open(url, "_blank", "noreferrer") }];
+      : [{ kind: "item", label: "Open", icon: ExternalLink, disabled: url ? false : `A ${portName(d)} has no web page`, onSelect: () => window.open(url, "_blank", "noreferrer") }, ...trust];
+    const cur = d.kind === "generated" && d.host ? publisherOfEntry(pubs.publishers, d.host, d.via) : undefined;
+    const via: MenuEntry[] =
+      d.kind === "generated" && d.host
+        ? [
+            {
+              kind: "submenu",
+              label: "Publish via",
+              icon: Route,
+              disabled: ro || (!pubs.loaded ? "Loading the publishers" : false),
+              items: publisherEntries((p) => void move(i, p), cur?.via ?? ""),
+            },
+          ]
+        : [];
     return [
       { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: isPort(d) && !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => void navigator.clipboard.writeText(label(d)) },
       ...second,
+      ...via,
       { kind: "separator" },
       { kind: "item", label: "Edit…", icon: Pencil, disabled: ro, onSelect: () => setEditing(i) },
       { kind: "item", label: "Delete…", icon: Trash2, danger: true, disabled: ro, onSelect: () => void remove(i) },
@@ -264,15 +360,20 @@ export function Domains({
                   editing={editing === i}
                   disabled={disabled}
                   taken={list.filter((_, j) => j !== i).map((x) => x.host)}
-                  cname={generated?.host ?? `${slugLabel(serviceName) || "app"}.${base}`}
+                  cname={generated?.host ?? `${slugLabel(serviceName) || "app"}.${routerBase}`}
+                  publisher={d.kind === "generated" ? (d.host ? publisherOfEntry(pubs.publishers, d.host, d.via) : pubOf(d.via)) : undefined}
                   servicePort={servicePort}
-                  problem={routeErrorOf(d, routeErrors, servicePort)}
+                  fn={fn ? { runner, isolate } : undefined}
+                  ca={ca}
+                  problem={routeErrorOf(d, routeErrors, servicePort, fn)}
                   port={portStateOf(d, routePorts)}
                   resourceId={resourceId}
                   testOpen={testing === i}
                   onTestOpen={(open) => setTesting(open ? i : null)}
+                  trustOpen={trusting === i}
+                  onTrustOpen={(open) => setTrusting(open ? i : null)}
                   onEdit={() => setEditing(i)}
-                  onFill={base.trim() ? () => fill(i) : undefined}
+                  onFill={(isPort(d) ? routerBase : baseOf(d.via)).trim() ? () => fill(i) : undefined}
                   onDone={(next) => {
                     setEditing(null);
                     if (next) put(i, next);
@@ -309,6 +410,7 @@ export function Domains({
               kind={adding}
               defPort={defPort}
               servicePort={servicePort}
+              fn={fn ? { runner, isolate } : undefined}
               taken={list.map((d) => d.host)}
               onCancel={() => setAdding(null)}
               onAdd={(host, port, proxyProtocol) => {
@@ -323,38 +425,75 @@ export function Domains({
       </AnimatePresence>
 
       <div className="flex flex-wrap gap-1.5">
-        <Button
-          size="sm"
-          icon={Zap}
-          disabled={disabled || !base.trim() || (!pendingGen && (full || genFull))}
-          title={
-            !base.trim()
-              ? "Set ui.forms.domains.base (a domain whose wildcard DNS points here) to generate domains"
-              : pendingGen
-                ? "Give the waiting generated domain its address"
-                : full || genFull
-                  ? `At the limit: raise ui.forms.domains.${full ? "max" : "max_generated"} in Settings › Networking`
-                  : gens.length
-                    ? "Another generated domain: it can go to the same port or its own"
-                    : undefined
-          }
-          onClick={generate}
-        >
-          Generate domain
-        </Button>
+        {/* A split button (NN/g "Split Buttons"): the label makes a name through the default publisher, the chevron picks another (D126). */}
+        <fieldset className="inline-flex shrink-0 rounded-sm" aria-label="Generate domain">
+          <Button
+            size="sm"
+            icon={Zap}
+            className="rounded-r-none"
+            disabled={disabled || !base.trim() || (!pendingGen && (full || genFull))}
+            title={
+              !base.trim()
+                ? (pubOf(pubs.via)?.why ?? "Set ui.forms.domains.base (a domain whose wildcard DNS points here) to generate domains")
+                : pendingGen
+                  ? "Give the waiting generated domain its address"
+                  : full || genFull
+                    ? `At the limit: raise ui.forms.domains.${full ? "max" : "max_generated"} in Settings › Networking`
+                    : gens.length
+                      ? "Another generated domain: it can go to the same port or its own"
+                      : pubs.loaded
+                        ? `Under ${base}, through ${pubOf(pubs.via)?.name ?? "the router"}`
+                        : undefined
+            }
+            onClick={() => generate()}
+          >
+            Generate domain
+          </Button>
+          {/* Always there (also before the publishers load), so the row never shifts. */}
+          <DropdownMenu
+            align="end"
+            entries={[
+              { kind: "label", label: "Generate a domain through" },
+              ...(pubs.loaded
+                ? publisherEntries((p) => generate(p.via))
+                : [{ kind: "item" as const, label: "Router", icon: KIND_ICON.router, checked: true, disabled: base.trim() ? ro : "Set ui.forms.domains.base first", onSelect: () => generate() }]),
+            ]}
+            trigger={
+              <Button
+                size="sm"
+                aria-label="Generate through another publisher"
+                title="Generate through another publisher"
+                icon={ChevronDown}
+                disabled={disabled || (!pendingGen && (full || genFull))}
+                className="w-6 rounded-l-none px-0 shadow-[0_1px_0_#ffffff0d_inset,0_0_0_1px_var(--color-line),-1px_0_0_0_var(--color-line)]"
+              />
+            }
+          />
+        </fieldset>
         <Button size="sm" icon={Link} disabled={disabled || full || custom.length >= maxCustom} aria-expanded={adding === "custom"} onClick={() => setAdding((a) => (a === "custom" ? null : "custom"))}>
           Custom domain
         </Button>
-        <Button size="sm" icon={EthernetPort} disabled={disabled || tcp.length >= maxTcp} aria-expanded={adding === "tcp"} onClick={() => setAdding((a) => (a === "tcp" ? null : "tcp"))}>
-          TCP proxy
-        </Button>
-        <Button size="sm" icon={ChevronsLeftRightEllipsis} disabled={disabled || tcp.length >= maxTcp} aria-expanded={adding === "udp"} onClick={() => setAdding((a) => (a === "udp" ? null : "udp"))}>
-          UDP port
-        </Button>
+        {/* An isolate function answers HTTP only: no raw TCP/UDP ports (existing ones still show, to delete). */}
+        {!(fn && isolate) && (
+          <>
+            <Button size="sm" icon={EthernetPort} disabled={disabled || tcp.length >= maxTcp} aria-expanded={adding === "tcp"} onClick={() => setAdding((a) => (a === "tcp" ? null : "tcp"))}>
+              TCP proxy
+            </Button>
+            <Button size="sm" icon={ChevronsLeftRightEllipsis} disabled={disabled || tcp.length >= maxTcp} aria-expanded={adding === "udp"} onClick={() => setAdding((a) => (a === "udp" ? null : "udp"))}>
+              UDP port
+            </Button>
+          </>
+        )}
         <Button size="sm" icon={Waypoints} disabled={disabled || full} aria-expanded={adding === "tunnel"} title="Publish a name through Cloudflare Tunnel or Tailscale, with no port open on this host (D88)" onClick={() => setAdding((a) => (a === "tunnel" ? null : "tunnel"))}>
           Through a tunnel
         </Button>
       </div>
+      {fn && (
+        <p className="flex items-start gap-1.5 text-2xs text-fg-subtle">
+          <Info size={12} className="mt-px shrink-0" aria-hidden />
+          <span className="min-w-0">Adding a domain publishes this function: it answers there even when Public is off.</span>
+        </p>
+      )}
 
       <AnimatePresence initial={false}>
         {limit && (
@@ -387,22 +526,36 @@ function DomainRow({
   taken,
   cname,
   servicePort,
+  fn,
+  ca,
   problem,
   port,
   resourceId,
   testOpen,
   onTestOpen,
+  trustOpen,
+  onTrustOpen,
   onEdit,
   onFill,
   onDone,
   onDelete,
+  publisher,
 }: {
   d: PublicDomain;
+  /** Generated domains: the publisher its name was made under (D126), shown as a glyph. */
+  publisher?: PublisherView;
   editing: boolean;
   disabled?: boolean;
   taken: string[];
   cname: string;
   servicePort?: number;
+  /** Set for a function's domains: they go to its handler, not a port. */
+  fn?: FnTarget;
+  /** The local CA (D125), for the trust hint on its domains. */
+  ca?: LocalCa;
+  /** The Trust certificate panel is open. */
+  trustOpen?: boolean;
+  onTrustOpen?: (open: boolean) => void;
   /** The router can't serve it (D78): what and how to fix it. */
   problem?: string;
   /** TCP/UDP: the port's state from the server (D98); undefined: no running deployment has it. */
@@ -460,6 +613,11 @@ function DomainRow({
           : (check.data?.message ?? "Waiting for DNS: create the record below.");
   const runTest = () => (testOpen ? test.refetch() : onTestOpen?.(true));
   const apex = d.host.replace(/^\*\./, "").split(".").length === 2;
+  // Local-CA trust (D125): probed once a web domain is served (not while it waits for DNS or an address).
+  const internal = !isP && d.kind !== "tunnel" && !pending && !d.host.startsWith("*.") && isInternalHost(d.host, ca);
+  const hintOn = useSetting("ui.forms.domains.trust_hint") && internal && !waiting && !editing;
+  const probe = useTrustProbe(d.host, hintOn || (internal && !!trustOpen));
+  const trustHint = showTrustHint(hintOn, probe.data);
 
   if (d.kind === "tunnel") return <TunnelDomainRow d={d} editing={editing} disabled={disabled} taken={taken} onEdit={onEdit} onDone={onDone} onDelete={onDelete} />;
   if (editing)
@@ -470,6 +628,7 @@ function DomainRow({
           initial={d}
           defPort={d.port ?? 0}
           servicePort={servicePort}
+          fn={fn}
           taken={taken}
           onCancel={() => onDone()}
           onAdd={(host, to, pp) => onDone(isPort(d) ? withProxy({ ...d, port: to }, d.kind === "tcp" && !!pp) : withTarget({ ...d, host: d.kind === "custom" ? host : d.host }, to))}
@@ -534,9 +693,13 @@ function DomainRow({
       </div>
       <div className="flex h-5 items-center gap-1 pl-6 text-2xs text-fg-subtle">
         <ArrowRight size={11} aria-hidden />
-        <button type="button" disabled={disabled} onClick={onEdit} className="rounded-xs hover:text-fg k-ring" title={portTitle(d, servicePort)}>
-          {isPort(d) || d.targetPort ? "Port" : "PORT"} <span className="font-mono text-fg-muted tabular">{isPort(d) ? d.port : (d.targetPort || servicePort || "")}</span>
-        </button>
+        {fn && !isP ? (
+          <FnTargetLabel fn={fn} />
+        ) : (
+          <button type="button" disabled={disabled} onClick={onEdit} className="rounded-xs hover:text-fg k-ring" title={portTitle(d, servicePort)}>
+            {isPort(d) || d.targetPort ? "Port" : "PORT"} <span className="font-mono text-fg-muted tabular">{isPort(d) ? d.port : (d.targetPort || servicePort || "")}</span>
+          </button>
+        )}
         {isPort(d) && <span>· {d.kind.toUpperCase()}</span>}
         {d.kind === "tcp" && d.proxyProtocol && (
           <Tip content={PROXY_TIP}>
@@ -564,8 +727,23 @@ function DomainRow({
             </button>
           </>
         )}
+        <TrustChip show={trustHint} open={!!trustOpen} onToggle={() => onTrustOpen?.(!trustOpen)} />
+        {/* Only when it isn't the plain router (the default says nothing); last on the line, so it moves nothing. */}
+        {d.kind === "generated" && publisher && publisher.kind !== "router" && <PublisherChip p={publisher} className="ml-auto" />}
       </div>
       <AnimatePresence initial={false}>
+        {internal && trustOpen && ca && (
+          <motion.div
+            key="trust"
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={spring}
+            className="overflow-hidden pl-6"
+          >
+            <TrustPanel host={d.host} ca={ca} trusted={probe.data} plainHttp={isPlainHttpHost(d.host, ca)} onCheck={() => probe.refetch()} onClose={() => onTrustOpen?.(false)} />
+          </motion.div>
+        )}
         {canTest && testOpen && (
           <motion.div
             key="test"
@@ -668,6 +846,7 @@ function AddForm({
   initial,
   defPort,
   servicePort,
+  fn,
   taken,
   onAdd,
   onCancel,
@@ -676,6 +855,8 @@ function AddForm({
   initial?: PublicDomain;
   defPort: number;
   servicePort?: number;
+  /** A function's web domain: no port field (it goes to the handler). */
+  fn?: FnTarget;
   taken: string[];
   /** port: undefined for a web domain that follows the service's PORT. proxyProtocol: TCP only. */
   onAdd: (host: string, port: number | undefined, proxyProtocol?: boolean) => void;
@@ -683,6 +864,7 @@ function AddForm({
 }) {
   // Web domains: the port is optional (empty = the service's PORT); TCP/UDP need one.
   const web = kind === "generated" || kind === "custom";
+  const noPort = web && !!fn;
   const [host, setHost] = useState(initial?.host ?? "");
   const [port, setPort] = useState(web ? String(initial?.targetPort || "") : String(initial?.port ?? defPort));
   const [tried, setTried] = useState(false);
@@ -691,7 +873,7 @@ function AddForm({
   const needsHost = kind === "custom";
   const hErr = needsHost ? hostError(host.trim().toLowerCase(), taken) : null;
   const p = Number(port);
-  const follows = web && port === "";
+  const follows = noPort || (web && port === "");
   const pErr = follows || portOk(p) ? null : web ? "Port 1–65535, or empty for the service's PORT" : "Port 1–65535";
   const submit = () => {
     setTried(true);
@@ -707,7 +889,7 @@ function AddForm({
     }
   };
   const err = tried ? (hErr ?? pErr) : null;
-  const portNote = web ? `Empty port: the service's PORT${servicePort ? ` (${servicePort})` : ""}.` : null;
+  const portNote = noPort ? "Requests go to the function's fetch handler." : web ? `Empty port: the service's PORT${servicePort ? ` (${servicePort})` : ""}.` : null;
   const note = err ?? ([kind === "custom" ? "You'll get the DNS record to create next." : null, portNote].filter(Boolean).join(" ") || null);
   return (
     <div className="flex flex-col gap-1">
@@ -720,6 +902,11 @@ function AddForm({
           </span>
         )}
         <ArrowRight size={12} className="shrink-0 text-fg-subtle" aria-hidden />
+        {noPort ? (
+          <span className="shrink-0 text-2xs text-fg-subtle">
+            <FnTargetLabel fn={fn!} />
+          </span>
+        ) : (
         <div className="relative w-[5.5rem] shrink-0">
           <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-2xs text-fg-subtle">Port</span>
           <Input
@@ -735,6 +922,7 @@ function AddForm({
             className="pl-10 tabular"
           />
         </div>
+        )}
         <Button size="xs" variant="ghost" onClick={onCancel} title="Esc">
           Cancel
         </Button>

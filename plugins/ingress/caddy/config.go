@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
+
 	"github.com/lu2000luk/kild/core/netx"
 	rules "github.com/lu2000luk/kild/core/router"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
@@ -38,6 +40,37 @@ func (c *Config) internalHost(h string) bool {
 		}
 	}
 	return c.PublicIssuer == "internal"
+}
+
+// plainHost reports whether a host is also served over plain HTTP, with no
+// redirect (plainHttpSuffixes: .localhost, a secure context over http).
+func (c *Config) plainHost(h string) bool {
+	h = strings.ToLower(h)
+	for _, s := range c.PlainHTTPSuffixes {
+		s = strings.ToLower(s)
+		if s != "" && (strings.HasSuffix(h, s) || h == strings.TrimPrefix(s, ".")) {
+			return true
+		}
+	}
+	return false
+}
+
+// alsoPlain is the part of a TLS route also served over plain HTTP: its
+// hosts under plainHttpSuffixes (nil: none). Caddy puts its HTTP→HTTPS
+// redirects after the routes with host matchers, so these win over them.
+func (c *Config) alsoPlain(rt *ingressv1.HttpRoute) *ingressv1.HttpRoute {
+	var hosts []string
+	for _, h := range rt.Hosts {
+		if c.plainHost(h) {
+			hosts = append(hosts, h)
+		}
+	}
+	if len(hosts) == 0 {
+		return nil
+	}
+	p := proto.Clone(rt).(*ingressv1.HttpRoute)
+	p.Hosts = hosts
+	return p
 }
 
 func tlsOff(rt *ingressv1.HttpRoute) bool {
@@ -113,8 +146,20 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 		sort.Strings(ids)
 		var routes []any
 		for _, id := range ids {
+			up := c.upstream(rt, liveEndpoints(rt.RuleTargets[id].GetEndpoints()))
+			if th := rt.RuleTargets[id].GetRequestHeaders(); len(th) > 0 && up["handler"] == "reverse_proxy" {
+				// The target's own headers (an isolate function's X-Kild-Function, D126) replace the route's and the client's.
+				set := obj{}
+				for k, v := range rt.RequestHeaders {
+					set[k] = []string{v}
+				}
+				for k, v := range th {
+					set[k] = []string{v}
+				}
+				up["headers"] = obj{"request": obj{"set": set}}
+			}
 			routes = append(routes, obj{"match": []any{obj{"vars": obj{ruleVar: []string{id}}}},
-				"handle": []any{c.upstream(rt, liveEndpoints(rt.RuleTargets[id].GetEndpoints()))}, "terminal": true})
+				"handle": []any{up}, "terminal": true})
 		}
 		final = obj{"handler": "subroute", "routes": append(routes, obj{"handle": []any{final}})}
 	}
@@ -181,8 +226,7 @@ func startingResponse(p *ingressv1.RoutePages) obj {
 		a.text = "Kild: {http.request.host} has no running deployment yet (" + literal(st) + "). Retry in " + ra + " seconds.\n"
 	case p.GetFailedHtml() != "":
 		a.html, a.retry = p.GetFailedHtml(), 0
-		a.json = `{"error":"deploy_failed"}`
-		a.text = "Kild: {http.request.host} has no running deployment: its latest deploy failed. Its owner can open the deploy's logs in Kild and deploy again.\n"
+		a.json, a.text = rules.DownAnswer(p.GetFailedState(), "{http.request.host}")
 	default:
 		a.html = p.GetDeployingHtml()
 		a.json = `{"error":"not_ready","state":"starting","retryAfter":` + ra + `}`
@@ -312,6 +356,12 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 		secure = append(secure, c.route(rt))
 		if er != nil {
 			secureErr = append(secureErr, er)
+		}
+		if p := c.alsoPlain(rt); p != nil {
+			plain = append(plain, c.route(p))
+			if er := errorRoute(p); er != nil {
+				plainErr = append(plainErr, er)
+			}
 		}
 		var names []string // what the uploaded certificate covers; other hosts keep automatic certificates
 		if rt.GetTls().GetMode() == ingressv1.TlsMode_TLS_MODE_PROVIDED {

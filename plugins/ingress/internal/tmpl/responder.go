@@ -1,6 +1,7 @@
 package tmpl
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"net/netip"
@@ -105,9 +106,55 @@ func (d *responder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/healthz":
 		w.WriteHeader(http.StatusNoContent)
 	default: // a route with no endpoints is sent here
-		w.Header().Set("Retry-After", "5")
-		http.Error(w, "Kild: this service has no running deployment yet.", http.StatusServiceUnavailable)
+		d.noEndpoints(w, r)
 	}
+}
+
+// noEndpoints answers a route with nothing to serve as n/caddy does
+// (startingResponse, D86): the building page while a deployment is on its
+// way, the deploy failed, crashed or paused page, else the starting page.
+// 503 with no-store, and Retry-After unless failed; programs get JSON or text.
+func (d *responder) noEndpoints(w http.ResponseWriter, r *http.Request) {
+	host := firstNonEmpty(r.Header.Get("X-Forwarded-Host"), r.Host)
+	var p *ingressv1.RoutePages
+	if t := d.table.Load(); t != nil {
+		if ri := t.match(host, r.URL.Path); ri != nil {
+			p = ri.rt.GetPages()
+		}
+	}
+	retry := p.GetRetryAfterSeconds()
+	if retry == 0 {
+		retry = 5
+	}
+	ra := strconv.Itoa(int(retry))
+	html, js, text := p.GetDeployingHtml(), `{"error":"not_ready","state":"starting","retryAfter":`+ra+`}`, "Kild: "+host+" has no running deployment yet (starting). Retry in "+ra+" seconds.\n"
+	switch {
+	case p.GetBuildingHtml() != "":
+		st := p.GetBuildingState()
+		html, js = p.GetBuildingHtml(), `{"error":"not_ready","state":`+strconv.Quote(st)+`,"retryAfter":`+ra+`}`
+		text = "Kild: " + host + " has no running deployment yet (" + st + "). Retry in " + ra + " seconds.\n"
+	case p.GetFailedHtml() != "":
+		html, ra = p.GetFailedHtml(), ""
+		js, text = rules.DownAnswer(p.GetFailedState(), host)
+	}
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	if ra != "" {
+		h.Set("Retry-After", ra)
+	}
+	accept := r.Header.Get("Accept")
+	switch {
+	case html != "" && (p.GetAllClients() && strings.Contains(accept, "text/html") || rules.IsBrowser(r.Header.Get("User-Agent"), accept)):
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		text = strings.NewReplacer("{{status}}", "503", "{{request_id}}", r.Header.Get("X-Request-Id")).Replace(html)
+	case strings.Contains(accept, "json"):
+		h.Set("Content-Type", "application/json")
+		text = js + "\n"
+	default:
+		h.Set("Content-Type", "text/plain; charset=utf-8")
+	}
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = io.WriteString(w, text)
 }
 
 func clientIP(r *http.Request) string {
@@ -212,11 +259,16 @@ func (d *responder) decide(w http.ResponseWriter, r *http.Request, router string
 	}
 	out := w.Header()
 	up := ""
+	var setReq map[string]string   // the chosen target's own headers (D126)
+	targetHdr := map[string]bool{} // every target's: only the router sets them, never the client
 	if ri.model != nil {
 		up = ri.model.Name
 		for _, tg := range ri.model.Targets {
 			if res.Service != "" && tg.ID == res.Service {
-				up = tg.Name
+				up, setReq = tg.Name, tg.SetRequest
+			}
+			for k := range tg.SetRequest {
+				targetHdr[http.CanonicalHeaderKey(k)] = true
 			}
 		}
 	}
@@ -229,6 +281,14 @@ func (d *responder) decide(w http.ResponseWriter, r *http.Request, router string
 	var removed []string
 	for i, name := range reqNames {
 		v, ok := res.RequestHeaders[name]
+		if targetHdr[name] {
+			v, ok = "", false
+		}
+		for k, tv := range setReq {
+			if http.CanonicalHeaderKey(k) == name {
+				v, ok = tv, true
+			}
+		}
 		if router == "nginx" {
 			out.Set("X-Kild-Req-"+strconv.Itoa(i), v)
 			continue

@@ -394,6 +394,7 @@ type Info struct {
 	CreatedAt     time.Time
 	Architectures []string
 	InUse         bool
+	Workloads     []string // kild.workload-id of the containers that use it
 }
 
 // List returns every image in the namespace, newest first.
@@ -409,7 +410,8 @@ func (s *Service) List(ctx context.Context) ([]Info, error) {
 	cs := s.o.Client.ContentStore()
 	out := make([]Info, 0, len(imgs))
 	for _, im := range imgs {
-		in := Info{Ref: im.Name, Digest: im.Target.Digest.String(), CreatedAt: im.CreatedAt, InUse: used[im.Name]}
+		ws, inUse := used[im.Name]
+		in := Info{Ref: im.Name, Digest: im.Target.Digest.String(), CreatedAt: im.CreatedAt, InUse: inUse, Workloads: ws}
 		if ps, err := images.Platforms(ctx, cs, im.Target); err == nil {
 			for _, p := range ps {
 				if p.OS == "linux" && !slices.Contains(in.Architectures, p.Architecture) {
@@ -426,15 +428,24 @@ func (s *Service) List(ctx context.Context) ([]Info, error) {
 	return out, nil
 }
 
-// inUse maps image names referenced by any container in the namespace.
-func (s *Service) inUse(ctx context.Context) (map[string]bool, error) {
+// labelWorkload is the workload id label c/container puts on its containers
+// (plugins/container/container/state.go).
+const labelWorkload = "kild.workload-id"
+
+// inUse maps the image names referenced by any container in the namespace to
+// those containers' workload ids (a container without one still counts).
+func (s *Service) inUse(ctx context.Context) (map[string][]string, error) {
 	cs, err := s.o.Client.ContainerService().List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	used := map[string]bool{}
+	used := map[string][]string{}
 	for _, c := range cs {
-		used[c.Image] = true
+		ws := used[c.Image]
+		if w := c.Labels[labelWorkload]; w != "" && !slices.Contains(ws, w) {
+			ws = append(ws, w)
+		}
+		used[c.Image] = ws
 	}
 	return used, nil
 }
@@ -452,7 +463,7 @@ func (s *Service) Remove(ctx context.Context, ref string) error {
 	if err != nil {
 		return err
 	}
-	if used[name] {
+	if _, ok := used[name]; ok {
 		return fmt.Errorf("%w: %s is used by a workload. Delete the workload first", ErrInUse, name)
 	}
 	if err := s.o.Client.ImageService().Delete(ctx, name, images.SynchronousDelete()); err != nil {
@@ -467,11 +478,12 @@ func (s *Service) Remove(ctx context.Context, ref string) error {
 // Prune deletes images that no workload uses, that are not in keep, and that
 // are older than minAge. Content shared with kept images stays (containerd's
 // garbage collector counts references). It returns what was (or, with
-// dryRun, would be) removed and the bytes their content takes.
-func (s *Service) Prune(ctx context.Context, keep []string, minAge time.Duration, dryRun bool) ([]string, uint64, error) {
+// dryRun, would be) removed, the bytes their content takes, and the images
+// kept because a workload uses them (with its workload ids).
+func (s *Service) Prune(ctx context.Context, keep []string, minAge time.Duration, dryRun bool) ([]string, uint64, []Info, error) {
 	list, err := s.List(ctx)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	kept := map[string]bool{}
 	for _, k := range keep {
@@ -482,19 +494,24 @@ func (s *Service) Prune(ctx context.Context, keep []string, minAge time.Duration
 	}
 	var removed []string
 	var bytes uint64
+	var used []Info
 	for _, in := range list {
-		if in.InUse || kept[in.Ref] || kept[in.Digest] || time.Since(in.CreatedAt) < minAge {
+		if in.InUse {
+			used = append(used, in)
+			continue
+		}
+		if kept[in.Ref] || kept[in.Digest] || time.Since(in.CreatedAt) < minAge {
 			continue
 		}
 		if !dryRun {
 			if err := s.o.Client.ImageService().Delete(ctx, in.Ref, images.SynchronousDelete()); err != nil && !errdefs.IsNotFound(err) {
-				return removed, bytes, fmt.Errorf("remove %s: %w", in.Ref, err)
+				return removed, bytes, used, fmt.Errorf("remove %s: %w", in.Ref, err)
 			}
 		}
 		removed = append(removed, in.Ref)
 		bytes += in.SizeBytes
 	}
-	return removed, bytes, nil
+	return removed, bytes, used, nil
 }
 
 // Explain turns common pull failures into what happened, why, and the fix.

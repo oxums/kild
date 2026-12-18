@@ -149,14 +149,18 @@ func (b *backend) run(w *workload, cmd string) (string, int32) {
 			return "", int32(code) //nolint:gosec // exit codes fit
 		}
 		var out strings.Builder
-		for part := range strings.SplitSeq(rest, "&&") { // a && b: stop at the first failure
-			text, code := b.run(w, strings.TrimSpace(part))
-			out.WriteString(text)
-			if code != 0 {
-				return out.String(), code
+		var code int32
+		for seq := range strings.SplitSeq(rest, ";") { // a; b: run both (the terminal's shell detection)
+			for part := range strings.SplitSeq(seq, "&&") { // a && b: stop at the first failure
+				var text string
+				text, code = b.run(w, strings.TrimSpace(part))
+				out.WriteString(text)
+				if code != 0 {
+					break
+				}
 			}
 		}
-		return out.String(), 0
+		return out.String(), code
 	}
 	if left, target, ok := strings.Cut(cmd, ">"); ok { // cmd > file: the write is what can fail (volumes.go)
 		target = strings.TrimSpace(strings.TrimLeft(target, ">")) // > and >>
@@ -219,6 +223,13 @@ func (b *backend) run(w *workload, cmd string) (string, int32) {
 		}
 		return sb.String(), 0
 	case "cat":
+		if len(fields) > 1 && fields[1] == "/etc/passwd" { // root's login shell: zsh when the image's name says so (core/terminal detection)
+			sh := "/bin/bash"
+			if strings.Contains(strings.ToLower(w.spec.GetImage().GetRef()), "zsh") {
+				sh = "/bin/zsh"
+			}
+			return "root:x:0:0:root:/root:" + sh + "\nnobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin\n", 0
+		}
 		if len(fields) > 1 && fields[1] == "package.json" {
 			return "{\n  \"name\": \"app\",\n  \"scripts\": { \"start\": \"node server.js\" }\n}\n", 0
 		}

@@ -2,7 +2,8 @@
 // then neighbours open instantly (and without animation) for
 // ui.feedback.tooltip_skip — the macOS / Radix "skip delay" pattern.
 import { Tooltip } from "@base-ui/react/tooltip";
-import type { ReactElement, ReactNode } from "react";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import { cn } from "@/lib/cn";
 import { useSetting } from "@/settings/store";
 import { Kbd } from "./kbd";
 
@@ -45,6 +46,33 @@ export function Tip({
             {content}
             {shortcut && <Kbd keys={shortcut} className="-mr-0.5" />}
           </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+/**
+ * Text cut off with an ellipsis (or a line clamp) that shows itself whole on
+ * hover — only when it is actually cut off. For errors and messages in rows:
+ * the full text is one hover away, selectable, and the row never grows.
+ */
+export function Truncated({ as: Tag = "span", className, children }: { as?: "span" | "p" | "div"; className?: string; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  const [open, setOpen] = useState(false);
+  const cut = () => !!ref.current && (ref.current.scrollWidth > ref.current.clientWidth || ref.current.scrollHeight > ref.current.clientHeight);
+  return (
+    <Tooltip.Root open={open} onOpenChange={(o) => setOpen(o && cut())}>
+      <Tooltip.Trigger
+        ref={(el: HTMLElement | null) => {
+          ref.current = el;
+        }}
+        render={<Tag className={cn("truncate", className)} />}>
+        {children}
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={8} className="z-50">
+          <Tooltip.Popup className={cn(tipPopupClass, "block max-w-[min(32rem,90vw)] select-text break-words whitespace-pre-wrap")}>{children}</Tooltip.Popup>
         </Tooltip.Positioner>
       </Tooltip.Portal>
     </Tooltip.Root>

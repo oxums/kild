@@ -24,6 +24,20 @@ After the agent restarts on the new version it must stay up this long without re
 | Scopes | instance |
 | Environment | `KILD_UPDATE_AGENT_SETTLE` |
 
+### `update.auto`
+
+**Install updates automatically**
+
+Which newer releases the background check installs by itself, with the same health check and automatic rollback as the Update button. off: only notify. patch: x.y.Z fixes only. minor: also x.Y.0 releases. all: also new major versions. A release that failed and was rolled back is not retried.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"patch"` |
+| Options | `off`, `patch`, `minor`, `all` |
+| Scopes | instance |
+| Environment | `KILD_UPDATE_AUTO` |
+
 ### `update.backups.keep`
 
 **Database copies to keep**
@@ -42,7 +56,7 @@ Pre-update database copies kept in &lt;data>/backups; older ones the updater mad
 
 **Release base URL** · _advanced_
 
-Where releases are downloaded from: &lt;base>/v&lt;version>/kild_&lt;version>_linux_&lt;arch>.tar.gz with SHA256SUMS next to it, and &lt;base>/&lt;channel>.txt naming each channel's version. Empty: GitHub releases. Point it at a mirror or an R2/S3 bucket. Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
+Where releases are downloaded from: &lt;base>/v&lt;version>/kild_&lt;version>_linux_&lt;arch>.tar.gz with SHA256SUMS next to it, and &lt;base>/&lt;channel>.txt naming each channel's version. Empty: the download site this build was published to (GitHub releases for builds without one). Point it at a mirror or an R2/S3 bucket. Read from the environment only (the systemd units; install.sh writes it), never from instance.yaml or the dashboard, because root acts on it.
 
 | | |
 |---|---|
@@ -69,7 +83,7 @@ Which releases this instance is offered. stable: tested releases. beta: release 
 
 **Check for updates**
 
-Look for a newer release in the background and show a notice. Nothing is installed without an admin's click.
+Look for a newer release in the background and show a notice. Whether it is also installed by itself is update.auto.
 
 | | |
 |---|---|
@@ -117,7 +131,7 @@ Regular expression the keyless signing certificate's identity must match. Read f
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"^https://github.com/lu2000luk/kild/\\.github/workflows/release\\.ya?ml@refs/tags/v.*$"` |
+| Default | `"^https://github.com/oxums/kild/\\.github/workflows/release\\.ya?ml@refs/tags/v.*$"` |
 | Scopes | instance |
 | Environment | `KILD_UPDATE_COSIGN_IDENTITY` |
 
@@ -197,7 +211,7 @@ owner/name of the repository whose releases are used when update.base_url is emp
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"lu2000luk/kild"` |
+| Default | `"oxums/kild"` |
 | Scopes | instance |
 | Environment | `KILD_UPDATE_GITHUB_REPO` |
 
@@ -257,6 +271,21 @@ auto: verify the cosign signature of SHA256SUMS when cosign is installed and the
 | Options | `auto`, `require`, `off` |
 | Scopes | instance |
 | Environment | `KILD_UPDATE_SIGNATURE` |
+
+### `update.stable_delay`
+
+**Wait before offering a stable release**
+
+On the stable channel, a release is offered (and installed automatically, see update.auto) only once it has been out this long, so early problems are found and fixed first. If two come out close together, each waits its own time: the older one is offered first. The beta and nightly channels get every release at once. 0: no wait.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `172800000` |
+| Unit | ms |
+| Range | 0 – 2.592e+09 |
+| Scopes | instance |
+| Environment | `KILD_UPDATE_STABLE_DELAY` |
 
 ### `update.work_dir`
 

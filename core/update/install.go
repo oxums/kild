@@ -40,7 +40,7 @@ func Discover(ctx context.Context, sys System, name string) (Install, error) {
 	out, err := sys.Systemctl(ctx, "show", name+".service", "--no-pager", "-p", "LoadState", "-p", "ExecStart", "-p", "Environment", "-p", "User")
 	if err != nil {
 		return Install{}, &Error{Code: CodeNoSystemd, Err: err, What: "cannot ask systemd about " + name + ".service", Why: err.Error(),
-			Fix: "updates need a systemd install made by install.sh; reinstall with: curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh"}
+			Fix: "updates need a systemd install made by install.sh; reinstall with: curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh"}
 	}
 	in, err := parseUnit(name, out)
 	if err != nil {
@@ -70,7 +70,7 @@ func parseUnit(name, out string) (Install, error) {
 	if props["LoadState"] != "loaded" {
 		return in, &Error{Code: CodeNotInstalled, What: "kild is not installed as " + name + ".service",
 			Why: "systemd has no unit called " + name + " (LoadState " + props["LoadState"] + ")",
-			Fix: "pass the name you installed with (sudo kild update --name <name>), or install: curl -fsSL https://raw.githubusercontent.com/lu2000luk/kild/master/scripts/install.sh | sh"}
+			Fix: "pass the name you installed with (sudo kild update --name <name>), or install: curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh"}
 	}
 	// ExecStart={ path=/usr/local/bin/kild ; argv[]=/usr/local/bin/kild server --data /var/lib/kild ; ... }
 	if _, rest, ok := strings.Cut(props["ExecStart"], "argv[]="); ok {

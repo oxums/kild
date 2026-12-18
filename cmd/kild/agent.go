@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -160,9 +161,9 @@ func agentImagesCmd(cfgPath *string) *cobra.Command {
 				return json.NewEncoder(cmd.OutOrStdout()).Encode(res.Msg.Images)
 			}
 			w := tabwriter.NewWriter(cmd.OutOrStdout(), 2, 4, 2, ' ', 0)
-			_, _ = fmt.Fprintln(w, "IMAGE\tSIZE\tCREATED\tIN USE")
+			_, _ = fmt.Fprintln(w, "IMAGE\tSIZE\tCREATED\tIN USE\tNAMESPACE")
 			for _, im := range res.Msg.Images {
-				_, _ = fmt.Fprintf(w, "%s\t%.1f MB\t%s\t%v\n", im.Ref, float64(im.SizeBytes)/1e6, time.UnixMilli(im.CreatedAtMs).Format(time.DateTime), im.InUse)
+				_, _ = fmt.Fprintf(w, "%s\t%.1f MB\t%s\t%v\t%s\n", im.Ref, float64(im.SizeBytes)/1e6, time.UnixMilli(im.CreatedAtMs).Format(time.DateTime), im.InUse, cmp.Or(im.Namespace, "-"))
 			}
 			return w.Flush()
 		},
@@ -185,6 +186,7 @@ func agentImagesCmd(cfgPath *string) *cobra.Command {
 		},
 	}
 	pull.Flags().StringVar(&arch, "arch", "", "amd64, arm64 or riscv64 (default: this node's)")
+	var ns string
 	rm := &cobra.Command{
 		Use: "rm <ref>", Short: "Remove an image no workload uses", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -192,15 +194,18 @@ func agentImagesCmd(cfgPath *string) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			_, err = cl.Agent.RemoveImage(cmd.Context(), connect.NewRequest(&agentv1.RemoveImageRequest{Ref: args[0]}))
+			_, err = cl.Agent.RemoveImage(cmd.Context(), connect.NewRequest(&agentv1.RemoveImageRequest{Ref: args[0], Namespace: ns}))
 			return err
 		},
 	}
+	rm.Flags().StringVar(&ns, "namespace", "", "the containerd namespace `ls` shows (a sandbox image's); default: the agent's own")
 	var dry bool
 	var keep []string
 	var minAge time.Duration
 	prune := &cobra.Command{
 		Use: "prune", Short: "Remove images no workload uses (older than image.gc.min_age)",
+		Long: "Removes the images no service or sandbox uses, older than image.gc.min_age, in the agent's containerd namespace and in those of its " +
+			"c/container and c/gvisor instances (where sandboxes' images live). Images a workload uses are kept and listed with who uses them.",
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cl, err := dialAgent(*cfgPath)
 			if err != nil {
@@ -217,7 +222,18 @@ func agentImagesCmd(cfgPath *string) *cobra.Command {
 			for _, r := range res.Msg.Removed {
 				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %s\n", verb, r)
 			}
-			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %d images, about %.1f MB\n", verb, len(res.Msg.Removed), float64(res.Msg.ReclaimedBytes)/1e6)
+			for _, im := range res.Msg.InUse {
+				where := ""
+				if im.Namespace != "" {
+					where = " (namespace " + im.Namespace + ")"
+				}
+				who := "a workload"
+				if len(im.Workloads) > 0 {
+					who = strings.Join(im.Workloads, ", ") // a sandbox's workload id is its sandbox id
+				}
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "kept %s%s: used by %s; delete or redeploy it first to free this image\n", im.Ref, where, who)
+			}
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "%s %d images, about %.1f MB; kept %d in use\n", verb, len(res.Msg.Removed), float64(res.Msg.ReclaimedBytes)/1e6, len(res.Msg.InUse))
 			return nil
 		},
 	}

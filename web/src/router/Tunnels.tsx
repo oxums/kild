@@ -16,7 +16,7 @@ import { Button, IconButton } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { Input } from "@/ui/input";
 import { Select } from "@/ui/select";
-import { Tip } from "@/ui/tooltip";
+import { Tip, Truncated } from "@/ui/tooltip";
 
 export const exposuresKey = ["ingress.exposures"] as const;
 export const useExposures = () => useQuery({ queryKey: exposuresKey, queryFn: () => egressApi.exposures(), staleTime: 15_000 });
@@ -219,7 +219,7 @@ function ExposureCard({ x }: { x: Exposure }) {
           >
             <span className={cn("size-1.5 shrink-0 rounded-full", r.state === "ready" ? "bg-live" : r.state === "error" ? "bg-danger" : "bg-warning")} />
             <span className="truncate font-mono">{r.publicUrls?.join(", ") || r.routeId}</span>
-            {r.message && <span className="truncate text-2xs text-fg-muted">{r.message}</span>}
+            {r.message && <Truncated className="text-2xs text-fg-muted">{r.message}</Truncated>}
           </div>
         ))
       )}

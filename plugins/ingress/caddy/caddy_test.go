@@ -454,3 +454,114 @@ func TestBadRoutesDoNotBlockTheRest(t *testing.T) {
 		}
 	}
 }
+
+// TestPlainHTTPForLocalhost: hosts under plainHttpSuffixes answer over plain
+// HTTP too (Caddy's automatic redirect comes after our routes), others are
+// still redirected to HTTPS, and GetStatus hands out the local CA.
+func TestPlainHTTPForLocalhost(t *testing.T) {
+	c := &Config{HTTPPort: 80, HTTPSPort: 443, PublicIssuer: "acme", ACMECA: "https://acme.example/dir", InternalSuffixes: []string{".localhost"},
+		PlainHTTPSuffixes: []string{".localhost"}, DialTimeoutMillis: 1000, LogLevel: "INFO"}
+	out, err := c.caddyJSON(&ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{{Id: "fn:fn", Hosts: []string{"fn.localhost", "fn.example.com"},
+		Endpoints: []*ingressv1.Endpoint{{Address: "127.0.0.1:4100", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE}}}}}, "/data/caddy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Apps struct {
+			HTTP struct {
+				Servers map[string]struct {
+					Routes []struct {
+						Match []struct{ Host []string }
+					}
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(out, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	hostsOf := func(srv string) (hs []string) {
+		for _, r := range cfg.Apps.HTTP.Servers[srv].Routes {
+			for _, m := range r.Match {
+				hs = append(hs, m.Host...)
+			}
+		}
+		return hs
+	}
+	if got := hostsOf("kild_http"); strings.Join(got, ",") != "fn.localhost" {
+		t.Errorf("kild_http hosts %v: want only the .localhost one", got)
+	}
+	if got := hostsOf("kild_https"); strings.Join(got, ",") != "fn.localhost,fn.example.com" {
+		t.Errorf("kild_https hosts %v", got)
+	}
+	if s := string(out); !strings.Contains(s, `"issuers":[{"module":"internal"}],"subjects":["fn.localhost"]`) {
+		t.Errorf("fn.localhost not in the internal issuer policy:\n%s", s)
+	}
+
+	// Live: http://web.localhost answers 200, http://api.localhost.test still gets 308.
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "plain "+r.Host) }))
+	defer backend.Close()
+	raw, httpPort, _ := testConfig(t, map[string]any{"plainHttpSuffixes": []string{".localhost"}, "internalSuffixes": []string{".localhost", ".test"}})
+	r := startRouter(t, raw)
+	ep := []*ingressv1.Endpoint{{Address: strings.TrimPrefix(backend.URL, "http://"), State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1}}
+	snap := &ingressv1.RouteSnapshot{Generation: 1, HttpRoutes: []*ingressv1.HttpRoute{{Id: "web", Hosts: []string{"web.localhost", "web.test"}, Endpoints: ep}}}
+	if _, err := r.ApplyRoutes(context.Background(), connect.NewRequest(&ingressv1.ApplyRoutesRequest{Snapshot: snap})); err != nil {
+		t.Fatal(err)
+	}
+	waitReady(t, r, "web", 30*time.Second)
+	hc := localClient(nil)
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := hc.Get("http://web.localhost:" + itoa(httpPort) + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != 200 || !strings.HasPrefix(string(body), "plain web.localhost") {
+		t.Errorf("http://web.localhost: %d %q, want 200 from the app", res.StatusCode, body)
+	}
+	if res, err := hc.Get("http://web.test:" + itoa(httpPort) + "/"); err != nil || res.StatusCode != http.StatusPermanentRedirect {
+		t.Errorf("http://web.test: %v %v, want Caddy's 308 to HTTPS", res, err)
+	}
+	st, err := r.GetStatus(context.Background(), connect.NewRequest(&ingressv1.GetStatusRequest{}))
+	if err != nil || !strings.Contains(st.Msg.LocalCaPem, "BEGIN CERTIFICATE") || !st.Msg.AllInternal || len(st.Msg.PlainHttpSuffixes) != 1 {
+		t.Errorf("status: local CA %q, all internal %v, plain %v (%v)", st.Msg.GetLocalCaPem(), st.Msg.GetAllInternal(), st.Msg.GetPlainHttpSuffixes(), err)
+	}
+}
+
+// TestCrashedRouteConfig: a crashed service keeps its route with no
+// endpoints; Caddy answers it with the crashed page (and text to programs),
+// over HTTPS and, for a .localhost host, plain HTTP too (D125).
+func TestCrashedRouteConfig(t *testing.T) {
+	c := &Config{HTTPPort: 80, HTTPSPort: 443, PublicIssuer: "acme", ACMECA: "https://acme.example/dir", InternalSuffixes: []string{".localhost"},
+		PlainHTTPSuffixes: []string{".localhost"}, DialTimeoutMillis: 1000, LogLevel: "INFO"}
+	out, err := c.caddyJSON(&ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{{Id: "res_cp:3923", Hosts: []string{"cp.kild.localhost"},
+		Pages: &ingressv1.RoutePages{DeployingHtml: "<p>starting</p>", FailedHtml: "<p>crashed page</p>", FailedState: "crashed"}}}}, "/data/caddy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Apps struct {
+			HTTP struct {
+				Servers map[string]json.RawMessage
+			}
+		}
+	}
+	if err := json.Unmarshal(out, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, srv := range []string{"kild_http", "kild_https"} {
+		s := string(cfg.Apps.HTTP.Servers[srv])
+		for _, want := range []string{`"cp.kild.localhost"`, "crashed page", "has no running deployment: it crashed", `"status_code":503`} {
+			if !strings.Contains(s, want) {
+				t.Errorf("%s lacks %s:\n%s", srv, want, s)
+			}
+		}
+		if strings.Contains(s, "<p>starting</p>") {
+			t.Errorf("%s serves the starting page for a crashed service", srv)
+		}
+	}
+	if s := string(out); !strings.Contains(s, `"subjects":["cp.kild.localhost"]`) {
+		t.Errorf("no certificate policy for the crashed service's host:\n%s", s)
+	}
+}

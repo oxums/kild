@@ -1,6 +1,6 @@
 // When Run now, Sleep now and Wake now are possible, and why not (the reason
 // is shown on the disabled menu entry, palette row and button).
-import type { Resource } from "@/api/types";
+import type { DeploymentState, Resource } from "@/api/types";
 import { stateLabel } from "@/ui/status";
 
 /** The service's cron schedule, or "" when it runs always-on. */
@@ -38,4 +38,56 @@ export function cannotWake(r: Resource | undefined): string | false {
   if (r.status?.state !== "sleeping") return "It isn't sleeping";
   if (isWaking(r)) return "Already waking up";
   return false;
+}
+
+// ---- pause / resume (a service or function stopped by hand; only Resume starts it) ----
+
+const pausable = (r: Resource) => r.kind === "service" || r.kind === "function";
+
+/** Paused, and a resume is under way (ours, "Resuming: …", while Resume waits for it to serve). */
+export const isResuming = (r: Resource | undefined) => r?.status?.state === "paused" && /^resuming/i.test(r.status.message ?? "");
+
+export function cannotPause(r: Resource | undefined): string | false {
+  if (!r) return "Select a service first";
+  if (!pausable(r)) return "Only services and functions can be paused";
+  if (isCron(r)) return "A cron job has no process to pause: it only runs on its schedule";
+  const s = r.status;
+  if (!s) return "Not deployed yet";
+  if (s.state === "paused") return "Already paused";
+  if (s.restarting) return "Wait for the restart to finish";
+  if (s.state !== "active" && s.state !== "sleeping") return `Only a running service can be paused (this one is ${stateLabel(s.state).replace(/…$/, "").toLowerCase()})`;
+  return false;
+}
+
+export function cannotResume(r: Resource | undefined): string | false {
+  if (!r) return "Select a service first";
+  if (r.status?.state !== "paused") return "It isn't paused";
+  if (isResuming(r)) return "Already resuming";
+  return false;
+}
+
+/** Which of Pause or Resume a deployment offers (sheet button, card menu), or none when it never served. */
+export function pauseModeOf(state: DeploymentState): "pause" | "resume" | null {
+  if (state === "paused") return "resume";
+  return state === "active" || state === "sleeping" ? "pause" : null;
+}
+
+/**
+ * The deployment sheet's Pause/Resume button for `d`: Resume on the paused deployment,
+ * Pause on the serving one, a disabled Pause (with why) on any other; none for kinds
+ * that can't pause (databases, cron jobs).
+ */
+export function pauseButtonOf(d: { state: DeploymentState }, r: Resource | undefined): { mode: "pause" | "resume"; disabled: string | false } | null {
+  if (!r || !pausable(r) || isCron(r)) return null;
+  const mode = pauseModeOf(d.state);
+  // Resume asks the server only about the resource: a deploy that landed paused is resumable too.
+  if (mode === "resume") return { mode, disabled: isResuming(r) ? "Already resuming" : false };
+  if (mode === "pause") return { mode, disabled: cannotPause(r) };
+  return { mode: "pause", disabled: "Only the live deployment can be paused" };
+}
+
+/** The sheet's paused callout: the server's "Paused by …" (or why a deploy landed paused), and that new deploys stay paused. */
+export function pausedNote(message?: string): string {
+  const m = message?.trim().replace(/\.?$/, ".") || "Paused.";
+  return /resume it/i.test(m) ? m : `${m} It serves a “Paused” page, and new deploys stay paused until you resume.`;
 }

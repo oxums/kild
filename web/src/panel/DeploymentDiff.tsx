@@ -20,7 +20,7 @@ import { errorText } from "./ops";
 
 export type DiffBase = "previous" | "live";
 
-const LIVE = new Set(["active", "sleeping"]);
+const LIVE = new Set(["active", "sleeping", "paused"]);
 
 /** The deployment `d` is compared with: the one created just before it, or the live one. */
 export function diffBase(d: Deployment, all: readonly Deployment[], base: DiffBase): Deployment | undefined {

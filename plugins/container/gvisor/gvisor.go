@@ -34,7 +34,9 @@ import (
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/container/container"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 const ID = "c/gvisor"
@@ -54,7 +56,7 @@ type Config struct {
 
 // gvisorProps are added to c/container's schema.
 const gvisorProps = `{
-  "runsc": {"type": "string", "default": "runsc", "title": "runsc binary", "description": "Name on PATH or absolute path of gVisor's runsc. Install: https://gvisor.dev/docs/user_guide/install/ (apt-get install -y runsc from gVisor's apt repository).", "x-ui": {"group": "gVisor", "order": 1}},
+  "runsc": {"type": "string", "default": "runsc", "title": "runsc binary", "description": "Name on PATH or absolute path of gVisor's runsc. Install it with the command the add form shows for this host (gVisor's apt repository on Debian and Ubuntu, its release binary elsewhere): https://gvisor.dev/docs/user_guide/install/", "x-ui": {"group": "gVisor", "order": 1}},
   "platform": {"type": "string", "default": "auto", "enum": ["auto", "systrap", "kvm", "ptrace"], "title": "Platform",
     "description": "How the sandbox intercepts system calls. auto: kvm when /dev/kvm can be opened, else systrap (works on any VPS, no virtualisation needed). ptrace is the slow fallback for old kernels.", "x-ui": {"group": "gVisor", "order": 2}},
   "overlay": {"type": "string", "default": "root:self", "enum": ["root:self", "root:memory", "none"], "title": "Root filesystem overlay",
@@ -110,7 +112,8 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			DocsURL:        "https://gvisor.dev/docs/",
 			Contracts:      map[string][]string{"container": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: false,
-			Provides: []string{"netns", "exec.tty", "restart-survival", "volume.dir", "checkpoint", "sandbox"},
+			Provides:     []string{"netns", "exec.tty", "restart-survival", "volume.dir", "checkpoint", "sandbox"},
+			Requirements: []require.Requirement{hostreq.Runsc, hostreq.Containerd},
 		},
 		Runtime:      g.runtime,
 		Capabilities: g.capabilities,
@@ -135,10 +138,7 @@ func (g *gv) runtime(ctx context.Context, _ container.Config, raw json.RawMessag
 	}
 	runsc, err := exec.LookPath(firstOf(c.Runsc, "runsc"))
 	if err != nil {
-		return "", fmt.Errorf("runsc (gVisor) is not installed or not on PATH (%w). Install it from gVisor's apt repository: "+
-			"curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg && "+
-			"echo \"deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main\" | sudo tee /etc/apt/sources.list.d/gvisor.list && "+
-			"sudo apt-get update && sudo apt-get install -y runsc (other systems: https://gvisor.dev/docs/user_guide/install/), or set runsc to its absolute path", err)
+		return "", fmt.Errorf("runsc (gVisor) is not installed or not on PATH (%w). %s; or set runsc to its absolute path", err, hostreq.Runsc.Fix())
 	}
 	if runsc, err = filepath.Abs(runsc); err != nil {
 		return "", err

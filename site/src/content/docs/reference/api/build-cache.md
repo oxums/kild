@@ -22,6 +22,7 @@ Operation id `remove-node-image` · token or session
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `ref` | query | `string` | yes | The image reference, as listed. |
+| `namespace` | query | `string` |  | Its namespace, as listed (a sandbox image's). Empty: the agent's own. |
 
 ### Responses
 
@@ -59,7 +60,7 @@ POST /v1/cache/images/prune
 
 Operation id `prune-node-images` · token or session
 
-Keeps images a workload uses and those pulled within cache.images.prune_min_age. Rolling back to a removed image pulls it again.
+Keeps images a service or sandbox uses and those pulled within cache.images.prune_min_age. Rolling back to a removed image pulls it again. It lists what goes first, then removes the images one by one: each step is sent as an images.prune event (ImagePruneProgress) on the instance topic, to admins. One prune runs at a time (409 prune_running); it carries on if the request is closed.
 
 ### Request body
 

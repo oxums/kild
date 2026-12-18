@@ -1,7 +1,8 @@
 // Test-invoke: run the deployed function with an HTTP request, a schedule
 // firing or a queue batch, and see what it answered (status, headers, body,
 // its first log lines). Nothing touches the real queue or schedule. Like the
-// AWS Lambda console's test events, plus "Copy as curl".
+// AWS Lambda console's test events, plus "Copy as curl". WebSocket mode
+// (SocketPanel) connects to the function and keeps a live transcript.
 import { Play, Terminal } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
@@ -18,29 +19,58 @@ import { Select } from "@/ui/select";
 import { toast } from "@/ui/toast";
 import { functionsApi, type FunctionTestResult, type FunctionView, type Spec, type Trigger } from "./api";
 import { curlOf, parseHeaders, parseMessages, toneOf, triggersOf } from "./logic";
+import { SocketPanel } from "./SocketPanel";
+
+/** What the Test tab runs: a trigger, or a WebSocket session. */
+export type TestKind = Trigger | "websocket";
 
 export interface TestState {
-  trigger: Trigger;
+  trigger: TestKind;
   method: string;
   path: string;
   headers: string;
   body: string;
   messages: string;
   cron: string;
+  /** WebSocket subprotocols, comma-separated. */
+  protocols: string;
 }
 
-export const emptyTest: TestState = { trigger: "http", method: "GET", path: "/", headers: "", body: "", messages: '{"hello": "world"}', cron: "" };
+export const emptyTest: TestState = { trigger: "http", method: "GET", path: "/", headers: "", body: "", messages: '{"hello": "world"}', cron: "", protocols: "" };
 
 const methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((m) => ({ value: m, label: m }));
-const labels: Record<string, string> = { http: "HTTP", schedule: "Schedule", queue: "Queue" };
+const labels: Record<string, string> = { http: "HTTP", websocket: "WebSocket", schedule: "Schedule", queue: "Queue" };
 
 export function TestPanel({ fn, spec, dirty, state, setState }: { fn: FunctionView; spec: Spec; dirty: boolean; state: TestState; setState(s: TestState): void }) {
   const [result, setResult] = useState<FunctionTestResult | null>(null);
   const spring = useSpring("bouncy");
   const set = (p: Partial<TestState>) => setState({ ...state, ...p });
-  const kinds = triggersOf(spec);
-  const trigger = kinds.includes(state.trigger) ? state.trigger : "http";
+  const kinds: TestKind[] = triggersOf(spec);
+  kinds.splice(1, 0, "websocket");
+  const noSocket = spec.tier === "process";
+  const trigger = kinds.includes(state.trigger) && !(noSocket && state.trigger === "websocket") ? state.trigger : "http";
   const msgs = parseMessages(state.messages);
+  const seg = (
+    <Segmented
+      size="sm"
+      aria-label="Trigger"
+      value={trigger}
+      onChange={(v) => set({ trigger: v })}
+      items={kinds.map((k) => ({
+        value: k,
+        label: labels[k],
+        disabled: k === "websocket" && noSocket ? "A process function's container takes WebSockets at its own domain; the Test tab connects to isolate functions (f/deno, f/workerd)." : undefined,
+      }))}
+    />
+  );
+
+  if (trigger === "websocket")
+    return (
+      <div className="flex flex-col gap-3">
+        {dirty && <p className="text-2xs text-fg-subtle">The socket connects to the deployed code. Deploy to test your edits.</p>}
+        <SocketPanel key={fn.id} fn={fn} lead={seg} state={state} set={set} />
+      </div>
+    );
 
   const run = async () => {
     if (trigger === "queue" && msgs.error) return toast({ title: "Fix the test messages", description: msgs.error, tone: "info" });
@@ -77,7 +107,7 @@ export function TestPanel({ fn, spec, dirty, state, setState }: { fn: FunctionVi
     >
       {dirty && <p className="text-2xs text-fg-subtle">Tests run the deployed code. Deploy to test your edits.</p>}
       <div className="flex items-center gap-2">
-        <Segmented size="sm" aria-label="Trigger" value={trigger} onChange={(v) => set({ trigger: v })} items={kinds.map((k) => ({ value: k, label: labels[k] }))} />
+        {seg}
         <span className="flex-1" />
         {trigger === "http" && (
           <Button size="sm" variant="ghost" icon={Terminal} onClick={() => void copyText(curl(), "curl command")}>

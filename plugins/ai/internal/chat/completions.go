@@ -12,6 +12,7 @@ package chat
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -45,10 +46,19 @@ func Messages(system string, in []*aiv1.Message, tag string) []map[string]any {
 		var text strings.Builder
 		var calls []toolCall
 		var reasoning json.RawMessage
+		var files []any // image_url and file parts of a user message
 		for _, b := range m.Content {
 			switch b.Type {
 			case aiv1.BlockType_BLOCK_TYPE_TEXT:
 				text.WriteString(b.Text)
+			case aiv1.BlockType_BLOCK_TYPE_IMAGE:
+				if len(b.Data) > 0 {
+					files = append(files, map[string]any{"type": "image_url", "image_url": map[string]any{"url": DataURL(b)}})
+				}
+			case aiv1.BlockType_BLOCK_TYPE_DOCUMENT:
+				if len(b.Data) > 0 {
+					files = append(files, map[string]any{"type": "file", "file": map[string]any{"filename": b.Name, "file_data": DataURL(b)}})
+				}
 			case aiv1.BlockType_BLOCK_TYPE_TOOL_USE:
 				tc := toolCall{ID: b.Id, Type: "function"}
 				tc.Function.Name, tc.Function.Arguments = b.Name, string(b.Input)
@@ -77,11 +87,23 @@ func Messages(system string, in []*aiv1.Message, tag string) []map[string]any {
 				msg["reasoning_details"] = reasoning
 			}
 			out = append(out, msg)
+		} else if len(files) > 0 {
+			parts := []any{}
+			if text.Len() > 0 {
+				parts = append(parts, map[string]any{"type": "text", "text": text.String()})
+			}
+			out = append(out, map[string]any{"role": "user", "content": append(parts, files...)})
 		} else if text.Len() > 0 {
 			out = append(out, map[string]any{"role": "user", "content": text.String()})
 		}
 	}
 	return out
+}
+
+// DataURL is an image or document block as a data: URL, the form both of
+// OpenAI's APIs take inline.
+func DataURL(b *aiv1.Block) string {
+	return "data:" + b.MediaType + ";base64," + base64.StdEncoding.EncodeToString(b.Data)
 }
 
 func chatTools(in []*aiv1.Tool) []map[string]any {
@@ -178,11 +200,10 @@ func (a *adapter) streamChat(ctx context.Context, t *turn, req *aiv1.StreamReque
 			}
 		}
 		for _, choice := range ch.Choices {
-			if d := choice.Delta.Content; d != "" {
-				text.WriteString(d)
-				if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: d}}}); err != nil {
-					return err
-				}
+			// Sent even when empty (reasoning, tool arguments): Kild's sign of life (ai.turn.idle_timeout).
+			text.WriteString(choice.Delta.Content)
+			if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: choice.Delta.Content}}}); err != nil {
+				return err
 			}
 			reasoning = mergeDetails(reasoning, choice.Delta.ReasoningDetails)
 			for _, tc := range choice.Delta.ToolCalls {

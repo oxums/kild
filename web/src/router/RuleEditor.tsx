@@ -19,7 +19,7 @@ const actionHelp: Record<ActionType, string> = {
   rewrite: "Change the path the app receives",
   headers: "Set or remove request or response headers",
   cache: "Override Cache-Control (what a CDN obeys)",
-  route: "Send the request to another service",
+  route: "Send the request to another service or a function",
 };
 
 const label = "w-16 shrink-0 pt-1.5 text-2xs font-medium text-fg-muted uppercase tracking-wide";
@@ -221,9 +221,16 @@ function ActionFields({ a, set, services }: { a: Action; set(a: Partial<Action>)
       );
     case "route":
       return services.length ? (
-        <Select<string> aria-label="Service" value={a.service || null} onChange={(v) => set({ service: v })} items={services.map((s) => ({ value: s.id, label: s.name, description: s.internalHost }))} placeholder="Choose a service" />
+        // Functions too (D126): the router hands the request to the function's handler, e.g. /api/* on a service's domain.
+        <Select<string>
+          aria-label="Service or function"
+          value={a.service || null}
+          onChange={(v) => set({ service: v })}
+          items={services.map((s) => ({ value: s.id, label: s.name, description: s.kind === "function" ? "Function: its fetch handler" : s.internalHost }))}
+          placeholder="Choose a service or function"
+        />
       ) : (
-        <p className="text-xs text-fg-muted">There is no other service in this environment yet.</p>
+        <p className="text-xs text-fg-muted">There is no other service or function in this environment yet.</p>
       );
   }
 }

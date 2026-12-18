@@ -79,6 +79,11 @@ stateDiagram-v2
     Removed --> [*]
     Active --> Sleeping
     Sleeping --> Active
+    Active --> Paused
+    Sleeping --> Paused
+    Deploying --> Paused
+    Paused --> Active
+    Paused --> Draining
     state "Failed · Crashed · Skipped · Cancelled" as Ended
     Queued --> Ended
     Waiting --> Ended
@@ -95,6 +100,7 @@ stateDiagram-v2
 | Deploying | Pre-deploy command, start, healthcheck |
 | Active | Serving |
 | Sleeping | Scaled to zero; wakes on request |
+| Paused | Stopped by hand until resumed (D128): routes stay and answer the Paused page, nothing wakes it on a request, function schedules are skipped and queue messages wait. A new deploy of a paused service builds, then goes Deploying → Paused instead of starting, and replaces the old paused one. Survives restarts |
 | Draining | No new requests; finishing in-flight ones |
 | Skipped | Superseded by a newer deployment, or its CI failed |
 

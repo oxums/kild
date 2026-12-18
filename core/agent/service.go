@@ -1,20 +1,26 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
+	"github.com/containerd/containerd/v2/pkg/namespaces"
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/image"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 // Version is set by the CLI from the build.
@@ -64,14 +70,14 @@ func (s *service) GetInfo(ctx context.Context, _ *connect.Request[agentv1.GetInf
 	if rerr != nil {
 		rt, rerr = exec.LookPath("runc")
 	}
-	check("OCI runtime", rerr == nil, rt, "Install crun (preferred) or runc: apt-get install -y crun")
+	check("OCI runtime", rerr == nil, rt, hostreq.OCIRuntime.Fix())
 	shim, serr := exec.LookPath("containerd-shim-runc-v2")
-	check("containerd shim", serr == nil, shim, "It ships with containerd: apt-get install -y containerd")
+	check("containerd shim", serr == nil, shim, "It ships with containerd. "+hostreq.Containerd.Fix())
 	return connect.NewResponse(res), nil
 }
 
 func toImage(in image.Info) *agentv1.Image {
-	im := &agentv1.Image{Ref: in.Ref, Digest: in.Digest, SizeBytes: in.SizeBytes, CreatedAtMs: in.CreatedAt.UnixMilli(), InUse: in.InUse}
+	im := &agentv1.Image{Ref: in.Ref, Digest: in.Digest, SizeBytes: in.SizeBytes, CreatedAtMs: in.CreatedAt.UnixMilli(), InUse: in.InUse, Workloads: in.Workloads}
 	for _, a := range in.Architectures {
 		if x := arch(a); x != containerv1.Architecture_ARCHITECTURE_UNSPECIFIED {
 			im.Architectures = append(im.Architectures, x)
@@ -137,6 +143,18 @@ func (s *service) ListImages(ctx context.Context, _ *connect.Request[agentv1.Lis
 	for _, in := range list {
 		res.Images = append(res.Images, toImage(in))
 	}
+	for _, ns := range s.a.imageNamespaces(ctx) { // sandboxes' images (c/gvisor)
+		more, err := svc.List(namespaces.WithNamespace(ctx, ns))
+		if err != nil {
+			s.a.log.Warn("listing the images of another containerd namespace", "namespace", ns, "err", err)
+			continue
+		}
+		for _, in := range more {
+			im := toImage(in)
+			im.Namespace = ns
+			res.Images = append(res.Images, im)
+		}
+	}
 	return connect.NewResponse(res), nil
 }
 
@@ -144,6 +162,9 @@ func (s *service) RemoveImage(ctx context.Context, req *connect.Request[agentv1.
 	svc, ctx, err := s.a.images.get(ctx)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeUnavailable, err)
+	}
+	if ctx, err = s.a.inImageNamespace(ctx, req.Msg.Namespace); err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	if err := svc.Remove(ctx, req.Msg.Ref); err != nil {
 		if errors.Is(err, image.ErrInUse) {
@@ -163,11 +184,25 @@ func (s *service) PruneImages(ctx context.Context, req *connect.Request[agentv1.
 	if req.Msg.MinAgeMs == 0 {
 		age = setGCMinAge.Get(s.a.cfg, config.Instance)
 	}
-	removed, bytes, err := svc.Prune(ctx, req.Msg.Keep, age, req.Msg.DryRun)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+	res := &agentv1.PruneImagesResponse{}
+	// The agent's own namespace, then its c/container and c/gvisor instances' (sandboxes' images), as ListImages.
+	for _, ns := range append([]string{""}, s.a.imageNamespaces(ctx)...) {
+		nctx := ctx
+		if ns != "" {
+			nctx = namespaces.WithNamespace(ctx, ns)
+		}
+		removed, bytes, used, err := svc.Prune(nctx, req.Msg.Keep, age, req.Msg.DryRun)
+		res.Removed, res.ReclaimedBytes = append(res.Removed, removed...), res.ReclaimedBytes+bytes
+		for _, in := range used {
+			im := toImage(in)
+			im.Namespace = ns
+			res.InUse = append(res.InUse, im)
+		}
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("pruning namespace %s: %w", cmp.Or(ns, setNamespace.Get(s.a.cfg, config.Instance)), err))
+		}
 	}
-	return connect.NewResponse(&agentv1.PruneImagesResponse{Removed: removed, ReclaimedBytes: bytes}), nil
+	return connect.NewResponse(res), nil
 }
 
 func (s *service) toInstance(ctx context.Context, snap component.Snapshot) *agentv1.ComponentInstance {
@@ -196,4 +231,51 @@ func (s *service) PutComponent(ctx context.Context, req *connect.Request[agentv1
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	return connect.NewResponse(&agentv1.PutComponentResponse{Component: s.toInstance(ctx, snap)}), nil
+}
+
+func (s *service) DeleteComponent(ctx context.Context, req *connect.Request[agentv1.DeleteComponentRequest]) (*connect.Response[agentv1.DeleteComponentResponse], error) {
+	if err := s.a.del(ctx, req.Msg.Name); err != nil {
+		code := connect.CodeInternal
+		if slices.Contains(defaultNames, req.Msg.Name) {
+			code = connect.CodeFailedPrecondition
+		} else if _, ok := s.a.instanceByName(req.Msg.Name); !ok {
+			code = connect.CodeNotFound
+		}
+		return nil, connect.NewError(code, err)
+	}
+	return connect.NewResponse(&agentv1.DeleteComponentResponse{}), nil
+}
+
+// CheckRequirements checks what the host-side components declare they need on this host (D114). It only describes
+// components the agent runs and only looks up their declared programs: it never runs a command it was sent.
+func (s *service) CheckRequirements(ctx context.Context, req *connect.Request[agentv1.CheckRequirementsRequest]) (*connect.Response[agentv1.CheckRequirementsResponse], error) {
+	ids := req.Msg.Components
+	if len(ids) == 0 {
+		ids = HostSide
+	}
+	res := &agentv1.CheckRequirementsResponse{Facts: FactsToProto(s.a.host.HostFacts(req.Msg.Fresh))}
+	for _, id := range ids {
+		cr := &agentv1.ComponentRequirements{Component: id}
+		if !slices.Contains(HostSide, id) {
+			cr.Error = id + " is not a component the kild agent runs; the server checks it on its own host"
+		} else if reqs, found, err := s.a.host.CheckRequirements(ctx, id, req.Msg.Fresh); err != nil {
+			cr.Error = err.Error()
+		} else {
+			for i, f := range found {
+				cr.Found = append(cr.Found, &agentv1.RequirementFound{Name: reqs[i].Name, Met: f.Met, Path: f.Path, Version: f.Version, Problem: f.Problem})
+			}
+		}
+		res.Components = append(res.Components, cr)
+	}
+	return connect.NewResponse(res), nil
+}
+
+// FactsToProto and FactsFromProto carry host facts over kild.agent.v1.
+func FactsToProto(f require.HostFacts) *agentv1.HostFacts {
+	return &agentv1.HostFacts{Goos: f.GOOS, Arch: f.Arch, OsId: f.OSID, OsLike: f.OSLike, OsName: f.OSName, OsVersion: f.OSVersion, Root: f.Root, Managers: f.Managers}
+}
+
+func FactsFromProto(p *agentv1.HostFacts) require.HostFacts {
+	return require.HostFacts{GOOS: p.GetGoos(), Arch: p.GetArch(), OSID: p.GetOsId(), OSLike: p.GetOsLike(), OSName: p.GetOsName(), OSVersion: p.GetOsVersion(),
+		Root: p.GetRoot(), Managers: append([]string{}, p.GetManagers()...)}
 }

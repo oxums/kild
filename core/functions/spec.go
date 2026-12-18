@@ -1,10 +1,13 @@
 package functions
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"path"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/robfig/cron/v3"
 
@@ -42,14 +45,45 @@ type Spec struct {
 	Queues            []Consumer  `json:"queues,omitempty"`
 	Limits            Limits      `json:"limits,omitempty"`
 	Permissions       Permissions `json:"permissions,omitempty"`
+	Telemetry         *Telemetry  `json:"telemetry,omitempty" doc:"Tracing, log correlation and metrics for this function (D130); unset fields follow functions.telemetry.*."`
 	CompatibilityDate string      `json:"compatibilityDate,omitempty" doc:"f/workerd: the Workers compatibility date (empty: the runner's)."`
+	Source            *Source     `json:"source,omitempty" doc:"Where the code comes from (empty: manual, the files above). git and build fetch it at every deploy (isolate runners: f/deno, f/workerd)."`
+	Origin            *Origin     `json:"origin,omitempty" readOnly:"true" doc:"Set by Kild on a deployment's copy of the spec: where its fetched files came from. Ignored when saving."`
 }
 
-// File is one source file.
+// File is one file of a function: text, or binary (a .wasm module, data)
+// carried as base64 so specs, revisions and snapshots stay JSON (D121).
 type File struct {
-	Path    string `json:"path" doc:"Relative, slash-separated: index.ts, lib/util.ts."`
-	Content string `json:"content"`
+	Path     string `json:"path" doc:"Relative, slash-separated: index.ts, lib/util.ts."`
+	Content  string `json:"content" doc:"The text; with encoding base64, the file's bytes in standard base64."`
+	Encoding string `json:"encoding,omitempty" enum:"utf8,base64," doc:"base64: a binary file (e.g. add.wasm), its content base64-encoded. Empty or utf8: text."`
 }
+
+// Binary reports a base64 (binary) file.
+func (f File) Binary() bool { return f.Encoding == EncodingBase64 }
+
+// Bytes is the file's content as bytes (base64 decoded).
+func (f File) Bytes() ([]byte, error) {
+	if !f.Binary() {
+		return []byte(f.Content), nil
+	}
+	return base64.StdEncoding.DecodeString(f.Content)
+}
+
+// FileOf is a file holding b: text when it is UTF-8 without NUL bytes (a
+// .wasm module's header is valid UTF-8), else base64. The web's upload agrees.
+func FileOf(p string, b []byte) File {
+	if utf8.Valid(b) && bytes.IndexByte(b, 0) < 0 {
+		return File{Path: p, Content: string(b)}
+	}
+	return File{Path: p, Content: base64.StdEncoding.EncodeToString(b), Encoding: EncodingBase64}
+}
+
+// File encodings.
+const (
+	EncodingUTF8   = "utf8"
+	EncodingBase64 = "base64"
+)
 
 // HTTP is the HTTP trigger.
 type HTTP struct {
@@ -142,13 +176,32 @@ func (sp *Spec) Check(maxBytes int) error {
 			return bad("files[%d]: %s is there twice; keep one", i, f.Path)
 		}
 		seen[f.Path] = true
-		total += len(f.Content)
+		switch f.Encoding {
+		case "", EncodingUTF8:
+			total += len(f.Content)
+		case EncodingBase64:
+			b, err := f.Bytes()
+			if err != nil {
+				return bad("files[%d]: %s says it is base64 but is not valid standard base64 (%v): send the file's bytes base64-encoded, or leave encoding empty for text", i, f.Path, err)
+			}
+			total += len(b)
+		default:
+			return bad("files[%d]: encoding %q is not utf8 or base64", i, f.Encoding)
+		}
 	}
 	if maxBytes > 0 && total > maxBytes {
 		return bad("the files add up to %d bytes, over the %d-byte limit (functions.files.max_bytes): move large assets to a bucket, or raise the setting", total, maxBytes)
 	}
+	if err := sp.checkSource(); err != nil {
+		return err
+	}
 	if len(sp.Files) > 0 && !seen[sp.Entry] {
 		return bad("the entry file %q is not among the files: pick one of them as the entry", sp.Entry)
+	}
+	for _, f := range sp.Files {
+		if f.Path == sp.Entry && f.Binary() {
+			return bad("the entry file %s is binary: the entry is the code that exports the handlers (index.ts, worker.js); import the binary file from it", f.Path)
+		}
 	}
 	for i, s := range sp.Schedules {
 		if _, err := ParseCron(s.Cron); err != nil {
@@ -173,6 +226,9 @@ func (sp *Spec) Check(maxBytes int) error {
 		if c.BatchSize < 0 || c.BatchSize > 1000 || c.VisibilityTimeout < 0 {
 			return bad("queues[%d]: batchSize must be 0–1000 and visibilityTimeoutMs 0 or more", i)
 		}
+	}
+	if t := sp.Telemetry; t != nil && t.SampleRatio != nil && (*t.SampleRatio < 0 || *t.SampleRatio > 1) {
+		return bad("telemetry.sampleRatio: %g is not between 0 and 1 (1 keeps every trace, 0.1 one in ten)", *t.SampleRatio)
 	}
 	if sp.Limits.TimeoutMs < 0 || sp.Limits.MemoryMb < 0 || sp.Limits.Concurrency < 0 || sp.Port < 0 || sp.Port > 65535 {
 		return bad("limits and port must be positive (0: the runner's default)")

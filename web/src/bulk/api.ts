@@ -4,16 +4,20 @@
 import { api, ApiError } from "@/api/api";
 import { toApiError } from "@/api/http";
 import { bootMode } from "@/app/boot";
-import type { BulkAction, BulkResponse } from "./logic";
+import { qk } from "@/api/queries";
+import type { EnvironmentView } from "@/api/types";
+import { queryClient } from "@/app/queryClient";
+import { dependentsFirst } from "@/canvas/dependents";
+import type { BulkAction, BulkResponse, BulkResult } from "./logic";
 
-async function live(envId: string, action: BulkAction, resourceIds: string[], confirm: boolean): Promise<BulkResponse> {
+async function live(envId: string, action: BulkAction, resourceIds: string[], confirm: boolean, removeDependencies: boolean): Promise<BulkResponse> {
   let res: Response;
   try {
     res = await fetch(`/v1/environments/${encodeURIComponent(envId)}/bulk`, {
       method: "POST",
       credentials: "include",
       headers: { Accept: "application/json, application/problem+json", "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify({ action, resourceIds, confirm: confirm || undefined }),
+      body: JSON.stringify({ action, resourceIds, confirm: confirm || undefined, removeDependencies: removeDependencies || undefined }),
     });
   } catch {
     throw new ApiError(0, "Can't reach the Kild server", "The request didn't get an answer. Check that `kild server` is running (sudo systemctl status kild) and that this address is right.");
@@ -30,23 +34,27 @@ async function live(envId: string, action: BulkAction, resourceIds: string[], co
   return { ...r, results: r.results ?? [] };
 }
 
-async function mock(envId: string, action: BulkAction, ids: string[]): Promise<BulkResponse> {
-  const results = await Promise.all(
-    ids.map(async (resourceId) => {
+async function mock(envId: string, action: BulkAction, ids: string[], removeDependencies: boolean): Promise<BulkResponse> {
+  // Like the server: one at a time, dependents first (a delete may stage edits on others).
+  if (action === "delete") ids = dependentsFirst(queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources ?? [], ids);
+  const results: BulkResult[] = [];
+  for (const resourceId of ids)
+    results.push(
+      await (async () => {
       try {
         if (action === "redeploy") return { resourceId, ok: true, deploymentId: (await api.redeploy(resourceId)).id };
         if (action === "restart") await api.restart(resourceId);
-        if (action === "delete") await api.stageDelete(envId, resourceId);
+        if (action === "delete") await api.stageDelete(envId, resourceId, { removeDependencies });
         return { resourceId, ok: true };
       } catch (e) {
         return { resourceId, ok: false, code: e instanceof ApiError ? e.code : "failed", message: e instanceof Error ? e.message : String(e) };
       }
-    }),
-  );
+      })(),
+    );
   const failed = results.filter((r) => !r.ok).length;
   return { action, results, succeeded: results.length - failed, failed };
 }
 
-export function bulk(envId: string, action: BulkAction, resourceIds: string[], confirm = false): Promise<BulkResponse> {
-  return bootMode() === "mock" ? mock(envId, action, resourceIds) : live(envId, action, resourceIds, confirm);
+export function bulk(envId: string, action: BulkAction, resourceIds: string[], confirm = false, removeDependencies = false): Promise<BulkResponse> {
+  return bootMode() === "mock" ? mock(envId, action, resourceIds, removeDependencies) : live(envId, action, resourceIds, confirm, removeDependencies);
 }

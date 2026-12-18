@@ -20,6 +20,7 @@ import (
 
 	rules "github.com/lu2000luk/kild/core/router"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/plugins/ingress/internal/tmpl"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
@@ -128,7 +129,7 @@ var funcs = template.FuncMap{
 
 // Flavor is n/envoy's definition.
 var Flavor = &tmpl.Flavor{
-	ID: ID, DisplayName: "Envoy", Icon: "server", Binary: "envoy", Router: "envoy",
+	ID: ID, DisplayName: "Envoy", Icon: "server", Binary: "envoy", Requirement: hostreq.Envoy, Router: "envoy",
 	Description: "Kild's routes, rules and certificates served by Envoy, from templates you can edit.",
 	Templates:   templates, Funcs: funcs,
 	Fields:  []string{"path", "host", "method", "query", "header", "cookie", "ip", "user_agent"},

@@ -25,11 +25,12 @@ import { Dialog } from "@/ui/dialog";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import type { MenuEntry } from "@/ui/menu-types";
-import { Tip } from "@/ui/tooltip";
-import { capPct, hitColor, hitTone, mirrorHitRate, sortUsage } from "./logic";
+import { SwapLabel } from "@/ui/swap-label";
+import { Tip, Truncated } from "@/ui/tooltip";
+import { capPct, hitColor, hitTone, mirrorHitRate, prunePct, sortUsage } from "./logic";
 import { imageMenu, projectMenu, serviceMenu, upstreamMenu } from "./menus";
 import * as ops from "./ops";
-import { useCacheUsage, useMirrorHosts, useMirrors, useNodeImages } from "./queries";
+import { useCacheUsage, useImagePrune, useMirrorHosts, useMirrors, useNodeImages } from "./queries";
 import type { CacheInstance, CacheProjectUsage, CacheServiceUsage, MirrorUpstream, NodeImage } from "./types";
 
 export function CachePage() {
@@ -162,7 +163,7 @@ function InstanceRow({ c, first }: { c: CacheInstance; first: boolean }) {
             <span className="font-mono text-2xs text-fg-subtle">{c.component}</span>
             {c.shared && <span className="rounded-full bg-accent/14 px-1.5 text-[10px] leading-4 font-medium text-accent">shared</span>}
           </div>
-          <div className={cn("truncate text-2xs", c.error ? "text-crashed" : "text-fg-subtle")}>{c.error ?? (c.none ? "Stores nothing: builds never reuse layers." : c.lastHitMs ? `Last used ${ago(c.lastHitMs)}` : "Not used yet")}</div>
+          <Truncated as="div" className={cn("text-2xs", c.error ? "text-crashed" : "text-fg-subtle")}>{c.error ?? (c.none ? "Stores nothing: builds never reuse layers." : c.lastHitMs ? `Last used ${ago(c.lastHitMs)}` : "Not used yet")}</Truncated>
         </div>
         <span className="w-36 text-right font-mono text-xs text-fg-muted tabular">
           {bytes(c.bytes)} <span className="text-fg-subtle">· {c.entries} {c.entries === 1 ? "scope" : "scopes"}</span>
@@ -323,14 +324,12 @@ function Images() {
     <Section
       title="Pulled images"
       icon={Package}
-      blurb="Images this node pulled to run your services, largest first. Ones no service runs only take disk: prune them, and a rollback that needs one pulls it again."
+      blurb="Images this node pulled to run your services and sandboxes, largest first. Ones nothing runs only take disk: prune them, and a rollback or sandbox that needs one pulls it again."
       action={
         v && (
           <span className="flex items-center gap-3">
             <span className="font-mono text-xs text-fg-muted tabular">{bytes(v.totalBytes)} total</span>
-            <Button size="sm" icon={Scissors} disabled={!v.unused} onClick={() => ops.pruneImages(v.unused, v.unusedBytes)}>
-              Prune unused
-            </Button>
+            <PruneButton unused={v.unused} unusedBytes={v.unusedBytes} />
           </span>
         )
       }
@@ -369,11 +368,67 @@ function Images() {
           </div>
           <Divider />
           {v.images.map((im, i) => (
-            <ImageRow key={im.ref} im={im} first={i === 0} />
+            <ImageRow key={`${im.namespace ?? ""}|${im.ref}`} im={im} first={i === 0} />
           ))}
         </>
       )}
     </Section>
+  );
+}
+
+/**
+ * "Prune unused", then "Counting…" while the server lists what goes, then
+ * "Pruning… 42%" over a fill that springs to each step (scaleX: no reflow).
+ * Every label sits in one grid cell sized to the widest and the number has a
+ * fixed tabular slot, so the button never changes width. A prune someone else
+ * started shows here too (the progress is live for every admin).
+ */
+function PruneButton({ unused, unusedBytes }: { unused: number; unusedBytes: number }) {
+  const live = useImagePrune();
+  const [asked, setAsked] = useState(false); // ours: confirmed, no progress yet
+  const spring = useSpring("bouncy");
+  const running = live?.state === "running";
+  const phase = running ? "running" : asked ? "counting" : "idle";
+  const pct = running ? prunePct(live) : 0;
+  return (
+    <Button
+      size="sm"
+      icon={Scissors}
+      disabled={!unused && phase === "idle"}
+      className="isolate overflow-hidden"
+      title={running && live.current ? `Removing ${live.current} (${live.done} of ${live.total})` : undefined}
+      onClick={() => {
+        if (phase !== "idle") return;
+        void ops.pruneImages(unused, unusedBytes, () => setAsked(true)).finally(() => setAsked(false));
+      }}
+    >
+      <AnimatePresence>
+        {running && (
+          <motion.span
+            aria-hidden
+            className="absolute inset-0 -z-10 origin-left bg-accent/25"
+            initial={{ scaleX: 0 }}
+            animate={{ scaleX: pct / 100, opacity: 1 }}
+            exit={{ scaleX: 1, opacity: 0 }}
+            transition={spring}
+          />
+        )}
+      </AnimatePresence>
+      <span aria-live="polite">
+        <SwapLabel
+          active={phase}
+          items={{
+            idle: "Prune unused",
+            counting: "Counting…",
+            running: (
+              <>
+                Pruning… <span className="inline-block w-[4ch] text-right tabular">{pct}%</span>
+              </>
+            ),
+          }}
+        />
+      </span>
+    </Button>
   );
 }
 
@@ -390,12 +445,20 @@ function ImageRow({ im, first }: { im: NodeImage; first: boolean }) {
           <Package size={14} />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[13px] text-fg" title={im.ref}>
-            {name}
-            {tag && <span className="text-fg-subtle">:{tag}</span>}
+          <div className="flex items-center gap-2 text-[13px] text-fg">
+            <span className="truncate" title={im.ref}>
+              {name}
+              {tag && <span className="text-fg-subtle">:{tag}</span>}
+            </span>
+            {im.namespace && (
+              <Tip content={`Pulled for sandboxes (containerd namespace ${im.namespace})`}>
+                <span className="shrink-0 rounded-full bg-accent/14 px-1.5 text-[10px] leading-4 font-medium text-accent">sandbox</span>
+              </Tip>
+            )}
           </div>
           <div className="truncate text-2xs text-fg-subtle">
             {im.inUse ? <span className="text-live">In use</span> : "Unused"}
+            {im.sandboxes?.length ? ` by ${im.sandboxes.length === 1 ? "sandbox" : "sandboxes"} ${im.sandboxes.map((x) => x.name || x.id).join(", ")}` : ""}
             {im.createdAt && ` · pulled ${ago(im.createdAt)}`}
           </div>
         </div>

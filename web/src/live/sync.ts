@@ -81,6 +81,12 @@ function upsert<T extends { id: string }>(list: T[], item: T, prepend = false): 
   return next;
 }
 
+/** An attached volume shows on its service (D46), never as a node of its own: drops such nodes, keeping the list's identity when there are none. */
+export function withoutAttachedVolumes(list: Resource[]): Resource[] {
+  const mounted = new Set(list.flatMap((r) => (r.volumes ?? []).map((v) => v.id)));
+  return list.some((r) => r.kind === "volume" && mounted.has(r.id)) ? list.filter((r) => !(r.kind === "volume" && mounted.has(r.id))) : list;
+}
+
 function setStatus(view: EnvironmentView, ev: Event): EnvironmentView {
   if (ev.payload.case !== "status") return view;
   const s = ev.payload.value;
@@ -126,7 +132,7 @@ function applyOne(view: EnvironmentView, ev: Event, me: string | undefined): Env
       const cur = view.resources.find((r) => r.id === ev.id);
       const next = body<Resource>(ev, cur);
       // Events don't carry the schema (D87): attach the kind's from the view.
-      return next ? { ...view, resources: upsert(view.resources, { ...next, configSchema: next.configSchema ?? view.configSchemas?.[next.kind] }) } : view;
+      return next ? { ...view, resources: withoutAttachedVolumes(upsert(view.resources, { ...next, configSchema: next.configSchema ?? view.configSchemas?.[next.kind] })) } : view;
     }
     case "resource.deleted":
       return {
@@ -267,6 +273,9 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
             netTxBps: Number(r.netTxBps),
             diskUsedBytes: Number(r.diskUsedBytes),
             diskLimitBytes: Number(r.diskLimitBytes),
+            pids: r.pids,
+            ioReadBps: Number(r.ioReadBps),
+            ioWriteBps: Number(r.ioWriteBps),
           })),
         );
       } else if (p.case === "wires") {

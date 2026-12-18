@@ -41,6 +41,7 @@ import { CronField } from "./widgets/CronField";
 import { Domains } from "./widgets/Domains";
 import { StringList } from "./widgets/StringList";
 import { BytesSlider, RateSlider, Unit, UnitText, type Common } from "./widgets/units";
+import { Truncated } from "@/ui/tooltip";
 
 type Value = Record<string, unknown>;
 export interface TestResult {
@@ -76,6 +77,14 @@ export interface FormContext {
   routePorts?: RoutePort[];
   /** The resource, for actions such as Test connection. */
   resourceId?: string;
+  /** "function": its web domains go to the function's handler, not a port. */
+  target?: "function";
+  /** A function's runner component (f/deno). */
+  runner?: string;
+  /** An isolate function (no TCP/UDP ports, no private hostname). */
+  isolate?: boolean;
+  /** Its environment: the domains widget reads the publishers there (D126). */
+  envId?: string;
 }
 
 export function SchemaForm({ schema, value, onChange, onTest, readOnly, showErrors, className, context, slots, focus }: SchemaFormProps) {
@@ -305,7 +314,7 @@ function SchemaField({
     return (
       <div className="flex flex-col gap-1.5 pb-3">
         <span className="text-xs font-medium text-fg-muted">{label}</span>
-        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} routePorts={context?.routePorts} resourceId={context?.resourceId} disabled={readOnly} />
+        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} routePorts={context?.routePorts} resourceId={context?.resourceId} target={context?.target} runner={context?.runner} isolate={context?.isolate} envId={context?.envId} disabled={readOnly} />
       </div>
     );
 
@@ -697,7 +706,7 @@ function TestConnection({ value, onTest, invalid }: { value: Value; onTest: (v: 
             className={cn("flex min-w-0 items-center gap-1.5 text-xs", result.ok ? "text-live" : "text-danger")}
           >
             <span className={cn("size-1.5 shrink-0 rounded-full", result.ok ? "bg-live" : "bg-danger")} />
-            <span className="truncate">{result.message || (result.ok ? "Connected" : "Failed")}</span>
+            <Truncated>{result.message || (result.ok ? "Connected" : "Failed")}</Truncated>
             {stale && <span className="shrink-0 text-fg-subtle">· changed since</span>}
           </motion.output>
         )}

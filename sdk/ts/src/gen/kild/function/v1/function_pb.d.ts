@@ -122,6 +122,13 @@ export declare type Capabilities = Message<"kild.function.v1.Capabilities"> & {
    * @generated from field: repeated string presets = 13;
    */
   presets: string[];
+
+  /**
+   * Socket is implemented: functions can accept WebSockets.
+   *
+   * @generated from field: bool websocket = 14;
+   */
+  websocket: boolean;
 };
 
 /**
@@ -649,7 +656,7 @@ export declare type LogLine = Message<"kild.function.v1.LogLine"> & {
   timeMs: bigint;
 
   /**
-   * "info", "warn", "error"
+   * "debug", "info", "warn", "error"
    *
    * @generated from field: string level = 3;
    */
@@ -664,6 +671,31 @@ export declare type LogLine = Message<"kild.function.v1.LogLine"> & {
    * @generated from field: string function_id = 5;
    */
   functionId: string;
+
+  /**
+   * From the line's tag (D130): the isolate bootstrap starts each console and
+   * kild.log line with "\x1e" + JSON + "\x1f " naming its level, trace, span
+   * and attributes; the runner takes the tag out of text.
+   *
+   * 32 hex; empty when the line was printed outside a trace
+   *
+   * @generated from field: string trace_id = 6;
+   */
+  traceId: string;
+
+  /**
+   * 16 hex
+   *
+   * @generated from field: string span_id = 7;
+   */
+  spanId: string;
+
+  /**
+   * kild.log attributes
+   *
+   * @generated from field: map<string, string> attrs = 8;
+   */
+  attrs: { [key: string]: string };
 };
 
 /**
@@ -825,6 +857,198 @@ export declare type LogsResponse = Message<"kild.function.v1.LogsResponse"> & {
 export declare const LogsResponseSchema: GenMessage<LogsResponse>;
 
 /**
+ * @generated from message kild.function.v1.SocketOpen
+ */
+export declare type SocketOpen = Message<"kild.function.v1.SocketOpen"> & {
+  /**
+   * the handshake: a GET with the client's headers (no Sec-WebSocket-* ones)
+   *
+   * @generated from field: kild.function.v1.InvokeRequest invoke = 1;
+   */
+  invoke?: InvokeRequest | undefined;
+
+  /**
+   * the client's subprotocols, in its order
+   *
+   * @generated from field: repeated string protocols = 2;
+   */
+  protocols: string[];
+
+  /**
+   * a larger message from the function closes the session with 1009
+   *
+   * @generated from field: uint64 max_message_bytes = 3;
+   */
+  maxMessageBytes: bigint;
+
+  /**
+   * after a redeploy, how long the old version keeps this session before closing it with 1012
+   *
+   * @generated from field: uint32 drain_grace_ms = 4;
+   */
+  drainGraceMs: number;
+};
+
+/**
+ * Describes the message kild.function.v1.SocketOpen.
+ * Use `create(SocketOpenSchema)` to create a new message.
+ */
+export declare const SocketOpenSchema: GenMessage<SocketOpen>;
+
+/**
+ * @generated from message kild.function.v1.SocketFrame
+ */
+export declare type SocketFrame = Message<"kild.function.v1.SocketFrame"> & {
+  /**
+   * else text (UTF-8)
+   *
+   * @generated from field: bool binary = 1;
+   */
+  binary: boolean;
+
+  /**
+   * @generated from field: bytes data = 2;
+   */
+  data: Uint8Array;
+};
+
+/**
+ * Describes the message kild.function.v1.SocketFrame.
+ * Use `create(SocketFrameSchema)` to create a new message.
+ */
+export declare const SocketFrameSchema: GenMessage<SocketFrame>;
+
+/**
+ * SocketClose is a close in either direction. Codes 1005 (none given) and
+ * 1006 (the connection dropped) are never sent on the wire, only reported.
+ *
+ * @generated from message kild.function.v1.SocketClose
+ */
+export declare type SocketClose = Message<"kild.function.v1.SocketClose"> & {
+  /**
+   * @generated from field: uint32 code = 1;
+   */
+  code: number;
+
+  /**
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message kild.function.v1.SocketClose.
+ * Use `create(SocketCloseSchema)` to create a new message.
+ */
+export declare const SocketCloseSchema: GenMessage<SocketClose>;
+
+/**
+ * @generated from message kild.function.v1.SocketRequest
+ */
+export declare type SocketRequest = Message<"kild.function.v1.SocketRequest"> & {
+  /**
+   * @generated from oneof kild.function.v1.SocketRequest.msg
+   */
+  msg: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.function.v1.SocketOpen open = 1;
+     */
+    value: SocketOpen;
+    case: "open";
+  } | {
+    /**
+     * @generated from field: kild.function.v1.SocketFrame frame = 2;
+     */
+    value: SocketFrame;
+    case: "frame";
+  } | {
+    /**
+     * @generated from field: kild.function.v1.SocketClose close = 3;
+     */
+    value: SocketClose;
+    case: "close";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.function.v1.SocketRequest.
+ * Use `create(SocketRequestSchema)` to create a new message.
+ */
+export declare const SocketRequestSchema: GenMessage<SocketRequest>;
+
+/**
+ * @generated from message kild.function.v1.SocketAccepted
+ */
+export declare type SocketAccepted = Message<"kild.function.v1.SocketAccepted"> & {
+  /**
+   * the subprotocol the function picked; "" for none
+   *
+   * @generated from field: string protocol = 1;
+   */
+  protocol: string;
+
+  /**
+   * its 101 response's headers
+   *
+   * @generated from field: repeated kild.function.v1.Header headers = 2;
+   */
+  headers: Header[];
+};
+
+/**
+ * Describes the message kild.function.v1.SocketAccepted.
+ * Use `create(SocketAcceptedSchema)` to create a new message.
+ */
+export declare const SocketAcceptedSchema: GenMessage<SocketAccepted>;
+
+/**
+ * @generated from message kild.function.v1.SocketResponse
+ */
+export declare type SocketResponse = Message<"kild.function.v1.SocketResponse"> & {
+  /**
+   * @generated from oneof kild.function.v1.SocketResponse.msg
+   */
+  msg: {
+    /**
+     * first message when the function accepted
+     *
+     * @generated from field: kild.function.v1.SocketAccepted accepted = 1;
+     */
+    value: SocketAccepted;
+    case: "accepted";
+  } | {
+    /**
+     * First (and only) message when it did not: what it answered instead
+     * (status, headers, body, error). status 0: it could not be reached.
+     *
+     * @generated from field: kild.function.v1.InvokeResponse refused = 2;
+     */
+    value: InvokeResponse;
+    case: "refused";
+  } | {
+    /**
+     * @generated from field: kild.function.v1.SocketFrame frame = 3;
+     */
+    value: SocketFrame;
+    case: "frame";
+  } | {
+    /**
+     * @generated from field: kild.function.v1.SocketClose close = 4;
+     */
+    value: SocketClose;
+    case: "close";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.function.v1.SocketResponse.
+ * Use `create(SocketResponseSchema)` to create a new message.
+ */
+export declare const SocketResponseSchema: GenMessage<SocketResponse>;
+
+/**
  * @generated from enum kild.function.v1.Tier
  */
 export enum Tier {
@@ -951,6 +1175,22 @@ export declare const FunctionService: GenService<{
     methodKind: "unary";
     input: typeof LogsRequestSchema;
     output: typeof LogsResponseSchema;
+  },
+  /**
+   * Isolate tier (capabilities.websocket): one WebSocket session with a
+   * deployed function. The first request is open (the handshake as an HTTP
+   * request); the first response is accepted, or refused with what the
+   * function answered instead of 101. Then frames flow both ways until a
+   * close in either direction; the runner ends the stream after it sends
+   * close. A new version of the function closes the old one's sessions with
+   * 1012 after open.drain_grace_ms.
+   *
+   * @generated from rpc kild.function.v1.FunctionService.Socket
+   */
+  socket: {
+    methodKind: "bidi_streaming";
+    input: typeof SocketRequestSchema;
+    output: typeof SocketResponseSchema;
   },
 }>;
 

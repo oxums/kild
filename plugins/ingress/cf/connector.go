@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -31,7 +32,7 @@ func newConnector(log *slog.Logger) *connector { return &connector{log: log} }
 
 func (c *connector) ensure(path, token string, restart time.Duration) error {
 	if _, err := exec.LookPath(path); err != nil {
-		return fmt.Errorf("cloudflared is not installed (%q was not found): install it from developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads, set \"cloudflared command\" to its full path, or set Connector to external and run it yourself", path)
+		return fmt.Errorf("cloudflared is not installed (%q was not found). %s; or set \"cloudflared command\" to its full path, or set Connector to external and run it yourself", path, hostreq.Cloudflared.Fix())
 	}
 	c.mu.Lock()
 	same := c.cancel != nil && c.path == path && c.token == token

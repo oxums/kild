@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net"
@@ -152,6 +153,76 @@ func envChain(e *domain.Environment) config.Chain {
 }
 
 // preparePorts fills and checks the public ports of a domains edit in rp.Config.
+// fillGeneratedHosts gives each generated domain staged with no host one, as
+// Generate domain in Settings › Networking does: <name>-<random>.<base>,
+// unique within the service. The base is its publisher's (D126): the domain's
+// via (router, an n/cf with a wildcard or an n/ts), else net.publish.via;
+// the router's is ui.forms.domains.base. So an API client or the assistant
+// stages {"kind": "generated"} (or {"kind": "generated", "via": "<id>"}) and
+// reads the host back from the draft. With no router base the domain is left
+// waiting, as the Domains settings show it; a via that can't make names is
+// refused with what to fix.
+func (s *Server) fillGeneratedHosts(ctx context.Context, e *domain.Environment, name string, cfg map[string]any) error {
+	list, ok := cfg["domains"].([]any)
+	if !ok {
+		return nil
+	}
+	var todo []map[string]any
+	taken := map[string]bool{}
+	for _, raw := range list {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		if h, _ := m["host"].(string); h != "" {
+			taken[h] = true
+		} else if m["kind"] == "generated" {
+			todo = append(todo, m)
+		}
+	}
+	if len(todo) == 0 {
+		return nil
+	}
+	chain := s.edge.Chain(ctx, e.ProjectID, e.ID)
+	suffix := config.UIDomainsSuffix.Get(s.cfg, chain)
+	for _, m := range todo {
+		via, _ := m["via"].(string)
+		explicit := via != ""
+		if !explicit {
+			via = deploy.DefaultVia(s.cfg, chain, "services")
+		}
+		p, err := s.deploy.PublishTarget(ctx, chain, via)
+		if err != nil {
+			var pe *deploy.PublishError
+			if explicit || !errors.As(err, &pe) {
+				return publishProblem(err)
+			}
+			// The default can't make names now: the router's, as before D126.
+			p = deploy.Publisher{Via: deploy.PublishRouter, Base: strings.Trim(strings.TrimSpace(config.UIDomainsBase.Get(s.cfg, chain)), ".")}
+		}
+		if p.Base == "" {
+			continue
+		}
+		h := ""
+		for n := 0; n < 8 && (h == "" || taken[h]); n++ {
+			h = generatedHost(name, p.Base, suffix, strconv.FormatUint(rand.Uint64(), 36)) // random, like the dashboard's button
+		}
+		h = uniqueHost(h, taken)
+		taken[h] = true
+		m["host"], m["via"] = h, p.Via
+	}
+	return nil
+}
+
+// publishProblem turns a publisher error into the API's problem.
+func publishProblem(err error) error {
+	var pe *deploy.PublishError
+	if errors.As(err, &pe) {
+		return problem(http.StatusConflict, pe.Code, "Can't make a name there", pe.Msg)
+	}
+	return err
+}
+
 func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Environment, draft *domain.Document, id string, rp *ResourcePatch) error {
 	list, ok := rp.Config["domains"].([]any)
 	if !ok {

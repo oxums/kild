@@ -17,6 +17,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
@@ -136,7 +137,7 @@ func (e *Engine) schedule(ctx context.Context, d *domain.Deployment, snap *Snaps
 			return err
 		}
 		list, err := tx.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
-			States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping}}, store.Page{Limit: 100})
+			States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping, domain.DeployPaused}}, store.Page{Limit: 100})
 		if err != nil {
 			return err
 		}
@@ -209,7 +210,7 @@ func (e *Engine) StopCronRun(ctx context.Context, envID, resID, runID string) er
 	}
 	for _, w := range ws {
 		if w.WorkloadId == runID {
-			e.logs(d.ResourceID, d.ID, "system", "Stopping run "+runID+" (requested)")
+			e.logs(d.ResourceID, d.ID, "system", logmark.Step("Stopping run "+runID+" (requested)"))
 			_, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(&snap).Milliseconds())}))
 			return err
 		}
@@ -296,7 +297,7 @@ func (e *Engine) cronJob(ctx context.Context, job *domain.Job) error {
 	r, err := e.runTask(ctx, d, &snap, task{ID: run.ID, Kind: "cron", Limit: limit, Started: func(string) {
 		now := time.Now().UTC()
 		run.StartedAt, run.Status = &now, "running"
-		e.logs(d.ResourceID, d.ID, "system", what+" started ("+at.Format("15:04 UTC")+")")
+		e.logs(d.ResourceID, d.ID, "system", logmark.Step(what+" started ("+at.Format("15:04 UTC")+")"))
 		if err := e.recordRun(ctx, d, &snap, run, false); err != nil {
 			e.log.Warn("record cron run start", "run", run.ID, "err", err)
 		}
@@ -361,7 +362,7 @@ func (e *Engine) applyOverlap(ctx context.Context, d *domain.Deployment, snap *S
 		run.Message = fmt.Sprintf("Skipped: %d runs are already going (deploy.cron.max_concurrent)", len(others))
 	case "replace":
 		for _, w := range others {
-			e.logs(d.ResourceID, d.ID, "system", "Stopping run "+w.WorkloadId+": a new firing replaces it (overlap: replace)")
+			e.logs(d.ResourceID, d.ID, "system", logmark.Step("Stopping run "+w.WorkloadId+": a new firing replaces it (overlap: replace)"))
 			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle, GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 				return false, err
 			}

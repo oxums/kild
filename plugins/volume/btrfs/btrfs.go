@@ -24,9 +24,11 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/plugins/volume/cow"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 const ID = "v/btrfs"
@@ -51,13 +53,13 @@ var instanceSchema = cow.Schema("Btrfs volumes",
 
 // New is v/btrfs's Factory.
 func New(env *sdk.Env) (*sdk.Plugin, error) {
-	return cow.New(cow.Options{ID: ID, DisplayName: "Btrfs volumes", Schema: instanceSchema, Open: open,
+	return cow.New(cow.Options{ID: ID, DisplayName: "Btrfs volumes", Schema: instanceSchema, Open: open, Requirements: []require.Requirement{hostreq.Btrfs},
 		Description: "Volumes as btrfs subvolumes on this node, with instant snapshots, clones and restores. Sizes are enforced when quotas are on. Needs btrfs-progs and a btrfs filesystem."})(env)
 }
 
 var snapDirPattern = regexp.MustCompile(`^\.[A-Za-z0-9._-]{1,63}$`)
 
-func installFix() string { return cow.InstallHint("btrfs-progs", "btrfs-progs", "btrfs-progs") }
+func installFix() string { return hostreq.Btrfs.Fix() }
 
 func open(ctx context.Context, env *sdk.Env, c cow.Common, raw json.RawMessage) (cow.Backend, error) {
 	cfg, err := sdk.Decode[Config](raw)
@@ -113,9 +115,9 @@ type backend struct {
 func (b *backend) tools(ctx context.Context) error {
 	if _, err := b.run(ctx, "btrfs", "--version"); err != nil {
 		if errors.Is(err, exec.ErrNotFound) {
-			return fmt.Errorf("the btrfs command is missing: install btrfs-progs (%s), then reconfigure this instance", installFix())
+			return fmt.Errorf("the btrfs command is missing. %s; then reconfigure this instance", installFix())
 		}
-		return fmt.Errorf("btrfs --version failed: %w. Reinstall btrfs-progs (%s)", err, installFix())
+		return fmt.Errorf("btrfs --version failed: %w. Reinstall btrfs-progs. %s", err, installFix())
 	}
 	return nil
 }

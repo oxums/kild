@@ -72,7 +72,7 @@ type Def struct {
 	Advanced    bool     `json:"advanced,omitempty"`
 	Dangerous   bool     `json:"dangerous,omitempty"` // changing it needs confirmation in the UI
 	Zero        string   `json:"zero,omitempty"`      // what 0 means, shown instead of it: "No limit"
-	Widget      string   `json:"widget,omitempty"`    // a custom control in the UI: "ai-provider"
+	Widget      string   `json:"widget,omitempty"`    // a custom control in the UI: "ai-provider", "instance:<kind>" (a component instance picker)
 }
 
 // EnvName is the environment variable that sets this key.

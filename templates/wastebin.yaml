@@ -1,0 +1,75 @@
+# wastebin: a minimal pastebin with syntax highlighting, expiring and burn-after-reading pastes, optional
+# password encryption and QR codes.
+# Followed the official docs:
+#   https://github.com/matze/wastebin#run-a-docker-image   (image quxfoo/wastebin, port 8088, WASTEBIN_DATABASE_PATH=/data/state.db,
+#                                                           scratch image without a shell, TMPDIR for SQLite)
+#   https://github.com/matze/wastebin#configuration        (WASTEBIN_* variables and defaults)
+#   https://github.com/matze/wastebin/blob/3.9.0/crates/wastebin_server/src/env.rs   (default expirations 0=d,10m,1h,1d,1w,1M,1y)
+# Choices:
+#   - The signing key and password salt are generated, so paste owners can still delete their pastes after a restart.
+#   - It runs as root (user: "0:0"): the image's own user (10001) can't write to a fresh volume, and the scratch
+#     image has no shell to fix ownership at start.
+#   - No healthcheck: the scratch image has no curl, wget or shell.
+# There are no accounts: anyone with the address can create pastes.
+services:
+  wastebin:
+    image: quxfoo/wastebin:${VERSION}
+    user: "0:0" # its own user (10001) can't write to a fresh volume, and the scratch image has no shell to fix it
+    environment:
+      WASTEBIN_DATABASE_PATH: /data/state.db
+      TMPDIR: /data
+      WASTEBIN_BASE_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+      WASTEBIN_SIGNING_KEY: ${{ secret(64) }}
+      WASTEBIN_PASSWORD_SALT: ${{ secret(32) }}
+      WASTEBIN_TITLE: ${TITLE}
+      WASTEBIN_THEME: ${THEME}
+      WASTEBIN_PASTE_EXPIRATIONS: ${EXPIRATIONS}
+      WASTEBIN_MAX_BODY_SIZE: "${MAX_BODY_SIZE}"
+    ports: ["8088"]
+    volumes: ["data:/data"]
+    x-kild:
+      name: wastebin
+      icon: { kind: lucide, value: clipboard-paste, color: "#ffb454" }
+      domains:
+        - port: 8088
+volumes:
+  data:
+    x-kild: { size: 1GiB, backup: true }
+x-kild:
+  version: 1
+  id: wastebin
+  title: wastebin
+  description: Minimal pastebin with syntax highlighting, expiring and burn-after-reading pastes and optional encryption, on SQLite.
+  category: tool
+  tags: [pastebin, sharing, code]
+  icon: { kind: lucide, value: clipboard-paste, color: "#ffb454" }
+  docs: https://github.com/matze/wastebin
+  order: 55
+  inputs:
+    - name: TITLE
+      title: Page title
+      default: wastebin
+    - name: THEME
+      title: Theme
+      default: ayu
+      options: [ayu, base16ocean, catppuccin, coldark, gruvbox, monokai, onehalf, rosepine, solarized]
+      link: https://matze.github.io/wastebin/
+      description: Colours of the page and the highlighted code.
+    - name: EXPIRATIONS
+      title: Expiry choices
+      default: 0=d,10m,1h,1d,1w,1M,1y
+      group: Advanced
+      description: 'Comma-separated: seconds or a number with s, m, h, d, M or y; 0 is never; =d marks the default choice. Remove 0 to make every paste expire.'
+    - name: MAX_BODY_SIZE
+      title: Largest paste
+      type: number
+      default: "1048576"
+      min: 1024
+      unit: bytes
+      group: Advanced
+      description: Bigger pastes are refused. 1048576 is 1 MB.
+    - name: VERSION
+      title: Version
+      default: 3.9.0
+      group: Advanced
+      description: Tag of quxfoo/wastebin.

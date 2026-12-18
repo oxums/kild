@@ -132,8 +132,33 @@ export function SandboxTerminal({ id, name }: { id: string; name: string }) {
     <div className="k-term relative h-full min-h-0 overflow-hidden rounded-[12px] bg-bg shadow-[0_0_0_1px_var(--color-line)]">
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the terminal's own menu */}
       <div ref={host} className="absolute inset-0" onContextMenu={onContextMenu} data-testid="sandbox-terminal" />
+      <ShellBadge shell={snap.phase === "open" ? snap.shell : undefined} />
       <Overlay snap={snap} bootError={bootError} onNew={restart} onRetry={() => session?.resume()} />
     </div>
+  );
+}
+
+/** The shell in use (the image's login shell, or sandbox.shell), top right; it clears out of the way on hover. */
+function ShellBadge({ shell }: { shell?: string }) {
+  const spring = useSpring("bouncy");
+  return (
+    <AnimatePresence>
+      {shell && (
+        <motion.span
+          key={shell}
+          data-testid="sandbox-shell"
+          title={`Running ${shell}. Change it with sandbox.shell (empty: the image's own).`}
+          initial={{ opacity: 0, scale: 0.8, y: -4 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.9 }}
+          whileHover={{ opacity: 0 }}
+          transition={spring}
+          className="absolute top-2 right-3 z-10 rounded-full bg-surface/85 px-2 py-0.5 font-mono text-[10.5px] text-fg-subtle shadow-[0_0_0_1px_var(--color-line)] backdrop-blur-sm"
+        >
+          {shell.slice(shell.lastIndexOf("/") + 1)}
+        </motion.span>
+      )}
+    </AnimatePresence>
   );
 }
 

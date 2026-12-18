@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ComponentCatalogItem } from "@/api/types";
 import type { AIProvider } from "./api";
-import { contextLabel, defaultProvider, deletedWhat, effortOptions, fieldsOf, hostOf, matchModel, modelEffortLevels, nextName, orderCatalog, pickProvider, providerOptions, selectedModel, sortProviders } from "./logic";
+import { contextLabel, defaultProvider, deletedWhat, effortOptions, fieldsOf, hostOf, matchModel, modelEffortLevels, nextName, orderCatalog, pickProvider, pricesLine, providerOptions, selectedModel, sortProviders } from "./logic";
 
 const prov = (id: string, o: Partial<AIProvider> = {}): AIProvider => ({
   id,
@@ -107,5 +107,25 @@ describe("AI provider logic", () => {
     expect(hostOf("https://api.openai.com/v1")).toBe("api.openai.com");
     expect(hostOf("http://localhost:11434/v1")).toBe("localhost:11434");
     expect(hostOf(undefined)).toBeUndefined();
+  });
+});
+
+describe("prices line", () => {
+  const now = Date.parse("2026-12-17T12:00:00Z");
+  const base = { source: "https://models.dev/api.json", providers: 0, models: 0, fetching: false };
+  it("says where the prices come from and how old they are", () => {
+    const l = pricesLine({ ...base, fetchedAt: "2026-12-17T09:00:00Z", providers: 5, models: 1200 }, now);
+    expect(l.text).toBe("Prices from models.dev · updated 3h ago");
+    expect(l.detail).toContain("priced models from 5 providers");
+    expect(l.problem).toBeUndefined();
+  });
+  it("keeps old prices on a failed refresh and says so", () => {
+    const l = pricesLine({ ...base, fetchedAt: "2026-12-16T12:00:00Z", error: "could not reach models.dev: check the server's internet access." }, now);
+    expect(l.problem).toBe("Couldn't refresh the prices: could not reach models.dev: check the server's internet access. The prices from 1d ago stay in use.");
+  });
+  it("before the first fetch: fetching, or the reason there are none", () => {
+    expect(pricesLine({ ...base, fetching: true }, now)).toEqual({ text: "Fetching model prices from models.dev…", problem: undefined });
+    expect(pricesLine({ ...base, error: "no internet" }, now)).toEqual({ text: "No model prices yet · models.dev", problem: "no internet" });
+    expect(pricesLine({ ...base, source: "" }, now).text).toBe("No model prices yet · no source (ai.prices.url is empty)");
   });
 });

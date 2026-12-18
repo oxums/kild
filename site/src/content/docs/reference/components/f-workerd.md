@@ -33,7 +33,7 @@ Set on the component instance (Settings › Components).
 | `defaultConcurrency` | integer | `64` | Concurrent calls (range 1 – 100000) |
 | `logLines` | integer | `1000` | Log lines kept (range 10 – 1e+06) |
 | `egressDefault` | array | `["*"]` | Default outbound: * lets functions reach public addresses. workerd filters by address, not host name: a host list blocks all outbound traffic (use f/deno for host allow-lists). |
-| `binary` | string | `"workerd"` | workerd binary: Path to workerd, or a name looked up on PATH. Install: npm install -g workerd (the binary is node_modules/@cloudflare/workerd-&lt;os>-&lt;arch>/bin/workerd), or download it from github.com/cloudflare/workerd/releases. |
+| `binary` | string | `"workerd"` | workerd binary: Path to workerd, or a name looked up on PATH (workerd is also found in ~/.local/bin). The add form shows the install command for this host; or download it from github.com/cloudflare/workerd/releases. |
 | `compatibilityDate` | string | `"2025-09-01"` | Compatibility date: Used by functions that set none; must not be newer than the workerd binary. |
 | `compatibilityFlags` | array | `["nodejs_compat"]` | Compatibility flags: nodejs_compat lets functions import node: modules. |
 | `extraFlags` | array | `[]` | Extra flags: Added to every workerd serve command, e.g. --verbose. |

@@ -33,6 +33,8 @@ type Release struct {
 //	<base>/v<version>/SHA256SUMS.sigstore.json            cosign bundle (or .sig + .pem)
 //	<base>/v<version>/NOTES.md                            release notes (mirrors, optional)
 //	<base>/<channel>.txt                                  the channel's version (mirrors)
+//	<base>/releases.json                                  {"releases":[{"version","published"}]}: every
+//	                                                      release with its time, for update.stable_delay
 //
 // With no base URL, GitHub releases of update.github.repo are used and the
 // channels come from the release list (one API call per check).
@@ -43,14 +45,22 @@ type Source struct {
 	Client *http.Client
 }
 
+// DefaultBaseURL is the download site the release workflow published this
+// build to (-X …/core/update.DefaultBaseURL=…); empty means GitHub releases.
+var DefaultBaseURL string
+
 // NewSource reads the trusted settings (environment and defaults only).
 func NewSource() *Source {
 	r := trustedConfig()
 	c := config.Instance
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.Proxy = http.ProxyFromEnvironment
+	base := SetBaseURL.Get(r, c)
+	if base == "" {
+		base = DefaultBaseURL
+	}
 	return &Source{
-		Base:   strings.TrimRight(SetBaseURL.Get(r, c), "/"),
+		Base:   strings.TrimRight(base, "/"),
 		Repo:   SetGitHubRepo.Get(r, c),
 		API:    strings.TrimRight(SetGitHubAPI.Get(r, c), "/"),
 		Client: &http.Client{Transport: t, Timeout: SetHTTPTimeout.Get(r, c)},
@@ -78,14 +88,28 @@ func ArchiveName(version, arch string) string {
 
 // Latest is the newest release channel offers.
 func (s *Source) Latest(ctx context.Context, channel string) (Release, error) {
+	return s.LatestAged(ctx, channel, 0, time.Now())
+}
+
+// LatestAged is Latest, skipping stable releases published less than minAge
+// before now (update.stable_delay). A release without a known time is never
+// held. When every candidate is held it returns a CodeHeld error.
+func (s *Source) LatestAged(ctx context.Context, channel string, minAge time.Duration, now time.Time) (Release, error) {
 	var (
 		best  Release
 		bestV Version
 		found bool
+		held  *Release
 	)
 	consider := func(r Release) {
 		v, ok := ParseVersion(r.Version)
 		if !ok || !channelAllows(channel, v.Channel()) {
+			return
+		}
+		if minAge > 0 && v.Channel() == "stable" && !r.Published.IsZero() && now.Sub(r.Published) < minAge {
+			if held == nil || v.Compare(mustVersion(held.Version)) > 0 {
+				held = &r
+			}
 			return
 		}
 		if !found || v.Compare(bestV) > 0 {
@@ -101,6 +125,13 @@ func (s *Source) Latest(ctx context.Context, channel string) (Release, error) {
 		for _, r := range rels {
 			consider(r)
 		}
+	} else if list, err := s.history(ctx); err == nil {
+		for _, r := range list {
+			r.URL = s.Dir(strings.TrimPrefix(r.Version, "v"))
+			consider(r)
+		}
+	} else if !IsCode(err, CodeNoRelease) {
+		return Release{}, err
 	} else {
 		for _, ch := range []string{"stable", "beta", "nightly"} {
 			if !channelAllows(channel, ch) {
@@ -116,11 +147,19 @@ func (s *Source) Latest(ctx context.Context, channel string) (Release, error) {
 			ver := strings.TrimPrefix(strings.TrimSpace(firstLine(b)), "v")
 			consider(Release{Version: ver, URL: s.Dir(ver)})
 		}
+	}
+	if s.Base != "" {
 		if found {
 			if notes, err := s.fetch(ctx, s.Dir(best.Version)+"/NOTES.md", 256<<10); err == nil {
 				best.Notes = string(notes)
 			}
 		}
+	}
+	if !found && held != nil {
+		wait := held.Published.Add(minAge).Sub(now).Round(time.Minute)
+		return Release{}, &Error{Code: CodeHeld, What: "kild " + held.Version + " is newer, but too new to offer yet",
+			Why: "stable releases are offered " + minAge.String() + " after they come out (update.stable_delay); this one in " + wait.String(),
+			Fix: "wait, or install it now: sudo kild update --version " + held.Version}
 	}
 	if !found {
 		where := s.DownloadBase()
@@ -132,6 +171,24 @@ func (s *Source) Latest(ctx context.Context, channel string) (Release, error) {
 			Fix: "pick another channel (update.channel) or check update.base_url; releases: https://github.com/" + s.Repo + "/releases"}
 	}
 	return best, nil
+}
+
+func mustVersion(s string) Version { v, _ := ParseVersion(s); return v }
+
+// history reads <base>/releases.json; CodeNoRelease when the mirror has none.
+func (s *Source) history(ctx context.Context) ([]Release, error) {
+	b, err := s.fetch(ctx, s.Base+"/releases.json", 4<<20)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Releases []Release `json:"releases"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return nil, &Error{Code: CodeNetwork, Err: err, What: "the release list could not be read",
+			Why: s.Base + "/releases.json is not valid JSON: " + err.Error(), Fix: "check the file (curl -fsS " + s.Base + "/releases.json); the release workflow writes it"}
+	}
+	return doc.Releases, nil
 }
 
 type ghRelease struct {

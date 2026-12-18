@@ -24,7 +24,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -34,7 +33,9 @@ import (
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
 	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 const ID = "b/nixpacks"
@@ -71,6 +72,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			DocsURL:        "docs/29-p3-sources.md#nixpacks",
 			Contracts:      map[string][]string{"builder": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
+			Requirements: append([]require.Requirement{hostreq.Nixpacks}, hostreq.BuildKit...),
 		},
 		Configure: func(_ context.Context, raw json.RawMessage) error {
 			raw, err := bk.WithDefaults(instanceSchema, raw)
@@ -97,29 +99,20 @@ func (f *frontend) Languages() []string {
 	return []string{"node", "python", "go", "php", "java", "ruby", "rust", "elixir", "deno", "dart", "crystal", "haskell", "swift", "zig", "staticfile"}
 }
 
-// InstallHelp is the exact fix for a missing nixpacks program on this OS.
-func InstallHelp(goos string) string {
-	switch goos {
-	case "linux":
-		return "curl -sSL https://nixpacks.com/install.sh | bash (installs to /usr/local/bin; or download a release from https://github.com/railwayapp/nixpacks/releases)"
-	case "darwin":
-		return "brew install nixpacks"
-	case "windows":
-		return "scoop install nixpacks (builds still need a Linux build host with BuildKit)"
-	}
-	return "download a release from https://github.com/railwayapp/nixpacks/releases"
-}
-
-// binary finds the nixpacks program or says exactly how to install it.
+// binary finds the nixpacks program (the default also in ~/.local/bin, where the
+// no-root install puts it) or says exactly how to install it.
 func (f *frontend) binary() (string, error) {
 	name := f.cfg.Get().Binary
-	if name == "" {
+	if name == "" || name == "nixpacks" {
+		if p, err := hostreq.Nixpacks.Find(); err == nil {
+			return p, nil
+		}
 		name = "nixpacks"
 	}
 	p, err := exec.LookPath(name)
 	if err != nil {
 		return "", fmt.Errorf("the nixpacks program (%s) is not installed on the build host. Why: Kild does not ship Nixpacks, which is in maintenance mode. "+
-			"Fix: install it with `%s`, or set this builder's binary to its full path; or switch the service's builder to Railpack, Nixpacks' successor", name, InstallHelp(runtime.GOOS))
+			"Fix: %s; or set this builder's binary to its full path; or switch the service's builder to Railpack, Nixpacks' successor", name, hostreq.Nixpacks.Fix())
 	}
 	return p, nil
 }

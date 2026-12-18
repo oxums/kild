@@ -1,8 +1,14 @@
 import { describe, expect, test } from "vitest";
-import { cannotApply, capPct, hitTone, mirrorHitRate, shortDigest, sortUsage } from "./logic";
+import { cannotApply, capPct, hitTone, mirrorHitRate, prunePct, shortDigest, sortUsage } from "./logic";
 import type { UpdateState } from "./types";
 
 describe("cache logic", () => {
+  test("prune percent goes by bytes, by images without sizes, and holds 99 until done", () => {
+    expect(prunePct({ done: 1, total: 4, doneBytes: 300, totalBytes: 1000 })).toBe(30);
+    expect(prunePct({ done: 1, total: 4, doneBytes: 0, totalBytes: 0 })).toBe(25);
+    expect(prunePct({ done: 4, total: 4, doneBytes: 1000, totalBytes: 1000 })).toBe(99);
+    expect(prunePct({ done: 0, total: 0, doneBytes: 0, totalBytes: 0 })).toBe(0);
+  });
   test("hit tone thresholds", () => {
     expect(hitTone(0.9, 3, 60)).toBe("good");
     expect(hitTone(0.3, 3, 60)).toBe("fair");

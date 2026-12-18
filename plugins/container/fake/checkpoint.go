@@ -2,12 +2,15 @@ package fake
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 
 	"connectrpc.com/connect"
@@ -25,6 +28,43 @@ type checkpoint struct {
 	Handle    string `json:"handle"`
 	CreatedMs int64  `json:"createdMs"`
 	SizeBytes uint64 `json:"sizeBytes"`
+	// What runsc validates when restoring into a new container (restoreKey);
+	// empty on checkpoints saved before c/fake kept them.
+	Args   string `json:"args,omitempty"`
+	Mounts string `json:"mounts,omitempty"`
+	// A pretend digest of the image (c/fake pulls nothing): the spec's, else one derived from the ref.
+	ImageDigest string `json:"imageDigest,omitempty"`
+}
+
+// restoreKey is the part of a spec runsc compares on restore_from, as c/container
+// would build it: the process argv and the mount destinations (/etc/resolv.conf
+// only with DNS servers). c/fake refuses a mismatch with runsc's own message.
+func restoreKey(s *containerv1.WorkloadSpec) (args, mounts string) {
+	argv := append(slices.Clone(s.GetProcess().GetEntrypoint()), s.GetProcess().GetCommand()...)
+	if len(argv) == 0 {
+		argv = []string{"(the image's command)"}
+	}
+	ms := []string{"/etc/hosts"}
+	if len(s.GetNetwork().GetDnsServers()) > 0 {
+		ms = append(ms, "/etc/resolv.conf")
+	}
+	for _, m := range s.Mounts {
+		ms = append(ms, path.Clean(m.Path))
+	}
+	slices.Sort(ms)
+	return fmt.Sprintf("%q", argv), fmt.Sprintf("%q", ms)
+}
+
+// restoreMismatch is runsc's restore spec validation error for spec, or nil.
+func (c *checkpoint) restoreMismatch(spec *containerv1.WorkloadSpec) error {
+	args, mounts := restoreKey(spec)
+	switch {
+	case c.Args != "" && c.Args != args:
+		return fmt.Errorf(`restore spec validation failed: "Args" does not match: checkpoint %s, restore %s`, c.Args, args)
+	case c.Mounts != "" && c.Mounts != mounts:
+		return fmt.Errorf(`restore spec validation failed: "Mounts" does not match: checkpoint %s, restore %s`, c.Mounts, mounts)
+	}
+	return nil
 }
 
 var checkpointPattern = regexp.MustCompile(`^[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*$`)
@@ -98,6 +138,10 @@ func (b *backend) Checkpoint(_ context.Context, req *connect.Request[containerv1
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
 	cp := &checkpoint{ID: m.CheckpointId, Handle: m.Handle, CreatedMs: now.UnixMilli(), SizeBytes: size}
+	cp.Args, cp.Mounts = restoreKey(w.spec)
+	if cp.ImageDigest = w.spec.GetImage().GetDigest(); cp.ImageDigest == "" {
+		cp.ImageDigest = fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(w.spec.GetImage().GetRef())))
+	}
 	b.checkpoints[cp.ID] = cp
 	if !m.LeaveRunning {
 		w.StopAt, w.StopMs, w.ExitCode, w.Paused = now.UnixMilli(), 0, 0, cp.ID
@@ -113,7 +157,7 @@ func (b *backend) Checkpoint(_ context.Context, req *connect.Request[containerv1
 }
 
 func (c *checkpoint) proto() *containerv1.CheckpointInfo {
-	return &containerv1.CheckpointInfo{Id: c.ID, Handle: c.Handle, Kind: containerv1.Checkpoint_CHECKPOINT_MEMORY, SizeBytes: c.SizeBytes, CreatedAtMs: c.CreatedMs}
+	return &containerv1.CheckpointInfo{Id: c.ID, Handle: c.Handle, Kind: containerv1.Checkpoint_CHECKPOINT_MEMORY, SizeBytes: c.SizeBytes, CreatedAtMs: c.CreatedMs, ImageDigest: c.ImageDigest}
 }
 
 func (b *backend) Restore(_ context.Context, req *connect.Request[containerv1.RestoreRequest]) (*connect.Response[containerv1.RestoreResponse], error) {

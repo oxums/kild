@@ -184,8 +184,11 @@ func fill(ctx context.Context, j fillJob) (fillResult, error) {
 	}
 	defer func() { _ = dst.Close() }()
 
-	rel := strings.TrimPrefix(path.Clean("/"+j.path), "/")
-	st, err := j.image.Stat(rel) // follows links inside the image, as the mount itself does
+	rel, err := resolveIn(j.image, j.path) // follows links inside the image, as the mount itself does
+	var st fs.FileInfo
+	if err == nil {
+		st, err = j.image.Stat(rel)
+	}
 	if err != nil || !st.IsDir() || j.noCopy {
 		if err != nil && !errors.Is(err, fs.ErrNotExist) && !isNotDir(err) {
 			return res, fmt.Errorf("look up %s in the image: %w", j.path, err)
@@ -305,6 +308,54 @@ func fill(ctx context.Context, j fillJob) (fillResult, error) {
 	}
 	res.copied, res.uid, res.gid = true, dirs[0].uid, dirs[0].gid
 	return res, nil
+}
+
+// maxLinks is how many symbolic links one lookup follows, as Linux's MAXSYMLINKS.
+const maxLinks = 40
+
+// resolveIn resolves p inside the image the way a container runtime resolves
+// a mount target (runc via github.com/cyphar/filepath-securejoin): a symbolic
+// link's absolute target starts again at the image's root and ".." stops at
+// it, so the result never leaves the root. os.Root alone refuses an absolute
+// link (the official Mastodon image links /mastodon to /opt/mastodon). It
+// returns the path relative to the root, with no links left in it.
+func resolveIn(root *os.Root, p string) (string, error) {
+	var done []string
+	todo := strings.Split(p, "/")
+	for links := 0; len(todo) > 0; {
+		c := todo[0]
+		todo = todo[1:]
+		switch c {
+		case "", ".":
+			continue
+		case "..":
+			if len(done) > 0 {
+				done = done[:len(done)-1]
+			}
+			continue
+		}
+		cur := path.Join(append(done, c)...)
+		fi, err := root.Lstat(cur)
+		if err != nil {
+			return "", err
+		}
+		if fi.Mode()&fs.ModeSymlink == 0 {
+			done = append(done, c)
+			continue
+		}
+		if links++; links > maxLinks {
+			return "", fmt.Errorf("%s: more than %d symbolic links to follow (a link loop in the image?)", p, maxLinks)
+		}
+		to, err := root.Readlink(cur)
+		if err != nil {
+			return "", err
+		}
+		if to = filepath.ToSlash(to); path.IsAbs(to) {
+			done = done[:0]
+		}
+		todo = append(strings.Split(to, "/"), todo...)
+	}
+	return path.Join(append([]string{"."}, done...)...), nil
 }
 
 func copyIn(src, dst *os.Root, name string) (int64, error) {

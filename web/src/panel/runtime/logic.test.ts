@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Resource } from "@/api/types";
-import { cannotRunCron, cannotSleep, cannotWake, isWaking } from "./logic";
+import { cannotPause, cannotResume, cannotRunCron, cannotSleep, cannotWake, isWaking, pauseButtonOf, pausedNote } from "./logic";
 
 const svc = (o: Partial<Resource> = {}): Resource => ({
   id: "r",
@@ -39,5 +39,42 @@ describe("runtime availability", () => {
     const waking = svc({ status: { ...asleep.status!, message: "Waking up: a request is waiting" } });
     expect(isWaking(waking)).toBe(true);
     expect(cannotWake(waking)).toBe("Already waking up");
+  });
+});
+
+describe("pause and resume", () => {
+  const st = (state: NonNullable<Resource["status"]>["state"], message?: string) => ({ status: { state, deploymentId: "d", since: "", message } });
+
+  it("pauses running or sleeping services and functions only", () => {
+    expect(cannotPause(svc())).toBe(false);
+    expect(cannotPause(svc(st("sleeping")))).toBe(false);
+    expect(cannotPause(svc({ kind: "function" }))).toBe(false);
+    expect(cannotPause(svc({ kind: "database" }))).toBe("Only services and functions can be paused");
+    expect(cannotPause(svc({ config: { cronSchedule: "* * * * *" } }))).toMatch(/cron job/);
+    expect(cannotPause(svc(st("paused")))).toBe("Already paused");
+    expect(cannotPause(svc(st("building")))).toBe("Only a running service can be paused (this one is building)");
+    expect(cannotPause(svc({ status: undefined }))).toBe("Not deployed yet");
+  });
+
+  it("resumes a paused service once", () => {
+    expect(cannotResume(svc())).toBe("It isn't paused");
+    expect(cannotResume(svc(st("paused", "Paused by Ada")))).toBe(false);
+    expect(cannotResume(svc(st("paused", "Resuming: starting its replicas")))).toBe("Already resuming");
+  });
+
+  it("picks the sheet button per deployment", () => {
+    expect(pauseButtonOf({ state: "active" }, svc())).toEqual({ mode: "pause", disabled: false });
+    expect(pauseButtonOf({ state: "removed" }, svc())).toEqual({ mode: "pause", disabled: "Only the live deployment can be paused" });
+    // A deploy that landed paused while the newest status is another deployment's: still resumable.
+    expect(pauseButtonOf({ state: "paused" }, svc(st("deploying")))).toEqual({ mode: "resume", disabled: false });
+    expect(pauseButtonOf({ state: "active" }, svc({ kind: "database" }))).toBeNull();
+    expect(pauseButtonOf({ state: "active" }, undefined)).toBeNull();
+  });
+
+  it("says new deploys stay paused unless the message already explains it", () => {
+    expect(pausedNote("Paused by Ada")).toBe("Paused by Ada. It serves a “Paused” page, and new deploys stay paused until you resume.");
+    const landed = "Paused: built but not started, because the service is paused. Resume it to start this deployment.";
+    expect(pausedNote(landed)).toBe(landed);
+    expect(pausedNote(undefined)).toMatch(/^Paused\. /);
   });
 });

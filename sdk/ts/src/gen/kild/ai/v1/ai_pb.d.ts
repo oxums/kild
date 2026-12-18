@@ -76,6 +76,15 @@ export declare type Model = Message$1<"kild.ai.v1.Model"> & {
    * @generated from field: string note = 8;
    */
   note: string;
+
+  /**
+   * What the model takes as input, as models.dev names it: "text", "image",
+   * "pdf" (audio and video may appear). Empty: unknown, so a caller may send
+   * an image or a PDF and let the provider refuse it.
+   *
+   * @generated from field: repeated string inputs = 9;
+   */
+  inputs: string[];
 };
 
 /**
@@ -250,14 +259,14 @@ export declare type Block = Message$1<"kild.ai.v1.Block"> & {
   text: string;
 
   /**
-   * tool_use id
+   * tool_use id; image and document: the attachment id
    *
    * @generated from field: string id = 3;
    */
   id: string;
 
   /**
-   * tool_use name
+   * tool_use name; image and document: the file name
    *
    * @generated from field: string name = 4;
    */
@@ -296,6 +305,21 @@ export declare type Block = Message$1<"kild.ai.v1.Block"> & {
    * @generated from field: string provider = 9;
    */
   provider: string;
+
+  /**
+   * image and document: "image/png", "application/pdf"
+   *
+   * @generated from field: string media_type = 10;
+   */
+  mediaType: string;
+
+  /**
+   * Image and document: the file's bytes. Kild stores conversations without
+   * them and fills them in from the attachment before each request.
+   *
+   * @generated from field: bytes data = 11;
+   */
+  data: Uint8Array;
 };
 
 /**
@@ -609,6 +633,22 @@ export enum BlockType {
    * @generated from enum value: BLOCK_TYPE_OPAQUE = 4;
    */
   OPAQUE = 4,
+
+  /**
+   * An image in a user message: media_type and data; id is the attachment id
+   * and name the file name.
+   *
+   * @generated from enum value: BLOCK_TYPE_IMAGE = 5;
+   */
+  IMAGE = 5,
+
+  /**
+   * A document the model reads natively (today application/pdf), in a user
+   * message: like an image.
+   *
+   * @generated from enum value: BLOCK_TYPE_DOCUMENT = 6;
+   */
+  DOCUMENT = 6,
 }
 
 /**

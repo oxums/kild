@@ -120,6 +120,11 @@ build-linux arch="amd64": web-build
 [group('build')]
 web-build: _web-deps (_web "run" "--if-present" "build")
 
+# Build the Kild Functions VS Code extension (extensions/kild-functions) into core/fneditor/ext, which kild embeds (D122)
+[group('build')]
+vscode-ext:
+    sh scripts/build-vscode-ext.sh
+
 # Build every release artifact locally into dist/ (unsigned, nothing published)
 [group('build')]
 release-snapshot:

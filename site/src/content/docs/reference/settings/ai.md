@@ -101,6 +101,78 @@ The model to ask, from the provider's list or typed by name, e.g. claude-opus-5-
 | Scopes | instance, workspace, project |
 | Environment | `KILD_AI_MODEL` |
 
+### `ai.prices.max_bytes`
+
+**Model prices size limit** · _advanced_
+
+The largest price catalog Kild downloads (models.dev's is about 7 MB); a larger answer is refused.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `67108864` |
+| Unit | B |
+| Range | 1.048576e+06 – 1.073741824e+09 |
+| Scopes | instance |
+| Environment | `KILD_AI_PRICES_MAX_BYTES` |
+
+### `ai.prices.refresh`
+
+**Model prices refresh** · _advanced_
+
+Fetch the price catalog again on its own. off: only when Kild first starts and when an admin presses Refresh prices.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"off"` |
+| Options | `off`, `daily`, `weekly` |
+| Scopes | instance |
+| Environment | `KILD_AI_PRICES_REFRESH` |
+
+### `ai.prices.retry_interval`
+
+**Model prices retry** · _advanced_
+
+After a failed fetch (no internet, say), wait this long before trying again on its own. 0: only when an admin presses Refresh prices.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3600000` |
+| Unit | ms |
+| Range | 0 – 6.048e+08 |
+| Scopes | instance |
+| Environment | `KILD_AI_PRICES_RETRY_INTERVAL` |
+
+### `ai.prices.timeout`
+
+**Model prices timeout** · _advanced_
+
+How long one fetch of the price catalog may take.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_AI_PRICES_TIMEOUT` |
+
+### `ai.prices.url`
+
+**Model prices source** · _advanced_
+
+Where the price notes in the model pickers come from: models.dev's catalog (https://models.dev/api.json) or a mirror serving the same JSON. Fetched when Kild first starts, then on Refresh prices in Settings → AI (POST /v1/ai/prices/refresh) or daily/weekly per ai.prices.refresh. Empty: never fetched (prices already fetched stay).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"https://models.dev/api.json"` |
+| Scopes | instance |
+| Environment | `KILD_AI_PRICES_URL` |
+
 ### `ai.providers.test_timeout`
 
 **Provider check timeout** · _advanced_
@@ -145,6 +217,21 @@ Longer tool results are cut (the model is told so), to keep turns inside the con
 | Range | 1024 – 1.048576e+07 |
 | Scopes | instance |
 | Environment | `KILD_AI_TOOL_RESULT_MAX_BYTES` |
+
+### `ai.turn.idle_timeout`
+
+**Stalled reply timeout** · _advanced_
+
+A model turn is stopped with an error when the provider sends nothing for this long (providers send a sign of life while the model thinks or writes a tool call). 0: wait as long as the provider's own request timeout.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 0 – 3.6e+06 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_AI_TURN_IDLE_TIMEOUT` |
 
 ### `ai.turn.max_tokens`
 

@@ -34,8 +34,9 @@ const BELL_ID = "kild-inbox-bell";
 
 const popupClass = cn(
   "origin-(--transform-origin) flex w-[380px] flex-col overflow-hidden rounded-lg bg-overlay shadow-float outline-none backdrop-blur-xl",
-  "transition-[opacity,scale] duration-[calc(200ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.3,0.64,1)]",
-  "data-starting-style:scale-[0.94] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-[calc(120ms*var(--k-dur,1))] data-ending-style:ease-out",
+  // Grows out of the bell and shrinks back into it, like a macOS app opening (ui.motion.app_open_scale).
+  "transition-[opacity,scale,filter] duration-[calc(380ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.25,0.64,1)]",
+  "data-starting-style:scale-(--k-open-scale) data-starting-style:opacity-0 data-starting-style:blur-[6px] data-ending-style:scale-(--k-open-scale) data-ending-style:opacity-0 data-ending-style:blur-[4px] data-ending-style:duration-[calc(200ms*var(--k-dur,1))] data-ending-style:ease-in",
 );
 
 export function InboxBell() {

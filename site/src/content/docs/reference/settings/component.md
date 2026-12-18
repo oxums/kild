@@ -266,6 +266,81 @@ An unconfigured process started to answer GetInfo, validation or option lookups 
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_PROBE_IDLE` |
 
+## component.requirements
+
+### `component.requirements.cache_ttl`
+
+**Requirement check cache**
+
+How long a check of the programs components need (PATH lookups, os-release, versions) is reused. Check again in the add form always looks afresh. 0: never cached.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 0 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_REQUIREMENTS_CACHE_TTL` |
+
+### `component.requirements.install`
+
+**Install requirements from the dashboard**
+
+Let admins run a component's declared install command that needs no root, as the server's own user, from the add form. Off: the form only shows the command with Copy.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_REQUIREMENTS_INSTALL` |
+
+### `component.requirements.install_output`
+
+**Install output kept** · _advanced_
+
+Output of an install command streamed to the dashboard; past this it is cut (the command keeps running).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1048576` |
+| Unit | bytes |
+| Range | 4096 – 6.7108864e+07 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_REQUIREMENTS_INSTALL_OUTPUT` |
+
+### `component.requirements.install_timeout`
+
+**Install timeout**
+
+How long an install command run from the dashboard may take before it is stopped.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 10000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_REQUIREMENTS_INSTALL_TIMEOUT` |
+
+### `component.requirements.version_timeout`
+
+**Version check timeout** · _advanced_
+
+How long `&lt;program> --version` may take when a requirement declares a minimum version.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 100 – 120000 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_REQUIREMENTS_VERSION_TIMEOUT` |
+
 ## component.schema
 
 ### `component.schema.max-depth`

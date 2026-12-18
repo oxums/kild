@@ -21,6 +21,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/filebrowser"
+	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/sshgw"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/terminal"
@@ -130,9 +131,18 @@ func (b *sshBackend) forget() {
 }
 
 // Resolve maps "<service>.<environment>[.<project>][+replica]" (names,
-// hostnames or ids, any case) or a resource id to a target.
+// hostnames or ids, any case), a resource id or a sandbox id to a target.
 func (b *sshBackend) Resolve(ctx context.Context, p *auth.Principal, user string) (*sshgw.Target, error) {
 	s := b.s
+	if isSandboxID(user) { // ssh sandbox_…@host: the id is the user, as E2B and Daytona name one machine
+		sb, e, pr, err := s.sandboxAccess(ctx, p, authz.Edit, user)
+		if err != nil {
+			return nil, s.sshErr(err)
+		}
+		chain := accessChain(e, pr)
+		return &sshgw.Target{EnvID: e.ID, ProjectID: pr.ID, ResourceID: sb.ID, Name: sb.Name, Replica: -1, Chain: chain,
+			Sandbox: true, Shell: sandbox.SetShell.Get(s.cfg, chain)}, nil
+	}
 	name, replica := user, -1
 	if i := strings.LastIndex(name, "+"); i > 0 {
 		n, err := strconv.Atoi(name[i+1:])
@@ -158,7 +168,7 @@ func (b *sshBackend) Resolve(ctx context.Context, p *auth.Principal, user string
 	} else {
 		if len(parts) < 2 {
 			return nil, &terminal.Problem{Code: "invalid", Title: "Which service?", Detail: fmt.Sprintf(
-				"Log in as <service>.<environment>, e.g. ssh %s.production@host -p 2222 (add .<project> when two projects share the names, +N for a replica).", name)}
+				"Log in as <service>.<environment>, e.g. ssh %s.production@host -p 2222 (add .<project> when two projects share the names, +N for a replica), or as a sandbox's id (sandbox_…).", name)}
 		}
 		svc, envName, proj := strings.ToLower(parts[0]), strings.ToLower(parts[1]), strings.ToLower(strings.Join(parts[2:], "."))
 		projects, err := s.st.ListProjects(ctx, store.ProjectFilter{UserID: p.User.ID}, store.Page{Limit: 1000})
@@ -225,6 +235,13 @@ func (s *Server) sshErr(err error) error {
 }
 
 func (b *sshBackend) Workload(ctx context.Context, t *sshgw.Target) (*terminal.Workload, error) {
+	if t.Sandbox {
+		wl, _, err := b.s.sbx().Workload(ctx, t.ResourceID)
+		if err != nil {
+			return nil, b.s.sshErr(err)
+		}
+		return wl, nil
+	}
 	head, err := b.s.st.GetRevision(ctx, t.EnvID, 0)
 	if err != nil {
 		return nil, err
@@ -233,6 +250,13 @@ func (b *sshBackend) Workload(ctx context.Context, t *sshgw.Target) (*terminal.W
 }
 
 func (b *sshBackend) Files(ctx context.Context, p *auth.Principal, t *sshgw.Target) (*filebrowser.Target, bool, error) {
+	if t.Sandbox {
+		f, err := b.s.sandboxFS(ctx, p, t.ResourceID, false)
+		if err != nil {
+			return nil, false, b.s.sshErr(err)
+		}
+		return f.t, f.write, nil
+	}
 	f, err := b.s.fsFind(ctx, p, t.ResourceID, t.Replica, false)
 	if err != nil {
 		return nil, false, b.s.sshErr(err)
@@ -290,7 +314,7 @@ func parseSSHKeys(text string) []SSHKey {
 type SSHInfo struct {
 	sshgw.Info
 	Command    string   `json:"command,omitempty" doc:"For resourceId: the ssh command to copy."`
-	User       string   `json:"user,omitempty" doc:"For resourceId: the SSH user name (service.environment.project)."`
+	User       string   `json:"user,omitempty" doc:"For resourceId: the SSH user name (service.environment.project, or the sandbox id)."`
 	KnownHosts string   `json:"knownHosts" doc:"A known_hosts line for the gateway."`
 	Keys       []SSHKey `json:"keys" doc:"Your registered public keys."`
 }
@@ -302,7 +326,7 @@ func (s *Server) registerSSH() {
 		Description: "The gateway's state, host key fingerprint and your keys; with resourceId, the exact ssh command for that service. " +
 			"Log in with a registered key, or with a Kild token as the password."},
 		func(ctx context.Context, in *struct {
-			ResourceID string `query:"resourceId" doc:"A service or volume to build the command for."`
+			ResourceID string `query:"resourceId" doc:"A service, volume or sandbox (sandbox_…) to build the command for."`
 		}) (*struct{ Body SSHInfo }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -329,7 +353,13 @@ func (s *Server) registerSSH() {
 			if out.Port == 22 {
 				out.KnownHosts = host + " " + out.PublicKey
 			}
-			if in.ResourceID != "" {
+			if isSandboxID(in.ResourceID) {
+				sb, _, _, err := s.sandboxAccess(ctx, p, authz.Read, in.ResourceID)
+				if err != nil {
+					return nil, s.fail(err)
+				}
+				out.User = sb.ID
+			} else if in.ResourceID != "" {
 				e, pr, _, r, err := s.resource(ctx, p, authz.Read, in.ResourceID)
 				if err != nil {
 					return nil, s.fail(err)
@@ -339,6 +369,8 @@ func (s *Server) registerSSH() {
 					svc = domain.Slugify(r.Name)
 				}
 				out.User = fmt.Sprintf("%s.%s.%s", svc, domain.Slugify(e.Name), domain.Slugify(pr.Name))
+			}
+			if out.User != "" {
 				out.Command = fmt.Sprintf("ssh %s@%s", out.User, host)
 				if out.Port != 22 {
 					out.Command += fmt.Sprintf(" -p %d", out.Port)

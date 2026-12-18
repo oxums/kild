@@ -104,6 +104,25 @@ func sign(n int) int {
 // host following channel want. Like Chrome's channels, a less stable channel
 // also gets the more stable releases when they are newer: beta sees stable,
 // nightly sees everything.
+// AutoAllows says whether update.auto mode lets the background check install
+// next over cur by itself.
+func AutoAllows(mode, cur, next string) bool {
+	c, cok := ParseVersion(cur)
+	n, nok := ParseVersion(next)
+	if !cok || !nok || n.Compare(c) <= 0 {
+		return false
+	}
+	switch mode {
+	case "all":
+		return true
+	case "minor":
+		return n.Major == c.Major
+	case "patch":
+		return n.Major == c.Major && n.Minor == c.Minor
+	}
+	return false
+}
+
 func channelAllows(want, rel string) bool {
 	rank := map[string]int{"stable": 0, "beta": 1, "nightly": 2}
 	return rank[rel] <= rank[want]

@@ -88,4 +88,20 @@ describe("mock runtime", () => {
     expect(await p).toMatchObject({ state: "active", message: expect.stringMatching(/^Running \(woke up in/) });
     await expect(settle(rt.sleep("res_digest"))).rejects.toMatchObject({ status: 400 });
   });
+
+  it("pauses, keeps a new deploy paused, and resumes it", async () => {
+    const { rt, server } = setup();
+    const paused = await settle(rt.pause("res_bot"));
+    expect(paused).toMatchObject({ state: "paused", message: "Paused by Ada Lovelace" });
+    expect(server.headResource("res_bot")?.status?.state).toBe("paused");
+    await expect(settle(rt.pause("res_bot"))).rejects.toMatchObject({ status: 409 });
+    const next = server.createDeployment("res_bot", { title: "next", skipBuild: true });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(next).toMatchObject({ state: "paused", message: expect.stringMatching(/^Paused: built but not started/) });
+    expect(server.state.deployments.find((d) => d.id === paused.id)?.state).toBe("removed");
+    const p = rt.resume("res_bot");
+    await vi.advanceTimersByTimeAsync(2500);
+    expect(await p).toMatchObject({ id: next.id, state: "active", message: expect.stringMatching(/^Running \(resumed in/) });
+    await expect(settle(rt.resume("res_bot"))).rejects.toMatchObject({ status: 409 });
+  });
 });

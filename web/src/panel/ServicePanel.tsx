@@ -23,7 +23,8 @@ import { panelTabShortcut } from "./actions";
 import { DataIcon, DataTab } from "@/data/DataTab";
 import { CronTab } from "./cron/CronTab";
 import { isCron } from "./runtime/logic";
-import { SleepBanner } from "./runtime/SleepBanner";
+import { pauseItem } from "./runtime/menus";
+import { PauseBanner, SleepBanner } from "./runtime/SleepBanner";
 import { DeploymentSheet } from "./DeploymentSheet";
 import { DeploymentsTab } from "./DeploymentsTab";
 import { IconPicker } from "./IconPicker";
@@ -55,16 +56,17 @@ const tabs = [
   // Services only: router rules, maintenance mode, error pages (web/src/router).
   { value: "router" as const, label: "Router", icon: RouteIcon },
   { value: "metrics" as const, label: "Metrics", icon: ChartSpline },
+  // Functions only, where Shell sits for the rest: the code editor, Deploy, Test, invocations and triggers (web/src/functions).
+  { value: "code" as const, label: "Code", icon: FileCode2 },
+  // Not for functions: an isolate has no shell to open.
   { value: "shell" as const, label: "Shell", icon: SquareTerminal },
   { value: "settings" as const, label: "Settings", icon: Settings },
-  // Functions only: the code editor, Deploy, Test, invocations and triggers (web/src/functions).
-  { value: "code" as const, label: "Code", icon: FileCode2 },
 ];
 
 const loaded = () => true;
 
 /** The tabs this resource shows: Cron runs only for a scheduled service. */
-const tabsOf = (r: Resource | undefined) => tabs.filter((t) => (t.value !== "cron" || isCron(r)) && (t.value !== "router" || r?.kind === "service") && (t.value !== "code" || r?.kind === "function")).flatMap(dataTab(r));
+const tabsOf = (r: Resource | undefined) => tabs.filter((t) => (t.value !== "cron" || isCron(r)) && (t.value !== "router" || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
 /** Data: databases only, disabled with the reason until the first deploy. */
 const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(typeof tabs)[number], "disabled"> & { disabled?: string })[] =>
   t.value !== "data" ? [t] : r?.kind === "database" ? [{ ...t, disabled: r.status ? undefined : "Deploy it first" }] : [];
@@ -147,6 +149,7 @@ export function ServicePanel({
     <section aria-label={`${r.name} panel`} className="flex h-full flex-col gap-4 pt-4" onKeyDown={onKeyDown}>
       <Header envId={envId} r={r} tab={current} onTabChange={onTabChange} />
       <SleepBanner envId={envId} resource={r} />
+      <PauseBanner envId={envId} resource={r} />
       <div className="relative min-h-0 flex-1">
         <AnimatePresence initial={false}>
           <motion.div
@@ -212,6 +215,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
     { kind: "separator" },
     ...(isCron(r) ? [actionItem("service.runCron", { targets: [r.id] }, "Run now")] : []),
     r.status?.state === "sleeping" ? actionItem("service.wake", { targets: [r.id] }, "Wake now") : actionItem("service.sleep", { targets: [r.id] }, "Sleep now"),
+    ...(r.kind === "function" || (r.kind === "service" && !isCron(r)) ? [pauseItem(envId, r)] : []),
     { kind: "separator" },
     actionItem("panel.close"),
   ]);

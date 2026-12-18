@@ -1,0 +1,128 @@
+# copyparty: a portable file server in the browser, with resumable uploads, deduplication, media
+# thumbnails, search, an audio player, WebDAV and optional SFTP.
+# Followed the official docs:
+#   https://github.com/9001/copyparty/blob/hovudstraum/scripts/docker/README.md                   (image copyparty/ac, the recommended edition;
+#                                                                                                  port 3923; /w shared, /cfg/*.conf loaded;
+#                                                                                                  hist: /cfg/hists/)
+#   https://github.com/9001/copyparty/tree/hovudstraum/docs/examples/docker/basic-docker-compose  (copyparty.conf: [global], [accounts], a volume
+#                                                                                                  with accs; e2dsa/e2ts indexing; the wget healthcheck)
+#   https://github.com/9001/copyparty/blob/hovudstraum/scripts/docker/innvikler.sh                (the entrypoint: /z/cpp.sh -c /z/initcfg)
+#   https://github.com/9001/copyparty#accounts-and-volumes                                        (permissions r w m d g A)
+#   https://github.com/9001/copyparty#real-ip                                                     (xff-hdr, xff-src, rproxy behind a proxy)
+#   https://github.com/9001/copyparty#sftp-server                                                 (sftp: 3922, sftp-pw)
+# Choices:
+#   - The config is written to /cfg/kild.conf on every start from these variables, so the admin login and
+#     public access can be changed in the service's variables. Add your own *.conf files to the cfg volume
+#     (Files tab) for more volumes and users; copyparty loads every one.
+#   - One admin account with every permission (A) and a generated password; anonymous visitors get only what
+#     PUBLIC_ACCESS allows (nothing by default).
+#   - Files live in the data volume (/w); the search index and thumbnails in the cfg volume (/cfg/hists),
+#     with copyparty's own state (/cfg/copyparty: salts for file links), as the docker README suggests.
+#   - Behind Kild's proxy the client address comes from X-Forwarded-For.
+#   - Left out: FTP, TFTP and SMB (FTP's passive ports need a port range Kild doesn't proxy; SMB needs 445),
+#     and mDNS/SSDP discovery (multicast doesn't leave the private network). WebDAV works over the HTTPS domain.
+services:
+  copyparty:
+    image: copyparty/ac:${VERSION}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        cat > /cfg/kild.conf <<EOF
+        # Written by Kild on every start from the service's variables; put your own settings in another .conf file.
+        [global]
+          e2dsa, e2ts
+          hist: /cfg/hists/
+          xff-hdr: x-forwarded-for
+          xff-src: lan
+          rproxy: -1
+          name: $$CPP_NAME
+        $$( [ "$$CPP_SFTP" = true ] && printf '  sftp: 3922\n  sftp-pw\n' )
+        [accounts]
+          $$CPP_USER: $$CPP_PASSWORD
+        [/]
+          /w
+          accs:
+            A: $$CPP_USER
+        $$( [ -n "$$CPP_PUBLIC" ] && [ "$$CPP_PUBLIC" != none ] && printf '    %s: *\n' "$$CPP_PUBLIC" )
+        EOF
+        exec /bin/ash /z/cpp.sh -c /z/initcfg
+    environment:
+      CPP_USER: ${ADMIN_USER}
+      CPP_PASSWORD: ${{ secret(24) }}
+      CPP_PUBLIC: ${PUBLIC_ACCESS}
+      CPP_NAME: ${SERVER_NAME}
+      CPP_SFTP: "${SFTP ? true : false}"
+      PYTHONUNBUFFERED: "1"
+    ports: ["3923", "3922"]
+    volumes:
+      - data:/w
+      - cfg:/cfg
+    healthcheck:
+      # /._ keeps the check out of the logs (the default --lf-url filter), as in the official example.
+      test: ["CMD-SHELL", "wget --spider -q 127.0.0.1:3923/?reset=/._"]
+      interval: 1m
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    x-kild:
+      name: copyparty
+      icon: { kind: lucide, value: folder-open, color: "#f39c12" }
+      superuser:
+        title: copyparty admin
+        kind: credentials
+        hint: 'Sign in with the login button at the top right. The same login works for WebDAV and, when on, SFTP.'
+        from:
+          - env: { user: CPP_USER, password: CPP_PASSWORD }
+      domains:
+        - port: 3923
+        - { kind: tcp, port: 3922, when: "${SFTP}" }
+      exports:
+        # What an SFTP client connects to: sftp -P <port> <user>@<host>
+        SFTP_ADDRESS: ${{ KILD_TCP_PROXY_DOMAIN }}:${{ KILD_TCP_PROXY_PORT }}
+volumes:
+  data:
+    x-kild: { size: 20GiB, backup: true }
+  cfg:
+    x-kild: { size: 5GiB, backup: true }
+x-kild:
+  version: 1
+  id: copyparty
+  title: copyparty
+  description: A file server in the browser with resumable uploads, deduplication, thumbnails, search and an audio player, plus WebDAV and optional SFTP.
+  category: tool
+  tags: [files, file-sharing, upload, webdav, sftp, nas]
+  icon: { kind: lucide, value: folder-open, color: "#f39c12" }
+  docs: https://github.com/9001/copyparty/blob/hovudstraum/scripts/docker/README.md
+  order: 65
+  inputs:
+    - name: ADMIN_USER
+      title: Admin user
+      default: admin
+      pattern: '[A-Za-z0-9._-]{1,64}'
+      description: The account with every permission. Its password is generated and shown on the service's Deployments tab.
+    - name: PUBLIC_ACCESS
+      title: Visitors without a login can
+      default: none
+      options:
+        - { value: none, label: "Nothing (sign in first)" }
+        - { value: r, label: Browse and download }
+        - { value: g, label: Download with a link only }
+        - { value: w, label: "Upload only (a drop box)" }
+        - { value: rw, label: "Browse, download and upload" }
+      description: What anyone with the address can do. Browse and upload let strangers fill your disk; keep it off on a public server unless you mean it.
+    - name: SFTP
+      title: SFTP
+      type: boolean
+      default: "false"
+      description: An SFTP server on a public TCP port, signing in with the same login (SFTP_ADDRESS).
+    - name: SERVER_NAME
+      title: Server name
+      default: copyparty
+      group: Advanced
+      pattern: '[^\n]{1,64}'
+      description: Shown in the browser tab and the control panel.
+    - name: VERSION
+      title: Version
+      default: 1.20.29
+      group: Advanced
+      description: Tag of copyparty/ac (Pillow and FFmpeg for thumbnails and transcoding).

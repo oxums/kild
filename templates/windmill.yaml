@@ -1,0 +1,174 @@
+# Windmill: turn scripts (Python, TypeScript, Go, Bash, SQL…) into webhooks, workflows, cron jobs and
+# internal apps, run by a pool of workers, on PostgreSQL.
+# Followed the official docs:
+#   https://www.windmill.dev/docs/advanced/self_host                               (services, worker sizing: 1 worker per vCPU
+#                                                                                   and 1-2 GB, the default login, Base URL)
+#   https://github.com/windmill-labs/windmill/blob/main/docker-compose.yml         (images, MODE server/worker, worker groups
+#                                                                                   default and native, windmill-extra env, Postgres 18)
+#   https://github.com/windmill-labs/windmill/blob/main/Caddyfile                  (the proxy routes: /ws/*, /ws_mp/*, /ws_debug/* go
+#                                                                                   to windmill-extra on 3000, the rest to the server on 8000)
+#   https://github.com/windmill-labs/windmill/blob/main/Dockerfile                 (curl is in the image, for the healthcheck)
+# The server, the default workers (scripts and flows) and the native worker (light in-process jobs)
+# all use the same image. With code intelligence on, windmill-extra (the editor's language servers and
+# the debugger) runs too, and a small Caddy gateway with the official routes is the public entry; off,
+# the server gets the domain itself.
+# Left out, and why:
+#   - privileged workers and FAVOR_UNSHARE_PID: Kild runs no privileged containers, so jobs are not
+#     isolated in their own PID namespace (sandboxed `# sandbox <image>` jobs need it too).
+#   - the Docker socket (legacy `# docker` jobs): there is none on Kild.
+#   - the SMTP listener for email triggers (port 25): mail servers only deliver to port 25.
+#   - the indexer (full-text job search) and multiplayer: Enterprise Edition features.
+#   - the shared worker_logs and dependency cache volumes: a volume has one writer on Kild; logs stay
+#     in the database and workers re-download dependencies after a redeploy.
+# Windmill keeps other databases (data tables, DuckLake, forks) next to `windmill` in the same cluster;
+# Kild's database backup covers the `windmill` database only.
+services:
+  windmill:
+    image: ghcr.io/windmill-labs/windmill:${VERSION}
+    environment:
+      DATABASE_URL: ${{ db.DATABASE_URL }}?sslmode=disable
+      MODE: server
+    ports: ["8000"]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8000/api/version"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    x-kild:
+      name: Windmill
+      icon: { kind: lucide, value: wind, color: "#3B82F6" }
+      superuser:
+        title: Windmill superadmin
+        kind: credentials
+        hint: "Windmill's default login. Sign in right after the first deploy: the setup that follows replaces it with your own account. Then set Base URL in Instance settings to this app's https address, so webhooks and links use it."
+        from:
+          - value: { user: admin@windmill.dev, password: changeme }
+      domains:
+        - { port: 8000, when: "!${LSP}" }
+  worker:
+    image: ghcr.io/windmill-labs/windmill:${VERSION}
+    environment:
+      DATABASE_URL: ${{ db.DATABASE_URL }}?sslmode=disable
+      MODE: worker
+      WORKER_GROUP: default
+    depends_on:
+      db: { condition: service_healthy }
+    deploy:
+      replicas: ${WORKERS}
+      resources:
+        limits:
+          memory: ${WORKER_MEMORY}G
+    x-kild:
+      name: Windmill workers
+      icon: { kind: lucide, value: wind, color: "#3B82F6" }
+  worker-native:
+    image: ghcr.io/windmill-labs/windmill:${VERSION}
+    environment:
+      DATABASE_URL: ${{ db.DATABASE_URL }}?sslmode=disable
+      MODE: worker
+      WORKER_GROUP: native
+      NATIVE_MODE: "true"
+      SLEEP_QUEUE: "200"
+    depends_on:
+      db: { condition: service_healthy }
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+    x-kild:
+      name: Windmill native worker
+      icon: { kind: lucide, value: wind, color: "#3B82F6" }
+  extra:
+    image: ghcr.io/windmill-labs/windmill-extra:${VERSION}
+    environment:
+      ENABLE_LSP: "true"
+      ENABLE_MULTIPLAYER: "false"
+      ENABLE_DEBUGGER: "true"
+      DEBUGGER_PORT: "3003"
+      ENABLE_NSJAIL: "false"
+      # Debug sessions need a token signed by the server: never turn this off on a public instance.
+      REQUIRE_SIGNED_DEBUG_REQUESTS: "true"
+      WINDMILL_BASE_URL: http://${{ windmill.KILD_PRIVATE_DOMAIN }}:8000
+    ports: ["3000"]
+    volumes: ["lsp_cache:/pyls/.cache"]
+    x-kild:
+      name: Windmill LSP and debugger
+      icon: { kind: lucide, value: wind, color: "#3B82F6" }
+      when: ${LSP}
+  gateway:
+    image: caddy:2-alpine
+    command: >-
+      sh -c 'printf "%s" "$$CADDYFILE" > /etc/caddy/Caddyfile && exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile'
+    environment:
+      SERVER_UPSTREAM: ${{ windmill.KILD_PRIVATE_DOMAIN }}:8000
+      EXTRA_UPSTREAM: ${{ extra.KILD_PRIVATE_DOMAIN }}:3000
+      # Written to /etc/caddy/Caddyfile at start; {$$NAME} are this service's variables.
+      # The routes of Windmill's official Caddyfile.
+      CADDYFILE: |
+        {
+        	admin off
+        	auto_https off
+        	servers {
+        		trusted_proxies static private_ranges
+        	}
+        }
+        :8080 {
+        	@extra path /ws/* /ws_mp/* /ws_debug/*
+        	reverse_proxy @extra {$$EXTRA_UPSTREAM}
+        	reverse_proxy {$$SERVER_UPSTREAM}
+        }
+    ports: ["8080"]
+    depends_on:
+      windmill: { condition: service_healthy }
+    x-kild:
+      name: Windmill gateway
+      icon: { kind: lucide, value: wind, color: "#3B82F6" }
+      when: ${LSP}
+      domains:
+        - port: 8080
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: windmill
+volumes:
+  lsp_cache:
+    x-kild: { size: 2GiB }
+x-kild:
+  version: 1
+  id: windmill
+  title: Windmill
+  description: Scripts, workflows and internal apps run by a pool of workers, with the editor's language servers and debugger, on PostgreSQL 18.
+  category: starter
+  tags: [automation, workflows, scripts, cron, low-code, internal-tools]
+  icon: { kind: lucide, value: wind, color: "#3B82F6" }
+  docs: https://www.windmill.dev/docs/advanced/self_host
+  order: 77
+  inputs:
+    - name: WORKERS
+      title: Workers
+      type: number
+      min: 1
+      max: 16
+      default: "3"
+      description: Default workers that run scripts and flows, one job at a time each. Windmill suggests one worker per CPU core.
+    - name: WORKER_MEMORY
+      title: Memory per worker
+      type: number
+      min: 1
+      max: 32
+      unit: GiB
+      default: "2"
+      description: A job that uses more is killed (exit code 137). Windmill suggests 1 to 2 GiB per worker.
+    - name: LSP
+      title: Code intelligence and debugger
+      type: boolean
+      default: "true"
+      description: Autocomplete and type hints in the script editor, and step-through debugging. Adds windmill-extra and a small gateway that routes its WebSockets.
+    - name: VERSION
+      title: Version
+      default: 1.911.0
+      group: Advanced
+      description: Tag of ghcr.io/windmill-labs/windmill and windmill-extra (keep both on the same release). Migrations run when the server starts on a newer one.

@@ -16,6 +16,7 @@ const (
 	DeployDeploying DeploymentState = "deploying"
 	DeployActive    DeploymentState = "active"
 	DeploySleeping  DeploymentState = "sleeping"
+	DeployPaused    DeploymentState = "paused" // stopped by hand until resumed; never wakes on a request (D128)
 	DeployDraining  DeploymentState = "draining"
 	DeployRemoved   DeploymentState = "removed"
 	DeployFailed    DeploymentState = "failed"
@@ -42,6 +43,9 @@ var (
 // Queued → Waiting → Building → Deploying → Active may skip steps forward (an
 // image deploy has no build, most deploys have no gate); any non-terminal
 // state before Draining may end in Failed, Crashed, Skipped or Cancelled.
+// Paused (D128) is entered from Active or Sleeping (Pause), or from Deploying
+// (a new deploy of a paused service builds but does not start); it leaves to
+// Active (Resume), Draining or Removed (replaced or deleted).
 func CanTransition(from, to DeploymentState) bool {
 	if from.Terminal() || from == to {
 		return false
@@ -52,9 +56,13 @@ func CanTransition(from, to DeploymentState) bool {
 		return true
 	case slices.Contains(abort, to):
 		return from != DeployDraining || to == DeployFailed
+	case to == DeployPaused:
+		return from == DeployActive || from == DeploySleeping || from == DeployDeploying
 	case from == DeployActive:
 		return to == DeploySleeping || to == DeployDraining
 	case from == DeploySleeping:
+		return to == DeployActive || to == DeployDraining || to == DeployRemoved
+	case from == DeployPaused:
 		return to == DeployActive || to == DeployDraining || to == DeployRemoved
 	case from == DeployDraining:
 		return to == DeployRemoved

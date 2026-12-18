@@ -24,7 +24,7 @@ import type { Message as Message$1 } from "@bufbuild/protobuf";
  * Describes the file kild/ai/v1/ai.proto.
  */
 export const file_kild_ai_v1_ai: GenFile = /*@__PURE__*/
-  fileDesc("ChNraWxkL2FpL3YxL2FpLnByb3RvEgpraWxkLmFpLnYxIqQBCgVNb2RlbBIKCgJpZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSFgoOY29udGV4dF90b2tlbnMYAyABKAQSGQoRbWF4X291dHB1dF90b2tlbnMYBCABKAQSDQoFdG9vbHMYBSABKAgSEgoKaXNfZGVmYXVsdBgGIAEoCBIVCg1lZmZvcnRfbGV2ZWxzGAcgAygJEgwKBG5vdGUYCCABKAkigAIKDENhcGFiaWxpdGllcxIhCgZtb2RlbHMYASADKAsyES5raWxkLmFpLnYxLk1vZGVsEhUKDWRlZmF1bHRfbW9kZWwYAiABKAkSEQoJYXZhaWxhYmxlGAMgASgIEhoKEnVuYXZhaWxhYmxlX3JlYXNvbhgEIAEoCRIWCg5wcm9tcHRfY2FjaGluZxgFIAEoCBIZChFleGFjdF90b2tlbl9jb3VudBgGIAEoCBIQCghwcm92aWRlchgHIAEoCRIVCg1lZmZvcnRfbGV2ZWxzGAggAygJEhYKDmRlZmF1bHRfZWZmb3J0GAkgASgJEhMKC21vZGVsc19saXZlGAogASgIIjoKFkdldENhcGFiaWxpdGllc1JlcXVlc3QSDwoHcmVmcmVzaBgBIAEoCBIPCgdhcGlfa2V5GAIgASgJIkkKF0dldENhcGFiaWxpdGllc1Jlc3BvbnNlEi4KDGNhcGFiaWxpdGllcxgBIAEoCzIYLmtpbGQuYWkudjEuQ2FwYWJpbGl0aWVzIj8KBFRvb2wSDAoEbmFtZRgBIAEoCRITCgtkZXNjcmlwdGlvbhgCIAEoCRIUCgxpbnB1dF9zY2hlbWEYAyABKAwiqQEKBUJsb2NrEiMKBHR5cGUYASABKA4yFS5raWxkLmFpLnYxLkJsb2NrVHlwZRIMCgR0ZXh0GAIgASgJEgoKAmlkGAMgASgJEgwKBG5hbWUYBCABKAkSDQoFaW5wdXQYBSABKAwSEwoLdG9vbF91c2VfaWQYBiABKAkSEAoIaXNfZXJyb3IYByABKAgSCwoDcmF3GAggASgMEhAKCHByb3ZpZGVyGAkgASgJIjsKB01lc3NhZ2USDAoEcm9sZRgBIAEoCRIiCgdjb250ZW50GAIgAygLMhEua2lsZC5haS52MS5CbG9jayK5AQoNU3RyZWFtUmVxdWVzdBINCgVtb2RlbBgBIAEoCRIOCgZzeXN0ZW0YAiABKAkSJQoIbWVzc2FnZXMYAyADKAsyEy5raWxkLmFpLnYxLk1lc3NhZ2USHwoFdG9vbHMYBCADKAsyEC5raWxkLmFpLnYxLlRvb2wSEgoKbWF4X3Rva2VucxgFIAEoDRIOCgZlZmZvcnQYBiABKAkSDwoHYXBpX2tleRgHIAEoCRIMCgR1c2VyGAggASgJImsKBVVzYWdlEhQKDGlucHV0X3Rva2VucxgBIAEoBBIVCg1vdXRwdXRfdG9rZW5zGAIgASgEEhkKEWNhY2hlX3JlYWRfdG9rZW5zGAMgASgEEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgEIAEoBCIZCglUZXh0RGVsdGESDAoEdGV4dBgBIAEoCSKDAQoERG9uZRIkCgdtZXNzYWdlGAEgASgLMhMua2lsZC5haS52MS5NZXNzYWdlEhMKC3N0b3BfcmVhc29uGAIgASgJEiAKBXVzYWdlGAMgASgLMhEua2lsZC5haS52MS5Vc2FnZRIPCgdyZWZ1c2FsGAQgASgJEg0KBW1vZGVsGAUgASgJIokBCg5TdHJlYW1SZXNwb25zZRIlCgR0ZXh0GAEgASgLMhUua2lsZC5haS52MS5UZXh0RGVsdGFIABIlCgh0b29sX3VzZRgCIAEoCzIRLmtpbGQuYWkudjEuQmxvY2tIABIgCgRkb25lGAMgASgLMhAua2lsZC5haS52MS5Eb25lSABCBwoFZXZlbnQijAEKEkNvdW50VG9rZW5zUmVxdWVzdBINCgVtb2RlbBgBIAEoCRIOCgZzeXN0ZW0YAiABKAkSJQoIbWVzc2FnZXMYAyADKAsyEy5raWxkLmFpLnYxLk1lc3NhZ2USHwoFdG9vbHMYBCADKAsyEC5raWxkLmFpLnYxLlRvb2wSDwoHYXBpX2tleRgFIAEoCSI6ChNDb3VudFRva2Vuc1Jlc3BvbnNlEhQKDGlucHV0X3Rva2VucxgBIAEoBBINCgVleGFjdBgCIAEoCCqIAQoJQmxvY2tUeXBlEhoKFkJMT0NLX1RZUEVfVU5TUEVDSUZJRUQQABITCg9CTE9DS19UWVBFX1RFWFQQARIXChNCTE9DS19UWVBFX1RPT0xfVVNFEAISGgoWQkxPQ0tfVFlQRV9UT09MX1JFU1VMVBADEhUKEUJMT0NLX1RZUEVfT1BBUVVFEAQy+gEKCUFJU2VydmljZRJaCg9HZXRDYXBhYmlsaXRpZXMSIi5raWxkLmFpLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaIy5raWxkLmFpLnYxLkdldENhcGFiaWxpdGllc1Jlc3BvbnNlEkEKBlN0cmVhbRIZLmtpbGQuYWkudjEuU3RyZWFtUmVxdWVzdBoaLmtpbGQuYWkudjEuU3RyZWFtUmVzcG9uc2UwARJOCgtDb3VudFRva2VucxIeLmtpbGQuYWkudjEuQ291bnRUb2tlbnNSZXF1ZXN0Gh8ua2lsZC5haS52MS5Db3VudFRva2Vuc1Jlc3BvbnNlQi9aLWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvYWkvdjE7YWl2MWIGcHJvdG8z");
+  fileDesc("ChNraWxkL2FpL3YxL2FpLnByb3RvEgpraWxkLmFpLnYxIrQBCgVNb2RlbBIKCgJpZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSFgoOY29udGV4dF90b2tlbnMYAyABKAQSGQoRbWF4X291dHB1dF90b2tlbnMYBCABKAQSDQoFdG9vbHMYBSABKAgSEgoKaXNfZGVmYXVsdBgGIAEoCBIVCg1lZmZvcnRfbGV2ZWxzGAcgAygJEgwKBG5vdGUYCCABKAkSDgoGaW5wdXRzGAkgAygJIoACCgxDYXBhYmlsaXRpZXMSIQoGbW9kZWxzGAEgAygLMhEua2lsZC5haS52MS5Nb2RlbBIVCg1kZWZhdWx0X21vZGVsGAIgASgJEhEKCWF2YWlsYWJsZRgDIAEoCBIaChJ1bmF2YWlsYWJsZV9yZWFzb24YBCABKAkSFgoOcHJvbXB0X2NhY2hpbmcYBSABKAgSGQoRZXhhY3RfdG9rZW5fY291bnQYBiABKAgSEAoIcHJvdmlkZXIYByABKAkSFQoNZWZmb3J0X2xldmVscxgIIAMoCRIWCg5kZWZhdWx0X2VmZm9ydBgJIAEoCRITCgttb2RlbHNfbGl2ZRgKIAEoCCI6ChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgSDwoHYXBpX2tleRgCIAEoCSJJChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRIuCgxjYXBhYmlsaXRpZXMYASABKAsyGC5raWxkLmFpLnYxLkNhcGFiaWxpdGllcyI/CgRUb29sEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSFAoMaW5wdXRfc2NoZW1hGAMgASgMIssBCgVCbG9jaxIjCgR0eXBlGAEgASgOMhUua2lsZC5haS52MS5CbG9ja1R5cGUSDAoEdGV4dBgCIAEoCRIKCgJpZBgDIAEoCRIMCgRuYW1lGAQgASgJEg0KBWlucHV0GAUgASgMEhMKC3Rvb2xfdXNlX2lkGAYgASgJEhAKCGlzX2Vycm9yGAcgASgIEgsKA3JhdxgIIAEoDBIQCghwcm92aWRlchgJIAEoCRISCgptZWRpYV90eXBlGAogASgJEgwKBGRhdGEYCyABKAwiOwoHTWVzc2FnZRIMCgRyb2xlGAEgASgJEiIKB2NvbnRlbnQYAiADKAsyES5raWxkLmFpLnYxLkJsb2NrIrkBCg1TdHJlYW1SZXF1ZXN0Eg0KBW1vZGVsGAEgASgJEg4KBnN5c3RlbRgCIAEoCRIlCghtZXNzYWdlcxgDIAMoCzITLmtpbGQuYWkudjEuTWVzc2FnZRIfCgV0b29scxgEIAMoCzIQLmtpbGQuYWkudjEuVG9vbBISCgptYXhfdG9rZW5zGAUgASgNEg4KBmVmZm9ydBgGIAEoCRIPCgdhcGlfa2V5GAcgASgJEgwKBHVzZXIYCCABKAkiawoFVXNhZ2USFAoMaW5wdXRfdG9rZW5zGAEgASgEEhUKDW91dHB1dF90b2tlbnMYAiABKAQSGQoRY2FjaGVfcmVhZF90b2tlbnMYAyABKAQSGgoSY2FjaGVfd3JpdGVfdG9rZW5zGAQgASgEIhkKCVRleHREZWx0YRIMCgR0ZXh0GAEgASgJIoMBCgREb25lEiQKB21lc3NhZ2UYASABKAsyEy5raWxkLmFpLnYxLk1lc3NhZ2USEwoLc3RvcF9yZWFzb24YAiABKAkSIAoFdXNhZ2UYAyABKAsyES5raWxkLmFpLnYxLlVzYWdlEg8KB3JlZnVzYWwYBCABKAkSDQoFbW9kZWwYBSABKAkiiQEKDlN0cmVhbVJlc3BvbnNlEiUKBHRleHQYASABKAsyFS5raWxkLmFpLnYxLlRleHREZWx0YUgAEiUKCHRvb2xfdXNlGAIgASgLMhEua2lsZC5haS52MS5CbG9ja0gAEiAKBGRvbmUYAyABKAsyEC5raWxkLmFpLnYxLkRvbmVIAEIHCgVldmVudCKMAQoSQ291bnRUb2tlbnNSZXF1ZXN0Eg0KBW1vZGVsGAEgASgJEg4KBnN5c3RlbRgCIAEoCRIlCghtZXNzYWdlcxgDIAMoCzITLmtpbGQuYWkudjEuTWVzc2FnZRIfCgV0b29scxgEIAMoCzIQLmtpbGQuYWkudjEuVG9vbBIPCgdhcGlfa2V5GAUgASgJIjoKE0NvdW50VG9rZW5zUmVzcG9uc2USFAoMaW5wdXRfdG9rZW5zGAEgASgEEg0KBWV4YWN0GAIgASgIKrcBCglCbG9ja1R5cGUSGgoWQkxPQ0tfVFlQRV9VTlNQRUNJRklFRBAAEhMKD0JMT0NLX1RZUEVfVEVYVBABEhcKE0JMT0NLX1RZUEVfVE9PTF9VU0UQAhIaChZCTE9DS19UWVBFX1RPT0xfUkVTVUxUEAMSFQoRQkxPQ0tfVFlQRV9PUEFRVUUQBBIUChBCTE9DS19UWVBFX0lNQUdFEAUSFwoTQkxPQ0tfVFlQRV9ET0NVTUVOVBAGMvoBCglBSVNlcnZpY2USWgoPR2V0Q2FwYWJpbGl0aWVzEiIua2lsZC5haS52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0GiMua2lsZC5haS52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJBCgZTdHJlYW0SGS5raWxkLmFpLnYxLlN0cmVhbVJlcXVlc3QaGi5raWxkLmFpLnYxLlN0cmVhbVJlc3BvbnNlMAESTgoLQ291bnRUb2tlbnMSHi5raWxkLmFpLnYxLkNvdW50VG9rZW5zUmVxdWVzdBofLmtpbGQuYWkudjEuQ291bnRUb2tlbnNSZXNwb25zZUIvWi1naXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL2FpL3YxO2FpdjFiBnByb3RvMw");
 
 /**
  * @generated from message kild.ai.v1.Model
@@ -78,6 +78,15 @@ export type Model = Message$1<"kild.ai.v1.Model"> & {
    * @generated from field: string note = 8;
    */
   note: string;
+
+  /**
+   * What the model takes as input, as models.dev names it: "text", "image",
+   * "pdf" (audio and video may appear). Empty: unknown, so a caller may send
+   * an image or a PDF and let the provider refuse it.
+   *
+   * @generated from field: repeated string inputs = 9;
+   */
+  inputs: string[];
 };
 
 /**
@@ -257,14 +266,14 @@ export type Block = Message$1<"kild.ai.v1.Block"> & {
   text: string;
 
   /**
-   * tool_use id
+   * tool_use id; image and document: the attachment id
    *
    * @generated from field: string id = 3;
    */
   id: string;
 
   /**
-   * tool_use name
+   * tool_use name; image and document: the file name
    *
    * @generated from field: string name = 4;
    */
@@ -303,6 +312,21 @@ export type Block = Message$1<"kild.ai.v1.Block"> & {
    * @generated from field: string provider = 9;
    */
   provider: string;
+
+  /**
+   * image and document: "image/png", "application/pdf"
+   *
+   * @generated from field: string media_type = 10;
+   */
+  mediaType: string;
+
+  /**
+   * Image and document: the file's bytes. Kild stores conversations without
+   * them and fills them in from the attachment before each request.
+   *
+   * @generated from field: bytes data = 11;
+   */
+  data: Uint8Array;
 };
 
 /**
@@ -625,6 +649,22 @@ export enum BlockType {
    * @generated from enum value: BLOCK_TYPE_OPAQUE = 4;
    */
   OPAQUE = 4,
+
+  /**
+   * An image in a user message: media_type and data; id is the attachment id
+   * and name the file name.
+   *
+   * @generated from enum value: BLOCK_TYPE_IMAGE = 5;
+   */
+  IMAGE = 5,
+
+  /**
+   * A document the model reads natively (today application/pdf), in a user
+   * message: like an image.
+   *
+   * @generated from enum value: BLOCK_TYPE_DOCUMENT = 6;
+   */
+  DOCUMENT = 6,
 }
 
 /**

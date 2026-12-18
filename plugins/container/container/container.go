@@ -36,7 +36,9 @@ import (
 	"github.com/lu2000luk/kild/core/image"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 const ID = "c/container"
@@ -197,7 +199,8 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			Description:    "Runs workloads as hardened containers with containerd and crun. The default backend.",
 			Contracts:      map[string][]string{"container": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: false,
-			Provides: []string{"netns", "exec.tty", "restart-survival", "volume.dir"},
+			Provides:     []string{"netns", "exec.tty", "restart-survival", "volume.dir"},
+			Requirements: []require.Requirement{hostreq.Containerd, hostreq.OCIRuntime, hostreq.Qemu},
 		},
 		Configure: b.configure,
 		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {

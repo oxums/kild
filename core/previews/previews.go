@@ -1095,6 +1095,8 @@ func stateWord(s domain.DeploymentState) string {
 		return "✅ Live"
 	case domain.DeploySleeping:
 		return "💤 Sleeping"
+	case domain.DeployPaused:
+		return "⏸️ Paused"
 	case domain.DeployFailed, domain.DeployCrashed:
 		return "❌ " + strings.ToUpper(string(s[:1])) + string(s[1:])
 	case domain.DeployCancelled, domain.DeploySkipped, domain.DeployRemoved, domain.DeployDraining:

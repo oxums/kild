@@ -29,6 +29,8 @@ type Replica struct {
 	Handle    string `json:"handle" doc:"The container backend's handle."`
 	StartedMs int64  `json:"startedMs,omitempty"`
 	Healthy   bool   `json:"healthy"`
+	// The image's own command (Workload.image_command), when the backend said.
+	ImageCommand []string `json:"-"`
 }
 
 // Workload is the replica a call works on, and how to reach it.
@@ -40,6 +42,9 @@ type Workload struct {
 	Replica      Replica
 	Replicas     []Replica // every running replica, by index
 	Snapshot     deploy.Snapshot
+	// Find lists this workload (labels) to read what Replica lacks, such as
+	// its image command; nil when Replica came from a listing already.
+	Find map[string]string
 }
 
 // Problem is an error a person can act on: what happened, why, how to fix.
@@ -100,7 +105,7 @@ func (w *Workloads) Find(ctx context.Context, envID string, res *domain.Resource
 			continue
 		}
 		idx, _ := strconv.Atoi(wl.GetSpec().GetLabels()[deploy.LabelReplica])
-		out.Replicas = append(out.Replicas, Replica{Index: idx, Handle: wl.Handle, StartedMs: wl.StartedAtMs,
+		out.Replicas = append(out.Replicas, Replica{Index: idx, Handle: wl.Handle, StartedMs: wl.StartedAtMs, ImageCommand: wl.ImageCommand,
 			Healthy: wl.Health != containerv1.Health_HEALTH_UNHEALTHY})
 	}
 	slices.SortFunc(out.Replicas, func(a, b Replica) int { return a.Index - b.Index })

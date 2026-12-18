@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { hostPort, pageHost, portStateOf, tcpHost, withProxy } from "./Domains";
-import type { RoutePort } from "@/api/types";
+import { hostPort, pageHost, portStateOf, routeErrorOf, tcpHost, withProxy } from "./Domains";
+import type { RouteError, RoutePort } from "@/api/types";
 
 describe("TCP/UDP addresses (D98)", () => {
   it("shows a .localhost base as localhost, or as the dashboard's host when others can reach it", () => {
@@ -27,5 +27,19 @@ describe("TCP/UDP addresses (D98)", () => {
     const on = withProxy({ kind: "tcp", host: "tcp.x", port: 1 }, true);
     expect(on.proxyProtocol).toBe(true);
     expect("proxyProtocol" in withProxy(on, false)).toBe(false);
+  });
+});
+
+describe("route errors", () => {
+  const errs = [{ kind: "http", port: 0, message: "function down" } as RouteError, { kind: "http", port: 8080, message: "port down" } as RouteError];
+  it("match a service's web domain by its port", () => {
+    expect(routeErrorOf({ kind: "generated", host: "a.x" }, errs, 8080)).toBe("port down");
+    expect(routeErrorOf({ kind: "generated", host: "a.x" }, errs.slice(0, 1), 8080)).toBeUndefined();
+  });
+  it("match a function's web domain by port 0 (it has no port)", () => {
+    expect(routeErrorOf({ kind: "generated", host: "a.x" }, errs, 0, true)).toBe("function down");
+    expect(routeErrorOf({ kind: "custom", host: "a.x" }, errs.slice(1), undefined, true)).toBeUndefined();
+    // a process-tier function may still report its PORT
+    expect(routeErrorOf({ kind: "generated", host: "a.x" }, errs.slice(1), 8080, true)).toBe("port down");
   });
 });

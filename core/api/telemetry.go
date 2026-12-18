@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,12 +29,12 @@ import (
 // where a workload reports them and the simulation where none ever did.
 
 var (
-	setTelemetryInstance = config.NewString("telemetry.instance", "",
+	setTelemetryInstance = config.NewString("telemetry.instance", "", config.WidgetOf("instance:o"),
 		config.Desc("Telemetry store", "Component instance id of the telemetry store (o/*) logs and metrics are written to and read from. Empty: the first one that is running."))
 	setLiveMaxAge = config.NewDuration("telemetry.live.max_age", 5*time.Second,
 		config.Desc("Live stats freshness", "A workload's stats older than this no longer count on the canvas (it is treated as stopped)."),
 		config.UnitOf("ms"), config.Range(500, 600_000), config.IsAdvanced())
-	setStoreEvery = config.NewDuration("telemetry.metrics.store_interval", 10*time.Second,
+	setStoreEvery = config.NewDuration("telemetry.metrics.store_interval", 5*time.Second,
 		config.Desc("Stored metrics resolution", "How often a workload's CPU, memory and network are written to the telemetry store (live views update every telemetry.collect.stats_interval)."),
 		config.UnitOf("ms"), config.Range(1000, 3_600_000))
 	setFakeMetrics = config.NewBool("telemetry.fake.enabled", false,
@@ -65,6 +66,7 @@ type obs struct {
 	deps     map[string]map[string]string      // deployment → workload labels (deployments never change)
 	wires    map[string]map[[2]string]wireRate // environment → resource pair (a < b) → latest rates
 	wireLast map[string][2]uint64              // network/a/b workload pair → last cumulative bytes
+	sandbox  map[string]string                 // sandbox id → environment, for env.<id>.metrics (sandboxMetrics)
 }
 
 // wireRate is the traffic between two resources: bytes/s a→b and b→a.
@@ -81,7 +83,7 @@ type envRedactor struct {
 func (s *Server) initTelemetry() {
 	s.obs = &obs{live: telemetry.NewLive(), clients: map[string]telemetryv1connect.TelemetryServiceClient{},
 		stored: map[string]time.Time{}, projects: map[string]string{}, redact: map[string]*envRedactor{},
-		deps: map[string]map[string]string{}, wires: map[string]map[[2]string]wireRate{}, wireLast: map[string][2]uint64{}}
+		deps: map[string]map[string]string{}, wires: map[string]map[[2]string]wireRate{}, wireLast: map[string][2]uint64{}, sandbox: map[string]string{}}
 	s.obs.pipe = telemetry.NewPipeline(s.cfg, s.log, s.telemetryClient)
 	s.logs.redact = s.redactLine
 	s.logs.capture = s.su.capture(s)
@@ -343,7 +345,14 @@ func (s *Server) collectedStats(lb map[string]string, st telemetry.Stats) {
 	res, rep := lb[telemetry.LabelResource], lb[telemetry.LabelReplica]
 	s.obs.live.Record(res, rep, st)
 	key := res + "/" + rep
+	if isSandboxID(res) && lb[telemetry.LabelProject] == "" { // sandbox labels name no project (core/telemetry sandboxLabels)
+		lb = maps.Clone(lb)
+		lb[telemetry.LabelProject] = s.projectOf(context.Background(), lb[telemetry.LabelEnvironment])
+	}
 	s.obs.mu.Lock()
+	if isSandboxID(res) {
+		s.obs.sandbox[res] = lb[telemetry.LabelEnvironment]
+	}
 	due := st.Time.Sub(s.obs.stored[key]) >= setStoreEvery.Get(s.cfg, config.Instance)
 	if due {
 		s.obs.stored[key] = st.Time
@@ -480,7 +489,40 @@ func (s *Server) liveSample(resourceID string, now time.Time) (m sample, real, r
 	if !seen {
 		return sample{}, false, false
 	}
-	return sample{CPU: st.CPU, Mem: st.MemoryBytes, MemLimit: st.MemoryLimitBytes, Rx: st.NetRxBps, Tx: st.NetTxBps}, true, ok
+	return sample{CPU: st.CPU, Mem: st.MemoryBytes, MemLimit: st.MemoryLimitBytes, Rx: st.NetRxBps, Tx: st.NetTxBps,
+		Pids: st.Pids, IORead: st.IOReadBps, IOWrite: st.IOWriteBps}, true, ok
+}
+
+// sandboxMetrics are the live samples of an environment's running sandboxes
+// (env.<id>.metrics carries them next to its resources). No database read:
+// the collector's labels say which environment a sandbox is in.
+func (s *Server) sandboxMetrics(envID string, now time.Time) []*livev1.ResourceMetrics {
+	s.obs.mu.Lock()
+	var ids []string
+	for id, env := range s.obs.sandbox {
+		if env == envID {
+			ids = append(ids, id)
+		}
+	}
+	s.obs.mu.Unlock()
+	var out []*livev1.ResourceMetrics
+	for _, id := range ids {
+		m, _, running := s.liveSample(id, now)
+		if !running { // paused, stopped or deleted: it comes back with its next reading
+			s.obs.mu.Lock()
+			delete(s.obs.sandbox, id)
+			s.obs.mu.Unlock()
+			continue
+		}
+		out = append(out, liveMetrics(id, m))
+	}
+	return out
+}
+
+// liveMetrics is a sample on the live topic.
+func liveMetrics(id string, m sample) *livev1.ResourceMetrics {
+	return &livev1.ResourceMetrics{ResourceId: id, Cpu: float32(m.CPU), MemoryBytes: m.Mem, MemoryLimitBytes: m.MemLimit, NetRxBps: m.Rx, NetTxBps: m.Tx,
+		Pids: m.Pids, IoReadBps: m.IORead, IoWriteBps: m.IOWrite}
 }
 
 // sampleAt is a resource's sample for the live topic: real stats when its
@@ -509,12 +551,49 @@ type metricHistory struct {
 // real stats or the store cannot answer (callers fall back to the simulation).
 func (s *Server) storedMetrics(ctx context.Context, resourceID string, span time.Duration, points int) (metricHistory, bool) {
 	var h metricHistory
-	if _, real, _ := s.liveSample(resourceID, time.Now()); !real {
-		return h, false
-	}
-	c, ok := s.telemetryClient()
+	t, vals, ok := s.storedSeries(ctx, resourceID, span, points, "cpu", "memory", "net_rx_bps", "net_tx_bps")
 	if !ok {
 		return h, false
+	}
+	for i := range t {
+		h.T = append(h.T, t[i])
+		h.CPU = append(h.CPU, vals["cpu"][i])
+		h.Mem = append(h.Mem, uint64(vals["memory"][i]))
+		h.Rx = append(h.Rx, uint64(vals["net_rx_bps"][i]))
+		h.Tx = append(h.Tx, uint64(vals["net_tx_bps"][i]))
+	}
+	return h, true
+}
+
+// storedSeries reads metrics names (collectedStats' point names) for a
+// resource, replicas summed, in points steps ending now.
+func (s *Server) storedSeries(ctx context.Context, resourceID string, span time.Duration, points int, names ...string) ([]int64, map[string][]float64, bool) {
+	if _, real, _ := s.liveSample(resourceID, time.Now()); !real {
+		return nil, nil, false
+	}
+	return s.querySeries(ctx, resourceID, span, points, names...)
+}
+
+// increases turns a counter's per-step values into what it grew by in each
+// step; a drop is a restart from 0 (Prometheus' increase()).
+func increases(v []float64) []uint64 {
+	out := make([]uint64, len(v))
+	for i := 1; i < len(v); i++ {
+		if d := v[i] - v[i-1]; d >= 0 {
+			out[i] = uint64(d)
+		} else {
+			out[i] = uint64(v[i])
+		}
+	}
+	return out
+}
+
+// querySeries is storedSeries without the live check (counters of things that
+// are not workloads, such as function invocations).
+func (s *Server) querySeries(ctx context.Context, resourceID string, span time.Duration, points int, names ...string) ([]int64, map[string][]float64, bool) {
+	c, ok := s.telemetryClient()
+	if !ok {
+		return nil, nil, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, setHistoryTimeout.Get(s.cfg, config.Instance))
 	defer cancel()
@@ -539,22 +618,19 @@ func (s *Server) storedMetrics(ctx context.Context, resourceID string, span time
 		return out, nil
 	}
 	vals := map[string][]float64{}
-	for _, name := range []string{"cpu", "memory", "net_rx_bps", "net_tx_bps"} {
+	for _, name := range names {
 		v, err := sum(name)
 		if err != nil {
-			s.log.Warn("reading metric history from the telemetry store failed; showing the simulation", "resource", resourceID, "err", err)
-			return h, false
+			s.log.Warn("reading metric history from the telemetry store failed", "resource", resourceID, "err", err)
+			return nil, nil, false
 		}
 		vals[name] = v
 	}
-	for i := range points {
-		h.T = append(h.T, start+int64(i)*step)
-		h.CPU = append(h.CPU, vals["cpu"][i])
-		h.Mem = append(h.Mem, uint64(vals["memory"][i]))
-		h.Rx = append(h.Rx, uint64(vals["net_rx_bps"][i]))
-		h.Tx = append(h.Tx, uint64(vals["net_tx_bps"][i]))
+	t := make([]int64, points)
+	for i := range t {
+		t[i] = start + int64(i)*step
 	}
-	return h, true
+	return t, vals, true
 }
 
 // realLogs reports whether a resource's workloads report real data, so the

@@ -9,6 +9,8 @@ sidebar:
 
 Remove images no workload uses (older than image.gc.min_age)
 
+Removes the images no service or sandbox uses, older than image.gc.min_age, in the agent's containerd namespace and in those of its c/container and c/gvisor instances (where sandboxes' images live). Images a workload uses are kept and listed with who uses them.
+
 ## Usage
 
 ```sh

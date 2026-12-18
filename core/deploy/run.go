@@ -23,6 +23,9 @@ import (
 // Re-running it after a crash is safe: Apply and Attach are idempotent per
 // workload id, so it picks up the replicas that already exist.
 func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
+	if held, err := e.holdIfPaused(ctx, d, snap); held || err != nil { // the service is paused: built, not started (pause.go)
+		return err
+	}
 	if isolate(snap) { // runs on its function runner (function_seam.go)
 		return e.deployIsolate(ctx, d, snap)
 	}
@@ -78,7 +81,7 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if cfg.HealthcheckPath != "" && snap.Port > 0 && snap.Resource.Kind == domain.KindService {
 		e.logs(d.ResourceID, d.ID, "system", "Health check passed")
 	}
-	e.logs(d.ResourceID, d.ID, "system", "Healthy: switching traffic to this deployment")
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Healthy: switching traffic to this deployment"))
 	if err := e.callHook(ctx, "deploying.healthy", d.ID); err != nil {
 		return err
 	}
@@ -223,15 +226,19 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					if st, ok := pw.t.state(); ok && st.Phase == PullFailed {
 						return domain.DeployFailed, "Could not pull " + st.Image + ": " + firstOf(st.Error, w.Message), nil // the backend's message says how to fix it
 					}
-					return domain.DeployFailed, "Could not start: " + firstOf(w.Message, "the backend reported a failure") + ". Check the image name and that the registry is reachable.", nil
+					if w.Message != "" { // the backend's message says what failed and how to fix it
+						return domain.DeployFailed, "Could not start: " + strings.TrimSuffix(w.Message, ".") + ".", nil
+					}
+					return domain.DeployFailed, "Could not start: the backend reported a failure without saying why. Check the deploy logs above, the image name and that the registry is reachable.", nil
 				case containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
+					said := e.lastWords(ctx, c, d, snap, w) // before cleanup deletes it with its output
 					if w.OomKilled {
-						return domain.DeployCrashed, oomText(w, cfg.MemoryLimit) + " while starting. Raise memoryLimit (or Kill at) in Settings → Resources.", nil
+						return domain.DeployCrashed, oomText(w, cfg.MemoryLimit) + " while starting." + said + " Raise memoryLimit (or Kill at) in Settings → Resources.", nil
 					}
 					if hint := e.permHintFor(ctx, c, w, snap); hint != "" {
 						return domain.DeployCrashed, fmt.Sprintf("Exited with code %d while starting.%s", w.ExitCode, hint), nil
 					}
-					return domain.DeployCrashed, fmt.Sprintf("Exited with code %d while starting. Check the deploy logs above; a start command or missing variable is the usual cause.", w.ExitCode), nil
+					return domain.DeployCrashed, fmt.Sprintf("Exited with code %d while starting.%s Check the deploy logs above; a start command or missing variable is the usual cause.", w.ExitCode, said), nil
 				case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
 					running++
 					if w.Health == containerv1.Health_HEALTH_HEALTHY || w.Health == containerv1.Health_HEALTH_UNSPECIFIED {
@@ -278,7 +285,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 				if !deadline.IsZero() {
 					note = logmark.Health(healthLeft, timeout, note) // the bar carries on from the line before
 				}
-				e.logs(d.ResourceID, d.ID, "system", note)
+				e.logs(d.ResourceID, d.ID, "system", logmark.Step(note)) // no-op when Health marked it
 			}
 		}
 		if !sleep(ctx, e.poll(snap)) {
@@ -304,7 +311,7 @@ func (e *Engine) cutover(ctx context.Context, d *domain.Deployment, snap *Snapsh
 			return err
 		}
 		list, err := tx.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
-			States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping}}, store.Page{Limit: 100})
+			States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping, domain.DeployPaused}}, store.Page{Limit: 100})
 		if err != nil {
 			return err
 		}
@@ -331,11 +338,14 @@ func (e *Engine) cutover(ctx context.Context, d *domain.Deployment, snap *Snapsh
 // overlap (for services with volumes).
 func (e *Engine) stopPrevious(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
 	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
-		States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping, domain.DeployDraining}}, store.Page{Limit: 100})
+		States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping, domain.DeployPaused, domain.DeployDraining}}, store.Page{Limit: 100})
 	if err != nil {
 		return err
 	}
 	for _, o := range list.Items {
+		if o.ID == d.ID {
+			continue // a paused deployment being resumed
+		}
 		if o.State != domain.DeployDraining {
 			if err := e.st.Tx(ctx, func(tx store.Tx) error { return e.retire(ctx, tx, o, 0, "Stopping before "+d.ID+" (volume)") }); err != nil {
 				return err

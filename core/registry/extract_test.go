@@ -1,0 +1,81 @@
+package registry
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"errors"
+	"testing"
+)
+
+// layer is a gzip tar of name → content ("" for whiteout markers).
+func layer(t *testing.T, entries ...[2]string) *bytes.Buffer {
+	t.Helper()
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	for _, e := range entries {
+		if err := tw.WriteHeader(&tar.Header{Name: e[0], Mode: 0o644, Size: int64(len(e[1])), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte(e[1])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return &buf
+}
+
+func TestLayeredAppliesWhiteouts(t *testing.T) {
+	const gz = "application/vnd.oci.image.layer.v1.tar+gzip"
+	fs := newLayered("/app/dist", FileLimits{})
+	for _, l := range []*bytes.Buffer{
+		layer(t, [2]string{"app/dist/worker.js", "v1"}, [2]string{"app/dist/old.js", "old"}, [2]string{"app/dist/sub/a.js", "a"}, [2]string{"app/src/x.ts", "src"}),
+		layer(t, [2]string{"app/dist/.wh.old.js", ""}, [2]string{"app/dist/worker.js", "v2"}),
+		layer(t, [2]string{"app/dist/sub/.wh..wh..opq", ""}, [2]string{"app/dist/sub/b.js", "b"}),
+	} {
+		if err := fs.apply(l, gz); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := fs.result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"sub/b.js": "b", "worker.js": "v2"}
+	if len(got) != len(want) {
+		t.Fatalf("files %+v, want %v", got, want)
+	}
+	for _, f := range got {
+		if want[f.Path] != string(f.Content) {
+			t.Errorf("%s = %q, want %q", f.Path, f.Content, want[f.Path])
+		}
+	}
+}
+
+func TestLayeredSingleFileAndLimits(t *testing.T) {
+	const gz = "application/vnd.docker.image.rootfs.diff.tar.gzip"
+	fs := newLayered("/kild-function/hello.ts", FileLimits{})
+	if err := fs.apply(layer(t, [2]string{"kild-function/hello.ts", "export default {}"}), gz); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := fs.result(); err != nil || len(got) != 1 || got[0].Path != "hello.ts" {
+		t.Fatalf("single file: %+v %v", got, err)
+	}
+	if _, err := newLayered("/missing", FileLimits{}).result(); !errors.Is(err, ErrNoSuchPath) {
+		t.Errorf("a missing path: %v", err)
+	}
+	big := newLayered("/d", FileLimits{MaxBytes: 4})
+	if err := big.apply(layer(t, [2]string{"d/a", "123"}, [2]string{"d/b", "45"}), gz); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("over max bytes: %v", err)
+	}
+	many := newLayered("/d", FileLimits{MaxFiles: 1})
+	if err := many.apply(layer(t, [2]string{"d/a", "1"}, [2]string{"d/b", "2"}), gz); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("over max files: %v", err)
+	}
+}

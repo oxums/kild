@@ -77,7 +77,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 			e.logs(d.ResourceID, d.ID, "build", "Note: "+n)
 		}
 		if err != nil {
-			_, ferr := e.fail(ctx, d, domain.DeployFailed, "Nothing to build from: "+err.Error())
+			_, ferr := e.fail(ctx, d, domain.DeployFailed, "Nothing to build from: "+err.Error()+snap.hint)
 			return "", ferr
 		}
 		src.RootDir = cfg.RootDirectory
@@ -166,7 +166,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	case ctx.Err() != nil:
 		return "", ctx.Err() // cancelled (abort, supersede, shutdown): the job sees the stored state
 	case err != nil:
-		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: "+connectMsg(err))
+		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: "+connectMsg(err)+snap.hint)
 		return "", ferr
 	case result.GetSkipped():
 		// Nothing to deploy on purpose (b/gh: the workflow run failed): Skipped, not Failed.

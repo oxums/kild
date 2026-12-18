@@ -34,7 +34,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/function/v1/function.proto.
  */
 export const file_kild_function_v1_function: GenFile = /*@__PURE__*/
-  fileDesc("Ch9raWxkL2Z1bmN0aW9uL3YxL2Z1bmN0aW9uLnByb3RvEhBraWxkLmZ1bmN0aW9uLnYxIs8CCgxDYXBhYmlsaXRpZXMSJAoEdGllchgBIAEoDjIWLmtpbGQuZnVuY3Rpb24udjEuVGllchIQCghydW50aW1lcxgCIAMoCRIrCgh0cmlnZ2VycxgDIAMoDjIZLmtpbGQuZnVuY3Rpb24udjEuVHJpZ2dlchIWCg5tYXhfdGltZW91dF9tcxgEIAEoDRIYChBtYXhfbWVtb3J5X2J5dGVzGAUgASgEEhgKEG1heF9idW5kbGVfYnl0ZXMYBiABKAQSEwoLY29uY3VycmVuY3kYByABKAkSEQoJaXNvbGF0aW9uGAggASgJEhMKC3Blcm1pc3Npb25zGAkgASgIEhEKCWxhbmd1YWdlcxgKIAMoCRIRCglhdmFpbGFibGUYCyABKAgSGgoSdW5hdmFpbGFibGVfcmVhc29uGAwgASgJEg8KB3ByZXNldHMYDSADKAkiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJPChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRI0CgxjYXBhYmlsaXRpZXMYASABKAsyHi5raWxkLmZ1bmN0aW9uLnYxLkNhcGFiaWxpdGllcyIlCgRGaWxlEgwKBHBhdGgYASABKAkSDwoHY29udGVudBgCIAEoDCJECgtQZXJtaXNzaW9ucxILCgNuZXQYASADKAkSCwoDZW52GAIgAygJEgwKBHJlYWQYAyADKAkSDQoFd3JpdGUYBCADKAkiRwoGTGltaXRzEhIKCnRpbWVvdXRfbXMYASABKA0SFAoMbWVtb3J5X2J5dGVzGAIgASgEEhMKC2NvbmN1cnJlbmN5GAMgASgNItIDCghNYW5pZmVzdBITCgtmdW5jdGlvbl9pZBgBIAEoCRISCgpwcm9qZWN0X2lkGAIgASgJEhYKDmVudmlyb25tZW50X2lkGAMgASgJEgwKBG5hbWUYBCABKAkSDQoFZW50cnkYBSABKAkSDgoGcHJlc2V0GAYgASgJEiUKBWZpbGVzGAcgAygLMhYua2lsZC5mdW5jdGlvbi52MS5GaWxlEjAKA2VudhgIIAMoCzIjLmtpbGQuZnVuY3Rpb24udjEuTWFuaWZlc3QuRW52RW50cnkSKAoGbGltaXRzGAkgASgLMhgua2lsZC5mdW5jdGlvbi52MS5MaW1pdHMSMgoLcGVybWlzc2lvbnMYCiABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlBlcm1pc3Npb25zEg0KBWltYWdlGAsgASgJEgwKBHBvcnQYDCABKA0SFAoMZWdyZXNzX2FsbG93GA0gAygJEhoKEmNvbXBhdGliaWxpdHlfZGF0ZRgOIAEoCRIPCgd2ZXJzaW9uGA8gASgJEhUKDXRyaWdnZXJfdG9rZW4YECABKAkaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASK3AQoLUHJvY2Vzc1BsYW4SDQoFaW1hZ2UYASABKAkSGQoRZG9ja2VyZmlsZV9pbmxpbmUYAiABKAkSDwoHY29tbWFuZBgDIAMoCRIMCgRwb3J0GAQgASgNEjMKA2VudhgFIAMoCzImLmtpbGQuZnVuY3Rpb24udjEuUHJvY2Vzc1BsYW4uRW52RW50cnkaKgoIRW52RW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJ7CgpEZXBsb3ltZW50EhMKC2Z1bmN0aW9uX2lkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDQoFc3RhdGUYAyABKAkSDwoHbWVzc2FnZRgEIAEoCRIWCg5kZXBsb3llZF9hdF9tcxgFIAEoAxIPCgdydW50aW1lGAYgASgJIj8KD1ZhbGlkYXRlUmVxdWVzdBIsCghtYW5pZmVzdBgBIAEoCzIaLmtpbGQuZnVuY3Rpb24udjEuTWFuaWZlc3QiRwoQVmFsaWRhdGVSZXNwb25zZRIzCgtkaWFnbm9zdGljcxgBIAEoCzIeLmtpbGQuY29tcG9uZW50LnYxLkRpYWdub3N0aWNzIj0KDURlcGxveVJlcXVlc3QSLAoIbWFuaWZlc3QYASABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLk1hbmlmZXN0Im8KDkRlcGxveVJlc3BvbnNlEjAKCmRlcGxveW1lbnQYASABKAsyHC5raWxkLmZ1bmN0aW9uLnYxLkRlcGxveW1lbnQSKwoEcGxhbhgCIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuUHJvY2Vzc1BsYW4iJQoGSGVhZGVyEgwKBG5hbWUYASABKAkSDQoFdmFsdWUYAiABKAkicwoLSHR0cFJlcXVlc3QSDgoGbWV0aG9kGAEgASgJEgwKBHBhdGgYAiABKAkSDQoFcXVlcnkYAyABKAkSKQoHaGVhZGVycxgEIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyEgwKBGJvZHkYBSABKAwiwAEKDUludm9rZVJlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSFQoNaW52b2NhdGlvbl9pZBgCIAEoCRIqCgd0cmlnZ2VyGAMgASgOMhkua2lsZC5mdW5jdGlvbi52MS5UcmlnZ2VyEi4KB3JlcXVlc3QYBCABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLkh0dHBSZXF1ZXN0EhIKCnRpbWVvdXRfbXMYBSABKA0SEwoLdHJhY2VwYXJlbnQYBiABKAkiWQoHTG9nTGluZRILCgNzZXEYASABKAQSDwoHdGltZV9tcxgCIAEoAxINCgVsZXZlbBgDIAEoCRIMCgR0ZXh0GAQgASgJEhMKC2Z1bmN0aW9uX2lkGAUgASgJIqYBCg5JbnZva2VSZXNwb25zZRIOCgZzdGF0dXMYASABKA0SKQoHaGVhZGVycxgCIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyEgwKBGJvZHkYAyABKAwSEwoLZHVyYXRpb25fbXMYBCABKA0SJwoEbG9ncxgFIAMoCzIZLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZRINCgVlcnJvchgGIAEoCSIkCg1SZW1vdmVSZXF1ZXN0EhMKC2Z1bmN0aW9uX2lkGAEgASgJIhAKDlJlbW92ZVJlc3BvbnNlIg0KC0xpc3RSZXF1ZXN0IkEKDExpc3RSZXNwb25zZRIxCgtkZXBsb3ltZW50cxgBIAMoCzIcLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95bWVudCJECgtMb2dzUmVxdWVzdBITCgtmdW5jdGlvbl9pZBgBIAEoCRIRCglhZnRlcl9zZXEYAiABKAQSDQoFbGltaXQYAyABKA0iSgoMTG9nc1Jlc3BvbnNlEigKBWxpbmVzGAEgAygLMhkua2lsZC5mdW5jdGlvbi52MS5Mb2dMaW5lEhAKCG5leHRfc2VxGAIgASgEKkAKBFRpZXISFAoQVElFUl9VTlNQRUNJRklFRBAAEhAKDFRJRVJfSVNPTEFURRABEhAKDFRJRVJfUFJPQ0VTUxACKl0KB1RyaWdnZXISFwoTVFJJR0dFUl9VTlNQRUNJRklFRBAAEhAKDFRSSUdHRVJfSFRUUBABEhQKEFRSSUdHRVJfU0NIRURVTEUQAhIRCg1UUklHR0VSX1FVRVVFEAMywQQKD0Z1bmN0aW9uU2VydmljZRJmCg9HZXRDYXBhYmlsaXRpZXMSKC5raWxkLmZ1bmN0aW9uLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaKS5raWxkLmZ1bmN0aW9uLnYxLkdldENhcGFiaWxpdGllc1Jlc3BvbnNlElEKCFZhbGlkYXRlEiEua2lsZC5mdW5jdGlvbi52MS5WYWxpZGF0ZVJlcXVlc3QaIi5raWxkLmZ1bmN0aW9uLnYxLlZhbGlkYXRlUmVzcG9uc2USSwoGRGVwbG95Eh8ua2lsZC5mdW5jdGlvbi52MS5EZXBsb3lSZXF1ZXN0GiAua2lsZC5mdW5jdGlvbi52MS5EZXBsb3lSZXNwb25zZRJLCgZJbnZva2USHy5raWxkLmZ1bmN0aW9uLnYxLkludm9rZVJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLkludm9rZVJlc3BvbnNlEksKBlJlbW92ZRIfLmtpbGQuZnVuY3Rpb24udjEuUmVtb3ZlUmVxdWVzdBogLmtpbGQuZnVuY3Rpb24udjEuUmVtb3ZlUmVzcG9uc2USRQoETGlzdBIdLmtpbGQuZnVuY3Rpb24udjEuTGlzdFJlcXVlc3QaHi5raWxkLmZ1bmN0aW9uLnYxLkxpc3RSZXNwb25zZRJFCgRMb2dzEh0ua2lsZC5mdW5jdGlvbi52MS5Mb2dzUmVxdWVzdBoeLmtpbGQuZnVuY3Rpb24udjEuTG9nc1Jlc3BvbnNlQjtaOWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvZnVuY3Rpb24vdjE7ZnVuY3Rpb252MWIGcHJvdG8z", [file_kild_component_v1_component]);
+  fileDesc("Ch9raWxkL2Z1bmN0aW9uL3YxL2Z1bmN0aW9uLnByb3RvEhBraWxkLmZ1bmN0aW9uLnYxIuICCgxDYXBhYmlsaXRpZXMSJAoEdGllchgBIAEoDjIWLmtpbGQuZnVuY3Rpb24udjEuVGllchIQCghydW50aW1lcxgCIAMoCRIrCgh0cmlnZ2VycxgDIAMoDjIZLmtpbGQuZnVuY3Rpb24udjEuVHJpZ2dlchIWCg5tYXhfdGltZW91dF9tcxgEIAEoDRIYChBtYXhfbWVtb3J5X2J5dGVzGAUgASgEEhgKEG1heF9idW5kbGVfYnl0ZXMYBiABKAQSEwoLY29uY3VycmVuY3kYByABKAkSEQoJaXNvbGF0aW9uGAggASgJEhMKC3Blcm1pc3Npb25zGAkgASgIEhEKCWxhbmd1YWdlcxgKIAMoCRIRCglhdmFpbGFibGUYCyABKAgSGgoSdW5hdmFpbGFibGVfcmVhc29uGAwgASgJEg8KB3ByZXNldHMYDSADKAkSEQoJd2Vic29ja2V0GA4gASgIIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTwoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USNAoMY2FwYWJpbGl0aWVzGAEgASgLMh4ua2lsZC5mdW5jdGlvbi52MS5DYXBhYmlsaXRpZXMiJQoERmlsZRIMCgRwYXRoGAEgASgJEg8KB2NvbnRlbnQYAiABKAwiRAoLUGVybWlzc2lvbnMSCwoDbmV0GAEgAygJEgsKA2VudhgCIAMoCRIMCgRyZWFkGAMgAygJEg0KBXdyaXRlGAQgAygJIkcKBkxpbWl0cxISCgp0aW1lb3V0X21zGAEgASgNEhQKDG1lbW9yeV9ieXRlcxgCIAEoBBITCgtjb25jdXJyZW5jeRgDIAEoDSLSAwoITWFuaWZlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSEgoKcHJvamVjdF9pZBgCIAEoCRIWCg5lbnZpcm9ubWVudF9pZBgDIAEoCRIMCgRuYW1lGAQgASgJEg0KBWVudHJ5GAUgASgJEg4KBnByZXNldBgGIAEoCRIlCgVmaWxlcxgHIAMoCzIWLmtpbGQuZnVuY3Rpb24udjEuRmlsZRIwCgNlbnYYCCADKAsyIy5raWxkLmZ1bmN0aW9uLnYxLk1hbmlmZXN0LkVudkVudHJ5EigKBmxpbWl0cxgJIAEoCzIYLmtpbGQuZnVuY3Rpb24udjEuTGltaXRzEjIKC3Blcm1pc3Npb25zGAogASgLMh0ua2lsZC5mdW5jdGlvbi52MS5QZXJtaXNzaW9ucxINCgVpbWFnZRgLIAEoCRIMCgRwb3J0GAwgASgNEhQKDGVncmVzc19hbGxvdxgNIAMoCRIaChJjb21wYXRpYmlsaXR5X2RhdGUYDiABKAkSDwoHdmVyc2lvbhgPIAEoCRIVCg10cmlnZ2VyX3Rva2VuGBAgASgJGioKCEVudkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEitwEKC1Byb2Nlc3NQbGFuEg0KBWltYWdlGAEgASgJEhkKEWRvY2tlcmZpbGVfaW5saW5lGAIgASgJEg8KB2NvbW1hbmQYAyADKAkSDAoEcG9ydBgEIAEoDRIzCgNlbnYYBSADKAsyJi5raWxkLmZ1bmN0aW9uLnYxLlByb2Nlc3NQbGFuLkVudkVudHJ5GioKCEVudkVudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiewoKRGVwbG95bWVudBITCgtmdW5jdGlvbl9pZBgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEg0KBXN0YXRlGAMgASgJEg8KB21lc3NhZ2UYBCABKAkSFgoOZGVwbG95ZWRfYXRfbXMYBSABKAMSDwoHcnVudGltZRgGIAEoCSI/Cg9WYWxpZGF0ZVJlcXVlc3QSLAoIbWFuaWZlc3QYASABKAsyGi5raWxkLmZ1bmN0aW9uLnYxLk1hbmlmZXN0IkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyI9Cg1EZXBsb3lSZXF1ZXN0EiwKCG1hbmlmZXN0GAEgASgLMhoua2lsZC5mdW5jdGlvbi52MS5NYW5pZmVzdCJvCg5EZXBsb3lSZXNwb25zZRIwCgpkZXBsb3ltZW50GAEgASgLMhwua2lsZC5mdW5jdGlvbi52MS5EZXBsb3ltZW50EisKBHBsYW4YAiABKAsyHS5raWxkLmZ1bmN0aW9uLnYxLlByb2Nlc3NQbGFuIiUKBkhlYWRlchIMCgRuYW1lGAEgASgJEg0KBXZhbHVlGAIgASgJInMKC0h0dHBSZXF1ZXN0Eg4KBm1ldGhvZBgBIAEoCRIMCgRwYXRoGAIgASgJEg0KBXF1ZXJ5GAMgASgJEikKB2hlYWRlcnMYBCADKAsyGC5raWxkLmZ1bmN0aW9uLnYxLkhlYWRlchIMCgRib2R5GAUgASgMIsABCg1JbnZva2VSZXF1ZXN0EhMKC2Z1bmN0aW9uX2lkGAEgASgJEhUKDWludm9jYXRpb25faWQYAiABKAkSKgoHdHJpZ2dlchgDIAEoDjIZLmtpbGQuZnVuY3Rpb24udjEuVHJpZ2dlchIuCgdyZXF1ZXN0GAQgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5IdHRwUmVxdWVzdBISCgp0aW1lb3V0X21zGAUgASgNEhMKC3RyYWNlcGFyZW50GAYgASgJIt8BCgdMb2dMaW5lEgsKA3NlcRgBIAEoBBIPCgd0aW1lX21zGAIgASgDEg0KBWxldmVsGAMgASgJEgwKBHRleHQYBCABKAkSEwoLZnVuY3Rpb25faWQYBSABKAkSEAoIdHJhY2VfaWQYBiABKAkSDwoHc3Bhbl9pZBgHIAEoCRIzCgVhdHRycxgIIAMoCzIkLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZS5BdHRyc0VudHJ5GiwKCkF0dHJzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKmAQoOSW52b2tlUmVzcG9uc2USDgoGc3RhdHVzGAEgASgNEikKB2hlYWRlcnMYAiADKAsyGC5raWxkLmZ1bmN0aW9uLnYxLkhlYWRlchIMCgRib2R5GAMgASgMEhMKC2R1cmF0aW9uX21zGAQgASgNEicKBGxvZ3MYBSADKAsyGS5raWxkLmZ1bmN0aW9uLnYxLkxvZ0xpbmUSDQoFZXJyb3IYBiABKAkiJAoNUmVtb3ZlUmVxdWVzdBITCgtmdW5jdGlvbl9pZBgBIAEoCSIQCg5SZW1vdmVSZXNwb25zZSINCgtMaXN0UmVxdWVzdCJBCgxMaXN0UmVzcG9uc2USMQoLZGVwbG95bWVudHMYASADKAsyHC5raWxkLmZ1bmN0aW9uLnYxLkRlcGxveW1lbnQiRAoLTG9nc1JlcXVlc3QSEwoLZnVuY3Rpb25faWQYASABKAkSEQoJYWZ0ZXJfc2VxGAIgASgEEg0KBWxpbWl0GAMgASgNIkoKDExvZ3NSZXNwb25zZRIoCgVsaW5lcxgBIAMoCzIZLmtpbGQuZnVuY3Rpb24udjEuTG9nTGluZRIQCghuZXh0X3NlcRgCIAEoBCKDAQoKU29ja2V0T3BlbhIvCgZpbnZva2UYASABKAsyHy5raWxkLmZ1bmN0aW9uLnYxLkludm9rZVJlcXVlc3QSEQoJcHJvdG9jb2xzGAIgAygJEhkKEW1heF9tZXNzYWdlX2J5dGVzGAMgASgEEhYKDmRyYWluX2dyYWNlX21zGAQgASgNIisKC1NvY2tldEZyYW1lEg4KBmJpbmFyeRgBIAEoCBIMCgRkYXRhGAIgASgMIisKC1NvY2tldENsb3NlEgwKBGNvZGUYASABKA0SDgoGcmVhc29uGAIgASgJIqQBCg1Tb2NrZXRSZXF1ZXN0EiwKBG9wZW4YASABKAsyHC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldE9wZW5IABIuCgVmcmFtZRgCIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0RnJhbWVIABIuCgVjbG9zZRgDIAEoCzIdLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0Q2xvc2VIAEIFCgNtc2ciTQoOU29ja2V0QWNjZXB0ZWQSEAoIcHJvdG9jb2wYASABKAkSKQoHaGVhZGVycxgCIAMoCzIYLmtpbGQuZnVuY3Rpb24udjEuSGVhZGVyIuIBCg5Tb2NrZXRSZXNwb25zZRI0CghhY2NlcHRlZBgBIAEoCzIgLmtpbGQuZnVuY3Rpb24udjEuU29ja2V0QWNjZXB0ZWRIABIzCgdyZWZ1c2VkGAIgASgLMiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZUgAEi4KBWZyYW1lGAMgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRGcmFtZUgAEi4KBWNsb3NlGAQgASgLMh0ua2lsZC5mdW5jdGlvbi52MS5Tb2NrZXRDbG9zZUgAQgUKA21zZypACgRUaWVyEhQKEFRJRVJfVU5TUEVDSUZJRUQQABIQCgxUSUVSX0lTT0xBVEUQARIQCgxUSUVSX1BST0NFU1MQAipdCgdUcmlnZ2VyEhcKE1RSSUdHRVJfVU5TUEVDSUZJRUQQABIQCgxUUklHR0VSX0hUVFAQARIUChBUUklHR0VSX1NDSEVEVUxFEAISEQoNVFJJR0dFUl9RVUVVRRADMpIFCg9GdW5jdGlvblNlcnZpY2USZgoPR2V0Q2FwYWJpbGl0aWVzEigua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gikua2lsZC5mdW5jdGlvbi52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJRCghWYWxpZGF0ZRIhLmtpbGQuZnVuY3Rpb24udjEuVmFsaWRhdGVSZXF1ZXN0GiIua2lsZC5mdW5jdGlvbi52MS5WYWxpZGF0ZVJlc3BvbnNlEksKBkRlcGxveRIfLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVxdWVzdBogLmtpbGQuZnVuY3Rpb24udjEuRGVwbG95UmVzcG9uc2USSwoGSW52b2tlEh8ua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXF1ZXN0GiAua2lsZC5mdW5jdGlvbi52MS5JbnZva2VSZXNwb25zZRJLCgZSZW1vdmUSHy5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlJlbW92ZVJlc3BvbnNlEkUKBExpc3QSHS5raWxkLmZ1bmN0aW9uLnYxLkxpc3RSZXF1ZXN0Gh4ua2lsZC5mdW5jdGlvbi52MS5MaXN0UmVzcG9uc2USRQoETG9ncxIdLmtpbGQuZnVuY3Rpb24udjEuTG9nc1JlcXVlc3QaHi5raWxkLmZ1bmN0aW9uLnYxLkxvZ3NSZXNwb25zZRJPCgZTb2NrZXQSHy5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlcXVlc3QaIC5raWxkLmZ1bmN0aW9uLnYxLlNvY2tldFJlc3BvbnNlKAEwAUI7WjlnaXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL2Z1bmN0aW9uL3YxO2Z1bmN0aW9udjFiBnByb3RvMw", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.function.v1.Capabilities
@@ -125,6 +125,13 @@ export type Capabilities = Message<"kild.function.v1.Capabilities"> & {
    * @generated from field: repeated string presets = 13;
    */
   presets: string[];
+
+  /**
+   * Socket is implemented: functions can accept WebSockets.
+   *
+   * @generated from field: bool websocket = 14;
+   */
+  websocket: boolean;
 };
 
 /**
@@ -668,7 +675,7 @@ export type LogLine = Message<"kild.function.v1.LogLine"> & {
   timeMs: bigint;
 
   /**
-   * "info", "warn", "error"
+   * "debug", "info", "warn", "error"
    *
    * @generated from field: string level = 3;
    */
@@ -683,6 +690,31 @@ export type LogLine = Message<"kild.function.v1.LogLine"> & {
    * @generated from field: string function_id = 5;
    */
   functionId: string;
+
+  /**
+   * From the line's tag (D130): the isolate bootstrap starts each console and
+   * kild.log line with "\x1e" + JSON + "\x1f " naming its level, trace, span
+   * and attributes; the runner takes the tag out of text.
+   *
+   * 32 hex; empty when the line was printed outside a trace
+   *
+   * @generated from field: string trace_id = 6;
+   */
+  traceId: string;
+
+  /**
+   * 16 hex
+   *
+   * @generated from field: string span_id = 7;
+   */
+  spanId: string;
+
+  /**
+   * kild.log attributes
+   *
+   * @generated from field: map<string, string> attrs = 8;
+   */
+  attrs: { [key: string]: string };
 };
 
 /**
@@ -852,6 +884,204 @@ export const LogsResponseSchema: GenMessage<LogsResponse> = /*@__PURE__*/
   messageDesc(file_kild_function_v1_function, 23);
 
 /**
+ * @generated from message kild.function.v1.SocketOpen
+ */
+export type SocketOpen = Message<"kild.function.v1.SocketOpen"> & {
+  /**
+   * the handshake: a GET with the client's headers (no Sec-WebSocket-* ones)
+   *
+   * @generated from field: kild.function.v1.InvokeRequest invoke = 1;
+   */
+  invoke?: InvokeRequest | undefined;
+
+  /**
+   * the client's subprotocols, in its order
+   *
+   * @generated from field: repeated string protocols = 2;
+   */
+  protocols: string[];
+
+  /**
+   * a larger message from the function closes the session with 1009
+   *
+   * @generated from field: uint64 max_message_bytes = 3;
+   */
+  maxMessageBytes: bigint;
+
+  /**
+   * after a redeploy, how long the old version keeps this session before closing it with 1012
+   *
+   * @generated from field: uint32 drain_grace_ms = 4;
+   */
+  drainGraceMs: number;
+};
+
+/**
+ * Describes the message kild.function.v1.SocketOpen.
+ * Use `create(SocketOpenSchema)` to create a new message.
+ */
+export const SocketOpenSchema: GenMessage<SocketOpen> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 24);
+
+/**
+ * @generated from message kild.function.v1.SocketFrame
+ */
+export type SocketFrame = Message<"kild.function.v1.SocketFrame"> & {
+  /**
+   * else text (UTF-8)
+   *
+   * @generated from field: bool binary = 1;
+   */
+  binary: boolean;
+
+  /**
+   * @generated from field: bytes data = 2;
+   */
+  data: Uint8Array;
+};
+
+/**
+ * Describes the message kild.function.v1.SocketFrame.
+ * Use `create(SocketFrameSchema)` to create a new message.
+ */
+export const SocketFrameSchema: GenMessage<SocketFrame> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 25);
+
+/**
+ * SocketClose is a close in either direction. Codes 1005 (none given) and
+ * 1006 (the connection dropped) are never sent on the wire, only reported.
+ *
+ * @generated from message kild.function.v1.SocketClose
+ */
+export type SocketClose = Message<"kild.function.v1.SocketClose"> & {
+  /**
+   * @generated from field: uint32 code = 1;
+   */
+  code: number;
+
+  /**
+   * @generated from field: string reason = 2;
+   */
+  reason: string;
+};
+
+/**
+ * Describes the message kild.function.v1.SocketClose.
+ * Use `create(SocketCloseSchema)` to create a new message.
+ */
+export const SocketCloseSchema: GenMessage<SocketClose> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 26);
+
+/**
+ * @generated from message kild.function.v1.SocketRequest
+ */
+export type SocketRequest = Message<"kild.function.v1.SocketRequest"> & {
+  /**
+   * @generated from oneof kild.function.v1.SocketRequest.msg
+   */
+  msg: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.function.v1.SocketOpen open = 1;
+     */
+    value: SocketOpen;
+    case: "open";
+  } | {
+    /**
+     * @generated from field: kild.function.v1.SocketFrame frame = 2;
+     */
+    value: SocketFrame;
+    case: "frame";
+  } | {
+    /**
+     * @generated from field: kild.function.v1.SocketClose close = 3;
+     */
+    value: SocketClose;
+    case: "close";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.function.v1.SocketRequest.
+ * Use `create(SocketRequestSchema)` to create a new message.
+ */
+export const SocketRequestSchema: GenMessage<SocketRequest> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 27);
+
+/**
+ * @generated from message kild.function.v1.SocketAccepted
+ */
+export type SocketAccepted = Message<"kild.function.v1.SocketAccepted"> & {
+  /**
+   * the subprotocol the function picked; "" for none
+   *
+   * @generated from field: string protocol = 1;
+   */
+  protocol: string;
+
+  /**
+   * its 101 response's headers
+   *
+   * @generated from field: repeated kild.function.v1.Header headers = 2;
+   */
+  headers: Header[];
+};
+
+/**
+ * Describes the message kild.function.v1.SocketAccepted.
+ * Use `create(SocketAcceptedSchema)` to create a new message.
+ */
+export const SocketAcceptedSchema: GenMessage<SocketAccepted> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 28);
+
+/**
+ * @generated from message kild.function.v1.SocketResponse
+ */
+export type SocketResponse = Message<"kild.function.v1.SocketResponse"> & {
+  /**
+   * @generated from oneof kild.function.v1.SocketResponse.msg
+   */
+  msg: {
+    /**
+     * first message when the function accepted
+     *
+     * @generated from field: kild.function.v1.SocketAccepted accepted = 1;
+     */
+    value: SocketAccepted;
+    case: "accepted";
+  } | {
+    /**
+     * First (and only) message when it did not: what it answered instead
+     * (status, headers, body, error). status 0: it could not be reached.
+     *
+     * @generated from field: kild.function.v1.InvokeResponse refused = 2;
+     */
+    value: InvokeResponse;
+    case: "refused";
+  } | {
+    /**
+     * @generated from field: kild.function.v1.SocketFrame frame = 3;
+     */
+    value: SocketFrame;
+    case: "frame";
+  } | {
+    /**
+     * @generated from field: kild.function.v1.SocketClose close = 4;
+     */
+    value: SocketClose;
+    case: "close";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.function.v1.SocketResponse.
+ * Use `create(SocketResponseSchema)` to create a new message.
+ */
+export const SocketResponseSchema: GenMessage<SocketResponse> = /*@__PURE__*/
+  messageDesc(file_kild_function_v1_function, 29);
+
+/**
  * @generated from enum kild.function.v1.Tier
  */
 export enum Tier {
@@ -980,6 +1210,22 @@ export const FunctionService: GenService<{
     methodKind: "unary";
     input: typeof LogsRequestSchema;
     output: typeof LogsResponseSchema;
+  },
+  /**
+   * Isolate tier (capabilities.websocket): one WebSocket session with a
+   * deployed function. The first request is open (the handshake as an HTTP
+   * request); the first response is accepted, or refused with what the
+   * function answered instead of 101. Then frames flow both ways until a
+   * close in either direction; the runner ends the stream after it sends
+   * close. A new version of the function closes the old one's sessions with
+   * 1012 after open.drain_grace_ms.
+   *
+   * @generated from rpc kild.function.v1.FunctionService.Socket
+   */
+  socket: {
+    methodKind: "bidi_streaming";
+    input: typeof SocketRequestSchema;
+    output: typeof SocketResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_function_v1_function, 0);

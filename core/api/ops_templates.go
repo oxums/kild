@@ -607,8 +607,19 @@ func connectVars(src, dst *domain.Resource, explicit map[string]string) ([]Conne
 func (s *Server) stagePlan(ctx context.Context, p *auth.Principal, e *domain.Environment, plan *templates.Plan, in *DeployTemplateInput) (*StagedTemplate, error) {
 	out := &StagedTemplate{Plan: plan, IDs: map[string]string{}}
 	chain := s.envChain(ctx, e)
-	positions := planPositions(plan, in, config.UICanvasNodeWidth.Get(s.cfg, chain), config.UICanvasLayoutGapX.Get(s.cfg, chain))
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
+		place := in
+		if in.Position == nil && len(in.Positions) == 0 { // no place given (the assistant, the API): a new row under what is there, never on top of it
+			layout, err := tx.Layout(ctx, e.ProjectID)
+			if err != nil {
+				return err
+			}
+			cp := *in
+			at := belowLayout(layout, config.UICanvasNodeHeight.Get(s.cfg, chain), config.UICanvasLayoutGapY.Get(s.cfg, chain))
+			cp.Position = &at
+			place = &cp
+		}
+		positions := planPositions(plan, place, config.UICanvasNodeWidth.Get(s.cfg, chain), config.UICanvasLayoutGapX.Get(s.cfg, chain))
 		cs, err := tx.OpenChangeset(ctx, e.ID, p.User.ID)
 		if err != nil {
 			return err
@@ -744,6 +755,27 @@ func (s *Server) stagePlan(ctx context.Context, p *auth.Principal, e *domain.Env
 		return nil, err
 	}
 	return out, nil
+}
+
+// belowLayout is where a new row goes: left-aligned with the canvas, one row
+// gap under its lowest card (the origin on an empty canvas).
+func belowLayout(layout map[string]domain.Position, height, gap int) Position {
+	if len(layout) == 0 {
+		return Position{}
+	}
+	first := true
+	var at Position
+	for _, p := range layout {
+		if first || p.X < at.X {
+			at.X = p.X
+		}
+		if first || p.Y > at.Y {
+			at.Y = p.Y
+		}
+		first = false
+	}
+	at.Y += float64(height + gap)
+	return at
 }
 
 // planPositions places the plan's services: explicit positions win; else the

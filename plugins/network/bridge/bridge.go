@@ -39,7 +39,9 @@ import (
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
 	"github.com/lu2000luk/kild/plugins/egress/direct"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 const ID = "net/bridge"
@@ -146,10 +148,11 @@ func newWith(env *sdk.Env, dp dataplane) (*sdk.Plugin, error) {
 		Info: sdk.Info{
 			ID: ID, Kind: "network", Version: "0.1.0", DisplayName: "Bridge network", Icon: "network",
 			Description:    "One Linux bridge per environment, a namespace per workload, internal DNS, isolation, egress, limits and per-wire traffic counters.",
-			DocsURL:        "https://github.com/lu2000luk/kild/blob/master/docs/06-networking.md",
+			DocsURL:        "https://github.com/oxums/kild/blob/master/docs/06-networking.md",
 			Contracts:      map[string][]string{"network": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
-			Provides: []string{"netns", "ipv4", "ipv6", "dns", "traffic-counters", "limits", "egress.direct", "egress.allowlist", "egress.paths"},
+			Provides:     []string{"netns", "ipv4", "ipv6", "dns", "traffic-counters", "limits", "egress.direct", "egress.allowlist", "egress.paths"},
+			Requirements: []require.Requirement{hostreq.IPRoute, hostreq.NFTables, hostreq.WireGuard},
 		},
 		Configure: n.configure,
 		Validate:  n.validateConfig,

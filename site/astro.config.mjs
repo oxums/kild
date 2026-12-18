@@ -9,7 +9,7 @@ import starlightLlmsTxt from 'starlight-llms-txt';
 // the public site, a mirror and a preview. `site` must be absolute: llms.txt and the sitemap link with it.
 const env = process.env;
 const site = env.KILD_SITE_URL || 'https://kild.invalid';
-const repo = env.KILD_SITE_REPO || 'https://github.com/lu2000luk/kild';
+const repo = env.KILD_SITE_REPO || 'https://github.com/oxums/kild';
 
 export default defineConfig({
 	site,

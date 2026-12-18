@@ -1,0 +1,207 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Kild function triggers and limits",
+  "description": "This function's triggers and limits. Saving updates your working copy; Deploy (Kild sidebar) makes them live with the code.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "http": {
+      "$ref": "#/definitions/HTTP",
+      "description": "The HTTP trigger."
+    },
+    "schedules": {
+      "items": {
+        "$ref": "#/definitions/Schedule"
+      },
+      "type": [
+        "array",
+        "null"
+      ],
+      "description": "Cron triggers: each fires the function's scheduled handler."
+    },
+    "queues": {
+      "items": {
+        "$ref": "#/definitions/Consumer"
+      },
+      "type": [
+        "array",
+        "null"
+      ],
+      "description": "Queue triggers: each delivers batches to the function's queue handler."
+    },
+    "limits": {
+      "$ref": "#/definitions/Limits",
+      "description": "Bounds on one invocation."
+    },
+    "permissions": {
+      "$ref": "#/definitions/Permissions",
+      "description": "What an isolate may touch (f/deno enforces all four)."
+    },
+    "telemetry": {
+      "$ref": "#/definitions/Telemetry",
+      "description": "Tracing, log tags and metrics of this function (the global kild API); unset fields follow functions.telemetry.*."
+    }
+  },
+  "definitions": {
+    "HTTP": {
+      "additionalProperties": false,
+      "properties": {
+        "public": {
+          "description": "Anyone may call /fn/{id}/…, without signing in. Off: only signed-in members and API tokens that may deploy, at /v1/functions/{id}/invoke/….",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "public"
+      ],
+      "type": "object"
+    },
+    "Schedule": {
+      "additionalProperties": false,
+      "properties": {
+        "cron": {
+          "description": "Five fields (minute hour day month weekday) or @hourly, @daily…",
+          "type": "string"
+        },
+        "missed": {
+          "description": "A firing missed while Kild was down: skip it (default) or run it once.",
+          "enum": [
+            "skip",
+            "once"
+          ],
+          "type": "string"
+        },
+        "timezone": {
+          "description": "IANA name, e.g. Europe/Rome. Empty: functions.schedule.timezone.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "cron"
+      ],
+      "type": "object"
+    },
+    "Consumer": {
+      "additionalProperties": false,
+      "properties": {
+        "batchSize": {
+          "description": "Messages per invocation (0: functions.queue.batch_size).",
+          "format": "int64",
+          "type": "integer"
+        },
+        "queue": {
+          "description": "Queue name in this environment.",
+          "type": "string"
+        },
+        "visibilityTimeoutMs": {
+          "description": "How long a batch is hidden from other consumers while it runs (0: queue.default.visibility_timeout).",
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "queue"
+      ],
+      "type": "object"
+    },
+    "Limits": {
+      "additionalProperties": false,
+      "properties": {
+        "concurrency": {
+          "format": "int64",
+          "type": "integer",
+          "description": "Invocations running at once (0: the runner's default)."
+        },
+        "memoryMb": {
+          "format": "int64",
+          "type": "integer",
+          "description": "Memory one instance may use, in MiB (0: the runner's default)."
+        },
+        "timeoutMs": {
+          "format": "int64",
+          "type": "integer",
+          "description": "Longest one invocation may run, in ms (0: functions.invoke.timeout)."
+        }
+      },
+      "type": "object"
+    },
+    "Permissions": {
+      "additionalProperties": false,
+      "properties": {
+        "env": {
+          "description": "Extra environment variables it may read beyond its own.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "net": {
+          "description": "Hosts it may connect to (host or host:port); * for any. Empty: the runner's default, within the project's egress policy.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "read": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Paths it may read (f/deno)."
+        },
+        "write": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ],
+          "description": "Paths it may write (f/deno)."
+        }
+      },
+      "type": "object"
+    },
+    "Telemetry": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "description": "Off: no traces, no kild API data, plain log lines (functions.telemetry.enabled).",
+          "type": "boolean"
+        },
+        "logs": {
+          "description": "Tag log lines with level, trace and attributes (functions.telemetry.logs).",
+          "type": "boolean"
+        },
+        "metrics": {
+          "description": "Send kild.metric values and runtime metrics (functions.telemetry.metrics).",
+          "type": "boolean"
+        },
+        "sampleRatio": {
+          "description": "Share of traces kept, 0 to 1 (functions.telemetry.sample_ratio).",
+          "format": "double",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "traces": {
+          "description": "Send spans (functions.telemetry.traces).",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    }
+  }
+}

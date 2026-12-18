@@ -76,6 +76,10 @@ var (
 		config.Desc("Not responding page: retry every", "Seconds the not responding page (502, 504) counts down before it checks again."), config.UnitOf("s"), config.Range(1, 3600), envScopes, config.IsAdvanced())
 	SetFailedRetry = config.NewInt("router.pages.failed_retry", 0,
 		config.Desc("Deploy failed page: retry every", "Seconds the deploy failed page counts down before it checks again (a new deploy then shows the building page). 0: no countdown; a failed deploy needs someone to deploy again."), config.UnitOf("s"), config.Range(0, 86400), envScopes, config.IsAdvanced())
+	SetCrashedRetry = config.NewInt("router.pages.crashed_retry", 30,
+		config.Desc("Crashed page: retry every", "Seconds the crashed page counts down before it checks again (a new deploy then shows the building page, a fixed service its app). 0: no countdown."), config.UnitOf("s"), config.Range(0, 86400), envScopes, config.IsAdvanced())
+	SetPausedRetry = config.NewInt("router.pages.paused_retry", 30,
+		config.Desc("Paused page: retry every", "Seconds the paused page counts down before it checks again, so it shows the app soon after someone resumes it. 0: no countdown."), config.UnitOf("s"), config.Range(0, 86400), envScopes, config.IsAdvanced())
 	SetBrowsersOnly = config.NewBool("router.pages.browsers_only", true,
 		config.Desc("Pages for browsers only", "Kild's pages (built-in or custom) go only to browsers loading a page: a browser User-Agent that is no bot, crawler or HTTP library, and Accept naming text/html. Every other request gets what it would get with no page: the proxy's own error, or a plain 503 with Retry-After (JSON when it accepts JSON). Off: any request whose Accept names text/html gets the page."), envScopes)
 	SetCertWarnDays = config.NewString("router.certs.warn_days", "30,14,7,1",
@@ -207,6 +211,22 @@ func (s *Service) ProjectPages(ctx context.Context, ops store.Ops, projectID str
 		return p, err
 	}
 	return p, json.Unmarshal(rec.Data, &p)
+}
+
+// OfflinePages are the pages of a paused sandbox's exposed port (D126): the
+// route keeps its host with no endpoints, and the router answers the
+// project's offline page, else Kild's, with Retry-After so the browser
+// checks again by itself. name fills {{service}}.
+func (s *Service) OfflinePages(ctx context.Context, projectID, envID, name string) *ingressv1.RoutePages {
+	c := s.Chain(ctx, projectID, envID)
+	p, err := s.ProjectPages(ctx, s.st, projectID)
+	if err != nil {
+		s.log.Warn("router: read project pages for an offline port", "project", projectID, "err", err)
+	}
+	p = p.Merge(router.BuiltinPages(SetAutoRetry.Get(s.cfg, c)))
+	retry := max(1, SetDeployingRetry.Get(s.cfg, c))
+	return &ingressv1.RoutePages{DeployingHtml: router.Fill(p.Offline, name, retry, "offline", SetPagesAccent.Get(s.cfg, c)),
+		RetryAfterSeconds: uint32(retry), AllClients: !SetBrowsersOnly.Get(s.cfg, c)}
 }
 
 // SetProjectPages validates and saves a project's default pages.
@@ -631,6 +651,10 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 			def := builtin[auto]
 			failedRetry := SetFailedRetry.Get(s.cfg, c)
 			def.Failed = builtin[auto && failedRetry > 0].Failed
+			crashedRetry := SetCrashedRetry.Get(s.cfg, c)
+			def.Crashed = builtin[auto && crashedRetry > 0].Crashed
+			pausedRetry := SetPausedRetry.Get(s.cfg, c)
+			def.Paused = builtin[auto && pausedRetry > 0].Paused
 			p := sc.Pages.Merge(pages[m.ProjectID]).Merge(def)
 			startRetry := max(1, SetDeployingRetry.Get(s.cfg, c))
 			accent := SetPagesAccent.Get(s.cfg, c)
@@ -644,7 +668,13 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 			if len(rt.Endpoints) == 0 || len(rt.RuleTargets) > 0 { // no endpoints here, or maybe at a rule's target
 				rt.Pages.DeployingHtml = router.Fill(p.Deploying, name, startRetry, "starting", accent)
 			}
-			if m.Failed && len(rt.Endpoints) == 0 {
+			switch {
+			case len(rt.Endpoints) > 0:
+			case m.Paused:
+				rt.Pages.FailedHtml, rt.Pages.FailedState = router.Fill(p.Paused, name, pausedRetry, "paused", accent), "paused"
+			case m.Crashed:
+				rt.Pages.FailedHtml, rt.Pages.FailedState = router.Fill(p.Crashed, name, crashedRetry, "crashed", accent), "crashed"
+			case m.Failed:
 				rt.Pages.FailedHtml = router.Fill(p.Failed, name, failedRetry, "failed", accent)
 			}
 			for _, e := range rt.Endpoints {
@@ -657,7 +687,7 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 				rt.Pages.MaintenanceHtml = fill(p.Maintenance, retry)
 			}
 			// Building page: nothing serves and a deployment is on its way.
-			if m.Pending != "" && len(rt.Endpoints) == 0 && s.BuildingOn(sc, c) {
+			if m.Pending != "" && len(rt.Endpoints) == 0 && !m.Paused && s.BuildingOn(sc, c) { // paused: a new deploy stays paused too
 				rt.Pages.BuildingHtml = fill(p.Building, startRetry)
 				rt.Pages.BuildingState = string(m.Pending)
 			}

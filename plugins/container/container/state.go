@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"regexp"
 	"strconv"
 	"strings"
@@ -29,6 +30,7 @@ const (
 	labelManaged  = "kild.managed-by" // = the component id (b.id()); List only shows these
 	labelUser     = "kild.label."     // + the spec's own label keys
 	labelRunAs    = "kild.run-as"     // "uid:gid" the process runs as (Workload.user)
+	labelImageCmd = "kild.image-cmd"  // the image's entrypoint+cmd, JSON (Workload.image_command)
 	extSpec       = "kild.spec"
 )
 
@@ -109,6 +111,7 @@ func (b *backend) describe(ctx context.Context, c containerd.Container) (*contai
 		Handle: c.ID(), WorkloadId: spec.WorkloadId, Spec: spec,
 		CreatedAtMs: labelMs(info.Labels, labelCreated), StartedAtMs: labelMs(info.Labels, labelStarted),
 		OomKilled: info.Labels[labelOOM] == "1", State: containerv1.WorkloadState_WORKLOAD_STATE_PENDING, User: info.Labels[labelRunAs],
+		ImageCommand: decodeImageCmd(info.Labels[labelImageCmd]),
 	}
 	if w.CreatedAtMs == 0 {
 		w.CreatedAtMs = ms(info.CreatedAt)
@@ -168,4 +171,25 @@ func (b *backend) load(ctx context.Context, cl *containerd.Client, handle string
 		return nil, errdefs.ErrNotFound // someone else's container in our namespace: never touch it
 	}
 	return c, nil
+}
+
+// encodeImageCmd is the label value for an image's own command: "" when it
+// has none or it is too long for a label (terminals then fall back).
+func encodeImageCmd(cmd []string) string {
+	if len(cmd) == 0 {
+		return ""
+	}
+	b, err := json.Marshal(cmd)
+	if err != nil || len(b) > 2048 {
+		return ""
+	}
+	return string(b)
+}
+
+func decodeImageCmd(v string) []string {
+	var cmd []string
+	if v != "" {
+		_ = json.Unmarshal([]byte(v), &cmd)
+	}
+	return cmd
 }

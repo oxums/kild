@@ -38,6 +38,7 @@ import { domainOfUrl, isProblem, parseDomain, statusWord, summary, worst, type C
 import { AllGood, checkMenu, FixLine, StatusGlyph, toneText, useDebounced } from "./doctor-parts";
 import { problemOf } from "./fields";
 import { SettingText } from "@/settings/SettingLink";
+import { Truncated } from "@/ui/tooltip";
 
 
 type Filter = "all" | "problems";
@@ -322,7 +323,7 @@ function Row({ check: c, index, rerun }: { check: Check; index: number; rerun():
           <FixLine fix={c.fix} command={c.command} />
         </div>
       ) : c.detail && c.status === "ok" ? (
-        <p className="-mt-2 truncate pr-3 pb-2 pl-[38px] text-2xs text-fg-subtle">{c.detail}</p>
+        <Truncated as="p" className="-mt-2 pr-3 pb-2 pl-[38px] text-2xs text-fg-subtle">{c.detail}</Truncated>
       ) : null}
     </motion.li>
   );

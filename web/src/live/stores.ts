@@ -15,6 +15,10 @@ export class MetricWindow {
   memLimit = 0;
   diskUsed = 0;
   diskLimit = 0;
+  /** Latest only (no history kept here): processes and disk I/O bytes/s, where the backend reports them (sandboxes). */
+  pids = 0;
+  ioRead = 0;
+  ioWrite = 0;
 
   constructor(cap: number) {
     this.cap = cap;
@@ -55,6 +59,9 @@ export interface MetricInput {
   netTxBps: number;
   diskUsedBytes: number;
   diskLimitBytes: number;
+  pids?: number;
+  ioReadBps?: number;
+  ioWriteBps?: number;
 }
 
 type Listener = () => void;
@@ -89,6 +96,9 @@ class MetricsStore {
       w.memLimit = s.memoryLimitBytes;
       w.diskUsed = s.diskUsedBytes;
       w.diskLimit = s.diskLimitBytes;
+      w.pids = s.pids ?? 0;
+      w.ioRead = s.ioReadBps ?? 0;
+      w.ioWrite = s.ioWriteBps ?? 0;
     }
     if (this.depth > 0) for (const s of samples) this.dirty.add(s.resourceId);
     else for (const s of samples) this.listeners.get(s.resourceId)?.forEach((f) => f());

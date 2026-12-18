@@ -1,0 +1,137 @@
+# Fluxer: a free and open source chat app for friends, groups and communities (servers, channels,
+# direct messages, voice and video calls, screen sharing), with desktop and mobile apps that can
+# connect to your instance.
+# Followed the official docs:
+#   https://docs.fluxer.com/operator/                    (one container: fluxerd runs PostgreSQL, the API, the gateway,
+#                                                          search, voice (LiveKit) and the web app; only the domain is required)
+#   https://docs.fluxer.com/operator/platforms/coolify/  (behind a platform proxy: FLUXER_EDGE_MODE=proxy, plain HTTP on 8080,
+#                                                          /var/lib/fluxer, voice on 7881/tcp and 7882/udp, `fluxerd setup-token`)
+#   https://docs.fluxer.com/operator/settings/           (FLUXER_SETUP_TOKEN, FLUXER_EDGE_TRUSTED_PROXIES, FLUXER_LIVEKIT_*,
+#                                                          FLUXER_EMAIL_*, FLUXER_BACKUP_SCHEDULE, FLUXER_UPDATE_CHECK)
+#   https://docs.fluxer.com/operator/requirements/       (2 CPU cores, 2 GB of memory at least, 4 GB for a busy instance)
+#   https://docs.fluxer.com/operator/monitoring/         (`fluxerd health` is the readiness check)
+#   https://github.com/fluxerapp/fluxer/blob/main/deploy/docker/compose.yaml (image ghcr.io/fluxerapp/fluxer)
+# Fluxer makes every other password and key itself on its first start and keeps them in its volume.
+# The setup token, which the wizard asks for before it creates the first admin, is generated here so
+# the superuser card can show it.
+# Voice and video: LiveKit tells clients its own ports, so 7881/tcp and 7882/udp get the same public
+# port numbers (publicPort), and LiveKit finds the public IP through STUN. There is no TURN server:
+# people behind firewalls that block both ports can chat but not call.
+# The database runs inside the container, so Kild's database backup doesn't see it: the volume is
+# backed up, and Fluxer writes its own consistent backups into it (/var/lib/fluxer/backups).
+# Not carried over: stop_grace_period (130 s in the official file) is not a Kild setting.
+services:
+  fluxer:
+    image: ghcr.io/fluxerapp/fluxer:${VERSION}
+    environment:
+      FLUXER_DOMAIN: ${{ KILD_PUBLIC_DOMAIN }}
+      FLUXER_EDGE_MODE: proxy
+      FLUXER_EDGE_TRUSTED_PROXIES: private_ranges
+      FLUXER_SETUP_TOKEN: ${{ secret(64) }}
+      FLUXER_UPGRADE_COMMAND: "In Kild, set the image tag to {version} in the service's Source settings and deploy again"
+      FLUXER_BACKUP_SCHEDULE: ${BACKUP_SCHEDULE}
+      FLUXER_UPDATE_CHECK: ${UPDATE_CHECK}
+      FLUXER_LIVEKIT_ENABLED: "${VOICE ? true : false}"
+      FLUXER_EMAIL_DELIVERY: "${SMTP_HOST ? smtp : off}"
+      FLUXER_EMAIL_SMTP_HOST: ${SMTP_HOST}
+      FLUXER_EMAIL_SMTP_PORT: ${SMTP_PORT}
+      FLUXER_EMAIL_SMTP_USERNAME: ${SMTP_USER}
+      FLUXER_EMAIL_SMTP_PASSWORD: ${SMTP_PASSWORD}
+      FLUXER_EMAIL_FROM_EMAIL: ${SMTP_FROM}
+    ports: ["8080", "7881", "7882/udp"]
+    volumes: ["data:/var/lib/fluxer"]
+    healthcheck:
+      test: ["CMD", "fluxerd", "health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+    deploy:
+      resources:
+        limits:
+          memory: ${MEMORY}G
+    x-kild:
+      name: Fluxer
+      icon: { kind: lucide, value: messages-square, color: "#4641D9" }
+      superuser:
+        title: Fluxer setup token
+        kind: credentials
+        hint: 'Open the app, paste this token in the setup wizard and create the first admin account. The wizard also asks how people sign in (username or email).'
+        from:
+          - env: { password: FLUXER_SETUP_TOKEN }
+          - command:
+              title: Print the setup token
+              run: [fluxerd, setup-token]
+              regex: '(\S{32,})'
+      domains:
+        - port: 8080
+        - { kind: tcp, port: 7881, publicPort: 7881, when: "${VOICE}" }
+        - { kind: udp, port: 7882, publicPort: 7882, when: "${VOICE}" }
+volumes:
+  data:
+    x-kild: { size: 20GiB, backup: true }
+x-kild:
+  version: 1
+  id: fluxer
+  title: Fluxer
+  description: An open source chat app with servers, channels, DMs and voice and video calls, in one container with its own database and search.
+  category: starter
+  tags: [chat, messaging, voice, video, community, discord-alternative]
+  icon: { kind: lucide, value: messages-square, color: "#4641D9" }
+  docs: https://docs.fluxer.com/operator/
+  order: 79
+  inputs:
+    - name: VOICE
+      title: Voice and video calls
+      type: boolean
+      default: "true"
+      description: Public ports 7881/tcp and 7882/udp for calls (the same numbers outside, since LiveKit tells clients its ports). Adding fails if another service already has one of them. Off, chat still works.
+    - name: MEMORY
+      title: Memory
+      type: number
+      min: 2
+      max: 64
+      unit: GiB
+      default: "4"
+      description: The container's memory limit. Fluxer needs 2 GiB at least and suggests 4 GiB for a busy instance.
+    - name: BACKUP_SCHEDULE
+      title: Own backups
+      default: daily
+      options:
+        - { value: daily, label: Daily }
+        - { value: weekly, label: Weekly }
+        - { value: "off", label: "Off" }
+      description: Fluxer writes a consistent backup (database, uploads, search) into its volume, under backups/. Copy them off the machine from time to time.
+    - name: SMTP_HOST
+      title: SMTP host
+      group: Email
+      placeholder: smtp.example.com
+      description: Optional. For password resets and email checks. Empty, email is off and the wizard suggests username sign-in.
+    - name: SMTP_PORT
+      title: SMTP port
+      group: Email
+      default: "587"
+      description: 587 uses STARTTLS, 465 TLS from the start.
+    - name: SMTP_USER
+      title: SMTP username
+      group: Email
+    - name: SMTP_PASSWORD
+      title: SMTP password
+      type: secret
+      group: Email
+    - name: SMTP_FROM
+      title: Sender address
+      group: Email
+      placeholder: noreply@example.com
+      description: Empty uses noreply@ on the app's domain.
+    - name: UPDATE_CHECK
+      title: Check for new releases
+      type: boolean
+      default: "true"
+      group: Advanced
+      description: Once a day Fluxer asks fluxer.dev for the release list (no data about your instance) and shows new releases in the admin panel.
+    - name: VERSION
+      title: Version
+      default: 2026.1217.10828
+      group: Advanced
+      description: Tag of ghcr.io/fluxerapp/fluxer. Fluxer backs up its database before it starts on a newer release.

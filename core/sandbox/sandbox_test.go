@@ -154,7 +154,7 @@ func TestLifecycle(t *testing.T) {
 
 	sb, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{Name: "agent-1", Metadata: map[string]string{"task": "t1"}}, true)
 	must(t, err)
-	if sb.State != sandbox.StateRunning || sb.Backend != w.cont || !sb.CanCheckpoint || sb.Network != sandbox.NetIsolated || sb.Image != "docker.io/library/ubuntu:24.04" {
+	if sb.State != sandbox.StateRunning || sb.Backend != w.cont || !sb.CanCheckpoint || sb.Network != sandbox.NetIsolated || sb.Image != "cr.hf.co/lu2000luk/boxes:base-alpine" {
 		t.Fatalf("created: %+v", sb)
 	}
 	if sb.TimeoutAt.Sub(w.now) != time.Hour {
@@ -198,13 +198,22 @@ func TestLifecycle(t *testing.T) {
 
 	snap, err := w.m.TakeSnapshot(ctx, sb.ID, "warm", "usr_test")
 	must(t, err)
-	if snap.Name != "warm" || snap.Image != sb.Image || snap.Backend != w.cont {
+	if snap.Name != "warm" || snap.Image != sb.Image || snap.Backend != w.cont || !strings.HasPrefix(snap.ImageDigest, "sha256:") {
 		t.Fatalf("snapshot: %+v", snap)
 	}
 	if got, _ := w.m.Get(ctx, sb.ID); got.State != sandbox.StateRunning {
 		t.Fatalf("a snapshot leaves it running: %s", got.State)
 	}
 
+	// A start from a snapshot repeats the argv it was saved with, even after
+	// sandbox.command changed: c/fake, like runsc, rejects any other.
+	must(t, w.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sandbox.command", "sleep infinity", ""))
+	if _, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{Snapshot: snap.ID, Network: sandbox.NetNone}, true); !errors.As(err, &pe) || pe.Code != "network_mismatch" {
+		t.Fatalf("snapshot started without its network: %v", err)
+	}
+	if _, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{Snapshot: snap.ID, MemoryBytes: 64 << 20}, true); !errors.As(err, &pe) || pe.Code != "too_small" {
+		t.Fatalf("snapshot started with less memory: %v", err)
+	}
 	fork, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{Snapshot: snap.ID}, true)
 	must(t, err)
 	if fork.State != sandbox.StateRunning || fork.FromSnapshot != snap.ID {
@@ -281,5 +290,19 @@ func TestNoBackend(t *testing.T) {
 	var pe *sandbox.Problem
 	if _, err := w.m.Create(w.ctx, w.env, "", sandbox.SandboxCreate{}, true); !errors.As(err, &pe) || pe.Code != "no_backend" || !strings.Contains(pe.Detail, "c/gvisor") {
 		t.Fatalf("no backend: %v", err)
+	}
+}
+
+// A sandbox whose backend instance is gone still deletes: nothing can run on it.
+func TestDeleteWithMissingBackend(t *testing.T) {
+	w := newWorld(t)
+	must(t, w.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sandbox.backend", "c/missing", ""))
+	sb, err := w.m.Create(w.ctx, w.env, "usr_test", sandbox.SandboxCreate{}, true)
+	if sb == nil {
+		t.Fatalf("create on a missing backend returned no sandbox: %v", err)
+	}
+	must(t, w.m.Delete(w.ctx, sb.ID))
+	if _, err := w.m.Get(w.ctx, sb.ID); err == nil {
+		t.Fatal("the sandbox is still there after delete")
 	}
 }

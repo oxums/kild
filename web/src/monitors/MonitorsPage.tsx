@@ -36,6 +36,7 @@ import { blank, canAck, describe, isAcked, isSilenced, STATE_LABEL, stateOf, uni
 import { AckedTag, SeverityTag, SilencedTag, StateGlyph, StatePill, stateText } from "./parts";
 import { ackMonitor, deleteMonitor, setEnabled, silenceMonitor, silencePresets, unsilenceMonitor, useAlerts, useHistory, useMonitors } from "./queries";
 import type { AlertEvent, CheckResult, Monitor, MonitorKind } from "./types";
+import { Truncated } from "@/ui/tooltip";
 
 const KIND_ICON: Record<MonitorKind, typeof Activity> = { metric: Activity, logs: ScrollText, absence: SearchX, uptime: Globe, cron: CalendarClock };
 const KIND_LABEL: Record<MonitorKind, string> = { metric: "Metric threshold…", logs: "Log lines…", absence: "Data stops arriving…", uptime: "Uptime check…", cron: "Cron job or heartbeat…" };
@@ -407,7 +408,7 @@ function EventRow({ e, name, unit, onOpen }: { e: AlertEvent; name?: string; uni
           </span>
           {e.kind === "state" && <span className="font-mono text-2xs text-fg-subtle tabular-nums">{fmtValue(e.value, unit)}</span>}
         </div>
-        {e.message && <p className="truncate text-2xs text-fg-subtle">{e.message}</p>}
+        {e.message && <Truncated as="p" className="text-2xs text-fg-subtle">{e.message}</Truncated>}
       </div>
       <time className="shrink-0 text-2xs text-fg-subtle tabular-nums" title={new Date(e.time).toLocaleString()}>
         {ago(e.time)}
@@ -476,7 +477,7 @@ function AlertsFeed({ projectId, monitors, onOpen }: { projectId: string; monito
               <StateGlyph state={stateOf(m)} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] text-fg">{m.name}</div>
-                <div className="truncate text-2xs text-fg-subtle">{m.state?.message}</div>
+                <Truncated as="div" className="text-2xs text-fg-subtle">{m.state?.message}</Truncated>
               </div>
               <span className="text-2xs text-fg-subtle">{m.state?.since ? ago(m.state.since) : ""}</span>
             </button>

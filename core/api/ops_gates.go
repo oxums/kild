@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -653,4 +654,90 @@ func checkDependsOn(draft *domain.Document, id string, deps []domain.Dependency)
 			"With it, "+strings.Join(names, " → ")+" wait for each other, so none could start first. Remove one of these dependencies instead.")
 	}
 	return nil
+}
+
+// Dependent is a resource that waits for one being deleted (has_dependents).
+type Dependent struct {
+	ID        string              `json:"id"`
+	Name      string              `json:"name"`
+	Kind      domain.ResourceKind `json:"kind"`
+	Icon      domain.Icon         `json:"icon,omitzero"`
+	Condition string              `json:"condition,omitempty" doc:"What it waits for: started, healthy or completed (empty: healthy)."`
+}
+
+// dependentPatches answers what deleting id from draft does to the resources
+// whose dependsOn names it: 409 has_dependents listing them, or with remove,
+// one merge patch each dropping that dependency (applied with the delete).
+func dependentPatches(draft *domain.Document, id string, remove bool) ([]domain.Patch, error) {
+	var deps []Dependent
+	var out []domain.Patch
+	for rid, r := range draft.Resources {
+		if r == nil || rid == id {
+			continue
+		}
+		keep := make([]domain.Dependency, 0, len(r.DependsOn))
+		var hit *domain.Dependency
+		for _, d := range r.DependsOn {
+			if d.Service == id {
+				hit = &d
+			} else {
+				keep = append(keep, d)
+			}
+		}
+		if hit == nil {
+			continue
+		}
+		deps = append(deps, Dependent{ID: rid, Name: r.Name, Kind: r.Kind, Icon: r.Icon, Condition: hit.Condition})
+		var v any = keep
+		if len(keep) == 0 {
+			v = nil
+		}
+		out = append(out, domain.Patch{ResourceID: rid, Op: domain.PatchUpdate, Value: mustJSON(map[string]any{"dependsOn": v})})
+	}
+	if len(deps) == 0 || remove {
+		return out, nil
+	}
+	slices.SortFunc(deps, func(a, b Dependent) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	names := make([]string, len(deps))
+	for i, d := range deps {
+		names[i] = "“" + d.Name + "”"
+	}
+	who, verb := names[0], "waits"
+	if len(names) > 1 {
+		who, verb = strings.Join(names[:len(names)-1], ", ")+" and "+names[len(names)-1], "wait"
+	}
+	gone := draft.Resources[id].Name
+	p := problem(http.StatusConflict, "has_dependents", "Other services wait for “"+gone+"”",
+		fmt.Sprintf("%s %s for “%s” to start (Starts after). Deleting it alone would leave them waiting for a resource that is gone, so the next deploy would fail. "+
+			"Remove the dependency from them too (in the dashboard: “Remove the dependency and delete”; in the API: \"removeDependencies\": true), or delete them first.", who, verb, gone))
+	p.Dependents = deps
+	return nil, p
+}
+
+// dependentsFirst orders ids so a resource comes before what it depends on:
+// deleting a set in this order never trips has_dependents inside the set.
+func dependentsFirst(doc *domain.Document, ids []string) []string {
+	in := map[string]bool{}
+	for _, id := range ids {
+		in[id] = true
+	}
+	done := map[string]bool{}
+	out := make([]string, 0, len(ids))
+	var visit func(id string)
+	visit = func(id string) {
+		if done[id] {
+			return
+		}
+		done[id] = true
+		for _, o := range ids { // what waits for id goes first
+			if r := doc.Resources[o]; r != nil && !done[o] && slices.ContainsFunc(r.DependsOn, func(d domain.Dependency) bool { return d.Service == id }) {
+				visit(o)
+			}
+		}
+		out = append(out, id)
+	}
+	for _, id := range ids {
+		visit(id)
+	}
+	return out
 }

@@ -42,6 +42,12 @@ type Driver interface {
 	Status(rt *ingressv1.HttpRoute) *ingressv1.RouteStatus
 }
 
+// ExposureStatuser is implemented by exposures (n/cf, n/ts) that report
+// their own state (D126): GetStatus carries it in GetStatusResponse.exposure.
+type ExposureStatuser interface {
+	ExposureStatus() *ingressv1.ExposureStatus
+}
+
 // Options tune Base; zero values take the defaults.
 type Options struct {
 	StatusEvery time.Duration // WatchStatus polling, default 1s
@@ -329,7 +335,11 @@ func (b *Base) ApplyRoutes(ctx context.Context, req *connect.Request[ingressv1.A
 func (b *Base) GetStatus(context.Context, *connect.Request[ingressv1.GetStatusRequest]) (*connect.Response[ingressv1.GetStatusResponse], error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return connect.NewResponse(&ingressv1.GetStatusResponse{AppliedGeneration: b.snapshot.Generation, Statuses: b.statuses()}), nil
+	res := &ingressv1.GetStatusResponse{AppliedGeneration: b.snapshot.Generation, Statuses: b.statuses()}
+	if x, ok := b.drv.(ExposureStatuser); ok {
+		res.Exposure = x.ExposureStatus()
+	}
+	return connect.NewResponse(res), nil
 }
 
 func (b *Base) WatchStatus(ctx context.Context, _ *connect.Request[ingressv1.WatchStatusRequest], stream *connect.ServerStream[ingressv1.WatchStatusResponse]) error {

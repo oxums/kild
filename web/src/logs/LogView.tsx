@@ -50,6 +50,7 @@ import { applyFilter, compileQuery, isActive, LEVELS, levelOf, linesToText, pars
 import { ShareDialog, noLines, useShareProviders, type ShareRequest } from "./ShareDialog";
 import { useLogFilter } from "./store";
 import { colorize, type Span } from "./colorize";
+import { Highlighted } from "./Highlighted";
 import { KilledIcon, MarkerEnd } from "./MarkerEnd";
 import { MARKER_COLORS, markerEnds, markerOf, type Marker } from "./markers";
 
@@ -142,6 +143,8 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, dep
   const all = useMemo(() => (olderLines.length ? [...olderLines.filter((l) => l.seq < firstLive), ...live] : live), [olderLines, live, firstLive]);
   // Timed markers end at the next line of their stream, over every loaded line (filters never change a step's duration).
   const ends = useMemo(() => (markersOn ? markerEnds(all, deploymentEnd) : NO_ENDS), [all, deploymentEnd, markersOn]);
+  // Only the newest step is purple, and only while it runs; every other step is done and gray.
+  const lastStep = useMemo(() => (markersOn ? all.findLast((l) => markerOf(l)?.kind === "step") : undefined), [all, markersOn]);
 
   // ---- filtering (debounced and deferred so typing never waits for a long log) ----
   const q = useDeferredValue(useDebounced(f.q, getSetting("ui.logs.search_debounce")));
@@ -477,7 +480,7 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, dep
                           {formatTime(l.timeMs, tsMode)}
                         </button>
                       )}
-                      <span className={cn(wrap ? "min-w-0 break-all whitespace-pre-wrap" : "whitespace-pre", (mk && markerClass(mk)) || (l.stream === "system" ? "text-fg-muted" : st.text))}>
+                      <span className={cn("transition-colors duration-300", wrap ? "min-w-0 break-all whitespace-pre-wrap" : "whitespace-pre", (mk && markerClass(mk, l === lastStep && end === Infinity)) || (l.stream === "system" ? "text-fg-muted" : st.text))}>
                         {mk?.kind === "killed" && <KilledIcon start={l.timeMs} />}
                         <Highlighted text={l.text} tints={tinted && !mk ? tintsOf(l) : NO_TINTS} ranges={ranges[it.index]!} current={curMatch && curMatch[0] === it.index ? curMatch[1] : -1} />
                       </span>
@@ -582,13 +585,13 @@ function Chip({ label, onRemove, mono, spring }: { label: string; onRemove: () =
 const NO_TINTS: Span[] = [];
 const NO_ENDS = new Map<LogEntry, number>();
 
-/** A marked line's colour: its colour marker, purple steps, yellow health checks, dark red kills. */
-function markerClass(m: Marker): string | undefined {
+/** A marked line's colour: its colour marker, the running step purple and finished ones gray, yellow health checks, dark red kills. */
+function markerClass(m: Marker, runningStep: boolean): string | undefined {
   switch (m.kind) {
     case "color":
       return MARKER_COLORS[m.color];
     case "step":
-      return "text-ram";
+      return runningStep ? "text-ram" : "text-fg-muted";
     case "healthcheck":
       return "text-warning";
     case "killed":
@@ -602,33 +605,6 @@ function tintsOf(l: LogEntry): Span[] {
   let t = tintCache.get(l);
   if (!t) tintCache.set(l, (t = l.ansi?.length ? l.ansi : colorize(l.text, l.stream))); // the app's own colours win
   return t;
-}
-
-/** The line cut at every tint and search-match boundary; matches draw over tints. */
-function Highlighted({ text, tints, ranges, current }: { text: string; tints: Span[]; ranges: [number, number][]; current: number }) {
-  if (!ranges.length && !tints.length) return <>{text}</>;
-  const cuts = new Set([0, text.length]);
-  for (const [s, e] of tints) cuts.add(s).add(e);
-  for (const [s, e] of ranges) cuts.add(s).add(e);
-  const at = [...cuts].sort((x, y) => x - y);
-  const out: ReactNode[] = [];
-  for (let i = 0; i < at.length - 1; i++) {
-    const s = at[i]!;
-    const e = at[i + 1]!;
-    const piece = text.slice(s, e);
-    const m = ranges.findIndex(([rs, re]) => s >= rs && e <= re);
-    if (m >= 0) {
-      out.push(
-        <mark key={s} className={cn("rounded-[2px] text-fg", m === current ? "bg-[color-mix(in_oklab,var(--color-warning)_70%,transparent)] text-bg" : "bg-[color-mix(in_oklab,var(--color-warning)_28%,transparent)]")}>
-          {piece}
-        </mark>,
-      );
-      continue;
-    }
-    const tint = tints.find(([ts, te]) => s >= ts && e <= te);
-    out.push(tint ? <span key={s} className={tint[2]}>{piece}</span> : piece);
-  }
-  return <>{out}</>;
 }
 
 function Toggle({ label, shortcut, on, icon: Icon, onClick }: { label: string; shortcut?: string[]; on: boolean; icon: typeof Search; onClick: () => void }) {

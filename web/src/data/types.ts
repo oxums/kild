@@ -138,3 +138,76 @@ export interface SetPoolingOutput {
   pooling: PoolingView;
   changeset?: StagedChangeset;
 }
+
+// ---- image and type (core/api/ops_db_image.go, D113)
+
+/** none: the same data files. major: another major version. product: another product of the engine. unknown: an image Kild doesn't know. */
+export type ImageRisk = "none" | "major" | "product" | "unknown";
+
+export interface ImageChoice {
+  image: string;
+  repo: string;
+  templateId: string;
+  title: string;
+  note?: string;
+  current?: boolean;
+  risk: ImageRisk;
+}
+
+export interface DBReference {
+  resourceId: string;
+  resource: string;
+  variable: string;
+  key: string;
+}
+
+export interface TypeChoice {
+  templateId: string;
+  title: string;
+  description?: string;
+  engine?: string;
+  icon?: { kind: string; value: string; color?: string };
+  breaks: DBReference[];
+}
+
+export interface DatabaseImages {
+  image: string;
+  repo: string;
+  tag?: string;
+  major?: string;
+  templateId?: string;
+  engine?: string;
+  images: ImageChoice[];
+  types: TypeChoice[];
+  references: DBReference[];
+  volumes: string[];
+}
+
+export interface SwitchImageInput {
+  image: string;
+  freshVolume?: boolean;
+  confirm?: string;
+}
+
+export interface SwitchImageOutput {
+  image: string;
+  risk: ImageRisk;
+  detached: string[];
+  changeset?: StagedChangeset;
+}
+
+export interface ReplaceInput {
+  templateId: string;
+  values?: Record<string, string>;
+  name?: string;
+  confirm?: string;
+}
+
+export interface ReplaceOutput {
+  resourceId: string;
+  ids: Record<string, string>;
+  detached: string[];
+  breaks: DBReference[];
+  notes: string[];
+  changeset?: StagedChangeset;
+}

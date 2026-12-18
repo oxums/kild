@@ -9,8 +9,16 @@
 //     Funnel is on.
 //   - Any other name <label>.tail1234.ts.net is a Tailscale Service
 //     (`tailscale serve --service=svc:<label>`): the machine must be tagged
-//     and the Service defined and approved in the admin console. Services
-//     can't use Funnel.
+//     and the Service defined and approved. With API credentials (an OAuth
+//     client or an API access token) Kild defines it through the Tailscale
+//     API, remembers it as its own, and deletes it once no route needs it
+//     (D126); approval comes from autoApprovers.services in the policy file
+//     or an admin. Without them, an admin defines and approves each one in
+//     the admin console. Services can't use Funnel.
+//   - Each new Service name costs one Let's Encrypt certificate, and ts.net
+//     is on the Public Suffix List, so a tailnet gets 50 a week
+//     (letsencrypt.org/docs/rate-limits, publicsuffix.org/list): Kild counts
+//     the names it published, warns early and refuses new ones at the limit.
 //
 // tailscaled terminates HTTPS with the tailnet's certificate and proxies to
 // the router's plain-HTTP side keeping the request's Host (ipnlocal's
@@ -24,11 +32,15 @@
 package ts
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -60,7 +72,66 @@ type Config struct {
 	CmdSeconds    int    `json:"commandTimeoutSeconds"`
 	RetrySeconds  int    `json:"retrySeconds"`
 	StatusMillis  int    `json:"statusMillis"`
+
+	// Tailscale API (version 3): define Services instead of an admin.
+	APIKey            string   `json:"apiKey"`
+	OAuthClientID     string   `json:"oauthClientId"`
+	OAuthClientSecret string   `json:"oauthClientSecret"`
+	Tailnet           string   `json:"tailnet"`
+	ServiceTags       []string `json:"serviceTags"`
+	APIBase           string   `json:"apiBase"`
+	APISeconds        int      `json:"apiTimeoutSeconds"`
+	CertsPerWeek      int      `json:"certificatesPerWeek"`
+	CertWarn          int      `json:"certificateWarn"`
+	DeleteServices    *bool    `json:"deleteServices"`
 }
+
+// Defaults for the version 3 settings (the schema's defaults; a config
+// written before them has zero values).
+const (
+	defaultAPIBase      = "https://api.tailscale.com"
+	defaultCertsPerWeek = 50 // Let's Encrypt: new certificates per registered domain per 7 days
+	defaultCertWarn     = 40
+	defaultServiceTag   = "tag:kild"
+	certWindow          = 7 * 24 * time.Hour // Let's Encrypt's window, not a setting
+)
+
+func (c *Config) serviceTags() []string {
+	if c.ServiceTags == nil {
+		return []string{defaultServiceTag}
+	}
+	return c.ServiceTags
+}
+
+func (c *Config) limits() (limit, warn int) {
+	limit = cmp.Or(c.CertsPerWeek, defaultCertsPerWeek)
+	return limit, min(limit, cmp.Or(c.CertWarn, defaultCertWarn))
+}
+
+func (c *Config) deleteServices() bool { return c.DeleteServices == nil || *c.DeleteServices }
+
+func (c *Config) hasCredentials() bool {
+	return c.APIKey != "" || c.OAuthClientID != "" && c.OAuthClientSecret != ""
+}
+
+// newAPI is the Tailscale API client for c, nil without credentials.
+func (c *Config) newAPI() *api {
+	if !c.hasCredentials() {
+		return nil
+	}
+	a := &api{base: strings.TrimSuffix(cmp.Or(strings.TrimSpace(c.APIBase), defaultAPIBase), "/"), tailnet: cmp.Or(c.Tailnet, "-"),
+		hc: &http.Client{Timeout: time.Duration(cmp.Or(c.APISeconds, 15)) * time.Second}}
+	if c.OAuthClientID != "" { // preferred: an OAuth client doesn't expire
+		a.id, a.secret = c.OAuthClientID, c.OAuthClientSecret
+	} else {
+		a.key = c.APIKey
+	}
+	return a
+}
+
+// marker is the comment on the Services this instance defines: how Kild
+// knows its own after a lost state file, and how people know who made them.
+func (x *exposure) marker() string { return "managed by Kild (n/ts " + x.env.InstanceID + ")" }
 
 // v1Keys are the tsnet-era settings version 2 dropped (D109).
 var v1Keys = []string{"authKey", "controlUrl", "tags", "ephemeral", "upTimeoutSeconds"}
@@ -88,7 +159,35 @@ var instanceSchema = []byte(`{
       "description": "How often Kild checks what tailscaled serves and fixes what drifted or failed.",
       "x-ui": {"group": "Host", "order": 14, "unit": "s", "advanced": true}},
     "statusMillis": {"type": "integer", "default": 1000, "minimum": 100, "maximum": 60000, "title": "Status refresh",
-      "x-ui": {"group": "Host", "order": 15, "unit": "ms", "advanced": true}}
+      "x-ui": {"group": "Host", "order": 15, "unit": "ms", "advanced": true}},
+    "oauthClientId": {"type": "string", "default": "", "title": "OAuth client ID",
+      "description": "Lets Kild define a Tailscale Service for each name it publishes, and delete it when no longer needed. Without credentials, an admin defines and approves each Service by hand. Create an OAuth client (preferred: it doesn't expire) in the admin console › Settings › Trust credentials with the scope services (write); add policy_file:read to let Kild check autoApprovers, and devices:core to let it check this host's approval.",
+      "x-ui": {"group": "Tailscale API", "order": 20, "placeholder": "k123456CNTRL"}},
+    "oauthClientSecret": {"type": "string", "writeOnly": true, "x-secret": true, "title": "OAuth client secret",
+      "description": "The OAuth client's secret (tskey-client-…). Shown once when you create the client.",
+      "x-ui": {"group": "Tailscale API", "order": 21, "widget": "password"}},
+    "apiKey": {"type": "string", "writeOnly": true, "x-secret": true, "title": "API access token",
+      "description": "Instead of an OAuth client: an API access token (tskey-api-…) from the admin console › Settings › Keys. It acts as its owner and expires after 1 to 90 days, so Kild stops defining Services when it does.",
+      "x-ui": {"group": "Tailscale API", "order": 22, "widget": "password", "advanced": true}},
+    "serviceTags": {"type": "array", "items": {"type": "string", "pattern": "^tag:[A-Za-z0-9-]+$"}, "default": ["tag:kild"], "title": "Service tags",
+      "description": "Tags Kild puts on the Services it defines. Each must be in the policy file's tagOwners, owned by the OAuth client's tags or the token's owner. Use one in autoApprovers.services, like {\"tag:kild\": [\"tag:kild\"]}, so this host is approved for every name without an admin.",
+      "x-ui": {"group": "Tailscale API", "order": 23}},
+    "tailnet": {"type": "string", "default": "-", "title": "Tailnet ID",
+      "description": "\"-\": the tailnet the credentials belong to. Set it only for a credential that reaches several tailnets (admin console › Settings › General › Tailnet ID).",
+      "x-ui": {"group": "Tailscale API", "order": 24, "advanced": true}},
+    "deleteServices": {"type": "boolean", "default": true, "title": "Delete unused Services",
+      "description": "Delete the Service definitions Kild created once no route needs them. Kild never deletes a Service it didn't create.",
+      "x-ui": {"group": "Tailscale API", "order": 25, "advanced": true}},
+    "certificatesPerWeek": {"type": "integer", "default": 50, "minimum": 1, "maximum": 10000, "title": "Certificates a week",
+      "description": "Each new Service name needs its own HTTPS certificate from Let's Encrypt, which issues 50 a week per registered domain; ts.net is a public suffix, so that is 50 per tailnet, shared with every machine in it. At this many new names in 7 days Kild refuses more (published names keep working). Raise it only if Let's Encrypt raised your tailnet's limit.",
+      "x-ui": {"group": "Certificates", "order": 30, "advanced": true}},
+    "certificateWarn": {"type": "integer", "default": 40, "minimum": 1, "maximum": 10000, "title": "Warn at",
+      "description": "Warn once this many new Service names were published in 7 days.",
+      "x-ui": {"group": "Certificates", "order": 31, "advanced": true}},
+    "apiBase": {"type": "string", "default": "https://api.tailscale.com", "title": "Tailscale API address",
+      "x-ui": {"group": "Tailscale API", "order": 26, "advanced": true}},
+    "apiTimeoutSeconds": {"type": "integer", "default": 15, "minimum": 1, "maximum": 300, "title": "API timeout",
+      "x-ui": {"group": "Tailscale API", "order": 27, "unit": "s", "advanced": true}}
   }
 }`)
 
@@ -101,6 +200,12 @@ type owned struct {
 
 type persisted struct {
 	Hosts map[string]owned `json:"hosts"`
+	// Services Kild defined through the API (svc:<label> → unix ms): only
+	// these are ever changed or deleted.
+	Services map[string]int64 `json:"services,omitempty"`
+	// Certificates: when each new Service name was first published (host →
+	// unix ms), kept for Let's Encrypt's 7-day window.
+	Certificates map[string]int64 `json:"certificates,omitempty"`
 }
 
 type exposure struct {
@@ -115,6 +220,11 @@ type exposure struct {
 	errs   map[string]error // per host: nil once published
 	global error            // tailscaled itself (nil: fine)
 	status *tailscale.Status
+	apiErr error           // the Tailscale API's last failure (nil: fine or unused)
+	policy error           // why autoApprovers doesn't approve this host (nil: it does or unknown)
+	ok     map[string]bool // svc:<label> → approved for this host (cache)
+	api    *api
+	apiCfg [5]string // what api was made from
 	kick   chan struct{}
 	stop   chan struct{}
 	once   sync.Once
@@ -138,7 +248,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 
 func newExposure(env *sdk.Env) (*exposure, error) {
 	x := &exposure{env: env, file: state.New(env.StateDir, "serve.json"), want: map[string]bool{}, errs: map[string]error{},
-		kick: make(chan struct{}, 1), stop: make(chan struct{})}
+		ok: map[string]bool{}, kick: make(chan struct{}, 1), stop: make(chan struct{})}
 	if err := x.file.Load(&x.st); err != nil {
 		return nil, err
 	}
@@ -161,16 +271,19 @@ func (x *exposure) plugin() *sdk.Plugin {
 			ID: ID, Kind: "ingress", Role: "exposure", Version: "0.2.0", DisplayName: "Tailscale", Icon: "network",
 			Description:    "Publishes services on your tailnet (and optionally the internet with Funnel) through this host's Tailscale, with no open port on this host.",
 			Contracts:      map[string][]string{"ingress": {"1.0"}},
-			InstanceSchema: instanceSchema, ConfigVersion: 2, LiveReload: true,
+			InstanceSchema: instanceSchema, ConfigVersion: 3, LiveReload: true,
 			Provides: []string{"exposure.tailnet", "exposure.funnel", "tls.tailnet"},
 		},
 		Configure: x.configure,
 		Validate: func(_ context.Context, raw json.RawMessage, _ bool) *componentv1.Diagnostics {
 			return validateConfig(raw)
 		},
+		// 1 → 2 drops the tsnet settings; 2 → 3 only adds optional settings
+		// whose zero values mean their defaults, so nothing changes.
 		Migrate: func(_ context.Context, _ uint32, raw json.RawMessage) (json.RawMessage, []string, error) {
 			return tailscale.DropKeys(raw, v1Keys...)
 		},
+		Test: x.test,
 		Health: func(context.Context) error {
 			x.mu.Lock()
 			defer x.mu.Unlock()
@@ -194,6 +307,25 @@ func validateConfig(raw json.RawMessage) *componentv1.Diagnostics {
 	}
 	if u, err := url.Parse(c.RouterURL); c.RouterURL != "" && (err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "") {
 		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/routerUrl", Code: "format", Message: "the router address is a URL like http://127.0.0.1:80"})
+	}
+	if u, err := url.Parse(c.APIBase); c.APIBase != "" && (err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host == "") {
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/apiBase", Code: "format", Message: "the Tailscale API address is a URL like " + defaultAPIBase})
+	}
+	switch {
+	case c.OAuthClientID != "" && c.OAuthClientSecret == "":
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/oauthClientSecret", Code: "required", Message: "an OAuth client needs its secret too (tskey-client-…, shown once when you create the client)"})
+	case c.OAuthClientID == "" && c.OAuthClientSecret != "":
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/oauthClientId", Code: "required", Message: "an OAuth client secret needs its client ID too (admin console › Settings › Trust credentials)"})
+	case c.OAuthClientID != "" && c.APIKey != "":
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/apiKey", Code: "conflict", Message: "use an OAuth client or an API access token, not both: clear the API access token (the OAuth client doesn't expire)"})
+	}
+	for i, t := range c.ServiceTags {
+		if !strings.HasPrefix(t, "tag:") || len(t) == len("tag:") {
+			d.Errors = append(d.Errors, &componentv1.FieldError{Path: fmt.Sprintf("/serviceTags/%d", i), Code: "format", Message: fmt.Sprintf("%q is not a tag: tags look like tag:kild", t)})
+		}
+	}
+	if c.CertWarn > 0 && c.CertsPerWeek > 0 && c.CertWarn > c.CertsPerWeek {
+		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/certificateWarn", Code: "range", Message: fmt.Sprintf("warn at %d or fewer: Kild refuses new names at %d", c.CertsPerWeek, c.CertsPerWeek)})
 	}
 	return d
 }
@@ -231,6 +363,19 @@ func (x *exposure) readStatus(ctx context.Context) *tailscale.Status {
 func (x *exposure) client() tailscale.Client {
 	c := x.cfg.Get()
 	return tailscale.Client{CLI: c.CLIPath, Socket: c.Socket, Timeout: time.Duration(max(1, c.CmdSeconds)) * time.Second}
+}
+
+// tsAPI is the API client for the current config (nil without credentials),
+// kept while the credentials stay the same so an OAuth token is reused.
+func (x *exposure) tsAPI() *api {
+	c := x.cfg.Get()
+	key := [5]string{c.APIKey, c.OAuthClientID, c.OAuthClientSecret, c.Tailnet, fmt.Sprint(c.APIBase, c.APISeconds)}
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	if x.apiCfg != key || x.api == nil && c.hasCredentials() {
+		x.api, x.apiCfg = c.newAPI(), key
+	}
+	return x.api
 }
 
 func (x *exposure) router() string {
@@ -372,14 +517,36 @@ func (x *exposure) reconcile() {
 	for h, o := range x.st.Hosts {
 		own[h] = o
 	}
+	svcs, certs := maps.Clone(x.st.Services), maps.Clone(x.st.Certificates)
 	x.mu.Unlock()
 	if err != nil {
 		x.setAll(want, err)
 		return
 	}
+	if svcs == nil {
+		svcs = map[string]int64{}
+	}
+	if certs == nil {
+		certs = map[string]int64{}
+	}
 
 	dom := x.domain()
 	self := st.FQDN()
+	now := time.Now()
+	for h, t := range certs {
+		if now.Sub(time.UnixMilli(t)) >= certWindow {
+			delete(certs, h)
+		}
+	}
+	had := maps.Clone(own) // published before this pass: not new names
+	a := x.tsAPI()
+	isService := func(h string) bool { return h != self && dom != "" && base.HostUnder(h, dom) }
+	var defs map[string]service
+	var apiErr error
+	if a != nil && (len(svcs) > 0 || slices.ContainsFunc(slices.Collect(maps.Keys(want)), isService)) {
+		defs, apiErr = a.services(ctx) // once per pass
+	}
+	policy := sync.OnceValues(func() (map[string][]string, error) { return a.autoApprovers(ctx) })
 	errs := map[string]error{}
 	// Unpublish first: a host that moved between modes frees its handler.
 	for h, o := range own {
@@ -392,16 +559,77 @@ func (x *exposure) reconcile() {
 		}
 		delete(own, h)
 	}
+	var policyErr error
 	for h := range want {
 		if errs[h] != nil {
 			continue
 		}
+		svc := ""
+		if isService(h) {
+			svc = x.serviceFor(h, dom, self)
+			_, known := had[h]
+			if _, counted := certs[h]; !known && !counted {
+				if err := admit(h, certs, c, now); err != nil {
+					errs[h] = err
+					continue
+				}
+			}
+			if a != nil {
+				if err := x.define(ctx, a, svc, known, defs, apiErr, svcs, c); err != nil {
+					errs[h] = err
+					continue
+				}
+			}
+		}
 		errs[h] = x.publish(ctx, cl, st, sc, h, dom, own, target, c.Funnel)
+		if errs[h] != nil || svc == "" {
+			continue
+		}
+		if _, counted := certs[h]; !counted {
+			if _, known := had[h]; !known {
+				certs[h] = now.UnixMilli() // a new name: tailscaled gets it a certificate on first use
+			}
+		}
+		if a != nil {
+			var perr error
+			errs[h], perr = x.approval(ctx, a, st, svc, c, policy)
+			policyErr = cmp.Or(policyErr, perr)
+		}
 	}
+
+	// Delete the definitions Kild made that nothing serves any more.
+	keep := map[string]bool{}
+	for h := range want {
+		keep[x.serviceFor(h, dom, self)] = true
+	}
+	for _, o := range own {
+		keep[o.Service] = true
+	}
+	var gone []string
+	for svc := range svcs {
+		if keep[svc] {
+			continue
+		}
+		if a != nil && c.deleteServices() {
+			if err := a.delete(ctx, svc); err != nil {
+				apiErr = err
+				x.env.Logger.Warn("could not delete a Tailscale Service Kild defined", "service", svc, "err", err)
+				continue
+			}
+			x.env.Logger.Info("deleted the Tailscale Service definition", "service", svc)
+		}
+		delete(svcs, svc)
+		gone = append(gone, svc)
+	}
+
 	x.mu.Lock()
-	x.st.Hosts = own
+	x.st.Hosts, x.st.Services, x.st.Certificates = own, svcs, certs
 	saveErr := x.file.Save(&x.st)
 	x.errs = errs
+	x.apiErr, x.policy = apiErr, policyErr
+	for _, svc := range gone {
+		delete(x.ok, svc)
+	}
 	x.mu.Unlock()
 	if saveErr != nil {
 		x.env.Logger.Warn("could not save the published hosts", "err", saveErr)
@@ -477,11 +705,7 @@ func (x *exposure) publish(ctx context.Context, cl tailscale.Client, st *tailsca
 			return nil // this tailscale doesn't list Services in serve status: trust what Kild set
 		}
 		if len(st.Self.Tags) == 0 {
-			return &tailscale.Problem{Code: "tagged", What: host + " needs a Tailscale Service, and this machine isn't tagged",
-				Why: "Tailscale publishes names other than the machine's own (" + self + ") as Services, which only tagged machines may host; then define " + svc +
-					" in the admin console › Services (endpoint tcp:443) and approve this host",
-				Fix:     "Tag the machine (if it asks you to repeat your other settings, add the flags it prints), or publish " + self + " instead",
-				Command: "sudo tailscale up --advertise-tags=tag:kild"}
+			return untagged(host, self)
 		}
 		args = []string{"serve", "--service=" + svc, "--https=443", target}
 	}
@@ -491,6 +715,153 @@ func (x *exposure) publish(ctx context.Context, cl tailscale.Client, st *tailsca
 	own[host] = want
 	x.env.Logger.Info("published on the tailnet", "host", host, "service", svc, "funnel", want.Funnel)
 	return nil
+}
+
+// untagged is the problem of a Service name on a machine that isn't tagged.
+func untagged(host, self string) *tailscale.Problem {
+	what := "this machine isn't tagged, so it can't host Tailscale Services"
+	if host != "" {
+		what = host + " needs a Tailscale Service, and this machine isn't tagged"
+	}
+	return &tailscale.Problem{Code: "tagged", What: what,
+		Why: "Tailscale publishes names other than the machine's own (" + self + ") as Services, which only tagged machines may host (tailscale.com/kb/1552/tailscale-services); the tag must be in the policy file's tagOwners",
+		Fix: "Tag the machine (if it asks you to repeat your other settings, add the flags it prints), or publish " + self + " instead", Command: "sudo tailscale up --advertise-tags=" + defaultServiceTag}
+}
+
+// admit refuses a new Service name once this week's certificates are used:
+// Let's Encrypt issues 50 new certificates per registered domain per 7 days,
+// and ts.net is on the Public Suffix List, so each tailnet is one
+// registered domain (letsencrypt.org/docs/rate-limits; publicsuffix.org/list).
+func admit(host string, certs map[string]int64, c *Config, now time.Time) error {
+	limit, _ := c.limits()
+	n, next := budget(certs, now)
+	if n < limit {
+		return nil
+	}
+	return &tailscale.Problem{Code: "certificates", What: fmt.Sprintf("%s is a new Tailscale Service name, and Kild already published %d new names on this tailnet in the last 7 days", host, n),
+		Why: "each new name needs its own HTTPS certificate from Let's Encrypt, which issues 50 a week per registered domain, and ts.net is a public suffix, so the whole tailnet shares those 50; published names keep working",
+		Fix: "Kild publishes it by itself once a slot frees up, at " + next.UTC().Format("Mon 2 Jan 15:04 MST") + " (Let's Encrypt may refill sooner, one slot every 3 h 22 min, but other machines on the tailnet use the same slots). " +
+			"Until then reuse a published name, or publish through the router or Cloudflare. Raise \"Certificates a week\" only if Let's Encrypt raised your tailnet's limit"}
+}
+
+// budget counts the new Service names published in the last 7 days, and
+// when the oldest of them leaves the window.
+func budget(certs map[string]int64, now time.Time) (n int, next time.Time) {
+	var oldest int64
+	for _, t := range certs {
+		if now.Sub(time.UnixMilli(t)) < certWindow {
+			n++
+			if oldest == 0 || t < oldest {
+				oldest = t
+			}
+		}
+	}
+	if n > 0 {
+		next = time.UnixMilli(oldest).Add(certWindow)
+	}
+	return n, next
+}
+
+// define makes sure the Tailscale Service svc is defined, by Kild: created
+// or updated through the API when missing or Kild's own, never touched when
+// someone else made it. known: Kild serves it already (an API failure or a
+// Service defined by hand before Kild had credentials doesn't stop that).
+func (x *exposure) define(ctx context.Context, a *api, svc string, known bool, defs map[string]service, listErr error, svcs map[string]int64, c *Config) error {
+	if listErr != nil {
+		if known {
+			return nil
+		}
+		return listErr
+	}
+	want := service{Name: svc, Comment: x.marker(), Ports: []string{"tcp:443"}, Tags: c.serviceTags()}
+	cur, exists := defs[svc]
+	_, mine := svcs[svc]
+	mine = mine || exists && cur.Comment == want.Comment
+	switch {
+	case exists && !mine && known:
+		return nil
+	case exists && !mine:
+		return &tailscale.Problem{Code: "conflict", What: "the Tailscale Service " + svc + " already exists, and Kild didn't define it",
+			Why: fmt.Sprintf("someone else made it (comment %q); Kild never changes or deletes a Service it didn't create, and serving it here would make this host one of its backends", cur.Comment),
+			Fix: "Publish another name, or delete " + svc + " in the admin console › Services (https://login.tailscale.com/admin/services) if nobody uses it. " +
+				"If it was made for Kild by hand, set its comment to \"" + want.Comment + "\" and Kild takes it over"}
+	case !exists || cur.Comment != want.Comment || !slices.Equal(cur.Ports, want.Ports) || !slices.Equal(slices.Sorted(slices.Values(cur.Tags)), slices.Sorted(slices.Values(want.Tags))):
+		want.Addrs = cur.Addrs // keep its addresses on an update
+		if err := a.put(ctx, want); err != nil {
+			return err
+		}
+		x.env.Logger.Info("defined the Tailscale Service", "service", svc)
+	}
+	if _, ok := svcs[svc]; !ok {
+		svcs[svc] = time.Now().UnixMilli()
+	}
+	return nil
+}
+
+// approval is nil once this host may serve svc. Otherwise it explains how to
+// approve it; perr is why the policy doesn't (for the exposure's problems).
+// Without devices:core Kild can't tell, and trusts it (the Test says so).
+func (x *exposure) approval(ctx context.Context, a *api, st *tailscale.Status, svc string, c *Config,
+	policy func() (map[string][]string, error)) (err, perr error) {
+	x.mu.Lock()
+	done := x.ok[svc]
+	x.mu.Unlock()
+	if done || st.Self == nil || st.Self.ID == "" {
+		return nil, nil
+	}
+	ok, aerr := a.approved(ctx, svc, st.Self.ID)
+	if aerr != nil {
+		x.env.Logger.Debug("could not read the Service's approval", "service", svc, "err", aerr)
+		return nil, nil
+	}
+	if ok {
+		x.mu.Lock()
+		x.ok[svc] = true
+		x.mu.Unlock()
+		return nil, nil
+	}
+	why := "an admin hasn't approved it yet"
+	rules, rerr := policy()
+	switch {
+	case rerr != nil:
+		perr = &tailscale.Problem{Code: "auto_approve", What: "Kild can't read the policy file to check autoApprovers", Why: rerr.Error(),
+			Fix: "Add the scope policy_file:read to the OAuth client, or check the policy by hand: it needs this", Command: snippet(c.serviceTags(), st.Self.Tags)}
+	case covers(rules, svc, c.serviceTags(), st.Self.Tags):
+		why = "the policy's autoApprovers.services approves it, and the approval hasn't arrived yet (it takes a few seconds)"
+	default:
+		why += ", and the policy file's autoApprovers.services doesn't approve this host's tags (" + strings.Join(st.Self.Tags, ", ") + ") for it"
+		perr = &tailscale.Problem{Code: "auto_approve", What: "every new Tailscale Service name waits for an admin's approval",
+			Why: "the policy file's autoApprovers.services doesn't let this host's tags (" + strings.Join(st.Self.Tags, ", ") + ") approve the Services Kild defines",
+			Fix: "Add this to the policy file (admin console › Access controls, https://login.tailscale.com/admin/acls)", Command: snippet(c.serviceTags(), st.Self.Tags)}
+	}
+	return &tailscale.Problem{Code: "service_approval", What: "this host is not approved to serve " + svc + " yet",
+		Why:     "a Tailscale Service answers only on hosts approved for it, and " + why,
+		Fix:     "Approve this host in the admin console › Services › " + svc + " (https://login.tailscale.com/admin/services), or approve every name Kild defines at once with this in the policy file (admin console › Access controls)",
+		Command: snippet(c.serviceTags(), st.Self.Tags)}, perr
+}
+
+// covers reports whether autoApprovers.services lets one of hostTags approve
+// svc, by its name or one of its tags.
+func covers(rules map[string][]string, svc string, svcTags, hostTags []string) bool {
+	for _, k := range append([]string{svc}, svcTags...) {
+		for _, v := range rules[k] {
+			if slices.Contains(hostTags, v) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// snippet is the policy file's autoApprovers entry that approves this host
+// for every Service Kild defines (tailscale.com/kb/1552/tailscale-services).
+func snippet(svcTags, hostTags []string) string {
+	key := cmp.Or(strings.Join(svcTags[:min(1, len(svcTags))], ""), "svc:<name>")
+	if len(hostTags) == 0 {
+		hostTags = []string{defaultServiceTag}
+	}
+	b, _ := json.Marshal(map[string]any{"services": map[string][]string{key: hostTags}})
+	return `"autoApprovers": ` + string(b)
 }
 
 func (x *exposure) unpublish(ctx context.Context, cl tailscale.Client, host string, o owned) error {
@@ -521,7 +892,8 @@ func (x *exposure) Status(rt *ingressv1.HttpRoute) *ingressv1.RouteStatus {
 		case !done:
 			hs.DnsReady, hs.Message = false, "publishing through this host's Tailscale"
 		case err != nil:
-			hs.DnsReady, hs.CertificateReady, hs.Message = false, tailscale.Code(err) != "https", err.Error()
+			code := tailscale.Code(err)
+			hs.DnsReady, hs.CertificateReady, hs.Message = false, code != "https" && code != "certificates", err.Error()
 		}
 		if hs.Message != "" && st.Message == "" {
 			st.State, st.Message = ingressv1.RouteState_ROUTE_STATE_PENDING, h+": "+hs.Message
@@ -558,4 +930,168 @@ func (x *exposure) hosts() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// ---- Exposure status and test ----
+
+// ExposureStatus is what Settings › Networking shows for this exposure: the
+// tailnet's name generated names go under, the certificate budget and the
+// problems with their fixes. Base calls it under its own lock: only x.mu here.
+func (x *exposure) ExposureStatus() *ingressv1.ExposureStatus {
+	c := x.cfg.Get()
+	dom := x.domain()
+	limit, warn := c.limits()
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	es := &ingressv1.ExposureStatus{CertificateLimit: uint32(limit)}
+	if dom != "" {
+		es.GeneratedBases = []string{dom}
+	}
+	add := func(sev, host string, err error) { es.Problems = append(es.Problems, toProblem(sev, host, err)) }
+	n, next := budget(x.st.Certificates, time.Now())
+	es.CertificatesWeek = uint32(n)
+	if x.global != nil {
+		add("error", "", x.global)
+		return es
+	}
+	self := x.status.FQDN()
+	if x.status != nil && x.status.Self != nil && len(x.status.Self.Tags) == 0 {
+		add("warning", "", untagged("", self))
+	}
+	if !c.hasCredentials() {
+		add("warning", "", &tailscale.Problem{Code: "manual_services", What: "Kild can't define Tailscale Services: no API credentials",
+			Why: "every name other than " + cmp.Or(self, "this machine's own") + " is a Tailscale Service that must be defined and approved before it answers, so an admin does both by hand for each new name",
+			Fix: scopeHelp + ". Or define each Service in the admin console › Services (endpoint tcp:443, tag " + defaultServiceTag + ") and approve this host",
+		})
+	}
+	if x.apiErr != nil {
+		add("error", "", x.apiErr)
+	}
+	if x.policy != nil {
+		add("warning", "", x.policy)
+	}
+	switch {
+	case n >= limit:
+		es.NextCertificateMs = next.UnixMilli()
+		add("error", "", &tailscale.Problem{Code: "certificates_full", What: fmt.Sprintf("Kild published %d new Tailscale Service names in 7 days, the limit of %d", n, limit),
+			Why: "Let's Encrypt issues 50 new certificates a week per registered domain, and the whole tailnet is one (ts.net is a public suffix); published names keep working",
+			Fix: "New names wait until a slot frees up at " + next.UTC().Format("Mon 2 Jan 15:04 MST") + "; reuse published names or publish through the router or Cloudflare until then"})
+	case n >= warn:
+		add("warning", "", &tailscale.Problem{Code: "certificates_low", What: fmt.Sprintf("%d of %d new certificates used this week", n, limit),
+			Why: "each new Tailscale Service name needs a certificate, and Let's Encrypt allows the tailnet 50 a week",
+			Fix: "Reuse published names where you can; at the limit Kild refuses new ones until the oldest is 7 days old (" + next.UTC().Format("Mon 2 Jan 15:04 MST") + ")"})
+	}
+	for _, h := range slices.Sorted(maps.Keys(x.errs)) {
+		if err := x.errs[h]; err != nil && tailscale.Code(err) != "tagged" {
+			add("error", h, err)
+		}
+	}
+	return es
+}
+
+func toProblem(sev, host string, err error) *ingressv1.Problem {
+	out := &ingressv1.Problem{Severity: sev, Host: host, Code: "failed", What: err.Error()}
+	var p *tailscale.Problem
+	if errors.As(err, &p) {
+		out.Code, out.What, out.Why, out.Fix, out.Command = strings.ReplaceAll(p.Code, "-", "_"), p.What, p.Why, p.Fix, p.Command
+	}
+	return out
+}
+
+// test backs "Test connection" for raw, the config being edited. It reads
+// only: tailscaled's status, the Service list and the policy file.
+func (x *exposure) test(ctx context.Context, raw json.RawMessage) *componentv1.TestConfigResponse {
+	res := &componentv1.TestConfigResponse{Ok: true}
+	c, err := sdk.Decode[Config](raw)
+	if err != nil {
+		return &componentv1.TestConfigResponse{Message: err.Error()}
+	}
+	start := time.Now()
+	step := func(id, name, state, msg string, err error) {
+		s := &componentv1.TestStep{Id: id, Name: name, State: state, Ok: state != "error", Message: msg, DurationMs: time.Since(start).Milliseconds()}
+		var p *tailscale.Problem
+		switch {
+		case errors.As(err, &p):
+			s.Message, s.Fix, s.Command = cmp.Or(msg, p.What+": "+p.Why), p.Fix, p.Command
+		case err != nil:
+			s.Message = cmp.Or(msg, err.Error())
+		}
+		res.Steps = append(res.Steps, s)
+		if state == "error" && res.Ok {
+			res.Ok, res.Message = false, s.Message
+		}
+		start = time.Now()
+	}
+	limit, warn := c.limits()
+	cl := tailscale.Client{CLI: c.CLIPath, Socket: c.Socket, Timeout: time.Duration(max(1, c.CmdSeconds)) * time.Second}
+	st, err := cl.Status(ctx)
+	if err == nil {
+		err = st.Up()
+	}
+	if err != nil {
+		step("tailscaled", "Tailscale is up", "error", "", err)
+		for _, s := range [][2]string{{"https", "HTTPS certificates"}, {"tagged", "Machine is tagged"}, {"credentials", "Tailscale API"}, {"auto_approve", "Services are approved automatically"}} {
+			step(s[0], s[1], "skipped", "needs Tailscale up first", nil)
+		}
+	} else {
+		step("tailscaled", "Tailscale is up", "ok", "logged in as "+st.FQDN(), nil)
+		if err := st.HTTPS(); err != nil {
+			step("https", "HTTPS certificates", "error", "", err)
+		} else {
+			step("https", "HTTPS certificates", "ok", "the tailnet issues certificates to this machine", nil)
+		}
+		tags := []string(nil)
+		if st.Self != nil {
+			tags = st.Self.Tags
+		}
+		if len(tags) == 0 {
+			step("tagged", "Machine is tagged", "error", "", untagged("", st.FQDN()))
+		} else {
+			step("tagged", "Machine is tagged", "ok", "tagged "+strings.Join(tags, ", "), nil)
+		}
+		a := c.newAPI()
+		if a == nil {
+			step("credentials", "Tailscale API", "warn", "no API credentials: an admin defines and approves each new Service name by hand", &tailscale.Problem{Fix: scopeHelp})
+			step("auto_approve", "Services are approved automatically", "skipped", "needs API credentials", nil)
+		} else if defs, err := a.services(ctx); err != nil {
+			step("credentials", "Tailscale API", "error", "", err)
+			step("auto_approve", "Services are approved automatically", "skipped", "needs the Tailscale API", nil)
+		} else {
+			mine := 0
+			for _, d := range defs {
+				if d.Comment == x.marker() {
+					mine++
+				}
+			}
+			step("credentials", "Tailscale API", "ok", fmt.Sprintf("the API answers: %d Services in the tailnet, %d defined by this Kild", len(defs), mine), nil)
+			rules, err := a.autoApprovers(ctx)
+			switch {
+			case err != nil:
+				step("auto_approve", "Services are approved automatically", "warn", "Kild can't read the policy file ("+tailscale.Code(err)+"), so it can't tell", &tailscale.Problem{
+					Fix: "Add the scope policy_file:read to the OAuth client, or check the policy file has this", Command: snippet(c.serviceTags(), tags)})
+			case covers(rules, "", c.serviceTags(), tags):
+				step("auto_approve", "Services are approved automatically", "ok", "autoApprovers.services approves this host for Kild's service tags", nil)
+			default:
+				step("auto_approve", "Services are approved automatically", "warn", "each new name waits for an admin's approval: the policy file's autoApprovers.services doesn't cover this host's tags", &tailscale.Problem{
+					Fix: "Add this to the policy file (admin console › Access controls, https://login.tailscale.com/admin/acls)", Command: snippet(c.serviceTags(), tags)})
+			}
+		}
+	}
+	x.mu.Lock()
+	n, next := budget(x.st.Certificates, time.Now())
+	x.mu.Unlock()
+	msg := fmt.Sprintf("%d of %d new certificates used in the last 7 days", n, limit)
+	switch {
+	case n >= limit:
+		step("certificates", "Certificates left this week", "error", msg+"; new names wait until "+next.UTC().Format("Mon 2 Jan 15:04 MST"), &tailscale.Problem{
+			Fix: "Reuse published names, or publish through the router or Cloudflare until then"})
+	case n >= warn:
+		step("certificates", "Certificates left this week", "warn", msg, &tailscale.Problem{Fix: "Reuse published names where you can: Let's Encrypt allows the tailnet 50 new certificates a week"})
+	default:
+		step("certificates", "Certificates left this week", "ok", msg, nil)
+	}
+	if res.Ok {
+		res.Message = "Ready to publish on the tailnet"
+	}
+	return res
 }

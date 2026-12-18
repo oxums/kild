@@ -35,4 +35,5 @@ Set on the component instance (Settings › Components).
 | `backlog` | integer | `500` | Access-log entries kept (range 0 – 100000; advanced) |
 | `tickMillis` | integer | `250` | Simulation tick (unit ms; range 10 – 10000; advanced) |
 | `privateSuffixes` | array | `[".internal",".local",".localhost",".test"]` | Private host suffixes: Hosts ending in these are not public, so TLS off is not warned about. (advanced) |
+| `localCaPem` | string | `""` | Local CA certificate: A PEM root to report as the router's local CA (for the trust hint on private hosts). Empty: none, as with routers that self-sign. (advanced) |
 

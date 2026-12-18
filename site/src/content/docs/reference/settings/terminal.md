@@ -130,6 +130,36 @@ Recent output each session keeps for a reconnecting client. Older output is skip
 | Scopes | instance |
 | Environment | `KILD_TERMINAL_REPLAY_BYTES` |
 
+## terminal.shell
+
+### `terminal.shell`
+
+**Shell**
+
+The program interactive sessions (web terminal, `kild shell`, SSH) run, e.g. /bin/zsh. Empty: the image's own: the user's login shell in /etc/passwd, then $SHELL, then terminal.shells.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_TERMINAL_SHELL` |
+
+## terminal.shell_cache
+
+### `terminal.shell_cache`
+
+**Remember the detected shell** · _advanced_
+
+How long the shell found for a running container is reused before it is looked up again (a restart or a new image always looks again). 0: look it up for every session.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3600000` |
+| Scopes | instance |
+| Environment | `KILD_TERMINAL_SHELL_CACHE` |
+
 ## terminal.shell_probe
 
 ### `terminal.shell_probe`
@@ -149,9 +179,9 @@ Before a session opens, each shell in terminal.shells is tried with `-c 'exit 0'
 
 ### `terminal.shells`
 
-**Shells to try** · _advanced_
+**Fallback shells** · _advanced_
 
-Comma-separated programs a new session tries in order; the first one the image has wins. Images without any shell need a debug container (not yet supported).
+Comma-separated programs a new session tries in order after the image's own shell (its user's login shell, then $SHELL; see terminal.shell); the first one the image has wins. Images without any shell need a debug container (not yet supported).
 
 | | |
 |---|---|

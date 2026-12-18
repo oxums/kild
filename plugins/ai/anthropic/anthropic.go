@@ -81,21 +81,15 @@ type Config struct {
 	ListModels         *bool       `json:"listModels"`
 	ModelCacheMinutes  int         `json:"modelCacheMinutes"`
 	ListTimeoutSecs    int         `json:"listTimeoutSeconds"`
+	ShowPricing        *bool       `json:"showPricing"` // read by Kild, which adds the notes (core/ai/prices.go)
 }
 
 // Levels is the effort scale of the Messages API (output_config.effort).
 var Levels = []string{"low", "medium", "high", "xhigh", "max"}
 
 // DefaultModels is the Claude 5.5 family (D105), the fallback when the
-// model list cannot be had; the default model is a setting.
-// Notes are the prices of the models above (platform.claude.com pricing,
-// December 2026), which the models API does not give.
-var Notes = map[string]string{
-	"claude-opus-5-5":   "$4/M in · $20/M out",
-	"claude-sonnet-5-5": "$2/M in · $10/M out",
-	"claude-haiku-5-5":  "$0.10/M in · $0.50/M out",
-}
-
+// model list cannot be had; the default model is a setting. Prices are not
+// here: Kild adds them from models.dev (D120).
 var DefaultModels = []ModelConf{
 	{ID: "claude-opus-5-5", Name: "Claude Opus 5.5", ContextTokens: 1_000_000, MaxOutputTokens: 128_000, EffortLevels: Levels},
 	{ID: "claude-sonnet-5-5", Name: "Claude Sonnet 5.5", ContextTokens: 1_000_000, MaxOutputTokens: 128_000, EffortLevels: Levels},
@@ -133,6 +127,8 @@ var instanceSchema = []byte(`{
       "x-ui": {"group": "Models", "order": 13, "unit": "min", "advanced": true}},
     "listTimeoutSeconds": {"type": "integer", "default": 15, "minimum": 1, "maximum": 300, "title": "Model list timeout",
       "x-ui": {"group": "Models", "order": 14, "unit": "s", "advanced": true}},
+    "showPricing": {"type": "boolean", "default": true, "title": "Show prices",
+      "description": "Show each model's price per million tokens in the model picker, from models.dev (Settings → AI → Refresh prices).", "x-ui": {"group": "Models", "order": 15, "advanced": true}},
     "maxTokens": {"type": "integer", "default": 64000, "minimum": 256, "maximum": 128000, "title": "Longest reply",
       "description": "max_tokens of each turn when the caller sets none.", "x-ui": {"group": "Generation", "order": 20, "unit": "tokens"}},
     "effort": {"type": "string", "default": "high", "enum": ["", "low", "medium", "high", "xhigh", "max"], "title": "Effort",
@@ -228,7 +224,11 @@ func (a *adapter) source(c Config) kit.Source {
 		models = DefaultModels
 	}
 	for _, m := range models {
-		s.Static = append(s.Static, kit.Model{ID: m.ID, Name: m.Name, Context: m.ContextTokens, MaxOut: m.MaxOutputTokens, Effort: m.EffortLevels, Note: Notes[m.ID]})
+		km := kit.Model{ID: m.ID, Name: m.Name, Context: m.ContextTokens, MaxOut: m.MaxOutputTokens, Effort: m.EffortLevels}
+		if len(c.Models) == 0 { // the Claude 5.5 family reads images and PDFs
+			km.Inputs = kit.Multimodal
+		}
+		s.Static = append(s.Static, km)
 	}
 	if *c.ListModels {
 		s.List = func(ctx context.Context, key string) ([]kit.Model, error) {
@@ -240,9 +240,9 @@ func (a *adapter) source(c Config) kit.Source {
 			pager := cl.Models.ListAutoPaging(ctx, sdkai.ModelListParams{Limit: param.NewOpt[int64](1000)})
 			for pager.Next() {
 				m := pager.Current()
-				km := kit.Model{ID: m.ID, Name: m.DisplayName, Context: u64(m.MaxInputTokens), MaxOut: u64(m.MaxTokens), Note: Notes[m.ID]}
+				km := kit.Model{ID: m.ID, Name: m.DisplayName, Context: u64(m.MaxInputTokens), MaxOut: u64(m.MaxTokens)}
 				if m.Lifecycle == sdkai.ModelInfoLifecycleDeprecated {
-					km.Note = strings.TrimPrefix(km.Note+" · deprecated", " · ")
+					km.Note = "deprecated"
 				}
 				if e := m.Capabilities.Effort; e.JSON.Supported.Valid() {
 					km.Effort = []string{}
@@ -255,6 +255,15 @@ func (a *adapter) source(c Config) kit.Source {
 								km.Effort = append(km.Effort, l.name)
 							}
 						}
+					}
+				}
+				if caps := m.Capabilities; caps.JSON.ImageInput.Valid() || caps.JSON.PDFInput.Valid() {
+					km.Inputs = []string{"text"}
+					if caps.ImageInput.Supported {
+						km.Inputs = append(km.Inputs, "image")
+					}
+					if caps.PDFInput.Supported {
+						km.Inputs = append(km.Inputs, "pdf")
 					}
 				}
 				out = append(out, km)
@@ -332,6 +341,18 @@ func messages(in []*aiv1.Message) ([]sdkai.BetaMessageParam, error) {
 				v = map[string]any{"type": "tool_use", "id": b.Id, "name": b.Name, "input": input}
 			case aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT:
 				v = map[string]any{"type": "tool_result", "tool_use_id": b.ToolUseId, "content": firstOf(b.Text, "(no output)"), "is_error": b.IsError}
+			case aiv1.BlockType_BLOCK_TYPE_IMAGE, aiv1.BlockType_BLOCK_TYPE_DOCUMENT:
+				if len(b.Data) == 0 {
+					continue
+				}
+				src := map[string]any{"type": "base64", "media_type": b.MediaType, "data": b.Data} // []byte marshals as base64
+				if b.Type == aiv1.BlockType_BLOCK_TYPE_IMAGE {
+					v = map[string]any{"type": "image", "source": src}
+				} else if b.Name != "" {
+					v = map[string]any{"type": "document", "source": src, "title": b.Name}
+				} else {
+					v = map[string]any{"type": "document", "source": src}
+				}
 			default:
 				continue // another provider's private blocks
 			}
@@ -413,23 +434,27 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 		if err := acc.Accumulate(ev); err != nil {
 			return connect.NewError(connect.CodeInternal, fmt.Errorf("anthropic stream: %w", err))
 		}
-		switch ev.Type {
-		case "content_block_delta":
-			if ev.Delta.Type == "text_delta" && ev.Delta.Text != "" {
-				if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: ev.Delta.Text}}}); err != nil {
-					return err
-				}
+		// Thinking (empty by default on Claude 5.x), tool arguments and pings show
+		// nothing: each still sends an empty text delta, Kild's sign of life
+		// (ai.turn.idle_timeout), so a long silent turn is not taken for a stall.
+		text := ""
+		if ev.Type == "content_block_delta" && ev.Delta.Type == "text_delta" {
+			text = ev.Delta.Text
+		}
+		if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: text}}}); err != nil {
+			return err
+		}
+		if ev.Type != "content_block_stop" {
+			continue
+		}
+		// A tool call is complete once its block stops.
+		for ; sentTools < len(acc.Content); sentTools++ {
+			b := acc.Content[sentTools]
+			if b.Type != "tool_use" {
+				continue
 			}
-		case "content_block_stop":
-			// A tool call is complete once its block stops.
-			for ; sentTools < len(acc.Content); sentTools++ {
-				b := acc.Content[sentTools]
-				if b.Type != "tool_use" {
-					continue
-				}
-				if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ToolUse{ToolUse: block(b)}}); err != nil {
-					return err
-				}
+			if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ToolUse{ToolUse: block(b)}}); err != nil {
+				return err
 			}
 		}
 	}
@@ -459,10 +484,19 @@ func block(b sdkai.BetaContentBlockUnion) *aiv1.Block {
 	case "text":
 		out.Type, out.Text = aiv1.BlockType_BLOCK_TYPE_TEXT, b.Text
 	case "tool_use":
+		// The streamed arguments are accumulated into b.Input only: b.JSON (and so
+		// ToParam, which re-reads it) still holds content_block_start's "{}".
 		out.Type, out.Id, out.Name = aiv1.BlockType_BLOCK_TYPE_TOOL_USE, b.ID, b.Name
-		out.Input = []byte(b.JSON.Input.Raw())
-		if len(out.Input) == 0 {
+		out.Input = []byte(b.Input)
+		if len(out.Input) == 0 || !json.Valid(out.Input) {
 			out.Input = []byte(`{}`)
+		}
+		var m map[string]json.RawMessage
+		if json.Unmarshal(raw, &m) == nil {
+			m["input"] = out.Input
+			if fixed, err := json.Marshal(m); err == nil {
+				out.Raw = fixed
+			}
 		}
 	default:
 		out.Type = aiv1.BlockType_BLOCK_TYPE_OPAQUE

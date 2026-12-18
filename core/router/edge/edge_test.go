@@ -88,7 +88,7 @@ func TestDecorateBuildingPage(t *testing.T) {
 	doc := domain.NewDocument()
 	spec := map[string]string{
 		"pending": `{}`, "serving": `{}`, "idle": `{}`, "optin": `{"config":{"buildingPage":true}}`, "optout": `{"config":{"buildingPage":false}}`,
-		"broken": `{}`,
+		"broken": `{}`, "crashed": `{}`, "paused": `{}`,
 	}
 	for name, sp := range spec {
 		doc.Resources["res_"+name] = &domain.Resource{Kind: domain.KindService, Name: name, Spec: []byte(sp)}
@@ -110,6 +110,10 @@ func TestDecorateBuildingPage(t *testing.T) {
 				m.Pending = ""
 			case "broken":
 				m.Pending, m.Failed = "", true
+			case "crashed":
+				m.Pending, m.Failed, m.Crashed = "", true, true
+			case "paused": // a deploy while paused is held, not building
+				m.Paused = true
 			}
 			meta[rid] = m
 			routes = append(routes, rt)
@@ -134,6 +138,12 @@ func TestDecorateBuildingPage(t *testing.T) {
 	}
 	if b := got["broken"].GetFailedHtml(); !strings.Contains(b, `<h1 id="t">Deploy failed</h1>`) || strings.Contains(b, `id="n"`) || got["broken"].GetBuildingHtml() != "" {
 		t.Error("newest deploy failed, nothing serving: the deploy failed page, without a countdown by default")
+	}
+	if b := got["crashed"].GetFailedHtml(); !strings.Contains(b, `<h1 id="t">Crashed</h1>`) || !strings.Contains(b, `data-retry="30"`) || got["crashed"].GetFailedState() != "crashed" {
+		t.Errorf("newest deployment crashed, nothing serving: the crashed page counting down from router.pages.crashed_retry, got state %q", got["crashed"].GetFailedState())
+	}
+	if b := got["paused"].GetFailedHtml(); !strings.Contains(b, `<h1 id="t">Paused</h1>`) || got["paused"].GetFailedState() != "paused" || got["paused"].GetBuildingHtml() != "" {
+		t.Errorf("paused: the paused page and no building page, got state %q", got["paused"].GetFailedState())
 	}
 	if got["pending"].GetFailedHtml() != "" || got["pending"].GetAllClients() {
 		t.Error("no failed page while a deploy is on its way; pages go to browsers only by default")

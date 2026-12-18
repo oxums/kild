@@ -1,4 +1,4 @@
-import { Moon } from "lucide-react";
+import { Moon, Pause } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { DeploymentState, Resource } from "@/api/types";
 import { ago } from "@/lib/format";
@@ -9,7 +9,7 @@ import { usePull } from "@/live/pull";
 import { SpinnerClassic } from "./spinners";
 import { Tip } from "./tooltip";
 
-export type StateTone = "live" | "building" | "restarting" | "queued" | "crashed" | "old";
+export type StateTone = "live" | "building" | "restarting" | "paused" | "queued" | "crashed" | "old";
 type S = DeploymentState | "unknown";
 
 export function stateTone(state: S): StateTone {
@@ -17,6 +17,8 @@ export function stateTone(state: S): StateTone {
     case "active":
     case "sleeping":
       return "live";
+    case "paused":
+      return "paused";
     case "queued":
     case "waiting":
       return "queued";
@@ -34,6 +36,7 @@ export function stateTone(state: S): StateTone {
 const labels: Record<S, string> = {
   active: "Running",
   sleeping: "Sleeping",
+  paused: "Paused",
   queued: "Queued…",
   waiting: "Waiting…",
   building: "Building…",
@@ -55,6 +58,7 @@ export const toneText: Record<StateTone, string> = {
   live: "text-live",
   building: "text-building",
   restarting: "text-restarting",
+  paused: "text-paused",
   queued: "text-queued",
   crashed: "text-crashed",
   old: "text-old",
@@ -63,6 +67,7 @@ const toneBg: Record<StateTone, string> = {
   live: "bg-live",
   building: "bg-building",
   restarting: "bg-restarting",
+  paused: "bg-paused",
   queued: "bg-queued",
   crashed: "bg-crashed",
   old: "bg-old",
@@ -107,6 +112,9 @@ export function StatusLine({
         ) : state === "sleeping" ? (
           // Serverless: asleep, wakes on the next request.
           <Moon size={10} strokeWidth={2.4} aria-hidden className="k-rise" />
+        ) : state === "paused" ? (
+          // Stopped by hand: only Resume starts it.
+          <Pause size={10} strokeWidth={2.4} fill="currentColor" aria-hidden className="k-rise" />
         ) : (
           <StatusDot state={state} />
         )}
@@ -139,11 +147,12 @@ export function serviceStatus(status: Resource["status"] | undefined, notDeploye
   if (!status) return { state: "unknown", label: notDeployedLabel, tone: "old", lastDeployFailed: false, restarting: false };
   const restarting = !!status.restarting;
   // Serverless: a sleeping deployment being woken (the server's "Waking up: …" message) reads as in progress.
-  const waking = status.state === "sleeping" && /^waking/i.test(status.message ?? "");
+  // Paused: the same while Resume waits for it to serve ("Resuming: …").
+  const waking = (status.state === "sleeping" && /^waking/i.test(status.message ?? "")) || (status.state === "paused" && /^resuming/i.test(status.message ?? ""));
   return {
     state: status.state,
     // Failed because a dependency failed (D80): name it, so the card says which one to fix.
-    label: restarting ? "Restarting…" : waking ? "Waking…" : status.state === "failed" && status.blockedBy ? `${status.blockedBy} failed` : stateLabel(status.state),
+    label: restarting ? "Restarting…" : waking ? (status.state === "paused" ? "Resuming…" : "Waking…") : status.state === "failed" && status.blockedBy ? `${status.blockedBy} failed` : stateLabel(status.state),
     tone: restarting ? "restarting" : waking ? "building" : stateTone(status.state),
     lastDeployFailed: !!status.lastDeployFailed,
     restarting,

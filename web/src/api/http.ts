@@ -193,8 +193,8 @@ export function createHttpApi(base = ""): KildApi {
       const { data } = await sdk.stageChange({ ...id(envId), body: { op: "update", resourceId, patch } });
       return toChangeset(data) ?? empty(envId);
     },
-    async stageDelete(envId, resourceId) {
-      const { data } = await sdk.stageChange({ ...id(envId), body: { op: "delete", resourceId } });
+    async stageDelete(envId, resourceId, opt) {
+      const { data } = await sdk.stageChange({ ...id(envId), body: { op: "delete", resourceId, ...(opt?.removeDependencies && { removeDependencies: true }) } });
       return toChangeset(data) ?? empty(envId);
     },
     // shortcut: the server has no size-group endpoints yet (D48, the runtime agent's); swap these for sdk calls when they land.
@@ -289,7 +289,8 @@ export function createHttpApi(base = ""): KildApi {
     abort: async (depId) => void (await sdk.abortDeployment(id(depId))),
     async metrics(rid, range) {
       const { data } = await sdk.resourceMetrics({ ...id(rid), query: { range: range as never } });
-      return { t: data.t ?? [], cpu: data.cpu ?? [], mem: data.mem ?? [], rx: data.rx ?? [], tx: data.tx ?? [] };
+      const calls = data as { invocations?: number[] | null; invocationErrors?: number[] | null }; // functions only
+      return { t: data.t ?? [], cpu: data.cpu ?? [], mem: data.mem ?? [], rx: data.rx ?? [], tx: data.tx ?? [], invocations: calls.invocations ?? undefined, invocationErrors: calls.invocationErrors ?? undefined };
     },
     async logs(rid, q) {
       const { data } = await sdk.resourceLogs({
@@ -353,6 +354,7 @@ export function createHttpApi(base = ""): KildApi {
                 docsUrl: e.info.docsUrl,
                 schema: (e.info.instanceSchema ?? {}) as JsonSchema,
                 defaults: (e.info.defaults ?? {}) as Record<string, unknown>,
+                requirements: e.requirements,
               },
             ]
           : [],

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 )
 
 // Checkout is a source on disk.
@@ -127,7 +128,7 @@ func clone(ctx context.Context, c *Config, g *builderv1.GitSource, dir string, l
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(max(10, c.GitTimeoutSeconds))*time.Second)
 	defer cancel()
 	if _, err := exec.LookPath("git"); err != nil {
-		return "", errors.New("git is not installed on the build host. Install it (Debian/Ubuntu: apt-get install -y git)")
+		return "", fmt.Errorf("git is not installed on the build host. %s", hostreq.Git.Fix())
 	}
 	home, err := os.MkdirTemp("", "kild-git-home-")
 	if err != nil {
@@ -148,7 +149,7 @@ func clone(ctx context.Context, c *Config, g *builderv1.GitSource, dir string, l
 			return "", diskHint(err)
 		}
 		if _, err := exec.LookPath("ssh"); err != nil {
-			return "", errors.New("ssh is not installed on the build host, so this SSH repository cannot be cloned. Install it: sudo apt-get install -y openssh-client")
+			return "", fmt.Errorf("ssh is not installed on the build host, so this SSH repository cannot be cloned. %s", hostreq.SSH.Fix())
 		}
 		protos += ":ssh"
 		sshEnv = append(sshEnv, "GIT_SSH_COMMAND=ssh -F /dev/null -i '"+keyFile+"' -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile='"+khFile+"'")
@@ -233,7 +234,7 @@ func clone(ctx context.Context, c *Config, g *builderv1.GitSource, dir string, l
 	}
 	if c.GitLFS {
 		if _, err := exec.LookPath("git-lfs"); err != nil {
-			return "", errors.New("gitLfs is on but git-lfs is not installed on the build host. Install it (apt-get install -y git-lfs) or turn gitLfs off")
+			return "", fmt.Errorf("gitLfs is on but git-lfs is not installed on the build host. %s; or turn gitLfs off", hostreq.GitLFS.Fix())
 		}
 		logf("fetching Git LFS files")
 		if _, err := git("lfs", "pull"); err != nil {

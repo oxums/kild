@@ -218,6 +218,33 @@ func (r *opRecorder) Write(b []byte) (int, error) {
 
 // invokeOp runs one operation as p, through the same handler as the HTTP
 // API. The caller's address and user agent come from outer (may be nil).
+// toolBody is the request body of a tool call, forgiving the two ways models
+// get it wrong: the body as a string of JSON ("{\"templateId\":…}"), and the
+// body's fields beside the parameters instead of under body. nil: none.
+func toolBody(t *opTool, in map[string]json.RawMessage) json.RawMessage {
+	if !t.body {
+		return nil
+	}
+	if raw, ok := in["body"]; ok && string(raw) != "null" {
+		var str string
+		if json.Unmarshal(raw, &str) == nil && json.Valid([]byte(str)) {
+			return json.RawMessage(str)
+		}
+		return raw
+	}
+	rest := map[string]json.RawMessage{}
+	for k, v := range in {
+		if k != "confirm" && !slices.ContainsFunc(t.params, func(p *huma.Param) bool { return p.Name == k }) {
+			rest[k] = v
+		}
+	}
+	if len(rest) == 0 {
+		return nil
+	}
+	b, _ := json.Marshal(rest)
+	return b
+}
+
 func (s *Server) invokeOp(ctx context.Context, p *auth.Principal, outer *http.Request, ua string, t *opTool, args json.RawMessage) (int, []byte, error) {
 	var in map[string]json.RawMessage
 	if err := json.Unmarshal(args, &in); err != nil {
@@ -260,7 +287,7 @@ func (s *Server) invokeOp(ctx context.Context, p *auth.Principal, outer *http.Re
 		path += "?" + q.Encode()
 	}
 	var body io.Reader
-	if raw, ok := in["body"]; ok && t.body && string(raw) != "null" {
+	if raw := toolBody(t, in); raw != nil {
 		body = bytes.NewReader(raw)
 	} else if t.body {
 		body = strings.NewReader("{}")

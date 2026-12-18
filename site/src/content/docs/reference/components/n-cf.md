@@ -26,8 +26,13 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `apiToken` | string | _secret_ | API token: A Cloudflare API token with Zone → Zone → Read and Zone → DNS → Edit on the zone, and Account → Cloudflare Tunnel → Edit. Create it at dash.cloudflare.com → My Profile → API Tokens. |
+| `apiToken` | string | _secret_ | API token: A Cloudflare API token with Zone → Zone → Read and Zone → DNS → Edit on the zone, and Account → Cloudflare Tunnel → Edit; add Zone → SSL and Certificates → Read so Kild can check the wildcard's certificate. Create it at dash.cloudflare.com → My Profile → API Tokens. |
 | `zone` | string | `""` | Zone: The domain on Cloudflare that services are published under, like example.com. Services get names one level below it (app.example.com). |
+| `wildcard` | string | `""` | Wildcard for generated names: One name pattern like *.apps.example.com (or *.example.com). Kild keeps one DNS record and one tunnel rule for every name under it, so a new generated name needs no Cloudflare call; names take one label (web-ab12.apps.example.com). A pattern deeper than the zone needs a Cloudflare certificate that covers it (Advanced Certificate Manager). Empty: one DNS record per name. |
+| `replaceWildcardRecord` | boolean | `false` | Replace a wildcard record Kild didn't make: Turn a * record that already exists at the wildcard (one Kild didn't make, like an A record from before the tunnel) into the tunnel's record. Set from the confirm dialog in Settings › Networking › Publishing, which shows the record. Off: Kild leaves it alone and gives each name its own record. (advanced) |
+| `haveCertificate` | boolean | `false` | I have a certificate for the wildcard: Only used when the API token can't read certificate packs (Zone → SSL and Certificates → Read): you confirm Cloudflare has an edge certificate covering the wildcard, so Kild publishes names under it anyway. Giving the token that permission lets Kild check instead. (advanced) |
+| `certCheckMinutes` | integer | `60` | Certificate check every: How often Kild checks that Cloudflare has a certificate for the wildcard. (unit min; range 1 – 10080; advanced) |
+| `recordWarn` | integer | `150` | Warn at DNS records: Warn when the zone holds this many DNS records, Kild's or not (Free zones allow 200). (range 1 – 1e+06; advanced) |
 | `retrySeconds` | integer | `30` | Retry after a failure (unit s; range 5 – 3600; advanced) |
 | `requestTimeoutSeconds` | integer | `20` | Cloudflare API timeout (unit s; range 1 – 300; advanced) |
 | `restartSeconds` | integer | `5` | Restart cloudflared after: Wait before starting cloudflared again when it exits. (unit s; range 1 – 600; advanced) |

@@ -3,14 +3,16 @@
 // (ui.mock.api_failure_rate), checks the session like the server, and returns
 // copies so callers can never mutate mock state.
 import { ApiError, type KildApi, type ResourcePatch } from "@/api/api";
-import type { ComponentInstance, Icon, JsonSchema, Project, Resource, StagedChange, Volume } from "@/api/types";
+import type { ComponentCatalogItem, ComponentInstance, Icon, JsonSchema, Project, Resource, StagedChange, Volume } from "@/api/types";
 import { dnsLabelError } from "@/lib/dns";
 import { compileQuery, inRange, levelOf, testLine, type Level } from "@/logs/filter";
+import { fillGenerated } from "@/publishing/mock";
 import { aiCatalogItems, aiMockDefs, aiTemplate } from "@/settings/ai/mock";
 import { getSetting, settingDef } from "@/settings/store";
 import type { ResolvedSetting } from "@/settings/types";
 import { componentUsageOf, handOverDefault, mockRecoveryKey, newRecoveryCode } from "./security";
 import { buildCatalog } from "./catalog";
+import { mockReport, mockRequirementItems } from "@/components/requirements-mock";
 import { applyShared, checkFiles, contentOf, mountsOf, setMounts, sharedOf, type MockMount } from "./files";
 import { platformVars, VOLUME_LIMIT, volumeSize, type MockServer } from "./server";
 
@@ -113,6 +115,8 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
     const { resource } = server.findResource(rid);
     const head = server.state.resources[envId]?.find((r) => r.id === rid);
     const name = resource.name;
+    // Generated domains staged with no host get a name under their publisher's base (D126), or the server's refusal.
+    if (patch.config && "domains" in patch.config) patch.config = { ...patch.config, domains: fillGenerated(patch.config.domains, patch.name ?? name) };
 
     let hostname: string | undefined;
     if (patch.hostname !== undefined) {
@@ -141,6 +145,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       if (volumes) after.volumes = volumes;
       if (files) setMounts(after, files);
       if (patch.config) after.config = { ...after.config, ...patch.config };
+      if (patch.dependsOn !== undefined) after.dependsOn = patch.dependsOn;
       created.resourceName = after.name;
       created.summary = `Add ${after.kind} “${after.name}”`;
     } else {
@@ -150,6 +155,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       if (patch.name !== undefined) up("name", head.name, patch.name, `Rename “${head.name}” to “${patch.name}”`);
       if (hostname !== undefined) up("hostname", head.hostname, hostname, hostname ? `Change hostname to ${hostname}` : `Derive the hostname of ${name} from its name`);
       if (patch.icon !== undefined) up("icon", head.icon, patch.icon, `Change the icon of ${name}`);
+      if (patch.dependsOn !== undefined) up("dependsOn", head.dependsOn ?? [], patch.dependsOn, `Change what ${name} starts after`);
       if (volumes) {
         const ids = (vs: Volume[]) => vs.map((v) => v.id);
         const added = volumes.filter((v) => !ids(head.volumes).includes(v.id));
@@ -450,9 +456,17 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
           return server.finish(envId) ?? emptyChangeset(envId, server);
         }),
       ),
-    stageDelete: (envId, rid) =>
+    stageDelete: (envId, rid, o) =>
       call(() =>
         server.mutateEnv(envId, () => {
+          // Like core/api dependentPatches: others that wait for it refuse the delete, or lose the dependency with it.
+          const draft = server.draftResources(envId);
+          const waiting = draft.filter((r) => r.id !== rid && r.dependsOn?.some((d) => d.service === rid));
+          if (waiting.length && !o?.removeDependencies) {
+            const gone = draft.find((r) => r.id === rid)?.name ?? rid;
+            throw new ApiError(409, `Other services wait for “${gone}”`, `${waiting.map((r) => `“${r.name}”`).join(", ")} start after it. Remove the dependency from them too ("removeDependencies": true), or delete them first.`, "has_dependents");
+          }
+          for (const r of waiting) updateChanges(envId, r.id, { dependsOn: r.dependsOn!.filter((d) => d.service !== rid) });
           // Deleting a volume detaches it, in the same draft (like core/api detachPatches).
           const owner = server.draftResources(envId).find((r) => r.volumes.some((v) => v.id === rid));
           if (owner) updateChanges(envId, owner.id, { volumes: owner.volumes.filter((v) => v.id !== rid).map((v) => ({ volume: v.id, mountPath: v.mountPath })) });
@@ -621,7 +635,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       call(() => {
         const instance = s().components.find((c) => c.id === id);
         if (!instance) throw new ApiError(404, "Component not found");
-        return { instance: publicInstance(instance), transitions: s().transitions[id] ?? [] };
+        return { instance: { ...publicInstance(instance), requirements: mockReport(instance.component) }, transitions: s().transitions[id] ?? [] };
       }),
     configureComponent: (id, config) =>
       call(() => {
@@ -681,11 +695,12 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         ...new Map(
           s()
             .components.filter((c) => !c.agent)
-            .map((c) => [c.component, { component: c.component, displayName: c.name, schema: c.configSchema, defaults: { ...c.config } }]),
+            .map((c) => [c.component, { component: c.component, displayName: c.name, schema: c.configSchema, defaults: { ...c.config }, requirements: mockReport(c.component) } as ComponentCatalogItem]),
         ).values(),
       ]
         .filter((c) => !c.component.startsWith("ai/"))
-        .concat(aiCatalogItems)),
+        .concat(aiCatalogItems)
+        .concat(mockRequirementItems)),
     createComponent: (input) =>
       call(() => {
         const like = s().components.find((c) => c.component === input.component) ?? aiTemplate(input.component);

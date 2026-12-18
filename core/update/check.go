@@ -131,11 +131,20 @@ func (c *Checker) Run(ctx context.Context) {
 // Check looks for the newest release on the configured channel now.
 func (c *Checker) Check(ctx context.Context) (*Release, error) {
 	ch := SetChannel.Get(c.Cfg, config.Instance)
-	rel, err := c.src().Latest(ctx, ch)
+	var delay time.Duration
+	if ch == "stable" {
+		delay = SetStableDelay.Get(c.Cfg, config.Instance)
+	}
+	rel, err := c.src().LatestAged(ctx, ch, delay, time.Now())
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.load()
 	c.last.CheckedAt, c.last.Channel = time.Now().UTC(), ch
+	if IsCode(err, CodeHeld) { // nothing old enough yet: not a failure, and nothing to offer
+		c.last.Latest, c.last.Error = nil, nil
+		c.persist()
+		return nil, nil
+	}
 	if err != nil {
 		c.last.Error = AsError(err)
 		c.persist()

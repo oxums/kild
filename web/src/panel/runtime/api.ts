@@ -52,6 +52,10 @@ export interface RuntimeApi {
   sleep(resourceId: string): Promise<Deployment>;
   /** Wakes the sleeping deployment and answers once it serves (409 wake_failed). */
   wake(resourceId: string): Promise<Deployment>;
+  /** Stops the serving deployment until Resume (409 when nothing runs). Requests get the router's "Paused" page. */
+  pause(resourceId: string): Promise<Deployment>;
+  /** Starts the paused deployment and answers once it serves (409 when not paused; 409 resume_failed). */
+  resume(resourceId: string): Promise<Deployment>;
 }
 
 // ---- live ----
@@ -104,6 +108,8 @@ const live: RuntimeApi = {
   stopCronRun: (rid, run) => send(`/v1/resources/${enc(rid)}/cron/runs/${enc(run)}/stop`),
   sleep: (rid) => send(`/v1/resources/${enc(rid)}/sleep`),
   wake: (rid) => send(`/v1/resources/${enc(rid)}/wake`),
+  pause: (rid) => send(`/v1/resources/${enc(rid)}/pause`),
+  resume: (rid) => send(`/v1/resources/${enc(rid)}/resume`),
 };
 
 // ---- pick the backend ----

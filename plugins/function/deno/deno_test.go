@@ -35,3 +35,16 @@ func TestCheckRefusesWorkerOnlyImports(t *testing.T) {
 		t.Fatal("a cloudflare: import passed on Deno")
 	}
 }
+
+func TestOtelEnv(t *testing.T) {
+	e := map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:4318", "OTEL_DENO_METRICS": "true"}
+	otel(e, isolate.Signals{Traces: true})
+	if e["OTEL_DENO"] != "true" || e["OTEL_DENO_CONSOLE"] != "ignore" || e["OTEL_DENO_TRACING"] != "true" || e["OTEL_DENO_METRICS"] != "true" {
+		t.Errorf("env %v: Deno's exporter on, console left to the log tags, the function's own choices kept", e)
+	}
+	e = map[string]string{}
+	otel(e, isolate.Signals{Traces: true})
+	if len(e) != 0 {
+		t.Errorf("no receiver, no exporter: %v", e)
+	}
+}

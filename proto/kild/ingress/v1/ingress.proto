@@ -116,12 +116,17 @@ message RoutePages {
   string building_state = 6;
   // Retry-After for the building and deploying pages; 0: 5 seconds.
   uint32 retry_after_seconds = 7;
-  // No endpoints, nothing on its way and the newest deployment failed (D86):
-  // served instead of deploying_html, 503 without Retry-After.
+  // No endpoints, nothing on its way and the newest deployment failed (D86),
+  // crashed or was paused (failed_state): served instead of deploying_html,
+  // 503 without Retry-After.
   string failed_html = 8;
   // Serve the pages to any request whose Accept names text/html, not only
   // to browsers (router.pages.browsers_only off).
   bool all_clients = 9;
+  // What failed_html says, for the answers to programs: "" or "failed" (the
+  // newest deploy failed), "crashed" (it exited while starting, or its
+  // restarts gave up) or "paused" (stopped until someone resumes it).
+  string failed_state = 10;
 }
 
 // Maintenance mode: answer 503 with the maintenance page, except for the
@@ -143,6 +148,9 @@ message Maintenance {
 // Endpoints of another service a route rule may send requests to.
 message RuleTarget {
   repeated Endpoint endpoints = 1;
+  // Headers to set on requests a rule sends here, replacing any value the
+  // client sent (an isolate function's X-Kild-Function, D126).
+  map<string, string> request_headers = 2;
 }
 
 message HttpRoute {
@@ -268,6 +276,54 @@ message GetStatusRequest {}
 message GetStatusResponse {
   uint64 applied_generation = 1;
   repeated RouteStatus statuses = 2;
+  // The router's local CA, for hosts it doesn't get public certificates for
+  // (n/caddy: <storage>/pki/authorities/local/root.crt). Browsers trust its
+  // certificates once this root is installed. Empty: the router has none.
+  string local_ca_pem = 3;
+  // Hosts ending in these get certificates from the local CA.
+  repeated string internal_suffixes = 4;
+  // Every host gets its certificate from the local CA (n/caddy publicIssuer: internal).
+  bool all_internal = 5;
+  // Hosts ending in these are also served over plain HTTP, with no redirect to HTTPS.
+  repeated string plain_http_suffixes = 6;
+  // Exposures (D126): the state of the exposure as a whole. Absent: not reported.
+  ExposureStatus exposure = 7;
+}
+
+// What an exposure reports about itself (D126), beyond its routes.
+message ExposureStatus {
+  // n/cf: the wildcard it publishes generated names under ("*.apps.example.com"); empty: none.
+  string wildcard = 1;
+  // n/cf: Cloudflare's edge certificate for the wildcard: "ok" (an active
+  // certificate pack covers it), "missing", "unknown" (the token can't read
+  // certificate packs), "override" (unknown, and the admin said they have one).
+  string certificate = 2;
+  // n/cf: DNS records in the zone (all of them, Kild's or not); 0: not known.
+  uint32 dns_records = 3;
+  // n/cf: of those, the ones Kild made.
+  uint32 dns_records_kild = 4;
+  // n/ts: new Tailscale Services (each needs its own certificate) Kild
+  // published in the last 7 days, the limit it keeps under, and when the
+  // oldest of them leaves the window (unix ms; 0: not at the limit).
+  uint32 certificates_week = 5;
+  uint32 certificate_limit = 6;
+  int64 next_certificate_ms = 7;
+  // What is wrong or worth knowing, each with what, why and the fix.
+  repeated Problem problems = 8;
+  // Base names it makes generated names under, one label below each
+  // (n/cf: the wildcard without "*."; n/ts: the tailnet's MagicDNS name).
+  repeated string generated_bases = 9;
+}
+
+// A problem with what happened, why, and how to fix it.
+message Problem {
+  string code = 1; // stable id, e.g. "wildcard_cert"
+  string severity = 2; // "error" or "warning"
+  string what = 3;
+  string why = 4;
+  string fix = 5;
+  string command = 6; // a command or setting to copy; may be empty
+  string host = 7; // the host it is about; empty: the exposure
 }
 
 message AccessLogsRequest {

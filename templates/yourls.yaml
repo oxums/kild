@@ -1,0 +1,86 @@
+# YOURLS (Your Own URL Shortener): short links on your own domain, with click stats, an API and plugins.
+# Followed the official docs:
+#   https://hub.docker.com/_/yourls                                           (official image, YOURLS_SITE/USER/PASS required, DB variables)
+#   https://github.com/docker-library/docs/blob/master/yourls/compose.yaml    (yourls on 8080 with MySQL)
+#   https://github.com/YOURLS/containers/tree/main/images/yourls             (Apache on 8080, config-container.php: YOURLS_COOKIEKEY,
+#                                                                            YOURLS_PRIVATE, YOURLS_UNIQUE_URLS, YOURLS_HOURS_OFFSET)
+#   https://yourls.org/docs/guide/essentials/configuration                   (what each setting does)
+# Choices: MySQL 8.4 (the bundled template; PHP's mysqli speaks its default auth); the admin password and cookie
+# key are generated; the admin area stays private. Plugins go in their own volume (user/plugins), the rest of the
+# app is copied from the image on each start.
+# The site root has no page until you add one (sample-public-front-page.txt), so it shows an error: use /admin/.
+services:
+  yourls:
+    image: yourls:${VERSION}
+    environment:
+      YOURLS_SITE: https://${{ KILD_PUBLIC_DOMAIN }}
+      YOURLS_USER: ${ADMIN_USER}
+      YOURLS_PASS: ${{ secret(24) }}
+      YOURLS_COOKIEKEY: ${{ secret(48) }}
+      YOURLS_PRIVATE: "true"
+      YOURLS_UNIQUE_URLS: "${UNIQUE_URLS}"
+      YOURLS_HOURS_OFFSET: "${HOURS_OFFSET}"
+      YOURLS_DB_HOST: ${{ mysql.MYSQLHOST }}:${{ mysql.MYSQLPORT }}
+      YOURLS_DB_USER: ${{ mysql.MYSQLUSER }}
+      YOURLS_DB_PASS: ${{ mysql.MYSQLPASSWORD }}
+      YOURLS_DB_NAME: ${{ mysql.MYSQLDATABASE }}
+    ports: ["8080"]
+    volumes: ["plugins:/var/www/html/user/plugins"]
+    depends_on:
+      mysql: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/readme.html"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    x-kild:
+      name: YOURLS
+      icon: { kind: lucide, value: link, color: "#2a85b3" }
+      superuser:
+        title: YOURLS admin
+        kind: credentials
+        hint: 'Open /admin/ and click Install YOURLS once (it creates the tables), then sign in with this login.'
+        from:
+          - env: { user: YOURLS_USER, password: YOURLS_PASS }
+      domains:
+        - port: 8080
+  mysql:
+    image: mysql:8.4
+volumes:
+  plugins:
+    x-kild: { size: 1GiB, backup: true }
+x-kild:
+  version: 1
+  id: yourls
+  title: YOURLS
+  description: URL shortener with click stats, a bookmarklet, an API and plugins, on MySQL 8.4.
+  category: tool
+  tags: [url-shortener, links, analytics]
+  icon: { kind: lucide, value: link, color: "#2a85b3" }
+  docs: https://hub.docker.com/_/yourls
+  order: 56
+  inputs:
+    - name: ADMIN_USER
+      title: Admin user name
+      default: admin
+      pattern: '[A-Za-z0-9._-]+'
+      description: The admin login; its password is generated and shown on the superuser card.
+    - name: UNIQUE_URLS
+      title: One short link per URL
+      type: boolean
+      default: "true"
+      description: Shortening a URL again returns its existing link. Off, each request makes a new one.
+    - name: HOURS_OFFSET
+      title: Hours from UTC
+      type: number
+      default: "0"
+      min: -12
+      max: 14
+      unit: h
+      description: Shifts the times shown in stats (YOURLS_HOURS_OFFSET).
+    - name: VERSION
+      title: Version
+      default: 1.10.6-apache
+      group: Advanced
+      description: Tag of the official yourls image. Keep an -apache tag; the -fpm ones need a separate web server.

@@ -1,0 +1,131 @@
+# VS Code for the Web for the function editor (D122, core/fneditor).
+#
+# Kild does not ship VS Code: on first use a server downloads this build
+# (functions.editor.vscode.url) and refuses it unless it matches its checksum
+# (functions.editor.vscode.integrity, or the .sri file published here).
+# Microsoft publishes no openly licensed prebuilt web build (its own
+# "web-standalone" build is under the Microsoft product licence) and the
+# vscode-web npm package stopped at 1.91, so Kild builds VS Code OSS (MIT)
+# itself, from a pinned microsoft/vscode release tag, the way Microsoft's own
+# web pipeline does (build/azure-pipelines/web/product-build-web.yml):
+# gulp core-ci, then gulp vscode-web-min-ci, which writes ../vscode-web.
+#
+# Run it by hand (Actions → vscode-web → Run workflow) with the tag to build.
+# It publishes the GitHub release vscode-web-<tag> with
+#   vscode-web-<tag>.tar.gz      the build, under vscode-web/
+#   vscode-web-<tag>.tar.gz.sri  its Subresource Integrity hash (sha512-…)
+#   SHA256SUMS                   for people checking by hand
+# Then pin the tag in core/fneditor/fneditor.go (functions.editor.vscode.url)
+# and paste the .sri content as functions.editor.vscode.integrity's default.
+name: vscode-web
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: microsoft/vscode release tag to build (e.g. 1.151.0)
+        required: true
+        default: "1.151.0"
+
+concurrency:
+  group: vscode-web-${{ inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write # create the vscode-web-<tag> release
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Check the tag
+        run: |
+          [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::'$TAG' is not a release tag such as 1.151.0"; exit 1; }
+
+      - name: Check out microsoft/vscode at the tag
+        uses: actions/checkout@v7
+        with:
+          repository: microsoft/vscode
+          ref: refs/tags/${{ inputs.tag }}
+          path: vscode
+          persist-credentials: false
+
+      - name: Set up Node.js (the version the tag pins in .nvmrc)
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: vscode/.nvmrc
+
+      - name: Set up pnpm (the version its package.json pins)
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: vscode/package.json
+
+      - name: System packages for native modules
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libxkbfile-dev libkrb5-dev libsecret-1-dev libx11-dev
+
+      - name: Install dependencies
+        working-directory: vscode
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          for dir in build .; do
+            for i in 1 2 3 4 5; do
+              (cd "$dir" && pnpm install --frozen-lockfile) && break
+              [ "$i" = 5 ] && { echo "::error::pnpm install failed 5 times in $dir"; exit 1; }
+              echo "pnpm install failed ($i), retrying"; sleep 10
+            done
+          done
+
+      - name: Compile
+        working-directory: vscode
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          node build/npm/electronTypes.ts || true # present on newer tags only
+          pnpm run gulp core-ci
+
+      - name: Build VS Code for the Web (minified)
+        working-directory: vscode
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pnpm run gulp vscode-web-min-ci
+
+      - name: Check and pack the build
+        run: |
+          set -e
+          test -f vscode-web/out/vs/workbench/workbench.web.main.internal.js || { echo "::error::the build has no out/vs/workbench/workbench.web.main.internal.js"; exit 1; }
+          test -f vscode-web/out/vs/workbench/contrib/webview/browser/pre/index.html || { echo "::error::the build has no webview host (pre/index.html)"; exit 1; }
+          f="vscode-web-$TAG.tar.gz"
+          tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2000-01-01 00:00Z' -C . -cf - vscode-web | gzip -n -9 > "$f"
+          echo "sha512-$(openssl dgst -sha512 -binary "$f" | base64 -w0)" > "$f.sri"
+          sha256sum "$f" > SHA256SUMS
+          du -h "$f"; cat "$f.sri"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          f="vscode-web-$TAG.tar.gz"
+          commit=$(git -C vscode rev-parse HEAD)
+          notes="VS Code OSS $TAG for the web (MIT), built from microsoft/vscode@$commit by this workflow (run $GITHUB_RUN_ID) for Kild's function editor.
+          Integrity (functions.editor.vscode.integrity): $(cat "$f.sri")"
+          if gh release view "vscode-web-$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::release vscode-web-$TAG exists already: delete it first to rebuild (servers that pinned its checksum will refuse a new build)"; exit 1
+          fi
+          gh release create "vscode-web-$TAG" "$f" "$f.sri" SHA256SUMS --repo "$GITHUB_REPOSITORY" --title "VS Code for the Web $TAG" --notes "$notes"

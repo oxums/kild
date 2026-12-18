@@ -68,6 +68,21 @@ func (c *Client) PutComponent(ctx context.Context, name, component string, cfg [
 	return res.Msg.Component, nil
 }
 
+// DeleteComponent stops and deletes the agent's instance called name (not a default one).
+func (c *Client) DeleteComponent(ctx context.Context, name string) error {
+	_, err := c.Agent.DeleteComponent(ctx, connect.NewRequest(&agentv1.DeleteComponentRequest{Name: name}))
+	return err
+}
+
+// CheckRequirements asks the agent whether its host has what the host-side components need (D114).
+func (c *Client) CheckRequirements(ctx context.Context, components []string, fresh bool) (*agentv1.CheckRequirementsResponse, error) {
+	res, err := c.Agent.CheckRequirements(ctx, connect.NewRequest(&agentv1.CheckRequirementsRequest{Components: components, Fresh: fresh}))
+	if err != nil {
+		return nil, err
+	}
+	return res.Msg, nil
+}
+
 // Images lists the node's pulled images, with whether a workload uses each.
 func (c *Client) Images(ctx context.Context) ([]*agentv1.Image, error) {
 	res, err := c.Agent.ListImages(ctx, connect.NewRequest(&agentv1.ListImagesRequest{}))
@@ -86,9 +101,9 @@ func (c *Client) PruneImages(ctx context.Context, minAge time.Duration, dryRun b
 	return res.Msg, nil
 }
 
-// RemoveImage removes one image no workload uses.
-func (c *Client) RemoveImage(ctx context.Context, ref string) error {
-	_, err := c.Agent.RemoveImage(ctx, connect.NewRequest(&agentv1.RemoveImageRequest{Ref: ref}))
+// RemoveImage removes one image no workload uses, from namespace as Images reports it ("": the agent's own).
+func (c *Client) RemoveImage(ctx context.Context, ref, namespace string) error {
+	_, err := c.Agent.RemoveImage(ctx, connect.NewRequest(&agentv1.RemoveImageRequest{Ref: ref, Namespace: namespace}))
 	return err
 }
 

@@ -24,6 +24,9 @@ type Model struct {
 	StateDir   string // the router's working directory
 	Servers    []*Server
 	Routes     []*Route
+	// PlainSuffixes: TLS hosts ending in these are served over plain HTTP
+	// too, with no redirect (plainHttpSuffixes).
+	PlainSuffixes []string
 }
 
 // Server is one host on one port: plain HTTP, or HTTPS with its certificate.
@@ -65,6 +68,10 @@ type Upstream struct {
 type Target struct {
 	Name, ID  string
 	Upstreams []Upstream
+	// SetRequest are headers set on requests sent here (an isolate
+	// function's X-Kild-Function, D126). The responder sets them, so they
+	// are among the route's ReqHeaders: other requests get them removed.
+	SetRequest map[string]string
 }
 
 // ident makes a config identifier from an id: prefix and the id in hex, so
@@ -157,7 +164,13 @@ func build(s *ingressv1.RouteSnapshot, base Model, certFor func(rt *ingressv1.Ht
 		}
 		sort.Strings(ids)
 		for _, id := range ids {
-			r.Targets = append(r.Targets, Target{Name: ident("t_", rt.Id+"|"+id), ID: id, Upstreams: upstreams(rt.RuleTargets[id].GetEndpoints())})
+			th := rt.RuleTargets[id].GetRequestHeaders()
+			r.Targets = append(r.Targets, Target{Name: ident("t_", rt.Id+"|"+id), ID: id, Upstreams: upstreams(rt.RuleTargets[id].GetEndpoints()), SetRequest: th})
+			for k := range th {
+				if k = http.CanonicalHeaderKey(k); !slices.Contains(r.ReqHeaders, k) {
+					r.ReqHeaders = append(r.ReqHeaders, k)
+				}
+			}
 		}
 		m.Routes = append(m.Routes, r)
 		for _, h := range rt.Hosts {
@@ -175,6 +188,11 @@ func build(s *ingressv1.RouteSnapshot, base Model, certFor func(rt *ingressv1.Ht
 		}
 	}
 	for _, sv := range servers {
+		if key := fmt.Sprint(false, sv.Host); sv.TLS && servers[key] == nil && hasSuffix(sv.Host, m.PlainSuffixes) {
+			servers[key] = &Server{Host: sv.Host, Locations: slices.Clone(sv.Locations)}
+		}
+	}
+	for _, sv := range servers {
 		if sv.TLS && servers[fmt.Sprint(false, sv.Host)] == nil {
 			sv.Redirect = true
 		}
@@ -188,4 +206,15 @@ func build(s *ingressv1.RouteSnapshot, base Model, certFor func(rt *ingressv1.Ht
 		return !m.Servers[i].TLS
 	})
 	return m
+}
+
+// hasSuffix reports whether host ends in one of suffixes (".localhost"), or is one without its dot.
+func hasSuffix(host string, suffixes []string) bool {
+	for _, s := range suffixes {
+		s = strings.ToLower(s)
+		if s != "" && (strings.HasSuffix(host, s) || host == strings.TrimPrefix(s, ".")) {
+			return true
+		}
+	}
+	return false
 }

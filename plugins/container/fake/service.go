@@ -156,7 +156,10 @@ func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.Appl
 	var from *checkpoint
 	if r := spec.RestoreFrom; r != "" {
 		if from = b.checkpoints[r]; from == nil {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("no checkpoint %s to start from", r))
+			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("no checkpoint %s to start from on this node (it was deleted, or taken on another node). Checkpoints live on the node that took them: delete this snapshot and take a new one", r))
+		}
+		if err := from.restoreMismatch(spec); err != nil {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 		}
 	}
 	if w == nil {

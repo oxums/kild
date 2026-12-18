@@ -65,3 +65,9 @@ export function withSourceSwitch(schema: JsonSchema, kind: SourceKind): JsonSche
     },
   };
 }
+
+/** A function's settings: the service Source fields (repository, image, push rules) don't apply; its Source section replaces them (D121). */
+export function withoutServiceSource(schema: JsonSchema): JsonSchema {
+  const props = Object.fromEntries(Object.entries(schema.properties ?? {}).filter(([, p]) => p["x-ui"]?.group !== "Source"));
+  return { ...schema, properties: props };
+}

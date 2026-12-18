@@ -56,7 +56,7 @@ var (
 		config.Desc("Most fetched options", "Cap on the options one input offers from its source, whatever its template's limit."),
 		config.Range(1, 5000), config.In(config.ScopeInstance), config.IsAdvanced())
 	setSourcesUserAgent = config.NewString("templates.sources.user_agent", "",
-		config.Desc("Template source User-Agent", "User-Agent sent when fetching input options. Empty: Kild/<version> (+https://github.com/lu2000luk/kild). Some APIs (PaperMC) refuse generic agents."),
+		config.Desc("Template source User-Agent", "User-Agent sent when fetching input options. Empty: Kild/<version> (+https://github.com/oxums/kild). Some APIs (PaperMC) refuse generic agents."),
 		config.In(config.ScopeInstance), config.IsAdvanced())
 )
 
@@ -68,7 +68,7 @@ func (s *Server) sourcePolicy(trusted bool) templates.FetchPolicy {
 	c := config.Instance
 	ua := strings.TrimSpace(setSourcesUserAgent.Get(s.cfg, c))
 	if ua == "" {
-		ua = "Kild/" + firstNonEmpty(s.version, "dev") + " (+https://github.com/lu2000luk/kild)"
+		ua = "Kild/" + firstNonEmpty(s.version, "dev") + " (+https://github.com/oxums/kild)"
 	}
 	var hosts []string
 	for _, h := range strings.Split(setSourcesAllowedHosts.Get(s.cfg, c), ",") {
@@ -149,6 +149,10 @@ func (s *Server) registerTemplateOptions() {
 // ui.forms.domains limits allow.
 func (s *Server) planDomains(p *templates.Plan, chain config.Chain) error {
 	base := strings.Trim(strings.TrimSpace(config.UIDomainsBase.Get(s.cfg, chain)), ".")
+	// The default publisher's base (D126; net.publish.via), else the router's.
+	if pub, err := s.deployPublish(context.Background(), chain, ""); err == nil && pub.Base != "" {
+		base = pub.Base
+	}
 	suffix := config.UIDomainsSuffix.Get(s.cfg, chain)
 	maxWeb, maxPorts := config.UIDomainsMax.Get(s.cfg, chain), config.UIDomainsMaxTCP.Get(s.cfg, chain)
 	maxGen := config.UIDomainsMaxGen.Get(s.cfg, chain)

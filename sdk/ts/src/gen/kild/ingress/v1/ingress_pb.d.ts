@@ -291,8 +291,9 @@ export declare type RoutePages = Message<"kild.ingress.v1.RoutePages"> & {
   retryAfterSeconds: number;
 
   /**
-   * No endpoints, nothing on its way and the newest deployment failed (D86):
-   * served instead of deploying_html, 503 without Retry-After.
+   * No endpoints, nothing on its way and the newest deployment failed (D86),
+   * crashed or was paused (failed_state): served instead of deploying_html,
+   * 503 without Retry-After.
    *
    * @generated from field: string failed_html = 8;
    */
@@ -305,6 +306,15 @@ export declare type RoutePages = Message<"kild.ingress.v1.RoutePages"> & {
    * @generated from field: bool all_clients = 9;
    */
   allClients: boolean;
+
+  /**
+   * What failed_html says, for the answers to programs: "" or "failed" (the
+   * newest deploy failed), "crashed" (it exited while starting, or its
+   * restarts gave up) or "paused" (stopped until someone resumes it).
+   *
+   * @generated from field: string failed_state = 10;
+   */
+  failedState: string;
 };
 
 /**
@@ -369,6 +379,14 @@ export declare type RuleTarget = Message<"kild.ingress.v1.RuleTarget"> & {
    * @generated from field: repeated kild.ingress.v1.Endpoint endpoints = 1;
    */
   endpoints: Endpoint[];
+
+  /**
+   * Headers to set on requests a rule sends here, replacing any value the
+   * client sent (an isolate function's X-Kild-Function, D126).
+   *
+   * @generated from field: map<string, string> request_headers = 2;
+   */
+  requestHeaders: { [key: string]: string };
 };
 
 /**
@@ -883,6 +901,43 @@ export declare type GetStatusResponse = Message<"kild.ingress.v1.GetStatusRespon
    * @generated from field: repeated kild.ingress.v1.RouteStatus statuses = 2;
    */
   statuses: RouteStatus[];
+
+  /**
+   * The router's local CA, for hosts it doesn't get public certificates for
+   * (n/caddy: <storage>/pki/authorities/local/root.crt). Browsers trust its
+   * certificates once this root is installed. Empty: the router has none.
+   *
+   * @generated from field: string local_ca_pem = 3;
+   */
+  localCaPem: string;
+
+  /**
+   * Hosts ending in these get certificates from the local CA.
+   *
+   * @generated from field: repeated string internal_suffixes = 4;
+   */
+  internalSuffixes: string[];
+
+  /**
+   * Every host gets its certificate from the local CA (n/caddy publicIssuer: internal).
+   *
+   * @generated from field: bool all_internal = 5;
+   */
+  allInternal: boolean;
+
+  /**
+   * Hosts ending in these are also served over plain HTTP, with no redirect to HTTPS.
+   *
+   * @generated from field: repeated string plain_http_suffixes = 6;
+   */
+  plainHttpSuffixes: string[];
+
+  /**
+   * Exposures (D126): the state of the exposure as a whole. Absent: not reported.
+   *
+   * @generated from field: kild.ingress.v1.ExposureStatus exposure = 7;
+   */
+  exposure?: ExposureStatus | undefined;
 };
 
 /**
@@ -890,6 +945,139 @@ export declare type GetStatusResponse = Message<"kild.ingress.v1.GetStatusRespon
  * Use `create(GetStatusResponseSchema)` to create a new message.
  */
 export declare const GetStatusResponseSchema: GenMessage<GetStatusResponse>;
+
+/**
+ * What an exposure reports about itself (D126), beyond its routes.
+ *
+ * @generated from message kild.ingress.v1.ExposureStatus
+ */
+export declare type ExposureStatus = Message<"kild.ingress.v1.ExposureStatus"> & {
+  /**
+   * n/cf: the wildcard it publishes generated names under ("*.apps.example.com"); empty: none.
+   *
+   * @generated from field: string wildcard = 1;
+   */
+  wildcard: string;
+
+  /**
+   * n/cf: Cloudflare's edge certificate for the wildcard: "ok" (an active
+   * certificate pack covers it), "missing", "unknown" (the token can't read
+   * certificate packs), "override" (unknown, and the admin said they have one).
+   *
+   * @generated from field: string certificate = 2;
+   */
+  certificate: string;
+
+  /**
+   * n/cf: DNS records in the zone (all of them, Kild's or not); 0: not known.
+   *
+   * @generated from field: uint32 dns_records = 3;
+   */
+  dnsRecords: number;
+
+  /**
+   * n/cf: of those, the ones Kild made.
+   *
+   * @generated from field: uint32 dns_records_kild = 4;
+   */
+  dnsRecordsKild: number;
+
+  /**
+   * n/ts: new Tailscale Services (each needs its own certificate) Kild
+   * published in the last 7 days, the limit it keeps under, and when the
+   * oldest of them leaves the window (unix ms; 0: not at the limit).
+   *
+   * @generated from field: uint32 certificates_week = 5;
+   */
+  certificatesWeek: number;
+
+  /**
+   * @generated from field: uint32 certificate_limit = 6;
+   */
+  certificateLimit: number;
+
+  /**
+   * @generated from field: int64 next_certificate_ms = 7;
+   */
+  nextCertificateMs: bigint;
+
+  /**
+   * What is wrong or worth knowing, each with what, why and the fix.
+   *
+   * @generated from field: repeated kild.ingress.v1.Problem problems = 8;
+   */
+  problems: Problem[];
+
+  /**
+   * Base names it makes generated names under, one label below each
+   * (n/cf: the wildcard without "*."; n/ts: the tailnet's MagicDNS name).
+   *
+   * @generated from field: repeated string generated_bases = 9;
+   */
+  generatedBases: string[];
+};
+
+/**
+ * Describes the message kild.ingress.v1.ExposureStatus.
+ * Use `create(ExposureStatusSchema)` to create a new message.
+ */
+export declare const ExposureStatusSchema: GenMessage<ExposureStatus>;
+
+/**
+ * A problem with what happened, why, and how to fix it.
+ *
+ * @generated from message kild.ingress.v1.Problem
+ */
+export declare type Problem = Message<"kild.ingress.v1.Problem"> & {
+  /**
+   * stable id, e.g. "wildcard_cert"
+   *
+   * @generated from field: string code = 1;
+   */
+  code: string;
+
+  /**
+   * "error" or "warning"
+   *
+   * @generated from field: string severity = 2;
+   */
+  severity: string;
+
+  /**
+   * @generated from field: string what = 3;
+   */
+  what: string;
+
+  /**
+   * @generated from field: string why = 4;
+   */
+  why: string;
+
+  /**
+   * @generated from field: string fix = 5;
+   */
+  fix: string;
+
+  /**
+   * a command or setting to copy; may be empty
+   *
+   * @generated from field: string command = 6;
+   */
+  command: string;
+
+  /**
+   * the host it is about; empty: the exposure
+   *
+   * @generated from field: string host = 7;
+   */
+  host: string;
+};
+
+/**
+ * Describes the message kild.ingress.v1.Problem.
+ * Use `create(ProblemSchema)` to create a new message.
+ */
+export declare const ProblemSchema: GenMessage<Problem>;
 
 /**
  * @generated from message kild.ingress.v1.AccessLogsRequest

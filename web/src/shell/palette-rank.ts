@@ -10,6 +10,31 @@ export interface Rankable {
   disabled: boolean;
 }
 
+export interface Findable {
+  title: string;
+  key: string;
+  description?: string;
+}
+
+/**
+ * The best `limit` settings for `query`, best first. Fuzzy on the short title and key
+ * only; the description counts as a plain substring hit. Scoring ~500 long
+ * "title key description" strings with cmdk on every keystroke, and mounting them
+ * all, was what made the palette lag.
+ */
+export function topSettings<D extends Findable>(defs: readonly D[], query: string, limit: number, score = defaultFilter): D[] {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2 || limit <= 0) return [];
+  const hits: { d: D; s: number }[] = [];
+  for (const d of defs) {
+    let s = score(`${d.title} ${d.key}`, q);
+    if (s === 0 && d.description?.toLowerCase().includes(q)) s = 0.05;
+    if (s > 0) hits.push({ d, s });
+  }
+  hits.sort((a, b) => b.s - a.s);
+  return hits.slice(0, limit).map((h) => h.d);
+}
+
 /** Groups by their best enabled match for `query`, best first; render order when the query is empty or on ties. */
 export function rankGroups<G, T>(groups: [G, T[]][], query: string, rankable: (t: T) => Rankable, score = defaultFilter): [G, T[]][] {
   if (!query.trim()) return groups;

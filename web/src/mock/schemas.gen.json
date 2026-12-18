@@ -1056,6 +1056,10 @@
               "maximum": 65535,
               "minimum": 0,
               "type": "integer"
+            },
+            "via": {
+              "description": "Generated domains (D126): the publisher the name was made for: router, or an n/cf or n/ts instance id. Staged with no host, the name is made under that publisher's base (default net.publish.via). Where it is served follows from the host: names one label under an n/cf's wildcard or an n/ts's tailnet go through it.",
+              "type": "string"
             }
           },
           "type": "object"

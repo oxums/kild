@@ -18,6 +18,7 @@ import (
 
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	"github.com/lu2000luk/kild/gen/kild/component/v1/componentv1connect"
+	"github.com/lu2000luk/kild/sdk/go/require"
 	"github.com/lu2000luk/kild/sdk/go/schema"
 )
 
@@ -163,7 +164,7 @@ func (c *componentService) GetInfo(context.Context, *connect.Request[componentv1
 		Description: in.Description, Icon: in.Icon, DocsUrl: in.DocsURL, Contracts: contracts,
 		InstanceSchema: in.InstanceSchema, BindingSchema: in.BindingSchema, ConfigVersion: in.ConfigVersion,
 		ConfigReload: reload, Provides: in.Provides,
-		Stability: in.Stability,
+		Stability: in.Stability, Requirements: require.ToProto(in.Requirements),
 	}), nil
 }
 

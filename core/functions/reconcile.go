@@ -17,6 +17,7 @@ import (
 // (Kick) and every functions.reconcile.interval.
 func (s *Service) Run(ctx context.Context) {
 	defer s.stopConsumers()
+	defer s.closeGateway()
 	t := time.NewTimer(0)
 	defer t.Stop()
 	var pruned time.Time
@@ -53,6 +54,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	}
 	serving := map[string]fn{} // env/res → newest active or sleeping
 	pending := map[string]bool{}
+	var devs []*domain.Deployment // process-tier development copies (devproc.go)
 	for after := ""; ; {
 		page, err := s.Store.ListDeployments(ctx, store.DeploymentFilter{States: live}, store.Page{After: after, Limit: 500})
 		if err != nil {
@@ -61,6 +63,10 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		for _, d := range page.Items {
 			snap := deploy.ReadSnapshot(d)
 			if snap.Resource == nil || snap.Resource.Kind != domain.KindFunction {
+				continue
+			}
+			if isDevCopy(d.ResourceID, snap.Title) { // no schedules, no queue consumers: they would take the real function's work
+				devs = append(devs, d)
 				continue
 			}
 			pending[d.ResourceID] = true
@@ -73,6 +79,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			break
 		}
 	}
+	s.reapDev(ctx, devs)
 	consumers := map[string]consumerSpec{}
 	onRunner := map[string]map[string]*domain.Deployment{} // runner → function → serving deployment
 	for _, f := range serving {
@@ -119,7 +126,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		has := map[string]bool{}
 		for _, dep := range list.Msg.Deployments {
 			has[dep.FunctionId] = true
-			if _, want := onRunner[ri.ID][dep.FunctionId]; !want && !pending[dep.FunctionId] {
+			if _, want := onRunner[ri.ID][dep.FunctionId]; !want && !pending[dep.FunctionId] && !s.keepDev(dep.FunctionId) { // keepDev: dev.go
 				if _, err := c.Remove(ctx, connect.NewRequest(&functionv1.RemoveRequest{FunctionId: dep.FunctionId})); err != nil {
 					s.Log.Warn("remove a function nothing deploys", "runner", ri.ID, "function", dep.FunctionId, "err", err)
 				}

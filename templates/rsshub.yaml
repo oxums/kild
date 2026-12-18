@@ -1,0 +1,113 @@
+# RSSHub: makes RSS feeds for thousands of sites that have none, with an optional Redis cache and an
+# optional headless Chromium for the routes that need a browser.
+# Followed the official docs:
+#   https://github.com/DIYgod/RSSHub/blob/master/docker-compose.yml   (image diygod/rsshub, port 1200, /healthz with curl, CACHE_TYPE redis
+#                                                                      with REDIS_URL, browserless/chromium with a TOKEN reached through
+#                                                                      PLAYWRIGHT_CDP_ENDPOINT, its /pressure healthcheck)
+#   https://docs.rsshub.app/deploy/config                              (CACHE_TYPE memory or redis, CACHE_EXPIRE, CACHE_CONTENT_EXPIRE,
+#                                                                      ACCESS_KEY with ?key= or ?code=, DISALLOW_ROBOT, REQUEST_TIMEOUT)
+# Redis is on by default so the cache survives restarts; off, RSSHub caches in memory. The browser
+# is off by default (it takes about 1 GiB of memory); the routes that need it fail until it is on.
+# browserless passes --disable-dev-shm-usage to Chromium itself, so it needs no shm_size. The
+# compose file's core-dump ulimit is left out (not supported; it only saves disk on a crash).
+# With an access key, every feed URL needs ?key=<ACCESS_KEY>; without one the instance is open.
+services:
+  rsshub:
+    image: diygod/rsshub:${VERSION}
+    environment:
+      NODE_ENV: production
+      PORT: "1200"
+      CACHE_TYPE: "${REDIS ? redis : memory}"
+      # Off, these name CHROMIUM_EXECUTABLE_PATH (empty) instead, so no reference points at a
+      # service that was left out.
+      REDIS_URL: "${{ ${REDIS ? redis.REDIS_URL : CHROMIUM_EXECUTABLE_PATH} }}"
+      CACHE_EXPIRE: ${CACHE_EXPIRE}
+      PLAYWRIGHT_CDP_ENDPOINT: "${{ ${BROWSER ? browserless.CDP_ENDPOINT : CHROMIUM_EXECUTABLE_PATH} }}"
+      CHROMIUM_EXECUTABLE_PATH: ""
+      ACCESS_KEY: ${ACCESS_KEY}
+    ports: ["1200"]
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:1200/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    depends_on:
+      redis: { condition: service_started }
+      browserless: { condition: service_healthy }
+    x-kild:
+      name: RSSHub
+      icon: { kind: lucide, value: rss, color: "#f5712c" }
+      superuser:
+        title: RSSHub access key
+        kind: credentials
+        when: ${ACCESS_KEY}
+        hint: 'Add ?key=<this> to every feed URL (or &key= when the URL has a query already).'
+        from:
+          - env: { password: ACCESS_KEY }
+      domains:
+        - port: 1200
+      exports:
+        RSSHUB_URL: https://${{ KILD_PUBLIC_DOMAIN }}
+  redis:
+    image: redis:8-alpine
+    x-kild: { when: "${REDIS}" }
+  browserless:
+    image: ghcr.io/browserless/chromium:${BROWSERLESS_VERSION}
+    environment:
+      TOKEN: ${{ secret(32) }}
+    healthcheck:
+      test: ["CMD-SHELL", 'curl -f "http://localhost:3000/pressure?token=$$TOKEN"']
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    x-kild:
+      name: Chromium
+      when: "${BROWSER}"
+      icon: { kind: svgl, value: chromium }
+      exports:
+        CDP_ENDPOINT: ws://${{ KILD_PRIVATE_DOMAIN }}:3000?token=${{ TOKEN }}
+x-kild:
+  version: 1
+  id: rsshub
+  title: RSSHub
+  description: RSS feeds for thousands of sites that have none, with a Redis cache and an optional headless Chromium for browser routes.
+  category: tool
+  tags: [rss, feeds, scraping, news]
+  icon: { kind: lucide, value: rss, color: "#f5712c" }
+  docs: https://docs.rsshub.app/deploy/
+  order: 76
+  inputs:
+    - name: ACCESS_KEY
+      title: Access key
+      type: secret
+      description: Optional. When set, feeds answer only with ?key=<this> in the URL. Empty leaves the instance open to anyone who finds it.
+    - name: REDIS
+      title: Redis cache
+      type: boolean
+      default: "true"
+      description: Keep the cache in Redis so it survives restarts. Off, RSSHub caches in memory.
+    - name: BROWSER
+      title: Headless browser
+      type: boolean
+      default: "false"
+      description: A browserless Chromium for the routes that need a real browser. Takes about 1 GiB of memory.
+    - name: CACHE_EXPIRE
+      title: Feed cache
+      type: number
+      min: 60
+      max: 86400
+      unit: s
+      default: "300"
+      group: Advanced
+      description: How long a feed is served from the cache before the site is fetched again (CACHE_EXPIRE).
+    - name: VERSION
+      title: Version
+      default: "2026-12-17"
+      group: Advanced
+      description: Tag of diygod/rsshub. RSSHub tags a build per day (YYYY-MM-DD); latest follows the newest.
+    - name: BROWSERLESS_VERSION
+      title: browserless version
+      default: v2.66.0
+      group: Advanced
+      when: ${BROWSER}
+      description: Tag of ghcr.io/browserless/chromium.

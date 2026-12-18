@@ -1,0 +1,85 @@
+---
+title: WebSockets in functions
+description: Accept WebSocket connections in Deno and workerd functions, test them from the editor, and know the limits Kild puts on a session.
+sidebar:
+  order: 5
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Functions on **f/deno** and **f/workerd** accept WebSockets the way their runtime does. Write the handler as you would anywhere else: Kild passes the handshake to your `fetch` handler and relays messages until either side closes.
+
+## Deno (f/deno)
+
+```ts
+export default {
+  fetch(req: Request): Response {
+    if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Connect with a WebSocket client", { status: 426 });
+    }
+    const { socket, response } = Deno.upgradeWebSocket(req);
+    socket.onmessage = (e) => socket.send(`echo: ${e.data}`);
+    socket.onclose = (e) => console.log("closed", e.code, e.reason);
+    return response;
+  },
+};
+```
+
+## workerd (f/workerd)
+
+```ts
+export default {
+  fetch(req: Request): Response {
+    if (req.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+      return new Response("Connect with a WebSocket client", { status: 426 });
+    }
+    const [client, server] = Object.values(new WebSocketPair());
+    server.accept();
+    server.addEventListener("message", (e) => server.send(`echo: ${e.data}`));
+    server.addEventListener("close", (e) => server.close(e.code, e.reason));
+    return new Response(null, { status: 101, webSocket: client });
+  },
+};
+```
+
+## Where clients connect
+
+The same addresses as HTTP, with `ws://` or `wss://`:
+
+| Address | Who may connect |
+|---|---|
+| The function's domains (Settings → Networking) | Anyone; the function checks `Origin` and auth itself |
+| `/fn/{id}/…` on Kild | Anyone, when the function is public. Kild's cookies never reach the function |
+| `/v1/functions/{id}/invoke/…` on Kild | API tokens that may deploy it (`Authorization: Bearer …`), or a signed-in browser on Kild's own origin |
+
+```sh
+websocat -H 'Authorization: Bearer $KILD_TOKEN' \
+  'wss://kild.example.com/v1/functions/fn_123/invoke/chat'
+```
+
+The subprotocol is the one your function picks from the client's list. If the function answers anything other than 101 (a 404, a 426), the client gets that answer as the HTTP response.
+
+## Testing from the editor
+
+In the function's **Test** tab, pick **WebSocket**: set the path, headers and subprotocols, press **Connect**, then send text, JSON, base64 or hex messages. The transcript shows every message with its time and size, and spells out the close code when the session ends. **Copy as…** gives a websocat command or a JavaScript snippet for the real address. Sent messages are remembered per function in your browser (`ui.functions.websocket.history`).
+
+<Aside>
+The Test tab connects through `GET /v1/functions/{id}/test-socket`, a bridge that makes the handshake for you. Browsers can't send headers on a WebSocket and don't say why a handshake failed, so the bridge is what lets the tab take your headers and explain failures. It goes through the same runner path as your real clients.
+</Aside>
+
+## Limits
+
+| Setting | Default | What happens |
+|---|---|---|
+| `functions.websocket.idle_timeout` | 10 min | No message either way for this long: closed with 1001. Pings don't count, so send a heartbeat message on quiet sessions. 0 turns it off |
+| `functions.websocket.max_duration` | 2 h | Closed with 1001 so the client reconnects. 0 turns it off |
+| `functions.websocket.max_message_bytes` | 1 MiB | A bigger message from either side closes the session with 1009 |
+| `functions.websocket.drain_grace` | 30 s | After a new version deploys, old sessions stay open this long, then close with 1012 (service restart) |
+
+All four can be set per project or environment. A function's own timeout (`limits.timeoutMs`) covers only the handshake, not the session, and open sessions don't use its concurrency slots.
+
+Each session is one invocation with status 101: the Invocations tab shows its length, messages and bytes in and out, the close code and who closed it. **Replay in Test** opens it in WebSocket mode.
+
+<Aside type="caution">
+Process functions (f/source, f/oci) take WebSockets at their own domain, where the router passes them straight to the container. Kild's `/fn/` and invoke paths answer them 501.
+</Aside>

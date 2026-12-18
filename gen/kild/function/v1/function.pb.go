@@ -163,7 +163,9 @@ type Capabilities struct {
 	Available         bool   `protobuf:"varint,11,opt,name=available,proto3" json:"available,omitempty"`
 	UnavailableReason string `protobuf:"bytes,12,opt,name=unavailable_reason,json=unavailableReason,proto3" json:"unavailable_reason,omitempty"`
 	// f/source presets ("node", "bun", "python"); empty for other runners.
-	Presets       []string `protobuf:"bytes,13,rep,name=presets,proto3" json:"presets,omitempty"`
+	Presets []string `protobuf:"bytes,13,rep,name=presets,proto3" json:"presets,omitempty"`
+	// Socket is implemented: functions can accept WebSockets.
+	Websocket     bool `protobuf:"varint,14,opt,name=websocket,proto3" json:"websocket,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -287,6 +289,13 @@ func (x *Capabilities) GetPresets() []string {
 		return x.Presets
 	}
 	return nil
+}
+
+func (x *Capabilities) GetWebsocket() bool {
+	if x != nil {
+		return x.Websocket
+	}
+	return false
 }
 
 type GetCapabilitiesRequest struct {
@@ -1278,12 +1287,18 @@ func (x *InvokeRequest) GetTraceparent() string {
 }
 
 type LogLine struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Seq           uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
-	TimeMs        int64                  `protobuf:"varint,2,opt,name=time_ms,json=timeMs,proto3" json:"time_ms,omitempty"`
-	Level         string                 `protobuf:"bytes,3,opt,name=level,proto3" json:"level,omitempty"` // "info", "warn", "error"
-	Text          string                 `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
-	FunctionId    string                 `protobuf:"bytes,5,opt,name=function_id,json=functionId,proto3" json:"function_id,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	Seq        uint64                 `protobuf:"varint,1,opt,name=seq,proto3" json:"seq,omitempty"`
+	TimeMs     int64                  `protobuf:"varint,2,opt,name=time_ms,json=timeMs,proto3" json:"time_ms,omitempty"`
+	Level      string                 `protobuf:"bytes,3,opt,name=level,proto3" json:"level,omitempty"` // "debug", "info", "warn", "error"
+	Text       string                 `protobuf:"bytes,4,opt,name=text,proto3" json:"text,omitempty"`
+	FunctionId string                 `protobuf:"bytes,5,opt,name=function_id,json=functionId,proto3" json:"function_id,omitempty"`
+	// From the line's tag (D130): the isolate bootstrap starts each console and
+	// kild.log line with "\x1e" + JSON + "\x1f " naming its level, trace, span
+	// and attributes; the runner takes the tag out of text.
+	TraceId       string            `protobuf:"bytes,6,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"`                                                        // 32 hex; empty when the line was printed outside a trace
+	SpanId        string            `protobuf:"bytes,7,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`                                                           // 16 hex
+	Attrs         map[string]string `protobuf:"bytes,8,rep,name=attrs,proto3" json:"attrs,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // kild.log attributes
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1351,6 +1366,27 @@ func (x *LogLine) GetFunctionId() string {
 		return x.FunctionId
 	}
 	return ""
+}
+
+func (x *LogLine) GetTraceId() string {
+	if x != nil {
+		return x.TraceId
+	}
+	return ""
+}
+
+func (x *LogLine) GetSpanId() string {
+	if x != nil {
+		return x.SpanId
+	}
+	return ""
+}
+
+func (x *LogLine) GetAttrs() map[string]string {
+	if x != nil {
+		return x.Attrs
+	}
+	return nil
 }
 
 type InvokeResponse struct {
@@ -1711,11 +1747,451 @@ func (x *LogsResponse) GetNextSeq() uint64 {
 	return 0
 }
 
+type SocketOpen struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	Invoke          *InvokeRequest         `protobuf:"bytes,1,opt,name=invoke,proto3" json:"invoke,omitempty"`                                             // the handshake: a GET with the client's headers (no Sec-WebSocket-* ones)
+	Protocols       []string               `protobuf:"bytes,2,rep,name=protocols,proto3" json:"protocols,omitempty"`                                       // the client's subprotocols, in its order
+	MaxMessageBytes uint64                 `protobuf:"varint,3,opt,name=max_message_bytes,json=maxMessageBytes,proto3" json:"max_message_bytes,omitempty"` // a larger message from the function closes the session with 1009
+	DrainGraceMs    uint32                 `protobuf:"varint,4,opt,name=drain_grace_ms,json=drainGraceMs,proto3" json:"drain_grace_ms,omitempty"`          // after a redeploy, how long the old version keeps this session before closing it with 1012
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SocketOpen) Reset() {
+	*x = SocketOpen{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SocketOpen) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SocketOpen) ProtoMessage() {}
+
+func (x *SocketOpen) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SocketOpen.ProtoReflect.Descriptor instead.
+func (*SocketOpen) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *SocketOpen) GetInvoke() *InvokeRequest {
+	if x != nil {
+		return x.Invoke
+	}
+	return nil
+}
+
+func (x *SocketOpen) GetProtocols() []string {
+	if x != nil {
+		return x.Protocols
+	}
+	return nil
+}
+
+func (x *SocketOpen) GetMaxMessageBytes() uint64 {
+	if x != nil {
+		return x.MaxMessageBytes
+	}
+	return 0
+}
+
+func (x *SocketOpen) GetDrainGraceMs() uint32 {
+	if x != nil {
+		return x.DrainGraceMs
+	}
+	return 0
+}
+
+type SocketFrame struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Binary        bool                   `protobuf:"varint,1,opt,name=binary,proto3" json:"binary,omitempty"` // else text (UTF-8)
+	Data          []byte                 `protobuf:"bytes,2,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SocketFrame) Reset() {
+	*x = SocketFrame{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SocketFrame) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SocketFrame) ProtoMessage() {}
+
+func (x *SocketFrame) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SocketFrame.ProtoReflect.Descriptor instead.
+func (*SocketFrame) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *SocketFrame) GetBinary() bool {
+	if x != nil {
+		return x.Binary
+	}
+	return false
+}
+
+func (x *SocketFrame) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
+// SocketClose is a close in either direction. Codes 1005 (none given) and
+// 1006 (the connection dropped) are never sent on the wire, only reported.
+type SocketClose struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          uint32                 `protobuf:"varint,1,opt,name=code,proto3" json:"code,omitempty"`
+	Reason        string                 `protobuf:"bytes,2,opt,name=reason,proto3" json:"reason,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SocketClose) Reset() {
+	*x = SocketClose{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SocketClose) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SocketClose) ProtoMessage() {}
+
+func (x *SocketClose) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SocketClose.ProtoReflect.Descriptor instead.
+func (*SocketClose) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *SocketClose) GetCode() uint32 {
+	if x != nil {
+		return x.Code
+	}
+	return 0
+}
+
+func (x *SocketClose) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+type SocketRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Msg:
+	//
+	//	*SocketRequest_Open
+	//	*SocketRequest_Frame
+	//	*SocketRequest_Close
+	Msg           isSocketRequest_Msg `protobuf_oneof:"msg"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SocketRequest) Reset() {
+	*x = SocketRequest{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SocketRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SocketRequest) ProtoMessage() {}
+
+func (x *SocketRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SocketRequest.ProtoReflect.Descriptor instead.
+func (*SocketRequest) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *SocketRequest) GetMsg() isSocketRequest_Msg {
+	if x != nil {
+		return x.Msg
+	}
+	return nil
+}
+
+func (x *SocketRequest) GetOpen() *SocketOpen {
+	if x != nil {
+		if x, ok := x.Msg.(*SocketRequest_Open); ok {
+			return x.Open
+		}
+	}
+	return nil
+}
+
+func (x *SocketRequest) GetFrame() *SocketFrame {
+	if x != nil {
+		if x, ok := x.Msg.(*SocketRequest_Frame); ok {
+			return x.Frame
+		}
+	}
+	return nil
+}
+
+func (x *SocketRequest) GetClose() *SocketClose {
+	if x != nil {
+		if x, ok := x.Msg.(*SocketRequest_Close); ok {
+			return x.Close
+		}
+	}
+	return nil
+}
+
+type isSocketRequest_Msg interface {
+	isSocketRequest_Msg()
+}
+
+type SocketRequest_Open struct {
+	Open *SocketOpen `protobuf:"bytes,1,opt,name=open,proto3,oneof"` // first message
+}
+
+type SocketRequest_Frame struct {
+	Frame *SocketFrame `protobuf:"bytes,2,opt,name=frame,proto3,oneof"`
+}
+
+type SocketRequest_Close struct {
+	Close *SocketClose `protobuf:"bytes,3,opt,name=close,proto3,oneof"`
+}
+
+func (*SocketRequest_Open) isSocketRequest_Msg() {}
+
+func (*SocketRequest_Frame) isSocketRequest_Msg() {}
+
+func (*SocketRequest_Close) isSocketRequest_Msg() {}
+
+type SocketAccepted struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Protocol      string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"` // the subprotocol the function picked; "" for none
+	Headers       []*Header              `protobuf:"bytes,2,rep,name=headers,proto3" json:"headers,omitempty"`   // its 101 response's headers
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SocketAccepted) Reset() {
+	*x = SocketAccepted{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SocketAccepted) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SocketAccepted) ProtoMessage() {}
+
+func (x *SocketAccepted) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SocketAccepted.ProtoReflect.Descriptor instead.
+func (*SocketAccepted) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *SocketAccepted) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *SocketAccepted) GetHeaders() []*Header {
+	if x != nil {
+		return x.Headers
+	}
+	return nil
+}
+
+type SocketResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Msg:
+	//
+	//	*SocketResponse_Accepted
+	//	*SocketResponse_Refused
+	//	*SocketResponse_Frame
+	//	*SocketResponse_Close
+	Msg           isSocketResponse_Msg `protobuf_oneof:"msg"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SocketResponse) Reset() {
+	*x = SocketResponse{}
+	mi := &file_kild_function_v1_function_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SocketResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SocketResponse) ProtoMessage() {}
+
+func (x *SocketResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_function_v1_function_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SocketResponse.ProtoReflect.Descriptor instead.
+func (*SocketResponse) Descriptor() ([]byte, []int) {
+	return file_kild_function_v1_function_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *SocketResponse) GetMsg() isSocketResponse_Msg {
+	if x != nil {
+		return x.Msg
+	}
+	return nil
+}
+
+func (x *SocketResponse) GetAccepted() *SocketAccepted {
+	if x != nil {
+		if x, ok := x.Msg.(*SocketResponse_Accepted); ok {
+			return x.Accepted
+		}
+	}
+	return nil
+}
+
+func (x *SocketResponse) GetRefused() *InvokeResponse {
+	if x != nil {
+		if x, ok := x.Msg.(*SocketResponse_Refused); ok {
+			return x.Refused
+		}
+	}
+	return nil
+}
+
+func (x *SocketResponse) GetFrame() *SocketFrame {
+	if x != nil {
+		if x, ok := x.Msg.(*SocketResponse_Frame); ok {
+			return x.Frame
+		}
+	}
+	return nil
+}
+
+func (x *SocketResponse) GetClose() *SocketClose {
+	if x != nil {
+		if x, ok := x.Msg.(*SocketResponse_Close); ok {
+			return x.Close
+		}
+	}
+	return nil
+}
+
+type isSocketResponse_Msg interface {
+	isSocketResponse_Msg()
+}
+
+type SocketResponse_Accepted struct {
+	Accepted *SocketAccepted `protobuf:"bytes,1,opt,name=accepted,proto3,oneof"` // first message when the function accepted
+}
+
+type SocketResponse_Refused struct {
+	// First (and only) message when it did not: what it answered instead
+	// (status, headers, body, error). status 0: it could not be reached.
+	Refused *InvokeResponse `protobuf:"bytes,2,opt,name=refused,proto3,oneof"`
+}
+
+type SocketResponse_Frame struct {
+	Frame *SocketFrame `protobuf:"bytes,3,opt,name=frame,proto3,oneof"`
+}
+
+type SocketResponse_Close struct {
+	Close *SocketClose `protobuf:"bytes,4,opt,name=close,proto3,oneof"`
+}
+
+func (*SocketResponse_Accepted) isSocketResponse_Msg() {}
+
+func (*SocketResponse_Refused) isSocketResponse_Msg() {}
+
+func (*SocketResponse_Frame) isSocketResponse_Msg() {}
+
+func (*SocketResponse_Close) isSocketResponse_Msg() {}
+
 var File_kild_function_v1_function_proto protoreflect.FileDescriptor
 
 const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\n" +
-	"\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto\"\xee\x03\n" +
+	"\x1fkild/function/v1/function.proto\x12\x10kild.function.v1\x1a!kild/component/v1/component.proto\"\x8c\x04\n" +
 	"\fCapabilities\x12*\n" +
 	"\x04tier\x18\x01 \x01(\x0e2\x16.kild.function.v1.TierR\x04tier\x12\x1a\n" +
 	"\bruntimes\x18\x02 \x03(\tR\bruntimes\x125\n" +
@@ -1730,7 +2206,8 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	" \x03(\tR\tlanguages\x12\x1c\n" +
 	"\tavailable\x18\v \x01(\bR\tavailable\x12-\n" +
 	"\x12unavailable_reason\x18\f \x01(\tR\x11unavailableReason\x12\x18\n" +
-	"\apresets\x18\r \x03(\tR\apresets\"\x18\n" +
+	"\apresets\x18\r \x03(\tR\apresets\x12\x1c\n" +
+	"\twebsocket\x18\x0e \x01(\bR\twebsocket\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"]\n" +
 	"\x17GetCapabilitiesResponse\x12B\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1e.kild.function.v1.CapabilitiesR\fcapabilities\"4\n" +
@@ -1816,14 +2293,21 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\arequest\x18\x04 \x01(\v2\x1d.kild.function.v1.HttpRequestR\arequest\x12\x1d\n" +
 	"\n" +
 	"timeout_ms\x18\x05 \x01(\rR\ttimeoutMs\x12 \n" +
-	"\vtraceparent\x18\x06 \x01(\tR\vtraceparent\"\x7f\n" +
+	"\vtraceparent\x18\x06 \x01(\tR\vtraceparent\"\xa9\x02\n" +
 	"\aLogLine\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x17\n" +
 	"\atime_ms\x18\x02 \x01(\x03R\x06timeMs\x12\x14\n" +
 	"\x05level\x18\x03 \x01(\tR\x05level\x12\x12\n" +
 	"\x04text\x18\x04 \x01(\tR\x04text\x12\x1f\n" +
 	"\vfunction_id\x18\x05 \x01(\tR\n" +
-	"functionId\"\xd6\x01\n" +
+	"functionId\x12\x19\n" +
+	"\btrace_id\x18\x06 \x01(\tR\atraceId\x12\x17\n" +
+	"\aspan_id\x18\a \x01(\tR\x06spanId\x12:\n" +
+	"\x05attrs\x18\b \x03(\v2$.kild.function.v1.LogLine.AttrsEntryR\x05attrs\x1a8\n" +
+	"\n" +
+	"AttrsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xd6\x01\n" +
 	"\x0eInvokeResponse\x12\x16\n" +
 	"\x06status\x18\x01 \x01(\rR\x06status\x122\n" +
 	"\aheaders\x18\x02 \x03(\v2\x18.kild.function.v1.HeaderR\aheaders\x12\x12\n" +
@@ -1846,7 +2330,33 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x05limit\x18\x03 \x01(\rR\x05limit\"Z\n" +
 	"\fLogsResponse\x12/\n" +
 	"\x05lines\x18\x01 \x03(\v2\x19.kild.function.v1.LogLineR\x05lines\x12\x19\n" +
-	"\bnext_seq\x18\x02 \x01(\x04R\anextSeq*@\n" +
+	"\bnext_seq\x18\x02 \x01(\x04R\anextSeq\"\xb5\x01\n" +
+	"\n" +
+	"SocketOpen\x127\n" +
+	"\x06invoke\x18\x01 \x01(\v2\x1f.kild.function.v1.InvokeRequestR\x06invoke\x12\x1c\n" +
+	"\tprotocols\x18\x02 \x03(\tR\tprotocols\x12*\n" +
+	"\x11max_message_bytes\x18\x03 \x01(\x04R\x0fmaxMessageBytes\x12$\n" +
+	"\x0edrain_grace_ms\x18\x04 \x01(\rR\fdrainGraceMs\"9\n" +
+	"\vSocketFrame\x12\x16\n" +
+	"\x06binary\x18\x01 \x01(\bR\x06binary\x12\x12\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\"9\n" +
+	"\vSocketClose\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\rR\x04code\x12\x16\n" +
+	"\x06reason\x18\x02 \x01(\tR\x06reason\"\xb8\x01\n" +
+	"\rSocketRequest\x122\n" +
+	"\x04open\x18\x01 \x01(\v2\x1c.kild.function.v1.SocketOpenH\x00R\x04open\x125\n" +
+	"\x05frame\x18\x02 \x01(\v2\x1d.kild.function.v1.SocketFrameH\x00R\x05frame\x125\n" +
+	"\x05close\x18\x03 \x01(\v2\x1d.kild.function.v1.SocketCloseH\x00R\x05closeB\x05\n" +
+	"\x03msg\"`\n" +
+	"\x0eSocketAccepted\x12\x1a\n" +
+	"\bprotocol\x18\x01 \x01(\tR\bprotocol\x122\n" +
+	"\aheaders\x18\x02 \x03(\v2\x18.kild.function.v1.HeaderR\aheaders\"\x83\x02\n" +
+	"\x0eSocketResponse\x12>\n" +
+	"\baccepted\x18\x01 \x01(\v2 .kild.function.v1.SocketAcceptedH\x00R\baccepted\x12<\n" +
+	"\arefused\x18\x02 \x01(\v2 .kild.function.v1.InvokeResponseH\x00R\arefused\x125\n" +
+	"\x05frame\x18\x03 \x01(\v2\x1d.kild.function.v1.SocketFrameH\x00R\x05frame\x125\n" +
+	"\x05close\x18\x04 \x01(\v2\x1d.kild.function.v1.SocketCloseH\x00R\x05closeB\x05\n" +
+	"\x03msg*@\n" +
 	"\x04Tier\x12\x14\n" +
 	"\x10TIER_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fTIER_ISOLATE\x10\x01\x12\x10\n" +
@@ -1855,7 +2365,7 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x13TRIGGER_UNSPECIFIED\x10\x00\x12\x10\n" +
 	"\fTRIGGER_HTTP\x10\x01\x12\x14\n" +
 	"\x10TRIGGER_SCHEDULE\x10\x02\x12\x11\n" +
-	"\rTRIGGER_QUEUE\x10\x032\xc1\x04\n" +
+	"\rTRIGGER_QUEUE\x10\x032\x92\x05\n" +
 	"\x0fFunctionService\x12f\n" +
 	"\x0fGetCapabilities\x12(.kild.function.v1.GetCapabilitiesRequest\x1a).kild.function.v1.GetCapabilitiesResponse\x12Q\n" +
 	"\bValidate\x12!.kild.function.v1.ValidateRequest\x1a\".kild.function.v1.ValidateResponse\x12K\n" +
@@ -1863,7 +2373,8 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x06Invoke\x12\x1f.kild.function.v1.InvokeRequest\x1a .kild.function.v1.InvokeResponse\x12K\n" +
 	"\x06Remove\x12\x1f.kild.function.v1.RemoveRequest\x1a .kild.function.v1.RemoveResponse\x12E\n" +
 	"\x04List\x12\x1d.kild.function.v1.ListRequest\x1a\x1e.kild.function.v1.ListResponse\x12E\n" +
-	"\x04Logs\x12\x1d.kild.function.v1.LogsRequest\x1a\x1e.kild.function.v1.LogsResponseB;Z9github.com/lu2000luk/kild/gen/kild/function/v1;functionv1b\x06proto3"
+	"\x04Logs\x12\x1d.kild.function.v1.LogsRequest\x1a\x1e.kild.function.v1.LogsResponse\x12O\n" +
+	"\x06Socket\x12\x1f.kild.function.v1.SocketRequest\x1a .kild.function.v1.SocketResponse(\x010\x01B;Z9github.com/lu2000luk/kild/gen/kild/function/v1;functionv1b\x06proto3"
 
 var (
 	file_kild_function_v1_function_proto_rawDescOnce sync.Once
@@ -1878,7 +2389,7 @@ func file_kild_function_v1_function_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_function_v1_function_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_kild_function_v1_function_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
+var file_kild_function_v1_function_proto_msgTypes = make([]protoimpl.MessageInfo, 33)
 var file_kild_function_v1_function_proto_goTypes = []any{
 	(Tier)(0),                       // 0: kild.function.v1.Tier
 	(Trigger)(0),                    // 1: kild.function.v1.Trigger
@@ -1906,50 +2417,69 @@ var file_kild_function_v1_function_proto_goTypes = []any{
 	(*ListResponse)(nil),            // 23: kild.function.v1.ListResponse
 	(*LogsRequest)(nil),             // 24: kild.function.v1.LogsRequest
 	(*LogsResponse)(nil),            // 25: kild.function.v1.LogsResponse
-	nil,                             // 26: kild.function.v1.Manifest.EnvEntry
-	nil,                             // 27: kild.function.v1.ProcessPlan.EnvEntry
-	(*v1.Diagnostics)(nil),          // 28: kild.component.v1.Diagnostics
+	(*SocketOpen)(nil),              // 26: kild.function.v1.SocketOpen
+	(*SocketFrame)(nil),             // 27: kild.function.v1.SocketFrame
+	(*SocketClose)(nil),             // 28: kild.function.v1.SocketClose
+	(*SocketRequest)(nil),           // 29: kild.function.v1.SocketRequest
+	(*SocketAccepted)(nil),          // 30: kild.function.v1.SocketAccepted
+	(*SocketResponse)(nil),          // 31: kild.function.v1.SocketResponse
+	nil,                             // 32: kild.function.v1.Manifest.EnvEntry
+	nil,                             // 33: kild.function.v1.ProcessPlan.EnvEntry
+	nil,                             // 34: kild.function.v1.LogLine.AttrsEntry
+	(*v1.Diagnostics)(nil),          // 35: kild.component.v1.Diagnostics
 }
 var file_kild_function_v1_function_proto_depIdxs = []int32{
 	0,  // 0: kild.function.v1.Capabilities.tier:type_name -> kild.function.v1.Tier
 	1,  // 1: kild.function.v1.Capabilities.triggers:type_name -> kild.function.v1.Trigger
 	2,  // 2: kild.function.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.function.v1.Capabilities
 	5,  // 3: kild.function.v1.Manifest.files:type_name -> kild.function.v1.File
-	26, // 4: kild.function.v1.Manifest.env:type_name -> kild.function.v1.Manifest.EnvEntry
+	32, // 4: kild.function.v1.Manifest.env:type_name -> kild.function.v1.Manifest.EnvEntry
 	7,  // 5: kild.function.v1.Manifest.limits:type_name -> kild.function.v1.Limits
 	6,  // 6: kild.function.v1.Manifest.permissions:type_name -> kild.function.v1.Permissions
-	27, // 7: kild.function.v1.ProcessPlan.env:type_name -> kild.function.v1.ProcessPlan.EnvEntry
+	33, // 7: kild.function.v1.ProcessPlan.env:type_name -> kild.function.v1.ProcessPlan.EnvEntry
 	8,  // 8: kild.function.v1.ValidateRequest.manifest:type_name -> kild.function.v1.Manifest
-	28, // 9: kild.function.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	35, // 9: kild.function.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
 	8,  // 10: kild.function.v1.DeployRequest.manifest:type_name -> kild.function.v1.Manifest
 	10, // 11: kild.function.v1.DeployResponse.deployment:type_name -> kild.function.v1.Deployment
 	9,  // 12: kild.function.v1.DeployResponse.plan:type_name -> kild.function.v1.ProcessPlan
 	15, // 13: kild.function.v1.HttpRequest.headers:type_name -> kild.function.v1.Header
 	1,  // 14: kild.function.v1.InvokeRequest.trigger:type_name -> kild.function.v1.Trigger
 	16, // 15: kild.function.v1.InvokeRequest.request:type_name -> kild.function.v1.HttpRequest
-	15, // 16: kild.function.v1.InvokeResponse.headers:type_name -> kild.function.v1.Header
-	18, // 17: kild.function.v1.InvokeResponse.logs:type_name -> kild.function.v1.LogLine
-	10, // 18: kild.function.v1.ListResponse.deployments:type_name -> kild.function.v1.Deployment
-	18, // 19: kild.function.v1.LogsResponse.lines:type_name -> kild.function.v1.LogLine
-	3,  // 20: kild.function.v1.FunctionService.GetCapabilities:input_type -> kild.function.v1.GetCapabilitiesRequest
-	11, // 21: kild.function.v1.FunctionService.Validate:input_type -> kild.function.v1.ValidateRequest
-	13, // 22: kild.function.v1.FunctionService.Deploy:input_type -> kild.function.v1.DeployRequest
-	17, // 23: kild.function.v1.FunctionService.Invoke:input_type -> kild.function.v1.InvokeRequest
-	20, // 24: kild.function.v1.FunctionService.Remove:input_type -> kild.function.v1.RemoveRequest
-	22, // 25: kild.function.v1.FunctionService.List:input_type -> kild.function.v1.ListRequest
-	24, // 26: kild.function.v1.FunctionService.Logs:input_type -> kild.function.v1.LogsRequest
-	4,  // 27: kild.function.v1.FunctionService.GetCapabilities:output_type -> kild.function.v1.GetCapabilitiesResponse
-	12, // 28: kild.function.v1.FunctionService.Validate:output_type -> kild.function.v1.ValidateResponse
-	14, // 29: kild.function.v1.FunctionService.Deploy:output_type -> kild.function.v1.DeployResponse
-	19, // 30: kild.function.v1.FunctionService.Invoke:output_type -> kild.function.v1.InvokeResponse
-	21, // 31: kild.function.v1.FunctionService.Remove:output_type -> kild.function.v1.RemoveResponse
-	23, // 32: kild.function.v1.FunctionService.List:output_type -> kild.function.v1.ListResponse
-	25, // 33: kild.function.v1.FunctionService.Logs:output_type -> kild.function.v1.LogsResponse
-	27, // [27:34] is the sub-list for method output_type
-	20, // [20:27] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	34, // 16: kild.function.v1.LogLine.attrs:type_name -> kild.function.v1.LogLine.AttrsEntry
+	15, // 17: kild.function.v1.InvokeResponse.headers:type_name -> kild.function.v1.Header
+	18, // 18: kild.function.v1.InvokeResponse.logs:type_name -> kild.function.v1.LogLine
+	10, // 19: kild.function.v1.ListResponse.deployments:type_name -> kild.function.v1.Deployment
+	18, // 20: kild.function.v1.LogsResponse.lines:type_name -> kild.function.v1.LogLine
+	17, // 21: kild.function.v1.SocketOpen.invoke:type_name -> kild.function.v1.InvokeRequest
+	26, // 22: kild.function.v1.SocketRequest.open:type_name -> kild.function.v1.SocketOpen
+	27, // 23: kild.function.v1.SocketRequest.frame:type_name -> kild.function.v1.SocketFrame
+	28, // 24: kild.function.v1.SocketRequest.close:type_name -> kild.function.v1.SocketClose
+	15, // 25: kild.function.v1.SocketAccepted.headers:type_name -> kild.function.v1.Header
+	30, // 26: kild.function.v1.SocketResponse.accepted:type_name -> kild.function.v1.SocketAccepted
+	19, // 27: kild.function.v1.SocketResponse.refused:type_name -> kild.function.v1.InvokeResponse
+	27, // 28: kild.function.v1.SocketResponse.frame:type_name -> kild.function.v1.SocketFrame
+	28, // 29: kild.function.v1.SocketResponse.close:type_name -> kild.function.v1.SocketClose
+	3,  // 30: kild.function.v1.FunctionService.GetCapabilities:input_type -> kild.function.v1.GetCapabilitiesRequest
+	11, // 31: kild.function.v1.FunctionService.Validate:input_type -> kild.function.v1.ValidateRequest
+	13, // 32: kild.function.v1.FunctionService.Deploy:input_type -> kild.function.v1.DeployRequest
+	17, // 33: kild.function.v1.FunctionService.Invoke:input_type -> kild.function.v1.InvokeRequest
+	20, // 34: kild.function.v1.FunctionService.Remove:input_type -> kild.function.v1.RemoveRequest
+	22, // 35: kild.function.v1.FunctionService.List:input_type -> kild.function.v1.ListRequest
+	24, // 36: kild.function.v1.FunctionService.Logs:input_type -> kild.function.v1.LogsRequest
+	29, // 37: kild.function.v1.FunctionService.Socket:input_type -> kild.function.v1.SocketRequest
+	4,  // 38: kild.function.v1.FunctionService.GetCapabilities:output_type -> kild.function.v1.GetCapabilitiesResponse
+	12, // 39: kild.function.v1.FunctionService.Validate:output_type -> kild.function.v1.ValidateResponse
+	14, // 40: kild.function.v1.FunctionService.Deploy:output_type -> kild.function.v1.DeployResponse
+	19, // 41: kild.function.v1.FunctionService.Invoke:output_type -> kild.function.v1.InvokeResponse
+	21, // 42: kild.function.v1.FunctionService.Remove:output_type -> kild.function.v1.RemoveResponse
+	23, // 43: kild.function.v1.FunctionService.List:output_type -> kild.function.v1.ListResponse
+	25, // 44: kild.function.v1.FunctionService.Logs:output_type -> kild.function.v1.LogsResponse
+	31, // 45: kild.function.v1.FunctionService.Socket:output_type -> kild.function.v1.SocketResponse
+	38, // [38:46] is the sub-list for method output_type
+	30, // [30:38] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_kild_function_v1_function_proto_init() }
@@ -1957,13 +2487,24 @@ func file_kild_function_v1_function_proto_init() {
 	if File_kild_function_v1_function_proto != nil {
 		return
 	}
+	file_kild_function_v1_function_proto_msgTypes[27].OneofWrappers = []any{
+		(*SocketRequest_Open)(nil),
+		(*SocketRequest_Frame)(nil),
+		(*SocketRequest_Close)(nil),
+	}
+	file_kild_function_v1_function_proto_msgTypes[29].OneofWrappers = []any{
+		(*SocketResponse_Accepted)(nil),
+		(*SocketResponse_Refused)(nil),
+		(*SocketResponse_Frame)(nil),
+		(*SocketResponse_Close)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_function_v1_function_proto_rawDesc), len(file_kild_function_v1_function_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   26,
+			NumMessages:   33,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

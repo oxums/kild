@@ -770,7 +770,9 @@ export declare type WorkloadSpec = Message<"kild.container.v1.WorkloadSpec"> & {
    * Start from this checkpoint (CheckpointResponse.checkpoint.id) instead of
    * running the image's process: the workload resumes where the checkpointed
    * one was (create from snapshot). The spec must match the checkpointed
-   * workload's in image, architecture and mounts. Only sent to backends whose
+   * workload's in image, architecture, process (its argv) and mounts (gVisor
+   * restores only into an identical spec). Backends that keep the image digest
+   * with the checkpoint start that digest when the tag moved. Only sent to backends whose
    * capabilities.checkpoint is not NONE.
    *
    * @generated from field: string restore_from = 16;
@@ -864,6 +866,15 @@ export declare type Workload = Message<"kild.container.v1.Workload"> & {
    * @generated from field: kild.container.v1.ImagePull pull = 13;
    */
   pull?: ImagePull | undefined;
+
+  /**
+   * The image's own entrypoint then command (its config), whatever the spec
+   * runs instead. Empty when unknown. Terminals start it when it is a shell
+   * (CMD ["zsh"]), before the user's login shell.
+   *
+   * @generated from field: repeated string image_command = 14;
+   */
+  imageCommand: string[];
 };
 
 /**
@@ -1778,6 +1789,13 @@ export declare type CheckpointInfo = Message<"kild.container.v1.CheckpointInfo">
    * @generated from field: int64 duration_ms = 6;
    */
   durationMs: bigint;
+
+  /**
+   * the image the workload ran (sha256:…); empty when the backend does not know it
+   *
+   * @generated from field: string image_digest = 7;
+   */
+  imageDigest: string;
 };
 
 /**

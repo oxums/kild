@@ -8,16 +8,19 @@
 // empty state says and the server enforces; when it staged something, a
 // callout opens the review. Context menus on messages, chips and the header
 // carry the primary actions, which are also buttons. Springs from ui.motion.*.
+// Files dropped anywhere on the panel attach to the message (a dashed drop
+// zone shows while they are dragged over it, NN/g "Drag–and–Drop").
 import { useQuery } from "@tanstack/react-query";
-import { Copy, FileStack, History, Maximize2, MessageSquarePlus, Minimize2, Minus, MoreHorizontal, Pencil, Pin, PinOff, Reply, RotateCcw, ShieldCheck, Trash2, X } from "lucide-react";
+import { Copy, FileStack, History, Maximize2, MessageSquarePlus, Minimize2, Minus, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, Plus, Reply, RotateCcw, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, type Transition } from "motion/react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { runAction } from "@/actions/registry";
 import { useAppContext } from "@/app/context";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/sandboxes/actions";
+import { requestAddProvider } from "@/settings/ai/add-request";
 import { useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { Button, IconButton } from "@/ui/button";
@@ -26,14 +29,15 @@ import { useContextMenu } from "@/ui/context-menu";
 import { DropdownMenu } from "@/ui/dropdown";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
-import { assistantApi, type ConversationView } from "./api";
-import { AgentIcon } from "./AgentIcon";
+import { assistantApi, type Attachment, type ConversationView } from "./api";
+import { SentFiles } from "./AttachmentChips";
 import { ASSISTANT_BUTTON_ID } from "./AssistantButton";
 import { Composer } from "./Composer";
 import { changedDraft, suggestionsOf, type ItemUI } from "./logic";
 import { Markdown } from "./Markdown";
-import { ToolChip } from "./ToolChip";
-import { closeAssistant, forget, loadConversation, newConversation, openAssistant, qks, renamed, send, setMinimized, toggleExpanded, useAssistant } from "./store";
+import { Thinking } from "./Thinking";
+import { ToolStack } from "./ToolChip";
+import { attachFiles, closeAssistant, forget, loadConversation, newConversation, openAssistant, qks, renamed, send, setDragging, setMinimized, toggleExpanded, useAssistant } from "./store";
 
 function useWhere() {
   const c = useAppContext();
@@ -111,63 +115,81 @@ function usePanelSpring(reduce: boolean): Transition {
  * Where the top bar's agent button is, and the window's size, live ("left,bottom,vw,vh"
  * as a string so the snapshot is stable): the panel drops down from the button.
  */
-function useAnchor(): { left: number; top: number; vw: number; vh: number } {
+function useAnchor(): { left: number; top: number; vw: number; vh: number; cx: number; cy: number } {
   const snap = useSyncExternalStore(
     (f) => (window.addEventListener("resize", f), () => window.removeEventListener("resize", f)),
     () => {
       const r = document.getElementById(ASSISTANT_BUTTON_ID)?.getBoundingClientRect();
-      return `${r?.left ?? window.innerWidth},${r?.bottom ?? 48},${window.innerWidth},${window.innerHeight}`;
+      return `${r?.left ?? window.innerWidth},${r?.bottom ?? 48},${window.innerWidth},${window.innerHeight},${r ? r.left + r.width / 2 : window.innerWidth},${r ? r.top + r.height / 2 : 24}`;
     },
   );
-  const [left, top, vw, vh] = snap.split(",").map(Number) as [number, number, number, number];
-  return { left, top, vw, vh };
+  const [left, top, vw, vh, cx, cy] = snap.split(",").map(Number) as [number, number, number, number, number, number];
+  return { left, top, vw, vh, cx, cy };
 }
 
-function Message({ it, prev, last, streaming, onRetry, onQuote }: { it: ItemUI; prev?: ItemUI; last: boolean; streaming: boolean; onRetry(text: string): void; onQuote(text: string): void }) {
+function Message({ it, prev, last, streaming, onRetry, onQuote }: { it: ItemUI; prev?: ItemUI; last: boolean; streaming: boolean; onRetry(text: string, files?: Attachment[]): void; onQuote(text: string): void }) {
   const spring = useSpring("bouncy");
   const ask = prev?.role === "user" ? prev.text : "";
+  const askFiles = prev?.role === "user" ? prev.attachments : undefined;
   const entries = (): MenuEntry[] => [
     { kind: "item", label: "Copy text", icon: Copy, disabled: it.text ? false : "Nothing to copy", onSelect: () => copy(it.text, "Text") },
     { kind: "item", label: "Reply to this", icon: Reply, disabled: it.text ? false : "Nothing to quote", onSelect: () => onQuote(it.text) },
     it.role === "user"
-      ? { kind: "item", label: "Ask again", icon: RotateCcw, disabled: streaming ? "Wait for the answer" : false, onSelect: () => onRetry(it.text) }
-      : { kind: "item", label: "Answer again", icon: RotateCcw, disabled: streaming ? "Wait for the answer" : ask ? false : "No question to ask again", onSelect: () => onRetry(ask) },
+      ? { kind: "item", label: "Ask again", icon: RotateCcw, disabled: streaming ? "Wait for the answer" : false, onSelect: () => onRetry(it.text, it.attachments) }
+      : { kind: "item", label: "Answer again", icon: RotateCcw, disabled: streaming ? "Wait for the answer" : ask || askFiles?.length ? false : "No question to ask again", onSelect: () => onRetry(ask, askFiles) },
   ];
   const menu = useContextMenu(entries);
   if (it.role === "user") {
     return (
-      <motion.div initial={{ opacity: 0, y: 8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring} style={{ originX: 1 }} className="flex justify-end" onContextMenu={menu}>
-        <div className="max-w-[85%] rounded-[12px] bg-surface-3 px-3 py-2 whitespace-pre-wrap text-fg">{it.text}</div>
+      <motion.div initial={{ opacity: 0, y: 8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring} style={{ originX: 1 }} className="flex flex-col items-end gap-1.5" onContextMenu={menu}>
+        {!!it.attachments?.length && <SentFiles files={it.attachments} />}
+        {it.text && <div className="max-w-[85%] rounded-[12px] bg-surface-3 px-3 py-2 whitespace-pre-wrap text-fg">{it.text}</div>}
       </motion.div>
     );
   }
   const busy = last && streaming;
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="group/msg space-y-2" onContextMenu={menu}>
-      {it.tools.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {it.tools.map((t) => (
-            <ToolChip key={t.id} t={t} />
-          ))}
-        </div>
-      )}
+      {it.tools.length > 0 && <ToolStack tools={it.tools} done={!busy} tookMs={it.tookMs} />}
       {it.text && (
         <div className="leading-[1.6] text-fg">
           <Markdown text={it.text} />
         </div>
       )}
-      {busy && !it.text && it.tools.every((t) => !t.pending) && <span className="inline-block size-1.5 animate-pulse rounded-full bg-fg-subtle" aria-label="Thinking" />}
-      {it.error && (
-        <div role="alert" className="rounded-[10px] border border-crashed/30 bg-crashed/[0.08] px-2.5 py-1.5 text-[12px] text-crashed">
-          {it.error}
-        </div>
-      )}
+      {/* The whole answer long (as tall as the action row that replaces it), so its shimmer never restarts and tool calls show on it. */}
+      {busy && <Thinking tools={it.tools} />}
+      {it.error &&
+        (it.errorCode === "no_provider" ? (
+          <div role="alert" className="flex items-center gap-2 rounded-[10px] border border-line bg-tint/[0.04] py-1.5 pr-1.5 pl-2.5 text-[12px] text-fg">
+            <span className="flex-1">You must add a provider first</span>
+            <Button size="xs" variant="primary" icon={Plus} onClick={() => {
+                requestAddProvider();
+                void router.navigate({ to: "/settings", search: { section: "AI" } });
+              }}>
+              Add provider
+            </Button>
+          </div>
+        ) : (
+          <div role="alert" className="rounded-[10px] border border-crashed/30 bg-crashed/[0.08] px-2.5 py-1.5 text-[12px] text-crashed">
+            {it.error}
+          </div>
+        ))}
       {/* Always the same height once the reply is done, so nothing below moves. */}
       {!busy && it.text && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={spring} className="-ml-1.5 flex gap-0.5 text-fg-subtle [&_button]:size-7 [&_svg]:size-[14px]">
           <IconButton label="Copy" icon={Copy} size="icon-sm" onClick={() => copy(it.text, "Text")} />
-          <IconButton label="Answer again" icon={RotateCcw} size="icon-sm" disabled={!ask || streaming} onClick={() => onRetry(ask)} />
+          <IconButton label="Answer again" icon={RotateCcw} size="icon-sm" disabled={(!ask && !askFiles?.length) || streaming} onClick={() => onRetry(ask, askFiles)} />
           <IconButton label="Reply to this" icon={Reply} size="icon-sm" onClick={() => onQuote(it.text)} />
+          {it.model && (
+            <button
+              type="button"
+              title="The model that answered. Click to copy its id."
+              onClick={() => copy(it.model ?? "", "Model id")}
+              className="ml-auto h-5! w-auto! max-w-48 truncate self-center rounded-full px-2 font-mono text-[11px] leading-5 text-fg-subtle transition-[color,background-color] duration-150 hover:bg-tint/[0.06] hover:text-fg-muted"
+            >
+              {it.model}
+            </button>
+          )}
         </motion.div>
       )}
     </motion.div>
@@ -184,6 +206,8 @@ export function AssistantPanel() {
   const suggestions = suggestionsOf(useSetting("ui.assistant.suggestions"));
   const reduce = useReduce();
   const pop = usePanelSpring(reduce);
+  const openScale = useSetting("ui.motion.app_open_scale");
+  const speed = useSetting("ui.motion.speed");
   const anchor = useAnchor();
   const status = useQuery({ queryKey: qks.status(w.environmentId, w.projectId), queryFn: () => assistantApi.status(w), staleTime: 30_000, enabled: s.open });
   const list = useQuery({ queryKey: qks.list, queryFn: () => assistantApi.list(), staleTime: 30_000, enabled: s.open });
@@ -199,6 +223,8 @@ export function AssistantPanel() {
   }, [s.items]);
 
   const problem = status.data?.problem || (status.data && !status.data.assistant ? "The assistant is turned off here. Turn on assistant.enabled in Settings → AI." : "");
+  const model = status.data?.models?.find((m) => m.id === status.data?.model);
+  const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
   const disabled: string | false = problem ? "Set up a model provider first" : false;
   const current = list.data?.find((v) => v.id === s.conversationId);
   const lastUser = [...s.items].reverse().find((i) => i.role === "user");
@@ -216,7 +242,6 @@ export function AssistantPanel() {
     { kind: "submenu", label: "Recent chats", icon: History, items: recentEntries(list.data ?? [], s.conversationId) },
     { kind: "separator" },
     { kind: "item", label: "Delete chat…", icon: Trash2, danger: true, disabled: s.conversationId ? false : "Nothing to delete", onSelect: () => void deleteConversation({ id: s.conversationId!, title }) },
-    ...(status.data?.model ? [{ kind: "separator" as const }, { kind: "label" as const, label: `Model: ${status.data.model}` }] : []),
   ];
   const headerMenu = useContextMenu(headerEntries);
 
@@ -240,16 +265,51 @@ export function AssistantPanel() {
       {s.open && !s.minimized && (
         <motion.aside
           key="assistant"
-          initial={{ opacity: 0, y: reduce ? 0 : -8, scale: reduce ? 1 : 0.94, ...size }}
-          animate={{ opacity: 1, y: 0, scale: 1, ...size }}
-          exit={{ opacity: 0, y: reduce ? 0 : -6, scale: reduce ? 1 : 0.96, transition: { duration: 0.1 } }}
+          // Grows out of the agent button's centre and shrinks back into it, like a macOS app opening.
+          initial={{ opacity: 0, scale: reduce ? 1 : openScale, filter: reduce ? "blur(0px)" : "blur(6px)", ...size }}
+          animate={{ opacity: 1, scale: 1, filter: "blur(0px)", ...size }}
+          exit={{ opacity: 0, scale: reduce ? 1 : openScale, filter: reduce ? "blur(0px)" : "blur(4px)", transition: { duration: (reduce ? 0.1 : 0.2) / speed, ease: [0.4, 0, 1, 1] } }}
           transition={pop}
-          // Grows out of the agent button.
-          style={{ top, left, originX: Math.min(1, Math.max(0, (anchor.left + 18 - left) / size.width)), originY: 0 }}
+          style={{ top, left, transformOrigin: `${anchor.cx - left}px ${anchor.cy - top}px` }}
           onKeyDown={(e) => e.key === "Escape" && !e.defaultPrevented && closeAssistant()}
+          onDragEnter={(e) => hasFiles(e) && !problem && setDragging(true)}
+          onDragOver={(e) => {
+            if (!hasFiles(e) || problem) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "copy";
+            setDragging(true);
+          }}
+          onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDragging(false)}
+          onDrop={(e) => {
+            setDragging(false);
+            if (!hasFiles(e) || problem) return;
+            e.preventDefault();
+            attachFiles(e.dataTransfer.files);
+          }}
           aria-label="Assistant"
           className="fixed z-40 flex flex-col overflow-hidden rounded-[16px] bg-surface text-[13px] shadow-float"
         >
+          <AnimatePresence>
+            {s.dragging && (
+              <motion.div
+                key="drop"
+                initial={{ opacity: 0, scale: reduce ? 1 : 0.97 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: reduce ? 1 : 0.98, transition: { duration: 0.12 } }}
+                transition={pop}
+                // Under the pointer the whole time it is over the panel; events pass through to the panel.
+                className="pointer-events-none absolute inset-1.5 z-20 grid place-items-center rounded-[13px] border-2 border-dashed border-accent/60 bg-surface/85 backdrop-blur-sm"
+              >
+                <div className="flex flex-col items-center gap-1.5 text-center">
+                  <motion.span initial={{ y: reduce ? 0 : 6 }} animate={{ y: 0 }} transition={pop} className="grid size-10 place-items-center rounded-full bg-accent/[0.12] text-accent">
+                    <Paperclip size={18} aria-hidden />
+                  </motion.span>
+                  <span className="text-[13.5px] font-semibold text-fg">Drop to attach</span>
+                  <span className="text-[12px] text-fg-subtle">Images, PDFs, Word and text files</span>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <header className="flex h-12 shrink-0 items-center gap-1 pr-2 pl-4" onContextMenu={headerMenu}>
             {renaming ? (
               <input
@@ -297,16 +357,6 @@ export function AssistantPanel() {
             )}
             {s.items.length === 0 && !problem && (
               <div className="flex min-h-full flex-col justify-end gap-3 pb-1">
-                <div className="flex flex-col items-center gap-2 pb-2 text-center">
-                  <span className="grid size-10 place-items-center rounded-full bg-accent/[0.12] text-accent">
-                    <AgentIcon size={20} aria-hidden />
-                  </span>
-                  <div className="text-[14px] font-semibold text-fg">{c.envId ? "What should we work on?" : "Ask about your projects"}</div>
-                  <div className="flex items-center gap-1.5 text-[12px] text-fg-subtle" title="It acts as you through a credential that can read and stage, never apply. The server refuses anything else.">
-                    <ShieldCheck size={12} className="text-live" aria-hidden />
-                    Stages changes for your review, never applies them
-                  </div>
-                </div>
                 <div className="flex flex-col gap-1">
                   {suggestions.map((q, i) => (
                     <motion.button
@@ -332,7 +382,7 @@ export function AssistantPanel() {
                 prev={s.items[i - 1]}
                 last={i === s.items.length - 1}
                 streaming={s.streaming}
-                onRetry={(text) => void send(text, w)}
+                onRetry={(text, files) => void send(text, w, files ?? [])}
                 onQuote={quote}
               />
             ))}
@@ -358,12 +408,12 @@ export function AssistantPanel() {
 
           {lastUser && !s.streaming && s.items[s.items.length - 1]?.error && (
             <div className="px-3 pb-1.5">
-              <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => send(lastUser.text, w)}>
+              <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => send(lastUser.text, w, lastUser.attachments ?? [])}>
                 Try again
               </Button>
             </div>
           )}
-          <Composer disabled={disabled} where={w} />
+          <Composer disabled={disabled} where={w} model={model?.id ?? status.data?.model} inputs={model?.inputs} />
         </motion.aside>
       )}
     </AnimatePresence>

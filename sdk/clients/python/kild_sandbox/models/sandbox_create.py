@@ -28,13 +28,17 @@ T = TypeVar("T", bound="SandboxCreate")
 class SandboxCreate:
     """ 
         Attributes:
-            cpu (float | Unset): vCPUs. Default: sandbox.cpu.default; at most sandbox.cpu.max.
-            env (SandboxCreateEnv | Unset): Environment variables of its main process and every command.
+            cpu (float | Unset): vCPUs. Default: sandbox.cpu.default (with snapshot: the snapshot's); at most
+                sandbox.cpu.max.
+            env (SandboxCreateEnv | Unset): Environment variables of its main process and every command. With snapshot:
+                every command gets them, but the restored main process keeps the environment it was saved with.
             image (str | Unset): Image to start from. Default: sandbox.image. Ignored with snapshot.
-            memory_bytes (int | Unset): Default: sandbox.memory.default; at most sandbox.memory.max.
+            memory_bytes (int | Unset): Default: sandbox.memory.default (with snapshot: the snapshot's, and never less); at
+                most sandbox.memory.max.
             metadata (SandboxCreateMetadata | Unset): Your own key/values, returned as given.
             name (str | Unset): Display name. Default: the id's last characters.
-            network (SandboxCreateNetwork | Unset): Default: sandbox.network.
+            network (SandboxCreateNetwork | Unset): Default: sandbox.network (with snapshot: the snapshot's; a snapshot
+                saved with none cannot start networked, nor the other way round).
             snapshot (str | Unset): Start from this snapshot instead: its memory and files, exactly as they were.
             timeout_seconds (int | Unset): Lifetime before sandbox.timeout_action. Default: sandbox.timeout; at most
                 sandbox.timeout_max.

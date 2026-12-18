@@ -102,3 +102,51 @@ export async function wakeNow(envId: string, id: string): Promise<void> {
     if (before) patchStatus(envId, id, { message: before.message });
   }
 }
+
+/** Asks before pausing: it stops serving until someone resumes it. */
+export function confirmPause(envId: string, id: string): Promise<boolean> {
+  const name = nameOf(envId, id);
+  return confirm({
+    title: `Pause ${name}?`,
+    body: "It stops serving until you resume it: requests get a “Paused” page, schedules are skipped and queue messages wait. New deploys build but stay paused until you resume.",
+    confirmLabel: "Pause",
+    danger: true,
+  });
+}
+
+/** Pauses without asking (the caller confirmed); resolves when the replicas have stopped. */
+export async function pause(envId: string, id: string): Promise<void> {
+  const name = nameOf(envId, id);
+  try {
+    putDeployment(await runtime.pause(id));
+    toast({
+      title: `${name} is paused`,
+      description: "It serves a “Paused” page until you resume it. New deploys stay paused too.",
+      action: { label: "Resume", onClick: () => void resumeNow(envId, id) },
+    });
+  } catch (e) {
+    toast({ title: `Couldn't pause ${name}`, description: errorText(e), tone: "danger" });
+  }
+}
+
+export async function pauseNow(envId: string, id: string): Promise<void> {
+  if (await confirmPause(envId, id)) await pause(envId, id);
+}
+
+export async function resumeNow(envId: string, id: string): Promise<void> {
+  const name = nameOf(envId, id);
+  const before = resource(envId, id)?.status;
+  // "Resuming…" at once; the call answers only once it serves.
+  patchStatus(envId, id, { message: "Resuming: you asked it to" });
+  const t0 = Date.now();
+  try {
+    const d = await toast.promise(runtime.resume(id), {
+      loading: `Resuming ${name}…`,
+      success: (up) => ({ title: `${name} is running again`, description: up.message || `Serving again after ${duration(Date.now() - t0)}.` }),
+      error: (e) => ({ title: `Couldn't resume ${name}`, description: errorText(e) }),
+    });
+    putDeployment(d);
+  } catch {
+    if (before) patchStatus(envId, id, { message: before.message });
+  }
+}

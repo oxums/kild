@@ -38,13 +38,15 @@ import (
 	"github.com/lu2000luk/kild/plugins/ingress/internal/base"
 	"github.com/lu2000luk/kild/plugins/internal/reclaim"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 // Flavor is one router.
 type Flavor struct {
 	ID, DisplayName, Description, Icon string
-	Binary                             string   // default command
-	Templates                          embed.FS // templates/<file>.tmpl
+	Binary                             string              // default command
+	Requirement                        require.Requirement // how to install Binary (D114)
+	Templates                          embed.FS            // templates/<file>.tmpl
 	Funcs                              template.FuncMap
 	Router                             string // the decision service's dialect: nginx, traefik or envoy
 	Fields, Actions                    []string
@@ -74,6 +76,7 @@ type Config struct {
 	ACMEEmail        string   `json:"acmeEmail"`
 	ACMECA           string   `json:"acmeCa"`
 	InternalSuffixes []string `json:"internalSuffixes"`
+	PlainHTTP        []string `json:"plainHttpSuffixes"`
 	ResponderPort    int      `json:"responderPort"`
 	StatusMillis     int      `json:"statusMillis"`
 	Backlog          int      `json:"backlog"`
@@ -109,6 +112,8 @@ func (f *Flavor) Schema() []byte {
     "acmeCa": {"type": "string", "default": "https://acme-v02.api.letsencrypt.org/directory", "title": "ACME directory", "x-ui": {"group": "Certificates", "order": 22, "advanced": true}},
     "internalSuffixes": {"type": "array", "items": {"type": "string"}, "default": [".localhost", ".internal", ".local", ".test", ".home.arpa"], "title": "Internal suffixes",
       "description": "Names ending in these get a self-signed certificate, never ACME.", "x-ui": {"group": "Certificates", "order": 23, "widget": "tags", "advanced": true}},
+    "plainHttpSuffixes": {"type": "array", "items": {"type": "string"}, "default": [".localhost"], "title": "Also over plain HTTP",
+      "description": "Names ending in these are served over plain HTTP too, with no redirect to HTTPS, so they open before their certificate is trusted. Browsers treat http://*.localhost as a secure context. Empty: always redirect.", "x-ui": {"group": "Certificates", "order": 24, "widget": "tags", "advanced": true}},
     "responderPort": {"type": "integer", "default": 0, "minimum": 0, "maximum": 65535, "title": "Decision service port",
       "description": "Loopback port of Kild's rule and maintenance decisions. 0: any free port.", "x-ui": {"group": "Advanced", "order": 30, "advanced": true}},
     "statusMillis": {"type": "integer", "default": 1000, "minimum": 100, "maximum": 60000, "title": "Status refresh", "x-ui": {"group": "Advanced", "order": 31, "unit": "ms", "advanced": true}},
@@ -170,7 +175,8 @@ func (r *Router) Plugin() *sdk.Plugin {
 			ID: r.f.ID, Kind: "ingress", Role: "router", Version: "0.1.0", DisplayName: r.f.DisplayName, Icon: r.f.Icon,
 			Description: r.f.Description, Contracts: map[string][]string{"ingress": {"1.0"}},
 			InstanceSchema: r.f.Schema(), ConfigVersion: 1, LiveReload: true,
-			Provides: []string{"tls.auto", "tls.provided", "websockets", "templates"},
+			Provides:     []string{"tls.auto", "tls.provided", "websockets", "templates"},
+			Requirements: []require.Requirement{r.f.Requirement},
 		},
 		Configure: r.configure,
 		Mount: func(mux *http.ServeMux, opts ...connect.HandlerOption) {
@@ -350,7 +356,7 @@ func seed(dir string, builtin embed.FS) error {
 // Render renders a table into files (name → content) that live in dir.
 func (r *Router) Render(s *ingressv1.RouteSnapshot, dir string) (map[string][]byte, Model, error) {
 	c := r.cfg.Get()
-	m := Model{HTTPPort: c.HTTPPort, HTTPSPort: c.HTTPSPort, Bind: c.BindHost, AccessLog: r.accessLog(), StateDir: dir}
+	m := Model{HTTPPort: c.HTTPPort, HTTPSPort: c.HTTPSPort, Bind: c.BindHost, AccessLog: r.accessLog(), StateDir: dir, PlainSuffixes: c.PlainHTTP}
 	r.mu.Lock()
 	if r.responder != nil {
 		m.Responder = r.responder.Addr().String()
@@ -437,7 +443,7 @@ func (r *Router) Apply(ctx context.Context, s *ingressv1.RouteSnapshot) error {
 	switch {
 	case c.Manage:
 		if _, err := exec.LookPath(bin); err != nil {
-			return fmt.Errorf("%q is not installed (or not on PATH): install %s (Debian or Ubuntu: apt-get install %s), set \"Command\" to its full path, or turn off \"Run the router\" and run it yourself", bin, r.f.DisplayName, filepath.Base(r.f.Binary))
+			return fmt.Errorf("%q is not installed (or not on PATH). %s; or set \"Command\" to its full path, or turn off \"Run the router\" and run it yourself", bin, r.f.Requirement.Fix())
 		}
 		running := r.proc.running()
 		r.proc.ensure(r.f.Run(c, bin, dir), time.Duration(max(1, c.RestartSeconds))*time.Second)

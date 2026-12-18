@@ -18,7 +18,7 @@ import { Button, IconButton } from "@/ui/button";
 import { Sheet } from "@/ui/dialog";
 import { Input } from "@/ui/input";
 import { Tabs } from "@/ui/tabs";
-import { Tip } from "@/ui/tooltip";
+import { Tip, Truncated } from "@/ui/tooltip";
 import { useBackupsLive } from "./live";
 import { backupable, explainSchedule, isStale, METHOD_LABEL, restoreOpen, restoreTone, stepsOf, STEP_LABEL, subjectOf, testRunning, until, type Subject } from "./logic";
 import * as ops from "./ops";
@@ -195,7 +195,7 @@ function RestoreList({ subject }: { subject: Subject }) {
                 Into <span className="text-fg">{r.targetResourceName}</span>
                 {r.targetEnvironmentId !== subject.envId && <span className="text-fg-subtle"> (other environment)</span>}
               </span>
-              <span className="truncate text-2xs text-fg-subtle">{r.state === "failed" ? (r.error?.what ?? "failed") : cur ? (STEP_LABEL[cur.name] ?? cur.name) : r.state}</span>
+              <Truncated className="text-2xs text-fg-subtle">{r.state === "failed" ? (r.error?.what ?? "failed") : cur ? (STEP_LABEL[cur.name] ?? cur.name) : r.state}</Truncated>
               <span className="w-14 text-right font-mono text-2xs text-fg-subtle tabular">{ago(r.updatedAt)}</span>
             </button>
           </li>

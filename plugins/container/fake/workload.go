@@ -217,6 +217,11 @@ func (w *workload) logs(from, to int64, limit int) []*containerv1.LogEntry {
 		}
 	}
 	if end > 0 {
+		if at, oom := w.exitAt(); at == end && !oom && end >= from && w.hint("lastWords") != "" {
+			for _, l := range strings.Split(w.hint("lastWords"), "\n") { // its dying words, on stderr
+				out = append(out, &containerv1.LogEntry{TimeMs: end, Stream: containerv1.LogStream_LOG_STREAM_STDERR, Text: l})
+			}
+		}
 		if w.oom(time.UnixMilli(to)) {
 			sys(end, "Killed: out of memory (exit code 137)")
 		} else {

@@ -22,7 +22,8 @@ const theme = EditorView.theme({
   ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.55" },
   ".cm-content": { caretColor: "var(--color-accent)", padding: "8px 0" },
   ".cm-cursor": { borderLeftColor: "var(--color-accent)", borderLeftWidth: "2px" },
-  ".cm-gutters": { backgroundColor: "transparent", color: "var(--color-fg-faint)", border: "none" },
+  // Opaque (the card's surface): the gutter stays put while code scrolls sideways under it.
+  ".cm-gutters": { backgroundColor: "var(--color-surface)", color: "var(--color-fg-faint)", border: "none" },
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--color-fg-muted)" },
   ".cm-activeLine": { backgroundColor: "color-mix(in oklab, var(--color-tint) 4%, transparent)" },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection": { backgroundColor: "color-mix(in oklab, var(--color-accent) 24%, transparent) !important" },

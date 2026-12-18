@@ -27,6 +27,9 @@ type Pages struct {
 	Maintenance   string `json:"maintenance,omitempty" doc:"Maintenance mode is on (503)."`
 	Building      string `json:"building,omitempty" doc:"Nothing serves yet and a deployment is on its way (503); {{state}} is Waiting, Building or Deploying."`
 	Failed        string `json:"failed,omitempty" doc:"Nothing serves, nothing is on its way and the newest deploy failed (503)."`
+	Offline       string `json:"offline,omitempty" doc:"A sandbox's exposed port while the sandbox is paused (503); it answers again once resumed (D126)."`
+	Crashed       string `json:"crashed,omitempty" doc:"Nothing serves, nothing is on its way and the newest deployment crashed: it exited while starting, or its restarts gave up (503)."`
+	Paused        string `json:"paused,omitempty" doc:"The service's deployment is paused: stopped until someone resumes it (503)."`
 }
 
 // PagePlaceholders are the placeholders a page may use.
@@ -40,13 +43,14 @@ func (p Pages) Merge(def Pages) Pages {
 		}
 		return b
 	}
-	return Pages{pick(p.UpstreamError, def.UpstreamError), pick(p.Deploying, def.Deploying), pick(p.Waking, def.Waking), pick(p.Maintenance, def.Maintenance), pick(p.Building, def.Building), pick(p.Failed, def.Failed)}
+	return Pages{pick(p.UpstreamError, def.UpstreamError), pick(p.Deploying, def.Deploying), pick(p.Waking, def.Waking), pick(p.Maintenance, def.Maintenance), pick(p.Building, def.Building), pick(p.Failed, def.Failed), pick(p.Offline, def.Offline),
+		pick(p.Crashed, def.Crashed), pick(p.Paused, def.Paused)}
 }
 
 // ValidatePages checks sizes and placeholders.
 func ValidatePages(p Pages, maxBytes int) error {
 	var errs Errors
-	for name, v := range map[string]string{"upstreamError": p.UpstreamError, "deploying": p.Deploying, "waking": p.Waking, "maintenance": p.Maintenance, "building": p.Building, "failed": p.Failed} {
+	for name, v := range map[string]string{"upstreamError": p.UpstreamError, "deploying": p.Deploying, "waking": p.Waking, "maintenance": p.Maintenance, "building": p.Building, "failed": p.Failed, "offline": p.Offline, "crashed": p.Crashed, "paused": p.Paused} {
 		if maxBytes > 0 && len(v) > maxBytes {
 			errs = append(errs, Error{"/" + name, fmt.Sprintf("the page is %d bytes; at most %d (router.pages.max_bytes). Move images and styles to a URL", len(v), maxBytes)})
 		}
@@ -98,6 +102,10 @@ func StateTitle(state string) string {
 		return "Starting"
 	case "failed": // the deploy failed page
 		return "Deploy failed"
+	case "crashed":
+		return "Crashed"
+	case "paused":
+		return "Paused"
 	}
 	return "Waiting" // queued, or waiting on dependencies or an approval
 }
@@ -218,9 +226,9 @@ const foot = "{{status}} · request {{request_id}}"
 const DefaultAccent = "#8f86f7"
 
 // BuiltinPages are Kild's default pages. retry: the error pages (not
-// responding, starting, waking, maintenance, deploy failed) count down and
-// check again (router.pages.auto_retry; deploy failed only with
-// router.pages.failed_retry); the building page always does.
+// responding, starting, waking, maintenance, deploy failed, crashed, paused)
+// count down and check again (router.pages.auto_retry; deploy failed, crashed
+// and paused only with their router.pages.*_retry); the building page always does.
 func BuiltinPages(retry bool) Pages {
 	return Pages{
 		UpstreamError: builtin("upstream-error", "Not responding", "{{service}} did not answer in time or refused the connection. Try again in a moment; if it keeps happening, its owner can check the service's logs in Kild.", foot, retry),
@@ -229,7 +237,23 @@ func BuiltinPages(retry bool) Pages {
 		Maintenance:   builtin("maintenance", "Under maintenance", "{{service}} is down for maintenance and will be back shortly.", foot, retry),
 		Building:      builtin("building", "{{state}}", "", "", true),
 		Failed:        builtin("failed", "Deploy failed", "The latest deploy of {{service}} failed, and no earlier deployment is running. Its owner can open the deploy's logs in Kild to see why, then deploy again.", foot, retry),
+		Offline:       builtin("offline", "Offline", "{{service}} is paused, so nothing answers here right now. This page checks again by itself; its owner can resume it in Kild (Sandboxes › Resume).", foot, retry),
+		Crashed:       builtin("crashed", "Crashed", "{{service}} stopped: its process exited and was not restarted, and no earlier deployment is running. Its owner can open its logs in Kild to see why, then deploy again.", foot, retry),
+		Paused:        builtin("paused", "Paused", "{{service}} is paused, so nothing answers here right now. It answers again once its owner resumes it in Kild.", foot, retry),
 	}
+}
+
+// DownAnswer is what programs get where a route's failed_html would go to a
+// browser (state: RoutePages.failed_state): a JSON body and a plain-text one
+// naming host, the same on every router.
+func DownAnswer(state, host string) (jsonBody, text string) {
+	switch state {
+	case "crashed":
+		return `{"error":"crashed"}`, "Kild: " + host + " has no running deployment: it crashed. Its owner can open its logs in Kild and deploy again.\n"
+	case "paused":
+		return `{"error":"paused"}`, "Kild: " + host + " is paused. It answers again once its owner resumes it in Kild.\n"
+	}
+	return `{"error":"deploy_failed"}`, "Kild: " + host + " has no running deployment: its latest deploy failed. Its owner can open the deploy's logs in Kild and deploy again.\n"
 }
 
 // NotFoundPage is the page for a host no route claims. {{host}} is left for

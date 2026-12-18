@@ -12,7 +12,7 @@ This is the heart of Kild. Everything else is built on it, so it is designed and
 | `e` | Egress | Project or resource | `direct`, `gateway`, `ts`, `cf` |
 | `b` | Builder | Resource | `dockerfile`, `railpack`, `gh`, `nixpacks` (legacy) |
 | `bc` | Build cache | Project or resource | `local`, `registry`, `s3`, `none` |
-| `f` | Function runner | Resource | `source`, `oci`, `workerd`, `deno`, `wasm` and presets |
+| `f` | Function runner | Resource | `source`, `oci`, `workerd`, `deno`, `wasm` (P4, WASI HTTP components on Wasmtime, D123) and presets |
 | `s` | Bucket storage | Bucket | `local`, `s3`, `r2`, `hf` |
 | `v` | Volume driver | Volume | `dir`, `btrfs`, `zfs`, `image`, `nfs`, `csi` |
 | `g` | Source provider | Resource | `github`, `gitlab`, `gitea`, `git`, `upload` |
@@ -37,7 +37,7 @@ Each kind has one Protobuf package, for example `kild.container.v1`. All run mod
 | **Drop-in package** | A `.kpkg` file (a tar holding the manifest, `SHA256SUMS`, an optional minisign signature and per-platform binaries) placed in the drop-in folder (`component.packages.dir`) or uploaded. The host verifies it, unpacks it and runs it in process mode (D99). | "Put a file in a folder and it loads." |
 | **Native library** | A `.so`/`.dll`/`.dylib` exporting a small C ABI (named, versioned exports exchanging Protobuf buffers; `sdk/native/kild_component.h`), shipped in a `.kpkg` with `run.mode: native`. A separate **shim host** process (`kild-shim`) loads it and exposes the normal contract (D99). | Authors who want to ship a library, in any language with a C ABI. Admin-only. |
 | **External** | A remote HTTPS endpoint, or several, speaking the same contract with mutual TLS or a bearer token. The host load-balances and health-checks them. | Shared or hosted components. |
-| **WASM** (P4) | A `.wasm` component run in a sandbox. | Untrusted third-party components that are pure logic. |
+| **WASM** (P4) | A `.wasm` component run in a sandbox. It is meant to reuse the Wasmtime host crate of the `f/wasm` runner (D123, roadmap phase W5). This is separate from `f/wasm` itself, which runs user functions rather than Kild components. | Untrusted third-party components that are pure logic. |
 
 A native library is never loaded into `kild server` or `kild agent`. It lives in the shim host, so a crash is a component crash, not a platform crash.
 
@@ -47,7 +47,7 @@ Every component implements:
 
 | Call | Purpose |
 |---|---|
-| `GetInfo` | Id, version, contract versions supported, capabilities, both config schemas |
+| `GetInfo` | Id, version, contract versions supported, capabilities, both config schemas, the host programs it needs (requirements, D114) |
 | `ValidateConfig` | Authoritative validation; errors returned by JSON-pointer path |
 | `Configure` | Receives the instance config, with secrets resolved |
 | `TestConfig` | "Test connection" button |
@@ -109,6 +109,32 @@ Components contribute configuration UI by declaring it. They do not ship UI code
 Every contract has a typed capabilities message. Examples for a container backend: `isolation: process | sandbox | vm`, `exec.tty`, `checkpoint: none | fs | memory`, `live_update`, `volume_kinds`, `network: netns | tap | foreign`, `host_ports`, `gpu`.
 
 Each contract also has a `Validate` call that takes the thing about to be applied and returns errors, warnings and the fields the component will ignore. The UI shows these before the user deploys. Manifests declare `requires` and `provides` between kinds, so an incompatible pairing (an ingress that needs a network feature the active network lacks) is refused when the binding is chosen.
+
+## Host requirements (built, D114)
+
+A component that runs a program on its host declares it in `GetInfo` (`requirements`, `kild.component.v1.Requirement`), so Kild can show the exact install command before anyone hits the error. In Go: `sdk.Info.Requirements` with `sdk/go/require`; Kild's own declarations are in `plugins/hostreq`.
+
+| Field | Meaning |
+|---|---|
+| `name`, `why` | What to install and what the component uses it for (for an optional one: which settings need it) |
+| `binaries` | Any one of these on PATH meets it (`["crun", "runc"]`) |
+| `paths` | Also found here off PATH, where the component looks too (`~/.local/bin/nixpacks`, `/sbin/mount.nfs`) |
+| `version_args`, `min_version` | Optional version check: `<binary> <version_args>`, first `x.y[.z]` in the output, compared numerically |
+| `optional` | Only some configurations need it; it never counts as missing |
+| `docs_url` | The official install page |
+| `recipes` | `InstallRecipe`s, in order of preference |
+
+An `InstallRecipe` is one complete shell line (prerequisites, signing key, repository, `apt-get update`, install), never "first enable X, then": `id`, `label`, the os-release `ID`/`ID_LIKE` values (`os`), `goos` and `arch` it fits, the `manager` it runs (one of `require.Managers`), `command`, `needs_root` (true whenever it uses sudo; `require.Lint` checks) and `docs_url`.
+
+**Choosing.** The host reads `/etc/os-release` and which managers are on PATH, then picks the first recipe that fits the OS family, GOOS and architecture and whose manager exists; if none has its manager, the first that fits. So list distribution packages first, generic scripts last, RHEL-family recipes before Fedora ones and Ubuntu ones before Debian ones.
+
+**Checking.** Where the component runs: on the server's host, or for the components the kild agent runs (`agent.HostSide`) through `kild.agent.v1.CheckRequirements`, which only describes the agent's own components and looks their declared programs up. Results are cached for `component.requirements.cache_ttl`; version checks time out after `component.requirements.version_timeout`.
+
+**API.** `GET /v1/components/catalog` carries a report per component (`requirements`: host, host facts, missing count, each requirement met or not with the chosen recipe and the others, and per recipe `runnable` or `notRunnable` with why); `GET /v1/components/{id}` carries the instance's; `GET /v1/components/catalog/requirements?component=&fresh=true` checks one again.
+
+**Running a recipe** (`POST /v1/components/catalog/requirements/install`, NDJSON output) is for admins and only for a declared recipe picked by id that needs no root, fits the server's host, has its manager, for a component the server itself runs, while Kild does not run as root and the program is missing (and `component.requirements.install` is on). It runs `sh -c` as the server's user in its own process group, non-interactive, one at a time, at most `component.requirements.install_timeout`, output cut at `component.requirements.install_output`, audited as `component.requirement.install` before it starts, and ends with the requirement checked again. Everything else is refused with 409 saying why and what to run instead.
+
+**Errors.** A component's own error for a missing program ends with `Requirement.Fix()`: the same complete command, chosen for the host it runs on.
 
 ## Lifecycle
 

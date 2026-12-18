@@ -27,6 +27,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -336,6 +337,23 @@ func (a *Agent) put(ctx context.Context, name, componentID string, cfg json.RawM
 		return a.host.Update(ctx, s.ID, component.UpdateRequest{Config: merged})
 	}
 	return a.host.Create(ctx, component.CreateRequest{ID: "agent-" + name, Component: componentID, Name: name, Config: merged})
+}
+
+// defaultNames are the instances ensureDefaults creates: deployments bind to them, so they can't be deleted.
+var defaultNames = []string{"container", "dir", "bridge"}
+
+// del stops and deletes the instance called name (one added from Settings → Components, such as c/gvisor).
+func (a *Agent) del(ctx context.Context, name string) error {
+	if slices.Contains(defaultNames, name) {
+		return fmt.Errorf("%q is one of the agent's default instances and deployments run on it, so it can't be deleted. Reconfigure it instead", name)
+	}
+	putMu.Lock()
+	defer putMu.Unlock()
+	s, ok := a.instanceByName(name)
+	if !ok {
+		return fmt.Errorf("the agent runs no instance called %q (kild agent status lists them)", name)
+	}
+	return a.host.Delete(ctx, s.ID)
 }
 
 func mergeConfig(defaults, over json.RawMessage) (json.RawMessage, error) {

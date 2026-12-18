@@ -20,6 +20,33 @@ export type Conflict = {
     resourceId?: string;
 };
 
+export type Defaults = {
+    cpu: number;
+    image: string;
+    memoryBytes: number;
+    /**
+     * sandbox.image.more_presets: images listed under View other presets.
+     */
+    morePresets: Array<ImagePreset> | null;
+    network: string;
+    /**
+     * sandbox.image.presets: images offered in one click.
+     */
+    presets: Array<ImagePreset> | null;
+    timeoutSeconds: number;
+};
+
+export type Dependent = {
+    /**
+     * What it waits for: started, healthy or completed (empty: healthy).
+     */
+    condition?: string;
+    icon?: Icon;
+    id: string;
+    kind: string;
+    name: string;
+};
+
 export type ErrorDetail = {
     /**
      * Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id'
@@ -141,6 +168,26 @@ export type FileView = {
     variable?: string;
 };
 
+export type Icon = {
+    color?: string;
+    kind?: string;
+    value?: string;
+};
+
+export type ImagePreset = {
+    image: string;
+    name: string;
+};
+
+export type ListeningPort = {
+    exposed: boolean;
+    /**
+     * Only on 127.0.0.1 or ::1: the router cannot reach it. Make the app listen on 0.0.0.0 (e.g. --host 0.0.0.0).
+     */
+    loopback: boolean;
+    port: number;
+};
+
 export type MkdirInBody = {
     /**
      * Create missing parents too (mkdir -p).
@@ -165,6 +212,25 @@ export type Mount = {
     volumeId?: string;
 };
 
+export type PortExpose = {
+    /**
+     * Also serve it on this custom domain (CNAME it to the generated host).
+     */
+    domain?: string;
+    /**
+     * The port the app listens on inside the sandbox (on 0.0.0.0 or ::, not 127.0.0.1).
+     */
+    port: number;
+    /**
+     * Default: sandbox.ports.visibility (private).
+     */
+    public?: boolean;
+    /**
+     * Publish it through router, an n/cf instance (a name under its wildcard, through Cloudflare Tunnel) or an n/ts instance (a Tailscale Service on your tailnet). Default: net.publish.sandbox_ports, else net.publish.via. Exposing an exposed port again with another via moves it.
+     */
+    via?: string;
+};
+
 export type Problem = {
     /**
      * Stable machine-readable error code, e.g. not_found, conflict, confirmation_required.
@@ -174,6 +240,10 @@ export type Problem = {
      * For changeset conflicts: each clashing JSON Pointer with base, head and mine values.
      */
     conflicts?: Array<Conflict> | null;
+    /**
+     * For has_dependents: the resources that wait for the one being deleted (dependsOn).
+     */
+    dependents?: Array<Dependent> | null;
     /**
      * A human-readable explanation specific to this occurrence of the problem.
      */
@@ -265,6 +335,10 @@ export type Sandbox = {
     name: string;
     network: 'isolated' | 'private' | 'none';
     pausedAt?: string;
+    /**
+     * Its exposed ports (POST /v1/sandboxes/{id}/ports).
+     */
+    ports?: Array<SandboxPort> | null;
     projectId: string;
     state: 'creating' | 'running' | 'pausing' | 'paused' | 'resuming' | 'stopped' | 'failed';
     /**
@@ -276,11 +350,11 @@ export type Sandbox = {
 
 export type SandboxCreate = {
     /**
-     * vCPUs. Default: sandbox.cpu.default; at most sandbox.cpu.max.
+     * vCPUs. Default: sandbox.cpu.default (with snapshot: the snapshot's); at most sandbox.cpu.max.
      */
     cpu?: number;
     /**
-     * Environment variables of its main process and every command.
+     * Environment variables of its main process and every command. With snapshot: every command gets them, but the restored main process keeps the environment it was saved with.
      */
     env?: {
         [key: string]: string;
@@ -290,7 +364,7 @@ export type SandboxCreate = {
      */
     image?: string;
     /**
-     * Default: sandbox.memory.default; at most sandbox.memory.max.
+     * Default: sandbox.memory.default (with snapshot: the snapshot's, and never less); at most sandbox.memory.max.
      */
     memoryBytes?: number;
     /**
@@ -304,7 +378,7 @@ export type SandboxCreate = {
      */
     name?: string;
     /**
-     * Default: sandbox.network.
+     * Default: sandbox.network (with snapshot: the snapshot's; a snapshot saved with none cannot start networked, nor the other way round).
      */
     network?: 'isolated' | 'private' | 'none' | '';
     /**
@@ -359,7 +433,170 @@ export type SandboxExecResult = {
 };
 
 export type SandboxList = {
+    /**
+     * What a create that names nothing gets here (sandbox.image, sandbox.cpu.default, sandbox.memory.default, sandbox.network, sandbox.timeout).
+     */
+    defaults: Defaults;
     items: Array<Sandbox> | null;
+};
+
+export type SandboxListening = {
+    items: Array<ListeningPort> | null;
+};
+
+export type SandboxMetrics = {
+    /**
+     * Cores in use.
+     */
+    cpu: Array<number> | null;
+    /**
+     * Disk bytes/s read.
+     */
+    ioRead: Array<number> | null;
+    /**
+     * Disk bytes/s written.
+     */
+    ioWrite: Array<number> | null;
+    /**
+     * It reported stats within telemetry.live.max_age.
+     */
+    live: boolean;
+    /**
+     * Memory in use, bytes.
+     */
+    mem: Array<number> | null;
+    /**
+     * Its memory limit, bytes (0: not reported yet).
+     */
+    memLimit: number;
+    /**
+     * Processes and threads.
+     */
+    pids: Array<number> | null;
+    /**
+     * Why there is no history, and what to do.
+     */
+    reason?: string;
+    /**
+     * Network bytes/s received.
+     */
+    rx: Array<number> | null;
+    /**
+     * Sample times, ms since epoch (120 over the range).
+     */
+    t: Array<number> | null;
+    /**
+     * Network bytes/s sent.
+     */
+    tx: Array<number> | null;
+};
+
+export type SandboxPort = {
+    createdAt: string;
+    createdBy?: string;
+    /**
+     * A custom domain that serves it too. It needs a CNAME record to host; the router gets its certificate as for a service's custom domain.
+     */
+    domain?: string;
+    /**
+     * What the router reported when it was last provisioned.
+     */
+    error?: string;
+    /**
+     * Its generated host: sandbox.ports.host_pattern under the base of the publisher it was made for (via).
+     */
+    host: string;
+    /**
+     * What is wrong and how to fix it, or what it waits for.
+     */
+    message?: string;
+    port: number;
+    /**
+     * false: requests need the sandbox's access token.
+     */
+    public: boolean;
+    /**
+     * The router (ingress instance) that serves it.
+     */
+    router: string;
+    /**
+     * ready: the router serves it. paused: the sandbox is paused and the URL shows an Offline page. provisioning: it opens once the sandbox runs.
+     */
+    state: 'provisioning' | 'ready' | 'paused' | 'error';
+    /**
+     * https://<host>.
+     */
+    url: string;
+    /**
+     * The publisher its host was made for (D126): router, or an n/cf or n/ts instance id. Empty: router (made before D126).
+     */
+    via?: string;
+};
+
+export type SandboxPortExposed = {
+    /**
+     * Private ports: send it in the X-Kild-Access-Token header.
+     */
+    accessToken?: string;
+    createdAt: string;
+    createdBy?: string;
+    /**
+     * A custom domain that serves it too. It needs a CNAME record to host; the router gets its certificate as for a service's custom domain.
+     */
+    domain?: string;
+    /**
+     * What the router reported when it was last provisioned.
+     */
+    error?: string;
+    /**
+     * Its generated host: sandbox.ports.host_pattern under the base of the publisher it was made for (via).
+     */
+    host: string;
+    /**
+     * What is wrong and how to fix it, or what it waits for.
+     */
+    message?: string;
+    /**
+     * The URL to open in a browser: for a private port it carries ?kild_token=, which sets a cookie and lets that browser in.
+     */
+    openUrl: string;
+    port: number;
+    /**
+     * false: requests need the sandbox's access token.
+     */
+    public: boolean;
+    /**
+     * The router (ingress instance) that serves it.
+     */
+    router: string;
+    /**
+     * ready: the router serves it. paused: the sandbox is paused and the URL shows an Offline page. provisioning: it opens once the sandbox runs.
+     */
+    state: 'provisioning' | 'ready' | 'paused' | 'error';
+    /**
+     * https://<host>.
+     */
+    url: string;
+    /**
+     * The publisher its host was made for (D126): router, or an n/cf or n/ts instance id. Empty: router (made before D126).
+     */
+    via?: string;
+};
+
+export type SandboxPortList = {
+    /**
+     * Private ports let in requests with this in the X-Kild-Access-Token header, or browsers that opened <url>?kild_token=<this> once (it sets a cookie).
+     */
+    accessToken?: string;
+    /**
+     * sandbox.ports.visibility is public: a port exposed without public is public.
+     */
+    defaultPublic: boolean;
+    items: Array<SandboxPort> | null;
+    /**
+     * sandbox.ports.max_per_sandbox.
+     */
+    max: number;
 };
 
 export type SandboxSnapshot = {
@@ -373,6 +610,10 @@ export type SandboxSnapshot = {
      */
     id: string;
     image: string;
+    /**
+     * The image it was saved with (sha256:…), which a sandbox started from it runs even when the tag moved. Empty when the backend did not report it (older snapshots).
+     */
+    imageDigest?: string;
     memoryBytes: number;
     name: string;
     network: string;
@@ -469,9 +710,9 @@ export type CreateSandboxData = {
     };
     query?: {
         /**
-         * Answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated.
+         * true: answer once it runs (or failed to start). false: answer at once with state creating; follow sandbox.updated.
          */
-        wait?: boolean;
+        wait?: 'true' | 'false';
     };
     url: '/v1/environments/{id}/sandboxes';
 };
@@ -981,6 +1222,38 @@ export type ExecSandboxStreamResponses = {
 
 export type ExecSandboxStreamResponse = ExecSandboxStreamResponses[keyof ExecSandboxStreamResponses];
 
+export type SandboxMetricsData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * How far back.
+         */
+        range?: '1m' | '5m' | '10m' | '30m' | '1h';
+    };
+    url: '/v1/sandboxes/{id}/metrics';
+};
+
+export type SandboxMetricsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SandboxMetricsError = SandboxMetricsErrors[keyof SandboxMetricsErrors];
+
+export type SandboxMetricsResponses = {
+    /**
+     * OK
+     */
+    200: SandboxMetrics;
+};
+
+export type SandboxMetricsResponse = SandboxMetricsResponses[keyof SandboxMetricsResponses];
+
 export type PauseSandboxData = {
     body?: never;
     path: {
@@ -1010,6 +1283,121 @@ export type PauseSandboxResponses = {
 };
 
 export type PauseSandboxResponse = PauseSandboxResponses[keyof PauseSandboxResponses];
+
+export type ListSandboxPortsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/ports';
+};
+
+export type ListSandboxPortsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSandboxPortsError = ListSandboxPortsErrors[keyof ListSandboxPortsErrors];
+
+export type ListSandboxPortsResponses = {
+    /**
+     * OK
+     */
+    200: SandboxPortList;
+};
+
+export type ListSandboxPortsResponse = ListSandboxPortsResponses[keyof ListSandboxPortsResponses];
+
+export type ExposeSandboxPortData = {
+    body: PortExpose;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/ports';
+};
+
+export type ExposeSandboxPortErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ExposeSandboxPortError = ExposeSandboxPortErrors[keyof ExposeSandboxPortErrors];
+
+export type ExposeSandboxPortResponses = {
+    /**
+     * OK
+     */
+    200: SandboxPortExposed;
+};
+
+export type ExposeSandboxPortResponse = ExposeSandboxPortResponses[keyof ExposeSandboxPortResponses];
+
+export type ListSandboxListeningPortsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/ports/listening';
+};
+
+export type ListSandboxListeningPortsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSandboxListeningPortsError = ListSandboxListeningPortsErrors[keyof ListSandboxListeningPortsErrors];
+
+export type ListSandboxListeningPortsResponses = {
+    /**
+     * OK
+     */
+    200: SandboxListening;
+};
+
+export type ListSandboxListeningPortsResponse = ListSandboxListeningPortsResponses[keyof ListSandboxListeningPortsResponses];
+
+export type UnexposeSandboxPortData = {
+    body?: never;
+    path: {
+        id: string;
+        port: number;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/ports/{port}';
+};
+
+export type UnexposeSandboxPortErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UnexposeSandboxPortError = UnexposeSandboxPortErrors[keyof UnexposeSandboxPortErrors];
+
+export type UnexposeSandboxPortResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type UnexposeSandboxPortResponse = UnexposeSandboxPortResponses[keyof UnexposeSandboxPortResponses];
 
 export type ResumeSandboxData = {
     body: TimeoutInBody;

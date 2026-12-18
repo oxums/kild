@@ -50,6 +50,9 @@ type logMeta struct {
 	attrs  map[string]string // structured fields
 	labels map[string]string // extra record labels (project, replica)
 	app    bool              // the workload's own output (logs.markers.scope kild ignores its markers)
+	trace  string            // the line's trace and span ids ("" = read from the text: traceOf)
+	span   string
+	each   []logMeta // per line, one per text, instead of the above (a function's tagged output, D130)
 }
 
 type logBuffer struct {
@@ -106,12 +109,14 @@ func (b *logBuffer) appendAt(resourceID, deploymentID, stream string, at time.Ti
 		r = &logRing{}
 		b.res[resourceID] = r
 	}
-	level, stderrLevel := normLevel(m.level), ""
-	if level == "" {
-		stderrLevel = config.UILogsStderrLevel.Get(b.cfg, config.Instance)
-	}
+	stderrLevel := config.UILogsStderrLevel.Get(b.cfg, config.Instance)
 	out := make([]*livev1.LogLine, 0, len(texts))
-	for _, t := range texts {
+	for i, t := range texts {
+		lm := m
+		if i < len(m.each) {
+			lm = m.each[i]
+		}
+		level := normLevel(lm.level)
 		r.next = max(uint64(now.UnixMicro()), r.next+1)
 		l := &livev1.LogLine{Seq: r.next, TimeMs: at.UnixMilli(), Stream: stream, Text: t, DeploymentId: deploymentID, Level: level}
 		if markers {
@@ -120,7 +125,9 @@ func (b *logBuffer) appendAt(resourceID, deploymentID, stream string, at time.Ti
 		if level == "" {
 			l.Level = detectLevel(stream, l.Text, stderrLevel)
 		}
-		l.TraceId, l.SpanId = traceOf(t)
+		if l.TraceId, l.SpanId = lm.trace, lm.span; l.TraceId == "" {
+			l.TraceId, l.SpanId = traceOf(t)
+		}
 		r.lines = append(r.lines, l)
 		out = append(out, l)
 	}
@@ -129,8 +136,12 @@ func (b *logBuffer) appendAt(resourceID, deploymentID, stream string, at time.Ti
 	}
 	b.mu.Unlock()
 	if b.ship != nil {
-		for _, l := range out {
-			b.ship(resourceID, l, m)
+		for i, l := range out {
+			lm := m
+			if i < len(m.each) {
+				lm = m.each[i]
+			}
+			b.ship(resourceID, l, lm)
 		}
 	}
 	b.bus.PublishEphemeral(domain.Event{Topic: domain.TopicResourceLogs(resourceID), Kind: "logs", SubjectID: resourceID, Time: now,

@@ -4,7 +4,15 @@
 
 Kild is a modular, self-hosted deployment platform in the style of Railway. Every subsystem (runtime, network, ingress, builds, storage, telemetry) is a swappable component behind a published contract, and several components of the same kind can run at once. It ships as one static Go binary with the web UI embedded, and runs on Linux.
 
-Status: Phase 0 (foundations). The plan is in [docs/](docs/README.md).
+## Install
+
+On a 64-bit Linux host with systemd:
+
+```sh
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
+```
+
+It checks the host, verifies the signed release, sets up the services and prints a one-time setup link. Kild then keeps itself up to date: stable releases install automatically (patch releases by default, `update.auto`) once they have been out for 48 hours. Every option: [Install](site/src/content/docs/getting-started/install.mdx), [Updating](site/src/content/docs/guides/updating.mdx).
 
 ## Quickstart (development)
 

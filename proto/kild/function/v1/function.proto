@@ -42,6 +42,14 @@ service FunctionService {
   rpc List(ListRequest) returns (ListResponse);
   // Recent runtime output of one function (console lines, crashes).
   rpc Logs(LogsRequest) returns (LogsResponse);
+  // Isolate tier (capabilities.websocket): one WebSocket session with a
+  // deployed function. The first request is open (the handshake as an HTTP
+  // request); the first response is accepted, or refused with what the
+  // function answered instead of 101. Then frames flow both ways until a
+  // close in either direction; the runner ends the stream after it sends
+  // close. A new version of the function closes the old one's sessions with
+  // 1012 after open.drain_grace_ms.
+  rpc Socket(stream SocketRequest) returns (stream SocketResponse);
 }
 
 enum Tier {
@@ -75,6 +83,8 @@ message Capabilities {
   string unavailable_reason = 12;
   // f/source presets ("node", "bun", "python"); empty for other runners.
   repeated string presets = 13;
+  // Socket is implemented: functions can accept WebSockets.
+  bool websocket = 14;
 }
 
 message GetCapabilitiesRequest {}
@@ -187,9 +197,15 @@ message InvokeRequest {
 message LogLine {
   uint64 seq = 1;
   int64 time_ms = 2;
-  string level = 3; // "info", "warn", "error"
+  string level = 3; // "debug", "info", "warn", "error"
   string text = 4;
   string function_id = 5;
+  // From the line's tag (D130): the isolate bootstrap starts each console and
+  // kild.log line with "\x1e" + JSON + "\x1f " naming its level, trace, span
+  // and attributes; the runner takes the tag out of text.
+  string trace_id = 6; // 32 hex; empty when the line was printed outside a trace
+  string span_id = 7; // 16 hex
+  map<string, string> attrs = 8; // kild.log attributes
 }
 
 message InvokeResponse {
@@ -224,4 +240,47 @@ message LogsRequest {
 message LogsResponse {
   repeated LogLine lines = 1;
   uint64 next_seq = 2; // pass as after_seq
+}
+
+message SocketOpen {
+  InvokeRequest invoke = 1; // the handshake: a GET with the client's headers (no Sec-WebSocket-* ones)
+  repeated string protocols = 2; // the client's subprotocols, in its order
+  uint64 max_message_bytes = 3; // a larger message from the function closes the session with 1009
+  uint32 drain_grace_ms = 4; // after a redeploy, how long the old version keeps this session before closing it with 1012
+}
+
+message SocketFrame {
+  bool binary = 1; // else text (UTF-8)
+  bytes data = 2;
+}
+
+// SocketClose is a close in either direction. Codes 1005 (none given) and
+// 1006 (the connection dropped) are never sent on the wire, only reported.
+message SocketClose {
+  uint32 code = 1;
+  string reason = 2;
+}
+
+message SocketRequest {
+  oneof msg {
+    SocketOpen open = 1; // first message
+    SocketFrame frame = 2;
+    SocketClose close = 3;
+  }
+}
+
+message SocketAccepted {
+  string protocol = 1; // the subprotocol the function picked; "" for none
+  repeated Header headers = 2; // its 101 response's headers
+}
+
+message SocketResponse {
+  oneof msg {
+    SocketAccepted accepted = 1; // first message when the function accepted
+    // First (and only) message when it did not: what it answered instead
+    // (status, headers, body, error). status 0: it could not be reached.
+    InvokeResponse refused = 2;
+    SocketFrame frame = 3;
+    SocketClose close = 4;
+  }
 }

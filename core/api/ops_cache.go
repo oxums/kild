@@ -60,8 +60,14 @@ type cacheState struct {
 }
 
 // SetRegistry hands the embedded registry (nil when it is off) to the cache
-// operations; call it before Start.
-func (s *Server) SetRegistry(r *registry.Registry) { s.cache.reg = r }
+// operations and to functions that read their fetched code out of built
+// images (D121); call it before Start.
+func (s *Server) SetRegistry(r *registry.Registry) {
+	s.cache.reg = r
+	if s.fn != nil && r != nil {
+		s.fn.ImageFiles = r.ImageFiles
+	}
+}
 
 func (s *Server) initCache() {
 	if s.dataDir != "" {

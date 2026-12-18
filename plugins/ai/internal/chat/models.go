@@ -33,6 +33,23 @@ type listed struct {
 	Reasoning *struct {
 		SupportedEfforts []string `json:"supported_efforts"`
 	} `json:"reasoning"`
+	Architecture *struct {
+		InputModalities []string `json:"input_modalities"` // OpenRouter: text, image, file, audio, video
+	} `json:"architecture"`
+}
+
+// inputs maps OpenRouter's input modalities onto models.dev's names ("file" is PDF input).
+func inputs(modalities []string) []string {
+	out := []string{}
+	for _, m := range modalities {
+		if m == "file" {
+			m = "pdf"
+		}
+		if !slices.Contains(out, m) {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // list asks GET {base}/models and merges what the built-in list knows.
@@ -82,6 +99,9 @@ func (a *adapter) list(ctx context.Context, c *Config, key string) ([]kit.Model,
 				}
 			}
 		}
+		if l.Architecture != nil && l.Architecture.InputModalities != nil {
+			m.Inputs = inputs(l.Architecture.InputModalities)
+		}
 		if l.Pricing != nil && *c.ShowPricing {
 			m.Note = price(l.Pricing.Prompt, l.Pricing.Completion)
 		}
@@ -95,8 +115,8 @@ func (a *adapter) list(ctx context.Context, c *Config, key string) ([]kit.Model,
 			if r.m.Effort == nil {
 				r.m.Effort = b.Effort
 			}
-			if b.Note != "" && (l.Pricing == nil || r.m.Note == l.OwnedBy) { // the table's price over an owner name
-				r.m.Note = b.Note
+			if r.m.Inputs == nil {
+				r.m.Inputs = b.Inputs
 			}
 		}
 		rows = append(rows, r)

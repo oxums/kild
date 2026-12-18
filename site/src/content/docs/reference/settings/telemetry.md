@@ -321,7 +321,7 @@ How often a workload's CPU, memory and network are written to the telemetry stor
 | | |
 |---|---|
 | Type | `duration` (milliseconds) |
-| Default | `10000` |
+| Default | `5000` |
 | Unit | ms |
 | Range | 1000 – 3.6e+06 |
 | Scopes | instance |

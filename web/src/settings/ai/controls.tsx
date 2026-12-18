@@ -1,6 +1,6 @@
-// The AI setting rows' controls (def.widget): provider picker, model combobox
-// and effort segments. They sit in the normal setting rows, so search, deep
-// links, reset, scope badges and context menus keep working.
+// The AI settings' controls (def.widget): provider picker, model combobox and
+// effort segments. Settings → AI shows them inside the Assistant and Coding
+// tasks cards (ChoiceCards.tsx, `wide`); a setting row renders them too.
 //
 // The model field is the WAI-ARIA APG "editable combobox with list autocomplete"
 // (w3.org/WAI/ARIA/apg/patterns/combobox): free text is always allowed (a model
@@ -31,6 +31,8 @@ interface Props {
   onChange: Change;
   id: string;
   scope?: string;
+  /** Fill the width the parent gives (the cards); otherwise a row's fixed width. */
+  wide?: boolean;
 }
 
 export function AiWidget(p: Props) {
@@ -41,7 +43,7 @@ function Loading() {
   return <Skeleton className="h-8 w-56" />;
 }
 
-function ProviderControl({ def, value, onChange, scope }: Props) {
+function ProviderControl({ def, value, onChange, scope, wide }: Props) {
   const q = useAiProviders(scope);
   const assistant = useStringSetting("ai.instance");
   const v = typeof value === "string" ? value : "";
@@ -53,7 +55,7 @@ function ProviderControl({ def, value, onChange, scope }: Props) {
   return (
     <Select
       aria-label={def.title}
-      className="w-64"
+      className={wide ? "w-full max-w-80" : "w-72"}
       value={v}
       onChange={(x) => onChange(x)}
       items={opts.map((o) => ({
@@ -69,7 +71,7 @@ function ProviderControl({ def, value, onChange, scope }: Props) {
   );
 }
 
-function ModelControl({ def, value, onChange, id, scope }: Props) {
+function ModelControl({ def, value, onChange, id, scope, wide }: Props) {
   const q = useAiProviders(scope);
   const density = useSetting("ui.menu.density");
   const coding = isCoding(def.key);
@@ -100,7 +102,7 @@ function ModelControl({ def, value, onChange, id, scope }: Props) {
         ? undefined
         : "Fallback list: the provider didn't list its models. Any id can be typed.";
   return (
-    <div className="flex items-center gap-1.5">
+    <div className={cn("flex items-center gap-1.5", wide && "w-full min-w-0")}>
       <Base.Root
         items={models.map((m) => m.id)}
         filteredItems={filtered.map((m) => m.id)}
@@ -120,7 +122,7 @@ function ModelControl({ def, value, onChange, id, scope }: Props) {
               spellCheck={false}
               aria-label={def.title}
               placeholder={placeholder}
-              className="h-8 w-64 text-xs"
+              className={cn("h-8 text-xs", wide ? "w-full" : "w-80")}
               onBlur={(e) => text !== null && commit(e.currentTarget.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !highlighted.current) commit(e.currentTarget.value);
@@ -133,7 +135,7 @@ function ModelControl({ def, value, onChange, id, scope }: Props) {
           <Base.Positioner sideOffset={4} collisionPadding={8} className="z-[60] outline-none">
             <Base.Popup
               className={cn(
-                "k-no-ring flex max-h-[min(var(--available-height),22rem)] w-[max(var(--anchor-width),20rem)] origin-(--transform-origin) flex-col overflow-hidden rounded-md border border-line bg-overlay p-1 text-fg shadow-pop backdrop-blur-xl outline-none",
+                "k-no-ring flex max-h-[min(var(--available-height),26rem)] w-[max(var(--anchor-width),28rem)] max-w-(--available-width) origin-(--transform-origin) flex-col overflow-hidden rounded-md border border-line bg-overlay p-1 text-fg shadow-pop backdrop-blur-xl outline-none",
                 "transition-[opacity,scale] duration-[calc(180ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.3,0.64,1)]",
                 "data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:opacity-0 data-ending-style:duration-[calc(100ms*var(--k-dur,1))]",
                 !note && "not-has-[[role=option]]:hidden",
@@ -171,18 +173,24 @@ function ModelControl({ def, value, onChange, id, scope }: Props) {
   );
 }
 
+/** The name is never cut: it wraps if it must; the id and the note (price, stage) go on the line under it. */
 function ModelRow({ m, id }: { m?: AIModel; id: string }) {
+  const sub = [m?.name && m.name !== id ? id : "", m?.note ?? ""].filter(Boolean);
   return (
     <span className="flex min-w-0 flex-1 items-center gap-2 py-1">
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-[13px]">{m?.name || id}</span>
-        {m?.name && m.name !== id && <span className="truncate font-mono text-2xs text-fg-subtle">{id}</span>}
+        <span className="text-[13px] [overflow-wrap:anywhere]">{m?.name || id}</span>
+        {sub.length > 0 && (
+          <span className="flex min-w-0 items-baseline gap-1.5 text-2xs text-fg-subtle">
+            {m?.name && m.name !== id && <span className="min-w-0 truncate font-mono">{id}</span>}
+            {m?.note && (
+              <span title={m.note} className={cn("shrink-0", m.name && m.name !== id && "before:mr-1.5 before:content-['·']")}>
+                {m.note}
+              </span>
+            )}
+          </span>
+        )}
       </span>
-      {m?.note && (
-        <span title={m.note} className="max-w-36 min-w-0 truncate text-2xs text-fg-subtle">
-          {m.note}
-        </span>
-      )}
       {m?.default && <span className="shrink-0 rounded-full bg-accent/14 px-1.5 text-2xs leading-4 font-medium text-accent">default</span>}
       {m && contextLabel(m) && <span className="shrink-0 font-mono text-2xs text-fg-subtle tabular">{contextLabel(m)}</span>}
     </span>

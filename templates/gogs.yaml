@@ -1,0 +1,133 @@
+# Gogs: a small, simple self-hosted Git service with issues, pull requests, wikis and webhooks, on PostgreSQL.
+# Followed the official docs:
+#   https://github.com/gogs/gogs/blob/v0.14.4/docker/README.md   (image gogs/gogs, ports 3000 and 22, /data with gogs/conf/app.ini,
+#                                                               SOCAT_LINK off on managed platforms, /healthcheck)
+#   https://github.com/gogs/gogs/blob/v0.14.4/conf/app.ini        (server.EXTERNAL_URL, DOMAIN, SSH_DOMAIN, SSH_PORT, database.*,
+#                                                               security.INSTALL_LOCK and SECRET_KEY, auth.DISABLE_REGISTRATION)
+#   https://github.com/gogs/gogs/blob/v0.14.4/docker/start.sh     (the entrypoint: fixes /data ownership, then s6 runs gogs and sshd)
+# app.ini is written from GOGS_APP_INI on every start, before the image's own entrypoint, so the
+# install page is skipped (INSTALL_LOCK) and the settings live in the service's Variables: edit
+# GOGS_APP_INI and redeploy. The secret key is generated once. With no users yet, the first
+# account registered becomes the site admin.
+# The default image (not the "next" one) is used: it runs OpenSSH on 22 for Git over SSH, which
+# gets a public TCP port; clone URLs show that port (SSH_PORT).
+services:
+  gogs:
+    image: gogs/gogs:${VERSION}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data/gogs/conf
+        printf '%s\n' "$$GOGS_APP_INI" > /data/gogs/conf/app.ini
+        # With SSH off there is no TCP proxy, so its port and host are empty: Gogs needs a number.
+        sed -i -e 's/^SSH_PORT = *$$/SSH_PORT = 22/' -e 's/^SSH_DOMAIN = *$$/SSH_DOMAIN = %(DOMAIN)s/' /data/gogs/conf/app.ini
+        chown -R git:git /data/gogs/conf 2>/dev/null || true
+        exec /app/gogs/docker/start.sh /usr/bin/s6-svscan /app/gogs/docker/s6/
+    environment:
+      SOCAT_LINK: "false"
+      RUN_CROND: "false"
+      GOGS_APP_INI: |
+        BRAND_NAME = ${BRAND_NAME}
+        RUN_USER = git
+        RUN_MODE = prod
+
+        [server]
+        DOMAIN = ${{ KILD_PUBLIC_DOMAIN }}
+        EXTERNAL_URL = https://${{ KILD_PUBLIC_DOMAIN }}/
+        HTTP_PORT = 3000
+        DISABLE_SSH = ${SSH ? false : true}
+        START_SSH_SERVER = false
+        SSH_DOMAIN = ${{ KILD_TCP_PROXY_DOMAIN }}
+        SSH_PORT = ${{ KILD_TCP_PROXY_PORT }}
+        OFFLINE_MODE = false
+
+        [repository]
+        ROOT = /data/git/gogs-repositories
+
+        [database]
+        TYPE = postgres
+        HOST = ${{ postgres.PGHOST }}:${{ postgres.PGPORT }}
+        NAME = ${{ postgres.PGDATABASE }}
+        USER = ${{ postgres.PGUSER }}
+        PASSWORD = ${{ postgres.PGPASSWORD }}
+        SSL_MODE = disable
+
+        [security]
+        INSTALL_LOCK = true
+        SECRET_KEY = ${{ secret(48) }}
+
+        [auth]
+        DISABLE_REGISTRATION = ${DISABLE_REGISTRATION}
+        REQUIRE_SIGNIN_VIEW = ${REQUIRE_SIGNIN_VIEW}
+
+        [log]
+        MODE = console
+        LEVEL = Info
+    ports: ["3000", "22"]
+    volumes: ["data:/data"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:3000/healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    x-kild:
+      name: Gogs
+      icon: { kind: lucide, value: git-fork, color: "#f47c20" }
+      superuser:
+        title: Gogs site admin
+        kind: url
+        hint: 'With no users yet, the first account registered becomes the site admin. Register it soon after the first deploy, then turn on DISABLE_REGISTRATION in GOGS_APP_INI if the instance is private.'
+        from:
+          - value: { url: /user/sign_up }
+      domains:
+        - port: 3000
+        - { kind: tcp, port: 22, when: "${SSH}" }
+      exports:
+        # What git clone uses over SSH: ssh://git@<this>/<owner>/<repo>.git
+        GIT_SSH_ADDRESS: ${{ KILD_TCP_PROXY_DOMAIN }}:${{ KILD_TCP_PROXY_PORT }}
+  postgres:
+    image: postgres:17
+volumes:
+  data:
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: gogs
+  title: Gogs
+  description: A small, simple self-hosted Git service with issues, pull requests and wikis, on PostgreSQL, with Git over SSH on a public port.
+  category: starter
+  tags: [git, code, devops]
+  icon: { kind: lucide, value: git-fork, color: "#f47c20" }
+  docs: https://github.com/gogs/gogs/blob/main/docker/README.md
+  order: 61
+  inputs:
+    - name: SSH
+      title: Git over SSH
+      type: boolean
+      default: "true"
+      description: A public TCP port for git clone and push over SSH. Off, Git works over HTTPS only.
+    - name: DISABLE_REGISTRATION
+      title: Disable sign-ups
+      type: boolean
+      default: "false"
+      description: Only admins can create accounts. Leave it off until you have registered the admin account.
+    - name: REQUIRE_SIGNIN_VIEW
+      title: Require sign-in to view
+      type: boolean
+      default: "false"
+      description: Visitors must sign in to see any page, including public repositories.
+    - name: BRAND_NAME
+      title: Site name
+      default: Gogs
+      group: Advanced
+      description: Shown in the page title and header.
+    - name: VERSION
+      title: Version
+      default: 0.14.4
+      group: Advanced
+      description: Tag of gogs/gogs. A minor tag (0.14) follows its patch releases; back up before a new minor, which runs migrations.

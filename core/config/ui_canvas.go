@@ -54,6 +54,7 @@ var (
 	UICanvasFitSelMax     = NewFloat("ui.canvas.fit_selection_max_zoom", 1.25, ui(Desc("Zoom to selection limit", ""), Range(0.25, 8), StepOf(0.05), UnitOf("×"), IsAdvanced())...)
 	UICanvasMinimapW      = NewInt("ui.canvas.minimap.width", 200, ui(Desc("Minimap width", ""), Range(100, 480), UnitOf("px"), IsAdvanced())...)
 	UICanvasMinimapH      = NewInt("ui.canvas.minimap.height", 136, ui(Desc("Minimap height", ""), Range(60, 360), UnitOf("px"), IsAdvanced())...)
+	UICanvasMinimapSens   = NewFloat("ui.canvas.minimap.sensitivity", 0.5, ui(Desc("Minimap drag sensitivity", "How far the view moves when you drag in the minimap: 1 follows the pointer exactly, lower moves it less for finer control."), Range(0.1, 2), StepOf(0.05), UnitOf("×"), IsAdvanced())...)
 
 	// ---- engine: keys (bindings like "alt+arrowleft"; empty turns one off) ----
 	UICanvasKeyLeft  = NewString("ui.canvas.keys.focus_left", "alt+arrowleft", ui(Desc("Focus service to the left", "Moves focus and selection to the nearest service in that direction."), IsAdvanced())...)

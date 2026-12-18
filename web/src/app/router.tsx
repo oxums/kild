@@ -22,8 +22,9 @@ import { queryClient } from "./queryClient";
 /** Bucket panel tabs (web/src/buckets); "settings" is shared with the service panel. */
 export type BucketTab = "objects" | "keys" | "usage" | "connect";
 const BUCKET_TABS: BucketTab[] = ["objects", "keys", "usage", "connect"];
-export type PanelTab = "deployments" | "variables" | "metrics" | "shell" | "settings" | "files" | "cron" | BucketTab;
-const TABS: PanelTab[] = ["deployments", "variables", "metrics", "shell", "settings", "files", "cron", ...BUCKET_TABS];
+export type PanelTab = "deployments" | "data" | "variables" | "metrics" | "shell" | "settings" | "files" | "cron" | "router" | "code" | BucketTab;
+// Every tab ServicePanel and BucketPanel show: one missing here is dropped from the URL, so it can't be opened.
+const TABS: PanelTab[] = ["deployments", "data", "variables", "metrics", "shell", "settings", "files", "cron", "router", "code", ...BUCKET_TABS];
 
 export interface CanvasSearch {
   /** Selected resource ids, comma-separated. */
@@ -118,9 +119,9 @@ export const sandboxesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/p/$projectId/e/$envId/sandboxes",
   // sb: the open sandbox; pane: its view (default ui.sandboxes.default_tab). Not "tab": that is the canvas panel's.
-  validateSearch: (s: Record<string, unknown>): { sb?: string; pane?: "terminal" | "run" | "info" } => ({
+  validateSearch: (s: Record<string, unknown>): { sb?: string; pane?: "terminal" | "run" | "info" | "ports" | "metrics" } => ({
     sb: str(s.sb),
-    pane: s.pane === "terminal" || s.pane === "run" || s.pane === "info" ? s.pane : undefined,
+    pane: s.pane === "terminal" || s.pane === "run" || s.pane === "info" || s.pane === "ports" || s.pane === "metrics" ? s.pane : undefined,
   }),
   component: lazyRouteComponent(() => import("@/shell/routePages"), "SandboxesRoute"),
 });

@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lu2000luk/kild/plugins/hostreq"
+	"github.com/lu2000luk/kild/sdk/go/require"
 	"net/netip"
 	"os"
 	"os/exec"
@@ -88,9 +90,9 @@ func (l *linux) preflight(ctx context.Context, c *Config) error {
 	if os.Geteuid() != 0 {
 		return errors.New("net/bridge needs root to create bridges, namespaces and firewall rules, and Kild runs as an ordinary user: run Kild as root (the systemd unit from scripts/install.sh does), or start this component on a host where it can")
 	}
-	for _, tool := range []string{"ip", "nft"} {
-		if _, err := exec.LookPath(tool); err != nil {
-			return fmt.Errorf("net/bridge needs the %q command, which is not installed: on Debian or Ubuntu run `apt-get install -y iproute2 nftables`, on Fedora or RHEL `dnf install -y iproute nftables`", tool)
+	for _, r := range []require.Requirement{hostreq.IPRoute, hostreq.NFTables} {
+		if _, err := exec.LookPath(r.Binaries[0]); err != nil {
+			return fmt.Errorf("net/bridge needs the %q command, which is not installed. %s", r.Binaries[0], r.Fix())
 		}
 	}
 	if _, err := l.run(ctx, "", "nft", "list", "tables"); err != nil {

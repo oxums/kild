@@ -25,6 +25,7 @@ import (
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
 	"github.com/lu2000luk/kild/plugins/builder/dockerfile"
 	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
@@ -61,6 +62,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 			DocsURL:        "docs/07-build-and-source.md#builders-b",
 			Contracts:      map[string][]string{"builder": {"1.0"}},
 			InstanceSchema: instanceSchema, ConfigVersion: 1, LiveReload: true,
+			Requirements: hostreq.BuildKit,
 		},
 		Configure: func(_ context.Context, raw json.RawMessage) error {
 			raw, err := bk.WithDefaults(instanceSchema, raw)

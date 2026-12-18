@@ -46,4 +46,5 @@ Set on the component instance (Settings › Components).
 | `models[].name` | string | — |  |
 | `modelCacheMinutes` | integer | `60` | Model list cache (unit min; range 1 – 10080; advanced) |
 | `listTimeoutSeconds` | integer | `15` | Model list timeout (unit s; range 1 – 300; advanced) |
+| `showPricing` | boolean | `true` | Show prices: Show each model's price per million tokens in the model picker, from models.dev (Settings → AI → Refresh prices). (advanced) |
 

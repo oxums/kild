@@ -1,8 +1,9 @@
 // Context menus for cache surfaces: projects and services in the usage list,
 // pull-through upstreams, followed services, and the entries the canvas
 // service menu adds. Every entry is also a button somewhere.
-import { Check, ClipboardCopy, Eraser, Fingerprint, Rocket, Scissors, SkipForward, Trash2, Wifi, RefreshCcwDot } from "lucide-react";
+import { Box, Check, ClipboardCopy, Eraser, Fingerprint, Rocket, Scissors, SkipForward, Trash2, Wifi, RefreshCcwDot } from "lucide-react";
 import { actionItem } from "@/actions/registry";
+import { router } from "@/app/router";
 import { resourceOf } from "@/canvas/ops";
 import type { MenuEntry } from "@/ui/menu-types";
 import { cannotApply, updateBusy } from "./logic";
@@ -39,11 +40,20 @@ export function serviceMenu(projectId: string, s: CacheServiceUsage): MenuEntry[
 }
 
 export function imageMenu(im: NodeImage): MenuEntry[] {
+  const sbx = im.sandboxes ?? [];
+  const inUse = sbx.length ? `Sandbox ${sbx.map((x) => x.name || x.id).join(", ")} runs it: delete the sandbox first` : "A service or sandbox runs it";
   return [
+    ...sbx.map((x): MenuEntry => ({
+      kind: "item",
+      label: `Open sandbox ${x.name || x.id}`,
+      icon: Box,
+      onSelect: () => void router.navigate({ to: "/p/$projectId/e/$envId/sandboxes", params: { projectId: x.projectId, envId: x.environmentId }, search: { sb: x.id } }),
+    })),
+    ...(sbx.length ? [sep] : []),
     { kind: "item", label: "Copy reference", icon: ClipboardCopy, onSelect: () => void ops.copy(im.ref, "image reference") },
     { kind: "item", label: "Copy digest", icon: Fingerprint, disabled: im.digest ? false : "No digest", onSelect: () => void ops.copy(im.digest, "digest") },
     sep,
-    { kind: "item", label: "Remove image…", icon: Trash2, danger: true, disabled: im.inUse ? "A service runs it" : false, onSelect: () => void ops.removeImage(im.ref, im.sizeBytes) },
+    { kind: "item", label: "Remove image…", icon: Trash2, danger: true, disabled: im.inUse ? inUse : false, onSelect: () => void ops.removeImage(im.ref, im.sizeBytes, im.namespace) },
   ];
 }
 

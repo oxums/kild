@@ -8,6 +8,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/plugins/hostreq"
 	"github.com/lu2000luk/kild/plugins/volume/cow"
 )
 
@@ -175,7 +176,7 @@ func TestSetupErrors(t *testing.T) {
 	}
 	b, _ = newTest(false)
 	b.look = func(string) (string, error) { return "", errors.New("not found") }
-	if err := b.setup(ctx, false); err == nil || !strings.Contains(err.Error(), "install the ZFS tools") {
+	if err := b.setup(ctx, false); err == nil || !strings.Contains(err.Error(), hostreq.ZFS.Fix()) {
 		t.Fatalf("setup without zfs tools: %v", err)
 	}
 	b, r := newTest(false)

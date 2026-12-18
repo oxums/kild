@@ -140,6 +140,12 @@ func assertUnprivileged(t *testing.T, name string, sp *specs.Spec, c Config) {
 			}
 			continue
 		}
+		if m.Source == "/sys" && m.Destination == "/sys" { // withHostSysfs: only for a user namespace in a host-owned netns
+			if !c.UserNamespaces || !slices.Contains(m.Options, "ro") || !slices.Contains(m.Options, "nosuid") {
+				t.Errorf("%s: host /sys bind %v without a user namespace or read-only", name, m.Options)
+			}
+			continue
+		}
 		volRoot := filepath.Clean(c.VolumeRoot) + string(filepath.Separator)
 		if !strings.HasPrefix(filepath.Clean(m.Source), volRoot) {
 			t.Errorf("%s: bind mount of host path %s at %s", name, m.Source, m.Destination)
@@ -409,5 +415,35 @@ func TestSchemaLints(t *testing.T) {
 	}
 	if _, err := schema.Compile(instanceSchema); err != nil {
 		t.Error(err)
+	}
+}
+
+// A workload in its own user namespace that joins the bridge's host-owned
+// netns cannot mount sysfs (runc: EPERM), so it gets the host's /sys read-only.
+func TestSysfsForUserNamespaceInHostNetns(t *testing.T) {
+	sysMount := func(c Config, netns string) specs.Mount {
+		s := &containerv1.WorkloadSpec{WorkloadId: "01JSYS", Image: &containerv1.Image{Ref: "nginx"}}
+		if netns != "" {
+			s.Network = &containerv1.NetworkJoin{NetnsPath: netns}
+		}
+		for _, m := range buildOCI(t, s, c, ocispec.ImageConfig{Cmd: []string{"nginx"}}).Mounts {
+			if m.Destination == "/sys" {
+				return m
+			}
+		}
+		t.Fatal("no /sys mount")
+		return specs.Mount{}
+	}
+	c := testConfig(t)
+	c.UserNamespaces = true
+	if m := sysMount(c, "/run/netns/kild-w1"); m.Type != "bind" || m.Source != "/sys" || !slices.Contains(m.Options, "ro") || !slices.Contains(m.Options, "rbind") {
+		t.Errorf("user namespace + host netns: %+v, want a read-only rbind of /sys", m)
+	}
+	if m := sysMount(c, ""); m.Type != "sysfs" {
+		t.Errorf("user namespace, own netns: %+v, want sysfs", m)
+	}
+	c.UserNamespaces = false
+	if m := sysMount(c, "/run/netns/kild-w1"); m.Type != "sysfs" {
+		t.Errorf("no user namespace: %+v, want sysfs", m)
 	}
 }

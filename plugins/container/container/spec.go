@@ -67,6 +67,9 @@ func specOpts(in buildInput) []oci.SpecOpts {
 	if in.IDs != nil {
 		m := []specs.LinuxIDMapping{{ContainerID: 0, HostID: in.IDs.Base, Size: idRangeSize}}
 		opts = append(opts, oci.WithUserNamespace(m, m))
+		if s.GetNetwork().GetNetnsPath() != "" {
+			opts = append(opts, withHostSysfs)
+		}
 	}
 	if c.ApparmorProfile != "" {
 		opts = append(opts, oci.WithApparmorProfile(c.ApparmorProfile))
@@ -92,6 +95,22 @@ func capsFor(want []string) []string {
 		}
 	}
 	return out
+}
+
+// withHostSysfs swaps the sysfs mount for a read-only bind of the host's /sys.
+// Mounting sysfs needs CAP_SYS_ADMIN over the network namespace, and the one
+// the network component made belongs to the host, not to the workload's user
+// namespace: runc fails with EPERM ("error mounting "sysfs" to rootfs at
+// "/sys""), crun falls back to this same bind, and so does runc's own test for
+// this setup (tests/integration/userns.bats). Host file permissions still apply:
+// the workload's root is an unprivileged host user.
+func withHostSysfs(_ context.Context, _ oci.Client, _ *containers.Container, s *specs.Spec) error {
+	for i, m := range s.Mounts {
+		if m.Type == "sysfs" {
+			s.Mounts[i] = specs.Mount{Destination: m.Destination, Type: "bind", Source: "/sys", Options: []string{"rbind", "ro", "nosuid", "nodev", "noexec"}}
+		}
+	}
+	return nil
 }
 
 func withNoAmbient(_ context.Context, _ oci.Client, _ *containers.Container, s *specs.Spec) error {

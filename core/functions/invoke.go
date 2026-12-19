@@ -317,7 +317,7 @@ func (s *Service) finish(ctx context.Context, envID string, inv *Invocation) {
 		s.Logs(inv.FunctionID, inv.DeploymentID, stream, append(inv.Logs, line)...)
 	}
 	if inv.Trigger != TriggerTest {
-		s.count(inv.FunctionID, envID, inv.Error != "" || inv.Status >= 500)
+		s.count(inv.FunctionID, envID, inv.Error != "" || inv.Status >= 500, inv.Trigger == TriggerHTTP)
 	}
 	s.Publish(domain.Event{Topic: domain.TopicEnv(envID), Kind: EventInvocation, SubjectID: inv.FunctionID, Time: inv.At, Data: inv})
 	if inv.Trigger == TriggerHTTP && inv.Error == "" && !s.allow(inv.FunctionID) {

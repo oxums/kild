@@ -55,9 +55,10 @@ var (
 )
 
 type obs struct {
-	pipe *telemetry.Pipeline
-	coll *telemetry.Collector
-	live *telemetry.Live
+	fnRates fnRates // functions' live requests and invocations per second (fn_rates.go)
+	pipe    *telemetry.Pipeline
+	coll    *telemetry.Collector
+	live    *telemetry.Live
 
 	mu       sync.Mutex
 	clients  map[string]telemetryv1connect.TelemetryServiceClient

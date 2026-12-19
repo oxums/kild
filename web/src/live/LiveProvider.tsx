@@ -118,7 +118,9 @@ async function backfillMetrics(ids: ID[], live: () => boolean) {
       if (!s?.t.length || !live()) return;
       // Spacing of the history points: a live sample closer than that already covers one.
       const tol = s.t.length > 1 ? (s.t.at(-1)! - s.t[0]!) / (s.t.length - 1) : 1000;
-      metricsStore.fill(id, { t: s.t, netIn: s.rx, netOut: s.tx, mem: s.mem, cpu: s.cpu }, tol);
+      // Functions: runs per step become per second, like the live samples.
+      const perSec = (v?: number[]) => v?.map((n) => (n * 1000) / tol);
+      metricsStore.fill(id, { t: s.t, netIn: s.rx, netOut: s.tx, mem: s.mem, cpu: s.cpu, req: perSec(s.requests), inv: perSec(s.invocations) }, tol);
     }),
   );
 }

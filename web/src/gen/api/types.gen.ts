@@ -9967,6 +9967,10 @@ export type Series = {
      */
     invocations?: Array<number> | null;
     mem: Array<number> | null;
+    /**
+     * Functions: invocations by an HTTP request in each step.
+     */
+    requests?: Array<number> | null;
     rx: Array<number> | null;
     /**
      * Sample times, ms since epoch.

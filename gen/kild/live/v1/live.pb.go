@@ -1056,8 +1056,12 @@ type ResourceMetrics struct {
 	Pids             uint32                 `protobuf:"varint,9,opt,name=pids,proto3" json:"pids,omitempty"`                               // processes and threads (0: not reported)
 	IoReadBps        uint64                 `protobuf:"varint,10,opt,name=io_read_bps,json=ioReadBps,proto3" json:"io_read_bps,omitempty"` // block I/O bytes per second
 	IoWriteBps       uint64                 `protobuf:"varint,11,opt,name=io_write_bps,json=ioWriteBps,proto3" json:"io_write_bps,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// Functions: HTTP requests and invocations (every trigger) per second over
+	// the last sample period, from the server's in-memory counts.
+	RequestsPerSec    float32 `protobuf:"fixed32,12,opt,name=requests_per_sec,json=requestsPerSec,proto3" json:"requests_per_sec,omitempty"`
+	InvocationsPerSec float32 `protobuf:"fixed32,13,opt,name=invocations_per_sec,json=invocationsPerSec,proto3" json:"invocations_per_sec,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ResourceMetrics) Reset() {
@@ -1163,6 +1167,20 @@ func (x *ResourceMetrics) GetIoReadBps() uint64 {
 func (x *ResourceMetrics) GetIoWriteBps() uint64 {
 	if x != nil {
 		return x.IoWriteBps
+	}
+	return 0
+}
+
+func (x *ResourceMetrics) GetRequestsPerSec() float32 {
+	if x != nil {
+		return x.RequestsPerSec
+	}
+	return 0
+}
+
+func (x *ResourceMetrics) GetInvocationsPerSec() float32 {
+	if x != nil {
+		return x.InvocationsPerSec
 	}
 	return 0
 }
@@ -1885,7 +1903,7 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\x04pull\x18\x10 \x01(\v2\x17.kild.live.v1.ImagePullH\x00R\x04pullB\t\n" +
 	"\apayload\"&\n" +
 	"\x0eJsonMergePatch\x12\x14\n" +
-	"\x05patch\x18\x01 \x01(\fR\x05patch\"\xf9\x02\n" +
+	"\x05patch\x18\x01 \x01(\fR\x05patch\"\xd3\x03\n" +
 	"\x0fResourceMetrics\x12\x1f\n" +
 	"\vresource_id\x18\x01 \x01(\tR\n" +
 	"resourceId\x12\x10\n" +
@@ -1902,7 +1920,9 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\vio_read_bps\x18\n" +
 	" \x01(\x04R\tioReadBps\x12 \n" +
 	"\fio_write_bps\x18\v \x01(\x04R\n" +
-	"ioWriteBps\"L\n" +
+	"ioWriteBps\x12(\n" +
+	"\x10requests_per_sec\x18\f \x01(\x02R\x0erequestsPerSec\x12.\n" +
+	"\x13invocations_per_sec\x18\r \x01(\x02R\x11invocationsPerSec\"L\n" +
 	"\rMetricsSample\x12;\n" +
 	"\tresources\x18\x01 \x03(\v2\x1d.kild.live.v1.ResourceMetricsR\tresources\"\\\n" +
 	"\x04Wire\x12\f\n" +

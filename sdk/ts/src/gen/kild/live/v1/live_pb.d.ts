@@ -531,6 +531,19 @@ export declare type ResourceMetrics = Message<"kild.live.v1.ResourceMetrics"> & 
    * @generated from field: uint64 io_write_bps = 11;
    */
   ioWriteBps: bigint;
+
+  /**
+   * Functions: HTTP requests and invocations (every trigger) per second over
+   * the last sample period, from the server's in-memory counts.
+   *
+   * @generated from field: float requests_per_sec = 12;
+   */
+  requestsPerSec: number;
+
+  /**
+   * @generated from field: float invocations_per_sec = 13;
+   */
+  invocationsPerSec: number;
 };
 
 /**

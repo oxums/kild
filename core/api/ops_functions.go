@@ -127,7 +127,8 @@ func (s *Server) storeInvocationCounts(ctx context.Context) {
 		for id, c := range s.fn.Counts() {
 			labels := map[string]string{telemetry.KeyService: id, telemetry.KeyEnvironment: c.EnvironmentID, telemetry.KeyProject: s.projectOf(ctx, c.EnvironmentID)}
 			s.obs.pipe.Metrics(&telemetryv1.MetricPoint{Name: "invocations_total", Labels: labels, TimeMs: now, Value: float64(c.Total)},
-				&telemetryv1.MetricPoint{Name: "invocation_errors_total", Labels: labels, TimeMs: now, Value: float64(c.Failed)})
+				&telemetryv1.MetricPoint{Name: "invocation_errors_total", Labels: labels, TimeMs: now, Value: float64(c.Failed)},
+				&telemetryv1.MetricPoint{Name: "http_invocations_total", Labels: labels, TimeMs: now, Value: float64(c.HTTP)})
 		}
 	}
 }

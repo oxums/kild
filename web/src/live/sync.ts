@@ -276,6 +276,8 @@ export function connectLiveToQueries(client: LiveClient, qc: QueryClient): () =>
             pids: r.pids,
             ioReadBps: Number(r.ioReadBps),
             ioWriteBps: Number(r.ioWriteBps),
+            requestsPerSec: r.requestsPerSec,
+            invocationsPerSec: r.invocationsPerSec,
           })),
         );
       } else if (p.case === "wires") {

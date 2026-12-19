@@ -292,6 +292,7 @@ func (s *Server) registerDeploy() {
 		// Functions only: runs per step, from invocations_total (every invocation, recorded or not).
 		Invocations []uint64 `json:"invocations,omitempty" doc:"Functions: invocations in each step (tests excluded)."`
 		Failures    []uint64 `json:"invocationErrors,omitempty" doc:"Functions: failed invocations (an error, or a 5xx answer) in each step."`
+		Requests    []uint64 `json:"requests,omitempty" doc:"Functions: invocations by an HTTP request in each step."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "resource-metrics", Method: http.MethodGet, Path: "/v1/resources/{id}/metrics", Tags: []string{"Observability"},
 		Summary: "Metric history of a resource", Description: "120 points over the range. Live samples arrive on env.<id>.metrics."},
@@ -325,14 +326,14 @@ func (s *Server) registerDeploy() {
 				if r.Kind != domain.KindFunction {
 					return
 				}
-				t, v, ok := s.querySeries(ctx, in.ID, span, points, "invocations_total", "invocation_errors_total")
+				t, v, ok := s.querySeries(ctx, in.ID, span, points, "invocations_total", "invocation_errors_total", "http_invocations_total")
 				if !ok {
 					return
 				}
 				if len(out.T) == 0 {
 					out.T = t
 				}
-				out.Invocations, out.Failures = increases(v["invocations_total"]), increases(v["invocation_errors_total"])
+				out.Invocations, out.Failures, out.Requests = increases(v["invocations_total"]), increases(v["invocation_errors_total"]), increases(v["http_invocations_total"])
 			}
 			if h, ok := s.storedMetrics(ctx, in.ID, span, points); ok { // real workloads: from the telemetry store
 				out := series{T: h.T, CPU: h.CPU, Mem: h.Mem, Rx: h.Rx, Tx: h.Tx}

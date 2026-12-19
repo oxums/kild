@@ -476,6 +476,7 @@ Operation id `resource-metrics` · token or session
 | `invocationErrors` | `integer (int64)[]` |  | Functions: failed invocations (an error, or a 5xx answer) in each step. |
 | `invocations` | `integer (int64)[]` |  | Functions: invocations in each step (tests excluded). |
 | `mem` | `integer (int64)[]` | yes |  |
+| `requests` | `integer (int64)[]` |  | Functions: invocations by an HTTP request in each step. |
 | `rx` | `integer (int64)[]` | yes |  |
 | `t` | `integer (int64)[]` | yes | Sample times, ms since epoch. |
 | `tx` | `integer (int64)[]` | yes |  |

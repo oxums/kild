@@ -64,6 +64,8 @@ if (typeof document !== "undefined") {
     "ui.color.ram",
     "ui.color.storage",
     "ui.color.cpu",
+    "ui.color.requests",
+    "ui.color.invocations",
     "ui.canvas.sparkline_stroke",
     "ui.canvas.sparkline_smooth",
   ];
@@ -75,7 +77,7 @@ if (typeof document !== "undefined") {
 
 /** One stacked line: a column of a MetricWindow (metricsStore's for the id, unless `window` gives another). */
 export interface Series {
-  key: "netIn" | "netOut" | "mem" | "cpu";
+  key: "netIn" | "netOut" | "mem" | "cpu" | "req" | "inv";
   color: Extract<SettingKey, `ui.color.${string}`>;
   window?: (id: string) => MetricWindow;
 }
@@ -225,7 +227,7 @@ export function redrawSparklines() {
   all.forEach(request);
 }
 
-/** `series` defaults to the service's four (net in, net out, RAM, CPU); pass a stable (module-level) list. */
+/** `series` defaults to the service's four (net in, net out, RAM, CPU); pass a stable (module-level) list (functionSeries.ts for functions). */
 export function Sparklines({ id, className, series = serviceSeries }: { id: string; className?: string; series?: readonly Series[] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {

@@ -349,6 +349,7 @@ Others give `E_ROLLUP_ON_COUNTER` or `E_STAGE_TYPE`, and summing a gauge `E_SUM_
 | `uptime_latency_ms` | gauge | ms | An uptime check's response time |
 | `invocations_total` | counter | invocations | Function invocations |
 | `invocation_errors_total` | counter | invocations | Failed function invocations |
+| `http_invocations_total` | counter | invocations | Function invocations by an HTTP request (the rest are schedules and queues) |
 | `kild_http_requests` | counter | requests | Requests per interval, from [request metrics](#request-metrics-and-retention) |
 
 Railway's names work too, mapped onto Kild's:

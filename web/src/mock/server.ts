@@ -49,6 +49,12 @@ const pick = <T>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 
+/** Demo function traffic: invocations follow the CPU, most of them HTTP requests (the rest schedules and queues). */
+function demoCalls(cpu: number) {
+  const invocationsPerSec = Math.round(cpu * 40);
+  return { invocationsPerSec, requestsPerSec: Math.round(invocationsPerSec * 0.8) };
+}
+
 export class MockServer implements MockHub {
   state: MockState;
   /** What each deployment ran (in memory only: a reload forgets them, and their diff says so). */
@@ -1040,6 +1046,7 @@ export class MockServer implements MockHub {
         case: "metrics",
         value: {
           resources: [...k.res].map(([id, s]) => ({
+            ...(this.headResource(id)?.kind === "function" ? demoCalls(s.cpu) : {}),
             resourceId: id,
             cpu: s.cpu,
             memoryBytes: BigInt(Math.round(s.mem)),
@@ -1110,7 +1117,7 @@ export class MockServer implements MockHub {
   }
 
   /** Series for the Metrics tab over `range` ("5m", "1h", "24h", "7d"…). */
-  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[] } {
+  metrics(rid: string, range: string): { t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[] } {
     const { envId, resource } = this.findResource(rid);
     const span = parseRange(range);
     const h = this.ensureHistory(envId);
@@ -1138,8 +1145,8 @@ export class MockServer implements MockHub {
     for (const k of h) if (k.t >= now - span) add(k.t, k.res.get(rid));
     if (resource.kind !== "function") return out;
     // Demo invocations: a steady trickle that follows the CPU, a failure now and then.
-    const invocations = out.cpu.map((c) => Math.round(c * 40));
-    return { ...out, invocations, invocationErrors: invocations.map((n, i) => (i % 17 === 0 ? Math.min(n, 1) : 0)) };
+    const invocations = out.cpu.map((c) => demoCalls(c).invocationsPerSec);
+    return { ...out, invocations, invocationErrors: invocations.map((n, i) => (i % 17 === 0 ? Math.min(n, 1) : 0)), requests: out.cpu.map((c) => demoCalls(c).requestsPerSec) };
   }
 
   // ---- components ----

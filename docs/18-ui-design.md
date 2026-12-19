@@ -11,7 +11,7 @@ The owner's design for the dashboard, settled on 2026-12-12. [12-ui-ux.md](12-ui
 | Fonts | **Cal Sans** for the wordmark, the service name in the panel and node titles. **Inter** for body text, buttons and URLs. **JetBrains Mono** for machine text: build status lines, sizes, server chips, ids |
 | Theme | Dark, light and high contrast, or match the system (P2b, D61; `ui.theme.mode`, per user). Every colour is a token (D29): themes only override tokens in `web/src/styles/themes.css`, never components. New code uses `bg-tint/…` for hover washes, `bg-scrim/…` for dialog backdrops, `text-on-accent` on filled accent or danger, and `--color-shadow` in shadows, never `white`, `black` or hex. Switch from Settings, the palette ("Theme: …", ⇧⌥T cycles) or the canvas menu's Theme submenu |
 | Screens | Desktop only (D30). No mobile layout, no list-view fallback for phones |
-| Metric colours | Network in: green. Network out: orange. RAM: purple. CPU: blue. Used the same way in sparklines, the wire bubble, the metrics tab and the metrics page |
+| Metric colours | Network in: green. Network out: orange. RAM: purple. CPU: blue. Requests per second: yellow (`ui.color.requests`). Invocations: the invocations green. Used the same way in sparklines, the wire bubble, the metrics tab and the metrics page |
 | State colours | Live or built: green. Building: purple. Crashed or failed: red. Old or inactive: grey. Selected: white |
 | Unshipped features | Shown, disabled, with a tooltip naming the phase that brings them (D31) |
 
@@ -29,7 +29,7 @@ A rounded panel with a dotted grid, on Kild's own canvas engine (`web/src/canvas
 
 - Icon and name (Cal Sans) at the top left. Below it, above the status, the public URL once a domain is applied (D75): the first applied web domain (generated first, then custom; staged ones wait for Apply) as a link that opens a new tab, cut at the end with a plain ellipsis, the full URL in its tooltip. With more domains a `+N` chip follows; hovering, clicking or tabbing to it opens a popover with the others, each a link with its DNS status and a copy button. The line's height is always reserved, so nothing moves when a domain arrives. TCP and UDP ports are not shown (Settings › Networking lists them).
 - A status line at the bottom left: a green dot and "Running", a purple spinner and "Building…", and so on.
-- Four **sparklines** stacked on the right edge: the last **5 minutes** of network in, network out, RAM and CPU, top to bottom, in the metric colours. No axes, no labels.
+- Four **sparklines** stacked on the right edge: the last **5 minutes** of network in, network out, RAM and CPU, top to bottom, in the metric colours. No axes, no labels. A function's card shows HTTP requests per second and invocations per second (every trigger) instead of network in and out, then RAM and CPU only when its workload reports them (process runners such as f/source); isolate runners (f/deno, f/workerd) have no workload of their own, so their cards draw just the two.
 - **Selected** nodes get a thick white border.
 
 ### Volume attachment

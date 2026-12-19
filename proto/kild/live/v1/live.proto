@@ -140,6 +140,10 @@ message ResourceMetrics {
   uint32 pids = 9; // processes and threads (0: not reported)
   uint64 io_read_bps = 10; // block I/O bytes per second
   uint64 io_write_bps = 11;
+  // Functions: HTTP requests and invocations (every trigger) per second over
+  // the last sample period, from the server's in-memory counts.
+  float requests_per_sec = 12;
+  float invocations_per_sec = 13;
 }
 
 // One sample per resource per tick for a whole environment; running

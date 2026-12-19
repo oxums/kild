@@ -133,6 +133,7 @@ type Service struct {
 type Count struct {
 	EnvironmentID string
 	Total, Failed uint64
+	HTTP          uint64 // invocations by an HTTP request
 }
 
 // Counts is a copy of every function's Count.
@@ -146,7 +147,7 @@ func (s *Service) Counts() map[string]Count {
 	return out
 }
 
-func (s *Service) count(fid, envID string, failed bool) {
+func (s *Service) count(fid, envID string, failed, http bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.counts == nil {
@@ -158,6 +159,9 @@ func (s *Service) count(fid, envID string, failed bool) {
 		s.counts[fid] = c
 	}
 	c.Total++
+	if http {
+		c.HTTP++
+	}
 	if failed {
 		c.Failed++
 	}

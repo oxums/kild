@@ -16,6 +16,18 @@ describe("metricsStore.fill", () => {
     expect(times(id)).toEqual([90_000, 95_000, 100_000, 101_000, 102_000, 105_000, 110_000, 115_000, 120_000]);
   });
 
+  it("keeps functions' requests and invocations per second, live and backfilled", () => {
+    const id = "fill-fn";
+    metricsStore.push(10_000, [{ ...sample(id, 0), requestsPerSec: 3, invocationsPerSec: 5 }]);
+    metricsStore.fill(id, { t: [1_000], netIn: [0], netOut: [0], mem: [0], cpu: [0], req: [2], inv: [4] }, 1000);
+    const w = metricsStore.get(id);
+    expect([0, 1].map((k) => [w.req[w.at(k)], w.inv[w.at(k)]])).toEqual([
+      [2, 4],
+      [3, 5],
+    ]);
+    expect(w.stats).toBe(false);
+  });
+
   it("drops a pushed sample older than what it already holds", () => {
     const id = "fill-b";
     metricsStore.push(5_000, [sample(id, 1)]);

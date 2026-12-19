@@ -248,7 +248,7 @@ export interface KildApi {
   abort(deploymentId: ID): Promise<void>;
   /** Series for the Metrics tab: [timesMs, cpu, memBytes, rxBps, txBps]. */
   /** invocations / invocationErrors: functions only, runs per step. */
-  metrics(resourceId: ID, range: string): Promise<{ t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[] }>;
+  metrics(resourceId: ID, range: string): Promise<{ t: number[]; cpu: number[]; mem: number[]; rx: number[]; tx: number[]; invocations?: number[]; invocationErrors?: number[]; requests?: number[] }>;
   /** Kept log lines, oldest first, filtered on the server (older lines for scrolling back: beforeSeq). */
   logs(resourceId: ID, query: LogQuery): Promise<LogEntry[]>;
   /**

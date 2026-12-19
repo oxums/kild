@@ -192,6 +192,7 @@ export interface SettingValues {
   "ui.color.paused": string;
   "ui.color.queued": string;
   "ui.color.ram": string;
+  "ui.color.requests": string;
   "ui.color.restarting": string;
   "ui.color.selected": string;
   "ui.color.staged": string;
@@ -3322,6 +3323,18 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "color",
     "default": "#a372f6",
     "title": "Memory",
+    "group": "ui.color",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.color.requests",
+    "kind": "color",
+    "default": "#ffd43b",
+    "title": "Requests",
+    "description": "HTTP requests per second on function cards.",
     "group": "ui.color",
     "scopes": [
       "user"

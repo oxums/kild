@@ -295,8 +295,8 @@ export function createHttpApi(base = ""): KildApi {
     abort: async (depId) => void (await sdk.abortDeployment(id(depId))),
     async metrics(rid, range) {
       const { data } = await sdk.resourceMetrics({ ...id(rid), query: { range: range as never } });
-      const calls = data as { invocations?: number[] | null; invocationErrors?: number[] | null }; // functions only
-      return { t: data.t ?? [], cpu: data.cpu ?? [], mem: data.mem ?? [], rx: data.rx ?? [], tx: data.tx ?? [], invocations: calls.invocations ?? undefined, invocationErrors: calls.invocationErrors ?? undefined };
+      const calls = data as { invocations?: number[] | null; invocationErrors?: number[] | null; requests?: number[] | null }; // functions only
+      return { t: data.t ?? [], cpu: data.cpu ?? [], mem: data.mem ?? [], rx: data.rx ?? [], tx: data.tx ?? [], invocations: calls.invocations ?? undefined, invocationErrors: calls.invocationErrors ?? undefined, requests: calls.requests ?? undefined };
     },
     async logs(rid, q) {
       const { data } = await sdk.resourceLogs({

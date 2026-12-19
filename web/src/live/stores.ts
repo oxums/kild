@@ -12,6 +12,10 @@ export class MetricWindow {
   readonly netOut: Float32Array; // bytes/s sent
   readonly mem: Float32Array; // bytes
   readonly cpu: Float32Array; // cores
+  readonly req: Float32Array; // functions: HTTP requests per second
+  readonly inv: Float32Array; // functions: invocations per second (every trigger)
+  /** Some sample reported memory: the resource has a workload whose stats are collected (function cards draw RAM and CPU only then). */
+  stats = false;
   memLimit = 0;
   diskUsed = 0;
   diskLimit = 0;
@@ -27,15 +31,20 @@ export class MetricWindow {
     this.netOut = new Float32Array(cap);
     this.mem = new Float32Array(cap);
     this.cpu = new Float32Array(cap);
+    this.req = new Float32Array(cap);
+    this.inv = new Float32Array(cap);
   }
 
-  push(t: number, netIn: number, netOut: number, mem: number, cpu: number) {
+  push(t: number, netIn: number, netOut: number, mem: number, cpu: number, req = 0, inv = 0) {
     const i = this.head;
     this.t[i] = t;
     this.netIn[i] = netIn;
     this.netOut[i] = netOut;
     this.mem[i] = mem;
     this.cpu[i] = cpu;
+    this.req[i] = req;
+    this.inv[i] = inv;
+    if (mem > 0) this.stats = true;
     this.head = (i + 1) % this.cap;
     if (this.count < this.cap) this.count++;
   }
@@ -62,6 +71,8 @@ export interface MetricInput {
   pids?: number;
   ioReadBps?: number;
   ioWriteBps?: number;
+  requestsPerSec?: number;
+  invocationsPerSec?: number;
 }
 
 type Listener = () => void;
@@ -78,8 +89,9 @@ class MetricsStore {
       const next = new MetricWindow(this.capacity);
       if (w) for (let k = Math.max(0, w.count - this.capacity); k < w.count; k++) {
         const i = w.at(k);
-        next.push(w.t[i]!, w.netIn[i]!, w.netOut[i]!, w.mem[i]!, w.cpu[i]!);
+        next.push(w.t[i]!, w.netIn[i]!, w.netOut[i]!, w.mem[i]!, w.cpu[i]!, w.req[i]!, w.inv[i]!);
       }
+      if (w) next.stats ||= w.stats;
       w = next;
       this.windows.set(resourceId, w);
     }
@@ -92,7 +104,7 @@ class MetricsStore {
       const last = w.latest();
       // Older than what we hold: a backfill arriving after a REST fill already covered it.
       if (last >= 0 && timeMs <= w.t[last]!) continue;
-      w.push(timeMs, s.netRxBps, s.netTxBps, s.memoryBytes, s.cpu);
+      w.push(timeMs, s.netRxBps, s.netTxBps, s.memoryBytes, s.cpu, s.requestsPerSec ?? 0, s.invocationsPerSec ?? 0);
       w.memLimit = s.memoryLimitBytes;
       w.diskUsed = s.diskUsedBytes;
       w.diskLimit = s.diskLimitBytes;
@@ -109,10 +121,10 @@ class MetricsStore {
    * first sample, and inside gaps (a reconnect). A point is kept only when no live
    * sample lies within `tol` ms of it, so covered stretches keep their live samples.
    */
-  fill(resourceId: string, pts: { t: number[]; netIn: number[]; netOut: number[]; mem: number[]; cpu: number[] }, tol: number) {
+  fill(resourceId: string, pts: { t: number[]; netIn: number[]; netOut: number[]; mem: number[]; cpu: number[]; req?: number[]; inv?: number[] }, tol: number) {
     const w = this.get(resourceId);
     const have = Array.from({ length: w.count }, (_, k) => w.at(k));
-    const rows: [number, number, number, number, number][] = have.map((i) => [w.t[i]!, w.netIn[i]!, w.netOut[i]!, w.mem[i]!, w.cpu[i]!]);
+    const rows: [number, number, number, number, number, number, number][] = have.map((i) => [w.t[i]!, w.netIn[i]!, w.netOut[i]!, w.mem[i]!, w.cpu[i]!, w.req[i]!, w.inv[i]!]);
     let j = 0;
     let added = 0;
     for (let p = 0; p < pts.t.length; p++) {
@@ -120,7 +132,7 @@ class MetricsStore {
       while (j < have.length && w.t[have[j]!]! < t) j++;
       const near = Math.min(j < have.length ? w.t[have[j]!]! - t : Infinity, j > 0 ? t - w.t[have[j - 1]!]! : Infinity);
       if (near <= tol) continue;
-      rows.push([t, pts.netIn[p] ?? 0, pts.netOut[p] ?? 0, pts.mem[p] ?? 0, pts.cpu[p] ?? 0]);
+      rows.push([t, pts.netIn[p] ?? 0, pts.netOut[p] ?? 0, pts.mem[p] ?? 0, pts.cpu[p] ?? 0, pts.req?.[p] ?? 0, pts.inv?.[p] ?? 0]);
       added++;
     }
     if (!added) return;
@@ -129,6 +141,7 @@ class MetricsStore {
     next.memLimit = w.memLimit;
     next.diskUsed = w.diskUsed;
     next.diskLimit = w.diskLimit;
+    next.stats = w.stats;
     for (const r of rows.slice(-this.capacity)) next.push(...r);
     this.windows.set(resourceId, next);
     if (this.depth > 0) this.dirty.add(resourceId);

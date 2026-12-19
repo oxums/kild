@@ -24,6 +24,7 @@ import { canvasHandle, startRename, useIsRenaming } from "./handle";
 import { volumeMenu } from "./menus";
 import { NodeIcon } from "./NodeIcon";
 import { rename } from "./ops";
+import { cardSeries, useReportsStats } from "./functionSeries";
 import { Sparklines } from "./Sparklines";
 import { BucketNode } from "@/buckets/BucketNode";
 import { FileTab, useFileDrop } from "@/panel/files/FileTab";
@@ -189,6 +190,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const volumeH = useSetting("ui.canvas.node.volume_height");
   const spring = useSpring("bouncy");
   const drop = useFileDrop(envId, id, !!r && r.kind !== "volume" && r.kind !== "bucket");
+  const stats = useReportsStats(id);
 
   if (!r) return <div style={{ width, height }} />;
   if (r.kind === "bucket") return <BucketNode id={id} />;
@@ -238,7 +240,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
               <ServiceStatus status={r.status} notDeployedLabel="Not deployed" className="font-sans text-xs" problem={r.routeErrors?.[0]?.message} />
             </div>
             <div className="absolute top-3.5 right-3.5 bottom-3.5 w-9">
-              <Sparklines id={id} className="block size-full" />
+              <Sparklines id={id} series={cardSeries(r.kind, stats)} className="block size-full" />
             </div>
           </>
         )}

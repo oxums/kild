@@ -9,6 +9,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/functions"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 )
 
@@ -43,6 +44,11 @@ func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Eve
 	}
 	now := time.Now()
 	vols := p.s.volumeUsages(envID)
+	var counts map[string]functions.Count
+	if p.s.fn != nil {
+		counts = p.s.fn.Counts()
+	}
+	maxGap := 3 * p.Interval()
 	out := &livev1.MetricsSample{}
 	for id, r := range doc.Resources {
 		if r != nil && r.Kind == domain.KindBucket {
@@ -54,6 +60,10 @@ func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Eve
 		}
 		m := p.s.sampleAt(id, r, now, running(latest[id]))
 		rm := liveMetrics(id, m)
+		if r.Kind == domain.KindFunction {
+			inv, req := p.s.obs.fnRates.at(id, counts[id], now, maxGap)
+			rm.InvocationsPerSec, rm.RequestsPerSec = float32(inv), float32(req)
+		}
 		for _, va := range r.Volumes {
 			if v := doc.Resources[va.Volume]; v != nil {
 				rm.DiskLimitBytes += uint64(volumeCapacity(doc, v)) //nolint:gosec // sizes are positive

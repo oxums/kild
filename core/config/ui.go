@@ -79,6 +79,7 @@ var (
 	UIColorRAM        = NewColor("ui.color.ram", "#a372f6", ui(Desc("Memory", ""))...)
 	UIColorCPU        = NewColor("ui.color.cpu", "#4d94f5", ui(Desc("CPU", ""))...)
 	UIColorCalls      = NewColor("ui.color.invocations", "#5ed37f", ui(Desc("Invocations", "Function invocation charts."))...)
+	UIColorRequests   = NewColor("ui.color.requests", "#ffd43b", ui(Desc("Requests", "HTTP requests per second on function cards."))...)
 	UIColorCallErrors = NewColor("ui.color.invocation_errors", "#f26b6b", ui(Desc("Failed invocations", ""))...)
 	UIColorDiskRead   = NewColor("ui.color.disk_read", "#5ec8d8", ui(Desc("Disk read", "Disk I/O charts (sandboxes)."))...)
 	UIColorDiskWrite  = NewColor("ui.color.disk_write", "#e879a6", ui(Desc("Disk write", ""))...)

@@ -2987,6 +2987,19 @@ A deployment waiting for its turn.
 | Scopes | instance, user |
 | Environment | `KILD_UI_COLOR_RAM` |
 
+### `ui.color.requests`
+
+**Requests** · _visible to the dashboard_
+
+HTTP requests per second on function cards.
+
+| | |
+|---|---|
+| Type | `color` |
+| Default | `"#ffd43b"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_COLOR_REQUESTS` |
+
 ### `ui.color.restarting`
 
 **Restarting** · _visible to the dashboard_

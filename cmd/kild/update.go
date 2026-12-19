@@ -30,6 +30,7 @@ func init() {
 		name    string
 		plan    upd.Plan
 		request bool
+		pick    = map[string]*bool{"stable": new(bool), "beta": new(bool), "nightly": new(bool)}
 	)
 	addPlanFlags := func(c *cobra.Command) {
 		f := c.Flags()
@@ -40,9 +41,18 @@ func init() {
 		f.BoolVar(&plan.AllowDowngrade, "allow-downgrade", false, "allow installing an older version (a database copy is taken first)")
 		f.BoolVar(&plan.Force, "force", false, "reinstall the same version, or replace a development build")
 		f.BoolVar(&plan.DryRun, "dry-run", false, "download and verify, change nothing")
+		for _, ch := range []string{"stable", "beta", "nightly"} {
+			f.BoolVar(pick[ch], ch, false, "same as --channel "+ch)
+		}
+		c.MarkFlagsMutuallyExclusive("channel", "stable", "beta", "nightly")
 		_ = c.RegisterFlagCompletionFunc("channel", cobra.FixedCompletions([]string{"stable", "beta", "nightly"}, cobra.ShellCompDirectiveNoFileComp))
 	}
 	runApply := func(cmd *cobra.Command, _ []string) error {
+		for ch, on := range pick {
+			if *on {
+				plan.Channel = ch
+			}
+		}
 		if inUserMode() && !request { // user mode: the CLI updates itself (cli_selfupdate.go)
 			if plan.File != "" {
 				return &cliError{What: "--file is for host updates", Why: "In user mode kild update replaces this CLI from the release site.", Fix: "Install a version on purpose:", Cmd: "kild update --version <version>", Code: "usage"}
@@ -84,6 +94,7 @@ update command runs as root. Settings › Updates in the dashboard does the same
 through the <name>-update.service unit.`,
 		Example: `  sudo kild update
   sudo kild update --version 0.3.0
+  sudo kild update --nightly
   sudo kild update --channel beta --dry-run
   sudo kild update --file ./kild_0.3.0_linux_amd64.tar.gz
   kild update check

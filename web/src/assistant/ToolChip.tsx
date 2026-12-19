@@ -2,10 +2,18 @@
 // [status] [what it did], one per line. A click expands a row to its input
 // and result (the chevron turns down); right-click copies them. Once the
 // model has answered, ToolStack folds the rows into one line,
-// "12s · 5 tool calls", that expands back to the stack.
-import { Check, ChevronDown, ChevronRight, Copy, X } from "lucide-react";
+// "12s · 5 tool calls", that expands back to the stack. Panels the assistant
+// put on a dashboard stay visible under it, with Open dashboard and Undo (D156).
+import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, LayoutDashboard, Undo2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { dashboardsApi } from "@/dashboards/api";
+import { dropDashboard, saveDashboard, toInput } from "@/dashboards/queries";
+import { errText } from "@/traces/http";
+import { Button } from "@/ui/button";
+import { toast } from "@/ui/toast";
 import { cn } from "@/lib/cn";
 import { duration } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
@@ -13,7 +21,7 @@ import { copy } from "@/sandboxes/actions";
 import { useSetting } from "@/settings/store";
 import { useContextMenu } from "@/ui/context-menu";
 import { SpinnerFill } from "@/ui/spinners";
-import { preview, pretty, toolLabel, type ToolUI } from "./logic";
+import { panelAdded, preview, pretty, toolLabel, type PanelAdded, type ToolUI } from "./logic";
 
 const rowClass =
   "k-ring group/tool flex w-full min-w-0 items-center gap-2 rounded-sm px-1.5 py-1 text-left text-[12.5px] text-fg-muted " +
@@ -65,6 +73,70 @@ export function ToolChip({ t }: { t: ToolUI }) {
   );
 }
 
+/** A panel the assistant added: where it went, Open dashboard and Undo (which removes the panel, and the dashboard too when it was made for it and is empty). */
+function PanelAddedRow({ a }: { a: PanelAdded }) {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const spring = useSpring("bouncy");
+  const [undone, setUndone] = useState(false);
+  const open = () => void navigate({ to: "/p/$projectId/dashboards/$dashboardId", params: { projectId: a.projectId, dashboardId: a.dashboardId }, search: {} });
+  const undo = async () => {
+    try {
+      const d = await dashboardsApi.get(a.projectId, a.dashboardId);
+      const rest = d.panels.filter((p) => p.id !== a.panelId);
+      if (a.created && rest.length === 0) {
+        await dashboardsApi.remove(a.projectId, d.id, d.name);
+        dropDashboard(qc, a.projectId, d.id);
+      } else if (rest.length !== d.panels.length) {
+        await saveDashboard(qc, d, { ...toInput(d), panels: rest });
+      }
+      setUndone(true);
+      toast({ tone: "success", title: `Removed “${a.title}”`, description: a.created && rest.length === 0 ? `“${d.name}” was made for it, so it went too.` : `From “${d.name}”.` });
+    } catch (err) {
+      toast({ tone: "danger", title: `Couldn't remove “${a.title}”`, description: `${errText(err)} Remove it from the dashboard's panel menu instead.` });
+    }
+  };
+  const menu = useContextMenu(() => [
+    { kind: "item", label: "Open dashboard", icon: ArrowUpRight, disabled: undone && a.created ? "The dashboard was removed" : false, onSelect: open },
+    { kind: "item", label: "Undo", icon: Undo2, disabled: undone ? "Already removed" : false, onSelect: () => void undo() },
+  ]);
+  return (
+    <motion.div
+      layout="position"
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={spring}
+      onContextMenu={menu}
+      className="mt-1 flex min-w-0 items-center gap-2 rounded-md border border-line bg-canvas py-1 pr-1 pl-2 text-[12.5px]"
+    >
+      <LayoutDashboard size={13} aria-hidden className="shrink-0 text-fg-subtle" />
+      <span className={cn("min-w-0 flex-1 truncate transition-[color,opacity] duration-[calc(160ms*var(--k-dur,1))] ease-out", undone ? "text-fg-subtle line-through opacity-70" : "text-fg-muted")}>
+        {a.created ? "New dashboard " : "Added to "}
+        <span className="text-fg">{a.dashboardName}</span>: {a.title}
+      </span>
+      {!(undone && a.created) && (
+        <Button size="xs" variant="ghost" icon={ArrowUpRight} onClick={open}>
+          Open dashboard
+        </Button>
+      )}
+      {!undone && (
+        <Button size="xs" variant="ghost" icon={Undo2} onClick={undo}>
+          Undo
+        </Button>
+      )}
+    </motion.div>
+  );
+}
+
+/** The panels these calls added to dashboards. */
+function PanelsAdded({ tools }: { tools: readonly ToolUI[] }) {
+  const added = tools.flatMap((t) => {
+    const a = panelAdded(t);
+    return a ? [{ id: t.id, a }] : [];
+  });
+  return added.map(({ id, a }) => <PanelAddedRow key={id} a={a} />);
+}
+
 /** "12s · 5 tool calls · 1 failed" (time only when known). */
 export function stackSummary(tools: readonly ToolUI[], tookMs?: number): string {
   const failed = tools.filter((t) => t.isError).length;
@@ -82,7 +154,13 @@ export function ToolStack({ tools, done, tookMs }: { tools: readonly ToolUI[]; d
       ))}
     </div>
   );
-  if (!done) return <div className="-mx-1.5">{rows}</div>;
+  if (!done)
+    return (
+      <div className="-mx-1.5">
+        {rows}
+        <PanelsAdded tools={tools} />
+      </div>
+    );
   return (
     <div className="-mx-1.5 min-w-0">
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={rowClass}>
@@ -100,6 +178,7 @@ export function ToolStack({ tools, done, tookMs }: { tools: readonly ToolUI[]; d
           </motion.div>
         )}
       </AnimatePresence>
+      <PanelsAdded tools={tools} />
     </div>
   );
 }

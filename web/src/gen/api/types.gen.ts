@@ -5251,6 +5251,45 @@ export type ImportStageInput = {
     source: string;
 };
 
+export type InBody = {
+    /**
+     * A palette name (blue, green, orange, purple, red, teal, yellow, pink); empty for automatic.
+     */
+    color?: string;
+    /**
+     * A custom dashboard's id, or its name (case ignored). When no dashboard you may see has it, a new one is made with this name (empty: "Queries").
+     */
+    dashboard?: string;
+    /**
+     * Height in grid rows. Default 4 for heatmaps, logs and traces, else 3.
+     */
+    h?: number;
+    /**
+     * How it is shown. Default: heatmap for a histogram rollup, logs for rows, traces for traces and spans, else line.
+     */
+    kind?: 'line' | 'area' | 'bar' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram';
+    /**
+     * A telemetry query (the query language; check it with validate-telemetry-query first).
+     */
+    query: string;
+    /**
+     * Only when a new dashboard is made: share it with the project (needs edit permission). Otherwise it is private to you.
+     */
+    shared?: boolean;
+    /**
+     * The panel's title.
+     */
+    title: string;
+    /**
+     * How values are formatted.
+     */
+    unit?: 'none' | 'percent' | 'bytes' | 'bps' | 'ms' | 's' | 'cores' | 'count';
+    /**
+     * Width in grid columns (of 12). Default 12 for heatmaps, logs and traces, else 6.
+     */
+    w?: number;
+};
+
 export type InboxItem = {
     body?: string;
     createdAt: string;
@@ -6714,6 +6753,17 @@ export type OtlpOutBody = {
     env: {
         [key: string]: string;
     };
+};
+
+export type OutBody = {
+    /**
+     * The dashboard was made for this panel.
+     */
+    created: boolean;
+    dashboardId: string;
+    dashboardName: string;
+    panel: Panel;
+    shared: boolean;
 };
 
 export type PackageList = {
@@ -21509,6 +21559,36 @@ export type CreateDashboardResponses = {
 };
 
 export type CreateDashboardResponse = CreateDashboardResponses[keyof CreateDashboardResponses];
+
+export type AddDashboardPanelData = {
+    body: InBody;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/dashboards/panels';
+};
+
+export type AddDashboardPanelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AddDashboardPanelError = AddDashboardPanelErrors[keyof AddDashboardPanelErrors];
+
+export type AddDashboardPanelResponses = {
+    /**
+     * Created
+     */
+    201: OutBody;
+};
+
+export type AddDashboardPanelResponse = AddDashboardPanelResponses[keyof AddDashboardPanelResponses];
 
 export type DeleteDashboardData = {
     body?: never;

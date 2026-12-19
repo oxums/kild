@@ -141,8 +141,26 @@ func (s *Server) aiScope(ctx context.Context, p *auth.Principal, envID, projectI
 var assistantWrites = []string{"stage-change", "discard-change", "discard-changeset", "render-template", "deploy-template", "stage-function", "check-function",
 	"query-telemetry", "validate-telemetry-query"} // POSTs that only read
 
+// assistantDirect are writes that are not deploys, so the assistant makes
+// them itself (D156), with the user's own permissions rather than the
+// stage-only credential: the operation's authz decides, as for the user.
+var assistantDirect = []string{"add-dashboard-panel"}
+
 func assistantMay(op *opTool, id string) bool {
-	return op != nil && (op.method == http.MethodGet || slices.Contains(assistantWrites, id))
+	return op != nil && (op.method == http.MethodGet || slices.Contains(assistantWrites, id) || slices.Contains(assistantDirect, id))
+}
+
+// assistantPrincipal is who a tool call runs as: the stage-only credential,
+// or for assistantDirect the user's own scopes (still never more).
+func assistantPrincipal(p *auth.Principal, convID, op string) *auth.Principal {
+	n := narrowed(p, "assistant:"+convID, false, time.Hour)
+	if slices.Contains(assistantDirect, op) {
+		n.Token.Scopes = nil // nil: all the user's roles allow
+		if p.Token != nil {
+			n.Token.Scopes = slices.Clone(p.Token.Scopes)
+		}
+	}
+	return n
 }
 
 // assistantTools are the assistant's tools for one caller.
@@ -168,9 +186,9 @@ func (t *assistantTools) List(context.Context) []*aiv1.Tool {
 func (t *assistantTools) Call(ctx context.Context, convID string, call *aiv1.Block) (string, bool) {
 	op := t.s.opTools()[call.Name]
 	if !slices.Contains(t.ids, call.Name) || !assistantMay(op, call.Name) {
-		return fmt.Sprintf("You cannot call %s: you may only read and stage changes into the user's draft. Tell the user how to do it themselves (for applying: review the draft in Changes and apply it).", call.Name), true
+		return fmt.Sprintf("You cannot call %s: you may only read, stage changes into the user's draft and add dashboard panels. Tell the user how to do it themselves (for applying: review the draft in Changes and apply it).", call.Name), true
 	}
-	p := narrowed(t.p, "assistant:"+convID, false, time.Hour)
+	p := assistantPrincipal(t.p, convID, call.Name)
 	ua := "Kild assistant (conversation " + convID + ")"
 	if t.outer != nil {
 		ua += "; " + t.outer.UserAgent()

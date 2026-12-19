@@ -255,12 +255,12 @@ Added to the assistant's system prompt, e.g. naming conventions or which regions
 
 **Assistant tools** · _advanced_
 
-API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template, stage-function, check-function) or runs telemetry queries (query-telemetry, validate-telemetry-query), with a credential that cannot apply.
+API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template, stage-function, check-function) or runs telemetry queries (query-telemetry, validate-telemetry-query), with a credential that cannot apply. add-dashboard-panel is the one direct write: dashboards are not deploys, so it adds the panel itself, with the user's own permissions.
 
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity,get-function,check-function,stage-function,list-function-invocations,query-telemetry,validate-telemetry-query,get-telemetry-query-schema"` |
+| Default | `"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity,get-function,check-function,stage-function,list-function-invocations,query-telemetry,validate-telemetry-query,get-telemetry-query-schema,list-dashboards,add-dashboard-panel"` |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_TOOLS` |
 

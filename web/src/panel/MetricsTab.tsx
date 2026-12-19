@@ -88,7 +88,7 @@ export function useMetricSeries(resourceId: string, range: Range) {
   return { query, series };
 }
 
-export function MetricsTab({ resourceId, requests }: { resourceId: string; /** Also show the router's request charts (services). */ requests?: boolean }) {
+export function MetricsTab({ resourceId, requests }: { resourceId: string; /** Also show the router's request charts (services and functions). */ requests?: boolean }) {
   const initial = useSetting("ui.metrics.default_range");
   const [range, setRange] = useState<Range>(initial);
   const height = useSetting("ui.metrics.chart_height");

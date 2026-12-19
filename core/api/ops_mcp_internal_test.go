@@ -82,3 +82,27 @@ func TestOpToolCatalog(t *testing.T) {
 		t.Fatal("the assistant stages with deploy-template and never calls apply-changeset")
 	}
 }
+
+// The assistant adds dashboard panels itself with the user's own
+// permissions, and stages everything else with a credential that cannot edit (D156).
+func TestAssistantPrincipal(t *testing.T) {
+	s, _ := newInternal(t)
+	if !assistantMay(s.opTools()["add-dashboard-panel"], "add-dashboard-panel") || assistantMay(s.opTools()["update-dashboard"], "update-dashboard") {
+		t.Fatal("add-dashboard-panel is the assistant's only dashboard write")
+	}
+	editor := domain.Roles{Project: domain.ProjectEditor}
+	viewer := domain.Roles{Project: domain.ProjectViewer}
+	proj := authz.Resource{Kind: authz.KindProject, ID: "prj_x"}
+	user := &auth.Principal{User: &domain.User{ID: "usr_me", Role: domain.InstanceUser}}
+	direct := assistantPrincipal(user, "c", "add-dashboard-panel")
+	if !authz.Decide(editor, direct, authz.Edit, proj) || authz.Decide(viewer, direct, authz.Edit, proj) {
+		t.Fatal("add-dashboard-panel must run with exactly the user's permissions")
+	}
+	if authz.Decide(editor, assistantPrincipal(user, "c", "stage-change"), authz.Edit, proj) {
+		t.Fatal("other tools keep the stage-only credential")
+	}
+	readOnly := &auth.Principal{User: user.User, Token: &domain.Token{ID: "tok", Type: domain.TokenPersonal, Scopes: []string{"read"}}}
+	if authz.Decide(editor, assistantPrincipal(readOnly, "c", "add-dashboard-panel"), authz.Edit, proj) {
+		t.Fatal("a read-only token stays read-only")
+	}
+}

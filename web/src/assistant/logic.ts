@@ -123,6 +123,7 @@ export function toolLabel(name: string, input?: unknown): string {
   const cv = codingVerbs[name];
   if (cv) return `${cv[0]} ${preview(String(args[cv[1]] ?? (cv[1] === "path" ? "." : "")), 60)}`.trim();
   const body = (args.body && typeof args.body === "object" ? args.body : {}) as Record<string, unknown>;
+  if (name === "add-dashboard-panel") return `Added panel ${preview(String(body.title ?? ""), 60)}`.trim();
   for (const [re, verb] of verbs) {
     if (!re.test(name)) continue;
     if (name === "deploy-template" || name === "render-template") return `${verb} ${String(body.templateId ?? body.name ?? "")}`.trim();
@@ -131,6 +132,29 @@ export function toolLabel(name: string, input?: unknown): string {
     return `${verb} ${what}`.trim();
   }
   return name.replace(/-/g, " ");
+}
+
+/** A panel the assistant put on a dashboard (add-dashboard-panel, D156), for the tool row's Undo and Open dashboard. */
+export interface PanelAdded {
+  projectId: string;
+  dashboardId: string;
+  dashboardName: string;
+  panelId: string;
+  title: string;
+  created: boolean;
+}
+
+/** What add-dashboard-panel added, or null for any other call, a failed one or one still running. */
+export function panelAdded(t: ToolUI): PanelAdded | null {
+  if (t.name !== "add-dashboard-panel" || t.pending || t.isError || !t.result) return null;
+  try {
+    const r = JSON.parse(t.result) as { dashboardId?: string; dashboardName?: string; created?: boolean; panel?: { id?: string; title?: string } };
+    const projectId = (t.input as { id?: unknown } | undefined)?.id;
+    if (typeof projectId !== "string" || !r.dashboardId || !r.panel?.id) return null;
+    return { projectId, dashboardId: r.dashboardId, dashboardName: r.dashboardName ?? "", panelId: r.panel.id, title: r.panel.title ?? "", created: !!r.created };
+  } catch {
+    return null;
+  }
 }
 
 const staging = new Set(["stage-change", "deploy-template", "discard-change", "discard-changeset"]);

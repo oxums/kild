@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ndjsonLines, type StreamLine } from "./api";
-import { applyLine, changedDraft, insertMention, mentionAt, preview, suggestionsOf, toolLabel, toolSpinner, type ItemUI } from "./logic";
+import { applyLine, changedDraft, insertMention, mentionAt, panelAdded, preview, suggestionsOf, toolLabel, toolSpinner, type ItemUI } from "./logic";
 
 const at = "2026-12-16T00:00:00Z";
 
@@ -92,6 +92,22 @@ describe("words", () => {
     const r = ndjsonLines('{"type":"text","text":"a","at":""}\n{"type":"te');
     expect(r.lines).toHaveLength(1);
     expect(r.rest).toBe('{"type":"te');
+  });
+});
+
+describe("panelAdded", () => {
+  const result = JSON.stringify({ dashboardId: "dash_1", dashboardName: "Latency", shared: false, created: true, panel: { id: "pnl_1", title: "p95" } });
+  const t = { id: "1", name: "add-dashboard-panel", input: { id: "prj_1", body: { title: "p95", query: "http rollup count" } }, result };
+  it("reads what was added", () => {
+    expect(panelAdded(t)).toEqual({ projectId: "prj_1", dashboardId: "dash_1", dashboardName: "Latency", panelId: "pnl_1", title: "p95", created: true });
+    expect(toolLabel(t.name, t.input)).toBe("Added panel p95");
+  });
+  it("ignores other, failed, running and unreadable calls", () => {
+    expect(panelAdded({ ...t, name: "get-dashboard" })).toBeNull();
+    expect(panelAdded({ ...t, isError: true, result: "HTTP 403: forbidden" })).toBeNull();
+    expect(panelAdded({ ...t, pending: true })).toBeNull();
+    expect(panelAdded({ ...t, result: "not json" })).toBeNull();
+    expect(panelAdded({ ...t, input: {} })).toBeNull();
   });
 });
 

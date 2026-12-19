@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 	"github.com/lu2000luk/kild/gen/kild/telemetry/v1/telemetryv1connect"
 )
@@ -74,5 +75,31 @@ func TestRequestBucketsFallBack(t *testing.T) {
 	}
 	if statusClass("404") != "4xx" || statusClass("") != "other" || statusClass("700") != "other" {
 		t.Error("status classes")
+	}
+}
+
+// Functions are routed like services (an isolate function's endpoint is the
+// gateway with its deployment id, core/deploy TestFunctionRoutes), so the
+// collector labels their access lines with the function's resource id and
+// they count into the request metrics under it, which is what the request
+// charts' {service=<id>} filter selects (D156).
+func TestRequestMetricsCountFunctions(t *testing.T) {
+	p := NewPipeline(config.NewResolver(nil, nil), nil, func() (telemetryv1connect.TelemetryServiceClient, bool) { return nil, false })
+	t0 := time.Unix(600, 0)
+	p.now = func() time.Time { return t0.Add(time.Minute) }
+	l := accessLine(&ingressv1.AccessLogEntry{TimeMs: t0.UnixMilli(), Method: "POST", Host: "hello.example.com", Path: "/", Status: 502, DurationMs: 40, DeploymentId: "dep_fn", RouteId: "res_fn:fn"})
+	if l.Stream != "http" || l.Attrs["status_class"] != "5xx" {
+		t.Fatalf("access line %+v", l)
+	}
+	p.Log(&telemetryv1.LogRecord{TimeMs: l.Time.UnixMilli(), Labels: map[string]string{KeyService: "res_fn", KeyStream: l.Stream, KeyProject: "p", KeyEnvironment: "e"}, Attributes: l.Attrs})
+	n := 0
+	for _, pt := range p.closedRequests(false) {
+		if pt.Labels[KeyService] != "res_fn" || pt.Labels["status_class"] != "5xx" {
+			t.Errorf("point %v", pt)
+		}
+		n++
+	}
+	if n != 2 { // the count and one latency bucket
+		t.Errorf("%d points, want 2", n)
 	}
 }

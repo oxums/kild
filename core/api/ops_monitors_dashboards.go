@@ -271,4 +271,6 @@ func (s *Server) registerDashboards() {
 			}
 			return &dashOut{Body: &d}, nil
 		})
+
+	s.registerDashboardPanel(tags) // ops_dashboard_panel.go
 }

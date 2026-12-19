@@ -449,8 +449,10 @@ func TestMigrateV1(t *testing.T) {
 	t.Cleanup(x.close)
 	p := x.plugin()
 	in := json.RawMessage(`{"apiToken":"good-token","zone":"example.com","allowDeepNames":true}`)
-	out, notes, err := p.Migrate(context.Background(), 1, in)
-	if err != nil || string(out) != string(in) || len(notes) != 0 || p.Info.ConfigVersion != 2 {
-		t.Errorf("migrate 1→2: %s %v %v (version %d), want the config unchanged", out, notes, err, p.Info.ConfigVersion)
+	for _, from := range []uint32{1, 2} { // 2 → 3 (D168) only adds the tunnel settings
+		out, notes, err := p.Migrate(context.Background(), from, in)
+		if err != nil || string(out) != string(in) || len(notes) != 0 || p.Info.ConfigVersion != 3 {
+			t.Errorf("migrate %d→3: %s %v %v (version %d), want the config unchanged", from, out, notes, err, p.Info.ConfigVersion)
+		}
 	}
 }

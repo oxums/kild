@@ -7748,6 +7748,33 @@ export type PublishStale = {
     from: Array<string> | null;
 };
 
+export type PublishTunnel = {
+    /**
+     * Registered connections to the edge (4 when healthy).
+     */
+    connections: number;
+    /**
+     * The edge locations they connect to, like fra06.
+     */
+    locations: Array<string> | null;
+    /**
+     * QUIC packets lost since cloudflared started.
+     */
+    lostPackets: number;
+    /**
+     * cloudflared's metrics endpoint on the Kild host: curl it there for every figure.
+     */
+    metricsUrl?: string;
+    /**
+     * The transport: quic or http2.
+     */
+    protocol?: string;
+    /**
+     * QUIC's smoothed round trip to the edge in ms, averaged over the connections; absent over HTTP/2.
+     */
+    rttMs?: number;
+};
+
 export type Publisher = {
     /**
      * New names are <label>.<base>. Empty: it can't make names now (see why).
@@ -7827,6 +7854,10 @@ export type PublisherView = {
      * n/cf: the CNAME target its names point at, <tunnel id>.cfargotunnel.com (empty until the tunnel exists).
      */
     recordTarget?: string;
+    /**
+     * n/cf running cloudflared: the tunnel leg to Cloudflare's edge, as cloudflared reports it (D168). Absent until it connects.
+     */
+    tunnel?: PublishTunnel;
     /**
      * Why it could not be asked (stopped, crashed, still starting).
      */

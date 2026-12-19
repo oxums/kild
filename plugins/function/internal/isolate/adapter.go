@@ -45,6 +45,7 @@ type Config struct {
 	LogLines           int      `json:"logLines"`           // kept per function
 	DefaultConcurrency int      `json:"defaultConcurrency"` // calls at once per function, when it sets none
 	EgressDefault      []string `json:"egressDefault"`      // hosts a function reaches when it and its project set none; "*" = the internet
+	LogSettleMs        *int     `json:"logSettleMs"`        // wait after the answer for its last log lines; nil: 1, 0: none
 	// workerd
 	CompatibilityDate  string   `json:"compatibilityDate"`
 	CompatibilityFlags []string `json:"compatibilityFlags"`
@@ -494,9 +495,19 @@ func (a *Adapter) Invoke(ctx context.Context, req *functionv1.InvokeRequest) (*f
 		}
 	}
 	out.DurationMs = uint32(min(time.Since(start).Milliseconds(), 1<<31)) //nolint:gosec // bounded
-	time.Sleep(5 * time.Millisecond)                                      // let lines printed just before the answer reach the pipe readers
+	if settle := logSettle(cfg); settle > 0 {
+		time.Sleep(settle) // let lines printed just before the answer reach the pipe readers; later ones still reach the logs
+	}
 	out.Logs = f.logs.since(from, 200)
 	return out, nil
+}
+
+// logSettle is how long Invoke waits for the answer's last log lines (logSettleMs, default 1 ms).
+func logSettle(cfg *Config) time.Duration {
+	if cfg.LogSettleMs == nil {
+		return time.Millisecond
+	}
+	return time.Duration(max(0, *cfg.LogSettleMs)) * time.Millisecond
 }
 
 func firstNonZero(vs ...uint32) uint32 {

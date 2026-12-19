@@ -49,5 +49,6 @@ Set on the component instance (Settings › Components).
 | `udpMaxDatagramBytes` | integer | `16384` | UDP reply buffer: Largest reply datagram relayed whole (nginx's stream proxy_buffer_size; Envoy uses 1500). Larger ones are cut. Game and voice traffic stays under 1500. (unit bytes; range 512 – 65535; advanced) |
 | `udpMaxSessions` | integer | `1024` | UDP sessions per port: Each UDP client (address and port) holds a socket and a buffer while it talks. New clients past this are dropped and counted, so a flood of fake sources can't exhaust the server. (range 1 – 1e+06; advanced) |
 | `dnsCheckSeconds` | integer | `30` | Custom domain DNS check interval (unit s; range 5 – 86400) |
+| `serverTiming` | boolean | `true` | Server-Timing header: Answers carry Server-Timing entries kild-router (time in this router) and kild-upstream (its wait for the service's headers), so you can tell Kild's time from the network's. Durations only: no names, ids or addresses. Visitors see it too. Per project or environment: the net.server_timing setting; this turns it off for every route of this router. (advanced) |
 | `statusIntervalMillis` | integer | `1000` | Status refresh: How often route status is recomputed for WatchStatus. (unit ms; range 100 – 60000; advanced) |
 

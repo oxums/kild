@@ -60,6 +60,13 @@ var (
 		config.Desc("Pass the visitor's address to services", "On names published through Cloudflare Tunnel or Tailscale, services get the visitor's address in X-Forwarded-For and X-Real-IP "+
 			"(and X-Forwarded-Proto as the visitor used it), taken only from requests that carry the tunnel's token. Off: they get the router's usual headers, where the visitor is 127.0.0.1 (the tunnel's origin front), "+
 			"and X-Kild-Client-Ip as D140 left it. Turn it off only for a service that reads X-Kild-Client-Ip itself. Caddy (n/caddy) only, for now."))
+	// D168: per environment too, so a production environment can hide the timings while staging keeps them.
+	SetServerTiming = config.NewBool("net.server_timing", true, config.GroupOf("Networking"),
+		config.In(config.ScopeInstance, config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment),
+		config.Desc("Server-Timing header", "Answers carry a Server-Timing header with how long each Kild hop took: kild-router and kild-upstream (the router, and its wait for the service's headers), "+
+			"kild-wake (waking a sleeping service), kild-gw and kild-fn (the function gateway, and the function's own run). Tunnels add kild-front with their own serverTiming setting. "+
+			"Browsers show it in DevTools › Network › Timing, and curl -D - prints it, so you can tell Kild's time from the network's. Durations only: no names, ids or addresses. "+
+			"Visitors see it too: turn it off to hide it. Routers other than Caddy (n/caddy) don't add their entries yet."))
 	SetPublishCheckTimeout = config.NewDuration("net.publish.check_timeout", 20*time.Second, config.GroupOf("Networking"), config.IsAdvanced(), config.UnitOf("ms"), config.Range(1000, 300_000),
 		config.Desc("Publishing check timeout", "How long Check in Settings › Networking › Publishing may take (it asks Cloudflare or Tailscale)."))
 	SetPublishCapsTimeout = config.NewDuration("net.publish.capabilities_timeout", 2*time.Second, config.GroupOf("Networking"), config.IsAdvanced(), config.UnitOf("ms"), config.Range(100, 60_000),

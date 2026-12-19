@@ -52,6 +52,14 @@ const DefaultRouter = "http://127.0.0.1:80"
 // DefaultSources are the addresses a connector on this host connects from.
 var DefaultSources = []string{"127.0.0.1/32", "::1/128"}
 
+// Keep-alive to the router when the instance sets none: cloudflared's own
+// origin defaults (keepAliveConnections 100, keepAliveTimeout 90 s), so both
+// hops keep the same pool.
+const (
+	DefaultKeepAliveConns = 100
+	DefaultKeepAliveIdle  = 90 * time.Second
+)
+
 // portFile keeps the port picked for listen port 0, so the connector's
 // target survives a restart.
 const portFile = "origin-port"
@@ -70,6 +78,11 @@ type Front struct {
 	sources []netip.Prefix
 	hosts   map[string]bool
 	token   string
+	// Its own pool to the router: http.DefaultTransport keeps 2 idle
+	// connections per host, and every request here goes to one host.
+	transport *http.Transport
+	pool      [2]int // the keep-alive connections and idle seconds transport was built for
+	timing    bool   // answers carry Server-Timing kild-front
 }
 
 // New makes a front for a connector kind (Cloudflare, Tailscale); stateDir
@@ -78,7 +91,38 @@ func New(kind, stateDir string, log *slog.Logger) *Front {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Front{kind: kind, stateDir: stateDir, log: log, hosts: map[string]bool{}}
+	f := &Front{kind: kind, stateDir: stateDir, log: log, hosts: map[string]bool{}, timing: true}
+	f.Tune(0, 0, true)
+	return f
+}
+
+// Tune sets the keep-alive pool to the router (idle connections kept and how
+// long one may idle; 0: DefaultKeepAliveConns, DefaultKeepAliveIdle) and
+// whether answers carry a Server-Timing kild-front entry: the time from the
+// request reaching the front to the router's response headers.
+func (f *Front) Tune(conns int, idle time.Duration, serverTiming bool) {
+	if conns <= 0 {
+		conns = DefaultKeepAliveConns
+	}
+	if idle <= 0 {
+		idle = DefaultKeepAliveIdle
+	}
+	pool := [2]int{conns, int(idle / time.Second)}
+	f.mu.Lock()
+	f.timing = serverTiming
+	old := f.transport
+	if old != nil && f.pool == pool {
+		f.mu.Unlock()
+		return
+	}
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil // the router is on this host or the LAN, never behind a proxy
+	t.MaxIdleConns, t.MaxIdleConnsPerHost, t.IdleConnTimeout = conns, conns, idle
+	f.transport, f.pool = t, pool
+	f.mu.Unlock()
+	if old != nil {
+		old.CloseIdleConnections()
+	}
 }
 
 // Configure sets where requests go (the router's URL) and who may connect
@@ -260,8 +304,9 @@ var otherHeaders = map[string][]string{
 }
 
 func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	start := time.Now()
 	f.mu.RLock()
-	target, sources, token := f.router, f.sources, f.token
+	target, sources, token, transport, timing := f.router, f.sources, f.token, f.transport, f.timing
 	host := strings.ToLower(strings.TrimSuffix(r.Host, "."))
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
@@ -304,7 +349,14 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				pr.Out.Header.Set("X-Forwarded-For", visitor)
 			}
 		},
+		Transport:     transport,
 		FlushInterval: -1, // log streams and server-sent events go out as written
+		ModifyResponse: func(res *http.Response) error {
+			if timing { // Add, not Set: the router's and the function's entries stay
+				res.Header.Add(router.ServerTimingHeader, router.ServerTiming("kild-front", time.Since(start)))
+			}
+			return nil
+		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if errors.Is(err, context.Canceled) {
 				return

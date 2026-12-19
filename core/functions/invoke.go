@@ -81,14 +81,27 @@ type Response struct {
 	Invocation
 	Header http.Header
 	Body   []byte
+
+	serverTiming bool // the answer carries Server-Timing kild-fn and kild-gw (net.server_timing)
 }
 
 func (s *Service) chain(projectID, envID string) config.Chain {
 	return config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: projectID}, {Scope: config.ScopeEnvironment, ID: envID}}
 }
 
-// Serving is the function's serving deployment and its spec.
+// Serving is the function's serving deployment and its spec, shared and
+// read-only: kept for functions.gateway.serving_cache_ttl (D168).
 func (s *Service) Serving(ctx context.Context, envID, resID string) (*domain.Deployment, *deploy.Snapshot, error) {
+	ttl := SetServingCacheTTL.Get(s.Config, config.Instance)
+	key := envID + "/" + resID
+	var gen uint64
+	if ttl > 0 {
+		e, g, ok := s.srv.get(key, ttl)
+		if ok {
+			return e.d, e.snap, nil
+		}
+		gen = g
+	}
 	serving, err := s.Store.ServingDeployments(ctx, envID)
 	if err != nil {
 		return nil, nil, err
@@ -103,6 +116,9 @@ func (s *Service) Serving(ctx context.Context, envID, resID string) (*domain.Dep
 	snap := deploy.ReadSnapshot(d)
 	if snap.Resource == nil || snap.Resource.Kind != domain.KindFunction {
 		return nil, nil, fmt.Errorf("%w: resource %s is not a function", store.ErrInvalid, resID)
+	}
+	if ttl > 0 {
+		s.srv.put(key, gen, servingEntry{d: d, snap: &snap, at: time.Now()}, ttl)
 	}
 	return d, &snap, nil
 }
@@ -145,6 +161,7 @@ func (s *Service) Invoke(ctx context.Context, envID, resID string, req Request) 
 	}
 	s.endInvocation(trace, snap.ProjectID, envID, d.ID, &res.Invocation, req.Query)
 	s.finish(ctx, envID, &res.Invocation)
+	res.serverTiming = deploy.SetServerTiming.Get(s.Config, s.chain(snap.ProjectID, envID))
 	return res, nil
 }
 
@@ -307,9 +324,8 @@ func (s *Service) finish(ctx context.Context, envID string, inv *Invocation) {
 		return
 	}
 	data, _ := json.Marshal(inv)
-	if err := s.Store.PutRecord(ctx, &store.Record{Kind: RecordKind, ID: inv.ID, Scope: "resource", ScopeID: inv.FunctionID, Data: data}); err != nil {
-		s.Log.Warn("record invocation", "function", inv.FunctionID, "err", err)
-	}
+	// After the answer (D168); a test run before it, as the editor lists it right away.
+	s.keep(ctx, &store.Record{Kind: RecordKind, ID: inv.ID, Scope: "resource", ScopeID: inv.FunctionID, Data: data}, inv.Trigger == TriggerTest)
 }
 
 // allow is the per-function rate limit of recorded HTTP invocations.

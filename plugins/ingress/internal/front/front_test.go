@@ -155,3 +155,33 @@ func TestFrontListen(t *testing.T) {
 		t.Errorf("ValidateConfig: %v", errs)
 	}
 }
+
+// TestFrontServerTiming (D168): the answer gets a kild-front entry next to the
+// router's own, with no name or address in it, and none once turned off; the
+// front keeps its own pool to the router.
+func TestFrontServerTiming(t *testing.T) {
+	rt := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Add("Server-Timing", "kild-router;dur=3")
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer rt.Close()
+	f := newFront(t, Cloudflare, rt.URL, "app.example.com")
+	get := func() []string {
+		r := httptest.NewRequest(http.MethodGet, "http://app.example.com/", nil)
+		r.RemoteAddr = "127.0.0.1:5000"
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, r)
+		return w.Result().Header.Values("Server-Timing")
+	}
+	got := get()
+	if len(got) != 2 || got[0] != "kild-router;dur=3" || !strings.HasPrefix(got[1], "kild-front;dur=") || strings.ContainsAny(got[1], ":/") {
+		t.Fatalf("Server-Timing %q, want the router's entry then kild-front;dur=<ms>", got)
+	}
+	f.Tune(7, 3*time.Second, false)
+	if got := get(); len(got) != 1 {
+		t.Errorf("turned off: %q, want only the router's entry", got)
+	}
+	if tr := f.transport; tr.MaxIdleConnsPerHost != 7 || tr.IdleConnTimeout != 3*time.Second || tr.Proxy != nil {
+		t.Errorf("pool %d idle %s, want 7 and 3s with no proxy", tr.MaxIdleConnsPerHost, tr.IdleConnTimeout)
+	}
+}

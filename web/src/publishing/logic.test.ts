@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PublisherView } from "./api";
-import { budgetOf, certificateUnknown, coverNote, wildcardCover, dnsFreeHostError, dnsRecordOf, publisherForHost, relabel, suggestUnder, underWildcard, wildcardError, wildcardRecordFields } from "./logic";
+import { budgetOf, certificateUnknown, coverNote, wildcardCover, dnsFreeHostError, dnsRecordOf, publisherForHost, relabel, suggestUnder, tunnelLine, underWildcard, wildcardError, wildcardRecordFields } from "./logic";
 
 const p = (x: Partial<PublisherView>): PublisherView => ({ via: "router", kind: "router", name: "Router", enabled: true, base: "", problems: [], ...x });
 
@@ -82,5 +82,10 @@ describe("publishing logic", () => {
     expect(err).toContain("app.apps.example.com");
     expect(err).toContain("turn DNS-free off");
     expect(dnsFreeHostError("web.example.com", { name: "Cloudflare" })).toContain("no wildcard");
+  });
+
+  it("says the tunnel leg in one line (D168): RTT and loss only over QUIC", () => {
+    expect(tunnelLine({ connections: 4, locations: ["ams01", "fra06"], protocol: "quic", rttMs: 23.4, lostPackets: 2 })).toBe("4 connections · ams01, fra06 · QUIC · RTT 23 ms · 2 lost");
+    expect(tunnelLine({ connections: 1, locations: [], protocol: "http2", lostPackets: 0 })).toBe("1 connection · HTTP/2");
   });
 });

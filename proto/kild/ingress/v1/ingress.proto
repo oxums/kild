@@ -192,6 +192,10 @@ message HttpRoute {
   // way X-Kild-Client-Ip and X-Kild-Exposure never reach the upstream.
   // Empty: the router's own forwarding headers.
   string exposure_token = 23;
+  // D168, net.server_timing off for the route's environment: the router adds
+  // no Server-Timing entries (kild-router, kild-upstream) to its answers.
+  // False, the default: it adds them, unless its own serverTiming is off.
+  bool no_server_timing = 24;
 }
 
 message L4Route {
@@ -335,6 +339,27 @@ message ExposureStatus {
   // not proxied), "unknown" (the token can't read the zone's DNS; problems
   // say why). Empty outside DNS-free mode.
   string wildcard_record = 11;
+  // n/cf running cloudflared itself: the tunnel leg between Cloudflare's
+  // edge and this host, as cloudflared reports it. Absent: not known yet
+  // (cloudflared has not connected, or Kild does not run it).
+  TunnelHealth tunnel = 12;
+}
+
+// The tunnel leg (n/cf): cloudflared's connections to Cloudflare's edge.
+message TunnelHealth {
+  // Registered connections to the edge (4 when healthy).
+  uint32 connections = 1;
+  // The edge locations they connect to, like fra06.
+  repeated string locations = 2;
+  // The transport in use: quic or http2.
+  string protocol = 3;
+  // QUIC's smoothed round trip to the edge, averaged over the connections;
+  // 0: not known (HTTP/2 reports none).
+  double rtt_ms = 4;
+  // QUIC packets lost since cloudflared started.
+  uint64 lost_packets = 5;
+  // cloudflared's metrics endpoint on this host (Prometheus text).
+  string metrics_url = 6;
 }
 
 // A problem with what happened, why, and how to fix it.

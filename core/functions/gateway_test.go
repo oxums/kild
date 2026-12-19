@@ -100,3 +100,26 @@ func TestServeTriggerOnKildsOrigin(t *testing.T) {
 		t.Errorf("answer headers %v", w.Header())
 	}
 }
+
+// TestGatewayServerTiming (D168): an answer gets kild-fn (the function's own
+// run) and kild-gw (the gateway's whole handling) after the function's own
+// Server-Timing entries, durations only; none when net.server_timing is off.
+func TestGatewayServerTiming(t *testing.T) {
+	on := true
+	invoke := func(context.Context, string, string, Request) (*Response, error) {
+		return &Response{Invocation: Invocation{Status: 200, DurationMs: 12}, Header: http.Header{"Server-Timing": {"db;dur=4"}}, serverTiming: on}, nil
+	}
+	get := func() []string {
+		w := httptest.NewRecorder()
+		serveTrigger(w, httptest.NewRequest(http.MethodGet, "http://fn.example.com/", nil), "env_1", "res_fn", HTTPCall{OwnOrigin: true}, 1<<10, invoke)
+		return w.Header().Values("Server-Timing")
+	}
+	got := get()
+	if len(got) != 3 || got[0] != "db;dur=4" || got[1] != "kild-fn;dur=12.0" || !strings.HasPrefix(got[2], "kild-gw;dur=") {
+		t.Fatalf("Server-Timing %q, want the function's entry, kild-fn;dur=12.0, then kild-gw", got)
+	}
+	on = false
+	if got := get(); len(got) != 1 {
+		t.Errorf("net.server_timing off: %q, want only the function's own entry", got)
+	}
+}

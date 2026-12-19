@@ -35,6 +35,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/lu2000luk/kild/core/router"
 )
 
 // Key names one target: a deployment's port in one protocol ("http", "tcp").
@@ -61,6 +63,9 @@ type Options struct {
 	// Traffic, when set, is called for every request or connection a
 	// listener takes (the engine counts it as activity).
 	Traffic func(Key)
+	// ServerTiming says whether a woken target's answer carries Server-Timing
+	// kild-wake (D168, net.server_timing); nil: it does.
+	ServerTiming func(Key) bool
 }
 
 // Activator owns the listeners.
@@ -225,6 +230,9 @@ func (a *Activator) serveHTTP(l *listener, w http.ResponseWriter, r *http.Reques
 		return
 	}
 	w.Header().Set("X-Kild-Wake", took.Round(time.Millisecond).String())
+	if a.o.ServerTiming == nil || a.o.ServerTiming(l.key) { // before the target's own headers, which the proxy adds after it
+		w.Header().Add(router.ServerTimingHeader, router.ServerTiming("kild-wake", took))
+	}
 	rp := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme, pr.Out.URL.Host = "http", addr

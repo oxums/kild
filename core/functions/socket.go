@@ -119,7 +119,7 @@ func (s *Service) ServeSocket(w http.ResponseWriter, r *http.Request, envID, id 
 		return
 	}
 	if res != nil {
-		writeResponse(w, r, res, c)
+		writeResponse(w, r, res, c, -1)
 		return
 	}
 	copyHeader(w.Header(), sock.Header, c)

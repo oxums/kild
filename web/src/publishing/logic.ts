@@ -6,6 +6,16 @@ import type { PublishChain, PublishCheck, PublisherView, PublishingView } from "
 
 export type PublisherKind = PublisherView["kind"];
 
+/** The tunnel leg as cloudflared reports it (D168), in one line: "4 connections · ams01, fra06 · QUIC · RTT 23 ms · 0 lost". */
+export function tunnelLine(t: NonNullable<PublisherView["tunnel"]>): string {
+  const parts = [`${t.connections} ${t.connections === 1 ? "connection" : "connections"}`];
+  if (t.locations?.length) parts.push(t.locations.join(", "));
+  if (t.protocol) parts.push(t.protocol === "quic" ? "QUIC" : t.protocol === "http2" ? "HTTP/2" : t.protocol);
+  if (t.rttMs) parts.push(`RTT ${Math.round(t.rttMs)} ms`);
+  if (t.protocol === "quic") parts.push(`${t.lostPackets} lost`);
+  return parts.join(" · ");
+}
+
 export const KIND_LABEL: Record<PublisherKind, string> = { router: "Router", cf: "Cloudflare Tunnel", ts: "Tailscale" };
 /** What each publisher does, for tooltips. */
 export const KIND_TIP: Record<PublisherKind, string> = {

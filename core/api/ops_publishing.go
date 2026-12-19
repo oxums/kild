@@ -60,8 +60,19 @@ type PublisherView struct {
 	CertificatesWeek  int              `json:"certificatesWeek,omitempty" doc:"n/ts: new Tailscale Services (each one certificate) in the last 7 days."`
 	CertificateLimit  int              `json:"certificateLimit,omitempty" doc:"n/ts: Let's Encrypt's weekly limit per tailnet, as configured."`
 	NextCertificateAt *time.Time       `json:"nextCertificateAt,omitempty" doc:"n/ts: when the next certificate slot frees, at the limit."`
+	Tunnel            *PublishTunnel   `json:"tunnel,omitempty" doc:"n/cf running cloudflared: the tunnel leg to Cloudflare's edge, as cloudflared reports it (D168). Absent until it connects."`
 	Problems          []PublishProblem `json:"problems"`
 	Unreachable       string           `json:"unreachable,omitempty" doc:"Why it could not be asked (stopped, crashed, still starting)."`
+}
+
+// PublishTunnel is the tunnel leg between Cloudflare's edge and this host (D168).
+type PublishTunnel struct {
+	Connections int      `json:"connections" doc:"Registered connections to the edge (4 when healthy)."`
+	Locations   []string `json:"locations" doc:"The edge locations they connect to, like fra06."`
+	Protocol    string   `json:"protocol,omitempty" doc:"The transport: quic or http2."`
+	RTTMs       float64  `json:"rttMs,omitempty" doc:"QUIC's smoothed round trip to the edge in ms, averaged over the connections; absent over HTTP/2."`
+	LostPackets int64    `json:"lostPackets" doc:"QUIC packets lost since cloudflared started."`
+	MetricsURL  string   `json:"metricsUrl,omitempty" doc:"cloudflared's metrics endpoint on the Kild host: curl it there for every figure."`
 }
 
 // PublishStale counts generated domains outside the default publisher's base.
@@ -500,7 +511,7 @@ func (s *Server) publishingView(ctx context.Context, p *auth.Principal, q ChainQ
 			s.fillPublisher(ctx, &pv, admin)
 		}
 		if !admin { // members see what to pick, not the exposures' inner state
-			pv.Problems, pv.Unreachable = []PublishProblem{}, ""
+			pv.Problems, pv.Unreachable, pv.Tunnel = []PublishProblem{}, "", nil
 		}
 		if pb.Via == v.Via {
 			def = pb
@@ -549,6 +560,10 @@ func (s *Server) fillPublisher(ctx context.Context, pv *PublisherView, admin boo
 	if x.NextCertificateMs > 0 {
 		t := time.UnixMilli(x.NextCertificateMs).UTC()
 		pv.NextCertificateAt = &t
+	}
+	if t := x.GetTunnel(); t != nil {
+		pv.Tunnel = &PublishTunnel{Connections: int(t.Connections), Locations: append([]string{}, t.Locations...), Protocol: t.Protocol, RTTMs: t.RttMs,
+			LostPackets: int64(min(t.LostPackets, 1<<62)), MetricsURL: t.MetricsUrl} //nolint:gosec // bounded
 	}
 	pv.Problems = problemsOf(x.Problems)
 }

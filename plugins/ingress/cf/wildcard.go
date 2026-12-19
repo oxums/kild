@@ -28,6 +28,7 @@ import (
 const (
 	defaultAPIBase    = "https://api.cloudflare.com/client/v4"
 	defaultRecordWarn = 150
+	defaultRTTWarn    = 150
 	defaultCertMins   = 60
 )
 
@@ -262,7 +263,32 @@ func (x *exposure) ExposureStatus() *ingressv1.ExposureStatus {
 		}
 	}
 	es.Problems = append(es.Problems, x.dnsProblems...)
+	if c.Connector == "process" {
+		es.Tunnel = x.conn.health()
+		if p := rttProblem(es.Tunnel, c); p != nil {
+			es.Problems = append(es.Problems, p)
+		}
+	}
 	return es
+}
+
+// rttProblem warns when the tunnel's round trip to the edge is over rttWarnMillis (D168).
+func rttProblem(h *ingressv1.TunnelHealth, c *Config) *ingressv1.Problem {
+	limit := cmp.Or(c.RTTWarnMillis, defaultRTTWarn)
+	if h == nil || h.RttMs <= float64(limit) {
+		return nil
+	}
+	where := "Cloudflare's edge"
+	if len(h.Locations) > 0 {
+		where += " (" + strings.Join(h.Locations, ", ") + ")"
+	}
+	return &ingressv1.Problem{Code: "tunnel_rtt", Severity: "warning",
+		What: fmt.Sprintf("The tunnel's round trip to %s is %.0f ms, over %d ms", where, h.RttMs, limit),
+		Why: fmt.Sprintf("Every request through the tunnel crosses this leg, so it adds at least this much. cloudflared measures it over QUIC (%d packets lost so far): "+
+			"a network that shapes or drops UDP, or a distant edge location, raises it.", h.LostPackets),
+		Fix: "Set Tunnel protocol to http2 in n/cf's settings and compare the requests' timing (the Server-Timing header; see the guide on slow requests behind Cloudflare Tunnel). " +
+			"The warning level is n/cf's \"Warn at tunnel round trip\" (rttWarnMillis).",
+		Command: "protocol"}
 }
 
 // ---- Test (the dry-run checks; reads only, changes nothing) ----

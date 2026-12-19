@@ -189,9 +189,16 @@ func visitorHandler(token string) obj {
 // upstreamHeaders is what the proxy changes on the request: on an exposure
 // route the visitor's forwarding headers (visitorHandler; reverse_proxy's
 // header_up runs after it sets its own, so these win), then the route's
-// headers, then extra. Nil: nothing.
-func upstreamHeaders(rt *ingressv1.HttpRoute, extra map[string]string) obj {
+// headers, then extra; with timing, the answer's Server-Timing entries
+// (D168: reverse_proxy runs response header operations once the upstream's
+// latency is known). Nil: nothing.
+func upstreamHeaders(rt *ingressv1.HttpRoute, extra map[string]string, timing bool) obj {
 	req, set := obj{}, obj{}
+	var out obj
+	if timing { // add, not set: the service's own entries stay
+		out = obj{"response": obj{"add": obj{"Server-Timing": []string{
+			"kild-router;dur={http.request.duration_ms}", "kild-upstream;dur={http.reverse_proxy.upstream.latency_ms}"}}}}
+	}
 	if rt.ExposureToken != "" {
 		ip := []string{"{http.vars." + visitorIPVar + "}"}
 		set["X-Forwarded-For"], set["X-Real-Ip"], set["X-Forwarded-Proto"] = ip, ip, []string{"{http.vars." + visitorProtoVar + "}"}
@@ -203,10 +210,14 @@ func upstreamHeaders(rt *ingressv1.HttpRoute, extra map[string]string) obj {
 		}
 	}
 	if len(set) == 0 {
-		return nil
+		return out
 	}
 	req["set"] = set
-	return obj{"request": req}
+	if out == nil {
+		out = obj{}
+	}
+	out["request"] = req
+	return out
 }
 
 // upstream is where a request ends: the endpoints, or a page when there are
@@ -240,7 +251,7 @@ func (c *Config) upstream(rt *ingressv1.HttpRoute, eps []*ingressv1.Endpoint, ex
 	default:
 		rp["load_balancing"] = obj{"selection_policy": obj{"policy": "round_robin"}}
 	}
-	if h := upstreamHeaders(rt, extra); h != nil {
+	if h := upstreamHeaders(rt, extra, (c.ServerTiming == nil || *c.ServerTiming) && !rt.NoServerTiming); h != nil {
 		rp["headers"] = h
 	}
 	if h := appBadGateway(rt); h != nil {

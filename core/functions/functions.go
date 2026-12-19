@@ -124,6 +124,8 @@ type Service struct {
 	counts map[string]*Count    // every invocation since this server started, per function
 	booked map[string]bool      // schedule firings this server has booked
 	gw     gateway              // isolate functions' domains (gateway.go)
+	srv    servingCache         // Serving's answers (fastpath.go)
+	recw   recordWriter         // invocation records, after the answer (fastpath.go)
 }
 
 // Count is how many times a function ran since this server started (every
@@ -190,15 +192,22 @@ func New(s *Service, runner *jobs.Runner) *Service {
 	if runner != nil {
 		runner.Handle(JobSchedule, s.scheduleJob)
 	}
-	s.Store.AfterCommit(func(c store.Commit) {
-		for _, ev := range c.Events {
-			if ev.Kind == "deployment.state" || ev.Kind == "deployment.created" {
-				s.Kick()
-				return
-			}
-		}
-	})
+	s.Store.AfterCommit(s.onCommit)
 	return s
+}
+
+// onCommit follows deployment changes: what serves may differ (the Serving
+// cache goes), and a reconcile runs soon.
+func (s *Service) onCommit(c store.Commit) {
+	if deploymentChanged(c) {
+		s.srv.clear()
+	}
+	for _, ev := range c.Events {
+		if ev.Kind == "deployment.state" || ev.Kind == "deployment.created" {
+			s.Kick()
+			return
+		}
+	}
 }
 
 // Kick asks for a reconcile soon (coalesced).

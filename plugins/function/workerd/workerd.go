@@ -54,6 +54,8 @@ var instanceSchema = []byte(`{
       "x-ui": {"group": "Limits", "order": 15}},
     "logLines": {"type": "integer", "default": 1000, "minimum": 10, "maximum": 1000000, "title": "Log lines kept",
       "x-ui": {"group": "Limits", "order": 16}},
+    "logSettleMs": {"type": "integer", "default": 1, "minimum": 0, "maximum": 1000, "title": "Log settle time",
+      "description": "How long each call waits after the answer so log lines printed just before it are kept with the invocation. Lines printed later still reach the function's logs. 0: no wait (fastest; the last lines may miss the invocation record).", "x-ui": {"group": "Limits", "order": 17, "unit": "ms", "advanced": true}},
     "egressDefault": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": ["*"], "title": "Default outbound",
       "description": "* lets functions reach public addresses. workerd filters by address, not host name: a host list blocks all outbound traffic (use f/deno for host allow-lists).", "x-ui": {"group": "Network", "order": 20}}
   }

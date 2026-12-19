@@ -57,6 +57,7 @@ const seed = (): State => ({
       dnsRecords: 41,
       dnsRecordsKild: 3,
       recordTarget: "6f1c2a9e-4b7d-4e0a-9a51-3c2d8e7f1b04.cfargotunnel.com",
+      tunnel: { connections: 4, locations: ["ams01", "fra06"], protocol: "quic", rttMs: 23.4, lostPackets: 0, metricsUrl: "http://127.0.0.1:20241/metrics" },
       problems: [],
     },
     {

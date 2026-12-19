@@ -87,6 +87,11 @@ type Config struct {
 	CertsPerWeek      int      `json:"certificatesPerWeek"`
 	CertWarn          int      `json:"certificateWarn"`
 	DeleteServices    *bool    `json:"deleteServices"`
+
+	// D168: the origin front's pool to the router and its Server-Timing entry.
+	KeepAliveConns   int   `json:"originKeepAliveConnections"`
+	KeepAliveSeconds int   `json:"originKeepAliveSeconds"`
+	ServerTiming     *bool `json:"serverTiming"` // nil: on
 }
 
 // Defaults for the version 3 settings (the schema's defaults; a config
@@ -157,6 +162,13 @@ var instanceSchema = []byte(`{
       "x-ui": {"group": "Host", "order": 15, "advanced": true, "placeholder": "127.0.0.1:0"}},
     "originHeaderSeconds": {"type": "integer", "default": 30, "minimum": 1, "maximum": 600, "title": "Origin front header timeout",
       "description": "How long the origin front waits for a request's headers from tailscaled.", "x-ui": {"group": "Host", "order": 16, "unit": "s", "advanced": true}},
+    "originKeepAliveConnections": {"type": "integer", "default": 100, "minimum": 1, "maximum": 10000, "title": "Router connections kept open",
+      "description": "Idle connections the origin front keeps to the router, so requests skip a new connection.", "x-ui": {"group": "Host", "order": 17, "advanced": true}},
+    "originKeepAliveSeconds": {"type": "integer", "default": 90, "minimum": 1, "maximum": 3600, "title": "Router connection idle time",
+      "description": "How long an idle connection from the origin front to the router stays open.", "x-ui": {"group": "Host", "order": 18, "unit": "s", "advanced": true}},
+    "serverTiming": {"type": "boolean", "default": true, "title": "Server-Timing header",
+      "description": "Answers carry Server-Timing: kild-front;dur=<ms>, the time from the request reaching the origin front to the router's answer. Durations only: no names, ids or addresses. Visitors see it too; turn it off to hide it.",
+      "x-ui": {"group": "Host", "order": 19, "advanced": true}},
     "cliPath": {"type": "string", "default": "tailscale", "title": "tailscale program",
       "description": "The tailscale CLI: a name on PATH or a full path.", "x-ui": {"group": "Host", "order": 11, "advanced": true}},
     "socket": {"type": "string", "default": "", "title": "tailscaled socket",
@@ -289,7 +301,7 @@ func (x *exposure) plugin() *sdk.Plugin {
 			return validateConfig(raw)
 		},
 		// 1 → 2 drops the tsnet settings; 2 → 3 only adds optional settings
-		// whose zero values mean their defaults, so nothing changes.
+		// whose zero values mean their defaults, so nothing changes (as do D168's).
 		Migrate: func(_ context.Context, _ uint32, raw json.RawMessage) (json.RawMessage, []string, error) {
 			return tailscale.DropKeys(raw, v1Keys...)
 		},
@@ -352,6 +364,7 @@ func (x *exposure) configure(ctx context.Context, raw json.RawMessage) error {
 	if err := x.front.Listen(c.OriginListen, time.Duration(max(1, c.OriginHeader))*time.Second); err != nil {
 		return err
 	}
+	x.front.Tune(c.KeepAliveConns, time.Duration(c.KeepAliveSeconds)*time.Second, c.ServerTiming == nil || *c.ServerTiming)
 	x.mu.Lock()
 	start := !x.loop
 	x.loop = true

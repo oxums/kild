@@ -32,6 +32,7 @@ Set on the component instance (Settings › Components).
 | `maxResponseBytes` | integer | `10485760` | Largest response (unit bytes; range 1024 – 1.073741824e+09) |
 | `defaultConcurrency` | integer | `64` | Concurrent calls (range 1 – 100000) |
 | `logLines` | integer | `1000` | Log lines kept (range 10 – 1e+06) |
+| `logSettleMs` | integer | `1` | Log settle time: How long each call waits after the answer so log lines printed just before it are kept with the invocation. Lines printed later still reach the function's logs. 0: no wait (fastest; the last lines may miss the invocation record). (unit ms; range 0 – 1000; advanced) |
 | `egressDefault` | array | `["*"]` | Default outbound: * lets functions reach public addresses. workerd filters by address, not host name: a host list blocks all outbound traffic (use f/deno for host allow-lists). |
 | `binary` | string | `"workerd"` | workerd binary: Path to workerd, or a name looked up on PATH (workerd is also found in ~/.local/bin). The add form shows the install command for this host; or download it from github.com/cloudflare/workerd/releases. |
 | `compatibilityDate` | string | `"2025-09-01"` | Compatibility date: Used by functions that set none; must not be newer than the workerd binary. |

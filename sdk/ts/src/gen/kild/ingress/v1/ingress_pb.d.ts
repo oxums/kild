@@ -525,6 +525,15 @@ export declare type HttpRoute = Message<"kild.ingress.v1.HttpRoute"> & {
    * @generated from field: string exposure_token = 23;
    */
   exposureToken: string;
+
+  /**
+   * D168, net.server_timing off for the route's environment: the router adds
+   * no Server-Timing entries (kild-router, kild-upstream) to its answers.
+   * False, the default: it adds them, unless its own serverTiming is off.
+   *
+   * @generated from field: bool no_server_timing = 24;
+   */
+  noServerTiming: boolean;
 };
 
 /**
@@ -1057,6 +1066,15 @@ export declare type ExposureStatus = Message<"kild.ingress.v1.ExposureStatus"> &
    * @generated from field: string wildcard_record = 11;
    */
   wildcardRecord: string;
+
+  /**
+   * n/cf running cloudflared itself: the tunnel leg between Cloudflare's
+   * edge and this host, as cloudflared reports it. Absent: not known yet
+   * (cloudflared has not connected, or Kild does not run it).
+   *
+   * @generated from field: kild.ingress.v1.TunnelHealth tunnel = 12;
+   */
+  tunnel?: TunnelHealth | undefined;
 };
 
 /**
@@ -1064,6 +1082,62 @@ export declare type ExposureStatus = Message<"kild.ingress.v1.ExposureStatus"> &
  * Use `create(ExposureStatusSchema)` to create a new message.
  */
 export declare const ExposureStatusSchema: GenMessage<ExposureStatus>;
+
+/**
+ * The tunnel leg (n/cf): cloudflared's connections to Cloudflare's edge.
+ *
+ * @generated from message kild.ingress.v1.TunnelHealth
+ */
+export declare type TunnelHealth = Message<"kild.ingress.v1.TunnelHealth"> & {
+  /**
+   * Registered connections to the edge (4 when healthy).
+   *
+   * @generated from field: uint32 connections = 1;
+   */
+  connections: number;
+
+  /**
+   * The edge locations they connect to, like fra06.
+   *
+   * @generated from field: repeated string locations = 2;
+   */
+  locations: string[];
+
+  /**
+   * The transport in use: quic or http2.
+   *
+   * @generated from field: string protocol = 3;
+   */
+  protocol: string;
+
+  /**
+   * QUIC's smoothed round trip to the edge, averaged over the connections;
+   * 0: not known (HTTP/2 reports none).
+   *
+   * @generated from field: double rtt_ms = 4;
+   */
+  rttMs: number;
+
+  /**
+   * QUIC packets lost since cloudflared started.
+   *
+   * @generated from field: uint64 lost_packets = 5;
+   */
+  lostPackets: bigint;
+
+  /**
+   * cloudflared's metrics endpoint on this host (Prometheus text).
+   *
+   * @generated from field: string metrics_url = 6;
+   */
+  metricsUrl: string;
+};
+
+/**
+ * Describes the message kild.ingress.v1.TunnelHealth.
+ * Use `create(TunnelHealthSchema)` to create a new message.
+ */
+export declare const TunnelHealthSchema: GenMessage<TunnelHealth>;
 
 /**
  * A problem with what happened, why, and how to fix it.

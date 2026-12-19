@@ -56,6 +56,10 @@ Turning DNS-free **on** never deletes anything: records Kild made before stay in
 
 Your services see the visitor's address in `X-Forwarded-For` and `X-Real-IP`, and the scheme they used in `X-Forwarded-Proto` (`https` through Cloudflare), the same way on Tailscale names. The address comes from Cloudflare's `CF-Connecting-IP` (Tailscale: the tailnet address), and the router uses it only on requests that carry the tunnel's token, so a request sent straight to this server can't pick its address: it gets the address it really came from. To give services the router's plain headers instead (`127.0.0.1`, plus `X-Kild-Client-Ip` with the visitor), run `kild config set net.publish.pass_visitor false`. This works with the Caddy router (n/caddy); with Envoy, nginx or Traefik, services still see `127.0.0.1` and can read `X-Kild-Client-Ip`.
 
+## Speed
+
+Answers carry a `Server-Timing` header with how long each Kild hop took, and **Settings › Networking › Publishing** shows the tunnel's connections, edge locations, protocol, round trip and packet loss. The tunnel's protocol (QUIC or HTTP/2), edge IP version and region are on the `n/cf` instance, under Tunnel. When requests are slow, see [Slow requests behind Cloudflare Tunnel](/guides/slow-requests-behind-cloudflare-tunnel/).
+
 ## Kild's own dashboard
 
 The tunnel can also serve Kild itself at a name you pick: see [Serve Kild through a tunnel](/guides/serve-kild-through-a-tunnel/).

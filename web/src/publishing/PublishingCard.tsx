@@ -53,7 +53,7 @@ import { publishingApi, publishingKeys, type PublishCheck, type PublishCheckBody
 import { CheckList } from "./Checks";
 import { usePublishing } from "./hooks";
 import { KILD_KEY, KildServeSection } from "./KildServe";
-import { budgetOf, certificateUnknown, chainOf, dnsRecordOf, foreignRecord, KIND_LABEL, publisherOf, RECORD_STATE, underWildcard, wildcardBase, wildcardError, wildcardRecordFields, type PublisherKind } from "./logic";
+import { budgetOf, certificateUnknown, chainOf, dnsRecordOf, foreignRecord, KIND_LABEL, publisherOf, RECORD_STATE, tunnelLine, underWildcard, wildcardBase, wildcardError, wildcardRecordFields, type PublisherKind } from "./logic";
 import { KIND_ICON } from "./PublisherChip";
 
 /** The settings this card edits in place (GroupMeta.covers). */
@@ -702,6 +702,13 @@ function CloudflarePanel({
               <span className="tabular">
                 {p.dnsRecords} DNS records in the zone{p.dnsRecordsKild ? ` (${p.dnsRecordsKild} Kild's)` : ""}
               </span>
+            </Tip>
+          )}
+          {p.tunnel && (
+            <Tip
+              content={`The tunnel leg between Cloudflare's edge and this host, as cloudflared reports it. Requests cross it on top of Kild's own time (the Server-Timing header).${p.tunnel.metricsUrl ? ` Every figure: curl ${p.tunnel.metricsUrl} on the Kild host.` : ""}`}
+            >
+              <span className="tabular">{tunnelLine(p.tunnel)}</span>
             </Tip>
           )}
         </div>

@@ -248,6 +248,21 @@ How long a router may take to send a request's headers to the function gateway.
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_GATEWAY_READ_HEADER_TIMEOUT` |
 
+### `functions.gateway.serving_cache_ttl`
+
+**Serving deployment cache** · _advanced_
+
+How long a function's serving deployment is reused between requests before it is read again. A deploy on this server clears it at once; this bounds how long a deploy made through another server takes to be seen. 0: read it on every request.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_GATEWAY_SERVING_CACHE_TTL` |
+
 ### `functions.http.max_body`
 
 **Request body limit**
@@ -318,6 +333,20 @@ How long invocations are kept for a function's Invocations tab.
 | Range | 60000 – 3.1536e+10 |
 | Scopes | instance |
 | Environment | `KILD_FUNCTIONS_INVOCATIONS_RETENTION` |
+
+### `functions.invocations.write_queue`
+
+**Invocation write queue** · _advanced_
+
+Invocation records waiting to be stored after their answer went out. When it is full (the database is slower than the calls), records are stored before the answer again, which slows calls but loses none. Read when the server starts.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1024` |
+| Range | 1 – 1e+06 |
+| Scopes | instance |
+| Environment | `KILD_FUNCTIONS_INVOCATIONS_WRITE_QUEUE` |
 
 ### `functions.invoke.max_timeout`
 

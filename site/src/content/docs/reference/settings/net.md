@@ -158,6 +158,19 @@ Where Generate makes a new domain unless you pick another: router (this server's
 | Scopes | instance, workspace |
 | Environment | `KILD_NET_PUBLISH_VIA` |
 
+### `net.server_timing`
+
+**Server-Timing header**
+
+Answers carry a Server-Timing header with how long each Kild hop took: kild-router and kild-upstream (the router, and its wait for the service's headers), kild-wake (waking a sleeping service), kild-gw and kild-fn (the function gateway, and the function's own run). Tunnels add kild-front with their own serverTiming setting. Browsers show it in DevTools › Network › Timing, and curl -D - prints it, so you can tell Kild's time from the network's. Durations only: no names, ids or addresses. Visitors see it too: turn it off to hide it. Routers other than Caddy (n/caddy) don't add their entries yet.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_NET_SERVER_TIMING` |
+
 ## net.domains
 
 ### `net.domains.check_timeout`

@@ -218,6 +218,10 @@ VS Code shows webviews (Kild's Test and Ask agent views, Markdown preview, exten
 | "Webviews can't run on Kild's own address with this VS Code" | `functions.editor.vscode.url` points at a VS Code build whose webview host Kild does not recognise | Set `functions.editor.vscode.url`, `.integrity` and `.root` back to their defaults in Settings › Function editor |
 | Over HTTPS, views run on Kild's own address though you set up `*.<host>` | `<hash>.<host>` didn't answer within `functions.editor.webview_probe_timeout` | Check the wildcard DNS record and certificate (`curl -I https://0000000000000000000000000000000000000000000000000000.<host>/`), or raise the timeout |
 
+### Requests through Cloudflare Tunnel are slow
+
+Kild's answers carry a `Server-Timing` header with each of its hops; the client's waiting time minus `kild-front` is the tunnel and Cloudflare. **Settings › Networking › Publishing** shows the tunnel's round trip and packet loss as cloudflared reports them. To find the slow leg and fix it, see [Slow requests behind Cloudflare Tunnel](/guides/slow-requests-behind-cloudflare-tunnel/).
+
 ### An upgrade went wrong
 
 The installer rolls back on its own when the new version is not healthy. If both versions fail, the problem is likely the host or the data: read `journalctl -u kild -n 50 --no-pager`, and if needed restore the pre-upgrade database from `/var/lib/kild/backups/`. See [Install › Roll back by hand](/getting-started/install/#roll-back-by-hand) and [Updating Kild](/guides/updating/).

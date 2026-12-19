@@ -78,6 +78,15 @@ type Config struct {
 	// D137: the admin made the * record; Kild never writes DNS.
 	DNSFree   bool   `json:"dnsFree"`
 	AccountID string `json:"accountId"`
+	// D168: cloudflared's tunnel settings, what it reports, and request timing.
+	Protocol         string `json:"protocol"`
+	EdgeIPVersion    string `json:"edgeIpVersion"`
+	Region           string `json:"region"`
+	LogLevel         string `json:"cloudflaredLogLevel"`
+	RTTWarnMillis    int    `json:"rttWarnMillis"`
+	KeepAliveConns   int    `json:"originKeepAliveConnections"`
+	KeepAliveSeconds int    `json:"originKeepAliveSeconds"`
+	ServerTiming     *bool  `json:"serverTiming"` // nil: on
 }
 
 var instanceSchema = []byte(`{
@@ -143,7 +152,31 @@ var instanceSchema = []byte(`{
     "statusMillis": {"type": "integer", "default": 1000, "minimum": 100, "maximum": 60000, "title": "Status refresh",
       "x-ui": {"group": "Timing", "order": 23, "unit": "ms", "advanced": true}},
     "apiBase": {"type": "string", "default": "https://api.cloudflare.com/client/v4", "title": "API base URL",
-      "x-ui": {"group": "Timing", "order": 24, "advanced": true}}
+      "x-ui": {"group": "Timing", "order": 24, "advanced": true}},
+    "protocol": {"type": "string", "enum": ["auto", "quic", "http2"], "default": "auto", "title": "Tunnel protocol",
+      "description": "How cloudflared reaches Cloudflare's edge. auto: QUIC, falling back to HTTP/2 only when UDP can't connect at all. If requests are slow and the tunnel's round trip or packet loss is high, a network that shapes UDP may be the cause: try http2 and compare.",
+      "x-ui": {"group": "Tunnel", "order": 17, "advanced": true, "widget": "radio"}},
+    "edgeIpVersion": {"type": "string", "enum": ["auto", "4", "6"], "default": "4", "title": "Edge IP version",
+      "description": "Which IP version cloudflared uses to reach the edge. auto picks what the host's DNS resolves first.",
+      "x-ui": {"group": "Tunnel", "order": 18, "advanced": true, "widget": "radio"}},
+    "region": {"type": "string", "enum": ["", "us"], "default": "", "title": "Edge region",
+      "description": "Empty: Cloudflare's global network, the nearest location. us: only data centers in the United States (for data-locality rules; slower from elsewhere).",
+      "x-ui": {"group": "Tunnel", "order": 19, "advanced": true}},
+    "cloudflaredLogLevel": {"type": "string", "enum": ["debug", "info", "warn", "error"], "default": "info", "title": "cloudflared log level",
+      "description": "What cloudflared writes to n/cf's logs. Kild reads the tunnel's connections and metrics address from its info lines: warn or error hide them, so the tunnel's round trip is not shown.",
+      "x-ui": {"group": "Tunnel", "order": 20, "advanced": true}},
+    "rttWarnMillis": {"type": "integer", "default": 150, "minimum": 1, "maximum": 60000, "title": "Warn at tunnel round trip",
+      "description": "Raise a problem when cloudflared's QUIC round trip to the edge is above this. A healthy tunnel to a nearby location is usually under 50 ms.",
+      "x-ui": {"group": "Timing", "order": 26, "unit": "ms", "advanced": true}},
+    "originKeepAliveConnections": {"type": "integer", "default": 100, "minimum": 1, "maximum": 10000, "title": "Router connections kept open",
+      "description": "Idle connections the origin front keeps to the router, so requests skip a new connection (cloudflared keeps 100 to the front).",
+      "x-ui": {"group": "Timing", "order": 27, "advanced": true}},
+    "originKeepAliveSeconds": {"type": "integer", "default": 90, "minimum": 1, "maximum": 3600, "title": "Router connection idle time",
+      "description": "How long an idle connection from the origin front to the router stays open.",
+      "x-ui": {"group": "Timing", "order": 28, "unit": "s", "advanced": true}},
+    "serverTiming": {"type": "boolean", "default": true, "title": "Server-Timing header",
+      "description": "Answers carry Server-Timing: kild-front;dur=<ms>, the time from the request reaching this tunnel's origin front to the router's answer. Subtract it from what the browser or curl measures to get the time spent in Cloudflare and the tunnel. Durations only: no names, ids or addresses. Visitors see it too; turn it off to hide it.",
+      "x-ui": {"group": "Tunnel", "order": 21, "advanced": true}}
   }
 }`)
 
@@ -222,7 +255,7 @@ func (x *exposure) plugin() *sdk.Plugin {
 			ID: ID, Kind: "ingress", Role: "exposure", Version: "0.1.0", DisplayName: "Cloudflare Tunnel", Icon: "cloud",
 			Description:    "Publishes services through a Cloudflare Tunnel: reachable from the internet with no open port on this host.",
 			Contracts:      map[string][]string{"ingress": {"1.0"}},
-			InstanceSchema: instanceSchema, ConfigVersion: 2, LiveReload: true,
+			InstanceSchema: instanceSchema, ConfigVersion: 3, LiveReload: true,
 			Provides:     []string{"exposure.tunnel", "tls.edge"},
 			Requirements: []require.Requirement{hostreq.Cloudflared},
 		},
@@ -230,7 +263,7 @@ func (x *exposure) plugin() *sdk.Plugin {
 		Validate: func(_ context.Context, raw json.RawMessage, _ bool) *componentv1.Diagnostics {
 			return validateConfig(raw)
 		},
-		// 1 → 2 (D126) only adds keys, which take their defaults.
+		// 1 → 2 (D126) and 2 → 3 (D168) only add keys, which take their defaults.
 		Migrate: func(_ context.Context, _ uint32, raw json.RawMessage) (json.RawMessage, []string, error) {
 			return raw, nil, nil
 		},
@@ -280,6 +313,7 @@ func (x *exposure) configure(ctx context.Context, raw json.RawMessage) error {
 	if err := x.front.Listen(c.OriginListen, time.Duration(max(1, c.OriginHeader))*time.Second); err != nil {
 		return err
 	}
+	x.front.Tune(c.KeepAliveConns, time.Duration(c.KeepAliveSeconds)*time.Second, c.ServerTiming == nil || *c.ServerTiming)
 	x.mu.Lock()
 	if !strings.EqualFold(x.st.ZoneName, c.Zone) { // another zone: look it up again
 		x.st.ZoneName, x.st.ZoneID = c.Zone, ""
@@ -552,7 +586,8 @@ func (x *exposure) Apply(ctx context.Context, s *ingressv1.RouteSnapshot) error 
 		if err != nil {
 			return fmt.Errorf("get the tunnel token for cloudflared: %w", err)
 		}
-		if err := x.conn.ensure(c.Cloudflared, tok, time.Duration(max(1, c.RestartSeconds))*time.Second); err != nil {
+		run := runOpts{path: c.Cloudflared, token: tok, env: tunnelEnv(c)}
+		if err := x.conn.ensure(run, time.Duration(max(1, c.RestartSeconds))*time.Second, time.Duration(max(100, c.StatusMillis))*time.Millisecond); err != nil {
 			return err
 		}
 	} else {
@@ -799,7 +834,7 @@ func (x *exposure) connMessage() string {
 		return ""
 	case "inactive":
 		if x.cfg.Get().Connector == "external" {
-			return "waiting for cloudflared to connect: run it with this tunnel's token (cloudflared tunnel run --token …; the token is in the Cloudflare dashboard → Zero Trust → Networks → Tunnels)"
+			return "waiting for cloudflared to connect: run it with this tunnel's token and n/cf's tunnel settings (cloudflared tunnel " + tunnelFlags(x.cfg.Get()) + " run --token …; the token is in the Cloudflare dashboard → Zero Trust → Networks → Tunnels)"
 		}
 		return "waiting for cloudflared to connect"
 	default:

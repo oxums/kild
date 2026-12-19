@@ -49,6 +49,8 @@ var instanceSchema = []byte(`{
       "description": "Calls one function serves at once when it sets no limit; more wait.", "x-ui": {"group": "Limits", "order": 15}},
     "logLines": {"type": "integer", "default": 1000, "minimum": 10, "maximum": 1000000, "title": "Log lines kept",
       "description": "Recent output kept per function.", "x-ui": {"group": "Limits", "order": 16}},
+    "logSettleMs": {"type": "integer", "default": 1, "minimum": 0, "maximum": 1000, "title": "Log settle time",
+      "description": "How long each call waits after the answer so log lines printed just before it are kept with the invocation. Lines printed later still reach the function's logs. 0: no wait (fastest; the last lines may miss the invocation record).", "x-ui": {"group": "Limits", "order": 17, "unit": "ms", "advanced": true}},
     "egressDefault": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": ["*"], "title": "Default outbound hosts",
       "description": "Hosts (host or host:port) a function may reach when neither it nor its project's egress policy names any. * is the internet.", "x-ui": {"group": "Network", "order": 20}},
     "denyNet": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": ["localhost", "[::1]", "169.254.169.254", "metadata.google.internal"], "title": "Always blocked hosts",

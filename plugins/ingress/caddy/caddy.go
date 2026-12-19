@@ -80,6 +80,7 @@ type Config struct {
 	Backlog           int      `json:"accessLogBacklog"`
 	BatchMillis       int      `json:"accessLogBatchMillis"`
 	LogLevel          string   `json:"logLevel"`
+	ServerTiming      *bool    `json:"serverTiming"` // D168; nil: on
 }
 
 var instanceSchema = []byte(`{
@@ -106,6 +107,8 @@ var instanceSchema = []byte(`{
     "storageDir": {"type": "string", "default": "", "title": "Certificate storage",
       "description": "Certificates and ACME accounts persist here, so restarts never hit rate limits. Empty: the component's state directory.", "x-ui": {"group": "Certificates", "order": 16, "advanced": true}},
     "dialTimeoutMillis": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 120000, "title": "Upstream connect timeout", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
+    "serverTiming": {"type": "boolean", "default": true, "title": "Server-Timing header",
+      "description": "Answers carry Server-Timing entries kild-router (time in this router) and kild-upstream (its wait for the service's headers), so you can tell Kild's time from the network's. Durations only: no names, ids or addresses. Visitors see it too. Per project or environment: the net.server_timing setting; this turns it off for every route of this router.", "x-ui": {"group": "Proxy", "order": 21, "advanced": true}},
     "udpIdleTimeoutMillis": {"type": "integer", "default": 60000, "minimum": 1000, "maximum": 3600000, "title": "UDP session idle timeout", "description": "A UDP client that sends and gets nothing for this long loses its session (and its pinned replica).", "x-ui": {"group": "Proxy", "order": 20, "unit": "ms", "advanced": true}},
     "udpMaxSessions": {"type": "integer", "default": 1024, "minimum": 1, "maximum": 1000000, "title": "UDP sessions per port", "description": "Each UDP client (address and port) holds a socket and a buffer while it talks. New clients past this are dropped and counted, so a flood of fake sources can't exhaust the server.", "x-ui": {"group": "Proxy", "order": 20, "advanced": true}},
     "udpMaxDatagramBytes": {"type": "integer", "default": 16384, "minimum": 512, "maximum": 65535, "title": "UDP reply buffer", "description": "Largest reply datagram relayed whole (nginx's stream proxy_buffer_size; Envoy uses 1500). Larger ones are cut. Game and voice traffic stays under 1500.", "x-ui": {"group": "Proxy", "order": 20, "unit": "bytes", "advanced": true}},

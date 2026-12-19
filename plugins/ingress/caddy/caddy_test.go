@@ -358,6 +358,32 @@ func TestConfigRendering(t *testing.T) {
 	}
 }
 
+// TestServerTimingRendering (D168): the reverse proxy adds kild-router and
+// kild-upstream to the answer, unless the route's environment
+// (net.server_timing) or the instance (serverTiming) turned them off.
+func TestServerTimingRendering(t *testing.T) {
+	eps := []*ingressv1.Endpoint{{Address: "10.0.0.3:80", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE}}
+	render := func(c *Config, off bool) string {
+		snap := &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{{Id: "a", Hosts: []string{"a.localhost"}, Endpoints: eps, NoServerTiming: off}}}
+		out, err := c.caddyJSON(snap, "/data/caddy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	want := `"add":{"Server-Timing":["kild-router;dur={http.request.duration_ms}","kild-upstream;dur={http.reverse_proxy.upstream.latency_ms}"]}`
+	if s := render(&Config{HTTPPort: 80, HTTPSPort: 443}, false); !strings.Contains(s, want) {
+		t.Errorf("default: no Server-Timing entries:\n%s", s)
+	}
+	if s := render(&Config{HTTPPort: 80, HTTPSPort: 443}, true); strings.Contains(s, "Server-Timing") {
+		t.Error("net.server_timing off for the route still adds Server-Timing")
+	}
+	off := false
+	if s := render(&Config{HTTPPort: 80, HTTPSPort: 443, ServerTiming: &off}, false); strings.Contains(s, "Server-Timing") {
+		t.Error("serverTiming off on the instance still adds Server-Timing")
+	}
+}
+
 // TestBadRoutesDoNotBlockTheRest (D78): an invalid route, two routes on one
 // public port, a port in use, or web routes Caddy can't load never keep the
 // other routes, above all the TCP proxies, from being served. Before, any of

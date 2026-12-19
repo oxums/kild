@@ -13,6 +13,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/router"
 )
 
 // The function gateway serves isolate functions' domains. An isolate function
@@ -199,6 +200,7 @@ func (s *Service) ServeTrigger(w http.ResponseWriter, r *http.Request, envID, id
 
 func serveTrigger(w http.ResponseWriter, r *http.Request, envID, id string, c HTTPCall, limit int,
 	invoke func(ctx context.Context, envID, resID string, req Request) (*Response, error)) {
+	start := time.Now()
 	body, err := readAllLimited(r, limit)
 	if err != nil {
 		WriteProblem(w, http.StatusRequestEntityTooLarge, "too_large", "Request too large",
@@ -210,7 +212,7 @@ func serveTrigger(w http.ResponseWriter, r *http.Request, envID, id string, c HT
 		WriteProblem(w, http.StatusServiceUnavailable, "not_deployed", "Not deployed", err.Error())
 		return
 	}
-	writeResponse(w, r, res, c)
+	writeResponse(w, r, res, c, time.Since(start))
 }
 
 func (c HTTPCall) path() string {
@@ -240,13 +242,20 @@ func triggerHeader(r *http.Request, c HTTPCall) http.Header {
 	return h
 }
 
-// writeResponse writes what the function answered.
-func writeResponse(w http.ResponseWriter, r *http.Request, res *Response, c HTTPCall) {
+// writeResponse writes what the function answered; gw is the time the
+// gateway took (D168, Server-Timing kild-gw; negative: not timed).
+func writeResponse(w http.ResponseWriter, r *http.Request, res *Response, c HTTPCall, gw time.Duration) {
 	if res.Status == 0 {
 		WriteProblem(w, http.StatusBadGateway, "function_failed", "The function did not answer", res.Error)
 		return
 	}
 	copyHeader(w.Header(), res.Header, c)
+	if res.serverTiming { // after the function's own entries, which copyHeader keeps
+		w.Header().Add(router.ServerTimingHeader, router.ServerTiming("kild-fn", time.Duration(res.DurationMs)*time.Millisecond))
+		if gw >= 0 {
+			w.Header().Add(router.ServerTimingHeader, router.ServerTiming("kild-gw", gw))
+		}
+	}
 	if !c.OwnOrigin {
 		// What a function answers is user content on the dashboard's origin: a sandboxed, opaque origin
 		// keeps its scripts away from the dashboard's storage and API (CSP sandbox).

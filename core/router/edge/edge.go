@@ -609,6 +609,7 @@ func (s *Service) Decorate(ctx context.Context, tables map[string]*ingressv1.Rou
 				continue
 			}
 			c := chain(m.ProjectID, m.EnvironmentID)
+			rt.NoServerTiming = !deploy.SetServerTiming.Get(s.cfg, c)
 			var res *domain.Resource
 			if doc := envs[m.EnvironmentID]; doc != nil {
 				res = doc.Resources[rt.ResourceId]

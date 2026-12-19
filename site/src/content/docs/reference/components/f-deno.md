@@ -32,6 +32,7 @@ Set on the component instance (Settings › Components).
 | `maxResponseBytes` | integer | `10485760` | Largest response (unit bytes; range 1024 – 1.073741824e+09) |
 | `defaultConcurrency` | integer | `64` | Concurrent calls: Calls one function serves at once when it sets no limit; more wait. (range 1 – 100000) |
 | `logLines` | integer | `1000` | Log lines kept: Recent output kept per function. (range 10 – 1e+06) |
+| `logSettleMs` | integer | `1` | Log settle time: How long each call waits after the answer so log lines printed just before it are kept with the invocation. Lines printed later still reach the function's logs. 0: no wait (fastest; the last lines may miss the invocation record). (unit ms; range 0 – 1000; advanced) |
 | `egressDefault` | array | `["*"]` | Default outbound hosts: Hosts (host or host:port) a function may reach when neither it nor its project's egress policy names any. * is the internet. |
 | `denyNet` | array | `["localhost","[::1]","169.254.169.254","metadata.google.internal"]` | Always blocked hosts: Passed as --deny-net. 127.0.0.1 cannot be listed: deno serve listens there. |
 | `binary` | string | `"deno"` | Deno binary: Path to deno, or a name looked up on PATH (deno is also found in ~/.deno/bin). The add form shows the install command for this host. |

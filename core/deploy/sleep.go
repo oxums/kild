@@ -109,6 +109,14 @@ func (e *Engine) startActivator() {
 		Label:   e.targetName,
 		Log:     e.log.With("area", "activator"),
 		Traffic: func(k activator.Key) { e.sleep.touch(k.Deployment) },
+		ServerTiming: func(k activator.Key) bool { // a wake only, so one read is fine
+			d, err := e.st.GetDeployment(context.Background(), k.Deployment)
+			if err != nil {
+				return SetServerTiming.Get(e.cfg, config.Instance)
+			}
+			snap := ReadSnapshot(d)
+			return SetServerTiming.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))
+		},
 	})
 }
 

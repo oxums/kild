@@ -34,7 +34,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`functions`](/reference/settings/functions/) | 41 |
+| [`functions`](/reference/settings/functions/) | 43 |
 | [`gates`](/reference/settings/gates/) | 14 |
 | [`helpers`](/reference/settings/helpers/) | 24 |
 | [`iac`](/reference/settings/iac/) | 2 |
@@ -47,7 +47,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`mcp`](/reference/settings/mcp/) | 13 |
 | [`memory`](/reference/settings/memory/) | 25 |
 | [`monitors`](/reference/settings/monitors/) | 12 |
-| [`net`](/reference/settings/net/) | 16 |
+| [`net`](/reference/settings/net/) | 17 |
 | [`notify`](/reference/settings/notify/) | 23 |
 | [`outbound`](/reference/settings/outbound/) | 4 |
 | [`previews`](/reference/settings/previews/) | 11 |

@@ -16,6 +16,7 @@ import (
 // Run reconciles until ctx ends: at start, after every deployment change
 // (Kick) and every functions.reconcile.interval.
 func (s *Service) Run(ctx context.Context) {
+	defer s.FlushRecords(context.Background()) // last: answers still going out queue theirs
 	defer s.stopConsumers()
 	defer s.closeGateway()
 	t := time.NewTimer(0)

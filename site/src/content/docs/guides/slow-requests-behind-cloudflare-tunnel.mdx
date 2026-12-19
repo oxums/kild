@@ -1,0 +1,78 @@
+---
+title: Slow requests behind Cloudflare Tunnel
+description: Find where a slow request's time goes when it reaches Kild through Cloudflare Tunnel, with Kild's Server-Timing header, curl's timings, Cloudflare's trace endpoint and cloudflared's metrics, and what to change for each cause.
+sidebar:
+  order: 8
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A request through Cloudflare Tunnel crosses four legs: your client to Cloudflare's edge, the edge to `cloudflared` on the Kild host, Kild itself, and back. A warm request through a healthy tunnel adds roughly 30 to 80 ms on top of Kild's own time; a cold one (a new connection) roughly 80 to 200 ms. When it adds much more, the steps below tell the legs apart.
+
+## What Kild reports
+
+Every answer carries a `Server-Timing` header with how long each Kild hop took, in milliseconds. Browsers show it in **DevTools › Network › Timing**; `curl -D -` prints it.
+
+| Entry | Hop |
+|---|---|
+| `kild-front` | The tunnel's origin front: from the request reaching it to the router's answer. Everything Kild does is inside it. |
+| `kild-router` | The router (Caddy): from the request arriving to the end of its handling. |
+| `kild-upstream` | The router's wait for the service's (or function gateway's) response headers. |
+| `kild-wake` | Waking a sleeping service, when it slept. |
+| `kild-gw` | The function gateway: reading the request, running the function, preparing the answer. |
+| `kild-fn` | The function's own run, as its Invocations tab shows it. |
+
+So: **the client's waiting time minus `kild-front` is the tunnel and Cloudflare.** The entries hold durations only, never names, ids or addresses. Visitors see them too: to hide them, run `kild config set net.server_timing false` (set it per project or environment in **Settings**), or turn off **Server-Timing header** on the router or the `n/cf` instance.
+
+**Settings › Networking › Publishing** also shows the tunnel leg as `cloudflared` reports it, like `4 connections · ams01, fra06 · QUIC · RTT 23 ms · 0 lost`, and warns when the round trip is over the instance's **Warn at tunnel round trip** (`rttWarnMillis`, 150 ms).
+
+## Measure
+
+Quote the URL: an unquoted `&` sends curl to the background and drops the rest of the query. Replace `<public-host>` with your service's name.
+
+```sh
+W='code=%{http_code} http=%{http_version} ip=%{remote_ip} newconns=%{num_connects} redirects=%{num_redirects}\nDNS %{time_namelookup}  connect %{time_connect}  TLS %{time_appconnect}  pretransfer %{time_pretransfer}  redirect %{time_redirect}  TTFB %{time_starttransfer}  total %{time_total}\n\n'
+
+# A. On the Kild host, straight to the router (-k: the router's local CA)
+curl -k -s -o /dev/null -w "$W" 'https://<service>.kild.localhost/?a=1&b=2'
+
+# B. Through Cloudflare: the first transfer is cold, the next two reuse the connection (newconns=0)
+U='https://<public-host>/?a=1&b=2'
+curl -s -o /dev/null -o /dev/null -o /dev/null -w "$W" "$U" "$U" "$U"
+
+# C. Cloudflare's edge only, no tunnel and no Kild: the same host's trace endpoint. Also prints colo=, the edge location
+T='https://<public-host>/cdn-cgi/trace'
+curl -s -w "$W" "$T" "$T"
+
+# D. The response headers: cf-ray ends with the edge location; server-timing is Kild's
+curl -s -o /dev/null -D - "$U" | grep -i -E 'cf-ray|server-timing|cf-cache-status'
+
+# E. On the Kild host: the tunnel leg, from cloudflared's metrics (the address is in Publishing, or in cloudflared's log line "Starting metrics server on")
+curl -s http://127.0.0.1:20241/metrics | grep -E 'quic_client_(smoothed|min|latest)_rtt|quic_client_lost_packets|cloudflared_tunnel_(ha_connections|server_locations|request_errors)'
+```
+
+Waiting time is `TTFB` minus `pretransfer`. Also read cloudflared's lines in **Settings › Components › n/cf › Logs**: `location=`, `protocol=`, and the warning `failed to sufficiently increase receive buffer size`.
+
+## Read the results
+
+| You see | It means | Do |
+|---|---|---|
+| B's first transfer is slow, the next two are fine | The client's connection setup (DNS, TCP, TLS) | Reuse connections in the client (keep-alive, one HTTP/2 or HTTP/3 connection). Nothing to change in Kild. |
+| C's warm transfer waits more than about 60 ms, or `colo=` is not a nearby city | The client to edge leg: the network routes to a distant Cloudflare location | Test from another network. Kild can't change it. |
+| E shows a high `quic_client_smoothed_rtt` or a rising `quic_client_lost_packets` (or Publishing warns) | The edge to cloudflared leg | Set **Tunnel protocol** to `http2` in the `n/cf` instance's settings and repeat B. If the log warns about the UDP receive buffer, raise it as quic-go's wiki says, or keep http2. |
+| C and E are both low, B warm is still slow | Cloudflare's processing, or extra requests | Check WAF, Bot Fight Mode and Access on the zone. Look for an `OPTIONS` before each call in the Invocations tab (a CORS preflight doubles the round trips), and `redirects` in B. |
+| `kild-front` itself is large | Kild's own time | The other entries show which hop: a large `kild-wake` is a sleeping service waking; `kild-gw` well above `kild-fn` is the gateway; `kild-fn` is the function's own code. |
+
+<Aside type="tip">
+The tunnel's settings (protocol, edge IP version, region, cloudflared's log level) are on the `n/cf` instance in **Settings › Components**, under Tunnel. Changing one restarts cloudflared. With **Connector: external**, start cloudflared with the matching flags yourself, like `cloudflared tunnel --protocol http2 run --token …`.
+</Aside>
+
+## Sources
+
+- W3C: [Server Timing](https://www.w3.org/TR/server-timing/)
+- Cloudflare: [Tunnel run parameters](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/configure-tunnels/cloudflared-parameters/run-parameters/) (protocol, edge IP version, region, metrics)
+- Cloudflare: [Tunnel metrics](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/monitor-tunnels/metrics/)
+- Cloudflare: [Tunnel common errors](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/troubleshoot-tunnels/common-errors/) (try `http2` when UDP is handled badly; the UDP buffer warning)
+- Cloudflare: [The /cdn-cgi/ endpoint](https://developers.cloudflare.com/fundamentals/reference/cdn-cgi-endpoint/)
+- Cloudflare blog: [Getting Cloudflare Tunnels to connect with QUIC](https://blog.cloudflare.com/getting-cloudflare-tunnels-to-connect-to-the-cloudflare-network-with-quic/)
+- quic-go: [UDP buffer sizes](https://github.com/quic-go/quic-go/wiki/UDP-Buffer-Sizes)

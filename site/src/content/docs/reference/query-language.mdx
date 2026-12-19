@@ -531,7 +531,7 @@ A query that cannot run through the API answers `422` with code `invalid_query` 
 
 ## API
 
-Three operations, with a token that can read the project ([API reference](/reference/api/observability/)).
+Four operations, with a token that can read the project ([API reference](/reference/api/observability/)).
 
 ### Run a query
 
@@ -599,6 +599,29 @@ curl -X POST https://kild.example.com/v1/projects/prj_123/telemetry/query/valida
 }
 ```
 
+### Write a query from plain words
+
+`POST /v1/projects/{id}/telemetry/query/write` asks the model once for a query: what the spark button does.
+
+```sh
+curl -X POST -H "Authorization: Bearer $KILD_TOKEN" -H "Content-Type: application/json" \
+  https://kild.example.com/v1/projects/$PROJECT/telemetry/query/write \
+  -d '{"request": "make it a heatmap", "query": "http rollup histogram(total_duration) | p95", "viz": "line"}'
+```
+
+```json
+{
+  "query": "http rollup histogram(total_duration)",
+  "viz": "heatmap",
+  "kind": "histogram",
+  "explanation": "Dropped p95 so the histogram draws as a heatmap."
+}
+```
+
+`query` is the query now in the bar (leave it out to write one from scratch), `viz` the view it is drawn in, `environment` an environment to scope to. The model gets this page (`assistant.query.docs_bytes`), the schema, and tools that check a query, test-run it over the last hour and search the docs; the query that comes back has passed the check. `viz` is set only when the request asked for a view the result can be drawn in. When the request cannot be a query, `query` is empty and `explanation` says why.
+
+Errors are 422 with a `code`: `no_provider` (add one in Settings, AI, Providers), `assistant_off` (turn on `assistant.enabled`), `query_not_written` (the model or its provider failed, the request is longer than `assistant.query.max_request_length`, the monthly token limit is reached, or it did not finish within `assistant.query.timeout` or `assistant.query.max_turns`; `detail` says which and what to do).
+
 ### Describe the language
 
 `GET /v1/telemetry/query/schema` lists the sources with their fields, the built-in metrics, rollups, stages, units, every code and the example queries: what autocomplete and the help panel show.
@@ -611,12 +634,38 @@ curl -H "Authorization: Bearer $KILD_TOKEN" https://kild.example.com/v1/telemetr
 
 The query bar and chart sit at the top of the **Metrics** page (`ui.query.explorer`). It runs `ui.query.default` when the address names no query, over `ui.query.default_range`.
 
-- Autocomplete from the schema; problems are underlined after you pause typing (`ui.query.check_delay`), with their fixes one click away.
+- Problems are underlined after you pause typing (`ui.query.check_delay`), with their fixes one click away.
+- The query runs by itself once you stop typing for `ui.query.autorun_delay` (1 s), when it has no errors and differs from the one on the chart. Enter and **Run** run it at once; 0 turns the automatic run off.
 - Chips under the bar run suggested queries (`ui.query.chips`, as `Title: query` separated by semicolons), then your saved ones. Arrow up walks your recent queries (`ui.query.history_max`).
 - A histogram draws as a heatmap with percentile lines over it (`ui.query.percentile_lines`, toggled above the chart), or as a histogram of the whole range.
 - Live mode runs the query again about once per step, never more often than `ui.query.live_min_interval` (5 s).
 
 The request charts (request rate by status class, error share, latency percentiles and the latency heatmap) on the Metrics page and each service's Metrics tab are queries too (`ui.query.request_charts`).
+
+### The query bar
+
+The same bar is the query field of monitors and dashboard panels.
+
+- **Autocomplete** opens as you type, and on Ctrl+Space. It offers what fits the place: the source's fields inside `{}`, the operators a field takes after it, values after an operator (the fixed ones, your services, and for labels such as `path` or `host` the values seen most in the last hour, `ui.query.value_suggestions`), number fields inside a rollup's parentheses, and after `|` the stages that fit what flows in: percentiles after a histogram, `rate` after a count.
+- Matching is fuzzy and the matched letters are marked: `hsc` finds `http_status_class`, `dur` finds `total_duration`.
+- The rest of the first suggestion shows in grey after the caret (`ui.query.ghost_text`). **Tab** takes it. **Enter** runs the query, and takes a suggestion only after you moved to one with the arrow keys. Esc closes the list.
+- The selected suggestion's signature, description and an example show beside the list (`ui.query.suggestion_docs`).
+- A function is typed with the caret between its parentheses. `(` and `{` close themselves, and typing `)` or `}` steps over the one already there.
+- An empty bar lists your recent queries (`ui.query.recent_suggestions`) and the examples; type any part of one to find it. Arrow up on the first line still walks the history.
+- A long query wraps and the bar grows with it, up to `ui.query.max_lines` (8), then scrolls. **Shift+Enter** starts a new line; line breaks are space to the language.
+- Right-click the bar for Run, Write with AI, Suggest, Copy, Paste, Clear, recent queries and examples.
+
+### Write a query with AI
+
+The spark button beside the bar (Ctrl+I, ⌘I on a Mac) opens a small prompt under it. Type what you want, in plain words, and the query lands in the bar: no chat opens and nothing is saved.
+
+- With a query already in the bar, the request changes it: "make it a heatmap", "only 5xx", "per service", "compare with a day ago".
+- What was added is tinted, a one-line note says what changed, and **Undo** (Ctrl+Z) brings the previous query back. The note stays for `ui.query.ai_note_duration`.
+- In the explorer the new query runs at once, in the view the request asked for.
+- The suggestions under the prompt are `ui.query.ai_suggestions`.
+- When the request cannot be a query (Kild does not record what it asks for), the prompt says why instead.
+
+It needs the assistant (`assistant.enabled`) and a model provider (**Settings**, **AI**, **Providers**); without them the button stays and the prompt says what to turn on. It uses the assistant's model unless `assistant.query.model` names another (a small, fast model answers sooner), gives up after `assistant.query.timeout` (45 s), and counts toward the workspace's monthly token limit.
 
 ## Alerts on queries
 

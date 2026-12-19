@@ -9,6 +9,7 @@ export const qk = {
   schema: ["query", "schema"] as const,
   run: ["query", "run"] as const,
   check: ["query", "check"] as const,
+  values: ["query", "values"] as const,
 };
 
 export const useQlSchema = () => useQuery({ queryKey: qk.schema, queryFn: () => queryApi.schema(), staleTime: Infinity, gcTime: Infinity });

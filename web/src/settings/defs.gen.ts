@@ -394,16 +394,25 @@ export interface SettingValues {
   "ui.pull.bar_glide": number;
   "ui.pull.layers_open": boolean;
   "ui.pull.linger": number;
+  "ui.query.ai_note_duration": number;
+  "ui.query.ai_suggestions": string;
+  "ui.query.autorun_delay": number;
   "ui.query.chart_height": number;
   "ui.query.check_delay": number;
   "ui.query.chips": string;
   "ui.query.default": string;
   "ui.query.default_range": "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
   "ui.query.explorer": boolean;
+  "ui.query.ghost_text": boolean;
   "ui.query.history_max": number;
   "ui.query.live_min_interval": number;
+  "ui.query.max_lines": number;
   "ui.query.percentile_lines": string;
+  "ui.query.recent_suggestions": number;
   "ui.query.request_charts": boolean;
+  "ui.query.suggestion_docs": boolean;
+  "ui.query.suggestions_max": number;
+  "ui.query.value_suggestions": number;
   "ui.router.cert_warn_days": number;
   "ui.router.hits_hours": number;
   "ui.router.hits_refresh": number;
@@ -6334,6 +6343,52 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.query.ai_note_duration",
+    "kind": "duration",
+    "default": 8000,
+    "title": "AI change note",
+    "description": "How long the note under the query bar stays after the spark button changed the query (what changed, and Undo). Hovering it keeps it.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 120000,
+    "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.query.ai_suggestions",
+    "kind": "string",
+    "default": "Make it a heatmap|Group by service|Only 5xx|Compare with a day ago",
+    "title": "AI request suggestions",
+    "description": "One-click requests under the spark button's prompt, separated by |. Empty shows none.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.query.autorun_delay",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Run after typing stops",
+    "description": "The explorer runs the query in the bar once you stop typing for this long, when it has no errors and differs from the one on the chart. Enter and Run still run it at once.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 60000,
+    "step": 100,
+    "unit": "ms",
+    "client": true,
+    "zero": "Off: only Enter and Run"
+  },
+  {
     "key": "ui.query.chart_height",
     "kind": "int",
     "default": 240,
@@ -6420,6 +6475,18 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.query.ghost_text",
+    "kind": "bool",
+    "default": true,
+    "title": "Suggestion preview",
+    "description": "Show the rest of the first suggestion in grey after the caret; Tab takes it.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.query.history_max",
     "kind": "int",
     "default": 50,
@@ -6451,6 +6518,20 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.query.max_lines",
+    "kind": "int",
+    "default": 8,
+    "title": "Query bar lines",
+    "description": "The query bar grows with a long query up to this many lines, then scrolls.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 40,
+    "client": true
+  },
+  {
     "key": "ui.query.percentile_lines",
     "kind": "string",
     "default": "p50, p99",
@@ -6463,6 +6544,21 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.query.recent_suggestions",
+    "kind": "int",
+    "default": 5,
+    "title": "Recent queries suggested",
+    "description": "Recent queries listed first when the query bar is empty or you type the start of one.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 50,
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.query.request_charts",
     "kind": "bool",
     "default": true,
@@ -6473,6 +6569,49 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "client": true
+  },
+  {
+    "key": "ui.query.suggestion_docs",
+    "kind": "bool",
+    "default": true,
+    "title": "Suggestion details",
+    "description": "Show the selected suggestion's signature, description and an example beside the list.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.query.suggestions_max",
+    "kind": "int",
+    "default": 12,
+    "title": "Suggestions listed",
+    "description": "Most suggestions the query bar lists at once.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 3,
+    "max": 50,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.query.value_suggestions",
+    "kind": "int",
+    "default": 20,
+    "title": "Values from your data",
+    "description": "After field= the query bar suggests the values seen most in the last hour (paths, hosts and so on), at most this many. It costs one small query per field.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 200,
+    "client": true,
+    "advanced": true,
+    "zero": "Off: only fixed values"
   },
   {
     "key": "ui.router.cert_warn_days",

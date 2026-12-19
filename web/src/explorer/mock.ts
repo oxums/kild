@@ -2,7 +2,7 @@
 // client tokenizer and answers with plausible, stable data of that shape
 // (series, a latency histogram, or rows), plus the checks the editor shows
 // most (unknown source, stage or rollup, mixed AND/OR, `m` for minutes).
-import type { Diagnostic, QueryInput, SchemaView } from "@/gen/api/types.gen";
+import type { Diagnostic, QueryAnswer, QueryInput, QueryWriteInput, SchemaView } from "@/gen/api/types.gen";
 import { normalize, QueryError, type QueryApi } from "./api";
 import { SOURCES, tokenize } from "./lang";
 
@@ -144,6 +144,23 @@ function run(input: QueryInput) {
   return normalize({ ...base, kind: extracted || share ? "gauge" : "counter", unit, series });
 }
 
+// The spark button without a model: a few requests it understands, so the flow can be tried.
+function write(input: QueryWriteInput): QueryAnswer {
+  const ask = input.request.toLowerCase();
+  const cur = (input.query ?? "").trim();
+  const field = /histogram\((\w+)\)/.exec(cur)?.[1] ?? "total_duration";
+  const head = cur.split("|")[0]!.trim();
+  if (/heat\s?map|distribution/.test(ask)) {
+    const query = /histogram\(/.test(head) ? head : `http rollup histogram(${field})`;
+    return { query, viz: "heatmap", kind: "histogram", explanation: "Ends in the histogram itself, so it draws as a heatmap." };
+  }
+  if (/p\d\d|latency|slow/.test(ask)) return { query: `http rollup histogram(total_duration) | ${/p\d\d/.exec(ask)?.[0] ?? "p95"}`, kind: "gauge", explanation: "Reads the percentile from the latency histogram." };
+  if (/5xx|error/.test(ask)) return { query: cur.startsWith("http") && !cur.includes("{") ? cur.replace(/^http/, "http{http_status>=500}") : "http{http_status>=500} rollup count | rate", kind: "counter", explanation: "Keeps only responses with a 5xx status." };
+  if (/service/.test(ask) && /rollup/.test(cur) && !/\bby\b/.test(head)) return { query: cur.replace(head, `${head} by service`), explanation: "Groups the rollup by service." };
+  if (/memory|cpu/.test(ask)) return { query: `metric ${/cpu/.test(ask) ? "cpu" : "memory"} | sum by service`, kind: "updown", explanation: "One line per service." };
+  return { query: "", explanation: "This is the in-browser demo without a model: it understands heatmap, p95, errors, by service, memory and cpu. With a model provider set up, any request works." };
+}
+
 export function mockQuery(): QueryApi {
   return {
     run: async (_p, input) => {
@@ -155,5 +172,9 @@ export function mockQuery(): QueryApi {
       return check(q);
     },
     schema: async () => mockSchema,
+    write: async (_p, input) => {
+      await sleep(900);
+      return write(input);
+    },
   };
 }

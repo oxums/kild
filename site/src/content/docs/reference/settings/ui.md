@@ -5822,6 +5822,49 @@ After an image pull succeeds, its card under the deploy logs stays this long bef
 
 ## ui.query
 
+### `ui.query.ai_note_duration`
+
+**AI change note** · _advanced, visible to the dashboard_
+
+How long the note under the query bar stays after the spark button changed the query (what changed, and Undo). Hovering it keeps it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `8000` |
+| Unit | ms |
+| Range | 1000 – 120000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_AI_NOTE_DURATION` |
+
+### `ui.query.ai_suggestions`
+
+**AI request suggestions** · _visible to the dashboard_
+
+One-click requests under the spark button's prompt, separated by |. Empty shows none.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"Make it a heatmap|Group by service|Only 5xx|Compare with a day ago"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_AI_SUGGESTIONS` |
+
+### `ui.query.autorun_delay`
+
+**Run after typing stops** · _visible to the dashboard_
+
+The explorer runs the query in the bar once you stop typing for this long, when it has no errors and differs from the one on the chart. Enter and Run still run it at once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_AUTORUN_DELAY` |
+
 ### `ui.query.chart_height`
 
 **Explorer chart height** · _visible to the dashboard_
@@ -5901,6 +5944,19 @@ Show the query bar and chart at the top of the Metrics page.
 | Scopes | instance, user |
 | Environment | `KILD_UI_QUERY_EXPLORER` |
 
+### `ui.query.ghost_text`
+
+**Suggestion preview** · _visible to the dashboard_
+
+Show the rest of the first suggestion in grey after the caret; Tab takes it.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_GHOST_TEXT` |
+
 ### `ui.query.history_max`
 
 **Queries remembered** · _advanced, visible to the dashboard_
@@ -5930,6 +5986,20 @@ A live query is run again once per step, but not more often than this.
 | Scopes | instance, user |
 | Environment | `KILD_UI_QUERY_LIVE_MIN_INTERVAL` |
 
+### `ui.query.max_lines`
+
+**Query bar lines** · _visible to the dashboard_
+
+The query bar grows with a long query up to this many lines, then scrolls.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `8` |
+| Range | 1 – 40 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_MAX_LINES` |
+
 ### `ui.query.percentile_lines`
 
 **Lines over the heatmap** · _visible to the dashboard_
@@ -5943,6 +6013,20 @@ Percentile lines drawn over a latency heatmap at first (p50, p90, p95, p99, avg)
 | Scopes | instance, user |
 | Environment | `KILD_UI_QUERY_PERCENTILE_LINES` |
 
+### `ui.query.recent_suggestions`
+
+**Recent queries suggested** · _advanced, visible to the dashboard_
+
+Recent queries listed first when the query bar is empty or you type the start of one.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5` |
+| Range | 0 – 50 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_RECENT_SUGGESTIONS` |
+
 ### `ui.query.request_charts`
 
 **Request charts** · _visible to the dashboard_
@@ -5955,6 +6039,47 @@ Request rate by status class, error share, latency percentiles and the latency h
 | Default | `true` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_QUERY_REQUEST_CHARTS` |
+
+### `ui.query.suggestion_docs`
+
+**Suggestion details** · _visible to the dashboard_
+
+Show the selected suggestion's signature, description and an example beside the list.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_SUGGESTION_DOCS` |
+
+### `ui.query.suggestions_max`
+
+**Suggestions listed** · _advanced, visible to the dashboard_
+
+Most suggestions the query bar lists at once.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `12` |
+| Range | 3 – 50 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_SUGGESTIONS_MAX` |
+
+### `ui.query.value_suggestions`
+
+**Values from your data** · _advanced, visible to the dashboard_
+
+After field= the query bar suggests the values seen most in the last hour (paths, hosts and so on), at most this many. It costs one small query per field.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Range | 0 – 200 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_VALUE_SUGGESTIONS` |
 
 ## ui.router
 

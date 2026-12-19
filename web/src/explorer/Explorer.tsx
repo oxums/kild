@@ -3,11 +3,13 @@
 // chips, the "1 series · 30s step · unit ms · live" line, the view switcher,
 // Add to dashboard, and the query plan. The query, range and view live in the
 // address, so a link opens the same chart. Primary actions are also on the
-// chart's context menu.
+// chart's context menu. The query runs by itself once typing pauses
+// (ui.query.autorun_delay) when it has no errors, and the spark button beside
+// the bar writes or changes it from plain words (D166).
 import { useQueryClient } from "@tanstack/react-query";
 import { BellPlus, Bookmark, BookmarkMinus, ChevronDown, Copy, LayoutDashboard, Link2, Play, Radio, Workflow, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { MonitorEditor } from "@/monitors/Editor";
@@ -22,11 +24,11 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
-import { QueryError, type Diagnostic, type QueryResult } from "./api";
+import { queryApi, QueryError, type Diagnostic, type QueryResult } from "./api";
 import { AddToDashboard } from "./AddToDashboard";
 import { LINE_KEYS, parseLines, type LineKey } from "./heat";
 import { fmtStep, parseChips, type Chip } from "./lang";
-import { isQRange, QRANGES, useQlSchema, useQueryCheck, useQueryRun, type QRange } from "./queries";
+import { isQRange, qk, QRANGES, useQlSchema, useQueryCheck, useQueryRun, type QRange } from "./queries";
 import { QueryBar } from "./QueryBar";
 import { ResultView, StatsRow, vizFor, vizItems, type Viz } from "./ResultView";
 
@@ -67,6 +69,7 @@ export function Explorer({
   const linesSpec = useSetting("ui.query.percentile_lines");
   const height = useSetting("ui.query.chart_height");
   const historyMax = useSetting("ui.query.history_max");
+  const autorunMs = useSetting("ui.query.autorun_delay");
   const spring = useSpring("snappy");
   const reduce = useReduce();
 
@@ -80,12 +83,16 @@ export function Explorer({
   const [alerting, setAlerting] = useState(false);
   const [history, setHistory] = useState<string[]>(() => readList<string>(HISTORY));
   const [saved, setSaved] = useState<Chip[]>(() => readList<Chip>(SAVED));
-  // the URL changed under us (back, a link): show its query
+  // the URL changed under us (back, a link): show its query. A run of our own
+  // (own) keeps the draft: a run while typing must not eat what was typed since.
   const [seen, setSeen] = useState(ran);
+  const [own, setOwn] = useState<string>();
   if (seen !== ran) {
     setSeen(ran);
-    setDraft(ran);
+    if (ran === own) setOwn(undefined);
+    else setDraft(ran);
   }
+  const autoTop = useRef(false); // the newest history entry came from a run while typing
 
   const names = Object.fromEntries(resources.map((r) => [r.id, r.name]));
   const { data: schema } = useQlSchema();
@@ -97,18 +104,49 @@ export function Explorer({
   const kinds = vizFor(r?.kind);
   const viz: Viz = kinds.includes(search.viz as Viz) ? (search.viz as Viz) : kinds[0]!;
 
-  const run = async (q = draft) => {
+  const run = async (q = draft, o: { viz?: string; auto?: boolean } = {}) => {
     const query = q.trim();
     if (!query) return;
-    setDraft(query);
+    if (!o.auto) setDraft(query);
     if (historyMax > 0) {
-      const next = [query, ...history.filter((h) => h !== query)].slice(0, historyMax);
+      // runs while typing keep one entry: each replaces the one before it, so the history is not every pause
+      const next = [query, ...history.filter((h, i) => h !== query && !(o.auto && autoTop.current && i === 0))].slice(0, historyMax);
+      autoTop.current = !!o.auto;
       setHistory(next);
       localStorage.setItem(HISTORY, JSON.stringify(next));
     }
-    if (query === ran) await res.refetch();
-    else onSearch({ q: query, viz: undefined });
+    if (query === ran) {
+      if (o.viz) onSearch({ viz: o.viz });
+      await res.refetch();
+    } else {
+      setOwn(query);
+      onSearch({ q: query, viz: o.viz });
+    }
   };
+  // Run once typing pauses, when the query differs from the one on the chart
+  // and its check finds no error. Typing again drops the pending run.
+  const runLatest = useRef(run);
+  useEffect(() => {
+    runLatest.current = run;
+  });
+  useEffect(() => {
+    const q = draft.trim();
+    if (autorunMs <= 0 || !q || q === ran.trim()) return;
+    let pending = true;
+    const t = setTimeout(() => {
+      // the check the editor made while typing answers from the cache
+      qc.fetchQuery({ queryKey: [...qk.check, projectId, envId, draft], queryFn: () => queryApi.validate(projectId, draft, envId), staleTime: 60_000 }).then(
+        (ds) => {
+          if (pending && !ds.some((d) => d.severity === "error")) void runLatest.current(q, { auto: true });
+        },
+        () => undefined, // the check could not be made: Enter and Run still run it
+      );
+    }, autorunMs);
+    return () => {
+      pending = false;
+      clearTimeout(t);
+    };
+  }, [draft, ran, autorunMs, projectId, envId, qc]);
   const chips = [...parseChips(chipSpec), ...saved];
   const isSaved = saved.some((c) => c.query === ran);
   const toggleSaved = () => {
@@ -141,7 +179,19 @@ export function Explorer({
   return (
     <section className="flex flex-col gap-2" aria-label="Query explorer">
       <div className="flex items-start gap-2">
-        <QueryBar value={draft} onChange={setDraft} onRun={(q) => void run(q)} diagnostics={diagnostics} schema={schema} services={resources.map((x) => x.name)} history={history} />
+        <QueryBar
+          value={draft}
+          onChange={setDraft}
+          onRun={(q) => void run(q)}
+          diagnostics={diagnostics}
+          schema={schema}
+          services={resources.map((x) => x.name)}
+          history={history}
+          projectId={projectId}
+          envId={envId}
+          viz={viz}
+          onWritten={(a) => void run(a.query, { viz: a.viz || undefined })}
+        />
         <Segmented size="sm" aria-label="Range" value={range} onChange={(v) => onSearch({ range: v })} items={QRANGES.map((v) => ({ value: v, label: v }))} className="mt-1" />
         <Button size="sm" variant="primary" icon={Play} onClick={() => run()} className="mt-1">
           Run

@@ -8102,6 +8102,27 @@ export type QlSource = {
     rollups: boolean;
 };
 
+export type QueryAnswer = {
+    /**
+     * One line: what the query shows or what changed; or why there is no query.
+     */
+    explanation: string;
+    /**
+     * What the query returns: rows, traces, spans, counter, updown, gauge or histogram.
+     */
+    kind?: string;
+    model?: string;
+    /**
+     * The checked query; empty when the request could not become one (explanation says why).
+     */
+    query: string;
+    usage?: TokenUsage;
+    /**
+     * The view to draw it in, when the request asked for one.
+     */
+    viz?: 'line' | 'bar' | 'number' | 'heatmap' | 'histogram' | 'rows' | '';
+};
+
 export type QueryInBody = {
     /**
      * Needed with write: any text for an ordinary write; the database's name, typed exactly, for a dangerous one (see classify).
@@ -8155,6 +8176,25 @@ export type QueryInput = {
 export type QueryOutBody = {
     classification: DbClassification;
     result: DbResult;
+};
+
+export type QueryWriteInput = {
+    /**
+     * Only this environment (its settings apply). Default: every environment of the project.
+     */
+    environment?: string;
+    /**
+     * The query now in the bar, so a request can refer to it. Empty: write one from scratch.
+     */
+    query?: string;
+    /**
+     * What the query should show, or how to change the current one, in plain words: "p95 latency by service", "make it a heatmap", "only 5xx". Longest: assistant.query.max_request_length.
+     */
+    request: string;
+    /**
+     * The view the current query is drawn in.
+     */
+    viz?: 'line' | 'bar' | 'number' | 'heatmap' | 'histogram' | 'rows' | '';
 };
 
 export type QueueConsumerView = {
@@ -23496,6 +23536,36 @@ export type ValidateTelemetryQueryResponses = {
 };
 
 export type ValidateTelemetryQueryResponse = ValidateTelemetryQueryResponses[keyof ValidateTelemetryQueryResponses];
+
+export type WriteTelemetryQueryData = {
+    body: QueryWriteInput;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/telemetry/query/write';
+};
+
+export type WriteTelemetryQueryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type WriteTelemetryQueryError = WriteTelemetryQueryErrors[keyof WriteTelemetryQueryErrors];
+
+export type WriteTelemetryQueryResponses = {
+    /**
+     * OK
+     */
+    200: QueryAnswer;
+};
+
+export type WriteTelemetryQueryResponse = WriteTelemetryQueryResponses[keyof WriteTelemetryQueryResponses];
 
 export type ListTokenTrustsData = {
     body?: never;

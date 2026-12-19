@@ -624,3 +624,20 @@ func TestCommentsKeepQuotedDashes(t *testing.T) {
 		t.Errorf("got %q", got)
 	}
 }
+
+// The query bar breaks long queries over lines (Shift+Enter): a line break
+// is space like any other, also inside a filter and around a pipe.
+func TestNewlinesAreSpace(t *testing.T) {
+	one := "http{http_status>=500 method=GET} rollup histogram(total_duration) by service | merge | p95"
+	many := "http{\n  http_status>=500\r\n  method=GET\n}\nrollup histogram(total_duration)\n  by service\n| merge\n| p95\n"
+	for _, q := range []string{one, many} {
+		if ds := Validate(q, opts()); len(ds) != 0 {
+			t.Fatalf("%q: %+v", q, ds)
+		}
+	}
+	a, err := Kind(one, opts())
+	b, err2 := Kind(many, opts())
+	if err != nil || err2 != nil || a != b {
+		t.Fatalf("kinds %q (%v) and %q (%v)", a, err, b, err2)
+	}
+}

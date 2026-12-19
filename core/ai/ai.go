@@ -466,6 +466,8 @@ type Loop struct {
 	MaxTurns int
 	// Coding: use the coding tasks' provider, model and effort (ai.coding.*).
 	Coding bool
+	// Model overrides the scope's model (ai.model) when set.
+	Model string
 }
 
 // Run turns until the model stops asking for tools, a limit, or an error
@@ -490,6 +492,9 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		return fail(err)
 	}
 	_, model, effort := Choice(s.Config, l.Chain, l.Coding)
+	if l.Model != "" {
+		model = l.Model
+	}
 	c, err := s.Client(id)
 	if err != nil {
 		return fail(err)

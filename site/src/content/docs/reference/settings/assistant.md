@@ -389,6 +389,91 @@ Facts about this project the assistant should always know, one per line ("stagin
 | Scopes | instance, project |
 | Environment | `KILD_ASSISTANT_MEMORY_PROJECT` |
 
+### `assistant.query.docs_bytes`
+
+**Query writer reference size** · _advanced_
+
+How much of the Query language page is sent with each spark request (providers with prompt caching bill it once). 0 leaves it out: the model then works from the schema and docs search alone.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `49152` |
+| Unit | bytes |
+| Range | 0 – 1.048576e+06 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_QUERY_DOCS_BYTES` |
+
+### `assistant.query.max_request_length`
+
+**Query writer request length** · _advanced_
+
+Longest request, in characters, the spark button sends.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2000` |
+| Range | 50 – 20000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_QUERY_MAX_REQUEST_LENGTH` |
+
+### `assistant.query.max_turns`
+
+**Query writer turns** · _advanced_
+
+Most model turns one spark request may take: each check, test run or docs search the model asks for is a turn.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `6` |
+| Range | 1 – 30 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_QUERY_MAX_TURNS` |
+
+### `assistant.query.model`
+
+**Query writer model**
+
+The model the query bar's spark button asks, by its id at the provider. A small, fast model answers sooner. Empty: the assistant's model (ai.model).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_QUERY_MODEL` |
+
+### `assistant.query.sample_series`
+
+**Query writer sample** · _advanced_
+
+Series or rows of a test run the query writer's model is shown (the rest are counted).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `8` |
+| Range | 1 – 100 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_QUERY_SAMPLE_SERIES` |
+
+### `assistant.query.timeout`
+
+**Query writer timeout** · _advanced_
+
+How long the query bar's spark button waits for the model to write a query before it gives up.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `45000` |
+| Unit | ms |
+| Range | 5000 – 600000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_QUERY_TIMEOUT` |
+
 ### `assistant.tools`
 
 **Assistant tools** · _advanced_

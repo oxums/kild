@@ -3,7 +3,7 @@ import type { JsonSchema } from "@/api/types";
 import { isVisible, sections, snapTo, stepOf, summarize, validateAll, validateValue } from "./validate";
 import { initialOpen } from "./widgets/common";
 import { generateDomain, hostError, withTarget } from "./widgets/Domains";
-import { nearestStep, parseSteps } from "./widgets/units";
+import { mbOrGb, nearestStep, parseSteps } from "./widgets/units";
 
 describe("showIf", () => {
   const s = (showIf: Record<string, unknown>): JsonSchema => ({ type: "string", "x-ui": { showIf } });
@@ -130,5 +130,15 @@ describe("domains", () => {
     expect(withTarget(d, 9001)).toEqual({ ...d, targetPort: 9001 });
     expect(withTarget({ ...d, targetPort: 9001 }, undefined)).toEqual(d);
     expect("targetPort" in withTarget({ ...d, targetPort: 9001 }, undefined)).toBe(false);
+  });
+});
+
+describe("mbOrGb", () => {
+  it("shows MB or exact GB, never kb", () => {
+    expect(mbOrGb(10 * 1024 ** 2)).toBe("10mb");
+    expect(mbOrGb(1024 ** 3)).toBe("1gb");
+    expect(mbOrGb(1536 * 1024 ** 2)).toBe("1.5gb");
+    expect(mbOrGb(1034 * 1024 ** 2)).toBe("1034mb");
+    expect(mbOrGb(5)).toBe("5b");
   });
 });

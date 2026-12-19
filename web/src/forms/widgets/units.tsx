@@ -27,6 +27,7 @@ export function UnitText({
   compact,
   suffix,
   zeroLabel,
+  format,
   ...common
 }: Common & {
   kind: "duration" | "bytes";
@@ -39,8 +40,10 @@ export function UnitText({
   suffix?: string;
   /** 0 shows as an empty field with this placeholder ("Unlimited"); clearing the field stores 0. */
   zeroLabel?: string;
+  /** How a number is shown, in place of the exact formatter. */
+  format?: (n: number) => string;
 }) {
-  const fmt = kind === "duration" ? formatDuration : formatBytes;
+  const fmt = format ?? (kind === "duration" ? formatDuration : formatBytes);
   const parse = kind === "duration" ? parseDuration : parseBytes;
   const shown = typeof value === "number" ? (zeroLabel && value === 0 ? "" : fmt(value)) : ((value as string) ?? "");
   const [text, setText] = useState(shown);
@@ -85,6 +88,15 @@ export function UnitText({
   );
 }
 
+const MB = 1024 ** 2;
+
+/** A slider's size in MB, or in GB when that is exact to two decimals ("1.5gb", "1034mb"). A typed value that isn't whole MB keeps its exact form, so nothing is rounded away while typing. */
+export function mbOrGb(n: number): string {
+  if (n % MB !== 0) return formatBytes(n);
+  const g = +(n / 1024 ** 3).toFixed(2);
+  return n >= 1024 ** 3 && parseBytes(`${g}gb`) === n ? `${g}gb` : `${n / MB}mb`;
+}
+
 /** Tracks Alt for fine control while a slider is used. */
 function useFine() {
   const [fine, setFine] = useState(false);
@@ -110,11 +122,9 @@ export function BytesSlider({
   const [fine, handlers] = useFine();
   const snapping = snap > 0 && !fine;
   const cur = typeof value === "number" ? value : min;
-  const toSnap = (v: number) => {
-    if (!snapping) return Math.round(v);
-    const s = Math.round(v / snap) * snap;
-    return Math.min(max, Math.max(min, s));
-  };
+  // Alt moves in whole MB, so a dragged value never lands on kb or bytes.
+  const step = snapping ? snap : MB;
+  const toSnap = (v: number) => Math.min(max, Math.max(min, Math.round(v / step) * step));
   return (
     <div className="flex items-center gap-3">
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- only reads the Alt key for fine control */}
@@ -126,12 +136,12 @@ export function BytesSlider({
           value={Math.min(max, Math.max(min, cur))}
           min={min}
           max={max}
-          step={snapping ? snap : Math.max(1, (max - min) / 1000)}
+          step={step}
           onChange={(x) => !readOnly && onChange(toSnap(x))}
         />
       </div>
       <div className="w-24 shrink-0">
-        <UnitText {...common} kind="bytes" numeric compact value={value} onChange={onChange} />
+        <UnitText {...common} kind="bytes" numeric compact format={mbOrGb} value={value} onChange={onChange} />
       </div>
     </div>
   );

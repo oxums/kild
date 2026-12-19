@@ -3901,12 +3901,12 @@ Open the raw error text under a “How to fix” block from the start, instead o
 
 **Size slider snapping** · _visible to the dashboard_
 
-Size sliders such as memory and disk limits snap to multiples of this. Hold Alt while dragging for fine control. 0 turns snapping off.
+Size sliders such as memory and disk limits snap to multiples of this. Hold Alt while dragging to move in 1 MB steps. 0 turns snapping off.
 
 | | |
 |---|---|
 | Type | `int` |
-| Default | `500000000` |
+| Default | `10485760` |
 | Unit | bytes |
 | Range | 0 – 1e+12 |
 | Scopes | instance, user |

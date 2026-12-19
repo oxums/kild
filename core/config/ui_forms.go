@@ -9,7 +9,7 @@ import (
 
 // Settings for generated forms (web/src/forms) and the service Settings tab.
 var (
-	UIFormsBytesSnap = NewInt("ui.forms.bytes.snap", 500_000_000, ui(Desc("Size slider snapping", "Size sliders such as memory and disk limits snap to multiples of this. Hold Alt while dragging for fine control. 0 turns snapping off."), Range(0, 1e12), UnitOf("bytes"))...)
+	UIFormsBytesSnap = NewInt("ui.forms.bytes.snap", 10<<20, ui(Desc("Size slider snapping", "Size sliders such as memory and disk limits snap to multiples of this. Hold Alt while dragging to move in 1 MB steps. 0 turns snapping off."), Range(0, 1e12), UnitOf("bytes"))...)
 	UIFormsRateSteps = NewString("ui.forms.rate.steps", "0, 1mb, 2mb, 5mb, 10mb, 25mb, 50mb, 100mb, 250mb, 500mb, 1gb", ui(Desc("Speed limit steps", "Stops of speed-limit sliders (per second), separated by commas; 0 is unlimited. Type an exact value in the field next to the slider."), IsAdvanced())...)
 
 	UIFormsDNSPoll    = NewDuration("ui.forms.domains.dns_poll", 10*time.Second, ui(Desc("DNS check interval", "How often a custom domain that isn't pointing at its service yet is checked again, while its row is on screen."), Range(2000, 600000), StepOf(1000), UnitOf("ms"))...)

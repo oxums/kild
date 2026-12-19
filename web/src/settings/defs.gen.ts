@@ -4228,9 +4228,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.forms.bytes.snap",
     "kind": "int",
-    "default": 500000000,
+    "default": 10485760,
     "title": "Size slider snapping",
-    "description": "Size sliders such as memory and disk limits snap to multiples of this. Hold Alt while dragging for fine control. 0 turns snapping off.",
+    "description": "Size sliders such as memory and disk limits snap to multiples of this. Hold Alt while dragging to move in 1 MB steps. 0 turns snapping off.",
     "group": "ui.forms",
     "scopes": [
       "user"

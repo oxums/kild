@@ -12,9 +12,10 @@
 // zone shows while they are dragged over it, NN/g "Drag–and–Drop").
 import { useQuery } from "@tanstack/react-query";
 import { Copy, FileStack, History, Maximize2, MessageSquarePlus, Minimize2, Minus, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, Plus, Reply, RotateCcw, Trash2, X } from "lucide-react";
-import { AnimatePresence, motion, type Transition } from "motion/react";
+import { AnimatePresence, motion, useDragControls, useMotionValue, type Transition } from "motion/react";
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { runAction } from "@/actions/registry";
+import { envQuery } from "@/api/queries";
 import { useAppContext } from "@/app/context";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
@@ -215,6 +216,17 @@ export function AssistantPanel() {
   const stick = useRef(true);
   const [renaming, setRenaming] = useState(false);
   const [started] = useState(() => new Date().toISOString());
+  // Your draft, live over the socket: the "staged" callout goes once it is deployed or discarded.
+  const staged = useQuery({ ...envQuery(c.envId ?? ""), enabled: !!c.envId, select: (v) => v.changeset?.changes.length ?? 0 }).data;
+  // Dragged by the header; back under the agent button when it opens again or changes size.
+  const drag = useDragControls();
+  const x = useMotionValue(0);
+  const y = useMotionValue(0);
+  useEffect(() => {
+    x.set(0);
+    y.set(0);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- reset on open and on expand
+  }, [s.open, s.expanded, x, y]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -270,7 +282,13 @@ export function AssistantPanel() {
           animate={{ opacity: 1, scale: 1, filter: "blur(0px)", ...size }}
           exit={{ opacity: 0, scale: reduce ? 1 : openScale, filter: reduce ? "blur(0px)" : "blur(4px)", transition: { duration: (reduce ? 0.1 : 0.2) / speed, ease: [0.4, 0, 1, 1] } }}
           transition={pop}
-          style={{ top, left, transformOrigin: `${anchor.cx - left}px ${anchor.cy - top}px` }}
+          drag
+          dragListener={false}
+          dragControls={drag}
+          dragMomentum={false}
+          dragElastic={0.08}
+          dragConstraints={{ left: 12 - left, right: anchor.vw - 12 - size.width - left, top: 12 - top, bottom: anchor.vh - 12 - size.height - top }}
+          style={{ x, y, top, left, transformOrigin: `${anchor.cx - left}px ${anchor.cy - top}px` }}
           onKeyDown={(e) => e.key === "Escape" && !e.defaultPrevented && closeAssistant()}
           onDragEnter={(e) => hasFiles(e) && !problem && setDragging(true)}
           onDragOver={(e) => {
@@ -310,7 +328,11 @@ export function AssistantPanel() {
               </motion.div>
             )}
           </AnimatePresence>
-          <header className="flex h-12 shrink-0 items-center gap-1 pr-2 pl-4" onContextMenu={headerMenu}>
+          <header
+            className="flex h-12 shrink-0 cursor-grab touch-none items-center gap-1 pr-2 pl-4 active:cursor-grabbing"
+            onContextMenu={headerMenu}
+            onPointerDown={(e) => !(e.target as HTMLElement).closest("button,input") && drag.start(e)}
+          >
             {renaming ? (
               <input
                 autoFocus
@@ -389,7 +411,7 @@ export function AssistantPanel() {
           </div>
 
           <AnimatePresence>
-            {!s.streaming && changedDraft(s.items) && (
+            {!s.streaming && changedDraft(s.items) && (staged ?? 1) > 0 && (
               <motion.div
                 initial={{ opacity: 0, y: 12, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}

@@ -250,3 +250,18 @@ Out-of-order write data held per uploaded file while an earlier chunk is in flig
 | Scopes | instance |
 | Environment | `KILD_SSHGW_SFTP_REORDER_BYTES` |
 
+## sshgw.unknown_key_banner
+
+### `sshgw.unknown_key_banner`
+
+**Offer to authorize unknown keys**
+
+When a client signs in with a key no account has, the gateway shows its fingerprint and a link to authorize it for your account (&lt;dashboard>/ssh/authorize), then the sign-in fails so you connect again. Once per connection. Off: OpenSSH's plain Permission denied.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_SSHGW_UNKNOWN_KEY_BANNER` |
+

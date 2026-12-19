@@ -4,6 +4,7 @@
 import { ApiError } from "@/api/api";
 import type { ShellApi, ShellSessionInfo, SshKey } from "./api";
 import type { SocketLike } from "./protocol";
+import { decodeBase64, fingerprint, parseWireKey } from "./sshkey";
 
 interface Sess {
   info: ShellSessionInfo;
@@ -209,10 +210,15 @@ export function mockShellApi(): ShellApi {
         const line = raw.trim();
         if (!line || line.startsWith("#")) return;
         const [type = "", body = "", ...c] = line.split(/\s+/);
-        if (!/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d+)$/.test(type) || body.length < 20)
+        if (!/^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com)$/.test(type) || body.length < 20)
           throw new ApiError(422, "Not a public key", `Line ${i + 1} is not an SSH public key. Paste the .pub file (e.g. ~/.ssh/id_ed25519.pub), never the private key. Make one with: ssh-keygen -t ed25519`, "invalid");
         out.push({ type, fingerprint: `SHA256:${body.slice(-43)}`, comment: c.join(" "), line });
       });
+      // Real fingerprints for real keys, so /ssh/authorize recognises a key it added.
+      for (const k of out) {
+        const w = decodeBase64(k.line.split(/\s+/)[1] ?? "");
+        if (w && typeof parseWireKey(w) !== "string") k.fingerprint = await fingerprint(w);
+      }
       keys = out;
       return out;
     },

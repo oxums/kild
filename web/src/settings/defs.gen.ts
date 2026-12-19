@@ -457,6 +457,7 @@ export interface SettingValues {
   "ui.sources.urls_recheck": number;
   "ui.sources.virtualize_after": number;
   "ui.sources.yours_first": boolean;
+  "ui.ssh.key_label_max": number;
   "ui.team.invite_presets": string;
   "ui.team.list_stagger": number;
   "ui.team.quota_warn": number;
@@ -7268,6 +7269,21 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "client": true
+  },
+  {
+    "key": "ui.ssh.key_label_max",
+    "kind": "int",
+    "default": 100,
+    "title": "SSH key label length",
+    "description": "The longest label /ssh/authorize lets you save with a key (the comment at the end of its authorized_keys line).",
+    "group": "ui.ssh",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 1000,
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.team.invite_presets",

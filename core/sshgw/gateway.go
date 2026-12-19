@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -80,7 +81,13 @@ var (
 		config.UnitOf("bytes"), config.Range(1<<20, 1<<32), config.IsAdvanced())
 	setBanner = config.NewString("sshgw.banner", "",
 		config.Desc("SSH banner", "Text shown before sign-in. Empty: none."), config.IsAdvanced())
+	setUnknownKeyBanner = config.NewBool("sshgw.unknown_key_banner", true,
+		config.Desc("Offer to authorize unknown keys", "When a client signs in with a key no account has, the gateway shows its fingerprint and a link to authorize it for your account (<dashboard>/ssh/authorize), then the sign-in fails so you connect again. Once per connection. Off: OpenSSH's plain Permission denied."))
 )
+
+// ErrUnknownKey: Backend.LoginKey found no account with this key. The
+// gateway then shows a link to authorize it (sshgw.unknown_key_banner).
+var ErrUnknownKey = errors.New("unknown key")
 
 // Target is what an SSH user name resolves to.
 type Target struct {
@@ -99,8 +106,11 @@ type Target struct {
 type Backend interface {
 	// LoginToken checks a Kild token sent as the password.
 	LoginToken(ctx context.Context, token, remoteAddr string) (*auth.Principal, error)
-	// LoginKey finds the user who registered key.
+	// LoginKey finds the user who registered key; ErrUnknownKey when nobody did.
 	LoginKey(ctx context.Context, key ssh.PublicKey) (*auth.Principal, error)
+	// DashboardURL is the address people reach the dashboard at (no trailing
+	// slash), for links in banners; "" when none is known.
+	DashboardURL(ctx context.Context) string
 	// Resolve maps the SSH user name to a target p may open (editor role).
 	// It runs again for every channel, so revoked access stops new channels.
 	Resolve(ctx context.Context, p *auth.Principal, user string) (*Target, error)
@@ -339,11 +349,21 @@ func (g *Gateway) serve(ctx context.Context, raw net.Conn) {
 	conn.last.Store(time.Now().UnixNano())
 	var principal *auth.Principal
 	var mu sync.Mutex
+	var offered bool // the authorize banner went out (once per connection: agents offer several keys)
 	cfg := &ssh.ServerConfig{
 		ServerVersion: "SSH-2.0-Kild",
 		MaxAuthTries:  setMaxAuthTries.Get(g.o.Config, config.Instance),
 		PublicKeyCallback: func(meta ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			p, err := g.o.Backend.LoginKey(ctx, key)
+			if errors.Is(err, ErrUnknownKey) && setUnknownKeyBanner.Get(g.o.Config, config.Instance) {
+				mu.Lock()
+				first := !offered
+				offered = true
+				mu.Unlock()
+				if first { // a banner, not a session: auth goes on, so the token-as-password prompt still follows
+					return nil, &ssh.BannerError{Err: err, Message: g.unknownKeyBanner(ctx, key)}
+				}
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -700,4 +720,24 @@ func (g *Gateway) serveSFTP(ctx context.Context, p *auth.Principal, user string,
 		g.log.Debug("sftp", "err", err)
 	}
 	_ = srv.Close()
+}
+
+// unknownKeyBanner tells someone whose key no account has how to authorize
+// it: the fingerprint to compare, the link (the key's wire form, base64url),
+// and to connect again; with no known dashboard address, how to add it by hand.
+func (g *Gateway) unknownKeyBanner(ctx context.Context, key ssh.PublicKey) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "\nKild: this SSH key is not on any Kild account.\n  %s %s\n\n", key.Type(), ssh.FingerprintSHA256(key))
+	if base := g.o.Backend.DashboardURL(ctx); base != "" {
+		fmt.Fprintf(&b, "Authorize it for your account (sign in, check the fingerprint matches, then Authorize):\n  %s/ssh/authorize?pub=%s\n",
+			base, base64.RawURLEncoding.EncodeToString(key.Marshal()))
+	} else {
+		fmt.Fprintf(&b, "Add it to your account in the dashboard (a service's SSH dialog, Your public keys, Add a key) by pasting:\n  %s\n",
+			strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))))
+	}
+	b.WriteString("Then connect again.\n")
+	if setPasswords.Get(g.o.Config, config.Instance) {
+		b.WriteString("Or sign in now with a Kild token as the password (kild tokens create).\n")
+	}
+	return b.String() + "\n"
 }

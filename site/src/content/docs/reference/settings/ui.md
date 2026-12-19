@@ -6575,6 +6575,22 @@ How long the toast after Take snapshot offers Undo, which deletes the snapshot a
 | Scopes | instance, user |
 | Environment | `KILD_UI_SNAPSHOTS_UNDO_WINDOW` |
 
+## ui.ssh
+
+### `ui.ssh.key_label_max`
+
+**SSH key label length** · _advanced, visible to the dashboard_
+
+The longest label /ssh/authorize lets you save with a key (the comment at the end of its authorized_keys line).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100` |
+| Range | 1 – 1000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SSH_KEY_LABEL_MAX` |
+
 ## ui.team
 
 ### `ui.team.invite_presets`

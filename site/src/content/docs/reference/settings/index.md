@@ -60,7 +60,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`sandbox`](/reference/settings/sandbox/) | 32 |
 | [`server`](/reference/settings/server/) | 8 |
 | [`sources`](/reference/settings/sources/) | 5 |
-| [`sshgw`](/reference/settings/sshgw/) | 16 |
+| [`sshgw`](/reference/settings/sshgw/) | 17 |
 | [`sso`](/reference/settings/sso/) | 7 |
 | [`statuspage`](/reference/settings/statuspage/) | 8 |
 | [`storage`](/reference/settings/storage/) | 1 |
@@ -72,7 +72,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`terminal`](/reference/settings/terminal/) | 19 |
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 535 |
+| [`ui`](/reference/settings/ui/) | 536 |
 | [`update`](/reference/settings/update/) | 21 |
 | [`vars`](/reference/settings/vars/) | 1 |
 | [`volumes`](/reference/settings/volumes/) | 7 |

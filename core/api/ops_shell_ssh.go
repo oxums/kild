@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -121,7 +122,17 @@ func (b *sshBackend) keyOwner(ctx context.Context, fp string) (string, error) {
 	if uid, ok := b.keys[fp]; ok {
 		return uid, nil
 	}
-	return "", errors.New("unknown key")
+	return "", sshgw.ErrUnknownKey
+}
+
+// DashboardURL: the address Kild is known at (build.public_url, a tunnel
+// name, server.public_url); "" when none is set, as there is no request here.
+func (b *sshBackend) DashboardURL(ctx context.Context) string {
+	base := b.s.knownBase(ctx, "", false)
+	if u, err := url.Parse(base); err != nil || u.Host == "" {
+		return ""
+	}
+	return base
 }
 
 func (b *sshBackend) forget() {

@@ -300,6 +300,14 @@ export const cliAuthorizeRoute = createRoute({
   component: lazyRouteComponent(() => import("@/tokens/CliAuthorizePage"), "CliAuthorizePage"),
 });
 
+/** The SSH gateway's link for an unknown key (public: signs in inline first). ?pub= is the key's wire form, base64url without padding. */
+export const sshAuthorizeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/ssh/authorize",
+  validateSearch: (s: Record<string, unknown>): { pub?: string } => ({ pub: str(s.pub) }),
+  component: lazyRouteComponent(() => import("@/shell-tab/SshAuthorizePage"), "SshAuthorizePage"),
+});
+
 /** Traces (web/src/traces): search filters live in the URL so a copied link reopens the same search. */
 export interface TracesSearch {
   env?: string;
@@ -400,6 +408,7 @@ const routeTree = rootRoute.addChildren([
   galleryRoute,
   inviteRoute,
   cliAuthorizeRoute,
+  sshAuthorizeRoute,
   bareRoute.addChildren([sandboxTerminalRoute]),
   appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute]),
 ]);

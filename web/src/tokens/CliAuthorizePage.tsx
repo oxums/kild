@@ -15,22 +15,18 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Ban, Clock, KeyRound, ShieldAlert, ShieldCheck, ShieldOff, SquareTerminal, TriangleAlert, WifiOff } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type ReactNode } from "react";
-import { api, ApiError } from "@/api/api";
+import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { ApiError } from "@/api/api";
 import { qk, sessionQuery } from "@/api/queries";
-import type { Session } from "@/api/types";
 import { cliAuthorizeRoute } from "@/app/router";
 import { cn } from "@/lib/cn";
-import { useReduce, useSpring } from "@/lib/motion";
 import { focusOnMount } from "@/panel/ops";
 import { AuthCard, AuthLayout } from "@/screens/AuthLayout";
-import { FormError, PasswordField, problemOf as formProblem } from "@/screens/fields";
+import { AutoHeight, CheckBurst, InlineSignIn, Loading, Notice, Rich, SignedInAs, Swap } from "@/screens/authorize-parts";
 import { useSetting } from "@/settings/store";
-import { SignInNotice, SsoButtons } from "@/team/SsoButtons";
 import { Button } from "@/ui/button";
 import { Field, Input } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
-import { Skeleton } from "@/ui/skeleton";
 import { SpinnerFill } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
 import { tokensApi } from "./api";
@@ -65,47 +61,6 @@ export function CliAuthorizePage() {
 
 // ---------------------------------------------------------------- motion
 
-/** Animates the card's height with a spring as its content changes, so states never jump. */
-function AutoHeight({ children }: { children: ReactNode }) {
-  const inner = useRef<HTMLDivElement>(null);
-  const [h, setH] = useState<number | "auto">("auto");
-  const spring = useSpring("snappy");
-  useEffect(() => {
-    const el = inner.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setH(el.offsetHeight));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-  return (
-    // The 4px bleed keeps focus rings inside the clip.
-    <motion.div initial={false} animate={{ height: h }} transition={spring} className="-m-1 overflow-hidden">
-      <div ref={inner} className="p-1">
-        {children}
-      </div>
-    </motion.div>
-  );
-}
-
-/** Cross-fades one state into the next; the old one leaves the flow at once so AutoHeight sees the new height. */
-function Swap({ k, children }: { k: string; children: ReactNode }) {
-  const spring = useSpring("bouncy");
-  const reduce = useReduce();
-  return (
-    <AnimatePresence mode="popLayout" initial={false}>
-      <motion.div
-        key={k}
-        initial={{ opacity: 0, scale: reduce ? 1 : 0.97, filter: reduce ? "none" : "blur(2px)" }}
-        animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
-        exit={{ opacity: 0, scale: reduce ? 1 : 0.98, transition: { duration: 0.12 } }}
-        transition={spring}
-      >
-        {children}
-      </motion.div>
-    </AnimatePresence>
-  );
-}
-
 /** Now, every `ms` while `on`: the code's own countdown. */
 function useTick(ms: number, on: boolean) {
   const [now, setNow] = useState(() => Date.now());
@@ -118,72 +73,6 @@ function useTick(ms: number, on: boolean) {
 }
 
 // ---------------------------------------------------------------- small pieces
-
-function Loading() {
-  return (
-    <div className="flex flex-col gap-3 py-1" aria-busy>
-      <div className="flex items-center gap-3">
-        <Skeleton className="size-9 rounded-md" />
-        <span className="flex flex-1 flex-col gap-1.5">
-          <Skeleton className="h-4 w-56" />
-          <Skeleton className="h-3.5 w-40" />
-        </span>
-      </div>
-      <Skeleton className="mt-2 h-16 w-full rounded-lg" />
-      <Skeleton className="h-4 w-full" />
-      <Skeleton className="h-4 w-3/4" />
-      <Skeleton className="mt-3 h-9 w-full" />
-    </div>
-  );
-}
-
-/** Text with `backticked` commands shown as copyable code. */
-function Rich({ text }: { text: string }) {
-  return (
-    <>
-      {text.split(/(`[^`]+`)/).map((p, i) =>
-        p.startsWith("`") ? (
-          <code key={i} className="rounded-[4px] bg-surface-3 px-1 font-mono text-[11.5px] text-fg select-all">
-            {p.slice(1, -1)}
-          </code>
-        ) : (
-          p
-        ),
-      )}
-    </>
-  );
-}
-
-function Notice({ icon: Icon, tone = "muted", title, body, action }: { icon: typeof Clock; tone?: "muted" | "warn" | "danger"; title: string; body: string; action?: ReactNode }) {
-  return (
-    <div className="flex flex-col items-center gap-2 py-2 text-center">
-      <span className={cn("mb-1 grid size-10 place-items-center rounded-md bg-surface-2 shadow-pop", tone === "warn" ? "text-warning" : tone === "danger" ? "text-crashed" : "text-fg-muted")}>
-        <Icon size={18} strokeWidth={1.75} />
-      </span>
-      <h2 className="text-base font-medium text-pretty text-fg">{title}</h2>
-      <p className="text-[13px] text-pretty text-fg-muted">
-        <Rich text={body} />
-      </p>
-      {action && <div className="mt-2">{action}</div>}
-    </div>
-  );
-}
-
-function SignedInAs({ me }: { me: Session }) {
-  const qc = useQueryClient();
-  const signOut = async () => {
-    await api.signOut().catch(() => {});
-    qc.setQueryData(qk.session, null);
-  };
-  return (
-    <span>
-      Signed in as <span className="text-fg-muted">{me.user.email}</span> ·{" "}
-      <button type="button" onClick={() => void signOut()} className="text-fg-muted underline-offset-2 hover:text-fg hover:underline">
-        Not you? Sign out
-      </button>
-    </span>
-  );
-}
 
 /** Back to the code field (a mistyped code, or a fresh `kild link`). */
 function useEnterAnother() {
@@ -252,48 +141,18 @@ function CodeEntry({ initial }: { initial?: string }) {
 // ---------------------------------------------------------------- sign in
 
 function SignIn({ code }: { code: string }) {
-  const qc = useQueryClient();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [error, setError] = useState<{ title: string; detail?: string } | null>(null);
-  const [attempt, setAttempt] = useState(0);
-  const fail = (e: { title: string; detail?: string }) => {
-    setError(e);
-    setAttempt((n) => n + 1);
-  };
-  const submit = async (e: MouseEvent) => {
-    e.preventDefault();
-    if (!email.trim() || !password) return fail({ title: !email.trim() ? "Enter your email" : "Enter your password" });
-    try {
-      qc.setQueryData(qk.session, await api.signIn(email.trim(), password));
-    } catch (err) {
-      fail(formProblem(err));
-    }
-  };
   return (
-    <form className="flex flex-col" noValidate>
-      <div className="mb-4 flex items-start gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface-3 text-fg">
-          <KeyRound size={16} strokeWidth={1.9} />
-        </span>
-        <div className="min-w-0">
-          <h2 className="text-base font-medium text-pretty text-fg">Sign in to link the Kild CLI</h2>
-          <p className="mt-0.5 text-[13px] text-pretty text-fg-muted">
-            Then you'll check the code <span className="font-mono text-fg">{code}</span> and approve.
-          </p>
-        </div>
-      </div>
-      <SignInNotice />
-      <FormError error={error} attempt={attempt} />
-      <Field label="Email" htmlFor="cli-signin-email">
-        <Input ref={focusOnMount} id="cli-signin-email" type="email" inputMode="email" autoComplete="username" spellCheck={false} className="h-9" value={email} onChange={(e) => setEmail(e.target.value)} />
-      </Field>
-      <PasswordField id="cli-signin-password" label="Password" autoComplete="current-password" value={password} onChange={setPassword} />
-      <Button type="submit" variant="primary" size="lg" iconRight={ArrowRight} className="mt-1 w-full" onClick={submit}>
-        Sign in
-      </Button>
-      <SsoButtons redirect={`/cli/authorize?code=${encodeURIComponent(code)}`} className="mt-2" />
-    </form>
+    <InlineSignIn
+      id="cli-signin"
+      icon={KeyRound}
+      title="Sign in to link the Kild CLI"
+      subtitle={
+        <>
+          Then you'll check the code <span className="font-mono text-fg">{code}</span> and approve.
+        </>
+      }
+      redirect={`/cli/authorize?code=${encodeURIComponent(code)}`}
+    />
   );
 }
 
@@ -569,24 +428,5 @@ function Linked({ d }: { d: DeviceRequest }) {
         .
       </p>
     </div>
-  );
-}
-
-/** A green disc that springs in, then its check draws. */
-function CheckBurst() {
-  const spring = useSpring("bouncy");
-  const reduce = useReduce();
-  return (
-    <motion.span
-      initial={{ scale: reduce ? 1 : 0.5, opacity: 0 }}
-      animate={{ scale: 1, opacity: 1 }}
-      transition={spring}
-      className="mb-1 grid size-10 place-items-center rounded-full bg-live text-bg shadow-pop"
-      aria-hidden
-    >
-      <svg viewBox="0 0 16 16" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-        <motion.path d="M3.5 8.5l3 3 6-7" initial={{ pathLength: reduce ? 1 : 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.3, delay: 0.12, ease: [0.23, 1, 0.32, 1] }} />
-      </svg>
-    </motion.span>
   );
 }

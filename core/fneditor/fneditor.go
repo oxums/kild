@@ -1,7 +1,7 @@
 // Package fneditor serves the function editor (D122): VS Code for the Web,
 // opened on one function, with Kild's own extension (extensions/kild-functions,
 // built into ext/) that reads and saves the function's working copy through
-// the API and adds a Kild sidebar (Deploy, Ask agent to edit, Test).
+// the API and adds a Kild sidebar (Deploy, Test) and the Kild Agent chat tab.
 //
 // VS Code itself is not in the repository or the binary: on first use Kild
 // downloads a pinned, MIT-licensed build of VS Code OSS for the web
@@ -45,7 +45,7 @@ var (
 	SetGalleryItem = config.NewString("functions.editor.extensions_item_url", "https://open-vsx.org/vscode/item", group, config.IsAdvanced(),
 		config.Desc("Extension page URL", "With an extension marketplace: where an extension's page is (Open VSX: https://open-vsx.org/vscode/item)."))
 	SetWebview = config.NewString("functions.editor.webview_origin", "", group, config.IsAdvanced(),
-		config.Desc("Webview origin", "Where VS Code loads webviews (the Kild Test and Ask agent views, Markdown preview, extension pages) from. VS Code wants each webview on an origin of its own, <hash>.<host>, so it cannot reach the editor's cookies or storage. "+
+		config.Desc("Webview origin", "Where VS Code loads webviews (the Kild Test view and Agent tab, Markdown preview, extension pages) from. VS Code wants each webview on an origin of its own, <hash>.<host>, so it cannot reach the editor's cookies or storage. "+
 			"Empty: Kild serves them on <hash>.<the editor's host> when the page is HTTPS (or localhost) and that address answers (on localhost this needs nothing; on a domain, point a wildcard DNS record and certificate *.<host> at Kild), and otherwise on its own address (see Same-origin webviews). "+
 			"An origin with {{uuid}} (https://{{uuid}}.webview.example.com) to serve them from another wildcard host that reaches Kild (it must answer, or Kild's own address is used), "+
 			"same to always use Kild's own address, or cdn for Microsoft's vscode-cdn.net (only for builds of a Microsoft release tag, only over HTTPS; the browser then fetches those files from Microsoft)."))

@@ -3,6 +3,7 @@
 // and fenced code blocks. Everything else stays plain text; nothing is ever
 // rendered as HTML.
 import type { ReactNode } from "react";
+import { CopyButton } from "@/panel/CopyButton";
 
 function inline(s: string, key: string): ReactNode[] {
   const out: ReactNode[] = [];
@@ -52,10 +53,12 @@ export function Markdown({ text }: { text: string }) {
       flush();
       const code: string[] = [];
       for (i++; i < lines.length && !lines[i]!.startsWith("```"); i++) code.push(lines[i]!);
+      // The copy button sits in the top-right corner and shows on hover or focus; the pre's right padding keeps text out from under it.
       blocks.push(
-        <pre key={`c${blocks.length}`} className="overflow-x-auto rounded-md bg-canvas px-2.5 py-2 font-mono text-[12px] leading-[1.5] text-fg">
-          {code.join("\n")}
-        </pre>,
+        <div key={`c${blocks.length}`} className="group/code relative">
+          <pre className="overflow-x-auto rounded-md bg-canvas py-2 pr-9 pl-2.5 font-mono text-[12px] leading-[1.5] text-fg">{code.join("\n")}</pre>
+          <CopyButton text={code.join("\n")} what="code" className="absolute top-1 right-1 opacity-0 transition-[opacity,background-color,color,scale] group-hover/code:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100" />
+        </div>,
       );
       continue;
     }

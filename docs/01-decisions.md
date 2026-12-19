@@ -21,7 +21,7 @@
 | D15 | Fork pull requests wait for a maintainer's approval, then build and deploy with no secrets, no cache and no private network. | Owner's answer 2026-12-09 |
 | D16 | Databases in PR environments start empty unless the owner turns on branching for that database. | Owner's answer 2026-12-09 |
 | D17 | "Wait for CI" waits for every check and status by default. Each service can narrow it to GitHub Actions only or to named checks. | Owner's answer 2026-12-09 |
-| D18 | Default retention: logs 7 days, metrics 30 days, traces 3 days, capped at 10% of the data disk. | Owner's answer 2026-12-09 |
+| D18 | Default retention: logs, metrics and traces 90 days, capped at 10% of the data disk (logs dropped first past the cap). Function invocations, monitor history, cron pings and webhook delivery logs are also kept 90 days. | Owner's answer 2026-12-09; raised from 7/30/3 days to 90 on 2026-12-19 |
 | D19 | The SSH gateway port is chosen in the setup wizard: 2222, or 22 on a second IP address when the server has one. | Owner's answer 2026-12-09 |
 | D20 | Importers after Compose: Railway, then Heroku and CapRover. Coolify and Dokploy importers go back to the ideas list. | Owner's answer 2026-12-09 |
 | D21 | Sandboxes get Kild's own API first, shaped so an E2B-compatible endpoint can be added later without a redesign. | Owner's answer 2026-12-09 |

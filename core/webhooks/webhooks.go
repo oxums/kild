@@ -42,7 +42,7 @@ var (
 	setMaxAttempts = config.NewInt("webhooks.log.max_attempts", 30,
 		config.Desc("Attempts kept per delivery", "The newest attempts kept in a delivery's log (retries and redeliveries)."),
 		config.Range(1, 1000), config.IsAdvanced())
-	setRetention = config.NewDuration("webhooks.log.retention", 30*24*time.Hour,
+	setRetention = config.NewDuration("webhooks.log.retention", 90*24*time.Hour,
 		config.Desc("Delivery log retention", "Deliveries older than this are deleted."),
 		config.UnitOf("ms"), config.Range(3_600_000, 365*24*3_600_000))
 	setPauseAfter = config.NewDuration("webhooks.pause.after", 5*24*time.Hour,

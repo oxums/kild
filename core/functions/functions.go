@@ -67,7 +67,7 @@ var (
 		config.Desc("Longest invocation", "No invocation runs longer than this, whatever the function asks for."))
 	SetMaxBody = config.NewInt("functions.http.max_body", 6<<20, config.UnitOf("B"), config.Range(1024, 1<<30), config.GroupOf("Functions"),
 		config.Desc("Request body limit", "The largest request body an HTTP trigger passes to a function (and the largest response it returns)."))
-	SetRetention = config.NewDuration("functions.invocations.retention", 7*24*time.Hour, config.UnitOf("ms"), config.Range(60_000, 365*24*3_600_000), config.GroupOf("Functions"),
+	SetRetention = config.NewDuration("functions.invocations.retention", 90*24*time.Hour, config.UnitOf("ms"), config.Range(60_000, 365*24*3_600_000), config.GroupOf("Functions"),
 		config.Desc("Invocation history", "How long invocations are kept for a function's Invocations tab."))
 	SetRecordRate = config.NewInt("functions.invocations.max_per_second", 10, config.Range(0, 100_000), config.GroupOf("Functions"),
 		config.Desc("Recorded HTTP invocations", "At most this many HTTP invocations per function and second are stored (every one is still shown live, and every failure, schedule and queue run is stored). Keeps a busy function from filling the database."))

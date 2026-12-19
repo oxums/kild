@@ -86,7 +86,7 @@ State changes, acknowledgements and silences older than this are deleted.
 | | |
 |---|---|
 | Type | `duration` (milliseconds) |
-| Default | `2592000000` |
+| Default | `7776000000` |
 | Unit | ms |
 | Range | 3.6e+06 – 3.1536e+11 |
 | Scopes | instance |

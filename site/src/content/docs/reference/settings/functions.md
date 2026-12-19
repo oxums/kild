@@ -313,7 +313,7 @@ How long invocations are kept for a function's Invocations tab.
 | | |
 |---|---|
 | Type | `duration` (milliseconds) |
-| Default | `604800000` |
+| Default | `7776000000` |
 | Unit | ms |
 | Range | 60000 – 3.1536e+10 |
 | Scopes | instance |

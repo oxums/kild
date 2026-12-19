@@ -341,7 +341,7 @@ A name within two letters of a built-in one gets `W_UNKNOWN_METRIC` with the bui
 
 ## Request metrics and retention
 
-Raw access logs are kept as long as logs (7 days by default), metrics much longer (30 days). So that request charts and queries reach further back, Kild also counts every routed request into **request metrics** in the metrics store:
+Raw access logs are kept as long as logs (90 days by default), and metrics can be kept longer. So that request charts and queries reach further back, Kild also counts every routed request into **request metrics** in the metrics store:
 
 | Metric | Labels | Value |
 |---|---|---|

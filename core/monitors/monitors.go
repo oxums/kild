@@ -55,7 +55,7 @@ var (
 	setDefRepeat = config.NewDuration("monitors.default_repeat", 4*time.Hour,
 		config.Desc("Repeat notifications every", "A firing alert that is neither acknowledged nor silenced notifies again after this (Alertmanager's repeat_interval). 0: never repeat."),
 		config.UnitOf("ms"), config.Range(0, 30*86_400_000))
-	setHistory = config.NewDuration("monitors.history.retention", 30*24*time.Hour,
+	setHistory = config.NewDuration("monitors.history.retention", 90*24*time.Hour,
 		config.Desc("Alert history kept", "State changes, acknowledgements and silences older than this are deleted."),
 		config.UnitOf("ms"), config.Range(3_600_000, 3650*86_400_000))
 )

@@ -49,7 +49,7 @@ var (
 	setUnusualSample = config.NewInt("cronmon.unusual_sample", 20, scopes, config.GroupOf("Cron monitoring"), config.IsAdvanced(),
 		config.Desc("Runs compared for unusual durations", "How many recent successful runs make up the usual duration (their median)."),
 		config.Range(2, 1000))
-	setPingRetention = config.NewDuration("cronmon.ping.retention", 30*24*time.Hour, config.GroupOf("Cron monitoring"),
+	setPingRetention = config.NewDuration("cronmon.ping.retention", 90*24*time.Hour, config.GroupOf("Cron monitoring"),
 		config.Desc("Heartbeat pings kept", "Pings older than this are deleted (their runs leave the history)."),
 		config.UnitOf("ms"), config.Range(3_600_000, 3650*86_400_000))
 	setPingBody = config.NewInt("cronmon.ping.max_body", 10<<10, config.GroupOf("Cron monitoring"),

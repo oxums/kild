@@ -56,9 +56,9 @@ Set on the component instance (Settings › Components).
 | `mode` | string | `"standard"` | Memory mode: Light caps each store's caches at a fixed size (lightMemoryMB) and limits concurrent queries, for 1-2 GB servers. (one of `standard`, `light`) |
 | `memoryPercent` | integer | `25` | Cache memory (standard mode): Share of the server's memory each store may use for caches in standard mode. (unit %; range 1 – 100; advanced) |
 | `lightMemoryMB` | integer | `64` | Cache memory (light mode): Cache size per store in light mode. (unit MB; range 16 – 65536; advanced) |
-| `logsRetentionDays` | integer | `7` | Keep logs for (unit days; range 1 – 36500) |
-| `metricsRetentionDays` | integer | `30` | Keep metrics for (unit days; range 1 – 36500) |
-| `tracesRetentionDays` | integer | `3` | Keep traces for (unit days; range 1 – 36500) |
+| `logsRetentionDays` | integer | `90` | Keep logs for (unit days; range 1 – 36500) |
+| `metricsRetentionDays` | integer | `90` | Keep metrics for (unit days; range 1 – 36500) |
+| `tracesRetentionDays` | integer | `90` | Keep traces for (unit days; range 1 – 36500) |
 | `maxDiskPercent` | number | `10` | Disk cap: Share of the data disk telemetry may use. Logs are dropped (oldest first) to stay under it; metrics only expire by age. 0: no cap. (unit %; range 0 – 100) |
 | `tracesDiskShare` | number | `20` | Traces' share of the disk cap: Part of the disk cap reserved for traces (oldest days dropped first past it); logs get what metrics and traces leave. (unit %; range 1 – 90; advanced) |
 | `dataDir` | string | `""` | Data directory: Empty: the component's state directory (under the Kild data directory, /var/lib/kild/components/...). (advanced) |

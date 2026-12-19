@@ -43,7 +43,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`limits`](/reference/settings/limits/) | 6 |
 | [`live`](/reference/settings/live/) | 20 |
 | [`logs`](/reference/settings/logs/) | 25 |
-| [`mcp`](/reference/settings/mcp/) | 5 |
+| [`mcp`](/reference/settings/mcp/) | 13 |
 | [`memory`](/reference/settings/memory/) | 25 |
 | [`monitors`](/reference/settings/monitors/) | 12 |
 | [`net`](/reference/settings/net/) | 16 |
@@ -71,7 +71,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`terminal`](/reference/settings/terminal/) | 16 |
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 516 |
+| [`ui`](/reference/settings/ui/) | 519 |
 | [`update`](/reference/settings/update/) | 21 |
 | [`vars`](/reference/settings/vars/) | 1 |
 | [`volumes`](/reference/settings/volumes/) | 7 |

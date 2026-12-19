@@ -6,10 +6,11 @@
 // Active / All / Federated and searchable. Bottom: a project's trust rules
 // that let CI exchange OIDC tokens for short-lived Kild tokens.
 // Layout follows Settings: inset cards of rows, every row with a context menu
-// carrying the same actions as its buttons.
+// carrying the same actions as its buttons. Between them, Connect an AI agent
+// (ConnectAgent.tsx): copy-ready MCP configuration for each client.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, FlaskConical, KeyRound, MoreHorizontal, Plus, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
+import { ArrowLeft, Bot, FlaskConical, KeyRound, MoreHorizontal, Plus, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { projectsQuery, sessionQuery } from "@/api/queries";
@@ -29,6 +30,7 @@ import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
+import { ConnectAgent } from "./ConnectAgent";
 import { CreateTokenDialog } from "./CreateDialog";
 import { ago, bindingLabel, filterTokens, fullDate, ghFormOf, groupFederated, humanDuration, shortDuration, inactiveReason, tokenState, workflowYaml, type Directory, type TokenFilter } from "./logic";
 import { tokenMenu, trustMenu, type TrustHandlers } from "./menus";
@@ -57,6 +59,18 @@ export function TokensPage() {
         <span className="text-xs text-fg-subtle">Every token expires. Kild stores only a hash of each secret.</span>
       </div>
       <TokensSection creating={search.new === "token"} createType={search.type} onCreated={clearNew} onNew={(type) => navigate({ search: (s) => ({ ...s, new: "token", type }) })} />
+      <Section
+        title="Connect an AI agent"
+        icon={Bot}
+        blurb="Claude Code, Cursor and other agents reach Kild through its MCP server with a token you create here: they read logs, check deployments and stage changes as that token allows. A token with the stage scope stages but never applies."
+        action={
+          <Button size="sm" icon={Plus} onClick={() => navigate({ search: (s) => ({ ...s, new: "token", type: "pat" }) })}>
+            New token
+          </Button>
+        }
+      >
+        <ConnectAgent onNewToken={() => navigate({ search: (s) => ({ ...s, new: "token", type: "pat" }) })} />
+      </Section>
       <TrustsSection adding={search.new === "trust"} onAdded={clearNew} projectFromUrl={search.project} />
     </div>
   );

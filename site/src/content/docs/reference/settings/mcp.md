@@ -9,6 +9,19 @@ sidebar:
 
 ## AI
 
+### `mcp.allowed_origins`
+
+**Allowed browser origins** · _advanced_
+
+Web pages, besides this instance's own, that may call /mcp from a browser (comma-separated origins such as https://app.example.com; * for any). MCP clients send no Origin; other browser requests are refused, as the MCP transport requires against DNS rebinding.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_MCP_ALLOWED_ORIGINS` |
+
 ### `mcp.default_groups`
 
 **Default tool groups**
@@ -21,6 +34,33 @@ API tags offered as tools when the client does not ask with ?groups= (comma-sepa
 | Default | `"Projects,Environments,Canvas,Changes,Templates,Deployments,Variables,Observability,Databases,Previews,Activity,Sandboxes,Functions,Coding"` |
 | Scopes | instance |
 | Environment | `KILD_MCP_DEFAULT_GROUPS` |
+
+### `mcp.diagnose.log_lines`
+
+**Error lines in a diagnosis** · _advanced_
+
+How many of a failed deployment's newest error and warning lines check-deployment returns (0: none).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `30` |
+| Range | 0 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_MCP_DIAGNOSE_LOG_LINES` |
+
+### `mcp.docs_url`
+
+**Docs for agents** · _advanced_
+
+Where the MCP server's instructions and tool descriptions link Kild's docs, so an agent can look things up: the docs site (https://docs.example.com/, pages as path/ and llms-full.txt) or its Markdown sources (a GitHub …/blob/&lt;branch>/site/src/content/docs/ address). Empty: no links.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"https://github.com/oxums/kild/blob/master/site/src/content/docs/"` |
+| Scopes | instance |
+| Environment | `KILD_MCP_DOCS_URL` |
 
 ### `mcp.enabled`
 
@@ -65,6 +105,47 @@ Longer tool results are cut (the agent is told how to ask for less).
 | Scopes | instance |
 | Environment | `KILD_MCP_RESULT_MAX_BYTES` |
 
+### `mcp.search.limit`
+
+**Search results** · _advanced_
+
+How many operations search-operations returns, each with its input schema, unless the agent asks for another number.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5` |
+| Range | 1 – 50 |
+| Scopes | instance |
+| Environment | `KILD_MCP_SEARCH_LIMIT` |
+
+### `mcp.tools.core`
+
+**Curated tools**
+
+Operations offered as their own tools in curated mode (comma-separated operation ids, as in the API reference). Every other operation stays reachable through search-operations and call-operation.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"list-projects,list-environments,get-environment-view,list-environment-deployments,get-deployment,resource-logs,search-project-logs,query-telemetry,get-telemetry-query-schema,resource-variables,get-changeset,stage-change,discard-change,apply-changeset,list-templates,deploy-template,redeploy-resource,rollback-deployment,explain-error"` |
+| Scopes | instance |
+| Environment | `KILD_MCP_TOOLS_CORE` |
+
+### `mcp.tools.mode`
+
+**Tool set**
+
+curated: the operations in mcp.tools.core plus search-operations and call-operation, which reach every other one (keeps the agent's context small). operations: every API operation as its own tool. A client can pick with ?tools=curated or ?tools=operations.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"curated"` |
+| Options | `curated`, `operations` |
+| Scopes | instance |
+| Environment | `KILD_MCP_TOOLS_MODE` |
+
 ### `mcp.tools.ttl`
 
 **Tool list freshness** · _advanced_
@@ -79,4 +160,34 @@ How long clients may cache the tool list (ttlMs).
 | Range | 0 – 8.64e+07 |
 | Scopes | instance |
 | Environment | `KILD_MCP_TOOLS_TTL` |
+
+### `mcp.wait.interval`
+
+**Wait poll interval** · _advanced_
+
+How often check-deployment looks at a deployment while it waits.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 200 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_MCP_WAIT_INTERVAL` |
+
+### `mcp.wait.max`
+
+**Longest wait** · _advanced_
+
+The longest check-deployment waits for a deployment to settle in one call. Keep it under your MCP clients' tool timeout; the agent calls again to keep waiting.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `50000` |
+| Unit | ms |
+| Range | 0 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_MCP_WAIT_MAX` |
 

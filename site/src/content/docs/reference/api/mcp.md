@@ -17,12 +17,13 @@ POST /mcp
 
 Operation id `mcp` · token or session
 
-Kild's API operations as Model Context Protocol tools (protocol 2026-07-28, stateless; 2025-11-25 clients also work). Authenticate with Authorization: Bearer &lt;Kild token>: tools act with that token's roles and scopes (a token with the stage scope stages but never applies). Query: groups (API tags, comma-separated, or all; default mcp.default_groups), read_only=true (GET operations only), project=&lt;id> (act as if the token were bound to that project). Deleting tools need confirm: true.
+Kild's API operations as Model Context Protocol tools (protocol 2026-07-28, stateless; 2025-11-25 clients also work). Authenticate with Authorization: Bearer &lt;Kild token>: tools act with that token's roles and scopes (a token with the stage scope stages but never applies). Query: tools (curated: the common jobs plus search-operations, call-operation and check-deployment; operations: every operation as a tool; default mcp.tools.mode), groups (API tags, comma-separated, or all; default mcp.default_groups), read_only=true (GET operations only), project=&lt;id> (act as if the token were bound to that project). Deleting tools need confirm: true. Long lists are cut to their first items with a note on how to get the rest; failures say what happened, why and the fix.
 
 ### Parameters
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
+| `tools` | query | `"curated" \| "operations"` |  |  |
 | `groups` | query | `string` |  |  |
 | `read_only` | query | `boolean` |  |  |
 | `project` | query | `string` |  |  |

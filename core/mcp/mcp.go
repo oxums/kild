@@ -55,7 +55,9 @@ type Tool struct {
 	Title       string          `json:"title,omitempty"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"inputSchema"`
-	Annotations *Annotations    `json:"annotations,omitempty"`
+	// OutputSchema, when set, is what structuredContent of a successful call conforms to.
+	OutputSchema json.RawMessage `json:"outputSchema,omitempty"`
+	Annotations  *Annotations    `json:"annotations,omitempty"`
 }
 
 // Annotations are hints for clients (MCP ToolAnnotations).
@@ -83,7 +85,8 @@ type Backend interface {
 // Info describes the server.
 type Info struct {
 	Name, Version, Instructions string
-	TTLMs                       int64 // tools/list freshness hint
+	Description, WebsiteURL     string // serverInfo's description and websiteUrl (2025-11-25 on); empty: left out
+	TTLMs                       int64  // tools/list freshness hint
 }
 
 type request struct {
@@ -183,6 +186,12 @@ func Serve(w http.ResponseWriter, r *http.Request, b Backend, info Info, maxBody
 	}
 	ctx := r.Context()
 	serverInfo := map[string]any{"name": info.Name, "version": info.Version}
+	if info.Description != "" {
+		serverInfo["description"] = info.Description
+	}
+	if info.WebsiteURL != "" {
+		serverInfo["websiteUrl"] = info.WebsiteURL
+	}
 	meta := map[string]any{"io.modelcontextprotocol/serverInfo": serverInfo}
 	switch req.Method {
 	case "initialize":
@@ -225,7 +234,10 @@ func Serve(w http.ResponseWriter, r *http.Request, b Backend, info Info, maxBody
 		}
 		out := map[string]any{"resultType": "complete", "content": []map[string]any{{"type": "text", "text": res.Text}}, "isError": res.IsError, "_meta": meta}
 		if res.Structured != nil {
-			out["structuredContent"] = res.Structured
+			// Any JSON value since 2026-07-28; earlier revisions take an object only.
+			if _, obj := res.Structured.(map[string]any); modern || obj || isStruct(res.Structured) {
+				out["structuredContent"] = res.Structured
+			}
 		}
 		write(w, http.StatusOK, req.ID, out, nil)
 	case "resources/list", "prompts/list", "resources/templates/list": // none offered; answered so generic clients don't fail
@@ -256,6 +268,12 @@ func checkHeaders(r *http.Request, method, name string, meta map[string]any, ver
 		return mismatch(fmt.Sprintf("MCP-Protocol-Version header %q does not match _meta protocolVersion %q", version, v))
 	}
 	return nil
+}
+
+// isStruct: v encodes as a JSON object (a Go struct or a pointer to one).
+func isStruct(v any) bool {
+	b, err := json.Marshal(v)
+	return err == nil && len(b) > 0 && b[0] == '{'
 }
 
 // UnknownToolError is a call to a tool the caller cannot see.

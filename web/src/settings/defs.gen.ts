@@ -482,6 +482,9 @@ export interface SettingValues {
   "ui.tokens.expiry_warn_days": number;
   "ui.tokens.grace_presets": string;
   "ui.tokens.list_stagger": number;
+  "ui.tokens.mcp_client": "claude-code" | "claude-desktop" | "cursor" | "vscode" | "codex";
+  "ui.tokens.mcp_env_var": string;
+  "ui.tokens.mcp_name": string;
   "ui.tokens.show_federated": boolean;
   "ui.tokens.tick": number;
   "ui.tokens.ttl_presets": string;
@@ -7611,6 +7614,51 @@ export const settingDefs: readonly SettingDef[] = [
     "max": 120,
     "step": 2,
     "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.tokens.mcp_client",
+    "kind": "enum",
+    "default": "claude-code",
+    "title": "Agent shown first",
+    "description": "The MCP client whose configuration Connect an agent shows until you pick another.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "claude-code",
+      "claude-desktop",
+      "cursor",
+      "vscode",
+      "codex"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.tokens.mcp_env_var",
+    "kind": "string",
+    "default": "KILD_TOKEN",
+    "title": "Token variable",
+    "description": "The environment variable Connect an agent's snippets read the token from.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.tokens.mcp_name",
+    "kind": "string",
+    "default": "kild",
+    "title": "MCP server name",
+    "description": "The name Connect an agent gives Kild in the agent's configuration (use one per instance if you connect several).",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
     "client": true,
     "advanced": true
   },

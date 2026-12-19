@@ -6932,6 +6932,46 @@ Delay between rows as the token list and trust rules appear. 0 shows them at onc
 | Scopes | instance, user |
 | Environment | `KILD_UI_TOKENS_LIST_STAGGER` |
 
+### `ui.tokens.mcp_client`
+
+**Agent shown first** · _visible to the dashboard_
+
+The MCP client whose configuration Connect an agent shows until you pick another.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"claude-code"` |
+| Options | `claude-code`, `claude-desktop`, `cursor`, `vscode`, `codex` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TOKENS_MCP_CLIENT` |
+
+### `ui.tokens.mcp_env_var`
+
+**Token variable** · _advanced, visible to the dashboard_
+
+The environment variable Connect an agent's snippets read the token from.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"KILD_TOKEN"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TOKENS_MCP_ENV_VAR` |
+
+### `ui.tokens.mcp_name`
+
+**MCP server name** · _advanced, visible to the dashboard_
+
+The name Connect an agent gives Kild in the agent's configuration (use one per instance if you connect several).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"kild"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TOKENS_MCP_NAME` |
+
 ### `ui.tokens.show_federated`
 
 **Show federated tokens** · _visible to the dashboard_

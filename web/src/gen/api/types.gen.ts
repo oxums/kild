@@ -12846,6 +12846,7 @@ export type McpData = {
     };
     path?: never;
     query?: {
+        tools?: 'curated' | 'operations';
         groups?: string;
         read_only?: boolean;
         project?: string;

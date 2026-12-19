@@ -148,6 +148,8 @@ export interface SettingValues {
   "ui.canvas.save_delay": number;
   "ui.canvas.snap": boolean;
   "ui.canvas.sparkline_points": number;
+  "ui.canvas.sparkline_rescale": number;
+  "ui.canvas.sparkline_slide": number;
   "ui.canvas.sparkline_smooth": boolean;
   "ui.canvas.sparkline_stroke": number;
   "ui.canvas.sparkline_window": number;
@@ -2682,6 +2684,40 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 6,
     "max": 200,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.sparkline_rescale",
+    "kind": "duration",
+    "default": 500,
+    "title": "Sparkline rescale",
+    "description": "How long a sparkline takes to ease to a new scale when a new high or low arrives or the window changes. 0 snaps.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.sparkline_slide",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Sparkline scroll",
+    "description": "How long a sparkline takes to scroll left when a new sample arrives. Matching the sample interval (1 s) gives a steady ticker. 0 jumps.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 50,
+    "unit": "ms",
     "client": true,
     "advanced": true
   },

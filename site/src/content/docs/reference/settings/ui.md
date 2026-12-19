@@ -2392,6 +2392,36 @@ Points per sparkline. Fewer points draw calmer curves.
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_SPARKLINE_POINTS` |
 
+### `ui.canvas.sparkline_rescale`
+
+**Sparkline rescale** · _advanced, visible to the dashboard_
+
+How long a sparkline takes to ease to a new scale when a new high or low arrives or the window changes. 0 snaps.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `500` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_SPARKLINE_RESCALE` |
+
+### `ui.canvas.sparkline_slide`
+
+**Sparkline scroll** · _advanced, visible to the dashboard_
+
+How long a sparkline takes to scroll left when a new sample arrives. Matching the sample interval (1 s) gives a steady ticker. 0 jumps.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_SPARKLINE_SLIDE` |
+
 ### `ui.canvas.sparkline_smooth`
 
 **Smooth sparklines** · _visible to the dashboard_

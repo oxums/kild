@@ -19,6 +19,7 @@ import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { Markdown } from "@/assistant/Markdown";
+import { useLiveStatus } from "@/live/LiveProvider";
 import { copy } from "@/panel/ops";
 import { writeSetting } from "@/settings/screen-write";
 import { useResolvedSetting, useSetting } from "@/settings/store";
@@ -60,6 +61,17 @@ export function UpdatesCard() {
   const [dismissed, setDismissed] = useState<string>();
   const view = viewOf(s, dismissed);
   const reconnecting = q.isError && active(s);
+  // The server is back (the live socket reconnected): ask at once, so the progress moves on now
+  // and not at the next poll; a request still hanging from before the restart is replaced.
+  const live = useLiveStatus();
+  const wasDown = useRef(false);
+  useEffect(() => {
+    if (live !== "open") wasDown.current = true;
+    else if (wasDown.current) {
+      wasDown.current = false;
+      void qc.cancelQueries({ queryKey: updateKey, exact: true }).then(() => qc.invalidateQueries({ queryKey: updateKey, exact: true }));
+    }
+  }, [live, qc]);
   const set = (next: UpdateStatus) => qc.setQueryData(updateKey, next);
 
   // A run that finishes while this screen is open: say so, and load the new UI by itself.
@@ -290,13 +302,8 @@ function Section({ children }: { children: ReactNode }) {
 
 function StatusLine({ s, view, reconnecting }: { s: UpdateStatus; view: string; reconnecting: boolean }) {
   let content: ReactNode;
-  if (reconnecting)
-    content = (
-      <>
-        <SpinnerAtom size={12} className="text-accent" /> Kild is restarting… reconnecting
-      </>
-    );
-  else if (view === "running")
+  // while the server restarts, the progress below says so; this line keeps saying "Updating…"
+  if (view === "running" || reconnecting)
     content = (
       <>
         <SpinnerClassic size={12} className="text-building" /> {s.pending ? "Waiting for the updater to start…" : s.run?.action === "rollback" ? "Rolling back…" : "Updating…"}

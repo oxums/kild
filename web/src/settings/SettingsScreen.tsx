@@ -114,6 +114,7 @@ interface PreviewContext {
 
 const GROUPS: Record<string, GroupMeta> = {
   "ui.components": { title: "Components", icon: Box, blurb: "Every mounted component. Open one to change its configuration; search finds their fields too.", preview: () => <ComponentsSettingsCard /> },
+  update: { title: "Updates", icon: RotateCw, blurb: "Which releases this instance gets, and one-click updates with automatic rollback.", preview: () => <UpdatesCard />, covers: ["update.channel"] },
   "ui.theme": { title: "Appearance", icon: SunMoon, blurb: "Dark, light or high contrast, or follow the system. Also in the command palette and the canvas menu." },
   AI: {
     title: "AI",
@@ -156,7 +157,6 @@ const GROUPS: Record<string, GroupMeta> = {
   "statuspage.page": { title: "Status page", icon: Activity, blurb: "A public page with component and service health and your incident notes.", preview: () => <StatusPageCard /> },
   "ui.backups": { title: "Backups", icon: Archive, blurb: "Backups, restores and instance export. Destinations and every policy are on their own page.", preview: () => <BackupsSettingsCard /> },
   "ui.updates": { title: "App updates", icon: RefreshCcwDot, blurb: "New versions of deployed images and templates, on their own page.", preview: () => <UpdatesSettingsCard /> },
-  update: { title: "Updates", icon: RotateCw, blurb: "Which releases this instance gets, and one-click updates with automatic rollback.", preview: () => <UpdatesCard />, covers: ["update.channel"] },
   "ui.security": { title: "Security", icon: ShieldCheck, blurb: "The master key that encrypts every secret on this instance.", preview: () => <SecuritySection /> },
   "ui.tokens": { title: "API tokens", icon: KeyRound, blurb: "Tokens for the CLI, scripts and CI, and trust rules that let GitHub Actions deploy without a stored secret, are on their own page.", preview: () => <TokensSettingsCard /> },
   "audit.retention": { title: "Audit log", icon: ScrollText, blurb: "How long audit entries are kept and how often old ones are pruned. The log itself is on its own page.", preview: () => <AuditSettingsCard /> },
@@ -171,6 +171,34 @@ const SECURITY_ROWS = prepareDoc({
   group: "Security",
 });
 const ORDER = Object.keys(GROUPS);
+
+// The row at the top of the settings list, kept for this tab (sessionStorage), so a reload comes back to it.
+const ANCHOR = "kild.settings.anchor";
+const RELEASE = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+function saveAnchor(el: HTMLElement) {
+  const top = el.getBoundingClientRect().top;
+  // the first setting row (else section) whose bottom is below the top edge
+  const rows = el.querySelectorAll<HTMLElement>("[data-setting], [data-group]");
+  for (const r of rows) {
+    const b = r.getBoundingClientRect();
+    if (b.bottom <= top) continue;
+    const sel = r.dataset.setting ? `[data-setting="${CSS.escape(r.dataset.setting)}"]` : `[data-group="${CSS.escape(r.dataset.group ?? "")}"]`;
+    try {
+      sessionStorage.setItem(ANCHOR, JSON.stringify({ sel, off: b.top - top }));
+    } catch {
+      // storage full or blocked: a reload starts at the top
+    }
+    return;
+  }
+}
+function readAnchor(): { sel: string; off: number } | null {
+  try {
+    const a = JSON.parse(sessionStorage.getItem(ANCHOR) ?? "null") as { sel?: unknown; off?: unknown } | null;
+    return a && typeof a.sel === "string" && typeof a.off === "number" ? { sel: a.sel, off: a.off } : null;
+  } catch {
+    return null;
+  }
+}
 /** Groups under "Advanced settings": fine-tuning most people never touch, every group without a card of its own, and all server groups. */
 const ADVANCED = new Set(["ui.mock", "ui.feedback", "ui.canvas", "ui.panel", "ui.variables", "ui.icons", "ui.metrics", "ui.auth", "ui.settings", "ui.live", "ui.motion", "ui.palette", "audit.value", "audit.export", "ui.danger", "ui.menu", "ui.emoji"]);
 const isAdvancedGroup = (g: string) => ADVANCED.has(g) || !GROUPS[g];
@@ -361,6 +389,7 @@ export function SettingsScreen({
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
+    if (!pinned.current) saveAnchor(el);
     let cur = shown[0] ?? "";
     for (const g of shown) {
       const s = el.querySelector<HTMLElement>(`[data-group="${g}"]`);
@@ -374,6 +403,41 @@ export function SettingsScreen({
     if (el && s) el.scrollTo({ top: s.offsetTop - el.offsetTop - 16, behavior: "smooth" });
     setActive(g);
   };
+  // A reload lands on the row that was at the top, not on the old offset: the router restores the
+  // pixel offset before the cards above have their data, and they grow under it. The row is kept
+  // in place while the page fills in, until you scroll, click or type.
+  const pinned = useRef(false);
+  useEffect(() => {
+    const el = scroller.current;
+    const a = readAnchor();
+    if (!el || !a || section || target) return;
+    pinned.current = true;
+    const place = () => {
+      const row = el.querySelector<HTMLElement>(a.sel);
+      if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - a.off;
+    };
+    const ro = new ResizeObserver(place);
+    const watch = () => {
+      for (const c of el.children) ro.observe(c);
+    };
+    const mo = new MutationObserver(() => {
+      watch();
+      place();
+    });
+    watch();
+    mo.observe(el, { childList: true });
+    place();
+    const release = () => {
+      pinned.current = false;
+      ro.disconnect();
+      mo.disconnect();
+      for (const t of RELEASE) el.removeEventListener(t, release);
+    };
+    for (const t of RELEASE) el.addEventListener(t, release, { passive: true });
+    return release;
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- once, on arrival
+  }, []);
+
   // ?section=<group>: scroll to it and light it up briefly (links from GitHub's return page, toasts, docs).
   const [flash, setFlash] = useState<string | null>(null);
   const [flashFor, setFlashFor] = useState<string | undefined>(undefined);

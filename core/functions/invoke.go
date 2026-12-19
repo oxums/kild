@@ -143,7 +143,7 @@ func (s *Service) Invoke(ctx context.Context, envID, resID string, req Request) 
 	if res.Error == "" && res.Status >= 500 {
 		res.Error = fmt.Sprintf("The function answered %d %s; its logs say why", res.Status, http.StatusText(res.Status))
 	}
-	s.endInvocation(trace, snap.ProjectID, envID, d.ID, &res.Invocation)
+	s.endInvocation(trace, snap.ProjectID, envID, d.ID, &res.Invocation, req.Query)
 	s.finish(ctx, envID, &res.Invocation)
 	return res, nil
 }

@@ -12,6 +12,18 @@ import (
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
+func TestScrubQuery(t *testing.T) {
+	for in, want := range map[string]string{
+		"play=1&round=11":                    "play=1&round=11",
+		"q=a%20b&Token=abc&x":                "q=a%20b&Token=REDACTED&x",
+		"api%5Fkey=zzz&sig=1&page=2&secret=": "api%5Fkey=REDACTED&sig=REDACTED&page=2&secret=REDACTED",
+	} {
+		if got := scrubQuery(in); got != want {
+			t.Errorf("scrubQuery(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestParseTraceparent(t *testing.T) {
 	const tr, sp = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
 	if a, b, ok := parseTraceparent("00-" + tr + "-" + sp + "-01"); !ok || a != tr || b != sp {
@@ -69,8 +81,8 @@ func TestInvocationSpan(t *testing.T) {
 		t.Fatalf("continued trace %+v, header %v", in, h)
 	}
 	inv := &Invocation{ID: "inv_1", Trigger: "http", Method: "GET", Path: "/x", Status: 200}
-	s.endInvocation(in, "p", "e", "dep_1", inv)
-	if inv.TraceID != tr || inv.SpanID != in.spanID || len(got) != 1 || got[0].Name != "GET /x" {
+	s.endInvocation(in, "p", "e", "dep_1", inv, "play=1&token=t")
+	if inv.TraceID != tr || inv.SpanID != in.spanID || len(got) != 1 || got[0].Name != "GET /x" || got[0].Attributes["url.query"] != "play=1&token=REDACTED" {
 		t.Errorf("invocation %+v, spans %v", inv, got)
 	}
 	zero := 0.0

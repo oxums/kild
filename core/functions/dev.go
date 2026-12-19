@@ -187,7 +187,7 @@ func (s *Service) devRecord(ctx context.Context, projectID, envID, resID string,
 	if res.Error == "" && res.Status >= 500 {
 		res.Error = fmt.Sprintf("The function answered %d %s; its logs say why", res.Status, http.StatusText(res.Status))
 	}
-	s.endInvocation(trace, projectID, envID, "", &res.Invocation)
+	s.endInvocation(trace, projectID, envID, "", &res.Invocation, req.Query)
 	s.finish(ctx, envID, &res.Invocation)
 }
 

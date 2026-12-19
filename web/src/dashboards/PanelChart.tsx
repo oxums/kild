@@ -23,6 +23,21 @@ const timeFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numer
 const tickTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 const tickDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const DAY = 86_400_000;
+// The y axis is as wide as its longest label (a fixed width clipped "0.75 req/s").
+const fitAxis = (u: uPlot, values: string[] | null, i: number, cycle: number) => {
+  const a = u.axes[i] as uPlot.Axis & { _size?: number };
+  if (cycle > 1 && a._size) return a._size;
+  const longest = (values ?? []).reduce((m, v) => (v.length > m.length ? v : m), "");
+  u.ctx.font = String(Array.isArray(a.font) ? a.font[0] : a.font);
+  return Math.ceil(8 + u.ctx.measureText(longest).width / devicePixelRatio);
+};
+/** Y ticks drop a long unit they all share ("0.75 requests/s" reads "0.75"); the legend keeps it. */
+export function tickLabels(splits: number[], fmt: (v: number) => string): string[] {
+  const out = splits.map(fmt);
+  const unit = out[0]?.match(/ (\S+)$/)?.[1];
+  if (!unit || unit.length <= 3 || !out.every((s) => s.endsWith(` ${unit}`))) return out;
+  return out.map((s) => s.slice(0, -unit.length - 1));
+}
 const timeTicks = (_u: uPlot, splits: number[], _i: number, _s: number, incr: number) => splits.map((v) => (incr >= DAY ? tickDay : tickTime).format(v));
 
 export function PanelChart({
@@ -88,7 +103,7 @@ export function PanelChart({
         scales: { y: { range: (_u, min, max) => [Math.min(0, min), max > 0 ? max * 1.15 : 1] } },
         axes: [
           { ...axis, space: 80, size: 20, values: timeTicks },
-          { ...axis, size: 52, space: 24, values: (_u, splits) => splits.map((v) => fmtRef.current(v)) },
+          { ...axis, size: fitAxis, space: 24, values: (_u, splits) => tickLabels(splits, fmtRef.current) },
         ],
         series: [
           {},
@@ -141,19 +156,19 @@ export function PanelChart({
         {series.slice(0, 6).map((s, k) => (
           <span key={`${s.label}-${k}`} className="inline-flex min-w-0 items-center gap-1">
             <span className="size-1.5 shrink-0 rounded-full" style={{ background: themed(s.color) }} />
-            {series.length > 1 && <span className="max-w-24 truncate text-fg-subtle">{s.label}</span>}
+            {series.length > 1 && <span className="max-w-24 shrink-0 truncate text-fg-subtle">{s.label}</span>}
             <span
               ref={(n) => {
                 values.current[k] = n;
               }}
-              className="min-w-[6ch] text-right font-mono text-fg tabular-nums"
+              className="min-w-[6ch] text-right font-mono whitespace-nowrap text-fg tabular-nums"
             />
           </span>
         ))}
         {series.length > 6 && <span className="shrink-0 text-fg-subtle">+{series.length - 6}</span>}
       </div>
       <div className="relative min-h-0 flex-1">
-        <div ref={box} className="absolute inset-0 [&_.u-over]:cursor-crosshair" />
+        <div ref={box} className={cn("absolute inset-0 [&_.u-over]:cursor-crosshair", empty && "invisible")} />
         {empty && <div className="absolute inset-0 grid place-items-center text-2xs text-fg-subtle">No data in this range</div>}
       </div>
     </div>

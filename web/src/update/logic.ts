@@ -55,8 +55,13 @@ export function notesPreview(md: string | undefined, n: number): { lines: string
   return { lines: all.slice(0, n), more: all.length > n };
 }
 
+/** A version as shown: "0.1.3+abc1234" reads "0.1.3"; the build digest is in the menu. */
+export const bareVersion = (v: string | undefined) => v?.split("+")[0] ?? "";
+/** The build digest (commit) after "+", if any. */
+export const digestOf = (v: string | undefined) => v?.split("+")[1] || undefined;
+
 /** The version a rollback goes back to: the `from` of the newest finished update. */
 export function previousVersion(s: UpdateStatus | undefined): string | undefined {
   const last = s?.history.find((h) => h.action === "update" && h.phase === "done");
-  return last && last.to === s?.current.split("+")[0] ? last.from : undefined;
+  return last && last.to === bareVersion(s?.current) ? bareVersion(last.from) : undefined;
 }

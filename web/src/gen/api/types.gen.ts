@@ -13558,6 +13558,36 @@ export type StartUpdateResponses = {
 
 export type StartUpdateResponse = StartUpdateResponses[keyof StartUpdateResponses];
 
+export type GetUpdateChangelogData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A release version; empty: the running one.
+         */
+        version?: string;
+    };
+    url: '/v1/admin/update/changelog';
+};
+
+export type GetUpdateChangelogErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetUpdateChangelogError = GetUpdateChangelogErrors[keyof GetUpdateChangelogErrors];
+
+export type GetUpdateChangelogResponses = {
+    /**
+     * OK
+     */
+    200: Release;
+};
+
+export type GetUpdateChangelogResponse = GetUpdateChangelogResponses[keyof GetUpdateChangelogResponses];
+
 export type CheckForUpdateData = {
     body?: never;
     path?: never;

@@ -49,6 +49,8 @@ const MENU_ATTR = "data-k-menu";
 interface HostState {
   id: number;
   entries: MenuEntry[];
+  /** Builds the entries again (refreshContextMenu), when they were given as a function. */
+  build?: () => MenuEntry[];
   anchor: Anchor;
   keyboard: boolean;
   restore: HTMLElement | null;
@@ -90,7 +92,7 @@ type OpenEvent = {
  * onContextMenu handler; the innermost surface wins (outer handlers for the
  * same event are ignored), so nested surfaces just work.
  */
-export function openContextMenu(e: OpenEvent, entries: MenuEntry[]) {
+export function openContextMenu(e: OpenEvent, entries: MenuEntry[] | (() => MenuEntry[])) {
   if (wantsNative(e)) return closeContextMenu();
   e.preventDefault?.();
   // React bubbles events through portals: a right-click inside a select's or dialog's popup
@@ -113,7 +115,19 @@ export function openContextMenu(e: OpenEvent, entries: MenuEntry[]) {
     }
   }
   const restore = host?.restore ?? (document.activeElement as HTMLElement | null);
-  host = { id: ++seq, entries: withSelectionCopy(entries, native), anchor: { kind: "point", x, y }, keyboard, restore };
+  const get = typeof entries === "function" ? entries : undefined;
+  const build = get && (() => withSelectionCopy(get(), native));
+  host = { id: ++seq, entries: build ? build() : withSelectionCopy(entries as MenuEntry[], native), build, anchor: { kind: "point", x, y }, keyboard, restore };
+  emit();
+}
+
+/**
+ * Rebuilds the open menu in place (same popup, same open submenu) once data it
+ * showed as loading arrives. Only menus opened with a builder function refresh.
+ */
+export function refreshContextMenu() {
+  if (!host?.build) return;
+  host = { ...host, entries: host.build() };
   emit();
 }
 
@@ -124,7 +138,7 @@ function wantsNative(e: OpenEvent) {
 
 /** `onContextMenu={useContextMenu(() => entries)}`; entries are built lazily at open time. */
 export function useContextMenu(get: () => MenuEntry[]) {
-  return (e: ReactMouseEvent) => openContextMenu(e, get());
+  return (e: ReactMouseEvent) => openContextMenu(e, get);
 }
 
 // ---------------------------------------------------------------- text fields

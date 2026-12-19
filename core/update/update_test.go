@@ -507,6 +507,21 @@ func TestSourceGitHub(t *testing.T) {
 	}
 }
 
+func TestChangelog(t *testing.T) {
+	srv, _ := releaseServer(t, "0.3.0", "0.3.0")
+	c := &Checker{Version: "0.3.0+abc1234", Source: &Source{Base: srv.URL, Client: http.DefaultClient}}
+	if r, err := c.Changelog(context.Background(), ""); err != nil || r.Version != "0.3.0" || !strings.Contains(r.Notes, "things") || r.URL == "" {
+		t.Errorf("running: %v %+v", err, r)
+	}
+	if _, err := c.Changelog(context.Background(), "0.9.0"); !IsCode(err, CodeNoRelease) {
+		t.Errorf("missing: %v", err)
+	}
+	c.Version = "dev"
+	if _, err := c.Changelog(context.Background(), ""); !IsCode(err, CodeBadRequest) {
+		t.Errorf("dev: %v", err)
+	}
+}
+
 // ---- checker ----
 
 func TestCheckerRequest(t *testing.T) {

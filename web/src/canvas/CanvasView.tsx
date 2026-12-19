@@ -439,9 +439,9 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
           const multi = sel.length > 1 && sel.includes(id);
           if (!multi && !(sel.length === 1 && sel[0] === id)) select([id]);
           // A note: the note menu for the selected notes. Services: as before, with notes left out.
-          if (isNoteId(id)) return openContextMenu(e, noteMenu(multi ? sel.filter(isNoteId) : [id]));
+          if (isNoteId(id)) return openContextMenu(e, () => noteMenu(multi ? sel.filter(isNoteId) : [id]));
           const res = sel.filter((x) => !isNoteId(x));
-          openContextMenu(e, multi && res.length > 1 ? multiMenu(res) : isFreeVolume(envId, id) ? volumeMenu(id) : nodeMenu(envId, id));
+          openContextMenu(e, () => (multi && res.length > 1 ? multiMenu(res) : isFreeVolume(envId, id) ? volumeMenu(id) : nodeMenu(envId, id)));
         }}
         onPaneMenu={(e, at) => {
           // "Add service…" from this menu lands where you right-clicked.

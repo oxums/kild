@@ -91,11 +91,11 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Templates](/reference/api/templates/) | 5 |
 | [Token federation](/reference/api/token-federation/) | 7 |
 | [Tokens](/reference/api/tokens/) | 5 |
-| [Updates](/reference/api/updates/) | 4 |
+| [Updates](/reference/api/updates/) | 5 |
 | [Users](/reference/api/users/) | 2 |
 | [Variables](/reference/api/variables/) | 6 |
 | [Volumes](/reference/api/volumes/) | 8 |
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-526 operations in all.
+527 operations in all.

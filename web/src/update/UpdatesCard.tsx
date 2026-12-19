@@ -11,26 +11,29 @@
 // restarts mid-update, so failed polls show "Reconnecting" (loading.dev atom)
 // instead of an error, and a finished update reloads into the new UI by itself.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, ChevronDown, CircleAlert, Copy, Download, ExternalLink, History, RefreshCw, RotateCcw, ShieldCheck, ShieldAlert, Undo2 } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, Copy, Download, ExternalLink, Fingerprint, History, RefreshCw, RotateCcw, ScrollText, ShieldCheck, ShieldAlert, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "@/api/api";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
+import { Markdown } from "@/assistant/Markdown";
 import { copy } from "@/panel/ops";
 import { writeSetting } from "@/settings/screen-write";
 import { useResolvedSetting, useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
+import { Dialog } from "@/ui/dialog";
 import { useContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
+import { Skeleton } from "@/ui/skeleton";
 import { SpinnerAtom, SpinnerClassic } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
 import { Tip, Truncated } from "@/ui/tooltip";
 import { updates } from "./api";
-import { commandOf, notesPreview, previousVersion, progressOf, STEPS, stepIndex, viewOf } from "./logic";
+import { bareVersion, commandOf, digestOf, notesPreview, previousVersion, progressOf, STEPS, stepIndex, viewOf } from "./logic";
 import type { Channel, UpdateError, UpdateStatus } from "./types";
 
 export const updateKey = ["update"] as const;
@@ -70,7 +73,7 @@ export function UpdatesCard() {
     if (r.phase === "done") {
       toast({
         tone: "success",
-        title: r.action === "update" ? `Kild ${r.to} is installed` : `Back on Kild ${r.to}`,
+        title: r.action === "update" ? `Kild ${bareVersion(r.to)} is installed` : `Back on Kild ${bareVersion(r.to)}`,
         description: "Reloading the dashboard that came with it…",
         duration: Infinity,
       });
@@ -127,7 +130,8 @@ export function UpdatesCard() {
     }
   };
 
-  const menu = useContextMenu(() => menuEntries(s, { check, apply, rollback }));
+  const [changelog, setChangelog] = useState(false);
+  const menu = useContextMenu(() => menuEntries(s, { check, apply, rollback, changelog: () => setChangelog(true) }));
 
   if (q.isPending) return <div className="h-[76px] animate-pulse px-4 py-3" aria-busy />;
   if (!s)
@@ -145,11 +149,16 @@ export function UpdatesCard() {
         <div className="flex min-w-0 flex-col gap-0.5">
           <span className="flex items-baseline gap-2">
             <span className="font-display text-[15px] text-fg">Kild</span>
-            <span className="font-mono text-[13px] text-fg tabular">{s.current}</span>
+            <span className="font-mono text-[13px] text-fg tabular">{bareVersion(s.current)}</span>
           </span>
           <StatusLine s={s} view={view} reconnecting={reconnecting} />
         </div>
         <span className="flex-1" />
+        <Tip content="What changed in this version">
+          <Button size="sm" variant="ghost" icon={ScrollText} onClick={() => setChangelog(true)}>
+            Changelog
+          </Button>
+        </Tip>
         <ChannelPicker />
         <Tip content="Check for a newer release now">
           <Button size="sm" icon={RefreshCw} onClick={check} disabled={active(s)}>
@@ -201,6 +210,7 @@ export function UpdatesCard() {
       )}
 
       <HistoryList s={s} />
+      <ChangelogDialog open={changelog} onClose={() => setChangelog(false)} version={bareVersion(s.current)} />
 
       <div className="flex items-center gap-3 border-t border-line px-4 py-2 text-2xs text-fg-subtle">
         <Tip content={s.signature === "off" ? "Signatures are not checked (update.signature=off)" : "Every download's SHA256SUMS signature is checked with cosign when available (update.signature)"}>
@@ -219,6 +229,46 @@ export function UpdatesCard() {
         </Tip>
       </div>
     </div>
+  );
+}
+
+/** The running version's release notes, fetched when opened. */
+function ChangelogDialog({ open, onClose, version }: { open: boolean; onClose(): void; version: string }) {
+  const q = useQuery({ queryKey: [...updateKey, "changelog", version], queryFn: () => updates.changelog(), enabled: open, retry: false, staleTime: Infinity });
+  // The notes start with "# Kild <version>", which the dialog title already says.
+  const notes = q.data?.notes?.replace(/^#[^\n]*\n+/, "").trim();
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => !o && onClose()}
+      size="lg"
+      title={`What's new in Kild ${version}`}
+      footer={
+        q.data?.url && (
+          <a href={q.data.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-2xs text-fg-subtle hover:text-fg">
+            <ExternalLink size={12} /> Release page
+          </a>
+        )
+      }
+    >
+      {q.isPending ? (
+        <div className="flex flex-col gap-2" aria-busy>
+          {["w-[72%]", "w-[58%]", "w-[84%]", "w-[64%]"].map((w) => (
+            <Skeleton key={w} className={cn("h-4 rounded", w)} />
+          ))}
+        </div>
+      ) : q.isError ? (
+        <p role="alert" className="flex items-start gap-2 text-danger">
+          <CircleAlert size={14} className="mt-0.5 shrink-0" /> {errText(q.error)}
+        </p>
+      ) : notes ? (
+        <div className="text-fg-muted">
+          <Markdown text={notes} />
+        </div>
+      ) : (
+        <p className="text-fg-muted">This release came without notes.</p>
+      )}
+    </Dialog>
   );
 }
 
@@ -392,7 +442,7 @@ function HistoryList({ s }: { s: UpdateStatus }) {
         <li key={h.id} className="flex h-7 items-center gap-2 px-4 text-2xs text-fg-subtle">
           {h.action === "rollback" ? <RotateCcw size={12} /> : <History size={12} />}
           <span className="font-mono text-fg-muted tabular">
-            {h.from} → {h.to}
+            {bareVersion(h.from)} → {bareVersion(h.to)}
           </span>
           <span className={cn(h.phase === "done" ? "text-live" : h.phase === "rolled_back" ? "text-warning" : "text-crashed")}>
             {h.phase === "done" ? (h.action === "rollback" ? "rolled back" : "installed") : h.phase === "rolled_back" ? "failed, rolled back" : "failed"}
@@ -412,13 +462,14 @@ function HistoryList({ s }: { s: UpdateStatus }) {
 
 function menuEntries(
   s: UpdateStatus | undefined,
-  a: { check(): void; apply(v?: string): void; rollback(db: boolean): void },
+  a: { check(): void; apply(v?: string): void; rollback(db: boolean): void; changelog(): void },
 ): MenuEntry[] {
   const off = s && !s.dashboard.enabled ? (s.dashboard.reason?.what ?? "Not available here") : false;
   const busy = active(s) ? "An update is running" : false;
   const prev = previousVersion(s);
   return [
     { kind: "item", label: "Check for updates", icon: RefreshCw, disabled: busy, onSelect: a.check },
+    { kind: "item", label: "Show changelog", icon: ScrollText, onSelect: a.changelog },
     {
       kind: "item",
       label: s?.available && s.latest ? `Update to ${s.latest.version}` : "Update",
@@ -447,7 +498,14 @@ function menuEntries(
       })),
     },
     { kind: "separator" },
-    { kind: "item", label: "Copy version", icon: Copy, onSelect: () => void copy(s?.current ?? "", "Version") },
+    { kind: "item", label: "Copy version", icon: Copy, onSelect: () => void copy(bareVersion(s?.current ?? ""), "Version") },
+    {
+      kind: "item",
+      label: "Copy digest",
+      icon: Fingerprint,
+      disabled: digestOf(s?.current) ? false : "This build has no commit digest",
+      onSelect: () => void copy(digestOf(s?.current) ?? "", "Digest"),
+    },
     { kind: "item", label: "Copy update command", icon: Copy, onSelect: () => void copy("sudo kild update", "Command") },
     {
       kind: "item",

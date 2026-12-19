@@ -135,6 +135,24 @@ func (s *Server) registerUpdate() {
 			return &statusOut{s.updates.Status(ctx)}, nil
 		})
 
+	type changelogIn struct {
+		Version string `query:"version" maxLength:"64" doc:"A release version; empty: the running one."`
+	}
+	type changelogOut struct{ Body update.Release }
+	huma.Register(s.api, huma.Operation{OperationID: "get-update-changelog", Method: http.MethodGet, Path: "/v1/admin/update/changelog", Tags: tags,
+		Summary:     "Release notes of a version (admins)",
+		Description: "The changes in a release (Markdown) and its page, from the release source (update.base_url, or GitHub). Without `version`, the running one."},
+		func(ctx context.Context, in *changelogIn) (*changelogOut, error) {
+			if _, err := s.instanceAdmin(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			r, err := s.updates.Changelog(ctx, in.Version)
+			if err != nil {
+				return nil, updateProblem(err)
+			}
+			return &changelogOut{r}, nil
+		})
+
 	type applyIn struct {
 		Body struct {
 			Version string `json:"version,omitempty" maxLength:"64" doc:"Version to install; empty: the newest release the last check found."`

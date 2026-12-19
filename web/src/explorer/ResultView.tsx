@@ -91,18 +91,21 @@ export function StatsRow({ r, className }: { r: QueryResult; className?: string 
     ["P99", fmtUnit(st?.p99, r.unit)],
     ["Max", fmtUnit(st?.max, r.unit)],
   ];
+  // Columns follow the card's width, not the window's: a narrow side panel gets 3 by 2.
   return (
-    <dl className={cn("grid grid-cols-3 gap-px overflow-hidden rounded-md bg-line sm:grid-cols-6", className)} title={st && !st.exact ? "Estimated from the latency buckets" : undefined}>
-      {cells.map(([k, val]) => (
-        <div key={k} className="flex flex-col gap-0.5 bg-surface px-3 py-2">
-          <dt className="text-2xs text-fg-subtle">{k}</dt>
-          <dd className="font-display text-lg leading-6 font-semibold text-fg tabular-nums">
-            {st && !st.exact && k !== "Count" ? "≈" : ""}
-            {val}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <div className="@container">
+      <dl className={cn("grid grid-cols-3 gap-px overflow-hidden rounded-md bg-line @xl:grid-cols-6", className)} title={st && !st.exact ? "Estimated from the latency buckets" : undefined}>
+        {cells.map(([k, val]) => (
+          <div key={k} className="flex min-w-0 flex-col gap-0.5 bg-surface px-3 py-2">
+            <dt className="text-2xs text-fg-subtle">{k}</dt>
+            <dd className="truncate font-display text-lg leading-6 font-semibold text-fg tabular-nums" title={val}>
+              {st && !st.exact && k !== "Count" ? "≈" : ""}
+              {val}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 

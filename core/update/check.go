@@ -77,6 +77,19 @@ func (c *Checker) src() *Source {
 	return c.Source
 }
 
+// Changelog is the release notes of version, or of the running version when empty.
+func (c *Checker) Changelog(ctx context.Context, version string) (Release, error) {
+	if version == "" {
+		version = c.Version
+	}
+	v, ok := ParseVersion(version)
+	if !ok {
+		return Release{}, &Error{Code: CodeBadRequest, What: "kild " + version + " has no release notes",
+			Why: "it is a development build, not a release", Fix: "read the commits it was built from with git log, or install a release (sudo kild update)"}
+	}
+	return c.src().Notes(ctx, v.Raw)
+}
+
 func (c *Checker) open() (*dataDir, error) { return openDataDir(c.DataDir, -1, -1) }
 
 // load reads check.json once.

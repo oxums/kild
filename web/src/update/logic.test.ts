@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commandOf, notesPreview, previousVersion, progressOf, stepIndex, viewOf } from "./logic";
+import { bareVersion, commandOf, digestOf, notesPreview, previousVersion, progressOf, stepIndex, viewOf } from "./logic";
 import type { UpdateStatus } from "./types";
 
 const base: UpdateStatus = {
@@ -56,5 +56,13 @@ describe("update logic", () => {
     const h = { id: "x", action: "update" as const, from: "0.1.0", to: "0.2.0", phase: "done" as const, startedAt: "" };
     expect(previousVersion({ ...base, history: [h] })).toBe("0.1.0");
     expect(previousVersion({ ...base, current: "0.3.0", history: [h] })).toBeUndefined();
+  });
+});
+
+describe("versions", () => {
+  it("drops the build digest for display", () => {
+    expect(bareVersion("0.1.3-nightly.20261219+abc1234")).toBe("0.1.3-nightly.20261219");
+    expect(digestOf("0.1.3+abc1234")).toBe("abc1234");
+    expect(digestOf("0.1.3")).toBeUndefined();
   });
 });

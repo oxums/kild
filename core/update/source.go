@@ -238,6 +238,30 @@ func (s *Source) github(ctx context.Context) ([]Release, error) {
 	return out, nil
 }
 
+// Notes is version's release with its notes: NOTES.md on a mirror, the release body on GitHub.
+func (s *Source) Notes(ctx context.Context, version string) (Release, error) {
+	version = strings.TrimPrefix(version, "v")
+	if s.Base != "" {
+		b, err := s.fetch(ctx, s.Dir(version)+"/NOTES.md", 256<<10)
+		if err != nil {
+			return Release{}, err
+		}
+		return Release{Version: version, Notes: string(b), URL: s.Dir(version)}, nil
+	}
+	rels, err := s.github(ctx)
+	if err != nil {
+		return Release{}, err
+	}
+	for _, r := range rels {
+		if r.Version == version {
+			return r, nil
+		}
+	}
+	return Release{}, &Error{Code: CodeNoRelease, What: "no release notes for kild " + version,
+		Why: "the newest 50 releases of " + s.Repo + " on GitHub do not include v" + version,
+		Fix: "read them on https://github.com/" + s.Repo + "/releases"}
+}
+
 // Sums downloads version's SHA256SUMS and returns file name → sha256, plus the raw file.
 func (s *Source) Sums(ctx context.Context, version string) (map[string]string, []byte, error) {
 	raw, err := s.fetch(ctx, s.Dir(version)+"/SHA256SUMS", 1<<20)

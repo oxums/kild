@@ -74,8 +74,8 @@ export function RequestCharts({
     <PanelChart kind="area" data={align(errors.data.series) as unknown as uPlot.AlignedData} series={errors.data.series.map(() => ({ label: "5xx", color: color("red") }))} fmt={(v) => fmtUnit(v, "%")} syncKey={`requests-${envId}`} className="h-full" />
   );
   return (
-    <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
+    <div className="@container flex flex-col gap-3">
+      <div className="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
         <Card title="Requests per second" onOpen={onOpen && (() => onOpen(qs.rate))} height={height} error={rate.error}>
           {rateChart}
         </Card>

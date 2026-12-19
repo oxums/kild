@@ -1,13 +1,15 @@
 // The service card's "Container backend ›" submenu (D136): Default and every
 // container backend instance, the current one checked, unusable ones disabled
 // with the reason. Picking stages the binding, as Settings › Deploy does.
-// Built at open time from the cache; the first open fetches the choices.
+// Built at open time from the cache; the first open fetches the choices and
+// rebuilds the open menu when they arrive.
 import { Layers, Settings } from "lucide-react";
 import { backendsQuery, qk } from "@/api/queries";
 import type { BackendChoices } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { canvasHandle } from "@/canvas/handle";
 import { resourceOf } from "@/canvas/ops";
+import { refreshContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { backendIcon, confirmBackend } from "./BackendPicker";
 import { backendRows, DEFAULT } from "./backend-logic";
@@ -17,7 +19,7 @@ export function backendMenu(envId: string, id: string): MenuEntry[] {
   const r = resourceOf(envId, id);
   if (!r || !(r.kind === "service" || r.kind === "database" || r.kind === "cron")) return [];
   const c = queryClient.getQueryData<BackendChoices>(qk.backends(id));
-  if (!c) void queryClient.prefetchQuery(backendsQuery(id));
+  if (!c) void queryClient.prefetchQuery(backendsQuery(id)).then(refreshContextMenu);
   const cur = r.bindings?.backend || DEFAULT;
   const pick = async (v: string) => {
     if (v === cur || !(await confirmBackend(c, v))) return;
@@ -35,6 +37,6 @@ export function backendMenu(envId: string, id: string): MenuEntry[] {
           onSelect: () => void pick(row.value),
         }),
       )
-    : [{ kind: "item", label: "Loading backends…", disabled: "Fetching the backends this can run on: open the menu again in a moment.", onSelect: () => {} }];
+    : [{ kind: "item", label: "Loading backends…", disabled: "Fetching the backends this can run on.", onSelect: () => {} }];
   return [{ kind: "submenu", label: "Container backend", icon: backendIcon(c?.options.find((o) => o.id === (cur === DEFAULT ? c.default.id : cur))?.component), items: [...rows, { kind: "separator" }, settings] }];
 }

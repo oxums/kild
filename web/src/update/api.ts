@@ -5,13 +5,15 @@
 import { ApiError } from "@/api/api";
 import { toApiError } from "@/api/http";
 import { bootMode } from "@/app/boot";
-import type { Run, Step, UpdateStatus } from "./types";
+import type { Release, Run, Step, UpdateStatus } from "./types";
 
 export interface UpdateApi {
   status(): Promise<UpdateStatus>;
   check(): Promise<UpdateStatus>;
   apply(version?: string): Promise<UpdateStatus>;
   rollback(restoreDatabase: boolean): Promise<UpdateStatus>;
+  /** Release notes of version; the running one when empty. */
+  changelog(version?: string): Promise<Release>;
 }
 
 async function call<T>(method: string, path: string, json?: unknown): Promise<T> {
@@ -40,6 +42,7 @@ const live: UpdateApi = {
   check: () => call("POST", "/v1/admin/update/check", {}),
   apply: (version) => call("POST", "/v1/admin/update/apply", { version, confirm: true }),
   rollback: (restoreDatabase) => call("POST", "/v1/admin/update/rollback", { restoreDatabase, confirm: true }),
+  changelog: (version) => call("GET", "/v1/admin/update/changelog" + (version ? `?version=${encodeURIComponent(version)}` : "")),
 };
 
 // ---- mock ----
@@ -117,6 +120,11 @@ function mockApi(): UpdateApi {
       run("rollback", s.history[0]?.from ?? "0.1.0");
       return snap();
     },
+    changelog: async (v) => {
+      await new Promise((r) => setTimeout(r, 400));
+      const version = v || s.current;
+      return { version, channel: "stable", notes: `# Kild ${version}\n\n- Canvas groups\n- Request charts on the Metrics page\n- Sandboxes show image pull progress`, url: "https://github.com/oxums/kild/releases" };
+    },
   };
 }
 
@@ -135,4 +143,5 @@ export const updates: UpdateApi = {
   check: () => backend().check(),
   apply: (v) => backend().apply(v),
   rollback: (r) => backend().rollback(r),
+  changelog: (v) => backend().changelog(v),
 };

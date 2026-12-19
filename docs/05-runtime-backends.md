@@ -61,7 +61,7 @@ The agent owns one image and layer store per node, built on containerd's content
 
 Images always come from a registry (the embedded one or an external one), never from a builder's private store. That is what lets any backend on any node run any build.
 
-Pulls report progress per layer (D83): a backend sets `Workload.pull` while an apply pulls its image (phase, per-layer status and bytes, cached, error) and keeps it until the workload is deleted. The deploy engine folds it into the deployment's pull state (bytes, smoothed speed, time left), sent live as `deployment.pull` on `env.<id>` and returned by `GET /v1/deployments/{id}`.
+Pulls report progress per layer (D83): a backend sets `Workload.pull` while an apply pulls its image (phase, per-layer status and bytes, cached, error) and keeps it until the workload is deleted. The deploy engine folds it into the deployment's pull state (bytes, smoothed speed, time left), sent live as `deployment.pull` on `env.<id>` and returned by `GET /v1/deployments/{id}`. A starting sandbox's pull goes through the same tracker: `sandbox.pull` on `env.<id>` and `pull` on `GET /v1/sandboxes/{id}` (D150).
 
 ## Backends
 

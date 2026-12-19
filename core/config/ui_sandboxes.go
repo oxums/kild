@@ -6,7 +6,7 @@ import "time"
 // with core/sandbox. After changing this file run `bun run gen:settings` in web/.
 
 var (
-	UISandboxExtend       = NewString("ui.sandboxes.extend_minutes", "15, 60, 240", ui(Desc("Timeout extensions", "The choices of \"Extend timeout\" on a sandbox, in minutes from now (comma-separated)."))...)
+	UISandboxExtend       = NewString("ui.sandboxes.extend_minutes", "10, 60, 240", ui(Desc("Time to add", "The choices of \"Add time\" on a sandbox, in minutes added to its extra time (comma-separated). The first is the one-click button on its Info tab (\"Add 10 min\")."))...)
 	UISandboxTick         = NewDuration("ui.sandboxes.countdown_tick", time.Second, ui(Desc("Countdown refresh", "How often the time left on sandboxes updates."), Range(250, 60000), UnitOf("ms"), IsAdvanced())...)
 	UISandboxOutput       = NewInt("ui.sandboxes.output_bytes", 1<<20, ui(Desc("Command output kept", "How much of a command's output the Run view keeps on screen; older output scrolls away."), Range(4096, 64<<20), UnitOf("bytes"), IsAdvanced())...)
 	UISandboxHistory      = NewInt("ui.sandboxes.history", 50, ui(Desc("Command history", "Commands the Run view remembers per sandbox (Up and Down recall them)."), Range(0, 1000))...)

@@ -52,12 +52,21 @@ func (m *Manager) running(ctx context.Context, id string) (*record, error) {
 	return nil, problem(409, "not_running", "The sandbox is not running", "It is "+rec.State+". "+rec.Message)
 }
 
-// Exec runs a command; out gets stdout ("stdout") and stderr ("stderr") as it arrives.
+// Exec runs a command; out gets stdout ("stdout") and stderr ("stderr") as it
+// arrives. It is activity: the sandbox's base time refills as it starts and ends.
 func (m *Manager) Exec(ctx context.Context, id string, req SandboxExec, out func(stream string, b []byte) error) (code int32, timedOut bool, err error) {
 	rec, err := m.running(ctx, id)
 	if err != nil {
 		return 0, false, err
 	}
+	if err := m.reset(ctx, id); err != nil {
+		return 0, false, err
+	}
+	defer func() {
+		if err := m.reset(context.WithoutCancel(ctx), id); err != nil {
+			m.log.Debug("sandbox: refilling its time after a command", "sandbox", id, "err", err)
+		}
+	}()
 	argv := req.Args
 	if len(argv) == 0 {
 		if strings.TrimSpace(req.Command) == "" {

@@ -26,6 +26,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -88,8 +89,15 @@ var (
 		config.Desc("Most memory", "The most memory one sandbox may ask for."), config.Range(64<<20, 1<<42), config.UnitOf("bytes"), scopes)
 	setMaxPerEnv = config.NewInt("sandbox.max_per_environment", 20,
 		config.Desc("Sandboxes per environment", "How many sandboxes (running or paused) an environment may hold."), config.Range(1, 10000), scopes)
-	setTimeout = config.NewDuration("sandbox.timeout", time.Hour,
-		config.Desc("Default timeout", "How long a sandbox lives after it is created or resumed, unless the request or setTimeout says otherwise. Then sandbox.timeout_action happens."),
+	setTimeout = config.NewDuration("sandbox.timeout", 20*time.Minute,
+		config.Desc("Default timeout", "A sandbox's base time: how long it lives without activity, unless the create, resume or setTimeout request asks for another length. "+
+			"A command, keep_alive or its last terminal leaving refills it; time added with timeout/add is used up first and never refilled. Nothing runs down while a terminal is attached or it is held. At 0, sandbox.timeout_action happens."),
+		config.UnitOf("ms"), config.Range(10_000, 30*24*3_600_000), scopes)
+	setExtraMax = config.NewDuration("sandbox.extra_max", 24*time.Hour,
+		config.Desc("Most added time", "The most extra time a sandbox can hold from timeout/add (\"Add 10 min\"); adding past it is cut to it, and the answer says so."),
+		config.UnitOf("ms"), config.Range(0, 365*24*3_600_000), scopes)
+	setHoldIdle = config.NewDuration("sandbox.hold_idle", time.Hour,
+		config.Desc("Hold without requests", "A held sandbox's time does not run down; when no request touches it for this long, the hold ends by itself and its time runs down again from where it was."),
 		config.UnitOf("ms"), config.Range(10_000, 30*24*3_600_000), scopes)
 	setTimeoutMax = config.NewDuration("sandbox.timeout_max", 24*time.Hour,
 		config.Desc("Longest timeout", "The longest timeout a request or setTimeout may ask for."), config.UnitOf("ms"), config.Range(10_000, 365*24*3_600_000), scopes)
@@ -109,6 +117,12 @@ var (
 		config.Desc("Snapshots per environment", "How many sandbox snapshots an environment may keep."), config.Range(0, 10000), scopes)
 	setStartPoll = config.NewDuration("sandbox.start_poll_interval", 200*time.Millisecond,
 		config.Desc("Start check interval", "How often a starting sandbox is checked until it runs."), config.UnitOf("ms"), config.Range(10, 60_000), config.IsAdvanced())
+	setPullPublishEvery = config.NewDuration("sandbox.pull.publish_interval", 500*time.Millisecond,
+		config.Desc("Pull progress interval", "While a starting sandbox pulls its image, how often its progress (bytes, speed, time left) is sent to the people watching. Phase changes are sent at once."),
+		config.UnitOf("ms"), config.Range(100, 60_000), config.IsAdvanced(), scopes)
+	setPullSpeedWindow = config.NewDuration("sandbox.pull.speed_window", 5*time.Second,
+		config.Desc("Pull speed smoothing", "Time constant of the moving average behind a sandbox pull's speed and time left: longer is steadier, shorter follows changes faster."),
+		config.UnitOf("ms"), config.Range(500, 120_000), config.IsAdvanced(), scopes)
 	setReapEvery = config.NewDuration("sandbox.reap_interval", 30*time.Second,
 		config.Desc("Timeout check interval", "How often sandboxes past their timeout or paused retention are handled."), config.UnitOf("ms"), config.Range(1000, 3_600_000), config.IsAdvanced())
 )
@@ -129,12 +143,17 @@ type Sandbox struct {
 	Metadata      map[string]string `json:"metadata,omitempty" doc:"The caller's own key/values (E2B metadata)."`
 	FromSnapshot  string            `json:"fromSnapshot,omitempty" doc:"The snapshot it started from."`
 	CanCheckpoint bool              `json:"canCheckpoint" doc:"Its backend can pause, resume and snapshot it."`
-	TimeoutAt     time.Time         `json:"timeoutAt" doc:"When sandbox.timeout_action happens unless setTimeout moves it."`
+	TimeoutAt     time.Time         `json:"timeoutAt" doc:"When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at."`
+	Timer         *Timer            `json:"timer,omitempty" doc:"Its timeout: base and extra time left, and whether they run down (D151)."`
 	PausedAt      *time.Time        `json:"pausedAt,omitempty"`
 	CreatedBy     string            `json:"createdBy,omitempty"`
 	CreatedAt     time.Time         `json:"createdAt"`
 	UpdatedAt     time.Time         `json:"updatedAt"`
 	Ports         []SandboxPort     `json:"ports,omitempty" doc:"Its exposed ports (POST /v1/sandboxes/{id}/ports)."`
+	BootMs        int64             `json:"bootMs,omitempty" doc:"How long its start took in milliseconds, not counting the image pull (pullMs). Absent while it starts, when it failed to start, and for sandboxes started before Kild measured it. Resume does not change it."`
+	PullMs        int64             `json:"pullMs,omitempty" doc:"How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls."`
+	// Pull is never stored: Get and List fill it in while it starts.
+	Pull *deploy.PullState `json:"pull,omitempty" doc:"While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.<id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral)."`
 }
 
 // SandboxSnapshot is a saved sandbox (memory and files) new sandboxes can start from.
@@ -175,6 +194,7 @@ type record struct {
 	NetInstance string   `json:"netInstance,omitempty"`
 	Attachment  string   `json:"attachment,omitempty"`
 	AccessToken string   `json:"accessToken,omitempty"` // lets requests into its private ports (ports.go)
+	Clock       clock    `json:"clock"`                 // its timeout (timer.go)
 }
 
 // Components is what the manager reaches (deploy.Components satisfies it).
@@ -196,6 +216,8 @@ type Options struct {
 	Now    func() time.Time
 	// Routing reaches the routers for exposed ports (ports.go; UseRouting).
 	Routing Routing
+	// Pull publishes a starting sandbox's image pull (pull.go). nil: not published.
+	Pull func(envID string, p deploy.PullState)
 }
 
 // Manager runs sandboxes.
@@ -206,10 +228,12 @@ type Manager struct {
 	log   *slog.Logger
 	o     Options
 
-	mu      sync.Mutex
-	locks   map[string]*sync.Mutex
-	booting map[string]context.CancelFunc
-	caps    map[string]*containerv1.Capabilities
+	mu       sync.Mutex
+	locks    map[string]*sync.Mutex
+	booting  map[string]context.CancelFunc
+	pulls    map[string]*pullWatch // sandbox id → its start's image pull (pull.go)
+	attached map[string]int        // sandbox id → terminal and SSH sessions attached (timer.go)
+	caps     map[string]*containerv1.Capabilities
 
 	ctx  context.Context
 	stop context.CancelFunc
@@ -226,7 +250,7 @@ func New(o Options) *Manager {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{st: o.Store, cfg: o.Config, comps: o.Components, log: o.Logger, o: o,
-		locks: map[string]*sync.Mutex{}, booting: map[string]context.CancelFunc{}, caps: map[string]*containerv1.Capabilities{}, ctx: ctx, stop: cancel}
+		locks: map[string]*sync.Mutex{}, booting: map[string]context.CancelFunc{}, pulls: map[string]*pullWatch{}, attached: map[string]int{}, caps: map[string]*containerv1.Capabilities{}, ctx: ctx, stop: cancel}
 }
 
 // Env is the environment a call works in.
@@ -379,12 +403,16 @@ func (m *Manager) Get(ctx context.Context, id string) (*Sandbox, error) {
 		return nil, err
 	}
 	m.live(ctx, rec.Backend, []*record{rec})
+	m.withPull(rec)
+	m.show(rec, m.o.Now())
 	return &rec.Sandbox, nil
 }
 
 // save stores rec and tells the environment.
 func (m *Manager) save(ctx context.Context, rec *record) error {
 	rec.UpdatedAt = m.o.Now().UTC()
+	rec.Pull = nil
+	m.show(rec, m.o.Now())
 	rec.CanCheckpoint = m.checkpoints(ctx, rec.Backend)
 	rec.refreshPorts()
 	err := m.st.Tx(ctx, func(tx store.Tx) error {
@@ -460,7 +488,10 @@ func (m *Manager) List(ctx context.Context, envID string) ([]*Sandbox, error) {
 		m.live(ctx, b, rs)
 	}
 	out := make([]*Sandbox, 0, len(recs))
+	now := m.o.Now()
 	for i := len(recs) - 1; i >= 0; i-- {
+		m.withPull(recs[i])
+		m.show(recs[i], now)
 		out = append(out, &recs[i].Sandbox)
 	}
 	return out, nil

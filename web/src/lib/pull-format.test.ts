@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ImagePull } from "@/api/types";
-import { etaLabel, failureTitle, layerFraction, layersDone, pullFraction, pullPercent, pullSize, pullStatusLabel, pullVisible } from "./pull-format";
+import { bootLabel, bootProgress, bootTime, etaLabel, failureTitle, layerFraction, layersDone, pullFraction, pullPercent, pullSize, pullStatusLabel, pullVisible } from "./pull-format";
 
 const pull = (o: Partial<ImagePull> = {}): ImagePull => ({
   deploymentId: "d1",
@@ -67,5 +67,31 @@ describe("pull formatting", () => {
     expect(pullVisible(pull({ phase: "done", cached: true }))).toBe(false);
     expect(failureTitle(pull({ phase: "failed", reason: "not_found" }))).toBe("Image not found");
     expect(failureTitle(pull({ phase: "failed" }))).toBe("The pull failed");
+  });
+});
+
+describe("a starting sandbox", () => {
+  it("fills the trace only while downloading with every size known", () => {
+    expect(bootProgress(undefined)).toBeUndefined();
+    expect(bootProgress(pull({ doneBytes: 100, totalBytes: 400 }))).toBe(0.25);
+    expect(bootProgress(pull({ doneBytes: 100, totalBytes: 400, layersUnknown: 1 }))).toBeUndefined();
+    expect(bootProgress(pull({ phase: "resolving" }))).toBeUndefined();
+    expect(bootProgress(pull({ phase: "extracting", doneBytes: 400, totalBytes: 400 }))).toBeUndefined();
+    expect(bootProgress(pull({ cached: true, doneBytes: 1, totalBytes: 2 }))).toBeUndefined();
+  });
+  it("says bytes and speed in the total's unit, then what follows", () => {
+    expect(bootLabel(pull({ doneBytes: 142e6, totalBytes: 380e6, bytesPerSec: 12e6 }))).toBe("142/380 MB · 12 MB/s");
+    expect(bootLabel(pull({ doneBytes: 0.8e9, totalBytes: 1.2e9, bytesPerSec: 12e6 }))).toBe("0.8/1.2 GB · 12 MB/s");
+    expect(bootLabel(pull({ doneBytes: 5e6, totalBytes: 380e6, layersUnknown: 2 }))).toBe("5/≥380 MB");
+    expect(bootLabel(pull({ phase: "resolving" }))).toBe("Pulling the image…");
+    expect(bootLabel(pull({ phase: "extracting" }))).toBe("Extracting…");
+    expect(bootLabel(pull({ phase: "done" }))).toBe("Starting…");
+    expect(bootLabel(pull({ phase: "resolving", cached: true }))).toBe("Starting…");
+    expect(bootLabel(undefined)).toBe("Starting…");
+  });
+  it("formats boot times", () => {
+    expect(bootTime(1400)).toBe("1.4 s");
+    expect(bootTime(38_000)).toBe("38 s");
+    expect(bootTime(125_000)).toBe("2m 05s");
   });
 });

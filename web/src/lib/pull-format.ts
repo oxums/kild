@@ -91,3 +91,42 @@ export const failureTitle = (p: ImagePull) => failures[p.reason ?? "other"] ?? f
  * image already on the server never shows one; the deploy log says so.
  */
 export const pullVisible = (p: ImagePull | undefined): p is ImagePull => !!p && !p.cached && (p.phase === "failed" || pullActive(p));
+
+// ---- a starting sandbox (D150): the trace spinner and one line under it ----
+
+/**
+ * The trace spinner's bar while a sandbox pulls (0–1). Only while downloading with every layer
+ * size known: a total that still grows would move the bar backwards, which reads as slowest
+ * (Harrison et al., UIST 2007). Undefined: the spinner spins (resolving, extracting, starting).
+ */
+export function bootProgress(p: ImagePull | undefined): number | undefined {
+  if (!p || p.cached || p.phase !== "downloading" || p.layersUnknown > 0 || p.totalBytes <= 0) return undefined;
+  return Math.min(1, p.doneBytes / p.totalBytes);
+}
+
+const SI = ["B", "kB", "MB", "GB", "TB"];
+const siUnit = (n: number) => (n >= 1 ? Math.min(SI.length - 1, Math.floor(Math.log10(n) / 3)) : 0);
+const siNum = (n: number, i: number) => {
+  const v = n / 1000 ** i;
+  return String(i === 0 || v >= 10 ? Math.round(v) : +v.toFixed(1));
+};
+
+/** Downloaded and total in the total's unit, as registries count (decimal): "142/380 MB", "0.8/1.2 GB". */
+export function pullPair(done: number, total: number, atLeast = false): string {
+  const i = siUnit(total);
+  return `${siNum(done, i)}/${atLeast ? "≥" : ""}${siNum(total, i)} ${SI[i]}`;
+}
+
+/** What a starting sandbox does now: "142/380 MB · 12 MB/s", "Extracting…", "Starting…". */
+export function bootLabel(p: ImagePull | undefined): string {
+  if (!p || p.cached || p.phase === "done" || p.phase === "failed") return "Starting…";
+  if (p.phase === "extracting") return "Extracting…";
+  if (p.phase === "resolving" || p.totalBytes <= 0) return "Pulling the image…";
+  const speed = p.bytesPerSec >= 1 ? ` · ${siNum(p.bytesPerSec, siUnit(p.bytesPerSec))} ${SI[siUnit(p.bytesPerSec)]}/s` : "";
+  return pullPair(p.doneBytes, p.totalBytes, p.layersUnknown > 0) + speed;
+}
+
+/** "1.4 s", "38 s", "2m 05s": how long a start took. */
+export function bootTime(ms: number): string {
+  return ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : ms < 60_000 ? `${Math.round(ms / 1000)} s` : duration(ms);
+}

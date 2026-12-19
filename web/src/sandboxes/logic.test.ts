@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Sandbox } from "./api";
 import { ndjson } from "./api";
-import { can, clip, messageParts, minutesLabel, parseMinutes, pushHistory, sandboxTone, timeLeft } from "./logic";
+import { addedLabel, can, clip, messageParts, minutesLabel, parseMinutes, pushHistory, sandboxLeft, sandboxTone, spanText, timeLeft, timeSplit } from "./logic";
 import { fakeRun } from "./mock";
 
 const sb = (p: Partial<Sandbox>): Sandbox =>
@@ -61,5 +61,33 @@ describe("sandboxes logic", () => {
   it("mock commands answer like a shell", () => {
     expect(fakeRun("echo hi there", "a")).toEqual({ out: "hi there\n", code: 0 });
     expect(fakeRun("nope", "a").code).toBe(127);
+  });
+});
+
+describe("sandboxLeft (D151)", () => {
+  const now = Date.parse("2026-12-16T10:00:00Z");
+  const timer = (state: "ticking" | "terminal" | "held" | "off", leftMs: number) => ({ state, baseMs: 1_200_000, baseLeftMs: leftMs, extraLeftMs: 0, leftMs, at: "2026-12-16T09:00:00Z", holdIdleMs: 3_600_000 });
+  it("counts down only while ticking", () => {
+    expect(sandboxLeft({ timeoutAt: "2026-12-16T10:20:00Z", timer: timer("ticking", 0) }, now).text).toBe("20m 00s");
+    expect(sandboxLeft({ timeoutAt: "2026-12-16T10:20:00Z" }, now).text).toBe("20m 00s");
+    expect(sandboxLeft({ timeoutAt: "2026-12-16T09:00:00Z", timer: timer("terminal", 28 * 60_000) }, now)).toEqual({ ms: 28 * 60_000, text: "28m 00s", why: "Terminal attached" });
+    expect(sandboxLeft({ timeoutAt: "2026-12-16T09:00:00Z", timer: timer("held", 60_000) }, now).why).toBe("Held, resumes after 1 hour without requests");
+  });
+  it("says when the cap cut an addition", () => {
+    expect(addedLabel({ addedMs: 600_000, clipped: false, maxMs: 86_400_000 }, 10)).toBe("Added 10 min");
+    expect(addedLabel({ addedMs: 300_000, clipped: true, maxMs: 86_400_000 }, 10)).toBe("Added 5 min, not 10 min: added time stops at 24 hours (sandbox.extra_max)");
+    expect(addedLabel({ addedMs: 0, clipped: true, maxMs: 86_400_000 }, 10)).toBe("Nothing added: it already has the most added time, 24 hours (sandbox.extra_max)");
+  });
+});
+
+describe("timeSplit (D151)", () => {
+  it("runs the added time down first", () => {
+    const at = Date.parse("2026-12-16T10:00:00Z");
+    const s = { timeoutAt: "2026-12-16T10:28:00Z", timer: { state: "ticking" as const, baseMs: 1_200_000, baseLeftMs: 1_200_000, extraLeftMs: 480_000, leftMs: 1_680_000, at: "2026-12-16T10:00:00Z", holdIdleMs: 3_600_000 } };
+    expect(timeSplit(s, at)).toEqual({ baseMs: 1_200_000, extraMs: 480_000 });
+    expect(timeSplit(s, at + 300_000)).toEqual({ baseMs: 1_200_000, extraMs: 180_000 });
+    expect(timeSplit(s, at + 600_000)).toEqual({ baseMs: 1_080_000, extraMs: 0 });
+    expect(timeSplit({ timeoutAt: "", timer: { ...s.timer, state: "held" } }, at + 600_000)).toEqual({ baseMs: 1_200_000, extraMs: 480_000 });
+    expect(spanText(0)).toBe("0s");
   });
 });

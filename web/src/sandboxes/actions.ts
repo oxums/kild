@@ -1,7 +1,7 @@
 // Sandbox operations shared by the context menus, the toolbar and the
 // keyboard: each confirms what is dangerous, updates the cache from the
 // answer and explains failures with the server's what/why/fix.
-import { Camera, Clock, Copy, KeyRound, Pause, Play, Plug, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { Camera, Clock, Copy, Hand, HeartPulse, KeyRound, Pause, Play, Plug, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
 import { createElement } from "react";
 import { ApiError } from "@/api/api";
 import { getSetting } from "@/settings/store";
@@ -10,7 +10,7 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
 import { sandboxesApi, type Sandbox, type SandboxSnapshot } from "./api";
 import { BackendMessage } from "./BackendMessage";
-import { can, messageParts, minutesLabel, parseMinutes } from "./logic";
+import { addedLabel, can, messageParts, minutesLabel, parseMinutes } from "./logic";
 import { dropSandbox, dropSnapshot, putSandbox, putSnapshot } from "./queries";
 import { openSandboxSsh } from "./SandboxSsh";
 
@@ -30,11 +30,36 @@ export async function resumeSandbox(s: Sandbox) {
   });
 }
 
-export async function extendSandbox(s: Sandbox, minutes: number) {
-  await toast.promise(sandboxesApi.setTimeout(s.id, minutes * 60), {
-    loading: "Setting the timeout…",
-    success: (x) => (putSandbox(s.environmentId, x), { title: `${s.name} now times out in ${minutesLabel(minutes)}` }),
-    error: "Couldn't set the timeout",
+/** Adds extra time (D151): used up before the base, never refilled; sandbox.extra_max caps it and the toast says so. */
+export async function addSandboxTime(s: Sandbox, minutes: number) {
+  await toast.promise(sandboxesApi.addTime(s.id, minutes * 60), {
+    loading: `Adding ${minutesLabel(minutes)}…`,
+    success: (x) => (putSandbox(s.environmentId, x.sandbox), { title: addedLabel(x, minutes), tone: x.clipped ? "info" : "success" }),
+    error: "Couldn't add time",
+  });
+}
+
+/** Refills its base time; added time stays. */
+export async function keepAliveSandbox(s: Sandbox) {
+  await toast.promise(sandboxesApi.keepAlive(s.id), {
+    loading: "Keeping it alive…",
+    success: (x) => (putSandbox(s.environmentId, x), { title: `${s.name} has its full base time again` }),
+    error: "Couldn't keep it alive",
+  });
+}
+
+/** Holds its time, or releases the hold. */
+export async function toggleHold(s: Sandbox) {
+  const held = s.timer?.holdEndsAt != null;
+  await toast.promise(held ? sandboxesApi.release(s.id) : sandboxesApi.hold(s.id), {
+    loading: held ? "Releasing the hold…" : "Holding its time…",
+    success: (x) => (
+      putSandbox(s.environmentId, x),
+      held
+        ? { title: `${s.name}'s time runs down again` }
+        : { title: `${s.name}'s time is held`, description: `Nothing runs down until you release it, or after ${minutesLabel(Math.round((x.timer?.holdIdleMs ?? 3_600_000) / 60_000))} without requests (sandbox.hold_idle).` }
+    ),
+    error: held ? "Couldn't release the hold" : "Couldn't hold its time",
   });
 }
 
@@ -150,13 +175,15 @@ export function sandboxMenu(s: Sandbox, open: (tab: "terminal" | "run" | "info" 
       ? { kind: "item", label: "Resume", icon: Play, onSelect: () => void resumeSandbox(s).catch(() => {}) }
       : { kind: "item", label: "Pause", icon: Pause, disabled: c.pause, onSelect: () => void pauseSandbox(s).catch(() => {}) },
     { kind: "item", label: "Snapshot", icon: Camera, disabled: c.snapshot, onSelect: () => void snapshotSandbox(s) },
+    { kind: "item", label: "Keep alive", icon: HeartPulse, disabled: c.extend, onSelect: () => void keepAliveSandbox(s).catch(() => {}) },
     {
       kind: "submenu",
-      label: "Extend timeout",
+      label: "Add time",
       icon: Clock,
       disabled: c.extend || (extend.length ? false : "No choices in ui.sandboxes.extend_minutes"),
-      items: extend.map((m): MenuEntry => ({ kind: "item", label: `${minutesLabel(m)} from now`, onSelect: () => void extendSandbox(s, m).catch(() => {}) })),
+      items: extend.map((m): MenuEntry => ({ kind: "item", label: `Add ${minutesLabel(m)}`, onSelect: () => void addSandboxTime(s, m).catch(() => {}) })),
     },
+    { kind: "item", label: s.timer?.holdEndsAt ? "Release hold" : "Hold time", icon: Hand, disabled: c.extend, onSelect: () => void toggleHold(s).catch(() => {}) },
     { kind: "separator" },
     { kind: "item", label: "Copy ID", icon: Copy, onSelect: () => copy(s.id, "Sandbox ID") },
     { kind: "separator" },

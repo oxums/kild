@@ -240,6 +240,8 @@ func (b *sshBackend) Workload(ctx context.Context, t *sshgw.Target) (*terminal.W
 		if err != nil {
 			return nil, b.s.sshErr(err)
 		}
+		// An SSH session is attached until its connection ends: nothing runs down meanwhile (D151).
+		context.AfterFunc(ctx, b.s.sbx().Attach(t.ResourceID))
 		return wl, nil
 	}
 	head, err := b.s.st.GetRevision(ctx, t.EnvID, 0)

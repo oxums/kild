@@ -32,7 +32,7 @@ func (m *Manager) Stop() {
 }
 
 // recover settles what a server restart interrupted: a start never finished,
-// a pause or resume whose answer was lost.
+// a pause or resume whose answer was lost, terminals that were attached.
 func (m *Manager) recover(ctx context.Context) {
 	recs, err := all[record](ctx, m.st, KindSandbox, nil)
 	if err != nil {
@@ -40,6 +40,12 @@ func (m *Manager) recover(ctx context.Context) {
 		return
 	}
 	for _, rec := range recs {
+		if rec.Clock.Attached { // its sessions ended with the server: as if the last one just left
+			rec.Clock = settleAttached(rec.Clock, m.o.Now(), setHoldIdle.Get(m.cfg, rec.env().chain()))
+			if err := m.save(ctx, rec); err != nil {
+				m.log.Warn("sandbox: settling its terminals after a restart", "sandbox", rec.ID, "err", err)
+			}
+		}
 		switch rec.State {
 		case StateCreating:
 			rec.State, rec.Message = StateFailed, "The server restarted while it was starting. Delete it and create it again."
@@ -57,7 +63,8 @@ func (m *Manager) recover(ctx context.Context) {
 	}
 }
 
-// Reap pauses or deletes sandboxes past their timeout, and deletes paused ones past sandbox.paused_retention.
+// Reap pauses or deletes sandboxes whose time ran out (base and extra at 0,
+// while ticking), and deletes paused ones past sandbox.paused_retention.
 func (m *Manager) Reap(ctx context.Context) {
 	recs, err := all[record](ctx, m.st, KindSandbox, nil)
 	if err != nil {
@@ -75,7 +82,7 @@ func (m *Manager) Reap(ctx context.Context) {
 			if keep := setPausedRetention.Get(m.cfg, chain); keep > 0 && now.Sub(*rec.PausedAt) > keep {
 				m.reap(ctx, rec.ID, "delete", "paused longer than sandbox.paused_retention")
 			}
-		case rec.State != StatePaused && rec.State != StatePausing && rec.State != StateResuming && rec.State != StateCreating && now.After(rec.TimeoutAt):
+		case rec.State != StateCreating && m.timedOut(rec, now):
 			action := setTimeoutAction.Get(m.cfg, chain)
 			if action == "pause" && (rec.State != StateRunning || !m.checkpoints(ctx, rec.Backend)) {
 				action = "delete" // nothing to save, or a backend that cannot
@@ -100,4 +107,10 @@ func (m *Manager) reap(ctx context.Context, id, action, why string) {
 		return
 	}
 	m.log.Info("sandbox: timeout", "sandbox", id, "action", action, "why", why)
+}
+
+// timedOut: rec's time ran out while ticking (not held, no session attached, not paused).
+func (m *Manager) timedOut(rec *record, now time.Time) bool {
+	m.show(rec, now)
+	return rec.Timer.State == TimerTicking && rec.Timer.LeftMs <= 0
 }

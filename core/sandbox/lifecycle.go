@@ -91,7 +91,7 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 	if err != nil {
 		return nil, err
 	}
-	rec.TimeoutAt = now.Add(ttl)
+	rec.Clock = clock{BaseMs: ttl.Milliseconds(), BaseLeftMs: ttl.Milliseconds(), At: now}
 	err = m.st.Tx(ctx, func(tx store.Tx) error {
 		have, err := all[record](ctx, tx, KindSandbox, []string{env.ID})
 		if err != nil {
@@ -161,6 +161,9 @@ func (m *Manager) boot(rec *record, env map[string]string, timeout time.Duration
 		}()
 		unlock := m.lock(rec.ID)
 		defer unlock()
+		pw := m.watchPull(rec)
+		defer m.endPull(rec.ID)
+		began := m.o.Now()
 		err := m.start(ctx, rec, env)
 		if ctx.Err() == context.Canceled && errors.Is(err, context.Canceled) {
 			return // deleted while starting: Delete cleans up
@@ -169,6 +172,8 @@ func (m *Manager) boot(rec *record, env map[string]string, timeout time.Duration
 			rec.State, rec.Message = StateFailed, failMessage(err, timeout)
 		} else {
 			rec.State, rec.Message = StateRunning, ""
+			st, pulled := pw.t.State()
+			rec.BootMs, rec.PullMs = bootTimes(m.o.Now().Sub(began), st, pulled)
 		}
 		if err := m.save(context.WithoutCancel(ctx), rec); err != nil {
 			m.log.Warn("sandbox: saving state", "sandbox", rec.ID, "err", err)
@@ -262,6 +267,7 @@ func (m *Manager) start(ctx context.Context, rec *record, env map[string]string)
 // pull or a restore can take a while), or says why it stopped.
 func (m *Manager) waitRunning(ctx context.Context, c containerv1connect.ContainerServiceClient, rec *record, w *containerv1.Workload) error {
 	for every := setStartPoll.Get(m.cfg, rec.env().chain()); ; {
+		m.observePull(rec, w)
 		switch w.GetState() {
 		case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
 			return nil
@@ -315,6 +321,7 @@ func (m *Manager) pause(ctx context.Context, rec *record) error {
 	if err != nil {
 		return backendErr("pause", rec.Backend, err)
 	}
+	rec.Clock = m.clockAt(rec, m.o.Now()) // its time stops running down from here
 	rec.State, rec.Message = StatePausing, "Saving its memory and files"
 	if err := m.save(ctx, rec); err != nil {
 		return err
@@ -331,7 +338,8 @@ func (m *Manager) pause(ctx context.Context, rec *record) error {
 	return m.save(context.WithoutCancel(ctx), rec)
 }
 
-// Resume restores a paused sandbox where it left off, with a fresh timeout.
+// Resume restores a paused sandbox where it left off, with its base time
+// refilled (timeoutSeconds > 0 sets a new base length first); extra time stays.
 func (m *Manager) Resume(ctx context.Context, id string, timeoutSeconds int) (*Sandbox, error) {
 	unlock := m.lock(id)
 	defer unlock()
@@ -343,8 +351,15 @@ func (m *Manager) Resume(ctx context.Context, id string, timeoutSeconds int) (*S
 	if err != nil {
 		return nil, err
 	}
+	refill := func() {
+		rec.Clock = m.clockAt(rec, m.o.Now())
+		if timeoutSeconds > 0 {
+			rec.Clock.BaseMs = ttl.Milliseconds()
+		}
+		rec.Clock.BaseLeftMs = rec.Clock.BaseMs
+	}
 	if rec.State == StateRunning {
-		rec.TimeoutAt = m.o.Now().UTC().Add(ttl)
+		refill()
 		return &rec.Sandbox, m.save(ctx, rec)
 	}
 	if rec.State != StatePaused {
@@ -372,12 +387,12 @@ func (m *Manager) Resume(ctx context.Context, id string, timeoutSeconds int) (*S
 	if _, err := c.DeleteCheckpoint(ctx, connect.NewRequest(&containerv1.DeleteCheckpointRequest{CheckpointId: rec.Checkpoint})); err != nil {
 		m.log.Warn("sandbox: deleting its pause checkpoint", "sandbox", rec.ID, "checkpoint", rec.Checkpoint, "err", err)
 	}
+	refill() // still resuming: nothing ran down while it was paused
 	rec.State, rec.Message, rec.Checkpoint, rec.PausedAt = StateRunning, "", "", nil
-	rec.TimeoutAt = m.o.Now().UTC().Add(ttl)
 	return &rec.Sandbox, m.save(context.WithoutCancel(ctx), rec)
 }
 
-// SetTimeout moves the deadline to now + seconds (E2B setTimeout).
+// SetTimeout makes seconds its base length and refills the base (E2B setTimeout); extra time stays.
 func (m *Manager) SetTimeout(ctx context.Context, id string, seconds int) (*Sandbox, error) {
 	unlock := m.lock(id)
 	defer unlock()
@@ -389,7 +404,8 @@ func (m *Manager) SetTimeout(ctx context.Context, id string, seconds int) (*Sand
 	if err != nil {
 		return nil, err
 	}
-	rec.TimeoutAt = m.o.Now().UTC().Add(ttl)
+	rec.Clock = m.clockAt(rec, m.o.Now())
+	rec.Clock.BaseMs, rec.Clock.BaseLeftMs = ttl.Milliseconds(), ttl.Milliseconds()
 	return &rec.Sandbox, m.save(ctx, rec)
 }
 

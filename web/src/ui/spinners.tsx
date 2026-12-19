@@ -6,8 +6,10 @@
 //   beacon → staging a change, lenticular → listing, vault → variables,
 //   knot → logs. umbra is spare. The pixel ones' films are in ui.css.
 // All draw in currentColor and take a pixel size.
+import { motion } from "motion/react";
 import type { CSSProperties } from "react";
 import { cn } from "@/lib/cn";
+import { useSetting } from "@/settings/store";
 import "./ui.css";
 
 export type PixelKind = "stencil" | "beacon" | "lenticular" | "vault" | "knot" | "umbra";
@@ -66,21 +68,47 @@ export function SpinnerAtom({ size = 16, className }: P) {
   );
 }
 
-export function SpinnerTrace({ size = 16, className }: P) {
+/**
+ * With progress (0–1) the dash becomes a determinate bar running clockwise around the square
+ * from its top-left corner (an image download); without it, it is loading.dev's spinning trace.
+ */
+export function SpinnerTrace({ size = 16, className, progress }: P & { progress?: number }) {
   return (
     <svg aria-hidden className={cn("ld-trace", className)} style={sz(size)} fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 20 20">
       <rect height="17.5" rx="4" width="17.5" x="1.25" y="1.25" opacity="0.2" />
-      <rect
-        className="ld-trace-spin"
-        height="17.5"
-        rx="4"
-        width="17.5"
-        x="1.25"
-        y="1.25"
-        strokeDasharray="16 47.132741228718345"
-        strokeLinecap="round"
-      />
+      {progress === undefined ? (
+        <rect
+          className="ld-trace-spin"
+          height="17.5"
+          rx="4"
+          width="17.5"
+          x="1.25"
+          y="1.25"
+          strokeDasharray="16 47.132741228718345"
+          strokeLinecap="round"
+        />
+      ) : (
+        <TraceBar progress={progress} />
+      )}
     </svg>
+  );
+}
+
+/** Grows in from empty, then glides linearly to each reading (constant motion reads as steady progress). */
+function TraceBar({ progress }: { progress: number }) {
+  const glide = useSetting("ui.pull.bar_glide");
+  return (
+    <motion.rect
+      height="17.5"
+      rx="4"
+      width="17.5"
+      x="1.25"
+      y="1.25"
+      strokeLinecap="round"
+      initial={{ pathLength: 0 }}
+      animate={{ pathLength: Math.min(1, Math.max(0, progress)) }}
+      transition={{ type: "tween", ease: "linear", duration: glide / 1000 }}
+    />
   );
 }
 

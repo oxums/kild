@@ -88,6 +88,23 @@ func newPullTracker(d *domain.Deployment, image string) *pullTracker {
 	return &pullTracker{st: PullState{DeploymentID: d.ID, ResourceID: d.ResourceID, Image: image, EtaMs: -1}}
 }
 
+// PullTracker folds one workload's pull reports for callers outside the
+// engine: a starting sandbox (core/sandbox), whose id is the ResourceID.
+type PullTracker struct{ t *pullTracker }
+
+// NewPullTracker tracks the pull of image by resourceID.
+func NewPullTracker(resourceID, image string) *PullTracker {
+	return &PullTracker{newPullTracker(&domain.Deployment{ResourceID: resourceID}, image)}
+}
+
+// Observe folds a report at now (window: the speed's time constant) and returns the phase before and after.
+func (p *PullTracker) Observe(now time.Time, window time.Duration, ps ...*containerv1.ImagePull) (was, is string) {
+	return p.t.observe(now, window, ps)
+}
+
+// State returns the current state; ok is false until a backend reported a pull.
+func (p *PullTracker) State() (PullState, bool) { return p.t.state() }
+
 // state returns the current state; ok is false until a backend reported a pull.
 func (t *pullTracker) state() (PullState, bool) {
 	t.mu.Lock()

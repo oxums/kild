@@ -36,7 +36,10 @@ export const busy = (s: SandboxState) => s === "creating" || s === "pausing" || 
 
 /** Time left until the timeout, as "58m 12s", "2h 05m", or "timing out" once past. */
 export function timeLeft(timeoutAt: string, now: number): { ms: number; text: string } {
-  const ms = Date.parse(timeoutAt) - now;
+  return leftText(Date.parse(timeoutAt) - now);
+}
+
+function leftText(ms: number): { ms: number; text: string } {
   if (!(ms > 0)) return { ms: 0, text: "timing out" };
   const s = Math.floor(ms / 1000);
   if (s < 60) return { ms, text: `${s}s` };
@@ -116,3 +119,37 @@ export function messageParts(text: string): { text: string; command?: true }[] {
   flush();
   return out;
 }
+
+/**
+ * A sandbox's time left at `now` (D151): it counts down only while its timer ticks; otherwise
+ * it stands at what is left, with why ("Terminal attached", "Held, resumes after 1 hour
+ * without requests"). An older server without a timer always ticks.
+ */
+export function sandboxLeft(s: Pick<Sandbox, "timeoutAt" | "timer">, now: number): { ms: number; text: string; why?: string } {
+  const t = s.timer;
+  if (!t || t.state === "ticking") return timeLeft(s.timeoutAt, now);
+  const why =
+    t.state === "terminal" ? "Terminal attached" : t.state === "held" ? `Held, resumes after ${minutesLabel(Math.max(1, Math.round(t.holdIdleMs / 60_000)))} without requests` : "Paused";
+  return { ...leftText(t.leftMs), why };
+}
+
+/** "Added 10 min" or, past sandbox.extra_max, what was really added. */
+export function addedLabel(r: { addedMs: number; clipped: boolean; maxMs: number }, asked: number): string {
+  const added = minutesLabel(Math.round(r.addedMs / 60_000));
+  if (!r.clipped) return `Added ${minutesLabel(asked)}`;
+  const most = minutesLabel(Math.round(r.maxMs / 60_000));
+  return r.addedMs > 0 ? `Added ${added}, not ${minutesLabel(asked)}: added time stops at ${most} (sandbox.extra_max)` : `Nothing added: it already has the most added time, ${most} (sandbox.extra_max)`;
+}
+
+/** Base and added time left at `now`: added time runs down first (D151). Relative to timeoutAt, so clock skew cancels out. */
+export function timeSplit(s: Pick<Sandbox, "timeoutAt" | "timer">, now: number): { baseMs: number; extraMs: number } | undefined {
+  const t = s.timer;
+  if (!t) return undefined;
+  const left = sandboxLeft(s, now).ms;
+  const used = Math.max(0, t.leftMs - left);
+  const extraMs = Math.max(0, t.extraLeftMs - used);
+  return { baseMs: Math.max(0, left - extraMs), extraMs };
+}
+
+/** "20m 00s"; "0s" when none is left. */
+export const spanText = (ms: number) => (ms > 0 ? leftText(ms).text : "0s");

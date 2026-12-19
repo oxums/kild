@@ -178,8 +178,8 @@ func TestLifecycle(t *testing.T) {
 	if sb.State != sandbox.StateRunning || sb.Backend != w.cont || !sb.CanCheckpoint || sb.Network != sandbox.NetIsolated || sb.Image != "cr.hf.co/lu2000luk/boxes:base-alpine" {
 		t.Fatalf("created: %+v", sb)
 	}
-	if sb.TimeoutAt.Sub(w.now) != time.Hour {
-		t.Fatalf("timeout %s, want the default hour", sb.TimeoutAt.Sub(w.now))
+	if sb.TimeoutAt.Sub(w.now) != 20*time.Minute {
+		t.Fatalf("timeout %s, want the default 20 minutes", sb.TimeoutAt.Sub(w.now))
 	}
 
 	res, err := w.m.Run(ctx, sb.ID, sandbox.SandboxExec{Command: "echo hello"})

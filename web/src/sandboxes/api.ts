@@ -5,11 +5,11 @@
 // uses ./mock.ts, loaded on first use.
 import { toApiError } from "@/api/http";
 import * as sdk from "@/gen/api/sdk.gen";
-import type { ListeningPort, PortExpose, Sandbox, SandboxCreate, SandboxExec, SandboxExecResult, SandboxPort, SandboxPortExposed, SandboxPortList, SandboxSnapshot } from "@/gen/api/types.gen";
+import type { ListeningPort, PortExpose, Sandbox, SandboxCreate, SandboxExec, SandboxExecResult, SandboxPort, SandboxPortExposed, SandboxPortList, SandboxSnapshot, TimeAdded, Timer } from "@/gen/api/types.gen";
 import type { SandboxMetrics } from "@/gen/api/types.gen";
 import { arr, backendOf, o } from "@/traces/http";
 
-export type { ListeningPort, PortExpose, Sandbox, SandboxCreate, SandboxExec, SandboxExecResult, SandboxPort, SandboxPortExposed, SandboxPortList, SandboxSnapshot };
+export type { ListeningPort, PortExpose, Sandbox, SandboxCreate, SandboxExec, SandboxExecResult, SandboxPort, SandboxPortExposed, SandboxPortList, SandboxSnapshot, TimeAdded, Timer };
 export type SandboxState = Sandbox["state"];
 export type { SandboxMetrics };
 export type SandboxMetricsRange = "1m" | "5m" | "10m" | "30m" | "1h";
@@ -29,6 +29,11 @@ export interface SandboxesApi {
   pause(id: string): Promise<Sandbox>;
   resume(id: string, timeoutSeconds?: number): Promise<Sandbox>;
   setTimeout(id: string, timeoutSeconds: number): Promise<Sandbox>;
+  /** Its timeout (D151): refill the base, add extra time (capped by sandbox.extra_max), hold it, release the hold. */
+  keepAlive(id: string): Promise<Sandbox>;
+  addTime(id: string, seconds: number): Promise<TimeAdded>;
+  hold(id: string): Promise<Sandbox>;
+  release(id: string): Promise<Sandbox>;
   run(id: string, body: SandboxExec): Promise<SandboxExecResult>;
   /** Streams a command's output; resolves when it ended. Abort the signal to stop waiting. */
   stream(id: string, body: SandboxExec, onChunk: (c: ExecChunk) => void, signal?: AbortSignal): Promise<void>;
@@ -69,6 +74,10 @@ const live: SandboxesApi = {
   pause: async (id) => (await sdk.pauseSandbox({ ...o, path: { id } })).data,
   resume: async (id, timeoutSeconds) => (await sdk.resumeSandbox({ ...o, path: { id }, body: { timeoutSeconds } })).data,
   setTimeout: async (id, timeoutSeconds) => (await sdk.setSandboxTimeout({ ...o, path: { id }, body: { timeoutSeconds } })).data,
+  keepAlive: async (id) => (await sdk.keepSandboxAlive({ ...o, path: { id } })).data,
+  addTime: async (id, seconds) => (await sdk.addSandboxTime({ ...o, path: { id }, body: { seconds } })).data,
+  hold: async (id) => (await sdk.holdSandbox({ ...o, path: { id } })).data,
+  release: async (id) => (await sdk.releaseSandbox({ ...o, path: { id } })).data,
   run: async (id, body) => (await sdk.execSandbox({ ...o, path: { id }, body })).data,
   async stream(id, body, onChunk, signal) {
     let res: Response;

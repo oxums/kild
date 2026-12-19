@@ -57,6 +57,16 @@ func (s *Server) newEngine() *deploy.Engine {
 // publishPull sends a starting deployment's image pull to env.<id> watchers
 // (ephemeral, kind "deployment.pull", typed kild.live.v1.ImagePull).
 func (s *Server) publishPull(envID string, p deploy.PullState) {
+	s.bus.PublishEphemeral(domain.Event{Topic: domain.TopicEnv(envID), Kind: "deployment.pull", SubjectID: p.DeploymentID, Time: time.Now(), Data: livePull(p)})
+}
+
+// publishSandboxPull sends a starting sandbox's image pull to env.<id> watchers
+// (ephemeral, kind "sandbox.pull", typed kild.live.v1.ImagePull with resourceId the sandbox's id).
+func (s *Server) publishSandboxPull(envID string, p deploy.PullState) {
+	s.bus.PublishEphemeral(domain.Event{Topic: domain.TopicEnv(envID), Kind: "sandbox.pull", SubjectID: p.ResourceID, Time: time.Now(), Data: livePull(p)})
+}
+
+func livePull(p deploy.PullState) *livev1.ImagePull {
 	out := &livev1.ImagePull{DeploymentId: p.DeploymentID, ResourceId: p.ResourceID, Image: p.Image, Phase: p.Phase,
 		DoneBytes: p.DoneBytes, TotalBytes: p.TotalBytes, LayersUnknown: uint32(max(p.LayersUnknown, 0)), BytesPerSec: p.BytesPerSec, EtaMs: p.EtaMs, //nolint:gosec // a layer count
 		StartedAtMs: p.StartedAt.UnixMilli(), Cached: p.Cached, Error: p.Error, Reason: p.Reason}
@@ -66,7 +76,7 @@ func (s *Server) publishPull(envID string, p deploy.PullState) {
 	for _, l := range p.Layers {
 		out.Layers = append(out.Layers, &livev1.PullLayer{Id: l.ID, Status: l.Status, Current: l.Current, Total: l.Total})
 	}
-	s.bus.PublishEphemeral(domain.Event{Topic: domain.TopicEnv(envID), Kind: "deployment.pull", SubjectID: p.DeploymentID, Time: time.Now(), Data: out})
+	return out
 }
 
 // createDeployment starts a deployment of one resource of a revision (inside tx).

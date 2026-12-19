@@ -5,7 +5,8 @@ package api
 // streamed as NDJSON, or a live terminal on the shell's WebSocket protocol),
 // files (the Files API with the sandbox id), pause/resume, snapshots and
 // starting from one, timeouts. Live: sandbox.updated, sandbox.deleted,
-// sandbox.snapshot.updated and sandbox.snapshot.deleted on env.<id>.
+// sandbox.snapshot.updated and sandbox.snapshot.deleted on env.<id>, and the
+// image pull of a starting sandbox as ephemeral sandbox.pull events.
 
 import (
 	"context"
@@ -28,6 +29,14 @@ import (
 
 func (s *Server) sbx() *sandbox.Manager { return s.sandboxes }
 
+// sbTimerDoc documents a sandbox's timeout (D151) on the operations that change it.
+const sbTimerDoc = "A sandbox's time is two buckets (timer): base, refilled to its base length by keep_alive, every command and the last terminal leaving; and extra, added with timeout/add and used up first. " +
+	"Nothing runs down while a terminal or SSH session is attached, while it is held, or while it is paused; when both reach 0, sandbox.timeout_action happens."
+
+// sbPullDoc documents a starting sandbox's pull on the operations that return it.
+const sbPullDoc = "A sandbox that is starting (state creating) carries `pull`, its image pull when the backend reports one: phase, bytes done and total, per-layer progress, a smoothed speed (sandbox.pull.speed_window) and the time left. " +
+	"Live updates of it are `sandbox.pull` events (typed `kild.live.v1.ImagePull`, resourceId = the sandbox id, ephemeral, at most every sandbox.pull.publish_interval) on the `env.<id>` topic of GET /v1/live and /v1/live/stream."
+
 // SandboxList is an environment's sandboxes.
 type SandboxList struct {
 	Items    []*sandbox.Sandbox `json:"items"`
@@ -49,6 +58,7 @@ func (s *Server) sandboxAccess(ctx context.Context, p *auth.Principal, act authz
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	s.sbx().Touch(ctx, sb) // a request keeps a hold (sandbox.hold_idle)
 	return sb, e, pr, nil
 }
 
@@ -63,7 +73,8 @@ func (s *Server) registerSandboxes() {
 				return nil, nil
 			}
 			return deploy.EgressPolicy(ctx, projectID, envID, nil)
-		}})
+		},
+		Pull: s.publishSandboxPull})
 	s.sandboxes = m
 	s.registerSandboxPorts(m) // exposed ports (ops_sandbox_ports.go)
 	tags := []string{"Sandboxes"}
@@ -71,7 +82,8 @@ func (s *Server) registerSandboxes() {
 	type snapOut struct{ Body *sandbox.SandboxSnapshot }
 
 	huma.Register(s.api, huma.Operation{OperationID: "list-sandboxes", Method: http.MethodGet, Path: "/v1/environments/{id}/sandboxes", Tags: tags,
-		Summary: "List sandboxes", Description: "Newest first, with their live state (one query, one backend call). Live: sandbox.updated and sandbox.deleted on env.<id>."},
+		Summary: "List sandboxes", Description: "Newest first, with their live state (one query, one backend call). Live: sandbox.updated and sandbox.deleted on env.<id>. " +
+			sbPullDoc},
 		func(ctx context.Context, in *idPath) (*struct{ Body SandboxList }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -115,7 +127,8 @@ func (s *Server) registerSandboxes() {
 			return &sbOut{sb}, nil
 		})
 
-	huma.Register(s.api, huma.Operation{OperationID: "get-sandbox", Method: http.MethodGet, Path: "/v1/sandboxes/{id}", Tags: tags, Summary: "Get a sandbox"},
+	huma.Register(s.api, huma.Operation{OperationID: "get-sandbox", Method: http.MethodGet, Path: "/v1/sandboxes/{id}", Tags: tags, Summary: "Get a sandbox",
+		Description: sbPullDoc + " `bootMs` is how long its start took without the pull, `pullMs` how long the pull took."},
 		func(ctx context.Context, in *idPath) (*sbOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -163,7 +176,7 @@ func (s *Server) registerSandboxes() {
 	type timeoutIn struct {
 		ID   string `path:"id"`
 		Body struct {
-			TimeoutSeconds int `json:"timeoutSeconds,omitempty" minimum:"0" doc:"From now. 0: sandbox.timeout."`
+			TimeoutSeconds int `json:"timeoutSeconds,omitempty" minimum:"0" doc:"Its new base length (timer.baseMs), refilled now. 0: on resume, keep its base length; on timeout, sandbox.timeout."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "pause-sandbox", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/pause", Tags: tags,
@@ -183,7 +196,7 @@ func (s *Server) registerSandboxes() {
 			return &sbOut{sb}, nil
 		})
 	huma.Register(s.api, huma.Operation{OperationID: "resume-sandbox", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/resume", Tags: tags,
-		Summary: "Resume a sandbox", Description: "Restores a paused sandbox where it left off and gives it a new timeout. On a running one it only sets the timeout (E2B connect)."},
+		Summary: "Resume a sandbox", Description: "Restores a paused sandbox where it left off and refills its base time (timeoutSeconds sets a new base length first; extra time stays). On a running one it only refills it (E2B connect)."},
 		func(ctx context.Context, in *timeoutIn) (*sbOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -199,7 +212,7 @@ func (s *Server) registerSandboxes() {
 			return &sbOut{sb}, nil
 		})
 	huma.Register(s.api, huma.Operation{OperationID: "set-sandbox-timeout", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/timeout", Tags: tags,
-		Summary: "Set a sandbox's timeout", Description: "Its timeout becomes now + timeoutSeconds (at most sandbox.timeout_max), shorter or longer (E2B setTimeout)."},
+		Summary: "Set a sandbox's timeout", Description: "timeoutSeconds becomes its base length (at most sandbox.timeout_max), shorter or longer, and the base refills to it (E2B setTimeout). Time added with timeout/add stays. " + sbTimerDoc},
 		func(ctx context.Context, in *timeoutIn) (*sbOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -209,6 +222,81 @@ func (s *Server) registerSandboxes() {
 				return nil, s.fail(err)
 			}
 			sb, err := m.SetTimeout(ctx, in.ID, in.Body.TimeoutSeconds)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &sbOut{sb}, nil
+		})
+
+	huma.Register(s.api, huma.Operation{OperationID: "keep-sandbox-alive", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/keep_alive", Tags: tags,
+		Summary: "Keep a sandbox alive", Description: "Refills its base time to its base length (timer.baseMs); its extra time stays. Commands and the last terminal leaving do the same. " + sbTimerDoc},
+		func(ctx context.Context, in *idPath) (*sbOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			sb, err := m.KeepAlive(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &sbOut{sb}, nil
+		})
+	type addIn struct {
+		ID   string `path:"id"`
+		Body struct {
+			Seconds int `json:"seconds" minimum:"1" doc:"Time to add to its extra time, e.g. 600 for 10 minutes."`
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "add-sandbox-time", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/timeout/add", Tags: tags,
+		Summary: "Add time to a sandbox",
+		Description: "Adds seconds to its extra time, which runs down before its base time and is never refilled. Extra time never passes sandbox.extra_max: " +
+			"past it the addition is cut, and the answer says so (clipped, addedMs). " + sbTimerDoc},
+		func(ctx context.Context, in *addIn) (*struct{ Body *sandbox.TimeAdded }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			out, err := m.AddTime(ctx, in.ID, in.Body.Seconds)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body *sandbox.TimeAdded }{out}, nil
+		})
+	huma.Register(s.api, huma.Operation{OperationID: "hold-sandbox", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/hold", Tags: tags,
+		Summary: "Hold a sandbox's time",
+		Description: "Stops its time running down (timer.state held) until DELETE /v1/sandboxes/{id}/hold, or until sandbox.hold_idle passes with no API request touching the sandbox " +
+			"(timer.holdEndsAt); then it runs down again from where it was. Every request on the sandbox (get, commands, files, ports, terminal) counts as activity. " + sbTimerDoc},
+		func(ctx context.Context, in *idPath) (*sbOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			sb, err := m.Hold(ctx, in.ID)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &sbOut{sb}, nil
+		})
+	huma.Register(s.api, huma.Operation{OperationID: "release-sandbox", Method: http.MethodDelete, Path: "/v1/sandboxes/{id}/hold", Tags: tags,
+		Summary: "Release a sandbox's hold", Description: "Its time runs down again from where it was. Releasing one that is not held changes nothing. " + sbTimerDoc},
+		func(ctx context.Context, in *idPath) (*sbOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			sb, err := m.Release(ctx, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -389,6 +477,18 @@ func (s *Server) serveSandboxTerminal(w http.ResponseWriter, r *http.Request) {
 	params := terminal.ParseSocket(r)
 	ctx := r.Context()
 	p := principalFrom(ctx)
+	// Nothing runs down while the terminal is attached (D151); counted once access is checked.
+	var release func()
+	attach := func() {
+		if release == nil {
+			release = s.sbx().Attach(id)
+		}
+	}
+	defer func() {
+		if release != nil {
+			release()
+		}
+	}()
 	unauth := &terminal.Problem{Status: 401, Code: "unauthenticated", Title: "Not signed in", Detail: "Sign in again, then reopen the terminal."}
 	resume := func(sid string) (*terminal.Session, error) {
 		if p == nil {
@@ -404,6 +504,7 @@ func (s *Server) serveSandboxTerminal(w http.ResponseWriter, r *http.Request) {
 		if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, id); err != nil {
 			return nil, s.shellErr(err)
 		}
+		attach()
 		return ses, nil
 	}
 	open := func(ctx context.Context) (*terminal.Session, error) {
@@ -418,6 +519,7 @@ func (s *Server) serveSandboxTerminal(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return nil, s.shellErr(err)
 		}
+		attach()
 		return s.access.terms.Start(ctx, terminal.StartParams{Owner: p.User.ID, OwnerName: p.User.Name, EnvID: e.ID, ProjectID: pr.ID, ResourceID: id,
 			ResName: sb.Name, Workload: wl, Chain: accessChain(e, pr), Cols: params.Cols, Rows: params.Rows, Source: "web", AuditCtx: context.WithoutCancel(ctx),
 			Shell: sandbox.SetShell.Get(s.cfg, accessChain(e, pr))})

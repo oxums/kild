@@ -20,11 +20,12 @@ import { Button } from "@/ui/button";
 import { EmptyState } from "@/ui/empty-state";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
-import { SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
+import { SpinnerClassic } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
 import { CommandLine } from "@/screens/doctor-parts";
 import { SettingText } from "@/settings/SettingLink";
 import { resumeSandbox } from "./actions";
+import { BootLine, BootSpinner } from "./Booting";
 import { sandboxesApi, type Sandbox, type SandboxMetricsRange } from "./api";
 import { messageParts } from "./logic";
 import { append, emptySeries, fromApi, metricsView, share, windowed, type SbSeries } from "./metrics";
@@ -65,8 +66,9 @@ export function SandboxMetrics({ s }: { s: Sandbox }) {
   if (view.kind === "booting")
     return (
       <Centered>
-        <SpinnerTrace size={28} className="text-building" />
+        <BootSpinner s={s} size={28} />
         <div className="text-[13px] text-fg-muted">Booting {s.name}…</div>
+        <BootLine s={s} />
         <div className="max-w-80 text-2xs text-pretty text-fg-subtle">Metrics start with its first reading once it runs.</div>
       </Centered>
     );

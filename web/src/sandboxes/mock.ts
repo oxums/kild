@@ -207,6 +207,36 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
       s.timeoutAt = ttl(seconds);
       return save(s);
     },
+    // shortcut: the mock keeps only timeoutAt and a hold flag, not base and extra buckets; the server's are tested in core/sandbox.
+    async keepAlive(id) {
+      await wait();
+      const s = find(id);
+      s.timeoutAt = new Date(Math.max(Date.parse(s.timeoutAt), Date.now() + 20 * 60_000)).toISOString();
+      return save(s);
+    },
+    async addTime(id, seconds) {
+      await wait();
+      const s = find(id);
+      const maxMs = 24 * HOUR;
+      const addedMs = Math.min(seconds * 1000, maxMs);
+      s.timeoutAt = new Date(Date.parse(s.timeoutAt) + addedMs).toISOString();
+      return { sandbox: save(s), leftMs: Date.parse(s.timeoutAt) - Date.now(), addedMs, clipped: addedMs < seconds * 1000, maxMs };
+    },
+    async hold(id) {
+      await wait();
+      const s = find(id);
+      const leftMs = Math.max(0, Date.parse(s.timeoutAt) - Date.now());
+      const at = new Date().toISOString();
+      s.timer = { state: "held", baseMs: 20 * 60_000, baseLeftMs: leftMs, extraLeftMs: 0, leftMs, at, holdEndsAt: new Date(Date.now() + HOUR).toISOString(), holdIdleMs: HOUR };
+      return save(s);
+    },
+    async release(id) {
+      await wait();
+      const s = find(id);
+      if (s.timer) s.timeoutAt = new Date(Date.now() + s.timer.leftMs).toISOString();
+      s.timer = undefined;
+      return save(s);
+    },
     async run(id, body: SandboxExec): Promise<SandboxExecResult> {
       await wait();
       const s = running(id);

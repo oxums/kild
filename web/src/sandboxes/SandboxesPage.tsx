@@ -3,12 +3,13 @@
 // a Run view or its details, and the snapshots new sandboxes start from.
 // Every row has a context menu with the primary actions; every action is
 // also a button. Booting shows loading.dev's trace spinner (CLAUDE.md).
-import { Boxes, Camera, ChartSpline, Clock, Copy, Info, KeyRound, MoreHorizontal, Plug, Pause, Play, Plus, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { Boxes, Camera, ChartSpline, Clock, Copy, Hand, HeartPulse, Info, KeyRound, MoreHorizontal, Plug, Pause, Play, Plus, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { ago, bytes } from "@/lib/format";
+import { bootTime } from "@/lib/pull-format";
 import { cn } from "@/lib/cn";
-import { useSpring } from "@/lib/motion";
+import { useReduce, useSpring } from "@/lib/motion";
 import { CommandLine } from "@/screens/doctor-parts";
 import { SettingText } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
@@ -19,16 +20,17 @@ import { DropdownMenu } from "@/ui/dropdown";
 import { EmptyState } from "@/ui/empty-state";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Skeleton } from "@/ui/skeleton";
-import { SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
+import { SpinnerClassic } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import type { Sandbox, SandboxSnapshot } from "./api";
-import { copy, deleteSandbox, extendSandbox, pauseSandbox, resumeSandbox, sandboxMenu, snapshotMenu, snapshotSandbox } from "./actions";
+import { addSandboxTime, copy, deleteSandbox, keepAliveSandbox, pauseSandbox, resumeSandbox, sandboxMenu, snapshotMenu, snapshotSandbox, toggleHold } from "./actions";
+import { BootLine, BootSpinner } from "./Booting";
 import { CreateDialog } from "./CreateDialog";
 import { EmptySnapshots } from "./EmptySnapshots";
 import { FixCard } from "@/fixes/FixHint";
 import { useFixHint } from "@/fixes/api";
-import { busy, can, messageParts, minutesLabel, parseMinutes, sandboxTone, stateLabel, timeLeft } from "./logic";
+import { busy, can, messageParts, minutesLabel, parseMinutes, sandboxLeft, sandboxTone, spanText, stateLabel, timeSplit } from "./logic";
 import { useSandboxes, useSandboxesLive, useSandboxSnapshots } from "./queries";
 import { PortsView } from "./PortsView";
 import { RunView } from "./RunView";
@@ -50,7 +52,7 @@ function useNow(tick: number) {
 }
 
 function StateMark({ s }: { s: Sandbox }) {
-  if (s.state === "creating") return <SpinnerTrace size={14} className="text-building" />;
+  if (s.state === "creating") return <BootSpinner s={s} size={14} />;
   if (busy(s.state)) return <SpinnerClassic size={14} className={toneText[sandboxTone(s.state)]} />;
   return (
     <span className="grid size-3.5 place-items-center">
@@ -62,9 +64,13 @@ function StateMark({ s }: { s: Sandbox }) {
 function Countdown({ s, now }: { s: Sandbox; now: number }) {
   const warn = useSetting("ui.sandboxes.timeout_warning");
   if (s.state === "failed" || s.state === "stopped") return <span className="text-fg-subtle">—</span>;
-  const left = timeLeft(s.timeoutAt, now);
+  const left = sandboxLeft(s, now);
   return (
-    <span title={`Times out ${new Date(s.timeoutAt).toLocaleString()}`} className={cn("tabular-nums", left.ms < warn ? "text-warning" : "text-fg-subtle")}>
+    <span
+      title={left.why ?? `Times out ${new Date(s.timeoutAt).toLocaleString()}`}
+      className={cn("inline-flex items-center gap-1 tabular-nums", !left.why && left.ms < warn ? "text-warning" : "text-fg-subtle")}
+    >
+      {left.why && <Pause aria-label={left.why} size={9} fill="currentColor" className="shrink-0" />}
       {left.text}
     </span>
   );
@@ -237,9 +243,15 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
   // The terminal stays mounted once opened, so switching tabs never drops the session.
   const [termSeen, setTermSeen] = useState(tab === "terminal");
   if (tab === "terminal" && !termSeen) setTermSeen(true);
-  const extendEntries: MenuEntry[] = extend.length
-    ? extend.map((m) => ({ kind: "item", label: `${minutesLabel(m)} from now`, onSelect: () => void extendSandbox(s, m).catch(() => {}) }))
-    : [{ kind: "label", label: "No choices in ui.sandboxes.extend_minutes" }];
+  const extendEntries: MenuEntry[] = [
+    { kind: "item", label: "Keep alive", icon: HeartPulse, onSelect: () => void keepAliveSandbox(s).catch(() => {}) },
+    { kind: "separator" },
+    ...(extend.length
+      ? extend.map((m): MenuEntry => ({ kind: "item", label: `Add ${minutesLabel(m)}`, icon: Clock, onSelect: () => void addSandboxTime(s, m).catch(() => {}) }))
+      : [{ kind: "label", label: "No choices in ui.sandboxes.extend_minutes" } as MenuEntry]),
+    { kind: "separator" },
+    { kind: "item", label: s.timer?.holdEndsAt ? "Release hold" : "Hold time", icon: Hand, onSelect: () => void toggleHold(s).catch(() => {}) },
+  ];
   return (
     <>
       <header className="flex items-center gap-3 px-4 pt-3">
@@ -262,7 +274,7 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
         <Button size="sm" icon={Camera} disabled={!!c.snapshot} title={c.snapshot || "Save it as a snapshot new sandboxes can start from"} onClick={() => snapshotSandbox(s)}>
           Snapshot
         </Button>
-        <DropdownMenu align="end" entries={extendEntries} trigger={<IconButton label={c.extend || "Extend timeout"} size="icon-sm" icon={Clock} disabled={!!c.extend} />} />
+        <DropdownMenu align="end" entries={extendEntries} trigger={<IconButton label={c.extend || "Timeout: keep alive, add time, hold"} size="icon-sm" icon={Clock} disabled={!!c.extend} />} />
         <IconButton label="Connect via SSH" size="icon-sm" icon={KeyRound} onClick={() => openSandboxSsh(s.id)} />
         <IconButton label="Delete" size="icon-sm" icon={Trash2} onClick={() => deleteSandbox(s).then((gone) => gone && onGone(), () => {})} />
       </header>
@@ -298,7 +310,7 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
         )}
         {tab === "info" && (
           <div className="absolute inset-0 overflow-y-auto k-rise">
-            <InfoView s={s} />
+            <InfoView s={s} now={now} />
           </div>
         )}
       </div>
@@ -312,9 +324,9 @@ function Waiting({ s }: { s: Sandbox }) {
     return (
       <div className="grid h-full place-items-center">
         <div className="flex flex-col items-center gap-3 text-center">
-          <SpinnerTrace size={28} className="text-building" />
+          <BootSpinner s={s} size={28} />
           <div className="text-[13px] text-fg-muted">Booting {s.name}…</div>
-          {s.message && <div className="max-w-80 text-2xs text-fg-subtle">{s.message}</div>}
+          <BootLine s={s} />
         </div>
       </div>
     );
@@ -373,8 +385,64 @@ function Failed({ title, message }: { title: string; message?: string | null }) 
   );
 }
 
-function InfoView({ s }: { s: Sandbox }) {
-  const rows: [string, string][] = [
+/** Time left with why it stands still, and the timeout actions (D151); every line keeps its height. */
+function TimePanel({ s, now }: { s: Sandbox; now: number }) {
+  const c = can(s);
+  const add = parseMinutes(useSetting("ui.sandboxes.extend_minutes"))[0];
+  const spring = useSpring("snappy");
+  const reduce = useReduce();
+  const left = sandboxLeft(s, now);
+  const split = timeSplit(s, now);
+  const held = s.timer?.holdEndsAt != null;
+  const status = c.extend ? "It no longer runs" : (left.why ?? "Counting down");
+  return (
+    <section aria-label="Time left" className="flex flex-col gap-2 rounded-md bg-surface-2 p-3">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="relative h-4 min-w-0 flex-1 overflow-hidden text-xs leading-4 text-fg-muted">
+          <AnimatePresence initial={false}>
+            <motion.span
+              key={status}
+              className="absolute inset-0 truncate"
+              initial={{ opacity: 0, y: reduce ? 0 : 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: reduce ? 0 : -8 }}
+              transition={spring}
+            >
+              {status}
+            </motion.span>
+          </AnimatePresence>
+        </span>
+        <span className={cn("font-mono text-[15px] leading-5 tabular-nums transition-colors duration-[calc(300ms*var(--k-dur,1))]", left.why ? "text-fg-muted" : "text-fg")}>{left.text}</span>
+      </div>
+      <p className="h-4 truncate text-2xs leading-4 text-fg-subtle tabular-nums">
+        {split ? `Base ${spanText(split.baseMs)} of ${spanText(s.timer?.baseMs ?? 0)} · added ${spanText(split.extraMs)}, used first` : ""}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button size="sm" icon={HeartPulse} disabled={!!c.extend} title={c.extend || "Refill its base time; added time stays"} onClick={() => keepAliveSandbox(s).catch(() => {})}>
+          Keep alive
+        </Button>
+        {add !== undefined && (
+          <Button size="sm" icon={Clock} disabled={!!c.extend} title={c.extend || "Added time runs down before the base and is never refilled"} onClick={() => addSandboxTime(s, add).catch(() => {})}>
+            Add {minutesLabel(add)}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          icon={Hand}
+          disabled={!!c.extend}
+          title={c.extend || (held ? "Let its time run down again" : "Stop its time running down while you are away")}
+          onClick={() => toggleHold(s).catch(() => {})}
+        >
+          {held ? "Release hold" : "Hold"}
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function InfoView({ s, now }: { s: Sandbox; now: number }) {
+  // [label, value, a quieter note after the value]
+  const rows: [string, string, string?][] = [
     ["ID", s.id],
     ["Image", s.image],
     ["Backend", s.backend],
@@ -382,19 +450,27 @@ function InfoView({ s }: { s: Sandbox }) {
     ["Network", s.network],
     ["Checkpoints", s.canCheckpoint ? "Pause, resume and snapshot" : "Not on this backend (use c/gvisor)"],
     ["Created", `${new Date(s.createdAt).toLocaleString()}${s.createdBy ? ` by ${s.createdBy}` : ""}`],
-    ["Times out", new Date(s.timeoutAt).toLocaleString()],
+    ["Times out", sandboxLeft(s, now).why ? "Not while its time stands still" : new Date(s.timeoutAt).toLocaleString()],
+    // Not counting the image pull; absent while it starts, after a failed start, and on sandboxes older than the measurement.
+    [
+      "Booted in",
+      s.bootMs ? bootTime(s.bootMs) : s.state === "creating" ? "Still starting" : s.state === "failed" ? "It did not start" : "Not measured",
+      s.bootMs && s.pullMs ? `plus ${bootTime(s.pullMs)} pulling the image` : undefined,
+    ],
     ...(s.fromSnapshot ? ([["From snapshot", s.fromSnapshot]] as [string, string][]) : []),
     ...Object.entries(s.metadata ?? {}).map(([k, v]): [string, string] => [k, v]),
   ];
   const curl = `curl -X POST "$KILD_URL/v1/sandboxes/${s.id}/exec" \\\n  -H "Authorization: Bearer $KILD_TOKEN" \\\n  -d '{"command":"echo","args":["hi"]}'`;
   return (
     <div className="flex flex-col gap-4 p-4">
+      <TimePanel s={s} now={now} />
       <dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-        {rows.map(([k, v]) => (
+        {rows.map(([k, v, note]) => (
           <div key={k} className="contents">
             <dt className="text-fg-subtle">{k}</dt>
-            <dd className="min-w-0 truncate font-mono text-xs leading-5 text-fg" title={v}>
+            <dd className="min-w-0 truncate font-mono text-xs leading-5 text-fg tabular-nums" title={note ? `${v}, ${note}` : v}>
               {v}
+              {note && <span className="text-fg-subtle"> {note}</span>}
             </dd>
           </div>
         ))}

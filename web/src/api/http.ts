@@ -10,6 +10,7 @@ import type { CatalogKey as CatalogKeyView, ChangesetView, ComponentTransition a
 import type { ResolvedSetting, SettingDef } from "@/settings/types";
 import { ApiError, type KildApi } from "./api";
 import { withAnsi } from "@/logs/ansi";
+import { fromPullView } from "@/live/pull";
 
 import type {
   PortTest,
@@ -24,7 +25,6 @@ import type {
   EnvironmentView,
   FileView,
   Icon,
-  ImagePull,
   JsonSchema,
   Project,
   Resource,
@@ -270,9 +270,7 @@ export function createHttpApi(base = ""): KildApi {
     },
     async deploymentPull(depId) {
       const p = (await sdk.getDeployment(id(depId))).data.pull;
-      if (!p) return null;
-      const { startedAt, finishedAt, layers, ...rest } = p;
-      return { ...rest, layers: (layers ?? []) as ImagePull["layers"], startedAtMs: Date.parse(startedAt), finishedAtMs: finishedAt ? Date.parse(finishedAt) : undefined };
+      return p ? fromPullView(p) : null;
     },
     redeploy: async (rid) => toDeployment((await sdk.redeployResource(id(rid))).data),
     uploadSource: async (rid, archive, message) =>

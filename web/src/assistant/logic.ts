@@ -2,7 +2,7 @@
 // conversation, naming tool calls in a few words, and what the panel offers
 // next. Tested in logic.test.ts.
 import type { PixelKind } from "@/ui/spinners";
-import type { Attachment, ConversationView, StreamLine } from "./api";
+import type { Attachment, ConversationView, StreamLine, TokenUsage } from "./api";
 
 export interface ToolUI {
   id: string;
@@ -12,6 +12,8 @@ export interface ToolUI {
   isError?: boolean;
   /** Still running (no result yet). */
   pending?: boolean;
+  /** What a running command printed so far (tool_output events, D158). */
+  output?: string;
 }
 
 export interface ItemUI {
@@ -28,6 +30,8 @@ export interface ItemUI {
   errorCode?: string;
   /** Files sent with a user message. */
   attachments?: Attachment[];
+  /** Tokens the answer used, cache reads and writes included (assistant items, once stored). */
+  usage?: TokenUsage;
 }
 
 /** The server's conversation as panel items. */
@@ -38,6 +42,7 @@ export function itemsOf(v: ConversationView | undefined): ItemUI[] {
     tools: (it.tools ?? []).map((t) => ({ ...t, pending: false })),
     model: (it as { model?: string }).model,
     tookMs: (it as { tookMs?: number }).tookMs,
+    ...(it.usage ? { usage: it.usage } : {}),
     ...(it.attachments?.length ? { attachments: it.attachments } : {}),
   }));
 }
@@ -63,6 +68,11 @@ export function applyLine(items: ItemUI[], l: StreamLine): ItemUI[] {
     case "tool_call": {
       const [next, a] = lastAssistant(items);
       a.tools.push({ id: l.toolId ?? String(a.tools.length), name: l.tool ?? "tool", input: l.input, pending: true });
+      return next;
+    }
+    case "tool_output": {
+      const [next, a] = lastAssistant(items);
+      a.tools = a.tools.map((t) => (t.id === l.toolId ? { ...t, output: (t.output ?? "") + (l.text ?? "") } : t));
       return next;
     }
     case "tool_result": {
@@ -104,6 +114,17 @@ const verbs: [RegExp, string][] = [
   [/^query-telemetry$/, "Ran a telemetry query"],
   [/^validate-telemetry-query$/, "Checked a telemetry query"],
   [/^resource-variables$/, "Read variables"],
+  [/^restart-resource$/, "Restarted"],
+  [/^redeploy-resource$/, "Redeployed"],
+  [/^rollback-deployment$/, "Rolled back"],
+  [/^wake-resource$/, "Woke"],
+  [/^sleep-resource$/, "Put to sleep"],
+  [/^explain-error$/, "Explained an error"],
+  [/^create-coding-task$/, "Asked to start a coding task"],
+  [/^remember$/, "Suggested a note"],
+  [/^web_search$/, "Searched the web"],
+  [/^try-router-rules$/, "Tried router rules"],
+  [/^router-rule-hits$/, "Read router rule hits"],
   [/^variable-catalog$/, "Read variable references"],
 ];
 
@@ -124,6 +145,8 @@ export function toolLabel(name: string, input?: unknown): string {
   if (cv) return `${cv[0]} ${preview(String(args[cv[1]] ?? (cv[1] === "path" ? "." : "")), 60)}`.trim();
   const body = (args.body && typeof args.body === "object" ? args.body : {}) as Record<string, unknown>;
   if (name === "add-dashboard-panel") return `Added panel ${preview(String(body.title ?? ""), 60)}`.trim();
+  if (name === "exec-sandbox" || name === "exec-resource") return `Ran ${preview(String(args.command ?? body.command ?? ""), 60)}`.trim();
+  if (name === "web_search" && args.query) return `Searched the web for ${preview(String(args.query), 60)}`;
   for (const [re, verb] of verbs) {
     if (!re.test(name)) continue;
     if (name === "deploy-template" || name === "render-template") return `${verb} ${String(body.templateId ?? body.name ?? "")}`.trim();
@@ -172,6 +195,8 @@ const toolKinds: [RegExp, PixelKind, string][] = [
   [/(^|[-_])logs?([-_]|$)/, "knot", "Reading logs"],
   [/variable|secret/, "vault", "Reading variables"],
   [/^(stage|discard|propose)-|^deploy-template$/, "beacon", "Staging a change"],
+  // Before listing, so list-dashboards reads as metrics.
+  [/metric|telemetr|dashboard|chart|usage|stats$/, "lockstep", "Reading metrics"],
   [/^(list|search)[-_]/, "lenticular", "Listing"],
 ];
 
@@ -179,6 +204,100 @@ const toolKinds: [RegExp, PixelKind, string][] = [
 export function toolSpinner(name: string | undefined): { kind: PixelKind; label: string } {
   const hit = name ? toolKinds.find(([re]) => re.test(name)) : undefined;
   return hit ? { kind: hit[1], label: hit[2] } : { kind: "stencil", label: "Thinking" };
+}
+
+/** An action waiting for the user's click (D158): the call's result names the approval. */
+export interface PendingApproval {
+  approvalId: string;
+  expiresAt: string;
+  reason: string;
+}
+
+/** The approval a tool call asked for, or null (any other result). */
+export function approvalOf(t: ToolUI): PendingApproval | null {
+  if (t.pending || t.isError || !t.result?.includes("awaiting_approval")) return null;
+  try {
+    const r = JSON.parse(t.result) as { status?: string; approvalId?: string; expiresAt?: string; reason?: string };
+    return r.status === "awaiting_approval" && r.approvalId ? { approvalId: r.approvalId, expiresAt: r.expiresAt ?? "", reason: r.reason ?? "" } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A note the assistant suggested remembering (the remember tool, D159), or null. */
+export function noteOf(t: ToolUI): { scope: "project" | "personal"; note: string } | null {
+  if (t.name !== "remember" || t.pending || t.isError) return null;
+  const i = (t.input ?? {}) as { scope?: unknown; note?: unknown };
+  const note = typeof i.note === "string" ? i.note.trim() : "";
+  return note && (i.scope === "project" || i.scope === "personal") ? { scope: i.scope, note } : null;
+}
+
+/** Notes with one more line; an exact repeat is not added twice. */
+export function appendNote(current: string, note: string): string {
+  const lines = current.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (!lines.some((l) => l.toLowerCase() === note.trim().toLowerCase())) lines.push(note.trim());
+  return lines.join("\n");
+}
+
+/** A web search's query and sources (the provider's own search tool), or null. */
+export function webSearchOf(t: ToolUI): { query: string; sources: { title: string; url: string }[] } | null {
+  if (t.name !== "web_search" || t.pending || !t.result) return null;
+  try {
+    const r = JSON.parse(t.result) as { query?: string; sources?: { title?: string; url?: string }[] };
+    const sources = (r.sources ?? []).flatMap((s) => (s.url && /^https?:\/\//.test(s.url) ? [{ title: s.title || s.url, url: s.url }] : []));
+    return { query: r.query ?? String((t.input as { query?: unknown } | undefined)?.query ?? ""), sources };
+  } catch {
+    return null;
+  }
+}
+
+/** What try-router-rules found, in a few words: "matched CORS preflight: answers 204", or "". */
+export function routerTryOf(result: string | undefined): string {
+  try {
+    const r = JSON.parse(result ?? "") as {
+      valid?: boolean;
+      errors?: unknown[];
+      result?: { outcome?: string; status?: number; location?: string; steps?: { ruleId?: string; name?: string; matched?: boolean; skipped?: boolean }[] };
+    };
+    if (r.valid === false) return `invalid rules (${r.errors?.length ?? 0} ${r.errors?.length === 1 ? "problem" : "problems"})`;
+    const res = r.result;
+    if (!res) return "";
+    const hit = (res.steps ?? []).filter((x) => x.matched && !x.skipped).map((x) => x.name || x.ruleId || "a rule");
+    const outcome =
+      res.outcome === "respond" ? `answers ${res.status ?? ""}`.trim()
+      : res.outcome === "redirect" ? `redirects to ${res.location ?? ""}`.trim()
+      : res.outcome === "block" ? `blocks it${res.status ? ` (${res.status})` : ""}`
+      : "goes to the service";
+    return hit.length ? `matched ${hit.join(", ")}: ${outcome}` : `no rule matched: ${outcome}`;
+  } catch {
+    return "";
+  }
+}
+
+/** The coding task a finished create-coding-task approval started, from its result. */
+export function codingTaskOf(result: string | undefined): { id: string; environmentId?: string; title?: string } | null {
+  try {
+    const r = JSON.parse(result ?? "") as { id?: string; environmentId?: string; title?: string };
+    return r.id ? { id: r.id, environmentId: r.environmentId, title: r.title } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** "1,204 in · 310 out · 18,400 from cache · 2,100 cached" (the model chip's tooltip), or "". */
+export function usageText(u: TokenUsage | undefined): string {
+  if (!u) return "";
+  const n = (v: number | undefined) => (v ?? 0).toLocaleString("en-US");
+  const parts = [`${n(u.inputTokens)} in`, `${n(u.outputTokens)} out`];
+  if (u.cacheReadTokens) parts.push(`${n(u.cacheReadTokens)} read from cache`);
+  if (u.cacheWriteTokens) parts.push(`${n(u.cacheWriteTokens)} written to cache`);
+  return parts.join(" · ");
+}
+
+/** The page the user is on, for the assistant's context: the tab's title and the path. */
+export function pageOf(title: string, pathname: string): string {
+  const t = title.replace(/\s*[·|-]\s*Kild$/, "").trim();
+  return preview(t ? `${t} (${pathname})` : pathname, 290);
 }
 
 /** Suggestions from ui.assistant.suggestions ("a|b|c"). */

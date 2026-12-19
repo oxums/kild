@@ -11,7 +11,7 @@
 // Files dropped anywhere on the panel attach to the message (a dashed drop
 // zone shows while they are dragged over it, NN/g "Drag–and–Drop").
 import { useQuery } from "@tanstack/react-query";
-import { Copy, FileStack, History, Maximize2, MessageSquarePlus, Minimize2, Minus, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, Plus, Reply, RotateCcw, Trash2, X } from "lucide-react";
+import { Copy, Crosshair, FileStack, History, Maximize2, MessageSquarePlus, Minimize2, Minus, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, Plus, Reply, RotateCcw, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, useDragControls, useMotionValue, type Transition } from "motion/react";
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { runAction } from "@/actions/registry";
@@ -34,11 +34,11 @@ import { assistantApi, type Attachment, type ConversationView } from "./api";
 import { SentFiles } from "./AttachmentChips";
 import { ASSISTANT_BUTTON_ID } from "./AssistantButton";
 import { Composer } from "./Composer";
-import { changedDraft, suggestionsOf, type ItemUI } from "./logic";
+import { changedDraft, suggestionsOf, usageText, type ItemUI } from "./logic";
 import { Markdown } from "./Markdown";
 import { Thinking } from "./Thinking";
 import { ToolStack } from "./ToolChip";
-import { attachFiles, closeAssistant, forget, loadConversation, newConversation, openAssistant, qks, renamed, send, setDragging, setMinimized, toggleExpanded, useAssistant } from "./store";
+import { attachFiles, closeAssistant, forget, loadConversation, newConversation, openAssistant, qks, renamed, send, setDragging, setLookingAt, setMinimized, toggleExpanded, useAssistant } from "./store";
 
 function useWhere() {
   const c = useAppContext();
@@ -130,6 +130,7 @@ function useAnchor(): { left: number; top: number; vw: number; vh: number; cx: n
 
 function Message({ it, prev, last, streaming, onRetry, onQuote }: { it: ItemUI; prev?: ItemUI; last: boolean; streaming: boolean; onRetry(text: string, files?: Attachment[]): void; onQuote(text: string): void }) {
   const spring = useSpring("bouncy");
+  const where = useWhere();
   const ask = prev?.role === "user" ? prev.text : "";
   const askFiles = prev?.role === "user" ? prev.attachments : undefined;
   const entries = (): MenuEntry[] => [
@@ -151,7 +152,7 @@ function Message({ it, prev, last, streaming, onRetry, onQuote }: { it: ItemUI; 
   const busy = last && streaming;
   return (
     <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="group/msg space-y-2" onContextMenu={menu}>
-      {it.tools.length > 0 && <ToolStack tools={it.tools} done={!busy} tookMs={it.tookMs} />}
+      {it.tools.length > 0 && <ToolStack tools={it.tools} done={!busy} tookMs={it.tookMs} where={where} />}
       {it.text && (
         <div className="leading-[1.6] text-fg">
           <Markdown text={it.text} />
@@ -184,7 +185,7 @@ function Message({ it, prev, last, streaming, onRetry, onQuote }: { it: ItemUI; 
           {it.model && (
             <button
               type="button"
-              title="The model that answered. Click to copy its id."
+              title={["The model that answered. Click to copy its id.", usageText(it.usage) && `Tokens: ${usageText(it.usage)}`].filter(Boolean).join("\n")}
               onClick={() => copy(it.model ?? "", "Model id")}
               className="ml-auto h-5! w-auto! max-w-48 truncate self-center rounded-full px-2 font-mono text-[11px] leading-5 text-fg-subtle transition-[color,background-color] duration-150 hover:bg-tint/[0.06] hover:text-fg-muted"
             >
@@ -435,6 +436,20 @@ export function AssistantPanel() {
               </Button>
             </div>
           )}
+          <AnimatePresence initial={false}>
+            {s.lookingAt && (
+              // What the assistant was pointed at (Diagnose...): sent as context with each message until removed.
+              <motion.div key="looking" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={pop} className="overflow-hidden px-3">
+                <div className="mb-1.5 flex w-fit max-w-full items-center gap-1.5 rounded-full border border-line bg-tint/[0.04] py-0.5 pr-0.5 pl-2 text-[11.5px] text-fg-muted">
+                  <Crosshair size={11} aria-hidden className="shrink-0" />
+                  <span className="min-w-0 truncate" title={s.lookingAt}>
+                    Looking at {s.lookingAt}
+                  </span>
+                  <IconButton label="Stop sending this as context" icon={X} size="icon-sm" className="size-5! [&_svg]:size-3!" onClick={() => setLookingAt(undefined)} />
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <Composer disabled={disabled} where={w} model={model?.id ?? status.data?.model} inputs={model?.inputs} />
         </motion.aside>
       )}

@@ -2,9 +2,10 @@
 // for a database it stages Postgres and is refused apply; anything else is
 // echoed. Streams with small delays so the panel's motion can be seen.
 // Attachments upload with fake progress and live as object URLs; like the
-// server, it refuses types it can't read and files over 10 MB.
+// server, it refuses types it can't read and files over 10 MB. "restart"
+// asks for an approval card (as in production, D158); "run" streams a command.
 import { ApiError } from "@/api/api";
-import type { AiStatus, AssistantApi, Attachment, ConversationView, StreamLine } from "./api";
+import type { AiStatus, AssistantApi, AssistantApproval, Attachment, ConversationView, StreamLine } from "./api";
 import { kindOf, mockUrls } from "./attachments";
 
 const sleep = (ms: number, signal?: AbortSignal) =>
@@ -26,10 +27,25 @@ export function mockAssistant(): AssistantApi {
     models: [{ id: "fake-1", name: "Fake model", contextTokens: 200000, maxOutputTokens: 8192, default: true, effortLevels: [], inputs: ["text", "image", "pdf"] }],
     promptCaching: false,
     monthlyTokenLimit: 0,
-    usage: { workspaceId: "ws", month: now().slice(0, 7), inputTokens: 1820, outputTokens: 412, cacheReadTokens: 0, turns: 6 },
+    usage: { workspaceId: "ws", month: now().slice(0, 7), inputTokens: 1820, outputTokens: 412, cacheReadTokens: 0, cacheWriteTokens: 0, turns: 6 },
   };
   const files = new Map<string, Attachment>();
+  const approvals = new Map<string, AssistantApproval>();
   return {
+    approval: async (id) => {
+      const a = approvals.get(id);
+      if (!a) throw new ApiError(404, "Not found", "No such approval (it may belong to a deleted conversation).");
+      return a.state === "pending" && Date.parse(a.expiresAt) <= Date.now() ? { ...a, state: "expired" } : a;
+    },
+    async decide(id, approve) {
+      const a = approvals.get(id);
+      if (!a) throw new ApiError(404, "Not found", "No such approval.");
+      if (a.state !== "pending") throw new ApiError(409, "Conflict", "This approval was already used: each one runs once. Ask the assistant again to do it again.");
+      await sleep(approve ? 900 : 200);
+      const next: AssistantApproval = { ...a, state: approve ? "done" : "denied", result: approve ? "Done (HTTP 202)." : undefined, resolvedAt: now() };
+      approvals.set(id, next);
+      return next;
+    },
     async upload(file, onProgress, signal) {
       if (/\.(exe|dll|bin|zip|dmg|iso)$/i.test(file.name))
         throw new ApiError(422, "Not valid", `${file.name} can't be attached: these files are not in assistant.attachments.types. Attach an image, a PDF, a Word document (.docx) or a text file.`);
@@ -81,7 +97,28 @@ export function mockAssistant(): AssistantApi {
       onLine({ type: "started", conversation: { id, title } });
       const at = now();
       const db = /database|postgres/i.test(body.text);
-      const script: StreamLine[] = db
+      const appr: AssistantApproval = {
+        id: `appr_mock${++n}`, conversationId: id, toolId: "t1", operation: "restart-resource", input: { id: "res_api" }, title: "Restart api",
+        reason: "production is a protected environment.", environmentName: "production", production: true, state: "pending", createdAt: at,
+        expiresAt: new Date(Date.now() + 10 * 60_000).toISOString(),
+      };
+      const words = (t: string) => t.split(/(?<= )/).map((x): StreamLine => ({ type: "text", text: x, at }));
+      const script: StreamLine[] = /restart/i.test(body.text)
+        ? (approvals.set(appr.id, appr), [
+            { type: "tool_call", toolId: "t1", tool: "restart-resource", input: { id: "res_api" }, at },
+            { type: "tool_result", toolId: "t1", tool: "restart-resource", result: JSON.stringify({ status: "awaiting_approval", approvalId: appr.id, expiresAt: appr.expiresAt, reason: appr.reason }), at },
+            ...words("production is protected, so restarting **api** needs your approval: approve the card above when you're ready."),
+          ])
+        : /\brun\b/i.test(body.text)
+        ? [
+            { type: "tool_call", toolId: "t1", tool: "exec-resource", input: { id: "res_api", command: "df -h" }, at },
+            ...["Filesystem      Size  Used Avail Use% Mounted on\n", "overlay          59G   21G   36G  37% /\n", "tmpfs            64M     0   64M   0% /dev\n"].map(
+              (text): StreamLine => ({ type: "tool_output", toolId: "t1", tool: "exec-resource", text, at }),
+            ),
+            { type: "tool_result", toolId: "t1", tool: "exec-resource", result: '{"exitCode":0,"stdout":"overlay 59G 21G 36G 37% /"}', at },
+            ...words("The root filesystem is 37% full: 36 GB free."),
+          ]
+        : db
         ? [
             { type: "tool_call", toolId: "t1", tool: "deploy-template", input: { id: body.environmentId, body: { templateId: "postgres" } }, at },
             { type: "tool_result", toolId: "t1", tool: "deploy-template", result: '{"staged":["Postgres","postgres-data"]}', at },

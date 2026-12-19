@@ -1018,9 +1018,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.assistant.tool_spinner_duration",
     "kind": "duration",
-    "default": 500,
+    "default": 800,
     "title": "Tool spinner",
-    "description": "When the assistant starts a tool, its Thinking spinner flips to that tool's kind (staging, listing, variables, logs) for this long; a newer tool call restarts it. 0 keeps the Thinking spinner.",
+    "description": "When the assistant starts a tool, its Thinking spinner flips to that tool's kind (staging, listing, variables, logs, metrics) for this long; a newer tool call restarts it. 0 keeps the Thinking spinner.",
     "group": "ui.assistant",
     "scopes": [
       "user"

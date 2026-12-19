@@ -161,3 +161,85 @@ func TestOwnKeysPerProvider(t *testing.T) {
 		t.Fatalf("deleted key still used: %q", k)
 	}
 }
+
+// The provider's own web search: shown as tool_call and tool_result events
+// with the documented JSON, never run by the loop; off, no search happens.
+func TestLoopShowsWebSearchesWithoutRunningThem(t *testing.T) {
+	s, cfg, ctx := newService(t)
+	var events []ai.LoopEvent
+	ran := 0
+	l := &ai.Loop{Chain: config.Instance, System: "test", Tools: []*aiv1.Tool{getTime},
+		Messages: []*aiv1.Message{ai.UserText("Search the web for kild.")},
+		Exec:     func(context.Context, *aiv1.Block) (string, bool) { ran++; return "", false },
+		Emit:     func(e ai.LoopEvent) { events = append(events, e) }}
+	if stop, err := s.Run(ctx, l); err != nil || stop != "end_turn" {
+		t.Fatalf("Run: %q %v", stop, err)
+	}
+	if ran != 0 {
+		t.Errorf("the loop ran %d server tool calls", ran)
+	}
+	var call, result *ai.LoopEvent
+	for i := range events {
+		switch events[i].Type {
+		case "tool_call":
+			call = &events[i]
+		case "tool_result":
+			result = &events[i]
+		}
+	}
+	if call == nil || call.Tool != "web_search" || call.ToolID == "" || string(call.Input) != `{"query":"kild self-hosted platform"}` {
+		t.Fatalf("tool_call %+v (events %+v)", call, events)
+	}
+	want := `{"query":"kild self-hosted platform","sources":[{"title":"Kild on GitHub","url":"https://github.com/oxums/kild"}]}`
+	if result == nil || result.Tool != "web_search" || result.ToolID != call.ToolID || result.Result != want || result.IsError {
+		t.Fatalf("tool_result %+v", result)
+	}
+	if got := ai.Text(l.Messages[1]); !strings.Contains(got, "([Kild on GitHub](https://github.com/oxums/kild))") {
+		t.Errorf("answer %q", got)
+	}
+
+	// Coding tasks and ai.web_search.enabled off: no search.
+	for _, l2 := range []*ai.Loop{
+		{Chain: config.Instance, Coding: true, Messages: []*aiv1.Message{ai.UserText("Search the web for kild.")}},
+		{Chain: config.Instance, Messages: []*aiv1.Message{ai.UserText("Search the web for kild.")}},
+	} {
+		if !l2.Coding {
+			if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, "ai.web_search.enabled", false, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		events = nil
+		l2.Emit = func(e ai.LoopEvent) { events = append(events, e) }
+		if _, err := s.Run(ctx, l2); err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range events {
+			if e.Type == "tool_call" {
+				t.Errorf("coding %v: searched anyway: %+v", l2.Coding, e)
+			}
+		}
+	}
+}
+
+func TestWebSearchSettings(t *testing.T) {
+	_, cfg, _ := newService(t)
+	if ws := ai.WebSearch(cfg, config.Instance); !ws.GetEnabled() || ws.MaxUses != 0 || ws.AllowedDomains != nil || ws.BlockedDomains != nil {
+		t.Fatalf("defaults %v", ws)
+	}
+	ref := config.Ref{Scope: config.ScopeInstance}
+	for k, v := range map[string]any{"ai.web_search.max_uses": 4, "ai.web_search.blocked_domains": " https://spam.example/ , ,ads.example"} {
+		if err := cfg.Set(ref, k, v, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws := ai.WebSearch(cfg, config.Instance)
+	if ws.MaxUses != 4 || strings.Join(ws.BlockedDomains, ",") != "spam.example,ads.example" {
+		t.Errorf("blocked %v", ws)
+	}
+	if err := cfg.Set(ref, "ai.web_search.allowed_domains", "go.dev", ""); err != nil {
+		t.Fatal(err)
+	}
+	if ws = ai.WebSearch(cfg, config.Instance); strings.Join(ws.AllowedDomains, ",") != "go.dev" || ws.BlockedDomains != nil {
+		t.Errorf("allowed wins: %v", ws)
+	}
+}

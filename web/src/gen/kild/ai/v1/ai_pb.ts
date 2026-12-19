@@ -24,7 +24,7 @@ import type { Message as Message$1 } from "@bufbuild/protobuf";
  * Describes the file kild/ai/v1/ai.proto.
  */
 export const file_kild_ai_v1_ai: GenFile = /*@__PURE__*/
-  fileDesc("ChNraWxkL2FpL3YxL2FpLnByb3RvEgpraWxkLmFpLnYxIrQBCgVNb2RlbBIKCgJpZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSFgoOY29udGV4dF90b2tlbnMYAyABKAQSGQoRbWF4X291dHB1dF90b2tlbnMYBCABKAQSDQoFdG9vbHMYBSABKAgSEgoKaXNfZGVmYXVsdBgGIAEoCBIVCg1lZmZvcnRfbGV2ZWxzGAcgAygJEgwKBG5vdGUYCCABKAkSDgoGaW5wdXRzGAkgAygJIoACCgxDYXBhYmlsaXRpZXMSIQoGbW9kZWxzGAEgAygLMhEua2lsZC5haS52MS5Nb2RlbBIVCg1kZWZhdWx0X21vZGVsGAIgASgJEhEKCWF2YWlsYWJsZRgDIAEoCBIaChJ1bmF2YWlsYWJsZV9yZWFzb24YBCABKAkSFgoOcHJvbXB0X2NhY2hpbmcYBSABKAgSGQoRZXhhY3RfdG9rZW5fY291bnQYBiABKAgSEAoIcHJvdmlkZXIYByABKAkSFQoNZWZmb3J0X2xldmVscxgIIAMoCRIWCg5kZWZhdWx0X2VmZm9ydBgJIAEoCRITCgttb2RlbHNfbGl2ZRgKIAEoCCI6ChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Eg8KB3JlZnJlc2gYASABKAgSDwoHYXBpX2tleRgCIAEoCSJJChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRIuCgxjYXBhYmlsaXRpZXMYASABKAsyGC5raWxkLmFpLnYxLkNhcGFiaWxpdGllcyI/CgRUb29sEgwKBG5hbWUYASABKAkSEwoLZGVzY3JpcHRpb24YAiABKAkSFAoMaW5wdXRfc2NoZW1hGAMgASgMIssBCgVCbG9jaxIjCgR0eXBlGAEgASgOMhUua2lsZC5haS52MS5CbG9ja1R5cGUSDAoEdGV4dBgCIAEoCRIKCgJpZBgDIAEoCRIMCgRuYW1lGAQgASgJEg0KBWlucHV0GAUgASgMEhMKC3Rvb2xfdXNlX2lkGAYgASgJEhAKCGlzX2Vycm9yGAcgASgIEgsKA3JhdxgIIAEoDBIQCghwcm92aWRlchgJIAEoCRISCgptZWRpYV90eXBlGAogASgJEgwKBGRhdGEYCyABKAwiOwoHTWVzc2FnZRIMCgRyb2xlGAEgASgJEiIKB2NvbnRlbnQYAiADKAsyES5raWxkLmFpLnYxLkJsb2NrIrkBCg1TdHJlYW1SZXF1ZXN0Eg0KBW1vZGVsGAEgASgJEg4KBnN5c3RlbRgCIAEoCRIlCghtZXNzYWdlcxgDIAMoCzITLmtpbGQuYWkudjEuTWVzc2FnZRIfCgV0b29scxgEIAMoCzIQLmtpbGQuYWkudjEuVG9vbBISCgptYXhfdG9rZW5zGAUgASgNEg4KBmVmZm9ydBgGIAEoCRIPCgdhcGlfa2V5GAcgASgJEgwKBHVzZXIYCCABKAkiawoFVXNhZ2USFAoMaW5wdXRfdG9rZW5zGAEgASgEEhUKDW91dHB1dF90b2tlbnMYAiABKAQSGQoRY2FjaGVfcmVhZF90b2tlbnMYAyABKAQSGgoSY2FjaGVfd3JpdGVfdG9rZW5zGAQgASgEIhkKCVRleHREZWx0YRIMCgR0ZXh0GAEgASgJIoMBCgREb25lEiQKB21lc3NhZ2UYASABKAsyEy5raWxkLmFpLnYxLk1lc3NhZ2USEwoLc3RvcF9yZWFzb24YAiABKAkSIAoFdXNhZ2UYAyABKAsyES5raWxkLmFpLnYxLlVzYWdlEg8KB3JlZnVzYWwYBCABKAkSDQoFbW9kZWwYBSABKAkiiQEKDlN0cmVhbVJlc3BvbnNlEiUKBHRleHQYASABKAsyFS5raWxkLmFpLnYxLlRleHREZWx0YUgAEiUKCHRvb2xfdXNlGAIgASgLMhEua2lsZC5haS52MS5CbG9ja0gAEiAKBGRvbmUYAyABKAsyEC5raWxkLmFpLnYxLkRvbmVIAEIHCgVldmVudCKMAQoSQ291bnRUb2tlbnNSZXF1ZXN0Eg0KBW1vZGVsGAEgASgJEg4KBnN5c3RlbRgCIAEoCRIlCghtZXNzYWdlcxgDIAMoCzITLmtpbGQuYWkudjEuTWVzc2FnZRIfCgV0b29scxgEIAMoCzIQLmtpbGQuYWkudjEuVG9vbBIPCgdhcGlfa2V5GAUgASgJIjoKE0NvdW50VG9rZW5zUmVzcG9uc2USFAoMaW5wdXRfdG9rZW5zGAEgASgEEg0KBWV4YWN0GAIgASgIKrcBCglCbG9ja1R5cGUSGgoWQkxPQ0tfVFlQRV9VTlNQRUNJRklFRBAAEhMKD0JMT0NLX1RZUEVfVEVYVBABEhcKE0JMT0NLX1RZUEVfVE9PTF9VU0UQAhIaChZCTE9DS19UWVBFX1RPT0xfUkVTVUxUEAMSFQoRQkxPQ0tfVFlQRV9PUEFRVUUQBBIUChBCTE9DS19UWVBFX0lNQUdFEAUSFwoTQkxPQ0tfVFlQRV9ET0NVTUVOVBAGMvoBCglBSVNlcnZpY2USWgoPR2V0Q2FwYWJpbGl0aWVzEiIua2lsZC5haS52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0GiMua2lsZC5haS52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJBCgZTdHJlYW0SGS5raWxkLmFpLnYxLlN0cmVhbVJlcXVlc3QaGi5raWxkLmFpLnYxLlN0cmVhbVJlc3BvbnNlMAESTgoLQ291bnRUb2tlbnMSHi5raWxkLmFpLnYxLkNvdW50VG9rZW5zUmVxdWVzdBofLmtpbGQuYWkudjEuQ291bnRUb2tlbnNSZXNwb25zZUIvWi1naXRodWIuY29tL2x1MjAwMGx1ay9raWxkL2dlbi9raWxkL2FpL3YxO2FpdjFiBnByb3RvMw");
+  fileDesc("ChNraWxkL2FpL3YxL2FpLnByb3RvEgpraWxkLmFpLnYxIsgBCgVNb2RlbBIKCgJpZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSFgoOY29udGV4dF90b2tlbnMYAyABKAQSGQoRbWF4X291dHB1dF90b2tlbnMYBCABKAQSDQoFdG9vbHMYBSABKAgSEgoKaXNfZGVmYXVsdBgGIAEoCBIVCg1lZmZvcnRfbGV2ZWxzGAcgAygJEgwKBG5vdGUYCCABKAkSDgoGaW5wdXRzGAkgAygJEhIKCndlYl9zZWFyY2gYCiABKAgilAIKDENhcGFiaWxpdGllcxIhCgZtb2RlbHMYASADKAsyES5raWxkLmFpLnYxLk1vZGVsEhUKDWRlZmF1bHRfbW9kZWwYAiABKAkSEQoJYXZhaWxhYmxlGAMgASgIEhoKEnVuYXZhaWxhYmxlX3JlYXNvbhgEIAEoCRIWCg5wcm9tcHRfY2FjaGluZxgFIAEoCBIZChFleGFjdF90b2tlbl9jb3VudBgGIAEoCBIQCghwcm92aWRlchgHIAEoCRIVCg1lZmZvcnRfbGV2ZWxzGAggAygJEhYKDmRlZmF1bHRfZWZmb3J0GAkgASgJEhMKC21vZGVsc19saXZlGAogASgIEhIKCndlYl9zZWFyY2gYCyABKAgiOgoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBIPCgdyZWZyZXNoGAEgASgIEg8KB2FwaV9rZXkYAiABKAkiSQoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USLgoMY2FwYWJpbGl0aWVzGAEgASgLMhgua2lsZC5haS52MS5DYXBhYmlsaXRpZXMiPwoEVG9vbBIMCgRuYW1lGAEgASgJEhMKC2Rlc2NyaXB0aW9uGAIgASgJEhQKDGlucHV0X3NjaGVtYRgDIAEoDCLLAQoFQmxvY2sSIwoEdHlwZRgBIAEoDjIVLmtpbGQuYWkudjEuQmxvY2tUeXBlEgwKBHRleHQYAiABKAkSCgoCaWQYAyABKAkSDAoEbmFtZRgEIAEoCRINCgVpbnB1dBgFIAEoDBITCgt0b29sX3VzZV9pZBgGIAEoCRIQCghpc19lcnJvchgHIAEoCBILCgNyYXcYCCABKAwSEAoIcHJvdmlkZXIYCSABKAkSEgoKbWVkaWFfdHlwZRgKIAEoCRIMCgRkYXRhGAsgASgMIjsKB01lc3NhZ2USDAoEcm9sZRgBIAEoCRIiCgdjb250ZW50GAIgAygLMhEua2lsZC5haS52MS5CbG9jayLkAQoNU3RyZWFtUmVxdWVzdBINCgVtb2RlbBgBIAEoCRIOCgZzeXN0ZW0YAiABKAkSJQoIbWVzc2FnZXMYAyADKAsyEy5raWxkLmFpLnYxLk1lc3NhZ2USHwoFdG9vbHMYBCADKAsyEC5raWxkLmFpLnYxLlRvb2wSEgoKbWF4X3Rva2VucxgFIAEoDRIOCgZlZmZvcnQYBiABKAkSDwoHYXBpX2tleRgHIAEoCRIMCgR1c2VyGAggASgJEikKCndlYl9zZWFyY2gYCSABKAsyFS5raWxkLmFpLnYxLldlYlNlYXJjaCJgCglXZWJTZWFyY2gSDwoHZW5hYmxlZBgBIAEoCBIQCghtYXhfdXNlcxgCIAEoDRIXCg9hbGxvd2VkX2RvbWFpbnMYAyADKAkSFwoPYmxvY2tlZF9kb21haW5zGAQgAygJImsKBVVzYWdlEhQKDGlucHV0X3Rva2VucxgBIAEoBBIVCg1vdXRwdXRfdG9rZW5zGAIgASgEEhkKEWNhY2hlX3JlYWRfdG9rZW5zGAMgASgEEhoKEmNhY2hlX3dyaXRlX3Rva2VucxgEIAEoBCIZCglUZXh0RGVsdGESDAoEdGV4dBgBIAEoCSKDAQoERG9uZRIkCgdtZXNzYWdlGAEgASgLMhMua2lsZC5haS52MS5NZXNzYWdlEhMKC3N0b3BfcmVhc29uGAIgASgJEiAKBXVzYWdlGAMgASgLMhEua2lsZC5haS52MS5Vc2FnZRIPCgdyZWZ1c2FsGAQgASgJEg0KBW1vZGVsGAUgASgJIrMBCg5TdHJlYW1SZXNwb25zZRIlCgR0ZXh0GAEgASgLMhUua2lsZC5haS52MS5UZXh0RGVsdGFIABIlCgh0b29sX3VzZRgCIAEoCzIRLmtpbGQuYWkudjEuQmxvY2tIABIgCgRkb25lGAMgASgLMhAua2lsZC5haS52MS5Eb25lSAASKAoLc2VydmVyX3Rvb2wYBCABKAsyES5raWxkLmFpLnYxLkJsb2NrSABCBwoFZXZlbnQijAEKEkNvdW50VG9rZW5zUmVxdWVzdBINCgVtb2RlbBgBIAEoCRIOCgZzeXN0ZW0YAiABKAkSJQoIbWVzc2FnZXMYAyADKAsyEy5raWxkLmFpLnYxLk1lc3NhZ2USHwoFdG9vbHMYBCADKAsyEC5raWxkLmFpLnYxLlRvb2wSDwoHYXBpX2tleRgFIAEoCSI6ChNDb3VudFRva2Vuc1Jlc3BvbnNlEhQKDGlucHV0X3Rva2VucxgBIAEoBBINCgVleGFjdBgCIAEoCCr6AQoJQmxvY2tUeXBlEhoKFkJMT0NLX1RZUEVfVU5TUEVDSUZJRUQQABITCg9CTE9DS19UWVBFX1RFWFQQARIXChNCTE9DS19UWVBFX1RPT0xfVVNFEAISGgoWQkxPQ0tfVFlQRV9UT09MX1JFU1VMVBADEhUKEUJMT0NLX1RZUEVfT1BBUVVFEAQSFAoQQkxPQ0tfVFlQRV9JTUFHRRAFEhcKE0JMT0NLX1RZUEVfRE9DVU1FTlQQBhIeChpCTE9DS19UWVBFX1NFUlZFUl9UT09MX1VTRRAHEiEKHUJMT0NLX1RZUEVfU0VSVkVSX1RPT0xfUkVTVUxUEAgy+gEKCUFJU2VydmljZRJaCg9HZXRDYXBhYmlsaXRpZXMSIi5raWxkLmFpLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaIy5raWxkLmFpLnYxLkdldENhcGFiaWxpdGllc1Jlc3BvbnNlEkEKBlN0cmVhbRIZLmtpbGQuYWkudjEuU3RyZWFtUmVxdWVzdBoaLmtpbGQuYWkudjEuU3RyZWFtUmVzcG9uc2UwARJOCgtDb3VudFRva2VucxIeLmtpbGQuYWkudjEuQ291bnRUb2tlbnNSZXF1ZXN0Gh8ua2lsZC5haS52MS5Db3VudFRva2Vuc1Jlc3BvbnNlQi9aLWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvYWkvdjE7YWl2MWIGcHJvdG8z");
 
 /**
  * @generated from message kild.ai.v1.Model
@@ -87,6 +87,14 @@ export type Model = Message$1<"kild.ai.v1.Model"> & {
    * @generated from field: repeated string inputs = 9;
    */
   inputs: string[];
+
+  /**
+   * The provider's own web search (StreamRequest.web_search) works with this
+   * model on this instance's API.
+   *
+   * @generated from field: bool web_search = 10;
+   */
+  webSearch: boolean;
 };
 
 /**
@@ -164,6 +172,13 @@ export type Capabilities = Message$1<"kild.ai.v1.Capabilities"> & {
    * @generated from field: bool models_live = 10;
    */
   modelsLive: boolean;
+
+  /**
+   * The default model can use the provider's own web search.
+   *
+   * @generated from field: bool web_search = 11;
+   */
+  webSearch: boolean;
 };
 
 /**
@@ -418,6 +433,14 @@ export type StreamRequest = Message$1<"kild.ai.v1.StreamRequest"> & {
    * @generated from field: string user = 8;
    */
   user: string;
+
+  /**
+   * The provider's own web search; unset or not enabled, or a model or
+   * provider without one: the request is built exactly as without it.
+   *
+   * @generated from field: kild.ai.v1.WebSearch web_search = 9;
+   */
+  webSearch?: WebSearch | undefined;
 };
 
 /**
@@ -426,6 +449,44 @@ export type StreamRequest = Message$1<"kild.ai.v1.StreamRequest"> & {
  */
 export const StreamRequestSchema: GenMessage<StreamRequest> = /*@__PURE__*/
   messageDesc(file_kild_ai_v1_ai, 7);
+
+/**
+ * @generated from message kild.ai.v1.WebSearch
+ */
+export type WebSearch = Message$1<"kild.ai.v1.WebSearch"> & {
+  /**
+   * @generated from field: bool enabled = 1;
+   */
+  enabled: boolean;
+
+  /**
+   * searches per model turn; 0: the provider's default
+   *
+   * @generated from field: uint32 max_uses = 2;
+   */
+  maxUses: number;
+
+  /**
+   * only these sites; empty: any
+   *
+   * @generated from field: repeated string allowed_domains = 3;
+   */
+  allowedDomains: string[];
+
+  /**
+   * never these sites (ignored when allowed_domains is set)
+   *
+   * @generated from field: repeated string blocked_domains = 4;
+   */
+  blockedDomains: string[];
+};
+
+/**
+ * Describes the message kild.ai.v1.WebSearch.
+ * Use `create(WebSearchSchema)` to create a new message.
+ */
+export const WebSearchSchema: GenMessage<WebSearch> = /*@__PURE__*/
+  messageDesc(file_kild_ai_v1_ai, 8);
 
 /**
  * @generated from message kild.ai.v1.Usage
@@ -457,7 +518,7 @@ export type Usage = Message$1<"kild.ai.v1.Usage"> & {
  * Use `create(UsageSchema)` to create a new message.
  */
 export const UsageSchema: GenMessage<Usage> = /*@__PURE__*/
-  messageDesc(file_kild_ai_v1_ai, 8);
+  messageDesc(file_kild_ai_v1_ai, 9);
 
 /**
  * @generated from message kild.ai.v1.TextDelta
@@ -474,7 +535,7 @@ export type TextDelta = Message$1<"kild.ai.v1.TextDelta"> & {
  * Use `create(TextDeltaSchema)` to create a new message.
  */
 export const TextDeltaSchema: GenMessage<TextDelta> = /*@__PURE__*/
-  messageDesc(file_kild_ai_v1_ai, 9);
+  messageDesc(file_kild_ai_v1_ai, 10);
 
 /**
  * @generated from message kild.ai.v1.Done
@@ -519,7 +580,7 @@ export type Done = Message$1<"kild.ai.v1.Done"> & {
  * Use `create(DoneSchema)` to create a new message.
  */
 export const DoneSchema: GenMessage<Done> = /*@__PURE__*/
-  messageDesc(file_kild_ai_v1_ai, 10);
+  messageDesc(file_kild_ai_v1_ai, 11);
 
 /**
  * @generated from message kild.ai.v1.StreamResponse
@@ -548,6 +609,16 @@ export type StreamResponse = Message$1<"kild.ai.v1.StreamResponse"> & {
      */
     value: Done;
     case: "done";
+  } | {
+    /**
+     * A finished server tool block (BLOCK_TYPE_SERVER_TOOL_USE, then its
+     * BLOCK_TYPE_SERVER_TOOL_RESULT): shown, never run by Kild. The same
+     * blocks are in done's message.
+     *
+     * @generated from field: kild.ai.v1.Block server_tool = 4;
+     */
+    value: Block;
+    case: "serverTool";
   } | { case: undefined; value?: undefined };
 };
 
@@ -556,7 +627,7 @@ export type StreamResponse = Message$1<"kild.ai.v1.StreamResponse"> & {
  * Use `create(StreamResponseSchema)` to create a new message.
  */
 export const StreamResponseSchema: GenMessage<StreamResponse> = /*@__PURE__*/
-  messageDesc(file_kild_ai_v1_ai, 11);
+  messageDesc(file_kild_ai_v1_ai, 12);
 
 /**
  * @generated from message kild.ai.v1.CountTokensRequest
@@ -593,7 +664,7 @@ export type CountTokensRequest = Message$1<"kild.ai.v1.CountTokensRequest"> & {
  * Use `create(CountTokensRequestSchema)` to create a new message.
  */
 export const CountTokensRequestSchema: GenMessage<CountTokensRequest> = /*@__PURE__*/
-  messageDesc(file_kild_ai_v1_ai, 12);
+  messageDesc(file_kild_ai_v1_ai, 13);
 
 /**
  * @generated from message kild.ai.v1.CountTokensResponse
@@ -617,7 +688,7 @@ export type CountTokensResponse = Message$1<"kild.ai.v1.CountTokensResponse"> & 
  * Use `create(CountTokensResponseSchema)` to create a new message.
  */
 export const CountTokensResponseSchema: GenMessage<CountTokensResponse> = /*@__PURE__*/
-  messageDesc(file_kild_ai_v1_ai, 13);
+  messageDesc(file_kild_ai_v1_ai, 14);
 
 /**
  * @generated from enum kild.ai.v1.BlockType
@@ -665,6 +736,24 @@ export enum BlockType {
    * @generated from enum value: BLOCK_TYPE_DOCUMENT = 6;
    */
   DOCUMENT = 6,
+
+  /**
+   * A tool the provider ran itself (web search), in an assistant message:
+   * id, name ("web_search") and input ({"query": "..."}). Kild never runs it;
+   * raw, when set, is replayed to the provider that wrote it.
+   *
+   * @generated from enum value: BLOCK_TYPE_SERVER_TOOL_USE = 7;
+   */
+  SERVER_TOOL_USE = 7,
+
+  /**
+   * What that tool found, right after it: tool_use_id, name, text (web_search:
+   * {"query": "...", "sources": [{"title": "...", "url": "..."}]}) and
+   * is_error (text then says why). raw as above.
+   *
+   * @generated from enum value: BLOCK_TYPE_SERVER_TOOL_RESULT = 8;
+   */
+  SERVER_TOOL_RESULT = 8,
 }
 
 /**

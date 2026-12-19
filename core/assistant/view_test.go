@@ -18,3 +18,30 @@ func TestViewShowsModel(t *testing.T) {
 		t.Fatalf("view %+v", v.Items)
 	}
 }
+
+// A web search the provider ran shows as a tool row with its result, also
+// across a paused turn (pause_turn continues in the next assistant message).
+func TestViewShowsServerTools(t *testing.T) {
+	use := &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_SERVER_TOOL_USE, Id: "srv_1", Name: "web_search", Input: []byte(`{"query":"go"}`)}
+	res := &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_SERVER_TOOL_RESULT, ToolUseId: "srv_1", Name: "web_search", Text: `{"query":"go","sources":[]}`}
+	use2 := &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_SERVER_TOOL_USE, Id: "srv_2", Name: "web_search", Input: []byte(`{"query":"more"}`)}
+	res2 := &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_SERVER_TOOL_RESULT, ToolUseId: "srv_2", Name: "web_search", Text: `{"query":"more","sources":[]}`, IsError: true}
+	text := &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TEXT, Text: "Go is a language ([go.dev](https://go.dev))."}
+	msgs := []*aiv1.Message{ai.UserText("hi"),
+		{Role: "assistant", Content: []*aiv1.Block{use, res, use2}},
+		{Role: "assistant", Content: []*aiv1.Block{res2, text}}}
+	v := ViewOf(&Conversation{Messages: encode(msgs)})
+	if len(v.Items) != 2 {
+		t.Fatalf("items %+v", v.Items)
+	}
+	it := v.Items[1]
+	if len(it.Tools) != 2 || it.Text != text.Text {
+		t.Fatalf("answer %+v", it)
+	}
+	if tc := it.Tools[0]; tc.Name != "web_search" || string(tc.Input) != `{"query":"go"}` || tc.Result != res.Text || tc.IsError {
+		t.Errorf("first search %+v", tc)
+	}
+	if tc := it.Tools[1]; tc.Result != res2.Text || !tc.IsError {
+		t.Errorf("second search %+v", tc)
+	}
+}

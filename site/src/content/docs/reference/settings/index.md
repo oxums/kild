@@ -12,9 +12,9 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | Area | Settings |
 |---|---|
 | [`agent`](/reference/settings/agent/) | 12 |
-| [`ai`](/reference/settings/ai/) | 18 |
+| [`ai`](/reference/settings/ai/) | 22 |
 | [`api`](/reference/settings/api/) | 11 |
-| [`assistant`](/reference/settings/assistant/) | 18 |
+| [`assistant`](/reference/settings/assistant/) | 28 |
 | [`audit`](/reference/settings/audit/) | 4 |
 | [`auth`](/reference/settings/auth/) | 14 |
 | [`autoupdate`](/reference/settings/autoupdate/) | 17 |
@@ -28,6 +28,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`dashboards`](/reference/settings/dashboards/) | 2 |
 | [`db`](/reference/settings/db/) | 12 |
 | [`deploy`](/reference/settings/deploy/) | 59 |
+| [`docs`](/reference/settings/docs/) | 3 |
 | [`doctor`](/reference/settings/doctor/) | 13 |
 | [`egress`](/reference/settings/egress/) | 9 |
 | [`envs`](/reference/settings/envs/) | 19 |
@@ -68,7 +69,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`teams`](/reference/settings/teams/) | 6 |
 | [`telemetry`](/reference/settings/telemetry/) | 51 |
 | [`templates`](/reference/settings/templates/) | 14 |
-| [`terminal`](/reference/settings/terminal/) | 16 |
+| [`terminal`](/reference/settings/terminal/) | 19 |
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`traces`](/reference/settings/traces/) | 2 |
 | [`ui`](/reference/settings/ui/) | 519 |

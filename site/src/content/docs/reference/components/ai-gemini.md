@@ -37,6 +37,7 @@ Set on the component instance (Settings › Components).
 | `effort` | string | `""` | Thinking level: thinkingLevel when the caller sets none. Empty: the model's default. Mapped to the nearest level the model has (max → xhigh). (one of ``, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) |
 | `effortLevels` | array | `["minimal","low","medium","high","xhigh"]` | Thinking levels of unknown models (advanced) |
 | `safetyThreshold` | string | `""` | Safety filter: Applied to harassment, hate speech, sexually explicit and dangerous content. Empty: Google's defaults. (one of ``, `OFF`, `BLOCK_NONE`, `BLOCK_ONLY_HIGH`, `BLOCK_MEDIUM_AND_ABOVE`, `BLOCK_LOW_AND_ABOVE`; advanced) |
+| `googleSearch` | boolean | `false` | Grounding with Google Search: Let Gemini 3 and later models search Google when web search is on (Settings → AI → ai.web_search.enabled). Off by default: Google's terms ask apps to show its Search Suggestions with grounded answers, and Kild shows the sources as links instead. Billed by Google per search query. Domain lists and the search limit do not apply. (advanced) |
 | `defaultModel` | string | `"gemini-4-hydrogen"` | Default model: Used when the assistant or a coding task names no model. |
 | `listModels` | boolean | `true` | List models live: Ask GET /models for the models this key may use. (advanced) |
 | `models` | array | `[]` | Models offered: Empty: the live list (or Gemini 4 Hydrogen, Carbon, Neon, 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite). Set: exactly these. (advanced) |

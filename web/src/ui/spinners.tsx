@@ -4,7 +4,7 @@
 //   atom → reconnecting the socket, trace → booting a sandbox,
 //   stencil → the assistant thinking, and while one of its tools starts:
 //   beacon → staging a change, lenticular → listing, vault → variables,
-//   knot → logs. umbra is spare. The pixel ones' films are in ui.css.
+//   knot → logs, lockstep → metrics, telemetry and dashboards. umbra is spare. The pixel ones' films are in ui.css.
 // All draw in currentColor and take a pixel size.
 import { motion } from "motion/react";
 import type { CSSProperties } from "react";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/cn";
 import { useSetting } from "@/settings/store";
 import "./ui.css";
 
-export type PixelKind = "stencil" | "beacon" | "lenticular" | "vault" | "knot" | "umbra";
+export type PixelKind = "stencil" | "beacon" | "lenticular" | "vault" | "knot" | "lockstep" | "umbra";
 export type SpinnerKind = "classic" | "fill" | "scan" | "atom" | "trace" | PixelKind;
 interface P {
   size?: number;
@@ -129,6 +129,7 @@ export const SpinnerBeacon = pixel("beacon");
 export const SpinnerLenticular = pixel("lenticular");
 export const SpinnerVault = pixel("vault");
 export const SpinnerKnot = pixel("knot");
+export const SpinnerLockstep = pixel("lockstep");
 export const SpinnerUmbra = pixel("umbra");
 
 const byKind = {
@@ -142,6 +143,7 @@ const byKind = {
   lenticular: SpinnerLenticular,
   vault: SpinnerVault,
   knot: SpinnerKnot,
+  lockstep: SpinnerLockstep,
   umbra: SpinnerUmbra,
 } as const;
 

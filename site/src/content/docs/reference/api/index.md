@@ -34,7 +34,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [AI](/reference/api/ai/) | 7 |
 | [Activity](/reference/api/activity/) | 1 |
 | [Admin](/reference/api/admin/) | 2 |
-| [Assistant](/reference/api/assistant/) | 11 |
+| [Assistant](/reference/api/assistant/) | 15 |
 | [Audit](/reference/api/audit/) | 3 |
 | [Auth](/reference/api/auth/) | 10 |
 | [Automatic updates](/reference/api/automatic-updates/) | 7 |
@@ -54,6 +54,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Databases](/reference/api/databases/) | 11 |
 | [Deploy gates](/reference/api/deploy-gates/) | 10 |
 | [Deployments](/reference/api/deployments/) | 12 |
+| [Docs](/reference/api/docs/) | 2 |
 | [Doctor](/reference/api/doctor/) | 2 |
 | [Egress](/reference/api/egress/) | 6 |
 | [Environments](/reference/api/environments/) | 35 |
@@ -75,7 +76,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Projects](/reference/api/projects/) | 5 |
 | [Queues](/reference/api/queues/) | 5 |
 | [Registry cache](/reference/api/registry-cache/) | 5 |
-| [Resources](/reference/api/resources/) | 1 |
+| [Resources](/reference/api/resources/) | 2 |
 | [Router](/reference/api/router/) | 11 |
 | [Sandboxes](/reference/api/sandboxes/) | 22 |
 | [Security](/reference/api/security/) | 4 |
@@ -97,4 +98,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-518 operations in all.
+525 operations in all.

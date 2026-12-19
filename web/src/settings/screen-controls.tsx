@@ -22,6 +22,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
 /** scope: the raw ?scope= the screen edits at (the AI widgets list what resolves there). */
 export function SettingControl({ def, value, onChange, id, scope }: { def: SettingDef; value: unknown; onChange: Change; id: string; scope?: string }) {
   if (def.widget?.startsWith("ai-")) return <AiWidget def={def} value={value} onChange={onChange} id={id} scope={scope} />;
+  if (def.widget === "textarea") return <NotesControl id={id} value={String(value ?? "")} onChange={onChange} />;
   if (def.widget?.startsWith("instance:"))
     return <InstanceControl def={def} value={value} onChange={onChange} id={id} fallback={<TextControl id={id} value={String(value ?? "")} onChange={onChange} />} />;
   switch (def.kind) {
@@ -268,6 +269,26 @@ function TextControl({ value, onChange, id, secret }: { value: string; onChange:
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}
       onKeyDown={(e) => e.key === "Enter" && commit()}
+    />
+  );
+}
+
+/** Several lines of text (widget "textarea", e.g. the assistant's notes): saved on blur or ⌘/Ctrl+Enter. */
+function NotesControl({ value, onChange, id }: { value: string; onChange: Change; id: string }) {
+  const [text, setText] = useState<string | null>(null);
+  const commit = () => {
+    if (text !== null && text !== value) onChange(text);
+    setText(null);
+  };
+  return (
+    <Textarea
+      id={id}
+      rows={4}
+      className="w-72 text-xs"
+      value={text ?? value}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === "Enter" && commit()}
     />
   );
 }

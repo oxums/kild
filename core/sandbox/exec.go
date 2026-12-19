@@ -133,6 +133,21 @@ func (m *Manager) Exec(ctx context.Context, id string, req SandboxExec, out func
 	}
 }
 
+type outputKey struct{}
+
+// WithOutput makes Run (and the API's other exec operations) also pass each
+// piece of output to fn as it arrives: the assistant streams a command's
+// output into its tool row (D158).
+func WithOutput(ctx context.Context, fn func(stream string, b []byte)) context.Context {
+	return context.WithValue(ctx, outputKey{}, fn)
+}
+
+// Output is ctx's output tee, or nil.
+func Output(ctx context.Context) func(stream string, b []byte) {
+	fn, _ := ctx.Value(outputKey{}).(func(string, []byte))
+	return fn
+}
+
 // Run runs a command and collects its output up to sandbox.exec.max_output_bytes.
 func (m *Manager) Run(ctx context.Context, id string, req SandboxExec) (*SandboxExecResult, error) {
 	rec, err := m.load(ctx, m.st, id)
@@ -149,7 +164,11 @@ func (m *Manager) Run(ctx context.Context, id string, req SandboxExec) (*Sandbox
 		b.Write(p)
 	}
 	start := time.Now()
+	tee := Output(ctx)
 	code, timedOut, err := m.Exec(ctx, id, req, func(stream string, p []byte) error {
+		if tee != nil {
+			tee(stream, p)
+		}
 		if stream == "stderr" {
 			keep(&stderr, p)
 		} else {

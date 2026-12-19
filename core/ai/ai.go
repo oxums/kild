@@ -61,6 +61,14 @@ var (
 	SetIdleTimeout = config.NewDuration("ai.turn.idle_timeout", 5*time.Minute, scoped, config.UnitOf("ms"), config.Range(0, 3_600_000), config.StepOf(10_000),
 		config.ZeroMeans("Wait as long as the provider allows"), config.GroupOf("AI"), config.IsAdvanced(),
 		config.Desc("Stalled reply timeout", "A model turn is stopped with an error when the provider sends nothing for this long (providers send a sign of life while the model thinks or writes a tool call). 0: wait as long as the provider's own request timeout."))
+	SetWebSearch = config.NewBool("ai.web_search.enabled", true, scoped, config.GroupOf("AI"),
+		config.Desc("Web search", "Let the assistant search the web with the model provider's own search, where the provider and model have one: Anthropic, OpenAI (Responses API), OpenRouter, and Gemini when its instance turns on Grounding with Google Search. The provider bills each search. Coding tasks never search."))
+	SetWebSearchMaxUses = config.NewInt("ai.web_search.max_uses", 0, scoped, config.Range(0, 100), config.ZeroMeans("Provider default"), config.GroupOf("AI"), config.IsAdvanced(),
+		config.Desc("Searches per model turn", "The most web searches the model may run in one model turn (Anthropic max_uses, OpenAI max_tool_calls, OpenRouter max_uses on Claude models; Gemini has no limit). 0: the provider's default."))
+	SetWebSearchAllowed = config.NewString("ai.web_search.allowed_domains", "", scoped, config.GroupOf("AI"), config.IsAdvanced(),
+		config.Desc("Only search these sites", "Comma-separated domains without https://, e.g. go.dev, docs.example.com/api (subdomains included). Empty: any site. When set, ai.web_search.blocked_domains is ignored, since providers refuse both lists at once. Gemini ignores it."))
+	SetWebSearchBlocked = config.NewString("ai.web_search.blocked_domains", "", scoped, config.GroupOf("AI"), config.IsAdvanced(),
+		config.Desc("Never search these sites", "Comma-separated domains without https://, e.g. pinterest.com. Empty: none. Ignored while ai.web_search.allowed_domains is set; Gemini ignores it."))
 	SetTestTimeout = config.NewDuration("ai.providers.test_timeout", 20*time.Second, config.UnitOf("ms"), config.Range(1000, 300_000), config.GroupOf("AI"), config.IsAdvanced(),
 		config.Desc("Provider check timeout", "How long Test connection (and checking a key you add) waits for a provider's API before saying it did not answer."))
 )
@@ -333,6 +341,7 @@ type MonthUsage struct {
 	Input       uint64 `json:"inputTokens"`
 	Output      uint64 `json:"outputTokens"`
 	CacheRead   uint64 `json:"cacheReadTokens"`
+	CacheWrite  uint64 `json:"cacheWriteTokens"`
 	Turns       uint64 `json:"turns"`
 }
 
@@ -392,6 +401,7 @@ func (s *Service) addSpend(ctx context.Context, ws string, us *aiv1.Usage) {
 	u.Input += us.InputTokens
 	u.Output += us.OutputTokens
 	u.CacheRead += us.CacheReadTokens
+	u.CacheWrite += us.CacheWriteTokens
 	u.Turns++
 	id, _ := s.usageID(ws)
 	data, _ := json.Marshal(u)
@@ -404,7 +414,7 @@ func (s *Service) addSpend(ctx context.Context, ws string, us *aiv1.Usage) {
 
 // LoopEvent is one thing that happened in a loop, streamed to the caller (NDJSON).
 type LoopEvent struct {
-	Type       string          `json:"type" enum:"text,tool_call,tool_result,turn,error,done,user"` // user: a follow-up message (coding workspaces)
+	Type       string          `json:"type" enum:"text,tool_call,tool_output,tool_result,turn,error,done,user"` // user: a follow-up message (coding workspaces); tool_output: a running tool's output so far (commands)
 	Text       string          `json:"text,omitempty"`
 	Code       string          `json:"code,omitempty" doc:"On error: a stable code the UI can act on (no_provider: none is set up)."`
 	ToolID     string          `json:"toolId,omitempty"`
@@ -493,13 +503,17 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		return fail(err)
 	}
 	limit := SetToolResultMax.Get(s.Config, l.Chain)
+	var search *aiv1.WebSearch // the same on every turn, so the cached prefix holds
+	if !l.Coding {
+		search = WebSearch(s.Config, l.Chain)
+	}
 	stop := ""
 	for turn := 0; turn < maxTurns; turn++ {
 		if err := s.checkSpend(ctx, l.Chain, l.WorkspaceID); err != nil {
 			return fail(err)
 		}
 		req := &aiv1.StreamRequest{Model: model, System: l.System, Messages: l.Messages, Tools: l.Tools,
-			MaxTokens: uint32(max(SetMaxTokens.Get(s.Config, l.Chain), 0)), Effort: effort, ApiKey: key, User: l.UserID} //nolint:gosec // ranged
+			MaxTokens: uint32(max(SetMaxTokens.Get(s.Config, l.Chain), 0)), Effort: effort, ApiKey: key, User: l.UserID, WebSearch: search} //nolint:gosec // ranged
 		done, err := s.turn(ctx, c, req, SetIdleTimeout.Get(s.Config, l.Chain), emit)
 		if err != nil {
 			return fail(fmt.Errorf("model provider %s: %w", id, err))
@@ -526,7 +540,10 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 			if ctx.Err() != nil {
 				res = "Cancelled before it ran."
 			} else {
-				res, isErr = l.Exec(ctx, call)
+				id, name := call.Id, call.Name
+				res, isErr = l.Exec(WithToolOutput(ctx, func(text string) {
+					emit(LoopEvent{Type: "tool_output", ToolID: id, Tool: name, Text: text})
+				}), call)
 			}
 			if len(res) > limit {
 				res = res[:limit] + fmt.Sprintf("\n… cut at %d bytes (ai.tool_result.max_bytes); ask for less, e.g. with a filter or a limit.", limit)
@@ -540,6 +557,32 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		}
 	}
 	return fail(fmt.Errorf("stopped after %d model turns (ai.loop.max_turns): ask for a smaller step, or raise the limit in Settings → AI", maxTurns))
+}
+
+// WebSearch is the provider web search the settings of chain ask for (nil: off).
+func WebSearch(cfg *config.Resolver, chain config.Chain) *aiv1.WebSearch {
+	if !SetWebSearch.Get(cfg, chain) {
+		return nil
+	}
+	ws := &aiv1.WebSearch{Enabled: true, MaxUses: uint32(max(SetWebSearchMaxUses.Get(cfg, chain), 0)), //nolint:gosec // ranged
+		AllowedDomains: domains(SetWebSearchAllowed.Get(cfg, chain))}
+	if len(ws.AllowedDomains) == 0 {
+		ws.BlockedDomains = domains(SetWebSearchBlocked.Get(cfg, chain))
+	}
+	return ws
+}
+
+// domains splits a comma-separated list, without schemes or trailing slashes.
+func domains(list string) []string {
+	var out []string
+	for _, d := range strings.Split(list, ",") {
+		d = strings.TrimSpace(d)
+		d = strings.TrimPrefix(strings.TrimPrefix(d, "https://"), "http://")
+		if d = strings.TrimSuffix(d, "/"); d != "" {
+			out = append(out, d)
+		}
+	}
+	return out
 }
 
 // errStalled cancels a turn whose provider went quiet for ai.turn.idle_timeout.
@@ -578,6 +621,14 @@ func (s *Service) turn(ctx context.Context, c aiv1connect.AIServiceClient, req *
 			}
 		case *aiv1.StreamResponse_ToolUse:
 			emit(LoopEvent{Type: "tool_call", ToolID: ev.ToolUse.Id, Tool: ev.ToolUse.Name, Input: json.RawMessage(ev.ToolUse.Input)})
+		case *aiv1.StreamResponse_ServerTool: // the provider ran it (web search): shown, never run here
+			b := ev.ServerTool
+			switch b.Type {
+			case aiv1.BlockType_BLOCK_TYPE_SERVER_TOOL_USE:
+				emit(LoopEvent{Type: "tool_call", ToolID: b.Id, Tool: b.Name, Input: json.RawMessage(b.Input)})
+			case aiv1.BlockType_BLOCK_TYPE_SERVER_TOOL_RESULT:
+				emit(LoopEvent{Type: "tool_result", ToolID: b.ToolUseId, Tool: b.Name, Result: b.Text, IsError: b.IsError})
+			}
 		case *aiv1.StreamResponse_Done:
 			done = ev.Done
 		}
@@ -597,6 +648,21 @@ func connectMessage(err error) string {
 		return ce.Message()
 	}
 	return strings.TrimPrefix(err.Error(), "unknown: ")
+}
+
+type toolOutputKey struct{}
+
+// WithToolOutput gives a tool call a way to stream its output as it runs
+// (a command's stdout and stderr): the loop emits each piece as a
+// tool_output event, the result still comes back whole.
+func WithToolOutput(ctx context.Context, fn func(text string)) context.Context {
+	return context.WithValue(ctx, toolOutputKey{}, fn)
+}
+
+// ToolOutput is the running tool call's output sink, or nil.
+func ToolOutput(ctx context.Context) func(text string) {
+	fn, _ := ctx.Value(toolOutputKey{}).(func(string))
+	return fn
 }
 
 // Text is the visible text of a message.

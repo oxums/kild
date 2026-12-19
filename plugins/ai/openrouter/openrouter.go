@@ -10,13 +10,22 @@
 //     require_parameters) and model fallbacks (models) are instance settings;
 //   - app attribution: HTTP-Referer and X-OpenRouter-Title (plus the legacy X-Title);
 //   - usage is always in the last chunk (usage: {include} is deprecated);
-//   - GET /key proves the key (the model list is public).
+//   - prompt caching (openrouter.ai/docs/features/prompt-caching): anthropic/*
+//     models get top-level cache_control, and prompt_cache_key (a hash of the
+//     system prompt and tools) keeps turns on the same provider's cache;
+//   - GET /key proves the key (the model list is public);
+//   - web search is the openrouter:web_search server tool
+//     (openrouter.ai/docs/guides/features/server-tools/web-search, which
+//     replaces the deprecated web plugin and :online), on every model: native
+//     search where the model's provider has one, Exa otherwise.
 package openrouter
 
 import (
 	"net/http"
 	"slices"
+	"strings"
 
+	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
 	"github.com/lu2000luk/kild/plugins/ai/internal/chat"
 	"github.com/lu2000luk/kild/plugins/ai/internal/kit"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -86,6 +95,10 @@ var instanceSchema = []byte(`{
       "description": "How hard models think when the caller sets none. Empty: each model's default. Mapped to the nearest level the model has.", "x-ui": {"group": "Generation", "order": 22}},
     "effortLevels": {"type": "array", "items": {"type": "string"}, "default": ["none", "minimal", "low", "medium", "high", "xhigh", "max"], "title": "Effort levels of unknown models",
       "x-ui": {"group": "Generation", "order": 23, "widget": "tags", "advanced": true}},
+    "promptCaching": {"type": "boolean", "default": true, "title": "Prompt caching for Claude",
+      "description": "Send cache_control on anthropic/* models so the tools, system prompt and conversation prefix are cached between turns (cheaper, faster). Other providers cache on their own.", "x-ui": {"group": "Generation", "order": 24, "advanced": true}},
+    "promptCacheKey": {"type": "boolean", "default": true, "title": "Prompt cache key",
+      "description": "Send prompt_cache_key, a short hash of the system prompt and tools, which OpenRouter uses to route turns that share them to the same provider and its cache.", "x-ui": {"group": "Generation", "order": 25, "advanced": true}},
     "providerOrder": {"type": "array", "items": {"type": "string"}, "default": [], "title": "Provider order",
       "description": "Provider slugs to try first, in order (e.g. anthropic, openai, google-vertex). Empty: OpenRouter's load balancing.", "x-ui": {"group": "Routing", "order": 30, "widget": "tags"}},
     "allowFallbacks": {"type": "boolean", "default": true, "title": "Allow other providers",
@@ -113,7 +126,8 @@ func Spec() *chat.Spec {
 			ListModels: ptr(true), ModelCacheMinutes: 60, ContextTokens: 128_000, MaxTokens: 32_000, MaxTokensField: "max_tokens",
 			ReasoningEffort: ptr(true), EffortLevels: kit.Scale, IncludeUsage: ptr(true), IncludeReasoning: ptr(false), RequestTimeoutSecs: 600,
 			ListTimeoutSecs: 15, MaxRetries: ptr(2), RetryBackoffMs: 1000, AppURL: "https://github.com/oxums/kild", AppName: ptr("Kild"),
-			ToolsOnly: ptr(true), ShowPricing: ptr(true), AllowFallbacks: ptr(true), DataCollection: "allow"},
+			ToolsOnly: ptr(true), ShowPricing: ptr(true), AllowFallbacks: ptr(true), DataCollection: "allow",
+			PromptCaching: ptr(true), PromptCacheKey: ptr(true)},
 		Builtin:  Builtin,
 		NeedsKey: func(*chat.Config) bool { return true },
 		CheckKey: true,
@@ -134,7 +148,32 @@ func Spec() *chat.Spec {
 		},
 		Body:        body,
 		PromptCache: true,
+		CacheKey:    true,
+		WebSearch:   webSearch,
 	}
+}
+
+// webSearch adds the openrouter:web_search server tool, last.
+func webSearch(_ *chat.Config, _ string, ws *aiv1.WebSearch, b map[string]any) bool {
+	p := map[string]any{}
+	if ws.MaxUses > 0 {
+		p["max_uses"] = ws.MaxUses
+	}
+	if len(ws.AllowedDomains) > 0 {
+		p["allowed_domains"] = slices.Clone(ws.AllowedDomains)
+	} else if len(ws.BlockedDomains) > 0 {
+		p["excluded_domains"] = slices.Clone(ws.BlockedDomains)
+	}
+	tool := map[string]any{"type": "openrouter:web_search"}
+	if len(p) > 0 {
+		tool["parameters"] = p
+	}
+	tools, _ := b["tools"].([]map[string]any)
+	b["tools"] = append(tools, tool)
+	if _, ok := b["tool_choice"]; !ok {
+		b["tool_choice"] = "auto"
+	}
+	return true
 }
 
 // body adds OpenRouter's request extras to a Chat Completions body.
@@ -142,6 +181,9 @@ func body(c *chat.Config, model string, b map[string]any) {
 	if e, ok := b["reasoning_effort"]; ok {
 		delete(b, "reasoning_effort")
 		b["reasoning"] = map[string]any{"effort": e}
+	}
+	if *c.PromptCaching && strings.HasPrefix(model, "anthropic/") {
+		b["cache_control"] = map[string]any{"type": "ephemeral"}
 	}
 	if len(c.FallbackModels) > 0 {
 		models := []string{model}

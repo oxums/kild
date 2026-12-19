@@ -10,12 +10,18 @@
 // reasoning effort above none since GPT-5.4, and reasoning items must be
 // replayed between turns, which only Responses returns. Compatible servers
 // speak Chat Completions, so "api" switches the wire per instance.
+//
+// Web search is OpenAI's built-in web_search tool, on the Responses API only
+// (developers.openai.com/api/docs/guides/tools-web-search: Chat Completions
+// searches only with dedicated search models).
 package openai
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
+	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
 	"github.com/lu2000luk/kild/plugins/ai/internal/chat"
 	"github.com/lu2000luk/kild/plugins/ai/internal/kit"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -103,7 +109,11 @@ var instanceSchema = []byte(`{
     "includeReasoning": {"type": "boolean", "default": true, "title": "Keep encrypted reasoning",
       "description": "Responses: ask for reasoning.encrypted_content so reasoning carries across turns without storing anything at OpenAI.", "x-ui": {"group": "Generation", "order": 26, "advanced": true}},
     "store": {"type": "boolean", "default": false, "title": "Store responses at OpenAI",
-      "description": "Responses: let OpenAI keep responses (store true). Off: Kild keeps the history and OpenAI stores nothing.", "x-ui": {"group": "Generation", "order": 27, "advanced": true}}
+      "description": "Responses: let OpenAI keep responses (store true). Off: Kild keeps the history and OpenAI stores nothing.", "x-ui": {"group": "Generation", "order": 27, "advanced": true}},
+    "promptCacheKey": {"type": "boolean", "default": true, "title": "Prompt cache key",
+      "description": "Send prompt_cache_key, a short hash of the system prompt and tools, so turns that share them hit the same prompt cache (cheaper, faster). Turn off for compatible servers that refuse unknown fields.", "x-ui": {"group": "Generation", "order": 28, "advanced": true}},
+    "promptCacheRetention": {"type": "string", "default": "", "enum": ["", "in_memory", "24h"], "title": "Prompt cache retention",
+      "description": "prompt_cache_retention. Empty: not sent, the model's default. in_memory: minutes, in memory. 24h: kept up to a day, on gpt-5.5, gpt-5.4, gpt-5.1, gpt-5 and gpt-4.1 (other models may refuse it).", "x-ui": {"group": "Generation", "order": 29, "advanced": true}}
   }
 }`)
 
@@ -120,7 +130,7 @@ func Spec() *chat.Spec {
 		Defaults: chat.Config{BaseURL: "https://api.openai.com/v1", API: chat.Responses, DefaultModel: "gpt-6.3-astra",
 			ListModels: ptr(true), ModelCacheMinutes: 60, HideModels: ptr(HideModels), ContextTokens: 128_000, MaxTokens: 32_000,
 			MaxTokensField: "max_completion_tokens", ReasoningEffort: ptr(true), EffortLevels: kit.Scale, IncludeUsage: ptr(true),
-			IncludeReasoning: ptr(true), RequestTimeoutSecs: 600, ListTimeoutSecs: 15, MaxRetries: ptr(2), RetryBackoffMs: 1000, ShowPricing: ptr(true)},
+			IncludeReasoning: ptr(true), RequestTimeoutSecs: 600, ListTimeoutSecs: 15, MaxRetries: ptr(2), RetryBackoffMs: 1000, ShowPricing: ptr(true), PromptCacheKey: ptr(true)},
 		Builtin:  Builtin,
 		NeedsKey: func(c *chat.Config) bool { return strings.Contains(c.BaseURL, "api.openai.com") },
 		Header: func(c *chat.Config, r *http.Request) {
@@ -132,8 +142,35 @@ func Spec() *chat.Spec {
 			}
 		},
 		PromptCache: true,
+		CacheKey:    true,
+		WebSearch:   webSearch,
 		Migrate:     Migrate,
 	}
+}
+
+// webSearch adds the web_search tool, last, on the Responses API (OpenAI and
+// the gateways that speak it; a server without the tool refuses the request,
+// and ai.web_search.enabled turns it off). max_uses is max_tool_calls, which
+// caps built-in tool calls per response.
+func webSearch(c *chat.Config, _ string, ws *aiv1.WebSearch, body map[string]any) bool {
+	if c.API != chat.Responses {
+		return false
+	}
+	tool := map[string]any{"type": "web_search"}
+	if len(ws.AllowedDomains) > 0 {
+		tool["filters"] = map[string]any{"allowed_domains": slices.Clone(ws.AllowedDomains)}
+	} else if len(ws.BlockedDomains) > 0 {
+		tool["filters"] = map[string]any{"blocked_domains": slices.Clone(ws.BlockedDomains)}
+	}
+	tools, _ := body["tools"].([]map[string]any)
+	body["tools"] = append(tools, tool)
+	if _, ok := body["tool_choice"]; !ok {
+		body["tool_choice"] = "auto"
+	}
+	if ws.MaxUses > 0 {
+		body["max_tool_calls"] = ws.MaxUses
+	}
+	return true
 }
 
 // New is the Factory.

@@ -7,7 +7,9 @@ package chat
 // response.output_text.delta (text), response.refusal.delta,
 // response.output_item.done (each finished item, function calls whole),
 // response.completed / response.incomplete (usage, status), response.failed
-// and error.
+// and error. Web search (Spec.WebSearch) comes back as web_search_call items,
+// shown as server tool blocks and replayed whole, and as url_citation
+// annotations, rendered as Markdown links (kit.Cite).
 
 import (
 	"context"
@@ -71,7 +73,7 @@ func replay(raw []byte, store bool) any {
 		return json.RawMessage(raw)
 	}
 	var item map[string]any
-	if json.Unmarshal(raw, &item) != nil {
+	if json.Unmarshal(raw, &item) != nil || item["type"] == "web_search_call" { // id and status are required on this one
 		return json.RawMessage(raw)
 	}
 	delete(item, "id")
@@ -126,7 +128,8 @@ type respEvent struct {
 			InputTokens  uint64 `json:"input_tokens"`
 			OutputTokens uint64 `json:"output_tokens"`
 			InputDetails *struct {
-				Cached uint64 `json:"cached_tokens"`
+				Cached     uint64 `json:"cached_tokens"`
+				CacheWrite uint64 `json:"cache_write_tokens"`
 			} `json:"input_tokens_details"`
 		} `json:"usage"`
 	} `json:"response"`
@@ -134,14 +137,55 @@ type respEvent struct {
 
 type outItem struct {
 	Type      string `json:"type"`
+	ID        string `json:"id"`
+	Status    string `json:"status"`
 	CallID    string `json:"call_id"`
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
 	Content   []struct {
-		Type    string `json:"type"`
-		Text    string `json:"text"`
-		Refusal string `json:"refusal"`
+		Type        string     `json:"type"`
+		Text        string     `json:"text"`
+		Refusal     string     `json:"refusal"`
+		Annotations []kit.Link `json:"annotations"` // url_citation: url and title
 	} `json:"content"`
+	Action *struct { // web_search_call
+		Type    string     `json:"type"`
+		Query   string     `json:"query"`
+		Queries []string   `json:"queries"`
+		Sources []kit.Link `json:"sources"`
+	} `json:"action"`
+}
+
+// search is a web_search_call item that searched, as server tool blocks
+// (the call carries the raw item); nil for other actions (open_page…).
+func (it outItem) search(raw json.RawMessage, tag string) []*aiv1.Block {
+	if it.Type != "web_search_call" || it.Action == nil || (it.Action.Type != "search" && it.Action.Type != "") {
+		return nil
+	}
+	q := it.Action.Query
+	if q == "" && len(it.Action.Queries) > 0 {
+		q = strings.Join(it.Action.Queries, "; ")
+	}
+	failure := ""
+	if it.Status == "failed" || it.Status == "incomplete" {
+		failure = "OpenAI's web search did not finish (" + it.Status + "): ask again, or turn web search off with ai.web_search.enabled in Settings → AI"
+	}
+	use := kit.SearchUse(it.ID, q)
+	use.Raw, use.Provider = raw, tag
+	return []*aiv1.Block{use, kit.SearchResult(it.ID, q, it.Action.Sources, failure)}
+}
+
+// text is a message item's visible text, its citations as links after it.
+func (it outItem) text() string {
+	var text strings.Builder
+	var links []kit.Link
+	for _, p := range it.Content {
+		if p.Type == "output_text" {
+			text.WriteString(p.Text)
+			links = append(links, p.Annotations...)
+		}
+	}
+	return text.String() + kit.Cite(links)
 }
 
 func (a *adapter) streamResponses(ctx context.Context, t *turn, req *aiv1.StreamRequest, st streamer) error {
@@ -156,6 +200,11 @@ func (a *adapter) streamResponses(ctx context.Context, t *turn, req *aiv1.Stream
 	if req.User != "" {
 		body["safety_identifier"] = req.User
 	}
+	if a.webSearch(t, req.WebSearch, body) {
+		inc, _ := body["include"].([]string)
+		body["include"] = append(inc, "web_search_call.action.sources")
+	}
+	a.cacheParams(c, req.System, body)
 	raw, _ := json.Marshal(body)
 	res, err := t.cl.Do(ctx, http.MethodPost, "/responses", raw, t.model)
 	if err != nil {
@@ -186,13 +235,33 @@ func (a *adapter) streamResponses(ctx context.Context, t *turn, req *aiv1.Stream
 		case "response.output_item.done":
 			items[ev.OutputIndex] = ev.Item
 			var it outItem
-			if json.Unmarshal(ev.Item, &it) == nil && it.Type == "function_call" {
+			if json.Unmarshal(ev.Item, &it) != nil {
+				return nil
+			}
+			switch it.Type {
+			case "function_call":
 				b, err := a.callBlock(t, it, ev.Item)
 				if err != nil {
 					return err
 				}
 				calls++
 				return st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ToolUse{ToolUse: b}})
+			case "web_search_call":
+				for _, b := range it.search(ev.Item, t.tag) {
+					if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ServerTool{ServerTool: b}}); err != nil {
+						return err
+					}
+				}
+			case "message": // the citations, as links after the text
+				var plain strings.Builder
+				for _, p := range it.Content {
+					if p.Type == "output_text" {
+						plain.WriteString(p.Text)
+					}
+				}
+				if cite := strings.TrimPrefix(it.text(), plain.String()); cite != "" {
+					return st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: cite}}})
+				}
 			}
 		case "response.completed", "response.incomplete", "response.failed":
 			r := ev.Response
@@ -209,7 +278,7 @@ func (a *adapter) streamResponses(ctx context.Context, t *turn, req *aiv1.Stream
 			if r.Usage != nil {
 				usage.InputTokens, usage.OutputTokens = r.Usage.InputTokens, r.Usage.OutputTokens
 				if r.Usage.InputDetails != nil {
-					usage.CacheReadTokens = r.Usage.InputDetails.Cached
+					usage.CacheReadTokens, usage.CacheWriteTokens = r.Usage.InputDetails.Cached, r.Usage.InputDetails.CacheWrite
 				}
 			}
 			if ev.Type == "response.failed" && r.Error != nil {
@@ -245,22 +314,24 @@ func (a *adapter) streamResponses(ctx context.Context, t *turn, req *aiv1.Stream
 		_ = json.Unmarshal(raw, &it)
 		switch it.Type {
 		case "message":
-			var text strings.Builder
 			for _, p := range it.Content {
-				if p.Type == "output_text" {
-					text.WriteString(p.Text)
-				}
 				if p.Refusal != "" && refusal.Len() == 0 {
 					refusal.WriteString(p.Refusal)
 				}
 			}
-			msg.Content = append(msg.Content, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TEXT, Text: text.String(), Raw: raw, Provider: t.tag})
+			msg.Content = append(msg.Content, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TEXT, Text: it.text(), Raw: raw, Provider: t.tag})
 		case "function_call":
 			b, err := a.callBlock(t, it, raw)
 			if err != nil {
 				return err
 			}
 			msg.Content = append(msg.Content, b)
+		case "web_search_call":
+			if bs := it.search(raw, t.tag); bs != nil {
+				msg.Content = append(msg.Content, bs...)
+				continue
+			}
+			msg.Content = append(msg.Content, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_OPAQUE, Raw: raw, Provider: t.tag})
 		default: // reasoning and anything else: replayed, shown to nobody
 			msg.Content = append(msg.Content, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_OPAQUE, Raw: raw, Provider: t.tag})
 		}

@@ -3,10 +3,10 @@
 // ./mock.ts, loaded on first use.
 import { toApiError } from "@/api/http";
 import * as sdk from "@/gen/api/sdk.gen";
-import type { AiStatus, AssistantSend, Attachment, ConversationItem, ConversationTool, ConversationView, LoopEvent } from "@/gen/api/types.gen";
+import type { AiStatus, AssistantApproval, AssistantSend, Attachment, ConversationItem, ConversationTool, ConversationView, LoopEvent, TokenUsage } from "@/gen/api/types.gen";
 import { arr, backendOf, o } from "@/traces/http";
 
-export type { AiStatus, AssistantSend, Attachment, ConversationItem, ConversationTool, ConversationView, LoopEvent };
+export type { AiStatus, AssistantApproval, AssistantSend, Attachment, ConversationItem, ConversationTool, ConversationView, LoopEvent, TokenUsage };
 
 /** One line of the stream: a model event, the conversation it belongs to, or the final conversation. */
 export type StreamLine = LoopEvent | { type: "started"; conversation: { id: string; title: string } } | { type: "done"; conversation: ConversationView };
@@ -23,6 +23,10 @@ export interface AssistantApi {
   upload(file: File, onProgress: (p: number) => void, signal?: AbortSignal): Promise<Attachment>;
   /** Deletes an attachment (a chip removed before sending). */
   removeAttachment(id: string): Promise<void>;
+  /** An approval card's state (D157). */
+  approval(id: string): Promise<AssistantApproval>;
+  /** Approves (runs it once, as you) or declines an approval card. */
+  decide(id: string, approve: boolean): Promise<AssistantApproval>;
 }
 
 /** POSTs the file with XMLHttpRequest: fetch can't report upload progress. */
@@ -73,6 +77,8 @@ const live: AssistantApi = {
   remove: async (id) => void (await sdk.deleteAssistantConversation({ ...o, path: { id } })),
   upload: uploadLive,
   removeAttachment: async (id) => void (await sdk.deleteAssistantAttachment({ ...o, path: { id } })),
+  approval: async (id) => (await sdk.getAssistantApproval({ ...o, path: { id } })).data,
+  decide: async (id, approve) => (await (approve ? sdk.approveAssistantAction : sdk.denyAssistantAction)({ ...o, path: { id } })).data,
   async send(body, onLine, signal) {
     let res: Response;
     try {

@@ -9,6 +9,34 @@ sidebar:
 
 ## AI
 
+### `assistant.approvals.everywhere`
+
+**Ask for approval everywhere**
+
+Restarts, redeploys, rollbacks, wake, sleep and commands the assistant runs need your approval in every environment, not only in protected (production) ones.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ASSISTANT_APPROVALS_EVERYWHERE` |
+
+### `assistant.approvals.ttl`
+
+**Approval lifetime**
+
+How long an approval card the assistant asks for stays valid. After that it cannot run: ask the assistant again.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 10000 – 8.64e+07 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_APPROVALS_TTL` |
+
 ### `assistant.attachments.inline_max_chars`
 
 **Longest inlined text file**
@@ -210,6 +238,62 @@ The dashboard's chat panel: asks the model about the platform and stages changes
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ASSISTANT_ENABLED` |
 
+### `assistant.exec.interactive_programs`
+
+**Programs that need a terminal** · _advanced_
+
+Comma-separated programs the assistant may never start: editors, pagers and full-screen programs need a terminal it does not have.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"vi,vim,nvim,nano,emacs,pico,less,more,most,htop,btop,tmux,screen,watch,man,mc"` |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_EXEC_INTERACTIVE_PROGRAMS` |
+
+### `assistant.exec.max_output_bytes`
+
+**Assistant command output** · _advanced_
+
+How much of a command's output the assistant streams into the tool row and reads back. Longer output is cut (the model is told so).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `32768` |
+| Unit | B |
+| Range | 1024 – 4.194304e+06 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_EXEC_MAX_OUTPUT_BYTES` |
+
+### `assistant.exec.repl_programs`
+
+**Programs that wait for input** · _advanced_
+
+Comma-separated shells, clients and REPLs the assistant may start only with something to do (psql -c, python script.py, top -b -n 1): alone they would wait for input that never comes.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"sh,bash,ash,zsh,dash,fish,python,python3,node,irb,ruby,php,psql,mysql,mariadb,redis-cli,mongosh,mongo,sqlite3,top,ssh,telnet,ftp"` |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_EXEC_REPL_PROGRAMS` |
+
+### `assistant.exec.timeout`
+
+**Assistant command timeout**
+
+A command the assistant runs (in a sandbox or a service's replica) is stopped after this long unless it asks for less. The assistant cannot ask for more.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 3.6e+06 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ASSISTANT_EXEC_TIMEOUT` |
+
 ### `assistant.history.max`
 
 **Conversations kept**
@@ -251,16 +335,70 @@ Added to the assistant's system prompt, e.g. naming conventions or which regions
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ASSISTANT_INSTRUCTIONS` |
 
-### `assistant.tools`
+### `assistant.memory.enabled`
 
-**Assistant tools** · _advanced_
+**Assistant memory**
 
-API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template, stage-function, check-function) or runs telemetry queries (query-telemetry, validate-telemetry-query), with a credential that cannot apply. add-dashboard-panel is the one direct write: dashboards are not deploys, so it adds the panel itself, with the user's own permissions.
+The assistant reads this project's notes and your own with every message, and may suggest a note to remember; nothing is saved until you click Save.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_MEMORY_ENABLED` |
+
+### `assistant.memory.max_bytes`
+
+**Longest notes** · _advanced_
+
+Project and personal notes longer than this are cut before they reach the model (the start is kept), to keep each request small.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `8192` |
+| Unit | B |
+| Range | 256 – 262144 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_MEMORY_MAX_BYTES` |
+
+### `assistant.memory.personal`
+
+**Your notes for the assistant** · _visible to the dashboard_
+
+Your own preferences the assistant should always follow, one per line ("answer in Italian", "I prefer the CLI"). Only you see them.
 
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity,get-function,check-function,stage-function,list-function-invocations,query-telemetry,validate-telemetry-query,get-telemetry-query-schema,list-dashboards,add-dashboard-panel"` |
+| Default | `""` |
+| Scopes | instance, user |
+| Environment | `KILD_ASSISTANT_MEMORY_PERSONAL` |
+
+### `assistant.memory.project`
+
+**Project notes for the assistant** · _visible to the dashboard_
+
+Facts about this project the assistant should always know, one per line ("staging runs in eu-west", "api is the public gateway"). Everyone on the project shares them.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, project |
+| Environment | `KILD_ASSISTANT_MEMORY_PROJECT` |
+
+### `assistant.tools`
+
+**Assistant tools** · _advanced_
+
+API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template, stage-function, check-function) or runs telemetry queries and router rule checks (query-telemetry, validate-telemetry-query, try-router-rules), with a credential that cannot apply. add-dashboard-panel is a direct write: dashboards are not deploys, so it adds the panel itself, with the user's own permissions. restart-resource, redeploy-resource, rollback-deployment, wake-resource, sleep-resource, exec-sandbox and exec-resource run with the user's own permissions outside protected environments and need the user's click on an approval card inside them (assistant.approvals.everywhere: always); create-coding-task always needs that click. Order matters for prompt caching: keep it stable.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity,get-function,check-function,stage-function,list-function-invocations,query-telemetry,validate-telemetry-query,get-telemetry-query-schema,list-dashboards,add-dashboard-panel,explain-error,list-fixes,search-docs,get-docs-page,restart-resource,redeploy-resource,rollback-deployment,wake-resource,sleep-resource,list-sandboxes,exec-sandbox,exec-resource,list-coding-tasks,get-coding-task,create-coding-task,get-router-format,try-router-rules,router-rule-hits"` |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_TOOLS` |
 

@@ -195,6 +195,7 @@ function Card({ d, envId }: { d: Deployment; envId: string }) {
     actionItem("deployment.open", { subject }),
     actionItem("deployment.build_logs", { subject }),
     actionItem("deployment.runtime_logs", { subject }),
+    ...(d.state === "failed" || d.state === "crashed" ? [actionItem("deployment.diagnose", { subject })] : []),
     { kind: "separator" },
     actionItem("deployment.redeploy", { subject }),
     actionItem("deployment.rollback", { subject }),

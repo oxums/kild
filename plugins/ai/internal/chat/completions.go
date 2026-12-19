@@ -7,7 +7,11 @@ package chat
 // finish_reason ends the turn; with stream_options.include_usage the last
 // chunk carries usage. Tool results go back as role "tool" messages.
 // OpenRouter adds delta.reasoning_details, which must go back unchanged on
-// the assistant message (kept as one opaque raw block).
+// the assistant message (kept as one opaque raw block). Web search
+// (Spec.WebSearch) cites its sources as url_citation annotations (on the
+// message, or streamed on a delta): they become Markdown links after the text
+// (kit.Cite) and one server tool block pair listing them (the API names no
+// queries, so the query is empty).
 
 import (
 	"bytes"
@@ -114,6 +118,11 @@ func chatTools(in []*aiv1.Tool) []map[string]any {
 	return out
 }
 
+// annotation is a url_citation: {"type": "url_citation", "url_citation": {url, title, …}}.
+type annotation struct {
+	Citation *kit.Link `json:"url_citation"`
+}
+
 type chunk struct {
 	Model   string `json:"model"`
 	Choices []struct {
@@ -128,7 +137,11 @@ type chunk struct {
 				} `json:"function"`
 			} `json:"tool_calls"`
 			ReasoningDetails []map[string]any `json:"reasoning_details"`
+			Annotations      []annotation     `json:"annotations"`
 		} `json:"delta"`
+		Message *struct {
+			Annotations []annotation `json:"annotations"`
+		} `json:"message"`
 		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
 	Usage *struct {
@@ -164,6 +177,8 @@ func (a *adapter) streamChat(ctx context.Context, t *turn, req *aiv1.StreamReque
 	if req.User != "" {
 		body["user"] = req.User
 	}
+	searching := a.webSearch(t, req.WebSearch, body)
+	a.cacheParams(c, req.System, body)
 	if a.spec.Body != nil {
 		a.spec.Body(c, t.model, body)
 	}
@@ -177,6 +192,7 @@ func (a *adapter) streamChat(ctx context.Context, t *turn, req *aiv1.StreamReque
 	var text strings.Builder
 	calls := map[int]*aiv1.Block{}
 	var reasoning []map[string]any
+	var links []kit.Link
 	stop, answered := "", t.model
 	usage := &aiv1.Usage{}
 	err = kit.SSE(res.Body, func(_, data string) error {
@@ -206,6 +222,15 @@ func (a *adapter) streamChat(ctx context.Context, t *turn, req *aiv1.StreamReque
 				return err
 			}
 			reasoning = mergeDetails(reasoning, choice.Delta.ReasoningDetails)
+			anns := choice.Delta.Annotations
+			if choice.Message != nil {
+				anns = append(anns, choice.Message.Annotations...)
+			}
+			for _, an := range anns {
+				if an.Citation != nil {
+					links = append(links, *an.Citation)
+				}
+			}
 			for _, tc := range choice.Delta.ToolCalls {
 				b := calls[tc.Index]
 				if b == nil {
@@ -237,6 +262,22 @@ func (a *adapter) streamChat(ctx context.Context, t *turn, req *aiv1.StreamReque
 		raw, _ := json.Marshal(reasoning)
 		msg.Content = append(msg.Content, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_OPAQUE, Raw: raw, Provider: t.tag})
 	}
+	if links = kit.Dedup(links); searching && len(links) > 0 {
+		id := fmt.Sprintf("ws_%d", len(req.Messages))
+		for _, b := range []*aiv1.Block{kit.SearchUse(id, ""), kit.SearchResult(id, "", links, "")} {
+			if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ServerTool{ServerTool: b}}); err != nil {
+				return err
+			}
+			msg.Content = append(msg.Content, b)
+		}
+		if text.Len() > 0 {
+			cite := kit.Cite(links)
+			text.WriteString(cite)
+			if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: cite}}}); err != nil {
+				return err
+			}
+		}
+	}
 	if text.Len() > 0 {
 		msg.Content = append(msg.Content, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TEXT, Text: text.String()})
 	}
@@ -247,6 +288,10 @@ func (a *adapter) streamChat(ctx context.Context, t *turn, req *aiv1.StreamReque
 	sort.Ints(idx)
 	for _, i := range idx {
 		b := calls[i]
+		if strings.HasPrefix(b.Name, "openrouter:") { // a server tool OpenRouter ran itself: never Kild's to run
+			delete(calls, i)
+			continue
+		}
 		if len(bytes.TrimSpace(b.Input)) == 0 {
 			b.Input = []byte(`{}`)
 		}

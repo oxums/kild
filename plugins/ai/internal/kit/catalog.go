@@ -26,6 +26,8 @@ type Model struct {
 	Effort  []string // its native effort levels, lowest first; nil: the instance's
 	Note    string   // shown under the name in the model dropdown (pricing, owner)
 	Inputs  []string // what it takes: "text", "image", "pdf"; nil: unknown (Kild fills it from models.dev)
+	// NoWebSearch: the provider's model list says it has no web search.
+	NoWebSearch bool
 }
 
 // Multimodal is the input of models that read images and PDFs besides text.
@@ -55,6 +57,9 @@ type Source struct {
 	MaxOut        uint64
 	PromptCaching bool
 	ExactCount    bool
+	// WebSearch says whether a model can use the provider's own web search on
+	// this instance; nil: none can.
+	WebSearch func(m Model) bool
 }
 
 // Catalog caches one instance's live model list.
@@ -223,9 +228,10 @@ func (c *Catalog) Caps(ctx context.Context, s Source, refresh bool, userKey stri
 		}
 		caps.Models = append(caps.Models, &aiv1.Model{Id: m.ID, DisplayName: or(m.Name, m.ID), ContextTokens: nz(m.Context, s.Context),
 			MaxOutputTokens: nz(m.MaxOut, s.MaxOut), Tools: true, IsDefault: m.ID == caps.DefaultModel, EffortLevels: slices.Clone(levels), Note: m.Note,
-			Inputs: slices.Clone(m.Inputs)})
+			Inputs: slices.Clone(m.Inputs), WebSearch: s.WebSearch != nil && s.WebSearch(m)})
 		if m.ID == caps.DefaultModel {
 			caps.EffortLevels = slices.Clone(levels)
+			caps.WebSearch = s.WebSearch != nil && s.WebSearch(m)
 		}
 	}
 	if caps.EffortLevels == nil && caps.DefaultModel == "" {

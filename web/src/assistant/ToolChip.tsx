@@ -3,7 +3,9 @@
 // and result (the chevron turns down); right-click copies them. Once the
 // model has answered, ToolStack folds the rows into one line,
 // "12s · 5 tool calls", that expands back to the stack. Panels the assistant
-// put on a dashboard stay visible under it, with Open dashboard and Undo (D156).
+// put on a dashboard stay visible under it, with Open dashboard and Undo (D156),
+// and so do approval cards and suggested notes (AssistantCards, D158, D159).
+// A running command's output streams into a terminal-styled block under its row.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, LayoutDashboard, Undo2, X } from "lucide-react";
@@ -21,7 +23,8 @@ import { copy } from "@/sandboxes/actions";
 import { useSetting } from "@/settings/store";
 import { useContextMenu } from "@/ui/context-menu";
 import { SpinnerFill } from "@/ui/spinners";
-import { panelAdded, preview, pretty, toolLabel, type PanelAdded, type ToolUI } from "./logic";
+import { ApprovalCards, NoteCards, WebSources } from "./AssistantCards";
+import { panelAdded, preview, pretty, routerTryOf, toolLabel, type PanelAdded, type ToolUI } from "./logic";
 
 const rowClass =
   "k-ring group/tool flex w-full min-w-0 items-center gap-2 rounded-sm px-1.5 py-1 text-left text-[12.5px] text-fg-muted " +
@@ -44,7 +47,10 @@ export function ToolChip({ t }: { t: ToolUI }) {
         <span className="grid size-4 shrink-0 place-items-center">
           {t.pending ? <SpinnerFill size={11} /> : t.isError ? <X size={12} strokeWidth={2.2} /> : <Check size={12} strokeWidth={2.2} className="text-live" />}
         </span>
-        <span className="min-w-0 truncate">{toolLabel(t.name, t.input)}</span>
+        <span className="min-w-0 truncate">
+          {toolLabel(t.name, t.input)}
+          {t.name === "try-router-rules" && routerTryOf(t.result) && <span className="text-fg-subtle"> · {routerTryOf(t.result)}</span>}
+        </span>
         <ChevronDown
           size={13}
           aria-hidden
@@ -54,6 +60,21 @@ export function ToolChip({ t }: { t: ToolUI }) {
           )}
         />
       </button>
+      <AnimatePresence initial={false}>
+        {t.pending && !!t.output && !open && (
+          // Live output of a command: the last lines, scrolled to the end; the whole result is in the expanded row once it ends.
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+            <pre
+              ref={(el) => void (el && (el.scrollTop = el.scrollHeight))}
+              aria-live="polite"
+              className="mt-0.5 mb-1 ml-7 max-h-36 overflow-auto rounded-md border border-line bg-canvas p-2 font-mono text-[11px] leading-[1.45] whitespace-pre-wrap text-fg-muted"
+            >
+              {t.output}
+            </pre>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {t.name === "web_search" && <WebSources t={t} />}
       <AnimatePresence initial={false}>
         {open && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
@@ -143,8 +164,21 @@ export function stackSummary(tools: readonly ToolUI[], tookMs?: number): string 
   return [tookMs ? duration(tookMs) : "", `${tools.length} tool ${tools.length === 1 ? "call" : "calls"}`, failed ? `${failed} failed` : ""].filter(Boolean).join(" · ");
 }
 
+type Where = { environmentId?: string; projectId?: string };
+
+/** What stays visible under the rows, folded or not: panels added, approval cards, suggested notes. */
+function Kept({ tools, where }: { tools: readonly ToolUI[]; where: Where }) {
+  return (
+    <>
+      <PanelsAdded tools={tools} />
+      <ApprovalCards tools={tools} where={where} />
+      <NoteCards tools={tools} projectId={where.projectId} />
+    </>
+  );
+}
+
 /** The tool calls of one answer: live rows while it runs, one folded line once it's done. */
-export function ToolStack({ tools, done, tookMs }: { tools: readonly ToolUI[]; done: boolean; tookMs?: number }) {
+export function ToolStack({ tools, done, tookMs, where = {} }: { tools: readonly ToolUI[]; done: boolean; tookMs?: number; where?: Where }) {
   const [open, setOpen] = useState(false);
   const spring = useSpring("bouncy");
   const rows = (
@@ -158,7 +192,7 @@ export function ToolStack({ tools, done, tookMs }: { tools: readonly ToolUI[]; d
     return (
       <div className="-mx-1.5">
         {rows}
-        <PanelsAdded tools={tools} />
+        <Kept tools={tools} where={where} />
       </div>
     );
   return (
@@ -178,7 +212,7 @@ export function ToolStack({ tools, done, tookMs }: { tools: readonly ToolUI[]; d
           </motion.div>
         )}
       </AnimatePresence>
-      <PanelsAdded tools={tools} />
+      <Kept tools={tools} where={where} />
     </div>
   );
 }

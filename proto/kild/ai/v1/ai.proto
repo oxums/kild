@@ -46,6 +46,9 @@ message Model {
   // "pdf" (audio and video may appear). Empty: unknown, so a caller may send
   // an image or a PDF and let the provider refuse it.
   repeated string inputs = 9;
+  // The provider's own web search (StreamRequest.web_search) works with this
+  // model on this instance's API.
+  bool web_search = 10;
 }
 
 message Capabilities {
@@ -65,6 +68,8 @@ message Capabilities {
   // True when models came from the provider's API (GET /models or the like),
   // false when they are the instance's configured or built-in fallback list.
   bool models_live = 10;
+  // The default model can use the provider's own web search.
+  bool web_search = 11;
 }
 
 message GetCapabilitiesRequest {
@@ -99,6 +104,14 @@ enum BlockType {
   // A document the model reads natively (today application/pdf), in a user
   // message: like an image.
   BLOCK_TYPE_DOCUMENT = 6;
+  // A tool the provider ran itself (web search), in an assistant message:
+  // id, name ("web_search") and input ({"query": "..."}). Kild never runs it;
+  // raw, when set, is replayed to the provider that wrote it.
+  BLOCK_TYPE_SERVER_TOOL_USE = 7;
+  // What that tool found, right after it: tool_use_id, name, text (web_search:
+  // {"query": "...", "sources": [{"title": "...", "url": "..."}]}) and
+  // is_error (text then says why). raw as above.
+  BLOCK_TYPE_SERVER_TOOL_RESULT = 8;
 }
 
 message Block {
@@ -135,6 +148,16 @@ message StreamRequest {
   // per call; overrides the instance key. Never logged.
   string api_key = 7;
   string user = 8; // an opaque per-user id for the provider's abuse tracking
+  // The provider's own web search; unset or not enabled, or a model or
+  // provider without one: the request is built exactly as without it.
+  WebSearch web_search = 9;
+}
+
+message WebSearch {
+  bool enabled = 1;
+  uint32 max_uses = 2; // searches per model turn; 0: the provider's default
+  repeated string allowed_domains = 3; // only these sites; empty: any
+  repeated string blocked_domains = 4; // never these sites (ignored when allowed_domains is set)
 }
 
 message Usage {
@@ -162,6 +185,10 @@ message StreamResponse {
     TextDelta text = 1;
     Block tool_use = 2; // a complete tool call
     Done done = 3;
+    // A finished server tool block (BLOCK_TYPE_SERVER_TOOL_USE, then its
+    // BLOCK_TYPE_SERVER_TOOL_RESULT): shown, never run by Kild. The same
+    // blocks are in done's message.
+    Block server_tool = 4;
   }
 }
 

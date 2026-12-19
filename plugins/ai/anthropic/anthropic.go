@@ -8,8 +8,9 @@
 //   - thinking is left to the model (Claude 5 models think adaptively; the
 //     parameter is omitted) and depth is set with output_config.effort;
 //   - tools are sent in the caller's (stable) order and the system prompt is
-//     one block, with top-level automatic prompt caching, so the prefix stays
-//     byte-stable and caches across turns;
+//     one block, so the prefix stays byte-stable; explicit cache breakpoints
+//     (promptCacheTTL, 1h by default) sit on the last tool and the system
+//     block, and top-level automatic caching (5m) covers the conversation;
 //   - tool choice stays automatic (forced tool choice is refused by current
 //     models);
 //   - the stop reason is checked before content is read: a refusal is
@@ -19,8 +20,14 @@
 //   - assistant blocks are replayed exactly as the API returned them (Block.raw,
 //     from the SDK's ToParam), because thinking blocks are bound to the model
 //     and the conversation;
-//   - models are listed live (GET /v1/models: context, max output and effort
-//     levels per model), with the built-in list as fallback.
+//   - models are listed live (GET /v1/models: context, max output, effort
+//     levels and web search per model), with the built-in list as fallback;
+//   - web search is Anthropic's server tool (platform.claude.com/docs/en/
+//     agents-and-tools/tool-use/web-search-tool), appended after the client
+//     tools so the tool breakpoint and the cached prefix stay put; its
+//     server_tool_use and web_search_tool_result blocks become server tool
+//     blocks (never run by Kild, replayed raw) and text citations become
+//     Markdown links (kit.Cite).
 package anthropic
 
 import (
@@ -75,6 +82,7 @@ type Config struct {
 	Effort             string      `json:"effort"`
 	FallbackModels     []string    `json:"fallbackModels"`
 	PromptCaching      *bool       `json:"promptCaching"`
+	PromptCacheTTL     string      `json:"promptCacheTTL"`
 	RequestTimeoutSecs int         `json:"requestTimeoutSeconds"`
 	MaxRetries         *int        `json:"maxRetries"`
 	Headers            []Header    `json:"headers"`
@@ -82,6 +90,7 @@ type Config struct {
 	ModelCacheMinutes  int         `json:"modelCacheMinutes"`
 	ListTimeoutSecs    int         `json:"listTimeoutSeconds"`
 	ShowPricing        *bool       `json:"showPricing"` // read by Kild, which adds the notes (core/ai/prices.go)
+	WebSearchTool      string      `json:"webSearchTool"`
 }
 
 // Levels is the effort scale of the Messages API (output_config.effort).
@@ -137,7 +146,13 @@ var instanceSchema = []byte(`{
       "description": "Models whose refusals are re-served by Anthropic's default fallback model in the same call. Models without server-side fallbacks must not be listed.",
       "x-ui": {"group": "Generation", "order": 22, "advanced": true}},
     "promptCaching": {"type": "boolean", "default": true, "title": "Prompt caching",
-      "description": "Cache the tools, system prompt and conversation prefix between turns (cheaper, faster).", "x-ui": {"group": "Generation", "order": 23, "advanced": true}}
+      "description": "Cache the tools, system prompt and conversation prefix between turns (cheaper, faster).", "x-ui": {"group": "Generation", "order": 23, "advanced": true}},
+    "promptCacheTTL": {"type": "string", "default": "1h", "enum": ["5m", "1h"], "title": "Tools and system cache lifetime",
+      "description": "How long the cached tools and system prompt live (cache_control ttl). 1h costs 2x input to write instead of 1.25x but survives pauses between turns; reads cost 0.1x either way. The conversation itself is cached for 5m.",
+      "x-ui": {"group": "Generation", "order": 24, "advanced": true}},
+    "webSearchTool": {"type": "string", "default": "web_search_20250305", "enum": ["web_search_20250305", "web_search_20260209", "web_search_20260318"], "title": "Web search tool version",
+      "description": "The version of Anthropic's web search tool sent when web search is on (Settings → AI → ai.web_search.enabled). web_search_20250305 works on every model and gateway. The later ones filter results with code first (Claude 4.6 and later, not on Google or Microsoft Foundry, and not covered by zero data retention).",
+      "x-ui": {"group": "Generation", "order": 25, "advanced": true}}
   }
 }`)
 
@@ -206,6 +221,12 @@ func fill(c Config) Config {
 	if c.ListTimeoutSecs == 0 {
 		c.ListTimeoutSecs = 15
 	}
+	if c.PromptCacheTTL == "" {
+		c.PromptCacheTTL = "1h"
+	}
+	if c.WebSearchTool == "" {
+		c.WebSearchTool = "web_search_20250305"
+	}
 	return c
 }
 
@@ -218,7 +239,8 @@ func (a *adapter) source(c Config) kit.Source {
 	s := kit.Source{Where: where(&c), Provider: provider, DefaultModel: c.DefaultModel, DefaultEffort: c.Effort, Levels: Levels,
 		NeedsKey: true, NoKey: noKey, NoModel: "no model is set: pick one in Default model on this ai/anthropic instance", Key: c.APIKey,
 		TTL: time.Duration(c.ModelCacheMinutes) * time.Minute, ListTimeout: time.Duration(c.ListTimeoutSecs) * time.Second,
-		Context: 200_000, MaxOut: 64_000, PromptCaching: true, ExactCount: true, Pinned: len(c.Models) > 0}
+		Context: 200_000, MaxOut: 64_000, PromptCaching: true, ExactCount: true, Pinned: len(c.Models) > 0,
+		WebSearch: func(m kit.Model) bool { return !m.NoWebSearch }}
 	models := c.Models
 	if len(models) == 0 {
 		models = DefaultModels
@@ -257,6 +279,7 @@ func (a *adapter) source(c Config) kit.Source {
 						}
 					}
 				}
+				km.NoWebSearch = m.Capabilities.JSON.ServerTools.Valid() && !m.Capabilities.ServerTools.WebSearch.Supported
 				if caps := m.Capabilities; caps.JSON.ImageInput.Valid() || caps.JSON.PDFInput.Valid() {
 					km.Inputs = []string{"text"}
 					if caps.ImageInput.Supported {
@@ -374,18 +397,42 @@ func messages(in []*aiv1.Message) ([]sdkai.BetaMessageParam, error) {
 	return out, nil
 }
 
-func tools(in []*aiv1.Tool) []sdkai.BetaToolUnionParam {
+// tools builds the tool list; cc, when set, is the cache breakpoint on the
+// last tool (tools are raw JSON overrides, so it goes into that JSON).
+func tools(in []*aiv1.Tool, cc *sdkai.BetaCacheControlEphemeralParam) []sdkai.BetaToolUnionParam {
 	out := make([]sdkai.BetaToolUnionParam, 0, len(in))
-	for _, t := range in {
+	for i, t := range in {
 		schema := json.RawMessage(t.InputSchema)
 		if len(schema) == 0 {
 			schema = json.RawMessage(`{"type":"object"}`)
 		}
-		raw, _ := json.Marshal(map[string]any{"name": t.Name, "description": t.Description, "input_schema": schema})
+		m := map[string]any{"name": t.Name, "description": t.Description, "input_schema": schema}
+		if cc != nil && i == len(in)-1 {
+			m["cache_control"] = cc
+		}
+		raw, _ := json.Marshal(m)
 		tp := param.Override[sdkai.BetaToolParam](json.RawMessage(raw))
 		out = append(out, sdkai.BetaToolUnionParam{OfTool: &tp})
 	}
 	return out
+}
+
+// webSearchTool is the server tool, its JSON the same for the same settings
+// (map keys marshal sorted) so the cached prefix holds.
+func webSearchTool(version string, ws *aiv1.WebSearch) sdkai.BetaToolUnionParam {
+	m := map[string]any{"type": version, "name": kit.WebSearchTool}
+	if ws.MaxUses > 0 {
+		m["max_uses"] = ws.MaxUses
+	}
+	// The API refuses both lists at once; Kild sends blocked ones only without allowed ones.
+	if len(ws.AllowedDomains) > 0 {
+		m["allowed_domains"] = ws.AllowedDomains
+	} else if len(ws.BlockedDomains) > 0 {
+		m["blocked_domains"] = ws.BlockedDomains
+	}
+	raw, _ := json.Marshal(m)
+	tp := param.Override[sdkai.BetaToolParam](json.RawMessage(raw))
+	return sdkai.BetaToolUnionParam{OfTool: &tp}
 }
 
 func (a *adapter) params(c Config, req *aiv1.StreamRequest) (sdkai.BetaMessageNewParams, error) {
@@ -394,12 +441,31 @@ func (a *adapter) params(c Config, req *aiv1.StreamRequest) (sdkai.BetaMessageNe
 	if err != nil {
 		return sdkai.BetaMessageNewParams{}, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	// Breakpoints (at most 4, longer TTLs first): the last tool and the system
+	// block get promptCacheTTL, the top-level automatic one (5m) the conversation.
+	var cc *sdkai.BetaCacheControlEphemeralParam
+	caching := c.PromptCaching == nil || *c.PromptCaching
+	if caching {
+		v := sdkai.NewBetaCacheControlEphemeralParam()
+		if c.PromptCacheTTL == "1h" { // 5m is the API default: no ttl sent
+			v.TTL = sdkai.BetaCacheControlEphemeralTTLTTL1h
+		}
+		cc = &v
+	}
 	p := sdkai.BetaMessageNewParams{Model: sdkai.Model(model), MaxTokens: int64(firstNZ(uint64(req.MaxTokens), uint64(c.MaxTokens))), //nolint:gosec // small
-		Messages: msgs, Tools: tools(req.Tools)}
+		Messages: msgs, Tools: tools(req.Tools, cc)}
+	if kit.Searching(req.WebSearch) && a.cat.CanSearch(a.source(c), model) {
+		p.Tools = append(p.Tools, webSearchTool(c.WebSearchTool, req.WebSearch)) // last: the breakpoint stays on the last client tool
+	}
 	if req.System != "" {
 		p.System = []sdkai.BetaTextBlockParam{{Text: req.System}}
+		if cc != nil {
+			p.System[0].CacheControl = *cc
+		}
 	}
-	if c.PromptCaching == nil || *c.PromptCaching {
+	// With no messages the automatic breakpoint would land on an explicit one
+	// with another TTL, which the API refuses.
+	if caching && len(msgs) > 0 {
 		p.CacheControl = sdkai.NewBetaCacheControlEphemeralParam()
 	}
 	if e := a.cat.Effort(a.source(c), model, req.Effort); e != "" {
@@ -429,6 +495,7 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 	defer func() { _ = stream.Close() }()
 	var acc sdkai.BetaMessage
 	sentTools := 0
+	queries := map[string]string{} // server tool id → its search query
 	for stream.Next() {
 		ev := stream.Current()
 		if err := acc.Accumulate(ev); err != nil {
@@ -447,13 +514,27 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 		if ev.Type != "content_block_stop" {
 			continue
 		}
+		if i := int(ev.Index); i < len(acc.Content) {
+			switch b := block(acc.Content[i], queries); b.Type {
+			case aiv1.BlockType_BLOCK_TYPE_SERVER_TOOL_USE, aiv1.BlockType_BLOCK_TYPE_SERVER_TOOL_RESULT:
+				if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ServerTool{ServerTool: b}}); err != nil {
+					return err
+				}
+			case aiv1.BlockType_BLOCK_TYPE_TEXT:
+				if cite := strings.TrimPrefix(b.Text, acc.Content[i].Text); cite != "" { // the citations, as links after the span
+					if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: cite}}}); err != nil {
+						return err
+					}
+				}
+			}
+		}
 		// A tool call is complete once its block stops.
 		for ; sentTools < len(acc.Content); sentTools++ {
 			b := acc.Content[sentTools]
 			if b.Type != "tool_use" {
 				continue
 			}
-			if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ToolUse{ToolUse: block(b)}}); err != nil {
+			if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ToolUse{ToolUse: block(b, queries)}}); err != nil {
 				return err
 			}
 		}
@@ -468,7 +549,7 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 		done.Refusal = firstOf(acc.StopDetails.Explanation, "The model declined this request ("+string(acc.StopDetails.Category)+").")
 	}
 	for _, b := range acc.Content {
-		done.Message.Content = append(done.Message.Content, block(b))
+		done.Message.Content = append(done.Message.Content, block(b, queries))
 	}
 	return st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Done{Done: done}})
 }
@@ -476,32 +557,86 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 func u64(n int64) uint64 { return uint64(max(n, 0)) }
 
 // block keeps the API's own JSON (via ToParam, the SDK's round-trip) so the
-// next turn replays it unchanged.
-func block(b sdkai.BetaContentBlockUnion) *aiv1.Block {
+// next turn replays it unchanged. queries remembers each web search's query
+// for its result block.
+func block(b sdkai.BetaContentBlockUnion, queries map[string]string) *aiv1.Block {
 	raw, _ := json.Marshal(b.ToParam())
 	out := &aiv1.Block{Raw: raw, Provider: provider}
-	switch b.Type {
-	case "text":
-		out.Type, out.Text = aiv1.BlockType_BLOCK_TYPE_TEXT, b.Text
-	case "tool_use":
-		// The streamed arguments are accumulated into b.Input only: b.JSON (and so
-		// ToParam, which re-reads it) still holds content_block_start's "{}".
-		out.Type, out.Id, out.Name = aiv1.BlockType_BLOCK_TYPE_TOOL_USE, b.ID, b.Name
-		out.Input = []byte(b.Input)
-		if len(out.Input) == 0 || !json.Valid(out.Input) {
-			out.Input = []byte(`{}`)
+	// The streamed arguments are accumulated into b.Input only: b.JSON (and so
+	// ToParam, which re-reads it) may still hold content_block_start's "{}".
+	input := func() []byte {
+		in := []byte(b.Input)
+		if len(in) == 0 || !json.Valid(in) {
+			in = []byte(`{}`)
 		}
 		var m map[string]json.RawMessage
 		if json.Unmarshal(raw, &m) == nil {
-			m["input"] = out.Input
+			m["input"] = in
 			if fixed, err := json.Marshal(m); err == nil {
 				out.Raw = fixed
 			}
 		}
+		return in
+	}
+	switch {
+	case b.Type == "text":
+		var v struct {
+			Citations []kit.Link `json:"citations"`
+		}
+		_ = json.Unmarshal(raw, &v)
+		out.Type, out.Text = aiv1.BlockType_BLOCK_TYPE_TEXT, b.Text+kit.Cite(v.Citations)
+	case b.Type == "tool_use":
+		out.Type, out.Id, out.Name = aiv1.BlockType_BLOCK_TYPE_TOOL_USE, b.ID, b.Name
+		out.Input = input()
+	case b.Type == "server_tool_use" && b.Name == kit.WebSearchTool:
+		var q struct {
+			Query string `json:"query"`
+		}
+		_ = json.Unmarshal(input(), &q)
+		queries[b.ID] = q.Query
+		s := kit.SearchUse(b.ID, q.Query)
+		s.Raw, s.Provider = out.Raw, provider
+		return s
+	case b.Type == "web_search_tool_result":
+		var v struct {
+			Content json.RawMessage `json:"content"`
+		}
+		_ = json.Unmarshal(raw, &v)
+		var links []kit.Link
+		failure := ""
+		if json.Unmarshal(v.Content, &links) != nil {
+			var e struct {
+				Code string `json:"error_code"`
+			}
+			_ = json.Unmarshal(v.Content, &e)
+			failure = searchFailure(e.Code)
+		}
+		s := kit.SearchResult(b.ToolUseID, queries[b.ToolUseID], links, failure)
+		s.Raw, s.Provider = raw, provider
+		return s
 	default:
 		out.Type = aiv1.BlockType_BLOCK_TYPE_OPAQUE
 	}
 	return out
+}
+
+// searchFailure explains a web_search_tool_result_error code.
+func searchFailure(code string) string {
+	switch code {
+	case "max_uses_exceeded":
+		return "the search limit for this reply was reached (max_uses_exceeded): raise ai.web_search.max_uses in Settings → AI, or set it to 0 for no limit"
+	case "too_many_requests":
+		return "Anthropic's web search is rate limited right now (too_many_requests): try again in a minute"
+	case "query_too_long":
+		return "the search query was too long (query_too_long): ask for a shorter search"
+	case "request_too_large":
+		return "the search request was too large (request_too_large): shorten ai.web_search.allowed_domains or ai.web_search.blocked_domains in Settings → AI"
+	case "invalid_tool_input":
+		return "the search was malformed (invalid_tool_input): ask again in other words"
+	case "unavailable":
+		return "Anthropic's web search is unavailable right now (unavailable): try again later"
+	}
+	return "the search failed (" + firstOf(code, "unknown error") + "): try again, or turn web search off with ai.web_search.enabled in Settings → AI"
 }
 
 // kitError explains an SDK error (what, why, the fix) the way every provider does.
@@ -545,7 +680,7 @@ func (a *adapter) CountTokens(ctx context.Context, req *connect.Request[aiv1.Cou
 	if req.Msg.System != "" {
 		p.System = sdkai.BetaMessageCountTokensParamsSystemUnion{OfString: param.NewOpt(req.Msg.System)}
 	}
-	for _, t := range tools(req.Msg.Tools) {
+	for _, t := range tools(req.Msg.Tools, nil) {
 		p.Tools = append(p.Tools, sdkai.BetaMessageCountTokensParamsToolUnion{OfTool: t.OfTool})
 	}
 	cl := a.client(c, req.Msg.ApiKey)

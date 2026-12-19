@@ -28,16 +28,20 @@ import (
 // life (empty deltas) for that long before answering; hang: never answers.
 type provider struct {
 	aiv1connect.UnimplementedAIServiceHandler
-	mu     sync.Mutex
-	reqs   [][]*aiv1.Message
-	silent time.Duration
-	hang   bool
+	mu   sync.Mutex
+	reqs [][]*aiv1.Message
+	full []*aiv1.StreamRequest // whole requests, for the prompt caching layout (cache_test.go)
+	// toolCall replaces the first turn's list-templates call (nil: that call)
+	toolCall *aiv1.Block
+	silent   time.Duration
+	hang     bool
 }
 
 func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRequest], st *connect.ServerStream[aiv1.StreamResponse]) error {
 	p.mu.Lock()
 	p.reqs = append(p.reqs, req.Msg.Messages)
-	n, silent, hang := len(p.reqs), p.silent, p.hang
+	p.full = append(p.full, req.Msg)
+	n, silent, hang, tc := len(p.reqs), p.silent, p.hang, p.toolCall
 	p.mu.Unlock()
 	if hang {
 		<-ctx.Done()
@@ -51,7 +55,10 @@ func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamR
 	msg := &aiv1.Message{Role: "assistant", Content: []*aiv1.Block{{Type: aiv1.BlockType_BLOCK_TYPE_OPAQUE, Provider: "test", Raw: []byte(`{"type":"thinking","thinking":"","signature":"s"}`)}}}
 	stop := "end_turn"
 	if n == 1 {
-		msg.Content = append(msg.Content, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_USE, Id: "toolu_1", Name: "list-templates", Input: []byte(`{"q":"mastodon"}`)})
+		if tc == nil {
+			tc = &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_USE, Id: "toolu_1", Name: "list-templates", Input: []byte(`{"q":"mastodon"}`)}
+		}
+		msg.Content = append(msg.Content, tc)
 		stop = "tool_use"
 	} else {
 		msg.Content = append(msg.Content, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TEXT, Text: "answer " + string(rune('0'+n))})

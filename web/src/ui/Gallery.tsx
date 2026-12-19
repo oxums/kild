@@ -148,7 +148,7 @@ export function UIGallery() {
         </Section>
 
         <Section title="Spinners (loading.dev)">
-          {(["classic", "fill", "scan", "atom", "trace", "stencil", "beacon", "lenticular", "vault", "knot", "umbra"] as SpinnerKind[]).map((k) => (
+          {(["classic", "fill", "scan", "atom", "trace", "stencil", "beacon", "lenticular", "vault", "knot", "lockstep", "umbra"] as SpinnerKind[]).map((k) => (
             <div key={k} className="flex w-28 flex-col items-center gap-2 rounded-md bg-surface-2 py-4 text-fg">
               <div className="flex items-end gap-3">
                 <Spinner kind={k} size={12} />

@@ -85,6 +85,14 @@ export declare type Model = Message$1<"kild.ai.v1.Model"> & {
    * @generated from field: repeated string inputs = 9;
    */
   inputs: string[];
+
+  /**
+   * The provider's own web search (StreamRequest.web_search) works with this
+   * model on this instance's API.
+   *
+   * @generated from field: bool web_search = 10;
+   */
+  webSearch: boolean;
 };
 
 /**
@@ -161,6 +169,13 @@ export declare type Capabilities = Message$1<"kild.ai.v1.Capabilities"> & {
    * @generated from field: bool models_live = 10;
    */
   modelsLive: boolean;
+
+  /**
+   * The default model can use the provider's own web search.
+   *
+   * @generated from field: bool web_search = 11;
+   */
+  webSearch: boolean;
 };
 
 /**
@@ -409,6 +424,14 @@ export declare type StreamRequest = Message$1<"kild.ai.v1.StreamRequest"> & {
    * @generated from field: string user = 8;
    */
   user: string;
+
+  /**
+   * The provider's own web search; unset or not enabled, or a model or
+   * provider without one: the request is built exactly as without it.
+   *
+   * @generated from field: kild.ai.v1.WebSearch web_search = 9;
+   */
+  webSearch?: WebSearch | undefined;
 };
 
 /**
@@ -416,6 +439,43 @@ export declare type StreamRequest = Message$1<"kild.ai.v1.StreamRequest"> & {
  * Use `create(StreamRequestSchema)` to create a new message.
  */
 export declare const StreamRequestSchema: GenMessage<StreamRequest>;
+
+/**
+ * @generated from message kild.ai.v1.WebSearch
+ */
+export declare type WebSearch = Message$1<"kild.ai.v1.WebSearch"> & {
+  /**
+   * @generated from field: bool enabled = 1;
+   */
+  enabled: boolean;
+
+  /**
+   * searches per model turn; 0: the provider's default
+   *
+   * @generated from field: uint32 max_uses = 2;
+   */
+  maxUses: number;
+
+  /**
+   * only these sites; empty: any
+   *
+   * @generated from field: repeated string allowed_domains = 3;
+   */
+  allowedDomains: string[];
+
+  /**
+   * never these sites (ignored when allowed_domains is set)
+   *
+   * @generated from field: repeated string blocked_domains = 4;
+   */
+  blockedDomains: string[];
+};
+
+/**
+ * Describes the message kild.ai.v1.WebSearch.
+ * Use `create(WebSearchSchema)` to create a new message.
+ */
+export declare const WebSearchSchema: GenMessage<WebSearch>;
 
 /**
  * @generated from message kild.ai.v1.Usage
@@ -535,6 +595,16 @@ export declare type StreamResponse = Message$1<"kild.ai.v1.StreamResponse"> & {
      */
     value: Done;
     case: "done";
+  } | {
+    /**
+     * A finished server tool block (BLOCK_TYPE_SERVER_TOOL_USE, then its
+     * BLOCK_TYPE_SERVER_TOOL_RESULT): shown, never run by Kild. The same
+     * blocks are in done's message.
+     *
+     * @generated from field: kild.ai.v1.Block server_tool = 4;
+     */
+    value: Block;
+    case: "serverTool";
   } | { case: undefined; value?: undefined };
 };
 
@@ -649,6 +719,24 @@ export enum BlockType {
    * @generated from enum value: BLOCK_TYPE_DOCUMENT = 6;
    */
   DOCUMENT = 6,
+
+  /**
+   * A tool the provider ran itself (web search), in an assistant message:
+   * id, name ("web_search") and input ({"query": "..."}). Kild never runs it;
+   * raw, when set, is replayed to the provider that wrote it.
+   *
+   * @generated from enum value: BLOCK_TYPE_SERVER_TOOL_USE = 7;
+   */
+  SERVER_TOOL_USE = 7,
+
+  /**
+   * What that tool found, right after it: tool_use_id, name, text (web_search:
+   * {"query": "...", "sources": [{"title": "...", "url": "..."}]}) and
+   * is_error (text then says why). raw as above.
+   *
+   * @generated from enum value: BLOCK_TYPE_SERVER_TOOL_RESULT = 8;
+   */
+  SERVER_TOOL_RESULT = 8,
 }
 
 /**

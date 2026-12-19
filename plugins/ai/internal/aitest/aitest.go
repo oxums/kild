@@ -49,7 +49,9 @@ func Caps(t *testing.T, c aiv1connect.AIServiceClient, refresh bool, key string)
 type Turn struct {
 	Text  string
 	Tools []*aiv1.Block
-	Done  *aiv1.Done
+	// Server are the server tool events (web searches), in order.
+	Server []*aiv1.Block
+	Done   *aiv1.Done
 }
 
 // Stream runs one turn; the error is the stream's.
@@ -67,6 +69,8 @@ func Stream(c aiv1connect.AIServiceClient, req *aiv1.StreamRequest) (*Turn, erro
 			text.WriteString(ev.Text.Text)
 		case *aiv1.StreamResponse_ToolUse:
 			out.Tools = append(out.Tools, ev.ToolUse)
+		case *aiv1.StreamResponse_ServerTool:
+			out.Server = append(out.Server, ev.ServerTool)
 		case *aiv1.StreamResponse_Done:
 			out.Done = ev.Done
 		}

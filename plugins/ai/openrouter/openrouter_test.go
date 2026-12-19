@@ -161,6 +161,9 @@ func TestModelsRoutingAndReasoning(t *testing.T) {
 		!strings.Contains(raw, `"models":["anthropic/claude-sonnet-5.5","meta/llama-5"]`) || strings.Contains(raw, "reasoning_effort") {
 		t.Errorf("body %s: want routing %s, effort xhigh → max (the model's nearest), fallbacks", raw, want)
 	}
+	if raw := string(mustJSON(b)); !strings.Contains(raw, `"cache_control":{"type":"ephemeral"}`) || !strings.Contains(raw, `"prompt_cache_key":"kild-`) {
+		t.Errorf("claude prompt caching: %s", raw)
+	}
 	if h.Get("HTTP-Referer") == "" || h.Get("X-OpenRouter-Title") != "Kild" {
 		t.Errorf("attribution headers: %v", h)
 	}
@@ -168,6 +171,9 @@ func TestModelsRoutingAndReasoning(t *testing.T) {
 	_, _ = aitest.Stream(c, &aiv1.StreamRequest{Model: "meta/llama-5", Messages: []*aiv1.Message{aitest.User("hi")}, Effort: "high"})
 	if b := em.bodies[len(em.bodies)-1]; b["reasoning"] != nil {
 		t.Errorf("reasoning sent to a model without it: %v", b["reasoning"])
+	}
+	if b := em.bodies[len(em.bodies)-1]; b["cache_control"] != nil || b["prompt_cache_retention"] != nil {
+		t.Errorf("cache_control sent to a non-Claude model: %v", b)
 	}
 
 	res := p.Test(context.Background(), mustJSON(cfg(base, map[string]any{"apiKey": "bad"})))

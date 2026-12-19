@@ -39,6 +39,8 @@ Set on the component instance (Settings › Components).
 | `reasoningEffort` | boolean | `true` | Send reasoning effort: Pass the effort as reasoning.effort to models that reason. |
 | `effort` | string | `""` | Effort: How hard models think when the caller sets none. Empty: each model's default. Mapped to the nearest level the model has. (one of ``, `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) |
 | `effortLevels` | array | `["none","minimal","low","medium","high","xhigh","max"]` | Effort levels of unknown models (advanced) |
+| `promptCaching` | boolean | `true` | Prompt caching for Claude: Send cache_control on anthropic/* models so the tools, system prompt and conversation prefix are cached between turns (cheaper, faster). Other providers cache on their own. (advanced) |
+| `promptCacheKey` | boolean | `true` | Prompt cache key: Send prompt_cache_key, a short hash of the system prompt and tools, which OpenRouter uses to route turns that share them to the same provider and its cache. (advanced) |
 | `defaultModel` | string | `"anthropic/claude-sonnet-5.5"` | Default model: An OpenRouter model id (provider/model). Pick from the live list or type one. |
 | `fallbackModels` | array | `[]` | Fallback models: Tried in order when the model is down, rate limited or refuses (OpenRouter's models parameter). |
 | `listModels` | boolean | `true` | List models live (advanced) |

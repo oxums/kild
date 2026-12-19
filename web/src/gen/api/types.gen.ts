@@ -359,11 +359,60 @@ export type Approval = {
     via?: 'dashboard' | 'cli' | 'github' | 'chat' | '';
 };
 
+export type ApprovalList = {
+    items: Array<AssistantApproval> | null;
+};
+
 export type ApproveInBody = {
     /**
      * The head commit you reviewed. When set and the pull request moved on since, nothing is approved (409).
      */
     commit?: string;
+};
+
+export type AssistantApproval = {
+    conversationId: string;
+    createdAt: string;
+    /**
+     * More about it: the command line, the deployment rolled back to, the task's prompt.
+     */
+    detail?: string;
+    environmentId?: string;
+    environmentName?: string;
+    expiresAt: string;
+    id: string;
+    /**
+     * Its exact arguments.
+     */
+    input: unknown;
+    isError?: boolean;
+    /**
+     * The API operation that runs on approval.
+     */
+    operation: string;
+    /**
+     * The environment is protected.
+     */
+    production: boolean;
+    projectId?: string;
+    /**
+     * Why it needs a click: production, a coding task, or assistant.approvals.everywhere.
+     */
+    reason: string;
+    resolvedAt?: string;
+    /**
+     * What the operation answered.
+     */
+    result?: string;
+    state: 'pending' | 'running' | 'done' | 'failed' | 'denied' | 'expired';
+    /**
+     * What runs, in a few words (Restart api).
+     */
+    title: string;
+    /**
+     * The assistant's tool call that asked for it.
+     */
+    toolId: string;
 };
 
 export type AssistantAttachments = {
@@ -388,9 +437,17 @@ export type AssistantSend = {
      */
     environmentId?: string;
     /**
+     * The page the user is on, e.g. "deployment logs of api".
+     */
+    page?: string;
+    /**
      * The project, when no environment is open.
      */
     projectId?: string;
+    /**
+     * What they selected or focused, with ids, e.g. "deployment dep_1 of api (failed)".
+     */
+    selection?: string;
     /**
      * May be empty when attachments are given.
      */
@@ -2014,6 +2071,10 @@ export type ConversationItem = {
      */
     tookMs?: number;
     tools?: Array<ConversationTool> | null;
+    /**
+     * Tokens the answer's model turns used: input (after the cached prefix), output, cache reads and cache writes.
+     */
+    usage?: TokenUsage;
 };
 
 export type ConversationTool = {
@@ -2813,6 +2874,56 @@ export type Discovery = {
     scopesSupported?: Array<string> | null;
     tokenEndpoint: string;
     userinfoEndpoint?: string;
+};
+
+export type DocsHit = {
+    /**
+     * The page's file in the docs site, such as guides/github-app.mdx. Pass it to GET /v1/docs/page.
+     */
+    path: string;
+    /**
+     * Relevance (BM25); higher is better.
+     */
+    score: number;
+    /**
+     * The heading the snippet is under; empty before the page's first heading.
+     */
+    section: string;
+    /**
+     * The line that matches the query best.
+     */
+    snippet: string;
+    title: string;
+    /**
+     * Where the page is read (docs.base_url). Cite it when answering from the page.
+     */
+    url: string;
+};
+
+export type DocsPage = {
+    description: string;
+    /**
+     * The offset that reads the next part; 0 when text reaches the end of the page.
+     */
+    nextOffset: number;
+    path: string;
+    /**
+     * The page as markdown, without its frontmatter and site components (their text stays). A cut window ends with a note on how to read on.
+     */
+    text: string;
+    title: string;
+    /**
+     * Lines in the whole page.
+     */
+    totalLines: number;
+    /**
+     * Where the page is read (docs.base_url). Cite it when answering from the page.
+     */
+    url: string;
+};
+
+export type DocsSearchResult = {
+    items: Array<DocsHit>;
 };
 
 export type Document = {
@@ -5986,7 +6097,7 @@ export type LoopEvent = {
     text?: string;
     tool?: string;
     toolId?: string;
-    type: 'text' | 'tool_call' | 'tool_result' | 'turn' | 'error' | 'done' | 'user';
+    type: 'text' | 'tool_call' | 'tool_output' | 'tool_result' | 'turn' | 'error' | 'done' | 'user';
     usage?: TokenUsage;
 };
 
@@ -6394,6 +6505,7 @@ export type Monitor = {
 
 export type MonthUsage = {
     cacheReadTokens: number;
+    cacheWriteTokens: number;
     inputTokens: number;
     month: string;
     outputTokens: number;
@@ -8494,6 +8606,37 @@ export type ResourceDiff = {
     id: string;
     kind: string;
     name: string;
+};
+
+export type ResourceExec = {
+    /**
+     * A shell command line, run with /bin/sh -c, without a terminal and with stdin closed: interactive programs (editors, pagers, a bare psql) would wait forever.
+     */
+    command: string;
+    /**
+     * Which replica (0-based). Default: the first.
+     */
+    replica?: number;
+    /**
+     * Stop after this long (exit code 124). Default: terminal.exec.timeout; at most terminal.exec.max_timeout.
+     */
+    timeoutMs?: number;
+};
+
+export type ResourceExecResult = {
+    durationMs: number;
+    /**
+     * 124: it ran past its timeout.
+     */
+    exitCode: number;
+    replica: number;
+    stderr: string;
+    stdout: string;
+    timedOut?: boolean;
+    /**
+     * Output passed terminal.exec.max_output_bytes and was cut.
+     */
+    truncated?: boolean;
 };
 
 export type ResourcePatch = {
@@ -13600,6 +13743,96 @@ export type GetAiStatusResponses = {
 
 export type GetAiStatusResponse = GetAiStatusResponses[keyof GetAiStatusResponses];
 
+export type GetAssistantApprovalData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/assistant/approvals/{id}';
+};
+
+export type GetAssistantApprovalErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetAssistantApprovalError = GetAssistantApprovalErrors[keyof GetAssistantApprovalErrors];
+
+export type GetAssistantApprovalResponses = {
+    /**
+     * OK
+     */
+    200: AssistantApproval;
+};
+
+export type GetAssistantApprovalResponse = GetAssistantApprovalResponses[keyof GetAssistantApprovalResponses];
+
+export type ApproveAssistantActionData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/assistant/approvals/{id}/approve';
+};
+
+export type ApproveAssistantActionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ApproveAssistantActionError = ApproveAssistantActionErrors[keyof ApproveAssistantActionErrors];
+
+export type ApproveAssistantActionResponses = {
+    /**
+     * OK
+     */
+    200: AssistantApproval;
+};
+
+export type ApproveAssistantActionResponse = ApproveAssistantActionResponses[keyof ApproveAssistantActionResponses];
+
+export type DenyAssistantActionData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/assistant/approvals/{id}/deny';
+};
+
+export type DenyAssistantActionErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DenyAssistantActionError = DenyAssistantActionErrors[keyof DenyAssistantActionErrors];
+
+export type DenyAssistantActionResponses = {
+    /**
+     * OK
+     */
+    200: AssistantApproval;
+};
+
+export type DenyAssistantActionResponse = DenyAssistantActionResponses[keyof DenyAssistantActionResponses];
+
 export type ListAssistantAttachmentsData = {
     body?: never;
     path?: never;
@@ -13851,6 +14084,36 @@ export type UpdateAssistantConversationResponses = {
 };
 
 export type UpdateAssistantConversationResponse = UpdateAssistantConversationResponses[keyof UpdateAssistantConversationResponses];
+
+export type ListAssistantApprovalsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/assistant/conversations/{id}/approvals';
+};
+
+export type ListAssistantApprovalsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAssistantApprovalsError = ListAssistantApprovalsErrors[keyof ListAssistantApprovalsErrors];
+
+export type ListAssistantApprovalsResponses = {
+    /**
+     * OK
+     */
+    200: ApprovalList;
+};
+
+export type ListAssistantApprovalsResponse = ListAssistantApprovalsResponses[keyof ListAssistantApprovalsResponses];
 
 export type SendAssistantMessageData = {
     body: AssistantSend;
@@ -15948,6 +16211,78 @@ export type RollbackDeploymentResponses = {
 };
 
 export type RollbackDeploymentResponse = RollbackDeploymentResponses[keyof RollbackDeploymentResponses];
+
+export type GetDocsPageData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The page: its file (guides/github-app.mdx), or its address on the docs site (guides/github-app/).
+         */
+        path: string;
+        /**
+         * Lines to skip, to read a long page in parts: the nextOffset of the previous read.
+         */
+        offset?: number;
+        /**
+         * Most lines to return; 0 reads to the end, up to docs.page.max_bytes.
+         */
+        limit?: number;
+    };
+    url: '/v1/docs/page';
+};
+
+export type GetDocsPageErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDocsPageError = GetDocsPageErrors[keyof GetDocsPageErrors];
+
+export type GetDocsPageResponses = {
+    /**
+     * OK
+     */
+    200: DocsPage;
+};
+
+export type GetDocsPageResponse = GetDocsPageResponses[keyof GetDocsPageResponses];
+
+export type SearchDocsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * Words to look for, such as "github app webhook".
+         */
+        q: string;
+        /**
+         * Most pages to return; 0 or more than docs.search.max_results means docs.search.max_results.
+         */
+        limit?: number;
+    };
+    url: '/v1/docs/search';
+};
+
+export type SearchDocsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SearchDocsError = SearchDocsErrors[keyof SearchDocsErrors];
+
+export type SearchDocsResponses = {
+    /**
+     * OK
+     */
+    200: DocsSearchResult;
+};
+
+export type SearchDocsResponse = SearchDocsResponses[keyof SearchDocsResponses];
 
 export type CheckDomainAvailableData = {
     body?: never;
@@ -24163,6 +24498,33 @@ export type GetResourceEgressResponses = {
 };
 
 export type GetResourceEgressResponse = GetResourceEgressResponses[keyof GetResourceEgressResponses];
+
+export type ExecResourceData = {
+    body: ResourceExec;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/exec';
+};
+
+export type ExecResourceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ExecResourceError = ExecResourceErrors[keyof ExecResourceErrors];
+
+export type ExecResourceResponses = {
+    /**
+     * OK
+     */
+    200: ResourceExecResult;
+};
+
+export type ExecResourceResponse = ExecResourceResponses[keyof ExecResourceResponses];
 
 export type ListResourceFilesData = {
     body?: never;

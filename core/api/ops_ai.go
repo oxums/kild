@@ -100,6 +100,9 @@ type AssistantSend struct {
 	ProjectID      string   `json:"projectId,omitempty" doc:"The project, when no environment is open."`
 	Text           string   `json:"text" maxLength:"20000" doc:"May be empty when attachments are given."`
 	Attachments    []string `json:"attachments,omitempty" maxItems:"100" doc:"Ids from POST /v1/assistant/attachments (assistant.attachments.max_files per message)."`
+	// What the user is looking at, as hints for the model (its tools still check access).
+	Page      string `json:"page,omitempty" maxLength:"300" doc:"The page the user is on, e.g. \"deployment logs of api\"."`
+	Selection string `json:"selection,omitempty" maxLength:"1000" doc:"What they selected or focused, with ids, e.g. \"deployment dep_1 of api (failed)\"."`
 }
 
 func (s *Server) initAI() {
@@ -139,7 +142,7 @@ func (s *Server) aiScope(ctx context.Context, p *auth.Principal, envID, projectI
 // Defence in depth over the stage-only credential, since a few operations
 // check the instance role alone.
 var assistantWrites = []string{"stage-change", "discard-change", "discard-changeset", "render-template", "deploy-template", "stage-function", "check-function",
-	"query-telemetry", "validate-telemetry-query"} // POSTs that only read
+	"query-telemetry", "validate-telemetry-query", "try-router-rules"} // POSTs that only read
 
 // assistantDirect are writes that are not deploys, so the assistant makes
 // them itself (D156), with the user's own permissions rather than the
@@ -147,14 +150,15 @@ var assistantWrites = []string{"stage-change", "discard-change", "discard-change
 var assistantDirect = []string{"add-dashboard-panel"}
 
 func assistantMay(op *opTool, id string) bool {
-	return op != nil && (op.method == http.MethodGet || slices.Contains(assistantWrites, id) || slices.Contains(assistantDirect, id))
+	return op != nil && (op.method == http.MethodGet || slices.Contains(assistantWrites, id) || slices.Contains(assistantDirect, id) ||
+		slices.Contains(assistantActs, id) || slices.Contains(assistantConfirm, id))
 }
 
 // assistantPrincipal is who a tool call runs as: the stage-only credential,
-// or for assistantDirect the user's own scopes (still never more).
+// or for assistantDirect and assistantActs the user's own scopes (still never more).
 func assistantPrincipal(p *auth.Principal, convID, op string) *auth.Principal {
 	n := narrowed(p, "assistant:"+convID, false, time.Hour)
-	if slices.Contains(assistantDirect, op) {
+	if slices.Contains(assistantDirect, op) || slices.Contains(assistantActs, op) {
 		n.Token.Scopes = nil // nil: all the user's roles allow
 		if p.Token != nil {
 			n.Token.Scopes = slices.Clone(p.Token.Scopes)
@@ -186,7 +190,10 @@ func (t *assistantTools) List(context.Context) []*aiv1.Tool {
 func (t *assistantTools) Call(ctx context.Context, convID string, call *aiv1.Block) (string, bool) {
 	op := t.s.opTools()[call.Name]
 	if !slices.Contains(t.ids, call.Name) || !assistantMay(op, call.Name) {
-		return fmt.Sprintf("You cannot call %s: you may only read, stage changes into the user's draft and add dashboard panels. Tell the user how to do it themselves (for applying: review the draft in Changes and apply it).", call.Name), true
+		return fmt.Sprintf("You cannot call %s: you may only read, stage changes into the user's draft, add dashboard panels, and run the lifecycle actions, commands and coding tasks your tools list. Tell the user how to do it themselves (for applying: review the draft in Changes and apply it).", call.Name), true
+	}
+	if slices.Contains(assistantActs, call.Name) || slices.Contains(assistantConfirm, call.Name) {
+		return t.act(ctx, convID, call, op)
 	}
 	p := assistantPrincipal(t.p, convID, call.Name)
 	ua := "Kild assistant (conversation " + convID + ")"
@@ -244,6 +251,10 @@ func (s *Server) chat(ctx context.Context, p *auth.Principal, outer *http.Reques
 		c.Context["environmentId"], c.Context["environmentName"] = e.ID, e.Name
 	}
 	c.Context["today"] = time.Now().UTC().Format("2006-01-02")
+	c.Context["page"], c.Context["selection"] = in.Page, in.Selection
+	if o := s.aiState().assistant.Outcomes(ctx, p.User.ID, in.ConversationID); o != "" {
+		c.Context["approvals"] = o
+	}
 	return c, nil
 }
 
@@ -385,6 +396,7 @@ func (s *Server) registerAI() {
 
 	s.registerAIProviders()
 	s.registerAssistantAttachments()
+	s.registerAssistantApprovals()
 	s.registerCoding()
 	s.registerMCP()
 }

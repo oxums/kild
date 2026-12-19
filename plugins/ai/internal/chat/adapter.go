@@ -73,6 +73,11 @@ type Config struct {
 	ListTimeoutSecs    int         `json:"listTimeoutSeconds"`
 	MaxRetries         *int        `json:"maxRetries"`
 	RetryBackoffMs     int         `json:"retryBackoffMs"`
+	// Prompt caching (OpenAI)
+	PromptCacheKey       *bool  `json:"promptCacheKey"`
+	PromptCacheRetention string `json:"promptCacheRetention"`
+	// OpenRouter: top-level cache_control for anthropic/* models
+	PromptCaching *bool `json:"promptCaching"`
 	// OpenRouter
 	AppURL            string   `json:"appUrl"`
 	AppName           *string  `json:"appName"`
@@ -100,6 +105,12 @@ type Spec struct {
 	ListQuery   func(c *Config) string                             // appended to GET /models
 	CheckKey    bool                                               // GET /key proves the key (OpenRouter's /models is public)
 	PromptCache bool
+	// CacheKey: the API takes prompt_cache_key and prompt_cache_retention.
+	CacheKey bool
+	// WebSearch adds the provider's own web search to a request body (both
+	// wires build their body as a map) and says whether it did; false: this
+	// instance or model has none, and body is untouched. nil: never.
+	WebSearch func(c *Config, model string, ws *aiv1.WebSearch, body map[string]any) bool
 	// Migrate upgrades a stored config to Info.ConfigVersion (nil: none needed).
 	Migrate func(ctx context.Context, from uint32, cfg json.RawMessage) (json.RawMessage, []string, error)
 }
@@ -123,7 +134,8 @@ func (s *Spec) conf(c Config) Config {
 	str(&c.DataCollection, d.DataCollection)
 	for _, p := range []struct{ v, def **bool }{{&c.ListModels, &d.ListModels}, {&c.ReasoningEffort, &d.ReasoningEffort},
 		{&c.IncludeUsage, &d.IncludeUsage}, {&c.IncludeReasoning, &d.IncludeReasoning}, {&c.ToolsOnly, &d.ToolsOnly},
-		{&c.ShowPricing, &d.ShowPricing}, {&c.AllowFallbacks, &d.AllowFallbacks}} {
+		{&c.ShowPricing, &d.ShowPricing}, {&c.AllowFallbacks, &d.AllowFallbacks}, {&c.PromptCacheKey, &d.PromptCacheKey},
+		{&c.PromptCaching, &d.PromptCaching}} {
 		if *p.v == nil {
 			*p.v = *p.def
 		}
@@ -274,6 +286,11 @@ func (a *adapter) source(c Config) kit.Source {
 			return a.list(ctx, &c, key)
 		}
 	}
+	if a.spec.WebSearch != nil {
+		s.WebSearch = func(m kit.Model) bool {
+			return a.spec.WebSearch(&c, m.ID, &aiv1.WebSearch{Enabled: true}, map[string]any{})
+		}
+	}
 	if a.spec.CheckKey {
 		s.CheckKey = func(ctx context.Context, key string) error {
 			var v map[string]any
@@ -298,6 +315,11 @@ type turn struct {
 	effort string
 	cl     *kit.Client
 	tag    string // Block.provider of raw blocks this protocol replays
+}
+
+// webSearch adds the provider's web search to body when the request asks for it.
+func (a *adapter) webSearch(t *turn, ws *aiv1.WebSearch, body map[string]any) bool {
+	return kit.Searching(ws) && a.spec.WebSearch != nil && a.spec.WebSearch(&t.c, t.model, ws, body)
 }
 
 func (a *adapter) turn(req *aiv1.StreamRequest) (*turn, error) {

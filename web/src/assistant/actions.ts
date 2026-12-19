@@ -1,9 +1,19 @@
 // Assistant actions (assistant.*): one behaviour for the palette, the top
 // bar button and the keyboard. Imported once by shell/actions.ts.
-import { MessageSquarePlus } from "lucide-react";
+import { MessageSquarePlus, Stethoscope } from "lucide-react";
 import { AgentIcon } from "./AgentIcon";
-import { registerActions } from "@/actions/registry";
-import { getAssistant, newConversation, openAssistant, toggleAssistant } from "./store";
+import { registerActions, type ActionCtx } from "@/actions/registry";
+import { qk } from "@/api/queries";
+import type { Deployment } from "@/api/types";
+import { queryClient } from "@/app/queryClient";
+import { askAssistant, getAssistant, newConversation, openAssistant, toggleAssistant } from "./store";
+
+const failedStates = new Set(["failed", "crashed"]);
+
+function deploymentOf(c: ActionCtx): Deployment | undefined {
+  const rid = c.subject?.resourceId;
+  return rid ? queryClient.getQueryData<Deployment[]>(qk.deployments(rid))?.find((d) => d.id === c.subject?.deploymentId) : undefined;
+}
 
 registerActions([
   {
@@ -31,5 +41,27 @@ registerActions([
     keywords: ["postgres", "mysql", "redis", "ai"],
     disabled: (c) => (c.envId ? false : "Open an environment first"),
     run: () => openAssistant("Add a Postgres database and connect it to the services that need one."),
+  },
+  {
+    // Diagnose (D162, Railway's "Diagnose" on a failed deploy): a new conversation about this deployment, sent at once.
+    id: "deployment.diagnose",
+    title: "Diagnose with the assistant",
+    group: "Deployment",
+    icon: Stethoscope,
+    keywords: ["why", "failed", "crashed", "fix", "explain", "ai"],
+    when: (c) => !!c.subject?.deploymentId,
+    disabled: (c) => {
+      const d = deploymentOf(c);
+      return d && !failedStates.has(d.state) ? "Only a failed or crashed deployment can be diagnosed" : false;
+    },
+    run: (c) => {
+      const d = deploymentOf(c);
+      const id = c.subject!.deploymentId!;
+      const what = `deployment ${id}${d ? ` "${d.title}"` : ""} of resource ${c.subject!.resourceId} (${d?.state ?? "failed"})`;
+      askAssistant(`Why did this deployment fail? Diagnose it from its build and runtime logs and tell me how to fix it.`, what, {
+        environmentId: c.subject?.envId || c.envId || undefined,
+        projectId: c.projectId || undefined,
+      });
+    },
   },
 ]);

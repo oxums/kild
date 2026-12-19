@@ -261,3 +261,56 @@ Deprecated: set your own key per provider in Settings → AI → Providers inste
 | Scopes | instance, user |
 | Environment | `KILD_AI_USER_KEY` |
 
+### `ai.web_search.allowed_domains`
+
+**Only search these sites** · _advanced_
+
+Comma-separated domains without https://, e.g. go.dev, docs.example.com/api (subdomains included). Empty: any site. When set, ai.web_search.blocked_domains is ignored, since providers refuse both lists at once. Gemini ignores it.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_AI_WEB_SEARCH_ALLOWED_DOMAINS` |
+
+### `ai.web_search.blocked_domains`
+
+**Never search these sites** · _advanced_
+
+Comma-separated domains without https://, e.g. pinterest.com. Empty: none. Ignored while ai.web_search.allowed_domains is set; Gemini ignores it.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_AI_WEB_SEARCH_BLOCKED_DOMAINS` |
+
+### `ai.web_search.enabled`
+
+**Web search**
+
+Let the assistant search the web with the model provider's own search, where the provider and model have one: Anthropic, OpenAI (Responses API), OpenRouter, and Gemini when its instance turns on Grounding with Google Search. The provider bills each search. Coding tasks never search.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_AI_WEB_SEARCH_ENABLED` |
+
+### `ai.web_search.max_uses`
+
+**Searches per model turn** · _advanced_
+
+The most web searches the model may run in one model turn (Anthropic max_uses, OpenAI max_tool_calls, OpenRouter max_uses on Claude models; Gemini has no limit). 0: the provider's default.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `0` |
+| Range | 0 – 100 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_AI_WEB_SEARCH_MAX_USES` |
+

@@ -11,7 +11,13 @@
 //     provider "gemini" and replayed unchanged; calls from other providers
 //     carry Google's documented skip signature;
 //   - token counts are exact (models/{m}:countTokens);
-//   - models are listed live from GET /models (generateContent ones only).
+//   - models are listed live from GET /models (generateContent ones only);
+//   - web search is Grounding with Google Search (tools: google_search,
+//     aistudio.google.com/docs/google-search?generate-content=true), on
+//     Gemini 3 and later (the ones that take it beside function calls), only
+//     when googleSearch is on: Google asks apps to show its Search
+//     Suggestions, which Kild does not render. groundingMetadata becomes one
+//     server tool block pair and Markdown links after the answer.
 //
 // generateContent rather than the newer Interactions API: Google keeps it
 // fully supported and fed with new models, its schema is stable, and it has
@@ -83,6 +89,7 @@ type Config struct {
 	RequestTimeoutSecs int         `json:"requestTimeoutSeconds"`
 	MaxRetries         *int        `json:"maxRetries"`
 	RetryBackoffMs     int         `json:"retryBackoffMs"`
+	GoogleSearch       *bool       `json:"googleSearch"`
 }
 
 const (
@@ -147,7 +154,10 @@ var instanceSchema = []byte(`{
     "effortLevels": {"type": "array", "items": {"type": "string"}, "default": ["minimal", "low", "medium", "high", "xhigh"], "title": "Thinking levels of unknown models",
       "x-ui": {"group": "Generation", "order": 22, "widget": "tags", "advanced": true}},
     "safetyThreshold": {"type": "string", "default": "", "enum": ["", "OFF", "BLOCK_NONE", "BLOCK_ONLY_HIGH", "BLOCK_MEDIUM_AND_ABOVE", "BLOCK_LOW_AND_ABOVE"], "title": "Safety filter",
-      "description": "Applied to harassment, hate speech, sexually explicit and dangerous content. Empty: Google's defaults.", "x-ui": {"group": "Generation", "order": 23, "advanced": true}}
+      "description": "Applied to harassment, hate speech, sexually explicit and dangerous content. Empty: Google's defaults.", "x-ui": {"group": "Generation", "order": 23, "advanced": true}},
+    "googleSearch": {"type": "boolean", "default": false, "title": "Grounding with Google Search",
+      "description": "Let Gemini 3 and later models search Google when web search is on (Settings → AI → ai.web_search.enabled). Off by default: Google's terms ask apps to show its Search Suggestions with grounded answers, and Kild shows the sources as links instead. Billed by Google per search query. Domain lists and the search limit do not apply.",
+      "x-ui": {"group": "Generation", "order": 24, "advanced": true}}
   }
 }`)
 
@@ -238,6 +248,9 @@ func fill(c Config) Config {
 	if c.RetryBackoffMs == 0 {
 		c.RetryBackoffMs = 1000
 	}
+	if c.GoogleSearch == nil {
+		c.GoogleSearch = ptr(false)
+	}
 	return c
 }
 
@@ -280,8 +293,14 @@ func (a *adapter) source(c Config) kit.Source {
 	if *c.ListModels {
 		s.List = func(ctx context.Context, key string) ([]kit.Model, error) { return a.list(ctx, &c, key) }
 	}
+	if *c.GoogleSearch {
+		s.WebSearch = func(m kit.Model) bool { return searchModels.MatchString(m.ID) }
+	}
 	return s
 }
+
+// searchModels take google_search beside function declarations (Gemini 3 and later).
+var searchModels = regexp.MustCompile(`^gemini-([3-9]|[1-9][0-9])`)
 
 // list asks GET /models, page by page, for models that generate content.
 func (a *adapter) list(ctx context.Context, c *Config, key string) ([]kit.Model, error) {
@@ -471,6 +490,15 @@ type chunk struct {
 		Content struct {
 			Parts []json.RawMessage `json:"parts"`
 		} `json:"content"`
+		Grounding *struct {
+			Queries []string `json:"webSearchQueries"`
+			Chunks  []struct {
+				Web *struct {
+					URI   string `json:"uri"`
+					Title string `json:"title"`
+				} `json:"web"`
+			} `json:"groundingChunks"`
+		} `json:"groundingMetadata"`
 		FinishReason  string `json:"finishReason"`
 		FinishMessage string `json:"finishMessage"`
 	} `json:"candidates"`
@@ -500,6 +528,11 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 	}
 	model := firstOf(req.Msg.Model, c.DefaultModel)
 	body := request(req.Msg.System, req.Msg.Messages, req.Msg.Tools)
+	searching := kit.Searching(req.Msg.WebSearch) && a.cat.CanSearch(a.source(c), model)
+	if searching {
+		ts, _ := body["tools"].([]map[string]any)
+		body["tools"] = append(ts, map[string]any{"google_search": map[string]any{}})
+	}
 	maxTok := req.Msg.MaxTokens
 	if maxTok == 0 {
 		maxTok = c.MaxTokens
@@ -546,6 +579,8 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 	usage := &aiv1.Usage{}
 	finish, finishMsg, blocked, answered := "", "", "", model
 	calls := 0
+	var queries []string
+	var links []kit.Link
 	err = kit.SSE(res.Body, func(_, data string) error {
 		var ch chunk
 		if json.Unmarshal([]byte(data), &ch) != nil {
@@ -604,6 +639,14 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 					blocks = append(blocks, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_OPAQUE, Raw: rp, Provider: provider})
 				}
 			}
+			if g := cand.Grounding; g != nil {
+				queries = append(queries, g.Queries...)
+				for _, ch := range g.Chunks {
+					if ch.Web != nil {
+						links = append(links, kit.Link{Title: ch.Web.Title, URL: ch.Web.URI})
+					}
+				}
+			}
 			if cand.FinishReason != "" {
 				finish, finishMsg = cand.FinishReason, cand.FinishMessage
 			}
@@ -625,6 +668,33 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the stream from Gemini at %s broke off (%v): retry", c.BaseURL, err))
 	}
 	flushText()
+	if links = kit.Dedup(links); searching && (len(links) > 0 || len(queries) > 0) {
+		// Google gives the queries and sources of the whole turn, not per search: one pair.
+		id := fmt.Sprintf("%sws_%d", idPrefix, len(req.Msg.Messages))
+		var qs []string
+		for _, q := range queries { // later chunks may repeat earlier ones
+			if q != "" && !slices.Contains(qs, q) {
+				qs = append(qs, q)
+			}
+		}
+		q := strings.Join(qs, "; ")
+		for _, b := range []*aiv1.Block{kit.SearchUse(id, q), kit.SearchResult(id, q, links, "")} {
+			if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ServerTool{ServerTool: b}}); err != nil {
+				return err
+			}
+			blocks = append(blocks, b)
+		}
+		for i := len(blocks) - 1; i >= 0; i-- { // the links after the answer; the raw part stays as Google sent it
+			if b := blocks[i]; b.Type == aiv1.BlockType_BLOCK_TYPE_TEXT && b.Text != "" {
+				cite := kit.Cite(links)
+				b.Text += cite
+				if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: cite}}}); err != nil {
+					return err
+				}
+				break
+			}
+		}
+	}
 	done := &aiv1.Done{Message: &aiv1.Message{Role: "assistant", Content: blocks}, Usage: usage, Model: answered, StopReason: "end_turn"}
 	switch {
 	case blocked != "":

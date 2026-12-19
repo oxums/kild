@@ -44,6 +44,8 @@ Set on the component instance (Settings › Components).
 | `includeUsage` | boolean | `true` | Ask for usage: Chat Completions: stream_options.include_usage, for token accounting. Turn off for servers that refuse it. (advanced) |
 | `includeReasoning` | boolean | `true` | Keep encrypted reasoning: Responses: ask for reasoning.encrypted_content so reasoning carries across turns without storing anything at OpenAI. (advanced) |
 | `store` | boolean | `false` | Store responses at OpenAI: Responses: let OpenAI keep responses (store true). Off: Kild keeps the history and OpenAI stores nothing. (advanced) |
+| `promptCacheKey` | boolean | `true` | Prompt cache key: Send prompt_cache_key, a short hash of the system prompt and tools, so turns that share them hit the same prompt cache (cheaper, faster). Turn off for compatible servers that refuse unknown fields. (advanced) |
+| `promptCacheRetention` | string | `""` | Prompt cache retention: prompt_cache_retention. Empty: not sent, the model's default. in_memory: minutes, in memory. 24h: kept up to a day, on gpt-5.5, gpt-5.4, gpt-5.1, gpt-5 and gpt-4.1 (other models may refuse it). (one of ``, `in_memory`, `24h`; advanced) |
 | `defaultModel` | string | `"gpt-6.3-astra"` | Default model: Used when the assistant or a coding task names no model. Pick from the list or type any model the server knows. |
 | `listModels` | boolean | `true` | List models live: Ask GET /models for the models this key may use. Turn off for servers without it; the configured or built-in list is used. |
 | `models` | array | `[]` | Models offered: Empty: the live list (or GPT-6.3 Astra, 6.2 Sol, 6.1 Terra, 6 Luna). Set: exactly these, unless Only when listing fails is on. (advanced) |

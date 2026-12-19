@@ -11,8 +11,10 @@
 // {{key}} is replaced by the value of a "key: value" line found in the
 // conversation's user messages (the assistant's context block carries
 // environmentId, projectId and so on). Configured scenarios come first, then
-// the built-in ones (an assistant that adds a database, a coding task, the
-// conformance prompts); with none matching, it echoes the prompt.
+// the built-in ones (an assistant that adds a database, a coding task, a web
+// search, the conformance prompts); with none matching, it echoes the prompt.
+// A turn's searches play as server tool blocks (like a provider's own web
+// search) when the request turns web search on.
 package fake
 
 import (
@@ -30,6 +32,7 @@ import (
 	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
 	"github.com/lu2000luk/kild/gen/kild/ai/v1/aiv1connect"
 	"github.com/lu2000luk/kild/plugins/ai/internal/estimate"
+	"github.com/lu2000luk/kild/plugins/ai/internal/kit"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
@@ -44,10 +47,17 @@ type ToolCall struct {
 	Input json.RawMessage `json:"input"`
 }
 
+// Search is one scripted web search.
+type Search struct {
+	Query   string     `json:"query"`
+	Sources []kit.Link `json:"sources"`
+}
+
 // Turn is one scripted assistant turn.
 type Turn struct {
 	Text      string     `json:"text"`
 	ToolCalls []ToolCall `json:"toolCalls"`
+	Searches  []Search   `json:"searches"` // before the text, when web search is on
 }
 
 // Scenario is a scripted conversation.
@@ -113,6 +123,10 @@ var Builtin = []Scenario{
 			Input: json.RawMessage(`{"path":"health.js","content":"export default function health(req, res) {\n  res.end('ok');\n}\n"}`)}}},
 		{Text: "Added health.js, which answers ok. Ready for review."},
 	}},
+	{When: "search the web", Turns: []Turn{
+		{Searches: []Search{{Query: "kild self-hosted platform", Sources: []kit.Link{{Title: "Kild on GitHub", URL: "https://github.com/oxums/kild"}}}},
+			Text: "Kild is a self-hosted platform" + kit.Cite([]kit.Link{{Title: "Kild on GitHub", URL: "https://github.com/oxums/kild"}}) + "."},
+	}},
 	{When: "get_time", Turns: []Turn{
 		{Text: "Checking the time.", ToolCalls: []ToolCall{{Name: "get_time", Input: json.RawMessage(`{}`)}}},
 		{Text: "It is the time the tool said."},
@@ -163,7 +177,7 @@ func (p *provider) GetCapabilities(context.Context, *connect.Request[aiv1.GetCap
 	c := p.conf()
 	return connect.NewResponse(&aiv1.GetCapabilitiesResponse{Capabilities: &aiv1.Capabilities{Provider: "fake", Available: true, DefaultModel: c.Model,
 		Models: []*aiv1.Model{{Id: c.Model, DisplayName: "Fake model", ContextTokens: 200_000, MaxOutputTokens: 64_000, Tools: true, IsDefault: true,
-			Inputs: []string{"text", "image", "pdf"}}}}}), nil
+			Inputs: []string{"text", "image", "pdf"}, WebSearch: true}}, WebSearch: true}}), nil
 }
 
 func (p *provider) CountTokens(_ context.Context, req *connect.Request[aiv1.CountTokensRequest]) (*connect.Response[aiv1.CountTokensResponse], error) {
@@ -231,6 +245,17 @@ func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamR
 	}
 	delay := time.Duration(c.LatencyMs) * time.Millisecond
 	msg := &aiv1.Message{Role: "assistant"}
+	if kit.Searching(req.Msg.WebSearch) {
+		for i, s := range turn.Searches {
+			id := fmt.Sprintf("srvtoolu_fake_%d_%d", len(req.Msg.Messages), i)
+			for _, b := range []*aiv1.Block{kit.SearchUse(id, s.Query), kit.SearchResult(id, s.Query, s.Sources, "")} {
+				if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_ServerTool{ServerTool: b}}); err != nil {
+					return err
+				}
+				msg.Content = append(msg.Content, b)
+			}
+		}
+	}
 	if turn.Text != "" {
 		words := strings.SplitAfter(turn.Text, " ")
 		for _, w := range words {

@@ -50,6 +50,14 @@ const (
 	// A document the model reads natively (today application/pdf), in a user
 	// message: like an image.
 	BlockType_BLOCK_TYPE_DOCUMENT BlockType = 6
+	// A tool the provider ran itself (web search), in an assistant message:
+	// id, name ("web_search") and input ({"query": "..."}). Kild never runs it;
+	// raw, when set, is replayed to the provider that wrote it.
+	BlockType_BLOCK_TYPE_SERVER_TOOL_USE BlockType = 7
+	// What that tool found, right after it: tool_use_id, name, text (web_search:
+	// {"query": "...", "sources": [{"title": "...", "url": "..."}]}) and
+	// is_error (text then says why). raw as above.
+	BlockType_BLOCK_TYPE_SERVER_TOOL_RESULT BlockType = 8
 )
 
 // Enum value maps for BlockType.
@@ -62,15 +70,19 @@ var (
 		4: "BLOCK_TYPE_OPAQUE",
 		5: "BLOCK_TYPE_IMAGE",
 		6: "BLOCK_TYPE_DOCUMENT",
+		7: "BLOCK_TYPE_SERVER_TOOL_USE",
+		8: "BLOCK_TYPE_SERVER_TOOL_RESULT",
 	}
 	BlockType_value = map[string]int32{
-		"BLOCK_TYPE_UNSPECIFIED": 0,
-		"BLOCK_TYPE_TEXT":        1,
-		"BLOCK_TYPE_TOOL_USE":    2,
-		"BLOCK_TYPE_TOOL_RESULT": 3,
-		"BLOCK_TYPE_OPAQUE":      4,
-		"BLOCK_TYPE_IMAGE":       5,
-		"BLOCK_TYPE_DOCUMENT":    6,
+		"BLOCK_TYPE_UNSPECIFIED":        0,
+		"BLOCK_TYPE_TEXT":               1,
+		"BLOCK_TYPE_TOOL_USE":           2,
+		"BLOCK_TYPE_TOOL_RESULT":        3,
+		"BLOCK_TYPE_OPAQUE":             4,
+		"BLOCK_TYPE_IMAGE":              5,
+		"BLOCK_TYPE_DOCUMENT":           6,
+		"BLOCK_TYPE_SERVER_TOOL_USE":    7,
+		"BLOCK_TYPE_SERVER_TOOL_RESULT": 8,
 	}
 )
 
@@ -119,7 +131,10 @@ type Model struct {
 	// What the model takes as input, as models.dev names it: "text", "image",
 	// "pdf" (audio and video may appear). Empty: unknown, so a caller may send
 	// an image or a PDF and let the provider refuse it.
-	Inputs        []string `protobuf:"bytes,9,rep,name=inputs,proto3" json:"inputs,omitempty"`
+	Inputs []string `protobuf:"bytes,9,rep,name=inputs,proto3" json:"inputs,omitempty"`
+	// The provider's own web search (StreamRequest.web_search) works with this
+	// model on this instance's API.
+	WebSearch     bool `protobuf:"varint,10,opt,name=web_search,json=webSearch,proto3" json:"web_search,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -217,6 +232,13 @@ func (x *Model) GetInputs() []string {
 	return nil
 }
 
+func (x *Model) GetWebSearch() bool {
+	if x != nil {
+		return x.WebSearch
+	}
+	return false
+}
+
 type Capabilities struct {
 	state        protoimpl.MessageState `protogen:"open.v1"`
 	Models       []*Model               `protobuf:"bytes,1,rep,name=models,proto3" json:"models,omitempty"`
@@ -234,7 +256,9 @@ type Capabilities struct {
 	DefaultEffort string   `protobuf:"bytes,9,opt,name=default_effort,json=defaultEffort,proto3" json:"default_effort,omitempty"` // the instance's own effort setting; empty: the model's
 	// True when models came from the provider's API (GET /models or the like),
 	// false when they are the instance's configured or built-in fallback list.
-	ModelsLive    bool `protobuf:"varint,10,opt,name=models_live,json=modelsLive,proto3" json:"models_live,omitempty"`
+	ModelsLive bool `protobuf:"varint,10,opt,name=models_live,json=modelsLive,proto3" json:"models_live,omitempty"`
+	// The default model can use the provider's own web search.
+	WebSearch     bool `protobuf:"varint,11,opt,name=web_search,json=webSearch,proto3" json:"web_search,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -335,6 +359,13 @@ func (x *Capabilities) GetDefaultEffort() string {
 func (x *Capabilities) GetModelsLive() bool {
 	if x != nil {
 		return x.ModelsLive
+	}
+	return false
+}
+
+func (x *Capabilities) GetWebSearch() bool {
+	if x != nil {
+		return x.WebSearch
 	}
 	return false
 }
@@ -689,8 +720,11 @@ type StreamRequest struct {
 	Effort    string                 `protobuf:"bytes,6,opt,name=effort,proto3" json:"effort,omitempty"`                         // "low" … "max"; empty: the provider's setting
 	// A user's own key ("bring your own key"), stored sealed in Kild and passed
 	// per call; overrides the instance key. Never logged.
-	ApiKey        string `protobuf:"bytes,7,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
-	User          string `protobuf:"bytes,8,opt,name=user,proto3" json:"user,omitempty"` // an opaque per-user id for the provider's abuse tracking
+	ApiKey string `protobuf:"bytes,7,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
+	User   string `protobuf:"bytes,8,opt,name=user,proto3" json:"user,omitempty"` // an opaque per-user id for the provider's abuse tracking
+	// The provider's own web search; unset or not enabled, or a model or
+	// provider without one: the request is built exactly as without it.
+	WebSearch     *WebSearch `protobuf:"bytes,9,opt,name=web_search,json=webSearch,proto3" json:"web_search,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -781,6 +815,81 @@ func (x *StreamRequest) GetUser() string {
 	return ""
 }
 
+func (x *StreamRequest) GetWebSearch() *WebSearch {
+	if x != nil {
+		return x.WebSearch
+	}
+	return nil
+}
+
+type WebSearch struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	Enabled        bool                   `protobuf:"varint,1,opt,name=enabled,proto3" json:"enabled,omitempty"`
+	MaxUses        uint32                 `protobuf:"varint,2,opt,name=max_uses,json=maxUses,proto3" json:"max_uses,omitempty"`                     // searches per model turn; 0: the provider's default
+	AllowedDomains []string               `protobuf:"bytes,3,rep,name=allowed_domains,json=allowedDomains,proto3" json:"allowed_domains,omitempty"` // only these sites; empty: any
+	BlockedDomains []string               `protobuf:"bytes,4,rep,name=blocked_domains,json=blockedDomains,proto3" json:"blocked_domains,omitempty"` // never these sites (ignored when allowed_domains is set)
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *WebSearch) Reset() {
+	*x = WebSearch{}
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *WebSearch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*WebSearch) ProtoMessage() {}
+
+func (x *WebSearch) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use WebSearch.ProtoReflect.Descriptor instead.
+func (*WebSearch) Descriptor() ([]byte, []int) {
+	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *WebSearch) GetEnabled() bool {
+	if x != nil {
+		return x.Enabled
+	}
+	return false
+}
+
+func (x *WebSearch) GetMaxUses() uint32 {
+	if x != nil {
+		return x.MaxUses
+	}
+	return 0
+}
+
+func (x *WebSearch) GetAllowedDomains() []string {
+	if x != nil {
+		return x.AllowedDomains
+	}
+	return nil
+}
+
+func (x *WebSearch) GetBlockedDomains() []string {
+	if x != nil {
+		return x.BlockedDomains
+	}
+	return nil
+}
+
 type Usage struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	InputTokens      uint64                 `protobuf:"varint,1,opt,name=input_tokens,json=inputTokens,proto3" json:"input_tokens,omitempty"`
@@ -793,7 +902,7 @@ type Usage struct {
 
 func (x *Usage) Reset() {
 	*x = Usage{}
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[8]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -805,7 +914,7 @@ func (x *Usage) String() string {
 func (*Usage) ProtoMessage() {}
 
 func (x *Usage) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[8]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -818,7 +927,7 @@ func (x *Usage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Usage.ProtoReflect.Descriptor instead.
 func (*Usage) Descriptor() ([]byte, []int) {
-	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{8}
+	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Usage) GetInputTokens() uint64 {
@@ -858,7 +967,7 @@ type TextDelta struct {
 
 func (x *TextDelta) Reset() {
 	*x = TextDelta{}
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[9]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -870,7 +979,7 @@ func (x *TextDelta) String() string {
 func (*TextDelta) ProtoMessage() {}
 
 func (x *TextDelta) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[9]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -883,7 +992,7 @@ func (x *TextDelta) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TextDelta.ProtoReflect.Descriptor instead.
 func (*TextDelta) Descriptor() ([]byte, []int) {
-	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{9}
+	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *TextDelta) GetText() string {
@@ -907,7 +1016,7 @@ type Done struct {
 
 func (x *Done) Reset() {
 	*x = Done{}
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[10]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -919,7 +1028,7 @@ func (x *Done) String() string {
 func (*Done) ProtoMessage() {}
 
 func (x *Done) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[10]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -932,7 +1041,7 @@ func (x *Done) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Done.ProtoReflect.Descriptor instead.
 func (*Done) Descriptor() ([]byte, []int) {
-	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{10}
+	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Done) GetMessage() *Message {
@@ -977,6 +1086,7 @@ type StreamResponse struct {
 	//	*StreamResponse_Text
 	//	*StreamResponse_ToolUse
 	//	*StreamResponse_Done
+	//	*StreamResponse_ServerTool
 	Event         isStreamResponse_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -984,7 +1094,7 @@ type StreamResponse struct {
 
 func (x *StreamResponse) Reset() {
 	*x = StreamResponse{}
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[11]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -996,7 +1106,7 @@ func (x *StreamResponse) String() string {
 func (*StreamResponse) ProtoMessage() {}
 
 func (x *StreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[11]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1009,7 +1119,7 @@ func (x *StreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StreamResponse.ProtoReflect.Descriptor instead.
 func (*StreamResponse) Descriptor() ([]byte, []int) {
-	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{11}
+	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *StreamResponse) GetEvent() isStreamResponse_Event {
@@ -1046,6 +1156,15 @@ func (x *StreamResponse) GetDone() *Done {
 	return nil
 }
 
+func (x *StreamResponse) GetServerTool() *Block {
+	if x != nil {
+		if x, ok := x.Event.(*StreamResponse_ServerTool); ok {
+			return x.ServerTool
+		}
+	}
+	return nil
+}
+
 type isStreamResponse_Event interface {
 	isStreamResponse_Event()
 }
@@ -1062,11 +1181,20 @@ type StreamResponse_Done struct {
 	Done *Done `protobuf:"bytes,3,opt,name=done,proto3,oneof"`
 }
 
+type StreamResponse_ServerTool struct {
+	// A finished server tool block (BLOCK_TYPE_SERVER_TOOL_USE, then its
+	// BLOCK_TYPE_SERVER_TOOL_RESULT): shown, never run by Kild. The same
+	// blocks are in done's message.
+	ServerTool *Block `protobuf:"bytes,4,opt,name=server_tool,json=serverTool,proto3,oneof"`
+}
+
 func (*StreamResponse_Text) isStreamResponse_Event() {}
 
 func (*StreamResponse_ToolUse) isStreamResponse_Event() {}
 
 func (*StreamResponse_Done) isStreamResponse_Event() {}
+
+func (*StreamResponse_ServerTool) isStreamResponse_Event() {}
 
 type CountTokensRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -1081,7 +1209,7 @@ type CountTokensRequest struct {
 
 func (x *CountTokensRequest) Reset() {
 	*x = CountTokensRequest{}
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[12]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1093,7 +1221,7 @@ func (x *CountTokensRequest) String() string {
 func (*CountTokensRequest) ProtoMessage() {}
 
 func (x *CountTokensRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[12]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1106,7 +1234,7 @@ func (x *CountTokensRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CountTokensRequest.ProtoReflect.Descriptor instead.
 func (*CountTokensRequest) Descriptor() ([]byte, []int) {
-	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{12}
+	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CountTokensRequest) GetModel() string {
@@ -1154,7 +1282,7 @@ type CountTokensResponse struct {
 
 func (x *CountTokensResponse) Reset() {
 	*x = CountTokensResponse{}
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[13]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1166,7 +1294,7 @@ func (x *CountTokensResponse) String() string {
 func (*CountTokensResponse) ProtoMessage() {}
 
 func (x *CountTokensResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_ai_v1_ai_proto_msgTypes[13]
+	mi := &file_kild_ai_v1_ai_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1179,7 +1307,7 @@ func (x *CountTokensResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CountTokensResponse.ProtoReflect.Descriptor instead.
 func (*CountTokensResponse) Descriptor() ([]byte, []int) {
-	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{13}
+	return file_kild_ai_v1_ai_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CountTokensResponse) GetInputTokens() uint64 {
@@ -1201,7 +1329,7 @@ var File_kild_ai_v1_ai_proto protoreflect.FileDescriptor
 const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\n" +
 	"\x13kild/ai/v1/ai.proto\x12\n" +
-	"kild.ai.v1\"\x93\x02\n" +
+	"kild.ai.v1\"\xb2\x02\n" +
 	"\x05Model\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12!\n" +
 	"\fdisplay_name\x18\x02 \x01(\tR\vdisplayName\x12%\n" +
@@ -1212,7 +1340,10 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"is_default\x18\x06 \x01(\bR\tisDefault\x12#\n" +
 	"\reffort_levels\x18\a \x03(\tR\feffortLevels\x12\x12\n" +
 	"\x04note\x18\b \x01(\tR\x04note\x12\x16\n" +
-	"\x06inputs\x18\t \x03(\tR\x06inputs\"\x87\x03\n" +
+	"\x06inputs\x18\t \x03(\tR\x06inputs\x12\x1d\n" +
+	"\n" +
+	"web_search\x18\n" +
+	" \x01(\bR\twebSearch\"\xa6\x03\n" +
 	"\fCapabilities\x12)\n" +
 	"\x06models\x18\x01 \x03(\v2\x11.kild.ai.v1.ModelR\x06models\x12#\n" +
 	"\rdefault_model\x18\x02 \x01(\tR\fdefaultModel\x12\x1c\n" +
@@ -1225,7 +1356,9 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\x0edefault_effort\x18\t \x01(\tR\rdefaultEffort\x12\x1f\n" +
 	"\vmodels_live\x18\n" +
 	" \x01(\bR\n" +
-	"modelsLive\"K\n" +
+	"modelsLive\x12\x1d\n" +
+	"\n" +
+	"web_search\x18\v \x01(\bR\twebSearch\"K\n" +
 	"\x16GetCapabilitiesRequest\x12\x18\n" +
 	"\arefresh\x18\x01 \x01(\bR\arefresh\x12\x17\n" +
 	"\aapi_key\x18\x02 \x01(\tR\x06apiKey\"W\n" +
@@ -1251,7 +1384,7 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\x04data\x18\v \x01(\fR\x04data\"J\n" +
 	"\aMessage\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12+\n" +
-	"\acontent\x18\x02 \x03(\v2\x11.kild.ai.v1.BlockR\acontent\"\xfa\x01\n" +
+	"\acontent\x18\x02 \x03(\v2\x11.kild.ai.v1.BlockR\acontent\"\xb0\x02\n" +
 	"\rStreamRequest\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x16\n" +
 	"\x06system\x18\x02 \x01(\tR\x06system\x12/\n" +
@@ -1261,7 +1394,14 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"max_tokens\x18\x05 \x01(\rR\tmaxTokens\x12\x16\n" +
 	"\x06effort\x18\x06 \x01(\tR\x06effort\x12\x17\n" +
 	"\aapi_key\x18\a \x01(\tR\x06apiKey\x12\x12\n" +
-	"\x04user\x18\b \x01(\tR\x04user\"\xa9\x01\n" +
+	"\x04user\x18\b \x01(\tR\x04user\x124\n" +
+	"\n" +
+	"web_search\x18\t \x01(\v2\x15.kild.ai.v1.WebSearchR\twebSearch\"\x92\x01\n" +
+	"\tWebSearch\x12\x18\n" +
+	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x19\n" +
+	"\bmax_uses\x18\x02 \x01(\rR\amaxUses\x12'\n" +
+	"\x0fallowed_domains\x18\x03 \x03(\tR\x0eallowedDomains\x12'\n" +
+	"\x0fblocked_domains\x18\x04 \x03(\tR\x0eblockedDomains\"\xa9\x01\n" +
 	"\x05Usage\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x04R\vinputTokens\x12#\n" +
 	"\routput_tokens\x18\x02 \x01(\x04R\foutputTokens\x12*\n" +
@@ -1275,11 +1415,13 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"stopReason\x12'\n" +
 	"\x05usage\x18\x03 \x01(\v2\x11.kild.ai.v1.UsageR\x05usage\x12\x18\n" +
 	"\arefusal\x18\x04 \x01(\tR\arefusal\x12\x14\n" +
-	"\x05model\x18\x05 \x01(\tR\x05model\"\x9e\x01\n" +
+	"\x05model\x18\x05 \x01(\tR\x05model\"\xd4\x01\n" +
 	"\x0eStreamResponse\x12+\n" +
 	"\x04text\x18\x01 \x01(\v2\x15.kild.ai.v1.TextDeltaH\x00R\x04text\x12.\n" +
 	"\btool_use\x18\x02 \x01(\v2\x11.kild.ai.v1.BlockH\x00R\atoolUse\x12&\n" +
-	"\x04done\x18\x03 \x01(\v2\x10.kild.ai.v1.DoneH\x00R\x04doneB\a\n" +
+	"\x04done\x18\x03 \x01(\v2\x10.kild.ai.v1.DoneH\x00R\x04done\x124\n" +
+	"\vserver_tool\x18\x04 \x01(\v2\x11.kild.ai.v1.BlockH\x00R\n" +
+	"serverToolB\a\n" +
 	"\x05event\"\xb4\x01\n" +
 	"\x12CountTokensRequest\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x16\n" +
@@ -1289,7 +1431,7 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\aapi_key\x18\x05 \x01(\tR\x06apiKey\"N\n" +
 	"\x13CountTokensResponse\x12!\n" +
 	"\finput_tokens\x18\x01 \x01(\x04R\vinputTokens\x12\x14\n" +
-	"\x05exact\x18\x02 \x01(\bR\x05exact*\xb7\x01\n" +
+	"\x05exact\x18\x02 \x01(\bR\x05exact*\xfa\x01\n" +
 	"\tBlockType\x12\x1a\n" +
 	"\x16BLOCK_TYPE_UNSPECIFIED\x10\x00\x12\x13\n" +
 	"\x0fBLOCK_TYPE_TEXT\x10\x01\x12\x17\n" +
@@ -1297,7 +1439,9 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\x16BLOCK_TYPE_TOOL_RESULT\x10\x03\x12\x15\n" +
 	"\x11BLOCK_TYPE_OPAQUE\x10\x04\x12\x14\n" +
 	"\x10BLOCK_TYPE_IMAGE\x10\x05\x12\x17\n" +
-	"\x13BLOCK_TYPE_DOCUMENT\x10\x062\xfa\x01\n" +
+	"\x13BLOCK_TYPE_DOCUMENT\x10\x06\x12\x1e\n" +
+	"\x1aBLOCK_TYPE_SERVER_TOOL_USE\x10\a\x12!\n" +
+	"\x1dBLOCK_TYPE_SERVER_TOOL_RESULT\x10\b2\xfa\x01\n" +
 	"\tAIService\x12Z\n" +
 	"\x0fGetCapabilities\x12\".kild.ai.v1.GetCapabilitiesRequest\x1a#.kild.ai.v1.GetCapabilitiesResponse\x12A\n" +
 	"\x06Stream\x12\x19.kild.ai.v1.StreamRequest\x1a\x1a.kild.ai.v1.StreamResponse0\x01\x12N\n" +
@@ -1316,7 +1460,7 @@ func file_kild_ai_v1_ai_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_ai_v1_ai_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_kild_ai_v1_ai_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
+var file_kild_ai_v1_ai_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
 var file_kild_ai_v1_ai_proto_goTypes = []any{
 	(BlockType)(0),                  // 0: kild.ai.v1.BlockType
 	(*Model)(nil),                   // 1: kild.ai.v1.Model
@@ -1327,12 +1471,13 @@ var file_kild_ai_v1_ai_proto_goTypes = []any{
 	(*Block)(nil),                   // 6: kild.ai.v1.Block
 	(*Message)(nil),                 // 7: kild.ai.v1.Message
 	(*StreamRequest)(nil),           // 8: kild.ai.v1.StreamRequest
-	(*Usage)(nil),                   // 9: kild.ai.v1.Usage
-	(*TextDelta)(nil),               // 10: kild.ai.v1.TextDelta
-	(*Done)(nil),                    // 11: kild.ai.v1.Done
-	(*StreamResponse)(nil),          // 12: kild.ai.v1.StreamResponse
-	(*CountTokensRequest)(nil),      // 13: kild.ai.v1.CountTokensRequest
-	(*CountTokensResponse)(nil),     // 14: kild.ai.v1.CountTokensResponse
+	(*WebSearch)(nil),               // 9: kild.ai.v1.WebSearch
+	(*Usage)(nil),                   // 10: kild.ai.v1.Usage
+	(*TextDelta)(nil),               // 11: kild.ai.v1.TextDelta
+	(*Done)(nil),                    // 12: kild.ai.v1.Done
+	(*StreamResponse)(nil),          // 13: kild.ai.v1.StreamResponse
+	(*CountTokensRequest)(nil),      // 14: kild.ai.v1.CountTokensRequest
+	(*CountTokensResponse)(nil),     // 15: kild.ai.v1.CountTokensResponse
 }
 var file_kild_ai_v1_ai_proto_depIdxs = []int32{
 	1,  // 0: kild.ai.v1.Capabilities.models:type_name -> kild.ai.v1.Model
@@ -1341,24 +1486,26 @@ var file_kild_ai_v1_ai_proto_depIdxs = []int32{
 	6,  // 3: kild.ai.v1.Message.content:type_name -> kild.ai.v1.Block
 	7,  // 4: kild.ai.v1.StreamRequest.messages:type_name -> kild.ai.v1.Message
 	5,  // 5: kild.ai.v1.StreamRequest.tools:type_name -> kild.ai.v1.Tool
-	7,  // 6: kild.ai.v1.Done.message:type_name -> kild.ai.v1.Message
-	9,  // 7: kild.ai.v1.Done.usage:type_name -> kild.ai.v1.Usage
-	10, // 8: kild.ai.v1.StreamResponse.text:type_name -> kild.ai.v1.TextDelta
-	6,  // 9: kild.ai.v1.StreamResponse.tool_use:type_name -> kild.ai.v1.Block
-	11, // 10: kild.ai.v1.StreamResponse.done:type_name -> kild.ai.v1.Done
-	7,  // 11: kild.ai.v1.CountTokensRequest.messages:type_name -> kild.ai.v1.Message
-	5,  // 12: kild.ai.v1.CountTokensRequest.tools:type_name -> kild.ai.v1.Tool
-	3,  // 13: kild.ai.v1.AIService.GetCapabilities:input_type -> kild.ai.v1.GetCapabilitiesRequest
-	8,  // 14: kild.ai.v1.AIService.Stream:input_type -> kild.ai.v1.StreamRequest
-	13, // 15: kild.ai.v1.AIService.CountTokens:input_type -> kild.ai.v1.CountTokensRequest
-	4,  // 16: kild.ai.v1.AIService.GetCapabilities:output_type -> kild.ai.v1.GetCapabilitiesResponse
-	12, // 17: kild.ai.v1.AIService.Stream:output_type -> kild.ai.v1.StreamResponse
-	14, // 18: kild.ai.v1.AIService.CountTokens:output_type -> kild.ai.v1.CountTokensResponse
-	16, // [16:19] is the sub-list for method output_type
-	13, // [13:16] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	9,  // 6: kild.ai.v1.StreamRequest.web_search:type_name -> kild.ai.v1.WebSearch
+	7,  // 7: kild.ai.v1.Done.message:type_name -> kild.ai.v1.Message
+	10, // 8: kild.ai.v1.Done.usage:type_name -> kild.ai.v1.Usage
+	11, // 9: kild.ai.v1.StreamResponse.text:type_name -> kild.ai.v1.TextDelta
+	6,  // 10: kild.ai.v1.StreamResponse.tool_use:type_name -> kild.ai.v1.Block
+	12, // 11: kild.ai.v1.StreamResponse.done:type_name -> kild.ai.v1.Done
+	6,  // 12: kild.ai.v1.StreamResponse.server_tool:type_name -> kild.ai.v1.Block
+	7,  // 13: kild.ai.v1.CountTokensRequest.messages:type_name -> kild.ai.v1.Message
+	5,  // 14: kild.ai.v1.CountTokensRequest.tools:type_name -> kild.ai.v1.Tool
+	3,  // 15: kild.ai.v1.AIService.GetCapabilities:input_type -> kild.ai.v1.GetCapabilitiesRequest
+	8,  // 16: kild.ai.v1.AIService.Stream:input_type -> kild.ai.v1.StreamRequest
+	14, // 17: kild.ai.v1.AIService.CountTokens:input_type -> kild.ai.v1.CountTokensRequest
+	4,  // 18: kild.ai.v1.AIService.GetCapabilities:output_type -> kild.ai.v1.GetCapabilitiesResponse
+	13, // 19: kild.ai.v1.AIService.Stream:output_type -> kild.ai.v1.StreamResponse
+	15, // 20: kild.ai.v1.AIService.CountTokens:output_type -> kild.ai.v1.CountTokensResponse
+	18, // [18:21] is the sub-list for method output_type
+	15, // [15:18] is the sub-list for method input_type
+	15, // [15:15] is the sub-list for extension type_name
+	15, // [15:15] is the sub-list for extension extendee
+	0,  // [0:15] is the sub-list for field type_name
 }
 
 func init() { file_kild_ai_v1_ai_proto_init() }
@@ -1366,10 +1513,11 @@ func file_kild_ai_v1_ai_proto_init() {
 	if File_kild_ai_v1_ai_proto != nil {
 		return
 	}
-	file_kild_ai_v1_ai_proto_msgTypes[11].OneofWrappers = []any{
+	file_kild_ai_v1_ai_proto_msgTypes[12].OneofWrappers = []any{
 		(*StreamResponse_Text)(nil),
 		(*StreamResponse_ToolUse)(nil),
 		(*StreamResponse_Done)(nil),
+		(*StreamResponse_ServerTool)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -1377,7 +1525,7 @@ func file_kild_ai_v1_ai_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_ai_v1_ai_proto_rawDesc), len(file_kild_ai_v1_ai_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   14,
+			NumMessages:   15,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

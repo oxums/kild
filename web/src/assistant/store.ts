@@ -7,7 +7,7 @@ import { getSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { assistantApi, type Attachment, type ConversationView } from "./api";
 import { filesOf, kindOf, shrinkImage, type Draft } from "./attachments";
-import { applyLine, itemsOf, type ItemUI } from "./logic";
+import { applyLine, itemsOf, pageOf, type ItemUI } from "./logic";
 
 export interface AssistantState {
   open: boolean;
@@ -27,6 +27,8 @@ export interface AssistantState {
   drafts: Draft[];
   /** A file is dragged over the panel. */
   dragging: boolean;
+  /** What the user pointed the assistant at (a failed deployment...), sent with each message as context until removed. */
+  lookingAt?: string;
 }
 
 let st: AssistantState = { open: false, items: [], streaming: false, draft: "", focus: 0, minimized: false, expanded: false, drafts: [], dragging: false };
@@ -114,7 +116,20 @@ export function removeDraft(key: string) {
 /** Starts an empty conversation (the current one stays in the list). */
 export function newConversation() {
   if (st.streaming) stop();
-  set({ conversationId: undefined, title: undefined, items: [], open: true, minimized: false, focus: st.focus + 1 });
+  set({ conversationId: undefined, title: undefined, items: [], open: true, minimized: false, focus: st.focus + 1, lookingAt: undefined });
+}
+
+/** Points the assistant at something ("deployment dep_1 of api (failed)"), or clears it. */
+export const setLookingAt = (lookingAt?: string) => set({ lookingAt });
+
+/**
+ * Opens a new conversation about one thing and sends the question at once
+ * (Diagnose on a failed deployment, D162): a click there is the request.
+ */
+export function askAssistant(text: string, lookingAt: string, where: { environmentId?: string; projectId?: string }) {
+  newConversation();
+  set({ lookingAt });
+  void send(text, where, []);
 }
 
 export async function loadConversation(id: string) {
@@ -160,7 +175,9 @@ export async function send(text: string, where: { environmentId?: string; projec
   set({ items: [...st.items, user, { role: "assistant", text: "", tools: [] }], streaming: true, draft: "", ...(fromComposer ? { drafts: [] } : {}) });
   try {
     const ids = attachments.map((a) => a.id);
-    await assistantApi.send({ text, conversationId: st.conversationId, ...where, ...(ids.length ? { attachments: ids } : {}) }, (l) => {
+    const page = pageOf(document.title, window.location.pathname);
+    const body = { text, conversationId: st.conversationId, ...where, page, ...(st.lookingAt ? { selection: st.lookingAt } : {}), ...(ids.length ? { attachments: ids } : {}) };
+    await assistantApi.send(body, (l) => {
       if (ctl !== mine) return;
       if (l.type === "started") return set({ conversationId: l.conversation.id, title: st.title ?? l.conversation.title });
       set({ items: applyLine(st.items, l) });

@@ -52,6 +52,7 @@ func (s *Server) register() {
 	s.registerSSO()
 	s.registerAudit()
 	s.registerShell()           // web terminal (ops_shell.go)
+	s.registerResourceExec()    // one command in a replica, no terminal (ops_exec.go, D158)
 	s.registerFS()              // file browser (ops_fs.go)
 	s.registerSuperuser()       // superuser setup links and logins (ops_superuser.go)
 	s.registerBulk()            // bulk actions (ops_shell_bulk.go)
@@ -83,6 +84,7 @@ func (s *Server) register() {
 	s.registerFlags()           // platform feature flags (ops_flags.go, D100)
 	s.registerAI()              // model providers, assistant, coding tasks, MCP (ops_ai.go); after registerSandboxes
 	s.registerFixes()           // known failures and their fixes (ops_fixes.go, D146)
+	s.registerDocs()            // documentation search for the assistant and MCP (ops_docs.go)
 	s.registerEvents()
 	s.registerUpdate()
 	s.registerLive()

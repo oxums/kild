@@ -110,7 +110,7 @@ func (e *emulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		send("response.function_call_arguments.delta", `,"output_index":2,"item_id":"fc_1","delta":"{\"zone\":"}`)
 		send("response.output_item.done", `,"output_index":2,"item":{"id":"fc_1","type":"function_call","status":"completed","call_id":"call_1","name":"get_time","arguments":"{\"zone\":\"UTC\"}"}`)
 	}
-	send("response.completed", `,"response":{"model":"`+model+`-2026","status":"completed","usage":{"input_tokens":20,"output_tokens":5,"input_tokens_details":{"cached_tokens":8}}}`)
+	send("response.completed", `,"response":{"model":"`+model+`-2026","status":"completed","usage":{"input_tokens":20,"output_tokens":5,"input_tokens_details":{"cached_tokens":8,"cache_write_tokens":3}}}`)
 }
 
 func start(t *testing.T) (*emulator, string) {
@@ -210,7 +210,7 @@ func TestRequestShapeRetryAndErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Text != "Hello there!" || out.Done.Usage.CacheReadTokens != 8 || out.Done.Model != "gpt-6.3-astra-2026" {
+	if out.Text != "Hello there!" || out.Done.Usage.CacheReadTokens != 8 || out.Done.Usage.CacheWriteTokens != 3 || out.Done.Model != "gpt-6.3-astra-2026" {
 		t.Errorf("turn: %q %v", out.Text, out.Done)
 	}
 	b := em.bodies[len(em.bodies)-1]
@@ -219,6 +219,28 @@ func TestRequestShapeRetryAndErrors(t *testing.T) {
 	}
 	if b["store"] != false || fmt.Sprint(b["include"]) != "[reasoning.encrypted_content]" || b["safety_identifier"] != "u1" {
 		t.Errorf("request shape: %v", b)
+	}
+	key, _ := b["prompt_cache_key"].(string)
+	if !strings.HasPrefix(key, "kild-") || b["prompt_cache_retention"] != nil {
+		t.Errorf("prompt cache params: %v", b)
+	}
+	// Same system and tools, another conversation: the same key.
+	if _, err := aitest.Stream(c, &aiv1.StreamRequest{Messages: []*aiv1.Message{aitest.User("other")}}); err != nil {
+		t.Fatal(err)
+	}
+	if b := em.bodies[len(em.bodies)-1]; b["prompt_cache_key"] != key {
+		t.Errorf("prompt_cache_key changed with the messages: %v vs %v", b["prompt_cache_key"], key)
+	}
+	_, err = aitest.Stream(c, &aiv1.StreamRequest{System: "be brief", Messages: []*aiv1.Message{aitest.User("hi")}})
+	if b := em.bodies[len(em.bodies)-1]; err != nil || b["prompt_cache_key"] == key {
+		t.Errorf("prompt_cache_key ignores the system prompt: %v %v", err, b["prompt_cache_key"])
+	}
+	c2, _ := aitest.Start(t, openai.New, cfg(base, map[string]any{"promptCacheKey": false, "promptCacheRetention": "24h"}))
+	if _, err := aitest.Stream(c2, &aiv1.StreamRequest{Messages: []*aiv1.Message{aitest.User("hi")}}); err != nil {
+		t.Fatal(err)
+	}
+	if b := em.bodies[len(em.bodies)-1]; b["prompt_cache_key"] != nil || b["prompt_cache_retention"] != "24h" {
+		t.Errorf("cache key off, retention 24h: %v", b)
 	}
 
 	em.limit.Store(5)

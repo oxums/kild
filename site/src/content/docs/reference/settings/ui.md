@@ -4133,6 +4133,21 @@ Generated public domains are &lt;service>-&lt;random>.&lt;this>. Point a wildcar
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_UI_FORMS_DOMAINS_BASE` |
 
+### `ui.forms.domains.check_debounce`
+
+**Domain check delay** · _advanced, visible to the dashboard_
+
+How long typing in a domain field must pause before the dashboard asks the server whether the name is free.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `400` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_FORMS_DOMAINS_CHECK_DEBOUNCE` |
+
 ### `ui.forms.domains.default_port`
 
 **Default target port** · _visible to the dashboard_

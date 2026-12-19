@@ -15,8 +15,9 @@
 // have several generated domains (ui.forms.domains.max_generated, D75), and
 // any number of domains may share a port.
 //
-// Status: generated domains are served at once; a custom one waits for its
-// DNS record, checked with GET /v1/domains/check every ui.forms.domains.dns_poll
+// Status: generated domains are served at once, and so is a custom one one
+// label under a publisher's wildcard (D153: *.apps.example.com already answers
+// it, so no DNS step); any other custom one waits for its DNS record, checked with GET /v1/domains/check every ui.forms.domains.dns_poll
 // until it points at the service, then springs to Serving. A TCP/UDP port
 // shows its real state (routePorts, D98, live from routes.status): open,
 // no running replica, asleep, the app refusing, an error, or not open because
@@ -28,18 +29,25 @@
 // port field; isolate functions (f/deno, f/workerd) can't take TCP/UDP ports,
 // and their route errors come with port 0. Local-CA domains (.localhost…)
 // get the "isn't trusted yet" hint and Trust certificate… (./TrustCert.tsx).
+//
+// Editing a generated domain changes its first label (the base stays, shown as
+// a fixed suffix, as Vercel and Railway edit theirs) and its port. A new name,
+// generated or custom, is checked against the whole instance as you type
+// (GET /v1/domains/available, after ui.forms.domains.check_debounce); staging
+// and applying refuse a taken one too (409 domain_taken).
 // shortcut: polls REST; switch to ingress.v1 RouteStatus.hosts once the router status is relayed live.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, ArrowRight, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, Clock3, Copy, EthernetPort, ExternalLink, Globe, Info, Link, LockKeyhole, Pencil, Route, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
+import type { DomainAvailability } from "@/api/api";
 import type { PortTest, PublicDomain, RouteError, RoutePort } from "@/api/types";
 import { errorText } from "@/panel/ops";
 import { CopyButton } from "@/panel/CopyButton";
 import { cn } from "@/lib/cn";
-import { slugLabel } from "@/lib/dns";
+import { dnsLabelError, normalizeLabel, slugLabel } from "@/lib/dns";
 import { useReduce, useSpring } from "@/lib/motion";
 import { getSetting, useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
@@ -53,7 +61,7 @@ import { TunnelDomainForm, TunnelDomainRow } from "@/router/Tunnels";
 import { DropdownMenu } from "@/ui/dropdown";
 import type { PublisherView } from "@/publishing/api";
 import { usePublishers } from "@/publishing/hooks";
-import { publisherOfEntry, relabel } from "@/publishing/logic";
+import { canonHost, coverNote, publisherOfEntry, relabel, wildcardCover } from "@/publishing/logic";
 import { KIND_ICON, PublisherChip } from "@/publishing/PublisherChip";
 import { isInternalHost, isPlainHttpHost, showTrustHint, useLocalCa, useTrustProbe, type LocalCa } from "./local-ca";
 import { TrustChip, TrustPanel } from "./TrustCert";
@@ -362,6 +370,10 @@ export function Domains({
                   taken={list.filter((_, j) => j !== i).map((x) => x.host)}
                   cname={generated?.host ?? `${slugLabel(serviceName) || "app"}.${routerBase}`}
                   publisher={d.kind === "generated" ? (d.host ? publisherOfEntry(pubs.publishers, d.host, d.via) : pubOf(d.via)) : undefined}
+                  cover={d.kind === "custom" ? wildcardCover(pubs.publishers, d.host) : undefined}
+                  publishers={pubs.publishers}
+                  coverKnown={pubs.settled}
+                  where={{ environmentId: envId, resourceId }}
                   servicePort={servicePort}
                   fn={fn ? { runner, isolate } : undefined}
                   ca={ca}
@@ -411,6 +423,8 @@ export function Domains({
               defPort={defPort}
               servicePort={servicePort}
               fn={fn ? { runner, isolate } : undefined}
+              publishers={pubs.publishers}
+              where={{ environmentId: envId, resourceId }}
               taken={list.map((d) => d.host)}
               onCancel={() => setAdding(null)}
               onAdd={(host, port, proxyProtocol) => {
@@ -540,10 +554,20 @@ function DomainRow({
   onDone,
   onDelete,
   publisher,
+  cover,
+  coverKnown = true,
+  publishers,
+  where,
 }: {
   d: PublicDomain;
   /** Generated domains: the publisher its name was made under (D126), shown as a glyph. */
   publisher?: PublisherView;
+  /** Custom domains: the publisher whose wildcard already answers it (D153): no DNS step. */
+  cover?: PublisherView;
+  publishers?: PublisherView[];
+  /** The publishers answered: until then a custom domain may still turn out covered, so its DNS isn't checked yet. */
+  coverKnown?: boolean;
+  where?: Where;
   editing: boolean;
   disabled?: boolean;
   taken: string[];
@@ -578,7 +602,7 @@ function DomainRow({
   const check = useQuery({
     queryKey: qk.domainDns(d.host, cname),
     queryFn: () => api.checkDomainDns(d.host, cname),
-    enabled: d.kind === "custom" && !editing,
+    enabled: d.kind === "custom" && !editing && !cover && coverKnown,
     refetchInterval: (q) => (q.state.data?.ready ? false : poll),
     retry: false,
   });
@@ -595,7 +619,7 @@ function DomainRow({
   const pending = !d.host;
   // TCP/UDP: the server's state (D98). "idle": no running deployment has the port.
   const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" ? "ok" : port.state === "error" ? "problem" : "wait";
-  const waiting = pending || (d.kind === "custom" && !check.data?.ready) || (isP && !d.publicPort) || portTone === "wait";
+  const waiting = pending || (d.kind === "custom" && !cover && !check.data?.ready) || (isP && !d.publicPort) || portTone === "wait";
   const tone = problem || portTone === "problem" ? "problem" : waiting ? "wait" : portTone === "idle" ? "idle" : "ok";
   const status = problem
     ? problem
@@ -608,7 +632,9 @@ function DomainRow({
         ? "The server picks a free public port from its pool when you save, and keeps it."
         : (port?.message ?? NOT_RUNNING)
       : !waiting
-        ? "Serving"
+        ? cover
+          ? `Serving: *.${cover.base} (${cover.name}) already answers it, so it needs no DNS record`
+          : "Serving"
         : check.error
           ? `Couldn't check DNS: ${errorText(check.error)}`
           : (check.data?.message ?? "Waiting for DNS: create the record below.");
@@ -630,9 +656,26 @@ function DomainRow({
           defPort={d.port ?? 0}
           servicePort={servicePort}
           fn={fn}
+          publishers={publishers}
+          where={where}
           taken={taken}
           onCancel={() => onDone()}
-          onAdd={(host, to, pp) => onDone(isPort(d) ? withProxy({ ...d, port: to }, d.kind === "tcp" && !!pp) : withTarget({ ...d, host: d.kind === "custom" ? host : d.host }, to))}
+          onAdd={async (host, to, pp) => {
+            if (isPort(d)) return onDone(withProxy({ ...d, port: to }, d.kind === "tcp" && !!pp));
+            const renamed = d.kind === "generated" && !!d.host && host !== d.host;
+            // A new name breaks links to the old one, as Publish via does: ask first.
+            if (
+              renamed &&
+              !(await confirm({
+                title: `Rename ${d.host}?`,
+                body: `It becomes ${host}. ${d.host} stops answering once this change is deployed, so update any links, OAuth callbacks or webhooks that use it.`,
+                confirmLabel: "Rename",
+                danger: true,
+              }))
+            )
+              return;
+            onDone(withTarget({ ...d, host: d.kind === "custom" || renamed ? host : d.host }, to));
+          }}
         />
       </div>
     );
@@ -727,6 +770,11 @@ function DomainRow({
               DNS records
             </button>
           </>
+        )}
+        {cover && (
+          <Tip content={`No DNS record needed: the wildcard *.${cover.base} of ${cover.name} already answers ${d.host}, so it is served at once.`}>
+            <span className="truncate">· via *.{cover.base}</span>
+          </Tip>
         )}
         <TrustChip show={trustHint} open={!!trustOpen} onToggle={() => onTrustOpen?.(!trustOpen)} />
         {/* Only when it isn't the plain router (the default says nothing); last on the line, so it moves nothing. */}
@@ -842,12 +890,55 @@ function PortTestResult({ r }: { r: PortTest }) {
   );
 }
 
+/** Where a domain is being added: the environment (its publishers and your draft) and the resource (its own names aren't taken). */
+type Where = { environmentId?: string; resourceId?: string };
+
+/**
+ * Whether host is free in the whole instance (GET /v1/domains/available), asked once typing pauses for
+ * ui.forms.domains.check_debounce. `now` asks at once (submit), reusing a fresh answer.
+ */
+function useAvailability(host: string, on: boolean, where: Where = {}) {
+  const wait = useSetting("ui.forms.domains.check_debounce");
+  const qc = useQueryClient();
+  const [settled, setSettled] = useState(host);
+  useEffect(() => {
+    const t = setTimeout(() => setSettled(host), wait);
+    return () => clearTimeout(t);
+  }, [host, wait]);
+  const opts = (h: string) => ({
+    queryKey: qk.domainAvailable(h, where.environmentId, where.resourceId),
+    queryFn: () => api.checkDomainAvailable(h, { environmentId: where.environmentId || undefined, resourceId: where.resourceId || undefined }),
+    staleTime: 10_000,
+    retry: false,
+  });
+  const q = useQuery({ ...opts(settled), enabled: on && settled === host });
+  return { data: on && settled === host ? q.data : undefined, now: () => qc.fetchQuery(opts(host)) as Promise<DomainAvailability> };
+}
+
+/** A check mark that springs in once the server says the name is free; its slot is always there, so nothing moves. */
+function FreeMark({ show }: { show: boolean }) {
+  const bouncy = useSpring("bouncy");
+  return (
+    <span className="pointer-events-none absolute top-1/2 right-2 grid size-3.5 -translate-y-1/2 place-items-center text-live">
+      <AnimatePresence initial={false}>
+        {show && (
+          <motion.span key="free" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={bouncy} className="grid place-items-center">
+            <CircleCheck size={13} aria-label="Free" />
+          </motion.span>
+        )}
+      </AnimatePresence>
+    </span>
+  );
+}
+
 function AddForm({
   kind,
   initial,
   defPort,
   servicePort,
   fn,
+  publishers,
+  where,
   taken,
   onAdd,
   onCancel,
@@ -858,9 +949,13 @@ function AddForm({
   servicePort?: number;
   /** A function's web domain: no port field (it goes to the handler). */
   fn?: FnTarget;
+  /** For the wildcard cover of a custom domain (D153). */
+  publishers?: PublisherView[];
+  /** For the availability check. */
+  where?: Where;
   taken: string[];
   /** port: undefined for a web domain that follows the service's PORT. proxyProtocol: TCP only. */
-  onAdd: (host: string, port: number | undefined, proxyProtocol?: boolean) => void;
+  onAdd: (host: string, port: number | undefined, proxyProtocol?: boolean) => void | Promise<void>;
   onCancel: () => void;
 }) {
   const tcpOverride = useSetting("ui.forms.domains.tcp_host");
@@ -868,36 +963,86 @@ function AddForm({
   const web = kind === "generated" || kind === "custom";
   const noPort = web && !!fn;
   const [host, setHost] = useState(initial?.host ?? "");
+  // A generated domain's first label is editable; its base (everything after it) stays.
+  const genBase = kind === "generated" && initial?.host ? initial.host.slice(initial.host.indexOf(".") + 1) : "";
+  const [sub, setSub] = useState(genBase ? initial!.host.split(".")[0]! : "");
   const [port, setPort] = useState(web ? String(initial?.targetPort || "") : String(initial?.port ?? defPort));
   const [tried, setTried] = useState(false);
   const [proxy, setProxy] = useState(!!initial?.proxyProtocol);
   const proxyId = useId();
+  const saveRef = useRef<HTMLButtonElement>(null);
   const needsHost = kind === "custom";
-  const hErr = needsHost ? hostError(host.trim().toLowerCase(), taken) : null;
+  const name = needsHost ? canonHost(host) : genBase ? `${sub}.${genBase}` : (initial?.host ?? "");
+  const hErr = needsHost ? hostError(name, taken) : null;
+  const lErr = genBase ? (dnsLabelError(sub) ?? (taken.includes(name) ? "This service already has that name" : null)) : null;
   const p = Number(port);
   const follows = noPort || (web && port === "");
   const pErr = follows || portOk(p) ? null : web ? "Port 1–65535, or empty for the service's PORT" : "Port 1–65535";
-  const submit = () => {
+  // Only a new name is checked: an unchanged one is this service's already.
+  const fresh = (needsHost || !!genBase) && !hErr && !lErr && name !== canonHost(initial?.host ?? "");
+  const avail = useAvailability(name, fresh, where);
+  const aErr = avail.data && !avail.data.available ? (avail.data.message ?? "That name is taken.") : null;
+  const cover = needsHost && !hErr ? wildcardCover(publishers, name) : undefined;
+  const submit = async () => {
     setTried(true);
-    if (!hErr && !pErr) onAdd(host.trim().toLowerCase(), follows ? undefined : p, kind === "tcp" ? proxy : undefined);
+    if (hErr || lErr || pErr) return;
+    if (fresh) {
+      // A failed check (an older server, the network) lets it through: staging refuses a taken name anyway.
+      const r = await avail.now().catch(() => undefined);
+      if (r && !r.available) return;
+    }
+    await onAdd(name, follows ? undefined : p, kind === "tcp" ? proxy : undefined);
   };
   const keys = (e: React.KeyboardEvent) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      submit();
+      saveRef.current?.click(); // through the button, so a slow check shows its spinner
     } else if (e.key === "Escape") {
       e.stopPropagation();
       onCancel();
     }
   };
-  const err = tried ? (hErr ?? pErr) : null;
+  // Name problems show as you type; an empty field only once you tried to save.
+  const err = aErr ?? (tried ? (hErr ?? lErr ?? pErr) : genBase ? lErr : needsHost && host.trim() && hErr !== "Type a domain, like api.example.com" ? hErr : null);
   const portNote = noPort ? "Requests go to the function's fetch handler." : web ? `Empty port: the service's PORT${servicePort ? ` (${servicePort})` : ""}.` : null;
-  const note = err ?? ([kind === "custom" ? "You'll get the DNS record to create next." : null, portNote].filter(Boolean).join(" ") || null);
+  const hostNote = needsHost
+    ? cover
+      ? `*.${cover.base} (${cover.name}) already answers it: no DNS record needed, served at once.`
+      : (coverNote(publishers, name) ?? "You'll get the DNS record to create next.")
+    : genBase && name !== initial?.host
+      ? `${initial!.host} stops answering once deployed.`
+      : null;
+  const note = err ?? ([hostNote, portNote].filter(Boolean).join(" ") || null);
+  const free = fresh && !!avail.data?.available;
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-2">
         {needsHost ? (
-          <Input autoFocus mono value={host} placeholder="api.example.com" aria-label="Domain" aria-invalid={!!(tried && hErr) || undefined} spellCheck={false} autoComplete="off" onChange={(e) => setHost(e.target.value)} onKeyDown={keys} className="min-w-0 flex-1" />
+          <div className="relative min-w-0 flex-1">
+            <Input autoFocus mono value={host} placeholder="api.example.com" aria-label="Domain" aria-invalid={!!(err && (hErr || aErr)) || undefined} spellCheck={false} autoComplete="off" onChange={(e) => setHost(e.target.value)} onKeyDown={keys} className="pr-7" />
+            <FreeMark show={free} />
+          </div>
+        ) : genBase ? (
+          <div className="relative min-w-0 flex-1">
+            <Input
+              autoFocus
+              mono
+              value={sub}
+              aria-label="Subdomain"
+              aria-invalid={!!(lErr || aErr) || undefined}
+              spellCheck={false}
+              autoComplete="off"
+              maxLength={63}
+              onChange={(e) => setSub(normalizeLabel(e.target.value))}
+              onKeyDown={keys}
+              // The base sits inside the field as a fixed suffix; ch is the mono font's glyph width.
+              style={{ paddingRight: `calc(${genBase.length + 1}ch + 1.75rem)` }}
+            />
+            <span className="pointer-events-none absolute top-1/2 right-7 max-w-[60%] -translate-y-1/2 truncate font-mono text-xs text-fg-subtle" title={`.${genBase}`}>
+              .{genBase}
+            </span>
+            <FreeMark show={free} />
+          </div>
         ) : (
           <span className="min-w-0 flex-1 truncate text-xs text-fg-muted" title={kind === "tcp" || kind === "udp" ? `Kild picks a free public ${kind.toUpperCase()} port when you save, and keeps it.` : undefined}>
             {kind === "tcp" || kind === "udp" ? (initial?.publicPort ? label(initial, tcpOverride) : `Public ${kind.toUpperCase()} port, picked on save`) : (initial?.host ?? "")}
@@ -912,7 +1057,7 @@ function AddForm({
         <div className="relative w-[5.5rem] shrink-0">
           <span className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-2xs text-fg-subtle">Port</span>
           <Input
-            autoFocus={!needsHost}
+            autoFocus={!needsHost && !genBase}
             mono
             inputMode="numeric"
             aria-label="Target port"
@@ -928,7 +1073,7 @@ function AddForm({
         <Button size="xs" variant="ghost" onClick={onCancel} title="Esc">
           Cancel
         </Button>
-        <Button size="xs" variant="primary" onClick={submit} title="Enter">
+        <Button ref={saveRef} size="xs" variant="primary" onClick={submit} title="Enter">
           {initial ? "Save" : "Add"}
         </Button>
       </div>

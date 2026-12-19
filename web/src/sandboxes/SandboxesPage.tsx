@@ -51,7 +51,7 @@ function useNow(tick: number) {
   return now;
 }
 
-function StateMark({ s }: { s: Sandbox }) {
+export function StateMark({ s }: { s: Sandbox }) {
   if (s.state === "creating") return <BootSpinner s={s} size={14} />;
   if (busy(s.state)) return <SpinnerClassic size={14} className={toneText[sandboxTone(s.state)]} />;
   return (
@@ -294,7 +294,7 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
       <div className="relative min-h-0 flex-1">
         {termSeen && (
           <div className={cn("absolute inset-0", tab !== "terminal" && "invisible")}>
-            {c.exec ? <Waiting s={s} /> : <SandboxTerminal id={s.id} name={s.name} />}
+            {c.exec ? <Waiting s={s} /> : <SandboxTerminal id={s.id} name={s.name} popOut={{ projectId: s.projectId, envId: s.environmentId }} />}
           </div>
         )}
         {tab === "run" && <div className="absolute inset-0 k-rise">{c.exec ? <Waiting s={s} /> : <RunView s={s} />}</div>}
@@ -319,7 +319,7 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
 }
 
 /** What the terminal or Run view shows while the sandbox cannot run commands. */
-function Waiting({ s }: { s: Sandbox }) {
+export function Waiting({ s }: { s: Sandbox }) {
   if (s.state === "creating")
     return (
       <div className="grid h-full place-items-center">

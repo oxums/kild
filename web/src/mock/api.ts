@@ -285,6 +285,25 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
         hints: [`From another machine: the host's firewall must let ${kind.toUpperCase()} port ${port} in (ufw: \`sudo ufw allow ${port}/${kind}\`).`],
         at: new Date().toISOString(),
       })),
+    // Every web host of every environment (heads and this environment's draft) but the resource's own; the mock has no sandbox ports or Kild names to count.
+    checkDomainAvailable: (raw, q = {}) =>
+      call(() => {
+        const host = raw.trim().toLowerCase().replace(/\.$/, "");
+        const valid = host.length <= 253 && host.includes(".") && host.replace(/^\*\./, "").split(".").every((l) => !dnsLabelError(l));
+        if (!valid) return { host, available: false, code: "invalid" as const, message: "Not a domain name: each label is letters, digits and dashes (not at either end), up to 63 characters, 253 in all, like web.apps.example.com." };
+        for (const env of Object.keys(s().resources)) {
+          const list = env === q.environmentId ? server.draftResources(env) : (s().resources[env] ?? []);
+          for (const r of list) {
+            if (r.id === q.resourceId) continue;
+            const ds = Array.isArray(r.config?.domains) ? (r.config.domains as { kind?: string; host?: string }[]) : [];
+            if (ds.some((d) => d.kind !== "tcp" && d.kind !== "udp" && d.host?.toLowerCase() === host)) {
+              const who = env === q.environmentId ? `“${r.name}” in this environment` : `“${r.name}” in another environment`;
+              return { host, available: false, code: "taken" as const, message: `${host} already belongs to ${who}, and a domain goes to one place only. Pick another name, or remove it there first.` };
+            }
+          }
+        }
+        return { host, available: true };
+      }),
     // A custom domain "propagates" 20 s after its first check, so the row can be seen turning to Serving.
     checkDomainDns: (host, target) =>
       call(() => {

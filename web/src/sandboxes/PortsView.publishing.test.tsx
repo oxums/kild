@@ -26,7 +26,7 @@ const view: PublishingView = {
     { via: "cmp_ts1", kind: "ts", name: "Tailscale", enabled: true, base: "", why: "It has no API credentials.", problems: [] },
   ],
 };
-const pubs: Publishers = { loaded: true, publishers: view.publishers!, via: "router", sandboxVia: "cmp_cf1", base: "kild.localhost" };
+const pubs: Publishers = { loaded: true, settled: true, publishers: view.publishers!, via: "router", sandboxVia: "cmp_cf1", base: "kild.localhost" };
 const port = (n: number, extra: Partial<SandboxPort> = {}): SandboxPort => ({ port: n, host: `${n}-sb-1.kild.localhost`, url: `https://${n}-sb-1.kild.localhost`, public: false, state: "ready", router: "n/caddy", createdAt: "", ...extra });
 const sb = (ports: SandboxPort[]) => ({ id: "sb_1", environmentId: "env_1", state: "running", network: "isolated", ports }) as unknown as Sandbox;
 

@@ -2788,6 +2788,30 @@ export type DocumentDiff = {
     resources: Array<ResourceDiff> | null;
 };
 
+export type DomainAvailability = {
+    available: boolean;
+    /**
+     * Why not.
+     */
+    code?: 'invalid' | 'taken';
+    /**
+     * The host as checked: lower case, no trailing dot.
+     */
+    host: string;
+    /**
+     * Why it can't be used and what to do instead.
+     */
+    message?: string;
+    /**
+     * Why a host under a publisher's base is still not covered (the apex, or more than one level deep).
+     */
+    note?: string;
+    /**
+     * The publisher (router, n/cf or n/ts) whose wildcard covers host, one label under its base: no DNS record is needed. Absent: host needs its own DNS record.
+     */
+    wildcard?: Publisher;
+};
+
 export type DomainPosition = {
     x: number;
     y: number;
@@ -7362,6 +7386,36 @@ export type PublishStale = {
      * The bases they are on.
      */
     from: Array<string> | null;
+};
+
+export type Publisher = {
+    /**
+     * New names are <label>.<base>. Empty: it can't make names now (see why).
+     */
+    base: string;
+    /**
+     * n/cf or n/ts; empty for the router.
+     */
+    component?: string;
+    /**
+     * n/cf in DNS-free mode (D137): the admin made the * record; Kild never touches DNS and publishes only names one label under the wildcard.
+     */
+    dnsFree?: boolean;
+    enabled: boolean;
+    kind: 'router' | 'cf' | 'ts';
+    name: string;
+    /**
+     * router, or the exposure instance id.
+     */
+    via: string;
+    /**
+     * Why it can't make names now and how to fix it.
+     */
+    why?: string;
+    /**
+     * n/cf: its wildcard, like *.apps.example.com.
+     */
+    wildcard?: string;
 };
 
 export type PublisherView = {
@@ -15495,6 +15549,44 @@ export type RollbackDeploymentResponses = {
 };
 
 export type RollbackDeploymentResponse = RollbackDeploymentResponses[keyof RollbackDeploymentResponses];
+
+export type CheckDomainAvailableData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The domain to check, e.g. web.apps.example.com.
+         */
+        host: string;
+        /**
+         * The environment the domain is for: its publishers, and your draft there, count.
+         */
+        environmentId?: string;
+        /**
+         * The resource the domain is for: its own domains don't count as taken.
+         */
+        resourceId?: string;
+    };
+    url: '/v1/domains/available';
+};
+
+export type CheckDomainAvailableErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CheckDomainAvailableError = CheckDomainAvailableErrors[keyof CheckDomainAvailableErrors];
+
+export type CheckDomainAvailableResponses = {
+    /**
+     * OK
+     */
+    200: DomainAvailability;
+};
+
+export type CheckDomainAvailableResponse = CheckDomainAvailableResponses[keyof CheckDomainAvailableResponses];
 
 export type CheckDomainDnsData = {
     body?: never;

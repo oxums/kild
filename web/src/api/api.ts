@@ -143,6 +143,18 @@ export interface DnsCheck {
   found?: string[];
 }
 
+/** GET /v1/domains/available (D153): whether a host can be given to a service, and which publisher's wildcard already covers it. */
+export interface DomainAvailability {
+  host: string;
+  available: boolean;
+  code?: "invalid" | "taken";
+  message?: string;
+  /** The publisher whose wildcard answers host (one label under its base): no DNS record needed. */
+  wildcard?: { via: string; kind: "router" | "cf" | "ts"; name: string; base: string };
+  /** Why a host under a publisher's base is still not covered (the apex, or two levels deep). */
+  note?: string;
+}
+
 export interface KildApi {
   // auth
   session(): Promise<Session | null>;
@@ -158,6 +170,8 @@ export interface KildApi {
   checkSetupToken(token: string): Promise<boolean | null>;
   /** Whether a custom domain points at `target` (the service's generated domain); message says which record to create. */
   checkDomainDns(host: string, target: string): Promise<DnsCheck>;
+  /** Whether host is free in the whole instance (other services, environments, your draft, sandbox ports, Kild's own names); resourceId's own domains don't count. */
+  checkDomainAvailable(host: string, o?: { environmentId?: ID; resourceId?: ID }): Promise<DomainAvailability>;
   /** Syncs the routes, then connects to a public TCP/UDP port and the replicas behind it (D98). */
   testPort(resourceId: ID, kind: "tcp" | "udp", port: number): Promise<PortTest>;
   /** Everyone on the instance (admins only; others get 403). */

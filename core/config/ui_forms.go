@@ -13,6 +13,7 @@ var (
 	UIFormsRateSteps = NewString("ui.forms.rate.steps", "0, 1mb, 2mb, 5mb, 10mb, 25mb, 50mb, 100mb, 250mb, 500mb, 1gb", ui(Desc("Speed limit steps", "Stops of speed-limit sliders (per second), separated by commas; 0 is unlimited. Type an exact value in the field next to the slider."), IsAdvanced())...)
 
 	UIFormsDNSPoll    = NewDuration("ui.forms.domains.dns_poll", 10*time.Second, ui(Desc("DNS check interval", "How often a custom domain that isn't pointing at its service yet is checked again, while its row is on screen."), Range(2000, 600000), StepOf(1000), UnitOf("ms"))...)
+	UIFormsDomainWait = NewDuration("ui.forms.domains.check_debounce", 400*time.Millisecond, ui(Desc("Domain check delay", "How long typing in a domain field must pause before the dashboard asks the server whether the name is free."), Range(0, 5000), StepOf(50), UnitOf("ms"), IsAdvanced())...)
 	UIFormsTrustHint  = NewBool("ui.forms.domains.trust_hint", true, ui(Desc("Untrusted certificate hint", "On domains whose certificate comes from Kild's local CA (.localhost and other internal names), check whether this browser trusts it and, when not, offer the certificate and the commands that trust it."))...)
 	UIFormsTrustProbe = NewDuration("ui.forms.domains.trust_probe_timeout", 3*time.Second, ui(Desc("Certificate check timeout", "How long the dashboard waits for a local-CA domain to answer over HTTPS before it says the certificate isn't trusted yet."), Range(500, 60000), StepOf(500), UnitOf("ms"), IsAdvanced())...)
 

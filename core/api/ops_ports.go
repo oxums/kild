@@ -81,11 +81,25 @@ func portsOf(doc *domain.Document, add func(portKey, portOwner)) {
 func (s *Server) usedPorts(ctx context.Context, tx store.Tx, envID string, draft *domain.Document) (map[portKey]portOwner, error) {
 	used := map[portKey]portOwner{}
 	add := func(k portKey, o portOwner) { used[k] = o }
+	heads, _, err := otherHeads(ctx, tx, envID)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range heads {
+		portsOf(h.Document, add)
+	}
+	portsOf(draft, add)
+	return used, nil
+}
+
+// otherHeads is the head revision of every environment of the instance but
+// envID, by environment id, with the environments themselves (three queries).
+func otherHeads(ctx context.Context, ops store.Ops, envID string) (map[string]*domain.Revision, map[string]*domain.Environment, error) {
 	var projects []string
 	for page := (store.Page{Limit: 500}); ; {
-		list, err := tx.ListProjects(ctx, store.ProjectFilter{}, page)
+		list, err := ops.ListProjects(ctx, store.ProjectFilter{}, page)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, p := range list.Items {
 			projects = append(projects, p.ID)
@@ -95,27 +109,23 @@ func (s *Server) usedPorts(ctx context.Context, tx store.Tx, envID string, draft
 		}
 		page.After = list.Next
 	}
-	if len(projects) > 0 {
-		envs, err := tx.ListEnvironments(ctx, projects...)
-		if err != nil {
-			return nil, err
-		}
-		ids := make([]string, 0, len(envs))
-		for _, e := range envs {
-			if e.ID != envID {
-				ids = append(ids, e.ID)
-			}
-		}
-		heads, err := tx.HeadDocuments(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
-		for _, h := range heads {
-			portsOf(h.Document, add)
+	envs := map[string]*domain.Environment{}
+	if len(projects) == 0 {
+		return nil, envs, nil
+	}
+	list, err := ops.ListEnvironments(ctx, projects...)
+	if err != nil {
+		return nil, nil, err
+	}
+	ids := make([]string, 0, len(list))
+	for _, e := range list {
+		envs[e.ID] = e
+		if e.ID != envID {
+			ids = append(ids, e.ID)
 		}
 	}
-	portsOf(draft, add)
-	return used, nil
+	heads, err := ops.HeadDocuments(ctx, ids)
+	return heads, envs, err
 }
 
 // hostFree reports whether nothing on this host listens on the port, on

@@ -8,7 +8,7 @@ import { createClient, createConfig } from "@/gen/api/client";
 import * as sdk from "@/gen/api/sdk.gen";
 import type { CatalogKey as CatalogKeyView, ChangesetView, ComponentTransition as ComponentTransitionView, ComponentView, DeploymentView, Problem, ResourceView } from "@/gen/api/types.gen";
 import type { ResolvedSetting, SettingDef } from "@/settings/types";
-import { ApiError, type KildApi } from "./api";
+import { ApiError, type DomainAvailability, type KildApi } from "./api";
 import { withAnsi } from "@/logs/ansi";
 import { fromPullView } from "@/live/pull";
 
@@ -132,6 +132,10 @@ export function createHttpApi(base = ""): KildApi {
     async checkDomainDns(host, target) {
       const { data } = await sdk.checkDomainDns({ ...o, query: { host, target } });
       return { ready: data.ready, message: data.message, found: data.found ?? undefined };
+    },
+    async checkDomainAvailable(host, q = {}) {
+      const { data } = await sdk.checkDomainAvailable({ ...o, query: { host, ...q } });
+      return { ...data, code: data.code || undefined, wildcard: data.wildcard ?? undefined } as DomainAvailability;
     },
     testPort: async (rid, kind, port) => (await sdk.testResourcePort({ ...o, path: { id: rid, kind, port } })).data as PortTest,
     signIn: async (email, password) => toSession((await sdk.signIn({ ...o, body: { email, password } })).data),

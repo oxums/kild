@@ -22,6 +22,8 @@ import { cn } from "@/lib/cn";
 import { slugLabel } from "@/lib/dns";
 import { useReduce, useSpring } from "@/lib/motion";
 import { CopyButton } from "@/panel/CopyButton";
+import { usePublishers } from "@/publishing/hooks";
+import { wildcardCover } from "@/publishing/logic";
 import { useSetting } from "@/settings/store";
 import { openContextMenu } from "@/ui/context-menu";
 import { Tip } from "@/ui/tooltip";
@@ -37,11 +39,14 @@ const stop = (e: SyntheticEvent) => e.stopPropagation();
  */
 function useWaiting(link: CardLink, cname: string, check: boolean): boolean | undefined {
   const poll = useSetting("ui.forms.domains.dns_poll");
-  const custom = link.kind === "custom";
+  // One label under a publisher's wildcard: already answered, no DNS to wait for (D153).
+  const pubs = usePublishers({});
+  const covered = !!wildcardCover(pubs.publishers, link.host);
+  const custom = link.kind === "custom" && !covered;
   const q = useQuery({
     queryKey: qk.domainDns(link.host, cname),
     queryFn: () => api.checkDomainDns(link.host, cname),
-    enabled: check && custom,
+    enabled: check && custom && pubs.settled,
     refetchInterval: (x) => (x.state.data?.ready ? false : poll),
     retry: false,
   });

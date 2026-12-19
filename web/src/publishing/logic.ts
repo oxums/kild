@@ -29,6 +29,37 @@ export function publisherForHost(publishers: readonly PublisherView[] | null | u
   return (publishers ?? []).filter((p) => p.base && rest === p.base.toLowerCase()).sort((a, b) => b.base.length - a.base.length)[0];
 }
 
+/** A host as Kild compares names: lower case, no spaces, no trailing dot (core/deploy.CanonHost). */
+export const canonHost = (h: string) => h.trim().toLowerCase().replace(/\.$/, "");
+const LABEL_RE = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/**
+ * The publisher whose wildcard already answers host (D153, core/deploy.WildcardCover): exactly one label under its base,
+ * since a wildcard certificate covers one label only (RFC 6125 §6.4.3) and * never matches the apex (RFC 4592).
+ * When several share the base, an enabled exposure wins over the router, as the server routes it.
+ */
+export function wildcardCover(publishers: readonly PublisherView[] | null | undefined, host: string): PublisherView | undefined {
+  const h = canonHost(host);
+  const dot = h.indexOf(".");
+  if (dot < 0 || !LABEL_RE.test(h.slice(0, dot))) return undefined;
+  const rest = h.slice(dot + 1);
+  const on = (publishers ?? []).filter((p) => p.base && canonHost(p.base) === rest);
+  return on.find((p) => p.kind !== "router" && p.enabled) ?? on.find((p) => p.kind === "router");
+}
+
+/** Why host is not covered although it sits under a publisher's base: the apex, or more than one level deep (core/deploy.CoverNote). */
+export function coverNote(publishers: readonly PublisherView[] | null | undefined, host: string): string | undefined {
+  const h = canonHost(host);
+  for (const p of publishers ?? []) {
+    const b = canonHost(p.base ?? "");
+    if (!b) continue;
+    if (h === b) return `${h} is the wildcard's own apex: *.${b} doesn't cover it, so it needs its own DNS record.`;
+    const head = h.endsWith(`.${b}`) ? h.slice(0, -b.length - 1) : "";
+    if (head.includes(".")) return `${h} is more than one level under *.${b}: a wildcard certificate covers one level only, so it needs its own DNS record. ${head.replaceAll(".", "-")}.${b} would be served at once.`;
+  }
+  return undefined;
+}
+
 /** The publisher of a generated domain or port: its via when known, else the one whose base holds the host. */
 export const publisherOfEntry = (publishers: readonly PublisherView[] | null | undefined, host: string, via?: string) =>
   (via ? publishers?.find((p) => p.via === via) : undefined) ?? publisherForHost(publishers, host);

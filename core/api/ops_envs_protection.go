@@ -424,6 +424,9 @@ func (s *Server) applyChangeset(ctx context.Context, p *auth.Principal, e *domai
 		if err := s.checkPortsAtDeploy(ctx, tx, e, head.Document, rev.Document); err != nil { // another environment took a staged port meanwhile (D98)
 			return err
 		}
+		if err := s.checkHostsAtDeploy(ctx, tx, e, head.Document, rev.Document); err != nil { // another environment took a staged domain meanwhile (D153)
+			return err
+		}
 		if err := tx.Emit(store.NewEvent(ctx, domain.TopicEnv(e.ID), "changeset.updated", cs.ID, (*ChangesetView)(nil))); err != nil {
 			return err
 		}

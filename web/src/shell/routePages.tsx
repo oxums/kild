@@ -2,10 +2,11 @@
 // Each is the route's own component, so the router's Suspense handles loading.
 import { useEffect } from "react";
 import { setAppContext } from "@/app/context";
-import { componentRoute, metricsRoute, sandboxesRoute, setupRoute } from "@/app/router";
+import { componentRoute, metricsRoute, sandboxesRoute, sandboxTerminalRoute, setupRoute } from "@/app/router";
 import { ComponentPage } from "@/screens/ComponentPage";
 import { MetricsPage } from "@/screens/MetricsPage";
 import { SandboxesPage } from "@/sandboxes/SandboxesPage";
+import { SandboxTerminalPage } from "@/sandboxes/TerminalPage";
 import { SetupScreen } from "@/screens/Setup";
 
 export function SetupRoute() {
@@ -25,6 +26,11 @@ export function SandboxesRoute() {
   const navigate = sandboxesRoute.useNavigate();
   useEffect(() => setAppContext({ projectId, envId, selection: [], view: "sandboxes" }), [projectId, envId]);
   return <SandboxesPage projectId={projectId} envId={envId} selected={sb} tab={pane} onSelect={(id, t) => void navigate({ search: { sb: id, pane: t }, replace: true })} />;
+}
+
+export function SandboxTerminalRoute() {
+  const { projectId, envId, sandboxId } = sandboxTerminalRoute.useParams();
+  return <SandboxTerminalPage projectId={projectId} envId={envId} id={sandboxId} session={sandboxTerminalRoute.useSearch().session} />;
 }
 
 export function ComponentRoute() {

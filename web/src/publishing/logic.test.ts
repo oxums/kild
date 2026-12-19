@@ -1,10 +1,22 @@
 import { describe, expect, it } from "vitest";
 import type { PublisherView } from "./api";
-import { budgetOf, certificateUnknown, dnsFreeHostError, dnsRecordOf, publisherForHost, relabel, suggestUnder, underWildcard, wildcardError, wildcardRecordFields } from "./logic";
+import { budgetOf, certificateUnknown, coverNote, wildcardCover, dnsFreeHostError, dnsRecordOf, publisherForHost, relabel, suggestUnder, underWildcard, wildcardError, wildcardRecordFields } from "./logic";
 
 const p = (x: Partial<PublisherView>): PublisherView => ({ via: "router", kind: "router", name: "Router", enabled: true, base: "", problems: [], ...x });
 
 describe("publishing logic", () => {
+  it("covers a custom domain one label under a wildcard (D153), preferring an enabled exposure over the router", () => {
+    const list = [p({ base: "apps.example.com" }), p({ via: "cf", kind: "cf", base: "apps.example.com" }), p({ via: "off", kind: "cf", enabled: false, base: "off.example.com" })];
+    expect(wildcardCover(list, "Web.Apps.Example.com.")?.via).toBe("cf");
+    expect(wildcardCover(list.slice(0, 1), "web.apps.example.com")?.via).toBe("router");
+    expect(wildcardCover(list, "a.b.apps.example.com")).toBeUndefined();
+    expect(wildcardCover(list, "apps.example.com")).toBeUndefined();
+    expect(wildcardCover(list, "*.apps.example.com")).toBeUndefined();
+    expect(wildcardCover(list, "x.off.example.com")).toBeUndefined();
+    expect(coverNote(list, "a.b.apps.example.com")).toContain("a-b.apps.example.com");
+    expect(coverNote(list, "apps.example.com")).toContain("apex");
+    expect(coverNote(list, "web.apps.example.com")).toBeUndefined();
+  });
   it("finds a host's publisher by the base one label under it", () => {
     const list = [p({ base: "example.com" }), p({ via: "cf", kind: "cf", base: "apps.example.com" })];
     expect(publisherForHost(list, "web-ab12.apps.example.com")?.via).toBe("cf");

@@ -1,7 +1,10 @@
 // A live terminal in a sandbox: the Shell tab's socket protocol and terminal
 // emulator (ShellSession, openTerminal) on /v1/sandboxes/{id}/terminal. The
 // session survives tab switches and dropped sockets for terminal.reconnect_grace.
-import { Eraser, Play, Power, RotateCcw, TextSelect, Copy } from "lucide-react";
+// Open in a new tab (the button by the shell name, and the context menu) moves
+// the session into a full-page terminal (TerminalPage.tsx): the new tab attaches
+// to the same session, so this one shows "Opened in another tab" with Take over.
+import { Eraser, ExternalLink, Play, Power, RotateCcw, TextSelect, Copy } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
@@ -10,7 +13,8 @@ import { shellApi } from "@/shell-tab/api";
 import { parseDelays, terminalSetting } from "@/shell-tab/config";
 import { ShellSession, type ShellSnapshot } from "@/shell-tab/protocol";
 import { openTerminal, type TerminalView } from "@/shell-tab/terminal";
-import { Button } from "@/ui/button";
+import { bootMode } from "@/app/boot";
+import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SpinnerAtom, SpinnerTrace } from "@/ui/spinners";
@@ -36,12 +40,43 @@ function remember(id: string, session: string | undefined) {
   }
 }
 
-export function SandboxTerminal({ id, name }: { id: string; name: string }) {
+/** The full-page terminal of a sandbox, attaching to session when given (sandboxTerminalRoute). */
+export function terminalPageUrl(projectId: string, envId: string, id: string, session?: string): string {
+  const q = new URLSearchParams();
+  if (session) q.set("session", session);
+  if (bootMode() === "mock") q.set("mock", "1"); // the new tab has its own sessionStorage, where ?mock=1 sticks
+  const e = encodeURIComponent;
+  const qs = q.toString();
+  return `/p/${e(projectId)}/e/${e(envId)}/sandboxes/${e(id)}/terminal${qs ? `?${qs}` : ""}`;
+}
+
+export function SandboxTerminal({
+  id,
+  name,
+  popOut,
+  sessionId,
+  standalone,
+  onSnapshot,
+}: {
+  id: string;
+  name: string;
+  /** Where Open in a new tab goes: the sandbox's project and environment. Undefined: no such button. */
+  popOut?: { projectId: string; envId: string };
+  /** Attach to this session (handed over by Open in a new tab) instead of the one this tab remembers. */
+  sessionId?: string;
+  /** Fills its page: no rounded frame. */
+  standalone?: boolean;
+  onSnapshot?: (s: ShellSnapshot) => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<TerminalView | null>(null);
   const [session, setSession] = useState<ShellSession | null>(null);
   const [snap, setSnap] = useState<ShellSnapshot>({ phase: "connecting", resumed: false, attempt: 0 });
   const [bootError, setBootError] = useState<string | null>(null);
+  const onSnap = useRef(onSnapshot);
+  useEffect(() => {
+    onSnap.current = onSnapshot;
+  }, [onSnapshot]);
 
   useEffect(() => {
     if (!host.current) return;
@@ -78,7 +113,7 @@ export function SandboxTerminal({ id, name }: { id: string; name: string }) {
           factory,
           cols: t.cols,
           rows: t.rows,
-          sessionId: remembered(id),
+          sessionId: sessionId ?? remembered(id),
           delays: parseDelays(terminalSetting("ui.terminal.reconnect_delays")),
           window: terminalSetting("ui.terminal.reconnect_window"),
           ping: terminalSetting("ui.terminal.ping_interval"),
@@ -87,6 +122,7 @@ export function SandboxTerminal({ id, name }: { id: string; name: string }) {
           onChange: (x) => {
             if (!alive) return;
             setSnap(x);
+            onSnap.current?.(x);
             if (x.phase === "open") remember(id, x.sessionId);
             if (x.phase === "ended" || (x.phase === "connecting" && !x.sessionId)) remember(id, undefined);
           },
@@ -118,7 +154,13 @@ export function SandboxTerminal({ id, name }: { id: string; name: string }) {
     if (!text) return toast({ title: "Nothing selected", description: "Drag over the output to select it, or use Select all.", tone: "info" });
     await navigator.clipboard.writeText(text).catch(() => toast({ title: "Couldn't copy", description: "The browser blocked clipboard access. Allow it in the site settings.", tone: "danger" }));
   };
+  const openTab = () => {
+    if (!popOut) return;
+    const live = snap.phase === "open" || snap.phase === "reconnecting" ? snap.sessionId : undefined;
+    window.open(terminalPageUrl(popOut.projectId, popOut.envId, id, live), "_blank", "noopener");
+  };
   const menu = (): MenuEntry[] => [
+    ...(popOut ? [{ kind: "item" as const, label: "Open in a new tab", icon: ExternalLink, onSelect: openTab }, { kind: "separator" as const }] : []),
     { kind: "item", label: "Copy", icon: Copy, disabled: view?.selection() ? false : "Select some output first", onSelect: () => void copy() },
     { kind: "item", label: "Select all", icon: TextSelect, onSelect: () => void view?.selectAll() },
     { kind: "item", label: "Clear", icon: Eraser, onSelect: () => (view?.clear(), view?.focus()) },
@@ -129,10 +171,25 @@ export function SandboxTerminal({ id, name }: { id: string; name: string }) {
   const onContextMenu = useContextMenu(menu);
 
   return (
-    <div className="k-term relative h-full min-h-0 overflow-hidden rounded-[12px] bg-bg shadow-[0_0_0_1px_var(--color-line)]">
+    <div className={cn("k-term relative h-full min-h-0 overflow-hidden bg-bg", !standalone && "rounded-[12px] shadow-[0_0_0_1px_var(--color-line)]")}>
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the terminal's own menu */}
       <div ref={host} className="absolute inset-0" onContextMenu={onContextMenu} data-testid="sandbox-terminal" />
-      <ShellBadge shell={snap.phase === "open" ? snap.shell : undefined} />
+      {/* Anchored right: the button never moves when the shell name springs in to its left. */}
+      {!standalone && (
+        <div className="absolute top-2 right-2 z-10 flex items-center gap-1">
+          <ShellBadge shell={snap.phase === "open" ? snap.shell : undefined} />
+          {popOut && (
+            <IconButton
+              label="Open in a new tab"
+              icon={ExternalLink}
+              size="icon-sm"
+              tipSide="bottom"
+              onClick={openTab}
+              className="rounded-full bg-surface/85 text-fg-subtle shadow-[0_0_0_1px_var(--color-line)] backdrop-blur-sm hover:text-fg"
+            />
+          )}
+        </div>
+      )}
       <Overlay snap={snap} bootError={bootError} onNew={restart} onRetry={() => session?.resume()} />
     </div>
   );
@@ -153,7 +210,7 @@ function ShellBadge({ shell }: { shell?: string }) {
           exit={{ opacity: 0, scale: 0.9 }}
           whileHover={{ opacity: 0 }}
           transition={spring}
-          className="absolute top-2 right-3 z-10 rounded-full bg-surface/85 px-2 py-0.5 font-mono text-[10.5px] text-fg-subtle shadow-[0_0_0_1px_var(--color-line)] backdrop-blur-sm"
+          className="rounded-full bg-surface/85 px-2 py-0.5 font-mono text-[10.5px] text-fg-subtle shadow-[0_0_0_1px_var(--color-line)] backdrop-blur-sm"
         >
           {shell.slice(shell.lastIndexOf("/") + 1)}
         </motion.span>

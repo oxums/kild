@@ -12,6 +12,8 @@ export function usePublishing(chain: PublishChain, enabled = true) {
 export interface Publishers {
   /** Loaded from the server; false while it loads or when it failed (then only the router's setting is known). */
   loaded: boolean;
+  /** The server answered, or failed to: what depends on the publishers (a custom domain's wildcard cover) can decide now. */
+  settled: boolean;
   publishers: PublisherView[];
   /** net.publish.via in effect. */
   via: string;
@@ -25,7 +27,7 @@ export function usePublishers(chain: PublishChain, enabled = true): Publishers {
   const fallback = useSetting("ui.forms.domains.base");
   const q = usePublishing(chain, enabled);
   const v = q.data;
-  if (!v) return { loaded: false, publishers: [], via: "router", sandboxVia: "router", base: fallback };
+  if (!v) return { loaded: false, settled: !q.isPending, publishers: [], via: "router", sandboxVia: "router", base: fallback };
   const publishers = v.publishers ?? [];
-  return { loaded: true, publishers, via: v.via, sandboxVia: v.sandboxVia || v.via, base: publishers.find((p) => p.via === v.via)?.base ?? fallback };
+  return { loaded: true, settled: true, publishers, via: v.via, sandboxVia: v.sandboxVia || v.via, base: publishers.find((p) => p.via === v.via)?.base ?? fallback };
 }

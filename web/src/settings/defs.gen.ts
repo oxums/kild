@@ -274,6 +274,7 @@ export interface SettingValues {
   "ui.forms.cron.presets": string;
   "ui.forms.cron.preview_count": number;
   "ui.forms.domains.base": string;
+  "ui.forms.domains.check_debounce": number;
   "ui.forms.domains.default_port": number;
   "ui.forms.domains.dns_poll": number;
   "ui.forms.domains.max": number;
@@ -4483,6 +4484,23 @@ export const settingDefs: readonly SettingDef[] = [
       "environment"
     ],
     "client": true
+  },
+  {
+    "key": "ui.forms.domains.check_debounce",
+    "kind": "duration",
+    "default": 400,
+    "title": "Domain check delay",
+    "description": "How long typing in a domain field must pause before the dashboard asks the server whether the name is free.",
+    "group": "ui.forms",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.forms.domains.default_port",

@@ -58,20 +58,38 @@ export const setupRoute = createRoute({
   component: lazyRouteComponent(() => import("@/shell/routePages"), "SetupRoute"),
 });
 
-/** Signed-in area. Redirects to /setup (no owner yet, or the recovery key unsaved) or /signin when needed. */
+/** Redirects to /setup (no owner yet, or the recovery key unsaved) or /signin when there is no session. */
+async function requireSession({ context }: { context: { queryClient: QueryClient } }) {
+  const session = await context.queryClient.ensureQueryData(sessionQuery);
+  if (!session) {
+    const status = await import("@/api/api").then((m) => m.api.setupStatus()).catch(() => ({ setupComplete: true }));
+    throw redirect({ to: status.setupComplete ? "/signin" : "/setup", search: status.setupComplete ? undefined : {} });
+  }
+  // The owner hasn't saved the master key's recovery copy yet: that step comes before anything else.
+  if (session.recoveryKeyPending) throw redirect({ to: "/setup", search: {} });
+}
+
+/** Signed-in area. */
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "app",
-  beforeLoad: async ({ context }) => {
-    const session = await context.queryClient.ensureQueryData(sessionQuery);
-    if (!session) {
-      const status = await import("@/api/api").then((m) => m.api.setupStatus()).catch(() => ({ setupComplete: true }));
-      throw redirect({ to: status.setupComplete ? "/signin" : "/setup", search: status.setupComplete ? undefined : {} });
-    }
-    // The owner hasn't saved the master key's recovery copy yet: that step comes before anything else.
-    if (session.recoveryKeyPending) throw redirect({ to: "/setup", search: {} });
-  },
+  beforeLoad: requireSession,
   component: AppShell,
+});
+
+/** Signed in, without the app's chrome: full-page views opened in a tab of their own. */
+const bareRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  id: "bare",
+  beforeLoad: requireSession,
+});
+
+// A sandbox's terminal filling the tab (its terminal's Open in a new tab); session: the session to attach to.
+export const sandboxTerminalRoute = createRoute({
+  getParentRoute: () => bareRoute,
+  path: "/p/$projectId/e/$envId/sandboxes/$sandboxId/terminal",
+  validateSearch: (s: Record<string, unknown>): { session?: string } => ({ session: str(s.session) }),
+  component: lazyRouteComponent(() => import("@/shell/routePages"), "SandboxTerminalRoute"),
 });
 
 const indexRoute = createRoute({
@@ -365,6 +383,7 @@ const routeTree = rootRoute.addChildren([
   setupRoute,
   galleryRoute,
   inviteRoute,
+  bareRoute.addChildren([sandboxTerminalRoute]),
   appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute]),
 ]);
 

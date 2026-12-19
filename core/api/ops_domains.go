@@ -20,6 +20,7 @@ var setDomainCheckTimeout = config.NewDuration("net.domains.check_timeout", 5*ti
 // same check the router runs, so the service settings can show "Waiting for
 // DNS" with the exact record to create, and flip to ready without a deploy.
 func (s *Server) registerDomains() {
+	s.registerDomainAvailability()
 	type checkIn struct {
 		Host   string `query:"host" required:"true" maxLength:"253" pattern:"^[A-Za-z0-9*]([A-Za-z0-9.-]*[A-Za-z0-9])?\\.?$" doc:"The custom domain, e.g. api.example.com."`
 		Target string `query:"target" required:"true" maxLength:"253" pattern:"^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\\.?$" doc:"What it must point at: the service's generated domain."`

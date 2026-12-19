@@ -37,11 +37,29 @@ func init() {
 		Use:   "version",
 		Short: "Print the version",
 		Run: func(cmd *cobra.Command, args []string) {
+			m, merr := detectMode()
+			if flagJSON {
+				out := map[string]any{"version": versionString(), "date": date, "slim": slimBuild, "mode": m}
+				if merr != nil {
+					out["modeError"] = merr.Error()
+				}
+				_ = printJSON(out)
+				return
+			}
 			fmt.Printf("kild %s", versionString())
 			if date != "" {
 				fmt.Printf(" (%s)", date)
 			}
 			fmt.Println()
+			// The mode and why (D176): "instance mode: /etc/kild/instances/kild.json".
+			if merr != nil {
+				fmt.Println("mode: unknown:", merr.Error())
+				return
+			}
+			fmt.Printf("%s mode: %s\n", m.Mode, m.Why)
+			if m.Hint != "" {
+				fmt.Println(m.Hint)
+			}
 		},
 	})
 }

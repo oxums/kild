@@ -6,10 +6,12 @@
 # under kild/ (the custom domain serves the bucket's root).
 #
 #   <url>/install.sh                     the installer, defaulting to <url>
+#   <url>/install.ps1                    the Windows CLI installer, defaulting to <url>
 #   <url>/<channel>.txt                  "0.3.1": the channel's newest version (written last)
 #   <url>/releases.json                  every release with the time it came out; instances on the
 #                                        stable channel wait update.stable_delay (48 h) before taking one
 #   <url>/v<version>/kild_<version>_linux_<arch>.tar.gz, .deb, .rpm, SHA256SUMS,
+#                    kild-cli_<version>_<os>_<arch>.tar.gz (.zip on Windows),
 #                    SHA256SUMS.sigstore.json, *.sbom.json, NOTES.md
 #
 # Run by .github/workflows/release.yml after `goreleaser release --skip=publish`.
@@ -44,6 +46,7 @@ PFX=$(printf '%s' "$URL" | sed -E 's#^[a-zA-Z]+://[^/]*/?##')
 PFX=${PFX:+$PFX/}
 [ -f dist/SHA256SUMS ] || die "dist/SHA256SUMS is missing: run goreleaser first (goreleaser release --clean --skip=publish)."
 ls dist/kild_"$VERSION"_linux_*.tar.gz >/dev/null 2>&1 || die "dist/ has no kild_${VERSION}_linux_*.tar.gz: does the tag match VERSION=$VERSION?"
+ls dist/kild-cli_"$VERSION"_windows_*.zip >/dev/null 2>&1 || die "dist/ has no kild-cli_${VERSION}_windows_*.zip: the kild-cli build in .goreleaser.yaml did not run (install.ps1 and the CLI's self-update need it)."
 
 # The channel rule matches core/update (Version.Channel): -nightly… is nightly, any other prerelease is beta.
 case $VERSION in
@@ -76,7 +79,7 @@ FRESH="public, max-age=60"
 
 # Release notes the dashboard shows: the commits since the previous tag.
 NOTES=$(mktemp)
-trap 'rm -f "$NOTES" "$NOTES.sh" "$NOTES.json" "$NOTES.keep" "$NOTES.ch"' EXIT
+trap 'rm -f "$NOTES" "$NOTES.sh" "$NOTES.ps1" "$NOTES.json" "$NOTES.keep" "$NOTES.ch"' EXIT
 PREV=$(git describe --tags --abbrev=0 "v$VERSION^" 2>/dev/null || true)
 {
 	printf '# Kild %s\n\n' "$VERSION"
@@ -139,6 +142,12 @@ if [ "$CHANNEL" = stable ]; then
 	grep -q "^DEFAULT_BASE_URL=$URL # kild-release: base\$" "$NOTES.sh" || die "could not point install.sh at $URL: its 'kild-release: base' line changed."
 	sh -n "$NOTES.sh" || die "the rewritten install.sh does not parse."
 	put "$NOTES.sh" install.sh "$FRESH" "text/x-shellscript; charset=utf-8"
+	# install.ps1 (Windows CLI): the same two lines, in PowerShell.
+	sed -e "s|^\( *\$DefaultBase = \)'[^']*' # kild-release: base\$|\1'$URL' # kild-release: base|" \
+		-e "s|^\( *\$ScriptUrl = \)'[^']*' # kild-release: script\$|\1'$URL/install.ps1' # kild-release: script|" \
+		scripts/install.ps1 >"$NOTES.ps1"
+	grep -q "DefaultBase = '$URL' # kild-release: base\$" "$NOTES.ps1" || die "could not point install.ps1 at $URL: its 'kild-release: base' line changed."
+	put "$NOTES.ps1" install.ps1 "$FRESH" "text/plain; charset=utf-8"
 fi
 
 # 4. Last: the channel pointer. Hosts see the release only once everything above is in place.

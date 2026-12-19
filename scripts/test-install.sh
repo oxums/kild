@@ -282,6 +282,7 @@ c_happy() {
 	[ "$(state_of main step)" = 'done' ] || bad "state step is '$(state_of main step)', want done"
 	[ "$(ver_of main)" = "$V1" ] || bad "installed version $(ver_of main)"
 	true_ test -f /var/lib/kild-install-main/var/lib/kild-install-main/setup-link
+	true_ grep -q '"port":18701' /var/lib/kild-install-main/etc/kild/instances/kild-install-main.json # the install marker (instance mode)
 	has "Gave $SVC subordinate IDs"
 	grep -qE "^$SVC:[0-9]+:65536\$" /etc/subuid || bad "no 65536 range for $SVC in /etc/subuid"
 	grep -qE "^$SVC:[0-9]+:65536\$" /etc/subgid || bad "no 65536 range for $SVC in /etc/subgid"
@@ -383,6 +384,7 @@ c_uninstall() {
 	has 'Kept /var/lib/kild-install-resume/var/lib/kild-install-resume'
 	true_ test ! -f /etc/systemd/system/kild-install-resume.service
 	true_ test ! -e /var/lib/kild-install-resume/usr/local/bin/kild
+	true_ test ! -e /var/lib/kild-install-resume/etc/kild/instances/kild-install-resume.json
 	true_ test -f /var/lib/kild-install-resume/var/lib/kild-install-resume/kild.db
 	grep -q "^$SVC:" /etc/subuid || bad "uninstalling resume removed main's subuid range (not added by resume)"
 	[ "$(state_of resume step)" = uninstalled ] || bad "state '$(state_of resume step)', want uninstalled"

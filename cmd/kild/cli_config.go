@@ -44,7 +44,9 @@ type cliConfig struct {
 	// Settings are flag defaults by flag name, e.g. {"timeout": "1m", "max-size": "200MB"}.
 	// Flags win, then KILD_<FLAG> env vars, then these.
 	Settings map[string]string `json:"settings,omitempty"`
-	path     string
+	// Mode forces user or instance mode for this OS user (kild mode; "" = auto, cli_mode.go).
+	Mode string `json:"mode,omitempty"`
+	path string
 }
 
 type profile struct {

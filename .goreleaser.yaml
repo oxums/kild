@@ -16,11 +16,8 @@ builds:
     main: ./cmd/kild
     binary: kild
     env: [CGO_ENABLED=0] # one static binary, no cgo (docs/02-tech-stack.md)
-    goos: [linux, windows] # windows is for developer convenience only; Kild runs on Linux
+    goos: [linux] # the full binary (server, agent, components, CLI) runs on Linux only; Windows uses kild-cli (D175)
     goarch: [amd64, arm64]
-    ignore:
-      - goos: windows
-        goarch: arm64
     flags: [-trimpath]
     tags: [webembed] # embed web/dist into the binary
     # cmd/kild may declare `var version, commit, date string` to report these; the linker
@@ -31,14 +28,39 @@ builds:
       - -X github.com/lu2000luk/kild/core/update.DefaultBaseURL={{ envOrDefault "KILD_DOWNLOAD_URL" "" }}
     mod_timestamp: "{{ .CommitTimestamp }}" # reproducible builds
 
+  # The slim client-only CLI (D175): the same source built with -tags usercli, so
+  # no server, agent, components or dashboard. It always runs in user mode.
+  # scripts/check-usercli.sh keeps it free of server packages.
+  - id: kild-cli
+    main: ./cmd/kild
+    binary: kild
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    tags: [usercli]
+    ldflags:
+      - -s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }} -X main.date={{ .CommitDate }}
+      - -X github.com/lu2000luk/kild/core/update.DefaultBaseURL={{ envOrDefault "KILD_DOWNLOAD_URL" "" }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
 archives:
   - id: kild
     ids: [kild]
     formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    files:
+      - README.md
+      - LICENSE*
+  # kild-cli_<version>_<os>_<arch>: what install.sh --cli, install.ps1 and the
+  # CLI's self-update (cmd/kild/cli_selfupdate.go) download. kild[.exe] at the root.
+  - id: kild-cli
+    ids: [kild-cli]
+    formats: [tar.gz]
     format_overrides:
       - goos: windows
         formats: [zip]
-    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    name_template: "kild-cli_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     files:
       - README.md
       - LICENSE*

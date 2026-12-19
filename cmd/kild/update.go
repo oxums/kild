@@ -42,12 +42,27 @@ func init() {
 		f.BoolVar(&plan.DryRun, "dry-run", false, "download and verify, change nothing")
 		_ = c.RegisterFlagCompletionFunc("channel", cobra.FixedCompletions([]string{"stable", "beta", "nightly"}, cobra.ShellCompDirectiveNoFileComp))
 	}
-	runApply := func(cmd *cobra.Command, _ []string) error { return runUpdate(cmd.Context(), name, plan, request) }
+	runApply := func(cmd *cobra.Command, _ []string) error {
+		if inUserMode() && !request { // user mode: the CLI updates itself (cli_selfupdate.go)
+			if plan.File != "" {
+				return &cliError{What: "--file is for host updates", Why: "In user mode kild update replaces this CLI from the release site.", Fix: "Install a version on purpose:", Cmd: "kild update --version <version>", Code: "usage"}
+			}
+			return runSelfUpdate(cmd.Context(), selfPlan{Version: plan.Version, Channel: plan.Channel, Force: plan.Force, AllowDowngrade: plan.AllowDowngrade, DryRun: plan.DryRun})
+		}
+		return runUpdate(cmd.Context(), name, plan, request)
+	}
 
 	cmd := &cobra.Command{
 		Use:   "update",
 		Short: "Update kild to the newest release, with automatic rollback",
-		Long: `Updates this host's kild (installed by install.sh) in place, as root:
+		Long: `In user mode (see kild mode) this updates the kild CLI itself: it downloads
+the newest release for this computer, checks SHA256SUMS (and its cosign
+signature when cosign is installed), checks the new binary runs, then swaps it
+in and keeps the old one for kild update rollback. Installs made by a package
+manager (winget, scoop, Homebrew, apt, dnf) are updated with that manager.
+The channel is --channel, else the CLI setting update.channel, else stable.
+
+In instance mode it updates this host's kild (installed by install.sh) in place, as root:
 
   1. find the newest release on the channel (update.channel: stable, beta, nightly)
   2. download SHA256SUMS, verify its cosign signature (update.signature), then
@@ -86,7 +101,12 @@ through the <name>-update.service unit.`,
 
 	var channel string
 	check := &cobra.Command{Use: "check", Short: "Show whether a newer release is available (no root needed)", Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error { return runUpdateCheck(cmd.Context(), name, channel) }}
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if inUserMode() {
+				return runSelfCheck(cmd.Context(), channel)
+			}
+			return runUpdateCheck(cmd.Context(), name, channel)
+		}}
 	check.Flags().StringVar(&channel, "channel", "", "stable, beta or nightly (default: the server's update.channel, else stable)")
 
 	status := &cobra.Command{Use: "status", Short: "Show the current or last update run and the history", Args: cobra.NoArgs,
@@ -99,7 +119,12 @@ and checks their health; a second rollback rolls forward again. --restore-db als
 puts back the database copy taken before the last update, after copying the
 current database aside: changes made since that update are lost.`,
 		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error { return runUpdateRollback(cmd.Context(), name, restoreDB) }}
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if inUserMode() {
+				return runSelfRollback(cmd.Context())
+			}
+			return runUpdateRollback(cmd.Context(), name, restoreDB)
+		}}
 	rollback.Flags().BoolVar(&restoreDB, "restore-db", false, "also restore the database copy taken before the last update (loses later changes)")
 
 	prune := &cobra.Command{Use: "prune", Short: "Delete cached downloads and all but the newest update.backups.keep database copies", Args: cobra.NoArgs,

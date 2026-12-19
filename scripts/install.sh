@@ -3,6 +3,7 @@
 #
 # Kild installer.  curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh
 #                  curl -fsSL … | sh -s -- --version 0.2.0 --port 8080
+#                  curl -fsSL … | sh -s -- --cli      (only the CLI, for you, no root)
 #                  sh install.sh --help
 #
 # Installs the single static `kild` binary, a service user, the data directory
@@ -25,6 +26,8 @@
 #                       to (no API call, so no 60/hour rate limit)
 #             beta    = newest tag with -beta or -rc     (GitHub API, rate limited)
 #             nightly = newest tag with -nightly         (GitHub API, rate limited)
+#   --cli fetches the client-only build instead (linux and darwin, amd64 and arm64):
+#   <base>/v<version>/kild-cli_<version>_<os>_<arch>.tar.gz  (Windows: install.ps1)
 #   GoReleaser config: archives.name_template "{{.ProjectName}}_{{.Version}}_{{.Os}}_{{.Arch}}",
 #   checksum.name_template "SHA256SUMS", signs: artifacts: checksum,
 #   cmd: cosign, args: [sign-blob, --bundle=${artifact}.sigstore.json, ${artifact}, --yes].
@@ -159,6 +162,10 @@ TS_NEXT=''
 PRINT_UNIT=
 DOCKER_FWD=''
 [ -n "${KILD_DOCKER_FORWARD:-}" ] && DOCKER_FWD=$(flag_env "$KILD_DOCKER_FORWARD")
+CLI_MODE=$(flag_env "${KILD_CLI:-}")
+SYSTEM=$(flag_env "${KILD_SYSTEM:-}")
+INSTALL_DIR=${KILD_INSTALL_DIR:-}
+MIN_CLI_DISK_MB=${KILD_INSTALL_MIN_CLI_DISK_MB:-100}
 HELP=0
 PORT_FROM_USER=0
 [ -n "${KILD_PORT:-}" ] && PORT_FROM_USER=1
@@ -526,6 +533,15 @@ Options (environment twin in brackets; flags win):
   --print-unit KIND   print the server, agent, docker-forward, update or update-path unit and exit
   -h, --help          this help
 
+Only the kild CLI (Linux or macOS; Windows: install.ps1), to manage instances
+that run elsewhere. No root, no services:
+  --cli               install the client-only kild for this user  [KILD_CLI]
+                      in ~/.local/bin; with --uninstall: remove it
+  --system            with --cli: in /usr/local/bin for every user (needs root) [KILD_SYSTEM]
+  --install-dir DIR   with --cli: install here instead           [KILD_INSTALL_DIR]
+  (--version, --channel, --base-url, --binary, --sha256, --require-signature,
+   --dry-run, --force and --yes work with --cli too)
+
 Tunables, test knobs and the release layout are documented at the top of the script.
 EOF
 }
@@ -535,7 +551,7 @@ parse_args() {
 		_a_opt=$1 _a_val='' _a_has=0
 		case $_a_opt in --*=*) _a_val=${_a_opt#*=} _a_opt=${_a_opt%%=*} _a_has=1 ;; esac
 		case $_a_opt in
-		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file | --with)
+		--version | --channel | --base-url | --binary | --sha256 | --prefix | --name | --user | --data-dir | --port | --print-unit | --master-key-file | --with | --install-dir)
 			if [ "$_a_has" = 0 ]; then
 				[ $# -ge 2 ] || usage_error "$_a_opt needs a value" "It was the last word on the command line."
 				_a_val=$2
@@ -555,6 +571,7 @@ parse_args() {
 			--print-unit) PRINT_UNIT=$_a_val ;;
 			--master-key-file) MASTER_KEY_FILE=$_a_val ;;
 			--with) WITH=${WITH:+$WITH,}$_a_val ;;
+			--install-dir) INSTALL_DIR=$_a_val ;;
 			esac
 			;;
 		--no-start) NO_START=1 ;;
@@ -569,6 +586,8 @@ parse_args() {
 		--force) FORCE=1 ;;
 		--uninstall) UNINSTALL=1 ;;
 		--purge) PURGE=1 ;;
+		--cli) CLI_MODE=1 ;;
+		--system) SYSTEM=1 ;;
 		-h | --help) HELP=1 ;;
 		*) usage_error "Unknown option: $_a_opt" "The installer does not know this flag." ;;
 		esac
@@ -584,6 +603,9 @@ parse_args() {
 	case $VERSION in v[0-9]*) VERSION=${VERSION#v} ;; esac
 	case $SHA256 in '' | ????????????????????????????????????????????????????????????????) ;; *) usage_error "--sha256 must be 64 hex characters" "It is the sha256 of the file given with --binary." ;; esac
 	[ "$PURGE" = 1 ] && [ "$UNINSTALL" = 0 ] && usage_error "--purge only works with --uninstall" "Purge deletes the data of an install you are removing." "sh install.sh --uninstall --purge"
+	[ "$CLI_MODE" = 0 ] && { [ "$SYSTEM" = 1 ] || [ -n "$INSTALL_DIR" ]; } && usage_error "--system and --install-dir only work with --cli" "They choose where the CLI-only install puts kild." "sh install.sh --cli --system"
+	[ "$CLI_MODE" = 1 ] && [ "$PURGE" = 1 ] && usage_error "--purge does not apply to --cli" "The CLI-only install keeps no data; your linked instances stay in ~/.config/kild." "sh install.sh --cli --uninstall"
+	case $INSTALL_DIR in '' | /*) ;; *) usage_error "Path must be absolute: $INSTALL_DIR" "--install-dir needs a path starting with /." ;; esac
 	WITH=$(printf '%s' "$WITH" | tr '[:upper:]' '[:lower:]' | tr ' ' ',' | tr -s ',' | sed 's/^,//; s/,$//')
 	for _a_w in $(printf '%s' "$WITH" | tr ',' ' '); do
 		case $_a_w in tailscale) ;; *) usage_error "Unknown extra: $_a_w" "--with takes a comma-separated list of extras; the only one so far is tailscale." ;; esac
@@ -608,6 +630,9 @@ parse_args() {
 	AGENT_DIR=$PREFIX/var/lib/$NAME-agent
 	FWD=$NAME-docker-forward
 	UPD=$NAME-update
+	# The install marker: kild reads it to run in instance mode (cmd/kild/cli_mode.go).
+	MARKER_DIR=$PREFIX/etc/kild/instances
+	MARKER=$MARKER_DIR/$NAME.json
 }
 
 # ----------------------------------------------------------------- units -----
@@ -949,11 +974,17 @@ detect_os_arch() {
 	CUR=host
 	OS=${KILD_INSTALL_UNAME_S:-$(uname -s)}
 	_m=${KILD_INSTALL_UNAME_M:-$(uname -m)}
+	GOOS=linux
 	case $OS in
 	Linux) ;;
-	Darwin) fail host os-unsupported "Kild's server needs Linux; this is macOS" "It manages Linux containers, cgroups and nftables, which macOS does not have." \
-		"Run it in a Linux VM (Lima: limactl start template://ubuntu), then run this installer inside it:" "limactl shell default -- sh -c \"curl -fsSL $SCRIPT_URL | sh\"" ;;
-	MINGW* | MSYS* | CYGWIN* | Windows*) fail host os-unsupported "Kild's server needs Linux; this is Windows" "It manages Linux containers, cgroups and nftables. Windows runs it inside WSL2." \
+	Darwin) if [ "$CLI_MODE" = 1 ]; then GOOS=darwin; else fail host os-unsupported "Kild's server needs Linux; this is macOS" "It manages Linux containers, cgroups and nftables, which macOS does not have." \
+		"Install only the CLI here (it manages instances that run elsewhere), or run the server in a Linux VM (Lima: limactl start template://ubuntu):" \
+		"curl -fsSL $SCRIPT_URL | sh -s -- --cli" "limactl shell default -- sh -c \"curl -fsSL $SCRIPT_URL | sh\""; fi ;;
+	MINGW* | MSYS* | CYGWIN* | Windows*)
+		[ "$CLI_MODE" = 1 ] && fail host os-unsupported "This script installs the CLI on Linux and macOS; this is Windows" \
+			"Windows has its own installer, which puts kild.exe in your user folder and on your PATH (no administrator)." \
+			"Run this in PowerShell:" "irm ${SCRIPT_URL%.sh}.ps1 | iex"
+		fail host os-unsupported "Kild's server needs Linux; this is Windows" "It manages Linux containers, cgroups and nftables. Windows runs it inside WSL2." \
 		"Install Ubuntu in WSL2 (PowerShell), enable systemd in it, then run the installer there:" "wsl --install -d Ubuntu" ;;
 	*BSD | DragonFly | SunOS) fail host os-unsupported "Kild's server needs Linux; this is $OS" "It relies on Linux cgroups v2, namespaces and nftables." \
 		"Use a Linux VM (bhyve, or any cloud VM with Ubuntu/Debian) and run the installer there:" "curl -fsSL $SCRIPT_URL | sh" ;;
@@ -993,7 +1024,7 @@ detect_distro() {
 		[ -n "$PKG" ] && KNOWN_DISTRO=1 && break
 	done
 	if [ -z "$PKG" ]; then
-		for _p in apt-get:apt dnf:dnf yum:yum zypper:zypper apk:apk pacman:pacman; do
+		for _p in apt-get:apt dnf:dnf yum:yum zypper:zypper apk:apk pacman:pacman brew:brew; do
 			if have "${_p%%:*}"; then PKG=${_p#*:} && break; fi
 		done
 	fi
@@ -1028,6 +1059,7 @@ pkg_cmd() {
 	zypper) printf 'sudo zypper install -y %s' "$_pk" ;;
 	apk) printf 'sudo apk add %s' "$_pk" ;;
 	pacman) printf 'sudo pacman -S --needed --noconfirm %s' "$_pk" ;;
+	brew) printf 'brew install %s' "$_pk" ;;
 	*) printf 'install with your package manager: %s' "$_pk" ;;
 	esac
 }
@@ -1144,7 +1176,7 @@ check_deps() {
 		have gzip || _missing="$_missing gzip"
 	fi
 	for _c in awk sed grep mktemp df; do have "$_c" || _missing="$_missing $_c"; done
-	if [ "$NO_SYSTEMD" = 0 ] && [ "$UNINSTALL" = 0 ] && ! id "$SVC_USER" >/dev/null 2>&1; then
+	if [ "$NO_SYSTEMD" = 0 ] && [ "$UNINSTALL" = 0 ] && [ "$CLI_MODE" = 0 ] && ! id "$SVC_USER" >/dev/null 2>&1; then
 		have useradd || _missing="$_missing useradd"
 	fi
 	_missing=${_missing# }
@@ -1165,6 +1197,7 @@ check_deps() {
 	[ "$_tar" = 1 ] && _d="$_d $DOT tar $DOT gzip"
 	if have cosign; then _d="$_d $DOT cosign"; fi
 	ok deps "$_d"
+	[ "$CLI_MODE" = 1 ] && return 0 # the rest is for the server
 	# net/bridge needs these; the server itself does not, so only warn.
 	_netmiss=''
 	for _c in ip nft; do have "$_c" || _netmiss="$_netmiss $_c"; done
@@ -1465,6 +1498,7 @@ fetch_release() {
 	CUR=fetch
 	_fr_dir=$BASE_URL/v$VERSION
 	_fr_tar=kild_${VERSION}_linux_$ARCH.tar.gz
+	[ "$CLI_MODE" = 1 ] && _fr_tar=kild-cli_${VERSION}_${GOOS}_$ARCH.tar.gz
 	if [ "$DRY" = 1 ]; then
 		info fetch "would download $_fr_dir/$_fr_tar and SHA256SUMS, verify, unpack"
 		return 0
@@ -2034,6 +2068,7 @@ install_flow() {
 	if [ "$NO_SYSTEMD" = 1 ]; then
 		NEW_SHA=${NEW_SHA:-$OLD_SHA}
 		step 'done'
+		write_marker
 		rail
 		_ns_run="$BIN server --data $DATA_DIR --listen :$PORT"
 		panel "kild $NEW_VER is installed" <<EOF
@@ -2108,6 +2143,7 @@ EOF
 		NEW_SHA=${NEW_SHA:-$OLD_SHA}
 		step 'done'
 		ok start "Enabled $_en; not started (--no-start)"
+		write_marker
 		rail
 		panel "kild $NEW_VER is installed" <<EOF
 Start it when you are ready:
@@ -2180,7 +2216,22 @@ EOF
 		fi
 	fi
 	step 'done'
+	write_marker
 	finish_panel
+}
+
+# json_str S: S escaped for a JSON string.
+json_str() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+# write_marker: $MARKER_DIR/<name>.json, written last by a server install (a
+# rerun rewrites it). kild reads it to run in instance mode; --uninstall
+# removes it.
+write_marker() {
+	CUR=marker
+	run mkdir -p "$MARKER_DIR"
+	printf '{"name":"%s","bin":"%s","dataDir":"%s","port":%s,"version":"%s"}\n' \
+		"$(json_str "$NAME")" "$(json_str "$BIN")" "$(json_str "$DATA_DIR")" "$PORT" "$(json_str "$NEW_VER")" | put "$MARKER" 0644
+	ok marker "$MARKER: the kild CLI runs in instance mode here"
 }
 
 local_ip() {
@@ -2285,13 +2336,25 @@ uninstall_flow() {
 		_found=1
 		subid_remove
 	fi
+	if $SUDO test -f "$MARKER"; then
+		_found=1
+		run rm -f "$MARKER"
+		run rmdir "$MARKER_DIR" 2>/dev/null || :
+		ok remove "Removed $MARKER (the CLI on this host is back in user mode)"
+	fi
 	uninstall_tailscale
 	if [ "$_found" = 0 ] && [ "$PURGE" = 0 ]; then
 		info remove "Nothing to remove: no $NAME units in $UNIT_DIR and no $BIN$( [ -n "$(same_flags)" ] || printf ' (installed with --name/--prefix? pass the same flags)')"
 		exit 0
 	fi
 	if [ "$PURGE" = 1 ]; then
-		run rm -rf "$DATA_DIR" "$ETC_DIR" "$AGENT_DIR"
+		run rm -rf "$DATA_DIR" "$AGENT_DIR"
+		# $ETC_DIR is /etc/kild for the default name: keep the other instances' markers.
+		if $SUDO test -d "$ETC_DIR/instances"; then
+			run find "$ETC_DIR" -mindepth 1 -maxdepth 1 ! -name instances -exec rm -rf {} +
+		else
+			run rm -rf "$ETC_DIR"
+		fi
 		ok remove "Deleted $DATA_DIR, $AGENT_DIR and $ETC_DIR"
 		if [ "$_ucreated" = 1 ] && id "$SVC_USER" >/dev/null 2>&1; then
 			run userdel "$SVC_USER" && ok remove "Removed the service user $SVC_USER"
@@ -2303,6 +2366,222 @@ uninstall_flow() {
 	fi
 	rail
 	ok 'done' "Kild is uninstalled$([ "$DRY" = 1 ] && printf ' (dry run: nothing was changed)')"
+}
+
+# --------------------------------------------------------------- CLI only ----
+# --cli: the client-only kild for one user, to manage instances that run
+# elsewhere. No root, no units, no data directory; the download, sha256 and
+# cosign checks are the server install's. Like rustup's and deno's installers:
+# a per-user bin directory (~/.local/bin, the XDG user bin), the PATH line
+# printed rather than rc files edited, a rerun upgrades in place, and the new
+# binary goes in with one rename (atomic; a running kild keeps its old file).
+
+cli_paths() {
+	if [ -n "$INSTALL_DIR" ]; then
+		CLI_DIR=${INSTALL_DIR%/}
+	elif [ "$SYSTEM" = 1 ]; then
+		CLI_DIR=$PREFIX/usr/local/bin
+	else
+		[ -n "${HOME:-}" ] || fail cli no-home "HOME is not set, so there is no ~/.local/bin to install into" \
+			"The CLI installs for the current user, under its home directory." \
+			"Set HOME, or pick a directory:" "sh install.sh --cli --install-dir /path/to/bin"
+		CLI_DIR=$HOME/.local/bin
+	fi
+	CLI_BIN=$CLI_DIR/kild
+	CLI_METHOD=$CLI_DIR/.kild-install.json
+}
+
+# cli_is_instance_bin: CLI_BIN is the full binary of this host's instance.
+cli_is_instance_bin() {
+	[ "$CLI_BIN" = "$BIN" ] && { [ -f "$MARKER" ] || [ -f "$UNIT_DIR/$NAME.service" ]; }
+}
+
+# cli_root: --system, or a directory this user cannot write, needs root; the
+# default install never does.
+cli_root() {
+	CUR=root
+	SUDO=''
+	_cr_dir=$CLI_DIR
+	while [ ! -d "$_cr_dir" ]; do _cr_dir=$(dirname "$_cr_dir"); done
+	if [ -w "$_cr_dir" ] && { [ ! -e "$CLI_BIN" ] || [ -w "$CLI_BIN" ]; }; then
+		return 0
+	fi
+	if [ "$DRY" = 1 ]; then
+		warn root "$CLI_DIR needs root; the dry run only reads"
+		return 0
+	fi
+	if [ "$(id -u)" != 0 ] && have sudo; then
+		if sudo -n true 2>/dev/null; then
+			SUDO=sudo
+			ok root "Using sudo to write $CLI_DIR"
+			return 0
+		fi
+		if { : </dev/tty; } 2>/dev/null && ! truthy "${KILD_INSTALL_NO_TTY:-}"; then
+			info root "$CLI_DIR needs root; sudo will ask for your password"
+			if sudo -v; then
+				SUDO=sudo
+				return 0
+			fi
+		fi
+	fi
+	_cr_why="$(id -un) may not write there."
+	[ "$SYSTEM" = 1 ] && _cr_why="--system installs for every user in $CLI_DIR, which needs root (sudo)."
+	fail root cli-not-writable "Cannot write to $CLI_DIR" "$_cr_why" \
+		"Install for yourself only (no root needed), or rerun with root:" \
+		"curl -fsSL $SCRIPT_URL | sh -s -- --cli" "curl -fsSL $SCRIPT_URL | sudo sh -s -- --cli --system"
+}
+
+# cli_method: the marker next to the binary that tells `kild update` the
+# install is the script's (not a package manager's), and its channel and mirror.
+cli_method() {
+	_cm_extra=''
+	[ "$CHANNEL" != stable ] && _cm_extra="$_cm_extra,\"channel\":\"$(json_str "$CHANNEL")\""
+	[ "$BASE_URL" != "$DEFAULT_BASE_URL" ] && _cm_extra="$_cm_extra,\"baseUrl\":\"$(json_str "$BASE_URL")\""
+	_cm_owner=0:0
+	[ -z "$SUDO" ] && _cm_owner="$(id -u):$(id -g)"
+	printf '{"method":"script"%s}\n' "$_cm_extra" | put "$CLI_METHOD" 0644 "$_cm_owner"
+}
+
+# cli_path_hint: say how to get CLI_DIR on PATH, or which other kild wins.
+cli_path_hint() {
+	CUR=path
+	KILD_CMD=kild
+	case ":$PATH:" in
+	*":$CLI_DIR:"*)
+		_ph=$(command -v kild 2>/dev/null)
+		if [ -n "$_ph" ] && [ "$_ph" != "$CLI_BIN" ]; then
+			warn path "Another kild comes first on your PATH: $_ph"
+			detail "Typing kild runs that one. Remove it, or move $CLI_DIR earlier in PATH."
+		fi
+		;;
+	*)
+		KILD_CMD=$CLI_BIN
+		warn path "$CLI_DIR is not on your PATH yet"
+		case ${SHELL:-} in
+		*/fish)
+			detail "Run this once:"
+			cmdl "fish_add_path $CLI_DIR"
+			;;
+		*/zsh)
+			detail "Add it, then open a new terminal:"
+			cmdl "echo 'export PATH=\"$CLI_DIR:\$PATH\"' >> ~/.zshrc"
+			;;
+		*)
+			detail "Add it, then open a new terminal:"
+			cmdl "echo 'export PATH=\"$CLI_DIR:\$PATH\"' >> ~/.bashrc"
+			;;
+		esac
+		;;
+	esac
+}
+
+cli_flow() {
+	cli_paths
+	if [ "$UNINSTALL" = 1 ]; then
+		cli_uninstall
+		return 0
+	fi
+	if cli_is_instance_bin; then
+		fail cli instance-binary "$CLI_BIN is this machine's Kild instance" \
+			"Its full kild already works as the CLI, and the client-only build in its place would stop the server." \
+			"Let it manage other instances too, or install the CLI for your user only:" "kild mode user" "curl -fsSL $SCRIPT_URL | sh -s -- --cli"
+	fi
+	cli_root
+	check_deps
+	CUR=disk
+	for _cd in "$CLI_DIR" "${TMPDIR:-/tmp}"; do
+		while [ ! -d "$_cd" ]; do _cd=$(dirname "$_cd"); done
+		_cf=$(disk_free "$_cd")
+		if [ -n "$_cf" ] && [ "$_cf" -lt "$MIN_CLI_DISK_MB" ]; then
+			fail disk disk-low "Only $_cf MB free on the disk holding $_cd" \
+				"The download and the unpacked kild need about $MIN_CLI_DISK_MB MB (KILD_INSTALL_MIN_CLI_DISK_MB)." \
+				"Free some space, or download and install elsewhere:" "TMPDIR=/var/tmp sh install.sh --cli --install-dir /path/with/space"
+		fi
+	done
+	OLD_VER=''
+	[ -x "$CLI_BIN" ] && OLD_VER=$(version_of "$CLI_BIN")
+	[ "$DRY" = 0 ] && $SUDO rm -f "$CLI_DIR/.kild.new" 2>/dev/null # left by an interrupted run
+	if [ -n "$BINARY" ]; then
+		use_local_binary
+	else
+		check_net
+		resolve_version
+		if [ "$FORCE" = 0 ] && [ -n "$OLD_VER" ] && [ "$VERSION" = "$OLD_VER" ]; then
+			ok cli "kild $OLD_VER (newest $CHANNEL) is already in $CLI_DIR: nothing to download"
+			cli_method
+			cli_path_hint
+			return 0
+		fi
+		fetch_release
+	fi
+	if [ "$DRY" = 1 ]; then
+		info cli "would install kild $VERSION to $CLI_BIN"
+		rail
+		ok 'done' "Dry run complete: nothing was changed"
+		return 0
+	fi
+	CUR=binary
+	check_runs "$NEW_FILE"
+	NEW_VER=$(version_of "$NEW_FILE")
+	CUR=cli
+	if ! { run mkdir -p "$CLI_DIR" && run cp "$NEW_FILE" "$CLI_DIR/.kild.new" && run chmod 0755 "$CLI_DIR/.kild.new" &&
+		run mv -f "$CLI_DIR/.kild.new" "$CLI_BIN"; } 2>"$STAGE/cli.err"; then
+		$SUDO rm -f "$CLI_DIR/.kild.new" 2>/dev/null
+		fail cli write-failed "Could not put kild in $CLI_DIR" "$(head -n 1 "$STAGE/cli.err") The disk is full, or the directory is read-only." \
+			"Free space or pick another directory, then rerun:" "sh install.sh --cli --install-dir /path/to/bin"
+	fi
+	cli_method
+	if [ -n "$OLD_VER" ] && [ "$OLD_VER" != "$NEW_VER" ]; then
+		ok cli "Updated kild $OLD_VER -> $NEW_VER in $CLI_DIR"
+	else
+		ok cli "Installed kild $NEW_VER to $CLI_BIN"
+	fi
+	cli_path_hint
+	rail
+	{
+		printf '%-14s%s\n' 'Link one' "$KILD_CMD link"
+		printf '%-14s%s\n' 'Check setup' "$KILD_CMD doctor"
+		printf '%-14s%s\n' 'Update later' "$KILD_CMD update"
+		printf '%-14s%s\n' 'Uninstall' "curl -fsSL $SCRIPT_URL | sh -s -- --cli --uninstall$(cli_flags)"
+	} | panel "kild $NEW_VER CLI is ready"
+	printf '\n'
+}
+
+# cli_flags: the location flags to repeat in printed commands.
+cli_flags() {
+	[ "$SYSTEM" = 1 ] && printf ' --system'
+	[ -n "$INSTALL_DIR" ] && printf ' --install-dir %s' "$INSTALL_DIR"
+	return 0
+}
+
+cli_uninstall() {
+	CUR=remove
+	if [ ! -e "$CLI_BIN" ] && [ ! -e "$CLI_METHOD" ]; then
+		info remove "Nothing to remove: no kild in $CLI_DIR$([ -n "$(cli_flags)" ] || printf ' (installed with --system or --install-dir? pass the same flag)')"
+		return 0
+	fi
+	if cli_is_instance_bin; then
+		fail remove instance-binary "$CLI_BIN belongs to this machine's Kild instance" \
+			"--cli --uninstall only removes a CLI-only install." \
+			"Remove the instance instead (its data stays):" "sh install.sh --uninstall"
+	fi
+	cli_root
+	if [ "$YES" = 0 ] && [ "$DRY" = 0 ] && can_prompt; then
+		confirm remove "Remove $CLI_BIN?" y || {
+			info remove "Cancelled; nothing was changed"
+			exit 0
+		}
+	fi
+	run rm -f "$CLI_BIN" "$CLI_DIR/kild.previous" "$CLI_DIR/.kild.new" "$CLI_METHOD"
+	ok remove "Removed $CLI_BIN"
+	if [ "$SYSTEM" = 0 ] && [ -n "${HOME:-}" ]; then
+		_cu_cfg=${XDG_CONFIG_HOME:-$HOME/.config}/kild _cu_cache=${XDG_CACHE_HOME:-$HOME/.cache}/kild
+		[ "$GOOS" = darwin ] && _cu_cfg="$HOME/Library/Application Support/kild" _cu_cache=$HOME/Library/Caches/kild
+		[ -d "$_cu_cache" ] && run rm -rf "$_cu_cache" && ok remove "Removed downloads cached in $_cu_cache"
+		[ -d "$_cu_cfg" ] && info remove "Kept your linked instances and settings in $_cu_cfg (delete it to forget them)"
+	fi
+	rail
+	ok 'done' "The kild CLI is uninstalled$([ "$DRY" = 1 ] && printf ' (dry run: nothing was changed)')"
 }
 
 # ------------------------------------------------------------------- demo ----
@@ -2365,10 +2644,15 @@ main() {
 	_mode=install
 	[ "$UNINSTALL" = 1 ] && _mode=uninstall
 	[ "$UNINSTALL" = 1 ] && [ "$PURGE" = 1 ] && _mode="uninstall + purge"
+	[ "$CLI_MODE" = 1 ] && _mode="CLI $_mode"
 	[ "$DRY" = 1 ] && _mode="$_mode $DOT dry run"
 	banner "installer $DOT $_mode"
 
 	detect_os_arch
+	if [ "$CLI_MODE" = 1 ]; then
+		cli_flow
+		exit 0
+	fi
 	if [ "$UNINSTALL" = 1 ]; then
 		need_root
 		uninstall_flow

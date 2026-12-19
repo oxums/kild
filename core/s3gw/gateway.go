@@ -46,8 +46,14 @@ type Bucket struct {
 	Backend    string // backend bucket name passed to the component
 	Storage    storagev1connect.StorageServiceClient
 	MaxBytes   int64 // 0: no quota
-	PublicRead bool  // anonymous GET/HEAD/list allowed
-	CreatedAt  time.Time
+	PublicRead bool  // anonymous GET/HEAD of objects allowed
+	// PublicList allows anonymous listing too (with PublicRead).
+	PublicList bool
+	// PublicPrefixes limit public reads and listings to keys under them; empty: the whole bucket.
+	PublicPrefixes []string
+	// CORS are the bucket's own rules, first match wins; empty: setting s3.gateway.cors.origins.
+	CORS      []CORSRule
+	CreatedAt time.Time
 }
 
 var (
@@ -156,6 +162,19 @@ type req struct {
 	b      *Bucket
 	in     int64
 	out    int64
+
+	looked bool // lookupBucket ran: lb and lerr hold its answer
+	lb     *Bucket
+	lerr   error
+}
+
+// lookupBucket resolves the request's bucket once, for CORS and authorization.
+func (q *req) lookupBucket() (*Bucket, error) {
+	if !q.looked {
+		q.looked = true
+		q.lb, q.lerr = q.g.res.Bucket(q.ctx, q.bucket)
+	}
+	return q.lb, q.lerr
 }
 
 type statusWriter struct {
@@ -209,10 +228,10 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.log.Log(q.ctx, lvl, "s3 request", "id", q.id, "op", q.op, "method", r.Method, "bucket", q.bucket, "key", q.key,
 			"status", q.w.status, "in", q.in, "out", q.out, "took", g.now().Sub(start))
 	}()
+	q.bucket, q.key = g.address(r)
 	if g.cors(q) {
 		return
 	}
-	q.bucket, q.key = g.address(r)
 	op, write, unsupported := classify(r.Method, q.bucket, q.key, r.URL.Query(), r.Header)
 	q.op = op
 	if err := q.authenticate(); err != nil {
@@ -278,10 +297,15 @@ func (g *Gateway) cors(q *req) bool {
 		return preflight
 	}
 	h.Add("Vary", "Origin")
+	if q.bucket != "" && g.res != nil {
+		if b, err := q.lookupBucket(); err == nil && b != nil && len(b.CORS) > 0 {
+			return g.bucketCORS(q, b, origin, preflight)
+		}
+	}
 	if !g.originAllowed(origin) {
 		if preflight {
 			q.op = "OPTIONS"
-			q.fail(errf(http.StatusForbidden, "AccessForbidden", "CORSResponse: This CORS request is not allowed. Why: origin %s is not in setting s3.gateway.cors.origins. Fix: add it there (comma-separated) or set it to *.", origin))
+			q.fail(errf(http.StatusForbidden, "AccessForbidden", "CORSResponse: This CORS request is not allowed. Why: origin %s is not in setting s3.gateway.cors.origins. Fix: add it there (comma-separated) or set it to *, or give the bucket CORS rules of its own in its Access tab.", origin))
 		}
 		return preflight
 	}
@@ -328,6 +352,11 @@ var verbs = map[string]string{http.MethodGet: "Get", http.MethodHead: "Head", ht
 
 const whyAccess = "Why: Kild manages access with per-bucket keys and the bucket's public flag, not S3 ACLs, policies or bucket configuration."
 
+const (
+	whyCORS   = "Why: a Kild bucket's CORS rules are part of its config, staged and reviewed like every change (GetBucketCors reads them). Fix: edit them in the bucket's Access tab, or PUT /v1/environments/{env}/buckets/{id}/access with {\"cors\": [...]}."
+	whyPublic = "Why: public access is the bucket's Public read setting, staged and reviewed like every change (GetBucketPolicy shows it as a policy). Fix: set it in the bucket's Access tab, or PUT /v1/environments/{env}/buckets/{id}/access with {\"publicRead\": true}."
+)
+
 // classify names the operation, says whether it writes, and returns a 501
 // error for operations the gateway does not implement.
 func classify(method, bucket, key string, q url.Values, h http.Header) (op string, write bool, unsupported *apiError) {
@@ -341,9 +370,26 @@ func classify(method, bucket, key string, q url.Values, h http.Header) (op strin
 		}
 		return method + " /", true, errNotImplemented(method+" on the service root", "Why: buckets are created and deleted in Kild, not through S3.")
 	}
+	if key == "" && method == http.MethodGet { // read-only views of the bucket's access settings (D164)
+		switch {
+		case q.Has("cors"):
+			return "GetBucketCors", false, nil
+		case q.Has("policyStatus"):
+			return "GetBucketPolicyStatus", false, nil
+		case q.Has("policy"):
+			return "GetBucketPolicy", false, nil
+		}
+	}
 	for sub, name := range unsupportedSub {
 		if !q.Has(sub) {
 			continue
+		}
+		why := whyAccess
+		switch sub {
+		case "cors":
+			why = whyCORS
+		case "policy", "publicAccessBlock", "acl":
+			why = whyPublic
 		}
 		op = verbs[method] + scope + name
 		switch sub {
@@ -356,7 +402,7 @@ func classify(method, bucket, key string, q url.Values, h http.Header) (op strin
 		case "session":
 			op = "CreateSession"
 		}
-		return op, method != http.MethodGet && method != http.MethodHead, errNotImplemented(op, whyAccess)
+		return op, method != http.MethodGet && method != http.MethodHead, errNotImplemented(op, why)
 	}
 	has := q.Has
 	if key == "" {
@@ -426,9 +472,6 @@ func classify(method, bucket, key string, q url.Values, h http.Header) (op strin
 	}
 	return method + "Object", true, errNotImplemented(method+" on an object", "")
 }
-
-// anonymousOps may run without a key on buckets marked public.
-var anonymousOps = []string{"GetObject", "HeadObject", "ListObjects", "ListObjectsV2", "HeadBucket", "GetBucketLocation"}
 
 // ---- authentication ----
 
@@ -649,7 +692,7 @@ func (q *req) authorize(write bool) error {
 	if q.g.res == nil {
 		return errf(http.StatusServiceUnavailable, "ServiceUnavailable", "The S3 gateway has no bucket resolver yet. Fix: wait for the server to finish starting.")
 	}
-	b, err := q.g.res.Bucket(q.ctx, q.bucket)
+	b, err := q.lookupBucket()
 	if errors.Is(err, ErrNoBucket) || err == nil && b == nil {
 		if q.op == "CreateBucket" {
 			return errAccessDenied("Buckets are created in Kild, not through S3. Fix: add a bucket on the canvas (or `kild buckets create`) and use its S3 name.")
@@ -663,8 +706,12 @@ func (q *req) authorize(write bool) error {
 	q.b = b
 	switch {
 	case k == nil:
-		if !b.PublicRead || !slices.Contains(anonymousOps, q.op) {
-			return errAccessDenied("Access Denied: anonymous %s is not allowed on bucket %q. Why: the request is unsigned and the bucket is not public (public buckets allow anonymous reads only). Fix: sign the request with a bucket key, or turn on Public read in the bucket's Settings.", q.op, q.bucket)
+		why, fix := b.AnonymousDenied(q.op, q.key, q.r.URL.Query().Get("prefix"))
+		if why == "" && !SetPublicAllowed.Get(q.g.cfg, chain) {
+			why, fix = "public buckets are turned off on this Kild (setting s3.gateway.public.allowed)", "sign the request with a bucket key, or ask an admin to turn that setting on"
+		}
+		if why != "" {
+			return errAccessDenied("Access Denied: anonymous %s is not allowed on bucket %q. Why: %s. Fix: %s.", q.op, q.bucket, why, fix)
 		}
 	case write && k.Permission != PermReadWrite:
 		return errAccessDenied("Access Denied: key %s is read-only and %s writes. Fix: use a read-write key, or create one in the bucket's Keys tab.", k.AccessKeyID, q.op)
@@ -746,6 +793,12 @@ func (q *req) dispatch() error {
 			XMLName xml.Name `xml:"http://s3.amazonaws.com/doc/2006-03-01/ VersioningConfiguration"`
 		}{})
 		return nil
+	case "GetBucketCors":
+		return q.getBucketCORS()
+	case "GetBucketPolicy":
+		return q.getBucketPolicy()
+	case "GetBucketPolicyStatus":
+		return q.getBucketPolicyStatus()
 	case "CreateBucket":
 		return errf(http.StatusConflict, "BucketAlreadyOwnedByYou", "Your previous request to create the named bucket succeeded and you already own it. Why: Kild made bucket %q when it was added on the canvas. Fix: nothing; use it as is.", q.bucket)
 	case "ListObjects":

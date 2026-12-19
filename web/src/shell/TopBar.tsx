@@ -26,9 +26,9 @@ export function TopBar() {
 
   return (
     <header className="flex h-14 shrink-0 items-center gap-3 px-5">
-      <Link to="/" className="inline-flex items-center gap-2 font-display text-[30px] font-bold leading-none tracking-[-0.02em] text-fg" aria-label="Kild home">
+      <Link to="/" className="group/logo inline-flex items-center gap-2 font-display text-[30px] font-bold leading-none tracking-[-0.02em] text-fg" aria-label="Kild home">
         {/* Inline size: Tailwind's preflight img { height: auto } would override the attributes. */}
-        <img src="/favicon.png" alt="" width={26} height={26} style={{ width: 26, height: 26 }} draggable={false} className="shrink-0 select-none" />
+        <img src="/favicon.png" alt="" width={26} height={26} style={{ width: 26, height: 26 }} draggable={false} className="shrink-0 select-none transition-transform duration-[calc(800ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.56,0.64,1)] group-hover/logo:rotate-[360deg] motion-reduce:transition-none" />
         Kild
       </Link>
       <div className="flex-1" />

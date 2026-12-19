@@ -16,6 +16,7 @@ import { errorText, stage } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { buckets } from "./api";
+import { accessOf, publicObjectUrl, widening, type AccessConfig } from "./access";
 import { count } from "./logic";
 import { bucketOf, qkb, refreshBuckets, refreshObjects } from "./queries";
 import { snippet, type SnippetId } from "./snippets";
@@ -29,10 +30,10 @@ const refreshEnv = (envId: ID) => queryClient.invalidateQueries({ queryKey: qk.e
 const setChangeset = (envId: ID, cs: Changeset | null) =>
   queryClient.setQueryData<EnvironmentView>(qk.env(envId), (v) => (v ? { ...v, changeset: cs && cs.changes.length ? cs : null } : v));
 
-/** Config of the bucket resource: { maxBytes, publicRead }. */
-export function configOf(envId: ID, id: ID): { maxBytes: number; publicRead: boolean } {
-  const c = (resourceOf(envId, id)?.config ?? {}) as { maxBytes?: number; publicRead?: boolean };
-  return { maxBytes: c.maxBytes ?? 0, publicRead: !!c.publicRead };
+/** Config of the bucket resource (draft first): maxBytes and its access (public read, listing, folders, CORS). */
+export function configOf(envId: ID, id: ID): { maxBytes: number } & AccessConfig {
+  const c = (resourceOf(envId, id)?.config ?? {}) as { maxBytes?: number };
+  return { ...c, maxBytes: c.maxBytes ?? 0, ...accessOf(c) };
 }
 
 /** Stages a new bucket where you are looking (or right-clicked), selects it and starts renaming it on the canvas. */
@@ -164,21 +165,29 @@ export async function setMaxBytes(envId: ID, id: ID, maxBytes: number) {
   return cs;
 }
 
-/** Public read on (warns first: anyone with a link can read every object) or off. */
-export async function setPublic(envId: ID, id: ID, on: boolean) {
-  const name = nameOf(envId, id);
-  if (on) {
-    const ok = await confirm({
-      title: `Make ${name} public?`,
-      body: `Once deployed, anyone who knows an object's URL can download it without a key (anonymous GET and HEAD). Listing stays private and writes still need a key. Don't do this for uploads, backups or anything personal.`,
-      confirmLabel: "Make public",
-      danger: true,
-    });
-    if (!ok) return null;
-  }
-  const cs = await stage(envId, id, { config: { ...configOf(envId, id), publicRead: on } }, "public read setting");
+/**
+ * Stages a change to public access or CORS rules (D164). Anything that
+ * exposes more than before asks first and says exactly what becomes
+ * reachable; narrowing never asks. Resolves false when cancelled.
+ */
+export async function setAccess(envId: ID, id: ID, change: Partial<AccessConfig>, what = "access setting"): Promise<boolean> {
+  const cur = configOf(envId, id);
+  const next = { ...cur, ...change };
+  const ask = widening(nameOf(envId, id), cur, next);
+  if (ask && !(await confirm({ ...ask, danger: true }))) return false;
+  await stage(envId, id, { config: next }, what); // a refusal is toasted by stage, with the server's why and fix
   await refreshEnv(envId); // a bucket staged but never deployed lives in the draft: the optimistic patch can miss it
-  return cs;
+  return true;
+}
+
+/** Public read on (asks first, saying what becomes reachable) or off. */
+export const setPublic = (envId: ID, id: ID, on: boolean) => setAccess(envId, id, { publicRead: on }, on ? "public read" : "private bucket");
+
+/** Copies an object's public URL (the bucket's first public base URL), or says why there is none. */
+export async function copyPublicUrl(envId: ID, id: ID, key: string) {
+  const base = bucketOf(envId, id)?.publicUrls?.[0];
+  if (!base) return toast({ title: "Not public yet", description: "Make the bucket public in its Access tab and deploy; until then use a presigned link.", tone: "info" });
+  await copyText(publicObjectUrl(base, key), "Public URL");
 }
 
 // ---- keys ----
@@ -260,7 +269,7 @@ async function currentKey(envId: ID, id: ID): Promise<BucketKey | undefined> {
   return keys.find((k) => k.current) ?? keys[0];
 }
 
-export async function copyField(envId: ID, id: ID, field: "s3Name" | "endpoint" | "accessKeyId") {
+export async function copyField(envId: ID, id: ID, field: "s3Name" | "endpoint" | "accessKeyId" | "publicUrl") {
   const b = bucketOf(envId, id);
   if (!b) return toast({ title: "Not deployed yet", description: "The bucket gets its S3 name, endpoint and keys when you deploy it.", tone: "info" });
   if (field === "accessKeyId") {
@@ -271,6 +280,11 @@ export async function copyField(envId: ID, id: ID, field: "s3Name" | "endpoint" 
     } catch (e) {
       return fail("Couldn't load the keys", e);
     }
+  }
+  if (field === "publicUrl") {
+    const u = b.publicUrls?.[0];
+    if (!u) return toast({ title: "Not public", description: "Make the bucket public in its Access tab and deploy; until then share objects with presigned links.", tone: "info" });
+    return copyText(u, "public URL");
   }
   copyText(b[field], field === "s3Name" ? "S3 name" : "endpoint");
 }

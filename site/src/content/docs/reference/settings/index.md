@@ -56,7 +56,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`registry`](/reference/settings/registry/) | 24 |
 | [`router`](/reference/settings/router/) | 23 |
 | [`runtime`](/reference/settings/runtime/) | 1 |
-| [`s3`](/reference/settings/s3/) | 31 |
+| [`s3`](/reference/settings/s3/) | 34 |
 | [`sandbox`](/reference/settings/sandbox/) | 32 |
 | [`server`](/reference/settings/server/) | 8 |
 | [`sources`](/reference/settings/sources/) | 5 |

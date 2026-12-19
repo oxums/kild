@@ -429,6 +429,9 @@ func TestAuthFailures(t *testing.T) {
 	if status, body, _ = do(t, mustReq(t, "GET", e.srv.URL+"/public/pub.txt", nil)); status != 200 || body != "hi" {
 		t.Fatalf("public GET: %d %s", status, body)
 	}
+	status, body, _ = do(t, mustReq(t, "GET", e.srv.URL+"/public?list-type=2", nil)) // listing is its own switch (D164)
+	wantCode(t, status, body, 403, "AccessDenied")
+	e.bucket("public").PublicList = true
 	if status, body, _ = do(t, mustReq(t, "GET", e.srv.URL+"/public?list-type=2", nil)); status != 200 || !strings.Contains(body, "pub.txt") {
 		t.Fatalf("public list: %d %s", status, body)
 	}

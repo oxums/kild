@@ -1,7 +1,7 @@
-// Settings: max size (grow or shrink, never below what it holds), public read
-// (asks first), the storage instance it lives on, and the danger zone. Spec
-// edits are staged like every other change.
-import { Eraser, Globe, HardDrive, Trash2 } from "lucide-react";
+// Settings: max size (grow or shrink, never below what it holds), the storage
+// instance it lives on, and the danger zone (public access and CORS are in
+// the Access tab). Spec edits are staged like every other change.
+import { ChevronRight, Eraser, Globe, HardDrive, Lock, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { useResource } from "@/api/queries";
@@ -10,7 +10,8 @@ import { useSpring } from "@/lib/motion";
 import { Button } from "@/ui/button";
 import { Field, Input } from "@/ui/input";
 import { Switch } from "@/ui/switch";
-import { deleteBucket, emptyBucket, setMaxBytes, setPublic } from "./ops";
+import { canvasHandle } from "@/canvas/handle";
+import { deleteBucket, emptyBucket, setMaxBytes } from "./ops";
 import { useBucket } from "./queries";
 
 /** Why a typed max can't be used, or undefined. */
@@ -90,16 +91,18 @@ export function BucketSettings({ envId, bucketId }: { envId: string; bucketId: s
         </AnimatePresence>
       </section>
 
-      <section className="flex items-start gap-3 rounded-lg bg-surface p-3 shadow-[0_0_0_1px_var(--color-line)]">
-        <Globe size={16} className="mt-0.5 shrink-0 text-fg-subtle" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <label htmlFor="k-bkt-public" className="text-[13px] text-fg">
-            Public read
-          </label>
-          <p className="text-2xs text-pretty text-fg-subtle">Anyone with an object's URL can download it without a key. Listing and writes still need a key.</p>
-        </div>
-        <Switch id="k-bkt-public" aria-label="Public read" checked={!!cfg.publicRead} onCheckedChange={(v) => void setPublic(envId, bucketId, v)} />
-      </section>
+      <button
+        type="button"
+        onClick={() => canvasHandle.get()?.openResource(bucketId, "access")}
+        className="k-ring flex items-center gap-3 rounded-lg bg-surface p-3 text-left shadow-[0_0_0_1px_var(--color-line)] transition-[background-color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.03] active:scale-[0.99]"
+      >
+        {cfg.publicRead ? <Globe size={16} className="shrink-0 text-warning" aria-hidden /> : <Lock size={16} className="shrink-0 text-fg-subtle" aria-hidden />}
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13px] text-fg">{cfg.publicRead ? "Public read" : "Private"}</span>
+          <span className="block text-2xs text-fg-subtle">Public access, public folders and CORS rules are in Access.</span>
+        </span>
+        <ChevronRight size={14} className="shrink-0 text-fg-subtle" aria-hidden />
+      </button>
 
       <section className="flex flex-col gap-1.5">
         <span className="text-xs font-medium text-fg-muted">Storage</span>

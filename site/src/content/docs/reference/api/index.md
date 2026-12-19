@@ -39,7 +39,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Auth](/reference/api/auth/) | 10 |
 | [Automatic updates](/reference/api/automatic-updates/) | 7 |
 | [Backups](/reference/api/backups/) | 31 |
-| [Buckets](/reference/api/buckets/) | 13 |
+| [Buckets](/reference/api/buckets/) | 14 |
 | [Build cache](/reference/api/build-cache/) | 6 |
 | [Builds](/reference/api/builds/) | 5 |
 | [Canvas](/reference/api/canvas/) | 12 |
@@ -98,4 +98,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-525 operations in all.
+526 operations in all.

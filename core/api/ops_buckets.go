@@ -58,6 +58,14 @@ var bucketSchema = mustJSON(map[string]any{
 			"description": "Uploads past this are refused. 0: no limit of its own (s3.buckets.default_max_bytes and quotas still apply).", "x-ui": x{"widget": "bytes", "group": "Storage"}},
 		"publicRead": x{"x-kild-impact": "deploy", "type": "boolean", "title": "Public read", "default": false,
 			"description": "Anyone with an object's URL can download it, without a key. Listing and writing still need a key.", "x-ui": x{"group": "Storage"}},
+		// Public listing and prefixes widen or narrow what is exposed, so they are reviewed like publicRead; CORS
+		// rules grant nothing a request couldn't do without a browser, so they apply at once (D164).
+		"publicList": x{"x-kild-impact": "deploy", "type": "boolean", "title": "Public listing", "default": false,
+			"description": "With Public read, anyone can also list the keys (ListObjects). Off: only someone who knows a key can fetch it.", "x-ui": x{"group": "Storage"}},
+		"publicPrefixes": x{"x-kild-impact": "deploy", "type": "array", "title": "Public folders", "items": x{"type": "string", "minLength": 1, "maxLength": 1024},
+			"description": "With Public read, only keys under these prefixes are public (e.g. assets/). Empty: the whole bucket.", "x-ui": x{"group": "Storage"}},
+		"cors": x{"x-kild-impact": "none", "type": "array", "title": "CORS rules", "items": x{"type": "object"},
+			"description": "Which web origins may call the bucket from a browser, as S3's CORSConfiguration; first match wins. Empty: setting s3.gateway.cors.origins applies.", "x-ui": x{"group": "Storage"}},
 	},
 })
 
@@ -237,6 +245,11 @@ type BucketView struct {
 	Usage           *BucketUsageView `json:"usage,omitempty" doc:"Absent when the storage component did not answer in time."`
 	MaxBytes        int64            `json:"maxBytes" doc:"0: no limit of its own."`
 	Public          bool             `json:"public" doc:"Anyone can read objects without a key."`
+	PublicList      bool             `json:"publicList" doc:"With public: anyone can also list the keys."`
+	PublicPrefixes  []string         `json:"publicPrefixes,omitempty" doc:"With public: only keys under these prefixes are public; empty: the whole bucket."`
+	PublicBlocked   bool             `json:"publicBlocked,omitempty" doc:"The bucket is public but setting s3.gateway.public.allowed is off, so anonymous requests are refused."`
+	PublicURLs      []string         `json:"publicUrls,omitempty" doc:"With public: the base URLs anonymous clients use (path-style on the endpoint, and virtual-host style when s3.gateway.host is set); append an object key."`
+	CORS            []s3gw.CORSRule  `json:"cors,omitempty" doc:"The bucket's own CORS rules, first match wins; empty: setting s3.gateway.cors.origins applies."`
 	KeysCount       int              `json:"keysCount"`
 	CreatedAt       time.Time        `json:"createdAt"`
 	DeletedAt       *time.Time       `json:"deletedAt,omitempty" doc:"Set while the bucket is deleted and its data is still kept."`
@@ -265,7 +278,12 @@ func (s *Server) bucketViews(ctx context.Context, recs []*buckets.Record) ([]Buc
 		var res domain.Resource
 		_ = json.Unmarshal(r.Resource, &res)
 		v := BucketView{ID: r.ResourceID, EnvironmentID: r.EnvironmentID, Name: res.Name, S3Name: r.Name, Endpoint: s.storage.svc.Endpoint(), Region: s.storage.svc.Region(),
-			StorageInstance: r.Instance, MaxBytes: r.MaxBytes, Public: r.PublicRead, KeysCount: counts[r.Name], CreatedAt: r.CreatedAt, DeletedAt: r.DeletedAt}
+			StorageInstance: r.Instance, MaxBytes: r.MaxBytes, Public: r.PublicRead, KeysCount: counts[r.Name], CreatedAt: r.CreatedAt, DeletedAt: r.DeletedAt,
+			PublicList: r.PublicList, PublicPrefixes: r.PublicPrefixes, CORS: r.CORS}
+		if r.PublicRead {
+			v.PublicBlocked = !s3gw.SetPublicAllowed.Get(s.cfg, config.Instance)
+			v.PublicURLs = publicURLs(v.Endpoint, r.Name, s3gw.SetHost.Get(s.cfg, config.Instance))
+		}
 		if r.DeletedAt != nil {
 			end := s.storage.svc.GraceEnd(r)
 			v.RestoreUntil = &end
@@ -673,6 +691,7 @@ func (s *Server) registerBuckets() {
 
 	s.registerBucketKeys(tags)
 	s.registerBucketAdmin(tags)
+	s.registerBucketAccess(tags)
 	s.mux.HandleFunc("GET /v1/environments/{env}/buckets/{id}/objects/content", s.getObjectContent)
 	s.mux.HandleFunc("HEAD /v1/environments/{env}/buckets/{id}/objects/content", s.getObjectContent)
 	s.mux.HandleFunc("PUT /v1/environments/{env}/buckets/{id}/objects/content", s.putObjectContent)

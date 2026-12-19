@@ -9,6 +9,7 @@
 // half-way; volume "pg-data" is on v/dir, which can't take snapshots.
 import { api, ApiError } from "@/api/api";
 import type { Resource, Variable } from "@/api/types";
+import { accessOf } from "@/buckets/access";
 import type { BucketsApi } from "@/buckets/api";
 import type { Bucket, BucketKey, BucketObject, NewBucketKey, Snapshot, SnapshotCapability, VolumeOwner } from "@/buckets/types";
 import { getSetting } from "@/settings/store";
@@ -220,7 +221,8 @@ export function createMockBuckets(server: MockServer): BucketsApi {
     const s = st();
     const rec = s.records[id]!;
     const objs = Object.values(s.objects[id] ?? {});
-    const cfg = (rec.resource.config ?? {}) as { maxBytes?: number; publicRead?: boolean };
+    const cfg = (rec.resource.config ?? {}) as { maxBytes?: number };
+    const acc = accessOf(rec.resource.config);
     return {
       id,
       environmentId: rec.resource.environmentId,
@@ -231,7 +233,11 @@ export function createMockBuckets(server: MockServer): BucketsApi {
       storageInstance: "s/local · local",
       usage: { objects: objs.length, bytes: objs.reduce((n, o) => n + o.size, 0), multipartUploads: rec.multipart ?? (id === "bkt_media" ? 2 : 0), measuredAt: iso(Date.now() - 20_000) },
       maxBytes: cfg.maxBytes ?? 0,
-      public: !!cfg.publicRead,
+      public: acc.publicRead,
+      publicList: acc.publicList,
+      publicPrefixes: acc.publicPrefixes,
+      publicUrls: acc.publicRead ? [`${ENDPOINT}/${rec.s3Name}/`] : undefined,
+      cors: acc.cors,
       keysCount: (s.keys[id] ?? []).filter((k) => !k.revoked).length,
       createdAt: rec.createdAt,
       deletedAt: rec.deletedAt,

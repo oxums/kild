@@ -835,6 +835,25 @@ export type BranchingView = {
     policies: Array<BranchPolicy> | null;
 };
 
+export type BucketAccessInput = {
+    /**
+     * Replaces the bucket's CORS rules, first match wins ([] removes them, and setting s3.gateway.cors.origins applies). At most s3.gateway.cors.max_rules.
+     */
+    cors?: Array<CorsRule>;
+    /**
+     * With publicRead: anyone can also list the keys (ListObjects).
+     */
+    publicList?: boolean;
+    /**
+     * With publicRead: only keys under these prefixes are public ([] = the whole bucket). At most s3.gateway.public.max_prefixes.
+     */
+    publicPrefixes?: Array<string>;
+    /**
+     * Anyone with an object's URL can download it without a key (anonymous GET and HEAD). Refused while s3.gateway.public.allowed is off.
+     */
+    publicRead?: boolean;
+};
+
 export type BucketKeyView = {
     accessKeyId: string;
     createdAt: string;
@@ -871,6 +890,10 @@ export type BucketUsageView = {
 };
 
 export type BucketView = {
+    /**
+     * The bucket's own CORS rules, first match wins; empty: setting s3.gateway.cors.origins applies.
+     */
+    cors?: Array<CorsRule> | null;
     createdAt: string;
     /**
      * Set while the bucket is deleted and its data is still kept.
@@ -892,6 +915,22 @@ export type BucketView = {
      * Anyone can read objects without a key.
      */
     public: boolean;
+    /**
+     * The bucket is public but setting s3.gateway.public.allowed is off, so anonymous requests are refused.
+     */
+    publicBlocked?: boolean;
+    /**
+     * With public: anyone can also list the keys.
+     */
+    publicList: boolean;
+    /**
+     * With public: only keys under these prefixes are public; empty: the whole bucket.
+     */
+    publicPrefixes?: Array<string> | null;
+    /**
+     * With public: the base URLs anonymous clients use (path-style on the endpoint, and virtual-host style when s3.gateway.host is set); append an object key.
+     */
+    publicUrls?: Array<string> | null;
     region: string;
     /**
      * When the data of a deleted bucket is erased for good.
@@ -987,6 +1026,33 @@ export type BypassLink = {
      * Open it in a browser: the router sets a cookie and redirects to the same address without the secret. Anyone holding it gets through, so share it only with your team.
      */
     url: string;
+};
+
+export type CorsRule = {
+    /**
+     * Request headers a preflight may ask for; each may hold one *.
+     */
+    allowedHeaders?: Array<string> | null;
+    /**
+     * GET, PUT, POST, DELETE or HEAD.
+     */
+    allowedMethods: Array<string> | null;
+    /**
+     * Origins (scheme://host[:port]) browsers may call from; each may hold one * (https:/*.example.com), and * alone is any origin.
+     */
+    allowedOrigins: Array<string> | null;
+    /**
+     * Response headers scripts may read (ETag for multipart uploads).
+     */
+    exposeHeaders?: Array<string> | null;
+    /**
+     * Optional name of the rule.
+     */
+    id?: string;
+    /**
+     * How long browsers may cache the preflight answer; absent: setting s3.gateway.cors.max_age.
+     */
+    maxAgeSeconds?: number;
 };
 
 export type Cache = {
@@ -16742,6 +16808,37 @@ export type GetBucketResponses = {
 };
 
 export type GetBucketResponse = GetBucketResponses[keyof GetBucketResponses];
+
+export type SetBucketAccessData = {
+    body: BucketAccessInput;
+    path: {
+        env: string;
+        /**
+         * The bucket resource's id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{env}/buckets/{id}/access';
+};
+
+export type SetBucketAccessErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetBucketAccessError = SetBucketAccessErrors[keyof SetBucketAccessErrors];
+
+export type SetBucketAccessResponses = {
+    /**
+     * OK
+     */
+    200: ChangesetView;
+};
+
+export type SetBucketAccessResponse = SetBucketAccessResponses[keyof SetBucketAccessResponses];
 
 export type EraseBucketData = {
     body?: never;

@@ -139,7 +139,7 @@ export function seed(now = Date.now()): MockState {
       svc({
         id: "bkt_media", environmentId: "env_prod", kind: "bucket", name: "Media", icon: { kind: "lucide", value: "archive" }, internalHost: "", position: { x: 40, y: 200 },
         config: { maxBytes: 10 * GB, publicRead: false },
-        configSchema: { type: "object", properties: { maxBytes: { type: "integer", title: "Max size", default: 0, minimum: 0, "x-ui": { widget: "bytes" } }, publicRead: { type: "boolean", title: "Public read", default: false } } },
+        configSchema: { type: "object", properties: { maxBytes: { type: "integer", title: "Max size", default: 0, minimum: 0, "x-ui": { widget: "bytes" } }, publicRead: { type: "boolean", title: "Public read", default: false, "x-kild-impact": "deploy" }, publicList: { type: "boolean", title: "Public listing", default: false, "x-kild-impact": "deploy" }, publicPrefixes: { type: "array", title: "Public folders", items: { type: "string" }, "x-kild-impact": "deploy" }, cors: { type: "array", title: "CORS rules", items: { type: "object" }, "x-kild-impact": "none" } } },
       }),
     ],
     env_staging: [

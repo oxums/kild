@@ -319,6 +319,11 @@ func (s *Server) checkConfig(k domain.ResourceKind, cfg map[string]any) error {
 	if err := checkConfig(k, cfg); err != nil {
 		return err
 	}
+	if k == domain.KindBucket {
+		if err := s.checkBucketAccess(cfg); err != nil { // public access and CORS (ops_buckets_access.go)
+			return err
+		}
+	}
 	if raw := cfg["superuserSetup"]; raw != nil {
 		var su superuser.Setup
 		if err := remarshal(raw, &su); err != nil {

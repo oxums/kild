@@ -26,7 +26,13 @@ var (
 	SetCORSOrigins = config.NewString("s3.gateway.cors.origins", "*",
 		config.Desc("CORS allowed origins", "Comma-separated origins browsers may call the S3 gateway from (e.g. https://app.example.com,https://admin.example.com). *: any origin. Empty: no CORS headers, browsers are refused."))
 	SetCORSMaxAge = config.NewDuration("s3.gateway.cors.max_age", time.Hour, config.UnitOf("ms"), config.Range(0, 24*3600*1000),
-		config.Desc("CORS preflight cache", "How long browsers may cache a preflight answer (Access-Control-Max-Age)."), config.IsAdvanced())
+		config.Desc("CORS preflight cache", "How long browsers may cache a preflight answer (Access-Control-Max-Age): for buckets without CORS rules, and for rules without a max age of their own."), config.IsAdvanced())
+	SetCORSMaxRules = config.NewInt("s3.gateway.cors.max_rules", 100, config.Range(1, 1000),
+		config.Desc("Max CORS rules per bucket", "Most CORS rules one bucket may have. S3 and R2 allow 100."), config.IsAdvanced())
+	SetPublicAllowed = config.NewBool("s3.gateway.public.allowed", true,
+		config.Desc("Allow public buckets", "Whether buckets may be made public (anonymous reads). Off: anonymous requests are refused on every bucket at once, and making a bucket public is refused when staged."))
+	SetPublicMaxPrefixes = config.NewInt("s3.gateway.public.max_prefixes", 50, config.Range(1, 1000),
+		config.Desc("Max public prefixes per bucket", "Most folders (key prefixes) one bucket may make public on their own."), config.IsAdvanced())
 	SetMaxObjectBytes = config.NewInt("s3.gateway.max_object_bytes", 5<<40, config.UnitOf("bytes"), config.Range(1, 1<<50),
 		config.Desc("Max object size", "Largest single PutObject or UploadPart body, and the largest copy. AWS allows 5 GiB per PUT and 5 TiB per object."))
 	SetMaxMetadataBytes = config.NewInt("s3.gateway.max_metadata_bytes", 2048, config.UnitOf("bytes"), config.Range(0, 1<<20),

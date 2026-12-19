@@ -6,7 +6,7 @@ import { backupMenu } from "@/backups/menus";
 import type { MenuEntry } from "@/ui/menu-types";
 // oxlint-disable-next-line import/no-unassigned-import -- registers the bucket actions
 import "./actions";
-import { copySnippet } from "./ops";
+import { configOf, copySnippet } from "./ops";
 import { bucketOf } from "./queries";
 import { snippetTabs } from "./snippets";
 
@@ -29,6 +29,7 @@ export function bucketMenu(envId: string, id: string): MenuEntry[] {
       items: [
         actionItem("bucket.copyName", t, "S3 name"),
         actionItem("bucket.copyEndpoint", t, "Endpoint"),
+        actionItem("bucket.copyPublicUrl", t, "Public URL"),
         actionItem("bucket.copyKeyId", t, "ACCESS_KEY_ID"),
         sep,
         {
@@ -45,6 +46,8 @@ export function bucketMenu(envId: string, id: string): MenuEntry[] {
     actionItem("bucket.rotate", t),
     actionItem("bucket.connect", t, "Connect"),
     actionItem("bucket.settings", t, "Settings"),
+    actionItem("bucket.access", t, "Access and CORS"),
+    configOf(envId, id).publicRead ? actionItem("bucket.makePrivate", t, "Make private") : actionItem("bucket.makePublic", t, "Make public…"),
     ...backupMenu(envId, id),
     sep,
     actionItem("bucket.empty", t),

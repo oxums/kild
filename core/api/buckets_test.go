@@ -174,6 +174,49 @@ func TestBuckets(t *testing.T) {
 		t.Fatalf("keys after revoke %+v", keys.Items)
 	}
 
+	// Public access and CORS (D164): validated when staged, served once applied.
+	owner.fails(422, "invalid", "PUT", base+"/access", map[string]any{"cors": []any{map[string]any{"allowedOrigins": []string{"https://a.com/path"}, "allowedMethods": []string{"GET"}}}})
+	owner.fails(422, "invalid", "PUT", base+"/access", map[string]any{})
+	owner.fails(404, "no_bucket", "PUT", env+"/buckets/res_nope/access", map[string]any{"publicRead": true})
+	owner.ok("PUT", base+"/access", map[string]any{"publicRead": true, "publicPrefixes": []string{"docs/"},
+		"cors": []any{map[string]any{"allowedOrigins": []string{"https://*.example.com"}, "allowedMethods": []string{"GET"}}}}, nil)
+	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	var pub struct {
+		Public         bool
+		PublicPrefixes []string
+		PublicURLs     []string                            `json:"publicUrls"`
+		CORS           []struct{ AllowedOrigins []string } `json:"cors"`
+	}
+	owner.ok("GET", env+"/buckets", nil, nil) // the list reconciles records with the new head at once
+	owner.ok("GET", base, nil, &pub)
+	if !pub.Public || len(pub.PublicPrefixes) != 1 || len(pub.PublicURLs) != 1 || !strings.HasSuffix(pub.PublicURLs[0], "/"+b.S3Name+"/") || len(pub.CORS) != 1 {
+		t.Fatalf("public bucket view %+v", pub)
+	}
+	anon := func(method, path string, hdr ...string) *http.Response {
+		req, _ := http.NewRequest(method, gw.URL+"/"+b.S3Name+path, nil)
+		for i := 0; i+1 < len(hdr); i += 2 {
+			req.Header.Set(hdr[i], hdr[i+1])
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res
+	}
+	if r := anon("GET", "/docs/hello.txt"); r.StatusCode != 200 {
+		t.Fatalf("anonymous read in a public folder: %d", r.StatusCode)
+	}
+	if r := anon("GET", "/up.txt"); r.StatusCode != 403 {
+		t.Fatalf("anonymous read outside the public folders: %d", r.StatusCode)
+	}
+	if r := anon("OPTIONS", "/docs/hello.txt", "Origin", "https://app.example.com", "Access-Control-Request-Method", "GET"); r.StatusCode != 200 || r.Header.Get("Access-Control-Allow-Origin") != "https://app.example.com" {
+		t.Fatalf("preflight from an allowed origin: %d %v", r.StatusCode, r.Header)
+	}
+	if r := anon("OPTIONS", "/docs/hello.txt", "Origin", "https://app.example.com", "Access-Control-Request-Method", "PUT"); r.StatusCode != 403 {
+		t.Fatalf("preflight for a method no rule allows: %d", r.StatusCode)
+	}
+
 	// Emptying needs the bucket's name typed.
 	owner.fails(422, "confirmation_required", "POST", base+"/empty", map[string]any{"confirm": "nope"})
 	var emptied struct{ Deleted int }

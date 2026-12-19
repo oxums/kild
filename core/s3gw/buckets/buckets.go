@@ -71,17 +71,20 @@ var (
 
 // Record is a bucket's record ("s3.bucket", id = Name).
 type Record struct {
-	Name          string          `json:"name"`    // S3 name clients use, kept on rename
-	Backend       string          `json:"backend"` // name passed to the storage component
-	Instance      string          `json:"instance"`
-	ProjectID     string          `json:"projectId"`
-	EnvironmentID string          `json:"environmentId"`
-	ResourceID    string          `json:"resourceId"`
-	MaxBytes      int64           `json:"maxBytes,omitempty"`
-	PublicRead    bool            `json:"publicRead,omitempty"`
-	CreatedAt     time.Time       `json:"createdAt"`
-	DeletedAt     *time.Time      `json:"deletedAt,omitempty"`
-	Resource      json.RawMessage `json:"resource,omitempty"` // the last seen resource, so Restore can re-stage it
+	Name           string          `json:"name"`    // S3 name clients use, kept on rename
+	Backend        string          `json:"backend"` // name passed to the storage component
+	Instance       string          `json:"instance"`
+	ProjectID      string          `json:"projectId"`
+	EnvironmentID  string          `json:"environmentId"`
+	ResourceID     string          `json:"resourceId"`
+	MaxBytes       int64           `json:"maxBytes,omitempty"`
+	PublicRead     bool            `json:"publicRead,omitempty"`
+	PublicList     bool            `json:"publicList,omitempty"`
+	PublicPrefixes []string        `json:"publicPrefixes,omitempty"`
+	CORS           []s3gw.CORSRule `json:"cors,omitempty"`
+	CreatedAt      time.Time       `json:"createdAt"`
+	DeletedAt      *time.Time      `json:"deletedAt,omitempty"`
+	Resource       json.RawMessage `json:"resource,omitempty"` // the last seen resource, so Restore can re-stage it
 }
 
 // KeyRecord is an access key ("s3.key", id = AccessKeyID). Revoked keys are deleted.
@@ -423,9 +426,10 @@ func (s *Service) Reconcile(ctx context.Context, e *domain.Environment) ([]*Reco
 			s.newWarning(id, "")
 			recs = append(recs, rec)
 		}
-		maxBytes, public := bucketConfig(r)
-		if rec.DeletedAt != nil || rec.MaxBytes != maxBytes || rec.PublicRead != public || string(rec.Resource) != string(raw) {
-			rec.DeletedAt, rec.MaxBytes, rec.PublicRead, rec.Resource = nil, maxBytes, public, raw
+		bc := bucketConfig(r)
+		if rec.DeletedAt != nil || rec.MaxBytes != bc.maxBytes() || rec.PublicRead != bc.PublicRead || string(rec.Resource) != string(raw) {
+			rec.DeletedAt, rec.MaxBytes, rec.PublicRead, rec.Resource = nil, bc.maxBytes(), bc.PublicRead, raw
+			rec.PublicList, rec.PublicPrefixes, rec.CORS = bc.PublicList, bc.PublicPrefixes, bc.CORS
 			if err := putBucket(ctx, s.st, rec); err != nil {
 				return nil, err
 			}
@@ -494,16 +498,24 @@ func cmpErr(a, b error) error {
 	return b
 }
 
-// bucketConfig reads maxBytes and publicRead from a bucket resource's config.
-func bucketConfig(r *domain.Resource) (int64, bool) {
+// BucketConfig is what the gateway reads from a bucket resource's config.
+type BucketConfig struct {
+	MaxBytes       float64         `json:"maxBytes"`
+	PublicRead     bool            `json:"publicRead"`
+	PublicList     bool            `json:"publicList"`
+	PublicPrefixes []string        `json:"publicPrefixes"`
+	CORS           []s3gw.CORSRule `json:"cors"`
+}
+
+func (c BucketConfig) maxBytes() int64 { return int64(max(c.MaxBytes, 0)) }
+
+// bucketConfig reads a bucket resource's config.
+func bucketConfig(r *domain.Resource) BucketConfig {
 	var sp struct {
-		Config struct {
-			MaxBytes   float64 `json:"maxBytes"`
-			PublicRead bool    `json:"publicRead"`
-		} `json:"config"`
+		Config BucketConfig `json:"config"`
 	}
 	_ = json.Unmarshal(r.Spec, &sp)
-	return int64(max(sp.Config.MaxBytes, 0)), sp.Config.PublicRead
+	return sp.Config
 }
 
 func (s *Service) create(ctx context.Context, e *domain.Environment, doc *domain.Document, resID string, r *domain.Resource) (*Record, error) {
@@ -819,7 +831,8 @@ func (s *Service) GatewayBucket(b *Record) (*s3gw.Bucket, error) {
 	if capBytes, ok := s.quotaCap(b); ok && (maxBytes == 0 || capBytes < maxBytes) {
 		maxBytes = max(capBytes, 1) // 0 would mean "no limit"
 	}
-	return &s3gw.Bucket{Name: b.Name, Backend: b.Backend, Storage: c, MaxBytes: maxBytes, PublicRead: b.PublicRead, CreatedAt: b.CreatedAt}, nil
+	return &s3gw.Bucket{Name: b.Name, Backend: b.Backend, Storage: c, MaxBytes: maxBytes, PublicRead: b.PublicRead,
+		PublicList: b.PublicList, PublicPrefixes: b.PublicPrefixes, CORS: b.CORS, CreatedAt: b.CreatedAt}, nil
 }
 
 // quotaCap turns the project and workspace bucket-storage quotas (core/quota,

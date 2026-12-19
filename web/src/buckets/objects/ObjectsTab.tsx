@@ -26,6 +26,7 @@ import {
   FolderInput,
   FolderPlus,
   FolderUp,
+  Globe,
   Info,
   Link,
   Pencil,
@@ -51,6 +52,8 @@ import { toast } from "@/ui/toast";
 import { buckets } from "../api";
 import { bucketSetting, useBucketSetting } from "../config";
 import { baseName, joinKey, nameMatcher, nameProblem, parentOf, parseExpiries, rowCompare, uploadKey, type Row, type Sort, type SortBy } from "../logic";
+import { isPublicKey } from "../access";
+import { configOf, copyPublicUrl, setAccess } from "../ops";
 import { onObjectsChanged, useBucket } from "../queries";
 import type { BucketObject } from "../types";
 import { DetailsDialog, NameDialog, PreviewDialog } from "./dialogs";
@@ -158,6 +161,27 @@ export function ObjectsTab({ envId, bucketId }: { envId: string; bucketId: strin
     };
   };
 
+  // Public URLs follow the applied access (the bucket view), folders can be made public from the draft's (D164).
+  const applied = { publicRead: !!bucket?.public, publicPrefixes: bucket?.publicPrefixes ?? [] };
+  const publicUrlItem = (key: string): MenuEntry => ({
+    kind: "item",
+    label: "Copy public URL",
+    icon: Globe,
+    disabled: isPublicKey(applied, key) ? false : bucket?.public ? "Outside the public folders: use a presigned link" : "The bucket is private: use a presigned link, or make it public in Access",
+    onSelect: () => void copyPublicUrl(envId, bucketId, key),
+  });
+  const makeFolderPublic = (dir: string): MenuEntry => {
+    const cur = configOf(envId, bucketId);
+    const covered = cur.publicRead && (!cur.publicPrefixes.length || cur.publicPrefixes.some((p) => dir.startsWith(p)));
+    return {
+      kind: "item",
+      label: "Make folder public…",
+      icon: Globe,
+      disabled: covered ? "Already public (see Access)" : false,
+      onSelect: () => void setAccess(envId, bucketId, cur.publicRead ? { publicPrefixes: [...cur.publicPrefixes, dir] } : { publicRead: true, publicPrefixes: [dir] }, "public folder"),
+    };
+  };
+
   const sortItems = (): MenuEntry[] => [
     ...SORTS.map((s): MenuEntry => ({ kind: "item", label: s.label, checked: sort.by === s.by, onSelect: () => sortBy(s.by) })),
     { kind: "separator" },
@@ -191,6 +215,7 @@ export function ObjectsTab({ envId, bucketId }: { envId: string; bucketId: strin
         { kind: "item", label: "New folder inside…", icon: FolderPlus, onSelect: () => setDlg({ kind: "folder", dir: k }) },
         { kind: "separator" },
         { kind: "item", label: "Copy prefix", icon: Copy, onSelect: () => void copyKey(k) },
+        makeFolderPublic(k),
         { kind: "item", label: "Rename", icon: Pencil, shortcut: ["f2"], onSelect: () => tree.current?.startRename(k) },
         { kind: "item", label: "Move folder…", icon: FolderInput, onSelect: () => setDlg({ kind: "move", key: k }) },
         { kind: "item", label: "Refresh", icon: RefreshCw, onSelect: () => void tree.current?.reload(k) },
@@ -202,6 +227,7 @@ export function ObjectsTab({ envId, bucketId }: { envId: string; bucketId: strin
       { kind: "item", label: "Preview", icon: Eye, shortcut: ["space"], onSelect: () => setPreview(k) },
       { kind: "item", label: "Download", icon: Download, onSelect: () => void download(envId, bucketId, k) },
       presignMenu(k),
+      publicUrlItem(k),
       { kind: "item", label: "Copy key", icon: Copy, onSelect: () => void copyKey(k) },
       { kind: "separator" },
       { kind: "item", label: "Rename", icon: Pencil, shortcut: ["f2"], onSelect: () => tree.current?.startRename(k) },

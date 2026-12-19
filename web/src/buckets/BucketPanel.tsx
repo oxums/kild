@@ -1,9 +1,9 @@
 // The bucket panel: opens when a bucket is selected, like the service and
 // volume panels. Header (icon and name, both editable, staged), icon tabs
-// (Objects, Keys, Usage, Settings, Connect; the tab is in the URL), a banner
+// (Objects, Keys, Usage, Settings, Connect, Access; the tab is in the URL), a banner
 // for deleted buckets with Restore, and the "secret shown once" dialog.
 import { useQuery } from "@tanstack/react-query";
-import { ArchiveRestore, FileX2, FolderOpen, Gauge, KeyRound, Plug, Rocket, Settings, X } from "lucide-react";
+import { ArchiveRestore, FileX2, FolderOpen, Gauge, Globe, KeyRound, Plug, Rocket, Settings, ShieldCheck, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { runAction } from "@/actions/registry";
@@ -22,6 +22,7 @@ import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
 import { IconTabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
+import { AccessTab } from "./AccessTab";
 import { ConnectTab } from "./ConnectTab";
 import { KeysTab, SecretDialog } from "./KeysTab";
 import { bucketMenu } from "./menus";
@@ -31,7 +32,7 @@ import { useBucket } from "./queries";
 import { BucketSettings } from "./SettingsTab";
 import { UsageTab } from "./UsageTab";
 
-export type BucketTab = "objects" | "keys" | "usage" | "settings" | "connect";
+export type BucketTab = "objects" | "keys" | "usage" | "settings" | "connect" | "access";
 
 const tabs = [
   { value: "objects" as const, label: "Objects", icon: FolderOpen },
@@ -39,6 +40,7 @@ const tabs = [
   { value: "usage" as const, label: "Usage", icon: Gauge },
   { value: "settings" as const, label: "Settings", icon: Settings },
   { value: "connect" as const, label: "Connect", icon: Plug },
+  { value: "access" as const, label: "Access", icon: ShieldCheck },
 ];
 /** Alt+1…5 run the service panel's tab actions; they map onto these by position. */
 const SERVICE_TABS = ["deployments", "variables", "metrics", "shell", "settings"];
@@ -137,6 +139,7 @@ export function BucketPanel({ envId, bucketId, tab, onTabChange, onClose }: { en
                 {current === "usage" && <UsageTab envId={envId} bucketId={bucketId} />}
                 {current === "settings" && <BucketSettings envId={envId} bucketId={bucketId} />}
                 {current === "connect" && <ConnectTab envId={envId} bucketId={bucketId} />}
+                {current === "access" && <AccessTab envId={envId} bucketId={bucketId} />}
               </>
             )}
           </motion.div>
@@ -162,7 +165,7 @@ function NotDeployed({ name }: { name: string }) {
     <EmptyState
       icon={Rocket}
       title="Not created yet"
-      body={`${name} is staged in your draft. Deploy to create it on the storage, with its first key and its variables. Max size and public read can be set now in Settings.`}
+      body={`${name} is staged in your draft. Deploy to create it on the storage, with its first key and its variables. Max size can be set now in Settings, public access and CORS in Access.`}
       action={
         <Button variant="primary" icon={Rocket} onClick={() => runAction("canvas.review")}>
           Review and deploy
@@ -197,6 +200,18 @@ function Header({ envId, id, tab, onTabChange, onClose }: { envId: string; id: s
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <NameField name={r.name} editing={renaming} onEditingChange={setRenaming} onSave={(name) => void stage(envId, id, { name }, "name")} />
+          {b?.public && !b.deletedAt && (
+            <Tip content={b.publicBlocked ? "Public, but public buckets are off on this Kild" : "Public: anyone with a URL can read objects without a key"}>
+              <button
+                type="button"
+                onClick={() => onTabChange("access")}
+                className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-warning/15 px-2 text-2xs font-medium text-warning transition-[scale] duration-[calc(160ms*var(--k-dur,1))] ease-out active:scale-[0.95]"
+              >
+                <Globe size={11} strokeWidth={2.2} aria-hidden />
+                Public
+              </button>
+            </Tip>
+          )}
           {staged && (
             <Tip content="Has staged changes">
               <span className="size-1.5 shrink-0 rounded-full bg-staged" />

@@ -17,6 +17,7 @@ var root = &cobra.Command{
 }
 
 func main() {
+	setupCompletion()
 	if err := root.Execute(); err != nil {
 		os.Exit(1)
 	}

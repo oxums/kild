@@ -38,6 +38,7 @@ kild completion fish [flags]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--install` | `bool` | `false` | install the script for your shell (or the one named) so it loads in every new terminal |
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |
 

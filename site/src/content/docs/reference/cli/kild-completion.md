@@ -19,6 +19,20 @@ See each sub-command's help for details on how to use the generated script.
 kild completion
 ```
 
+## Examples
+
+```sh
+  kild completion --install        # detects your shell from $SHELL
+  kild completion zsh --install
+  kild completion bash > /etc/bash_completion.d/kild
+```
+
+## Flags
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--install` | `bool` | `false` | install the script for your shell (or the one named) so it loads in every new terminal |
+
 ## Global flags
 
 | Flag | Type | Default | Description |

@@ -2457,7 +2457,7 @@ How much history the node sparklines show.
 | | |
 |---|---|
 | Type | `duration` (milliseconds) |
-| Default | `300000` |
+| Default | `60000` |
 | Unit | ms |
 | Range | 30000 – 3.6e+06 |
 | Scopes | instance, user |

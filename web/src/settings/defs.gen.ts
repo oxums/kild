@@ -2762,7 +2762,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.canvas.sparkline_window",
     "kind": "duration",
-    "default": 300000,
+    "default": 60000,
     "title": "Sparkline window",
     "description": "How much history the node sparklines show.",
     "group": "ui.canvas",

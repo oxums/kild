@@ -53,7 +53,7 @@ var (
 	UICanvasFitPad      = NewFloat("ui.canvas.fit_padding", 0.25, ui(Desc("Fit padding", "Space left around the nodes when the view is reset."), Range(0, 1), StepOf(0.05), IsAdvanced())...)
 	UICanvasViewportURL = NewBool("ui.canvas.viewport_in_url", true, ui(Desc("Viewport in the link", "Keep the zoom and position in the address bar, so a shared link opens the same view."))...)
 
-	UISparkWindow = NewDuration("ui.canvas.sparkline_window", 5*time.Minute, ui(Desc("Sparkline window", "How much history the node sparklines show."), Range(30000, 3600000), StepOf(30000), UnitOf("ms"))...)
+	UISparkWindow = NewDuration("ui.canvas.sparkline_window", time.Minute, ui(Desc("Sparkline window", "How much history the node sparklines show."), Range(30000, 3600000), StepOf(30000), UnitOf("ms"))...)
 	UISparkStroke = NewFloat("ui.canvas.sparkline_stroke", 1.6, ui(Desc("Sparkline line width", ""), Range(0.5, 4), StepOf(0.1), UnitOf("px"))...)
 	UISparkSmooth = NewBool("ui.canvas.sparkline_smooth", true, ui(Desc("Smooth sparklines", "Draw sparklines as curves instead of straight segments."))...)
 

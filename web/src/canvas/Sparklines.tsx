@@ -145,8 +145,9 @@ function sparkline(canvas: HTMLCanvasElement, id: string, series: readonly Serie
         // One bucket past the left edge, so the oldest point scrolls out instead of vanishing.
         lanes.forEach((l, k) => (l.n = bucketize(windows[k]!, windows[k]![series[k]!.key], size, latest - winTarget - size, l.ts, l.vs)));
         if (Number.isFinite(latest)) {
-          // First data, a reconnect gap longer than the window, or a reset: snap instead of scrolling.
-          const jump = !Number.isFinite(head.to) || latest < head.to || latest - tweenAt(head, now) > winTarget;
+          // First data, a reset, or a leap of more than a couple of buckets (the backfill landing before
+          // the first live sample when the page opens, a reconnect): snap. Only live ticks scroll.
+          const jump = !Number.isFinite(head.to) || latest < head.to || latest - tweenAt(head, now) > 2 * size;
           retarget(head, latest, now, jump ? 0 : durOf("ui.canvas.sparkline_slide"));
         }
       }

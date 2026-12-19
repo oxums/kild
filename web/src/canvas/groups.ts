@@ -33,7 +33,7 @@ const fail = (title: string, e: unknown) => toast({ title, description: errText(
 /** The palette (ui.canvas.group.colors) as name and #hex. */
 export const groupPalette = () => parsePresets(getSetting("ui.canvas.group.colors"));
 /** A group's colour: its own, else the palette's first. */
-export const colorOf = (g: Pick<Group, "color"> | undefined) => g?.color || groupPalette()[0]?.color || "#6E8BFF";
+export const colorOf = (g: Pick<Group, "color"> | undefined, palette = groupPalette()) => g?.color || palette[0]?.color || "#6E8BFF";
 
 // ---- tiny stores ----
 

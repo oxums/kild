@@ -18,6 +18,7 @@ import { union, type Pt, type Rect } from "./engine/math";
 import { useStoreValue, type CanvasStore } from "./engine/store";
 import type { Group, GroupRect } from "./groups-api";
 import { carried, centre, edgeCursor, edgesAt, groupAt, resize } from "./groups-geom";
+import { parsePresets } from "./brand";
 import { colorOf, dropGroup, groupsOf, iconGroup, moveGroups, renamingGroup, selectedGroup, updateGroup, useGroups } from "./groups";
 import { groupMenu } from "./groups-actions";
 
@@ -85,7 +86,8 @@ function GroupBox({ g, envId, store, onMoved, onPick }: LayerProps & { g: Group 
     return n;
   });
 
-  const color = colorOf(g);
+  const colors = useSetting("ui.canvas.group.colors");
+  const color = colorOf(g, parsePresets(colors));
   const grab = () => (getSetting("ui.canvas.group.handle_size") / 2) / store.vp.zoom;
 
   const onPointerMove = (e: ReactPointerEvent) => {

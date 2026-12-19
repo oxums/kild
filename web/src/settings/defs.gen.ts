@@ -352,6 +352,7 @@ export interface SettingValues {
   "ui.metrics.live_tail": boolean;
   "ui.metrics.log_height": number;
   "ui.metrics.page_chart_height": number;
+  "ui.metrics.zero_fill": boolean;
   "ui.mock.api_failure_rate": number;
   "ui.mock.component_crash_every": number;
   "ui.mock.deploy_failure_rate": number;
@@ -5676,6 +5677,18 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.metrics.zero_fill",
+    "kind": "bool",
+    "default": true,
+    "title": "Draw missing points at zero",
+    "description": "A time with no data is drawn at 0 on query charts (counts, rates, shares), so lines run on instead of breaking off. Durations such as p95 latency keep their gap. Off: every missing point is a gap.",
+    "group": "ui.metrics",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.mock.api_failure_rate",
     "kind": "float",
     "default": 0,
@@ -6345,9 +6358,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.query.ai_note_duration",
     "kind": "duration",
-    "default": 8000,
+    "default": 15000,
     "title": "AI change note",
-    "description": "How long the note under the query bar stays after the spark button changed the query (what changed, and Undo). Hovering it keeps it.",
+    "description": "How long the note under the query bar stays after the spark button changed the query (what changed, and Undo). Hovering it keeps it; running the query with Enter closes it.",
     "group": "ui.query",
     "scopes": [
       "user"

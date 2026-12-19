@@ -21,6 +21,7 @@ var (
 	UIMetricsLogHeight   = NewInt("ui.metrics.log_height", 440, ui(Desc("Log explorer height", "Height of the log explorer under the Metrics page's charts."), Range(200, 2000), UnitOf("px"))...)
 	UIMetricsLiveTail    = NewBool("ui.metrics.live_tail", true, ui(Desc("Live charts", "Append new samples to open charts as they arrive."))...)
 	UIMetricsCursorSync  = NewBool("ui.metrics.cursor_sync", true, ui(Desc("Linked cursors", "Hovering one chart shows the same moment on the others."))...)
+	UIMetricsZeroFill    = NewBool("ui.metrics.zero_fill", true, ui(Desc("Draw missing points at zero", "A time with no data is drawn at 0 on query charts (counts, rates, shares), so lines run on instead of breaking off. Durations such as p95 latency keep their gap. Off: every missing point is a gap."))...)
 
 	// ---- activity ----
 	UIActivityPage = NewInt("ui.activity.page_size", 30, ui(Desc("Activity entries per page", "How many activity entries the feed loads at a time; scroll to the end for older ones."), Range(5, 200))...)

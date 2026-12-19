@@ -38,6 +38,12 @@ export function tickLabels(splits: number[], fmt: (v: number) => string): string
   if (!unit || unit.length <= 3 || !out.every((s) => s.endsWith(` ${unit}`))) return out;
   return out.map((s) => s.slice(0, -unit.length - 1));
 }
+/** Points with no neighbour on either side: a line can't draw them, so they get a dot. */
+export function isolated(ys: ArrayLike<number | null | undefined>, i0 = 0, i1 = ys.length - 1): number[] {
+  const out: number[] = [];
+  for (let i = i0; i <= i1; i++) if (ys[i] != null && ys[i - 1] == null && ys[i + 1] == null) out.push(i);
+  return out;
+}
 const timeTicks = (_u: uPlot, splits: number[], _i: number, _s: number, incr: number) => splits.map((v) => (incr >= DAY ? tickDay : tickTime).format(v));
 
 export function PanelChart({
@@ -111,20 +117,20 @@ export function PanelChart({
             label: s.label,
             stroke: s.color,
             width: kind === "bar" ? 0 : 2,
-            points: { show: false },
+            // dense charts draw no dots, but a lone point between gaps would vanish without one
+            points: kind === "bar" ? { show: false } : { show: false, size: 5, width: 0, fill: s.color, filter: (up: uPlot, si: number) => { const ix = isolated(up.data[si] ?? []); return ix.length ? ix : null; } },
             spanGaps: false,
             paths: kind === "bar" ? bars : undefined,
+            // every line gets a soft gradient under it, fainter the more lines share the chart
             fill:
               kind === "bar"
                 ? alpha(s.color, "cc")
-                : kind === "area" || lines.length === 1
-                  ? (up: uPlot) => {
-                      const g = up.ctx.createLinearGradient(0, up.bbox.top, 0, up.bbox.top + up.bbox.height);
-                      g.addColorStop(0, alpha(s.color, kind === "area" ? "55" : "30"));
-                      g.addColorStop(1, alpha(s.color, "00"));
-                      return g;
-                    }
-                  : undefined,
+                : (up: uPlot) => {
+                    const g = up.ctx.createLinearGradient(0, up.bbox.top, 0, up.bbox.top + up.bbox.height);
+                    g.addColorStop(0, alpha(s.color, kind === "area" ? "55" : lines.length === 1 ? "30" : lines.length <= 3 ? "1c" : "10"));
+                    g.addColorStop(1, alpha(s.color, "00"));
+                    return g;
+                  },
           })),
         ],
         hooks: { setCursor: [showLegend], setData: [showLegend] },

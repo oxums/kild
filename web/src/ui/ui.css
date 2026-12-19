@@ -230,6 +230,46 @@
 }
 :root[data-motion="reduce"] .k-glimmer { animation: none; background: none; color: var(--color-fg-subtle); }
 
+/* ---------- AI prompt ----------
+ * A thin outline running from the accent to a neighbouring hue and back, with
+ * a soft accent glow under it (the AI surfaces of macOS and iOS). While the
+ * model works the gradient turns; reduced motion keeps it still. */
+@property --k-spark-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+.k-spark {
+  box-shadow: 0 12px 36px -14px color-mix(in oklab, var(--color-accent) 45%, transparent), var(--shadow-pop);
+}
+.k-spark::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--k-spark-angle),
+    color-mix(in oklab, var(--color-accent) 75%, transparent),
+    var(--color-line) 25%,
+    color-mix(in oklab, oklch(from var(--color-accent) l c calc(h + 70)) 65%, transparent) 50%,
+    var(--color-line) 75%,
+    color-mix(in oklab, var(--color-accent) 75%, transparent)
+  );
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.k-spark[data-busy]::before {
+  animation: k-spark-turn calc(2200ms * var(--k-dur, 1)) linear infinite;
+}
+@keyframes k-spark-turn {
+  to { --k-spark-angle: 360deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-motion="full"]) .k-spark[data-busy]::before { animation: none; }
+}
+:root[data-motion="reduce"] .k-spark[data-busy]::before { animation: none; }
+
 /* ---------- Skeleton shimmer ---------- */
 .k-skeleton {
   background: linear-gradient(

@@ -315,6 +315,7 @@ export function QueryBar({
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       setOpen(false);
+      setWritten(undefined); // the change is accepted: the note and its Undo go
       onRun();
       return;
     }

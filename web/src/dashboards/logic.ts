@@ -56,12 +56,35 @@ export function seriesColor(paletteSetting: string, panelColor: string | undefin
   return order[i]?.hex ?? "#8b8b90";
 }
 
+/** A result's time range and step: align() fills it, with 0 where a series has no point. */
+export interface Grid {
+  startMs: number;
+  endMs: number;
+  stepMs: number;
+}
+// Most points a filled grid adds per series; past it the chart keeps the points it has.
+const GRID_MAX = 5000;
+const DURATION_UNITS = new Set(["ms", "s", "us", "µs", "ns"]);
+
+/**
+ * The grid to fill a result with, or null: counts, rates and shares are 0
+ * where nothing happened; durations (p95 of nothing) keep their gap.
+ */
+export const zeroGrid = (r: Grid & { unit?: string }, on: boolean): Grid | null => (on && !DURATION_UNITS.has(r.unit ?? "") ? r : null);
+
 /** Series of different timestamps → [times, ...one column per series] with nulls for gaps. */
-export function align(series: { points: [number, number][] | null }[]): [number[], ...(number | null)[][]] {
-  const times = [...new Set(series.flatMap((s) => (s.points ?? []).map((p) => p[0])))].sort((a, b) => a - b);
+export function align(series: { points: [number, number][] | null }[], grid?: Grid | null): [number[], ...(number | null)[][]] {
+  const seen = new Set(series.flatMap((s) => (s.points ?? []).map((p) => p[0])));
+  // every step of the range, laid on the points' own phase, so a time with no data is a point too
+  if (grid && grid.stepMs > 0 && seen.size && (grid.endMs - grid.startMs) / grid.stepMs <= GRID_MAX) {
+    const t0 = Math.min(...seen);
+    for (let t = t0 - Math.floor((t0 - grid.startMs) / grid.stepMs) * grid.stepMs; t < grid.endMs; t += grid.stepMs) seen.add(t);
+  }
+  const times = [...seen].sort((a, b) => a - b);
   const ix = new Map(times.map((t, i) => [t, i]));
+  const empty = grid ? 0 : null;
   const cols = series.map((s) => {
-    const col: (number | null)[] = Array.from({ length: times.length }, () => null);
+    const col: (number | null)[] = Array.from({ length: times.length }, () => empty);
     for (const [t, v] of s.points ?? []) col[ix.get(t)!] = v;
     return col;
   });

@@ -5240,6 +5240,19 @@ Height of each small chart on the Metrics page.
 | Scopes | instance, user |
 | Environment | `KILD_UI_METRICS_PAGE_CHART_HEIGHT` |
 
+### `ui.metrics.zero_fill`
+
+**Draw missing points at zero** · _visible to the dashboard_
+
+A time with no data is drawn at 0 on query charts (counts, rates, shares), so lines run on instead of breaking off. Durations such as p95 latency keep their gap. Off: every missing point is a gap.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_METRICS_ZERO_FILL` |
+
 ## ui.mock
 
 ### `ui.mock.api_failure_rate`
@@ -5826,12 +5839,12 @@ After an image pull succeeds, its card under the deploy logs stays this long bef
 
 **AI change note** · _advanced, visible to the dashboard_
 
-How long the note under the query bar stays after the spark button changed the query (what changed, and Undo). Hovering it keeps it.
+How long the note under the query bar stays after the spark button changed the query (what changed, and Undo). Hovering it keeps it; running the query with Enter closes it.
 
 | | |
 |---|---|
 | Type | `duration` (milliseconds) |
-| Default | `8000` |
+| Default | `15000` |
 | Unit | ms |
 | Range | 1000 – 120000 |
 | Scopes | instance, user |

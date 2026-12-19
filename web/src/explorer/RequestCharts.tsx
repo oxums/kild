@@ -6,7 +6,7 @@
 import { ArrowUpRight, Grid3x3, ChartColumn, ChartLine } from "lucide-react";
 import type uPlot from "uplot";
 import { PanelChart } from "@/dashboards/PanelChart";
-import { align } from "@/dashboards/logic";
+import { align, zeroGrid } from "@/dashboards/logic";
 import { parsePalette, useObsSetting } from "@/traces/settings";
 import { IconButton } from "@/ui/button";
 import { Segmented } from "@/ui/segmented";
@@ -54,13 +54,14 @@ export function RequestCharts({
   const latency = useQueryRun({ projectId, envId, query: qs.latency, range, live });
   const palette = parsePalette(useObsSetting("ui.dashboards.palette"));
   const linesSpec = useSetting("ui.query.percentile_lines");
+  const zero = useSetting("ui.metrics.zero_fill");
   const [view, setView] = useState<Viz>("heatmap");
   const color = (name: string) => palette.find((p) => p.name === name)?.hex ?? "#8b8b90";
 
   const rateChart = rate.data && (
     <PanelChart
       kind="line"
-      data={align(rate.data.series) as unknown as uPlot.AlignedData}
+      data={align(rate.data.series, zeroGrid(rate.data, zero)) as unknown as uPlot.AlignedData}
       series={rate.data.series.map((s) => {
         const c = s.labels.http_status_class ?? "other";
         return { label: c, color: color(CLASS_COLOR[c] ?? "purple") };
@@ -71,7 +72,7 @@ export function RequestCharts({
     />
   );
   const errChart = errors.data && (
-    <PanelChart kind="area" data={align(errors.data.series) as unknown as uPlot.AlignedData} series={errors.data.series.map(() => ({ label: "5xx", color: color("red") }))} fmt={(v) => fmtUnit(v, "%")} syncKey={`requests-${envId}`} className="h-full" />
+    <PanelChart kind="area" data={align(errors.data.series, zeroGrid(errors.data, zero)) as unknown as uPlot.AlignedData} series={errors.data.series.map(() => ({ label: "5xx", color: color("red") }))} fmt={(v) => fmtUnit(v, "%")} syncKey={`requests-${envId}`} className="h-full" />
   );
   return (
     <div className="@container flex flex-col gap-3">

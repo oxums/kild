@@ -6,8 +6,9 @@ import { AnimatePresence, motion } from "motion/react";
 import type uPlot from "uplot";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
-import { align, seriesColor } from "@/dashboards/logic";
+import { align, seriesColor, zeroGrid } from "@/dashboards/logic";
 import { PanelChart } from "@/dashboards/PanelChart";
+import { useSetting } from "@/settings/store";
 import { useObsSetting } from "@/traces/settings";
 import type { SegmentedItem } from "@/ui/segmented";
 import type { QueryResult } from "./api";
@@ -59,6 +60,7 @@ export function ResultView({
   syncKey?: string;
 }) {
   const palette = useObsSetting("ui.dashboards.palette");
+  const zero = useSetting("ui.metrics.zero_fill");
   const fmt = (v: number) => fmtUnit(v, r.unit);
   const v = vizFor(r.kind).includes(viz) ? viz : vizFor(r.kind)[0];
   const lineColor = (k: LineKey) => seriesColor(palette, undefined, LINE_KEYS.indexOf(k), LINE_KEYS.length);
@@ -75,7 +77,7 @@ export function ResultView({
   }
   if (v === "rows") return <Rows r={r} names={names} height={height} />;
   if (v === "number") return <Numbers r={r} names={names} />;
-  const data = align(r.series) as unknown as uPlot.AlignedData;
+  const data = align(r.series, zeroGrid(r, zero)) as unknown as uPlot.AlignedData;
   const ps = r.series.map((s, i) => ({ label: labelText(s.labels, names), color: seriesColor(palette, undefined, i, r.series.length) }));
   return <PanelChart kind={v === "bar" ? "bar" : "line"} data={data} series={ps} fmt={fmt} syncKey={syncKey} className="h-full" />;
 }

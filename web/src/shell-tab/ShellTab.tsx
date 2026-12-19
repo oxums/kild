@@ -26,6 +26,8 @@ import { shellApi, type Replicas } from "./api";
 import { parseDelays, terminalSetting, useTerminalSetting } from "./config";
 import { ShellSession, type ShellSnapshot } from "./protocol";
 import { SshDialog } from "./SshDialog";
+import { cliShell } from "./ssh";
+import { copyText } from "@/panel/CopyButton";
 import { openTerminal, type TerminalView } from "./terminal";
 
 /** Shortcuts: browser-terminal conventions (GNOME Terminal / Windows Terminal on Linux and Windows, Terminal.app on macOS). */
@@ -265,6 +267,7 @@ function Console({ r, replicas, replica, onReplica, onSsh }: { r: Resource; repl
     { kind: "item", label: "New session", icon: Play, onSelect: () => newSession() },
     { kind: "item", label: "End session", icon: Power, danger: true, disabled: open ? false : "Not connected", onSelect: () => void end() },
     { kind: "separator" },
+    { kind: "item", label: "Copy CLI command", icon: SquareTerminal, onSelect: () => void copyText(cliShell(r.id), "the CLI command") },
     { kind: "item", label: "Copy SSH command", icon: Clipboard, onSelect: () => void copySsh() },
     { kind: "item", label: "SSH access…", icon: KeyRound, onSelect: onSsh },
   ];

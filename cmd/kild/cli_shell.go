@@ -77,11 +77,12 @@ func init() {
 	var reconnects int
 	shell := &cobra.Command{
 		Use:   "shell [service]",
-		Short: "Open a terminal in a running service",
+		Short: "Open a terminal in a running service or sandbox",
 		Long: "Opens an interactive shell in the service's container, like the dashboard's Shell tab. The session survives a dropped connection: " +
 			"kild reconnects and replays what you missed. Type ~. at the start of a line to disconnect.",
 		Example: `  kild shell
-  kild shell api --replica 1`,
+  kild shell api --replica 1
+  kild shell sandbox_01J…`,
 		Args:              cobra.MaximumNArgs(1),
 		ValidArgsFunction: completeServices,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -214,7 +215,11 @@ func init() {
 func shellURL(c *apiClient, s *service, q url.Values) string {
 	u := *c.base
 	u.Scheme = map[string]string{"https": "wss", "http": "ws"}[u.Scheme]
-	u.Path += "/v1/resources/" + url.PathEscape(s.id) + "/shell"
+	if strings.HasPrefix(s.id, "sandbox_") { // same protocol, the sandbox's own route
+		u.Path += "/v1/sandboxes/" + url.PathEscape(s.id) + "/terminal"
+	} else {
+		u.Path += "/v1/resources/" + url.PathEscape(s.id) + "/shell"
+	}
 	u.RawQuery = q.Encode()
 	return u.String()
 }

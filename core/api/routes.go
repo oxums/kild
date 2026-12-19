@@ -20,6 +20,7 @@ func (s *Server) register() {
 	s.registerAuth()
 	s.registerSecrets()
 	s.registerProjects()
+	s.registerTree() // GET /v1/tree for kild list (ops_tree.go)
 	s.registerEnvs()
 	s.registerVarCatalog()
 	s.registerDeploy()

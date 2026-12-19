@@ -9,6 +9,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/audit"
+	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
@@ -95,41 +96,9 @@ func (s *Server) registerProjects() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			f := store.ProjectFilter{WorkspaceID: in.WorkspaceID, UserID: p.User.ID}
-			if p.IsAdmin() {
-				f.UserID = ""
-			}
-			list, err := s.st.ListProjects(ctx, f, in.page())
-			if err != nil {
-				return nil, s.fail(err)
-			}
 			out := &projectsOut{}
-			out.Body.Projects, out.Body.Next, out.Body.Environments = list.Items, list.Next, []*domain.Environment{}
-			if out.Body.Projects == nil {
-				out.Body.Projects = []*domain.Project{}
-			}
-			if p.Token != nil && p.Token.Type == domain.TokenProject { // a project token sees only its environment
-				e, pr, err := s.Authz.Env(ctx, p, authz.Read, p.Token.EnvironmentID)
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				out.Body.Projects, out.Body.Environments, out.Body.Next = []*domain.Project{pr}, []*domain.Environment{e}, ""
-				return out, nil
-			}
-			if len(list.Items) > 0 {
-				ids := make([]string, len(list.Items))
-				for i, pr := range list.Items {
-					ids[i] = pr.ID
-				}
-				envs, err := s.st.ListEnvironments(ctx, ids...)
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				if envs != nil {
-					out.Body.Environments = envs
-				}
-			}
-			return out, nil
+			out.Body.Projects, out.Body.Environments, out.Body.Next, err = s.visibleProjects(ctx, p, in.WorkspaceID, in.page())
+			return out, s.fail(err)
 		})
 
 	type projectIn struct {
@@ -392,6 +361,44 @@ func (s *Server) registerProjects() {
 				WorkspaceID: prj.WorkspaceID, ProjectID: e.ProjectID})
 			return nil, nil
 		})
+}
+
+// visibleProjects is one page of the projects p can see and all their
+// environments: two queries however many projects (a project token: its one environment).
+func (s *Server) visibleProjects(ctx context.Context, p *auth.Principal, wsID string, page store.Page) ([]*domain.Project, []*domain.Environment, string, error) {
+	if p.Token != nil && p.Token.Type == domain.TokenProject { // a project token sees only its environment
+		e, pr, err := s.Authz.Env(ctx, p, authz.Read, p.Token.EnvironmentID)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		return []*domain.Project{pr}, []*domain.Environment{e}, "", nil
+	}
+	f := store.ProjectFilter{WorkspaceID: wsID, UserID: p.User.ID}
+	if p.IsAdmin() {
+		f.UserID = ""
+	}
+	list, err := s.st.ListProjects(ctx, f, page)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	projects, envs := list.Items, []*domain.Environment{}
+	if projects == nil {
+		projects = []*domain.Project{}
+	}
+	if len(projects) > 0 {
+		ids := make([]string, len(projects))
+		for i, pr := range projects {
+			ids[i] = pr.ID
+		}
+		es, err := s.st.ListEnvironments(ctx, ids...)
+		if err != nil {
+			return nil, nil, "", err
+		}
+		if es != nil {
+			envs = es
+		}
+	}
+	return projects, envs, list.Next, nil
 }
 
 func (s *Server) uniqueProjectName(ctx context.Context, wsID, name, selfID string) error {

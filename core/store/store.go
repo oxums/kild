@@ -116,6 +116,7 @@ type Ops interface {
 	ListTokens(ctx context.Context, userID string) ([]*domain.Token, error)
 	TouchToken(ctx context.Context, id string, at time.Time, ip string) error // no event
 	RevokeToken(ctx context.Context, id string) error
+	RenameToken(ctx context.Context, id, name string) error
 
 	// ---- workspaces and memberships ----
 	CreateWorkspace(ctx context.Context, w *domain.Workspace, owner string) error // owner (if set) becomes admin
@@ -215,6 +216,8 @@ type Ops interface {
 	ListDeploymentTransitions(ctx context.Context, deploymentID string) ([]*domain.DeploymentTransition, error)
 	// LatestDeployments returns the newest deployment per resource of an environment, one query.
 	LatestDeployments(ctx context.Context, envID string) (map[string]*domain.Deployment, error)
+	// LatestDeploymentsIn is LatestDeployments for many environments (env → resource → newest), one query.
+	LatestDeploymentsIn(ctx context.Context, envIDs []string) (map[string]map[string]*domain.Deployment, error)
 	// ServingDeployments returns the newest active or sleeping deployment per resource of an environment, one query.
 	ServingDeployments(ctx context.Context, envID string) (map[string]*domain.Deployment, error)
 

@@ -135,7 +135,7 @@ type service struct {
 }
 
 // resolveService picks the service from an argument (name or id in the linked
-// environment, or a res_ id anywhere) or from the link.
+// environment, or a res_ or sandbox_ id anywhere) or from the link.
 func resolveService(cmd *cobra.Command, arg string) (*service, error) {
 	c, err := newClient(cmd, true)
 	if err != nil {
@@ -151,7 +151,7 @@ func resolveService(cmd *cobra.Command, arg string) (*service, error) {
 	}
 	s := &service{c: c, link: l}
 	switch {
-	case arg != "" && strings.HasPrefix(arg, "res_"):
+	case arg != "" && (strings.HasPrefix(arg, "res_") || strings.HasPrefix(arg, "sandbox_")):
 		s.id, s.name = arg, arg
 	case arg != "":
 		if l == nil {

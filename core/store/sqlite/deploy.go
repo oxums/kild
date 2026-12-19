@@ -183,6 +183,22 @@ func (c *conn) LatestDeployments(ctx context.Context, envID string) (map[string]
 	return out, err
 }
 
+func (c *conn) LatestDeploymentsIn(ctx context.Context, envIDs []string) (map[string]map[string]*domain.Deployment, error) {
+	out := map[string]map[string]*domain.Deployment{}
+	if len(envIDs) == 0 {
+		return out, nil
+	}
+	ds, err := queryAll(ctx, c.db, scanDeployRead, `SELECT `+readCols+` FROM deployments d WHERE environment_id IN (`+placeholders(len(envIDs))+`)
+		AND id = (SELECT MAX(id) FROM deployments x WHERE x.environment_id = d.environment_id AND x.resource_id = d.resource_id)`, anys(envIDs)...)
+	for _, d := range ds {
+		if out[d.EnvironmentID] == nil {
+			out[d.EnvironmentID] = map[string]*domain.Deployment{}
+		}
+		out[d.EnvironmentID][d.ResourceID] = d
+	}
+	return out, err
+}
+
 func (c *conn) ServingDeployments(ctx context.Context, envID string) (map[string]*domain.Deployment, error) {
 	ds, err := queryAll(ctx, c.db, scanDeploy, `SELECT `+deployCols+` FROM deployments d WHERE environment_id = ?
 		AND id = (SELECT MAX(id) FROM deployments x WHERE x.environment_id = d.environment_id AND x.resource_id = d.resource_id AND x.state IN ('active', 'sleeping'))`, envID)

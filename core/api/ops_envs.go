@@ -331,6 +331,7 @@ func (s *Server) registerEnvs() {
 			Message            string `json:"message,omitempty" maxLength:"2000"`
 			Deploy             bool   `json:"deploy" doc:"Deploy what changed. false: apply without redeploying."`
 			ConfirmDestructive bool   `json:"confirmDestructive,omitempty" doc:"Required when the changes delete resources."`
+			Resources          []string `json:"resources,omitempty" maxItems:"500" doc:"Apply only the staged changes of these resources (ids); the rest stays in your draft. Empty: the whole draft. \"\" names the environment-level changes (shared variables, files, size groups)."`
 		}
 	}
 	type applyOut struct {
@@ -340,7 +341,8 @@ func (s *Server) registerEnvs() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "apply-changeset", Method: http.MethodPost, Path: "/v1/environments/{id}/changeset/apply", Tags: []string{"Changes"},
-		Summary: "Apply staged changes", Description: "Appends a revision (compare-and-swap on the head; if it moved, your patches are replayed and clashes answer 409 with each conflict). With deploy, starts a deployment per changed resource."},
+		Summary: "Apply staged changes", Description: "Appends a revision (compare-and-swap on the head; if it moved, your patches are replayed and clashes answer 409 with each conflict). With deploy, starts a deployment per changed resource. " +
+			"With resources, only those resources' changes are applied and the rest stays staged (kild service apply, and every CLI edit that applies at once)."},
 		func(ctx context.Context, in *applyIn) (*applyOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -360,7 +362,7 @@ func (s *Server) registerEnvs() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			rev, deps, err := s.apply(ctx, p, e, in.IfMatch, in.Body.Message, in.Body.Deploy, in.Body.ConfirmDestructive)
+			rev, deps, err := s.apply(ctx, p, e, in.IfMatch, in.Body.Message, in.Body.Deploy, in.Body.ConfirmDestructive, in.Body.Resources)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -766,7 +768,9 @@ func (s *Server) discard(ctx context.Context, p *auth.Principal, e *domain.Envir
 }
 
 // apply appends the caller's draft as a revision and, with deploy, starts deployments.
-func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environment, ifMatchHdr, message string, deploy, confirm bool) (*domain.Revision, []DeploymentView, error) {
+// only (resource ids, "" for environment-level changes) applies just those
+// resources' changes; the rest goes back into a fresh draft on the new head.
+func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environment, ifMatchHdr, message string, deploy, confirm bool, only []string) (*domain.Revision, []DeploymentView, error) {
 	if err := s.approvalGate(ctx, p, e); err != nil { // protected environments that require approval (ops_envs_protection.go)
 		return nil, nil, err
 	}
@@ -782,6 +786,13 @@ func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environ
 		}
 		if cs == nil || len(cs.Patches) == 0 {
 			return problem(http.StatusUnprocessableEntity, "nothing_staged", "Nothing to apply", "Stage a change first.")
+		}
+		var rest []domain.Patch
+		draftMsg := cs.Message
+		if len(only) > 0 {
+			if cs, rest, err = splitDraft(ctx, tx, cs, only); err != nil {
+				return err
+			}
 		}
 		head, err := tx.GetRevision(ctx, e.ID, 0)
 		if err != nil {
@@ -814,6 +825,25 @@ func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environ
 		if err := tx.Emit(store.NewEvent(ctx, domain.TopicEnv(e.ID), "changeset.updated", cs.ID, (*ChangesetView)(nil))); err != nil {
 			return err
 		}
+		if len(rest) > 0 { // the changes not applied stay staged, now on the new head
+			nd, err := tx.OpenChangeset(ctx, e.ID, p.User.ID)
+			if err != nil {
+				return err
+			}
+			for _, pt := range rest {
+				if nd, err = tx.AddPatch(ctx, nd.ID, pt); err != nil {
+					return err
+				}
+			}
+			if draftMsg != "" {
+				if err := tx.SetChangesetMessage(ctx, nd.ID, draftMsg); err != nil {
+					return err
+				}
+			}
+			if _, err := s.publishDraft(ctx, tx, e, nd); err != nil {
+				return err
+			}
+		}
 		if err := s.emitRevision(ctx, tx, p, e, head.Document, rev); err != nil {
 			return err
 		}
@@ -841,6 +871,40 @@ func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environ
 	s.index.put(e.ID, rev.Document)
 	s.deploy.ResyncRoutes() // router rules and pages apply without a deploy (ops_router.go)
 	return rev, deps, nil
+}
+
+// splitDraft keeps only the patches of the resources in only in cs, and
+// returns the others. The draft is rebased onto the head first, so both
+// halves sit on the same base (a clash is a *domain.ConflictError, as at apply).
+func splitDraft(ctx context.Context, tx store.Tx, cs *domain.Changeset, only []string) (*domain.Changeset, []domain.Patch, error) {
+	cs, err := tx.RebaseChangeset(ctx, cs.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	want := map[string]bool{}
+	for _, id := range only {
+		want[id] = true
+	}
+	var rest []domain.Patch
+	dropped := map[string]bool{}
+	for _, pt := range cs.Patches {
+		if !want[pt.ResourceID] {
+			rest = append(rest, pt)
+		}
+	}
+	for _, pt := range rest {
+		if !dropped[pt.ResourceID] {
+			dropped[pt.ResourceID] = true
+			if cs, err = tx.DiscardPatch(ctx, cs.ID, pt.ResourceID); err != nil {
+				return nil, nil, err
+			}
+		}
+	}
+	if len(cs.Patches) == 0 {
+		return nil, nil, problem(http.StatusUnprocessableEntity, "nothing_staged", "Nothing to apply for those resources",
+			"Your draft has no staged change for "+strings.Join(only, ", ")+". Stage one first, or apply the whole draft (leave resources out).")
+	}
+	return cs, rest, nil
 }
 
 // emitRevision publishes the canvas-facing events of a new revision: each

@@ -11,22 +11,30 @@ import { Dialog } from "@/ui/dialog";
 import { Textarea } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
 import { shellApi, type SshInfo } from "./api";
-import { sshVariants } from "./ssh";
+import { cliLogin, cliShell, sshVariants } from "./ssh";
 
 export function SshDialog({ open, onOpenChange, resourceId, kind = "service" }: { open: boolean; onOpenChange(o: boolean): void; resourceId: string; kind?: "service" | "sandbox" }) {
   const q = useQuery({ queryKey: ["shell", "ssh", resourceId], queryFn: () => shellApi.ssh(resourceId), enabled: open });
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title="SSH access" description={`Reach this ${kind} from your own terminal, editor or file manager.`} size="lg">
-      {q.data ? <Body info={q.data} kind={kind} /> : q.isError ? <p className="text-[13px] text-danger">{(q.error as Error).message}</p> : <Skeleton className="h-40 w-full" />}
+      {q.data ? <Body info={q.data} kind={kind} resourceId={resourceId} /> : q.isError ? <p className="text-[13px] text-danger">{(q.error as Error).message}</p> : <Skeleton className="h-40 w-full" />}
     </Dialog>
   );
 }
 
-function Body({ info, kind }: { info: SshInfo; kind: "service" | "sandbox" }) {
+function Body({ info, kind, resourceId }: { info: SshInfo; kind: "service" | "sandbox"; resourceId: string }) {
   // A sandbox's working directory depends on its image: copy into the login user's home.
   const v = sshVariants(info, kind === "sandbox" ? "" : "/app/");
   return (
     <div className="flex flex-col gap-4 text-[13px]">
+      <section className="flex flex-col gap-1.5">
+        <Line
+          label="Terminal through the Kild CLI"
+          text={cliShell(resourceId)}
+          what="the CLI command"
+          hint={`Runs over HTTPS like this page, so no SSH port has to be open. Sign in once with ${cliLogin()}.`}
+        />
+      </section>
       {!info.listening && (
         <div role="alert" className="rounded-md bg-warning/10 p-3 text-pretty text-warning shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-warning)_30%,transparent)]">
           {info.error ?? (info.enabled ? "The SSH gateway isn't listening yet." : "The SSH gateway is off. An admin can turn it on in Settings → Config (sshgw.enabled).")}

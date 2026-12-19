@@ -2,6 +2,10 @@
 // answer (GET /v1/ssh?resourceId=): `ssh user@host [-p port]`.
 import type { SshInfo } from "./api";
 
+/** The CLI's terminal (`kild shell`): a WebSocket over the API's HTTPS, so no SSH port has to be reachable. */
+export const cliShell = (resourceId: string) => `kild shell ${resourceId}`;
+export const cliLogin = () => `kild login ${location.origin}`;
+
 export interface SshVariants {
   ssh: string;
   forward: string;

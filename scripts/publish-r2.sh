@@ -79,7 +79,7 @@ FRESH="public, max-age=60"
 
 # Release notes the dashboard shows: the commits since the previous tag.
 NOTES=$(mktemp)
-trap 'rm -f "$NOTES" "$NOTES.sh" "$NOTES.ps1" "$NOTES.json" "$NOTES.keep" "$NOTES.ch"' EXIT
+trap 'rm -f "$NOTES" "$NOTES.sh" "$NOTES.ps1" "$NOTES.ps1.lf" "$NOTES.json" "$NOTES.keep" "$NOTES.ch"' EXIT
 PREV=$(git describe --tags --abbrev=0 "v$VERSION^" 2>/dev/null || true)
 {
 	printf '# Kild %s\n\n' "$VERSION"
@@ -142,11 +142,14 @@ if [ "$CHANNEL" = stable ]; then
 	grep -q "^DEFAULT_BASE_URL=$URL # kild-release: base\$" "$NOTES.sh" || die "could not point install.sh at $URL: its 'kild-release: base' line changed."
 	sh -n "$NOTES.sh" || die "the rewritten install.sh does not parse."
 	put "$NOTES.sh" install.sh "$FRESH" "text/x-shellscript; charset=utf-8"
-	# install.ps1 (Windows CLI): the same two lines, in PowerShell.
+	# install.ps1 (Windows CLI): the same two lines, in PowerShell. The checkout has CRLF
+	# (.gitattributes), which would hide the lines from the $-anchored patterns: edit it as LF.
+	tr -d '\r' <scripts/install.ps1 >"$NOTES.ps1.lf"
 	sed -e "s|^\( *\$DefaultBase = \)'[^']*' # kild-release: base\$|\1'$URL' # kild-release: base|" \
 		-e "s|^\( *\$ScriptUrl = \)'[^']*' # kild-release: script\$|\1'$URL/install.ps1' # kild-release: script|" \
-		scripts/install.ps1 >"$NOTES.ps1"
+		<"$NOTES.ps1.lf" >"$NOTES.ps1"
 	grep -q "DefaultBase = '$URL' # kild-release: base\$" "$NOTES.ps1" || die "could not point install.ps1 at $URL: its 'kild-release: base' line changed."
+	sed -i 's/$/\r/' "$NOTES.ps1" # back to CRLF, as .gitattributes keeps .ps1 files
 	put "$NOTES.ps1" install.ps1 "$FRESH" "text/plain; charset=utf-8"
 fi
 

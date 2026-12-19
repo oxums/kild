@@ -216,6 +216,13 @@ export type Action = {
     type: 'block' | 'redirect' | 'respond' | 'rewrite' | 'headers' | 'cache' | 'route';
 };
 
+export type AddInBody = {
+    /**
+     * Time to add to its extra time, e.g. 600 for 10 minutes.
+     */
+    seconds: number;
+};
+
 export type AddressChoice = {
     label: string;
     /**
@@ -1006,6 +1013,80 @@ export type CacheUsage = {
     maxAgeMs: number;
     nextPrune?: string;
     projects: Array<CacheProjectUsage> | null;
+};
+
+export type CanvasGroup = {
+    /**
+     * #rrggbb; empty: the first colour of the palette setting ui.canvas.group.colors.
+     */
+    color?: string;
+    createdBy?: string;
+    /**
+     * Height.
+     */
+    h: number;
+    /**
+     * Shown before the title; empty for none.
+     */
+    icon?: Icon;
+    /**
+     * group_… id.
+     */
+    id: string;
+    /**
+     * Shown in the box's header.
+     */
+    title: string;
+    updatedAt?: string;
+    updatedBy?: string;
+    /**
+     * Width.
+     */
+    w: number;
+    /**
+     * Left edge on the canvas, in canvas units (the same space as node positions).
+     */
+    x: number;
+    /**
+     * Top edge.
+     */
+    y: number;
+};
+
+export type CanvasGroupInput = {
+    /**
+     * #rrggbb, or empty for the palette's first colour.
+     */
+    color?: string;
+    h: number;
+    icon?: Icon;
+    /**
+     * Default: Group.
+     */
+    title?: string;
+    w: number;
+    x: number;
+    y: number;
+};
+
+export type CanvasGroupPatch = {
+    color?: string;
+    h?: number;
+    /**
+     * An empty icon ({}) removes it.
+     */
+    icon?: Icon;
+    title?: string;
+    w?: number;
+    x?: number;
+    y?: number;
+};
+
+export type CanvasGroupRect = {
+    h?: number;
+    w?: number;
+    x: number;
+    y: number;
 };
 
 export type CanvasNote = {
@@ -5404,6 +5485,15 @@ export type LayoutInBody = {
     };
 };
 
+export type LayoutInBody1 = {
+    /**
+     * Group id → new place (and size).
+     */
+    groups: {
+        [key: string]: CanvasGroupRect;
+    };
+};
+
 export type Lifetime = {
     /**
      * What happens on expiry. sleep keeps everything and can be undone; delete removes the environment.
@@ -5578,6 +5668,10 @@ export type ListOutBody7 = {
 
 export type ListOutBody8 = {
     items: Array<CanvasNote> | null;
+};
+
+export type ListOutBody9 = {
+    items: Array<CanvasGroup> | null;
 };
 
 export type ListQueueMessageView = {
@@ -8739,6 +8833,10 @@ export type Sandbox = {
      */
     backend: string;
     /**
+     * How long its start took in milliseconds, not counting the image pull (pullMs). Absent while it starts, when it failed to start, and for sandboxes started before Kild measured it. Resume does not change it.
+     */
+    bootMs?: number;
+    /**
      * Its backend can pause, resume and snapshot it.
      */
     canCheckpoint: boolean;
@@ -8777,11 +8875,23 @@ export type Sandbox = {
      */
     ports?: Array<SandboxPort> | null;
     projectId: string;
+    /**
+     * While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.<id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral).
+     */
+    pull?: PullState;
+    /**
+     * How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls.
+     */
+    pullMs?: number;
     state: 'creating' | 'running' | 'pausing' | 'paused' | 'resuming' | 'stopped' | 'failed';
     /**
-     * When sandbox.timeout_action happens unless setTimeout moves it.
+     * When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at.
      */
     timeoutAt: string;
+    /**
+     * Its timeout: base and extra time left, and whether they run down (D151).
+     */
+    timer?: Timer;
     updatedAt: string;
 };
 
@@ -10459,11 +10569,66 @@ export type TierInfo = {
     title: string;
 };
 
+export type TimeAdded = {
+    /**
+     * What was added: less than asked when clipped.
+     */
+    addedMs: number;
+    /**
+     * sandbox.extra_max cut it short: its extra time is at the most allowed.
+     */
+    clipped: boolean;
+    /**
+     * Time left now (base + extra).
+     */
+    leftMs: number;
+    /**
+     * sandbox.extra_max here.
+     */
+    maxMs: number;
+    sandbox: Sandbox;
+};
+
 export type TimeoutInBody = {
     /**
-     * From now. 0: sandbox.timeout.
+     * Its new base length (timer.baseMs), refilled now. 0: on resume, keep its base length; on timeout, sandbox.timeout.
      */
     timeoutSeconds?: number;
+};
+
+export type Timer = {
+    /**
+     * When these were measured. While ticking, subtract the time since.
+     */
+    at: string;
+    /**
+     * Base time left. Refilled by POST keep_alive, every command, and the last terminal leaving.
+     */
+    baseLeftMs: number;
+    /**
+     * Its base length (sandbox.timeout, or what setTimeout or resume asked for): what activity refills baseLeftMs to.
+     */
+    baseMs: number;
+    /**
+     * Time added with POST timeout/add, used up before the base and never refilled; at most sandbox.extra_max.
+     */
+    extraLeftMs: number;
+    /**
+     * While held: when the hold ends by itself unless a request touches the sandbox first (its last request + sandbox.hold_idle).
+     */
+    holdEndsAt?: string;
+    /**
+     * sandbox.hold_idle here: how long a hold lasts without requests.
+     */
+    holdIdleMs: number;
+    /**
+     * baseLeftMs + extraLeftMs: what is left as of at.
+     */
+    leftMs: number;
+    /**
+     * ticking: its time runs down, extra first, then base. terminal: a terminal or SSH session is attached and nothing runs down; when the last one leaves the base refills. held: POST /v1/sandboxes/{id}/hold stopped it (see holdEndsAt). off: it is paused, pausing or resuming.
+     */
+    state: 'ticking' | 'terminal' | 'held' | 'off';
 };
 
 export type Token = {
@@ -16992,6 +17157,146 @@ export type PutGatesResponses = {
 };
 
 export type PutGatesResponse = PutGatesResponses[keyof PutGatesResponses];
+
+export type ListGroupsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/groups';
+};
+
+export type ListGroupsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListGroupsError = ListGroupsErrors[keyof ListGroupsErrors];
+
+export type ListGroupsResponses = {
+    /**
+     * OK
+     */
+    200: ListOutBody9;
+};
+
+export type ListGroupsResponse = ListGroupsResponses[keyof ListGroupsResponses];
+
+export type CreateGroupData = {
+    body: CanvasGroupInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/groups';
+};
+
+export type CreateGroupErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateGroupError = CreateGroupErrors[keyof CreateGroupErrors];
+
+export type CreateGroupResponses = {
+    /**
+     * Created
+     */
+    201: CanvasGroup;
+};
+
+export type CreateGroupResponse = CreateGroupResponses[keyof CreateGroupResponses];
+
+export type MoveGroupsData = {
+    body: LayoutInBody1;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/groups/layout';
+};
+
+export type MoveGroupsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MoveGroupsError = MoveGroupsErrors[keyof MoveGroupsErrors];
+
+export type MoveGroupsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type MoveGroupsResponse = MoveGroupsResponses[keyof MoveGroupsResponses];
+
+export type DeleteGroupData = {
+    body?: never;
+    path: {
+        id: string;
+        groupId: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/groups/{groupId}';
+};
+
+export type DeleteGroupErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteGroupError = DeleteGroupErrors[keyof DeleteGroupErrors];
+
+export type DeleteGroupResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteGroupResponse = DeleteGroupResponses[keyof DeleteGroupResponses];
+
+export type UpdateGroupData = {
+    body: CanvasGroupPatch;
+    path: {
+        id: string;
+        groupId: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/groups/{groupId}';
+};
+
+export type UpdateGroupErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateGroupError = UpdateGroupErrors[keyof UpdateGroupErrors];
+
+export type UpdateGroupResponses = {
+    /**
+     * OK
+     */
+    200: CanvasGroup;
+};
+
+export type UpdateGroupResponse = UpdateGroupResponses[keyof UpdateGroupResponses];
 
 export type ListHistoryData = {
     body?: never;
@@ -25042,6 +25347,96 @@ export type ExecSandboxStreamResponses = {
 
 export type ExecSandboxStreamResponse = ExecSandboxStreamResponses[keyof ExecSandboxStreamResponses];
 
+export type ReleaseSandboxData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/hold';
+};
+
+export type ReleaseSandboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ReleaseSandboxError = ReleaseSandboxErrors[keyof ReleaseSandboxErrors];
+
+export type ReleaseSandboxResponses = {
+    /**
+     * OK
+     */
+    200: Sandbox;
+};
+
+export type ReleaseSandboxResponse = ReleaseSandboxResponses[keyof ReleaseSandboxResponses];
+
+export type HoldSandboxData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/hold';
+};
+
+export type HoldSandboxErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type HoldSandboxError = HoldSandboxErrors[keyof HoldSandboxErrors];
+
+export type HoldSandboxResponses = {
+    /**
+     * OK
+     */
+    200: Sandbox;
+};
+
+export type HoldSandboxResponse = HoldSandboxResponses[keyof HoldSandboxResponses];
+
+export type KeepSandboxAliveData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/keep_alive';
+};
+
+export type KeepSandboxAliveErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type KeepSandboxAliveError = KeepSandboxAliveErrors[keyof KeepSandboxAliveErrors];
+
+export type KeepSandboxAliveResponses = {
+    /**
+     * OK
+     */
+    200: Sandbox;
+};
+
+export type KeepSandboxAliveResponse = KeepSandboxAliveResponses[keyof KeepSandboxAliveResponses];
+
 export type SandboxMetricsData = {
     body?: never;
     path: {
@@ -25319,6 +25714,33 @@ export type SetSandboxTimeoutResponses = {
 };
 
 export type SetSandboxTimeoutResponse = SetSandboxTimeoutResponses[keyof SetSandboxTimeoutResponses];
+
+export type AddSandboxTimeData = {
+    body: AddInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/timeout/add';
+};
+
+export type AddSandboxTimeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AddSandboxTimeError = AddSandboxTimeErrors[keyof AddSandboxTimeErrors];
+
+export type AddSandboxTimeResponses = {
+    /**
+     * OK
+     */
+    200: TimeAdded;
+};
+
+export type AddSandboxTimeResponse = AddSandboxTimeResponses[keyof AddSandboxTimeResponses];
 
 export type CancelScheduleData = {
     body?: never;

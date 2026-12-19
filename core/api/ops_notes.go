@@ -196,23 +196,6 @@ func (s *Server) registerNotes() {
 			return out, nil
 		})
 
-	// write runs fn in one transaction with the project's environments, for the events.
-	write := func(ctx context.Context, envID string, fn func(tx store.Tx, e *domain.Environment, envs []*domain.Environment, actor string) error) error {
-		p, err := me(ctx)
-		if err != nil {
-			return err
-		}
-		e, _, err := s.Authz.Env(ctx, p, authz.Edit, envID)
-		if err != nil {
-			return err
-		}
-		envs, err := s.st.ListEnvironments(ctx, e.ProjectID)
-		if err != nil {
-			return err
-		}
-		return s.st.Tx(ctx, func(tx store.Tx) error { return fn(tx, e, envs, p.UserID()) })
-	}
-
 	type createIn struct {
 		ID   string `path:"id"`
 		Body CanvasNoteInput
@@ -224,7 +207,7 @@ func (s *Server) registerNotes() {
 		Summary: "Add a note", Description: "Adds a Markdown note to the canvas. Never creates a revision. At most limits.canvas.notes per project.", DefaultStatus: http.StatusCreated},
 		func(ctx context.Context, in *createIn) (*noteOut, error) {
 			var out *CanvasNote
-			err := write(ctx, in.ID, func(tx store.Tx, e *domain.Environment, envs []*domain.Environment, actor string) error {
+			err := s.canvasWrite(ctx, in.ID, func(tx store.Tx, e *domain.Environment, envs []*domain.Environment, actor string) error {
 				max := setNotesMax.Get(s.cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: e.ProjectID}})
 				have, err := s.notesOf(ctx, tx, e.ProjectID)
 				if err != nil {
@@ -271,7 +254,7 @@ func (s *Server) registerNotes() {
 		Summary: "Edit a note", Description: "Changes a note's text, colour, place or size. Fields left out stay as they are."},
 		func(ctx context.Context, in *patchIn) (*noteOut, error) {
 			var out *CanvasNote
-			err := write(ctx, in.ID, func(tx store.Tx, e *domain.Environment, envs []*domain.Environment, actor string) error {
+			err := s.canvasWrite(ctx, in.ID, func(tx store.Tx, e *domain.Environment, envs []*domain.Environment, actor string) error {
 				r, d, err := noteRecord(ctx, tx, e.ProjectID, in.NoteID)
 				if err != nil {
 					return err
@@ -319,7 +302,7 @@ func (s *Server) registerNotes() {
 	huma.Register(s.api, huma.Operation{OperationID: "move-notes", Method: http.MethodPut, Path: "/v1/environments/{id}/notes/layout", Tags: tags,
 		Summary: "Move notes", Description: "Moves (and resizes) several notes in one transaction, as when a selection of nodes and notes is dragged. Unknown ids fail the whole request.", DefaultStatus: http.StatusNoContent},
 		func(ctx context.Context, in *layoutIn) (*empty, error) {
-			err := write(ctx, in.ID, func(tx store.Tx, e *domain.Environment, envs []*domain.Environment, actor string) error {
+			err := s.canvasWrite(ctx, in.ID, func(tx store.Tx, e *domain.Environment, envs []*domain.Environment, actor string) error {
 				for id, rect := range in.Body.Notes {
 					r, d, err := noteRecord(ctx, tx, e.ProjectID, id)
 					if err != nil {
@@ -360,7 +343,7 @@ func (s *Server) registerNotes() {
 	huma.Register(s.api, huma.Operation{OperationID: "delete-note", Method: http.MethodDelete, Path: "/v1/environments/{id}/notes/{noteId}", Tags: tags,
 		Summary: "Delete a note", Description: "Removes the note from the canvas of every environment in the project.", DefaultStatus: http.StatusNoContent},
 		func(ctx context.Context, in *delIn) (*empty, error) {
-			err := write(ctx, in.ID, func(tx store.Tx, e *domain.Environment, envs []*domain.Environment, _ string) error {
+			err := s.canvasWrite(ctx, in.ID, func(tx store.Tx, e *domain.Environment, envs []*domain.Environment, _ string) error {
 				if _, _, err := noteRecord(ctx, tx, e.ProjectID, in.NoteID); err != nil {
 					return err
 				}
@@ -374,4 +357,22 @@ func (s *Server) registerNotes() {
 			}
 			return nil, s.fail(err)
 		})
+}
+
+// canvasWrite runs fn in one transaction with the project's environments, for
+// the live events of canvas layout (notes, groups).
+func (s *Server) canvasWrite(ctx context.Context, envID string, fn func(tx store.Tx, e *domain.Environment, envs []*domain.Environment, actor string) error) error {
+	p, err := me(ctx)
+	if err != nil {
+		return err
+	}
+	e, _, err := s.Authz.Env(ctx, p, authz.Edit, envID)
+	if err != nil {
+		return err
+	}
+	envs, err := s.st.ListEnvironments(ctx, e.ProjectID)
+	if err != nil {
+		return err
+	}
+	return s.st.Tx(ctx, func(tx store.Tx) error { return fn(tx, e, envs, p.UserID()) })
 }

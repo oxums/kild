@@ -9,6 +9,7 @@
 //   project.<id>                environments, project config
 //   env.<id>                    resources, revisions, changesets, deployments, status   (logged, resumable)
 //                               and "deployment.pull" image pull progress               (ephemeral)
+//                               and "sandbox.pull" a starting sandbox's pull            (ephemeral)
 //   env.<id>.metrics            1 s metric samples for every resource in the environment (ephemeral)
 //   env.<id>.wires              1 s per-wire traffic for every wire in the environment   (ephemeral)
 //   resource.<id>.logs          log lines                                               (resumable by log seq)
@@ -781,6 +782,9 @@ export const StatusChangeSchema: GenMessage<StatusChange> = /*@__PURE__*/
  * deployment, ephemeral on env.<id>. Sent when its phase changes and at most
  * every deploy.pull.publish_interval while bytes move. GET /v1/deployments/{id}
  * returns the same state as "pull" (JSON, camelCase).
+ * A starting sandbox's pull is the same message with kind "sandbox.pull", id
+ * and resource_id the sandbox, deployment_id empty, at most every
+ * sandbox.pull.publish_interval; GET /v1/sandboxes/{id} returns it as "pull".
  *
  * @generated from message kild.live.v1.ImagePull
  */

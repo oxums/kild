@@ -9,6 +9,20 @@ sidebar:
 
 ## limits.canvas
 
+### `limits.canvas.groups`
+
+**Groups per project**
+
+How many groups a project's canvas can hold.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `200` |
+| Range | 1 – 10000 |
+| Scopes | instance, project |
+| Environment | `KILD_LIMITS_CANVAS_GROUPS` |
+
 ### `limits.canvas.note_chars`
 
 **Note length**

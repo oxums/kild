@@ -30,6 +30,8 @@ export interface CanvasApi {
   /** Opens the Add picker; `prefill` seeds the form ("Attach volume…" picks the service). */
   openAdd(mode?: AddMode, prefill?: Partial<Draft>): void;
   openReview(): void;
+  /** Every card (services, notes) with its rect on the canvas, for groups (D152). */
+  cards(): { id: string; rect: { x: number; y: number; w: number; h: number } }[];
 }
 
 let current: CanvasApi | null = null;

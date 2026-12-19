@@ -40,7 +40,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`image`](/reference/settings/image/) | 3 |
 | [`imports`](/reference/settings/imports/) | 2 |
 | [`jobs`](/reference/settings/jobs/) | 11 |
-| [`limits`](/reference/settings/limits/) | 5 |
+| [`limits`](/reference/settings/limits/) | 6 |
 | [`live`](/reference/settings/live/) | 20 |
 | [`logs`](/reference/settings/logs/) | 25 |
 | [`mcp`](/reference/settings/mcp/) | 5 |
@@ -56,7 +56,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`router`](/reference/settings/router/) | 23 |
 | [`runtime`](/reference/settings/runtime/) | 1 |
 | [`s3`](/reference/settings/s3/) | 31 |
-| [`sandbox`](/reference/settings/sandbox/) | 28 |
+| [`sandbox`](/reference/settings/sandbox/) | 32 |
 | [`server`](/reference/settings/server/) | 8 |
 | [`sources`](/reference/settings/sources/) | 5 |
 | [`sshgw`](/reference/settings/sshgw/) | 16 |
@@ -71,7 +71,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`terminal`](/reference/settings/terminal/) | 16 |
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 491 |
+| [`ui`](/reference/settings/ui/) | 505 |
 | [`update`](/reference/settings/update/) | 21 |
 | [`vars`](/reference/settings/vars/) | 1 |
 | [`volumes`](/reference/settings/volumes/) | 7 |

@@ -42,7 +42,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Buckets](/reference/api/buckets/) | 13 |
 | [Build cache](/reference/api/build-cache/) | 6 |
 | [Builds](/reference/api/builds/) | 5 |
-| [Canvas](/reference/api/canvas/) | 7 |
+| [Canvas](/reference/api/canvas/) | 12 |
 | [Certificates](/reference/api/certificates/) | 5 |
 | [Changes](/reference/api/changes/) | 5 |
 | [Coding](/reference/api/coding/) | 7 |
@@ -77,7 +77,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Registry cache](/reference/api/registry-cache/) | 5 |
 | [Resources](/reference/api/resources/) | 1 |
 | [Router](/reference/api/router/) | 11 |
-| [Sandboxes](/reference/api/sandboxes/) | 18 |
+| [Sandboxes](/reference/api/sandboxes/) | 22 |
 | [Security](/reference/api/security/) | 4 |
 | [Settings](/reference/api/settings/) | 4 |
 | [Setup](/reference/api/setup/) | 2 |
@@ -97,4 +97,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-504 operations in all.
+513 operations in all.

@@ -97,6 +97,17 @@ export interface SettingValues {
   "ui.canvas.grid_dot": number;
   "ui.canvas.grid_gap": number;
   "ui.canvas.grid_min_px": number;
+  "ui.canvas.group.border_opacity": number;
+  "ui.canvas.group.colors": string;
+  "ui.canvas.group.drag_body": boolean;
+  "ui.canvas.group.fill_opacity": number;
+  "ui.canvas.group.handle_size": number;
+  "ui.canvas.group.header_height": number;
+  "ui.canvas.group.height": number;
+  "ui.canvas.group.min_height": number;
+  "ui.canvas.group.min_width": number;
+  "ui.canvas.group.padding": number;
+  "ui.canvas.group.width": number;
   "ui.canvas.guides": boolean;
   "ui.canvas.guides.threshold": number;
   "ui.canvas.input.left_drag": "pan" | "select";
@@ -110,6 +121,8 @@ export interface SettingValues {
   "ui.canvas.keys.focus_left": string;
   "ui.canvas.keys.focus_right": string;
   "ui.canvas.keys.focus_up": string;
+  "ui.canvas.keys.group": string;
+  "ui.canvas.keys.ungroup": string;
   "ui.canvas.layout.gap_x": number;
   "ui.canvas.layout.gap_y": number;
   "ui.canvas.marquee.mode": "touch" | "enclose";
@@ -375,6 +388,7 @@ export interface SettingValues {
   "ui.publishing.kild_label": string;
   "ui.publishing.kild_poll": number;
   "ui.publishing.record_poll": number;
+  "ui.pull.bar_glide": number;
   "ui.pull.layers_open": boolean;
   "ui.pull.linger": number;
   "ui.router.cert_warn_days": number;
@@ -1906,6 +1920,170 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.canvas.group.border_opacity",
+    "kind": "float",
+    "default": 0.32,
+    "title": "Group border strength",
+    "description": "How much of the group's colour the outline takes.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 1,
+    "step": 0.01,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.group.colors",
+    "kind": "string",
+    "default": "Blue #6E8BFF, Violet #A78BFA, Pink #F472B6, Red #FF6B6B, Orange #FF9F43, Amber #FFC94D, Green #4ADE80, Teal #2DD4BF, Sky #4CC2FF, Grey #9CA3AF",
+    "title": "Group colours",
+    "description": "Swatches in a group's Colour menu, as \"Name #hex\" separated by commas. The first is the colour of a new group.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.group.drag_body",
+    "kind": "bool",
+    "default": true,
+    "title": "Drag groups by their body",
+    "description": "A drag anywhere in a group moves it with its cards. Off: only the header moves it, and dragging inside the box pans or selects like the empty canvas.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.canvas.group.fill_opacity",
+    "kind": "float",
+    "default": 0.07,
+    "title": "Group fill strength",
+    "description": "How much of the group's colour fills the box. Cards and wires stay readable above it.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 0.5,
+    "step": 0.01,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.group.handle_size",
+    "kind": "int",
+    "default": 10,
+    "title": "Group resize edge",
+    "description": "How far from a group's edge, on screen, a drag resizes it.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 4,
+    "max": 32,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.group.header_height",
+    "kind": "int",
+    "default": 40,
+    "title": "Group header height",
+    "description": "Height of the title row of a group box.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 24,
+    "max": 120,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.group.height",
+    "kind": "int",
+    "default": 360,
+    "title": "New group height",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 100,
+    "max": 4000,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.canvas.group.min_height",
+    "kind": "int",
+    "default": 120,
+    "title": "Smallest group height",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 60,
+    "max": 2000,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.group.min_width",
+    "kind": "int",
+    "default": 200,
+    "title": "Smallest group width",
+    "description": "Resizing stops here.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 80,
+    "max": 2000,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.group.padding",
+    "kind": "int",
+    "default": 32,
+    "title": "Group padding",
+    "description": "Space around the cards when a group is fitted to a selection. The header adds its height on top.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 400,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.canvas.group.width",
+    "kind": "int",
+    "default": 560,
+    "title": "New group width",
+    "description": "Size of an empty group added from the canvas menu. Drag an edge or corner to resize it.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 160,
+    "max": 4000,
+    "unit": "px",
+    "client": true
+  },
+  {
     "key": "ui.canvas.guides",
     "kind": "bool",
     "default": true,
@@ -2074,6 +2252,32 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "string",
     "default": "alt+arrowup",
     "title": "Focus service above",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.keys.group",
+    "kind": "string",
+    "default": "mod+g",
+    "title": "Group selection shortcut",
+    "description": "Puts the selected cards in a new group fitted around them. Empty turns it off.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.canvas.keys.ungroup",
+    "kind": "string",
+    "default": "mod+shift+g",
+    "title": "Ungroup shortcut",
+    "description": "Removes the selected group's box and selects its cards. Empty turns it off.",
     "group": "ui.canvas",
     "scopes": [
       "user"
@@ -6018,6 +6222,22 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.pull.bar_glide",
+    "kind": "duration",
+    "default": 500,
+    "title": "Pull bar glide",
+    "description": "How long a booting sandbox's progress square takes to glide to each new pull reading, at a steady pace so it keeps moving between readings. Best near sandbox.pull.publish_interval.",
+    "group": "ui.pull",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 10000,
+    "step": 50,
+    "unit": "ms",
+    "client": true
+  },
+  {
     "key": "ui.pull.layers_open",
     "kind": "bool",
     "default": false,
@@ -6157,9 +6377,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.sandboxes.extend_minutes",
     "kind": "string",
-    "default": "15, 60, 240",
-    "title": "Timeout extensions",
-    "description": "The choices of \"Extend timeout\" on a sandbox, in minutes from now (comma-separated).",
+    "default": "10, 60, 240",
+    "title": "Time to add",
+    "description": "The choices of \"Add time\" on a sandbox, in minutes added to its extra time (comma-separated). The first is the one-click button on its Info tab (\"Add 10 min\").",
     "group": "ui.sandboxes",
     "scopes": [
       "user"

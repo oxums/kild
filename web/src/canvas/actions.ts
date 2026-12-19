@@ -11,7 +11,6 @@ import {
   Expand,
   FileStack,
   Focus,
-  Group,
   HardDrive,
   History,
   Keyboard,
@@ -66,7 +65,6 @@ import { composeIn } from "@/panel/files/menus";
 import { fixPermissions, permsBlocked } from "@/panel/volume-perms";
 
 const P2 = "Arrives in P2";
-const P2b = "Arrives in P2b";
 
 const env = (c: ActionCtx) => c.envId ?? canvasHandle.get()?.envId ?? "";
 const canvas = () => canvasHandle.get();
@@ -165,7 +163,7 @@ const actions: Action[] = [
     keywords: ["grid"],
     run: () => void writeSetting("ui.canvas.snap", !getSetting("ui.canvas.snap")),
   },
-  // canvas.addNote is in notes-actions.ts, canvas.export in export-actions.ts (P2b).
+  // canvas.addNote is in notes-actions.ts, canvas.export in export-actions.ts (P2b), canvas.addGroup and service.group in groups-actions.ts (D152).
   {
     id: "canvas.review",
     title: "Review staged changes",
@@ -292,7 +290,6 @@ const actions: Action[] = [
     run: (c) => setCopied(c.targets),
   },
   { id: "service.copyToEnv", title: "Copy to environment…", group: "Service", icon: PackageOpen, disabled: () => P2, run: () => {} },
-  { id: "service.group", title: "Group", group: "Service", icon: Group, disabled: () => P2b, run: () => {} },
   {
     id: "service.attachVolume",
     title: "Attach volume…",

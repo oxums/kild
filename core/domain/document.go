@@ -60,6 +60,10 @@ func IsHexColor(s string) bool {
 	return true
 }
 
+// Valid reports whether the icon is empty or has a known kind and a value,
+// with an optional #rrggbb colour.
+func (i Icon) Valid() bool { return i.valid() }
+
 func (i Icon) valid() bool {
 	if i.Color != "" && !IsHexColor(i.Color) {
 		return false

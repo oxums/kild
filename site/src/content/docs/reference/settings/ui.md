@@ -1689,6 +1689,161 @@ Zoomed out, grid dots closer than this merge into a coarser grid.
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_GRID_MIN_PX` |
 
+### `ui.canvas.group.border_opacity`
+
+**Group border strength** · _advanced, visible to the dashboard_
+
+How much of the group's colour the outline takes.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0.32` |
+| Range | 0 – 1 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_BORDER_OPACITY` |
+
+### `ui.canvas.group.colors`
+
+**Group colours** · _advanced, visible to the dashboard_
+
+Swatches in a group's Colour menu, as "Name #hex" separated by commas. The first is the colour of a new group.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"Blue #6E8BFF, Violet #A78BFA, Pink #F472B6, Red #FF6B6B, Orange #FF9F43, Amber #FFC94D, Green #4ADE80, Teal #2DD4BF, Sky #4CC2FF, Grey #9CA3AF"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_COLORS` |
+
+### `ui.canvas.group.drag_body`
+
+**Drag groups by their body** · _visible to the dashboard_
+
+A drag anywhere in a group moves it with its cards. Off: only the header moves it, and dragging inside the box pans or selects like the empty canvas.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_DRAG_BODY` |
+
+### `ui.canvas.group.fill_opacity`
+
+**Group fill strength** · _advanced, visible to the dashboard_
+
+How much of the group's colour fills the box. Cards and wires stay readable above it.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0.07` |
+| Range | 0 – 0.5 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_FILL_OPACITY` |
+
+### `ui.canvas.group.handle_size`
+
+**Group resize edge** · _advanced, visible to the dashboard_
+
+How far from a group's edge, on screen, a drag resizes it.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Unit | px |
+| Range | 4 – 32 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_HANDLE_SIZE` |
+
+### `ui.canvas.group.header_height`
+
+**Group header height** · _advanced, visible to the dashboard_
+
+Height of the title row of a group box.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `40` |
+| Unit | px |
+| Range | 24 – 120 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_HEADER_HEIGHT` |
+
+### `ui.canvas.group.height`
+
+**New group height** · _visible to the dashboard_
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `360` |
+| Unit | px |
+| Range | 100 – 4000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_HEIGHT` |
+
+### `ui.canvas.group.min_height`
+
+**Smallest group height** · _advanced, visible to the dashboard_
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `120` |
+| Unit | px |
+| Range | 60 – 2000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_MIN_HEIGHT` |
+
+### `ui.canvas.group.min_width`
+
+**Smallest group width** · _advanced, visible to the dashboard_
+
+Resizing stops here.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `200` |
+| Unit | px |
+| Range | 80 – 2000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_MIN_WIDTH` |
+
+### `ui.canvas.group.padding`
+
+**Group padding** · _visible to the dashboard_
+
+Space around the cards when a group is fitted to a selection. The header adds its height on top.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `32` |
+| Unit | px |
+| Range | 0 – 400 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_PADDING` |
+
+### `ui.canvas.group.width`
+
+**New group width** · _visible to the dashboard_
+
+Size of an empty group added from the canvas menu. Drag an edge or corner to resize it.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `560` |
+| Unit | px |
+| Range | 160 – 4000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_WIDTH` |
+
 ### `ui.canvas.guides`
 
 **Smart guides** · _visible to the dashboard_
@@ -1855,6 +2010,32 @@ Moves focus and selection to the nearest service in that direction.
 | Default | `"alt+arrowup"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_KEYS_FOCUS_UP` |
+
+### `ui.canvas.keys.group`
+
+**Group selection shortcut** · _advanced, visible to the dashboard_
+
+Puts the selected cards in a new group fitted around them. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"mod+g"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_KEYS_GROUP` |
+
+### `ui.canvas.keys.ungroup`
+
+**Ungroup shortcut** · _advanced, visible to the dashboard_
+
+Removes the selected group's box and selects its cards. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"mod+shift+g"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_KEYS_UNGROUP` |
 
 ### `ui.canvas.layout.gap_x`
 
@@ -5551,6 +5732,21 @@ While a DNS-free Cloudflare Tunnel's * record is missing or points elsewhere, ho
 
 ## ui.pull
 
+### `ui.pull.bar_glide`
+
+**Pull bar glide** · _visible to the dashboard_
+
+How long a booting sandbox's progress square takes to glide to each new pull reading, at a steady pace so it keeps moving between readings. Best near sandbox.pull.publish_interval.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `500` |
+| Unit | ms |
+| Range | 0 – 10000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_PULL_BAR_GLIDE` |
+
 ### `ui.pull.layers_open`
 
 **Show pull layers** · _visible to the dashboard_
@@ -5687,14 +5883,14 @@ The tab a sandbox opens on.
 
 ### `ui.sandboxes.extend_minutes`
 
-**Timeout extensions** · _visible to the dashboard_
+**Time to add** · _visible to the dashboard_
 
-The choices of "Extend timeout" on a sandbox, in minutes from now (comma-separated).
+The choices of "Add time" on a sandbox, in minutes added to its extra time (comma-separated). The first is the one-click button on its Info tab ("Add 10 min").
 
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"15, 60, 240"` |
+| Default | `"10, 60, 240"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SANDBOXES_EXTEND_MINUTES` |
 

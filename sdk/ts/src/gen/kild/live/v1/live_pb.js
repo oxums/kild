@@ -9,6 +9,7 @@
 //   project.<id>                environments, project config
 //   env.<id>                    resources, revisions, changesets, deployments, status   (logged, resumable)
 //                               and "deployment.pull" image pull progress               (ephemeral)
+//                               and "sandbox.pull" a starting sandbox's pull            (ephemeral)
 //   env.<id>.metrics            1 s metric samples for every resource in the environment (ephemeral)
 //   env.<id>.wires              1 s per-wire traffic for every wire in the environment   (ephemeral)
 //   resource.<id>.logs          log lines                                               (resumable by log seq)

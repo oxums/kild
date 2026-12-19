@@ -45,6 +45,8 @@ import { multiMenu, nodeMenu, paneMenu, volumeMenu } from "./menus";
 import { NodeIcon } from "./NodeIcon";
 import { NoteCard } from "./NoteCard";
 import { ExportDialog } from "./ExportDialog";
+import { GroupLayer, type GroupMove } from "./GroupLayer";
+import { flushGroupMoves, moveGroups, selectedGroup, useGroupsLive } from "./groups";
 import { flushNoteMoves, isNoteId, moveNotes, notesOf, notesQuery, setSelectedNotes, startNoteEdit, useNotesLive } from "./notes";
 import { noteMenu } from "./notes-actions";
 import type { Note } from "./notes-api";
@@ -128,6 +130,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   const noteStructure = useQuery({ ...notesQuery(envId), select: noteStructureOf });
   const noteKey = noteStructure.data ?? "";
   useNotesLive(envId);
+  useGroupsLive(envId);
   const wires = useQuery({ ...envQuery(envId), select: wiresOf }).data ?? [];
   const minimap = useSetting("ui.canvas.minimap");
   const nodeW = useSetting("ui.canvas.node.width");
@@ -165,8 +168,16 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   useLayoutEffect(() => {
     store.setSelected(selKey ? selKey.split(",") : []);
     setSelectedNotes(selKey ? selKey.split(",").filter(isNoteId) : []);
+    // Selecting cards hands the palette's subject back from a clicked group to them.
+    if (selKey) selectedGroup.set(null);
   }, [store, selKey]);
-  useEffect(() => () => setSelectedNotes([]), []);
+  useEffect(
+    () => () => {
+      setSelectedNotes([]);
+      selectedGroup.set(null);
+    },
+    [],
+  );
 
   useEffect(() => {
     setReducedMotion(reduce);
@@ -283,6 +294,23 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   const rememberMove = (label: string, before: Positions, after: Positions) =>
     pushUndo({ label, undo: () => springPositions(before), redo: () => springPositions(after) });
 
+  /** A group box was dragged with its cards (and the boxes inside it): saved, and undone, as one step. */
+  const groupMoved = (m: GroupMove) => {
+    savePlaces(m.cards.after);
+    moveGroups(envId, m.groups.after);
+    pushUndo({
+      label: "Moved a group",
+      undo: () => {
+        moveGroups(envId, m.groups.before);
+        return springPositions(m.cards.before);
+      },
+      redo: () => {
+        moveGroups(envId, m.groups.after);
+        return springPositions(m.cards.after);
+      },
+    });
+  };
+
   const movedLabel = (ids: string[]) => {
     const notes = ids.filter(isNoteId).length;
     if (notes === ids.length) return notes === 1 ? "Moved a note" : `Moved ${notes} notes`;
@@ -364,6 +392,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         setAddMode(mode);
       },
       openReview: () => setReview(true),
+      cards: () => [...store.rects()],
     });
     return () => canvasHandle.set(null);
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- callbacks read refs and the store
@@ -374,6 +403,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
     () => () => {
       ops.flushPositions();
       flushNoteMoves();
+      flushGroupMoves();
     },
     [],
   );
@@ -399,7 +429,10 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
       <Surface
         store={store}
         reduce={reduce}
-        onSelect={(ids) => latest.current.onSelectionChange(ids)}
+        onSelect={(ids) => {
+          selectedGroup.set(null);
+          latest.current.onSelectionChange(ids);
+        }}
         onOpen={(id) => (isNoteId(id) ? startNoteEdit(id) : onOpenResource(id))}
         onNodeMenu={(e, id) => {
           const sel = latest.current.selection;
@@ -422,7 +455,12 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         }}
         canDrop={(dragged, over) => isFreeVolume(envId, dragged) && !ops.cannotAttach(envId, over)}
         onDrop={(dragged, over) => void ops.attachVolume(envId, over, dragged).then(() => pulse(over, latest.current.reduce))}
-        underlay={<WireLayer store={store} wires={wires} />}
+        underlay={
+          <>
+            <GroupLayer envId={envId} store={store} onMoved={groupMoved} onPick={() => select([])} />
+            <WireLayer store={store} wires={wires} />
+          </>
+        }
         overlay={<WireBubble store={store} nameOf={(id) => ops.resourceOf(envId, id)?.name ?? id} />}
         hud={<AnimatePresence>{minimap && <Minimap key="mm" store={store} />}</AnimatePresence>}
       >

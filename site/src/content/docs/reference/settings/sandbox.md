@@ -161,6 +161,40 @@ How long a command may run when the request sets no timeoutMs. 0: no limit.
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_EXEC_TIMEOUT` |
 
+## sandbox.extra_max
+
+### `sandbox.extra_max`
+
+**Most added time**
+
+The most extra time a sandbox can hold from timeout/add ("Add 10 min"); adding past it is cut to it, and the answer says so.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `86400000` |
+| Unit | ms |
+| Range | 0 – 3.1536e+10 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_SANDBOX_EXTRA_MAX` |
+
+## sandbox.hold_idle
+
+### `sandbox.hold_idle`
+
+**Hold without requests**
+
+A held sandbox's time does not run down; when no request touches it for this long, the hold ends by itself and its time runs down again from where it was.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3600000` |
+| Unit | ms |
+| Range | 10000 – 2.592e+09 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_SANDBOX_HOLD_IDLE` |
+
 ## sandbox.image
 
 ### `sandbox.image`
@@ -330,6 +364,38 @@ private: a request needs the sandbox's access token (the X-Kild-Access-Token hea
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_SANDBOX_PORTS_VISIBILITY` |
 
+## sandbox.pull
+
+### `sandbox.pull.publish_interval`
+
+**Pull progress interval** · _advanced_
+
+While a starting sandbox pulls its image, how often its progress (bytes, speed, time left) is sent to the people watching. Phase changes are sent at once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `500` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_SANDBOX_PULL_PUBLISH_INTERVAL` |
+
+### `sandbox.pull.speed_window`
+
+**Pull speed smoothing** · _advanced_
+
+Time constant of the moving average behind a sandbox pull's speed and time left: longer is steadier, shorter follows changes faster.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 500 – 120000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_SANDBOX_PULL_SPEED_WINDOW` |
+
 ## sandbox.reap_interval
 
 ### `sandbox.reap_interval`
@@ -401,12 +467,12 @@ How often a starting sandbox is checked until it runs.
 
 **Default timeout**
 
-How long a sandbox lives after it is created or resumed, unless the request or setTimeout says otherwise. Then sandbox.timeout_action happens.
+A sandbox's base time: how long it lives without activity, unless the create, resume or setTimeout request asks for another length. A command, keep_alive or its last terminal leaving refills it; time added with timeout/add is used up first and never refilled. Nothing runs down while a terminal is attached or it is held. At 0, sandbox.timeout_action happens.
 
 | | |
 |---|---|
 | Type | `duration` (milliseconds) |
-| Default | `3600000` |
+| Default | `1200000` |
 | Unit | ms |
 | Range | 10000 – 2.592e+09 |
 | Scopes | instance, workspace, project, environment |

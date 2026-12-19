@@ -35,20 +35,11 @@ func clientFlags(c *cobra.Command) *cobra.Command {
 	f := c.Flags()
 	f.StringVar(&cf.server, "server", "", "Kild server URL, e.g. https://kild.example.com; env KILD_URL")
 	f.StringVar(&cf.token, "token", "", "API token (kild_pat_…) instead of the saved one; env KILD_TOKEN")
-	f.StringVar(&cf.profile, "profile", "", "saved login to use (see kild context); env KILD_PROFILE")
+	f.StringVar(&cf.profile, "profile", "", "old name of --instance; env KILD_PROFILE")
+	_ = f.MarkHidden("profile")
 	f.StringVar(&cf.caFile, "ca-file", "", "PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE")
 	f.BoolVar(&cf.insecure, "insecure", false, "skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file)")
 	f.DurationVar(&cf.timeout, "timeout", 30*time.Second, "how long one request may take; env KILD_TIMEOUT")
-	_ = c.RegisterFlagCompletionFunc("profile", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
-		cfg, _ := loadConfig()
-		var out []string
-		if cfg != nil {
-			for n, p := range cfg.Profiles {
-				out = append(out, n+"\t"+p.Server)
-			}
-		}
-		return out, cobra.ShellCompDirectiveNoFileComp
-	})
 	return c
 }
 
@@ -56,31 +47,36 @@ func clientFlags(c *cobra.Command) *cobra.Command {
 type apiClient struct {
 	base     *url.URL
 	token    string
-	tokenEnv bool // the token came from --token or KILD_TOKEN, not the profile
+	tokenEnv bool // the token came from --token or KILD_TOKEN, not the saved instance
 	hc       *http.Client
 	timeout  time.Duration
-	name     string // profile name
-	prof     *profile
+	name     string    // the instance ID ("" for a bare --server)
+	prof     *instance // the linked instance (nil for a bare --server); a local install not signed in to has no token
 	cfg      *cliConfig
 }
 
-var errNotSignedIn = &cliError{What: "Not signed in", Why: "There is no saved login for this profile and no KILD_TOKEN.",
-	Fix: "Sign in (or set KILD_URL and KILD_TOKEN):", Cmd: "kild login https://your-kild-server", Code: "not_signed_in"}
+var errNotSignedIn = &cliError{What: "No instance is linked", Why: "This CLI has no linked Kild instance, and KILD_URL is not set.",
+	Fix: "Link one (a browser sign-in; or set KILD_URL and KILD_TOKEN in CI):", Cmd: "kild link https://your-kild-server", Code: "not_signed_in"}
 
-// newClient builds a client from flags, env and the profile. needAuth: a token is required.
+// lastClient is the client newClient built last: renewSavedToken renews its token.
+var lastClient *apiClient
+
+// newClient builds a client for the instance this command targets (pickInstance,
+// cli_instances.go), or --server/KILD_URL. needAuth: a token is required.
 func newClient(cmd *cobra.Command, needAuth bool) (*apiClient, error) {
 	cfg, err := loadConfig()
 	if err != nil {
 		return nil, err
 	}
-	c := &apiClient{cfg: cfg, name: cfg.profileName(cmd), timeout: cf.timeout}
-	c.prof = cfg.Profiles[c.name]
+	c := &apiClient{cfg: cfg, timeout: cf.timeout}
 	server := cf.server
-	if server == "" && c.prof != nil {
-		server = c.prof.Server
-	}
-	if server == "" {
-		return nil, errNotSignedIn
+	if server != "" {
+		c.name, c.prof = cfg.byURL(server)
+	} else {
+		if c.name, c.prof, err = pickInstance(cmd, cfg); err != nil {
+			return nil, err
+		}
+		server = c.prof.URL
 	}
 	if c.base, err = parseServer(server); err != nil {
 		return nil, err
@@ -88,32 +84,50 @@ func newClient(cmd *cobra.Command, needAuth bool) (*apiClient, error) {
 	switch {
 	case cf.token != "":
 		c.token, c.tokenEnv = cf.token, true
-	case c.prof != nil && sameServer(c.prof.Server, c.base.String()):
+	case c.prof != nil && sameServer(c.prof.URL, c.base.String()):
 		c.token = c.prof.Token // never send a saved token to a different server
 	}
 	if err := c.autoExchange(cmd.Context()); err != nil { // CI: KILD_TRUST_ID + an OIDC token (tokens_exchange.go)
 		return nil, err
 	}
 	if needAuth && c.token == "" {
-		return nil, errNotSignedIn
+		if c.prof == nil {
+			return nil, &cliError{What: "Not signed in to " + c.base.Host, Why: "No linked instance is at " + c.base.String() + " and KILD_TOKEN is not set.",
+				Fix: "Link it (or set KILD_TOKEN):", Cmd: "kild link " + c.base.String(), Code: "not_signed_in"}
+		}
+		return nil, &cliError{What: "Not signed in to " + c.name, Why: c.name + " (" + c.base.String() + ") has no saved token: you signed out, or never signed in.",
+			Fix: "Sign in:", Cmd: "kild login " + c.name, Code: "not_signed_in"}
 	}
-	tlsCfg, err := c.tlsConfig()
-	if err != nil {
+	if err := c.transport(); err != nil {
 		return nil, err
 	}
-	tr := http.DefaultTransport.(*http.Transport).Clone()
-	tr.TLSClientConfig = tlsCfg
-	tr.ResponseHeaderTimeout = cf.timeout
-	c.hc = &http.Client{Transport: tr}
+	lastClient = c
 	return c, nil
 }
 
+// transport (re)builds the HTTP client from the TLS settings.
+func (c *apiClient) transport() error {
+	tlsCfg, err := c.tlsConfig()
+	if err != nil {
+		return err
+	}
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.TLSClientConfig = tlsCfg
+	tr.ResponseHeaderTimeout = c.timeout
+	c.hc = &http.Client{Transport: tr}
+	return nil
+}
+
 func (c *apiClient) tlsConfig() (*tls.Config, error) {
-	caFile, insecure := cf.caFile, cf.insecure
-	if c.prof != nil && sameServer(c.prof.Server, c.base.String()) {
-		caFile, insecure = firstNonEmpty(caFile, c.prof.CAFile), insecure || c.prof.Insecure
+	caFile, insecure, pin := cf.caFile, cf.insecure, ""
+	if c.prof != nil && sameServer(c.prof.URL, c.base.String()) {
+		caFile, insecure, pin = firstNonEmpty(caFile, c.prof.CAFile), insecure || c.prof.Insecure, c.prof.CertPin
 	}
 	cfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if pin != "" && !insecure { // a pinned self-signed certificate: exactly that one, like ssh known_hosts
+		cfg.InsecureSkipVerify = true //nolint:gosec // VerifyPeerCertificate checks the pinned fingerprint instead
+		cfg.VerifyPeerCertificate = pinVerifier(pin)
+	}
 	if insecure {
 		cfg.InsecureSkipVerify = true //nolint:gosec // only on the explicit --insecure flag, with a warning
 		if !flagJSON {
@@ -164,10 +178,18 @@ func parseServer(s string) (*url.URL, error) {
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, &cliError{What: "Not a server address", Why: fmt.Sprintf("%q is not an http(s) URL.", s), Fix: "Pass the address you open the dashboard at, e.g.:", Cmd: "kild login https://kild.example.com", Code: "bad_url"}
+		return nil, &cliError{What: "Not a server address", Why: fmt.Sprintf("%q is not an http(s) URL.", s), Fix: "Pass the address you open the dashboard at, e.g.:", Cmd: "kild link https://kild.example.com", Code: "bad_url"}
 	}
 	u.Path, u.RawQuery, u.Fragment = strings.TrimRight(u.Path, "/"), "", ""
 	return u, nil
+}
+
+// relink is the command that links this instance at another address.
+func (c *apiClient) relink(addr string) string {
+	if c.name != "" {
+		return "kild link " + c.name + " " + addr
+	}
+	return "kild link " + addr
 }
 
 func sameServer(a, b string) bool {
@@ -262,24 +284,27 @@ func (c *apiClient) transportErr(err error) error {
 	var rec tls.RecordHeaderError
 	var ne net.Error
 	e := &cliError{err: err}
+	var own *cliError
 	switch {
 	case errors.Is(err, context.Canceled):
 		return err
+	case errors.As(err, &own): // a pinned certificate that changed (pinVerifier)
+		return own
 	case errors.As(err, &dns):
 		e.What, e.Code = "Can't find "+c.base.Hostname(), "dns"
 		e.Why = "The DNS lookup failed: " + dns.Err + "."
 		e.Fix = "Check the address for typos and that this machine is online (try opening " + server + " in a browser). Then:"
-		e.Cmd = "kild login https://<the right address>"
+		e.Cmd = c.relink("https://<the right address>")
 	case isRefused(err):
 		e.What, e.Code = "Nothing is listening at "+host, "refused"
 		e.Why = "The connection was refused: Kild is not running there, or it listens on another port (the default is 7680)."
 		e.Fix = "Start the server (on Linux: sudo systemctl start kild), or use the right port, e.g.:"
-		e.Cmd = "kild login http://" + c.base.Hostname() + ":7680"
+		e.Cmd = c.relink("http://" + c.base.Hostname() + ":7680")
 	case errors.As(err, &unknownCA):
 		e.What, e.Code = host+"'s certificate isn't trusted", "tls_unknown_ca"
 		e.Why = "It is signed by an authority this computer doesn't know (a self-signed certificate or a private CA). kild never skips verification on its own."
-		e.Fix = "Get the server's CA certificate as a PEM file and trust it for this server (or set KILD_CA_FILE):"
-		e.Cmd = "kild login " + server + " --ca-file ca.pem"
+		e.Fix = "Link it again to see its fingerprint and pin it, or trust its CA's PEM file (or set KILD_CA_FILE):"
+		e.Cmd = c.relink(server) + "\n" + c.relink(server) + " --ca-file ca.pem"
 	case errors.As(err, &hostErr):
 		e.What, e.Code = "The certificate is not for "+c.base.Hostname(), "tls_hostname"
 		e.Why = hostErr.Error() + "."
@@ -292,7 +317,7 @@ func (c *apiClient) transportErr(err error) error {
 		e.What, e.Code = host+" doesn't speak HTTPS", "tls_plain_http"
 		e.Why = "The server answered in plain HTTP on that port."
 		e.Fix = "Use http:// for it:"
-		e.Cmd = "kild login http://" + host
+		e.Cmd = c.relink("http://" + host)
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
 		e.What, e.Code = host+" took too long to answer", "timeout"
 		e.Why = fmt.Sprintf("No answer within %s: the server is overloaded, starting, or a firewall drops the traffic.", c.timeout)
@@ -340,7 +365,7 @@ func (c *apiClient) problemErr(res *http.Response) error {
 		body := strings.TrimSpace(string(raw))
 		switch {
 		case strings.Contains(body, "HTTP request to an HTTPS server"):
-			e.Why, e.Fix, e.Cmd = "That port expects HTTPS.", "Use https:// for it:", "kild login https://"+c.base.Host
+			e.Why, e.Fix, e.Cmd = "That port expects HTTPS.", "Use https:// for it:", c.relink("https://"+c.base.Host)
 		case res.StatusCode == http.StatusNotFound || res.StatusCode == http.StatusMethodNotAllowed:
 			e.Why = "That address does not look like a Kild server, or the server is older than this CLI (" + versionString() + ")."
 			e.Fix = "Check the address (the one you open the dashboard at) and update the server if it is old."
@@ -360,7 +385,7 @@ func (c *apiClient) problemErr(res *http.Response) error {
 		if c.tokenEnv {
 			e.Why = "The token from --token or KILD_TOKEN was refused: it was revoked, has expired, or belongs to another server."
 		}
-		e.Fix, e.Cmd = "Sign in again:", "kild login "+c.base.String()
+		e.Fix, e.Cmd = "Sign in again:", "kild login "+firstNonEmpty(c.name, c.base.String())
 	case "invalid_credentials":
 		e.Why = "The server didn't accept that email and password."
 		e.Fix = "Check both (passwords are case-sensitive). Forgot it? An admin can reset it in Settings › Users."
@@ -371,7 +396,7 @@ func (c *apiClient) problemErr(res *http.Response) error {
 		}
 		e.Fix = fmt.Sprintf("Wait %s and try again.", time.Duration(wait)*time.Second)
 	case "forbidden":
-		e.Fix = "Ask an admin of the workspace or project for access (or use an account that has it: kild login)."
+		e.Fix = "Ask an admin of the workspace or project for access (or sign in as an account that has it: kild login " + c.name + ")."
 	case "not_found":
 		if p.Title == "No such endpoint" { // the route itself is missing: an older server
 			e.What = c.base.Host + " doesn't support this yet"
@@ -379,7 +404,7 @@ func (c *apiClient) problemErr(res *http.Response) error {
 			e.Code = "unsupported"
 			break
 		}
-		e.Fix, e.Cmd = "Check the name or id, or link this directory again:", "kild link"
+		e.Fix, e.Cmd = "Check the name or id, or attach this directory again:", "kild attach"
 	case "account_disabled":
 		e.Fix = "Ask an admin to re-enable your account in Settings › Users."
 	case "unavailable":

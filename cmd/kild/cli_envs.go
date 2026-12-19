@@ -54,7 +54,7 @@ func linkedEnv(cmd *cobra.Command, want string) (*apiClient, apiEnv, []apiEnv, e
 		return nil, apiEnv{}, nil, err
 	}
 	if l == nil {
-		return nil, apiEnv{}, nil, &cliError{What: "No environment to work on", Why: "Environments are looked up in the linked project, and this directory is not linked.", Fix: "Link it first:", Cmd: "kild link", Code: "not_linked"}
+		return nil, apiEnv{}, nil, &cliError{What: "No environment to work on", Why: "Environments are looked up in the linked project, and this directory is not linked.", Fix: "Attach it first:", Cmd: "kild attach", Code: "not_linked"}
 	}
 	_, envs, err := listProjects(cmd.Context(), c)
 	if err != nil {
@@ -123,7 +123,7 @@ apply applies it as revision 1; deploy also starts every service.`,
 			case "apply":
 				stdout.step("revision", gOK, strconv.FormatInt(out.Revision, 10))
 			default:
-				stdout.step("staged", gInfo, "Review and apply it in the dashboard, or: kild link --env "+out.Environment.Name)
+				stdout.step("staged", gInfo, "Review and apply it in the dashboard, or: kild attach --env "+out.Environment.Name)
 			}
 			printNotes(out.Notes)
 			return nil

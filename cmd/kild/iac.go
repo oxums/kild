@@ -187,7 +187,7 @@ func loadTarget(cmd *cobra.Command, content []byte, path string) (*iacTarget, er
 		}
 		if l == nil {
 			return nil, &cliError{What: "Which project?", Why: "The file has no project: line and this directory is not linked.",
-				Fix: "Add `project: <name>` to the file, pass --project, or link the directory:", Cmd: "kild link", Code: "no_project"}
+				Fix: "Add `project: <name>` to the file, pass --project, or attach the directory:", Cmd: "kild attach", Code: "no_project"}
 		}
 		want = l.ProjectID
 	}
@@ -686,7 +686,7 @@ func runPull(cmd *cobra.Command) error {
 				return err
 			}
 			if l == nil {
-				return &cliError{What: "Which project?", Why: "This directory is not linked and no --project was given.", Fix: "Link it, or name the project:", Cmd: "kild link\nkild pull --project <name>", Code: "no_project"}
+				return &cliError{What: "Which project?", Why: "This directory is not linked and no --project was given.", Fix: "Attach it, or name the project:", Cmd: "kild attach\nkild pull --project <name>", Code: "no_project"}
 			}
 			want = l.ProjectID
 		}

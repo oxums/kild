@@ -317,7 +317,7 @@ func renewCLIToken(ctx context.Context, c *apiClient, tokenID string, expiresAt 
 	}
 	if !time.Now().Before(expiresAt) {
 		return nil, &cliError{What: "The saved token expired", Why: "It was not renewed in time (the CLI renews it while in use, within cli.token.renew_before of expiry).",
-			Fix: "Sign in again:", Cmd: "kild login", Code: "token_expired"}
+			Fix: "Sign in again:", Cmd: strings.TrimSpace("kild login " + c.name), Code: "token_expired"}
 	}
 	var out struct {
 		Token *struct {

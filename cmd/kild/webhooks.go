@@ -31,7 +31,7 @@ func webhookProject(project string) (string, error) {
 	}
 	if l == nil {
 		return "", &cliError{What: "No project given", Why: "This directory is not linked, so there is no project to default to.",
-			Fix: "Link it, or pass the project id:", Cmd: "kild link\nkild webhooks --project prj_…", Code: "not_linked"}
+			Fix: "Attach it, or pass the project id:", Cmd: "kild attach\nkild webhooks --project prj_…", Code: "not_linked"}
 	}
 	return l.ProjectID, nil
 }

@@ -146,8 +146,8 @@ func resolveService(cmd *cobra.Command, arg string) (*service, error) {
 		return nil, err
 	}
 	if l != nil && l.Server != "" && !sameServer(l.Server, c.base.String()) && cf.server == "" {
-		return nil, &cliError{What: "This directory is linked on another server", Why: fmt.Sprintf("The link points at %s; you are signed in to %s.", l.Server, c.base.String()),
-			Fix: "Sign in there (or pick that profile with --profile), or link again here:", Cmd: "kild login " + l.Server + "\nkild link", Code: "other_server"}
+		return nil, &cliError{What: "This directory is attached on another instance", Why: fmt.Sprintf("It is attached to a service on %s; this command talks to %s.", l.Server, c.base.String()),
+			Fix: "Link that instance (it is then picked here by itself), or attach again on this one:", Cmd: "kild link " + l.Server + "\nkild attach", Code: "other_server"}
 	}
 	s := &service{c: c, link: l}
 	switch {
@@ -155,7 +155,7 @@ func resolveService(cmd *cobra.Command, arg string) (*service, error) {
 		s.id, s.name = arg, arg
 	case arg != "":
 		if l == nil {
-			return nil, &cliError{What: "Can't find service " + arg, Why: "Names are looked up in the linked environment, and this directory is not linked.", Fix: "Link it, or pass the service id (res_…):", Cmd: "kild link", Code: "not_linked"}
+			return nil, &cliError{What: "Can't find service " + arg, Why: "Names are looked up in the attached environment, and this directory is not attached.", Fix: "Attach it, or pass the service id (res_…):", Cmd: "kild attach", Code: "not_linked"}
 		}
 		v, err := envView(cmd.Context(), c, l.EnvironmentID)
 		if err != nil {
@@ -170,7 +170,7 @@ func resolveService(cmd *cobra.Command, arg string) (*service, error) {
 		return nil, errNotLinked
 	case l.ServiceID == "":
 		return nil, &cliError{What: "No service is linked here", Why: fmt.Sprintf("%s is linked to %s / %s without a service.", l.dir, l.ProjectName, l.EnvironmentName),
-			Fix: "Pass the service by name, or link one:", Cmd: "kild link --service <name>", Code: "no_service"}
+			Fix: "Pass the service by name, or attach one:", Cmd: "kild attach <service>", Code: "no_service"}
 	default:
 		s.id, s.name = l.ServiceID, l.ServiceName
 	}
@@ -263,24 +263,33 @@ func completeEnvs(cmd *cobra.Command, _ []string, _ string) ([]string, cobra.She
 	return out, cobra.ShellCompDirectiveNoFileComp
 }
 
-// ---- link / unlink ----
+// ---- attach / detach (the directory link; kild link now links instances) ----
 
 func init() {
 	var project, env, svc string
 	cmd := &cobra.Command{
-		Use:   "link",
+		Use:   "attach [service]",
 		Short: "Attach this directory to a project, environment and service",
 		Long: `Saves which service this directory belongs to in .kild/link.json, so kild status,
-logs, variables, run and up know what to act on. Like git, kild finds the link from
-any subdirectory. The file holds ids and names only (no secrets).
+logs, variables, run and up know what to act on, on which instance. Like git, kild
+finds it from any subdirectory. The file holds ids, names and the instance's
+address only (no secrets), so a repository can share it: a teammate who named
+the instance differently is matched by its address.
 
 Without flags it asks; with --project, --env and --service (names or ids) it doesn't.
 A list with a single choice is picked for you.`,
-		Example: `  kild link
-  kild link --project shop --env production --service web
-  kild link --project prj_01J… --env staging --service api --yes`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error { return runLink(cmd, project, env, svc) },
+		Example: `  kild attach
+  kild attach web
+  kild prod attach --project shop --env production --service web
+  kild attach --project prj_01J… --env staging --service api --yes`,
+		Args:              cobra.MaximumNArgs(1),
+		ValidArgsFunction: completeServices,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				svc = args[0]
+			}
+			return runAttach(cmd, project, env, svc)
+		},
 	}
 	f := cmd.Flags()
 	f.StringVar(&project, "project", "", "project name or id; env KILD_PROJECT")
@@ -292,9 +301,10 @@ A list with a single choice is picked for you.`,
 	root.AddCommand(cli(clientFlags(cmd)))
 
 	root.AddCommand(cli(&cobra.Command{
-		Use:     "unlink",
-		Short:   "Remove this directory's link",
-		Example: "  kild unlink",
+		Use:     "detach",
+		Aliases: []string{"unlink"},
+		Short:   "Detach this directory from its service (removes .kild/link.json)",
+		Example: "  kild detach",
 		Args:    cobra.NoArgs,
 		RunE:    runUnlink,
 	}))
@@ -336,7 +346,7 @@ func choose[T any](label, what, flag, want string, items []T, id, name, hint fun
 	return match(what, c.key, items, id, name)
 }
 
-func runLink(cmd *cobra.Command, project, env, svc string) error {
+func runAttach(cmd *cobra.Command, project, env, svc string) error {
 	c, err := newClient(cmd, true)
 	if err != nil {
 		return err
@@ -344,7 +354,7 @@ func runLink(cmd *cobra.Command, project, env, svc string) error {
 	ctx := cmd.Context()
 	cwd, _ := os.Getwd()
 	if !flagJSON {
-		stderr.brand("Link " + filepath.Base(cwd))
+		stderr.brand("Attach " + filepath.Base(cwd))
 	}
 	sp := stderr.spin("fetch", "Loading your projects…")
 	ps, es, err := listProjects(ctx, c)
@@ -387,7 +397,7 @@ func runLink(cmd *cobra.Command, project, env, svc string) error {
 	if err != nil {
 		return err
 	}
-	l := &link{Server: c.base.String(), ProjectID: p.ID, ProjectName: p.Name, EnvironmentID: e.ID, EnvironmentName: e.Name, dir: cwd}
+	l := &link{Server: c.base.String(), Instance: c.name, ProjectID: p.ID, ProjectName: p.Name, EnvironmentID: e.ID, EnvironmentName: e.Name, dir: cwd}
 	if len(v.Resources) > 0 {
 		r, err := choose("svc", "service", "service", svc, v.Resources, func(r apiResource) string { return r.ID }, resName,
 			func(r apiResource) string {
@@ -419,9 +429,12 @@ func runLink(cmd *cobra.Command, project, env, svc string) error {
 		target += " / " + l.ServiceName
 	}
 	if prev != nil && prev.dir == cwd {
-		stderr.step("link", gOK, "Relinked "+shortPath(cwd)+stderr.paint(rDim, " (was "+prev.ProjectName+" / "+prev.EnvironmentName+" / "+prev.ServiceName+")"))
+		stderr.step("attach", gOK, "Reattached "+shortPath(cwd)+stderr.paint(rDim, " (was "+prev.ProjectName+" / "+prev.EnvironmentName+" / "+prev.ServiceName+")"))
 	} else {
-		stderr.step("link", gOK, "Linked "+shortPath(cwd))
+		stderr.step("attach", gOK, "Attached "+shortPath(cwd))
+	}
+	if c.name != "" {
+		target = c.name + ": " + target
 	}
 	stderr.note("", target)
 	stderr.blank()
@@ -496,7 +509,7 @@ func runUnlink(*cobra.Command, []string) error {
 		return err
 	}
 	if l == nil {
-		stderr.step("", gInfo, "This directory is not linked: nothing to do.")
+		stderr.step("", gInfo, "This directory is not attached: nothing to do.")
 		return nil
 	}
 	if err := os.Remove(filepath.Join(l.dir, linkDir, linkFile)); err != nil {
@@ -504,9 +517,9 @@ func runUnlink(*cobra.Command, []string) error {
 	}
 	_ = os.Remove(filepath.Join(l.dir, linkDir)) // only when empty
 	if flagJSON {
-		return printJSON(map[string]string{"unlinked": l.dir})
+		return printJSON(map[string]string{"detached": l.dir})
 	}
-	stderr.step("", gOK, "Unlinked "+shortPath(l.dir)+stderr.paint(rDim, " (was "+l.ProjectName+" / "+l.EnvironmentName+" / "+l.ServiceName+")"))
+	stderr.step("", gOK, "Detached "+shortPath(l.dir)+stderr.paint(rDim, " (was "+l.ProjectName+" / "+l.EnvironmentName+" / "+l.ServiceName+")"))
 	return nil
 }
 

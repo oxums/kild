@@ -40,6 +40,11 @@ one at a time, and checks again; --yes, --json, --no-run-fixes and a pipe only p
 --remote also asks the server for its own report (instance admins only), including
 the health of its components. --bundle writes a redacted plain-text file for support.
 
+In user mode (a computer that runs no instance) doctor checks the CLI instead:
+its config, each linked instance (reachable, certificate, signed in, token
+expiry, version and clock skew) and duplicate kild binaries on PATH. --data
+runs the host checks anyway.
+
 Exit code: 0 when everything is ok, 1 when a check failed, 2 when there are only warnings.`,
 		Example: `  kild doctor
   kild doctor --domain apps.example.com
@@ -67,6 +72,9 @@ func runDoctor(cmd *cobra.Command, dataDir, domain, bundle string, remote bool, 
 	ctx := cmd.Context()
 	if !flagJSON {
 		stderr.brand("Doctor")
+	}
+	if !cmd.Flags().Changed("data") && inUserMode() { // this computer is a client: check the CLI and its instances (D185)
+		return runUserDoctor(cmd, remote, remoteTimeout)
 	}
 	file, err := loadFile(filepath.Join(dataDir, "instance.yaml"))
 	if err != nil {
@@ -109,7 +117,7 @@ func runDoctor(cmd *cobra.Command, dataDir, domain, bundle string, remote bool, 
 		if err != nil {
 			var ce *cliError
 			if errors.As(err, &ce) && ce.Code == "forbidden" {
-				ce.Why, ce.Fix = "The server's doctor is for instance admins.", "Sign in as an admin or the owner (kild login), or run kild doctor on the server itself."
+				ce.Why, ce.Fix = "The server's doctor is for instance admins.", "Sign in as an admin or the owner (kild login "+c.name+"), or run kild doctor on the server itself."
 			}
 			return err
 		}
@@ -303,4 +311,64 @@ func renderReport(t *tw, title string, r doctor.Report) {
 	}
 	g := map[doctor.Status]glyph{doctor.OK: gOK, doctor.Warn: gWarn, doctor.Fail: gFail}[r.Worst()]
 	t.step("", g, t.paint(rBold, summary))
+}
+
+// runUserDoctor prints the user-mode report (cli_doctor_user.go) and, with
+// --remote, the target instance's own.
+func runUserDoctor(cmd *cobra.Command, remote bool, remoteTimeout time.Duration) error {
+	ctx := cmd.Context()
+	sp := stderr.spin("check", "Checking this CLI and its instances…")
+	local := userDoctor(ctx)
+	sp.end(gNone, "")
+	out := map[string]any{"cli": local}
+	worst := local.Worst()
+	var rem *doctor.Report
+	var c *apiClient
+	if remote {
+		var err error
+		if c, err = newClient(cmd, true); err != nil {
+			return err
+		}
+		c.timeout = max(c.timeout, remoteTimeout)
+		sp := stderr.spin("check", "Asking "+c.base.Host+" for its report…")
+		rem = &doctor.Report{}
+		err = c.do(ctx, http.MethodGet, "/v1/admin/doctor", nil, nil, rem)
+		sp.end(gNone, "")
+		if err != nil {
+			return err
+		}
+		out["remote"] = rem
+		if w := rem.Worst(); w == doctor.Fail || (w == doctor.Warn && worst == doctor.OK) {
+			worst = w
+		}
+	}
+	out["worst"] = worst
+	if flagJSON {
+		if err := printJSON(out); err != nil {
+			return err
+		}
+	} else {
+		renderReport(stdout, "This CLI", local)
+		if rem != nil {
+			stdout.blank()
+			renderReport(stdout, "Instance "+firstNonEmpty(c.name, c.base.Host), *rem)
+		}
+		if runtime.GOOS != "windows" && interactive() {
+			if ran, err := offerFixes(ctx, local.Checks, confirm, runFix); err != nil {
+				return err
+			} else if ran > 0 {
+				local = userDoctor(ctx)
+				stdout.blank()
+				renderReport(stdout, "This CLI, after the fixes", local)
+				worst = local.Worst()
+			}
+		}
+	}
+	switch worst {
+	case doctor.Fail:
+		return exitCode(1)
+	case doctor.Warn:
+		return exitCode(2)
+	}
+	return nil
 }

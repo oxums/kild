@@ -32,7 +32,7 @@ func resolveEnvResource(cmd *cobra.Command, kind, arg string) (*envResource, err
 	}
 	if l == nil {
 		return nil, &cliError{What: "No environment is linked here", Why: kind + "s are looked up in the linked environment, and this directory is not linked.",
-			Fix: "Link it first:", Cmd: "kild link", Code: "not_linked"}
+			Fix: "Attach it first:", Cmd: "kild attach", Code: "not_linked"}
 	}
 	v, err := envView(cmd.Context(), c, l.EnvironmentID)
 	if err != nil {

@@ -84,7 +84,7 @@ kild project shop rename store is kild project rename shop store.`,
 			stdout.step("created", gOK, out.Project.Name+stdout.paint(rDim, stdout.dot()+"with "+out.Environment.Name))
 			stdout.blank()
 			stdout.panel("Next steps", stdout.cmdRows([][2]string{
-				{"kild link --project " + quoteArg(out.Project.Name), "attach this directory to it"},
+				{"kild attach --project " + quoteArg(out.Project.Name), "attach this directory to it"},
 				{"kild project " + quoteArg(out.Project.Name) + " environment create staging", "add an environment"},
 				{"kild open", "add services in the dashboard"},
 			}))
@@ -355,7 +355,7 @@ func envVerbs() []*cobra.Command {
 			}
 			stdout.step("renamed", gOK, fmt.Sprintf("%s/%s → %s", p.Name, e.Name, out.Name))
 			if s.link != nil && s.link.EnvironmentID == e.ID {
-				stdout.note("", "This directory stays attached (by id). Refresh the name it shows: kild link --env "+quoteArg(out.Name))
+				stdout.note("", "This directory stays attached (by id). Refresh the name it shows: kild attach --env "+quoteArg(out.Name))
 			}
 			return nil
 		},

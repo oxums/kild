@@ -124,7 +124,7 @@ var cmdGroups = []struct{ id, title string }{
 var cmdGroupOf = map[string]string{
 	"login": "start", "logout": "start", "context": "start", "link": "start", "unlink": "start", "attach": "start", "detach": "start",
 	"status": "start", "up": "start", "list": "start", "doctor": "start", "version": "start", "instances": "start", "default": "start",
-	"mode": "start", "install": "start", "whoami": "start", "remove": "start", "completion": "start", "help": "start",
+	"mode": "start", "install": "start", "whoami": "start", "remove": "start", "url": "start", "completion": "start", "help": "start",
 
 	"project": "build", "environment": "build", "service": "build", "variables": "build", "logs": "build", "shell": "build", "ssh": "build",
 	"redeploy": "build", "run": "build", "preview": "build", "apply": "build", "plan": "build", "pull": "build", "import": "build",
@@ -151,7 +151,11 @@ func polishRoot() {
 	}
 	root.SetHelpCommandGroupID("start")
 	root.SetCompletionCommandGroupID("start")
+	user := inUserMode() && !slices.Contains(os.Args, "gen-docs") // the reference documents every command, whatever the mode
 	for _, c := range root.Commands() {
+		if user && cmdGroupOf[c.Name()] == "host" && c.Name() != "update" {
+			c.Hidden = true // plan 5.4: host commands stay runnable (and explain themselves) but leave user-mode help
+		}
 		if g, ok := cmdGroupOf[c.Name()]; ok {
 			c.GroupID = g
 		} else if c.GroupID == "" && !c.Hidden {
@@ -229,8 +233,20 @@ func unknownCommand(cmd *cobra.Command, word string) *cliError {
 	if len(subs) > 15 {
 		e.Why = fmt.Sprintf("It is none of the %d commands of %s.", len(subs), path)
 	}
-	if sug := suggest(cmd, word); len(sug) > 0 {
+	sug := suggest(cmd, word)
+	if cmd == root { // the first word may also be an instance ID (D184)
+		for _, id := range nearestInstances(word) {
+			sug = append(sug, id+" <command>")
+		}
+		if cfg, err := loadConfig(); err == nil && len(cfg.ids()) > 0 {
+			e.Why = "It is no command and no linked instance (" + strings.Join(cfg.ids(), ", ") + ")."
+		}
+	}
+	if len(sug) > 0 {
 		e.Fix, e.Cmd = "Did you mean:", path+" "+sug[0]
+		if len(sug) > 1 {
+			e.Fix = "Did you mean (or " + path + " " + strings.Join(sug[1:], ", ") + "):"
+		}
 		return e
 	}
 	e.Fix, e.Cmd = "See what each one does:", path+" --help"

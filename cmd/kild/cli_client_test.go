@@ -39,7 +39,7 @@ func TestProblemToError(t *testing.T) {
 		{401, `{"title":"Not signed in","detail":"…","code":"unauthenticated"}`, "unauthenticated", "Sign in again", ""},
 		{429, `{"title":"Too many attempts","detail":"slow down","code":"rate_limited"}`, "rate_limited", "Wait 30s", "30"},
 		{403, `{"title":"Not allowed","detail":"no","code":"forbidden"}`, "forbidden", "Ask an admin", ""},
-		{404, `{"title":"Not found","detail":"resource x","code":"not_found"}`, "not_found", "link this directory again", ""},
+		{404, `{"title":"Not found","detail":"resource x","code":"not_found"}`, "not_found", "attach this directory again", ""},
 		{404, `404 page not found`, "http_404", "Check the address", ""},
 		{502, `<html>Bad gateway</html>`, "http_502", "proxy", ""},
 	} {

@@ -105,7 +105,7 @@ func linkedProject(project string) (string, error) {
 	}
 	if l == nil {
 		return "", &cliError{What: "No project given", Why: "This directory is not linked, so there is no project to default to.",
-			Fix: "Link it, or pass the project id:", Cmd: "kild link\nkild cache --project prj_…", Code: "not_linked"}
+			Fix: "Attach it, or pass the project id:", Cmd: "kild attach\nkild cache --project prj_…", Code: "not_linked"}
 	}
 	return l.ProjectID, nil
 }

@@ -88,7 +88,7 @@ func runStatus(cmd *cobra.Command, _ []string) error {
 			return printJSON(out)
 		}
 		t.step("server", gInfo, "Not signed in")
-		t.step("", gNone, t.paint(rAccent, "kild login https://your-kild-server"))
+		t.step("", gNone, t.paint(rAccent, "kild link https://your-kild-server"))
 		if l != nil {
 			t.step("link", gInfo, shortPath(l.dir)+t.paint(rDim, t.dot()+l.ProjectName+" / "+l.EnvironmentName+" / "+l.ServiceName))
 		}
@@ -101,14 +101,14 @@ func runStatus(cmd *cobra.Command, _ []string) error {
 	if err := c.do(ctx, http.MethodGet, "/v1/health", nil, nil, &h); err != nil {
 		return err
 	}
-	out["server"], out["version"], out["profile"] = c.base.String(), h.Version, c.name
+	out["server"], out["version"], out["instance"] = c.base.String(), h.Version, c.name
 	if !flagJSON {
-		t.step("server", gOK, c.base.String()+t.paint(rDim, t.dot()+"Kild "+h.Version+t.dot()+"CLI "+versionString()))
+		t.step("server", gOK, firstNonEmpty(c.name, c.base.Host)+t.paint(rDim, t.dot()+c.base.String()+t.dot()+"Kild "+h.Version+t.dot()+"CLI "+versionString()))
 	}
 	if c.token == "" {
 		if !flagJSON {
 			t.step("user", gInfo, "Not signed in")
-			t.step("", gNone, t.paint(rAccent, "kild login "+c.base.String()))
+			t.step("", gNone, t.paint(rAccent, "kild login "+firstNonEmpty(c.name, c.base.String())))
 		}
 	} else {
 		var me apiUser
@@ -117,7 +117,7 @@ func runStatus(cmd *cobra.Command, _ []string) error {
 		}
 		out["user"] = me
 		if !flagJSON {
-			t.step("user", gOK, me.info().String()+t.paint(rDim, t.dot()+me.Role+t.dot()+"profile "+c.name))
+			t.step("user", gOK, me.info().String()+t.paint(rDim, t.dot()+me.Role+t.dot()+"instance "+c.name))
 		}
 	}
 	out["link"] = l
@@ -128,8 +128,8 @@ func runStatus(cmd *cobra.Command, _ []string) error {
 		if flagJSON {
 			return printJSON(out)
 		}
-		t.step("link", gInfo, "This directory is not linked")
-		t.step("", gNone, t.paint(rAccent, "kild link"))
+		t.step("link", gInfo, "This directory is not attached to a service")
+		t.step("", gNone, t.paint(rAccent, "kild attach"))
 		return nil
 	}
 	if !flagJSON {
@@ -154,7 +154,7 @@ func runStatus(cmd *cobra.Command, _ []string) error {
 	}
 	if res == nil {
 		return &cliError{What: "The linked service is gone", Why: fmt.Sprintf("%s (%s) is no longer in %s / %s: it was deleted or moved.", l.ServiceName, l.ServiceID, l.ProjectName, l.EnvironmentName),
-			Fix: "Link another one:", Cmd: "kild link", Code: "not_found"}
+			Fix: "Attach another one:", Cmd: "kild attach", Code: "not_found"}
 	}
 	out["service"] = res
 	var deps []apiDeployment

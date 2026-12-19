@@ -493,7 +493,7 @@ func runTokensRotate(cmd *cobra.Command, want, grace string) error {
 	} else if c.prof != nil && c.prof.TokenID == tk.ID {
 		c.prof.Token, c.prof.TokenID = out.Secret, out.Token.ID
 		if err := c.cfg.save(); err == nil {
-			stderr.step("", gOK, "Saved the new secret in profile "+c.name)
+			stderr.step("", gOK, "Saved the new secret for instance "+c.name)
 		}
 	}
 	return nil

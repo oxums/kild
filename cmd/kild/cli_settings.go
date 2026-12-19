@@ -3,7 +3,7 @@ package main
 // `kild config` reads and changes the server's settings through the
 // settings API (GET /v1/config, PUT/DELETE /v1/config/{scope}/{key}): the
 // same values and checks as Settings in the dashboard. The CLI's own flag
-// defaults stay under `kild context`.
+// settings stay in cli.json ("settings"; kild default and kild instances show the file).
 
 import (
 	"encoding/json"

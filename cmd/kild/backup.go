@@ -233,7 +233,7 @@ func backupScope(cmd *cobra.Command, envArg, resArg string, linkedRes, needRes b
 	if l != nil && l.Server != "" && !sameServer(l.Server, c.base.String()) {
 		if envArg == "" && cf.server == "" {
 			return nil, &cliError{What: "This directory is linked on another server", Why: fmt.Sprintf("The link points at %s; you are signed in to %s.", l.Server, c.base.String()),
-				Fix: "Sign in there (or pick that profile with --profile), or pass --env:", Cmd: "kild login " + l.Server + "\n--env <name>", Code: "other_server"}
+				Fix: "Link that instance, or pass --env:", Cmd: "kild link " + l.Server + "\n--env <name>", Code: "other_server"}
 		}
 		l = nil // its ids mean nothing on this server
 	}
@@ -246,7 +246,7 @@ func backupScope(cmd *cobra.Command, envArg, resArg string, linkedRes, needRes b
 		}
 	case l == nil:
 		return nil, &cliError{What: "Which environment?", Why: "This directory is not linked, so kild doesn't know the environment.",
-			Fix: "Link it, or pass the environment:", Cmd: "kild link\n--env <name or id>", Code: "not_linked"}
+			Fix: "Attach it, or pass the environment:", Cmd: "kild attach\n--env <name or id>", Code: "not_linked"}
 	default:
 		s.env = apiEnv{ID: l.EnvironmentID, Name: l.EnvironmentName, ProjectID: l.ProjectID}
 	}
@@ -267,7 +267,7 @@ func backupScope(cmd *cobra.Command, envArg, resArg string, linkedRes, needRes b
 		s.resID, s.resName = l.ServiceID, l.ServiceName // resource ids are the same in every environment
 	case needRes:
 		return nil, &cliError{What: "Which resource?", Why: "No resource was named and none is linked here.",
-			Fix: "Name it (a database, volume or service), or link one:", Cmd: cmd.CommandPath() + " <resource>\nkild link --service <name>", Code: "no_service"}
+			Fix: "Name it (a database, volume or service), or attach one:", Cmd: cmd.CommandPath() + " <resource>\nkild attach --service <name>", Code: "no_service"}
 	}
 	return s, nil
 }

@@ -9,7 +9,10 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"charm.land/huh/v2"
 	"github.com/spf13/cobra"
@@ -35,21 +38,46 @@ func interactive() bool {
 	return !flagYes && !flagJSON && stderr.tty && isTTY(os.Stdin)
 }
 
-// ---- the CLI config file: profiles and settings ----
+// ---- the CLI config file: linked instances and settings ----
 
-// cliConfig is os.UserConfigDir()/kild/cli.json (0600).
+// cliConfig is os.UserConfigDir()/kild/cli.json (0600). Version 2 (D183) keys
+// linked instances by ID; version 1's profiles are migrated on load.
 type cliConfig struct {
-	Current  string              `json:"current,omitempty"`
-	Profiles map[string]*profile `json:"profiles,omitempty"`
-	// Settings are flag defaults by flag name, e.g. {"timeout": "1m", "max-size": "200MB"}.
+	Version   int                  `json:"version"`
+	Default   string               `json:"default,omitempty"`
+	Instances map[string]*instance `json:"instances,omitempty"`
+	// Settings are flag defaults by flag name, e.g. {"timeout": "1m", "max-size": "200MB"},
+	// and CLI settings by key (cli.token.renew_before, update.channel).
 	// Flags win, then KILD_<FLAG> env vars, then these.
 	Settings map[string]string `json:"settings,omitempty"`
 	// Mode forces user or instance mode for this OS user (kild mode; "" = auto, cli_mode.go).
 	Mode string `json:"mode,omitempty"`
-	path string
+
+	// Version 1, read for the migration only.
+	Current  string                    `json:"current,omitempty"`
+	Profiles map[string]*legacyProfile `json:"profiles,omitempty"`
+
+	path     string
+	migrated [][2]string // old profile name, new instance ID: said once after the migration
+	dirty    bool        // migrated: save version 2 on load
 }
 
-type profile struct {
+// instance is one linked Kild instance (kild link).
+type instance struct {
+	URL       string    `json:"url"`
+	Token     string    `json:"token,omitempty"` // wrapped with DPAPI on Windows in the file (cli_secret_*.go)
+	TokenID   string    `json:"tokenId,omitempty"`
+	TokenName string    `json:"tokenName,omitempty"`
+	Expires   time.Time `json:"tokenExpires,omitzero"`
+	User      *userInfo `json:"user,omitempty"`
+	CAFile    string    `json:"caFile,omitempty"`
+	Insecure  bool      `json:"insecure,omitempty"`
+	CertPin   string    `json:"certPin,omitempty"` // sha256:<hex> of a trusted self-signed leaf certificate
+	LinkedAt  time.Time `json:"linkedAt,omitzero"`
+}
+
+// legacyProfile is a version 1 saved login.
+type legacyProfile struct {
 	Server   string    `json:"server"`
 	Token    string    `json:"token,omitempty"`
 	TokenID  string    `json:"tokenId,omitempty"`
@@ -83,7 +111,26 @@ func loadConfig() (*cliConfig, error) {
 	if loadedConfig != nil {
 		return loadedConfig, nil
 	}
-	c := &cliConfig{path: cliConfigPath()}
+	c, err := parseConfig(cliConfigPath())
+	if err != nil {
+		return nil, err
+	}
+	if c.dirty {
+		_ = c.save() // say it once: the next run reads version 2
+		if !flagJSON {
+			for _, m := range c.migrated {
+				stderr.step("config", gInfo, "Saved login "+strconv.Quote(m[0])+" is now the linked instance "+m[1]+stderr.paint(rDim, stderr.dot()+"kild "+m[1]+" <command>"))
+			}
+		}
+	}
+	warnLoosePerms(c.path)
+	loadedConfig = c
+	return c, nil
+}
+
+// parseConfig reads and migrates a config file without saving it.
+func parseConfig(path string) (*cliConfig, error) {
+	c := &cliConfig{path: path}
 	raw, err := os.ReadFile(c.path)
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, &cliError{What: "Can't read the CLI config", Why: err.Error(), Fix: "Check the file's permissions, or point KILD_CLI_CONFIG at another file.", Code: "config_unreadable"}
@@ -91,21 +138,72 @@ func loadConfig() (*cliConfig, error) {
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, c); err != nil {
 			return nil, &cliError{What: "The CLI config is not valid JSON", Why: c.path + ": " + err.Error(),
-				Fix: "Fix the file by hand, or delete it and sign in again:", Cmd: "kild login", Code: "config_invalid"}
+				Fix: "Fix the file by hand, or delete it and link your instances again:", Cmd: "kild link", Code: "config_invalid"}
 		}
 	}
-	if c.Profiles == nil {
-		c.Profiles = map[string]*profile{}
+	if c.Instances == nil {
+		c.Instances = map[string]*instance{}
 	}
-	loadedConfig = c
+	for _, in := range c.Instances {
+		if in != nil {
+			in.Token = unprotectToken(in.Token)
+		}
+	}
+	c.migrate()
 	return c, nil
+}
+
+// migrate turns version 1 profiles into linked instances (D183). A profile
+// name that is a valid, free instance ID is kept; others (like "default")
+// get the ID kild link would give the server's address.
+func (c *cliConfig) migrate() {
+	if c.Version >= 2 || len(c.Profiles) == 0 {
+		c.Version, c.Current, c.Profiles = 2, "", nil
+		return
+	}
+	names := make([]string, 0, len(c.Profiles))
+	for n := range c.Profiles {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		p := c.Profiles[n]
+		if p == nil || p.Server == "" {
+			continue
+		}
+		id := strings.ToLower(n)
+		if n == "default" || validInstanceID(id) != nil || reservedWord(id) || c.Instances[id] != nil {
+			id = c.freeID(hostID(p.Server))
+		}
+		c.Instances[id] = &instance{URL: p.Server, Token: p.Token, TokenID: p.TokenID, User: p.User, CAFile: p.CAFile, Insecure: p.Insecure}
+		if n == c.Current {
+			c.Default = id
+		}
+		if n != id {
+			c.migrated = append(c.migrated, [2]string{n, id})
+		}
+	}
+	if c.Default == "" && len(c.Instances) == 1 {
+		for id := range c.Instances {
+			c.Default = id
+		}
+	}
+	c.Version, c.Current, c.Profiles, c.dirty = 2, "", nil, true
 }
 
 func (c *cliConfig) save() error {
 	if err := os.MkdirAll(filepath.Dir(c.path), 0o700); err != nil {
 		return err
 	}
-	raw, _ := json.MarshalIndent(c, "", "  ")
+	out := *c
+	out.Version, out.Current, out.Profiles = 2, "", nil
+	out.Instances = make(map[string]*instance, len(c.Instances))
+	for id, in := range c.Instances {
+		cp := *in
+		cp.Token = protectToken(cp.Token)
+		out.Instances[id] = &cp
+	}
+	raw, _ := json.MarshalIndent(&out, "", "  ")
 	tmp := c.path + ".tmp"
 	if err := os.WriteFile(tmp, append(raw, '\n'), 0o600); err != nil {
 		return &cliError{What: "Can't save the CLI config", Why: err.Error(), Fix: "Check that " + filepath.Dir(c.path) + " is writable, or set KILD_CLI_CONFIG.", Code: "config_unwritable"}
@@ -113,24 +211,16 @@ func (c *cliConfig) save() error {
 	return os.Rename(tmp, c.path)
 }
 
-// profileName is --profile, KILD_PROFILE, the current profile, or "default".
-func (c *cliConfig) profileName(cmd *cobra.Command) string {
-	if f := cmd.Flags().Lookup("profile"); f != nil && f.Value.String() != "" {
-		return f.Value.String()
-	}
-	if c.Current != "" {
-		return c.Current
-	}
-	return "default"
-}
-
 // ---- the link file ----
 
 const linkDir, linkFile = ".kild", "link.json"
 
-// link ties a directory to a project, environment and service.
+// link ties a directory to a project, environment and service (kild attach).
+// Server is the match key; Instance is the attacher's ID for it, a hint only,
+// so teammates who named the instance differently share the repository.
 type link struct {
 	Server          string `json:"server"`
+	Instance        string `json:"instance,omitempty"`
 	ProjectID       string `json:"projectId"`
 	ProjectName     string `json:"projectName"`
 	EnvironmentID   string `json:"environmentId"`
@@ -149,7 +239,7 @@ func findLink(dir string) (*link, error) {
 			l := &link{dir: dir}
 			if err := json.Unmarshal(raw, l); err != nil {
 				return nil, &cliError{What: "The link file is not valid JSON", Why: filepath.Join(dir, linkDir, linkFile) + ": " + err.Error(),
-					Fix: "Link this directory again:", Cmd: "kild link", Code: "link_invalid"}
+					Fix: "Attach this directory again:", Cmd: "kild attach", Code: "link_invalid"}
 			}
 			return l, nil
 		}
@@ -162,7 +252,7 @@ func findLink(dir string) (*link, error) {
 }
 
 var errNotLinked = &cliError{What: "This directory is not linked to a service",
-	Why: "No .kild/link.json here or in any parent directory.", Fix: "Link it (or pass the service by name):", Cmd: "kild link", Code: "not_linked"}
+	Why: "No .kild/link.json here or in any parent directory.", Fix: "Attach it (or pass the service by name):", Cmd: "kild attach", Code: "not_linked"}
 
 // ---- the command wrapper ----
 
@@ -220,7 +310,11 @@ func cli(c *cobra.Command) *cobra.Command {
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt)
 			defer stop()
 			cmd.SetContext(ctx)
-			return report(run(cmd, args))
+			err := run(cmd, args)
+			if err == nil {
+				renewSavedToken(ctx) // cli_instances.go
+			}
+			return report(err)
 		}
 	}
 	if args := c.Args; args != nil {

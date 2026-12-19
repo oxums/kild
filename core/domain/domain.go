@@ -158,6 +158,19 @@ type Token struct {
 	ProjectID string `json:"projectId,omitempty"` // project tokens without an environment reach every environment of this project
 	TrustID   string `json:"trustId,omitempty"`   // federated tokens: the trust rule that issued it
 	Subject   string `json:"subject,omitempty"`   // federated tokens: the OIDC subject it was exchanged for
+	// CLI browser sign-in (D178): Source "cli" marks tokens minted for `kild link`; Device says where.
+	Source string       `json:"source,omitempty" enum:"cli"`
+	Device *TokenDevice `json:"device,omitempty"`
+}
+
+// TokenDevice is where a CLI token was linked from (core/tokens device grant).
+type TokenDevice struct {
+	Client   string `json:"client" doc:"The client's name, e.g. kild CLI."`
+	Hostname string `json:"hostname"`
+	OS       string `json:"os" doc:"GOOS: linux, windows, darwin."`
+	Arch     string `json:"arch" doc:"GOARCH: amd64, arm64."`
+	Version  string `json:"version" doc:"The client's version."`
+	IP       string `json:"ip" doc:"The address that started the sign-in."`
 }
 
 // ---- tenancy ----

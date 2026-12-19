@@ -321,6 +321,10 @@ export type ApplyInBody = {
      */
     deploy: boolean;
     message?: string;
+    /**
+     * Apply only the staged changes of these resources (ids); the rest stays in your draft. Empty: the whole draft. "" names the environment-level changes (shared variables, files, size groups).
+     */
+    resources?: Array<string> | null;
 };
 
 export type ApplyInBody1 = {
@@ -2881,6 +2885,33 @@ export type DevLog = {
     nextSeq: number;
 };
 
+export type DeviceAuthOut = {
+    /**
+     * Secret: poll POST /v1/tokens/exchange with it. Never show it.
+     */
+    device_code: string;
+    /**
+     * Seconds the codes work (auth.cli.code_ttl).
+     */
+    expires_in: number;
+    /**
+     * Seconds to wait between polls (auth.cli.poll_interval).
+     */
+    interval: number;
+    /**
+     * Show it to the person, e.g. WDJB-MJHT; the approval page shows it too.
+     */
+    user_code: string;
+    /**
+     * Where to type the code: <dashboard>/cli/authorize.
+     */
+    verification_uri: string;
+    /**
+     * The same page with the code filled in: open this in the browser.
+     */
+    verification_uri_complete: string;
+};
+
 export type Diagnostic = {
     /**
      * Stable code: E_ for errors, W_ for warnings, as in RailQL; K_ for Kild's own.
@@ -3402,7 +3433,7 @@ export type Example = {
 
 export type ExchangeErr = {
     /**
-     * invalid_request, invalid_grant, invalid_scope, invalid_target, unsupported_grant_type, slow_down or temporarily_unavailable.
+     * invalid_request, invalid_grant, invalid_scope, invalid_target, unsupported_grant_type, unauthorized_client, slow_down or temporarily_unavailable; for the device_code grant also authorization_pending, access_denied and expired_token (RFC 8628 3.5).
      */
     error: string;
     /**
@@ -3436,15 +3467,30 @@ export type ExchangeOut = {
      */
     issued_token_type: string;
     kild_environment_id?: string;
-    kild_project_id: string;
+    /**
+     * device_code grant: when the token expires (renew it with POST /v1/me/tokens/{id}/rotate).
+     */
+    kild_expires_at?: string;
+    /**
+     * Token exchange: the rule's project.
+     */
+    kild_project_id?: string;
     /**
      * The token's id (revoke it early with DELETE /v1/me/tokens/{id} as the owner).
      */
     kild_token_id: string;
     /**
-     * The trust rule that issued it.
+     * device_code grant: the token's name, e.g. kild CLI on LAPTOP-7.
      */
-    kild_trust_id: string;
+    kild_token_name?: string;
+    /**
+     * Token exchange: the trust rule that issued it.
+     */
+    kild_trust_id?: string;
+    /**
+     * device_code grant: who approved the sign-in; the token acts as them.
+     */
+    kild_user?: ExchangeOutUser;
     /**
      * Space-separated scopes, when narrower than the owner's rights.
      */
@@ -3453,6 +3499,13 @@ export type ExchangeOut = {
      * Always Bearer.
      */
     token_type: string;
+};
+
+export type ExchangeOutUser = {
+    email: string;
+    id: string;
+    name: string;
+    role: string;
 };
 
 export type ExpireInBody = {
@@ -8471,6 +8524,10 @@ export type RenameInBody = {
 };
 
 export type RenameInBody1 = {
+    name: string;
+};
+
+export type RenameInBody2 = {
     from: string;
     /**
      * Replace what is at to. Without it an existing target is a 409.
@@ -11338,6 +11395,7 @@ export type Timer = {
 
 export type Token = {
     createdAt: string;
+    device?: TokenDevice;
     environmentId?: string;
     expiresAt: string;
     hint: string;
@@ -11348,10 +11406,35 @@ export type Token = {
     projectId?: string;
     revokedAt?: string;
     scopes?: Array<string> | null;
+    source?: 'cli';
     subject?: string;
     trustId?: string;
     type: string;
     userId: string;
+};
+
+export type TokenDevice = {
+    /**
+     * GOARCH: amd64, arm64.
+     */
+    arch: string;
+    /**
+     * The client's name, e.g. kild CLI.
+     */
+    client: string;
+    hostname: string;
+    /**
+     * The address that started the sign-in.
+     */
+    ip: string;
+    /**
+     * GOOS: linux, windows, darwin.
+     */
+    os: string;
+    /**
+     * The client's version.
+     */
+    version: string;
 };
 
 export type TokenInBody = {
@@ -11393,8 +11476,116 @@ export type TokenUsage = {
     outputTokens: number;
 };
 
+export type TokensApproveInput = {
+    /**
+     * Token lifetime. 0: the requested one; capped by auth.token.max_lifetime.
+     */
+    lifetimeSeconds?: number;
+    /**
+     * Token name. Empty: kild CLI on <hostname>.
+     */
+    name?: string;
+    /**
+     * Scopes for the token. Omitted: the requested ones.
+     */
+    scopes?: Array<string> | null;
+};
+
+export type TokensDeviceStart = {
+    /**
+     * GOARCH: amd64, arm64.
+     */
+    arch?: string;
+    /**
+     * Optional; kild-cli by default.
+     */
+    client_id?: string;
+    /**
+     * Shown on the approval page, e.g. kild CLI.
+     */
+    client_name?: string;
+    /**
+     * The machine's name; the token is called "kild CLI on <hostname>".
+     */
+    hostname?: string;
+    /**
+     * Seconds the token should live. 0: auth.cli.token_lifetime; capped by auth.token.max_lifetime.
+     */
+    lifetime?: number;
+    /**
+     * GOOS: linux, windows, darwin.
+     */
+    os?: string;
+    /**
+     * Space-separated scopes (read, deploy, environment:edit, ...). Empty: auth.cli.default_scopes.
+     */
+    scope?: string;
+    /**
+     * The client's version.
+     */
+    version?: string;
+};
+
+export type TokensDeviceView = {
+    /**
+     * The address that started kild link.
+     */
+    address: string;
+    /**
+     * The user who approved or denied it.
+     */
+    approvedBy?: string;
+    arch: string;
+    clientName: string;
+    createdAt: string;
+    /**
+     * When the code stops working.
+     */
+    expiresAt: string;
+    hostname: string;
+    /**
+     * How long the token will live.
+     */
+    lifetimeSeconds: number;
+    /**
+     * auth.token.max_lifetime.
+     */
+    maxLifetimeSeconds: number;
+    /**
+     * That address compared with the caller's (same /24 for IPv4, /64 for IPv6).
+     */
+    network: 'same_address' | 'same_network' | 'different_network';
+    os: string;
+    /**
+     * Requested scopes; empty: everything the person may do.
+     */
+    scopes: Array<string> | null;
+    state: 'pending' | 'approved' | 'denied' | 'linked' | 'expired';
+    /**
+     * Set once the CLI collected its token.
+     */
+    tokenId?: string;
+    /**
+     * The token's name: kild CLI on <hostname> unless the approver renamed it.
+     */
+    tokenName: string;
+    /**
+     * Display form, e.g. WDJB-MJHT.
+     */
+    userCode: string;
+    version: string;
+};
+
 export type TokensExchangeRequest = {
     audience?: string;
+    /**
+     * Optional; ignored (Kild has no client registration).
+     */
+    client_id?: string;
+    /**
+     * grant_type device_code (RFC 8628 3.4): the device_code from POST /v1/auth/device.
+     */
+    device_code?: string;
     grant_type: string;
     requested_token_type?: string;
     scope?: string;
@@ -11616,6 +11807,32 @@ export type TracesOutBody = {
      * Newest first.
      */
     items: Array<TraceView> | null;
+};
+
+export type TreeOutBody = {
+    environments: Array<Environment> | null;
+    next?: string;
+    projects: Array<Project> | null;
+    /**
+     * Every resource of the listed environments' head revisions, by environment then name.
+     */
+    resources: Array<TreeResource> | null;
+};
+
+export type TreeResource = {
+    deploymentId?: string;
+    environmentId: string;
+    /**
+     * Its DNS label (<hostname>.internal).
+     */
+    hostname: string;
+    id: string;
+    kind: string;
+    name: string;
+    /**
+     * Its newest deployment's state; absent when it was never deployed.
+     */
+    state?: string;
 };
 
 export type TryInBody = {
@@ -14442,6 +14659,126 @@ export type VerifyAuditResponses = {
 };
 
 export type VerifyAuditResponse = VerifyAuditResponses[keyof VerifyAuditResponses];
+
+export type StartDeviceAuthorizationData = {
+    body?: TokensDeviceStart;
+    path?: never;
+    query?: never;
+    url: '/v1/auth/device';
+};
+
+export type StartDeviceAuthorizationErrors = {
+    /**
+     * The request was refused (invalid_request, invalid_scope)
+     */
+    400: ExchangeErr;
+    /**
+     * Browser sign-in for the CLI is turned off (auth.cli.enabled)
+     */
+    403: ExchangeErr;
+    /**
+     * This address has too many codes waiting (auth.cli.max_pending_per_address; Retry-After)
+     */
+    429: ExchangeErr;
+};
+
+export type StartDeviceAuthorizationError = StartDeviceAuthorizationErrors[keyof StartDeviceAuthorizationErrors];
+
+export type StartDeviceAuthorizationResponses = {
+    /**
+     * Codes to show and poll with
+     */
+    200: DeviceAuthOut;
+};
+
+export type StartDeviceAuthorizationResponse = StartDeviceAuthorizationResponses[keyof StartDeviceAuthorizationResponses];
+
+export type GetDeviceAuthorizationData = {
+    body?: never;
+    path: {
+        /**
+         * The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht).
+         */
+        code: string;
+    };
+    query?: never;
+    url: '/v1/auth/device/{code}';
+};
+
+export type GetDeviceAuthorizationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetDeviceAuthorizationError = GetDeviceAuthorizationErrors[keyof GetDeviceAuthorizationErrors];
+
+export type GetDeviceAuthorizationResponses = {
+    /**
+     * OK
+     */
+    200: TokensDeviceView;
+};
+
+export type GetDeviceAuthorizationResponse = GetDeviceAuthorizationResponses[keyof GetDeviceAuthorizationResponses];
+
+export type ApproveDeviceAuthorizationData = {
+    body: TokensApproveInput;
+    path: {
+        code: string;
+    };
+    query?: never;
+    url: '/v1/auth/device/{code}/approve';
+};
+
+export type ApproveDeviceAuthorizationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ApproveDeviceAuthorizationError = ApproveDeviceAuthorizationErrors[keyof ApproveDeviceAuthorizationErrors];
+
+export type ApproveDeviceAuthorizationResponses = {
+    /**
+     * OK
+     */
+    200: TokensDeviceView;
+};
+
+export type ApproveDeviceAuthorizationResponse = ApproveDeviceAuthorizationResponses[keyof ApproveDeviceAuthorizationResponses];
+
+export type DenyDeviceAuthorizationData = {
+    body?: never;
+    path: {
+        /**
+         * The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht).
+         */
+        code: string;
+    };
+    query?: never;
+    url: '/v1/auth/device/{code}/deny';
+};
+
+export type DenyDeviceAuthorizationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DenyDeviceAuthorizationError = DenyDeviceAuthorizationErrors[keyof DenyDeviceAuthorizationErrors];
+
+export type DenyDeviceAuthorizationResponses = {
+    /**
+     * OK
+     */
+    200: TokensDeviceView;
+};
+
+export type DenyDeviceAuthorizationResponse = DenyDeviceAuthorizationResponses[keyof DenyDeviceAuthorizationResponses];
 
 export type ListBackupDestinationsData = {
     body?: never;
@@ -21439,6 +21776,33 @@ export type RevokeTokenResponses = {
 
 export type RevokeTokenResponse = RevokeTokenResponses[keyof RevokeTokenResponses];
 
+export type RenameTokenData = {
+    body: RenameInBody1;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/me/tokens/{id}';
+};
+
+export type RenameTokenErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RenameTokenError = RenameTokenErrors[keyof RenameTokenErrors];
+
+export type RenameTokenResponses = {
+    /**
+     * OK
+     */
+    200: Token;
+};
+
+export type RenameTokenResponse = RenameTokenResponses[keyof RenameTokenResponses];
+
 export type RotateTokenData = {
     body: RotateInBody1;
     path: {
@@ -25015,7 +25379,7 @@ export type MakeFolderResponses = {
 export type MakeFolderResponse = MakeFolderResponses[keyof MakeFolderResponses];
 
 export type RenameFileData = {
-    body: RenameInBody1;
+    body: RenameInBody2;
     path: {
         id: string;
     };
@@ -28081,6 +28445,44 @@ export type ExchangeTokenResponses = {
 };
 
 export type ExchangeTokenResponse = ExchangeTokenResponses[keyof ExchangeTokenResponses];
+
+export type GetTreeData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Cursor: the next value of the previous page.
+         */
+        after?: string;
+        /**
+         * Page size (0 = server default).
+         */
+        limit?: number;
+        /**
+         * Only this workspace.
+         */
+        workspaceId?: string;
+    };
+    url: '/v1/tree';
+};
+
+export type GetTreeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetTreeError = GetTreeErrors[keyof GetTreeErrors];
+
+export type GetTreeResponses = {
+    /**
+     * OK
+     */
+    200: TreeOutBody;
+};
+
+export type GetTreeResponse = GetTreeResponses[keyof GetTreeResponses];
 
 export type ListUsersData = {
     body?: never;

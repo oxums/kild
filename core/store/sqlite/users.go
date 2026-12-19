@@ -216,16 +216,20 @@ func (c *conn) PruneSessions(ctx context.Context, at time.Time) (int, error) {
 
 // ---- tokens ----
 
-const tokenCols = `id, type, name, user_id, environment_id, scopes, hash, hint, created_at, expires_at, last_used_at, last_used_ip, revoked_at, project_id, trust_id, subject`
+const tokenCols = `id, type, name, user_id, environment_id, scopes, hash, hint, created_at, expires_at, last_used_at, last_used_ip, revoked_at, project_id, trust_id, subject, source, device`
 
 func scanToken(r scanner) (*domain.Token, error) {
 	var t domain.Token
 	var scopes string
 	var created, expires int64
 	var used, revoked sql.NullInt64
-	err := r.Scan(&t.ID, &t.Type, &t.Name, &t.UserID, &t.EnvironmentID, &scopes, &t.Hash, &t.Hint, &created, &expires, &used, &t.LastUsedIP, &revoked, &t.ProjectID, &t.TrustID, &t.Subject)
+	var device string
+	err := r.Scan(&t.ID, &t.Type, &t.Name, &t.UserID, &t.EnvironmentID, &scopes, &t.Hash, &t.Hint, &created, &expires, &used, &t.LastUsedIP, &revoked, &t.ProjectID, &t.TrustID, &t.Subject, &t.Source, &device)
 	if err == nil {
 		err = fromJSON(scopes, &t.Scopes)
+	}
+	if err == nil && device != "" {
+		err = fromJSON(device, &t.Device)
 	}
 	t.CreatedAt, t.ExpiresAt, t.LastUsedAt, t.RevokedAt = fromMS(created), fromMS(expires), ptrMS(used), ptrMS(revoked)
 	return &t, err
@@ -250,9 +254,9 @@ func (c *conn) CreateToken(ctx context.Context, t *domain.Token) error {
 	t.CreatedAt = now()
 	t.ExpiresAt = t.ExpiresAt.UTC().Truncate(time.Millisecond)
 	return c.write(ctx, func(c *conn) error {
-		if _, err := c.db.ExecContext(ctx, `INSERT INTO tokens (`+tokenCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		if _, err := c.db.ExecContext(ctx, `INSERT INTO tokens (`+tokenCols+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			t.ID, t.Type, t.Name, t.UserID, t.EnvironmentID, toJSON(t.Scopes), t.Hash, t.Hint, ms(t.CreatedAt), ms(t.ExpiresAt),
-			nullMS(t.LastUsedAt), t.LastUsedIP, nullMS(t.RevokedAt), t.ProjectID, t.TrustID, t.Subject); err != nil {
+			nullMS(t.LastUsedAt), t.LastUsedIP, nullMS(t.RevokedAt), t.ProjectID, t.TrustID, t.Subject, t.Source, deviceJSON(t.Device)); err != nil {
 			return mapErr(err)
 		}
 		return c.emit(ctx, domain.TopicUser(t.UserID), "token.created", t.ID, t)
@@ -270,6 +274,23 @@ func (c *conn) ListTokens(ctx context.Context, userID string) ([]*domain.Token, 
 func (c *conn) TouchToken(ctx context.Context, id string, at time.Time, ip string) error {
 	return c.write(ctx, func(c *conn) error {
 		return mustAffect(c.db.ExecContext(ctx, `UPDATE tokens SET last_used_at = ?, last_used_ip = ? WHERE id = ?`, ms(at), ip, id))
+	})
+}
+
+func deviceJSON(d *domain.TokenDevice) string {
+	if d == nil {
+		return ""
+	}
+	return toJSON(d)
+}
+
+func (c *conn) RenameToken(ctx context.Context, id, name string) error {
+	return c.write(ctx, func(c *conn) error {
+		var userID string
+		if err := c.db.QueryRowContext(ctx, `UPDATE tokens SET name = ? WHERE id = ? RETURNING user_id`, name, id).Scan(&userID); err != nil {
+			return mapErr(err)
+		}
+		return c.emit(ctx, domain.TopicUser(userID), "token.renamed", id, map[string]any{"name": name})
 	})
 }
 

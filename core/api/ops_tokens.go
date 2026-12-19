@@ -216,14 +216,25 @@ type exchangeOut struct {
 	ExpiresIn       int    `json:"expires_in" doc:"Seconds until the token expires."`
 	Scope           string `json:"scope,omitempty" doc:"Space-separated scopes, when narrower than the owner's rights."`
 	TokenID         string `json:"kild_token_id" doc:"The token's id (revoke it early with DELETE /v1/me/tokens/{id} as the owner)."`
-	TrustID         string `json:"kild_trust_id" doc:"The trust rule that issued it."`
-	ProjectID       string `json:"kild_project_id"`
+	TrustID         string `json:"kild_trust_id,omitempty" doc:"Token exchange: the trust rule that issued it."`
+	ProjectID       string `json:"kild_project_id,omitempty" doc:"Token exchange: the rule's project."`
 	EnvironmentID   string `json:"kild_environment_id,omitempty"`
+	// device_code grant (CLI browser sign-in)
+	TokenName string           `json:"kild_token_name,omitempty" doc:"device_code grant: the token's name, e.g. kild CLI on LAPTOP-7."`
+	ExpiresAt *time.Time       `json:"kild_expires_at,omitempty" doc:"device_code grant: when the token expires (renew it with POST /v1/me/tokens/{id}/rotate)."`
+	User      *exchangeOutUser `json:"kild_user,omitempty" doc:"device_code grant: who approved the sign-in; the token acts as them."`
+}
+
+type exchangeOutUser struct {
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+	Role  string `json:"role"`
 }
 
 // exchangeErr is the RFC 6749 §5.2 error response.
 type exchangeErr struct {
-	Error       string              `json:"error" doc:"invalid_request, invalid_grant, invalid_scope, invalid_target, unsupported_grant_type, slow_down or temporarily_unavailable."`
+	Error       string              `json:"error" doc:"invalid_request, invalid_grant, invalid_scope, invalid_target, unsupported_grant_type, unauthorized_client, slow_down or temporarily_unavailable; for the device_code grant also authorization_pending, access_denied and expired_token (RFC 8628 3.5)."`
 	Description string              `json:"error_description" doc:"What happened, why, and how to fix it."`
 	What        string              `json:"kild_what,omitempty"`
 	Why         string              `json:"kild_why,omitempty"`
@@ -233,6 +244,7 @@ type exchangeErr struct {
 }
 
 func (s *Server) registerTokenExchange() {
+	s.registerDevice()
 	s.mux.HandleFunc("POST /v1/tokens/exchange", s.serveExchange)
 	reg := s.api.OpenAPI().Components.Schemas
 	reqSchema := reg.Schema(reflect.TypeFor[tokens.ExchangeRequest](), true, "TokenExchangeRequest")
@@ -248,7 +260,9 @@ func (s *Server) registerTokenExchange() {
 			"as are exp, nbf and iat (with tokens.federation.clock_skew). Body: `application/x-www-form-urlencoded` (RFC 8693) or JSON with the same field names: " +
 			"grant_type=" + tokens.GrantTokenExchange + ", subject_token=<JWT>, subject_token_type=" + tokens.TokenTypeJWT + " (or id_token; optional), and optionally scope (narrower scopes), " +
 			"audience (only rules with that audience) and trust_id (required when several rules match: the 409 lists them). Errors follow RFC 6749 §5.2 with what/why/fix in error_description. " +
-			"Rate limited per address (tokens.federation.rate_limit). `kild auth exchange` does all of this in GitHub Actions.",
+			"Rate limited per address (tokens.federation.rate_limit). `kild auth exchange` does all of this in GitHub Actions. " +
+			"The same endpoint collects CLI browser sign-ins (RFC 8628 3.4): grant_type=" + tokens.GrantDeviceCode + " and device_code from POST /v1/auth/device; it answers " +
+			"authorization_pending until someone approves, slow_down when polled faster than the interval (add 5 seconds), access_denied, expired_token, or the personal token with kild_user and kild_expires_at.",
 		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{
 			"application/x-www-form-urlencoded": {Schema: reqSchema}, "application/json": {Schema: reqSchema}}},
 		Responses: map[string]*huma.Response{
@@ -277,7 +291,8 @@ func (s *Server) serveExchange(w http.ResponseWriter, r *http.Request) {
 		}
 		f := r.PostForm
 		req = tokens.ExchangeRequest{GrantType: f.Get("grant_type"), SubjectToken: f.Get("subject_token"), SubjectTokenType: f.Get("subject_token_type"),
-			RequestedTokenType: f.Get("requested_token_type"), Audience: f.Get("audience"), Scope: f.Get("scope"), TrustID: f.Get("trust_id")}
+			RequestedTokenType: f.Get("requested_token_type"), Audience: f.Get("audience"), Scope: f.Get("scope"), TrustID: f.Get("trust_id"),
+			DeviceCode: f.Get("device_code"), ClientID: f.Get("client_id")}
 	default:
 		writeExchangeErr(w, &tokens.ExchangeError{Status: 400, Code: "invalid_request", What: "Unsupported Content-Type " + ct,
 			Why: "The exchange takes a form (RFC 8693) or JSON.", Fix: "send Content-Type: application/x-www-form-urlencoded or application/json."})
@@ -296,7 +311,15 @@ func (s *Server) serveExchange(w http.ResponseWriter, r *http.Request) {
 	}
 	out := exchangeOut{AccessToken: res.Secret, IssuedTokenType: tokens.TokenTypeAccess, TokenType: "Bearer",
 		ExpiresIn: max(1, int(time.Until(res.Token.ExpiresAt).Seconds())), Scope: strings.Join(res.Token.Scopes, " "),
-		TokenID: res.Token.ID, TrustID: res.Trust.ID, ProjectID: res.Token.ProjectID, EnvironmentID: res.Token.EnvironmentID}
+		TokenID: res.Token.ID, ProjectID: res.Token.ProjectID, EnvironmentID: res.Token.EnvironmentID}
+	if res.Trust != nil {
+		out.TrustID = res.Trust.ID
+	}
+	if u := res.User; u != nil {
+		exp := res.Token.ExpiresAt
+		out.TokenName, out.ExpiresAt = res.Token.Name, &exp
+		out.User = &exchangeOutUser{ID: u.ID, Email: u.Email, Name: u.Name, Role: string(u.Role)}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store") // RFC 6749 §5.1
 	w.Header().Set("Pragma", "no-cache")

@@ -90,11 +90,13 @@ type Service struct {
 	log    *slog.Logger
 	now    func() time.Time
 
-	provMu    sync.Mutex
-	providers map[string]providerEntry // OIDC issuer → discovery + key set
-	rateMu    sync.Mutex
-	rates     map[string]*window // exchange attempts per address
-	client    func() *http.Client
+	provMu     sync.Mutex
+	providers  map[string]providerEntry // OIDC issuer → discovery + key set
+	rateMu     sync.Mutex
+	rates      map[string]*window    // exchange attempts per address
+	codeMisses map[string]*window    // unknown CLI sign-in codes per person (device.go)
+	polls      map[string]*pollState // device_code polls per user code (device.go)
+	client     func() *http.Client
 }
 
 func New(o Options) *Service {
@@ -333,7 +335,7 @@ func (s *Service) Rotate(ctx context.Context, p *auth.Principal, id string, grac
 		life = p.Token.ExpiresAt.Sub(now) // made by a token: never outlives it
 	}
 	t, secret, err := s.auth.CreateToken(ctx, p.User.ID, auth.TokenInput{Type: old.Type, Name: old.Name, ProjectID: old.ProjectID,
-		EnvironmentID: old.EnvironmentID, Scopes: old.Scopes, ExpiresAt: now.Add(life)})
+		EnvironmentID: old.EnvironmentID, Scopes: old.Scopes, ExpiresAt: now.Add(life), Source: old.Source, Device: old.Device})
 	if err != nil {
 		return nil, err
 	}
@@ -398,6 +400,7 @@ func (s *Service) Maintain(ctx context.Context) {
 		now.Add(-setRetention.Get(s.cfg, config.Instance))); err != nil {
 		s.log.Warn("prune tokens", "err", err)
 	}
+	s.pruneDevices(ctx, now)
 	warnDays := setWarnDays.Get(s.cfg, config.Instance)
 	// A warning mark outlives its token's expiry by a day; after that the token can't be warned about again.
 	if _, err := s.st.PruneRecords(ctx, kindWarned, now.Add(-time.Duration(warnDays+1)*day)); err != nil {

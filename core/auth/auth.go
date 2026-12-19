@@ -510,9 +510,11 @@ type TokenInput struct {
 	Scopes        []string
 	ExpiresAt     time.Time // required; at most auth.token.max_lifetime ahead
 	// P2 (core/tokens): deploy and federated tokens and their bindings.
-	ProjectID string // project-wide binding (or the environment's project, for display)
-	TrustID   string // federated: the trust rule that issued it
-	Subject   string // federated: the OIDC subject it was exchanged for
+	ProjectID string              // project-wide binding (or the environment's project, for display)
+	TrustID   string              // federated: the trust rule that issued it
+	Subject   string              // federated: the OIDC subject it was exchanged for
+	Source    string              // "cli": minted by the CLI browser sign-in (core/tokens device grant)
+	Device    *domain.TokenDevice // with Source "cli": where it was linked from
 }
 
 // TokenMaxLifetime is auth.token.max_lifetime (core/tokens caps rotations by it).
@@ -542,7 +544,7 @@ func (s *Service) CreateToken(ctx context.Context, userID string, in TokenInput)
 	secret, hash := domain.NewSecret(in.Type)
 	t := &domain.Token{Type: in.Type, Name: strings.TrimSpace(in.Name), UserID: userID, EnvironmentID: in.EnvironmentID,
 		Scopes: in.Scopes, Hash: hash, Hint: domain.SecretHint(secret), ExpiresAt: in.ExpiresAt,
-		ProjectID: in.ProjectID, TrustID: in.TrustID, Subject: in.Subject}
+		ProjectID: in.ProjectID, TrustID: in.TrustID, Subject: in.Subject, Source: in.Source, Device: in.Device}
 	if err := s.st.CreateToken(ctx, t); err != nil {
 		return nil, "", err
 	}

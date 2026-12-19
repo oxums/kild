@@ -55,6 +55,8 @@ type ExchangeRequest struct {
 	Audience           string `json:"audience,omitempty" form:"audience"`
 	Scope              string `json:"scope,omitempty" form:"scope"`
 	TrustID            string `json:"trust_id,omitempty" form:"trust_id"`
+	DeviceCode         string `json:"device_code,omitempty" form:"device_code" doc:"grant_type device_code (RFC 8628 3.4): the device_code from POST /v1/auth/device."`
+	ClientID           string `json:"client_id,omitempty" form:"client_id" doc:"Optional; ignored (Kild has no client registration)."`
 	IP                 string `json:"-"`
 }
 
@@ -62,7 +64,8 @@ type ExchangeRequest struct {
 type ExchangeResult struct {
 	Token  *domain.Token
 	Secret string
-	Trust  *Trust
+	Trust  *Trust       // token exchange
+	User   *domain.User // device_code grant: who approved it
 }
 
 // TrustRef names a rule in a 409 (several rules match).
@@ -113,10 +116,12 @@ func (s *Service) Exchange(ctx context.Context, req ExchangeRequest) (*ExchangeR
 	}
 	switch req.GrantType {
 	case GrantTokenExchange:
+	case GrantDeviceCode:
+		return s.pollDevice(ctx, req)
 	case "":
-		return nil, xerr(400, "invalid_request", "grant_type is missing", "Token exchange (RFC 8693) needs grant_type.", "send grant_type="+GrantTokenExchange+".")
+		return nil, xerr(400, "invalid_request", "grant_type is missing", "Token exchange (RFC 8693) needs grant_type.", "send grant_type="+GrantTokenExchange+" (OIDC token exchange) or "+GrantDeviceCode+" (CLI browser sign-in).")
 	default:
-		return nil, xerr(400, "unsupported_grant_type", "Unsupported grant_type "+req.GrantType, "This endpoint only exchanges tokens.", "send grant_type="+GrantTokenExchange+".")
+		return nil, xerr(400, "unsupported_grant_type", "Unsupported grant_type "+req.GrantType, "This endpoint exchanges OIDC tokens and collects CLI browser sign-ins.", "send grant_type="+GrantTokenExchange+" or "+GrantDeviceCode+".")
 	}
 	switch req.SubjectTokenType {
 	case TokenTypeJWT, TokenTypeIDToken, "":

@@ -79,6 +79,8 @@ export function IconPicker({
   side = "bottom",
   align = "start",
   nativeButton = true,
+  color,
+  onColor,
 }: {
   value?: Icon;
   /** null = Remove. */
@@ -91,6 +93,9 @@ export function IconPicker({
   align?: "start" | "center" | "end";
   /** false when the trigger isn't a <button> (an anchor the picker only hangs from). */
   nativeButton?: boolean;
+  /** With onColor, the colour row shows and sets this owner's colour (a group's) instead of the icon's. */
+  color?: string;
+  onColor?: (c: string | undefined) => void;
 }) {
   const [innerOpen, setInnerOpen] = useState(false);
   const isOpen = open ?? innerOpen;
@@ -112,6 +117,8 @@ export function IconPicker({
           >
             <PickerBody
               value={value}
+              ownColor={onColor && color}
+              onColor={onColor}
               onPick={(icon, keepOpen) => {
                 if (icon && !keepOpen) remember(icon);
                 onChange(icon);
@@ -174,12 +181,23 @@ function withColor(icon: Icon, c: string | undefined): Icon {
   return c ? { ...plain, color: c } : plain;
 }
 
-function PickerBody({ value, onPick }: { value?: Icon; onPick: (icon: Icon | null, keepOpen?: boolean) => void }) {
+function PickerBody({
+  value,
+  onPick,
+  ownColor,
+  onColor,
+}: {
+  value?: Icon;
+  onPick: (icon: Icon | null, keepOpen?: boolean) => void;
+  ownColor?: string;
+  onColor?: (c: string | undefined) => void;
+}) {
   const [tab, setTab] = useState<Tab>(value?.kind === "lucide" || value?.kind === "svgl" ? value.kind : "emoji");
-  const [color, setColor] = useState(value?.color);
+  const [color, setColor] = useState(onColor ? ownColor : value?.color);
   const pick = (icon: Icon | null) => onPick(icon && withColor(icon, color));
   const recolor = (c: string | undefined, commit: boolean) => {
     setColor(c);
+    if (onColor) return void (commit && c?.toLowerCase() !== ownColor?.toLowerCase() && onColor(c));
     if (commit && value?.value && value.kind === tab && value.color?.toLowerCase() !== c?.toLowerCase()) onPick(withColor(value, c), true);
   };
   const [q, setQ] = useState("");

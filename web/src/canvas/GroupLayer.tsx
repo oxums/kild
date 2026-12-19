@@ -242,6 +242,8 @@ function GroupBox({ g, envId, store, onMoved, onPick }: LayerProps & { g: Group 
           value={icon}
           open={picking}
           onOpenChange={(o) => iconGroup.set(o ? g.id : null)}
+          color={g.color || undefined}
+          onColor={(c) => updateGroup(envId, g.id, { color: c ?? "" }, "Recoloured a group")}
           onChange={(i) => updateGroup(envId, g.id, { icon: i ?? {} }, i ? "Changed a group's icon" : "Removed a group's icon")}
         >
           <button type="button" className="k-group-icon" aria-label={icon ? "Change the group's icon" : "Add an icon"} title={icon ? "Change icon" : "Add icon"}>

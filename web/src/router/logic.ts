@@ -140,7 +140,37 @@ export function move<T>(list: T[], from: number, to: number): T[] {
 }
 
 /** Quick-add starting points, from the common Cloudflare, Vercel and Netlify recipes. */
-export const templates: { label: string; description: string; rule: Omit<Rule, "id"> }[] = [
+// `next` is a second rule added right after `rule`; `top` puts them first, ahead of rules that block or answer.
+export const templates: { label: string; description: string; rule: Omit<Rule, "id">; next?: Omit<Rule, "id">; top?: boolean }[] = [
+  {
+    label: "Allow CORS",
+    description: "Any origin may call it; answers preflight (OPTIONS) requests",
+    top: true,
+    // Headers first: their response changes also apply to the preflight answer below.
+    rule: {
+      name: "CORS headers",
+      then: {
+        type: "headers",
+        headers: [
+          { where: "response", op: "set", name: "Access-Control-Allow-Origin", value: "*" },
+          { where: "response", op: "set", name: "Access-Control-Expose-Headers", value: "*" },
+        ],
+      },
+    },
+    next: {
+      name: "CORS preflight",
+      when: { field: "method", op: "equals", value: "OPTIONS" },
+      then: {
+        type: "respond",
+        status: 204,
+        headers: [
+          { where: "response", op: "set", name: "Access-Control-Allow-Methods", value: "GET, POST, PUT, PATCH, DELETE, OPTIONS" },
+          { where: "response", op: "set", name: "Access-Control-Allow-Headers", value: "*" },
+          { where: "response", op: "set", name: "Access-Control-Max-Age", value: "86400" },
+        ],
+      },
+    },
+  },
   {
     label: "Block a path",
     description: "Answer 403 to /admin and below",

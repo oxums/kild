@@ -280,3 +280,29 @@ func TestIsBrowser(t *testing.T) {
 		}
 	}
 }
+
+// The web's "Allow CORS" preset (web/src/router/logic.ts): headers first, so the
+// preflight answer carries Access-Control-Allow-Origin too.
+func TestCORSPreset(t *testing.T) {
+	rs := mustParse(t, `[
+	  {"id":"cors-headers","then":{"type":"headers","headers":[{"where":"response","op":"set","name":"Access-Control-Allow-Origin","value":"*"},{"where":"response","op":"set","name":"Access-Control-Expose-Headers","value":"*"}]}},
+	  {"id":"cors-preflight","when":{"field":"method","op":"equals","value":"OPTIONS"},"then":{"type":"respond","status":204,"headers":[{"where":"response","op":"set","name":"Access-Control-Allow-Methods","value":"GET, POST, PUT, PATCH, DELETE, OPTIONS"},{"where":"response","op":"set","name":"Access-Control-Allow-Headers","value":"*"},{"where":"response","op":"set","name":"Access-Control-Max-Age","value":"86400"}]}}
+	]`)
+	if err := Validate(rs, Limits{}, Caps{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	pre, err := Evaluate(rs, Request{Method: "OPTIONS", URL: "https://app.example.com/api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pre.Outcome != "respond" || pre.Status != 204 || pre.ResponseHeaders["Access-Control-Allow-Origin"] != "*" || pre.ResponseHeaders["Access-Control-Allow-Methods"] == "" {
+		t.Fatalf("preflight: %+v", pre)
+	}
+	get, err := Evaluate(rs, Request{URL: "https://app.example.com/api"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if get.Outcome != "service" || get.ResponseHeaders["Access-Control-Allow-Origin"] != "*" {
+		t.Fatalf("get: %+v", get)
+	}
+}

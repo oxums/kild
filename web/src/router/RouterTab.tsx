@@ -85,7 +85,15 @@ export function RouterTab({ envId, resource }: { envId: string; resource: Resour
       { kind: "item", label: "Empty rule", icon: Plus, onSelect: () => add({ name: "New rule", then: { type: "block", status: 403 } }) },
       { kind: "separator" },
       { kind: "label", label: "Start from" },
-      ...templates.map((t) => ({ kind: "item" as const, label: t.label, onSelect: () => add(structuredClone(t.rule)) })),
+      ...templates.map((t) => ({
+        kind: "item" as const,
+        label: t.label,
+        onSelect: () => {
+          const at = t.top ? 0 : draft.length;
+          add(structuredClone(t.rule), at);
+          if (t.next) add(structuredClone(t.next), at + 1);
+        },
+      })),
     ]);
 
   const save = () =>

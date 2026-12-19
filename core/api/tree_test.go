@@ -11,7 +11,8 @@ func TestApplySubsetKeepsTheRestStaged(t *testing.T) {
 	env := "/v1/environments/" + p.Environment.ID
 	api, _ := owner.stageService(p.Environment.ID, "api")
 	web, _ := owner.stageService(p.Environment.ID, "web")
-	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	var first struct{ Revision int64 }
+	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": false}, &first)
 
 	owner.ok("POST", env+"/changeset/changes", map[string]any{"op": "update", "resourceId": api, "patch": map[string]any{"variables": map[string]any{"A": "1"}}}, nil)
 	owner.ok("POST", env+"/changeset/changes", map[string]any{"op": "update", "resourceId": web, "patch": map[string]any{"variables": map[string]any{"B": "2"}}}, nil)
@@ -19,8 +20,8 @@ func TestApplySubsetKeepsTheRestStaged(t *testing.T) {
 
 	var out struct{ Revision int64 }
 	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": false, "resources": []string{api}}, &out)
-	if out.Revision != 2 {
-		t.Fatalf("revision %d, want 2", out.Revision)
+	if out.Revision != first.Revision+1 {
+		t.Fatalf("revision %d, want %d", out.Revision, first.Revision+1)
 	}
 	var cs changeset
 	owner.ok("GET", env+"/changeset", nil, &cs)
@@ -50,8 +51,8 @@ func TestApplySubsetKeepsTheRestStaged(t *testing.T) {
 	// Nothing staged for a resource: 422, and the draft is untouched.
 	owner.fails(422, "nothing_staged", "POST", env+"/changeset/apply", map[string]any{"deploy": false, "resources": []string{api}})
 	owner.ok("POST", env+"/changeset/apply", map[string]any{"deploy": false}, &out)
-	if out.Revision != 3 {
-		t.Fatalf("revision %d, want 3", out.Revision)
+	if out.Revision != first.Revision+2 {
+		t.Fatalf("revision %d, want %d", out.Revision, first.Revision+2)
 	}
 }
 

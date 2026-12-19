@@ -328,9 +328,9 @@ func (s *Server) registerEnvs() {
 		ID      string `path:"id"`
 		IfMatch string `header:"If-Match" doc:"Optional \"r<number>\": refuse (412) if the head moved, instead of replaying your changes onto it."`
 		Body    struct {
-			Message            string `json:"message,omitempty" maxLength:"2000"`
-			Deploy             bool   `json:"deploy" doc:"Deploy what changed. false: apply without redeploying."`
-			ConfirmDestructive bool   `json:"confirmDestructive,omitempty" doc:"Required when the changes delete resources."`
+			Message            string   `json:"message,omitempty" maxLength:"2000"`
+			Deploy             bool     `json:"deploy" doc:"Deploy what changed. false: apply without redeploying."`
+			ConfirmDestructive bool     `json:"confirmDestructive,omitempty" doc:"Required when the changes delete resources."`
 			Resources          []string `json:"resources,omitempty" maxItems:"500" doc:"Apply only the staged changes of these resources (ids); the rest stays in your draft. Empty: the whole draft. \"\" names the environment-level changes (shared variables, files, size groups)."`
 		}
 	}

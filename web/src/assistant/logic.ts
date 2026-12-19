@@ -101,6 +101,8 @@ const verbs: [RegExp, string][] = [
   [/^render-template$/, "Previewed template"],
   [/^discard-/, "Discarded"],
   [/^resource-logs$/, "Read logs"],
+  [/^query-telemetry$/, "Ran a telemetry query"],
+  [/^validate-telemetry-query$/, "Checked a telemetry query"],
   [/^resource-variables$/, "Read variables"],
   [/^variable-catalog$/, "Read variable references"],
 ];

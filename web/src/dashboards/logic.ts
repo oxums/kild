@@ -11,7 +11,7 @@ export const RANGE_MS: Record<DashRange, number> = { "5m": 3e5, "15m": 9e5, "1h"
 export const isRange = (v: unknown): v is DashRange => typeof v === "string" && (RANGES as string[]).includes(v);
 
 export const UNITS: Unit[] = ["none", "count", "percent", "bytes", "bps", "ms", "s", "cores"];
-export const KINDS: PanelKind[] = ["line", "area", "bar", "stat", "logs", "traces"];
+export const KINDS: PanelKind[] = ["line", "area", "bar", "stat", "logs", "traces", "heatmap", "histogram"];
 
 const compactNum = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 
@@ -40,8 +40,9 @@ export function fmtValue(v: number, unit: Unit | undefined): string {
 /** Which signals a panel kind may use (the server's NormalizeDashboard rules). */
 export function signalsFor(kind: PanelKind): Signal[] {
   if (kind === "traces") return ["traces"];
-  if (kind === "logs") return ["logs"];
-  return ["metrics", "logs", "traces"];
+  if (kind === "logs") return ["logs", "query"];
+  if (kind === "heatmap" || kind === "histogram") return ["query"];
+  return ["metrics", "logs", "traces", "query"];
 }
 
 /** Colour of series `i` of a panel: its fixed colour for a single series, else the palette in order. */
@@ -91,6 +92,7 @@ export function newPanel(kind: PanelKind = "line"): Omit<Panel, "x" | "y"> {
   const id = `pnl_${Math.random().toString(36).slice(2, 10)}`;
   if (kind === "logs") return { id, title: "Recent errors", kind, signal: "logs", query: "level>=error", w: 6, h: 4 };
   if (kind === "traces") return { id, title: "Recent traces", kind, signal: "traces", query: "", w: 6, h: 4 };
+  if (kind === "heatmap" || kind === "histogram") return { id, title: "Request latency", kind, signal: "query", query: "http rollup histogram(total_duration)", w: 6, h: 4 };
   if (kind === "stat") return { id, title: "Memory now", kind, signal: "metrics", query: "memory", aggregate: "sum", unit: "bytes", w: 3, h: 2 };
   return { id, title: "CPU by service", kind, signal: "metrics", query: "cpu", aggregate: "sum", groupBy: "service", unit: "cores", w: 6, h: 3 };
 }

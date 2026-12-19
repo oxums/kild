@@ -126,10 +126,18 @@ export const canvasRoute = createRoute({
   component: CanvasPage,
 });
 
+export interface MetricsSearch {
+  section?: "dashboards";
+  q?: string;
+  range?: string;
+  viz?: string;
+}
+
 export const metricsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/p/$projectId/e/$envId/metrics",
-  validateSearch: (s: Record<string, unknown>): { section?: "dashboards" } => (s.section === "dashboards" ? { section: "dashboards" } : {}),
+  // q, range, viz: the query explorer's query, so a link opens the same chart
+  validateSearch: (s: Record<string, unknown>): MetricsSearch => ({ ...(s.section === "dashboards" ? { section: "dashboards" as const } : {}), q: str(s.q), range: str(s.range), viz: str(s.viz) }),
   component: lazyRouteComponent(() => import("@/shell/routePages"), "MetricsRoute"),
 });
 
@@ -348,7 +356,7 @@ export const dashboardRoute = createRoute({
 /** Monitors (web/src/monitors): monitor is the open one; new opens the editor with that kind; service and env preset its scope. */
 export interface MonitorsSearch {
   monitor?: string;
-  new?: "metric" | "logs" | "absence" | "uptime" | "cron";
+  new?: "metric" | "logs" | "absence" | "uptime" | "cron" | "query";
   service?: string;
   env?: string;
 }
@@ -357,7 +365,7 @@ export const monitorsRoute = createRoute({
   path: "/p/$projectId/monitors",
   validateSearch: (s: Record<string, unknown>): MonitorsSearch => ({
     monitor: str(s.monitor),
-    new: ["metric", "logs", "absence", "uptime", "cron"].includes(s.new as string) ? (s.new as MonitorsSearch["new"]) : undefined,
+    new: ["metric", "logs", "absence", "uptime", "cron", "query"].includes(s.new as string) ? (s.new as MonitorsSearch["new"]) : undefined,
     service: str(s.service),
     env: str(s.env),
   }),

@@ -1,5 +1,6 @@
 // Query keys, hooks and actions of dashboards, and each panel's data query.
 import { keepPreviousData, useQuery, type QueryClient } from "@tanstack/react-query";
+import { queryApi, type QueryResult } from "@/explorer/api";
 import { telemetry } from "@/traces/api";
 import { errText } from "@/traces/http";
 import type { LogRecord, Series, TraceSummary } from "@/traces/types";
@@ -22,7 +23,8 @@ export const useDashboard = (projectId: string, id: string) => useQuery({ queryK
 export type PanelData =
   | { type: "series"; series: Series[] }
   | { type: "logs"; items: LogRecord[] }
-  | { type: "traces"; items: TraceSummary[] };
+  | { type: "traces"; items: TraceSummary[] }
+  | { type: "query"; result: QueryResult };
 
 /** What a panel shows, refreshed every `refreshMs` (0: never). The range is relative to each fetch. */
 export function usePanelData(projectId: string, env: string | undefined, p: Pick<Panel, "kind" | "signal" | "query" | "aggregate" | "groupBy">, range: DashRange, refreshMs: number, limit: number) {
@@ -31,6 +33,7 @@ export function usePanelData(projectId: string, env: string | undefined, p: Pick
     queryFn: async (): Promise<PanelData> => {
       const end = Date.now();
       const start = end - RANGE_MS[range];
+      if (p.signal === "query") return { type: "query", result: await queryApi.run(projectId, { query: p.query, environment: env, start, end }) };
       if (p.kind === "logs") return { type: "logs", items: (await telemetry.logs(projectId, { q: p.query, environment: env, start, end, limit })).items };
       if (p.kind === "traces") return { type: "traces", items: await telemetry.traces(projectId, { q: p.query, environment: env, start, end, limit }) };
       if (p.signal === "logs") {

@@ -795,6 +795,14 @@ export type BucketKeyView = {
     permission: 'read' | 'readwrite';
 };
 
+export type BucketOut = {
+    /**
+     * 0 for the open-ended last bucket.
+     */
+    hi: number;
+    lo: number;
+};
+
 export type BucketUsageView = {
     bytes: number;
     measuredAt: string;
@@ -1574,6 +1582,17 @@ export type ClearReadNotificationsResponse = {
 
 export type CloneInBody = {
     name?: string;
+};
+
+export type CodeInfo = {
+    code: string;
+    fix: string;
+    /**
+     * RailQL has the same code.
+     */
+    railway: boolean;
+    title: string;
+    why: string;
 };
 
 export type CodingTask = {
@@ -2735,6 +2754,38 @@ export type DevLog = {
     nextSeq: number;
 };
 
+export type Diagnostic = {
+    /**
+     * Stable code: E_ for errors, W_ for warnings, as in RailQL; K_ for Kild's own.
+     */
+    code: string;
+    /**
+     * Byte offset just past it.
+     */
+    end: number;
+    /**
+     * How to fix it.
+     */
+    fix?: string;
+    /**
+     * Corrected queries that one click runs.
+     */
+    fixes?: Array<Fix> | null;
+    /**
+     * What is wrong, in a sentence.
+     */
+    message: string;
+    severity: 'error' | 'warning';
+    /**
+     * Byte offset of the problem in the query.
+     */
+    start: number;
+    /**
+     * Why it is a problem.
+     */
+    why?: string;
+};
+
 export type DimInfo = {
     dim: string;
     title: string;
@@ -3167,6 +3218,11 @@ export type EventsOutBody = {
     next?: number;
 };
 
+export type Example = {
+    query: string;
+    title: string;
+};
+
 export type ExchangeErr = {
     /**
      * invalid_request, invalid_grant, invalid_scope, invalid_target, unsupported_grant_type, slow_down or temporarily_unavailable.
@@ -3367,6 +3423,32 @@ export type ExtendInBody = {
     days?: number;
 };
 
+export type Field = {
+    /**
+     * The RailQL name this Kild name stands for, or the other way round.
+     */
+    alias?: string;
+    doc: string;
+    /**
+     * Where Kild stores it: a label (service) or an attribute (@status).
+     */
+    kild?: string;
+    /**
+     * Groupable with by.
+     */
+    label: boolean;
+    name: string;
+    /**
+     * Compares with > >= < <= and rolls up with sum, avg, histogram…
+     */
+    numeric: boolean;
+    unit?: string;
+    /**
+     * The values it takes, when fixed.
+     */
+    values?: Array<string> | null;
+};
+
 export type FieldChange = {
     after: unknown;
     before: unknown;
@@ -3558,6 +3640,11 @@ export type FileView = {
     source: 'text' | 'upload' | 'variable' | 'shared';
     template: boolean;
     variable?: string;
+};
+
+export type Fix = {
+    label: string;
+    query: string;
 };
 
 export type FixCatalog = {
@@ -4554,6 +4641,14 @@ export type HeaderOp = {
 export type HealthResponse = {
     status: string;
     version: string;
+};
+
+export type HeatOut = {
+    counts: Array<Array<number> | null> | null;
+    labels: {
+        [key: string]: string;
+    };
+    times: Array<number> | null;
 };
 
 export type HerokuInput = {
@@ -5988,6 +6083,14 @@ export type Membership = {
     userId: string;
 };
 
+export type Metric = {
+    alias?: string;
+    doc: string;
+    kind: 'counter' | 'updown' | 'gauge' | 'histogram';
+    name: string;
+    unit?: string;
+};
+
 export type MetricsOutBody = {
     series: Array<SeriesView> | null;
 };
@@ -6186,9 +6289,9 @@ export type Monitor = {
      */
     keyword?: string;
     /**
-     * metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
+     * query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
      */
-    kind: 'metric' | 'logs' | 'absence' | 'uptime' | 'cron';
+    kind: 'metric' | 'logs' | 'absence' | 'uptime' | 'cron' | 'query';
     /**
      * uptime: default GET.
      */
@@ -6204,7 +6307,7 @@ export type Monitor = {
     op?: '>' | '>=' | '<' | '<=' | '==' | '!=';
     readonly projectId: string;
     /**
-     * Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added.
+     * query: a telemetry query, like http{service=api} rollup histogram(total_duration) | p95 or ((http{http_status>=500} rollup count) / (http rollup count)) | to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added.
      */
     query?: string;
     /**
@@ -6713,14 +6816,14 @@ export type Panel = {
      */
     id: string;
     /**
-     * line, area and bar chart a series; stat shows the latest value; logs and traces list matching records.
+     * line, area and bar chart a series; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup).
      */
-    kind: 'line' | 'area' | 'bar' | 'stat' | 'logs' | 'traces';
+    kind: 'line' | 'area' | 'bar' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram';
     query: string;
     /**
-     * metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans.
+     * metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans. query: Query is a telemetry query (the query language, D155).
      */
-    signal: 'metrics' | 'logs' | 'traces';
+    signal: 'metrics' | 'logs' | 'traces' | 'query';
     title: string;
     /**
      * How values are formatted.
@@ -6814,6 +6917,31 @@ export type Plan = {
     start_command?: string;
     steps?: Array<V1Step> | null;
     warnings?: Array<string> | null;
+};
+
+export type PlanStep = {
+    /**
+     * The store call: LogStats, QueryMetrics, SearchLogs…
+     */
+    call: string;
+    /**
+     * The Kild filter sent to the store.
+     */
+    filter: string;
+    /**
+     * The store's own query (LogsQL, MetricsQL).
+     */
+    native: string;
+    /**
+     * Series or rows that came back.
+     */
+    series: number;
+    stepMs: number;
+    tookMs: number;
+    /**
+     * The part of the query it answers.
+     */
+    what: string;
 };
 
 export type PoliciesOutBody = {
@@ -7163,6 +7291,10 @@ export type Problem = {
      * A human-readable explanation specific to this occurrence of the problem.
      */
     detail?: string;
+    /**
+     * For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries.
+     */
+    diagnostics?: Array<Diagnostic> | null;
     /**
      * Optional list of individual error details
      */
@@ -7657,6 +7789,91 @@ export type PutOutBody = {
     publishing: PublishingView;
 };
 
+export type QlPlan = {
+    /**
+     * Why that source was picked.
+     */
+    note?: string;
+    /**
+     * raw: from log records. preaggregated: from the per-interval request metrics. metrics: from the metrics store.
+     */
+    source: 'raw' | 'preaggregated' | 'metrics' | 'mixed' | 'none';
+    steps: Array<PlanStep> | null;
+    tookMs: number;
+};
+
+export type QlResult = {
+    /**
+     * Histogram results: the bucket bounds, low to high.
+     */
+    buckets?: Array<BucketOut> | null;
+    endMs: number;
+    /**
+     * Histogram results: counts per point and bucket, per label set.
+     */
+    heat?: Array<HeatOut> | null;
+    incompleteFromMs?: number;
+    /**
+     * What came back: event rows, trace or span rows, numeric series of an OpenTelemetry kind, or histograms (a heatmap).
+     */
+    kind: 'rows' | 'traces' | 'spans' | 'counter' | 'updown' | 'gauge' | 'histogram';
+    /**
+     * The label names the series carry.
+     */
+    labels: Array<string> | null;
+    plan: QlPlan;
+    /**
+     * Event rows, newest first.
+     */
+    rows?: Array<RowOut> | null;
+    /**
+     * Numeric results, one per label set.
+     */
+    series: Array<SeriesOut> | null;
+    spans?: Array<SpanOut> | null;
+    startMs: number;
+    /**
+     * Histogram results: count, avg, p50, p90, p99 and max over the whole range.
+     */
+    stats?: Stats;
+    /**
+     * Time between points; each point covers [t, t+step).
+     */
+    stepMs: number;
+    traces?: Array<TraceOut> | null;
+    /**
+     * More rows matched than telemetry.query.max_rows.
+     */
+    truncated?: boolean;
+    /**
+     * The values' unit: ms, B, requests/s, %…
+     */
+    unit?: string;
+    warnings: Array<Diagnostic> | null;
+};
+
+export type QlSource = {
+    /**
+     * What count counts.
+     */
+    countUnit?: string;
+    /**
+     * Takes @key for the app's own fields.
+     */
+    custom: boolean;
+    doc: string;
+    fields: Array<Field> | null;
+    /**
+     * Takes "quoted" message search.
+     */
+    message: boolean;
+    name: string;
+    /**
+     * Takes rollup …; otherwise it lists rows.
+     */
+    rollups: boolean;
+};
+
 export type QueryInBody = {
     /**
      * Needed with write: any text for an ordinary write; the database's name, typed exactly, for a dangerous one (see classify).
@@ -7670,6 +7887,41 @@ export type QueryInBody = {
      * Run it able to write. false (default): read-only, the database refuses writes.
      */
     write?: boolean;
+};
+
+export type QueryInput = {
+    /**
+     * Milliseconds since the epoch. Default: now.
+     */
+    end?: number;
+    /**
+     * Only this environment. Default: every environment of the project.
+     */
+    environment?: string;
+    /**
+     * A query: source{filter} rollup fn(field) by label over window | stage. Reference: GET /v1/telemetry/query/schema, or the Query language page of the docs.
+     */
+    query: string;
+    /**
+     * Events to list for a query without a rollup. Default and most: telemetry.query.max_rows.
+     */
+    rows?: number;
+    /**
+     * Where http rollups read from: auto (default) picks request metrics for ranges past log retention or longer than telemetry.query.preaggregated_after; raw always reads access logs.
+     */
+    source?: 'auto' | 'raw' | 'preaggregated' | '';
+    /**
+     * Milliseconds since the epoch. Default: an hour before end.
+     */
+    start?: number;
+    /**
+     * Milliseconds between points. Default: chosen from the range (about telemetry.query.points points, rounded).
+     */
+    step?: number;
+    /**
+     * One point for the whole range: for numbers and histograms of the range.
+     */
+    whole?: boolean;
 };
 
 export type QueryOutBody = {
@@ -8670,6 +8922,22 @@ export type RouterStep = {
     why?: Array<string> | null;
 };
 
+export type RowOut = {
+    /**
+     * The source's fields under their RailQL names (http: method, path, http_status, total_duration…), and custom keys as @key.
+     */
+    fields: {
+        [key: string]: string;
+    };
+    labels: {
+        [key: string]: string;
+    };
+    level?: string;
+    message: string;
+    timeMs: number;
+    traceId?: string;
+};
+
 export type Rule = {
     /**
      * Switched off: kept, never matched.
@@ -9305,6 +9573,16 @@ export type SchemaIssue = {
     path: string;
 };
 
+export type SchemaView = {
+    codes: Array<CodeInfo> | null;
+    examples: Array<Example> | null;
+    metrics: Array<Metric> | null;
+    rollups: Array<string> | null;
+    sources: Array<QlSource> | null;
+    stages: Array<StageDoc> | null;
+    units: Array<string> | null;
+};
+
 export type SendProjectNotificationResponse = {
     /**
      * True when an identical dedupKey was sent within notify.dedup_window: nothing was sent.
@@ -9365,6 +9643,16 @@ export type Series = {
      */
     t: Array<number> | null;
     tx: Array<number> | null;
+};
+
+export type SeriesOut = {
+    labels: {
+        [key: string]: string;
+    };
+    points: Array<[
+        number,
+        number
+    ] | null> | null;
 };
 
 export type SeriesView = {
@@ -9749,6 +10037,17 @@ export type SpanEventView = {
     timeUs: number;
 };
 
+export type SpanOut = {
+    durationUs: number;
+    error: boolean;
+    name: string;
+    parentSpanId?: string;
+    service: string;
+    spanId: string;
+    startUs: number;
+    traceId: string;
+};
+
 export type SpanView = {
     attributes: {
         [key: string]: string;
@@ -9863,6 +10162,11 @@ export type SsoProviderBody = {
     syncRemove?: boolean;
 };
 
+export type StageDoc = {
+    doc: string;
+    name: string;
+};
+
 export type StageInBody = {
     /**
      * Move it to another runner instance; empty: keep its runner.
@@ -9943,6 +10247,19 @@ export type State = {
     step: string;
     to?: string;
     updatedAt: string;
+};
+
+export type Stats = {
+    avg: number | null;
+    count: number;
+    /**
+     * Computed from every event; false: estimated from histogram buckets.
+     */
+    exact: boolean;
+    max: number | null;
+    p50: number | null;
+    p90: number | null;
+    p99: number | null;
 };
 
 export type StatusView = {
@@ -10923,6 +11240,18 @@ export type TokensTrustRef = {
     projectId: string;
 };
 
+export type TraceOut = {
+    durationUs: number;
+    error: boolean;
+    resourceId?: string;
+    rootName: string;
+    service: string;
+    services: Array<string> | null;
+    spans: number;
+    startMs: number;
+    traceId: string;
+};
+
 export type TraceOutBody = {
     /**
      * Spans of the same trace sent by other projects, which you may not see.
@@ -11279,6 +11608,25 @@ export type V1Step = {
     command?: string;
     id?: string;
     name?: string;
+};
+
+export type ValidateInBody = {
+    environment?: string;
+    /**
+     * The query to check.
+     */
+    query: string;
+};
+
+export type ValidateOutBody = {
+    /**
+     * Errors, then warnings, each with what, why, how to fix and corrected queries.
+     */
+    diagnostics: Array<Diagnostic> | null;
+    /**
+     * No errors: the query can run.
+     */
+    ok: boolean;
 };
 
 export type Variable = {
@@ -12210,9 +12558,9 @@ export type MonitorWritable = {
      */
     keyword?: string;
     /**
-     * metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
+     * query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
      */
-    kind: 'metric' | 'logs' | 'absence' | 'uptime' | 'cron';
+    kind: 'metric' | 'logs' | 'absence' | 'uptime' | 'cron' | 'query';
     /**
      * uptime: default GET.
      */
@@ -12227,7 +12575,7 @@ export type MonitorWritable = {
      */
     op?: '>' | '>=' | '<' | '<=' | '==' | '!=';
     /**
-     * Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added.
+     * query: a telemetry query, like http{service=api} rollup histogram(total_duration) | p95 or ((http{http_status>=500} rollup count) / (http rollup count)) | to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added.
      */
     query?: string;
     /**
@@ -22546,6 +22894,66 @@ export type QueryProjectMetricsResponses = {
 
 export type QueryProjectMetricsResponse = QueryProjectMetricsResponses[keyof QueryProjectMetricsResponses];
 
+export type QueryTelemetryData = {
+    body: QueryInput;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/telemetry/query';
+};
+
+export type QueryTelemetryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type QueryTelemetryError = QueryTelemetryErrors[keyof QueryTelemetryErrors];
+
+export type QueryTelemetryResponses = {
+    /**
+     * OK
+     */
+    200: QlResult;
+};
+
+export type QueryTelemetryResponse = QueryTelemetryResponses[keyof QueryTelemetryResponses];
+
+export type ValidateTelemetryQueryData = {
+    body: ValidateInBody;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/telemetry/query/validate';
+};
+
+export type ValidateTelemetryQueryErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ValidateTelemetryQueryError = ValidateTelemetryQueryErrors[keyof ValidateTelemetryQueryErrors];
+
+export type ValidateTelemetryQueryResponses = {
+    /**
+     * OK
+     */
+    200: ValidateOutBody;
+};
+
+export type ValidateTelemetryQueryResponse = ValidateTelemetryQueryResponses[keyof ValidateTelemetryQueryResponses];
+
 export type ListTokenTrustsData = {
     body?: never;
     path: {
@@ -26818,6 +27226,31 @@ export type UpdateTeamUserResponses = {
 };
 
 export type UpdateTeamUserResponse = UpdateTeamUserResponses[keyof UpdateTeamUserResponses];
+
+export type GetTelemetryQuerySchemaData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/telemetry/query/schema';
+};
+
+export type GetTelemetryQuerySchemaErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetTelemetryQuerySchemaError = GetTelemetryQuerySchemaErrors[keyof GetTelemetryQuerySchemaErrors];
+
+export type GetTelemetryQuerySchemaResponses = {
+    /**
+     * OK
+     */
+    200: SchemaView;
+};
+
+export type GetTelemetryQuerySchemaResponse = GetTelemetryQuerySchemaResponses[keyof GetTelemetryQuerySchemaResponses];
 
 export type ListTemplatesData = {
     body?: never;

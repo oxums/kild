@@ -174,7 +174,7 @@ export function ServicePanel({
               </Suspense>
             )}
             {current === "router" && <RouterTab envId={envId} resource={r} />}
-            {current === "metrics" && <MetricsTab resourceId={r.id} />}
+            {current === "metrics" && <MetricsTab resourceId={r.id} requests={r.kind === "service"} />}
             {current === "settings" && <SettingsTab envId={envId} resource={r} />}
             {current === "code" && (
               <Suspense fallback={null}>

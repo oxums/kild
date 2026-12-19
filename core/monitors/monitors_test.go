@@ -92,6 +92,15 @@ func (f *fakeTelemetry) QueryMetrics(_ context.Context, q string, start, end tim
 	}
 	return out, nil
 }
+func (f *fakeTelemetry) Query(_ context.Context, m *Monitor, _, end time.Time) ([]*telemetryv1.Series, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastQ = m.Query
+	if f.none {
+		return nil, "", nil
+	}
+	return []*telemetryv1.Series{{Labels: map[string]string{"service": "r1"}, Points: []*telemetryv1.Point{{TimeMs: end.UnixMilli(), Value: f.value}}}}, "ms", nil
+}
 func (f *fakeTelemetry) CountLogs(_ context.Context, q string, _, _ time.Time) (uint64, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -319,5 +328,59 @@ func TestNormalize(t *testing.T) {
 	}
 	if err := s.NormalizeDashboard(BuiltinProject("p")); err != nil {
 		t.Errorf("built-in project dashboard invalid: %v", err)
+	}
+}
+
+func TestQueryMonitor(t *testing.T) {
+	s, tel, _ := newService(nil)
+	ctx := context.Background()
+	for _, q := range []string{"http rollup count", "http rollup histogram(total_duration)", "http{http_status>=500}", "htp rollup count"} {
+		err := s.Normalize(&Monitor{Name: "x", Kind: "query", Query: q})
+		if ok := q == "http rollup count"; (err == nil) != ok {
+			t.Errorf("%q: %v", q, err)
+		}
+	}
+	m := &Monitor{ProjectID: "p", Name: "p95", Kind: "query", Query: "http rollup histogram(total_duration) | p95", Op: ">", Threshold: 500}
+	if err := s.Normalize(m); err != nil {
+		t.Fatal(err)
+	}
+	tel.value = 800
+	if r := s.Check(ctx, m, false); !r.Breach || r.Value != 800 || !strings.Contains(r.Message, "800 ms") {
+		t.Fatalf("p95 over: %+v", r)
+	}
+	tel.value = 100
+	if r := s.Check(ctx, m, false); r.Breach {
+		t.Fatalf("p95 under: %+v", r)
+	}
+	tel.none = true
+	if r := s.Check(ctx, m, false); r.Breach || r.HasValue {
+		t.Fatalf("no data: %+v", r)
+	}
+}
+
+func TestQueryPanels(t *testing.T) {
+	s, _, _ := newService(nil)
+	for _, c := range []struct {
+		kind, q string
+		ok      bool
+	}{
+		{"heatmap", "http rollup histogram(total_duration)", true},
+		{"histogram", "http{method=GET} rollup histogram(total_duration)", true},
+		{"line", "http rollup histogram(total_duration) | p95", true},
+		{"stat", "http rollup histogram(total_duration)", true},
+		{"logs", "http{http_status>=500}", true},
+		{"heatmap", "http rollup count", false},
+		{"line", "http rollup histogram(total_duration)", false},
+		{"line", "http{http_status>=500}", false},
+		{"line", "htp rollup count", false},
+	} {
+		d := &Dashboard{Name: "d", Panels: []Panel{{Title: "p", Kind: c.kind, Signal: "query", Query: c.q}}}
+		if err := s.NormalizeDashboard(d); (err == nil) != c.ok {
+			t.Errorf("%s %q: %v", c.kind, c.q, err)
+		}
+	}
+	d := &Dashboard{Name: "d", Panels: []Panel{{Title: "p", Kind: "heatmap", Query: "cpu"}}}
+	if err := s.NormalizeDashboard(d); err == nil {
+		t.Error("a heatmap of a metric filter was accepted")
 	}
 }

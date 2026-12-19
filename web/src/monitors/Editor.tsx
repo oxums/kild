@@ -3,7 +3,7 @@
 // repeat), scope and severity, with Test: the server evaluates the unsaved
 // rule once and says what it saw and whether it would fire.
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, CalendarClock, CircleAlert, CircleCheck, FlaskConical, Globe, ScrollText, SearchX } from "lucide-react";
+import { Activity, CalendarClock, CircleAlert, CircleCheck, FlaskConical, Globe, ScrollText, SearchX, Sigma } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import { useOpenKey } from "@/traces/parts";
@@ -23,6 +23,7 @@ import { CronFields } from "@/cronmon/CronFields";
 import { monitorsApi } from "./api";
 import { blank, changeKind, describe, draftErrors, fmtSeconds, parseSeconds, toInput, unitOf } from "./logic";
 import { saveMonitor } from "./queries";
+import { QueryField } from "@/explorer/QueryField";
 import type { CheckResult, Monitor, MonitorInput, MonitorKind } from "./types";
 
 const KINDS: { value: MonitorKind; label: string; icon: typeof Activity; title: string }[] = [
@@ -31,6 +32,7 @@ const KINDS: { value: MonitorKind; label: string; icon: typeof Activity; title: 
   { value: "absence", label: "Absence", icon: SearchX, title: "Fires when data stops arriving" },
   { value: "uptime", label: "Uptime", icon: Globe, title: "An HTTP check from the Kild server" },
   { value: "cron", label: "Cron job", icon: CalendarClock, title: "A scheduled job: missed, late, failed or too-long runs" },
+  { value: "query", label: "Query", icon: Sigma, title: "A threshold on any telemetry query: p95 latency, 5xx share, errors per second" },
 ];
 
 export function MonitorEditor(props: ComponentProps<typeof MonitorEditorBody>) {
@@ -178,13 +180,27 @@ function MonitorEditorBody({
               label="Query"
               htmlFor="mon-q"
               error={show("query")}
-              hint={d.kind === "logs" || d.signal === "logs" ? "A log filter: level>=error, \"timed out\", service=…" : "The metric name, then filters: cpu, memory service=…, net_tx_bps"}
+              hint={
+                d.kind === "query"
+                  ? "Run over the window; each series must give a number: http rollup histogram(total_duration) | p95"
+                  : d.kind === "logs" || d.signal === "logs"
+                    ? "A log filter: level>=error, \"timed out\", service=…"
+                    : "The metric name, then filters: cpu, memory service=…, net_tx_bps"
+              }
             >
-              <AutocompleteInput id="mon-q" mono value={d.query ?? ""} onChange={(query) => set({ query })} items={d.kind === "logs" || d.signal === "logs" ? logSuggestions : metricSuggestions} />
+              {d.kind === "query" ? (
+                <QueryField projectId={projectId} envId={d.environmentId} value={d.query ?? ""} onChange={(query) => set({ query })} services={resources.map((r) => r.name)} />
+              ) : (
+                <AutocompleteInput id="mon-q" mono value={d.query ?? ""} onChange={(query) => set({ query })} items={d.kind === "logs" || d.signal === "logs" ? logSuggestions : metricSuggestions} />
+              )}
             </Field>
             {d.kind !== "absence" && (
               <div className="grid grid-cols-[1fr_76px_1fr] gap-2">
-                {d.kind === "metric" ? (
+                {d.kind === "query" ? (
+                  <Field label="Value">
+                    <div className="flex h-8 items-center text-xs text-fg-muted">the query over the window</div>
+                  </Field>
+                ) : d.kind === "metric" ? (
                   <Field label="Reduce each series by">
                     <Select
                       className="w-full min-w-0" aria-label="Aggregate"
@@ -212,7 +228,7 @@ function MonitorEditorBody({
                 </Field>
               </div>
             )}
-            {d.kind === "metric" && (
+            {(d.kind === "metric" || d.kind === "query") && (
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Across series" hint="Replicas and services">
                   <Select

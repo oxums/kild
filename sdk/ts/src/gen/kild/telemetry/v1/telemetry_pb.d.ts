@@ -47,6 +47,18 @@ export declare type Capabilities = Message<"kild.telemetry.v1.Capabilities"> & {
    * @generated from field: int64 max_retention_ms = 5;
    */
   maxRetentionMs: bigint;
+
+  /**
+   * 0: unknown (max_retention_ms then)
+   *
+   * @generated from field: int64 logs_retention_ms = 6;
+   */
+  logsRetentionMs: bigint;
+
+  /**
+   * @generated from field: int64 metrics_retention_ms = 7;
+   */
+  metricsRetentionMs: bigint;
 };
 
 /**
@@ -274,6 +286,34 @@ export declare type QueryMetricsRequest = Message<"kild.telemetry.v1.QueryMetric
    * @generated from field: int64 step_ms = 4;
    */
   stepMs: bigint;
+
+  /**
+   * P4 (D155), all optional: rollups the store runs before answering.
+   * over_time reduces each series' samples in the window_ms before every point
+   * (sum | avg | min | max | last | count; "" the latest sample, as before);
+   * window_ms 0 means step_ms.
+   *
+   * @generated from field: string over_time = 5;
+   */
+  overTime: string;
+
+  /**
+   * @generated from field: int64 window_ms = 6;
+   */
+  windowMs: bigint;
+
+  /**
+   * aggregate combines series per point (sum | avg | min | max | count), one
+   * result series per value of the `by` labels; "" keeps every series.
+   *
+   * @generated from field: string aggregate = 7;
+   */
+  aggregate: string;
+
+  /**
+   * @generated from field: repeated string by = 8;
+   */
+  by: string[];
 };
 
 /**
@@ -337,6 +377,13 @@ export declare type QueryMetricsResponse = Message<"kild.telemetry.v1.QueryMetri
    * @generated from field: repeated kild.telemetry.v1.Series series = 1;
    */
   series: Series[];
+
+  /**
+   * the store's own query (MetricsQL…), shown in query plans
+   *
+   * @generated from field: string native = 2;
+   */
+  native: string;
 };
 
 /**
@@ -814,6 +861,135 @@ export declare type CountLogsResponse = Message<"kild.telemetry.v1.CountLogsResp
 export declare const CountLogsResponseSchema: GenMessage<CountLogsResponse>;
 
 /**
+ * One rollup of a LogStats call.
+ *
+ * @generated from message kild.telemetry.v1.Rollup
+ */
+export declare type Rollup = Message<"kild.telemetry.v1.Rollup"> & {
+  /**
+   * count | sum | avg | min | max | quantile | count_distinct | first | last | histogram
+   *
+   * @generated from field: string function = 1;
+   */
+  function: string;
+
+  /**
+   * An attribute ("@duration_ms") or a label ("service"); empty for count.
+   * Values that are not numbers are skipped by the numeric functions.
+   *
+   * @generated from field: string field = 2;
+   */
+  field: string;
+
+  /**
+   * 0..1, for quantile
+   *
+   * @generated from field: double quantile = 3;
+   */
+  quantile: number;
+
+  /**
+   * the result series' name
+   *
+   * @generated from field: string alias = 4;
+   */
+  alias: string;
+};
+
+/**
+ * Describes the message kild.telemetry.v1.Rollup.
+ * Use `create(RollupSchema)` to create a new message.
+ */
+export declare const RollupSchema: GenMessage<Rollup>;
+
+/**
+ * @generated from message kild.telemetry.v1.LogStatsRequest
+ */
+export declare type LogStatsRequest = Message<"kild.telemetry.v1.LogStatsRequest"> & {
+  /**
+   * a Kild filter
+   *
+   * @generated from field: string query = 1;
+   */
+  query: string;
+
+  /**
+   * inclusive
+   *
+   * @generated from field: int64 start_ms = 2;
+   */
+  startMs: bigint;
+
+  /**
+   * exclusive; 0: now
+   *
+   * @generated from field: int64 end_ms = 3;
+   */
+  endMs: bigint;
+
+  /**
+   * bucket size; 0: one bucket for the whole range (time_ms = start_ms)
+   *
+   * @generated from field: int64 step_ms = 4;
+   */
+  stepMs: bigint;
+
+  /**
+   * @generated from field: repeated kild.telemetry.v1.Rollup rollups = 5;
+   */
+  rollups: Rollup[];
+
+  /**
+   * labels or @attributes; result series carry them under the same names
+   *
+   * @generated from field: repeated string by = 6;
+   */
+  by: string[];
+
+  /**
+   * Past this many distinct `by` groups the store answers RESOURCE_EXHAUSTED; 0: no limit.
+   *
+   * @generated from field: uint32 max_groups = 7;
+   */
+  maxGroups: number;
+};
+
+/**
+ * Describes the message kild.telemetry.v1.LogStatsRequest.
+ * Use `create(LogStatsRequestSchema)` to create a new message.
+ */
+export declare const LogStatsRequestSchema: GenMessage<LogStatsRequest>;
+
+/**
+ * @generated from message kild.telemetry.v1.LogStatsResponse
+ */
+export declare type LogStatsResponse = Message<"kild.telemetry.v1.LogStatsResponse"> & {
+  /**
+   * One series per rollup and group: name = the rollup's alias, labels = the
+   * group. A histogram rollup answers one series per bucket, labelled
+   * "__bucket" = "<lower>...<upper>" (VictoriaMetrics' vmrange, 18 buckets
+   * per power of ten); its points are the records that fell in the bucket.
+   * Steps with no records are left out.
+   *
+   * @generated from field: repeated kild.telemetry.v1.Series series = 1;
+   */
+  series: Series[];
+
+  /**
+   * the store's own query (LogsQL…), shown in query plans
+   *
+   * @generated from field: string native = 2;
+   */
+  native: string;
+};
+
+/**
+ * Describes the message kild.telemetry.v1.LogStatsResponse.
+ * Use `create(LogStatsResponseSchema)` to create a new message.
+ */
+export declare const LogStatsResponseSchema: GenMessage<LogStatsResponse>;
+
+/**
  * @generated from message kild.telemetry.v1.UsageRequest
  */
 export declare type UsageRequest = Message<"kild.telemetry.v1.UsageRequest"> & {
@@ -944,6 +1120,19 @@ export declare const TelemetryService: GenService<{
     methodKind: "unary";
     input: typeof CountLogsRequestSchema;
     output: typeof CountLogsResponseSchema;
+  },
+  /**
+   * Rolls matching log records up per step (P4, D155): count, sum, avg, min,
+   * max, quantile, count_distinct, first, last or histogram of a field, grouped
+   * by labels or attributes. It generalises CountLogs and is what RailQL event
+   * rollups (core/telemetry/ql) run on. Stores without it answer UNIMPLEMENTED.
+   *
+   * @generated from rpc kild.telemetry.v1.TelemetryService.LogStats
+   */
+  logStats: {
+    methodKind: "unary";
+    input: typeof LogStatsRequestSchema;
+    output: typeof LogStatsResponseSchema;
   },
 }>;
 

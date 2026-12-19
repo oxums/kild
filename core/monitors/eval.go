@@ -318,6 +318,26 @@ func (s *Service) check(ctx context.Context, m *Monitor, firing bool) (CheckResu
 		}
 		return CheckResult{Breach: breach, Value: v, HasValue: true,
 			Message: fmt.Sprintf("%s %s is %s%s (alert when %s %s) over the last %s.", m.Aggregate, m.Query, fmtNum(v), where, m.Op, fmtNum(m.Threshold), window)}, nil
+	case "query":
+		series, unit, err := s.Telemetry.Query(ctx, m, now.Add(-window), now)
+		if err != nil {
+			return CheckResult{}, err
+		}
+		v, labels, ok := reduce(series, "last", m.Across, m.Op)
+		if !ok {
+			return CheckResult{Message: fmt.Sprintf("No data for %s in the last %s.", m.Query, window)}, nil
+		}
+		where := ""
+		if labels != "" {
+			where = " on " + labels
+		}
+		if unit != "" && unit != "1" {
+			unit = " " + unit
+		} else {
+			unit = ""
+		}
+		return CheckResult{Breach: compare(m, v, firing), Value: v, HasValue: true,
+			Message: fmt.Sprintf("%s is %s%s%s (alert when %s %s) over the last %s.", m.Query, fmtNum(v), unit, where, m.Op, fmtNum(m.Threshold), window)}, nil
 	case "logs":
 		n, err := s.Telemetry.CountLogs(ctx, scope(m, m.Query), now.Add(-window), now)
 		if err != nil {

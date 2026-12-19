@@ -172,6 +172,22 @@ func (t monitorTelemetry) QueryMetrics(ctx context.Context, q string, start, end
 	return res.Msg.Series, nil
 }
 
+func (t monitorTelemetry) Query(ctx context.Context, m *monitors.Monitor, start, end time.Time) ([]*telemetryv1.Series, string, error) {
+	res, err := t.s.runQuery(ctx, m.ProjectID, m.ServiceID, QueryInput{Query: m.Query, Environment: m.EnvironmentID, Start: start.UnixMilli(), End: end.UnixMilli(), Whole: true})
+	if err != nil {
+		return nil, "", err
+	}
+	var out []*telemetryv1.Series
+	for _, sr := range res.Series {
+		s := &telemetryv1.Series{Labels: sr.Labels}
+		for _, p := range sr.Points {
+			s.Points = append(s.Points, &telemetryv1.Point{TimeMs: int64(p[0]), Value: p[1]})
+		}
+		out = append(out, s)
+	}
+	return out, res.Unit, nil
+}
+
 func (t monitorTelemetry) CountLogs(ctx context.Context, q string, start, end time.Time) (uint64, error) {
 	pts, total, err := t.s.countLogs(ctx, q, start.UnixMilli(), end.UnixMilli(), 0)
 	_ = pts

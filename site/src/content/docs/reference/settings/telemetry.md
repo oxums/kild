@@ -568,6 +568,34 @@ How long one Ingest call to the telemetry store may take.
 
 ## telemetry.query
 
+### `telemetry.query.max_length`
+
+**Query length** · _advanced_
+
+Longest query, in characters.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `4000` |
+| Range | 100 – 100000 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_QUERY_MAX_LENGTH` |
+
+### `telemetry.query.max_rows`
+
+**Rows per query** · _advanced_
+
+Most events a query without a rollup lists.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `500` |
+| Range | 1 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_QUERY_MAX_ROWS` |
+
 ### `telemetry.query.max_series`
 
 **Series per chart** · _advanced_
@@ -581,4 +609,135 @@ Most lines one dashboard query returns; the rest are summed into "other".
 | Range | 1 – 1000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_QUERY_MAX_SERIES` |
+
+### `telemetry.query.max_sources`
+
+**Sources per query** · _advanced_
+
+Most sources one query may combine with arithmetic; each is a store query.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `8` |
+| Range | 1 – 64 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_QUERY_MAX_SOURCES` |
+
+### `telemetry.query.metrics_min_step`
+
+**Shortest metric step** · _advanced_
+
+Shortest time between points of a metric query (metrics are sampled about this often).
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_QUERY_METRICS_MIN_STEP` |
+
+### `telemetry.query.min_step`
+
+**Shortest step** · _advanced_
+
+Shortest time between points of a log or request query.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 1000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_QUERY_MIN_STEP` |
+
+### `telemetry.query.points`
+
+**Points per series** · _advanced_
+
+About how many points a query aims for; the step is rounded to a whole 30s, 1, 2, 5, 10, 15, 30 min, hours or days.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `300` |
+| Range | 10 – 5000 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_QUERY_POINTS` |
+
+### `telemetry.query.preaggregated_after`
+
+**Request metrics past** · _advanced_
+
+Request queries (http rollups by service, status class or method) over ranges longer than this read the per-minute request metrics instead of raw access logs: faster, and they reach back as far as metrics are kept. Ranges past log retention always do. 0: only past log retention.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `259200000` |
+| Unit | ms |
+| Range | 0 – 3.1536e+10 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_QUERY_PREAGGREGATED_AFTER` |
+
+### `telemetry.query.timeout`
+
+**Query timeout** · _advanced_
+
+How long one query may run in the store before it is stopped.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_QUERY_TIMEOUT` |
+
+## telemetry.requests
+
+### `telemetry.requests.buckets`
+
+**Request latency buckets** · _advanced_
+
+Upper bounds in milliseconds of the latency buckets request metrics count into, ascending and comma-separated; a last bucket holds everything slower. Percentiles over long ranges are estimated within these.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10000, 30000"` |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_REQUESTS_BUCKETS` |
+
+### `telemetry.requests.enabled`
+
+**Request metrics**
+
+Count every routed request into per-interval request and latency metrics per service, kept in the metrics store as long as metrics are. Request charts and queries over long ranges read them when raw access logs are gone.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_REQUESTS_ENABLED` |
+
+### `telemetry.requests.interval`
+
+**Request metrics interval** · _advanced_
+
+Length of one request-metrics point. Shorter is finer but stores more points.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 10000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_REQUESTS_INTERVAL` |
 

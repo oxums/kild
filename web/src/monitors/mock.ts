@@ -30,7 +30,7 @@ export function normalize(m: MonitorInput): MonitorInput {
   const out = clone(m);
   out.name = (out.name ?? "").trim();
   if (!out.name) throw invalid("Name the monitor.");
-  if (!["metric", "logs", "absence", "uptime"].includes(out.kind)) throw invalid(`Kind “${out.kind}”: use metric, logs, absence or uptime.`);
+  if (!["metric", "logs", "absence", "uptime", "query"].includes(out.kind)) throw invalid(`Kind “${out.kind}”: use metric, logs, absence, uptime or query.`);
   if (out.kind === "metric" && (!out.query?.trim() || out.query.trim().split(/\s+/)[0]!.includes("="))) throw invalid("A metric monitor's query starts with the metric name, like: cpu service=…");
   if (out.kind === "uptime") {
     if (!/^https?:\/\/\S+$/.test(out.url ?? "")) throw invalid(`URL “${out.url ?? ""}”: use an http:// or https:// address, like https://example.com/health.`);
@@ -124,6 +124,14 @@ export function createMockMonitors(server: MockServer, opts: { latency?: number 
         const c = await tel.logCount(projectId, { q: m.query, environment: m.environmentId, start: now - win, end: now });
         if (m.kind === "absence") return { breach: c.total === 0, value: c.total, hasValue: c.total > 0, message: c.total ? `${c.total} lines in the window: logs are arriving.` : `No log lines in the last ${win / M}m.` };
         return { breach: cmp(c.total, op, thr), value: c.total, hasValue: true, message: `${c.total} matching lines in the last ${win / M}m (threshold ${op} ${thr}).` };
+      }
+      if (m.kind === "query") {
+        const { queryApi } = await import("@/explorer/api");
+        const r = await queryApi.run(projectId, { query: m.query ?? "", environment: m.environmentId, start: now - win, end: now, whole: true });
+        const per = r.series.map((x) => x.points.at(-1)?.[1]).filter((v): v is number => v !== undefined);
+        if (!per.length) return { breach: false, value: 0, hasValue: false, message: `No data for ${m.query} in the last ${win / M}m.` };
+        const value = m.across === "sum" ? per.reduce((a, b) => a + b, 0) : m.across === "avg" ? per.reduce((a, b) => a + b, 0) / per.length : Math.max(...per);
+        return { breach: m.across === "sum" || m.across === "avg" ? cmp(value, op, thr) : per.some((v) => cmp(v, op, thr)), value, hasValue: true, message: `${m.query} is ${value.toPrecision(3)}${r.unit ? ` ${r.unit}` : ""} over ${win / M}m (threshold ${op} ${thr}).` };
       }
       const series = await tel.metrics(projectId, { q: m.query ?? "", environment: m.environmentId, start: now - win, end: now, aggregate: "none" });
       const vals = series.map((s) => (s.points ?? []).map((p) => p[1]));

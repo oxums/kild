@@ -63,6 +63,8 @@ export function describe(m: MonitorInput): string {
       return `No ${m.signal === "logs" ? "log lines" : "metric samples"}${m.query ? ` for “${m.query}”` : ""} for ${win}`;
     case "uptime":
       return `${m.method || "GET"} ${m.url || "?"}${m.threshold ? ` slower than ${m.threshold}ms` : ""}${m.keyword ? ` without “${m.keyword}”` : ""}`;
+    case "query":
+      return `${m.query || "?"} ${op} ${m.threshold ?? 0} over ${win}${m.across && m.across !== "each" ? ` (${m.across} of series)` : ""}`;
     case "cron": {
       const grace = m.cron?.graceSeconds ? `, ${fmtSeconds(m.cron.graceSeconds)} grace` : "";
       if (m.cron?.source !== "heartbeat") return `Runs of the cron service on time and successful${grace}`;
@@ -82,6 +84,8 @@ export function blank(kind: MonitorKind, scope: { environmentId?: string; servic
       return { ...base, query: scope.serviceId ? `cpu service=${scope.serviceId}` : "cpu", signal: "metrics" };
     case "uptime":
       return { ...base, url: "https://", method: "GET", expectStatus: "200-399", op: undefined };
+    case "query":
+      return { ...base, query: "http rollup histogram(total_duration) | p95", across: "each", threshold: 500 };
     case "cron":
       return { ...base, op: undefined, cron: scope.serviceId ? { source: "service" } : { source: "heartbeat", schedule: "0 * * * *" } };
   }
@@ -114,6 +118,7 @@ export function draftErrors(d: MonitorInput): Partial<Record<keyof MonitorInput,
 export function unitOf(m: Pick<MonitorInput, "kind" | "query">): "count" | "ms" | "bytes" | "bps" | "cores" | "none" {
   if (m.kind === "logs") return "count";
   if (m.kind === "uptime") return "ms";
+  if (m.kind === "query") return /total_duration|duration_ms|p\d\d/.test(m.query ?? "") && !/to %|\/ \(/.test(m.query ?? "") ? "ms" : "none";
   const name = (m.query ?? "").trim().split(/\s+/)[0] ?? "";
   if (/memory|bytes/.test(name)) return "bytes";
   if (/_bps$/.test(name)) return "bps";

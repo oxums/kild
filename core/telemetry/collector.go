@@ -505,6 +505,7 @@ func accessLine(e *ingressv1.AccessLogEntry) Line {
 	attrs := map[string]string{
 		"method": e.Method, "host": e.Host, "path": e.Path, "status": u(uint64(e.Status)), "duration_ms": u(uint64(e.DurationMs)),
 		"upstream_ms": u(uint64(e.UpstreamMs)), "bytes_in": u(e.BytesIn), "bytes_out": u(e.BytesOut), "route_id": e.RouteId,
+		"status_class": statusClass(u(uint64(e.Status))), // queries group by it (http_status_class, D155)
 	}
 	for k, v := range map[string]string{"remote_addr": e.RemoteAddr, "user_agent": e.UserAgent, "trace_id": e.TraceId, "rule_id": e.RuleId} { // rule_id: router rules (core/router)
 		if v != "" {

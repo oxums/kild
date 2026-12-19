@@ -32,7 +32,8 @@ The core tags every record with project, environment, service, replica and deplo
 | Call | Purpose |
 |---|---|
 | `Ingest` | OTLP batches |
-| `QueryMetrics` | Range query with a step |
+| `QueryMetrics` | Range query with a step; optionally reduced over a window (`over_time`, `window_ms`) and combined across series (`aggregate`, `by`) in the store |
+| `LogStats` | Rolls matching log records up per step: count, sum, avg, min, max, quantile, count_distinct, first, last or a histogram of a field, grouped by labels or attributes. It generalises `CountLogs` |
 | `SearchLogs`, `TailLogs` | Filter, time range, cursor; live tail as a stream |
 | `GetTrace`, `SearchTraces` | By id; by service, duration, status, attributes |
 | `Usage`, `Retention` | Disk used, oldest record |
@@ -42,7 +43,10 @@ The UI only ever calls these. Queries use a small Kild filter syntax that each c
 
 ```
 service=api level=error @user_id=42 "connection refused"
+@status>=500 @path=/api/* (service=api OR service=web) -"health check"
 ```
+
+Terms are ANDed; `OR` (upper case) between terms, parentheses group and a leading `-` negates a term or group (mixing `AND` and `OR` at one level is refused: add parentheses). `*` in a value is a wildcard (`\*` a literal star), `=~` and `!~` compare ignoring case, `> >= < <=` compare numbers (`level>=warn` compares severity), `key=*` needs a value and `key!=*` needs none. Calls also report the store's own query (`native`: LogsQL, MetricsQL) for query plans.
 
 ### Default: `o/victoria`
 
@@ -57,13 +61,32 @@ Other stores (a Grafana stack, ClickHouse, GreptimeDB, a hosted vendor) are eith
 ## What users see
 
 - **Log explorer**: one query box across build, deploy and HTTP logs. JSON lines become structured fields. Levels are coloured. Time range, live tail, "view in context", download, and a shareable link that preserves the query.
-- **Metrics**: per service and per replica, with deploy markers on every chart. Request count, error rate and latency from the router.
+- **Metrics**: per service and per replica, with deploy markers on every chart. Request rate by status class, error share, latency percentiles and a latency heatmap from the router, all of them queries ("Queries" below), with the query explorer at the top of the page.
 - **Sandbox metrics** (D117): sandboxes are collected like services (their workload labels map to the sandbox id); CPU, memory against the limit, network, disk I/O and processes, live on `env.<id>.metrics` and as history from `GET /v1/sandboxes/{id}/metrics`. The collector follows every container backend and network the kild agent lists (`agent:gvisor` included, D148), keeping the agent's last answer while it is down; a stream's first failure is a warning in the server log. On gVisor the processes count is the host threads of the sandbox's kernel (the Sentry).
 - **Traces**: a waterfall view, searchable. The router starts a span for every request and returns the trace id in a response header.
-- **Dashboards**: per environment, built from the same queries.
+- **Dashboards**: per environment, built from the same queries. Panels of signal `query` take a telemetry query; `heatmap` and `histogram` panels show its distributions.
 - **Tracing without code changes**: an optional per-service toggle that runs OpenTelemetry's eBPF instrumentation on the host. Off by default. It needs host privileges and does not work for gVisor or microVM workloads.
 
 Live tail uses one shared subscription per filter on the server, fanned out to viewers, and every query is bounded. Unbounded history reads and a collector per browser tab are what caused out-of-memory crashes in comparable tools.
+
+## Queries
+
+Charts, panels and alerts over telemetry are written in one query language (D155); the user reference is the site's Query language page (`site/src/content/docs/reference/query-language.mdx`). It is Railway's RailQL (docs.railway.com/observability/railql) for the sources Kild has, so a Railway query pastes in and works, plus Kild's additions:
+
+```
+http rollup histogram(total_duration) by service | merge | p95
+((http{http_status>=500} rollup count) / (http rollup count)) | to %
+(http rollup count) / (http rollup count offset 1d)
+```
+
+- **Language** (`core/telemetry/ql`): `source{filter} rollup fn(field) by labels over window offset d | stage | stage`, with arithmetic between queries. Sources `http`, `logs`, `build_logs`, `traces`, `spans` and `metric <name>`; RailQL's field names (`total_duration`, `http_status_class`) and Kild's (`duration_ms`, `status`) both work. Kild adds `offset`, `| top N`, `| bottom N`, `| fill n`, `level>=warn`, bare words as message search, custom OTLP metrics and `@key` log fields. Not supported, each with `E_NOT_SUPPORTED` and what to use instead: the `dns` and `flows` sources, rollups over traces and spans (they list rows), and the http fields the router does not record (`request_id`, `upstream_*`, `response_details`, the protocols).
+- **Checking**: parse, then type every node (counter, up-down, gauge, histogram, rows) with its unit and labels before anything runs. Each problem is a diagnostic with RailQL's code where it has one (`K_` and some `E_`/`W_` codes are Kild's), the byte range to underline, what, why, how to fix, and corrected queries to run in one click.
+- **Planner**: every source becomes store calls with a Kild filter (the scope, the source's base terms and the query's own), so it runs on any `o/*` component. Event rollups go to `LogStats`, which `o/victoria` turns into one LogsQL `stats by (_time:step offset …, labels)` pipe; metrics go to `QueryMetrics`, whose `over_time`, `window_ms`, `aggregate` and `by` become MetricsQL. Rows go to `SearchLogs`, traces to `SearchTraces` and one trace's spans to `GetTrace`. Stages and arithmetic run in core on the returned series. The step aims at about `telemetry.query.points` (300) points, rounded to a whole 30 s, minutes, hours or days, never under `telemetry.query.min_step` (30 s) or, with metrics, `telemetry.query.metrics_min_step` (1 min); a window is widened to whole steps (`W_WINDOW_WIDENED`). A percentile or mean read straight from `rollup histogram(F)` is asked of the store per step, from every event. Every result carries its plan: the source used and why, and per call the store's own query, the filter, step, series and time.
+- **Limits**, all settings: length, sources per query, series, rows, timeout (`telemetry.query.*`). Ranges before log retention are clamped (`W_RANGE_CLAMPED`) or refused (`E_RANGE_BEFORE_RETENTION`).
+- **Request metrics** (`core/telemetry/requests.go`): the pipeline counts every router access line, before rate limiting, into per-interval (`telemetry.requests.interval`, 1 min) metrics in the metrics store: `kild_http_requests` by service, environment, status class and method, and `kild_http_duration_ms_bucket` by service, environment, status class and `vmrange` (bounds `telemetry.requests.buckets`). They are kept as long as metrics (30 days) rather than logs (7 days). An `http` rollup that is a `count` or `histogram(total_duration)`, grouped and filtered only on those labels (status ranges on whole hundreds count as classes), reads them when the range reaches past log retention, is longer than `telemetry.query.preaggregated_after` (72 h), or the caller asks (`source: preaggregated`); the plan says so and the result carries `K_PREAGGREGATED`, since percentiles are then estimated within buckets. `source: raw` forces access logs.
+- **Explorer**: a query bar and chart at the top of the Metrics page (`ui.query.*`): autocomplete from the schema, problems underlined after a pause in typing, suggestion chips and saved queries, history, a heatmap with percentile lines over it, and live refresh that runs the query again about once per step, at most every `ui.query.live_min_interval`. The request charts on the Metrics page and each service's Metrics tab are the same queries.
+- **Monitors and panels**: a monitor of kind `query` runs its query over the window as one point per series and compares it with the threshold; dashboard panels of signal `query` chart it, `heatmap` and `histogram` panels show histogram rollups.
+- **API and assistant**: `POST /v1/projects/{id}/telemetry/query` runs a query (422 `invalid_query` with the diagnostics when it cannot), `POST …/telemetry/query/validate` checks one, `GET /v1/telemetry/query/schema` describes the language. For a live chart a client runs the query again about once per step. The assistant has the three as read-only tools and shows queries in ```` ```railql ```` blocks with Open in explorer and Add to dashboard buttons; it does not edit dashboards itself, because dashboard writes are not staged changes.
 
 ## Line markers
 
@@ -89,7 +112,7 @@ Core, behind an internal interface.
 
 - **Channels**: email, Discord, Slack, ntfy, generic webhook. Chosen per event type, per project.
 - **Events**: deploy failed, crashed, crash loop, out of memory, healthcheck failing, certificate renewal failing, backup failed, component degraded, disk filling up, a new Kild version.
-- **Monitors**: thresholds on CPU, memory, disk and egress, and on log queries.
+- **Monitors**: thresholds on CPU, memory, disk and egress, on log queries, and (kind `query`) on any telemetry query that gives numbers.
 - **The host itself** is monitored as a built-in system service: disk, load, memory pressure, Kild's own processes.
 
 ## Audit log and activity feed

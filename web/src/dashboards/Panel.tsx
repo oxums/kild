@@ -10,6 +10,9 @@ import { LogRows, TraceRows } from "@/traces/parts";
 import { useObsSetting } from "@/traces/settings";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerScan } from "@/ui/spinners";
+import { parseLines } from "@/explorer/heat";
+import { ResultView, type Viz } from "@/explorer/ResultView";
+import { useSetting } from "@/settings/store";
 import { align, fmtValue, seriesColor, seriesName } from "./logic";
 import { PanelChart } from "./PanelChart";
 import { usePanelData } from "./queries";
@@ -35,6 +38,7 @@ export function PanelBody({
   const limit = useObsSetting("ui.dashboards.list_limit");
   const palette = useObsSetting("ui.dashboards.palette");
   const res = usePanelData(projectId, env, panel, range, refreshMs, limit);
+  const lines = parseLines(useSetting("ui.query.percentile_lines"));
   const fmt = (v: number) => fmtValue(v, panel.unit);
 
   if (res.error && !res.data)
@@ -54,6 +58,12 @@ export function PanelBody({
       );
     return <Skeleton className="h-full w-full rounded-sm" />;
   }
+  if (d.type === "query")
+    return (
+      <div className="h-full overflow-hidden">
+        <ResultView r={d.result} viz={VIZ[panel.kind]} lines={lines} names={names} syncKey={syncKey} />
+      </div>
+    );
   if (d.type === "logs")
     return d.items.length ? (
       <div className="h-full overflow-y-auto">
@@ -91,6 +101,9 @@ export function PanelBody({
   const ps = series.map((s, i) => ({ label: seriesName(s, panel.groupBy, names), color: seriesColor(palette, panel.color, i, series.length) }));
   return <PanelChart kind={panel.kind === "area" || panel.kind === "bar" ? panel.kind : "line"} data={data} series={ps} fmt={fmt} syncKey={syncKey} className="h-full" />;
 }
+
+/** How a query panel's kind shows its result (ResultView falls back when the result can't). */
+const VIZ: Record<Panel["kind"], Viz> = { line: "line", area: "line", bar: "bar", stat: "number", logs: "rows", traces: "rows", heatmap: "heatmap", histogram: "histogram" };
 
 function Empty({ children }: { children: ReactNode }) {
   return <div className="grid h-full place-items-center text-center text-2xs text-fg-subtle">{children}</div>;

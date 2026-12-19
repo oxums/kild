@@ -138,7 +138,8 @@ func (s *Server) aiScope(ctx context.Context, p *auth.Principal, envID, projectI
 // whatever assistant.tools lists: they change nothing but the caller's draft.
 // Defence in depth over the stage-only credential, since a few operations
 // check the instance role alone.
-var assistantWrites = []string{"stage-change", "discard-change", "discard-changeset", "render-template", "deploy-template", "stage-function", "check-function"}
+var assistantWrites = []string{"stage-change", "discard-change", "discard-changeset", "render-template", "deploy-template", "stage-function", "check-function",
+	"query-telemetry", "validate-telemetry-query"} // POSTs that only read
 
 func assistantMay(op *opTool, id string) bool {
 	return op != nil && (op.method == http.MethodGet || slices.Contains(assistantWrites, id))

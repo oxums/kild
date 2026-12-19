@@ -392,6 +392,16 @@ export interface SettingValues {
   "ui.pull.bar_glide": number;
   "ui.pull.layers_open": boolean;
   "ui.pull.linger": number;
+  "ui.query.chart_height": number;
+  "ui.query.check_delay": number;
+  "ui.query.chips": string;
+  "ui.query.default": string;
+  "ui.query.default_range": "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
+  "ui.query.explorer": boolean;
+  "ui.query.history_max": number;
+  "ui.query.live_min_interval": number;
+  "ui.query.percentile_lines": string;
+  "ui.query.request_charts": boolean;
   "ui.router.cert_warn_days": number;
   "ui.router.hits_hours": number;
   "ui.router.hits_refresh": number;
@@ -6281,6 +6291,147 @@ export const settingDefs: readonly SettingDef[] = [
     "max": 60000,
     "step": 100,
     "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.query.chart_height",
+    "kind": "int",
+    "default": 240,
+    "title": "Explorer chart height",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 120,
+    "max": 800,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.query.check_delay",
+    "kind": "duration",
+    "default": 250,
+    "title": "Check while typing after",
+    "description": "Pause in typing before the query is checked and errors are underlined.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.query.chips",
+    "kind": "string",
+    "default": "p95 latency: http rollup histogram(total_duration) | p95; p95 by service: http rollup histogram(total_duration) by service | p95; p95 of 5xx: http{http_status\u003e=500} rollup histogram(total_duration) | p95; 5xx share: ((http{http_status\u003e=500} rollup count) / (http rollup count)) | to %; Errors by service: logs{level\u003e=error} rollup count by service",
+    "title": "Suggested queries",
+    "description": "The chips under the query bar, as Title: query, separated by semicolons. Saved queries are added after them.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.query.default",
+    "kind": "string",
+    "default": "http rollup count by http_status_class | rate",
+    "title": "Default query",
+    "description": "What the explorer runs when the address names no query.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.query.default_range",
+    "kind": "enum",
+    "default": "1h",
+    "title": "Default explorer range",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "15m",
+      "1h",
+      "6h",
+      "24h",
+      "7d",
+      "30d"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.query.explorer",
+    "kind": "bool",
+    "default": true,
+    "title": "Query explorer",
+    "description": "Show the query bar and chart at the top of the Metrics page.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.query.history_max",
+    "kind": "int",
+    "default": 50,
+    "title": "Queries remembered",
+    "description": "Recent queries kept in this browser for the query bar's history (arrow up).",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 1000,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.query.live_min_interval",
+    "kind": "duration",
+    "default": 5000,
+    "title": "Live refresh at most every",
+    "description": "A live query is run again once per step, but not more often than this.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.query.percentile_lines",
+    "kind": "string",
+    "default": "p50, p99",
+    "title": "Lines over the heatmap",
+    "description": "Percentile lines drawn over a latency heatmap at first (p50, p90, p95, p99, avg), comma-separated. Toggle them above the chart.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.query.request_charts",
+    "kind": "bool",
+    "default": true,
+    "title": "Request charts",
+    "description": "Request rate by status class, error share, latency percentiles and the latency heatmap on the Metrics page and each service's Metrics tab.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
     "client": true
   },
   {

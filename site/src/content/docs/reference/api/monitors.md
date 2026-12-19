@@ -102,13 +102,13 @@ Validates (the query must parse, the URL must be http or https) and starts evalu
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron"` | yes | metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
 | `projectId` | `string` | yes |  |
-| `query` | `string` |  | Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
@@ -142,13 +142,13 @@ Validates (the query must parse, the URL must be http or https) and starts evalu
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron"` | yes | metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
 | `projectId` | `string` | yes |  |
-| `query` | `string` |  | Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
@@ -219,13 +219,13 @@ Operation id `get-monitor` · token or session
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron"` | yes | metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
 | `projectId` | `string` | yes |  |
-| `query` | `string` |  | Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
@@ -276,13 +276,13 @@ Replaces its settings. Changing the kind, query or URL resets the alert state; o
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron"` | yes | metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
 | `projectId` | `string` | yes |  |
-| `query` | `string` |  | Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
@@ -316,13 +316,13 @@ Replaces its settings. Changing the kind, query or URL resets the alert state; o
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron"` | yes | metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
 | `projectId` | `string` | yes |  |
-| `query` | `string` |  | Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |
@@ -596,13 +596,13 @@ Evaluates an unsaved monitor once and says what it saw and whether it would fire
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron"` | yes | metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP check. cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
 | `op` | `">" \| ">=" \| "<" \| "<=" \| "==" \| "!="` |  | Comparison with the threshold. Default >. |
 | `projectId` | `string` | yes |  |
-| `query` | `string` |  | Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
+| `query` | `string` |  | query: a telemetry query, like http{service=api} rollup histogram(total_duration) \| p95 or ((http{http_status>=500} rollup count) / (http rollup count)) \| to %. Otherwise Kild filter syntax. metric: "cpu", "memory service=…". logs: "level>=error", "\"timed out\"". The project (and environment and service, when set) is always added. |
 | `recoverThreshold` | `number (double)` |  | Hysteresis: a firing alert resolves only once the value passes this (e.g. fire above 90, resolve below 80). Default: the threshold. |
 | `repeatSeconds` | `integer (int64)` |  | Notify again while firing, unacknowledged and not silenced. 0: monitors.default_repeat; -1: never. |
 | `serviceId` | `string` |  | Only this service's data (resource id). Empty: the whole project. |

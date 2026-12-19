@@ -5,7 +5,7 @@
 // the project's alerts feed. Live over project.<id>; nothing polls.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Activity, Bell, CalendarClock, BellOff, BellRing, Copy, Ellipsis, FlaskConical, Globe, Pencil, Plus, ScrollText, SearchX, Trash2, UserCheck, UserX } from "lucide-react";
+import { Activity, Bell, Sigma, CalendarClock, BellOff, BellRing, Copy, Ellipsis, FlaskConical, Globe, Pencil, Plus, ScrollText, SearchX, Trash2, UserCheck, UserX } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { setAppContext } from "@/app/context";
@@ -38,8 +38,8 @@ import { ackMonitor, deleteMonitor, setEnabled, silenceMonitor, silencePresets, 
 import type { AlertEvent, CheckResult, Monitor, MonitorKind } from "./types";
 import { Truncated } from "@/ui/tooltip";
 
-const KIND_ICON: Record<MonitorKind, typeof Activity> = { metric: Activity, logs: ScrollText, absence: SearchX, uptime: Globe, cron: CalendarClock };
-const KIND_LABEL: Record<MonitorKind, string> = { metric: "Metric threshold…", logs: "Log lines…", absence: "Data stops arriving…", uptime: "Uptime check…", cron: "Cron job or heartbeat…" };
+const KIND_ICON: Record<MonitorKind, typeof Activity> = { metric: Activity, logs: ScrollText, absence: SearchX, uptime: Globe, cron: CalendarClock, query: Sigma };
+const KIND_LABEL: Record<MonitorKind, string> = { metric: "Metric threshold…", logs: "Log lines…", absence: "Data stops arriving…", uptime: "Uptime check…", cron: "Cron job or heartbeat…", query: "Query threshold…" };
 
 export function MonitorsPage() {
   const { projectId } = monitorsRoute.useParams();

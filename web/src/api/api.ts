@@ -310,6 +310,8 @@ export class ApiError extends Error {
   readonly retryAfter?: number;
   /** A known failure (D146, problem `hint`): what it is, why, and the steps that fix it. */
   readonly hint?: FixHint;
+  /** The whole problem document, for codes that carry more (invalid_query: diagnostics). */
+  problem?: Record<string, unknown>;
   constructor(status: number, title: string, detail?: string, code?: string, retryAfter?: number, hint?: FixHint) {
     super(title);
     this.status = status;

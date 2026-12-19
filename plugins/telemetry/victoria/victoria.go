@@ -516,6 +516,7 @@ func (s *store) GetCapabilities(context.Context, *connect.Request[telemetryv1.Ge
 	days := max(c.LogsRetentionDays, c.MetricsRetentionDays)
 	return connect.NewResponse(&telemetryv1.GetCapabilitiesResponse{Capabilities: &telemetryv1.Capabilities{
 		Logs: true, Metrics: true, Traces: c.Traces, MaxRetentionMs: int64(days) * 24 * 3600 * 1000,
+		LogsRetentionMs: int64(c.LogsRetentionDays) * 24 * 3600 * 1000, MetricsRetentionMs: int64(c.MetricsRetentionDays) * 24 * 3600 * 1000,
 	}}), nil
 }
 
@@ -864,7 +865,7 @@ func (s *store) QueryMetrics(ctx context.Context, req *connect.Request[telemetry
 	if err != nil {
 		return nil, badQuery(err)
 	}
-	q, err := metricsQL(f)
+	sel, err := metricsQL(f)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -880,6 +881,10 @@ func (s *store) QueryMetrics(ctx context.Context, req *connect.Request[telemetry
 	}
 	if n := (end - start) / step; n > int64(s.cfg.Get().MaxPointsPerSeries) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%d points per series; raise step so there are at most %d (setting maxPointsPerSeries)", n, s.cfg.Get().MaxPointsPerSeries))
+	}
+	q, err := metricsExpr(sel, req.Msg, step)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	if err := s.waitReady(ctx); err != nil {
 		return nil, err
@@ -907,10 +912,17 @@ func (s *store) QueryMetrics(ctx context.Context, req *connect.Request[telemetry
 	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("reading VictoriaMetrics' answer: %w", err))
 	}
-	out := &telemetryv1.QueryMetricsResponse{}
+	out := &telemetryv1.QueryMetricsResponse{Native: q}
+	byName := map[string]string{} // sanitized group label → the name asked for
+	for _, b := range req.Msg.By {
+		byName[labelName(b)] = b
+	}
 	for _, r := range body.Data.Result {
 		sr := &telemetryv1.Series{Name: r.Metric["__name__"], Labels: map[string]string{}}
 		for k, v := range r.Metric {
+			if n, ok := byName[k]; ok {
+				k = n
+			}
 			if k != "__name__" {
 				sr.Labels[k] = v
 			}

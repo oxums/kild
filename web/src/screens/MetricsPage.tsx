@@ -24,6 +24,8 @@ import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { DashboardsList } from "@/dashboards/DashboardsPage";
 import { MetricsTabs } from "./MetricsTabs";
+import { Explorer, type ExplorerSearch } from "@/explorer/Explorer";
+import { RequestCharts } from "@/explorer/RequestCharts";
 import { Button, IconButton } from "@/ui/button";
 import { DropdownMenu } from "@/ui/dropdown";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -67,7 +69,23 @@ function usePrefs(envId: string) {
 }
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
-export function MetricsPage({ projectId, envId, tab }: { projectId: string; envId: string; tab?: "dashboards" }) {
+export function MetricsPage({
+  projectId,
+  envId,
+  tab,
+  explorer = {},
+  onExplorer = () => undefined,
+}: {
+  projectId: string;
+  envId: string;
+  tab?: "dashboards";
+  /** The query explorer's query, range and view, from the address. */
+  explorer?: ExplorerSearch;
+  onExplorer?(patch: ExplorerSearch): void;
+}) {
+  const showExplorer = useSetting("ui.query.explorer");
+  const showRequests = useSetting("ui.query.request_charts");
+  const chartHeight = useSetting("ui.metrics.chart_height");
   const { data: view, isPending } = useEnvironmentView(envId);
   const initial = useSetting("ui.metrics.default_range");
   const [range, setRange] = useState<Range>(initial);
@@ -122,6 +140,22 @@ export function MetricsPage({ projectId, envId, tab }: { projectId: string; envI
           <MetricsTabs projectId={projectId} envId={envId} value={tab === "dashboards" ? "dashboards" : "services"} />
         </div>
       </header>
+      {tab !== "dashboards" && showExplorer && <Explorer projectId={projectId} envId={envId} resources={resources} search={explorer} onSearch={onExplorer} />}
+      {tab !== "dashboards" && showRequests && (
+        <section className="flex flex-col gap-3" aria-label="Requests">
+          <h2 className="font-display text-[15px] font-semibold text-fg-muted">Requests</h2>
+          <RequestCharts
+            projectId={projectId}
+            envId={envId}
+            range={range}
+            height={chartHeight}
+            onOpen={(q) => {
+              onExplorer({ q, viz: undefined });
+              document.querySelector('[aria-label="Query explorer"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
+          />
+        </section>
+      )}
       {tab === "dashboards" ? (
         <DashboardsList projectId={projectId} embedded actionsSlot={slot} />
       ) : isPending ? (

@@ -76,7 +76,9 @@ export function normalize(d: DashboardInput): DashboardInput {
     const where = `Panel ${pn.title || pn.id}`;
     if (pn.signal === "metrics" && (!pn.query.trim() || pn.query.trim().split(/\s+/)[0]!.includes("="))) throw invalid(`${where}: a metrics query starts with the metric name, like: cpu service=…`);
     if (pn.signal === "metrics" && (pn.kind === "logs" || pn.kind === "traces")) throw invalid(`${where}: a ${pn.kind} panel needs signal ${pn.kind}.`);
-    if (pn.kind === "traces" && pn.signal !== "traces") throw invalid(`${where}: a traces panel needs signal traces.`);
+    if (pn.kind === "traces" && pn.signal !== "traces" && pn.signal !== "query") throw invalid(`${where}: a traces panel needs signal traces.`);
+    if ((pn.kind === "heatmap" || pn.kind === "histogram") && pn.signal !== "query") throw invalid(`${where}: a ${pn.kind} panel needs signal query.`);
+    if (pn.signal === "query" && !pn.query.trim()) throw invalid(`${where}: query: write a query, like: http rollup count | rate`);
     if (pn.w <= 0) pn.w = 6;
     if (pn.h <= 0) pn.h = 3;
     if (pn.x < 0 || pn.y < 0 || pn.x + pn.w > 12 || pn.h > 12) throw invalid(`${where}: it must fit the 12-column grid (x+w ≤ 12, h ≤ 12).`);

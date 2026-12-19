@@ -238,6 +238,7 @@ func syntheticValue(name, service string, t time.Time) (float64, bool) {
 func (s *store) GetCapabilities(context.Context, *connect.Request[telemetryv1.GetCapabilitiesRequest]) (*connect.Response[telemetryv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&telemetryv1.GetCapabilitiesResponse{Capabilities: &telemetryv1.Capabilities{
 		Logs: true, Metrics: true, Traces: true, MaxRetentionMs: int64(s.cfg.Get().RetentionHours * float64(time.Hour/time.Millisecond)),
+		LogsRetentionMs: int64(s.cfg.Get().RetentionHours * float64(time.Hour/time.Millisecond)), MetricsRetentionMs: int64(s.cfg.Get().RetentionHours * float64(time.Hour/time.Millisecond)),
 	}}), nil
 }
 
@@ -430,6 +431,25 @@ func (s *store) QueryMetrics(_ context.Context, req *connect.Request[telemetryv1
 	}
 	if n := (end - start) / step; n > int64(s.cfg.Get().MaxPointsPerSeries) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%d points per series; raise step to at most %d points", n, s.cfg.Get().MaxPointsPerSeries))
+	}
+	if req.Msg.OverTime != "" || req.Msg.Aggregate != "" {
+		w := req.Msg.WindowMs
+		if w <= 0 {
+			w = step
+		}
+		var raw []*telemetryv1.MetricPoint
+		s.mu.Lock()
+		for _, p := range s.points {
+			if strings.EqualFold(p.Name, name) && p.TimeMs > start-w && p.TimeMs <= end && query.MatchLabels(terms, p.Labels) {
+				raw = append(raw, p)
+			}
+		}
+		s.mu.Unlock()
+		series, err := rollupMetrics(raw, req.Msg, start, end, step)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
+		return connect.NewResponse(&telemetryv1.QueryMetricsResponse{Series: series, Native: "fake: " + req.Msg.OverTime + "_over_time " + f.String()}), nil
 	}
 	start -= start % step // align buckets to step
 

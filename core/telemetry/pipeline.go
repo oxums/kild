@@ -93,6 +93,7 @@ type Pipeline struct {
 	points  []*telemetryv1.MetricPoint
 	spans   []*telemetryv1.Span
 	buckets map[string]*bucket
+	req     requests
 	// Tap sees every record queued (after rate limiting), for exporters
 	// (core/otlp). It must not block. Set before Run.
 	Tap   Tap
@@ -149,6 +150,7 @@ func (p *Pipeline) Log(r *telemetryv1.LogRecord) bool {
 	burst := float64(setBurst.Get(p.cfg, config.Instance))
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.observe(r) // every request counts, even one whose line is rate limited
 	if rate > 0 {
 		key := r.Labels[KeyService] + "/" + r.Labels[KeyReplica]
 		now := p.now()
@@ -251,6 +253,7 @@ func (p *Pipeline) Run(ctx context.Context) {
 		case <-ctx.Done():
 			t.Stop()
 			fctx, cancel := context.WithTimeout(context.Background(), setIngestTimeout.Get(p.cfg, config.Instance))
+			p.flushRequests(true)
 			p.Flush(fctx)
 			cancel()
 			return
@@ -258,6 +261,7 @@ func (p *Pipeline) Run(ctx context.Context) {
 		case <-p.wake:
 			t.Stop()
 		}
+		p.flushRequests(false)
 		p.Flush(ctx)
 	}
 }

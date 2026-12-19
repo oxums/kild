@@ -102,7 +102,9 @@ export function toApiError(err: unknown, res: Response | undefined): unknown {
   const fields = (p.errors ?? []).map((e) => e.message).filter(Boolean);
   if (fields.length) detail = [detail, ...fields].filter(Boolean).join(" · ");
   const retry = p.retryAfterSeconds ?? (Number(res.headers.get("Retry-After")) || undefined);
-  return new ApiError(p.status ?? res.status, p.title ?? (res.statusText || `Request failed (${res.status})`), detail, p.code, retry, (p as { hint?: FixHint }).hint ?? undefined);
+  const e = new ApiError(p.status ?? res.status, p.title ?? (res.statusText || `Request failed (${res.status})`), detail, p.code, retry, (p as { hint?: FixHint }).hint ?? undefined);
+  e.problem = p as Record<string, unknown>;
+  return e;
 }
 
 // ---- the client ----

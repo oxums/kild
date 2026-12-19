@@ -305,37 +305,11 @@ func (s *store) SearchTraces(ctx context.Context, req *connect.Request[telemetry
 
 // spansQL translates a span search to a LogsQL filter over VictoriaTraces' fields.
 func spansQL(f *query.Filter, m *telemetryv1.SearchTracesRequest) (string, error) {
-	var parts []string
-	eq := func(field, v string) string { return strconv.Quote(field) + ":=" + strconv.Quote(v) }
-	for _, t := range f.Terms {
-		var p string
-		switch {
-		case t.Op == ">=":
-			return "", errors.New("level>= is for logs; spans take key=value, @attribute=value, status=error and words in the span name")
-		case t.Op == "":
-			p = `name:~` + strconv.Quote("(?i)"+regexp.QuoteMeta(t.Value))
-		case t.Attr:
-			p = eq("span_attr:"+t.Key, t.Value)
-		case t.Key == "name":
-			p = eq("name", t.Value)
-		case t.Key == "kind":
-			p = eq("kind", strconv.Itoa(kindNumber(t.Value)))
-		case t.Key == "status":
-			if t.Value != "error" && t.Value != "ok" {
-				return "", fmt.Errorf("status takes error or ok, not %q", t.Value)
-			}
-			p = eq("status_code", "2")
-			if t.Value == "ok" {
-				p = "!" + p
-			}
-		default:
-			p = eq("resource_attr:"+labelAttr+t.Key, t.Value)
-		}
-		if t.Op == "!=" {
-			p = "!" + p
-		}
-		parts = append(parts, p)
+	parts, err := spanTerms(f.Terms)
+	if err != nil {
+		return "", err
 	}
+	eq := func(field, v string) string { return strconv.Quote(field) + ":=" + strconv.Quote(v) }
 	if m.Service != "" {
 		parts = append(parts, eq("resource_attr:service.name", m.Service))
 	}
@@ -349,6 +323,59 @@ func spansQL(f *query.Filter, m *telemetryv1.SearchTracesRequest) (string, error
 		return "*", nil
 	}
 	return strings.Join(parts, " "), nil
+}
+
+// spanTerms translates terms over span fields: the same grammar as logsQL,
+// with name, kind and status on the span and other keys on Kild's labels.
+func spanTerms(ts []query.Term) ([]string, error) {
+	var parts []string
+	for _, t := range ts {
+		var p string
+		switch {
+		case t.Op == "or" || t.Op == "and":
+			var alts []string
+			for _, a := range t.Any {
+				sub, err := spanTerms(a.Terms)
+				if err != nil {
+					return nil, err
+				}
+				alts = append(alts, "("+strings.Join(sub, " ")+")")
+			}
+			p = "(" + strings.Join(alts, " or ") + ")"
+		case !t.Attr && t.Key == "level":
+			return nil, errors.New("level is for logs; spans take key=value, @attribute=value, status=error and words in the span name")
+		case t.Op == "":
+			p = `name:~` + strconv.Quote("(?i)"+regexp.QuoteMeta(t.Value))
+		case !t.Attr && t.Key == "status":
+			if t.Value != "error" && t.Value != "ok" || t.Op != "=" && t.Op != "!=" {
+				return nil, fmt.Errorf("status takes =error or =ok, not %s%s", t.Op, t.Value)
+			}
+			p = `"status_code":="2"`
+			if (t.Value == "ok") != (t.Op == "!=") {
+				p = "!" + p
+			}
+		default:
+			field := "resource_attr:" + labelAttr + t.Key
+			switch {
+			case t.Attr:
+				field = "span_attr:" + t.Key
+			case t.Key == "name":
+				field = "name"
+			case t.Key == "kind":
+				if t.Op != "=" && t.Op != "!=" {
+					return nil, fmt.Errorf("kind takes = or != with server, client, producer, consumer or internal")
+				}
+				t.Value = strconv.Itoa(kindNumber(t.Value))
+				field = "kind"
+			}
+			p = logsTerm(query.Term{Attr: false, Key: field, Op: t.Op, Value: t.Value})
+		}
+		if t.Not {
+			p = "!" + p
+		}
+		parts = append(parts, p)
+	}
+	return parts, nil
 }
 
 func (s *store) CountLogs(ctx context.Context, req *connect.Request[telemetryv1.CountLogsRequest]) (*connect.Response[telemetryv1.CountLogsResponse], error) {

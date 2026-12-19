@@ -25,6 +25,11 @@ service TelemetryService {
   // Counts matching log records per step (P2): log volume charts and log monitors.
   // Stores without it answer UNIMPLEMENTED; callers then page SearchLogs.
   rpc CountLogs(CountLogsRequest) returns (CountLogsResponse);
+  // Rolls matching log records up per step (P4, D155): count, sum, avg, min,
+  // max, quantile, count_distinct, first, last or histogram of a field, grouped
+  // by labels or attributes. It generalises CountLogs and is what RailQL event
+  // rollups (core/telemetry/ql) run on. Stores without it answer UNIMPLEMENTED.
+  rpc LogStats(LogStatsRequest) returns (LogStatsResponse);
 }
 
 message Capabilities {
@@ -33,6 +38,8 @@ message Capabilities {
   bool traces = 3;
   bool otlp = 4; // Ingest accepts raw OTLP
   int64 max_retention_ms = 5;
+  int64 logs_retention_ms = 6; // 0: unknown (max_retention_ms then)
+  int64 metrics_retention_ms = 7;
 }
 
 message GetCapabilitiesRequest {}
@@ -82,6 +89,16 @@ message QueryMetricsRequest {
   int64 start_ms = 2;
   int64 end_ms = 3;
   int64 step_ms = 4;
+  // P4 (D155), all optional: rollups the store runs before answering.
+  // over_time reduces each series' samples in the window_ms before every point
+  // (sum | avg | min | max | last | count; "" the latest sample, as before);
+  // window_ms 0 means step_ms.
+  string over_time = 5;
+  int64 window_ms = 6;
+  // aggregate combines series per point (sum | avg | min | max | count), one
+  // result series per value of the `by` labels; "" keeps every series.
+  string aggregate = 7;
+  repeated string by = 8;
 }
 
 message Point {
@@ -97,6 +114,7 @@ message Series {
 
 message QueryMetricsResponse {
   repeated Series series = 1;
+  string native = 2; // the store's own query (MetricsQL…), shown in query plans
 }
 
 // Paging (keyset, not offset; see use-the-index-luke.com/no-offset):
@@ -209,6 +227,38 @@ message CountLogsRequest {
 message CountLogsResponse {
   repeated Point points = 1; // one per step that has records, oldest first; time_ms is the bucket start
   uint64 total = 2;
+}
+
+// One rollup of a LogStats call.
+message Rollup {
+  // count | sum | avg | min | max | quantile | count_distinct | first | last | histogram
+  string function = 1;
+  // An attribute ("@duration_ms") or a label ("service"); empty for count.
+  // Values that are not numbers are skipped by the numeric functions.
+  string field = 2;
+  double quantile = 3; // 0..1, for quantile
+  string alias = 4; // the result series' name
+}
+
+message LogStatsRequest {
+  string query = 1; // a Kild filter
+  int64 start_ms = 2; // inclusive
+  int64 end_ms = 3; // exclusive; 0: now
+  int64 step_ms = 4; // bucket size; 0: one bucket for the whole range (time_ms = start_ms)
+  repeated Rollup rollups = 5;
+  repeated string by = 6; // labels or @attributes; result series carry them under the same names
+  // Past this many distinct `by` groups the store answers RESOURCE_EXHAUSTED; 0: no limit.
+  uint32 max_groups = 7;
+}
+
+message LogStatsResponse {
+  // One series per rollup and group: name = the rollup's alias, labels = the
+  // group. A histogram rollup answers one series per bucket, labelled
+  // "__bucket" = "<lower>...<upper>" (VictoriaMetrics' vmrange, 18 buckets
+  // per power of ten); its points are the records that fell in the bucket.
+  // Steps with no records are left out.
+  repeated Series series = 1;
+  string native = 2; // the store's own query (LogsQL…), shown in query plans
 }
 
 message UsageRequest {}

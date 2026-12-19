@@ -1,8 +1,10 @@
 // The little Markdown the assistant writes (its system prompt asks for short
 // lists and code spans): paragraphs, "- " and "1. " lists, `code`, **bold**
-// and fenced code blocks. Everything else stays plain text; nothing is ever
+// and fenced code blocks (```railql ones are telemetry queries with explorer
+// and dashboard buttons). Everything else stays plain text; nothing is ever
 // rendered as HTML.
 import type { ReactNode } from "react";
+import { QueryBlock } from "@/explorer/QueryBlock";
 import { CopyButton } from "@/panel/CopyButton";
 
 function inline(s: string, key: string): ReactNode[] {
@@ -51,8 +53,13 @@ export function Markdown({ text }: { text: string }) {
     const line = lines[i] ?? "";
     if (line.startsWith("```")) {
       flush();
+      const lang = line.slice(3).trim().toLowerCase();
       const code: string[] = [];
       for (i++; i < lines.length && !lines[i]!.startsWith("```"); i++) code.push(lines[i]!);
+      if (lang === "railql") {
+        blocks.push(<QueryBlock key={`c${blocks.length}`} code={code.join("\n")} />);
+        continue;
+      }
       // The copy button sits in the top-right corner and shows on hover or focus; the pre's right padding keeps text out from under it.
       blocks.push(
         <div key={`c${blocks.length}`} className="group/code relative">

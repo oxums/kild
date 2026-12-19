@@ -54,6 +54,7 @@ import (
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/telemetry/ql"
 	"github.com/lu2000luk/kild/core/update"
 )
 
@@ -489,6 +490,8 @@ type Problem struct {
 	RetryAfter int               `json:"retryAfterSeconds,omitempty" doc:"When to retry (also sent as Retry-After)."`
 	Dependents []Dependent       `json:"dependents,omitempty" doc:"For has_dependents: the resources that wait for the one being deleted (dependsOn)."`
 	Hint       *fixes.Hint       `json:"hint,omitempty" doc:"A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error."`
+	// Diagnostics: for invalid_query on telemetry queries, each problem with where, why, the fix and corrected queries (D155).
+	Diagnostics []ql.Diagnostic `json:"diagnostics,omitempty" doc:"For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries."`
 }
 
 func newProblem(status int, msg string, errs ...error) huma.StatusError {

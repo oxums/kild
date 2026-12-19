@@ -5790,6 +5790,142 @@ After an image pull succeeds, its card under the deploy logs stays this long bef
 | Scopes | instance, user |
 | Environment | `KILD_UI_PULL_LINGER` |
 
+## ui.query
+
+### `ui.query.chart_height`
+
+**Explorer chart height** · _visible to the dashboard_
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `240` |
+| Unit | px |
+| Range | 120 – 800 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_CHART_HEIGHT` |
+
+### `ui.query.check_delay`
+
+**Check while typing after** · _advanced, visible to the dashboard_
+
+Pause in typing before the query is checked and errors are underlined.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `250` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_CHECK_DELAY` |
+
+### `ui.query.chips`
+
+**Suggested queries** · _advanced, visible to the dashboard_
+
+The chips under the query bar, as Title: query, separated by semicolons. Saved queries are added after them.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"p95 latency: http rollup histogram(total_duration) | p95; p95 by service: http rollup histogram(total_duration) by service | p95; p95 of 5xx: http{http_status\u003e=500} rollup histogram(total_duration) | p95; 5xx share: ((http{http_status\u003e=500} rollup count) / (http rollup count)) | to %; Errors by service: logs{level\u003e=error} rollup count by service"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_CHIPS` |
+
+### `ui.query.default`
+
+**Default query** · _visible to the dashboard_
+
+What the explorer runs when the address names no query.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"http rollup count by http_status_class | rate"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_DEFAULT` |
+
+### `ui.query.default_range`
+
+**Default explorer range** · _visible to the dashboard_
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"1h"` |
+| Options | `15m`, `1h`, `6h`, `24h`, `7d`, `30d` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_DEFAULT_RANGE` |
+
+### `ui.query.explorer`
+
+**Query explorer** · _visible to the dashboard_
+
+Show the query bar and chart at the top of the Metrics page.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_EXPLORER` |
+
+### `ui.query.history_max`
+
+**Queries remembered** · _advanced, visible to the dashboard_
+
+Recent queries kept in this browser for the query bar's history (arrow up).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Range | 0 – 1000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_HISTORY_MAX` |
+
+### `ui.query.live_min_interval`
+
+**Live refresh at most every** · _advanced, visible to the dashboard_
+
+A live query is run again once per step, but not more often than this.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_LIVE_MIN_INTERVAL` |
+
+### `ui.query.percentile_lines`
+
+**Lines over the heatmap** · _visible to the dashboard_
+
+Percentile lines drawn over a latency heatmap at first (p50, p90, p95, p99, avg), comma-separated. Toggle them above the chart.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"p50, p99"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_PERCENTILE_LINES` |
+
+### `ui.query.request_charts`
+
+**Request charts** · _visible to the dashboard_
+
+Request rate by status class, error share, latency percentiles and the latency heatmap on the Metrics page and each service's Metrics tab.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_REQUEST_CHARTS` |
+
 ## ui.router
 
 ### `ui.router.cert_warn_days`

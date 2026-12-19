@@ -17,7 +17,17 @@ export function MetricsRoute() {
   const { projectId, envId } = metricsRoute.useParams();
   // the top switcher reads the view from the app context
   useEffect(() => setAppContext({ projectId, envId, selection: [], view: "metrics" }), [projectId, envId]);
-  return <MetricsPage projectId={projectId} envId={envId} tab={metricsRoute.useSearch().section} />;
+  const search = metricsRoute.useSearch();
+  const navigate = metricsRoute.useNavigate();
+  return (
+    <MetricsPage
+      projectId={projectId}
+      envId={envId}
+      tab={search.section}
+      explorer={{ q: search.q, range: search.range, viz: search.viz }}
+      onExplorer={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }), replace: true })}
+    />
+  );
 }
 
 export function SandboxesRoute() {

@@ -1,0 +1,666 @@
+---
+title: Query language
+description: Query requests, logs, build logs, traces and metrics with Kild's RailQL-compatible query language. Sources, filters, rollups, stages, arithmetic, units, request metrics, every error code, the API, alerts and dashboards.
+---
+
+Kild charts and alerts on telemetry with one query language. It speaks [RailQL](https://docs.railway.com/observability/railql), Railway's language, so a Railway query over `http`, `logs`, `build_logs`, `traces`, `spans` or `metric` pastes in and works. Kild adds a few things on top (marked **Kild** below) and says so honestly where it cannot do what RailQL does.
+
+You write queries in the explorer at the top of the **Metrics** page, in dashboard panels, in query monitors, through the API, and the assistant writes them for you.
+
+```text
+http{service=api} rollup histogram(total_duration) | p95
+```
+
+Reads as: take every request the router served to `api`, put their total durations in a histogram per step, then read the 95th percentile of each step.
+
+## The shape of a query
+
+```
+source{filter} rollup fn(field) by label, label over window offset duration | stage | stage
+```
+
+| Part | Required | What it does |
+|---|---|---|
+| `source` | yes | What to read: `http`, `logs`, `build_logs`, `traces`, `spans` or `metric <name>` |
+| `{filter}` | no | Which events or series. `(filter)` works too: the explorer shows it that way |
+| `rollup fn(field)` | no | Turns events into a series per step. Without it, an event source lists rows |
+| `by label, …` | no | One series per value of the labels |
+| `over window` | no | Each point covers the last `window` instead of one step (a moving window) |
+| `offset duration` | no | **Kild**: read the same data shifted into the past, to compare with it |
+| `\| stage` | no | Transform the series: percentiles, rates, sums, units, top N… |
+
+Queries combine with arithmetic: `(A) / (B)`, `(A) * 60`, `((A) / (B)) | to %`.
+
+Comments run from `--` to the end of the line:
+
+```text
+-- requests per second, by status class
+http rollup count by http_status_class
+| rate
+```
+
+Keywords (`rollup`, `by`, `over`, `offset`, `without`, `per`) are case-insensitive. Filter combinators `AND` and `OR` must be upper case.
+
+### What a query returns
+
+| Kind | Comes from | Shown as |
+|---|---|---|
+| `rows` | `http`, `logs` or `build_logs` without a rollup | A list of events, newest first (at most `telemetry.query.max_rows`, 500) |
+| `traces`, `spans` | `traces{…}`, `spans{trace_id=…}` | A trace list, or one trace's waterfall |
+| `counter` | `rollup count`, `rollup sum(F)`, counter metrics | Amounts per step: bars or lines |
+| `updown` | `\| rate`, `\| cumsum`, levels like `memory` | A level over time |
+| `gauge` | `avg`, `min`, `max`, `first`, `last`, percentiles, ratios | A value over time |
+| `histogram` | `rollup histogram(F)` | A heatmap over time, or a histogram of the range, with a summary row (count, avg, p50, p90, p99, max) |
+
+## Sources and fields
+
+Every query is scoped to one project (and, when you pick one, one environment). You never filter by project.
+
+### `http`
+
+Every request Kild's router served, one event each. `count` counts requests.
+
+| RailQL field | Kild name | Stored as | Kind | Notes |
+|---|---|---|---|---|
+| `service` | | `service` | label | Name or id. Wildcards match names: `service=api-*` |
+| `environment` | | `environment` | label | Environment id (Kild) |
+| `deployment` | | `deployment` | label | Deployment id |
+| `replica` | | `replica` | label | Replica number |
+| `method` | | `@method` | label | `GET` `HEAD` `POST` `PUT` `PATCH` `DELETE` `OPTIONS` |
+| `host` | | `@host` | label | The host the request was sent to |
+| `path` | | `@path` | label | Path without the query string |
+| `http_status` | `status` | `@status` | label, number | `http_status>=500` |
+| `http_status_class` | | from `@status` | label | `1xx` to `5xx`; takes `=` and `!=` |
+| `total_duration` | `duration_ms` | `@duration_ms` | number, ms | Request to the last byte of the response |
+| `upstream_req_duration` | `upstream_ms` | `@upstream_ms` | number, ms | Time the service took to answer |
+| `tx_bytes` | `bytes_out` | `@bytes_out` | number, B | Bytes sent to the client |
+| `rx_bytes` | `bytes_in` | `@bytes_in` | number, B | Bytes received from the client |
+| `src_ip` | | `@remote_addr` | label | The client's address |
+| `client_ua` | | `@user_agent` | label | The client's User-Agent |
+| `trace_id` | | `@trace_id` | label | The request's trace (Kild) |
+| `route_id` | | `@route_id` | label | The route that matched (Kild) |
+| `rule_id` | | `@rule_id` | label | The router rule that answered, if any (Kild) |
+| `level` | | `level` | label | `debug` `info` `warn` `error` `fatal` |
+
+Both names work everywhere: `http{status>=500} rollup histogram(duration_ms)` is the same query as `http{http_status>=500} rollup histogram(total_duration)`.
+
+RailQL fields Kild's router does not record give `E_NOT_SUPPORTED`, with what to use instead:
+
+| Field | Use instead |
+|---|---|
+| `request_id` | `trace_id` |
+| `upstream_errors` | `http_status>=500` |
+| `upstream_address`, `response_details`, `upstream_proto`, `downstream_proto` | Not recorded |
+
+### `logs`
+
+Your services' log lines: stdout, stderr, OTLP logs and Kild's own notes. `count` counts lines.
+
+| Field | Stored as | Kind | Notes |
+|---|---|---|---|
+| `service`, `environment`, `deployment`, `replica` | labels | label | As on `http` |
+| `level` | `level` | label | `debug` `info` `warn` `error` `fatal`; compares by severity: `level>=warn` |
+| `stream` | `stream` | label | `stdout`, `stderr` or `system` (Kild) |
+| `message` | `_msg` | text | `message:~"timeout"`, or just `"timeout"` |
+| `@key` | attribute | any | Your app's own fields from JSON lines and OTLP attributes: `@user.id`, `@error.code`, `@"content-type"` |
+
+### `build_logs`
+
+Build output. Same fields as `logs` without `stream`. RailQL's `snapshot` field gives `E_NOT_SUPPORTED`: Kild builds have no snapshot id, so filter by `deployment`.
+
+### `traces`
+
+Traces, one row each, as on the Traces page. Lists only: no rollups.
+
+| Field | Kind | Notes |
+|---|---|---|
+| `service` | label | A service that sent a span of the trace |
+| `status` | label | `error` when any span failed: `traces{status=error}` |
+| `duration` | number, ms | First span start to last span end: `traces{duration>2s}` |
+| `name` | label | A span name |
+
+### `spans`
+
+`spans{trace_id=4bf92f3577b34da6a3ce929d0e0e4736}` draws one trace. Kild lists the spans of one trace at a time, so `spans` without a `trace_id` gives `E_NOT_SUPPORTED`.
+
+### `metric <name>`
+
+Resource metrics Kild collects, and any metric your services send over OTLP. See [Metrics](#metrics).
+
+### Not supported
+
+RailQL's `dns` and network flow (`flows`) sources give `E_NOT_SUPPORTED`: Kild does not record DNS lookups or network flows.
+
+## Filters
+
+A filter is a list of terms inside `{…}` (or `(…)`) after the source. Terms next to each other must all match.
+
+```text
+http{service=api method=POST http_status>=500 path=/checkout/*}
+```
+
+### Operators
+
+| Operator | Meaning | Example |
+|---|---|---|
+| `=` | Equals; `*` is a wildcard | `method=GET`, `path=/api/*`, `host=*.example.com` |
+| `!=` | Does not equal | `service!=worker` |
+| `=~` | Equals, ignoring case | `client_ua=~*bot*` |
+| `!~` | Does not equal, ignoring case | `method!~get` |
+| `:` | Contains | `path:/checkout` |
+| `:~` | Contains, ignoring case | `message:~"timeout"` |
+| `>` `>=` `<` `<=` | Compares numbers (on `level`, severities) | `total_duration>2s`, `level>=warn` |
+| `=*` | Has a value | `@user.id=*` |
+| `!=*` | Has no value | `@error.code!=*` |
+
+- Values with spaces or brackets go in double quotes: `@error="connection refused"`. Inside quotes, `\"` is a quote and `\*` a literal star.
+- `*` in `:` or `:~` is a literal star, not a wildcard (warning `W_WILDCARD_IN_CONTAINS`): use `=` for wildcards.
+- Spaces around an operator are allowed: `http_status >= 500`.
+- `service` takes a name or an id, and wildcards match names. A name no service has gives `E_UNKNOWN_VALUE` with the closest name as a one-click fix.
+
+### Combining terms
+
+| Write | Means |
+|---|---|
+| `a b` or `a AND b` | Both |
+| `a OR b` | Either |
+| `(a OR b) c` | Parentheses group |
+| `-a`, `-(a OR b)` | Not |
+
+`AND` and `OR` must be upper case: a lower-case `or` gives `E_FILTER_SYNTAX` with the upper-case query as a fix. Mixing `AND` and `OR` at one level (`a b OR c`) is refused with `E_FILTER_AMBIGUOUS`, because it could mean `(a b) OR c` or `a (b OR c)`: both readings are offered as fixes.
+
+```text
+http{(method=POST OR method=PUT) http_status>=400} rollup count by path
+http{-path:/health} rollup count
+```
+
+Metric filters take `AND` only (Kild): `OR` on a metric gives `E_NOT_SUPPORTED`. Match several values with a wildcard instead, like `service=api-*`.
+
+### Message search
+
+On `logs` and `build_logs`, a quoted phrase searches the message, ignoring case:
+
+```text
+logs{"connection refused"} rollup count
+```
+
+**Kild**: a bare word that is not a comparison searches too, so `logs{timeout}` is `logs{"timeout"}`. A search alone reads every line in the range (warning `W_EXPENSIVE_FILTER`): add a label such as `service=api`. Other sources have no message text (`E_FREETEXT_IN_FILTER`): compare a field instead, like `path:/checkout`.
+
+### Units in comparisons
+
+Numbers compared with a field that has a unit may carry one, and are converted: `total_duration>2s` is `@duration_ms>2000`, `tx_bytes>1MB` is a million bytes. A unit of the wrong kind gives `E_UNIT_MISMATCH`; an unknown one `E_UNKNOWN_UNIT`. Custom `@` fields take plain numbers: `@duration_ms>100`.
+
+## Rollups
+
+A rollup turns events into one value per step (and per group with `by`).
+
+| Function | Reads | Gives | Unit |
+|---|---|---|---|
+| `count` | events | counter | requests, lines |
+| `sum(F)` | a number field | counter | the field's |
+| `avg(F)`, `min(F)`, `max(F)` | a number field | gauge | the field's |
+| `first(F)`, `last(F)` | a number field | gauge | the field's |
+| `count_distinct(F)` | any field | gauge | distinct values |
+| `histogram(F)` | a number field | histogram | the field's |
+
+- `count` takes no field; to count values use `count_distinct(F)`.
+- The others need a field (`E_FIELD_REQUIRED`), and all but `count_distinct` need a number (`E_FIELD_NOT_NUMERIC`).
+- `by` takes labels only. Measurements like `total_duration` cannot group (`E_UNKNOWN_LABEL`): roll them up instead.
+- `without` belongs to stages, not rollups (`E_WITHOUT_ON_ROLLUP`): `rollup count by service, method | sum without method`.
+- `count_distinct` counts per step and takes no `over`.
+
+### Windows and steps
+
+The step is the time between points. Kild picks it from the range so a chart has about `telemetry.query.points` points (300), rounded up to a whole 30 s, 1, 2, 5, 10, 15 or 30 min, 1, 2, 3, 4, 6, 8 or 12 h, or a whole number of days. It is never shorter than `telemetry.query.min_step` (30 s), or `telemetry.query.metrics_min_step` (1 min) when the query reads a metric, since metrics are sampled about that often. Each point covers `[t, t + step)`; the last point, still filling, is marked incomplete.
+
+`over 5min` makes each point cover the last 5 minutes: a moving window that smooths spikes.
+
+```text
+http{path:/checkout} rollup count over 5min | rate
+```
+
+A window is always whole steps. One shorter than the step, or not a multiple of it, is widened to the next whole number of steps, and the warning `W_WINDOW_WIDENED` says to what: for `over 5min` on a 7-day range (a 30 min step), the window is 30 min. Use a shorter range or a longer window to get the one you wrote.
+
+`over` belongs to the rollup, before the first `|` (`E_WINDOW_ON_STAGE`).
+
+### `offset` (Kild)
+
+`offset 1d` reads the same query a day earlier, aligned with now, so you can divide by it:
+
+```text
+(http rollup count) / (http rollup count offset 1d)
+```
+
+## Stages
+
+Stages run left to right on series. Rows cannot take stages: roll them up first (`E_STAGE_TYPE`, with `rollup count` as a fix).
+
+| Stage | Input | Does |
+|---|---|---|
+| `sum`, `avg`, `min`, `max` | series | Combine series per step; `by labels` keeps those labels, `without labels` drops them, nothing collapses to one series |
+| `sum`, `avg`, `min`, `max` | histogram | Read that value from each histogram (the sum, the mean…) |
+| `merge` | histogram | Merge histograms (`by` or `without` labels) |
+| `p50` `p75` `p90` `p95` `p99` | histogram | That percentile |
+| `quantile(0.999)` | histogram | Any percentile; `quantile(99.9)` reads as a percentile too |
+| `count` | histogram | Events per step |
+| `count_series` | series | How many series have data per step |
+| `rate` | counter | Per second; `rate per 1min`, `rate per 1h` for other periods |
+| `cumsum` | counter | Running total from the start of the range |
+| `to unit` | any | Convert: `to s`, `to GiB`, `to %` |
+| `+ n`, `- n`, `* n`, `/ n` | series | Arithmetic with a number, which may carry a unit: `\| + 5ms` |
+| `top N`, `bottom N` | series | **Kild**: keep the N largest or smallest series |
+| `fill n` | series | **Kild**: fill steps with no data with a number |
+
+Rules worth knowing:
+
+- Percentiles are read from each histogram, so grouping comes first: `| merge by service | p95`, not `| p95 by service` (`E_EXTRACT_GROUPED`, fixed in one click).
+- Averaging percentiles is not the percentile of the whole (`W_AGGREGATE_OF_EXTRACTION`): merge first.
+- `sum` of a gauge (limits, averages) adds things that are not amounts (`E_SUM_OF_GAUGE`): use `avg`, `min` or `max`.
+- `rate` and `cumsum` need a counter (`E_RATE_ON_NON_COUNTER`, `E_CUMSUM_ON_NON_COUNTER`). A metric Kild already stores per second gets `W_ALREADY_RATE` instead.
+- A stage can only group by labels the series still carry (`E_REGROUP_NOT_SUBSET`): add the label to the rollup's `by`.
+- `| / 1024` on bytes divides the number but the unit stays bytes (`W_UNIT_ARITHMETIC`): use `| to KiB`.
+- When a percentile, mean, sum or count follows `rollup histogram(F)` directly, Kild asks the store for it per step, computed from every event, instead of estimating it from buckets.
+
+## Arithmetic
+
+`+ - * / %` combine two queries, or a query and a number. Each side is a series or a number: rows (`E_ROWS_IN_ARITH`) and histograms (`E_HIST_IN_ARITH`) must be rolled up or have a number read from them first.
+
+```text
+((http{http_status>=500} rollup count by service) / (http rollup count by service)) | to %
+```
+
+**Pairing.** Series are paired by their labels. One side's labels must be a subset of the other's: `by service` pairs with `by service` or with no `by`, but not with `by method` (`E_LABELS_INCOMPATIBLE`). A series with no partner on the other side is dropped.
+
+**Parentheses.** A side that has stages must be in parentheses, because `A | rate / B` could apply `rate` to `A` or to the result. It gives `E_PAREN_PIPELINE` with both readings as fixes: `(A | rate) / (B)` or `(A / B) | rate`. Stages after a parenthesised expression apply to the result.
+
+**Units.** Adding or subtracting needs the same kind of unit (`E_UNIT_MISMATCH`); the right side is converted to the left side's unit. Dividing two values of the same kind gives a ratio, which `| to %` turns into a percentage.
+
+## Units
+
+| Kind | Units |
+|---|---|
+| Time | `ms` `s` `min` `h` `d` |
+| Bytes | `B` `kB` `MB` `GB` `TB` `KiB` `MiB` `GiB` `TiB` |
+| Ratio | `%` |
+
+Minutes are `min`: `5m` is an error (`E_UNKNOWN_UNIT`) with `5min` as the fix, as are `sec`, `hrs`, `gb` and other common spellings. `to` converts only within one kind (`E_UNIT_NOT_CONVERTIBLE`): `to s` for milliseconds, `to GiB` for bytes, `to %` for a ratio. Counts (requests, lines) have no unit to convert to. Rates keep their period: `bytes/s | to MiB` is MiB/s.
+
+## Metrics
+
+`metric <name>` reads a metric. Its labels (`service`, `replica`, `deployment`, and any your app sends) filter in braces and group in stages:
+
+```text
+metric memory | sum by service
+```
+
+A metric rollup is a function with optional `by` and `over`, and no field: `metric memory rollup max by service`. With `by`, series of one group are combined in the store: counters and up-down counters add up (replicas of a service), gauges take the largest. A first stage `| sum`, `| avg`, `| min` or `| max` (with or without `by`) also runs in the store, so many replicas never reach the series limit. Without a rollup, Kild uses the kind's natural one:
+
+| Kind | Default | Allowed |
+|---|---|---|
+| counter | `sum` (the increase per step) | `sum` |
+| up-down counter | `avg` | `avg` `min` `max` `last` |
+| gauge | `last` | `last` `avg` `min` `max` |
+
+Others give `E_ROLLUP_ON_COUNTER` or `E_STAGE_TYPE`, and summing a gauge `E_SUM_OF_GAUGE`.
+
+### Built-in metrics
+
+| Name | Kind | Unit | What |
+|---|---|---|---|
+| `cpu` | up-down | cores | CPU in use |
+| `memory` | up-down | B | Memory in use |
+| `memory_limit` | gauge | B | The memory limit |
+| `net_rx_bps`, `net_tx_bps` | up-down | B/s | Network received and sent per second |
+| `io_read_bps`, `io_write_bps` | up-down | B/s | Disk reads and writes per second |
+| `pids` | up-down | | Processes running |
+| `oom_kills` | gauge | | Out-of-memory kills |
+| `uptime_up` | gauge | | 1 when an uptime monitor's check passed |
+| `uptime_latency_ms` | gauge | ms | An uptime check's response time |
+| `invocations_total` | counter | invocations | Function invocations |
+| `invocation_errors_total` | counter | invocations | Failed function invocations |
+| `kild_http_requests` | counter | requests | Requests per interval, from [request metrics](#request-metrics-and-retention) |
+
+Railway's names work too, mapped onto Kild's:
+
+| RailQL name | Kild metric | Notes |
+|---|---|---|
+| `railway.cpu.time` | `cpu` | A counter of CPU seconds: `\| rate` gives cores |
+| `railway.memory.usage` | `memory` | |
+| `railway.memory.limit` | `memory_limit` | |
+| `railway.network.rx`, `railway.network.tx` | `net_rx_bps`, `net_tx_bps` | Counters of bytes: `\| rate` gives bytes per second |
+
+### Your own metrics (Kild)
+
+Any metric a service sends over OTLP is queryable by its name. Kild does not know its kind, so it guesses from the name: a name ending in `_total` is a cumulative counter (each step is its increase), anything else an up-down counter (averaged).
+
+```text
+metric my_app_jobs_total | rate
+```
+
+A name within two letters of a built-in one gets `W_UNKNOWN_METRIC` with the built-in name as a fix, since it only has data if a service sends it.
+
+## Request metrics and retention
+
+Raw access logs are kept as long as logs (7 days by default), metrics much longer (30 days). So that request charts and queries reach further back, Kild also counts every routed request into **request metrics** in the metrics store:
+
+| Metric | Labels | Value |
+|---|---|---|
+| `kild_http_requests` | `service`, `environment`, `status_class` (`1xx` to `5xx`, or `other`), `method` (any method outside the usual nine is `other`) | Requests in the interval |
+| `kild_http_duration_ms_bucket` | `service`, `environment`, `status_class`, `vmrange` | Requests whose total duration fell in the bucket |
+
+The interval is `telemetry.requests.interval` (1 min); the latency bucket bounds are `telemetry.requests.buckets` (5 ms to 30 s); `telemetry.requests.enabled` turns them off.
+
+The planner reads request metrics instead of raw logs for an `http` query when all of these hold:
+
+- the rollup is `count`, or `histogram(total_duration)`;
+- it groups only by `service`, `environment`, `http_status_class` or `method` (not `method` with a histogram);
+- it filters only on `service` and `environment` (`=` and `!=`), `method` (with `count`), `http_status_class`, or `http_status` ranges on whole hundreds like `http_status>=500` (`http_status>=404` splits a class and needs raw logs);
+
+and one of these:
+
+- the range reaches past log retention;
+- the range is longer than `telemetry.query.preaggregated_after` (72 h; 0 means only past retention);
+- the API call asked for `"source": "preaggregated"`.
+
+The result then carries the warning `K_PREAGGREGATED`, and the query plan says why. Percentiles from request metrics are estimated within the buckets, so they are less exact than from raw logs. `"source": "raw"` always reads raw logs.
+
+Other queries over logs clamp to retention: a range starting before the oldest log kept gets `W_RANGE_CLAMPED` (earlier points are empty), and one ending before it `E_RANGE_BEFORE_RETENTION`.
+
+## The query plan
+
+Every result carries its plan: where it read from (`raw`, `preaggregated`, `metrics` or `mixed`) and why, and for each store call the part of the query it answers, the call (`LogStats`, `QueryMetrics`, `SearchLogs`, `SearchTraces`, `GetTrace`), the store's own query (LogsQL or MetricsQL on `o/victoria`), the Kild filter sent, the step, the series that came back and the time taken.
+
+## Cookbook
+
+Requests per second, by status class:
+
+```text
+http rollup count by http_status_class | rate
+```
+
+p95 latency, overall and per service:
+
+```text
+http rollup histogram(total_duration) | p95
+http rollup histogram(total_duration) by service | p95
+```
+
+p95 latency in seconds, smoothed over 5 minutes:
+
+```text
+http rollup histogram(total_duration) over 5min | p95
+http rollup histogram(total_duration) | p95 | to s
+```
+
+p95 of failing requests:
+
+```text
+http{http_status>=500} rollup histogram(total_duration) | p95
+```
+
+Share of requests that fail, overall and per service:
+
+```text
+((http{http_status>=500} rollup count) / (http rollup count)) | to %
+((http{http_status>=500} rollup count by service) / (http rollup count by service)) | to %
+```
+
+Latency heatmap of `GET` requests (a histogram without a percentile):
+
+```text
+http{method=GET} rollup histogram(total_duration)
+```
+
+Slow requests, listed:
+
+```text
+http{total_duration>2s}
+```
+
+Which paths get the writes that fail:
+
+```text
+http{(method=POST OR method=PUT) http_status>=400} rollup count by path
+```
+
+Distinct client addresses, and bot traffic:
+
+```text
+http rollup count_distinct(src_ip)
+http{user_agent=*bot*} rollup count
+```
+
+Data sent, in MiB:
+
+```text
+http{tx_bytes>1MB} rollup sum(tx_bytes) | to MiB
+```
+
+Error logs per second by service, and warnings and worse from one service over 15-minute windows:
+
+```text
+logs{level=error} rollup count by service | rate
+logs{level>=warn service=api} rollup count over 15min
+```
+
+Users who logged something, and the p90 of a duration your app logs:
+
+```text
+logs{@user.id=*} rollup count_distinct(@user.id)
+logs{@duration_ms>100} rollup histogram(@duration_ms) | p90
+```
+
+Memory by service, and memory against the limit:
+
+```text
+metric memory | sum by service
+((metric memory) / (metric memory_limit)) | to % | max by service
+```
+
+Busiest five services, and steps with no requests as zero:
+
+```text
+http rollup count by service | top 5
+http rollup count | fill 0
+```
+
+Traffic compared to the same time yesterday (1 is the same, 2 is double):
+
+```text
+(http rollup count) / (http rollup count offset 1d)
+```
+
+Failed traces:
+
+```text
+traces{status=error}
+```
+
+## Errors and warnings
+
+Every problem names where it is in the query (the editor underlines it), what is wrong, why, and how to fix it, and most come with corrected queries that run in one click. Codes starting with `E_` are errors (the query does not run), `W_` and `K_` are warnings (it runs). Codes match RailQL's, so the same mistake reads the same on both; those marked **Kild** are Kild's own.
+
+| Code | What | How to fix |
+|---|---|---|
+| `E_SYNTAX` | The query does not parse: a word or symbol is not where the grammar allows it | Compare with the shape: `source{filter} rollup fn(field) by label over 5min \| stage` |
+| `E_FILTER_SYNTAX` | The filter does not parse: a quote or parenthesis is not closed, a comparison has no value, or `and`/`or` is lower case | Close every `"` and `(`, give each comparison a value, write `AND` and `OR` |
+| `E_FILTER_AMBIGUOUS` | `AND` and `OR` are mixed at one level | Add parentheses to say which you mean |
+| `E_FILTER_OPERATOR` | The operator does not fit the field: `>` on text, or a value that is not a number | Use `=` or `:` on text and `>` `<` on numbers |
+| `E_FREETEXT_IN_FILTER` | Message search on a source with no messages | Compare a field instead, like `path:/checkout` |
+| `E_UNKNOWN_SOURCE` | Not a source | Start with `http`, `logs`, `build_logs`, `traces`, `spans` or `metric <name>` |
+| `E_UNKNOWN_FIELD` | The source has no such field | Pick one from autocomplete; your app's own keys take an `@` on logs |
+| `E_UNKNOWN_LABEL` | `by` names a measurement, not a label | Group by a label, and read the measurement with `histogram(F)` or `avg(F)` |
+| `E_UNKNOWN_VALUE` | A value the label does not take (`6xx`, an unknown level), or no service by that name | Pick one of the listed values |
+| `E_UNKNOWN_UNIT` | Not a unit (`5m`, `gb`) | Write `5min`, `2s`, `8GiB` |
+| `E_UNIT_MISMATCH` | Units of different kinds are added or compared | Combine values of the same kind, or drop the unit |
+| `E_UNIT_NOT_CONVERTIBLE` | `to` across kinds (time to bytes, a count to %) | Pick a unit of the same kind |
+| `E_FIELD_REQUIRED` | The rollup needs a field | Name it: `rollup histogram(total_duration)` |
+| `E_FIELD_NOT_NUMERIC` | **Kild**. The field is not a number | Use `count`, or `count_distinct(F)` for text |
+| `E_STAGE_TYPE` | The stage does not fit its input: a percentile on a count, a stage on rows | Add the rollup or stage the message suggests |
+| `E_ROLLUP_ON_COUNTER` | A metric counter rolled up with something other than `sum` | Leave the rollup out |
+| `E_SUM_OF_GAUGE` | Sum of a gauge | Use `avg`, `min` or `max` |
+| `E_RATE_ON_NON_COUNTER` | `rate` on something that is not a counter | Drop `\| rate`, or rate a count: `rollup count \| rate` |
+| `E_CUMSUM_ON_NON_COUNTER` | `cumsum` on something that is not a counter | Use it after `rollup count` or `sum` |
+| `E_MERGE_ON_SCALAR` | `merge` on numbers | Use `sum`, `avg`, `min` or `max` |
+| `E_EXTRACT_GROUPED` | A percentile with `by` | Merge first: `\| merge by service \| p95` |
+| `E_REGROUP_NOT_SUBSET` | Grouping by a label earlier stages dropped | Add the label to the rollup's `by` |
+| `E_WINDOW_ON_STAGE` | `over` after a stage | Move `over 5min` before the first `\|` |
+| `E_WITHOUT_ON_ROLLUP` | `without` on a rollup | Group with `by`, then drop labels in a stage: `\| sum without replica` |
+| `E_LABELS_INCOMPATIBLE` | The two sides of arithmetic do not pair up | Group both sides by the same labels |
+| `E_ROWS_IN_ARITH` | Rows in arithmetic | Roll them up first: `(http{…} rollup count)` |
+| `E_HIST_IN_ARITH` | A histogram in arithmetic | Extract a number first: `(… \| p95)` |
+| `E_PAREN_PIPELINE` | A staged side of arithmetic without parentheses | Wrap the side, or the whole expression, in parentheses |
+| `E_QUERY_TOO_LONG` | Longer than `telemetry.query.max_length` (4000 characters) | Shorten it, or raise the setting |
+| `E_TOO_MANY_SOURCES` | More sources than `telemetry.query.max_sources` (8) | Split the query, or raise the setting |
+| `E_SERIES_LIMIT` | More series than `telemetry.query.max_series` (50) | Group by fewer labels (the fix drops the last `by` label), narrow the filter, or raise the setting |
+| `E_QUERY_TIMEOUT` | The store did not answer within `telemetry.query.timeout` (30 s) | Narrow the range or the filter, or raise the setting |
+| `E_RANGE_BEFORE_RETENTION` | The range ends before the oldest log kept | Pick a more recent range, or keep logs longer (`o/victoria`: `logsRetentionDays`) |
+| `E_NOT_SUPPORTED` | **Kild**. RailQL has it, Kild has no data or engine for it (`dns`, `flows`, rollups over traces, unrecorded http fields, `OR` on metrics, `spans` without `trace_id`) | The message names what to use instead |
+| `E_NO_STORE` | **Kild**. No telemetry store is running | Start `o/victoria` (or `o/fake` in development) in Settings, Components |
+| `W_UNKNOWN_METRIC` | **Kild**. Close to a built-in metric name, but not one | Check the name, or take the suggested one |
+| `W_RANGE_CLAMPED` | The range starts before the oldest log kept; earlier points are empty | Keep logs longer in the store's settings |
+| `W_EXPENSIVE_FILTER` | A message search alone reads every line in the range | Add a label such as `service=api` |
+| `W_AGGREGATE_OF_EXTRACTION` | Averaging percentiles | Merge the histograms first: `\| merge \| p95` |
+| `W_WINDOW_WIDENED` | **Kild**. The window was rounded up to whole steps | Use a window that is a multiple of the step, or a shorter range |
+| `W_UNIT_ARITHMETIC` | **Kild**. Arithmetic that looks like a unit conversion | Use `\| to KiB` |
+| `W_WILDCARD_IN_CONTAINS` | **Kild**. `*` in `:` or `:~` is a literal star | Use `=` for wildcards |
+| `W_ALREADY_RATE` | **Kild**. The metric is already per second, so `rate` changes nothing | Drop `\| rate` |
+| `K_PREAGGREGATED` | **Kild**. Answered from request metrics, not raw logs | For exact per-request detail, pick a range within log retention, or send `"source": "raw"` |
+
+A query that cannot run through the API answers `422` with code `invalid_query` and the same diagnostics. With no telemetry store running, the API answers `503` with code `no_store`.
+
+## API
+
+Three operations, with a token that can read the project ([API reference](/reference/api/observability/)).
+
+### Run a query
+
+`POST /v1/projects/{id}/telemetry/query`
+
+```sh
+curl -X POST https://kild.example.com/v1/projects/prj_123/telemetry/query \
+  -H "Authorization: Bearer $KILD_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "http rollup histogram(total_duration) by service | p95"}'
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `query` | | The query |
+| `environment` | every environment | Only this environment |
+| `start`, `end` | an hour ago, now | Milliseconds since the epoch |
+| `step` | from the range | Milliseconds between points |
+| `whole` | `false` | One point for the whole range: for a single number or a histogram of the range |
+| `source` | `auto` | `raw` or `preaggregated`: where `http` rollups read from |
+| `rows` | `telemetry.query.max_rows` | Events to list for a query without a rollup |
+
+The answer (abridged):
+
+```json
+{
+  "kind": "gauge",
+  "unit": "ms",
+  "startMs": 1766134800000,
+  "endMs": 1766138400000,
+  "stepMs": 30000,
+  "labels": ["service"],
+  "series": [{ "labels": { "service": "api" }, "points": [[1766134800000, 182.5]] }],
+  "warnings": [],
+  "plan": { "source": "raw", "steps": [{ "what": "…", "call": "LogStats", "native": "…", "filter": "…", "stepMs": 30000, "series": 3, "tookMs": 41 }], "tookMs": 44 }
+}
+```
+
+A histogram also has `buckets` (the bounds), `heat` (counts per point and bucket) and `stats` (count, avg, p50, p90, p99, max, and whether they are exact). A list has `rows`, `traces` or `spans`, and `truncated` when more matched. `incompleteFromMs` marks the last, still filling step.
+
+For a live chart, run it again about once per step.
+
+### Check a query
+
+`POST /v1/projects/{id}/telemetry/query/validate` checks without running (service names are resolved in the project) and answers `ok` and the `diagnostics`: errors, then warnings.
+
+```sh
+curl -X POST https://kild.example.com/v1/projects/prj_123/telemetry/query/validate \
+  -H "Authorization: Bearer $KILD_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"query": "http rollup count over 5m"}'
+```
+
+```json
+{
+  "ok": false,
+  "diagnostics": [{
+    "code": "E_UNKNOWN_UNIT", "severity": "error",
+    "message": "\"m\" is not a time unit",
+    "why": "Units are ms s min h d, B kB MB GB KiB MiB GiB, and %. Minutes are min: m is not a unit.",
+    "fix": "Write min: minutes are min.",
+    "start": 24, "end": 25,
+    "fixes": [{ "label": "Use min", "query": "http rollup count over 5min" }]
+  }]
+}
+```
+
+### Describe the language
+
+`GET /v1/telemetry/query/schema` lists the sources with their fields, the built-in metrics, rollups, stages, units, every code and the example queries: what autocomplete and the help panel show.
+
+```sh
+curl -H "Authorization: Bearer $KILD_TOKEN" https://kild.example.com/v1/telemetry/query/schema
+```
+
+## The explorer
+
+The query bar and chart sit at the top of the **Metrics** page (`ui.query.explorer`). It runs `ui.query.default` when the address names no query, over `ui.query.default_range`.
+
+- Autocomplete from the schema; problems are underlined after you pause typing (`ui.query.check_delay`), with their fixes one click away.
+- Chips under the bar run suggested queries (`ui.query.chips`, as `Title: query` separated by semicolons), then your saved ones. Arrow up walks your recent queries (`ui.query.history_max`).
+- A histogram draws as a heatmap with percentile lines over it (`ui.query.percentile_lines`, toggled above the chart), or as a histogram of the whole range.
+- Live mode runs the query again about once per step, never more often than `ui.query.live_min_interval` (5 s).
+
+The request charts (request rate by status class, error share, latency percentiles and the latency heatmap) on the Metrics page and each service's Metrics tab are queries too (`ui.query.request_charts`).
+
+## Alerts on queries
+
+A monitor of kind `query` alerts on any query that gives numbers: p95 latency, the share of 5xx, errors per minute. Each check runs the query over the monitor's window as one point per series, and compares it with the threshold using `op`. With `across: each` (the default) any series that breaches fires, and the alert names it.
+
+```json
+{
+  "kind": "query",
+  "name": "Checkout p95 over 800 ms",
+  "query": "http{service=api path=/checkout/*} rollup histogram(total_duration) | p95",
+  "op": ">",
+  "threshold": 800,
+  "windowSeconds": 300
+}
+```
+
+A query that gives a histogram or rows is refused when the monitor is saved: read a number from the histogram (`| p95`) or roll the rows up (`rollup count`).
+
+## Dashboard panels
+
+A panel with signal `query` takes a query. Line, area, bar and stat panels chart numbers; `heatmap` and `histogram` panels show a `rollup histogram(F)` query as a heatmap over time or a histogram of the range; logs and traces panels list rows. A histogram query must be shown as a heatmap, histogram or stat panel, and a list as a logs or traces panel: anything else is refused when the dashboard is saved, saying which to use.
+
+## The assistant
+
+The assistant can read the schema (`get-telemetry-query-schema`), check queries (`validate-telemetry-query`) and run them (`query-telemetry`), so it answers questions about traffic, latency, errors and logs with numbers. Every query it suggests comes in a `railql` code block with **Open in explorer** and **Add to dashboard** buttons. It never changes a dashboard itself: dashboard edits are not staged changes, so you add the panel.
+
+## Differences from RailQL
+
+Kild adds:
+
+- `offset 1d` on a rollup, to compare with the past.
+- `| top N`, `| bottom N` and `| fill n`.
+- `level>=warn` and other severity comparisons.
+- Bare words as message search on logs: `logs{timeout}`.
+- Kild's own field names next to RailQL's: `status`, `duration_ms`, `upstream_ms`, `bytes_out`, `bytes_in`.
+- Your own OTLP metrics (`metric my_app_jobs_total`) and log fields (`@key`).
+- Query monitors, heatmap and histogram dashboard panels, and the query plan.
+- Request history past log retention, from request metrics.
+- Both filter brackets, `{…}` and `(…)`.
+
+Kild does not have:
+
+- The `dns` and network flow sources.
+- Rollups over `traces` and `spans`: they list rows only. Chart trace durations on the Traces page.
+- The `http` fields its router does not record: `request_id`, `upstream_address`, `upstream_errors`, `response_details`, `upstream_proto`, `downstream_proto`.
+- `OR` in metric filters.
+- `spans` across traces: `spans{trace_id=…}` draws one trace.

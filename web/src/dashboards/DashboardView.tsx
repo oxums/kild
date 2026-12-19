@@ -7,7 +7,7 @@
 // Duplicate to edit.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { AreaChart, ArrowLeft, BarChart3, Copy, Ellipsis, Hash, LayoutDashboard, LineChart, Link2, Lock, Move, Pencil, Plus, RotateCw, ScrollText, Share2, Trash2, Waypoints } from "lucide-react";
+import { AreaChart, ArrowLeft, BarChart3, ChartColumnBig, Copy, Ellipsis, Grid3x3, Hash, LayoutDashboard, LineChart, Link2, Lock, Move, Pencil, Plus, RotateCw, ScrollText, Share2, Trash2, Waypoints } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { setAppContext } from "@/app/context";
@@ -40,8 +40,8 @@ import type { Dashboard, DashRange, Panel, PanelKind } from "./types";
 
 const GAP = 12;
 
-const kindIcon: Record<PanelKind, typeof LineChart> = { line: LineChart, area: AreaChart, bar: BarChart3, stat: Hash, logs: ScrollText, traces: Waypoints };
-export const KIND_LABEL: Record<PanelKind, string> = { line: "Line chart", area: "Area chart", bar: "Bar chart", stat: "Stat", logs: "Logs", traces: "Traces" };
+const kindIcon: Record<PanelKind, typeof LineChart> = { line: LineChart, area: AreaChart, bar: BarChart3, stat: Hash, logs: ScrollText, traces: Waypoints, heatmap: Grid3x3, histogram: ChartColumnBig };
+export const KIND_LABEL: Record<PanelKind, string> = { line: "Line chart", area: "Area chart", bar: "Bar chart", stat: "Stat", logs: "Logs", traces: "Traces", heatmap: "Heatmap", histogram: "Histogram" };
 
 const refreshLabel = (s: number) => (s === 0 ? "Off" : s < 60 ? `${s}s` : `${Math.round(s / 60)}m`);
 
@@ -223,6 +223,8 @@ export function DashboardView() {
           setEditing(null);
         }}
         preview={(p) => <PanelBody projectId={projectId} env={envId} panel={p} range={range} refreshMs={0} names={names} />}
+        projectId={projectId}
+        envId={envId}
       />
       {d && (
         <NameDialog

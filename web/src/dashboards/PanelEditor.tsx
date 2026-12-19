@@ -1,9 +1,10 @@
 // The panel editor: what a panel shows (kind, signal, query, aggregate,
 // group by, unit, colour) with a live preview that updates as you type.
-import { AreaChart, BarChart3, Hash, LineChart, ScrollText, Waypoints } from "lucide-react";
+import { AreaChart, BarChart3, ChartColumnBig, Grid3x3, Hash, LineChart, ScrollText, Waypoints } from "lucide-react";
 import { useDeferredValue, useState, type ComponentProps, type ReactNode } from "react";
 import { useOpenKey } from "@/traces/parts";
 import { cn } from "@/lib/cn";
+import { QueryField } from "@/explorer/QueryField";
 import { parsePalette, useObsSetting } from "@/traces/settings";
 import { AutocompleteInput } from "@/ui/autocomplete";
 import { Button } from "@/ui/button";
@@ -21,13 +22,17 @@ const KINDS: { value: PanelKind; label: string; icon: typeof LineChart }[] = [
   { value: "stat", label: "Stat", icon: Hash },
   { value: "logs", label: "Logs", icon: ScrollText },
   { value: "traces", label: "Traces", icon: Waypoints },
+  { value: "heatmap", label: "Heatmap", icon: Grid3x3 },
+  { value: "histogram", label: "Histogram", icon: ChartColumnBig },
 ];
+const SIGNALS: Signal[] = ["metrics", "logs", "traces", "query"];
 
-const PLACEHOLDER: Record<Signal, string> = { metrics: "cpu service=…", logs: "level>=error \"timed out\"", traces: "name=GET status=error" };
+const PLACEHOLDER: Record<Signal, string> = { metrics: "cpu service=…", logs: "level>=error \"timed out\"", traces: "name=GET status=error", query: "http rollup histogram(total_duration) | p95" };
 const HINT: Record<Signal, string> = {
   metrics: "The metric name first (cpu, memory, net_rx_bps, net_tx_bps, io_write_bps, oom_kills), then label filters.",
   logs: "A log filter: level>=error, service=…, \"quoted words\". Charts count matching lines.",
   traces: "A span filter: name=…, @http.route=/orders, status=error, kind=server.",
+  query: "A telemetry query, like in the Metrics explorer. Heatmap and histogram panels need a histogram rollup.",
 };
 const UNIT_LABEL: Record<Unit, string> = { none: "Number", count: "Count", percent: "Percent", bytes: "Bytes", bps: "Bytes per second", ms: "Milliseconds", s: "Seconds", cores: "CPU cores" };
 
@@ -35,13 +40,16 @@ export function PanelEditor(props: ComponentProps<typeof PanelEditorBody>) {
   return <PanelEditorBody key={useOpenKey(props.open)} {...props} />;
 }
 
-function PanelEditorBody({ panel, open, onClose, onSave, preview }: { panel: Panel | null; open: boolean; onClose: () => void; onSave: (p: Panel) => void; preview: (p: Panel) => ReactNode }) {
+function PanelEditorBody({ panel, open, onClose, onSave, preview, projectId, envId }: { panel: Panel | null; open: boolean; onClose: () => void; onSave: (p: Panel) => void; preview: (p: Panel) => ReactNode; projectId: string; envId?: string }) {
   const [p, setP] = useState<Panel>(() => panel ?? { ...newPanel(), x: 0, y: 0 });
   const palette = parsePalette(useObsSetting("ui.dashboards.palette"));
   const set = (patch: Partial<Panel>) => setP((x) => ({ ...x, ...patch }));
   const setKind = (kind: PanelKind) => {
     const sigs = signalsFor(kind);
-    set({ kind, signal: sigs.includes(p.signal) ? p.signal : sigs[0]! });
+    if (sigs.includes(p.signal)) return set({ kind });
+    // A kind that needs a different signal starts from that kind's example query.
+    const { signal, query } = newPanel(kind);
+    set({ kind, signal, query });
   };
   const metricsQueryBad = p.signal === "metrics" && (!p.query.trim() || p.query.trim().split(/\s+/)[0]!.includes("="));
   const shown = useDeferredValue(p);
@@ -72,17 +80,21 @@ function PanelEditorBody({ panel, open, onClose, onSave, preview }: { panel: Pan
         <Field label="Show as">
           <Segmented aria-label="Panel kind" value={p.kind} onChange={setKind} items={KINDS} size="sm" showLabel="all" />
         </Field>
-        <Field label="Data" hint={signalsFor(p.kind).length === 1 ? `A ${p.kind} panel lists ${p.kind}.` : undefined}>
+        <Field label="Data" hint={p.kind === "traces" ? "A traces panel lists traces." : p.signal === "query" ? "Query panels take their unit and colours from the result." : undefined}>
           <Segmented
             aria-label="Signal"
             value={p.signal}
             onChange={(signal) => set({ signal })}
             size="sm"
-            items={(["metrics", "logs", "traces"] as Signal[]).map((s) => ({ value: s, label: s[0]!.toUpperCase() + s.slice(1), disabled: signalsFor(p.kind).includes(s) ? undefined : `A ${p.kind} panel needs ${signalsFor(p.kind)[0]}` }))}
+            items={SIGNALS.map((s) => ({ value: s, label: s[0]!.toUpperCase() + s.slice(1), disabled: signalsFor(p.kind).includes(s) ? undefined : `A ${p.kind} panel needs ${signalsFor(p.kind)[0]}` }))}
           />
         </Field>
         <Field label="Query" htmlFor="pnl-q" hint={HINT[p.signal]} error={metricsQueryBad ? "Start with the metric name, like: cpu service=…" : undefined}>
-          <Input id="pnl-q" mono value={p.query} onChange={(e) => set({ query: e.target.value })} placeholder={PLACEHOLDER[p.signal]} spellCheck={false} />
+          {p.signal === "query" ? (
+            <QueryField projectId={projectId} envId={envId} value={p.query} onChange={(query) => set({ query })} placeholder={PLACEHOLDER.query} />
+          ) : (
+            <Input id="pnl-q" mono value={p.query} onChange={(e) => set({ query: e.target.value })} placeholder={PLACEHOLDER[p.signal]} spellCheck={false} />
+          )}
         </Field>
         {p.signal === "metrics" && chart && (
           <div className="grid grid-cols-2 gap-3">
@@ -105,12 +117,12 @@ function PanelEditorBody({ panel, open, onClose, onSave, preview }: { panel: Pan
             </Field>
           </div>
         )}
-        {chart && (
+        {chart && p.signal !== "query" && (
           <Field label="Unit">
             <Select aria-label="Unit" value={p.unit ?? "none"} onChange={(unit) => set({ unit })} items={UNITS.map((u) => ({ value: u, label: UNIT_LABEL[u] }))} />
           </Field>
         )}
-        {chart && (
+        {chart && p.signal !== "query" && (
           <Field label="Colour" hint={p.groupBy ? "With several lines, the first takes this colour and the rest follow the palette." : undefined}>
             <div role="radiogroup" aria-label="Colour" className="flex flex-wrap items-center gap-1.5">
               <Swatch label="Automatic" bg={`conic-gradient(${palette.map((c) => c.hex).join(",")})`} on={!p.color} onPick={() => set({ color: undefined })} />

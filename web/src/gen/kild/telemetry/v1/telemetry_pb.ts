@@ -18,7 +18,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/telemetry/v1/telemetry.proto.
  */
 export const file_kild_telemetry_v1_telemetry: GenFile = /*@__PURE__*/
-  fileDesc("CiFraWxkL3RlbGVtZXRyeS92MS90ZWxlbWV0cnkucHJvdG8SEWtpbGQudGVsZW1ldHJ5LnYxImUKDENhcGFiaWxpdGllcxIMCgRsb2dzGAEgASgIEg8KB21ldHJpY3MYAiABKAgSDgoGdHJhY2VzGAMgASgIEgwKBG90bHAYBCABKAgSGAoQbWF4X3JldGVudGlvbl9tcxgFIAEoAyIYChZHZXRDYXBhYmlsaXRpZXNSZXF1ZXN0IlAKF0dldENhcGFiaWxpdGllc1Jlc3BvbnNlEjUKDGNhcGFiaWxpdGllcxgBIAEoCzIfLmtpbGQudGVsZW1ldHJ5LnYxLkNhcGFiaWxpdGllcyIgCg9WYWxpZGF0ZVJlcXVlc3QSDQoFcXVlcnkYASABKAkiRwoQVmFsaWRhdGVSZXNwb25zZRIzCgtkaWFnbm9zdGljcxgBIAEoCzIeLmtpbGQuY29tcG9uZW50LnYxLkRpYWdub3N0aWNzIqkCCglMb2dSZWNvcmQSDwoHdGltZV9tcxgBIAEoAxINCgVsZXZlbBgCIAEoCRIMCgRib2R5GAMgASgJEjgKBmxhYmVscxgEIAMoCzIoLmtpbGQudGVsZW1ldHJ5LnYxLkxvZ1JlY29yZC5MYWJlbHNFbnRyeRJACgphdHRyaWJ1dGVzGAUgAygLMiwua2lsZC50ZWxlbWV0cnkudjEuTG9nUmVjb3JkLkF0dHJpYnV0ZXNFbnRyeRIQCgh0cmFjZV9pZBgGIAEoCRotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGjEKD0F0dHJpYnV0ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIqYBCgtNZXRyaWNQb2ludBIMCgRuYW1lGAEgASgJEjoKBmxhYmVscxgCIAMoCzIqLmtpbGQudGVsZW1ldHJ5LnYxLk1ldHJpY1BvaW50LkxhYmVsc0VudHJ5Eg8KB3RpbWVfbXMYAyABKAMSDQoFdmFsdWUYBCABKAEaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKiAQoNSW5nZXN0UmVxdWVzdBIqCgRsb2dzGAEgAygLMhwua2lsZC50ZWxlbWV0cnkudjEuTG9nUmVjb3JkEi8KB21ldHJpY3MYAiADKAsyHi5raWxkLnRlbGVtZXRyeS52MS5NZXRyaWNQb2ludBIMCgRvdGxwGAMgASgMEiYKBXNwYW5zGAQgAygLMhcua2lsZC50ZWxlbWV0cnkudjEuU3BhbiI0Cg5Jbmdlc3RSZXNwb25zZRIQCghhY2NlcHRlZBgBIAEoBBIQCghyZWplY3RlZBgCIAEoBCJXChNRdWVyeU1ldHJpY3NSZXF1ZXN0Eg0KBXF1ZXJ5GAEgASgJEhAKCHN0YXJ0X21zGAIgASgDEg4KBmVuZF9tcxgDIAEoAxIPCgdzdGVwX21zGAQgASgDIicKBVBvaW50Eg8KB3RpbWVfbXMYASABKAMSDQoFdmFsdWUYAiABKAEipgEKBlNlcmllcxIMCgRuYW1lGAEgASgJEjUKBmxhYmVscxgCIAMoCzIlLmtpbGQudGVsZW1ldHJ5LnYxLlNlcmllcy5MYWJlbHNFbnRyeRIoCgZwb2ludHMYAyADKAsyGC5raWxkLnRlbGVtZXRyeS52MS5Qb2ludBotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkEKFFF1ZXJ5TWV0cmljc1Jlc3BvbnNlEikKBnNlcmllcxgBIAMoCzIZLmtpbGQudGVsZW1ldHJ5LnYxLlNlcmllcyJ2ChFTZWFyY2hMb2dzUmVxdWVzdBINCgVxdWVyeRgBIAEoCRIQCghzdGFydF9tcxgCIAEoAxIOCgZlbmRfbXMYAyABKAMSDQoFbGltaXQYBCABKA0SDgoGY3Vyc29yGAUgASgJEhEKCWFzY2VuZGluZxgGIAEoCCJYChJTZWFyY2hMb2dzUmVzcG9uc2USLQoHcmVjb3JkcxgBIAMoCzIcLmtpbGQudGVsZW1ldHJ5LnYxLkxvZ1JlY29yZBITCgtuZXh0X2N1cnNvchgCIAEoCSIyCg9UYWlsTG9nc1JlcXVlc3QSDQoFcXVlcnkYASABKAkSEAoIYmFja2ZpbGwYAiABKA0iQQoQVGFpbExvZ3NSZXNwb25zZRItCgdyZWNvcmRzGAEgAygLMhwua2lsZC50ZWxlbWV0cnkudjEuTG9nUmVjb3JkIroECgRTcGFuEhAKCHRyYWNlX2lkGAEgASgJEg8KB3NwYW5faWQYAiABKAkSFgoOcGFyZW50X3NwYW5faWQYAyABKAkSDAoEbmFtZRgEIAEoCRIPCgdzZXJ2aWNlGAUgASgJEhAKCHN0YXJ0X21zGAYgASgDEhMKC2R1cmF0aW9uX3VzGAcgASgDEg0KBWVycm9yGAggASgIEjsKCmF0dHJpYnV0ZXMYCSADKAsyJy5raWxkLnRlbGVtZXRyeS52MS5TcGFuLkF0dHJpYnV0ZXNFbnRyeRIzCgZsYWJlbHMYCiADKAsyIy5raWxkLnRlbGVtZXRyeS52MS5TcGFuLkxhYmVsc0VudHJ5EgwKBGtpbmQYCyABKAkSFgoOc3RhdHVzX21lc3NhZ2UYDCABKAkSLAoGZXZlbnRzGA0gAygLMhwua2lsZC50ZWxlbWV0cnkudjEuU3BhbkV2ZW50EjcKCHJlc291cmNlGA4gAygLMiUua2lsZC50ZWxlbWV0cnkudjEuU3Bhbi5SZXNvdXJjZUVudHJ5EhAKCHN0YXJ0X3VzGA8gASgDGjEKD0F0dHJpYnV0ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaLwoNUmVzb3VyY2VFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIp8BCglTcGFuRXZlbnQSDwoHdGltZV91cxgBIAEoAxIMCgRuYW1lGAIgASgJEkAKCmF0dHJpYnV0ZXMYAyADKAsyLC5raWxkLnRlbGVtZXRyeS52MS5TcGFuRXZlbnQuQXR0cmlidXRlc0VudHJ5GjEKD0F0dHJpYnV0ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIiMKD0dldFRyYWNlUmVxdWVzdBIQCgh0cmFjZV9pZBgBIAEoCSI6ChBHZXRUcmFjZVJlc3BvbnNlEiYKBXNwYW5zGAEgAygLMhcua2lsZC50ZWxlbWV0cnkudjEuU3BhbiKUAQoTU2VhcmNoVHJhY2VzUmVxdWVzdBIPCgdzZXJ2aWNlGAEgASgJEhcKD21pbl9kdXJhdGlvbl91cxgCIAEoAxITCgtlcnJvcnNfb25seRgDIAEoCBIQCghzdGFydF9tcxgEIAEoAxIOCgZlbmRfbXMYBSABKAMSDQoFbGltaXQYBiABKA0SDQoFcXVlcnkYByABKAkihwIKDFRyYWNlU3VtbWFyeRIQCgh0cmFjZV9pZBgBIAEoCRIRCglyb290X25hbWUYAiABKAkSDwoHc2VydmljZRgDIAEoCRIQCghzdGFydF9tcxgEIAEoAxITCgtkdXJhdGlvbl91cxgFIAEoAxINCgVzcGFucxgGIAEoDRINCgVlcnJvchgHIAEoCBI7CgZsYWJlbHMYCCADKAsyKy5raWxkLnRlbGVtZXRyeS52MS5UcmFjZVN1bW1hcnkuTGFiZWxzRW50cnkSEAoIc2VydmljZXMYCSADKAkaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJHChRTZWFyY2hUcmFjZXNSZXNwb25zZRIvCgZ0cmFjZXMYASADKAsyHy5raWxkLnRlbGVtZXRyeS52MS5UcmFjZVN1bW1hcnkiVAoQQ291bnRMb2dzUmVxdWVzdBINCgVxdWVyeRgBIAEoCRIQCghzdGFydF9tcxgCIAEoAxIOCgZlbmRfbXMYAyABKAMSDwoHc3RlcF9tcxgEIAEoAyJMChFDb3VudExvZ3NSZXNwb25zZRIoCgZwb2ludHMYASADKAsyGC5raWxkLnRlbGVtZXRyeS52MS5Qb2ludBINCgV0b3RhbBgCIAEoBCIOCgxVc2FnZVJlcXVlc3QiZAoNVXNhZ2VSZXNwb25zZRISCgpieXRlc191c2VkGAEgASgEEhgKEG9sZGVzdF9yZWNvcmRfbXMYAiABKAMSFAoMcmV0ZW50aW9uX21zGAMgASgDEg8KB3JlY29yZHMYBCABKAQyjQcKEFRlbGVtZXRyeVNlcnZpY2USaAoPR2V0Q2FwYWJpbGl0aWVzEikua2lsZC50ZWxlbWV0cnkudjEuR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBoqLmtpbGQudGVsZW1ldHJ5LnYxLkdldENhcGFiaWxpdGllc1Jlc3BvbnNlElMKCFZhbGlkYXRlEiIua2lsZC50ZWxlbWV0cnkudjEuVmFsaWRhdGVSZXF1ZXN0GiMua2lsZC50ZWxlbWV0cnkudjEuVmFsaWRhdGVSZXNwb25zZRJNCgZJbmdlc3QSIC5raWxkLnRlbGVtZXRyeS52MS5Jbmdlc3RSZXF1ZXN0GiEua2lsZC50ZWxlbWV0cnkudjEuSW5nZXN0UmVzcG9uc2USXwoMUXVlcnlNZXRyaWNzEiYua2lsZC50ZWxlbWV0cnkudjEuUXVlcnlNZXRyaWNzUmVxdWVzdBonLmtpbGQudGVsZW1ldHJ5LnYxLlF1ZXJ5TWV0cmljc1Jlc3BvbnNlElkKClNlYXJjaExvZ3MSJC5raWxkLnRlbGVtZXRyeS52MS5TZWFyY2hMb2dzUmVxdWVzdBolLmtpbGQudGVsZW1ldHJ5LnYxLlNlYXJjaExvZ3NSZXNwb25zZRJVCghUYWlsTG9ncxIiLmtpbGQudGVsZW1ldHJ5LnYxLlRhaWxMb2dzUmVxdWVzdBojLmtpbGQudGVsZW1ldHJ5LnYxLlRhaWxMb2dzUmVzcG9uc2UwARJTCghHZXRUcmFjZRIiLmtpbGQudGVsZW1ldHJ5LnYxLkdldFRyYWNlUmVxdWVzdBojLmtpbGQudGVsZW1ldHJ5LnYxLkdldFRyYWNlUmVzcG9uc2USXwoMU2VhcmNoVHJhY2VzEiYua2lsZC50ZWxlbWV0cnkudjEuU2VhcmNoVHJhY2VzUmVxdWVzdBonLmtpbGQudGVsZW1ldHJ5LnYxLlNlYXJjaFRyYWNlc1Jlc3BvbnNlEkoKBVVzYWdlEh8ua2lsZC50ZWxlbWV0cnkudjEuVXNhZ2VSZXF1ZXN0GiAua2lsZC50ZWxlbWV0cnkudjEuVXNhZ2VSZXNwb25zZRJWCglDb3VudExvZ3MSIy5raWxkLnRlbGVtZXRyeS52MS5Db3VudExvZ3NSZXF1ZXN0GiQua2lsZC50ZWxlbWV0cnkudjEuQ291bnRMb2dzUmVzcG9uc2VCPVo7Z2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC90ZWxlbWV0cnkvdjE7dGVsZW1ldHJ5djFiBnByb3RvMw", [file_kild_component_v1_component]);
+  fileDesc("CiFraWxkL3RlbGVtZXRyeS92MS90ZWxlbWV0cnkucHJvdG8SEWtpbGQudGVsZW1ldHJ5LnYxIp4BCgxDYXBhYmlsaXRpZXMSDAoEbG9ncxgBIAEoCBIPCgdtZXRyaWNzGAIgASgIEg4KBnRyYWNlcxgDIAEoCBIMCgRvdGxwGAQgASgIEhgKEG1heF9yZXRlbnRpb25fbXMYBSABKAMSGQoRbG9nc19yZXRlbnRpb25fbXMYBiABKAMSHAoUbWV0cmljc19yZXRlbnRpb25fbXMYByABKAMiGAoWR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdCJQChdHZXRDYXBhYmlsaXRpZXNSZXNwb25zZRI1CgxjYXBhYmlsaXRpZXMYASABKAsyHy5raWxkLnRlbGVtZXRyeS52MS5DYXBhYmlsaXRpZXMiIAoPVmFsaWRhdGVSZXF1ZXN0Eg0KBXF1ZXJ5GAEgASgJIkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyKpAgoJTG9nUmVjb3JkEg8KB3RpbWVfbXMYASABKAMSDQoFbGV2ZWwYAiABKAkSDAoEYm9keRgDIAEoCRI4CgZsYWJlbHMYBCADKAsyKC5raWxkLnRlbGVtZXRyeS52MS5Mb2dSZWNvcmQuTGFiZWxzRW50cnkSQAoKYXR0cmlidXRlcxgFIAMoCzIsLmtpbGQudGVsZW1ldHJ5LnYxLkxvZ1JlY29yZC5BdHRyaWJ1dGVzRW50cnkSEAoIdHJhY2VfaWQYBiABKAkaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ARoxCg9BdHRyaWJ1dGVzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKmAQoLTWV0cmljUG9pbnQSDAoEbmFtZRgBIAEoCRI6CgZsYWJlbHMYAiADKAsyKi5raWxkLnRlbGVtZXRyeS52MS5NZXRyaWNQb2ludC5MYWJlbHNFbnRyeRIPCgd0aW1lX21zGAMgASgDEg0KBXZhbHVlGAQgASgBGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiogEKDUluZ2VzdFJlcXVlc3QSKgoEbG9ncxgBIAMoCzIcLmtpbGQudGVsZW1ldHJ5LnYxLkxvZ1JlY29yZBIvCgdtZXRyaWNzGAIgAygLMh4ua2lsZC50ZWxlbWV0cnkudjEuTWV0cmljUG9pbnQSDAoEb3RscBgDIAEoDBImCgVzcGFucxgEIAMoCzIXLmtpbGQudGVsZW1ldHJ5LnYxLlNwYW4iNAoOSW5nZXN0UmVzcG9uc2USEAoIYWNjZXB0ZWQYASABKAQSEAoIcmVqZWN0ZWQYAiABKAQinAEKE1F1ZXJ5TWV0cmljc1JlcXVlc3QSDQoFcXVlcnkYASABKAkSEAoIc3RhcnRfbXMYAiABKAMSDgoGZW5kX21zGAMgASgDEg8KB3N0ZXBfbXMYBCABKAMSEQoJb3Zlcl90aW1lGAUgASgJEhEKCXdpbmRvd19tcxgGIAEoAxIRCglhZ2dyZWdhdGUYByABKAkSCgoCYnkYCCADKAkiJwoFUG9pbnQSDwoHdGltZV9tcxgBIAEoAxINCgV2YWx1ZRgCIAEoASKmAQoGU2VyaWVzEgwKBG5hbWUYASABKAkSNQoGbGFiZWxzGAIgAygLMiUua2lsZC50ZWxlbWV0cnkudjEuU2VyaWVzLkxhYmVsc0VudHJ5EigKBnBvaW50cxgDIAMoCzIYLmtpbGQudGVsZW1ldHJ5LnYxLlBvaW50Gi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiUQoUUXVlcnlNZXRyaWNzUmVzcG9uc2USKQoGc2VyaWVzGAEgAygLMhkua2lsZC50ZWxlbWV0cnkudjEuU2VyaWVzEg4KBm5hdGl2ZRgCIAEoCSJ2ChFTZWFyY2hMb2dzUmVxdWVzdBINCgVxdWVyeRgBIAEoCRIQCghzdGFydF9tcxgCIAEoAxIOCgZlbmRfbXMYAyABKAMSDQoFbGltaXQYBCABKA0SDgoGY3Vyc29yGAUgASgJEhEKCWFzY2VuZGluZxgGIAEoCCJYChJTZWFyY2hMb2dzUmVzcG9uc2USLQoHcmVjb3JkcxgBIAMoCzIcLmtpbGQudGVsZW1ldHJ5LnYxLkxvZ1JlY29yZBITCgtuZXh0X2N1cnNvchgCIAEoCSIyCg9UYWlsTG9nc1JlcXVlc3QSDQoFcXVlcnkYASABKAkSEAoIYmFja2ZpbGwYAiABKA0iQQoQVGFpbExvZ3NSZXNwb25zZRItCgdyZWNvcmRzGAEgAygLMhwua2lsZC50ZWxlbWV0cnkudjEuTG9nUmVjb3JkIroECgRTcGFuEhAKCHRyYWNlX2lkGAEgASgJEg8KB3NwYW5faWQYAiABKAkSFgoOcGFyZW50X3NwYW5faWQYAyABKAkSDAoEbmFtZRgEIAEoCRIPCgdzZXJ2aWNlGAUgASgJEhAKCHN0YXJ0X21zGAYgASgDEhMKC2R1cmF0aW9uX3VzGAcgASgDEg0KBWVycm9yGAggASgIEjsKCmF0dHJpYnV0ZXMYCSADKAsyJy5raWxkLnRlbGVtZXRyeS52MS5TcGFuLkF0dHJpYnV0ZXNFbnRyeRIzCgZsYWJlbHMYCiADKAsyIy5raWxkLnRlbGVtZXRyeS52MS5TcGFuLkxhYmVsc0VudHJ5EgwKBGtpbmQYCyABKAkSFgoOc3RhdHVzX21lc3NhZ2UYDCABKAkSLAoGZXZlbnRzGA0gAygLMhwua2lsZC50ZWxlbWV0cnkudjEuU3BhbkV2ZW50EjcKCHJlc291cmNlGA4gAygLMiUua2lsZC50ZWxlbWV0cnkudjEuU3Bhbi5SZXNvdXJjZUVudHJ5EhAKCHN0YXJ0X3VzGA8gASgDGjEKD0F0dHJpYnV0ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaLwoNUmVzb3VyY2VFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIp8BCglTcGFuRXZlbnQSDwoHdGltZV91cxgBIAEoAxIMCgRuYW1lGAIgASgJEkAKCmF0dHJpYnV0ZXMYAyADKAsyLC5raWxkLnRlbGVtZXRyeS52MS5TcGFuRXZlbnQuQXR0cmlidXRlc0VudHJ5GjEKD0F0dHJpYnV0ZXNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIiMKD0dldFRyYWNlUmVxdWVzdBIQCgh0cmFjZV9pZBgBIAEoCSI6ChBHZXRUcmFjZVJlc3BvbnNlEiYKBXNwYW5zGAEgAygLMhcua2lsZC50ZWxlbWV0cnkudjEuU3BhbiKUAQoTU2VhcmNoVHJhY2VzUmVxdWVzdBIPCgdzZXJ2aWNlGAEgASgJEhcKD21pbl9kdXJhdGlvbl91cxgCIAEoAxITCgtlcnJvcnNfb25seRgDIAEoCBIQCghzdGFydF9tcxgEIAEoAxIOCgZlbmRfbXMYBSABKAMSDQoFbGltaXQYBiABKA0SDQoFcXVlcnkYByABKAkihwIKDFRyYWNlU3VtbWFyeRIQCgh0cmFjZV9pZBgBIAEoCRIRCglyb290X25hbWUYAiABKAkSDwoHc2VydmljZRgDIAEoCRIQCghzdGFydF9tcxgEIAEoAxITCgtkdXJhdGlvbl91cxgFIAEoAxINCgVzcGFucxgGIAEoDRINCgVlcnJvchgHIAEoCBI7CgZsYWJlbHMYCCADKAsyKy5raWxkLnRlbGVtZXRyeS52MS5UcmFjZVN1bW1hcnkuTGFiZWxzRW50cnkSEAoIc2VydmljZXMYCSADKAkaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJHChRTZWFyY2hUcmFjZXNSZXNwb25zZRIvCgZ0cmFjZXMYASADKAsyHy5raWxkLnRlbGVtZXRyeS52MS5UcmFjZVN1bW1hcnkiVAoQQ291bnRMb2dzUmVxdWVzdBINCgVxdWVyeRgBIAEoCRIQCghzdGFydF9tcxgCIAEoAxIOCgZlbmRfbXMYAyABKAMSDwoHc3RlcF9tcxgEIAEoAyJMChFDb3VudExvZ3NSZXNwb25zZRIoCgZwb2ludHMYASADKAsyGC5raWxkLnRlbGVtZXRyeS52MS5Qb2ludBINCgV0b3RhbBgCIAEoBCJKCgZSb2xsdXASEAoIZnVuY3Rpb24YASABKAkSDQoFZmllbGQYAiABKAkSEAoIcXVhbnRpbGUYAyABKAESDQoFYWxpYXMYBCABKAkinwEKD0xvZ1N0YXRzUmVxdWVzdBINCgVxdWVyeRgBIAEoCRIQCghzdGFydF9tcxgCIAEoAxIOCgZlbmRfbXMYAyABKAMSDwoHc3RlcF9tcxgEIAEoAxIqCgdyb2xsdXBzGAUgAygLMhkua2lsZC50ZWxlbWV0cnkudjEuUm9sbHVwEgoKAmJ5GAYgAygJEhIKCm1heF9ncm91cHMYByABKA0iTQoQTG9nU3RhdHNSZXNwb25zZRIpCgZzZXJpZXMYASADKAsyGS5raWxkLnRlbGVtZXRyeS52MS5TZXJpZXMSDgoGbmF0aXZlGAIgASgJIg4KDFVzYWdlUmVxdWVzdCJkCg1Vc2FnZVJlc3BvbnNlEhIKCmJ5dGVzX3VzZWQYASABKAQSGAoQb2xkZXN0X3JlY29yZF9tcxgCIAEoAxIUCgxyZXRlbnRpb25fbXMYAyABKAMSDwoHcmVjb3JkcxgEIAEoBDLiBwoQVGVsZW1ldHJ5U2VydmljZRJoCg9HZXRDYXBhYmlsaXRpZXMSKS5raWxkLnRlbGVtZXRyeS52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gioua2lsZC50ZWxlbWV0cnkudjEuR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USUwoIVmFsaWRhdGUSIi5raWxkLnRlbGVtZXRyeS52MS5WYWxpZGF0ZVJlcXVlc3QaIy5raWxkLnRlbGVtZXRyeS52MS5WYWxpZGF0ZVJlc3BvbnNlEk0KBkluZ2VzdBIgLmtpbGQudGVsZW1ldHJ5LnYxLkluZ2VzdFJlcXVlc3QaIS5raWxkLnRlbGVtZXRyeS52MS5Jbmdlc3RSZXNwb25zZRJfCgxRdWVyeU1ldHJpY3MSJi5raWxkLnRlbGVtZXRyeS52MS5RdWVyeU1ldHJpY3NSZXF1ZXN0Gicua2lsZC50ZWxlbWV0cnkudjEuUXVlcnlNZXRyaWNzUmVzcG9uc2USWQoKU2VhcmNoTG9ncxIkLmtpbGQudGVsZW1ldHJ5LnYxLlNlYXJjaExvZ3NSZXF1ZXN0GiUua2lsZC50ZWxlbWV0cnkudjEuU2VhcmNoTG9nc1Jlc3BvbnNlElUKCFRhaWxMb2dzEiIua2lsZC50ZWxlbWV0cnkudjEuVGFpbExvZ3NSZXF1ZXN0GiMua2lsZC50ZWxlbWV0cnkudjEuVGFpbExvZ3NSZXNwb25zZTABElMKCEdldFRyYWNlEiIua2lsZC50ZWxlbWV0cnkudjEuR2V0VHJhY2VSZXF1ZXN0GiMua2lsZC50ZWxlbWV0cnkudjEuR2V0VHJhY2VSZXNwb25zZRJfCgxTZWFyY2hUcmFjZXMSJi5raWxkLnRlbGVtZXRyeS52MS5TZWFyY2hUcmFjZXNSZXF1ZXN0Gicua2lsZC50ZWxlbWV0cnkudjEuU2VhcmNoVHJhY2VzUmVzcG9uc2USSgoFVXNhZ2USHy5raWxkLnRlbGVtZXRyeS52MS5Vc2FnZVJlcXVlc3QaIC5raWxkLnRlbGVtZXRyeS52MS5Vc2FnZVJlc3BvbnNlElYKCUNvdW50TG9ncxIjLmtpbGQudGVsZW1ldHJ5LnYxLkNvdW50TG9nc1JlcXVlc3QaJC5raWxkLnRlbGVtZXRyeS52MS5Db3VudExvZ3NSZXNwb25zZRJTCghMb2dTdGF0cxIiLmtpbGQudGVsZW1ldHJ5LnYxLkxvZ1N0YXRzUmVxdWVzdBojLmtpbGQudGVsZW1ldHJ5LnYxLkxvZ1N0YXRzUmVzcG9uc2VCPVo7Z2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC90ZWxlbWV0cnkvdjE7dGVsZW1ldHJ5djFiBnByb3RvMw", [file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.telemetry.v1.Capabilities
@@ -50,6 +50,18 @@ export type Capabilities = Message<"kild.telemetry.v1.Capabilities"> & {
    * @generated from field: int64 max_retention_ms = 5;
    */
   maxRetentionMs: bigint;
+
+  /**
+   * 0: unknown (max_retention_ms then)
+   *
+   * @generated from field: int64 logs_retention_ms = 6;
+   */
+  logsRetentionMs: bigint;
+
+  /**
+   * @generated from field: int64 metrics_retention_ms = 7;
+   */
+  metricsRetentionMs: bigint;
 };
 
 /**
@@ -286,6 +298,34 @@ export type QueryMetricsRequest = Message<"kild.telemetry.v1.QueryMetricsRequest
    * @generated from field: int64 step_ms = 4;
    */
   stepMs: bigint;
+
+  /**
+   * P4 (D155), all optional: rollups the store runs before answering.
+   * over_time reduces each series' samples in the window_ms before every point
+   * (sum | avg | min | max | last | count; "" the latest sample, as before);
+   * window_ms 0 means step_ms.
+   *
+   * @generated from field: string over_time = 5;
+   */
+  overTime: string;
+
+  /**
+   * @generated from field: int64 window_ms = 6;
+   */
+  windowMs: bigint;
+
+  /**
+   * aggregate combines series per point (sum | avg | min | max | count), one
+   * result series per value of the `by` labels; "" keeps every series.
+   *
+   * @generated from field: string aggregate = 7;
+   */
+  aggregate: string;
+
+  /**
+   * @generated from field: repeated string by = 8;
+   */
+  by: string[];
 };
 
 /**
@@ -352,6 +392,13 @@ export type QueryMetricsResponse = Message<"kild.telemetry.v1.QueryMetricsRespon
    * @generated from field: repeated kild.telemetry.v1.Series series = 1;
    */
   series: Series[];
+
+  /**
+   * the store's own query (MetricsQL…), shown in query plans
+   *
+   * @generated from field: string native = 2;
+   */
+  native: string;
 };
 
 /**
@@ -843,6 +890,138 @@ export const CountLogsResponseSchema: GenMessage<CountLogsResponse> = /*@__PURE_
   messageDesc(file_kild_telemetry_v1_telemetry, 25);
 
 /**
+ * One rollup of a LogStats call.
+ *
+ * @generated from message kild.telemetry.v1.Rollup
+ */
+export type Rollup = Message<"kild.telemetry.v1.Rollup"> & {
+  /**
+   * count | sum | avg | min | max | quantile | count_distinct | first | last | histogram
+   *
+   * @generated from field: string function = 1;
+   */
+  function: string;
+
+  /**
+   * An attribute ("@duration_ms") or a label ("service"); empty for count.
+   * Values that are not numbers are skipped by the numeric functions.
+   *
+   * @generated from field: string field = 2;
+   */
+  field: string;
+
+  /**
+   * 0..1, for quantile
+   *
+   * @generated from field: double quantile = 3;
+   */
+  quantile: number;
+
+  /**
+   * the result series' name
+   *
+   * @generated from field: string alias = 4;
+   */
+  alias: string;
+};
+
+/**
+ * Describes the message kild.telemetry.v1.Rollup.
+ * Use `create(RollupSchema)` to create a new message.
+ */
+export const RollupSchema: GenMessage<Rollup> = /*@__PURE__*/
+  messageDesc(file_kild_telemetry_v1_telemetry, 26);
+
+/**
+ * @generated from message kild.telemetry.v1.LogStatsRequest
+ */
+export type LogStatsRequest = Message<"kild.telemetry.v1.LogStatsRequest"> & {
+  /**
+   * a Kild filter
+   *
+   * @generated from field: string query = 1;
+   */
+  query: string;
+
+  /**
+   * inclusive
+   *
+   * @generated from field: int64 start_ms = 2;
+   */
+  startMs: bigint;
+
+  /**
+   * exclusive; 0: now
+   *
+   * @generated from field: int64 end_ms = 3;
+   */
+  endMs: bigint;
+
+  /**
+   * bucket size; 0: one bucket for the whole range (time_ms = start_ms)
+   *
+   * @generated from field: int64 step_ms = 4;
+   */
+  stepMs: bigint;
+
+  /**
+   * @generated from field: repeated kild.telemetry.v1.Rollup rollups = 5;
+   */
+  rollups: Rollup[];
+
+  /**
+   * labels or @attributes; result series carry them under the same names
+   *
+   * @generated from field: repeated string by = 6;
+   */
+  by: string[];
+
+  /**
+   * Past this many distinct `by` groups the store answers RESOURCE_EXHAUSTED; 0: no limit.
+   *
+   * @generated from field: uint32 max_groups = 7;
+   */
+  maxGroups: number;
+};
+
+/**
+ * Describes the message kild.telemetry.v1.LogStatsRequest.
+ * Use `create(LogStatsRequestSchema)` to create a new message.
+ */
+export const LogStatsRequestSchema: GenMessage<LogStatsRequest> = /*@__PURE__*/
+  messageDesc(file_kild_telemetry_v1_telemetry, 27);
+
+/**
+ * @generated from message kild.telemetry.v1.LogStatsResponse
+ */
+export type LogStatsResponse = Message<"kild.telemetry.v1.LogStatsResponse"> & {
+  /**
+   * One series per rollup and group: name = the rollup's alias, labels = the
+   * group. A histogram rollup answers one series per bucket, labelled
+   * "__bucket" = "<lower>...<upper>" (VictoriaMetrics' vmrange, 18 buckets
+   * per power of ten); its points are the records that fell in the bucket.
+   * Steps with no records are left out.
+   *
+   * @generated from field: repeated kild.telemetry.v1.Series series = 1;
+   */
+  series: Series[];
+
+  /**
+   * the store's own query (LogsQL…), shown in query plans
+   *
+   * @generated from field: string native = 2;
+   */
+  native: string;
+};
+
+/**
+ * Describes the message kild.telemetry.v1.LogStatsResponse.
+ * Use `create(LogStatsResponseSchema)` to create a new message.
+ */
+export const LogStatsResponseSchema: GenMessage<LogStatsResponse> = /*@__PURE__*/
+  messageDesc(file_kild_telemetry_v1_telemetry, 28);
+
+/**
  * @generated from message kild.telemetry.v1.UsageRequest
  */
 export type UsageRequest = Message<"kild.telemetry.v1.UsageRequest"> & {
@@ -853,7 +1032,7 @@ export type UsageRequest = Message<"kild.telemetry.v1.UsageRequest"> & {
  * Use `create(UsageRequestSchema)` to create a new message.
  */
 export const UsageRequestSchema: GenMessage<UsageRequest> = /*@__PURE__*/
-  messageDesc(file_kild_telemetry_v1_telemetry, 26);
+  messageDesc(file_kild_telemetry_v1_telemetry, 29);
 
 /**
  * @generated from message kild.telemetry.v1.UsageResponse
@@ -885,7 +1064,7 @@ export type UsageResponse = Message<"kild.telemetry.v1.UsageResponse"> & {
  * Use `create(UsageResponseSchema)` to create a new message.
  */
 export const UsageResponseSchema: GenMessage<UsageResponse> = /*@__PURE__*/
-  messageDesc(file_kild_telemetry_v1_telemetry, 27);
+  messageDesc(file_kild_telemetry_v1_telemetry, 30);
 
 /**
  * @generated from service kild.telemetry.v1.TelemetryService
@@ -975,6 +1154,19 @@ export const TelemetryService: GenService<{
     methodKind: "unary";
     input: typeof CountLogsRequestSchema;
     output: typeof CountLogsResponseSchema;
+  },
+  /**
+   * Rolls matching log records up per step (P4, D155): count, sum, avg, min,
+   * max, quantile, count_distinct, first, last or histogram of a field, grouped
+   * by labels or attributes. It generalises CountLogs and is what RailQL event
+   * rollups (core/telemetry/ql) run on. Stores without it answer UNIMPLEMENTED.
+   *
+   * @generated from rpc kild.telemetry.v1.TelemetryService.LogStats
+   */
+  logStats: {
+    methodKind: "unary";
+    input: typeof LogStatsRequestSchema;
+    output: typeof LogStatsResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_telemetry_v1_telemetry, 0);

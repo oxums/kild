@@ -67,6 +67,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
 | `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
+| `diagnostics` | `Diagnostic[]` |  | For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -85,6 +86,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
 | `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
+| `diagnostics` | `Diagnostic[]` |  | For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -103,6 +105,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
 | `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
+| `diagnostics` | `Diagnostic[]` |  | For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -121,6 +124,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
 | `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
+| `diagnostics` | `Diagnostic[]` |  | For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -139,6 +143,7 @@ Plans again inside one transaction and refuses with 409 plan_stale when the resu
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
 | `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
+| `diagnostics` | `Diagnostic[]` |  | For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -205,6 +210,7 @@ Read-only: what applying the file would add, change and remove in each of its en
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
 | `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
+| `diagnostics` | `Diagnostic[]` |  | For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -223,6 +229,7 @@ Read-only: what applying the file would add, change and remove in each of its en
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
 | `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
+| `diagnostics` | `Diagnostic[]` |  | For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |
@@ -241,6 +248,7 @@ Read-only: what applying the file would add, change and remove in each of its en
 | `conflicts` | `Conflict[]` |  | For changeset conflicts: each clashing JSON Pointer with base, head and mine values. |
 | `dependents` | `Dependent[]` |  | For has_dependents: the resources that wait for the one being deleted (dependsOn). |
 | `detail` | `string` |  | A human-readable explanation specific to this occurrence of the problem. |
+| `diagnostics` | `Diagnostic[]` |  | For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries. |
 | `errors` | `ErrorDetail[]` |  | Optional list of individual error details |
 | `hint` | `Hint` |  | A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error. |
 | `instance` | `string (uri)` |  | A URI reference that identifies the specific occurrence of the problem. |

@@ -11,36 +11,24 @@ import (
 // kind= and status=error|ok on the span itself), @attr=value on its
 // attributes, bare words on its name. level>= never matches a span.
 func (f *Filter) MatchSpan(s *telemetryv1.Span) bool {
-	name := strings.ToLower(s.Name)
-	for _, t := range f.Terms {
-		var got string
+	return f.Match(Record{Body: strings.ToLower(s.Name), Get: func(attr bool, key string) string {
 		switch {
-		case t.Op == "":
-			if !strings.Contains(name, t.Value) {
-				return false
-			}
-			continue
-		case t.Op == ">=":
-			return false
-		case t.Attr:
-			got = s.Attributes[t.Key]
-		case t.Key == "name":
-			got = s.Name
-		case t.Key == "kind":
-			got = s.Kind
-		case t.Key == "status":
-			got = "ok"
+		case attr:
+			return s.Attributes[key]
+		case key == "name":
+			return s.Name
+		case key == "kind":
+			return s.Kind
+		case key == "status":
 			if s.Error {
-				got = "error"
+				return "error"
 			}
-		default:
-			got = s.Labels[t.Key]
+			return "ok"
+		case key == "level":
+			return "" // spans have no level
 		}
-		if (got == t.Value) != (t.Op == "=") {
-			return false
-		}
-	}
-	return true
+		return s.Labels[key]
+	}})
 }
 
 // StartUs is a span's start in microseconds.

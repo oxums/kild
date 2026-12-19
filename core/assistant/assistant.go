@@ -44,9 +44,9 @@ var (
 	SetTools = config.NewString("assistant.tools",
 		"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,"+
 			"list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity,"+
-			"get-function,check-function,stage-function,list-function-invocations",
+			"get-function,check-function,stage-function,list-function-invocations,query-telemetry,validate-telemetry-query,get-telemetry-query-schema",
 		config.GroupOf("AI"), config.IsAdvanced(),
-		config.Desc("Assistant tools", "API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template, stage-function, check-function), with a credential that cannot apply."))
+		config.Desc("Assistant tools", "API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template, stage-function, check-function) or runs telemetry queries (query-telemetry, validate-telemetry-query), with a credential that cannot apply."))
 	SetInstructions = config.NewString("assistant.instructions", "", scoped, config.GroupOf("AI"),
 		config.Desc("Extra instructions", "Added to the assistant's system prompt, e.g. naming conventions or which regions to use."))
 	SetKeep = config.NewInt("assistant.history.max", 10, config.Range(1, 10_000), config.GroupOf("AI"),
@@ -78,7 +78,8 @@ How you work:
 How you answer:
 - Be brief and concrete. Say what you did or found in a sentence or two, then any next step for the user.
 - Name resources by their names, not ids. Use short Markdown: lists and code spans, no headings.
-- When a request is ambiguous and a wrong guess would stage the wrong thing, ask one short question first.`
+- When a request is ambiguous and a wrong guess would stage the wrong thing, ask one short question first.
+- For questions about traffic, latency, errors or logs over time, write a telemetry query (get-telemetry-query-schema has the language), check it with validate-telemetry-query, run it with query-telemetry and answer with the numbers. Show each query you suggest in a fenced block with the language railql: the user gets buttons to open it in the explorer and add it to a dashboard.`
 
 // Tools is what the assistant may call, bound to one caller.
 type Tools interface {

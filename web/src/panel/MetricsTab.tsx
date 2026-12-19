@@ -15,6 +15,9 @@ import { Button, IconButton } from "@/ui/button";
 import { EmptyState } from "@/ui/empty-state";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
+import { useNavigate } from "@tanstack/react-router";
+import { useAppContext } from "@/app/context";
+import { RequestCharts } from "@/explorer/RequestCharts";
 import { errorText } from "./ops";
 import { TimeChart, type ChartSeries } from "./TimeChart";
 
@@ -85,10 +88,13 @@ export function useMetricSeries(resourceId: string, range: Range) {
   return { query, series };
 }
 
-export function MetricsTab({ resourceId }: { resourceId: string }) {
+export function MetricsTab({ resourceId, requests }: { resourceId: string; /** Also show the router's request charts (services). */ requests?: boolean }) {
   const initial = useSetting("ui.metrics.default_range");
   const [range, setRange] = useState<Range>(initial);
   const height = useSetting("ui.metrics.chart_height");
+  const { projectId, envId } = useAppContext();
+  const requestCharts = useSetting("ui.query.request_charts");
+  const navigate = useNavigate();
   const { query, series } = useMetricSeries(resourceId, range);
 
   return (
@@ -134,6 +140,16 @@ export function MetricsTab({ resourceId }: { resourceId: string }) {
           <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={`m-${resourceId}`} />
           <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={`m-${resourceId}`} />
         </>
+      )}
+      {requests && requestCharts && projectId && envId && (
+        <RequestCharts
+          projectId={projectId}
+          envId={envId}
+          serviceId={resourceId}
+          range={range}
+          height={height}
+          onOpen={(q) => void navigate({ to: "/p/$projectId/e/$envId/metrics", params: { projectId, envId }, search: { q } })}
+        />
       )}
     </div>
   );

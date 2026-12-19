@@ -67,6 +67,9 @@ const (
 	// TelemetryServiceCountLogsProcedure is the fully-qualified name of the TelemetryService's
 	// CountLogs RPC.
 	TelemetryServiceCountLogsProcedure = "/kild.telemetry.v1.TelemetryService/CountLogs"
+	// TelemetryServiceLogStatsProcedure is the fully-qualified name of the TelemetryService's LogStats
+	// RPC.
+	TelemetryServiceLogStatsProcedure = "/kild.telemetry.v1.TelemetryService/LogStats"
 )
 
 // TelemetryServiceClient is a client for the kild.telemetry.v1.TelemetryService service.
@@ -84,6 +87,11 @@ type TelemetryServiceClient interface {
 	// Counts matching log records per step (P2): log volume charts and log monitors.
 	// Stores without it answer UNIMPLEMENTED; callers then page SearchLogs.
 	CountLogs(context.Context, *connect.Request[v1.CountLogsRequest]) (*connect.Response[v1.CountLogsResponse], error)
+	// Rolls matching log records up per step (P4, D155): count, sum, avg, min,
+	// max, quantile, count_distinct, first, last or histogram of a field, grouped
+	// by labels or attributes. It generalises CountLogs and is what RailQL event
+	// rollups (core/telemetry/ql) run on. Stores without it answer UNIMPLEMENTED.
+	LogStats(context.Context, *connect.Request[v1.LogStatsRequest]) (*connect.Response[v1.LogStatsResponse], error)
 }
 
 // NewTelemetryServiceClient constructs a client for the kild.telemetry.v1.TelemetryService service.
@@ -157,6 +165,12 @@ func NewTelemetryServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(telemetryServiceMethods.ByName("CountLogs")),
 			connect.WithClientOptions(opts...),
 		),
+		logStats: connect.NewClient[v1.LogStatsRequest, v1.LogStatsResponse](
+			httpClient,
+			baseURL+TelemetryServiceLogStatsProcedure,
+			connect.WithSchema(telemetryServiceMethods.ByName("LogStats")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -172,6 +186,7 @@ type telemetryServiceClient struct {
 	searchTraces    *connect.Client[v1.SearchTracesRequest, v1.SearchTracesResponse]
 	usage           *connect.Client[v1.UsageRequest, v1.UsageResponse]
 	countLogs       *connect.Client[v1.CountLogsRequest, v1.CountLogsResponse]
+	logStats        *connect.Client[v1.LogStatsRequest, v1.LogStatsResponse]
 }
 
 // GetCapabilities calls kild.telemetry.v1.TelemetryService.GetCapabilities.
@@ -224,6 +239,11 @@ func (c *telemetryServiceClient) CountLogs(ctx context.Context, req *connect.Req
 	return c.countLogs.CallUnary(ctx, req)
 }
 
+// LogStats calls kild.telemetry.v1.TelemetryService.LogStats.
+func (c *telemetryServiceClient) LogStats(ctx context.Context, req *connect.Request[v1.LogStatsRequest]) (*connect.Response[v1.LogStatsResponse], error) {
+	return c.logStats.CallUnary(ctx, req)
+}
+
 // TelemetryServiceHandler is an implementation of the kild.telemetry.v1.TelemetryService service.
 type TelemetryServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -239,6 +259,11 @@ type TelemetryServiceHandler interface {
 	// Counts matching log records per step (P2): log volume charts and log monitors.
 	// Stores without it answer UNIMPLEMENTED; callers then page SearchLogs.
 	CountLogs(context.Context, *connect.Request[v1.CountLogsRequest]) (*connect.Response[v1.CountLogsResponse], error)
+	// Rolls matching log records up per step (P4, D155): count, sum, avg, min,
+	// max, quantile, count_distinct, first, last or histogram of a field, grouped
+	// by labels or attributes. It generalises CountLogs and is what RailQL event
+	// rollups (core/telemetry/ql) run on. Stores without it answer UNIMPLEMENTED.
+	LogStats(context.Context, *connect.Request[v1.LogStatsRequest]) (*connect.Response[v1.LogStatsResponse], error)
 }
 
 // NewTelemetryServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -308,6 +333,12 @@ func NewTelemetryServiceHandler(svc TelemetryServiceHandler, opts ...connect.Han
 		connect.WithSchema(telemetryServiceMethods.ByName("CountLogs")),
 		connect.WithHandlerOptions(opts...),
 	)
+	telemetryServiceLogStatsHandler := connect.NewUnaryHandler(
+		TelemetryServiceLogStatsProcedure,
+		svc.LogStats,
+		connect.WithSchema(telemetryServiceMethods.ByName("LogStats")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.telemetry.v1.TelemetryService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case TelemetryServiceGetCapabilitiesProcedure:
@@ -330,6 +361,8 @@ func NewTelemetryServiceHandler(svc TelemetryServiceHandler, opts ...connect.Han
 			telemetryServiceUsageHandler.ServeHTTP(w, r)
 		case TelemetryServiceCountLogsProcedure:
 			telemetryServiceCountLogsHandler.ServeHTTP(w, r)
+		case TelemetryServiceLogStatsProcedure:
+			telemetryServiceLogStatsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -377,4 +410,8 @@ func (UnimplementedTelemetryServiceHandler) Usage(context.Context, *connect.Requ
 
 func (UnimplementedTelemetryServiceHandler) CountLogs(context.Context, *connect.Request[v1.CountLogsRequest]) (*connect.Response[v1.CountLogsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.telemetry.v1.TelemetryService.CountLogs is not implemented"))
+}
+
+func (UnimplementedTelemetryServiceHandler) LogStats(context.Context, *connect.Request[v1.LogStatsRequest]) (*connect.Response[v1.LogStatsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.telemetry.v1.TelemetryService.LogStats is not implemented"))
 }

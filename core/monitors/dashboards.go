@@ -9,6 +9,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/telemetry/ql"
 	"github.com/lu2000luk/kild/core/telemetry/query"
 )
 
@@ -32,8 +33,8 @@ const GridColumns = 12
 type Panel struct {
 	ID        string `json:"id" doc:"Stable within the dashboard."`
 	Title     string `json:"title" maxLength:"120"`
-	Kind      string `json:"kind" enum:"line,area,bar,stat,logs,traces" doc:"line, area and bar chart a series; stat shows the latest value; logs and traces list matching records."`
-	Signal    string `json:"signal" enum:"metrics,logs,traces" doc:"metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans."`
+	Kind      string `json:"kind" enum:"line,area,bar,stat,logs,traces,heatmap,histogram" doc:"line, area and bar chart a series; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup)."`
+	Signal    string `json:"signal" enum:"metrics,logs,traces,query" doc:"metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans. query: Query is a telemetry query (the query language, D155)."`
 	Query     string `json:"query"`
 	Aggregate string `json:"aggregate,omitempty" enum:"sum,avg,max,min,none" doc:"metrics: how series are combined per step (by GroupBy). Default sum."`
 	GroupBy   string `json:"groupBy,omitempty" doc:"metrics: one line per value of this label (service, replica…). Empty: one line."`
@@ -99,23 +100,31 @@ func (s *Service) NormalizeDashboard(d *Dashboard) error {
 		if p.Title == "" {
 			where = "panel " + p.ID
 		}
-		f, err := query.Parse(p.Query)
-		if err != nil {
-			return invalid("%s: query %v", where, err)
-		}
-		switch p.Signal {
-		case "metrics":
-			if name, _ := f.Metric(); name == "" {
-				return invalid("%s: a metrics query starts with the metric name, like: cpu service=…", where)
+		if p.Signal == "query" {
+			kind, err := ql.Kind(p.Query, ql.Options{})
+			if err != nil {
+				return invalid("%s: query: %v", where, err)
 			}
-			if p.Kind == "logs" || p.Kind == "traces" {
-				return invalid("%s: a %s panel needs signal %s", where, p.Kind, p.Kind)
+			dist := kind == ql.KindHistogram
+			switch {
+			case (p.Kind == "heatmap" || p.Kind == "histogram") && !dist:
+				return invalid("%s: a %s panel needs a histogram rollup, like: http rollup histogram(total_duration)", where, p.Kind)
+			case dist && p.Kind != "heatmap" && p.Kind != "histogram" && p.Kind != "stat":
+				return invalid("%s: this query gives a histogram: show it as a heatmap or histogram, or read a number from it (| p95)", where)
+			case kind == ql.KindRows || kind == "traces" || kind == "spans":
+				if p.Kind != "logs" && p.Kind != "traces" {
+					return invalid("%s: this query lists %s: show it as a logs panel, or roll it up (rollup count)", where, kind)
+				}
 			}
-		case "logs", "traces":
-		default:
-			return invalid("%s: signal %q: use metrics, logs or traces", where, p.Signal)
+		} else {
+			if p.Kind == "heatmap" || p.Kind == "histogram" {
+				return invalid("%s: a %s panel needs signal query", where, p.Kind)
+			}
+			if err := checkPanelFilter(p, where); err != nil {
+				return err
+			}
 		}
-		if p.Kind == "traces" && p.Signal != "traces" {
+		if p.Kind == "traces" && p.Signal != "traces" && p.Signal != "query" {
 			return invalid("%s: a traces panel needs signal traces", where)
 		}
 		if p.W <= 0 {
@@ -127,6 +136,27 @@ func (s *Service) NormalizeDashboard(d *Dashboard) error {
 		if p.X < 0 || p.Y < 0 || p.X+p.W > GridColumns || p.H > 12 {
 			return invalid("%s: it must fit the %d-column grid (x+w ≤ %d, h ≤ 12)", where, GridColumns, GridColumns)
 		}
+	}
+	return nil
+}
+
+// checkPanelFilter checks a panel whose query is a Kild filter.
+func checkPanelFilter(p *Panel, where string) error {
+	f, err := query.Parse(p.Query)
+	if err != nil {
+		return invalid("%s: query %v", where, err)
+	}
+	switch p.Signal {
+	case "metrics":
+		if name, _ := f.Metric(); name == "" {
+			return invalid("%s: a metrics query starts with the metric name, like: cpu service=…", where)
+		}
+		if p.Kind == "logs" || p.Kind == "traces" {
+			return invalid("%s: a %s panel needs signal %s", where, p.Kind, p.Kind)
+		}
+	case "logs", "traces":
+	default:
+		return invalid("%s: signal %q: use metrics, logs, traces or query", where, p.Signal)
 	}
 	return nil
 }

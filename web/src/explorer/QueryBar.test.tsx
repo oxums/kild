@@ -68,6 +68,15 @@ describe("QueryBar", () => {
     expect(b.options()).toEqual([]);
   });
 
+  it("suggests in an empty bar as soon as it is focused, then narrows as you type", async () => {
+    const { ta, type, options } = await mount();
+    expect(options()).toEqual([]);
+    await act(async () => ta.focus());
+    expect(options().length).toBeGreaterThan(1);
+    await type("lo");
+    expect(options()[0]).toBe("logs");
+  });
+
   it("runs on Enter with suggestions open, and takes one only after the arrows moved to it", async () => {
     const onRun = vi.fn();
     const b = await mount({ onRun });

@@ -38,9 +38,11 @@ import { SparkPrompt } from "./QuerySpark";
 // The text's line height and vertical padding in px (leading-5, py-2): the height cap is counted in lines.
 const LINE = 20;
 const PAD = 16;
-// The suggestion list and the details beside it, in px (w-80, w-64).
-const LIST_W = 320;
-const DOCS_W = 256;
+// The suggestion list and the details beside it, in px (w-72, w-56).
+const LIST_W = 288;
+const DOCS_W = 224;
+// The gap between the caret's line box (padding included) and the popup, in px: clear of the focus ring.
+const GAP = 6;
 
 const KIND_ICON: Record<CompletionKind, LucideIcon> = {
   source: Database,
@@ -107,7 +109,7 @@ export function QueryBar({
   const [moved, setMoved] = useState(false); // the arrows chose the active item
   const listId = useId();
   const [hist, setHist] = useState(-1);
-  const [pos, setPos] = useState({ left: 0, bottom: LINE + PAD / 2 });
+  const [pos, setPos] = useState({ left: 0, bottom: LINE + PAD });
   const [box, setBox] = useState<{ h: number; w: number }>();
   const [spark, setSpark] = useState(false);
   // what the spark button last wrote: the query before it (Undo), the parts it added (tinted), and why
@@ -122,6 +124,16 @@ export function QueryBar({
   const valuesMax = useSetting("ui.query.value_suggestions");
   const recentMax = useSetting("ui.query.recent_suggestions");
   const noteMs = useSetting("ui.query.ai_note_duration");
+
+  const mounted = useRef(false); // autofocus on mount does not open the suggestions; a click or Tab into the bar does
+  useEffect(() => {
+    mounted.current = true;
+  }, []);
+  const suggest = () => {
+    setActive(0);
+    setMoved(false);
+    setOpen(true);
+  };
 
   const ctx: CompletionContext = useMemo(() => contextAt(value, caret), [value, caret]);
 
@@ -162,12 +174,14 @@ export function QueryBar({
     const w = root.current?.clientWidth ?? 0;
     setBox((b) => (b && b.h === h && b.w === w ? b : { h, w }));
     if (!m) return;
-    const top = m.offsetTop;
-    const bottom = top + (m.offsetHeight || LINE);
+    // the caret's whole line, from the marker's line (an inline box's own top sits inside the line)
+    const top = PAD / 2 + Math.max(0, Math.round((m.offsetTop - PAD / 2) / LINE)) * LINE;
+    const bottom = top + LINE;
     // keep the caret's line in view once the text is taller than the cap
     if (top - PAD / 2 < sc.scrollTop) sc.scrollTop = Math.max(0, top - PAD / 2);
     else if (bottom + PAD / 2 > sc.scrollTop + h) sc.scrollTop = bottom + PAD / 2 - h;
-    const next = { left: m.offsetLeft, bottom: Math.min(bottom - sc.scrollTop, h) };
+    // below the line and its padding, so the popup never covers the text or the box's edge
+    const next = { left: m.offsetLeft, bottom: Math.min(bottom + PAD / 2 - sc.scrollTop, h) };
     setPos((q) => (q.left === next.left && q.bottom === next.bottom ? q : next));
   }, [maxLines]);
   useLayoutEffect(() => {
@@ -427,13 +441,16 @@ export function QueryBar({
                 setActive(0);
                 setMoved(false);
                 const ev = e.nativeEvent as InputEvent;
-                // typing opens it; deleting keeps it open while the caret is still in a word
-                if (ev.inputType?.startsWith("delete")) setOpen((o) => o && /[\w@.]$/.test(e.target.value.slice(0, at)));
+                // typing opens it; deleting keeps it open while the caret is still in a word, and an emptied bar shows the starters
+                if (ev.inputType?.startsWith("delete")) setOpen((o) => e.target.value === "" || (o && /[\w@.]$/.test(e.target.value.slice(0, at))));
                 else setOpen(ev.data != null && /[\w@|{(,.\s=:<>!~]/.test(ev.data) && !/\n/.test(ev.data));
               }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onKeyDown={onKey}
               onBlur={() => setOpen(false)}
+              // an empty bar suggests at once: recent queries, sources and examples, narrowed as letters are typed
+              onFocus={(e) => mounted.current && e.currentTarget.value === "" && suggest()}
+              onClick={(e) => e.currentTarget.value === "" && !open && suggest()}
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a multi-line combobox: the suggestions popup
               role="combobox"
               aria-autocomplete="both"
@@ -506,7 +523,7 @@ export function QueryBar({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.08 } }}
             transition={spring}
-            style={{ left: Math.max(0, Math.min(pos.left, (box?.w ?? popW) - popW)), top: pos.bottom + 4, transformOrigin: "top left", width: popW }}
+            style={{ left: Math.max(0, Math.min(pos.left, (box?.w ?? popW) - popW)), top: pos.bottom + GAP, transformOrigin: "top left", width: popW }}
             className="absolute z-50 flex overflow-hidden rounded-md border border-line bg-overlay shadow-pop backdrop-blur-xl"
             onMouseDown={(e) => e.preventDefault()}
           >
@@ -516,7 +533,7 @@ export function QueryBar({
                 // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a combobox popup (WAI-ARIA APG): focus stays in the textarea, a <select> can't
                 role="listbox"
                 aria-label="Suggestions"
-                className="max-h-64 overflow-y-auto overscroll-contain p-1"
+                className="max-h-56 overflow-y-auto overscroll-contain p-1"
               >
                 {items.map((it, i) => {
                   const Icon = KIND_ICON[it.kind];
@@ -530,7 +547,7 @@ export function QueryBar({
                       aria-selected={i === active}
                       onMouseEnter={() => setActive(i)}
                       onClick={() => pick(it)}
-                      className={cn("flex h-7 cursor-default items-center gap-2 rounded-sm px-2 text-xs select-none", i === active && "bg-tint/[0.08]")}
+                      className={cn("flex h-6 cursor-default items-center gap-1.5 rounded-sm px-1.5 text-xs select-none", i === active && "bg-tint/[0.08]")}
                     >
                       <Icon size={12} className={cn("shrink-0", i === active ? "text-fg-muted" : "text-fg-subtle")} aria-hidden />
                       <span className={cn("truncate font-mono text-fg", it.whole ? "min-w-0 flex-1" : "shrink-0")}>
@@ -541,7 +558,7 @@ export function QueryBar({
                   );
                 })}
               </div>
-              <p aria-hidden className="flex h-6 shrink-0 items-center gap-1 border-t border-line px-2 text-2xs text-fg-subtle">
+              <p aria-hidden className="flex h-5.5 shrink-0 items-center gap-1 border-t border-line px-1.5 text-2xs text-fg-subtle">
                 <Kbd keys={["tab"]} /> take
                 <Kbd keys={["enter"]} className="ml-1" /> {moved || !canRun ? "take" : "run"}
                 <span className="flex-1" />
@@ -549,11 +566,11 @@ export function QueryBar({
               </p>
             </div>
             {showDocs && (
-              <div className="flex max-h-[17.5rem] min-h-32 flex-col gap-1.5 overflow-y-auto border-l border-line p-2.5 text-xs" style={{ width: DOCS_W }}>
+              <div className="flex max-h-[15.5rem] flex-col gap-1 overflow-y-auto border-l border-line p-2 text-xs" style={{ width: DOCS_W }}>
                 {current?.signature && <p className="font-mono text-[11.5px] break-words text-fg">{current.signature}</p>}
                 {current?.doc && <p className="text-pretty text-fg-muted">{current.doc}</p>}
                 {current?.example && (
-                  <pre className="m-0 rounded-sm bg-bg/40 px-2 py-1.5 font-mono text-2xs break-words whitespace-pre-wrap">
+                  <pre className="m-0 rounded-sm bg-bg/40 px-1.5 py-1 font-mono text-2xs break-words whitespace-pre-wrap">
                     <Colored text={current.example} />
                   </pre>
                 )}

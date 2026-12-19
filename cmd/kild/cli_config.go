@@ -230,16 +230,24 @@ func cli(c *cobra.Command) *cobra.Command {
 		}
 	}
 	c.SetFlagErrorFunc(func(cmd *cobra.Command, err error) error {
-		return report(&cliError{What: "Wrong flag", Why: err.Error(), Fix: "See the flags this command takes:", Cmd: cmd.CommandPath() + " --help", Code: "usage"})
+		return report(flagProblem(cmd, err)) // nearest flag names (cli_nouns.go)
 	})
 	return c
 }
+
+// lastReported is the error report printed last, so main (finish) and nested
+// runs (runFlat) never print one twice.
+var lastReported error
 
 // report prints err and returns it (main exits 1), or exits with an exitCode.
 func report(err error) error {
 	if err == nil {
 		return nil
 	}
+	if lastReported != nil && errors.Is(err, lastReported) {
+		return err
+	}
+	defer func() { lastReported = err }()
 	var code exitCode
 	if errors.As(err, &code) {
 		os.Exit(int(code))

@@ -18,7 +18,9 @@ var root = &cobra.Command{
 
 func main() {
 	setupCompletion()
-	if err := root.Execute(); err != nil {
-		os.Exit(1)
+	polishRoot()                        // help groups, styled usage errors (cli_nouns.go)
+	root.SetArgs(nounArgs(os.Args[1:])) // `kild service web logs` = `kild service logs --service=web`
+	if cmd, err := root.ExecuteC(); err != nil {
+		os.Exit(finish(cmd, err))
 	}
 }

@@ -556,3 +556,20 @@ func TestCheckerRequest(t *testing.T) {
 		t.Error("a request is taken once")
 	}
 }
+
+// AutoStart runs before Check returns (so the status a "Check now" answers with
+// already shows the update it started), once per version.
+func TestCheckerAutoStartBeforeReturn(t *testing.T) {
+	srv, _ := releaseServer(t, "0.3.0", "0.3.0")
+	var started []string
+	c := &Checker{Cfg: runConfig(nil), DataDir: t.TempDir(), Version: "0.2.0", Source: &Source{Base: srv.URL, Client: http.DefaultClient}, Sys: &fakeHost{},
+		AutoStart: func(_ context.Context, r Release) { started = append(started, r.Version) }}
+	for range 2 {
+		if _, err := c.Check(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if len(started) != 1 || started[0] != "0.3.0" {
+			t.Fatalf("started %v right after Check (want [0.3.0], once)", started)
+		}
+	}
+}

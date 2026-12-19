@@ -26,7 +26,9 @@ func (s *Server) initUpdate() {
 			s.notifyUpdate(ctx, notify.Notification{Event: "update.available", Severity: notify.Info,
 				Title: "Kild " + r.Version + " is available", Body: firstLines(r.Notes, 6),
 				Fields: map[string]string{"Channel": r.Channel, "Running": s.updates.Version}, DedupKey: "update.available:" + r.Version})
-			// OnAvailable fires once per version, so a release that failed and rolled back is not retried.
+		},
+		// Once per version, like OnAvailable, so a release that failed and rolled back is not retried.
+		AutoStart: func(ctx context.Context, r update.Release) {
 			if update.AutoAllows(update.SetAuto.Get(s.cfg, config.Instance), s.updates.Version, r.Version) {
 				if _, err := s.updates.Request(ctx, "update", r.Version, false, "auto-update"); err != nil {
 					s.log.Warn("automatic update not started", "version", r.Version, "err", err)

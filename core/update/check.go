@@ -24,6 +24,9 @@ type Checker struct {
 	// OnAvailable is called once per newly found version (the notification seam:
 	// core/notify plugs in here).
 	OnAvailable func(ctx context.Context, r Release)
+	// AutoStart is called with OnAvailable's version before Check returns, so
+	// the status Check's caller reads next already shows an update it started.
+	AutoStart func(ctx context.Context, r Release)
 	// OnFinished is called once per finished update or rollback the server sees.
 	OnFinished func(ctx context.Context, s Summary)
 
@@ -136,6 +139,15 @@ func (c *Checker) Check(ctx context.Context) (*Release, error) {
 		delay = SetStableDelay.Get(c.Cfg, config.Instance)
 	}
 	rel, err := c.src().LatestAged(ctx, ch, delay, time.Now())
+	notified, out, err := c.saveCheck(ctx, ch, rel, err)
+	if notified && c.AutoStart != nil {
+		c.AutoStart(context.WithoutCancel(ctx), rel) // outside c.mu: Request takes it
+	}
+	return out, err
+}
+
+// saveCheck saves a check's result and reports whether rel is newly available.
+func (c *Checker) saveCheck(ctx context.Context, ch string, rel Release, err error) (bool, *Release, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.load()
@@ -143,12 +155,12 @@ func (c *Checker) Check(ctx context.Context) (*Release, error) {
 	if IsCode(err, CodeHeld) { // nothing old enough yet: not a failure, and nothing to offer
 		c.last.Latest, c.last.Error = nil, nil
 		c.persist()
-		return nil, nil
+		return false, nil, nil
 	}
 	if err != nil {
 		c.last.Error = AsError(err)
 		c.persist()
-		return nil, err
+		return false, nil, err
 	}
 	c.last.Latest, c.last.Error = &rel, nil
 	notify := c.newer(rel.Version) && c.last.Notified != rel.Version
@@ -159,7 +171,7 @@ func (c *Checker) Check(ctx context.Context) (*Release, error) {
 	if notify && c.OnAvailable != nil {
 		go c.OnAvailable(context.WithoutCancel(ctx), rel)
 	}
-	return &rel, nil
+	return notify, &rel, nil
 }
 
 func (c *Checker) newer(v string) bool {

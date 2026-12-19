@@ -9,7 +9,7 @@
 // (the dashboard goes away during the upgrade and comes back on its own), and
 // the Linear/Vercel deploy steppers for step-by-step progress. The server
 // restarts mid-update, so failed polls show "Reconnecting" (loading.dev atom)
-// instead of an error, and a finished update offers a reload for the new UI.
+// instead of an error, and a finished update reloads into the new UI by itself.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronDown, CircleAlert, Copy, Download, ExternalLink, History, RefreshCw, RotateCcw, ShieldCheck, ShieldAlert, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -59,23 +59,25 @@ export function UpdatesCard() {
   const reconnecting = q.isError && active(s);
   const set = (next: UpdateStatus) => qc.setQueryData(updateKey, next);
 
-  // A run that finishes while this screen is open: say so, and offer the new UI.
+  // A run that finishes while this screen is open: say so, and load the new UI by itself.
+  const reloadDelay = useSetting("ui.update.reload_delay");
   const lastRun = useRef<{ id?: string; phase?: string }>({});
   useEffect(() => {
     const r = s?.run;
     const prev = lastRun.current;
     lastRun.current = { id: r?.id, phase: r?.phase };
     if (!r || prev.id !== r.id || prev.phase !== "running" || r.phase === "running") return;
-    if (r.phase === "done")
+    if (r.phase === "done") {
       toast({
         tone: "success",
         title: r.action === "update" ? `Kild ${r.to} is installed` : `Back on Kild ${r.to}`,
-        description: "Reload to use the dashboard that came with it.",
-        action: { label: "Reload", onClick: () => location.reload() },
+        description: "Reloading the dashboard that came with it…",
         duration: Infinity,
       });
-    else toast({ tone: "danger", title: r.error?.what ?? "The update did not finish", description: r.error?.why });
-  }, [s?.run]);
+      // No cleanup: the next poll re-runs this effect, and the reload must still happen.
+      setTimeout(() => location.reload(), reloadDelay);
+    } else toast({ tone: "danger", title: r.error?.what ?? "The update did not finish", description: r.error?.why });
+  }, [s?.run, reloadDelay]);
 
   const check = () =>
     updates.check().then(set, (e: unknown) => {

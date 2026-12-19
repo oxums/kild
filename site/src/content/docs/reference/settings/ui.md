@@ -7147,6 +7147,21 @@ While an update runs, its progress is re-read this often. The server restarts du
 | Scopes | instance, user |
 | Environment | `KILD_UI_UPDATE_POLL_INTERVAL` |
 
+### `ui.update.reload_delay`
+
+**Reload after an update** · _advanced, visible to the dashboard_
+
+When an update or rollback finishes while the dashboard is open, it reloads itself after this long to load the dashboard that came with the new version. 0 reloads at once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1500` |
+| Unit | ms |
+| Range | 0 – 30000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_UPDATE_RELOAD_DELAY` |
+
 ## ui.updates
 
 ### `ui.updates.history_shown`

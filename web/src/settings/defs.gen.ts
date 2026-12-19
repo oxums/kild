@@ -503,6 +503,7 @@ export interface SettingValues {
   "ui.update.notes_lines": number;
   "ui.update.notify": boolean;
   "ui.update.poll_interval": number;
+  "ui.update.reload_delay": number;
   "ui.updates.history_shown": number;
   "ui.updates.poll_interval": number;
   "ui.updates.refresh_interval": number;
@@ -7935,6 +7936,23 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "min": 250,
+    "max": 30000,
+    "step": 250,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.update.reload_delay",
+    "kind": "duration",
+    "default": 1500,
+    "title": "Reload after an update",
+    "description": "When an update or rollback finishes while the dashboard is open, it reloads itself after this long to load the dashboard that came with the new version. 0 reloads at once.",
+    "group": "ui.update",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
     "max": 30000,
     "step": 250,
     "unit": "ms",

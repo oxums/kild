@@ -19,7 +19,7 @@ kild agent images rm <ref> [flags]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--namespace` | `string` | — | the containerd namespace `ls` shows (a sandbox image's); default: the agent's own |
+| `--namespace` | `string` | none | the containerd namespace `ls` shows (a sandbox image's); default: the agent's own |
 
 ## Global flags
 
@@ -27,6 +27,7 @@ kild agent images rm <ref> [flags]
 |---|---|---|---|
 | `--config` | `string` | `/etc/kild/agent.yaml` | agent settings file (missing is fine) |
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |
+| `--mode` | `string` | none | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |
 
 Part of [`kild agent images`](/reference/cli/kild-agent-images/).

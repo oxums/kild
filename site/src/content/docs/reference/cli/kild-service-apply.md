@@ -26,24 +26,24 @@ kild service apply [service] [flags]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--ca-file` | `string` | — | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
+| `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
-| `-m, --message` | `string` | — | message of the new revision |
+| `-m, --message` | `string` | none | message of the new revision |
 | `--no-deploy` | `bool` | `false` | apply without deploying: it takes effect at the next deploy |
-| `--profile` | `string` | — | saved login to use (see kild context); env KILD_PROFILE |
-| `--server` | `string` | — | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `--profile` | `string` | none | saved login to use (see kild context); env KILD_PROFILE |
+| `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
-| `--token` | `string` | — | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
+| `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 
 ## Global flags
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `-e, --env` | `string` | — | environment: name, project/name or id; default: the attached one; env KILD_ENV |
+| `-e, --env` | `string` | none | environment: name, project/name or id; default: the attached one; env KILD_ENV |
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |
-| `--mode` | `string` | — | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
-| `-p, --project` | `string` | — | project name or id; default: the attached one; env KILD_PROJECT |
-| `-s, --service` | `string` | — | service: name, [project/]env/name or id; default: the attached one; env KILD_SERVICE |
+| `--mode` | `string` | none | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
+| `-p, --project` | `string` | none | project name or id; default: the attached one; env KILD_PROJECT |
+| `-s, --service` | `string` | none | service: name, [project/]env/name or id; default: the attached one; env KILD_SERVICE |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |
 
 Part of [`kild service`](/reference/cli/kild-service/).

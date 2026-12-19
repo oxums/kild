@@ -31,8 +31,8 @@ Set on the component instance (Settings › Components).
 | `organization` | string | `""` | Organization: Sent as OpenAI-Organization, for keys that belong to several organizations. Empty: the key's default. (advanced) |
 | `project` | string | `""` | Project: Sent as OpenAI-Project. Empty: the key's default project. (advanced) |
 | `headers` | array | `[]` | Extra headers: Added to every request, e.g. for a gateway. (advanced) |
-| `headers[].name` | string | — |  |
-| `headers[].value` | string | — |  |
+| `headers[].name` | string | none |  |
+| `headers[].value` | string | none |  |
 | `requestTimeoutSeconds` | integer | `600` | Turn timeout: The longest one model turn may take, streaming included. (unit s; range 5 – 3600; advanced) |
 | `maxRetries` | integer | `2` | Retries: Retries of rate-limited (429) or failing (5xx) requests, waiting Retry-After or backing off. (range 0 – 10; advanced) |
 | `retryBackoffMs` | integer | `1000` | First retry wait: Doubled on each retry. (unit ms; range 50 – 60000; advanced) |
@@ -49,11 +49,11 @@ Set on the component instance (Settings › Components).
 | `defaultModel` | string | `"gpt-6.3-astra"` | Default model: Used when the assistant or a coding task names no model. Pick from the list or type any model the server knows. |
 | `listModels` | boolean | `true` | List models live: Ask GET /models for the models this key may use. Turn off for servers without it; the configured or built-in list is used. |
 | `models` | array | `[]` | Models offered: Empty: the live list (or GPT-6.3 Astra, 6.2 Sol, 6.1 Terra, 6 Luna). Set: exactly these, unless Only when listing fails is on. (advanced) |
-| `models[].contextTokens` | integer | — |  (range 1 – …) |
-| `models[].effortLevels` | array | — |  |
-| `models[].id` | string | — |  |
-| `models[].maxOutputTokens` | integer | — |  (range 1 – …) |
-| `models[].name` | string | — |  |
+| `models[].contextTokens` | integer | none |  (range 1 – …) |
+| `models[].effortLevels` | array | none |  |
+| `models[].id` | string | none |  |
+| `models[].maxOutputTokens` | integer | none |  (range 1 – …) |
+| `models[].name` | string | none |  |
 | `modelsFallback` | boolean | `false` | Only when listing fails: On: the live list is offered, and Models offered only stands in when it can't be had (listing off, or the server has no GET /models). Off: exactly the models in Models offered. (advanced) |
 | `hideModels` | string | `"embed|tts|whisper|dall-e|image|audio|realtime|transcri|moderation|davinci|babbage|sora|live|voice"` | Hide models matching: A regular expression: live-listed models whose id matches are not offered (they cannot chat with tools). (advanced) |
 | `modelCacheMinutes` | integer | `60` | Model list cache: How long a live model list is reused before it is asked again (in the background). (unit min; range 1 – 10080; advanced) |

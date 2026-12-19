@@ -43,7 +43,7 @@ Set on the component instance (Settings › Components).
 | `filesListScanMiB` | integer | `256` | Folder scan limit: The archive API sends a folder with its contents; listing stops after this much and is marked truncated. (unit MiB; range 1 – 65536; advanced) |
 | `filesChunkKiB` | integer | `64` | Read chunk size (unit KiB; range 4 – 4096; advanced) |
 | `filesMaxWriteMiB` | integer | `1024` | Largest file written: Uploads are staged in a temporary file on Kild's host before the archive API takes them. (unit MiB; range 1 – 1.048576e+06; advanced) |
-| `healthDefaults` | object | — | Health check defaults |
+| `healthDefaults` | object | none | Health check defaults |
 | `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3.6e+06) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
 | `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3.6e+06) |

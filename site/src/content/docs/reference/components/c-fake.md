@@ -25,7 +25,7 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `chaos` | object | — | Chaos: Make this fake misbehave, to watch the supervisor react. (advanced) |
+| `chaos` | object | none | Chaos: Make this fake misbehave, to watch the supervisor react. (advanced) |
 | `chaos.crashAfterSeconds` | number | `0` | Crash after: Crash this many seconds after starting. 0 never crashes. (unit s; range 0 – 86400) |
 | `chaos.crashOnStart` | boolean | `false` | Crash on start: Crash right after every Configure. The supervisor backs off, then marks the instance Degraded. |
 | `chaos.unhealthy` | boolean | `false` | Fail health checks: Report NOT_SERVING so the host restarts the component. |

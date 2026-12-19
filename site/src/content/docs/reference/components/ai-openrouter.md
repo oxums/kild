@@ -30,8 +30,8 @@ Set on the component instance (Settings › Components).
 | `appUrl` | string | `"https://github.com/oxums/kild"` | App URL: Sent as HTTP-Referer: who the requests come from in OpenRouter's rankings and your activity. Empty: not sent. (advanced) |
 | `appName` | string | `"Kild"` | App name: Sent as X-OpenRouter-Title (and X-Title). Empty: not sent. (advanced) |
 | `headers` | array | `[]` | Extra headers (advanced) |
-| `headers[].name` | string | — |  |
-| `headers[].value` | string | — |  |
+| `headers[].name` | string | none |  |
+| `headers[].value` | string | none |  |
 | `requestTimeoutSeconds` | integer | `600` | Turn timeout (unit s; range 5 – 3600; advanced) |
 | `maxRetries` | integer | `2` | Retries: Retries of rate-limited (429) or failing (5xx) requests, waiting Retry-After or backing off. (range 0 – 10; advanced) |
 | `retryBackoffMs` | integer | `1000` | First retry wait: Doubled on each retry. (unit ms; range 50 – 60000; advanced) |
@@ -47,11 +47,11 @@ Set on the component instance (Settings › Components).
 | `toolsOnly` | boolean | `true` | Only models with tools: Offer only models that support tool calling (the assistant needs tools). (advanced) |
 | `showPricing` | boolean | `true` | Show prices: Show each model's price per million tokens in the model picker. (advanced) |
 | `models` | array | `[]` | Models offered: Empty: every model of the live list. Set: exactly these. (advanced) |
-| `models[].contextTokens` | integer | — |  (range 1 – …) |
-| `models[].effortLevels` | array | — |  |
-| `models[].id` | string | — |  |
-| `models[].maxOutputTokens` | integer | — |  (range 1 – …) |
-| `models[].name` | string | — |  |
+| `models[].contextTokens` | integer | none |  (range 1 – …) |
+| `models[].effortLevels` | array | none |  |
+| `models[].id` | string | none |  |
+| `models[].maxOutputTokens` | integer | none |  (range 1 – …) |
+| `models[].name` | string | none |  |
 | `modelCacheMinutes` | integer | `60` | Model list cache (unit min; range 1 – 10080; advanced) |
 | `listTimeoutSeconds` | integer | `15` | Model list timeout (unit s; range 1 – 300; advanced) |
 | `contextTokens` | integer | `128000` | Context of unknown models (unit tokens; range 1024 – 1e+08; advanced) |

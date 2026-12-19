@@ -23,6 +23,8 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild apply`](/reference/cli/kild-apply/) | Make the live environments match the project file |
 | [`kild approvals`](/reference/cli/kild-approvals/) | What waits for approval in the linked environment |
 | [`kild approve`](/reference/cli/kild-approve/) | Approve a change request or a waiting deploy |
+| [`kild audit`](/reference/cli/kild-audit/) | The audit log: who did what, newest first (admins; workspace admins with --workspace) |
+| [`kild audit verify`](/reference/cli/kild-audit-verify/) | Check the audit log's hash chain: was any entry edited or deleted outside Kild? (admins) |
 | [`kild auth`](/reference/cli/kild-auth/) | Authenticate CI with OIDC instead of a stored token |
 | [`kild auth exchange`](/reference/cli/kild-auth-exchange/) | Exchange the CI job's OIDC token for a short-lived Kild token |
 | [`kild backup`](/reference/cli/kild-backup/) | Back up, verify and restore databases and volumes |
@@ -51,6 +53,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild backup show`](/reference/cli/kild-backup-show/) | Show one backup: size, timing, retention, restore test and errors |
 | [`kild backup unpin`](/reference/cli/kild-backup-unpin/) | Let retention prune a pinned backup again |
 | [`kild backup verify`](/reference/cli/kild-backup-verify/) | Run a restore test: restore the backup into a scratch copy and check it |
+| [`kild box`](/reference/cli/kild-box/) | Start a sandbox and open a terminal in it |
 | [`kild break-glass`](/reference/cli/kild-break-glass/) | Let a waiting deploy past approvals and freeze windows |
 | [`kild buckets`](/reference/cli/kild-buckets/) | S3 buckets: list, browse, copy files in and out, keys and presigned links |
 | [`kild buckets get`](/reference/cli/kild-buckets-get/) | Download an object (to a file named after the key, or - for stdout) |
@@ -99,13 +102,21 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild db tables`](/reference/cli/kild-db-tables/) | List tables, collections or keyspaces |
 | [`kild dev`](/reference/cli/kild-dev/) | Run Kild for development: fake components, a demo project, Vite-friendly |
 | [`kild doctor`](/reference/cli/kild-doctor/) | Check this computer (and with --remote, the server) for problems |
-| [`kild environment`](/reference/cli/kild-environment/) | Duplicate, sync, branch, schedule and expire environments |
+| [`kild environment`](/reference/cli/kild-environment/) | Environments: list, create, rename, delete, duplicate, sync, sleep, apply staged changes |
+| [`kild environment apply`](/reference/cli/kild-environment-apply/) | Apply your staged changes in an environment |
 | [`kild environment branch`](/reference/cli/kild-environment-branch/) | Copy databases from another environment into this one |
+| [`kild environment changes`](/reference/cli/kild-environment-changes/) | Show your staged changes in an environment |
+| [`kild environment create`](/reference/cli/kild-environment-create/) | Add an environment (empty, or a copy with --from) |
+| [`kild environment delete`](/reference/cli/kild-environment-delete/) | Delete an environment, its services, history and data |
+| [`kild environment discard`](/reference/cli/kild-environment-discard/) | Drop all your staged changes in an environment |
 | [`kild environment duplicate`](/reference/cli/kild-environment-duplicate/) | Copy an environment into a new one |
 | [`kild environment extend`](/reference/cli/kild-environment-extend/) | Push an environment's expiry back |
 | [`kild environment history`](/reference/cli/kild-environment-history/) | List an environment's past configurations (revisions) |
 | [`kild environment lifetime`](/reference/cli/kild-environment-lifetime/) | Show when an environment expires |
+| [`kild environment list`](/reference/cli/kild-environment-list/) | List environments (of the attached project, --project, or all) |
+| [`kild environment rename`](/reference/cli/kild-environment-rename/) | Rename an environment |
 | [`kild environment restore`](/reference/cli/kild-environment-restore/) | Stage an environment's configuration as it was at a revision |
+| [`kild environment show`](/reference/cli/kild-environment-show/) | What runs in an environment |
 | [`kild environment sleep`](/reference/cli/kild-environment-sleep/) | Put every service and database of an environment to sleep now |
 | [`kild environment sync`](/reference/cli/kild-environment-sync/) | Stage another environment's differences into this one |
 | [`kild environment wake`](/reference/cli/kild-environment-wake/) | Wake an environment now |
@@ -120,6 +131,10 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild freeze add`](/reference/cli/kild-freeze-add/) | Add a freeze (or, with --allow, a deploy window) |
 | [`kild freeze list`](/reference/cli/kild-freeze-list/) | List windows |
 | [`kild freeze remove`](/reference/cli/kild-freeze-remove/) | Remove a window |
+| [`kild function`](/reference/cli/kild-function/) | Functions: list, invocations, logs |
+| [`kild function invocations`](/reference/cli/kild-function-invocations/) | A function's recent invocations, newest first |
+| [`kild function list`](/reference/cli/kild-function-list/) | List an environment's functions |
+| [`kild function logs`](/reference/cli/kild-function-logs/) | Show a function's logs, or follow them live (-f) |
 | [`kild gates`](/reference/cli/kild-gates/) | The linked environment's deploy gates right now |
 | [`kild helpers`](/reference/cli/kild-helpers/) | Download and manage helper binaries (Caddy, BuildKit, VictoriaMetrics, VictoriaLogs) |
 | [`kild helpers fetch`](/reference/cli/kild-helpers-fetch/) | Download helpers now (resumes an interrupted download) |
@@ -131,12 +146,21 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild import coolify`](/reference/cli/kild-import-coolify/) | Import a Coolify one-click service template |
 | [`kild import dokploy`](/reference/cli/kild-import-dokploy/) | Import a Dokploy template (docker-compose.yml plus template.toml) |
 | [`kild import env`](/reference/cli/kild-import-env/) | Import a .env file as a service's variables (or shared ones with --shared) |
+| [`kild install`](/reference/cli/kild-install/) | Install a Kild instance on this Linux machine |
+| [`kild invites`](/reference/cli/kild-invites/) | Invite links: list, create, revoke |
+| [`kild invites create`](/reference/cli/kild-invites-create/) | Create an invite link to a project (or --workspace), shown once |
+| [`kild invites revoke`](/reference/cli/kild-invites-revoke/) | Revoke an invite so its link stops working |
 | [`kild link`](/reference/cli/kild-link/) | Attach this directory to a project, environment and service |
+| [`kild list`](/reference/cli/kild-list/) | Everything you can see: projects, environments and resources with their state |
 | [`kild login`](/reference/cli/kild-login/) | Sign in to a Kild server and save an API token |
 | [`kild logout`](/reference/cli/kild-logout/) | Revoke the saved token and forget it |
 | [`kild logs`](/reference/cli/kild-logs/) | Show a service's logs, or follow them live |
 | [`kild maintenance`](/reference/cli/kild-maintenance/) | Show or switch a service's maintenance mode |
 | [`kild maintenance open`](/reference/cli/kild-maintenance-open/) | Open a service in maintenance as a team member |
+| [`kild members`](/reference/cli/kild-members/) | Who can reach a project or workspace: list, change roles, remove |
+| [`kild members remove`](/reference/cli/kild-members-remove/) | Remove someone's access at once (asks first) |
+| [`kild members role`](/reference/cli/kild-members-role/) | Change a member's role (project: owner, editor, deployer, viewer; workspace: admin, member, deployer, viewer) |
+| [`kild mode`](/reference/cli/kild-mode/) | Show or set the CLI mode: user (remote instances) or instance (this host's) |
 | [`kild monitors`](/reference/cli/kild-monitors/) | Monitors and alerts: states, acknowledge, silence, test |
 | [`kild monitors ack`](/reference/cli/kild-monitors-ack/) | Acknowledged |
 | [`kild monitors delete`](/reference/cli/kild-monitors-delete/) | Delete a monitor and its alert history (asks first; --yes for scripts) |
@@ -171,6 +195,23 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild preview enable`](/reference/cli/kild-preview-enable/) | Create PR environments for the linked project's new pull requests |
 | [`kild preview list`](/reference/cli/kild-preview-list/) | List the linked project's PR environments |
 | [`kild preview remove`](/reference/cli/kild-preview-remove/) | Stop a PR environment now and delete it |
+| [`kild project`](/reference/cli/kild-project/) | Projects: list, create, rename, delete, their environments; apply staged changes |
+| [`kild project apply`](/reference/cli/kild-project-apply/) | Apply your staged changes in every environment of the project (or one) |
+| [`kild project create`](/reference/cli/kild-project-create/) | Create a project and its first environment |
+| [`kild project delete`](/reference/cli/kild-project-delete/) | Delete a project, its environments, history and data |
+| [`kild project environment`](/reference/cli/kild-project-environment/) | Create, rename, delete or apply one of its environments |
+| [`kild project environment apply`](/reference/cli/kild-project-environment-apply/) | Apply your staged changes in an environment |
+| [`kild project environment changes`](/reference/cli/kild-project-environment-changes/) | Show your staged changes in an environment |
+| [`kild project environment create`](/reference/cli/kild-project-environment-create/) | Add an environment (empty, or a copy with --from) |
+| [`kild project environment delete`](/reference/cli/kild-project-environment-delete/) | Delete an environment, its services, history and data |
+| [`kild project environment discard`](/reference/cli/kild-project-environment-discard/) | Drop all your staged changes in an environment |
+| [`kild project environment list`](/reference/cli/kild-project-environment-list/) | List environments (of the attached project, --project, or all) |
+| [`kild project environment rename`](/reference/cli/kild-project-environment-rename/) | Rename an environment |
+| [`kild project environment show`](/reference/cli/kild-project-environment-show/) | What runs in an environment |
+| [`kild project environments`](/reference/cli/kild-project-environments/) | List a project's environments |
+| [`kild project list`](/reference/cli/kild-project-list/) | List your projects |
+| [`kild project rename`](/reference/cli/kild-project-rename/) | Rename a project |
+| [`kild project show`](/reference/cli/kild-project-show/) | A project's environments and what runs in them |
 | [`kild publish`](/reference/cli/kild-publish/) | Publishing through Cloudflare Tunnel or Tailscale |
 | [`kild publish kild`](/reference/cli/kild-publish-kild/) | Show or set where Kild itself is served through a tunnel (admins) |
 | [`kild pull`](/reference/cli/kild-pull/) | Write the live environments to the project file |
@@ -180,6 +221,14 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild router`](/reference/cli/kild-router/) | Router rules of a service (edit them in the dashboard or the IaC file) |
 | [`kild router try`](/reference/cli/kild-router-try/) | Try a request against a service's router rules |
 | [`kild run`](/reference/cli/kild-run/) | Run a local command with the service's variables |
+| [`kild sandbox`](/reference/cli/kild-sandbox/) | Sandboxes: list, create, exec, shell, pause, resume, delete (kild box starts one and opens a terminal) |
+| [`kild sandbox create`](/reference/cli/kild-sandbox-create/) | Start a sandbox and wait until it runs |
+| [`kild sandbox delete`](/reference/cli/kild-sandbox-delete/) | Delete a sandbox and everything in it |
+| [`kild sandbox exec`](/reference/cli/kild-sandbox-exec/) | Run a command in a sandbox and pass its exit code through |
+| [`kild sandbox list`](/reference/cli/kild-sandbox-list/) | List an environment's sandboxes |
+| [`kild sandbox pause`](/reference/cli/kild-sandbox-pause/) | Pause a sandbox (memory and files kept, nothing runs) |
+| [`kild sandbox resume`](/reference/cli/kild-sandbox-resume/) | Resume a paused sandbox |
+| [`kild sandbox shell`](/reference/cli/kild-sandbox-shell/) | Open a terminal in a sandbox (kild shell &lt;sandbox id>) |
 | [`kild schedule`](/reference/cli/kild-schedule/) | Apply your staged changes later |
 | [`kild schedule cancel`](/reference/cli/kild-schedule-cancel/) | Cancel scheduled changes (the draft stays) |
 | [`kild schedule list`](/reference/cli/kild-schedule-list/) | Scheduled changes of the linked environment |
@@ -187,7 +236,32 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild secrets recovery-key`](/reference/cli/kild-secrets-recovery-key/) | Print the master key as a recovery code |
 | [`kild secrets rotate`](/reference/cli/kild-secrets-rotate/) | Replace the master key and rewrap every data key |
 | [`kild server`](/reference/cli/kild-server/) | Run the Kild server (API, live hub, dashboard, components) |
-| [`kild shell`](/reference/cli/kild-shell/) | Open a terminal in a running service |
+| [`kild service`](/reference/cli/kild-service/) | Services, databases, cron jobs: list, status, logs, variables, domains, deployments, edits |
+| [`kild service apply`](/reference/cli/kild-service-apply/) | Apply your staged changes of one service (not the rest of your draft) |
+| [`kild service delete`](/reference/cli/kild-service-delete/) | Delete a service (asks you to type its name) |
+| [`kild service deployments`](/reference/cli/kild-service-deployments/) | A service's deployments, newest first; rollback and abort |
+| [`kild service deployments abort`](/reference/cli/kild-service-deployments-abort/) | Cancel a deployment that has not finished (default: the newest one) |
+| [`kild service deployments rollback`](/reference/cli/kild-service-deployments-rollback/) | Deploy an earlier deployment again (its image and settings; no rebuild) |
+| [`kild service domains`](/reference/cli/kild-service-domains/) | A service's public domains: list, generate, add, remove |
+| [`kild service domains add`](/reference/cli/kild-service-domains-add/) | Add a custom domain (point its DNS at this server) |
+| [`kild service domains generate`](/reference/cli/kild-service-domains-generate/) | Give a service a generated public domain (https://&lt;name>-&lt;random>.&lt;base>) |
+| [`kild service domains remove`](/reference/cli/kild-service-domains-remove/) | Remove a domain from a service |
+| [`kild service list`](/reference/cli/kild-service-list/) | List the services of an environment |
+| [`kild service logs`](/reference/cli/kild-service-logs/) | Show a service's logs, or follow them live (-f) |
+| [`kild service metrics`](/reference/cli/kild-service-metrics/) | CPU, memory and network of a service as sparklines |
+| [`kild service redeploy`](/reference/cli/kild-service-redeploy/) | Deploy a service's current revision again |
+| [`kild service rename`](/reference/cli/kild-service-rename/) | Rename a service (its hostname follows unless one was set) |
+| [`kild service restart`](/reference/cli/kild-service-restart/) | Restart a service's running deployment (same deployment, fresh processes) |
+| [`kild service rollback`](/reference/cli/kild-service-rollback/) | Deploy an earlier deployment again (its image and settings; no rebuild) |
+| [`kild service shell`](/reference/cli/kild-service-shell/) | Open a terminal in a service over HTTPS (kild shell) |
+| [`kild service ssh`](/reference/cli/kild-service-ssh/) | Open a terminal in a service (kild shell; for OpenSSH with port forwards use kild ssh) |
+| [`kild service status`](/reference/cli/kild-service-status/) | State, latest deployment and addresses of a service |
+| [`kild service url`](/reference/cli/kild-service-url/) | Print a service's public addresses (one per line) |
+| [`kild service variables`](/reference/cli/kild-service-variables/) | List a service's variables (masked; --reveal); get, set and unset them |
+| [`kild service variables get`](/reference/cli/kild-service-variables-get/) | Print one variable's value |
+| [`kild service variables set`](/reference/cli/kild-service-variables-set/) | Set variables (value - reads stdin), applied at once |
+| [`kild service variables unset`](/reference/cli/kild-service-variables-unset/) | Remove variables, applied at once |
+| [`kild shell`](/reference/cli/kild-shell/) | Open a terminal in a running service or sandbox |
 | [`kild sleep`](/reference/cli/kild-sleep/) | Put a running service to sleep now; the next request wakes it |
 | [`kild snapshots`](/reference/cli/kild-snapshots/) | Volume snapshots: list, take, restore, clone, delete |
 | [`kild snapshots clone`](/reference/cli/kild-snapshots-clone/) | Make an independent copy of a snapshot as a new volume (staged) |

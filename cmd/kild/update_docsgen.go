@@ -167,7 +167,7 @@ func flagTable(b *strings.Builder, title string, fs *pflag.FlagSet) {
 		}
 		switch def {
 		case "", "[]", "0s":
-			def = "—"
+			def = "none"
 		default:
 			def = code(def)
 		}
@@ -418,7 +418,7 @@ func schemaRows(rows *[]string, prefix string, sc *schema) {
 	for _, n := range names {
 		p := sc.Properties[n]
 		typ := fmt.Sprint(cmp.Or[any](p.Type, "any"))
-		def := "—"
+		def := "none"
 		switch {
 		case p.Secret:
 			def = "_secret_"

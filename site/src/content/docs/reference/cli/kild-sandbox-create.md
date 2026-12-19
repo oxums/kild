@@ -28,27 +28,27 @@ Aliases: `new`
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--ca-file` | `string` | — | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
+| `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
 | `--cpu` | `float64` | `0` | vCPUs (default: sandbox.cpu.default) |
-| `--image` | `string` | — | image to start from (default: the server's sandbox.image) |
+| `--image` | `string` | none | image to start from (default: the server's sandbox.image) |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
-| `--lifetime` | `string` | — | how long it lives before it pauses or goes, e.g. 30m (default: sandbox.timeout) |
-| `--memory` | `string` | — | memory, e.g. 2GB (default: sandbox.memory.default) |
-| `--name` | `string` | — | display name (default: from its id) |
-| `--profile` | `string` | — | saved login to use (see kild context); env KILD_PROFILE |
-| `--server` | `string` | — | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `--lifetime` | `string` | none | how long it lives before it pauses or goes, e.g. 30m (default: sandbox.timeout) |
+| `--memory` | `string` | none | memory, e.g. 2GB (default: sandbox.memory.default) |
+| `--name` | `string` | none | display name (default: from its id) |
+| `--profile` | `string` | none | saved login to use (see kild context); env KILD_PROFILE |
+| `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
-| `--token` | `string` | — | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
+| `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 
 ## Global flags
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `-e, --env` | `string` | — | environment: name, project/name or id; default: the attached one; env KILD_ENV |
+| `-e, --env` | `string` | none | environment: name, project/name or id; default: the attached one; env KILD_ENV |
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |
-| `--mode` | `string` | — | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
-| `-p, --project` | `string` | — | project name or id; default: the attached one; env KILD_PROJECT |
-| `--sandbox` | `string` | — | sandbox name or id |
+| `--mode` | `string` | none | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
+| `-p, --project` | `string` | none | project name or id; default: the attached one; env KILD_PROJECT |
+| `--sandbox` | `string` | none | sandbox name or id |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |
 
 Part of [`kild sandbox`](/reference/cli/kild-sandbox/).

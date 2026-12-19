@@ -31,20 +31,20 @@ Aliases: `ls`, `tree`
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--ca-file` | `string` | — | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
-| `-e, --env` | `string` | — | only environments with this name |
+| `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
+| `-e, --env` | `string` | none | only environments with this name |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
-| `--profile` | `string` | — | saved login to use (see kild context); env KILD_PROFILE |
-| `-p, --project` | `string` | — | only this project (name or id) |
-| `--server` | `string` | — | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `--profile` | `string` | none | saved login to use (see kild context); env KILD_PROFILE |
+| `-p, --project` | `string` | none | only this project (name or id) |
+| `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
-| `--token` | `string` | — | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
+| `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 
 ## Global flags
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |
-| `--mode` | `string` | — | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
+| `--mode` | `string` | none | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |
 

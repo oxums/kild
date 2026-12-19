@@ -26,6 +26,7 @@ kild agent images ls [flags]
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--config` | `string` | `/etc/kild/agent.yaml` | agent settings file (missing is fine) |
+| `--mode` | `string` | none | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |
 
 Part of [`kild agent images`](/reference/cli/kild-agent-images/).

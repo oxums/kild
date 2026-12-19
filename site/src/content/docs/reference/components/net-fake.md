@@ -27,7 +27,7 @@ Set on the component instance (Settings › Components).
 |---|---|---|---|
 | `ipv4Pool` | string | `"10.89.0.0/16"` | IPv4 pool: Each environment network gets a /24 from this pool. Must be /24 or wider. |
 | `ipv6Prefix` | string | `"fd6b:696c:6400::/48"` | IPv6 prefix: A unique-local /48; each network gets a /64 from it. |
-| `chaos` | object | — | Chaos: Make this fake misbehave, to watch the supervisor react. (advanced) |
+| `chaos` | object | none | Chaos: Make this fake misbehave, to watch the supervisor react. (advanced) |
 | `chaos.crashAfterSeconds` | number | `0` | Crash after: Crash this many seconds after starting. 0 never crashes. (unit s; range 0 – 86400) |
 | `chaos.crashOnStart` | boolean | `false` | Crash on start: Crash right after every Configure. The supervisor backs off, then marks the instance Degraded. |
 | `chaos.unhealthy` | boolean | `false` | Fail health checks: Report NOT_SERVING so the host restarts the component. |

@@ -34,7 +34,7 @@ Set on the component instance (Settings › Components).
 | `bootCheckTimeoutMs` | integer | `20000` | Boot check step timeout: How long each step of the boot check may take before it counts as failed. (unit ms; range 1000 – 600000; advanced) |
 | `bootCheckCacheSeconds` | integer | `600` | Boot check result kept for: A failed start reuses a boot check result this recent instead of running it again; the Doctor reuses one that passed. 0: always run it. (unit s; range 0 – 86400; advanced) |
 | `bootCheckMemoryMiB` | integer | `1024` | Boot check memory limit: The memory limit of the boot check's last step (its process limit is the default process limit). Set it to what your smallest sandbox or service gets. (unit MiB; range 64 – 1.048576e+06; advanced) |
-| `healthDefaults` | object | — | Health check defaults |
+| `healthDefaults` | object | none | Health check defaults |
 | `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3.6e+06) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
 | `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3.6e+06) |

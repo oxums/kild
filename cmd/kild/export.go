@@ -181,7 +181,7 @@ has one) opens the file but cannot restore secrets on its own.`,
 	il.BoolVar(&in.force, "force", false, "move an existing data directory aside (<dir>.before-import-<time>) instead of refusing")
 	il.BoolVar(&in.resume, "resume", false, "continue an import that stopped half-way")
 	il.BoolVar(&in.rollback, "rollback", false, "undo an import that stopped half-way (puts a moved-aside directory back)")
-	il.BoolVar(&in.check, "check", false, "only verify the export (key, every chunk, checksums); writes nothing — use it for restore drills")
+	il.BoolVar(&in.check, "check", false, "only verify the export (key, every chunk, checksums); writes nothing; use it for restore drills")
 	addImport(cli(imp))
 }
 

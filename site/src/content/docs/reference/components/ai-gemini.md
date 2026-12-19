@@ -28,8 +28,8 @@ Set on the component instance (Settings › Components).
 | `apiKey` | string | _secret_ | API key: A Gemini API key (aistudio.google.com → Get API key). Sent as x-goog-api-key. Stored sealed. People can also bring their own key in Settings → AI. |
 | `baseUrl` | string | `"https://generativelanguage.googleapis.com/v1beta"` | API URL: Up to and including the API version (/v1beta). |
 | `headers` | array | `[]` | Extra headers (advanced) |
-| `headers[].name` | string | — |  |
-| `headers[].value` | string | — |  |
+| `headers[].name` | string | none |  |
+| `headers[].value` | string | none |  |
 | `requestTimeoutSeconds` | integer | `600` | Turn timeout (unit s; range 5 – 3600; advanced) |
 | `maxRetries` | integer | `2` | Retries: Retries of rate-limited (429) or failing (5xx) requests, waiting Retry-After or backing off. (range 0 – 10; advanced) |
 | `retryBackoffMs` | integer | `1000` | First retry wait: Doubled on each retry. (unit ms; range 50 – 60000; advanced) |
@@ -41,11 +41,11 @@ Set on the component instance (Settings › Components).
 | `defaultModel` | string | `"gemini-4-hydrogen"` | Default model: Used when the assistant or a coding task names no model. |
 | `listModels` | boolean | `true` | List models live: Ask GET /models for the models this key may use. (advanced) |
 | `models` | array | `[]` | Models offered: Empty: the live list (or Gemini 4 Hydrogen, Carbon, Neon, 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite). Set: exactly these. (advanced) |
-| `models[].contextTokens` | integer | — |  (range 1 – …) |
-| `models[].effortLevels` | array | — |  |
-| `models[].id` | string | — |  |
-| `models[].maxOutputTokens` | integer | — |  (range 1 – …) |
-| `models[].name` | string | — |  |
+| `models[].contextTokens` | integer | none |  (range 1 – …) |
+| `models[].effortLevels` | array | none |  |
+| `models[].id` | string | none |  |
+| `models[].maxOutputTokens` | integer | none |  (range 1 – …) |
+| `models[].name` | string | none |  |
 | `hideModels` | string | `"embed|tts|image|imagen|veo|lyria|live|transcri|aqa|robotics|genie|banana|omni|decision|deep-research|antigravity|learnlm|gemma"` | Hide models matching: A regular expression: live-listed models whose id matches are not offered. (advanced) |
 | `modelCacheMinutes` | integer | `60` | Model list cache (unit min; range 1 – 10080; advanced) |
 | `listTimeoutSeconds` | integer | `15` | Model list timeout (unit s; range 1 – 300; advanced) |

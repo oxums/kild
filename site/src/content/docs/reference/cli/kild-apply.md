@@ -30,25 +30,26 @@ kild apply [plan.json] [flags]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--ca-file` | `string` | — | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
+| `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
 | `--confirm-destructive` | `bool` | `false` | allow the plan to destroy resources (needed even with --yes) |
 | `--create-environments` | `bool` | `false` | create the file's environments that don't exist yet |
 | `--create-project` | `bool` | `false` | create the file's project if it doesn't exist |
 | `--deploy` | `bool` | `false` | deploy what changed (and stop what was removed) right away |
-| `--env` | `stringSlice` | — | only these of the file's environments (repeat or comma-separate) |
-| `-f, --file` | `string` | — | the project file; default: the nearest .kild/project.yaml (or .yml/.json) here or in a parent directory |
+| `--env` | `stringSlice` | none | only these of the file's environments (repeat or comma-separate) |
+| `-f, --file` | `string` | none | the project file; default: the nearest .kild/project.yaml (or .yml/.json) here or in a parent directory |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
-| `-m, --message` | `string` | — | revision message (default "kild apply") |
-| `--profile` | `string` | — | saved login to use (see kild context); env KILD_PROFILE |
-| `--project` | `string` | — | project name or id; default: the file's project:, else the linked project |
-| `--server` | `string` | — | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `-m, --message` | `string` | none | revision message (default "kild apply") |
+| `--profile` | `string` | none | saved login to use (see kild context); env KILD_PROFILE |
+| `--project` | `string` | none | project name or id; default: the file's project:, else the linked project |
+| `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
-| `--token` | `string` | — | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
+| `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 
 ## Global flags
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |
+| `--mode` | `string` | none | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |
 

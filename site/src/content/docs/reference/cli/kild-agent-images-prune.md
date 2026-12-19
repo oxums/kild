@@ -22,8 +22,8 @@ kild agent images prune [flags]
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--dry-run` | `bool` | `false` | only list what would be removed |
-| `--keep` | `stringSlice` | — | images to keep regardless |
-| `--min-age` | `duration` | — | override image.gc.min_age (e.g. 1h) |
+| `--keep` | `stringSlice` | none | images to keep regardless |
+| `--min-age` | `duration` | none | override image.gc.min_age (e.g. 1h) |
 
 ## Global flags
 
@@ -31,6 +31,7 @@ kild agent images prune [flags]
 |---|---|---|---|
 | `--config` | `string` | `/etc/kild/agent.yaml` | agent settings file (missing is fine) |
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |
+| `--mode` | `string` | none | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |
 
 Part of [`kild agent images`](/reference/cli/kild-agent-images/).

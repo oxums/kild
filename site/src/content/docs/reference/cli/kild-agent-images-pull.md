@@ -19,7 +19,7 @@ kild agent images pull <ref> [flags]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--arch` | `string` | — | amd64, arm64 or riscv64 (default: this node's) |
+| `--arch` | `string` | none | amd64, arm64 or riscv64 (default: this node's) |
 
 ## Global flags
 
@@ -27,6 +27,7 @@ kild agent images pull <ref> [flags]
 |---|---|---|---|
 | `--config` | `string` | `/etc/kild/agent.yaml` | agent settings file (missing is fine) |
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |
+| `--mode` | `string` | none | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |
 
 Part of [`kild agent images`](/reference/cli/kild-agent-images/).

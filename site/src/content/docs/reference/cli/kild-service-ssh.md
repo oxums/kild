@@ -24,11 +24,11 @@ Aliases: `exec`
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `-e, --env` | `string` | — | environment: name, project/name or id; default: the attached one; env KILD_ENV |
+| `-e, --env` | `string` | none | environment: name, project/name or id; default: the attached one; env KILD_ENV |
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |
-| `--mode` | `string` | — | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
-| `-p, --project` | `string` | — | project name or id; default: the attached one; env KILD_PROJECT |
-| `-s, --service` | `string` | — | service: name, [project/]env/name or id; default: the attached one; env KILD_SERVICE |
+| `--mode` | `string` | none | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
+| `-p, --project` | `string` | none | project name or id; default: the attached one; env KILD_PROJECT |
+| `-s, --service` | `string` | none | service: name, [project/]env/name or id; default: the attached one; env KILD_SERVICE |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |
 
 Part of [`kild service`](/reference/cli/kild-service/).

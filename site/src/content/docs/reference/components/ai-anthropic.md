@@ -28,8 +28,8 @@ Set on the component instance (Settings › Components).
 | `apiKey` | string | _secret_ | API key: An Anthropic API key (console.anthropic.com → API keys). Stored sealed. People can also bring their own key in Settings → AI. |
 | `baseUrl` | string | `"https://api.anthropic.com"` | API URL: Without /v1. Change it for a gateway or proxy that speaks the Messages API. |
 | `headers` | array | `[]` | Extra headers: Added to every request, e.g. for a gateway. (advanced) |
-| `headers[].name` | string | — |  |
-| `headers[].value` | string | — |  |
+| `headers[].name` | string | none |  |
+| `headers[].value` | string | none |  |
 | `requestTimeoutSeconds` | integer | `600` | Turn timeout (unit s; range 5 – 3600; advanced) |
 | `maxRetries` | integer | `2` | Retries: Retries of rate-limited or overloaded requests, with the SDK's backoff. (range 0 – 10; advanced) |
 | `maxTokens` | integer | `64000` | Longest reply: max_tokens of each turn when the caller sets none. (unit tokens; range 256 – 128000) |
@@ -41,11 +41,11 @@ Set on the component instance (Settings › Components).
 | `defaultModel` | string | `"claude-opus-5-5"` | Default model: Used when the assistant or a coding task names no model. |
 | `listModels` | boolean | `true` | List models live: Ask GET /v1/models for the models this key may use, with their sizes and effort levels. (advanced) |
 | `models` | array | `[]` | Models offered: Empty: the live list (or Claude Opus 5.5, Sonnet 5.5 and Haiku 5.5). Set: exactly these. (advanced) |
-| `models[].contextTokens` | integer | — |  (range 1 – …) |
-| `models[].effortLevels` | array | — |  |
-| `models[].id` | string | — |  |
-| `models[].maxOutputTokens` | integer | — |  (range 1 – …) |
-| `models[].name` | string | — |  |
+| `models[].contextTokens` | integer | none |  (range 1 – …) |
+| `models[].effortLevels` | array | none |  |
+| `models[].id` | string | none |  |
+| `models[].maxOutputTokens` | integer | none |  (range 1 – …) |
+| `models[].name` | string | none |  |
 | `modelCacheMinutes` | integer | `60` | Model list cache (unit min; range 1 – 10080; advanced) |
 | `listTimeoutSeconds` | integer | `15` | Model list timeout (unit s; range 1 – 300; advanced) |
 | `showPricing` | boolean | `true` | Show prices: Show each model's price per million tokens in the model picker, from models.dev (Settings → AI → Refresh prices). (advanced) |

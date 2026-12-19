@@ -474,6 +474,53 @@ func all[T any](ctx context.Context, ops store.Ops, kind string, envIDs []string
 	}
 }
 
+// Count is a number of sandboxes or snapshots of one environment (and state).
+type Count struct {
+	ProjectID, EnvironmentID, State string
+	N                               int
+	Bytes                           int64 // snapshots: their size on disk
+}
+
+// Counts counts every environment's sandboxes by state (as last recorded,
+// without asking backends) and snapshots, for metrics: two record listings
+// of 500 per query, no per-environment queries.
+func (m *Manager) Counts(ctx context.Context) (sandboxes, snapshots []Count, err error) {
+	recs, err := all[record](ctx, m.st, KindSandbox, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	snaps, err := all[SandboxSnapshot](ctx, m.st, KindSnapshot, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	type key struct{ p, e, st string }
+	by := map[key]*Count{}
+	add := func(k key, bytes int64) {
+		c := by[k]
+		if c == nil {
+			c = &Count{ProjectID: k.p, EnvironmentID: k.e, State: k.st}
+			by[k] = c
+		}
+		c.N++
+		c.Bytes += bytes
+	}
+	for _, r := range recs {
+		add(key{r.ProjectID, r.EnvironmentID, r.State}, 0)
+	}
+	for _, sn := range snaps {
+		add(key{sn.ProjectID, sn.EnvironmentID, "snapshot"}, sn.SizeBytes)
+	}
+	for k, c := range by {
+		if k.st == "snapshot" {
+			c.State = ""
+			snapshots = append(snapshots, *c)
+		} else {
+			sandboxes = append(sandboxes, *c)
+		}
+	}
+	return sandboxes, snapshots, nil
+}
+
 // List lists an environment's sandboxes, newest first, with their live state (one backend call per backend).
 func (m *Manager) List(ctx context.Context, envID string) ([]*Sandbox, error) {
 	recs, err := all[record](ctx, m.st, KindSandbox, []string{envID})

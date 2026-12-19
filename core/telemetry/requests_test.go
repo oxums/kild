@@ -87,7 +87,7 @@ func TestRequestMetricsCountFunctions(t *testing.T) {
 	p := NewPipeline(config.NewResolver(nil, nil), nil, func() (telemetryv1connect.TelemetryServiceClient, bool) { return nil, false })
 	t0 := time.Unix(600, 0)
 	p.now = func() time.Time { return t0.Add(time.Minute) }
-	l := accessLine(&ingressv1.AccessLogEntry{TimeMs: t0.UnixMilli(), Method: "POST", Host: "hello.example.com", Path: "/", Status: 502, DurationMs: 40, DeploymentId: "dep_fn", RouteId: "res_fn:fn"})
+	l := accessLine(&ingressv1.AccessLogEntry{TimeMs: t0.UnixMilli(), Method: "POST", Host: "hello.example.com", Path: "/", Status: 502, DurationMs: 40, DeploymentId: "dep_fn", RouteId: "res_fn:fn"}, "caddy")
 	if l.Stream != "http" || l.Attrs["status_class"] != "5xx" {
 		t.Fatalf("access line %+v", l)
 	}

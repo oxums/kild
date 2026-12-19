@@ -213,6 +213,7 @@ func TestErrors(t *testing.T) {
 		{"http{colour=red} rollup count", "E_UNKNOWN_FIELD"},
 		{"http{http_status_class=6xx} rollup count", "E_UNKNOWN_VALUE"},
 		{"http{path>5} rollup count", "E_FILTER_OPERATOR"},
+		{"metric host_cpu_percent", "E_ADMIN_ONLY"},
 		{"http rollup count |", "E_SYNTAX"},
 		{"http rollup cunt", "E_SYNTAX"},
 		{"metric memory_limit rollup sum", "E_SUM_OF_GAUGE"},
@@ -517,6 +518,14 @@ func TestMetricPlan(t *testing.T) {
 	run(t, f, opts(), "metric memory | sum by service", time.Hour)
 	if r := f.metrics[0]; r.Aggregate != "sum" || strings.Join(r.By, ",") != "service" {
 		t.Errorf("| sum by service is not grouped in the store: %+v", r)
+	}
+	f.metrics = nil
+	admin := opts()
+	admin.Admin = true
+	run(t, f, admin, "metric host_memory{node=a}", time.Hour)
+	run(t, f, opts(), "metric kild_info rollup last by version", time.Hour)
+	if q := f.metrics[0].Query + " | " + f.metrics[1].Query; q != `"host_memory" node=a | "kild_info"` {
+		t.Errorf("the instance's metrics have no project, so they are read unscoped: %s", q)
 	}
 	f.metrics = nil
 	run(t, f, opts(), "metric my_jobs_total | rate", time.Hour)

@@ -50,8 +50,10 @@ var sources = []*Source{
 		base: []query.Term{{Key: "stream", Op: "=", Value: "http"}},
 		Fields: append(append([]Field{}, scopeLabels...),
 			Field{Name: "method", Kild: "@method", Label: true, Values: []string{"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}, Doc: "The request method."},
-			Field{Name: "host", Kild: "@host", Label: true, Doc: "The host the request was sent to."},
+			Field{Name: "host", Kild: "@host", Label: true, Doc: "The domain the request was sent to: host=api.example.com."},
 			Field{Name: "path", Kild: "@path", Label: true, Doc: "The request path, without the query string."},
+			Field{Name: "query", Kild: "@query", Label: true, Doc: "The query string, credential values (token, key, sig…) replaced by REDACTED. One arg: query:\"page=2\" (Kild)."},
+			Field{Name: "ingress", Kild: "@ingress", Label: true, Values: []string{"caddy", "nginx", "traefik", "envoy", "fake"}, Doc: "The router (proxy) that served the request (Kild)."},
 			Field{Name: "http_status", Kild: "@status", Label: true, Numeric: true, Doc: "The response status code: http_status>=500."},
 			Field{Name: "http_status_class", Kild: "@status_class", Label: true, Values: []string{"1xx", "2xx", "3xx", "4xx", "5xx"}, Doc: "The status class: 2xx, 4xx, 5xx."},
 			Field{Name: "total_duration", Kild: "@duration_ms", Numeric: true, Unit: "ms", Doc: "Time from the request to the last byte of the response."},
@@ -64,6 +66,7 @@ var sources = []*Source{
 			Field{Name: "route_id", Kild: "@route_id", Label: true, Doc: "The route that matched (Kild)."},
 			Field{Name: "rule_id", Kild: "@rule_id", Label: true, Doc: "The router rule that answered, if any (Kild)."},
 			levelField,
+			Field{Name: "domain", Kild: "@host", Label: true, Alias: "host", Doc: "Another name for host."},
 			Field{Name: "status", Kild: "@status", Label: true, Numeric: true, Alias: "http_status", Doc: "Kild's name for http_status."},
 			Field{Name: "duration_ms", Kild: "@duration_ms", Numeric: true, Unit: "ms", Alias: "total_duration", Doc: "Kild's name for total_duration."},
 			Field{Name: "upstream_ms", Kild: "@upstream_ms", Numeric: true, Unit: "ms", Alias: "upstream_req_duration", Doc: "Kild's name for upstream_req_duration."},
@@ -140,18 +143,51 @@ type Metric struct {
 	// Kild stores it as counts per interval (pre-aggregated request metrics).
 	delta  bool
 	stored string // the stored name
+	scope  string // "": the project's (scoped); scopeInstance or scopeAdmin: the instance's own, read without the project scope
 }
 
+// Metrics of the instance itself carry no project label.
+const (
+	scopeInstance = "instance" // anyone who can query reads it
+	scopeAdmin    = "admin"    // instance admins only (Options.Admin)
+)
+
 var metrics = []Metric{
-	{Name: "cpu", Kind: KindUpDown, Unit: "cores", Doc: "CPU in use, in cores."},
+	{Name: "cpu", Kind: KindUpDown, Unit: "cores", Doc: "CPU in use, in cores. Labels: service, replica, deployment, environment, project, backend, kind (service or sandbox): metric cpu{kind=sandbox} | sum is every sandbox's CPU."},
+	{Name: "cpu_limit", Kind: KindGauge, Unit: "cores", Doc: "The CPU limit in cores; only workloads with one have it."},
+	{Name: "cpu_percent", Kind: KindGauge, Unit: "%", Doc: "CPU in use over the CPU limit; with no limit, over the cores of the host it runs on."},
 	{Name: "memory", Kind: KindUpDown, Unit: "B", Doc: "Memory in use."},
 	{Name: "memory_limit", Kind: KindGauge, Unit: "B", Doc: "The memory limit."},
+	{Name: "memory_percent", Kind: KindGauge, Unit: "%", Doc: "Memory in use over the memory limit; with no limit, over the memory of the host it runs on."},
 	{Name: "net_rx_bps", Kind: KindUpDown, Unit: "B/s", Doc: "Network received, bytes per second."},
 	{Name: "net_tx_bps", Kind: KindUpDown, Unit: "B/s", Doc: "Network sent, bytes per second."},
 	{Name: "io_read_bps", Kind: KindUpDown, Unit: "B/s", Doc: "Disk reads, bytes per second."},
 	{Name: "io_write_bps", Kind: KindUpDown, Unit: "B/s", Doc: "Disk writes, bytes per second."},
 	{Name: "pids", Kind: KindUpDown, Doc: "Processes running."},
 	{Name: "oom_kills", Kind: KindGauge, Doc: "Out-of-memory kills."},
+	{Name: "volume_used", Kind: KindUpDown, Unit: "B", Doc: "Bytes a volume holds, as its driver measures them (service is the volume)."},
+	{Name: "volume_size", Kind: KindGauge, Unit: "B", Doc: "A volume's size, or its group's shared size; only sized volumes have it."},
+	{Name: "volume_percent", Kind: KindGauge, Unit: "%", Doc: "How full a sized volume is: volume_used over volume_size."},
+	{Name: "services_running", Kind: KindUpDown, Unit: "services", Doc: "Services with a running deployment, by environment, project and backend (the container backend that reported them; empty until one did)."},
+	{Name: "builds_active", Kind: KindUpDown, Unit: "builds", Doc: "Deployments building now, by environment and project."},
+	{Name: "deployments", Kind: KindUpDown, Unit: "services", Doc: "Services by the state of their newest deployment (state label: queued, building, active, failed…)."},
+	{Name: "deployment_revision", Kind: KindGauge, Doc: "The number (#) of a service's live deployment: steps up when a new one goes live."},
+	{Name: "sandboxes", Kind: KindUpDown, Unit: "sandboxes", Doc: "Sandboxes by state (running, paused, stopped…), as Kild last recorded it."},
+	{Name: "sandbox_snapshots", Kind: KindUpDown, Unit: "snapshots", Doc: "Saved sandbox snapshots."},
+	{Name: "sandbox_snapshot_bytes", Kind: KindUpDown, Unit: "B", Doc: "Disk the sandbox snapshots take."},
+	{Name: "kild_info", Kind: KindGauge, scope: scopeInstance, Doc: "1, labelled with the running Kild version: metric kild_info rollup last by version shows when it changed."},
+	{Name: "build_cache_bytes", Kind: KindUpDown, Unit: "B", scope: scopeAdmin, Doc: "Instance admins: bytes in each build cache component (instance label)."},
+	{Name: "host_cpu", Kind: KindUpDown, Unit: "cores", scope: scopeAdmin, Doc: "Instance admins: CPU in use on the machine Kild runs on (node label: its hostname)."},
+	{Name: "host_cpu_cores", Kind: KindGauge, Unit: "cores", scope: scopeAdmin, Doc: "Instance admins: the machine's cores."},
+	{Name: "host_cpu_percent", Kind: KindGauge, Unit: "%", scope: scopeAdmin, Doc: "Instance admins: the machine's CPU in use over its cores."},
+	{Name: "host_memory", Kind: KindUpDown, Unit: "B", scope: scopeAdmin, Doc: "Instance admins: the machine's memory in use (total minus available)."},
+	{Name: "host_memory_total", Kind: KindGauge, Unit: "B", scope: scopeAdmin, Doc: "Instance admins: the machine's memory."},
+	{Name: "host_memory_percent", Kind: KindGauge, Unit: "%", scope: scopeAdmin, Doc: "Instance admins: the machine's memory in use over its total."},
+	{Name: "host_disk_used", Kind: KindUpDown, Unit: "B", scope: scopeAdmin, Doc: "Instance admins: bytes used on the disk that holds Kild's data directory."},
+	{Name: "host_disk_size", Kind: KindGauge, Unit: "B", scope: scopeAdmin, Doc: "Instance admins: the size of that disk."},
+	{Name: "host_disk_percent", Kind: KindGauge, Unit: "%", scope: scopeAdmin, Doc: "Instance admins: how full that disk is."},
+	{Name: "host_net_rx_bps", Kind: KindUpDown, Unit: "B/s", scope: scopeAdmin, Doc: "Instance admins: bytes per second received on the machine's physical interfaces."},
+	{Name: "host_net_tx_bps", Kind: KindUpDown, Unit: "B/s", scope: scopeAdmin, Doc: "Instance admins: bytes per second sent on the machine's physical interfaces."},
 	{Name: "uptime_up", Kind: KindGauge, Doc: "1 when an uptime monitor's check passed."},
 	{Name: "uptime_latency_ms", Kind: KindGauge, Unit: "ms", Doc: "An uptime check's response time."},
 	{Name: "invocations_total", Kind: KindCounter, cumulative: true, Unit: "invocations", Doc: "Function invocations."},
@@ -232,7 +268,12 @@ var Examples = []Example{
 	{"Slow requests", "http{total_duration>2s}"},
 	{"Error logs per second by service", "logs{level=error} rollup count by service | rate"},
 	{"Memory by service", "metric memory | sum by service"},
-	{"Memory use against the limit", "((metric memory) / (metric memory_limit)) | to % | max by service"},
+	{"Memory use against the limit", "metric memory_percent | max by service"},
+	{"CPU use against the limit", "metric cpu_percent | max by service"},
+	{"Volumes filling up", "metric volume_percent | max by service"},
+	{"Every sandbox's memory", "metric memory{kind=sandbox} | sum"},
+	{"Running services by backend", "metric services_running | sum by backend"},
+	{"When each deployment went live", "metric deployment_revision | max by service"},
 	{"Requests compared to a day ago (Kild)", "(http rollup count) / (http rollup count offset 1d)"},
 	{"Failed traces", "traces{status=error}"},
 }

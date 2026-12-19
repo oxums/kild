@@ -221,6 +221,21 @@ export interface CompleteOptions {
   recentMax?: number;
 }
 
+/** Labels on Kild's metrics, for filters and by (D169). */
+const METRIC_LABELS: [string, string, string][] = [
+  ["service", "The service, volume or sandbox, by name or id.", "metric cpu{service=api}"],
+  ["replica", "The replica number.", "metric memory | max by service, replica"],
+  ["environment", "The environment id.", "metric cpu | sum by environment"],
+  ["project", "The project id.", "metric services_running | sum by project"],
+  ["deployment", "The deployment id.", "metric memory | max by deployment"],
+  ["kind", "service or sandbox: what the workload is.", "metric memory{kind=sandbox} | sum"],
+  ["backend", "The container backend instance it runs on.", "metric services_running | sum by backend"],
+  ["state", "deployments: the newest deployment's state; sandboxes: the sandbox's.", "metric sandboxes | sum by state"],
+  ["version", "kild_info: the Kild version.", "metric kild_info rollup last by version"],
+  ["node", "host_* metrics: the machine's hostname.", "metric host_cpu_percent | max by node"],
+  ["instance", "build_cache_bytes: the build cache component.", "metric build_cache_bytes | sum by instance"],
+];
+
 const DURATIONS = ["30s", "1min", "5min", "15min", "1h", "6h", "1d"];
 const EXTRACTS = /^(p\d+|quantile|avg|sum|min|max|count)$/;
 
@@ -417,6 +432,7 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
     doc: [f.doc, f.alias ? `The same as ${f.alias}.` : ""].filter(Boolean).join(" "),
     example: src ? `${src.name}{${f.name}${f.numeric ? (f.unit === "ms" ? ">1s" : ">=500") : `=${f.values?.[0] ?? "…"}`}}` : undefined,
   });
+  const metricLabels = () => METRIC_LABELS.map(([label, doc, example]): Completion => ({ label, kind: "field", detail: doc, insert: label, signature: `${label} · label`, doc, example }));
   const kw = (label: string, insert = `${label} `, caret?: number): Completion => {
     const h = KEYWORD_HELP[label];
     return { label, kind: "keyword", insert, caret, detail: h?.[1], signature: h?.[0], doc: h?.[1], example: h?.[2] };
@@ -468,9 +484,9 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
       if (src?.custom) items.push(custom);
       break;
     case "field":
-      items = (src?.fields ?? []).map(fieldItem);
+      items = c.source === "metric" ? metricLabels() : (src?.fields ?? []).map(fieldItem);
       if (src?.custom) items.push(custom);
-      items.push({ label: "OR", kind: "keyword", insert: "OR ", detail: "Either side may match", signature: "term OR term", doc: "Either side may match. Terms side by side all have to match.", example: "logs{level=error OR level=fatal}" });
+      if (c.source !== "metric") items.push({ label: "OR", kind: "keyword", insert: "OR ", detail: "Either side may match", signature: "term OR term", doc: "Either side may match. Terms side by side all have to match.", example: "logs{level=error OR level=fatal}" });
       break;
     case "op": {
       const f = fieldOf(c.field);
@@ -480,7 +496,7 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
     }
     case "label":
       items = (src?.fields ?? []).filter((f) => f.label).map(fieldItem);
-      if (c.source === "metric" || !src) items = ["service", "replica", "environment", "deployment"].map((l) => ({ label: l, kind: "field" as const, insert: l }));
+      if (c.source === "metric" || !src) items = metricLabels();
       break;
     case "value": {
       const f = fieldOf(c.field);

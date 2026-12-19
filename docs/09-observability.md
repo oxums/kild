@@ -17,10 +17,12 @@ flowchart LR
 
 | Source | How it is collected |
 |---|---|
-| CPU, memory, IO, out-of-memory kills | Read directly from cgroup v2 files by the agent. Network counters come from the workload's namespace |
+| CPU, memory, IO, out-of-memory kills | Read directly from cgroup v2 files by the agent. Network counters come from the workload's namespace. Utilisation (`cpu_percent`, `memory_percent`, D169) is written next to them: over the workload's limit, or over the backend host's size (its `Fingerprint`) when it has none |
+| Volume usage | What the volume driver measures (D84), written as `volume_used`, `volume_size` and `volume_percent` every `telemetry.metrics.volume_interval` and whenever someone looks at the environment. Workloads' writable layers are not measured: no backend reports them cheaply |
+| The host and Kild itself | Every `telemetry.metrics.platform_interval` (D169): the server's CPU, memory, disk and network from `/proc` and `statfs` (`host_*`, instance admins only), and Kild's own counts from its caches: running services by backend, builds, deployment states, live deployment numbers, sandboxes, snapshots, build cache sizes and `kild_info{version}` |
 | Workload stdout and stderr | The backend's log stream. This is a mandatory part of the backend contract |
 | Build logs | The builder's structured step events |
-| HTTP access logs | The router's fixed log schema: route, deployment, replica, status, bytes, durations, trace id |
+| HTTP access logs | The router's fixed log schema: route, deployment, replica, status, bytes, durations, trace id, host (`domain`), path, query string (`@query`, credential values redacted) and the router that served it (`@ingress`: caddy, nginx, traefik, envoy) |
 | Application telemetry | An OTLP receiver on each environment's private network. Every workload gets `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` and resource attributes injected, so an instrumented app reports with no configuration |
 
 The core tags every record with project, environment, service, replica and deployment, redacts known secret values, and applies a per-replica rate limit so one noisy app cannot fill the disk.

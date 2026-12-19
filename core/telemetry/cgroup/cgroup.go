@@ -136,12 +136,14 @@ type NetCounters struct {
 }
 
 // parseNetDev reads /proc/<pid>/net/dev: two header lines, then
-// "iface: rx_bytes rx_packets … (8 rx fields) tx_bytes …".
-func parseNetDev(s string) NetCounters {
+// "iface: rx_bytes rx_packets … (8 rx fields) tx_bytes …". keep, when set,
+// picks the interfaces to count; lo never counts.
+func parseNetDev(s string, keep func(iface string) bool) NetCounters {
 	var c NetCounters
 	for _, line := range strings.Split(s, "\n") {
 		name, rest, ok := strings.Cut(line, ":")
-		if !ok || strings.TrimSpace(name) == "lo" {
+		name = strings.TrimSpace(name)
+		if !ok || name == "lo" || keep != nil && !keep(name) {
 			continue
 		}
 		f := strings.Fields(rest)

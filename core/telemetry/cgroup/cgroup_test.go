@@ -33,12 +33,17 @@ func TestParseAndRates(t *testing.T) {
 }
 
 func TestParseNetDev(t *testing.T) {
-	c := parseNetDev(`Inter-|   Receive                                                |  Transmit
+	dev := `Inter-|   Receive                                                |  Transmit
  face |bytes    packets errs drop fifo frame compressed multicast|bytes    packets errs drop fifo colls carrier compressed
     lo:  999 1 0 0 0 0 0 0  999 1 0 0 0 0 0 0
   eth0: 1500 10 0 0 0 0 0 0 700 5 0 0 0 0 0 0
-`)
-	if c.RxBytes != 1500 || c.TxBytes != 700 {
+ veth1: 40 1 0 0 0 0 0 0 30 1 0 0 0 0 0 0
+`
+	c := parseNetDev(dev, nil)
+	if c.RxBytes != 1540 || c.TxBytes != 730 {
 		t.Fatalf("%+v", c)
+	}
+	if c := parseNetDev(dev, func(i string) bool { return i == "eth0" }); c.RxBytes != 1500 || c.TxBytes != 700 {
+		t.Fatalf("physical only: %+v", c)
 	}
 }

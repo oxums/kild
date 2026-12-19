@@ -163,6 +163,12 @@ describe("complete", () => {
     expect(complete(contextAt("http{", 5), schema).map((c) => c.label)).toEqual(["method", "status", "service", "path", "@", "OR"]);
   });
 
+  it("offers metric labels in a metric filter and after by", () => {
+    expect(labels("metric cpu{")).toEqual(expect.arrayContaining(["service", "kind", "backend", "node"]));
+    expect(labels("metric cpu{")).not.toContain("OR");
+    expect(labels("metric cpu | sum by ")).toContain("project");
+  });
+
   it("finds spread letters and marks them", () => {
     const [item] = complete(contextAt("http{svc", 8), schema);
     expect(item).toMatchObject({ label: "service", match: [0, 3, 5] });

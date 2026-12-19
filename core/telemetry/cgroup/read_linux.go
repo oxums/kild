@@ -52,7 +52,21 @@ func NetDev(pid int) (NetCounters, error) {
 	if err != nil {
 		return NetCounters{}, fmt.Errorf("network counters of pid %d: %w (the process exited, or the server lacks permission to read it)", pid, err)
 	}
-	return parseNetDev(string(b)), nil
+	return parseNetDev(string(b), nil), nil
+}
+
+// HostNetDev reads the counters of the server's own network namespace,
+// physical interfaces only (those with a device in /sys/class/net), so
+// traffic through container bridges and veths is not counted twice.
+func HostNetDev() (NetCounters, error) {
+	b, err := os.ReadFile("/proc/net/dev")
+	if err != nil {
+		return NetCounters{}, fmt.Errorf("host network counters: %w", err)
+	}
+	return parseNetDev(string(b), func(iface string) bool {
+		_, err := os.Stat("/sys/class/net/" + iface + "/device")
+		return err == nil
+	}), nil
 }
 
 // FirstPID returns a process in the cgroup (for NetDev), or 0 when it is empty.

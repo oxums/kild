@@ -43,6 +43,7 @@ type Options struct {
 	Preaggregated                             bool          // request metrics are being written
 	PreaggAfter                               time.Duration // ranges longer than this read request metrics
 	Now                                       func() time.Time
+	Admin                                     bool // an instance admin: may read the instance's own metrics (host_*, build_cache_bytes)
 }
 
 // Request is one run.

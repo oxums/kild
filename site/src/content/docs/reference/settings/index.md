@@ -67,7 +67,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`store`](/reference/settings/store/) | 26 |
 | [`superuser`](/reference/settings/superuser/) | 6 |
 | [`teams`](/reference/settings/teams/) | 6 |
-| [`telemetry`](/reference/settings/telemetry/) | 51 |
+| [`telemetry`](/reference/settings/telemetry/) | 53 |
 | [`templates`](/reference/settings/templates/) | 14 |
 | [`terminal`](/reference/settings/terminal/) | 19 |
 | [`tokens`](/reference/settings/tokens/) | 19 |

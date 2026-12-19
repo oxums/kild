@@ -423,7 +423,10 @@ func (rn *runner) metric(ctx context.Context, l *leaf, next *Stage) (*value, err
 	rn.sawMet = true
 	g := rn.g
 	w, _ := rn.window(l)
-	sel := append([]query.Term{{Value: l.metric.stored}}, rn.o.Scope...)
+	sel := []query.Term{{Value: l.metric.stored}}
+	if l.metric.scope == "" {
+		sel = append(sel, rn.o.Scope...)
+	} // the instance's own metrics have no project: read unscoped (admins only for scopeAdmin, checked when compiling)
 	sel = append(sel, l.filter...)
 	filter := (&query.Filter{Terms: sel}).String()
 	// The store's point at T covers (T-w, T]; ours at t covers [t, t+step): ask one step later and shift back.

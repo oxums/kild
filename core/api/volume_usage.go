@@ -93,6 +93,7 @@ func (s *Server) refreshVolumeUsage(envID string) {
 		for id, u := range s.deploy.VolumeUsage(ctx, env, doc) {
 			got[id] = measuredOrNot(u.Exists, u.UsedBytes)
 		}
+		s.volumeMetrics(env.ProjectID, envID, doc, got)
 	}
 	c := &s.vols
 	c.mu.Lock()

@@ -92,6 +92,9 @@ func (s *Server) qlOptions(ctx context.Context, projectID, envID string, c telem
 		Preaggregated: telemetry.RequestMetricsOn(s.cfg),
 		PreaggAfter:   setQueryPreaggAfter.Get(s.cfg, config.Instance),
 	}
+	if p, err := me(ctx); err == nil && p.IsAdmin() {
+		o.Admin = true // host_* and other instance metrics (D169): only admins see the machine
+	}
 	if envID != "" {
 		o.Scope = append(o.Scope, query.Term{Key: telemetry.KeyEnvironment, Op: "=", Value: envID})
 	}

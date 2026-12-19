@@ -210,6 +210,9 @@ func (c *compiler) metricLeaf(l *leaf) (cnode, error) {
 	pl := l.pl
 	m, known := metricByName(pl.Metric)
 	l.metric = m
+	if m.scope == scopeAdmin && !c.o.Admin {
+		return nil, errf("E_ADMIN_ONLY", pl.MetricPos, pl.MetricPos+len(pl.Metric), "Ask an instance owner or admin to run it, or to make you an admin in Settings › Users.", "%s describes the machine Kild runs on, which only instance admins see", pl.Metric)
+	}
 	if !known && !strings.Contains(pl.Metric, ".") {
 		// A typo of a built-in name gets a one-click fix; other names may be OTLP metrics.
 		var names []string

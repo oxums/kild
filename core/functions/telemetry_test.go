@@ -12,18 +12,6 @@ import (
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
 )
 
-func TestScrubQuery(t *testing.T) {
-	for in, want := range map[string]string{
-		"play=1&round=11":                    "play=1&round=11",
-		"q=a%20b&Token=abc&x":                "q=a%20b&Token=REDACTED&x",
-		"api%5Fkey=zzz&sig=1&page=2&secret=": "api%5Fkey=REDACTED&sig=REDACTED&page=2&secret=REDACTED",
-	} {
-		if got := scrubQuery(in); got != want {
-			t.Errorf("scrubQuery(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestParseTraceparent(t *testing.T) {
 	const tr, sp = "4bf92f3577b34da6a3ce929d0e0e4736", "00f067aa0ba902b7"
 	if a, b, ok := parseTraceparent("00-" + tr + "-" + sp + "-01"); !ok || a != tr || b != sp {

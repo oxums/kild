@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"path"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -77,6 +79,7 @@ type Collector struct {
 	tasks   map[string]context.CancelFunc
 	listErr map[string]bool              // instance → its last List failed (logged once)
 	labels  map[string]map[string]string // instance/handle → labels
+	cpuLim  map[string]float64           // instance/handle → cores its spec allows (0: none)
 	marks   map[string]map[string]*mark  // instance/handle → stream → watermark
 	started time.Time
 }
@@ -112,7 +115,7 @@ func serving(s component.State) bool {
 func (c *Collector) Run(ctx context.Context) {
 	c.mu.Lock()
 	c.tasks, c.labels, c.marks, c.started = map[string]context.CancelFunc{}, map[string]map[string]string{}, map[string]map[string]*mark{}, time.Now()
-	c.listErr = map[string]bool{}
+	c.listErr, c.cpuLim = map[string]bool{}, map[string]float64{}
 	c.mu.Unlock()
 	for {
 		c.discover(ctx)
@@ -194,6 +197,7 @@ func (c *Collector) discover(ctx context.Context) {
 				hk := s.ID + "/" + w.Handle
 				c.mu.Lock()
 				c.labels[hk] = lb
+				c.cpuLim[hk] = float64(w.GetSpec().GetResources().GetCpuMillis()) / 1000
 				unseen := c.marks[hk] == nil
 				c.mu.Unlock()
 				key := "logs/" + hk
@@ -219,7 +223,7 @@ func (c *Collector) discover(ctx context.Context) {
 			key := "access/" + s.ID
 			want[key] = true
 			cl := ingressv1connect.NewIngressServiceClient(conn.HTTPClient, conn.BaseURL)
-			c.start(ctx, key, func(ctx context.Context) { c.access(ctx, s.ID, cl) })
+			c.start(ctx, key, func(ctx context.Context) { c.access(ctx, s.ID, path.Base(s.Component), cl) })
 		}
 	}
 	c.mu.Lock()
@@ -232,6 +236,7 @@ func (c *Collector) discover(ctx context.Context) {
 	for hk := range c.labels {
 		if !want["logs/"+hk] {
 			delete(c.labels, hk)
+			delete(c.cpuLim, hk)
 			delete(c.marks, hk)
 		}
 	}
@@ -369,6 +374,13 @@ func (c *Collector) retry(ctx context.Context, what, from string, f func() (prog
 
 func (c *Collector) stats(ctx context.Context, inst string, cl containerv1connect.ContainerServiceClient) {
 	c.retry(ctx, "stats", inst, func() (bool, error) {
+		// The host's size, for utilisation of workloads with no limit; unknown (0) when the backend does not say.
+		var host *containerv1.FingerprintResponse
+		fctx, cancel := context.WithTimeout(ctx, setCallTimeout.Get(c.Config, config.Instance))
+		if res, err := cl.Fingerprint(fctx, connect.NewRequest(&containerv1.FingerprintRequest{})); err == nil {
+			host = res.Msg
+		}
+		cancel()
 		stream, err := cl.Stats(ctx, connect.NewRequest(&containerv1.StatsRequest{IntervalMs: uint32(setStatsEvery.Get(c.Config, config.Instance).Milliseconds())}))
 		if err != nil {
 			return false, err
@@ -385,6 +397,7 @@ func (c *Collector) stats(ctx context.Context, inst string, cl containerv1connec
 			for _, w := range msg.Stats {
 				c.mu.Lock()
 				lb := c.labels[inst+"/"+w.Handle]
+				lim := c.cpuLim[inst+"/"+w.Handle]
 				c.mu.Unlock()
 				if lb == nil {
 					continue // not discovered yet, or not a Kild workload
@@ -392,7 +405,8 @@ func (c *Collector) stats(ctx context.Context, inst string, cl containerv1connec
 				c.OnStats(lb, Stats{Time: t, CPU: w.Cpu, MemoryBytes: w.MemoryBytes, MemoryLimitBytes: w.MemoryLimitBytes,
 					NetRxBps: w.NetRxBps, NetTxBps: w.NetTxBps, Pids: w.Pids,
 					IOReadBps: w.IoReadBps, IOWriteBps: w.IoWriteBps, OOMKills: w.OomKills, CPUThrottledUs: w.CpuThrottledUs,
-					MemoryHighBytes: w.MemoryHighBytes, MemoryHighEvents: w.MemoryHighEvents, MemoryPressure: w.MemoryPressure})
+					MemoryHighBytes: w.MemoryHighBytes, MemoryHighEvents: w.MemoryHighEvents, MemoryPressure: w.MemoryPressure,
+					CPULimit: lim, HostCPUCores: host.GetCpuCores(), HostMemoryBytes: host.GetMemoryBytes(), Backend: inst})
 			}
 		}
 		err = stream.Err()
@@ -437,7 +451,8 @@ type accessKey struct {
 	ms                  int64
 }
 
-func (c *Collector) access(ctx context.Context, inst string, cl ingressv1connect.IngressServiceClient) {
+// router is the component without its kind prefix (n/caddy: caddy), stored as @ingress.
+func (c *Collector) access(ctx context.Context, inst, router string, cl ingressv1connect.IngressServiceClient) {
 	// shortcut: entries older than the server's start are skipped on the first
 	// connection (they may already be stored), so lines a router logged while
 	// the server was down are lost; resume from the store's newest http line per router when that matters.
@@ -472,7 +487,7 @@ func (c *Collector) access(ctx context.Context, inst string, cl ingressv1connect
 				if e.Replica != "" {
 					lb = withLabel(lb, LabelReplica, e.Replica)
 				}
-				c.OnLog(lb, accessLine(e))
+				c.OnLog(lb, accessLine(e, router))
 			}
 		}
 		err = stream.Err()
@@ -492,8 +507,10 @@ func withLabel(lb map[string]string, k, v string) map[string]string {
 	return out
 }
 
-// accessLine renders an access log entry: `GET example.com/path 200 12ms 1.2 kB`.
-func accessLine(e *ingressv1.AccessLogEntry) Line {
+// accessLine renders an access log entry: `GET example.com/path?q=1 200 12ms 1.2 kB`.
+// Routers report the path with its query string; it is split into @path and
+// @query, with credential values in the query redacted (ScrubQuery).
+func accessLine(e *ingressv1.AccessLogEntry, router string) Line {
 	level := "info"
 	switch {
 	case e.Status >= 500:
@@ -502,18 +519,24 @@ func accessLine(e *ingressv1.AccessLogEntry) Line {
 		level = "warn"
 	}
 	u := func(n uint64) string { return strconv.FormatUint(n, 10) }
+	p, q, _ := strings.Cut(e.Path, "?")
+	target := p
+	if q != "" {
+		q = ScrubQuery(q)
+		target += "?" + q
+	}
 	attrs := map[string]string{
-		"method": e.Method, "host": e.Host, "path": e.Path, "status": u(uint64(e.Status)), "duration_ms": u(uint64(e.DurationMs)),
+		"method": e.Method, "host": e.Host, "path": p, "status": u(uint64(e.Status)), "duration_ms": u(uint64(e.DurationMs)),
 		"upstream_ms": u(uint64(e.UpstreamMs)), "bytes_in": u(e.BytesIn), "bytes_out": u(e.BytesOut), "route_id": e.RouteId,
 		"status_class": statusClass(u(uint64(e.Status))), // queries group by it (http_status_class, D155)
 	}
-	for k, v := range map[string]string{"remote_addr": e.RemoteAddr, "user_agent": e.UserAgent, "trace_id": e.TraceId, "rule_id": e.RuleId} { // rule_id: router rules (core/router)
+	for k, v := range map[string]string{"remote_addr": e.RemoteAddr, "user_agent": e.UserAgent, "trace_id": e.TraceId, "rule_id": e.RuleId, "query": q, "ingress": router} { // rule_id: router rules (core/router)
 		if v != "" {
 			attrs[k] = v
 		}
 	}
 	return Line{Time: time.UnixMilli(e.TimeMs), Stream: "http", Level: level, Attrs: attrs,
-		Text: fmt.Sprintf("%s %s%s %d %dms %s", e.Method, e.Host, e.Path, e.Status, e.DurationMs, humanBytes(e.BytesOut))}
+		Text: fmt.Sprintf("%s %s%s %d %dms %s", e.Method, e.Host, target, e.Status, e.DurationMs, humanBytes(e.BytesOut))}
 }
 
 func humanBytes(n uint64) string {

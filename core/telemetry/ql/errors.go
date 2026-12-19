@@ -97,11 +97,12 @@ var codes = map[string]CodeInfo{
 	"W_UNIT_ARITHMETIC":         {Title: "Arithmetic that looks like a unit conversion", Why: "| / 1024 divides the number but the series stays in bytes.", Fix: "Use | to KiB."},
 	"W_WILDCARD_IN_CONTAINS":    {Title: "* in a contains comparison is a literal star", Why: ": and :~ look for the text as written.", Fix: "Use = for wildcards."},
 	"W_ALREADY_RATE":            {Title: "Already a rate", Why: "Kild stores this metric per second, so rate changes nothing.", Fix: "Drop | rate."},
+	"E_ADMIN_ONLY":              {Title: "Only instance admins read this metric", Why: "host_* and build_cache_bytes describe the machine and components every project shares, so project members do not see them.", Fix: "Ask an instance owner or admin to run it, or to make you an admin in Settings › Users."},
 	"K_PREAGGREGATED":           {Title: "Answered from pre-aggregated request metrics", Why: "The range reaches past log retention or is long, so the per-minute request metrics are read instead of raw logs.", Fix: "For exact per-request detail, pick a range within log retention."},
 }
 
 // kildOnly are codes RailQL does not have (it may warn without a code).
-var kildOnly = map[string]bool{"E_FIELD_NOT_NUMERIC": true, "E_NOT_SUPPORTED": true, "E_NO_STORE": true, "W_WINDOW_WIDENED": true,
+var kildOnly = map[string]bool{"E_ADMIN_ONLY": true, "E_FIELD_NOT_NUMERIC": true, "E_NOT_SUPPORTED": true, "E_NO_STORE": true, "W_WINDOW_WIDENED": true,
 	"W_UNIT_ARITHMETIC": true, "W_WILDCARD_IN_CONTAINS": true, "W_ALREADY_RATE": true, "W_UNKNOWN_METRIC": true}
 
 // Codes lists every code, sorted.

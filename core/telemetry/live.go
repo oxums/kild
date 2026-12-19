@@ -21,6 +21,10 @@ type Stats struct {
 	MemoryHighBytes  uint64  // P2b: the soft limit in force (memory.high); 0: none
 	MemoryHighEvents uint64  // P2b: cumulative times over the soft limit
 	MemoryPressure   float64 // P2b: memory PSI some avg10, percent
+	CPULimit         float64 // cores the spec allows; 0: no limit
+	HostCPUCores     uint32  // cores of the backend's host (Fingerprint); 0: unknown
+	HostMemoryBytes  uint64  // memory of the backend's host (Fingerprint); 0: unknown
+	Backend          string  // the container backend instance that reported it
 }
 
 // Live keeps the newest Stats per resource replica, for the canvas.
@@ -68,6 +72,8 @@ func (l *Live) Resource(resource string, maxAge time.Duration, now time.Time) (s
 		sum.IOWriteBps += s.IOWriteBps
 		sum.OOMKills += s.OOMKills
 		sum.CPUThrottledUs += s.CPUThrottledUs
+		sum.CPULimit += s.CPULimit
+		sum.Backend = s.Backend
 		if s.Time.After(sum.Time) {
 			sum.Time = s.Time
 		}

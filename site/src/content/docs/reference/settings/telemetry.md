@@ -312,6 +312,21 @@ Lines a single replica may send to the log store per second, so one noisy app ca
 
 ## telemetry.metrics
 
+### `telemetry.metrics.platform_interval`
+
+**Platform metrics interval**
+
+How often the host's CPU, memory, disk and network and Kild's own counts (running services, builds, deployments, sandboxes, build caches, version) are written to the telemetry store.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 1000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_METRICS_PLATFORM_INTERVAL` |
+
 ### `telemetry.metrics.store_interval`
 
 **Stored metrics resolution**
@@ -326,6 +341,21 @@ How often a workload's CPU, memory and network are written to the telemetry stor
 | Range | 1000 – 3.6e+06 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_METRICS_STORE_INTERVAL` |
+
+### `telemetry.metrics.volume_interval`
+
+**Volume metrics interval** · _advanced_
+
+How often every environment's volume usage is measured for volume_used and volume_percent, even while nobody looks at it. Measuring walks the volume on some drivers (v/dir), so keep it long on large volumes.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 10000 – 8.64e+07 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_METRICS_VOLUME_INTERVAL` |
 
 ## telemetry.otlp
 

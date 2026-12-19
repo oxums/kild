@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -159,6 +160,8 @@ func (h *collectorHost) agentList() []component.Snapshot {
 func (s *Server) startTelemetry(ctx context.Context) {
 	s.wg.Add(1)
 	go func() { defer s.wg.Done(); s.obs.pipe.Run(ctx) }()
+	s.wg.Add(1)
+	go func() { defer s.wg.Done(); s.platformMetrics(ctx) }()
 	if s.obs.coll != nil {
 		s.wg.Add(1)
 		go func() { defer s.wg.Done(); s.obs.coll.Run(ctx) }()
@@ -402,8 +405,12 @@ func (s *Server) collectedStats(lb map[string]string, st telemetry.Stats) {
 	if !due {
 		return
 	}
+	kind := "service"
+	if isSandboxID(res) {
+		kind = "sandbox" // metric cpu{kind=sandbox} | sum: every sandbox (D169)
+	}
 	labels := map[string]string{telemetry.KeyService: res, telemetry.KeyReplica: rep, telemetry.KeyDeployment: lb[telemetry.LabelDeployment],
-		telemetry.KeyEnvironment: lb[telemetry.LabelEnvironment], telemetry.KeyProject: lb[telemetry.LabelProject]}
+		telemetry.KeyEnvironment: lb[telemetry.LabelEnvironment], telemetry.KeyProject: lb[telemetry.LabelProject], "kind": kind, "backend": st.Backend}
 	ms := st.Time.UnixMilli()
 	pt := func(name string, v float64) *telemetryv1.MetricPoint {
 		return &telemetryv1.MetricPoint{Name: name, Labels: labels, TimeMs: ms, Value: v}
@@ -412,6 +419,15 @@ func (s *Server) collectedStats(lb map[string]string, st telemetry.Stats) {
 		pt("net_rx_bps", float64(st.NetRxBps)), pt("net_tx_bps", float64(st.NetTxBps)), pt("pids", float64(st.Pids)),
 		pt("io_read_bps", float64(st.IOReadBps)), pt("io_write_bps", float64(st.IOWriteBps)), pt("oom_kills", float64(st.OOMKills)),
 		pt("cpu_throttled_us", float64(st.CPUThrottledUs)))
+	// Utilisation (D169): over the limit, else over the backend host's size when it reports one.
+	if st.CPULimit > 0 {
+		s.obs.pipe.Metrics(pt("cpu_limit", st.CPULimit), pt("cpu_percent", st.CPU/st.CPULimit*100))
+	} else if st.HostCPUCores > 0 {
+		s.obs.pipe.Metrics(pt("cpu_percent", st.CPU/float64(st.HostCPUCores)*100))
+	}
+	if mem := cmp.Or(st.MemoryLimitBytes, st.HostMemoryBytes); mem > 0 {
+		s.obs.pipe.Metrics(pt("memory_percent", float64(st.MemoryBytes)/float64(mem)*100))
+	}
 	if st.MemoryHighBytes > 0 { // P2b soft limit: the second line and the throttled band (ops_memory.go)
 		s.obs.pipe.Metrics(pt("memory_high", float64(st.MemoryHighBytes)), pt("memory_high_events", float64(st.MemoryHighEvents)),
 			pt("memory_pressure", st.MemoryPressure))

@@ -67,8 +67,10 @@ Every request Kild's router served, one event each. `count` counts requests.
 | `deployment` | | `deployment` | label | Deployment id |
 | `replica` | | `replica` | label | Replica number |
 | `method` | | `@method` | label | `GET` `HEAD` `POST` `PUT` `PATCH` `DELETE` `OPTIONS` |
-| `host` | | `@host` | label | The host the request was sent to |
+| `host` | `domain` | `@host` | label | The domain the request was sent to: `host=api.example.com` |
 | `path` | | `@path` | label | Path without the query string |
+| `query` | | `@query` | label | The query string, credential values redacted; one arg: `query:"page=2"` (Kild) |
+| `ingress` | | `@ingress` | label | The router that served it: `caddy` `nginx` `traefik` `envoy` `fake` (Kild) |
 | `http_status` | `status` | `@status` | label, number | `http_status>=500` |
 | `http_status_class` | | from `@status` | label | `1xx` to `5xx`; takes `=` and `!=` |
 | `total_duration` | `duration_ms` | `@duration_ms` | number, ms | Request to the last byte of the response |
@@ -83,6 +85,8 @@ Every request Kild's router served, one event each. `count` counts requests.
 | `level` | | `level` | label | `debug` `info` `warn` `error` `fatal` |
 
 Both names work everywhere: `http{status>=500} rollup histogram(duration_ms)` is the same query as `http{http_status>=500} rollup histogram(total_duration)`.
+
+`query` keeps the query string as sent, minus the values of credential parameters (`token`, `access_token`, `api_key`, `key`, `secret`, `password`, `sig`, `signature`, `code`, `session` and the like, any case), which read `REDACTED`, as the OpenTelemetry conventions for `url.query` ask. Filter one arg with `:` (contains): `http{query:"page=2"}`, or `query:"utm_source="` for requests that carry it. `path` and `query` take as many values as there are URLs, so `by path` or `by query` can exceed `telemetry.query.max_series` (50) and fail with `E_SERIES_LIMIT`: narrow the filter (`path=/api/*`) or the range first.
 
 RailQL fields Kild's router does not record give `E_NOT_SUPPORTED`, with what to use instead:
 
@@ -125,7 +129,7 @@ Traces, one row each, as on the Traces page. Lists only: no rollups.
 
 ### `metric <name>`
 
-Resource metrics Kild collects, and any metric your services send over OTLP. See [Metrics](#metrics).
+Resource metrics Kild collects (CPU, memory, disk, network and their utilisation), Kild's own counts (running services, builds, deployments, sandboxes), the host's CPU, memory, disk and network for instance admins, and any metric your services send over OTLP. See [Metrics](#metrics).
 
 ### Not supported
 
@@ -287,7 +291,21 @@ Minutes are `min`: `5m` is an error (`E_UNKNOWN_UNIT`) with `5min` as the fix, a
 
 ## Metrics
 
-`metric <name>` reads a metric. Its labels (`service`, `replica`, `deployment`, and any your app sends) filter in braces and group in stages:
+`metric <name>` reads a metric. Its labels filter in braces and group in stages, and the query bar suggests them:
+
+| Label | On | What |
+|---|---|---|
+| `service` | resource, volume and deployment metrics | The service, volume or sandbox, by name or id |
+| `replica`, `deployment` | resource metrics | The replica number and the deployment id |
+| `environment`, `project` | everything but the instance's own metrics | Where it runs |
+| `kind` | resource metrics | `service` or `sandbox`: `metric memory{kind=sandbox} \| sum` is every sandbox's memory |
+| `backend` | resource metrics, `services_running` | The container backend instance (`agent:…` on an agent node) |
+| `state` | `deployments`, `sandboxes` | The newest deployment's state, or the sandbox's |
+| `version` | `kild_info` | The Kild version |
+| `node` | `host_*` | The machine's hostname |
+| `instance` | `build_cache_bytes` | The build cache component |
+
+Your app's own metrics carry the labels it sends.
 
 ```text
 metric memory | sum by service
@@ -314,6 +332,19 @@ Others give `E_ROLLUP_ON_COUNTER` or `E_STAGE_TYPE`, and summing a gauge `E_SUM_
 | `io_read_bps`, `io_write_bps` | up-down | B/s | Disk reads and writes per second |
 | `pids` | up-down | | Processes running |
 | `oom_kills` | gauge | | Out-of-memory kills |
+| `cpu_limit` | gauge | cores | The CPU limit, on workloads that have one |
+| `cpu_percent` | gauge | % | `cpu` over `cpu_limit`; with no limit, over the cores of the host it runs on |
+| `memory_percent` | gauge | % | `memory` over `memory_limit`; with no limit, over the memory of the host it runs on |
+| `volume_used` | up-down | B | Bytes a volume holds, as its driver measures them; `service` is the volume |
+| `volume_size` | gauge | B | A sized volume's size, or its group's |
+| `volume_percent` | gauge | % | `volume_used` over `volume_size` |
+| `services_running` | up-down | services | Services with a running deployment, by `environment`, `project` and `backend` |
+| `builds_active` | up-down | builds | Deployments building now |
+| `deployments` | up-down | services | Services by their newest deployment's `state` |
+| `deployment_revision` | gauge | | The number (#) of a service's live deployment: it steps up when a new one goes live |
+| `sandboxes` | up-down | sandboxes | Sandboxes by `state`, as Kild last recorded it |
+| `sandbox_snapshots`, `sandbox_snapshot_bytes` | up-down | , B | Saved sandbox snapshots and the disk they take |
+| `kild_info` | gauge | | 1, labelled with the running `version`. Read by everyone, across projects |
 | `uptime_up` | gauge | | 1 when an uptime monitor's check passed |
 | `uptime_latency_ms` | gauge | ms | An uptime check's response time |
 | `invocations_total` | counter | invocations | Function invocations |
@@ -328,6 +359,26 @@ Railway's names work too, mapped onto Kild's:
 | `railway.memory.usage` | `memory` | |
 | `railway.memory.limit` | `memory_limit` | |
 | `railway.network.rx`, `railway.network.tx` | `net_rx_bps`, `net_tx_bps` | Counters of bytes: `\| rate` gives bytes per second |
+
+Resource metrics are written every `telemetry.metrics.store_interval` (5 s); the counts and the host every `telemetry.metrics.platform_interval` (15 s); volumes every `telemetry.metrics.volume_interval` (5 min) and whenever someone looks at an environment. Kild measures the disk of volumes only: no backend reports a workload's writable layer cheaply (Docker computes `SizeRw` by walking the layer), so there is no metric for it.
+
+### The host (instance admins)
+
+The machine the Kild server runs on, with a `node` label, and the build caches. They belong to no project, so they are read across projects, and only instance admins may: anyone else gets `E_ADMIN_ONLY`. On a server that is not Linux there are none. Agent nodes do not report their host yet: their workloads' `cpu_percent` and `memory_percent` use the node's size.
+
+| Name | Kind | Unit | What |
+|---|---|---|---|
+| `host_cpu` | up-down | cores | CPU in use (from `/proc/stat`; idle and iowait are not busy) |
+| `host_cpu_cores`, `host_cpu_percent` | gauge | cores, % | Its cores, and CPU in use over them |
+| `host_memory`, `host_memory_total`, `host_memory_percent` | up-down, gauge, gauge | B, B, % | Memory in use (total minus available), the total, and the share |
+| `host_disk_used`, `host_disk_size`, `host_disk_percent` | up-down, gauge, gauge | B, B, % | The disk that holds Kild's data directory |
+| `host_net_rx_bps`, `host_net_tx_bps` | up-down | B/s | Traffic on physical interfaces only, so container bridges are not counted twice |
+| `build_cache_bytes` | up-down | B | Bytes in each build cache component (`instance`) |
+
+```text
+metric host_cpu_percent | max by node
+metric host_disk_percent rollup max over 1h
+```
 
 ### Your own metrics (Kild)
 
@@ -450,11 +501,22 @@ logs{@user.id=*} rollup count_distinct(@user.id)
 logs{@duration_ms>100} rollup histogram(@duration_ms) | p90
 ```
 
-Memory by service, and memory against the limit:
+Memory by service, memory and CPU against the limit, and volumes filling up:
 
 ```text
 metric memory | sum by service
-((metric memory) / (metric memory_limit)) | to % | max by service
+metric memory_percent | max by service
+metric cpu_percent | max by service
+metric volume_percent | max by service
+```
+
+Every sandbox's memory, running services per backend, and when each deployment and each Kild version went live (the series steps where they changed):
+
+```text
+metric memory{kind=sandbox} | sum
+metric services_running | sum by backend
+metric deployment_revision | max by service
+metric kild_info rollup last by version
 ```
 
 Busiest five services, and steps with no requests as zero:
@@ -516,6 +578,7 @@ Every problem names where it is in the query (the editor underlines it), what is
 | `E_QUERY_TIMEOUT` | The store did not answer within `telemetry.query.timeout` (30 s) | Narrow the range or the filter, or raise the setting |
 | `E_RANGE_BEFORE_RETENTION` | The range ends before the oldest log kept | Pick a more recent range, or keep logs longer (`o/victoria`: `logsRetentionDays`) |
 | `E_NOT_SUPPORTED` | **Kild**. RailQL has it, Kild has no data or engine for it (`dns`, `flows`, rollups over traces, unrecorded http fields, `OR` on metrics, `spans` without `trace_id`) | The message names what to use instead |
+| `E_ADMIN_ONLY` | **Kild**. A `host_*` metric or `build_cache_bytes` read by someone who is not an instance admin | Ask an instance owner or admin, or to be made one in Settings › Users |
 | `E_NO_STORE` | **Kild**. No telemetry store is running | Start `o/victoria` (or `o/fake` in development) in Settings, Components |
 | `W_UNKNOWN_METRIC` | **Kild**. Close to a built-in metric name, but not one | Check the name, or take the suggested one |
 | `W_RANGE_CLAMPED` | The range starts before the oldest log kept; earlier points are empty | Keep logs longer in the store's settings |

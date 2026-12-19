@@ -23,6 +23,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild apply`](/reference/cli/kild-apply/) | Make the live environments match the project file |
 | [`kild approvals`](/reference/cli/kild-approvals/) | What waits for approval in the linked environment |
 | [`kild approve`](/reference/cli/kild-approve/) | Approve a change request or a waiting deploy |
+| [`kild attach`](/reference/cli/kild-attach/) | Attach this directory to a project, environment and service |
 | [`kild audit`](/reference/cli/kild-audit/) | The audit log: who did what, newest first (admins; workspace admins with --workspace) |
 | [`kild audit verify`](/reference/cli/kild-audit-verify/) | Check the audit log's hash chain: was any entry edited or deleted outside Kild? (admins) |
 | [`kild auth`](/reference/cli/kild-auth/) | Authenticate CI with OIDC instead of a stored token |
@@ -93,13 +94,14 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild config reset`](/reference/cli/kild-config-reset/) | Remove an override; the value from the next level applies again |
 | [`kild config set`](/reference/cli/kild-config-set/) | Change a setting (validated by the server) |
 | [`kild conformance`](/reference/cli/kild-conformance/) | Run a component's conformance suite |
-| [`kild context`](/reference/cli/kild-context/) | List saved logins, or switch to one |
 | [`kild cron`](/reference/cli/kild-cron/) | Show a cron service's schedule, next runs and recent runs |
 | [`kild cron run`](/reference/cli/kild-cron-run/) | Run a cron service now, outside its schedule |
 | [`kild cron stop`](/reference/cli/kild-cron-stop/) | Stop a running cron run |
 | [`kild db`](/reference/cli/kild-db/) | Browse and query a database through the server |
 | [`kild db query`](/reference/cli/kild-db-query/) | Run one statement (read-only unless --write) |
 | [`kild db tables`](/reference/cli/kild-db-tables/) | List tables, collections or keyspaces |
+| [`kild default`](/reference/cli/kild-default/) | Show or set the default instance (used when a command names none) |
+| [`kild detach`](/reference/cli/kild-detach/) | Detach this directory from its service (removes .kild/link.json) |
 | [`kild dev`](/reference/cli/kild-dev/) | Run Kild for development: fake components, a demo project, Vite-friendly |
 | [`kild doctor`](/reference/cli/kild-doctor/) | Check this computer (and with --remote, the server) for problems |
 | [`kild environment`](/reference/cli/kild-environment/) | Environments: list, create, rename, delete, duplicate, sync, sleep, apply staged changes |
@@ -147,13 +149,15 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild import dokploy`](/reference/cli/kild-import-dokploy/) | Import a Dokploy template (docker-compose.yml plus template.toml) |
 | [`kild import env`](/reference/cli/kild-import-env/) | Import a .env file as a service's variables (or shared ones with --shared) |
 | [`kild install`](/reference/cli/kild-install/) | Install a Kild instance on this Linux machine |
+| [`kild instances`](/reference/cli/kild-instances/) | List the linked instances: ID, address, who you are there, token expiry |
+| [`kild instances rename`](/reference/cli/kild-instances-rename/) | Give a linked instance another ID |
 | [`kild invites`](/reference/cli/kild-invites/) | Invite links: list, create, revoke |
 | [`kild invites create`](/reference/cli/kild-invites-create/) | Create an invite link to a project (or --workspace), shown once |
 | [`kild invites revoke`](/reference/cli/kild-invites-revoke/) | Revoke an invite so its link stops working |
-| [`kild link`](/reference/cli/kild-link/) | Attach this directory to a project, environment and service |
+| [`kild link`](/reference/cli/kild-link/) | Link this CLI to a Kild instance and sign in through the browser |
 | [`kild list`](/reference/cli/kild-list/) | Everything you can see: projects, environments and resources with their state |
-| [`kild login`](/reference/cli/kild-login/) | Sign in to a Kild server and save an API token |
-| [`kild logout`](/reference/cli/kild-logout/) | Revoke the saved token and forget it |
+| [`kild login`](/reference/cli/kild-login/) | Sign in again to a linked instance (or the local one on a server) |
+| [`kild logout`](/reference/cli/kild-logout/) | Revoke an instance's saved token and forget it (the link stays) |
 | [`kild logs`](/reference/cli/kild-logs/) | Show a service's logs, or follow them live |
 | [`kild maintenance`](/reference/cli/kild-maintenance/) | Show or switch a service's maintenance mode |
 | [`kild maintenance open`](/reference/cli/kild-maintenance-open/) | Open a service in maintenance as a team member |
@@ -217,6 +221,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild pull`](/reference/cli/kild-pull/) | Write the live environments to the project file |
 | [`kild redeploy`](/reference/cli/kild-redeploy/) | Deploy the service's current revision again and follow it |
 | [`kild reject`](/reference/cli/kild-reject/) | Reject a change request or a waiting deploy |
+| [`kild remove`](/reference/cli/kild-remove/) | Revoke an instance's token and forget it |
 | [`kild resume`](/reference/cli/kild-resume/) | Resume a paused service or function and wait until it serves |
 | [`kild router`](/reference/cli/kild-router/) | Router rules of a service (edit them in the dashboard or the IaC file) |
 | [`kild router try`](/reference/cli/kild-router-try/) | Try a request against a service's router rules |
@@ -299,7 +304,6 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild tokens trust test`](/reference/cli/kild-tokens-trust-test/) | Dry-run a rule against a JWT or claims and see which conditions pass |
 | [`kild traces`](/reference/cli/kild-traces/) | Search traces sent by your services over OpenTelemetry |
 | [`kild traces show`](/reference/cli/kild-traces-show/) | A trace as a waterfall |
-| [`kild unlink`](/reference/cli/kild-unlink/) | Remove this directory's link |
 | [`kild up`](/reference/cli/kild-up/) | Deploy this directory to the linked service |
 | [`kild update`](/reference/cli/kild-update/) | Update kild to the newest release, with automatic rollback |
 | [`kild update apply`](/reference/cli/kild-update-apply/) | Same as kild update (used by the &lt;name>-update.service unit) |
@@ -313,6 +317,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild updates restore`](/reference/cli/kild-updates-restore/) | Restore the snapshot or backup taken before the last update |
 | [`kild updates skip`](/reference/cli/kild-updates-skip/) | Never apply a version automatically (default: the newest) |
 | [`kild updates unskip`](/reference/cli/kild-updates-unskip/) | Take a version off the skip list (--version) |
+| [`kild url`](/reference/cli/kild-url/) | Print the instance's dashboard address (--open opens it) |
 | [`kild variables`](/reference/cli/kild-variables/) | List a service's variables |
 | [`kild version`](/reference/cli/kild-version/) | Print the version |
 | [`kild volumes`](/reference/cli/kild-volumes/) | Volume tools: fix permissions (snapshots: kild snapshots) |
@@ -334,3 +339,4 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild webhooks secret`](/reference/cli/kild-webhooks-secret/) | Show the signing secret (asks first) |
 | [`kild webhooks test`](/reference/cli/kild-webhooks-test/) | Send a webhook.test event now and show the result |
 | [`kild webhooks verify`](/reference/cli/kild-webhooks-verify/) | Check a delivery's signature: body on stdin, headers as flags |
+| [`kild whoami`](/reference/cli/kild-whoami/) | Who the saved token signs you in as, its scopes and expiry |

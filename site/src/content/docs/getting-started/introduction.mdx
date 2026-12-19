@@ -36,7 +36,7 @@ Kild ships as one static Go binary with the web UI embedded. Each role is a subc
 | `kild server` | The control plane: API at `/v1`, the live socket, the dashboard, the deploy engine. Runs unprivileged. |
 | `kild agent` | The only root process. Owns images, containers, networks and volumes on the node. |
 | `kild dev` | The server with fake components, for development on any OS. |
-| `kild login`, `kild up`, `kild logs`, … | The CLI, talking to a server over its API. |
+| `kild link`, `kild up`, `kild logs`, … | The CLI, talking to a server over its API. |
 
 The installer runs the server and the agent as two systemd services. On one machine they speak the same protocol they will speak across several nodes: a single node is a cluster of one.
 

@@ -110,5 +110,5 @@ CLI flags take defaults from the usual places (`KILD_<FLAG>`, then `cli.json` se
 
 - The `pr:` block is validated by plan and apply but not stored yet: PR environments are still made as copies of their base (envs agent's `core/previews`). Recommended: store the merged pr patch per project (a project setting or a column) and have previews apply it after copying.
 - Two-way sync (push to the tracked branch runs plan and apply, UI edits exported as pull requests, drift banner, "managed by git") and partial ownership are later work on top of these endpoints.
-- `kild link` adds `.kild/` to `.gitignore`, which also ignores this file; `kild pull` warns when git ignores it. Recommended: `kild link` should ignore only `.kild/link.json`.
+- `kild attach` adds `.kild/` to `.gitignore`, which also ignores this file; `kild pull` warns when git ignores it. Recommended: `kild attach` should ignore only `.kild/link.json`.
 - Railway `railway.json`/`railway.toml` import is not done.

@@ -192,8 +192,9 @@ One binary, the same as the server.
 
 | Command | Purpose |
 |---|---|
-| `kild login`, `kild context` | Sign in; switch between instances |
-| `kild link`, `kild up` | Attach a directory to a service; deploy it |
+| `kild link [id] [url]`, `kild instances`, `kild default`, `kild remove` | Link instances (browser sign-in, D182); `kild <id> <command>` runs on one (D184) |
+| `kild login`, `kild logout` | Sign in to a linked instance again; sign out |
+| `kild attach`, `kild detach`, `kild up` | Attach a directory to a service; deploy it |
 | `kild logs`, `kild status` | |
 | `kild run -- <cmd>` | Run a local command with the service's variables |
 | `kild shell`, `kild ssh` | Open a shell in a workload |

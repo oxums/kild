@@ -115,8 +115,8 @@ Open the URL. Logs and live metrics (CPU, memory, traffic) appear in the service
 The same path works from the CLI, with a local folder instead of a GitHub URL:
 
 ```sh
-kild login https://kild.example.com   # sign in and save a token
-kild link                             # pick the project, environment and service for this folder
+kild link https://kild.example.com    # link the instance: sign in through the browser
+kild attach                           # pick the project, environment and service for this folder
 kild up                               # pack this folder, upload it, build, deploy, follow it
 kild logs -f                          # follow the service's logs
 kild status                           # server, login, linked service, latest deployment

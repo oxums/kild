@@ -39,7 +39,6 @@ kild apply [plan.json] [flags]
 | `-f, --file` | `string` | none | the project file; default: the nearest .kild/project.yaml (or .yml/.json) here or in a parent directory |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `-m, --message` | `string` | none | revision message (default "kild apply") |
-| `--profile` | `string` | none | saved login to use (see kild context); env KILD_PROFILE |
 | `--project` | `string` | none | project name or id; default: the file's project:, else the linked project |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
@@ -49,6 +48,7 @@ kild apply [plan.json] [flags]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `-i, --instance` | `string` | none | linked instance to use (an ID from kild instances, or its URL); same as kild &lt;id> &lt;command>; env KILD_INSTANCE |
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |
 | `--mode` | `string` | none | user or instance: run this command in that CLI mode (default: detected; see kild mode); env KILD_MODE |
 | `-y, --yes` | `bool` | `false` | never prompt: take defaults and confirm; env KILD_YES |

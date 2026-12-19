@@ -103,7 +103,7 @@ Services without their own page (config.errorPages) use these; empty ones fall b
 | `maintenance` | `string` |  | Maintenance mode is on (503). |
 | `offline` | `string` |  | A sandbox's exposed port while the sandbox is paused (503); it answers again once resumed (D126). |
 | `paused` | `string` |  | The service's deployment is paused: stopped until someone resumes it (503). |
-| `upstreamError` | `string` |  | The app refused the connection, crashed or timed out (502/504). |
+| `upstreamError` | `string` |  | The app refused the connection, crashed or timed out (502/504), or answered 502 itself (browsers get this page instead, as Cloudflare does). |
 | `waking` | `string` |  | Waking from sleep took too long (503). |
 
 ## Set a project's default pages
@@ -137,7 +137,7 @@ HTML with {{service}}, {{retry_after}}, {{request_id}} and {{status}}. Empty: Ki
 | `maintenance` | `string` |  | Maintenance mode is on (503). |
 | `offline` | `string` |  | A sandbox's exposed port while the sandbox is paused (503); it answers again once resumed (D126). |
 | `paused` | `string` |  | The service's deployment is paused: stopped until someone resumes it (503). |
-| `upstreamError` | `string` |  | The app refused the connection, crashed or timed out (502/504). |
+| `upstreamError` | `string` |  | The app refused the connection, crashed or timed out (502/504), or answered 502 itself (browsers get this page instead, as Cloudflare does). |
 | `waking` | `string` |  | Waking from sleep took too long (503). |
 
 ### Responses
@@ -155,7 +155,7 @@ HTML with {{service}}, {{retry_after}}, {{request_id}} and {{status}}. Empty: Ki
 | `maintenance` | `string` |  | Maintenance mode is on (503). |
 | `offline` | `string` |  | A sandbox's exposed port while the sandbox is paused (503); it answers again once resumed (D126). |
 | `paused` | `string` |  | The service's deployment is paused: stopped until someone resumes it (503). |
-| `upstreamError` | `string` |  | The app refused the connection, crashed or timed out (502/504). |
+| `upstreamError` | `string` |  | The app refused the connection, crashed or timed out (502/504), or answered 502 itself (browsers get this page instead, as Cloudflare does). |
 | `waking` | `string` |  | Waking from sleep took too long (503). |
 
 ## A service's maintenance mode

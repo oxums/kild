@@ -29,6 +29,13 @@ func TestRulesServe(t *testing.T) {
 	main, other := echo("main"), echo("other")
 	defer main.Close()
 	defer other.Close()
+	// An app whose own proxy lost its backend: it answers 502 itself.
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-App", "1")
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, "app says bad gateway")
+	}))
+	defer bad.Close()
 	tokenEcho := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "token="+r.Header.Get("X-Kild-Exposure")+" cip="+r.Header.Get("X-Kild-Client-Ip")+
 			" xff="+strings.Join(r.Header.Values("X-Forwarded-For"), "|")+" xri="+r.Header.Get("X-Real-Ip")+" xfp="+r.Header.Get("X-Forwarded-Proto"))
@@ -75,6 +82,7 @@ func TestRulesServe(t *testing.T) {
 			Endpoints: []*ingressv1.Endpoint{{Address: "127.0.0.1:1", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1}}},
 		{Id: "broken-all", Hosts: []string{"broken-all.localhost"}, Tls: off, Pages: &ingressv1.RoutePages{UpstreamErrorHtml: page, AllClients: true},
 			Endpoints: []*ingressv1.Endpoint{{Address: "127.0.0.1:1", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1}}},
+		{Id: "app502", Hosts: []string{"app502.localhost"}, Tls: off, Pages: &ingressv1.RoutePages{UpstreamErrorHtml: page}, Endpoints: ep(bad)},
 		{Id: "failed", Hosts: []string{"failed.localhost"}, Tls: off, Pages: &ingressv1.RoutePages{DeployingHtml: "<p>starting</p>", FailedHtml: "<p>failed</p>"}},
 		{Id: "starting", Hosts: []string{"starting.localhost"}, Tls: off, Pages: &ingressv1.RoutePages{DeployingHtml: "<p>starting</p>"}},
 		{Id: "building", Hosts: []string{"building.localhost"}, Tls: off, Pages: &ingressv1.RoutePages{DeployingHtml: "<p>starting</p>",
@@ -178,6 +186,13 @@ func TestRulesServe(t *testing.T) {
 	}
 	if res, body := get("broken-all.localhost", "/", map[string]string{"Accept": "text/html"}); res.StatusCode != 502 || !strings.Contains(body, "down 502 ") {
 		t.Errorf("upstream error page for all clients (browsers_only off): %d %q", res.StatusCode, body)
+	}
+	// The app's own 502: browsers get the page (as Cloudflare does), everything else the app's answer.
+	if res, body := get("app502.localhost", "/", html); res.StatusCode != 502 || !strings.Contains(body, "down 502 ") {
+		t.Errorf("app 502, browser: %d %q", res.StatusCode, body)
+	}
+	if res, body := get("app502.localhost", "/", nil); res.StatusCode != 502 || body != "app says bad gateway" || res.Header.Get("X-App") != "1" {
+		t.Errorf("app 502, script: %d %q %v", res.StatusCode, body, res.Header)
 	}
 	if res, body := get("failed.localhost", "/", html); res.StatusCode != 503 || body != "<p>failed</p>" || res.Header.Get("Retry-After") != "" {
 		t.Errorf("deploy failed page: %d %q %v", res.StatusCode, body, res.Header)

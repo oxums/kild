@@ -109,7 +109,7 @@ While a service cannot answer, the router serves a page instead of a bare error.
 | Crashed | Nothing serves, nothing is on its way, and the service's newest deployment crashed: it exited while starting, or its restart policy gave up (D127). Counts down `router.pages.crashed_retry` (30 s; 0: none) | 503, no Retry-After | Crashed |
 | Paused | The service was paused by hand (D128): its replicas are stopped and nothing wakes it, until its owner resumes it. Counts down `router.pages.paused_retry` (30 s; 0: none) | 503, no Retry-After | Paused |
 | Starting | The route has no endpoint, nothing is on its way and the last deploy did not fail | 503 | Starting |
-| Not responding | The app refused the connection or timed out | 502/504 | Not responding |
+| Not responding | The app refused the connection or timed out, or (Caddy) answered 502 itself: browsers get the page instead of the app's body, as Cloudflare does for an origin's 502; scripts get the app's response unchanged | 502/504 | The status code (`{{status}}`) |
 | Waking up | The activator gave up waiting | 503 | Waking up |
 | Maintenance | Maintenance mode is on | 503 | Under maintenance |
 | Offline | A sandbox's exposed port while the sandbox is paused (D126) | 503 | Offline |

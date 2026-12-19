@@ -21,7 +21,7 @@ import (
 // {{request_id}} and {{status}} by the router per request. Empty: the
 // project default, then Kild's built-in page.
 type Pages struct {
-	UpstreamError string `json:"upstreamError,omitempty" doc:"The app refused the connection, crashed or timed out (502/504)."`
+	UpstreamError string `json:"upstreamError,omitempty" doc:"The app refused the connection, crashed or timed out (502/504), or answered 502 itself (browsers get this page instead, as Cloudflare does)."`
 	Deploying     string `json:"deploying,omitempty" doc:"No deployment is running yet (503)."`
 	Waking        string `json:"waking,omitempty" doc:"Waking from sleep took too long (503)."`
 	Maintenance   string `json:"maintenance,omitempty" doc:"Maintenance mode is on (503)."`
@@ -197,8 +197,8 @@ func NormalizeCIDR(s string) string {
 }
 
 // pageTemplate is the one design of every built-in page (the Figma
-// "Kild/Building" frame): the Kild sphere and a big title in Cal Sans (a 3 KB
-// subset of the titles' letters, OFL) on near-black, the explanation in muted
+// "Kild/Building" frame): the Kild sphere and a big title in Cal Sans (a 4 KB
+// subset of the titles' letters and the digits, OFL) on near-black, the explanation in muted
 // text, and at the bottom left a countdown and the status with the request id.
 // Everything is inline (font, 192 px WebP logo), so it loads with no further
 // request. At 0 the page fetches itself again: the same kind of page swaps its
@@ -231,7 +231,7 @@ const DefaultAccent = "#8f86f7"
 // and paused only with their router.pages.*_retry); the building page always does.
 func BuiltinPages(retry bool) Pages {
 	return Pages{
-		UpstreamError: builtin("upstream-error", "Not responding", "{{service}} did not answer in time or refused the connection. Try again in a moment; if it keeps happening, its owner can check the service's logs in Kild.", foot, retry),
+		UpstreamError: builtin("upstream-error", "{{status}}", "{{service}} could not answer: it refused the connection, timed out, or reported a bad gateway. Try again in a moment; if it keeps happening, its owner can check the service's logs in Kild.", "request {{request_id}}", retry),
 		Deploying:     builtin("starting", "Starting", "{{service}} has no running deployment yet. It answers here once its deployment is live.", foot, retry),
 		Waking:        builtin("waking", "Waking up", "{{service}} was asleep after a while without traffic and is starting again.", foot, retry),
 		Maintenance:   builtin("maintenance", "Under maintenance", "{{service}} is down for maintenance and will be back shortly.", foot, retry),

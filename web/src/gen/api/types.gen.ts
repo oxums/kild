@@ -7013,7 +7013,7 @@ export type Pages = {
      */
     paused?: string;
     /**
-     * The app refused the connection, crashed or timed out (502/504).
+     * The app refused the connection, crashed or timed out (502/504), or answered 502 itself (browsers get this page instead, as Cloudflare does).
      */
     upstreamError?: string;
     /**

@@ -232,8 +232,8 @@ func TestBuiltinPages(t *testing.T) {
 		!strings.Contains(got, "color:#abcdef") || !strings.Contains(got, `content="7"`) {
 		t.Error("the building page shows the state, the accent and the retry interval")
 	}
-	if !strings.Contains(Fill(b.UpstreamError, "web", 10, "", DefaultAccent), "<h1 id=\"t\">Not responding</h1>") {
-		t.Error("the not responding page's title")
+	if !strings.Contains(Fill(b.UpstreamError, "web", 10, "", DefaultAccent), "<h1 id=\"t\">{{status}}</h1>") {
+		t.Error("the not responding page's title is the status code (the router fills {{status}})")
 	}
 	if nf := NotFoundPage(); !strings.Contains(nf, "{{host}}") || strings.Contains(nf, "{{service}}") || strings.Contains(nf, "{{accent}}") {
 		t.Error("the not found page leaves only the router's placeholders")

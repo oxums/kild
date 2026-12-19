@@ -243,7 +243,26 @@ func (c *Config) upstream(rt *ingressv1.HttpRoute, eps []*ingressv1.Endpoint, ex
 	if h := upstreamHeaders(rt, extra); h != nil {
 		rp["headers"] = h
 	}
+	if h := appBadGateway(rt); h != nil {
+		rp["handle_response"] = []any{h}
+	}
 	return rp
+}
+
+// appBadGateway serves the upstream-error page when the app itself answers
+// 502 (its own proxy lost its backend), as Cloudflare serves its error page
+// for an origin's 502 instead of the origin's body. Clients the page is not
+// for get the app's response unchanged (copy_response_headers, copy_response:
+// https://caddyserver.com/docs/json/apps/http/servers/routes/handle/reverse_proxy/handle_response/).
+func appBadGateway(rt *ingressv1.HttpRoute) obj {
+	html := rt.GetPages().GetUpstreamErrorHtml()
+	if html == "" {
+		return nil
+	}
+	return obj{"match": obj{"status_code": []int{502}}, "routes": []any{
+		obj{"match": []any{pageMatch(rt.GetPages().GetAllClients())}, "handle": []any{htmlResponse(502, html, "502", 0)}, "terminal": true},
+		obj{"handle": []any{obj{"handler": "copy_response_headers"}, obj{"handler": "copy_response"}}},
+	}}
 }
 
 // startingResponse answers a route with nothing to serve: the building page

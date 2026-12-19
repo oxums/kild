@@ -16,7 +16,7 @@ const format: RouterFormat = {
   pagePlaceholders: ["{{service}}", "{{retry_after}}", "{{request_id}}", "{{status}}", "{{state}}", "{{accent}}"],
   limits: { maxRules: 50, maxConditions: 20, maxValues: 100, maxBodyBytes: 65536, maxPattern: 512, maxPageBytes: 65536, maxBypass: 50 },
   builtinPages: {
-    upstreamError: builtin("{{service}} is not responding", "The app did not answer in time. Try again in a moment."),
+    upstreamError: builtin("{{status}}", "{{service}} could not answer. Try again in a moment."),
     deploying: builtin("{{service}} is starting", "Try again in {{retry_after}} seconds."),
     waking: builtin("{{service}} is waking up", "Reload in a few seconds."),
     maintenance: builtin("{{service}} is down for maintenance", "Back shortly. Try again in {{retry_after}} seconds."),

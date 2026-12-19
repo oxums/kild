@@ -20,11 +20,11 @@ import (
 
 var (
 	// ErrNotFound: the row does not exist (or was deleted).
-	ErrNotFound = errors.New("not found")
+	ErrNotFound = domain.ErrNotFound
 	// ErrConflict: a uniqueness rule or a compare-and-swap failed. Wrapped with detail.
 	ErrConflict = errors.New("conflict")
 	// ErrInvalid: the input breaks a domain rule. Wrapped with detail.
-	ErrInvalid = errors.New("invalid")
+	ErrInvalid = domain.ErrInvalid
 )
 
 // Page asks for one page of a list. Lists are ordered by id (creation time);

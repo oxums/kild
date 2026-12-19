@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 // P3 sources agent's components (docs/29-p3-sources.md), compiled in.

@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 import (
@@ -17,7 +19,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-	"go.yaml.in/yaml/v3"
 
 	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/api"
@@ -80,32 +81,6 @@ type app struct {
 	ln     net.Listener
 	log    *slog.Logger
 	base   string
-}
-
-func defaultDataDir() string {
-	if runtime.GOOS == "linux" {
-		return "/var/lib/kild"
-	}
-	if d, err := os.UserConfigDir(); err == nil {
-		return filepath.Join(d, "Kild")
-	}
-	return "kild-data"
-}
-
-// loadFile reads instance.yaml into dotted keys. A missing file is fine.
-func loadFile(path string) (map[string]any, error) {
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var m map[string]any
-	if err := yaml.Unmarshal(raw, &m); err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
-	}
-	return config.Flatten(m), nil
 }
 
 // startApp opens the store and starts every part, in dependency order.
@@ -428,13 +403,6 @@ func openAPIDoc(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 	return srv.OpenAPI()
-}
-
-func envOr(key, def string) string {
-	if v := os.Getenv(key); v != "" {
-		return v
-	}
-	return def
 }
 
 // serverAgent connects the deploy engine to the kild agent per deploy.agent

@@ -11,15 +11,13 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
-
-	"github.com/lu2000luk/kild/core/notify"
 )
 
-func severityGlyph(s notify.Severity) glyph {
+func severityGlyph(s severity) glyph {
 	switch s {
-	case notify.Critical:
+	case sevCritical:
 		return gFail
-	case notify.Warning:
+	case sevWarning:
 		return gWarn
 	}
 	return gInfo
@@ -43,7 +41,7 @@ func channelBase(project string) (string, error) {
 	return "/v1/projects/" + url.PathEscape(project) + "/notification-channels", nil
 }
 
-func resolveChannel(cmd *cobra.Command, project, arg string) (*apiClient, string, *notify.NotificationChannel, error) {
+func resolveChannel(cmd *cobra.Command, project, arg string) (*apiClient, string, *notificationChannel, error) {
 	c, err := newClient(cmd, true)
 	if err != nil {
 		return nil, "", nil, err
@@ -52,15 +50,15 @@ func resolveChannel(cmd *cobra.Command, project, arg string) (*apiClient, string
 	if err != nil {
 		return nil, "", nil, err
 	}
-	var list []notify.NotificationChannel
+	var list []notificationChannel
 	if err := c.do(cmd.Context(), http.MethodGet, base, nil, nil, &list); err != nil {
 		return nil, "", nil, err
 	}
-	ch, err := match("channel", arg, list, func(x notify.NotificationChannel) string { return x.ID }, func(x notify.NotificationChannel) string { return x.Name })
+	ch, err := match("channel", arg, list, func(x notificationChannel) string { return x.ID }, func(x notificationChannel) string { return x.Name })
 	return c, base, &ch, err
 }
 
-func printChannel(t *tw, c notify.NotificationChannel) {
+func printChannel(t *tw, c notificationChannel) {
 	g, state := gOK, "healthy"
 	switch {
 	case !c.Enabled:
@@ -71,7 +69,7 @@ func printChannel(t *tw, c notify.NotificationChannel) {
 		g, state = gInfo, "not used yet"
 	}
 	target := c.URL
-	if c.Type == notify.TypeEmail {
+	if c.Type == channelEmail {
 		target = strings.Join(c.Emails, ", ")
 		if target == "" {
 			target = "your email address"
@@ -94,7 +92,7 @@ func printChannel(t *tw, c notify.NotificationChannel) {
 	}
 }
 
-func printTest(name string, r notify.ChannelTestResult) error {
+func printTest(name string, r channelTestResult) error {
 	if flagJSON {
 		return printJSON(r)
 	}
@@ -137,7 +135,7 @@ the dashboard (Notifications › Settings) or with the API.`,
 			if unread {
 				q.Set("unread", "true")
 			}
-			var page notify.InboxPage
+			var page inboxPage
 			if err := c.do(cmd.Context(), http.MethodGet, "/v1/me/notifications", q, nil, &page); err != nil {
 				return err
 			}
@@ -243,7 +241,7 @@ the dashboard (Notifications › Settings) or with the API.`,
 			if err != nil {
 				return err
 			}
-			var types []notify.EventType
+			var types []eventType
 			if err := c.do(cmd.Context(), http.MethodGet, "/v1/notifications/events", nil, nil, &types); err != nil {
 				return err
 			}
@@ -327,7 +325,7 @@ the dashboard (Notifications › Settings) or with the API.`,
 			if err != nil {
 				return err
 			}
-			var r notify.ChannelTestResult
+			var r channelTestResult
 			if err := c.do(cmd.Context(), http.MethodPost, "/v1/admin/notifications/smtp-test", nil, map[string]string{"to": to}, &r); err != nil {
 				return err
 			}
@@ -355,7 +353,7 @@ func channelsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var cs []notify.NotificationChannel
+			var cs []notificationChannel
 			if err := c.do(cmd.Context(), http.MethodGet, base, nil, nil, &cs); err != nil {
 				return err
 			}
@@ -392,7 +390,7 @@ func channelsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			body := notify.NotificationChannelInput{Name: &in.name, Type: &in.typ}
+			body := notificationChannelInput{Name: &in.name, Type: &in.typ}
 			if in.url != "" {
 				body.URL = &in.url
 			}
@@ -403,7 +401,7 @@ func channelsCmd() *cobra.Command {
 				body.Events = &in.events
 			}
 			if in.minSev != "" {
-				s := notify.Severity(in.minSev)
+				s := severity(in.minSev)
 				body.MinSeverity = &s
 			}
 			if len(in.envs) > 0 {
@@ -412,7 +410,7 @@ func channelsCmd() *cobra.Command {
 			if len(in.projects) > 0 {
 				body.ProjectIDs = &in.projects
 			}
-			var out notify.NotificationChannelCreated
+			var out notificationChannelCreated
 			if err := c.do(cmd.Context(), http.MethodPost, base, nil, body, &out); err != nil {
 				return err
 			}
@@ -444,8 +442,8 @@ func channelsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var out notify.NotificationChannel
-			if err := c.do(cmd.Context(), http.MethodPatch, base+"/"+url.PathEscape(x.ID), nil, notify.NotificationChannelInput{Enabled: &enabled}, &out); err != nil {
+			var out notificationChannel
+			if err := c.do(cmd.Context(), http.MethodPatch, base+"/"+url.PathEscape(x.ID), nil, notificationChannelInput{Enabled: &enabled}, &out); err != nil {
 				return err
 			}
 			if flagJSON {
@@ -464,7 +462,7 @@ func channelsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			var r notify.ChannelTestResult
+			var r channelTestResult
 			if err := c.do(cmd.Context(), http.MethodPost, base+"/"+url.PathEscape(x.ID)+"/test", nil, struct{}{}, &r); err != nil {
 				return err
 			}
@@ -478,7 +476,7 @@ func channelsCmd() *cobra.Command {
 				return err
 			}
 			q := url.Values{}
-			if x.Scope == notify.ScopeProject {
+			if x.Scope == scopeProject {
 				if !flagYes && !interactive() {
 					return &cliError{What: "Deleting a project channel needs confirmation", Why: "There is no terminal to ask in.", Fix: "Confirm with --yes:",
 						Cmd: "kild notifications channels delete " + x.ID + " --project " + project + " --yes", Code: "confirmation_required"}

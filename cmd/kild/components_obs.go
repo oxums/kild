@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 // o/victoria, the default telemetry store, built into kild so `kild server`

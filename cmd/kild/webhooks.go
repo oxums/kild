@@ -18,7 +18,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/webhooks"
 	"github.com/lu2000luk/kild/core/webhooks/outbound"
 )
 
@@ -37,24 +36,24 @@ func webhookProject(project string) (string, error) {
 	return l.ProjectID, nil
 }
 
-func listWebhooks(cmd *cobra.Command, c *apiClient, project string) ([]webhooks.Webhook, error) {
+func listWebhooks(cmd *cobra.Command, c *apiClient, project string) ([]webhook, error) {
 	id, err := webhookProject(project)
 	if err != nil {
 		return nil, err
 	}
-	var hooks []webhooks.Webhook
+	var hooks []webhook
 	err = c.do(cmd.Context(), http.MethodGet, "/v1/projects/"+url.PathEscape(id)+"/webhooks", nil, nil, &hooks)
 	return hooks, err
 }
 
 // resolveWebhook finds a webhook by id (anywhere) or name (in the project).
-func resolveWebhook(cmd *cobra.Command, project, arg string) (*apiClient, *webhooks.Webhook, error) {
+func resolveWebhook(cmd *cobra.Command, project, arg string) (*apiClient, *webhook, error) {
 	c, err := newClient(cmd, true)
 	if err != nil {
 		return nil, nil, err
 	}
 	if strings.HasPrefix(arg, "webhook_") {
-		var h webhooks.Webhook
+		var h webhook
 		if err := c.do(cmd.Context(), http.MethodGet, "/v1/webhooks/"+url.PathEscape(arg), nil, nil, &h); err != nil {
 			return nil, nil, err
 		}
@@ -64,12 +63,12 @@ func resolveWebhook(cmd *cobra.Command, project, arg string) (*apiClient, *webho
 	if err != nil {
 		return nil, nil, err
 	}
-	h, err := match("webhook", arg, hooks, func(h webhooks.Webhook) string { return h.ID }, func(h webhooks.Webhook) string { return h.Name })
+	h, err := match("webhook", arg, hooks, func(h webhook) string { return h.ID }, func(h webhook) string { return h.Name })
 	return c, &h, err
 }
 
 // dots draws recent delivery outcomes, oldest first.
-func (t *tw) dots(recent []webhooks.WebhookRecent) string {
+func (t *tw) dots(recent []webhookRecent) string {
 	var b strings.Builder
 	for _, r := range recent {
 		g := map[bool]string{true: "●", false: "●"}[r.OK]
@@ -81,7 +80,7 @@ func (t *tw) dots(recent []webhooks.WebhookRecent) string {
 	return b.String()
 }
 
-func printWebhook(t *tw, h webhooks.Webhook) {
+func printWebhook(t *tw, h webhook) {
 	g, state := gOK, "active"
 	switch {
 	case h.Paused:
@@ -100,17 +99,17 @@ func printWebhook(t *tw, h webhooks.Webhook) {
 
 func deliveryGlyph(status string) glyph {
 	switch status {
-	case webhooks.StatusSucceeded:
+	case deliverySucceeded:
 		return gOK
-	case webhooks.StatusFailed:
+	case deliveryFailed:
 		return gFail
-	case webhooks.StatusRetrying:
+	case deliveryRetrying:
 		return gWarn
 	}
 	return gInfo
 }
 
-func printAttempt(t *tw, a webhooks.WebhookAttempt) {
+func printAttempt(t *tw, a webhookAttempt) {
 	g, head := gOK, fmt.Sprintf("%d in %dms", a.StatusCode, a.DurationMs)
 	if !a.OK {
 		g = gFail
@@ -182,7 +181,7 @@ locally with kild webhooks listen.`,
 			if err != nil {
 				return err
 			}
-			var types []webhooks.WebhookEventType
+			var types []webhookEventType
 			if err := c.do(cmd.Context(), http.MethodGet, "/v1/webhooks/event-types", nil, nil, &types); err != nil {
 				return err
 			}
@@ -214,7 +213,7 @@ locally with kild webhooks listen.`,
 			if err != nil {
 				return err
 			}
-			body := webhooks.WebhookInput{Name: &in.name, URL: &in.url, Events: &in.events}
+			body := webhookInput{Name: &in.name, URL: &in.url, Events: &in.events}
 			if in.description != "" {
 				body.Description = &in.description
 			}
@@ -242,8 +241,8 @@ locally with kild webhooks listen.`,
 				body.Headers = &h
 			}
 			var out struct {
-				Webhook webhooks.Webhook `json:"webhook"`
-				Secret  string           `json:"secret"`
+				Webhook webhook `json:"webhook"`
+				Secret  string  `json:"secret"`
 			}
 			if err := c.do(cmd.Context(), http.MethodPost, "/v1/projects/"+url.PathEscape(pid)+"/webhooks", nil, body, &out); err != nil {
 				return err
@@ -297,7 +296,7 @@ locally with kild webhooks listen.`,
 			return nil
 		}}
 
-	showDelivery := func(d webhooks.WebhookDelivery) error {
+	showDelivery := func(d webhookDelivery) error {
 		if flagJSON {
 			return printJSON(d)
 		}
@@ -317,14 +316,14 @@ locally with kild webhooks listen.`,
 			if err != nil {
 				return err
 			}
-			var d webhooks.WebhookDelivery
+			var d webhookDelivery
 			if err := c.do(cmd.Context(), http.MethodPost, "/v1/webhooks/"+url.PathEscape(h.ID)+"/test", nil, struct{}{}, &d); err != nil {
 				return err
 			}
 			if err := showDelivery(d); err != nil || flagJSON {
 				return err
 			}
-			if d.Status != webhooks.StatusSucceeded {
+			if d.Status != deliverySucceeded {
 				return &cliError{What: "The test event was not delivered", Why: lastErr(d), Fix: "Fix the receiver, then send another test:", Cmd: "kild webhooks test " + h.ID, Code: "delivery_failed"}
 			}
 			return nil
@@ -362,8 +361,8 @@ locally with kild webhooks listen.`,
 				q.Set("eventType", eventType)
 			}
 			var out struct {
-				Items []webhooks.WebhookDeliverySummary `json:"items"`
-				Next  string                            `json:"next"`
+				Items []webhookDeliverySummary `json:"items"`
+				Next  string                   `json:"next"`
 			}
 			if err := c.do(cmd.Context(), http.MethodGet, path, q, nil, &out); err != nil {
 				return err
@@ -397,7 +396,7 @@ locally with kild webhooks listen.`,
 			if err != nil {
 				return err
 			}
-			var d webhooks.WebhookDelivery
+			var d webhookDelivery
 			if err := c.do(cmd.Context(), http.MethodGet, "/v1/webhook-deliveries/"+url.PathEscape(args[0]), nil, nil, &d); err != nil {
 				return err
 			}
@@ -417,7 +416,7 @@ locally with kild webhooks listen.`,
 			if err != nil {
 				return err
 			}
-			var d webhooks.WebhookDelivery
+			var d webhookDelivery
 			if err := c.do(cmd.Context(), http.MethodPost, "/v1/webhook-deliveries/"+url.PathEscape(args[0])+"/redeliver", nil, struct{}{}, &d); err != nil {
 				return err
 			}
@@ -453,8 +452,8 @@ locally with kild webhooks listen.`,
 				return err
 			}
 			var out struct {
-				Webhook webhooks.Webhook `json:"webhook"`
-				Secret  string           `json:"secret"`
+				Webhook webhook `json:"webhook"`
+				Secret  string  `json:"secret"`
 			}
 			if err := c.do(cmd.Context(), http.MethodPost, "/v1/webhooks/"+url.PathEscape(h.ID)+"/rotate-secret", nil, struct{}{}, &out); err != nil {
 				return err
@@ -482,7 +481,7 @@ locally with kild webhooks listen.`,
 			if ok, err := confirm("secret", "Show the signing secret of "+h.Name+"? Whoever sees it can forge deliveries.", false); err != nil || !ok {
 				return err
 			}
-			var out webhooks.WebhookSecrets
+			var out webhookSecrets
 			if err := c.do(cmd.Context(), http.MethodPost, "/v1/webhooks/"+url.PathEscape(h.ID)+"/reveal-secret", url.Values{"confirm": {"true"}}, struct{}{}, &out); err != nil {
 				return err
 			}
@@ -516,7 +515,7 @@ locally with kild webhooks listen.`,
 	root.AddCommand(cli(clientFlags(hooks)))
 }
 
-func lastErr(d webhooks.WebhookDelivery) string {
+func lastErr(d webhookDelivery) string {
 	if n := len(d.Attempts); n > 0 {
 		return d.Attempts[n-1].Error
 	}
@@ -528,7 +527,7 @@ func toggleWebhook(cmd *cobra.Command, project, arg, action string, body any) er
 	if err != nil {
 		return err
 	}
-	var out webhooks.Webhook
+	var out webhook
 	if err := c.do(cmd.Context(), http.MethodPost, "/v1/webhooks/"+url.PathEscape(h.ID)+"/"+action, nil, body, &out); err != nil {
 		return err
 	}

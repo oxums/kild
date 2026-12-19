@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 // P3 function runners (D13): f/deno and f/workerd run isolates from the

@@ -10,7 +10,6 @@ import (
 
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/secrets"
-	"github.com/lu2000luk/kild/core/store"
 )
 
 // ---- sealed values ----
@@ -83,15 +82,15 @@ func OpenDocument(ctx context.Context, open Opener, doc *domain.Document) *domai
 // in the KILD_ prefix Kild reserves.
 func ValidateName(name string) error {
 	if name == "" || len(name) > 255 {
-		return fmt.Errorf("%w: variable name %q must be 1 to 255 characters", store.ErrInvalid, name)
+		return fmt.Errorf("%w: variable name %q must be 1 to 255 characters", domain.ErrInvalid, name)
 	}
 	for i, c := range name {
 		if ok := c == '_' || c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || i > 0 && c >= '0' && c <= '9'; !ok {
-			return fmt.Errorf("%w: variable name %q may only use letters, digits and _ and must not start with a digit", store.ErrInvalid, name)
+			return fmt.Errorf("%w: variable name %q may only use letters, digits and _ and must not start with a digit", domain.ErrInvalid, name)
 		}
 	}
 	if name == "KILD" || strings.HasPrefix(name, "KILD_") {
-		return fmt.Errorf("%w: %s: names starting with KILD_ are reserved for the variables Kild provides; pick another name", store.ErrInvalid, name)
+		return fmt.Errorf("%w: %s: names starting with KILD_ are reserved for the variables Kild provides; pick another name", domain.ErrInvalid, name)
 	}
 	return nil
 }
@@ -137,11 +136,11 @@ func callFunction(r Ref) (string, error) {
 	case "secret":
 		n, err := strconv.Atoi(arg(0, "32"))
 		if err != nil || n < 1 || n > 4096 {
-			return "", fmt.Errorf("%w: ${{ %s }}: length must be a number from 1 to 4096", store.ErrInvalid, r.Raw)
+			return "", fmt.Errorf("%w: ${{ %s }}: length must be a number from 1 to 4096", domain.ErrInvalid, r.Raw)
 		}
 		alpha := []rune(arg(1, defaultAlphabet))
 		if len(alpha) < 2 {
-			return "", fmt.Errorf("%w: ${{ %s }}: the alphabet needs at least 2 characters", store.ErrInvalid, r.Raw)
+			return "", fmt.Errorf("%w: ${{ %s }}: the alphabet needs at least 2 characters", domain.ErrInvalid, r.Raw)
 		}
 		out := make([]rune, n)
 		for i := range out {
@@ -152,11 +151,11 @@ func callFunction(r Ref) (string, error) {
 		lo, err1 := strconv.ParseInt(arg(0, ""), 10, 64)
 		hi, err2 := strconv.ParseInt(arg(1, ""), 10, 64)
 		if err1 != nil || err2 != nil || hi < lo {
-			return "", fmt.Errorf("%w: ${{ %s }}: write randomInt(min, max) with whole numbers, min ≤ max", store.ErrInvalid, r.Raw)
+			return "", fmt.Errorf("%w: ${{ %s }}: write randomInt(min, max) with whole numbers, min ≤ max", domain.ErrInvalid, r.Raw)
 		}
 		return strconv.FormatInt(lo+randInt(hi-lo+1), 10), nil
 	}
-	return "", fmt.Errorf("%w: ${{ %s }}: unknown function %s; the functions are secret(length, alphabet) and randomInt(min, max)", store.ErrInvalid, r.Raw, r.Func)
+	return "", fmt.Errorf("%w: ${{ %s }}: unknown function %s; the functions are secret(length, alphabet) and randomInt(min, max)", domain.ErrInvalid, r.Raw, r.Func)
 }
 
 func randInt(n int64) int64 {
@@ -201,7 +200,7 @@ func Resolve(ctx context.Context, in Input) (*Resolved, error) {
 	d := in.Doc
 	r := d.Resources[in.ResourceID]
 	if r == nil {
-		return nil, fmt.Errorf("resource %s: %w", in.ResourceID, store.ErrNotFound)
+		return nil, fmt.Errorf("resource %s: %w", in.ResourceID, domain.ErrNotFound)
 	}
 	ev := &evaluator{ctx: ctx, in: in, res: NewResolver(d), memo: map[string]value{}, onStack: map[string]bool{}, platform: map[string]map[string]string{}}
 	out := &Resolved{Build: map[string]string{}, Run: map[string]string{}, Secret: map[string]bool{}}
@@ -305,7 +304,7 @@ func (e *evaluator) eval(node string) (value, error) {
 			}
 		}
 		return value{}, fmt.Errorf("%w: variable references form a cycle: %s → %s; change one of these values so it no longer refers back",
-			store.ErrInvalid, strings.Join(path, " → "), e.res.Label(node))
+			domain.ErrInvalid, strings.Join(path, " → "), e.res.Label(node))
 	}
 	owner, key, _ := strings.Cut(node, "/")
 	var raw domain.Variable

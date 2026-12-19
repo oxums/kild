@@ -17,7 +17,6 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/doctor"
 )
@@ -83,7 +82,7 @@ func runDoctor(cmd *cobra.Command, dataDir, domain, bundle string, remote bool, 
 	runLocal := func(text string) doctor.Report {
 		sp := stderr.spin("check", text)
 		defer sp.end(gNone, "")
-		return doctor.Default().Run(ctx, doctor.Options{DataDir: dataDir, Groups: localGroups, Domain: domain, Limits: doctor.LimitsFrom(cfg), AgentStateDir: agent.StateDir(cfg)})
+		return doctor.Default().Run(ctx, doctor.Options{DataDir: dataDir, Groups: localGroups, Domain: domain, Limits: doctor.LimitsFrom(cfg), AgentStateDir: agentStateDir(cfg)})
 	}
 	local := runLocal("Checking this computer…")
 	out := map[string]any{"local": local}

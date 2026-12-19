@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 // P3 runtime components (D90, D92): c/gvisor (gVisor sandboxes with

@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lu2000luk/kild/core/router"
-	"github.com/lu2000luk/kild/core/router/edge"
 )
 
 // Router commands (P2b, core/router): maintenance mode, uploaded
@@ -252,7 +251,7 @@ func init() {
 			if err != nil {
 				return err
 			}
-			var list []edge.Certificate
+			var list []certificate
 			if err := c.do(cmd.Context(), http.MethodGet, "/v1/projects/"+url.PathEscape(pid)+"/certificates", nil, nil, &list); err != nil {
 				return err
 			}
@@ -310,7 +309,7 @@ func init() {
 				return &cliError{What: "No certificate given", Why: "upload needs the PEM chain, your certificate first.", Fix: "Pass it with --cert:", Cmd: "kild certs upload --cert fullchain.pem --key key.pem", Code: "usage"}
 			}
 			body := map[string]string{"name": name, "certificate": cert, "privateKey": key}
-			var out edge.Certificate
+			var out certificate
 			if replace != "" {
 				err = c.do(cmd.Context(), http.MethodPut, "/v1/certificates/"+url.PathEscape(replace), nil, body, &out)
 			} else {
@@ -349,7 +348,7 @@ func init() {
 			if err != nil {
 				return err
 			}
-			var out edge.Certificate
+			var out certificate
 			if err := c.do(cmd.Context(), http.MethodPost, "/v1/projects/"+url.PathEscape(pid)+"/certificates/requests", nil,
 				map[string]any{"hosts": args, "keyType": keyType, "name": name}, &out); err != nil {
 				return err

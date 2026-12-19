@@ -184,6 +184,7 @@ lint: lint-go lint-proto lint-web
 lint-go:
     go vet ./...
     golangci-lint run ./...
+    sh scripts/check-usercli.sh # the slim CLI build links no server code (D175)
 
 # buf lint and buf format check
 [group('lint')]

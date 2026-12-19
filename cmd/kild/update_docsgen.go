@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 // gen-docs writes the generated reference pages of the docs site (site/): one

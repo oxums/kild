@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 // The networking components (OXU-634), built in so the server and

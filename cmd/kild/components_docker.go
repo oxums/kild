@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 // c/docker (D49): the optional Docker / Podman container backend, compiled in

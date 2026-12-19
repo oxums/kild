@@ -18,7 +18,6 @@ import (
 	"strings"
 
 	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/store"
 )
 
 // Variable references (docs/11-platform-core.md "Variables"): parsing
@@ -286,7 +285,7 @@ func CheckCycles(draft *domain.Document, resID string, edits map[string]*string)
 		r.Variables[k] = cur
 	}
 	if path := Cycle(d); path != nil {
-		return fmt.Errorf("%w: variable references form a cycle: %s", store.ErrInvalid, strings.Join(path, " → "))
+		return fmt.Errorf("%w: variable references form a cycle: %s", domain.ErrInvalid, strings.Join(path, " → "))
 	}
 	return nil
 }

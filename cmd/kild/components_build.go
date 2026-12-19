@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 // Build and source components (docs/21-p1-build.md), compiled in.

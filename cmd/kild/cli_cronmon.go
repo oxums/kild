@@ -7,15 +7,12 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-
-	"github.com/lu2000luk/kild/core/api"
-	"github.com/lu2000luk/kild/core/monitors"
 )
 
 // Cron monitoring commands (P2b): a cron monitor's runs and its ping URL.
-func addCronMonitorCLI(mons *cobra.Command, resolve func(*cobra.Command, string) (*apiClient, string, *monitors.Monitor, error),
-	path func(string, *monitors.Monitor, string) string) {
-	cronOnly := func(m *monitors.Monitor) error {
+func addCronMonitorCLI(mons *cobra.Command, resolve func(*cobra.Command, string) (*apiClient, string, *monitor, error),
+	path func(string, *monitor, string) string) {
+	cronOnly := func(m *monitor) error {
 		if m.Kind != "cron" {
 			return &cliError{What: m.Name + " is a " + m.Kind + " monitor", Why: "Only cron monitors watch runs.", Fix: "List the cron monitors with:", Cmd: "kild monitors", Code: "usage"}
 		}
@@ -30,7 +27,7 @@ func addCronMonitorCLI(mons *cobra.Command, resolve func(*cobra.Command, string)
 			if err := cronOnly(m); err != nil {
 				return err
 			}
-			var v api.CronMonitorView
+			var v cronMonitorView
 			if err := c.do(cmd.Context(), http.MethodGet, path(pid, m, "/cron"), nil, nil, &v); err != nil {
 				return err
 			}
@@ -82,7 +79,7 @@ func addCronMonitorCLI(mons *cobra.Command, resolve func(*cobra.Command, string)
 			if err := cronOnly(m); err != nil {
 				return err
 			}
-			var v api.CronMonitorView
+			var v cronMonitorView
 			method, rest := http.MethodGet, "/cron"
 			if rotate {
 				ok, err := mustConfirm("Rotate", "The old ping URL of "+m.Name+" stops working at once; every job calling it must be updated.", "kild monitors ping-url \""+m.Name+"\" --rotate")

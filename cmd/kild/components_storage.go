@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 // Bucket storage components (docs/24-p2-storage.md), compiled in.

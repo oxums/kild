@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-
-	"github.com/lu2000luk/kild/core/monitors"
 )
 
 type cliTrace struct {
@@ -249,16 +247,16 @@ OTLP port is behind a proxy.`,
 
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-func alertGlyph(st *monitors.AlertState) glyph {
+func alertGlyph(st *alertState) glyph {
 	if st == nil {
 		return gInfo
 	}
 	switch st.State {
-	case monitors.StateFiring, monitors.StateResolving:
+	case alertFiring, alertResolving:
 		return gFail
-	case monitors.StatePending:
+	case alertPending:
 		return gWarn
-	case monitors.StatePaused:
+	case alertPaused:
 		return gNone
 	}
 	return gOK
@@ -282,7 +280,7 @@ dashboard or through POST /v1/projects/{id}/monitors.`,
   kild monitors history "API errors"`,
 		Args: cobra.NoArgs,
 	}
-	list := func(cmd *cobra.Command) (*apiClient, string, []*monitors.Monitor, error) {
+	list := func(cmd *cobra.Command) (*apiClient, string, []*monitor, error) {
 		c, err := newClient(cmd, true)
 		if err != nil {
 			return nil, "", nil, err
@@ -291,19 +289,19 @@ dashboard or through POST /v1/projects/{id}/monitors.`,
 		if err != nil {
 			return nil, "", nil, err
 		}
-		var out struct{ Items []*monitors.Monitor }
+		var out struct{ Items []*monitor }
 		err = c.do(cmd.Context(), http.MethodGet, "/v1/projects/"+url.PathEscape(pid)+"/monitors", nil, nil, &out)
 		return c, pid, out.Items, err
 	}
-	resolve := func(cmd *cobra.Command, arg string) (*apiClient, string, *monitors.Monitor, error) {
+	resolve := func(cmd *cobra.Command, arg string) (*apiClient, string, *monitor, error) {
 		c, pid, ms, err := list(cmd)
 		if err != nil {
 			return nil, "", nil, err
 		}
-		m, err := match("monitor", arg, ms, func(m *monitors.Monitor) string { return m.ID }, func(m *monitors.Monitor) string { return m.Name })
+		m, err := match("monitor", arg, ms, func(m *monitor) string { return m.ID }, func(m *monitor) string { return m.Name })
 		return c, pid, m, err
 	}
-	path := func(pid string, m *monitors.Monitor, rest string) string {
+	path := func(pid string, m *monitor, rest string) string {
 		return "/v1/projects/" + url.PathEscape(pid) + "/monitors/" + url.PathEscape(m.ID) + rest
 	}
 	mons.RunE = func(cmd *cobra.Command, _ []string) error {
@@ -347,7 +345,7 @@ dashboard or through POST /v1/projects/{id}/monitors.`,
 						return &cliError{What: "Bad --for", Why: "It must be a positive duration.", Fix: "For example:", Cmd: "kild monitors silence \"" + m.Name + "\" --for 2h", Code: "usage"}
 					}
 				}
-				var st monitors.AlertState
+				var st alertState
 				if err := c.do(cmd.Context(), method, path(pid, m, rest), nil, b, &st); err != nil {
 					return err
 				}
@@ -377,7 +375,7 @@ dashboard or through POST /v1/projects/{id}/monitors.`,
 			if err != nil {
 				return err
 			}
-			var r monitors.CheckResult
+			var r checkResult
 			if err := c.do(cmd.Context(), http.MethodPost, path(pid, m, "/test"), nil, struct{}{}, &r); err != nil {
 				return err
 			}
@@ -401,7 +399,7 @@ dashboard or through POST /v1/projects/{id}/monitors.`,
 			if err != nil {
 				return err
 			}
-			var out struct{ Items []*monitors.AlertEvent }
+			var out struct{ Items []*alertEvent }
 			if err := c.do(cmd.Context(), http.MethodGet, path(pid, m, "/history"), url.Values{"limit": {"50"}}, nil, &out); err != nil {
 				return err
 			}

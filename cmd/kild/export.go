@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 // kild export / kild import: the whole instance in one encrypted file, and
@@ -479,19 +481,6 @@ func checkSum(got, want, where string) error {
 			Fix: "Download it again (" + where + " was removed).", Code: "checksum_mismatch"}
 	}
 	return nil
-}
-
-func humanBytes(n int64) string {
-	const unit = 1024
-	if n < unit {
-		return fmt.Sprintf("%d B", n)
-	}
-	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
-		div *= unit
-		exp++
-	}
-	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGTPE"[exp])
 }
 
 // ---- import ----

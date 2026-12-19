@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package main
 
 // Model providers (D105, D110): ai/openai (Responses API, or any

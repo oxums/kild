@@ -557,6 +557,7 @@ func (s *Server) registerFunctionEditor() {
 				}
 			}
 			c.Context["functionId"], c.Context["functionName"] = in.ID, r.Name
+			c.Coding = true // editing code: the coding tasks' provider, model and effort (ai.coding.*)
 			conv, err := s.aiState().assistant.Send(ctx, c)
 			if conv == nil {
 				return nil, s.fail(err)

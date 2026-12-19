@@ -1,4 +1,4 @@
-/* The Kild webviews (Test, Ask agent). They look like VS Code itself
+/* The Kild webviews (the Test view, the Kild Agent tab). They look like VS Code itself
  * (code.visualstudio.com/api/ux-guidelines/webviews: "Ensure all elements in
  * the view are themeable"): every colour is a --vscode-* theme variable, rows
  * are 22–26 px, no boxed sections, codicon-sized glyphs. Motion: springs for
@@ -95,24 +95,143 @@ pre { margin: 0; padding: 6px 8px; border-radius: 3px; background: var(--code-bg
 .build pre.log { margin-top: 4px; max-height: 160px; font-size: 11px; color: var(--muted); }
 @keyframes rise { from { opacity: 0; transform: translateY(3px); } }
 
-/* Ask agent. */
-.msgs { display: grid; gap: 6px; padding-bottom: 6px; }
-.msg { padding: 4px 8px; border-radius: 4px; white-space: pre-wrap; word-break: break-word; animation: rise 360ms var(--spring) both; }
-.msg.user { justify-self: end; max-width: 90%; background: var(--vscode-input-background); }
-.msg.assistant { padding-left: 0; }
-.empty { padding: 2px 0 4px; }
-.thinking { display: flex; align-items: center; gap: 6px; height: 22px; color: var(--muted); }
+/* The Kild Agent tab: a chat (ideas from Kilo Code's VS Code chat). Header,
+ * a scrolling log, the composer pinned below. New rows spring in once (keyed
+ * rendering in agent.ts), hover actions fade in over the row without moving
+ * it, and everything that appears or goes uses transform and opacity. */
+body[data-view="agent"] { padding: 0; height: 100vh; overflow: hidden; display: flex; flex-direction: column; --bg: var(--vscode-editor-background); --fg: var(--vscode-editor-foreground, var(--vscode-foreground)); }
+body[data-view="agent"] #app { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+body[data-view="agent"] .boot { padding: 16px; }
+.chat-head { display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 12px 0 16px; border-bottom: 1px solid var(--vscode-editorGroupHeader-tabsBorder, var(--vscode-widget-border, transparent)); flex-shrink: 0; }
+.head-ico { width: 18px; height: 18px; color: var(--vscode-textLink-foreground); flex-shrink: 0; }
+.head-ico svg { width: 18px; height: 18px; }
+.head-text { line-height: 1.25; }
+.head-title { font-weight: 600; }
+.head-sub { font-size: 11px; }
+.chat-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; padding: 16px 0 8px; scrollbar-gutter: stable; }
+.chat-list, .welcome, .thinking-row, .composer-wrap { width: 100%; max-width: 760px; margin: 0 auto; padding-left: 20px; padding-right: 20px; }
+.chat-list { display: grid; gap: 14px; }
+.chat-row { position: relative; }
+.chat-row.enter { animation: pop 520ms var(--spring) both; }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+
+/* The user's request: a bubble on the right, its context chips under it. */
+.row-user { display: grid; justify-items: end; gap: 4px; }
+.bubble { max-width: min(85%, 560px); padding: 8px 12px; border-radius: 14px 14px 4px 14px; background: color-mix(in srgb, var(--vscode-button-background) 16%, var(--vscode-input-background)); border: 1px solid color-mix(in srgb, var(--vscode-button-background) 22%, transparent); white-space: pre-wrap; word-break: break-word; }
+.row-user .acts { position: absolute; right: 0; bottom: -20px; }
+.msg-chips { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 85%; }
+
+/* The agent's answer: full width, Markdown. */
+.answer { word-break: break-word; }
+.answer > :first-child { margin-top: 0; }
+.answer > :last-child { margin-bottom: 0; }
+.answer p, .answer ul, .answer ol { margin: 0 0 8px; }
+.answer ul, .answer ol { padding-left: 20px; }
+.answer li + li { margin-top: 2px; }
+.answer .h { font-weight: 600; margin-top: 12px; }
+.answer code, .answer .code { font-family: var(--vscode-editor-font-family); font-size: 0.92em; padding: 1px 4px; border-radius: 4px; background: var(--code-bg); }
+.answer .file-link { appearance: none; border: 0; cursor: pointer; color: var(--vscode-textLink-foreground); }
+.answer .file-link:hover { text-decoration: underline; }
+.answer a { color: var(--vscode-textLink-foreground); }
+.answer pre.code-block { margin: 0 0 8px; padding: 8px 10px; border-radius: 6px; max-height: 360px; font-family: var(--vscode-editor-font-family); font-size: var(--vscode-editor-font-size, 12px); border: 1px solid var(--vscode-widget-border, transparent); }
+.answer pre.code-block code { padding: 0; background: none; font-size: inherit; }
+.row-assistant .acts { position: absolute; left: -4px; bottom: -20px; }
+
+/* Hover actions: fade in over the gap below the row, never pushing anything. */
+.acts { display: flex; gap: 2px; opacity: 0; transform: translateY(-2px); transition: opacity 150ms var(--ease-out), transform 200ms var(--ease-out); pointer-events: none; }
+.chat-row:hover .acts, .chat-row:focus-within .acts { opacity: 1; transform: none; pointer-events: auto; }
+.acts .icon { width: 20px; height: 20px; color: var(--muted); }
+.acts .icon.done { color: var(--ok); }
+@media (hover: none) { .acts { opacity: 1; transform: none; pointer-events: auto; } }
+
+/* What an answer changed: a card of files with +/- counts, Review and Undo. */
+.changes { margin-top: 8px; border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border, transparent)); border-radius: 8px; overflow: hidden; background: color-mix(in srgb, var(--vscode-editorWidget-background, var(--bg)) 60%, transparent); }
+.changes-head { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 6px 0 10px; font-size: 12px; border-bottom: 1px solid var(--vscode-widget-border, transparent); }
+.changes.undone { opacity: 0.6; }
+.changes.undone .change .mono { text-decoration: line-through; }
+.change { appearance: none; border: 0; background: transparent; width: 100%; display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px; cursor: pointer; text-align: left; font-size: 12px; }
+.change:hover { background: var(--hover); }
+.change:active { background: var(--vscode-list-activeSelectionBackground, var(--hover)); }
+.kind { width: 14px; text-align: center; font-weight: 600; font-size: 11px; }
+.k-modified { color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--warn)); }
+.k-added { color: var(--vscode-gitDecoration-addedResourceForeground, var(--ok)); }
+.k-deleted { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--bad)); }
+.add { color: var(--vscode-gitDecoration-addedResourceForeground, var(--ok)); font-variant-numeric: tabular-nums; }
+.del { color: var(--vscode-gitDecoration-deletedResourceForeground, var(--bad)); font-variant-numeric: tabular-nums; }
+
+/* A request that failed: what happened, Try again, and the setting when it is the model's. */
+.row-error { display: flex; gap: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); background: var(--vscode-inputValidation-errorBackground, color-mix(in srgb, var(--bad) 10%, transparent)); white-space: pre-wrap; word-break: break-word; }
+.row-error > .gl { width: 16px; height: 16px; color: var(--bad); flex-shrink: 0; margin-top: 1px; }
+.err-acts { display: flex; gap: 6px; margin-top: 6px; }
+.btn.small { height: 22px; padding: 0 8px; font-size: 12px; border-radius: 4px; }
+
+/* Thinking: stays in the layout and fades, so the list does not jump when it shows. */
+.thinking-row { display: flex; align-items: center; gap: 8px; height: 28px; margin-top: 10px; color: var(--muted); opacity: 0; transform: translateY(4px); transition: opacity 200ms var(--ease-out), transform 400ms var(--spring); visibility: hidden; }
+.thinking-row.on { opacity: 1; transform: none; visibility: visible; }
+.thinking-row .tab { font-size: 11px; }
+
+/* Welcome: what to ask, suggestions and recent conversations. */
+.welcome { display: grid; justify-items: center; text-align: center; gap: 8px; padding-top: max(24px, 12vh); animation: pop 600ms var(--spring) both; }
+.welcome-ico { width: 36px; height: 36px; color: var(--vscode-textLink-foreground); animation: float 3.2s ease-in-out infinite; }
+.welcome-ico svg { width: 36px; height: 36px; }
+@keyframes float { 50% { transform: translateY(-3px) rotate(6deg); } }
+.welcome-title { font-size: 15px; font-weight: 600; }
+.welcome-sub { max-width: 440px; }
+.suggest { display: grid; gap: 6px; width: min(100%, 440px); margin-top: 10px; }
+.suggestion { appearance: none; text-align: left; padding: 8px 12px; border-radius: 10px; cursor: pointer; border: 1px solid var(--vscode-widget-border, var(--vscode-input-border, transparent)); background: var(--vscode-input-background); animation: pop 520ms var(--spring) both; animation-delay: calc(var(--i) * 50ms + 80ms); transition: transform 160ms var(--ease-out), border-color 150ms var(--ease-out); }
+.suggestion:hover { border-color: var(--vscode-focusBorder); }
+.suggestion:active { transform: scale(0.98); }
+.recent { width: min(100%, 440px); margin-top: 12px; text-align: left; }
+.recent-row { appearance: none; border: 0; background: transparent; display: flex; gap: 8px; width: 100%; height: 26px; align-items: center; padding: 0 8px; border-radius: 6px; cursor: pointer; }
+.recent-row:hover { background: var(--hover); }
+.linkish { appearance: none; border: 0; background: transparent; color: var(--vscode-textLink-foreground); cursor: pointer; padding: 4px 8px; font-size: 12px; }
+
+/* Jump to the latest: springs up when you scroll away from the bottom. */
+.jump { position: absolute; right: 24px; bottom: 120px; z-index: 2; width: 28px; height: 28px; border-radius: 14px; display: grid; place-items: center; cursor: pointer; border: 1px solid var(--vscode-widget-border, transparent); background: var(--vscode-editorWidget-background, var(--bg)); color: var(--fg); box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.3)); opacity: 0; transform: translateY(8px) scale(0.9); pointer-events: none; transition: opacity 150ms var(--ease-out), transform 420ms var(--spring); }
+.jump.on { opacity: 1; transform: none; pointer-events: auto; }
+.jump svg { width: 14px; height: 14px; }
+
+/* The composer: chips, the text, then the model and Send. */
+.composer-wrap { flex-shrink: 0; padding-top: 4px; padding-bottom: 14px; }
+.banner { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 8px 6px 10px; border-radius: 8px; font-size: 12px; border: 1px solid color-mix(in srgb, var(--warn) 50%, transparent); background: var(--vscode-inputValidation-warningBackground, color-mix(in srgb, var(--warn) 10%, transparent)); animation: pop 420ms var(--spring) both; }
+.banner > .gl { width: 14px; height: 14px; color: var(--warn); flex-shrink: 0; }
+.composer-box { border-radius: 12px; border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent)); background: var(--vscode-input-background); padding: 8px 8px 6px 12px; cursor: text; transition: border-color 150ms var(--ease-out), box-shadow 200ms var(--ease-out); }
+.composer-box:focus-within { border-color: var(--vscode-focusBorder); box-shadow: 0 0 0 1px var(--vscode-focusBorder); }
+.composer-box textarea { display: block; width: 100%; min-height: 22px; max-height: 40vh; resize: none; border: 0; outline: 0; padding: 2px 0; background: transparent; color: var(--vscode-input-foreground); line-height: 1.45; }
+.composer-box textarea:focus { outline: 0; }
+.composer-box textarea::placeholder { color: var(--vscode-input-placeholderForeground); }
+.composer-foot { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.hint { font-size: 11px; white-space: nowrap; }
+.model { appearance: none; border: 0; background: transparent; display: inline-flex; align-items: center; gap: 6px; max-width: 55%; height: 22px; padding: 0 8px 0 6px; border-radius: 11px; cursor: pointer; color: var(--muted); font-size: 12px; transition: background 150ms var(--ease-out); }
+.model:hover { background: var(--hover); color: var(--fg); }
+.model .dot { width: 6px; height: 6px; border-radius: 3px; background: var(--ok); flex-shrink: 0; }
+.model.bad { color: var(--warn); }
+.model.bad .dot { background: var(--warn); }
+.send { appearance: none; position: relative; width: 26px; height: 26px; border-radius: 13px; border: 0; display: grid; place-items: center; cursor: pointer; background: var(--vscode-button-background); color: var(--vscode-button-foreground); transition: transform 300ms var(--spring), opacity 150ms var(--ease-out), background 150ms var(--ease-out); }
+.send:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
+.send:active:not(:disabled) { transform: scale(0.9); }
+.send:disabled { opacity: 0.35; cursor: default; }
+.send.busy:disabled { opacity: 1; }
+.send .gl, .send .spin { grid-area: 1 / 1; display: grid; place-items: center; transition: opacity 150ms var(--ease-out), transform 300ms var(--spring); }
+.send .gl svg { width: 14px; height: 14px; }
+.send .spin { opacity: 0; transform: scale(0.6); }
+.send.busy .gl { opacity: 0; transform: scale(0.6); }
+.send.busy .spin { opacity: 1; transform: none; }
+
+/* Context chips: a file or lines of it; click opens, x removes. */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+.chip { display: inline-flex; align-items: center; max-width: 260px; height: 22px; border-radius: 6px; background: var(--vscode-badge-background); color: var(--vscode-badge-foreground); animation: pop 420ms var(--spring) both; animation-delay: calc(var(--i, 0) * 30ms); }
+.chip.small { appearance: none; border: 0; cursor: pointer; height: 20px; padding: 0 6px; gap: 4px; font-size: 11px; background: color-mix(in srgb, var(--vscode-badge-background) 70%, transparent); animation: none; }
+.chip-main { appearance: none; border: 0; background: transparent; display: inline-flex; align-items: center; gap: 4px; min-width: 0; height: 100%; padding: 0 2px 0 6px; cursor: pointer; font-size: 12px; font-family: var(--vscode-editor-font-family); }
+.chip .gl, .chip-main .gl { width: 12px; height: 12px; flex-shrink: 0; display: grid; }
+.chip .gl svg { width: 12px; height: 12px; }
+.chip-x { appearance: none; border: 0; background: transparent; width: 18px; height: 18px; margin-right: 2px; border-radius: 4px; display: grid; place-items: center; cursor: pointer; opacity: 0.7; }
+.chip-x:hover { opacity: 1; background: color-mix(in srgb, currentColor 15%, transparent); }
+.chip-x svg { width: 10px; height: 10px; }
 .glimmer { background: linear-gradient(90deg, var(--muted) 35%, var(--fg) 50%, var(--muted) 65%) 0 0 / 200% 100%; /* 200%: the -100%..100% sweep then moves exactly one tile, so it loops seamlessly */ background-clip: text; -webkit-background-clip: text; color: transparent; animation: glimmer 1800ms linear infinite; }
 @keyframes glimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-.done { display: flex; align-items: center; gap: 6px; min-height: 26px; }
-.done .gl svg { width: 14px; height: 14px; }
-.files { display: flex; flex-wrap: wrap; gap: 4px; }
-.file { appearance: none; border: 0; background: transparent; color: var(--vscode-textLink-foreground); padding: 0 2px; cursor: pointer; font-family: var(--vscode-editor-font-family); font-size: 12px; }
-.file:hover { text-decoration: underline; }
-.composer { position: sticky; bottom: 0; background: var(--bg); padding-top: 4px; }
-.composer .row { margin-top: 6px; }
 
-/* loading.dev spinners: classic (building), fill (network wait), umbra (the agent thinking). */
+/* loading.dev spinners: classic (building), fill (network wait). */
 .ld { width: 14px; height: 14px; flex-shrink: 0; display: inline-block; color: currentColor; }
 .ld-classic { position: relative; }
 .ld-classic i { position: absolute; top: calc(50% - 4%); left: calc(50% - 12%); width: 24%; height: 8%; background: currentColor; border-radius: 6px; transform: rotate(calc(var(--i) * 30deg)) translate(146%); animation: ld-fade 1200ms linear infinite; animation-delay: calc(1200ms * (var(--i) - 12) / 12); }
@@ -120,47 +239,54 @@ pre { margin: 0; padding: 6px 8px; border-radius: 3px; background: var(--code-bg
 @keyframes ld-fade { from { opacity: 1; } to { opacity: 0.15; } }
 .ld-fill .pie { animation: ld-sweep 1600ms cubic-bezier(0.65, 0, 0.35, 1) infinite; }
 @keyframes ld-sweep { 0% { stroke-dasharray: 0 100; stroke-dashoffset: 0; } 50% { stroke-dasharray: 100 100; stroke-dashoffset: 0; } 100% { stroke-dasharray: 100 100; stroke-dashoffset: -100; } }
-/* Umbra (loading.dev, MIT, loading-dev@0.4.0 src/pixels.ts): a 36-frame pixel film through a dot grid. */
-.ld-umbra { --ld-size: 16px; }
-.ld-umbra {
-  --ld-umbra-draw: calc(var(--ld-size, 20px) * 20 / 24);
+/* Pixel spinners (loading.dev, MIT): a film of frames through a dot grid, as in web/src/ui/ui.css. stencil: the agent thinking. */
+.ld-pix {
+  --ld-size: 16px;
+  --ld-pix-draw: calc(var(--ld-size) * var(--ld-pix-scale));
   display: inline-flex;
   flex: none;
   overflow: clip;
   align-items: center;
   justify-content: center;
   vertical-align: middle;
-  width: var(--ld-size, 20px);
-  height: var(--ld-size, 20px);
+  width: var(--ld-size);
+  height: var(--ld-size);
 }
-.ld-umbra-drawing {
-  --ld-edge: var(--ld-umbra-draw);
+.ld-pix-drawing {
+  --ld-edge: var(--ld-pix-draw);
   flex: none;
   overflow: hidden;
   width: var(--ld-edge);
   height: var(--ld-edge);
 }
 @supports (width: round(nearest, 1px, 1px)) {
-  .ld-umbra-drawing { --ld-edge: round(nearest, var(--ld-umbra-draw), 1px); }
+  .ld-pix-drawing { --ld-edge: round(nearest, var(--ld-pix-draw), 1px); }
 }
-.ld-umbra-drawing {
-  --ld-pitch: max(1px, var(--ld-edge) / 21);
+.ld-pix-drawing {
+  --ld-pitch: max(1px, var(--ld-edge) / var(--ld-pix-side));
   --ld-gap: clamp(0px, calc((var(--ld-pitch) - 1px) / 2), calc(var(--ld-pitch) / 4));
   --ld-dot: black calc(100% - var(--ld-gap) - 0.5px), transparent calc(100% - var(--ld-gap) + 0.5px);
   mask: linear-gradient(90deg, var(--ld-dot)), linear-gradient(var(--ld-dot));
   mask-size: var(--ld-pitch) var(--ld-pitch);
   mask-composite: intersect;
 }
-.ld-umbra-drawing > * {
+.ld-pix-drawing > * {
   display: block;
   background: currentColor;
-  height: 3600%;
+  height: calc(var(--ld-pix-count) * 100%);
   image-rendering: pixelated;
-  mask: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABUAAAL0CAMAAADUToyqAAAAElBMVEUAAAAAAAAAAAAAAAAAAAAAAADgKxmiAAAABnRSTlMAK016uP/psb/fAAAEwElEQVR4nO3a0XbbOAwEULzg/3+5Z3MsEZgZkKCkpHa2zotLwxA5V6LcxGbHw90NHv7fGIz78YgvvAbOH6wMw2nI0iAOx0GeQBqWlWkGOIq1uq81anEZs1lwPHmwyDf2Fkg0Vmp6pekbmmGJEJrU9I6m7+Uocnl3TZi18TzsL2imM00uravpqHmm2dZ0kz43NC1pcua1ZlyAjjJ2eUpTXxqoiWt5WNOf0PSVJka21Dz6hsR1iuJk/1hNb2oeL/hNza9nWdM3NccZVWjCpjHVDGygOanOp6a0NJOYT2m639B01rT809F00IQWwsdZ01eaKd7fq+l3NY9iASE0v2onmtRiV7Oo3dYcKDMd4R4PoeDk4BOacbij+Rrd17Spppeavta0pEmVQZMS1T58C+DaEeWHajpr2lzTU+pZE2L42qwrTcN4PX/MCAUNzdfB6mDpcPlJfufnadpMcxSvNc9auaEWmsJHab6OJjX5dFCaYksNzyeapjTLx7tonqPfp4kNCk2faUKtFGJNwTYWUdVanMHHaBprGmuSz3ENcQvYJIN4tpSa44Qw1syZn5owzJGuNLFvetvf18RyrYnhXtLkFnuakGS8DGO1ZEua4WDCyM8aagCVUlNXigOJxy1Ne0LT5po+17S2JuaoNGPftMqmZtp+oa8wSlGmk5e6MhwP3da0O5o0WMTrhuvF1Ekz751zzeyjhJqaR99AsJoBDLBmtfmqfeEdNflqu6RpTU2qFEJXNde7g4yy7Dl3K0Y3NfNWgnfCC5qh/0JThWHSSGa51ITVOR+M+tLacAb+BprsU2tOq69q0t5ZanK8KqE82tcszyjLXWltpoZlODTXu5rGy7qvSTmiz1yzl/qPaPJ8aQZFDrWmDqH68LyhiftQce44r7c8J7GNajC9Z3VT39cU17y4H8u16WVwYp+v2bhjNe9Da80k1LtvDjg0uqDpvIje54fAIDX9IU1ba0I6MN225vIz4rYm972gKc7VLU185KzamlXmbc1jfhwshptfPP9R5mjn3vF6KuKlvvR5kq+h0ffC/zelpuML9pCmumAf05z9OYcD2NPEbTKmno5daKarnvpONcUO4WL/nP/GEDVH91+gCVsqvyM/mdunY5eaZlpzXFjQ9wc08ffK3OKIu9BUcN+qSS/kLEXFLc1RTRM6N07eP9PBwt1+qulCs/rbzD/NtWZ4p1M1CIGmK0284oyuz6HpQtO3NP03aaaw8SrSQrHBqpY1z0MrTf4Au/juQT4phxBp5hZrzdHC3lOTIvW5JlVarFaar8jC+5SmSc04mA9eaJ6DcbfNmuGa5xagGS5DamH2TpqcZ6WpKvvfVUua5zB3TanHHQK+uXVHM3+dcK7p/yvN6nukqhSuZDodDDU9aYpv4kkKoWkg9Bs01eBYMxmloKea2d7ZqK9JkVmKF6uTDmvmw6GmDaCF5glHh2MfqWk/p6kS0prQYFMT9uWuJl2wMoG0rT6naW+sKQq7mmUlLW6imfblvqY1NS1oivl2NPNWINe20DTUxFV+p2aRkNCcZ9nXHNeb7sq1tqFpWVMWLzRpDnc1RZSl5p2/Vq+N4mA5L63JGGlf/i7NqjZrWqJYzVdomswhHvaiJholtz8GMof2AAr53QAAAABJRU5ErkJggg==") center / 100% 100% no-repeat;
-  animation: ld-umbra-advance 2900ms steps(36) infinite;
+  mask: var(--ld-pix-film) center / 100% 100% no-repeat;
+  animation: ld-pix-advance var(--ld-pix-dur) steps(var(--ld-pix-count)) infinite;
 }
-@keyframes ld-umbra-advance {
+@keyframes ld-pix-advance {
   to { transform: translateY(-100%); }
+}
+.ld-stencil {
+  --ld-pix-scale: calc(21 / 24);
+  --ld-pix-side: 21;
+  --ld-pix-count: 48;
+  --ld-pix-dur: 2150ms;
+  --ld-pix-film: url("data:image/png;base64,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");
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

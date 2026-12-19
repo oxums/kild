@@ -100,6 +100,15 @@ export interface DevCopy {
 export interface ConversationItem {
   role: "user" | "assistant";
   text: string;
+  /** The model id that served an answer, as the provider reported it. */
+  model?: string;
+}
+/** The provider, model and effort coding tasks use here (ai.coding.*), or why none resolves. */
+export interface AISelection {
+  provider?: string;
+  model?: string;
+  effort?: string;
+  problem?: string;
 }
 export interface AgentResult {
   conversation: { id: string; title: string; items?: ConversationItem[] | null };
@@ -185,6 +194,10 @@ export class Api {
   devStop = () => this.req<unknown>("DELETE", `${this.base}/workcopy/dev`);
   devLogs = (after: number) => this.req<{ lines: LogLine[] | null; nextSeq: number | string }>("GET", `${this.base}/workcopy/logs?after=${after}`);
   ask = (text: string, conversationId?: string, file?: string) => this.req<AgentResult>("POST", `${this.base}/workcopy/agent`, { text, conversationId, file });
+  /** Which provider and model the agent asks: it uses the coding tasks' choice (ai.coding.*). */
+  aiChoice = (envId: string) =>
+    this.req<{ coding: AISelection; items: { id: string; name: string; displayName: string }[] | null }>("GET", `/v1/ai/providers?environmentId=${encodeURIComponent(envId)}`);
+  settingsURL = (q: string) => `${this.server}/settings?q=${encodeURIComponent(q)}`;
   liveURL = (envId: string) => `${this.server}/v1/live/stream?topic=${encodeURIComponent(`env.${envId}`)}`;
   dashboardURL = (fn: FunctionView) => `${this.server}/p/${encodeURIComponent(fn.projectId)}/e/${encodeURIComponent(fn.environmentId)}?sel=${encodeURIComponent(fn.id)}&tab=code`;
 }

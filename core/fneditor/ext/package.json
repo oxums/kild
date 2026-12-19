@@ -12,6 +12,7 @@
   "browser": "./extension.js",
   "activationEvents": [
     "onFileSystem:kildfn",
+    "onWebviewPanel:kild.agent",
     "onStartupFinished"
   ],
   "contributes": {
@@ -60,6 +61,38 @@
           "type": "boolean",
           "default": true,
           "description": "Open a diff of what the assistant changed as soon as it is done."
+        },
+        "kild.agent.openIn": {
+          "type": "string",
+          "enum": [
+            "beside",
+            "active"
+          ],
+          "enumDescriptions": [
+            "Beside the code you are editing, so both stay in view.",
+            "In the editor group you are in, as another tab."
+          ],
+          "default": "beside",
+          "description": "Where the Kild Agent tab opens."
+        },
+        "kild.agent.sendOnEnter": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enter sends a request to the agent and Shift+Enter starts a new line. Off: Ctrl+Enter (Cmd+Enter) sends and Enter starts a new line."
+        },
+        "kild.agent.historyLimit": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0,
+          "maximum": 200,
+          "description": "How many past agent conversations this function keeps (New Conversation moves the current one there)."
+        },
+        "kild.agent.promptHistory": {
+          "type": "number",
+          "default": 50,
+          "minimum": 0,
+          "maximum": 500,
+          "description": "How many of your sent requests Up and Down recall in the agent's message box."
         },
         "kild.dev.pollInterval": {
           "type": "number",
@@ -225,6 +258,34 @@
         "icon": "$(add)"
       },
       {
+        "command": "kild.agent.history",
+        "title": "Past Agent Conversations…",
+        "category": "Kild",
+        "icon": "$(history)"
+      },
+      {
+        "command": "kild.agent.copyMessage",
+        "title": "Copy Message",
+        "category": "Kild"
+      },
+      {
+        "command": "kild.agent.editMessage",
+        "title": "Edit and Send Again",
+        "category": "Kild"
+      },
+      {
+        "command": "kild.agent.review",
+        "title": "Review the Agent's Changes",
+        "category": "Kild",
+        "icon": "$(diff-multiple)"
+      },
+      {
+        "command": "kild.agent.undo",
+        "title": "Undo the Agent's Edit…",
+        "category": "Kild",
+        "icon": "$(discard)"
+      },
+      {
         "command": "kild.cancelTest",
         "title": "Cancel Test",
         "category": "Kild",
@@ -247,6 +308,48 @@
           "command": "kild.deploy",
           "group": "navigation@3",
           "when": "resourceScheme == kildfn && kild.dirty"
+        },
+        {
+          "command": "kild.newConversation",
+          "group": "navigation@1",
+          "when": "activeWebviewPanelId == kild.agent"
+        },
+        {
+          "command": "kild.agent.history",
+          "group": "navigation@2",
+          "when": "activeWebviewPanelId == kild.agent"
+        }
+      ],
+      "webview/context": [
+        {
+          "command": "kild.agent.copyMessage",
+          "group": "1_message@1",
+          "when": "webviewId == kild.agent && webviewSection =~ /^(user|assistant)$/"
+        },
+        {
+          "command": "kild.agent.editMessage",
+          "group": "1_message@2",
+          "when": "webviewId == kild.agent && webviewSection == user"
+        },
+        {
+          "command": "kild.agent.review",
+          "group": "1_changes@1",
+          "when": "webviewId == kild.agent && webviewSection =~ /^changes/"
+        },
+        {
+          "command": "kild.agent.undo",
+          "group": "1_changes@2",
+          "when": "webviewId == kild.agent && webviewSection == changes-undo"
+        },
+        {
+          "command": "kild.newConversation",
+          "group": "2_conversation@1",
+          "when": "webviewId == kild.agent"
+        },
+        {
+          "command": "kild.agent.history",
+          "group": "2_conversation@2",
+          "when": "webviewId == kild.agent"
         }
       ],
       "editor/context": [
@@ -308,11 +411,6 @@
           "command": "kild.testDeployed",
           "group": "navigation@2",
           "when": "view == kild.test"
-        },
-        {
-          "command": "kild.newConversation",
-          "group": "navigation@1",
-          "when": "view == kild.agent"
         },
         {
           "command": "kild.refreshInvocations",
@@ -396,6 +494,14 @@
         {
           "command": "kild.cancelTest",
           "when": "kild.testing"
+        },
+        {
+          "command": "kild.agent.copyMessage",
+          "when": "false"
+        },
+        {
+          "command": "kild.agent.editMessage",
+          "when": "false"
         }
       ]
     },
@@ -438,13 +544,6 @@
           "id": "kild.test",
           "name": "Test",
           "icon": "$(beaker)",
-          "contextualTitle": "Kild"
-        },
-        {
-          "type": "webview",
-          "id": "kild.agent",
-          "name": "Ask Agent",
-          "icon": "$(sparkle)",
           "contextualTitle": "Kild"
         },
         {

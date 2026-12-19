@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { ago, applySettings, childrenOf, deploySummary, diffFiles, fileBytes, fileOf, filesUnder, isDev, SETTINGS, settingsText, withSettings, kindOf, parseDiag, parseMessages, prepend, relPath, serial, tunnelHint } from "./logic";
+import { agentPrompt, ago, applySettings, contextLabel, lineStats, remember, childrenOf, deploySummary, diffFiles, fileBytes, fileOf, filesUnder, isDev, SETTINGS, settingsText, withSettings, kindOf, parseDiag, parseMessages, prepend, relPath, serial, tunnelHint } from "./logic";
 
 const files = [
   { path: "index.ts", content: "a" },
@@ -135,4 +135,34 @@ test("tunnelHint", () => {
   expect(tunnelHint("http://10.0.0.5:7780")).toEqual({ command: "ssh -L 7780:localhost:7780 you@10.0.0.5", open: "http://localhost:7780" });
   expect(tunnelHint("http://kild.lan")).toEqual({ command: "ssh -L 8080:localhost:<Kild's port> you@kild.lan", open: "http://localhost:8080" });
   expect(tunnelHint("http://kild.lan:81").command).toBe("ssh -L 8080:localhost:81 you@kild.lan");
+});
+
+test("contextLabel", () => {
+  expect(contextLabel({ path: "a.ts" })).toBe("a.ts");
+  expect(contextLabel({ path: "a.ts", start: 4, end: 4 })).toBe("a.ts:4");
+  expect(contextLabel({ path: "lib/a.ts", start: 4, end: 9 })).toBe("lib/a.ts:4-9");
+});
+
+test("agentPrompt: selections follow the request; several files are named", () => {
+  expect(agentPrompt("  fix it ", [])).toBe("fix it");
+  expect(agentPrompt("fix it", [{ path: "a.ts" }])).toBe("fix it"); // one file goes as the file field
+  expect(agentPrompt("fix", [{ path: "a.ts", start: 2, end: 3, text: "x\ny" }])).toBe("fix\n\nThe lines I selected (a.ts:2-3):\nx\ny");
+  expect(agentPrompt("fix", [{ path: "a.ts" }, { path: "b.ts" }])).toBe("fix\n\nThe files I mean: a.ts, b.ts.");
+});
+
+test("lineStats", () => {
+  expect(lineStats("a\nb\nc", "a\nb\nc")).toEqual({ added: 0, removed: 0 });
+  expect(lineStats("a\nb\nc", "a\nB\nc")).toEqual({ added: 1, removed: 1 });
+  expect(lineStats("a\nc", "a\nb\nc")).toEqual({ added: 1, removed: 0 });
+  expect(lineStats(undefined, "x\ny")).toEqual({ added: 2, removed: 0 }); // a new file
+  expect(lineStats("x\ny\nz", undefined)).toEqual({ added: 0, removed: 3 }); // a deleted one
+  expect(lineStats("", "")).toEqual({ added: 0, removed: 0 });
+  expect(lineStats("}\n}\n", "}\nreturn\n}\n")).toEqual({ added: 1, removed: 0 }); // repeated lines are counted, not merged
+});
+
+test("remember: newest first, no duplicates, capped", () => {
+  const c = (id: string) => ({ id, title: id, at: 0, items: [] });
+  expect(remember([c("a"), c("b")], c("b"), 5).map((x) => x.id)).toEqual(["b", "a"]);
+  expect(remember([c("a"), c("b")], c("c"), 2).map((x) => x.id)).toEqual(["c", "a"]);
+  expect(remember([c("a")], c("c"), 0)).toEqual([]);
 });

@@ -469,8 +469,10 @@ type Chat struct {
 	Model       string
 	Inputs      []string
 	Chain       config.Chain
-	Tools       Tools
-	Emit        func(ai.LoopEvent)
+	// Coding asks the coding tasks' provider, model and effort (ai.coding.*), as the function editor's agent does.
+	Coding bool
+	Tools  Tools
+	Emit   func(ai.LoopEvent)
 	// Started is called once the conversation (new or loaded) is locked for this exchange.
 	Started func(c *Conversation)
 }
@@ -579,7 +581,7 @@ func (s *Service) Send(ctx context.Context, in Chat) (*Conversation, error) {
 			in.Emit(e)
 		}
 	}
-	loop := &ai.Loop{Chain: in.Chain, WorkspaceID: in.WorkspaceID, UserID: in.UserID, System: system, Tools: tools, Messages: msgs, Emit: emit,
+	loop := &ai.Loop{Chain: in.Chain, WorkspaceID: in.WorkspaceID, UserID: in.UserID, System: system, Tools: tools, Messages: msgs, Emit: emit, Coding: in.Coding,
 		Exec: func(ctx context.Context, call *aiv1.Block) (string, bool) {
 			if call.Name == ReadTool && hasLongText(c) {
 				return s.read(ctx, c, call.Input)

@@ -3,16 +3,20 @@
 //   - The Kild activity-bar container, native first (VS Code UX guidelines:
 //     tree views for data, webviews only where native UI can't do it):
 //     Changes (SCM-style: changed files → diff; Deploy, Review, Discard as
-//     view actions and a status-bar item), Test and Ask agent (webviews,
-//     panel.ts), Invocations (live; Replay, Copy as curl, Open logs) and the
+//     view actions and a status-bar item), Test (a webview, panel.ts),
+//     Invocations (live; Replay, Copy as curl, Open logs) and the
 //     development copy's Logs. Every action is also a command, an
 //     editor-title button or a context-menu entry.
+//   - The Kild Agent chat, an editor tab of its own (panel.ts AgentTab): Ask
+//     Agent opens it with the selection or file as context. It asks the
+//     coding tasks' model (ai.coding.*) and keeps its conversations per
+//     function in workspace state, so they survive closing the tab.
 import * as vscode from "vscode";
 import { Api, ApiError, type Invocation, type LogLine, type TestBody, type TestResult } from "./api";
 import { KildFS, SCHEME, Snapshots } from "./fs";
-import { ago, deploySummary, diffFiles, isDev, parseDiag, relPath, tunnelHint, withSettings } from "./logic";
-import { PanelProvider } from "./panel";
-import type { FromPanel, PanelState } from "./protocol";
+import { type AgentContext, agentPrompt, ago, deploySummary, diffFiles, isDev, lineStats, type PastConversation, parseDiag, relPath, remember, tunnelHint, withSettings } from "./logic";
+import { AgentTab, PanelProvider } from "./panel";
+import type { AgentItem, AgentState, ChangedFile, FromPanel, PanelState } from "./protocol";
 import { Session } from "./session";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -41,15 +45,33 @@ export async function activate(ctx: vscode.ExtensionContext) {
   );
 
   // ---- state the webviews show ----
+  // The agent's conversation and its past ones, per function, in workspace state: closing the tab or reloading keeps them.
+  type Saved = { conversation?: string; title?: string; items: AgentItem[]; history: PastConversation[] };
+  const agentKey = `kild.agent.${fnId}`;
+  const saved = ctx.workspaceState.get<Saved>(agentKey);
   const ui = {
     deploying: false,
     test: { busy: false, target: cfg.get<"development" | "deployed">("test.target", "development") } as PanelState["test"],
-    agent: { busy: false, items: [], changed: [], canUndo: false } as PanelState["agent"],
+    agent: {
+      busy: false,
+      since: undefined as number | undefined,
+      title: saved?.title,
+      items: (saved?.items ?? []).map(({ undo: _, ...i }) => i) as AgentItem[], // the undo snapshot is not kept
+      model: undefined as AgentState["model"],
+      history: saved?.history ?? [],
+    },
     logs: { busy: false, lines: [] } as PanelState["logs"],
-    conversation: undefined as string | undefined,
+    conversation: saved?.conversation,
     undo: undefined as { spec: import("./api").Spec; name: string } | undefined,
     logSeq: 0,
   };
+  const persist = () =>
+    void ctx.workspaceState.update(agentKey, {
+      conversation: ui.conversation,
+      title: ui.agent.title,
+      items: ui.agent.items.filter((i) => i.role !== "error"),
+      history: ui.agent.history,
+    } satisfies Saved);
   const state = (): PanelState => {
     const fn = s.fn;
     const wc = s.wc;
@@ -68,7 +90,17 @@ export async function activate(ctx: vscode.ExtensionContext) {
       check: { state: chk.state, errors: chk.result?.errors ?? [], warnings: chk.result?.warnings ?? [], error: chk.error },
       invocations: s.invocations.map((i) => ({ ...i, dev: isDev(i) })),
       test: ui.test,
-      agent: ui.agent,
+      agent: {
+        busy: ui.agent.busy,
+        since: ui.agent.since,
+        title: ui.agent.title,
+        items: ui.agent.items,
+        history: ui.agent.history.map((h) => ({ id: h.id, title: h.title, at: h.at, count: h.items.length })),
+        model: ui.agent.model,
+        files: s.files.map((f) => f.path),
+        sendOnEnter: vscode.workspace.getConfiguration("kild").get<boolean>("agent.sendOnEnter", true),
+        promptHistory: vscode.workspace.getConfiguration("kild").get<number>("agent.promptHistory", 50),
+      },
       logs: ui.logs,
       spinnerDelay: vscode.workspace.getConfiguration("kild").get<number>("network.spinnerDelay", 300),
     };
@@ -82,15 +114,30 @@ export async function activate(ctx: vscode.ExtensionContext) {
       case "review":
         return void vscode.commands.executeCommand("kild.reviewChanges");
       case "diff":
-        return void diffOne(m.path, ui.undo && ui.agent.changed.includes(m.path) ? ui.undo.name : "deployed");
+        // The latest edit's files diff against before the agent; older ones against the deployed code.
+        return void lastFirstGroup().then(() => diffOne(m.path, ui.undo && ui.agent.items.some((i) => i.undo && i.changed?.some((c) => c.path === m.path)) ? ui.undo.name : "deployed"));
       case "open":
         return void vscode.window.showTextDocument(fs.uri(m.path));
       case "ask":
-        return void askAgent(m.text);
+        return void askAgent(m.text, m.context);
+      case "retry":
+        return void retryAgent();
       case "undoAgent":
         return void undoAgent();
+      case "reviewAgent":
+        return void reviewAgent();
       case "newConversation":
         return void vscode.commands.executeCommand("kild.newConversation");
+      case "history":
+        return void vscode.commands.executeCommand("kild.agent.history");
+      case "resume":
+        return void resumeConversation(m.id);
+      case "copy":
+        return void vscode.env.clipboard.writeText(m.text);
+      case "openAt":
+        return void openAt(m.path, m.line);
+      case "aiSettings":
+        return void vscode.env.openExternal(vscode.Uri.parse(api.settingsURL("ai.coding")));
       case "test":
         return void test(m.target, m.body);
       case "logs":
@@ -115,12 +162,12 @@ export async function activate(ctx: vscode.ExtensionContext) {
     const [message, detail] =
       mode === "same"
         ? [
-            `The Test and Ask agent views didn't load from Kild's own address (${endpoint}).`,
+            `The Test view and the Kild Agent tab didn't load from Kild's own address (${endpoint}).`,
             "Open that address in a new tab: an error there says why. If an admin limited functions.editor.webview_same_origin, it must include kild.kild-functions; if VS Code was changed (functions.editor.vscode.url), set it back to its default. " +
               "Changes, Invocations and Logs still work, and every action is in the command palette: F1 → Kild.",
           ]
         : [
-            `The Test and Ask agent views didn't load. VS Code shows them from a separate address (${host}) so they cannot reach your Kild session, and this browser could not load it.`,
+            `The Test view and the Kild Agent tab didn't load. VS Code shows them from a separate address (${host}) so they cannot reach your Kild session, and this browser could not load it.`,
             "On a domain, point a wildcard DNS record and certificate *.<Kild's host> at Kild, or set functions.editor.webview_origin (Settings → Function editor → Webview origin) to a wildcard host that reaches Kild, or to same (Kild's own address). " +
               "Changes, Invocations and Logs still work, and every action is in the command palette: F1 → Kild.",
           ];
@@ -140,7 +187,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
     const hint = http ? tunnelHint(server) : { command: "", open: "" };
     const tried = kc.get<string>("webviewTried", "");
     const triedHost = tried ? new URL(tried.replace("{{uuid}}", "x")).host.replace(/^x\./, "<id>.") : "";
-    const views = "Webviews (Kild's Test and Ask agent views, Markdown preview, extension pages)";
+    const views = "Webviews (Kild's Test view and Agent tab, Markdown preview, extension pages)";
     const message = http
       ? `${views} run on Kild's own address, with your Kild session, because this editor is on plain HTTP, where browsers give them no isolated address. They work, but they can't show this function's own files (images in a Markdown preview, for example): that needs a service worker, which browsers allow only over HTTPS.`
       : `${views} run on Kild's own address, with your Kild session, ${triedHost ? `because ${triedHost} did not answer (no wildcard DNS record or certificate, or a tunnel that forwards only Kild's own name)` : "as Kild is set up here"}. Everything in them works.`;
@@ -153,10 +200,11 @@ export async function activate(ctx: vscode.ExtensionContext) {
     });
   };
   const testPanel = new PanelProvider("test", ctx.extensionUri, state, onPanel, onStuck);
-  const agentPanel = new PanelProvider("agent", ctx.extensionUri, state, onPanel, onStuck);
+  const agentTab = new AgentTab(ctx.extensionUri, state, onPanel, onStuck);
   ctx.subscriptions.push(
     vscode.window.registerWebviewViewProvider("kild.test", testPanel, { webviewOptions: { retainContextWhenHidden: true } }),
-    vscode.window.registerWebviewViewProvider("kild.agent", agentPanel, { webviewOptions: { retainContextWhenHidden: true } }),
+    // A Kild Agent tab left open comes back after a reload.
+    vscode.window.registerWebviewPanelSerializer(AgentTab.type, { deserializeWebviewPanel: async (panel) => agentTab.attach(panel) }),
   );
 
   // ---- native views: Changes, Invocations, Logs ----
@@ -339,7 +387,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
     c.warnings.forEach((m) => add(m, vscode.DiagnosticSeverity.Warning));
     for (const [p, list2] of byFile) diags.set(fs.uri(p), list2);
     testPanel.update();
-    agentPanel.update();
+    agentTab.update();
   };
   s.onChange(render);
 
@@ -529,55 +577,181 @@ export async function activate(ctx: vscode.ExtensionContext) {
     render();
   }
 
-  async function askAgent(text?: string) {
-    if (!s.wc) return;
+  // ---- the Kild Agent tab ----
+  const MAX_ASK = 20000; // the server's limit on one request (FunctionAgentAsk.text)
+  const lastFirstGroup = async () => {
+    // Diffs open beside the chat, not over it.
+    if (agentTab.column && agentTab.column !== vscode.ViewColumn.One) await vscode.commands.executeCommand("workbench.action.focusFirstEditorGroup");
+  };
+
+  /** Ask Agent: open the tab with the selection (or the file) as a context chip. */
+  async function openAgent(arg?: unknown) {
     const ed = vscode.window.activeTextEditor;
-    const file = ed?.document.uri.scheme === SCHEME ? ed.document.uri.path.slice(1) : undefined;
-    if (text === undefined) {
-      text = await vscode.window.showInputBox({ title: "Ask the agent to edit", prompt: "What should change? The agent edits your working copy; you review and deploy.", placeHolder: "Validate the request body and answer 400 when it is not JSON" });
-      if (!text?.trim()) return;
-      if (ed && file && !ed.selection.isEmpty) {
-        const sel = ed.selection;
-        text += `\n\nThe lines I selected (${file}:${sel.start.line + 1}-${sel.end.line + 1}):\n${ed.document.getText(sel)}`;
-      }
-      void vscode.commands.executeCommand("kild.agent.focus");
-    }
-    await vscode.workspace.saveAll(false); // the agent sees what you see
-    ui.agent = { ...ui.agent, busy: true, error: undefined, items: [...ui.agent.items, { role: "user", text }] };
-    render();
+    const uri = arg instanceof vscode.Uri ? arg : undefined;
+    let add: AgentContext | undefined;
+    if (ed?.document.uri.scheme === SCHEME && (!uri || uri.toString() === ed.document.uri.toString())) {
+      const path = relPath(ed.document.uri.path);
+      const sel = ed.selection;
+      // A selection ending at column 0 of a line does not take that line.
+      const end = sel.end.character === 0 && sel.end.line > sel.start.line ? sel.end.line : sel.end.line + 1;
+      add = sel.isEmpty ? { path } : { path, start: sel.start.line + 1, end, text: ed.document.getText(sel) };
+    } else if (uri?.scheme === SCHEME && s.files.some((f) => f.path === relPath(uri.path))) add = { path: relPath(uri.path) }; // a file, not a folder
+    agentTab.show();
+    if (add) agentTab.post({ type: "context", add });
+    agentTab.post({ type: "focus", section: "agent" });
+    void loadModel();
+  }
+
+  /** Which model the agent asks (the coding tasks' choice), for the tab's header. */
+  async function loadModel() {
+    if (!s.fn) return;
+    const fix = "The agent asks the coding tasks' provider: set ai.coding.instance (Settings → AI → Coding tasks: provider).";
     try {
-      const res = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Kild: the agent is working" }, () => api.ask(text!, ui.conversation, file));
-      ui.conversation = res.conversation.id;
-      const items = res.conversation.items ?? [];
-      const answer = [...items].reverse().find((i) => i.role === "assistant");
-      const changed = res.changed ?? [];
-      ui.undo = changed.length ? { spec: res.before.spec, name: `agent-${Date.now()}` } : ui.undo;
-      if (changed.length) snaps.put(ui.undo!.name, all(res.before.spec));
-      ui.agent = { busy: false, items: [...ui.agent.items, { role: "assistant", text: answer?.text ?? "(no answer)" }], changed, canUndo: changed.length > 0 };
-      s.adopt(res.after);
-      s.scheduleCheck(true);
-      if (changed.length && vscode.workspace.getConfiguration("kild").get<boolean>("agent.reviewAfterEdit", true)) {
-        const items2 = changed.map((p) => [fs.uri(p), snaps.uri(ui.undo!.name, p), s.files.some((f) => f.path === p) ? fs.uri(p) : undefined] as const);
-        await vscode.commands.executeCommand("vscode.changes", `What the agent changed`, items2).then(undefined, () => diffOne(changed[0]!, ui.undo!.name));
-      }
+      const r = await api.aiChoice(s.fn.environmentId);
+      const c = r.coding;
+      const p = r.items?.find((i) => i.id === c.provider);
+      const who = p?.displayName || p?.name || c.provider || "";
+      ui.agent.model = c.problem
+        ? { label: "No model", detail: `${c.problem}. ${fix}`, problem: `${c.problem}. ${fix}` }
+        : {
+            label: c.model || "Default model",
+            detail: `${[who, c.model, c.effort && `${c.effort} effort`].filter(Boolean).join(" · ")}\nThe coding tasks' model (ai.coding.instance, ai.coding.model, ai.coding.effort; empty ones follow the assistant's). Click to change it in Settings → AI.`,
+          };
     } catch (e) {
-      ui.agent = { ...ui.agent, busy: false, error: msg(e) };
-      fail("The agent couldn't edit", e);
+      ui.agent.model = { label: "Model unknown", detail: `Couldn't read the AI settings (${msg(e)}). The agent still asks the coding tasks' model; reopen the tab to try again.` };
     }
     render();
   }
 
+  async function askAgent(text: string, context: AgentContext[] = []) {
+    if (!s.wc || ui.agent.busy || !text.trim()) return;
+    const ed = vscode.window.activeTextEditor;
+    const file = context[0]?.path ?? (ed?.document.uri.scheme === SCHEME ? relPath(ed.document.uri.path) : undefined);
+    const prompt = agentPrompt(text, context);
+    const items = ui.agent.items.filter((i) => i.role !== "error");
+    if (prompt.length > MAX_ASK) {
+      ui.agent.items = [...items, { role: "error", at: Date.now(), text: `This request is ${prompt.length.toLocaleString()} characters with its selections; Kild takes up to ${MAX_ASK.toLocaleString()} in one. Remove a selection chip or select fewer lines, then send again.` }];
+      agentTab.post({ type: "prefill", text });
+      return render();
+    }
+    await vscode.workspace.saveAll(false); // the agent sees what you see
+    ui.agent = { ...ui.agent, busy: true, since: Date.now(), items: [...items, { role: "user", text: text.trim(), context: context.length ? context : undefined, at: Date.now() }] };
+    render();
+    try {
+      const res = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: "Kild: the agent is working" }, () => api.ask(prompt, ui.conversation, file));
+      ui.conversation = res.conversation.id;
+      const answer = [...(res.conversation.items ?? [])].reverse().find((i) => i.role === "assistant");
+      const changed = res.changed ?? [];
+      const before = all(res.before.spec);
+      const after = all(res.after.spec);
+      const stats: ChangedFile[] = changed.map((p) => {
+        const b = before.find((f) => f.path === p)?.content;
+        const a = after.find((f) => f.path === p)?.content;
+        return { path: p, kind: b === undefined ? "added" : a === undefined ? "deleted" : "modified", ...lineStats(b, a) };
+      });
+      if (changed.length) {
+        ui.undo = { spec: res.before.spec, name: `agent-${Date.now()}` };
+        snaps.put(ui.undo.name, before);
+      }
+      const prev = changed.length ? ui.agent.items.map((i) => (i.undo ? { ...i, undo: false } : i)) : ui.agent.items; // only the latest edit can be undone
+      ui.agent = {
+        ...ui.agent,
+        busy: false,
+        since: undefined,
+        title: res.conversation.title || ui.agent.title,
+        items: [...prev, { role: "assistant", text: answer?.text || "(The agent gave no answer.)", at: Date.now(), changed: stats.length ? stats : undefined, undo: changed.length > 0 }],
+      };
+      if (answer?.model && ui.agent.model && !ui.agent.model.problem) ui.agent.model = { ...ui.agent.model, label: answer.model };
+      persist();
+      s.adopt(res.after);
+      s.scheduleCheck(true);
+      if (changed.length && vscode.workspace.getConfiguration("kild").get<boolean>("agent.reviewAfterEdit", true)) await reviewAgent();
+      if (!agentTab.visible)
+        void vscode.window
+          .showInformationMessage(changed.length ? `The agent changed ${changed.length} file${changed.length === 1 ? "" : "s"} of your working copy.` : "The agent answered.", "Show")
+          .then((p) => p && agentTab.show());
+    } catch (e) {
+      const why = msg(e);
+      const hint = /provider|model/i.test(why) ? " The agent asks the coding tasks' model: check ai.coding.instance and ai.coding.model in Settings → AI." : "";
+      ui.agent = { ...ui.agent, busy: false, since: undefined, items: [...ui.agent.items, { role: "error", text: `${why}${hint}`, at: Date.now() }] };
+      if (e instanceof ApiError && e.status === 401) fail("The agent couldn't edit", e);
+      else if (!agentTab.visible) fail("The agent couldn't edit", e);
+      else out.error(`The agent couldn't edit: ${why}`);
+    }
+    render();
+  }
+
+  /** Send the last request again, after an error. */
+  function retryAgent() {
+    const items = ui.agent.items.filter((i) => i.role !== "error");
+    const last = items[items.length - 1];
+    if (last?.role !== "user" || ui.agent.busy) return;
+    ui.agent.items = items.slice(0, -1);
+    void askAgent(last.text, last.context);
+  }
+
+  /** What the latest edit changed (else everything against the deployed code). */
+  async function reviewAgent() {
+    const last = [...ui.agent.items].reverse().find((i) => i.changed?.length && !i.undone);
+    if (!ui.undo || !last?.undo) return review();
+    const name = ui.undo.name;
+    const items = last.changed!.map((c) => [fs.uri(c.path), snaps.uri(name, c.path), s.files.some((f) => f.path === c.path) ? fs.uri(c.path) : undefined] as const);
+    await lastFirstGroup();
+    await vscode.commands.executeCommand("vscode.changes", "What the agent changed", items).then(undefined, () => diffOne(last.changed![0]!.path, name));
+  }
+
+  async function openAt(path: string, line?: number) {
+    if (!s.files.some((f) => f.path === path)) return void vscode.window.showInformationMessage(`${path} is not in your working copy any more.`);
+    await lastFirstGroup();
+    const ed = await vscode.window.showTextDocument(fs.uri(path), { preview: true });
+    if (line) {
+      const pos = new vscode.Position(Math.max(0, line - 1), 0);
+      ed.selection = new vscode.Selection(pos, pos);
+      ed.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    }
+  }
+
   async function undoAgent() {
     if (!ui.undo) return;
+    const ok = await vscode.window.showWarningMessage("Undo the agent's edit?", { modal: true, detail: "The files it changed go back to how they were before it. Changes you saved since then in those files go too." }, "Undo edit");
+    if (ok !== "Undo edit") return;
     try {
       await s.save({ spec: ui.undo.spec }, true);
-      ui.agent = { ...ui.agent, changed: [], canUndo: false };
+      ui.agent.items = ui.agent.items.map((i) => (i.undo ? { ...i, undo: false, undone: true } : i));
       ui.undo = undefined;
-      void vscode.window.showInformationMessage("Put your working copy back as it was before the agent's edit.");
+      persist();
     } catch (e) {
       fail("Couldn't undo", e);
     }
     render();
+  }
+
+  /** Put the current conversation in history (if it has one) and start a new one. */
+  function shelve() {
+    if (ui.conversation && ui.agent.items.some((i) => i.role === "user")) {
+      const limit = vscode.workspace.getConfiguration("kild").get<number>("agent.historyLimit", 20);
+      const first = ui.agent.items.find((i) => i.role === "user")!.text;
+      const title = ui.agent.title || (first.length > 60 ? `${first.slice(0, 60)}…` : first);
+      ui.agent.history = remember(ui.agent.history, { id: ui.conversation, title, at: Date.now(), items: ui.agent.items.filter((i) => i.role !== "error") }, limit);
+    }
+    ui.conversation = undefined;
+    ui.agent.title = undefined;
+    ui.agent.items = [];
+    ui.undo = undefined;
+  }
+
+  function resumeConversation(id: string) {
+    const h = ui.agent.history.find((x) => x.id === id);
+    if (!h) return;
+    if (ui.agent.busy) return void vscode.window.showInformationMessage("The agent is still answering: open another conversation once it is done.");
+    shelve();
+    ui.conversation = h.id;
+    ui.agent.title = h.title;
+    ui.agent.items = h.items as AgentItem[];
+    ui.agent.history = ui.agent.history.filter((x) => x.id !== id);
+    persist();
+    render();
+    agentTab.show();
   }
 
   async function loadLogs() {
@@ -603,7 +777,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
   cmd("kild.deploy", () => deploy().catch((e) => fail("Couldn't deploy", e)));
   cmd("kild.test", () => test(vscode.workspace.getConfiguration("kild").get("test.target", "development")));
   cmd("kild.testDeployed", () => test("deployed"));
-  cmd("kild.askAgent", () => askAgent());
+  cmd("kild.askAgent", (a) => openAgent(a));
   cmd("kild.reviewChanges", () => review());
   cmd("kild.showLogs", async () => {
     await loadLogs();
@@ -626,11 +800,43 @@ export async function activate(ctx: vscode.ExtensionContext) {
     if (c && c.kind !== "deleted") void vscode.window.showTextDocument(fs.uri(c.path), { preview: false });
   });
   cmd("kild.newConversation", () => {
-    ui.conversation = undefined;
-    ui.agent = { busy: false, items: [], changed: [], canUndo: false };
+    if (ui.agent.busy) return void vscode.window.showInformationMessage("The agent is still answering: start a new conversation once it is done.");
+    shelve();
+    persist();
     render();
-    agentPanel.post({ type: "focus", section: "agent" });
+    agentTab.show();
+    agentTab.post({ type: "focus", section: "agent" });
   });
+  cmd("kild.agent.history", async () => {
+    type Item = vscode.QuickPickItem & { id: string };
+    const qp = vscode.window.createQuickPick<Item>();
+    const forget = { iconPath: new vscode.ThemeIcon("trash"), tooltip: "Forget this conversation" };
+    const fill = () =>
+      (qp.items = ui.agent.history.map((h) => ({ id: h.id, label: h.title, description: `${h.items.length} message${h.items.length === 1 ? "" : "s"}`, detail: ago(new Date(h.at).toISOString()), buttons: [forget] })));
+    fill();
+    qp.title = "Kild Agent: past conversations";
+    qp.placeholder = ui.agent.history.length ? "Pick one to continue it" : "No past conversations yet: New Conversation keeps the current one here.";
+    qp.matchOnDescription = true;
+    qp.onDidTriggerItemButton((e) => {
+      ui.agent.history = ui.agent.history.filter((h) => h.id !== e.item.id);
+      persist();
+      fill();
+      render();
+    });
+    qp.onDidAccept(() => {
+      const id = qp.selectedItems[0]?.id;
+      qp.hide();
+      if (id) resumeConversation(id);
+    });
+    qp.onDidHide(() => qp.dispose());
+    qp.show();
+  });
+  // The tab's context menu (webview/context in package.json): the clicked row's data-vscode-context.
+  type Row = { text?: string };
+  cmd("kild.agent.copyMessage", (a) => (a as Row | undefined)?.text !== undefined && vscode.env.clipboard.writeText((a as Row).text!));
+  cmd("kild.agent.editMessage", (a) => (a as Row | undefined)?.text !== undefined && agentTab.post({ type: "prefill", text: (a as Row).text! }));
+  cmd("kild.agent.review", () => reviewAgent());
+  cmd("kild.agent.undo", () => undoAgent());
   cmd("kild.cancelTest", () => cancelBuild?.());
   // Invocations: replay the request, copy it as a curl of Kild's test API, read its logs.
   const replayBody = (inv: Invocation): TestBody => {
@@ -683,6 +889,7 @@ export async function activate(ctx: vscode.ExtensionContext) {
   try {
     await s.load();
     out.info(`Opened ${s.fn?.name} (${fnId}) on ${server}`);
+    void loadModel();
     // ?file= from the dashboard (untrusted: only a file this function has), else the entry file.
     const asked = relPath(cfg.get<string>("openFile", ""));
     const first = (asked && s.files.some((f) => f.path === asked) ? asked : undefined) ?? s.wc?.spec.entry ?? s.codeFiles[0]?.path;

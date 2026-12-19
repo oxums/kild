@@ -14,7 +14,7 @@ bun build "$src/src/extension.ts" --target=browser --format=cjs --external=vscod
 bun build "$src/src/webview/main.ts" --target=browser --format=iife --minify --outfile="$out.tmp/media/panel.js"
 # The editor page runs it before VS Code: where webviews load from, and SHA digests on plain HTTP (D144).
 bun build "$src/src/boot.ts" --target=browser --format=iife --minify --outfile="$out.tmp/media/boot.js"
-cp "$src/media/panel.css" "$src/media/kild.svg" "$out.tmp/media/"
+cp "$src/media/panel.css" "$src/media/"*.svg "$out.tmp/media/"
 # .kild/function.json's schema (triggers and limits), from the API's own OpenAPI document (just gen writes it).
 mkdir -p "$out.tmp/schemas"
 bun "$src/tools/settings-schema.ts" "$root/gen/openapi/kild.json" "$out.tmp/schemas/function-settings.json"

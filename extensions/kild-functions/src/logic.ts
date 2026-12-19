@@ -186,3 +186,57 @@ export function tunnelHint(server: string): { command: string; open: string } {
   const local = u.port && +u.port >= 1024 ? u.port : "8080"; // a port anyone may listen on
   return { command: `ssh -L ${local}:localhost:${port} you@${u.hostname}`, open: `http://localhost:${local}` };
 }
+
+/** Something the user pointed the agent at: a file, or lines of it (1-based, inclusive) with their text. */
+export interface AgentContext {
+  path: string;
+  start?: number;
+  end?: number;
+  text?: string;
+}
+
+/** A context chip's label: "a.ts", "a.ts:4" or "a.ts:4-9". */
+export const contextLabel = (c: AgentContext) => `${c.path}${c.start ? `:${c.start}${c.end && c.end !== c.start ? `-${c.end}` : ""}` : ""}`;
+
+/** What the agent is asked: the request, then each selection with where it is from. */
+export function agentPrompt(text: string, ctx: AgentContext[]): string {
+  let out = text.trim();
+  for (const c of ctx) if (c.text?.trim()) out += `\n\nThe lines I selected (${contextLabel(c)}):\n${c.text}`;
+  const files = ctx.filter((c) => !c.text?.trim()).map((c) => c.path);
+  if (files.length > 1) out += `\n\nThe files I mean: ${files.join(", ")}.`;
+  return out;
+}
+
+/** Lines added and removed between two versions of a file (undefined: it did not exist). */
+export function lineStats(before?: string, after?: string): { added: number; removed: number } {
+  const a = before === undefined || before === "" ? [] : before.split("\n");
+  const b = after === undefined || after === "" ? [] : after.split("\n");
+  let lo = 0;
+  while (lo < a.length && lo < b.length && a[lo] === b[lo]) lo++;
+  let hiA = a.length;
+  let hiB = b.length;
+  while (hiA > lo && hiB > lo && a[hiA - 1] === b[hiB - 1]) (hiA--, hiB--);
+  // shortcut: lines are matched as a multiset inside the changed middle, not by LCS; moved lines count as unchanged. Fine for a +/- badge.
+  const left = new Map<string, number>();
+  for (const l of a.slice(lo, hiA)) left.set(l, (left.get(l) ?? 0) + 1);
+  let added = 0;
+  for (const l of b.slice(lo, hiB)) {
+    const n = left.get(l) ?? 0;
+    if (n > 0) left.set(l, n - 1);
+    else added++;
+  }
+  let removed = 0;
+  for (const n of left.values()) removed += n;
+  return { added, removed };
+}
+
+/** A past conversation the agent tab can resume. */
+export interface PastConversation {
+  id: string;
+  title: string;
+  at: number;
+  items: { role: string; text: string; context?: AgentContext[]; at?: number }[];
+}
+
+/** history with c first (replacing an older copy of it), at most limit long. */
+export const remember = (history: PastConversation[], c: PastConversation, limit: number) => [c, ...history.filter((h) => h.id !== c.id)].slice(0, Math.max(0, limit));

@@ -36,6 +36,7 @@ export function TopBar() {
       <Segmented<Nav>
         value={value}
         onChange={go}
+        reselect
         size="lg"
         showLabel="active"
         items={[

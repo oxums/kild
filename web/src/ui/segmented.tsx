@@ -88,11 +88,14 @@ export function Segmented<T extends string>({
   size = "md",
   showLabel = "all",
   className,
+  reselect,
   "aria-label": ariaLabel,
 }: {
   value: T;
   onChange: (v: T) => void;
   items: SegmentedItem<T>[];
+  /** Clicking the selected item calls onChange too (navigation: back to the section's start). */
+  reselect?: boolean;
   size?: "sm" | "md" | "lg";
   showLabel?: "all" | "active";
   className?: string;
@@ -130,7 +133,7 @@ export function Segmented<T extends string>({
               aria-label={it.label ?? it.title}
               aria-disabled={!!it.disabled || undefined}
               tabIndex={tabStop ? 0 : -1}
-              onClick={() => !it.disabled && !active && onChange(it.value)}
+              onClick={() => !it.disabled && (!active || reselect) && onChange(it.value)}
               className={cn(
                 "relative isolate inline-flex items-center justify-center rounded-full font-medium outline-none select-none",
                 "transition-[color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out active:not-aria-disabled:scale-[0.96]",

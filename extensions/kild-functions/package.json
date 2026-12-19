@@ -430,6 +430,11 @@
       ],
       "view/item/context": [
         {
+          "command": "kild.deploy",
+          "group": "1_deploy@1",
+          "when": "view == kild.changes && viewItem == deploy"
+        },
+        {
           "command": "kild.openChange",
           "group": "inline@1",
           "when": "view == kild.changes && viewItem =~ /^change/"

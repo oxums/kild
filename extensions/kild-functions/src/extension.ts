@@ -228,7 +228,18 @@ export async function activate(ctx: vscode.ExtensionContext) {
   const LETTER = { modified: "M", added: "A", deleted: "D" } as const;
   const COLOR = { modified: "gitDecoration.modifiedResourceForeground", added: "gitDecoration.addedResourceForeground", deleted: "gitDecoration.deletedResourceForeground" } as const;
   const WORD = { modified: "Modified", added: "Added", deleted: "Deleted" } as const;
-  const changes = tree<Change>("kild.changes", () => (s.wc ? changeList() : []), (c) => {
+  // A Deploy row above the files, like Source Control's Commit button (a tree cannot draw a real button).
+  const changes = tree<Change | "deploy">("kild.changes", () => (s.wc ? ((l) => (l.length ? ["deploy" as const, ...l] : l))(changeList()) : []), (c) => {
+    if (c === "deploy") {
+      const busy = state().deploying;
+      const n = changeList().length;
+      const it = new vscode.TreeItem(busy ? "Deploying…" : `Deploy ${n} change${n === 1 ? "" : "s"}`);
+      it.iconPath = new vscode.ThemeIcon(busy ? "loading~spin" : "rocket", busy ? undefined : new vscode.ThemeColor("button.background"));
+      it.tooltip = busy ? "The working copy is being deployed." : `Deploy the working copy as a new revision (${deployKey})`;
+      it.contextValue = "deploy";
+      if (!busy) it.command = { command: "kild.deploy", title: "Deploy" };
+      return it;
+    }
     const it = new vscode.TreeItem(fs.uri(c.path));
     const slash = c.path.lastIndexOf("/");
     it.label = c.path.slice(slash + 1);

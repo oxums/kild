@@ -37,6 +37,7 @@ Local copies are in `.claude/skills/<name>/` (SKILL.md plus its reference files)
 | The assistant starting a list tool | https://loading.dev/spinners/lenticular |
 | The assistant starting a variables tool | https://loading.dev/spinners/vault |
 | The assistant starting a logs tool | https://loading.dev/spinners/knot |
+| The assistant starting a metrics tool | https://loading.dev/spinners/lockstep |
 
 ## Server
 - Stability first, then modularity, then performance.

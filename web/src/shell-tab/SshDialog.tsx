@@ -11,7 +11,7 @@ import { Dialog } from "@/ui/dialog";
 import { Textarea } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
 import { shellApi, type SshInfo } from "./api";
-import { cliLogin, cliShell, sshVariants } from "./ssh";
+import { cliLink, cliShell, sshVariants } from "./ssh";
 
 export function SshDialog({ open, onOpenChange, resourceId, kind = "service" }: { open: boolean; onOpenChange(o: boolean): void; resourceId: string; kind?: "service" | "sandbox" }) {
   const q = useQuery({ queryKey: ["shell", "ssh", resourceId], queryFn: () => shellApi.ssh(resourceId), enabled: open });
@@ -32,7 +32,7 @@ function Body({ info, kind, resourceId }: { info: SshInfo; kind: "service" | "sa
           label="Terminal through the Kild CLI"
           text={cliShell(resourceId)}
           what="the CLI command"
-          hint={`Runs over HTTPS like this page, so no SSH port has to be open. Sign in once with ${cliLogin()}.`}
+          hint={`Runs over HTTPS like this page, so no SSH port has to be open. The first run links this instance to your CLI through the browser (or run ${cliLink()} once).`}
         />
       </section>
       {!info.listening && (

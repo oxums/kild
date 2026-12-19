@@ -2,9 +2,14 @@
 // answer (GET /v1/ssh?resourceId=): `ssh user@host [-p port]`.
 import type { SshInfo } from "./api";
 
-/** The CLI's terminal (`kild shell`): a WebSocket over the API's HTTPS, so no SSH port has to be reachable. */
-export const cliShell = (resourceId: string) => `kild shell ${resourceId}`;
-export const cliLogin = () => `kild login ${location.origin}`;
+/**
+ * The CLI's terminal (`kild <instance> shell`): a WebSocket over the API's HTTPS, so no SSH port has to be
+ * reachable. The instance is named by this page's address, so the one line works whatever ID the CLI linked
+ * it under, and a CLI that hasn't linked it yet signs in through the browser first (D184).
+ */
+export const cliShell = (resourceId: string, origin = location.origin) => `kild ${origin} shell ${resourceId}`;
+/** Links this instance to the CLI once; after it, `kild <id> <command>` works too. */
+export const cliLink = (origin = location.origin) => `kild link ${origin}`;
 
 export interface SshVariants {
   ssh: string;

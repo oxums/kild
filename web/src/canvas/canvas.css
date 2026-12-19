@@ -340,26 +340,23 @@
   height: 28px;
   flex: none;
   border-radius: var(--radius-sm);
+  outline: none; /* focus shows as the hover tint, not a second ring */
   transition:
     background-color calc(140ms * var(--k-dur, 1)) var(--ease-out),
     scale calc(140ms * var(--k-dur, 1)) var(--ease-out);
 }
-.k-group-icon:hover {
+.k-group-icon:hover,
+.k-group-icon:focus-visible {
   background: color-mix(in oklab, var(--k-group) 18%, transparent);
 }
 .k-group-icon:active {
   scale: 0.92;
-}
-.k-group-icon:focus-visible {
-  outline: 2px solid var(--k-group);
-  outline-offset: 1px;
 }
 .k-group-dot {
   width: 10px;
   height: 10px;
   border-radius: 999px;
   background: var(--k-group);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--k-group) 25%, transparent);
 }
 .k-group-title,
 .k-group-title-input {

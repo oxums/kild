@@ -55,7 +55,7 @@ func runInstall(args []string) error {
 	if r, err := detectMode(); err == nil && r.Mode == modeInstance && !repair && !help && !slices.Contains(args, "--uninstall") {
 		m, _ := r.Instance()
 		return &cliError{What: "Kild is already installed here", Why: "Instance " + m.Name + " (" + r.Why + ").",
-			Fix: "Update it with sudo kild update, or rerun the installer to repair it:", Cmd: "kild install --repair", Code: "already_installed"}
+			Fix: "Update it with " + upd.SudoKild("update") + ", or rerun the installer to repair it:", Cmd: "kild install --repair", Code: "already_installed"}
 	}
 	if !hasFlag(args, "--binary") && !hasFlag(args, "--version") {
 		if !slimBuild {

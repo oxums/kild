@@ -81,7 +81,7 @@ func Open(ctx context.Context, sys System, name string, req *Request) (*Updater,
 	if !sys.IsRoot() {
 		return nil, &Error{Code: CodeNotRoot, What: "updating kild needs root",
 			Why: "it replaces the root-owned binary and restarts system services",
-			Fix: "run it with sudo: sudo kild update   (or use Settings › Updates in the dashboard)"}
+			Fix: "run it with sudo: " + SudoKild("update") + "   (or use Settings › Updates in the dashboard)"}
 	}
 	in, err := Discover(ctx, sys, name)
 	if err != nil {

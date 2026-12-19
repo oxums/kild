@@ -190,7 +190,7 @@ func guardSelfUpdate(exe string, m installMethod) error {
 			if in.Bin != "" && sameFile(in.Bin, exe) {
 				return &cliError{What: "This kild binary runs the local instance " + in.Name,
 					Why: "Replacing it from user mode would skip the server's database copy, restart and rollback.",
-					Fix: "Update the host, which updates this binary too:", Cmd: "sudo kild update --mode instance", Code: "instance_binary"}
+					Fix: "Update the host, which updates this binary too:", Cmd: upd.SudoKild("update --mode instance"), Code: "instance_binary"}
 			}
 		}
 	}
@@ -207,7 +207,7 @@ func sameFile(a, b string) bool {
 func writableDir(dir string) error {
 	f, err := os.CreateTemp(dir, ".kild-write-test-*")
 	if err != nil {
-		fix, cmd := "Run it as the user who installed kild, or with the rights to write there:", "sudo kild update"
+		fix, cmd := "Run it as the user who installed kild, or with the rights to write there:", upd.SudoKild("update")
 		if runtime.GOOS == "windows" {
 			fix, cmd = "Reinstall the CLI in your own folder (no administrator needed):", cliInstallCmd()
 		}
@@ -529,7 +529,7 @@ func selfUpdateCmd(exe string, m installMethod) string {
 		return cmd
 	}
 	if !inUserMode() {
-		return "sudo kild update"
+		return upd.SudoKild("update")
 	}
 	return "kild update"
 }

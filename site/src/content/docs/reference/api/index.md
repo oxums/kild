@@ -42,6 +42,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Buckets](/reference/api/buckets/) | 14 |
 | [Build cache](/reference/api/build-cache/) | 6 |
 | [Builds](/reference/api/builds/) | 5 |
+| [CLI sign-in](/reference/api/cli-sign-in/) | 4 |
 | [Canvas](/reference/api/canvas/) | 12 |
 | [Certificates](/reference/api/certificates/) | 5 |
 | [Changes](/reference/api/changes/) | 5 |
@@ -73,7 +74,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Notifications](/reference/api/notifications/) | 22 |
 | [Observability](/reference/api/observability/) | 15 |
 | [Previews](/reference/api/previews/) | 3 |
-| [Projects](/reference/api/projects/) | 5 |
+| [Projects](/reference/api/projects/) | 6 |
 | [Queues](/reference/api/queues/) | 5 |
 | [Registry cache](/reference/api/registry-cache/) | 5 |
 | [Resources](/reference/api/resources/) | 2 |
@@ -90,7 +91,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Team](/reference/api/team/) | 17 |
 | [Templates](/reference/api/templates/) | 5 |
 | [Token federation](/reference/api/token-federation/) | 7 |
-| [Tokens](/reference/api/tokens/) | 5 |
+| [Tokens](/reference/api/tokens/) | 6 |
 | [Updates](/reference/api/updates/) | 5 |
 | [Users](/reference/api/users/) | 2 |
 | [Variables](/reference/api/variables/) | 6 |
@@ -98,4 +99,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-528 operations in all.
+534 operations in all.

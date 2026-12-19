@@ -10,6 +10,7 @@ export const tk = {
   list: ["tokens", "list"] as const,
   options: ["tokens", "options"] as const,
   trusts: (projectId: string) => ["tokens", "trusts", projectId] as const,
+  device: (code: string) => ["tokens", "device", code] as const,
 };
 
 export function useTokens() {

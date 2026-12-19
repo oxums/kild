@@ -29,6 +29,22 @@ export function tokenMenu(t: Token, h: TokenHandlers): MenuEntry[] {
   ];
 }
 
+export interface CliHandlers {
+  rename(): void;
+  revoke(): void;
+}
+
+/** A linked CLI (a token from `kild link`): rename, copy its id, revoke. */
+export function cliMenu(t: Token, h: CliHandlers): MenuEntry[] {
+  return [
+    { kind: "item", label: "Rename", icon: Pencil, onSelect: h.rename },
+    { kind: "item", label: "Copy token id", icon: Hash, onSelect: () => void copy(t.id, "token id") },
+    ...(t.device?.ip ? [{ kind: "item" as const, label: "Copy address", icon: Copy, onSelect: () => void copy(t.device!.ip, "address") }] : []),
+    { kind: "separator" },
+    { kind: "item", label: "Revoke…", icon: Ban, danger: true, disabled: t.revokedAt ? "Already revoked" : false, onSelect: h.revoke },
+  ];
+}
+
 export interface TrustHandlers {
   copyWorkflow(): void;
   test(): void;

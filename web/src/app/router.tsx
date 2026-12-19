@@ -292,6 +292,14 @@ const inviteRoute = createRoute({
   component: lazyRouteComponent(() => import("@/team/InvitePage"), "InvitePage"),
 });
 
+/** `kild link` approval (public: signs in inline first). ?code= is the RFC 8628 verification_uri_complete user code. */
+export const cliAuthorizeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/cli/authorize",
+  validateSearch: (s: Record<string, unknown>): { code?: string } => ({ code: str(s.code) }),
+  component: lazyRouteComponent(() => import("@/tokens/CliAuthorizePage"), "CliAuthorizePage"),
+});
+
 /** Traces (web/src/traces): search filters live in the URL so a copied link reopens the same search. */
 export interface TracesSearch {
   env?: string;
@@ -391,6 +399,7 @@ const routeTree = rootRoute.addChildren([
   setupRoute,
   galleryRoute,
   inviteRoute,
+  cliAuthorizeRoute,
   bareRoute.addChildren([sandboxTerminalRoute]),
   appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, settingsRoute, componentsRoute, componentRoute, doctorRoute, flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, cacheSettingsRoute, updatesSettingsRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute]),
 ]);

@@ -52,6 +52,134 @@ Passes over memory per password hash. OWASP minimum with 19 MiB: 2.
 | Scopes | instance |
 | Environment | `KILD_AUTH_ARGON2_TIME` |
 
+## auth.cli
+
+### `auth.cli.code_attempts`
+
+**Wrong CLI codes per person** · _advanced_
+
+How many unknown codes one person may look up per auth.cli.code_ttl before lookups are refused (stops guessing, RFC 8628 5.1).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Range | 1 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_AUTH_CLI_CODE_ATTEMPTS` |
+
+### `auth.cli.code_ttl`
+
+**CLI sign-in code lifetime**
+
+How long a code from kild link can be approved and collected before the CLI must ask for a new one.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 60000 – 3.6e+06 |
+| Scopes | instance |
+| Environment | `KILD_AUTH_CLI_CODE_TTL` |
+
+### `auth.cli.default_scopes`
+
+**CLI token scopes**
+
+Comma-separated scopes for tokens from kild link when the CLI asks for none, e.g. read,deploy. Empty: everything the person may do. The approval page can narrow them.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_AUTH_CLI_DEFAULT_SCOPES` |
+
+### `auth.cli.enabled`
+
+**Browser sign-in for the CLI**
+
+kild link signs the CLI in through a browser: it shows a code, someone signed in approves it at /cli/authorize, and the CLI gets a token. Off: the CLI signs in with email and password only.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_AUTH_CLI_ENABLED` |
+
+### `auth.cli.max_pending_per_address`
+
+**Waiting CLI sign-ins per address**
+
+How many unapproved kild link codes one address may hold at once. More are refused until one is used or expires.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5` |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_AUTH_CLI_MAX_PENDING_PER_ADDRESS` |
+
+### `auth.cli.notify_on_link`
+
+**Notify on new CLI**
+
+Send the person a "New CLI linked" notification each time kild link gets a token for their account.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_AUTH_CLI_NOTIFY_ON_LINK` |
+
+### `auth.cli.poll_interval`
+
+**CLI sign-in poll interval** · _advanced_
+
+How often the CLI asks whether its code was approved. Faster polls are answered slow_down and the CLI waits 5 seconds longer (RFC 8628).
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 1000 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_AUTH_CLI_POLL_INTERVAL` |
+
+### `auth.cli.token_lifetime`
+
+**CLI token lifetime**
+
+How long a token from kild link lives when the CLI asks for no other lifetime. The CLI renews it while in use. auth.token.max_lifetime still caps it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `7776000000` |
+| Unit | ms |
+| Range | 3.6e+06 – 3.1536e+11 |
+| Scopes | instance |
+| Environment | `KILD_AUTH_CLI_TOKEN_LIFETIME` |
+
+### `auth.cli.user_code_length`
+
+**CLI sign-in code length** · _advanced_
+
+Letters in the code people compare between terminal and browser. 8 gives about 34 bits (RFC 8628 6.1).
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `8` |
+| Range | 6 – 12 |
+| Scopes | instance |
+| Environment | `KILD_AUTH_CLI_USER_CODE_LENGTH` |
+
 ## auth.login
 
 ### `auth.login.lockout`

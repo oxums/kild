@@ -7,11 +7,14 @@
 // Try: rotate a revoked token (409 token_revoked); add a GitHub rule with
 // subject repo:* and no repository claim (refused); test with a JWT whose
 // signature part is "invalid" and Verify on (signature fails).
+// `kild link` (/cli/authorize?code=…): any code is a pending request from
+// "LAPTOP-7"; approving links it a few seconds later. BBBB-BBBB is unknown
+// (404), ZZZZ-ZZZZ has expired, GGGG-GGGG comes from a different network.
 import { ApiError } from "@/api/api";
 import { getSetting } from "@/settings/store";
 import type { TokensApi } from "@/tokens/api";
 import { evaluate, GITHUB_ISSUER, pinsProblem, parsePaste } from "@/tokens/logic";
-import type { CreateTokenInput, ScopeInfo, Token, TokenLimits, Trust, TrustCheck, TrustInput } from "@/tokens/types";
+import type { CreateTokenInput, DeviceRequest, ScopeInfo, Token, TokenLimits, Trust, TrustCheck, TrustInput } from "@/tokens/types";
 import { mockServer } from "./index";
 import type { MockServer } from "./server";
 
@@ -19,6 +22,11 @@ interface State {
   tokens: Token[];
   trusts: Trust[];
 }
+
+/** Pending `kild link` requests by code (memory only, like the server's 10 minute codes). */
+const devices = new Map<string, DeviceRequest & { approvedAt?: number; grant?: { name: string; scopes: string[]; lifetimeSeconds: number } }>();
+/** How long the mock CLI takes to poll after an approval. */
+const LINK_AFTER = 3500;
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -107,6 +115,9 @@ function seed(server: MockServer): State {
     t({ type: "pat", name: "metrics script", scopes: ["read"], lastUsedAt: iso(now - 3 * D), lastUsedIp: "203.0.113.24" }, 27 * D, 30 * D),
     t({ type: "pat", name: "old laptop", revokedAt: iso(now - 4 * D) }, 60 * D, 365 * D),
     t({ type: "dep", name: "preview deployer", environmentId: staging, scopes: ["deploy"] }, 40 * D, 30 * D),
+    t({ type: "pat", name: "kild CLI on LAPTOP-7", source: "cli", device: { client: "kild CLI", hostname: "LAPTOP-7", os: "windows", arch: "amd64", version: "0.4.2", ip: "203.0.113.24" }, lastUsedAt: iso(now - 12 * MIN), lastUsedIp: "203.0.113.24" }, 9 * D, 90 * D),
+    t({ type: "pat", name: "kild CLI on ada-mbp", source: "cli", scopes: ["deploy", "read"], device: { client: "kild CLI", hostname: "ada-mbp", os: "darwin", arch: "arm64", version: "0.4.1", ip: "198.51.100.31" }, lastUsedAt: iso(now - 2 * D), lastUsedIp: "198.51.100.31" }, 50 * D, 90 * D),
+    t({ type: "pat", name: "kild CLI on build-box", source: "cli", scopes: ["read"], device: { client: "kild CLI", hostname: "build-box", os: "linux", arch: "arm64", version: "0.4.2", ip: "10.0.4.12" } }, 1 * D, 7 * D),
     fed(40 * MIN),
     fed(3 * H),
     fed(26 * H),
@@ -217,6 +228,61 @@ export function createMockTokens(server: MockServer, limits: TokenLimits = LIMIT
     });
   }
 
+  const strip = (d: DeviceRequest & { approvedAt?: number; grant?: unknown }): DeviceRequest => {
+    const { approvedAt: _a, grant: _g, ...rest } = d;
+    return rest;
+  };
+
+  /** The request behind a code, created on first look; an approved one links once the "CLI" has polled. */
+  function device(raw: string): DeviceRequest {
+    const letters = raw.toUpperCase().replace(/[^A-Z]/g, "");
+    const code = `${letters.slice(0, 4)}-${letters.slice(4)}`;
+    if (letters.length !== 8 || letters === "BBBBBBBB")
+      throw fail(404, "No sign-in with this code", `no \`kild link\` is waiting for the code ${code}: it may be mistyped or already cleaned up`, "check the code in your terminal, or run `kild link` again", "not_found");
+    const now = Date.now();
+    let d = devices.get(code);
+    if (!d) {
+      d = {
+        userCode: code,
+        state: letters === "ZZZZZZZZ" ? "expired" : "pending",
+        clientName: "kild CLI",
+        hostname: "LAPTOP-7",
+        os: "windows",
+        arch: "amd64",
+        version: "0.4.2",
+        address: letters === "GGGGGGGG" ? "185.220.101.4" : "203.0.113.24",
+        network: letters === "GGGGGGGG" ? "different_network" : "same_address",
+        scopes: [],
+        lifetimeSeconds: 90 * 86400,
+        maxLifetimeSeconds: limits.maxLifetimeSeconds.pat ?? 365 * 86400,
+        tokenName: "kild CLI on LAPTOP-7",
+        createdAt: iso(now - 20_000),
+        expiresAt: iso(letters === "ZZZZZZZZ" ? now - MIN : now + 10 * MIN - 20_000),
+      };
+      devices.set(code, d);
+    }
+    if (d.state === "pending" && Date.parse(d.expiresAt) <= now) d.state = "expired";
+    if (d.state === "approved" && d.grant && now - (d.approvedAt ?? now) > LINK_AFTER) {
+      const secret = newSecret("pat");
+      const token: Token = {
+        id: id("tok"),
+        type: "pat",
+        name: d.grant.name,
+        userId: uid(),
+        scopes: d.grant.scopes,
+        hint: hintOf(secret),
+        createdAt: iso(now),
+        expiresAt: iso(now + d.grant.lifetimeSeconds * 1000),
+        source: "cli",
+        device: { client: d.clientName, hostname: d.hostname, os: d.os, arch: d.arch, version: d.version, ip: d.address },
+      };
+      st().tokens.unshift(token);
+      save();
+      Object.assign(d, { state: "linked", tokenId: token.id });
+    }
+    return strip(d);
+  }
+
   function create(input: CreateTokenInput, now: number): { token: Token; secret: string } {
     const bad = (why: string, fix: string) => fail(422, "Can't create this token", why, fix, "invalid");
     const name = input.name.trim();
@@ -294,7 +360,34 @@ export function createMockTokens(server: MockServer, limits: TokenLimits = LIMIT
         save();
         return undefined;
       }),
+    rename: (tid, name) =>
+      call(() => {
+        const t = mine(tid);
+        const n = name.trim();
+        if (!n || n.length > 200) throw fail(422, "Invalid name", n ? "a token name may be at most 200 characters" : "a token needs a name", "pick a shorter name", "invalid");
+        t.name = n;
+        save();
+        return t;
+      }),
     options: () => call(() => ({ limits, scopes: SCOPES })),
+
+    deviceRequest: (code) => call(() => device(code)),
+    approveDevice: (code, input) =>
+      call(() => {
+        const d = device(code);
+        if (d.state !== "pending") throw fail(409, `This request was already ${d.state}`, `the code ${d.userCode} is no longer waiting for approval`, "run `kild link` again in your terminal for a new code", "conflict");
+        const life = input.lifetimeSeconds ?? d.lifetimeSeconds;
+        if (life <= 0 || life > d.maxLifetimeSeconds) throw fail(422, "Lifetime too long", `CLI tokens live at most ${Math.round(d.maxLifetimeSeconds / 86400)} days (auth.token.max_lifetime)`, "pick a shorter lifetime", "invalid");
+        Object.assign(d, { state: "approved", approvedAt: Date.now(), approvedBy: uid(), grant: { name: input.name?.trim() || d.tokenName, scopes: normScopes(input.scopes ?? d.scopes), lifetimeSeconds: life } });
+        return strip(d);
+      }),
+    denyDevice: (code) =>
+      call(() => {
+        const d = device(code);
+        if (d.state !== "pending") throw fail(409, `This request was already ${d.state}`, `the code ${d.userCode} is no longer waiting for approval`, "run `kild link` again in your terminal for a new code", "conflict");
+        d.state = "denied";
+        return strip(d);
+      }),
 
     trusts: (pid) =>
       call(() => {

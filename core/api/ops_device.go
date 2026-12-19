@@ -75,8 +75,8 @@ func (s *Server) registerDevice() {
 		})
 
 	type approveIn struct {
-		Code string `path:"code"`
-		Body tokens.ApproveInput
+		Code string               `path:"code"`
+		Body *tokens.ApproveInput `required:"false"`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "approve-device-authorization", Method: http.MethodPost, Path: "/v1/auth/device/{code}/approve", Tags: []string{"CLI sign-in"},
 		Summary: "Approve a CLI sign-in",
@@ -88,7 +88,11 @@ func (s *Server) registerDevice() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			v, err := s.p2.tokens.ApproveDevice(ctx, p, in.Code, s.clientIP(requestFrom(ctx)), in.Body)
+			var body tokens.ApproveInput
+			if in.Body != nil {
+				body = *in.Body
+			}
+			v, err := s.p2.tokens.ApproveDevice(ctx, p, in.Code, s.clientIP(requestFrom(ctx)), body)
 			if err != nil {
 				return nil, s.deviceFail(err)
 			}

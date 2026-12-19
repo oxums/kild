@@ -10,7 +10,7 @@
 // (ConnectAgent.tsx): copy-ready MCP configuration for each client.
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Bot, FlaskConical, KeyRound, MoreHorizontal, Plus, RefreshCw, ShieldCheck, Workflow } from "lucide-react";
+import { ArrowLeft, Bot, FlaskConical, KeyRound, MoreHorizontal, Plus, RefreshCw, ShieldCheck, SquareTerminal, Workflow } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { projectsQuery, sessionQuery } from "@/api/queries";
@@ -32,6 +32,8 @@ import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
 import { ConnectAgent } from "./ConnectAgent";
 import { CreateTokenDialog } from "./CreateDialog";
+import { isCliToken } from "./device";
+import { LinkedClis } from "./LinkedClis";
 import { ago, bindingLabel, filterTokens, fullDate, ghFormOf, groupFederated, humanDuration, shortDuration, inactiveReason, tokenState, workflowYaml, type Directory, type TokenFilter } from "./logic";
 import { tokenMenu, trustMenu, type TrustHandlers } from "./menus";
 import { deleteTrust, revokeToken, toggleTrust } from "./ops";
@@ -48,6 +50,7 @@ export function TokensPage() {
   const search = tokensRoute.useSearch();
   const navigate = useNavigate({ from: tokensRoute.fullPath });
   useEffect(() => setAppContext({ view: "settings", selection: [] }), []);
+  const dir = useQuery(projectsQuery).data;
   const clearNew = () => void navigate({ search: (s) => ({ ...s, new: undefined, type: undefined }), replace: true });
 
   return (
@@ -59,6 +62,9 @@ export function TokensPage() {
         <span className="text-xs text-fg-subtle">Every token expires. Kild stores only a hash of each secret.</span>
       </div>
       <TokensSection creating={search.new === "token"} createType={search.type} onCreated={clearNew} onNew={(type) => navigate({ search: (s) => ({ ...s, new: "token", type }) })} />
+      <Section title="Linked CLIs" icon={SquareTerminal} blurb="Terminals you signed in with kild link and approved in this browser. Each has its own token; revoke one to sign that machine out.">
+        <LinkedClis card={card} dir={dir} />
+      </Section>
       <Section
         title="Connect an AI agent"
         icon={Bot}
@@ -119,7 +125,8 @@ function TokensSection({ creating, createType, onCreated, onNew }: { creating: b
   const [rotateOpen, setRotateOpen] = useState(false);
   const [createSeq, setCreateSeq] = useState(0);
   const now = useNow();
-  const all = q.data ?? [];
+  // Tokens from `kild link` live under Linked CLIs.
+  const all = (q.data ?? []).filter((t) => !isCliToken(t));
   const list = filterTokens(all, filter, query, showFed, dir, now);
   const counts = {
     active: all.filter((t) => (showFed || t.type !== "fed") && tokenState(t, now) === "active").length,

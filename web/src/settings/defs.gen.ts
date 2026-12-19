@@ -489,6 +489,8 @@ export interface SettingValues {
   "ui.theme.transition": "reveal" | "fade" | "none";
   "ui.theme.transition_duration": number;
   "ui.tokens.ci_install": string;
+  "ui.tokens.cli_lifetimes": string;
+  "ui.tokens.cli_poll": number;
   "ui.tokens.copied_ms": number;
   "ui.tokens.default_expiry": string;
   "ui.tokens.expiry_presets": string;
@@ -7731,6 +7733,35 @@ export const settingDefs: readonly SettingDef[] = [
     "scopes": [
       "user"
     ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.tokens.cli_lifetimes",
+    "kind": "string",
+    "default": "1d, 7d, 30d, 90d",
+    "title": "CLI sign-in lifetimes",
+    "description": "Shorter lifetimes offered when you approve `kild link`, separated by commas (m, h, d, w, y). The lifetime the CLI asked for is always offered, capped at auth.token.max_lifetime.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.tokens.cli_poll",
+    "kind": "duration",
+    "default": 2000,
+    "title": "CLI sign-in refresh",
+    "description": "After you approve `kild link` in the browser, how often the page checks whether your terminal picked up the token.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "min": 500,
+    "max": 30000,
+    "step": 500,
+    "unit": "ms",
     "client": true,
     "advanced": true
   },

@@ -7029,6 +7029,34 @@ The shell command the generated GitHub Actions workflow uses to install the kild
 | Scopes | instance, user |
 | Environment | `KILD_UI_TOKENS_CI_INSTALL` |
 
+### `ui.tokens.cli_lifetimes`
+
+**CLI sign-in lifetimes** · _visible to the dashboard_
+
+Shorter lifetimes offered when you approve `kild link`, separated by commas (m, h, d, w, y). The lifetime the CLI asked for is always offered, capped at auth.token.max_lifetime.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"1d, 7d, 30d, 90d"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TOKENS_CLI_LIFETIMES` |
+
+### `ui.tokens.cli_poll`
+
+**CLI sign-in refresh** · _advanced, visible to the dashboard_
+
+After you approve `kild link` in the browser, how often the page checks whether your terminal picked up the token.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 500 – 30000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TOKENS_CLI_POLL` |
+
 ### `ui.tokens.copied_ms`
 
 **“Copied” confirmation** · _advanced, visible to the dashboard_

@@ -41,6 +41,21 @@ export async function revokeToken(t: Token, dir?: Directory): Promise<boolean> {
   }
 }
 
+/** Renames a token in place (the list shows the new name at once) and rolls back if the server refuses. */
+export async function renameToken(t: Token, name: string): Promise<boolean> {
+  const n = name.trim();
+  if (!n || n === t.name) return n === t.name;
+  putTokens(queryClient, { ...t, name: n });
+  try {
+    putTokens(queryClient, await tokensApi.rename(t.id, n));
+    return true;
+  } catch (err) {
+    putTokens(queryClient, t);
+    fail(`Couldn't rename “${t.name}”`, err);
+    return false;
+  }
+}
+
 /** A saved rule as the input the API takes (PUT replaces every setting). */
 export function inputOf(t: Trust): TrustInput {
   return {

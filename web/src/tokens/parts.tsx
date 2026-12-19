@@ -1,7 +1,7 @@
 // Small pieces of the tokens screen: type chips, scope chips, the expiry
 // countdown, provider marks, what/why/fix cards, copyable code blocks and the
 // big springy Copy button of the shown-once secret.
-import { AlertTriangle, Check, Copy, GitBranch, KeyRound } from "lucide-react";
+import { AlertTriangle, Apple, Check, Copy, GitBranch, Grid2x2, KeyRound, Monitor, SquareTerminal } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "@/api/api";
@@ -79,6 +79,17 @@ export function ProviderIcon({ provider, size = 14 }: { provider?: TrustProvider
   return (
     <span className="grid size-7 shrink-0 place-items-center rounded-md bg-surface-3 text-fg-muted" title={provider === "github" ? "GitHub Actions" : provider === "gitlab" ? "GitLab CI" : "Custom OIDC issuer"}>
       {provider === "github" ? <GitHubMark size={size} /> : provider === "gitlab" ? <GitBranch size={size} strokeWidth={1.9} /> : <KeyRound size={size} strokeWidth={1.9} />}
+    </span>
+  );
+}
+
+/** The machine's system as an icon tile (Lucide has no brand marks: an apple, four panes, a terminal). */
+export function OsIcon({ os, size = 14, className }: { os: string; size?: number; className?: string }) {
+  const o = os.toLowerCase();
+  const Icon = o === "darwin" || o === "ios" ? Apple : o === "windows" ? Grid2x2 : o === "linux" || o.endsWith("bsd") ? SquareTerminal : Monitor;
+  return (
+    <span className={cn("grid size-7 shrink-0 place-items-center rounded-md bg-surface-3 text-fg-muted", className)}>
+      <Icon size={size} strokeWidth={1.9} aria-hidden />
     </span>
   );
 }

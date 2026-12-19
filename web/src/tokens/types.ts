@@ -26,6 +26,57 @@ export interface Token {
   /** Federated: the trust rule that issued it, and the CI subject. */
   trustId?: string;
   subject?: string;
+  /** "cli": minted by the browser sign-in for `kild link` (RFC 8628 device grant). */
+  source?: "cli" | "";
+  /** The machine that linked, when source is "cli". */
+  device?: TokenDevice | null;
+}
+
+export interface TokenDevice {
+  /** "kild CLI" */
+  client: string;
+  hostname: string;
+  /** GOOS: "windows", "linux", "darwin"… */
+  os: string;
+  /** GOARCH: "amd64", "arm64"… */
+  arch: string;
+  /** CLI version, "0.4.2" */
+  version: string;
+  /** The address that started the sign-in. */
+  ip: string;
+}
+
+/** GET /v1/auth/device/{userCode}: a pending `kild link` for the approval page (core/tokens/device.go). */
+export interface DeviceRequest {
+  /** Display form, "WDJB-MJHT". */
+  userCode: string;
+  state: "pending" | "approved" | "denied" | "linked" | "expired";
+  clientName: string;
+  hostname: string;
+  os: string;
+  arch: string;
+  version: string;
+  /** The address that started `kild link`. */
+  address: string;
+  /** Compared with the browser's address. */
+  network: "same_address" | "same_network" | "different_network";
+  /** Requested; [] means everything the person may do. */
+  scopes: string[];
+  lifetimeSeconds: number;
+  maxLifetimeSeconds: number;
+  tokenName: string;
+  createdAt: string;
+  /** When the code stops working. */
+  expiresAt: string;
+  tokenId?: string;
+  approvedBy?: string;
+}
+
+/** POST /v1/auth/device/{userCode}/approve: the approver may narrow scopes, lifetime and name. */
+export interface ApproveDeviceInput {
+  name?: string;
+  scopes?: string[];
+  lifetimeSeconds?: number;
 }
 
 export interface CreateTokenInput {

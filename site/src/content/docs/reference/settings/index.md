@@ -16,7 +16,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`api`](/reference/settings/api/) | 11 |
 | [`assistant`](/reference/settings/assistant/) | 34 |
 | [`audit`](/reference/settings/audit/) | 4 |
-| [`auth`](/reference/settings/auth/) | 14 |
+| [`auth`](/reference/settings/auth/) | 23 |
 | [`autoupdate`](/reference/settings/autoupdate/) | 17 |
 | [`backup`](/reference/settings/backup/) | 36 |
 | [`build`](/reference/settings/build/) | 16 |
@@ -72,7 +72,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`terminal`](/reference/settings/terminal/) | 19 |
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 533 |
+| [`ui`](/reference/settings/ui/) | 535 |
 | [`update`](/reference/settings/update/) | 21 |
 | [`vars`](/reference/settings/vars/) | 1 |
 | [`volumes`](/reference/settings/volumes/) | 7 |

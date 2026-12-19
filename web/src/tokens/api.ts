@@ -9,7 +9,7 @@
 import { ApiError } from "@/api/api";
 import { toApiError } from "@/api/http";
 import { bootMode } from "@/app/boot";
-import type { CreateTokenInput, NewToken, RotatedToken, Token, TokenOptions, Trust, TrustInput, TrustTestInput, TrustTestResult } from "./types";
+import type { ApproveDeviceInput, CreateTokenInput, DeviceRequest, NewToken, RotatedToken, Token, TokenOptions, Trust, TrustInput, TrustTestInput, TrustTestResult } from "./types";
 
 export interface TokensApi {
   list(): Promise<Token[]>;
@@ -17,7 +17,14 @@ export interface TokensApi {
   /** graceSeconds undefined: the server default; 0: the old secret stops at once. */
   rotate(id: string, graceSeconds?: number): Promise<RotatedToken>;
   revoke(id: string): Promise<void>;
+  /** PATCH /v1/me/tokens/{id} {name}: 1 to 200 characters. */
+  rename(id: string, name: string): Promise<Token>;
   options(): Promise<TokenOptions>;
+
+  /** The approval page of `kild link` (signed-in session only). The code as typed: any case, dash optional. */
+  deviceRequest(userCode: string): Promise<DeviceRequest>;
+  approveDevice(userCode: string, input: ApproveDeviceInput): Promise<DeviceRequest>;
+  denyDevice(userCode: string): Promise<DeviceRequest>;
 
   trusts(projectId: string): Promise<Trust[]>;
   trust(projectId: string, id: string): Promise<Trust>;
@@ -73,7 +80,12 @@ const live: TokensApi = {
   create: (input) => send("POST", "/v1/me/tokens", input),
   rotate: (id, graceSeconds) => send("POST", `/v1/me/tokens/${enc(id)}/rotate`, graceSeconds === undefined ? {} : { graceSeconds }),
   revoke: (id) => send("DELETE", `/v1/me/tokens/${enc(id)}`),
+  rename: (id, name) => send("PATCH", `/v1/me/tokens/${enc(id)}`, { name }),
   options: () => get("/v1/token-options"),
+
+  deviceRequest: (code) => get(`/v1/auth/device/${enc(code)}`),
+  approveDevice: (code, input) => send("POST", `/v1/auth/device/${enc(code)}/approve`, input),
+  denyDevice: (code) => send("POST", `/v1/auth/device/${enc(code)}/deny`),
 
   trusts: async (pid) => list<Trust>(await get(trusts(pid))),
   trust: (pid, id) => get(`${trusts(pid)}/${enc(id)}`),

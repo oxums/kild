@@ -1636,6 +1636,16 @@
       "status": "active",
       "issue": "P3b wave 2",
       "go": "TestAccessPolicyAndShare"
+    },
+    {
+      "id": "secrets.rotation",
+      "title": "Secret rotation: a Postgres template's password rotates against a fake database engine and the services using it redeploy in dependency order, every one able to log in at every step; a run whose dependent comes up unhealthy rolls back to the old login and password",
+      "row": "Variables, references, sealed, suggested",
+      "phase": "P3",
+      "area": "rotation",
+      "status": "active",
+      "issue": "P3b wave 3",
+      "go": "TestSecretRotation"
     }
   ]
 }

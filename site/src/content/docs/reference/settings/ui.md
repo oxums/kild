@@ -721,6 +721,20 @@ How often Settings → AI tests each model provider again while you look at it (
 | Scopes | instance, user |
 | Environment | `KILD_UI_AI_HEALTH_INTERVAL` |
 
+### `ui.ai.spend_top_users`
+
+**People shown in Spend** · _advanced, visible to the dashboard_
+
+How many people Settings → AI → Spend lists, most spent first, before Show all.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5` |
+| Range | 1 – 100 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_AI_SPEND_TOP_USERS` |
+
 ## ui.assistant
 
 ### `ui.assistant.attachments.image_max_px`

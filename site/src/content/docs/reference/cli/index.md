@@ -221,6 +221,15 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild pull`](/reference/cli/kild-pull/) | Write the live environments to the project file |
 | [`kild redeploy`](/reference/cli/kild-redeploy/) | Deploy the service's current revision again and follow it |
 | [`kild reject`](/reference/cli/kild-reject/) | Reject a change request or a waiting deploy |
+| [`kild release`](/reference/cli/kild-release/) | Blue-green and canary releases: status, promote, pause, abort, switch |
+| [`kild release abort`](/reference/cli/kild-release-abort/) | Take the new version out: its share goes to 0, then it stops |
+| [`kild release pause`](/reference/cli/kild-release-pause/) | Hold the release at its current share |
+| [`kild release promote`](/reference/cli/kild-release-promote/) | End the current step now and move to the next share |
+| [`kild release promote-full`](/reference/cli/kild-release-promote-full/) | Skip every step left: the new version takes all traffic |
+| [`kild release resume`](/reference/cli/kild-release-resume/) | Go on from where it was paused |
+| [`kild release status`](/reference/cli/kild-release-status/) | The release running now: steps, share, analysis |
+| [`kild release switch`](/reference/cli/kild-release-switch/) | Blue-green: send all traffic to the new version |
+| [`kild release switch-back`](/reference/cli/kild-release-switch-back/) | Blue-green: send all traffic back to the old version |
 | [`kild remove`](/reference/cli/kild-remove/) | Revoke an instance's token and forget it |
 | [`kild resume`](/reference/cli/kild-resume/) | Resume a paused service or function and wait until it serves |
 | [`kild router`](/reference/cli/kild-router/) | Router rules of a service (edit them in the dashboard or the IaC file) |

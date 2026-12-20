@@ -73,6 +73,9 @@ func (e *Engine) holdIfPaused(ctx context.Context, d *domain.Deployment, snap *S
 // routes go to the Paused page first, then its replicas stop. onTx runs in
 // the transaction of the state change (the API's audit entry).
 func (e *Engine) PauseResource(ctx context.Context, envID, resID, by string, onTx func(store.Tx, *domain.Deployment) error) (*domain.Deployment, error) {
+	if err := e.releaseStop(ctx, envID, resID, "the service was paused by "+firstOf(by, "someone")); err != nil { // the old version pauses, the new one stops
+		return nil, err
+	}
 	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, ResourceID: resID,
 		States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping}}, store.Page{Limit: 1})
 	if err != nil {

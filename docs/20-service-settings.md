@@ -59,6 +59,22 @@ When a deployment's source (commit and root directory) matches an image already 
 | `runAsUser` | The user the process runs as instead of the image's `USER`: a name or uid, optionally `:group` (Compose's `user:`, Railway's `RAILWAY_RUN_UID`). See [Volume permissions](#volume-permissions). |
 | `volumeOwner` | `uid` or `uid:gid` that owns a new volume's files. See [Volume permissions](#volume-permissions). |
 
+### Releases
+
+`release` sets how a new version takes traffic (D196). `rolling` (default): all at once, once healthy. `blue-green`: the new version starts at full size next to the old one with no traffic; a private tester header reaches it; Switch traffic moves everything at once, and the old version is kept `blueGreen.keep` seconds (`release.bluegreen.keep`) so Switch back is instant. `canary`: a share of requests in steps, each held for a time or until promoted, while analysis compares the new version with the old one.
+
+| Field | Meaning |
+|---|---|
+| `strategy` | `rolling`, `blue-green` or `canary`. TCP and UDP ports allow blue-green only; services that sleep when idle and crons stay rolling. |
+| `steps` | Canary: `[{weight, duration}]` or `[{weight, approval: true}]`. Weight is 0.1 to 100 percent and never goes down; a timed step lasts at least `release.step.min_duration`; at most `release.steps.max` steps. |
+| `analysis` | `[{metric, percentile, query, threshold, max, fromStep}]`. Metrics: `error_rate` (5xx percent; threshold in points, default 1), `latency` (a percentile, default p95; threshold in percent, default 20), `restarts` (default 0 more than the old version), `query` (a query grouped by `deployment`). Too little traffic (`release.analysis.min_requests`) is inconclusive, never a pass. |
+| `onFailure` | `abort` (default) or `pause`, when analysis fails or an approval step times out (`release.gate.timeout`). |
+| `sticky` | Keep each visitor on the version they first got (cookie `release.sticky.cookie`). Default on. |
+| `header` | `{name, value}`: a tester header that reaches the new version at any share. The value is 8 to 256 visible characters. |
+| `blueGreen` | `{keep, autoSwitch, preview}`. |
+
+Both versions share the service's databases while a release runs: keep schema changes backwards compatible. Act on a running release from the deployment's rollout bar, the service's context menu, `kild release status|promote|promote-full|pause|resume|abort|switch|switch-back`, the API (`GET /v1/deployments/{id}/rollout`, `POST /v1/deployments/{id}/rollout/{action}`), MCP or the assistant.
+
 ### Container backend
 
 The picker at the top of Deploy chooses the container backend instance the service runs on (services, databases and cron jobs; functions choose a runner instead). **Default** names the instance it resolves to now and where that comes from: the environment's `backend` binding, `deploy.instance.c`, the instance marked default, or the only enabled one. Each other row is an instance with its component's icon and what it trades: `c/container` is fastest and shares the host's kernel; `c/gvisor` puts a user-space kernel in between (strongest isolation, slower system calls and disk I/O); `c/docker` runs on an existing Docker or Podman daemon with its own networks and named volumes. The card's context menu has the same choices under **Container backend ›**.

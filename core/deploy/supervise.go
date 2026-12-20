@@ -126,7 +126,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 	}
 	e.trackReady(ctx, d, &snap, byID)
 	healthy := 0
-	for i := range cfg.replicas() {
+	for i := range e.replicasOf(d.ID, cfg) {
 		wid := workloadID(d.ID, i)
 		w := byID[wid]
 		var reason string
@@ -168,7 +168,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		}
 	}
 	// A deployment that ran long enough since its last restart starts its count again.
-	if healthy == cfg.replicas() && d.Attempt > 0 && time.Since(d.UpdatedAt) > setRestartReset.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) {
+	if healthy == e.replicasOf(d.ID, cfg) && d.Attempt > 0 && time.Since(d.UpdatedAt) > setRestartReset.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) {
 		cur := *d
 		cur.Attempt, cur.Message = 0, "Running"
 		return e.st.UpdateDeploymentProgress(ctx, &cur)
@@ -242,10 +242,12 @@ func replicaName(w *containerv1.Workload) string {
 
 // crash ends a running deployment whose restart policy gave up.
 func (e *Engine) crash(ctx context.Context, d *domain.Deployment, snap *Snapshot, msg string) error {
+	e.releaseCrashed(ctx, d, msg) // a crashing new version: its share goes to 0 first (release_drive.go)
 	if _, err := e.fail(ctx, d, domain.DeployCrashed, msg); err != nil {
 		return err
 	}
 	e.cleanup(ctx, d, snap)
+	e.releaseRemoved(ctx, d)
 	return nil
 }
 

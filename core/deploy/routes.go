@@ -207,6 +207,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		}
 		page.After = list.Next
 	}
+	e.applySplits(ctx, tables) // blue-green and canary releases (release_drive.go, D196)
 	if DecorateRoutes != nil { // seam: router rules, pages, maintenance, uploaded certificates (core/router/edge)
 		DecorateRoutes(ctx, tables, meta, ups)
 	}
@@ -276,7 +277,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 			return []*ingressv1.Endpoint{{Address: addr, State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVATOR, Weight: 1, DeploymentId: d.ID}}
 		}
 		var out []*ingressv1.Endpoint
-		for _, i := range e.inRotation(d.ID, cfg.replicas()) { // health-aware (lb.go)
+		for _, i := range e.inRotation(d.ID, e.replicasOf(d.ID, cfg)) { // health-aware (lb.go)
 			ip := addrs[workloadID(d.ID, i)]
 			if ip == "" {
 				continue // not attached (yet, or any more)

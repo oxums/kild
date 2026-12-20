@@ -48,7 +48,7 @@ var (
 // environments and need an approval card inside them; assistantConfirm
 // always need one.
 var (
-	assistantActs    = []string{"restart-resource", "redeploy-resource", "rollback-deployment", "wake-resource", "sleep-resource", "exec-sandbox", "exec-resource"}
+	assistantActs    = []string{"restart-resource", "redeploy-resource", "rollback-deployment", "wake-resource", "sleep-resource", "act-rollout", "exec-sandbox", "exec-resource"}
 	assistantConfirm = []string{"create-coding-task"}
 	assistantExecs   = []string{"exec-sandbox", "exec-resource"}
 )
@@ -112,6 +112,21 @@ func (s *Server) actTargetOf(ctx context.Context, p *auth.Principal, op string, 
 			name = head.Document.Resources[d.ResourceID].Name
 		}
 		return &actTarget{env: e, pr: pr, title: "Roll " + name + " back", detail: "To " + deploymentView(d).Title + " (" + d.ID + ")"}, nil
+	case "act-rollout": // a release's promote, pause, abort or switch (ops_release.go, D196)
+		d, err := s.deployment(ctx, p, authz.Read, id)
+		if err != nil {
+			return nil, err
+		}
+		e, pr, err := s.Authz.Env(ctx, p, authz.Read, d.EnvironmentID)
+		if err != nil {
+			return nil, err
+		}
+		name := d.ResourceID
+		if head, err := s.st.GetRevision(ctx, e.ID, 0); err == nil && head.Document.Resources[d.ResourceID] != nil {
+			name = head.Document.Resources[d.ResourceID].Name
+		}
+		act := argString(in, "action")
+		return &actTarget{env: e, pr: pr, title: upperFirst(strings.ReplaceAll(act, "-", " ")) + " the release of " + name, detail: "Deployment " + d.ID}, nil
 	case "exec-sandbox":
 		sb, e, pr, err := s.sandboxAccess(ctx, p, authz.Read, id)
 		if err != nil {

@@ -170,6 +170,7 @@ type Engine struct {
 	lb     lbState      // replicas out of rotation (lb.go)
 	sleep  sleepState   // scale to zero (sleep.go)
 	pub    publishState // publishers' bases and function rule hosts (publish.go)
+	rel    relState     // blue-green and canary releases (release_machine.go)
 	stop   context.CancelFunc
 	wg     sync.WaitGroup
 }
@@ -202,6 +203,7 @@ func New(o Options) *Engine {
 		e.jobs.Handle(JobRestart, e.restartJob)
 		e.jobs.Handle(JobCron, e.cronJob)
 		e.jobs.Handle(JobDependents, e.dependentsJob)
+		e.jobs.Handle(JobReleaseTick, e.releaseTickJob)
 	}
 	return e
 }
@@ -210,6 +212,7 @@ func New(o Options) *Engine {
 func (e *Engine) Start(ctx context.Context) {
 	ctx, e.stop = context.WithCancel(ctx)
 	e.startActivator()
+	e.loadReleases(ctx)
 	e.wg.Add(3)
 	go func() { defer e.wg.Done(); e.superviseLoop(ctx) }()
 	go func() { defer e.wg.Done(); e.routeLoop(ctx) }()
@@ -501,6 +504,9 @@ func (e *Engine) eventsFor(ctx context.Context, tx store.Tx, kind string, d *dom
 // Teardown stops a deleted resource, inside tx: unfinished deployments are
 // cancelled, running ones drain at once.
 func (e *Engine) Teardown(ctx context.Context, tx store.Tx, envID, resID string) error {
+	if err := e.releaseEndTx(ctx, tx, envID, resID, "the service was deleted"); err != nil {
+		return err
+	}
 	list, err := tx.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, ResourceID: resID, Unfinished: true}, store.Page{Limit: 1000})
 	if err != nil {
 		return err

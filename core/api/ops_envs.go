@@ -496,6 +496,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if err := s.checkConfig(cur.Kind, in.Body.Patch.Config); err != nil {
 				return err
 			}
+			if err := s.checkReleaseStage(ctx, e, draft, cur, in.Body.Patch.Config); err != nil { // ops_release.go, D196
+				return err
+			}
 			if err := s.prepareVariables(ctx, tx, e, in.Body.ResourceID, in.Body.Patch); err != nil {
 				return err
 			}

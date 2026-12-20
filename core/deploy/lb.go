@@ -78,7 +78,7 @@ func ready(w *containerv1.Workload) bool {
 // trackReady updates rotation from what the backend reports for a running
 // deployment's replicas: aliases on the private network, then the routes.
 func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Snapshot, byID map[string]*containerv1.Workload) {
-	n := specOf(snap.Resource).Config.replicas()
+	n := e.replicasOf(d.ID, specOf(snap.Resource).Config)
 	changed := false
 	for i := range n {
 		wid := workloadID(d.ID, i)

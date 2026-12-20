@@ -1546,6 +1546,36 @@
       "status": "active",
       "issue": "P3 wave 2",
       "go": "TestStatusPagePublic"
+    },
+    {
+      "id": "release.canary-done",
+      "title": "A three-step canary walks to done on the fake router: the new version runs a proportional share of the replicas, the share rises step by step, the old version is removed, and an action on the finished release says why it cannot",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P3",
+      "area": "deploy",
+      "status": "active",
+      "issue": "P3b wave 1",
+      "go": "TestReleaseCanaryWalks"
+    },
+    {
+      "id": "release.canary-abort",
+      "title": "A canary whose analysis stays inconclusive with release.on_inconclusive abort aborts by itself: the new version is removed and the old one keeps serving",
+      "row": "Healthchecks, restart policy, teardown, custom start command, resource limits",
+      "phase": "P3",
+      "area": "deploy",
+      "status": "active",
+      "issue": "P3b wave 1",
+      "go": "TestReleaseCanaryAutoAborts"
+    },
+    {
+      "id": "release.iac-pull",
+      "title": "kild plan is empty right after kild pull on a project with a canary release; a step shorter than the minimum is refused at stage, field by field",
+      "row": "Infrastructure as code",
+      "phase": "P3",
+      "area": "deploy",
+      "status": "active",
+      "issue": "P3b wave 1",
+      "go": "TestReleaseIacRoundTrip"
     }
   ]
 }

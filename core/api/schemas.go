@@ -333,6 +333,9 @@ func (s *Server) checkConfig(k domain.ResourceKind, cfg map[string]any) error {
 			return fmt.Errorf("%w: %v", store.ErrInvalid, err)
 		}
 	}
+	if err := s.checkReleaseConfig(cfg); err != nil { // config.release (ops_release.go, D196)
+		return err
+	}
 	text, _ := cfg["dockerfileInline"].(string)
 	if limit := deploy.SetInlineMax.Get(s.cfg, config.Instance); len(text) > limit {
 		return fmt.Errorf("%w: config.dockerfileInline is %d bytes, over the %d-byte limit (deploy.build.dockerfile_inline_max_bytes). "+

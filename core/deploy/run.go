@@ -48,7 +48,7 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 			return err
 		}
 	}
-	n := cfg.replicas()
+	n := e.releaseReplicas(ctx, d, snap, cfg.replicas()) // a canary starts with its share (release_machine.go)
 	if n > 1 && len(snap.Volumes) > 0 {
 		_, err := e.fail(ctx, d, domain.DeployFailed, fmt.Sprintf("This service has %d replicas and a volume, but a volume has a single writer. "+
 			"Set replicas to 1 in the service's settings, or detach the volume, and deploy again.", n))
@@ -85,7 +85,7 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if err := e.callHook(ctx, "deploying.healthy", d.ID); err != nil {
 		return err
 	}
-	return e.cutover(ctx, d, snap, "Running")
+	return e.goLive(ctx, d, snap) // rolling cutover, or a blue-green or canary release (D196)
 }
 
 func (e *Engine) callHook(ctx context.Context, step, id string) error {
@@ -423,6 +423,7 @@ func (e *Engine) drain(ctx context.Context, d *domain.Deployment) error {
 		return err
 	}
 	e.logs(d.ResourceID, d.ID, "system", "Stopped")
+	e.releaseRemoved(ctx, d)
 	return nil
 }
 
@@ -591,7 +592,7 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 		}
 	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Starting again"))
-	to, msg, err := e.waitReady(ctx, c, d, snap, specOf(snap.Resource).Config.replicas())
+	to, msg, err := e.waitReady(ctx, c, d, snap, e.replicasOf(d.ID, specOf(snap.Resource).Config))
 	if err != nil {
 		return err
 	}

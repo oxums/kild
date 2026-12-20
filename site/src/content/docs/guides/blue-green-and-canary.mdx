@@ -1,0 +1,66 @@
+---
+title: Blue-green and canary releases
+description: Release a new version next to the old one, move traffic in steps, compare the two and roll forward or back without a redeploy.
+sidebar:
+  order: 5
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+By default a new deployment takes all traffic once it is healthy (rolling). A service can instead release its new version next to the old one:
+
+- **Blue-green** starts the new version at full size with no traffic. You try it through a private preview header, then **Switch traffic** moves every new request at once. The old version keeps running for a while (`release.bluegreen.keep`, one hour) so **Switch back** is instant.
+- **Canary** sends a share of requests to the new version in steps (5%, then 25%, 50% and 100%, for example), each held for a time or until someone promotes it. While a step runs Kild compares the new version with the old one and aborts by itself when the new one is worse.
+
+<Aside type="caution">During a release both versions run at once against the same databases, buckets and queues. Keep schema changes backwards compatible: add columns first, drop them in a later release.</Aside>
+
+## Set it up
+
+<Steps>
+
+1. Open the service, **Settings → Deploy → Release**, and pick **Blue-green** or **Canary**. A strategy the service or its router cannot run is dimmed with the reason.
+2. For a canary, pick a preset or add steps: a share and "for 10 min" or "until approved". Add analysis: error rate, a latency percentile, restarts, or your own query grouped by `deployment`.
+3. Apply. The next deploy releases next to the version running now.
+
+</Steps>
+
+In the IaC file it is part of the service's config:
+
+```yaml
+config:
+  release:
+    strategy: canary
+    steps:
+      - { weight: 5, duration: 600 }
+      - { weight: 25, approval: true }
+      - { weight: 100, duration: 600 }
+    analysis:
+      - { metric: error_rate }
+      - { metric: latency, percentile: 95, threshold: 20 }
+```
+
+## Watch and act
+
+The deployment page shows a rollout bar: the steps, the share the router confirmed, the time left in the step, and each analysis metric for both versions with a pass, fail or "not enough traffic" chip. **Promote**, **Promote fully**, **Pause**, **Abort**, **Switch traffic** and **Switch back** are on the bar and in the service card's context menu. The same actions work from the CLI:
+
+```sh
+kild release status web
+kild release promote web
+kild release abort web --yes
+```
+
+and from the API (`GET /v1/deployments/{id}/rollout`, `POST /v1/deployments/{id}/rollout/promote`), MCP and the assistant.
+
+## How it behaves
+
+- **The share moves before anything stops.** On promote the new version is scaled up and healthy before its share rises; on abort its share goes to 0 and the router confirms it before the new version drains.
+- **A restart never starts a step over.** The step's start is stored; Kild picks up where it was.
+- **Too little traffic is never a pass.** With fewer requests than `release.analysis.min_requests` the step is extended up to `release.analysis.inconclusive_limit`, then `release.on_inconclusive` applies (pause by default).
+- **The comparison is relative.** A slow database that slows both versions does not fail the new one; `max` sets an absolute ceiling too.
+- **A visitor stays on one version** through the `kild_release` cookie (`release.sticky.cookie`). A cookie naming a version that is gone is ignored and replaced.
+- **A new deploy during a release** aborts it and starts a new release from the old version (`release.on_new_deploy`; `wait` holds the new deploy instead). Changing replicas is a new deploy.
+- **An approval step nobody answers** runs the failure action after `release.gate.timeout` (24 hours), with a reminder an hour before.
+- **Putting the service to sleep, pausing or deleting it** aborts the release first.
+- **A canary runs a share of the replicas** that follows its traffic share, at least one (`release.canary.scale`).
+
+Every router Kild ships (n/caddy, n/nginx, n/traefik, n/envoy) can split traffic. A router without the `weighted_backends` capability refuses the strategy when the change is staged.

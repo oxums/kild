@@ -272,21 +272,45 @@ export type AcceptInBody = {
 
 export type Action = {
     /**
+     * challenge: a clearance works only from the address that earned it.
+     */
+    bindAddress?: boolean;
+    /**
      * block and respond: the response body.
      */
     body?: string;
+    /**
+     * rate_limit: requests allowed at once before the rate applies; default rate.
+     */
+    burst?: number;
     /**
      * cache: the caching override.
      */
     cache?: Cache;
     /**
+     * challenge: seconds a solved challenge lasts; 0: the setting challenge.clearance.
+     */
+    clearance?: number;
+    /**
      * headers: changes to the request or the response; respond: response headers.
      */
     headers?: Array<HeaderOp> | null;
     /**
+     * rate_limit: what one bucket counts: ip (the client address, IPv6 grouped by gate.rate.ipv6_prefix; default), token (the Authorization header) or header:<Name>. A request without the header counts against its address.
+     */
+    key?: string;
+    /**
      * redirect: an absolute http(s) URL or a path. Placeholders: {path}, {query}, {uri}, {host}, $1–$9 (from pattern).
      */
     location?: string;
+    /**
+     * challenge: auto (solved in the background; default) or checkbox (the visitor ticks a box).
+     */
+    mode?: 'auto' | 'checkbox';
+    /**
+     * rate_limit: what happens over the limit: reject (429 with Retry-After; default), challenge (a visitor who passes a challenge gets through) or delay (wait up to gate.rate.max_delay, then reject).
+     */
+    over?: 'reject' | 'challenge' | 'delay';
     /**
      * rewrite: the new path (and optional ?query). Same placeholders as location.
      */
@@ -296,14 +320,22 @@ export type Action = {
      */
     pattern?: string;
     /**
+     * rate_limit: the period (default minute).
+     */
+    per?: 'second' | 'minute' | 'hour' | 'day';
+    /**
+     * rate_limit: requests allowed per period.
+     */
+    rate?: number;
+    /**
      * route: the id of another service in the same environment.
      */
     service?: string;
     /**
-     * block (400–599, default 403), redirect (301, 302, 303, 307, 308; default 302), respond (200–599, default 200).
+     * block (400–599, default 403), redirect (301, 302, 303, 307, 308; default 302), respond (200–599, default 200), rate_limit's reject (400–599, default 429).
      */
     status?: number;
-    type: 'block' | 'redirect' | 'respond' | 'rewrite' | 'headers' | 'cache' | 'route';
+    type: 'block' | 'redirect' | 'respond' | 'rewrite' | 'headers' | 'cache' | 'route' | 'rate_limit' | 'challenge';
 };
 
 export type AddInBody = {
@@ -403,6 +435,23 @@ export type Amount = {
      * Tokens on models with no price: they count only towards token limits.
      */
     unpricedTokens: number;
+};
+
+export type AnalysisRun = {
+    at: string;
+    results: Array<MetricResult> | null;
+    step: number;
+    verdict: 'pass' | 'fail' | 'inconclusive';
+    why?: string;
+};
+
+export type AnalysisSpec = {
+    fromStep?: number;
+    max?: number;
+    metric: string;
+    percentile?: number;
+    query?: string;
+    threshold?: number;
 };
 
 export type AppliedDomain = {
@@ -6552,6 +6601,18 @@ export type Metric = {
     unit?: string;
 };
 
+export type MetricResult = {
+    canary: number;
+    /**
+     * The worst the new version may be.
+     */
+    limit: number;
+    metric: string;
+    stable: number;
+    verdict: 'pass' | 'fail' | 'inconclusive';
+    why?: string;
+};
+
 export type MetricsOutBody = {
     series: Array<SeriesView> | null;
 };
@@ -8774,6 +8835,37 @@ export type Release = {
     version: string;
 };
 
+export type ReleaseHeader = {
+    name: string;
+    value: string;
+};
+
+export type ReleaseStep = {
+    approval?: boolean;
+    duration?: number;
+    weight: number;
+};
+
+export type ReleaseSupport = {
+    /**
+     * release.steps.max
+     */
+    maxSteps: number;
+    /**
+     * release.step.min_duration
+     */
+    minStepMs: number;
+    /**
+     * Shown next to the strategy: both versions share the service's data while a release runs.
+     */
+    notice: string;
+    /**
+     * The router component that would split the traffic.
+     */
+    router?: string;
+    strategies: Array<StrategySupport> | null;
+};
+
 export type RenameInBody = {
     /**
      * Its own icon; {} goes back to the catalog's.
@@ -8895,6 +8987,10 @@ export type ReposOutBody = {
 };
 
 export type Request = {
+    /**
+     * The visitor holds a valid clearance (passed a challenge), so challenge rules let it through.
+     */
+    cleared?: boolean;
     /**
      * Two-letter country code, for country conditions.
      */
@@ -9351,6 +9447,127 @@ export type RollbackInBody = {
     restoreDatabase?: boolean;
 };
 
+export type RolloutView = {
+    /**
+     * The next step's share is being applied; the step moves once the router confirms it.
+     */
+    advancing?: boolean;
+    analysis?: Array<AnalysisSpec> | null;
+    applyTries?: number;
+    /**
+     * Who promoted, paused or aborted it last.
+     */
+    by?: string;
+    /**
+     * Replicas the new version runs now.
+     */
+    canaryReplicas: number;
+    /**
+     * Sticky cookie name; empty: not sticky.
+     */
+    cookie?: string;
+    cookieMaxAge?: number;
+    /**
+     * Approval step: when the failure action runs.
+     */
+    deadline?: string;
+    /**
+     * Paused: time the step had run.
+     */
+    elapsedMs?: number;
+    environmentId: string;
+    /**
+     * The last thing that failed, why, and how to fix it.
+     */
+    error?: string;
+    /**
+     * How long the step was extended because analysis was inconclusive.
+     */
+    extendedMs?: number;
+    finishedAt?: string;
+    /**
+     * Bumped by every transition (compare-and-swap).
+     */
+    generation: number;
+    /**
+     * The tester header that reaches the new version at any share.
+     */
+    header?: ReleaseHeader;
+    /**
+     * The new version's deployment id (the canary, or green).
+     */
+    id: string;
+    /**
+     * Blue-green: how long the old version is kept after the switch.
+     */
+    keepSeconds?: number;
+    /**
+     * What it is doing, in one sentence.
+     */
+    message: string;
+    noticed?: boolean;
+    onFailure: 'abort' | 'pause';
+    projectId: string;
+    /**
+     * Why it ended.
+     */
+    reason?: string;
+    /**
+     * Time left in the current timed step (0 when none).
+     */
+    remainingMs: number;
+    /**
+     * The service's replicas: what the old version runs, and the new one once promoted.
+     */
+    replicas: number;
+    resourceId: string;
+    /**
+     * The router instance that splits the traffic.
+     */
+    router: string;
+    /**
+     * Analysis results, newest last.
+     */
+    runs?: Array<AnalysisRun> | null;
+    scale: 'proportional' | 'full';
+    /**
+     * The server's clock (ms since the epoch), so a countdown is right whatever the client's clock says.
+     */
+    serverTime: number;
+    /**
+     * The deployment it replaces.
+     */
+    stable: string;
+    /**
+     * The old version's restart count when the release began.
+     */
+    stableRestarts: number;
+    startedAt: string;
+    state: 'progressing' | 'paused' | 'waiting' | 'promoting' | 'aborting' | 'done' | 'aborted';
+    /**
+     * Index of the current step.
+     */
+    step: number;
+    /**
+     * When the current step began (zero while its share is applied).
+     */
+    stepStart?: string;
+    steps: Array<ReleaseStep> | null;
+    strategy: 'blue-green' | 'canary';
+    /**
+     * Blue-green: when traffic switched.
+     */
+    switchedAt?: string;
+    /**
+     * Permille being applied; equals weight once settled.
+     */
+    target: number;
+    /**
+     * Permille of new requests the routers confirmed for the new version.
+     */
+    weight: number;
+};
+
 export type RotateInBody = {
     /**
      * Must be true: the old recovery key stops working.
@@ -9527,8 +9744,16 @@ export type RouterResult = {
      * The terminal rule's id.
      */
     decidedBy?: string;
+    /**
+     * How long a rate limit held the request before it carried on.
+     */
+    delayMs?: number;
+    /**
+     * What the edge gate did, as the access log says it: rate_limited, delayed, challenged, cleared.
+     */
+    gate?: string;
     location?: string;
-    outcome: 'service' | 'block' | 'redirect' | 'respond';
+    outcome: 'service' | 'block' | 'redirect' | 'respond' | 'rate_limit' | 'challenge';
     /**
      * The path and query the service receives.
      */
@@ -11078,6 +11303,12 @@ export type StoreInfo = {
      * Bytes on disk; -1 when the engine does not say.
      */
     sizeBytes: number;
+};
+
+export type StrategySupport = {
+    available: boolean;
+    reason?: string;
+    strategy: string;
 };
 
 export type Subject = {
@@ -17271,6 +17502,70 @@ export type RollbackDeploymentResponses = {
 
 export type RollbackDeploymentResponse = RollbackDeploymentResponses[keyof RollbackDeploymentResponses];
 
+export type GetRolloutData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/deployments/{id}/rollout';
+};
+
+export type GetRolloutErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetRolloutError = GetRolloutErrors[keyof GetRolloutErrors];
+
+export type GetRolloutResponses = {
+    /**
+     * OK
+     */
+    200: RolloutView;
+};
+
+export type GetRolloutResponse = GetRolloutResponses[keyof GetRolloutResponses];
+
+export type ActRolloutData = {
+    body?: never;
+    path: {
+        /**
+         * The new version's deployment id.
+         */
+        id: string;
+        /**
+         * promote: end this step now. promote-full: skip every step left. switch and switch-back: blue-green.
+         */
+        action: 'promote' | 'promote-full' | 'pause' | 'resume' | 'abort' | 'switch' | 'switch-back';
+    };
+    query?: never;
+    url: '/v1/deployments/{id}/rollout/{action}';
+};
+
+export type ActRolloutErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ActRolloutError = ActRolloutErrors[keyof ActRolloutErrors];
+
+export type ActRolloutResponses = {
+    /**
+     * OK
+     */
+    200: RolloutView;
+};
+
+export type ActRolloutResponse = ActRolloutResponses[keyof ActRolloutResponses];
+
 export type GetDocsPageData = {
     body?: never;
     path?: never;
@@ -19827,6 +20122,36 @@ export type ListRevisionsResponses = {
 };
 
 export type ListRevisionsResponse = ListRevisionsResponses[keyof ListRevisionsResponses];
+
+export type ListEnvironmentRolloutsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/rollouts';
+};
+
+export type ListEnvironmentRolloutsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListEnvironmentRolloutsError = ListEnvironmentRolloutsErrors[keyof ListEnvironmentRolloutsErrors];
+
+export type ListEnvironmentRolloutsResponses = {
+    /**
+     * OK
+     */
+    200: Array<RolloutView> | null;
+};
+
+export type ListEnvironmentRolloutsResponse = ListEnvironmentRolloutsResponses[keyof ListEnvironmentRolloutsResponses];
 
 export type ListSandboxSnapshotsData = {
     body?: never;
@@ -26653,6 +26978,36 @@ export type RedeployResourceResponses = {
 };
 
 export type RedeployResourceResponse = RedeployResourceResponses[keyof RedeployResourceResponses];
+
+export type GetReleaseSupportData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/release';
+};
+
+export type GetReleaseSupportErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetReleaseSupportError = GetReleaseSupportErrors[keyof GetReleaseSupportErrors];
+
+export type GetReleaseSupportResponses = {
+    /**
+     * OK
+     */
+    200: ReleaseSupport;
+};
+
+export type GetReleaseSupportResponse = GetReleaseSupportResponses[keyof GetReleaseSupportResponses];
 
 export type ListResourceReplicasData = {
     body?: never;

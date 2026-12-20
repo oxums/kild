@@ -71,12 +71,16 @@ const stepGate = "gate"
 
 // checkGate asks the gate; wait reports that the deployment must not go on now.
 func (e *Engine) checkGate(ctx context.Context, d *domain.Deployment, snap *Snapshot) (wait bool, err error) {
-	if e.gate == nil {
-		return false, nil
+	var v GateVerdict
+	if e.gate != nil {
+		if v, err = e.gate(ctx, d, snap); err != nil {
+			return true, err
+		}
 	}
-	v, err := e.gate(ctx, d, snap)
-	if err != nil {
-		return true, err
+	if v.Fail == "" && !v.Wait { // a release still running: release.on_new_deploy (release_drive.go)
+		if v, err = e.releaseOnNewDeploy(ctx, d, snap); err != nil {
+			return true, err
+		}
 	}
 	if v.Fail != "" {
 		step := d.Step

@@ -227,6 +227,9 @@ func (e *Engine) trafficOf(ctx context.Context, nid string) map[string]uint64 {
 // Sleep puts a running deployment to sleep: routes to the activator first,
 // then its replicas stop.
 func (e *Engine) Sleep(ctx context.Context, d *domain.Deployment, msg string) error {
+	if err := e.releaseStop(ctx, d.EnvironmentID, d.ResourceID, "the service was put to sleep"); err != nil { // an environment or memory pressure sleeps it mid-release
+		return err
+	}
 	l := e.sleep.lock(d.ID)
 	l.Lock()
 	defer l.Unlock()
@@ -253,6 +256,9 @@ func (e *Engine) Sleep(ctx context.Context, d *domain.Deployment, msg string) er
 
 // SleepResource puts a resource's running deployment to sleep now (Sleep now).
 func (e *Engine) SleepResource(ctx context.Context, envID, resID string) (*domain.Deployment, error) {
+	if err := e.releaseStop(ctx, envID, resID, "the service was put to sleep"); err != nil { // the old version sleeps, the new one stops
+		return nil, err
+	}
 	d, err := e.serving(ctx, envID, resID, domain.DeployActive)
 	if err != nil {
 		return nil, err

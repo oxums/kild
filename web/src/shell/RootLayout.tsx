@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { sessionQuery } from "@/api/queries";
 import { loadSettings } from "@/app/boot";
+import { ShareHost } from "@/access/ShareDialog";
 import { ReconnectPill } from "@/live/ReconnectPill";
 import { ThemeDialog } from "@/theme/ThemePicker";
 import { ConfirmHost } from "@/ui/confirm";
@@ -31,6 +32,7 @@ export function RootLayout() {
       <ReconnectPill />
       <MockBadge />
       <ContextMenuHost />
+      <ShareHost />
       <ConfirmHost />
       <Toaster />
     </TooltipProvider>

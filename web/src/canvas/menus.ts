@@ -28,6 +28,7 @@ import { nodeConnectMenu } from "@/templates/actions";
 import { functionEditorMenu } from "@/functions/editor-actions";
 import { obsMenu } from "@/monitors/menus";
 import { maintenanceMenu } from "@/router/menus";
+import { accessMenu } from "@/access/actions";
 import { showSuperuser } from "@/superuser/logic";
 
 const sep: MenuEntry = { kind: "separator" };
@@ -151,6 +152,7 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     },
     ...(url.any ? [] : [url.open]),
     ...maintenanceMenu(envId, id),
+    ...accessMenu(envId, id),
     sep,
     actionItem("service.redeploy", t),
     actionItem("service.restart", t),

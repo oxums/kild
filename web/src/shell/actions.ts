@@ -50,6 +50,8 @@ import "@/traces/actions";
 import "@/dashboards/actions";
 import "@/monitors/actions";
 import "@/router/actions";
+// Access policies and share links (service.share, service.access; D199).
+import "@/access/actions";
 // Egress page (nav.egress).
 import "@/egress/actions";
 // Themes (theme.*: dark, light, high contrast, match system, toggle).

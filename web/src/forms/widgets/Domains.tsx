@@ -37,7 +37,7 @@
 // and applying refuse a taken one too (409 domain_taken).
 // shortcut: polls REST; switch to ingress.v1 RouteStatus.hosts once the router status is relayed live.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, ArrowRight, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, Clock3, Copy, EthernetPort, ExternalLink, Globe, Info, Link, LockKeyhole, Pencil, Route, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
+import { Activity, ArrowRight, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, Clock3, Copy, EthernetPort, ExternalLink, Globe, Info, Link, LockKeyhole, Pencil, Route, Share2, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "@/api/api";
@@ -65,6 +65,8 @@ import { canonHost, coverNote, publisherOfEntry, relabel, wildcardCover } from "
 import { KIND_ICON, PublisherChip } from "@/publishing/PublisherChip";
 import { isInternalHost, isPlainHttpHost, showTrustHint, useLocalCa, useTrustProbe, type LocalCa } from "./local-ca";
 import { TrustChip, TrustPanel } from "./TrustCert";
+import { openShare } from "@/access/share-store";
+import { getPanel } from "@/panel/panel-store";
 
 const HOST_RE = /^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 
@@ -341,6 +343,20 @@ export function Domains({
       { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: isPort(d) && !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => void navigator.clipboard.writeText(label(d)) },
       ...second,
       ...via,
+      // Share links and the access policy (D199): a web row shares the port it reaches.
+      ...(fn
+        ? []
+        : ([
+            { kind: "separator" },
+            {
+              kind: "item",
+              label: "Share…",
+              icon: Share2,
+              disabled: !resourceId || !envId ? "Save the service first" : isPort(d) ? `Share links open web ports; a ${portName(d)} can't be shared` : false,
+              onSelect: () => resourceId && envId && openShare({ envId, resourceId, port: d.targetPort }),
+            },
+            { kind: "item", label: "Access…", icon: ShieldCheck, disabled: getPanel() ? false : "Open the service first", onSelect: () => getPanel()?.setTab("access") },
+          ] as MenuEntry[])),
       { kind: "separator" },
       { kind: "item", label: "Edit…", icon: Pencil, disabled: ro, onSelect: () => setEditing(i) },
       { kind: "item", label: "Delete…", icon: Trash2, danger: true, disabled: ro, onSelect: () => void remove(i) },

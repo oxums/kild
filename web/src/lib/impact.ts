@@ -16,7 +16,7 @@ export function maxImpact(list: Iterable<Impact | undefined>): Impact {
 }
 
 /** Config keys no schema describes (the router reads the head revision). */
-const OUTSIDE: Record<string, Impact> = { routerRules: "none", errorPages: "none", buildingPage: "none" };
+const OUTSIDE: Record<string, Impact> = { routerRules: "none", errorPages: "none", buildingPage: "none", access: "none" };
 
 /** A config key's declared impact (deploy when it declares none). */
 export function configImpact(schema: JsonSchema | undefined, key: string): Impact {

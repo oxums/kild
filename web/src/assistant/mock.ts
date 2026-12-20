@@ -27,7 +27,7 @@ export function mockAssistant(): AssistantApi {
     models: [{ id: "fake-1", name: "Fake model", contextTokens: 200000, maxOutputTokens: 8192, default: true, effortLevels: [], inputs: ["text", "image", "pdf"] }],
     promptCaching: false,
     monthlyTokenLimit: 0,
-    usage: { workspaceId: "ws", month: now().slice(0, 7), inputTokens: 1820, outputTokens: 412, cacheReadTokens: 0, cacheWriteTokens: 0, turns: 6 },
+    usage: { workspaceId: "ws", month: now().slice(0, 7), inputTokens: 1820, outputTokens: 412, cacheReadTokens: 0, cacheWriteTokens: 0, turns: 6, costMicros: 0, unpricedTokens: 1820 + 412 },
   };
   const files = new Map<string, Attachment>();
   const approvals = new Map<string, AssistantApproval>();

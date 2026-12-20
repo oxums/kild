@@ -1,6 +1,6 @@
 // Package ai is Kild's side of the model providers (ai/*, D105): it picks the
-// provider instance, passes a user's own key, enforces the per-workspace
-// spend limit, and runs the tool loop the assistant and coding tasks share.
+// provider instance, passes a user's own key, enforces the spend limits
+// (spend.go), and runs the tool loop the assistant and coding tasks share.
 //
 // The loop is hand-written here, not in a provider (docs/10 "The loop runs
 // inside Kild"): Kild owns the tools, so it decides what runs, records it and
@@ -50,8 +50,6 @@ var (
 		config.Desc("Coding tasks: effort", "How hard the model thinks in coding tasks. Empty: ai.effort when coding tasks use the assistant's provider, else the provider's setting."))
 	SetUserKey = config.NewString("ai.user_key", "", config.In(config.ScopeUser), config.IsSecret(), config.GroupOf("AI"), config.IsAdvanced(),
 		config.Desc("Your own API key (any provider)", "Deprecated: set your own key per provider in Settings → AI → Providers instead. This one is sent to whichever provider answers when you have no key of your own for it. Stored sealed, never shown again or logged."))
-	SetMonthlyTokens = config.NewInt("ai.spend.monthly_tokens", 0, config.In(config.ScopeWorkspace), config.Range(0, 1e12), config.UnitOf("tokens"), config.ZeroMeans("No limit"), config.GroupOf("AI"),
-		config.Desc("Monthly token limit", "Input plus output tokens a workspace may use per calendar month (UTC) across the assistant and coding tasks. 0: no limit."))
 	SetMaxTurns = config.NewInt("ai.loop.max_turns", 40, scoped, config.Range(1, 1000), config.GroupOf("AI"),
 		config.Desc("Model turns per request", "A request stops after this many model turns (each tool round trip is one), so a confused model cannot loop forever."))
 	SetMaxTokens = config.NewInt("ai.turn.max_tokens", 0, scoped, config.Range(0, 1_000_000), config.UnitOf("tokens"), config.ZeroMeans("Provider default"), config.GroupOf("AI"),
@@ -111,10 +109,13 @@ type Service struct {
 	Now        func() time.Time
 	// Prices are the models.dev price notes (prices.go); New makes one.
 	Prices *Prices
+	// OnAlert hears a spend limit pass its warning share or be reached
+	// (spend.go), once per limit per month; nil: no one is told.
+	OnAlert func(ctx context.Context, a SpendAlert)
 
 	mu      sync.Mutex
 	clients map[string]aiv1connect.AIServiceClient
-	spend   sync.Mutex // one usage update at a time
+	spend   sync.Mutex // one usage or override update at a time
 }
 
 // New fills defaults.
@@ -329,94 +330,13 @@ func (s *Service) OwnKey(ctx context.Context, user, instance string) (string, er
 	return string(plain), nil
 }
 
-// ---- spend ----
-
-// RecordUsage is the kind of monthly usage records (id "<workspace>:<YYYY-MM>").
-const RecordUsage = "ai.usage"
-
-// MonthUsage is a workspace's spend in one month.
-type MonthUsage struct {
-	WorkspaceID string `json:"workspaceId"`
-	Month       string `json:"month"`
-	Input       uint64 `json:"inputTokens"`
-	Output      uint64 `json:"outputTokens"`
-	CacheRead   uint64 `json:"cacheReadTokens"`
-	CacheWrite  uint64 `json:"cacheWriteTokens"`
-	Turns       uint64 `json:"turns"`
-}
-
-func (s *Service) usageID(ws string) (string, string) {
-	m := s.Now().UTC().Format("2006-01")
-	return ws + ":" + m, m
-}
-
-// Spend reads a workspace's usage this month.
-func (s *Service) Spend(ctx context.Context, ws string) (*MonthUsage, error) {
-	id, month := s.usageID(ws)
-	u := &MonthUsage{WorkspaceID: ws, Month: month}
-	rec, err := s.Store.GetRecord(ctx, RecordUsage, id)
-	if errors.Is(err, store.ErrNotFound) {
-		return u, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	_ = json.Unmarshal(rec.Data, u)
-	return u, nil
-}
-
-// ErrSpend is the limit's error; its message says what to do.
-var ErrSpend = errors.New("spend limit reached")
-
-func (s *Service) checkSpend(ctx context.Context, chain config.Chain, ws string) error {
-	if ws == "" {
-		return nil
-	}
-	limit := SetMonthlyTokens.Get(s.Config, chain)
-	if limit <= 0 {
-		return nil
-	}
-	u, err := s.Spend(ctx, ws)
-	if err != nil {
-		return err
-	}
-	if used := u.Input + u.Output; used >= uint64(limit) { //nolint:gosec // positive
-		return fmt.Errorf("%w: this workspace used %d of its %d tokens for %s. A workspace admin can raise ai.spend.monthly_tokens in Settings → AI; it resets on the 1st (UTC)", ErrSpend, used, limit, u.Month)
-	}
-	return nil
-}
-
-func (s *Service) addSpend(ctx context.Context, ws string, us *aiv1.Usage) {
-	if ws == "" || us == nil {
-		return
-	}
-	// shortcut: one process-wide lock around read-modify-write; several servers sharing a database can undercount slightly. Upgrade to an atomic counter row if exact multi-server accounting matters.
-	s.spend.Lock()
-	defer s.spend.Unlock()
-	u, err := s.Spend(ctx, ws)
-	if err != nil {
-		s.Log.Warn("ai usage", "err", err)
-		return
-	}
-	u.Input += us.InputTokens
-	u.Output += us.OutputTokens
-	u.CacheRead += us.CacheReadTokens
-	u.CacheWrite += us.CacheWriteTokens
-	u.Turns++
-	id, _ := s.usageID(ws)
-	data, _ := json.Marshal(u)
-	if err := s.Store.PutRecord(ctx, &store.Record{Kind: RecordUsage, ID: id, Scope: "workspace", ScopeID: ws, Data: data}); err != nil {
-		s.Log.Warn("ai usage", "err", err)
-	}
-}
-
 // ---- the loop ----
 
 // LoopEvent is one thing that happened in a loop, streamed to the caller (NDJSON).
 type LoopEvent struct {
 	Type       string          `json:"type" enum:"text,tool_call,tool_output,tool_result,turn,error,done,user"` // user: a follow-up message (coding workspaces); tool_output: a running tool's output so far (commands)
 	Text       string          `json:"text,omitempty"`
-	Code       string          `json:"code,omitempty" doc:"On error: a stable code the UI can act on (no_provider: none is set up)."`
+	Code       string          `json:"code,omitempty" doc:"On error: a stable code the UI can act on (no_provider: none is set up; spend_limit: a spend limit is reached, the text says which)."`
 	ToolID     string          `json:"toolId,omitempty"`
 	Tool       string          `json:"tool,omitempty"`
 	Input      json.RawMessage `json:"input,omitempty"`
@@ -481,8 +401,11 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 	}
 	fail := func(err error) (string, error) {
 		e := LoopEvent{Type: "error", Text: err.Error()}
-		if errors.Is(err, ErrNoProvider) {
+		switch {
+		case errors.Is(err, ErrNoProvider):
 			e.Code = "no_provider"
+		case errors.Is(err, ErrSpend):
+			e.Code = "spend_limit"
 		}
 		emit(e)
 		return "error", err
@@ -507,6 +430,10 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 	if err != nil {
 		return fail(err)
 	}
+	meter, err := s.newMeter(ctx, l, id, key != "")
+	if err != nil {
+		return fail(err)
+	}
 	limit := SetToolResultMax.Get(s.Config, l.Chain)
 	var search *aiv1.WebSearch // the same on every turn, so the cached prefix holds
 	if !l.Coding {
@@ -514,7 +441,7 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 	}
 	stop := ""
 	for turn := 0; turn < maxTurns; turn++ {
-		if err := s.checkSpend(ctx, l.Chain, l.WorkspaceID); err != nil {
+		if err := meter.check(ctx); err != nil {
 			return fail(err)
 		}
 		req := &aiv1.StreamRequest{Model: model, System: l.System, Messages: l.Messages, Tools: l.Tools,
@@ -523,7 +450,11 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		if err != nil {
 			return fail(fmt.Errorf("model provider %s: %w", id, err))
 		}
-		s.addSpend(context.WithoutCancel(ctx), l.WorkspaceID, done.Usage)
+		if alerts := meter.add(context.WithoutCancel(ctx), done.Usage, done.Model, model); s.OnAlert != nil {
+			for _, a := range alerts {
+				s.OnAlert(context.WithoutCancel(ctx), a)
+			}
+		}
 		l.Messages = append(l.Messages, done.Message)
 		stop = done.StopReason
 		emit(LoopEvent{Type: "turn", StopReason: stop, Model: done.Model, Usage: Tokens(done.Usage), Text: done.Refusal})

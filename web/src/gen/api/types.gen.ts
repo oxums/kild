@@ -24,6 +24,20 @@ export type AiModel = {
     note?: string;
 };
 
+export type AiPriceRow = {
+    /**
+     * Without the override: models.dev's, else built-in.
+     */
+    default?: Price;
+    model: string;
+    name?: string;
+    /**
+     * In effect; absent: unpriced (tokens only).
+     */
+    price?: Price;
+    source: 'override' | 'models.dev' | 'built-in' | 'none';
+};
+
 export type AiProvider = {
     /**
      * It can answer now.
@@ -85,6 +99,11 @@ export type AiProvider = {
     type: string;
 };
 
+export type AiProviderBudget = {
+    limit: Limit;
+    prices: Array<AiPriceRow> | null;
+};
+
 export type AiProviderTest = {
     latencyMs: number;
     /**
@@ -126,6 +145,73 @@ export type AiSelection = {
      * The instance asked.
      */
     provider?: string;
+};
+
+export type AiSpend = {
+    /**
+     * You may set provider limits and prices (instance admin).
+     */
+    canManageProviders: boolean;
+    /**
+     * You may set per-person overrides (workspace admin).
+     */
+    canManageWorkspace: boolean;
+    me: AiSpendUser;
+    /**
+     * 2026-12 (UTC).
+     */
+    month: string;
+    notifyPercent: number;
+    ownKeyCounts: boolean;
+    providers: Array<AiSpendProvider> | null;
+    resetsAt: string;
+    /**
+     * Workspace admins: everyone with use or an override, most cost first. Others: empty.
+     */
+    users: Array<AiSpendUser> | null;
+    workspace: AiSpendLine;
+};
+
+export type AiSpendLine = {
+    limit: Limit;
+    used: Amount;
+};
+
+export type AiSpendProvider = {
+    component: string;
+    id: string;
+    limit: Limit;
+    name: string;
+    /**
+     * At least one of its models has a price; false: only tokens count.
+     */
+    priced: boolean;
+    /**
+     * All workspaces, on the provider's own key (people's own keys never count).
+     */
+    used: Amount;
+};
+
+export type AiSpendUser = {
+    email?: string;
+    /**
+     * In effect: the override, else ai.spend.user_monthly_*.
+     */
+    limit: Limit;
+    name: string;
+    /**
+     * Set by a workspace admin; absent: the workspace default applies.
+     */
+    override?: Limit;
+    /**
+     * On their own keys (counts towards their limit only with ai.spend.own_key_counts).
+     */
+    own: Amount;
+    /**
+     * On the workspace's keys.
+     */
+    used: Amount;
+    userId: string;
 };
 
 export type AiStatus = {
@@ -305,6 +391,18 @@ export type AlertsOutBody = {
      */
     history: Array<AlertEvent> | null;
     next?: string;
+};
+
+export type Amount = {
+    /**
+     * US dollars × 1,000,000, of the priced tokens.
+     */
+    costMicros: number;
+    tokens: number;
+    /**
+     * Tokens on models with no price: they count only towards token limits.
+     */
+    unpricedTokens: number;
 };
 
 export type AppliedDomain = {
@@ -6051,6 +6149,17 @@ export type LifetimeViewPrDefaultStruct = {
     days: number;
 };
 
+export type Limit = {
+    /**
+     * 0: no token limit.
+     */
+    tokens: number;
+    /**
+     * US dollars × 1,000,000; 0: no dollar limit.
+     */
+    usdMicros: number;
+};
+
 export type Limits = {
     concurrency?: number;
     memoryMb?: number;
@@ -6288,7 +6397,7 @@ export type LogsOutBody = {
 export type LoopEvent = {
     at: string;
     /**
-     * On error: a stable code the UI can act on (no_provider: none is set up).
+     * On error: a stable code the UI can act on (no_provider: none is set up; spend_limit: a spend limit is reached, the text says which).
      */
     code?: string;
     input?: unknown;
@@ -6708,10 +6817,34 @@ export type Monitor = {
 export type MonthUsage = {
     cacheReadTokens: number;
     cacheWriteTokens: number;
+    /**
+     * US dollars × 1,000,000.
+     */
+    costMicros: number;
     inputTokens: number;
     month: string;
+    /**
+     * Warnings sent this month, once each.
+     */
+    notified?: Array<string> | null;
     outputTokens: number;
+    /**
+     * Per provider instance (this workspace only).
+     */
+    providers?: {
+        [key: string]: Amount;
+    };
     turns: number;
+    /**
+     * Tokens on models with no price.
+     */
+    unpricedTokens: number;
+    /**
+     * Per person.
+     */
+    users?: {
+        [key: string]: UserUse;
+    };
     workspaceId: string;
 };
 
@@ -7623,6 +7756,22 @@ export type PreviewView = {
     urls: Array<Url> | null;
 };
 
+export type Price = {
+    /**
+     * Per million tokens read from the prompt cache.
+     */
+    cacheRead: number;
+    /**
+     * Per million tokens written to the prompt cache.
+     */
+    cacheWrite: number;
+    /**
+     * µ$ per million input tokens (3000000: $3).
+     */
+    input: number;
+    output: number;
+};
+
 export type PriceStatus = {
     /**
      * Why the last fetch failed, and the fix. Prices fetched before stay in use.
@@ -7763,6 +7912,16 @@ export type Protection = {
     requireApproval?: boolean;
     roles?: Array<string> | null;
     users?: Array<string> | null;
+};
+
+export type ProviderBudget = {
+    limit: Limit;
+    /**
+     * Per model id; overrides models.dev and the built-in prices.
+     */
+    prices?: {
+        [key: string]: Price;
+    };
 };
 
 export type PruneInBody = {
@@ -12379,6 +12538,19 @@ export type UserPatchInBody = {
     role?: 'admin' | 'user';
 };
 
+export type UserUse = {
+    /**
+     * US dollars × 1,000,000, of the priced tokens.
+     */
+    costMicros: number;
+    own: Amount;
+    tokens: number;
+    /**
+     * Tokens on models with no price: they count only towards token limits.
+     */
+    unpricedTokens: number;
+};
+
 export type UserView = {
     avatarUrl?: string;
     email: string;
@@ -14258,6 +14430,58 @@ export type ListAiProvidersResponses = {
 
 export type ListAiProvidersResponse = ListAiProvidersResponses[keyof ListAiProvidersResponses];
 
+export type GetAiProviderBudgetData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/ai/providers/{id}/budget';
+};
+
+export type GetAiProviderBudgetErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetAiProviderBudgetError = GetAiProviderBudgetErrors[keyof GetAiProviderBudgetErrors];
+
+export type GetAiProviderBudgetResponses = {
+    /**
+     * OK
+     */
+    200: AiProviderBudget;
+};
+
+export type GetAiProviderBudgetResponse = GetAiProviderBudgetResponses[keyof GetAiProviderBudgetResponses];
+
+export type SetAiProviderBudgetData = {
+    body: ProviderBudget;
+    path?: never;
+    query?: never;
+    url: '/v1/ai/providers/{id}/budget';
+};
+
+export type SetAiProviderBudgetErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetAiProviderBudgetError = SetAiProviderBudgetErrors[keyof SetAiProviderBudgetErrors];
+
+export type SetAiProviderBudgetResponses = {
+    /**
+     * OK
+     */
+    200: AiProviderBudget;
+};
+
+export type SetAiProviderBudgetResponse = SetAiProviderBudgetResponses[keyof SetAiProviderBudgetResponses];
+
 export type DeleteAiProviderKeyData = {
     body?: never;
     path: {
@@ -14344,6 +14568,87 @@ export type TestAiProviderResponses = {
 };
 
 export type TestAiProviderResponse = TestAiProviderResponses[keyof TestAiProviderResponses];
+
+export type GetAiSpendData = {
+    body?: never;
+    path?: never;
+    query?: {
+        workspaceId?: string;
+        projectId?: string;
+        environmentId?: string;
+    };
+    url: '/v1/ai/spend';
+};
+
+export type GetAiSpendErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetAiSpendError = GetAiSpendErrors[keyof GetAiSpendErrors];
+
+export type GetAiSpendResponses = {
+    /**
+     * OK
+     */
+    200: AiSpend;
+};
+
+export type GetAiSpendResponse = GetAiSpendResponses[keyof GetAiSpendResponses];
+
+export type DeleteAiUserLimitData = {
+    body?: never;
+    path: {
+        userId: string;
+    };
+    query?: never;
+    url: '/v1/ai/spend/users/{userId}';
+};
+
+export type DeleteAiUserLimitErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteAiUserLimitError = DeleteAiUserLimitErrors[keyof DeleteAiUserLimitErrors];
+
+export type DeleteAiUserLimitResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteAiUserLimitResponse = DeleteAiUserLimitResponses[keyof DeleteAiUserLimitResponses];
+
+export type SetAiUserLimitData = {
+    body: Limit;
+    path?: never;
+    query?: never;
+    url: '/v1/ai/spend/users/{userId}';
+};
+
+export type SetAiUserLimitErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetAiUserLimitError = SetAiUserLimitErrors[keyof SetAiUserLimitErrors];
+
+export type SetAiUserLimitResponses = {
+    /**
+     * OK
+     */
+    200: Limit;
+};
+
+export type SetAiUserLimitResponse = SetAiUserLimitResponses[keyof SetAiUserLimitResponses];
 
 export type GetAiStatusData = {
     body?: never;

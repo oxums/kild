@@ -108,7 +108,7 @@ type AssistantSend struct {
 func (s *Server) initAI() {
 	st := &aiP3{}
 	s.aiP3 = st
-	st.ai = ai.New(&ai.Service{Config: s.cfg, Store: s.st, Components: aiComps{s}, Log: s.log.With("area", "ai")})
+	st.ai = ai.New(&ai.Service{Config: s.cfg, Store: s.st, Components: aiComps{s}, Log: s.log.With("area", "ai"), OnAlert: s.aiSpendAlert})
 	st.assistant = assistant.New(&assistant.Service{AI: st.ai, Store: s.st, Config: s.cfg, Log: s.log.With("area", "assistant")})
 	st.coding = coding.New(&coding.Service{Store: s.st, Config: s.cfg, AI: st.ai, Sandboxes: s.sbx(), Sources: aiComps{s}, Log: s.log.With("area", "coding"),
 		Publish: s.bus.PublishEphemeral})
@@ -395,6 +395,7 @@ func (s *Server) registerAI() {
 		Responses:   map[string]*huma.Response{"200": {Description: "NDJSON events", Content: map[string]*huma.MediaType{"application/x-ndjson": {Schema: &huma.Schema{Type: "string"}}}}}})
 
 	s.registerAIProviders()
+	s.registerAISpend()
 	s.registerAssistantAttachments()
 	s.registerAssistantApprovals()
 	s.registerCoding()

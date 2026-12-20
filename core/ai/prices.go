@@ -64,6 +64,10 @@ type price struct {
 	In     float64  `json:"in"`
 	Out    float64  `json:"out"`
 	Inputs []string `json:"inputs,omitempty"` // modalities.input: text, image, pdf…
+	// cost.cache_read and cost.cache_write; absent (catalogs stored before they
+	// were kept, or not listed): input's price, so the cost errs high.
+	CacheRead  *float64 `json:"cacheRead,omitempty"`
+	CacheWrite *float64 `json:"cacheWrite,omitempty"`
 }
 
 type priceProvider struct {
@@ -304,8 +308,10 @@ func parsePrices(b []byte) (map[string]priceProvider, error) {
 			var m struct {
 				Name string `json:"name"`
 				Cost *struct {
-					Input  *float64 `json:"input"`
-					Output *float64 `json:"output"`
+					Input      *float64 `json:"input"`
+					Output     *float64 `json:"output"`
+					CacheRead  *float64 `json:"cache_read"`
+					CacheWrite *float64 `json:"cache_write"`
 				} `json:"cost"`
 				Modalities struct {
 					Input []string `json:"input"`
@@ -314,7 +320,7 @@ func parsePrices(b []byte) (map[string]priceProvider, error) {
 			if json.Unmarshal(mr, &m) != nil || m.Cost == nil || m.Cost.Input == nil || m.Cost.Output == nil || *m.Cost.Input < 0 || *m.Cost.Output < 0 {
 				continue
 			}
-			ms[mid] = price{Name: m.Name, In: *m.Cost.Input, Out: *m.Cost.Output, Inputs: m.Modalities.Input}
+			ms[mid] = price{Name: m.Name, In: *m.Cost.Input, Out: *m.Cost.Output, Inputs: m.Modalities.Input, CacheRead: nonNeg(m.Cost.CacheRead), CacheWrite: nonNeg(m.Cost.CacheWrite)}
 		}
 		if len(ms) > 0 {
 			out[id] = priceProvider{API: pr.API, Models: ms}
@@ -324,6 +330,35 @@ func parsePrices(b []byte) (map[string]priceProvider, error) {
 		return nil, errors.New("it lists no model prices: check ai.prices.url points at models.dev's api.json or a mirror of it")
 	}
 	return out, nil
+}
+
+func nonNeg(v *float64) *float64 {
+	if v == nil || *v < 0 {
+		return nil
+	}
+	return v
+}
+
+// lookup is the models.dev price of model on an instance of component with
+// config cfg (its baseUrl), in micro-dollars per million tokens.
+func (p *Prices) lookup(component string, cfg json.RawMessage, model string) (Price, bool) {
+	var c struct {
+		BaseURL string `json:"baseUrl"`
+	}
+	_ = json.Unmarshal(cfg, &c)
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	pr, ok := p.models[p.provider(component, c.BaseURL)][strings.ToLower(strings.TrimPrefix(model, "models/"))]
+	if !ok {
+		return Price{}, false
+	}
+	or := func(v *float64) float64 {
+		if v == nil {
+			return pr.In
+		}
+		return *v
+	}
+	return Price{Input: micros(pr.In), Output: micros(pr.Out), CacheWrite: micros(or(pr.CacheWrite)), CacheRead: micros(or(pr.CacheRead))}, true
 }
 
 // byComponent is the models.dev provider of an instance that sets no base URL.

@@ -1,6 +1,6 @@
 // Settings → AI, above the rows: every AI provider (an ai/* component instance)
 // as a compact card, what the assistant and coding tasks ask at this scope, and
-// this month's tokens against the workspace's limit.
+// this month's AI spend against its limits (SpendCard.tsx).
 //
 // Research it follows:
 // - Zed's LLM Providers settings (zed.dev/docs/ai/use-api-access): one block per
@@ -12,7 +12,7 @@
 //   (what, why, fix) only appears when something is wrong.
 // Health: each provider is tested in turn (staggered: the next starts when the
 // previous settles), then again every ui.ai.health_interval while the tab is visible.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Activity,
@@ -38,7 +38,6 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
-import { projectsQuery } from "@/api/queries";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy, errorText } from "@/panel/ops";
@@ -54,7 +53,6 @@ import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { parseScope } from "../links";
 import { getSetting, useSetting } from "../store";
-import { formatHuman } from "../number-format";
 import { aiApi, aiKeys, type AIPriceStatus, type AIProvider, type AIProviders } from "./api";
 import { deleteProvider, pickProviderHere, refreshAi, removeOwnKey, setDefaultProvider, setProviderEnabled } from "./actions";
 import type { Icon } from "@/api/types";
@@ -64,8 +62,9 @@ import { AddProviderDialog } from "./AddProviderDialog";
 import { ChoiceCards } from "./ChoiceCards";
 import { onAddRequest, takeAddRequest } from "./add-request";
 import { AiDialogHost, openAiDialog } from "./dialogs";
-import { chainOf, putProvider, useAiProviders, useHealth, useNumberSetting } from "./hooks";
+import { putProvider, useAiProviders, useHealth } from "./hooks";
 import { hostOf, pricesLine, sortProviders } from "./logic";
+import { SpendCard } from "./SpendCard";
 
 export interface AiCardContext {
   scope?: string;
@@ -172,7 +171,7 @@ export function AiProvidersCard({ scope, onScopeChange, focus }: AiCardContext) 
       )}
       {data.prices && <Prices status={data.prices} canManage={data.canManage} />}
       <ChoiceCards data={data} scope={scope} focus={focus} onAdd={() => setAdding(true)} onFix={() => refreshAi(qc)} />
-      <Usage scope={scope} onScopeChange={onScopeChange} />
+      <SpendCard scope={scope} onScopeChange={onScopeChange} />
       <AddProviderDialog open={adding} onOpenChange={setAdding} names={names} firstProvider={!list.some((p) => p.enabled)} />
       <AiDialogHost />
     </div>
@@ -470,71 +469,6 @@ function Prices({ status, canManage }: { status: AIPriceStatus; canManage: boole
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
-  );
-}
-
-/** First day of the month after "2026-12", in UTC: "Jan 1". */
-function resetDay(month: string) {
-  const [y, m] = month.split("-").map(Number);
-  const d = new Date(Date.UTC(y!, m!, 1));
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
-}
-
-/** This month's tokens against ai.spend.monthly_tokens, like Apple's capacity gauge. Usage is per workspace. */
-function Usage({ scope, onScopeChange }: AiCardContext) {
-  const at = parseScope(scope);
-  const spring = useSpring("gentle");
-  const limit = useNumberSetting("ai.spend.monthly_tokens", 0);
-  const ws = at?.scope === "workspace" ? at.id : undefined;
-  const chain = chainOf(scope);
-  const status = useQuery({ queryKey: aiKeys.status(chain), queryFn: () => aiApi.status(chain), enabled: !!ws, staleTime: 30_000 });
-  const projects = useQuery({ ...projectsQuery, enabled: !ws });
-  if (!ws) {
-    const project = at?.scope === "project" ? projects.data?.projects.find((p) => p.id === at.id) : undefined;
-    const target = project?.workspaceId ?? projects.data?.projects[0]?.workspaceId;
-    return (
-      <div className="mx-4 mb-3 flex items-center gap-3 rounded-md px-3 py-2 text-xs text-fg-subtle shadow-[0_0_0_1px_var(--color-line)]">
-        <span className="flex-1 text-pretty">Token use and the monthly limit are per workspace. Edit these settings for a workspace to see this month's use and set its limit.</span>
-        {target && (
-          <Button size="xs" variant="ghost" onClick={() => onScopeChange(`workspace:${target}`)}>
-            Edit for the workspace
-          </Button>
-        )}
-      </div>
-    );
-  }
-  const u = status.data?.usage;
-  const used = u ? u.inputTokens + u.outputTokens : 0;
-  const cap = limit || status.data?.monthlyTokenLimit || 0;
-  const frac = cap ? Math.min(1, used / cap) : 0;
-  const tone = frac >= 0.9 ? "bg-danger" : frac >= 0.75 ? "bg-warning" : "bg-accent";
-  const breakdown = u ? `Input ${u.inputTokens.toLocaleString()} · output ${u.outputTokens.toLocaleString()} · cache reads ${u.cacheReadTokens.toLocaleString()} (not counted) · ${u.turns} model turns` : undefined;
-  return (
-    <div className="mx-4 mb-3 rounded-md px-3 py-2.5 shadow-[0_0_0_1px_var(--color-line)]">
-      <div className="flex items-baseline gap-2 text-xs">
-        <span className="font-medium text-fg-muted">This month</span>
-        <span className="flex-1" />
-        {status.isPending ? (
-          <Skeleton className="h-3.5 w-32" />
-        ) : status.error ? (
-          <span className="text-danger">{errorText(status.error)}</span>
-        ) : (
-          <Tip content={breakdown}>
-            <span className="text-fg tabular">
-              {formatHuman(used, "tokens")}
-              <span className="text-fg-subtle"> {cap ? `of ${formatHuman(cap, "tokens")} tokens` : "tokens · no limit"}</span>
-            </span>
-          </Tip>
-        )}
-      </div>
-      <meter className="sr-only" aria-label="Tokens used this month" min={0} max={cap || used || 1} value={used} />
-      <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-tint/[0.07]">
-        <motion.div className={cn("h-full w-full origin-left rounded-full transition-colors duration-300", tone)} initial={{ scaleX: 0 }} animate={{ scaleX: cap ? frac : 0 }} transition={spring} />
-      </div>
-      <p className="mt-1.5 text-2xs text-fg-subtle">
-        {u ? `Resets ${resetDay(u.month)} (UTC).` : "Nothing used yet this month."} {frac >= 1 ? "The limit is reached: the assistant stops until then, or raise the limit below." : ""}
-      </p>
     </div>
   );
 }

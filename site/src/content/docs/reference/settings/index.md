@@ -12,7 +12,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | Area | Settings |
 |---|---|
 | [`agent`](/reference/settings/agent/) | 12 |
-| [`ai`](/reference/settings/ai/) | 22 |
+| [`ai`](/reference/settings/ai/) | 27 |
 | [`api`](/reference/settings/api/) | 11 |
 | [`assistant`](/reference/settings/assistant/) | 34 |
 | [`audit`](/reference/settings/audit/) | 4 |

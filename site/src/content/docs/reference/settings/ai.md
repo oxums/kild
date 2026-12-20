@@ -192,7 +192,7 @@ How long Test connection (and checking a key you add) waits for a provider's API
 
 **Monthly token limit**
 
-Input plus output tokens a workspace may use per calendar month (UTC) across the assistant and coding tasks. 0: no limit.
+Input plus output tokens a workspace may use per calendar month (UTC) across the assistant, coding tasks and query suggestions, on the workspace's keys (people's own keys never count). Applies together with ai.spend.monthly_usd: whichever is reached first stops requests. 0: no limit.
 
 | | |
 |---|---|
@@ -202,6 +202,79 @@ Input plus output tokens a workspace may use per calendar month (UTC) across the
 | Range | 0 – 1e+12 |
 | Scopes | instance, workspace |
 | Environment | `KILD_AI_SPEND_MONTHLY_TOKENS` |
+
+### `ai.spend.monthly_usd`
+
+**Monthly dollar limit**
+
+US dollars a workspace may spend on AI per calendar month (UTC), priced per model (Settings → AI → Spend → Prices). Models with no price count only towards token limits. 0: no limit.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0` |
+| Unit | USD |
+| Range | 0 – 1e+09 |
+| Scopes | instance, workspace |
+| Environment | `KILD_AI_SPEND_MONTHLY_USD` |
+
+### `ai.spend.notify_percent`
+
+**Warn at**
+
+Tell workspace admins (and the person, for a personal limit) once a month when usage passes this share of a limit, and again when it is reached. 0: only when it is reached.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `80` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance, workspace |
+| Environment | `KILD_AI_SPEND_NOTIFY_PERCENT` |
+
+### `ai.spend.own_key_counts`
+
+**Own keys count towards personal limits** · _advanced_
+
+Requests someone makes with their own API key count towards their personal limit too. They never count towards the workspace or provider limits, since that person pays for them.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance, workspace |
+| Environment | `KILD_AI_SPEND_OWN_KEY_COUNTS` |
+
+### `ai.spend.user_monthly_tokens`
+
+**Monthly token limit per person**
+
+Input plus output tokens each member may use per calendar month (UTC) in this workspace. A workspace admin can give someone their own limit in Settings → AI → Spend. 0: no limit.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `0` |
+| Unit | tokens |
+| Range | 0 – 1e+12 |
+| Scopes | instance, workspace |
+| Environment | `KILD_AI_SPEND_USER_MONTHLY_TOKENS` |
+
+### `ai.spend.user_monthly_usd`
+
+**Monthly dollar limit per person**
+
+US dollars each member may spend on AI per calendar month (UTC) in this workspace; overrides per person in Settings → AI → Spend. 0: no limit.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0` |
+| Unit | USD |
+| Range | 0 – 1e+09 |
+| Scopes | instance, workspace |
+| Environment | `KILD_AI_SPEND_USER_MONTHLY_USD` |
 
 ### `ai.tool_result.max_bytes`
 

@@ -28,6 +28,7 @@ export interface SettingValues {
   "ui.add.volume_sizes": string;
   "ui.add.width": number;
   "ui.ai.health_interval": number;
+  "ui.ai.spend_top_users": number;
   "ui.assistant.attachments.image_max_px": number;
   "ui.assistant.attachments.image_quality": number;
   "ui.assistant.enter_sends": boolean;
@@ -903,6 +904,21 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true,
     "advanced": true,
     "zero": "Only on Test"
+  },
+  {
+    "key": "ui.ai.spend_top_users",
+    "kind": "int",
+    "default": 5,
+    "title": "People shown in Spend",
+    "description": "How many people Settings → AI → Spend lists, most spent first, before Show all.",
+    "group": "ui.ai",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100,
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.assistant.attachments.image_max_px",

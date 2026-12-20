@@ -14,8 +14,9 @@ The image is any registry image (python:3.13, ghcr.io/org/img), or a bare word n
 of the sandbox presets (ubuntu, alpine, ai-debian, build-debian: sandbox.image.presets and
 sandbox.image.more_presets); a bare word that names no preset is a registry image. No image:
 the server's sandbox.image. It goes in the attached directory's environment, or
---env, or your first environment that isn't protected. It keeps running after you leave
-until its timeout (sandbox.timeout); --rm deletes it when you leave.
+--env, or your first environment that isn't protected. It is named box-&lt;6 characters> and
+keeps running after you leave until its timeout (sandbox.timeout), which deletes it with no
+snapshot; --rm deletes it when you leave.
 
 ## Usage
 

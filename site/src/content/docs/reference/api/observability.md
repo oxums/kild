@@ -249,7 +249,7 @@ Asks the model once for a query in Kild's query language: what the query bar's s
 | `environment` | `string` |  | Only this environment (its settings apply). Default: every environment of the project. |
 | `query` | `string` |  | The query now in the bar, so a request can refer to it. Empty: write one from scratch. |
 | `request` | `string` | yes | What the query should show, or how to change the current one, in plain words: "p95 latency by service", "make it a heatmap", "only 5xx". Longest: assistant.query.max_request_length. |
-| `viz` | `"line" \| "bar" \| "number" \| "heatmap" \| "histogram" \| "rows" \| ""` |  | The view the current query is drawn in. |
+| `viz` | `"line" \| "bar" \| "stacked" \| "step" \| "pie" \| "table" \| "number" \| "heatmap" \| "histogram" \| "rows" \| ""` |  | The view the current query is drawn in. |
 
 ### Responses
 
@@ -264,7 +264,7 @@ Asks the model once for a query in Kild's query language: what the query bar's s
 | `model` | `string` |  |  |
 | `query` | `string` | yes | The checked query; empty when the request could not become one (explanation says why). |
 | `usage` | `TokenUsage` |  |  |
-| `viz` | `"line" \| "bar" \| "number" \| "heatmap" \| "histogram" \| "rows" \| ""` |  | The view to draw it in, when the request asked for one. |
+| `viz` | `"line" \| "bar" \| "stacked" \| "step" \| "pie" \| "table" \| "number" \| "heatmap" \| "histogram" \| "rows" \| ""` |  | The view to draw it in, when the request asked for one. |
 
 ## Search traces
 

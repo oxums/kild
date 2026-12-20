@@ -292,7 +292,7 @@ Puts a telemetry query on a custom dashboard, under its last row, picking the da
 | `color` | `string` |  | A palette name (blue, green, orange, purple, red, teal, yellow, pink); empty for automatic. |
 | `dashboard` | `string` |  | A custom dashboard's id, or its name (case ignored). When no dashboard you may see has it, a new one is made with this name (empty: "Queries"). |
 | `h` | `integer (int64)` |  | Height in grid rows. Default 4 for heatmaps, logs and traces, else 3. |
-| `kind` | `"line" \| "area" \| "bar" \| "stat" \| "logs" \| "traces" \| "heatmap" \| "histogram"` |  | How it is shown. Default: heatmap for a histogram rollup, logs for rows, traces for traces and spans, else line. |
+| `kind` | `"line" \| "area" \| "bar" \| "stacked" \| "step" \| "pie" \| "table" \| "stat" \| "logs" \| "traces" \| "heatmap" \| "histogram"` |  | How it is shown. Default: heatmap for a histogram rollup, logs for rows, traces for traces and spans, else line. |
 | `query` | `string` | yes | A telemetry query (the query language; check it with validate-telemetry-query first). |
 | `shared` | `boolean` |  | Only when a new dashboard is made: share it with the project (needs edit permission). Otherwise it is private to you. |
 | `title` | `string` | yes | The panel's title. |

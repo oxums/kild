@@ -88,6 +88,7 @@ Starts an isolated machine from an image (default sandbox.image) or a snapshot, 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `cpu` | `number (double)` |  | vCPUs. Default: sandbox.cpu.default (with snapshot: the snapshot's); at most sandbox.cpu.max. |
+| `deleteOnTimeout` | `boolean` |  | Delete it when its timeout runs out, instead of what sandbox.timeout_action says (pause, by default). |
 | `env` | `object` |  | Environment variables of its main process and every command. With snapshot: every command gets them, but the restored main process keeps the environment it was saved with. |
 | `image` | `string` |  | Image to start from. Default: sandbox.image. Ignored with snapshot. |
 | `memoryBytes` | `integer (int64)` |  | Default: sandbox.memory.default (with snapshot: the snapshot's, and never less); at most sandbox.memory.max. |
@@ -95,6 +96,7 @@ Starts an isolated machine from an image (default sandbox.image) or a snapshot, 
 | `name` | `string` |  | Display name. Default: the id's last characters. |
 | `network` | `"isolated" \| "private" \| "none" \| ""` |  | Default: sandbox.network (with snapshot: the snapshot's; a snapshot saved with none cannot start networked, nor the other way round). |
 | `snapshot` | `string` |  | Start from this snapshot instead: its memory and files, exactly as they were. |
+| `snapshotBeforeDelete` | `boolean` |  | When its timeout deletes it, save a snapshot first (a checkpoint you can start a new sandbox from). Needs a backend that checkpoints (c/gvisor); elsewhere it is deleted without one. |
 | `timeoutSeconds` | `integer (int64)` |  | Lifetime before sandbox.timeout_action. Default: sandbox.timeout; at most sandbox.timeout_max. |
 
 ### Responses
@@ -111,6 +113,7 @@ Starts an isolated machine from an image (default sandbox.image) or a snapshot, 
 | `cpu` | `number (double)` | yes | vCPUs. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
+| `deleteOnTimeout` | `boolean` | yes | Its timeout deletes it, whatever sandbox.timeout_action says. |
 | `environmentId` | `string` | yes |  |
 | `fromSnapshot` | `string` |  | The snapshot it started from. |
 | `id` | `string` | yes | sandbox_… id. |
@@ -125,6 +128,7 @@ Starts an isolated machine from an image (default sandbox.image) or a snapshot, 
 | `projectId` | `string` | yes |  |
 | `pull` | `PullState` |  | While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.&lt;id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral). |
 | `pullMs` | `integer (int64)` |  | How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls. |
+| `snapshotBeforeDelete` | `boolean` | yes | Its timeout saves a snapshot before deleting it. |
 | `state` | `"creating" \| "running" \| "pausing" \| "paused" \| "resuming" \| "stopped" \| "failed"` | yes |  |
 | `timeoutAt` | `string (date-time)` | yes | When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at. |
 | `timer` | `Timer` |  | Its timeout: base and extra time left, and whether they run down (D151). |
@@ -201,6 +205,7 @@ A sandbox that is starting (state creating) carries `pull`, its image pull when 
 | `cpu` | `number (double)` | yes | vCPUs. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
+| `deleteOnTimeout` | `boolean` | yes | Its timeout deletes it, whatever sandbox.timeout_action says. |
 | `environmentId` | `string` | yes |  |
 | `fromSnapshot` | `string` |  | The snapshot it started from. |
 | `id` | `string` | yes | sandbox_… id. |
@@ -215,6 +220,7 @@ A sandbox that is starting (state creating) carries `pull`, its image pull when 
 | `projectId` | `string` | yes |  |
 | `pull` | `PullState` |  | While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.&lt;id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral). |
 | `pullMs` | `integer (int64)` |  | How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls. |
+| `snapshotBeforeDelete` | `boolean` | yes | Its timeout saves a snapshot before deleting it. |
 | `state` | `"creating" \| "running" \| "pausing" \| "paused" \| "resuming" \| "stopped" \| "failed"` | yes |  |
 | `timeoutAt` | `string (date-time)` | yes | When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at. |
 | `timer` | `Timer` |  | Its timeout: base and extra time left, and whether they run down (D151). |
@@ -333,6 +339,7 @@ Its time runs down again from where it was. Releasing one that is not held chang
 | `cpu` | `number (double)` | yes | vCPUs. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
+| `deleteOnTimeout` | `boolean` | yes | Its timeout deletes it, whatever sandbox.timeout_action says. |
 | `environmentId` | `string` | yes |  |
 | `fromSnapshot` | `string` |  | The snapshot it started from. |
 | `id` | `string` | yes | sandbox_… id. |
@@ -347,6 +354,7 @@ Its time runs down again from where it was. Releasing one that is not held chang
 | `projectId` | `string` | yes |  |
 | `pull` | `PullState` |  | While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.&lt;id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral). |
 | `pullMs` | `integer (int64)` |  | How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls. |
+| `snapshotBeforeDelete` | `boolean` | yes | Its timeout saves a snapshot before deleting it. |
 | `state` | `"creating" \| "running" \| "pausing" \| "paused" \| "resuming" \| "stopped" \| "failed"` | yes |  |
 | `timeoutAt` | `string (date-time)` | yes | When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at. |
 | `timer` | `Timer` |  | Its timeout: base and extra time left, and whether they run down (D151). |
@@ -382,6 +390,7 @@ Stops its time running down (timer.state held) until DELETE /v1/sandboxes/{id}/h
 | `cpu` | `number (double)` | yes | vCPUs. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
+| `deleteOnTimeout` | `boolean` | yes | Its timeout deletes it, whatever sandbox.timeout_action says. |
 | `environmentId` | `string` | yes |  |
 | `fromSnapshot` | `string` |  | The snapshot it started from. |
 | `id` | `string` | yes | sandbox_… id. |
@@ -396,6 +405,7 @@ Stops its time running down (timer.state held) until DELETE /v1/sandboxes/{id}/h
 | `projectId` | `string` | yes |  |
 | `pull` | `PullState` |  | While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.&lt;id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral). |
 | `pullMs` | `integer (int64)` |  | How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls. |
+| `snapshotBeforeDelete` | `boolean` | yes | Its timeout saves a snapshot before deleting it. |
 | `state` | `"creating" \| "running" \| "pausing" \| "paused" \| "resuming" \| "stopped" \| "failed"` | yes |  |
 | `timeoutAt` | `string (date-time)` | yes | When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at. |
 | `timer` | `Timer` |  | Its timeout: base and extra time left, and whether they run down (D151). |
@@ -431,6 +441,7 @@ Refills its base time to its base length (timer.baseMs); its extra time stays. C
 | `cpu` | `number (double)` | yes | vCPUs. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
+| `deleteOnTimeout` | `boolean` | yes | Its timeout deletes it, whatever sandbox.timeout_action says. |
 | `environmentId` | `string` | yes |  |
 | `fromSnapshot` | `string` |  | The snapshot it started from. |
 | `id` | `string` | yes | sandbox_… id. |
@@ -445,6 +456,7 @@ Refills its base time to its base length (timer.baseMs); its extra time stays. C
 | `projectId` | `string` | yes |  |
 | `pull` | `PullState` |  | While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.&lt;id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral). |
 | `pullMs` | `integer (int64)` |  | How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls. |
+| `snapshotBeforeDelete` | `boolean` | yes | Its timeout saves a snapshot before deleting it. |
 | `state` | `"creating" \| "running" \| "pausing" \| "paused" \| "resuming" \| "stopped" \| "failed"` | yes |  |
 | `timeoutAt` | `string (date-time)` | yes | When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at. |
 | `timer` | `Timer` |  | Its timeout: base and extra time left, and whether they run down (D151). |
@@ -517,6 +529,7 @@ Saves its memory and files (a checkpoint) and stops it: nothing runs, resume bri
 | `cpu` | `number (double)` | yes | vCPUs. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
+| `deleteOnTimeout` | `boolean` | yes | Its timeout deletes it, whatever sandbox.timeout_action says. |
 | `environmentId` | `string` | yes |  |
 | `fromSnapshot` | `string` |  | The snapshot it started from. |
 | `id` | `string` | yes | sandbox_… id. |
@@ -531,6 +544,7 @@ Saves its memory and files (a checkpoint) and stops it: nothing runs, resume bri
 | `projectId` | `string` | yes |  |
 | `pull` | `PullState` |  | While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.&lt;id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral). |
 | `pullMs` | `integer (int64)` |  | How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls. |
+| `snapshotBeforeDelete` | `boolean` | yes | Its timeout saves a snapshot before deleting it. |
 | `state` | `"creating" \| "running" \| "pausing" \| "paused" \| "resuming" \| "stopped" \| "failed"` | yes |  |
 | `timeoutAt` | `string (date-time)` | yes | When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at. |
 | `timer` | `Timer` |  | Its timeout: base and extra time left, and whether they run down (D151). |
@@ -704,6 +718,7 @@ Restores a paused sandbox where it left off and refills its base time (timeoutSe
 | `cpu` | `number (double)` | yes | vCPUs. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
+| `deleteOnTimeout` | `boolean` | yes | Its timeout deletes it, whatever sandbox.timeout_action says. |
 | `environmentId` | `string` | yes |  |
 | `fromSnapshot` | `string` |  | The snapshot it started from. |
 | `id` | `string` | yes | sandbox_… id. |
@@ -718,6 +733,7 @@ Restores a paused sandbox where it left off and refills its base time (timeoutSe
 | `projectId` | `string` | yes |  |
 | `pull` | `PullState` |  | While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.&lt;id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral). |
 | `pullMs` | `integer (int64)` |  | How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls. |
+| `snapshotBeforeDelete` | `boolean` | yes | Its timeout saves a snapshot before deleting it. |
 | `state` | `"creating" \| "running" \| "pausing" \| "paused" \| "resuming" \| "stopped" \| "failed"` | yes |  |
 | `timeoutAt` | `string (date-time)` | yes | When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at. |
 | `timer` | `Timer` |  | Its timeout: base and extra time left, and whether they run down (D151). |
@@ -836,6 +852,7 @@ timeoutSeconds becomes its base length (at most sandbox.timeout_max), shorter or
 | `cpu` | `number (double)` | yes | vCPUs. |
 | `createdAt` | `string (date-time)` | yes |  |
 | `createdBy` | `string` |  |  |
+| `deleteOnTimeout` | `boolean` | yes | Its timeout deletes it, whatever sandbox.timeout_action says. |
 | `environmentId` | `string` | yes |  |
 | `fromSnapshot` | `string` |  | The snapshot it started from. |
 | `id` | `string` | yes | sandbox_… id. |
@@ -850,6 +867,7 @@ timeoutSeconds becomes its base length (at most sandbox.timeout_max), shorter or
 | `projectId` | `string` | yes |  |
 | `pull` | `PullState` |  | While it starts (state creating) and the backend reports pulls: its image pull, with phase, bytes, per-layer progress, a smoothed speed and the time left. Live updates are sandbox.pull events on env.&lt;id> (typed kild.live.v1.ImagePull with resourceId = this sandbox's id; ephemeral). |
 | `pullMs` | `integer (int64)` |  | How long its start spent pulling and extracting the image, in milliseconds. Absent when the image was already on the server or the backend does not report pulls. |
+| `snapshotBeforeDelete` | `boolean` | yes | Its timeout saves a snapshot before deleting it. |
 | `state` | `"creating" \| "running" \| "pausing" \| "paused" \| "resuming" \| "stopped" \| "failed"` | yes |  |
 | `timeoutAt` | `string (date-time)` | yes | When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at. |
 | `timer` | `Timer` |  | Its timeout: base and extra time left, and whether they run down (D151). |

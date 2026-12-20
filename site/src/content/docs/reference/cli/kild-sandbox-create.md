@@ -22,6 +22,7 @@ Aliases: `new`
 ```sh
   kild sandbox create
   kild sandbox create --image node:22 --name build --cpu 2 --memory 4GB --lifetime 2h
+  kild sandbox create --lifetime 1h --delete-on-timeout --snapshot-before-delete
 ```
 
 ## Flags
@@ -30,12 +31,14 @@ Aliases: `new`
 |---|---|---|---|
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
 | `--cpu` | `float64` | `0` | vCPUs (default: sandbox.cpu.default) |
+| `--delete-on-timeout` | `bool` | `false` | delete it when its lifetime runs out, whatever sandbox.timeout_action says |
 | `--image` | `string` | none | image to start from (default: the server's sandbox.image) |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--lifetime` | `string` | none | how long it lives before it pauses or goes, e.g. 30m (default: sandbox.timeout) |
 | `--memory` | `string` | none | memory, e.g. 2GB (default: sandbox.memory.default) |
 | `--name` | `string` | none | display name (default: from its id) |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `--snapshot-before-delete` | `bool` | `false` | when its lifetime deletes it, save a snapshot first (needs a backend that checkpoints) |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 

@@ -49,6 +49,7 @@ import (
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
+	"github.com/lu2000luk/kild/plugins/ingress/internal/split"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
@@ -408,6 +409,9 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		if rt.PathPrefix != "" && !strings.HasPrefix(rt.PathPrefix, "/") {
 			bad(p+"/pathPrefix", "format", "a path prefix starts with /")
 		}
+		for _, sp := range split.Validate(rt.GetSplit()) { // release splits (D196)
+			bad(p+sp.Path, sp.Code, sp.Message)
+		}
 	}
 	// TCP and UDP ports are separate spaces: tcp/5000 and udp/5000 can both be published.
 	ports := map[string]bool{"tcp/" + strconv.Itoa(c.HTTPPort): true, "tcp/" + strconv.Itoa(c.HTTPSPort): true}
@@ -676,6 +680,7 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true,
 		RuleFields: ruleFields, RuleActions: ruleActions, CustomPages: true, MaintenanceTeamBypass: true, Gate: true,
+		WeightedBackends: true, SplitSticky: true, // release splits (split.go, D196)
 	}}), nil
 }
 

@@ -289,6 +289,17 @@ func (d *responder) decide(w http.ResponseWriter, r *http.Request, router string
 			}
 		}
 	}
+	if ri.model != nil && ri.model.Split != nil && res.Service == "" { // a release split picks the group (split.go, D196)
+		if g, cookie := pickSplit(ri.rt, ri.model.Split, r); g != "" {
+			up = g
+			if cookie != "" {
+				if res.ResponseHeaders == nil {
+					res.ResponseHeaders = map[string]string{}
+				}
+				res.ResponseHeaders["Set-Cookie"] = cookie
+			}
+		}
+	}
 	out.Set("X-Kild-Upstream", up)
 	out.Set("X-Kild-Uri", res.Path)
 	var reqNames, respNames []string

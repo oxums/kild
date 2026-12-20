@@ -27,6 +27,8 @@ type Model struct {
 	// PlainSuffixes: TLS hosts ending in these are served over plain HTTP
 	// too, with no redirect (plainHttpSuffixes).
 	PlainSuffixes []string
+
+	nativeSplit bool // the router renders release splits itself (n/traefik, split.go)
 }
 
 // Server is one host on one port: plain HTTP, or HTTPS with its certificate.
@@ -56,6 +58,7 @@ type Route struct {
 	SetRequest     map[string]string
 	SetResponse    map[string]string
 	MaxBodyBytes   uint64 // the largest request body (nginx client_max_body_size); 0: none of Kild's own
+	Split          *Split // a release in progress (D196, split.go); nil: none
 }
 
 // Upstream is one endpoint.
@@ -172,6 +175,12 @@ func build(s *ingressv1.RouteSnapshot, base Model, certFor func(rt *ingressv1.Ht
 				if k = http.CanonicalHeaderKey(k); !slices.Contains(r.ReqHeaders, k) {
 					r.ReqHeaders = append(r.ReqHeaders, k)
 				}
+			}
+		}
+		if r.Split = splitOf(rt, r.Name); r.Split != nil && !m.nativeSplit && r.RedirectTo == "" {
+			r.Auth = true // the decision service picks the group (split.go)
+			if r.Split.Cookie != "" && !slices.Contains(r.RespHeaders, "Set-Cookie") {
+				r.RespHeaders = append(r.RespHeaders, "Set-Cookie")
 			}
 		}
 		m.Routes = append(m.Routes, r)

@@ -44,6 +44,15 @@ http {
 {{- end}}
   }
 {{- end}}{{end}}
+{{- if .Split}}{{range .Split.Groups}}
+  # Release split (D196): deployment {{.Deployment}}, {{.Permille}} permille; the decision service picks the group.
+  upstream {{.Name}} {
+{{- range .Upstreams}}
+    server {{.Addr}} weight={{.Weight}}{{if .Backup}} backup{{end}};
+{{- end}}
+    keepalive 32;
+  }
+{{- end}}{{end}}
 {{- end}}
 
   # Hosts no route claims, and ACME challenges for every host.

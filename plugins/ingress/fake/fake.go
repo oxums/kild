@@ -29,6 +29,7 @@ import (
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
+	"github.com/lu2000luk/kild/plugins/ingress/internal/split"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
@@ -263,6 +264,9 @@ func (r *router) validate(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		if rt.GetTls().GetMode() == ingressv1.TlsMode_TLS_MODE_PROVIDED && rt.GetTls().GetCertificatePem() == "" && rt.GetTls().GetCertificateRef() == "" {
 			bad(p+"/tls", "required", "TLS provided needs the certificate (certificatePem and privateKeyPem)")
 		}
+		for _, sp := range split.Validate(rt.GetSplit()) { // release splits (D196)
+			bad(p+sp.Path, sp.Code, sp.Message)
+		}
 	}
 	for i, rt := range s.GetL4Routes() {
 		p := fmt.Sprintf("/l4Routes/%d", i)
@@ -349,6 +353,7 @@ func (r *router) GetCapabilities(context.Context, *connect.Request[ingressv1.Get
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_ON_DEMAND, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
 		WildcardHosts: true, Websockets: true, StickySessions: true, L4Tcp: true, L4Udp: true, AccessLogs: true, RateLimits: true,
 		RuleFields: rules.Fields, RuleActions: rules.Actions, CustomPages: true, MaintenanceTeamBypass: true, Gate: true,
+		WeightedBackends: true, SplitSticky: true, // release splits (D196): simulated requests follow the shares
 	}}), nil
 }
 
@@ -519,6 +524,12 @@ func (r *router) entry(now time.Time) *ingressv1.AccessLogEntry {
 		e.Status, e.DurationMs = 502, uint32(1+rand.IntN(3))
 		return e
 	default:
+		if rt.GetSplit() != nil && len(split.Validate(rt.Split)) == 0 { // the group first, then an endpoint of it (D196)
+			groups := split.Groups(rt.Split, rt.Endpoints)
+			if ch := split.Pick(rt.Split, func(dep string) bool { return len(groups[dep]) > 0 }, "", "", rand.IntN(1000)); ch.Group != "" {
+				live = groups[ch.Group]
+			}
+		}
 		ep := live[rand.IntN(len(live))]
 		e.DeploymentId, e.Replica = ep.DeploymentId, ep.Replica
 		e.Status = []uint32{200, 200, 200, 200, 200, 201, 204, 304, 404}[rand.IntN(9)]

@@ -33,6 +33,25 @@ http:
         - {{$r.Name}}-headers
 {{- end}}
 {{- end}}
+{{- if and $r.Split $r.Split.HeaderGroup (not $r.RedirectTo)}}
+    {{$r.Name}}_{{$si}}_{{$li}}_h:
+      rule: {{q (print (rule $s.Host $r.Prefix) " && Header(`" $r.Split.Header "`, `" $r.Split.HeaderValue "`)")}}
+      entryPoints: [{{if $s.TLS}}websecure{{else}}web{{end}}]
+      service: {{$r.Split.HeaderGroup}}
+      priority: {{add 1001 (len $r.Prefix)}}
+{{- if $s.TLS}}
+      tls: {}
+{{- end}}
+{{- if or $r.Auth $r.SetRequest $r.SetResponse}}
+      middlewares:
+{{- if $r.Auth}}
+        - {{$r.Name}}-auth
+{{- end}}
+{{- if or $r.SetRequest $r.SetResponse}}
+        - {{$r.Name}}-headers
+{{- end}}
+{{- end}}
+{{- end}}
 {{- end}}
 {{- if .Redirect}}
     kild-https_{{$si}}:
@@ -92,7 +111,41 @@ http:
         servers:
           - url: {{q (print "http://" .Responder)}}
 {{- range .Routes}}{{$r := .}}
-{{- if .Upstreams}}
+{{- if .Split}}
+    {{.Name}}:
+      weighted:
+        services:
+{{- range .Split.Drawn}}
+          - name: {{.Name}}
+            weight: {{.Permille}}
+{{- end}}
+{{- if .Split.Cookie}}
+        sticky:
+          cookie:
+            name: {{q .Split.Cookie}}
+            httpOnly: true
+            sameSite: lax
+            path: {{q .Prefix}}
+{{- if .Split.MaxAge}}
+            maxAge: {{.Split.MaxAge}}
+{{- end}}
+{{- end}}
+{{- range .Split.Groups}}
+    {{.Name}}:
+      loadBalancer:
+        passHostHeader: true
+{{- if $r.TimeoutSeconds}}
+        serversTransport: {{$r.Name}}-transport
+{{- end}}
+        servers:
+{{- range .Upstreams}}
+{{- if not .Backup}}
+          - url: {{q (print "http://" .Addr)}}
+            weight: {{.Weight}}
+{{- end}}
+{{- end}}
+{{- end}}
+{{- else if .Upstreams}}
     {{.Name}}:
       loadBalancer:
         passHostHeader: true

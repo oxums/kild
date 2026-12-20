@@ -146,7 +146,8 @@ func (c *Config) route(rt *ingressv1.HttpRoute) obj {
 			"headers": obj{"Location": []string{strings.TrimSuffix(rt.RedirectTo, "/") + "{http.request.uri}"}}})
 		return obj{"match": []any{match}, "handle": handle, "terminal": true}
 	}
-	final := c.upstream(rt, eps, nil)
+	// A release split picks a deployment first (split.go, D196).
+	final := c.splitUpstream(rt, eps)
 	if len(rt.RuleTargets) > 0 { // route rules (rules.go) pick another service's upstream
 		ids := make([]string, 0, len(rt.RuleTargets))
 		for id := range rt.RuleTargets {

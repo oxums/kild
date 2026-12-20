@@ -37,6 +37,7 @@ import (
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 	"github.com/lu2000luk/kild/gen/kild/ingress/v1/ingressv1connect"
 	"github.com/lu2000luk/kild/plugins/ingress/internal/base"
+	"github.com/lu2000luk/kild/plugins/ingress/internal/split"
 	"github.com/lu2000luk/kild/plugins/internal/reclaim"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/require"
@@ -270,6 +271,7 @@ func (r *Router) Capabilities() *ingressv1.Capabilities {
 		TlsModes:      []ingressv1.TlsMode{ingressv1.TlsMode_TLS_MODE_AUTO, ingressv1.TlsMode_TLS_MODE_PROVIDED, ingressv1.TlsMode_TLS_MODE_OFF},
 		WildcardHosts: true, Websockets: true, StickySessions: true, AccessLogs: r.cfg.Get().AccessLogs,
 		RuleFields: fields, RuleActions: actions, MaintenanceTeamBypass: true, Gate: true, // the edge gate runs in the decision service (gate.go)
+		WeightedBackends: true, SplitSticky: true, // release splits (split.go, D196)
 	}
 }
 
@@ -301,6 +303,9 @@ func (r *Router) Check(s *ingressv1.RouteSnapshot) *componentv1.Diagnostics {
 		}
 		if sec := rt.GetMaintenance().GetBypassSecret(); sec != "" && !rules.ValidBypassSecret(sec) {
 			bad(p+"/maintenance/bypassSecret", "format", "the team-bypass secret must be 22-128 characters of A-Z a-z 0-9 - _ (the core makes these; switch maintenance off and on to get a new one)")
+		}
+		for _, sp := range split.Validate(rt.GetSplit()) { // release splits (D196)
+			bad(p+sp.Path, sp.Code, sp.Message)
 		}
 	}
 	return d
@@ -362,7 +367,8 @@ func seed(dir string, builtin embed.FS) error {
 // Render renders a table into files (name → content) that live in dir.
 func (r *Router) Render(s *ingressv1.RouteSnapshot, dir string) (map[string][]byte, Model, error) {
 	c := r.cfg.Get()
-	m := Model{HTTPPort: c.HTTPPort, HTTPSPort: c.HTTPSPort, Bind: c.BindHost, AccessLog: r.accessLog(), StateDir: dir, PlainSuffixes: c.PlainHTTP}
+	m := Model{HTTPPort: c.HTTPPort, HTTPSPort: c.HTTPSPort, Bind: c.BindHost, AccessLog: r.accessLog(), StateDir: dir, PlainSuffixes: c.PlainHTTP,
+		nativeSplit: r.f.Router == "traefik"} // ForwardAuth cannot pick a service (split.go)
 	r.mu.Lock()
 	if r.responder != nil {
 		m.Responder = r.responder.Addr().String()

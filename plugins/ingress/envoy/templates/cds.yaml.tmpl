@@ -16,6 +16,9 @@ resources:
 {{- range .Targets}}{{if .Upstreams}}
 {{- template "cluster" (dict "Name" .Name "Upstreams" .Upstreams "Sticky" false)}}
 {{- end}}{{end}}
+{{- if .Split}}{{range .Split.Groups}}
+{{- template "cluster" (dict "Name" .Name "Upstreams" .Upstreams "Sticky" false)}}
+{{- end}}{{end}}
 {{- end}}
 {{- define "cluster"}}
 - "@type": type.googleapis.com/envoy.config.cluster.v3.Cluster

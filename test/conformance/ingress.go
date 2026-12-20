@@ -185,6 +185,77 @@ func init() {
 				t.Errorf("a malformed secret should fail at /httpRoutes/0/maintenance/bypassSecret, got %v", errs)
 			}
 		}},
+		Scenario{Name: "release-split", Description: "a router that declares weighted_backends (D196) accepts a release split between two deployments, points at one whose shares do not add up to 1000, and applies it", Run: func(t *T) {
+			c := ingressClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetWeightedBackends() {
+				t.Skipf("no weighted backends")
+			}
+			split := func(name string, permille uint32) *ingressv1.HttpRoute {
+				rt := ingressRoute(name)
+				rt.Endpoints = append(rt.Endpoints, &ingressv1.Endpoint{Address: "10.0.3.8:8080", State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, Weight: 1, DeploymentId: "conf-dep-new", Replica: "0"})
+				rt.Split = &ingressv1.Split{Groups: []*ingressv1.SplitGroup{{DeploymentId: "conf-dep", Permille: 1000 - permille}, {DeploymentId: "conf-dep-new", Permille: permille}}}
+				if caps.Msg.Capabilities.GetSplitSticky() {
+					rt.Split.Sticky = &ingressv1.SplitSticky{Cookie: "kild_release", MaxAgeS: 3600}
+					rt.Split.Header = &ingressv1.SplitHeader{Name: "X-Kild-Preview", Value: "conformance-" + randID(), DeploymentId: "conf-dep-new"}
+				}
+				return rt
+			}
+			for _, p := range []uint32{0, 50, 1000} {
+				good := split("split", p)
+				res, err := c.Validate(t.Context(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{good}}}))
+				t.Must(err, "Validate")
+				for _, e := range res.Msg.Diagnostics.GetErrors() {
+					t.Errorf("valid split at %d permille rejected at %q: %s", p, e.Path, e.Message)
+				}
+			}
+			bad := split("split", 50)
+			bad.Split.Groups[0].Permille = 900
+			res, err := c.Validate(t.Context(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{bad}}}))
+			t.Must(err, "Validate")
+			if errs := res.Msg.Diagnostics.GetErrors(); len(errs) == 0 || errs[0].Path != "/httpRoutes/0/split/groups" {
+				t.Errorf("shares adding up to 950 should fail at /httpRoutes/0/split/groups, got %v", errs)
+			}
+			rt := split("split-apply", 250)
+			applied := ingressApply(t, rt)
+			if st := ingressStatus(applied.Statuses, rt.Id); st == nil || st.State == ingressv1.RouteState_ROUTE_STATE_ERROR {
+				t.Errorf("a split route did not apply: %v", st)
+			}
+		}},
+		Scenario{Name: "release-split-sticky", Description: "a router that declares split_sticky also declares weighted_backends and refuses a malformed sticky cookie or tester header", Run: func(t *T) {
+			c := ingressClient(t)
+			caps, err := c.GetCapabilities(t.Context(), connect.NewRequest(&ingressv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !caps.Msg.Capabilities.GetSplitSticky() {
+				t.Skipf("no sticky splits")
+			}
+			if !caps.Msg.Capabilities.GetWeightedBackends() {
+				t.Errorf("split_sticky without weighted_backends")
+			}
+			for _, c2 := range []struct {
+				path string
+				mut  func(*ingressv1.Split)
+			}{
+				{"/httpRoutes/0/split/sticky/cookie", func(s *ingressv1.Split) { s.Sticky.Cookie = "bad;cookie" }},
+				{"/httpRoutes/0/split/header/value", func(s *ingressv1.Split) { s.Header.Value = "has space" }},
+				{"/httpRoutes/0/split/header/deploymentId", func(s *ingressv1.Split) { s.Header.DeploymentId = "conf-dep-none" }},
+			} {
+				rt := ingressRoute("sticky")
+				rt.Split = &ingressv1.Split{Groups: []*ingressv1.SplitGroup{{DeploymentId: "conf-dep", Permille: 1000}},
+					Sticky: &ingressv1.SplitSticky{Cookie: "kild_release"}, Header: &ingressv1.SplitHeader{Name: "X-Kild-Preview", Value: "conformance-value", DeploymentId: "conf-dep"}}
+				c2.mut(rt.Split)
+				res, err := c.Validate(t.Context(), connect.NewRequest(&ingressv1.ValidateRequest{Snapshot: &ingressv1.RouteSnapshot{HttpRoutes: []*ingressv1.HttpRoute{rt}}}))
+				t.Must(err, "Validate")
+				found := false
+				for _, e := range res.Msg.Diagnostics.GetErrors() {
+					found = found || e.Path == c2.path
+				}
+				if !found {
+					t.Errorf("want an error at %s, got %v", c2.path, res.Msg.Diagnostics.GetErrors())
+				}
+			}
+		}},
 		Scenario{Name: "apply-status", Description: "ApplyRoutes returns the generation and a status per route; GetStatus agrees", Run: func(t *T) {
 			rt := ingressRoute("apply")
 			res := ingressApply(t, rt)

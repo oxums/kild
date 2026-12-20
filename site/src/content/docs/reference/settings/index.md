@@ -31,13 +31,15 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`dashboards`](/reference/settings/dashboards/) | 2 |
 | [`db`](/reference/settings/db/) | 12 |
 | [`deploy`](/reference/settings/deploy/) | 60 |
+| [`dns`](/reference/settings/dns/) | 13 |
 | [`docs`](/reference/settings/docs/) | 3 |
 | [`doctor`](/reference/settings/doctor/) | 13 |
+| [`domains`](/reference/settings/domains/) | 1 |
 | [`egress`](/reference/settings/egress/) | 9 |
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
-| [`flags`](/reference/settings/flags/) | 3 |
+| [`flags`](/reference/settings/flags/) | 4 |
 | [`functions`](/reference/settings/functions/) | 43 |
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |

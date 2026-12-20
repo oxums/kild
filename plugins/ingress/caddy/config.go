@@ -419,6 +419,7 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 	var secure, plain, secureErr, plainErr []any
 	var internal, public, provided []string
 	var loaded []any // uploaded certificates (TLS provided)
+	var dnsp dnsPlan // certificates through DNS-01 (dns01.go)
 	seen := map[string]bool{}
 	for _, rt := range sortRoutes(snap.GetHttpRoutes()) {
 		er := errorRoute(rt)
@@ -451,6 +452,12 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 				continue
 			}
 			seen[h] = true
+			if taken, skip := dnsp.add(rt, h); taken {
+				if skip {
+					provided = append(provided, h) // a wildcard certificate serves it
+				}
+				continue
+			}
 			if rules.Covers(names, h) {
 				provided = append(provided, h) // the uploaded certificate serves it; never ACME (as on Fly.io, uploaded wins)
 			} else if c.internalHost(h) {
@@ -492,14 +499,15 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 	if len(internal) > 0 {
 		policies = append(policies, obj{"subjects": internal, "issuers": []any{obj{"module": "internal"}}})
 	}
+	acme := obj{"module": "acme", "ca": c.ACMECA}
+	if c.ACMEEmail != "" {
+		acme["email"] = c.ACMEEmail
+	}
+	if c.ACMETrustedRoots != "" {
+		acme["trusted_roots_pem_files"] = []string{c.ACMETrustedRoots}
+	}
+	policies = append(policies, dnsp.policies(acme)...)
 	if len(public) > 0 {
-		acme := obj{"module": "acme", "ca": c.ACMECA}
-		if c.ACMEEmail != "" {
-			acme["email"] = c.ACMEEmail
-		}
-		if c.ACMETrustedRoots != "" {
-			acme["trusted_roots_pem_files"] = []string{c.ACMETrustedRoots}
-		}
 		policies = append(policies, obj{"subjects": public, "issuers": []any{acme}})
 	}
 	apps := obj{
@@ -517,8 +525,15 @@ func (c *Config) caddyJSON(snap *ingressv1.RouteSnapshot, storage string) ([]byt
 		if len(policies) > 0 {
 			t["automation"] = obj{"policies": policies}
 		}
+		certs := obj{}
 		if len(loaded) > 0 {
-			t["certificates"] = obj{"load_pem": loaded}
+			certs["load_pem"] = loaded
+		}
+		if len(dnsp.wildcards) > 0 {
+			certs["automate"] = dnsp.wildcards
+		}
+		if len(certs) > 0 {
+			t["certificates"] = certs
 		}
 		apps["tls"] = t
 	}

@@ -39,6 +39,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/dns"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/dr"
 	"github.com/lu2000luk/kild/core/egress"
@@ -137,6 +138,7 @@ type Server struct {
 	data    dataState       // database sizes for the database storage quota (ops_dbsize.go)
 	runops  *runopsState    // cron monitoring, memory policy (ops_cronmon.go, ops_memory.go)
 	edge    *edge.Service   // router rules, pages, maintenance, uploaded certificates (ops_router.go, ops_certs.go)
+	dns     *dns.Service    // DNS providers: custom domains' records, DNS-01 (ops_dns.go, D201)
 	gate    *gateState      // challenge providers, clearance keys, GeoIP (ops_gate.go)
 	svcAcc  *accessState    // access policies and share links (ops_access.go, ops_share.go, D199)
 	vols    volUsageCache   // measured volume usage (volume_usage.go)
@@ -269,6 +271,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startData(ctx)       // database sizes and quota (ops_dbsize.go)
 	s.startRunops(ctx)     // cron ping cleanup, host memory pressure (ops_cronmon.go)
 	s.startRouter(ctx)     // uploaded certificate expiry warnings (ops_router.go)
+	s.startDNS(ctx)        // DNS records of custom domains (ops_dns.go, D201)
 	s.startSvcAccess(ctx)  // share links' expiry (ops_access.go, D199)
 	s.startEgress(ctx)     // egress accounting (ops_egress.go, D89)
 	s.startStatusPage(ctx) // status page uptime recorder (ops_status_uptime.go, D188)
@@ -475,7 +478,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

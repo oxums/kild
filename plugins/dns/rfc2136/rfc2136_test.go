@@ -109,7 +109,8 @@ func start(t *testing.T, s *server) string {
 		t.Fatal(err)
 	}
 	started := make(chan struct{})
-	srv := &dns.Server{Listener: l, Handler: s, TsigSecret: map[string]string{keyName: secret}, NotifyStartedFunc: func() { close(started) }}
+	srv := &dns.Server{Listener: l, Handler: s, TsigSecret: map[string]string{keyName: secret}, NotifyStartedFunc: func() { close(started) },
+		MsgAcceptFunc: func(dns.Header) dns.MsgAcceptAction { return dns.MsgAccept }} // the default refuses UPDATE with NOTIMP
 	go func() { _ = srv.ActivateAndServe() }()
 	<-started
 	t.Cleanup(func() { _ = srv.Shutdown() })

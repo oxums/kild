@@ -256,6 +256,39 @@ export declare type TlsPolicy = Message<"kild.ingress.v1.TlsPolicy"> & {
    * @generated from field: string private_key_pem = 5;
    */
   privateKeyPem: string;
+
+  /**
+   * DNS01 through a dns/* provider (core/dns, D201): the provider's
+   * component id and its config, secrets included, so the router builds the
+   * same provider in process and writes and cleans up _acme-challenge
+   * records itself. Like private_key_pem, it travels only over the component
+   * socket and is never logged or stored by the router.
+   *
+   * e.g. "dns/cloudflare"
+   *
+   * @generated from field: string dns_component = 6;
+   */
+  dnsComponent: string;
+
+  /**
+   * @generated from field: string dns_config_json = 7;
+   */
+  dnsConfigJson: string;
+
+  /**
+   * Wildcard names to get one certificate for instead of one per host:
+   * "*.apps.example.com" covers every route host one label under it.
+   *
+   * @generated from field: repeated string dns_wildcards = 8;
+   */
+  dnsWildcards: string[];
+
+  /**
+   * dns.propagation.timeout; 0: the router's default
+   *
+   * @generated from field: uint32 dns_propagation_timeout_ms = 9;
+   */
+  dnsPropagationTimeoutMs: number;
 };
 
 /**

@@ -619,8 +619,19 @@ type TlsPolicy struct {
 	// memory or in their own 0600 storage.
 	CertificatePem string `protobuf:"bytes,4,opt,name=certificate_pem,json=certificatePem,proto3" json:"certificate_pem,omitempty"`
 	PrivateKeyPem  string `protobuf:"bytes,5,opt,name=private_key_pem,json=privateKeyPem,proto3" json:"private_key_pem,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// DNS01 through a dns/* provider (core/dns, D201): the provider's
+	// component id and its config, secrets included, so the router builds the
+	// same provider in process and writes and cleans up _acme-challenge
+	// records itself. Like private_key_pem, it travels only over the component
+	// socket and is never logged or stored by the router.
+	DnsComponent  string `protobuf:"bytes,6,opt,name=dns_component,json=dnsComponent,proto3" json:"dns_component,omitempty"` // e.g. "dns/cloudflare"
+	DnsConfigJson string `protobuf:"bytes,7,opt,name=dns_config_json,json=dnsConfigJson,proto3" json:"dns_config_json,omitempty"`
+	// Wildcard names to get one certificate for instead of one per host:
+	// "*.apps.example.com" covers every route host one label under it.
+	DnsWildcards            []string `protobuf:"bytes,8,rep,name=dns_wildcards,json=dnsWildcards,proto3" json:"dns_wildcards,omitempty"`
+	DnsPropagationTimeoutMs uint32   `protobuf:"varint,9,opt,name=dns_propagation_timeout_ms,json=dnsPropagationTimeoutMs,proto3" json:"dns_propagation_timeout_ms,omitempty"` // dns.propagation.timeout; 0: the router's default
+	unknownFields           protoimpl.UnknownFields
+	sizeCache               protoimpl.SizeCache
 }
 
 func (x *TlsPolicy) Reset() {
@@ -686,6 +697,34 @@ func (x *TlsPolicy) GetPrivateKeyPem() string {
 		return x.PrivateKeyPem
 	}
 	return ""
+}
+
+func (x *TlsPolicy) GetDnsComponent() string {
+	if x != nil {
+		return x.DnsComponent
+	}
+	return ""
+}
+
+func (x *TlsPolicy) GetDnsConfigJson() string {
+	if x != nil {
+		return x.DnsConfigJson
+	}
+	return ""
+}
+
+func (x *TlsPolicy) GetDnsWildcards() []string {
+	if x != nil {
+		return x.DnsWildcards
+	}
+	return nil
+}
+
+func (x *TlsPolicy) GetDnsPropagationTimeoutMs() uint32 {
+	if x != nil {
+		return x.DnsPropagationTimeoutMs
+	}
+	return 0
 }
 
 // The pages a router serves for a route while the app cannot answer. HTML
@@ -2991,13 +3030,17 @@ const file_kild_ingress_v1_ingress_proto_rawDesc = "" +
 	"\x11drain_deadline_ms\x18\x03 \x01(\x03R\x0fdrainDeadlineMs\x12\x16\n" +
 	"\x06weight\x18\x04 \x01(\rR\x06weight\x12#\n" +
 	"\rdeployment_id\x18\x05 \x01(\tR\fdeploymentId\x12\x18\n" +
-	"\areplica\x18\x06 \x01(\tR\areplica\"\xd6\x01\n" +
+	"\areplica\x18\x06 \x01(\tR\areplica\"\x85\x03\n" +
 	"\tTlsPolicy\x12,\n" +
 	"\x04mode\x18\x01 \x01(\x0e2\x18.kild.ingress.v1.TlsModeR\x04mode\x12!\n" +
 	"\fdns_provider\x18\x02 \x01(\tR\vdnsProvider\x12'\n" +
 	"\x0fcertificate_ref\x18\x03 \x01(\tR\x0ecertificateRef\x12'\n" +
 	"\x0fcertificate_pem\x18\x04 \x01(\tR\x0ecertificatePem\x12&\n" +
-	"\x0fprivate_key_pem\x18\x05 \x01(\tR\rprivateKeyPem\"\x90\x03\n" +
+	"\x0fprivate_key_pem\x18\x05 \x01(\tR\rprivateKeyPem\x12#\n" +
+	"\rdns_component\x18\x06 \x01(\tR\fdnsComponent\x12&\n" +
+	"\x0fdns_config_json\x18\a \x01(\tR\rdnsConfigJson\x12#\n" +
+	"\rdns_wildcards\x18\b \x03(\tR\fdnsWildcards\x12;\n" +
+	"\x1adns_propagation_timeout_ms\x18\t \x01(\rR\x17dnsPropagationTimeoutMs\"\x90\x03\n" +
 	"\n" +
 	"RoutePages\x12.\n" +
 	"\x13upstream_error_html\x18\x01 \x01(\tR\x11upstreamErrorHtml\x12%\n" +

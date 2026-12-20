@@ -122,6 +122,15 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild default`](/reference/cli/kild-default/) | Show or set the default instance (used when a command names none) |
 | [`kild detach`](/reference/cli/kild-detach/) | Detach this directory from its service (removes .kild/link.json) |
 | [`kild dev`](/reference/cli/kild-dev/) | Run Kild for development: fake components, a demo project, Vite-friendly |
+| [`kild dns`](/reference/cli/kild-dns/) | DNS providers: the records Kild keeps for custom domains |
+| [`kild dns apply`](/reference/cli/kild-dns-apply/) | Create a domain's records now (turns "Create the records for me" on) |
+| [`kild dns drift`](/reference/cli/kild-dns-drift/) | Records in the way, changed by hand, or waiting to be deleted |
+| [`kild dns manual`](/reference/cli/kild-dns-manual/) | Manage a domain's records by hand: Kild stops changing them |
+| [`kild dns plan`](/reference/cli/kild-dns-plan/) | Show a domain's records, their state and the three steps; writes nothing |
+| [`kild dns records`](/reference/cli/kild-dns-records/) | Every record of the zone that holds a domain, marking Kild's |
+| [`kild dns repair`](/reference/cli/kild-dns-repair/) | Put Kild's records back over changes made by hand |
+| [`kild dns use`](/reference/cli/kild-dns-use/) | Pick which provider writes a zone two of them hold |
+| [`kild dns zones`](/reference/cli/kild-dns-zones/) | The zones every connected DNS provider reaches |
 | [`kild doctor`](/reference/cli/kild-doctor/) | Check this computer (and with --remote, the server) for problems |
 | [`kild environment`](/reference/cli/kild-environment/) | Environments: list, create, rename, delete, duplicate, sync, sleep, apply staged changes |
 | [`kild environment apply`](/reference/cli/kild-environment-apply/) | Apply your staged changes in an environment |

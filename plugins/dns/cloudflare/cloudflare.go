@@ -41,7 +41,6 @@ var schema = []byte(`{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "title": "Cloudflare DNS",
-  "required": ["apiToken"],
   "properties": {
     "apiToken": {"type": "string", "writeOnly": true, "x-secret": true, "title": "API token", "x-action": "test",
       "description": "Make one in the Cloudflare dashboard › My Profile › API Tokens › Create Token, with Zone → DNS → Edit and Zone → Zone → Read, limited to the zones Kild may manage. Stored sealed, never shown again.",

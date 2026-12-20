@@ -30,6 +30,12 @@ The components built into the `kild` binary, generated from each component's own
 | [`c/docker`](/reference/components/c-docker/) | container | Runs workloads on an existing Docker or Podman daemon over its API socket. Optional; c/container stays the default. |
 | [`c/fake`](/reference/components/c-fake/) | container | Runs pretend workloads in memory, with live logs and metrics. For dev mode, UI work and tests. |
 | [`c/gvisor`](/reference/components/c-gvisor/) | container | Runs workloads inside gVisor sandboxes (runsc): a user-space kernel between them and the host, no KVM needed. Pause, resume and snapshots through checkpoints. For untrusted code and Kild's sandboxes. |
+| [`dns/cloudflare`](/reference/components/dns-cloudflare/) | dns | Records in your Cloudflare zones: custom domains set up for you, wildcard certificates through DNS-01. |
+| [`dns/digitalocean`](/reference/components/dns-digitalocean/) | dns | Records in your DigitalOcean domains: custom domains set up for you, wildcard certificates through DNS-01. |
+| [`dns/fake`](/reference/components/dns-fake/) | dns | Zones kept in memory. For dev mode, UI work and tests; never talks to a real DNS provider. |
+| [`dns/hetzner`](/reference/components/dns-hetzner/) | dns | Records in your Hetzner Console zones: custom domains set up for you, wildcard certificates through DNS-01. |
+| [`dns/rfc2136`](/reference/components/dns-rfc2136/) | dns | Records on your own authoritative DNS server through signed dynamic updates. |
+| [`dns/route53`](/reference/components/dns-route53/) | dns | Records in your Route 53 public hosted zones: custom domains set up for you, wildcard certificates through DNS-01. |
 | [`e/fake`](/reference/components/e-fake/) | egress | Hands out egress paths without touching any machine. For dev mode, UI work and tests. |
 | [`e/gateway`](/reference/components/e-gateway/) | egress | Sends a project's outbound traffic through a WireGuard tunnel to a small VPS you own, so it leaves from that VPS's address. |
 | [`e/ts`](/reference/components/e-ts/) | egress | Sends a project's outbound traffic through this host's Tailscale: to tailnet machines directly, and out through the exit node the host uses. |
@@ -98,6 +104,12 @@ Every component has a published tier, computed from where it comes from and the 
 | `c/docker` | official |
 | `c/fake` | official |
 | `c/gvisor` | official |
+| `dns/cloudflare` | official |
+| `dns/digitalocean` | official |
+| `dns/fake` | official |
+| `dns/hetzner` | official |
+| `dns/rfc2136` | official |
+| `dns/route53` | official |
 | `e/fake` | official |
 | `e/gateway` | official |
 | `e/ts` | official |

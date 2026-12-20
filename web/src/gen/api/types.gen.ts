@@ -3076,6 +3076,107 @@ export type DbResult = {
     truncated?: boolean;
 };
 
+export type DnsDomainStatus = {
+    /**
+     * A CAA record that keeps the certificate authority out, with the fix.
+     */
+    caa?: string;
+    /**
+     * The router serves a valid certificate for the domain.
+     */
+    certificate: boolean;
+    /**
+     * The provider holds the records.
+     */
+    created: boolean;
+    /**
+     * The record to add by hand, names absolute: the copy and paste way.
+     */
+    fallback?: Array<DnsRec> | null;
+    /**
+     * Conflict or drift: what the zone holds instead.
+     */
+    found?: Array<DnsRec> | null;
+    host: string;
+    /**
+     * What is wrong, why and the fix.
+     */
+    message?: string;
+    mode: 'auto' | 'manual' | 'none';
+    notes?: Array<string> | null;
+    /**
+     * The exact records Kild writes (names relative to the zone), the ownership marker last.
+     */
+    records?: Array<DnsRec> | null;
+    /**
+     * The provider failed: when Kild tries again.
+     */
+    retryAt?: string;
+    state: 'pending' | 'created' | 'conflict' | 'drift' | 'error' | 'ambiguous' | 'manual' | 'none';
+    /**
+     * Public DNS answers with them.
+     */
+    visible: boolean;
+    visibleNote?: string;
+    /**
+     * The connected zone that holds the domain; absent when none does.
+     */
+    zone?: DnsZoneInfo;
+};
+
+export type DnsInstanceError = {
+    component: string;
+    /**
+     * What failed, why and the fix.
+     */
+    error: string;
+    instance: string;
+    instanceName: string;
+};
+
+export type DnsManaged = {
+    at: string;
+    environmentId?: string;
+    /**
+     * Conflict or drift: what the zone holds instead.
+     */
+    found?: Array<DnsRec> | null;
+    host: string;
+    instance: string;
+    /**
+     * What is wrong, why and the fix.
+     */
+    message?: string;
+    name: string;
+    /**
+     * What the provider changed, e.g. a TTL raised to its minimum.
+     */
+    notes?: Array<string> | null;
+    /**
+     * Kild wrote the ownership marker, so it may change and delete the records.
+     */
+    owned: boolean;
+    projectId?: string;
+    /**
+     * What Kild wrote last.
+     */
+    records?: Array<DnsRec> | null;
+    resourceId?: string;
+    state: 'pending' | 'created' | 'conflict' | 'drift';
+    zone: string;
+};
+
+export type DnsRec = {
+    data: string;
+    /**
+     * Relative to the zone; @ is the zone apex.
+     */
+    name: string;
+    proxied?: boolean;
+    ttl?: number;
+    type: string;
+};
+
 export type DnsStatus = {
     /**
      * What the domain resolves to now.
@@ -3089,6 +3190,44 @@ export type DnsStatus = {
      * The domain points at the target.
      */
     ready: boolean;
+};
+
+export type DnsZoneInfo = {
+    /**
+     * Its component, e.g. dns/cloudflare.
+     */
+    component: string;
+    /**
+     * The DNS provider instance's id.
+     */
+    instance: string;
+    /**
+     * Its name.
+     */
+    instanceName: string;
+    /**
+     * The zone's name, e.g. example.com.
+     */
+    zone: string;
+};
+
+export type DnsZoneRecord = {
+    data: string;
+    /**
+     * The domain it is for, when Kild manages it.
+     */
+    host?: string;
+    /**
+     * Kild made it and keeps it.
+     */
+    managed: boolean;
+    /**
+     * Relative to the zone; @ is the zone apex.
+     */
+    name: string;
+    proxied?: boolean;
+    ttl?: number;
+    type: string;
 };
 
 export type Dashboard = {
@@ -3732,6 +3871,13 @@ export type DomainAvailability = {
 export type DomainPosition = {
     x: number;
     y: number;
+};
+
+export type DriftOutBody = {
+    /**
+     * Conflicts (state conflict), hand changes (drift) and deletions still to do (orphan).
+     */
+    items: Array<DnsManaged> | null;
 };
 
 export type DupInBody = {
@@ -8137,6 +8283,21 @@ export type Plan = {
     warnings?: Array<string> | null;
 };
 
+export type PlanInBody = {
+    /**
+     * For a domain not applied yet: the environment it is being added in.
+     */
+    environmentId?: string;
+    /**
+     * Also check public DNS and the certificate (the visible and certificate steps).
+     */
+    probe?: boolean;
+    /**
+     * For a domain not applied yet: the service's generated domain it will point at.
+     */
+    target?: string;
+};
+
 export type PlanStep = {
     /**
      * The store call: LogStats, QueryMetrics, SearchLogs…
@@ -9494,6 +9655,11 @@ export type RecipeChoice = {
      * Kild may run it for you (POST /v1/components/requirements/install).
      */
     runnable: boolean;
+};
+
+export type RecordsOutBody = {
+    records: Array<DnsZoneRecord> | null;
+    zone: DnsZoneInfo;
 };
 
 export type RecoveryKeyView = {
@@ -14014,6 +14180,13 @@ export type Usage = {
     txBytes: number;
 };
 
+export type UseInBody = {
+    /**
+     * The DNS provider instance that writes the zone's records.
+     */
+    instance: string;
+};
+
 export type UserInBody = {
     email: string;
     name?: string;
@@ -14559,6 +14732,14 @@ export type WsPutInBody = {
      */
     confirmWeaken?: boolean;
     windows: Array<GateWindow> | null;
+};
+
+export type ZonesOutBody = {
+    /**
+     * Provider instances whose zones could not be listed, with the fix.
+     */
+    errors: Array<DnsInstanceError> | null;
+    zones: Array<DnsZoneInfo> | null;
 };
 
 export type AlertsOutBodyWritable = {
@@ -19036,6 +19217,121 @@ export type RescanDeploymentResponses = {
 
 export type RescanDeploymentResponse = RescanDeploymentResponses[keyof RescanDeploymentResponses];
 
+export type ListDnsDriftData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/dns/drift';
+};
+
+export type ListDnsDriftErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListDnsDriftError = ListDnsDriftErrors[keyof ListDnsDriftErrors];
+
+export type ListDnsDriftResponses = {
+    /**
+     * OK
+     */
+    200: DriftOutBody;
+};
+
+export type ListDnsDriftResponse = ListDnsDriftResponses[keyof ListDnsDriftResponses];
+
+export type ListDnsRecordsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * A domain in the zone, or the zone itself.
+         */
+        domain: string;
+    };
+    url: '/v1/dns/records';
+};
+
+export type ListDnsRecordsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListDnsRecordsError = ListDnsRecordsErrors[keyof ListDnsRecordsErrors];
+
+export type ListDnsRecordsResponses = {
+    /**
+     * OK
+     */
+    200: RecordsOutBody;
+};
+
+export type ListDnsRecordsResponse = ListDnsRecordsResponses[keyof ListDnsRecordsResponses];
+
+export type ListDnsZonesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Ask the providers now instead of the list cached for dns.zones.cache.
+         */
+        fresh?: boolean;
+    };
+    url: '/v1/dns/zones';
+};
+
+export type ListDnsZonesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListDnsZonesError = ListDnsZonesErrors[keyof ListDnsZonesErrors];
+
+export type ListDnsZonesResponses = {
+    /**
+     * OK
+     */
+    200: ZonesOutBody;
+};
+
+export type ListDnsZonesResponse = ListDnsZonesResponses[keyof ListDnsZonesResponses];
+
+export type SetDnsZoneProviderData = {
+    body: UseInBody;
+    path: {
+        /**
+         * The zone, e.g. example.com.
+         */
+        zone: string;
+    };
+    query?: never;
+    url: '/v1/dns/zones/{zone}/provider';
+};
+
+export type SetDnsZoneProviderErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetDnsZoneProviderError = SetDnsZoneProviderErrors[keyof SetDnsZoneProviderErrors];
+
+export type SetDnsZoneProviderResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type SetDnsZoneProviderResponse = SetDnsZoneProviderResponses[keyof SetDnsZoneProviderResponses];
+
 export type GetDocsPageData = {
     body?: never;
     path?: never;
@@ -19179,6 +19475,126 @@ export type CheckDomainDnsResponses = {
 };
 
 export type CheckDomainDnsResponse = CheckDomainDnsResponses[keyof CheckDomainDnsResponses];
+
+export type ApplyDomainDnsData = {
+    body?: never;
+    path: {
+        /**
+         * The custom domain, e.g. shop.example.com.
+         */
+        host: string;
+    };
+    query?: never;
+    url: '/v1/domains/{host}/dns/apply';
+};
+
+export type ApplyDomainDnsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ApplyDomainDnsError = ApplyDomainDnsErrors[keyof ApplyDomainDnsErrors];
+
+export type ApplyDomainDnsResponses = {
+    /**
+     * OK
+     */
+    200: DnsDomainStatus;
+};
+
+export type ApplyDomainDnsResponse = ApplyDomainDnsResponses[keyof ApplyDomainDnsResponses];
+
+export type ManualDomainDnsData = {
+    body?: never;
+    path: {
+        /**
+         * The custom domain, e.g. shop.example.com.
+         */
+        host: string;
+    };
+    query?: never;
+    url: '/v1/domains/{host}/dns/manual';
+};
+
+export type ManualDomainDnsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ManualDomainDnsError = ManualDomainDnsErrors[keyof ManualDomainDnsErrors];
+
+export type ManualDomainDnsResponses = {
+    /**
+     * OK
+     */
+    200: DnsDomainStatus;
+};
+
+export type ManualDomainDnsResponse = ManualDomainDnsResponses[keyof ManualDomainDnsResponses];
+
+export type PlanDomainDnsData = {
+    body: PlanInBody;
+    path: {
+        /**
+         * The custom domain, e.g. shop.example.com.
+         */
+        host: string;
+    };
+    query?: never;
+    url: '/v1/domains/{host}/dns/plan';
+};
+
+export type PlanDomainDnsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PlanDomainDnsError = PlanDomainDnsErrors[keyof PlanDomainDnsErrors];
+
+export type PlanDomainDnsResponses = {
+    /**
+     * OK
+     */
+    200: DnsDomainStatus;
+};
+
+export type PlanDomainDnsResponse = PlanDomainDnsResponses[keyof PlanDomainDnsResponses];
+
+export type RepairDomainDnsData = {
+    body?: never;
+    path: {
+        /**
+         * The custom domain, e.g. shop.example.com.
+         */
+        host: string;
+    };
+    query?: never;
+    url: '/v1/domains/{host}/dns/repair';
+};
+
+export type RepairDomainDnsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RepairDomainDnsError = RepairDomainDnsErrors[keyof RepairDomainDnsErrors];
+
+export type RepairDomainDnsResponses = {
+    /**
+     * OK
+     */
+    200: DnsDomainStatus;
+};
+
+export type RepairDomainDnsResponse = RepairDomainDnsResponses[keyof RepairDomainDnsResponses];
 
 export type GetEgressInstanceSetupData = {
     body?: never;

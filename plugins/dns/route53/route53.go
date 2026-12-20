@@ -49,7 +49,6 @@ var schema = []byte(`{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "title": "Amazon Route 53",
-  "required": ["accessKeyId", "secretAccessKey"],
   "properties": {
     "accessKeyId": {"type": "string", "title": "Access key ID",
       "description": "An IAM user's access key. Its policy needs route53:ListHostedZones, route53:ListResourceRecordSets and route53:ChangeResourceRecordSets, best limited to the hosted zones Kild may manage.",

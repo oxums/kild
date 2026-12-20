@@ -109,6 +109,17 @@ message TlsPolicy {
   // memory or in their own 0600 storage.
   string certificate_pem = 4;
   string private_key_pem = 5;
+  // DNS01 through a dns/* provider (core/dns, D201): the provider's
+  // component id and its config, secrets included, so the router builds the
+  // same provider in process and writes and cleans up _acme-challenge
+  // records itself. Like private_key_pem, it travels only over the component
+  // socket and is never logged or stored by the router.
+  string dns_component = 6; // e.g. "dns/cloudflare"
+  string dns_config_json = 7;
+  // Wildcard names to get one certificate for instead of one per host:
+  // "*.apps.example.com" covers every route host one label under it.
+  repeated string dns_wildcards = 8;
+  uint32 dns_propagation_timeout_ms = 9; // dns.propagation.timeout; 0: the router's default
 }
 
 // The pages a router serves for a route while the app cannot answer. HTML

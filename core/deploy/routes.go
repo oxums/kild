@@ -211,6 +211,9 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	if DecorateRoutes != nil { // seam: router rules, pages, maintenance, uploaded certificates (core/router/edge)
 		DecorateRoutes(ctx, tables, meta, ups)
 	}
+	if DNSRoutes != nil { // seam: DNS-01 through a connected DNS provider (core/dns)
+		DNSRoutes(ctx, tables)
+	}
 	if SandboxRoutes != nil { // seam: sandboxes' exposed ports (core/sandbox)
 		SandboxRoutes(ctx, tables)
 	}

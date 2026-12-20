@@ -30,6 +30,11 @@ type RouteMeta struct {
 // public or not, for rules that route to another service.
 var DecorateRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot, meta map[string]RouteMeta, ups map[string][]*ingressv1.Endpoint)
 
+// DNSRoutes, when set, gives routes whose hosts need it the DNS-01
+// challenge through a connected DNS provider (core/dns, D201): wildcard
+// custom domains, automatic domains, proxied records.
+var DNSRoutes func(ctx context.Context, tables map[string]*ingressv1.RouteSnapshot)
+
 // SandboxRoutes, when set, adds sandboxes' exposed ports (core/sandbox
 // ports.go, D119) to the computed route tables, after the services' routes:
 // a host a service routes stays the service's.

@@ -73,7 +73,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Memory](/reference/api/memory/) | 1 |
 | [Meta](/reference/api/meta/) | 1 |
 | [Monitors](/reference/api/monitors/) | 13 |
-| [Networking](/reference/api/networking/) | 10 |
+| [Networking](/reference/api/networking/) | 18 |
 | [Notifications](/reference/api/notifications/) | 22 |
 | [Observability](/reference/api/observability/) | 15 |
 | [Previews](/reference/api/previews/) | 3 |
@@ -105,4 +105,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-599 operations in all.
+607 operations in all.

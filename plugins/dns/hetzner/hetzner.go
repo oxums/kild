@@ -38,7 +38,6 @@ var schema = []byte(`{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "title": "Hetzner DNS",
-  "required": ["token"],
   "properties": {
     "token": {"type": "string", "writeOnly": true, "x-secret": true, "title": "API token", "x-action": "test",
       "description": "Make one in the Hetzner Console › your project › Security › API Tokens, with Read & Write. Tokens from the old DNS Console (dns.hetzner.com) no longer work. Stored sealed, never shown again.",

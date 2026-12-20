@@ -44,7 +44,6 @@ var schema = []byte(`{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "title": "RFC 2136 (BIND, Knot, PowerDNS)",
-  "required": ["server", "zones", "keyName", "secret"],
   "properties": {
     "server": {"type": "string", "title": "Server", "description": "The primary server's address, e.g. ns1.example.com or 203.0.113.5:53.", "x-ui": {"group": "Server", "order": 1}},
     "zones": {"type": "string", "title": "Zones", "description": "Comma-separated zones this key may update, e.g. example.com, example.org. DNS has no way to list them.", "x-ui": {"group": "Server", "order": 2}},
@@ -233,7 +232,11 @@ func toRecord(rr dns.RR, zone string) *dnsv1.Record {
 	r := &dnsv1.Record{Name: kit.Relative(h.Name, zone), Type: dns.TypeToString[h.Rrtype], TtlSeconds: h.Ttl}
 	switch v := rr.(type) {
 	case *dns.TXT:
-		r.Data = strings.Join(v.Txt, "")
+		var b strings.Builder
+		for _, t := range v.Txt { // miekg keeps each string escaped as in a zone file
+			b.WriteString(kit.Unquote(`"` + t + `"`))
+		}
+		r.Data = b.String()
 	case *dns.A:
 		r.Data = v.A.String()
 	case *dns.AAAA:

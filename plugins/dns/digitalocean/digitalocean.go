@@ -35,7 +35,6 @@ var schema = []byte(`{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "title": "DigitalOcean DNS",
-  "required": ["token"],
   "properties": {
     "token": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Personal access token", "x-action": "test",
       "description": "Make one in the DigitalOcean control panel › API › Tokens › Generate New Token, with Custom Scopes: domain (read, create, update, delete). Stored sealed, never shown again.",

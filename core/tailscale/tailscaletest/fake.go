@@ -60,7 +60,19 @@ type Fake struct {
 // New writes st and points the test binary's children at it.
 func New(t testing.TB, st State) *Fake {
 	t.Helper()
-	f := &Fake{Path: t.TempDir() + "/tailscaled.json", CLI: os.Args[0]}
+	// Not t.TempDir: a CLI process a component started just before the test
+	// ended may still write here, which makes TempDir's cleanup fail.
+	dir, err := os.MkdirTemp("", "kild-fake-tailscale-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &Fake{Path: dir + "/tailscaled.json", CLI: os.Args[0]}
+	t.Cleanup(func() {
+		if unlock, err := lock(f.Path); err == nil { // the CLI process still running, if any, is done
+			unlock()
+		}
+		_ = os.RemoveAll(dir) // a later CLI process finds no state and fails
+	})
 	f.Put(t, st)
 	t.Setenv(Env, f.Path)
 	return f
@@ -109,6 +121,15 @@ func lock(path string) (func(), error) {
 		if err == nil {
 			_ = f.Close()
 			return func() { _ = os.Remove(path + ".lock") }, nil
+		}
+		if !os.IsExist(err) { // the state's directory is gone: the test ended
+			return nil, err
+		}
+		// A CLI process killed by its caller's timeout leaves the lock behind; holders
+		// take milliseconds, so an old lock is stale and would block every later call.
+		if fi, serr := os.Stat(path + ".lock"); serr == nil && time.Since(fi.ModTime()) > 3*time.Second {
+			_ = os.Remove(path + ".lock")
+			continue
 		}
 		if time.Now().After(deadline) {
 			return nil, fmt.Errorf("state file %s stayed locked for 10s: %w", path, err)

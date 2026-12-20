@@ -100,6 +100,7 @@ const (
 	defaultAPIBase      = "https://api.tailscale.com"
 	defaultCertsPerWeek = 50 // Let's Encrypt: new certificates per registered domain per 7 days
 	defaultCertWarn     = 40
+	defaultCmdSeconds   = 15 // commandTimeoutSeconds
 	defaultServiceTag   = "tag:kild"
 	certWindow          = 7 * 24 * time.Hour // Let's Encrypt's window, not a setting
 )
@@ -393,7 +394,7 @@ func (x *exposure) readStatus(ctx context.Context) *tailscale.Status {
 
 func (x *exposure) client() tailscale.Client {
 	c := x.cfg.Get()
-	return tailscale.Client{CLI: c.CLIPath, Socket: c.Socket, Timeout: time.Duration(max(1, c.CmdSeconds)) * time.Second}
+	return tailscale.Client{CLI: c.CLIPath, Socket: c.Socket, Timeout: time.Duration(cmp.Or(c.CmdSeconds, defaultCmdSeconds)) * time.Second}
 }
 
 // tsAPI is the API client for the current config (nil without credentials),
@@ -1060,7 +1061,7 @@ func (x *exposure) test(ctx context.Context, raw json.RawMessage) *componentv1.T
 		start = time.Now()
 	}
 	limit, warn := c.limits()
-	cl := tailscale.Client{CLI: c.CLIPath, Socket: c.Socket, Timeout: time.Duration(max(1, c.CmdSeconds)) * time.Second}
+	cl := tailscale.Client{CLI: c.CLIPath, Socket: c.Socket, Timeout: time.Duration(cmp.Or(c.CmdSeconds, defaultCmdSeconds)) * time.Second}
 	st, err := cl.Status(ctx)
 	if err == nil {
 		err = st.Up()

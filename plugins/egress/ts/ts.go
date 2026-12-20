@@ -21,6 +21,7 @@
 package ts
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -47,6 +48,9 @@ import (
 )
 
 const ID = "e/ts"
+
+// defaultCmdSeconds is commandTimeoutSeconds' schema default, for a config without it.
+const defaultCmdSeconds = 15
 
 func init() { sdk.Register(ID, New) }
 
@@ -228,7 +232,7 @@ func (x *proxy) stop() {
 // refresh rereads the host's Tailscale.
 func (e *egress) refresh(ctx context.Context) view {
 	c := e.cfg.Get()
-	cl := tailscale.Client{CLI: c.CLIPath, Socket: c.Socket, Timeout: time.Duration(max(1, c.CmdSeconds)) * time.Second}
+	cl := tailscale.Client{CLI: c.CLIPath, Socket: c.Socket, Timeout: time.Duration(cmp.Or(c.CmdSeconds, defaultCmdSeconds)) * time.Second}
 	v := view{read: true}
 	st, err := cl.Status(ctx)
 	if err == nil {

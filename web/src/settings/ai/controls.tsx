@@ -60,8 +60,7 @@ function ProviderControl({ def, value, onChange, scope, wide }: Props) {
       onChange={(x) => onChange(x)}
       items={opts.map((o) => ({
         value: o.value,
-        label: o.label,
-        description: o.description,
+        label: o.label, // one line, like every other select: the badge says off, failing or missing
         badge: o.badge,
         badgeTone: o.badgeTone,
         disabled: o.disabled,

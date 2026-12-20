@@ -30,6 +30,9 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "Error: none of the expected identities matched what was in the certificate")
 		os.Exit(1)
 	}
+	// Hermetic: under a CI runner the test process sits in the runner's own
+	// systemd service; tests that want a unit set Checker.unit.
+	selfUnit = func() string { return "" }
 	os.Exit(m.Run())
 }
 

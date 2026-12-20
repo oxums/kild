@@ -297,8 +297,9 @@ func (c *Checker) capability(ctx context.Context) Capability {
 	return Capability{Enabled: true, Unit: upd + ".service"}
 }
 
-// selfUnit is this process's systemd service name from /proc/self/cgroup.
-func selfUnit() string {
+// selfUnit is this process's systemd service name from /proc/self/cgroup
+// (a variable so tests don't see the unit their own runner runs in).
+var selfUnit = func() string {
 	b, err := os.ReadFile("/proc/self/cgroup")
 	if err != nil {
 		return ""

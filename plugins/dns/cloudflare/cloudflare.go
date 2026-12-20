@@ -204,7 +204,7 @@ func (p *provider) zoneID(ctx context.Context, zone string) (string, error) {
 	var zs []cfZone
 	_ = json.Unmarshal(e.Result, &zs)
 	if len(zs) == 0 {
-		return "", connect.NewError(connect.CodeNotFound, fmt.Errorf("Cloudflare has no zone %s that this token can see: add the zone to the token's Zone Resources, or add the zone to Cloudflare", zone))
+		return "", connect.NewError(connect.CodeNotFound, fmt.Errorf("no zone %s at Cloudflare that this token can see: add the zone to the token's Zone Resources, or add the zone to Cloudflare", zone))
 	}
 	p.mu.Lock()
 	p.ids[zone] = zs[0].ID

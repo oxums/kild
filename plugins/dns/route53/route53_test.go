@@ -48,7 +48,7 @@ type set struct {
 func (e *emulator) error(w http.ResponseWriter, status int, code, msg string) {
 	w.Header().Set("Content-Type", "text/xml")
 	w.WriteHeader(status)
-	fmt.Fprintf(w, `<?xml version="1.0"?><ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>%s</Code><Message>%s</Message></Error><RequestId>r1</RequestId></ErrorResponse>`, code, msg)
+	_, _ = fmt.Fprintf(w, `<?xml version="1.0"?><ErrorResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><Error><Type>Sender</Type><Code>%s</Code><Message>%s</Message></Error><RequestId>r1</RequestId></ErrorResponse>`, code, msg)
 }
 
 func (e *emulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -76,7 +76,7 @@ func (e *emulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/xml")
 	switch {
 	case path == "/hostedzone":
-		fmt.Fprint(w, `<?xml version="1.0"?><ListHostedZonesResponse><HostedZones><HostedZone><Id>/hostedzone/Z1</Id><Name>example.com.</Name><Config><PrivateZone>false</PrivateZone></Config></HostedZone><HostedZone><Id>/hostedzone/Z2</Id><Name>internal.example.</Name><Config><PrivateZone>true</PrivateZone></Config></HostedZone></HostedZones><IsTruncated>false</IsTruncated><MaxItems>100</MaxItems></ListHostedZonesResponse>`)
+		_, _ = fmt.Fprint(w, `<?xml version="1.0"?><ListHostedZonesResponse><HostedZones><HostedZone><Id>/hostedzone/Z1</Id><Name>example.com.</Name><Config><PrivateZone>false</PrivateZone></Config></HostedZone><HostedZone><Id>/hostedzone/Z2</Id><Name>internal.example.</Name><Config><PrivateZone>true</PrivateZone></Config></HostedZone></HostedZones><IsTruncated>false</IsTruncated><MaxItems>100</MaxItems></ListHostedZonesResponse>`)
 	case strings.HasPrefix(path, "/hostedzone/Z1/rrset") && r.Method == http.MethodGet:
 		var b strings.Builder
 		b.WriteString(`<?xml version="1.0"?><ListResourceRecordSetsResponse><ResourceRecordSets>`)
@@ -95,7 +95,7 @@ func (e *emulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			b.Write(out)
 		}
 		b.WriteString(`</ResourceRecordSets><IsTruncated>false</IsTruncated><MaxItems>300</MaxItems></ListResourceRecordSetsResponse>`)
-		fmt.Fprint(w, b.String())
+		_, _ = fmt.Fprint(w, b.String())
 	case path == "/hostedzone/Z1/rrset/" && r.Method == http.MethodPost:
 		var req struct {
 			Changes []struct {
@@ -131,7 +131,7 @@ func (e *emulator) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		e.sets = next // all or nothing
-		fmt.Fprint(w, `<?xml version="1.0"?><ChangeResourceRecordSetsResponse><ChangeInfo><Id>/change/C1</Id><Status>PENDING</Status></ChangeInfo></ChangeResourceRecordSetsResponse>`)
+		_, _ = fmt.Fprint(w, `<?xml version="1.0"?><ChangeResourceRecordSetsResponse><ChangeInfo><Id>/change/C1</Id><Status>PENDING</Status></ChangeInfo></ChangeResourceRecordSetsResponse>`)
 	default:
 		e.error(w, 404, "NoSuchHostedZone", "No hosted zone found with ID: "+path)
 	}

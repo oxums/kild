@@ -75,7 +75,7 @@ func (s *server) ServeDNS(w dns.ResponseWriter, req *dns.Msg) {
 			case dns.ClassANY:
 				var keep []dns.RR
 				for _, x := range s.rrs {
-					if !(strings.EqualFold(x.Header().Name, h.Name) && x.Header().Rrtype == h.Rrtype) {
+					if !strings.EqualFold(x.Header().Name, h.Name) || x.Header().Rrtype != h.Rrtype {
 						keep = append(keep, x)
 					}
 				}

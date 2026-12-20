@@ -169,7 +169,7 @@ func (p *provider) do(ctx context.Context, method, path string, in, out any) err
 	err := p.api.Do(ctx, method, path, in, out)
 	var ce *connect.Error
 	if errors.As(err, &ce) && ce.Code() == connect.CodeFailedPrecondition {
-		return connect.NewError(ce.Code(), fmt.Errorf("Route 53 refused the request's time (%s): this server's clock is off; sync it with NTP (timedatectl set-ntp true), then retry", ce.Message()))
+		return connect.NewError(ce.Code(), fmt.Errorf("the request's time was refused by Route 53 (%s): this server's clock is off; sync it with NTP (timedatectl set-ntp true), then retry", ce.Message()))
 	}
 	return err
 }
@@ -227,7 +227,7 @@ func (p *provider) zoneID(ctx context.Context, zone string) (string, error) {
 	id = p.ids[zone]
 	p.mu.Unlock()
 	if id == "" {
-		return "", connect.NewError(connect.CodeNotFound, fmt.Errorf("Route 53 has no public hosted zone %s that these credentials can see: create it in Route 53, or allow the IAM policy on it", zone))
+		return "", connect.NewError(connect.CodeNotFound, fmt.Errorf("no public hosted zone %s in Route 53 that these credentials can see: create it in Route 53, or allow the IAM policy on it", zone))
 	}
 	return id, nil
 }

@@ -216,7 +216,7 @@ func (s *Service) Run(ctx context.Context) {
 		case <-t.C:
 		}
 		if Flag.On(s.Config, config.Instance) {
-			s.ReconcileAll(ctx, false)
+			_ = s.ReconcileAll(ctx, false) // failures are kept per zone (backoff, states, notifications)
 		}
 		wait = SetInterval.Get(s.Config, config.Instance)
 		// A due retry comes sooner than the interval.

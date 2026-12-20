@@ -753,14 +753,20 @@ func TestComponentsCrashAndRestart(t *testing.T) {
 	owner.fails(428, "confirmation_required", "POST", "/v1/components/"+inst.ID+"/crash", nil)
 	owner.ok("POST", "/v1/components/"+inst.ID+"/crash?confirm=true", nil, nil)
 	v := waitState("serving", 1)
-	sawBackoff := false
-	for _, tr := range v.Transitions {
-		if tr.To == "backoff" {
-			sawBackoff = true
+	// The history is filled by the event bridge, which may trail the live state.
+	sawBackoff := func() bool {
+		for _, tr := range v.Transitions {
+			if tr.To == "backoff" {
+				return true
+			}
 		}
+		return false
 	}
-	if !sawBackoff {
-		t.Fatalf("no backoff transition: %+v", v.Transitions)
+	for deadline := time.Now().Add(15 * time.Second); !sawBackoff(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("no backoff transition: %+v", v.Transitions)
+		}
+		owner.ok("GET", "/v1/components/"+inst.ID, nil, &v)
 	}
 	owner.ok("POST", "/v1/components/"+inst.ID+"/restart", nil, nil)
 	owner.fails(422, "", "PUT", "/v1/components/"+inst.ID+"/config", map[string]any{"config": map[string]any{"cpuCores": -5}})

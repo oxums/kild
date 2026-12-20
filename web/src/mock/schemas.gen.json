@@ -1967,6 +1967,57 @@
           "widget": "richselect"
         }
       },
+      "release": {
+        "description": "How a new version takes traffic: rolling (all at once, once healthy), blue-green (next to the old one, then switched) or canary (a share in steps, checked against the old one).",
+        "properties": {
+          "analysis": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "blueGreen": {
+            "type": "object"
+          },
+          "header": {
+            "type": "object"
+          },
+          "onFailure": {
+            "enum": [
+              "abort",
+              "pause"
+            ],
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "sticky": {
+            "type": "boolean"
+          },
+          "strategy": {
+            "default": "rolling",
+            "enum": [
+              "rolling",
+              "blue-green",
+              "canary"
+            ],
+            "type": "string"
+          }
+        },
+        "title": "Release",
+        "type": "object",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "docs": "20-service-settings.md#releases",
+          "group": "Deploy",
+          "order": 0.5,
+          "widget": "release"
+        }
+      },
       "replicas": {
         "default": 1,
         "maximum": 10,

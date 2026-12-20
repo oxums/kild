@@ -28,6 +28,7 @@ type Request struct {
 	Headers map[string]string `json:"headers,omitempty" doc:"Request headers, Cookie included."`
 	IP      string            `json:"ip,omitempty" doc:"The client address. Default 203.0.113.10."`
 	Country string            `json:"country,omitempty" doc:"Two-letter country code, for country conditions."`
+	Cleared bool              `json:"cleared,omitempty" doc:"The visitor holds a valid clearance (passed a challenge), so challenge rules let it through."`
 }
 
 // Step is what one rule did.
@@ -42,7 +43,7 @@ type Step struct {
 
 // Result is the outcome of a request.
 type Result struct {
-	Outcome         string            `json:"outcome" enum:"service,block,redirect,respond"`
+	Outcome         string            `json:"outcome" enum:"service,block,redirect,respond,rate_limit,challenge"`
 	DecidedBy       string            `json:"decidedBy,omitempty" doc:"The terminal rule's id."`
 	Status          int               `json:"status,omitempty"`
 	Location        string            `json:"location,omitempty"`
@@ -52,6 +53,8 @@ type Result struct {
 	RequestHeaders  map[string]string `json:"requestHeaders,omitempty" doc:"Headers the service receives, after the rules."`
 	ResponseHeaders map[string]string `json:"responseHeaders,omitempty" doc:"Headers the rules put on the response (removed ones are empty)."`
 	Steps           []Step            `json:"steps"`
+	Gate            string            `json:"gate,omitempty" doc:"What the edge gate did, as the access log says it: rate_limited, delayed, challenged, cleared."`
+	DelayMs         int64             `json:"delayMs,omitempty" doc:"How long a rate limit held the request before it carried on."`
 }
 
 type req struct {
@@ -59,8 +62,16 @@ type req struct {
 	h                                      http.Header
 }
 
-// Evaluate runs rules against r. Rules must be valid (Validate).
+// Evaluate runs rules against r. Rules must be valid (Validate). Gate
+// actions are described, not counted: a rate limit passes, a challenge
+// answers unless r.Cleared ("Try a request").
 func Evaluate(rules []Rule, r Request) (*Result, error) {
+	return EvaluateGate(rules, r, nil)
+}
+
+// EvaluateGate is Evaluate with the router's gate running the gate actions
+// (core/router/gate); nil describes them as Evaluate does.
+func EvaluateGate(rules []Rule, r Request, gate GateFunc) (*Result, error) {
 	raw := r.URL
 	if raw == "" {
 		raw = "/"
@@ -153,6 +164,30 @@ func Evaluate(rules []Rule, r Request) (*Result, error) {
 			case "route":
 				res.Service = a.Service
 				st.Effect = "sends the request to service " + a.Service
+			case "rate_limit", "challenge":
+				g := GateRequest{Method: q.method, Host: q.host, Path: q.path, Query: q.query, IP: q.ip, Country: q.country, Header: q.h}
+				var ans GateAnswer
+				if gate != nil {
+					ans = gate(rule, g)
+				} else {
+					ans = tryGate(rule, g, r.Cleared)
+				}
+				st.Effect = ans.Effect
+				if ans.Tag != "" {
+					res.Gate = ans.Tag
+				}
+				res.DelayMs += ans.Delay.Milliseconds()
+				if ans.Status != 0 {
+					res.Outcome, res.DecidedBy, res.Status, res.Body, res.Location = a.Type, rule.ID, ans.Status, ans.Body, ans.Location
+					if len(ans.Headers) > 0 {
+						hs := make([]HeaderOp, 0, len(ans.Headers))
+						for k, v := range ans.Headers {
+							hs = append(hs, HeaderOp{Where: "response", Op: "set", Name: k, Value: v})
+						}
+						slices.SortFunc(hs, func(x, y HeaderOp) int { return strings.Compare(x.Name, y.Name) })
+						respOps = append(respOps, hs)
+					}
+				}
 			}
 		}
 		res.Steps = append(res.Steps, st)

@@ -57,8 +57,8 @@ type Cond struct {
 
 // Action is what a matching rule does.
 type Action struct {
-	Type     string     `json:"type" enum:"block,redirect,respond,rewrite,headers,cache,route"`
-	Status   int        `json:"status,omitempty" doc:"block (400–599, default 403), redirect (301, 302, 303, 307, 308; default 302), respond (200–599, default 200)."`
+	Type     string     `json:"type" enum:"block,redirect,respond,rewrite,headers,cache,route,rate_limit,challenge"`
+	Status   int        `json:"status,omitempty" doc:"block (400–599, default 403), redirect (301, 302, 303, 307, 308; default 302), respond (200–599, default 200), rate_limit's reject (400–599, default 429)."`
 	Body     string     `json:"body,omitempty" doc:"block and respond: the response body."`
 	Location string     `json:"location,omitempty" doc:"redirect: an absolute http(s) URL or a path. Placeholders: {path}, {query}, {uri}, {host}, $1–$9 (from pattern)."`
 	Path     string     `json:"path,omitempty" doc:"rewrite: the new path (and optional ?query). Same placeholders as location."`
@@ -66,6 +66,15 @@ type Action struct {
 	Headers  []HeaderOp `json:"headers,omitempty" doc:"headers: changes to the request or the response; respond: response headers."`
 	Cache    *Cache     `json:"cache,omitempty" doc:"cache: the caching override."`
 	Service  string     `json:"service,omitempty" doc:"route: the id of another service in the same environment."`
+	// rate_limit and challenge run in the router's edge gate (core/router/gate, D197).
+	Key         string `json:"key,omitempty" doc:"rate_limit: what one bucket counts: ip (the client address, IPv6 grouped by gate.rate.ipv6_prefix; default), token (the Authorization header) or header:<Name>. A request without the header counts against its address."`
+	Rate        int    `json:"rate,omitempty" doc:"rate_limit: requests allowed per period."`
+	Per         string `json:"per,omitempty" enum:"second,minute,hour,day" doc:"rate_limit: the period (default minute)."`
+	Burst       int    `json:"burst,omitempty" doc:"rate_limit: requests allowed at once before the rate applies; default rate."`
+	Over        string `json:"over,omitempty" enum:"reject,challenge,delay" doc:"rate_limit: what happens over the limit: reject (429 with Retry-After; default), challenge (a visitor who passes a challenge gets through) or delay (wait up to gate.rate.max_delay, then reject)."`
+	Mode        string `json:"mode,omitempty" enum:"auto,checkbox" doc:"challenge: auto (solved in the background; default) or checkbox (the visitor ticks a box)."`
+	Clearance   int    `json:"clearance,omitempty" doc:"challenge: seconds a solved challenge lasts; 0: the setting challenge.clearance."`
+	BindAddress bool   `json:"bindAddress,omitempty" doc:"challenge: a clearance works only from the address that earned it."`
 }
 
 // HeaderOp changes one header.
@@ -87,7 +96,10 @@ type Cache struct {
 var (
 	Fields  = []string{"path", "host", "method", "query", "header", "cookie", "ip", "country", "user_agent"}
 	Ops     = []string{"equals", "glob", "prefix", "suffix", "contains", "regex", "in", "cidr", "exists"}
-	Actions = []string{"block", "redirect", "respond", "rewrite", "headers", "cache", "route"}
+	Actions = []string{"block", "redirect", "respond", "rewrite", "headers", "cache", "route", "rate_limit", "challenge"}
+	// GateActions run in the router's edge gate: a router needs Capabilities.gate for them.
+	GateActions = []string{"rate_limit", "challenge"}
+	Periods     = map[string]int{"second": 1, "minute": 60, "hour": 3600, "day": 86400}
 )
 
 // Terminal reports whether an action ends the request at the router.
@@ -310,11 +322,15 @@ func validCond(c Cond, p string, depth int, n *int, l Limits, caps Caps, bad fun
 
 func validAction(a Action, p string, l Limits, caps Caps, services map[string]bool, bad func(string, string, ...any)) {
 	if !slices.Contains(Actions, a.Type) {
-		bad(p+"/type", "unknown action %q; use one of %s (challenge and rate limit come later)", a.Type, strings.Join(Actions, ", "))
+		bad(p+"/type", "unknown action %q; use one of %s", a.Type, strings.Join(Actions, ", "))
 		return
 	}
 	if len(caps.Actions) > 0 && !slices.Contains(caps.Actions, a.Type) {
-		bad(p+"/type", "this service's router cannot %s (it supports %s)", a.Type, strings.Join(caps.Actions, ", "))
+		if slices.Contains(GateActions, a.Type) {
+			bad(p+"/type", "this service's router has no edge gate, so it cannot run %s (it supports %s); bind the service to n/caddy, n/nginx, n/traefik or n/envoy, or remove the rule", a.Type, strings.Join(caps.Actions, ", "))
+		} else {
+			bad(p+"/type", "this service's router cannot %s (it supports %s)", a.Type, strings.Join(caps.Actions, ", "))
+		}
 	}
 	body := func() {
 		if l.MaxBodyBytes > 0 && len(a.Body) > l.MaxBodyBytes {
@@ -424,6 +440,15 @@ func validAction(a Action, p string, l Limits, caps Caps, services map[string]bo
 		case a.Cache.Mode != "bypass" && (a.Cache.TTL < 1 || a.Cache.TTL > 31_536_000):
 			bad(p+"/cache/ttl", "ttl is 1–31536000 seconds (one year)")
 		}
+	case "rate_limit":
+		validRateLimit(a, p, bad)
+	case "challenge":
+		if a.Mode != "" && a.Mode != "auto" && a.Mode != "checkbox" {
+			bad(p+"/mode", "mode is auto or checkbox")
+		}
+		if a.Clearance < 0 || a.Clearance > 30*86400 {
+			bad(p+"/clearance", "clearance is 0 (the setting challenge.clearance) to 2592000 seconds (30 days)")
+		}
 	case "route":
 		switch {
 		case a.Service == "":
@@ -432,6 +457,82 @@ func validAction(a Action, p string, l Limits, caps Caps, services map[string]bo
 			bad(p+"/service", "%q is not another service with a public port in this environment; pick one from the list", a.Service)
 		}
 	}
+}
+
+func validRateLimit(a Action, p string, bad func(string, string, ...any)) {
+	switch k := a.Key; {
+	case k == "" || k == "ip" || k == "token":
+	case strings.HasPrefix(k, "header:"):
+		if name := strings.TrimPrefix(k, "header:"); !tokenRE.MatchString(name) {
+			bad(p+"/key", "%q is not a header name; write header:X-Api-Key", name)
+		}
+	default:
+		bad(p+"/key", "key is ip, token or header:<Name>")
+	}
+	if a.Rate < 1 || a.Rate > 1_000_000 {
+		bad(p+"/rate", "rate is 1 to 1000000 requests per period")
+	}
+	if _, ok := Periods[a.Per]; a.Per != "" && !ok {
+		bad(p+"/per", "per is second, minute, hour or day")
+	}
+	if a.Burst < 0 || a.Burst > 1_000_000 {
+		bad(p+"/burst", "burst is 0 (the rate) to 1000000")
+	}
+	switch a.Over {
+	case "", "reject", "challenge", "delay":
+	default:
+		bad(p+"/over", "over is reject, challenge or delay")
+	}
+	if a.Status != 0 && (a.Status < 400 || a.Status > 599) {
+		bad(p+"/status", "a rate limit answers 400–599 (default 429)")
+	}
+}
+
+// Period is a rate_limit's period in seconds (default a minute).
+func (a Action) Period() int {
+	if n, ok := Periods[a.Per]; ok {
+		return n
+	}
+	return 60
+}
+
+// BurstOr is a rate_limit's burst with its default (the rate) filled in.
+func (a Action) BurstOr() int {
+	if a.Burst > 0 {
+		return a.Burst
+	}
+	return a.Rate
+}
+
+// UsesGate reports whether rules need the router's edge gate: a gate action
+// or a country condition (the gate resolves the country).
+func UsesGate(rs []Rule) bool {
+	var country func(c *Cond) bool
+	country = func(c *Cond) bool {
+		if c == nil {
+			return false
+		}
+		if c.Field == "country" {
+			return true
+		}
+		for i := range c.All {
+			if country(&c.All[i]) {
+				return true
+			}
+		}
+		for i := range c.Any {
+			if country(&c.Any[i]) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, r := range rs {
+		if !r.Disabled && (slices.Contains(GateActions, r.Then.Type) || country(r.When)) {
+			return true
+		}
+	}
+	return false
 }
 
 // CacheControl is the Cache-Control value a cache action sets.
@@ -474,6 +575,8 @@ func (a Action) StatusOr() int {
 		return 403
 	case "redirect":
 		return 302
+	case "rate_limit":
+		return 429
 	}
 	return 200
 }

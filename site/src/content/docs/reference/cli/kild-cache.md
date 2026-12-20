@@ -54,7 +54,10 @@ kild cache [flags]
 | Command | What it does |
 |---|---|
 | [`kild cache clear`](/reference/cli/kild-cache-clear/) | Clear a service's build cache; the next build is cold (asks first; --yes for scripts) |
+| [`kild cache clear-tool`](/reference/cli/kild-cache-clear-tool/) | Clear one tool's cache in the project (asks first; --yes for scripts) |
+| [`kild cache env`](/reference/cli/kild-cache-env/) | Print the settings that point a build tool at Kild's cache, for CI or your machine |
 | [`kild cache mirrors`](/reference/cli/kild-cache-mirrors/) | The registry's pull-through cache per upstream |
 | [`kild cache prune`](/reference/cli/kild-cache-prune/) | Prune the linked project's build caches to a size and age |
+| [`kild cache tools`](/reference/cli/kild-cache-tools/) | Tool caches (Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache, Go): size and hit rate per tool |
 | [`kild cache usage`](/reference/cli/kild-cache-usage/) | Build cache size and hit rate per service |
 

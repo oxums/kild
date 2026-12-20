@@ -1304,6 +1304,10 @@ export type CacheInstanceView = {
      * Usable from several build nodes.
      */
     shared: boolean;
+    /**
+     * Keeps tool caches (Turborepo, Bazel… D206).
+     */
+    toolCaches: boolean;
 };
 
 export type CacheProjectUsage = {
@@ -3932,16 +3936,13 @@ export type FieldChange = {
 };
 
 export type File = {
-    /**
-     * The text; with encoding base64, the file's bytes in standard base64.
-     */
     content: string;
     /**
-     * base64: a binary file (e.g. add.wasm), its content base64-encoded. Empty or utf8: text.
+     * The build secret id it is mounted under in Kild's builds (RUN --mount=type=secret,id=<id>,target=<path>).
      */
-    encoding?: 'utf8' | 'base64' | '';
+    id: string;
     /**
-     * Relative, slash-separated: index.ts, lib/util.ts.
+     * Where the tool looks for it.
      */
     path: string;
 };
@@ -4277,7 +4278,7 @@ export type FunctionCheck = {
 export type FunctionCode = {
     deploymentId: string;
     entry: string;
-    files: Array<File> | null;
+    files: Array<FunctionsFile> | null;
     origin: Origin;
     revision: number;
 };
@@ -4605,7 +4606,7 @@ export type FunctionWorkcopyPut = {
     /**
      * Files to add or replace, by path; the others stay.
      */
-    files?: Array<File> | null;
+    files?: Array<FunctionsFile> | null;
     /**
      * Old path → new path (the entry follows its file).
      */
@@ -4620,6 +4621,21 @@ export type FunctionWorkcopyPut = {
      * The whole new spec (code, entry, triggers, limits).
      */
     spec?: Spec;
+};
+
+export type FunctionsFile = {
+    /**
+     * The text; with encoding base64, the file's bytes in standard base64.
+     */
+    content: string;
+    /**
+     * base64: a binary file (e.g. add.wasm), its content base64-encoded. Empty or utf8: text.
+     */
+    encoding?: 'utf8' | 'base64' | '';
+    /**
+     * Relative, slash-separated: index.ts, lib/util.ts.
+     */
+    path: string;
 };
 
 export type FunctionsSource = {
@@ -11157,6 +11173,20 @@ export type SetInBody2 = {
     projectId?: string;
 };
 
+export type Setup = {
+    files?: Array<File> | null;
+    name: string;
+    notes?: Array<string> | null;
+    tool: string;
+    /**
+     * The tool's cache URL at the gateway.
+     */
+    url: string;
+    vars?: {
+        [key: string]: string;
+    };
+};
+
 export type SetupInBody = {
     email: string;
     name: string;
@@ -11496,7 +11526,7 @@ export type Spec = {
      * The file that exports the handlers, e.g. index.ts.
      */
     entry?: string;
-    files?: Array<File> | null;
+    files?: Array<FunctionsFile> | null;
     http?: Http;
     /**
      * f/oci: the image to run.
@@ -12590,6 +12620,26 @@ export type TokenInBody = {
     type: 'pat' | 'prj' | 'dep';
 };
 
+export type TokenInBody1 = {
+    projectId: string;
+    /**
+     * Read only, write nothing.
+     */
+    readOnly?: boolean;
+    /**
+     * The tools it is for. Empty: every tool.
+     */
+    tools?: Array<string> | null;
+    /**
+     * Lifetime. Default toolcache.token.lifetime, at most toolcache.token.max_lifetime.
+     */
+    ttlMs?: number;
+    /**
+     * Write the shared scope builds read (a trusted CI runner of the default branch). Needs deploy rights. Default: write your own scope and read yours, then shared.
+     */
+    writeShared?: boolean;
+};
+
 export type TokenOutBody = {
     /**
      * The token itself. Shown once: store it now.
@@ -12892,6 +12942,108 @@ export type TokensTrustRef = {
     id: string;
     name: string;
     projectId: string;
+};
+
+export type ToolCacheToken = {
+    expiresAt: string;
+    /**
+     * Scopes read, in order.
+     */
+    read: Array<string> | null;
+    setups: Array<Setup> | null;
+    /**
+     * Send as a bearer token, or as the password with any user name.
+     */
+    token: string;
+    /**
+     * The scope written; empty: read-only.
+     */
+    write?: string;
+};
+
+export type ToolCacheView = {
+    bytes: number;
+    /**
+     * toolcache.<id>.enabled for this project.
+     */
+    enabled: boolean;
+    entries: number;
+    /**
+     * hits / (hits + misses), 0..1; 0 before any lookup.
+     */
+    hitRate: number;
+    hits: number;
+    /**
+     * turbo, nx, bazel, gradle, maven, ccache, sccache, go
+     */
+    id: string;
+    /**
+     * Kild sets it up in its own builds (Go needs the kild CLI, so only outside Kild).
+     */
+    inBuilds: boolean;
+    lastUsedMs?: number;
+    misses: number;
+    name: string;
+    /**
+     * When an upload last found the quota full (unix ms).
+     */
+    quotaHitAt?: number;
+    /**
+     * Requests refused: quota, size, scope, rate or token.
+     */
+    refused: number;
+    /**
+     * Task time the hits saved, where the tool reports it (savesTime).
+     */
+    savedMs?: number;
+    /**
+     * The tool reports how long a cached task took, so time saved is known.
+     */
+    savesTime: boolean;
+    uploads: number;
+    /**
+     * The tool's cache URL at the gateway.
+     */
+    url: string;
+};
+
+export type ToolCachesView = {
+    /**
+     * A running build cache component keeps tool caches.
+     */
+    available: boolean;
+    bytes: number;
+    component?: string;
+    /**
+     * toolcache.enabled for this project.
+     */
+    enabled: boolean;
+    instanceId?: string;
+    /**
+     * toolcache.prune.max_age.
+     */
+    maxAgeMs: number;
+    /**
+     * toolcache.blob.max_bytes.
+     */
+    maxBlobBytes: number;
+    /**
+     * toolcache.quota.max_bytes (or the build cache's limit); 0: none.
+     */
+    quotaBytes: number;
+    /**
+     * Why not, and how to fix it.
+     */
+    reason?: string;
+    /**
+     * toolcache.shared_write.
+     */
+    sharedWrite: string;
+    tools: Array<ToolCacheView> | null;
+};
+
+export type ToolInBody = {
+    enabled: boolean;
 };
 
 export type TraceOut = {
@@ -14052,7 +14204,7 @@ export type FunctionWorkcopyPutWritable = {
     /**
      * Files to add or replace, by path; the others stay.
      */
-    files?: Array<File> | null;
+    files?: Array<FunctionsFile> | null;
     /**
      * Old path → new path (the entry follows its file).
      */
@@ -14463,7 +14615,7 @@ export type SpecWritable = {
      * The file that exports the handlers, e.g. index.ts.
      */
     entry?: string;
-    files?: Array<File> | null;
+    files?: Array<FunctionsFile> | null;
     http?: Http;
     /**
      * f/oci: the image to run.
@@ -16778,6 +16930,31 @@ export type CachePurgeResponses = {
 
 export type CachePurgeResponse = CachePurgeResponses[keyof CachePurgeResponses];
 
+export type CreateToolCacheTokenData = {
+    body: TokenInBody1;
+    path?: never;
+    query?: never;
+    url: '/v1/cache/token';
+};
+
+export type CreateToolCacheTokenErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateToolCacheTokenError = CreateToolCacheTokenErrors[keyof CreateToolCacheTokenErrors];
+
+export type CreateToolCacheTokenResponses = {
+    /**
+     * OK
+     */
+    200: ToolCacheToken;
+};
+
+export type CreateToolCacheTokenResponse = CreateToolCacheTokenResponses[keyof CreateToolCacheTokenResponses];
+
 export type CacheUsageData = {
     body?: never;
     path?: never;
@@ -16807,6 +16984,36 @@ export type CacheUsageResponses = {
 };
 
 export type CacheUsageResponse = CacheUsageResponses[keyof CacheUsageResponses];
+
+export type ToolCacheGatewayData = {
+    body?: never;
+    path: {
+        tool: 'turbo' | 'nx' | 'bazel' | 'gradle' | 'maven' | 'ccache' | 'sccache' | 'go';
+        key: string;
+    };
+    query?: never;
+    url: '/v1/cache/{tool}/{key}';
+};
+
+export type ToolCacheGatewayErrors = {
+    /**
+     * Missing, invalid or expired token
+     */
+    401: unknown;
+    /**
+     * Not cached
+     */
+    404: unknown;
+};
+
+export type ToolCacheGatewayResponses = {
+    /**
+     * The entry
+     */
+    200: Blob | File;
+};
+
+export type ToolCacheGatewayResponse = ToolCacheGatewayResponses[keyof ToolCacheGatewayResponses];
 
 export type DeleteCertificateData = {
     body?: never;
@@ -26153,6 +26360,103 @@ export type UpdateTokenTrustResponses = {
 };
 
 export type UpdateTokenTrustResponse = UpdateTokenTrustResponses[keyof UpdateTokenTrustResponses];
+
+export type ListToolCachesData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/tool-caches';
+};
+
+export type ListToolCachesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListToolCachesError = ListToolCachesErrors[keyof ListToolCachesErrors];
+
+export type ListToolCachesResponses = {
+    /**
+     * OK
+     */
+    200: ToolCachesView;
+};
+
+export type ListToolCachesResponse = ListToolCachesResponses[keyof ListToolCachesResponses];
+
+export type ClearToolCacheData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        tool: 'turbo' | 'nx' | 'bazel' | 'gradle' | 'maven' | 'ccache' | 'sccache' | 'go';
+    };
+    query: {
+        /**
+         * The tool's id (turbo, nx…), typed by the user.
+         */
+        confirm: string;
+    };
+    url: '/v1/projects/{id}/tool-caches/{tool}';
+};
+
+export type ClearToolCacheErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ClearToolCacheError = ClearToolCacheErrors[keyof ClearToolCacheErrors];
+
+export type ClearToolCacheResponses = {
+    /**
+     * OK
+     */
+    200: CacheFreed;
+};
+
+export type ClearToolCacheResponse = ClearToolCacheResponses[keyof ClearToolCacheResponses];
+
+export type SetToolCacheData = {
+    body: ToolInBody;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        tool: 'turbo' | 'nx' | 'bazel' | 'gradle' | 'maven' | 'ccache' | 'sccache' | 'go';
+    };
+    query?: never;
+    url: '/v1/projects/{id}/tool-caches/{tool}';
+};
+
+export type SetToolCacheErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetToolCacheError = SetToolCacheErrors[keyof SetToolCacheErrors];
+
+export type SetToolCacheResponses = {
+    /**
+     * OK
+     */
+    200: ToolCachesView;
+};
+
+export type SetToolCacheResponse = SetToolCacheResponses[keyof SetToolCacheResponses];
 
 export type SearchTracesData = {
     body?: never;

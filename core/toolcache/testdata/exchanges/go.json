@@ -1,0 +1,7 @@
+[
+  {"note": "kild cacheprog misses locally, asks the gateway", "req": {"method": "GET", "path": "/v1/cache/go/7b3ac2e5d4f6a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3"}, "status": 404},
+  {"req": {"method": "PUT", "path": "/v1/cache/go/7b3ac2e5d4f6a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3", "headers": {"X-Kild-Output-Id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"}, "body": "compiled object"}, "status": 201},
+  {"req": {"method": "GET", "path": "/v1/cache/go/7b3ac2e5d4f6a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3"}, "status": 200,
+    "headers": {"X-Kild-Output-Id": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00"}, "bodyIs": "compiled object"},
+  {"note": "an upload without its output id", "req": {"method": "PUT", "path": "/v1/cache/go/0011", "body": "x"}, "status": 400}
+]

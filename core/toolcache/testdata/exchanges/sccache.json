@@ -1,0 +1,10 @@
+[
+  {"note": "OpenDAL checks the root", "req": {"method": "PROPFIND", "path": "/v1/cache/sccache/", "headers": {"Depth": "0"}}, "status": 207, "body": "<D:collection/>"},
+  {"req": {"method": "GET", "path": "/v1/cache/sccache/a/b/ab7f3e2d1c0b9a8f"}, "status": 404},
+  {"note": "it creates the parent before a write", "req": {"method": "PROPFIND", "path": "/v1/cache/sccache/a/b/", "headers": {"Depth": "0"}}, "status": 207},
+  {"req": {"method": "MKCOL", "path": "/v1/cache/sccache/a/b/"}, "status": 201},
+  {"req": {"method": "PUT", "path": "/v1/cache/sccache/a/b/ab7f3e2d1c0b9a8f", "body": "sccache entry"}, "status": 201},
+  {"req": {"method": "PROPFIND", "path": "/v1/cache/sccache/a/b/ab7f3e2d1c0b9a8f", "headers": {"Depth": "0"}}, "status": 207, "body": "<D:getcontentlength>13</D:getcontentlength>"},
+  {"req": {"method": "GET", "path": "/v1/cache/sccache/a/b/ab7f3e2d1c0b9a8f"}, "status": 200, "bodyIs": "sccache entry"},
+  {"note": "SCCACHE_WEBDAV_USERNAME and _PASSWORD send Basic auth", "req": {"method": "GET", "path": "/v1/cache/sccache/a/b/ab7f3e2d1c0b9a8f", "auth": "basic"}, "status": 200}
+]

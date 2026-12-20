@@ -1,0 +1,8 @@
+[
+  {"note": "layout=subdirs", "req": {"method": "GET", "path": "/v1/cache/ccache/58/2a9b3c4d5e6f7a8b9c0d1e2f3a4b5c6dR"}, "status": 404},
+  {"req": {"method": "PUT", "path": "/v1/cache/ccache/58/2a9b3c4d5e6f7a8b9c0d1e2f3a4b5c6dR", "headers": {"Content-Type": "application/octet-stream"}, "body": "ccache result"}, "status": 201},
+  {"req": {"method": "HEAD", "path": "/v1/cache/ccache/58/2a9b3c4d5e6f7a8b9c0d1e2f3a4b5c6dR"}, "status": 200},
+  {"req": {"method": "GET", "path": "/v1/cache/ccache/58/2a9b3c4d5e6f7a8b9c0d1e2f3a4b5c6dR"}, "status": 200, "bodyIs": "ccache result"},
+  {"req": {"method": "DELETE", "path": "/v1/cache/ccache/58/2a9b3c4d5e6f7a8b9c0d1e2f3a4b5c6dR"}, "status": 204},
+  {"req": {"method": "GET", "path": "/v1/cache/ccache/58/2a9b3c4d5e6f7a8b9c0d1e2f3a4b5c6dR"}, "status": 404}
+]

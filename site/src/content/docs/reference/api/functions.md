@@ -526,7 +526,7 @@ Saves code into your working copy without deploying it: the VS Code editor calls
 | `client` | `"vscode" \| "dashboard" \| "assistant" \| "api" \| ""` |  | Who saves (shown to the other editors). |
 | `delete` | `string[]` |  | Paths of files to remove. |
 | `entry` | `string` |  | The new entry file. |
-| `files` | `File[]` |  | Files to add or replace, by path; the others stay. |
+| `files` | `FunctionsFile[]` |  | Files to add or replace, by path; the others stay. |
 | `rename` | `object` |  | Old path → new path (the entry follows its file). |
 | `session` | `string` |  | A random id per editor tab: saves with the same session never conflict with each other, and the editor can ignore its own events. |
 | `spec` | `Spec` |  | The whole new spec (code, entry, triggers, limits). |

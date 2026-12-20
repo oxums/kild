@@ -1,0 +1,7 @@
+[
+  {"note": "HttpBuildCache load", "req": {"method": "GET", "path": "/v1/cache/gradle/c8a8a57e1e8b4c2db1e3b6f9a0d7c34f", "auth": "basic", "headers": {"Accept": "application/vnd.gradle.build-cache-artifact.v2, */*"}}, "status": 404},
+  {"note": "store", "req": {"method": "PUT", "path": "/v1/cache/gradle/c8a8a57e1e8b4c2db1e3b6f9a0d7c34f", "auth": "basic", "headers": {"Content-Type": "application/vnd.gradle.build-cache-artifact.v2"}, "body": "gradle entry"}, "status": 201},
+  {"req": {"method": "GET", "path": "/v1/cache/gradle/c8a8a57e1e8b4c2db1e3b6f9a0d7c34f", "auth": "basic"}, "status": 200, "bodyIs": "gradle entry"},
+  {"note": "Gradle only knows Basic auth: no credentials is a 401", "req": {"method": "GET", "path": "/v1/cache/gradle/c8a8a57e1e8b4c2db1e3b6f9a0d7c34f", "auth": "none"}, "status": 401},
+  {"req": {"method": "DELETE", "path": "/v1/cache/gradle/c8a8a57e1e8b4c2db1e3b6f9a0d7c34f", "auth": "basic"}, "status": 405, "headers": {"Allow": "GET, HEAD, PUT"}}
+]

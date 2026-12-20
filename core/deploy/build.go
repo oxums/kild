@@ -116,6 +116,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	if cid := snap.Bindings[KindCache]; cid != "" {
 		req.Cache = e.cacheFor(ctx, cid, d, snap)
 	}
+	e.addToolCaches(ctx, d, snap, req, timeout) // Turborepo, Bazel and other tools' caches (toolcache_seam.go, D206)
 
 	req.Options = builderOptions(snap.Resource)
 	if cfg.Builder == "actions" && (req.Options["workflow"] == "" || req.Options["executable"] == "") {

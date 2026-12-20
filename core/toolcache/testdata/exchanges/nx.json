@@ -1,0 +1,8 @@
+[
+  {"note": "Nx reads before it runs a task", "req": {"method": "GET", "path": "/v1/cache/nx/v1/cache/18294754317046562310", "headers": {"Accept": "application/octet-stream"}}, "status": 404},
+  {"req": {"method": "PUT", "path": "/v1/cache/nx/v1/cache/18294754317046562310", "headers": {"Content-Type": "application/octet-stream"}, "body": "nx tar"}, "status": 202},
+  {"note": "an existing record is never overridden", "req": {"method": "PUT", "path": "/v1/cache/nx/v1/cache/18294754317046562310", "headers": {"Content-Type": "application/octet-stream"}, "body": "other"}, "status": 409},
+  {"req": {"method": "GET", "path": "/v1/cache/nx/v1/cache/18294754317046562310"}, "status": 200, "bodyIs": "nx tar"},
+  {"req": {"method": "GET", "path": "/v1/cache/nx/v1/other/123"}, "status": 404},
+  {"req": {"method": "GET", "path": "/v1/cache/nx/v1/cache/18294754317046562310", "auth": "none"}, "status": 401}
+]

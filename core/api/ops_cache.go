@@ -28,6 +28,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/toolcache"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
 )
@@ -57,6 +58,7 @@ type cacheState struct {
 	statsMu sync.Mutex
 	stats   []deploy.BuildStats // oldest first
 	path    string
+	tc      *toolcache.Service // tool caches (ops_toolcache.go, D206)
 }
 
 // SetRegistry hands the embedded registry (nil when it is off) to the cache
@@ -88,6 +90,10 @@ func (s *Server) startCache(ctx context.Context) {
 	s.wg.Add(2)
 	go func() { defer s.wg.Done(); s.cache.updates.Run(ctx) }()
 	go func() { defer s.wg.Done(); s.cachePruneLoop(ctx) }()
+	if s.cache.tc != nil {
+		s.wg.Add(1)
+		go func() { defer s.wg.Done(); s.cache.tc.Run(ctx) }()
+	}
 }
 
 func (s *Server) recordBuild(b deploy.BuildStats) {
@@ -116,15 +122,16 @@ func (s *Server) recordBuild(b deploy.BuildStats) {
 
 // CacheInstanceView is one build cache component instance.
 type CacheInstanceView struct {
-	ID        string `json:"id"`
-	Component string `json:"component" doc:"bc/local, bc/registry, bc/s3, bc/none…"`
-	Name      string `json:"name"`
-	Shared    bool   `json:"shared" doc:"Usable from several build nodes."`
-	None      bool   `json:"none" doc:"Stores nothing (bc/none)."`
-	Bytes     uint64 `json:"bytes"`
-	Entries   uint64 `json:"entries" doc:"Cache scopes (service, branch and architecture)."`
-	LastHitMs int64  `json:"lastHitMs,omitempty"`
-	Error     string `json:"error,omitempty" doc:"Why usage could not be read; the numbers are then zero."`
+	ID         string `json:"id"`
+	Component  string `json:"component" doc:"bc/local, bc/registry, bc/s3, bc/none…"`
+	Name       string `json:"name"`
+	Shared     bool   `json:"shared" doc:"Usable from several build nodes."`
+	None       bool   `json:"none" doc:"Stores nothing (bc/none)."`
+	ToolCaches bool   `json:"toolCaches" doc:"Keeps tool caches (Turborepo, Bazel… D206)."`
+	Bytes      uint64 `json:"bytes"`
+	Entries    uint64 `json:"entries" doc:"Cache scopes (service, branch and architecture)."`
+	LastHitMs  int64  `json:"lastHitMs,omitempty"`
+	Error      string `json:"error,omitempty" doc:"Why usage could not be read; the numbers are then zero."`
 }
 
 // CacheServiceUsage is one service's cache, summed over every instance.
@@ -184,6 +191,7 @@ func (s *Server) cacheClients(ctx context.Context, only string) []cacheClient {
 			c: buildcachev1connect.NewBuildCacheServiceClient(conn.HTTPClient, conn.BaseURL)}
 		if caps, err := cc.c.GetCapabilities(ctx, connect.NewRequest(&buildcachev1.GetCapabilitiesRequest{})); err == nil {
 			cc.v.Shared, cc.v.None = caps.Msg.Capabilities.GetShared(), caps.Msg.Capabilities.GetNone()
+			cc.v.ToolCaches = caps.Msg.Capabilities.GetToolCaches()
 		}
 		out = append(out, cc)
 	}
@@ -624,6 +632,7 @@ func (s *Server) registerCache() {
 		})
 
 	s.registerUpdates()
+	s.registerToolCache() // tool caches and their gateway (ops_toolcache.go)
 }
 
 // cacheErr is a component error's message without the connect code prefix.

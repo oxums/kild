@@ -1,0 +1,11 @@
+[
+  {"note": "action cache lookup", "req": {"method": "GET", "path": "/v1/cache/bazel/ac/d910ef2a3b13c5a0d90692191f5c24b82d17753a8bd47bf788dfbc2b93579f12"}, "status": 404},
+  {"note": "outputs first", "req": {"method": "PUT", "path": "/v1/cache/bazel/cas/b8d1ddf1324f9c586628a4f24285369aab754d621e1abff9409aa6f9ae20b819", "body": "bazel cas blob"}, "status": 200},
+  {"req": {"method": "PUT", "path": "/v1/cache/bazel/ac/d910ef2a3b13c5a0d90692191f5c24b82d17753a8bd47bf788dfbc2b93579f12", "body": "action result"}, "status": 200},
+  {"req": {"method": "GET", "path": "/v1/cache/bazel/ac/d910ef2a3b13c5a0d90692191f5c24b82d17753a8bd47bf788dfbc2b93579f12"}, "status": 200, "bodyIs": "action result"},
+  {"note": "--experimental_remote_cache_lookup checks the CAS", "req": {"method": "HEAD", "path": "/v1/cache/bazel/cas/b8d1ddf1324f9c586628a4f24285369aab754d621e1abff9409aa6f9ae20b819"}, "status": 200, "headers": {"Content-Length": "14"}},
+  {"req": {"method": "GET", "path": "/v1/cache/bazel/cas/b8d1ddf1324f9c586628a4f24285369aab754d621e1abff9409aa6f9ae20b819"}, "status": 200, "bodyIs": "bazel cas blob"},
+  {"note": "an instance name before ac or cas (bazel-remote's form)", "req": {"method": "PUT", "path": "/v1/cache/bazel/main/cas/2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", "body": "x"}, "status": 200},
+  {"req": {"method": "GET", "path": "/v1/cache/bazel/cas/2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"}, "status": 200, "bodyIs": "x"},
+  {"req": {"method": "GET", "path": "/v1/cache/bazel/ac/abc"}, "status": 400}
+]

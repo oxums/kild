@@ -55,6 +55,7 @@ import (
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry/ql"
+	"github.com/lu2000luk/kild/core/toolcache"
 	"github.com/lu2000luk/kild/core/update"
 )
 
@@ -346,7 +347,7 @@ func (s *Server) recover(next http.Handler) http.Handler {
 
 func (s *Server) limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Body != nil && r.Body != http.NoBody && !ownBodyLimit(r.URL.Path) {
+		if r.Body != nil && r.Body != http.NoBody && !ownBodyLimit(r.URL.Path) && !toolcache.IsGatewayPath(r.URL.Path) { // the gateway: toolcache.blob.max_bytes
 			r.Body = http.MaxBytesReader(w, r.Body, int64(setMaxBody.Get(s.cfg, config.Instance)))
 		}
 		next.ServeHTTP(w, r)
@@ -373,6 +374,10 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.URL.Path, "/v1/") {
 			next.ServeHTTP(w, r)
+			return
+		}
+		if gw := s.gatewayHandler(r.URL.Path); gw != nil { // tool caches check their own tokens, on the raw path (ops_toolcache.go)
+			gw.ServeHTTP(w, r)
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), reqKey{}, r))

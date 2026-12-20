@@ -1,0 +1,15 @@
+[
+  {"note": "turbo checks the cache first (turbo 2, preflight off)", "req": {"method": "GET", "path": "/v1/cache/turbo/v8/artifacts/status?teamId=team_kild"}, "status": 200, "body": "\"status\":\"enabled\""},
+  {"note": "exists?", "req": {"method": "HEAD", "path": "/v1/cache/turbo/v8/artifacts/1f3a9c0de4b2a7c8?teamId=team_kild"}, "status": 404},
+  {"req": {"method": "GET", "path": "/v1/cache/turbo/v8/artifacts/1f3a9c0de4b2a7c8?teamId=team_kild"}, "status": 404, "body": "\"code\":\"not_found\""},
+  {"note": "upload after the task ran", "req": {"method": "PUT", "path": "/v1/cache/turbo/v8/artifacts/1f3a9c0de4b2a7c8?teamId=team_kild",
+    "headers": {"Content-Type": "application/octet-stream", "x-artifact-duration": "4210", "x-artifact-client-ci": "GITHUB_ACTIONS", "x-artifact-client-interactive": "0", "User-Agent": "turbo 2.3.3 go1.22 linux amd64"},
+    "body": "turbo tarball bytes"}, "status": 202, "body": "\"urls\""},
+  {"req": {"method": "HEAD", "path": "/v1/cache/turbo/v8/artifacts/1f3a9c0de4b2a7c8?teamId=team_kild"}, "status": 200, "headers": {"x-artifact-duration": "4210", "Content-Length": "19"}, "bodyIs": ""},
+  {"req": {"method": "GET", "path": "/v1/cache/turbo/v8/artifacts/1f3a9c0de4b2a7c8?teamId=team_kild"}, "status": 200, "headers": {"x-artifact-duration": "4210", "Content-Type": "application/octet-stream"}, "bodyIs": "turbo tarball bytes"},
+  {"note": "query several hashes", "req": {"method": "POST", "path": "/v1/cache/turbo/v8/artifacts?teamId=team_kild", "headers": {"Content-Type": "application/json"}, "body": "{\"hashes\":[\"1f3a9c0de4b2a7c8\",\"0000\"]}"},
+    "status": 200, "body": "\"taskDurationMs\":4210"},
+  {"note": "usage events", "req": {"method": "POST", "path": "/v1/cache/turbo/v8/artifacts/events?teamId=team_kild", "headers": {"Content-Type": "application/json"},
+    "body": "[{\"sessionId\":\"s1\",\"source\":\"REMOTE\",\"event\":\"HIT\",\"hash\":\"1f3a9c0de4b2a7c8\",\"duration\":4210}]"}, "status": 200},
+  {"req": {"method": "GET", "path": "/v1/cache/turbo/v8/artifacts/status?teamId=team_kild", "auth": "none"}, "status": 401, "body": "\"code\":\"unauthenticated\"", "headers": {"WWW-Authenticate": "*"}}
+]

@@ -77,6 +77,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`templates`](/reference/settings/templates/) | 14 |
 | [`terminal`](/reference/settings/terminal/) | 19 |
 | [`tokens`](/reference/settings/tokens/) | 19 |
+| [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
 | [`ui`](/reference/settings/ui/) | 550 |
 | [`update`](/reference/settings/update/) | 22 |

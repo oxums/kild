@@ -1,0 +1,7 @@
+[
+  {"note": "the build cache extension checks a build's record", "req": {"method": "GET", "path": "/v1/cache/maven/v1.1/com.example/app/a3f1c2e4d5b6a7f8/buildinfo.xml", "auth": "basic"}, "status": 404},
+  {"req": {"method": "PUT", "path": "/v1/cache/maven/v1.1/com.example/app/a3f1c2e4d5b6a7f8/app.jar", "auth": "basic", "body": "jar bytes"}, "status": 201},
+  {"req": {"method": "PUT", "path": "/v1/cache/maven/v1.1/com.example/app/a3f1c2e4d5b6a7f8/buildinfo.xml", "auth": "basic", "body": "<build/>"}, "status": 201},
+  {"req": {"method": "HEAD", "path": "/v1/cache/maven/v1.1/com.example/app/a3f1c2e4d5b6a7f8/app.jar", "auth": "basic"}, "status": 200, "headers": {"Content-Length": "9"}},
+  {"req": {"method": "GET", "path": "/v1/cache/maven/v1.1/com.example/app/a3f1c2e4d5b6a7f8/buildinfo.xml", "auth": "basic"}, "status": 200, "bodyIs": "<build/>"}
+]

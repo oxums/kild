@@ -94,6 +94,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Templates](/reference/api/templates/) | 5 |
 | [Token federation](/reference/api/token-federation/) | 7 |
 | [Tokens](/reference/api/tokens/) | 6 |
+| [Tool caches](/reference/api/tool-caches/) | 5 |
 | [Updates](/reference/api/updates/) | 5 |
 | [Users](/reference/api/users/) | 2 |
 | [Variables](/reference/api/variables/) | 6 |
@@ -101,4 +102,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Webhooks](/reference/api/webhooks/) | 16 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 
-574 operations in all.
+579 operations in all.

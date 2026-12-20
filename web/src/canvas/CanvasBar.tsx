@@ -31,7 +31,7 @@ export function CanvasBar({ envId, onAdd, onReview, zoom }: { envId: string; onA
       <div
         role="toolbar"
         aria-label="Canvas"
-        className="pointer-events-auto flex h-10 items-center rounded-full bg-overlay p-1 shadow-float backdrop-blur-xl"
+        className="pointer-events-auto flex h-10 items-center rounded-full bg-overlay p-1 shadow-pop backdrop-blur-xl"
       >
         <Tip content="Add a service" shortcut={["a"]}>
           <Button size="sm" variant="ghost" icon={Plus} className="rounded-full pr-3 text-fg" onClick={onAdd}>
